@@ -6,23 +6,24 @@
  */
 
 import * as THREE from 'three';
+import { type Intersection, MathUtils, Matrix4, Vector3 } from "@math";
 import { GameState } from '@engine/runtime/GameState';
 
 export interface MGHitCheckOut {
-  point?: THREE.Vector3;
-  normal?: THREE.Vector3;
+  point?: Vector3;
+  normal?: Vector3;
 }
 
-const _inv = new THREE.Matrix4();
-const _localFrom = new THREE.Vector3();
-const _localTo = new THREE.Vector3();
-const _bsCenter = new THREE.Vector3();
-const _worldDir = new THREE.Vector3();
-const _tmpClosest = new THREE.Vector3();
-const _tmpPartPos = new THREE.Vector3();
-const _tmpSeg = new THREE.Vector3();
-const _tmpToCenter = new THREE.Vector3();
-const _rayHits: THREE.Intersection[] = [];
+const _inv = new Matrix4();
+const _localFrom = new Vector3();
+const _localTo = new Vector3();
+const _bsCenter = new Vector3();
+const _worldDir = new Vector3();
+const _tmpClosest = new Vector3();
+const _tmpPartPos = new Vector3();
+const _tmpSeg = new Vector3();
+const _tmpToCenter = new Vector3();
+const _rayHits: Intersection[] = [];
 
 /**
  * Segment (fromWorld → toWorld) vs named Aurora part mesh under a gob root.
@@ -31,8 +32,8 @@ const _rayHits: THREE.Intersection[] = [];
 export function hitCheckPart(
   root: THREE.Object3D | undefined | null,
   part: THREE.Object3D | undefined | null,
-  fromWorld: THREE.Vector3,
-  toWorld: THREE.Vector3,
+  fromWorld: Vector3,
+  toWorld: Vector3,
   out?: MGHitCheckOut,
 ): boolean {
   if(!root || !part){ return false; }
@@ -76,7 +77,7 @@ export function hitCheckPart(
     raycaster.far = prevFar;
   }
 
-  let best: THREE.Intersection | undefined;
+  let best: Intersection | undefined;
   for(let i = 0; i < _rayHits.length; i++){
     const hit = _rayHits[i];
     if(hit.distance < 0 || hit.distance > segLen){ continue; }
@@ -113,7 +114,7 @@ function collectMeshes(root: THREE.Object3D): THREE.Mesh[] {
   return meshes;
 }
 
-function getLocalBoundingRadius(root: THREE.Object3D, centerOut: THREE.Vector3): number {
+function getLocalBoundingRadius(root: THREE.Object3D, centerOut: Vector3): number {
   // Prefer mdl-local geometry BS when the root is a mesh; otherwise skip cull
   // (world Box3 from setFromObject is not safe in local space).
   const mesh = root as THREE.Mesh;
@@ -132,16 +133,16 @@ function getLocalBoundingRadius(root: THREE.Object3D, centerOut: THREE.Vector3):
 }
 
 function segmentIntersectsSphere(
-  a: THREE.Vector3,
-  b: THREE.Vector3,
-  center: THREE.Vector3,
+  a: Vector3,
+  b: Vector3,
+  center: Vector3,
   radius: number,
 ): boolean {
   _tmpSeg.copy(b).sub(a);
   const lenSq = _tmpSeg.lengthSq();
   let t = 0;
   if(lenSq > 1e-12){
-    t = THREE.MathUtils.clamp(_tmpToCenter.copy(center).sub(a).dot(_tmpSeg) / lenSq, 0, 1);
+    t = MathUtils.clamp(_tmpToCenter.copy(center).sub(a).dot(_tmpSeg) / lenSq, 0, 1);
   }
   _tmpClosest.copy(a).addScaledVector(_tmpSeg, t);
   return _tmpClosest.distanceToSquared(center) <= radius * radius;
@@ -152,8 +153,8 @@ function segmentIntersectsSphere(
  */
 export function hitCheckPartSphereFallback(
   part: THREE.Object3D,
-  fromWorld: THREE.Vector3,
-  toWorld: THREE.Vector3,
+  fromWorld: Vector3,
+  toWorld: Vector3,
   out?: MGHitCheckOut,
 ): boolean {
   const r = (part as any).userData?.sphereRadius ?? 0.5;
@@ -162,7 +163,7 @@ export function hitCheckPartSphereFallback(
   const lenSq = _tmpSeg.lengthSq();
   let t = 0;
   if(lenSq > 1e-12){
-    t = THREE.MathUtils.clamp(
+    t = MathUtils.clamp(
       _tmpToCenter.copy(_tmpPartPos).sub(fromWorld).dot(_tmpSeg) / lenSq,
       0,
       1,

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box3, Matrix4, Quaternion, Vector3 } from "@math";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { OdysseySaberTrail } from "@engine/odyssey/OdysseySaberTrail";
@@ -28,12 +29,12 @@ export class OdysseyObject3D extends THREE.Object3D {
     hasPosition: false,
     hasScale: false,
   };
-  matrixInverse: THREE.Matrix4;
+  matrixInverse: Matrix4;
   wasOffscreen: boolean = false;
-  box: THREE.Box3;
+  box: Box3;
   transitionState: {
-    position: THREE.Vector3,
-    quaternion: THREE.Quaternion,
+    position: Vector3,
+    quaternion: Quaternion,
   };
   
   head: any;
@@ -53,8 +54,8 @@ export class OdysseyObject3D extends THREE.Object3D {
     }
     this.controllerCache = {};
     this.transitionState = {
-      position: new THREE.Vector3,
-      quaternion: new THREE.Quaternion,
+      position: new Vector3,
+      quaternion: new Quaternion,
     };
   }
   

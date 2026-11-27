@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const queue: { type: number; params: unknown[] }[] = [];
 
@@ -20,10 +20,10 @@ jest.mock("@engine/render/three/odyssey/OdysseyModel3D", () => ({
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    module: { area: { id: 1, getNearestWalkablePoint: (p: THREE.Vector3) => p.clone() } },
+    module: { area: { id: 1, getNearestWalkablePoint: (p: Vector3) => p.clone() } },
     PartyManager: {
       party: [],
-      GetFollowPosition: (o: { position: THREE.Vector3 }) => o.position.clone(),
+      GetFollowPosition: (o: { position: Vector3 }) => o.position.clone(),
     },
     GameObjectManager: {
       GetObjectById: (id: number) => (id === 2 ? mockTarget : undefined),
@@ -76,7 +76,7 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 
 let mockTarget: {
   id: number;
-  position: THREE.Vector3;
+  position: Vector3;
   area: { id: number };
   isDead: () => boolean;
   rotation: { z: number };
@@ -87,7 +87,7 @@ describe("ActionForceFollowObject engine model", () => {
     queue.length = 0;
     mockTarget = {
       id: 2,
-      position: new THREE.Vector3(10, 0, 0),
+      position: new Vector3(10, 0, 0),
       area: { id: 1 },
       isDead: () => false,
       rotation: { z: 0 },
@@ -97,10 +97,10 @@ describe("ActionForceFollowObject engine model", () => {
   function makeOwner(x: number, y: number){
     return {
       id: 1,
-      position: new THREE.Vector3(x, y, 0),
+      position: new Vector3(x, y, 0),
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       isDead: () => false,

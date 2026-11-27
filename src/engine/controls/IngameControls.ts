@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { MathUtils } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import type { GUIControl, GUIListBox, GUIScrollBar, GameMenu } from "@engine/gui";
 import { Utility } from "@core/utility/Utility";
@@ -1831,7 +1832,7 @@ export class IngameControls {
       const rx = this.gamePad.stick_r_x.value;
       const ry = this.gamePad.stick_r_y.value;
       if(rx){
-        const yawSpeed = THREE.MathUtils.degToRad(FollowerCamera.flRotateSpeed || 60);
+        const yawSpeed = MathUtils.degToRad(FollowerCamera.flRotateSpeed || 60);
         FollowerCamera.facing = Utility.NormalizeRadian(
           FollowerCamera.facing + (-rx) * yawSpeed * delta
         );
@@ -1841,10 +1842,10 @@ export class IngameControls {
       if(ry){
         const tiltSpeed = FollowerCamera.flTiltSpeed || 60;
         const pitchMin = FollowerCamera.stylePitch
-          - THREE.MathUtils.degToRad(Math.max(0, FollowerCamera.tiltDown));
+          - MathUtils.degToRad(Math.max(0, FollowerCamera.tiltDown));
         const pitchMax = FollowerCamera.stylePitch
-          + THREE.MathUtils.degToRad(Math.max(0, FollowerCamera.tiltUp));
-        let nextPitch = FollowerCamera.pitch + THREE.MathUtils.degToRad(-ry * tiltSpeed * delta);
+          + MathUtils.degToRad(Math.max(0, FollowerCamera.tiltUp));
+        let nextPitch = FollowerCamera.pitch + MathUtils.degToRad(-ry * tiltSpeed * delta);
         if(nextPitch < pitchMin) nextPitch = pitchMin;
         if(nextPitch > pitchMax) nextPitch = pitchMax;
         if(nextPitch < 0) nextPitch = 0;

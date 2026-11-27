@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Color } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine } from "@engine/audio";
 import { EngineMode } from "@engine/enums/engine";
@@ -200,7 +200,7 @@ export class ForgePreviewHost {
             console.warn('LoadModuleFromArchives: overlay', e);
           }
 
-          GameState.renderer.setClearColor( new THREE.Color(GameState.module.area.sun.fogColor) );
+          GameState.renderer.setClearColor( new Color(GameState.module.area.sun.fogColor) );
 
           EngineModeController.SetEngineMode(GameState.module.area.miniGame ? EngineMode.MINIGAME : EngineMode.INGAME);
         },

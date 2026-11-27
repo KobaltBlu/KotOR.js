@@ -11,11 +11,11 @@ import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
 
 import { isCreature } from "@engine/module/guards/isCreature";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 
-const _jumpCenter = new THREE.Vector3();
-const _jumpSafe = new THREE.Vector3();
+const _jumpCenter = new Vector3();
+const _jumpSafe = new Vector3();
 
 /**
  * ActionJumpToObject — teleports the actor to an object.

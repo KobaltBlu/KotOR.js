@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const noNonWalkMock = jest.fn();
 
@@ -20,7 +20,7 @@ jest.mock("@engine/pathfinding/static-walk-blockers", () => ({
 jest.mock("@engine/pathfinding/clipped-line-segment", () => ({
   clippedLineSegmentWalkable: () => ({
     ok: true,
-    clearPoint: new THREE.Vector3(),
+    clearPoint: new Vector3(),
     clearT: 1,
   }),
 }));
@@ -44,7 +44,7 @@ describe("hasWalkLineClear DetailedBlock clearT", () => {
   it("reports farthest clear fraction when static object blocks near dest", () => {
     // Clear for any segment ending at x < 9; blocks once endpoint reaches x >= 9.
     noNonWalkMock.mockImplementation(
-      (_area: unknown, from: THREE.Vector3, to: THREE.Vector3) => {
+      (_area: unknown, from: Vector3, to: Vector3) => {
         void from;
         return { clear: to.x < 9 };
       }
@@ -55,8 +55,8 @@ describe("hasWalkLineClear DetailedBlock clearT", () => {
       rooms: [],
       isPointWalkable: () => true,
     } as unknown as Area;
-    const origin = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(10, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(10, 0, 0);
 
     const hit = hasWalkLineClear(area, origin, dest, {
       personalSpace: 0.5,
@@ -100,8 +100,8 @@ describe("hasWalkLineClear DetailedBlock clearT", () => {
       },
     } as unknown as Area;
 
-    const origin = new THREE.Vector3(92, 78.24, 0);
-    const dest = new THREE.Vector3(92, 77.9, 0);
+    const origin = new Vector3(92, 78.24, 0);
+    const dest = new Vector3(92, 77.9, 0);
     const hit = hasWalkLineClear(area, origin, dest, {
       personalSpace: 0.4,
       checkCreatures: false,
@@ -118,8 +118,8 @@ describe("hasWalkLineClear DetailedBlock clearT", () => {
     noNonWalkMock.mockImplementation(
       (
         _area: unknown,
-        _from: THREE.Vector3,
-        to: THREE.Vector3,
+        _from: Vector3,
+        to: Vector3,
         opts?: { onlyObjectId?: number; meshOnly?: boolean }
       ) => {
         // Initial full scan blocks with an id.
@@ -140,8 +140,8 @@ describe("hasWalkLineClear DetailedBlock clearT", () => {
       rooms: [],
       isPointWalkable: () => true,
     } as unknown as Area;
-    const origin = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(10, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(10, 0, 0);
 
     const hit = hasWalkLineClear(area, origin, dest, {
       personalSpace: 0.5,

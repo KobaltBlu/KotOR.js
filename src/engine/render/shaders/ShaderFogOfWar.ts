@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Vector2 } from "@math";
 import {Shader} from "@engine/render/shaders/Shader";
 import { ODYSSEY_UV_CHANNEL_DEFINES } from "@engine/render/shaders/chunks/OdysseyUvChannels";
 
@@ -87,7 +88,7 @@ export class ShaderFogOfWar extends Shader {
       {
         map: { value: null },
         alphaMap: { value: null },
-        mapRes: { value: new THREE.Vector2(0, 0) },
+        mapRes: { value: new Vector2(0, 0) },
       }
     ]);
 

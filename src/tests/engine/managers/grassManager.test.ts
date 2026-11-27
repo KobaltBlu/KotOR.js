@@ -1,5 +1,6 @@
 import { describe, expect, test, jest } from '@jest/globals';
 import * as THREE from 'three';
+import { Vector2, Vector3, Vector4 } from "@math";
 import {
   GRASS_LOD_FAR_DIST,
   GRASS_LOD_FULL_DIST,
@@ -63,7 +64,7 @@ describe('grassHelpers', () => {
   });
 
   test('triangleR2Barycentric stays inside the triangle', () => {
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     for(let i = 0; i < 200; i++){
       triangleR2Barycentric(i, 0.3, 0.7, out);
       expect(out.x).toBeGreaterThanOrEqual(-1e-9);
@@ -83,18 +84,18 @@ describe('grassHelpers', () => {
   });
 
   test('normalizeGrassProbability handles percentages and zeros', () => {
-    const pct = normalizeGrassProbability(new THREE.Vector4(25, 25, 25, 25));
+    const pct = normalizeGrassProbability(new Vector4(25, 25, 25, 25));
     expect(pct.x + pct.y + pct.z + pct.w).toBeCloseTo(1);
     expect(pct.x).toBeCloseTo(0.25);
 
-    const zero = normalizeGrassProbability(new THREE.Vector4(0, 0, 0, 0));
+    const zero = normalizeGrassProbability(new Vector4(0, 0, 0, 0));
     expect(zero.x).toBeCloseTo(0.25);
   });
 
   test('pickGrassTextureQuad respects weights', () => {
-    const prob = new THREE.Vector4(1, 0, 0, 0);
+    const prob = new Vector4(1, 0, 0, 0);
     expect(pickGrassTextureQuad(prob, () => 0.1)).toBe(0);
-    const prob2 = new THREE.Vector4(0, 0, 0, 1);
+    const prob2 = new Vector4(0, 0, 0, 1);
     expect(pickGrassTextureQuad(prob2, () => 0.9)).toBe(3);
   });
 
@@ -139,8 +140,8 @@ describe('grassHelpers', () => {
   });
 
   test('grassMeshOffset is zero for WOK world verts', () => {
-    const room = new THREE.Vector3(348, 140, 59);
-    const aabb = new THREE.Vector3(97, -6, -3);
+    const room = new Vector3(348, 140, 59);
+    const aabb = new Vector3(97, -6, -3);
     expect(grassMeshOffset('wok', room, aabb).lengthSq()).toBe(0);
     const aabbOff = grassMeshOffset('aabb', room, aabb);
     expect(aabbOff.x).toBeCloseTo(445);
@@ -154,7 +155,7 @@ describe('GrassTrampleField', () => {
     const field = new GrassTrampleField(64, 0.25);
     field.setFocus(0, 0);
     for(let i = 0; i < 10; i++) field.stamp(0, 0, 1, 0, 0, 1, 1 / 60);
-    const bend = field.sample(0.6, 0, new THREE.Vector2());
+    const bend = field.sample(0.6, 0, new Vector2());
     expect(bend.x).toBeGreaterThan(0.3);
     expect(Math.abs(bend.y)).toBeLessThan(bend.x * 0.35);
     expect(field.activeCount).toBeGreaterThan(0);

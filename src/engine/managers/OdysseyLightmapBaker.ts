@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Box3, Matrix3, Matrix4, Vector3 } from "@math";
 import type { LightManager } from '@engine/managers/LightManager';
 import type { OdysseyLight3D } from '@engine/render/three/odyssey/OdysseyLight3D';
 import type { OdysseyModel3D } from '@engine/render/three/odyssey/OdysseyModel3D';
@@ -56,11 +57,11 @@ export class OdysseyLightmapBaker {
   private static dirty = new Map<object, IOdysseyLightmapBakeTarget>();
   private static baking = false;
   private static lightManagerProvider: (() => LightManager | undefined) | undefined;
-  private static readonly _scratchPos = new THREE.Vector3();
-  private static readonly _scratchNrm = new THREE.Vector3();
-  private static readonly _scratchLightDir = new THREE.Vector3();
-  private static readonly _matrixNormal = new THREE.Matrix3();
-  private static readonly _identity = new THREE.Matrix4();
+  private static readonly _scratchPos = new Vector3();
+  private static readonly _scratchNrm = new Vector3();
+  private static readonly _scratchLightDir = new Vector3();
+  private static readonly _matrixNormal = new Matrix3();
+  private static readonly _identity = new Matrix4();
 
   static setLightManagerProvider(provider: () => LightManager | undefined): void {
     this.lightManagerProvider = provider;
@@ -204,7 +205,7 @@ export class OdysseyLightmapBaker {
   static bakeGeometry(
     geometry: THREE.BufferGeometry,
     material: THREE.ShaderMaterial,
-    matrixWorld: THREE.Matrix4 = OdysseyLightmapBaker._identity,
+    matrixWorld: Matrix4 = OdysseyLightmapBaker._identity,
     lightManager?: LightManager,
     bakeLights?: OdysseyLight3D[],
     boundsObject?: THREE.Object3D
@@ -392,7 +393,7 @@ export class OdysseyLightmapBaker {
   ): number {
     let byExtent = MIN_RESOLUTION;
     if(obj instanceof THREE.Object3D){
-      const box = new THREE.Box3().setFromObject(obj);
+      const box = new Box3().setFromObject(obj);
       const size = box.getSize(this._scratchPos);
       const extent = Math.max(size.x, size.y, size.z, 0.25);
       byExtent = Math.round(extent * 24);
@@ -485,7 +486,7 @@ export class OdysseyLightmapBaker {
 
   private static rasterizeLightmap(
     geometry: THREE.BufferGeometry,
-    matrixWorld: THREE.Matrix4,
+    matrixWorld: Matrix4,
     resolution: number,
     lm: LightManager,
     bakeLights: OdysseyLight3D[]

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Color } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIButton, GUILabel } from "@engine/gui";
@@ -36,8 +36,8 @@ export class MenuUpgradeSelect extends GameMenu {
   BTN_BACK: GUIButton;
 
   selected: UpgradeCategoryKey = 'NONE';
-  btnNormalColor: THREE.Color;
-  btnSelectedColor: THREE.Color;
+  btnNormalColor: Color;
+  btnSelectedColor: Color;
   forcedItem: Item;
   disableItemCreation: boolean = false;
   disableUpgrade: boolean = false;

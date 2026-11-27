@@ -16,6 +16,7 @@ import { RhubarbPhonemeService, PhonemeGenerationProgress } from "@apps/forge/st
 import { convertTimedPhonemesToKeyframes, mapPhonemeToShape, PHN_INVALID, TimedPhonemeResult } from "@apps/forge/states/tabs/tab-lip-editor/PhonemeToLIPShape";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from 'three';
+import { Box3, Vector3 } from "@math";
 import { utxShouldShow3DPreview } from "@apps/forge/helpers/utxPreview3D";
 import { forgeLipSettings, resolvePersistedLipHead, ForgeLipSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
@@ -114,7 +115,7 @@ export class TabLIPEditorState extends TabState {
   pointLight: THREE.PointLight;
 
   ui3DRenderer: UI3DRenderer;
-  box3: THREE.Box3 = new THREE.Box3();
+  box3: Box3 = new Box3();
   phonemeService = new RhubarbPhonemeService();
 
   keyframesSceneGraphNode: SceneGraphNode = new SceneGraphNode({
@@ -571,15 +572,15 @@ export class TabLIPEditorState extends TabState {
       this.head.update(delta);
 
       if(this.ui3DRenderer){
-        let center: THREE.Vector3 = new THREE.Vector3;
+        let center: Vector3 = new Vector3;
         this.box3.getCenter(center);
-        let size: THREE.Vector3 = new THREE.Vector3;
+        let size: Vector3 = new Vector3;
         this.box3.getSize(size);
         //Center the object to 0
         this.head.position.set(-center.x, -center.y, -center.z);
         this.ui3DRenderer.camera.position.z = 0;
         this.ui3DRenderer.camera.position.y = size.x + size.y + size.z;
-        this.ui3DRenderer.camera.lookAt(new THREE.Vector3)
+        this.ui3DRenderer.camera.lookAt(new Vector3)
       }
     }
 

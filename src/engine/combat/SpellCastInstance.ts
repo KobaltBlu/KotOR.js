@@ -2,6 +2,7 @@ import type { GameObject } from "@engine/module/GameObject";
 import type { Creature } from "@engine/module/Creature";
 import type { TalentSpell } from "@engine/talents";
 import * as THREE from "three";
+import { Vector3 } from "@math";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { GameState } from "@engine/runtime/GameState";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
@@ -25,7 +26,7 @@ import { SWGrenadeSound } from "@engine/rules/SWGrenadeSound";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
-const _projLookAhead = new THREE.Vector3();
+const _projLookAhead = new Vector3();
 
 /** Debug prefix — filter console on `[SpellCast]`. */
 const LOG = (...args: unknown[]) => console.log('[SpellCast]', ...args);
@@ -45,7 +46,7 @@ export class SpellCastInstance {
   spell: TalentSpell;
   owner: GameObject;
   target: GameObject;
-  targetLocation: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  targetLocation: Vector3 = new Vector3(0, 0, 0);
   container: THREE.Object3D = new THREE.Object3D();
 
   conjtime: string;
@@ -55,13 +56,13 @@ export class SpellCastInstance {
   hostilesetting: number;
   iconresref: any;
   projectileHook: any;
-  projectileOrigin: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  projectileTarget: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  projectileOrigin: Vector3 = new Vector3(0, 0, 0);
+  projectileTarget: Vector3 = new Vector3(0, 0, 0);
   projectileCurve: THREE.QuadraticBezierCurve3;
 
   projectile: OdysseyModel3D;
   castTimeProgress: number = 0;
-  projectileDistance: THREE.Vector3;
+  projectileDistance: Vector3;
   casthandmodel: OdysseyModel3D;
   castheadmodel: OdysseyModel3D;
   castgrndmodel: OdysseyModel3D;
@@ -230,7 +231,7 @@ export class SpellCastInstance {
     return undefined;
   }
 
-  static resolveSurfaceIdAtPosition(position: THREE.Vector3): number {
+  static resolveSurfaceIdAtPosition(position: Vector3): number {
     const rooms = GameState.module?.area?.rooms;
     if(!rooms?.length || !position) return -1;
     for(let i = 0; i < rooms.length; i++){
@@ -248,7 +249,7 @@ export class SpellCastInstance {
 
   static playGrenadeBounceSoundAt(
     surfaceId: number,
-    position: THREE.Vector3,
+    position: Vector3,
     emitterOwner?: GameObject
   ): void {
     const resref = SpellCastInstance.getGrenadeSoundBySurfaceId(surfaceId)?.getSoundResRef();
@@ -269,7 +270,7 @@ export class SpellCastInstance {
   }
 
   static playGrenadeBounceAtPosition(
-    position: THREE.Vector3,
+    position: Vector3,
     emitterOwner?: GameObject
   ): void {
     const surfaceId = SpellCastInstance.resolveSurfaceIdAtPosition(position);
@@ -319,7 +320,7 @@ export class SpellCastInstance {
       this.castItem?.id ??
       (this.owner as Creature)?.spellCastItem?.id ??
       0;
-    const hookPos = new THREE.Vector3();
+    const hookPos = new Vector3();
     if(this.projectileHook?.getWorldPosition){
       this.projectileHook.getWorldPosition(hookPos);
       evt.origin.copy(hookPos);
@@ -375,12 +376,12 @@ export class SpellCastInstance {
 
   init(){
     this.projectileHook = undefined;
-    this.projectileOrigin = new THREE.Vector3();
-    this.projectileTarget = new THREE.Vector3();
+    this.projectileOrigin = new Vector3();
+    this.projectileTarget = new Vector3();
     this.projectileCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3( 0, 0, 0 ),
-      new THREE.Vector3( 0, 0, 0 ),
-      new THREE.Vector3( 0, 0, 0 )
+      new Vector3( 0, 0, 0 ),
+      new Vector3( 0, 0, 0 ),
+      new Vector3( 0, 0, 0 )
     );
 
     if(this.target){
@@ -669,7 +670,7 @@ export class SpellCastInstance {
     }
   }
 
-  private syncProjectileOrientation(from: THREE.Vector3, to: THREE.Vector3){
+  private syncProjectileOrientation(from: Vector3, to: Vector3){
     if(!this.projectile) return;
     if(to.distanceToSquared(from) > 0.0001){
       this.projectile.lookAt(to);

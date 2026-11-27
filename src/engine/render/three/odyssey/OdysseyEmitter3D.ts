@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box3, Color, Matrix4, Quaternion, Sphere, Vector2, Vector3, Vector4 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
@@ -31,15 +32,15 @@ const EMPTY_F32 = new Float32Array(0);
 export class OdysseyEmitter3D extends OdysseyObject3D {
 
   // Preallocated scratch objects to avoid per-frame heap allocations
-  private static _v3A = new THREE.Vector3();
-  private static _v3B = new THREE.Vector3();
-  private static _v3C = new THREE.Vector3();
-  private static _v3D = new THREE.Vector3();
-  private static _quat = new THREE.Quaternion();
-  private static _quatB = new THREE.Quaternion();
-  private static _quatC = new THREE.Quaternion();
-  private static _mat4 = new THREE.Matrix4();
-  private static _boxA = new THREE.Box3();
+  private static _v3A = new Vector3();
+  private static _v3B = new Vector3();
+  private static _v3C = new Vector3();
+  private static _v3D = new Vector3();
+  private static _quat = new Quaternion();
+  private static _quatB = new Quaternion();
+  private static _quatC = new Quaternion();
+  private static _mat4 = new Matrix4();
+  private static _boxA = new Box3();
   private static _bounceFaceScratch: any[] = [];
 
   /** DoEmitterBucket / UpdateEmitters: AnimateParticles(min(dt, 0.1)). */
@@ -184,21 +185,21 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
   gravity: number = 0;
   threshold: number = 0;
 
-  size: THREE.Vector3 = new THREE.Vector3();
+  size: Vector3 = new Vector3();
   isDetonated: boolean = false;
   /** Linked ribbon: ring write head (0..N-1). Non-linked: linear spawn index. */
   particleIndex: number = 0;
   /** Linked: total spawns ever (for active vertex count before ring fills buffer). */
   linkedTotalSpawns: number = 0;
-  vec3: THREE.Vector3 = new THREE.Vector3();
-  sizeXY: THREE.Vector2 = new THREE.Vector2();
+  vec3: Vector3 = new Vector3();
+  sizeXY: Vector2 = new Vector2();
   node: OdysseyModelNodeEmitter;
   geometry: THREE.BufferGeometry;
   material: THREE.ShaderMaterial;
 
-  colorStart: THREE.Color = new THREE.Color(1, 1, 1);
-  colorMid: THREE.Color = new THREE.Color(1, 1, 1);
-  colorEnd: THREE.Color = new THREE.Color(1, 1, 1);
+  colorStart: Color = new Color(1, 1, 1);
+  colorMid: Color = new Color(1, 1, 1);
+  colorEnd: Color = new Color(1, 1, 1);
 
   sizes: [number, number, number] = [0, 0, 0];
   sizesY: [number, number, number] = [0, 0, 0];
@@ -226,22 +227,22 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
   mesh: THREE.Points|THREE.Mesh;
 
   // Inherit tracking: emitter world pose between frames
-  private _lastWorldPos: THREE.Vector3 = new THREE.Vector3();
-  private _worldPosDelta: THREE.Vector3 = new THREE.Vector3();
+  private _lastWorldPos: Vector3 = new Vector3();
+  private _worldPosDelta: Vector3 = new Vector3();
   private _hasLastWorldPos: boolean = false;
-  private _lastWorldQuat: THREE.Quaternion = new THREE.Quaternion();
+  private _lastWorldQuat: Quaternion = new Quaternion();
   private _hasLastWorldQuat: boolean = false;
   /** Per-tick world pose — must not alias general scratches (_v3C / _quatB) used by birth. */
-  private _frameWorldPos: THREE.Vector3 = new THREE.Vector3();
-  private _frameWorldQuat: THREE.Quaternion = new THREE.Quaternion();
+  private _frameWorldPos: Vector3 = new Vector3();
+  private _frameWorldQuat: Quaternion = new Quaternion();
 
   // Trail spawn tracking (spawntype 1)
-  private _lastTrailPos: THREE.Vector3 = new THREE.Vector3();
+  private _lastTrailPos: Vector3 = new Vector3();
   private _hasLastTrailPos: boolean = false;
   private _trailAccum: number = 0;
 
   /** Previous ribbon sample center (world) for tangent along linked trail */
-  private _lastRibbonCenter: THREE.Vector3 = new THREE.Vector3();
+  private _lastRibbonCenter: Vector3 = new Vector3();
   private _hasRibbonCenter: boolean = false;
 
   /**
@@ -262,9 +263,9 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
   private _chunkLoaded: boolean = false;
   private _isChunkEmitter: boolean = false;
   private _chunkMesh: THREE.InstancedMesh = null;
-  private _chunkMatrix: THREE.Matrix4 = new THREE.Matrix4();
-  private _chunkQuat: THREE.Quaternion = new THREE.Quaternion();
-  private _chunkScale: THREE.Vector3 = new THREE.Vector3(1, 1, 1);
+  private _chunkMatrix: Matrix4 = new Matrix4();
+  private _chunkQuat: Quaternion = new Quaternion();
+  private _chunkScale: Vector3 = new Vector3(1, 1, 1);
   /** Skip sortParticles when camera+emitter view fingerprint is unchanged. */
   private _sortViewFp = 0;
   /** Invalidate sort when particle buffers change without a camera move. */
@@ -275,7 +276,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
   private _chunkContentFp = 0;
   /** Highest particle slot ever written — caps updateRanges for large pools. */
   private _particleHighWater = 0;
-  private _chunkColor: THREE.Color = new THREE.Color(1, 1, 1);
+  private _chunkColor: Color = new Color(1, 1, 1);
   private _chunkColors: THREE.InstancedBufferAttribute = null;
 
   constructor(odysseyNode: OdysseyModelNode){
@@ -319,7 +320,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
       // Same result as UniformsUtils.merge([base, { textureAnimation }]) without
       // the second copy pass (one deep clone of the base set per emitter).
       const uniforms = THREE.UniformsUtils.clone(THREE.ShaderLib['odyssey-emitter'].uniforms);
-      uniforms.textureAnimation = { value: new THREE.Vector4(
+      uniforms.textureAnimation = { value: new Vector4(
         this.node.gridX || 1,
         this.node.gridY || 1,
         (this.node.gridX || 1) * (this.node.gridY || 1),
@@ -740,7 +741,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
    * (axes taken once from the emitter quat — not post-tilt local Z).
    * Optional deadSpace camera clamp when node.deadSpace !== 0.
    */
-  private randomDirectionRetail(outQuat: THREE.Quaternion, birthPos: THREE.Vector3){
+  private randomDirectionRetail(outQuat: Quaternion, birthPos: Vector3){
     const emitterX = OdysseyEmitter3D._v3C.set(1, 0, 0).applyQuaternion(outQuat);
     const emitterZ = OdysseyEmitter3D._v3D.set(0, 0, 1).applyQuaternion(outQuat);
     const qAxis = OdysseyEmitter3D._quatB;
@@ -765,7 +766,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
    * camera-facing clamp gated on emitter deadSpace (model nodeEmitter first float).
    * While |dot(camDir, ydir)| < cos(π/2 − deadSpace), rotate about camDir × ydir.
    */
-  private applyDeadSpaceClamp(quat: THREE.Quaternion, birthPos: THREE.Vector3){
+  private applyDeadSpaceClamp(quat: Quaternion, birthPos: Vector3){
     const cam = this.context?.currentCamera as THREE.Camera | undefined;
     if(!cam) return;
 
@@ -827,7 +828,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
   }
 
   /** initialize: vel = (velocity + randvel jitter) × particle local Z. */
-  private birthVelocityFromQuat(quat: THREE.Quaternion, out: THREE.Vector3){
+  private birthVelocityFromQuat(quat: Quaternion, out: Vector3){
     const speed = this.velocity + this.randomSignedCentiJitter(this.randVelocity);
     out.set(0, 0, 1).applyQuaternion(quat).multiplyScalar(speed);
   }
@@ -845,7 +846,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
    * Stores scale×unitAccel as a single vec3 (MoveFunc: pos += v×dt; v *= |1−dt|).
    * accel = emitterLinearVel + (currZ − prevZ) × |emitter − birth| / dt.
    */
-  private setBirthInheritVelocity(i: number, birthPos: THREE.Vector3, delta: number){
+  private setBirthInheritVelocity(i: number, birthPos: Vector3, delta: number){
     this.ensureInheritVelCapacity(i + 1);
     const ib = i * 3;
     if(!this.node.flags.canInheritVelocity || !this._hasLastWorldPos){
@@ -1465,7 +1466,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
   private static readonly SOFT_PARTICLE_DISTANCE = 0.5;
 
   /** Viewport size for POINTS gl_PointSize and soft-particle depth sampling. */
-  private getViewportResolution(out: THREE.Vector2): THREE.Vector2 {
+  private getViewportResolution(out: Vector2): Vector2 {
     const ctx = this.context as {
       depthTarget?: THREE.WebGLRenderTarget;
       width?: number;
@@ -1598,7 +1599,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
     }
   }
 
-  private commitInheritPose(pos: THREE.Vector3, quat: THREE.Quaternion){
+  private commitInheritPose(pos: Vector3, quat: Quaternion){
     this._lastWorldPos.copy(pos);
     this._hasLastWorldPos = true;
     this._lastWorldQuat.copy(quat);
@@ -1926,10 +1927,10 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
     cpCount: number,
     wantCPs: boolean,
     tanLen: number,
-    start: THREE.Vector3,
-    target: THREE.Vector3,
-    bolt: THREE.Vector3,
-    basisU: THREE.Vector3,
+    start: Vector3,
+    target: Vector3,
+    bolt: Vector3,
+    basisU: Vector3,
     vX: number,
     vY: number,
     vZ: number,
@@ -2127,10 +2128,10 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
    */
   private regenerateLightningMidOffsets(
     sampleCount: number,
-    start: THREE.Vector3,
-    target: THREE.Vector3,
-    bolt: THREE.Vector3,
-    basisU: THREE.Vector3,
+    start: Vector3,
+    target: Vector3,
+    bolt: Vector3,
+    basisU: Vector3,
     vX: number,
     vY: number,
     vZ: number
@@ -2195,8 +2196,8 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
   private regenerateLightningFractalOffsets(
     sampleCount: number,
     dist: number,
-    bolt: THREE.Vector3,
-    basisU: THREE.Vector3,
+    bolt: Vector3,
+    basisU: Vector3,
     vX: number,
     vY: number,
     vZ: number
@@ -2379,10 +2380,10 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
     maxBranches: number,
     sampleCount: number,
     dist: number,
-    start: THREE.Vector3,
-    target: THREE.Vector3,
-    bolt: THREE.Vector3,
-    basisU: THREE.Vector3,
+    start: Vector3,
+    target: Vector3,
+    bolt: Vector3,
+    basisU: Vector3,
     vX: number,
     vY: number,
     vZ: number
@@ -3081,7 +3082,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
     if(this.hasReferenceTarget){
       this.referenceNode.getWorldPosition(endPos);
     }else{
-      endPos.copy(startPos).add(new THREE.Vector3(0, 0, 1));
+      endPos.copy(startPos).add(new Vector3(0, 0, 1));
     }
 
     // TargetSize jitter on reference (once per MoveFunc)
@@ -3258,7 +3259,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
    * L0,R0,L1,R1,… so triangle-strip indices connect consecutive segments.
    * @deprecated Non-lightning Linked uses spawnLinkedSample + rebuildLinkedTrailMesh.
    */
-  setLinkedVertexPosition(logicalIndex = 0, position = new THREE.Vector3){
+  setLinkedVertexPosition(logicalIndex = 0, position = new Vector3){
     // Kept for any external callers; trail path no longer uses baked L/R slots.
     void logicalIndex;
     void position;
@@ -3316,7 +3317,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
    * Birth one Linked trail sample at world `center` (particle list push).
    * Ring overwrite recycles the oldest slot once capacity is full.
    */
-  private spawnLinkedSample(center: THREE.Vector3, delta: number = 0){
+  private spawnLinkedSample(center: Vector3, delta: number = 0){
     const cap = this._linkedCapacity;
     if(cap < 1) return;
     const idx = this.particleIndex % cap;
@@ -3496,7 +3497,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
     const rx = maxX - minX, ry = maxY - minY, rz = maxZ - minZ;
     const radius = 0.5 * Math.sqrt(rx * rx + ry * ry + rz * rz) + Math.max(this.sizes[0], this.sizes[1], this.sizes[2], 0.04);
     if(!this.geometry.boundingSphere){
-      this.geometry.boundingSphere = new THREE.Sphere();
+      this.geometry.boundingSphere = new Sphere();
     }
     this.geometry.boundingSphere.center.set(cx, cy, cz);
     this.geometry.boundingSphere.radius = radius;
@@ -3972,7 +3973,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
 
     // Generate wind gust for nearby grass and dangly cloth
     if(this.node.blastRadius > 0 && this.node.blastLength > 0){
-      const pos = new THREE.Vector3();
+      const pos = new Vector3();
       this.getWorldPosition(pos);
       GameState.windManager?.addPointSourceWind(
         pos,

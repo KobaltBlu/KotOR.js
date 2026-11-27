@@ -1,5 +1,6 @@
 import { describe, expect, test } from "@jest/globals";
 import * as THREE from "three";
+import { Matrix4, Quaternion, Vector3 } from "@math";
 import {
   OdysseySaberTrailGeometry,
   SABER_TRAIL_CAPACITY,
@@ -49,14 +50,14 @@ describe("CPU OdysseySaberTrail", () => {
     const index = geo.geometry.getIndex() as THREE.BufferAttribute;
     const uvVersion = uv.version;
     const indexVersion = index.version;
-    const livePos = new THREE.Vector3(100, 0, 0);
-    const liveQuat = new THREE.Quaternion();
+    const livePos = new Vector3(100, 0, 0);
+    const liveQuat = new Quaternion();
     const idxCount = geo.fillPositions(
       pos,
       ori,
       writeIndex,
       sampleCount,
-      new THREE.Matrix4(),
+      new Matrix4(),
       livePos,
       liveQuat,
     );
@@ -84,7 +85,7 @@ describe("CPU OdysseySaberTrail", () => {
     const trail = new OdysseySaberTrail(blade, makeSaberNode(), parent);
     expect(trail.mesh.parent).toBe(blade);
 
-    const mw = new THREE.Matrix4();
+    const mw = new Matrix4();
     const posAttr = trail.mesh.geometry.getAttribute(
       "position",
     ) as THREE.BufferAttribute;
@@ -93,17 +94,17 @@ describe("CPU OdysseySaberTrail", () => {
     expect(trail.mesh.visible).toBe(false);
     expect(blade.visible).toBe(true);
 
-    const q = new THREE.Quaternion();
+    const q = new Quaternion();
     let rebuilt = 0;
     for (let frame = 0; frame < 30; frame++) {
       q.setFromAxisAngle(
-        new THREE.Vector3(0, 0, 1),
+        new Vector3(0, 0, 1),
         (Math.PI / 2) * (frame / 29),
       );
       mw.compose(
-        new THREE.Vector3(0, 0, 0),
+        new Vector3(0, 0, 0),
         q,
-        new THREE.Vector3(1, 1, 1),
+        new Vector3(1, 1, 1),
       );
       const versionBefore = posAttr.version;
       trail.update(SABER_TRAIL_SAMPLE_INTERVAL, mw);
@@ -113,7 +114,7 @@ describe("CPU OdysseySaberTrail", () => {
     expect(blade.visible).toBe(true);
     expect(rebuilt).toBeGreaterThan(0);
 
-    mw.compose(new THREE.Vector3(0, 0, 0), q, new THREE.Vector3(1, 1, 1));
+    mw.compose(new Vector3(0, 0, 0), q, new Vector3(1, 1, 1));
     const frames = Math.ceil(SABER_TRAIL_MAX_AGE / 0.016) + 5;
     for (let i = 0; i < frames; i++) {
       trail.update(0.016, mw);

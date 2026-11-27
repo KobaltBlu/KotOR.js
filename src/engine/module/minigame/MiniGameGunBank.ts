@@ -10,6 +10,7 @@ import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { MiniGameGunBullet } from "@engine/module/minigame/MiniGameGunBullet";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 import * as THREE from "three";
+import { MathUtils, Quaternion, Vector3 } from "@math";
 import { playMG3DOneShot } from "@engine/module/minigame/MGBulletHit";
 
 /**
@@ -60,17 +61,17 @@ export class MiniGameGunBank extends GameObject {
   /** True if last BehaviorFire started a fire anim that had no fire* events (fallback spawn). */
   private pendingFallbackFire: boolean[] = [];
 
-  private static readonly _aimScratch = new THREE.Vector3();
-  private static readonly _jitterScratch = new THREE.Vector3();
-  private static readonly _aimDirScratch = new THREE.Vector3();
-  private static readonly _toTargetScratch = new THREE.Vector3();
-  private static readonly _rightScratch = new THREE.Vector3();
-  private static readonly _upScratch = new THREE.Vector3();
-  private static readonly _parentFwdScratch = new THREE.Vector3();
-  private static readonly _targetAimScratch = new THREE.Vector3();
-  private static readonly _worldQScratch = new THREE.Quaternion();
-  private static readonly _parentQScratch = new THREE.Quaternion();
-  private static readonly _yForward = new THREE.Vector3(0, 1, 0);
+  private static readonly _aimScratch = new Vector3();
+  private static readonly _jitterScratch = new Vector3();
+  private static readonly _aimDirScratch = new Vector3();
+  private static readonly _toTargetScratch = new Vector3();
+  private static readonly _rightScratch = new Vector3();
+  private static readonly _upScratch = new Vector3();
+  private static readonly _parentFwdScratch = new Vector3();
+  private static readonly _targetAimScratch = new Vector3();
+  private static readonly _worldQScratch = new Quaternion();
+  private static readonly _parentQScratch = new Quaternion();
+  private static readonly _yForward = new Vector3(0, 1, 0);
   private static readonly _gunBankNameRe = /^gunbank(\d+)(?:-|$)/i;
   private static readonly _fireEventRe = /^fire(\d*)$/i;
 
@@ -163,11 +164,11 @@ export class MiniGameGunBank extends GameObject {
           const localZ = toTarget.dot(trueUp);
           if(localY <= 0){ return false; }
           if(hSpread > 0){
-            const horizDeg = THREE.MathUtils.radToDeg(Math.atan2(localX, localY));
+            const horizDeg = MathUtils.radToDeg(Math.atan2(localX, localY));
             if(Math.abs(horizDeg) > hSpread){ return false; }
           }
           if(vSpread > 0){
-            const vertDeg = THREE.MathUtils.radToDeg(Math.atan2(localZ, localY));
+            const vertDeg = MathUtils.radToDeg(Math.atan2(localZ, localY));
             if(Math.abs(vertDeg) > vSpread){ return false; }
           }
         }
@@ -379,7 +380,7 @@ export class MiniGameGunBank extends GameObject {
     }
   }
 
-  private static readonly _fireSoundPos = new THREE.Vector3();
+  private static readonly _fireSoundPos = new Vector3();
 
   /**
    * Fire SFX: player banks play a 2D one-shot (CSWMGBehaviorFire::Fire, 0x17);
@@ -548,10 +549,10 @@ export class MiniGameGunBank extends GameObject {
           }
           right.normalize();
           const up = MiniGameGunBank._upScratch.crossVectors(right, forward).normalize();
-          let yaw = THREE.MathUtils.radToDeg(
+          let yaw = MathUtils.radToDeg(
             Math.atan2(desired.dot(right), desired.dot(forward))
           );
-          let pitch = THREE.MathUtils.radToDeg(
+          let pitch = MathUtils.radToDeg(
             Math.atan2(desired.dot(up), desired.dot(forward))
           );
           if(hSpread > 0 && Math.abs(yaw) > hSpread){
@@ -561,8 +562,8 @@ export class MiniGameGunBank extends GameObject {
             pitch = Math.sign(pitch) * vSpread;
           }
           desired.copy(forward)
-            .addScaledVector(right, Math.tan(THREE.MathUtils.degToRad(yaw)))
-            .addScaledVector(up, Math.tan(THREE.MathUtils.degToRad(pitch)))
+            .addScaledVector(right, Math.tan(MathUtils.degToRad(yaw)))
+            .addScaledVector(up, Math.tan(MathUtils.degToRad(pitch)))
             .normalize();
         }
       }

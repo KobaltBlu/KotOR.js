@@ -1,4 +1,4 @@
-import type * as THREE from "three";
+import type { Color } from "@math";
 
 /**
  * IGUIControlColors interface.
@@ -11,14 +11,14 @@ import type * as THREE from "three";
  * @interface
  */
 export interface IGUIControlColors {
-    BORDER: THREE.Color;
-    BORDER_HOVER: THREE.Color;
+    BORDER: Color;
+    BORDER_HOVER: Color;
 
-    BORDER_HIGHLIGHT: THREE.Color;
-    BORDER_HIGHLIGHT_HOVER: THREE.Color;
+    BORDER_HIGHLIGHT: Color;
+    BORDER_HIGHLIGHT_HOVER: Color;
 
-    TEXT: THREE.Color;
-    TEXT_HIGHLIGHT: THREE.Color;
+    TEXT: Color;
+    TEXT_HIGHLIGHT: Color;
 
-    LOCKED: THREE.Color;
+    LOCKED: Color;
 }

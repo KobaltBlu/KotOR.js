@@ -1,5 +1,6 @@
 import { GFFStruct } from "@core/resource/GFFStruct";
 import * as THREE from "three";
+import { Box2, Color, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { GameState } from "@engine/runtime/GameState";
@@ -60,7 +61,7 @@ export class GUISlider extends GUIControl{
       height: 32,
     };
 
-    this.thumb.material = new THREE.SpriteMaterial( { map: null, color: new THREE.Color(0xFFFFFF) } );
+    this.thumb.material = new THREE.SpriteMaterial( { map: null, color: new Color(0xFFFFFF) } );
     this.thumb.material.transparent = true;
     this.thumb.mesh = new THREE.Sprite( this.thumb.material );
     this.widget.add(this.thumb.mesh);
@@ -79,16 +80,16 @@ export class GUISlider extends GUIControl{
       this.thumb.mesh.renderOrder = this.getRenderOrder(5);
       commitGuiTransform(this.thumb.mesh);
 
-      let parentPos = this.widget.getWorldPosition(new THREE.Vector3());
+      let parentPos = this.widget.getWorldPosition(new Vector3());
       const halfW = truncDiv(asExtentInt(this.extent.width), 2);
       const halfH = truncDiv(asExtentInt(this.extent.height), 2);
 
-      this.thumb.mesh.userData.box = new THREE.Box2(
-        new THREE.Vector2(
+      this.thumb.mesh.userData.box = new Box2(
+        new Vector2(
           asExtentInt(parentPos.x) - halfW,
           asExtentInt(parentPos.y) - halfH
         ),
-        new THREE.Vector2(
+        new Vector2(
           asExtentInt(parentPos.x) + halfW,
           asExtentInt(parentPos.y) + halfH
         )

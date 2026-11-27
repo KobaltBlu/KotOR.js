@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { Action } from "@engine/actions/Action";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -43,13 +43,13 @@ const DEST_LOOKAHEAD_SEC = 0.4;
  */
 export class ActionDrive extends Action {
 
-  private static readonly _tmpFwd = new THREE.Vector3();
-  private static readonly _tmpMove = new THREE.Vector3();
-  private static readonly _tmpDest = new THREE.Vector3();
-  private static readonly _tmpIdeal = new THREE.Vector3();
+  private static readonly _tmpFwd = new Vector3();
+  private static readonly _tmpMove = new Vector3();
+  private static readonly _tmpDest = new Vector3();
+  private static readonly _tmpIdeal = new Vector3();
 
   private destInitialized = false;
-  private destination = new THREE.Vector3();
+  private destination = new Vector3();
   private running = false;
 
   constructor( actionId: number = -1, groupId: number = -1 ){

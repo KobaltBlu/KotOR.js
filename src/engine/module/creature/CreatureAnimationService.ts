@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { MathUtils, Vector3 } from "@math";
 import { ActionType } from '@core/enums/actions/ActionType';
 import { AnimationPlaybackMode } from '@core/enums/animation/AnimationPlaybackMode';
 import { CombatMode } from '@core/enums/combat/CombatMode';
@@ -932,7 +932,7 @@ export class CreatureAnimationService {
 
     if(Math.abs(relativeYaw) <= this.host.headMaxHorizontalAngle){
       targetYaw = relativeYaw;
-      targetPitch = THREE.MathUtils.clamp(relativePitch, -this.host.headMaxVerticalAngle, this.host.headMaxVerticalAngle);
+      targetPitch = MathUtils.clamp(relativePitch, -this.host.headMaxVerticalAngle, this.host.headMaxVerticalAngle);
     }
 
     const CreatureClass = this.host.constructor as any;
@@ -1047,7 +1047,7 @@ export class CreatureAnimationService {
   }
 
   showLightSaberContactVisual(): void {
-    const position = new THREE.Vector3();
+    const position = new Vector3();
     const hook = this.host.model?.lightsaberhook;
     if(hook){
       hook.getWorldPosition(position);

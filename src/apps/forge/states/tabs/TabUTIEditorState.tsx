@@ -7,7 +7,7 @@ import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/UTxE
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabUTIEditor } from "@apps/forge/components/tabs/tab-uti-editor/TabUTIEditor";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import { ForgeItem, ItemPropertyEntry } from "@apps/forge/module-editor/ForgeItem";
 import {
   attachUtxModelPreview,
@@ -85,10 +85,10 @@ export class TabUTIEditorState extends TabState {
     await attachUtxModelPreview(this.ui3DRenderer, this.item);
   }
 
-  box3: THREE.Box3 = new THREE.Box3();
-  center: THREE.Vector3 = new THREE.Vector3();
-  size: THREE.Vector3 = new THREE.Vector3();
-  origin: THREE.Vector3 = new THREE.Vector3();
+  box3: Box3 = new Box3();
+  center: Vector3 = new Vector3();
+  size: Vector3 = new Vector3();
+  origin: Vector3 = new Vector3();
 
   updateCameraFocus(){
     if(!this.item.model) return;

@@ -13,7 +13,7 @@ import {
   invalidatePthStaticEdgeTable,
   type PthStaticEdgeTable,
 } from "@engine/pathfinding/pth-static-edge-table";
-import type { Vector3 } from "three";
+import type { Vector3 } from "@math";
 
 export { invalidatePthStaticEdgeTable };
 

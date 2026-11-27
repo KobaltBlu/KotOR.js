@@ -3,6 +3,7 @@ import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from 'three';
+import { Color, Vector3 } from "@math";
 import React from "react";
 import { TabModelViewer } from "@apps/forge/components/tabs/tab-model-viewer/TabModelViewer";
 import { UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
@@ -172,7 +173,7 @@ export class TabModelViewerState extends TabState {
   selectedTrack: ModelViewerEditableTrack | undefined;
   selectedKey: ModelViewerEditableKeySelection | undefined;
   followCameraHook: boolean = false;
-  groundColor: THREE.Color;
+  groundColor: Color;
   groundGeometry: THREE.WireframeGeometry<THREE.PlaneGeometry>;
   groundMaterial: THREE.LineBasicMaterial;
   groundMesh: THREE.LineSegments<THREE.WireframeGeometry<THREE.PlaneGeometry>, THREE.LineBasicMaterial>;
@@ -245,7 +246,7 @@ export class TabModelViewerState extends TabState {
     }
 
     // Geometry
-    this.groundColor = new THREE.Color(0.5, 0.5, 0.5);
+    this.groundColor = new Color(0.5, 0.5, 0.5);
     this.groundGeometry = new THREE.WireframeGeometry(new THREE.PlaneGeometry( 2500, 2500, 100, 100 ));
     this.groundMaterial = new THREE.LineBasicMaterial( { color: this.groundColor, linewidth: 2 } );
     this.groundMesh = new THREE.LineSegments( this.groundGeometry, this.groundMaterial );
@@ -340,9 +341,9 @@ export class TabModelViewerState extends TabState {
               isBezier: frame.isBezier,
               isLinearBezier: frame.isLinearBezier,
               lastFrame: frame.lastFrame,
-              a: new THREE.Vector3(),
-              b: new THREE.Vector3(),
-              c: new THREE.Vector3(),
+              a: new Vector3(),
+              b: new Vector3(),
+              c: new Vector3(),
             } as KotOR.IOdysseyControllerFrameGeneric)),
           });
           nextControllers.set(srcController.type, controller);
@@ -1021,9 +1022,9 @@ export class TabModelViewerState extends TabState {
       z: copyFrom?.z ?? 0,
       w: copyFrom?.w ?? 1,
       value: copyFrom?.value ?? 0,
-      a: copyFrom?.a ?? new THREE.Vector3(),
-      b: copyFrom?.b ?? new THREE.Vector3(),
-      c: copyFrom?.c ?? new THREE.Vector3(),
+      a: copyFrom?.a ?? new Vector3(),
+      b: copyFrom?.b ?? new Vector3(),
+      c: copyFrom?.c ?? new Vector3(),
       isBezier: copyFrom?.isBezier ?? false,
       isLinearBezier: copyFrom?.isLinearBezier ?? false,
       bezier: copyFrom?.bezier as any,

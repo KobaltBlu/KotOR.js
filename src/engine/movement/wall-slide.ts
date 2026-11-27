@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Placeable } from "@engine/module/Placeable";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
@@ -15,18 +15,18 @@ import { isWalkCheckBlockingFace } from "@engine/pathfinding/walk-check-material
  * walkEdges).
  */
 
-const _candBox = new THREE.Box3();
-const _candSize = new THREE.Vector3();
+const _candBox = new Box3();
+const _candSize = new Vector3();
 const _candEdges: WalkmeshEdge[] = [];
 const _candFaces: unknown[] = [];
 const _candRooms: unknown[] = [];
-const _scratchNormals: THREE.Vector3[] = [];
-const _worldA = new THREE.Vector3();
-const _worldB = new THREE.Vector3();
-const _worldC = new THREE.Vector3();
+const _scratchNormals: Vector3[] = [];
+const _worldA = new Vector3();
+const _worldB = new Vector3();
+const _worldC = new Vector3();
 const _worldVerts = [_worldA, _worldB, _worldC];
-const _edgeN = new THREE.Vector3();
-const _contactN = new THREE.Vector3();
+const _edgeN = new Vector3();
+const _contactN = new Vector3();
 /** Contact distance per pushed normal (parallel to the current `out`). */
 const _dedupeDist: number[] = [];
 
@@ -102,7 +102,7 @@ function edgeContactNormal(
   by: number,
   nx: number,
   ny: number,
-  out: THREE.Vector3
+  out: Vector3
 ): boolean {
   const nLen = Math.hypot(nx, ny);
   if(nLen < 1e-8) return false;
@@ -136,7 +136,7 @@ export function outwardEdgeNormal2d(
   by: number,
   refX: number,
   refY: number,
-  out: THREE.Vector3
+  out: Vector3
 ): boolean {
   let ex = bx - ax;
   let ey = by - ay;
@@ -157,13 +157,13 @@ export function outwardEdgeNormal2d(
 }
 
 /** Vector pool per output array so per-frame collection does not allocate. */
-const _pools = new WeakMap<THREE.Vector3[], THREE.Vector3[]>();
+const _pools = new WeakMap<Vector3[], Vector3[]>();
 
 /** Optional per-normal contact distance sink for the active collection. */
 let _distSink: number[] | undefined;
 
 function pushUniqueNormal(
-  out: THREE.Vector3[],
+  out: Vector3[],
   ux: number,
   uy: number,
   dist = 0
@@ -199,7 +199,7 @@ function pushUniqueNormal(
   const idx = out.length;
   let v = pool[idx];
   if(!v){
-    v = new THREE.Vector3();
+    v = new Vector3();
     pool[idx] = v;
   }
   out.push(v.set(nx, ny, 0));
@@ -222,9 +222,9 @@ function edgeKey(i: number, j: number): number {
  */
 function collectPlaceableFaceEdgeNormals(
   area: Area,
-  point: THREE.Vector3,
+  point: Vector3,
   collectR: number,
-  out: THREE.Vector3[]
+  out: Vector3[]
 ): void {
   const placeables = area.placeables as Placeable[] | undefined;
   if(!placeables?.length) return;
@@ -322,12 +322,12 @@ function collectPlaceableFaceEdgeNormals(
  */
 export function collectBlockingWalkEdgeNormals(
   area: Area | undefined,
-  point: THREE.Vector3,
+  point: Vector3,
   radius: number,
-  out: THREE.Vector3[] = _scratchNormals,
+  out: Vector3[] = _scratchNormals,
   /** When given, filled in parallel with `out`: distance to each contact. */
   outDistances?: number[]
-): THREE.Vector3[] {
+): Vector3[] {
   out.length = 0;
   if(outDistances) outDistances.length = 0;
   _distSink = outDistances;
@@ -341,9 +341,9 @@ export function collectBlockingWalkEdgeNormals(
 
 function collectInto(
   area: Area | undefined,
-  point: THREE.Vector3,
+  point: Vector3,
   radius: number,
-  out: THREE.Vector3[]
+  out: Vector3[]
 ): void {
   if(!area || !point || !(radius > 0)) return;
 
@@ -353,7 +353,7 @@ function collectInto(
   let edges: WalkmeshEdge[] | undefined;
   const candidateSource = (area as {
     getWalkCandidatesForBox?: (
-      box: THREE.Box3,
+      box: Box3,
       scratch?: { faces: unknown[]; edges: WalkmeshEdge[]; rooms: unknown[] }
     ) => { edges?: WalkmeshEdge[] };
   }).getWalkCandidatesForBox;
@@ -409,7 +409,7 @@ const CONSTRAINT_EPS = 1e-7;
 function satisfiesAll(
   vx: number,
   vy: number,
-  normals: ReadonlyArray<THREE.Vector3>,
+  normals: ReadonlyArray<Vector3>,
   gaps: ReadonlyArray<number> | undefined
 ): boolean {
   const scale = Math.max(1, Math.hypot(vx, vy));
@@ -440,10 +440,10 @@ function satisfiesAll(
 export function projectDesiredOntoNormals(
   desiredX: number,
   desiredY: number,
-  normals: ReadonlyArray<THREE.Vector3>,
-  out: THREE.Vector3,
+  normals: ReadonlyArray<Vector3>,
+  out: Vector3,
   gaps?: ReadonlyArray<number> | number
-): THREE.Vector3 {
+): Vector3 {
   const g = typeof gaps === "number" ? undefined : gaps;
   out.set(desiredX, desiredY, 0);
   if(!normals.length) return out;
@@ -501,8 +501,8 @@ export function projectDesiredOntoNormals(
 export function mostOpposingNormal(
   dx: number,
   dy: number,
-  normals: ReadonlyArray<THREE.Vector3>,
-  out: THREE.Vector3
+  normals: ReadonlyArray<Vector3>,
+  out: Vector3
 ): boolean {
   let best = -1;
   let bestDot = Infinity;

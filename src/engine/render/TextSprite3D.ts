@@ -1,5 +1,6 @@
 import { commitWorldTransform } from "@engine/render/worldMatrix";
 import * as THREE from "three";
+import { Box3, Color, Sphere, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
@@ -37,9 +38,9 @@ export class TextSprite3D {
   guiFont: GUIFont;
 
   text: IGUIControlText;
-  color: THREE.Color = new THREE.Color(1, 1, 1);
+  color: Color = new Color(1, 1, 1);
 
-  force: THREE.Vector3 = new THREE.Vector3(0, 0, 1);
+  force: Vector3 = new Vector3(0, 0, 1);
   speed: number = 1;
   scale: number = 0.001;
   textScale: number = 1;
@@ -51,7 +52,7 @@ export class TextSprite3D {
   ready: boolean = false;
   expired: boolean = false;
   disposed: boolean = false;
-  position: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  position: Vector3 = new Vector3(0, 0, 0);
 
   constructor( text: string = '', type: TextSprite3DType = TextSprite3DType.NEUTRAL ){
 
@@ -132,7 +133,7 @@ export class TextSprite3D {
     this.container.add(this.text.mesh);
   }
 
-  setColor(color: THREE.Color){
+  setColor(color: Color){
     this.color.copy(color);
   }
 
@@ -190,7 +191,7 @@ export class TextSprite3D {
     
     this.text.geometry.computeBoundingSphere = function () {
       if (this.boundingSphere === null) {
-        this.boundingSphere = new THREE.Sphere()
+        this.boundingSphere = new Sphere()
       }
     
       let positions = this.attributes.position.array
@@ -214,7 +215,7 @@ export class TextSprite3D {
 
     // this.text.geometry.computeBoundingBox;
     // this.text.geometry.computeBoundingSphere;
-    // const tSize = new THREE.Vector3;
+    // const tSize = new Vector3;
     // this.text.geometry.boundingBox.getSize(tSize);
     // this.text.mesh.position.x = -tSize.x/2;
   }
@@ -246,7 +247,7 @@ export class TextSprite3D {
     }
   }
 
-  computeBox(positions: number[] = [], output: THREE.Box3) {
+  computeBox(positions: number[] = [], output: Box3) {
     this.bounds(positions)
     output.min.set(box.min[0], box.min[1], 0)
     output.max.set(box.max[0], box.max[1], 0)
@@ -282,7 +283,7 @@ export class TextSprite3D {
 
   }
 
-  setInitialPosition(position: THREE.Vector3) {
+  setInitialPosition(position: Vector3) {
     this.position.copy(position);
   }
 

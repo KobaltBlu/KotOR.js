@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Vector2, Vector3, Vector4 } from "@math";
 import { ODYSSEY_AREA_WIND_DIRECTION } from "@engine/render/three/odyssey/windPowerContext";
 import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 import { OdysseyUniformBuffers } from "@engine/render/three/odyssey/OdysseyUniformBuffers";
@@ -10,7 +11,7 @@ const NOISE_PERIOD = 2.0;
 const DEG2RAD = Math.PI / 180;
 
 export interface PointSourceWind {
-  position: THREE.Vector3;
+  position: Vector3;
   radius: number;
   time: number;
   strength: number;
@@ -27,9 +28,9 @@ export class WindManager {
   context: any;
 
   windLevel = 0;
-  globalWind = new THREE.Vector3();
-  windDelta = new THREE.Vector3();
-  windMaxDeviation = new THREE.Vector2();
+  globalWind = new Vector3();
+  windDelta = new Vector3();
+  windMaxDeviation = new Vector2();
 
   noiseField0 = new Float32Array(WIND_GRID_CELLS);
   noiseField1 = new Float32Array(WIND_GRID_CELLS);
@@ -45,8 +46,8 @@ export class WindManager {
   windNoiseMap: THREE.DataTexture;
   private noiseTextureData: Float32Array;
 
-  windPointSources: THREE.Vector4[] = [];
-  windPointStrengths: THREE.Vector2[] = [];
+  windPointSources: Vector4[] = [];
+  windPointStrengths: Vector2[] = [];
 
   /** Shared uniform value objects — materials hold references to these. */
   readonly uniformValues = {
@@ -59,8 +60,8 @@ export class WindManager {
 
   windCacheID = 0;
 
-  private _scratchPos = new THREE.Vector3();
-  private _scratchWind = new THREE.Vector3();
+  private _scratchPos = new Vector3();
+  private _scratchWind = new Vector3();
 
   constructor() {
     this.currentNoiseField = this.noiseField0;
@@ -81,8 +82,8 @@ export class WindManager {
     this.windNoiseMap.needsUpdate = true;
 
     for (let i = 0; i < MAX_POINT_SOURCES; i++) {
-      this.windPointSources.push(new THREE.Vector4());
-      this.windPointStrengths.push(new THREE.Vector2());
+      this.windPointSources.push(new Vector4());
+      this.windPointStrengths.push(new Vector2());
     }
 
     this.fillNoiseField(this.noiseField0);
@@ -168,7 +169,7 @@ export class WindManager {
   }
 
   addPointSourceWind(
-    position: THREE.Vector3,
+    position: Vector3,
     radius: number,
     time: number,
     strength: number
@@ -280,7 +281,7 @@ export class WindManager {
     return current + (next - current) * this.noiseAlpha;
   }
 
-  private applyDeviation(base: THREE.Vector3, worldX: number, worldY: number, noise: number): THREE.Vector3 {
+  private applyDeviation(base: Vector3, worldX: number, worldY: number, noise: number): Vector3 {
     let horizontalDev = 0;
     if (this.windMaxDeviation.x !== 0) {
       horizontalDev = ((noise * 2) * this.windMaxDeviation.x - this.windMaxDeviation.x) * 0.5;
@@ -295,7 +296,7 @@ export class WindManager {
     return this.rotateVectorByTrigLookup(base, horizontalDev, verticalDev);
   }
 
-  private rotateVectorByTrigLookup(v: THREE.Vector3, horizontalDev: number, verticalDev: number): THREE.Vector3 {
+  private rotateVectorByTrigLookup(v: Vector3, horizontalDev: number, verticalDev: number): Vector3 {
     const step = Math.PI / 16;
     const hIdx = Math.round(horizontalDev / step) & 31;
     const vIdx = Math.round(verticalDev / step) & 31;
@@ -309,18 +310,18 @@ export class WindManager {
     const qy = vs * hc;
     const qz = -vs * hs;
 
-    const u = new THREE.Vector3(qx, qy, qz);
-    const result = new THREE.Vector3();
+    const u = new Vector3(qx, qy, qz);
+    const result = new Vector3();
     const dotUV = u.dot(v);
     const dotUU = u.dot(u);
     result.copy(u).multiplyScalar(2 * dotUV);
     result.addScaledVector(v, qw * qw - dotUU);
-    result.add(new THREE.Vector3().crossVectors(u, v).multiplyScalar(2 * qw));
+    result.add(new Vector3().crossVectors(u, v).multiplyScalar(2 * qw));
     return result;
   }
 
-  pointSourceWindVector(position: THREE.Vector3): THREE.Vector3 {
-    const result = new THREE.Vector3();
+  pointSourceWindVector(position: Vector3): Vector3 {
+    const result = new Vector3();
     for (const src of this.pointSourceWinds) {
       const delta = this._scratchPos.copy(position).sub(src.position);
       const d = Math.max(Math.abs(delta.x), Math.abs(delta.y), Math.abs(delta.z));
@@ -335,9 +336,9 @@ export class WindManager {
     return result;
   }
 
-  getGlobalWindNoPoint(position: THREE.Vector3, scale: number): THREE.Vector3 {
+  getGlobalWindNoPoint(position: Vector3, scale: number): Vector3 {
     if (this.globalWind.lengthSq() < 1e-12) {
-      return new THREE.Vector3();
+      return new Vector3();
     }
 
     const noise = this.sampleBlendedNoise(position.x, position.y);
@@ -351,19 +352,19 @@ export class WindManager {
     return mag > 5.0 ? 5.0 / mag : 1.0;
   }
 
-  getGlobalWind(position: THREE.Vector3, scale: number): THREE.Vector3 {
+  getGlobalWind(position: Vector3, scale: number): Vector3 {
     const noise = this.sampleBlendedNoise(position.x, position.y);
     this._scratchWind.copy(this.globalWind).multiplyScalar(scale * noise);
     this._scratchWind.add(this.pointSourceWindVector(position));
 
     if (this._scratchWind.lengthSq() < 1e-12 && this.globalWind.lengthSq() < 1e-12) {
-      return new THREE.Vector3();
+      return new Vector3();
     }
 
     return this.applyDeviation(this._scratchWind, position.x, position.y, noise);
   }
 
-  getGlobalPointWind(position: THREE.Vector3, _scale?: number): THREE.Vector3 {
+  getGlobalPointWind(position: Vector3, _scale?: number): Vector3 {
     return this.pointSourceWindVector(position);
   }
 

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Vector3 } from "@math";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
 import type { Door } from "@engine/module/Door";
 import type { GameObject } from "@engine/module/GameObject";
@@ -22,13 +23,13 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-const _tmpA = new THREE.Vector3();
-const _tmpB = new THREE.Vector3();
-const _closest = new THREE.Vector3();
+const _tmpA = new Vector3();
+const _tmpB = new Vector3();
+const _closest = new Vector3();
 
 type AreaWalk = {
-  isPointWalkable?: (p: THREE.Vector3) => boolean;
-  getNearestWalkablePoint?: (p: THREE.Vector3, r?: number) => THREE.Vector3;
+  isPointWalkable?: (p: Vector3) => boolean;
+  getNearestWalkablePoint?: (p: Vector3, r?: number) => Vector3;
 };
 
 /**
@@ -38,8 +39,8 @@ type AreaWalk = {
  */
 function preferWalkable(
   area: AreaWalk | undefined,
-  point: THREE.Vector3
-): THREE.Vector3 {
+  point: Vector3
+): Vector3 {
   if(area?.isPointWalkable?.(point)){
     return point.clone();
   }
@@ -53,7 +54,7 @@ function getWalkmesh(obj: GameObject): OdysseyWalkMesh | undefined {
   return (obj as any)?.collisionManager?.walkmesh as OdysseyWalkMesh | undefined;
 }
 
-function pushMeshUsePositions(obj: GameObject, out: THREE.Vector3[]): void {
+function pushMeshUsePositions(obj: GameObject, out: Vector3[]): void {
   const walkmesh = getWalkmesh(obj);
   if(!walkmesh?.getRelativeUsePositionWorld) return;
 
@@ -80,10 +81,10 @@ function pushMeshUsePositions(obj: GameObject, out: THREE.Vector3[]): void {
  */
 function pickNearestWalkable(
   area: AreaWalk | undefined,
-  from: THREE.Vector3,
-  candidates: THREE.Vector3[]
-): THREE.Vector3 | undefined {
-  let best: THREE.Vector3 | undefined;
+  from: Vector3,
+  candidates: Vector3[]
+): Vector3 | undefined {
+  let best: Vector3 | undefined;
   let bestDist = Infinity;
 
   for(let i = 0; i < candidates.length; i++){
@@ -107,10 +108,10 @@ function pickNearestWalkable(
 /** Door: mesh hooks + transition line; nearer walkable wins. */
 export function getDoorNearestActionPoint(
   door: Door,
-  from: THREE.Vector3,
+  from: Vector3,
   _ownerPerspace: number = 0.35
-): THREE.Vector3 {
-  const candidates: THREE.Vector3[] = [];
+): Vector3 {
+  const candidates: Vector3[] = [];
   pushMeshUsePositions(door, candidates);
 
   if(!door.transitionLine){
@@ -149,10 +150,10 @@ export function getDoorNearestActionPoint(
  */
 export function getPlaceableNearestActionPoint(
   placeable: Placeable,
-  from: THREE.Vector3,
+  from: Vector3,
   ownerPerspace: number = 0.35
-): THREE.Vector3 {
-  const candidates: THREE.Vector3[] = [];
+): Vector3 {
+  const candidates: Vector3[] = [];
   pushMeshUsePositions(placeable, candidates);
 
   if(!candidates.length){
@@ -173,12 +174,12 @@ export function getPlaceableNearestActionPoint(
     }
 
     const offset = Math.max(0.75, ownerPerspace + 0.4);
-    candidates.push(new THREE.Vector3(
+    candidates.push(new Vector3(
       origin.x + forwardX * offset,
       origin.y + forwardY * offset,
       origin.z
     ));
-    candidates.push(new THREE.Vector3(
+    candidates.push(new Vector3(
       origin.x - forwardX * offset,
       origin.y - forwardY * offset,
       origin.z
@@ -211,9 +212,9 @@ export function getPlaceableNearestActionPoint(
  */
 export function getNearestActionPoint(
   target: GameObject,
-  from: THREE.Vector3,
+  from: Vector3,
   owner?: GameObject
-): THREE.Vector3 {
+): Vector3 {
   const perspace = getPathPersonalSpace(owner as any);
   if(isDoor(target)){
     return getDoorNearestActionPoint(target as Door, from, perspace);
@@ -231,7 +232,7 @@ export function getNearestActionPoint(
 export function getAttackApproachPoint(
   target: GameObject,
   attacker: GameObject
-): THREE.Vector3 {
+): Vector3 {
   return getNearestActionPoint(target, attacker.position, attacker);
 }
 
@@ -241,9 +242,9 @@ export function getAttackApproachPoint(
  */
 export function getMeshNearestActionPoint(
   obj: GameObject,
-  from: THREE.Vector3
-): THREE.Vector3 | undefined {
-  const candidates: THREE.Vector3[] = [];
+  from: Vector3
+): Vector3 | undefined {
+  const candidates: Vector3[] = [];
   pushMeshUsePositions(obj, candidates);
   if(!candidates.length) return undefined;
   let best = candidates[0];

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
 import type { ComputedPath } from "@engine/pathfinding/ComputedPath";
@@ -26,7 +26,7 @@ export const WALKMESH_BLOCK_REPATH_FRAMES = 3;
 /** Skip origin-duplicated / micro hops when validating path polylines. */
 const HOP_EPS_SQ = 1e-6;
 
-const _detour = new THREE.Vector3();
+const _detour = new Vector3();
 
 /**
  * True when a plot-graph / PTH edge chord stays on walkmesh (creatures ignored).
@@ -37,8 +37,8 @@ const _detour = new THREE.Vector3();
  */
 export function isWalkmeshEdgeWalkClear(
   area: Area | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   owner?: GameObject
 ): boolean {
   if(!area || !from || !to) return true;
@@ -83,8 +83,8 @@ export function isWalkmeshEdgeWalkClear(
  */
 export function isWalkmeshHopBlocked(
   area: Area | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   owner?: GameObject,
   blockingTimer: number = 0
 ): boolean {
@@ -115,7 +115,7 @@ export function isWalkmeshHopBlocked(
  */
 export function pathHopsAreWalkClear(
   area: Area | undefined,
-  origin: THREE.Vector3,
+  origin: Vector3,
   path: ComputedPath | undefined,
   owner?: GameObject
 ): boolean {
@@ -146,7 +146,7 @@ export function pathHopsAreWalkClear(
  */
 export function dropWalkmeshBlockedPathPrefix(
   area: Area | undefined,
-  from: THREE.Vector3,
+  from: Vector3,
   path: ComputedPath | undefined,
   owner?: GameObject,
   blockingTimer: number = 0
@@ -170,8 +170,8 @@ const DETOUR_ANGLES = 16;
 
 function isReachableEscapeStep(
   area: Area,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   owner?: GameObject
 ): boolean {
   // Escape ring steps ignore creature personal-space inflation — jammed doorway
@@ -202,10 +202,10 @@ function isReachableEscapeStep(
  */
 export function findWalkClearDetour(
   area: Area | undefined,
-  from: THREE.Vector3,
-  dest: THREE.Vector3,
+  from: Vector3,
+  dest: Vector3,
   owner?: GameObject
-): THREE.Vector3 | undefined {
+): Vector3 | undefined {
   if(!area || !from || !dest) return undefined;
   if(typeof area.isPointWalkable !== "function") return undefined;
 
@@ -225,9 +225,9 @@ export function findWalkClearDetour(
   }
 
   const baseDist = Math.hypot(dest.x - searchFrom.x, dest.y - searchFrom.y);
-  let bestClearToDest: THREE.Vector3 | undefined;
+  let bestClearToDest: Vector3 | undefined;
   let bestClearToDestDist = Number.POSITIVE_INFINITY;
-  let bestCloser: THREE.Vector3 | undefined;
+  let bestCloser: Vector3 | undefined;
   let bestCloserDist = baseDist;
 
   for(let ri = 0; ri < DETOUR_RADII.length; ri++){

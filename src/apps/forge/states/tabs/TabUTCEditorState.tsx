@@ -4,7 +4,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import * as KotOR from "@apps/forge/KotOR";
 import { snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
 import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/UTxEditorHelpers";
-import * as THREE from 'three';
+import { Box3, Vector3 } from "@math";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabUTCEditor } from "@apps/forge/components/tabs/tab-utc-editor/TabUTCEditor";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
@@ -66,10 +66,10 @@ export class TabUTCEditorState extends TabState {
     });
   }
 
-  box3: THREE.Box3 = new THREE.Box3();
-  center: THREE.Vector3 = new THREE.Vector3();
-  size: THREE.Vector3 = new THREE.Vector3();
-  origin: THREE.Vector3 = new THREE.Vector3();
+  box3: Box3 = new Box3();
+  center: Vector3 = new Vector3();
+  size: Vector3 = new Vector3();
+  origin: Vector3 = new Vector3();
 
   async attachPreview(): Promise<void> {
     await attachUtxModelPreview(this.ui3DRenderer, this.creature);

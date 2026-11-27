@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { Action } from "@engine/actions/Action";
@@ -42,7 +42,7 @@ import type { Creature } from "@engine/module/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 
-const _safeDest = new THREE.Vector3();
+const _safeDest = new Vector3();
 
 /** Min seconds between jam repath+detour attempts on one ActionMoveToPoint. */
 const JAM_REPATH_COOLDOWN_S = 0.5;
@@ -53,8 +53,8 @@ const JAM_REPATH_COOLDOWN_S = 0.5;
  */
 function snapLiveChaseDest(
   owner: Creature,
-  live: THREE.Vector3
-): THREE.Vector3 {
+  live: Vector3
+): Vector3 {
   const area = owner.area;
   _safeDest.copy(live);
   if(!area){
@@ -78,7 +78,7 @@ function snapLiveChaseDest(
  */
 function snapCapsuleSafeDest(
   owner: Creature,
-  dest: THREE.Vector3
+  dest: Vector3
 ): void {
   const area = owner.area;
   if(!area) return;
@@ -105,8 +105,8 @@ function snapCapsuleSafeDest(
  */
 export class ActionMoveToPoint extends Action {
 
-  target_position: THREE.Vector3 = new THREE.Vector3();
-  real_target_position: THREE.Vector3 = new THREE.Vector3();
+  target_position: Vector3 = new Vector3();
+  real_target_position: Vector3 = new Vector3();
 
   /** Lite pathfind info — lastCode / endpoints for early-out. */
   pathFindInfo: PathFindInfoLite | undefined;
@@ -369,7 +369,7 @@ export class ActionMoveToPoint extends Action {
    */
   private stepWalkUpdate(
     owner: Creature,
-    goal: THREE.Vector3,
+    goal: Vector3,
     run: boolean,
     delta: number
   ): CreatureWalkResult {

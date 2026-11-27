@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, ColorManagement, Frustum, Matrix4, Raycaster, Vector2, Vector3 } from "@math";
 import {
   AppearanceManager, AutoPauseManager, TLKManager, CharGenManager, LevelUpManager, CheatConsoleManager, CameraShakeManager, CursorManager, DialogMessageManager,
   FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, LightManager, OdysseyShadowManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
@@ -37,6 +38,7 @@ import { EngineContext } from "@engine/runtime/EngineContext";
 
 // Preserve r149-like color appearance until a dedicated color-management pass.
 THREE.ColorManagement.enabled = false;
+ColorManagement.enabled = false;
 
 export interface GameStateInitializeOptions {
   Game: GameEngineType,
@@ -117,10 +119,10 @@ export class GameState implements EngineContext {
   
   static CameraDebugZoom = 1;
   
-  static raycaster = new THREE.Raycaster();
-  static mouse = new THREE.Vector2();
-  static mouseUI = new THREE.Vector2();
-  static screenCenter = new THREE.Vector3();
+  static raycaster = new Raycaster();
+  static mouse = new Vector2();
+  static mouseUI = new Vector2();
+  static screenCenter = new Vector3();
   
   static SOLOMODE = false;
   static isLoadingSave = false;
@@ -278,31 +280,31 @@ export class GameState implements EngineContext {
   static scene_movie: THREE.Scene;
 
   //Camera properties
-  static frustumMat4: THREE.Matrix4;
+  static frustumMat4: Matrix4;
   static camera: THREE.PerspectiveCamera;
   static currentCamera: THREE.Camera;
   static followerCamera: THREE.PerspectiveCamera;
   static camera_dialog: THREE.PerspectiveCamera;
   static camera_animated: THREE.PerspectiveCamera;
   static camera_gui: THREE.OrthographicCamera;
-  static currentCameraPosition: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  static currentCameraPosition: Vector3 = new Vector3(0, 0, 0);
   static staticCameras: THREE.PerspectiveCamera[];
   static staticCameraIndex: number;
   static animatedCameraIndex: number;
-  static viewportFrustum: THREE.Frustum;
-  static viewportProjectionMatrix: THREE.Matrix4;
+  static viewportFrustum: Frustum;
+  static viewportProjectionMatrix: Matrix4;
 
   // Scene light-model ambient = ARE DynAmbientColor (SetAmbient during LoadArea).
   // Sun/moon ambient = directional light ambient channel; diffuse = gidy_sun_diff.
-  static ambientColor = new THREE.Color(0xFFFFFF);
-  static sunAmbientColor = new THREE.Color(0x000000);
-  static sunColor = new THREE.Color(0xFFFFFF);
+  static ambientColor = new Color(0xFFFFFF);
+  static sunAmbientColor = new Color(0x000000);
+  static sunColor = new Color(0xFFFFFF);
   /** Direction toward gidy_sun at (4000, 4500, 7000) — LoadArea. */
-  static sunDirection = new THREE.Vector3(4000, 4500, 7000).normalize();
+  static sunDirection = new Vector3(4000, 4500, 7000).normalize();
   /** @deprecated Use ambientColor — kept for rare debug callers. */
-  static globalLight: { color: THREE.Color; intensity: number } | undefined;
+  static globalLight: { color: Color; intensity: number } | undefined;
   /** @deprecated Use sunColor — kept for rare debug callers. */
-  static sunLight: { color: THREE.Color; intensity: number; position: THREE.Vector3 } | undefined;
+  static sunLight: { color: Color; intensity: number; position: Vector3 } | undefined;
   /** global `shadowAlpha` (0–1) from day/night cycle — stencil shadow darkness. */
   static shadowAlpha = 0;
   /**
@@ -322,7 +324,7 @@ export class GameState implements EngineContext {
   /** Set by updateShadowSystems; Render skips a second selection pass when true. */
   static shadowSystemsUpdatedThisFrame = false;
   static currentLeader: Creature;
-  static playerFeetOffset: THREE.Vector3;
+  static playerFeetOffset: Vector3;
   static collisionList: any[];
   static walkmeshList: any[];
 
@@ -417,6 +419,6 @@ export class GameState implements EngineContext {
     }
   }
 
-  static forwardVector = new THREE.Vector3(0, 0, );
+  static forwardVector = new Vector3(0, 0, );
 
 }

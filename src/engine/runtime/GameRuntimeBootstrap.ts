@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Frustum, Matrix4, Vector3 } from "@math";
 import Stats from 'three/examples/jsm/libs/stats.module';
 
 import { GameState } from "@engine/runtime/GameState";
@@ -265,18 +266,18 @@ export class GameRuntimeBootstrap {
     GameState.scene_gui.matrixWorldAutoUpdate = false;
     freezeGuiObject(GameState.scene_movie);
     GameState.scene_movie.matrixWorldAutoUpdate = false;
-    GameState.frustumMat4 = new THREE.Matrix4();
+    GameState.frustumMat4 = new Matrix4();
     GameState.camera = FollowerCamera.camera;
 
     GameState.camera_dialog = new THREE.PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.01, 15000 );
-    GameState.camera_dialog.up = new THREE.Vector3( 0, 0, 1 );
+    GameState.camera_dialog.up = new Vector3( 0, 0, 1 );
     // Animated clip defaults match SetAnimatedCamera (0.1, 10000)
     GameState.camera_animated = new THREE.PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.1, 10000 );
     // Match dialog / follower cameras — Aurora world is Z-up.
-    GameState.camera_animated.up = new THREE.Vector3( 0, 0, 1 );
-    GameState.camera.up = new THREE.Vector3( 0, 0, 1 );
+    GameState.camera_animated.up = new Vector3( 0, 0, 1 );
+    GameState.camera.up = new Vector3( 0, 0, 1 );
     GameState.camera.position.set( .1, 5, 1 );              // offset the camera a bit
-    GameState.camera.lookAt(new THREE.Vector3( 0, 0, 0 ));
+    GameState.camera.lookAt(new Vector3( 0, 0, 0 ));
     
     const guiFrustum = orthoFrustumInt(
       GameState.ResolutionManager.getViewportWidth(),
@@ -289,7 +290,7 @@ export class GameRuntimeBootstrap {
       guiFrustum.bottom,
       1, 1000
     );
-    GameState.camera_gui.up = new THREE.Vector3( 0, 0, 1 );
+    GameState.camera_gui.up = new Vector3( 0, 0, 1 );
     GameState.camera_gui.position.z = 500;
     GameState.camera_gui.updateProjectionMatrix();
     GameState.scene_gui.add(new THREE.AmbientLight(0x60534A));
@@ -305,8 +306,8 @@ export class GameRuntimeBootstrap {
     GameState.animatedCameraIndex = 0;
     GameState.currentCamera = GameState.camera;
 
-    GameState.viewportFrustum = new THREE.Frustum();
-    GameState.viewportProjectionMatrix = new THREE.Matrix4();
+    GameState.viewportFrustum = new Frustum();
+    GameState.viewportProjectionMatrix = new Matrix4();
 
     // DynAmbient + sun ambient/diffuse — OdysseyLightingBinder (no THREE lights)
     GameState.ambientColor.setRGB(1, 1, 1);
@@ -321,7 +322,7 @@ export class GameRuntimeBootstrap {
     OdysseyLightingBinder.setAreaSunDirection(GameState.sunDirection.x, GameState.sunDirection.y, GameState.sunDirection.z);
 
     GameState.currentLeader = undefined;
-    GameState.playerFeetOffset = new THREE.Vector3(0,0,1);
+    GameState.playerFeetOffset = new Vector3(0,0,1);
 
     GameState.collisionList = [];
     GameState.walkmeshList = [];

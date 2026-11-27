@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box2, Box3, Color, Sphere, Vector2, Vector3 } from "@math";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { IDPadTarget } from "@engine/interface/gui/IDPadTarget";
@@ -76,7 +77,7 @@ const box = { min: [0, 0], max: [0, 0] }
  */
 export class GUIControl {
   objectType: number = GUIControlTypeMask.GUIControl;
-  position: THREE.Vector3 = new THREE.Vector3();
+  position: Vector3 = new Vector3();
   list: GUIListBox;
   isProtoItem: boolean;
   node: any;
@@ -88,13 +89,13 @@ export class GUIControl {
   }
   
   static COLORS: IGUIControlColors = {
-    BORDER: new THREE.Color(1, 1, 1),
-    BORDER_HOVER: new THREE.Color(1, 1, 1),
-    BORDER_HIGHLIGHT: new THREE.Color(1, 1, 1),
-    BORDER_HIGHLIGHT_HOVER: new THREE.Color(1, 1, 1),
-    TEXT: new THREE.Color(1, 1, 1),
-    TEXT_HIGHLIGHT: new THREE.Color(1, 1, 1),
-    LOCKED: new THREE.Color(1, 0, 0),
+    BORDER: new Color(1, 1, 1),
+    BORDER_HOVER: new Color(1, 1, 1),
+    BORDER_HIGHLIGHT: new Color(1, 1, 1),
+    BORDER_HIGHLIGHT_HOVER: new Color(1, 1, 1),
+    TEXT: new Color(1, 1, 1),
+    TEXT_HIGHLIGHT: new Color(1, 1, 1),
+    LOCKED: new Color(1, 0, 0),
   };
 
   id: number = 0;
@@ -116,10 +117,10 @@ export class GUIControl {
 
   anchor: Anchor = Anchor.None;
 
-  offset: THREE.Vector2;
-  worldPosition: THREE.Vector3;
+  offset: Vector2;
+  worldPosition: Vector3;
   widget: THREE.Group;
-  box: THREE.Box2;
+  box: Box2;
   children: GUIControl[] = [];
   zOffset: number = 1;
   zIndex: number = 0;
@@ -134,9 +135,9 @@ export class GUIControl {
     hover:      []
   };
 
-  defaultColor: THREE.Color;
-  defaultHighlightColor: THREE.Color;
-  defaultLockedColor: THREE.Color;
+  defaultColor: Color;
+  defaultHighlightColor: Color;
+  defaultLockedColor: Color;
 
   allowClick: boolean = true;
   disableSelection: boolean = false;
@@ -220,7 +221,7 @@ export class GUIControl {
   highlightEnabled: boolean;
   highlightFillEnabled: boolean;
   hovering: boolean;
-  anchorOffset: THREE.Vector2 = new THREE.Vector2(0, 0);
+  anchorOffset: Vector2 = new Vector2(0, 0);
   editable: boolean;
   selected: boolean;
   onSelect: Function;
@@ -264,32 +265,32 @@ export class GUIControl {
     this.parent = parent;
     this.scale = scale;
 
-    this.offset = new THREE.Vector2();
+    this.offset = new Vector2();
 
     this.widget = new THREE.Group();
     this.widget.userData.control = this;
     freezeGuiObject(this.widget);
 
-    this.worldPosition = new THREE.Vector3();
-    this.box = new THREE.Box2(
-      new THREE.Vector2(
+    this.worldPosition = new Vector3();
+    this.box = new Box2(
+      new Vector2(
         0,
         0
       ),
-      new THREE.Vector2(
+      new Vector2(
         0,
         0
       )
     );
 
-    this.defaultColor = new THREE.Color(0.0, 0.658824, 0.980392);
-    this.defaultHighlightColor = new THREE.Color(1, 1, 0);
-    this.defaultLockedColor = new THREE.Color(1, 0, 0);
+    this.defaultColor = new Color(0.0, 0.658824, 0.980392);
+    this.defaultHighlightColor = new Color(1, 1, 0);
+    this.defaultLockedColor = new Color(1, 0, 0);
 
     if(GameState.GameKey == GameEngineType.TSL){
-      this.defaultColor = new THREE.Color(0.10196078568697, 0.69803923368454, 0.549019634723663);
-      this.defaultHighlightColor = new THREE.Color(0.800000011920929, 0.800000011920929, 0.6980392336845398);
-      this.defaultLockedColor = new THREE.Color(1, 0, 0);
+      this.defaultColor = new Color(0.10196078568697, 0.69803923368454, 0.549019634723663);
+      this.defaultHighlightColor = new Color(0.800000011920929, 0.800000011920929, 0.6980392336845398);
+      this.defaultLockedColor = new Color(1, 0, 0);
     }
 
     this.allowClick = true;
@@ -323,7 +324,7 @@ export class GUIControl {
     //--------//
 
     this.border = {
-      color: new THREE.Color(this.defaultColor),
+      color: new Color(this.defaultColor),
       corner: '',
       edge: '',
       fill: {
@@ -341,7 +342,7 @@ export class GUIControl {
     //-----------//
 
     this.highlight = {
-      color: new THREE.Color(this.defaultHighlightColor),
+      color: new Color(this.defaultHighlightColor),
       corner: '',
       edge: '',
       fill: {
@@ -368,7 +369,7 @@ export class GUIControl {
     //------//
 
     this.text = {
-      color: new THREE.Color(this.defaultColor),
+      color: new Color(this.defaultColor),
       font: '', //fnt_d16x16b
       strref: -1,
       text: '',
@@ -668,7 +669,7 @@ export class GUIControl {
         }
 
         if(typeof this.border.color === 'undefined'){
-          this.border.color = new THREE.Color(1, 1, 1); //this.defaultColor;
+          this.border.color = new Color(1, 1, 1); //this.defaultColor;
         }
   
         this.border.dimension = border.getFieldByLabel('DIMENSION')?.getValue() || 0;
@@ -731,7 +732,7 @@ export class GUIControl {
         }
   
         if(typeof this.highlight.color === 'undefined'){
-          this.highlight.color = new THREE.Color(1, 1, 1); //this.defaultColor;
+          this.highlight.color = new Color(1, 1, 1); //this.defaultColor;
         }
 
         this.highlight.dimension = highlight.getFieldByLabel('DIMENSION')?.getValue() || 0;
@@ -1643,7 +1644,7 @@ export class GUIControl {
     const parentW = asExtentInt(parentExtent.width);
     const parentH = asExtentInt(parentExtent.height);
     const centered = extentToCenteredPosition(this.extent, parentW, parentH);
-    this.anchorOffset = new THREE.Vector2(centered.x, centered.y);
+    this.anchorOffset = new Vector2(centered.x, centered.y);
 
     // Anchored offsets are in panel-local space, which the panel widget scales by
     // menu.scale. Express the viewport in that space so each anchor corner stays
@@ -1717,7 +1718,7 @@ export class GUIControl {
         this.anchorOffset.y = truncDiv(vpH, 2) - top - truncDiv(h, 2);
       } break;
       default:
-        this.anchorOffset = new THREE.Vector2(centered.x, centered.y);
+        this.anchorOffset = new Vector2(centered.x, centered.y);
       break;
     }
 
@@ -1787,7 +1788,7 @@ export class GUIControl {
   }
 
   updateBounds(){
-    let worldPosition: THREE.Vector3 = new THREE.Vector3;
+    let worldPosition: Vector3 = new Vector3;
     const w = asExtentInt(this.extent.width);
     const h = asExtentInt(this.extent.height);
     if(this.list){
@@ -2107,7 +2108,7 @@ export class GUIControl {
 
     geometry.computeBoundingSphere = function () {
       if (this.boundingSphere === null) {
-        this.boundingSphere = new THREE.Sphere()
+        this.boundingSphere = new Sphere()
       }
     
       let positions = this.attributes.position.array
@@ -2162,7 +2163,7 @@ export class GUIControl {
     
   }
 
-  textSize: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  textSize: Vector3 = new Vector3(0, 0, 0);
 
   alignText(){
     if(this.text.geometry && this.text.geometry.boundingBox){
@@ -2529,13 +2530,13 @@ export class GUIControl {
     }
   }
 
-  computeBox(positions: number[] = [], output: THREE.Box3) {
+  computeBox(positions: number[] = [], output: Box3) {
     this.bounds(positions)
     output.min.set(box.min[0], box.min[1], 0)
     output.max.set(box.max[0], box.max[1], 0)
   }
 
-  computeSphere (positions: number[] = [], output: THREE.Sphere) {
+  computeSphere (positions: number[] = [], output: Sphere) {
     this.bounds(positions)
     let minX = box.min[0]
     let minY = box.min[1]

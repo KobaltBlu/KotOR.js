@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Line3, Vector3 } from "@math";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import type { Area } from "@engine/module/Area";
@@ -18,8 +18,8 @@ import type { Door } from "@engine/module/Door";
 /** How far from the straight walk line a door can sit and still count as on it. */
 const DOOR_LINE_PAD = 2.5;
 
-const _seg = new THREE.Line3();
-const _closest = new THREE.Vector3();
+const _seg = new Line3();
+const _closest = new Vector3();
 
 /** True when a closed door has an open queued for itself or is mid-open. */
 export function isDoorAboutToOpen(door: Door): boolean {
@@ -42,8 +42,8 @@ export function isDoorAboutToOpen(door: Door): boolean {
 /** The first door near the straight line from → to that is about to open. */
 export function findOpeningDoorOnLine(
   area: Area | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   pad: number = DOOR_LINE_PAD
 ): Door | undefined {
   const doors = area?.doors;

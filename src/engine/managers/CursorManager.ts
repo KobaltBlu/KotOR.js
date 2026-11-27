@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box3, Raycaster, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { Mouse } from "@engine/controls/Mouse";
 import type { GameObject } from "@engine/module/GameObject";
@@ -129,10 +130,10 @@ export class CursorManager {
 	/** Subset of module objects considered for selection/hover */
 	static visibleObjects: GameObject[];
 
-	static #tmpWorld = new THREE.Vector3();
-	static #tmpHit = new THREE.Vector3();
-	static #tmpNdc = new THREE.Vector3();
-	static #tmpBox = new THREE.Box3();
+	static #tmpWorld = new Vector3();
+	static #tmpHit = new Vector3();
+	static #tmpNdc = new Vector3();
+	static #tmpBox = new Box3();
 
 	/**
 	 * GetStickyMouseThreshhold / Android
@@ -162,9 +163,9 @@ export class CursorManager {
 	 * - (player - cam) · (obj - cam) >= 0 in XY (same half-space as the player)
 	 */
 	static passesMousePickGates(
-		player: THREE.Vector3,
-		camera: THREE.Vector3,
-		object: THREE.Vector3,
+		player: Vector3,
+		camera: Vector3,
+		object: Vector3,
 		maxDistSq: number = MOUSE_PICK_RANGE_SQ,
 	): boolean {
 		const dx = object.x - player.x;
@@ -690,7 +691,7 @@ export class CursorManager {
 	}
 
 	/** Shared raycaster for interactable hit-testing */
-	static raycaster = new THREE.Raycaster();
+	static raycaster = new Raycaster();
 
 	/**
 	 * Nearest walkmesh occlusion along the current raycaster ray.

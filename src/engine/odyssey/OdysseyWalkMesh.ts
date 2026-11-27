@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box3, Color, type Intersection, Matrix4, Ray, Raycaster, Triangle, Vector3, isBox3, isVector3 } from "@math";
 import { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { OdysseyWalkMeshType } from "@core/enums/odyssey/OdysseyWalkMeshType";
@@ -15,12 +16,12 @@ import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 import { clearWalkCheckMaterialMaskCache } from "@engine/pathfinding/walk-check-material-mask";
 import { noteWalkmeshGeometryChanged } from "@engine/pathfinding/walk-face-grid";
 
-const _identityMatrix4 = new THREE.Matrix4();
-const _raycastInverseMatrix = new THREE.Matrix4();
-const _raycastLocalRay = new THREE.Ray();
-const _raycastLocalHit = new THREE.Vector3();
-const _raycastWorldHit = new THREE.Vector3();
-const _sectorBoxScratch = new THREE.Box3();
+const _identityMatrix4 = new Matrix4();
+const _raycastInverseMatrix = new Matrix4();
+const _raycastLocalRay = new Ray();
+const _raycastLocalHit = new Vector3();
+const _raycastWorldHit = new Vector3();
+const _sectorBoxScratch = new Box3();
 
 /** Conservative sector size (meters) for walkmesh box-query LRU caches. */
 const WOK_SECTOR_SIZE = 1.0;
@@ -42,7 +43,7 @@ type WokSectorCacheEntry<T> = {
   maxIx: number;
   maxIy: number;
   maxIz: number;
-  sectorBox: THREE.Box3;
+  sectorBox: Box3;
   items: T[];
 };
 
@@ -66,29 +67,29 @@ export class OdysseyWalkMesh {
    * loaded by LoadMeshBinary into relative_use_position_1.
    * Used by GetNearestActionPoint.
    */
-  relativeUsePosition1: THREE.Vector3 = new THREE.Vector3();
+  relativeUsePosition1: Vector3 = new Vector3();
   /** relative_use_positions[1] → relative_use_position_2. */
-  relativeUsePosition2: THREE.Vector3 = new THREE.Vector3();
+  relativeUsePosition2: Vector3 = new Vector3();
   /**
    * absolute_use_positions[0/1].
    * Present in the 136-byte header; LoadMeshBinary does not copy these into
    * the collision mesh (only the relative pair is used at runtime).
    */
-  absoluteUsePosition1: THREE.Vector3 = new THREE.Vector3();
-  absoluteUsePosition2: THREE.Vector3 = new THREE.Vector3();
+  absoluteUsePosition1: Vector3 = new Vector3();
+  absoluteUsePosition2: Vector3 = new Vector3();
   walkableFaces: OdysseyFace3[] = [];
   walkableFacesWithEdge: OdysseyFace3[] = [];
   grassFaces: OdysseyFace3[] = [];
   rootNode: any;
   mesh: THREE.Mesh;
-  box: THREE.Box3;
-  mat4: THREE.Matrix4;
+  box: Box3;
+  mat4: Matrix4;
   faces: OdysseyFace3[] = [];
-  vertices: THREE.Vector3[] = [];
-  _vertices: THREE.Vector3[] = [];
+  vertices: Vector3[] = [];
+  _vertices: Vector3[] = [];
   walkTypes: number[] = [];
-  normals: THREE.Vector3[] = [];
-  _normals: THREE.Vector3[] = [];
+  normals: Vector3[] = [];
+  _normals: Vector3[] = [];
   facePlaneCoefficients: number[] = [];
   aabbNodes: IOdysseyModelAABBNode[] = [];
   walkableFacesEdgesAdjacencyMatrix: number[][] = [];
@@ -109,7 +110,7 @@ export class OdysseyWalkMesh {
   edgeNormalHelpers: THREE.Group;
   wokReader: BinaryReader;
   walkableFacesEdgesAdjacencyMatrixDiff: number[][];
-  matrixWorld: THREE.Matrix4;
+  matrixWorld: Matrix4;
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
   aabbGroup: THREE.Object3D;
@@ -141,7 +142,7 @@ export class OdysseyWalkMesh {
    * cell coords into `_sectorCoords`. Returns a packed numeric key (hash of the
    * six ints); callers must also match stored ints to rule out collisions.
    */
-  private static snapBoxToSector(box: THREE.Box3, out: THREE.Box3): number {
+  private static snapBoxToSector(box: Box3, out: Box3): number {
     const s = WOK_SECTOR_SIZE;
     let minIx = Math.floor(box.min.x / s);
     let minIy = Math.floor(box.min.y / s);
@@ -208,8 +209,8 @@ export class OdysseyWalkMesh {
 
     this.rootNode = null;
     this.mesh = new THREE.Mesh();
-    this.box = new THREE.Box3();
-    this.mat4 = new THREE.Matrix4();
+    this.box = new Box3();
+    this.mat4 = new Matrix4();
     this.edges = new Map<number, WalkmeshEdge>();
 
     this.wokReader = wokReader;
@@ -223,7 +224,7 @@ export class OdysseyWalkMesh {
       face.walkIndex = face.materialIndex;
       face.color = OdysseyWalkMesh.colorForMaterialIndex(this.walkTypes[i]);
       face.surfacemat = OdysseyModelUtility.SURFACEMATERIALS[face.walkIndex];
-      face.triangle = new THREE.Triangle(
+      face.triangle = new Triangle(
         this.vertices[face.a],
         this.vertices[face.b],
         this.vertices[face.c],
@@ -293,7 +294,7 @@ export class OdysseyWalkMesh {
       }
 
       //Get centroid of the face
-      face.centroid = new THREE.Vector3( 0, 0, 0 );
+      face.centroid = new Vector3( 0, 0, 0 );
       if ( face instanceof OdysseyFace3 ) {
         face.centroid.add( this.vertices[ face.a ] );
         face.centroid.add( this.vertices[ face.b ] );
@@ -304,8 +305,8 @@ export class OdysseyWalkMesh {
       const perimeter = this.detectFacePerimiterLines(face);
     }
 
-    this.matrixWorld = new THREE.Matrix4();
-    this.box = new THREE.Box3(new THREE.Vector3, new THREE.Vector3);
+    this.matrixWorld = new Matrix4();
+    this.box = new Box3(new Vector3, new Vector3);
     //this.geometry.boundingBox = this.boundingBox;
 
     this.buildBufferedGeometry();
@@ -466,7 +467,7 @@ export class OdysseyWalkMesh {
       //READ Verticies
       this.wokReader.seek(this.header.offsetToVertices);
       for (let i = 0; i < this.header.verticesCount; i++){
-        this._vertices[i] = new THREE.Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle());
+        this._vertices[i] = new Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle());
         this.vertices[i] = this._vertices[i].clone();
       }
 
@@ -490,7 +491,7 @@ export class OdysseyWalkMesh {
       //READ Normals
       this.wokReader.seek(this.header.offsetToNormalizedInvertedNormals);
       for (let i = 0; i < this.header.facesCount; i++){
-        this.faces[i].normal = this.normals[i] = new THREE.Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle());
+        this.faces[i].normal = this.normals[i] = new Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle());
         this._normals[i] = this.normals[i].clone();
       }
 
@@ -634,9 +635,9 @@ export class OdysseyWalkMesh {
   readAABB(){
     let aabb: IOdysseyModelAABBNode = {
       type: '',
-      box: new THREE.Box3(
-        new THREE.Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
-        new THREE.Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle())
+      box: new Box3(
+        new Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
+        new Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle())
       ),
       faceIdx: this.wokReader.readInt32(),
       face: undefined,
@@ -657,11 +658,11 @@ export class OdysseyWalkMesh {
       version: this.wokReader.readChars(4),
       // name: world_coords (LocalToWorld treats non-zero as already-world)
       walkMeshType: this.wokReader.readUInt32(),
-      relativeUsePosition1: new THREE.Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
-      relativeUsePosition2: new THREE.Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
-      absoluteUsePosition1: new THREE.Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
-      absoluteUsePosition2: new THREE.Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
-      position: new THREE.Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
+      relativeUsePosition1: new Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
+      relativeUsePosition2: new Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
+      absoluteUsePosition1: new Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
+      absoluteUsePosition2: new Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
+      position: new Vector3(this.wokReader.readSingle(), this.wokReader.readSingle(), this.wokReader.readSingle()),
       verticesCount: this.wokReader.readUInt32(),
       offsetToVertices: this.wokReader.readUInt32(),
       facesCount: this.wokReader.readUInt32(),
@@ -701,7 +702,7 @@ export class OdysseyWalkMesh {
     return !(has_neg && has_pos);
   }
 
-  isPointWalkable(point: THREE.Vector3){
+  isPointWalkable(point: Vector3){
     for(let i = 0, len = this.walkableFaces.length; i < len; i++){
       if(this.walkableFaces[i].pointInFace2d(point)){
         return true;
@@ -710,11 +711,11 @@ export class OdysseyWalkMesh {
     return false;
   }
 
-  getNearestWalkablePoint(point: THREE.Vector3){
+  getNearestWalkablePoint(point: Vector3){
     let nearest = Infinity;
     let nearest_point = point.clone();
     let distance = 0;
-    const target = new THREE.Vector3();
+    const target = new Vector3();
     for(let i = 0, len = this.walkableFaces.length; i < len; i++){
       this.walkableFaces[i].triangle.closestPointToPoint(point, target)
       distance = point.distanceTo(target);
@@ -735,12 +736,12 @@ export class OdysseyWalkMesh {
    * Baked area PWK/DWK use non-identity mat4; parented/spawned placeables (bodybags)
    * keep identity mat4 and transform via matrixWorld (container world pose).
    */
-  getRelativeUsePositionWorld(index: 1 | 2 = 1, out?: THREE.Vector3): THREE.Vector3 | undefined {
+  getRelativeUsePositionWorld(index: 1 | 2 = 1, out?: Vector3): Vector3 | undefined {
     const local = index === 2 ? this.relativeUsePosition2 : this.relativeUsePosition1;
     if(local.x === 0 && local.y === 0 && local.z === 0){
       return undefined;
     }
-    const result = out || new THREE.Vector3();
+    const result = out || new Vector3();
     result.copy(local);
     if(this.mat4 && !this.mat4.equals(_identityMatrix4)){
       result.applyMatrix4(this.mat4);
@@ -750,10 +751,10 @@ export class OdysseyWalkMesh {
     return result;
   }
 
-  #tmpTriangle = new THREE.Triangle();
-  #tmpVec3z = new THREE.Vector3();
+  #tmpTriangle = new Triangle();
+  #tmpVec3z = new Vector3();
 
-  isPointInsideTriangle2d(point: THREE.Vector3, triangle: THREE.Triangle): boolean {
+  isPointInsideTriangle2d(point: Vector3, triangle: Triangle): boolean {
     this.#tmpVec3z.set(point.x, point.y, 0);
     this.#tmpTriangle.a.set(triangle.a.x, triangle.a.y, 0);
     this.#tmpTriangle.b.set(triangle.b.x, triangle.b.y, 0);
@@ -765,18 +766,18 @@ export class OdysseyWalkMesh {
   //BSP Tree?
   //https://www.gamasutra.com/view/feature/131508/bsp_collision_detection_as_used_in_.php?print=1
 
-  containsPointOrBox( box: THREE.Box3, pointOrBox: THREE.Box3 | THREE.Vector3 ){
+  containsPointOrBox( box: Box3, pointOrBox: Box3 | Vector3 ){
     if(pointOrBox){
-      if(pointOrBox instanceof THREE.Box3){
+      if(isBox3(pointOrBox)){
         return box.intersectsBox(pointOrBox) || box.containsBox(pointOrBox);
-      }else if(pointOrBox instanceof THREE.Vector3){
+      }else if(isVector3(pointOrBox)){
         return box.containsPoint(pointOrBox);
       }
     }
     return false;
   }
 
-  private faceOverlapsBox(face: OdysseyFace3 | undefined, box: THREE.Box3): boolean {
+  private faceOverlapsBox(face: OdysseyFace3 | undefined, box: Box3): boolean {
     if(!face) return false;
     let faceBox = face.aabb;
     if(!faceBox){
@@ -784,7 +785,7 @@ export class OdysseyWalkMesh {
       const b = this.vertices[face.b];
       const c = this.vertices[face.c];
       if(!a || !b || !c) return false;
-      faceBox = new THREE.Box3().makeEmpty();
+      faceBox = new Box3().makeEmpty();
       faceBox.expandByPoint(a);
       faceBox.expandByPoint(b);
       faceBox.expandByPoint(c);
@@ -794,7 +795,7 @@ export class OdysseyWalkMesh {
   }
 
   private collectAABBFaces(
-    box: THREE.Box3,
+    box: Box3,
     node: IOdysseyModelAABBNode | undefined,
     out: OdysseyFace3[]
   ): OdysseyFace3[] {
@@ -811,7 +812,7 @@ export class OdysseyWalkMesh {
     return out;
   }
 
-  private edgeOverlapsBox(edge: WalkmeshEdge | undefined, box: THREE.Box3): boolean {
+  private edgeOverlapsBox(edge: WalkmeshEdge | undefined, box: Box3): boolean {
     if(!edge?.line) return false;
     return edge.box.intersectsBox(box);
   }
@@ -880,7 +881,7 @@ export class OdysseyWalkMesh {
     }
   }
 
-  getFacesInBox(box: THREE.Box3, out: OdysseyFace3[] = []): OdysseyFace3[] {
+  getFacesInBox(box: Box3, out: OdysseyFace3[] = []): OdysseyFace3[] {
     out.length = 0;
     if(!this.faces?.length) return out;
 
@@ -926,7 +927,7 @@ export class OdysseyWalkMesh {
     return out;
   }
 
-  getEdgesInBox(box: THREE.Box3, out: WalkmeshEdge[] = []): WalkmeshEdge[] {
+  getEdgesInBox(box: Box3, out: WalkmeshEdge[] = []): WalkmeshEdge[] {
     out.length = 0;
     if(!this.edges?.size) return out;
 
@@ -975,7 +976,7 @@ export class OdysseyWalkMesh {
     return out;
   }
 
-  getAABBCollisionFaces(box = new THREE.Box3, node?: IOdysseyModelAABBNode, collisions: any[] = []){
+  getAABBCollisionFaces(box = new Box3, node?: IOdysseyModelAABBNode, collisions: any[] = []){
 
     if(this.header.walkMeshType == OdysseyWalkMeshType.AABB){
 
@@ -1029,14 +1030,14 @@ export class OdysseyWalkMesh {
 
   }
 
-  raycast(raycaster: THREE.Raycaster, faces: OdysseyFace3[] = []): THREE.Intersection[] {
+  raycast(raycaster: Raycaster, faces: OdysseyFace3[] = []): Intersection[] {
     if(faces?.length){
       return this.raycastFaces(raycaster, faces);
     }
 
-    let _intersects: THREE.Intersection[] = [];
-    this.mesh.raycast(raycaster, _intersects);
-    _intersects = _intersects.map<THREE.Intersection>( (face) => {
+    let _intersects: Intersection[] = [];
+    this.mesh.raycast(raycaster as unknown as THREE.Raycaster, _intersects as any);
+    _intersects = _intersects.map<Intersection>( (face) => {
       const wokFace = this.faces[face.faceIndex];
       (face as any).walkIndex = wokFace.walkIndex;
       // (face as any).normal = wokFace.normal;
@@ -1046,14 +1047,14 @@ export class OdysseyWalkMesh {
     return _intersects;
   }
 
-  raycastFaces(raycaster: THREE.Raycaster, faces: OdysseyFace3[] = []): THREE.Intersection[] {
+  raycastFaces(raycaster: Raycaster, faces: OdysseyFace3[] = []): Intersection[] {
     if(!faces?.length) return [];
 
     const matrixWorld = this.mesh?.matrixWorld || this.matrixWorld || _identityMatrix4;
     _raycastInverseMatrix.copy(matrixWorld).invert();
     _raycastLocalRay.copy(raycaster.ray).applyMatrix4(_raycastInverseMatrix);
 
-    const intersects: THREE.Intersection[] = [];
+    const intersects: Intersection[] = [];
     const near = raycaster.near ?? 0;
     const far = raycaster.far ?? Infinity;
 
@@ -1078,7 +1079,7 @@ export class OdysseyWalkMesh {
         object: this.mesh,
         face,
         faceIndex: this.faces.indexOf(face),
-      } as THREE.Intersection;
+      } as Intersection;
       (intersection as any).walkIndex = face.walkIndex;
       intersects.push(intersection);
     }
@@ -1113,10 +1114,10 @@ export class OdysseyWalkMesh {
    * Display color for a walk/surface material index (tilecolor.2da), matching WOK mesh coloring.
    * Safe before {@link Init} or if TILECOLORS is empty (neutral gray).
    */
-  static colorForMaterialIndex(materialIndex: number): THREE.Color {
+  static colorForMaterialIndex(materialIndex: number): Color {
     const idx = materialIndex | 0;
     const tc = OdysseyWalkMesh.TILECOLORS[idx] || OdysseyWalkMesh.TILECOLORS[0];
-    return tc?.color?.clone() ?? new THREE.Color(0.5, 0.5, 0.5);
+    return tc?.color?.clone() ?? new Color(0.5, 0.5, 0.5);
   }
 
   getAdjacentFaces(faceIndex: number = 0): { a: OdysseyFace3, b: OdysseyFace3, c: OdysseyFace3 } {
@@ -1269,12 +1270,12 @@ export class OdysseyWalkMesh {
     // Update face triangles and centroids
     for (let i = 0; i < this.faces.length; i++) {
       const face = this.faces[i];
-      face.triangle = new THREE.Triangle(
+      face.triangle = new Triangle(
         this.vertices[face.a],
         this.vertices[face.b],
         this.vertices[face.c],
       );
-      face.centroid ??= new THREE.Vector3(0, 0, 0);
+      face.centroid ??= new Vector3(0, 0, 0);
       face.centroid.set(0, 0, 0).add(this.vertices[face.a]).add(this.vertices[face.b]).add(this.vertices[face.c]).divideScalar(3);
       face.adjacentWalkableFaces ??= { a: undefined, b: undefined, c: undefined };
       face.adjacentWalkableFaces.a = undefined;
@@ -1404,9 +1405,9 @@ export class OdysseyWalkMesh {
       return;
     }
 
-    const getFaceBox = (faceIdx: number): THREE.Box3 => {
+    const getFaceBox = (faceIdx: number): Box3 => {
       const face = this.faces[faceIdx];
-      const box = new THREE.Box3();
+      const box = new Box3();
       box.setFromPoints([
         this.vertices[face.a].clone(),
         this.vertices[face.b].clone(),
@@ -1416,7 +1417,7 @@ export class OdysseyWalkMesh {
     };
 
     type AABBNodeData = {
-      box: THREE.Box3;
+      box: Box3;
       faceIdx: number;
       mostSignificantPlane: number;
       left?: AABBNodeData;
@@ -1424,7 +1425,7 @@ export class OdysseyWalkMesh {
     };
 
     const buildNode = (faceIndices: number[]): AABBNodeData => {
-      const box = new THREE.Box3();
+      const box = new Box3();
       for (const fi of faceIndices) {
         box.union(getFaceBox(fi));
       }
@@ -1439,7 +1440,7 @@ export class OdysseyWalkMesh {
         };
       }
 
-      const size = box.getSize(new THREE.Vector3());
+      const size = box.getSize(new Vector3());
       const axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
       const getCentroid = (fi: number) => {
         const f = this.faces[fi];
@@ -1736,7 +1737,7 @@ export class OdysseyWalkMesh {
   }
 
   public getBoundingSize(){
-    return this.box.getSize(new THREE.Vector3());
+    return this.box.getSize(new Vector3());
   }
 
   public toExportBuffer(){

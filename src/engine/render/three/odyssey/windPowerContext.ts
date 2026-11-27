@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -26,4 +26,4 @@ export function resolveDanglyWindPower(context: any): number {
 /**
  * World-space wind direction for area wind. Must stay in sync with WindManager.applyWindLevel.
  */
-export const ODYSSEY_AREA_WIND_DIRECTION = new THREE.Vector3(1, 1, 0);
+export const ODYSSEY_AREA_WIND_DIRECTION = new Vector3(1, 1, 0);

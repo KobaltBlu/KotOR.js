@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Line3, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({ GameState: {} }));
 
@@ -27,11 +27,11 @@ function makeWallEdge(
 ): WalkmeshEdge {
   return {
     transition,
-    line: new THREE.Line3(
-      new THREE.Vector3(ax, ay, 0),
-      new THREE.Vector3(bx, by, 0)
+    line: new Line3(
+      new Vector3(ax, ay, 0),
+      new Vector3(bx, by, 0)
     ),
-    normal: new THREE.Vector3(nx, ny, 0),
+    normal: new Vector3(nx, ny, 0),
   } as WalkmeshEdge;
 }
 
@@ -47,10 +47,10 @@ describe("distancePointToSegment2d", () => {
 describe("projectDesiredOntoNormals", () => {
   it("keeps along-wall motion for collinear north-facing walls", () => {
     const normals = [
-      new THREE.Vector3(0, 1, 0),
-      new THREE.Vector3(0, 1, 0),
+      new Vector3(0, 1, 0),
+      new Vector3(0, 1, 0),
     ];
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     // East + into wall (south) — live m02ac_02c vertex case
     projectDesiredOntoNormals(0.35, -0.2, normals, out);
     expect(out.x).toBeCloseTo(0.35);
@@ -59,24 +59,24 @@ describe("projectDesiredOntoNormals", () => {
 
   it("does not use a bad mesh corner ±X normal", () => {
     // Walk edges say [0,1]; mesh would have said [-1,0] and cancelled X.
-    const out = new THREE.Vector3();
-    projectDesiredOntoNormals(0.35, -0.2, [new THREE.Vector3(0, 1, 0)], out);
+    const out = new Vector3();
+    projectDesiredOntoNormals(0.35, -0.2, [new Vector3(0, 1, 0)], out);
     expect(out.x).toBeGreaterThan(0.3);
     expect(Math.abs(out.y)).toBeLessThan(1e-6);
 
-    const bad = new THREE.Vector3();
-    projectDesiredOntoNormals(0.35, -0.2, [new THREE.Vector3(-1, 0, 0)], bad);
+    const bad = new Vector3();
+    projectDesiredOntoNormals(0.35, -0.2, [new Vector3(-1, 0, 0)], bad);
     expect(Math.abs(bad.x)).toBeLessThan(0.01);
     expect(bad.y).toBeCloseTo(-0.2);
   });
 
   it("zeros motion into an L-corner choke", () => {
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     // Into both walls (south + west) with outward normals +Y / +X
     projectDesiredOntoNormals(
       -1,
       -1,
-      [new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)],
+      [new Vector3(0, 1, 0), new Vector3(1, 0, 0)],
       out
     );
     expect(Math.hypot(out.x, out.y)).toBeLessThan(1e-6);
@@ -86,9 +86,9 @@ describe("projectDesiredOntoNormals", () => {
 describe("projectDesiredOntoNormals (exact)", () => {
   it("projects onto the single binding wall in an obtuse corner", () => {
     // Walls with outward normals +Y and (−0.5, 0.866) (120° apart).
-    const n1 = new THREE.Vector3(0, 1, 0);
-    const n2 = new THREE.Vector3(-0.5, Math.sqrt(3) / 2, 0);
-    const out = new THREE.Vector3();
+    const n1 = new Vector3(0, 1, 0);
+    const n2 = new Vector3(-0.5, Math.sqrt(3) / 2, 0);
+    const out = new Vector3();
     // Desired east + slightly down: violates +Y only.
     projectDesiredOntoNormals(1, -0.1, [n1, n2], out);
     // Projection onto y=0 is (1,0), but it violates n2 → must be zero or
@@ -98,20 +98,20 @@ describe("projectDesiredOntoNormals (exact)", () => {
   });
 
   it("leaves no residual into-wall motion at an acute (60°) wedge", () => {
-    const n1 = new THREE.Vector3(0, 1, 0);
-    const n2 = new THREE.Vector3(Math.sqrt(3) / 2, -0.5, 0);
-    const out = new THREE.Vector3();
+    const n1 = new Vector3(0, 1, 0);
+    const n2 = new Vector3(Math.sqrt(3) / 2, -0.5, 0);
+    const out = new Vector3();
     projectDesiredOntoNormals(-1, -0.2, [n1, n2], out);
     expect(out.x * n1.x + out.y * n1.y).toBeGreaterThanOrEqual(-1e-9);
     expect(out.x * n2.x + out.y * n2.y).toBeGreaterThanOrEqual(-1e-9);
   });
 
   it("keeps the longest feasible slide in a corridor (opposing normals)", () => {
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     projectDesiredOntoNormals(
       0.4,
       0.3,
-      [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0)],
+      [new Vector3(0, 1, 0), new Vector3(0, -1, 0)],
       out
     );
     expect(out.x).toBeCloseTo(0.4);
@@ -119,8 +119,8 @@ describe("projectDesiredOntoNormals (exact)", () => {
   });
 
   it("returns desired untouched when it already satisfies every wall", () => {
-    const out = new THREE.Vector3();
-    projectDesiredOntoNormals(0.2, 0.5, [new THREE.Vector3(0, 1, 0)], out);
+    const out = new Vector3();
+    projectDesiredOntoNormals(0.2, 0.5, [new Vector3(0, 1, 0)], out);
     expect(out.x).toBeCloseTo(0.2);
     expect(out.y).toBeCloseTo(0.5);
   });
@@ -128,11 +128,11 @@ describe("projectDesiredOntoNormals (exact)", () => {
 
 describe("mostOpposingNormal", () => {
   it("picks the wall pushed into hardest", () => {
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     const ok = mostOpposingNormal(
       1,
       -0.1,
-      [new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0)],
+      [new Vector3(0, 1, 0), new Vector3(-1, 0, 0)],
       out
     );
     expect(ok).toBe(true);
@@ -150,7 +150,7 @@ describe("collectBlockingWalkEdgeNormals contact normals", () => {
     // Beside the vertical wall, below the top wall's line.
     const normals = collectBlockingWalkEdgeNormals(
       area,
-      new THREE.Vector3(0.2, -0.3, 0),
+      new Vector3(0.2, -0.3, 0),
       0.4
     );
     expect(normals.length).toBe(1);
@@ -163,7 +163,7 @@ describe("collectBlockingWalkEdgeNormals contact normals", () => {
     const area = { walkEdges: [wall] } as unknown as Area;
     const normals = collectBlockingWalkEdgeNormals(
       area,
-      new THREE.Vector3(0.2, 0.2, 0),
+      new Vector3(0.2, 0.2, 0),
       0.4
     );
     expect(normals.length).toBe(1);
@@ -178,7 +178,7 @@ describe("collectBlockingWalkEdgeNormals contact normals", () => {
     // slide tangent drift into edge A, so every probe blocked (player stuck).
     const vertexEdge = makeWallEdge(78.22, 76.64, 78.88, 76.28, 0.48, 0.88);
     const edgeA = makeWallEdge(78.88, 76.28, 79.06, 75.6, 0.967, 0.256);
-    const pt = new THREE.Vector3(79.222, 76.353, 0);
+    const pt = new Vector3(79.222, 76.353, 0);
     for(const order of [[vertexEdge, edgeA], [edgeA, vertexEdge]]){
       const dists: number[] = [];
       const normals = collectBlockingWalkEdgeNormals(
@@ -209,7 +209,7 @@ describe("collectBlockingWalkEdgeNormals", () => {
       walkEdges: [west, east, portal],
     } as unknown as Area;
 
-    const pt = new THREE.Vector3(111.7, 100.16, 0);
+    const pt = new Vector3(111.7, 100.16, 0);
     const normals = collectBlockingWalkEdgeNormals(area, pt, 0.4);
     expect(normals.length).toBe(1);
     expect(normals[0].x).toBeCloseTo(0);
@@ -221,7 +221,7 @@ describe("collectBlockingWalkEdgeNormals", () => {
     const area = { walkEdges: [far] } as unknown as Area;
     const normals = collectBlockingWalkEdgeNormals(
       area,
-      new THREE.Vector3(50, 50, 0),
+      new Vector3(50, 50, 0),
       0.4
     );
     expect(normals.length).toBe(0);
@@ -230,25 +230,25 @@ describe("collectBlockingWalkEdgeNormals", () => {
 
 describe("projectDesiredOntoNormals with clearance gaps", () => {
   it("allows motion toward a wall up to its gap", () => {
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     // Wall 0.03 away (normal +Y); want to move 0.02 into it → fully allowed.
-    projectDesiredOntoNormals(0, -0.02, [new THREE.Vector3(0, 1, 0)], out, [0.03]);
+    projectDesiredOntoNormals(0, -0.02, [new Vector3(0, 1, 0)], out, [0.03]);
     expect(out.y).toBeCloseTo(-0.02);
   });
 
   it("clamps motion at the gap boundary", () => {
-    const out = new THREE.Vector3();
-    projectDesiredOntoNormals(0.1, -0.1, [new THREE.Vector3(0, 1, 0)], out, [0.03]);
+    const out = new Vector3();
+    projectDesiredOntoNormals(0.1, -0.1, [new Vector3(0, 1, 0)], out, [0.03]);
     expect(out.x).toBeCloseTo(0.1);
     expect(out.y).toBeCloseTo(-0.03);
   });
 
   it("lands on the vertex of two gapped walls", () => {
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     projectDesiredOntoNormals(
       -1,
       -1,
-      [new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)],
+      [new Vector3(0, 1, 0), new Vector3(1, 0, 0)],
       out,
       [0.02, 0.05]
     );
@@ -262,7 +262,7 @@ describe("projectDesiredOntoNormals with clearance gaps", () => {
     const dists: number[] = [];
     const normals = collectBlockingWalkEdgeNormals(
       area,
-      new THREE.Vector3(5, 0.43, 0),
+      new Vector3(5, 0.43, 0),
       0.4,
       [],
       dists

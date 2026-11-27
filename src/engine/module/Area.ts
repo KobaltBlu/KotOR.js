@@ -12,6 +12,7 @@ import { OdysseyLightingBinder } from "@engine/render/three/odyssey/OdysseyLight
 import { AreaMap } from "@engine/module/area/AreaMap";
 import { AreaWeather } from "@engine/module/area/AreaWeather";
 import * as THREE from "three";
+import { Box3, Color, Frustum, Matrix4, Vector3 } from "@math";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFStruct } from "@core/resource/GFFStruct";
@@ -274,7 +275,7 @@ export class Area extends GameObject {
   miniGame: MiniGame;
   walkmesh_rooms: AreaRoom[] = [];
   /** Reused list for updateRoomAnimatedLights (creatures/placeables/doors/…). */
-  private _lightingDynamicsScratch: Array<{ model?: unknown; position?: THREE.Vector3 }> = [];
+  private _lightingDynamicsScratch: Array<{ model?: unknown; position?: Vector3 }> = [];
   /** Accrue delta; bindArea runs at ~30Hz. Seeded so the first call binds immediately. */
   private _lightingBindAccum = 1 / 30;
   private static readonly LIGHTING_BIND_INTERVAL = 1 / 30;
@@ -1127,7 +1128,7 @@ export class Area extends GameObject {
     }
 
     if(GameState.renderer){
-      GameState.renderer.setClearColor(new THREE.Color(fogColor));
+      GameState.renderer.setClearColor(new Color(fogColor));
     }
 
     this.updateBeamingMaterials();
@@ -1584,7 +1585,7 @@ export class Area extends GameObject {
    * Prefers walkmesh AABB when present (CheckAABBWalkable); else room.box.
    * Dialog cameras often sit above the walkmesh.
    */
-  getRoomAtPosition(pos: THREE.Vector3): AreaRoom | undefined {
+  getRoomAtPosition(pos: Vector3): AreaRoom | undefined {
     if(!pos){ return undefined; }
     const zMin = pos.z - Area.ROOM_PROBE_HALF_HEIGHT;
     const zMax = pos.z + Area.ROOM_PROBE_HALF_HEIGHT;
@@ -1750,9 +1751,9 @@ export class Area extends GameObject {
     }
   }
 
-  private static readonly _viewFrustum = new THREE.Frustum();
-  private static readonly _frustumProj = new THREE.Matrix4();
-  private static readonly _frustumBox = new THREE.Box3();
+  private static readonly _viewFrustum = new Frustum();
+  private static readonly _frustumProj = new Matrix4();
+  private static readonly _frustumBox = new Box3();
 
   /**
    * Snap chase camera + apply room VIS/frustum before the load UI hides so the
@@ -2391,7 +2392,7 @@ export class Area extends GameObject {
 
   /** Collect room walkmesh faces and edges whose local AABBs overlap `box`. */
   getWalkCandidatesForBox(
-    box: THREE.Box3,
+    box: Box3,
     out: { faces?: OdysseyFace3[]; edges?: WalkmeshEdge[]; rooms?: AreaRoom[] } = {},
     opts: { edges?: boolean; walkFacesOnly?: boolean } = {}
   ): { faces: OdysseyFace3[]; edges: WalkmeshEdge[]; rooms: AreaRoom[] } {
@@ -2497,9 +2498,9 @@ export class Area extends GameObject {
    * @param point point to examine
    * @returns
    */
-  scorePointEdgeDistance(point: THREE.Vector3){
+  scorePointEdgeDistance(point: Vector3){
     let distance = Infinity;
-    const tmpTarget = new THREE.Vector3();
+    const tmpTarget = new Vector3();
     for(let i = 0, len = this.walkEdges.length; i < len; i++){
       const edge = this.walkEdges[i];
       edge.line.closestPointToPoint(point, true, tmpTarget);
@@ -2510,21 +2511,21 @@ export class Area extends GameObject {
   }
 
   /** First walk face (array order) containing the point in 2D, via the spatial grid. */
-  findWalkFaceAt(point: THREE.Vector3): OdysseyFace3 | undefined {
+  findWalkFaceAt(point: Vector3): OdysseyFace3 | undefined {
     if(!this.walkFaces.length) return undefined;
     return getWalkFaceGrid(this, this.walkFaces).findFace(point) as OdysseyFace3 | undefined;
   }
 
-  isPointWalkable(point: THREE.Vector3){
+  isPointWalkable(point: Vector3){
     return this.findWalkFaceAt(point) !== undefined;
   }
 
-  getNearestWalkablePoint(point: THREE.Vector3, safeDistance = 1.5){
+  getNearestWalkablePoint(point: Vector3, safeDistance = 1.5){
     // PositionWalkable keep — do not re-snap XY when already on a walk face.
     // Re-snapping XY allowed NaN-poisoned degenerate faces to yank the point
     // across the room ("walk away then speak/use"). Still project Z onto the
     // containing face so findGround / locomotion do not keep a floating height.
-    const tmpPoint = new THREE.Vector3();
+    const tmpPoint = new Vector3();
     const containing = this.findWalkFaceAt(point);
     if(containing){
       const onFace = point.clone();
@@ -2537,11 +2538,11 @@ export class Area extends GameObject {
 
     let nearest = Infinity;
     let nearest_point = point.clone();
-    const tmp1 = new THREE.Vector3();
-    const tmp2 = new THREE.Vector3();
-    const tmpN = new THREE.Vector3();
-    const inwardDirection = new THREE.Vector3();
-    const edgeScratch = new THREE.Vector3();
+    const tmp1 = new Vector3();
+    const tmp2 = new Vector3();
+    const tmpN = new Vector3();
+    const inwardDirection = new Vector3();
+    const edgeScratch = new Vector3();
 
     for(let i = 0, len = this.walkFaces.length; i < len; i++){
       const f = this.walkFaces[i];
@@ -2563,7 +2564,7 @@ export class Area extends GameObject {
       if(normalLenSq > 1e-12){
         normal.multiplyScalar(1 / Math.sqrt(normalLenSq));
         inwardDirection.set(0, 0, 0);
-        let padEdge: THREE.Vector3 | undefined;
+        let padEdge: Vector3 | undefined;
         if(f.adjacent[0] == -1 && f.pointIsOnEdge(tmpPoint, 'a')){
           padEdge = edge1;
         }else if(f.adjacent[1] == -1 && f.pointIsOnEdge(tmpPoint, 'b')){

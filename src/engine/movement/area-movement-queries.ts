@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import type { Door } from "@engine/module/Door";
@@ -53,12 +53,12 @@ export type CreatureMovementQueryOptions = {
   softClearStartOverlap?: boolean;
 };
 
-const _hitPos = new THREE.Vector3();
+const _hitPos = new Vector3();
 
 export function testWalkSegment(
   area: Area,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   options: StaticMovementQueryOptions = {}
 ): WalkLineHit {
   const perspace =
@@ -79,8 +79,8 @@ export function testWalkSegment(
  */
 export function testDriveStepClear(
   area: Area,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   options: StaticMovementQueryOptions = {}
 ): DriveStepClearResult {
   const perspace =
@@ -99,8 +99,8 @@ export function testDriveStepClear(
  */
 export function testStaticMovement(
   area: Area,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   options: StaticMovementQueryOptions = {}
 ): { clear: boolean; hit?: MovementHit; walkHit: WalkLineHit } {
   const walkHit = testWalkSegment(area, from, to, options);
@@ -125,8 +125,8 @@ export function testStaticMovement(
  */
 export function testCreatureMovement(
   area: Area,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   options: CreatureMovementQueryOptions = {}
 ): { clear: boolean; hit?: MovementHit; raw: CreatureCapsuleClearResult } {
   const raw = isCreatureCapsuleClear(area, from, to, {
@@ -175,12 +175,12 @@ export type DoorCrossingHit = {
  */
 export function queryDoorCrossing(
   area: Area | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3
+  from: Vector3,
+  to: Vector3
 ): DoorCrossingHit | undefined {
   if(!area?.doors?.length) return undefined;
   const fromLift = _hitPos.set(from.x, from.y, from.z + 0.5).clone();
-  const toLift = new THREE.Vector3(to.x, to.y, to.z + 0.5);
+  const toLift = new Vector3(to.x, to.y, to.z + 0.5);
 
   for(let i = 0; i < area.doors.length; i++){
     const door = area.doors[i];
@@ -217,11 +217,11 @@ export function queryDoorCrossing(
 }
 
 function segmentHitsBox(
-  a: THREE.Vector3,
-  b: THREE.Vector3,
-  box: THREE.Box3
+  a: Vector3,
+  b: Vector3,
+  box: Box3
 ): boolean {
-  const mid = new THREE.Vector3();
+  const mid = new Vector3();
   for(let i = 0; i <= 8; i++){
     const t = i / 8;
     mid.set(
@@ -239,9 +239,9 @@ function segmentHitsBox(
  */
 export function findGround(
   area: Area | undefined,
-  point: THREE.Vector3,
+  point: Vector3,
   personalSpace = 0.1
-): THREE.Vector3 | undefined {
+): Vector3 | undefined {
   if(!area?.getNearestWalkablePoint) return undefined;
   const h = area.getNearestWalkablePoint(point, personalSpace);
   return h ? h.clone() : undefined;
@@ -255,11 +255,11 @@ export type WalkableAttachment = {
   z: number;
 };
 
-const _attachClosest = new THREE.Vector3();
+const _attachClosest = new Vector3();
 
 function faceAttachmentAt(
   room: AreaRoom,
-  point: THREE.Vector3
+  point: Vector3
 ): WalkableAttachment | undefined {
   const faces = room.collisionManager?.walkmesh?.walkableFaces;
   if(!faces?.length) return undefined;
@@ -282,7 +282,7 @@ function faceAttachmentAt(
  */
 export function findWalkableAttachmentAt(
   area: Area | undefined,
-  point: THREE.Vector3,
+  point: Vector3,
   preferRoom?: AreaRoom | null
 ): WalkableAttachment | undefined {
   if(!area?.rooms?.length || !point) return undefined;

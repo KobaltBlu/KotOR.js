@@ -1,12 +1,13 @@
 import * as THREE from "three";
+import { Matrix4 } from "@math";
 
 const _frozen = new WeakSet<THREE.Object3D>();
 const _dirty = new Set<THREE.Object3D>();
-let _auditCompose: THREE.Matrix4 | undefined;
+let _auditCompose: Matrix4 | undefined;
 
-function getAuditCompose(): THREE.Matrix4 {
+function getAuditCompose(): Matrix4 {
   if (!_auditCompose) {
-    _auditCompose = new THREE.Matrix4();
+    _auditCompose = new Matrix4();
   }
   return _auditCompose;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import * as THREE from 'three';
+import { Matrix3 } from "@math";
 import { OdysseyMaterialBuilder } from '@engine/render/three/odyssey/OdysseyMaterialBuilder';
 import { OdysseyTexture } from '@engine/render/three/odyssey/OdysseyTexture';
 import { TXI } from '@core/resource/TXI';
@@ -10,7 +11,7 @@ function makeShaderMaterial(defines: Record<string, string> = {}): THREE.ShaderM
     defines,
     uniforms: {
       map: { value: null },
-      uvTransform: { value: new THREE.Matrix3() },
+      uvTransform: { value: new Matrix3() },
       opacity: { value: 1 },
       waterAlpha: { value: 1 },
     },

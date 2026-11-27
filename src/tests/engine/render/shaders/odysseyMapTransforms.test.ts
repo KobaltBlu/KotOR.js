@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from '@jest/globals';
 import * as THREE from 'three';
+import { Matrix3 } from "@math";
 import {
   createOdysseyMaterialBaseUniforms,
   enableOdysseyLightmapDefines,
@@ -23,7 +24,7 @@ describe('Odyssey material UV transforms (r186)', () => {
       'emissiveMapTransform',
       'specularMapTransform',
     ]) {
-      expect(u[key]?.value).toBeInstanceOf(THREE.Matrix3);
+      expect(u[key]?.value).toBeInstanceOf(Matrix3);
     }
   });
 

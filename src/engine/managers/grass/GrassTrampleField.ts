@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Vector2, Vector4 } from "@math";
 
 /** Texels per side of the trample window (power of two for repeat wrapping). */
 export const GRASS_TRAMPLE_SIZE = 256;
@@ -36,7 +37,7 @@ export class GrassTrampleField {
   readonly texel: number;
   readonly texture: THREE.DataTexture;
   /** x,y = window min corner (world), z = window size (world), w = enabled */
-  readonly window = new THREE.Vector4(0, 0, 0, 0);
+  readonly window = new Vector4(0, 0, 0, 0);
 
   private bx: Float32Array;
   private by: Float32Array;
@@ -264,7 +265,7 @@ export class GrassTrampleField {
   }
 
   /** Bend vector at a world point (nearest texel) — for tests/debug. */
-  sample(x: number, y: number, out = new THREE.Vector2()): THREE.Vector2 {
+  sample(x: number, y: number, out = new Vector2()): Vector2 {
     const tx = Math.floor(x / this.texel);
     const ty = Math.floor(y / this.texel);
     if(this.window.w === 0 || tx < this.originX || tx >= this.originX + this.size || ty < this.originY || ty >= this.originY + this.size){

@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from '@jest/globals';
 import * as THREE from 'three';
+import { Matrix4, Vector3 } from "@math";
 import {
   buildGatherBonesDfsOrder,
   collectHeadhookAncestorNames,
@@ -31,12 +32,12 @@ function maxBoneMatrixTranslation(skeleton: THREE.Skeleton): number {
 
 function bindPoseError(
   bone: THREE.Object3D,
-  inv: THREE.Matrix4,
-  skinWorld: THREE.Matrix4,
+  inv: Matrix4,
+  skinWorld: Matrix4,
 ): number {
-  const skinInverse = new THREE.Matrix4().copy(skinWorld).invert();
-  const boneLocal = new THREE.Matrix4().multiplyMatrices(skinInverse, bone.matrixWorld);
-  const product = new THREE.Matrix4().multiplyMatrices(boneLocal, inv);
+  const skinInverse = new Matrix4().copy(skinWorld).invert();
+  const boneLocal = new Matrix4().multiplyMatrices(skinInverse, bone.matrixWorld);
+  const product = new Matrix4().multiplyMatrices(boneLocal, inv);
   const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   let err = 0;
   for (let i = 0; i < 16; i++) {
@@ -45,9 +46,9 @@ function bindPoseError(
   return err;
 }
 
-function makeSkinLocalInverse(bone: THREE.Object3D, skinWorld: THREE.Matrix4): THREE.Matrix4 {
-  const skinInverse = new THREE.Matrix4().copy(skinWorld).invert();
-  return new THREE.Matrix4().multiplyMatrices(skinInverse, bone.matrixWorld).invert();
+function makeSkinLocalInverse(bone: THREE.Object3D, skinWorld: Matrix4): Matrix4 {
+  const skinInverse = new Matrix4().copy(skinWorld).invert();
+  return new Matrix4().multiplyMatrices(skinInverse, bone.matrixWorld).invert();
 }
 
 /** Mirrors OdysseyModel3D.buildSkeleton: bone_parts → dfsNodes[dfs] + inv[dfs]. */
@@ -55,10 +56,10 @@ function bindByDfsParts(
   skin: THREE.SkinnedMesh,
   dfsNodes: THREE.Object3D[],
   boneParts: number[],
-  inverseMats: THREE.Matrix4[],
+  inverseMats: Matrix4[],
 ): void {
   const bones: (THREE.Object3D | undefined)[] = [];
-  const inverses: THREE.Matrix4[] = [];
+  const inverses: Matrix4[] = [];
   for (let j = 0; j < boneParts.length; j++) {
     const { bone, inverse } = resolveSkinBoneSlot(
       boneParts[j],
@@ -149,7 +150,7 @@ describe('OdysseySkeletonBind DFS bone_parts', () => {
     skin.skeleton.update();
     expect(maxBoneMatrixTranslation(skin.skeleton)).toBeLessThan(5);
 
-    const target = new THREE.Vector3(0.05, 0, 0.1);
+    const target = new Vector3(0.05, 0, 0.1);
     skin.boneTransform(0, target);
     expect(target.length()).toBeLessThan(3);
   });

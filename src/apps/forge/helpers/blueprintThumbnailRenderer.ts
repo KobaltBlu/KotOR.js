@@ -7,6 +7,7 @@
  */
 
 import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import * as KotOR from "@apps/forge/KotOR";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -121,9 +122,9 @@ function frameModel(ui: UI3DRenderer, model: THREE.Object3D, type: BlueprintType
   model.rotation.z = 0;
   model.position.set(0, 0, 0);
 
-  const box = new THREE.Box3().setFromObject(model);
-  const center = new THREE.Vector3();
-  const size = new THREE.Vector3();
+  const box = new Box3().setFromObject(model);
+  const center = new Vector3();
+  const size = new Vector3();
   box.getCenter(center);
   box.getSize(size);
 

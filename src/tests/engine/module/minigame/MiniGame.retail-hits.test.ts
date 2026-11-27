@@ -12,6 +12,7 @@
  */
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
 import * as THREE from 'three';
+import { Line3, Quaternion, Vector3 } from "@math";
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
 
@@ -219,9 +220,9 @@ describe('DoFollowerHitCheck — H3', () => {
     p.models = [model as any];
     p.sphere_radius = 1;
     p.bump_damage = 2;
-    p.playerOffset = new THREE.Vector3();
+    p.playerOffset = new Vector3();
     (p as any).container = new THREE.Object3D();
-    (p as any).hitModelSegFrom = new THREE.Vector3(0, -2, 0);
+    (p as any).hitModelSegFrom = new Vector3(0, -2, 0);
     (p as any).hitModelSegReady = true;
     (p as any).keepInTunnel = jest.fn();
     (p as any).applySwoopTunnelOffset = jest.fn();
@@ -231,7 +232,7 @@ describe('DoFollowerHitCheck — H3', () => {
   }
 
   function makeBumpEnemy(trigger: boolean, x = 0.5){
-    const cur = new THREE.Vector3(x, 0, 0);
+    const cur = new Vector3(x, 0, 0);
     return {
       isTrigger: trigger,
       models: [{}],
@@ -239,8 +240,8 @@ describe('DoFollowerHitCheck — H3', () => {
       invince: 0,
       invince_period: 2,
       bump_damage: 3,
-      getHitModelWorld: (out: THREE.Vector3) => out.copy(cur),
-      getPreviousHitModelWorld: (out: THREE.Vector3) => out.copy(cur),
+      getHitModelWorld: (out: Vector3) => out.copy(cur),
+      getPreviousHitModelWorld: (out: Vector3) => out.copy(cur),
       hit: jest.fn(),
       adjustHitPoints: jest.fn(),
       onHitFollower: jest.fn(),
@@ -250,17 +251,17 @@ describe('DoFollowerHitCheck — H3', () => {
 
   beforeEach(() => {
     mockMiniGame.type = MiniGameType.SWOOPRACE;
-    mockMiniGame.bumpPlaneNormal = (_q: THREE.Quaternion, out: THREE.Vector3) => out.set(0, 0, 1);
+    mockMiniGame.bumpPlaneNormal = (_q: Quaternion, out: Vector3) => out.set(0, 0, 1);
   });
 
   it('swept sphere test hits when the relative path passes within rSum', () => {
     expect(MiniGamePlayer.sphereIntersectSegment(
-      new THREE.Vector3(-5, 0.5, 0), new THREE.Vector3(5, 0.5, 0), 1)).toBe(true);
+      new Vector3(-5, 0.5, 0), new Vector3(5, 0.5, 0), 1)).toBe(true);
     expect(MiniGamePlayer.sphereIntersectSegment(
-      new THREE.Vector3(-5, 3, 0), new THREE.Vector3(5, 3, 0), 1)).toBe(false);
+      new Vector3(-5, 3, 0), new Vector3(5, 3, 0), 1)).toBe(false);
     // No relative motion → no hit (retail 1e-9 guard).
     expect(MiniGamePlayer.sphereIntersectSegment(
-      new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0), 1)).toBe(false);
+      new Vector3(0, 0, 0), new Vector3(0, 0, 0), 1)).toBe(false);
   });
 
   it('trigger enemy fires OnHitFollower on both sides with no push or damage', () => {
@@ -355,8 +356,8 @@ describe('Bullet dispatch — M4', () => {
     b.damage_amt = 2;
     b.target_type = 2;
     b.collision_sound = '';
-    b.lastHitPoint = new THREE.Vector3();
-    b.lastHitNormal = new THREE.Vector3();
+    b.lastHitPoint = new Vector3();
+    b.lastHitNormal = new Vector3();
     return b;
   }
 
@@ -378,7 +379,7 @@ describe('Bullet dispatch — M4', () => {
 
   it('follower without a hitbullet part is never hit (no sphere fallback)', () => {
     const b = makeBullet(undefined);
-    b.directionLine = new THREE.Line3(new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
+    b.directionLine = new Line3(new Vector3(), new Vector3(0, 1, 0));
     const target: any = { models: [{ nodes: new Map(), getObjectByName: () => undefined }], sphere: { containsPoint: () => true } };
     expect(b.hitsFollower(target)).toBe(false);
   });

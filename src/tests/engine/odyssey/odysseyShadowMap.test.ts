@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 
 import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 import {
   adjustShadowProxyPositionForMap,
@@ -32,23 +33,23 @@ describe('odyssey shadow map camera', () => {
   });
 
   test('coplanar local lights elevate proxy Z for shadow-map casting', () => {
-    const lightPos = new THREE.Vector3(10, 20, 0);
-    const focus = new THREE.Vector3(12, 22, 0.005);
+    const lightPos = new Vector3(10, 20, 0);
+    const focus = new Vector3(12, 22, 0.005);
     adjustShadowProxyPositionForMap(lightPos, focus, 5);
     expect(lightPos.z).toBeCloseTo(focus.z + 5, 4);
 
-    const elevated = new THREE.Vector3(1, 2, focus.z + ODYSSEY_SHADOW_COPLANAR_Z_EPS + 1);
+    const elevated = new Vector3(1, 2, focus.z + ODYSSEY_SHADOW_COPLANAR_Z_EPS + 1);
     adjustShadowProxyPositionForMap(elevated, focus, 3);
     expect(elevated.z).toBeCloseTo(focus.z + ODYSSEY_SHADOW_COPLANAR_Z_EPS + 1, 4);
 
-    const tinyInfluence = new THREE.Vector3(0, 0, focus.z);
+    const tinyInfluence = new Vector3(0, 0, focus.z);
     adjustShadowProxyPositionForMap(tinyInfluence, focus, 1);
     expect(tinyInfluence.z).toBeCloseTo(focus.z + ODYSSEY_SHADOW_MIN_HALF_EXTENT, 4);
   });
 
   test('spot proxy keeps source XY and elevates coplanar lamps toward focus', () => {
-    const source = new THREE.Vector3(129, 89, 0);
-    const focus = new THREE.Vector3(125.7, 89.26, 0.005);
+    const source = new Vector3(129, 89, 0);
+    const focus = new Vector3(125.7, 89.26, 0.005);
     const spot = new THREE.SpotLight(0xffffff, 0);
     const proxyPos = configureSpotShadowProxyForFloorContact(source, focus, 5, spot);
 
@@ -62,8 +63,8 @@ describe('odyssey shadow map camera', () => {
   });
 
   test('angled spot camera tightens near/far around light-to-focus distance', () => {
-    const light = new THREE.Vector3(130, 89, 5);
-    const focus = new THREE.Vector3(125, 89, 0);
+    const light = new Vector3(130, 89, 5);
+    const focus = new Vector3(125, 89, 0);
     const params = buildAngledSpotShadowCameraParams(light, focus, 5);
     const dist = light.distanceTo(focus);
     expect(params.near).toBeCloseTo(Math.max(0.1, dist - 3.5), 4);
@@ -75,8 +76,8 @@ describe('odyssey shadow map camera', () => {
 
   test('close local lamps keep near below body so feet-only clipping cannot occur', () => {
     // auroralight27-style: lamp at head height, dist < ODYSSEY_SHADOW_LENGTH (5)
-    const light = new THREE.Vector3(5.691, 28.577, 23.579);
-    const focus = new THREE.Vector3(5.926, 29.166, 21.804);
+    const light = new Vector3(5.691, 28.577, 23.579);
+    const focus = new Vector3(5.926, 29.166, 21.804);
     const dist = light.distanceTo(focus);
     expect(dist).toBeLessThan(ODYSSEY_SHADOW_MIN_HALF_EXTENT);
 
@@ -106,14 +107,14 @@ describe('odyssey shadow map camera', () => {
   });
 
   test('ortho near/far hug a focus-relative directional proxy offset', () => {
-    const light = new THREE.Vector3(262, 173, 189);
-    const focus = new THREE.Vector3(187, 78, 0);
+    const light = new Vector3(262, 173, 189);
+    const focus = new Vector3(187, 78, 0);
     const ortho = buildOrthoShadowCameraParams(800, light, focus);
     expect(ortho.halfExtent).toBe(ODYSSEY_SHADOW_DIRECTIONAL_MAX_HALF_EXTENT);
     expect(ortho.near).toBeLessThan(ortho.far);
     expect(ortho.far).toBeLessThan(200);
 
-    const proxy = new THREE.Vector3();
+    const proxy = new Vector3();
     placeDirectionalShadowProxyAlongLight(light, focus, ortho.halfExtent, proxy);
     const dist = proxy.distanceTo(focus);
     expect(dist).toBeCloseTo(Math.max(ortho.halfExtent * 2, ODYSSEY_SHADOW_MIN_HALF_EXTENT * 2), 4);

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
@@ -57,14 +57,14 @@ class GridDfsTransTable {
 }
 
 function cellPosition(
-  origin: THREE.Vector3,
-  forward: THREE.Vector3,
-  right: THREE.Vector3,
+  origin: Vector3,
+  forward: Vector3,
+  right: Vector3,
   cell: number,
   along: number,
   lateral: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   return out.set(
     origin.x + forward.x * cell * along + right.x * cell * lateral,
     origin.y + forward.y * cell * along + right.y * cell * lateral,
@@ -78,15 +78,15 @@ function cellPosition(
  */
 export function buildGridPath(
   area: Area | undefined,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   options: {
     owner?: GameObject;
     personalSpace?: number;
     checkCreatures?: boolean;
     maxLateral?: number;
   } = {}
-): THREE.Vector3[] | undefined {
+): Vector3[] | undefined {
   if(!area) return undefined;
 
   const dx = dest.x - origin.x;
@@ -112,10 +112,10 @@ export function buildGridPath(
     options.maxLateral ?? Math.min(MAX_LATERAL, alongCount + 36)
   );
 
-  const forward = new THREE.Vector3(dx / dist, dy / dist, 0);
-  const right = new THREE.Vector3(-forward.y, forward.x, 0);
-  const tmpA = new THREE.Vector3();
-  const tmpB = new THREE.Vector3();
+  const forward = new Vector3(dx / dist, dy / dist, 0);
+  const right = new Vector3(-forward.y, forward.x, 0);
+  const tmpA = new Vector3();
+  const tmpB = new Vector3();
 
   const isWalkableCell = (along: number, lateral: number): boolean => {
     cellPosition(origin, forward, right, cell, along, lateral, tmpA);
@@ -180,10 +180,10 @@ export function buildGridPath(
 }
 
 function searchGridDfs(
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
-  forward: THREE.Vector3,
-  right: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
+  forward: Vector3,
+  right: Vector3,
   cell: number,
   alongCount: number,
   maxLateral: number,
@@ -192,8 +192,8 @@ function searchGridDfs(
   area: Area,
   owner: GameObject | undefined,
   perspace: number,
-  tmpA: THREE.Vector3
-): THREE.Vector3[] | undefined {
+  tmpA: Vector3
+): Vector3[] | undefined {
   const table = new GridDfsTransTable();
   table.reset();
 
@@ -304,7 +304,7 @@ function searchGridDfs(
   }
   cells.reverse();
 
-  const world: THREE.Vector3[] = [origin.clone()];
+  const world: Vector3[] = [origin.clone()];
   for(let i = 1; i < cells.length; i++){
     const c = cells[i];
     if(c.along >= alongCount){

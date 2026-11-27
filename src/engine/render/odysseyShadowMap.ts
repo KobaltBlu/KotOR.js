@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MathUtils, Vector3 } from "@math";
 
 import {
   ODYSSEY_AREA_DIRECTIONAL_SHADOW_RADIUS,
@@ -30,8 +31,8 @@ export const ODYSSEY_SHADOW_DIRECTIONAL_MAX_HALF_EXTENT = 16;
 /** Local lights coplanar with focus within this Z delta get a map proxy elevation. */
 export const ODYSSEY_SHADOW_COPLANAR_Z_EPS = 0.25;
 
-const _scratchFocus = new THREE.Vector3();
-const _scratchLightPos = new THREE.Vector3();
+const _scratchFocus = new Vector3();
+const _scratchLightPos = new Vector3();
 
 export interface IOdysseySpotShadowCameraParams {
   fovDeg: number;
@@ -52,7 +53,7 @@ export function computeSpotShadowFovDegrees(
 ): number {
   const dist = Math.max(effectiveRadius, ODYSSEY_SHADOW_MIN_HALF_EXTENT);
   const coverage = Math.max(coverageRadius, ODYSSEY_SHADOW_MIN_HALF_EXTENT);
-  return THREE.MathUtils.radToDeg(Math.atan(coverage / dist) * 2);
+  return MathUtils.radToDeg(Math.atan(coverage / dist) * 2);
 }
 
 /** Spot shadow camera far plane from effective radius and coverage. */
@@ -101,17 +102,17 @@ export function buildFocusSpotShadowCameraParams(
  * everything above the shins out of the depth map.
  */
 export function buildAngledSpotShadowCameraParams(
-  lightPos: THREE.Vector3,
-  focus: THREE.Vector3,
+  lightPos: Vector3,
+  focus: Vector3,
   coverageRadius: number = ODYSSEY_SHADOW_MIN_HALF_EXTENT
 ): IOdysseySpotShadowCameraParams {
   const dist = Math.max(lightPos.distanceTo(focus), ODYSSEY_SHADOW_CAMERA_NEAR);
   const coverage = Math.max(coverageRadius, ODYSSEY_SHADOW_MIN_HALF_EXTENT);
   const near = Math.max(ODYSSEY_SHADOW_CAMERA_NEAR, dist - coverage * 0.7);
   const far = dist + coverage;
-  const fovDeg = THREE.MathUtils.radToDeg(Math.atan(coverage / dist) * 2);
+  const fovDeg = MathUtils.radToDeg(Math.atan(coverage / dist) * 2);
   return {
-    fovDeg: THREE.MathUtils.clamp(fovDeg, 30, 120),
+    fovDeg: MathUtils.clamp(fovDeg, 30, 120),
     near,
     far: Math.max(far, near + 1),
   };
@@ -131,8 +132,8 @@ export function computeOrthographicHalfExtent(effectiveRadius: number): number {
  */
 export function buildOrthoShadowCameraParams(
   effectiveRadius: number,
-  _lightPos?: THREE.Vector3 | { x: number; y: number; z: number },
-  _focus?: THREE.Vector3 | { x: number; y: number; z: number }
+  _lightPos?: Vector3 | { x: number; y: number; z: number },
+  _focus?: Vector3 | { x: number; y: number; z: number }
 ): IOdysseyOrthoShadowCameraParams {
   const half = computeOrthographicHalfExtent(effectiveRadius);
   const offset = Math.max(half * 2, ODYSSEY_SHADOW_MIN_HALF_EXTENT * 2);
@@ -146,10 +147,10 @@ export function buildOrthoShadowCameraParams(
  * enough for usable ortho depth precision (auroralight01, gidy_sun).
  */
 export function placeDirectionalShadowProxyAlongLight(
-  lightPos: THREE.Vector3 | { x: number; y: number; z: number },
-  focus: THREE.Vector3 | { x: number; y: number; z: number },
+  lightPos: Vector3 | { x: number; y: number; z: number },
+  focus: Vector3 | { x: number; y: number; z: number },
   halfExtent: number,
-  outProxyPos: THREE.Vector3
+  outProxyPos: Vector3
 ): void {
   const dx = lightPos.x - focus.x;
   const dy = lightPos.y - focus.y;
@@ -178,7 +179,7 @@ export function isDistantShadowLightRadius(radius: number): boolean {
  */
 export function snapOrthographicShadowCameraToTexels(
   camera: THREE.OrthographicCamera,
-  focus: THREE.Vector3,
+  focus: Vector3,
   mapSize: number
 ): void {
   if(!(mapSize > 0)){ return; }
@@ -201,8 +202,8 @@ export function snapOrthographicShadowCameraToTexels(
  * Raise a floor-level local light for shadow-map rendering.
  */
 export function adjustShadowProxyPositionForMap(
-  lightPos: THREE.Vector3,
-  focus: THREE.Vector3,
+  lightPos: Vector3,
+  focus: Vector3,
   influenceRadius: number
 ): void {
   if(Math.abs(lightPos.z - focus.z) > ODYSSEY_SHADOW_COPLANAR_Z_EPS){
@@ -218,12 +219,12 @@ export function adjustShadowProxyPositionForMap(
  * over floor along the light ray. Lighting still uses the real light node.
  */
 export function configureSpotShadowProxyForFloorContact(
-  sourceLight: THREE.Vector3,
-  focus: THREE.Vector3,
+  sourceLight: Vector3,
+  focus: Vector3,
   influenceRadius: number,
   proxyLight: THREE.SpotLight,
-  outProxyPos: THREE.Vector3 = _scratchLightPos
-): THREE.Vector3 {
+  outProxyPos: Vector3 = _scratchLightPos
+): Vector3 {
   outProxyPos.copy(sourceLight);
   adjustShadowProxyPositionForMap(outProxyPos, focus, influenceRadius);
   aimShadowProxyAtFocus(outProxyPos, focus, proxyLight);
@@ -232,8 +233,8 @@ export function configureSpotShadowProxyForFloorContact(
 
 /** Aim a spot/directional proxy at focus from a -adjusted light position. */
 export function aimShadowProxyAtFocus(
-  lightPos: THREE.Vector3,
-  focus: THREE.Vector3,
+  lightPos: Vector3,
+  focus: Vector3,
   proxyLight: THREE.SpotLight | THREE.DirectionalLight
 ): void {
   proxyLight.position.copy(lightPos);
@@ -246,11 +247,11 @@ export function copyVec3ToScratch(
   x: number,
   y: number,
   z: number,
-  target: THREE.Vector3 = _scratchLightPos
-): THREE.Vector3 {
+  target: Vector3 = _scratchLightPos
+): Vector3 {
   return target.set(x, y, z);
 }
 
-export function copyFocusToScratch(focus: THREE.Vector3): THREE.Vector3 {
+export function copyFocusToScratch(focus: Vector3): Vector3 {
   return _scratchFocus.copy(focus);
 }

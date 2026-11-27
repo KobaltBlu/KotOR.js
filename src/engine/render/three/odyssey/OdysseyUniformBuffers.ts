@@ -14,6 +14,7 @@
  */
 
 import * as THREE from "three";
+import { Color, Matrix4, Vector2, Vector3, Vector4 } from "@math";
 import { MAX_ODYSSEY_LIGHTS } from "@engine/render/shaders/chunks/OdysseyLighting";
 import { MAX_ODYSSEY_SHADOW_MAPS } from "@engine/render/shaders/chunks/OdysseyShadow";
 
@@ -154,7 +155,7 @@ function writeVec4(out: Float32Array, offset: number, x: number, y: number, z: n
   return offset + 4;
 }
 
-function writeMat4(out: Float32Array, offset: number, m: THREE.Matrix4): number {
+function writeMat4(out: Float32Array, offset: number, m: Matrix4): number {
   out.set(m.elements, offset);
   return offset + 16;
 }
@@ -203,16 +204,16 @@ export class OdysseyUniformBuffers {
   static packLighting(
     ubo: OdysseyUbo,
     args: {
-      ambient: THREE.Color;
-      sunAmbient: THREE.Color;
-      sun: THREE.Color;
-      sunDir: THREE.Vector3;
+      ambient: Color;
+      sunAmbient: Color;
+      sun: Color;
+      sunDir: Vector3;
       numLights: number;
       headEnabled: boolean;
-      headAmbient: THREE.Color;
-      headDiffuse: THREE.Color;
-      lightPos: THREE.Vector4[];
-      lightColor: THREE.Vector4[];
+      headAmbient: Color;
+      headDiffuse: Color;
+      lightPos: Vector4[];
+      lightColor: Vector4[];
     }
   ): void {
     const d = ubo.data;
@@ -241,8 +242,8 @@ export class OdysseyUniformBuffers {
   }
 
   static packShadow(args: {
-    matrices: THREE.Matrix4[];
-    lightWorlds: THREE.Vector3[];
+    matrices: Matrix4[];
+    lightWorlds: Vector3[];
     strengths: number[];
     influences: number[];
     actives: number[];
@@ -270,7 +271,7 @@ export class OdysseyUniformBuffers {
     const d = this.shadow.data;
     let o = 0;
     for (let i = 0; i < MAX_ODYSSEY_SHADOW_MAPS; i++) {
-      o = writeMat4(d, o, args.matrices[i] ?? new THREE.Matrix4());
+      o = writeMat4(d, o, args.matrices[i] ?? new Matrix4());
     }
     for (let i = 0; i < MAX_ODYSSEY_SHADOW_MAPS; i++) {
       const w = args.lightWorlds[i] ?? { x: 0, y: 0, z: 0 };
@@ -325,13 +326,13 @@ export class OdysseyUniformBuffers {
   }
 
   static packWind(args: {
-    global: THREE.Vector3;
-    delta: THREE.Vector3;
-    maxDeviation: THREE.Vector2;
+    global: Vector3;
+    delta: Vector3;
+    maxDeviation: Vector2;
     noiseAlpha: number;
     pointCount: number;
-    sources: THREE.Vector4[];
-    strengths: THREE.Vector2[];
+    sources: Vector4[];
+    strengths: Vector2[];
   }): void {
     const d = this.wind.data;
     let o = 0;

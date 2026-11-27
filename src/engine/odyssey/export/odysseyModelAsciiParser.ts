@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Box3, Color, Vector3 } from "@math";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
@@ -249,7 +249,7 @@ function applyGeometryController(
     const g = s.takeNumber();
     const b = s.takeNumber();
     const light = node as OdysseyModelNodeLight;
-    light.color = new THREE.Color(r, g, b);
+    light.color = new Color(r, g, b);
     putStaticController(node, OdysseyModelControllerType.Color, 3, [
       { time: 0, x: r, y: g, z: b } as IOdysseyControllerFrameGeneric,
     ]);
@@ -331,9 +331,9 @@ function parseAabbPreorder(s: MdlAsciiTokenStream, faces: OdysseyFace3[]): IOdys
 
   const node: IOdysseyModelAABBNode = {
     type: "AABB",
-    box: new THREE.Box3(
-      new THREE.Vector3(minx, miny, minz),
-      new THREE.Vector3(maxx, maxy, maxz),
+    box: new Box3(
+      new Vector3(minx, miny, minz),
+      new Vector3(maxx, maxy, maxz),
     ),
     leftNodeOffset: 0,
     rightNodeOffset: 0,
@@ -384,12 +384,12 @@ function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MdlAs
       const r = s.takeNumber();
       const g = s.takeNumber();
       const b = s.takeNumber();
-      mesh.diffuse = new THREE.Color(r, g, b);
+      mesh.diffuse = new Color(r, g, b);
     } else if (w === "ambient") {
       const r = s.takeNumber();
       const g = s.takeNumber();
       const b = s.takeNumber();
-      mesh.ambient = new THREE.Color(r, g, b);
+      mesh.ambient = new Color(r, g, b);
     } else if (w === "transparencyhint") mesh.transparencyHint = !!s.takeNumber();
     else if (w === "animateuv") mesh.nAnimateUV = !!s.takeNumber();
     else if (w === "uvdirectionx") mesh.fUVDirectionX = s.takeNumber();
@@ -580,8 +580,8 @@ function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MdlAs
     }
   }
   mesh.MDXDataBitmap = mdxFlags;
-  if (!mesh.diffuse) mesh.diffuse = new THREE.Color(1, 1, 1);
-  if (!mesh.ambient) mesh.ambient = new THREE.Color(1, 1, 1);
+  if (!mesh.diffuse) mesh.diffuse = new Color(1, 1, 1);
+  if (!mesh.ambient) mesh.ambient = new Color(1, 1, 1);
 }
 
 function syncEmitterFlagsFromNFlags(em: OdysseyModelNodeEmitter): void {
@@ -772,7 +772,7 @@ function parseKeyedList(
     columnCount = 16 + (defaultCols & 15);
   }
   const frames: IOdysseyControllerFrameGeneric[] = [];
-  const gpos = geoNode?.position ?? new THREE.Vector3();
+  const gpos = geoNode?.position ?? new Vector3();
 
   while (!s.eof) {
     const t0 = s.peek()!;
@@ -802,9 +802,9 @@ function parseKeyedList(
         const fr: IOdysseyControllerFrameGeneric = { time, x, y, z, isBezier: false } as any;
         if (vals.length >= 12) {
           fr.isBezier = true;
-          fr.a = new THREE.Vector3(vals[3], vals[4], vals[5]);
-          fr.b = new THREE.Vector3(vals[6], vals[7], vals[8]);
-          fr.c = new THREE.Vector3(vals[9], vals[10], vals[11]);
+          fr.a = new Vector3(vals[3], vals[4], vals[5]);
+          fr.b = new Vector3(vals[6], vals[7], vals[8]);
+          fr.c = new Vector3(vals[9], vals[10], vals[11]);
         }
         frames.push(fr);
       } else {
@@ -1007,7 +1007,7 @@ function parseGeometry(model: OdysseyModel, s: MdlAsciiTokenStream): void {
         syncEmitterFlagsFromNFlags(node as OdysseyModelNodeEmitter);
       } else if (kind.toLowerCase() === "light") {
         const ln = node as OdysseyModelNodeLight;
-        if (!ln.color) ln.color = new THREE.Color(1, 1, 1);
+        if (!ln.color) ln.color = new Color(1, 1, 1);
         parseLightBody(ln, s);
       } else if (kind.toLowerCase() === "reference") {
         parseReferenceBody(node as OdysseyModelNodeReference, s);

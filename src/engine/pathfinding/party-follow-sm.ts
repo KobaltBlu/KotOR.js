@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
 import {
@@ -53,11 +53,11 @@ function commitFollowStep(
   owner: Creature,
   beforeX: number,
   beforeY: number,
-  next: THREE.Vector3,
+  next: Vector3,
   delta: number
 ): void {
   setMovementAuthority(owner, MovementAuthority.FollowLeader);
-  const origin = new THREE.Vector3(beforeX, beforeY, owner.position.z);
+  const origin = new Vector3(beforeX, beforeY, owner.position.z);
   const finalPosition = next.clone();
   // Path/trail Z can lag terrain — snap feet to the walk face under the step.
   const attach = findWalkableAttachmentAt(owner.area, finalPosition, owner.room);
@@ -74,7 +74,7 @@ function commitFollowStep(
       status: MovementStatus.Moving,
       origin,
       finalPosition,
-      acceptedDisplacement: new THREE.Vector3(dx, dy, finalPosition.z - origin.z),
+      acceptedDisplacement: new Vector3(dx, dy, finalPosition.z - origin.z),
       actualDistance: dist,
       room: attach?.room,
       groundFace: attach?.face,
@@ -90,12 +90,12 @@ export type FollowStepResult = {
   teleport: boolean;
 };
 
-const _goal = new THREE.Vector3();
-const _tmp = new THREE.Vector3();
-const _center = new THREE.Vector3();
-const _lateral = new THREE.Vector3();
-const _sample = new THREE.Vector3();
-const _moveGoal = new THREE.Vector3();
+const _goal = new Vector3();
+const _tmp = new Vector3();
+const _center = new Vector3();
+const _lateral = new Vector3();
+const _sample = new Vector3();
+const _moveGoal = new Vector3();
 
 /**
  * Effective follow walk/run rate × movementSpeed.
@@ -145,7 +145,7 @@ export function stepPartyFollowState(
   runtime: PartyFollowRuntime,
   owner: Creature,
   leader: Creature,
-  offset: THREE.Vector3,
+  offset: Vector3,
   delta: number
 ): FollowStepResult {
   const distLeader = Utility.Distance2D(owner.position, leader.position);
@@ -226,7 +226,7 @@ export function stepPartyFollowState(
 function handleFindPath(
   runtime: PartyFollowRuntime,
   owner: Creature,
-  offset: THREE.Vector3
+  offset: Vector3
 ): FollowStepResult {
   const ok = ensurePathToOffset(owner, offset);
   runtime.pathPointX = offset.x;
@@ -249,7 +249,7 @@ function handleWaitingForPath(
   runtime: PartyFollowRuntime,
   owner: Creature,
   leader: Creature,
-  offset: THREE.Vector3
+  offset: Vector3
 ): FollowStepResult {
   void offset;
   // Hold until the trail ring is warm enough
@@ -318,8 +318,8 @@ let _followLosFrame = -1;
 function hasFollowLos(
   area: NonNullable<Creature["area"]>,
   owner: Creature,
-  from: THREE.Vector3,
-  to: THREE.Vector3
+  from: Vector3,
+  to: Vector3
 ): boolean {
   // Thin creatures + static door/placeable — not locomotion hasWalkLineClear.
   const frame = getMovementFrameId();
@@ -431,7 +431,7 @@ function handleOffset(
   runtime: PartyFollowRuntime,
   owner: Creature,
   leader: Creature,
-  offset: THREE.Vector3,
+  offset: Vector3,
   delta: number,
   distLeader: number,
   distOffset: number
@@ -591,7 +591,7 @@ function handleMoving(
   runtime: PartyFollowRuntime,
   owner: Creature,
   leader: Creature,
-  offset: THREE.Vector3,
+  offset: Vector3,
   delta: number,
   distLeader: number,
   distOffset: number
@@ -660,7 +660,7 @@ function handleMoving(
  */
 function applyFollowSetPosition(
   owner: Creature,
-  goal: THREE.Vector3,
+  goal: Vector3,
   budget: number,
   delta: number,
   run: boolean
@@ -766,7 +766,7 @@ function isPartyCreatureId(id: number | undefined): boolean {
  */
 function applyFollowDirectMove(
   owner: Creature,
-  goal: THREE.Vector3,
+  goal: Vector3,
   budget: number,
   delta: number,
   run: boolean
@@ -857,7 +857,7 @@ function applyFollowDirectMove(
  */
 export function driveTowardOffset(
   owner: Creature,
-  offset: THREE.Vector3,
+  offset: Vector3,
   delta: number,
   run: boolean
 ): FollowMoveResult {
@@ -890,7 +890,7 @@ export function driveTowardOffset(
   return applyFollowDirectMove(owner, _moveGoal, budget, delta, run);
 }
 
-export function ensurePathToOffset(owner: Creature, offset: THREE.Vector3): boolean {
+export function ensurePathToOffset(owner: Creature, offset: Vector3): boolean {
   const area = owner.area;
   if(!area?.path?.traverseToPoint) return false;
 
@@ -923,7 +923,7 @@ export function ensurePathToOffset(owner: Creature, offset: THREE.Vector3): bool
   return true;
 }
 
-export function faceToward(owner: Creature, goal: THREE.Vector3){
+export function faceToward(owner: Creature, goal: Vector3){
   const dx = goal.x - owner.position.x;
   const dy = goal.y - owner.position.y;
   if(dx * dx + dy * dy < 1e-8) return;
@@ -931,7 +931,7 @@ export function faceToward(owner: Creature, goal: THREE.Vector3){
   owner.setFacing(atan + Math.PI / 2, false, TURN_SPEED_FAST);
 }
 
-export function copyOffsetGoal(offset: THREE.Vector3): THREE.Vector3 {
+export function copyOffsetGoal(offset: Vector3): Vector3 {
   return _goal.copy(offset);
 }
 
@@ -946,6 +946,6 @@ export function isActivelyApproaching(runtime: PartyFollowRuntime): boolean {
 }
 
 /** Scratch vector for callers. */
-export function getFollowTmp(): THREE.Vector3 {
+export function getFollowTmp(): Vector3 {
   return _tmp;
 }

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector2, Vector3 } from "@math";
 import type { GUIControl } from "@engine/gui";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { MouseState } from "@core/enums/controls/MouseState";
@@ -37,9 +37,9 @@ export class Mouse {
   static MiddleMouseDown: boolean = false;
   static Dragging: boolean = false;
   static target: any;
-  static CollisionPosition: THREE.Vector3 = new THREE.Vector3();
-  static Vector: THREE.Vector2 = new THREE.Vector2();
-  static Client: THREE.Vector2 = new THREE.Vector2();
+  static CollisionPosition: Vector3 = new Vector3();
+  static Vector: Vector2 = new Vector2();
+  static Client: Vector2 = new Vector2();
   /** True while document.pointerLockElement is our game canvas. */
   static pointerLock: boolean = false;
   /** We want lock for the current camera-hold; false after release. */
@@ -69,16 +69,16 @@ export class Mouse {
   static storedCursorY: number = 0;
 
   //positions
-  static position: THREE.Vector2 = new THREE.Vector2();
+  static position: Vector2 = new Vector2();
 
   //MouseEvent client x/y
-  static positionWindow: THREE.Vector2 = new THREE.Vector2();
+  static positionWindow: Vector2 = new Vector2();
 
   //MouseEvent client x/y
-  static positionViewport: THREE.Vector2 = new THREE.Vector2();
+  static positionViewport: Vector2 = new Vector2();
 
   //Game UI mouse position (centered Y-up; legacy float path for sliders/map)
-  static positionUI: THREE.Vector2 = new THREE.Vector2();
+  static positionUI: Vector2 = new Vector2();
 
   /**
    * GuiManager mouse_x / mouse_y — top-left viewport pixel ints.

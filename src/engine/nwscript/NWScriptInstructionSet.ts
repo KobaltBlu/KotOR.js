@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { INWScriptDefAction } from "@core/interface/nwscript/INWScriptDefAction";
 // import { GameObjectManager } from "@engine/managers/GameObjectManager";
@@ -164,7 +164,7 @@ export const CALL_ACTION = function( this: NWScriptInstance, instruction: NWScri
         const z = this.stack.pop()?.value;
         const y = this.stack.pop()?.value;
         const x = this.stack.pop()?.value;
-        args.push(new THREE.Vector3(x, y, z));
+        args.push(new Vector3(x, y, z));
       } break;
       default:
         //Pop the function variables off the stack after we are done with them

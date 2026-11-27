@@ -2,6 +2,7 @@ import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import * as THREE from "three";
+import { Color, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { GameState } from "@engine/runtime/GameState";
@@ -97,7 +98,7 @@ export class GUIListBox extends GUIControl {
   height: number;
   camera: THREE.OrthographicCamera;
   texture: THREE.WebGLRenderTarget;
-  clearColor: THREE.Color;
+  clearColor: Color;
   targetMaterial: THREE.MeshBasicMaterial;
   targetGeometry: THREE.PlaneGeometry;
   targetMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -118,7 +119,7 @@ export class GUIListBox extends GUIControl {
   scrollPosition: number = 1;
   /** Viewport height / font height when in oversized mode. */
   pageCount: number = 1;
-  listColor: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  listColor: Vector3 = new Vector3(0, 0, 0);
   /** Explicit override; when unset, heights are compared during organize. */
   forceVariableItemHeight: boolean | undefined;
 
@@ -145,7 +146,7 @@ export class GUIListBox extends GUIControl {
     this.objectType |= GUIControlTypeMask.GUIListBox;
 
     this.listItems = [];
-    this.offset = new THREE.Vector2(0, 0);
+    this.offset = new Vector2(0, 0);
     this.scene = new THREE.Scene();
     freezeGuiObject(this.scene);
     this.scene.matrixWorldAutoUpdate = false;
@@ -214,7 +215,7 @@ export class GUIListBox extends GUIControl {
       format: THREE.RGBAFormat,
       type: THREE.UnsignedByteType,
     });
-    this.clearColor = new THREE.Color(0x000000);
+    this.clearColor = new Color(0x000000);
 
     this.targetMaterial = new THREE.MeshBasicMaterial();
     this.targetMaterial.blending = THREE.NormalBlending;
@@ -463,7 +464,7 @@ export class GUIListBox extends GUIControl {
   }
 
   render(){
-    const oldClearColor = new THREE.Color();
+    const oldClearColor = new Color();
     this.menu.context.renderer.getClearColor(oldClearColor);
     const oldClearAlpha =
       typeof (this.menu.context.renderer as any).getClearAlpha === 'function'
@@ -1293,7 +1294,7 @@ export class GUIListBox extends GUIControl {
 
     if (node.text.geometry) {
       node.text.geometry.computeBoundingBox();
-      const tSize = new THREE.Vector3();
+      const tSize = new Vector3();
       node.text.geometry.boundingBox.getSize(tSize);
       if (tSize.y > cHeight) {
         cHeight = tSize.y;

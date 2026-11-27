@@ -3,14 +3,14 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 jest.mock('@engine/pathfinding/walk-line-clear', () => ({
   WalkLineHitCode: { Fail: 0, Ok: 1, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
   hasWalkLineClear: jest.fn(() => ({
     ok: true,
     code: 1,
-    clearPoint: new THREE.Vector3(),
+    clearPoint: new Vector3(),
     clearT: 1,
   })),
 }));
@@ -100,8 +100,8 @@ jest.mock('@engine/combat/initialize-new-attack-target', () => ({
 }));
 
 jest.mock('@engine/combat/nearest-action-point', () => ({
-  getNearestActionPoint: (_t: { position: THREE.Vector3 }, _from: THREE.Vector3) =>
-    new THREE.Vector3(10, 0, 0),
+  getNearestActionPoint: (_t: { position: Vector3 }, _from: Vector3) =>
+    new Vector3(10, 0, 0),
 }));
 
 jest.mock('@engine/combat/combat-round-pause', () => ({
@@ -148,7 +148,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     (hasCombatLineOfSight as jest.Mock).mockImplementation(() => true);
   });
 
-  function makeOwner(pos: THREE.Vector3){
+  function makeOwner(pos: Vector3){
     return {
       __creature: true,
       id: 1,
@@ -169,7 +169,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     };
   }
 
-  function makeTarget(pos: THREE.Vector3){
+  function makeTarget(pos: Vector3){
     return {
       __creature: true,
       id: 2,
@@ -181,8 +181,8 @@ describe('ActionPhysicalAttacks approach queue', () => {
   }
 
   it('queues Move → Facing → CheckMove → PhysicalAttacks when too far', () => {
-    const owner = makeOwner(new THREE.Vector3(0, 0, 0));
-    const target = makeTarget(new THREE.Vector3(10, 0, 0));
+    const owner = makeOwner(new Vector3(0, 0, 0));
+    const target = makeTarget(new Vector3(10, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
     action.setParameter(1, ActionParameterType.DWORD, target as any);
@@ -214,8 +214,8 @@ describe('ActionPhysicalAttacks approach queue', () => {
   });
 
   it('front-queued MoveToPoint wakes a paused creature and carries plot dest params', () => {
-    const owner = makeOwner(new THREE.Vector3(76.74, 83.28, 0));
-    const target = makeTarget(new THREE.Vector3(80.324, 73.008, 0));
+    const owner = makeOwner(new Vector3(76.74, 83.28, 0));
+    const target = makeTarget(new Vector3(80.324, 73.008, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
     action.setParameter(1, ActionParameterType.DWORD, target as any);
@@ -242,8 +242,8 @@ describe('ActionPhysicalAttacks approach queue', () => {
 
   it('backoff queues only Move + PhysicalAttacks (no Check/Facing)', () => {
     // dist 0.5 → deep inside desired²−0.2
-    const owner = makeOwner(new THREE.Vector3(0, 0, 0));
-    const target = makeTarget(new THREE.Vector3(0.5, 0, 0));
+    const owner = makeOwner(new Vector3(0, 0, 0));
+    const target = makeTarget(new Vector3(0.5, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
     action.setParameter(1, ActionParameterType.DWORD, target as any);
@@ -261,8 +261,8 @@ describe('ActionPhysicalAttacks approach queue', () => {
 
   it('queues approach when in range but no LOS', () => {
     (hasCombatLineOfSight as jest.Mock).mockReturnValue(false);
-    const owner = makeOwner(new THREE.Vector3(0, 0, 0));
-    const target = makeTarget(new THREE.Vector3(2.0, 0, 0)); // within max 2.5
+    const owner = makeOwner(new Vector3(0, 0, 0));
+    const target = makeTarget(new Vector3(2.0, 0, 0)); // within max 2.5
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
     action.setParameter(1, ActionParameterType.DWORD, target as any);
@@ -285,7 +285,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     const startCombatRound = jest.fn();
     const calculateAttackDamage = jest.fn();
     const pauseRound = jest.fn();
-    const owner = makeOwner(new THREE.Vector3(0, 0, 0));
+    const owner = makeOwner(new Vector3(0, 0, 0));
     (owner as any).combatRound = {
       action: { featId: 0 },
       roundPaused: false,
@@ -298,7 +298,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     };
     (owner as any).setFacing = jest.fn();
     (owner as any).playSoundSet = jest.fn();
-    const target = makeTarget(new THREE.Vector3(15, 0, 0));
+    const target = makeTarget(new Vector3(15, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
     action.setParameter(1, ActionParameterType.DWORD, target as any);
@@ -323,7 +323,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
         return true;
       }
     );
-    const owner = makeOwner(new THREE.Vector3(0, 0, 0));
+    const owner = makeOwner(new Vector3(0, 0, 0));
     (owner as any).getHasFeat = (id: number) => id === CombatFeatType.FORCE_JUMP;
     (owner as any).combatRound = {
       action: { featId: 0 },
@@ -337,7 +337,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     };
     (owner as any).setFacing = jest.fn();
     (owner as any).playSoundSet = jest.fn();
-    const target = makeTarget(new THREE.Vector3(15, 0, 0));
+    const target = makeTarget(new Vector3(15, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
     action.setParameter(1, ActionParameterType.DWORD, target as any);
@@ -354,9 +354,9 @@ describe('ActionPhysicalAttacks approach queue', () => {
     (hasCombatLineOfSight as jest.Mock).mockImplementation(
       (_a: unknown, _b: unknown, range?: number) => range !== undefined && range > 10
     );
-    const owner = makeOwner(new THREE.Vector3(0, 0, 0));
+    const owner = makeOwner(new Vector3(0, 0, 0));
     (owner as any).getHasFeat = () => false;
-    const target = makeTarget(new THREE.Vector3(15, 0, 0));
+    const target = makeTarget(new Vector3(15, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
     action.setParameter(1, ActionParameterType.DWORD, target as any);

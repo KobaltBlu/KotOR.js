@@ -3,6 +3,7 @@
  */
 import { describe, expect, test, jest } from '@jest/globals';
 import * as THREE from 'three';
+import { Quaternion, Vector3 } from "@math";
 import { updateDanglyWindMesh } from '@engine/odyssey/DanglyWindSimulator';
 
 describe('DanglyWindSimulator matrix scope', () => {
@@ -16,8 +17,8 @@ describe('DanglyWindSimulator matrix scope', () => {
       displacement: new Float32Array(0),
       tightness: new Float32Array(0),
       period: new Float32Array(0),
-      lastWorldPos: new THREE.Vector3(),
-      lastWorldQuat: new THREE.Quaternion(),
+      lastWorldPos: new Vector3(),
+      lastWorldQuat: new Quaternion(),
       initialized: false,
     };
 
@@ -26,7 +27,7 @@ describe('DanglyWindSimulator matrix scope', () => {
       uniformValues: {
         windDanglyElapsed: { value: 0.02 },
       },
-      getGlobalWind: jest.fn(() => new THREE.Vector3(1, 0, 0)),
+      getGlobalWind: jest.fn(() => new Vector3(1, 0, 0)),
     } as any;
 
     updateDanglyWindMesh(mesh, wm, 0.016);

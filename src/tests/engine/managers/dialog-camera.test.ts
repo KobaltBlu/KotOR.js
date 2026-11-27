@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it } from '@jest/globals';
-import * as THREE from 'three';
+import { Quaternion, Vector3 } from "@math";
 import {
   isAspyrCarthDialogCameraHack,
   applyAspyrPlaceableCameraHack,
@@ -49,8 +49,8 @@ describe('isAspyrCarthDialogCameraHack', () => {
 });
 
 describe('applyAspyrPlaceableCameraHack', () => {
-  const basePos = () => new THREE.Vector3(1, 2, 3);
-  const baseQuat = () => new THREE.Quaternion(0, 0, 0.6343932151794434, 0.7730104327201843);
+  const basePos = () => new Vector3(1, 2, 3);
+  const baseQuat = () => new Quaternion(0, 0, 0.6343932151794434, 0.7730104327201843);
 
   it('is a no-op when vanilla hacks are disabled (non-carth dialog)', () => {
     const pos = basePos();

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { AttackResult } from "@core/enums/combat/AttackResult";
 import { GameState } from "@engine/runtime/GameState";
@@ -46,7 +46,7 @@ function getRangedImpactVfxId(weapon: GameObject | undefined): number {
  */
 export function spawnWorldImpactVfx(
   vfxId: number,
-  position: THREE.Vector3,
+  position: Vector3,
   context: any = GameState
 ): void {
   const table = GameState.TwoDAManager?.datatables?.get('visualeffects');
@@ -106,7 +106,7 @@ export function signalRangedImpactVfx(
   }
 
   if(attack.attackResult === AttackResult.MISS){
-    const pos = new THREE.Vector3(
+    const pos = new Vector3(
       attack.rangedTargetX,
       attack.rangedTargetY,
       attack.rangedTargetZ

@@ -1,4 +1,4 @@
-import type * as THREE from "three";
+import type { Vector3 } from "@math";
 
 /** Minimal face shape the grid needs (OdysseyFace3 satisfies it). */
 export interface WalkGridFace {
@@ -6,7 +6,7 @@ export interface WalkGridFace {
   b: number;
   c: number;
   walkmesh?: { vertices?: ArrayLike<{ x: number; y: number }>; geometryVersion?: number } | null;
-  pointInFace2d(point: THREE.Vector3): boolean;
+  pointInFace2d(point: Vector3): boolean;
 }
 
 /** Cell edge length in world units. Room walk faces are typically 0.5–4m across. */
@@ -141,7 +141,7 @@ export class WalkFaceGrid {
    * Source index of the first face after `afterIndex` that contains `point`
    * (pointInFace2d), or -1. Iterate all matches by feeding the result back in.
    */
-  nextFaceIndexAt(point: THREE.Vector3, afterIndex = -1): number {
+  nextFaceIndexAt(point: Vector3, afterIndex = -1): number {
     const faces = this.source;
     const x = point.x, y = point.y;
     if(!Number.isFinite(x) || !Number.isFinite(y)){
@@ -188,7 +188,7 @@ export class WalkFaceGrid {
   }
 
   /** First face (source order) containing `point`, or undefined. */
-  findFace(point: THREE.Vector3): WalkGridFace | undefined {
+  findFace(point: Vector3): WalkGridFace | undefined {
     const i = this.nextFaceIndexAt(point);
     return i < 0 ? undefined : this.source[i];
   }

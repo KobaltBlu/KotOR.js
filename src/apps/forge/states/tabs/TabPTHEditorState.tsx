@@ -6,6 +6,7 @@ import { CameraFocusMode, GroupType, ObjectType, UI3DRenderer, UI3DRendererEvent
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from 'three';
+import { Box3, type Intersection, Plane, Raycaster, Vector3 } from "@math";
 import { gffFromSnapshot, snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
 import { pthCanLoadRoomModels } from "@apps/forge/helpers/pthMap2D";
 import { utxShouldShow3DPreview } from "@apps/forge/helpers/utxPreview3D";
@@ -44,15 +45,15 @@ export class TabPTHEditorState extends TabState {
   controlMode: TabPTHEditorControlMode = TabPTHEditorControlMode.SELECT;
   selectedPointIndex: number = -1;
 
-  box3: THREE.Box3 = new THREE.Box3();
-  center: THREE.Vector3 = new THREE.Vector3();
+  box3: Box3 = new Box3();
+  center: Vector3 = new Vector3();
 
   selectedPointA: KotOR.PathPoint;
   selectedPointB: KotOR.PathPoint;
   
   // Ghost preview for point placement
   ghostPreviewMesh: THREE.Mesh;
-  previewPosition: THREE.Vector3 = new THREE.Vector3();
+  previewPosition: Vector3 = new Vector3();
   previewValid: boolean = false;
 
   constructor(options: BaseTabStateOptions = {}){
@@ -227,7 +228,7 @@ export class TabPTHEditorState extends TabState {
   }
 
   private updateCameraFocus(): void {
-    this.box3 = new THREE.Box3();
+    this.box3 = new Box3();
     for(let i = 0; i < this.points.length; i++){
       this.box3.expandByPoint(this.points[i].vector);
     }
@@ -241,7 +242,7 @@ export class TabPTHEditorState extends TabState {
     controls.target.copy(this.center);
   }
 
-  private onSelect(intersect: THREE.Intersection): void {
+  private onSelect(intersect: Intersection): void {
     if(this.controlMode === TabPTHEditorControlMode.SELECT){
       // SELECT mode: select points for transform controls
       if(intersect && intersect.object){
@@ -261,7 +262,7 @@ export class TabPTHEditorState extends TabState {
     }
   }
   
-  private handlePointPlacement(_intersect: THREE.Intersection | undefined): void {
+  private handlePointPlacement(_intersect: Intersection | undefined): void {
     const walkableIntersect = this.findWalkableFaceIntersection();
     if(walkableIntersect && walkableIntersect.point){
       this.addPathPoint(walkableIntersect.point);
@@ -273,11 +274,11 @@ export class TabPTHEditorState extends TabState {
     }
   }
 
-  private findGroundPlaneIntersection(): THREE.Vector3 | null {
+  private findGroundPlaneIntersection(): Vector3 | null {
     if(!this.ui3DRenderer.canvas) return null;
     this.ui3DRenderer.raycaster.setFromCamera(KotOR.Mouse.Vector, this.ui3DRenderer.camera);
-    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-    const hit = new THREE.Vector3();
+    const plane = new Plane(new Vector3(0, 0, 1), 0);
+    const hit = new Vector3();
     if(this.ui3DRenderer.raycaster.ray.intersectPlane(plane, hit)){
     hit.z = 0;
       return hit;
@@ -285,7 +286,7 @@ export class TabPTHEditorState extends TabState {
     return null;
   }
   
-  private handleConnection(intersect: THREE.Intersection | undefined): void {
+  private handleConnection(intersect: Intersection | undefined): void {
     if(!intersect || !intersect.object){
       return;
     }
@@ -317,12 +318,12 @@ export class TabPTHEditorState extends TabState {
     }
   }
   
-  private findWalkableFaceIntersection(): THREE.Intersection | null {
+  private findWalkableFaceIntersection(): Intersection | null {
     if(!this.ui3DRenderer.canvas) return null;
     
     this.ui3DRenderer.raycaster.setFromCamera(KotOR.Mouse.Vector, this.ui3DRenderer.camera);
     
-    let closestIntersection: THREE.Intersection | null = null;
+    let closestIntersection: Intersection | null = null;
     let closestDistance = Infinity;
     
     // Raycast against all walkmeshes
@@ -333,9 +334,9 @@ export class TabPTHEditorState extends TabState {
         model.updateMatrixWorld(true);
         
         // Get walkable faces
-        const tempBox = new THREE.Box3();
+        const tempBox = new Box3();
         const rayOrigin = this.ui3DRenderer.raycaster.ray.origin.clone();
-        tempBox.setFromCenterAndSize(rayOrigin, new THREE.Vector3(100, 100, 2000));
+        tempBox.setFromCenterAndSize(rayOrigin, new Vector3(100, 100, 2000));
         let faces = model.wok.getAABBCollisionFaces(tempBox);
         
         if(!faces || faces.length === 0){
@@ -391,7 +392,7 @@ export class TabPTHEditorState extends TabState {
     }
   }
   
-  addPathPoint(position: THREE.Vector3): void {
+  addPathPoint(position: Vector3): void {
     const newPoint = new KotOR.PathPoint({
       id: this.points.length,
       connections: [],
@@ -788,15 +789,15 @@ export class TabPTHEditorState extends TabState {
   private async updatePointsFromWalkmesh(): Promise<void> {
     if(this.points.length === 0 || this.layoutModels.length === 0) return;
 
-    const raycaster = new THREE.Raycaster();
-    const rayDirection = new THREE.Vector3(0, 0, -1); // Point downward
-    const rayOrigin = new THREE.Vector3();
-    const tempBox = new THREE.Box3();
+    const raycaster = new Raycaster();
+    const rayDirection = new Vector3(0, 0, -1); // Point downward
+    const rayOrigin = new Vector3();
+    const tempBox = new Box3();
 
     // Loop through all points
     for(let i = 0; i < this.points.length; i++){
       const point = this.points[i];
-      let closestIntersection: THREE.Intersection | null = null;
+      let closestIntersection: Intersection | null = null;
       let closestDistance = Infinity;
 
       // Set ray origin to point position, high above to ensure we start above any geometry
@@ -816,7 +817,7 @@ export class TabPTHEditorState extends TabState {
           model.updateMatrixWorld(true);
           
           // Create a small bounding box around the ray origin to get relevant faces
-          tempBox.setFromCenterAndSize(rayOrigin, new THREE.Vector3(20, 20, 2000));
+          tempBox.setFromCenterAndSize(rayOrigin, new Vector3(20, 20, 2000));
           let faces = model.wok.getAABBCollisionFaces(tempBox);
           
           // If AABB doesn't return faces, try using all walkable faces

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, Vector3, Vector4 } from "@math";
 import { OdysseyLight3D } from "@engine/render/three/odyssey";
 import { OdysseyLightHelper } from "@engine/render/three/odyssey/OdysseyLightHelper";
 import {
@@ -39,18 +40,18 @@ import {
  * ambient-only flag.
  */
 export interface IOdysseyLightUniformSlot {
-  odysseyLightPos: THREE.Vector4[];
-  odysseyLightColor: THREE.Vector4[];
+  odysseyLightPos: Vector4[];
+  odysseyLightColor: Vector4[];
   count: number;
   cacheID: number;
 }
 
 function createLightUniformSet(): IOdysseyLightUniformSlot {
-  const odysseyLightPos: THREE.Vector4[] = [];
-  const odysseyLightColor: THREE.Vector4[] = [];
+  const odysseyLightPos: Vector4[] = [];
+  const odysseyLightColor: Vector4[] = [];
   for(let i = 0; i < MAX_ODYSSEY_LIGHTS; i++){
-    odysseyLightPos.push(new THREE.Vector4());
-    odysseyLightColor.push(new THREE.Vector4());
+    odysseyLightPos.push(new Vector4());
+    odysseyLightColor.push(new Vector4());
   }
   return { odysseyLightPos, odysseyLightColor, count: 0, cacheID: 0 };
 }
@@ -130,18 +131,18 @@ export class LightManager {
    * Per-context area lighting (ARE DynAmbient + sun/moon). Owned by each
    * LightManager so gameplay / GUI / Forge previews cannot overwrite each other.
    */
-  ambientColor = new THREE.Color(1, 1, 1);
-  sunAmbientColor = new THREE.Color(0, 0, 0);
-  sunColor = new THREE.Color(0, 0, 0);
-  sunDirection = new THREE.Vector3(4000, 4500, 7000).normalize();
+  ambientColor = new Color(1, 1, 1);
+  sunAmbientColor = new Color(0, 0, 0);
+  sunColor = new Color(0, 0, 0);
+  sunDirection = new Vector3(4000, 4500, 7000).normalize();
 
   /**
    * Camera headlight (SetUpVertexProgramLightShaderConstants).
    * When enabled, reserves one of the model's three light slots.
    */
   headLightEnabled = false;
-  headLightAmbient = new THREE.Color(1, 1, 1);
-  headLightDiffuse = new THREE.Color(1, 1, 1);
+  headLightAmbient = new Color(1, 1, 1);
+  headLightDiffuse = new Color(1, 1, 1);
 
   /** Soft-shadow INI path (Graphics Options.Soft Shadows). */
   softShadowsEnabled = false;
@@ -152,7 +153,7 @@ export class LightManager {
    */
   lensFlareLights: OdysseyLight3D[] = [];
 
-  focusPosition = new THREE.Vector3();
+  focusPosition = new Vector3();
   context: any;
   /** Next registration ordinal for light sort pointer-order approximation. */
   private nextRegistrationOrder = 0;
@@ -183,14 +184,14 @@ export class LightManager {
   private _dynamicScratch: OdysseyLight3D[] = [];
   private _bumpBoundScratch: OdysseyLight3D[] = [];
   private _appendSeenScratch = new Set<string>();
-  private _fillColor = new THREE.Color();
+  private _fillColor = new Color();
   private _shadowCandidateScratch: OdysseyLight3D[] = [];
   private _shadowDesiredScratch: OdysseyLight3D[] = [];
   private _shadowNextScratch: OdysseyLight3D[] = [];
   private _shadowDesiredSetScratch = new Set<string>();
   /** Reused nearest light selection result (valid until next nearest query). */
   private _nearestScratch: OdysseyLight3D[] = [];
-  private _poseScratch = new THREE.Vector3();
+  private _poseScratch = new Vector3();
   private _prevGlobalCacheID = -1;
   private _prevBumpCacheID = -1;
   private _prevDynamicCacheID = -1;
@@ -217,7 +218,7 @@ export class LightManager {
     this.clearLights();
   }
 
-  setAreaAmbient(color: THREE.Color | number, g?: number, b?: number){
+  setAreaAmbient(color: Color | number, g?: number, b?: number){
     if(typeof color === 'number'){
       this.ambientColor.setRGB(color, g ?? 0, b ?? 0);
     }else{
@@ -225,7 +226,7 @@ export class LightManager {
     }
   }
 
-  setAreaSunAmbient(color: THREE.Color | number, g?: number, b?: number){
+  setAreaSunAmbient(color: Color | number, g?: number, b?: number){
     if(typeof color === 'number'){
       this.sunAmbientColor.setRGB(color, g ?? 0, b ?? 0);
     }else{
@@ -233,7 +234,7 @@ export class LightManager {
     }
   }
 
-  setAreaSun(color: THREE.Color | number, g?: number, b?: number){
+  setAreaSun(color: Color | number, g?: number, b?: number){
     if(typeof color === 'number'){
       this.sunColor.setRGB(color, g ?? 0, b ?? 0);
     }else{
@@ -352,7 +353,7 @@ export class LightManager {
    * run illumination prioritize / light fade pass / shadow selection.
    * Accepts a Camera, GameObject, or any object with a world `position`.
    */
-  update(delta = 0, target: THREE.Camera|GameObject|{ position: THREE.Vector3 }){
+  update(delta = 0, target: THREE.Camera|GameObject|{ position: Vector3 }){
     if(!target?.position) return;
 
     this.focusPosition.copy(target.position);
@@ -389,7 +390,7 @@ export class LightManager {
    * Prefer a GameObject target's room, else the controlled player's room.
    */
   private resolveCollectLightsRoom(
-    target: THREE.Camera|GameObject|{ position: THREE.Vector3 }
+    target: THREE.Camera|GameObject|{ position: Vector3 }
   ): { room?: any; areaRooms?: any[] } {
     const asModule = target as GameObject;
     if(asModule?.room){
@@ -944,7 +945,7 @@ export class LightManager {
    * Returns a reused scratch array — copy if you need to retain across calls.
    */
   getLightsForObject(
-    position: THREE.Vector3,
+    position: Vector3,
     radius = LightManager.ODYSSEY_GOB_LIGHT_RADIUS
   ): OdysseyLight3D[] {
     const objectRadius = Math.max(0, radius);
@@ -968,7 +969,7 @@ export class LightManager {
    * to avoid a second walk.
    */
   fingerprintNearestLights(
-    position: THREE.Vector3,
+    position: Vector3,
     radius = LightManager.ODYSSEY_GOB_LIGHT_RADIUS
   ): number {
     const nearest = this.getLightsForObject(position, radius);
@@ -1004,7 +1005,7 @@ export class LightManager {
 
   /** Pack nearest light selection for one object (authored color; VP-aligned). */
   packLightsForObject(
-    position: THREE.Vector3,
+    position: Vector3,
     radius = LightManager.ODYSSEY_GOB_LIGHT_RADIUS
   ): IOdysseyLightUniformSlot {
     const nearest = this.getLightsForObject(position, radius);
@@ -1360,15 +1361,15 @@ export class LightManager {
   }
 }
 
-function vec3Tuple(v: THREE.Vector3): [number, number, number] {
+function vec3Tuple(v: Vector3): [number, number, number] {
   return [v.x, v.y, v.z];
 }
 
-function colorTuple(c: THREE.Color): [number, number, number] {
+function colorTuple(c: Color): [number, number, number] {
   return [c.r, c.g, c.b];
 }
 
-function vec4Tuple(v: THREE.Vector4): [number, number, number, number] {
+function vec4Tuple(v: Vector4): [number, number, number, number] {
   return [v.x, v.y, v.z, v.w];
 }
 

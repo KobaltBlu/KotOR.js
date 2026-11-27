@@ -3,13 +3,13 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 const queued: unknown[] = [];
 const mockIsInUseRange = jest.fn(() => false);
 const mockGetUseRange = jest.fn(() => ({
   ok: true,
-  point: new THREE.Vector3(5, 0, 0),
+  point: new Vector3(5, 0, 0),
   range: 1.1,
 }));
 
@@ -77,7 +77,7 @@ jest.mock('@engine/pathfinding/inter-area-path', () => ({
 }));
 
 jest.mock('@engine/pathfinding/find-away-vector', () => ({
-  findAwayVector: () => new THREE.Vector3(),
+  findAwayVector: () => new Vector3(),
 }));
 
 jest.mock('@engine/pathfinding/can-path-to', () => ({
@@ -109,7 +109,7 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     const owner = {
       __creature: true,
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area: { id: 1 },
       isDead: () => false,
       isDebilitated: () => false,
@@ -118,7 +118,7 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     const target = {
       __creature: true,
       id: 2,
-      position: new THREE.Vector3(5, 0, 0),
+      position: new Vector3(5, 0, 0),
       area: { id: 1 },
       isDead: () => false,
     };
@@ -150,7 +150,7 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     const owner = {
       __creature: true,
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area: { id: 1 },
       isDead: () => false,
       isDebilitated: () => false,
@@ -159,7 +159,7 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     const target = {
       __creature: true,
       id: 2,
-      position: new THREE.Vector3(1, 0, 0),
+      position: new Vector3(1, 0, 0),
       area: { id: 1 },
       isDead: () => false,
     };

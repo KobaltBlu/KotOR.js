@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import * as THREE from 'three';
+import { Color, Matrix4, Vector3 } from "@math";
 import { OdysseyLightmapBaker } from '@engine/managers/OdysseyLightmapBaker';
 import { PlaceableLightmapBaker } from '@engine/managers/PlaceableLightmapBaker';
 import type { LightManager } from '@engine/managers/LightManager';
@@ -12,10 +13,10 @@ import { ModulePlaceableAnimState } from '@core/enums/module/ModulePlaceableAnim
 function mockLightManager(overrides: Partial<LightManager> = {}): LightManager {
   return {
     lights: [],
-    ambientColor: new THREE.Color(0.05, 0.05, 0.05),
-    sunAmbientColor: new THREE.Color(0, 0, 0),
-    sunColor: new THREE.Color(0, 0, 0),
-    sunDirection: new THREE.Vector3(0, 0, 1),
+    ambientColor: new Color(0.05, 0.05, 0.05),
+    sunAmbientColor: new Color(0, 0, 0),
+    sunColor: new Color(0, 0, 0),
+    sunDirection: new Vector3(0, 0, 1),
     ...overrides,
   } as unknown as LightManager;
 }
@@ -120,13 +121,13 @@ describe('OdysseyLightmapBaker', () => {
       defines: {},
     });
     OdysseyLightmapBaker.setLightManagerProvider(() => mockLightManager({
-      ambientColor: new THREE.Color(0.2, 0.2, 0.25),
+      ambientColor: new Color(0.2, 0.2, 0.25),
     }));
     const tex = OdysseyLightmapBaker.bakeGeometry(
       geometry,
       material,
-      new THREE.Matrix4(),
-      mockLightManager({ ambientColor: new THREE.Color(0.2, 0.2, 0.25) })
+      new Matrix4(),
+      mockLightManager({ ambientColor: new Color(0.2, 0.2, 0.25) })
     );
     expect(tex).toBeTruthy();
     expect(Object.prototype.hasOwnProperty.call(material.defines, 'USE_LIGHTMAP')).toBe(true);
@@ -179,7 +180,7 @@ describe('OdysseyLightmapBaker', () => {
     const { model, staticMat, lidMat, lidMesh, staticGeo, lidGeo } = makeHingeModel();
 
     OdysseyLightmapBaker.bakeModel(model, mockLightManager({
-      ambientColor: new THREE.Color(0.2, 0.2, 0.25),
+      ambientColor: new Color(0.2, 0.2, 0.25),
     }));
 
     expect(OdysseyLightmapBaker.isBaked(model)).toBe(true);
@@ -198,7 +199,7 @@ describe('OdysseyLightmapBaker', () => {
     const { model, staticMat, lidMat, lidMesh, staticGeo, lidGeo } = makeHingeModel();
 
     OdysseyLightmapBaker.bakeModel(model, mockLightManager({
-      ambientColor: new THREE.Color(0.2, 0.2, 0.25),
+      ambientColor: new Color(0.2, 0.2, 0.25),
     }), { includeAnimatedTransforms: true });
 
     expect(Object.prototype.hasOwnProperty.call(staticMat.defines, 'USE_LIGHTMAP')).toBe(true);
@@ -228,7 +229,7 @@ describe('OdysseyLightmapBaker', () => {
     } as unknown as Placeable;
 
     PlaceableLightmapBaker.bakePlaceable(plc, mockLightManager({
-      ambientColor: new THREE.Color(0.2, 0.2, 0.2),
+      ambientColor: new Color(0.2, 0.2, 0.2),
     }));
     expect(PlaceableLightmapBaker.isBaked(plc)).toBe(true);
     PlaceableLightmapBaker.dispose(plc);
@@ -238,7 +239,7 @@ describe('OdysseyLightmapBaker', () => {
 
   test('idle rebake freezes hinge pose once, then resets on activity', () => {
     const { model, root, staticMat, lidMat, lidMesh, staticGeo, lidGeo } = makeHingeModel();
-    const lm = mockLightManager({ ambientColor: new THREE.Color(0.2, 0.2, 0.25) });
+    const lm = mockLightManager({ ambientColor: new Color(0.2, 0.2, 0.25) });
     PlaceableLightmapBaker.setLightManagerProvider(() => lm);
 
     const plc = {
@@ -291,31 +292,31 @@ describe('OdysseyLightmapBaker', () => {
     const type0 = {
       dynamicType: 0,
       isAmbient: true,
-      color: new THREE.Color(1, 0, 0),
-      worldPosition: new THREE.Vector3(0, 0, 0),
+      color: new Color(1, 0, 0),
+      worldPosition: new Vector3(0, 0, 0),
       getRadius: () => 5,
       getIntensity: () => 1,
-      getWorldPosition: (out: THREE.Vector3) => out.set(0, 0, 0),
+      getWorldPosition: (out: Vector3) => out.set(0, 0, 0),
     } as unknown as OdysseyLight3D;
 
     const type1 = {
       dynamicType: 1,
       isAmbient: true,
-      color: new THREE.Color(0, 1, 0),
-      worldPosition: new THREE.Vector3(0, 0, 0),
+      color: new Color(0, 1, 0),
+      worldPosition: new Vector3(0, 0, 0),
       getRadius: () => 5,
       getIntensity: () => 1,
-      getWorldPosition: (out: THREE.Vector3) => out.set(0, 0, 0),
+      getWorldPosition: (out: Vector3) => out.set(0, 0, 0),
     } as unknown as OdysseyLight3D;
 
     const type2 = {
       dynamicType: 2,
       isAmbient: true,
-      color: new THREE.Color(0, 0, 1),
-      worldPosition: new THREE.Vector3(0, 0, 0),
+      color: new Color(0, 0, 1),
+      worldPosition: new Vector3(0, 0, 0),
       getRadius: () => 5,
       getIntensity: () => 1,
-      getWorldPosition: (out: THREE.Vector3) => out.set(0, 0, 0),
+      getWorldPosition: (out: Vector3) => out.set(0, 0, 0),
     } as unknown as OdysseyLight3D;
 
     OdysseyLightmapBaker.bakeModel(model, mockLightManager({ lights: [type0, type1, type2] }), { root });

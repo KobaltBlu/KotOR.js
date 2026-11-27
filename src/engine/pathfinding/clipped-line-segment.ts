@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 import type { OdysseyFace3 } from "@engine/render/three/odyssey";
@@ -17,7 +17,7 @@ import { getWalkFaceGrid } from "@engine/pathfinding/walk-face-grid";
 
 export type ClippedLineSegmentResult = {
   ok: boolean;
-  clearPoint: THREE.Vector3;
+  clearPoint: Vector3;
   /** Approximate fraction along origin→dest of farthest clear point. */
   clearT: number;
   minZ: number;
@@ -27,20 +27,20 @@ export type ClippedLineSegmentResult = {
    * holds that edge's XY normal pointing back into the walkable face.
    */
   hasWallNormal: boolean;
-  wallNormal: THREE.Vector3;
+  wallNormal: Vector3;
 };
 
-const _hit = new THREE.Vector3();
-const _nudge = new THREE.Vector3();
+const _hit = new Vector3();
+const _nudge = new Vector3();
 /** Shared result — callers must copy clearPoint before the next call. */
 const _clipResult: ClippedLineSegmentResult = {
   ok: true,
-  clearPoint: new THREE.Vector3(),
+  clearPoint: new Vector3(),
   clearT: 1,
   minZ: 0,
   maxZ: 0,
   hasWallNormal: false,
-  wallNormal: new THREE.Vector3(),
+  wallNormal: new Vector3(),
 };
 
 /** Portal hop distances past the seam (live 07j↔02b needs >5cm). */
@@ -64,9 +64,9 @@ function finishClip(
  * opposite vertex of the face being exited — always on the walkable side).
  */
 function setWallNormal(
-  va: THREE.Vector3,
-  vb: THREE.Vector3,
-  inside: THREE.Vector3
+  va: Vector3,
+  vb: Vector3,
+  inside: Vector3
 ): void {
   const ex = vb.x - va.x;
   const ey = vb.y - va.y;
@@ -86,14 +86,14 @@ function setWallNormal(
 
 function findWalkFaceAt(
   area: Area,
-  point: THREE.Vector3
+  point: Vector3
 ): OdysseyFace3 | undefined {
   const faces = area.walkFaces;
   if(!faces?.length) return undefined;
   return getWalkFaceGrid(area, faces).findFace(point) as OdysseyFace3 | undefined;
 }
 
-const _offMeshNearest = new THREE.Vector3();
+const _offMeshNearest = new Vector3();
 
 /**
  * Start is off the walkmesh (pushed / spawned outside it). Only allow steps
@@ -103,8 +103,8 @@ const _offMeshNearest = new THREE.Vector3();
  */
 function clipFromOffMesh(
   area: Area,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3
+  origin: Vector3,
+  dest: Vector3
 ): ClippedLineSegmentResult {
   const clearPoint = _clipResult.clearPoint;
   const destFace = findWalkFaceAt(area, dest);
@@ -138,7 +138,7 @@ function clipFromOffMesh(
  */
 function findWalkFaceBeyondTransition(
   area: Area,
-  point: THREE.Vector3,
+  point: Vector3,
   sourceFace: OdysseyFace3
 ): OdysseyFace3 | undefined {
   const faces = area.walkFaces;
@@ -179,7 +179,7 @@ function isWalkableFaceAdj(adj: unknown): adj is OdysseyFace3 {
 function intersectLineSegments2d(
   ax: number, ay: number, bx: number, by: number,
   cx: number, cy: number, dx: number, dy: number,
-  out: THREE.Vector3,
+  out: Vector3,
   az: number, bz: number
 ): boolean {
   const det = (bx - ax) * (dy - cy) - (dx - cx) * (by - ay);
@@ -203,7 +203,7 @@ function destOutsideEdge(
   return (destY - vy) * (nx - vx) + (destX - vx) * (vy - ny) < 0;
 }
 
-function faceVerts(face: OdysseyFace3): [THREE.Vector3, THREE.Vector3, THREE.Vector3] {
+function faceVerts(face: OdysseyFace3): [Vector3, Vector3, Vector3] {
   const verts = face.walkmesh.vertices;
   return [verts[face.a], verts[face.b], verts[face.c]];
 }
@@ -224,8 +224,8 @@ function adjacentForSide(
  */
 export function clippedLineSegmentWalkable(
   area: Area | undefined,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   options: {
     maxHeightDelta?: number;
     /**

@@ -7,6 +7,7 @@
  */
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import * as THREE from 'three';
+import { Vector3 } from "@math";
 import {
   ShaderProgramRetention,
   createKeeperMaterial,
@@ -20,7 +21,7 @@ function makeMaterial(vs = 'void main(){}', fs = 'void main(){}'): THREE.ShaderM
     defines: { USE_LIGHTMAP: '' },
     uniforms: {
       map: { value: new THREE.Texture() },
-      tint: { value: new THREE.Vector3(1, 2, 3) },
+      tint: { value: new Vector3(1, 2, 3) },
     },
     transparent: true,
     side: THREE.DoubleSide,

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { playVisualAreaEffect } from "@engine/effects/play-visual-area-effect";
 import { AttackResult } from "@core/enums/combat/AttackResult";
@@ -1604,7 +1605,7 @@ NWScriptDefK1.Actions = {
     name: "VectorMagnitude",
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [Vector3]){
       if(!args[0]) return 0.0;
       return args[0].length();
     }
@@ -1921,7 +1922,7 @@ NWScriptDefK1.Actions = {
     name: "GetFirstObjectInShape",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [number, number, EngineLocation, number, number, THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [number, number, EngineLocation, number, number, Vector3]){
       this.objectInShapeResults = GameState.GameObjectManager.GetObjectsInShape(args[0], args[1], args[2], !!args[3], args[4], args[5]);
       this.objectInSphapeIndex.set(args[0], 0);
       return this.objectInShapeResults[0];
@@ -1932,7 +1933,7 @@ NWScriptDefK1.Actions = {
     name: "GetNextObjectInShape",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [number, number, EngineLocation, number, number, THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [number, number, EngineLocation, number, number, Vector3]){
       const nextId = (this.objectInSphapeIndex.get(args[0]) ?? -1) + 1;
       this.objectInSphapeIndex.set(args[0], nextId);
       return this.objectInShapeResults[nextId];
@@ -2078,8 +2079,8 @@ NWScriptDefK1.Actions = {
     name: "VectorNormalize",
     type: NWScriptDataType.VECTOR,
     args: [NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
-      return new THREE.Vector3(args[0].x, args[0].y, args[0].z).normalize();
+    action: function(this: NWScriptInstance, args: [Vector3]){
+      return new Vector3(args[0].x, args[0].y, args[0].z).normalize();
     }
   },
   138:{
@@ -2136,7 +2137,7 @@ NWScriptDefK1.Actions = {
     name: "PrintVector",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR, NWScriptDataType.INTEGER],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3, number]){
+    action: function(this: NWScriptInstance, args: [Vector3, number]){
       const v = args[0];
       if(!v) return;
       console.log(`${args[1] ? 'PRINTVECTOR:' : ''} x=${v.x} y=${v.y} z=${v.z}`);
@@ -2157,7 +2158,7 @@ NWScriptDefK1.Actions = {
     name: "SetFacingPoint",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [Vector3]){
       if(isGameObject(this.caller)){
         this.caller.FacePoint(args[0]);
       }
@@ -2170,7 +2171,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
       const radians = (args[0] % 360) * Math.PI / 180;
-      return new THREE.Vector3(Math.cos(radians), Math.sin(radians), 0.0);
+      return new Vector3(Math.cos(radians), Math.sin(radians), 0.0);
     }
   },
   145:{
@@ -2178,7 +2179,7 @@ NWScriptDefK1.Actions = {
     name: "VectorToAngle",
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [Vector3]){
       if(!args[0]) return 0.0;
       let degrees = Math.atan2(args[0].y, args[0].x) * 180 / Math.PI;
       if(degrees < 0) degrees += 360;
@@ -3159,7 +3160,7 @@ NWScriptDefK1.Actions = {
     name: "Location",
     type: NWScriptDataType.LOCATION,
     args: [NWScriptDataType.VECTOR, NWScriptDataType.FLOAT],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3, number]){
+    action: function(this: NWScriptInstance, args: [Vector3, number]){
       let location = new EngineLocation(
         args[0].x, args[0].y, args[0].z,
         0, 0, 0,
@@ -3290,7 +3291,7 @@ NWScriptDefK1.Actions = {
       if(args[0]){
         return args[0].position.clone();
       }
-      return new THREE.Vector3();
+      return new Vector3();
     }
   },
   224:{
@@ -4661,8 +4662,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
         if(isGameObject(args[1])){
-          return new THREE.Vector2( args[0].position.x, args[0].position.y)
-            .distanceTo( new THREE.Vector2( args[1].position.x, args[1].position.y ) );
+          return new Vector2( args[0].position.x, args[0].position.y)
+            .distanceTo( new Vector2( args[1].position.x, args[1].position.y ) );
         }else{
           return 0.0;
         }
@@ -4872,9 +4873,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        return new THREE.Vector2( this.caller.position.x, this.caller.position.y)
+        return new Vector2( this.caller.position.x, this.caller.position.y)
           .distanceTo(
-            new THREE.Vector2( args[0].position.x, args[0].position.y)
+            new Vector2( args[0].position.x, args[0].position.y)
           );
       }else{
         return -1.0;
@@ -7298,7 +7299,7 @@ NWScriptDefK1.Actions = {
     name: "CutsceneMove",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.VECTOR, NWScriptDataType.INTEGER],
-    action: function(this: NWScriptInstance, args: [GameObject, THREE.Vector3, number]){
+    action: function(this: NWScriptInstance, args: [GameObject, Vector3, number]){
       // ExecuteCommandCutsceneMove → AddCutsceneMoveActions
       // Caller (AssignCommand subject) moves toward oTarget / vPosition.
       if(!isCreature(this.caller)){
@@ -7405,7 +7406,7 @@ NWScriptDefK1.Actions = {
     name: "RevealMap",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR, NWScriptDataType.INTEGER],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3, number]){
+    action: function(this: NWScriptInstance, args: [Vector3, number]){
       GameState.module.area.areaMap.revealPosition(args[0].x, args[0].y, args[1]);
     }
   },
@@ -8811,7 +8812,7 @@ NWScriptDefK1.Actions = {
         // (modelhook pose + tunnel offset). tar_m03mg heartbeat reads .y as race
         // progress and locks the tunnel to x - 100 (the bike's lateral offset).
         const follower = args[0] as MiniGamePlayer | MiniGameEnemy;
-        const vec3 = new THREE.Vector3();
+        const vec3 = new Vector3();
         const source: THREE.Object3D | undefined =
           follower.models?.[0] ||
           (follower as MiniGamePlayer).container ||
@@ -8823,7 +8824,7 @@ NWScriptDefK1.Actions = {
         }
         return vec3;
       }
-      return new THREE.Vector3(0, 0, 0);
+      return new Vector3(0, 0, 0);
     }
   },
   624:{
@@ -9069,7 +9070,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       const t = GameState.module.area.miniGame.player.tunnel.pos;
-      return new THREE.Vector3(t.x, t.y, t.z);
+      return new Vector3(t.x, t.y, t.z);
     }
   },
   647:{
@@ -9077,13 +9078,13 @@ NWScriptDefK1.Actions = {
     name: "SWMG_SetPlayerOffset",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [Vector3]){
       const player = GameState.module.area.miniGame.player;
       if(GameState.module.area.miniGame.type == 2){
         player.rotation.set(
-          THREE.MathUtils.degToRad(args[0].x),
-          THREE.MathUtils.degToRad(args[0].y),
-          THREE.MathUtils.degToRad(args[0].z)
+          MathUtils.degToRad(args[0].x),
+          MathUtils.degToRad(args[0].y),
+          MathUtils.degToRad(args[0].z)
         );
       }else{
         player.playerOffset.copy(args[0]);
@@ -9135,7 +9136,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_SetPlayerTunnelPos",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [Vector3]){
       const t = GameState.module.area.miniGame.player.tunnel.pos;
       t.x = args[0].x;
       t.y = args[0].y;
@@ -9149,7 +9150,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       const t = GameState.module.area.miniGame.player.tunnel.neg;
-      return new THREE.Vector3(t.x, t.y, t.z);
+      return new Vector3(t.x, t.y, t.z);
     }
   },
   654:{
@@ -9157,7 +9158,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_SetPlayerTunnelNeg",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [Vector3]){
       const t = GameState.module.area.miniGame.player.tunnel.neg;
       t.x = args[0].x;
       t.y = args[0].y;
@@ -9171,7 +9172,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       const o = GameState.module.area.miniGame.player.origin;
-      return new THREE.Vector3(o.x, o.y, o.z);
+      return new Vector3(o.x, o.y, o.z);
     }
   },
   656:{
@@ -9179,7 +9180,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_SetPlayerOrigin",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [Vector3]){
       const o = GameState.module.area.miniGame.player.origin;
       o.x = args[0].x;
       o.y = args[0].y;
@@ -9669,7 +9670,7 @@ NWScriptDefK1.Actions = {
         partyMember.model.userData.gameObject = partyMember;
         partyMember.setPosition(args[1].position);
         partyMember.setFacing(args[1].getFacing(), true);
-        partyMember.box = new THREE.Box3().setFromObject(partyMember.container);
+        partyMember.box = new Box3().setFromObject(partyMember.container);
         model.hasCollision = true;
         GameState.group.creatures.add( partyMember.container );
         partyMember.getCurrentRoom();
@@ -9895,7 +9896,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       const t = GameState.module.area.miniGame.player.tunnelInfinite;
-      return new THREE.Vector3(t.x, t.y, t.z);
+      return new Vector3(t.x, t.y, t.z);
     }
   },
   718:{
@@ -9903,7 +9904,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_SetPlayerTunnelInfinite",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [Vector3]){
       const t = GameState.module.area.miniGame.player.tunnelInfinite;
       t.x = args[0].x;
       t.y = args[0].y;

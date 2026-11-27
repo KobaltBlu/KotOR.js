@@ -1,6 +1,6 @@
 import { GameObject } from "@engine/module/GameObject";
 import { GFFObject } from "@core/resource/GFFObject";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { ResourceLoader } from "@engine/loaders";
@@ -34,18 +34,18 @@ export class Waypoint extends GameObject {
 
   }
 
-  setFacingVector(facing = new THREE.Vector3()){
+  setFacingVector(facing = new Vector3()){
     if(this.model instanceof OdysseyModel3D)
-      this.model.quaternion.setFromAxisAngle(new THREE.Vector3(0,0,1), -Math.atan2(this.getXOrientation(), this.getYOrientation()));
+      this.model.quaternion.setFromAxisAngle(new Vector3(0,0,1), -Math.atan2(this.getXOrientation(), this.getYOrientation()));
   }
 
   getFacingVector(){
     if(this.model instanceof OdysseyModel3D){
-      let facing = new THREE.Vector3(0, 1, 0);
+      let facing = new Vector3(0, 1, 0);
       facing.applyQuaternion(this.model.quaternion);
       return facing;
     }
-    return new THREE.Vector3(0, 0, 0);
+    return new Vector3(0, 0, 0);
   }
 
   getXOrientation(){

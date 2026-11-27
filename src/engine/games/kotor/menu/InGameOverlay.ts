@@ -7,6 +7,7 @@ import type { GUILabel, GUIButton, GUICheckBox, GUIProgressBar } from "@engine/g
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import * as THREE from "three";
+import { Vector3 } from "@math";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { TalentObject } from "@engine/talents";
@@ -215,15 +216,15 @@ export class InGameOverlay extends GameMenu {
 
   /** GUI layout gaps / width from GUI init. */
   targetMenuLayout: TargetMenuLayout;
-  targetScreenPosition: THREE.Vector3 = new THREE.Vector3();
+  targetScreenPosition: Vector3 = new Vector3();
   /** Touch layout; rearranges this overlay when playing on a touch screen. */
   mobileHud: MobileHud;
-  reticlePosition: THREE.Vector3 = new THREE.Vector3();
-  reticleScreenPosition: THREE.Vector3 = new THREE.Vector3();
+  reticlePosition: Vector3 = new Vector3();
+  reticleScreenPosition: Vector3 = new Vector3();
   #menuPointScratch: MenuPointScratch = {
-    world: new THREE.Vector3(),
-    ndc: new THREE.Vector3(),
-    camForward: new THREE.Vector3(),
+    world: new Vector3(),
+    ndc: new Vector3(),
+    camForward: new Vector3(),
   };
 
   constructor(){

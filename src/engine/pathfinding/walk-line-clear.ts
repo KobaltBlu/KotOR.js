@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Box3, Triangle, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
@@ -39,7 +39,7 @@ export type WalkLineHit = {
   ok: boolean;
   code: WalkLineHitCode;
   /** Farthest clear point along the segment (origin if none). */
-  clearPoint: THREE.Vector3;
+  clearPoint: Vector3;
   /** Fraction 0..1 of the full segment that is clear. */
   clearT: number;
   /** Blocking creature id when a creature blocks the line. */
@@ -50,10 +50,10 @@ export type WalkLineHit = {
   walkHit?: WalkHitInfo;
 };
 
-const _sample = new THREE.Vector3();
-const _lateral = new THREE.Vector3();
-const _heightProbe = new THREE.Vector3();
-const _lineBox = new THREE.Box3();
+const _sample = new Vector3();
+const _lateral = new Vector3();
+const _heightProbe = new Vector3();
+const _lineBox = new Box3();
 const _candidateFaces: any[] = [];
 const _candidateEdges: WalkmeshEdge[] = [];
 const _candidateRooms: AreaRoom[] = [];
@@ -61,7 +61,7 @@ const _candidateRooms: AreaRoom[] = [];
  * Last face isCandidatePointWalkable matched, valid only for the candidate
  * list it came from. hasWalkLineClear clears it whenever that list is refilled.
  */
-let _walkFaceHint: { pointInFace2d?: (point: THREE.Vector3) => boolean } | undefined;
+let _walkFaceHint: { pointInFace2d?: (point: Vector3) => boolean } | undefined;
 let _walkFaceHintList: unknown;
 
 /**
@@ -70,8 +70,8 @@ let _walkFaceHintList: unknown;
  */
 export function getWalkHeightAt(
   area: Area | undefined,
-  point: THREE.Vector3,
-  candidateFaces?: Array<{ pointInFace2d?: (point: THREE.Vector3) => boolean; triangle?: THREE.Triangle }>
+  point: Vector3,
+  candidateFaces?: Array<{ pointInFace2d?: (point: Vector3) => boolean; triangle?: Triangle }>
 ): number {
   const faces = candidateFaces ?? area?.walkFaces;
   if(!faces?.length) return NaN;
@@ -90,8 +90,8 @@ export function getWalkHeightAt(
  */
 function isCandidatePointWalkable(
   area: Area,
-  point: THREE.Vector3,
-  candidateFaces?: Array<{ pointInFace2d?: (point: THREE.Vector3) => boolean }>
+  point: Vector3,
+  candidateFaces?: Array<{ pointInFace2d?: (point: Vector3) => boolean }>
 ): boolean {
   // Empty array must fall through — getWalkCandidatesForBox can return [] when
   // VIS cull missed a walkable strip; treating [] as filtered yields NonWalk.
@@ -119,8 +119,8 @@ function isCandidatePointWalkable(
  */
 export function segmentCrossesBlockingWalkEdge(
   area: Area | undefined,
-  a: THREE.Vector3,
-  b: THREE.Vector3,
+  a: Vector3,
+  b: Vector3,
   candidateEdges?: WalkmeshEdge[]
 ): boolean {
   const edges = candidateEdges ?? area?.walkEdges;
@@ -146,7 +146,7 @@ export function segmentCrossesBlockingWalkEdge(
  */
 export function getRoomAtPoint(
   area: Area | undefined,
-  point: THREE.Vector3,
+  point: Vector3,
   candidateFaces?: any[]
 ): AreaRoom | undefined {
   if(candidateFaces?.length){
@@ -267,7 +267,7 @@ function roomsAreAdjacentOrSame(
   return links.has(next.roomName);
 }
 
-function adaptiveSteps(origin: THREE.Vector3, dest: THREE.Vector3, requested?: number): number {
+function adaptiveSteps(origin: Vector3, dest: Vector3, requested?: number): number {
   if(requested != null) return Math.max(4, requested);
   const dist = Math.hypot(dest.x - origin.x, dest.y - origin.y);
   // ~1 sample / 0.4m, clamp 8..48 (continuous clip)
@@ -281,8 +281,8 @@ function adaptiveSteps(origin: THREE.Vector3, dest: THREE.Vector3, requested?: n
  */
 export function hasWalkLineClear(
   area: Area | undefined,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   options: {
     owner?: GameObject;
     personalSpace?: number;
@@ -529,11 +529,11 @@ export function hasWalkLineClear(
  */
 function refineDetailedClearT(
   area: Area,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   perspace: number,
   skipMesh: boolean,
-  out: THREE.Vector3,
+  out: Vector3,
   softClearStartOverlap = false,
   blockingObjectId?: number,
   forceFull = false
@@ -595,11 +595,11 @@ function refineDetailedClearT(
 /** Binary search last walkable t in (lo, hi). */
 function refineClearPoint(
   area: Area,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   lo: number,
   hi: number,
-  out: THREE.Vector3,
+  out: Vector3,
   _perspace: number
 ){
   let best = lo;
@@ -627,14 +627,14 @@ function refineClearPoint(
  */
 export function farthestClearPoint(
   area: Area | undefined,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   options: {
     owner?: GameObject;
     personalSpace?: number;
     checkCreatures?: boolean;
   } = {}
-): THREE.Vector3 {
+): Vector3 {
   const hit = hasWalkLineClear(area, origin, dest, { ...options, steps: 24 });
   if(hit.ok) return dest.clone();
   if(hit.clearT < 0.05) return origin.clone();
@@ -646,8 +646,8 @@ export function farthestClearPoint(
  */
 export function hasClearWalkLine(
   area: Area | undefined,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   owner?: GameObject
 ): boolean {
   return hasWalkLineClear(area, origin, dest, {

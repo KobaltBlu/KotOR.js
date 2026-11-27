@@ -1,10 +1,10 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ILayoutTrack } from "@core/interface/resource/ILayoutTrack";
 
 export class ForgeMGTrack {
   // Basic properties
   name: string = '';
-  position: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  position: Vector3 = new Vector3(0, 0, 0);
   index: number = 0;
 
   constructor(layout?: ILayoutTrack){

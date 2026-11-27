@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Matrix4, Vector2, Vector3 } from "@math";
 
 import { OdysseyLightingDebug } from "@engine/render/odysseyLightingDebug";
 
@@ -301,18 +302,18 @@ float odysseyComputeShadowMapFactor( const in vec3 worldPos, const in vec3 world
 `;
 
 export function createOdysseyShadowUniforms(){
-  const matrices: THREE.Matrix4[] = [];
+  const matrices: Matrix4[] = [];
   const strengths: number[] = [];
   const influences: number[] = [];
-  const lightWorlds: THREE.Vector3[] = [];
+  const lightWorlds: Vector3[] = [];
   const active: number[] = [];
   const distantFactors: number[] = [];
   const d = OdysseyLightingDebug.values;
   for(let i = 0; i < MAX_ODYSSEY_SHADOW_MAPS; i++){
-    matrices.push(new THREE.Matrix4());
+    matrices.push(new Matrix4());
     strengths.push(0);
     influences.push(0);
-    lightWorlds.push(new THREE.Vector3());
+    lightWorlds.push(new Vector3());
     active.push(0);
     distantFactors.push(0);
   }
@@ -325,7 +326,7 @@ export function createOdysseyShadowUniforms(){
     /** @deprecated Alias of map0 for older binder paths. */
     odysseyShadowMap: { value: null as THREE.Texture | null },
     odysseyShadowMatrix: { value: matrices },
-    odysseyShadowMapSize: { value: new THREE.Vector2(1, 1) },
+    odysseyShadowMapSize: { value: new Vector2(1, 1) },
     odysseyShadowStrength: { value: strengths },
     odysseyShadowInfluenceRadius: { value: influences },
     odysseyShadowLightWorld: { value: lightWorlds },

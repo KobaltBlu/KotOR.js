@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 jest.mock("@engine/combat/attack-range", () => ({
   getPathPersonalSpace: () => 0.5,
@@ -24,10 +24,10 @@ import type { Creature } from "@engine/module/Creature";
 function makeCreature(): Creature {
   return {
     id: 1,
-    position: new THREE.Vector3(0, 0, 0),
+    position: new Vector3(0, 0, 0),
     area: {
       isPointWalkable: () => true,
-      getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
     },
   } as unknown as Creature;
 }
@@ -35,19 +35,19 @@ function makeCreature(): Creature {
 describe("canPathToPoint (G7)", () => {
   it("returns true on buildWalkPath Incomplete (resume)", () => {
     buildWalkPathMock.mockReturnValue({ code: WalkPathCode.Incomplete, points: [] });
-    expect(canPathToPoint(makeCreature(), new THREE.Vector3(5, 0, 0))).toBe(true);
+    expect(canPathToPoint(makeCreature(), new Vector3(5, 0, 0))).toBe(true);
   });
 
   it("returns true on buildWalkPath Ready", () => {
     buildWalkPathMock.mockReturnValue({
       code: WalkPathCode.Ready,
-      points: [new THREE.Vector3(0, 0, 0), new THREE.Vector3(5, 0, 0)],
+      points: [new Vector3(0, 0, 0), new Vector3(5, 0, 0)],
     });
-    expect(canPathToPoint(makeCreature(), new THREE.Vector3(5, 0, 0))).toBe(true);
+    expect(canPathToPoint(makeCreature(), new Vector3(5, 0, 0))).toBe(true);
   });
 
   it("returns false on buildWalkPath Fail", () => {
     buildWalkPathMock.mockReturnValue({ code: WalkPathCode.Fail, points: [] });
-    expect(canPathToPoint(makeCreature(), new THREE.Vector3(5, 0, 0))).toBe(false);
+    expect(canPathToPoint(makeCreature(), new Vector3(5, 0, 0))).toBe(false);
   });
 });

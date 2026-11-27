@@ -1,4 +1,4 @@
-import type * as THREE from "three";
+import type { Vector3 } from "@math";
 import type { GameObject } from "@engine/module/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { OdysseyFace3 } from "@engine/render/three/odyssey";
@@ -102,8 +102,8 @@ export enum MovementHitKind {
 export interface MovementHit {
   kind: MovementHitKind;
   object?: GameObject;
-  position?: THREE.Vector3;
-  normal?: THREE.Vector3;
+  position?: Vector3;
+  normal?: Vector3;
   distance?: number;
   /** Blocking creature id when kind is Creature. */
   creatureId?: number;
@@ -116,17 +116,17 @@ export interface MovementHit {
  */
 export interface MovementIntent {
   source: MovementSource;
-  origin: THREE.Vector3;
+  origin: Vector3;
   /**
    * Requested displacement for this frame.
    * Does not imply the entire displacement will be accepted.
    */
-  desiredDisplacement: THREE.Vector3;
+  desiredDisplacement: Vector3;
   actorRadius: number;
   actorHeight: number;
   policy: MovementPolicy;
   /** Optional absolute destination (Drive/Walk one-point target). */
-  destination?: THREE.Vector3;
+  destination?: Vector3;
   delta?: number;
 }
 
@@ -136,9 +136,9 @@ export interface MovementIntent {
 export interface MovementResult {
   source: MovementSource;
   status: MovementStatus;
-  origin: THREE.Vector3;
-  finalPosition: THREE.Vector3;
-  acceptedDisplacement: THREE.Vector3;
+  origin: Vector3;
+  finalPosition: Vector3;
+  acceptedDisplacement: Vector3;
   actualDistance: number;
   hit?: MovementHit;
   room?: AreaRoom;
@@ -157,7 +157,7 @@ export interface CreatureMovementState {
   /** Seconds of continuous contact — formerly collisionTimer increments from CM. */
   collisionTime: number;
   lastCommitFrame: number;
-  actualVelocity: THREE.Vector3;
+  actualVelocity: Vector3;
   /** Dev: last commit source for dual-commit diagnostics. */
   lastCommitSource?: MovementSource;
 }

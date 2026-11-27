@@ -1,11 +1,12 @@
 import * as THREE from "three";
+import { Matrix4, Sphere, Vector3, Vector4 } from "@math";
 import { RenderPerfStats } from "@engine/render/RenderPerfStats";
 
-const _skinIndex = /*@__PURE__*/ new THREE.Vector4();
-const _skinWeight = /*@__PURE__*/ new THREE.Vector4();
-const _vector = /*@__PURE__*/ new THREE.Vector3();
-const _matrix = /*@__PURE__*/ new THREE.Matrix4();
-const _basePosition = /*@__PURE__*/ new THREE.Vector3();
+const _skinIndex = /*@__PURE__*/ new Vector4();
+const _skinWeight = /*@__PURE__*/ new Vector4();
+const _vector = /*@__PURE__*/ new Vector3();
+const _matrix = /*@__PURE__*/ new Matrix4();
+const _basePosition = /*@__PURE__*/ new Vector3();
 
 const ODYSSEY_SKELETON_DIRTY = 'odysseyBonesDirty';
 const ODYSSEY_SKIN_MW_FP = 'odysseySkinMatrixWorldFp';
@@ -232,7 +233,7 @@ function refreshOdysseySkinBoundingSpheres(skeleton: THREE.Skeleton): void {
     const radius = Math.sqrt(hx * hx + hy * hy + hz * hz) * invScale;
 
     if(!skin.boundingSphere){
-      skin.boundingSphere = new THREE.Sphere();
+      skin.boundingSphere = new Sphere();
     }
     skin.boundingSphere.center.copy(_vector);
     skin.boundingSphere.radius = radius;
@@ -320,9 +321,9 @@ export function installOdysseySkeletonUpdate(
   skeleton: THREE.Skeleton,
   skinNode: THREE.SkinnedMesh,
 ): void {
-  const offsetMatrix = new THREE.Matrix4();
-  const boneLocal = new THREE.Matrix4();
-  const skinInverse = new THREE.Matrix4();
+  const offsetMatrix = new Matrix4();
+  const boneLocal = new Matrix4();
+  const skinInverse = new Matrix4();
 
   // First bind / LOD / attach must upload once.
   markOdysseySkeletonDirty(skeleton);
@@ -391,20 +392,20 @@ export function installOdysseySkeletonUpdate(
   // Frustum applies matrixWorld again and double-transforms the cull sphere.
   skinNode.applyBoneTransform = function odysseyApplyBoneTransform(
     index: number,
-    target: THREE.Vector3 | THREE.Vector4,
+    target: Vector3 | Vector4,
   ){
     const skel = this.skeleton;
     const geometry = this.geometry;
     _skinIndex.fromBufferAttribute(geometry.attributes.skinIndex, index);
     _skinWeight.fromBufferAttribute(geometry.attributes.skinWeight, index);
 
-    const isVec4 = (target as THREE.Vector4).isVector4 === true;
+    const isVec4 = (target as Vector4).isVector4 === true;
     if(isVec4){
-      _basePosition.set((target as THREE.Vector4).x, (target as THREE.Vector4).y, (target as THREE.Vector4).z);
-      (target as THREE.Vector4).set(0, 0, 0, 0);
+      _basePosition.set((target as Vector4).x, (target as Vector4).y, (target as Vector4).z);
+      (target as Vector4).set(0, 0, 0, 0);
     }else{
-      _basePosition.copy(target as THREE.Vector3);
-      (target as THREE.Vector3).set(0, 0, 0);
+      _basePosition.copy(target as Vector3);
+      (target as Vector3).set(0, 0, 0);
     }
     _basePosition.applyMatrix4(this.bindMatrix);
 
@@ -415,30 +416,30 @@ export function installOdysseySkeletonUpdate(
       _matrix.fromArray(skel.boneMatrices, boneIndex * 16);
       _vector.copy(_basePosition).applyMatrix4(_matrix);
       if(isVec4){
-        (target as THREE.Vector4).x += _vector.x * weight;
-        (target as THREE.Vector4).y += _vector.y * weight;
-        (target as THREE.Vector4).z += _vector.z * weight;
+        (target as Vector4).x += _vector.x * weight;
+        (target as Vector4).y += _vector.y * weight;
+        (target as Vector4).z += _vector.z * weight;
       }else{
-        (target as THREE.Vector3).addScaledVector(_vector, weight);
+        (target as Vector3).addScaledVector(_vector, weight);
       }
     }
 
     if(isVec4){
-      (target as THREE.Vector4).w = 1;
-      (target as THREE.Vector4).applyMatrix4(this.bindMatrixInverse);
+      (target as Vector4).w = 1;
+      (target as Vector4).applyMatrix4(this.bindMatrixInverse);
       return target;
     }
-    return (target as THREE.Vector3).applyMatrix4(this.bindMatrixInverse);
+    return (target as Vector3).applyMatrix4(this.bindMatrixInverse);
   };
 
   // Keep boneTransform as an alias for older call sites / tests.
-  skinNode.boneTransform = function odysseyBoneTransform(index: number, target: THREE.Vector3){
-    return this.applyBoneTransform(index, target) as THREE.Vector3;
+  skinNode.boneTransform = function odysseyBoneTransform(index: number, target: Vector3){
+    return this.applyBoneTransform(index, target) as Vector3;
   };
 }
 
 /** Identity bindMatrix passed to SkinnedMesh.bind to skip calculateInverses. */
-export const ODYSSEY_IDENTITY_BIND_MATRIX = new THREE.Matrix4();
+export const ODYSSEY_IDENTITY_BIND_MATRIX = new Matrix4();
 
 export interface IOdysseyGatherBonesDfs {
   /** Nodes in GatherBones / hierarchy DFS order. */
@@ -491,25 +492,25 @@ export function buildGatherBonesDfsOrder(
 export function resolveSkinBoneSlot(
   dfsIndex: number,
   dfsNodes: (THREE.Object3D | undefined)[],
-  inverseMats: THREE.Matrix4[],
+  inverseMats: Matrix4[],
   dfsNodeCount: number,
   slotIndex?: number,
-): { bone: THREE.Object3D | undefined; inverse: THREE.Matrix4 } {
+): { bone: THREE.Object3D | undefined; inverse: Matrix4 } {
   if(dfsIndex === 0xFFFF || dfsIndex < 0 || dfsIndex >= dfsNodeCount){
-    return { bone: undefined, inverse: new THREE.Matrix4() };
+    return { bone: undefined, inverse: new Matrix4() };
   }
   const bone = dfsNodes[dfsIndex];
   if(typeof bone === 'undefined'){
-    return { bone: undefined, inverse: new THREE.Matrix4() };
+    return { bone: undefined, inverse: new Matrix4() };
   }
   if(dfsIndex < inverseMats.length){
-    return { bone, inverse: inverseMats[dfsIndex] ?? new THREE.Matrix4() };
+    return { bone, inverse: inverseMats[dfsIndex] ?? new Matrix4() };
   }
   // Odd files: inverses sized to palette slots rather than DFS/node list
   if(typeof slotIndex === 'number' && slotIndex >= 0 && slotIndex < inverseMats.length){
-    return { bone, inverse: inverseMats[slotIndex] ?? new THREE.Matrix4() };
+    return { bone, inverse: inverseMats[slotIndex] ?? new Matrix4() };
   }
-  return { bone, inverse: new THREE.Matrix4() };
+  return { bone, inverse: new Matrix4() };
 }
 
 /**

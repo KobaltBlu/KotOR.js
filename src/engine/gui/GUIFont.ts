@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box3 } from "@math";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { TXI } from "@core/resource/TXI";
@@ -24,7 +25,7 @@ export function computeBoundingBoxXY(
   positions?: ArrayLike<number>,
 ): void {
   if(geometry.boundingBox === null){
-    geometry.boundingBox = new THREE.Box3();
+    geometry.boundingBox = new Box3();
   }
   const bbox = geometry.boundingBox;
   const arr = positions ?? geometry.attributes?.position?.array;

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
@@ -34,14 +34,14 @@ import { MovementAuthority } from "@engine/movement/types";
  * (not plot-grade hasWalkLineClear binary/fan searches).
  */
 
-const _dir = new THREE.Vector3();
-const _next = new THREE.Vector3();
-const _desired = new THREE.Vector3();
+const _dir = new Vector3();
+const _next = new Vector3();
+const _desired = new Vector3();
 /** Scratch return for drivePrepareDestination — callers must .copy() immediately. */
-const _prepareOut = new THREE.Vector3();
+const _prepareOut = new Vector3();
 
 type DriveSolve = {
-  position: THREE.Vector3;
+  position: Vector3;
   moved: number;
   unobstructed: boolean;
   hit?: MovementHit;
@@ -55,8 +55,8 @@ type DriveSolve = {
 function solveDriveStatic(
   area: Area,
   creature: Creature,
-  origin: THREE.Vector3,
-  target: THREE.Vector3,
+  origin: Vector3,
+  target: Vector3,
   /** undefined = skip creature legs (prepare: frame step re-tests them). */
   creatureLegs?: { allowPartyCreatures: boolean }
 ): DriveSolve {
@@ -98,11 +98,11 @@ function solveDriveStatic(
  */
 export function drivePrepareDestination(
   area: Area,
-  origin: THREE.Vector3,
-  ideal: THREE.Vector3,
+  origin: Vector3,
+  ideal: Vector3,
   creature: Creature,
   _stepLen?: number
-): THREE.Vector3 {
+): Vector3 {
   const creatures = testCreatureMovement(area, origin, ideal, {
     owner: creature,
     allowPartyCreatures: false,
@@ -154,13 +154,13 @@ const BLOCKED_CREEP = 1e-3;
  */
 export function resolveDriveStep(
   creature: Creature,
-  dest: THREE.Vector3,
+  dest: Vector3,
   running: boolean,
   delta: number,
   rateOverride?: number
 ): MovementResult {
   const origin = creature.position.clone();
-  const emptyDisp = new THREE.Vector3();
+  const emptyDisp = new Vector3();
 
   if(!creature?.area || !dest){
     return {
@@ -277,7 +277,7 @@ export function resolveDriveStep(
     status: arrived ? MovementStatus.Arrived : MovementStatus.Moving,
     origin,
     finalPosition: finalPos,
-    acceptedDisplacement: new THREE.Vector3(
+    acceptedDisplacement: new Vector3(
       finalPos.x - origin.x,
       finalPos.y - origin.y,
       finalPos.z - origin.z
@@ -295,7 +295,7 @@ export function resolveDriveStep(
  */
 export function tickCreatureDrive(
   creature: Creature,
-  dest: THREE.Vector3,
+  dest: Vector3,
   running: boolean,
   delta: number,
   rateOverride?: number,

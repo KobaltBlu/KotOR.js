@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useRef } from "react";
 import * as THREE from "three";
+import { Color } from "@math";
 import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
 import { TXI } from "@core/resource/TXI";
@@ -200,7 +201,7 @@ export function ImageCanvas(props: { tab: TabImageViewerState; txiPreview: strin
   useEffect(() => {
     const context = preview3DContextRef.current;
     if (tab.preview3D) {
-      context.clearColor = new THREE.Color(0x0d1118);
+      context.clearColor = new Color(0x0d1118);
       context.camera.position.set(0, 0, 2.25);
       context.camera.lookAt(0, 0, 0);
       context.orbitControls.target.set(0, 0, 0);

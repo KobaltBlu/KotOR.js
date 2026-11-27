@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color } from "@math";
 import type { GUIChromeMapSlot, IGUIControlChrome } from "@engine/interface/gui/IGUIControlChrome";
 import { GameState } from "@engine/runtime/GameState";
 import { TextureLoader } from "@engine/loaders";
@@ -91,8 +92,8 @@ const HAS_UNIFORM: Record<GUIChromeMapSlot, string> = {
 
 /** Create the shared odyssey-gui chrome ShaderMaterial. */
 export function createGuiChromeMaterial(
-  borderColor: THREE.Color,
-  highlightColor: THREE.Color,
+  borderColor: Color,
+  highlightColor: Color,
 ): THREE.ShaderMaterial {
   const shader = GameState.ShaderManager.Shaders.get('odyssey-gui');
   const material = new THREE.ShaderMaterial({
@@ -114,7 +115,7 @@ export function createGuiChromeMaterial(
   });
   material.uniforms.diffuse.value = borderColor.clone();
   material.uniforms.highlightDiffuse.value = highlightColor.clone();
-  material.uniforms.fillDiffuse.value = new THREE.Color(1, 1, 1);
+  material.uniforms.fillDiffuse.value = new Color(1, 1, 1);
   material.uniforms.opacity.value = 1;
   material.uniforms.edgeOpacity.value = 1;
   material.uniforms.fillOpacity.value = 1;
@@ -129,8 +130,8 @@ export function createGuiChromeMaterial(
 export function createGuiChrome(): IGUIControlChrome {
   const geometry = new THREE.BufferGeometry();
   const material = createGuiChromeMaterial(
-    new THREE.Color(1, 1, 1),
-    new THREE.Color(1, 1, 0),
+    new Color(1, 1, 1),
+    new Color(1, 1, 0),
   );
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'GUIChrome';

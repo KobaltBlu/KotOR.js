@@ -1,7 +1,7 @@
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
 import type { GUILabel } from "@engine/gui";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { DLGNodeType } from "@core/enums";
 import { DLGNode } from "@engine/dialog/DLGNode";
@@ -76,7 +76,7 @@ export class InGameBark extends GameMenu {
     this.barkTimer = InGameBark.BARK_TIMER;
     this.show();
     this.LBL_BARKTEXT.setText(entry.text);
-    let size = new THREE.Vector3();
+    let size = new Vector3();
     this.LBL_BARKTEXT.text.geometry.boundingBox?.getSize(size);
     this.tGuiPanel.extent.height = Math.ceil(size.y) + 14;
     this.tGuiPanel.resizeControl();

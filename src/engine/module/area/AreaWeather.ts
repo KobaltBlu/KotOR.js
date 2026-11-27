@@ -2,7 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { Area } from "@engine/module/Area";
 import { WeatherCondition } from "@core/enums/module/WeatherCondition";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { MDLLoader } from "@engine/loaders";
 
 /** weather FX slot count (SetWeather). */
@@ -101,11 +101,11 @@ export class AreaWeather {
   /** Active flash remaining (seconds). */
   private lightningFlashSec: number = 0;
 
-  private readonly _forward = new THREE.Vector3();
-  private readonly _right = new THREE.Vector3();
-  private readonly _up = new THREE.Vector3(0, 0, 1);
-  private readonly _pos = new THREE.Vector3();
-  private readonly _camPos = new THREE.Vector3();
+  private readonly _forward = new Vector3();
+  private readonly _right = new Vector3();
+  private readonly _up = new Vector3(0, 0, 1);
+  private readonly _pos = new Vector3();
+  private readonly _camPos = new Vector3();
   private _loadingWeather: boolean = false;
   private _loadingLightning: boolean = false;
 

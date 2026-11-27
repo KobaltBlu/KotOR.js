@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Vector3 } from "@math";
 import { asExtentInt, truncDiv } from "@engine/gui";
 import type { GUIButton } from "@engine/gui";
 import type { GameObject } from "@engine/module/GameObject";
@@ -27,17 +28,17 @@ export type TargetMenuBounds = {
 
 /** Optional scratch / out vectors so callers can reuse buffers. */
 export type MenuPointScratch = {
-  world: THREE.Vector3;
-  ndc: THREE.Vector3;
-  camForward: THREE.Vector3;
-  reticlePosition?: THREE.Vector3;
-  reticleScreenPosition?: THREE.Vector3;
+  world: Vector3;
+  ndc: Vector3;
+  camForward: Vector3;
+  reticlePosition?: Vector3;
+  reticleScreenPosition?: Vector3;
 };
 
 const defaultScratch = (): MenuPointScratch => ({
-  world: new THREE.Vector3(),
-  ndc: new THREE.Vector3(),
-  camForward: new THREE.Vector3(),
+  world: new Vector3(),
+  ndc: new Vector3(),
+  camForward: new Vector3(),
 });
 
 /**
@@ -59,7 +60,7 @@ export function getTargetMenuBounds(vpW: number, vpH: number): TargetMenuBounds 
  * Does not call camera.getWorldDirection — that desyncs matrixWorld mid-frame.
  */
 export function projectWorldToMenuPoint(
-  world: THREE.Vector3,
+  world: Vector3,
   camera: THREE.Camera,
   vpW: number,
   vpH: number,

@@ -3,6 +3,7 @@
  */
 import { describe, expect, test, jest } from '@jest/globals';
 import * as THREE from 'three';
+import { Quaternion, Vector3 } from "@math";
 import { OdysseyModelAnimationManager } from '@engine/odyssey/OdysseyModelAnimationManager';
 import { OdysseyModelControllerType } from '@core/enums/odyssey/OdysseyModelControllerType';
 import type { OdysseyModelAnimation } from '@engine/odyssey/OdysseyModelAnimation';
@@ -28,8 +29,8 @@ function makeAnimation(nodeName: string, controllers: Map<OdysseyModelController
     transition: 0,
     nodes: [{ name: nodeName, controllers } as any],
     events: [],
-    _position: new THREE.Vector3(),
-    _quaternion: new THREE.Quaternion(),
+    _position: new Vector3(),
+    _quaternion: new Quaternion(),
   } as OdysseyModelAnimation;
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Line3, Vector3 } from "@math";
 import { ResourceLoader } from "@engine/loaders";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -40,8 +41,8 @@ const DFS_RESUME_ENDPOINT_EPS = 0.01;
 
 function dfsResumeMatches(
   resume: PathPointDfsResume,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3
+  origin: Vector3,
+  dest: Vector3
 ): boolean {
   return (
     Math.hypot(origin.x - resume.startX, origin.y - resume.startY) < DFS_RESUME_ENDPOINT_EPS &&
@@ -52,9 +53,9 @@ function dfsResumeMatches(
 type SmoothSessionStage = "selection" | "corner";
 
 type SmoothSession = {
-  origin: THREE.Vector3;
-  dest: THREE.Vector3;
-  points: THREE.Vector3[];
+  origin: Vector3;
+  dest: Vector3;
+  points: Vector3[];
   stage: SmoothSessionStage;
   cornerResume?: SmoothCornerResume;
 };
@@ -73,7 +74,7 @@ type SmoothSession = {
 */
 export class AreaPath {
   area: Area;
-  _tmpVector: THREE.Vector3;
+  _tmpVector: Vector3;
   points: PathPoint[];
   template: GFFObject;
   name: string;
@@ -108,7 +109,7 @@ export class AreaPath {
   helperMesh: THREE.LineSegments;
 
   constructor(area: Area){
-    this._tmpVector = new THREE.Vector3(0, 0, 0);
+    this._tmpVector = new Vector3(0, 0, 0);
     this.points = [];
     this.template = new GFFObject();
     this.area = area;
@@ -336,8 +337,8 @@ export class AreaPath {
 
   }
 
-  #tmpLine = new THREE.Line3();
-  checkLOSP2P(origin: THREE.Vector3, target: THREE.Vector3): boolean {
+  #tmpLine = new Line3();
+  checkLOSP2P(origin: Vector3, target: Vector3): boolean {
     let has_los = true;
 
     if(!this.area)
@@ -396,17 +397,17 @@ export class AreaPath {
     }
   }
 
-  getClosestPathPointData(target = new THREE.Vector3): IClosestPathPointData {
-    const targetPoint = new THREE.Vector3().copy(target);
+  getClosestPathPointData(target = new Vector3): IClosestPathPointData {
+    const targetPoint = new Vector3().copy(target);
     targetPoint.z = 0;
-    const line3 = new THREE.Line3();
-    const closest_position_on_line = new THREE.Vector3(0, 0, 0);
+    const line3 = new Line3();
+    const closest_position_on_line = new Vector3(0, 0, 0);
     let point_a: PathPoint;
     let point_b: PathPoint;
     let distance = Infinity;
     let pDistance = 0;
 
-    const _tempPoint = new THREE.Vector3(0, 0, 0);
+    const _tempPoint = new Vector3(0, 0, 0);
     for(let i = 0; i < this.points.length; i++){
       const point = this.points[i];
       for(let j = 0; j < point.num_connections; j++){
@@ -438,7 +439,7 @@ export class AreaPath {
    * Returns undefined when no tested point is reachable (retail → plot fails).
    */
   getClosestReachablePathPoint(
-    point: THREE.Vector3,
+    point: Vector3,
     owner?: GameObject
   ): PathPoint | undefined {
     if(!this.points.length) return undefined;
@@ -459,7 +460,7 @@ export class AreaPath {
     return undefined;
   }
 
-  getClosestPathPoint(origin: THREE.Vector3): PathPoint{
+  getClosestPathPoint(origin: Vector3): PathPoint{
     let point: PathPoint;
     let distance = Infinity;
     for(let i = 0; i < this.points.length; i++){
@@ -481,7 +482,7 @@ export class AreaPath {
    * 4. Else farthestClearPoint partial (no blind through-wall fallback)
    * Empty path = unreachable (caller should ERROR).
    */
-  traverseToPoint(owner: GameObject, origin: THREE.Vector3, dest: THREE.Vector3, smooth: boolean = true): ComputedPath {
+  traverseToPoint(owner: GameObject, origin: Vector3, dest: Vector3, smooth: boolean = true): ComputedPath {
     this.reset();
 
     const originPoint = PathPoint.FromVector3(origin);
@@ -630,8 +631,8 @@ export class AreaPath {
   }
 
   private endpointsMatch(
-    a: THREE.Vector3,
-    b: THREE.Vector3,
+    a: Vector3,
+    b: Vector3,
     epsSq: number = 0.01
   ): boolean {
     return a.distanceToSquared(b) <= epsSq;
@@ -666,8 +667,8 @@ export class AreaPath {
    */
   private tryResumeSmoothOnly(
     owner: GameObject,
-    origin: THREE.Vector3,
-    dest: THREE.Vector3,
+    origin: Vector3,
+    dest: Vector3,
     smooth: boolean
   ): ComputedPath | undefined {
     const ownerId = owner?.id;
@@ -711,8 +712,8 @@ export class AreaPath {
   private finishWithSmoothSelection(
     path: ComputedPath,
     owner: GameObject,
-    origin: THREE.Vector3,
-    dest: THREE.Vector3,
+    origin: Vector3,
+    dest: Vector3,
     smooth: boolean,
     resume?: SmoothSelectionResume
   ): ComputedPath {
@@ -754,8 +755,8 @@ export class AreaPath {
   private finishWithCornerPass(
     path: ComputedPath,
     owner: GameObject,
-    origin: THREE.Vector3,
-    dest: THREE.Vector3,
+    origin: Vector3,
+    dest: Vector3,
     _smooth: boolean,
     resume?: SmoothCornerResume
   ): ComputedPath {
@@ -789,8 +790,8 @@ export class AreaPath {
    */
   private gridPathToComputed(
     owner: GameObject,
-    origin: THREE.Vector3,
-    dest: THREE.Vector3,
+    origin: Vector3,
+    dest: Vector3,
     originPoint: PathPoint
   ): ComputedPath | undefined {
     const perspace = getPathPersonalSpace(owner as Creature);
@@ -824,8 +825,8 @@ export class AreaPath {
    */
   private partialClearPath(
     owner: GameObject,
-    origin: THREE.Vector3,
-    dest: THREE.Vector3,
+    origin: Vector3,
+    dest: Vector3,
     originPoint: PathPoint
   ): ComputedPath {
     const clear = farthestClearPoint(this.area, origin, dest, {

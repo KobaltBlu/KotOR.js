@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 const findOpenWalkLocation = jest.fn();
 const classifyJumpDestination = jest.fn(() => ({ kind: 'same' }));
@@ -91,7 +91,7 @@ describe('ActionJumpToPoint open/safe walk location', () => {
   function makeOwner() {
     return {
       id: 1,
-      position: new THREE.Vector3(39, 137, 0),
+      position: new Vector3(39, 137, 0),
       area,
       controlled: false,
       setPosition: jest.fn(),
@@ -147,7 +147,7 @@ describe('ActionJumpToPoint open/safe walk location', () => {
   }
 
   it('always uses findOpenWalkLocation with allowPartyCreatures false', () => {
-    findOpenWalkLocation.mockImplementation((_area, _center, out: THREE.Vector3) => {
+    findOpenWalkLocation.mockImplementation((_area, _center, out: Vector3) => {
       out.set(40.5, 137.2, 0.1);
       return true;
     });
@@ -170,7 +170,7 @@ describe('ActionJumpToPoint open/safe walk location', () => {
   });
 
   it('defaults omitted params to requireLOS true and radius 20', () => {
-    findOpenWalkLocation.mockImplementation((_area, _center, out: THREE.Vector3) => {
+    findOpenWalkLocation.mockImplementation((_area, _center, out: Vector3) => {
       out.set(40.0, 137.0, 0);
       return true;
     });
@@ -188,7 +188,7 @@ describe('ActionJumpToPoint open/safe walk location', () => {
   });
 
   it('honors bWalkStraight FALSE (ActionJumpToLocation / k_pend_xpboost)', () => {
-    findOpenWalkLocation.mockImplementation((_area, _center, out: THREE.Vector3) => {
+    findOpenWalkLocation.mockImplementation((_area, _center, out: Vector3) => {
       out.set(41.0, 136.0, 0);
       return true;
     });
@@ -206,7 +206,7 @@ describe('ActionJumpToPoint open/safe walk location', () => {
   });
 
   it('honors custom search radius from param 5', () => {
-    findOpenWalkLocation.mockImplementation((_area, _center, out: THREE.Vector3) => {
+    findOpenWalkLocation.mockImplementation((_area, _center, out: Vector3) => {
       out.set(40.2, 136.93, 0);
       return true;
     });
@@ -231,8 +231,8 @@ describe('ActionJumpToPoint open/safe walk location', () => {
   });
 
   it('passes jump center from XYZ params into findOpenWalkLocation', () => {
-    findOpenWalkLocation.mockImplementation((_area, _center, out: THREE.Vector3) => {
-      out.copy(_center as THREE.Vector3);
+    findOpenWalkLocation.mockImplementation((_area, _center, out: Vector3) => {
+      out.copy(_center as Vector3);
       return true;
     });
 
@@ -241,7 +241,7 @@ describe('ActionJumpToPoint open/safe walk location', () => {
     action.setOwner(owner as any);
 
     expect(action.update(0)).toBe(ActionStatus.COMPLETE);
-    const center = findOpenWalkLocation.mock.calls[0][1] as THREE.Vector3;
+    const center = findOpenWalkLocation.mock.calls[0][1] as Vector3;
     expect(center.x).toBeCloseTo(40.203758);
     expect(center.y).toBeCloseTo(136.933);
   });

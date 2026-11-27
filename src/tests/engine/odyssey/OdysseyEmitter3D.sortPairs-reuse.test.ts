@@ -5,6 +5,7 @@
  */
 import { describe, expect, test, jest } from "@jest/globals";
 import * as THREE from "three";
+import { Matrix4, Vector3 } from "@math";
 
 describe("OdysseyEmitter3D.sortParticles buffer reuse", () => {
   test("reuses _sortPairs across sorts without push growth", () => {
@@ -38,8 +39,8 @@ describe("OdysseyEmitter3D.sortParticles buffer reuse", () => {
 
     // Inline the post-fingerprint body from sortParticles (reuse path).
     function sortOnce() {
-      const vector = new THREE.Vector3();
-      const matrix = new THREE.Matrix4();
+      const vector = new Vector3();
+      const matrix = new Matrix4();
       matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       matrix.multiply(mesh.matrixWorld);
       const pos = (geometry.getAttribute("position") as THREE.BufferAttribute).array;

@@ -1,7 +1,7 @@
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 /**
  * EncounterSpawnPointEntry class.
@@ -14,7 +14,7 @@ import * as THREE from "three";
  */
 export class EncounterSpawnPointEntry{
 
-  position = new THREE.Vector3();
+  position = new Vector3();
   orientation = 0.0;
 
   save(){

@@ -7,7 +7,7 @@ import { AILevel } from "@core/enums/module/AILevel";
 import { ReputationType } from "@core/enums/nwscript/ReputationType";
 import { BitWise } from "@core/utility/BitWise";
 import { PartyManager } from "@engine/managers/PartyManager";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Module } from "@engine/module/Module";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
@@ -55,7 +55,7 @@ export type NearestCandidate = { obj: GameObject; distSq: number };
 
 export type FindNearestInAreaOptions = {
   area: Area;
-  origin: THREE.Vector3;
+  origin: Vector3;
   /** 0-based nth (NWScript stack uses 1-based; callers subtract 1). */
   nth: number;
   /** Source object id to skip (GetNearestObject / ByTag / Creature). */
@@ -305,16 +305,16 @@ export class GameObjectManager {
   }
 
   static isInSphere(
-    point: THREE.Vector3,
-    center: THREE.Vector3,
+    point: Vector3,
+    center: Vector3,
     radius: number
   ): boolean {
     return point.distanceToSquared(center) <= radius * radius;
   }
 
   static isInCube(
-    point: THREE.Vector3,
-    center: THREE.Vector3,
+    point: Vector3,
+    center: Vector3,
     halfExtent: number
   ): boolean {
     return (
@@ -328,9 +328,9 @@ export class GameObjectManager {
    * case 0 — corridor from origin to target end, 1.5m off-axis radius.
    */
   static isInSpellCylinder(
-    point: THREE.Vector3,
-    origin: THREE.Vector3,
-    end: THREE.Vector3,
+    point: Vector3,
+    origin: Vector3,
+    end: Vector3,
     length: number
   ): boolean {
     const axis = end.clone().sub(origin);
@@ -350,9 +350,9 @@ export class GameObjectManager {
    * case 1 — cone that widens toward the end.
    */
   static isInCone(
-    point: THREE.Vector3,
-    origin: THREE.Vector3,
-    end: THREE.Vector3,
+    point: Vector3,
+    origin: Vector3,
+    end: Vector3,
     size: number
   ): boolean {
     const axis = end.clone().sub(origin);
@@ -371,9 +371,9 @@ export class GameObjectManager {
    * case 3 — forward cone with cosθ ≥ 0.866 and distance ≤ size.
    */
   static isInSpellCone(
-    point: THREE.Vector3,
-    origin: THREE.Vector3,
-    end: THREE.Vector3,
+    point: Vector3,
+    origin: Vector3,
+    end: Vector3,
     size: number
   ): boolean {
     const axis = end.clone().sub(origin);
@@ -392,10 +392,10 @@ export class GameObjectManager {
    */
   static isPointInShape(
     shape: number,
-    point: THREE.Vector3,
-    center: THREE.Vector3,
+    point: Vector3,
+    center: Vector3,
     size: number,
-    origin?: THREE.Vector3
+    origin?: Vector3
   ): boolean {
     const from = origin || center;
     switch(shape){
@@ -1016,7 +1016,7 @@ export class GameObjectManager {
   }
 
   public static GetObjectsInShape(
-    shape = -1, size = 1, target: EngineLocation, lineOfSight = false, oType = -1, origin = new THREE.Vector3
+    shape = -1, size = 1, target: EngineLocation, lineOfSight = false, oType = -1, origin = new Vector3
   ) : GameObject[] {
 
     let object_pool: GameObject[] = [];
@@ -1083,7 +1083,7 @@ export class GameObjectManager {
       object_pool = object_pool.concat(this.module.area.sounds);
     }
 
-    const center = target?.position || new THREE.Vector3();
+    const center = target?.position || new Vector3();
     const originPos =
       (origin && (origin.x !== 0 || origin.y !== 0 || origin.z !== 0))
         ? origin
@@ -1144,9 +1144,9 @@ export class GameObjectManager {
   static #mineSightedLatch = 0;
   static #cachedFront: GameObject[] = [];
 
-  static #tmpForward = new THREE.Vector3();
-  static #tmpBehind = new THREE.Vector3();
-  static #tmpDelta = new THREE.Vector3();
+  static #tmpForward = new Vector3();
+  static #tmpBehind = new Vector3();
+  static #tmpDelta = new Vector3();
 
   /**
    * ValidNearestObjectType.

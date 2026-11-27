@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 const findOpenWalkLocation = jest.fn();
 const applyLocalJump = jest.fn();
@@ -76,7 +76,7 @@ import { ActionStatus } from '@core/enums/actions/ActionStatus';
 
 let mockTarget: {
   id: number;
-  position: THREE.Vector3;
+  position: Vector3;
   area: { id: number };
   rotation: { z: number };
 };
@@ -90,7 +90,7 @@ describe('ActionJumpToObject open/safe walk location', () => {
     classifyJumpDestination.mockReturnValue({ kind: 'same' });
     mockTarget = {
       id: 99,
-      position: new THREE.Vector3(179.2, 63.5, 0),
+      position: new Vector3(179.2, 63.5, 0),
       area: { id: 1 },
       rotation: { z: 1.5 },
     };
@@ -99,7 +99,7 @@ describe('ActionJumpToObject open/safe walk location', () => {
   function makeOwner() {
     return {
       id: 1,
-      position: new THREE.Vector3(170, 66, 0),
+      position: new Vector3(170, 66, 0),
       area: mockTarget.area,
       controlled: false,
       setPosition: jest.fn(),
@@ -123,7 +123,7 @@ describe('ActionJumpToObject open/safe walk location', () => {
   }
 
   it('always uses findOpenWalkLocation with radius 20 and allowPartyCreatures false', () => {
-    findOpenWalkLocation.mockImplementation((_area, _center, out: THREE.Vector3) => {
+    findOpenWalkLocation.mockImplementation((_area, _center, out: Vector3) => {
       out.set(178.5, 64.0, 0.1);
       return true;
     });
@@ -148,7 +148,7 @@ describe('ActionJumpToObject open/safe walk location', () => {
   });
 
   it('defaults omitted bWalkStraight to requireLOS true', () => {
-    findOpenWalkLocation.mockImplementation((_area, _center, out: THREE.Vector3) => {
+    findOpenWalkLocation.mockImplementation((_area, _center, out: Vector3) => {
       out.set(178.0, 63.0, 0);
       return true;
     });
@@ -166,7 +166,7 @@ describe('ActionJumpToObject open/safe walk location', () => {
   });
 
   it('still searches safe location when bWalkStraight is FALSE (no LOS)', () => {
-    findOpenWalkLocation.mockImplementation((_area, _center, out: THREE.Vector3) => {
+    findOpenWalkLocation.mockImplementation((_area, _center, out: Vector3) => {
       out.set(177.0, 62.0, 0);
       return true;
     });

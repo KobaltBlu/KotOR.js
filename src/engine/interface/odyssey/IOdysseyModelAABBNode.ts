@@ -1,4 +1,4 @@
-import type * as THREE from "three";
+import type { Box3 } from "@math";
 
 /**
  * IOdysseyModelAABBNode interface.
@@ -12,8 +12,8 @@ import type * as THREE from "three";
  */
 export interface IOdysseyModelAABBNode {
   type: string,
-  box: THREE.Box3,
-  _box?: THREE.Box3,
+  box: Box3,
+  _box?: Box3,
   leftNodeOffset: number,
   rightNodeOffset: number,
   faceIdx: number,

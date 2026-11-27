@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 /**
  * OdysseyShader — VideoEffects saturation + film/scan noise.
@@ -18,7 +19,7 @@ export const OdysseyShader: OdysseyShader = {
     tDiffuse: { value: null },
     tFilmNoise: { value: null },
     saturation: { value: 1.0 },
-    modulation: new THREE.Uniform( new THREE.Vector3(1, 1, 1) ),
+    modulation: new THREE.Uniform( new Vector3(1, 1, 1) ),
     /** film-noise UV tile (~7.5 on one axis in RenderOverlayFilmNoise). */
     filmNoiseScale: { value: 7.5 },
     time: { value: 0.0 },

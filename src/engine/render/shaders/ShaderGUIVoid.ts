@@ -1,5 +1,6 @@
 import { Shader } from "@engine/render/shaders/Shader";
 import * as THREE from "three";
+import { Color, Vector2 } from "@math";
 
 import {
   GUI_FOG_VOLUME
@@ -502,7 +503,7 @@ export class ShaderGUIVoid extends Shader {
 
           u_color: {
             value:
-              new THREE.Color(
+              new Color(
                 0.42,
                 0.50,
                 0.60
@@ -526,7 +527,7 @@ export class ShaderGUIVoid extends Shader {
 
           u_godRayRotation: {
             value:
-              new THREE.Vector2(
+              new Vector2(
                 1.0,
                 0.0
               )

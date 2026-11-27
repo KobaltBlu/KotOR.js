@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Matrix4, Quaternion, Vector3 } from "@math";
 
 /** Ring sample capacity. */
 export const SABER_TRAIL_CAPACITY = 20;
@@ -11,13 +12,13 @@ export const SABER_TRAIL_PROFILE_VERT = 88;
 const MAX_VERTEX_COUNT = (SABER_TRAIL_CAPACITY + 1) * SABER_TRAIL_PROFILE_COUNT;
 const MAX_INDEX_COUNT = SABER_TRAIL_CAPACITY * SABER_TRAIL_PROFILE_COUNT * 6;
 
-const _tmpV = new THREE.Vector3();
-const _samplePos = new THREE.Vector3();
-const _sampleQuat = new THREE.Quaternion();
-const _refPos = new THREE.Vector3();
-const _refQuat = new THREE.Quaternion();
-const _refScale = new THREE.Vector3();
-const _invRefQuat = new THREE.Quaternion();
+const _tmpV = new Vector3();
+const _samplePos = new Vector3();
+const _sampleQuat = new Quaternion();
+const _refPos = new Vector3();
+const _refQuat = new Quaternion();
+const _refScale = new Vector3();
+const _invRefQuat = new Quaternion();
 
 /**
  * Static ribbon topology + dynamic position fill for CPU saber trails.
@@ -84,8 +85,8 @@ export class OdysseySaberTrailGeometry {
 
   private writeProfile(
     vertBase: number,
-    pos: THREE.Vector3,
-    quat: THREE.Quaternion,
+    pos: Vector3,
+    quat: Quaternion,
   ): void {
     for (let i = 0; i < SABER_TRAIL_PROFILE_COUNT; i++) {
       const i3 = i * 3;
@@ -115,9 +116,9 @@ export class OdysseySaberTrailGeometry {
     sampleOrientations: Float32Array,
     writeIndex: number,
     sampleCount: number,
-    matrixWorld: THREE.Matrix4,
-    livePosition: THREE.Vector3,
-    liveOrientation: THREE.Quaternion,
+    matrixWorld: Matrix4,
+    livePosition: Vector3,
+    liveOrientation: Quaternion,
   ): number {
     if (sampleCount < 1) {
       this.geometry.setDrawRange(0, 0);

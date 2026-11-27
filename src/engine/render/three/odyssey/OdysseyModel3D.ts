@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box3, Color, Matrix4, Sphere } from "@math";
 import { IOdysseyControllerGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerGeneric";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { TextureLoader } from "@engine/loaders";
@@ -89,8 +90,8 @@ export { buildOdysseyNodeMesh } from "@engine/render/three/odyssey/OdysseyMeshBu
 export class OdysseyModel3D extends OdysseyObject3D {
 
   type = 'OdysseyModel';
-  box = new THREE.Box3;
-  sphere = new THREE.Sphere();
+  box = new Box3;
+  sphere = new Sphere();
   context: IGameContext = undefined;
   meshes: any[] = [];
   danglyMeshes: any[] = [];
@@ -965,7 +966,7 @@ export class OdysseyModel3D extends OdysseyObject3D {
       if(typeof odysseyModelNode?.bone_parts !== 'undefined'){
         const slotCount = odysseyModelNode.bone_parts.length;
         const bones: (THREE.Object3D | undefined)[] = new Array(slotCount);
-        const inverses: THREE.Matrix4[] = new Array(slotCount);
+        const inverses: Matrix4[] = new Array(slotCount);
         const dfsNodes: OdysseyObject3D[] = skinNode.userData.dfsNodes;
         const inverseMats = odysseyModelNode.bone_inverse_matrix;
 
@@ -1421,7 +1422,7 @@ export class OdysseyModel3D extends OdysseyObject3D {
     odysseyNode.controllers.forEach( (controller) => {
       switch(controller.type){
         case OdysseyModelControllerType.Color:
-          lightNode.color = new THREE.Color(controller.data[0].x, controller.data[0].y, controller.data[0].z);
+          lightNode.color = new Color(controller.data[0].x, controller.data[0].y, controller.data[0].z);
         break;
         case OdysseyModelControllerType.Position:
           //odysseyNode.position.set(controller.data[0].x, controller.data[0].y, controller.data[0].z);
@@ -1458,7 +1459,7 @@ export class OdysseyModel3D extends OdysseyObject3D {
     parentNode.flareRadius = flare.radius || 0;
     parentNode.flareSizes = flare.sizes.slice();
     parentNode.flarePositions = flare.positions.slice();
-    parentNode.flareColorShifts = flare.colorShifts.map((c) => new THREE.Color(c.r, c.g, c.b));
+    parentNode.flareColorShifts = flare.colorShifts.map((c) => new Color(c.r, c.g, c.b));
     parentNode.flareTextures = new Array(flare.textures.length).fill(null);
     parentNode.flareOcclusionFade = 0;
 

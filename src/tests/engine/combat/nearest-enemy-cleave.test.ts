@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 const mockHasCombatLineOfSight = jest.fn(
   (_attacker: unknown, _target: unknown, maxDistance?: number) => {
@@ -46,7 +46,7 @@ function meleePc(overrides: Record<string, unknown> = {}) {
   return {
     __creature: true,
     id: 1,
-    position: new THREE.Vector3(0, 0, 0),
+    position: new Vector3(0, 0, 0),
     equipment: {
       RIGHTHAND: {
         isRangedWeapon: () => false,
@@ -67,7 +67,7 @@ function hostileAt(x: number, id = 302) {
     __creature: true,
     id,
     tag: 'end_reinforce3',
-    position: new THREE.Vector3(x, 0, 0),
+    position: new Vector3(x, 0, 0),
     getAppearance: () => appearance(),
     isDead: () => false,
   };
@@ -100,7 +100,7 @@ describe('getNearestEnemy gap vs raw LOS edge case', () => {
     mockHasCombatLineOfSight.mockClear();
     mockHasCombatLineOfSight.mockImplementation(
       (_attacker: unknown, target: unknown, maxDistance?: number) => {
-        const t = target as { position: THREE.Vector3 };
+        const t = target as { position: Vector3 };
         const dist = t.position.length(); // attacker at origin
         if(typeof maxDistance !== 'number'){
           return false;

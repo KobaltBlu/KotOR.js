@@ -3,6 +3,7 @@ import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from 'three';
+import { Box3, Color, Line3, Vector2, Vector3 } from "@math";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import { TabWOKEditor } from "@apps/forge/components/tabs/tab-wok-editor/TabWOKEditor";
@@ -42,7 +43,7 @@ export class TabWOKEditorState extends TabState {
 
   ui3DRenderer: UI3DRenderer;
   wok: KotOR.OdysseyWalkMesh;
-  groundColor: THREE.Color;
+  groundColor: Color;
   groundGeometry: THREE.WireframeGeometry<THREE.PlaneGeometry>;
   groundMaterial: THREE.LineBasicMaterial;
   groundMesh: THREE.LineSegments<THREE.WireframeGeometry<THREE.PlaneGeometry>, THREE.LineBasicMaterial>;
@@ -51,7 +52,7 @@ export class TabWOKEditorState extends TabState {
   faceHelperMaterial: THREE.MeshBasicMaterial;
   wireMaterial: THREE.MeshBasicMaterial;
   wireframe: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  selectColor = new THREE.Color(0x607D8B);
+  selectColor = new Color(0x607D8B);
 
   vertexHelperGeometry = new THREE.BoxGeometry(1, 1, 1, 1, 1);
   vertexHelpersGroup: THREE.Group = new THREE.Group();
@@ -77,14 +78,14 @@ export class TabWOKEditorState extends TabState {
   selectedVertexIndex: number = -1;
   selectedEdgeIndex: number = -1;
 
-  box3: THREE.Box3 = new THREE.Box3();
+  box3: Box3 = new Box3();
   /** World offset applied to mesh/wireframe for AABB walkmeshes on load; helpers use file-space vertex minus this. */
-  walkmeshRootOffset: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  private readonly _vertexSyncScratch = new THREE.Vector3();
-  private readonly _orbitFocusScratch = new THREE.Vector3();
-  private readonly _wokCrossTmp1 = new THREE.Vector3();
-  private readonly _wokCrossTmp2 = new THREE.Vector3();
-  private readonly _arrowHelperPos = new THREE.Vector3();
+  walkmeshRootOffset: Vector3 = new Vector3(0, 0, 0);
+  private readonly _vertexSyncScratch = new Vector3();
+  private readonly _orbitFocusScratch = new Vector3();
+  private readonly _wokCrossTmp1 = new Vector3();
+  private readonly _wokCrossTmp2 = new Vector3();
+  private readonly _arrowHelperPos = new Vector3();
 
   private _isDragging: boolean = false;
   private _paintStrokeActive: boolean = false;
@@ -92,7 +93,7 @@ export class TabWOKEditorState extends TabState {
   constructor(options: BaseTabStateOptions = {}){
     super(options);
     
-    this.groundColor = new THREE.Color(0.5, 0.5, 0.5);
+    this.groundColor = new Color(0.5, 0.5, 0.5);
     this.groundGeometry = new THREE.WireframeGeometry(new THREE.PlaneGeometry( 2500, 2500, 100, 100 ));
     this.groundMaterial = new THREE.LineBasicMaterial( { color: this.groundColor, linewidth: 2 } );
     this.groundMesh = new THREE.LineSegments( this.groundGeometry, this.groundMaterial );
@@ -245,7 +246,7 @@ export class TabWOKEditorState extends TabState {
   }
 
   private rebuildNormalHelpers(): void {
-    const arrowPosition = new THREE.Vector3();
+    const arrowPosition = new Vector3();
     while (this.edgeNormalHelpersGroup.children.length) {
       this.edgeNormalHelpersGroup.remove(this.edgeNormalHelpersGroup.children[0]);
     }
@@ -256,7 +257,7 @@ export class TabWOKEditorState extends TabState {
       this.edgeNormalHelpersGroup.add(arrowHelper);
     });
 
-    const faceArrowPosition = new THREE.Vector3();
+    const faceArrowPosition = new Vector3();
     while (this.faceNormalHelpersGroup.children.length) {
       this.faceNormalHelpersGroup.remove(this.faceNormalHelpersGroup.children[0]);
     }
@@ -499,9 +500,9 @@ export class TabWOKEditorState extends TabState {
     this.setFaceNormalHelpersVisible(!this.faceNormalHelpersVisible);
   }
 
-  private findClosestEdgeToPoint(point: THREE.Vector3, faceIndex: number): number {
-    const tmpLine = new THREE.Line3();
-    const tmpPoint = new THREE.Vector3();
+  private findClosestEdgeToPoint(point: Vector3, faceIndex: number): number {
+    const tmpLine = new Line3();
+    const tmpPoint = new Vector3();
     let bestIndex = -1;
     let bestDist = Infinity;
     for (let side = 0; side < 3; side++) {
@@ -537,7 +538,7 @@ export class TabWOKEditorState extends TabState {
     const ndc = this.getMouseNDC(event);
     if (!ndc) return;
     this.ui3DRenderer.raycaster.setFromCamera(
-      new THREE.Vector2(ndc.x, ndc.y),
+      new Vector2(ndc.x, ndc.y),
       this.ui3DRenderer.camera
     );
     const intersects = this.ui3DRenderer.raycaster.intersectObject(this.wok.mesh);
@@ -592,7 +593,7 @@ export class TabWOKEditorState extends TabState {
   }
 
   private updateCameraFocus(): void {
-    this.box3 = new THREE.Box3();
+    this.box3 = new Box3();
     if(!this.wok) return;
     this.box3.setFromObject(this.wok.mesh);
     this.box3.getCenter(this._orbitFocusScratch);
@@ -713,8 +714,8 @@ export class TabWOKEditorState extends TabState {
       const helper = this.edgeHelpers.pop()!;
       helper.removeFromParent();
     }
-    const dir = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
+    const dir = new Vector3();
+    const up = new Vector3(0, 1, 0);
     this.wok.edges.forEach((edge, edgeIndex) => {
       const length = edge.line.distance();
       if(length < 0.001) return;

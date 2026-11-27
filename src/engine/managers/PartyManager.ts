@@ -2,7 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import * as path from "path";
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import { Creature, createDefaultPartyFollowInfo } from "@engine/module/Creature";
@@ -1641,7 +1641,7 @@ export class PartyManager {
       partyMember.model.userData.gameObject = partyMember;
       if(pos) partyMember.setPosition(pos);
       partyMember.setFacing(facing, true);
-      partyMember.box = new THREE.Box3().setFromObject(partyMember.container);
+      partyMember.box = new Box3().setFromObject(partyMember.container);
       model.hasCollision = true;
       GameState.group.creatures.add( partyMember.container );
       partyMember.getCurrentRoom();
@@ -2248,8 +2248,8 @@ export class PartyManager {
   }
 
   /** Scratch vectors for GetSpawnLocation / PositionParty safe snap. */
-  static #spawnPos = new THREE.Vector3();
-  static #spawnSafe = new THREE.Vector3();
+  static #spawnPos = new Vector3();
+  static #spawnSafe = new Vector3();
 
   /**
    * Get the spawn location of the creature when entering a module.
@@ -2319,8 +2319,8 @@ export class PartyManager {
     );
   }
 
-  static #tmpFollowPositionTarget = new THREE.Vector3();
-  static #tmpFollowPosition = new THREE.Vector3();
+  static #tmpFollowPositionTarget = new Vector3();
+  static #tmpFollowPosition = new Vector3();
   /**
    * Record leader trail for party follow (ProcessPoint).
    * Call when the controlled party leader moves.
@@ -2345,7 +2345,7 @@ export class PartyManager {
   /**
    * Get the follow position of the creature
    * @param creature - The creature to get the follow position of
-   * @returns THREE.Vector3
+   * @returns Vector3
    */
   static GetFollowPosition(creature: Creature){
     return this.GetFollowPositionAtIndex(PartyManager.party.indexOf(creature));
@@ -2362,10 +2362,10 @@ export class PartyManager {
     const creature = PartyManager.party[idx];
 
     if(!creature)
-      return new THREE.Vector3();
+      return new Vector3();
 
     const area = creature.area ?? GameState.module?.area;
-    const snapWalkable = (point: THREE.Vector3) => {
+    const snapWalkable = (point: Vector3) => {
       if(!area || typeof area.isPointWalkable !== 'function'){
         return point;
       }
@@ -2411,7 +2411,7 @@ export class PartyManager {
   /**
    * TeleportForward — advance along the follow ring to a safe offset.
    */
-  static teleportFollowForward(creature: Creature, out: THREE.Vector3): boolean {
+  static teleportFollowForward(creature: Creature, out: Vector3): boolean {
     const idx = PartyManager.party.indexOf(creature);
     if(idx < 1) return false;
     return partyFollowPath.teleportForward(idx, creature.area, out);

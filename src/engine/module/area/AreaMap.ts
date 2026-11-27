@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { MathUtils, Vector2 } from "@math";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
@@ -52,7 +53,7 @@ export class AreaMap {
   fogAlphaPixelData: Uint8Array;
   fogAlphaTexture: THREE.DataTexture;
 
-  _mapCoordinates: THREE.Vector2 = new THREE.Vector2(0, 0);
+  _mapCoordinates: Vector2 = new Vector2(0, 0);
   _mapPixels: AreaMapPixelResult = { x: -1, y: -1, valid: false };
 
   mapNotes: Waypoint[] = [];
@@ -245,7 +246,7 @@ export class AreaMap {
    * Y is flipped: map pixels are top-origin (Y-down), while the
    * Three.js map scene is bottom-origin (Y-up).
    */
-  toMapCoordinates(x: number = 0, y: number = 0): THREE.Vector2 {
+  toMapCoordinates(x: number = 0, y: number = 0): Vector2 {
     const { width, height } = AreaMap.getLogicalMapSize();
     const pix = this.toMapPixels(x, y);
     this._mapCoordinates.x = pix.x / width;
@@ -286,8 +287,8 @@ export class AreaMap {
     const grid = this.toGridPixels(pix.x, pix.y);
     if(!grid.valid) return false;
 
-    const gridX = THREE.MathUtils.clamp(grid.x, 0, resX - 1);
-    const gridY = THREE.MathUtils.clamp(grid.y, 0, resY - 1);
+    const gridX = MathUtils.clamp(grid.x, 0, resX - 1);
+    const gridY = MathUtils.clamp(grid.y, 0, resY - 1);
     if(this.fogAlphaPixelData[(resX * gridY) + gridX] == 0){
       return true;
     }

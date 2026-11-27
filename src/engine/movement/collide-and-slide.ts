@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { MovementHit } from "@engine/movement/types";
 import {
@@ -44,12 +44,12 @@ export type CollideAndSlideOptions = {
   area: Area | undefined;
   /** Radius for gathering nearby wall edge normals at each contact. */
   radius: number;
-  probe: (from: THREE.Vector3, to: THREE.Vector3) => CollideAndSlideProbe;
+  probe: (from: Vector3, to: Vector3) => CollideAndSlideProbe;
   /**
    * Optional extra per-leg acceptance (e.g. creature capsule test). A
    * rejected leg ends the solve at that leg's start.
    */
-  validateLeg?: (from: THREE.Vector3, to: THREE.Vector3) => boolean;
+  validateLeg?: (from: Vector3, to: Vector3) => boolean;
   /** Slide (contact + projection) iterations. Default 3. */
   maxIterations?: number;
   /**
@@ -63,7 +63,7 @@ export type CollideAndSlideOptions = {
 
 export type CollideAndSlideResult = {
   /** Final XY position (z copied from origin). New vector. */
-  position: THREE.Vector3;
+  position: Vector3;
   /** XY distance from origin to `position`. */
   moved: number;
   /** First blocking hit encountered (undefined when the full step was clear). */
@@ -95,12 +95,12 @@ const PLANE_DEDUPE_DOT = 0.98;
  */
 const PUSH_OFF_FRACTION = 0.25;
 
-const _pos = new THREE.Vector3();
-const _target = new THREE.Vector3();
-const _rem = new THREE.Vector3();
-const _gathered: THREE.Vector3[] = [];
+const _pos = new Vector3();
+const _target = new Vector3();
+const _rem = new Vector3();
+const _gathered: Vector3[] = [];
 const _gatheredDist: number[] = [];
-const _planes: THREE.Vector3[] = [];
+const _planes: Vector3[] = [];
 /** Clearance to each plane (parallel to `_planes`); 0 = in contact. */
 const _gaps: number[] = [];
 /**
@@ -109,7 +109,7 @@ const _gaps: number[] = [];
  * destination circle still touches), so slides lean away by up to this much.
  */
 const _pushes: number[] = [];
-const _planePool: THREE.Vector3[] = [];
+const _planePool: Vector3[] = [];
 
 function addPlane(x: number, y: number, gap = 0, push = 0): void {
   const len = Math.hypot(x, y);
@@ -132,7 +132,7 @@ function addPlane(x: number, y: number, gap = 0, push = 0): void {
   const idx = _planes.length;
   let v = _planePool[idx];
   if(!v){
-    v = new THREE.Vector3();
+    v = new Vector3();
     _planePool[idx] = v;
   }
   _planes.push(v.set(nx, ny, 0));
@@ -160,7 +160,7 @@ function planeCuts(i: number, vx: number, vy: number, len: number): boolean {
  * leaning would cut another plane (inside corners keep the exact crease).
  * @returns true when `v` was changed.
  */
-function leanOffContacts(v: THREE.Vector3): boolean {
+function leanOffContacts(v: Vector3): boolean {
   const len = Math.hypot(v.x, v.y);
   if(len < MIN_STEP) return false;
   const cap = len * PUSH_OFF_FRACTION;
@@ -185,14 +185,14 @@ function leanOffContacts(v: THREE.Vector3): boolean {
   return true;
 }
 
-const _legTo = new THREE.Vector3();
-const _legFrom = new THREE.Vector3();
+const _legTo = new Vector3();
+const _legFrom = new Vector3();
 /** Bisection steps when a probe's clearT hint is wrong (≈ travel / 64). */
 const BISECT_STEPS = 6;
 
 function legClear(
   options: CollideAndSlideOptions,
-  from: THREE.Vector3,
+  from: Vector3,
   dirX: number,
   dirY: number,
   dist: number,
@@ -206,7 +206,7 @@ function legClear(
 /** Farthest distance in [0, maxDist] along dir whose leg probes clear. */
 function bisectClearTravel(
   options: CollideAndSlideOptions,
-  from: THREE.Vector3,
+  from: Vector3,
   dirX: number,
   dirY: number,
   maxDist: number,
@@ -223,13 +223,13 @@ function bisectClearTravel(
 }
 
 /** Current accumulated planes from the most recent solve (read-only view). */
-export function getLastCollideAndSlidePlanes(): ReadonlyArray<THREE.Vector3> {
+export function getLastCollideAndSlidePlanes(): ReadonlyArray<Vector3> {
   return _planes;
 }
 
 export function solveCollideAndSlide(
-  origin: THREE.Vector3,
-  desired: THREE.Vector3,
+  origin: Vector3,
+  desired: Vector3,
   options: CollideAndSlideOptions
 ): CollideAndSlideResult {
   const maxIterations = Math.max(1, options.maxIterations ?? 3);
@@ -359,7 +359,7 @@ export function solveCollideAndSlide(
     }
   }
 
-  const position = new THREE.Vector3(_pos.x, _pos.y, origin.z);
+  const position = new Vector3(_pos.x, _pos.y, origin.z);
   return {
     position,
     moved: Math.hypot(position.x - origin.x, position.y - origin.y),

@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import { Vector3 } from "three";
+import { Vector3 } from "@math";
 
 jest.mock("@engine/loaders", () => ({ TextureLoader: { Load: jest.fn() } }));
 jest.mock("@engine/controls/Mouse", () => ({

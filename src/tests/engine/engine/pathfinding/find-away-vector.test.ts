@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 jest.mock("@engine/combat/attack-range", () => ({
   getPathPersonalSpace: () => 0.5,
@@ -27,12 +27,12 @@ describe("findAwayVector (G8)", () => {
       ok: false,
       code: 2,
       clearT: 0.4,
-      clearPoint: new THREE.Vector3(1, 0, 0),
+      clearPoint: new Vector3(1, 0, 0),
     });
     farthestClearPointMock.mockImplementation(
-      (_a: unknown, origin: THREE.Vector3, ideal: THREE.Vector3) => {
+      (_a: unknown, origin: Vector3, ideal: Vector3) => {
         const t = 0.4;
-        return new THREE.Vector3(
+        return new Vector3(
           origin.x + (ideal.x - origin.x) * t,
           origin.y + (ideal.y - origin.y) * t,
           0
@@ -41,14 +41,14 @@ describe("findAwayVector (G8)", () => {
     );
 
     const creature = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area: {
         isPointWalkable: () => true,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
       },
     } as unknown as Creature;
 
-    const dest = findAwayVector(creature, new THREE.Vector3(5, 0, 0), 4);
+    const dest = findAwayVector(creature, new Vector3(5, 0, 0), 4);
     expect(hasWalkLineClearMock).toHaveBeenCalled();
     expect(farthestClearPointMock).toHaveBeenCalled();
     // Clipped length should be shorter than unclipped ideal (~4)

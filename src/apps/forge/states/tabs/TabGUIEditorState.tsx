@@ -47,6 +47,7 @@ import {
   type GuiOutlineNode,
 } from "@apps/forge/gui/guiOutline";
 import * as THREE from "three";
+import { Vector2, Vector3 } from "@math";
 
 export type TabGUIEditorStateEventListenerTypes =
   TabStateEventListenerTypes &
@@ -194,11 +195,11 @@ export class TabGUIEditorState extends TabState {
       return undefined;
     }
     const ui = canvasToGuiUiPoint(mouseX, mouseY, canvas.width, canvas.height);
-    const point = new THREE.Vector2(ui.x, ui.y);
+    const point = new Vector2(ui.x, ui.y);
     return this.pickControlAtUiPoint(point);
   }
 
-  pickControlAtUiPoint(point: THREE.Vector2): KotOR.GUIControl | undefined {
+  pickControlAtUiPoint(point: Vector2): KotOR.GUIControl | undefined {
     const root = this.menu?.tGuiPanel;
     if (!root) {
       return undefined;
@@ -295,10 +296,10 @@ export class TabGUIEditorState extends TabState {
       return this.selectionRect;
     }
     const geometry = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(-0.5, -0.5, 0),
-      new THREE.Vector3(0.5, -0.5, 0),
-      new THREE.Vector3(0.5, 0.5, 0),
-      new THREE.Vector3(-0.5, 0.5, 0),
+      new Vector3(-0.5, -0.5, 0),
+      new Vector3(0.5, -0.5, 0),
+      new Vector3(0.5, 0.5, 0),
+      new Vector3(-0.5, 0.5, 0),
     ]);
     this.selectionRectMaterial = new THREE.LineBasicMaterial({
       color: 0x4fc3f7,

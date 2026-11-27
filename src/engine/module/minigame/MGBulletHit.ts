@@ -10,7 +10,7 @@
  * @file MGBulletHit.ts
  */
 
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import { AudioEmitter } from '@engine/audio/AudioEmitter';
 import { AudioEngine } from '@engine/audio/AudioEngine';
 import { AudioEmitterType } from '@core/enums/audio/AudioEmitterType';
@@ -24,7 +24,7 @@ export interface MGBulletHitInfo {
   damage: number;
   targetType: number;
   collisionSound: string;
-  point: THREE.Vector3;
+  point: Vector3;
   shooter?: any;
   part?: string;
 }
@@ -34,7 +34,7 @@ export function createBulletHitInfo(): MGBulletHitInfo {
     damage: 0,
     targetType: 0,
     collisionSound: '',
-    point: new THREE.Vector3(),
+    point: new Vector3(),
     shooter: undefined,
     part: '',
   };
@@ -53,7 +53,7 @@ const oneShotEmitters = new Map<AudioPriorityGroup, AudioEmitter>();
  */
 export async function playMG3DOneShot(
   resRef: string,
-  position: THREE.Vector3,
+  position: Vector3,
   isPlayer: boolean,
 ): Promise<void> {
   const ref = normalizeResRef(resRef);

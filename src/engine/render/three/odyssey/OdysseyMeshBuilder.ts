@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Matrix3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
@@ -345,7 +346,7 @@ export function buildOdysseyNodeMesh(
           (geometry.getAttribute('position') as THREE.BufferAttribute).applyMatrix4( mesh.matrix );
 
           //apply matrix to normals
-          let normalMatrix = new THREE.Matrix3().getNormalMatrix( mesh.matrix );
+          let normalMatrix = new Matrix3().getNormalMatrix( mesh.matrix );
           (geometry.getAttribute('normal') as THREE.BufferAttribute).applyNormalMatrix( normalMatrix );
           geometry.normalizeNormals();
 

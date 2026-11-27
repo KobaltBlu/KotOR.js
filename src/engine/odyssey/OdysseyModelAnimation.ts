@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { Quaternion, Vector3 } from "@math";
 import { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
@@ -18,8 +18,8 @@ import type { SWAnimation } from '@engine/rules/SWAnimation';
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class OdysseyModelAnimation {
-  _position: THREE.Vector3 = new THREE.Vector3();
-  _quaternion: THREE.Quaternion = new THREE.Quaternion();
+  _position: Vector3 = new Vector3();
+  _quaternion: Quaternion = new Quaternion();
   functionPointer0: number;
   functionPointer1: number;
   name: string;
@@ -44,8 +44,8 @@ export class OdysseyModelAnimation {
     this.type = 'OdysseyModelAnimation';
     this.rootNode = new OdysseyModelAnimationNode();
 
-    this._position = new THREE.Vector3();
-    this._quaternion = new THREE.Quaternion();
+    this._position = new Vector3();
+    this._quaternion = new Quaternion();
   }
 
   readBinary(odysseyModel: OdysseyModel){

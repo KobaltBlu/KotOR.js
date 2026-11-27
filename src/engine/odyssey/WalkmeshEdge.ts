@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Box3, Line3, Vector3 } from "@math";
 import { OdysseyFace3 } from "@engine/render/three/odyssey";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { OdysseyWalkMeshType } from "@core/enums/odyssey/OdysseyWalkMeshType";
@@ -14,11 +14,11 @@ import { OdysseyWalkMeshType } from "@core/enums/odyssey/OdysseyWalkMeshType";
  */
 export class WalkmeshEdge {
   transition: number;
-  line: THREE.Line3 = new THREE.Line3(new THREE.Vector3(), new THREE.Vector3());
+  line: Line3 = new Line3(new Vector3(), new Vector3());
   /** Cached AABB of line.start/end for spatial queries. */
-  box: THREE.Box3 = new THREE.Box3();
-  normal: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  center_point: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  box: Box3 = new Box3();
+  normal: Vector3 = new Vector3(0, 0, 0);
+  center_point: Vector3 = new Vector3(0, 0, 0);
   face: OdysseyFace3 = undefined;
   walkmesh: OdysseyWalkMesh = undefined;
   side: number = -1;
@@ -76,7 +76,7 @@ export class WalkmeshEdge {
     return this.walkmesh.header.walkMeshType == OdysseyWalkMeshType.AABB;
   }
 
-  #tmpVector1: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  #tmpVector1: Vector3 = new Vector3(0, 0, 0);
 
   /**
    * Update the normal of the edge.
@@ -85,7 +85,7 @@ export class WalkmeshEdge {
    * @returns void
    */
   updateNormal(): void {
-    if(!(this.line instanceof THREE.Line3)){
+    if(!(this.line instanceof Line3)){
       return;
     }
     // Calculate edge midpoint

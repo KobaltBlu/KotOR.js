@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, Vector3 } from "@math";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
@@ -426,7 +427,7 @@ const NONVISIBLE_SENTINEL = -1;
  */
 function pickSpawnPosition(
   encounter: Encounter
-): { pos: THREE.Vector3; facing: number } | undefined {
+): { pos: Vector3; facing: number } | undefined {
   const area = encounter.area || GameState.module?.area;
   const last = encounter.lastEntered as Creature | undefined;
   const result = {
@@ -461,7 +462,7 @@ function pickSpawnPosition(
     usedSpawnPoint = true;
   }
 
-  const scratch = new THREE.Vector3();
+  const scratch = new Vector3();
   if(area && usedSpawnPoint){
     // : find safe location(spawnPoint, 20) — on success use it; on fail fall through
     if(findOpenWalkLocation(area, result.pos, scratch, { radius: 20 })){
@@ -874,7 +875,7 @@ export class Encounter extends GameObject {
     let trigGeom = this.getGeometry();
 
     let material = new THREE.MeshBasicMaterial({
-      color: new THREE.Color( 0xFFFFFF ),
+      color: new Color( 0xFFFFFF ),
       side: THREE.DoubleSide
     });
 

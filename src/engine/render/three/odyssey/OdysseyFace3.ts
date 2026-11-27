@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box3, Color, Triangle, Vector3 } from "@math";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import type { SurfaceMaterial } from "@engine/movement/SurfaceMaterial";
 import { IAdjacentWalkableFaces } from "@engine/interface/odyssey/IAdjacentWalkableFaces";
@@ -25,7 +26,7 @@ export class OdysseyFace3 {
 	walkCheck: boolean = false;
 	walk: boolean = false;
 
-	triangle: THREE.Triangle;
+	triangle: Triangle;
 
 	adjacentWalkableFaces: IAdjacentWalkableFaces = {
 		a: undefined,
@@ -52,33 +53,33 @@ export class OdysseyFace3 {
 
 	/**
 	 * Face normal.
-	 * @default new THREE.THREE.Vector3
+	 * @default new THREE.Vector3
 	 */
-	normal: THREE.Vector3 = new THREE.Vector3();
+	normal: Vector3 = new Vector3();
 
 	/**
 	 * Array of 3 vertex normals.
 	 * @default 
 	 */
-	vertexNormals: THREE.Vector3[];
+	vertexNormals: Vector3[];
 
 	/**
 	 * Face centroid
 	 * @default 
 	 */
-	centroid: THREE.Vector3 = new THREE.Vector3();
+	centroid: Vector3 = new Vector3();
 
 	/**
 	 * Face color.
-	 * @default new THREE.Color
+	 * @default new Color
 	 */
-	color: THREE.Color = new THREE.Color();
+	color: Color = new Color();
 
 	/**
 	 * Array of 3 vertex colors.
 	 * @default 
 	 */
-	vertexColors: THREE.Color[];
+	vertexColors: Color[];
 
 	/**
 	 * Material index (points to {@link Mesh.material}).
@@ -94,7 +95,7 @@ export class OdysseyFace3 {
 	};
 
 	/** Cached local-space AABB of the three verts (filled on first overlap query). */
-	aabb?: THREE.Box3;
+	aabb?: Box3;
 
 	/**
 	 * @param a Vertex A index.
@@ -108,8 +109,8 @@ export class OdysseyFace3 {
 		a: number,
 		b: number,
 		c: number,
-		normal?: THREE.Vector3,
-		color?: THREE.Color,
+		normal?: Vector3,
+		color?: Color,
 		materialIndex?: number
 	);
 
@@ -117,8 +118,8 @@ export class OdysseyFace3 {
 		a: number,
 		b: number,
 		c: number,
-		normal?: THREE.Vector3,
-		vertexColors?: THREE.Color[],
+		normal?: Vector3,
+		vertexColors?: Color[],
 		materialIndex?: number
 	);
 
@@ -126,8 +127,8 @@ export class OdysseyFace3 {
 		a: number,
 		b: number,
 		c: number,
-		vertexNormals?: THREE.Vector3[],
-		color?: THREE.Color,
+		vertexNormals?: Vector3[],
+		color?: Color,
 		materialIndex?: number
 	);
 
@@ -135,8 +136,8 @@ export class OdysseyFace3 {
 		a: number,
 		b: number,
 		c: number,
-		vertexNormals?: THREE.Vector3|THREE.Vector3[],
-		vertexColors?: THREE.Color|THREE.Color[],
+		vertexNormals?: Vector3|Vector3[],
+		vertexColors?: Color|Color[],
 		materialIndex?: number
 	){
 		this.a = a;
@@ -146,17 +147,17 @@ export class OdysseyFace3 {
 		if(Array.isArray(vertexNormals)){
 			this.vertexNormals = vertexNormals;
 		}else{
-			this.normal = vertexNormals || new THREE.Vector3();
+			this.normal = vertexNormals || new Vector3();
 		}
 
 		if(Array.isArray(vertexColors)){
 			this.vertexColors = vertexColors;
 		}else{
-			this.color = vertexColors || new THREE.Color();
+			this.color = vertexColors || new Color();
 		}
   }
 
-	pointInFace2d(pt: THREE.Vector3){
+	pointInFace2d(pt: Vector3){
     let v1 = this.walkmesh.vertices[this.a];
     let v2 = this.walkmesh.vertices[this.b];
     let v3 = this.walkmesh.vertices[this.c];
@@ -171,11 +172,11 @@ export class OdysseyFace3 {
     return !(has_neg && has_pos);
   }
 
-	#tmpEdge = new THREE.Vector3();
-	#tmpPointToStart = new THREE.Vector3();
-	#tmpPointToEnd = new THREE.Vector3();
+	#tmpEdge = new Vector3();
+	#tmpPointToStart = new Vector3();
+	#tmpPointToEnd = new Vector3();
 
-	pointIsOnEdge(point: THREE.Vector3, side: 'a'|'b'|'c') {
+	pointIsOnEdge(point: Vector3, side: 'a'|'b'|'c') {
 		const edgeStart = side == 'a' ? this.walkmesh.vertices[this.a] : 
 			side == 'b' ? this.walkmesh.vertices[this.b] : this.walkmesh.vertices[this.c];
 		const edgeEnd = side == 'a' ? this.walkmesh.vertices[this.b] : 

@@ -7,7 +7,7 @@ import type { Area } from "@engine/module/Area";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import type { OdysseyModel3D } from "@engine/render/three/odyssey";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
@@ -20,7 +20,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 export class EventSummonCreature extends GameEvent {
 
   summonId = 0;
-  position = new THREE.Vector3();
+  position = new Vector3();
 
   constructor(){
     super();

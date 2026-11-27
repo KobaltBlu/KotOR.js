@@ -5,6 +5,7 @@ import type { GUIControl, GUILabel } from "@engine/gui";
 import { MapNorthAxis } from "@core/enums/engine/MapNorthAxis";
 import { MapMode } from "@core/enums/engine/MapMode";
 import * as THREE from "three";
+import { Box2, Color, Frustum, Matrix4, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform, flushGuiMatrices, freezeGuiObject } from "@engine/gui/guiMatrix";
@@ -42,10 +43,10 @@ export class LBL_MapView {
   texture: THREE.WebGLRenderTarget;
   /** @deprecated Unused depth RT — disposed after construction. */
   tDepth: THREE.WebGLRenderTarget | null = null;
-  clearColor: THREE.Color;
+  clearColor: Color;
   currentCamera: THREE.Camera;
-  frustumMat4: THREE.Matrix4;
-  viewportFrustum: THREE.Frustum;
+  frustumMat4: Matrix4;
+  viewportFrustum: Frustum;
 
   mapGroup: THREE.Group = new THREE.Group();
   mapPlane: THREE.Mesh;
@@ -65,17 +66,17 @@ export class LBL_MapView {
   areaMap: AreaMap;
   visible: boolean;
 
-  position: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  position: Vector3 = new Vector3(0, 0, 0);
   arrowAngle: number = 0;
 
   mapNoteSize = 32;
   mapNodeHoverScale = 0.75;
   mapNoteDefaultScale = 0.5;
   mapNoteSelected: Waypoint;
-  bounds: THREE.Box2 = new THREE.Box2();
+  bounds: Box2 = new Box2();
 
-  _mapCoordinates: THREE.Vector2 = new THREE.Vector2(0, 0);
-  mousePosition: THREE.Vector2 = new THREE.Vector2(0, 0);
+  _mapCoordinates: Vector2 = new Vector2(0, 0);
+  mousePosition: Vector2 = new Vector2(0, 0);
   globalLight: THREE.AmbientLight;
 
   /** Skip RTT when nothing visible changed. */
@@ -97,8 +98,8 @@ export class LBL_MapView {
     this.LBL_MAPVIEW = LBL_MAPVIEW;
 
     this.visible = true;
-    this.frustumMat4 = new THREE.Matrix4();
-    this.viewportFrustum = new THREE.Frustum();
+    this.frustumMat4 = new Matrix4();
+    this.viewportFrustum = new Frustum();
 
     this.scene = new THREE.Scene();
     freezeGuiObject(this.scene);
@@ -115,7 +116,7 @@ export class LBL_MapView {
 
     this.texture = new THREE.WebGLRenderTarget( this.width, this.height, { minFilter: THREE.LinearFilter, magFilter: THREE.NearestFilter});
     this.tDepth = null;
-    this.clearColor = new THREE.Color(0x000000);
+    this.clearColor = new Color(0x000000);
 
     this.currentCamera = this.camera;
     this.camera.position.z = 100;
@@ -526,7 +527,7 @@ export class LBL_MapView {
       }
     }
 
-    let oldClearColor = new THREE.Color();
+    let oldClearColor = new Color();
     GameState.renderer.getClearColor(oldClearColor);
     GameState.renderer.setClearColor(this.clearColor, 1);
     GameState.renderer.setRenderTarget(this.texture);

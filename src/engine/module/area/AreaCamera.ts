@@ -2,6 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GFFObject } from "@core/resource/GFFObject";
 import { placeableCameraOrientation } from "@engine/render/aurora-camera-orientation";
 import * as THREE from "three";
+import { Quaternion, Vector3 } from "@math";
 import { areaCameraSerializer } from "@engine/module/serialization/AreaCameraSerializer";
 
 /**
@@ -48,7 +49,7 @@ export class AreaCamera {
   micRange: number;
   
   /** Camera orientation as a quaternion */
-  orientation: THREE.Quaternion = new THREE.Quaternion(0, 0, 0, 1);
+  orientation: Quaternion = new Quaternion(0, 0, 0, 1);
   
   /** Camera pitch angle in degrees */
   pitch: number;
@@ -57,7 +58,7 @@ export class AreaCamera {
   perspectiveCamera: THREE.PerspectiveCamera;
   
   /** Camera position in 3D space */
-  position: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  position: Vector3 = new Vector3(0, 0, 0);
   
   /** GFF template containing camera data */
   template: GFFObject;
@@ -135,7 +136,7 @@ export class AreaCamera {
       0.1,
       1500
     );
-    this.perspectiveCamera.up = new THREE.Vector3(0, 0, 1);
+    this.perspectiveCamera.up = new Vector3(0, 0, 1);
 
     const height = typeof this.height === 'number' ? this.height : 0;
     this.perspectiveCamera.position.set(
@@ -145,7 +146,7 @@ export class AreaCamera {
     );
 
     const pitchDeg = typeof this.pitch === 'number' ? this.pitch : 0;
-    placeableCameraOrientation(this.orientation, pitchDeg, this.perspectiveCamera.quaternion);
+    placeableCameraOrientation(this.orientation, pitchDeg, this.perspectiveCamera.quaternion as unknown as Quaternion);
     this.perspectiveCamera.rotation.setFromQuaternion(this.perspectiveCamera.quaternion, 'YZX');
     this.perspectiveCamera.updateMatrixWorld(true);
 

@@ -7,7 +7,7 @@
  * atten = 1 / (1 + quadratic * d²)
  */
 
-import * as THREE from "three";
+import { Matrix4, Quaternion, Vector3 } from "@math";
 
 /** Minimum radius when computing quadratic attenuation. */
 export const ODYSSEY_LIGHT_ATTEN_MIN_RADIUS = 0.1;
@@ -388,14 +388,14 @@ export function odysseyStaticMeshShadowPlaneKind(
   return odysseyShadowProjectionPlaneKind(radius, forStencilDisk);
 }
 
-const _planeTransformPos = new THREE.Vector3();
-const _planeTransformQuat = new THREE.Quaternion();
-const _planeTransformScale = new THREE.Vector3();
-const _planeTransformInvQuat = new THREE.Quaternion();
-const _planeTransformNormal = new THREE.Vector3();
-const _planeTransformOrigin = new THREE.Vector3();
-const _planeTransformLocalOrigin = new THREE.Vector3();
-const _planeTransformTangent = new THREE.Vector3();
+const _planeTransformPos = new Vector3();
+const _planeTransformQuat = new Quaternion();
+const _planeTransformScale = new Vector3();
+const _planeTransformInvQuat = new Quaternion();
+const _planeTransformNormal = new Vector3();
+const _planeTransformOrigin = new Vector3();
+const _planeTransformLocalOrigin = new Vector3();
+const _planeTransformTangent = new Vector3();
 
 /**
  * Transform: world plane → mesh-local plane
@@ -403,7 +403,7 @@ const _planeTransformTangent = new THREE.Vector3();
  */
 export function transformRetailShadowPlaneToMeshLocal(
   worldPlane: IOdysseyShadowProjectionPlane,
-  matrixWorld: THREE.Matrix4
+  matrixWorld: Matrix4
 ): IOdysseyShadowProjectionPlane {
   matrixWorld.decompose(_planeTransformPos, _planeTransformQuat, _planeTransformScale);
   _planeTransformInvQuat.copy(_planeTransformQuat).invert();
@@ -434,17 +434,17 @@ export function transformRetailShadowPlaneToMeshLocal(
   };
 }
 
-const _worldToLocalMatrix = new THREE.Matrix4();
-const _worldToLocalPoint = new THREE.Vector3();
+const _worldToLocalMatrix = new Matrix4();
+const _worldToLocalPoint = new Vector3();
 
 /** Transform a world-space point into a mesh's local space. */
 export function transformWorldPointToMeshLocal(
   x: number,
   y: number,
   z: number,
-  matrixWorld: THREE.Matrix4,
+  matrixWorld: Matrix4,
   target = _worldToLocalPoint
-): THREE.Vector3 {
+): Vector3 {
   _worldToLocalMatrix.copy(matrixWorld).invert();
   return target.set(x, y, z).applyMatrix4(_worldToLocalMatrix);
 }

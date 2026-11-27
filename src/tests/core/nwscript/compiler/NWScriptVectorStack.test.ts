@@ -5,7 +5,7 @@
  * Run: npx jest --config jest.audio-priority.config.js src/nwscript/NWScriptVectorStack.test.ts --coverage=false
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 jest.mock('@engine/effects/GameEffectFactory', () => ({ GameEffectFactory: {} }));
@@ -18,11 +18,11 @@ import { NWScriptDataType } from '@core/enums/nwscript/NWScriptDataType';
 import { NWScriptStack } from '@engine/nwscript/NWScriptStack';
 
 /** Mirrors CALL_ACTION VECTOR arg pop (: Z on top). */
-function popVectorArg(stack: NWScriptStack): THREE.Vector3 {
+function popVectorArg(stack: NWScriptStack): Vector3 {
   const z = stack.pop()?.value;
   const y = stack.pop()?.value;
   const x = stack.pop()?.value;
-  return new THREE.Vector3(x, y, z);
+  return new Vector3(x, y, z);
 }
 
 /** Script CONSTF / CPTOPSP order: push x, then y, then z. */
@@ -35,7 +35,7 @@ function pushScriptVector(stack: NWScriptStack, x: number, y: number, z: number)
 describe('NWScript VECTOR stack (engine Z-on-top)', () => {
   it('engine-returned Vector3 round-trips through push(VECTOR) + ACTION pop', () => {
     const stack = new NWScriptStack();
-    stack.push(new THREE.Vector3(20, 0, 0), NWScriptDataType.VECTOR);
+    stack.push(new Vector3(20, 0, 0), NWScriptDataType.VECTOR);
     const v = popVectorArg(stack);
     expect(v.x).toBeCloseTo(20, 5);
     expect(v.y).toBeCloseTo(0, 5);

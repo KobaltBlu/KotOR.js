@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Matrix4 } from "@math";
 
 export interface IAnimDummyInstanceBatch {
   instanced: THREE.InstancedMesh;
@@ -8,8 +9,8 @@ export interface IAnimDummyInstanceBatch {
   sourceFps?: Int32Array;
 }
 
-const _mat = /*@__PURE__*/ new THREE.Matrix4();
-const _invRoot = /*@__PURE__*/ new THREE.Matrix4();
+const _mat = /*@__PURE__*/ new Matrix4();
+const _invRoot = /*@__PURE__*/ new Matrix4();
 
 function matrixWorldFingerprint(obj: THREE.Object3D): number {
   const e = obj.matrixWorld.elements;

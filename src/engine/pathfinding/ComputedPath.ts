@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, Vector3 } from "@math";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import type { GameObject } from "@engine/module/GameObject";
 import { GameState } from "@engine/runtime/GameState";
@@ -42,7 +43,7 @@ export class ComputedPath {
   /** Populated on timeout for cross-frame TransTable reuse. */
   dfsResume: PathPointDfsResume | undefined;
 
-  color = new THREE.Color().setRGB(1, 0.6470588235294118, 0);
+  color = new Color().setRGB(1, 0.6470588235294118, 0);
   helperColors: THREE.Float32BufferAttribute;
   helperPositions: THREE.Float32BufferAttribute;
   helperGeometry = new THREE.BufferGeometry();
@@ -54,7 +55,7 @@ export class ComputedPath {
   enableHelper: boolean = false;
 
   /** Detour waypoint when parent→child went around a creature (cost geometry). */
-  private edgeDetours = new WeakMap<PathPoint, THREE.Vector3>();
+  private edgeDetours = new WeakMap<PathPoint, Vector3>();
 
   constructor(owner: GameObject, origin: PathPoint = undefined, destination: PathPoint = undefined){
     this.owner = owner;
@@ -169,7 +170,7 @@ export class ComputedPath {
    * cost < 0 = blocked (static door / placeable). Non-static doors keep the edge.
    * Creature on line → detour length + splice waypoint.
    */
-  private evaluateEdge(from: PathPoint, to: PathPoint): { cost: number; detour?: THREE.Vector3 } {
+  private evaluateEdge(from: PathPoint, to: PathPoint): { cost: number; detour?: Vector3 } {
     const dist = from.vector.distanceTo(to.vector);
     const area = from.area ?? this.owner?.area;
     if(!area) return { cost: dist };
@@ -351,7 +352,7 @@ export class ComputedPath {
     this.helperMesh.visible = this.enableHelper;
   }
 
-  setColor(color: THREE.Color){
+  setColor(color: Color){
     this.color = color;
     if(!this.helperColors)
       return;
@@ -491,7 +492,7 @@ export class ComputedPath {
     return path;
   }
 
-  static FromVector3List(points: THREE.Vector3[] = []): ComputedPath {
+  static FromVector3List(points: Vector3[] = []): ComputedPath {
     return this.FromPointsList(
       points.map((p) => PathPoint.FromVector3(p))
     );

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Vector2 } from "@math";
 import {
   ODYSSEY_BLOOM_FILTER_MULTIPLIER,
   ODYSSEY_BLOOM_KERNEL_5X5,
@@ -106,7 +107,7 @@ export const DownsampleShader = {
 export const BloomKernel5x5Shader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    texelSize: { value: new THREE.Vector2(1, 1) },
+    texelSize: { value: new Vector2(1, 1) },
     kernel: { value: Float32Array.from(ODYSSEY_BLOOM_KERNEL_5X5) },
   },
   vertexShader: /* glsl */ `

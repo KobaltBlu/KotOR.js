@@ -2,6 +2,7 @@ import { GameObject } from "@engine/module/GameObject";
 import { miniGamePlayerSerializer } from "@engine/module/serialization/MiniGamePlayerSerializer";
 import { GFFObject } from "@core/resource/GFFObject";
 import * as THREE from "three";
+import { MathUtils, Matrix4, Quaternion, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
@@ -41,8 +42,8 @@ import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 /** SWMGKeyInfo (0x24) appended by OnReportKey. */
 export interface SWMGKeyInfo {
   time: number;
-  position: THREE.Vector3;
-  orientation: THREE.Quaternion;
+  position: Vector3;
+  orientation: Quaternion;
   hasPosition: boolean;
   hasOrientation: boolean;
 }
@@ -129,12 +130,12 @@ export class MiniGamePlayer extends GameObject {
    * Target_Offset_X/Y/Z from Load —
    * local-space aim point for BehaviorTrack / FireGunCallback targeting.
    */
-  targetOffset: THREE.Vector3 = new THREE.Vector3();
+  targetOffset: Vector3 = new Vector3();
   /**
    * offset — tunnel-local translation (swoop) or aim (turret uses rotation).
    * Applied to container local position for type 1.
    */
-  playerOffset: THREE.Vector3;
+  playerOffset: Vector3;
   hit_points: any;
   max_hps: any;
   onCreateRun: boolean;
@@ -158,7 +159,7 @@ export class MiniGamePlayer extends GameObject {
    * DoInertia — previous modelhook velocity
    * for bump-plane projection when UseInertia.
    */
-  inertiaVelocity: THREE.Vector3 = new THREE.Vector3();
+  inertiaVelocity: Vector3 = new Vector3();
   /**
    * OnReportKey → follower.trigger (Pos keys, flag≠0)
    * and MiniPlayer (Ori keys, flag==0).
@@ -167,21 +168,21 @@ export class MiniGamePlayer extends GameObject {
   inertiaKeysReport: SWMGKeyInfo[] = [];
   /** Anim time before track.update this frame (for key-crossing emit). */
   private inertiaAnimT0: number = 0;
-  private inertiaHookPrev: THREE.Vector3 = new THREE.Vector3();
-  private inertiaHookCurr: THREE.Vector3 = new THREE.Vector3();
-  private inertiaHookQuat: THREE.Quaternion = new THREE.Quaternion();
-  private inertiaScratch: THREE.Vector3 = new THREE.Vector3();
-  private inertiaPlane: THREE.Vector3 = new THREE.Vector3();
-  private inertiaOut: THREE.Vector3 = new THREE.Vector3();
+  private inertiaHookPrev: Vector3 = new Vector3();
+  private inertiaHookCurr: Vector3 = new Vector3();
+  private inertiaHookQuat: Quaternion = new Quaternion();
+  private inertiaScratch: Vector3 = new Vector3();
+  private inertiaPlane: Vector3 = new Vector3();
+  private inertiaOut: Vector3 = new Vector3();
   private inertiaReady: boolean = false;
-  private inertiaSegPrev: THREE.Vector3 = new THREE.Vector3();
-  private inertiaSegCurr: THREE.Vector3 = new THREE.Vector3();
-  private inertiaSegQuat: THREE.Quaternion = new THREE.Quaternion();
-  private inertiaLocalMat: THREE.Matrix4 = new THREE.Matrix4();
-  private inertiaWorldMat: THREE.Matrix4 = new THREE.Matrix4();
+  private inertiaSegPrev: Vector3 = new Vector3();
+  private inertiaSegCurr: Vector3 = new Vector3();
+  private inertiaSegQuat: Quaternion = new Quaternion();
+  private inertiaLocalMat: Matrix4 = new Matrix4();
+  private inertiaWorldMat: Matrix4 = new Matrix4();
   private static readonly _mergeOrder: SWMGKeyInfo[] = [];
-  private static readonly _aimOffScratch = new THREE.Vector3();
-  private static readonly _aimQuatScratch = new THREE.Quaternion();
+  private static readonly _aimOffScratch = new Vector3();
+  private static readonly _aimQuatScratch = new Quaternion();
 
   cameraName: string = '';
   trackName: string = '';
@@ -203,12 +204,12 @@ export class MiniGamePlayer extends GameObject {
    * Model world position at start of update — DoObstacleHitCheck segment start
    * (follower GetPreviousPosition → GetPosition).
    */
-  hitModelSegFrom: THREE.Vector3 = new THREE.Vector3();
+  hitModelSegFrom: Vector3 = new Vector3();
   private hitModelSegReady: boolean = false;
-  private static _tmpHitBump = new THREE.Vector3();
-  private static _tmpHitModel = new THREE.Vector3();
+  private static _tmpHitBump = new Vector3();
+  private static _tmpHitModel = new Vector3();
   /** World pose for sphere / audio — container.position holds swoop tunnel offset. */
-  private static _worldPos = new THREE.Vector3();
+  private static _worldPos = new Vector3();
   /**
    * OnAnimKeyEvent — bound playEvent listeners on track + models.
    * Detached in disposeFollower.
@@ -261,7 +262,7 @@ export class MiniGamePlayer extends GameObject {
     };
     this.tunnelInfinite = { x: 0, y: 0, z: 0 };
     this.origin = { x: 0, y: 0, z: 0 };
-    this.playerOffset = new THREE.Vector3(0, 0, 0);
+    this.playerOffset = new Vector3(0, 0, 0);
 
     this.setTrack(this.track);
 
@@ -381,7 +382,7 @@ export class MiniGamePlayer extends GameObject {
    * Target_Offset aim point — model world position + local offset rotated
    * by model world orientation (BehaviorTrack / FireGunCallback).
    */
-  getTargetAimPoint(out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  getTargetAimPoint(out: Vector3 = new Vector3()): Vector3 {
     const model =
       this.models?.[0] ||
       (this.container as THREE.Object3D) ||
@@ -983,8 +984,8 @@ export class MiniGamePlayer extends GameObject {
         if(typeof t !== 'number' || !(t > t0 && t <= t1)){ continue; }
         const key: SWMGKeyInfo = {
           time: t,
-          position: new THREE.Vector3(),
-          orientation: new THREE.Quaternion(),
+          position: new Vector3(),
+          orientation: new Quaternion(),
           hasPosition: true,
           hasOrientation: false,
         };
@@ -1001,8 +1002,8 @@ export class MiniGamePlayer extends GameObject {
         if(posFrames?.some((f) => f?.time === t)){ continue; }
         const key: SWMGKeyInfo = {
           time: t,
-          position: new THREE.Vector3(),
-          orientation: new THREE.Quaternion(),
+          position: new Vector3(),
+          orientation: new Quaternion(),
           hasPosition: false,
           hasOrientation: true,
         };
@@ -1121,9 +1122,9 @@ export class MiniGamePlayer extends GameObject {
     posFrames: IOdysseyControllerFrameGeneric[],
     oriFrames: IOdysseyControllerFrameGeneric[] | undefined,
     time: number,
-    parentWorld: THREE.Matrix4,
-    outPos: THREE.Vector3,
-    outQuat: THREE.Quaternion
+    parentWorld: Matrix4,
+    outPos: Vector3,
+    outQuat: Quaternion
   ){
     if(posFrames?.length){
       const pos = this.sampleVec3Frame(posFrames, time);
@@ -1210,12 +1211,12 @@ export class MiniGamePlayer extends GameObject {
    * return Inverse(quat) * tangential (scale 1.0).
    */
   doInertia(
-    prevPos: THREE.Vector3,
-    currPos: THREE.Vector3,
-    quat: THREE.Quaternion,
+    prevPos: Vector3,
+    currPos: Vector3,
+    quat: Quaternion,
     dt: number,
-    out: THREE.Vector3 = new THREE.Vector3()
-  ): THREE.Vector3 {
+    out: Vector3 = new Vector3()
+  ): Vector3 {
     const miniGame = getDefaultRuntimeContext().getModule()?.area?.miniGame;
     if(!miniGame || dt <= 0){
       return out.set(0, 0, 0);
@@ -1239,7 +1240,7 @@ export class MiniGamePlayer extends GameObject {
    * KeepInTunnel / TSL.
    * Type 1: clamp offset to origin±tunnel. Type 2 infinite: wrap degrees 0–360.
    */
-  keepInTunnel(offset: THREE.Vector3){
+  keepInTunnel(offset: Vector3){
     const type = getDefaultRuntimeContext().getModule()?.area?.miniGame?.type;
 
     const clampAxis = (
@@ -1289,7 +1290,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * World position of primary follower model (or container) for HitCheckPart segments.
    */
-  getHitModelWorld(out: THREE.Vector3): THREE.Vector3 {
+  getHitModelWorld(out: Vector3): Vector3 {
     const model = this.models?.[0];
     if(model){
       model.updateMatrixWorld?.(true);
@@ -1373,9 +1374,9 @@ export class MiniGamePlayer extends GameObject {
    */
   applyTurretOffsetRotation(){
     this.rotation.set(
-      THREE.MathUtils.degToRad(this.playerOffset.x),
-      THREE.MathUtils.degToRad(this.playerOffset.y),
-      THREE.MathUtils.degToRad(this.playerOffset.z)
+      MathUtils.degToRad(this.playerOffset.x),
+      MathUtils.degToRad(this.playerOffset.y),
+      MathUtils.degToRad(this.playerOffset.z)
     );
   }
 
@@ -1403,7 +1404,7 @@ export class MiniGamePlayer extends GameObject {
 
   rotate(axis = 'x', amount = 0){
     // Turret tunnels are degrees in GFF; rotation is stored in radians.
-    const toRadLimit = (deg: number) => THREE.MathUtils.degToRad(deg);
+    const toRadLimit = (deg: number) => MathUtils.degToRad(deg);
     const type = getDefaultRuntimeContext().getModule()?.area?.miniGame?.type;
     const useDeg = type === MiniGameType.TURRET;
 
@@ -1493,7 +1494,7 @@ export class MiniGamePlayer extends GameObject {
     const hitdist = this.sphere_radius;
     const hitdist_half = hitdist/2;
 
-    this.box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
+    this.box.set(new Vector3(-1, -1, -1), new Vector3(1, 1, 1));
     this.box.translate(this.position);
     this.box.translate(_axisFront);
 
@@ -1501,7 +1502,7 @@ export class MiniGamePlayer extends GameObject {
 
     //START Gravity
     GameState.raycaster.far = 10;
-    let scratchVec3 = new THREE.Vector3(0, 0, 2);
+    let scratchVec3 = new Vector3(0, 0, 2);
     let playerFeetRay = this.position.clone().add( ( scratchVec3 ) );
     GameState.raycaster.ray.origin.set(playerFeetRay.x,playerFeetRay.y,playerFeetRay.z);
     GameState.raycaster.ray.direction.set(0, 0,-1);
@@ -1518,7 +1519,7 @@ export class MiniGamePlayer extends GameObject {
       let face;
       let edge;
       let line;
-      let closestPoint = new THREE.Vector3(0, 0, 0);
+      let closestPoint = new Vector3(0, 0, 0);
       let distance;
       let plcCollision = false;
       /*for(let j = 0, jl = this.room.placeables.length; j < jl; j++){
@@ -1578,10 +1579,10 @@ export class MiniGamePlayer extends GameObject {
       if(!(plcCollision && roomCollision)){
         if(plcEdgeLines.length){
           plcEdgeLines.sort((a, b) => (a.distance > b.distance) ? -1 : 1)
-          let average = new THREE.Vector3();
+          let average = new Vector3();
           let edgeLine = undefined;
           let distanceOffset = 0;
-          let force: THREE.Vector3;
+          let force: Vector3;
           for(let i = 0, len = plcEdgeLines.length; i < len; i++){
             edgeLine = plcEdgeLines[i];
             distanceOffset = edgeLine.maxDistance - edgeLine.distance;
@@ -1663,7 +1664,7 @@ export class MiniGamePlayer extends GameObject {
     GameState.raycaster.far = Infinity;
     this.track.updateMatrixWorld();
 
-    this.box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
+    this.box.set(new Vector3(-1, -1, -1), new Vector3(1, 1, 1));
     this.box.translate(this.position);
     this.box.translate(this.forceVector);
 
@@ -1699,7 +1700,7 @@ export class MiniGamePlayer extends GameObject {
         }
       }
       
-      let scratchVec3 = new THREE.Vector3(0, 0, 2);
+      let scratchVec3 = new Vector3(0, 0, 2);
       let playerFeetRay = this.position.clone().add(scratchVec3);
       GameState.raycaster.ray.origin.set(playerFeetRay.x,playerFeetRay.y,playerFeetRay.z);
       GameState.raycaster.ray.direction.set(0, 0,-1);
@@ -2045,31 +2046,31 @@ export class MiniGamePlayer extends GameObject {
   /**
    * Previous-frame world position of the primary model (GetPreviousPosition).
    */
-  getPreviousHitModelWorld(out: THREE.Vector3): THREE.Vector3 {
+  getPreviousHitModelWorld(out: Vector3): Vector3 {
     if(this.hitModelSegReady){ return out.copy(this.hitModelSegFrom); }
     return this.getHitModelWorld(out);
   }
 
-  private static _bumpPlayerCur = new THREE.Vector3();
-  private static _bumpPlayerPrev = new THREE.Vector3();
-  private static _bumpEnemyCur = new THREE.Vector3();
-  private static _bumpEnemyPrev = new THREE.Vector3();
-  private static _bumpRelPrev = new THREE.Vector3();
-  private static _bumpRelCur = new THREE.Vector3();
-  private static _bumpNormal = new THREE.Vector3();
-  private static _bumpQuat = new THREE.Quaternion();
-  private static _bumpProj = new THREE.Vector3();
-  private static _bumpDir = new THREE.Vector3();
-  private static _bumpPush = new THREE.Vector3();
-  private static _bumpSum = new THREE.Vector3();
-  private static _bumpOffset = new THREE.Vector3();
-  private static _bumpParentQuat = new THREE.Quaternion();
+  private static _bumpPlayerCur = new Vector3();
+  private static _bumpPlayerPrev = new Vector3();
+  private static _bumpEnemyCur = new Vector3();
+  private static _bumpEnemyPrev = new Vector3();
+  private static _bumpRelPrev = new Vector3();
+  private static _bumpRelCur = new Vector3();
+  private static _bumpNormal = new Vector3();
+  private static _bumpQuat = new Quaternion();
+  private static _bumpProj = new Vector3();
+  private static _bumpDir = new Vector3();
+  private static _bumpPush = new Vector3();
+  private static _bumpSum = new Vector3();
+  private static _bumpOffset = new Vector3();
+  private static _bumpParentQuat = new Quaternion();
 
   /**
    * SphereIntersect (0x004abdd0) — closest point on segment a→b to the origin
    * is closer than r. A zero-length segment (< 1e-9) never hits.
    */
-  static sphereIntersectSegment(a: THREE.Vector3, b: THREE.Vector3, r: number): boolean {
+  static sphereIntersectSegment(a: Vector3, b: Vector3, r: number): boolean {
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const len2 = dx * dx + dy * dy + dz * dz;
     if(len2 < 1e-9){ return false; }

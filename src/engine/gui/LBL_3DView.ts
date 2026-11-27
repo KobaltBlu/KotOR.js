@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, Frustum, Matrix4, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import type { LightManager } from "@engine/managers";
 import { OdysseyModel3D, OdysseyEmitter3D, OdysseyLightingBinder } from "@engine/render/three/odyssey";
@@ -39,7 +40,7 @@ export class LBL_3DView {
   softDepthNeeded: boolean = false;
   /** @deprecated Unused — kept for older call sites; prefer depthTarget. */
   tDepth: THREE.WebGLRenderTarget | null = null;
-  clearColor: THREE.Color;
+  clearColor: Color;
   currentCamera: THREE.Camera;
   globalLight: THREE.AmbientLight;
   lightManager: LightManager = new GameState.LightManager();
@@ -53,8 +54,8 @@ export class LBL_3DView {
     creatures: THREE.Group; 
   };
   control: any;
-  frustumMat4: THREE.Matrix4;
-  viewportFrustum: THREE.Frustum;
+  frustumMat4: Matrix4;
+  viewportFrustum: Frustum;
   private _fillBound = false;
   /** Last setFillOpaque for rebinds after async chrome loads steal the map. */
   private _fillOpaque = false;
@@ -62,7 +63,7 @@ export class LBL_3DView {
    * PrioritizeLights focus (Scene.focus_position, default origin).
    * GUI gobs score / nearest light selection against the subject, not the camera.
    */
-  lightFocus = new THREE.Vector3(0, 0, 0);
+  lightFocus = new Vector3(0, 0, 0);
 
   /**
    * Emitters already matured. Async / late attaches warm on next render
@@ -71,7 +72,7 @@ export class LBL_3DView {
   private warmedEmitters = new WeakSet<OdysseyEmitter3D>();
 
   /** Scratch for AttachTranslate local-space offsets. */
-  private static readonly _tmpOffset = new THREE.Vector3();
+  private static readonly _tmpOffset = new Vector3();
 
   /** Standalone fallback only; prefer control extent via setControl. */
   constructor(width: number = 1, height: number = 1){
@@ -79,15 +80,15 @@ export class LBL_3DView {
     this.width = Math.max(1, asExtentInt(width));
     this.height = Math.max(1, asExtentInt(height));
     this.visible = false;
-    this.frustumMat4 = new THREE.Matrix4();
-    this.viewportFrustum = new THREE.Frustum();
+    this.frustumMat4 = new Matrix4();
+    this.viewportFrustum = new Frustum();
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera( GUI_3D_VIEW_FOV, this.width/this.height, 0.1, 15000 );
     this.texture = new THREE.WebGLRenderTarget( this.width, this.height, { minFilter: THREE.LinearFilter, magFilter: THREE.NearestFilter});
     this.tDepth = null;
     this.ensureDepthTarget();
-    this.clearColor = new THREE.Color(0x000000);
+    this.clearColor = new Color(0x000000);
 
     this.currentCamera = this.camera;
 
@@ -97,7 +98,7 @@ export class LBL_3DView {
     this.globalLight.position.z = 0;
     this.globalLight.intensity  = 1;
     //this.scene.add(this.globalLight);
-    this.camera.up = new THREE.Vector3( 0, 0, 1 );
+    this.camera.up = new Vector3( 0, 0, 1 );
     this.camera.updateProjectionMatrix();
 
     this.emitters = {};
@@ -392,7 +393,7 @@ export class LBL_3DView {
       });
     }
 
-    let oldClearColor = new THREE.Color()
+    let oldClearColor = new Color()
     GameState.renderer.getClearColor(oldClearColor);
     // Soft-particle depth prepass into this view's depthTarget (not the
     // full-screen GameState.depthTarget — wrong size for POINTS / tDepth UV).

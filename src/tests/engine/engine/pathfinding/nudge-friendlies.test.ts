@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 
 const mockParty: unknown[] = [];
@@ -25,7 +25,7 @@ function creature(id: number, x: number, y: number): Creature {
   const c = {
     id,
     objectType: GameObjectType.Creature,
-    position: new THREE.Vector3(x, y, 0),
+    position: new Vector3(x, y, 0),
     actionQueue: [],
     combatRound: { roundPaused: false },
     area: undefined as Area | undefined,
@@ -33,7 +33,7 @@ function creature(id: number, x: number, y: number): Creature {
     getAppearance: () => ({ creperspace: 0.4 }),
     isDead: () => false,
     isPartyMember: () => false,
-    setPosition(v: THREE.Vector3){
+    setPosition(v: Vector3){
       c.position.copy(v);
     },
   };
@@ -49,7 +49,7 @@ describe("nudgeFriendlyCreatures", () => {
     const mover = creature(1, 0, 0);
     const other = creature(9, 2, 0);
     const area = {
-      getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
       isPointWalkable: () => true,
     } as unknown as Area;
     mover.area = area;
@@ -58,8 +58,8 @@ describe("nudgeFriendlyCreatures", () => {
     const bumped = nudgeFriendlyCreatures(
       mover,
       other,
-      new THREE.Vector3(4, 0, 0),
-      new THREE.Vector3(0, 0, 0)
+      new Vector3(4, 0, 0),
+      new Vector3(0, 0, 0)
     );
 
     expect(bumped).toBe(true);
@@ -71,7 +71,7 @@ describe("nudgeFriendlyCreatures", () => {
     const mover = creature(1, 0, 0);
     const other = creature(9, 2, 0);
     const area = {
-      getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
       isPointWalkable: () => false,
     } as unknown as Area;
     mover.area = area;
@@ -80,8 +80,8 @@ describe("nudgeFriendlyCreatures", () => {
     const bumped = nudgeFriendlyCreatures(
       mover,
       other,
-      new THREE.Vector3(4, 0, 0),
-      new THREE.Vector3(0, 0, 0)
+      new Vector3(4, 0, 0),
+      new Vector3(0, 0, 0)
     );
 
     expect(bumped).toBe(false);

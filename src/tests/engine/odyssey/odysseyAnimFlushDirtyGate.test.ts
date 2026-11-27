@@ -1,11 +1,12 @@
 import { describe, expect, test } from '@jest/globals';
 import * as THREE from 'three';
+import { Matrix4 } from "@math";
 import { OdysseyModelAnimationManager } from '@engine/odyssey/OdysseyModelAnimationManager';
 
 describe('OdysseyModelAnimationManager flushTouchedNodeMatrices', () => {
   test('does not mark skeletons dirty when no nodes were touched', () => {
     const bone = new THREE.Bone();
-    const skeleton = new THREE.Skeleton([bone], [new THREE.Matrix4()]);
+    const skeleton = new THREE.Skeleton([bone], [new Matrix4()]);
     (skeleton as any).odysseyBonesDirty = false;
 
     const skin = new THREE.SkinnedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());

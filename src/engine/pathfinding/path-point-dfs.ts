@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { GameObject } from "@engine/module/GameObject";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import { PathPointDfsTransTable } from "@engine/pathfinding/path-point-dfs-trans-table";
@@ -17,14 +17,14 @@ import { PathPointDfsTransTable } from "@engine/pathfinding/path-point-dfs-trans
 export type PathPointDfsEdgeEval = {
   /** Edge cost; < 0 = blocked (skip). */
   cost: number;
-  detour?: THREE.Vector3;
+  detour?: Vector3;
 };
 
 export type PathPointDfsResult = {
   ok: boolean;
   /** Goal node (or best near-goal) with parent chain set. */
   end?: PathPoint;
-  detours: WeakMap<PathPoint, THREE.Vector3>;
+  detours: WeakMap<PathPoint, Vector3>;
   visits: number;
   /** True when wall-clock budget expired before a full solution (return 1). */
   timedOut?: boolean;
@@ -37,7 +37,7 @@ export type PathPointDfsResult = {
 type Successor = {
   node: PathPoint;
   cost: number;
-  detour?: THREE.Vector3;
+  detour?: Vector3;
   h: number;
 };
 
@@ -68,7 +68,7 @@ export function pathPointDfsSearch(options: {
 }): PathPointDfsResult {
   const origin = options.origin;
   const destination = options.destination;
-  const detours = new WeakMap<PathPoint, THREE.Vector3>();
+  const detours = new WeakMap<PathPoint, Vector3>();
   const table = options.transTable ?? new PathPointDfsTransTable();
   const resumeTable = !!options.transTable;
 

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color } from "@math";
 import { LightManager } from "@engine/managers/LightManager";
 import { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
 
@@ -10,7 +11,7 @@ function makeFlareLight(opts: {
   light.flareRadius = 100;
   const n = opts.colorShifts ?? 1;
   for(let i = 0; i < n; i++){
-    light.flareColorShifts.push(new THREE.Color(1, 1, 1));
+    light.flareColorShifts.push(new Color(1, 1, 1));
     light.flareSizes.push(1);
     light.flarePositions.push(0);
   }

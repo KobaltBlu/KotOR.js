@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -22,9 +22,9 @@ jest.mock("@engine/pathfinding/drive-step-clear", () => ({
   probeDriveStepClear: () => ({
     clear: true,
     clearT: 1,
-    clearPoint: new THREE.Vector3(),
+    clearPoint: new Vector3(),
     code: 1,
-    normal: new THREE.Vector3(0, 0, 1),
+    normal: new Vector3(0, 0, 1),
   }),
   getDriveProbeCount: () => 0,
   resetDriveProbeCount: () => undefined,
@@ -50,7 +50,7 @@ describe("ProcessPoint formation laterals", () => {
   it("stamps offset1/2 on writeHead−2 after count≥3 via formation locals", () => {
     const ring = new PartyFollowPath();
     const leader = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       rotation: { z: 0 },
     } as unknown as Creature;
 
@@ -76,7 +76,7 @@ describe("ProcessPoint formation laterals", () => {
   it("rotates formation locals by trail bearing", () => {
     const ring = new PartyFollowPath();
     const leader = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       rotation: { z: Math.PI / 2 },
     } as unknown as Creature;
 
@@ -102,7 +102,7 @@ describe("advancePointOnPath", () => {
   it("advances toward the goal cursor by budget and clamps when within budget", () => {
     const ring = new PartyFollowPath();
     const leader = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       rotation: { z: 0 },
     } as unknown as Creature;
 
@@ -112,7 +112,7 @@ describe("advancePointOnPath", () => {
     }
     ring.recalculateFollowPoints();
 
-    const goal = new THREE.Vector3();
+    const goal = new Vector3();
     expect(ring.getFollowGoal(1, goal)).toBe(true);
     // Point cursor at the Recalc goal ring index so we walk toward it
     ring.memberCursor[1] = ring.memberGoalIndex[1];
@@ -120,7 +120,7 @@ describe("advancePointOnPath", () => {
     const from = goal.clone();
     from.x -= 2.0;
 
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     const idx = { value: 0 };
     const left = ring.advancePointOnPath(1.0, 1, from, out, idx);
 
@@ -129,7 +129,7 @@ describe("advancePointOnPath", () => {
     expect(left).toBeGreaterThanOrEqual(0);
 
     // Large budget snaps to Recalc goal
-    const snapped = new THREE.Vector3();
+    const snapped = new Vector3();
     const idx2 = { value: 0 };
     ring.advancePointOnPath(50, 1, from, snapped, idx2);
     expect(snapped.x).toBeCloseTo(goal.x, 4);

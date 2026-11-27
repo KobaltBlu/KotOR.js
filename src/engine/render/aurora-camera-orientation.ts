@@ -1,14 +1,14 @@
-import * as THREE from "three";
+import { Quaternion, Vector3 } from "@math";
 
 const DEG2RAD = 0.017453292;
 const RAD2DEG = 57.29578;
 
-const _axis = new THREE.Vector3();
-const _qYaw = new THREE.Quaternion();
-const _qPitch = new THREE.Quaternion();
-const _qRoll = new THREE.Quaternion();
-const _qTmp = new THREE.Quaternion();
-const _fwd = new THREE.Vector3();
+const _axis = new Vector3();
+const _qYaw = new Quaternion();
+const _qPitch = new Quaternion();
+const _qRoll = new Quaternion();
+const _qTmp = new Quaternion();
+const _fwd = new Vector3();
 
 /**
  * `Yaw(Vector*)` — degrees.
@@ -30,7 +30,7 @@ export function auroraPitchFromVector(x: number, y: number, z: number): number {
  * (`Yaw` / `Pitch`).
  * Identity → (0,1,0); with pitch 90 look quat, camera local −Z maps to this facing.
  */
-function auroraFacingFromQuaternion(q: THREE.Quaternion, out: THREE.Vector3): THREE.Vector3 {
+function auroraFacingFromQuaternion(q: Quaternion, out: Vector3): Vector3 {
   const { x, y, z, w } = q;
   out.set(
     2 * (y * x - z * w),
@@ -41,13 +41,13 @@ function auroraFacingFromQuaternion(q: THREE.Quaternion, out: THREE.Vector3): TH
 }
 
 /** `Yaw(Quaternion*)` — degrees. */
-export function auroraYawFromQuaternion(q: THREE.Quaternion): number {
+export function auroraYawFromQuaternion(q: Quaternion): number {
   auroraFacingFromQuaternion(q, _fwd);
   return auroraYawFromVector(_fwd.x, _fwd.y, _fwd.z);
 }
 
 /** `Pitch(Quaternion*)` — degrees. */
-export function auroraPitchFromQuaternion(q: THREE.Quaternion): number {
+export function auroraPitchFromQuaternion(q: Quaternion): number {
   auroraFacingFromQuaternion(q, _fwd);
   return auroraPitchFromVector(_fwd.x, _fwd.y, _fwd.z);
 }
@@ -56,7 +56,7 @@ export function auroraPitchFromQuaternion(q: THREE.Quaternion): number {
  * `Roll(Quaternion)` — undo yaw then pitch, then extract
  * remaining rotation about Y (degrees).
  */
-export function auroraRollFromQuaternion(q: THREE.Quaternion): number {
+export function auroraRollFromQuaternion(q: Quaternion): number {
   _qTmp.copy(q);
   const yaw = auroraYawFromQuaternion(_qTmp);
   _qYaw.setFromAxisAngle(_axis.set(0, 0, 1), -yaw * DEG2RAD);
@@ -78,8 +78,8 @@ export function auroraYawPitchRoll(
   yawDeg: number,
   pitchDeg: number,
   rollDeg: number,
-  out: THREE.Quaternion = new THREE.Quaternion()
-): THREE.Quaternion {
+  out: Quaternion = new Quaternion()
+): Quaternion {
   _qYaw.setFromAxisAngle(_axis.set(0, 0, 1), yawDeg * DEG2RAD);
   _qPitch.setFromAxisAngle(_axis.set(1, 0, 0), pitchDeg * DEG2RAD);
   _qRoll.setFromAxisAngle(_axis.set(0, 1, 0), rollDeg * DEG2RAD);
@@ -95,10 +95,10 @@ export function auroraYawPitchRoll(
  * assigned directly to a PerspectiveCamera quaternion (world Z-up).
  */
 export function placeableCameraOrientation(
-  orientation: THREE.Quaternion,
+  orientation: Quaternion,
   pitchFieldDeg: number,
-  out: THREE.Quaternion = new THREE.Quaternion()
-): THREE.Quaternion {
+  out: Quaternion = new Quaternion()
+): Quaternion {
   const yaw = auroraYawFromQuaternion(orientation);
   const pitch = auroraPitchFromQuaternion(orientation) + pitchFieldDeg;
   const roll = auroraRollFromQuaternion(orientation);
@@ -116,9 +116,9 @@ export function placeableCameraOrientation(
  * `placeableCameraOrientation(yawOnlyQuat, 90)` for horizontal dirs.
  */
 export function auroraCameraLookOrientation(
-  dir: THREE.Vector3,
-  out: THREE.Quaternion = new THREE.Quaternion()
-): THREE.Quaternion {
+  dir: Vector3,
+  out: Quaternion = new Quaternion()
+): Quaternion {
   let x = dir.x;
   let y = dir.y;
   let z = dir.z;

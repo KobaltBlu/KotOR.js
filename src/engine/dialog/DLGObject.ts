@@ -5,7 +5,7 @@ import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { DLGNode } from "@engine/dialog/DLGNode";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
-import * as THREE from "three";
+import { Box3 } from "@math";
 import { IDLGStuntActor } from "@engine/interface/dialog/IDLGStuntActor";
 import { DLGNodeType } from "@core/enums/dialog/DLGNodeType";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -436,7 +436,7 @@ export class DLGObject {
 
       if(creature.model){
         try{
-          creature.model.box = new THREE.Box3().setFromObject(creature.model);
+          creature.model.box = new Box3().setFromObject(creature.model);
         }catch(_e){ /* model may still be assembling skins */ }
       }
 

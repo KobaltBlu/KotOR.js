@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, Matrix4, Vector2, Vector3, Vector4, isVector3 } from "@math";
 import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 import type { LightManager, IOdysseyLightUniformSlot } from "@engine/managers/LightManager";
 import type { OdysseyShadowManager } from "@engine/managers/OdysseyShadowManager";
@@ -34,31 +35,31 @@ import {
  */
 export class OdysseyLightingBinder {
   /** Fallback scene light-model ambient when no LightManager is provided. */
-  static ambientColor = new THREE.Color(0, 0, 0);
+  static ambientColor = new Color(0, 0, 0);
   /** Fallback directional sun/moon ambient channel (no N·L). */
-  static sunAmbientColor = new THREE.Color(0, 0, 0);
-  static sunColor = new THREE.Color(0, 0, 0);
+  static sunAmbientColor = new Color(0, 0, 0);
+  static sunColor = new Color(0, 0, 0);
   /**
    * Fallback world-space direction toward the sun (for N·L).
    * places gidy_sun at (4000, 4500, 7000) in LoadArea.
    */
-  static sunDirection = new THREE.Vector3(4000, 4500, 7000).normalize();
+  static sunDirection = new Vector3(4000, 4500, 7000).normalize();
 
   /** Optional gameplay LightManager targeted by static setters. */
   static activeManager: LightManager | undefined;
 
-  private static _viewSunDir = new THREE.Vector3();
-  private static _tmpMatrix = new THREE.Matrix4();
-  private static _scratchWorldPos = new THREE.Vector3();
-  private static _scratchViewPos = new THREE.Vector3();
+  private static _viewSunDir = new Vector3();
+  private static _tmpMatrix = new Matrix4();
+  private static _scratchWorldPos = new Vector3();
+  private static _scratchViewPos = new Vector3();
   /** Per-frame view-space sun cache (numeric camera+sun fingerprint). */
   private static _viewSunCacheKey = 0;
-  private static _viewSunCacheDir = new THREE.Vector3();
+  private static _viewSunCacheDir = new Vector3();
   private static _bindSeen = new Set<THREE.Material>();
   /** Materials with USE_ODYSSEY_SHADOW — avoids full scene.traverse on refresh. */
   private static _shadowReceivers = new Set<THREE.ShaderMaterial>();
-  private static _shadowPackMatrices: THREE.Matrix4[] = Array.from({ length: MAX_ODYSSEY_SHADOW_MAPS }, () => new THREE.Matrix4());
-  private static _shadowPackLightWorlds: THREE.Vector3[] = Array.from({ length: MAX_ODYSSEY_SHADOW_MAPS }, () => new THREE.Vector3());
+  private static _shadowPackMatrices: Matrix4[] = Array.from({ length: MAX_ODYSSEY_SHADOW_MAPS }, () => new Matrix4());
+  private static _shadowPackLightWorlds: Vector3[] = Array.from({ length: MAX_ODYSSEY_SHADOW_MAPS }, () => new Vector3());
   private static _shadowPackStrengths: number[] = new Array(MAX_ODYSSEY_SHADOW_MAPS).fill(0);
   private static _shadowPackInfluences: number[] = new Array(MAX_ODYSSEY_SHADOW_MAPS).fill(0);
   private static _shadowPackActives: number[] = new Array(MAX_ODYSSEY_SHADOW_MAPS).fill(0);
@@ -72,7 +73,7 @@ export class OdysseyLightingBinder {
     this.activeManager = manager;
   }
 
-  static setAreaAmbient(color: THREE.Color | number, g?: number, b?: number, manager?: LightManager){
+  static setAreaAmbient(color: Color | number, g?: number, b?: number, manager?: LightManager){
     const target = manager ?? this.activeManager;
     if(target){
       target.setAreaAmbient(color as any, g, b);
@@ -84,7 +85,7 @@ export class OdysseyLightingBinder {
     }
   }
 
-  static setAreaSunAmbient(color: THREE.Color | number, g?: number, b?: number, manager?: LightManager){
+  static setAreaSunAmbient(color: Color | number, g?: number, b?: number, manager?: LightManager){
     const target = manager ?? this.activeManager;
     if(target){
       target.setAreaSunAmbient(color as any, g, b);
@@ -96,7 +97,7 @@ export class OdysseyLightingBinder {
     }
   }
 
-  static setAreaSun(color: THREE.Color | number, g?: number, b?: number, manager?: LightManager){
+  static setAreaSun(color: Color | number, g?: number, b?: number, manager?: LightManager){
     const target = manager ?? this.activeManager;
     if(target){
       target.setAreaSun(color as any, g, b);
@@ -140,8 +141,8 @@ export class OdysseyLightingBinder {
 
   private static resolveViewSunDir(
     camera: THREE.Camera | undefined,
-    sunDir: THREE.Vector3
-  ): THREE.Vector3 {
+    sunDir: Vector3
+  ): Vector3 {
     // Kept for envmap / legacy callers; lighting uploads use world sun.
     if(!camera){
       return sunDir;
@@ -165,7 +166,7 @@ export class OdysseyLightingBinder {
   private static areaFingerprint(
     lightManager: LightManager | undefined,
     _camera: THREE.Camera | undefined
-  ): { ambientHex: number; sunAmbientHex: number; sunHex: number; headKey: number; viewFp: number; viewSun: THREE.Vector3; areaFp: number; sunDirFp: number } {
+  ): { ambientHex: number; sunAmbientHex: number; sunHex: number; headKey: number; viewFp: number; viewSun: Vector3; areaFp: number; sunDirFp: number } {
     const ambient = lightManager?.ambientColor ?? this.ambientColor;
     const sunAmbient = lightManager?.sunAmbientColor ?? this.sunAmbientColor;
     const sun = lightManager?.sunColor ?? this.sunColor;
@@ -197,8 +198,8 @@ export class OdysseyLightingBinder {
    * Copy world-space light slots into material arrays (no view transform).
    */
   private static copyLightArrays(
-    posArr: THREE.Vector4[],
-    colArr: THREE.Vector4[],
+    posArr: Vector4[],
+    colArr: Vector4[],
     lightSet: IOdysseyLightUniformSlot,
     _camera?: THREE.Camera
   ){
@@ -293,8 +294,8 @@ export class OdysseyLightingBinder {
     // Three.UniformsUtils.clone reuses Vector4 element identity across every
     // material cloned from ShaderLib.odyssey — so lightmap clears and lit binds
     // would clobber each other through aliased slots. Always own unique arrays.
-    let posArr = material.uniforms.odysseyLightPos.value as THREE.Vector4[];
-    let colArr = material.uniforms.odysseyLightColor.value as THREE.Vector4[];
+    let posArr = material.uniforms.odysseyLightPos.value as Vector4[];
+    let colArr = material.uniforms.odysseyLightColor.value as Vector4[];
     const needsOwnedPos = !Array.isArray(posArr) || posArr.length !== MAX_ODYSSEY_LIGHTS ||
       !material.userData.odysseyLightPosOwned;
     const needsOwnedCol = !Array.isArray(colArr) || colArr.length !== MAX_ODYSSEY_LIGHTS ||
@@ -356,7 +357,7 @@ export class OdysseyLightingBinder {
     const sun = lightManager?.sunColor ?? this.sunColor;
     const sunDir = lightManager?.sunDirection ?? this.sunDirection;
     const headEnabled = !!lightManager?.headLightEnabled;
-    const zero = new THREE.Color(0, 0, 0);
+    const zero = new Color(0, 0, 0);
     const isLm = setId === 'lightmap';
     OdysseyUniformBuffers.packLighting(OdysseyUniformBuffers.getLightingUbo(setId), {
       ambient: isLm ? zero : ambient,
@@ -376,7 +377,7 @@ export class OdysseyLightingBinder {
     material: THREE.ShaderMaterial,
     camera?: THREE.Camera,
     lightManager?: LightManager,
-    precomputedViewSun?: THREE.Vector3
+    precomputedViewSun?: Vector3
   ){
     const ambient = lightManager?.ambientColor ?? this.ambientColor;
     const sunAmbient = lightManager?.sunAmbientColor ?? this.sunAmbientColor;
@@ -405,10 +406,10 @@ export class OdysseyLightingBinder {
       material.uniforms.odysseyHeadLightEnabled = { value: 0 };
     }
     if(!material.uniforms.odysseyHeadLightAmbient){
-      material.uniforms.odysseyHeadLightAmbient = { value: new THREE.Color() };
+      material.uniforms.odysseyHeadLightAmbient = { value: new Color() };
     }
     if(!material.uniforms.odysseyHeadLightDiffuse){
-      material.uniforms.odysseyHeadLightDiffuse = { value: new THREE.Color() };
+      material.uniforms.odysseyHeadLightDiffuse = { value: new Color() };
     }
     const enabled = !!lightManager?.headLightEnabled;
     material.uniforms.odysseyHeadLightEnabled.value = enabled ? 1 : 0;
@@ -633,15 +634,15 @@ export class OdysseyLightingBinder {
         material.uniforms.odysseyShadowMinVertexColor.value = d.minVertexColor;
       }
 
-      const mapSize = material.uniforms.odysseyShadowMapSize.value as THREE.Vector2;
+      const mapSize = material.uniforms.odysseyShadowMapSize.value as Vector2;
       if(manager?.mapResolution){
         mapSize.set(manager.mapResolution, manager.mapResolution);
       }
 
-      const matrices = material.uniforms.odysseyShadowMatrix.value as THREE.Matrix4[];
+      const matrices = material.uniforms.odysseyShadowMatrix.value as Matrix4[];
       const strengths = material.uniforms.odysseyShadowStrength.value as number[];
       const influences = material.uniforms.odysseyShadowInfluenceRadius.value as number[];
-      const lightWorlds = material.uniforms.odysseyShadowLightWorld.value as THREE.Vector3[];
+      const lightWorlds = material.uniforms.odysseyShadowLightWorld.value as Vector3[];
       const actives = material.uniforms.odysseyShadowActive.value as number[];
       const distantFactors = material.uniforms.odysseyShadowDistantFactor.value as number[];
 
@@ -858,7 +859,7 @@ export class OdysseyLightingBinder {
     lightManager: LightManager,
     model: OdysseyModel3D,
     camera?: THREE.Camera,
-    focus?: THREE.Vector3,
+    focus?: Vector3,
     lightPath: 'room' | 'gob' = 'room'
   ){
     const focusPos = focus ?? model.getWorldPosition(this._scratchWorldPos);
@@ -955,7 +956,7 @@ export class OdysseyLightingBinder {
   static bindArea(
     lightManager: LightManager,
     rooms: Array<{ isVisible(): boolean; model?: unknown }>,
-    dynamics: Array<{ model?: unknown; position?: THREE.Vector3 }>,
+    dynamics: Array<{ model?: unknown; position?: Vector3 }>,
     camera?: THREE.Camera
   ){
     for(let i = 0; i < rooms.length; i++){
@@ -974,7 +975,7 @@ export class OdysseyLightingBinder {
       // Using exclusive_dynamic here left placeables flat; baking type-2 made them
       // over-bright vs the animating nearest path.
       if(model.userData.odysseyRuntimeLightmap || model.userData.odysseyPlaceableLightmap){
-        const pos = (obj as any).position instanceof THREE.Vector3
+        const pos = isVector3((obj as any).position)
           ? (obj as any).position
           : model.getWorldPosition(this._scratchWorldPos);
         const nearestFp = lightManager.fingerprintNearestLights(pos);
@@ -999,7 +1000,7 @@ export class OdysseyLightingBinder {
         this.bindModelShadowUniforms(model);
         continue;
       }
-      const pos = (obj as any).position instanceof THREE.Vector3
+      const pos = isVector3((obj as any).position)
         ? (obj as any).position
         : model.getWorldPosition(this._scratchWorldPos);
       const nearestFp = lightManager.fingerprintNearestLights(pos);

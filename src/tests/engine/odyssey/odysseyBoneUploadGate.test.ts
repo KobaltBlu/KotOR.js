@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import * as THREE from 'three';
+import { Matrix4 } from "@math";
 import {
   fingerprintBoneMatrices,
   installOdysseySkeletonUpdate,
@@ -24,7 +25,7 @@ describe('boneMatrices fingerprint / upload gate', () => {
     const bone = new THREE.Bone();
     bone.position.set(0, 1, 0);
     bone.updateMatrixWorld(true);
-    const inv = new THREE.Matrix4().copy(bone.matrixWorld).invert();
+    const inv = new Matrix4().copy(bone.matrixWorld).invert();
     const skeleton = new THREE.Skeleton([bone], [inv]);
     const geo = new THREE.BoxGeometry(1, 1, 1);
     const n = geo.getAttribute('position').count;

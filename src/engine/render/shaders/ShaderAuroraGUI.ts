@@ -1,5 +1,6 @@
 import { Shader } from "@engine/render/shaders/Shader";
 import * as THREE from "three";
+import { Color, Vector4 } from "@math";
 import { ODYSSEY_UV_CHANNEL_DEFINES } from "@engine/render/shaders/chunks/OdysseyUvChannels";
 
 /**
@@ -262,8 +263,8 @@ export class ShaderAuroraGUI extends Shader {
       {
         alphaTest: { value: 1 },
         map: { value: null },
-        bounds: { value: new THREE.Vector4(0, 0, 0, 0) },
-        scissorBounds: { value: new THREE.Vector4(0, 0, 0, 0) },
+        bounds: { value: new Vector4(0, 0, 0, 0) },
+        scissorBounds: { value: new Vector4(0, 0, 0, 0) },
         edgeMap: { value: null },
         cornerMap: { value: null },
         fillMap: { value: null },
@@ -278,8 +279,8 @@ export class ShaderAuroraGUI extends Shader {
         hasHighlightFillMap: { value: 0 },
         hovered: { value: 0 },
         hoverMode: { value: 0 },
-        highlightDiffuse: { value: new THREE.Color(1, 1, 0) },
-        fillDiffuse: { value: new THREE.Color(1, 1, 1) },
+        highlightDiffuse: { value: new Color(1, 1, 0) },
+        fillDiffuse: { value: new Color(1, 1, 1) },
         edgeOpacity: { value: 1 },
         fillOpacity: { value: 1 },
         enableFrame: { value: 1 },

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Quaternion, Vector3 } from "@math";
 import type { WindManager } from "@engine/managers/WindManager";
 import type { OdysseyModelNodeDangly } from "@engine/odyssey/OdysseyModelNodeDangly";
 import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
@@ -19,19 +20,19 @@ export interface DanglySimState {
   displacement: Float32Array;
   tightness: Float32Array;
   period: Float32Array;
-  lastWorldPos: THREE.Vector3;
-  lastWorldQuat: THREE.Quaternion;
+  lastWorldPos: Vector3;
+  lastWorldQuat: Quaternion;
   initialized: boolean;
 }
 
-const _worldPos = new THREE.Vector3();
-const _worldQuat = new THREE.Quaternion();
-const _worldWind = new THREE.Vector3();
-const _localWind = new THREE.Vector3();
-const _invQuat = new THREE.Quaternion();
-const _deltaQuat = new THREE.Quaternion();
-const _scratch = new THREE.Vector3();
-const _parentDelta = new THREE.Vector3();
+const _worldPos = new Vector3();
+const _worldQuat = new Quaternion();
+const _worldWind = new Vector3();
+const _localWind = new Vector3();
+const _invQuat = new Quaternion();
+const _deltaQuat = new Quaternion();
+const _scratch = new Vector3();
+const _parentDelta = new Vector3();
 
 function clampToRest(rest: number, value: number, limit: number): number {
   if (value > rest + limit) return rest + limit;
@@ -100,8 +101,8 @@ function initSimFromGeometry(
       displacement: new Float32Array(total),
       tightness: new Float32Array(total),
       period: new Float32Array(total),
-      lastWorldPos: new THREE.Vector3(),
-      lastWorldQuat: new THREE.Quaternion(),
+      lastWorldPos: new Vector3(),
+      lastWorldQuat: new Quaternion(),
       initialized: false,
     } as DanglySimState);
 

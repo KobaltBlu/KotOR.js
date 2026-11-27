@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { isStaticWalkClearOnAreaMesh } from "@engine/pathfinding/static-walk-blockers-mesh";
 import { createWalkHitInfo, WalkHitKind } from "@engine/pathfinding/walk-hit-info";
 import type { Area } from "@engine/module/Area";
@@ -16,8 +16,8 @@ function projectOntoTangent(
   desiredY: number,
   normalX: number,
   normalY: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   const nLen = Math.hypot(normalX, normalY);
   if(nLen < 1e-8){
     return out.set(desiredX, desiredY, 0);
@@ -39,14 +39,14 @@ function projectOntoTangent(
  */
 function makeFlatNonwalkSkirt(): {
   face: OdysseyFace3;
-  edgeA: THREE.Vector3;
-  edgeB: THREE.Vector3;
-  geometricOutward: THREE.Vector3;
+  edgeA: Vector3;
+  edgeB: Vector3;
+  geometricOutward: Vector3;
 } {
   const vertices = [
-    new THREE.Vector3(0, 0, 1.39),
-    new THREE.Vector3(5, 0, 1.39),
-    new THREE.Vector3(2.5, -0.5, 1.39),
+    new Vector3(0, 0, 1.39),
+    new Vector3(5, 0, 1.39),
+    new Vector3(2.5, -0.5, 1.39),
   ];
   const surfacemat = { walk: false, walkCheck: true, label: "Nonwalk" };
   const face = {
@@ -59,13 +59,13 @@ function makeFlatNonwalkSkirt(): {
     materialIndex: 7,
     walkIndex: 7,
     // Live m36aa Nonwalk skirt: z≈1 with tiny baked XY
-    normal: new THREE.Vector3(-0.00079, 0.0004, 1),
-    pointInFace2d(pt: THREE.Vector3){
+    normal: new Vector3(-0.00079, 0.0004, 1),
+    pointInFace2d(pt: Vector3){
       const wm = (this as OdysseyFace3).walkmesh!;
       const v1 = wm.vertices[this.a];
       const v2 = wm.vertices[this.b];
       const v3 = wm.vertices[this.c];
-      const sign = (p1: THREE.Vector3, p2: THREE.Vector3, p3: THREE.Vector3) =>
+      const sign = (p1: Vector3, p2: Vector3, p3: Vector3) =>
         (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y);
       const d1 = sign(pt, v1, v2);
       const d2 = sign(pt, v2, v3);
@@ -85,7 +85,7 @@ function makeFlatNonwalkSkirt(): {
     face,
     edgeA: vertices[0],
     edgeB: vertices[1],
-    geometricOutward: new THREE.Vector3(0, 1, 0),
+    geometricOutward: new Vector3(0, 1, 0),
   };
 }
 
@@ -97,8 +97,8 @@ describe("area mesh Nonwalk skirt soft-start", () => {
   it("hard corridor blocks when start capsule already grazes the skirt edge", () => {
     const { face } = makeFlatNonwalkSkirt();
     const area = { placeables: [] } as unknown as Area;
-    const from = new THREE.Vector3(2.5, grazeY, 1.4);
-    const to = new THREE.Vector3(2.5, grazeY + 0.1, 1.4);
+    const from = new Vector3(2.5, grazeY, 1.4);
+    const to = new Vector3(2.5, grazeY + 0.1, 1.4);
     const hard = isStaticWalkClearOnAreaMesh(area, from, to, {
       personalSpace: radius,
       candidateFaces: [face],
@@ -110,8 +110,8 @@ describe("area mesh Nonwalk skirt soft-start", () => {
   it("softClearStartOverlap allows a short outward escape step", () => {
     const { face } = makeFlatNonwalkSkirt();
     const area = { placeables: [] } as unknown as Area;
-    const from = new THREE.Vector3(2.5, grazeY, 1.4);
-    const to = new THREE.Vector3(2.5, grazeY + 0.1, 1.4);
+    const from = new Vector3(2.5, grazeY, 1.4);
+    const to = new Vector3(2.5, grazeY + 0.1, 1.4);
     const soft = isStaticWalkClearOnAreaMesh(area, from, to, {
       personalSpace: radius,
       candidateFaces: [face],
@@ -123,9 +123,9 @@ describe("area mesh Nonwalk skirt soft-start", () => {
   it("softClearStartOverlap still blocks a dest that stays overlapping the edge", () => {
     const { face } = makeFlatNonwalkSkirt();
     const area = { placeables: [] } as unknown as Area;
-    const from = new THREE.Vector3(2.5, grazeY, 1.4);
+    const from = new Vector3(2.5, grazeY, 1.4);
     // Pure tangent — dest circle still intersects the skirt edge
-    const to = new THREE.Vector3(2.5 + 0.2, grazeY, 1.4);
+    const to = new Vector3(2.5 + 0.2, grazeY, 1.4);
     const soft = isStaticWalkClearOnAreaMesh(area, from, to, {
       personalSpace: radius,
       candidateFaces: [face],
@@ -139,8 +139,8 @@ describe("area mesh near-Z Nonwalk Edge normals", () => {
   it("derives outward XY Edge normal instead of copying near-Z face normal", () => {
     const { face, geometricOutward } = makeFlatNonwalkSkirt();
     const area = { placeables: [] } as unknown as Area;
-    const from = new THREE.Vector3(2.5, 0.5, 1.4);
-    const to = new THREE.Vector3(2.5, 0.1, 1.4);
+    const from = new Vector3(2.5, 0.5, 1.4);
+    const to = new Vector3(2.5, 0.1, 1.4);
     const hit = createWalkHitInfo();
     const result = isStaticWalkClearOnAreaMesh(area, from, to, {
       personalSpace: 0.36,
@@ -161,8 +161,8 @@ describe("area mesh near-Z Nonwalk Edge normals", () => {
   it("angled desired against derived Edge normal keeps along-edge slide", () => {
     const { face } = makeFlatNonwalkSkirt();
     const area = { placeables: [] } as unknown as Area;
-    const from = new THREE.Vector3(2.5, 0.5, 1.4);
-    const to = new THREE.Vector3(2.5 - 0.15, 0.1, 1.4);
+    const from = new Vector3(2.5, 0.5, 1.4);
+    const to = new Vector3(2.5 - 0.15, 0.1, 1.4);
     const hit = createWalkHitInfo();
     const result = isStaticWalkClearOnAreaMesh(area, from, to, {
       personalSpace: 0.36,
@@ -173,8 +173,8 @@ describe("area mesh near-Z Nonwalk Edge normals", () => {
     expect(result.clear).toBe(false);
     expect(hit.kind).toBe(WalkHitKind.Edge);
 
-    const desired = new THREE.Vector3(to.x - from.x, to.y - from.y, 0);
-    const slide = new THREE.Vector3();
+    const desired = new Vector3(to.x - from.x, to.y - from.y, 0);
+    const slide = new Vector3();
     projectOntoTangent(desired.x, desired.y, hit.normal.x, hit.normal.y, slide);
     expect(Math.hypot(slide.x, slide.y)).toBeGreaterThan(0.1);
     expect(Math.abs(slide.x)).toBeGreaterThan(0.1);

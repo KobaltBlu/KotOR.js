@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import { IOdysseyModelAABBNode } from "@engine/interface/odyssey/IOdysseyModelAABBNode";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
@@ -78,9 +78,9 @@ export class OdysseyModelNodeAABB extends OdysseyModelNodeMesh {
 
     let aabb: IOdysseyModelAABBNode = {
       type: 'AABB',
-      box: new THREE.Box3(
-        new THREE.Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle()),
-        new THREE.Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle())
+      box: new Box3(
+        new Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle()),
+        new Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle())
       ),
       leftNodeOffset: this.odysseyModel.mdlReader.readInt32(),
       rightNodeOffset: this.odysseyModel.mdlReader.readInt32(),

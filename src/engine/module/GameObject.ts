@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box3, Color, Euler, Line3, Quaternion, Sphere, Triangle, Vector2, Vector3, isVector3 } from "@math";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
 import type { Action } from "@engine/actions/Action";
 import { ActionQueue } from "@engine/actions/ActionQueue";
@@ -125,7 +126,7 @@ export class GameObject {
   }
 
   facingSpeed: number = TURN_SPEED_SLOW;
-  helperColor: THREE.Color = new THREE.Color(0xFFFFFF);
+  helperColor: Color = new Color(0xFFFFFF);
 
   combatOrder: number;
   combatRoundTimer: number;
@@ -151,18 +152,18 @@ export class GameObject {
    * residual ExternalForce impulse). Not a second locomotion solver — policies
    * resolve then MovementCommitter commits. Prefer policy-local vectors when adding paths.
    */
-  forceVector: THREE.Vector3 = new THREE.Vector3();
-  position: THREE.Vector3 = new THREE.Vector3();
-  lastPosition: THREE.Vector3 = new THREE.Vector3();
-  rotation: THREE.Euler = new THREE.Euler();
-  quaternion: THREE.Quaternion = new THREE.Quaternion();
-  _triangle: THREE.Triangle = new THREE.Triangle();
-  wm_c_point: THREE.Vector3 = new THREE.Vector3();
-  box: THREE.Box3 = new THREE.Box3();
-  sphere: THREE.Sphere = new THREE.Sphere();
-  v20: THREE.Vector2 = new THREE.Vector2();
-  v21: THREE.Vector2 = new THREE.Vector2();
-  tmpPos: THREE.Vector3 = new THREE.Vector3();
+  forceVector: Vector3 = new Vector3();
+  position: Vector3 = new Vector3();
+  lastPosition: Vector3 = new Vector3();
+  rotation: Euler = new Euler();
+  quaternion: Quaternion = new Quaternion();
+  _triangle: Triangle = new Triangle();
+  wm_c_point: Vector3 = new Vector3();
+  box: Box3 = new Box3();
+  sphere: Sphere = new Sphere();
+  v20: Vector2 = new Vector2();
+  v21: Vector2 = new Vector2();
+  tmpPos: Vector3 = new Vector3();
   /** Unused — no surround/openSpot attack slot picker. */
   openSpot: any;
 
@@ -199,7 +200,7 @@ export class GameObject {
   /** gob shadows flag — TurnOffShadows / HideShadowBlob when false. */
   shadowsEnabled = true;
   roomIds: number[] = [];
-  roomSize: THREE.Vector3;
+  roomSize: Vector3;
 
   inventory: Item[] = [];
 
@@ -341,7 +342,7 @@ export class GameObject {
    * spell_target_position — stamped by item/force casts for
    * GetSpellTargetLocation when the spell has no creature target.
    */
-  spellTargetPosition: THREE.Vector3 = new THREE.Vector3();
+  spellTargetPosition: Vector3 = new Vector3();
 
   deferEventUpdate: any;
   distanceToCamera: any;
@@ -457,17 +458,18 @@ export class GameObject {
     this.initialized = false;
 
     //this.gameObject = null;
-    this.forceVector = new THREE.Vector3();
+    this.forceVector = new Vector3();
     this.container = new OdysseyObject3D();
     this.container.userData.gameObject = this;
     this.position = this.container.position;
-    this.rotation = this.container.rotation;
-    this.quaternion = this.container.quaternion;
-    this._triangle = new THREE.Triangle();
-    // this.wm_c_point = new THREE.Vector3;
+    // The container is still a three.js Object3D; its Euler/Quaternion share our runtime layout.
+    this.rotation = this.container.rotation as unknown as Euler;
+    this.quaternion = this.container.quaternion as unknown as Quaternion;
+    this._triangle = new Triangle();
+    // this.wm_c_point = new Vector3;
 
-    this.box = new THREE.Box3();
-    this.sphere = new THREE.Sphere();
+    this.box = new Box3();
+    this.sphere = new Sphere();
     this.facing = 0;
     this.wasFacing = 0;
     this.force = 0;
@@ -475,7 +477,7 @@ export class GameObject {
     this.movementSpeed = 1;
     this.room = undefined;
     this.rooms = [];
-    this.roomSize = new THREE.Vector3();
+    this.roomSize = new Vector3();
     this.model = null;
     this.dialogAnimation = null;
     this.template = undefined;
@@ -561,8 +563,8 @@ export class GameObject {
     //Pointers
     this._inventoryPointer = 0;
 
-    this.v20 = new THREE.Vector2();
-    this.v21 = new THREE.Vector2();
+    this.v20 = new Vector2();
+    this.v21 = new Vector2();
 
   }
 
@@ -1183,7 +1185,7 @@ export class GameObject {
   static plantGroundTrap(
     area: Area,
     nTrapId: number,
-    position: THREE.Vector3 | { x: number; y: number; z: number },
+    position: Vector3 | { x: number; y: number; z: number },
     owner: GameObject
   ){
     return GameObjectTrapService.plantGroundTrap(area, nTrapId, position, owner);
@@ -1437,13 +1439,13 @@ export class GameObject {
     return this.actionService.setComputedPath(computedPath);
   }
 
-  #tmpLIOVec3 = new THREE.Vector3();
+  #tmpLIOVec3 = new Vector3();
   /**
    * Check if a line intersects the object
    * @param line
    * @returns
    */
-  checkLineIntersectsObject(line: THREE.Line3){
+  checkLineIntersectsObject(line: Line3){
     line.closestPointToPoint(this.position, true, this.#tmpLIOVec3);
     // Check if the closest point is within the radius of the point
     return this.#tmpLIOVec3.distanceTo(this.position) <= this.getHitDistance();
@@ -1539,7 +1541,7 @@ export class GameObject {
   }
 
   /** Walkable face normal in world space, or +Z when no ground face. */
-  getGroundNormalForShadowBlob(): THREE.Vector3 {
+  getGroundNormalForShadowBlob(): Vector3 {
     return this.presentationService.getGroundNormalForShadowBlob();
   }
 
@@ -1579,8 +1581,8 @@ export class GameObject {
    * Does not slide, set blockers, or fire OnBlocked.
    * Prefer this for Jump / spawn / scripted relocation.
    */
-  setPosition(x: THREE.Vector3|number = 0, y = 0, z = 0){
-    if(x instanceof THREE.Vector3){
+  setPosition(x: Vector3|number = 0, y = 0, z = 0){
+    if(isVector3(x)){
       z = x.z;
       y = x.y;
       x = x.x;
@@ -1661,7 +1663,7 @@ export class GameObject {
   getRotationFromBearing( bearing: number = undefined ){
     const theta = (typeof bearing == 'number') ? bearing : this.rotation.z;
 
-    return new THREE.Vector3(
+    return new Vector3(
       -Math.sin(theta),
       Math.cos(theta),
       0
@@ -1852,7 +1854,7 @@ export class GameObject {
    * Face a point
    * @param vPoint
    */
-  FacePoint(vPoint=new THREE.Vector3){
+  FacePoint(vPoint=new Vector3){
     return this.actionService.FacePoint(vPoint);
   }
 
@@ -2061,7 +2063,7 @@ export class GameObject {
     return this.presentationService.computeBoundingBox(force);
   }
 
-  boxContainsPoint(point: THREE.Vector3){
+  boxContainsPoint(point: Vector3){
     return point.x >= this.box.min.x && point.x <= this.box.max.x &&
       point.y >= this.box.min.y && point.y <= this.box.max.y;
   }
@@ -2258,7 +2260,7 @@ export class GameObject {
       /** visual LOS / hasVisualLos excludes source + target object ids from hits. */
       ignoreObject?: GameObject;
       /** End point override (GetIsInUseRange → nearest action point). */
-      toPosition?: THREE.Vector3;
+      toPosition?: Vector3;
       /**
        * Skip room walkmesh face tests. Use-range visual LOS / hasVisualLos is
        * static walk blockers (detailed), not a full walkable-face raycast — room meshes

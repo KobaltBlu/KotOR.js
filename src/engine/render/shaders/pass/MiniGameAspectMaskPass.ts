@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Vector2 } from "@math";
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass';
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
 import {
@@ -45,7 +46,7 @@ export class MiniGameAspectMaskPass extends Pass {
   }
 
   setResolution(width: number, height: number) {
-    (this.uniforms.uResolution.value as THREE.Vector2).set(
+    (this.uniforms.uResolution.value as Vector2).set(
       Math.max(width, 1),
       Math.max(height, 1)
     );

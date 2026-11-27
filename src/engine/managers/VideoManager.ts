@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Vector2 } from "@math";
 import { BIKObject } from "@engine/video/BIKObject";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -103,9 +104,9 @@ export class VideoManager {
         yTex: { value: null as THREE.DataTexture | null },
         uTex: { value: null as THREE.DataTexture | null },
         vTex: { value: null as THREE.DataTexture | null },
-        uYTexSize: { value: new THREE.Vector2(1, 1) },
-        uYScale: { value: new THREE.Vector2(1, 1) },
-        uUVScale: { value: new THREE.Vector2(1, 1) },
+        uYTexSize: { value: new Vector2(1, 1) },
+        uYScale: { value: new Vector2(1, 1) },
+        uUVScale: { value: new Vector2(1, 1) },
         uSharpness: { value: 0.35 },
       },
     });

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine } from "@engine/audio";
@@ -227,7 +227,7 @@ export class GameLoop {
     GameState.currentCameraPosition.applyMatrix4(GameState.currentCamera.matrixWorld);
   }
 
-  static updateShadowSystems(_delta: number, focus?: THREE.Vector3): void {
+  static updateShadowSystems(_delta: number, focus?: Vector3): void {
     if(!GameState.areShadowsEnabled()){ return; }
     GameState.odysseyShadowManager?.update(
       GameState.currentCamera ?? undefined,

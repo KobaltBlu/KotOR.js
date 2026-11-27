@@ -7,13 +7,14 @@
  */
 import { describe, expect, test, jest } from '@jest/globals';
 import * as THREE from 'three';
+import { Box3 } from "@math";
 
 function computeBoundingBoxMatrices(
   container: THREE.Object3D | undefined,
   model: THREE.Object3D | undefined,
   force: boolean,
-  box: THREE.Box3
-): THREE.Box3 {
+  box: Box3
+): Box3 {
   if(container){
     container.updateMatrixWorld(force);
   }else if(model){
@@ -36,7 +37,7 @@ describe('computeBoundingBox matrix contract', () => {
     const traverseSpy = jest.spyOn(container, 'traverse');
     const containerUpdateSpy = jest.spyOn(container, 'updateMatrixWorld');
 
-    const box = computeBoundingBoxMatrices(container, model, true, new THREE.Box3());
+    const box = computeBoundingBoxMatrices(container, model, true, new Box3());
 
     expect(containerUpdateSpy).toHaveBeenCalledTimes(1);
     expect(containerUpdateSpy).toHaveBeenCalledWith(true);

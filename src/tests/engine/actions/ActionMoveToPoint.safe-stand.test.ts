@@ -4,7 +4,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const mockPlotPath = jest.fn();
 const mockWalkUpdate = jest.fn();
@@ -103,7 +103,7 @@ describe("ActionMoveToPoint capsule-safe dest snap", () => {
     mockPlotPath.mockReturnValue({
       code: WalkPathCode.Ready,
       path: {
-        points: [{ vector: new THREE.Vector3(5, 0, 0) }],
+        points: [{ vector: new Vector3(5, 0, 0) }],
         fixWalkEdges: () => {},
         setColor: () => {},
         realtime: true,
@@ -116,7 +116,7 @@ describe("ActionMoveToPoint capsule-safe dest snap", () => {
   it("replaces an unsafe PreferWalkable dest with findOpenWalkLocation", () => {
     mockIsSafeWalkPoint.mockReturnValue(false);
     mockFindSafeLocation.mockImplementation(
-      (_area: unknown, _center: THREE.Vector3, out: THREE.Vector3) => {
+      (_area: unknown, _center: Vector3, out: Vector3) => {
         out.set(4.5, -0.5, 0);
         return true;
       }
@@ -124,10 +124,10 @@ describe("ActionMoveToPoint capsule-safe dest snap", () => {
 
     const owner = {
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       rotation: { z: 0 },
@@ -161,8 +161,8 @@ describe("ActionMoveToPoint capsule-safe dest snap", () => {
     expect(mockIsSafeWalkPoint).toHaveBeenCalled();
     expect(mockFindSafeLocation).toHaveBeenCalledWith(
       owner.area,
-      expect.any(THREE.Vector3),
-      expect.any(THREE.Vector3),
+      expect.any(Vector3),
+      expect.any(Vector3),
       expect.objectContaining({
         radius: 2,
         personalSpace: 1.0,

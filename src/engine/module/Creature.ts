@@ -1,5 +1,6 @@
 import { GFFObject } from "@core/resource/GFFObject";
 import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameObject } from "@engine/module/GameObject";
 import type { Item } from "@engine/module/Item";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
@@ -540,8 +541,8 @@ export class Creature extends GameObject {
    * Used for direct WASD / stick; ActionDrive remains the discrete server path.
    */
   playerControl: PlayerCamRelativeState;
-  groundTilt: THREE.Vector3;
-  up: THREE.Vector3;
+  groundTilt: Vector3;
+  up: Vector3;
   declare lipObject: LIPObject;
   walk: boolean;
   targetPositions: any[];
@@ -887,8 +888,8 @@ export class Creature extends GameObject {
     this.forcePushAnimPhase = -1;
 
     // this.groundFace = undefined;
-    this.groundTilt = new THREE.Vector3();
-    this.up = new THREE.Vector3(0, 0, 1);
+    this.groundTilt = new Vector3();
+    this.up = new Vector3(0, 0, 1);
 
     this.lockDialogOrientation = false;
     this.lipObject = undefined;
@@ -912,7 +913,7 @@ export class Creature extends GameObject {
         cos:          Math.cos(angle),
         sin:          Math.sin(angle),
         owner:        this,
-        targetVector: new THREE.Vector3()
+        targetVector: new Vector3()
       });
     }
 
@@ -1636,7 +1637,7 @@ export class Creature extends GameObject {
     if(this.room && this.room.collisionManager.walkmesh){
       let run = false;
       let maxDistance = 1.5
-      let position = new THREE.Vector3();
+      let position = new Vector3();
 
       const faces = this.room.collisionManager.walkmesh.walkableFaces;
       const face = faces[Math.floor(Math.random()*faces.length)];
@@ -2298,21 +2299,21 @@ export class Creature extends GameObject {
     }
   }
 
-  setFacingVector( facing = new THREE.Vector3() ){
+  setFacingVector( facing = new Vector3() ){
     this.xOrientation = facing.x;
     this.yOrientation = facing.y;
 
     if(this.model instanceof OdysseyModel3D)
-      this.model.quaternion.setFromAxisAngle(new THREE.Vector3(0,0,1), -Math.atan2(this.xOrientation, this.yOrientation));
+      this.model.quaternion.setFromAxisAngle(new Vector3(0,0,1), -Math.atan2(this.xOrientation, this.yOrientation));
   }
 
   getFacingVector(){
     if((this.model instanceof OdysseyModel3D)){
-      let facing = new THREE.Vector3(0, 1, 0);
+      let facing = new Vector3(0, 1, 0);
       facing.applyQuaternion(this.model.quaternion);
       return facing;
     }
-    return new THREE.Vector3(0, 0, 0);
+    return new Vector3(0, 0, 0);
   }
 
   getFacing(){
@@ -2360,7 +2361,7 @@ export class Creature extends GameObject {
 
   static readonly HEAD_TRACKING_H_SPEED = Math.PI * 2;
   static readonly HEAD_TRACKING_V_SPEED = Math.PI * 0.25;
-  lookAtPosition: THREE.Vector3 = new THREE.Vector3();
+  lookAtPosition: Vector3 = new Vector3();
 
   /** Unwind look compose on hturn when tracking has no valid target. */
 

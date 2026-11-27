@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, Vector3 } from "@math";
 import type { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
 
 /** Bit flags for which shadow light selection pools include this light. */
@@ -10,9 +11,9 @@ export const OdysseyShadowHelperRole = {
 
 export type OdysseyShadowHelperRoleFlags = number;
 
-const COLOR_MULTI = new THREE.Color(0xff8800);
-const COLOR_STATIC = new THREE.Color(0xff4466);
-const COLOR_DISTANT = new THREE.Color(0xffdd44);
+const COLOR_MULTI = new Color(0xff8800);
+const COLOR_STATIC = new Color(0xff4466);
+const COLOR_DISTANT = new Color(0xffdd44);
 
 const sharedOcta = new THREE.OctahedronGeometry(1, 0);
 
@@ -65,7 +66,7 @@ function makeFillMat(color: THREE.ColorRepresentation, opacity: number){
   });
 }
 
-function roleColor(roles: OdysseyShadowHelperRoleFlags, out: THREE.Color): THREE.Color {
+function roleColor(roles: OdysseyShadowHelperRoleFlags, out: Color): Color {
   const multi = !!(roles & OdysseyShadowHelperRole.Multi);
   const stat = !!(roles & OdysseyShadowHelperRole.StaticMesh);
   const distant = !!(roles & OdysseyShadowHelperRole.Distant);
@@ -104,7 +105,7 @@ export class OdysseyShadowLightHelper extends THREE.Object3D {
   private readonly radiusMat: THREE.LineBasicMaterial;
   private readonly aimMat: THREE.LineBasicMaterial;
   private readonly aimPositions: Float32Array;
-  private readonly _color = new THREE.Color();
+  private readonly _color = new Color();
   private _lastRadius = -1;
 
   constructor(light: OdysseyLight3D){
@@ -146,7 +147,7 @@ export class OdysseyShadowLightHelper extends THREE.Object3D {
    * @param roles Bitmask of {@link OdysseyShadowHelperRole}
    * @param focus World focus position the shadow projector aims at
    */
-  update(roles: OdysseyShadowHelperRoleFlags, focus: THREE.Vector3){
+  update(roles: OdysseyShadowHelperRoleFlags, focus: Vector3){
     const light = this.light;
     this.position.copy(light.worldPosition);
 

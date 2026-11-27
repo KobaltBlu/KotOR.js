@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/Creature";
@@ -34,9 +34,9 @@ export type AmmunitionTypeRow = {
 /** ResolveRangedHit fallback when impact node missing. */
 export const PROJECTILE_IMPACT_Z_OFFSET = 1.25;
 
-const _tmpOrigin = new THREE.Vector3();
-const _tmpTarget = new THREE.Vector3();
-const _tmpDir = new THREE.Vector3();
+const _tmpOrigin = new Vector3();
+const _tmpTarget = new Vector3();
+const _tmpDir = new Vector3();
 
 function pickResRef(...candidates: (string | undefined | null)[]): string {
   for(let i = 0; i < candidates.length; i++){
@@ -61,7 +61,7 @@ function pickRowResRef(row: Record<string, any> | undefined, ...keys: string[]):
 function tryModelNodeWorldPos(
   model: OdysseyModel3D | undefined,
   names: string[],
-  out: THREE.Vector3
+  out: Vector3
 ): boolean {
   if(!model?.nodes) return false;
   for(let i = 0; i < names.length; i++){
@@ -96,8 +96,8 @@ export function getAmmunitionTypeRow(weapon: Item | undefined): AmmunitionTypeRo
  */
 export function getProjectileImpactPosition(
   target: GameObject | undefined,
-  out: THREE.Vector3 = new THREE.Vector3()
-): THREE.Vector3 {
+  out: Vector3 = new Vector3()
+): Vector3 {
   if(!target){
     out.set(0, 0, 0);
     return out;
@@ -116,8 +116,8 @@ export function getProjectileImpactPosition(
 function getMuzzleHookPosition(
   creature: Creature,
   offHand: boolean,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   const hand = offHand ? creature.model?.lhand : creature.model?.rhand;
   const weapon = offHand ? creature.equipment?.LEFTHAND : creature.equipment?.RIGHTHAND;
   const weaponModel = weapon?.model as OdysseyModel3D | undefined;
@@ -145,7 +145,7 @@ function getMuzzleHookPosition(
   return out;
 }
 
-function playShotSound(resRef: string, position: THREE.Vector3, creature: Creature){
+function playShotSound(resRef: string, position: Vector3, creature: Creature){
   if(!resRef) return;
   const emitter = creature.audioEmitter;
   if(!emitter) return;
@@ -201,8 +201,8 @@ function playTravelAnimation(model: OdysseyModel3D){
 export class CombatProjectile {
   owner: Creature;
   model: OdysseyModel3D | undefined;
-  origin: THREE.Vector3 = new THREE.Vector3();
-  target: THREE.Vector3 = new THREE.Vector3();
+  origin: Vector3 = new Vector3();
+  target: Vector3 = new Vector3();
   durationMs: number = 1;
   elapsedMs: number = 0;
   completed: boolean = false;

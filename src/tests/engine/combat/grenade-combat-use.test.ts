@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 jest.mock('@core/utility/polyfills', () => ({}));
 
@@ -148,7 +148,7 @@ function makeCaster(id: number){
     id,
     objectType: GameObjectType.Creature,
     clientCombatMode: false,
-    position: new THREE.Vector3(0, 0, 0),
+    position: new Vector3(0, 0, 0),
     combatData: {},
     combatRound: undefined as CombatRound | undefined,
     actionQueue,
@@ -212,17 +212,17 @@ describe('grenade schedule → client combat mode', () => {
 describe('SpellCastInstance hand-hold release', () => {
   it('keeps mesh on hand until releaseFromHandHold then starts flight', () => {
     const owner: any = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       model: {
         handconjure: {
-          getWorldPosition: (out: THREE.Vector3) => {
+          getWorldPosition: (out: Vector3) => {
             out.set(1, 2, 3);
             return out;
           },
         },
       },
       context: { group: { effects: { add: jest.fn() } } },
-      spellTargetPosition: new THREE.Vector3(),
+      spellTargetPosition: new Vector3(),
       combatData: {},
     };
     const spell = new TalentSpell(91);
@@ -231,18 +231,18 @@ describe('SpellCastInstance hand-hold release', () => {
     instance.projectileTarget.set(10, 0, 0);
     instance.holdOnHand = true;
     instance.projectile = {
-      position: new THREE.Vector3(),
+      position: new Vector3(),
       update: jest.fn(),
       dispose: jest.fn(),
       lookAt: jest.fn(),
       quaternion: { copy: jest.fn(), setFromUnitVectors: jest.fn() },
-      up: new THREE.Vector3(0, 0, 1),
+      up: new Vector3(0, 0, 1),
     } as any;
     instance.projectileHook = owner.model.handconjure;
-    instance.projectileOrigin = new THREE.Vector3();
+    instance.projectileOrigin = new Vector3();
     instance.projectileCurve = {
-      v0: new THREE.Vector3(),
-      v2: new THREE.Vector3(10, 0, 0),
+      v0: new Vector3(),
+      v2: new Vector3(10, 0, 0),
     } as any;
 
     instance.update(0.016);

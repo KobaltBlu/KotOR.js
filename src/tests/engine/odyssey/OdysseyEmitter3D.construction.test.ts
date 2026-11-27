@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from '@jest/globals';
 import * as THREE from 'three';
+import { Vector4 } from "@math";
 import '@engine/managers/ShaderManager';
 import { OdysseyModelNodeEmitter } from '@engine/odyssey/OdysseyModelNodeEmitter';
 import { OdysseyEmitter3D } from '@engine/render/three/odyssey/OdysseyEmitter3D';
@@ -37,7 +38,7 @@ describe('OdysseyEmitter3D construction', () => {
     for (const key of Object.keys(base)) {
       expect(uniforms).toHaveProperty(key);
     }
-    expect(uniforms.textureAnimation.value).toBeInstanceOf(THREE.Vector4);
+    expect(uniforms.textureAnimation.value).toBeInstanceOf(Vector4);
     expect(uniforms.textureAnimation.value.toArray()).toEqual([4, 2, 8, 1]);
   });
 

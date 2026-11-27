@@ -4,13 +4,14 @@
  */
 import { describe, expect, test, jest, afterEach } from "@jest/globals";
 import * as THREE from "three";
+import { Box3, Raycaster, Sphere, Vector3 } from "@math";
 import { CollisionContext } from "@engine/movement/CollisionContext";
 
 jest.mock("@engine/runtime/GameState", () => {
   const THREE = require("three");
   return {
     GameState: {
-      raycaster: new THREE.Raycaster(),
+      raycaster: new Raycaster(),
       group: {},
       module: { area: {} },
     },
@@ -52,8 +53,8 @@ function makeCollisionObject(){
     model,
     container,
     position: container.position,
-    box: new THREE.Box3(),
-    sphere: new THREE.Sphere(),
+    box: new Box3(),
+    sphere: new Sphere(),
     collisionBoundsDirty: true,
     collisionMatrixDirty: true,
   };
@@ -66,7 +67,7 @@ describe("CollisionContext cached object bounds", () => {
   test("recomputes local bounds once and reuses them for matrix-only movement", () => {
     const object = makeCollisionObject();
     const manager = object.collisionContext as CollisionContext;
-    const setFromObjectSpy = jest.spyOn(THREE.Box3.prototype, "setFromObject");
+    const setFromObjectSpy = jest.spyOn(Box3.prototype, "setFromObject");
 
     manager.refreshObjectBounds(false);
     expect(setFromObjectSpy).toHaveBeenCalledTimes(1);
@@ -90,7 +91,7 @@ describe("CollisionContext cached object bounds", () => {
   test("matrix-only refresh updates root once without recomputing local bounds", () => {
     const object = makeCollisionObject();
     const manager = object.collisionContext as CollisionContext;
-    const setFromObjectSpy = jest.spyOn(THREE.Box3.prototype, "setFromObject");
+    const setFromObjectSpy = jest.spyOn(Box3.prototype, "setFromObject");
     const rootSpy = jest.spyOn(object.container, "updateMatrixWorld");
 
     manager.refreshObjectBounds(false);
@@ -111,16 +112,16 @@ describe("CollisionContext cached object bounds", () => {
   test("ignores inflated MDL header box and uses mesh AABB for picking", () => {
     const object = makeCollisionObject();
     // Aurora default header extents (~10×10×11) — must not become obj.box.
-    (object.model as any).box = new THREE.Box3(
-      new THREE.Vector3(-5, -5, -1),
-      new THREE.Vector3(5, 5, 10)
+    (object.model as any).box = new Box3(
+      new Vector3(-5, -5, -1),
+      new Vector3(5, 5, 10)
     );
     object.model.position.set(0, 0, 0);
     object.model.updateMatrix();
     object.container.updateMatrixWorld(true);
 
     const manager = object.collisionContext as CollisionContext;
-    const setFromObjectSpy = jest.spyOn(THREE.Box3.prototype, "setFromObject");
+    const setFromObjectSpy = jest.spyOn(Box3.prototype, "setFromObject");
 
     manager.refreshObjectBounds(true);
     expect(setFromObjectSpy).toHaveBeenCalled();
@@ -135,7 +136,7 @@ describe("CollisionContext cached object bounds", () => {
   test("repeated matrix-dirty updates avoid setFromObject (cutscene path)", () => {
     const object = makeCollisionObject();
     const manager = object.collisionContext as CollisionContext;
-    const setFromObjectSpy = jest.spyOn(THREE.Box3.prototype, "setFromObject");
+    const setFromObjectSpy = jest.spyOn(Box3.prototype, "setFromObject");
 
     object.collisionBoundsDirty = true;
     object.collisionMatrixDirty = true;

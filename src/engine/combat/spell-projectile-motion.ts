@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
 import { SPELL_PROJECTILE_PATH6_EXTRA_MS } from "@engine/combat/spell-projectile-time";
 
@@ -14,7 +14,7 @@ import { SPELL_PROJECTILE_PATH6_EXTRA_MS } from "@engine/combat/spell-projectile
  * @file spell-projectile-motion.ts
  */
 
-const _tmp = new THREE.Vector3();
+const _tmp = new Vector3();
 
 /**
  * Sample world position along a spell projectile path.
@@ -23,12 +23,12 @@ const _tmp = new THREE.Vector3();
  */
 export function sampleSpellProjectilePosition(
   pathType: number,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   t: number,
-  out: THREE.Vector3 = new THREE.Vector3(),
+  out: Vector3 = new Vector3(),
   opts: { totalMs?: number; spiralSign?: number } = {}
-): THREE.Vector3 {
+): Vector3 {
   const u = Math.min(1, Math.max(0, t));
   const path = pathType | 0;
   const totalMs = Math.max(1, opts.totalMs | 0);
@@ -61,13 +61,13 @@ export function sampleSpellProjectilePosition(
  * Lateral offset magnitude ~2 matches observed spiral behavior.
  */
 function sampleSpiral(
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   t: number,
   totalMs: number,
   sign: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   const hangMs = Math.min(SPELL_PROJECTILE_PATH6_EXTRA_MS, totalMs);
   const hangT = hangMs / totalMs;
   const travelT = Math.max(0.05, 1 - hangT);
@@ -116,11 +116,11 @@ function sampleSpiral(
  * Z lerps toward dest.z (flat-ground stand-in for ground probes).
  */
 function sampleGrenadeGroundBallistic(
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   t: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   // Cumulative time keys and chord fractions
   const timeKeys = [0, 0.6, 0.72, 0.82, 1.0];
   const chordKeys = [0, 0.8, 0.9, 0.95, 1.0];
@@ -147,12 +147,12 @@ function sampleGrenadeGroundBallistic(
 
 /** Path 2 ballistic — gravity-style arc (accel −9.81 in VelAndAccel). */
 function sampleBallistic(
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   t: number,
-  out: THREE.Vector3,
+  out: Vector3,
   peakScale: number
-): THREE.Vector3 {
+): Vector3 {
   out.lerpVectors(origin, dest, t);
   const dist = origin.distanceTo(dest);
   out.z += Math.sin(t * Math.PI) * Math.min(peakScale, dist * 0.2);
@@ -163,11 +163,11 @@ function sampleBallistic(
  * Path 3 high ballistic — raises mid waypoint +30 on first half.
  */
 function sampleHighBallistic(
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   t: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   if(t <= 0.5){
     const u = t * 2;
     _tmp.set(dest.x, dest.y, dest.z + 30);
@@ -183,10 +183,10 @@ function sampleHighBallistic(
 /** Build mid control point for legacy QuadraticBezier callers (broadcast helper). */
 export function spellProjectileBezierMid(
   pathType: number,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
-  out: THREE.Vector3 = new THREE.Vector3()
-): THREE.Vector3 {
+  origin: Vector3,
+  dest: Vector3,
+  out: Vector3 = new Vector3()
+): Vector3 {
   out.lerpVectors(origin, dest, 0.5);
   const path = pathType | 0;
   if(path === ProjectilePath.HIGH_BALLISTIC || path === 3){

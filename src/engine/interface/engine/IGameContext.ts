@@ -1,11 +1,12 @@
 import type * as THREE from "three";
+import type { Raycaster } from "@math";
 import type { LightManager } from "@engine/managers/LightManager";
 import type { WindManager } from "@engine/managers/WindManager";
 import type { IGameStateGroups } from "@engine/interface/engine/IGameStateGroups";
 
 export interface IGameContext {
   camera: THREE.Camera;
-  raycaster: THREE.Raycaster;
+  raycaster: Raycaster;
   lightManager: LightManager;
   deltaTime: number;
   group: IGameStateGroups;

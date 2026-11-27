@@ -1,6 +1,7 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from "three";
+import { MathUtils, Quaternion, Vector3 } from "@math";
 import {
   cameraOrientationFromYaw,
   setCameraOrientationFromYaw,
@@ -16,7 +17,7 @@ export class ForgeCamera extends ForgeGameObject {
   pitch: number = 90;
 
   /** GIT Orientation (yaw-only). Not the container display quaternion. */
-  orientation: THREE.Quaternion = cameraOrientationFromYaw(0);
+  orientation: Quaternion = cameraOrientationFromYaw(0);
 
   perspectiveCamera: THREE.PerspectiveCamera;
   cameraHelper: THREE.CameraHelper;
@@ -37,7 +38,7 @@ export class ForgeCamera extends ForgeGameObject {
    */
   applyEditorPose(): void {
     this.rotation.reorder('YZX');
-    this.rotation.x = THREE.MathUtils.degToRad(this.pitch);
+    this.rotation.x = MathUtils.degToRad(this.pitch);
     this.rotation.y = 0;
     this.rotation.z = yawFromCameraOrientation(this.orientation);
     // Object3D keeps quaternion in sync from Euler; do not setFromEuler back
@@ -57,7 +58,7 @@ export class ForgeCamera extends ForgeGameObject {
    */
   syncAuthoredFieldsFromDisplayPose(): void {
     this.rotation.reorder('YZX');
-    this.pitch = THREE.MathUtils.radToDeg(this.rotation.x);
+    this.pitch = MathUtils.radToDeg(this.rotation.x);
     setCameraOrientationFromYaw(this.orientation, this.rotation.z);
     this.applyEditorPose();
   }
@@ -111,19 +112,19 @@ export class ForgeCamera extends ForgeGameObject {
     this.fov = strt.getFieldByLabel('FieldOfView').getValue() as number;
     this.height = strt.getFieldByLabel('Height').getValue() as number;
     this.micRange = strt.getFieldByLabel('MicRange').getValue() as number;
-    this.orientation.copy(strt.getFieldByLabel('Orientation').getOrientation() as THREE.Quaternion);
+    this.orientation.copy(strt.getFieldByLabel('Orientation').getOrientation() as Quaternion);
     this.pitch = strt.getFieldByLabel('Pitch').getValue() as number;
-    this.position.copy(strt.getFieldByLabel('Position').getVector() as THREE.Vector3);
+    this.position.copy(strt.getFieldByLabel('Position').getVector() as Vector3);
     this.applyEditorPose();
   }
 
   /** Sidebar helper: facing yaw in degrees from authored Orientation. */
   getFacingYawDegrees(): number {
-    return THREE.MathUtils.radToDeg(yawFromCameraOrientation(this.orientation));
+    return MathUtils.radToDeg(yawFromCameraOrientation(this.orientation));
   }
 
   setFacingYawDegrees(degrees: number): void {
-    setCameraOrientationFromYaw(this.orientation, THREE.MathUtils.degToRad(degrees));
+    setCameraOrientationFromYaw(this.orientation, MathUtils.degToRad(degrees));
     this.applyEditorPose();
   }
 

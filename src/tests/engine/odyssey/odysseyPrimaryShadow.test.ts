@@ -20,6 +20,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 import { describe, expect, test, beforeEach } from '@jest/globals';
 import * as THREE from 'three';
+import { Color, Vector3 } from "@math";
 import {
   OdysseyShadowManager,
   SOFT_SHADOW_STICKY_HOLD_SEC,
@@ -29,13 +30,13 @@ import { ODYSSEY_DISTANT_SHADOW_RADIUS } from '@engine/render/odysseyLighting';
 
 type MockShadowLight = {
   uuid: string;
-  worldPosition: THREE.Vector3;
+  worldPosition: Vector3;
   shadowRadius: number;
   verticalDisplacement: number;
   shadowFadeFactor: number;
   illuminationScore: number;
   isAmbient: boolean;
-  color: THREE.Color;
+  color: Color;
   priority: number;
   authoredPriority: number;
   dynamicType: number;
@@ -54,12 +55,12 @@ type MockShadowLight = {
 
 function mockShadowLight(overrides: Partial<MockShadowLight> = {}): MockShadowLight {
   const radius = overrides.getRadius ? undefined : 8;
-  const color = overrides.color ?? new THREE.Color(1, 0.9, 0.7);
+  const color = overrides.color ?? new Color(1, 0.9, 0.7);
   const uuid = overrides.uuid ?? `light-${Math.random()}`;
   const registrationOrder = overrides.registrationOrder ?? 0;
   return {
     uuid,
-    worldPosition: overrides.worldPosition ?? new THREE.Vector3(1, 2, 3),
+    worldPosition: overrides.worldPosition ?? new Vector3(1, 2, 3),
     shadowRadius: overrides.shadowRadius ?? 0,
     verticalDisplacement: overrides.verticalDisplacement ?? 0,
     shadowFadeFactor: overrides.shadowFadeFactor ?? 1,
@@ -107,14 +108,14 @@ describe('OdysseyShadowManager primary shadow map', () => {
   test('selects one primary light with engine fade strength', () => {
     const light = mockShadowLight({
       uuid: 'a',
-      worldPosition: new THREE.Vector3(10, 0, 0),
+      worldPosition: new Vector3(10, 0, 0),
       shadowFadeFactor: 0.8,
     }) as any;
 
     lightManager.shadowLights = [light];
     lightManager.staticMeshShadowLights = [];
 
-    const focus = new THREE.Vector3(0, 0, 0);
+    const focus = new Vector3(0, 0, 0);
     manager.update(undefined, focus);
 
     expect(manager.activeLightCount).toBe(1);
@@ -129,13 +130,13 @@ describe('OdysseyShadowManager primary shadow map', () => {
   test('uses directional proxy for distant lights', () => {
     const light = mockShadowLight({
       uuid: 'sun',
-      worldPosition: new THREE.Vector3(100, 50, 200),
+      worldPosition: new Vector3(100, 50, 200),
       getRadius: () => ODYSSEY_DISTANT_SHADOW_RADIUS,
     }) as any;
 
     lightManager.staticMeshShadowLights = [light];
     lightManager.shadowLights = [];
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
 
     expect(manager.activeLightType).toBe('directional');
     expect(manager.getShadowCamera()).toBeTruthy();
@@ -148,25 +149,25 @@ describe('OdysseyShadowManager primary shadow map', () => {
   test('distant sun gets higher adaptive strength than equal-fade local lamp', () => {
     const lamp = mockShadowLight({
       uuid: 'lamp',
-      worldPosition: new THREE.Vector3(2, 0, 4),
+      worldPosition: new Vector3(2, 0, 4),
       shadowFadeFactor: 1,
       getRadius: () => 8,
     }) as any;
     const sun = mockShadowLight({
       uuid: 'sun',
-      worldPosition: new THREE.Vector3(100, 0, 200),
+      worldPosition: new Vector3(100, 0, 200),
       shadowFadeFactor: 1,
       getRadius: () => ODYSSEY_DISTANT_SHADOW_RADIUS,
     }) as any;
 
     lightManager.shadowLights = [lamp];
     lightManager.staticMeshShadowLights = [];
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
     const lampStrength = manager.shadowStrength;
     const lampDistant = manager.getSlotState(0)?.distantFactor ?? -1;
 
     lightManager.shadowLights = [sun];
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
     const sunStrength = manager.shadowStrength;
     const sunDistant = manager.getSlotState(0)?.distantFactor ?? -1;
 
@@ -182,12 +183,12 @@ describe('OdysseyShadowManager primary shadow map', () => {
   test('spot map coverage follows light influence up to engine focus distance', () => {
     const light = mockShadowLight({
       uuid: 'lamp',
-      worldPosition: new THREE.Vector3(0, 0, 8),
+      worldPosition: new Vector3(0, 0, 8),
       getRadius: () => 20,
     }) as any;
     lightManager.shadowLights = [light];
     lightManager.staticMeshShadowLights = [];
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
 
     const slot = manager.getSlotState(0);
     expect(slot?.influenceRadius).toBe(20);
@@ -202,7 +203,7 @@ describe('OdysseyShadowManager primary shadow map', () => {
     lightManager.staticMeshShadowLights = [staticLight];
     lightManager.shadowLights = [dynamic];
 
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
 
     expect(manager.activeLightUuid).toBe('dynamic');
   });
@@ -211,53 +212,53 @@ describe('OdysseyShadowManager primary shadow map', () => {
     lightManager.shadowLights = [mockShadowLight() as any];
 
     gameStateMock.userShadowsEnabled = false;
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
     expect(manager.activeLightCount).toBe(0);
 
     gameStateMock.userShadowsEnabled = true;
     gameStateMock.shadowAlpha = 0;
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
     expect(manager.activeLightCount).toBe(0);
   });
 
   test('frameEpoch increments when primary light state changes', () => {
     const light = mockShadowLight({
       uuid: 'stable',
-      worldPosition: new THREE.Vector3(5, 0, 0),
+      worldPosition: new Vector3(5, 0, 0),
     }) as any;
     lightManager.shadowLights = [light];
     lightManager.staticMeshShadowLights = [];
 
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
     const epochAfterFirst = manager.frameEpoch;
 
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
     expect(manager.frameEpoch).toBe(epochAfterFirst);
 
     light.worldPosition.x = 6;
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
     expect(manager.frameEpoch).toBe(epochAfterFirst + 1);
   });
 
   test('UUID-stable slots keep the same proxy when list order shuffles', () => {
     const a = mockShadowLight({
       uuid: 'a',
-      worldPosition: new THREE.Vector3(2, 0, 4),
+      worldPosition: new Vector3(2, 0, 4),
       shadowFadeFactor: 1,
     }) as any;
     const b = mockShadowLight({
       uuid: 'b',
-      worldPosition: new THREE.Vector3(-2, 0, 4),
+      worldPosition: new Vector3(-2, 0, 4),
       shadowFadeFactor: 1,
     }) as any;
     lightManager.shadowLights = [a, b];
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
 
     const spotA = (manager as any).slots.find((s: any) => s.state.uuid === 'a')?.spot;
     expect(spotA).toBeTruthy();
 
     lightManager.shadowLights = [b, a];
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
 
     const spotAAfter = (manager as any).slots.find((s: any) => s.state.uuid === 'a')?.spot;
     expect(spotAAfter).toBe(spotA);
@@ -267,12 +268,12 @@ describe('OdysseyShadowManager primary shadow map', () => {
   test('markShadowMapForRender no-ops when state is unchanged after a render', () => {
     const light = mockShadowLight({
       uuid: 'static',
-      worldPosition: new THREE.Vector3(5, 0, 0),
+      worldPosition: new Vector3(5, 0, 0),
       shadowFadeFactor: 1,
     }) as any;
     lightManager.shadowLights = [light];
     lightManager.staticMeshShadowLights = [];
-    const focus = new THREE.Vector3(0, 0, 0);
+    const focus = new Vector3(0, 0, 0);
     const renderer = { shadowMap: { needsUpdate: false } } as THREE.WebGLRenderer;
 
     manager.update(undefined, focus);
@@ -292,12 +293,12 @@ describe('OdysseyShadowManager primary shadow map', () => {
   test('markShadowMapForRender dirties again when light pose changes', () => {
     const light = mockShadowLight({
       uuid: 'moving',
-      worldPosition: new THREE.Vector3(5, 0, 0),
+      worldPosition: new Vector3(5, 0, 0),
       shadowFadeFactor: 1,
     }) as any;
     lightManager.shadowLights = [light];
     lightManager.staticMeshShadowLights = [];
-    const focus = new THREE.Vector3(0, 0, 0);
+    const focus = new Vector3(0, 0, 0);
     const renderer = { shadowMap: { needsUpdate: false } } as THREE.WebGLRenderer;
 
     manager.update(undefined, focus);
@@ -313,12 +314,12 @@ describe('OdysseyShadowManager primary shadow map', () => {
   test('nearby animated creature dirties shadow maps without light motion', () => {
     const light = mockShadowLight({
       uuid: 'lamp',
-      worldPosition: new THREE.Vector3(2, 0, 0),
+      worldPosition: new Vector3(2, 0, 0),
       shadowFadeFactor: 1,
     }) as any;
     lightManager.shadowLights = [light];
     lightManager.staticMeshShadowLights = [];
-    const focus = new THREE.Vector3(0, 0, 0);
+    const focus = new Vector3(0, 0, 0);
     const renderer = { shadowMap: { needsUpdate: false } } as THREE.WebGLRenderer;
 
     manager.update(undefined, focus);
@@ -329,7 +330,7 @@ describe('OdysseyShadowManager primary shadow map', () => {
     const { GameState } = require('@engine/runtime/GameState');
     GameState.PartyManager = {
       party: [{
-        position: new THREE.Vector3(0.5, 0, 0),
+        position: new Vector3(0.5, 0, 0),
         model: { visible: true, animateFrame: true, posedThisFrame: true },
       }],
     };
@@ -345,13 +346,13 @@ describe('OdysseyShadowManager primary shadow map', () => {
   test('consumeUniformsRefreshNeeded clears after read', () => {
     const light = mockShadowLight({
       uuid: 'u',
-      worldPosition: new THREE.Vector3(3, 0, 0),
+      worldPosition: new Vector3(3, 0, 0),
       shadowFadeFactor: 1,
     }) as any;
     lightManager.shadowLights = [light];
     lightManager.staticMeshShadowLights = [];
 
-    manager.update(undefined, new THREE.Vector3(0, 0, 0));
+    manager.update(undefined, new Vector3(0, 0, 0));
     expect(manager.consumeUniformsRefreshNeeded()).toBe(true);
     expect(manager.consumeUniformsRefreshNeeded()).toBe(false);
   });
@@ -374,7 +375,7 @@ describe('OdysseyShadowManager soft sticky + crossfade', () => {
   function softLamp(uuid: string, x: number, z: number, order = 0){
     return mockShadowLight({
       uuid,
-      worldPosition: new THREE.Vector3(x, 0, z),
+      worldPosition: new Vector3(x, 0, z),
       illuminationScore: 0.2,
       shadowFadeFactor: 0,
       registrationOrder: order,
@@ -383,7 +384,7 @@ describe('OdysseyShadowManager soft sticky + crossfade', () => {
   }
 
   test('soft sticky keeps first elevated caster until hold elapses', () => {
-    const focus = new THREE.Vector3(0, 0, 0);
+    const focus = new Vector3(0, 0, 0);
     // Almost overhead
     const ceiling = softLamp('ceiling', 0.1, 5, 0);
     // Slightly more angled but will become "best" when we move it
@@ -408,7 +409,7 @@ describe('OdysseyShadowManager soft sticky + crossfade', () => {
   });
 
   test('soft path fades in first caster on cold start', () => {
-    const focus = new THREE.Vector3(0, 0, 0);
+    const focus = new Vector3(0, 0, 0);
     const lamp = softLamp('lamp', 0, 6, 0);
     lightManager.boundLights = [lamp];
 
@@ -426,7 +427,7 @@ describe('OdysseyShadowManager soft sticky + crossfade', () => {
   });
 
   test('soft path crossfades with two maps during swap', () => {
-    const focus = new THREE.Vector3(0, 0, 0);
+    const focus = new Vector3(0, 0, 0);
     const a = softLamp('a', 0, 6, 0);
     a.shadowFadeFactor = 1;
     const b = softLamp('b', 0.05, 8, 1);
@@ -453,7 +454,7 @@ describe('OdysseyShadowManager soft sticky + crossfade', () => {
   });
 
   test('soft primary keeps elevated VIS room light when mesh is frustum-hidden', () => {
-    const focus = new THREE.Vector3(0, 0, 8);
+    const focus = new Vector3(0, 0, 8);
     const model = new THREE.Object3D();
     model.userData.visActive = true;
     model.visible = false; // draw-culled adjacent room

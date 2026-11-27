@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MathUtils, Matrix4, Vector3 } from "@math";
 
 import type { LightManager } from '@engine/managers/LightManager';
 import { LightManager as LightManagerClass } from '@engine/managers/LightManager';
@@ -40,7 +41,7 @@ export interface IOdysseyShadowSlotState {
   influenceRadius: number;
   /** 0 = local lamp, 1 = area/sun — drives adaptive PCF / strength. */
   distantFactor: number;
-  lightWorld: THREE.Vector3;
+  lightWorld: Vector3;
   active: boolean;
 }
 
@@ -105,7 +106,7 @@ export class OdysseyShadowManager {
   /** Compat: first slot strength / influence / light world. */
   shadowStrength = 0;
   influenceRadius = 0;
-  lightWorld = new THREE.Vector3();
+  lightWorld = new Vector3();
 
   mapResolution = DEFAULT_MAP_RES_SOFT;
   softShadowMaps = true;
@@ -130,13 +131,13 @@ export class OdysseyShadowManager {
   private _needsShadowMapRender = false;
   /** True when materials need a scene-wide shadow uniform refresh. */
   private _uniformsRefreshNeeded = false;
-  private _focus = new THREE.Vector3();
+  private _focus = new Vector3();
   /** Slot-0 frustum gizmo parented under LightManager context.group.shadow_lights. */
   private shadowFrustumHelper: THREE.CameraHelper | null = null;
-  private _proxyPos = new THREE.Vector3();
+  private _proxyPos = new Vector3();
   private _scratchSelected: OdysseyLight3D[] = [];
   private _scratchSoftCandidates: OdysseyLight3D[] = [];
-  private _scratchToFocus = new THREE.Vector3();
+  private _scratchToFocus = new Vector3();
   private _scratchSoftNext: OdysseyLight3D[] = [];
 
   /** Soft sticky winner UUID (desired set size 1). */
@@ -250,7 +251,7 @@ export class OdysseyShadowManager {
           strength: 0,
           influenceRadius: 0,
           distantFactor: 0,
-          lightWorld: new THREE.Vector3(),
+          lightWorld: new Vector3(),
           active: false,
         },
         lastMatrixElements: new Float32Array(16),
@@ -365,11 +366,11 @@ export class OdysseyShadowManager {
   }
 
   /** Slot 0 shadow matrix (compat). */
-  getShadowMatrix(out = new THREE.Matrix4()): THREE.Matrix4 {
+  getShadowMatrix(out = new Matrix4()): Matrix4 {
     return this.getShadowMatrixAt(0, out);
   }
 
-  getShadowMatrixAt(index: number, out = new THREE.Matrix4()): THREE.Matrix4 {
+  getShadowMatrixAt(index: number, out = new Matrix4()): Matrix4 {
     const proxy = this.getActiveProxy(index);
     if(proxy?.shadow?.matrix){
       return out.copy(proxy.shadow.matrix);
@@ -663,7 +664,7 @@ export class OdysseyShadowManager {
     this.activeLightCount = active.length;
   }
 
-  update(_camera?: THREE.Camera, focus?: THREE.Vector3, delta = 0){
+  update(_camera?: THREE.Camera, focus?: Vector3, delta = 0){
     this.activeLightCount = 0;
     this.activeLight = undefined;
     this.activeLightUuid = null;
@@ -856,7 +857,7 @@ export class OdysseyShadowManager {
         this._focus,
         coverage
       );
-      const halfAngleRad = THREE.MathUtils.degToRad(Math.min(spotParams.fovDeg * 0.5, 89));
+      const halfAngleRad = MathUtils.degToRad(Math.min(spotParams.fovDeg * 0.5, 89));
       slot.spot.angle = halfAngleRad;
       slot.spot.penumbra = this.softShadowMaps ? 0.25 : 0;
       slot.spot.distance = spotParams.far;
@@ -947,7 +948,7 @@ export class OdysseyShadowManager {
     const fz = this._focus.z;
 
     const nearAnimated = (obj: {
-      position?: THREE.Vector3;
+      position?: Vector3;
       model?: { visible?: boolean; animateFrame?: boolean; posedThisFrame?: boolean };
     } | undefined): boolean => {
       // Require an actual pose change this frame so held animateFrame poses

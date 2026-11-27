@@ -23,7 +23,7 @@ import EngineLocation from "@engine/runtime/EngineLocation";
 import { hasVisualLos } from "@engine/pathfinding/visual-los";
 import { playVisualAreaEffect } from "@engine/effects/play-visual-area-effect";
 import { SaveGame } from "@engine/save/SaveGame";
-import * as THREE from "three";
+import { Vector3, isVector3 } from "@math";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
 import { TalentSpell } from "@engine/talents/TalentSpell";
 
@@ -3907,7 +3907,7 @@ NWScriptDefK2.Actions = {
     name: 'RevealMap',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.VECTOR, NWScriptDataType.INTEGER ],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3, number]){
+    action: function(this: NWScriptInstance, args: [Vector3, number]){
       GameState.module.area.areaMap.revealPosition(args[0].x, args[0].y, args[1]);
     }
   },
@@ -6027,7 +6027,7 @@ NWScriptDefK2.Actions = {
       if(obj?.position){
         return obj.position.clone();
       }
-      return new THREE.Vector3();
+      return new Vector3();
     }
   },
   790: {
@@ -6035,7 +6035,7 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_SetFollowerPosition',
     type: NWScriptDataType.VECTOR,
     args: [ NWScriptDataType.VECTOR ],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [Vector3]){
       const player = GameState.module?.area?.miniGame?.player;
       if(!player || !args[0]){ return args[0]; }
       // Pseudo-set: write playerOffset (swoop) like SetPlayerOffset; keep tunnel clamp.
@@ -6324,14 +6324,14 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(!isCreature(args[0])){
-        return new THREE.Vector3();
+        return new Vector3();
       }
       const creature = args[0] as Creature;
       const range = Math.max(0, args[1] | 0);
       const faces = creature.room?.collisionManager?.walkmesh?.walkableFaces;
       if(faces?.length){
         // Prefer a walkable face centroid within range of the creature
-        const candidates: THREE.Vector3[] = [];
+        const candidates: Vector3[] = [];
         const origin = creature.position;
         for(let i = 0; i < faces.length; i++){
           const c = faces[i]?.centroid;
@@ -6345,12 +6345,12 @@ NWScriptDefK2.Actions = {
         const pool = candidates.length ? candidates : faces.map((f: any) => f.centroid).filter(Boolean);
         if(pool.length){
           const pick = pool[Math.floor(Math.random() * pool.length)];
-          return new THREE.Vector3(pick.x, pick.y, pick.z);
+          return new Vector3(pick.x, pick.y, pick.z);
         }
       }
       const angle = Math.random() * Math.PI * 2;
       const dist = range > 0 ? Math.random() * range : 0;
-      return new THREE.Vector3(
+      return new Vector3(
         creature.position.x + Math.cos(angle) * dist,
         creature.position.y + Math.sin(angle) * dist,
         creature.position.z
@@ -6411,7 +6411,7 @@ NWScriptDefK2.Actions = {
     name: 'HasLineOfSight',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.VECTOR, NWScriptDataType.VECTOR, NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3, THREE.Vector3, GameObject, GameObject]){
+    action: function(this: NWScriptInstance, args: [Vector3, Vector3, GameObject, GameObject]){
       const from = args[0];
       const to = args[1];
       if(!from || !to){
@@ -6422,12 +6422,12 @@ NWScriptDefK2.Actions = {
         // No area yet — treat as clear when both endpoints are valid
         return NW_TRUE;
       }
-      const fromV = from instanceof THREE.Vector3
+      const fromV = isVector3(from)
         ? from
-        : new THREE.Vector3((from as any).x, (from as any).y, (from as any).z);
-      const toV = to instanceof THREE.Vector3
+        : new Vector3((from as any).x, (from as any).y, (from as any).z);
+      const toV = isVector3(to)
         ? to
-        : new THREE.Vector3((to as any).x, (to as any).y, (to as any).z);
+        : new Vector3((to as any).x, (to as any).y, (to as any).z);
       const clear = hasVisualLos(area, fromV, toV, {
         ignoreSource: isGameObject(args[2]) ? args[2] : undefined,
         ignoreObject: isGameObject(args[3]) ? args[3] : undefined,
@@ -6488,7 +6488,7 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_PlayerApplyForce',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.VECTOR ],
-    action: function(this: NWScriptInstance, args: [THREE.Vector3]){
+    action: function(this: NWScriptInstance, args: [Vector3]){
       // TSL ExecuteCommandSWMG_PlayerApplyForce — jumpSpeed = vector.z
       const mg = GameState.module?.area?.miniGame;
       if(!mg){ return; }

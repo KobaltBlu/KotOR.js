@@ -13,6 +13,7 @@ import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 
 import * as THREE from "three";
+import { Color, Frustum, Line3, Vector3 } from "@math";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { OdysseyModel, OdysseyWalkMesh } from "@engine/odyssey";
 import { NWScript } from "@engine/nwscript/NWScript";
@@ -122,10 +123,10 @@ export class Door extends GameObject {
   bodyBag: any;
 
   trans: THREE.Object3D;
-  transitionLineMin: THREE.Vector3 = new THREE.Vector3(-2.5, 0, 0);
-  transitionLineMax: THREE.Vector3 = new THREE.Vector3(2.5, 0, 0);
-  transitionLine: THREE.Line3;
-  transitionClosestPoint: THREE.Vector3 = new THREE.Vector3();
+  transitionLineMin: Vector3 = new Vector3(-2.5, 0, 0);
+  transitionLineMax: Vector3 = new Vector3(2.5, 0, 0);
+  transitionLine: Line3;
+  transitionClosestPoint: Vector3 = new Vector3();
   transitionDistance: number = Infinity;
 
   animStateInfo: AnimStateInfo = {
@@ -226,7 +227,7 @@ export class Door extends GameObject {
     return super.computeBoundingBox(force);
   }
 
-  isOnScreen(frustum: THREE.Frustum = GameState.viewportFrustum): boolean {
+  isOnScreen(frustum: Frustum = GameState.viewportFrustum): boolean {
     this.box.getBoundingSphere(this.sphere);
     return frustum.intersectsSphere(this.sphere);
   }
@@ -766,7 +767,7 @@ export class Door extends GameObject {
       this.box.setFromObject(this.model);
 
       this.audioEmitter.setPosition(this.position.x, this.position.y, this.position.z);
-      this.boxHelper = new THREE.Box3Helper( this.box, (new THREE.Color()).setHex(0xff0000) );
+      this.boxHelper = new THREE.Box3Helper( this.box, (new Color()).setHex(0xff0000) );
       GameState.group.collision_helpers.add( this.boxHelper );
     }
 
@@ -1017,7 +1018,7 @@ export class Door extends GameObject {
       }
     }
     
-    let scratchVec3 = new THREE.Vector3(0, 0, 2);
+    let scratchVec3 = new Vector3(0, 0, 2);
     let playerFeetRay = this.position.clone().add(scratchVec3);
     GameState.raycaster.ray.origin.set(playerFeetRay.x,playerFeetRay.y,playerFeetRay.z);
     GameState.raycaster.ray.direction.set(0, 0,-1);
@@ -1042,7 +1043,7 @@ export class Door extends GameObject {
   generateTransitionLine(){
     this.transitionLineMin.set(-5, 0, 0);
     this.transitionLineMax.set(5, 0, 0)
-    this.transitionLine = new THREE.Line3(this.transitionLineMin, this.transitionLineMax);
+    this.transitionLine = new Line3(this.transitionLineMin, this.transitionLineMax);
     this.container.updateMatrix();
     this.transitionLine.applyMatrix4(this.container.matrix);
   }
@@ -1094,7 +1095,7 @@ export class Door extends GameObject {
    */
   testTransitionLineCrosses(
     object: GameObject,
-    move: THREE.Vector3 = object.forceVector,
+    move: Vector3 = object.forceVector,
     hitDistance: number = 0.4
   ){
     if(object != GameState.PartyManager.getCurrentPlayer()) return;

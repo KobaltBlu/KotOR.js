@@ -1,6 +1,7 @@
 import type { GFFStruct } from "@core/resource/GFFStruct";
 
 import * as THREE from "three";
+import { Box2, Color, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { TextureType } from "@core/enums/loaders/TextureType";
@@ -117,7 +118,7 @@ export class GUIScrollBar extends GUIControl{
           
           //Up Arrow
           this.upArrowGeometry = new THREE.PlaneGeometry( 1, 1, 1 );
-          this.upArrowMaterial = new THREE.MeshBasicMaterial( {color: new THREE.Color(0xFFFFFF), map: this.arrowTex, side: THREE.DoubleSide} );
+          this.upArrowMaterial = new THREE.MeshBasicMaterial( {color: new Color(0xFFFFFF), map: this.arrowTex, side: THREE.DoubleSide} );
           this.upArrow = new THREE.Mesh( this.upArrowGeometry, this.upArrowMaterial );
 
           this.widget.add(this.upArrow);
@@ -128,7 +129,7 @@ export class GUIScrollBar extends GUIControl{
           this.upArrow.renderOrder = this.getRenderOrder(5);
 
           this.upArrow.position.y = truncDiv(asExtentInt(this.extent.height), 2) + truncDiv(asExtentInt(this.arrowSize), 2);
-          this.upArrow.userData.worldPosition = new THREE.Vector3();
+          this.upArrow.userData.worldPosition = new Vector3();
           commitGuiTransform(this.upArrow);
 
           this.upArrowMaterial.depthTest = false;
@@ -139,9 +140,9 @@ export class GUIScrollBar extends GUIControl{
           this.upArrow.userData.updateBox = () => {
             this.upArrow.getWorldPosition(this.upArrow.userData.worldPosition);
             const half = truncDiv(asExtentInt(this.extent.width), 2);
-            this.upArrow.userData.box = new THREE.Box2(
-              new THREE.Vector2(-half, -half),
-              new THREE.Vector2(half, half)
+            this.upArrow.userData.box = new Box2(
+              new Vector2(-half, -half),
+              new Vector2(half, half)
             );
             this.upArrow.userData.box.translate(this.upArrow.userData.worldPosition);
           };
@@ -149,7 +150,7 @@ export class GUIScrollBar extends GUIControl{
 
           //Down Arrow
           this.downArrowGeometry = new THREE.PlaneGeometry( 1, 1, 1 );
-          this.downArrowMaterial = new THREE.MeshBasicMaterial( {color: new THREE.Color(0xFFFFFF), map: this.arrowTex, side: THREE.DoubleSide} );
+          this.downArrowMaterial = new THREE.MeshBasicMaterial( {color: new Color(0xFFFFFF), map: this.arrowTex, side: THREE.DoubleSide} );
           this.downArrow = new THREE.Mesh( this.downArrowGeometry, this.downArrowMaterial );
 
           this.widget.add(this.downArrow);
@@ -160,7 +161,7 @@ export class GUIScrollBar extends GUIControl{
           this.downArrow.renderOrder = this.getRenderOrder(5);
           this.downArrow.position.y = -(truncDiv(asExtentInt(this.extent.height), 2) + truncDiv(asExtentInt(this.arrowSize), 2));
           this.downArrow.rotation.z = Math.PI;
-          this.downArrow.userData.worldPosition = new THREE.Vector3();
+          this.downArrow.userData.worldPosition = new Vector3();
           commitGuiTransform(this.downArrow);
 
           this.downArrowMaterial.depthTest = false;
@@ -171,9 +172,9 @@ export class GUIScrollBar extends GUIControl{
           this.downArrow.userData.updateBox = () => {
             this.downArrow.getWorldPosition(this.downArrow.userData.worldPosition);
             const half = truncDiv(asExtentInt(this.extent.width), 2);
-            this.downArrow.userData.box = new THREE.Box2(
-              new THREE.Vector2(-half, -half),
-              new THREE.Vector2(half, half)
+            this.downArrow.userData.box = new Box2(
+              new Vector2(-half, -half),
+              new Vector2(half, half)
             );
             this.downArrow.userData.box.translate(this.downArrow.userData.worldPosition)
           };
@@ -187,7 +188,7 @@ export class GUIScrollBar extends GUIControl{
       this._thumb = this.control.getFieldByLabel('THUMB').getChildStructs()[0];
 
       this.geometry = new THREE.PlaneGeometry( 1, 1, 1 );
-      this.thumbMaterial = new THREE.MeshBasicMaterial( {color: new THREE.Color(0xFFFFFF), side: THREE.DoubleSide} );
+      this.thumbMaterial = new THREE.MeshBasicMaterial( {color: new Color(0xFFFFFF), side: THREE.DoubleSide} );
       this.thumbMaterial.depthTest = false;
       this.thumbMaterial.depthWrite = false;
       this.thumbMaterial.transparent = true;
@@ -206,12 +207,12 @@ export class GUIScrollBar extends GUIControl{
       const halfW = truncDiv(asExtentInt(this.extent.width), 2);
       const halfH = truncDiv(asExtentInt(this.extent.height), 2);
 
-      this.thumb.userData.box = new THREE.Box2(
-        new THREE.Vector2(
+      this.thumb.userData.box = new Box2(
+        new Vector2(
           asExtentInt(parentPos.x) - halfW,
           asExtentInt(parentPos.y) - halfH
         ),
-        new THREE.Vector2(
+        new Vector2(
           asExtentInt(parentPos.x) + halfW,
           asExtentInt(parentPos.y) + halfH
         )
@@ -680,7 +681,7 @@ export class GUIScrollBar extends GUIControl{
     this.widget.position.y = asExtentInt(this.anchorOffset.y);
     commitGuiTransform(this.widget);
 
-    let worldPosition = new THREE.Vector3();
+    let worldPosition = new Vector3();
     try{
       worldPosition = this.parent.widget.position.clone();
     }catch(e){
@@ -697,23 +698,23 @@ export class GUIScrollBar extends GUIControl{
     const wx = asExtentInt(worldPosition.x);
     const wy = asExtentInt(worldPosition.y);
 
-    this.box = new THREE.Box2(
-      new THREE.Vector2(ax - halfW + wx, ay - halfFullH + wy),
-      new THREE.Vector2(ax + halfW + wx, ay + halfFullH + wy)
+    this.box = new Box2(
+      new Vector2(ax - halfW + wx, ay - halfFullH + wy),
+      new Vector2(ax + halfW + wx, ay + halfFullH + wy)
     );
 
-    this.inner_box = new THREE.Box2(
-      new THREE.Vector2(ax - halfW + wx, ay - halfTrackH + wy),
-      new THREE.Vector2(ax + halfW + wx, ay + halfTrackH + wy)
+    this.inner_box = new Box2(
+      new Vector2(ax - halfW + wx, ay - halfTrackH + wy),
+      new Vector2(ax + halfW + wx, ay + halfTrackH + wy)
     );
     if(this.thumb){
       const halfThumbW = truncDiv(asExtentInt(this.thumb.scale.x), 2);
       const halfThumbH = truncDiv(asExtentInt(this.thumb.scale.y), 2);
       const px = asExtentInt(parentPos.x);
       const py = asExtentInt(parentPos.y) + asExtentInt(this.thumb.position.y);
-      this.thumb.userData.box = new THREE.Box2(
-        new THREE.Vector2(px - halfThumbW, py - halfThumbH),
-        new THREE.Vector2(px + halfThumbW, py + halfThumbH)
+      this.thumb.userData.box = new Box2(
+        new Vector2(px - halfThumbW, py - halfThumbH),
+        new Vector2(px + halfThumbW, py + halfThumbH)
       );
     }
 

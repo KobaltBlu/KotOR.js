@@ -6,7 +6,7 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import type { Area } from "@engine/module/Area";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
 
 import { isArea } from "@engine/module/guards/isArea";
@@ -65,8 +65,8 @@ export class EffectSummonCreature extends GameEffect {
     }
 
     // find safe location(area, requested, 20.0, pathfind, 0, out)
-    const requested = new THREE.Vector3(x, y, z);
-    const safe = new THREE.Vector3();
+    const requested = new Vector3(x, y, z);
+    const safe = new Vector3();
     if(findOpenWalkLocation(area, requested, safe, { radius: 20, owner })){
       x = safe.x;
       y = safe.y;
@@ -101,7 +101,7 @@ export class EffectSummonCreature extends GameEffect {
     const future = GameState.module.timeManager.getFutureTimeFromSeconds(delay);
     const event = new GameState.GameEventFactory.EventSummonCreature();
     event.summonId = creature.id;
-    event.position = new THREE.Vector3(x, y, z);
+    event.position = new Vector3(x, y, z);
     event.setCaller(isCreature(owner) ? owner : area as any);
     event.setObject(area as any);
     event.setDay(future.pauseDay);

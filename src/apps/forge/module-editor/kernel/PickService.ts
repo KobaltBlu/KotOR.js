@@ -7,6 +7,7 @@
  */
 
 import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 
 export interface ScreenRect {
@@ -94,7 +95,7 @@ export class PickService {
     }
     const width = canvas.clientWidth || 1;
     const height = canvas.clientHeight || 1;
-    const vector = new THREE.Vector3();
+    const vector = new Vector3();
     const hits: ForgeGameObject[] = [];
     for (const object of objects) {
       const container = (object as any).container as THREE.Object3D | undefined;

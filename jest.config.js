@@ -7,6 +7,8 @@ module.exports = {
     '\\.(css|scss|sass)$': '<rootDir>/src/tests/styleMock.js',
     '^@core$': '<rootDir>/src/core/index.ts',
     '^@core/(.*)$': '<rootDir>/src/core/$1',
+    '^@math$': '<rootDir>/src/math/index.ts',
+    '^@math/(.*)$': '<rootDir>/src/math/$1',
     '^@engine$': '<rootDir>/src/engine/index.ts',
     '^@engine/(.*)$': '<rootDir>/src/engine/$1',
     '^@apps/(.*)$': '<rootDir>/src/apps/$1',
@@ -41,6 +43,8 @@ module.exports = {
           paths: {
             '@core': ['./src/core/index.ts'],
             '@core/*': ['./src/core/*'],
+            '@math': ['./src/math/index.ts'],
+            '@math/*': ['./src/math/*'],
             '@engine': ['./src/engine/index.ts'],
             '@engine/*': ['./src/engine/*'],
             '@apps/*': ['./src/apps/*'],

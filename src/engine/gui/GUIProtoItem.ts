@@ -2,6 +2,7 @@ import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import * as THREE from "three";
+import { Vector3 } from "@math";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
@@ -21,11 +22,11 @@ export type ProtoRowExtent = {
 
 // build a normalized unit rect, scale to extent
 const points = [
-  new THREE.Vector3(-0.5, -0.5, 0),
-  new THREE.Vector3( 0.5, -0.5, 0),
-  new THREE.Vector3( 0.5,  0.5, 0),
-  new THREE.Vector3(-0.5,  0.5, 0),
-  new THREE.Vector3(-0.5, -0.5, 0), // close loop
+  new Vector3(-0.5, -0.5, 0),
+  new Vector3( 0.5, -0.5, 0),
+  new Vector3( 0.5,  0.5, 0),
+  new Vector3(-0.5,  0.5, 0),
+  new Vector3(-0.5, -0.5, 0), // close loop
 ];
 
 /**
@@ -185,7 +186,7 @@ export class GUIProtoItem extends GUIControl{
     let textH = 0;
     if(this.text.geometry){
       this.text.geometry.computeBoundingBox();
-      const tSize = new THREE.Vector3();
+      const tSize = new Vector3();
       this.text.geometry.boundingBox.getSize(tSize);
       textH = asExtentInt(tSize.y);
     }

@@ -5,7 +5,7 @@ import type { GUILabel, GUIButton, GUISlider, GUIControl } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/Creature";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
-import * as THREE from "three";
+import { Box3 } from "@math";
 import { OdysseyModel } from "@engine/odyssey";
 
 /**
@@ -382,7 +382,7 @@ export class MenuCharacter extends GameMenu {
       model.position.set(0, 0, 0);
       // Facing offset for charrec_light camerahook space (+ optional BTN_3DCHAR yaw)
       model.rotation.set(0, 0, -Math.PI / 2 + this.portraitYaw);
-      model.box = new THREE.Box3().setFromObject(model);
+      model.box = new Box3().setFromObject(model);
       this.char = model;
       const portraitAttachRoot = this._3dViewModel?.getRootOdysseyNode?.() || this._3dViewModel;
       portraitAttachRoot?.add(this.char);

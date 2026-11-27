@@ -1,6 +1,7 @@
 import { GameObject } from "@engine/module/GameObject";
 import { GFFObject } from "@core/resource/GFFObject";
 import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GameState } from "@engine/runtime/GameState";
@@ -113,12 +114,12 @@ export class MiniGameEnemy extends GameObject {
   mgLastEvent: string = '';
   mgLastEventModelName: string = '';
   /** Primary model world position at the start of this frame (GetPreviousPosition). */
-  prevHitModelWorld: THREE.Vector3 = new THREE.Vector3();
+  prevHitModelWorld: Vector3 = new Vector3();
   private prevHitModelReady: boolean = false;
   /** Last HP delta for SWMG_GetLastHPChange / OnDamage. */
   lastHPChange: number = 0;
   /** World pose for sphere / audio — container.position is local under modelhook. */
-  private static _worldPos = new THREE.Vector3();
+  private static _worldPos = new Vector3();
 
   constructor(template: GFFObject){
     super();
@@ -136,7 +137,7 @@ export class MiniGameEnemy extends GameObject {
     this.boostVelocity = 0;
     this.invince = 0;
 
-    this.box = new THREE.Box3();
+    this.box = new Box3();
     this.model = this.container as any;
 
     this.alive = true;
@@ -741,7 +742,7 @@ export class MiniGameEnemy extends GameObject {
   }
 
   /** World position of the primary follower model (or container). */
-  getHitModelWorld(out: THREE.Vector3): THREE.Vector3 {
+  getHitModelWorld(out: Vector3): Vector3 {
     const model = this.models?.[0];
     if(model){
       model.updateMatrixWorld?.(true);
@@ -752,7 +753,7 @@ export class MiniGameEnemy extends GameObject {
   }
 
   /** GetPreviousPosition — model world position captured at the start of update. */
-  getPreviousHitModelWorld(out: THREE.Vector3): THREE.Vector3 {
+  getPreviousHitModelWorld(out: Vector3): Vector3 {
     if(this.prevHitModelReady){ return out.copy(this.prevHitModelWorld); }
     return this.getHitModelWorld(out);
   }

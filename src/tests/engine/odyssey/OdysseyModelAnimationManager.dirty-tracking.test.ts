@@ -3,6 +3,7 @@
  */
 import { describe, expect, test, jest } from '@jest/globals';
 import * as THREE from 'three';
+import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelAnimationManager } from '@engine/odyssey/OdysseyModelAnimationManager';
 import { OdysseyModelControllerType } from '@core/enums/odyssey/OdysseyModelControllerType';
 import { AuroraAnimationFlag } from '@core/enums/animation/AuroraAnimationFlag';
@@ -49,7 +50,7 @@ function makeScaleController(value: number){
     animate: jest.fn((manager: OdysseyModelAnimationManager, _a: any, _l: any, next: any, fl: number) => {
       // Characterize current→next lerp behavior (stateful).
       manager.modelNode.scale.lerp(
-        new THREE.Vector3(next.value, next.value, next.value),
+        new Vector3(next.value, next.value, next.value),
         fl
       );
       manager.markNodeTransformDirty();
@@ -65,8 +66,8 @@ function makeAnimation(nodeName: string, controllers: Map<number, any>): Odyssey
     transition: 0,
     nodes: [{ name: nodeName, nodeNumber: 0, controllers } as any],
     events: [],
-    _position: new THREE.Vector3(),
-    _quaternion: new THREE.Quaternion(),
+    _position: new Vector3(),
+    _quaternion: new Quaternion(),
   } as OdysseyModelAnimation;
 }
 
@@ -187,8 +188,8 @@ describe('OdysseyModelAnimationManager dirty tracking', () => {
 
   test('quaternion q and -q treated equal for dirty detection', () => {
     const manager = Object.create(OdysseyModelAnimationManager.prototype) as OdysseyModelAnimationManager;
-    const a = new THREE.Quaternion(0, 0, 0, 1);
-    const b = new THREE.Quaternion(0, 0, 0, -1);
+    const a = new Quaternion(0, 0, 0, 1);
+    const b = new Quaternion(0, 0, 0, -1);
     expect((manager as any).quaternionsEqual(a, b)).toBe(true);
   });
 });
@@ -197,7 +198,7 @@ describe('AnimationTransformBinding', () => {
   test('maps bones to owning skeletons', () => {
     const bone = new THREE.Bone();
     bone.name = 'b0';
-    const skeleton = new THREE.Skeleton([bone], [new THREE.Matrix4()]);
+    const skeleton = new THREE.Skeleton([bone], [new Matrix4()]);
     const skin = new THREE.SkinnedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
     skin.skeleton = skeleton;
     const model: any = {
@@ -226,7 +227,7 @@ describe('ScaleController animate characterization', () => {
       { time: 0, value: 1 },
       { time: 1, value: 3 },
     ];
-    ctrl.animate(manager, { _position: new THREE.Vector3(), _quaternion: new THREE.Quaternion() } as any, ctrl.data[0], ctrl.data[1], 0.5);
+    ctrl.animate(manager, { _position: new Vector3(), _quaternion: new Quaternion() } as any, ctrl.data[0], ctrl.data[1], 0.5);
     // current(1) → next(3) at fl=0.5 => 2
     expect(node.scale.x).toBeCloseTo(2);
   });

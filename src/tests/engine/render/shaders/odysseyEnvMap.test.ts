@@ -1,10 +1,11 @@
 import { describe, expect, test } from '@jest/globals';
 import * as THREE from 'three';
+import { Matrix3, Matrix4, Vector3 } from "@math";
 import { ShaderOdysseyModel } from '@engine/render/shaders/ShaderOdysseyModel';
 
 /** CPU copy of three's GLSL inverseTransformDirection(dir, matrix). */
-function inverseTransformDirection(dir: THREE.Vector3, matrix: THREE.Matrix4): THREE.Vector3 {
-  return dir.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(matrix).transpose()).normalize();
+function inverseTransformDirection(dir: Vector3, matrix: Matrix4): Vector3 {
+  return dir.clone().applyMatrix3(new Matrix3().setFromMatrix4(matrix).transpose()).normalize();
 }
 
 describe('Odyssey envmap sampling', () => {
@@ -14,8 +15,8 @@ describe('Odyssey envmap sampling', () => {
     camera.rotation.set(0.4, -1.9, 0.3);
     camera.updateMatrixWorld(true);
 
-    const cameraRotation = new THREE.Matrix3().setFromMatrix4(camera.matrixWorld);
-    const eyeReflect = new THREE.Vector3(0.3, -0.5, 0.8).normalize();
+    const cameraRotation = new Matrix3().setFromMatrix4(camera.matrixWorld);
+    const eyeReflect = new Vector3(0.3, -0.5, 0.8).normalize();
 
     const retail = eyeReflect.clone().applyMatrix3(cameraRotation);
     const viaViewMatrix = inverseTransformDirection(eyeReflect, camera.matrixWorldInverse);

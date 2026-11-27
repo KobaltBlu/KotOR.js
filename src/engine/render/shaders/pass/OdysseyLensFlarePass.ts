@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, Vector2, Vector3 } from "@math";
 import { Pass } from "three/examples/jsm/postprocessing/Pass";
 import type { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
 import type { Area } from "@engine/module/Area";
@@ -64,10 +65,10 @@ export class OdysseyLensFlarePass extends Pass {
   private readonly materials: THREE.ShaderMaterial[] = [];
   private readonly meshes: THREE.Mesh[] = [];
 
-  private readonly _camPos = new THREE.Vector3();
-  private readonly _lightPos = new THREE.Vector3();
-  private readonly _viewPos = new THREE.Vector3();
-  private readonly _lightNdc = new THREE.Vector3();
+  private readonly _camPos = new Vector3();
+  private readonly _lightPos = new Vector3();
+  private readonly _viewPos = new Vector3();
+  private readonly _lightNdc = new Vector3();
 
   constructor() {
     super();
@@ -96,9 +97,9 @@ export class OdysseyLensFlarePass extends Pass {
       const material = new THREE.ShaderMaterial({
         uniforms: {
           flareMap: { value: null as THREE.Texture | null },
-          uColor: { value: new THREE.Color(1, 1, 1) },
-          uCenter: { value: new THREE.Vector2() },
-          uHalfSize: { value: new THREE.Vector2(0.05, 0.05) },
+          uColor: { value: new Color(1, 1, 1) },
+          uCenter: { value: new Vector2() },
+          uHalfSize: { value: new Vector2(0.05, 0.05) },
         },
         vertexShader: FLARE_VERT,
         fragmentShader: FLARE_FRAG,

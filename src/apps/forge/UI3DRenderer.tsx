@@ -2,6 +2,7 @@ import { SceneGraphTreeViewManager } from "@apps/forge/managers/SceneGraphTreeVi
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from 'three';
+import { Box3, Color, Frustum, Matrix4, Raycaster, Vector3, Vector4 } from "@math";
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FirstPersonControls } from 'three/examples/jsm/controls/FirstPersonControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls';
@@ -79,8 +80,8 @@ export interface UI3DRendererEventListeners {
 const dummyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 0.25), new THREE.MeshBasicMaterial({color: 0x00ff00}));
 
 interface CameraViewCache {
-  position: THREE.Vector3;
-  target: THREE.Vector3;
+  position: Vector3;
+  target: Vector3;
 }
 
 export enum CameraFocusMode {
@@ -159,7 +160,7 @@ export class UI3DRenderer extends EventListenerModel {
   guiMode: boolean = false;
   clock: THREE.Timer;
   renderer?: THREE.WebGLRenderer;
-  clearColor: THREE.Color = new THREE.Color(0x333333);
+  clearColor: Color = new Color(0x333333);
   scene: THREE.Scene = new THREE.Scene();
   camera: THREE.PerspectiveCamera;
   guiCamera: THREE.OrthographicCamera;
@@ -182,7 +183,7 @@ export class UI3DRenderer extends EventListenerModel {
   /** Scene color + stencil for force-distortion (Forge has no EffectComposer). */
   private sceneTarget: THREE.WebGLRenderTarget | null = null;
   private copyToScreenQuad: FullScreenQuad | null = null;
-  raycaster: THREE.Raycaster = new THREE.Raycaster();
+  raycaster: Raycaster = new Raycaster();
   orbitControls: OrbitControls;
 
   /**
@@ -280,8 +281,8 @@ export class UI3DRenderer extends EventListenerModel {
     [ObjectType.LIGHT_HELPERS]: false,
   };
 
-  frustumMat4: THREE.Matrix4;
-  viewportFrustum: THREE.Frustum;
+  frustumMat4: Matrix4;
+  viewportFrustum: Frustum;
 
   transformControlsDragging: boolean = false;
   /** Left mouse reserved for pick/marquee; orbit via middle / right / Alt+left. */
@@ -293,9 +294,9 @@ export class UI3DRenderer extends EventListenerModel {
   focusMode: CameraFocusMode = CameraFocusMode.SCENE;
   /** Keys claimed by an owning tab so the built-in canvas handler does not also act on them. */
   private reservedKeys = new Set<string>();
-  #lookAtWorldPos: THREE.Vector3 = new THREE.Vector3();
-  #frameDirection: THREE.Vector3 = new THREE.Vector3();
-  #frameBoxSize: THREE.Vector3 = new THREE.Vector3();
+  #lookAtWorldPos: Vector3 = new Vector3();
+  #frameDirection: Vector3 = new Vector3();
+  #frameBoxSize: Vector3 = new Vector3();
 
   constructor( canvas?: HTMLCanvasElement, width: number = 640, height: number = 480 ){
     super();
@@ -306,8 +307,8 @@ export class UI3DRenderer extends EventListenerModel {
     this.width = width;
     this.height = height;
 
-    this.frustumMat4 = new THREE.Matrix4();
-    this.viewportFrustum = new THREE.Frustum();
+    this.frustumMat4 = new Matrix4();
+    this.viewportFrustum = new Frustum();
 
     this.time = 0;
     this.deltaTime = 0;
@@ -496,7 +497,7 @@ export class UI3DRenderer extends EventListenerModel {
 
     this.cameraView = view;
     const distance = 10; // Distance from origin
-    const lookAt = new THREE.Vector3(0, 0, 0);
+    const lookAt = new Vector3(0, 0, 0);
     
     switch(view) {
       case CameraView.Top:
@@ -549,9 +550,9 @@ export class UI3DRenderer extends EventListenerModel {
     this.focusMode = mode;
   }
   
-  #center: THREE.Vector3 = new THREE.Vector3();
-  #box3: THREE.Box3 = new THREE.Box3();
-  #focusScratchBox: THREE.Box3 = new THREE.Box3();
+  #center: Vector3 = new Vector3();
+  #box3: Box3 = new Box3();
+  #focusScratchBox: Box3 = new Box3();
 
   /**
    * Recompute focus bounds from the current focus mode roots.
@@ -679,8 +680,8 @@ export class UI3DRenderer extends EventListenerModel {
     return true;
   }
 
-  private getDirectionForView(view: CameraView): THREE.Vector3 {
-    const direction = new THREE.Vector3();
+  private getDirectionForView(view: CameraView): Vector3 {
+    const direction = new Vector3();
     
     switch(view) {
       case CameraView.Top:
@@ -1314,9 +1315,9 @@ export class UI3DRenderer extends EventListenerModel {
   private buildCamera(){
     // if(this.camera) this.camera.dispose;
     this.camera = new THREE.PerspectiveCamera( 50, this.width / this.height, 0.1, 1500 );
-    this.camera.up = new THREE.Vector3( 0, 0, 1 );
+    this.camera.up = new Vector3( 0, 0, 1 );
     this.camera.position.set( .1, 5, 1 ); // offset the camera a bit
-    this.camera.lookAt(new THREE.Vector3( 0, 0, 0 ));
+    this.camera.lookAt(new Vector3( 0, 0, 0 ));
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
 
@@ -1327,7 +1328,7 @@ export class UI3DRenderer extends EventListenerModel {
       this.height / 2, this.height / -2,
       1, 1000
     );
-    this.guiCamera.up = new THREE.Vector3( 0, 0, 1 );
+    this.guiCamera.up = new Vector3( 0, 0, 1 );
     this.guiCamera.position.z = 500;
     this.guiCamera.updateProjectionMatrix();
   }
@@ -1493,7 +1494,7 @@ export class UI3DRenderer extends EventListenerModel {
     this.height = height;
     if(this.renderer) this.renderer.setSize(this.width, this.height);
 
-    this.camera.up = new THREE.Vector3( 0, 0, 1 );
+    this.camera.up = new Vector3( 0, 0, 1 );
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.depthTarget.setSize( this.width, this.height );
@@ -1700,8 +1701,8 @@ export class UI3DRenderer extends EventListenerModel {
         const y = 10; // 10px margin from top
         
         // Save current viewport and scissor state
-        const currentViewport = new THREE.Vector4();
-        const currentScissor = new THREE.Vector4();
+        const currentViewport = new Vector4();
+        const currentScissor = new Vector4();
         this.renderer.getViewport(currentViewport);
         this.renderer.getScissor(currentScissor);
         const scissorTest = this.renderer.getScissorTest();

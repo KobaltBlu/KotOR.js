@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const testCreatureMovementMock = jest.fn();
 const testStaticMovementMock = jest.fn();
@@ -35,8 +35,8 @@ jest.mock("@engine/movement/area-movement-queries", () => ({
   testWalkSegment: () => ({ code: 1, ok: true, clearT: 1 }),
   testDriveStepClear: (
     area: unknown,
-    from: THREE.Vector3,
-    to: THREE.Vector3,
+    from: Vector3,
+    to: Vector3,
     opts?: unknown
   ) => {
     const r = testStaticMovementMock(area, from, to, opts) as {
@@ -44,7 +44,7 @@ jest.mock("@engine/movement/area-movement-queries", () => ({
       walkHit?: {
         code?: number;
         clearT?: number;
-        clearPoint?: THREE.Vector3;
+        clearPoint?: Vector3;
       };
     };
     const wh = r?.walkHit ?? {};
@@ -84,7 +84,7 @@ describe("resolveDriveStep room attachment", () => {
     testCreatureMovementMock.mockReturnValue({ clear: true, raw: { clear: true } });
     testStaticMovementMock.mockReturnValue({
       clear: true,
-      walkHit: { code: 1, ok: true, clearT: 1, clearPoint: new THREE.Vector3() },
+      walkHit: { code: 1, ok: true, clearT: 1, clearPoint: new Vector3() },
     });
     queryDoorCrossingMock.mockReturnValue(undefined);
     findGroundMock.mockReturnValue(undefined);
@@ -97,7 +97,7 @@ describe("resolveDriveStep room attachment", () => {
 
     const area = {} as Area;
     const creature = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area,
       room: { roomName: "m02ac_02j" },
       getWalkSpeed: () => 1.7,
@@ -108,7 +108,7 @@ describe("resolveDriveStep room attachment", () => {
 
     const result = resolveDriveStep(
       creature,
-      new THREE.Vector3(1, 0, 0),
+      new Vector3(1, 0, 0),
       false,
       0.1
     );
@@ -124,7 +124,7 @@ describe("resolveDriveStep room attachment", () => {
 
     const area = {} as Area;
     const creature = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area,
       getWalkSpeed: () => 1.7,
       getRunSpeed: () => 5.4,
@@ -134,7 +134,7 @@ describe("resolveDriveStep room attachment", () => {
 
     const result = resolveDriveStep(
       creature,
-      new THREE.Vector3(1, 0, 0),
+      new Vector3(1, 0, 0),
       false,
       0.1
     );

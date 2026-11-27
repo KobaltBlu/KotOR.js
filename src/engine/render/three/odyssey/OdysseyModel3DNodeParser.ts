@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Matrix4 } from "@math";
 import { MDLLoader } from "@engine/loaders";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -194,7 +195,7 @@ export function parseOdysseyNode(
 
   assignNamedModelHook(odysseyModel, node.name, node);
 
-  node.matrixInverse = new THREE.Matrix4();
+  node.matrixInverse = new Matrix4();
   node.matrixInverse.copy(node.matrix).invert();
 
   if (parseContext.options.parseChildren) {

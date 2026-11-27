@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Box3, Matrix4, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { OdysseyFace3 } from "@engine/render/three/odyssey";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
@@ -23,10 +23,10 @@ export type StaticWalkBlockersMeshResult = {
   clear: boolean;
 };
 
-const _sample = new THREE.Vector3();
-const _queryBox = new THREE.Box3();
-const _queryMin = new THREE.Vector3();
-const _queryMax = new THREE.Vector3();
+const _sample = new Vector3();
+const _queryBox = new Box3();
+const _queryMin = new Vector3();
+const _queryMax = new Vector3();
 const _faceScratch: OdysseyFace3[] = [];
 
 function isBlockingFace(face: OdysseyFace3 | undefined): boolean {
@@ -165,7 +165,7 @@ export function intersectLineSegments2d(
   return t >= 0 && t <= 1 && u >= 0 && u <= 1;
 }
 
-function faceVerts(face: OdysseyFace3): [THREE.Vector3, THREE.Vector3, THREE.Vector3] | undefined {
+function faceVerts(face: OdysseyFace3): [Vector3, Vector3, Vector3] | undefined {
   const wm = face.walkmesh;
   if(!wm?.vertices) return undefined;
   const a = wm.vertices[face.a];
@@ -200,7 +200,7 @@ function startCircleTouchesFace(
 ): boolean {
   const verts = faceVerts(face);
   if(!verts) return false;
-  const edges: [THREE.Vector3, THREE.Vector3][] = [
+  const edges: [Vector3, Vector3][] = [
     [verts[0], verts[1]], [verts[1], verts[2]], [verts[2], verts[0]],
   ];
   const touchR = radius + 0.05;
@@ -219,7 +219,7 @@ function startCircleTouchesFace(
  * Near-Z / tiny-XY normals (flat Nonwalk skirts, desk PWK) must fall through
  * to 2D edge derivation for collide-and-slide.
  */
-function faceNormalUsableAsWallXY(fn: THREE.Vector3 | undefined): boolean {
+function faceNormalUsableAsWallXY(fn: Vector3 | undefined): boolean {
   if(!fn) return false;
   const xy = Math.hypot(fn.x, fn.y);
   if(xy < 1e-3) return false;
@@ -235,8 +235,8 @@ function faceNormalUsableAsWallXY(fn: THREE.Vector3 | undefined): boolean {
 function fillEdgeHitNormal(
   hit: WalkHitInfo,
   face: OdysseyFace3,
-  va: THREE.Vector3,
-  vb: THREE.Vector3,
+  va: Vector3,
+  vb: Vector3,
   refX: number,
   refY: number
 ): void {
@@ -274,7 +274,7 @@ function destOnlyHitsFace(
 ): boolean {
   const verts = faceVerts(face);
   if(!verts) return false;
-  const edges: [THREE.Vector3, THREE.Vector3][] = [
+  const edges: [Vector3, Vector3][] = [
     [verts[0], verts[1]], [verts[1], verts[2]], [verts[2], verts[0]],
   ];
   const destR = radius + 0.001;
@@ -316,7 +316,7 @@ function corridorHitsFace(
   const verts = faceVerts(face);
   if(!verts) return false;
   const [v0, v1, v2] = verts;
-  const edges: [THREE.Vector3, THREE.Vector3][] = [
+  const edges: [Vector3, Vector3][] = [
     [v0, v1], [v1, v2], [v2, v0],
   ];
 
@@ -407,9 +407,9 @@ function faceOverlapsCorridorAabb(
   return !(fMaxX < minX || fMinX > maxX || fMaxY < minY || fMinY > maxY);
 }
 
-const _localFrom = new THREE.Vector3();
-const _localTo = new THREE.Vector3();
-const _invMatrix = new THREE.Matrix4();
+const _localFrom = new Vector3();
+const _localTo = new Vector3();
+const _invMatrix = new Matrix4();
 
 /**
  * True when `from` is interior to or within personal-space of any blocking face
@@ -418,7 +418,7 @@ const _invMatrix = new THREE.Matrix4();
  */
 export function walkMeshHasStartOverlap(
   wok: OdysseyWalkMesh | undefined,
-  from: THREE.Vector3,
+  from: Vector3,
   options: {
     personalSpace?: number;
     blockAllFaces?: boolean;
@@ -464,8 +464,8 @@ export function walkMeshHasStartOverlap(
  */
 export function isStaticWalkClearOnWalkMesh(
   wok: OdysseyWalkMesh | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   options: {
     personalSpace?: number;
     hit?: WalkHitInfo;
@@ -556,7 +556,7 @@ export function isStaticWalkClearOnWalkMesh(
  */
 export function areaBlockingFacesHaveStartOverlap(
   faces: OdysseyFace3[] | undefined,
-  from: THREE.Vector3,
+  from: Vector3,
   personalSpace = 0.5
 ): boolean {
   if(!faces?.length) return false;
@@ -579,8 +579,8 @@ export function areaBlockingFacesHaveStartOverlap(
  */
 export function isStaticWalkClearOnAreaMesh(
   area: Area | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   options: {
     personalSpace?: number;
     hit?: WalkHitInfo;

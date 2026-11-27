@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Box3, Matrix4, Sphere, Triangle, Vector2, Vector3, Vector4 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { WindManager } from "@engine/managers/WindManager";
 import { TextureLoader } from "@engine/loaders";
@@ -33,19 +34,19 @@ import { GrassTrampleField } from "@engine/managers/grass/GrassTrampleField";
 
 export type GrassBin = {
   mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  center: THREE.Vector3;
+  center: Vector3;
   /** Current LOD keep-fraction (0 = culled). */
   fade: number;
   /** World-space bounds of blade roots, for nearest-distance LOD. */
-  box?: THREE.Box3;
+  box?: Box3;
   /** Total instances in the bin; mesh.count is the visible prefix. */
   total?: number;
 };
 
 type BladePlacement = {
-  matrix: THREE.Matrix4;
+  matrix: Matrix4;
   grassQuads: [number, number, number];
-  lightmapUV: THREE.Vector2;
+  lightmapUV: Vector2;
   seed: number;
   brightness: number;
   dryness: number;
@@ -54,7 +55,7 @@ type BladePlacement = {
 };
 
 type TrampleBody = {
-  position: THREE.Vector3;
+  position: Vector3;
   area?: unknown;
   isDead?: () => boolean;
   getHitRadius?: () => number;
@@ -72,8 +73,8 @@ const GRASS_EDGE_TAPER = 0.6;
 export class GrassManager {
   context: any;
   private rooms = new Map<object, GrassBin[]>();
-  private _camPos = new THREE.Vector3();
-  private _closest = new THREE.Vector3();
+  private _camPos = new Vector3();
+  private _closest = new Vector3();
   private static _instance: GrassManager | null = null;
 
   /** Persistent trample field shared by every grass material. */
@@ -82,7 +83,7 @@ export class GrassManager {
   private readonly timeUniform = { value: 0 };
   private readonly trampleMapUniform = { value: this.trample.texture as THREE.Texture };
   private readonly trampleWindowUniform = { value: this.trample.window };
-  private readonly lastBodyPos = new WeakMap<object, THREE.Vector2>();
+  private readonly lastBodyPos = new WeakMap<object, Vector2>();
 
   init(context: any): void {
     this.context = context;
@@ -126,7 +127,7 @@ export class GrassManager {
       return;
     }
 
-    const probability = new THREE.Vector4(
+    const probability = new Vector4(
       area.grass.probability.lowerLeft,
       area.grass.probability.lowerRight,
       area.grass.probability.upperLeft,
@@ -257,7 +258,7 @@ export class GrassManager {
       const pos = body.position;
       let last = this.lastBodyPos.get(body);
       if(!last){
-        last = new THREE.Vector2(pos.x, pos.y);
+        last = new Vector2(pos.x, pos.y);
         this.lastBodyPos.set(body, last);
       }
       let vx = (pos.x - last.x) / dt;
@@ -466,25 +467,25 @@ export class GrassManager {
     aabb: OdysseyModelNodeAABB | undefined,
     density: number,
     quadSize: number,
-    probability: THREE.Vector4
+    probability: Vector4
   ): BladePlacement[] {
     const placements: BladePlacement[] = [];
-    const FA = new THREE.Vector3();
-    const FB = new THREE.Vector3();
-    const FC = new THREE.Vector3();
-    const normal = new THREE.Vector3();
-    const up = new THREE.Vector3();
-    const right = new THREE.Vector3();
-    const forward = new THREE.Vector3();
-    const root = new THREE.Vector3();
-    const tmp = new THREE.Vector3();
-    const bary = new THREE.Vector3();
-    const basis = new THREE.Matrix4();
-    const uvA = new THREE.Vector2();
-    const uvB = new THREE.Vector2();
-    const uvC = new THREE.Vector2();
-    const worldUp = new THREE.Vector3(0, 0, 1);
-    const triangle = new THREE.Triangle();
+    const FA = new Vector3();
+    const FB = new Vector3();
+    const FC = new Vector3();
+    const normal = new Vector3();
+    const up = new Vector3();
+    const right = new Vector3();
+    const forward = new Vector3();
+    const root = new Vector3();
+    const tmp = new Vector3();
+    const bary = new Vector3();
+    const basis = new Matrix4();
+    const uvA = new Vector2();
+    const uvB = new Vector2();
+    const uvC = new Vector2();
+    const worldUp = new Vector3(0, 0, 1);
+    const triangle = new Triangle();
 
     const boundary = computeGrassBoundaryEdges(faces, source, aabbVertices, walkmesh);
     const taper = quadSize * GRASS_EDGE_TAPER;
@@ -571,7 +572,7 @@ export class GrassManager {
         );
         basis.setPosition(root);
 
-        const lm = new THREE.Vector2(0, 0);
+        const lm = new Vector2(0, 0);
         if(hasLightmapUV){
           lm.set(
             uvA.x * wa + uvB.x * wb + uvC.x * wc,
@@ -650,9 +651,9 @@ export class GrassManager {
       const grassQuads = new Float32Array(count * 3);
       const bladeParams = new Float32Array(count * 4);
       const lightmapUV = new Float32Array(count * 2);
-      const center = new THREE.Vector3();
-      const box = new THREE.Box3();
-      const local = new THREE.Vector3();
+      const center = new Vector3();
+      const box = new Box3();
+      const local = new Vector3();
 
       for(let i = 0; i < count; i++){
         const p = list[i];
@@ -678,7 +679,7 @@ export class GrassManager {
       geometry.setAttribute("lightmapUV", new THREE.InstancedBufferAttribute(lightmapUV, 2));
 
       // Frustum sphere: every root plus the tallest (widened, bent) blade.
-      const instanceSphere = new THREE.Sphere();
+      const instanceSphere = new Sphere();
       box.getBoundingSphere(instanceSphere);
       instanceSphere.radius += bladeHeight * 2.4;
       geometry.boundingSphere = instanceSphere;
@@ -693,11 +694,11 @@ export class GrassManager {
     return bins;
   }
 
-  private readonly _edgeTmp = new THREE.Vector3();
-  private readonly _pointTmp = new THREE.Vector3();
-  private readonly _closestTmp = new THREE.Vector3();
+  private readonly _edgeTmp = new Vector3();
+  private readonly _pointTmp = new Vector3();
+  private readonly _closestTmp = new Vector3();
 
-  private pointToSegmentDistance(point: THREE.Vector3, segA: THREE.Vector3, segB: THREE.Vector3): number {
+  private pointToSegmentDistance(point: Vector3, segA: Vector3, segB: Vector3): number {
     this._edgeTmp.subVectors(segB, segA);
     this._pointTmp.subVectors(point, segA);
     const edgeLenSq = this._edgeTmp.lengthSq();

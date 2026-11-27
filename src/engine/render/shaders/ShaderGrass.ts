@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, Vector4 } from "@math";
 import { Shader } from "@engine/render/shaders/Shader";
 import { ODYSSEY_WIND_VERTEX_LIBRARY } from "@engine/render/shaders/odysseyWind";
 import {
@@ -40,13 +41,13 @@ export class ShaderGrass extends Shader {
         map: { value: null },
         lightMap: { value: null },
         time: { value: 0 },
-        ambientColor: { value: new THREE.Color(0xffffff) },
-        diffuseColor: { value: new THREE.Color(0xffffff) },
+        ambientColor: { value: new Color(0xffffff) },
+        diffuseColor: { value: new Color(0xffffff) },
         quadSize: { value: 1.0 },
         grassStiffness: { value: 1.0 },
         alphaTest: { value: GRASS_ALPHA_TEST_DEFAULT },
         grassTrampleMap: { value: null },
-        grassTrampleWindow: { value: new THREE.Vector4() },
+        grassTrampleWindow: { value: new Vector4() },
       }
     ]) as any;
 

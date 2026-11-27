@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, Matrix4, Vector2, Vector3, Vector4 } from "@math";
 import { Shader } from "@engine/render/shaders/Shader";
 
 /**
@@ -20,16 +21,16 @@ export class ShaderOdysseyEmitter extends Shader {
       THREE.ShaderLib.basic.uniforms,
       { map: { value: null } },
       { tDepth: { value: null } },
-      { textureAnimation: { value: new THREE.Vector4(1, 1, 1, 1) } },
-      { frameRange: { value: new THREE.Vector2(0, 0) } },
-      { colorStart: { value: new THREE.Color(1, 1, 1) } },
-      { colorMid: { value: new THREE.Color(1, 1, 1) } },
-      { colorEnd: { value: new THREE.Color(1, 1, 1) } },
-      { opacity: { value: new THREE.Vector3(1, 1, 1) } },
-      { scale: { value: new THREE.Vector3(1, 1, 1) } },
-      { scaleY: { value: new THREE.Vector3(0, 0, 0) } },
-      { mass: { value: new THREE.Vector3(0, 0, 0) } },
-      { matrix: { value: new THREE.Matrix4() } },
+      { textureAnimation: { value: new Vector4(1, 1, 1, 1) } },
+      { frameRange: { value: new Vector2(0, 0) } },
+      { colorStart: { value: new Color(1, 1, 1) } },
+      { colorMid: { value: new Color(1, 1, 1) } },
+      { colorEnd: { value: new Color(1, 1, 1) } },
+      { opacity: { value: new Vector3(1, 1, 1) } },
+      { scale: { value: new Vector3(1, 1, 1) } },
+      { scaleY: { value: new Vector3(0, 0, 0) } },
+      { mass: { value: new Vector3(0, 0, 0) } },
+      { matrix: { value: new Matrix4() } },
       { rotate: { value: 0 } },
       { drag: { value: 0 } },
       { velocity: { value: 0 } },
@@ -38,16 +39,16 @@ export class ShaderOdysseyEmitter extends Shader {
       { fps: { value: 0.0 } },
       { maxAge: { value: 1.0 } },
       { blurLength: { value: 0.0 } },
-      { tintColor: { value: new THREE.Color(1, 1, 1) } },
+      { tintColor: { value: new Color(1, 1, 1) } },
       { deadSpace: { value: 0.0 } },
-      { resolution: { value: new THREE.Vector2(1, 1) } },
+      { resolution: { value: new Vector2(1, 1) } },
       /** World-unit soft fade distance (DEPTH_TEXTURE). */
       { softFactor: { value: 0.5 } },
       { cameraNear: { value: 0.1 } },
       { cameraFar: { value: 1000.0 } },
       { parentAlpha: { value: 1.0 } },
       // RenderStandard: percentStart==255 → start↔end; else three-key breakpoints
-      { lifePercents: { value: new THREE.Vector3(255, 0.5, 1) } },
+      { lifePercents: { value: new Vector3(255, 0.5, 1) } },
     ];
 
     this.vertex = `

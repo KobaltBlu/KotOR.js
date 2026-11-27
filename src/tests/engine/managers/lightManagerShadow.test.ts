@@ -2,11 +2,12 @@ import { describe, expect, test } from '@jest/globals';
 import { LightManager } from '@engine/managers/LightManager';
 import { OdysseyShadowLightMode } from '@engine/render/odysseyLighting';
 import * as THREE from 'three';
+import { Color } from "@math";
 
 type MockShadowLight = {
   uuid: string;
   isAmbient: boolean;
-  color: THREE.Color;
+  color: Color;
   radius: number;
   shadowRadius: number;
   dynamicType: number;
@@ -32,7 +33,7 @@ type MockShadowLight = {
 
 function mockLight(overrides: Partial<MockShadowLight> = {}): MockShadowLight {
   const radius = overrides.radius ?? 8;
-  const color = overrides.color ?? new THREE.Color(1, 0.8, 0.5);
+  const color = overrides.color ?? new Color(1, 0.8, 0.5);
   return {
     uuid: overrides.uuid ?? `light-${Math.random()}`,
     isAmbient: overrides.isAmbient ?? false,
@@ -157,7 +158,7 @@ describe('LightManager isPrioritizeEligible vs room frustum cull', () => {
     if(opts.visActive !== undefined){
       model.userData.visActive = opts.visActive;
     }
-    const color = opts.black ? new THREE.Color(0, 0, 0) : new THREE.Color(1, 1, 1);
+    const color = opts.black ? new Color(0, 0, 0) : new Color(1, 1, 1);
     const radius = opts.radius ?? 8;
     return {
       odysseyModel: model,

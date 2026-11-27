@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const mockIsSafeWalkPoint = jest.fn();
 const mockFindOpenWalkLocation = jest.fn();
@@ -38,7 +38,7 @@ describe("ensureSafeStandingPosition", () => {
   it("no-ops when the stand is already capsule-safe", () => {
     mockIsSafeWalkPoint.mockReturnValue(true);
     const creature = {
-      position: new THREE.Vector3(10, 10, 0),
+      position: new Vector3(10, 10, 0),
       area: {},
     } as unknown as Creature;
 
@@ -50,13 +50,13 @@ describe("ensureSafeStandingPosition", () => {
   it("teleports to an open walk location when the stand is unsafe", () => {
     mockIsSafeWalkPoint.mockReturnValue(false);
     mockFindOpenWalkLocation.mockImplementation(
-      (_area: unknown, _center: THREE.Vector3, out: THREE.Vector3) => {
+      (_area: unknown, _center: Vector3, out: Vector3) => {
         out.set(9, 9, 0.005);
         return true;
       }
     );
     const creature = {
-      position: new THREE.Vector3(10, 10.75, 0),
+      position: new Vector3(10, 10.75, 0),
       area: {},
     } as unknown as Creature;
 
@@ -64,7 +64,7 @@ describe("ensureSafeStandingPosition", () => {
     expect(mockFindOpenWalkLocation).toHaveBeenCalledWith(
       creature.area,
       creature.position,
-      expect.any(THREE.Vector3),
+      expect.any(Vector3),
       expect.objectContaining({
         radius: 2,
         personalSpace: 1.0,
@@ -84,7 +84,7 @@ describe("ensureSafeStandingPosition", () => {
     mockIsSafeWalkPoint.mockReturnValue(false);
     mockFindOpenWalkLocation.mockReturnValue(false);
     const creature = {
-      position: new THREE.Vector3(10, 10, 0),
+      position: new Vector3(10, 10, 0),
       area: {},
     } as unknown as Creature;
 

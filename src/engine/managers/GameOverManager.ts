@@ -14,7 +14,7 @@ import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import { BitWise } from "@core/utility/BitWise";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 
 /**
@@ -216,7 +216,7 @@ export class GameOverManager {
         const area = member.area || GameState.module?.area;
         const preferred = member.position.clone();
         preferred.x += 0.75 + i * 0.35;
-        const safe = new THREE.Vector3();
+        const safe = new Vector3();
         if(area && findOpenWalkLocation(area, preferred, safe, { radius: 5, owner: member })){
           member.position.copy(safe);
         }else{
@@ -241,12 +241,12 @@ export class GameOverManager {
         if(member.position.distanceToSquared(leaderPos) <= 1600) continue;
 
         const offset = offsets[Math.min(i, offsets.length - 1)] || { x: 1.5 * i, y: -0.7 };
-        const preferred = new THREE.Vector3(
+        const preferred = new Vector3(
           leaderPos.x + (offset.x * cos - offset.y * sin),
           leaderPos.y + (offset.x * sin + offset.y * cos),
           leaderPos.z
         );
-        const safe = new THREE.Vector3();
+        const safe = new Vector3();
         if(area && findOpenWalkLocation(area, preferred, safe, { radius: 10, owner: member as Creature })){
           member.position.copy(safe);
         }else{

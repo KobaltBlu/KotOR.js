@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color } from "@math";
 import type { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
 
 /** Distance scale where atten ≈ 0.5: d/r = sqrt((1/0.5 - 1) / 4.5). */
@@ -6,8 +7,8 @@ const ATTEN_HALF_SCALE = Math.sqrt((1 / 0.5 - 1) / 4.5);
 /** Distance scale where atten ≈ 0.25. */
 const ATTEN_QUARTER_SCALE = Math.sqrt((1 / 0.25 - 1) / 4.5);
 
-const SHADOW_RING_COLOR = new THREE.Color(0xffaa33);
-const AMBIENT_TINT = new THREE.Color(0x66ccff);
+const SHADOW_RING_COLOR = new Color(0xffaa33);
+const AMBIENT_TINT = new Color(0x66ccff);
 
 const sharedOcta = new THREE.OctahedronGeometry(1, 0);
 
@@ -84,7 +85,7 @@ export class OdysseyLightHelper extends THREE.Object3D {
   private _lastRadius = -1;
   private _lastShadowRadius = -1;
   private _lastCastShadow = false;
-  private readonly _color = new THREE.Color();
+  private readonly _color = new Color();
 
   constructor(light: OdysseyLight3D){
     super();

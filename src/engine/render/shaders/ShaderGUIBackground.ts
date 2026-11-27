@@ -1,5 +1,6 @@
 import { Shader } from "@engine/render/shaders/Shader";
 import * as THREE from "three";
+import { Vector2 } from "@math";
 
 /**
  * ShaderGUIBackground class.
@@ -346,7 +347,7 @@ export class ShaderGUIBackground extends Shader {
 
           u_resolution: {
             value:
-              new THREE.Vector2(
+              new Vector2(
                 1600,
                 1200
               )

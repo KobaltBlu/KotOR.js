@@ -8,7 +8,7 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
@@ -25,7 +25,7 @@ export class EventSpellImpact extends GameEvent {
   impactScript: string = '';
   targetId: number = GameObjectConstant.OBJECT_INVALID;
   itemId: number = GameObjectConstant.OBJECT_INVALID;
-  impactPosition: THREE.Vector3 = new THREE.Vector3();
+  impactPosition: Vector3 = new Vector3();
 
   constructor(){
     super();
@@ -114,7 +114,7 @@ export function scheduleSpellImpactEvent(opts: {
   spell: TalentSpell | undefined;
   target?: GameObject;
   itemId?: number;
-  impactPosition: THREE.Vector3;
+  impactPosition: Vector3;
   delayMs: number;
 }): void {
   if(!GameState.module?.timeManager) return;

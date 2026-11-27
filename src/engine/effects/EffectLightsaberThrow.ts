@@ -10,7 +10,7 @@ import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
@@ -170,7 +170,7 @@ export class EffectLightsaberThrow extends GameEffect {
       (thrower.context || GameState).group?.effects?.add(projectile);
       TextureLoader.LoadQueue?.();
 
-      const waypoints: { pos: THREE.Vector3; arriveMs: number }[] = [];
+      const waypoints: { pos: Vector3; arriveMs: number }[] = [];
       let elapsedMs = 0;
       waypoints.push({ pos: path[0].position.clone(), arriveMs: 0 });
       for(let seg = 1; seg < path.length; seg++){

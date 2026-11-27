@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color, Matrix3, Vector2, Vector3, Vector4 } from "@math";
 
 /**
  * engine-aligned Odyssey lighting GLSL + uniform helpers.
@@ -163,18 +164,18 @@ void odysseyAccumulateLights(
 }
 `;
 
-export function createEmptyOdysseyLightPosArray(): THREE.Vector4[] {
-  const arr: THREE.Vector4[] = [];
+export function createEmptyOdysseyLightPosArray(): Vector4[] {
+  const arr: Vector4[] = [];
   for(let i = 0; i < MAX_ODYSSEY_LIGHTS; i++){
-    arr.push(new THREE.Vector4(0, 0, 0, 0));
+    arr.push(new Vector4(0, 0, 0, 0));
   }
   return arr;
 }
 
-export function createEmptyOdysseyLightColorArray(): THREE.Vector4[] {
-  const arr: THREE.Vector4[] = [];
+export function createEmptyOdysseyLightColorArray(): Vector4[] {
+  const arr: Vector4[] = [];
   for(let i = 0; i < MAX_ODYSSEY_LIGHTS; i++){
-    arr.push(new THREE.Vector4(0, 0, 0, 0));
+    arr.push(new Vector4(0, 0, 0, 0));
   }
   return arr;
 }
@@ -182,14 +183,14 @@ export function createEmptyOdysseyLightColorArray(): THREE.Vector4[] {
 /** Explicit Odyssey lighting uniforms (no THREE.ShaderLib.phong lighting). */
 export function createOdysseyLightingUniforms(): Record<string, { value: unknown }> {
   return {
-    odysseyAmbientColor: { value: new THREE.Color(0, 0, 0) },
-    odysseySunAmbientColor: { value: new THREE.Color(0, 0, 0) },
-    odysseySunColor: { value: new THREE.Color(0, 0, 0) },
-    odysseySunDirection: { value: new THREE.Vector3(4000, 4500, 7000).normalize() },
+    odysseyAmbientColor: { value: new Color(0, 0, 0) },
+    odysseySunAmbientColor: { value: new Color(0, 0, 0) },
+    odysseySunColor: { value: new Color(0, 0, 0) },
+    odysseySunDirection: { value: new Vector3(4000, 4500, 7000).normalize() },
     numOdysseyLights: { value: 0 },
     odysseyHeadLightEnabled: { value: 0 },
-    odysseyHeadLightAmbient: { value: new THREE.Color(0, 0, 0) },
-    odysseyHeadLightDiffuse: { value: new THREE.Color(0, 0, 0) },
+    odysseyHeadLightAmbient: { value: new Color(0, 0, 0) },
+    odysseyHeadLightDiffuse: { value: new Color(0, 0, 0) },
     odysseyLightPos: { value: createEmptyOdysseyLightPosArray() },
     odysseyLightColor: { value: createEmptyOdysseyLightColorArray() },
   };
@@ -198,9 +199,9 @@ export function createOdysseyLightingUniforms(): Record<string, { value: unknown
 /** Non-lighting material uniforms formerly pulled from ShaderLib.phong. */
 export function createOdysseyMaterialBaseUniforms(): Record<string, { value: unknown }> {
   return {
-    diffuse: { value: new THREE.Color(0xffffff) },
-    emissive: { value: new THREE.Color(0x000000) },
-    specular: { value: new THREE.Color(0x111111) },
+    diffuse: { value: new Color(0xffffff) },
+    emissive: { value: new Color(0x000000) },
+    specular: { value: new Color(0x111111) },
     shininess: { value: 30 },
     opacity: { value: 1 },
     map: { value: null },
@@ -213,7 +214,7 @@ export function createOdysseyMaterialBaseUniforms(): Record<string, { value: unk
     bumpMap: { value: null },
     bumpScale: { value: 1 },
     normalMap: { value: null },
-    normalScale: { value: new THREE.Vector2(1, 1) },
+    normalScale: { value: new Vector2(1, 1) },
     displacementMap: { value: null },
     displacementScale: { value: 1 },
     displacementBias: { value: 0 },
@@ -225,25 +226,25 @@ export function createOdysseyMaterialBaseUniforms(): Record<string, { value: unk
     // CubeTexture to -1 for its loader convention; TPC faces are uploaded in GL order.
     flipEnvMap: { value: 1 },
     /** Three's environment rotation; the camera rotation comes from viewMatrix in the shader. */
-    envMapRotation: { value: new THREE.Matrix3() },
+    envMapRotation: { value: new Matrix3() },
     reflectivity: { value: 1 },
     refractionRatio: { value: 0.98 },
     specularMap: { value: null },
     fogDensity: { value: 0.00025 },
     fogNear: { value: 1 },
     fogFar: { value: 2000 },
-    fogColor: { value: new THREE.Color(0xffffff) },
-    uvTransform: { value: new THREE.Matrix3() },
+    fogColor: { value: new Color(0xffffff) },
+    uvTransform: { value: new Matrix3() },
     // Required by Three uv_vertex when USE_*MAP is set (r151+)
-    mapTransform: { value: new THREE.Matrix3() },
-    alphaMapTransform: { value: new THREE.Matrix3() },
-    lightMapTransform: { value: new THREE.Matrix3() },
-    aoMapTransform: { value: new THREE.Matrix3() },
-    bumpMapTransform: { value: new THREE.Matrix3() },
-    normalMapTransform: { value: new THREE.Matrix3() },
-    displacementMapTransform: { value: new THREE.Matrix3() },
-    emissiveMapTransform: { value: new THREE.Matrix3() },
-    specularMapTransform: { value: new THREE.Matrix3() },
+    mapTransform: { value: new Matrix3() },
+    alphaMapTransform: { value: new Matrix3() },
+    lightMapTransform: { value: new Matrix3() },
+    aoMapTransform: { value: new Matrix3() },
+    bumpMapTransform: { value: new Matrix3() },
+    normalMapTransform: { value: new Matrix3() },
+    displacementMapTransform: { value: new Matrix3() },
+    emissiveMapTransform: { value: new Matrix3() },
+    specularMapTransform: { value: new Matrix3() },
   };
 }
 

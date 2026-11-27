@@ -2,6 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
 import type { GUIListBox, GUILabel } from "@engine/gui";
 import * as THREE from "three";
+import { Box2, Vector2 } from "@math";
 import { CutsceneMode } from "@core/enums/dialog/CutsceneMode";
 import { DLGNode } from "@engine/dialog/DLGNode";
 import { ConversationState } from "@core/enums/dialog/ConversationState";
@@ -142,7 +143,7 @@ export class InGameDialog extends GameMenu {
         this.LBL_MESSAGE.widget.position.y = GameState.ResolutionManager.getViewportHeight() / 2 - 50;
       }
       commitGuiTransform(this.LBL_MESSAGE.widget);
-      this.LBL_MESSAGE.box = new THREE.Box2(new THREE.Vector2(this.LBL_MESSAGE.widget.position.x - width / 2, this.LBL_MESSAGE.widget.position.y - height / 2), new THREE.Vector2(this.LBL_MESSAGE.widget.position.x + width / 2, this.LBL_MESSAGE.widget.position.y + height / 2));
+      this.LBL_MESSAGE.box = new Box2(new Vector2(this.LBL_MESSAGE.widget.position.x - width / 2, this.LBL_MESSAGE.widget.position.y - height / 2), new Vector2(this.LBL_MESSAGE.widget.position.x + width / 2, this.LBL_MESSAGE.widget.position.y + height / 2));
     }
   }
 

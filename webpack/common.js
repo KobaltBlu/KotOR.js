@@ -109,6 +109,7 @@ const commonStats = isVerbose
 const commonResolve = {
   alias: {
     '@core': path.resolve(srcPath, 'core'),
+    '@math': path.resolve(srcPath, 'math'),
     '@engine': path.resolve(srcPath, 'engine'),
     '@apps': path.resolve(srcPath, 'apps'),
     '@assets': path.resolve(srcPath, 'assets'),

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -36,7 +36,7 @@ export {
 
 const NL = "\r\n";
 
-export function quaternionToAxisAngle(qin: THREE.Quaternion): { ax: number; ay: number; az: number; angle: number } {
+export function quaternionToAxisAngle(qin: Quaternion): { ax: number; ay: number; az: number; angle: number } {
   const q = qin.clone().normalize();
   return quaternionToAxisAngleFromXYZW(q.x, q.y, q.z, q.w);
 }
@@ -342,7 +342,7 @@ function emitGeometryControllers(node: OdysseyModelNode, nl: string): string {
     const name = controllerTypeToAscii(ctrl.type, node.nodeType);
     if (ctrl.type === OdysseyModelControllerType.Orientation) {
       const fr = ctrl.data[0];
-      const q = new THREE.Quaternion(fr.x, fr.y, fr.z, fr.w);
+      const q = new Quaternion(fr.x, fr.y, fr.z, fr.w);
       const aa = quaternionToAxisAngle(q);
       s += nl + "  " + name + " " + prepareFloat(aa.ax) + " " + prepareFloat(aa.ay) + " " + prepareFloat(aa.az) + " " + prepareFloat(aa.angle);
     } else if (ctrl.type === OdysseyModelControllerType.Position) {
@@ -430,7 +430,7 @@ function emitKeyedController(
   opts: ExportOdysseyModelAsciiOptions,
 ): string {
   let s = "";
-  const posBase = geoNode ? geoNode.position : new THREE.Vector3();
+  const posBase = geoNode ? geoNode.position : new Vector3();
   const name = controllerTypeToAscii(ctrl.type, geoNode?.nodeType ?? OdysseyModelNodeType.Header);
   const col = ctrl.columnCount ?? 0;
   const bezierFlag = col > 15;
@@ -445,7 +445,7 @@ function emitKeyedController(
   if (ctrl.type === OdysseyModelControllerType.Orientation && (col === 2 || col === 4)) {
     for (let r = 0; r < ctrl.data.length; r++) {
       const fr = ctrl.data[r];
-      const q = new THREE.Quaternion(fr.x, fr.y, fr.z, fr.w);
+      const q = new Quaternion(fr.x, fr.y, fr.z, fr.w);
       const aa = quaternionToAxisAngle(q);
       s += nl + "        " + prepareFloat(fr.time) + " ";
       s += prepareFloat(aa.ax) + " " + prepareFloat(aa.ay) + " " + prepareFloat(aa.az) + " " + prepareFloat(aa.angle);

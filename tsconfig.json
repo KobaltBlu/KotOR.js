@@ -20,6 +20,8 @@
     "paths": {
       "@core": ["./src/core/index.ts"],
       "@core/*": ["./src/core/*"],
+      "@math": ["./src/math/index.ts"],
+      "@math/*": ["./src/math/*"],
       "@engine": ["./src/engine/index.ts"],
       "@engine/*": ["./src/engine/*"],
       "@apps/*": ["./src/apps/*"],

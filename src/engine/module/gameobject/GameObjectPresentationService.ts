@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Frustum, Matrix3, Quaternion, Vector3 } from "@math";
 import { CutsceneMode } from '@core/enums/dialog/CutsceneMode';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
@@ -13,11 +14,11 @@ import {
 import { resolveDialogModelVisibility } from './dialogModelVisibility';
 
 export class GameObjectPresentationService {
-  private readonly cameraHookPosition = new THREE.Vector3();
-  private readonly shadowBlobUp = new THREE.Vector3(0, 0, 1);
-  private readonly shadowBlobNormal = new THREE.Vector3();
-  private readonly shadowBlobNormalMatrix = new THREE.Matrix3();
-  private readonly shadowBlobQuaternion = new THREE.Quaternion();
+  private readonly cameraHookPosition = new Vector3();
+  private readonly shadowBlobUp = new Vector3(0, 0, 1);
+  private readonly shadowBlobNormal = new Vector3();
+  private readonly shadowBlobNormalMatrix = new Matrix3();
+  private readonly shadowBlobQuaternion = new Quaternion();
 
   constructor(
     private readonly host: GameObject,
@@ -140,7 +141,7 @@ export class GameObjectPresentationService {
     this.host.shadowBlobModel.quaternion.copy(this.shadowBlobQuaternion);
   }
 
-  getGroundNormalForShadowBlob(): THREE.Vector3 {
+  getGroundNormalForShadowBlob(): Vector3 {
     const face = this.host.collisionManager.groundFace;
     if(face?.normal){
       this.shadowBlobNormal.copy(face.normal);
@@ -238,7 +239,7 @@ export class GameObjectPresentationService {
     return this.host.box;
   }
 
-  isOnScreen(frustum: THREE.Frustum){
+  isOnScreen(frustum: Frustum){
     const cameraPosition = this.runtime.getCurrentCameraPosition?.();
     if(cameraPosition){
       this.host.distanceToCamera = this.host.position.distanceTo(cameraPosition);

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Color, Vector4 } from "@math";
 import { Shader } from "@engine/render/shaders/Shader";
 import { ODYSSEY_DANGLY_VERTEX_LIBRARY } from "@engine/render/shaders/odysseyDangly";
 import {
@@ -479,12 +479,12 @@ export class ShaderOdysseyModel extends Shader {
       createOdysseyMaterialBaseUniforms(),
       createOdysseyLightingUniforms(),
       createOdysseyShadowUniforms(),
-      { selfIllumColor: { value: new THREE.Color() } },
-      { tweakColor: { value: new THREE.Color() } },
+      { selfIllumColor: { value: new Color() } },
+      { tweakColor: { value: new Color() } },
       { alphaTest: { value: 0.0 } },
       { time: { value: 0.0 } },
-      { animatedUV: { value: new THREE.Vector4(0, 0, 0, 0) } },
-      { animatedUVState: { value: new THREE.Vector4(0, 0, 0, 0) } },
+      { animatedUV: { value: new Vector4(0, 0, 0, 0) } },
+      { animatedUVState: { value: new Vector4(0, 0, 0, 0) } },
       { waterAlpha: { value: 1 } },
       { danglyDisplacement: { value: 0 } },
       { danglyTightness: { value: 0 } },

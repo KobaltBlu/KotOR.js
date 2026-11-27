@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import { ModuleTriggerType, ScriptHook, SkillType } from '@core/enums';
 import type { Area } from '@engine/module/Area';
 import type { Creature } from '@engine/module/Creature';
@@ -72,7 +72,7 @@ export class GameObjectTrapService {
   static plantGroundTrap(
     area: Area,
     nTrapId: number,
-    position: THREE.Vector3 | { x: number; y: number; z: number },
+    position: Vector3 | { x: number; y: number; z: number },
     owner: GameObject,
     runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ){

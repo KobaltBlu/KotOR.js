@@ -8,6 +8,7 @@
  */
 
 import * as THREE from "three";
+import { Box3, MathUtils, Vector3 } from "@math";
 
 /** Default radius when an object has no mesh bounds (e.g. empty ForgeCamera container). */
 export const FOCUS_FALLBACK_RADIUS = 0.75;
@@ -16,7 +17,7 @@ export const FOCUS_FALLBACK_RADIUS = 0.75;
 export const FOCUS_MIN_DISTANCE = 2;
 
 export interface FocusDistanceParams {
-  boxSize: THREE.Vector3;
+  boxSize: Vector3;
   fovDeg: number;
   aspect: number;
   offset?: number;
@@ -84,8 +85,8 @@ export function isExcludedFromCameraFocus(object: THREE.Object3D): boolean {
  */
 export function expandFocusBounds(
   object: THREE.Object3D,
-  box: THREE.Box3,
-  scratch: THREE.Box3,
+  box: Box3,
+  scratch: Box3,
 ): void {
   if (isExcludedFromCameraFocus(object)) {
     return;
@@ -120,7 +121,7 @@ export function computeFocusDistance(params: FocusDistanceParams): number {
   if (maxSize <= 0) {
     return minDistance;
   }
-  const fov = THREE.MathUtils.degToRad(params.fovDeg);
+  const fov = MathUtils.degToRad(params.fovDeg);
   const aspect = params.aspect > 0 ? params.aspect : 1;
   const fitHeightDistance = maxSize / (2 * Math.tan(fov / 2));
   const fitWidthDistance = fitHeightDistance / aspect;
@@ -132,7 +133,7 @@ export function computeFocusDistance(params: FocusDistanceParams): number {
  * Far floor matches UI3DRenderer.buildCamera default (1500).
  */
 export function focusNearFar(distance: number): FocusNearFar {
-  const near = THREE.MathUtils.clamp(distance / 100, 0.01, 1);
+  const near = MathUtils.clamp(distance / 100, 0.01, 1);
   const far = Math.max(distance * 100, 1500);
   return { near, far };
 }

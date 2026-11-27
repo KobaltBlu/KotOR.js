@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { MathUtils } from "@math";
 import * as path from "path";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { GameEffect } from "@engine/effects";
@@ -662,13 +663,13 @@ export class Module {
       GameState.camera.position.setZ(this.entryZ + 2);
       GameState.camera.rotation.set(Math.PI / 2, -Math.atan2(this.entryDirectionX, this.entryDirectionY), 0);
 
-      //this.camera.pitch = THREE.MathUtils.radToDeg(this.camera.rotation.y) * -1;
-      //this.camera.yaw = THREE.MathUtils.radToDeg(this.camera.rotation.x);
+      //this.camera.pitch = MathUtils.radToDeg(this.camera.rotation.y) * -1;
+      //this.camera.yaw = MathUtils.radToDeg(this.camera.rotation.x);
 
       const ypr = this.toEulerianAngle(GameState.camera.quaternion);
 
-      GameState.camera.userData.pitch = THREE.MathUtils.radToDeg(ypr.pitch);
-      GameState.camera.userData.yaw = THREE.MathUtils.radToDeg(ypr.yaw) * -1;
+      GameState.camera.userData.pitch = MathUtils.radToDeg(ypr.pitch);
+      GameState.camera.userData.yaw = MathUtils.radToDeg(ypr.yaw) * -1;
 
       if (GameState.camera.userData.pitch > 89.0)
         GameState.camera.userData.pitch = 89.0;

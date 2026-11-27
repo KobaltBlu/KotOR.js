@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Color, Matrix4, Vector3, Vector4 } from "@math";
 import {
   OdysseyUniformBuffers,
   ODYSSEY_UBO_BINDING_LIGHTING,
@@ -29,19 +29,19 @@ describe("OdysseyUniformBuffers std140 packs", () => {
 
   test("packLighting writes ambient and light slots", () => {
     const ubo = OdysseyUniformBuffers.lightingGlobal;
-    const pos = Array.from({ length: MAX_ODYSSEY_LIGHTS }, () => new THREE.Vector4());
-    const col = Array.from({ length: MAX_ODYSSEY_LIGHTS }, () => new THREE.Vector4());
+    const pos = Array.from({ length: MAX_ODYSSEY_LIGHTS }, () => new Vector4());
+    const col = Array.from({ length: MAX_ODYSSEY_LIGHTS }, () => new Vector4());
     pos[0].set(1, 2, 3, 4);
     col[0].set(0.5, 0.25, 0.125, 1);
     OdysseyUniformBuffers.packLighting(ubo, {
-      ambient: new THREE.Color(0.1, 0.2, 0.3),
-      sunAmbient: new THREE.Color(0, 0, 0),
-      sun: new THREE.Color(1, 1, 1),
-      sunDir: new THREE.Vector3(0, 0, 1),
+      ambient: new Color(0.1, 0.2, 0.3),
+      sunAmbient: new Color(0, 0, 0),
+      sun: new Color(1, 1, 1),
+      sunDir: new Vector3(0, 0, 1),
       numLights: 1,
       headEnabled: false,
-      headAmbient: new THREE.Color(0, 0, 0),
-      headDiffuse: new THREE.Color(0, 0, 0),
+      headAmbient: new Color(0, 0, 0),
+      headDiffuse: new Color(0, 0, 0),
       lightPos: pos,
       lightColor: col,
     });
@@ -58,8 +58,8 @@ describe("OdysseyUniformBuffers std140 packs", () => {
   });
 
   test("packShadow writes map active and strength vec4", () => {
-    const matrices = Array.from({ length: MAX_ODYSSEY_SHADOW_MAPS }, () => new THREE.Matrix4());
-    const worlds = Array.from({ length: MAX_ODYSSEY_SHADOW_MAPS }, () => new THREE.Vector3(9, 8, 7));
+    const matrices = Array.from({ length: MAX_ODYSSEY_SHADOW_MAPS }, () => new Matrix4());
+    const worlds = Array.from({ length: MAX_ODYSSEY_SHADOW_MAPS }, () => new Vector3(9, 8, 7));
     OdysseyUniformBuffers.packShadow({
       matrices,
       lightWorlds: worlds,

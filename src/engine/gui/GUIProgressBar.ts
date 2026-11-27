@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color } from "@math";
 import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
 import { TextureType } from "@core/enums/loaders/TextureType";
@@ -47,7 +48,7 @@ export class GUIProgressBar extends GUIControl {
     this.maxValue = ( control.hasField('MAXVALUE') ? control.getFieldByLabel('MAXVALUE')?.getValue() : 0 );
 
     this.progress = {
-      color: new THREE.Color(0, 0.658824, 0.980392),
+      color: new Color(0, 0.658824, 0.980392),
       corner: '',
       edge: '',
       fill: { texture: '' },
@@ -83,7 +84,7 @@ export class GUIProgressBar extends GUIControl {
           }
 
           if(typeof this.progress.color === 'undefined'){
-            this.progress.color = new THREE.Color(1, 1, 1);
+            this.progress.color = new Color(1, 1, 1);
           }
 
           this.progress.dimension = progress.getFieldByLabel('DIMENSION')?.getValue() || 0;

@@ -1,6 +1,7 @@
 import { GameObject } from "@engine/module/GameObject";
 import { GFFObject } from "@core/resource/GFFObject";
 import * as THREE from "three";
+import { Box3, Color, Vector2, Vector3 } from "@math";
 import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
 import { GameState } from "@engine/runtime/GameState";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -73,7 +74,7 @@ export class Trigger extends GameObject {
 
     this.tag = '';
     this.vertices = [];
-    this.box = new THREE.Box3();
+    this.box = new Box3();
 
     this.triggered = false;
     this.highlightHeight = 0.10000000149011612;
@@ -115,7 +116,7 @@ export class Trigger extends GameObject {
       if(model instanceof OdysseyModel3D){
         let pos = this.position.clone();
         if(this.boxContainsPoint(pos)){
-          let roomCenter = model.box.getCenter(new THREE.Vector3()).clone();
+          let roomCenter = model.box.getCenter(new Vector3()).clone();
           let distance = pos.distanceTo(roomCenter);
           if(distance < _distance){
             _distance = distance;
@@ -131,10 +132,10 @@ export class Trigger extends GameObject {
 
     try{
       const vertices = this.vertices.slice();
-      const holes: THREE.Vector2[][] = [];
+      const holes: Vector2[][] = [];
       const triangles = THREE.ShapeUtils.triangulateShape ( vertices, holes );
       trigGeom.setIndex(triangles.flat());
-      trigGeom.setAttribute( 'position', new THREE.Float32BufferAttribute( vertices.map( (v: THREE.Vector3) => v.toArray() ).flat(), 3 ) );
+      trigGeom.setAttribute( 'position', new THREE.Float32BufferAttribute( vertices.map( (v: Vector3) => v.toArray() ).flat(), 3 ) );
     }catch(e){
       console.error('Trigger', 'Failed to generate faces', {
         trigger: this,
@@ -205,7 +206,7 @@ export class Trigger extends GameObject {
     let trigGeom = this.getGeometry();
 
     let material = new THREE.MeshBasicMaterial({
-      color: new THREE.Color( 0xFFFFFF ),
+      color: new Color( 0xFFFFFF ),
       side: THREE.DoubleSide
     });
 

@@ -1,5 +1,6 @@
 import { describe, expect, test, jest, beforeEach } from '@jest/globals';
 import * as THREE from 'three';
+import { Vector3 } from "@math";
 import {
   warmRoomGpuResources,
   compileAreaRoomsVisible,
@@ -45,7 +46,7 @@ describe('warmRoomGpuResources', () => {
     const grass = new THREE.Group();
     grass.add(grassMesh);
 
-    warmRoomGpuResources([{ model, grass, grassBins: [{ mesh: grassMesh, center: new THREE.Vector3(), fade: 1 }] }], renderer);
+    warmRoomGpuResources([{ model, grass, grassBins: [{ mesh: grassMesh, center: new Vector3(), fade: 1 }] }], renderer);
 
     expect(inited).toEqual(
       expect.arrayContaining([map, lightMap, envMap, bumpMap, grassMap])

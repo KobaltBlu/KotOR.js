@@ -52,6 +52,7 @@ import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { getSavingThrowEffectBonus } from "@engine/effects/effect-bonuses";
@@ -974,7 +975,7 @@ export class Placeable extends GameObject {
   /**
    * Set the position
    */
-  setPosition(x: THREE.Vector3|number = 0, y = 0, z = 0){
+  setPosition(x: Vector3|number = 0, y = 0, z = 0){
     super.setPosition(x as any, y, z);
     PlaceableLightmapBaker.noteActivity(this);
     PlaceableLightmapBaker.invalidate(this);

@@ -1,7 +1,7 @@
 import { GameObject } from "@engine/module/GameObject";
 import { miniGameGunBulletSerializer } from "@engine/module/serialization/MiniGameGunBulletSerializer";
 import { GFFObject } from "@core/resource/GFFObject";
-import * as THREE from "three";
+import { Line3, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
@@ -29,8 +29,8 @@ import type { MGBulletHitInfo } from "@engine/module/minigame/MGBulletHit";
 export class MiniGameGunBullet extends GameObject {
   owner: GameObject;
   life: number;
-  direction: THREE.Vector3;
-  velocity: THREE.Vector3;
+  direction: Vector3;
+  velocity: Vector3;
   lifespan: any;
   model_name: string = '';
   collision_sound: string = '';
@@ -43,14 +43,14 @@ export class MiniGameGunBullet extends GameObject {
   exploding: boolean = false;
 
   /** GetPreviousPosition → GetPosition segment for HitCheckPart. */
-  directionLine: THREE.Line3 = new THREE.Line3();
-  directionLinePoint: THREE.Vector3 = new THREE.Vector3();
+  directionLine: Line3 = new Line3();
+  directionLinePoint: Vector3 = new Vector3();
   /** Last HitCheckPart world hit (explode orient). */
-  lastHitPoint: THREE.Vector3 = new THREE.Vector3();
-  lastHitNormal: THREE.Vector3 = new THREE.Vector3();
+  lastHitPoint: Vector3 = new Vector3();
+  lastHitNormal: Vector3 = new Vector3();
   private static _hitOut: MGHitCheckOut = {
-    point: new THREE.Vector3(),
-    normal: new THREE.Vector3(),
+    point: new Vector3(),
+    normal: new Vector3(),
   };
 
   constructor( template: GFFObject, owner: GameObject ){
@@ -62,8 +62,8 @@ export class MiniGameGunBullet extends GameObject {
     this.life = 0;
     this.hit = false;
 
-    this.direction = new THREE.Vector3();
-    this.velocity = new THREE.Vector3();
+    this.direction = new Vector3();
+    this.velocity = new Vector3();
   }
 
   /**

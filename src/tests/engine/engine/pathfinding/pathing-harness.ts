@@ -5,7 +5,7 @@
  * @file pathing-harness.ts
  */
 import { jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import type { Area } from "@engine/module/Area";
 import {
@@ -22,8 +22,8 @@ import { stepPartyFollowState } from "@engine/pathfinding/party-follow-sm";
 export const DT = 1 / 60;
 
 export type PathingCreature = Creature & {
-  position: THREE.Vector3;
-  setPosition: (v: THREE.Vector3 | number, y?: number, z?: number) => void;
+  position: Vector3;
+  setPosition: (v: Vector3 | number, y?: number, z?: number) => void;
   setComputedPath: jest.Mock;
   getComputedPath: jest.Mock;
   setAnimationState: jest.Mock;
@@ -62,7 +62,7 @@ export function makeOpenArea(options: {
     creatures: [],
     doors: [],
     placeables: [],
-    isPointWalkable: (p: THREE.Vector3) => {
+    isPointWalkable: (p: Vector3) => {
       if(!wall) return true;
       if(
         p.x > wall.minX && p.x < wall.maxX &&
@@ -72,12 +72,12 @@ export function makeOpenArea(options: {
       }
       return true;
     },
-    getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+    getNearestWalkablePoint: (p: Vector3) => p.clone(),
     path: {
       traverseToPoint: (
         _o: unknown,
-        from: THREE.Vector3,
-        to: THREE.Vector3
+        from: Vector3,
+        to: Vector3
       ) => ({
         points: [{ vector: from.clone() }, { vector: to.clone() }],
         fixWalkEdges: () => {},
@@ -100,7 +100,7 @@ export function makeCreature(
 ): PathingCreature {
   const creature = {
     id: extras.id ?? Math.floor(Math.random() * 100000),
-    position: new THREE.Vector3(x, y, z),
+    position: new Vector3(x, y, z),
     rotation: { z: 0 },
     area: extras.area,
     partyFollowInfo: { inSafetyRange: 0 },
@@ -114,12 +114,12 @@ export function makeCreature(
     walk: false,
     moveDirOverride: undefined,
     helperColor: 0,
-    forceVector: new THREE.Vector3(),
+    forceVector: new Vector3(),
     getComputedPath: jest.fn(() => undefined),
     setComputedPath: jest.fn(),
     setAnimationState: jest.fn(),
     setFacing: jest.fn(),
-    setPosition(v: THREE.Vector3 | number, yy = 0, zz = 0){
+    setPosition(v: Vector3 | number, yy = 0, zz = 0){
       if(typeof v === "object"){
         creature.position.copy(v);
       }else{
@@ -155,7 +155,7 @@ export function simulateFollowFrames(options: {
   companion: PathingCreature;
   leader: PathingCreature;
   /** Live offset each frame (defaults to GetFollowPosition-like lateral). */
-  getOffset?: (frame: number) => THREE.Vector3;
+  getOffset?: (frame: number) => Vector3;
   /** Optional leader motion each frame before the SM step. */
   moveLeader?: (leader: PathingCreature, frame: number, dt: number) => void;
   maxInner?: number;

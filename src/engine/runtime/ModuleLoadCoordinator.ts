@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine, AudioEmitter } from "@engine/audio";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
@@ -202,7 +203,7 @@ export class ModuleLoadCoordinator {
         prepare: async () => {
           ModuleLoadCoordinator.ResetModuleAudio();
 
-          GameState.renderer.setClearColor( new THREE.Color(GameState.module.area.sun.fogColor) );
+          GameState.renderer.setClearColor( new Color(GameState.module.area.sun.fogColor) );
 
           console.log('Area.initAreaObjects');
           // minigame areas: no party InGame HUD (swoop/turret).
@@ -262,7 +263,7 @@ export class ModuleLoadCoordinator {
     GameState.scene.visible = false;
     EngineModeController.SetEngineMode(EngineMode.LOADING);
     GameState.GameObjectManager.Reset();
-    GameState.renderer.setClearColor(new THREE.Color(0, 0, 0));
+    GameState.renderer.setClearColor(new Color(0, 0, 0));
     GameState.AlphaTest = 0;
     GameState.holdWorldFadeInForDialog = false;
     GameState.areaTransitionPending = false;

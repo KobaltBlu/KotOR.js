@@ -6,6 +6,7 @@
  */
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
 import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 const creaturesGroup = new THREE.Group();
 const scene = new THREE.Scene();
@@ -101,7 +102,7 @@ describe('swoop obstacle / enemy rendering attach', () => {
   });
 
   it('obstacle loadModel sets container to LYT pos once (model local origin)', async () => {
-    const layoutPos = new THREE.Vector3(40, 80, 5);
+    const layoutPos = new Vector3(40, 80, 5);
     const obstacle = new MiniGameObstacle(undefined as any, {
       name: 'mg_testpad',
       position: layoutPos.clone(),
@@ -119,7 +120,7 @@ describe('swoop obstacle / enemy rendering attach', () => {
     expect(obstacle.position.z).toBe(5);
     // World = container only (not 2×).
     obstacle.container.updateMatrixWorld(true);
-    const world = new THREE.Vector3();
+    const world = new Vector3();
     model.getWorldPosition(world);
     expect(world.x).toBeCloseTo(40);
     expect(world.y).toBeCloseTo(80);
@@ -138,7 +139,7 @@ describe('swoop obstacle / enemy rendering attach', () => {
     const template = { RootNode: { hasField: () => false } } as any;
     const obstacle = new MiniGameObstacle(template, {
       name: 'm03mg_mgo01',
-      position: new THREE.Vector3(1, 2, 3),
+      position: new Vector3(1, 2, 3),
     });
     expect(obstacle.template).toBe(template);
   });
@@ -147,7 +148,7 @@ describe('swoop obstacle / enemy rendering attach', () => {
     const mg = Object.create(MiniGame.prototype) as MiniGame;
     const worldModel = { materials: [{}], name: 'bike' } as any;
     mg.player = {
-      position: new THREE.Vector3(0, 0, 2), // tunnel-local — must not be used for lights
+      position: new Vector3(0, 0, 2), // tunnel-local — must not be used for lights
       models: [worldModel],
       gunBanks: [],
       camera: { materials: [{}], name: 'hud_cam' },
@@ -155,12 +156,12 @@ describe('swoop obstacle / enemy rendering attach', () => {
     mg.enemies = [];
     mg.obstacles = [
       {
-        position: new THREE.Vector3(100, 20, 2),
+        position: new Vector3(100, 20, 2),
         models: [{ materials: [{}], name: 'buoy' }],
       } as any,
     ];
 
-    const out: Array<{ model?: unknown; position?: THREE.Vector3 }> = [];
+    const out: Array<{ model?: unknown; position?: Vector3 }> = [];
     mg.collectLightingModels(out);
 
     expect(out.length).toBe(2);

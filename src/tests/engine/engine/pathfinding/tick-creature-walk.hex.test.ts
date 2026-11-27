@@ -3,11 +3,11 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const blocker = {
   id: 9,
-  position: new THREE.Vector3(1, 0, 0),
+  position: new Vector3(1, 0, 0),
 };
 
 jest.mock("@engine/runtime/GameState", () => ({
@@ -69,12 +69,12 @@ describe("tickCreatureWalk mid-step hex (G2)", () => {
     nudgeFriendlyCreaturesMock.mockReset();
     plotHexMock.mockReset();
     owner = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       rotation: { z: 0 },
       area: {
         creatures: [blocker],
         isPointWalkable: () => true,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
       },
       pathBlockFailCount: 0,
       locomotionScale: 1,
@@ -97,7 +97,7 @@ describe("tickCreatureWalk mid-step hex (G2)", () => {
     noCreaturesMock.mockReturnValue({ clear: false, blockingCreatureId: 9 });
     nudgeFriendlyCreaturesMock.mockReturnValue(true);
 
-    tickCreatureWalk(owner, new THREE.Vector3(5, 0, 0), false, 0.05);
+    tickCreatureWalk(owner, new Vector3(5, 0, 0), false, 0.05);
 
     expect(nudgeFriendlyCreaturesMock).toHaveBeenCalled();
     expect(plotHexMock).not.toHaveBeenCalled();
@@ -109,7 +109,7 @@ describe("tickCreatureWalk mid-step hex (G2)", () => {
     nudgeFriendlyCreaturesMock.mockReturnValue(false);
     plotHexMock.mockReturnValue({ spliced: true });
 
-    tickCreatureWalk(owner, new THREE.Vector3(5, 0, 0), false, 0.05);
+    tickCreatureWalk(owner, new Vector3(5, 0, 0), false, 0.05);
 
     expect(plotHexMock).toHaveBeenCalledTimes(1);
     expect(owner.pathBlockFailCount).toBe(0); // reset on successful splice
@@ -120,7 +120,7 @@ describe("tickCreatureWalk mid-step hex (G2)", () => {
     nudgeFriendlyCreaturesMock.mockReturnValue(false);
     plotHexMock.mockReturnValue({ spliced: false });
 
-    tickCreatureWalk(owner, new THREE.Vector3(5, 0, 0), false, 0.05);
+    tickCreatureWalk(owner, new Vector3(5, 0, 0), false, 0.05);
 
     expect(plotHexMock).toHaveBeenCalledTimes(1);
     expect(owner.setAnimationState).toHaveBeenCalled();
@@ -133,7 +133,7 @@ describe("tickCreatureWalk mid-step hex (G2)", () => {
     nudgeFriendlyCreaturesMock.mockReturnValue(false);
     owner.pathBlockFailCount = 5; // next fail → 6
 
-    tickCreatureWalk(owner, new THREE.Vector3(5, 0, 0), false, 0.05);
+    tickCreatureWalk(owner, new Vector3(5, 0, 0), false, 0.05);
 
     expect(plotHexMock).not.toHaveBeenCalled();
     expect(owner.setComputedPath).toHaveBeenCalledWith(undefined);
@@ -145,7 +145,7 @@ describe("tickCreatureWalk mid-step hex (G2)", () => {
     owner.pathBlockFailCount = 3;
     owner.walkSpeedFactor = 0.75;
 
-    const result = tickCreatureWalk(owner, new THREE.Vector3(5, 0, 0), false, 0.05, {
+    const result = tickCreatureWalk(owner, new Vector3(5, 0, 0), false, 0.05, {
       useRangeTargetId: 9,
     });
 

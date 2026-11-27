@@ -3,7 +3,7 @@ import type { OdysseyModelAnimation, OdysseyModelAnimationManager } from "@engin
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import { IOdysseyControllerGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerGeneric";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 /**
  * ColorEndController class.
@@ -18,7 +18,7 @@ export class ColorEndController extends OdysseyController {
 
   type: OdysseyModelControllerType = OdysseyModelControllerType.ColorEnd;
 
-  private static _rgb = new THREE.Vector3();
+  private static _rgb = new Vector3();
 
   constructor( controller: IOdysseyControllerGeneric){
     super(controller);

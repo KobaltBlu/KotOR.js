@@ -1,6 +1,7 @@
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from 'three';
+import { Box3, Euler, Quaternion, Sphere, Vector3 } from "@math";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 
 /** TabState.tsx is not type-checkable under Jest (`JSX` types). */
@@ -18,12 +19,12 @@ export class ForgeGameObject extends EventListenerModel {
 
   area: any;
 
-  position: THREE.Vector3 = new THREE.Vector3();
-  rotation: THREE.Euler = new THREE.Euler();
-  scale: THREE.Vector3 = new THREE.Vector3(1, 1, 1);
-  quaternion: THREE.Quaternion = new THREE.Quaternion();
-  box: THREE.Box3 = new THREE.Box3();
-  sphere: THREE.Sphere = new THREE.Sphere();
+  position: Vector3 = new Vector3();
+  rotation: Euler = new Euler();
+  scale: Vector3 = new Vector3(1, 1, 1);
+  quaternion: Quaternion = new Quaternion();
+  box: Box3 = new Box3();
+  sphere: Sphere = new Sphere();
 
   templateResRef: string = '';
   templateResType: typeof KotOR.ResourceTypes = KotOR.ResourceTypes.NA;
@@ -35,9 +36,10 @@ export class ForgeGameObject extends EventListenerModel {
   constructor(){
     super();
     this.position = this.container.position;
-    this.rotation = this.container.rotation;
+    // The container is still a three.js Object3D; its Euler/Quaternion share our runtime layout.
+    this.rotation = this.container.rotation as unknown as Euler;
     this.scale = this.container.scale;
-    this.quaternion = this.container.quaternion;
+    this.quaternion = this.container.quaternion as unknown as Quaternion;
     this.container.userData.forgeGameObject = this;
   }
 

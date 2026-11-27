@@ -1,6 +1,7 @@
 /**
  * Enforces KotOR.js layer import rules:
- *   @core/*   → only @core/* and npm packages
+ *   @math/*   → only @math/* (no npm packages, no renderer)
+ *   @core/*   → @core/*, @math/* and npm packages
  *   @engine/* → @core/* and @engine/* (never @apps/*)
  *   @apps/*   → @core/*, same-app @apps/<app>/*, and engine only via
  *               @apps/<app>/KotOR (value imports). `import type` from
@@ -22,9 +23,10 @@ const REPORT_ONLY = process.argv.includes('--report');
 const IMPORT_RE =
   /(?:import|export)(?:\s+type)?[\s\w{},*]*(?:\s+from\s+)?['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
 
-/** @returns {'core'|'engine'|'apps'|'root'|'other'|null} */
+/** @returns {'math'|'core'|'engine'|'apps'|'root'|'other'|null} */
 function layerOfFile(absPath) {
   const rel = path.relative(SRC, absPath).replace(/\\/g, '/');
+  if (rel.startsWith('math/') || rel === 'math') return 'math';
   if (rel.startsWith('core/') || rel === 'core') return 'core';
   if (rel.startsWith('engine/') || rel === 'engine') return 'engine';
   if (rel.startsWith('apps/') || rel === 'apps') return 'apps';
@@ -35,6 +37,9 @@ function layerOfFile(absPath) {
 
 /** @returns {{ layer: string, spec: string } | null} */
 function resolveSpecifier(spec, fromFile) {
+  if (spec === '@math' || spec.startsWith('@math/')) {
+    return { layer: 'math', spec };
+  }
   if (spec.startsWith('@core/')) {
     return { layer: 'core', spec };
   }
@@ -50,6 +55,7 @@ function resolveSpecifier(spec, fromFile) {
   // Legacy @/ — treat as unresolved during migration (report as other).
   if (spec.startsWith('@/')) {
     const rest = spec.slice(2);
+    if (rest.startsWith('math/')) return { layer: 'math', spec };
     if (rest.startsWith('core/')) return { layer: 'core', spec };
     if (rest.startsWith('engine/')) return { layer: 'engine', spec };
     if (rest.startsWith('apps/')) return { layer: 'apps', spec };
@@ -73,6 +79,7 @@ function resolveSpecifier(spec, fromFile) {
     }
     // Directory may exist without us finding the file — classify by path.
     const rel = path.relative(SRC, resolved).replace(/\\/g, '/');
+    if (rel.startsWith('math/')) return { layer: 'math', spec };
     if (rel.startsWith('core/')) return { layer: 'core', spec };
     if (rel.startsWith('engine/')) return { layer: 'engine', spec };
     if (rel.startsWith('apps/')) return { layer: 'apps', spec };
@@ -141,6 +148,19 @@ for (const file of files) {
   const relFile = path.relative(ROOT, file).replace(/\\/g, '/');
 
   for (const { spec, isTypeOnly } of imports) {
+    // Math is a leaf layer: it may only import other math modules.
+    if (fromLayer === 'math') {
+      const resolvedMath = resolveSpecifier(spec, file);
+      if (!resolvedMath || resolvedMath.layer !== 'math') {
+        violations.push({
+          file: relFile,
+          rule: 'math-isolation',
+          message: `math must only import math: ${spec}`,
+        });
+      }
+      continue;
+    }
+
     // Core must not depend on three / WebGL (format parsers stay data-only).
     if (fromLayer === 'core') {
       const bare = spec.replace(/^three\/.*/, 'three');

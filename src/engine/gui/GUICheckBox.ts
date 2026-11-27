@@ -2,6 +2,7 @@ import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import * as THREE from "three";
+import { Color, Vector2 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
@@ -56,7 +57,7 @@ export class GUICheckBox extends GUIControl{
     this.value = 0;
 
     this.borderSelected = {
-      color: new THREE.Color(0, 0.658824, 0.980392),
+      color: new Color(0, 0.658824, 0.980392),
       corner: '',
       edge: '',
       fill: { texture: '' },
@@ -68,7 +69,7 @@ export class GUICheckBox extends GUIControl{
     };
 
     this.highlightSelected = {
-      color: new THREE.Color(0, 0.658824, 0.980392),
+      color: new Color(0, 0.658824, 0.980392),
       corner: '',
       edge: '',
       fill: { texture: '' },
@@ -92,7 +93,7 @@ export class GUICheckBox extends GUIControl{
         }
 
         if(typeof this.borderSelected.color === 'undefined'){
-          this.borderSelected.color = new THREE.Color(1, 1, 1);
+          this.borderSelected.color = new Color(1, 1, 1);
         }
 
         this.borderSelected.dimension = selected.getFieldByLabel('DIMENSION').getValue() || 0;
@@ -119,7 +120,7 @@ export class GUICheckBox extends GUIControl{
         }
 
         if(typeof this.highlightSelected.color === 'undefined'){
-          this.highlightSelected.color = new THREE.Color(1, 1, 1);
+          this.highlightSelected.color = new Color(1, 1, 1);
         }
 
         this.highlightSelected.dimension = highlightSelected.getFieldByLabel('DIMENSION').getValue() || 0;
@@ -212,8 +213,8 @@ export class GUICheckBox extends GUIControl{
    * Center of the 25×25 glyph in widget space.
    * K1: `(left, top + 2 + (height - 0x19) / 2)` → center-origin `(−(W−25)/2, −2)`.
    */
-  getOptionsCheckboxCenter(): THREE.Vector2 {
-    return new THREE.Vector2(
+  getOptionsCheckboxCenter(): Vector2 {
+    return new Vector2(
       -truncDiv(asExtentInt(this.extent.width) - OPTIONS_CHECKBOX_SIZE, 2),
       -2
     );
@@ -352,7 +353,7 @@ export class GUICheckBox extends GUIControl{
       this.value ? this.highlightSelected.color : this.defaultHighlightColor
     );
     this.chrome.material.uniforms.fillDiffuse.value.copy(
-      this.isOptionsStyleLayout() ? this.defaultColor : new THREE.Color(1, 1, 1)
+      this.isOptionsStyleLayout() ? this.defaultColor : new Color(1, 1, 1)
     );
 
     if(this.isOptionsStyleLayout()){

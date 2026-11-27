@@ -4,6 +4,7 @@ import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
 import * as THREE from 'three';
+import { Color, type Intersection, MathUtils, Vector2, Vector3 } from "@math";
 import * as KotOR from "@apps/forge/KotOR";
 import { Project } from "@apps/forge/Project";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -103,7 +104,7 @@ export class TabModuleEditorState extends TabState {
   module: ForgeModule | undefined;
   areFile: EditorFile | undefined;
   gitFile: EditorFile | undefined;
-  groundColor: THREE.Color;
+  groundColor: Color;
   groundGeometry: THREE.WireframeGeometry<THREE.PlaneGeometry>;
   groundMaterial: THREE.LineBasicMaterial;
   groundMesh: THREE.LineSegments<THREE.WireframeGeometry<THREE.PlaneGeometry>, THREE.LineBasicMaterial>;
@@ -112,7 +113,7 @@ export class TabModuleEditorState extends TabState {
   ghostPreviewMesh: THREE.Mesh;
   entryMarker: THREE.Object3D;
   selectedEntryPoint: boolean = false;
-  previewPosition: THREE.Vector3 = new THREE.Vector3();
+  previewPosition: Vector3 = new Vector3();
   previewValid: boolean = false;
   
   // Selected game object
@@ -122,7 +123,7 @@ export class TabModuleEditorState extends TabState {
   private ctrlSnapToggle: boolean = false;
   private shiftSelecting: boolean = false;
   private pathOverlayGroup: THREE.Group = new THREE.Group();
-  private multiSelectPrevPos: THREE.Vector3 = new THREE.Vector3();
+  private multiSelectPrevPos: Vector3 = new Vector3();
   private multiSelectPrevRotZ: number = 0;
   private multiSelectTracking: boolean = false;
 
@@ -145,7 +146,7 @@ export class TabModuleEditorState extends TabState {
   private pendingFocusEntry = false;
   
   // Mouse vector for raycasting (reused to avoid allocation)
-  private mouseVector: THREE.Vector2 = new THREE.Vector2();
+  private mouseVector: Vector2 = new Vector2();
   private onModuleHelpersChange = (): void => {
     this.visibilityService.loadFromSettings();
     this.applyModuleHelperVisibility();
@@ -164,7 +165,7 @@ export class TabModuleEditorState extends TabState {
     forgeModuleSettings.addListener(this.onModuleHelpersChange);
     
     // Geometry
-    this.groundColor = new THREE.Color(0.5, 0.5, 0.5);
+    this.groundColor = new Color(0.5, 0.5, 0.5);
     this.groundGeometry = new THREE.WireframeGeometry(new THREE.PlaneGeometry( 2500, 2500, 100, 100 ));
     this.groundMaterial = new THREE.LineBasicMaterial( { color: this.groundColor, linewidth: 2 } );
     this.groundMesh = new THREE.LineSegments( this.groundGeometry, this.groundMaterial );
@@ -619,7 +620,7 @@ export class TabModuleEditorState extends TabState {
     const controls = this.ui3DRenderer.transformControls as any;
     const snapping = this.ctrlSnapToggle ? !this.snapEnabled : this.snapEnabled;
     controls.setTranslationSnap?.(snapping ? this.snapPosition : null);
-    controls.setRotationSnap?.(snapping ? THREE.MathUtils.degToRad(this.snapAngleDeg) : null);
+    controls.setRotationSnap?.(snapping ? MathUtils.degToRad(this.snapAngleDeg) : null);
     if(this.selectedEntryPoint && this.module){
       this.module.entryX = this.entryMarker.position.x;
       this.module.entryY = this.entryMarker.position.y;
@@ -781,7 +782,7 @@ export class TabModuleEditorState extends TabState {
     });
   }
 
-  findPlacementIntersection(): THREE.Intersection | null {
+  findPlacementIntersection(): Intersection | null {
     if(!this.ui3DRenderer || !this.ui3DRenderer.canvas || !this.module?.area){
       return null;
     }
@@ -795,7 +796,7 @@ export class TabModuleEditorState extends TabState {
     this.ui3DRenderer.raycaster.setFromCamera(this.mouseVector, this.ui3DRenderer.camera);
     
     // Try to intersect with walkmesh first, then ground plane
-    let intersection: THREE.Intersection | null = null;
+    let intersection: Intersection | null = null;
     
     // Use cached walkmesh objects from ForgeArea
     const walkmeshObjects = this.module.area.getWalkmeshObjects();
@@ -1264,7 +1265,7 @@ export class TabModuleEditorState extends TabState {
     this.processEventListener('onPreviewSpawnModeChange', [this.previewSpawnMode]);
   }
 
-  placeGameObject(position: THREE.Vector3, options?: { oneShot?: boolean }){
+  placeGameObject(position: Vector3, options?: { oneShot?: boolean }){
     if(!this.module?.area || !this.selectedGameObjectType){
       return;
     }
@@ -1583,7 +1584,7 @@ export class TabModuleEditorState extends TabState {
     }
     this.pendingFocusEntry = false;
 
-    const entry = new THREE.Vector3(
+    const entry = new Vector3(
       this.module.entryX,
       this.module.entryY,
       this.module.entryZ,
@@ -1652,7 +1653,7 @@ export class TabModuleEditorState extends TabState {
     this.module.entryX = cam.position.x;
     this.module.entryY = cam.position.y;
     this.module.entryZ = cam.position.z;
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    const forward = new Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
     const len = Math.hypot(forward.x, forward.y) || 1;
     this.module.entryDirectionX = forward.x / len;
     this.module.entryDirectionY = forward.y / len;

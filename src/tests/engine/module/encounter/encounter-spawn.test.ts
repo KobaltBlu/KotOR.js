@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const safeMock = jest.fn();
 const nonVisMock = jest.fn();
@@ -49,8 +49,8 @@ function makeEncounter(partial: Partial<Encounter> = {}): Encounter {
     creatureList: [{ resref: "g_enemy", cr: 1 }],
     spawnList: [],
     spawnPointList: [],
-    position: new THREE.Vector3(10, 20, 0),
-    lastEntered: { position: new THREE.Vector3(0, 0, 0), isPC: 1 },
+    position: new Vector3(10, 20, 0),
+    lastEntered: { position: new Vector3(0, 0, 0), isPC: 1 },
     spawnPoolRecovered: 0,
     spawnPoolActive: 0,
     difficulty: 1,
@@ -77,11 +77,11 @@ describe("pickSpawnPosition fail paths", () => {
   it("falls through to NonVisible when Safe fails with spawn points", () => {
     const enc = makeEncounter({
       spawnPointList: [
-        { position: new THREE.Vector3(50, 50, 0), orientation: 0 } as any,
+        { position: new Vector3(50, 50, 0), orientation: 0 } as any,
       ],
     });
     safeMock.mockReturnValue(false);
-    nonVisMock.mockImplementation((_a: unknown, _c: unknown, out: THREE.Vector3) => {
+    nonVisMock.mockImplementation((_a: unknown, _c: unknown, out: Vector3) => {
       out.set(11, 22, 0);
       return true;
     });
@@ -95,7 +95,7 @@ describe("pickSpawnPosition fail paths", () => {
 
   it("aborts when NonVisible returns sentinel (−1,−1,−1)", () => {
     const enc = makeEncounter({ spawnPointList: [] });
-    nonVisMock.mockImplementation((_a: unknown, _c: unknown, out: THREE.Vector3) => {
+    nonVisMock.mockImplementation((_a: unknown, _c: unknown, out: Vector3) => {
       out.set(-1, -1, -1);
       return false;
     });

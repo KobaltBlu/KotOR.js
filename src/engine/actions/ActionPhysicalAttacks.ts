@@ -25,7 +25,7 @@ import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
-import * as THREE from 'three';
+import { MathUtils, Vector3 } from "@math";
 import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
@@ -36,7 +36,7 @@ import {
 import { tryForceJumpApproach } from "@engine/combat/try-force-jump-approach";
 
 export type MeleeBackoffResult = {
-  position: THREE.Vector3;
+  position: Vector3;
   clippedDesired: number;
   clear: boolean;
 };
@@ -100,11 +100,11 @@ export class ActionPhysicalAttacks extends Action {
     attacker: Creature,
     target: GameObject,
     desired: number
-  ): THREE.Vector3 {
+  ): Vector3 {
     const dx = attacker.position.x - target.position.x;
     const dy = attacker.position.y - target.position.y;
     const len = Math.sqrt(dx * dx + dy * dy) || 1.0;
-    return new THREE.Vector3(
+    return new Vector3(
       target.position.x + (dx / len) * desired,
       target.position.y + (dy / len) * desired,
       attacker.position.z
@@ -115,7 +115,7 @@ export class ActionPhysicalAttacks extends Action {
     attacker: Creature,
     target: GameObject,
     desired: number
-  ): THREE.Vector3 {
+  ): Vector3 {
     return ActionPhysicalAttacks.resolveMeleeBackoff(attacker, target, desired).position;
   }
 
@@ -463,7 +463,7 @@ export class ActionPhysicalAttacks extends Action {
         TURN_SPEED_FAST
       );
 
-      const attack_sound = THREE.MathUtils.randInt(0, 2);
+      const attack_sound = MathUtils.randInt(0, 2);
       switch(attack_sound){
         case 1:
           this.owner.playSoundSet(SSFType.ATTACK_2);

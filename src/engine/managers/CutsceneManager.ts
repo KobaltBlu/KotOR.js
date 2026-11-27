@@ -18,6 +18,7 @@ import { CutsceneMode } from "@core/enums/dialog/CutsceneMode";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { pushDialogSnapshotToDebugger } from "@engine/debug/inspect/dialogSnapshot";
 import * as THREE from "three";
+import { Quaternion, Vector3 } from "@math";
 import { CameraMode } from "@core/enums/dialog/CameraMode";
 import { ICameraState } from "@engine/interface/dialog/ICameraState";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
@@ -195,8 +196,8 @@ export class CutsceneManager {
     barkScreenX: number;
     barkScreenY: number;
   } | undefined = undefined;
-  static readonly #tmpCamDir = new THREE.Vector3();
-  static readonly #tmpCamQuat = new THREE.Quaternion();
+  static readonly #tmpCamDir = new Vector3();
+  static readonly #tmpCamQuat = new Quaternion();
 
   static cameraState: ICameraState = {
     mode: CameraMode.DIALOG,
@@ -2018,8 +2019,8 @@ export class CutsceneManager {
       && isAspyrCarthDialogCameraHack(this.dialog?.resref || this.conversation_name);
     if(!modded && aspyrVanilla){
       applyAspyrPlaceableCameraHack(
-        dialog.position, dialog.quaternion, modded, true,
-        dialog.position, dialog.quaternion
+        dialog.position, dialog.quaternion as unknown as Quaternion, modded, true,
+        dialog.position, dialog.quaternion as unknown as Quaternion
       );
     }
 
@@ -2231,10 +2232,10 @@ export class CutsceneManager {
       // at origin while participant.position is already correct, which previously
       // locked auto-angle cameras at (0,0,0) until a body move.
       if(!listener.position){
-        listener.position = new THREE.Vector3();
+        listener.position = new Vector3();
       }
       if(!listener.rotation){
-        listener.rotation = new THREE.Vector3();
+        listener.rotation = new Vector3();
       }
       listener.position.copy(listener.participant.position);
       listener.rotation.set(
@@ -2244,10 +2245,10 @@ export class CutsceneManager {
       );
 
       if(!speaker.position){
-        speaker.position = new THREE.Vector3();
+        speaker.position = new Vector3();
       }
       if(!speaker.rotation){
-        speaker.rotation = new THREE.Vector3();
+        speaker.rotation = new Vector3();
       }
       speaker.position.copy(speaker.participant.position);
       speaker.rotation.set(
@@ -2327,8 +2328,8 @@ export class CutsceneManager {
     }
   }
 
-  static #tmpDialogCamPos = new THREE.Vector3();
-  static #tmpDialogCamLook = new THREE.Vector3();
+  static #tmpDialogCamPos = new Vector3();
+  static #tmpDialogCamLook = new Vector3();
 
   /**
    * Apply GetCameraParameters framing  to camera_dialog.
@@ -2338,8 +2339,8 @@ export class CutsceneManager {
    */
   static applyDialogCameraShot(
     shotType: number,
-    speakerPos: THREE.Vector3,
-    listenerPos: THREE.Vector3,
+    speakerPos: Vector3,
+    listenerPos: Vector3,
     swapParticipants = false
   ){
     const sp = swapParticipants ? listenerPos : speakerPos;
@@ -2427,7 +2428,7 @@ export class CutsceneManager {
    * Orient camera_dialog toward a look point using Aurora yaw/pitch (roll 0)
    * with the placeable-camera +90° bridge so THREE −Z equals the look direction.
    */
-  static applyDialogCameraLookAt(pos: THREE.Vector3, look: THREE.Vector3) {
+  static applyDialogCameraLookAt(pos: Vector3, look: Vector3) {
     this.#tmpCamDir.set(look.x - pos.x, look.y - pos.y, look.z - pos.z);
     auroraCameraLookOrientation(this.#tmpCamDir, this.#tmpCamQuat);
     const dialog = GameState.camera_dialog;
@@ -2441,7 +2442,7 @@ export class CutsceneManager {
    * OldHitCheck uses object position + object camera height; otherwise
    * CAMERAHOOK (with height fallback).
    */
-  static getDialogFramingPosition(obj: GameObject): THREE.Vector3 {
+  static getDialogFramingPosition(obj: GameObject): Vector3 {
     if(this.dialog?.oldHitCheck){
       const position = obj.position.clone();
       position.z += obj.getCameraHeight();
@@ -2455,11 +2456,11 @@ export class CutsceneManager {
    * HitCheck counts for type-2/3 shots on each side. Side 2 wins ties.
    * Type-3 shots count up to 3 rays when OldHitCheck is clear (SetShot).
    */
-  static pickDialogCameraSide(speakerPos: THREE.Vector3, listenerPos: THREE.Vector3): number {
+  static pickDialogCameraSide(speakerPos: Vector3, listenerPos: Vector3): number {
     let hitsSide1 = 0;
     let hitsSide2 = 0;
-    const tmpPos = new THREE.Vector3();
-    const tmpLook = new THREE.Vector3();
+    const tmpPos = new Vector3();
+    const tmpLook = new Vector3();
     for(const type of [2, 3]){
       for(const side of [1, 2] as const){
         computeDialogCameraShot(
@@ -2481,10 +2482,10 @@ export class CutsceneManager {
    */
   static countDialogCameraHits(
     shotType: number,
-    cameraPosition: THREE.Vector3,
-    lookPosition: THREE.Vector3,
-    speakerPos: THREE.Vector3,
-    listenerPos: THREE.Vector3
+    cameraPosition: Vector3,
+    lookPosition: Vector3,
+    speakerPos: Vector3,
+    listenerPos: Vector3
   ): number {
     let hits = 0;
     if(this.checkCameraCollision(cameraPosition, lookPosition)) hits++;
@@ -2497,10 +2498,10 @@ export class CutsceneManager {
 
   static checkDialogCameraObstruction(
     shotType: number,
-    cameraPosition: THREE.Vector3,
-    lookPosition: THREE.Vector3,
-    speakerPos: THREE.Vector3,
-    listenerPos: THREE.Vector3
+    cameraPosition: Vector3,
+    lookPosition: Vector3,
+    speakerPos: Vector3,
+    listenerPos: Vector3
   ): boolean {
     return this.countDialogCameraHits(
       shotType, cameraPosition, lookPosition, speakerPos, listenerPos
@@ -2575,7 +2576,7 @@ export class CutsceneManager {
     );
   }
 
-  static #tmpMPVec3 = new THREE.Vector3();
+  static #tmpMPVec3 = new Vector3();
   /**
    * Get the camera midpoint
    * @param pointA - The first point
@@ -2583,7 +2584,7 @@ export class CutsceneManager {
    * @param percentage - The percentage to use
    * @returns The camera midpoint
    */
-  static getCameraMidPoint(pointA: THREE.Vector3, pointB: THREE.Vector3, percentage = 0.5): THREE.Vector3 {
+  static getCameraMidPoint(pointA: Vector3, pointB: Vector3, percentage = 0.5): Vector3 {
     // Calculate midpoint without cloning - more efficient
     this.#tmpMPVec3.x = pointA.x + (pointB.x - pointA.x) * percentage;
     this.#tmpMPVec3.y = pointA.y + (pointB.y - pointA.y) * percentage;
@@ -2600,7 +2601,7 @@ export class CutsceneManager {
    * geometry when the camera sat in a third room (e.g. OTS across the map).
    * Full model-AABB HitCheck remains a residual.
    */
-  static checkCameraCollision(cameraPosition: THREE.Vector3, targetPosition: THREE.Vector3): boolean {
+  static checkCameraCollision(cameraPosition: Vector3, targetPosition: Vector3): boolean {
     if (!GameState.module?.area) {
       return false;
     }
@@ -2667,7 +2668,7 @@ export class CutsceneManager {
    * @param maxDistance - The maximum desired distance
    * @returns The adjusted distance (may be less than maxDistance if collision detected)
    */
-  static adjustCameraDistanceForCollision(cameraPosition: THREE.Vector3, targetPosition: THREE.Vector3, maxDistance: number): number {
+  static adjustCameraDistanceForCollision(cameraPosition: Vector3, targetPosition: Vector3, maxDistance: number): number {
     if (!GameState.module?.area) {
       return maxDistance;
     }

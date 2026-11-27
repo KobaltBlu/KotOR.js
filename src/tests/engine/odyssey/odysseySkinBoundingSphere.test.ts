@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import * as THREE from 'three';
+import { Matrix4, Vector3 } from "@math";
 import {
   installOdysseySkeletonUpdate,
   markOdysseySkeletonDirty,
@@ -27,12 +28,12 @@ function makeSkinnedWithBone(boneLocalY = 1): {
   skin.add(bone);
   skin.updateMatrixWorld(true);
   // Inverse at bind pose (skin-local bone world after first updateMatrixWorld).
-  const inv = new THREE.Matrix4().copy(bone.matrixWorld).invert();
+  const inv = new Matrix4().copy(bone.matrixWorld).invert();
   // For detached identity bind, MDL inverses are skin-local; rebuild inverse
   // relative to skin so boneMatrices stay mesh-local when the skin translates.
-  const skinInv = new THREE.Matrix4().copy(skin.matrixWorld).invert();
-  const boneLocal = new THREE.Matrix4().multiplyMatrices(skinInv, bone.matrixWorld);
-  const boneInverse = new THREE.Matrix4().copy(boneLocal).invert();
+  const skinInv = new Matrix4().copy(skin.matrixWorld).invert();
+  const boneLocal = new Matrix4().multiplyMatrices(skinInv, bone.matrixWorld);
+  const boneInverse = new Matrix4().copy(boneLocal).invert();
   const skeleton = new THREE.Skeleton([bone], [boneInverse]);
   skin.bindMode = 'detached';
   skin.bind(skeleton, ODYSSEY_IDENTITY_BIND_MATRIX);
@@ -63,7 +64,7 @@ describe('Odyssey skinned boundingSphere refresh', () => {
     installOdysseySkeletonUpdate(skeleton, skin);
     skeleton.update();
 
-    const a = new THREE.Vector3().fromBufferAttribute(skin.geometry.attributes.position, 0);
+    const a = new Vector3().fromBufferAttribute(skin.geometry.attributes.position, 0);
     const b = a.clone();
     skin.applyBoneTransform(0, a);
     skin.boneTransform(0, b);

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Matrix4, Quaternion, Vector3 } from "@math";
 import type { OdysseyModelNodeSaber } from "@engine/odyssey/OdysseyModelNodeSaber";
 import {
   OdysseySaberTrailGeometry,
@@ -23,7 +24,7 @@ const ROTATION_EPSILON = 1e-6;
  */
 const TIP_EPSILON_SQ = 2.5e-7;
 /** Local tip used for motion detection (near profile tip along blade Z). */
-const TIP_LOCAL = new THREE.Vector3(0, 0, 0.9);
+const TIP_LOCAL = new Vector3(0, 0, 0.9);
 /** History samples before showing overlay (live tip always anchors the head). */
 const MIN_ACTIVE_SAMPLES = 2;
 
@@ -77,15 +78,15 @@ export class OdysseySaberTrail {
   private dirty: SaberTrailDirty = SaberTrailDirty.Visibility;
   private disposed = false;
 
-  private readonly previousPosition = new THREE.Vector3();
-  private readonly previousOrientation = new THREE.Quaternion();
-  private readonly currentPosition = new THREE.Vector3();
-  private readonly currentOrientation = new THREE.Quaternion();
-  private readonly currentScale = new THREE.Vector3();
-  private readonly samplePosition = new THREE.Vector3();
-  private readonly sampleOrientation = new THREE.Quaternion();
-  private readonly previousTip = new THREE.Vector3();
-  private readonly currentTip = new THREE.Vector3();
+  private readonly previousPosition = new Vector3();
+  private readonly previousOrientation = new Quaternion();
+  private readonly currentPosition = new Vector3();
+  private readonly currentOrientation = new Quaternion();
+  private readonly currentScale = new Vector3();
+  private readonly samplePosition = new Vector3();
+  private readonly sampleOrientation = new Quaternion();
+  private readonly previousTip = new Vector3();
+  private readonly currentTip = new Vector3();
   private initialized = false;
 
   constructor(
@@ -126,7 +127,7 @@ export class OdysseySaberTrail {
     void parentNode;
   }
 
-  update(delta: number, matrixWorld: THREE.Matrix4): void {
+  update(delta: number, matrixWorld: Matrix4): void {
     if (this.disposed) return;
 
     if (delta > MAX_TRAIL_DELTA) {
@@ -234,7 +235,7 @@ export class OdysseySaberTrail {
     this.rebuildIfDirty(matrixWorld);
   }
 
-  reset(matrixWorld?: THREE.Matrix4): void {
+  reset(matrixWorld?: Matrix4): void {
     if (this.disposed) return;
 
     this.writeIndex = 0;
@@ -280,8 +281,8 @@ export class OdysseySaberTrail {
   }
 
   private pushSample(
-    position: THREE.Vector3,
-    orientation: THREE.Quaternion,
+    position: Vector3,
+    orientation: Quaternion,
     time: number,
   ): void {
     const slot = this.writeIndex;
@@ -310,7 +311,7 @@ export class OdysseySaberTrail {
     );
   }
 
-  private rebuildIfDirty(matrixWorld: THREE.Matrix4): void {
+  private rebuildIfDirty(matrixWorld: Matrix4): void {
     if (this.dirty === SaberTrailDirty.None) {
       return;
     }

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Quaternion, Vector3 } from "@math";
 import { DLGCameraAngle } from "@core/enums/dialog/DLGCameraAngle";
 import {
   auroraPitchFromQuaternion,
@@ -22,8 +22,8 @@ export const DIALOG_PSEUDO_RANDOM_ANGLES: readonly number[] = [
 ];
 
 export interface DialogCameraShotResult {
-  position: THREE.Vector3;
-  lookAt: THREE.Vector3;
+  position: Vector3;
+  lookAt: Vector3;
 }
 
 export interface DialogCameraShotOptions {
@@ -224,10 +224,10 @@ export function getCameraAnimationName(animationId: number): string {
  */
 export function computeDialogCameraShot(
   shotType: number,
-  speaker: THREE.Vector3,
-  listener: THREE.Vector3,
-  outPos: THREE.Vector3,
-  outLook: THREE.Vector3,
+  speaker: Vector3,
+  listener: Vector3,
+  outPos: Vector3,
+  outLook: Vector3,
   opts: DialogCameraShotOptions = {}
 ): DialogCameraShotResult {
   const heightBias = opts.heightBias ?? 0;
@@ -276,7 +276,7 @@ export function computeDialogCameraShot(
   if(type === 1 || opts.collided){
     // Close-up: face speaker, slight pull toward listener, ±30° yaw
     yawDeg = side === 2 ? -30 : 30;
-    const along = new THREE.Vector3(sp.x - lp.x, sp.y - lp.y, 0);
+    const along = new Vector3(sp.x - lp.x, sp.y - lp.y, 0);
     if(along.lengthSq() < 1e-8) along.set(1, 0, 0);
     along.normalize();
 
@@ -286,7 +286,7 @@ export function computeDialogCameraShot(
       sp.z - along.z * 0.2 - 0.04 + focusHeightBias
     );
 
-    const toListener = new THREE.Vector3().subVectors(sp, lp);
+    const toListener = new Vector3().subVectors(sp, lp);
     const rotated = rotateYaw(toListener, yawDeg);
     rotated.normalize();
 
@@ -316,7 +316,7 @@ export function computeDialogCameraShot(
   );
   outLook.z += dist * heightAlongScale + focusHeightBias;
 
-  const toSpeaker = new THREE.Vector3().subVectors(sp, lp);
+  const toSpeaker = new Vector3().subVectors(sp, lp);
   const rotated = rotateYaw(toSpeaker, yawDeg);
 
   if(type === 2){
@@ -342,12 +342,12 @@ export function computeDialogCameraShot(
   const angleOvr = opts.aspyrAngleOverrideDeg ?? 0;
   if(distOvr || heightOvr || angleOvr){
     if(angleOvr){
-      const fromLook = new THREE.Vector3().subVectors(outPos, outLook);
+      const fromLook = new Vector3().subVectors(outPos, outLook);
       const rotatedOvr = rotateYaw(fromLook, angleOvr);
       outPos.copy(outLook).add(rotatedOvr);
     }
     if(distOvr){
-      const dir = new THREE.Vector3().subVectors(outPos, outLook);
+      const dir = new Vector3().subVectors(outPos, outLook);
       const len = dir.length();
       if(len > 1e-6){
         dir.multiplyScalar((len + distOvr) / len);
@@ -360,11 +360,11 @@ export function computeDialogCameraShot(
   return { position: outPos, lookAt: outLook };
 }
 
-function rotateYaw(v: THREE.Vector3, yawDeg: number): THREE.Vector3 {
+function rotateYaw(v: Vector3, yawDeg: number): Vector3 {
   const a = yawDeg * DEG2RAD;
   const c = Math.cos(a);
   const s = Math.sin(a);
-  return new THREE.Vector3(
+  return new Vector3(
     v.x * c - v.y * s,
     v.x * s + v.y * c,
     v.z
@@ -461,13 +461,13 @@ export function resolveAspyrAppearanceCameraOverrides(
  * vanilla-hack flag is set: +2 X, −6 Y, +0.5 Z, +110° pitch.
  */
 export function applyAspyrPlaceableCameraHack(
-  position: THREE.Vector3,
-  orientation: THREE.Quaternion,
+  position: Vector3,
+  orientation: Quaternion,
   gameModded: boolean,
   applyVanillaAspyrHacks: boolean,
-  outPos: THREE.Vector3 = position,
-  outQuat: THREE.Quaternion = orientation
-): { position: THREE.Vector3; quaternion: THREE.Quaternion } {
+  outPos: Vector3 = position,
+  outQuat: Quaternion = orientation
+): { position: Vector3; quaternion: Quaternion } {
   outPos.copy(position);
   outQuat.copy(orientation);
   if(gameModded || !applyVanillaAspyrHacks){

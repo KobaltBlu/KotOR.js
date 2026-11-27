@@ -7,6 +7,7 @@ import type { Placeable } from "@engine/module/Placeable";
 import type { Sound } from "@engine/module/Sound";
 import type { Trigger } from "@engine/module/Trigger";
 import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { OdysseyFace3, OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
@@ -25,12 +26,12 @@ import { CollisionContext } from "@engine/movement/CollisionContext";
 
 type CollisionPlaceableBVHEntry = {
   placeable: Placeable;
-  box: THREE.Box3;
-  center: THREE.Vector3;
+  box: Box3;
+  center: Vector3;
 };
 
 type CollisionPlaceableBVHNode = {
-  box: THREE.Box3;
+  box: Box3;
   left?: CollisionPlaceableBVHNode;
   right?: CollisionPlaceableBVHNode;
   entries?: CollisionPlaceableBVHEntry[];
@@ -39,19 +40,19 @@ type CollisionPlaceableBVHNode = {
 class CollisionPlaceableBVH {
   private static readonly LEAF_SIZE = 8;
   private root?: CollisionPlaceableBVHNode;
-  private _size = new THREE.Vector3();
+  private _size = new Vector3();
 
   build(entries: CollisionPlaceableBVHEntry[]): void {
     this.root = entries.length ? this.buildNode(entries.slice()) : undefined;
   }
 
-  query(box: THREE.Box3, out: Placeable[]): Placeable[] {
+  query(box: Box3, out: Placeable[]): Placeable[] {
     this.queryNode(this.root, box, out);
     return out;
   }
 
   private buildNode(entries: CollisionPlaceableBVHEntry[]): CollisionPlaceableBVHNode {
-    const nodeBox = new THREE.Box3().makeEmpty();
+    const nodeBox = new Box3().makeEmpty();
     for(let i = 0, len = entries.length; i < len; i++){
       nodeBox.union(entries[i].box);
     }
@@ -75,7 +76,7 @@ class CollisionPlaceableBVH {
     };
   }
 
-  private queryNode(node: CollisionPlaceableBVHNode | undefined, box: THREE.Box3, out: Placeable[]): void {
+  private queryNode(node: CollisionPlaceableBVHNode | undefined, box: Box3, out: Placeable[]): void {
     if(!node || !node.box.intersectsBox(box)) return;
     if(node.entries){
       for(let i = 0, len = node.entries.length; i < len; i++){
@@ -110,9 +111,9 @@ export class AreaRoom {
   disableWeather: boolean = false;
   roomName: string;
   visObject: VISObject;
-  box: THREE.Box3;
+  box: Box3;
   area: Area;
-  position: THREE.Vector3;
+  position: Vector3;
   model: OdysseyModel3D;
   objectType: number = GameObjectType.AreaRoom;
   container: OdysseyObject3D;
@@ -148,7 +149,7 @@ export class AreaRoom {
     this.container = new OdysseyObject3D();
     this.container.userData.gameObject = this;
     this.position = this.container.position;
-    this.box = new THREE.Box3();
+    this.box = new Box3();
     this.model = null;
     // Walkmesh ownership only — creature collision paths are unused on rooms.
     this.collisionContext = new CollisionContext(this as unknown as GameObject);
@@ -178,7 +179,7 @@ export class AreaRoom {
     return !!this.model?.visible;
   }
 
-  #boxSize: THREE.Vector3 = new THREE.Vector3();
+  #boxSize: Vector3 = new Vector3();
   detectChildObjects(){
     this.box.getSize(this.#boxSize);
     const box = this.box.clone().expandByVector(this.#boxSize);
@@ -303,7 +304,7 @@ export class AreaRoom {
         this.collisionPlaceableBVHEntries.push({
           placeable,
           box: placeable.box.clone(),
-          center: placeable.box.getCenter(new THREE.Vector3()),
+          center: placeable.box.getCenter(new Vector3()),
         });
       }else{
         this.collisionPlaceablesDynamic.push(placeable);
@@ -313,7 +314,7 @@ export class AreaRoom {
     this.collisionPlaceablesDirty = false;
   }
 
-  getCollisionPlaceablesForBox(box: THREE.Box3, out: Placeable[] = this.collisionPlaceablesScratch): Placeable[] {
+  getCollisionPlaceablesForBox(box: Box3, out: Placeable[] = this.collisionPlaceablesScratch): Placeable[] {
     out.length = 0;
     if(this.collisionPlaceablesDirty){
       this.rebuildCollisionPlaceables();

@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 const gameState = {
   module: {
@@ -98,8 +98,8 @@ describe('occupancy characterization', () => {
   });
 
   it('tracks all Encounter occupants but signals only hostile transitions', () => {
-    const hostile: any = { id: 31, position: new THREE.Vector3(1, 0, 0) };
-    const neutral: any = { id: 32, position: new THREE.Vector3(2, 0, 0) };
+    const hostile: any = { id: 31, position: new Vector3(1, 0, 0) };
+    const neutral: any = { id: 32, position: new Vector3(2, 0, 0) };
     const encounter = new Encounter();
     encounter.mesh = { visible: true } as any;
     encounter.getCurrentRoom = jest.fn();

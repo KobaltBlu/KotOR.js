@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import * as THREE from 'three';
+import { Matrix4, Vector3 } from "@math";
 import {
   buildAnimDummyInstanceBatches,
   updateAnimDummyInstances,
@@ -124,9 +125,9 @@ describe('OdysseyAnimDummyInstancer', () => {
     }[];
     expect(batches.length).toBe(1);
 
-    const m = new THREE.Matrix4();
+    const m = new Matrix4();
     batches[0].instanced.getMatrixAt(0, m);
-    const pos = new THREE.Vector3().setFromMatrixPosition(m);
+    const pos = new Vector3().setFromMatrixPosition(m);
     expect(pos.x).toBeCloseTo(1, 4);
   });
 });

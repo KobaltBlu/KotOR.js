@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Color } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import type { SceneMapPin } from "@engine/debug/inspect/runtimeSnapshots";
 import { OVERVIEW_PARTY_RING, OVERVIEW_PC_COLOR } from "@engine/debug/inspect/runtimeSnapshots";
@@ -63,7 +64,7 @@ function disposeGroupContents(group: THREE.Group){
 function makeDisc(color: string, radius: number): THREE.Mesh {
   const geo = new THREE.CircleGeometry(radius, 24);
   const mat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(color),
+    color: new Color(color),
     transparent: true,
     opacity: 0.8,
     depthWrite: false,
@@ -78,7 +79,7 @@ function makeDisc(color: string, radius: number): THREE.Mesh {
 function makeRing(color: string, inner: number, outer: number): THREE.Mesh {
   const geo = new THREE.RingGeometry(inner, outer, 28);
   const mat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(color),
+    color: new Color(color),
     transparent: true,
     opacity: 0.95,
     depthWrite: false,
@@ -98,7 +99,7 @@ function makeCross(color: string, size: number): THREE.LineSegments {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const mat = new THREE.LineBasicMaterial({
-    color: new THREE.Color(color),
+    color: new Color(color),
     transparent: true,
     opacity: 1,
     depthWrite: false,

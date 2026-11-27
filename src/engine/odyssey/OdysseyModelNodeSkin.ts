@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { IOdysseyArrayDefinition } from "@core/interface/odyssey/IOdysseyArrayDefinition";
 import { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
@@ -30,9 +30,9 @@ import { readMdxInterleavedFloats } from "@engine/odyssey/binary/OdysseyModelMdx
   boneIdx: Float32Array | number[];
   bone_mapping: number[];
   bone_constants: number[];
-  bone_quaternions: THREE.Quaternion[];
-  bone_translations: THREE.Vector3[];
-  bone_inverse_matrix: THREE.Matrix4[];
+  bone_quaternions: Quaternion[];
+  bone_translations: Vector3[];
+  bone_inverse_matrix: Matrix4[];
 
   constructor(parent: OdysseyModelNode){
     super(parent);
@@ -86,7 +86,7 @@ import { readMdxInterleavedFloats } from "@engine/odyssey/binary/OdysseyModelMdx
         this.odysseyModel.mdlReader.seek(this.odysseyModel.fileHeader.modelDataOffset + this.boneQuaternionDefinition.offset);
         for(let i = 0; i < this.boneQuaternionDefinition.count; i++){
           let w = this.odysseyModel.mdlReader.readSingle();
-          this.bone_quaternions[i] = new THREE.Quaternion(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), w);
+          this.bone_quaternions[i] = new Quaternion(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), w);
         }
       }
 
@@ -94,7 +94,7 @@ import { readMdxInterleavedFloats } from "@engine/odyssey/binary/OdysseyModelMdx
       if (this.bonePositionDefinition.count > 0) {
         this.odysseyModel.mdlReader.seek(this.odysseyModel.fileHeader.modelDataOffset + this.bonePositionDefinition.offset);
         for(let i = 0; i < this.bonePositionDefinition.count; i++){
-          this.bone_translations[i] = new THREE.Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
+          this.bone_translations[i] = new Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
         }
       }
 
@@ -109,8 +109,8 @@ import { readMdxInterleavedFloats } from "@engine/odyssey/binary/OdysseyModelMdx
       //Rebuild the inverse bone matrix from the QBone and TBone values
       if (this.bonePositionDefinition.count > 0) {
         for(let i = 0; i < this.bonePositionDefinition.count; i++){
-          this.bone_inverse_matrix[i] = new THREE.Matrix4();
-          this.bone_inverse_matrix[i].compose( this.bone_translations[i], this.bone_quaternions[i], new THREE.Vector3(1, 1, 1) );
+          this.bone_inverse_matrix[i] = new Matrix4();
+          this.bone_inverse_matrix[i].compose( this.bone_translations[i], this.bone_quaternions[i], new Vector3(1, 1, 1) );
         }
       }
     }

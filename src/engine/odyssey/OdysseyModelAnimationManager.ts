@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Quaternion, type QuaternionLike, Vector3 } from "@math";
 import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
 import {
   markOdysseySkeletonDirty,
@@ -84,15 +85,15 @@ export class OdysseyModelAnimationManager {
   /** Contiguous per-animLoop playback states (index == animLoops index). */
   animLoopStates: OdysseyModelAnimationManagerState[] = [];
 
-  _vec3: THREE.Vector3 = new THREE.Vector3();
-  _quat: THREE.Quaternion = new THREE.Quaternion();
-  _animPosition: THREE.Vector3 = new THREE.Vector3();
-  _animQuaternion: THREE.Quaternion = new THREE.Quaternion();
-  _animPosition2: THREE.Vector3 = new THREE.Vector3();
-  _animQuaternion2: THREE.Quaternion = new THREE.Quaternion();
-  _prevPosition: THREE.Vector3 = new THREE.Vector3();
-  _prevQuaternion: THREE.Quaternion = new THREE.Quaternion();
-  _prevScale: THREE.Vector3 = new THREE.Vector3();
+  _vec3: Vector3 = new Vector3();
+  _quat: Quaternion = new Quaternion();
+  _animPosition: Vector3 = new Vector3();
+  _animQuaternion: Quaternion = new Quaternion();
+  _animPosition2: Vector3 = new Vector3();
+  _animQuaternion2: Quaternion = new Quaternion();
+  _prevPosition: Vector3 = new Vector3();
+  _prevQuaternion: Quaternion = new Quaternion();
+  _prevScale: Vector3 = new Vector3();
 
   private _emptyState: OdysseyModelAnimationManagerState;
   private _matrixBatchDepth = 0;
@@ -1151,7 +1152,7 @@ export class OdysseyModelAnimationManager {
   }
 
   /** Exact equality with q/-q equivalence. */
-  private quaternionsEqual(a: THREE.Quaternion, b: THREE.Quaternion): boolean {
+  private quaternionsEqual(a: QuaternionLike, b: QuaternionLike): boolean {
     return (
       (a.x === b.x && a.y === b.y && a.z === b.z && a.w === b.w) ||
       (a.x === -b.x && a.y === -b.y && a.z === -b.z && a.w === -b.w)

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { PlaceableLightmapBaker } from "@engine/managers/PlaceableLightmapBaker";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
@@ -202,13 +203,13 @@ export class AreaObjectSceneLoader {
       const wpObj = new THREE.Object3D();
       wpObj.name = waypnt.getTag();
       wpObj.position.copy(waypnt.position);
-      wpObj.quaternion.setFromAxisAngle(new THREE.Vector3(0,0,1), Math.atan2(-waypnt.getYOrientation(), -waypnt.getXOrientation()));
+      wpObj.quaternion.setFromAxisAngle(new Vector3(0,0,1), Math.atan2(-waypnt.getYOrientation(), -waypnt.getXOrientation()));
       waypnt.rotation.z = Math.atan2(-waypnt.getYOrientation(), -waypnt.getXOrientation()) + Math.PI/2;
       groups.waypoints.add(wpObj);
 
       let _distance = 1000000000;
       let _currentRoom = null;
-      let roomCenter = new THREE.Vector3();
+      let roomCenter = new Vector3();
       for(let i = 0; i < groups.rooms.children.length; i++){
         let room = groups.rooms.children[i];
         if(room instanceof OdysseyModel3D){
@@ -242,7 +243,7 @@ export class AreaObjectSceneLoader {
         encounter.load();
         let _distance = 1000000000;
         let _currentRoom = null;
-        let roomCenter = new THREE.Vector3();
+        let roomCenter = new Vector3();
         for(let i = 0; i < groups.rooms.children.length; i++){
           let room = groups.rooms.children[i];
           if(room instanceof OdysseyModel3D){
@@ -307,7 +308,7 @@ export class AreaObjectSceneLoader {
         trig.load();
         let _distance = 1000000000;
         let _currentRoom = null;
-        let roomCenter = new THREE.Vector3();
+        let roomCenter = new Vector3();
         for(let i = 0; i < groups.rooms.children.length; i++){
           let room = groups.rooms.children[i];
           if(room instanceof OdysseyModel3D){

@@ -3,7 +3,7 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import { Action } from "@engine/actions/Action";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { isCreature } from "@engine/module/guards/isCreature";
 import {
@@ -16,8 +16,8 @@ import { getPathPersonalSpace } from "@engine/combat/attack-range";
 import { applyLocalTeleport } from "@engine/movement/teleport";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 
-const _jumpCenter = new THREE.Vector3();
-const _jumpSafe = new THREE.Vector3();
+const _jumpCenter = new Vector3();
+const _jumpSafe = new Vector3();
 
 /**
  * ActionJumpToPoint — teleports the actor to a world point.

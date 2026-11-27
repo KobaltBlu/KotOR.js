@@ -1,5 +1,6 @@
 import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 import * as THREE from "three";
+import { Color, Frustum, Sphere, Vector3 } from "@math";
 import type { OdysseyModelNodeLight } from "@engine/odyssey";
 
 /**
@@ -15,8 +16,8 @@ import type { OdysseyModelNodeLight } from "@engine/odyssey";
  */
 export class OdysseyLight3D extends OdysseyObject3D {
 
-  worldPosition: THREE.Vector3 = new THREE.Vector3();
-  sphere: THREE.Sphere = new THREE.Sphere();
+  worldPosition: Vector3 = new Vector3();
+  sphere: Sphere = new Sphere();
   isAnimated: boolean = false;
   parentUUID: string;
   /** Runtime light node.priority (may be cleared independently of MDL). */
@@ -46,7 +47,7 @@ export class OdysseyLight3D extends OdysseyObject3D {
   flareRadius: number = 0;
   flareSizes: number[] = [];
   flarePositions: number[] = [];
-  flareColorShifts: THREE.Color[] = [];
+  flareColorShifts: Color[] = [];
   /** Loaded flare textures (parallel to flareTextures resrefs / sizes). */
   flareTextures: (THREE.Texture | null)[] = [];
   /**
@@ -67,7 +68,7 @@ export class OdysseyLight3D extends OdysseyObject3D {
   /** shadow fade 0–1 (shadow light selection). */
   shadowFadeFactor: number = 0;
 
-  color: THREE.Color = new THREE.Color(1, 1, 1);
+  color: Color = new Color(1, 1, 1);
   multiplier: number = 0;
   radius: number = 0;
   shadowRadius: number = 0;
@@ -125,7 +126,7 @@ export class OdysseyLight3D extends OdysseyObject3D {
    * multiplies light node.multiplier. FFP light fade pass →
    * light upload does fade × color × multiplier; Odyssey GLSL follows the VP path.
    */
-  getEffectiveColor(out: THREE.Color = new THREE.Color()): THREE.Color {
+  getEffectiveColor(out: Color = new Color()): Color {
     return out.copy(this.color).multiplyScalar(this.fadeFactor);
   }
 
@@ -134,7 +135,7 @@ export class OdysseyLight3D extends OdysseyObject3D {
    * Used when packing nearest light selection results into Odyssey shader uniforms.
    * FFP nearest light selection → light upload uses multiplier × color; VP upload does not.
    */
-  getIntensityColor(out: THREE.Color = new THREE.Color()): THREE.Color {
+  getIntensityColor(out: Color = new Color()): Color {
     return out.copy(this.color);
   }
 
@@ -144,7 +145,7 @@ export class OdysseyLight3D extends OdysseyObject3D {
    * still omits multiplier; we keep the secondary fade channel from
    * dynamic-only lights / light fade pass dynamic-only = 1).
    */
-  getDynamicOnlyColor(out: THREE.Color = new THREE.Color()): THREE.Color {
+  getDynamicOnlyColor(out: Color = new Color()): Color {
     return out.copy(this.color).multiplyScalar(this.dynamicOnlyFadeFactor);
   }
 
@@ -152,7 +153,7 @@ export class OdysseyLight3D extends OdysseyObject3D {
     return this.color.r === 0 && this.color.g === 0 && this.color.b === 0;
   }
 
-  isOnScreen( frustum: THREE.Frustum ){
+  isOnScreen( frustum: Frustum ){
     if(!frustum) return true;
 
     if(!this.odysseyModel.visible)

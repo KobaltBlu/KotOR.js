@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { Action } from "@engine/actions/Action";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -46,8 +46,8 @@ export class ActionCheckPath extends Action {
     return true;
   }
 
-  protected clampWalkable(x: number, y: number, z: number): THREE.Vector3 {
-    const point = new THREE.Vector3(x, y, z);
+  protected clampWalkable(x: number, y: number, z: number): Vector3 {
+    const point = new Vector3(x, y, z);
     const area = this.owner?.area;
     if(!area?.getNearestWalkablePoint){
       return point;
@@ -503,7 +503,7 @@ export class ActionCheckMoveAwayFromLocation extends ActionCheckPath {
     const range = this.getParameter<number>(3) || 10.0;
     const bRun = this.getParameter<number>(4) ? 1 : 0;
     const threatZ = typeof z === 'number' ? z : this.owner.position.z;
-    const threat = new THREE.Vector3(x, y, threatZ);
+    const threat = new Vector3(x, y, threatZ);
 
     const dx = this.owner.position.x - x;
     const dy = this.owner.position.y - y;

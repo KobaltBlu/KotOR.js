@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
 import type { Creature } from "@engine/module/Creature";
@@ -26,15 +26,15 @@ export enum WalkPathCode {
 
 export type PathFindInfoLite = {
   ownerId: number;
-  origin: THREE.Vector3;
-  dest: THREE.Vector3;
+  origin: Vector3;
+  dest: Vector3;
   destAreaId?: number;
   /** pathfind state — live chase / UseRange target object id. */
   targetObjectId?: number;
   /** Last code; Ready + unchanged endpoints → early-out. */
   lastCode?: WalkPathCode;
-  lastOrigin?: THREE.Vector3;
-  lastDest?: THREE.Vector3;
+  lastOrigin?: Vector3;
+  lastDest?: Vector3;
   /** Optional: force path reset. */
   replot?: boolean;
 };
@@ -46,7 +46,7 @@ export type PlotPathResult = {
 
 const ENDPOINT_EPS_SQ = 0.01;
 
-function endpointsMatch(a: THREE.Vector3 | undefined, b: THREE.Vector3): boolean {
+function endpointsMatch(a: Vector3 | undefined, b: Vector3): boolean {
   if(!a) return false;
   return a.distanceToSquared(b) <= ENDPOINT_EPS_SQ;
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Vector2 } from "@math";
 
 /**
  * MiniGameAspectMaskShader — widescreen 4:3 letterbox for swoop / turret.
@@ -21,7 +22,7 @@ export const MINIGAME_SAFE_ASPECT = 4 / 3;
 export const MiniGameAspectMaskShader: MiniGameAspectMaskShader = {
   uniforms: {
     tDiffuse: { value: null },
-    uResolution: { value: new THREE.Vector2(1, 1) },
+    uResolution: { value: new Vector2(1, 1) },
     uSafeAspect: { value: MINIGAME_SAFE_ASPECT },
   },
 

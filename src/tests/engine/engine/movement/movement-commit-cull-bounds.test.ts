@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, jest } from "@jest/globals";
 import * as THREE from "three";
+import { Box3, Sphere, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -11,7 +12,7 @@ jest.mock("@engine/runtime/GameState", () => ({
     module: undefined,
     debug: {},
     viewportFrustum: {
-      intersectsSphere: (sphere: THREE.Sphere) => {
+      intersectsSphere: (sphere: Sphere) => {
         // Visible only if sphere center is near (10, 0, 0)
         return Math.abs(sphere.center.x - 10) < 2;
       },
@@ -43,9 +44,9 @@ import type { Creature } from "@engine/module/Creature";
 describe("movement commit cull bounds", () => {
   it("refreshes box so isOnScreen uses live position, not spawn AABB", () => {
     advanceMovementFrame();
-    const box = new THREE.Box3(
-      new THREE.Vector3(-0.5, -0.5, -0.5),
-      new THREE.Vector3(0.5, 0.5, 0.5)
+    const box = new Box3(
+      new Vector3(-0.5, -0.5, -0.5),
+      new Vector3(0.5, 0.5, 0.5)
     );
     const container = new THREE.Object3D();
     container.position.set(0, 0, 0);
@@ -54,7 +55,7 @@ describe("movement commit cull bounds", () => {
       position: container.position,
       container,
       box,
-      sphere: new THREE.Sphere(),
+      sphere: new Sphere(),
       force: 0,
       speed: 0,
       blockingTimer: 0,
@@ -68,8 +69,8 @@ describe("movement commit cull bounds", () => {
         // Simulate refreshObjectBounds: world box follows container position
         const p = creature.position;
         creature.box.set(
-          new THREE.Vector3(p.x - 0.5, p.y - 0.5, p.z - 0.5),
-          new THREE.Vector3(p.x + 0.5, p.y + 0.5, p.z + 0.5)
+          new Vector3(p.x - 0.5, p.y - 0.5, p.z - 0.5),
+          new Vector3(p.x + 0.5, p.y + 0.5, p.z + 0.5)
         );
         creature.collisionMatrixDirty = false;
         return creature.box;
@@ -93,9 +94,9 @@ describe("movement commit cull bounds", () => {
       {
         source: MovementSource.Walk,
         status: MovementStatus.Moving,
-        origin: new THREE.Vector3(0, 0, 0),
-        finalPosition: new THREE.Vector3(10, 0, 0),
-        acceptedDisplacement: new THREE.Vector3(10, 0, 0),
+        origin: new Vector3(0, 0, 0),
+        finalPosition: new Vector3(10, 0, 0),
+        acceptedDisplacement: new Vector3(10, 0, 0),
         actualDistance: 10,
       },
       { delta: 0.1 }
@@ -104,7 +105,7 @@ describe("movement commit cull bounds", () => {
     expect(creature.position.x).toBeCloseTo(10);
     expect(creature.isOnScreen()).toBe(true);
     // Box center should have moved with the creature
-    const center = new THREE.Vector3();
+    const center = new Vector3();
     creature.box.getCenter(center);
     expect(center.x).toBeCloseTo(10);
   });

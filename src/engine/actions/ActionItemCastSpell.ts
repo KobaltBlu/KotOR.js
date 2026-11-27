@@ -20,7 +20,7 @@ import { ExcitedDurationRow } from "@engine/combat/combat-engagement";
 import { isWithinSpellCastRange } from "@engine/combat/spell-range";
 import { shouldFailItemCastForNoUses } from "@engine/combat/item-property-uses";
 import { isGrenadeItemType } from "@engine/combat/item-cast-grenade";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
@@ -330,7 +330,7 @@ export class ActionItemCastSpell extends Action {
   /**
    * item-cast action switch on baseitems ItemType.
    */
-  private resolveItemCastTiming(oItem: Item, targetPosition: THREE.Vector3): ItemCastTiming {
+  private resolveItemCastTiming(oItem: Item, targetPosition: Vector3): ItemCastTiming {
     const modeltype = isCreature(this.owner)
       ? (this.owner.creatureAppearance?.modeltype ?? this.owner.getAppearance?.()?.modeltype)
       : undefined;
@@ -445,7 +445,7 @@ export class ActionItemCastSpell extends Action {
 
     const targetPosition = this.target
       ? this.target.position
-      : new THREE.Vector3(
+      : new Vector3(
           this.getParameter<number>(2) || 0,
           this.getParameter<number>(3) || 0,
           this.getParameter<number>(4) || 0

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
 import { GameState } from "@engine/runtime/GameState";
@@ -18,11 +18,11 @@ import { createWalkHitInfo } from "@engine/pathfinding/walk-hit-info";
  * @file visual-los.ts
  */
 
-const _dir = new THREE.Vector3();
-const _fromEye = new THREE.Vector3();
-const _toEye = new THREE.Vector3();
-const _hitPoint = new THREE.Vector3();
-const _losBox = new THREE.Box3();
+const _dir = new Vector3();
+const _fromEye = new Vector3();
+const _toEye = new Vector3();
+const _hitPoint = new Vector3();
+const _losBox = new Box3();
 const _losFaceScratch: any[] = [];
 
 /**
@@ -30,13 +30,13 @@ const _losFaceScratch: any[] = [];
  */
 export function hasVisualLos(
   area: Area | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   options: {
     ignoreObject?: GameObject;
     ignoreSource?: GameObject;
     eyeHeight?: number;
-    hitPoint?: THREE.Vector3;
+    hitPoint?: Vector3;
   } = {}
 ): boolean {
   if(!area) return true;

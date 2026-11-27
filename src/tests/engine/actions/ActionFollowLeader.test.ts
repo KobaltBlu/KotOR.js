@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const mockParty: unknown[] = [];
 const mockGameState = {
@@ -17,7 +17,7 @@ const mockGameState = {
       { x: 1.5, y: -0.7 },
       { x: -1.5, y: 0.8 },
     ],
-    GetFollowPosition: () => new THREE.Vector3(2, 0, 0),
+    GetFollowPosition: () => new Vector3(2, 0, 0),
     teleportFollowForward: () => false,
   },
   SWRuleSet: {
@@ -52,7 +52,7 @@ jest.mock("@engine/pathfinding/walk-line-clear", () => ({
   hasWalkLineClear: () => ({
     ok: true,
     code: 1,
-    clearPoint: new THREE.Vector3(),
+    clearPoint: new Vector3(),
     clearT: 1,
   }),
   WalkLineHitCode: { Ok: 1, Fail: 0, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
@@ -87,7 +87,7 @@ describe("ActionFollowLeader locomotion facing", () => {
     mockParty.length = 0;
     mockGameState.Mode = 1;
     mockGameState.SOLOMODE = false;
-    mockGameState.PartyManager.GetFollowPosition = () => new THREE.Vector3(2, 0, 0);
+    mockGameState.PartyManager.GetFollowPosition = () => new Vector3(2, 0, 0);
     mockGameState.PartyManager.teleportFollowForward = () => false;
     partyFollowPath.reset();
   });
@@ -96,13 +96,13 @@ describe("ActionFollowLeader locomotion facing", () => {
     const creature = {
       id,
       objectType: GameObjectType.Creature,
-      position: new THREE.Vector3(x, y, 0),
+      position: new Vector3(x, y, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
         creatures: [],
         isPointWalkable: () => true,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
       },
       partyFollowInfo: { inSafetyRange: 0 },
       pathBlockFailCount: 0,
@@ -115,7 +115,7 @@ describe("ActionFollowLeader locomotion facing", () => {
       walk: false,
       moveDirOverride: undefined,
       helperColor: 0,
-      forceVector: new THREE.Vector3(),
+      forceVector: new Vector3(),
       actionQueue: { addFront: jest.fn() },
       getComputedPath: jest.fn(() => undefined),
       setComputedPath: jest.fn(),
@@ -123,7 +123,7 @@ describe("ActionFollowLeader locomotion facing", () => {
       clearLocomotionAnimation: jest.fn(),
       clearLocomotionState: jest.fn(),
       setFacing: jest.fn(),
-      setPosition(v: THREE.Vector3 | number, yy = 0, zz = 0){
+      setPosition(v: Vector3 | number, yy = 0, zz = 0){
         if(typeof v === "object"){
           creature.position.copy(v);
         }else{
@@ -175,12 +175,12 @@ describe("ActionFollowLeader locomotion facing", () => {
     const leader = makeCreature(1, 0, 0);
     const follower = makeCreature(2, 20, 0);
     mockParty.push(leader, follower);
-    const ringDest = new THREE.Vector3(4, -1, 0);
-    const teleportFollowForward = jest.fn((_owner: unknown, dest: THREE.Vector3) => {
+    const ringDest = new Vector3(4, -1, 0);
+    const teleportFollowForward = jest.fn((_owner: unknown, dest: Vector3) => {
       dest.copy(ringDest);
       return true;
     });
-    const getFollowPosition = jest.fn(() => new THREE.Vector3(99, 99, 0));
+    const getFollowPosition = jest.fn(() => new Vector3(99, 99, 0));
     mockGameState.PartyManager.teleportFollowForward = teleportFollowForward;
     mockGameState.PartyManager.GetFollowPosition = getFollowPosition;
 
@@ -192,7 +192,7 @@ describe("ActionFollowLeader locomotion facing", () => {
     const status = action.update(1 / 60);
 
     expect(status).toBe(ActionStatus.IN_PROGRESS);
-    expect(teleportFollowForward).toHaveBeenCalledWith(follower, expect.any(THREE.Vector3));
+    expect(teleportFollowForward).toHaveBeenCalledWith(follower, expect.any(Vector3));
     expect(getFollowPosition).toHaveBeenCalledTimes(1);
     expect(follower.position).toEqual(ringDest);
     expect(follower.actionQueue.addFront).not.toHaveBeenCalled();

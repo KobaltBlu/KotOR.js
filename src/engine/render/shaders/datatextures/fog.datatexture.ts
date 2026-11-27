@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Vector2, Vector4 } from "@math";
 
 /**
  * Configuration for the baked GUI fog volume (far + mid + near).
@@ -86,7 +87,7 @@ export function createGUIFogVolumeTexture(
 
         u_pExtent: {
           value:
-            new THREE.Vector2(
+            new Vector2(
               cfg.pExtentX,
               cfg.pExtentY
             )
@@ -343,12 +344,12 @@ export function createGUIFogVolumeTexture(
 
   const oldViewport =
     renderer.getViewport(
-      new THREE.Vector4()
+      new Vector4()
     );
 
   const oldScissor =
     renderer.getScissor(
-      new THREE.Vector4()
+      new Vector4()
     );
 
   const oldScissorTest =

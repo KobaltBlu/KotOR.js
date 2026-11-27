@@ -5,7 +5,7 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { GameState } from "@engine/runtime/GameState";
 import { TalentSpell } from "@engine/talents";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { MDLLoader } from "@engine/loaders";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { playSpellProjectileTravelAnimation } from "@engine/combat/combat-projectile";
@@ -33,8 +33,8 @@ export class EventBroadcastSafeProjectile extends GameEvent {
   projectilePath: number = 6;
   /** Optional item id for grenade projmodel fallback. */
   itemId: number = 0;
-  origin: THREE.Vector3 = new THREE.Vector3();
-  destination: THREE.Vector3 = new THREE.Vector3();
+  origin: Vector3 = new Vector3();
+  destination: Vector3 = new Vector3();
   /** When SpellCastInstance already owns the projectile, skip spawn. */
   alreadySpawned: boolean = false;
 
@@ -91,8 +91,8 @@ export class EventBroadcastSafeProjectile extends GameEvent {
   private async broadcastSafeProjectileSpell(opts: {
     caster: GameObject;
     target?: GameObject;
-    origin: THREE.Vector3;
-    destination: THREE.Vector3;
+    origin: Vector3;
+    destination: Vector3;
     spell: TalentSpell | undefined;
     item?: Item;
     flightMs: number;
@@ -124,7 +124,7 @@ export class EventBroadcastSafeProjectile extends GameEvent {
         resolveSpellProjectilePathType(opts.spell?.projtype) ||
         ProjectilePath.GRENADE;
       const spiralSign = Math.random() < 0.5 ? -1 : 1;
-      const lookAhead = new THREE.Vector3();
+      const lookAhead = new Vector3();
 
       const tick = () => {
         const progress = Math.min(1, (performance.now() - start) / flight);

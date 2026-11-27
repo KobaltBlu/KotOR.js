@@ -8,7 +8,7 @@
  */
 
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { buildProjectModuleErf } from "@apps/forge/helpers/exportProjectModule";
@@ -68,7 +68,7 @@ export class ModulePreviewSession {
       mod.entryX = cam.position.x;
       mod.entryY = cam.position.y;
       mod.entryZ = cam.position.z;
-      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+      const forward = new Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
       const len = Math.hypot(forward.x, forward.y) || 1;
       mod.entryDirectionX = forward.x / len;
       mod.entryDirectionY = forward.y / len;

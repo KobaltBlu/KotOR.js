@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import { hasWalkLineClear } from "@engine/pathfinding/walk-line-clear";
@@ -18,8 +18,8 @@ import { getCreaturePersonalSpace } from "@engine/combat/attack-range";
  */
 
 const HEX_COUNT = 6;
-const _tmp = new THREE.Vector3();
-const _hit = new THREE.Vector3();
+const _tmp = new Vector3();
+const _hit = new Vector3();
 
 /** Extra radius padding — `buildPathAroundCreatureAdditionalSpace`. */
 const HEX_EXTRA_SPACE = 0.35;
@@ -39,8 +39,8 @@ type EntryExit = {
   exitPathIdx: number;
   entryHexEdge: number;
   exitHexEdge: number;
-  entryPoint: THREE.Vector3;
-  exitPoint: THREE.Vector3;
+  entryPoint: Vector3;
+  exitPoint: Vector3;
 };
 
 /**
@@ -49,12 +49,12 @@ type EntryExit = {
  * then rotate −60° about Z five times. Z via walk height approx.
  */
 export function computeHexPoints(
-  center: THREE.Vector3,
+  center: Vector3,
   radius: number,
   facingRad: number = 0,
   area?: Parameters<typeof computeHeightAtPoint>[0]
-): THREE.Vector3[] {
-  const pts: THREE.Vector3[] = [];
+): Vector3[] {
+  const pts: Vector3[] = [];
   // : opposite of orientation, scaled by r / cos(30°)
   const scale = radius / 0.86602540378;
   let vx = -Math.cos(facingRad) * scale;
@@ -63,7 +63,7 @@ export function computeHexPoints(
   const sin60 = Math.sin(-Math.PI / 3);
 
   for(let i = 0; i < HEX_COUNT; i++){
-    const p = new THREE.Vector3(center.x + vx, center.y + vy, center.z);
+    const p = new Vector3(center.x + vx, center.y + vy, center.z);
     if(area){
       p.z = computeHeightAtPoint(area, p);
     }
@@ -79,7 +79,7 @@ export function computeHexPoints(
 /**
  * IsPointInHex — point inside all six inward half-planes.
  */
-export function isPointInHex(hex: THREE.Vector3[], p: THREE.Vector3): boolean {
+export function isPointInHex(hex: Vector3[], p: Vector3): boolean {
   if(hex.length < 3) return false;
   for(let i = 0; i < HEX_COUNT; i++){
     const a = hex[i];
@@ -104,11 +104,11 @@ export function isPointInHex(hex: THREE.Vector3[], p: THREE.Vector3): boolean {
  * 2D segment intersection (IntersectLineSegments2d). Returns true + writes hit.
  */
 function intersectSegments2d(
-  a0: THREE.Vector3,
-  a1: THREE.Vector3,
-  b0: THREE.Vector3,
-  b1: THREE.Vector3,
-  out: THREE.Vector3
+  a0: Vector3,
+  a1: Vector3,
+  b0: Vector3,
+  b1: Vector3,
+  out: Vector3
 ): boolean {
   const ax = a1.x - a0.x;
   const ay = a1.y - a0.y;
@@ -129,8 +129,8 @@ function intersectSegments2d(
  * FindEntryAndExit — walk path segments vs hex edges.
  */
 export function findEntryAndExit(
-  pathPoints: { vector: THREE.Vector3 }[],
-  hex: THREE.Vector3[]
+  pathPoints: { vector: Vector3 }[],
+  hex: Vector3[]
 ): EntryExit | undefined {
   if(pathPoints.length < 2 || hex.length < HEX_COUNT) return undefined;
 
@@ -138,8 +138,8 @@ export function findEntryAndExit(
   let exitPathIdx = -1;
   let entryHexEdge = -1;
   let exitHexEdge = -1;
-  const entryPoint = new THREE.Vector3();
-  const exitPoint = new THREE.Vector3();
+  const entryPoint = new Vector3();
+  const exitPoint = new Vector3();
   let hits = 0;
 
   for(let i = 0; i < pathPoints.length - 1; i++){
@@ -213,8 +213,8 @@ export function findEntryAndExit(
 
 function snapWalkable(
   creature: Creature,
-  p: THREE.Vector3
-): THREE.Vector3 {
+  p: Vector3
+): Vector3 {
   const area = creature.area;
   if(area?.getNearestWalkablePoint){
     return area.getNearestWalkablePoint(p, getCreaturePersonalSpace(creature) * 0.5);
@@ -227,14 +227,14 @@ function snapWalkable(
  */
 function scoreArc(
   creature: Creature,
-  from: THREE.Vector3,
-  arc: THREE.Vector3[],
-  to: THREE.Vector3,
+  from: Vector3,
+  arc: Vector3[],
+  to: Vector3,
   ignoreIds: number[]
 ): { score: number; blockingCreatureId?: number } {
   if(!arc.length) return { score: 0 };
   let blockingCreatureId: number | undefined;
-  const segs: [THREE.Vector3, THREE.Vector3][] = [];
+  const segs: [Vector3, Vector3][] = [];
   segs.push([from, arc[0]]);
   for(let i = 0; i < arc.length - 1; i++){
     segs.push([arc[i], arc[i + 1]]);
@@ -316,7 +316,7 @@ export function buildPathAroundCreature(
   const headDistSq =
     (head.x - creature.position.x) ** 2 + (head.y - creature.position.y) ** 2;
   const prependPos = headDistSq > 0.25; // > 0.5m — not the same as arriveAtPoint
-  const workPoints: { vector: THREE.Vector3 }[] = prependPos
+  const workPoints: { vector: Vector3 }[] = prependPos
     ? [{ vector: creature.position.clone() }, ...path.points]
     : path.points;
 
@@ -364,7 +364,7 @@ export function buildPathAroundCreature(
     buildArcBetween(hex, best, endEdge, 1),
     buildArcBetween(hex, best, endEdge, -1),
   ];
-  let bestArc: THREE.Vector3[] | undefined;
+  let bestArc: Vector3[] | undefined;
   let bestScore = 0;
   let foundEnemyId: number | undefined;
 
@@ -439,12 +439,12 @@ export function buildPathAroundCreature(
 }
 
 function buildArcBetween(
-  hex: THREE.Vector3[],
+  hex: Vector3[],
   startIdx: number,
   endIdx: number,
   dir: number
-): THREE.Vector3[] {
-  const out: THREE.Vector3[] = [];
+): Vector3[] {
+  const out: Vector3[] = [];
   let idx = ((startIdx % HEX_COUNT) + HEX_COUNT) % HEX_COUNT;
   const end = ((endIdx % HEX_COUNT) + HEX_COUNT) % HEX_COUNT;
   for(let i = 0; i < HEX_COUNT; i++){
