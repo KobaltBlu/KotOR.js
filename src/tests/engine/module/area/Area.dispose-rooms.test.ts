@@ -9,7 +9,6 @@ import { describe, expect, test, jest } from '@jest/globals';
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     PartyManager: { party: [] },
-    walkmeshList: [],
     grassManager: undefined,
   },
 }));

@@ -544,8 +544,6 @@ export class IngameControls {
       GameState.MenuManager.activeGUIElement = undefined;
     }
 
-    GameState.raycaster.setFromCamera( GameState.mouse, GameState.camera_gui );
-
     const customEvent = GUIControlEventFactory.generateEventObject();
 
     Mouse.downItem = null;

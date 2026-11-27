@@ -11,8 +11,7 @@ import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 import { OdysseyLightingBinder } from "@engine/render/three/odyssey/OdysseyLightingBinder";
 import { AreaMap } from "@engine/module/area/AreaMap";
 import { AreaWeather } from "@engine/module/area/AreaWeather";
-import * as THREE from "three";
-import { Box3, Color, Frustum, Matrix4, Vector3 } from "@math";
+import { Box3, Frustum, Matrix4, Vector3 } from "@math";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFStruct } from "@core/resource/GFFStruct";
@@ -30,8 +29,9 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { VISObject } from "@core/resource/VISObject";
 import { ITextureLoaderQueuedRef } from "@engine/interface/loaders/ITextureLoaderQueuedRef";
-import { FollowerCamera } from "@engine/render/FollowerCamera";
-import { flushWorldMatrices, commitWorldTransform } from "@engine/render/worldMatrix";
+import { commitWorldTransform } from "@engine/render/worldMatrix";
+import { AreaRenderSettings } from "@engine/module/area/AreaRenderSettings";
+import type { IAreaPresentation } from "@engine/interface/module/IAreaPresentation";
 // import { MenuManager, TwoDAManager, PartyManager, GameObjectManager } from "@engine/managers";
 import { TextureLoader } from "@engine/loaders";
 import { IAreaAudioProperties } from "@core/interface/area/IAreaAudioProperties";
@@ -153,6 +153,9 @@ export type OdysseyInitAreaObjectStep = (typeof ODYSSEY_INIT_AREA_OBJECT_ORDER)[
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class Area extends GameObject {
+  /** Render backend hooks; installed by GameRuntimeBootstrap. */
+  static presentation: IAreaPresentation | undefined;
+
 
   /** GIT load object sequence. */
   static readonly LOAD_GIT_OBJECT_ORDER = ODYSSEY_LOAD_GIT_OBJECT_ORDER;
@@ -187,7 +190,8 @@ export class Area extends GameObject {
   git: GFFObject;
   transWP: string|GFFObject;
   weather: AreaWeather = new AreaWeather(this);
-  fog: THREE.Fog;
+  /** Fog / clear color / beaming alpha this area asks the renderer to use. */
+  readonly renderSettings = new AreaRenderSettings();
   path: AreaPath;
   visObject: VISObject;
   layout: LYTObject;
@@ -741,13 +745,8 @@ export class Area extends GameObject {
       }
     }
 
-    // Camera before room VIS/frustum so cull uses this frame's chase pose
-    // (avoids one-frame neighbor pop-in after load / turns).
-    FollowerCamera.update(delta, this);
-    // Rebuild viewportFrustum before object isOnScreen (same pose as room cull).
-    GameLoop.updateViewportFrustum();
-    // Scene matrixWorldAutoUpdate is off — flush dirty roots before isOnScreen.
-    flushWorldMatrices();
+    // Camera, view frustum and world matrices before room VIS / object cull.
+    Area.presentation?.beginFrame(this, delta);
     this.updateRoomVisibility(delta);
     this.applyRoomRenderFrustumCull();
     // Same-frame object cull after room VIS (avoids one-frame blank props/doors)
@@ -817,9 +816,7 @@ export class Area extends GameObject {
       this.miniGame.tickPaused(delta);
     }
 
-    FollowerCamera.update(delta, this);
-    GameLoop.updateViewportFrustum();
-    flushWorldMatrices();
+    Area.presentation?.beginFrame(this, delta);
     this.updateRoomVisibility(delta);
     this.applyRoomRenderFrustumCull();
     this.syncObjectModelVisibility();
@@ -1113,25 +1110,36 @@ export class Area extends GameObject {
     // Sun/ambient are baked into placeable lightmaps — rebake when they change.
     // PlaceableLightmapBaker.invalidateArea(this);
 
-    if(fogOn){
-      if(!this.fog){
-        this.fog = new THREE.Fog(fogColor, fogNear, fogFar);
-      }else{
-        this.fog.color.setHex(fogColor);
-        this.fog.near = fogNear;
-        this.fog.far = fogFar;
+    this.renderSettings.fog.set(fogOn, fogColor, fogNear, fogFar);
+    this.renderSettings.clearColor.setHex(fogColor);
+    this.renderSettings.beamingAlpha = this.beamingProjectionAlpha;
+    this.applyRenderSettings();
+  }
+
+  /** Push {@link renderSettings} to the renderer (no-op without a presentation). */
+  applyRenderSettings(){
+    this.renderSettings.markChanged();
+    Area.presentation?.applyRenderSettings(this);
+  }
+
+  /** Models that may carry beaming materials (rooms, creatures, placeables, doors, party). */
+  *collectBeamingModels(): Generator<unknown> {
+    for(let i = 0, il = this.rooms.length; i < il; i++){
+      if(this.rooms[i]?.model) yield this.rooms[i].model;
+    }
+    const objectLists = [
+      this.creatures,
+      this.placeables,
+      this.doors,
+      GameState.PartyManager?.party,
+    ];
+    for(let oi = 0; oi < objectLists.length; oi++){
+      const list = objectLists[oi];
+      if(!list?.length){ continue; }
+      for(let gi = 0; gi < list.length; gi++){
+        if(list[gi]?.model) yield list[gi].model;
       }
-      GameState.scene.fog = this.fog;
-    }else{
-      this.fog = undefined;
-      GameState.scene.fog = undefined;
     }
-
-    if(GameState.renderer){
-      GameState.renderer.setClearColor(new Color(fogColor));
-    }
-
-    this.updateBeamingMaterials();
   }
 
   /**
@@ -1185,42 +1193,8 @@ export class Area extends GameObject {
    * (additive blend color alpha during dawn/dusk).
    */
   updateBeamingMaterials(){
-    const alpha = this.beamingProjectionAlpha;
-    const applyBeaming = (materials: THREE.Material[]) => {
-      for(let j = 0, jl = materials.length; j < jl; j++){
-        const material = materials[j];
-        if(!material?.userData?.beaming){ continue; }
-        if(material instanceof THREE.ShaderMaterial && material.uniforms?.opacity){
-          material.uniforms.opacity.value = alpha;
-        }else{
-          material.opacity = alpha;
-        }
-        material.visible = alpha > 0;
-        material.transparent = true;
-      }
-    };
-    const rooms = this.rooms;
-    for(let i = 0, il = rooms.length; i < il; i++){
-      const room = rooms[i];
-      if(!room.model || !(room.model instanceof OdysseyModel3D)){ continue; }
-      applyBeaming(room.model.materials);
-    }
-    const objectLists = [
-      this.creatures,
-      this.placeables,
-      this.doors,
-      GameState.PartyManager?.party,
-    ];
-    for(let oi = 0; oi < objectLists.length; oi++){
-      const list = objectLists[oi];
-      if(!list?.length){ continue; }
-      for(let gi = 0; gi < list.length; gi++){
-        const obj = list[gi];
-        if(obj?.model instanceof OdysseyModel3D){
-          applyBeaming(obj.model.materials);
-        }
-      }
-    }
+    this.renderSettings.beamingAlpha = this.beamingProjectionAlpha;
+    this.applyRenderSettings();
   }
 
   lerpScalar(from: number, to: number, t: number){
@@ -1699,7 +1673,7 @@ export class Area extends GameObject {
 
     // Caller (Area.update / prime) runs GameLoop.updateViewportFrustum()
     // immediately before this — camera matrixWorld is already current.
-    const persp = cam as THREE.PerspectiveCamera;
+    const persp = cam as { updateProjectionMatrix?: () => void };
     if(typeof persp.updateProjectionMatrix === 'function'){
       persp.updateProjectionMatrix();
     }

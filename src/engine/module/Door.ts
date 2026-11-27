@@ -1,4 +1,5 @@
 import { GameObject } from "@engine/module/GameObject";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { GameState } from "@engine/runtime/GameState";
@@ -12,7 +13,9 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 
-import * as THREE from "three";
+import { isSceneNode } from "@engine/render/sceneNode";
+import type { ModelPlayEvent } from "@engine/render/sceneNode";
+import type { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 import { Color, Frustum, Line3, Vector3 } from "@math";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { OdysseyModel, OdysseyWalkMesh } from "@engine/odyssey";
@@ -117,12 +120,13 @@ export class Door extends GameObject {
   y: number;
   z: number;
   declare audioEmitter: AudioEmitter;
-  boxHelper: THREE.Box3Helper;
+  /** Id of this door's collision box in {@link DebugDraw}. */
+  readonly debugDrawId = DebugDraw.newId('door');
   props: any;
   useable: any;
   bodyBag: any;
 
-  trans: THREE.Object3D;
+  trans: OdysseyObject3D;
   transitionLineMin: Vector3 = new Vector3(-2.5, 0, 0);
   transitionLineMax: Vector3 = new Vector3(2.5, 0, 0);
   transitionLine: Line3;
@@ -148,7 +152,7 @@ export class Door extends GameObject {
 
   /** MoveNextDoorState — "door" or doneopening / doneclosing events. */
   private static readonly _doorAnimDoneRe = /^done(opening|closing)/i;
-  private doorAnimPlayEventHandler = (event: THREE.Event & { event?: string }) => {
+  private doorAnimPlayEventHandler = (event: ModelPlayEvent) => {
     const name = String(event?.event ?? '');
     if(name === 'door' || Door._doorAnimDoneRe.test(name)){
       this.moveToNextOpenState();
@@ -372,9 +376,6 @@ export class Door extends GameObject {
     const next = this.getWalkmeshForOpenState(this.openState);
 
     if(prev && prev !== next){
-      if(prev.mesh){
-        GameState.group.room_walkmeshes.remove(prev.mesh);
-      }
       if(this.area?.doorWalkmeshes){
         const idx = this.area.doorWalkmeshes.indexOf(prev);
         if(idx >= 0){ this.area.doorWalkmeshes.splice(idx, 1); }
@@ -385,9 +386,6 @@ export class Door extends GameObject {
       this.collisionManager.setWalkmesh(next);
       this.markCollisionBoundsDirty('walkmesh');
       this.syncWalkmeshMatrix();
-      if(next.mesh){
-        GameState.group.room_walkmeshes.add(next.mesh);
-      }
       if(this.area?.doorWalkmeshes){
         const idx = this.area.doorWalkmeshes.indexOf(next);
         if(idx == -1){ this.area.doorWalkmeshes.push(next); }
@@ -420,11 +418,6 @@ export class Door extends GameObject {
     // do not bake into vertices (updateMatrix would destroy local space).
     wok.mat4.copy(wok.matrixWorld);
     this.walkmeshMatrixDirty = false;
-    if(wok.mesh){
-      wok.mesh.matrixAutoUpdate = false;
-      wok.mesh.matrix.copy(wok.matrixWorld);
-      wok.mesh.matrixWorld.copy(wok.matrixWorld);
-    }
   }
 
   /**
@@ -764,11 +757,10 @@ export class Door extends GameObject {
     if(this.model instanceof OdysseyModel3D){
       this.model.updateMatrix();
 
-      this.box.setFromObject(this.model);
+      this.model.computeWorldBounds(this.box);
 
       this.audioEmitter.setPosition(this.position.x, this.position.y, this.position.z);
-      this.boxHelper = new THREE.Box3Helper( this.box, (new Color()).setHex(0xff0000) );
-      GameState.group.collision_helpers.add( this.boxHelper );
+      DebugDraw.box(this.debugDrawId, DebugDrawChannel.COLLISION, this.box, 0xff0000);
     }
 
     if(this.collisionManager.walkmesh && this.model){
@@ -999,6 +991,7 @@ export class Door extends GameObject {
     }
 
     this.rooms = [];
+    this.roomIds = [];
     for(let i = 0; i < rooms.length; i++){
       let room = rooms[i];
       if(room.box.containsPoint(this.position)){
@@ -1028,10 +1021,8 @@ export class Door extends GameObject {
       intersects = castableFaces.object.collisionManager.walkmesh.raycast(GameState.raycaster, castableFaces.faces) || [];
       
       if(intersects.length){
-        if(intersects[0].object.userData.gameObject){
-          this.attachToRoom(intersects[0].object.userData.gameObject);
-          return;
-        }
+        this.attachToRoom(castableFaces.object);
+        return;
       }
     }
     if(this.rooms.length){
@@ -1191,7 +1182,7 @@ export class Door extends GameObject {
           this.model.addEventListener('playEvent', this.doorAnimPlayEventHandler);
 
           this.trans = this.model.trans;
-          if(this.trans instanceof THREE.Object3D){
+          if(isSceneNode(this.trans)){
             if(this.trans.children.length){
               this.trans.children[0].userData.ignoreMousePicking = true;
             }
@@ -1259,8 +1250,8 @@ export class Door extends GameObject {
       try{
         const buffer = await ResourceLoader.loadResource(ResourceTypes['dwk'], resRef + suffix);
         const walkmesh = new OdysseyWalkMesh(new BinaryReader(buffer));
-        walkmesh.mesh.name = walkmesh.name = resRef + suffix;
-        walkmesh.mesh.userData.gameObject = walkmesh.gameObject = this;
+        walkmesh.name = resRef + suffix;
+        walkmesh.gameObject = this;
         // Keep verts in BWM local space; syncWalkmeshMatrix applies door pose +
         // header.position (open jamb offset) at test / open-state switch time.
         return walkmesh;
@@ -1275,16 +1266,6 @@ export class Door extends GameObject {
     this.walkmeshClosed = await loadSlot('0');
     this.walkmeshOpen1 = await loadSlot('1');
     this.walkmeshOpen2 = await loadSlot('2');
-
-    if(this.walkmeshClosed){
-      GameState.walkmeshList.push(this.walkmeshClosed.mesh);
-    }
-    if(this.walkmeshOpen1){
-      GameState.walkmeshList.push(this.walkmeshOpen1.mesh);
-    }
-    if(this.walkmeshOpen2){
-      GameState.walkmeshList.push(this.walkmeshOpen2.mesh);
-    }
 
     this.updateCollisionState();
     this.markCollisionBoundsDirty('walkmesh');
@@ -1345,11 +1326,8 @@ export class Door extends GameObject {
 
   destroy(): void {
     super.destroy();
+    DebugDraw.remove(this.debugDrawId);
     GameState.MenuManager.InGameAreaTransition.unsetTransitionObject(this);
-    try{
-      const wmIdx = GameState.walkmeshList.indexOf(this.collisionManager.walkmesh.mesh);
-      if(wmIdx >= 0) GameState.walkmeshList.splice(wmIdx, 1);
-    }catch(e){}
   }
 
   save(){

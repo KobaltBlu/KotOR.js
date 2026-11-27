@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import type { GameObject } from '@engine/module/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
@@ -72,14 +71,6 @@ export class GameObjectDestructionService {
         this.host.model.removeFromParent();
         this.host.model.dispose();
         this.host.model = undefined;
-      }
-      if(this.host.mesh instanceof THREE.Mesh){
-        this.host.mesh.removeFromParent();
-        (this.host.mesh.material as THREE.Material).dispose();
-        this.host.mesh.geometry.dispose();
-        this.host.mesh.material = undefined;
-        this.host.mesh.geometry = undefined;
-        this.host.mesh = undefined;
       }
       this.host.audioEmitter?.destroy();
       this.host.audioEmitter = undefined;

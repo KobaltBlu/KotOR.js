@@ -20,6 +20,8 @@ export class EngineDebugController {
     console.log('SetDebugState', type, enabled);
     switch(type){
       case EngineDebugType.PATH_FINDING:
+        if(GameState.group?.path_helpers)
+          GameState.group.path_helpers.visible = enabled;
         if(!GameState?.module?.area?.path)
           return;
 
@@ -27,18 +29,12 @@ export class EngineDebugController {
 
         for(let i = 0; i < GameState.module.area.creatures.length; i++){
           const creature = GameState.module.area.creatures[i]
-          if(!creature.getComputedPath()?.helperMesh){
-            continue;
-          }
-          creature.getComputedPath().helperMesh.visible = enabled;
+          creature.getComputedPath()?.setHelperVisible(enabled);
         }
 
         for(let i = 0; i < GameState.PartyManager.party.length; i++){
           const creature = GameState.PartyManager.party[i]
-          if(!creature.getComputedPath()?.helperMesh){
-            continue;
-          }
-          creature.getComputedPath().helperMesh.visible = enabled;
+          creature.getComputedPath()?.setHelperVisible(enabled);
         }
       break;
       case EngineDebugType.OBJECT_LABELS:
@@ -65,32 +61,9 @@ export class EngineDebugController {
       case EngineDebugType.DOOR_WALKMESH:
       case EngineDebugType.PLACEABLE_WALKMESH:
         {
+          // WalkmeshDebugView picks which walkmeshes to draw each frame.
           const areWalkmeshesVisible = GameState.debug[EngineDebugType.ROOM_WALKMESH] || GameState.debug[EngineDebugType.DOOR_WALKMESH] || GameState.debug[EngineDebugType.PLACEABLE_WALKMESH];
           GameState.group.room_walkmeshes.visible = areWalkmeshesVisible;
-          for(let i = 0; i < GameState.module.area.rooms.length; i++){
-            const room = GameState.module.area.rooms[i];
-            if(room.collisionManager.walkmesh){
-              room.collisionManager.walkmesh.mesh.visible = GameState.debug[EngineDebugType.ROOM_WALKMESH];
-              if(GameState.debug[EngineDebugType.ROOM_WALKMESH]){
-                room.collisionManager.walkmesh.buildEdgeNormalHelpers();
-              }
-            }
-          }
-          for(let i = 0; i < GameState.module.area.doors.length; i++){
-            const door = GameState.module.area.doors[i];
-            if(door.collisionManager.walkmesh){
-              door.collisionManager.walkmesh.mesh.visible = GameState.debug[EngineDebugType.DOOR_WALKMESH];
-            }
-          }
-          for(let i = 0; i < GameState.module.area.placeables.length; i++){
-            const placeable = GameState.module.area.placeables[i];
-            if(placeable.collisionManager.walkmesh){
-              placeable.collisionManager.walkmesh.mesh.visible = GameState.debug[EngineDebugType.PLACEABLE_WALKMESH];
-              if(GameState.debug[EngineDebugType.PLACEABLE_WALKMESH]){
-                placeable.collisionManager.walkmesh.buildEdgeNormalHelpers();
-              }
-            }
-          }
         }
       break;
       case EngineDebugType.COLLISION_HELPERS:

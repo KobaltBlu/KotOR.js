@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/door-walkmesh-matrix";
 import { Vector3 } from "@math";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
 import type { Door } from "@engine/module/Door";
@@ -58,15 +58,15 @@ function pushMeshUsePositions(obj: GameObject, out: Vector3[]): void {
   const walkmesh = getWalkmesh(obj);
   if(!walkmesh?.getRelativeUsePositionWorld) return;
 
-  // Position lives on container (not model.matrix). Sync before LocalToWorld so
-  // spawned placeables/bodybags with identity mat4 get absolute use points.
-  const container = (obj as any).container as THREE.Object3D | undefined;
-  if(container?.matrixWorld && walkmesh.matrixWorld){
-    container.updateMatrixWorld?.(true);
-    walkmesh.matrixWorld.copy(container.matrixWorld);
-  }else if((obj as any).model?.matrixWorld && walkmesh.matrixWorld){
-    (obj as any).model.updateMatrixWorld?.(true);
-    walkmesh.matrixWorld.copy((obj as any).model.matrixWorld);
+  // Bring LocalToWorld up to date from the object's pose so spawned
+  // placeables/bodybags get absolute use points. Doors and placeables compose
+  // pose * BWM header offset; anything else uses its pose alone.
+  const owner = obj as GameObject & { syncWalkmeshMatrix?: () => void };
+  if(typeof owner.syncWalkmeshMatrix === 'function'){
+    owner.syncWalkmeshMatrix();
+  }else if(obj?.position && obj?.rotation){
+    composeObjectWalkmeshLocalToWorld(walkmesh.matrixWorld, obj.position, obj.rotation, walkmesh.header?.position);
+    walkmesh.mat4.copy(walkmesh.matrixWorld);
   }
 
   const p1 = walkmesh.getRelativeUsePositionWorld(1, _tmpA);

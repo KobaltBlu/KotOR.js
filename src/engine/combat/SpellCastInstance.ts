@@ -1,7 +1,7 @@
 import type { GameObject } from "@engine/module/GameObject";
 import type { Creature } from "@engine/module/Creature";
 import type { TalentSpell } from "@engine/talents";
-import * as THREE from "three";
+import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 import { Vector3 } from "@math";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { GameState } from "@engine/runtime/GameState";
@@ -40,6 +40,14 @@ const LOG = (...args: unknown[]) => console.log('[SpellCast]', ...args);
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+// The head fallback names the head hook node (`headhook`, or a node called
+// `head`); it used to read a `head` model field that does not exist.
+const PROJECTILE_HOOKS_HAND = ['handconjure', 'rhand'] as const;
+const PROJECTILE_HOOKS_HEAD = ['headconjure', 'headhook', 'head', 'rhand'] as const;
+const PROJECTILE_HOOKS_RHAND = ['rhand', 'handconjure'] as const;
+const PROJECTILE_HOOKS_LHAND = ['lhand', 'rhand'] as const;
+const PROJECTILE_HOOKS_DEFAULT = ['rhand', 'handconjure'] as const;
+
 export class SpellCastInstance {
 
   context: GameState;
@@ -47,7 +55,7 @@ export class SpellCastInstance {
   owner: GameObject;
   target: GameObject;
   targetLocation: Vector3 = new Vector3(0, 0, 0);
-  container: THREE.Object3D = new THREE.Object3D();
+  container: OdysseyObject3D = new OdysseyObject3D();
 
   conjtime: string;
   casttime: string;
@@ -55,10 +63,12 @@ export class SpellCastInstance {
   conjanim: string;
   hostilesetting: number;
   iconresref: any;
-  projectileHook: any;
+  /** Caster model node the projectile is held on until it flies (names tried in order). */
+  projectileHook: readonly string[] | undefined;
   projectileOrigin: Vector3 = new Vector3(0, 0, 0);
   projectileTarget: Vector3 = new Vector3(0, 0, 0);
-  projectileCurve: THREE.QuadraticBezierCurve3;
+  /** Flight path end points (v0 = hook/launch, v2 = target). */
+  projectileCurve: { v0: Vector3; v1: Vector3; v2: Vector3 };
 
   projectile: OdysseyModel3D;
   castTimeProgress: number = 0;
@@ -140,8 +150,7 @@ export class SpellCastInstance {
   releaseFromHandHold(flightMs: number){
     this.holdOnHand = false;
     this.conjureTime = 0;
-    if(this.projectile && this.projectileHook){
-      this.projectileHook.getWorldPosition(this.projectile.position);
+    if(this.projectile && this.getProjectileHookPosition(this.projectile.position)){
       this.projectileOrigin.copy(this.projectile.position);
       this.projectileCurve.v0.copy(this.projectileOrigin);
     }else if(this.projectile){
@@ -321,8 +330,7 @@ export class SpellCastInstance {
       (this.owner as Creature)?.spellCastItem?.id ??
       0;
     const hookPos = new Vector3();
-    if(this.projectileHook?.getWorldPosition){
-      this.projectileHook.getWorldPosition(hookPos);
+    if(this.getProjectileHookPosition(hookPos)){
       evt.origin.copy(hookPos);
     }else{
       evt.origin.copy(this.owner.position);
@@ -351,7 +359,11 @@ export class SpellCastInstance {
    * HandleServerToPlayerSafeProjectileSpell projspwnpoint byte:
    * 1/hand → handconjure, 2/head → headconjure, 3/rhand → rhand, else root.
    */
-  private resolveProjectileHook(): any {
+  /**
+   * Hook names for spells.2da projspwnpoint, most specific first. Only the
+   * first one the caster model has is used.
+   */
+  private resolveProjectileHook(): readonly string[] | undefined {
     const spawn = String(this.spell?.projspwnpoint ?? '').toLowerCase().trim();
     const model = this.owner?.model;
     if(!model) return undefined;
@@ -359,30 +371,35 @@ export class SpellCastInstance {
     const kind = Number.isFinite(asNum) && String(asNum) === spawn
       ? asNum
       : spawn;
+    let names: readonly string[];
     if(kind === 1 || kind === 'hand' || kind === 'handconjure' || kind === 'throw' || !spawn || spawn === '****'){
-      return model.handconjure || model.rhand || undefined;
+      names = PROJECTILE_HOOKS_HAND;
+    }else if(kind === 2 || kind === 'head' || kind === 'headconjure'){
+      names = PROJECTILE_HOOKS_HEAD;
+    }else if(kind === 3 || kind === 'rhand' || kind === 'right'){
+      names = PROJECTILE_HOOKS_RHAND;
+    }else if(kind === 'lhand' || kind === 'left'){
+      names = PROJECTILE_HOOKS_LHAND;
+    }else{
+      names = PROJECTILE_HOOKS_DEFAULT;
     }
-    if(kind === 2 || kind === 'head' || kind === 'headconjure'){
-      return model.headconjure || model.head || model.rhand || undefined;
-    }
-    if(kind === 3 || kind === 'rhand' || kind === 'right'){
-      return model.rhand || model.handconjure || undefined;
-    }
-    if(kind === 'lhand' || kind === 'left'){
-      return model.lhand || model.rhand || undefined;
-    }
-    return model.rhand || model.handconjure || undefined;
+    return model.hasNode(names) ? names : undefined;
+  }
+
+  /** World position of the projectile hook; false when there is no hook or model. */
+  private getProjectileHookPosition(out: Vector3): boolean {
+    return !!this.projectileHook && !!this.owner?.model?.getNodeWorldPosition(this.projectileHook, out);
   }
 
   init(){
     this.projectileHook = undefined;
     this.projectileOrigin = new Vector3();
     this.projectileTarget = new Vector3();
-    this.projectileCurve = new THREE.QuadraticBezierCurve3(
-      new Vector3( 0, 0, 0 ),
-      new Vector3( 0, 0, 0 ),
-      new Vector3( 0, 0, 0 )
-    );
+    this.projectileCurve = {
+      v0: new Vector3( 0, 0, 0 ),
+      v1: new Vector3( 0, 0, 0 ),
+      v2: new Vector3( 0, 0, 0 ),
+    };
 
     if(this.target){
       this.projectileTarget.copy(this.target.position);
@@ -551,7 +568,7 @@ export class SpellCastInstance {
     const hook = this.owner.model ? this.resolveProjectileHook() : undefined;
     if(hook){
       this.projectileHook = hook;
-      hook.getWorldPosition(model.position);
+      this.getProjectileHookPosition(model.position);
       this.projectileOrigin.copy(model.position);
       this.projectileCurve.v0.copy(this.projectileOrigin);
     }else{
@@ -769,8 +786,7 @@ export class SpellCastInstance {
 
     // Grenade throw wind-up: mesh stays on handconjure/rhand until release.
     if(this.holdOnHand){
-      if(this.projectile && this.projectileHook){
-        this.projectileHook.getWorldPosition(this.projectile.position);
+      if(this.projectile && this.getProjectileHookPosition(this.projectile.position)){
         this.projectileOrigin.copy(this.projectile.position);
         this.projectileCurve.v0.copy(this.projectileOrigin);
       }
@@ -803,8 +819,7 @@ export class SpellCastInstance {
 
       this.conjureTime -= (1000 * delta);
 
-      if(this.projectile && this.projectileHook){
-        this.projectileHook.getWorldPosition(this.projectile.position);
+      if(this.projectile && this.getProjectileHookPosition(this.projectile.position)){
         this.projectileOrigin.copy(this.projectile.position);
         this.projectileCurve.v0.copy(this.projectileOrigin);
       }
@@ -813,8 +828,7 @@ export class SpellCastInstance {
       this.beginCastPhase();
 
       // Item casts skip conjure — keep mesh on handconjure until flight starts
-      if(this.projectile && this.projectileHook && !this.projectileDistance){
-        this.projectileHook.getWorldPosition(this.projectile.position);
+      if(this.projectile && !this.projectileDistance && this.getProjectileHookPosition(this.projectile.position)){
         this.projectileOrigin.copy(this.projectile.position);
         this.projectileCurve.v0.copy(this.projectileOrigin);
       }

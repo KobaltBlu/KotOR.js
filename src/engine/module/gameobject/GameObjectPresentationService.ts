@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { Frustum, Matrix3, Quaternion, Vector3 } from "@math";
 import { CutsceneMode } from '@core/enums/dialog/CutsceneMode';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
@@ -33,7 +32,7 @@ export class GameObjectPresentationService {
   }
 
   getModel(){
-    if(this.host.model instanceof THREE.Object3D) return this.host.model;
+    if((this.host.model as { isObject3D?: boolean } | undefined)?.isObject3D) return this.host.model;
     return this.host.model = new OdysseyModel3D();
   }
 
@@ -107,7 +106,7 @@ export class GameObjectPresentationService {
         static: true,
       });
       blob.traverse((object) => {
-        const mesh = object as THREE.Mesh;
+        const mesh = object as { isMesh?: boolean; castShadow: boolean; receiveShadow: boolean };
         if(mesh.isMesh){
           mesh.castShadow = false;
           mesh.receiveShadow = false;
@@ -168,9 +167,7 @@ export class GameObjectPresentationService {
   }
 
   getCameraHookPosition(){
-    if(this.host.model?.camerahook){
-      this.host.model.updateMatrixWorld(true);
-      this.host.model.camerahook.getWorldPosition(this.cameraHookPosition);
+    if(this.host.model?.getNodeWorldPosition('camerahook', this.cameraHookPosition)){
       if(this.cameraHookPosition.lengthSq() < 1e-6 && this.host.position.lengthSq() > 1e-4){
         this.cameraHookPosition.copy(this.host.position);
         this.cameraHookPosition.z += 1.5;
@@ -194,10 +191,7 @@ export class GameObjectPresentationService {
   }
 
   getModelNodeByName(name: string){
-    if(!this.host.model || !name) return undefined;
-    const key = name.toLowerCase();
-    if((this.host.model as any)[key]) return (this.host.model as any)[key];
-    return this.host.model.nodes?.get(key) || this.host.model.nodes?.get(name);
+    return this.host.model?.findNode?.(name);
   }
 
   dialogPlayAnimation(anim: SWAnimation = {} as SWAnimation){
@@ -233,7 +227,7 @@ export class GameObjectPresentationService {
     }
     if(this.host.container) this.host.container.updateMatrixWorld(force);
     else if(this.host.model) this.host.model.updateMatrixWorld(force);
-    if(this.host.model instanceof THREE.Object3D) this.host.box.setFromObject(this.host.model);
+    if(this.host.model instanceof OdysseyModel3D) this.host.model.computeWorldBounds(this.host.box);
     this.host.collisionBoundsDirty = false;
     this.host.collisionMatrixDirty = false;
     return this.host.box;
@@ -244,7 +238,7 @@ export class GameObjectPresentationService {
     if(cameraPosition){
       this.host.distanceToCamera = this.host.position.distanceTo(cameraPosition);
     }
-    if(this.host.area?.fog && this.host.distanceToCamera >= this.host.area.fog.far) return false;
+    if(this.host.area?.renderSettings.fog.isBeyondFar(this.host.distanceToCamera)) return false;
     if(this.host.collisionMatrixDirty || this.host.collisionBoundsDirty){
       this.host.computeBoundingBox();
     }

@@ -23,6 +23,7 @@ export { Ray } from './Ray';
 export { Line3 } from './Line3';
 export { Triangle } from './Triangle';
 export { Spherical } from './Spherical';
+export { CatmullRomCurve3, type CatmullRomCurveType } from './CatmullRomCurve3';
 export { Color, type ColorRepresentation, type HSL, type RGB } from './Color';
 export {
   ColorManagement, NoColorSpace, SRGBColorSpace, LinearSRGBColorSpace,

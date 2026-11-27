@@ -2319,9 +2319,11 @@ export class CutsceneManager {
     }
     GameState.currentCamera = GameState.camera_animated;
     manager.update(delta);
-    cameraModel.camerahook.updateMatrixWorld();
-    cameraModel.camerahook.getWorldPosition(GameState.camera_animated.position);
-    cameraModel.camerahook.getWorldQuaternion(GameState.camera_animated.quaternion);
+    cameraModel.getNodeWorldPose(
+      'camerahook',
+      GameState.camera_animated.position as unknown as Vector3,
+      GameState.camera_animated.quaternion as unknown as Quaternion,
+    );
     GameState.camera_animated.updateProjectionMatrix();
     if(!manager.currentAnimation && this.currentEntry){
       this.currentEntry.checkList.cameraAnimationComplete = true;

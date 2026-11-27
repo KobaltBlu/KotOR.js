@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { Area } from "@engine/module/Area";
 import { AudioEngine } from "@engine/audio";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { GameState } from "@engine/runtime/GameState";
@@ -25,7 +26,8 @@ export interface AreaSceneGroups {
  */
 export interface AreaLoadContext {
   setAlphaTest(value: number): void;
-  setSceneFog(fog: THREE.Fog | undefined): void;
+  /** Push the area's fog / clear color to the renderer. */
+  applyAreaRenderSettings(area: Area): void;
   setDesiredEnvironment(environmentAudio: number): void;
   applyDesiredEnvironment(): void;
   setAreaAudioProperties(audio: any): void;
@@ -39,7 +41,6 @@ export interface AreaLoadContext {
   /** Load-screen progress while scene assets realize. */
   setLoadProgress(progress: number): void;
   getSceneGroups(): AreaSceneGroups;
-  getWalkmeshList(): THREE.Object3D[];
   getCollisionList(): any[];
   getStaticCameras(): THREE.Camera[];
 
@@ -74,8 +75,8 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
     setAlphaTest(value: number): void {
       GameState.AlphaTest = value;
     },
-    setSceneFog(fog: THREE.Fog | undefined): void {
-      GameState.scene.fog = fog;
+    applyAreaRenderSettings(area: Area): void {
+      area.applyRenderSettings();
     },
     setDesiredEnvironment(environmentAudio: number): void {
       AudioEngine.GetAudioEngine().setDesiredEnvironment(environmentAudio);
@@ -110,9 +111,6 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
     },
     getSceneGroups(): AreaSceneGroups {
       return GameState.group as AreaSceneGroups;
-    },
-    getWalkmeshList(): THREE.Object3D[] {
-      return GameState.walkmeshList;
     },
     getCollisionList(): any[] {
       return GameState.collisionList;

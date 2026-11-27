@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { Box3, Color, Matrix4, Sphere } from "@math";
+import { Box3, Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
+import type { IModelHandle, ModelNodeName } from "@engine/interface/odyssey/IModelHandle";
 import { IOdysseyControllerGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerGeneric";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { TextureLoader } from "@engine/loaders";
@@ -87,7 +88,9 @@ export { buildOdysseyNodeMesh } from "@engine/render/three/odyssey/OdysseyMeshBu
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
-export class OdysseyModel3D extends OdysseyObject3D {
+const _poseScale = new THREE.Vector3();
+
+export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
   type = 'OdysseyModel';
   box = new Box3;
@@ -465,6 +468,60 @@ export class OdysseyModel3D extends OdysseyObject3D {
       OdysseyModel3D.invalidateLightingBinds(this);
     }
 
+  }
+
+  /**
+   * Resolve a node the way MDL hooks resolve: the engine hook field, then the
+   * lowercased node name, then the name as given. A list tries each name in order.
+   */
+  findNode(name: ModelNodeName): OdysseyObject3D | undefined {
+    if(typeof name !== 'string'){
+      for(let i = 0; i < name.length; i++){
+        const node = this.findNode(name[i]);
+        if(node) return node;
+      }
+      return undefined;
+    }
+    if(!name) return undefined;
+    const key = name.toLowerCase();
+    const hook = (this as unknown as Record<string, unknown>)[key];
+    if(hook instanceof THREE.Object3D) return hook as OdysseyObject3D;
+    return this.nodes.get(key) || this.nodes.get(name);
+  }
+
+  hasNode(name: ModelNodeName): boolean {
+    return !!this.findNode(name);
+  }
+
+  getNodeWorldPosition(name: ModelNodeName, out: Vector3): boolean {
+    const node = this.findNode(name);
+    if(!node) return false;
+    node.getWorldPosition(out as unknown as THREE.Vector3);
+    return true;
+  }
+
+  getNodeWorldPose(name: ModelNodeName, outPosition: Vector3, outQuaternion: Quaternion): boolean {
+    const node = this.findNode(name);
+    if(!node) return false;
+    node.updateWorldMatrix(true, false);
+    node.matrixWorld.decompose(
+      outPosition as unknown as THREE.Vector3,
+      outQuaternion as unknown as THREE.Quaternion,
+      _poseScale,
+    );
+    return true;
+  }
+
+  getNodeWorldMatrix(name: ModelNodeName, out: Matrix4): boolean {
+    const node = this.findNode(name);
+    if(!node) return false;
+    node.updateWorldMatrix(true, false);
+    out.fromArray(node.matrixWorld.elements);
+    return true;
+  }
+
+  computeWorldBounds(out: Box3): Box3 {
+    return out.setFromObject(this as any);
   }
 
   getRootOdysseyNode(): OdysseyObject3D | undefined {

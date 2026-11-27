@@ -51,7 +51,6 @@ import { SWBodyBag } from "@engine/rules/SWBodyBag";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
-import * as THREE from "three";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -883,11 +882,6 @@ export class Placeable extends GameObject {
       wok.header?.position,
     );
     wok.mat4.copy(wok.matrixWorld);
-    if(wok.mesh){
-      wok.mesh.matrixAutoUpdate = false;
-      wok.mesh.matrix.copy(wok.matrixWorld);
-      wok.mesh.matrixWorld.copy(wok.matrixWorld);
-    }
     this.walkmeshMatrixDirty = false;
   }
 
@@ -899,9 +893,6 @@ export class Placeable extends GameObject {
       walkmesh.gameObject = this;
       this.collisionManager.setWalkmesh(walkmesh);
       // Keep verts in BWM local space; syncWalkmeshMatrix applies pose + header.position.
-      if(this.model){
-        this.model.add(walkmesh.mesh);
-      }
       this.syncWalkmeshMatrix();
       this.markCollisionBoundsDirty('walkmesh');
 
@@ -1008,10 +999,6 @@ export class Placeable extends GameObject {
       this.inventory.splice(0, 1);
     }
 
-    try{
-      const wmIdx = GameState.walkmeshList.indexOf(this.collisionManager.walkmesh.mesh);
-      if(wmIdx >= 0) GameState.walkmeshList.splice(wmIdx, 1);
-    }catch(e){}
   }
 
   /**
@@ -1349,11 +1336,7 @@ export class Placeable extends GameObject {
 
     try{
       const pwk = await this.loadWalkmesh(model.name);
-      if(pwk?.mesh instanceof THREE.Object3D){
-        model.add(pwk.mesh);
-      }
       model.userData.walkmesh = pwk;
-      if(pwk?.mesh) GameState.walkmeshList.push(pwk.mesh);
     }catch(e){}
 
     this.getCurrentRoom();

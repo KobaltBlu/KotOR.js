@@ -1,4 +1,5 @@
 import { GameObject } from "@engine/module/GameObject";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { GFFObject } from "@core/resource/GFFObject";
 import * as THREE from "three";
 import { Box3, Vector3 } from "@math";
@@ -61,7 +62,8 @@ export class MiniGameEnemy extends GameObject {
   alive: boolean;
   /** Trigger byte @ — SWMG_IsTrigger / IsObstacle fallthrough. */
   isTrigger: boolean = false;
-  sphere_geom: THREE.Mesh;
+  /** Id of the collision sphere in {@link DebugDraw} (drawn with the collision helpers). */
+  readonly debugDrawId = DebugDraw.newId('MiniGameEnemy');
   sphere_radius: number;
   hit_points: number;
   died: any;
@@ -144,12 +146,6 @@ export class MiniGameEnemy extends GameObject {
 
     //this.model.children[2].rotation.y =.1
 
-    const geometry = new THREE.SphereGeometry( 1, 16, 16 );
-    const material = new THREE.MeshBasicMaterial( { color: 0xFF0000 } );
-    material.transparent = true;
-    material.opacity = 0.15;
-    this.sphere_geom = new THREE.Mesh( geometry, material );
-    this.sphere_geom.visible = false;
 
     // →.
     MiniGameObjectArray.register(this);
@@ -212,9 +208,6 @@ export class MiniGameEnemy extends GameObject {
     this.container.updateMatrixWorld?.(true);
     this.container.getWorldPosition(MiniGameEnemy._worldPos);
     this.sphere.center.copy(MiniGameEnemy._worldPos);
-    if(this.sphere_geom){
-      this.sphere_geom.position.copy(MiniGameEnemy._worldPos);
-    }
     this.trackFollowerAudio.updatePosition(
       MiniGameEnemy._worldPos.x,
       MiniGameEnemy._worldPos.y,
@@ -233,7 +226,6 @@ export class MiniGameEnemy extends GameObject {
 
     this.sphere.radius = this.sphere_radius;
     this.syncWorldSphereAndAudio();
-    this.sphere_geom.scale.setScalar(this.sphere_radius);
 
     for(let i = 0; i < this.animationManagers.length; i++){
       const aManager = this.animationManagers[i];
@@ -412,7 +404,7 @@ export class MiniGameEnemy extends GameObject {
   async load(){
     this.initProperties();
     this.loadScripts();
-    GameState.scene.add(this.sphere_geom);
+    DebugDraw.sphere(this.debugDrawId, DebugDrawChannel.COLLISION, this.sphere, 0xFF0000, 0.15);
     void this.trackFollowerAudio.load();
     return this.template;
   }
@@ -663,7 +655,7 @@ export class MiniGameEnemy extends GameObject {
     }
     this.models.length = 0;
     this.container?.removeFromParent?.();
-    this.sphere_geom?.parent?.remove(this.sphere_geom);
+    DebugDraw.remove(this.debugDrawId);
 
     if(this.ownsTrack && this.track){
       this.track.parent?.remove(this.track);

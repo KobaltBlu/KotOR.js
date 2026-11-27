@@ -723,7 +723,7 @@ export class CursorManager {
 		if(doorWoks?.length){
 			for(let i = 0; i < doorWoks.length; i++){
 				const wok = doorWoks[i];
-				if(!wok?.faces?.length || !wok.mesh) continue;
+				if(!wok?.faces?.length) continue;
 				const door = wok.gameObject;
 				if(
 					door &&
@@ -799,7 +799,7 @@ export class CursorManager {
 
 		const farCache = CursorManager.raycaster.far;
 		CursorManager.raycaster.far = Math.max(
-			camera instanceof THREE.PerspectiveCamera ? camera.far : 1000,
+			(camera as THREE.PerspectiveCamera).isPerspectiveCamera ? (camera as THREE.PerspectiveCamera).far : 1000,
 			GameState.maxSelectableDistance,
 		);
 		CursorManager.raycaster.setFromCamera(Mouse.position, camera);

@@ -6,7 +6,6 @@ import type { Encounter } from "@engine/module/Encounter";
 import type { Placeable } from "@engine/module/Placeable";
 import type { Sound } from "@engine/module/Sound";
 import type { Trigger } from "@engine/module/Trigger";
-import * as THREE from "three";
 import { Box3, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { OdysseyFace3, OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
@@ -133,7 +132,8 @@ export class AreaRoom {
   encounters: Encounter[] = [];
   sounds: Sound[] = [];
   /** Parent group of grass bin meshes (owned by GrassManager). */
-  grass?: THREE.Group;
+  /** Room grass node (owned by GrassManager). */
+  grass?: OdysseyObject3D & { material?: any };
   grassBins?: GrassBin[];
 
   linkedRoomData: IVISRoom[] = [];
@@ -409,14 +409,6 @@ export class AreaRoom {
       }
     }
 
-    //Add the walkmesh back to the scene
-    if(this.collisionManager.walkmesh && !this.collisionManager.walkmesh.mesh.parent){
-      GameState.group.room_walkmeshes.add(this.collisionManager.walkmesh.mesh);
-    }else if(this.collisionManager.walkmesh && this.collisionManager.walkmesh.mesh.parent){
-      this.collisionManager.walkmesh.mesh.removeFromParent();
-      GameState.group.room_walkmeshes.add(this.collisionManager.walkmesh.mesh);
-    }
-
     for(let i = 0, sLen = this.sounds.length; i < sLen; i++){
       this.sounds[i].audioEmitter.setDisabled(false);
     }
@@ -439,11 +431,6 @@ export class AreaRoom {
         linkedRooms[i].model.visible = false;
         linkedRooms[i].model.userData.visActive = false;
       }
-    }
-
-    //Remove the walkmesh back to the scene
-    if(this.collisionManager.walkmesh && this.collisionManager.walkmesh.mesh.parent){
-      this.collisionManager.walkmesh.mesh.removeFromParent();
     }
 
     for(let i = 0, sLen = this.sounds.length; i < sLen; i++){
@@ -524,7 +511,6 @@ export class AreaRoom {
         const wok = await this.loadWalkmesh(this.roomName);
         if(wok){
           this.collisionManager.setWalkmesh(wok);
-          wok.mesh.position.z += 0.001;
         }
       }
       this.seedBoxFromWalkmesh();
@@ -584,8 +570,8 @@ export class AreaRoom {
       this.model.updateMatrixWorld(force);
     }
 
-    if(this.model instanceof THREE.Object3D){
-      this.box.setFromObject(this.model);
+    if(this.model instanceof OdysseyModel3D){
+      this.model.computeWorldBounds(this.box);
     }
 
     if(this.box?.isEmpty?.()){
@@ -649,14 +635,6 @@ export class AreaRoom {
     }
 
     if(this.collisionManager?.walkmesh){
-      try{
-        const wmIdx = GameState.walkmeshList.indexOf(this.collisionManager.walkmesh.mesh);
-        if(wmIdx >= 0){
-          GameState.walkmeshList.splice(wmIdx, 1);
-        }
-      }catch(e){
-        console.error(e);
-      }
       this.collisionManager.walkmesh.dispose();
       this.collisionManager.setWalkmesh(undefined);
     }

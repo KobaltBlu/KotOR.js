@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { AreaMapSerializer } from "@engine/module/serialization/AreaMapSerializer";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
@@ -158,17 +157,7 @@ export class AreaAreBootstrap {
     area.windPower = area.are.getFieldByLabel('WindPower').getValue();
     area.applyAreaWind();
 
-    area.fog = undefined;
-
-    if(area.sun.fogOn){
-      area.fog = new THREE.Fog(
-        area.sun.fogColor,
-        area.sun.fogNear,
-        area.sun.fogFar
-      );
-      context.setSceneFog(area.fog);
-    }else{
-      context.setSceneFog(undefined);
-    }
+    area.renderSettings.fog.set(!!area.sun.fogOn, area.sun.fogColor, area.sun.fogNear, area.sun.fogFar);
+    context.applyAreaRenderSettings(area);
   }
 }

@@ -1,4 +1,5 @@
 import { GameObject } from "@engine/module/GameObject";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { miniGamePlayerSerializer } from "@engine/module/serialization/MiniGamePlayerSerializer";
 import { GFFObject } from "@core/resource/GFFObject";
 import * as THREE from "three";
@@ -78,7 +79,8 @@ export class MiniGamePlayer extends GameObject {
   trackFollowerAudio: MGTrackFollowerAudio = new MGTrackFollowerAudio(this.trackFollowerSounds, true);
 
   //debug sphere
-  sphere_geom: THREE.Mesh;
+  /** Id of the collision sphere in {@link DebugDraw} (drawn with the collision helpers). */
+  readonly debugDrawId = DebugDraw.newId('MiniGamePlayer');
 
   modelProps: IModelListItem[] = [];
   no_rotate: THREE.Group;
@@ -266,11 +268,6 @@ export class MiniGamePlayer extends GameObject {
 
     this.setTrack(this.track);
 
-    const geometry = new THREE.SphereGeometry( 1, 16, 16 );
-    const material = new THREE.MeshBasicMaterial( { color: 0x0000FF } );
-    material.transparent = true;
-    material.opacity = 0.15;
-    this.sphere_geom = new THREE.Mesh( geometry, material );
 
     // →.
     MiniGameObjectArray.register(this);
@@ -437,7 +434,6 @@ export class MiniGamePlayer extends GameObject {
     this.sphere.radius = this.sphere_radius;
     // Sphere/audio use world pose; container.position is KeepInTunnel local offset.
     this.syncWorldSphereAndAudio();
-    this.sphere_geom.scale.setScalar(this.sphere_radius);
 
     for(let i = 0; i < this.animationManagers.length; i++){
       const aManager = this.animationManagers[i];
@@ -761,7 +757,7 @@ export class MiniGamePlayer extends GameObject {
 
     this.container?.removeFromParent?.();
     this.no_rotate?.removeFromParent?.();
-    this.sphere_geom?.parent?.remove(this.sphere_geom);
+    DebugDraw.remove(this.debugDrawId);
 
     if(this.ownsTrack && this.track){
       this.track.parent?.remove(this.track);
@@ -1277,9 +1273,6 @@ export class MiniGamePlayer extends GameObject {
     this.container.updateMatrixWorld?.(true);
     this.container.getWorldPosition(MiniGamePlayer._worldPos);
     this.sphere.center.copy(MiniGamePlayer._worldPos);
-    if(this.sphere_geom){
-      this.sphere_geom.position.copy(MiniGamePlayer._worldPos);
-    }
     this.trackFollowerAudio?.updatePosition?.(
       MiniGamePlayer._worldPos.x,
       MiniGamePlayer._worldPos.y,
@@ -1678,6 +1671,7 @@ export class MiniGamePlayer extends GameObject {
       const box = this.box.clone();
 
       this.rooms = [];
+      this.roomIds = [];
       for(let i = 0; i < GameState.module.area.rooms.length; i++){
         let room = GameState.module.area.rooms[i];
         let model = room.model;
@@ -1689,7 +1683,7 @@ export class MiniGamePlayer extends GameObject {
       }
 
       if(box){
-        for(let j = 0, jl = this.rooms.length; j < jl; j++){
+        for(let j = 0, jl = this.roomIds.length; j < jl; j++){
           let room = GameState.module.area.rooms[this.roomIds[j]];
           if(room && room.collisionManager.walkmesh && room.collisionManager.walkmesh.aabbNodes.length){
             aabbFaces.push({
@@ -1710,10 +1704,8 @@ export class MiniGamePlayer extends GameObject {
         intersects = castableFaces.object.collisionManager.walkmesh.raycast(GameState.raycaster, castableFaces.faces) || [];
         
         if(intersects.length){
-          if(intersects[0].object.userData.gameObject){
-            this.attachToRoom(intersects[0].object.userData.gameObject);
-            return;
-          }
+          this.attachToRoom(castableFaces.object);
+          return;
         }
       }
       if(this.roomIds.length){
@@ -1749,7 +1741,7 @@ export class MiniGamePlayer extends GameObject {
   load(){
     this.initProperties();
     this.loadScripts();
-    GameState.scene.add(this.sphere_geom);
+    DebugDraw.sphere(this.debugDrawId, DebugDrawChannel.COLLISION, this.sphere, 0x0000FF, 0.15);
     void this.trackFollowerAudio.load();
   }
 

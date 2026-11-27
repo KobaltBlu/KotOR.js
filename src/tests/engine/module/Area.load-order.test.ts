@@ -179,7 +179,7 @@ describe("area load order (engine GIT load)", () => {
       "await this.loadVis(",
       "await this.loadLayout(",
       "await this.loadScripts(",
-      "setSceneFog(",
+      "applyAreaRenderSettings(",
     ]);
   });
 

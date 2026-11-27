@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { Box3, Color, Euler, Line3, Quaternion, Sphere, Triangle, Vector2, Vector3, isVector3 } from "@math";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
 import type { Action } from "@engine/actions/Action";
@@ -347,7 +346,6 @@ export class GameObject {
   deferEventUpdate: any;
   distanceToCamera: any;
   facingAnim: boolean;
-  mesh: THREE.Mesh;
   geometry: any;
   vertices: any;
   type: any;

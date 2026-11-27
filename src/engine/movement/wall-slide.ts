@@ -251,7 +251,7 @@ function collectPlaceableFaceEdgeNormals(
     const faces = wok?.faces;
     const verts = wok?.vertices;
     if(!faces?.length || !verts) continue;
-    const mw = wok.matrixWorld ?? wok.mesh?.matrixWorld;
+    const mw = wok.matrixWorld;
 
     // Pass 1: blocking faces + edge use counts (interior edges appear twice).
     _blockingFaceIdx.length = 0;

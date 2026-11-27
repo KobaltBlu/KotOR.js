@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { getAreaMapFogTexture } from "@engine/render/three/AreaMapFogTexture";
 import { AreaMap, Waypoint } from "@engine/module";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import type { GUIControl, GUILabel } from "@engine/gui";
@@ -317,7 +318,7 @@ export class LBL_MapView {
     this._rttDirty = true;
     if(!this.areaMap) return;
 
-    (this.fogPlane.material as THREE.ShaderMaterial).uniforms.alphaMap.value = this.areaMap.fogAlphaTexture;
+    (this.fogPlane.material as THREE.ShaderMaterial).uniforms.alphaMap.value = getAreaMapFogTexture(this.areaMap);
     (this.fogPlane.material as THREE.ShaderMaterial).uniforms.mapRes.value.set(this.areaMap.mapResX+1, this.areaMap.mapResY+1);
     this.applyMapPlaneScale();
 
@@ -402,6 +403,7 @@ export class LBL_MapView {
     // Fog reveal can change alpha even when pose is static — always try reveal,
     // then decide whether the RTT needs a redraw.
     this.areaMap.revealPosition(this.position.x, this.position.y, 1);
+    (this.fogPlane.material as THREE.ShaderMaterial).uniforms.alphaMap.value = getAreaMapFogTexture(this.areaMap);
 
     const pulse = this.mode == MapMode.FULLMAP ? GameState.MenuManager.pulseOpacity : Number.NaN;
     const cheat = !!GameState.cheatRevealMap;

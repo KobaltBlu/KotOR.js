@@ -1,4 +1,5 @@
 import { Vector3 } from "@math";
+import type { IModelHandle } from "@engine/interface/odyssey/IModelHandle";
 import { GameState } from "@engine/runtime/GameState";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/Creature";
@@ -59,19 +60,11 @@ function pickRowResRef(row: Record<string, any> | undefined, ...keys: string[]):
 }
 
 function tryModelNodeWorldPos(
-  model: OdysseyModel3D | undefined,
-  names: string[],
+  model: IModelHandle | undefined,
+  names: readonly string[],
   out: Vector3
 ): boolean {
-  if(!model?.nodes) return false;
-  for(let i = 0; i < names.length; i++){
-    const node = model.nodes.get(names[i]) || (model as any)[names[i]];
-    if(node && typeof node.getWorldPosition === 'function'){
-      node.getWorldPosition(out);
-      return true;
-    }
-  }
-  return false;
+  return !!model?.getNodeWorldPosition?.(names, out);
 }
 
 /**
@@ -118,7 +111,6 @@ function getMuzzleHookPosition(
   offHand: boolean,
   out: Vector3
 ): Vector3 {
-  const hand = offHand ? creature.model?.lhand : creature.model?.rhand;
   const weapon = offHand ? creature.equipment?.LEFTHAND : creature.equipment?.RIGHTHAND;
   const weaponModel = weapon?.model as OdysseyModel3D | undefined;
 
@@ -135,8 +127,7 @@ function getMuzzleHookPosition(
     return out;
   }
 
-  if(hand && typeof hand.getWorldPosition === 'function'){
-    hand.getWorldPosition(out);
+  if(tryModelNodeWorldPos(creature.model, [offHand ? 'lhand' : 'rhand'], out)){
     return out;
   }
 

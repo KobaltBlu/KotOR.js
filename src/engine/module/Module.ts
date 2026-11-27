@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 import { MathUtils } from "@math";
 import * as path from "path";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
@@ -530,7 +530,7 @@ export class Module {
     effect.loadModel();
     const object: any = {
       context: GameState,
-      model: new THREE.Object3D(),
+      model: new OdysseyObject3D(),
       position: lLocation.position,
       effects: [] as GameEffect[],
       dispose: function(){
@@ -778,13 +778,6 @@ export class Module {
       TextureLoader.textures.get(key).dispose();
       TextureLoader.textures.delete(key); 
     });
-
-    //Clear walkmesh list
-    while (GameState.walkmeshList.length){
-      let wlkmesh = GameState.walkmeshList.shift();
-      //wlkmesh.dispose;
-      GameState.group.room_walkmeshes.remove(wlkmesh);
-    }
 
     if(GameState.PartyManager.Player){
       GameState.PartyManager.Player.destroy();

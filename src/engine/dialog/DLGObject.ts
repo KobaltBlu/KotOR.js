@@ -436,7 +436,7 @@ export class DLGObject {
 
       if(creature.model){
         try{
-          creature.model.box = new Box3().setFromObject(creature.model);
+          creature.model.box = creature.model.computeWorldBounds(new Box3());
         }catch(_e){ /* model may still be assembling skins */ }
       }
 

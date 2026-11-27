@@ -378,11 +378,12 @@ export class CreatureAnimationService {
 
     if(this.host.model.animateFrame){
       //If we can animate and there is fog, make sure the distance isn't greater than the far point of the fog effect
-      if(!inParty && this.host.context.scene.fog){
-        if(this.host.distanceToCamera >= this.host.context.scene.fog.far){
+      const fog = this.host.area?.renderSettings.fog;
+      if(!inParty && fog?.enabled){
+        if(this.host.distanceToCamera >= fog.far){
           this.host.model.animateFrame = false;
           //If the object is past the near point, and the near point is greater than zero, animate every other frame
-        }else if(this.host.context.scene.fog.near && this.host.distanceToCamera >= this.host.context.scene.fog.near){
+        }else if(fog.near && this.host.distanceToCamera >= fog.near){
           this.host.model.animateFrame = this.host.model.oddFrame;
         }
       }
@@ -1048,10 +1049,7 @@ export class CreatureAnimationService {
 
   showLightSaberContactVisual(): void {
     const position = new Vector3();
-    const hook = this.host.model?.lightsaberhook;
-    if(hook){
-      hook.getWorldPosition(position);
-    }else{
+    if(!this.host.model?.getNodeWorldPosition('lightsaberhook', position)){
       position.copy(this.host.position);
     }
     spawnWorldImpactVfx(0xfab, position, this.host.context);

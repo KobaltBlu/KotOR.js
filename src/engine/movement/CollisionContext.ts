@@ -1,7 +1,8 @@
 import type { GameObject } from "@engine/module/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { OdysseyWalkMesh, WalkmeshEdge } from "@engine/odyssey";
-import * as THREE from "three";
+import { isSceneNode } from "@engine/render/sceneNode";
+import type { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 import { Box3, Matrix4, Vector3 } from "@math";
 import { OdysseyFace3 } from "@engine/render/three/odyssey";
 import {
@@ -34,7 +35,7 @@ export class CollisionContext {
   edges: WalkmeshEdge[] = [];
 
   private cachedLocalBounds = new Box3();
-  private cachedBoundsSource?: THREE.Object3D;
+  private cachedBoundsSource?: OdysseyObject3D;
   private cachedBoundsScale = new Vector3(NaN, NaN, NaN);
   private cachedBoundsInverse = new Matrix4();
 
@@ -56,7 +57,7 @@ export class CollisionContext {
    * Not for generic render frustum culling ownership.
    */
   refreshObjectBounds(forceLocal: boolean = false, sweptForce?: Vector3): void {
-    const source = this.object.model instanceof THREE.Object3D
+    const source = isSceneNode(this.object.model)
       ? this.object.model
       : this.object.container;
     const transformRoot = this.object.container || source;

@@ -326,7 +326,6 @@ export class GameState implements EngineContext {
   static currentLeader: Creature;
   static playerFeetOffset: Vector3;
   static collisionList: any[];
-  static walkmeshList: any[];
 
   static group: IGameStateGroups = {
     creatures: new THREE.Group,

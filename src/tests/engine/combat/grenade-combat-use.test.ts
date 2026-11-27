@@ -214,11 +214,11 @@ describe('SpellCastInstance hand-hold release', () => {
     const owner: any = {
       position: new Vector3(0, 0, 0),
       model: {
-        handconjure: {
-          getWorldPosition: (out: Vector3) => {
-            out.set(1, 2, 3);
-            return out;
-          },
+        hasNode: (names: readonly string[]) => names.includes('handconjure'),
+        getNodeWorldPosition: (names: readonly string[], out: Vector3) => {
+          if(!names.includes('handconjure')) return false;
+          out.set(1, 2, 3);
+          return true;
         },
       },
       context: { group: { effects: { add: jest.fn() } } },
@@ -238,7 +238,7 @@ describe('SpellCastInstance hand-hold release', () => {
       quaternion: { copy: jest.fn(), setFromUnitVectors: jest.fn() },
       up: new Vector3(0, 0, 1),
     } as any;
-    instance.projectileHook = owner.model.handconjure;
+    instance.projectileHook = ['handconjure'];
     instance.projectileOrigin = new Vector3();
     instance.projectileCurve = {
       v0: new Vector3(),

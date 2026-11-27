@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { Box3, Color, type Intersection, Matrix4, Ray, Raycaster, Triangle, Vector3, isBox3, isVector3 } from "@math";
 import { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 import { BinaryReader } from "@core/binary/BinaryReader";
@@ -81,7 +80,6 @@ export class OdysseyWalkMesh {
   walkableFacesWithEdge: OdysseyFace3[] = [];
   grassFaces: OdysseyFace3[] = [];
   rootNode: any;
-  mesh: THREE.Mesh;
   box: Box3;
   mat4: Matrix4;
   faces: OdysseyFace3[] = [];
@@ -107,13 +105,9 @@ export class OdysseyWalkMesh {
   edgeBvhRoot = -1;
   perimeters: IPerimeter[] = [];
   edgeLines: any[] = [];
-  edgeNormalHelpers: THREE.Group;
   wokReader: BinaryReader;
   walkableFacesEdgesAdjacencyMatrixDiff: number[][];
   matrixWorld: Matrix4;
-  geometry: THREE.BufferGeometry;
-  material: THREE.Material;
-  aabbGroup: THREE.Object3D;
   aabbRoot: IOdysseyModelAABBNode;
   uuid: string = crypto.randomUUID();
   /** Bounded LRU of sector-snapped face AABB queries. */
@@ -129,11 +123,21 @@ export class OdysseyWalkMesh {
   /** Bumped whenever vertex positions change (area walk-face grids check it). */
   geometryVersion = 0;
 
+  /**
+   * Bumped whenever anything a debug/editor view draws changes (positions,
+   * faces, surface colors). Render-side views compare it to rebuild lazily.
+   */
+  renderRevision = 0;
+
+  /** Called from dispose() so render-side views can release their resources. */
+  static readonly disposeListeners = new Set<(wok: OdysseyWalkMesh) => void>();
+
   /** Invalidate sector caches after geometry/transform changes. */
   invalidateSpatialCaches(): void {
     this._faceSectorCache.clear();
     this._edgeSectorCache.clear();
     this.geometryVersion++;
+    this.renderRevision++;
     noteWalkmeshGeometryChanged();
   }
 
@@ -208,7 +212,6 @@ export class OdysseyWalkMesh {
     };
 
     this.rootNode = null;
-    this.mesh = new THREE.Mesh();
     this.box = new Box3();
     this.mat4 = new Matrix4();
     this.edges = new Map<number, WalkmeshEdge>();
@@ -307,35 +310,10 @@ export class OdysseyWalkMesh {
 
     this.matrixWorld = new Matrix4();
     this.box = new Box3(new Vector3, new Vector3);
-    //this.geometry.boundingBox = this.boundingBox;
-
-    this.buildBufferedGeometry();
-
-    // this.geometry.vertices = this.vertices;
-    // this.geometry.faces = this.faces;
-
-    this.material = new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      side: THREE.FrontSide
-    });
-
-    // this.geometry.verticesNeedUpdate = true;
-    // this.geometry.normalsNeedUpdate = true;
-    // this.geometry.uvsNeedUpdate = true;
-
-    this.mesh = new THREE.Mesh( this.geometry , this.material );
-    this.box.setFromObject(this.mesh);
-    this.material.visible = false;
-    this.mesh.userData.wok = this;
-
-    this.aabbGroup = new THREE.Object3D;
-    this.mesh.add(this.aabbGroup);
+    this.computeLocalBox();
 
     for(let i = 0; i < this.aabbNodes.length; i++){
       let node = this.aabbNodes[i];
-      //node.boxHelper = new THREE.Box3Helper(node.box, 0xffff00);
-      //this.aabbGroup.add(node.boxHelper);
-
       node.face = this.faces[node.faceIdx];
       node.leftNode = this.aabbNodes[node.leftNodeOffset];
       node.rightNode = this.aabbNodes[node.rightNodeOffset];
@@ -353,40 +331,24 @@ export class OdysseyWalkMesh {
 
   }
 
-  buildBufferedGeometry(){
-    this.geometry = new THREE.BufferGeometry();
-
-    const vertices = this.faces.map( f => {
-      return [
-        this.vertices[f.a].x, this.vertices[f.a].y, this.vertices[f.a].z,
-        this.vertices[f.b].x, this.vertices[f.b].y, this.vertices[f.b].z,
-        this.vertices[f.c].x, this.vertices[f.c].y, this.vertices[f.c].z,
-      ]
-    }).flat();
-
-    //Positions
-    const vertices32 = new Float32Array( vertices );
-    this.geometry.setAttribute( 'position', new THREE.Float32BufferAttribute( vertices32, 3 ) );
-
-    const normals = this.faces.map( f => {
-      return [ f.normal.x, f.normal.y, f.normal.z ]
-    }).flat();
-
-    //Normals
-    const normals32 = new Float32Array( normals );
-    this.geometry.setAttribute( 'normal', new THREE.BufferAttribute( normals32, 3 ) );
-
-    const colors = this.faces.map( f => {
-      return [
-        f.color.r, f.color.g, f.color.b,
-        f.color.r, f.color.g, f.color.b,
-        f.color.r, f.color.g, f.color.b,
-      ]
-    }).flat();
-
-    //Color
-    const colors32 = new Float32Array( colors );
-    this.geometry.setAttribute( 'color', new THREE.BufferAttribute( colors32, 3 ) );
+  /**
+   * Local-space bounds of the face vertices (the space faces and AABB nodes
+   * live in). World placement comes from matrixWorld.
+   */
+  computeLocalBox(): Box3 {
+    this.box.makeEmpty();
+    for(let i = 0, len = this.faces.length; i < len; i++){
+      const face = this.faces[i];
+      const va = this.vertices[face.a], vb = this.vertices[face.b], vc = this.vertices[face.c];
+      if(va) this.box.expandByPoint(va);
+      if(vb) this.box.expandByPoint(vb);
+      if(vc) this.box.expandByPoint(vc);
+    }
+    if(this.box.isEmpty()){
+      this.box.min.set(0, 0, 0);
+      this.box.max.set(0, 0, 0);
+    }
+    return this.box;
   }
 
   updateMatrix(){
@@ -423,38 +385,6 @@ export class OdysseyWalkMesh {
     });
     this.buildEdgeAABBTree();
     this.invalidateSpatialCaches();
-  }
-
-  /**
-   * Debug-only edge normal ArrowHelpers. Idempotent unless `force` — do not
-   * call from AreaRoom.show (rebuild stalls on every VIS activation).
-   */
-  buildEdgeNormalHelpers(color: number = 0xff0000, maxLength: number = 0.5, force: boolean = false){
-    if(this.edgeNormalHelpers && !force){
-      if(this.mesh && !this.edgeNormalHelpers.parent){
-        this.mesh.add(this.edgeNormalHelpers);
-      }
-      return;
-    }
-
-    if(this.edgeNormalHelpers){
-      this.edgeNormalHelpers.removeFromParent();
-      this.edgeNormalHelpers.traverse((obj: any) => {
-        if(obj.geometry) obj.geometry.dispose();
-        if(obj.material) obj.material.dispose();
-      });
-    }
-
-    const helpers = new THREE.Group();
-    for(const edge of this.edges.values()){
-      if(!edge?.line || !edge?.normal) continue;
-      const length = Math.min(maxLength, edge.line.distance() * 0.5);
-      const arrow = new THREE.ArrowHelper(edge.normal, edge.center_point, length, color);
-      helpers.add(arrow);
-    }
-
-    this.edgeNormalHelpers = helpers;
-    this.mesh.add(this.edgeNormalHelpers);
   }
 
   readBinary(){
@@ -618,18 +548,9 @@ export class OdysseyWalkMesh {
   }
 
   dispose(){
-
-    if(this.mesh && this.mesh.parent)
-      this.mesh.removeFromParent();
-
-    if(this.geometry){
-      this.geometry.dispose();
+    for(const listener of OdysseyWalkMesh.disposeListeners){
+      listener(this);
     }
-
-    if(this.material){
-      this.material.dispose();
-    }
-
   }
 
   readAABB(){
@@ -1030,62 +951,101 @@ export class OdysseyWalkMesh {
 
   }
 
-  raycast(raycaster: Raycaster, faces: OdysseyFace3[] = []): Intersection[] {
+  /**
+   * Raycast against this walkmesh in world space.
+   * - `faces` given: test only those faces.
+   * - otherwise: walk the face AABB tree when there is one, else test all faces.
+   * Hits are sorted nearest first; `object` is this walkmesh.
+   */
+  raycast(raycaster: Raycaster, faces: OdysseyFace3[] = []): Intersection<OdysseyWalkMesh>[] {
     if(faces?.length){
       return this.raycastFaces(raycaster, faces);
     }
+    if(!this.faces?.length){
+      return [];
+    }
+    if(!this.aabbRoot){
+      return this.raycastFaces(raycaster, this.faces);
+    }
 
-    let _intersects: Intersection[] = [];
-    this.mesh.raycast(raycaster as unknown as THREE.Raycaster, _intersects as any);
-    _intersects = _intersects.map<Intersection>( (face) => {
-      const wokFace = this.faces[face.faceIndex];
-      (face as any).walkIndex = wokFace.walkIndex;
-      // (face as any).normal = wokFace.normal;
-      (face as any).face = wokFace;
-      return face;
-    })
-    return _intersects;
+    const matrixWorld = this.beginLocalRaycast(raycaster);
+    const intersects: Intersection<OdysseyWalkMesh>[] = [];
+    this.raycastAABBNode(this.aabbRoot, raycaster, matrixWorld, intersects, 0);
+    intersects.sort((x, y) => x.distance - y.distance);
+    return intersects;
   }
 
-  raycastFaces(raycaster: Raycaster, faces: OdysseyFace3[] = []): Intersection[] {
+  raycastFaces(raycaster: Raycaster, faces: OdysseyFace3[] = []): Intersection<OdysseyWalkMesh>[] {
     if(!faces?.length) return [];
 
-    const matrixWorld = this.mesh?.matrixWorld || this.matrixWorld || _identityMatrix4;
-    _raycastInverseMatrix.copy(matrixWorld).invert();
-    _raycastLocalRay.copy(raycaster.ray).applyMatrix4(_raycastInverseMatrix);
-
-    const intersects: Intersection[] = [];
-    const near = raycaster.near ?? 0;
-    const far = raycaster.far ?? Infinity;
-
+    const matrixWorld = this.beginLocalRaycast(raycaster);
+    const intersects: Intersection<OdysseyWalkMesh>[] = [];
     for(let i = 0, len = faces.length; i < len; i++){
       const face = faces[i];
       if(!face) continue;
-      const a = this.vertices[face.a];
-      const b = this.vertices[face.b];
-      const c = this.vertices[face.c];
-      if(!a || !b || !c) continue;
-
-      const hit = _raycastLocalRay.intersectTriangle(a, b, c, false, _raycastLocalHit);
-      if(!hit) continue;
-
-      _raycastWorldHit.copy(hit).applyMatrix4(matrixWorld);
-      const distance = raycaster.ray.origin.distanceTo(_raycastWorldHit);
-      if(distance < near || distance > far) continue;
-
-      const intersection = {
-        distance,
-        point: _raycastWorldHit.clone(),
-        object: this.mesh,
-        face,
-        faceIndex: this.faces.indexOf(face),
-      } as Intersection;
-      (intersection as any).walkIndex = face.walkIndex;
-      intersects.push(intersection);
+      this.raycastFace(face, -1, raycaster, matrixWorld, intersects);
     }
 
-    intersects.sort((a, b) => a.distance - b.distance);
+    intersects.sort((x, y) => x.distance - y.distance);
     return intersects;
+  }
+
+  /** Puts the ray in walkmesh-local space; returns the local-to-world matrix. */
+  private beginLocalRaycast(raycaster: Raycaster): Matrix4 {
+    const matrixWorld = this.matrixWorld || _identityMatrix4;
+    _raycastInverseMatrix.copy(matrixWorld).invert();
+    _raycastLocalRay.copy(raycaster.ray).applyMatrix4(_raycastInverseMatrix);
+    return matrixWorld;
+  }
+
+  private raycastAABBNode(
+    node: IOdysseyModelAABBNode | undefined,
+    raycaster: Raycaster,
+    matrixWorld: Matrix4,
+    out: Intersection<OdysseyWalkMesh>[],
+    depth: number,
+  ): void {
+    if(!node || depth > 64) return;
+    if(!_raycastLocalRay.intersectsBox(node.box)) return;
+    if(node.faceIdx > -1){
+      const face = this.faces[node.faceIdx];
+      if(face) this.raycastFace(face, node.faceIdx, raycaster, matrixWorld, out);
+      return;
+    }
+    this.raycastAABBNode(node.leftNode, raycaster, matrixWorld, out, depth + 1);
+    this.raycastAABBNode(node.rightNode, raycaster, matrixWorld, out, depth + 1);
+  }
+
+  private raycastFace(
+    face: OdysseyFace3,
+    faceIndex: number,
+    raycaster: Raycaster,
+    matrixWorld: Matrix4,
+    out: Intersection<OdysseyWalkMesh>[],
+  ): void {
+    const a = this.vertices[face.a];
+    const b = this.vertices[face.b];
+    const c = this.vertices[face.c];
+    if(!a || !b || !c) return;
+
+    const hit = _raycastLocalRay.intersectTriangle(a, b, c, false, _raycastLocalHit);
+    if(!hit) return;
+
+    _raycastWorldHit.copy(hit).applyMatrix4(matrixWorld);
+    const distance = raycaster.ray.origin.distanceTo(_raycastWorldHit);
+    const near = raycaster.near ?? 0;
+    const far = raycaster.far ?? Infinity;
+    if(distance < near || distance > far) return;
+
+    const intersection = {
+      distance,
+      point: _raycastWorldHit.clone(),
+      object: this,
+      face,
+      faceIndex: faceIndex >= 0 ? faceIndex : this.faces.indexOf(face),
+    } as Intersection<OdysseyWalkMesh>;
+    (intersection as any).walkIndex = face.walkIndex;
+    out.push(intersection);
   }
 
   static Init(){
@@ -1174,7 +1134,7 @@ export class OdysseyWalkMesh {
   }
 
   /**
-   * Set a face's walk index and update mesh color in real time (for editor painting).
+   * Set a face's walk index; render-side views pick up the color change via renderRevision.
    * Does not rebuild adjacency; call rebuild before export if needed.
    */
   setFaceWalkIndex(faceIndex: number, walkIndex: number): void {
@@ -1190,18 +1150,7 @@ export class OdysseyWalkMesh {
       face.walkCheck = face.surfacemat.walkCheck;
       face.walk = face.surfacemat.walk;
     }
-    const color = this.geometry.attributes.color as THREE.BufferAttribute;
-    const index = faceIndex * 3;
-    color.setX(index, face.color.r);
-    color.setY(index, face.color.g);
-    color.setZ(index, face.color.b);
-    color.setX(index + 1, face.color.r);
-    color.setY(index + 1, face.color.g);
-    color.setZ(index + 1, face.color.b);
-    color.setX(index + 2, face.color.r);
-    color.setY(index + 2, face.color.g);
-    color.setZ(index + 2, face.color.b);
-    color.needsUpdate = true;
+    this.renderRevision++;
   }
 
   /**
@@ -1383,14 +1332,8 @@ export class OdysseyWalkMesh {
     this.buildAABBTree();
     this.buildEdgeAABBTree();
 
-    this.buildBufferedGeometry();
-    if (this.mesh) {
-      if (this.mesh.geometry) {
-        this.mesh.geometry.dispose();
-      }
-      this.mesh.geometry = this.geometry;
-      this.box.setFromObject(this.mesh);
-    }
+    this.computeLocalBox();
+    this.renderRevision++;
   }
 
   /**

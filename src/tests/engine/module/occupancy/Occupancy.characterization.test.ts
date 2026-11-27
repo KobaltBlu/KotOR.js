@@ -101,7 +101,6 @@ describe('occupancy characterization', () => {
     const hostile: any = { id: 31, position: new Vector3(1, 0, 0) };
     const neutral: any = { id: 32, position: new Vector3(2, 0, 0) };
     const encounter = new Encounter();
-    encounter.mesh = { visible: true } as any;
     encounter.getCurrentRoom = jest.fn();
     encounter.isInsideBoundingBox = jest.fn(() => true);
     encounter.isHostile = jest.fn((object: any) => object === hostile);

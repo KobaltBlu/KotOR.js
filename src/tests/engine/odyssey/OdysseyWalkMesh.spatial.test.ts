@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { Box3, Raycaster, Triangle, Vector3 } from "@math";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
@@ -46,8 +45,6 @@ describe("OdysseyWalkMesh spatial helpers", () => {
     const nearFace = makeFace(wok, 0, 1, 2);
     const farFace = makeFace(wok, 3, 4, 5);
     wok.faces = [nearFace, farFace];
-    wok.mesh = new THREE.Mesh();
-    wok.mesh.updateMatrixWorld(true);
 
     const raycaster = new Raycaster(
       new Vector3(0, 0, 1),

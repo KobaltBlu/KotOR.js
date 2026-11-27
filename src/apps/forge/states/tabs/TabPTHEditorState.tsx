@@ -330,7 +330,7 @@ export class TabPTHEditorState extends TabState {
     for(let i = 0; i < this.layoutModels.length; i++){
       const model = this.layoutModels[i];
       
-      if(model.wok && model.wok.mesh){
+      if(model.wok){
         model.updateMatrixWorld(true);
         
         // Get walkable faces
@@ -720,7 +720,7 @@ export class TabPTHEditorState extends TabState {
               if(wokBuffer && wokBuffer.length > 0){
                 const wok = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(wokBuffer));
                 model.wok = wok;
-                this.ui3DRenderer.unselectable.add(wok.mesh);
+                this.ui3DRenderer.unselectable.add(KotOR.WalkmeshRenderAdapter.for(wok).mesh);
                 this.walkmeshes.push(wok);
               }
             } catch (wokError) {
@@ -761,8 +761,8 @@ export class TabPTHEditorState extends TabState {
 
     for (let i = 0; i < this.walkmeshes.length; i++) {
       const walkmesh = this.walkmeshes[i];
-      if (walkmesh?.mesh) {
-        walkmesh.mesh.visible = this.modelViewerLayerVisibility.walkmeshes;
+      if (walkmesh) {
+        KotOR.WalkmeshRenderAdapter.for(walkmesh).mesh.visible = this.modelViewerLayerVisibility.walkmeshes;
       }
     }
 
@@ -812,7 +812,7 @@ export class TabPTHEditorState extends TabState {
         const model = this.layoutModels[j];
         
         // Check if model has a walkmesh
-        if(model.wok && model.wok.mesh){
+        if(model.wok){
           // Update model's world matrix to ensure walkmesh is in correct position
           model.updateMatrixWorld(true);
           
@@ -863,15 +863,9 @@ export class TabPTHEditorState extends TabState {
     });
     this.layoutModels = [];
     this.walkmeshes.forEach((walkmesh) => {
-      if(walkmesh?.mesh){
-        this.ui3DRenderer.unselectable.remove(walkmesh.mesh);
-        walkmesh.mesh.geometry?.dispose();
-        const material = walkmesh.mesh.material;
-        if(Array.isArray(material)){
-          material.forEach((m) => m.dispose());
-        } else if(material){
-          material.dispose();
-        }
+      if(walkmesh){
+        // Removes the adapter mesh from its parent and frees its GPU resources.
+        KotOR.WalkmeshRenderAdapter.peek(walkmesh)?.dispose();
       }
     });
     this.walkmeshes = [];

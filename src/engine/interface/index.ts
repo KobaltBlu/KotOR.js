@@ -15,5 +15,6 @@ export * from "@engine/interface/module/IEffectIconListItem";
 export * from "@engine/interface/module/IModuleScripts";
 export * from "@engine/interface/nwscript/INWScriptStoreState";
 export * from "@engine/interface/odyssey/IAdjacentWalkableFaces";
+export * from "@engine/interface/odyssey/IModelHandle";
 export * from "@engine/interface/odyssey/IOdysseyModelAABBNode";
 export * from "@engine/interface/odyssey/IOdysseyModelLoaderOptions";

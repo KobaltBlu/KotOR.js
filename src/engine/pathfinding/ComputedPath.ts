@@ -1,9 +1,9 @@
-import * as THREE from "three";
-import { Color, Vector3 } from "@math";
+import { CatmullRomCurve3, Color, Vector3 } from "@math";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import type { GameObject } from "@engine/module/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 import { smoothCornerOptimizeRestartable, type SmoothCornerResume } from "@engine/pathfinding/smooth-corner-optimize";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import {
   smoothSelectionRestartable,
   SMOOTH_SELECTION_BUDGET_MS,
@@ -27,6 +27,14 @@ export type PathPointDfsResume = {
 
 export type { SmoothSelectionResume };
 
+/** Write vertex `i` (xyz or rgb) into a flat 3-component array. */
+function setVertex(array: Float32Array, i: number, x: number, y: number, z: number){
+  const o = i * 3;
+  array[o] = x;
+  array[o + 1] = y;
+  array[o + 2] = z;
+}
+
 export class ComputedPath {
   owner: GameObject;
   points: PathPoint[] = [];
@@ -44,14 +52,10 @@ export class ComputedPath {
   dfsResume: PathPointDfsResume | undefined;
 
   color = new Color().setRGB(1, 0.6470588235294118, 0);
-  helperColors: THREE.Float32BufferAttribute;
-  helperPositions: THREE.Float32BufferAttribute;
-  helperGeometry = new THREE.BufferGeometry();
-  helperMaterial = new THREE.LineBasicMaterial({
-    color: 0xFFFFFF,
-    vertexColors: true
-  });
-  helperMesh: THREE.LineSegments = new THREE.LineSegments();
+  /** Debug lines: a vertical tick per point plus one segment per hop. */
+  helperColors: Float32Array;
+  helperPositions: Float32Array;
+  readonly debugDrawId = DebugDraw.newId('computedpath');
   enableHelper: boolean = false;
 
   /** Detour waypoint when parent→child went around a creature (cost geometry). */
@@ -260,10 +264,7 @@ export class ComputedPath {
   buildHelperLine(){
     const pointCount = this.points.length;
     if(pointCount < 1){
-      if(this.helperMesh){
-        this.helperMesh.visible = false;
-        this.helperMesh.removeFromParent();
-      }
+      DebugDraw.remove(this.debugDrawId);
       return;
     }
 
@@ -275,17 +276,16 @@ export class ComputedPath {
     let connectionIndexStart = (pointCount * 2);
 
     if(bufferSize <= 0){
-      this.helperMesh.visible = false;
-      this.helperMesh.removeFromParent();
+      DebugDraw.remove(this.debugDrawId);
       return;
     }
 
-    if(!this.helperColors || bufferSize != this.helperColors.array.length){
-      this.helperColors = new THREE.Float32BufferAttribute( (new Array(bufferSize)).fill(0), 3 );
+    if(!this.helperColors || bufferSize != this.helperColors.length){
+      this.helperColors = new Float32Array(bufferSize);
     }
 
-    if(!this.helperPositions || bufferSize != this.helperPositions.array.length){
-      this.helperPositions = new THREE.Float32BufferAttribute( (new Array(bufferSize)).fill(0), 3 );
+    if(!this.helperPositions || bufferSize != this.helperPositions.length){
+      this.helperPositions = new Float32Array(bufferSize);
     }
 
     for(let i = 0; i < pointCount; i++){
@@ -294,23 +294,15 @@ export class ComputedPath {
       const idx = i * 2;
       const idx2 = idx + 1;
 
-      this.helperPositions.setX(idx, point.vector.x);
-      this.helperPositions.setY(idx, point.vector.y);
-      this.helperPositions.setZ(idx, point.vector.z);
+      setVertex(this.helperPositions, idx, point.vector.x, point.vector.y, point.vector.z);
       
-      this.helperPositions.setX(idx2, point.vector.x);
-      this.helperPositions.setY(idx2, point.vector.y);
-      this.helperPositions.setZ(idx2, point.vector.z + 0.75);
+      setVertex(this.helperPositions, idx2, point.vector.x, point.vector.y, point.vector.z + 0.75);
 
-      this.helperColors.setX(idx, 1);
-      this.helperColors.setY(idx, 0);
-      this.helperColors.setZ(idx, 1);
+      setVertex(this.helperColors, idx, 1, 0, 1);
 
       //this.helperColor
 
-      this.helperColors.setX(idx2, this.color.r);
-      this.helperColors.setY(idx2, this.color.g);
-      this.helperColors.setZ(idx2, this.color.b);
+      setVertex(this.helperColors, idx2, this.color.r, this.color.g, this.color.b);
 
       if(i >= (pointCount - 1)){
         continue;
@@ -320,36 +312,25 @@ export class ComputedPath {
       const idx3 = connectionIndexStart;
       const idx4 = idx3 + 1;
 
-      this.helperPositions.setX(idx3, point.vector.x);
-      this.helperPositions.setY(idx3, point.vector.y);
-      this.helperPositions.setZ(idx3, point.vector.z + 0.75);
+      setVertex(this.helperPositions, idx3, point.vector.x, point.vector.y, point.vector.z + 0.75);
       
-      this.helperPositions.setX(idx4, cPoint.vector.x);
-      this.helperPositions.setY(idx4, cPoint.vector.y);
-      this.helperPositions.setZ(idx4, cPoint.vector.z + 0.75);
+      setVertex(this.helperPositions, idx4, cPoint.vector.x, cPoint.vector.y, cPoint.vector.z + 0.75);
 
-      this.helperColors.setX(idx3, 1);
-      this.helperColors.setY(idx3, 0.6470588235294118);
-      this.helperColors.setZ(idx3, 0);
+      setVertex(this.helperColors, idx3, 1, 0.6470588235294118, 0);
 
-      this.helperColors.setX(idx4, 1);
-      this.helperColors.setY(idx4, 0.6470588235294118);
-      this.helperColors.setZ(idx4, 0);
+      setVertex(this.helperColors, idx4, 1, 0.6470588235294118, 0);
       connectionIndexStart += 2;
     }
-    this.helperPositions.needsUpdate = true;
-    this.helperColors.needsUpdate = true;
 
-    this.helperGeometry.setAttribute('position', this.helperPositions);
-    this.helperGeometry.setAttribute('color', this.helperColors);
+    DebugDraw.lines(this.debugDrawId, DebugDrawChannel.PATHS, this.helperPositions, this.helperColors, 0xFFFFFF, {
+      visible: this.enableHelper,
+    });
+  }
 
-    this.helperMesh.geometry = this.helperGeometry;
-    this.helperMesh.material = this.helperMaterial;
-    
-    if(!this.helperMesh.parent){
-      GameState.scene.add( this.helperMesh );
-    }
-    this.helperMesh.visible = this.enableHelper;
+  /** Show or hide this path's debug lines. */
+  setHelperVisible(visible: boolean){
+    this.enableHelper = visible;
+    DebugDraw.setVisible(this.debugDrawId, visible);
   }
 
   setColor(color: Color){
@@ -365,15 +346,11 @@ export class ComputedPath {
       const idx = i * 2;
       const idx2 = idx + 1;
 
-      this.helperColors.setX(idx, 1);
-      this.helperColors.setY(idx, 0);
-      this.helperColors.setZ(idx, 1);
+      setVertex(this.helperColors, idx, 1, 0, 1);
 
       //this.helperColor
 
-      this.helperColors.setX(idx2, this.color.r);
-      this.helperColors.setY(idx2, this.color.g);
-      this.helperColors.setZ(idx2, this.color.b);
+      setVertex(this.helperColors, idx2, this.color.r, this.color.g, this.color.b);
 
       if(i >= (pointCount - 1)){
         continue;
@@ -383,16 +360,12 @@ export class ComputedPath {
       const idx3 = connectionIndexStart;
       const idx4 = idx3 + 1;
 
-      this.helperColors.setX(idx3, this.color.r);
-      this.helperColors.setY(idx3, this.color.g);
-      this.helperColors.setZ(idx3, this.color.b);
+      setVertex(this.helperColors, idx3, this.color.r, this.color.g, this.color.b);
 
-      this.helperColors.setX(idx4, this.color.r);
-      this.helperColors.setY(idx4, this.color.g);
-      this.helperColors.setZ(idx4, this.color.b);
+      setVertex(this.helperColors, idx4, this.color.r, this.color.g, this.color.b);
       connectionIndexStart += 2;
     }
-    this.helperColors.needsUpdate = true;
+    DebugDraw.touch(this.debugDrawId);
   }
 
   pop(){
@@ -402,20 +375,7 @@ export class ComputedPath {
   }
 
   dispose(){
-    if(!this.helperMesh)
-      return;
-
-    this.helperMesh.removeFromParent();
-
-    if(this.helperMaterial)
-      this.helperMaterial.dispose();
-
-    if(this.helperGeometry)
-      this.helperGeometry.dispose();
-
-    this.helperMesh = undefined;
-    this.helperGeometry = undefined;
-    this.helperMaterial = undefined;
+    DebugDraw.remove(this.debugDrawId);
     this.helperColors = undefined;
     this.helperPositions = undefined;
   }
@@ -453,7 +413,7 @@ export class ComputedPath {
       divisions = this.points.length * 5;
 
     const preSmooth = this.points.map( (p) => p.vector );
-    const curve = new THREE.CatmullRomCurve3(preSmooth);
+    const curve = new CatmullRomCurve3(preSmooth);
 
     const safeDistance = this.owner?.getHitDistance();
 

@@ -1,5 +1,5 @@
 import { GFFObject } from "@core/resource/GFFObject";
-import * as THREE from "three";
+import type { ModelPlayEvent } from "@engine/render/sceneNode";
 import { Vector3 } from "@math";
 import { GameObject } from "@engine/module/GameObject";
 import type { Item } from "@engine/module/Item";
@@ -2108,7 +2108,7 @@ export class Creature extends GameObject {
     return rh?.weaponSound || lh?.weaponSound;
   }
 
-  playEvent(event: THREE.Event){
+  playEvent(event: ModelPlayEvent){
     this.audioEmitter.setPosition(this.position.x, this.position.y, this.position.z);
     this.footstepEmitter.setPosition(this.position.x, this.position.y, this.position.z);
     this.footstepEmitter.setPriorityGroupId(this.getFootstepPriorityGroup());

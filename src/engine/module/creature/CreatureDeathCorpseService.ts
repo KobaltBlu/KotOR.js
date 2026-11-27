@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { isSceneNode } from "@engine/render/sceneNode";
 import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
@@ -465,7 +465,7 @@ export class CreatureDeathCorpseService {
 
   disposeCreatureVisuals(){
     if(this.host.head instanceof OdysseyModel3D){
-      if(this.host.head.parent instanceof THREE.Object3D){
+      if(isSceneNode(this.host.head.parent)){
         this.host.head.removeFromParent();
       }
       this.host.head.dispose();

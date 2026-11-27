@@ -12,7 +12,6 @@ import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
 import { MDLLoader } from "@engine/loaders";
 import type { OdysseyObject3D } from "@engine/render/three/odyssey";
-import * as THREE from "three";
 import {
   createBulletHitInfo,
   playMG3DOneShot,
@@ -51,7 +50,7 @@ export class MiniGameObstacle extends GameObject {
   private animPlayEventHandler = (e: { event?: string; target?: { name?: string } }) => {
     this.handleAnimPlayEvent(e);
   };
-  private animPlayEventTargets: Array<{ target: THREE.Object3D; handler: typeof this.animPlayEventHandler }> = [];
+  private animPlayEventTargets: Array<{ target: OdysseyObject3D; handler: typeof this.animPlayEventHandler }> = [];
 
   constructor(template: GFFObject, layout: ILayoutObstacle){
     super(template);
@@ -135,12 +134,12 @@ export class MiniGameObstacle extends GameObject {
    * Named collision part on loaded Gob (`hitbullet` / `hitbump`).
    * GetPart on obstacle aurora object.
    */
-  getHitPart(partName: string): OdysseyObject3D | THREE.Object3D | undefined {
+  getHitPart(partName: string): OdysseyObject3D | undefined {
     const key = partName.toLowerCase();
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
       if(!model){ continue; }
-      const node = model.nodes?.get?.(key) || model.getObjectByName?.(partName);
+      const node = model.nodes?.get?.(key) || (model.getObjectByName?.(partName) as OdysseyObject3D | undefined);
       if(node){ return node; }
     }
     return undefined;
@@ -199,7 +198,7 @@ export class MiniGameObstacle extends GameObject {
     this.onAnimEvent();
   }
 
-  bindAnimPlayEvent(target: THREE.Object3D | undefined | null){
+  bindAnimPlayEvent(target: OdysseyObject3D | undefined | null){
     if(!target || typeof (target as any).addEventListener !== 'function'){ return; }
     for(let i = 0; i < this.animPlayEventTargets.length; i++){
       if(this.animPlayEventTargets[i].target === target){ return; }

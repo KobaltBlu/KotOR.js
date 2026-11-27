@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { isSceneNode } from "@engine/render/sceneNode";
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
@@ -269,7 +269,7 @@ export class CreatureModelService {
       this.host.model.attachHead(head);
 
       try{
-        if(this.host.head.gogglehook instanceof THREE.Object3D){
+        if(isSceneNode(this.host.head.gogglehook)){
           if(this.host.equipment.HEAD && this.host.equipment.HEAD.model instanceof OdysseyModel3D){
             this.host.head.gogglehook.add(this.host.equipment.HEAD.model);
           }

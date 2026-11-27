@@ -25,6 +25,8 @@ import { ModuleGpuWarmLog } from "@engine/render/three/odyssey/warmRoomGpuResour
 import { OdysseyLightingBinder } from "@engine/render/three/odyssey/OdysseyLightingBinder";
 import { OdysseyUniformBuffers } from "@engine/render/three/odyssey/OdysseyUniformBuffers";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";
+import { WalkmeshDebugView } from "@engine/render/three/debug/WalkmeshDebugView";
+import { ThreeDebugDrawRenderer } from "@engine/render/three/debug/ThreeDebugDrawRenderer";
 
 /**
  * EffectComposer setup, per-frame world/GUI compose, and depth prepass.
@@ -214,6 +216,8 @@ export class OdysseyRenderPipeline {
 
     // GameState.scene.matrixWorldAutoUpdate is false — flush dirty roots only.
     flushWorldMatrices();
+    WalkmeshDebugView.update();
+    ThreeDebugDrawRenderer.update();
 
     OdysseyRenderPipeline.resetComposerBufferRoles();
     OdysseyRenderPipeline.renderPass.camera = GameState.currentCamera;

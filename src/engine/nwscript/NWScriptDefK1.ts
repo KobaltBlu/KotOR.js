@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { playVisualAreaEffect } from "@engine/effects/play-visual-area-effect";
@@ -3606,11 +3605,7 @@ NWScriptDefK1.Actions = {
                 args[2].area.attachObject(plc);
 
                 try{
-                  if(pwk.mesh instanceof THREE.Object3D)
-                    model.add(pwk.mesh);
-                    
                   model.userData.walkmesh = pwk;
-                  GameState.walkmeshList.push(pwk.mesh);
                 }catch(e){
                   console.error('Failed to add pwk', model.name, pwk);
                 }
@@ -8813,7 +8808,7 @@ NWScriptDefK1.Actions = {
         // progress and locks the tunnel to x - 100 (the bike's lateral offset).
         const follower = args[0] as MiniGamePlayer | MiniGameEnemy;
         const vec3 = new Vector3();
-        const source: THREE.Object3D | undefined =
+        const source: { updateWorldMatrix(parents: boolean, children: boolean): void; getWorldPosition(target: Vector3): unknown } | undefined =
           follower.models?.[0] ||
           (follower as MiniGamePlayer).container ||
           follower.track?.getObjectByName?.('modelhook') ||
@@ -10232,8 +10227,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [Area, number, number, number]){
-      if(args[0]){
-        args[0].fog.color.setRGB(args[1], args[2], args[3]);
+      if(args[0]?.renderSettings){
+        args[0].renderSettings.fog.color.setRGB(args[1], args[2], args[3]);
+        args[0].applyRenderSettings();
       }
     }
   },

@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { Frustum, Matrix4, Vector3 } from "@math";
 import Stats from 'three/examples/jsm/libs/stats.module';
+import { Area } from "@engine/module/Area";
+import { ThreeAreaPresentation } from "@engine/render/three/AreaPresentation";
 
 import { GameState } from "@engine/runtime/GameState";
 import { IngameControls } from "@engine/controls/IngameControls";
@@ -86,6 +88,7 @@ export class GameRuntimeBootstrap {
 
   /** Call init on world managers after the scene graph exists. */
   static initWorldManagers(): void {
+    Area.presentation = new ThreeAreaPresentation();
     GameState.lightManager.init(GameState);
     GameState.odysseyShadowManager.init(GameState.lightManager, GameState.scene);
     GameState.odysseyShadowManager.syncQualityFromLightManager();
@@ -325,7 +328,6 @@ export class GameRuntimeBootstrap {
     GameState.playerFeetOffset = new Vector3(0,0,1);
 
     GameState.collisionList = [];
-    GameState.walkmeshList = [];
     GameState.group = {
       creatures: namedGroup('creatures'),
       doors: namedGroup('doors'),

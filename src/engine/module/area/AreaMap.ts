@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { MathUtils, Vector2 } from "@math";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
@@ -51,7 +50,8 @@ export class AreaMap {
   dataSize: number;
 
   fogAlphaPixelData: Uint8Array;
-  fogAlphaTexture: THREE.DataTexture;
+  /** Bumped whenever fogAlphaPixelData changes (renderers re-upload their copy). */
+  fogAlphaRevision = 0;
 
   _mapCoordinates: Vector2 = new Vector2(0, 0);
   _mapPixels: AreaMapPixelResult = { x: -1, y: -1, valid: false };
@@ -143,14 +143,7 @@ export class AreaMap {
     const resX = this.mapResX+1;
     const resY = this.mapResY+1;
     this.fogAlphaPixelData = new Uint8Array(resX * resY);
-    // WebGL2 texStorage2D rejects unsized AlphaFormat; R8 matches fog mask (1 bpp).
-    this.fogAlphaTexture = new THREE.DataTexture(
-      this.fogAlphaPixelData as any, resX, resY, THREE.RedFormat, THREE.UnsignedByteType
-    );
-    this.fogAlphaTexture.minFilter = THREE.LinearFilter;
-    this.fogAlphaTexture.magFilter = THREE.LinearFilter;
-    this.fogAlphaTexture.flipY = true;
-    this.fogAlphaTexture.needsUpdate = true;
+    this.fogAlphaRevision++;
 
     const stride = resX;
     const totalBits = stride * resY;
@@ -333,7 +326,7 @@ export class AreaMap {
       }
     }
 
-    if(needsUpdate) this.fogAlphaTexture.needsUpdate = true;
+    if(needsUpdate) this.fogAlphaRevision++;
   }
 
   revealFogAtArrayIndex(index: number = 0){
@@ -355,7 +348,7 @@ export class AreaMap {
   revealEntireMap(){
     this.data.fill(0xFF);
     this.fogAlphaPixelData.fill(0);
-    this.fogAlphaTexture.needsUpdate = true;
+    this.fogAlphaRevision++;
   }
 
   dispose(){

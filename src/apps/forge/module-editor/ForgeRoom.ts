@@ -83,8 +83,8 @@ export class ForgeRoom extends ForgeGameObject {
    * - MDL AABB / makmesh nodes inside the room model
    */
   applyEditorWalkmeshVisibility(visible = this.editorWalkmeshVisible()): void {
-    if (this.walkmesh?.material) {
-      this.walkmesh.material.visible = visible;
+    if (this.walkmesh) {
+      KotOR.WalkmeshRenderAdapter.for(this.walkmesh).material.visible = visible;
     }
     if (!this.model) {
       return;
@@ -167,7 +167,7 @@ export class ForgeRoom extends ForgeGameObject {
       if(this.model){
         this.model.wok = this.walkmesh;
       }
-      const mesh = this.walkmesh.mesh;
+      const mesh = KotOR.WalkmeshRenderAdapter.for(this.walkmesh).mesh;
       if(mesh){
         mesh.position.z += 0.001;
         // Prefer parenting under the room model so it follows room transforms.
@@ -176,7 +176,7 @@ export class ForgeRoom extends ForgeGameObject {
         }else{
           this.container.add(mesh);
         }
-        this.walkmesh.material.visible = this.editorWalkmeshVisible();
+        KotOR.WalkmeshRenderAdapter.for(this.walkmesh).material.visible = this.editorWalkmeshVisible();
         mesh.visible = true;
       }
       return this.walkmesh;

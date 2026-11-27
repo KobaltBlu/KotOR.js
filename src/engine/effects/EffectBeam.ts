@@ -6,7 +6,6 @@ import { MDLLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
 import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
 import type { GameObject } from "@engine/module/GameObject";
-import type * as THREE from "three";
 
 /**
  * EffectBeam class.
@@ -143,7 +142,7 @@ export class EffectBeam extends GameEffect {
   private resolveBodyNode(
     obj: GameObject,
     bodyNode: number
-  ): OdysseyObject3D | THREE.Object3D | undefined {
+  ): OdysseyObject3D | undefined {
     const model = obj?.model;
     if(!(model instanceof OdysseyModel3D)) return undefined;
 

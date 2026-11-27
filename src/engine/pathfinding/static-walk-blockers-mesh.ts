@@ -429,7 +429,7 @@ export function walkMeshHasStartOverlap(
   if(!faces?.length) return false;
 
   let ax = from.x, ay = from.y, az = from.z;
-  const mw = wok!.matrixWorld ?? wok!.mesh?.matrixWorld;
+  const mw = wok!.matrixWorld;
   if(mw){
     _invMatrix.copy(mw).invert();
     _localFrom.copy(from).applyMatrix4(_invMatrix);
@@ -489,7 +489,7 @@ export function isStaticWalkClearOnWalkMesh(
   // WorldToLocal: query in mesh/object space when matrixWorld is present
   let ax = from.x, ay = from.y, az = from.z;
   let bx = to.x, by = to.y, bz = to.z;
-  const mw = wok.matrixWorld ?? wok.mesh?.matrixWorld;
+  const mw = wok.matrixWorld;
   if(mw){
     _invMatrix.copy(mw).invert();
     _localFrom.copy(from).applyMatrix4(_invMatrix);
