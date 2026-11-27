@@ -20,7 +20,6 @@
     "dev:forge": "cross-env NODE_ENV=development WEBPACK_TARGET=kotor,forge webpack serve",
     "dev:launcher": "cross-env NODE_ENV=development WEBPACK_TARGET=kotor,launcher webpack serve",
     "dev:debugger": "cross-env NODE_ENV=development WEBPACK_TARGET=kotor,debugger webpack serve",
-
     "electron:watch": "tsc-watch --project tsconfig.electron.json",
     "electron:compile": "tsc --project tsconfig.electron.json",
     "electron:build": "npm run webpack:prod && npm run electron:compile && npm run electron:icon && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false npx --yes electron-builder build --publish=never",
@@ -58,6 +57,7 @@
     "@types/three": "0.186.0",
     "@types/wicg-file-system-access": "^2023.10.7",
     "@typescript/native": "npm:typescript@^7.0.2",
+    "@webgpu/types": "^0.1.74",
     "circular-dependency-plugin": "^5.2.2",
     "copy-webpack-plugin": "^14.0.0",
     "cross-env": "^10.1.0",

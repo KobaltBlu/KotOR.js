@@ -9,6 +9,8 @@ module.exports = {
     '^@core/(.*)$': '<rootDir>/src/core/$1',
     '^@math$': '<rootDir>/src/math/index.ts',
     '^@math/(.*)$': '<rootDir>/src/math/$1',
+    '^@gpu$': '<rootDir>/src/gpu/index.ts',
+    '^@gpu/(.*)$': '<rootDir>/src/gpu/$1',
     '^@engine$': '<rootDir>/src/engine/index.ts',
     '^@engine/(.*)$': '<rootDir>/src/engine/$1',
     '^@apps/(.*)$': '<rootDir>/src/apps/$1',
@@ -22,6 +24,8 @@ module.exports = {
     '\\\\node_modules\\\\(?!three\\\\)',
   ],
   transform: {
+    // WGSL shader sources are imported as plain strings (webpack asset/source).
+    '\\.wgsl$': '<rootDir>/jest-raw-transform.js',
     // Match three build + examples/jsm ESM on Windows and POSIX paths.
     'three[/\\\\](build|examples)[/\\\\].+\\.js$': '<rootDir>/jest-three-transform.js',
     '^.+\\.tsx?$': [

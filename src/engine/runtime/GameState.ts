@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { Color, ColorManagement, Frustum, Matrix4, Raycaster, Vector2, Vector3 } from "@math";
+import type { GPUContext } from "@gpu";
+import type { RendererBackendName } from "@engine/runtime/RendererBackend";
 import {
   AppearanceManager, AutoPauseManager, TLKManager, CharGenManager, LevelUpManager, CheatConsoleManager, CameraShakeManager, CursorManager, DialogMessageManager,
   FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, LightManager, OdysseyShadowManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
@@ -244,6 +246,10 @@ export class GameState implements EngineContext {
    */
   static offscreenCanvas: OffscreenCanvas | null = null;
   static context: WebGL2RenderingContext;
+  /** Renderer backend requested for this session (see RendererBackend.ts). */
+  static rendererBackend: RendererBackendName = 'three';
+  /** WebGPU device when the webgpu backend is active; three still renders until parity. */
+  static gpu: GPUContext | null = null;
   static rendererUpscaleFactor: number;
   static renderer: THREE.WebGLRenderer;
   static depthTarget: THREE.WebGLRenderTarget;
@@ -389,6 +395,7 @@ export class GameState implements EngineContext {
     GameStateEvents.processEventListener('init');
 
     GameRuntimeBootstrap.createRuntime();
+    await GameRuntimeBootstrap.initGpuBackend();
 
     try{
       PerformanceMonitor.start('ShaderManager.Init');

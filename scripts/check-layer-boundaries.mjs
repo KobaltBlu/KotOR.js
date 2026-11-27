@@ -1,8 +1,9 @@
 /**
  * Enforces KotOR.js layer import rules:
  *   @math/*   → only @math/* (no npm packages, no renderer)
- *   @core/*   → @core/*, @math/* and npm packages
- *   @engine/* → @core/* and @engine/* (never @apps/*)
+ *   @gpu/*    → only @gpu/*, @math/* and .wgsl sources (WebGPU, no three)
+ *   @core/*   → @core/*, @math/* and npm packages (never @gpu)
+ *   @engine/* → @core/*, @math/*, @gpu/* and @engine/* (never @apps/*)
  *   @apps/*   → @core/*, same-app @apps/<app>/*, and engine only via
  *               @apps/<app>/KotOR (value imports). `import type` from
  *               @engine/* is allowed.
@@ -32,6 +33,7 @@ const IMPORT_RE =
 function layerOfFile(absPath) {
   const rel = path.relative(SRC, absPath).replace(/\\/g, '/');
   if (rel.startsWith('math/') || rel === 'math') return 'math';
+  if (rel.startsWith('gpu/') || rel === 'gpu') return 'gpu';
   if (rel.startsWith('core/') || rel === 'core') return 'core';
   if (rel.startsWith('engine/') || rel === 'engine') return 'engine';
   if (rel.startsWith('apps/') || rel === 'apps') return 'apps';
@@ -44,6 +46,9 @@ function layerOfFile(absPath) {
 function resolveSpecifier(spec, fromFile) {
   if (spec === '@math' || spec.startsWith('@math/')) {
     return { layer: 'math', spec };
+  }
+  if (spec === '@gpu' || spec.startsWith('@gpu/')) {
+    return { layer: 'gpu', spec };
   }
   if (spec.startsWith('@core/')) {
     return { layer: 'core', spec };
@@ -183,6 +188,20 @@ for (const file of files) {
       continue;
     }
 
+    // GPU layer: WebGPU + @math only (no three, no engine/core/apps).
+    if (fromLayer === 'gpu') {
+      const resolvedGpu = resolveSpecifier(spec, file);
+      const isWgsl = spec.endsWith('.wgsl');
+      if (!isWgsl && (!resolvedGpu || (resolvedGpu.layer !== 'gpu' && resolvedGpu.layer !== 'math'))) {
+        violations.push({
+          file: relFile,
+          rule: 'gpu-isolation',
+          message: `gpu must only import gpu or math: ${spec}`,
+        });
+      }
+      continue;
+    }
+
     // Game logic must not depend on three (renderer types stay render-side).
     if (logicFile && (spec === 'three' || spec.startsWith('three/'))) {
       if (threeAllowlist.has(relFile)) {
@@ -213,7 +232,7 @@ for (const file of files) {
     const to = resolved.layer;
 
     if (fromLayer === 'core') {
-      if (to === 'engine' || to === 'apps' || to === 'legacy') {
+      if (to === 'engine' || to === 'apps' || to === 'legacy' || to === 'gpu') {
         violations.push({
           file: relFile,
           rule: 'core-isolation',
@@ -236,7 +255,7 @@ for (const file of files) {
         });
       }
     } else if (fromLayer === 'apps') {
-      if (to === 'engine' && !isTypeOnly) {
+      if ((to === 'engine' || to === 'gpu') && !isTypeOnly) {
         violations.push({
           file: relFile,
           rule: 'apps-engine-via-shim',

@@ -57,6 +57,11 @@ module.exports = (barName, color) => ({
         test: /\.html$/,
         use: 'raw-loader'
       },
+      {
+        // WGSL shader sources are imported as plain strings.
+        test: /\.wgsl$/,
+        type: 'asset/source',
+      },
     ],
   },
   plugins: [

@@ -5,6 +5,8 @@ import { Area } from "@engine/module/Area";
 import { ThreeAreaPresentation } from "@engine/render/three/AreaPresentation";
 
 import { GameState } from "@engine/runtime/GameState";
+import { GPUContext, runGPUSmokeTest } from "@gpu";
+import { resolveRendererBackend } from "@engine/runtime/RendererBackend";
 import { IngameControls } from "@engine/controls/IngameControls";
 import { TouchControls } from "@engine/controls/TouchControls";
 import { OdysseyRenderPipeline } from "@engine/render/OdysseyRenderPipeline";
@@ -144,6 +146,42 @@ export class GameRuntimeBootstrap {
     }else if(GameState.GameKey == GameEngineType.TSL){
       GameState.VideoManager.queueMovie('leclogo', true);
       GameState.VideoManager.queueMovie('obsidianent', true);
+    }
+  }
+
+  /**
+   * `?renderer=webgpu` acquires a WebGPU device next to the WebGL renderer and
+   * checks it with the GPU self-test. three keeps rendering until the WebGPU
+   * renderer reaches parity; any failure falls back to 'three'.
+   */
+  static async initGpuBackend(): Promise<void> {
+    GameState.rendererBackend = resolveRendererBackend(globalThis.location?.search);
+    if (GameState.rendererBackend !== 'webgpu') return;
+    if (!GPUContext.isSupported()) {
+      console.warn('GameState: ?renderer=webgpu requested but WebGPU is unavailable; using three');
+      GameState.rendererBackend = 'three';
+      return;
+    }
+    try{
+      const gpu = await GPUContext.create(null, {
+        onDeviceLost: () => {
+          if(GameState.gpu === gpu) GameState.gpu = null;
+        },
+      });
+      const result = await runGPUSmokeTest(gpu);
+      if(!result.ok){
+        console.warn(`GameState: WebGPU self-test failed (${result.message}, pixel ${result.pixel.join(',')}); using three`);
+        gpu.dispose();
+        GameState.rendererBackend = 'three';
+        return;
+      }
+      GameState.gpu = gpu;
+      const caps = gpu.capabilities;
+      console.log(`GameState: WebGPU device ready (${result.message}); BC=${caps.textureCompressionBC} timestamps=${caps.timestampQuery} maxTex=${caps.maxTextureDimension2D}`);
+    }catch(e){
+      console.warn('GameState: WebGPU initialisation failed; using three', e);
+      GameState.gpu = null;
+      GameState.rendererBackend = 'three';
     }
   }
 
