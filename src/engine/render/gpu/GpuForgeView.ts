@@ -5,6 +5,7 @@ import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
 import { MathUtils, Matrix4, Sphere, Vector3 } from "@math";
 import { GpuGui3DView, type Gui3DViewShadows, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { createNoiseDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
@@ -110,6 +111,14 @@ export class GpuForgeView {
     this.gizmo = new GpuDebugLines(this.view.scene, { overlay: true });
     const renderer = this.view.renderer;
     if (!renderer.postEffects.includes(renderer.overlay)) renderer.postEffects.push(renderer.overlay);
+    void this.loadDistortionTexture();
+  }
+
+  /** Force-distortion emitters warp the view through distortiontex, or tiling noise when the install has none. */
+  private async loadDistortionTexture(): Promise<void> {
+    const entry = await this.textures.load('distortiontex').catch((): null => null);
+    if (this.disposed) return;
+    this.view.renderer.environment.distortion.texture = entry?.uploaded.texture ?? createNoiseDistortionTexture(this.gpu.device);
   }
 
   /** Lay a GPU canvas over the viewport and start drawing it. */
