@@ -93,6 +93,27 @@ export class GpuTextureCache {
     return entry;
   }
 
+  /**
+   * Put an in-memory image under a name, replacing whatever was loaded there:
+   * top-down RGBA pixels with their TXI, treated like a TGA (cycle sheets are
+   * sliced, the TXI's alpha rules apply). Later loads of the name return it.
+   */
+  define(name: string, pixels: Uint8Array | Uint8ClampedArray, width: number, height: number, txi: TXI): Promise<GpuTextureEntry | null> {
+    const key = name.toLowerCase();
+    const previous = this.textures.get(key);
+    const data = flipRows(pixels, width, height);
+    const source: TextureSource = { label: key, format: 'rgba8', width, height, layers: [[{ data, width, height }]] };
+    const found: FoundTexture = { source, frames: sliceTGACycle(key, data, width, height, 2, txi), txi, hasAlpha: true, kind: 'tga' };
+    const entry = Promise.resolve(this.upload(key, found));
+    this.textures.set(key, entry);
+    void previous?.then((old) => {
+      if (!old) return;
+      this.animations.delete(old);
+      for (const frame of old.frames) frame.texture.dispose();
+    });
+    return entry;
+  }
+
   loadLightmap(name: string): Promise<GpuLightmapEntry | null> {
     const key = name.toLowerCase();
     let entry = this.lightmaps.get(key);
@@ -247,7 +268,10 @@ export class GpuTextureCache {
 
   private async loadTexture(name: string): Promise<GpuTextureEntry | null> {
     const found = await findTextureSource(name);
-    if (!found) return null;
+    return found ? this.upload(name, found) : null;
+  }
+
+  private upload(name: string, found: FoundTexture): GpuTextureEntry {
     const options = { bc: this.bc, mipmaps: this.mipmaps };
     const frames = (found.frames ?? [found.source]).map((source) => createTextureFromSource(this.device, source, options));
     const fps = found.txi.fps > 0 ? found.txi.fps : 1;
@@ -366,6 +390,14 @@ export function sliceTGACycle(name: string, data: Uint8Array, width: number, hei
     frames.push({ label: `${name}#${i}`, format: 'rgba8', width: frameW, height: frameH, layers: [[{ data: out, width: frameW, height: frameH }]] });
   }
   return frames;
+}
+
+/** Top-down rows to the bottom-up order decoded TGAs use. */
+function flipRows(pixels: Uint8Array | Uint8ClampedArray, width: number, height: number): Uint8Array {
+  const row = width * 4;
+  const out = new Uint8Array(row * height);
+  for (let y = 0; y < height; y++) out.set(pixels.subarray((height - 1 - y) * row, (height - y) * row), y * row);
+  return out;
 }
 
 function tpcFormat(format: PixelFormat): TextureSourceFormat {

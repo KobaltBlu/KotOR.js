@@ -50,6 +50,7 @@ export * from "@engine/debug/server";
 export * as Gpu from "@gpu";
 export * from "@engine/render/gpu/GpuAreaView";
 export * from "@engine/render/gpu/GpuForgeView";
+export * from "@engine/render/gpu/GpuTexturePreview";
 export * from "@engine/render/gpu/GpuSceneThumbnailer";
 export type { WalkmeshView } from "@engine/render/gpu/GpuWalkmeshes";
 export type { ForgeMarker, MarkerShape } from "@engine/render/gpu/GpuMarkers";

@@ -1,5 +1,5 @@
 /**
- * 2D document canvas with pointer tools.
+ * 2D document canvas with pointer tools, or a WebGPU 3D preview of the image with its TXI.
  *
  * @file ImageCanvas.tsx
  * @author KobaltBlu <https://github.com/KobaltBlu>
@@ -7,6 +7,7 @@
  */
 
 import React, { useCallback, useEffect, useRef } from "react";
+import * as KotOR from "@apps/forge/KotOR";
 import type { TabImageViewerState } from "@apps/forge/states/tabs/TabImageViewerState";
 import { useForgeSettings } from "@apps/forge/settings/useForgeSettings";
 import { forgeImageSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -27,7 +28,37 @@ function eventPixel(e: React.PointerEvent<HTMLCanvasElement>, width: number, hei
   };
 }
 
-export function ImageCanvas(props: { tab: TabImageViewerState }) {
+/** The document on a turning quad with the game's model material, so its TXI shows as in game. */
+function TexturePreview3D(props: { tab: TabImageViewerState; txi: string }) {
+  const { tab, txi } = props;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const previewRef = useRef<KotOR.GpuTexturePreview | null>(null);
+  const showRef = useRef<() => void>(() => {});
+  showRef.current = () => previewRef.current?.show({ pixels: tab.composite, width: tab.document.width, height: tab.document.height, txi });
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let disposed = false;
+    void KotOR.GpuTexturePreview.attach(canvas).then((preview) => {
+      if (!preview) return;
+      if (disposed) { preview.dispose(); return; }
+      previewRef.current = preview;
+      showRef.current();
+    });
+    return () => {
+      disposed = true;
+      previewRef.current?.dispose();
+      previewRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => { showRef.current(); }, [tab.composite, tab.document.width, tab.document.height, txi]);
+
+  return <canvas ref={canvasRef} className="image-canvas-preview-3d" />;
+}
+
+export function ImageCanvas(props: { tab: TabImageViewerState; txiPreview: string }) {
   const tab = props.tab;
   const doc = tab.document;
   const [imagePrefs] = useForgeSettings(forgeImageSettings);
@@ -138,6 +169,7 @@ export function ImageCanvas(props: { tab: TabImageViewerState }) {
       <div
         ref={containerRef}
         className="image-canvas-wrap"
+        style={{ display: tab.preview3D ? "none" : "flex" }}
       >
         <div
           className={`image-canvas-stack${imagePrefs.checkerboard ? " checkerboard" : ""} image-canvas-stack--${imagePrefs.filter}`}
@@ -165,6 +197,11 @@ export function ImageCanvas(props: { tab: TabImageViewerState }) {
           />
         </div>
       </div>
+      {tab.preview3D ? (
+        <div className="image-canvas-wrap image-canvas-wrap--3d">
+          <TexturePreview3D tab={tab} txi={props.txiPreview} />
+        </div>
+      ) : null}
     </>
   );
 }

@@ -35,6 +35,7 @@ function promptSize(label: string, width: number, height: number): { width: numb
 export const TabImageViewer = function (props: BaseTabProps) {
   const tab = props.tab as TabImageViewerState;
   const [version, setVersion] = useState(0);
+  const [txiPreview, setTxiPreview] = useState(tab.document.txiText);
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffectOnce(() => {
@@ -49,6 +50,11 @@ export const TabImageViewer = function (props: BaseTabProps) {
       tab.removeEventListener("onRedoApplied", bump);
     };
   });
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTxiPreview(tab.document.txiText), 250);
+    return () => window.clearTimeout(timer);
+  }, [tab.document.txiText, version]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -163,6 +169,9 @@ export const TabImageViewer = function (props: BaseTabProps) {
     {
       label: "View",
       children: [
+        { label: "2D", onClick: () => { tab.preview3D = false; tab.notifyUi(); }, checked: !tab.preview3D },
+        { label: "3D", onClick: () => { tab.preview3D = true; tab.notifyUi(); }, checked: tab.preview3D },
+        { separator: true },
         { label: "Zoom In", onClick: () => { tab.canvasScale = Math.min(16, tab.canvasScale + 0.25); tab.notifyUi(); } },
         { label: "Zoom Out", onClick: () => { tab.canvasScale = Math.max(0.1, tab.canvasScale - 0.25); tab.notifyUi(); } },
         { label: "100%", onClick: () => { tab.canvasScale = 1; tab.notifyUi(); } },
@@ -191,7 +200,7 @@ export const TabImageViewer = function (props: BaseTabProps) {
             southContent={<ImageStatusBar tab={tab} />}
             southSize={28}
           >
-            <ImageCanvas tab={tab} />
+            <ImageCanvas tab={tab} txiPreview={txiPreview} />
           </LayoutContainer>
         </LayoutContainerProvider>
       </div>
