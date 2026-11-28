@@ -44,6 +44,7 @@ import { WalkmeshDebugView } from "@engine/debug/WalkmeshDebugView";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { OdysseyLightingDebug } from "@engine/render/odysseyLightingDebug";
+import { GpuPlaceableLightmaps, staticBakeLights, type BakeLight, type BakePlaceable } from "@engine/render/gpu/GpuPlaceableLightmaps";
 import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
 import { EngineDebugType, EngineState } from "@engine/enums/engine";
 
@@ -152,6 +153,12 @@ export class GpuAreaView {
   private readonly rooms = new Map<string, Group>();
   /** Each built room's MDL lights, fixed in world space. */
   private readonly roomLights = new Map<string, GpuOdysseyLight[]>();
+  /** Runtime lightmaps baked into placeables (ambient, sun, static lights). */
+  private readonly placeableLightmaps: GpuPlaceableLightmaps;
+  /** Models whose textures are bound (a bake must see their final materials). */
+  private readonly readyModels = new WeakSet<GpuOdysseyModel>();
+  /** The game animation run each model last started a clip for. */
+  private readonly mirroredRuns = new WeakMap<GpuOdysseyModel, object>();
   /** Each room's grass (ARE grass over its grass faces). */
   private readonly grass = new Map<string, GpuGrass>();
   private trample: GpuGrassTrample | null = null;
@@ -247,6 +254,7 @@ export class GpuAreaView {
     this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.screenTexture(name));
     this.debugLines = new GpuDebugLines(this.scene);
     this.debugWalkmeshes = new GpuWalkmeshes(this.scene);
+    this.placeableLightmaps = new GpuPlaceableLightmaps(gpu.device);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
     this.miniGame = new GpuMiniGameVisuals(this.textures, this.particles, this.scene);
@@ -481,6 +489,7 @@ export class GpuAreaView {
     this.updateRoomAnimators(area);
     this.weather.update(area.weather?.visual, this.worldDelta);
     this.updateLights(area);
+    this.updatePlaceableLightmaps(area);
     this.updateLensFlares(area);
     this.updateGrass(area);
     this.textures.updateAnimations(this.worldDelta);
@@ -570,6 +579,7 @@ export class GpuAreaView {
     this.grass.clear();
     this.rooms.clear();
     this.roomLights.clear();
+    this.placeableLightmaps.clear();
     this.shadowSelector.clear();
     this.textures.clearUVAnimations();
     this.textures.defaultEnvMap = area?.defaultEnvMap ?? '';
@@ -762,6 +772,7 @@ export class GpuAreaView {
     }
     this.scene.add(model);
     this.objects.set(object, model);
+    void model.ready.then(() => this.readyModels.add(model));
     this.objectParts.set(object, partsKey(parts));
     this.weapons.set(object, weapons);
   }
@@ -828,6 +839,34 @@ export class GpuAreaView {
       model.setLights(indices.length ? indices : null);
     }
     this.updateShadows(area);
+  }
+
+  /** Bake (and keep current) the placeables' runtime lightmaps once their models are placed and textured. */
+  private updatePlaceableLightmaps(area: Area): void {
+    const placeables: [BakePlaceable, GpuOdysseyModel][] = [];
+    for (const placeable of area.placeables ?? []) {
+      const model = this.objects.get(placeable as unknown as GameObject);
+      if (model && this.readyModels.has(model)) placeables.push([placeable as unknown as BakePlaceable, model]);
+    }
+    const lighting = area.renderSettings.lighting;
+    const env = {
+      ambient: {
+        r: lighting.ambient.r + lighting.sunAmbient.r,
+        g: lighting.ambient.g + lighting.sunAmbient.g,
+        b: lighting.ambient.b + lighting.sunAmbient.b,
+      },
+      sunColor: lighting.sunColor,
+      sunDirection: lighting.sunDirection,
+    };
+    this.placeableLightmaps.update(placeables, env, () => {
+      const lights: BakeLight[] = [];
+      for (const room of area.rooms ?? []) staticBakeLights((room.roomName ? this.roomLights.get(room.roomName) : undefined) ?? [], lights);
+      for (const model of this.objects.values()) {
+        staticBakeLights(model.lights, lights);
+        for (const attachment of model.attachments) staticBakeLights(attachment.lights, lights);
+      }
+      return lights;
+    }, this.worldDelta);
   }
 
   /**
@@ -903,10 +942,15 @@ export class GpuAreaView {
       _quaternion.setFromEuler(object.rotation);
       model.matrix.compose(object.position, _quaternion, _unit);
       model.matrixWorldNeedsUpdate = true;
-      const wanted = object.model?.animationManager?.currentAnimation;
+      // Start a clip when the game starts one (a new run), not whenever the
+      // names differ: a finished one-shot (open2close) must hold its last pose.
+      const manager = object.model?.animationManager;
+      const wanted = manager?.currentAnimation;
       const name = wanted?.name?.toLowerCase();
-      if (name && name !== model.getAnimationName()?.toLowerCase()) {
-        model.playAnimation(name, !!object.model.animationManager.currentAnimationState?.loop);
+      const run = manager?.getActiveBaseRun?.() ?? wanted;
+      if (name && run && run !== this.mirroredRuns.get(model)) {
+        model.playAnimation(name, !!manager.currentAnimationState?.loop);
+        this.mirroredRuns.set(model, run);
       }
       this.syncOverlay(object, model);
       model.lip = (object as GameObject & { lipObject?: GpuOdysseyModel['lip'] }).lipObject ?? null;

@@ -17,6 +17,9 @@
 // grey of the diffuse at half opacity (creature Hologram flag).
 // USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
 // bumped-out force shield shell drawn over a skinned mesh).
+// USE_LIGHTMAP_LIGHTING (with USE_LIGHTMAP and USE_LIGHTING: runtime-baked
+// placeables) adds the object's point lights and self-illumination to the
+// baked irradiance.
 // USE_DIRT (TSL) blends the area dirt texture over the lit colour by its
 // alpha, at world xy * scale or the mesh UVs.
 //
@@ -231,7 +234,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
   var rgb = color.rgb;
 #ifdef USE_LIGHTMAP
+#ifdef USE_LIGHTMAP_LIGHTING
+  // Runtime-baked placeable: baked ambient, sun and static lights, plus the
+  // object's nearest dynamic lights and self-illumination.
+  let bakedObject = objects[input.instance];
+  rgb = rgb * (irradiance + object_light_irradiance(bakedObject, input.worldPosition, n) + material.params1.rgb);
+#else
   rgb = rgb * irradiance;
+#endif
 #else
 #ifdef USE_LIGHTING
   let object = objects[input.instance];
