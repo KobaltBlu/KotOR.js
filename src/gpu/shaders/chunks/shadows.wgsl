@@ -13,6 +13,10 @@ struct ShadowLight {
 struct ShadowData {
   // x count, y texel size, z radial fade start (fraction of influence), w edge fade width.
   header: vec4<f32>,
+  // x constant bias, y slope bias, z floor bias scale, w floor normal z.
+  bias: vec4<f32>,
+  // x local tap spacing (texels), y distant tap spacing, z darkness floor.
+  sampling: vec4<f32>,
   lights: array<ShadowLight, 4>,
 };
 
@@ -43,21 +47,23 @@ fn shadow_factor(position: vec3<f32>, normal: vec3<f32>, flatLightmapped: bool) 
     let toLight = normalize(light.position.xyz - position);
     let cosTheta = clamp(dot(normal, toLight), 0.0, 1.0);
     let tanTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0)) / max(cosTheta, 0.05);
-    let scale = select(1.0, 0.15, flatLightmapped && normal.z > 0.5);
-    let compare = ndc.z - (0.001 + 0.001 * min(tanTheta, 20.0)) * scale;
+    let bias = shadowData.bias;
+    let scale = select(1.0, bias.z, flatLightmapped && normal.z > bias.w);
+    let compare = ndc.z - (bias.x + bias.y * min(tanTheta, 20.0)) * scale;
 
+    let spread = select(shadowData.sampling.x, shadowData.sampling.y, light.params.y > 0.99);
     var lit = 0.0;
-    if (light.params.y > 0.99) {
+    if (spread <= 0.0) {
       lit = textureSampleCompareLevel(shadowMaps, shadowSampler, uv, i, compare);
     } else {
       for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-          lit += textureSampleCompareLevel(shadowMaps, shadowSampler, uv + vec2<f32>(f32(x), f32(y)) * texel, i, compare);
+          lit += textureSampleCompareLevel(shadowMaps, shadowSampler, uv + vec2<f32>(f32(x), f32(y)) * texel * spread, i, compare);
         }
       }
       lit = lit / 9.0;
     }
-    let darkened = 1.0 - light.params.x * 0.75;
+    let darkened = 1.0 - light.params.x * (1.0 - shadowData.sampling.z);
     factor *= mix(1.0, mix(darkened, 1.0, lit), fade);
   }
   return factor;

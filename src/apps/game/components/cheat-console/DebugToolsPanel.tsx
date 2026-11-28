@@ -206,6 +206,17 @@ export const DebugToolsPanel: React.FC = () => {
     bumpDebug();
   };
 
+  const onSetLightingDebug = (key: KotOR.OdysseyLightingDebugKey, value: number) => {
+    if(!Number.isFinite(value)){ return; }
+    KotOR.OdysseyLightingDebug.set(key, value);
+    bumpDebug();
+  };
+
+  const onResetLightingDebug = () => {
+    KotOR.OdysseyLightingDebug.reset();
+    bumpDebug();
+  };
+
   const onToggleFloatyAllAttackers = () => {
     KotOR.GameState.DEBUG_COMBAT_FLOATY_ALL_ATTACKERS = !KotOR.GameState.DEBUG_COMBAT_FLOATY_ALL_ATTACKERS;
     bumpDebug();
@@ -387,6 +398,33 @@ export const DebugToolsPanel: React.FC = () => {
                 {debugToggleLabel(type)}
               </ConsoleToggle>
             ))}
+          </div>
+          <div className="console-lighting-tunables">
+            {KotOR.ODYSSEY_LIGHTING_DEBUG_KEYS.map((key) => (
+              <div key={key} className="console-submenu-row">
+                <label className="console-submenu-label" htmlFor={`lighting-${key}`} title={key}>
+                  {key}
+                </label>
+                <input
+                  id={`lighting-${key}`}
+                  className="console-number-input console-number-input-wide"
+                  type="number"
+                  step="any"
+                  value={KotOR.OdysseyLightingDebug.get(key)}
+                  onChange={(e) => onSetLightingDebug(key, parseFloat(e.target.value))}
+                />
+              </div>
+            ))}
+          </div>
+          <div className="debug-tools-btn-row">
+            <button
+              type="button"
+              className="console-btn console-btn-small flex-1"
+              onClick={onResetLightingDebug}
+              title="Reset all lighting knobs to defaults (lightreset)"
+            >
+              Reset Lighting
+            </button>
           </div>
         </CollapsibleSection>
 

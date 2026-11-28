@@ -43,6 +43,7 @@ import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { WalkmeshDebugView } from "@engine/debug/WalkmeshDebugView";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
+import { OdysseyLightingDebug } from "@engine/render/odysseyLightingDebug";
 import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
 import { EngineDebugType, EngineState } from "@engine/enums/engine";
 
@@ -877,8 +878,22 @@ export class GpuAreaView {
     else this.focus.copy(this.camera.position);
     const enabled = GameState.userShadowsEnabled !== false;
     const shadowAlpha = enabled ? (area as Area & { shadowAlpha?: number }).shadowAlpha ?? 0 : 0;
+    // The lighting debug knobs (lightset / the debug panel), defaulting to production values.
+    const knobs = OdysseyLightingDebug.values;
+    const maps = this.renderer.shadows;
+    maps.radialFadeStart = knobs.influenceFadeStart;
+    maps.edgeFade = knobs.mapEdgeFade;
+    maps.constantBias = knobs.constantBias;
+    maps.slopeBias = knobs.slopeBias;
+    maps.floorBiasScale = knobs.floorBiasScale;
+    maps.contactNormalZ = knobs.contactNormalZ;
+    maps.texelSpreadLocal = knobs.softTexelSpreadLocal;
+    maps.texelSpreadDistant = knobs.softTexelSpreadDistant;
+    maps.minDarkness = knobs.minVertexColor;
+    this.shadowSelector.fadeSeconds = knobs.shadowFadeSec;
+    this.shadowSelector.stickiness = knobs.softStickyScoreMargin;
     const selected = shadowAlpha > 0 ? this.shadowSelector.update(all, this.focus, this.frameDelta) : [];
-    stageShadows(this.renderer.shadows, selected, this.focus, shadowAlpha);
+    stageShadows(maps, selected, this.focus, shadowAlpha, { local: knobs.strengthScaleLocal, distant: knobs.strengthScaleDistant });
   }
 
   /** Place each model from its object and play the clip the game's animation state names. */

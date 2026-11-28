@@ -15,12 +15,13 @@ import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
 function fakeDevice() {
   const writes: number[] = [];
+  const data: Float32Array[] = [];
   const device = {
     createBuffer: (d: { size: number }) => ({ size: d.size, destroy: (): void => undefined }),
     createTexture: (d: GPUTextureDescriptor) => ({ ...d, width: (d.size as GPUExtent3DDict).width, height: (d.size as GPUExtent3DDict).height, destroy: (): void => undefined, createView: (): object => ({}) }),
-    queue: { writeBuffer: (_b: unknown, _o: number, _d: unknown, _do: number, size: number) => writes.push(size) },
+    queue: { writeBuffer: (_b: unknown, _o: number, d: ArrayBuffer, _do: number, size: number) => { writes.push(size); data.push(new Float32Array(d.slice(0, size))); } },
   } as unknown as GPUDevice;
-  return { device, writes };
+  return { device, writes, data };
 }
 
 function light(x: number, y: number, z: number, extra: Record<string, unknown> = {}): GpuOdysseyLight {
@@ -52,10 +53,24 @@ describe("ShadowMaps", () => {
     for (let i = 1; i < MAX_SHADOW_MAPS; i++) maps.add({ viewProjection: m, position: new Vector3(), influence: 1, strength: 1 });
     expect(maps.add({ viewProjection: m, position: new Vector3(), influence: 1, strength: 1 })).toBe(-1);
     maps.upload();
-    expect(writes.at(-1)).toBe((4 + MAX_SHADOW_MAPS * 24) * 4);
+    expect(writes.at(-1)).toBe((12 + MAX_SHADOW_MAPS * 24) * 4);
     const generation = maps.generation;
     maps.resize(2048);
     expect(maps.generation).toBe(generation + 1);
+  });
+
+  it("packs the tuning parameters into the header", () => {
+    const { device, data } = fakeDevice();
+    const maps = new ShadowMaps(device, 1024);
+    maps.begin();
+    Object.assign(maps, {
+      radialFadeStart: 0.5, edgeFade: 0.25, constantBias: 0.002, slopeBias: 0.004,
+      floorBiasScale: 0.3, contactNormalZ: 0.6, texelSpreadLocal: 2, texelSpreadDistant: 1, minDarkness: 0.1,
+    });
+    maps.upload();
+    const header = Array.from(data.at(-1)!.subarray(0, 12));
+    const expected = [0, 1 / 1024, 0.5, 0.25, 0.002, 0.004, 0.3, 0.6, 2, 1, 0.1, 0];
+    header.forEach((v, i) => expect(v).toBeCloseTo(expected[i], 6));
   });
 });
 

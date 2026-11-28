@@ -28,6 +28,7 @@ export * from "@engine/nwscript/NWScriptDefK2";
 export * from "@engine/render/three/odyssey";
 export * from "@engine/render/three/debug/WalkmeshRenderAdapter";
 export * from "@engine/render/RenderPerfStats";
+export * from "@engine/render/odysseyLightingDebug";
 export * from "@engine/rules";
 export * from "@engine/pathfinding";
 export * from "@engine/talents";

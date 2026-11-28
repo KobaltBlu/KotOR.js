@@ -8,8 +8,12 @@ export const MAX_SHADOW_MAPS = 4;
 export const SHADOW_MAP_FORMAT: GPUTextureFormat = 'depth32float';
 /** Floats per light: viewProjection (16), position + influence (4), params (4). */
 const LIGHT_FLOATS = 24;
-/** Header: count, texel size, radial fade start, edge fade width. */
-const HEADER_FLOATS = 4;
+/**
+ * Header: count, texel size, radial fade start, edge fade width; constant
+ * bias, slope bias, floor bias scale, floor normal z; local and distant tap
+ * spacing, darkness floor, unused.
+ */
+const HEADER_FLOATS = 12;
 export const SHADOW_DATA_BYTES = (HEADER_FLOATS + MAX_SHADOW_MAPS * LIGHT_FLOATS) * 4;
 
 /** One shadow-casting light for this frame. */
@@ -45,6 +49,20 @@ export class ShadowMaps {
   radialFadeStart = 0.65;
   /** Width of the fade at the map's edges, in UV units. */
   edgeFade = 0.05;
+  /** Receiver depth bias in shadow NDC. */
+  constantBias = 0.001;
+  /** Receiver bias per unit tangent of the light's incidence angle (capped at 20). */
+  slopeBias = 0.001;
+  /** Bias scale on lightmapped floors (receivers facing up). */
+  floorBiasScale = 0.15;
+  /** Smallest normal z a lightmapped receiver counts as floor at. */
+  contactNormalZ = 0.5;
+  /** Local lights: 3×3 PCF tap spacing in texels (0 for a single tap). */
+  texelSpreadLocal = 1;
+  /** Distant lights: 3×3 PCF tap spacing in texels (0 for a single tap). */
+  texelSpreadDistant = 0;
+  /** Darkest a full-strength shadow leaves a receiver (fraction of its light). */
+  minDarkness = 0.25;
   private readonly data = new Float32Array(SHADOW_DATA_BYTES / 4);
   private readonly layerViews: GPUTextureView[] = [];
 
@@ -92,6 +110,8 @@ export class ShadowMaps {
   upload(): void {
     const d = this.data;
     d[0] = this.count; d[1] = 1 / this.size; d[2] = this.radialFadeStart; d[3] = this.edgeFade;
+    d[4] = this.constantBias; d[5] = this.slopeBias; d[6] = this.floorBiasScale; d[7] = this.contactNormalZ;
+    d[8] = this.texelSpreadLocal; d[9] = this.texelSpreadDistant; d[10] = this.minDarkness; d[11] = 0;
     this.device.queue.writeBuffer(this.uniforms.handle, 0, d.buffer, 0, (HEADER_FLOATS + Math.max(this.count, 1) * LIGHT_FLOATS) * 4);
   }
 

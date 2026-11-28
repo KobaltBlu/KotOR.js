@@ -6,10 +6,6 @@ import type { GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
 export const DISTANT_SHADOW_RADIUS = 100;
 /** A shadow light must sit this far above the focus. */
 const OVERHEAD_MIN_DZ = 1.75;
-/** How long a shadow takes to fade in; fading out is twice as fast. */
-const FADE_SECONDS = 0.3;
-/** A light keeps its shadow until a challenger ranks better by this much. */
-const STICKINESS = 0.08;
 
 const _eye = new Vector3();
 const _up = new Vector3();
@@ -67,11 +63,14 @@ function lookFrom(eye: Vector3, target: Vector3): void {
   _view.copy(_rotation).invert();
 }
 
-/** Shadow strength from the area's shadow opacity, the light's fade and how distant it is. */
-export function shadowStrength(shadowAlpha: number, fade: number, radius: number): number {
+/**
+ * Shadow strength from the area's shadow opacity, the light's fade and how
+ * distant it is, scaled between the local and distant strength multipliers.
+ */
+export function shadowStrength(shadowAlpha: number, fade: number, radius: number, localScale = 0.5, distantScale = 1.35): number {
   const distant = MathUtils.smoothstep(radius, 20, DISTANT_SHADOW_RADIUS);
   const base = MathUtils.clamp(shadowAlpha * 0.5, 0, 1);
-  return MathUtils.clamp(base * fade * MathUtils.lerp(0.5, 1.35, distant), 0, 1);
+  return MathUtils.clamp(base * fade * MathUtils.lerp(localScale, distantScale, distant), 0, 1);
 }
 
 /**
@@ -83,6 +82,10 @@ export function shadowStrength(shadowAlpha: number, fade: number, radius: number
 export class GpuShadowSelector {
   /** Steady number of shadow lights (up to MAX_SHADOW_MAPS, including ones fading out). */
   maxLights = 2;
+  /** How long a shadow takes to fade in; fading out is twice as fast. */
+  fadeSeconds = 0.3;
+  /** A light keeps its shadow until a challenger ranks better by this much. */
+  stickiness = 0.08;
   private readonly fades = new Map<GpuOdysseyLight, number>();
   private readonly ranked: { light: GpuOdysseyLight; score: number }[] = [];
 
@@ -93,13 +96,13 @@ export class GpuShadowSelector {
     for (const light of lights) {
       const score = this.score(light, focus);
       if (score === null) continue;
-      ranked.push({ light, score: (this.fades.get(light) ?? 0) > 0 ? score - STICKINESS : score });
+      ranked.push({ light, score: (this.fades.get(light) ?? 0) > 0 ? score - this.stickiness : score });
     }
     ranked.sort((a, b) => a.score - b.score);
     const chosen = new Set<GpuOdysseyLight>();
     for (let i = 0; i < Math.min(this.maxLights, ranked.length); i++) chosen.add(ranked[i].light);
 
-    const fadeIn = dt / FADE_SECONDS;
+    const fadeIn = dt / Math.max(this.fadeSeconds, 1e-3);
     for (const light of chosen) if (!this.fades.has(light)) this.fades.set(light, 0);
     const out: { light: GpuOdysseyLight; fade: number }[] = [];
     for (const [light, fade] of this.fades) {
@@ -144,11 +147,12 @@ export function stageShadows(
   selected: readonly { light: GpuOdysseyLight; fade: number }[],
   focus: Vector3,
   shadowAlpha: number,
+  strengthScale: { local: number; distant: number } = { local: 0.5, distant: 1.35 },
 ): void {
   maps.begin();
   if (shadowAlpha <= 0) return;
   for (const { light, fade } of selected) {
-    const strength = shadowStrength(shadowAlpha, fade, light.radius);
+    const strength = shadowStrength(shadowAlpha, fade, light.radius, strengthScale.local, strengthScale.distant);
     if (strength <= 0) continue;
     light.getWorldPosition(_position);
     _position.z += light.verticalDisplacement;
