@@ -61,7 +61,6 @@ export type { ForgeHighlight } from "@engine/render/gpu/GpuHighlights";
 export { transformGizmoUnit, transformGizmoPickShapes, transformGizmoAxes, type GizmoPickShape } from "@engine/render/gpu/TransformGizmoShapes";
 export type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
 export { LineBuilder, type LineSet } from "@engine/render/gpu/GpuDebugLines";
-export * from "@engine/runtime/RendererBackend";
 export * from "@engine/render/gpu/GpuModelBuilder";
 export * from "@engine/render/gpu/GpuOdysseyModel";
 export * from "@engine/render/gpu/GpuTextureCache";

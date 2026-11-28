@@ -1356,10 +1356,9 @@ export class UI3DRenderer extends EventListenerModel {
     }
   }
 
-  /** `?renderer=webgpu`: draw this viewport with WebGPU over the canvas. */
+  /** Draw this viewport with WebGPU over the canvas. */
   private attachGpuView(): void {
     if(this.gpuView || this.gpuViewPending) return;
-    if(KotOR.resolveRendererBackend(globalThis.location?.search) !== 'webgpu') return;
     this.gpuViewPending = true;
     const viewport = this;
     void KotOR.GpuForgeView.attach({

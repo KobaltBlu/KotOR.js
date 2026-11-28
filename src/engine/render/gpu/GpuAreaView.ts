@@ -246,13 +246,16 @@ export class GpuAreaView {
   private syncGui(withWorldSprites = false): void {
     const camera = GameState.camera_gui;
     if (!camera) return;
+    camera.updateMatrixWorld();
     const viewProjection = this.guiProjection.fromArray(camera.projectionMatrix.elements)
       .multiply(this.guiView.fromArray(camera.matrixWorldInverse.elements));
     const cursor = GameState.CursorManager;
     const world: GuiWorldSprites | undefined = withWorldSprites && cursor?.reticle
       ? { nodes: [cursor.reticle, cursor.reticle2] as unknown as GuiSceneNode[], view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements }
       : undefined;
-    this.gui.update(GameState.scene_gui as unknown as GuiSceneNode, viewProjection.elements, world);
+    const legal = GameState.LegalScreenManager;
+    const root = legal?.active ? legal.scene : GameState.scene_gui;
+    this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
     this.guiTargets.render(this.gui, this.frameDelta);
   }
 
@@ -336,7 +339,11 @@ export class GpuAreaView {
     }
   }
 
-  static async enable(): Promise<GpuAreaView> {
+  /**
+   * Create the view over the page. With `loop: false` the game loop draws it
+   * through {@link GpuAreaView.present}; otherwise it draws every animation frame.
+   */
+  static async enable(options: { loop?: boolean } = {}): Promise<GpuAreaView> {
     if (GpuAreaView.instance) return GpuAreaView.instance;
     const canvas = document.createElement('canvas');
     canvas.dataset.gpuAreaView = '';
@@ -348,8 +355,19 @@ export class GpuAreaView {
     const gpu = await GPUContext.create(canvas, { alphaMode: 'opaque' });
     const view = new GpuAreaView(canvas, gpu);
     GpuAreaView.instance = view;
-    view.loop();
+    if (options.loop !== false) view.loop();
     return view;
+  }
+
+  /** Draw the current frame (the game loop's present step). */
+  static present(): void {
+    const view = GpuAreaView.instance;
+    if (!view || view.disposed) return;
+    try {
+      view.frame();
+    } catch (error) {
+      console.error('GpuAreaView: frame failed', error);
+    }
   }
 
   static disable(): void {

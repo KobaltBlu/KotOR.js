@@ -77,29 +77,9 @@ function getSharedRenderer(): UI3DRenderer {
   if (!sharedRenderer) {
     sharedRenderer = new UI3DRenderer(sharedCanvas, THUMB_SIZE, THUMB_SIZE);
     sharedRenderer.enabled = true;
-    ensurePreserveDrawingBuffer(sharedRenderer);
     installBlueprintThumbnailGameDataHook();
   }
   return sharedRenderer;
-}
-
-function ensurePreserveDrawingBuffer(ui: UI3DRenderer): void {
-  if (!ui.canvas) {
-    return;
-  }
-  if (ui.renderer) {
-    ui.renderer.dispose();
-  }
-  ui.renderer = new THREE.WebGLRenderer({
-    canvas: ui.canvas,
-    antialias: true,
-    alpha: true,
-    depth: true,
-    preserveDrawingBuffer: true,
-  });
-  ui.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  ui.renderer.setClearColor(ui.clearColor);
-  ui.renderer.setSize(ui.width, ui.height);
 }
 
 function createPreviewObject(type: BlueprintType, buffer: Uint8Array, resref: string): UtxPreviewObject {
@@ -140,28 +120,6 @@ function frameModel(ui: UI3DRenderer, model: THREE.Object3D, type: BlueprintType
   model.rotation.z = oldRotZ;
 }
 
-async function waitForTextures(): Promise<void> {
-  while (KotOR.TextureLoader.queue.length > 0) {
-    await KotOR.TextureLoader.LoadQueue((ref) => {
-      const material = ref.material as { map?: THREE.Texture };
-      if (material?.map) {
-        KotOR.GameState?.renderer?.initTexture?.(material.map);
-      }
-    });
-  }
-}
-
-async function renderFrame(ui: UI3DRenderer): Promise<void> {
-  await waitForTextures();
-  if (!ui.renderer || !ui.currentCamera) {
-    return;
-  }
-  ui.lightManager.update(0, ui.currentCamera);
-  ui.currentCamera.updateProjectionMatrix();
-  ui.renderer.clear();
-  ui.renderer.render(ui.scene, ui.currentCamera);
-}
-
 /** The framed scene drawn offscreen with WebGPU, encoded like the canvas path. */
 async function renderWithGpu(ui: UI3DRenderer): Promise<Blob | null> {
   const thumbnailer = await KotOR.GpuSceneThumbnailer.shared();
@@ -182,16 +140,6 @@ async function renderWithGpu(ui: UI3DRenderer): Promise<Blob | null> {
   const canvas = new OffscreenCanvas(THUMB_SIZE, THUMB_SIZE);
   canvas.getContext("2d")!.putImageData(new ImageData(pixels, THUMB_SIZE, THUMB_SIZE), 0, 0);
   return canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
-}
-
-function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
-  return new Promise((resolve) => {
-    canvas.toBlob(
-      (blob) => resolve(blob),
-      "image/webp",
-      0.85
-    );
-  });
 }
 
 function disposePreviewObject(object: UtxPreviewObject, ui: UI3DRenderer): void {
@@ -231,21 +179,7 @@ async function renderBlueprintThumbnail(
     ui.attachObject(object.container, false);
     frameModel(ui, model, type);
 
-    let blob: Blob | null = null;
-    if (KotOR.resolveRendererBackend(globalThis.location?.search) === "webgpu") {
-      blob = await renderWithGpu(ui);
-    } else {
-      await renderFrame(ui);
-      if (!ui.canvas) {
-        return null;
-      }
-      blob = await canvasToBlob(ui.canvas);
-    }
-    if (!blob && ui.canvas) {
-      blob = await new Promise<Blob | null>((resolve) => {
-        ui.canvas!.toBlob((b) => resolve(b), "image/png");
-      });
-    }
+    const blob = await renderWithGpu(ui);
     if (blob) {
       const key = blueprintThumbnailCacheKey(type, item.source, item.resref);
       await putBlueprintThumbnailInCache(key, {

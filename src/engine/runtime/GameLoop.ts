@@ -9,7 +9,8 @@ import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { GpuFrameFence, isVSyncEnabledRaw, runUpdateTick } from "@engine/runtime/updateLoopSchedule";
 import { GameDebuggerBridge } from "@engine/debug/GameDebuggerBridge";
-import { OdysseyRenderPipeline } from "@engine/render/OdysseyRenderPipeline";
+import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
+import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { AutoPauseManager, TextureAnimationManager } from "@engine/managers";
 import { flushGuiMatrices } from "@engine/gui/guiMatrix";
@@ -185,7 +186,7 @@ export class GameLoop {
 
     GameLoop.pendingRenderDelta += delta;
     if(GameState.updateLoop.shouldPresentFrame(GameLoop.isVSyncEnabled(), performance.now())){
-      OdysseyRenderPipeline.renderFrame(GameLoop.pendingRenderDelta);
+      GameLoop.present();
       GameLoop.pendingRenderDelta = 0;
     }
 
@@ -206,9 +207,16 @@ export class GameLoop {
   static UpdateMovie(delta: number = 0): void {
     GameState.VideoManager.update(delta);
     flushGuiMatrices();
-    GameState.renderer.render(GameState.scene_movie, GameState.camera_gui);
+    GameLoop.present();
     GameState.stats.end();
     GameStateEvents.processEventListener('afterRender', [delta]);
+  }
+
+  /** Draw the frame: settle the scene's world matrices, then the WebGPU view. */
+  static present(): void {
+    // The scene's matrixWorldAutoUpdate is off: flush the dirty roots only.
+    flushWorldMatrices();
+    GpuAreaView.present();
   }
 
   static UpdateGUI(_delta: number = 0): void {
@@ -406,7 +414,7 @@ export class GameLoop {
 
   static UpdateLegal(delta: number = 0): void {
     GameState.LegalScreenManager.Update(delta);
-    GameState.renderer.render(GameState.LegalScreenManager.scene, GameState.camera_gui);
+    GameLoop.present();
     GameState.stats.end();
     GameStateEvents.processEventListener('afterRender', [delta]);
   }

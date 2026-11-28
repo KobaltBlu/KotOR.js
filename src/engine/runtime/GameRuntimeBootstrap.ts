@@ -5,8 +5,8 @@ import { Area } from "@engine/module/Area";
 import { ThreeAreaPresentation } from "@engine/render/three/AreaPresentation";
 
 import { GameState } from "@engine/runtime/GameState";
-import { GPUContext, runGPUSmokeTest } from "@gpu";
-import { resolveRendererBackend } from "@engine/runtime/RendererBackend";
+import { GPUContext } from "@gpu";
+import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { IngameControls } from "@engine/controls/IngameControls";
 import { TouchControls } from "@engine/controls/TouchControls";
 import { OdysseyRenderPipeline } from "@engine/render/OdysseyRenderPipeline";
@@ -150,39 +150,14 @@ export class GameRuntimeBootstrap {
   }
 
   /**
-   * `?renderer=webgpu` acquires a WebGPU device next to the WebGL renderer and
-   * checks it with the GPU self-test. three keeps rendering until the WebGPU
-   * renderer reaches parity; any failure falls back to 'three'.
+   * Start the WebGPU renderer that draws every frame. WebGPU is required: with
+   * no adapter the game cannot draw, so this throws.
    */
   static async initGpuBackend(): Promise<void> {
-    GameState.rendererBackend = resolveRendererBackend(globalThis.location?.search);
-    if (GameState.rendererBackend !== 'webgpu') return;
     if (!GPUContext.isSupported()) {
-      console.warn('GameState: ?renderer=webgpu requested but WebGPU is unavailable; using three');
-      GameState.rendererBackend = 'three';
-      return;
+      throw new Error('KotOR.js needs WebGPU, which this browser does not provide.');
     }
-    try{
-      const gpu = await GPUContext.create(null, {
-        onDeviceLost: () => {
-          if(GameState.gpu === gpu) GameState.gpu = null;
-        },
-      });
-      const result = await runGPUSmokeTest(gpu);
-      if(!result.ok){
-        console.warn(`GameState: WebGPU self-test failed (${result.message}, pixel ${result.pixel.join(',')}); using three`);
-        gpu.dispose();
-        GameState.rendererBackend = 'three';
-        return;
-      }
-      GameState.gpu = gpu;
-      const caps = gpu.capabilities;
-      console.log(`GameState: WebGPU device ready (${result.message}); BC=${caps.textureCompressionBC} timestamps=${caps.timestampQuery} maxTex=${caps.maxTextureDimension2D}`);
-    }catch(e){
-      console.warn('GameState: WebGPU initialisation failed; using three', e);
-      GameState.gpu = null;
-      GameState.rendererBackend = 'three';
-    }
+    await GpuAreaView.enable({ loop: false });
   }
 
   static createRuntime(): void {

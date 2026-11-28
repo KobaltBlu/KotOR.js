@@ -14,7 +14,6 @@ import {
   RenderGraph, PipelineCache, RenderList, GPUCamera, isSphereVisible, detectCapabilities,
   type RenderPassNode, type VertexAttributeSource,
 } from "@gpu";
-import { resolveRendererBackend } from "@engine/runtime/RendererBackend";
 
 describe("UniformBufferLayout", () => {
   it("frame/object layouts match the WGSL struct offsets in common.wgsl", () => {
@@ -224,13 +223,5 @@ describe("capabilities and backend flag", () => {
     expect(caps.maxBindGroups).toBe(8);
     expect(caps.textureCompressionBC).toBe(true);
     expect(caps.timestampQuery).toBe(false);
-  });
-
-  it("resolves ?renderer=webgpu, defaulting to three", () => {
-    expect(resolveRendererBackend("?renderer=webgpu")).toBe("webgpu");
-    expect(resolveRendererBackend("?key=kotor&renderer=WebGPU")).toBe("webgpu");
-    expect(resolveRendererBackend("?renderer=vulkan")).toBe("three");
-    expect(resolveRendererBackend("")).toBe("three");
-    expect(resolveRendererBackend(undefined)).toBe("three");
   });
 });
