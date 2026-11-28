@@ -55,6 +55,12 @@ export class RenderEnvironment {
   readonly sun = { enabled: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
   readonly fog = { enabled: false, color: new Color(0, 0, 0), near: 0, far: 1000 };
   exposure = 1;
+  /**
+   * Screen warp behind distortion-mask materials: `texture` is a tiling
+   * offset map (rg, 0.5 = none) laid over the screen; `scale` is the largest
+   * offset in UV units. No texture, no warp.
+   */
+  readonly distortion: { texture: Texture | null; scale: number } = { texture: null, scale: 0.1 };
 }
 
 export interface RenderStats {
@@ -230,6 +236,7 @@ export class Renderer {
   private readonly dynamic: Mesh[] = [];
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
+  private readonly distortionMasks: DrawItem[] = [];
   private readonly casters: DrawItem[] = [];
   private readonly shadowStates = new WeakMap<Mesh, ShadowDrawState>();
   private readonly shadowLayerGroups: GPUBindGroup[] = [];
@@ -237,6 +244,8 @@ export class Renderer {
   private shadowFrameKey = -1;
   private readonly itemPool: DrawItem[] = [];
   private presentGroup: GPUBindGroup | null = null;
+  private distortionGroup: GPUBindGroup | null = null;
+  private distortionGroupKey = '';
   private presentGroupGeneration = -1;
   private camera: GPUCamera | null = null;
   private frame = 0;
@@ -293,6 +302,13 @@ export class Renderer {
       { binding: 1, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
     ]);
     this.layouts.get('present', [{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } }]);
+    this.layouts.get('distortion', [
+      { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 1, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
+      { binding: 2, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 3, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 4, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+    ]);
 
     const caps = gpu.capabilities;
     this.culler = (options.gpuCulling ?? true) && caps.indirectFirstInstance
@@ -313,6 +329,7 @@ export class Renderer {
       .addPass(this.createCullPass())
       .addPass(this.createShadowPass())
       .addPass(this.createForwardPass())
+      .addPass(this.createDistortionPass())
       .addPass(this.createPresentPass());
   }
 
@@ -426,6 +443,7 @@ export class Renderer {
     if (objects.ensureCapacity(base + this.dynamic.length)) objects.upload(0, base);
     this.opaque.length = 0;
     this.transparent.length = 0;
+    this.distortionMasks.length = 0;
     this.casters.length = 0;
     this.culler?.reset();
     this.skinner.reset();
@@ -460,6 +478,11 @@ export class Renderer {
       item.depth = world.center.distanceTo(camera.position);
       item.indirect = -1;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
+      if (mesh.material.distortionMask) {
+        this.distortionMasks.push(item);
+        if (mesh.instances) this.syncInstances(mesh.instances, index);
+        continue;
+      }
       (transparent ? this.transparent : this.opaque).push(item);
       if (mesh.instances) this.syncInstances(mesh.instances, index);
       else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
@@ -577,6 +600,8 @@ export class Renderer {
     const material = mesh.material;
     const geometry = mesh.geometry;
     const defines = { ...material.defines };
+    const mask = material.distortionMask;
+    if (mask) defines.DISTORTION_MASK = true;
     if (geometry.hasAttribute('normal')) defines.USE_NORMAL ??= true;
     if (geometry.hasAttribute('uv')) defines.USE_UV ??= true;
     if (geometry.hasAttribute('color')) defines.USE_COLOR ??= true;
@@ -610,7 +635,9 @@ export class Renderer {
         module: program.shader.module,
         entryPoint: 'fs_main',
         constants,
-        targets: [{ format: this.sceneFormat, blend: blendState(material.blending, material.transparent) }],
+        targets: mask
+          ? [{ format: DISTORTION_MASK_FORMAT }]
+          : [{ format: this.sceneFormat, blend: blendState(material.blending, material.transparent) }],
       },
       primitive: {
         topology: mesh.topology,
@@ -620,7 +647,7 @@ export class Renderer {
       },
       depthStencil: {
         format: DEPTH_FORMAT,
-        depthWriteEnabled: material.depthWrite,
+        depthWriteEnabled: material.depthWrite && !mask,
         depthCompare: material.depthTest ? depthCompare : 'always',
       },
     });
@@ -921,7 +948,7 @@ export class Renderer {
       reads: ['drawArgs', 'skinnedVertices'],
       writes: ['sceneColor', 'depth'],
       execute: ({ encoder, camera }) => {
-        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
+        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
         const depth = this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
         const clear = this.environment.clearColor;
         // Transparents that read the opaque depth draw in a second pass after
@@ -988,6 +1015,74 @@ export class Renderer {
     this.stats.drawCalls++;
   }
 
+  /**
+   * Distortion masks draw into an r8 mask against the scene depth (read
+   * only); then the scene colour is copied and warped back where the mask is
+   * set. Skipped when nothing draws a mask or there is no distortion texture.
+   */
+  private createDistortionPass(): RenderPassNode<FrameContext> {
+    const shader = new Shader(this.device, this.shaders.composer.compose(shaderSources.distortion), 'distortion');
+    void shader.check(this.gpu.logger);
+    return {
+      name: 'distortion',
+      enabled: true,
+      reads: ['sceneColor', 'depth', 'drawArgs', 'skinnedVertices'],
+      writes: ['sceneColor'],
+      execute: ({ encoder }) => {
+        const map = this.environment.distortion.texture;
+        if (!this.distortionMasks.length || !map) return;
+        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        const depth = this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
+        const mask = this.targets.get('distortionMask', { format: DISTORTION_MASK_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
+        const copy = this.targets.get('sceneColorCopy', { format: this.sceneFormat, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+
+        const maskPass = encoder.beginRenderPass({
+          label: 'distortion-mask',
+          colorAttachments: [{ view: mask.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }],
+          depthStencilAttachment: { view: depth.createView(), depthReadOnly: true },
+        });
+        maskPass.setBindGroup(0, this.frameBindGroup!);
+        const args = this.culler?.argsBuffer.handle;
+        for (const item of this.distortionMasks) this.drawItem(maskPass, item, args);
+        maskPass.end();
+
+        encoder.copyTextureToTexture({ texture: color.handle }, { texture: copy.handle }, [color.width, color.height]);
+
+        const scale = this.environment.distortion.scale;
+        const pipeline = this.pipelines.getRenderSync(`distortion|${this.sceneFormat}|${scale}`, () => ({
+          label: 'distortion',
+          layout: this.layouts.pipeline(['distortion']),
+          vertex: { module: shader.module, entryPoint: 'vs_main' },
+          fragment: { module: shader.module, entryPoint: 'fs_main', targets: [{ format: this.sceneFormat }], constants: { SCALE: scale } },
+          primitive: { topology: 'triangle-list' },
+        }));
+        const key = `${this.targets.generation}|${distortionTextureId(map)}`;
+        if (!this.distortionGroup || this.distortionGroupKey !== key) {
+          this.distortionGroupKey = key;
+          this.distortionGroup = this.device.createBindGroup({
+            label: 'distortion',
+            layout: this.layouts.get('distortion', []),
+            entries: [
+              { binding: 0, resource: copy.createView() },
+              { binding: 1, resource: mask.createView() },
+              { binding: 2, resource: map.createView({ dimension: '2d' }) },
+              { binding: 3, resource: this.samplers.get(DEFAULT_SAMPLER) },
+              { binding: 4, resource: this.samplers.get(CLAMP_SAMPLER) },
+            ],
+          });
+        }
+        const warp = encoder.beginRenderPass({
+          label: 'distortion',
+          colorAttachments: [{ view: color.createView(), loadOp: 'load', storeOp: 'store' }],
+        });
+        warp.setPipeline(pipeline);
+        warp.setBindGroup(0, this.distortionGroup);
+        warp.draw(3);
+        warp.end();
+      },
+    };
+  }
+
   private createPresentPass(): RenderPassNode<FrameContext> {
     const shader = new Shader(this.device, this.shaders.composer.compose(shaderSources.present), 'present');
     void shader.check(this.gpu.logger);
@@ -1005,7 +1100,7 @@ export class Renderer {
           fragment: { module: shader.module, entryPoint: 'fs_main', targets: [{ format: outputFormat }], constants: { EXPOSURE: exposure } },
           primitive: { topology: 'triangle-list' },
         }));
-        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
+        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
         if (!this.presentGroup || this.presentGroupGeneration !== this.targets.generation) {
           this.presentGroupGeneration = this.targets.generation;
           this.presentGroup = this.device.createBindGroup({
@@ -1027,6 +1122,25 @@ export class Renderer {
     };
   }
 }
+
+/** Scene colour is rendered into, sampled by present, and copied for the distortion warp. */
+const SCENE_COLOR_USAGE = TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC;
+const DISTORTION_MASK_FORMAT: GPUTextureFormat = 'r8unorm';
+
+const distortionTextureIds = new WeakMap<Texture, number>();
+let nextDistortionTextureId = 0;
+function distortionTextureId(texture: Texture): number {
+  let id = distortionTextureIds.get(texture);
+  if (id === undefined) distortionTextureIds.set(texture, id = nextDistortionTextureId++);
+  return id;
+}
+
+const CLAMP_SAMPLER: GPUSamplerDescriptor = {
+  magFilter: 'linear',
+  minFilter: 'linear',
+  addressModeU: 'clamp-to-edge',
+  addressModeV: 'clamp-to-edge',
+};
 
 const DEFAULT_SAMPLER: GPUSamplerDescriptor = {
   magFilter: 'linear',

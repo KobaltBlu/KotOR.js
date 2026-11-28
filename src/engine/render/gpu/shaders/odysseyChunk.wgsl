@@ -136,5 +136,9 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let texel = textureSample(mapTexture, mapSampler, input.uv);
   if (texel.a < 0.5) { discard; }
+#ifdef DISTORTION_MASK
+  return vec4<f32>(1.0);
+#else
   return vec4<f32>(input.color * texel.rgb, 1.0);
+#endif
 }

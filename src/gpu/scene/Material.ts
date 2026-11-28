@@ -49,6 +49,12 @@ export class Material {
    * the opaque and transparent halves of the forward pass.
    */
   readsSceneDepth = false;
+  /**
+   * Draw into the distortion mask instead of the scene: the shader gets the
+   * DISTORTION_MASK define, and the screen behind every fragment it keeps is
+   * warped by the distortion pass (see RenderEnvironment.distortion).
+   */
+  distortionMask = false;
 
   readonly color = new Color(1, 1, 1);
   opacity = 1;
@@ -84,6 +90,6 @@ export class Material {
     const defines = Object.keys(this.defines).sort().map((k) => `${k}=${this.defines[k]}`).join(',');
     const constants = Object.keys(this.constants).sort().map((k) => `${k}=${this.constants[k]}`).join(',');
     const textures = [...this.textures.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([slot, t]) => `${slot}:${t.dimension ?? '2d'}`).join(',');
-    return `${this.shader}|${defines}|${constants}|${textures}|${this.transparent ? 1 : 0}${this.blending}|${this.depthTest ? 1 : 0}${this.depthWrite ? 1 : 0}|${this.side}`;
+    return `${this.shader}|${defines}|${constants}|${textures}|${this.transparent ? 1 : 0}${this.blending}|${this.depthTest ? 1 : 0}${this.depthWrite ? 1 : 0}|${this.side}|${this.distortionMask ? 'mask' : ''}`;
   }
 }

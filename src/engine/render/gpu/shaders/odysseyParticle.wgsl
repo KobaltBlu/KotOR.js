@@ -230,5 +230,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let texel = textureSample(mapTexture, mapSampler, input.uv);
   let alpha = texel.a * input.color.a * soft_particle_fade(input.position, input.softness);
   if (input.alphaTest > 0.0 && alpha < input.alphaTest) { discard; }
+#ifdef DISTORTION_MASK
+  return vec4<f32>(1.0);
+#else
   return vec4<f32>(input.color.rgb * texel.rgb, alpha);
+#endif
 }

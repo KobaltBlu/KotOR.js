@@ -3,6 +3,7 @@ import { Dangly, Geometry, Mesh, Node } from "@gpu";
 import { SaberTrailRibbon } from "@engine/odyssey/SaberTrailRibbon";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
@@ -229,6 +230,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   readonly lights: GpuOdysseyLight[] = [];
   /** Particle emitters on this model's nodes. */
   readonly emitters: { node: GpuOdysseyNode; emitter: GpuEmitterHandle; reference: GpuOdysseyNode | null }[] = [];
+  /**
+   * Turns every emitter on this model into a screen-distortion mask (the
+   * renderer warps the scene behind its particles instead of drawing them).
+   * TILE-class models always distort.
+   */
+  distortion = false;
   /** Retargets lightning and point-to-point emitters (a beam's victim); null uses each emitter's MDL reference node. */
   emitterTarget: { matrixWorld: Matrix4 } | null = null;
   /** Every mesh this model draws (body, head; not hook attachments). */
@@ -331,7 +338,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     if (this.saberTrails.length) this.updateSaberTrails(delta);
     if (this.emitters.length) {
       const rootZ = this.matrixWorld.elements[14];
+      const distorting = this.isForceDistortionActive();
       for (const { node, emitter, reference } of this.emitters) {
+        const material = emitter.mesh.material;
+        if (material.distortionMask !== distorting) {
+          material.distortionMask = distorting;
+          material.markStateChanged();
+        }
         const target = this.emitterTarget ?? reference;
         emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null);
       }
@@ -485,6 +498,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       if (emitter.control.updateMode !== 'Explosion') continue;
       if (i++ === index) emitter.control.detonate();
     }
+  }
+
+  /** Emitters draw as distortion masks: the distortion flag, or a TILE-class model. */
+  isForceDistortionActive(): boolean {
+    if (this.distortion) return true;
+    const classification = Number(this.sourceModel.modelHeader?.classification ?? 0);
+    return (classification & OdysseyModelClass.TILE) !== 0;
   }
 
   /** Stop simulating this model's emitters (and its attachments'); call when it is removed. */

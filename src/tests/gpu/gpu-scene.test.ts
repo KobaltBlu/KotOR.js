@@ -222,6 +222,15 @@ describe("ObjectData / MaterialData packing", () => {
     expect(m.pipelineStateKey()).not.toBe(key);
     expect(m.stateVersion).toBe(1);
   });
+
+  it("A distortion-mask material selects its own pipeline", () => {
+    const m = new Material();
+    const key = m.pipelineStateKey();
+    m.distortionMask = true;
+    expect(m.pipelineStateKey()).not.toBe(key);
+    m.distortionMask = false;
+    expect(m.pipelineStateKey()).toBe(key);
+  });
 });
 
 describe("StaticBundles", () => {

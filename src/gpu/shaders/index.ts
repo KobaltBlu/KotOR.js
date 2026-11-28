@@ -6,6 +6,7 @@ import shadow from './shadow.wgsl';
 import unlit from './unlit.wgsl';
 import basic from './basic.wgsl';
 import present from './present.wgsl';
+import distortion from './distortion.wgsl';
 import cull from './cull.wgsl';
 import mipmap from './mipmap.wgsl';
 import skin from './skin.wgsl';
@@ -17,7 +18,7 @@ export * from './ShaderComposer';
 /** Chunks every renderer shader can #include. */
 export const shaderChunks = { common, objects, lights, shadows } as const;
 
-export const shaderSources = { unlit, basic, present, cull, mipmap, skin, dangly, shadow } as const;
+export const shaderSources = { unlit, basic, present, distortion, cull, mipmap, skin, dangly, shadow } as const;
 
 /** A composer preloaded with the built-in chunks. */
 export function createShaderComposer(): ShaderComposer {

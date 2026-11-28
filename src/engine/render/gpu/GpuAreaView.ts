@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Matrix4, Quaternion, Vector3 } from "@math";
-import { GPUCamera, GPUContext, Group, Renderer, Scene, type RenderStats } from "@gpu";
+import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Area } from "@engine/module/Area";
@@ -160,6 +160,14 @@ export class GpuAreaView {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.renderer.visibleBundleGroups = new Set();
+    void this.loadDistortionTexture();
+  }
+
+  /** The game's screen distortion map (distortiontex), or tiling noise when the install has none. */
+  private async loadDistortionTexture(): Promise<void> {
+    const entry = await this.textures.load('distortiontex').catch((): null => null);
+    if (this.disposed) return;
+    this.renderer.environment.distortion.texture = entry?.uploaded.texture ?? createNoiseDistortionTexture(this.gpu.device);
   }
 
   static async enable(): Promise<GpuAreaView> {
@@ -637,4 +645,19 @@ export class GpuAreaView {
     env.sun.color.copy(sun);
     env.sun.direction.copy(lighting.sunDirection);
   }
+}
+
+/** 64x64 tiling offsets of up to ±24/255 around neutral grey, for installs without distortiontex. */
+function createNoiseDistortionTexture(device: GPUDevice): Texture {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    data[i * 4] = 128 + ((Math.random() * 48) | 0) - 24;
+    data[i * 4 + 1] = 128 + ((Math.random() * 48) | 0) - 24;
+    data[i * 4 + 2] = 128;
+    data[i * 4 + 3] = 255;
+  }
+  const texture = new Texture(device, { label: 'distortion-noise', size: [size, size], format: 'rgba8unorm', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+  device.queue.writeTexture({ texture: texture.handle }, data, { bytesPerRow: size * 4 }, [size, size]);
+  return texture;
 }
