@@ -1,7 +1,7 @@
+import { Node } from "@gpu/scene/Node";
 import { GameObject } from "@engine/module/GameObject";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { GFFObject } from "@core/resource/GFFObject";
-import * as THREE from "three";
 import { Box3, Vector3 } from "@math";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -44,13 +44,13 @@ export class MiniGameEnemy extends GameObject {
 
   gunBanks: MiniGameGunBank[] = [];
   models: OdysseyModel3D[] = [];
-  track: THREE.Object3D;
+  track: Node;
   /** Sounds + SWMG sound properties. */
   trackFollowerSounds: MGTrackFollowerSounds = new MGTrackFollowerSounds();
   /** Engine loop + death oneshot (Go / Stop / OnDeath). */
   trackFollowerAudio: MGTrackFollowerAudio = new MGTrackFollowerAudio(this.trackFollowerSounds, false);
   animationManagers: OdysseyModelAnimationManager[] = [];
-  gun_hook: THREE.Object3D;
+  gun_hook: Node;
 
   modelProps: IModelListItem[] = [];
 
@@ -99,7 +99,7 @@ export class MiniGameEnemy extends GameObject {
   private animPlayEventHandler = (e: { event?: string; target?: { name?: string } }) => {
     this.handleAnimPlayEvent(e);
   };
-  private animPlayEventTargets: Array<{ target: THREE.Object3D; handler: typeof this.animPlayEventHandler }> = [];
+  private animPlayEventTargets: Array<{ target: Node; handler: typeof this.animPlayEventHandler }> = [];
 
   /**
    * Dead bit (follower flags & 2) — set before OnDeath runs so a scripted
@@ -129,7 +129,7 @@ export class MiniGameEnemy extends GameObject {
     this.template = template;
 
     this.gunBanks = [];
-    this.track = new THREE.Object3D();
+    this.track = new Node();
 
     this.setTrack(this.track);
 
@@ -151,7 +151,7 @@ export class MiniGameEnemy extends GameObject {
     MiniGameObjectArray.register(this);
   }
 
-  setTrack(model: THREE.Object3D = new THREE.Object3D(), ownsTrack: boolean = false, attachType: number = 0){
+  setTrack(model: Node = new Node(), ownsTrack: boolean = false, attachType: number = 0){
     if(this.track && this.track !== model){
       this.unbindAnimPlayEvent(this.track);
       if(this.ownsTrack){
@@ -282,7 +282,7 @@ export class MiniGameEnemy extends GameObject {
         this.track.update(delta);
       }
     }
-        
+
     for(let i = 0; i < this.gunBanks.length; i++){
       const bank = this.gunBanks[i];
       bank.update(delta);
@@ -306,7 +306,7 @@ export class MiniGameEnemy extends GameObject {
   }
 
   updatePaused(delta: number = 0){
-    
+
   }
 
   damage(damage = 0){
@@ -421,7 +421,7 @@ export class MiniGameEnemy extends GameObject {
       });
       try{
         this.models.push(model);
-        this.container.add(model);  
+        this.container.add(model);
         model.name = item.model;
         this.bindAnimPlayEvent(model);
       }catch(e){
@@ -445,10 +445,10 @@ export class MiniGameEnemy extends GameObject {
     }
   }
 
-  getGunHook(bankID: number): THREE.Object3D | undefined {
+  getGunHook(bankID: number): Node | undefined {
     const points = MiniGameGunBank.findGunAttachPoints(this.container, bankID);
     if(points.length){ return points[0]; }
-    return this.container.getObjectByName('gunbank'+bankID) as THREE.Object3D;
+    return this.container.getObjectByName('gunbank'+bankID) as Node;
   }
 
   /**
@@ -475,7 +475,7 @@ export class MiniGameEnemy extends GameObject {
     }
   }
 
-  bindAnimPlayEvent(target: THREE.Object3D | undefined | null){
+  bindAnimPlayEvent(target: Node | undefined | null){
     if(!target || typeof (target as any).addEventListener !== 'function'){ return; }
     for(let i = 0; i < this.animPlayEventTargets.length; i++){
       if(this.animPlayEventTargets[i].target === target){ return; }
@@ -484,7 +484,7 @@ export class MiniGameEnemy extends GameObject {
     this.animPlayEventTargets.push({ target, handler: this.animPlayEventHandler });
   }
 
-  unbindAnimPlayEvent(target: THREE.Object3D | undefined | null){
+  unbindAnimPlayEvent(target: Node | undefined | null){
     if(!target){ return; }
     for(let i = this.animPlayEventTargets.length - 1; i >= 0; i--){
       const entry = this.animPlayEventTargets[i];
@@ -662,7 +662,7 @@ export class MiniGameEnemy extends GameObject {
       (this.track as OdysseyModel3D).dispose?.();
       this.ownsTrack = false;
     }
-    this.track = new THREE.Object3D();
+    this.track = new Node();
     MiniGameObjectArray.unregister(this);
   }
 

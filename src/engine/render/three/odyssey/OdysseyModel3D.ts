@@ -1,4 +1,5 @@
-import * as THREE from "three";
+import { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
+import { Node, Scene } from "@gpu/scene/Node";
 import type { IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { Box3, Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
 import type { IModelHandle, ModelNodeName } from "@engine/interface/odyssey/IModelHandle";
@@ -42,18 +43,18 @@ export { buildOdysseyNodeMesh } from "@engine/render/three/odyssey/OdysseyMeshBu
 
 /**
  * OdysseyModel3D class.
- * 
- * THREE.js representation of OdysseyModel
- * 
- * The OdysseyModel3D class takes an OdysseyModel object and converts it into a THREE.js object
- * 
+ *
+ * Scene node representation of an OdysseyModel
+ *
+ * The OdysseyModel3D class takes an OdysseyModel object and converts it into a node tree
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file OdysseyModel3D.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
-const _poseScale = new THREE.Vector3();
+const _poseScale = new Vector3();
 
 export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
@@ -72,7 +73,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   effects: any[] = [];
 
 
-  puppeteer: any = undefined; 
+  puppeteer: any = undefined;
   oddFrame = false;
 
   names: string[] = [];
@@ -128,16 +129,16 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
   animNodeCache: {[key: string]: OdysseyObject3D} = {
 
-  }; 
+  };
 
   talkdummy: OdysseyObject3D;
-  cutscenedummy: OdysseyObject3D;  
+  cutscenedummy: OdysseyObject3D;
   rootdummy: OdysseyObject3D;
   headhook: OdysseyObject3D;
-  camerahook: OdysseyObject3D;  
-  camerahookm: OdysseyObject3D;  
-  camerahookf: OdysseyObject3D;  
-  freelookhook: OdysseyObject3D;  
+  camerahook: OdysseyObject3D;
+  camerahookm: OdysseyObject3D;
+  camerahookf: OdysseyObject3D;
+  freelookhook: OdysseyObject3D;
   lookathook: OdysseyObject3D;
   lightsaberhook: OdysseyObject3D;
   deflecthook: OdysseyObject3D;
@@ -162,7 +163,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   hturn_g: OdysseyObject3D;
   /** The head grafted under the headhook (its nodes move here; the model stays out of the scene). */
   attachedHead: OdysseyModel3D | null = null;
-  
+
   bonesInitialized = false;
   Scale: number;
   modelHeader: IOdysseyModelHeader = {} as IOdysseyModelHeader;
@@ -206,15 +207,13 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     this.attachedHead = head;
     let remapper: [OdysseyObject3D, OdysseyObject3D][] = [];
     if(rootNode){
-      rootNode.traverse( (node: OdysseyObject3D) => {
+      rootNode.traverse( (child) => {
+        const node = child as OdysseyObject3D;
         // console.log('traverse', node);
         if(node == rootNode) return;
 
         if((node as { geometry?: unknown }).geometry){
           // Head mesh nodes follow the body bone their parent is named after.
-          let n_parent = this.nodes.get(node.parent?.name);
-          if(n_parent) remapper.push([node, n_parent]);
-        }else if(node instanceof THREE.Light){
           let n_parent = this.nodes.get(node.parent?.name);
           if(n_parent) remapper.push([node, n_parent]);
         }else if(node instanceof OdysseyObject3D){
@@ -268,7 +267,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     if(!name) return undefined;
     const key = name.toLowerCase();
     const hook = (this as unknown as Record<string, unknown>)[key];
-    if(hook instanceof THREE.Object3D) return hook as OdysseyObject3D;
+    if(hook instanceof Node) return hook as OdysseyObject3D;
     return this.nodes.get(key) || this.nodes.get(name);
   }
 
@@ -279,7 +278,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   getNodeWorldPosition(name: ModelNodeName, out: Vector3): boolean {
     const node = this.findNode(name);
     if(!node) return false;
-    node.getWorldPosition(out as unknown as THREE.Vector3);
+    node.getWorldPosition(out);
     return true;
   }
 
@@ -288,8 +287,8 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     if(!node) return false;
     node.updateWorldMatrix(true, false);
     node.matrixWorld.decompose(
-      outPosition as unknown as THREE.Vector3,
-      outQuaternion as unknown as THREE.Quaternion,
+      outPosition,
+      outQuaternion,
       _poseScale,
     );
     return true;
@@ -317,7 +316,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     return undefined;
   }
 
-  dispose(node?: THREE.Object3D){
+  dispose(node?: Node){
 
     if(node == null)
       node = this;
@@ -353,7 +352,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
       this.lights = [];
       this.aabb = {} as any;
 
-      this.puppeteer = undefined; 
+      this.puppeteer = undefined;
       this.names = [];
       this.supermodels = [];
       this.target = null;
@@ -366,7 +365,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
       this.dfsIndexByNameIndex = [];
       this.nodesById = [];
       this.options = {};
-    
+
       this.headhook = null;
       this.lhand = null;
       this.rhand = null;
@@ -573,7 +572,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     if(this.nodesByNameIndex.length > 0){
       return;
     }
-    this.traverse((obj: THREE.Object3D) => {
+    this.traverse((obj: Node) => {
       if(!(obj instanceof OdysseyObject3D) || !obj.odysseyModelNode){
         return;
       }
@@ -612,7 +611,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     if(this.nodesById.length > 0){
       return;
     }
-    this.traverse((obj: THREE.Object3D) => {
+    this.traverse((obj: Node) => {
       if(!(obj instanceof OdysseyObject3D) || !obj.odysseyModelNode){
         return;
       }
@@ -656,7 +655,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     this.animationManager.currentAnimation = this.oldAnim;
   }
 
-  pose(node: OdysseyModel3D|THREE.Object3D = undefined){
+  pose(node: OdysseyModel3D|Node = undefined){
     this.bonesInitialized = false;
     if(node){
       try{
@@ -720,7 +719,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
       //for(let cIDX in node.controllers){
 
         //let controller = node.controllers[cIDX];
-          
+
         let data = controller.data[0];
         switch(controller.type){
           case OdysseyModelControllerType.Position:
@@ -740,7 +739,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
             let offsetQY = 0;
             let offsetQZ = 0;
             let offsetQW = 1;
-            if(typeof modelNode.controllers.get(OdysseyModelControllerType.Orientation) != 'undefined'){  
+            if(typeof modelNode.controllers.get(OdysseyModelControllerType.Orientation) != 'undefined'){
               offsetQX = modelNode.controllers.get(OdysseyModelControllerType.Orientation).data[0].x;
               offsetQY = modelNode.controllers.get(OdysseyModelControllerType.Orientation).data[0].y;
               offsetQZ = modelNode.controllers.get(OdysseyModelControllerType.Orientation).data[0].z;
@@ -755,29 +754,11 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
             modelNode.quaternion.set(data.x, data.y, data.z, data.w);
           break;
-          case OdysseyModelControllerType.SelfIllumColor:
-            if(modelNode.userData.mesh){
-              if(modelNode.userData.mesh.material instanceof THREE.ShaderMaterial){
-                modelNode.userData.mesh.material.uniforms.selfIllumColor.value.setRGB(
-                  data.x, 
-                  data.y, 
-                  data.z
-                );
-                modelNode.userData.mesh.material.defines.SELFILLUMCOLOR = "";
-              }else{
-                modelNode.userData.mesh.material.emissive.setRGB(
-                  data.x, 
-                  data.y, 
-                  data.z
-                );
-              }
-            }
-          break;
           case OdysseyModelControllerType.Color:
             if ((modelNode.odysseyModelNode.nodeType & OdysseyModelNodeType.Light) == OdysseyModelNodeType.Light) {
               (modelNode.odysseyModelNode as OdysseyModelNodeLight).color.setRGB(
-                data.x, 
-                data.y, 
+                data.x,
+                data.y,
                 data.z
               );
               const colorLight = (modelNode as any).light as OdysseyLight3D | undefined;
@@ -824,9 +805,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
       });
       modelNode.updateMatrix();
-      if(modelNode.userData.mesh){
-        modelNode.userData.mesh.geometry.computeBoundingSphere();
-      }
 
     }
 
@@ -854,18 +832,18 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
     if(this.name == ignoreName)
       return;
-  
+
     if(typeof callback == 'function')
       callback( this );
-  
+
     var children = this.children;
-  
+
     for ( var i = 0, l = children.length; i < l; i ++ ) {
       if(typeof (children[ i ] as any).traverseIgnore === 'function'){
         (children[ i ] as any).traverseIgnore( ignoreName, callback );
       }
     }
-  
+
   }
 
   static async SuperModelLoader(resref: string, odysseyModel: OdysseyModel3D): Promise<OdysseyModel3D> {
@@ -879,7 +857,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   /** Delegates to {@link parseOdysseyNode}; retained as `OdysseyModel3D.NodeParser` for existing call sites. */
   static NodeParser(
     odysseyModel: OdysseyModel3D,
-    parentNode: THREE.Object3D,
+    parentNode: Node,
     odysseyNode: OdysseyModelNode,
     parseContext: NodeParseContext,
   ): OdysseyObject3D {
@@ -888,7 +866,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
   static NodeMeshBuilder(
     odysseyModel: OdysseyModel3D,
-    parentNode: THREE.Object3D,
+    parentNode: Node,
     odysseyNode: any,
     options: IOdysseyModelLoaderOptions,
   ){
@@ -896,7 +874,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   }
 
 
-  static NodeLightBuilder(odysseyModel: OdysseyModel3D, parentNode: THREE.Object3D, odysseyNode: OdysseyModelNodeLight, options: IOdysseyModelLoaderOptions): OdysseyLight3D {
+  static NodeLightBuilder(odysseyModel: OdysseyModel3D, parentNode: Node, odysseyNode: OdysseyModelNodeLight, options: IOdysseyModelLoaderOptions): OdysseyLight3D {
 
     const lightNode = new OdysseyLight3D(odysseyNode);
     lightNode.odysseyModel = odysseyModel;

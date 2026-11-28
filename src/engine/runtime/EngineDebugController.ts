@@ -61,7 +61,7 @@ export class EngineDebugController {
       case EngineDebugType.DOOR_WALKMESH:
       case EngineDebugType.PLACEABLE_WALKMESH:
         {
-          // WalkmeshDebugView picks which walkmeshes to draw each frame.
+
           const areWalkmeshesVisible = GameState.debug[EngineDebugType.ROOM_WALKMESH] || GameState.debug[EngineDebugType.DOOR_WALKMESH] || GameState.debug[EngineDebugType.PLACEABLE_WALKMESH];
           GameState.group.room_walkmeshes.visible = areWalkmeshesVisible;
         }

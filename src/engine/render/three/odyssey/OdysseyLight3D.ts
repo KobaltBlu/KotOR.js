@@ -1,15 +1,14 @@
 import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
-import * as THREE from "three";
 import { Color, Frustum, Sphere, Vector3 } from "@math";
 import type { OdysseyModelNodeLight } from "@engine/odyssey";
 
 /**
  * OdysseyLight3D class.
- * 
- * THREE.js representation of an OdysseyLight
- * 
+ *
+ * Scene node representation of an OdysseyLight
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file OdysseyLight3D.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}

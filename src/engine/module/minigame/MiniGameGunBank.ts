@@ -1,3 +1,4 @@
+import { Node } from "@gpu/scene/Node";
 import { GameObject } from "@engine/module/GameObject";
 import { miniGameGunBankSerializer } from "@engine/module/serialization/MiniGameGunBankSerializer";
 import { GameState } from "@engine/runtime/GameState";
@@ -9,7 +10,6 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { MiniGameGunBullet } from "@engine/module/minigame/MiniGameGunBullet";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
-import * as THREE from "three";
 import { MathUtils, Quaternion, Vector3 } from "@math";
 import { playMG3DOneShot } from "@engine/module/minigame/MGBulletHit";
 
@@ -51,7 +51,7 @@ export class MiniGameGunBank extends GameObject {
    */
   guns: OdysseyModel3D[] = [];
   /** Parallel bullet hooks for each gun Gob. */
-  gunHooks: (THREE.Object3D | undefined)[] = [];
+  gunHooks: (Node | undefined)[] = [];
   /** Indices still playing die after Die. */
   private dyingGunFlags: boolean[] = [];
   /** BehaviorFire — per-gun fire cooldown. */
@@ -84,7 +84,7 @@ export class MiniGameGunBank extends GameObject {
     this.isPlayer = isPlayer;
 
     this.proto_bullet = undefined;
-    
+
   }
 
   /** IsGunBankTargetting — Sensing_Radius > 0. */
@@ -95,8 +95,8 @@ export class MiniGameGunBank extends GameObject {
   /**
    * AttachGuns / EnumGunAttachPoints — parts named `gunbank{id}` or `gunbank{id}-*`.
    */
-  static findGunAttachPoints(root: THREE.Object3D, bankID: number): THREE.Object3D[] {
-    const out: THREE.Object3D[] = [];
+  static findGunAttachPoints(root: Node, bankID: number): Node[] {
+    const out: Node[] = [];
     if(!root){ return out; }
     const id = Number(bankID);
     root.traverse((obj) => {
@@ -242,7 +242,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   updatePaused(delta: number = 0){
-    
+
   }
 
   /**
@@ -386,7 +386,7 @@ export class MiniGameGunBank extends GameObject {
    * Fire SFX: player banks play a 2D one-shot (CSWMGBehaviorFire::Fire, 0x17);
    * enemy TrackAndFire banks play a 3D one-shot at the gun (0x18).
    */
-  playFireSound(sfx: string, source?: THREE.Object3D){
+  playFireSound(sfx: string, source?: Node){
     if(this.isPlayer || !source){
       GameState.guiAudioEmitter?.playSoundFireAndForget?.(sfx);
       return;
@@ -433,7 +433,7 @@ export class MiniGameGunBank extends GameObject {
 
   spawnBulletFromGun(gunIndex: number, hookIndex: number = 0){
     const gun = this.guns[gunIndex];
-    let hook: THREE.Object3D | undefined;
+    let hook: Node | undefined;
     if(gun){
       hook =
         gun.getObjectByName?.(`bullethook${hookIndex}`) ||
@@ -449,7 +449,7 @@ export class MiniGameGunBank extends GameObject {
     this.spawnBulletFromHook(hook);
   }
 
-  spawnBulletFromHook(hook: THREE.Object3D){
+  spawnBulletFromHook(hook: Node){
     if(!this.bulletTemplate){
       console.warn('MiniGameGunBank: cannot spawn — no Bullet template', this.bankID);
       return;
@@ -643,7 +643,7 @@ export class MiniGameGunBank extends GameObject {
    * AttachGuns + AddGun
    * place Gun_Model on each `gunbank{id}` / `gunbank{id}-*` part under follower models.
    */
-  async attachGuns(followerRoot: THREE.Object3D): Promise<number> {
+  async attachGuns(followerRoot: Node): Promise<number> {
     if(!followerRoot || this.bankID === undefined || this.bankID === null){ return 0; }
     const points = MiniGameGunBank.findGunAttachPoints(followerRoot, Number(this.bankID));
     let added = 0;
@@ -663,7 +663,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /** AddGun — NewCAurObject(Gun_Model), attach to part, BehaviorFire + FireGunCallback. */
-  async addGun(attachPoint: THREE.Object3D): Promise<boolean> {
+  async addGun(attachPoint: Node): Promise<boolean> {
     if(!attachPoint || !this.gunModel){ return false; }
     const resref = String(this.gunModel).replace(/\0[\s\S]*$/g,'').toLowerCase();
     if(!resref){ return false; }

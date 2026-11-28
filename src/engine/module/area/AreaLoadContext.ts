@@ -1,4 +1,5 @@
-import type * as THREE from "three";
+import { Camera } from "@gpu/scene/Camera";
+import { Group, Node, Scene } from "@gpu/scene/Node";
 import type { Area } from "@engine/module/Area";
 import { AudioEngine } from "@engine/audio";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
@@ -8,15 +9,15 @@ import { GameState } from "@engine/runtime/GameState";
  * Scene graph groups used while realizing area room/object models.
  */
 export interface AreaSceneGroups {
-  rooms: THREE.Group;
-  room_walkmeshes: THREE.Group;
-  creatures: THREE.Group;
-  party: THREE.Group;
-  doors: THREE.Group;
-  placeables: THREE.Group;
-  waypoints: THREE.Group;
-  effects: THREE.Group;
-  grass?: THREE.Object3D;
+  rooms: Group;
+  room_walkmeshes: Group;
+  creatures: Group;
+  party: Group;
+  doors: Group;
+  placeables: Group;
+  waypoints: Group;
+  effects: Group;
+  grass?: Node;
 }
 
 /**
@@ -40,7 +41,7 @@ export interface AreaLoadContext {
   setLoadProgress(progress: number): void;
   getSceneGroups(): AreaSceneGroups;
   getCollisionList(): any[];
-  getStaticCameras(): THREE.Camera[];
+  getStaticCameras(): Camera[];
 
   getPartyManager(): typeof GameState.PartyManager;
   isLoadingSave(): boolean;
@@ -110,7 +111,7 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
     getCollisionList(): any[] {
       return GameState.collisionList;
     },
-    getStaticCameras(): THREE.Camera[] {
+    getStaticCameras(): Camera[] {
       return GameState.staticCameras;
     },
 

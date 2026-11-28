@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Node } from "@gpu/scene/Node";
 
 /**
  * Explicit world-matrix flush for GameState.scene when
@@ -8,13 +8,13 @@ import * as THREE from "three";
  * @file worldMatrix.ts
  */
 
-const _dirty = new Set<THREE.Object3D>();
+const _dirty = new Set<Node>();
 
 /**
  * Freeze a gameplay container after placement: stop per-frame local
  * matrix recomposes. Call {@link commitWorldTransform} when it moves.
  */
-export function freezeWorldContainer(obj: THREE.Object3D | undefined | null): void {
+export function freezeWorldContainer(obj: Node | undefined | null): void {
   if(!obj) return;
   obj.matrixAutoUpdate = false;
   obj.updateMatrix();
@@ -25,7 +25,7 @@ export function freezeWorldContainer(obj: THREE.Object3D | undefined | null): vo
  * Mark a node so the next {@link flushWorldMatrices} refreshes its world
  * matrix (and descendants).
  */
-export function markWorldMatrixDirty(obj: THREE.Object3D | undefined | null): void {
+export function markWorldMatrixDirty(obj: Node | undefined | null): void {
   if(obj){
     _dirty.add(obj);
   }
@@ -35,7 +35,7 @@ export function markWorldMatrixDirty(obj: THREE.Object3D | undefined | null): vo
  * Recompute local matrix from position/quaternion/scale, refresh world matrix
  * immediately, and queue a descendant flush (animated leaves).
  */
-export function commitWorldTransform(obj: THREE.Object3D | undefined | null): void {
+export function commitWorldTransform(obj: Node | undefined | null): void {
   if(!obj) return;
   obj.updateMatrix();
   // Immediate world compose so locomotion Z is visible before the next
@@ -75,7 +75,7 @@ export function clearWorldMatrixDirty(): void {
  * Bring an offscreen view's scene and root camera world matrices current
  * before the GPU reads them (what a scene-graph render pass used to do).
  */
-export function updateViewMatrices(scene: THREE.Object3D | null | undefined, camera?: THREE.Object3D | null): void {
+export function updateViewMatrices(scene: Node | null | undefined, camera?: Node | null): void {
   if(scene && scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
   if(camera && !camera.parent && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
 }

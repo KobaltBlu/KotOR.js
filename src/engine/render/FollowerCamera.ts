@@ -1,4 +1,5 @@
-import * as THREE from "three";
+import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
+import { Node } from "@gpu/scene/Node";
 import { Box3, Euler, MathUtils, Quaternion, Raycaster, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -91,7 +92,7 @@ export class FollowerCamera {
   static readonly DEFAULT_MIN_TURN_RATE_DEG = 150;
   static readonly DEFAULT_MAX_TURN_RATE_DEG = 1500;
 
-  static camera: THREE.PerspectiveCamera = new THREE.PerspectiveCamera( 55, ResolutionManager.getViewportWidth() / ResolutionManager.getViewportHeight(), 0.01, 15000 );
+  static camera: PerspectiveCamera = new PerspectiveCamera( 55, ResolutionManager.getViewportWidth() / ResolutionManager.getViewportHeight(), 0.01, 15000 );
   static box: Box3 = new Box3();
 
   static turning: boolean = false;
@@ -540,7 +541,7 @@ export class FollowerCamera {
    */
   static mgCameraHookAttached = false;
 
-  static attachMinigameCamera(hook: THREE.Object3D){
+  static attachMinigameCamera(hook: Node){
     if(!hook){ return; }
     if(FollowerCamera.mgCameraHookAttached && FollowerCamera.camera.parent === hook){
       return;

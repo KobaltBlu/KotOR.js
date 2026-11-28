@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Node } from "@gpu/scene/Node";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
@@ -71,7 +71,7 @@ export function expandMergeExcludeWithDescendants(
  */
 export function buildOdysseyNodeMesh(
   odysseyModel: OdysseyModel3D,
-  parentNode: THREE.Object3D,
+  parentNode: Node,
   odysseyNode: OdysseyModelNodeMesh|OdysseyModelNodeDangly|OdysseyModelNodeSkin|OdysseyModelNodeAABB|OdysseyModelNodeSaber,
   options: IOdysseyModelLoaderOptions
 ): void {
@@ -84,5 +84,5 @@ export function buildOdysseyNodeMesh(
   const isAabb = (odysseyNode.nodeType & OdysseyModelNodeType.AABB) === OdysseyModelNodeType.AABB;
   if(isAabb && !options.attachMdlAabbMesh) return;
   // Read through `geometry` by Box3.setFromObject and MGHitCheck.
-  (parentNode as THREE.Object3D & { geometry?: OdysseyNodeGeometry }).geometry = new OdysseyNodeGeometry(odysseyNode);
+  (parentNode as Node & { geometry?: OdysseyNodeGeometry }).geometry = new OdysseyNodeGeometry(odysseyNode);
 }

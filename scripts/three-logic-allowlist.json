@@ -1,21 +1,5 @@
 {
   "description": "Game-logic files still allowed to import three (logic-no-three in check-layer-boundaries.mjs). Shrink-only: remove an entry as soon as the file stops importing three.",
-  "files": [
-    "src/engine/managers/CursorManager.ts",
-    "src/engine/managers/CutsceneManager.ts",
-    "src/engine/module/area/AreaCamera.ts",
-    "src/engine/module/area/AreaLoadContext.ts",
-    "src/engine/module/minigame/MiniGameEnemy.ts",
-    "src/engine/module/minigame/MiniGameGunBank.ts",
-    "src/engine/module/minigame/MiniGamePlayer.ts"
-  ],
-  "reasons": {
-    "src/engine/managers/CursorManager.ts": "cursor / reticle sprites and their materials",
-    "src/engine/managers/CutsceneManager.ts": "dialog / animated perspective cameras",
-    "src/engine/module/area/AreaCamera.ts": "placeable camera holds a PerspectiveCamera",
-    "src/engine/module/area/AreaLoadContext.ts": "scene group and static camera types",
-    "src/engine/module/minigame/MiniGameEnemy.ts": "minigame follower containers (Phase 3)",
-    "src/engine/module/minigame/MiniGameGunBank.ts": "minigame gun bank containers (Phase 3)",
-    "src/engine/module/minigame/MiniGamePlayer.ts": "minigame follower containers (Phase 3)"
-  }
+  "files": [],
+  "reasons": {}
 }

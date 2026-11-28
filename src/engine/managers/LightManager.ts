@@ -1,3 +1,5 @@
+import { Camera } from "@gpu/scene/Camera";
+import { Node, Scene } from "@gpu/scene/Node";
 import * as THREE from "three";
 import { Color, Vector3, Vector4 } from "@math";
 import { OdysseyLight3D } from "@engine/render/three/odyssey";
@@ -341,7 +343,7 @@ export class LightManager {
    * run illumination prioritize / light fade pass / shadow selection.
    * Accepts a Camera, GameObject, or any object with a world `position`.
    */
-  update(delta = 0, target: THREE.Camera|GameObject|{ position: Vector3 }){
+  update(delta = 0, target: Camera|GameObject|{ position: Vector3 }){
     if(!target?.position) return;
 
     this.focusPosition.copy(target.position);
@@ -378,7 +380,7 @@ export class LightManager {
    * Prefer a GameObject target's room, else the controlled player's room.
    */
   private resolveCollectLightsRoom(
-    target: THREE.Camera|GameObject|{ position: Vector3 }
+    target: Camera|GameObject|{ position: Vector3 }
   ): { room?: any; areaRooms?: any[] } {
     const asModule = target as GameObject;
     if(asModule?.room){
@@ -442,7 +444,7 @@ export class LightManager {
       return true;
     }
     // Walk parents for a room gameObject (light under room model hierarchy).
-    let obj: THREE.Object3D | null = light;
+    let obj: Node | null = light;
     while(obj){
       const mo = (obj as any).userData?.gameObject;
       if(mo && roomSet.has(mo)){
@@ -525,7 +527,7 @@ export class LightManager {
    * the parent mesh — tying eligibility to `visible` dropped elevated suns
    * (and soft shadow primaries) when looking away from their room AABB.
    */
-  isPrioritizeModelVisible(model: THREE.Object3D | undefined | null): boolean {
+  isPrioritizeModelVisible(model: Node | undefined | null): boolean {
     if(!model){ return false; }
     if(model.userData?.visActive !== undefined){
       return !!model.userData.visActive;
@@ -1164,7 +1166,7 @@ export class LightManager {
         name: light.name || '',
         uuid: light.uuid,
         parentUUID: light.parentUUID || '',
-        parentName: (light.parent as THREE.Object3D | null)?.name || '',
+        parentName: (light.parent as Node | null)?.name || '',
         modelVisible: !!light.odysseyModel?.visible,
         registrationOrder: light.registrationOrder,
         worldPosition: vec3Tuple(light.worldPosition),

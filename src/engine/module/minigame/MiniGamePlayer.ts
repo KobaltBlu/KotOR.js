@@ -1,8 +1,8 @@
+import { Group, Node } from "@gpu/scene/Node";
 import { GameObject } from "@engine/module/GameObject";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { miniGamePlayerSerializer } from "@engine/module/serialization/MiniGamePlayerSerializer";
 import { GFFObject } from "@core/resource/GFFObject";
-import * as THREE from "three";
 import { MathUtils, Matrix4, Quaternion, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
@@ -68,7 +68,7 @@ export class MiniGamePlayer extends GameObject {
   track: OdysseyObject3D;
   animationManagers: OdysseyModelAnimationManager[];
   lastRoom: AreaRoom;
-  gun_hook: THREE.Object3D;
+  gun_hook: Node;
 
   gunBanks: MiniGameGunBank[] = [];
   bullets: MiniGameGunBullet[] = [];
@@ -83,7 +83,7 @@ export class MiniGamePlayer extends GameObject {
   readonly debugDrawId = DebugDraw.newId('MiniGamePlayer');
 
   modelProps: IModelListItem[] = [];
-  no_rotate: THREE.Group;
+  no_rotate: Group;
   speed_min: number;
   speed_max: number;
   /**
@@ -216,10 +216,10 @@ export class MiniGamePlayer extends GameObject {
    * OnAnimKeyEvent — bound playEvent listeners on track + models.
    * Detached in disposeFollower.
    */
-  private animPlayEventHandler = (e: { event?: string; target?: { name?: string } }) => {
+  private animPlayEventHandler: (e: { event?: string; target?: { name?: string } }) => void = (e) => {
     this.handleAnimPlayEvent(e);
   };
-  private animPlayEventTargets: Array<{ target: THREE.Object3D; handler: typeof this.animPlayEventHandler }> = [];
+  private animPlayEventTargets: Array<{ target: Node; handler: (e: { event?: string; target?: { name?: string } }) => void }> = [];
 
   constructor(template: GFFObject){
     super();
@@ -235,7 +235,7 @@ export class MiniGamePlayer extends GameObject {
 
     this.bullets = [];
 
-    this.no_rotate = new THREE.Group();
+    this.no_rotate = new Group();
 
     this.animationManagers = [];
 
@@ -285,7 +285,7 @@ export class MiniGamePlayer extends GameObject {
     return this.max_hps;
   }
 
-  setTrack(model: THREE.Object3D = new OdysseyObject3D(), ownsTrack: boolean = false, attachType: number = 0){
+  setTrack(model: OdysseyObject3D = new OdysseyObject3D(), ownsTrack: boolean = false, attachType: number = 0){
     // ForceSetTrack: destroy previous track Gob if replacing.
     if(this.track && this.track !== model){
       this.unbindAnimPlayEvent(this.track);
@@ -382,13 +382,13 @@ export class MiniGamePlayer extends GameObject {
   getTargetAimPoint(out: Vector3 = new Vector3()): Vector3 {
     const model =
       this.models?.[0] ||
-      (this.container as THREE.Object3D) ||
+      (this.container as Node) ||
       undefined;
     if(model && typeof (model as any).getWorldPosition === 'function'){
-      (model as THREE.Object3D).getWorldPosition(out);
+      (model as Node).getWorldPosition(out);
       if(this.targetOffset.lengthSq() > 0){
         const q = MiniGamePlayer._aimQuatScratch;
-        (model as THREE.Object3D).getWorldQuaternion(q);
+        (model as Node).getWorldQuaternion(q);
         MiniGamePlayer._aimOffScratch
           .copy(this.targetOffset)
           .applyQuaternion(q);
@@ -438,7 +438,7 @@ export class MiniGamePlayer extends GameObject {
     for(let i = 0; i < this.animationManagers.length; i++){
       const aManager = this.animationManagers[i];
       if(
-        aManager.currentAnimationState.loop || 
+        aManager.currentAnimationState.loop ||
         ( !aManager.currentAnimationState.loop && !aManager.currentAnimationState.elapsedCount )
       ){
         aManager.updateAnimation(aManager.currentAnimation, aManager.currentAnimationState, delta);
@@ -460,7 +460,7 @@ export class MiniGamePlayer extends GameObject {
       for(let i = this.models.length - 1; i >= 0; i--){
         const model = this.models[i];
         if(!(model instanceof OdysseyModel3D)){
-          model?.parent?.remove?.(model);
+          (model as Node | undefined)?.parent?.remove?.(model as Node);
           (model as any)?.dispose?.();
           this.models.splice(i, 1);
           continue;
@@ -557,7 +557,7 @@ export class MiniGamePlayer extends GameObject {
         break;
       }
     }
-        
+
     for(let i = 0; i < this.gunBanks.length; i++){
       this.gunBanks[i].update(delta);
     }
@@ -583,7 +583,7 @@ export class MiniGamePlayer extends GameObject {
           this.camera = camerahook.parent.parent as OdysseyModel3D;
       }
     }
-    
+
   }
 
   /**
@@ -1296,7 +1296,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * Named collision part on loaded follower Gobs (`hitbullet`).
    */
-  getHitPart(partName: string): THREE.Object3D | undefined {
+  getHitPart(partName: string): Node | undefined {
     const key = partName.toLowerCase();
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
@@ -1541,7 +1541,7 @@ export class MiniGamePlayer extends GameObject {
       }*/
 
       //END: PLACEABLE COLLISION
-      
+
       //START: ROOM COLLISION
       if(!this.collisionManager.groundFace){
         this.findWalkableFace();
@@ -1567,8 +1567,8 @@ export class MiniGamePlayer extends GameObject {
         }
       }
 
-      
-        
+
+
       if(!(plcCollision && roomCollision)){
         if(plcEdgeLines.length){
           plcEdgeLines.sort((a, b) => (a.distance > b.distance) ? -1 : 1)
@@ -1608,7 +1608,7 @@ export class MiniGamePlayer extends GameObject {
             }
           }
         }
-      
+
         //DETECT: ROOM TRANSITION
         for (const [index, edge] of this.room.collisionManager.walkmesh.edges) {
           if(edge && edge.transition >= 0){
@@ -1687,22 +1687,22 @@ export class MiniGamePlayer extends GameObject {
           let room = GameState.module.area.rooms[this.roomIds[j]];
           if(room && room.collisionManager.walkmesh && room.collisionManager.walkmesh.aabbNodes.length){
             aabbFaces.push({
-              object: room, 
+              object: room,
               faces: room.collisionManager.walkmesh.getAABBCollisionFaces(box)
             });
           }
         }
       }
-      
+
       let scratchVec3 = new Vector3(0, 0, 2);
       let playerFeetRay = this.position.clone().add(scratchVec3);
       GameState.raycaster.ray.origin.set(playerFeetRay.x,playerFeetRay.y,playerFeetRay.z);
       GameState.raycaster.ray.direction.set(0, 0,-1);
-      
+
       for(let j = 0, jl = aabbFaces.length; j < jl; j++){
         let castableFaces = aabbFaces[j];
         intersects = castableFaces.object.collisionManager.walkmesh.raycast(GameState.raycaster, castableFaces.faces) || [];
-        
+
         if(intersects.length){
           this.attachToRoom(castableFaces.object);
           return;
@@ -1872,10 +1872,10 @@ export class MiniGamePlayer extends GameObject {
     }
   }
 
-  getGunHook(bankID: number): THREE.Object3D | undefined {
+  getGunHook(bankID: number): Node | undefined {
     const points = MiniGameGunBank.findGunAttachPoints(this.container, bankID);
     if(points.length){ return points[0]; }
-    return this.container.getObjectByName('gunbank'+bankID) as THREE.Object3D;
+    return this.container.getObjectByName('gunbank'+bankID) as Node;
   }
 
   /**
@@ -1927,7 +1927,7 @@ export class MiniGamePlayer extends GameObject {
     }
   }
 
-  bindAnimPlayEvent(target: THREE.Object3D | undefined | null){
+  bindAnimPlayEvent(target: Node | undefined | null){
     if(!target || typeof (target as any).addEventListener !== 'function'){ return; }
     // Avoid double-bind on the same object.
     for(let i = 0; i < this.animPlayEventTargets.length; i++){
@@ -1937,7 +1937,7 @@ export class MiniGamePlayer extends GameObject {
     this.animPlayEventTargets.push({ target, handler: this.animPlayEventHandler });
   }
 
-  unbindAnimPlayEvent(target: THREE.Object3D | undefined | null){
+  unbindAnimPlayEvent(target: Node | undefined | null){
     if(!target){ return; }
     for(let i = this.animPlayEventTargets.length - 1; i >= 0; i--){
       const entry = this.animPlayEventTargets[i];

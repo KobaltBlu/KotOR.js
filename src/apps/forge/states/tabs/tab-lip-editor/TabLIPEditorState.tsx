@@ -1,3 +1,4 @@
+import { asThree } from "@apps/forge/helpers/sceneBridge";
 import React from "react";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs/TabState";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
@@ -25,7 +26,7 @@ export const LIP_EDITOR_DEFAULT_HEAD = 'p_bastilah';
 const DEFAULT_HEAD = LIP_EDITOR_DEFAULT_HEAD;
 
 export type TabLIPEditorStateEventListenerTypes =
-TabStateEventListenerTypes & 
+TabStateEventListenerTypes &
   ''|'onLIPLoaded'|'onPlay'|'onPause'|'onStop'|'onAudioLoad'|'onHeadChange'|
   'onHeadLoad'|'onKeyFrameSelect'|'onKeyFrameTrackZoomIn'|'onKeyFrameTrackZoomOut'|
   'onAnimate'|'onKeyFramesChange'|'onDurationChange'|'onPhonemesGenerated'|
@@ -70,7 +71,7 @@ export class TabLIPEditorState extends TabState {
   preview_gain: number = 0.5;
   audio_buffer: AudioBuffer|undefined;
   playbackRate: number = 1;
-  
+
   utilitiesTabManager: EditorTabManager = new EditorTabManager();
   lipOptionsTab: TabLIPEditorOptionsState;
 
@@ -130,7 +131,7 @@ export class TabLIPEditorState extends TabState {
     if(this.file){
       this.tabName = this.file.getFilename();
     }
-    
+
     //Audio
     this.gainNode = KotOR.AudioEngine.GetAudioEngine().audioCtx.createGain();
     this.gainNode.gain.value = this.preview_gain;
@@ -146,7 +147,7 @@ export class TabLIPEditorState extends TabState {
       resolvePersistedLipHead(forgeLipSettings.get().head, localHead, DEFAULT_HEAD),
     );
     forgeLipSettings.set({ head: this.current_head });
-    
+
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.scene.add(this.head_hook);
     this.ui3DRenderer.addEventListener('onBeforeRender', this.animate.bind(this));
@@ -336,10 +337,9 @@ export class TabLIPEditorState extends TabState {
           }
 
           this.head = model;
-          this.head_hook.add(this.head);
+          this.head_hook.add(asThree(this.head));
           this.box3.setFromObject(this.head);
 
-          this.head.animations.sort((a: any, b: any) => (a.name.toLowerCase() > b.name.toLowerCase()) ? 1 : ((b.name.toLowerCase() > a.name.toLowerCase()) ? -1 : 0))
           this.head.playAnimation('tlknorm', true);
 
           this.head.userData.gameObject = {
@@ -631,7 +631,7 @@ export class TabLIPEditorState extends TabState {
 
     this.resetAudio();
     this.source = KotOR.AudioEngine.GetAudioEngine().audioCtx.createBufferSource();
-    
+
     try{
       this.source.buffer = this.audio_buffer;
       this.source.connect(this.gainNode);
@@ -645,7 +645,7 @@ export class TabLIPEditorState extends TabState {
         this.source.start(0, 0, duration);
       }
     }catch(e){}
-    
+
     this.poseFrame = true;
     this.playing = true;
     this.scrubDuration = duration;

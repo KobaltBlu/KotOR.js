@@ -1,4 +1,5 @@
-import * as THREE from "three";
+import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
+import { Node, Scene } from "@gpu/scene/Node";
 import type { GuiSprite } from "@engine/gui/GuiDrawState";
 
 import { Box3, Raycaster, Vector3 } from "@math";
@@ -117,11 +118,11 @@ export class CursorManager {
 	static arrow: GuiNode;
 
 	/** Three.js node for the currently selected object (reticle anchor) */
-	static selected: THREE.Object3D;
+	static selected: Node;
 	/** Game module object currently selected */
 	static selectedObject: GameObject;
 	/** Three.js node for the currently hovered object (reticle anchor) */
-	static hovered: THREE.Object3D;
+	static hovered: Node;
 	/** Game module object currently hovered */
 	static hoveredObject: GameObject;
 
@@ -718,7 +719,7 @@ export class CursorManager {
 	 */
 	static projectReticleToScreen(
 		object: GameObject,
-		camera: THREE.Camera,
+		camera: Camera,
 		out: { x: number; y: number },
 	): boolean {
 		const node = object.getReticleNode?.();
@@ -763,7 +764,7 @@ export class CursorManager {
 
 		const farCache = CursorManager.raycaster.far;
 		CursorManager.raycaster.far = Math.max(
-			(camera as THREE.PerspectiveCamera).isPerspectiveCamera ? (camera as THREE.PerspectiveCamera).far : 1000,
+			(camera as PerspectiveCamera).isPerspectiveCamera ? (camera as PerspectiveCamera).far : 1000,
 			GameState.maxSelectableDistance,
 		);
 		CursorManager.raycaster.setFromCamera(Mouse.position, camera);

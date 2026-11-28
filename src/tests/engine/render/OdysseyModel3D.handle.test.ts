@@ -5,7 +5,6 @@
  * and bounds through it instead of walking the scene graph.
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
 import { Box3, Matrix4, Quaternion, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({ GameState: {} }));
@@ -39,7 +38,14 @@ function makeModel(){
   model.add(named);
   model.nodes.set('gun_barrel', named);
 
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2));
+  // A 2×2×2 mesh node: bounds come from its geometry's box.
+  const mesh = Object.assign(new OdysseyObject3D(), {
+    geometry: {
+      boundingBox: { min: new Vector3(-1, -1, -1), max: new Vector3(1, 1, 1) },
+      computeBoundingBox(){},
+      getAttribute(): undefined { return undefined; },
+    },
+  });
   mesh.position.set(0, 0, 5);
   model.add(mesh);
   return { model, hand, named };
@@ -59,7 +65,7 @@ describe("OdysseyModel3D model handle", () => {
     const { model, hand } = makeModel();
     const pos = new Vector3();
     expect(model.getNodeWorldPosition('rhand', pos)).toBe(true);
-    const expected = hand.getWorldPosition(new THREE.Vector3());
+    const expected = hand.getWorldPosition(new Vector3());
     expect(pos.distanceTo(new Vector3(expected.x, expected.y, expected.z))).toBeLessThan(1e-9);
     // 90° yaw maps local (1,0,2) to world (10, 1, 2).
     expect(pos.x).toBeCloseTo(10, 9);
@@ -69,7 +75,7 @@ describe("OdysseyModel3D model handle", () => {
     const q = new Quaternion();
     const p2 = new Vector3();
     expect(model.getNodeWorldPose('rhand', p2, q)).toBe(true);
-    const eq = hand.getWorldQuaternion(new THREE.Quaternion());
+    const eq = hand.getWorldQuaternion(new Quaternion());
     expect(Math.abs(q.x * eq.x + q.y * eq.y + q.z * eq.z + q.w * eq.w)).toBeCloseTo(1, 9);
 
     const m = new Matrix4();
@@ -81,12 +87,13 @@ describe("OdysseyModel3D model handle", () => {
     expect(untouched.toArray()).toEqual([7, 7, 7]);
   });
 
-  it("computeWorldBounds matches the scene-graph bounds", () => {
+  it("computeWorldBounds covers the mesh nodes' boxes in world space", () => {
     const { model } = makeModel();
     const box = model.computeWorldBounds(new Box3());
-    const expected = new THREE.Box3().setFromObject(model);
-    expect(box.min.toArray()).toEqual(expected.min.toArray());
-    expect(box.max.toArray()).toEqual(expected.max.toArray());
+    // The box at local z 5 under a 90° yaw and a (10,0,0) offset.
+    const expected = [[9, -1, 4], [11, 1, 6]];
+    box.min.toArray().forEach((v, i) => expect(v).toBeCloseTo(expected[0][i], 9));
+    box.max.toArray().forEach((v, i) => expect(v).toBeCloseTo(expected[1][i], 9));
   });
 });
 

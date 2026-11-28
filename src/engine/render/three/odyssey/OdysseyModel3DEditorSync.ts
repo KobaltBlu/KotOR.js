@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { type OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { type OdysseyModelChangeEvent } from "@engine/odyssey/OdysseyModel";
@@ -163,7 +162,7 @@ export class OdysseyModel3DEditorSync {
         type: 'odysseyInstanceReplaced',
         previous: model,
         next: rebuilt,
-      } as THREE.Event);
+      });
       model.dispose();
     }).catch((e) => {
       console.error("OdysseyModel3D.rebuildFromSourceModel", e);

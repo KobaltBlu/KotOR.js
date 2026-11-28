@@ -1,3 +1,4 @@
+import { asThree } from "@apps/forge/helpers/sceneBridge";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 
@@ -290,7 +291,7 @@ export class ForgePlaceable extends ForgeGameObject {
     this.blueprint.RootNode.type = -1;
     const root = this.blueprint.RootNode;
     if(!root) return this.blueprint;
-    
+
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'AnimationState', this.animationState || 0) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.DWORD, 'Appearance', this.appearance) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'AutoRemoveKey', this.autoRemoveKey ? 1 : 0) );
@@ -394,14 +395,14 @@ export class ForgePlaceable extends ForgeGameObject {
 
     if(!this.templateResRef){
       this.model = new KotOR.OdysseyModel3D();
-      this.container.add(this.model);
+      this.container.add(asThree(this.model));
       return this.model;
     }
 
     const modelName = this.stringCleaner(this.kPlaceableAppearance?.modelname);
     if(!modelName){
       this.model = new KotOR.OdysseyModel3D();
-      this.container.add(this.model);
+      this.container.add(asThree(this.model));
       return this.model;
     }
 
@@ -414,11 +415,11 @@ export class ForgePlaceable extends ForgeGameObject {
         editorMode: true
       });
       this.model = model;
-      this.container.add(this.model);
+      this.container.add(asThree(this.model));
       return this.model;
     }catch(e){
       this.model = new KotOR.OdysseyModel3D();
-      this.container.add(this.model);
+      this.container.add(asThree(this.model));
       return this.model;
     }
   }

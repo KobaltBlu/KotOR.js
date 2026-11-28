@@ -1,11 +1,11 @@
 import type { IOdysseyModelLoaderOptions } from "@engine/interface/odyssey/IOdysseyModelLoaderOptions";
 import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
-import type { Object3D } from "three";
+import type { Node } from "@gpu/scene/Node";
 
 /**
  * Mutable parse-time flags (not part of {@link IOdysseyModelLoaderOptions}) so loader options
- * stay immutable during MDL → THREE conversion.
+ * stay immutable during MDL → scene node conversion.
  */
 export interface NodeParseFlags {
   /** True once a node matches `modelName + 'a'` (animation dummy root for merged room models). */
@@ -19,13 +19,13 @@ export interface NodeParseFlags {
 export interface OdysseyModel3DParseBuilders {
   NodeMeshBuilder: (
     odysseyModel: OdysseyModel3D,
-    parentNode: Object3D,
+    parentNode: Node,
     odysseyNode: any,
     options: IOdysseyModelLoaderOptions,
   ) => void;
   NodeLightBuilder: (
     odysseyModel: OdysseyModel3D,
-    parentNode: Object3D,
+    parentNode: Node,
     odysseyNode: any,
     options: IOdysseyModelLoaderOptions,
   ) => any;

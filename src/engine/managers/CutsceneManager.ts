@@ -1,3 +1,4 @@
+import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -17,7 +18,6 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { CutsceneMode } from "@core/enums/dialog/CutsceneMode";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { pushDialogSnapshotToDebugger } from "@engine/debug/inspect/dialogSnapshot";
-import * as THREE from "three";
 import { Quaternion, Vector3 } from "@math";
 import { CameraMode } from "@core/enums/dialog/CameraMode";
 import { ICameraState } from "@engine/interface/dialog/ICameraState";
@@ -690,7 +690,7 @@ export class CutsceneManager {
     this.lastSpokenString = '';
     this.lastDialogEntry = undefined;
     this.ended = false;
-    
+
     if (!dialog) {
       dialog = this.owner.getConversation();
     }
@@ -719,7 +719,7 @@ export class CutsceneManager {
     this.dialog = dialog;
     this.dialog.owner = this.owner;
     this.dialog.listener = this.listener;
-    
+
     //todo trigger updateTextPosition
     this.isListening = true;
     if(this.dialog.getConversationType() == DLGConversationType.COMPUTER){
@@ -734,7 +734,7 @@ export class CutsceneManager {
       this.endConversation();
       return;
     }
-    
+
     //bark entry — no AmbientTrack load (async race with immediate endConversation).
     const isBarkDialog = this.startingEntry.isBarkDialog();
     if (isBarkDialog) {
@@ -752,9 +752,9 @@ export class CutsceneManager {
     // Stop party locomotion before DIALOG mode. Cam-relative axes/velocity stay
     // sticky after key-map switch, and module still ticks during dialog.
     this.stopPartyLocomotionForDialog();
-    
+
     EngineModeController.SetEngineMode(EngineMode.DIALOG);
-    
+
     //normal dialog entry
     this.cutsceneMode = (this.dialog.isAnimatedCutscene) ? CutsceneMode.ANIMATED : CutsceneMode.DIALOG;
 
@@ -1418,7 +1418,7 @@ export class CutsceneManager {
             actor.dialogPlayAnimation(anim);
           } else {
             console.error('Anim', participant.animation);
-          }  
+          }
         }
       }
     }
@@ -1953,7 +1953,7 @@ export class CutsceneManager {
     this.bindCameraParticipantsFromActiveNode();
   }
 
-  static getCameraById(id: number): THREE.PerspectiveCamera | undefined {
+  static getCameraById(id: number): PerspectiveCamera | undefined {
     for(let i = 0; i < GameState.staticCameras.length; i++){
       if(GameState.staticCameras[i].userData.ingameID == id)
         return GameState.staticCameras[i];
@@ -2004,7 +2004,7 @@ export class CutsceneManager {
    * Copy a AreaCamera PerspectiveCamera pose onto camera_dialog.
    * Mirrors SetShot(6, pos, quat, fov).
    */
-  static applyPlaceableShotToDialogCamera(src: THREE.PerspectiveCamera) {
+  static applyPlaceableShotToDialogCamera(src: PerspectiveCamera) {
     const dialog = GameState.camera_dialog;
     dialog.position.copy(src.position);
     dialog.quaternion.copy(src.quaternion);
@@ -2420,7 +2420,7 @@ export class CutsceneManager {
       (typeof fov === 'number' && fov > 0) ? fov : DIALOG_CAMERA_FOV;
     GameState.camera_dialog.position.copy(this.#tmpDialogCamPos);
     // Control: YawPitchRoll from GetCameraParameters quat
-    // (not THREE.lookAt, which can introduce non-Aurora roll).
+    // (not Node.lookAt, which can introduce non-Aurora roll).
     this.applyDialogCameraLookAt(this.#tmpDialogCamPos, this.#tmpDialogCamLook);
     GameState.camera_dialog.updateProjectionMatrix();
     return !collided;
@@ -2428,7 +2428,7 @@ export class CutsceneManager {
 
   /**
    * Orient camera_dialog toward a look point using Aurora yaw/pitch (roll 0)
-   * with the placeable-camera +90° bridge so THREE −Z equals the look direction.
+   * with the placeable-camera +90° bridge so the camera −Z equals the look direction.
    */
   static applyDialogCameraLookAt(pos: Vector3, look: Vector3) {
     this.#tmpCamDir.set(look.x - pos.x, look.y - pos.y, look.z - pos.z);
@@ -2591,7 +2591,7 @@ export class CutsceneManager {
     this.#tmpMPVec3.x = pointA.x + (pointB.x - pointA.x) * percentage;
     this.#tmpMPVec3.y = pointA.y + (pointB.y - pointA.y) * percentage;
     this.#tmpMPVec3.z = pointA.z + (pointB.z - pointA.z) * percentage;
-    
+
     return this.#tmpMPVec3;
   }
 
@@ -2680,17 +2680,17 @@ export class CutsceneManager {
 
     const area = GameState.module.area;
     const raycaster = GameState.raycaster;
-    
+
     // Calculate direction from target to camera
     const direction = cameraPosition.clone().sub(targetPosition).normalize();
-    
+
     // Set up raycaster for collision detection
     raycaster.set(targetPosition, direction);
     raycaster.far = maxDistance;
-    
+
     // Collect walkmesh faces for collision testing
     const aabbFaces: any[] = [];
-    
+
     // Add room walkmesh faces
     if (speaker.room?.collisionManager?.walkmesh?.aabbNodes?.length) {
       aabbFaces.push({
@@ -2707,7 +2707,7 @@ export class CutsceneManager {
         });
       }
     }
-    
+
     // Add door walkmesh faces (closed doors only)
     for (let j = 0, jl = area.doors.length; j < jl; j++) {
       const door = area.doors[j];
@@ -2718,14 +2718,14 @@ export class CutsceneManager {
         });
       }
     }
-    
+
     // Test for collisions and adjust distance (similar to FollowerCamera logic)
     let adjustedDistance = maxDistance;
-    
+
     for (let k = 0, kl = aabbFaces.length; k < kl; k++) {
       const castableFaces = aabbFaces[k];
       const intersects = castableFaces.object.collisionManager.walkmesh.raycast(raycaster, castableFaces.faces) || [];
-      
+
       if (intersects.length > 0) {
         for (let i = 0; i < intersects.length; i++) {
           const intersect = intersects[i];
@@ -2736,7 +2736,7 @@ export class CutsceneManager {
         }
       }
     }
-    
+
     return adjustedDistance;
   }
 

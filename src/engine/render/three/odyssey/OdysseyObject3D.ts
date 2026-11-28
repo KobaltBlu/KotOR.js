@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Node } from "@gpu/scene/Node";
 import { Box3, Matrix4, Quaternion, Vector3 } from "@math";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
@@ -7,14 +7,14 @@ import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D
 
 /**
  * OdysseyObject3D class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file OdysseyObject3D.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
-export class OdysseyObject3D extends THREE.Object3D {
+export class OdysseyObject3D extends Node {
   odysseyModel: OdysseyModel3D;
   odysseyModelNode: OdysseyModelNode;
   sourceNodeUUID: string;
@@ -34,13 +34,11 @@ export class OdysseyObject3D extends THREE.Object3D {
     position: Vector3,
     quaternion: Quaternion,
   };
-  
+
   head: any;
   lipping: boolean = false;
-  
-  light: OdysseyLight3D;
-  mesh: THREE.Mesh | THREE.SkinnedMesh;
 
+  light: OdysseyLight3D;
   constructor( node: OdysseyModelNode = undefined ){
     super();
     this.odysseyModelNode = node;
@@ -53,7 +51,7 @@ export class OdysseyObject3D extends THREE.Object3D {
       quaternion: new Quaternion,
     };
   }
-  
+
   getControllerByType(type = -1){
     return this.controllers.get(type);
   }
@@ -62,9 +60,7 @@ export class OdysseyObject3D extends THREE.Object3D {
     throw new Error("Method not implemented.");
   }
 
-  dispose() {
-    super.dispose();
-  }
+  dispose() {}
 
   update(delta: number) {
     throw new Error("Method not implemented.");
@@ -78,21 +74,21 @@ export class OdysseyObject3D extends THREE.Object3D {
 
     if(this.name == ignoreName)
       return;
-  
+
     if(typeof callback == 'function')
       callback( this );
-  
+
     var children = this.children;
-  
+
     for ( var i = 0, l = children.length; i < l; i ++ ) {
       if(typeof (children[ i ] as any).traverseIgnore === 'function'){
         (children[ i ] as any).traverseIgnore( ignoreName, callback );
       }
     }
-  
+
   }
 
-  static getUUIDs(object: THREE.Object3D): string[] {
+  static getUUIDs(object: Node): string[] {
     const uuids: string[] = [];
 
     if(!object){ return uuids; }
@@ -105,5 +101,5 @@ export class OdysseyObject3D extends THREE.Object3D {
 
     return uuids;
   }
-  
+
 }

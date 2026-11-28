@@ -1,8 +1,10 @@
+import { Camera, OrthographicCamera, PerspectiveCamera } from "@gpu/scene/Camera";
+import { Group, Scene } from "@gpu/scene/Node";
 import * as THREE from "three";
 import { Frustum, Matrix4, Vector3 } from "@math";
 import Stats from 'three/examples/jsm/libs/stats.module';
 import { Area } from "@engine/module/Area";
-import { ThreeAreaPresentation } from "@engine/render/three/AreaPresentation";
+import { AreaPresentation } from "@engine/render/AreaPresentation";
 
 import { GameState } from "@engine/runtime/GameState";
 import { GPUContext } from "@gpu";
@@ -28,8 +30,8 @@ import { TextureType } from "@core/enums/loaders/TextureType";
 import { GameEngineType } from "@core/enums/engine";
 import { GuiGroup, GuiScene } from "@engine/gui/GuiNode";
 
-const namedGroup = (name: string = 'na'): THREE.Group => {
-  const group = new THREE.Group();
+const namedGroup = (name: string = 'na'): Group => {
+  const group = new Group();
   group.name = name;
   // Groups are never translated; freeze so scene.updateMatrixWorld does not
   // force-recompute every child when the group root recomposes each frame.
@@ -82,7 +84,7 @@ export class GameRuntimeBootstrap {
 
   /** Call init on world managers after the scene graph exists. */
   static initWorldManagers(): void {
-    Area.presentation = new ThreeAreaPresentation();
+    Area.presentation = new AreaPresentation();
     GameState.lightManager.init(GameState);
     GameState.windManager.init(GameState);
     GameState.grassManager?.init(GameState);
@@ -97,8 +99,8 @@ export class GameRuntimeBootstrap {
 
     GameState.scene_cursor_holder.add( GameState.CursorManager.cursor );
     // World sprites: drawn by the GUI pass from their world transform.
-    GameState.scene.add( GameState.CursorManager.reticle as unknown as THREE.Object3D );
-    GameState.scene.add( GameState.CursorManager.reticle2 as unknown as THREE.Object3D );
+    GameState.scene.add( GameState.CursorManager.reticle );
+    GameState.scene.add( GameState.CursorManager.reticle2 );
     GameState.scene_gui.add( GameState.CursorManager.arrow );
     console.log('CursorManager: Complete');
   }
@@ -182,7 +184,7 @@ export class GameRuntimeBootstrap {
      * Initialize the scene graph
      */
 
-    GameState.scene = new THREE.Scene();
+    GameState.scene = new Scene();
     GameState.scene_gui = new GuiScene();
     // Scene roots never move; freezing avoids a force-flagged walk of every
     // object when Object3D.updateMatrix unconditionally dirties matrixWorld.
@@ -198,10 +200,10 @@ export class GameRuntimeBootstrap {
     GameState.frustumMat4 = new Matrix4();
     GameState.camera = FollowerCamera.camera;
 
-    GameState.camera_dialog = new THREE.PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.01, 15000 );
+    GameState.camera_dialog = new PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.01, 15000 );
     GameState.camera_dialog.up = new Vector3( 0, 0, 1 );
     // Animated clip defaults match SetAnimatedCamera (0.1, 10000)
-    GameState.camera_animated = new THREE.PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.1, 10000 );
+    GameState.camera_animated = new PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.1, 10000 );
     // Match dialog / follower cameras — Aurora world is Z-up.
     GameState.camera_animated.up = new Vector3( 0, 0, 1 );
     GameState.camera.up = new Vector3( 0, 0, 1 );
@@ -212,7 +214,7 @@ export class GameRuntimeBootstrap {
       GameState.ResolutionManager.getViewportWidth(),
       GameState.ResolutionManager.getViewportHeight(),
     );
-    GameState.camera_gui = new THREE.OrthographicCamera(
+    GameState.camera_gui = new OrthographicCamera(
       guiFrustum.left,
       guiFrustum.right,
       guiFrustum.top,

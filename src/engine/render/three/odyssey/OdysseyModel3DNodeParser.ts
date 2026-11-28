@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Node } from "@gpu/scene/Node";
 import { Matrix4 } from "@math";
 import { MDLLoader } from "@engine/loaders";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
@@ -77,7 +77,7 @@ function attachLightIfNeeded(
  */
 function attachReferenceIfNeeded(
   odysseyModel: OdysseyModel3D,
-  parentNode: THREE.Object3D,
+  parentNode: Node,
   node: OdysseyObject3D,
   odysseyNode: OdysseyModelNode,
   parseContext: NodeParseContext,
@@ -119,7 +119,7 @@ function attachReferenceIfNeeded(
  */
 export function parseOdysseyNode(
   odysseyModel: OdysseyModel3D,
-  parentNode: THREE.Object3D,
+  parentNode: Node,
   odysseyNode: OdysseyModelNode,
   parseContext: NodeParseContext,
 ): OdysseyObject3D {

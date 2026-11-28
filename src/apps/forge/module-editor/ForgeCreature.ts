@@ -1,3 +1,4 @@
+import { asThree } from "@apps/forge/helpers/sceneBridge";
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
@@ -65,7 +66,7 @@ export class ForgeCreature extends ForgeGameObject {
   //GIT Instance Properties
   templateResRef: string = '';
   templateResType: typeof KotOR.ResourceTypes = KotOR.ResourceTypes.utc;
-  
+
   //Blueprint Properties
   appearanceType: number = 0;
   bodyBag: number = 0;
@@ -406,7 +407,7 @@ export class ForgeCreature extends ForgeGameObject {
       await this.loadHead();
     }catch(e){
       console.error(e);
-    } 
+    }
     this.modelLoading = false;
   }
 
@@ -420,7 +421,7 @@ export class ForgeCreature extends ForgeGameObject {
     const appearance = this.creatureAppearance;
     if(!appearance?.getBodyModelInfo){
       this.model = new KotOR.OdysseyModel3D();
-      this.container.add(this.model);
+      this.container.add(asThree(this.model));
       return this.model;
     }
     let bodyVariation: string = this.templateSlots.armorItem?.bodyVariation || '';
@@ -451,7 +452,7 @@ export class ForgeCreature extends ForgeGameObject {
     }catch(e){
       this.model = new KotOR.OdysseyModel3D();
     }
-    this.container.add(this.model);
+    this.container.add(asThree(this.model));
 
     // this.updateCameraFocus;
 
@@ -505,7 +506,7 @@ export class ForgeCreature extends ForgeGameObject {
     if(!this.blueprint) return;
     const root = this.blueprint.RootNode;
     if(!root) return;
-    
+
     if(root.hasField('Appearance_Type')){
       this.appearanceType = root.getFieldByLabel('Appearance_Type').getValue() || 0;
     }
@@ -813,7 +814,7 @@ export class ForgeCreature extends ForgeGameObject {
     this.blueprint.RootNode.type = -1;
     const root = this.blueprint.RootNode;
     if(!root) return this.blueprint;
-    
+
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Appearance_Type', this.appearanceType) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'BodyBag', this.bodyBag) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'BodyVariation', this.bodyVariation) );

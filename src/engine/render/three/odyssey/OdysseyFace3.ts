@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { Box3, Color, Triangle, Vector3 } from "@math";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import type { SurfaceMaterial } from "@engine/movement/SurfaceMaterial";
@@ -6,9 +5,9 @@ import { IAdjacentWalkableFaces } from "@engine/interface/odyssey/IAdjacentWalka
 
 /**
  * OdysseyFace3 class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file OdysseyFace3.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -33,7 +32,7 @@ export class OdysseyFace3 {
 		b: undefined,
 		c: undefined,
 	};
-	
+
   distance: number;
 
 	/**
@@ -53,19 +52,19 @@ export class OdysseyFace3 {
 
 	/**
 	 * Face normal.
-	 * @default new THREE.Vector3
+	 * @default new Vector3
 	 */
 	normal: Vector3 = new Vector3();
 
 	/**
 	 * Array of 3 vertex normals.
-	 * @default 
+	 * @default
 	 */
 	vertexNormals: Vector3[];
 
 	/**
 	 * Face centroid
-	 * @default 
+	 * @default
 	 */
 	centroid: Vector3 = new Vector3();
 
@@ -77,7 +76,7 @@ export class OdysseyFace3 {
 
 	/**
 	 * Array of 3 vertex colors.
-	 * @default 
+	 * @default
 	 */
 	vertexColors: Color[];
 
@@ -177,9 +176,9 @@ export class OdysseyFace3 {
 	#tmpPointToEnd = new Vector3();
 
 	pointIsOnEdge(point: Vector3, side: 'a'|'b'|'c') {
-		const edgeStart = side == 'a' ? this.walkmesh.vertices[this.a] : 
+		const edgeStart = side == 'a' ? this.walkmesh.vertices[this.a] :
 			side == 'b' ? this.walkmesh.vertices[this.b] : this.walkmesh.vertices[this.c];
-		const edgeEnd = side == 'a' ? this.walkmesh.vertices[this.b] : 
+		const edgeEnd = side == 'a' ? this.walkmesh.vertices[this.b] :
 			side == 'b' ? this.walkmesh.vertices[this.c] : this.walkmesh.vertices[this.a];
 
     this.#tmpEdge.set(0, 0, 0).subVectors(edgeEnd, edgeStart);

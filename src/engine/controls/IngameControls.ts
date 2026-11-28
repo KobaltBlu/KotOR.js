@@ -1,4 +1,5 @@
-import * as THREE from "three";
+import { Camera } from "@gpu/scene/Camera";
+import { Scene } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import type { GUIControl, GUIListBox, GUIScrollBar, GameMenu } from "@engine/gui";
@@ -120,9 +121,9 @@ const MG_MOUSE_POLL_SCALE = 20;
 
 /**
  * IngameControls class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file IngameControls.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -184,7 +185,7 @@ export class IngameControls {
   Mouse: Mouse = Mouse;
   KeyMapper: KeyMapper = KeyMapper;
 
-  camera: THREE.Camera;
+  camera: Camera;
   element: HTMLElement;
 
   //controllers
@@ -222,7 +223,7 @@ export class IngameControls {
 
   plMoveEvent: (e: any) => void;
 
-  constructor(camera: THREE.Camera, element: HTMLElement){
+  constructor(camera: Camera, element: HTMLElement){
 
     this.camera = camera;
     this.element = element;
@@ -552,7 +553,7 @@ export class IngameControls {
         break;
 
       const control = uiControls[i];
-      if(!(control.widget.parent instanceof THREE.Scene) && control.widget.visible){
+      if(!(control.widget.parent instanceof Scene) && control.widget.visible){
         if(GameState.debug.CONTROLS)
           console.log('uiControls', control)
         try{
@@ -576,7 +577,7 @@ export class IngameControls {
   forwardDragToDownItem(){
     if(Mouse.downItem && Mouse.leftDown && !(Mouse.cameraHoldActive && !Mouse.isMouseLookEnabled())){
       if(BitWise.InstanceOf(Mouse.downItem?.objectType, GUIControlTypeMask.GUIControl)){
-        if(!(Mouse.downItem.widget.parent instanceof THREE.Scene)){
+        if(!(Mouse.downItem.widget.parent instanceof Scene)){
           Mouse.downItem.processEventListener('mouseMove', [])
         }
       }
@@ -612,7 +613,7 @@ export class IngameControls {
 
     //Try to fire mouse up regardless if mouse is still inside object
     if(BitWise.InstanceOf(Mouse.downItem?.objectType, GUIControlTypeMask.GUIControl)){
-      if(!(Mouse.downItem.widget.parent instanceof THREE.Scene)){
+      if(!(Mouse.downItem.widget.parent instanceof Scene)){
         try{
           Mouse.downItem.processEventListener('mouseUp', [customEvent]);
           Mouse.leftClick = false;
@@ -628,7 +629,7 @@ export class IngameControls {
     if(
       BitWise.InstanceOf(Mouse.clickItem?.objectType, GUIControlTypeMask.GUIControl) &&
       Mouse.clickItem.widget?.visible &&
-      !(Mouse.clickItem.widget.parent instanceof THREE.Scene)
+      !(Mouse.clickItem.widget.parent instanceof Scene)
     ){
       clickCaptured = true;
       try{
@@ -1362,40 +1363,40 @@ export class IngameControls {
       if(GameState.Mode != EngineMode.INGAME) return;
       GameState.MenuManager.MenuInventory.open();
     });
-    
+
     KeyMapper.Actions[KeyMapAction.Character].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       GameState.MenuManager.MenuCharacter.open();
     });
-    
+
     KeyMapper.Actions[KeyMapAction.SkillsAndFeats].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       GameState.MenuManager.MenuAbilities.open();
     });
-    
-    
+
+
     KeyMapper.Actions[KeyMapAction.Messages].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       GameState.MenuManager.MenuMessages.open();
     });
-    
-    
+
+
     KeyMapper.Actions[KeyMapAction.Quests].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       GameState.MenuManager.MenuJournal.open();
     });
-    
-    
+
+
     KeyMapper.Actions[KeyMapAction.Map].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       GameState.MenuManager.MenuMap.open();
     });
-    
+
     KeyMapper.Actions[KeyMapAction.Options].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
@@ -1594,7 +1595,7 @@ export class IngameControls {
     for(let i = 0, len = GameState.MenuManager.activeModals.length; i < len; i++){
       const activeMenu = GameState.MenuManager.activeModals[i];
       if(!activeMenu.isVisible()) continue;
-      
+
       elements = elements.concat(activeMenu.getActiveControls());
     }
 
@@ -1654,8 +1655,8 @@ export class IngameControls {
     if(GameState.State == EngineState.RUNNING){
 
       if(
-        (GameState.Mode == EngineMode.INGAME) && 
-        currentMenu != GameState.MenuManager.InGameConfirm && 
+        (GameState.Mode == EngineMode.INGAME) &&
+        currentMenu != GameState.MenuManager.InGameConfirm &&
         currentMenu != GameState.MenuManager.MenuContainer &&
         // A modal that takes pad input (container, confirm box) owns the stick.
         (!padMenu || padMenu === currentMenu)
@@ -1698,7 +1699,7 @@ export class IngameControls {
         }
       }
     }
-    
+
     this.touch?.update(delta);
 
     KeyMapper.ProcessMappings(GameState.Mode, delta);

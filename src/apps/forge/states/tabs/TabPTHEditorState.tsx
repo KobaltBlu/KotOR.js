@@ -1,3 +1,4 @@
+import { asThree } from "@apps/forge/helpers/sceneBridge";
 import React from "react";
 import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -50,7 +51,7 @@ export class TabPTHEditorState extends TabState {
 
   selectedPointA: KotOR.PathPoint;
   selectedPointB: KotOR.PathPoint;
-  
+
   // Ghost preview for point placement
   ghostPreviewMesh: THREE.Mesh;
   previewPosition: Vector3 = new Vector3();
@@ -58,7 +59,7 @@ export class TabPTHEditorState extends TabState {
 
   constructor(options: BaseTabStateOptions = {}){
     super(options);
-    
+
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.windowPower = forgeViewportSettings.get().windPower;
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
@@ -96,7 +97,7 @@ export class TabPTHEditorState extends TabState {
 
     // Create ghost preview mesh
     const ghostGeometry = new THREE.SphereGeometry(0.5, 16, 16);
-    const ghostMaterial = new THREE.MeshBasicMaterial({ 
+    const ghostMaterial = new THREE.MeshBasicMaterial({
       color: 0x00ff00,
       wireframe: false,
       transparent: true,
@@ -147,7 +148,7 @@ export class TabPTHEditorState extends TabState {
       if(!file && this.file instanceof EditorFile){
         file = this.file;
       }
-  
+
       if(file instanceof EditorFile){
         if(this.file != file) {
           this.disposeLayout();
@@ -183,20 +184,20 @@ export class TabPTHEditorState extends TabState {
     } else {
       this.ghostPreviewMesh.visible = false;
     }
-    
+
     // Clear selection when switching modes
     if(mode !== TabPTHEditorControlMode.ADD_CONNECTION){
       this.selectedPointA = undefined as any;
       this.selectedPointB = undefined as any;
     }
-    
+
     // Detach transform controls when not in SELECT mode
     if(mode !== TabPTHEditorControlMode.SELECT){
       this.ui3DRenderer.transformControls.detach();
       this.selectedPointIndex = -1;
     }
-    
-    this.processEventListener('onControlModeChange', [mode]); 
+
+    this.processEventListener('onControlModeChange', [mode]);
   }
 
   notifyPathChanged(): void {
@@ -238,7 +239,7 @@ export class TabPTHEditorState extends TabState {
       for(let i = 0, len = this.points.length; i < len; i++){
         const point = this.points[i];
         if(!point.num_connections) continue;
-        
+
         let connIdx = point.first_connection;
         for(let j = 0; j < point.num_connections; j++){
           const pointIdx = pathConnections[connIdx + j].getFieldByLabel('Destination').getValue();
@@ -284,7 +285,7 @@ export class TabPTHEditorState extends TabState {
       this.handleConnection(intersect);
     }
   }
-  
+
   private handlePointPlacement(_intersect: Intersection | undefined): void {
     const walkableIntersect = this.findWalkableFaceIntersection();
     if(walkableIntersect && walkableIntersect.point){
@@ -308,16 +309,16 @@ export class TabPTHEditorState extends TabState {
     }
     return null;
   }
-  
+
   private handleConnection(intersect: Intersection | undefined): void {
     if(!intersect){
       return;
     }
-    
+
     const pointIndex = pthPointIndexOf(intersect);
     if(pointIndex !== undefined && pointIndex >= 0 && pointIndex < this.points.length){
       const clickedPoint = this.points[pointIndex];
-      
+
       if(!this.selectedPointA){
         // First point selected
         this.selectedPointA = clickedPoint;
@@ -340,34 +341,34 @@ export class TabPTHEditorState extends TabState {
       this.selectPoint(-1);
     }
   }
-  
+
   private findWalkableFaceIntersection(): Intersection | null {
     if(!this.ui3DRenderer.canvas) return null;
-    
+
     this.ui3DRenderer.raycaster.setFromCamera(KotOR.Mouse.Vector, this.ui3DRenderer.camera);
-    
+
     let closestIntersection: Intersection | null = null;
     let closestDistance = Infinity;
-    
+
     // Raycast against all walkmeshes
     for(let i = 0; i < this.layoutModels.length; i++){
       const model = this.layoutModels[i];
-      
+
       if(model.wok){
         model.updateMatrixWorld(true);
-        
+
         // Get walkable faces
         const tempBox = new Box3();
         const rayOrigin = this.ui3DRenderer.raycaster.ray.origin.clone();
         tempBox.setFromCenterAndSize(rayOrigin, new Vector3(100, 100, 2000));
         let faces = model.wok.getAABBCollisionFaces(tempBox);
-        
+
         if(!faces || faces.length === 0){
           faces = model.wok.walkableFaces;
         }
-        
+
         const intersects = model.wok.raycast(this.ui3DRenderer.raycaster, model.wok.walkableFaces);
-        
+
         if(intersects && intersects.length > 0){
           for(let j = 0; j < intersects.length; j++){
             const intersect = intersects[j];
@@ -383,18 +384,18 @@ export class TabPTHEditorState extends TabState {
         }
       }
     }
-    
+
     return closestIntersection;
   }
-  
+
   private updateGhostPreview(): void {
     if(this.controlMode !== TabPTHEditorControlMode.ADD_POINT){
       this.ghostPreviewMesh.visible = false;
       return;
     }
-    
+
     if(!this.ui3DRenderer.canvas) return;
-    
+
     const walkableIntersect = this.findWalkableFaceIntersection();
     if(walkableIntersect && walkableIntersect.point){
       this.previewPosition.copy(walkableIntersect.point);
@@ -414,7 +415,7 @@ export class TabPTHEditorState extends TabState {
       this.previewValid = false;
     }
   }
-  
+
   addPathPoint(position: Vector3): void {
     const newPoint = new KotOR.PathPoint({
       id: this.points.length,
@@ -431,7 +432,7 @@ export class TabPTHEditorState extends TabState {
     this.markUnsaved();
     this.notifyPathChanged();
   }
-  
+
   connectPoints(pointA: KotOR.PathPoint, pointB: KotOR.PathPoint): void {
     if(!pointA || !pointB || pointA === pointB) return;
 
@@ -447,11 +448,11 @@ export class TabPTHEditorState extends TabState {
     this.markUnsaved();
     this.notifyPathChanged();
   }
-  
+
   deleteSelectedPoint(): void {
     // Only delete in SELECT mode
     if(this.controlMode !== TabPTHEditorControlMode.SELECT) return;
-    
+
     const pointToDelete = this.points[this.selectedPointIndex];
     if(!pointToDelete) return;
 
@@ -464,18 +465,18 @@ export class TabPTHEditorState extends TabState {
       pointToDelete.removeConnection(connection);
       connection.removeConnection(pointToDelete);
     }
-    
+
     // Remove the point from the array
     this.points.splice(this.selectedPointIndex, 1);
-    
+
     // Update IDs for remaining points
     for(let i = 0; i < this.points.length; i++){
       this.points[i].id = i;
     }
-    
+
     // Clear selection
     this.selectPoint(-1);
-    
+
     // Update visualization
     this.updatePathVisualization();
     this.markUnsaved();
@@ -499,7 +500,7 @@ export class TabPTHEditorState extends TabState {
     }
     this.notifyPathChanged();
   }
-  
+
   private onTransformControlsMouseDown(): void {
     if(this.selectedPointIndex < 0) return;
     this.captureCoalescedUndo(`pth-move:${this.selectedPointIndex}`);
@@ -507,18 +508,18 @@ export class TabPTHEditorState extends TabState {
 
   private onTransformControlsChange(): void {
     if(this.selectedPointIndex < 0 || this.selectedPointIndex >= this.points.length) return;
-    
+
     const mesh = this.pointMeshes[this.selectedPointIndex] as THREE.Mesh;
     if(!mesh) return;
-    
+
     const point = this.points[this.selectedPointIndex];
     if(!point) return;
 
     this.captureCoalescedUndo(`pth-move:${this.selectedPointIndex}`);
-    
+
     // Update point vector from mesh position
     point.vector.copy(mesh.position);
-    
+
     // Update connection lines
     this.updateConnectionLines();
     this.markUnsaved();
@@ -534,24 +535,24 @@ export class TabPTHEditorState extends TabState {
     this.markUnsaved();
     this.notifyPathChanged();
   }
-  
+
   private updateConnectionLines(): void {
     if(!this.connectionLines) return;
-    
+
     const positions: number[] = [];
     const colors: number[] = [];
-    
+
     for(let i = 0; i < this.points.length; i++){
       const point = this.points[i];
       for(let j = 0; j < point.connections.length; j++){
         const connectedPoint = point.connections[j];
-        
+
         // Add line from current point to connected point
         positions.push(
           point.vector.x, point.vector.y, point.vector.z || 0,
           connectedPoint.vector.x, connectedPoint.vector.y, connectedPoint.vector.z || 0
         );
-        
+
         // Add colors (cyan for connections)
         colors.push(
           0, 1, 1, // cyan
@@ -559,11 +560,11 @@ export class TabPTHEditorState extends TabState {
         );
       }
     }
-    
+
     if(positions.length > 0){
       const positionArray = new Float32Array(positions);
       const colorArray = new Float32Array(colors);
-      
+
       const positionAttribute = this.connectionLines.geometry.getAttribute('position') as THREE.BufferAttribute;
       if(positionAttribute && positionAttribute.array.length === positionArray.length){
         // Update existing attribute
@@ -573,7 +574,7 @@ export class TabPTHEditorState extends TabState {
         // Recreate attribute if size changed
         this.connectionLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positionArray, 3));
       }
-      
+
       const colorAttribute = this.connectionLines.geometry.getAttribute('color') as THREE.BufferAttribute;
       if(colorAttribute && colorAttribute.array.length === colorArray.length){
         // Update existing attribute
@@ -609,7 +610,7 @@ export class TabPTHEditorState extends TabState {
     if(this.points.length === 0) return;
 
     // Create shared material for points (geometry will be created per mesh)
-    const pointMaterial = new THREE.MeshBasicMaterial({ 
+    const pointMaterial = new THREE.MeshBasicMaterial({
       color: 0x00ff00,
       wireframe: false
     });
@@ -634,13 +635,13 @@ export class TabPTHEditorState extends TabState {
       const point = this.points[i];
       for(let j = 0; j < point.connections.length; j++){
         const connectedPoint = point.connections[j];
-        
+
         // Add line from current point to connected point
         positions.push(
           point.vector.x, point.vector.y, point.vector.z || 0,
           connectedPoint.vector.x, connectedPoint.vector.y, connectedPoint.vector.z || 0
         );
-        
+
         // Add colors (cyan for connections)
         colors.push(
           0, 1, 1, // cyan
@@ -652,12 +653,12 @@ export class TabPTHEditorState extends TabState {
     if(positions.length > 0){
       connectionGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       connectionGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      
+
       const connectionMaterial = new THREE.LineBasicMaterial({
         vertexColors: true,
         linewidth: 2
       });
-      
+
       this.connectionLines = new THREE.LineSegments(connectionGeometry, connectionMaterial);
       this.pathHelperGroup.add(this.connectionLines);
     }
@@ -695,16 +696,16 @@ export class TabPTHEditorState extends TabState {
     try {
       // Get the resref (filename without extension) from the PTH file
       const pthResref = this.file.resref;
-      
+
       if(!pthResref) return;
 
       // Use ResourceLoader to load the LYT file with the same name
       const lytBuffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.lyt, pthResref);
-      
+
       if(lytBuffer && lytBuffer.length > 0){
         // Parse the LYT file
         this.layout = new KotOR.LYTObject(lytBuffer);
-        
+
         // Load room models
         await this.loadLayoutRooms();
       }
@@ -736,7 +737,7 @@ export class TabPTHEditorState extends TabState {
           });
           if(model){
             model.position.copy(room.position);
-            
+
             // Load walkmesh for the room
             try {
               const wokBuffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, room.name.toLowerCase());
@@ -750,8 +751,8 @@ export class TabPTHEditorState extends TabState {
               // Walkmesh might not exist for this room - that's okay
               console.log(`No walkmesh found for room: ${room.name}`);
             }
-            
-            this.ui3DRenderer.addObjectToGroup(model, GroupType.ROOMS);
+
+            this.ui3DRenderer.addObjectToGroup(asThree(model), GroupType.ROOMS);
             this.layoutModels.push(model);
           }
         }
@@ -825,7 +826,7 @@ export class TabPTHEditorState extends TabState {
 
       // Set ray origin to point position, high above to ensure we start above any geometry
       rayOrigin.set(point.vector.x, point.vector.y, (point.vector.z || 0) + 1000);
-      
+
       raycaster.ray.origin.copy(rayOrigin);
       raycaster.ray.direction.copy(rayDirection);
       raycaster.far = 2000; // Large enough to reach the ground
@@ -833,24 +834,24 @@ export class TabPTHEditorState extends TabState {
       // Raycast against all room model walkmeshes
       for(let j = 0; j < this.layoutModels.length; j++){
         const model = this.layoutModels[j];
-        
+
         // Check if model has a walkmesh
         if(model.wok){
           // Update model's world matrix to ensure walkmesh is in correct position
           model.updateMatrixWorld(true);
-          
+
           // Create a small bounding box around the ray origin to get relevant faces
           tempBox.setFromCenterAndSize(rayOrigin, new Vector3(20, 20, 2000));
           let faces = model.wok.getAABBCollisionFaces(tempBox);
-          
+
           // If AABB doesn't return faces, try using all walkable faces
           if(!faces || faces.length === 0){
             faces = model.wok.walkableFaces;
           }
-          
+
           // Raycast against the walkmesh
           const intersects = model.wok.raycast(raycaster, faces);
-          
+
           // Find the closest intersection
           if(intersects && intersects.length > 0){
             for(let k = 0; k < intersects.length; k++){
@@ -877,7 +878,7 @@ export class TabPTHEditorState extends TabState {
 
   private disposeLayoutModels(): void {
     this.layoutModels.forEach(model => {
-      this.ui3DRenderer.removeObjectFromGroup(model, GroupType.ROOMS);
+      this.ui3DRenderer.removeObjectFromGroup(asThree(model), GroupType.ROOMS);
       try {
         model.dispose();
       } catch (e) {
@@ -898,7 +899,7 @@ export class TabPTHEditorState extends TabState {
     this.disposeLayoutModels();
     this.layout = undefined as any;
   }
-  
+
   public destroy(): void {
     // Dispose ghost preview
     if(this.ghostPreviewMesh){
@@ -906,7 +907,7 @@ export class TabPTHEditorState extends TabState {
       this.ghostPreviewMesh.geometry.dispose();
       (this.ghostPreviewMesh.material as THREE.Material).dispose();
     }
-    
+
     super.destroy();
   }
 
@@ -976,7 +977,7 @@ export class TabPTHEditorState extends TabState {
       pathPointStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'X', point.vector.x ) );
       pathPointStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'Y', point.vector.y ) );
       pathPointsField?.addChildStruct(pathPointStruct);
-      
+
       for(let j = 0; j < point.connections.length; j++){
         const pathConnectionStruct = new KotOR.GFFStruct(3);
         const destinationPoint = point.connections[j];

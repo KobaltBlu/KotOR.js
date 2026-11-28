@@ -1,3 +1,4 @@
+import { asThree, asNode } from "@apps/forge/helpers/sceneBridge";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { shouldBuildFromMdl } from "@apps/forge/helpers/keyModelLoad";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -135,7 +136,7 @@ export class ForgeRoom extends ForgeGameObject {
 
       this.model = room;
       this.model.userData.gameObject = this;
-      this.container.add(this.model);
+      this.container.add(asThree(this.model));
       this.box.setFromObject(this.container);
 
       if(this.model.odysseyAnimations.length){
@@ -172,7 +173,7 @@ export class ForgeRoom extends ForgeGameObject {
         mesh.position.z += 0.001;
         // Prefer parenting under the room model so it follows room transforms.
         if(this.model){
-          this.model.add(mesh);
+          this.model.add(asNode(mesh));
         }else{
           this.container.add(mesh);
         }

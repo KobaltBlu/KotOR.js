@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { PerspectiveCamera } from "@gpu/scene/Camera";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
@@ -918,8 +918,8 @@ export class GpuAreaView {
   }
 
   private syncCamera(): boolean {
-    const source = GameState.currentCamera as THREE.PerspectiveCamera | undefined;
-    if (!source || !(source as THREE.PerspectiveCamera).isPerspectiveCamera) return false;
+    const source = GameState.currentCamera as PerspectiveCamera | undefined;
+    if (!source || !(source as PerspectiveCamera).isPerspectiveCamera) return false;
     const camera = this.camera;
     const aspect = this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight);
     if (camera.fov !== source.fov || camera.near !== source.near || camera.far !== source.far || camera.aspect !== aspect) {

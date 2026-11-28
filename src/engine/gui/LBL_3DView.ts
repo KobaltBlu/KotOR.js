@@ -1,4 +1,5 @@
-import * as THREE from "three";
+import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
+import { Group, Node, Scene } from "@gpu/scene/Node";
 import { Color, Frustum, Matrix4, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import type { LightManager } from "@engine/managers";
@@ -30,15 +31,15 @@ export class LBL_3DView {
   width: number;
   height: number;
   visible: boolean;
-  scene: THREE.Scene;
-  camera: THREE.PerspectiveCamera;
+  scene: Scene;
+  camera: PerspectiveCamera;
   clearColor: Color;
-  currentCamera: THREE.Camera;
+  currentCamera: Camera;
   lightManager: LightManager = new GameState.LightManager();
   group: {
-    emitters: THREE.Group;
-    lights: THREE.Group;
-    creatures: THREE.Group;
+    emitters: Group;
+    lights: Group;
+    creatures: Group;
   };
   control: any;
   frustumMat4: Matrix4;
@@ -64,8 +65,8 @@ export class LBL_3DView {
     this.frustumMat4 = new Matrix4();
     this.viewportFrustum = new Frustum();
 
-    this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera( GUI_3D_VIEW_FOV, this.width/this.height, 0.1, 15000 );
+    this.scene = new Scene();
+    this.camera = new PerspectiveCamera( GUI_3D_VIEW_FOV, this.width/this.height, 0.1, 15000 );
     // The GUI renderer draws the view itself, found by its texture name.
     GUI_RENDER_TARGETS.set(this.textureName, this);
     this.clearColor = new Color(0x000000);
@@ -76,9 +77,9 @@ export class LBL_3DView {
     this.camera.updateProjectionMatrix();
 
     this.group = {
-      emitters: new THREE.Group(),
-      lights: new THREE.Group(),
-      creatures: new THREE.Group()
+      emitters: new Group(),
+      lights: new Group(),
+      creatures: new Group()
     }
 
 
@@ -143,7 +144,7 @@ export class LBL_3DView {
    * - worldSpace false → field=0 (PORTCUST): rotate offset by camera orientation
    */
   attachCameraToHook(
-    hook: THREE.Object3D | undefined,
+    hook: Node | undefined,
     translate?: { x: number; y: number; z: number },
     worldSpace: boolean = true,
   ){
@@ -166,14 +167,14 @@ export class LBL_3DView {
     return this.camera;
   }
 
-  addModel(model: THREE.Object3D){
-    if(model instanceof THREE.Object3D){
+  addModel(model: Node){
+    if(model instanceof Node){
       this.scene.add(model);
     }
   }
 
-  removeModel(model: THREE.Object3D){
-    if(model instanceof THREE.Object3D){
+  removeModel(model: Node){
+    if(model instanceof Node){
       this.scene.remove(model);
     }
   }
@@ -212,7 +213,7 @@ export class LBL_3DView {
       // parent.childModels — still need their own update(). Skip only models
       // that a parent OdysseyModel3D already ticks via childModels.
       this.forEachOdysseyModel((model) => {
-        let parent: THREE.Object3D | null = model.parent;
+        let parent: Node | null = model.parent;
         while(parent && parent !== this.scene){
           if(parent instanceof OdysseyModel3D){
             const kids = parent.childModels;

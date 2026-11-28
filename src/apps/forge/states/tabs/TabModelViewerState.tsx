@@ -1,3 +1,4 @@
+import { asThree, asNode } from "@apps/forge/helpers/sceneBridge";
 import * as fs from "fs";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs";
@@ -106,7 +107,7 @@ export const DEFAULT_MODEL_VIEWER_LAYER_VISIBILITY: ModelViewerLayerVisibility =
 };
 
 export type TabModelViewerStateEventListenerTypes =
-TabStateEventListenerTypes & 
+TabStateEventListenerTypes &
   ''|'onModelLoaded'|'onPlay'|'onPause'|'onStop'|'onAudioLoad'|'onHeadChange'|
   'onHeadLoad'|'onKeyFrameSelect'|'onKeyFrameTrackZoomIn'|'onKeyFrameTrackZoomOut'|
   'onAnimate'|'onKeyFramesChange'|'onDurationChange'|'onAnimationChange'|'onLoopChange'|
@@ -144,7 +145,7 @@ export class TabModelViewerState extends TabState {
 
   model: KotOR.OdysseyModel3D;
   odysseyModel: KotOR.OdysseyModel;
-  
+
   mdl: Uint8Array;
   mdx: Uint8Array;
 
@@ -241,7 +242,7 @@ export class TabModelViewerState extends TabState {
     this.groundMaterial = new THREE.LineBasicMaterial( { color: this.groundColor, linewidth: 2 } );
     this.groundMesh = new THREE.LineSegments( this.groundGeometry, this.groundMaterial );
     // this.unselectable.add(this.groundMesh);
-    
+
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.windowPower = forgeViewportSettings.get().windPower;
     this.bindTransformControlsEvents();
@@ -367,11 +368,11 @@ export class TabModelViewerState extends TabState {
       if(!file && this.file instanceof EditorFile){
         file = this.file;
       }
-  
+
       if(file instanceof EditorFile){
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
-  
+
         file.readFile().then( (response) => {
           if(!isNonEmptyEditorBuffer(response?.buffer)){
             console.warn('TabModelViewerState: empty MDL buffer', this.file?.getFilename());
@@ -396,7 +397,7 @@ export class TabModelViewerState extends TabState {
           KotOR.OdysseyModel3D.FromMDL(this.odysseyModel, {
             // manageLighting: false,
             context: this.ui3DRenderer,
-            editorMode: true, 
+            editorMode: true,
             disableMatrixUpdate: false,
             onComplete: (model: KotOR.OdysseyModel3D) => {
               if(!model){
@@ -404,7 +405,7 @@ export class TabModelViewerState extends TabState {
               }
               this.model = model;
               model.addEventListener('odysseyInstanceReplaced', this.onOdysseyInstanceReplaced as any);
-              this.ui3DRenderer.attachObject(this.model, true);
+              this.ui3DRenderer.attachObject(asThree(this.model), true);
 
               this.animations = this.model.odysseyAnimations.slice(0).sort( (a, b) => {
                 return a.name.localeCompare(b.name);
@@ -418,7 +419,7 @@ export class TabModelViewerState extends TabState {
               if(model.camerahook){
                 const camera = new THREE.PerspectiveCamera( 75, window.innerWidth / window.innerHeight, 0.1, 1000 );
                 camera.name = model.name;
-                model.camerahook.add(camera);
+                model.camerahook.add(asNode(camera));
                 this.ui3DRenderer.attachCamera(camera);
               }
               this.ui3DRenderer.sceneGraphManager.rebuild();
@@ -494,7 +495,7 @@ export class TabModelViewerState extends TabState {
     this.processEventListener('onAnimate', [delta]);
   }
 
-  
+
 
   keyframeTrackZoomIn(){
     this.timelineZoom += 25;
@@ -633,7 +634,7 @@ export class TabModelViewerState extends TabState {
             });
             if(model){
               model.position.copy( room.position )
-              this.layout_group.add(model);
+              this.layout_group.add(asThree(model));
             }
           }
           this.layoutSceneGraphNode.addChildNode(
@@ -650,7 +651,7 @@ export class TabModelViewerState extends TabState {
     }
   }
 
-  
+
 
   disposeLayout(){
     this.layoutSceneGraphNode.setNodes([]);
@@ -659,10 +660,10 @@ export class TabModelViewerState extends TabState {
       if(this.layout_group.children.length){
         let modelIndex = this.layout_group.children.length - 1;
         while(modelIndex >= 0){
-          let model = this.layout_group.children[modelIndex] as KotOR.OdysseyModel3D;
+          let model = this.layout_group.children[modelIndex] as unknown as KotOR.OdysseyModel3D;
           if(model){
             model.dispose();
-            this.layout_group.remove(model);
+            this.layout_group.remove(asThree(model));
           }
           modelIndex--;
         }

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Camera } from "@gpu/scene/Camera";
 import { Vector3 } from "@math";
 import { asExtentInt, truncDiv } from "@engine/gui";
 import type { GUIButton } from "@engine/gui";
@@ -61,7 +61,7 @@ export function getTargetMenuBounds(vpW: number, vpH: number): TargetMenuBounds 
  */
 export function projectWorldToMenuPoint(
   world: Vector3,
-  camera: THREE.Camera,
+  camera: Camera,
   vpW: number,
   vpH: number,
   scratch: MenuPointScratch = defaultScratch(),
@@ -125,7 +125,7 @@ export function resolveReticleWorld(
  */
 export function getTargetMenuPoint(
   selectedObject: GameObject | undefined,
-  camera: THREE.Camera | undefined,
+  camera: Camera | undefined,
   vpW: number,
   vpH: number,
   scratch: MenuPointScratch = defaultScratch(),
@@ -142,7 +142,7 @@ export function getTargetMenuPoint(
  */
 export function getReticleScreenPoint(
   selectedObject: GameObject | undefined,
-  camera: THREE.Camera | undefined,
+  camera: Camera | undefined,
   vpW: number,
   vpH: number,
   scratch: MenuPointScratch = defaultScratch(),

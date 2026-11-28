@@ -1,3 +1,5 @@
+import { Camera, OrthographicCamera, PerspectiveCamera } from "@gpu/scene/Camera";
+import { Group, Node, Scene } from "@gpu/scene/Node";
 import * as THREE from "three";
 import { Color, ColorManagement, Frustum, Matrix4, Raycaster, Vector2, Vector3 } from "@math";
 import {
@@ -264,19 +266,19 @@ export class GameState implements EngineContext {
 
   static visible: boolean;
 
-  static scene: THREE.Scene;
+  static scene: Scene;
   static scene_gui: GuiScene;
 
   //Camera properties
   static frustumMat4: Matrix4;
-  static camera: THREE.PerspectiveCamera;
-  static currentCamera: THREE.Camera;
-  static followerCamera: THREE.PerspectiveCamera;
-  static camera_dialog: THREE.PerspectiveCamera;
-  static camera_animated: THREE.PerspectiveCamera;
-  static camera_gui: THREE.OrthographicCamera;
+  static camera: PerspectiveCamera;
+  static currentCamera: Camera;
+  static followerCamera: PerspectiveCamera;
+  static camera_dialog: PerspectiveCamera;
+  static camera_animated: PerspectiveCamera;
+  static camera_gui: OrthographicCamera;
   static currentCameraPosition: Vector3 = new Vector3(0, 0, 0);
-  static staticCameras: THREE.PerspectiveCamera[];
+  static staticCameras: PerspectiveCamera[];
   static staticCameraIndex: number;
   static animatedCameraIndex: number;
   static viewportFrustum: Frustum;
@@ -314,25 +316,25 @@ export class GameState implements EngineContext {
   static collisionList: any[];
 
   static group: IGameStateGroups = {
-    creatures: new THREE.Group,
-    doors: new THREE.Group,
-    placeables: new THREE.Group,
-    rooms: new THREE.Group,
-    grass: new THREE.Group,
-    sounds: new THREE.Group,
-    triggers: new THREE.Group,
-    waypoints: new THREE.Group,
-    party: new THREE.Group,
-    lights: new THREE.Group,
-    path_helpers: new THREE.Group,
-    emitters: new THREE.Group,
-    effects: new THREE.Group,
-    stunt: new THREE.Group,
-    weather_effects: new THREE.Group,
-    room_walkmeshes: new THREE.Group,
-    spell_instances: new THREE.Group,
-    debug: new THREE.Group,
-    collision_helpers: new THREE.Group,
+    creatures: new Group,
+    doors: new Group,
+    placeables: new Group,
+    rooms: new Group,
+    grass: new Group,
+    sounds: new Group,
+    triggers: new Group,
+    waypoints: new Group,
+    party: new Group,
+    lights: new Group,
+    path_helpers: new Group,
+    emitters: new Group,
+    effects: new Group,
+    stunt: new Group,
+    weather_effects: new Group,
+    room_walkmeshes: new Group,
+    spell_instances: new Group,
+    debug: new Group,
+    collision_helpers: new Group,
   };
 
   static interactableObjects: any[];

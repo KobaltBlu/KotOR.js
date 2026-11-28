@@ -5,10 +5,10 @@
  * keep the model root on matrixAutoUpdate = true for container moves.
  */
 import { describe, expect, it } from "@jest/globals";
-import * as THREE from "three";
+import type { Node } from "@gpu/scene/Node";
 import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 
-function disableMatrixUpdate(root: THREE.Object3D) {
+function disableMatrixUpdate(root: Node) {
   root.traverse((node) => {
     node.matrixAutoUpdate = false;
   });
@@ -19,10 +19,7 @@ describe("OdysseyModel3D.disableMatrixUpdate freezes leaf nodes", () => {
   it("sets matrixAutoUpdate false on bones and meshes, keeps root true", () => {
     const root = new OdysseyObject3D();
     const bone = new OdysseyObject3D();
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshBasicMaterial()
-    );
+    const mesh = new OdysseyObject3D();
     root.add(bone);
     bone.add(mesh);
     root.matrixAutoUpdate = true;

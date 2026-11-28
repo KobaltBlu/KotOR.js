@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { asThree } from "@apps/forge/helpers/sceneBridge";
 import * as THREE from "three";
 import { Box3, Vector3 } from "@math";
 import * as KotOR from "@apps/forge/KotOR";
@@ -94,7 +95,7 @@ function createPreviewObject(type: BlueprintType, buffer: Uint8Array, resref: st
 
 function getPreviewModel(object: UtxPreviewObject): THREE.Object3D | undefined {
   const anyObj = object as ForgeCreature | ForgeDoor | ForgePlaceable;
-  return anyObj.model ?? object.container;
+  return anyObj.model ? asThree(anyObj.model) : object.container;
 }
 
 function frameModel(ui: UI3DRenderer, model: THREE.Object3D, type: BlueprintType): void {

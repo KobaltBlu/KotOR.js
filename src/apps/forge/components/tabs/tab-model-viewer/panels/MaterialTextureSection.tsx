@@ -18,8 +18,8 @@ function getShaderDefines(material: THREE.ShaderMaterial): string[] {
 
 function getMaterial(node: KotOR.OdysseyObject3D): THREE.ShaderMaterial | undefined {
   for (const child of node.children) {
-    if ((child as THREE.Mesh).isMesh && (child as THREE.Mesh).material) {
-      const mat = (child as THREE.Mesh).material;
+    if ((child as unknown as THREE.Mesh).isMesh && (child as unknown as THREE.Mesh).material) {
+      const mat = (child as unknown as THREE.Mesh).material;
       if (mat instanceof THREE.ShaderMaterial) return mat;
     }
   }

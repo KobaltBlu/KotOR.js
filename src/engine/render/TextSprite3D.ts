@@ -1,5 +1,5 @@
+import { Node } from "@gpu/scene/Node";
 import { commitWorldTransform } from "@engine/render/worldMatrix";
-import * as THREE from "three";
 import { Box3, Color, Sphere, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
@@ -32,7 +32,7 @@ export class TextSprite3D {
 
   static HEIGHT: number = 0.1;
 
-  container: THREE.Object3D = new THREE.Object3D();
+  container: Node = new Node();
   area: Area;
   owner: GameObject;
   target: GameObject;
@@ -107,7 +107,7 @@ export class TextSprite3D {
       this.ready = true;
     });
 
-    this.container.add(this.text.mesh as unknown as THREE.Object3D);
+    this.container.add(this.text.mesh);
   }
 
   setColor(color: Color){
@@ -153,7 +153,7 @@ export class TextSprite3D {
     if(this.text.mesh.parent)
       this.text.mesh.parent.remove(this.text.mesh);
 
-    this.container.add(this.text.mesh as unknown as THREE.Object3D);
+    this.container.add(this.text.mesh);
 
     let texture = this.text.texture;
 

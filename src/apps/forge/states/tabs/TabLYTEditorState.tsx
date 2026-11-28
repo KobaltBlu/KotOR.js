@@ -1,3 +1,4 @@
+import { asThree } from "@apps/forge/helpers/sceneBridge";
 import React from "react";
 import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -207,7 +208,7 @@ export class TabLYTEditorState extends TabState {
           if (model) {
             model.position.copy(room.position);
             model.userData.roomIndex = i;
-            this.ui3DRenderer.selectable.add(model);
+            this.ui3DRenderer.selectable.add(asThree(model));
             entry.model = model;
           }
         }
@@ -265,7 +266,7 @@ export class TabLYTEditorState extends TabState {
     for (const entry of this.roomEntries) {
       if (entry.model) {
         entry.model.dispose();
-        this.ui3DRenderer.selectable.remove(entry.model);
+        this.ui3DRenderer.selectable.remove(asThree(entry.model));
       }
     }
     this.roomEntries = [];

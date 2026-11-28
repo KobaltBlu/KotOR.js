@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { afterEach, describe, expect, it } from "@jest/globals";
-import * as THREE from "three";
+import { Group } from "@gpu/scene/Node";
 import {
   clearWorldMatrixDirty,
   commitWorldTransform,
@@ -18,7 +18,7 @@ describe("worldMatrix", () => {
   });
 
   it("commitWorldTransform updates world matrix immediately", () => {
-    const root = new THREE.Group();
+    const root = new Group();
     freezeWorldContainer(root);
     expect(root.matrixAutoUpdate).toBe(false);
     clearWorldMatrixDirty();
@@ -37,8 +37,8 @@ describe("worldMatrix", () => {
   });
 
   it("parent commit updates child world matrix", () => {
-    const parent = new THREE.Group();
-    const child = new THREE.Group();
+    const parent = new Group();
+    const child = new Group();
     freezeWorldContainer(parent);
     parent.add(child);
     freezeWorldContainer(child);
@@ -53,7 +53,7 @@ describe("worldMatrix", () => {
   });
 
   it("markWorldMatrixDirty alone is cleared by flush", () => {
-    const obj = new THREE.Group();
+    const obj = new Group();
     freezeWorldContainer(obj);
     clearWorldMatrixDirty();
     markWorldMatrixDirty(obj);

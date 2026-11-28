@@ -1,7 +1,7 @@
+import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { GameState } from "@engine/runtime/GameState";
 import { GFFObject } from "@core/resource/GFFObject";
 import { placeableCameraOrientation } from "@engine/render/aurora-camera-orientation";
-import * as THREE from "three";
 import { Quaternion, Vector3 } from "@math";
 import { areaCameraSerializer } from "@engine/module/serialization/AreaCameraSerializer";
 
@@ -38,31 +38,31 @@ import { areaCameraSerializer } from "@engine/module/serialization/AreaCameraSer
 export class AreaCamera {
   /** Unique identifier for this camera */
   cameraID: number;
-  
+
   /** Field of view angle in degrees */
   fov: number;
-  
+
   /** Camera height offset */
   height: number;
-  
+
   /** Microphone range for audio detection */
   micRange: number;
-  
+
   /** Camera orientation as a quaternion */
   orientation: Quaternion = new Quaternion(0, 0, 0, 1);
-  
+
   /** Camera pitch angle in degrees */
   pitch: number;
-  
+
   /** The Three.js PerspectiveCamera instance */
-  perspectiveCamera: THREE.PerspectiveCamera;
-  
+  perspectiveCamera: PerspectiveCamera;
+
   /** Camera position in 3D space */
   position: Vector3 = new Vector3(0, 0, 0);
-  
+
   /** GFF template containing camera data */
   template: GFFObject;
-  
+
   /** Whether the camera has been initialized */
   initialized: boolean = false;
 
@@ -130,7 +130,7 @@ export class AreaCamera {
     // Aurora Camera and Three.js both look along local −Z.
     // No near-plane pad — SetShot uses the rebuilt pose as-is.
     const fov = (typeof this.fov === 'number' && this.fov > 0) ? this.fov : 55;
-    this.perspectiveCamera = new THREE.PerspectiveCamera(
+    this.perspectiveCamera = new PerspectiveCamera(
       fov,
       GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(),
       0.1,

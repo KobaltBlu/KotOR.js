@@ -34,6 +34,7 @@ export * from './render/GpuCuller';
 export * from './render/GpuSkinner';
 export * from './render/Renderer';
 
+export * from './scene/Camera';
 export * from './scene/Node';
 export * from './scene/Geometry';
 export * from './scene/Material';
