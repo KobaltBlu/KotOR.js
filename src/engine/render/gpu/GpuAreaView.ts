@@ -22,6 +22,7 @@ import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB"
 import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuBloom } from "@engine/render/gpu/GpuBloom";
+import { GpuVideoEffects, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
 import { frameBufferEffectsEnabled } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
@@ -144,6 +145,12 @@ export class GpuAreaView {
   private readonly particles: GpuParticleSystem;
   /** Odyssey convolution bloom over the scene. */
   private readonly bloom: GpuBloom;
+  /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
+  private readonly videoEffects: GpuVideoEffects;
+  /** Screen textures the video effects sample, by resref (null while loading or missing). */
+  private readonly screenTextures = new Map<string, Texture | null>();
+  /** The install's distortiontex (the dream and fury warps skip without it, unlike force distortion's noise stand-in). */
+  private distortionMap: Texture | null = null;
   /** Game effect models (impact VFX, beams) on their hosts. */
   private readonly effects: GpuEffectVisuals;
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
@@ -168,6 +175,8 @@ export class GpuAreaView {
     this.renderer.computeJobs.add(this.particles);
     this.bloom = new GpuBloom(gpu.device);
     this.renderer.postEffects.push(this.bloom);
+    this.videoEffects = new GpuVideoEffects(gpu.device);
+    this.renderer.postEffects.push(this.videoEffects);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
@@ -175,11 +184,34 @@ export class GpuAreaView {
     void this.loadDistortionTexture();
   }
 
+  /** The active video effect, with the noise / fury textures it samples (loaded on first use). */
+  private syncVideoEffects(): void {
+    const manager = GameState.VideoEffectManager;
+    const effect = frameBufferEffectsEnabled(GameState.iniConfig) ? (manager?.videoEffect as unknown as VideoEffectState & { furyLevel?: number } | undefined) : undefined;
+    const fx = this.videoEffects;
+    fx.effect = effect ?? null;
+    fx.noiseTexture = effect?.enableScanNoise ? this.screenTexture('filmnoisetex') : null;
+    const level = Math.max(1, Math.min(3, (manager?.furyLevel || effect?.furyLevel || 1) | 0));
+    fx.furyTexture = effect?.enableFury ? this.screenTexture(`fx_fury0${level}`) : null;
+    fx.distortionTexture = this.distortionMap;
+    fx.update(this.frameDelta);
+  }
+
+  private screenTexture(name: string): Texture | null {
+    if (this.screenTextures.has(name)) return this.screenTextures.get(name)!;
+    this.screenTextures.set(name, null);
+    void this.textures.load(name).then((entry) => {
+      if (!this.disposed && entry) this.screenTextures.set(name, entry.uploaded.texture);
+    }).catch(() => {});
+    return null;
+  }
+
   /** The game's screen distortion map (distortiontex), or tiling noise when the install has none. */
   private async loadDistortionTexture(): Promise<void> {
     const entry = await this.textures.load('distortiontex').catch((): null => null);
     if (this.disposed) return;
-    this.renderer.environment.distortion.texture = entry?.uploaded.texture ?? createNoiseDistortionTexture(this.gpu.device);
+    this.distortionMap = entry?.uploaded.texture ?? null;
+    this.renderer.environment.distortion.texture = this.distortionMap ?? createNoiseDistortionTexture(this.gpu.device);
   }
 
   static async enable(): Promise<GpuAreaView> {
@@ -241,6 +273,7 @@ export class GpuAreaView {
     this.trample?.dispose();
     this.grassGusts?.dispose();
     this.bloom.dispose();
+    this.videoEffects.dispose();
     this.textures.dispose();
     this.gpu.dispose();
     this.canvas.remove();
@@ -262,6 +295,7 @@ export class GpuAreaView {
     const now = performance.now();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
+    this.syncVideoEffects();
     this.syncParticleEnvironment();
     this.updateObjects();
     this.effects.sync(this.objects, GameState.group?.effects as unknown as EffectGroupLike | undefined, this.frameDelta, area.spellInstances as unknown as SpellCastLike[]);
