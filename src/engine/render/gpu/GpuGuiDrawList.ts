@@ -8,14 +8,22 @@ export interface GuiSceneNode {
   matrixWorld?: { elements: ArrayLike<number> };
   material?: { visible?: boolean };
   children?: GuiSceneNode[];
-  userData?: { control?: GuiControlSource };
+  /** Chrome and text meshes carry their draw records. */
+  userData?: { guiChrome?: GuiChromeSource; guiText?: GuiTextSource };
 }
 
-/** What the draw list reads from a GUI control. */
-export interface GuiControlSource {
-  widget?: unknown;
-  chrome?: { mesh?: GuiSceneNode; quads?: ChromeWorldQuad[]; state?: GuiChromeState };
-  text?: { mesh?: GuiSceneNode; layout?: GuiTextLayout; material?: { visible?: boolean; uniforms?: GuiTextState } };
+/** A chrome mesh's pieces and state. */
+export interface GuiChromeSource {
+  quads?: ChromeWorldQuad[];
+  state?: GuiChromeState;
+  /** Corner uvs (TL, TR, BL, BR) replacing a single piece's. */
+  uvs?: ArrayLike<number>;
+}
+
+/** A text mesh's glyph layout and material state. */
+export interface GuiTextSource {
+  layout?: GuiTextLayout;
+  material?: { visible?: boolean; uniforms?: GuiTextState };
 }
 
 /**
@@ -66,17 +74,14 @@ export class GpuGuiDrawList {
     this.vertexCount = 0;
     if (!root || root.visible === false) return;
     let seq = 0;
-    const visit = (node: GuiSceneNode, control: GuiControlSource | undefined): void => {
+    const visit = (node: GuiSceneNode): void => {
       if (node.visible === false) return;
-      const own = node.userData?.control;
-      if (own && own.widget === node) control = own;
-      if (control) {
-        if (node === control.chrome?.mesh) this.emitChrome(node, control, viewProjection, seq++);
-        else if (node === control.text?.mesh) this.emitText(node, control, viewProjection, seq++);
-      }
-      for (const child of node.children ?? []) visit(child, control);
+      const data = node.userData;
+      if (data?.guiChrome) this.emitChrome(node, data.guiChrome, viewProjection, seq++);
+      else if (data?.guiText) this.emitText(node, data.guiText, viewProjection, seq++);
+      for (const child of node.children ?? []) visit(child);
     };
-    visit(root, undefined);
+    visit(root);
     const items = this.items;
     items.sort((a, b) => a.order - b.order || a.z - b.z || a.seq - b.seq);
     let floats = 0;
@@ -119,8 +124,7 @@ export class GpuGuiDrawList {
     return true;
   }
 
-  private emitChrome(node: GuiSceneNode, control: GuiControlSource, viewProjection: ArrayLike<number>, seq: number): void {
-    const chrome = control.chrome!;
+  private emitChrome(node: GuiSceneNode, chrome: GuiChromeSource, viewProjection: ArrayLike<number>, seq: number): void {
     const s = chrome.state, quads = chrome.quads;
     if (!s || !quads?.length || node.material?.visible === false) return;
     if (!this.prepare(node, viewProjection)) return;
@@ -139,7 +143,9 @@ export class GpuGuiDrawList {
       const tint = frame ? s.diffuse.value : s.fillDiffuse.value;
       const highlightTint = frame ? s.highlightDiffuse.value : s.fillDiffuse.value;
       const item = this.item(order, z, seq, border, highlight);
-      const { positions, uvs } = chromeWorldQuadCorners(quad);
+      const corners = chromeWorldQuadCorners(quad);
+      const positions = corners.positions;
+      const uvs = quads.length === 1 && chrome.uvs ? chrome.uvs : corners.uvs;
       const flip = !frame && s.fillFlipY.value > 0.5;
       // Corners 0 TL, 1 TR, 2 BL, 3 BR: triangles (0,2,1) (2,3,1) as the chrome mesh.
       for (const v of QUAD_ORDER) {
@@ -150,8 +156,7 @@ export class GpuGuiDrawList {
     }
   }
 
-  private emitText(node: GuiSceneNode, control: GuiControlSource, viewProjection: ArrayLike<number>, seq: number): void {
-    const text = control.text!;
+  private emitText(node: GuiSceneNode, text: GuiTextSource, viewProjection: ArrayLike<number>, seq: number): void {
     const layout = text.layout, uniforms = text.material?.uniforms;
     if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
     const font = textureName(uniforms.map);

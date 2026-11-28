@@ -17,6 +17,7 @@ import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import {
   bindChromeTexture,
   buildFillChromeGeometry,
+  fillChromeQuad,
 } from "@engine/gui/guiChrome";
 
 /** K1 options checkbox fixed glyph size (`0x19`). */
@@ -228,6 +229,7 @@ export class GUICheckBox extends GUIControl{
       if(this.chrome.geometry instanceof THREE.BufferGeometry){
         this.chrome.geometry.dispose();
       }
+      this.chrome.quads = [fillChromeQuad(cbSize, cbSize, center.x, center.y)];
       this.chrome.geometry = buildFillChromeGeometry(cbSize, cbSize, center.x, center.y);
       if(this.chrome.mesh){
         this.chrome.mesh.geometry = this.chrome.geometry;

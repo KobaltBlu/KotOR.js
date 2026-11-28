@@ -249,24 +249,30 @@ export function buildChromeGeometryForControl(
 }
 
 /** Single axis-aligned fill quad (ProgressBar / options checkbox). */
+/** A single centred fill piece (checkbox / progress fill). */
+export function fillChromeQuad(
+  width: number,
+  height: number,
+  offsetX: number = 0,
+  offsetY: number = 0,
+): ChromeWorldQuad {
+  const w = Math.max(MESH_EPS, asExtentInt(width));
+  const h = Math.max(MESH_EPS, asExtentInt(height));
+  return {
+    minX: offsetX - truncDiv(w, 2),
+    maxX: offsetX + (w - truncDiv(w, 2)),
+    minY: offsetY - truncDiv(h, 2),
+    maxY: offsetY + (h - truncDiv(h, 2)),
+    rotateZ: 0,
+    region: GUI_CHROME_REGION_FILL,
+  };
+}
+
 export function buildFillChromeGeometry(
   width: number,
   height: number,
   offsetX: number = 0,
   offsetY: number = 0,
 ): THREE.BufferGeometry {
-  const w = Math.max(MESH_EPS, asExtentInt(width));
-  const h = Math.max(MESH_EPS, asExtentInt(height));
-  const minX = offsetX - truncDiv(w, 2);
-  const maxX = offsetX + (w - truncDiv(w, 2));
-  const minY = offsetY - truncDiv(h, 2);
-  const maxY = offsetY + (h - truncDiv(h, 2));
-  return buildChromeGeometryFromWorldQuads([{
-    minX,
-    maxX,
-    minY,
-    maxY,
-    rotateZ: 0,
-    region: GUI_CHROME_REGION_FILL,
-  }]);
+  return buildChromeGeometryFromWorldQuads([fillChromeQuad(width, height, offsetX, offsetY)]);
 }

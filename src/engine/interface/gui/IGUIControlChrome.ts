@@ -25,6 +25,8 @@ export interface IGUIControlChrome {
   quads?: ChromeWorldQuad[];
   /** Renderer-neutral chrome state (the material's uniform record). */
   state?: GuiChromeState;
+  /** Per-corner uv override for a single piece (TL, TR, BL, BR u/v pairs). */
+  uvs?: ArrayLike<number>;
   geometry: THREE.BufferGeometry;
   material: THREE.ShaderMaterial;
   mesh: THREE.Mesh;

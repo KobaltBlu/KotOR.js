@@ -417,6 +417,7 @@ export class GUIControl {
     this.text.mesh = new THREE.Mesh( this.text.geometry, this.text.material );
     this.text.mesh.frustumCulled = false;
     this.text.mesh.visible = false;
+    this.text.mesh.userData.guiText = this.text;
 
     //--------//
     // MoveTo

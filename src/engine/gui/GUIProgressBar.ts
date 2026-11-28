@@ -13,6 +13,8 @@ import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import {
   bindChromeTexture,
   buildFillChromeGeometry,
+  chromeWorldQuadCorners,
+  fillChromeQuad,
   createGuiChrome,
 } from "@engine/gui/guiChrome";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
@@ -150,6 +152,8 @@ export class GUIProgressBar extends GUIControl {
     if(this.progressChrome.geometry instanceof THREE.BufferGeometry){
       this.progressChrome.geometry.dispose();
     }
+    this.progressChrome.quads = [fillChromeQuad(fillExtent.width, fillExtent.height)];
+    this.progressChrome.uvs = undefined;
     this.progressChrome.geometry = buildFillChromeGeometry(fillExtent.width, fillExtent.height);
     this.progressChrome.mesh.geometry = this.progressChrome.geometry;
     this.progressChrome.mesh.position.z = this.zOffset + 1;
@@ -199,6 +203,12 @@ export class GUIProgressBar extends GUIControl {
       if(fillW <= fillH){
         uv.setY(1, value);
         uv.needsUpdate = true;
+        const quad = this.progressChrome.quads?.[0];
+        if(quad){
+          const corners = chromeWorldQuadCorners(quad).uvs;
+          corners[3] = value;
+          this.progressChrome.uvs = corners;
+        }
       }
     }
 

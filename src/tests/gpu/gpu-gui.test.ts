@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiControlSource, type GuiSceneNode } from '@engine/render/gpu/GpuGuiDrawList';
+import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiTextSource, type GuiSceneNode } from '@engine/render/gpu/GpuGuiDrawList';
 
 const v = <T>(value: T) => ({ value });
 const white = { r: 1, g: 1, b: 1 };
@@ -22,20 +22,18 @@ function chromeState(over: Record<string, unknown> = {}): any {
   };
 }
 
-function control(order: number, state: any, z = 0, text?: GuiControlSource['text']): GuiSceneNode {
+function control(order: number, state: any, z = 0, text?: { mesh: GuiSceneNode } & GuiTextSource, quads?: any[], uvs?: number[]): GuiSceneNode {
   const widget: GuiSceneNode = { children: [] };
   const mesh: GuiSceneNode = { renderOrder: order, matrixWorld: translate(0, 0, z) };
-  const c: GuiControlSource = {
-    widget,
-    chrome: { mesh, state, quads: [
-      { minX: -10, maxX: 10, minY: -5, maxY: 5, rotateZ: 0, region: 2 },
-      { minX: -10, maxX: -8, minY: -5, maxY: 5, rotateZ: 0, region: 0 },
-    ] },
-    text,
-  };
-  widget.userData = { control: c };
+  mesh.userData = { guiChrome: { state, uvs, quads: quads ?? [
+    { minX: -10, maxX: 10, minY: -5, maxY: 5, rotateZ: 0, region: 2 },
+    { minX: -10, maxX: -8, minY: -5, maxY: 5, rotateZ: 0, region: 0 },
+  ] } };
   widget.children!.push(mesh);
-  if (text?.mesh) widget.children!.push(text.mesh);
+  if (text) {
+    text.mesh.userData = { guiText: text };
+    widget.children!.push(text.mesh);
+  }
   return widget;
 }
 
@@ -86,5 +84,14 @@ describe('GpuGuiDrawList', () => {
     expect(d[0]).toBeCloseTo(0.04);
     expect(d[1]).toBeCloseTo(0.04);
     expect(Array.from(d.slice(4, 8))).toEqual([0.5, 0.5, 1, 0.75]);
+  });
+
+  it('takes a single fill piece and its uv override (progress bars)', () => {
+    const list = new GpuGuiDrawList();
+    const quad = { minX: 0, maxX: 4, minY: 0, maxY: 8, rotateZ: 0, region: 2 };
+    list.build({ children: [control(1, chromeState(), 0, undefined, [quad], [0, 1, 1, 0.3, 0, 0, 1, 0])] }, identity);
+    expect(list.vertexCount).toBe(6);
+    // vertex 5 is corner 1 (TR)
+    expect(list.vertices[5 * GUI_VERTEX_FLOATS + 3]).toBeCloseTo(0.3);
   });
 });

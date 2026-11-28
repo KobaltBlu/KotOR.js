@@ -12,6 +12,7 @@ export {
   buildChromeGeometryForControl,
   buildChromeGeometryFromWorldQuads,
   buildFillChromeGeometry,
+  fillChromeQuad,
   chromeFrameRings,
   chromeWorldQuadCorners,
   chromeWorldQuadsFromRings,
@@ -137,7 +138,9 @@ export function createGuiChrome(): IGUIControlChrome {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'GUIChrome';
   mesh.frustumCulled = false;
-  return { geometry, material, mesh, state: material.uniforms as unknown as GuiChromeState };
+  const chrome: IGUIControlChrome = { geometry, material, mesh, state: material.uniforms as unknown as GuiChromeState };
+  mesh.userData.guiChrome = chrome;
+  return chrome;
 }
 
 export function stampRegionAttribute(geometry: THREE.BufferGeometry, region: number): void {
