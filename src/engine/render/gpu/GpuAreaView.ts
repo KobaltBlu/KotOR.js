@@ -40,7 +40,7 @@ import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAn
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
-import { EngineDebugType } from "@engine/enums/engine";
+import { EngineDebugType, EngineState } from "@engine/enums/engine";
 
 const _matrix = new Matrix4();
 const _quaternion = new Quaternion();
@@ -198,6 +198,9 @@ export class GpuAreaView {
   /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
   private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
   private frameDelta = 0;
+  /** Seconds the world advanced this frame: the frame's time, or 0 while the game is paused. */
+  private worldDelta = 0;
+  private worldPaused = false;
   private area: Area | null = null;
   private frameHandle = 0;
   private lastFrameTime = 0;
@@ -267,7 +270,7 @@ export class GpuAreaView {
     models.clear();
     if (game) for (const object of this.objects.keys()) if (object.model) models.add(object.model);
     const root = game ? GameState.group?.creatures as unknown as MiniGameSceneNode : undefined;
-    this.miniGame.sync(root, game?.player?.camera, models, this.frameDelta);
+    this.miniGame.sync(root, game?.player?.camera, models, this.worldDelta);
   }
 
   /** Speed blur follows SWMG_SetSpeedBlurEffect / Force Speed, its ratio the runner's speed. */
@@ -450,18 +453,22 @@ export class GpuAreaView {
     const now = performance.now();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
+    // Paused (or under a modal) the world holds still, as the module's paused tick does.
+    this.worldPaused = GameState.State === EngineState.PAUSED || (GameState.MenuManager?.activeModals?.length ?? 0) > 0;
+    this.worldDelta = this.worldPaused ? 0 : this.frameDelta;
+    this.renderer.timeScale = this.worldPaused ? 0 : 1;
     this.syncSpeedBlur();
     this.syncVideoEffects();
     this.syncParticleEnvironment();
     this.updateObjects();
-    this.effects.sync(this.objects, GameState.group?.effects as unknown as EffectGroupLike | undefined, this.frameDelta, area.spellInstances as unknown as SpellCastLike[]);
+    this.effects.sync(this.objects, GameState.group?.effects as unknown as EffectGroupLike | undefined, this.worldDelta, area.spellInstances as unknown as SpellCastLike[]);
     this.syncMiniGame(area);
     this.updateRoomAnimators(area);
-    this.weather.update(area.weather?.visual, this.frameDelta);
+    this.weather.update(area.weather?.visual, this.worldDelta);
     this.updateLights(area);
     this.updateLensFlares(area);
     this.updateGrass(area);
-    this.textures.updateAnimations(this.frameDelta);
+    this.textures.updateAnimations(this.worldDelta);
     this.textures.refreshLightmapBindings();
     this.syncDebugLines();
     this.syncGui(true);
@@ -646,7 +653,7 @@ export class GpuAreaView {
       if (!model.visible) continue;
       const script = room.scriptAnimation;
       if (script && model.getOverlayName()?.toLowerCase() !== script) model.playOverlay(script, true);
-      model.update(this.frameDelta);
+      model.update(this.worldDelta);
     }
   }
 
@@ -872,8 +879,14 @@ export class GpuAreaView {
       if (typeof look.headTrackingAngle === 'number') model.setHeadLook(look.headTrackingAngle, look.headTrackingPitch ?? 0);
       const equipment = (object as GameObject & { equipment?: Record<string, EquipmentLike | undefined> }).equipment;
       for (const weapon of this.weapons.get(object) ?? []) weapon.model.setPowered(!!equipment?.[weapon.slot]?.poweredDesired);
-      model.update(this.frameDelta);
+      model.update(this.objectDelta(object));
     }
+  }
+
+  /** An object's animation step: frozen while paused, unless Time Stop leaves it moving. */
+  private objectDelta(object: GameObject): number {
+    if (!this.worldPaused) return this.frameDelta;
+    return GameState.timeStopActive && GameState.timeStopExclusions?.has(object.id) ? this.frameDelta : 0;
   }
 
   /** Follow the creature's overlay animation (gestures, talk) on its body and head. */

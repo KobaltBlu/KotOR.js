@@ -280,8 +280,11 @@ export class Renderer {
   private presentGroupGeneration = -1;
   private camera: GPUCamera | null = null;
   private frame = 0;
-  private startTime = performance.now();
-  private lastTime = this.startTime;
+  private lastTime = performance.now();
+  /** Shader time in seconds: advances by wall time × {@link timeScale}. */
+  private elapsed = 0;
+  /** Scales how fast shader time runs (0 freezes grass sway, holograms and the like). */
+  timeScale = 1;
   private readonly loggedErrors = new Set<string>();
 
   constructor(readonly gpu: GPUContext, options: RendererOptions = {}) {
@@ -386,14 +389,15 @@ export class Renderer {
     if (this.targets.resize(width, height)) this.graph.resize(width, height);
 
     const now = performance.now();
-    const delta = (now - this.lastTime) / 1000;
+    const delta = ((now - this.lastTime) / 1000) * this.timeScale;
     this.lastTime = now;
+    this.elapsed += delta;
     this.camera = camera;
     if (this.autoUpdateMatrices) scene.updateMatrixWorld();
 
     this.collect(scene);
     this.prepareObjects(camera);
-    this.writeFrameUniforms(camera, width, height, (now - this.startTime) / 1000, delta);
+    this.writeFrameUniforms(camera, width, height, this.elapsed, delta);
     this.lights.upload();
     this.shadows.upload();
 
