@@ -41,6 +41,7 @@ import { frameBufferEffectsEnabled, resolveSpeedBlurPass } from "@engine/render/
 import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
+import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { EngineDebugType } from "@engine/enums/engine";
 
@@ -416,21 +417,9 @@ export class GpuAreaView {
       this.captureTarget = null;
       this.captureWithoutGui = false;
     }
-    const bytesPerRow = Math.ceil(width * 4 / 256) * 256;
-    const buffer = device.createBuffer({ label: 'capture', size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-    const encoder = device.createCommandEncoder({ label: 'capture' });
-    encoder.copyTextureToBuffer({ texture: target.handle }, { buffer, bytesPerRow }, [width, height]);
-    device.queue.submit([encoder.finish()]);
     try {
-      await buffer.mapAsync(GPUMapMode.READ);
-      const mapped = new Uint8Array(buffer.getMappedRange());
-      const pixels = new Uint8ClampedArray(new ArrayBuffer(width * height * 4));
-      for (let y = 0; y < height; y++) pixels.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + width * 4), y * width * 4);
-      for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
-      buffer.unmap();
-      return pixels;
+      return await readTexturePixels(device, target, true);
     } finally {
-      buffer.destroy();
       target.dispose();
     }
   }

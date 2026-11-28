@@ -77,6 +77,7 @@ interface Entry {
  */
 export class GpuMiniGameVisuals {
   private readonly entries = new Map<MiniGameSceneNode, Entry>();
+  private readonly building = new Set<Promise<void>>();
   private readonly visuals: MiniGameVisual[] = [];
 
   constructor(private readonly textures: GpuTextureCache, private readonly particles: GpuParticleSystem, private readonly scene: Node) {}
@@ -97,7 +98,9 @@ export class GpuMiniGameVisuals {
       if (!entry) {
         entry = { model: null, overlay: visual.overlay, seen: true, head: visual.source.attachedHead ?? null };
         this.entries.set(visual.source, entry);
-        void this.build(visual.source, entry);
+        const build = this.build(visual.source, entry);
+        this.building.add(build);
+        void build.finally(() => this.building.delete(build));
       }
       entry.seen = true;
       const model = entry.model;
@@ -116,6 +119,12 @@ export class GpuMiniGameVisuals {
       this.release(entry);
       this.entries.delete(source);
     }
+  }
+
+  /** Resolves once every model started so far is built and its textures are bound. */
+  async whenBuilt(): Promise<void> {
+    while (this.building.size) await Promise.all([...this.building]);
+    await Promise.all([...this.entries.values()].map((entry) => entry.model?.ready));
   }
 
   /** The scene node whose model drew `node` (a mesh of one of its models or its head), if any. */

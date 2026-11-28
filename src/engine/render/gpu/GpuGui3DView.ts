@@ -5,6 +5,7 @@ import { GpuParticleSystem, registerParticleShader } from "@engine/render/gpu/Gp
 import { registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
 import { selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 
 /** What the GPU side reads from a GUI 3D view (character, main menu, galaxy map). */
@@ -70,10 +71,23 @@ export class GpuGui3DView {
         label: 'gui-3d-view',
         size: [width, height],
         format: 'rgba8unorm',
-        usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING,
+        usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC,
       });
     }
     this.renderer.render(this.scene, this.camera, this.color);
+  }
+
+  /**
+   * A still of the view once everything in it is ready: models built,
+   * textures bound and pipelines compiled. Top-down RGBA.
+   */
+  async capture(source: Gui3DViewSource): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
+    this.render(source, 0);
+    await this.models.whenBuilt();
+    this.render(source, 0);
+    await this.renderer.whenPipelinesReady();
+    this.render(source, 0);
+    return this.color ? readTexturePixels(this.renderer.gpu.device, this.color) : null;
   }
 
   /** Follow the view's scene and draw it to the context's canvas (sized by the caller). */

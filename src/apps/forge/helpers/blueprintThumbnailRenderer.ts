@@ -162,6 +162,28 @@ async function renderFrame(ui: UI3DRenderer): Promise<void> {
   ui.renderer.render(ui.scene, ui.currentCamera);
 }
 
+/** The framed scene drawn offscreen with WebGPU, encoded like the canvas path. */
+async function renderWithGpu(ui: UI3DRenderer): Promise<Blob | null> {
+  const thumbnailer = await KotOR.GpuSceneThumbnailer.shared();
+  if (!thumbnailer) {
+    return null;
+  }
+  ui.camera.updateMatrixWorld();
+  const pixels = await thumbnailer.capture({
+    scene: ui.scene as unknown as KotOR.ThumbnailSource["scene"],
+    currentCamera: ui.camera,
+    clearColor: ui.clearColor,
+    ambient: { r: 0.5, g: 0.5, b: 0.5 },
+    sun: { r: 0.35, g: 0.35, b: 0.35 },
+  }, THUMB_SIZE, THUMB_SIZE);
+  if (!pixels) {
+    return null;
+  }
+  const canvas = new OffscreenCanvas(THUMB_SIZE, THUMB_SIZE);
+  canvas.getContext("2d")!.putImageData(new ImageData(pixels, THUMB_SIZE, THUMB_SIZE), 0, 0);
+  return canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
+}
+
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve) => {
     canvas.toBlob(
@@ -208,13 +230,18 @@ async function renderBlueprintThumbnail(
 
     ui.attachObject(object.container, false);
     frameModel(ui, model, type);
-    await renderFrame(ui);
 
-    if (!ui.canvas) {
-      return null;
+    let blob: Blob | null = null;
+    if (KotOR.resolveRendererBackend(globalThis.location?.search) === "webgpu") {
+      blob = await renderWithGpu(ui);
+    } else {
+      await renderFrame(ui);
+      if (!ui.canvas) {
+        return null;
+      }
+      blob = await canvasToBlob(ui.canvas);
     }
-    let blob = await canvasToBlob(ui.canvas);
-    if (!blob) {
+    if (!blob && ui.canvas) {
       blob = await new Promise<Blob | null>((resolve) => {
         ui.canvas!.toBlob((b) => resolve(b), "image/png");
       });
