@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Color } from "@math";
+import type { GuiChromeState } from "@engine/gui/GuiDrawState";
 import type { GUIChromeMapSlot, IGUIControlChrome } from "@engine/interface/gui/IGUIControlChrome";
 import { GameState } from "@engine/runtime/GameState";
 import { TextureLoader } from "@engine/loaders";
@@ -136,7 +137,7 @@ export function createGuiChrome(): IGUIControlChrome {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'GUIChrome';
   mesh.frustumCulled = false;
-  return { geometry, material, mesh };
+  return { geometry, material, mesh, state: material.uniforms as unknown as GuiChromeState };
 }
 
 export function stampRegionAttribute(geometry: THREE.BufferGeometry, region: number): void {

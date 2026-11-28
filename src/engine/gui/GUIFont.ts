@@ -1,3 +1,4 @@
+import type { GuiTextLayout } from "@engine/gui/GuiDrawState";
 import * as THREE from "three";
 import { Box3 } from "@math";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
@@ -259,7 +260,12 @@ export class GUIFont {
     return lineY;
   }
 
-  buildGeometry(geometry: THREE.BufferGeometry, text: string, alignment: GUIControlAlignment, maxWidth: number = 0): void {
+  /**
+   * Lay out `text` as glyph quads (xy positions from the line origin, uvs,
+   * indices) and, when given, write them into `geometry`. The returned layout
+   * is renderer-neutral: the WebGPU GUI draws it directly.
+   */
+  buildGeometry(geometry: THREE.BufferGeometry | null, text: string, alignment: GUIControlAlignment, maxWidth: number = 0): GuiTextLayout {
     if(!this.chars.length){
       this.builtLines = [];
       if(geometry){
@@ -268,7 +274,7 @@ export class GUIFont {
         geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(0), 1));
         computeBoundingBoxXY(geometry, []);
       }
-      return;
+      return { positions: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint16Array(0) };
     }
 
     const paragraphs: string[] = text.split('\n');
@@ -366,6 +372,7 @@ export class GUIFont {
       geometry.attributes.uv.needsUpdate = true;
       computeBoundingBoxXY(geometry, positions);
     }
+    return { positions, uvs, indices };
   }
 
 }

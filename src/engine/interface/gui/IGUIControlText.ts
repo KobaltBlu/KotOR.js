@@ -1,3 +1,4 @@
+import type { GuiTextLayout } from "@engine/gui/GuiDrawState";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 
 /**
@@ -17,6 +18,8 @@ export interface IGUIControlText {
   text: string,
   alignment: number, //9 //18 //17
   pulsing: number
+  /** Glyph quads of the current text (renderer-neutral). */
+  layout?: GuiTextLayout,
 
   geometry: THREE.BufferGeometry,
   material: THREE.ShaderMaterial,

@@ -1,0 +1,159 @@
+import { BufferUsage, ShaderStage, type PostEffect, type PostEffectTarget, type Texture } from "@gpu";
+import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
+import guiSource from "@engine/render/gpu/shaders/odysseyGui.wgsl";
+
+/**
+ * The game GUI as the last final-stage post effect: menus, the HUD, dialog
+ * and their text drawn over the finished frame from the GUI draw list, in
+ * texture runs with alpha blending.
+ */
+export class GpuGuiRenderer implements PostEffect {
+  readonly stage = 'final' as const;
+  enabled = true;
+  readonly list = new GpuGuiDrawList();
+  /** Resolves a GUI texture by resref (null until loaded). */
+  textureFor: (name: string) => Texture | null = () => null;
+  private readonly layout: GPUBindGroupLayout;
+  private readonly pipelineLayout: GPUPipelineLayout;
+  private readonly module: GPUShaderModule;
+  private readonly sampler: GPUSampler;
+  private readonly blank: GPUTexture;
+  private readonly blankView: GPUTextureView;
+  private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
+  private readonly groups = new Map<GPUTexture | Texture, Map<GPUTexture | Texture, GPUBindGroup>>();
+  private readonly views = new WeakMap<object, GPUTextureView>();
+  private buffer: GPUBuffer | null = null;
+
+  constructor(private readonly device: GPUDevice) {
+    this.layout = device.createBindGroupLayout({
+      label: 'gui',
+      entries: [
+        { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 1, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 2, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      ],
+    });
+    this.pipelineLayout = device.createPipelineLayout({ label: 'gui', bindGroupLayouts: [this.layout] });
+    this.module = device.createShaderModule({ label: 'odyssey-gui', code: guiSource });
+    this.sampler = device.createSampler({ label: 'gui', minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    this.blank = device.createTexture({ label: 'gui-blank', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    device.queue.writeTexture({ texture: this.blank }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
+    this.blankView = this.blank.createView();
+  }
+
+  /** Build this frame's GUI from the scene tree and the GUI camera's projection × view. */
+  update(root: GuiSceneNode | undefined, viewProjection: ArrayLike<number>): void {
+    this.list.build(root, viewProjection);
+  }
+
+  encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
+    const list = this.list;
+    if (!list.vertexCount) return;
+    const draws: { group: GPUBindGroup; first: number; count: number }[] = [];
+    for (const batch of list.batches) {
+      const border = batch.border ? this.textureFor(batch.border) : null;
+      const highlight = batch.highlight ? this.textureFor(batch.highlight) : null;
+      // A map still loading: skip rather than draw it white.
+      if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
+      draws.push({ group: this.group(border, highlight), first: batch.first, count: batch.count });
+    }
+    if (!draws.length) return;
+    const bytes = list.vertexCount * GUI_VERTEX_FLOATS * 4;
+    this.ensureBuffer(bytes);
+    this.device.queue.writeBuffer(this.buffer!, 0, list.vertices.buffer, list.vertices.byteOffset, bytes);
+    const pass = encoder.beginRenderPass({
+      label: 'gui',
+      colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
+    });
+    pass.setPipeline(this.pipeline(target.format));
+    pass.setVertexBuffer(0, this.buffer!);
+    for (const draw of draws) {
+      pass.setBindGroup(0, draw.group);
+      pass.draw(draw.count, 1, draw.first);
+    }
+    pass.end();
+  }
+
+  dispose(): void {
+    this.buffer?.destroy();
+    this.buffer = null;
+    this.blank.destroy();
+    this.groups.clear();
+  }
+
+  private ensureBuffer(bytes: number): void {
+    if (this.buffer && this.buffer.size >= bytes) return;
+    this.buffer?.destroy();
+    const size = Math.max(64 * 1024, 1 << Math.ceil(Math.log2(bytes)));
+    this.buffer = this.device.createBuffer({ label: 'gui-vertices', size, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST });
+  }
+
+  private view(texture: Texture | null): GPUTextureView {
+    if (!texture) return this.blankView;
+    let view = this.views.get(texture);
+    if (!view) {
+      view = texture.createView({ dimension: '2d' });
+      this.views.set(texture, view);
+    }
+    return view;
+  }
+
+  private group(border: Texture | null, highlight: Texture | null): GPUBindGroup {
+    const a = border ?? this.blank, b = highlight ?? this.blank;
+    let inner = this.groups.get(a);
+    if (!inner) this.groups.set(a, inner = new Map());
+    let group = inner.get(b);
+    if (!group) {
+      group = this.device.createBindGroup({
+        label: 'gui',
+        layout: this.layout,
+        entries: [
+          { binding: 0, resource: this.view(border) },
+          { binding: 1, resource: this.view(highlight) },
+          { binding: 2, resource: this.sampler },
+        ],
+      });
+      inner.set(b, group);
+    }
+    return group;
+  }
+
+  private pipeline(format: GPUTextureFormat): GPURenderPipeline {
+    let pipeline = this.pipelines.get(format);
+    if (!pipeline) {
+      const stride = GUI_VERTEX_FLOATS * 4;
+      pipeline = this.device.createRenderPipeline({
+        label: 'gui',
+        layout: this.pipelineLayout,
+        vertex: {
+          module: this.module,
+          entryPoint: 'vs_main',
+          buffers: [{
+            arrayStride: stride,
+            attributes: [
+              { shaderLocation: 0, offset: 0, format: 'float32x2' },
+              { shaderLocation: 1, offset: 8, format: 'float32x2' },
+              { shaderLocation: 2, offset: 16, format: 'float32x4' },
+              { shaderLocation: 3, offset: 32, format: 'float32x4' },
+              { shaderLocation: 4, offset: 48, format: 'float32x2' },
+            ],
+          }],
+        },
+        fragment: {
+          module: this.module,
+          entryPoint: 'fs_main',
+          targets: [{
+            format,
+            blend: {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            },
+          }],
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+      this.pipelines.set(format, pipeline);
+    }
+    return pipeline;
+  }
+}

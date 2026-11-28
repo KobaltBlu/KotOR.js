@@ -1,0 +1,90 @@
+import { describe, expect, it } from '@jest/globals';
+import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiControlSource, type GuiSceneNode } from '@engine/render/gpu/GpuGuiDrawList';
+
+const v = <T>(value: T) => ({ value });
+const white = { r: 1, g: 1, b: 1 };
+const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+function translate(x: number, y: number, z = 0) {
+  return { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1] };
+}
+
+function chromeState(over: Record<string, unknown> = {}): any {
+  return {
+    edgeMap: v({ name: 'EDGE' }), cornerMap: v({ name: 'corner' }), fillMap: v({ name: 'fill' }),
+    highlightEdgeMap: v({ name: 'hedge' }), highlightCornerMap: v(null), highlightFillMap: v(null),
+    hasEdgeMap: v(1), hasCornerMap: v(1), hasFillMap: v(1),
+    hasHighlightEdgeMap: v(1), hasHighlightCornerMap: v(0), hasHighlightFillMap: v(0),
+    diffuse: v({ r: 1, g: 0, b: 0 }), highlightDiffuse: v({ r: 0, g: 1, b: 0 }), fillDiffuse: v(white),
+    opacity: v(0.5), edgeOpacity: v(1), fillOpacity: v(0.25),
+    hovered: v(0), hoverMode: v(0), enableFrame: v(1), enableFill: v(1), fillFlipY: v(0),
+    ...over,
+  };
+}
+
+function control(order: number, state: any, z = 0, text?: GuiControlSource['text']): GuiSceneNode {
+  const widget: GuiSceneNode = { children: [] };
+  const mesh: GuiSceneNode = { renderOrder: order, matrixWorld: translate(0, 0, z) };
+  const c: GuiControlSource = {
+    widget,
+    chrome: { mesh, state, quads: [
+      { minX: -10, maxX: 10, minY: -5, maxY: 5, rotateZ: 0, region: 2 },
+      { minX: -10, maxX: -8, minY: -5, maxY: 5, rotateZ: 0, region: 0 },
+    ] },
+    text,
+  };
+  widget.userData = { control: c };
+  widget.children!.push(mesh);
+  if (text?.mesh) widget.children!.push(text.mesh);
+  return widget;
+}
+
+describe('GpuGuiDrawList', () => {
+  it('emits chrome pieces with their tints and batches by texture', () => {
+    const list = new GpuGuiDrawList();
+    list.build({ children: [control(1, chromeState())] }, identity);
+    expect(list.batches.map((b) => [b.border, b.highlight, b.count])).toEqual([['fill', null, 6], ['edge', null, 6]]);
+    const d = list.vertices;
+    // first vertex: fill TL, white tint at fill opacity, mode 0, opacity 0.5
+    expect(Array.from(d.slice(0, GUI_VERTEX_FLOATS))).toEqual([-10, 5, 0, 1, 1, 1, 1, 0.25, 1, 1, 1, 0, 0, 0.5]);
+    // edge vertex: border tint
+    expect(Array.from(d.slice(6 * GUI_VERTEX_FLOATS + 4, 6 * GUI_VERTEX_FLOATS + 8))).toEqual([1, 0, 0, 1]);
+  });
+
+  it('uses the highlight map while hovered and drops disabled regions', () => {
+    const list = new GpuGuiDrawList();
+    list.build({ children: [control(1, chromeState({ hovered: v(1), hoverMode: v(1), enableFill: v(0) }))] }, identity);
+    expect(list.batches.map((b) => [b.border, b.highlight])).toEqual([['edge', 'hedge']]);
+    expect(list.vertices[12]).toBe(2);
+  });
+
+  it('flips the fill v and sorts by render order then depth', () => {
+    const list = new GpuGuiDrawList();
+    const a = control(5, chromeState({ fillFlipY: v(1), enableFrame: v(0) }), 1);
+    const b = control(5, chromeState({ fillMap: v({ name: 'back' }), enableFrame: v(0) }), -1);
+    const c = control(2, chromeState({ fillMap: v({ name: 'first' }), enableFrame: v(0) }));
+    list.build({ children: [a, b, c] }, identity);
+    expect(list.batches.map((x) => x.border)).toEqual(['first', 'back', 'fill']);
+    expect(list.vertices[list.batches[2].first * GUI_VERTEX_FLOATS + 3]).toBe(0);
+  });
+
+  it('emits text glyphs through the GUI camera and skips hidden subtrees', () => {
+    const list = new GpuGuiDrawList();
+    const text = {
+      mesh: { renderOrder: 5, matrixWorld: translate(4, 2) } as GuiSceneNode,
+      layout: { positions: new Float32Array([0, 0, 0, -8, 8, -8, 8, 0]), uvs: new Float32Array([0, 1, 0, 0.9, 0.1, 0.9, 0.1, 1]), indices: new Uint16Array([0, 1, 2, 0, 2, 3]) },
+      material: { uniforms: { map: v({ name: 'fnt_d16x16' }), diffuse: v({ r: 0.5, g: 0.5, b: 1 }), opacity: v(0.75) } },
+    };
+    const hidden = control(1, chromeState());
+    hidden.visible = false;
+    const shown = control(9, chromeState({ enableFrame: v(0), enableFill: v(0) }), 0, text);
+    // 2D ortho: x / 100, y / 50
+    const projection = [0.01, 0, 0, 0, 0, 0.02, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    list.build({ children: [hidden, shown] }, projection);
+    expect(list.batches).toEqual([{ border: 'fnt_d16x16', highlight: null, first: 0, count: 6 }]);
+    const d = list.vertices;
+    expect(d[0]).toBeCloseTo(0.04);
+    expect(d[1]).toBeCloseTo(0.04);
+    expect(Array.from(d.slice(4, 8))).toEqual([0.5, 0.5, 1, 0.75]);
+  });
+});

@@ -54,7 +54,8 @@ import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { createGuiControlStruct, isTslGuiGame } from "@engine/gui/guiControlSchema";
 import {
   bindChromeTexture,
-  buildChromeGeometryForControl,
+  buildChromeGeometryFromWorldQuads,
+  chromeWorldQuadsFromRings,
   chromeFrameDimension,
   chromeTextureGuiSize,
   createGuiChrome,
@@ -2062,7 +2063,8 @@ export class GUIControl {
 
     // Rings shrink from the right; fillOffset is baked into outerR (no extra X nudge).
     // flipLeft: translate the whole mesh so the missing strip sits on the left.
-    this.chrome.geometry = buildChromeGeometryForControl(ew, eh, dim, shrink, 0);
+    this.chrome.quads = chromeWorldQuadsFromRings(ew, eh, dim, shrink, 0);
+    this.chrome.geometry = buildChromeGeometryFromWorldQuads(this.chrome.quads);
     if(this.chrome.mesh){
       this.chrome.mesh.geometry = this.chrome.geometry;
       this.chrome.mesh.position.z = this.zOffset;
@@ -2152,7 +2154,7 @@ export class GUIControl {
       return;
 
     if(this.guiFont){
-      this.guiFont.buildGeometry(this.text.geometry, this.text.text, this.text.alignment, this.getInnerSize().width);
+      this.text.layout = this.guiFont.buildGeometry(this.text.geometry, this.text.text, this.text.alignment, this.getInnerSize().width);
       this.alignText();
     }
     

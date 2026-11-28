@@ -1,3 +1,5 @@
+import type { ChromeWorldQuad } from "@engine/gui/chromeGeometry";
+import type { GuiChromeState } from "@engine/gui/GuiDrawState";
 /**
  * IGUIControlChrome interface.
  *
@@ -19,6 +21,10 @@ export type GUIChromeMapSlot =
   | 'highlightFillMap';
 
 export interface IGUIControlChrome {
+  /** The nine frame / fill pieces in widget space (renderer-neutral; absent for custom fills). */
+  quads?: ChromeWorldQuad[];
+  /** Renderer-neutral chrome state (the material's uniform record). */
+  state?: GuiChromeState;
   geometry: THREE.BufferGeometry;
   material: THREE.ShaderMaterial;
   mesh: THREE.Mesh;

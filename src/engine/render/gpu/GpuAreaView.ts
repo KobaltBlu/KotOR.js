@@ -26,6 +26,8 @@ import { GpuVideoEffects, type VideoEffectState } from "@engine/render/gpu/GpuVi
 import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
 import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
 import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
+import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
+import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
@@ -160,6 +162,10 @@ export class GpuAreaView {
   private readonly objectModels = new Set<unknown>();
   /** Swoop / turret 4:3 bars (last before the GUI). */
   private readonly aspectMask: GpuAspectMask;
+  /** The game GUI, drawn last over the frame. */
+  private readonly gui: GpuGuiRenderer;
+  private readonly guiProjection = new Matrix4();
+  private readonly guiView = new Matrix4();
   /** Lens flares of the lights around the party leader (after the video effects). */
   private readonly lensFlares: GpuLensFlares;
   private readonly flareLights: FlareLight[] = [];
@@ -205,12 +211,24 @@ export class GpuAreaView {
     this.renderer.postEffects.push(this.lensFlares);
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
+    this.gui = new GpuGuiRenderer(gpu.device);
+    this.gui.textureFor = (name) => this.screenTexture(name);
+    this.renderer.postEffects.push(this.gui);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
     this.miniGame = new GpuMiniGameVisuals(this.textures, this.particles, this.scene);
     this.renderer.visibleBundleGroups = new Set();
     void this.loadDistortionTexture();
+  }
+
+  /** This frame's GUI from the game's GUI scene, seen through the GUI camera. */
+  private syncGui(): void {
+    const camera = GameState.camera_gui;
+    if (!camera) return;
+    const viewProjection = this.guiProjection.fromArray(camera.projectionMatrix.elements)
+      .multiply(this.guiView.fromArray(camera.matrixWorldInverse.elements));
+    this.gui.update(GameState.scene_gui as unknown as GuiSceneNode, viewProjection.elements);
   }
 
   /** Minigame models while a swoop / turret game runs, and its 4:3 mask. */
@@ -328,6 +346,7 @@ export class GpuAreaView {
     this.videoEffects.dispose();
     this.lensFlares.dispose();
     this.aspectMask.dispose();
+    this.gui.dispose();
     this.textures.dispose();
     this.gpu.dispose();
     this.canvas.remove();
@@ -362,6 +381,7 @@ export class GpuAreaView {
     this.updateGrass(area);
     this.textures.updateAnimations(this.frameDelta);
     this.textures.refreshLightmapBindings();
+    this.syncGui();
     this.renderer.render(this.scene, this.camera);
   }
 
