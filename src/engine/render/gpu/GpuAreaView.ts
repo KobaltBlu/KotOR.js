@@ -21,6 +21,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { GpuEffectVisuals } from "@engine/render/gpu/GpuEffectVisuals";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 
 const _matrix = new Matrix4();
@@ -139,6 +140,8 @@ export class GpuAreaView {
   private readonly overlays = new WeakMap<GpuOdysseyModel, string>();
   /** Particle simulation every emitter joins (a renderer compute job). */
   private readonly particles: GpuParticleSystem;
+  /** Game effect models (impact VFX, beams) on their hosts. */
+  private readonly effects: GpuEffectVisuals;
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
   /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
   private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
@@ -161,6 +164,7 @@ export class GpuAreaView {
     this.renderer.computeJobs.add(this.particles);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
+    this.effects = new GpuEffectVisuals(this.textures, this.particles);
     this.renderer.visibleBundleGroups = new Set();
     void this.loadDistortionTexture();
   }
@@ -224,6 +228,7 @@ export class GpuAreaView {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
+    this.effects.clear();
     this.particles.collision.dispose();
     this.particles.pointWind.dispose();
     this.renderer.dispose();
@@ -250,6 +255,7 @@ export class GpuAreaView {
     this.lastFrameTime = now;
     this.syncParticleEnvironment();
     this.updateObjects();
+    this.effects.sync(this.objects);
     this.updateRoomAnimators(area);
     this.weather.update(area.weather?.visual, this.frameDelta);
     this.updateLights(area);
@@ -275,6 +281,7 @@ export class GpuAreaView {
       this.scene.remove(group);
       group.disposeEmitters();
     }
+    this.effects.clear();
     this.weather.clear();
     this.particles.disposeAll();
     this.particles.collision.clear();

@@ -43,7 +43,8 @@ export class EffectBeam extends GameEffect {
 
     super.initialize();
 
-    switch(this.visualEffect.progfx_duration){
+    // 2DA cells are strings.
+    switch(Number(this.visualEffect?.progfx_duration)){
       case 616:
         this.modelName = 'v_coldray_dur';
       break;
@@ -101,6 +102,8 @@ export class EffectBeam extends GameEffect {
           context: this.object.context,
           onComplete: (model: OdysseyModel3D) => {
             this.model = model;
+            // The effect is applied without waiting for its model.
+            if(this.applied) this.attachBeam();
             resolve();
           }
         });
@@ -115,8 +118,12 @@ export class EffectBeam extends GameEffect {
       return;
 
     super.onApply();
+    this.attachBeam();
+  }
 
-    if(!(this.model instanceof OdysseyModel3D))
+  /** Hang the beam on the caster's body node, aimed at the target (once applied and loaded). */
+  private attachBeam(){
+    if(!(this.model instanceof OdysseyModel3D) || this.model.parent)
       return;
 
     const caster = this.getCaster();
@@ -164,6 +171,15 @@ export class EffectBeam extends GameEffect {
         return byName('rhand');
       default:
         return undefined;
+    }
+  }
+
+  onRemove(){
+    super.onRemove();
+    if(this.model instanceof OdysseyModel3D){
+      this.model.removeFromParent();
+      this.model.dispose();
+      this.model = undefined;
     }
   }
 
