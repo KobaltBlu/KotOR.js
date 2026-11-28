@@ -53,6 +53,8 @@ export * from "@engine/debug/inspect/worldMarkers";
 export * from "@engine/debug/server";
 export * as Gpu from "@gpu";
 export * from "@engine/render/gpu/GpuAreaView";
+export * from "@engine/render/gpu/GpuForgeView";
+export * from "@engine/runtime/RendererBackend";
 export * from "@engine/render/gpu/GpuModelBuilder";
 export * from "@engine/render/gpu/GpuOdysseyModel";
 export * from "@engine/render/gpu/GpuTextureCache";

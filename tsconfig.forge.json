@@ -21,6 +21,8 @@
       "@core/*": ["./src/core/*"],
       "@math": ["./src/math/index.ts"],
       "@math/*": ["./src/math/*"],
+      "@gpu": ["./src/gpu/index.ts"],
+      "@gpu/*": ["./src/gpu/*"],
       "@engine": ["./src/engine/index.ts"],
       "@engine/*": ["./src/engine/*"],
       "@apps/*": ["./src/apps/*"],
@@ -31,6 +33,7 @@
       "@types/wicg-file-system-access",
       "node",
       "offscreencanvas",
+      "@webgpu/types",
     ],
     "lib": [
       "ESNext",
@@ -46,6 +49,7 @@
     "src/apps/common/**/*.tsx",
     "src/core/types",
     "src/types/**/*.d.ts",
+    "src/gpu/wgsl.d.ts",
     "src/index.d.ts"
   ],
   "exclude": ["node_modules", "src/**/*.spec.ts"]

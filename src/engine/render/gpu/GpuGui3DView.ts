@@ -63,9 +63,7 @@ export class GpuGui3DView {
   /** Follow the view's scene and draw it at the view's size. */
   render(source: Gui3DViewSource, delta: number): void {
     const width = Math.max(1, Math.floor(source.width)), height = Math.max(1, Math.floor(source.height));
-    this.models.sync(source.scene, null, NO_SKIP, delta);
-    if (!this.syncCamera(source, width / height)) return;
-    this.updateLights();
+    if (!this.prepare(source, width / height, delta)) return;
     if (!this.color || this.color.width !== width || this.color.height !== height) {
       this.color?.dispose();
       this.color = new Texture(this.renderer.gpu.device, {
@@ -76,6 +74,22 @@ export class GpuGui3DView {
       });
     }
     this.renderer.render(this.scene, this.camera, this.color);
+  }
+
+  /** Follow the view's scene and draw it to the context's canvas (sized by the caller). */
+  present(source: Gui3DViewSource, delta: number): void {
+    const canvas = this.renderer.gpu.canvas;
+    if (!canvas || canvas.width < 1 || canvas.height < 1) return;
+    if (!this.prepare(source, canvas.width / canvas.height, delta)) return;
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Models, camera and lights for this frame; false without a camera. */
+  private prepare(source: Gui3DViewSource, aspect: number, delta: number): boolean {
+    this.models.sync(source.scene, null, NO_SKIP, delta);
+    if (!this.syncCamera(source, aspect)) return false;
+    this.updateLights();
+    return true;
   }
 
   dispose(): void {

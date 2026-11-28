@@ -242,6 +242,9 @@ export class UI3DRenderer extends EventListenerModel {
   viewHelper: ViewHelper;
 
   // Camera preview
+  /** The WebGPU drawing of this viewport (`?renderer=webgpu`). */
+  gpuView: KotOR.GpuForgeView | null = null;
+  private gpuViewPending = false;
   previewCamera: THREE.PerspectiveCamera | null = null;
   previewEnabled: boolean = false;
   previewSize: number = 400; // Size of preview in pixels
@@ -1309,7 +1312,32 @@ export class UI3DRenderer extends EventListenerModel {
       if(this.canvas.parentElement) this.resizeObserver.observe(this.canvas.parentElement);
       this.setSize(this.canvas.width, this.canvas.height);
       this.processEventListener('onCanvasAttached', [this.canvas]);
+      this.attachGpuView();
     }
+  }
+
+  /** `?renderer=webgpu`: draw this viewport with WebGPU over the canvas. */
+  private attachGpuView(): void {
+    if(this.gpuView || this.gpuViewPending) return;
+    if(KotOR.resolveRendererBackend(globalThis.location?.search) !== 'webgpu') return;
+    this.gpuViewPending = true;
+    const viewport = this;
+    void KotOR.GpuForgeView.attach({
+      get canvas() { return viewport.canvas; },
+      get scene() { return viewport.scene as unknown as KotOR.ForgeViewportSource["scene"]; },
+      get currentCamera() { return viewport.guiMode ? null : viewport.currentCamera; },
+      get clearColor() { return viewport.clearColor; },
+      get enabled() { return viewport.enabled; },
+      ambient: { r: 0.5, g: 0.5, b: 0.5 },
+      sun: { r: 0.35, g: 0.35, b: 0.35 },
+    }).then((view) => {
+      this.gpuViewPending = false;
+      if(!this.canvas){ view?.dispose(); return; }
+      this.gpuView = view;
+    }).catch((error) => {
+      this.gpuViewPending = false;
+      console.warn('UI3DRenderer: WebGPU viewport unavailable', error);
+    });
   }
 
   private buildCamera(){
@@ -1827,6 +1855,8 @@ export class UI3DRenderer extends EventListenerModel {
     
     if(this.renderer) this.renderer.dispose();
     this.renderer = undefined;
+    this.gpuView?.dispose();
+    this.gpuView = null;
 
     if(this.orbitControls){
       this.orbitControls.dispose();
