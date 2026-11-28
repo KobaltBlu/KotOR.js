@@ -50,6 +50,13 @@ export class GrassTrampleField {
   private activeFlag: Uint8Array;
   private active: number[] = [];
   private data: Uint8Array;
+  /** Bumped whenever the encoded bend texels change. */
+  version = 0;
+
+  /** Encoded bend texels (RGBA8, size x size, repeat-wrapped at world.xy / window size). */
+  get pixels(): Uint8Array {
+    return this.data;
+  }
   private dirty = false;
 
   private originX = 0;
@@ -81,6 +88,7 @@ export class GrassTrampleField {
     this.texture.minFilter = THREE.LinearFilter;
     this.texture.generateMipmaps = false;
     this.texture.needsUpdate = true;
+    this.version++;
   }
 
   get activeCount(): number {
@@ -96,6 +104,7 @@ export class GrassTrampleField {
     this.centerY = Number.NaN;
     this.window.w = 0;
     this.texture.needsUpdate = true;
+    this.version++;
     this.dirty = false;
   }
 
@@ -260,6 +269,7 @@ export class GrassTrampleField {
 
     if(this.dirty){
       this.texture.needsUpdate = true;
+    this.version++;
       this.dirty = false;
     }
   }

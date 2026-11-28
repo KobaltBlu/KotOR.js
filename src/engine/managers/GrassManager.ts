@@ -1,36 +1,25 @@
 import * as THREE from "three";
-import { Box3, Matrix4, Sphere, Triangle, Vector2, Vector3, Vector4 } from "@math";
+import { Box3, Sphere, Vector2, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { WindManager } from "@engine/managers/WindManager";
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import {
   GRASS_ALPHA_TEST_DEFAULT,
-  GRASS_BIN_CELL_SIZE,
   GRASS_BLADE_SEGMENTS,
   GRASS_CLUMP_CARDS,
-  GRASS_DENSITY_SCALE,
-  binCellKey,
   colorFromAreDword,
-  computeFaceGrassCount,
-  computeGrassBoundaryEdges,
   computeGrassLodFraction,
-  faceVertexPositions,
   grassInstanceRank,
   grassMeshOffset,
-  grassValueNoise,
   grassVisibleInstanceCount,
-  normalizeGrassProbability,
-  pickGrassTextureQuad,
   resolveGrassFaces,
-  shuffleInPlace,
-  triangleR2Barycentric,
   type GrassFaceSource,
 } from "@engine/managers/grass/grassHelpers";
 import { GrassTrampleField } from "@engine/managers/grass/GrassTrampleField";
+import { binGrassPlacements, grassProbability, placeGrassBlades, type GrassBladePlacement } from "@engine/managers/grass/grassPlacement";
 
 export type GrassBin = {
   mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -43,16 +32,7 @@ export type GrassBin = {
   total?: number;
 };
 
-type BladePlacement = {
-  matrix: Matrix4;
-  grassQuads: [number, number, number];
-  lightmapUV: Vector2;
-  seed: number;
-  brightness: number;
-  dryness: number;
-  worldX: number;
-  worldY: number;
-};
+type BladePlacement = GrassBladePlacement;
 
 type TrampleBody = {
   position: Vector3;
@@ -62,10 +42,6 @@ type TrampleBody = {
   getPersonalSpace?: () => number;
 };
 
-/** Blend of face normal -> world up for blade growth direction. */
-const GRASS_UPRIGHT_BIAS = 0.7;
-/** Fraction of quadSize over which blades taper down at grass borders. */
-const GRASS_EDGE_TAPER = 0.6;
 
 /**
  * Scene-level grass: ARE params, WOK/AABB placement, spatial bins, GPU wind.
@@ -127,16 +103,10 @@ export class GrassManager {
       return;
     }
 
-    const probability = new Vector4(
-      area.grass.probability.lowerLeft,
-      area.grass.probability.lowerRight,
-      area.grass.probability.upperLeft,
-      area.grass.probability.upperRight
-    );
-    normalizeGrassProbability(probability);
+    const probability = grassProbability(area.grass);
 
     const bladeGeom = this.createClumpGeometry(quadSize);
-    const placements = this.placeBlades(
+    const placements = placeGrassBlades(
       room,
       resolved.faces,
       resolved.source,
@@ -458,149 +428,6 @@ export class GrassManager {
     material.needsUpdate = true;
   }
 
-  private placeBlades(
-    room: AreaRoom,
-    faces: OdysseyFace3[],
-    source: GrassFaceSource,
-    aabbVertices: number[] | undefined,
-    walkmesh: any,
-    aabb: OdysseyModelNodeAABB | undefined,
-    density: number,
-    quadSize: number,
-    probability: Vector4
-  ): BladePlacement[] {
-    const placements: BladePlacement[] = [];
-    const FA = new Vector3();
-    const FB = new Vector3();
-    const FC = new Vector3();
-    const normal = new Vector3();
-    const up = new Vector3();
-    const right = new Vector3();
-    const forward = new Vector3();
-    const root = new Vector3();
-    const tmp = new Vector3();
-    const bary = new Vector3();
-    const basis = new Matrix4();
-    const uvA = new Vector2();
-    const uvB = new Vector2();
-    const uvC = new Vector2();
-    const worldUp = new Vector3(0, 0, 1);
-    const triangle = new Triangle();
-
-    const boundary = computeGrassBoundaryEdges(faces, source, aabbVertices, walkmesh);
-    const taper = quadSize * GRASS_EDGE_TAPER;
-    // WOK verts are already world-space; AABB verts are local to room+aabb.
-    const roomOffset = grassMeshOffset(source, room.position, aabb?.position);
-
-    const uv2 = aabb?.tvectors?.[1];
-    // Lightmap UVs are authored on the AABB/MDL mesh, not the WOK.
-    const hasLightmapUV = !!(source === "aabb" && aabb?.textureMap2 && uv2?.length);
-
-    for(let k = 0; k < faces.length; k++){
-      const face = faces[k];
-      faceVertexPositions(face, source, aabbVertices, walkmesh, FA, FB, FC);
-      triangle.set(FA, FB, FC);
-      const grassCount = computeFaceGrassCount(triangle.getArea(), density, GRASS_DENSITY_SCALE);
-      if(grassCount < 1) continue;
-
-      if(face.normal){
-        normal.copy(face.normal);
-      }else{
-        normal.set(0, 0, 0);
-      }
-      if(normal.lengthSq() < 1e-10){
-        triangle.getNormal(normal);
-        if(normal.lengthSq() < 1e-10) normal.set(0, 0, 1);
-      }
-      normal.normalize();
-      if(normal.z < 0) normal.negate();
-      // Grass grows toward the sky, leaning only a little with the slope.
-      up.copy(normal).lerp(worldUp, GRASS_UPRIGHT_BIAS).normalize();
-
-      const edges = boundary[k];
-
-      if(hasLightmapUV && uv2){
-        uvA.set(uv2[face.a * 2], uv2[face.a * 2 + 1]);
-        uvB.set(uv2[face.b * 2], uv2[face.b * 2 + 1]);
-        uvC.set(uv2[face.c * 2], uv2[face.c * 2 + 1]);
-      }
-
-      const offU = Math.random();
-      const offV = Math.random();
-      for(let j = 0; j < grassCount; j++){
-        triangleR2Barycentric(j, offU, offV, bary);
-        const wa = bary.x;
-        const wb = bary.y;
-        const wc = bary.z;
-        root.set(
-          wa * FA.x + wb * FB.x + wc * FC.x,
-          wa * FA.y + wb * FB.y + wc * FC.y,
-          wa * FA.z + wb * FB.z + wc * FC.z
-        );
-
-        // Taper toward borders with paths/walls instead of a hard bald strip.
-        let edgeScale = 1;
-        if(edges){
-          let d = Infinity;
-          if(edges & 1) d = Math.min(d, this.pointToSegmentDistance(root, FA, FB));
-          if(edges & 2) d = Math.min(d, this.pointToSegmentDistance(root, FB, FC));
-          if(edges & 4) d = Math.min(d, this.pointToSegmentDistance(root, FC, FA));
-          if(d < taper){
-            const t = d / taper;
-            if(t < 0.12) continue;
-            edgeScale = 0.3 + 0.7 * t * t * (3 - 2 * t);
-          }
-        }
-
-        const wx = root.x + roomOffset.x;
-        const wy = root.y + roomOffset.y;
-        // Meadow-scale height patches + per-clump jitter.
-        const patch = grassValueNoise(wx * 0.11, wy * 0.11);
-        const heightScale = (0.7 + 0.55 * patch) * (0.85 + Math.random() * 0.3) * edgeScale;
-        const widthScale = (0.85 + Math.random() * 0.3) * (0.6 + 0.4 * edgeScale);
-
-        // Random yaw about the growth axis.
-        const yaw = Math.random() * Math.PI * 2;
-        tmp.set(Math.cos(yaw), Math.sin(yaw), 0);
-        right.copy(tmp).addScaledVector(up, -tmp.dot(up)).normalize();
-        forward.crossVectors(right, up).normalize();
-
-        basis.makeBasis(
-          right.multiplyScalar(widthScale),
-          tmp.copy(up).multiplyScalar(heightScale),
-          forward.multiplyScalar(widthScale)
-        );
-        basis.setPosition(root);
-
-        const lm = new Vector2(0, 0);
-        if(hasLightmapUV){
-          lm.set(
-            uvA.x * wa + uvB.x * wb + uvC.x * wc,
-            uvA.y * wa + uvB.y * wb + uvC.y * wc
-          );
-        }
-
-        const dryPatch = grassValueNoise(wx * 0.07 + 31.7, wy * 0.07 - 12.3);
-        placements.push({
-          matrix: basis.clone(),
-          grassQuads: [
-            pickGrassTextureQuad(probability),
-            pickGrassTextureQuad(probability),
-            pickGrassTextureQuad(probability),
-          ],
-          lightmapUV: lm,
-          seed: Math.random(),
-          brightness: 0.86 + Math.random() * 0.22,
-          dryness: Math.max(0, dryPatch - 0.55) * 1.6 * (0.6 + Math.random() * 0.4),
-          worldX: wx,
-          worldY: wy,
-        });
-      }
-    }
-
-    return placements;
-  }
-
   private buildBins(
     room: AreaRoom,
     bladeGeom: THREE.BufferGeometry,
@@ -609,17 +436,6 @@ export class GrassManager {
     source: GrassFaceSource,
     aabb: OdysseyModelNodeAABB | undefined
   ): GrassBin[] {
-    const buckets = new Map<string, BladePlacement[]>();
-    for(let i = 0; i < placements.length; i++){
-      const p = placements[i];
-      const key = binCellKey(p.worldX, p.worldY, GRASS_BIN_CELL_SIZE);
-      let list = buckets.get(key);
-      if(!list){
-        list = [];
-        buckets.set(key, list);
-      }
-      list.push(p);
-    }
 
     // WOK verts are world-space already — leave mesh at origin.
     // AABB verts are room/aabb-local — offset the instanced mesh.
@@ -630,10 +446,8 @@ export class GrassManager {
       : 1;
 
     const bins: GrassBin[] = [];
-    for(const list of buckets.values()){
-      if(!list.length) continue;
-      // Random order: any prefix is an even subset, so LOD can draw a prefix.
-      shuffleInPlace(list);
+    // Each bin is shuffled: any prefix is an even subset, so LOD can draw a prefix.
+    for(const list of binGrassPlacements(placements)){
 
       const cloned = bladeGeom.clone();
       const geometry = new THREE.InstancedBufferGeometry();
@@ -692,21 +506,5 @@ export class GrassManager {
     }
 
     return bins;
-  }
-
-  private readonly _edgeTmp = new Vector3();
-  private readonly _pointTmp = new Vector3();
-  private readonly _closestTmp = new Vector3();
-
-  private pointToSegmentDistance(point: Vector3, segA: Vector3, segB: Vector3): number {
-    this._edgeTmp.subVectors(segB, segA);
-    this._pointTmp.subVectors(point, segA);
-    const edgeLenSq = this._edgeTmp.lengthSq();
-    if(edgeLenSq <= 0){
-      return point.distanceTo(segA);
-    }
-    const t = Math.max(0, Math.min(1, this._pointTmp.dot(this._edgeTmp) / edgeLenSq));
-    this._closestTmp.copy(segA).addScaledVector(this._edgeTmp, t);
-    return point.distanceTo(this._closestTmp);
   }
 }

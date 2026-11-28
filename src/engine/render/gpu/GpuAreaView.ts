@@ -11,6 +11,11 @@ import { GpuOdysseyModel, type GpuOdysseyLight, type GpuOdysseyModelOptions } fr
 import { GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
 import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
+import { GpuGrass, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
+import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
+import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
+import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 
@@ -69,6 +74,17 @@ function partsKey(parts: CreatureParts | null): string {
   return parts ? [parts.body, parts.bodyTexture, parts.head, parts.headTexture, parts.rhand, parts.lhand, parts.helm, parts.bodyEnvMap, parts.hologram].join('|') : '';
 }
 
+/** The room model's AABB (walkmesh) node, which grass falls back to and takes lightmap UVs from. */
+function findAabbNode(node: OdysseyModelNode | undefined): OdysseyModelNodeAABB | undefined {
+  if (!node) return undefined;
+  if ((node.nodeType & OdysseyModelNodeType.AABB) === OdysseyModelNodeType.AABB) return node as OdysseyModelNodeAABB;
+  for (const child of node.children ?? []) {
+    const found = findAabbNode(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 async function loadMdl(resref: string | undefined): Promise<OdysseyModel | undefined> {
   if (!resref) return undefined;
   return MDLLoader.loader.load(resref).catch((): undefined => undefined);
@@ -97,6 +113,9 @@ export class GpuAreaView {
   private readonly rooms = new Map<string, Group>();
   /** Each built room's MDL lights, fixed in world space. */
   private readonly roomLights = new Map<string, GpuOdysseyLight[]>();
+  /** Each room's grass (ARE grass over its grass faces). */
+  private readonly grass = new Map<string, GpuGrass>();
+  private trample: GpuGrassTrample | null = null;
   private staged: StagedLight[] = [];
   private readonly shadowSelector = new GpuShadowSelector();
   private readonly sceneLights: GpuOdysseyLight[] = [];
@@ -118,6 +137,7 @@ export class GpuAreaView {
   private constructor(readonly canvas: HTMLCanvasElement, readonly gpu: GPUContext) {
     this.renderer = new Renderer(gpu, { autoResize: true });
     registerOdysseyShaders(this.renderer.shaders);
+    registerGrassShader(this.renderer.shaders);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.renderer.visibleBundleGroups = new Set();
   }
@@ -175,6 +195,7 @@ export class GpuAreaView {
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
     this.renderer.dispose();
+    this.trample?.dispose();
     this.textures.dispose();
     this.gpu.dispose();
     this.canvas.remove();
@@ -195,6 +216,7 @@ export class GpuAreaView {
     this.lastFrameTime = now;
     this.updateObjects();
     this.updateLights(area);
+    this.updateGrass(area);
     this.textures.updateAnimations(this.frameDelta);
     this.textures.refreshLightmapBindings();
     this.renderer.render(this.scene, this.camera);
@@ -213,6 +235,8 @@ export class GpuAreaView {
   private switchArea(area: Area | null): void {
     for (const group of this.rooms.values()) this.scene.remove(group);
     for (const group of this.objects.values()) this.scene.remove(group);
+    for (const grass of this.grass.values()) this.scene.remove(grass.group);
+    this.grass.clear();
     this.rooms.clear();
     this.roomLights.clear();
     this.shadowSelector.clear();
@@ -247,6 +271,39 @@ export class GpuAreaView {
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
+    await this.buildGrass(room, name);
+  }
+
+  /** Grow the area's ARE grass over the room's grass faces. */
+  private async buildGrass(room: AreaRoom, name: string): Promise<void> {
+    const area = room.area;
+    const look = area?.grass;
+    if (!look) return;
+    const layout = layoutRoomGrass(room, look, findAabbNode(room.model.sourceModel.rootNode));
+    if (!layout) return;
+    const field = GameState.grassManager?.trample;
+    if (field && !this.trample) this.trample = new GpuGrassTrample(this.gpu.device, field.size);
+    const grass = await GpuGrass.create(layout, look, this.textures, this.trample);
+    if (!grass || this.disposed || this.area !== GameState.module?.area) return;
+    grass.group.name = `grass_${name}`;
+    this.scene.add(grass.group);
+    grass.group.updateMatrixWorld(true);
+    this.grass.set(name, grass);
+  }
+
+  /** Grass LOD, wind and trample for the rooms VIS shows. */
+  private updateGrass(area: Area): void {
+    if (!this.grass.size) return;
+    const field = GameState.grassManager?.trample;
+    if (field && this.trample) this.trample.sync(field.pixels, field.version);
+    const wind = GameState.windManager?.globalWind ?? { x: 0, y: 0, z: 0 };
+    const camera = this.camera.position;
+    for (const room of area.rooms ?? []) {
+      const grass = room.roomName ? this.grass.get(room.roomName) : undefined;
+      if (!grass) continue;
+      grass.group.visible = !!room.model?.visible;
+      if (grass.group.visible) grass.update(camera, wind, field && this.trample ? field.window : null);
+    }
   }
 
   /** Build a native model for each placeable, door and creature; drop ones that left the area. */

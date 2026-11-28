@@ -11,6 +11,7 @@ import type { Texture } from '../core/Texture';
 import type { Geometry } from '../scene/Geometry';
 import type { Material, MaterialBlending } from '../scene/Material';
 import type { Mesh } from '../scene/Mesh';
+import type { Instances } from '../scene/Instances';
 import type { Node } from '../scene/Node';
 import { shaderSources } from '../shaders';
 import { worldBoundingSphere } from './Culling';
@@ -102,6 +103,19 @@ interface DrawState {
   formats: string;
   /** Position/normal come from the skinning pass's output. */
   skinned: boolean;
+  /** Group 1 holds the mesh's instance data. */
+  instanced: boolean;
+}
+
+/** GPU side of an Instances: storage data plus the object-index uniform, bound at group 1. */
+interface InstanceResources {
+  storage: Buffer;
+  uniform: Buffer;
+  group: GPUBindGroup;
+  capacityBytes: number;
+  version: number;
+  objectIndex: number;
+  count: number;
 }
 
 /** Depth-only pipeline for a shadow caster. */
@@ -198,6 +212,7 @@ export class Renderer {
   private readonly emptyGroup: GPUBindGroup;
   private readonly drawStates = new WeakMap<Mesh, DrawState>();
   private readonly textureGroups = new WeakMap<Material, TextureGroup>();
+  private readonly instanceResources = new WeakMap<Instances, InstanceResources>();
   private readonly staticLists = new Map<string | number, Mesh[]>();
   private readonly dynamic: Mesh[] = [];
   private readonly opaque: DrawItem[] = [];
@@ -258,6 +273,10 @@ export class Renderer {
     }
     this.shaders.register('gpu:shadow', shaderSources.shadow);
     this.emptyGroup = device.createBindGroup({ label: 'empty', layout: this.layouts.get('empty', []), entries: [] });
+    this.layouts.get('instances', [
+      { binding: 0, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+    ]);
     this.layouts.get('present', [{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } }]);
 
     const caps = gpu.capabilities;
@@ -355,7 +374,7 @@ export class Renderer {
     scene.traverseVisible((node) => {
       const mesh = node as Mesh;
       if (!mesh.isMesh || !mesh.material.visible) return;
-      if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.material.transparent) {
+      if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.instances && !mesh.material.transparent) {
         let list = this.staticLists.get(mesh.bundleGroup);
         if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
         list.push(mesh);
@@ -405,7 +424,7 @@ export class Renderer {
       objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lights0, lights1);
       if (world.radius < 0) continue;
       const transparent = mesh.material.transparent;
-      const gpuCull = !transparent && this.culler !== null;
+      const gpuCull = !transparent && this.culler !== null && !mesh.instances;
       if (!gpuCull && !frustum.intersectsSphere(world)) { stats.culled++; continue; }
       const state = this.drawState(mesh);
       if (state === FAILED) continue;
@@ -426,7 +445,8 @@ export class Renderer {
       item.indirect = -1;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
       (transparent ? this.transparent : this.opaque).push(item);
-      if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
+      if (mesh.instances) this.syncInstances(mesh.instances, index);
+      else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
     }
     objects.upload(base, this.dynamic.length);
     this.materials.flush();
@@ -434,13 +454,16 @@ export class Renderer {
     this.opaque.sort(compareOpaque);
     this.transparent.sort(compareTransparent);
     if (this.culler) {
+      let culled = 0;
       for (const item of this.opaque) {
+        if (item.mesh.instances) continue;
+        culled++;
         const indexed = item.record.index !== null;
         const baseVertex = item.skinBase >= 0 ? 0 : item.record.baseVertex;
         const first = (indexed ? item.record.firstIndex : baseVertex) + item.mesh.drawStart;
         item.indirect = this.culler.add(item.objectIndex, indexed, item.mesh.drawCount, first, baseVertex);
       }
-      stats.gpuCulled = this.opaque.length;
+      stats.gpuCulled = culled;
     }
 
     this.ensureFrameBindGroup();
@@ -497,6 +520,7 @@ export class Renderer {
   // --- per-mesh state ------------------------------------------------------
 
   private localSphere(mesh: Mesh): Sphere {
+    if (mesh.instances?.boundingSphere) return mesh.instances.boundingSphere;
     if (mesh.skin?.boundingSphere) return mesh.skin.boundingSphere;
     if (mesh.dangly?.boundingSphere) return mesh.dangly.boundingSphere;
     return mesh.geometry.boundingSphere ?? mesh.geometry.computeBoundingSphere();
@@ -512,7 +536,7 @@ export class Renderer {
     const skinned = !mesh.static && ((mesh.skin !== null && isSkinnable(geometry)) || (mesh.dangly !== null && mesh.dangly.vertexCount === geometry.vertexCount));
     if (cached && (cached === FAILED
       ? false
-      : cached.skinned === skinned && cached.material === material && cached.materialState === material.stateVersion && cached.textureVersion === material.textureVersion
+      : cached.skinned === skinned && cached.instanced === !!mesh.instances && cached.material === material && cached.materialState === material.stateVersion && cached.textureVersion === material.textureVersion
         && cached.geometry === geometry && cached.geometryRevision === geometry.revision && cached.topology === mesh.topology && cached.formats === formats)) {
       return cached;
     }
@@ -552,7 +576,9 @@ export class Renderer {
     const vertex = resolveVertexLayout(program.vertexInputs, attributes);
     const textured = slots.length > 0;
     const textureLayoutKey = textured ? this.textureLayout(material, slots) : null;
-    const layoutKeys = textureLayoutKey ? ['frame', 'empty', textureLayoutKey] : ['frame'];
+    const instanced = !!mesh.instances;
+    const group1 = instanced ? 'instances' : 'empty';
+    const layoutKeys = textureLayoutKey ? ['frame', group1, textureLayoutKey] : instanced ? ['frame', group1] : ['frame'];
     const depthCompare = (this.camera?.depthCompare ?? 'greater') as GPUCompareFunction;
     const pipelineKey = `${program.key}|${vertex.key}|${material.pipelineStateKey()}|${mesh.topology}|${geometry.index ? (geometry.index instanceof Uint32Array ? 'u32' : 'u16') : '-'}|${formats}`;
     const indexFormat: GPUIndexFormat | undefined = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
@@ -594,7 +620,38 @@ export class Renderer {
       topology: mesh.topology,
       formats,
       skinned,
+      instanced,
     };
+  }
+
+  /** Upload an instanced mesh's data when it changed and point its uniform at this frame's object index. */
+  private syncInstances(instances: Instances, objectIndex: number): void {
+    const bytes = Math.max(16, instances.data.byteLength);
+    let resources = this.instanceResources.get(instances);
+    if (!resources || resources.capacityBytes < bytes) {
+      resources?.storage.dispose();
+      const storage = new Buffer(this.device, { label: 'instances', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
+      const uniform = resources?.uniform ?? new Buffer(this.device, { label: 'instance-params', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+      const group = this.device.createBindGroup({
+        label: 'instances',
+        layout: this.layouts.get('instances', []),
+        entries: [
+          { binding: 0, resource: { buffer: uniform.handle } },
+          { binding: 1, resource: { buffer: storage.handle } },
+        ],
+      });
+      resources = { storage, uniform, group, capacityBytes: bytes, version: -1, objectIndex: -1, count: -1 };
+      this.instanceResources.set(instances, resources);
+    }
+    if (resources.version !== instances.version) {
+      resources.version = instances.version;
+      this.device.queue.writeBuffer(resources.storage.handle, 0, instances.data);
+    }
+    if (resources.objectIndex !== objectIndex || resources.count !== instances.count) {
+      resources.objectIndex = objectIndex;
+      resources.count = instances.count;
+      this.device.queue.writeBuffer(resources.uniform.handle, 0, new Uint32Array([objectIndex, instances.count, 0, 0]));
+    }
   }
 
   /** Bind group layout for a material's texture slots: slot i uses bindings 2i (texture) and 2i+1 (sampler). */
@@ -627,10 +684,9 @@ export class Renderer {
   /** Shared draw recording for passes and bundles. */
   private bindDraw(encoder: GPURenderPassEncoder | GPURenderBundleEncoder, mesh: Mesh, state: DrawState, pipeline: GPURenderPipeline, record: GeometryRecord, skinBase = -1): void {
     encoder.setPipeline(pipeline);
-    if (state.textured) {
-      encoder.setBindGroup(1, this.emptyGroup);
-      encoder.setBindGroup(2, this.textureGroup(mesh.material));
-    }
+    if (state.instanced) encoder.setBindGroup(1, this.instanceResources.get(mesh.instances!)!.group);
+    else if (state.textured) encoder.setBindGroup(1, this.emptyGroup);
+    if (state.textured) encoder.setBindGroup(2, this.textureGroup(mesh.material));
     if (skinBase >= 0) {
       // Skinned draws use baseVertex 0: every stream is bound at this mesh's first vertex.
       const output = this.skinner.output.handle;
@@ -864,7 +920,16 @@ export class Renderer {
   private drawItem(pass: GPURenderPassEncoder, item: DrawItem, args: GPUBuffer | undefined): void {
     const count = item.mesh.drawCount;
     if (count === 0) return;
+    const instances = item.mesh.instances;
+    if (instances && instances.count <= 0) return;
     this.bindDraw(pass, item.mesh, item.state, item.pipeline, item.record, item.skinBase);
+    if (instances) {
+      const drawn = Math.min(instances.count, instances.capacity);
+      if (item.record.index) pass.drawIndexed(count, drawn, item.record.firstIndex + item.mesh.drawStart, item.record.baseVertex, 0);
+      else pass.draw(count, drawn, item.record.baseVertex + item.mesh.drawStart, 0);
+      this.stats.drawCalls++;
+      return;
+    }
     const baseVertex = item.skinBase >= 0 ? 0 : item.record.baseVertex;
     if (item.indirect >= 0 && args) {
       if (item.record.index) pass.drawIndexedIndirect(args, item.indirect * INDIRECT_ARGS_BYTES);

@@ -3,6 +3,7 @@ import type { Geometry } from './Geometry';
 import type { Material } from './Material';
 import type { Skin } from './Skin';
 import type { Dangly } from './Dangly';
+import type { Instances } from './Instances';
 
 export type MeshTopology = 'triangle-list' | 'triangle-strip' | 'line-list' | 'line-strip' | 'point-list';
 
@@ -22,6 +23,8 @@ export class Mesh extends Node {
   skin: Skin | null = null;
   /** Spring/wind simulated on the GPU each frame when set (dynamic meshes only). */
   dangly: Dangly | null = null;
+  /** Drawn once per instance when set (dynamic, never bundled, culled per mesh, no shadows). */
+  instances: Instances | null = null;
   /** Indices into the renderer's LightBuffer lighting this mesh this frame (up to three). */
   lights: number[] | null = null;
   /** Draw into the frame's shadow maps (opaque, non-additive materials only). */

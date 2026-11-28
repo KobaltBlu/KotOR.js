@@ -40,6 +40,7 @@ export * from './scene/Material';
 export * from './scene/Mesh';
 export * from './scene/Skin';
 export * from './scene/Dangly';
+export * from './scene/Instances';
 
 export * from './textures/bcDecode';
 export * from './textures/MipmapGenerator';

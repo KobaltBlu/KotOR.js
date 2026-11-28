@@ -1,0 +1,217 @@
+// ARE grass: instanced clumps of crossed cards, one instance per clump.
+//
+// Vertex: each blade bends about its root in world space (length-preserving
+// arc) from the area wind (rolling gust fronts plus per-blade flutter) and
+// the trample field; distance LOD sinks blades whose rank is above the keep
+// fraction into the ground and widens the survivors so far fields stay full.
+//
+// Fragment: the ARE 2x2 grass atlas cell picked per card, mip-aware alpha
+// test, ARE ambient/diffuse tint, optional lightmap, root occlusion and
+// per-clump brightness / dryness. Fogged like the rest of the scene.
+//
+// Group 1: binding 0 x = this mesh's ObjectData index, binding 1 the
+// clumps (GrassInstance). Material: color rgb tint; params0 x alphaTest,
+// y quad size, z stiffness; params1 xyz area wind; params2 trample window
+// (xy min corner, z size, w 1 when on).
+// Group 2 (renderer slot bindings): 'lightmap', 'map', 'trampleMap'.
+#include <common>
+#include <objects>
+
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+
+struct InstanceParams {
+  objectIndex: u32,
+  count: u32,
+  pad0: u32,
+  pad1: u32,
+};
+
+// Clump basis columns (right * width, up * height, forward * width) with the
+// root in w; atlas cells per card and LOD rank; seed, brightness, dryness;
+// lightmap UV.
+struct GrassInstance {
+  right: vec4<f32>,
+  up: vec4<f32>,
+  forward: vec4<f32>,
+  quads: vec4<f32>,
+  look: vec4<f32>,
+  lightmapUv: vec4<f32>,
+};
+
+@group(1) @binding(0) var<uniform> instanceParams: InstanceParams;
+@group(1) @binding(1) var<storage, read> clumps: array<GrassInstance>;
+
+@group(2) @binding(MAP_BINDING) var mapTexture: texture_2d<f32>;
+@group(2) @binding(MAP_BINDING + 1) var mapSampler: sampler;
+#ifdef USE_TRAMPLE
+@group(2) @binding(TRAMPLEMAP_BINDING) var trampleTexture: texture_2d<f32>;
+@group(2) @binding(TRAMPLEMAP_BINDING + 1) var trampleSampler: sampler;
+#endif
+#ifdef USE_LIGHTMAP
+@group(2) @binding(LIGHTMAP_BINDING) var lightmapTexture: texture_2d<f32>;
+@group(2) @binding(LIGHTMAP_BINDING + 1) var lightmapSampler: sampler;
+#endif
+
+const LOD_FULL = 22.0;
+const LOD_MID = 55.0;
+const LOD_FAR = 110.0;
+const LOD_MID_FRACTION = 0.3;
+const LOD_TRANSITION = 0.12;
+
+fn grass_lod_fraction(d: f32) -> f32 {
+  if (d <= LOD_FULL) { return 1.0; }
+  if (d <= LOD_MID) { return mix(1.0, LOD_MID_FRACTION, (d - LOD_FULL) / (LOD_MID - LOD_FULL)); }
+  if (d < LOD_FAR) { return LOD_MID_FRACTION * (1.0 - (d - LOD_MID) / (LOD_FAR - LOD_MID)); }
+  return 0.0;
+}
+
+#ifdef USE_TRAMPLE
+fn grass_trample(rootXY: vec2<f32>, window: vec4<f32>) -> vec2<f32> {
+  if (window.w < 0.5) { return vec2<f32>(0.0); }
+  let local = rootXY - window.xy;
+  let size = window.z;
+  let edge = size * 0.04;
+  let inside = smoothstep(0.0, edge, local.x) * smoothstep(0.0, edge, local.y)
+    * smoothstep(0.0, edge, size - local.x) * smoothstep(0.0, edge, size - local.y);
+  if (inside <= 0.0) { return vec2<f32>(0.0); }
+  let enc = textureSampleLevel(trampleTexture, trampleSampler, rootXY / size, 0.0).rg;
+  return ((enc * 255.0 - 128.0) / 127.0) * inside;
+}
+#endif
+
+struct VertexInput {
+  @builtin(instance_index) instance: u32,
+  @location(0) position: vec3<f32>,
+  @location(1) uv: vec2<f32>,
+  @location(2) quadIdx: f32,
+};
+
+struct VertexOutput {
+  @builtin(position) position: vec4<f32>,
+  @location(0) worldPosition: vec3<f32>,
+  @location(1) grassUv: vec2<f32>,
+  @location(2) sprite: vec4<f32>,
+  @location(3) lightmapUv: vec2<f32>,
+  // x height along the blade, y flatten, zw brightness / dryness.
+  @location(4) shade: vec4<f32>,
+};
+
+@vertex
+fn vs_main(input: VertexInput) -> VertexOutput {
+  let object = objects[instanceParams.objectIndex];
+  let material = materials[object.materialIndex];
+  let clump = clumps[input.instance];
+  let t = input.uv.y;
+
+  // Atlas cell for this card (2x2 ARE grass atlas, LL/LR/UL/UR).
+  var cell = clump.quads.z;
+  if (input.quadIdx < 0.5) { cell = clump.quads.x; } else if (input.quadIdx < 1.5) { cell = clump.quads.y; }
+  let column = cell - 2.0 * floor(cell / 2.0);
+  let row = floor(cell / 2.0);
+  let seed = clump.look.x;
+  let mirror = select(0.0, 1.0, fract(seed * 7.31 + input.quadIdx * 0.37) > 0.5);
+
+  // World-space clump basis.
+  let model = object.model;
+  let root = (model * vec4<f32>(clump.right.w, clump.up.w, clump.forward.w, 1.0)).xyz;
+  let rightAxis = (model * vec4<f32>(clump.right.xyz, 0.0)).xyz;
+  let upAxis = (model * vec4<f32>(clump.up.xyz, 0.0)).xyz;
+  let forwardAxis = (model * vec4<f32>(clump.forward.xyz, 0.0)).xyz;
+  let up = normalize(upAxis);
+  let offset = rightAxis * input.position.x + upAxis * input.position.y + forwardAxis * input.position.z;
+  var h = dot(offset, up);
+  var across = offset - up * h;
+
+  // Distance LOD.
+  let dist = distance(frame.cameraPosition.xyz, root);
+  let keep = grass_lod_fraction(dist);
+  let vis = clamp((keep - clump.quads.w) / LOD_TRANSITION, 0.0, 1.0);
+  let widen = clamp(inverseSqrt(max(keep, 0.08)), 1.0, 1.7);
+  across = across * widen * vis;
+  h = h * vis;
+
+  // Bend (radians, world XY).
+  let time = frame.time.x;
+  let wind = material.params1.xyz;
+  let windLevel = length(wind);
+  let windDir = select(vec2<f32>(0.0), wind.xy / max(length(wind.xy), 1e-4), windLevel > 1e-4);
+  // Gust fronts rolling across the field in the wind direction.
+  var wave = 0.5 + 0.5 * sin(dot(root.xy, windDir) * 0.32 - time * 1.7 + seed * 0.9);
+  wave = wave * wave;
+  let windBend = windDir * windLevel * (0.06 + 0.16 * wave);
+  // Per-blade flutter; a faint idle breeze keeps calm fields alive.
+  let flutterAmp = 0.025 + 0.045 * windLevel;
+  let flutter = vec2<f32>(
+    sin(time * (2.1 + seed * 1.3) + seed * 6.2831),
+    cos(time * (1.7 + seed * 1.1) + seed * 3.917),
+  ) * flutterAmp;
+
+  var tr = vec2<f32>(0.0);
+#ifdef USE_TRAMPLE
+  tr = grass_trample(root.xy, material.params2);
+#endif
+  let flatAmt = clamp(length(tr), 0.0, 1.0);
+
+  var bend = (windBend + flutter) * material.params0.z * (1.0 - 0.85 * flatAmt) + tr * 1.35;
+  var angle = length(bend);
+  if (angle > 1.45) {
+    bend = bend * (1.45 / angle);
+    angle = 1.45;
+  }
+
+  var world = root + across + up * h;
+  if (angle > 1e-4 && h > 0.0) {
+    var dir = vec3<f32>(bend / angle, 0.0);
+    // Keep the arc in the blade/bend plane.
+    dir = normalize(dir - up * dot(dir, up) + vec3<f32>(1e-5));
+    // Wind curves blades from the tip; a foot folds them from the base.
+    let curve = mix(t, sqrt(t), flatAmt);
+    let a = angle * curve;
+    world = root + across + dir * (h * sin(a)) + up * (h * cos(a));
+  }
+
+  var out: VertexOutput;
+  out.position = frame.viewProjection * vec4<f32>(world, 1.0);
+  out.worldPosition = world;
+  out.grassUv = vec2<f32>(mix(input.uv.x, 1.0 - input.uv.x, mirror), t);
+  out.sprite = vec4<f32>(column * 0.5, row * 0.5, 0.5, 0.5);
+  out.lightmapUv = clump.lightmapUv.xy;
+  out.shade = vec4<f32>(t, flatAmt, clump.look.y, clump.look.z);
+  return out;
+}
+
+@fragment
+fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  let material = materials[objects[instanceParams.objectIndex].materialIndex];
+  // A small inset keeps mip sampling from bleeding across atlas cells.
+  let cellUv = clamp(vec2<f32>(1.0 - input.grassUv.x, input.grassUv.y), vec2<f32>(0.004), vec2<f32>(0.996));
+  let uv = input.sprite.xy + input.sprite.zw * cellUv;
+  var texel = textureSample(mapTexture, mapSampler, uv);
+  // Mips average alpha toward zero; push it back up with distance so far
+  // blades keep their body instead of dissolving under the cutoff.
+  let texSize = vec2<f32>(textureDimensions(mapTexture, 0));
+  let dx = dpdx(uv * texSize);
+  let dy = dpdy(uv * texSize);
+  let mip = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+  var lightmap = vec3<f32>(1.0);
+#ifdef USE_LIGHTMAP
+  lightmap = textureSample(lightmapTexture, lightmapSampler, input.lightmapUv).rgb;
+#endif
+  texel.a = texel.a * (1.0 + mip * 0.25);
+  if (texel.a < material.params0.x) { discard; }
+
+  var color = texel.rgb * material.color.rgb * lightmap;
+  // Per-clump brightness and a little sun-bleached dryness for variety.
+  color = color * input.shade.z;
+  color = color * mix(vec3<f32>(1.0), vec3<f32>(1.1, 1.04, 0.78), input.shade.w);
+  // Self-shadowing deep in the clump, lighter tips.
+  let height = input.shade.x;
+  let occlusion = mix(0.55, 1.0, smoothstep(0.0, 0.7, height));
+  color = color * occlusion * (1.0 + 0.1 * height * height);
+  // Flattened grass catches more light along the blade.
+  color = color * (1.0 + 0.12 * input.shade.y);
+
+  let distance = length(input.worldPosition - frame.cameraPosition.xyz);
+  color = mix(color, frame.fogColor.rgb, fog_factor(frame, distance));
+  return vec4<f32>(color, 1.0);
+}
