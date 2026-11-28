@@ -79,4 +79,30 @@ describe('marker shapes', () => {
     expect(mesh.visible).toBe(false);
     expect(mesh.pickable).toBe(false);
   });
+
+  it('draws mesh shapes double sided, keeps markers that share a key apart by id, and releases edited geometry', () => {
+    const parent = new Group();
+    const released: unknown[] = [];
+    const markers = new GpuMarkers(parent, (geometry) => released.push(geometry));
+    const handle = {};
+    const quad = (revision: number) => ({ kind: 'mesh' as const, id: `t:${revision}`, positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], index: [0, 1, 2, 0, 2, 3] });
+    markers.sync([
+      { key: 'trigger', shape: quad(1), color: 0xff0000, doubleSided: true },
+      { key: handle, id: 'outline', shape: { kind: 'box', x: 1.35, y: 1.35, z: 1.35 }, color: 0x111111, onTop: true, renderOrder: 998 },
+      { key: handle, id: 'fill', shape: { kind: 'box', x: 1, y: 1, z: 1 }, color: 0xffcc33, onTop: true, renderOrder: 999 },
+    ]);
+    expect(parent.children.length).toBe(3);
+    const [poly, outline, fill] = parent.children as unknown as { renderOrder: number; userData: { markerKey: unknown }; material: { side: string; depthTest: boolean }; geometry: unknown }[];
+    expect(poly.material.side).toBe('double');
+    expect(markers.keyOf(outline as never)).toBe(handle);
+    expect(markers.keyOf(fill as never)).toBe(handle);
+    expect([outline.renderOrder, fill.renderOrder]).toEqual([998, 999]);
+    expect(fill.material.depthTest).toBe(false);
+
+    const first = poly.geometry;
+    markers.sync([{ key: 'trigger', shape: quad(2), color: 0xff0000, doubleSided: true }]);
+    expect(poly.geometry).not.toBe(first);
+    expect(released).toEqual([first]);
+    expect(parent.children.length).toBe(1);
+  });
 });

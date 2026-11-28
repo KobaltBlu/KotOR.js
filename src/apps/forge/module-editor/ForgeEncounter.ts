@@ -58,6 +58,8 @@ export class ForgeEncounter extends ForgeGameObject {
   vertexHelpersGroup: THREE.Group = new THREE.Group();
   vertexHelpers: THREE.Object3D[] = [];
   vertexHelperSize: number = 0.125;
+  /** The polygon as last triangulated, for the GPU viewport. */
+  polygon: { positions: number[]; index: number[]; revision: number } = { positions: [], index: [], revision: 0 };
   selectedVertexIndex: number = -1;
 
   constructor(buffer?: Uint8Array, templateResRef?: string){
@@ -211,6 +213,11 @@ export class ForgeEncounter extends ForgeGameObject {
     const holes: Vector2[][] = [];
     const triangles = THREE.ShapeUtils.triangulateShape ( vertices, holes );
     this.bufferGeometry.setIndex(triangles.flat());
+    this.polygon = {
+      positions: vertices.flatMap((v: Vector3) => [v.x, v.y, v.z]),
+      index: triangles.flat(),
+      revision: this.polygon.revision + 1,
+    };
     this.bufferGeometry.setAttribute( 'position', new THREE.Float32BufferAttribute( vertices.map( (v: Vector3) => v.toArray() ).flat(), 3 ) );
     this.bufferGeometry.computeVertexNormals();
     this.bufferGeometry.computeBoundingSphere();
@@ -229,6 +236,10 @@ export class ForgeEncounter extends ForgeGameObject {
     if(!this.container.children.includes(this.vertexHelpersGroup)){
       this.container.add(this.vertexHelpersGroup);
     }
+  }
+
+  gpuMarkers(): KotOR.ForgeMarker[] {
+    return this.polygonMarkers(this.polygon, 0x4B0082, { group: this.vertexHelpersGroup, list: this.vertexHelpers, selected: this.selectedVertexIndex });
   }
 
   buildVertexHelpers(){

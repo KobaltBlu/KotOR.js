@@ -3,6 +3,12 @@ import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from 'three';
 import { Box3, Euler, Quaternion, Sphere, Vector3 } from "@math";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import {
+  VERTEX_HANDLE_FILL,
+  VERTEX_HANDLE_FILL_SELECTED,
+  VERTEX_HANDLE_OUTLINE,
+  VERTEX_HANDLE_OUTLINE_SCALE,
+} from "@apps/forge/module-editor/vertexHandleVisuals";
 
 /** TabState.tsx is not type-checkable under Jest (`JSX` types). */
 interface BlueprintEditorTab {
@@ -10,6 +16,13 @@ interface BlueprintEditorTab {
 }
 
 const _helperMatrix = new THREE.Matrix4();
+const HANDLE_FILL_SHAPE: KotOR.MarkerShape = { kind: 'box', x: 1, y: 1, z: 1 };
+const HANDLE_OUTLINE_SHAPE: KotOR.MarkerShape = { kind: 'box', x: VERTEX_HANDLE_OUTLINE_SCALE, y: VERTEX_HANDLE_OUTLINE_SCALE, z: VERTEX_HANDLE_OUTLINE_SCALE };
+
+/** A three hex colour (sRGB) as the linear hex GPU markers take. */
+function linearHex(hex: number): number {
+  return new THREE.Color(hex).getHex(THREE.LinearSRGBColorSpace);
+}
 
 type FieldChangeEvent = { target: { value: string; checked?: boolean } };
 
@@ -193,12 +206,50 @@ export class ForgeGameObject extends EventListenerModel {
    * selects this object.
    */
   protected helperMarker(helperName: string, shape: KotOR.MarkerShape, color: number, local: THREE.Matrix4 | null, opacity = 1): KotOR.ForgeMarker | null {
-    if(!this.container.getObjectByName(helperName)) return null;
-    for(let node: THREE.Object3D | null = this.container; node; node = node.parent){
-      if(!node.visible) return null;
-    }
+    if(!this.container.getObjectByName(helperName) || !this.shownInScene()) return null;
     const matrix = local ? _helperMatrix.multiplyMatrices(this.container.matrixWorld, local) : this.container.matrixWorld;
     return { key: this, shape, matrix: matrix.elements.slice(), color, opacity, wireframe: true };
+  }
+
+  /** Whether this object and every ancestor are visible. */
+  protected shownInScene(): boolean {
+    for(let node: THREE.Object3D | null = this.container; node; node = node.parent){
+      if(!node.visible) return false;
+    }
+    return true;
+  }
+
+  /**
+   * A flat polygon (a trigger or encounter area) in object space, plus its
+   * vertex handles while they are shown: drawn over everything, the
+   * selected one highlighted. Picking a handle hands back its handle object.
+   */
+  protected polygonMarkers(
+    polygon: { positions: ArrayLike<number>; index: ArrayLike<number>; revision: number },
+    color: number,
+    handles: { group: THREE.Object3D; list: readonly THREE.Object3D[]; selected: number },
+  ): KotOR.ForgeMarker[] {
+    if(!this.shownInScene() || polygon.index.length < 3) return [];
+    this.container.updateWorldMatrix(true, false);
+    const markers: KotOR.ForgeMarker[] = [{
+      key: this,
+      shape: { kind: 'mesh', id: `${this.uuid}:${polygon.revision}`, positions: polygon.positions, index: polygon.index },
+      matrix: this.container.matrixWorld.elements.slice(),
+      color: linearHex(color),
+      doubleSided: true,
+    }];
+    if(!handles.group.visible) return markers;
+    handles.group.updateMatrixWorld(true);
+    for(let i = 0; i < handles.list.length; i++){
+      const handle = handles.list[i];
+      const matrix = handle.matrixWorld.elements.slice();
+      markers.push(
+        { key: handle, id: `${this.uuid}:outline:${i}`, shape: HANDLE_OUTLINE_SHAPE, matrix, color: linearHex(VERTEX_HANDLE_OUTLINE), onTop: true, renderOrder: 998 },
+        { key: handle, id: `${this.uuid}:fill:${i}`, shape: HANDLE_FILL_SHAPE, matrix,
+          color: linearHex(i === handles.selected ? VERTEX_HANDLE_FILL_SELECTED : VERTEX_HANDLE_FILL), onTop: true, renderOrder: 999 },
+      );
+    }
+    return markers;
   }
 
   updateBoundingBox(){

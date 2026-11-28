@@ -83,7 +83,7 @@ export class GpuForgeView {
     this.view = new GpuGui3DView(gpu, this.textures);
     this.lines = new GpuDebugLines(this.view.scene);
     this.walkmeshes = new GpuWalkmeshes(this.view.scene);
-    this.markers = new GpuMarkers(this.view.scene);
+    this.markers = new GpuMarkers(this.view.scene, (geometry) => this.view.renderer.geometries.delete(geometry));
     this.gizmo = new GpuDebugLines(this.view.scene, { overlay: true });
     const renderer = this.view.renderer;
     if (!renderer.postEffects.includes(renderer.overlay)) renderer.postEffects.push(renderer.overlay);

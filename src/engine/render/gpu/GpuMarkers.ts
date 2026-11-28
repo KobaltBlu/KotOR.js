@@ -7,7 +7,9 @@ export type MarkerShape =
   | { kind: 'sphere'; radius: number; widthSegments?: number; heightSegments?: number }
   | { kind: 'box'; x: number; y: number; z: number }
   | { kind: 'cone'; radius: number; height: number; segments?: number }
-  | { kind: 'cylinder'; radius: number; height: number; segments?: number };
+  | { kind: 'cylinder'; radius: number; height: number; segments?: number }
+  /** Arbitrary triangles; `id` names this geometry and must change when it does. */
+  | { kind: 'mesh'; id: string; positions: ArrayLike<number>; index: ArrayLike<number> };
 
 /**
  * An editor marker: an unlit solid (a path point, a waypoint cone, a sound
@@ -15,6 +17,8 @@ export type MarkerShape =
  */
 export interface ForgeMarker {
   key: unknown;
+  /** Identifies the marker between frames when several share a `key` (defaults to `key`). */
+  id?: unknown;
   /** Where it sits; ignored when `matrix` is given. */
   position?: { x: number; y: number; z: number };
   /** A sphere of this radius when no `shape` is given. */
@@ -32,6 +36,10 @@ export interface ForgeMarker {
   onTop?: boolean;
   /** False keeps it out of picks (a placement preview, an overlay). */
   pickable?: boolean;
+  /** Draw both faces (flat polygons). */
+  doubleSided?: boolean;
+  /** Draw order among markers; later orders draw over earlier ones when `onTop`. */
+  renderOrder?: number;
 }
 
 interface ShapeData { positions: Float32Array; normals: Float32Array; index: Uint16Array }
@@ -147,6 +155,7 @@ function shapeKey(shape: MarkerShape): string {
     case 'box': return `b|${shape.x}|${shape.y}|${shape.z}`;
     case 'cone': return `c|${shape.radius}|${shape.height}|${shape.segments ?? 12}`;
     case 'cylinder': return `y|${shape.radius}|${shape.height}|${shape.segments ?? 12}`;
+    case 'mesh': return `m|${shape.id}`;
   }
 }
 
@@ -160,10 +169,16 @@ function shapeData(shape: MarkerShape): ShapeData {
     case 'box': return boxGeometryData(shape.x, shape.y, shape.z);
     case 'cone': return cylinderGeometryData(0, shape.radius, shape.height, shape.segments ?? 12);
     case 'cylinder': return cylinderGeometryData(shape.radius, shape.radius, shape.height, shape.segments ?? 12);
+    case 'mesh': {
+      const positions = Float32Array.from(shape.positions);
+      const normals = new Float32Array(positions.length);
+      for (let i = 2; i < normals.length; i += 3) normals[i] = 1;
+      return { positions, normals, index: Uint16Array.from(shape.index) };
+    }
   }
 }
 
-interface ShapeEntry { geometry: Geometry; positions: Float32Array; edges: number[] }
+interface ShapeEntry { geometry: Geometry; positions: Float32Array; edges: number[]; seen: boolean }
 
 interface Entry {
   mesh: Mesh;
@@ -179,16 +194,20 @@ export class GpuMarkers {
   private readonly entries = new Map<unknown, Entry>();
   private readonly shapes = new Map<string, ShapeEntry>();
 
-  constructor(private readonly parent: Node) {}
+  /** `release` frees a dropped geometry's GPU ranges straight away. */
+  constructor(private readonly parent: Node, private readonly release?: (geometry: Geometry) => void) {}
 
   /** `lines` receives wireframe markers' edges. */
   sync(markers: Iterable<ForgeMarker>, lines?: LineBuilder): void {
     for (const entry of this.entries.values()) entry.seen = false;
+    for (const shape of this.shapes.values()) shape.seen = false;
     for (const marker of markers) {
       const shape = marker.shape ?? UNIT_SPHERE;
       const key = shapeKey(shape);
       const data = this.shape(key, shape);
-      let entry = this.entries.get(marker.key);
+      data.seen = true;
+      const id = marker.id ?? marker.key;
+      let entry = this.entries.get(id);
       if (entry && entry.shape !== key) {
         entry.mesh.geometry = data.geometry;
         entry.shape = key;
@@ -203,7 +222,7 @@ export class GpuMarkers {
         mesh.userData.markerKey = marker.key;
         this.parent.add(mesh);
         entry = { mesh, shape: key, seen: true };
-        this.entries.set(marker.key, entry);
+        this.entries.set(id, entry);
       }
       entry.seen = true;
       const mesh = entry.mesh, material = mesh.material;
@@ -212,6 +231,8 @@ export class GpuMarkers {
       // An unpickable wireframe needs no solid at all.
       mesh.visible = visible && (pickable || !marker.wireframe);
       mesh.pickable = pickable;
+      mesh.userData.markerKey = marker.key;
+      mesh.renderOrder = marker.renderOrder ?? 0;
       if (!visible) continue;
       if (marker.matrix) {
         _matrix.fromArray(marker.matrix);
@@ -236,7 +257,9 @@ export class GpuMarkers {
       const transparent = wireframe || opacity < 1;
       const depthWrite = !transparent && !marker.onTop;
       const depthTest = !marker.onTop;
-      if (material.transparent !== transparent || material.colorWrite !== !wireframe || material.depthWrite !== depthWrite || material.depthTest !== depthTest) {
+      const side = marker.doubleSided ? 'double' : 'front';
+      if (material.transparent !== transparent || material.colorWrite !== !wireframe || material.depthWrite !== depthWrite || material.depthTest !== depthTest || material.side !== side) {
+        material.side = side;
         material.transparent = transparent;
         material.colorWrite = !wireframe;
         material.depthWrite = depthWrite;
@@ -255,6 +278,12 @@ export class GpuMarkers {
       if (entry.seen) continue;
       entry.mesh.removeFromParent();
       this.entries.delete(key);
+    }
+    // Geometry of edited meshes (a polygon whose id moved on) is let go.
+    for (const [key, shape] of this.shapes) {
+      if (shape.seen || !key.startsWith('m|')) continue;
+      this.release?.(shape.geometry);
+      this.shapes.delete(key);
     }
   }
 
@@ -277,7 +306,7 @@ export class GpuMarkers {
       geometry.setAttribute('position', data.positions, 3);
       geometry.setAttribute('normal', data.normals, 3);
       geometry.setIndex(data.index);
-      entry = { geometry, positions: data.positions, edges: triangleEdges(data.index, data.positions) };
+      entry = { geometry, positions: data.positions, edges: triangleEdges(data.index, data.positions), seen: true };
       this.shapes.set(key, entry);
     }
     return entry;
