@@ -3,10 +3,8 @@ import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from 'three';
 import { Box3, Color, Frustum, Matrix4, Raycaster, Vector3, Vector4 } from "@math";
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { FirstPersonControls } from 'three/examples/jsm/controls/FirstPersonControls.js';
+import { EditorOrbitControls, OrbitAction } from '@apps/forge/controls/EditorOrbitControls';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls';
-import { ViewHelper } from 'three/examples/jsm/helpers/ViewHelper.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass';
 import { CopyShader } from 'three/examples/jsm/shaders/CopyShader';
 import { ForceDistortionPass } from "@apps/forge/KotOR";
@@ -184,7 +182,7 @@ export class UI3DRenderer extends EventListenerModel {
   private sceneTarget: THREE.WebGLRenderTarget | null = null;
   private copyToScreenQuad: FullScreenQuad | null = null;
   raycaster: Raycaster = new Raycaster();
-  orbitControls: OrbitControls;
+  orbitControls: EditorOrbitControls;
 
   /**
    * Camera Views
@@ -257,9 +255,7 @@ export class UI3DRenderer extends EventListenerModel {
   readonly gpuWalkmeshes = new Map<string, KotOR.WalkmeshView>();
   disableSelection: boolean = false;
 
-  flyControls: FirstPersonControls;
   transformControls: TransformControls;
-  viewHelper: ViewHelper;
 
   // Camera preview
   /** The WebGPU drawing of this viewport (`?renderer=webgpu`). */
@@ -373,7 +369,6 @@ export class UI3DRenderer extends EventListenerModel {
     
     this.selectionBox.visible = false;
     this.buildTransformControls();
-    this.buildViewHelper();
     this.buildDOMEventHandlers();
 
     this.lightManager.init(this);
@@ -400,7 +395,7 @@ export class UI3DRenderer extends EventListenerModel {
       if(this.orbitControls){
         this.orbitControls.dispose();
       }
-      this.orbitControls = new OrbitControls(this.currentCamera, this.canvas);
+      this.orbitControls = new EditorOrbitControls(this.currentCamera, this.canvas);
       this.orbitControls.enableDamping = true;
       this.orbitControls.enableZoom = true;
       this.orbitControls.enablePan = true;
@@ -452,16 +447,16 @@ export class UI3DRenderer extends EventListenerModel {
   private applyOrbitMouseButtons(): void {
     if (!this.orbitControls) return;
     if (this.orbitSelectFriendly && !this.orbitAltRotate) {
-      // No THREE.MOUSE action for left — pick/marquee owns the button.
-      (this.orbitControls.mouseButtons as any).LEFT = -1;
-      this.orbitControls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
-      this.orbitControls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+      // Left does nothing here — pick/marquee owns the button.
+      this.orbitControls.mouseButtons.LEFT = OrbitAction.NONE;
+      this.orbitControls.mouseButtons.MIDDLE = OrbitAction.ROTATE;
+      this.orbitControls.mouseButtons.RIGHT = OrbitAction.PAN;
     } else {
-      this.orbitControls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+      this.orbitControls.mouseButtons.LEFT = OrbitAction.ROTATE;
       this.orbitControls.mouseButtons.MIDDLE = this.orbitSelectFriendly
-        ? THREE.MOUSE.ROTATE
-        : THREE.MOUSE.DOLLY;
-      this.orbitControls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+        ? OrbitAction.ROTATE
+        : OrbitAction.DOLLY;
+      this.orbitControls.mouseButtons.RIGHT = OrbitAction.PAN;
     }
   }
 
@@ -469,13 +464,6 @@ export class UI3DRenderer extends EventListenerModel {
     if (!this.orbitControls) return;
     this.orbitControls.enabled =
       !forceOff && !this.transformControlsDragging && !this.orbitSuspended;
-  }
-
-  buildViewHelper() {
-    if(this.viewHelper) this.viewHelper.dispose();
-    if(this.canvas){
-      this.viewHelper = new ViewHelper(this.currentCamera as any, this.canvas);
-    }
   }
 
   lookAtObject(object?: THREE.Object3D) {
@@ -1362,8 +1350,7 @@ export class UI3DRenderer extends EventListenerModel {
     }
     if(this.canvas){
       this.buildTransformControls();
-      this.buildViewHelper();
-      this.buildDOMEventHandlers();
+        this.buildDOMEventHandlers();
       if(this.canvas.parentElement) this.resizeObserver.observe(this.canvas.parentElement);
       this.setSize(this.canvas.width, this.canvas.height);
       this.processEventListener('onCanvasAttached', [this.canvas]);
@@ -1755,12 +1742,7 @@ export class UI3DRenderer extends EventListenerModel {
       this.deltaTime += delta;
       this.deltaTimeFixed += (1/60);
 
-      if(this.viewHelper && this.viewHelper.animating === true ) {
-        this.viewHelper.update(delta);
-      }
-
       if(this.orbitControls){
-        //@ts-ignore
         this.orbitControls.update(delta);
       }
 
@@ -1880,10 +1862,6 @@ export class UI3DRenderer extends EventListenerModel {
         this.renderer.setViewport(currentViewport);
         this.renderer.setScissor(currentScissor);
         this.renderer.setScissorTest(scissorTest);
-      }
-
-      if(this.viewHelper){
-        this.viewHelper.render(this.renderer);
       }
 
       //Custom render logic can run here
