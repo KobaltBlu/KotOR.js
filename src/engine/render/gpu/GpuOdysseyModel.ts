@@ -24,6 +24,9 @@ import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildDynamicMesh, buildForceShieldMesh, buildSkinMesh, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
+import { GpuEmitter, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
+import { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
+import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 
 const _skinInverse = new Matrix4();
 const _bone = new Matrix4();
@@ -136,6 +139,7 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
   mesh?: Mesh;
   animatedMaterial?: GpuAnimatedMaterial;
   light?: GpuOdysseyLight;
+  emitter?: OdysseyParticleEmitter;
   controllers?: Map<number, OdysseyController>;
   controllerHelpers: Record<string, any> = {};
   transitionState = { position: new Vector3(), quaternion: new Quaternion() };
@@ -165,8 +169,8 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
   }
 }
 
-/** Texture variation and lighting rules for the model's meshes. */
-export type GpuOdysseyModelOptions = OdysseyMaterialOptions;
+/** Texture variation and lighting rules for the model's meshes; the particle system its emitters join. */
+export type GpuOdysseyModelOptions = OdysseyMaterialOptions & { particles?: GpuParticleSystem };
 
 interface DanglyBinding {
   mesh: Mesh;
@@ -198,7 +202,9 @@ interface SkinBinding {
  * Dangly meshes (cloth, hair) spring and sway on the GPU from the motion
  * and wind fed in each update.
  *
- * Not drawn yet: emitters, lights, sabers, walkmesh nodes.
+ * Emitters (fountain, explosion and single; not linked trails, lightning or
+ * point-to-point) simulate on the GPU when built with a particle system;
+ * animation controllers drive them and 'detonate' events fire explosions.
  */
 export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   readonly nodes = new Map<string, GpuOdysseyNode>();
@@ -221,6 +227,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   readonly saberTrails: { blade: Mesh; trail: Mesh; ribbon: SaberTrailRibbon }[] = [];
   /** MDL lights on this model's nodes (and its head's, once attached). */
   readonly lights: GpuOdysseyLight[] = [];
+  /** Particle emitters on this model's nodes. */
+  readonly emitters: { node: GpuOdysseyNode; emitter: GpuEmitter }[] = [];
   /** Every mesh this model draws (body, head; not hook attachments). */
   readonly meshes: Mesh[] = [];
   /** Wind for dangly meshes; none when unset. */
@@ -319,6 +327,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     if (this.skinsDirty || this.posedThisFrame) this.updateSkins();
     if (this.danglies.length) this.updateDanglies(delta);
     if (this.saberTrails.length) this.updateSaberTrails(delta);
+    if (this.emitters.length) {
+      const rootZ = this.matrixWorld.elements[14];
+      for (const { node, emitter } of this.emitters) emitter.update(delta, node.matrixWorld, rootZ);
+    }
     for (const child of this.attachments) {
       child.wind ??= this.wind;
       child.update(delta);
@@ -460,15 +472,29 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     return this.animationManager.currentAnimation?.name;
   }
 
-  playEvent(_name: string, _frame: number): void {
-    // Sound / effect events belong to game logic; the render model ignores them.
+  /** 'detonate' fires the index-th explosion emitter; other events belong to game logic. */
+  playEvent(name: string, index: number): void {
+    if (name !== 'detonate') return;
+    let i = 0;
+    for (const { emitter } of this.emitters) {
+      if (emitter.control.updateMode !== 'Explosion') continue;
+      if (i++ === index) emitter.control.detonate();
+    }
   }
 
-  /** Transforms everywhere; material controllers on meshes; light controllers on lights; no emitters yet. */
+  /** Stop simulating this model's emitters (and its attachments'); call when it is removed. */
+  disposeEmitters(): void {
+    for (const { emitter } of this.emitters) emitter.dispose();
+    this.emitters.length = 0;
+    for (const child of this.attachments) child.disposeEmitters();
+  }
+
+  /** Transforms everywhere; material controllers on meshes; light and emitter controllers where they exist. */
   appliesControllerKind(kind: BoundControllerKind, node: IAnimatedNode | undefined): boolean {
     if (isTransformKind(kind)) return true;
     if (kind === BoundControllerKind.Material) return !!node?.animatedMaterial;
     if (kind === BoundControllerKind.Light) return !!node?.light;
+    if (kind === BoundControllerKind.Emitter) return !!node?.emitter;
     return false;
   }
 
@@ -511,7 +537,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     return animation;
   }
 
-  private buildNode(source: OdysseyModelNode, textures: GpuTextureCache, pending: Promise<void>[], options: OdysseyMaterialOptions): GpuOdysseyNode {
+  private buildNode(source: OdysseyModelNode, textures: GpuTextureCache, pending: Promise<void>[], options: GpuOdysseyModelOptions): GpuOdysseyNode {
     const node = new GpuOdysseyNode(source);
     const type = source.nodeType;
     const isMesh = (type & OdysseyModelNodeType.Mesh) !== 0
@@ -532,6 +558,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
         node.mesh = mesh;
         node.animatedMaterial = new GpuAnimatedMaterial(mesh);
       }
+    }
+    if ((type & OdysseyModelNodeType.Emitter) && options.particles && OdysseyParticleEmitter.supports(source as OdysseyModelNodeEmitter)) {
+      const emitter = new GpuEmitter(options.particles, source as OdysseyModelNodeEmitter, textures, pending);
+      node.add(emitter.mesh);
+      node.emitter = emitter.control;
+      this.emitters.push({ node, emitter });
     }
     if (type & OdysseyModelNodeType.Light) {
       node.light = new GpuOdysseyLight(node, source as OdysseyModelNodeLight);

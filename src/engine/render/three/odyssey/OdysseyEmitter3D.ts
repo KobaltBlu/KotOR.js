@@ -214,6 +214,9 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
   p2pBezier3: number = 0;
   /** sentinel 255 = two-key start→end (RenderStandard). */
   percentStart: number = 255;
+  /** Texture grid frames played (FrameStart / FrameEnd). */
+  frameStart: number = 0;
+  frameEnd: number = 0;
   percentMid: number = 0.5;
   percentEnd: number = 1;
   targetSize: number = 0;
@@ -437,10 +440,10 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
               this.fps = controller.data[0].value;
             break;
             case OdysseyModelControllerType.FrameStart:
-              this.material.uniforms.frameRange.value.x = controller.data[0].value;
+              this.frameStart = controller.data[0].value;
             break;
             case OdysseyModelControllerType.FrameEnd:
-              this.material.uniforms.frameRange.value.y = controller.data[0].value;
+              this.frameEnd = controller.data[0].value;
             break;
             case OdysseyModelControllerType.LightningZigZag:
               this.lightningZigZag = controller.data[0].value;
@@ -506,6 +509,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
         }
       });
 
+      this.material.uniforms.frameRange.value.set(this.frameStart, this.frameEnd);
       this.material.uniforms.maxAge.value = (this.lifeExp >= 0 ? this.lifeExp : -1);
       this.material.uniforms.colorStart.value.copy(this.colorStart);
       this.material.uniforms.colorMid.value.copy(this.colorMid);
@@ -944,6 +948,7 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
     }
     // DoEmitterBucket: AnimateParticles(min(dt, 0.1)) then RenderFunc
     delta = Math.min(delta, OdysseyEmitter3D.MAX_ANIMATE_DT);
+    this.syncAnimatedUniforms();
 
     // Keep emitter matrixWorld current before birth / trail sampling.
     // Manual parent*local can lag when ancestors use matrixAutoUpdate=false.
@@ -1420,6 +1425,34 @@ export class OdysseyEmitter3D extends OdysseyObject3D {
 
     // Store pose for next frame's inherit (swap previous/current before next GetWorld).
     this.commitInheritPose(currentWorldPos, currentWorldQuat);
+  }
+
+  /** Copy the controller-driven fields into the shader uniforms. */
+  private syncAnimatedUniforms(): void {
+    const u = this.material?.uniforms;
+    if(!u) return;
+    u.colorStart.value.copy(this.colorStart);
+    u.colorMid.value.copy(this.colorMid);
+    u.colorEnd.value.copy(this.colorEnd);
+    u.opacity.value.fromArray(this.opacity);
+    u.scale.value.fromArray(this.sizes);
+    u.scaleY.value.fromArray(this.sizesY);
+    u.frameRange.value.set(this.frameStart, this.frameEnd);
+    u.maxAge.value = this.lifeExp >= 0 ? this.lifeExp : -1;
+    u.rotate.value = this.angle;
+    u.drag.value = this.drag;
+    u.blurLength.value = this.blurLength;
+    u.fps.value = this.fps;
+    if(u.lifePercents) u.lifePercents.value.set(this.percentStart, this.percentMid, this.percentEnd);
+    const hasFps = 'FPS' in this.material.defines;
+    if(this.fps > 0 && !hasFps){
+      this.material.defines.FPS = '';
+      this.material.needsUpdate = true;
+    }else if(!(this.fps > 0) && hasFps){
+      delete this.material.defines.FPS;
+      this.material.needsUpdate = true;
+    }
+    this.material.uniformsNeedUpdate = true;
   }
 
   /** gob opacity field — walk to OdysseyModel3D.opacity. */

@@ -13,6 +13,9 @@ import { GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLig
 import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { GpuGrass, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
+import { GpuEmitter, GpuParticleSystem, registerParticleShader } from "@engine/render/gpu/GpuParticles";
+import { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
+import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
@@ -131,6 +134,10 @@ export class GpuAreaView {
   private readonly weapons = new Map<GameObject, { model: GpuOdysseyModel; slot: 'RIGHTHAND' | 'LEFTHAND' }[]>();
   /** Overlay clip each model was last told to play. */
   private readonly overlays = new WeakMap<GpuOdysseyModel, string>();
+  /** Particle simulation every emitter joins (a renderer compute job). */
+  private readonly particles: GpuParticleSystem;
+  /** Room emitters at their rest pose, per room. */
+  private readonly roomEmitters = new Map<string, { emitter: GpuEmitter; matrix: Matrix4 }[]>();
   private frameDelta = 0;
   private area: Area | null = null;
   private frameHandle = 0;
@@ -141,6 +148,9 @@ export class GpuAreaView {
     this.renderer = new Renderer(gpu, { autoResize: true });
     registerOdysseyShaders(this.renderer.shaders);
     registerGrassShader(this.renderer.shaders);
+    registerParticleShader(this.renderer.shaders);
+    this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
+    this.renderer.computeJobs.add(this.particles);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.renderer.visibleBundleGroups = new Set();
   }
@@ -217,7 +227,9 @@ export class GpuAreaView {
     const now = performance.now();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
+    this.syncParticleEnvironment();
     this.updateObjects();
+    this.updateRoomEmitters(area);
     this.updateLights(area);
     this.updateGrass(area);
     this.textures.updateAnimations(this.frameDelta);
@@ -237,7 +249,12 @@ export class GpuAreaView {
 
   private switchArea(area: Area | null): void {
     for (const group of this.rooms.values()) this.scene.remove(group);
-    for (const group of this.objects.values()) this.scene.remove(group);
+    for (const group of this.objects.values()) {
+      this.scene.remove(group);
+      group.disposeEmitters();
+    }
+    for (const emitter of [...this.particles.emitters]) emitter.dispose();
+    this.roomEmitters.clear();
     for (const grass of this.grass.values()) this.scene.remove(grass.group);
     this.grass.clear();
     this.rooms.clear();
@@ -277,7 +294,53 @@ export class GpuAreaView {
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
+    this.buildRoomEmitters(room, name, group);
     await this.buildGrass(room, name);
+  }
+
+  /** Emitters in a room model, fixed at their rest pose. */
+  private buildRoomEmitters(room: AreaRoom, name: string, group: Group): void {
+    const list: { emitter: GpuEmitter; matrix: Matrix4 }[] = [];
+    const pending: Promise<void>[] = [];
+    const base = new Matrix4().makeTranslation(room.position.x, room.position.y, room.position.z);
+    const visit = (node: OdysseyModelNode, parent: Matrix4): void => {
+      const local = new Matrix4().compose(
+        new Vector3(node.position.x, node.position.y, node.position.z),
+        new Quaternion(node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w),
+        new Vector3(1, 1, 1));
+      const world = new Matrix4().multiplyMatrices(parent, local);
+      if ((node.nodeType & OdysseyModelNodeType.Emitter) && OdysseyParticleEmitter.supports(node as OdysseyModelNodeEmitter)) {
+        const emitter = new GpuEmitter(this.particles, node as OdysseyModelNodeEmitter, this.textures, pending);
+        group.add(emitter.mesh);
+        list.push({ emitter, matrix: world });
+      }
+      for (const child of node.children ?? []) visit(child, world);
+    };
+    const root = room.model.sourceModel.rootNode;
+    if (root) visit(root, base);
+    if (list.length) this.roomEmitters.set(name, list);
+  }
+
+  /** Tick room emitters in rooms VIS shows (hidden rooms' emitters pause). */
+  private updateRoomEmitters(area: Area): void {
+    if (!this.roomEmitters.size) return;
+    for (const room of area.rooms ?? []) {
+      const list = room.roomName ? this.roomEmitters.get(room.roomName) : undefined;
+      if (!list) continue;
+      const visible = !!room.model?.visible;
+      for (const { emitter, matrix } of list) {
+        emitter.mesh.visible = visible;
+        if (visible) emitter.update(this.frameDelta, matrix);
+      }
+    }
+  }
+
+  private syncParticleEnvironment(): void {
+    const env = this.particles.environment;
+    env.cameraPosition!.copy(this.camera.position);
+    env.windLevel = GameState.windManager?.windLevel ?? 0;
+    const ambient = GameState.ambientColor;
+    env.ambient = ambient ? { r: ambient.r, g: ambient.g, b: ambient.b } : { r: 1, g: 1, b: 1 };
   }
 
   /** Grow the area's ARE grass over the room's grass faces. */
@@ -332,6 +395,7 @@ export class GpuAreaView {
     for (const [object, model] of this.objects) {
       if (live.has(object)) continue;
       this.scene.remove(model);
+      model.disposeEmitters();
       this.objects.delete(object);
       this.objectParts.delete(object);
       this.weapons.delete(object);
@@ -341,12 +405,15 @@ export class GpuAreaView {
   private async buildObject(object: GameObject): Promise<void> {
     const parts = creatureParts(object);
     const weapons: { model: GpuOdysseyModel; slot: 'RIGHTHAND' | 'LEFTHAND' }[] = [];
-    const model = parts ? await this.buildCreature(parts, weapons) : await GpuOdysseyModel.create(object.model.sourceModel, this.textures, this.lightingOptions(object));
+    const model = parts ? await this.buildCreature(parts, weapons) : await GpuOdysseyModel.create(object.model.sourceModel, this.textures, { ...this.lightingOptions(object), particles: this.particles });
     if (!model || this.disposed || this.area !== GameState.module?.area) return;
     model.matrixAutoUpdate = false;
     model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
     const previous = this.objects.get(object);
-    if (previous) this.scene.remove(previous);
+    if (previous) {
+      this.scene.remove(previous);
+      previous.disposeEmitters();
+    }
     this.scene.add(model);
     this.objects.set(object, model);
     this.objectParts.set(object, partsKey(parts));
@@ -361,10 +428,10 @@ export class GpuAreaView {
     if (!bodyMdl) return null;
     const textures = this.textures;
     const hologram = parts.hologram;
-    const item = (envMap: boolean | undefined): GpuOdysseyModelOptions => ({ lighting: true, castShadow: true, hologram, envMapOverride: envMap ? 'DEFAULT' : undefined });
+    const item = (envMap: boolean | undefined): GpuOdysseyModelOptions => ({ lighting: true, castShadow: true, hologram, envMapOverride: envMap ? 'DEFAULT' : undefined, particles: this.particles });
     const [body, head, rhand, lhand, helm] = await Promise.all([
-      GpuOdysseyModel.create(bodyMdl, textures, { textureVar: parts.bodyTexture, castShadow: true, hologram, envMapOverride: parts.bodyEnvMap }),
-      headMdl ? GpuOdysseyModel.create(headMdl, textures, { textureVar: parts.headTexture, castShadow: true, hologram }) : undefined,
+      GpuOdysseyModel.create(bodyMdl, textures, { textureVar: parts.bodyTexture, castShadow: true, hologram, envMapOverride: parts.bodyEnvMap, particles: this.particles }),
+      headMdl ? GpuOdysseyModel.create(headMdl, textures, { textureVar: parts.headTexture, castShadow: true, hologram, particles: this.particles }) : undefined,
       rhandMdl ? GpuOdysseyModel.create(rhandMdl, textures, item(parts.rhandEnvMap)) : undefined,
       lhandMdl ? GpuOdysseyModel.create(lhandMdl, textures, item(parts.lhandEnvMap)) : undefined,
       helmMdl ? GpuOdysseyModel.create(helmMdl, textures, item(parts.helmEnvMap)) : undefined,

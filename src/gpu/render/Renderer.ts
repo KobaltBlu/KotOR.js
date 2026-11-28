@@ -107,9 +107,17 @@ interface DrawState {
   instanced: boolean;
 }
 
+/** Compute work the renderer encodes once per frame (see Renderer.computeJobs). */
+export interface ComputeJob {
+  encode(encoder: GPUCommandEncoder): void;
+}
+
 /** GPU side of an Instances: storage data plus the object-index uniform, bound at group 1. */
 interface InstanceResources {
-  storage: Buffer;
+  /** Our upload of `data`; null when the Instances brings its own GPU buffer. */
+  storage: Buffer | null;
+  /** The GPU buffer the group binds. */
+  bound: GPUBuffer;
   uniform: Buffer;
   group: GPUBindGroup;
   capacityBytes: number;
@@ -213,6 +221,11 @@ export class Renderer {
   private readonly drawStates = new WeakMap<Mesh, DrawState>();
   private readonly textureGroups = new WeakMap<Material, TextureGroup>();
   private readonly instanceResources = new WeakMap<Instances, InstanceResources>();
+  /**
+   * Compute work encoded every frame before culling, shadows and the forward
+   * pass (particle simulation): add a job once, remove it when done.
+   */
+  readonly computeJobs = new Set<ComputeJob>();
   private readonly staticLists = new Map<string | number, Mesh[]>();
   private readonly dynamic: Mesh[] = [];
   private readonly opaque: DrawItem[] = [];
@@ -294,6 +307,7 @@ export class Renderer {
 
     this.graph
       .addPass(this.createSkinPass())
+      .addPass(this.createComputePass())
       .addPass(this.createCullPass())
       .addPass(this.createShadowPass())
       .addPass(this.createForwardPass())
@@ -626,24 +640,28 @@ export class Renderer {
 
   /** Upload an instanced mesh's data when it changed and point its uniform at this frame's object index. */
   private syncInstances(instances: Instances, objectIndex: number): void {
+    const external = instances.buffer;
     const bytes = Math.max(16, instances.data.byteLength);
     let resources = this.instanceResources.get(instances);
-    if (!resources || resources.capacityBytes < bytes) {
-      resources?.storage.dispose();
-      const storage = new Buffer(this.device, { label: 'instances', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
+    const stale = !resources || (external ? resources.bound !== external : !resources.storage || resources.capacityBytes < bytes);
+    if (stale) {
+      resources?.storage?.dispose();
+      const storage = external ? null : new Buffer(this.device, { label: 'instances', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
+      const bound = external ?? storage!.handle;
       const uniform = resources?.uniform ?? new Buffer(this.device, { label: 'instance-params', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
       const group = this.device.createBindGroup({
         label: 'instances',
         layout: this.layouts.get('instances', []),
         entries: [
           { binding: 0, resource: { buffer: uniform.handle } },
-          { binding: 1, resource: { buffer: storage.handle } },
+          { binding: 1, resource: { buffer: bound } },
         ],
       });
-      resources = { storage, uniform, group, capacityBytes: bytes, version: -1, objectIndex: -1, count: -1 };
+      resources = { storage, bound, uniform, group, capacityBytes: bytes, version: -1, objectIndex: -1, count: -1 };
       this.instanceResources.set(instances, resources);
     }
-    if (resources.version !== instances.version) {
+    resources = resources!;
+    if (resources.storage && resources.version !== instances.version) {
       resources.version = instances.version;
       this.device.queue.writeBuffer(resources.storage.handle, 0, instances.data);
     }
@@ -749,6 +767,17 @@ export class Renderer {
       execute: ({ encoder }) => {
         if (this.skinner.jobCount === 0) return;
         this.skinner.encode(encoder, this.timestamps?.timestampWrites('skin'));
+      },
+    };
+  }
+
+  private createComputePass(): RenderPassNode<FrameContext> {
+    return {
+      name: 'compute',
+      enabled: true,
+      writes: ['computed'],
+      execute: ({ encoder }) => {
+        for (const job of this.computeJobs) job.encode(encoder);
       },
     };
   }

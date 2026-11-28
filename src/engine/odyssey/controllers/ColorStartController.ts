@@ -27,8 +27,6 @@ export class ColorStartController extends OdysseyController {
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
     if(manager.modelNode.emitter){
       manager.modelNode.emitter.colorStart.setRGB( data.x, data.y, data.z );
-      manager.modelNode.emitter.material.uniforms.colorStart.value.copy(manager.modelNode.emitter.colorStart);
-      manager.modelNode.emitter.material.uniformsNeedUpdate = true;
     }
   }
 
@@ -36,8 +34,6 @@ export class ColorStartController extends OdysseyController {
     if(manager.modelNode.emitter){
       const rgb = OdysseyController.sampleVec3(last, next, fl, ColorStartController._rgb);
       manager.modelNode.emitter.colorStart.setRGB(rgb.x, rgb.y, rgb.z);
-      manager.modelNode.emitter.material.uniforms.colorStart.value.copy(manager.modelNode.emitter.colorStart);
-      manager.modelNode.emitter.material.uniformsNeedUpdate = true;
     }
   }
 

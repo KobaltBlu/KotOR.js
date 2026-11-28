@@ -27,8 +27,6 @@ export class ColorMidController extends OdysseyController {
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
     if(manager.modelNode.emitter){
       manager.modelNode.emitter.colorMid.setRGB( data.x, data.y, data.z );
-      manager.modelNode.emitter.material.uniforms.colorMid.value.copy(manager.modelNode.emitter.colorMid);
-      manager.modelNode.emitter.material.uniformsNeedUpdate = true;
     }
   }
 
@@ -36,8 +34,6 @@ export class ColorMidController extends OdysseyController {
     if(manager.modelNode.emitter){
       const rgb = OdysseyController.sampleVec3(last, next, fl, ColorMidController._rgb);
       manager.modelNode.emitter.colorMid.setRGB(rgb.x, rgb.y, rgb.z);
-      manager.modelNode.emitter.material.uniforms.colorMid.value.copy(manager.modelNode.emitter.colorMid);
-      manager.modelNode.emitter.material.uniformsNeedUpdate = true;
     }
   }
 

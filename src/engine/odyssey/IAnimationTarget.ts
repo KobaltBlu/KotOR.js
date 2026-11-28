@@ -1,7 +1,6 @@
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
-import type { OdysseyEmitter3D } from "@engine/render/three/odyssey/OdysseyEmitter3D";
 import type { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 
 interface Vec3Like { x: number; y: number; z: number }
@@ -37,6 +36,59 @@ export interface IAnimatedMaterial {
  * A light node's state light controllers (colour, radius, multiplier) drive,
  * renderer-neutral. `type` is 'OdysseyLight'.
  */
+/**
+ * Emitter parameters animation controllers drive (renderer free): each
+ * renderer reads these every tick.
+ */
+export interface IAnimatedEmitter {
+  colorStart: { setRGB(r: number, g: number, b: number): unknown };
+  colorMid: { setRGB(r: number, g: number, b: number): unknown };
+  colorEnd: { setRGB(r: number, g: number, b: number): unknown };
+  /** Alpha start / mid / end. */
+  opacity: number[];
+  /** Particle size start / mid / end (and the Y sizes; 0 = square). */
+  sizes: number[];
+  sizesY: number[];
+  /** Birth area (xsize, ysize) in world units. */
+  size: Vec3Like;
+  frameStart: number;
+  frameEnd: number;
+  fps: number;
+  lifeExp: number;
+  /** ParticleRot, radians per second. */
+  angle: number;
+  drag: number;
+  blurLength: number;
+  birthRate: number;
+  birthRateRandom: number;
+  velocity: number;
+  randVelocity: number;
+  spread: number;
+  mass: number;
+  gravity: number;
+  threshold: number;
+  targetSize: number;
+  tangentSpread: number;
+  tangentLength: number;
+  percentStart: number;
+  percentMid: number;
+  percentEnd: number;
+  lightningZigZag: number;
+  lightningScale: number;
+  lightningDelay: number;
+  lightningRadius: number;
+  lightningSubDiv: number;
+  controlPTCount: number;
+  controlPTDelay: number;
+  controlPTRadius: number;
+  combineTime: number;
+  bounceCo: number;
+  p2pBezier2: number;
+  p2pBezier3: number;
+  _detonate: number;
+  attributeChanged(attr: string): void;
+}
+
 export interface IAnimatedLight {
   type: string;
   color: { r: number; g: number; b: number; setRGB(r: number, g: number, b: number): unknown };
@@ -69,7 +121,7 @@ export interface IAnimatedNode {
   /** When set, alpha / self-illum controllers write here instead of a three material. */
   animatedMaterial?: IAnimatedMaterial;
   /** Emitter / light attached to this node (render-layer objects controllers drive). */
-  emitter?: OdysseyEmitter3D;
+  emitter?: IAnimatedEmitter;
   light?: IAnimatedLight;
 }
 

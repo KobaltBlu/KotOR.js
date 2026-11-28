@@ -1,0 +1,142 @@
+import { describe, expect, it } from "@jest/globals";
+import { Matrix4, Quaternion, Vector3 } from "@math";
+import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
+import {
+  OdysseyParticleEmitter, PARTICLE_FLOATS, PARTICLE_MAX_AGE, PARTICLE_NEWBORN, PARTICLE_POSITION, PARTICLE_STATE,
+  PARTICLE_VELOCITY, SIM_INHERIT, SIM_ROTATE_INHERIT, SIM_SINGLE,
+} from "@engine/odyssey/emitter/OdysseyParticleEmitter";
+import { EMITTER_HEADER_FLOATS, packEmitterHeader, packSimParams, particleRenderMode } from "@engine/render/gpu/GpuParticles";
+
+const controller = (type: number, value: number | [number, number, number]) => [type, {
+  type,
+  data: [Array.isArray(value) ? { x: value[0], y: value[1], z: value[2] } : { value }],
+}] as const;
+
+function emitterNode(extra: Record<string, unknown> = {}, controls: [number, number | [number, number, number]][] = []) {
+  return {
+    name: 'smoke', renderMode: 'Normal', updateMode: 'Fountain', blendMode: 'Normal', spaceType: 0,
+    textureResRef: 'fx_smoke', chunkResRef: '', deadSpace: 0, gridX: 2, gridY: 2, loop: 1, renderOrder: 0, twoSidedTex: 0,
+    flags: { isP2P: false, isRandom: false, canInherit: false, canInheritPart: false, canInheritLocal: false, canInheritVelocity: false, affectedByWind: false, isTinted: false },
+    controllers: new Map(controls.map(([t, v]) => controller(t, v))),
+    ...extra,
+  } as any;
+}
+
+const seeded = (seed = 1) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const at = (x: number, y = 0, z = 0, q = new Quaternion()) => new Matrix4().compose(new Vector3(x, y, z), q, new Vector3(1, 1, 1));
+
+describe("OdysseyParticleEmitter", () => {
+  it("reads its parameters from the node controllers and defaults missing sizes", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({}, [
+      [OdysseyModelControllerType.BirthRate, 10], [OdysseyModelControllerType.LifeExp, 2],
+      [OdysseyModelControllerType.ColorStart, [1, 0.5, 0]], [OdysseyModelControllerType.FrameEnd, 3],
+    ]));
+    expect(e.birthRate).toBe(10);
+    expect(e.lifeExp).toBe(2);
+    expect(e.colorStart.g).toBeCloseTo(0.5);
+    expect(e.frameEnd).toBe(3);
+    expect(e.sizes).toEqual([0.04, 0.04, 0.02]);
+    expect(e.capacity).toBe(40);
+  });
+
+  it("skips linked, lightning, point-to-point and chunk emitters", () => {
+    expect(OdysseyParticleEmitter.supports(emitterNode())).toBe(true);
+    expect(OdysseyParticleEmitter.supports(emitterNode({ renderMode: 'Linked' }))).toBe(false);
+    expect(OdysseyParticleEmitter.supports(emitterNode({ updateMode: 'Lightning' }))).toBe(false);
+    expect(OdysseyParticleEmitter.supports(emitterNode({ flags: { isP2P: true } }))).toBe(false);
+    expect(OdysseyParticleEmitter.supports(emitterNode({ chunkResRef: 'chunk01' }))).toBe(false);
+  });
+
+  it("births fountain batches into free slots as newborn records moving along the emitter Z", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({}, [
+      [OdysseyModelControllerType.BirthRate, 10], [OdysseyModelControllerType.LifeExp, 1], [OdysseyModelControllerType.Velocity, 2],
+    ]), seeded());
+    e.tick(0.05, at(5));
+    expect(e.writeSlots).toEqual([]);
+    e.tick(0.06, at(5));
+    expect(e.writeSlots.length).toBeGreaterThan(0);
+    expect(e.writeSlots[0]).toBe(0);
+    const d = e.writeData;
+    expect(d[PARTICLE_STATE]).toBe(PARTICLE_NEWBORN);
+    expect(d[PARTICLE_POSITION]).toBe(5);
+    expect(d[PARTICLE_VELOCITY + 2]).toBeCloseTo(2);
+    expect(d[PARTICLE_MAX_AGE]).toBe(1);
+    expect(e.liveCount).toBe(e.writeSlots.length);
+    expect(e.highWater).toBe(e.writeSlots.length);
+  });
+
+  it("frees slots once they outlive their max age, in float32 like the simulation", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({ updateMode: 'Explosion' }, [
+      [OdysseyModelControllerType.BirthRate, 3], [OdysseyModelControllerType.LifeExp, 0.25],
+    ]), seeded());
+    e.detonate();
+    e.tick(0.1, at(0));
+    expect(e.writeSlots).toEqual([0, 1, 2]);
+    e.tick(0.1, at(0));
+    expect(e.writeSlots).toEqual([]);
+    expect(e.liveCount).toBe(3);
+    e.tick(0.1, at(0));
+    e.tick(0.1, at(0));
+    expect(e.liveCount).toBe(3);
+    e.tick(0.1, at(0));
+    expect(e.liveCount).toBe(0);
+    expect(e.highWater).toBe(0);
+  });
+
+  it("keeps one looping particle in single mode and kills it at birthRate 0", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({ updateMode: 'Single' }, [
+      [OdysseyModelControllerType.BirthRate, 1], [OdysseyModelControllerType.LifeExp, 0.15],
+    ]), seeded());
+    e.tick(0.1, at(0));
+    expect(e.writeSlots).toEqual([0]);
+    expect(e.step.flags & SIM_SINGLE).toBeTruthy();
+    for (let i = 0; i < 5; i++) e.tick(0.1, at(0));
+    expect(e.liveCount).toBe(1);
+    expect(e.writeSlots).toEqual([]);
+    e.birthRate = 0;
+    e.tick(0.1, at(0));
+    expect(e.liveCount).toBe(0);
+    expect(e.writeSlots).toEqual([0]);
+    expect(e.writeData[PARTICLE_STATE]).toBe(0);
+  });
+
+  it("reports the emitter's motion for inheriting emitters", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({ flags: { canInherit: true } }), seeded());
+    e.tick(0.1, at(0));
+    expect(e.step.flags & SIM_INHERIT).toBe(0);
+    e.tick(0.1, at(1, 0, 0, new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.5)));
+    expect(e.step.flags & SIM_INHERIT).toBeTruthy();
+    expect(e.step.flags & SIM_ROTATE_INHERIT).toBeTruthy();
+    expect(e.step.previousPosition.x).toBe(0);
+    expect(e.step.position.x).toBe(1);
+  });
+
+  it("births trail emitters by distance travelled", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({ spaceType: 1 }, [[OdysseyModelControllerType.BirthRate, 4], [OdysseyModelControllerType.LifeExp, 1]]), seeded());
+    e.tick(0.01, at(0));
+    e.tick(0.01, at(1));
+    expect(e.writeSlots.length).toBe(4);
+  });
+});
+
+describe("GPU particle packing", () => {
+  it("maps render modes", () => {
+    expect(['Normal', 'Billboard_to_World_Z', 'Aligned_to_World_Z', 'Billboard_to_Local_Z', 'Aligned_to_Particle_Dir', 'Motion_Blur', 'Billboard_to_Particle'].map(particleRenderMode)).toEqual([1, 2, 3, 4, 5, 6, 0]);
+  });
+
+  it("packs the emitter header and the sim step", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({ blendMode: 'Punch-Through', flags: { isTinted: true } }, [[OdysseyModelControllerType.Mass, 1]]), seeded());
+    e.tick(0.1, at(2, 3, 4));
+    const header = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { r: 0.5, g: 0.25, b: 1 });
+    expect(header[11]).toBe(0.5); // alpha test
+    expect(header[28]).toBe(2); // grid x
+    expect(header[39]).toBe(1); // render mode 'Normal'
+    expect(header[43]).toBe(1); // tinted
+    expect(Array.from(header.slice(44, 47))).toEqual([0.5, 0.25, 1]);
+    const sim = packSimParams(e, new Float32Array(20));
+    expect(sim[0]).toBeCloseTo(0.1);
+    expect(sim[1]).toBeCloseTo(9.81);
+    expect(Array.from(sim.slice(4, 7))).toEqual([2, 3, 4]);
+    expect(PARTICLE_FLOATS).toBe(16);
+  });
+});

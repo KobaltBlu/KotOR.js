@@ -9,6 +9,9 @@ import type { Sphere } from '@math';
  * Instanced meshes are drawn dynamically: never bundled, GPU culled or
  * drawn into shadow maps. `count` may be lowered every frame to draw a prefix
  * (distance LOD); call markChanged() after editing `data`.
+ *
+ * `Instances.fromBuffer` wraps storage the GPU itself writes (a compute
+ * simulation): the renderer binds that buffer as is and never uploads.
  */
 export class Instances {
   /** Instances drawn this frame (a prefix of the data). */
@@ -17,15 +20,34 @@ export class Instances {
   version = 0;
   /** Local-space bounds of every instance (culling); geometry bounds are used when null. */
   boundingSphere: Sphere | null = null;
+  /** GPU-owned storage bound instead of `data` (null: upload `data`). */
+  buffer: GPUBuffer | null = null;
+  private externalCapacity = -1;
+
+  /** Instances read from a GPU buffer holding `capacity` records of `stride` floats. */
+  static fromBuffer(buffer: GPUBuffer, capacity: number, stride: number): Instances {
+    const instances = new Instances(new Float32Array(0), stride);
+    instances.buffer = buffer;
+    instances.externalCapacity = Math.max(0, capacity | 0);
+    instances.count = instances.capacity;
+    return instances;
+  }
 
   constructor(public data: Float32Array, readonly stride: number) {
     if (stride <= 0 || stride % 4 !== 0) throw new Error(`Instances stride must be a positive multiple of 4 floats (got ${stride})`);
     this.count = this.capacity;
   }
 
+  /** Point at a new GPU buffer holding `capacity` records (it grew). */
+  setBuffer(buffer: GPUBuffer, capacity: number): void {
+    this.buffer = buffer;
+    this.externalCapacity = Math.max(0, capacity | 0);
+    this.version++;
+  }
+
   /** Instances the data holds. */
   get capacity(): number {
-    return Math.floor(this.data.length / this.stride);
+    return this.externalCapacity >= 0 ? this.externalCapacity : Math.floor(this.data.length / this.stride);
   }
 
   markChanged(): void {

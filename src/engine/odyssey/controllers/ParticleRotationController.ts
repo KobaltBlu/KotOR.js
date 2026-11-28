@@ -25,8 +25,6 @@ export class ParticleRotationController extends OdysseyController {
     if(manager.modelNode.emitter){
       const em = manager.modelNode.emitter;
       em.angle = data.value ?? 0;
-      em.material.uniforms.rotate.value = em.angle;
-      em.material.uniformsNeedUpdate = true;
     }
   }
 
@@ -35,8 +33,6 @@ export class ParticleRotationController extends OdysseyController {
       const em = manager.modelNode.emitter;
       const v = OdysseyController.lerp1(last, next, fl);
       em.angle = v;
-      em.material.uniforms.rotate.value = v;
-      em.material.uniformsNeedUpdate = true;
     }
   }
 

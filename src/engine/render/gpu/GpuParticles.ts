@@ -1,0 +1,260 @@
+import { Color, Sphere, Vector3, type Matrix4 } from "@math";
+import { BufferUsage, Geometry, Instances, Material, Mesh, ShaderStage, type ComputeJob, type ShaderComposer, type ShaderLibrary } from "@gpu";
+import {
+  OdysseyParticleEmitter, PARTICLE_FLOATS, type EmitterEnvironment,
+} from "@engine/odyssey/emitter/OdysseyParticleEmitter";
+import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
+import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wgsl";
+import odysseyParticleSimSource from "@engine/render/gpu/shaders/odysseyParticleSim.wgsl";
+
+export const ODYSSEY_PARTICLE_SHADER = 'odyssey-particle';
+
+/** Floats in the emitter header at the front of each particle buffer (EmitterParams). */
+export const EMITTER_HEADER_FLOATS = 48;
+const HEADER_BYTES = EMITTER_HEADER_FLOATS * 4;
+const PARTICLE_BYTES = PARTICLE_FLOATS * 4;
+const SIM_FLOATS = 20;
+const WORKGROUP = 64;
+
+export function registerParticleShader(shaders: ShaderLibrary): void {
+  if (!shaders.has(ODYSSEY_PARTICLE_SHADER)) shaders.register(ODYSSEY_PARTICLE_SHADER, odysseyParticleSource);
+}
+
+/** odysseyParticle.wgsl render mode for an MDL render mode. */
+export function particleRenderMode(renderMode: string): number {
+  switch (renderMode) {
+    case 'Normal': return 1;
+    case 'Billboard_to_World_Z': return 2;
+    case 'Aligned_to_World_Z': return 3;
+    case 'Billboard_to_Local_Z': return 4;
+    case 'Aligned_to_Particle_Dir': return 5;
+    case 'Motion_Blur': return 6;
+    default: return 0;
+  }
+}
+
+const _axis = new Vector3();
+
+/** Pack an emitter's draw parameters into the EmitterParams header. */
+export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32Array, tint: { r: number; g: number; b: number } = { r: 1, g: 1, b: 1 }): Float32Array {
+  const node = emitter.node;
+  const step = emitter.step;
+  const set = (i: number, x: number, y: number, z: number, w: number): void => {
+    out[i * 4] = x; out[i * 4 + 1] = y; out[i * 4 + 2] = z; out[i * 4 + 3] = w;
+  };
+  const { colorStart: cs, colorMid: cm, colorEnd: ce } = emitter;
+  set(0, cs.r, cs.g, cs.b, step.alpha);
+  set(1, cm.r, cm.g, cm.b, node.deadSpace || 0);
+  set(2, ce.r, ce.g, ce.b, node.blendMode === 'Punch-Through' ? 0.5 : 0);
+  set(3, emitter.opacity[0], emitter.opacity[1], emitter.opacity[2], emitter.angle);
+  const sizesY = emitter.sizesY;
+  set(4, emitter.sizes[0], emitter.sizes[1], emitter.sizes[2], sizesY[0] > 0 || sizesY[1] > 0 || sizesY[2] > 0 ? 1 : 0);
+  set(5, sizesY[0], sizesY[1], sizesY[2], emitter.fps > 0 ? emitter.fps : 0);
+  set(6, emitter.percentStart, emitter.percentMid, emitter.percentEnd, node.loop ?? 1);
+  set(7, emitter.gridX, emitter.gridY, emitter.frameStart, emitter.frameEnd);
+  _axis.set(1, 0, 0).applyQuaternion(step.rotation);
+  set(8, _axis.x, _axis.y, _axis.z, node.flags?.isRandom ? 1 : 0);
+  _axis.set(0, 1, 0).applyQuaternion(step.rotation);
+  set(9, _axis.x, _axis.y, _axis.z, particleRenderMode(node.renderMode));
+  _axis.set(0, 0, 1).applyQuaternion(step.rotation);
+  set(10, _axis.x, _axis.y, _axis.z, node.flags?.isTinted ? 1 : 0);
+  set(11, tint.r, tint.g, tint.b, 0);
+  return out;
+}
+
+/** Pack a tick's step into SimParams. */
+export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array): Float32Array {
+  const s = emitter.step;
+  out[0] = s.delta; out[1] = emitter.mass * 9.81; out[2] = s.flags; out[3] = emitter.highWater;
+  out[4] = s.position.x; out[5] = s.position.y; out[6] = s.position.z; out[7] = s.blur;
+  out[8] = s.previousPosition.x; out[9] = s.previousPosition.y; out[10] = s.previousPosition.z; out[11] = Math.abs(1 - s.delta);
+  out[12] = s.deltaRotation.x; out[13] = s.deltaRotation.y; out[14] = s.deltaRotation.z; out[15] = s.deltaRotation.w;
+  out[16] = s.wind.x; out[17] = s.wind.y; out[18] = s.wind.z; out[19] = 0;
+  return out;
+}
+
+/** What emitters read from the scene each frame. */
+export interface ParticleEnvironment extends EmitterEnvironment {
+  /** Area dynamic ambient (tinted emitters). */
+  ambient?: { r: number; g: number; b: number };
+}
+
+/**
+ * Simulates every live emitter's particles in one compute pass per frame
+ * (a renderer compute job). Emitters register themselves while they draw.
+ */
+export class GpuParticleSystem implements ComputeJob {
+  readonly emitters = new Set<GpuEmitter>();
+  readonly environment: ParticleEnvironment = { cameraPosition: new Vector3(), windLevel: 0, ambient: new Color(1, 1, 1) };
+  private readonly layout: GPUBindGroupLayout;
+  private readonly pipeline: GPUComputePipeline;
+  readonly quad: Geometry;
+
+  constructor(readonly device: GPUDevice, composer: ShaderComposer) {
+    const module = device.createShaderModule({ label: 'odyssey-particle-sim', code: composer.compose(odysseyParticleSimSource, {}) });
+    this.layout = device.createBindGroupLayout({
+      label: 'odyssey-particle-sim',
+      entries: [
+        { binding: 0, visibility: ShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: ShaderStage.COMPUTE, buffer: { type: 'storage' } },
+      ],
+    });
+    this.pipeline = device.createComputePipeline({
+      label: 'odyssey-particle-sim',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout] }),
+      compute: { module, entryPoint: 'cs_main' },
+    });
+    this.quad = createParticleQuad();
+  }
+
+  createBindGroup(sim: GPUBuffer, particles: GPUBuffer): GPUBindGroup {
+    return this.device.createBindGroup({
+      label: 'odyssey-particle-sim',
+      layout: this.layout,
+      entries: [{ binding: 0, resource: { buffer: sim } }, { binding: 1, resource: { buffer: particles } }],
+    });
+  }
+
+  encode(encoder: GPUCommandEncoder): void {
+    let pass: GPUComputePassEncoder | null = null;
+    for (const emitter of this.emitters) {
+      const count = emitter.takeStep();
+      if (count <= 0) continue;
+      pass ??= encoder.beginComputePass({ label: 'odyssey-particles' });
+      pass.setPipeline(this.pipeline);
+      pass.setBindGroup(0, emitter.simGroup);
+      pass.dispatchWorkgroups(Math.ceil(count / WORKGROUP));
+    }
+    pass?.end();
+  }
+}
+
+/** Unit quad (corners in [-0.5, 0.5], v up) every particle instance draws. */
+export function createParticleQuad(): Geometry {
+  const geometry = new Geometry();
+  geometry.name = 'particle-quad';
+  geometry.setAttribute('position', new Float32Array([-0.5, 0.5, 0, 0.5, 0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 0]), 3);
+  geometry.setAttribute('uv', new Float32Array([0, 1, 1, 1, 0, 0, 1, 0]), 2);
+  geometry.setIndex(new Uint16Array([0, 2, 1, 2, 3, 1]));
+  return geometry;
+}
+
+/**
+ * An MDL emitter on the GPU: its OdysseyParticleEmitter decides births and
+ * lifetimes; the particle records live in a storage buffer (EmitterParams
+ * header first) that the system's compute pass moves and the mesh draws,
+ * one instance per slot.
+ */
+export class GpuEmitter {
+  readonly control: OdysseyParticleEmitter;
+  readonly mesh: Mesh;
+  readonly material: Material;
+  private buffer: GPUBuffer;
+  private readonly sim: GPUBuffer;
+  simGroup: GPUBindGroup;
+  private capacity: number;
+  private readonly header = new Float32Array(EMITTER_HEADER_FLOATS);
+  private readonly simData = new Float32Array(SIM_FLOATS);
+  private pendingCount = 0;
+
+  constructor(private readonly system: GpuParticleSystem, node: OdysseyModelNodeEmitter, textures: GpuTextureCache, pending: Promise<void>[]) {
+    const device = system.device;
+    this.control = new OdysseyParticleEmitter(node);
+    this.capacity = this.control.capacity;
+    this.buffer = this.createBuffer(this.capacity);
+    this.sim = device.createBuffer({ label: `emitter-sim:${node.name}`, size: SIM_FLOATS * 4, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+    this.simGroup = system.createBindGroup(this.sim, this.buffer);
+
+    const material = new Material();
+    material.name = node.name ?? 'emitter';
+    material.shader = ODYSSEY_PARTICLE_SHADER;
+    material.transparent = true;
+    material.depthWrite = false;
+    material.blending = node.blendMode === 'Lighten' ? 'additive' : 'normal';
+    material.side = node.twoSidedTex || node.renderMode === 'Billboard_to_Local_Z' || node.renderMode === 'Motion_Blur' ? 'double' : 'front';
+    material.visible = false;
+    this.material = material;
+
+    const mesh = new Mesh(system.quad, material);
+    mesh.name = `${node.name ?? 'emitter'}_particles`;
+    mesh.renderOrder = node.renderOrder || 0;
+    const instances = Instances.fromBuffer(this.buffer, this.capacity, PARTICLE_FLOATS);
+    instances.count = 0;
+    // Particles live in world space: never cull the emitter by its node's bounds.
+    instances.boundingSphere = new Sphere(new Vector3(), 1e9);
+    mesh.instances = instances;
+    this.mesh = mesh;
+
+    const name = (node.textureResRef ?? '').toLowerCase().trim();
+    pending.push((name && name !== 'null' ? textures.load(name) : Promise.resolve(null)).then((texture) => {
+      if (!texture) return;
+      material.setTexture('map', { texture: texture.uploaded.texture, dimension: '2d' });
+      material.visible = true;
+      material.markStateChanged();
+    }));
+    system.emitters.add(this);
+  }
+
+  /** Tick the emitter at its node's world matrix and queue its records and step. */
+  update(delta: number, matrixWorld: Matrix4, rootZ?: number): void {
+    const control = this.control;
+    const env = this.system.environment;
+    control.tick(delta, matrixWorld, { cameraPosition: env.cameraPosition, windLevel: env.windLevel, rootZ });
+    if (control.capacity > this.capacity) this.grow(control.capacity);
+    const queue = this.system.device.queue;
+    this.writeRecords(queue);
+    queue.writeBuffer(this.buffer, 0, packEmitterHeader(control, this.header, env.ambient));
+    queue.writeBuffer(this.sim, 0, packSimParams(control, this.simData));
+    this.pendingCount = control.highWater;
+    this.mesh.instances!.count = control.highWater;
+  }
+
+  /** Slots to simulate this frame (0 once taken, until the next update). */
+  takeStep(): number {
+    const count = this.pendingCount;
+    this.pendingCount = 0;
+    return count;
+  }
+
+  dispose(): void {
+    this.system.emitters.delete(this);
+    this.buffer.destroy();
+    this.sim.destroy();
+  }
+
+  /** Write runs of consecutive born slots with one call each. */
+  private writeRecords(queue: GPUQueue): void {
+    const slots = this.control.writeSlots;
+    const data = this.control.writeData;
+    let i = 0;
+    while (i < slots.length) {
+      let j = i + 1;
+      while (j < slots.length && slots[j] === slots[j - 1] + 1) j++;
+      queue.writeBuffer(this.buffer, HEADER_BYTES + slots[i] * PARTICLE_BYTES, data, i * PARTICLE_FLOATS, (j - i) * PARTICLE_FLOATS);
+      i = j;
+    }
+  }
+
+  private createBuffer(capacity: number): GPUBuffer {
+    return this.system.device.createBuffer({
+      label: `emitter:${this.control.node.name}`,
+      size: HEADER_BYTES + Math.max(1, capacity) * PARTICLE_BYTES,
+      usage: BufferUsage.STORAGE | BufferUsage.COPY_DST | BufferUsage.COPY_SRC,
+    });
+  }
+
+  /** Move the live records into a larger buffer. */
+  private grow(capacity: number): void {
+    const device = this.system.device;
+    const next = this.createBuffer(capacity);
+    const encoder = device.createCommandEncoder({ label: 'emitter-grow' });
+    encoder.copyBufferToBuffer(this.buffer, 0, next, 0, HEADER_BYTES + this.capacity * PARTICLE_BYTES);
+    device.queue.submit([encoder.finish()]);
+    this.buffer.destroy();
+    this.buffer = next;
+    this.capacity = capacity;
+    this.simGroup = this.system.createBindGroup(this.sim, next);
+    this.mesh.instances!.setBuffer(next, capacity);
+  }
+}
