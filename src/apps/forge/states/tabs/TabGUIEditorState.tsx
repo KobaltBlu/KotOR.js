@@ -313,6 +313,11 @@ export class TabGUIEditorState extends TabState {
     this.selectionRect.renderOrder = 9999;
     this.selectionRect.frustumCulled = false;
     this.selectionRect.visible = false;
+    // The same outline for the WebGPU viewport's GUI draw list.
+    this.selectionRect.userData.guiSolid = {
+      color: { r: 0x4f / 255, g: 0xc3 / 255, b: 0xf7 / 255 }, opacity: 0.95,
+      minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5, outline: 1,
+    } satisfies KotOR.GuiSolidQuad;
     this.ui3DRenderer.scene.add(this.selectionRect);
     return this.selectionRect;
   }

@@ -71,6 +71,8 @@ export interface GuiSolidQuad {
   maxX: number;
   minY: number;
   maxY: number;
+  /** Draw only a frame this many GUI units thick (unscaled by the node) instead of filling. */
+  outline?: number;
 }
 
 /**

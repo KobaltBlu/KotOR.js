@@ -27,13 +27,10 @@ import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
 import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
 import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
-import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
-import { GpuGui2DView, type Gui2DViewSource } from "@engine/render/gpu/GpuGui2DView";
-import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask, type GuiVoidSource } from "@engine/gui/GuiDrawState";
+import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
 import type { GuiSceneNode, GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
-import { GpuGuiVoid } from "@engine/render/gpu/GpuGuiVoid";
 import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
@@ -180,11 +177,9 @@ export class GpuAreaView {
   private readonly aspectMask: GpuAspectMask;
   /** The game GUI, drawn last over the frame. */
   private readonly gui: GpuGuiRenderer;
+  private readonly guiTargets: GpuGuiTargets;
   /** GUI 3D views drawn natively, by texture name, with the frame each was last shown. */
-  private readonly gui3DViews = new Map<string, { view: GpuGui3DView | GpuGui2DView | GpuGuiVoid; seen: number }>();
   /** GUI alpha masks (map fog) uploaded as r8 textures, with the revision uploaded. */
-  private readonly guiMasks = new Map<string, { texture: Texture; revision: number }>();
-  private guiFrame = 0;
   private readonly guiProjection = new Matrix4();
   private readonly guiView = new Matrix4();
   /** Lens flares of the lights around the party leader (after the video effects). */
@@ -233,11 +228,12 @@ export class GpuAreaView {
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
     this.gui = new GpuGuiRenderer(gpu.device);
-    this.gui.textureFor = (name) => this.guiTexture(name);
+    this.gui.textureFor = (name) => this.guiTargets.texture(name);
     this.renderer.postEffects.push(this.gui);
     this.movie = new GpuMovie(gpu.device);
     this.renderer.postEffects.push(this.movie);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
+    this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.screenTexture(name));
     this.debugLines = new GpuDebugLines(this.scene);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
@@ -257,91 +253,7 @@ export class GpuAreaView {
       ? { nodes: [cursor.reticle, cursor.reticle2] as unknown as GuiSceneNode[], view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements }
       : undefined;
     this.gui.update(GameState.scene_gui as unknown as GuiSceneNode, viewProjection.elements, world);
-    this.renderGui3DViews();
-  }
-
-  /** A GUI texture: a GUI view's frame, an alpha mask, or a loaded resref. */
-  private guiTexture(name: string): Texture | null {
-    if (name.startsWith(GUI_RENDER_TARGET_PREFIX)) return this.gui3DViews.get(name)?.view.texture ?? null;
-    if (name.startsWith(GUI_MASK_PREFIX)) return this.guiMasks.get(name)?.texture ?? null;
-    return this.screenTexture(name);
-  }
-
-  /** Upload a mask the GUI uses when it is new or the game changed it. */
-  private syncGuiMask(mask: GuiMask): void {
-    let entry = this.guiMasks.get(mask.name);
-    if (entry && (entry.texture.width !== mask.width || entry.texture.height !== mask.height)) {
-      entry.texture.dispose();
-      this.guiMasks.delete(mask.name);
-      entry = undefined;
-    }
-    if (!entry) {
-      const texture = new Texture(this.gpu.device, { label: mask.name, size: [mask.width, mask.height], format: 'r8unorm', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-      entry = { texture, revision: Number.NaN };
-      this.guiMasks.set(mask.name, entry);
-    }
-    if (entry.revision === mask.revision) return;
-    entry.revision = mask.revision;
-    // Uploaded as stored; the draw list samples it with v flipped.
-    const bytesPerRow = mask.width;
-    const rows = mask.data.subarray(0, mask.width * mask.height);
-    const padded = Math.ceil(bytesPerRow / 256) * 256;
-    const upload = padded === bytesPerRow ? rows : new Uint8Array(padded * mask.height);
-    if (upload !== rows) for (let y = 0; y < mask.height; y++) upload.set(rows.subarray(y * bytesPerRow, (y + 1) * bytesPerRow), y * padded);
-    this.gpu.device.queue.writeTexture({ texture: entry.texture.handle }, upload, { bytesPerRow: padded }, [mask.width, mask.height]);
-  }
-
-  /** Draw the GUI views the GUI shows this frame; drop ones unseen for a while. */
-  private renderGui3DViews(): void {
-    const frame = ++this.guiFrame;
-    this.renderGuiViews(this.gui, frame);
-    for (const [name, entry] of this.gui3DViews) {
-      if (frame - entry.seen < 600) continue;
-      entry.view.dispose();
-      this.gui3DViews.delete(name);
-    }
-  }
-
-  /** Render the views and masks a GUI draw list samples (views first, so nested views are ready). */
-  private renderGuiViews(gui: GpuGuiRenderer, frame: number): void {
-    for (const batch of gui.list.batches) {
-      for (const name of [batch.border, batch.highlight]) {
-        if (!name) continue;
-        if (name.startsWith(GUI_MASK_PREFIX)) {
-          const mask = GUI_RENDER_TARGETS.get(name) as GuiMask | undefined;
-          if (mask) this.syncGuiMask(mask);
-          continue;
-        }
-        if (!name.startsWith(GUI_RENDER_TARGET_PREFIX)) continue;
-        let entry = this.gui3DViews.get(name);
-        if (entry?.seen === frame) continue;
-        const source = GUI_RENDER_TARGETS.get(name) as (Gui3DViewSource & Gui2DViewSource & { guiTargetKind?: string }) | undefined;
-        if (!source?.visible) continue;
-        if (!entry) {
-          const kind = source.guiTargetKind;
-          const view = kind === 'void' ? new GpuGuiVoid(this.gpu.device)
-            : kind === '2d' ? new GpuGui2DView(this.gpu.device) : new GpuGui3DView(this.gpu, this.textures);
-          if (view instanceof GpuGui2DView) view.gui.textureFor = (texture) => this.guiTexture(texture);
-          entry = { view, seen: frame };
-          this.gui3DViews.set(name, entry);
-        }
-        entry.seen = frame;
-        if (entry.view instanceof GpuGuiVoid) {
-          entry.view.render(source as unknown as GuiVoidSource);
-        } else if (entry.view instanceof GpuGui2DView) {
-          if (!entry.view.prepare(source)) continue;
-          this.renderGuiViews(entry.view.gui, frame);
-          entry.view.draw();
-        } else {
-          entry.view.render(source, this.frameDelta);
-        }
-      }
-    }
-    for (const [name, entry] of this.gui3DViews) {
-      if (frame - entry.seen < 600) continue;
-      entry.view.dispose();
-      this.gui3DViews.delete(name);
-    }
+    this.guiTargets.render(this.gui, this.frameDelta);
   }
 
   /** Minigame models while a swoop / turret game runs, and its 4:3 mask. */
@@ -490,10 +402,7 @@ export class GpuAreaView {
     this.aspectMask.dispose();
     this.gui.dispose();
     this.movie.dispose();
-    for (const entry of this.gui3DViews.values()) entry.view.dispose();
-    this.gui3DViews.clear();
-    for (const mask of this.guiMasks.values()) mask.texture.dispose();
-    this.guiMasks.clear();
+    this.guiTargets.dispose();
     this.textures.dispose();
     this.gpu.dispose();
     this.canvas.remove();

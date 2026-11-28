@@ -13,6 +13,7 @@ import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import { asExtentInt, hitCheckMouseLocal, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
+import type { GuiSprite } from "@engine/gui/GuiDrawState";
 import {
   scrollBarDragValue,
   scrollBarThumbCenterY,
@@ -113,7 +114,8 @@ export class GUIScrollBar extends GUIControl{
     if(this.control.hasField('DIR')){
       this._dir = this.control.getFieldByLabel('DIR')?.getChildStructs()[0];
       if(this._dir?.hasField('IMAGE')){
-        TextureLoader.tpcLoader.fetch(this._dir.getFieldByLabel('IMAGE')?.getValue()).then((texture: OdysseyTexture) => {
+        const arrowImage: string = this._dir.getFieldByLabel('IMAGE')?.getValue() || '';
+        TextureLoader.tpcLoader.fetch(arrowImage).then((texture: OdysseyTexture) => {
           this.arrowTex = texture;
           
           //Up Arrow
@@ -130,6 +132,7 @@ export class GUIScrollBar extends GUIControl{
 
           this.upArrow.position.y = truncDiv(asExtentInt(this.extent.height), 2) + truncDiv(asExtentInt(this.arrowSize), 2);
           this.upArrow.userData.worldPosition = new Vector3();
+          this.upArrow.userData.guiSprite = arrowSprite(arrowImage, this.upArrowMaterial);
           commitGuiTransform(this.upArrow);
 
           this.upArrowMaterial.depthTest = false;
@@ -162,6 +165,7 @@ export class GUIScrollBar extends GUIControl{
           this.downArrow.position.y = -(truncDiv(asExtentInt(this.extent.height), 2) + truncDiv(asExtentInt(this.arrowSize), 2));
           this.downArrow.rotation.z = Math.PI;
           this.downArrow.userData.worldPosition = new Vector3();
+          this.downArrow.userData.guiSprite = arrowSprite(arrowImage, this.downArrowMaterial);
           commitGuiTransform(this.downArrow);
 
           this.downArrowMaterial.depthTest = false;
@@ -201,6 +205,8 @@ export class GUIScrollBar extends GUIControl{
       this.thumb.scale.y = Math.max(1, asExtentInt(this.extent.height));
       this.thumb.position.z = 5;
       this.thumb.renderOrder = this.getRenderOrder(5);
+      const thumbImage: string = this._thumb.hasField('IMAGE') ? this._thumb.getFieldByLabel('IMAGE').getValue() || '' : '';
+      this.thumb.userData.guiSprite = arrowSprite(thumbImage, this.thumbMaterial);
       commitGuiTransform(this.thumb);
 
       let parentPos = this.worldPosition;
@@ -734,4 +740,13 @@ export class GUIScrollBar extends GUIControl{
     }
   }
 
+}
+
+/** Renderer-neutral draw data for a scrollbar arrow or thumb: a unit quad in its mesh's space, its alpha the material's. */
+function arrowSprite(image: string, material: THREE.MeshBasicMaterial): GuiSprite {
+  return {
+    texture: image || null, color: { r: 1, g: 1, b: 1 },
+    get opacity() { return material.opacity; },
+    minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+  };
 }

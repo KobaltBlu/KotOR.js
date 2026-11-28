@@ -1,4 +1,7 @@
-import { GPUContext } from "@gpu";
+import { GPUContext, type Texture } from "@gpu";
+import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
+import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
+import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
 import { MathUtils, Vector3 } from "@math";
 import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
@@ -38,6 +41,11 @@ export interface ForgeViewportSource {
   drawLines?(lines: LineBuilder): void;
   /** Editor lines drawn over the scene, never hidden by it (wireframes). */
   drawOverlayLines?(lines: LineBuilder): void;
+  /**
+   * A GUI scene to draw instead of the 3D view (the GUI editor): its root and
+   * its orthographic camera's projection and inverse world matrix.
+   */
+  gui?: { root: GuiSceneNode; projection: ArrayLike<number>; viewInverse: ArrayLike<number> } | null;
   /** Walkmeshes the editor shows. */
   walkmeshes?: Iterable<WalkmeshView>;
   /** The transform handle on the selection, with its size multiplier; none when nothing is attached. */
@@ -54,6 +62,10 @@ export class GpuForgeView {
   private readonly textures: GpuTextureCache;
   private readonly lines: GpuDebugLines;
   private readonly walkmeshes: GpuWalkmeshes;
+  private gui: GpuGuiRenderer | null = null;
+  private guiTargets: GpuGuiTargets | null = null;
+  private readonly guiTextures = new Map<string, Texture | null>();
+  private readonly guiViewProjection = new Float64Array(16);
   /** The corner orientation gizmo, over the scene. */
   private readonly gizmo: GpuDebugLines;
   private frameHandle = 0;
@@ -93,6 +105,8 @@ export class GpuForgeView {
     cancelAnimationFrame(this.frameHandle);
     this.lines.dispose();
     this.walkmeshes.clear();
+    this.gui?.dispose();
+    this.guiTargets?.dispose();
     this.gizmo.dispose();
     this.view.dispose();
     this.textures.dispose();
@@ -137,6 +151,10 @@ export class GpuForgeView {
     const now = performance.now();
     const delta = this.lastTime ? Math.min((now - this.lastTime) / 1000, 0.1) : 0;
     this.lastTime = now;
+    if (source.gui) {
+      this.frameGui(source.gui, source.clearColor, delta);
+      return;
+    }
     const env = this.view.renderer.environment;
     const clear = source.clearColor, ambient = source.ambient, sun = source.sun;
     env.clearColor.setRGB(clear.r, clear.g, clear.b);
@@ -148,6 +166,35 @@ export class GpuForgeView {
     this.lines.end();
     this.drawGizmo(source);
     this.view.present({ width: this.canvas.width, height: this.canvas.height, visible: true, scene: source.scene, currentCamera: source.currentCamera }, delta);
+  }
+
+  /** The GUI editor's menu: its draw list over the clear colour, straight to the canvas. */
+  private frameGui(gui: NonNullable<ForgeViewportSource['gui']>, clear: { r: number; g: number; b: number }, delta: number): void {
+    const device = this.gpu.device;
+    if (!this.gui) {
+      this.gui = new GpuGuiRenderer(device);
+      this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.guiTexture(name));
+      this.gui.textureFor = (name) => this.guiTargets!.texture(name);
+    }
+    this.gui.clearColor = { r: clear.r, g: clear.g, b: clear.b, a: 1 };
+    multiply4(gui.projection, gui.viewInverse, this.guiViewProjection);
+    this.gui.update(gui.root, this.guiViewProjection);
+    this.guiTargets!.render(this.gui, delta);
+    const texture = this.gpu.getCurrentTexture();
+    const color = { width: texture.width, height: texture.height, createView: () => texture.createView() } as unknown as Texture;
+    const encoder = device.createCommandEncoder({ label: 'forge-gui' });
+    this.gui.encode(encoder, { color, format: this.gpu.format, generation: 0 });
+    device.queue.submit([encoder.finish()]);
+  }
+
+  /** A GUI texture by resref, loaded on first use (null until it is in). */
+  private guiTexture(name: string): Texture | null {
+    if (this.guiTextures.has(name)) return this.guiTextures.get(name)!;
+    this.guiTextures.set(name, null);
+    void this.textures.load(name).then((entry) => {
+      if (!this.disposed && entry) this.guiTextures.set(name, entry.uploaded.texture);
+    }).catch((): void => undefined);
+    return null;
   }
 
   /**
@@ -198,4 +245,14 @@ export class GpuForgeView {
     if (this.canvas.width !== target.width) this.canvas.width = target.width;
     if (this.canvas.height !== target.height) this.canvas.height = target.height;
   }
+}
+
+/** out = a × b for column-major 4×4 matrices. */
+function multiply4(a: ArrayLike<number>, b: ArrayLike<number>, out: Float64Array): Float64Array {
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    }
+  }
+  return out;
 }

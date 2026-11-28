@@ -285,8 +285,23 @@ export class GpuGuiDrawList {
   private emitSolid(node: GuiSceneNode, solid: GuiSolidQuad, viewProjection: ArrayLike<number>, seq: number): void {
     if (node.material?.visible === false || !this.prepare(node, viewProjection)) return;
     const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, null, null);
-    const xs = [solid.minX, solid.maxX, solid.minX, solid.maxX], ys = [solid.maxY, solid.maxY, solid.minY, solid.minY];
-    for (const v of QUAD_ORDER) this.vertex(item, xs[v], ys[v], 0, 0, solid.color, solid.opacity, solid.color, 0, 0, 1);
+    const quad = (x0: number, x1: number, y0: number, y1: number): void => {
+      const xs = [x0, x1, x0, x1], ys = [y1, y1, y0, y0];
+      for (const v of QUAD_ORDER) this.vertex(item, xs[v], ys[v], 0, 0, solid.color, solid.opacity, solid.color, 0, 0, 1);
+    };
+    const { minX, maxX, minY, maxY, outline } = solid;
+    if (outline && outline > 0) {
+      // Thickness in GUI units: undo the node's own scale.
+      const m = node.matrixWorld!.elements;
+      const tx = Math.min(outline / (Math.hypot(m[0], m[1], m[2]) || 1), (maxX - minX) / 2);
+      const ty = Math.min(outline / (Math.hypot(m[4], m[5], m[6]) || 1), (maxY - minY) / 2);
+      quad(minX, maxX, maxY - ty, maxY);
+      quad(minX, maxX, minY, minY + ty);
+      quad(minX, minX + tx, minY + ty, maxY - ty);
+      quad(maxX - tx, maxX, minY + ty, maxY - ty);
+    } else {
+      quad(minX, maxX, minY, maxY);
+    }
     this.out.push(item);
   }
 

@@ -1371,6 +1371,15 @@ export class UI3DRenderer extends EventListenerModel {
       drawOverlayLines(lines) { for(const draw of viewport.gpuOverlayLines.values()) draw(lines); },
       get transformGizmo() { return viewport.gpuTransformGizmo(); },
       get walkmeshes() { return viewport.gpuWalkmeshes.values(); },
+      get gui() {
+        if(!viewport.guiMode || !viewport.guiCamera) return null;
+        viewport.guiCamera.updateMatrixWorld();
+        return {
+          root: viewport.scene as unknown as NonNullable<KotOR.ForgeViewportSource["gui"]>["root"],
+          projection: viewport.guiCamera.projectionMatrix.elements,
+          viewInverse: viewport.guiCamera.matrixWorldInverse.elements,
+        };
+      },
       ambient: { r: 0.5, g: 0.5, b: 0.5 },
       sun: { r: 0.35, g: 0.35, b: 0.35 },
     }).then((view) => {
