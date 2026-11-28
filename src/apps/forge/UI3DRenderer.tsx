@@ -195,12 +195,7 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   lightManager: KotOR.LightManager = new KotOR.LightManager();
-  odysseyShadowManager: KotOR.OdysseyShadowManager = new KotOR.OdysseyShadowManager();
   /** Forge overlay — shadow light position markers. */
-  shadowDebugEnabled = true;
-  private shadowDebugGroup = new THREE.Group();
-  private shadowLightDebugMarkers: THREE.Mesh[] = [];
-  private shadowFrustumHelper: THREE.CameraHelper | undefined;
 
   referenceNode: THREE.Object3D = new THREE.Object3D();
 
@@ -357,10 +352,6 @@ export class UI3DRenderer extends EventListenerModel {
     this.buildDOMEventHandlers();
 
     this.lightManager.init(this);
-    this.odysseyShadowManager.init(this.lightManager, this.scene);
-    this.odysseyShadowManager.syncQualityFromLightManager();
-    this.shadowDebugGroup.name = 'shadow_debug';
-    this.scene.add(this.shadowDebugGroup);
   }
 
   setModule(module: ForgeModule) {
@@ -1619,9 +1610,6 @@ export class UI3DRenderer extends EventListenerModel {
         this.frustumMat4.multiplyMatrices( this.currentCamera.projectionMatrix, this.currentCamera.matrixWorldInverse )
         this.viewportFrustum.setFromProjectionMatrix(this.frustumMat4);
         this.lightManager.update(delta, this.currentCamera);
-        const focus = this.lightManager.focusPosition;
-        this.odysseyShadowManager.update(this.currentCamera, focus, delta);
-        this.updateShadowDebugOverlay();
       }
 
       // The WebGPU view (GpuForgeView) draws the scene on its own frame loop.
@@ -1633,51 +1621,6 @@ export class UI3DRenderer extends EventListenerModel {
     }
   }
 
-  /** Update Forge shadow debug overlays (primary light marker + shadow frustum). */
-  updateShadowDebugOverlay(){
-    this.shadowDebugGroup.visible = this.shadowDebugEnabled
-      && !!KotOR.GameState.areShadowsEnabled?.();
-    if(!this.shadowDebugGroup.visible){
-      return;
-    }
-
-    const manager = this.odysseyShadowManager;
-    const lightWorld = manager.lightWorld;
-    const hasLight = manager.activeLightCount > 0;
-
-    while(this.shadowLightDebugMarkers.length < 1){
-      const marker = new THREE.Mesh(
-        new THREE.SphereGeometry(0.15, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff6600, depthTest: false })
-      );
-      this.shadowLightDebugMarkers.push(marker);
-      this.shadowDebugGroup.add(marker);
-    }
-
-    const marker = this.shadowLightDebugMarkers[0];
-    if(hasLight){
-      marker.position.copy(lightWorld);
-      marker.visible = true;
-    }else{
-      marker.visible = false;
-    }
-
-    const shadowCam = manager.getShadowCamera() ?? undefined;
-    if(shadowCam){
-      if(!this.shadowFrustumHelper){
-        this.shadowFrustumHelper = new THREE.CameraHelper(shadowCam);
-        this.shadowDebugGroup.add(this.shadowFrustumHelper);
-      }else if(this.shadowFrustumHelper.camera !== shadowCam){
-        this.shadowFrustumHelper.dispose();
-        this.shadowFrustumHelper = new THREE.CameraHelper(shadowCam);
-        this.shadowDebugGroup.add(this.shadowFrustumHelper);
-      }
-      this.shadowFrustumHelper.visible = hasLight;
-      this.shadowFrustumHelper.update();
-    }else if(this.shadowFrustumHelper){
-      this.shadowFrustumHelper.visible = false;
-    }
-  }
 
   /**
    * Enable camera preview with the specified camera

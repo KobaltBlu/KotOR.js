@@ -87,7 +87,6 @@ export class TabImageViewerState extends TabState {
   brushOpacity = 1;
   fillTolerance = 32;
   canvasScale = 1;
-  preview3D = false;
   eastPane: ImageEastPane = "layers";
   viewChannel: ImageViewChannel = "rgba";
   hoverX = -1;

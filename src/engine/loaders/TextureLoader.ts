@@ -7,7 +7,6 @@ import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { TPCLoader } from "@engine/loaders/TPCLoader";
 import { TGALoader } from "@engine/loaders/TGALoader";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
-import { OdysseyMaterialBuilder } from "@engine/render/three/odyssey/OdysseyMaterialBuilder";
 import { syncOdysseyMapTransforms, enableOdysseyLightmapDefines } from "@engine/render/shaders/chunks/OdysseyLighting";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { GameEngineType } from "@core/enums/engine";
@@ -279,8 +278,6 @@ export class TextureLoader {
             }
           */
 
-          await TextureLoader.ParseTXI(texture, tex);
-
           //Check to see if alpha value is set in the TPC Header
           //I think this has to do with alphaTesting... Not sure...
           if(typeof texture.header === 'object'){
@@ -336,8 +333,6 @@ export class TextureLoader {
                 tex.material.transparent = true;
               }
             */
-
-            await TextureLoader.ParseTXI(fallback, tex);
 
             //Check to see if alpha value is set in the TPC Header
             //I think this has to do with alphaTesting... Not sure...
@@ -422,20 +417,6 @@ export class TextureLoader {
         console.warn('TextureLoader.UpdateMaterial: Unhandled Texture Type', tex);
       break;
     }
-  }
-
-  static ParseTXI(texture: OdysseyTexture, tex: ITextureLoaderQueuedRef){
-    if(!texture.txi || !tex.material) return Promise.resolve();
-
-    return OdysseyMaterialBuilder.applyTXIToMaterial(
-      texture,
-      tex.material,
-      {
-        resolveTexture: (resRef: string, noCache?: boolean) => TextureLoader.Load(resRef, !!noCache),
-      },
-    ).catch((e) => {
-      console.error("TextureLoader.parseTXI", e);
-    });
   }
 
 

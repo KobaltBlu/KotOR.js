@@ -1592,12 +1592,10 @@ export class Area extends GameObject {
       if(!model){ continue; }
       if(!model.userData.visActive){
         model.visible = false;
-        GameState.grassManager?.setRoomVisible(room, false);
         continue;
       }
       if(room === playerRoom){
         model.visible = true;
-        GameState.grassManager?.setRoomVisible(room, true);
         continue;
       }
 
@@ -1609,7 +1607,6 @@ export class Area extends GameObject {
         : undefined;
       if(!box){
         model.visible = true;
-        GameState.grassManager?.setRoomVisible(room, true);
         continue;
       }
 
@@ -1623,7 +1620,6 @@ export class Area extends GameObject {
 
       const onScreen = Area._viewFrustum.intersectsBox(Area._frustumBox);
       model.visible = onScreen;
-      GameState.grassManager?.setRoomVisible(room, onScreen);
     }
   }
 

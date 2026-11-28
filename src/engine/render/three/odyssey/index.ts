@@ -10,4 +10,3 @@ export * from "@engine/render/three/odyssey/OdysseyEmitter3D";
 export * from "@engine/render/three/odyssey/OdysseyTexture";
 export * from "@engine/render/three/odyssey/OdysseyCompressedTexture";
 export * from "@engine/render/three/odyssey/OdysseyFace3";
-export * from "@engine/render/three/odyssey/OdysseyMaterialBuilder";

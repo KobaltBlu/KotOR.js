@@ -256,7 +256,6 @@ export class ForgeArea extends ForgeGameObject{
     this.creatorId = this.readAreValue('Creator_ID', this.creatorId);
     this.dayNightCycle = !!this.readAreValue('DayNightCycle', this.dayNightCycle);
     this.defaultEnvMap = this.readAreValue('DefaultEnvMap', this.defaultEnvMap) || '';
-    KotOR.OdysseyMaterialBuilder.defaultEnvMap = this.defaultEnvMap;
     this.dynamicAmbientColor = this.readAreValue('DynAmbientColor', this.dynamicAmbientColor);
     this.expansionList = [];
 

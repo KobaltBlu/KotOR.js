@@ -5,31 +5,17 @@ import { describe, expect, it } from '@jest/globals';
 import * as THREE from 'three';
 import { Matrix3 } from "@math";
 import {
-  createOdysseyMaterialBaseUniforms,
   enableOdysseyLightmapDefines,
   syncOdysseyMapTransforms,
 } from '@engine/render/shaders/chunks/OdysseyLighting';
 
 describe('Odyssey material UV transforms (r186)', () => {
-  it('declares all *MapTransform uniforms required by uv_vertex', () => {
-    const u = createOdysseyMaterialBaseUniforms();
-    for (const key of [
-      'mapTransform',
-      'alphaMapTransform',
-      'lightMapTransform',
-      'aoMapTransform',
-      'bumpMapTransform',
-      'normalMapTransform',
-      'displacementMapTransform',
-      'emissiveMapTransform',
-      'specularMapTransform',
-    ]) {
-      expect(u[key]?.value).toBeInstanceOf(Matrix3);
-    }
-  });
-
   it('syncOdysseyMapTransforms copies texture.matrix into uv and slot transforms', () => {
-    const uniforms = createOdysseyMaterialBaseUniforms();
+    const uniforms: Record<string, { value: unknown }> = {
+      uvTransform: { value: new Matrix3() },
+      mapTransform: { value: new Matrix3() },
+      bumpMapTransform: { value: new Matrix3() },
+    };
     const tex = new THREE.Texture();
     tex.offset.set(0.25, 0.5);
     tex.repeat.set(2, 3);

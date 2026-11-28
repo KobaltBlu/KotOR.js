@@ -20,7 +20,6 @@ import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 import { BitWise } from "@core/utility/BitWise";
 import { VISObject } from "@core/resource/VISObject";
 import { IVISRoom } from "@core/interface";
-import type { GrassBin } from "@engine/managers/GrassManager";
 import { CollisionContext } from "@engine/movement/CollisionContext";
 
 type CollisionPlaceableBVHEntry = {
@@ -134,10 +133,6 @@ export class AreaRoom {
   encounters: Encounter[] = [];
   sounds: Sound[] = [];
   /** Parent group of grass bin meshes (owned by GrassManager). */
-  /** Room grass node (owned by GrassManager). */
-  grass?: OdysseyObject3D & { material?: any };
-  grassBins?: GrassBin[];
-
   linkedRoomData: IVISRoom[] = [];
   linkedRoomNames: string[] = [];
   linkedRooms: Map<string, AreaRoom> = new Map<string, AreaRoom>();
@@ -396,13 +391,11 @@ export class AreaRoom {
       this.model.userData.visActive = true;
     }
 
-    GameState.grassManager?.setRoomVisible(this, true);
 
     if(showLinkedRooms){
       const linkedRooms = this.linkedRoomsArray;
       for(let i = 0, rLen = linkedRooms.length; i < rLen; i++){
         const room = linkedRooms[i];
-        GameState.grassManager?.setRoomVisible(room, true);
         if(typeof room.model === 'object'){
           room.model.visible = true;
           room.model.userData.visActive = true;
@@ -421,7 +414,6 @@ export class AreaRoom {
       this.model.userData.visActive = false;
     }
 
-    GameState.grassManager?.setRoomVisible(this, false);
 
     if(hideLinkedRooms){
       const linkedRooms = this.linkedRoomsArray;
@@ -523,11 +515,6 @@ export class AreaRoom {
     this.model.disableMatrixUpdate();
     freezeWorldContainer(this.container);
 
-    try{
-      await GameState.grassManager?.buildForRoom(this);
-    }catch(e){
-      console.error(e);
-    }
 
     return this.model;
   }
@@ -634,11 +621,6 @@ export class AreaRoom {
       this.collisionManager.setWalkmesh(undefined);
     }
 
-    try{
-      GameState.grassManager?.destroyForRoom(this);
-    }catch(e){
-      console.error(e);
-    }
 
     this.area = undefined;
   }

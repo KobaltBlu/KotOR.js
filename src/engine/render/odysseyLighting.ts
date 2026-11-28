@@ -9,6 +9,9 @@
 
 import { Matrix4, Quaternion, Vector3 } from "@math";
 
+/** Most lights one model can be lit by (the packed light array size). */
+export const MAX_ODYSSEY_LIGHTS = 8;
+
 /** Minimum radius when computing quadratic attenuation. */
 export const ODYSSEY_LIGHT_ATTEN_MIN_RADIUS = 0.1;
 

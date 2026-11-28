@@ -283,7 +283,6 @@ export class MenuGraphicsAdvanced extends GameMenu {
     }
 
     GameState.lightManager?.applyVideoQualityLimits?.();
-    GameState.odysseyShadowManager?.syncQualityFromLightManager?.();
     void GameState.iniConfig.save();
 
     // HandleInputEvent → SetUpOptions after pop.

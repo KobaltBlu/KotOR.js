@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Color, ColorManagement, Frustum, Matrix4, Raycaster, Vector2, Vector3 } from "@math";
 import {
   AppearanceManager, AutoPauseManager, TLKManager, CharGenManager, LevelUpManager, CheatConsoleManager, CameraShakeManager, CursorManager, DialogMessageManager,
-  FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, LightManager, OdysseyShadowManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
+  FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, LightManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
   ResolutionManager, ShaderManager, TwoDAManager, FactionManager,
   VideoEffectManager, VideoManager, PazaakManager, UINotificationManager, GuiTimingBarManager, GameOverManager, CutsceneManager, LegalScreenManager, TutorialManager
 } from "@engine/managers";
@@ -253,7 +253,6 @@ export class GameState implements EngineContext {
   static stats: Stats;
 
   static lightManager: LightManager;
-  static odysseyShadowManager: OdysseyShadowManager;
   static windManager: WindManager;
   static grassManager: GrassManager;
 
@@ -310,8 +309,6 @@ export class GameState implements EngineContext {
   static areShadowsEnabled(): boolean {
     return GameState.userShadowsEnabled && GameState.shadowAlpha > 0;
   }
-  /** Set by updateShadowSystems; Render skips a second selection pass when true. */
-  static shadowSystemsUpdatedThisFrame = false;
   static currentLeader: Creature;
   static playerFeetOffset: Vector3;
   static collisionList: any[];

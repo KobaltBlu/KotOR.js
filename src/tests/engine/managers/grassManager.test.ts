@@ -1,5 +1,4 @@
 import { describe, expect, test, jest } from '@jest/globals';
-import * as THREE from 'three';
 import { Vector2, Vector3, Vector4 } from "@math";
 import {
   GRASS_LOD_FAR_DIST,
@@ -35,17 +34,6 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 import { GrassManager } from '@engine/managers/GrassManager';
 import { GrassTrampleField } from '@engine/managers/grass/GrassTrampleField';
-
-describe('GrassManager material depth', () => {
-  test('grass is transparent with depthWrite for terrain draw order and saber occlusion', () => {
-    const mgr = new GrassManager();
-    const material = (mgr as any).createMaterial({ grass: {} }, 1) as THREE.ShaderMaterial;
-    expect(material.transparent).toBe(true);
-    expect(material.depthWrite).toBe(true);
-    expect(material.side).toBe(THREE.DoubleSide);
-    expect(material.blending).toBe(THREE.NormalBlending);
-  });
-});
 
 describe('grassHelpers', () => {
   test('computeFaceGrassCount scales and stochastically rounds', () => {
@@ -191,20 +179,16 @@ describe('GrassTrampleField', () => {
 });
 
 describe('GrassManager pause', () => {
-  test('a zero-delta (paused) update freezes trample recovery and the grass clock', () => {
+  test('a zero-delta (paused) update freezes trample recovery', () => {
     const mgr = new GrassManager();
-    (mgr as any).rooms.set({}, []);
     mgr.trample.setFocus(0, 0);
     for(let i = 0; i < 10; i++) mgr.trample.stamp(0, 0, 1, 0, 0, 1, 1 / 60);
     const before = mgr.trample.sample(0.6, 0).x;
-    const clock = (mgr as any).timeUniform.value;
 
     for(let i = 0; i < 300; i++) mgr.update(0);
     expect(mgr.trample.sample(0.6, 0).x).toBe(before);
-    expect((mgr as any).timeUniform.value).toBe(clock);
 
     for(let i = 0; i < 600; i++) mgr.update(1 / 60);
     expect(mgr.trample.sample(0.6, 0).length()).toBeLessThan(0.01);
-    expect((mgr as any).timeUniform.value).toBeGreaterThan(clock);
   });
 });

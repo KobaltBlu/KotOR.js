@@ -3,7 +3,6 @@ import type { Area } from "@engine/module/Area";
 import { AudioEngine } from "@engine/audio";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { GameState } from "@engine/runtime/GameState";
-import { OdysseyMaterialBuilder } from "@engine/render/three/odyssey/OdysseyMaterialBuilder";
 
 /**
  * Scene graph groups used while realizing area room/object models.
@@ -34,7 +33,6 @@ export interface AreaLoadContext {
   setCameraStyle(style: any): void;
   setCameraFOV(fov: number): void;
   getDefaultCameraFOV(): number;
-  setDefaultEnvMap(resRef: string): void;
   getAudioEngine(): AudioEngine;
   loadNWScript(resRef: string): any | undefined;
 
@@ -95,9 +93,6 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
     },
     getDefaultCameraFOV(): number {
       return FollowerCamera.DEFAULT_FOV;
-    },
-    setDefaultEnvMap(resRef: string): void {
-      OdysseyMaterialBuilder.defaultEnvMap = resRef;
     },
     getAudioEngine(): AudioEngine {
       return AudioEngine.GetAudioEngine();

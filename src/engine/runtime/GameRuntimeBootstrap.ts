@@ -15,7 +15,6 @@ import { EngineDebugType } from "@engine/enums/engine";
 import { freezeGuiObject } from "@engine/gui/guiMatrix";
 import { orthoFrustumInt } from "@engine/gui/GUICoord";
 import {
-  OdysseyShadowManager,
   WindManager, GrassManager,
 } from "@engine/managers";
 import { AudioEngine, AudioEmitter } from "@engine/audio";
@@ -46,7 +45,6 @@ export class GameRuntimeBootstrap {
   /** Construct light/shadow/wind/grass managers and bind their providers. */
   static createWorldManagers(): void {
     GameState.lightManager = new GameState.LightManager();
-    GameState.odysseyShadowManager = new OdysseyShadowManager();
     GameState.windManager = new GameState.WindManager();
     WindManager.setInstance(GameState.windManager);
     GameState.grassManager = new GameState.GrassManager();
@@ -85,8 +83,6 @@ export class GameRuntimeBootstrap {
   static initWorldManagers(): void {
     Area.presentation = new ThreeAreaPresentation();
     GameState.lightManager.init(GameState);
-    GameState.odysseyShadowManager.init(GameState.lightManager, GameState.scene);
-    GameState.odysseyShadowManager.syncQualityFromLightManager();
     GameState.windManager.init(GameState);
     GameState.grassManager?.init(GameState);
     GameState.lightManager.setLightHelpersVisible(ConfigClient.get('GameState.debug.light_helpers') ? true : false);

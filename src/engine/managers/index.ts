@@ -18,7 +18,6 @@ export * from "@engine/managers/InventoryManager";
 export * from "@engine/managers/JournalManager";
 export * from "@core/managers/KEYManager";
 export * from "@engine/managers/LightManager";
-export * from "@engine/managers/OdysseyShadowManager";
 export * from "@engine/managers/WindManager";
 export * from "@engine/managers/GrassManager";
 export * from "@engine/managers/MenuManager";

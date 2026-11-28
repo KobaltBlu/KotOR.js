@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { Vector2, Vector4 } from "@math";
 
 /** Texels per side of the trample window (power of two for repeat wrapping). */
@@ -35,7 +34,6 @@ const RECENTER_DISTANCE = 6;
 export class GrassTrampleField {
   readonly size: number;
   readonly texel: number;
-  readonly texture: THREE.DataTexture;
   /** x,y = window min corner (world), z = window size (world), w = enabled */
   readonly window = new Vector4(0, 0, 0, 0);
 
@@ -81,13 +79,6 @@ export class GrassTrampleField {
       this.writeTexel(i, 0, 0);
     }
 
-    this.texture = new THREE.DataTexture(this.data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
-    this.texture.wrapS = THREE.RepeatWrapping;
-    this.texture.wrapT = THREE.RepeatWrapping;
-    this.texture.magFilter = THREE.LinearFilter;
-    this.texture.minFilter = THREE.LinearFilter;
-    this.texture.generateMipmaps = false;
-    this.texture.needsUpdate = true;
     this.version++;
   }
 
@@ -103,7 +94,6 @@ export class GrassTrampleField {
     this.centerX = Number.NaN;
     this.centerY = Number.NaN;
     this.window.w = 0;
-    this.texture.needsUpdate = true;
     this.version++;
     this.dirty = false;
   }
@@ -221,7 +211,7 @@ export class GrassTrampleField {
     }
   }
 
-  /** Spring-back simulation + texture upload for active texels. */
+  /** Spring-back simulation for active texels; bumps version when pixels change. */
   update(delta: number): void {
     const dtTotal = Math.min(Math.max(delta, 0), 0.25);
     if(this.active.length && dtTotal > 0){
@@ -268,8 +258,7 @@ export class GrassTrampleField {
     }
 
     if(this.dirty){
-      this.texture.needsUpdate = true;
-    this.version++;
+      this.version++;
       this.dirty = false;
     }
   }
@@ -285,9 +274,7 @@ export class GrassTrampleField {
     return out.set(this.bx[s], this.by[s]);
   }
 
-  dispose(): void {
-    this.texture.dispose();
-  }
+  dispose(): void {}
 
   private slot(tx: number, ty: number): number {
     const n = this.size;

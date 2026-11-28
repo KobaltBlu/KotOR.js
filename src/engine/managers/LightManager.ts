@@ -8,7 +8,6 @@ import {
 } from "@engine/render/three/odyssey/OdysseyShadowLightHelper";
 import type { GameObject } from "@engine/module/GameObject";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
-import { MAX_ODYSSEY_LIGHTS } from "@engine/render/shaders/chunks/OdysseyLighting";
 import { EngineDebugType } from "@engine/enums/engine/EngineDebugType";
 import {
   compareOdysseyLights,
@@ -28,6 +27,7 @@ import {
   odysseyVideoQualityRowIndex,
   ODYSSEY_GOB_LIGHT_RADIUS as ODYSSEY_GOB_LIGHT_RADIUS_CONST,
   ODYSSEY_MAX_LIGHTS_PER_MODEL,
+  MAX_ODYSSEY_LIGHTS,
   OdysseyLightFadeChannel,
   OdysseyShadowLightMode,
   type IOdysseyLightSortKey,

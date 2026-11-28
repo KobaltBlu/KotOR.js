@@ -1,5 +1,5 @@
 /**
- * 2D document canvas with pointer tools and optional 3D material preview.
+ * 2D document canvas with pointer tools.
  *
  * @file ImageCanvas.tsx
  * @author KobaltBlu <https://github.com/KobaltBlu>
@@ -7,13 +7,6 @@
  */
 
 import React, { useCallback, useEffect, useRef } from "react";
-import * as THREE from "three";
-import { Color } from "@math";
-import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
-import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
-import { TXI } from "@core/resource/TXI";
-import { OdysseyMaterialBuilder } from "@apps/forge/KotOR";
-import * as KotOR from "@apps/forge/KotOR";
 import type { TabImageViewerState } from "@apps/forge/states/tabs/TabImageViewerState";
 import { useForgeSettings } from "@apps/forge/settings/useForgeSettings";
 import { forgeImageSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -34,18 +27,13 @@ function eventPixel(e: React.PointerEvent<HTMLCanvasElement>, width: number, hei
   };
 }
 
-export function ImageCanvas(props: { tab: TabImageViewerState; txiPreview: string }) {
+export function ImageCanvas(props: { tab: TabImageViewerState }) {
   const tab = props.tab;
   const doc = tab.document;
   const [imagePrefs] = useForgeSettings(forgeImageSettings);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const preview3DContextRef = useRef<UI3DRenderer>(new UI3DRenderer());
-  const previewPlaneRef = useRef<THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null>(null);
-  const previewTextureRef = useRef<KotOR.OdysseyTexture | null>(null);
-  const previewMaterialRef = useRef<THREE.ShaderMaterial | null>(null);
-  const previewManagedTexturesRef = useRef<Set<KotOR.OdysseyTexture>>(new Set());
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -79,9 +67,6 @@ export function ImageCanvas(props: { tab: TabImageViewerState; txiPreview: strin
       image.data[i + 3] = a;
     }
     ctx.putImageData(image, 0, 0);
-    if (previewTextureRef.current) {
-      previewTextureRef.current.needsUpdate = true;
-    }
     octx.clearRect(0, 0, width, height);
     if (doc.selection) {
       const sel = octx.createImageData(width, height);
@@ -106,112 +91,6 @@ export function ImageCanvas(props: { tab: TabImageViewerState; txiPreview: strin
   }, [doc, tab.composite, tab.viewChannel, tab.liveRect, tab.dragKind, tab.canvasScale]);
 
   useEffect(() => { draw(); }, [draw]);
-
-  useEffect(() => {
-    const context = preview3DContextRef.current;
-    const onBeforeRender = (delta: number) => {
-      const mesh = previewPlaneRef.current;
-      const material = previewMaterialRef.current;
-      const texture = previewTextureRef.current;
-      if (!mesh || !material || !texture) return;
-      if (material.uniforms.time) {
-        material.uniforms.time.value += delta;
-      }
-      KotOR.TextureAnimationManager.update(delta);
-      if (material.defines?.ANIMATED_UV != null && material.uniforms.animatedUVState && material.uniforms.animatedUV) {
-        const state = material.uniforms.animatedUVState.value;
-        const uv = material.uniforms.animatedUV.value;
-        state.x += uv.x;
-        state.y += uv.y;
-        state.z += uv.w;
-        material.uniformsNeedUpdate = true;
-      }
-      mesh.rotation.y += delta * 0.5;
-      mesh.rotation.x = Math.sin(material.uniforms.time?.value || 0) * 0.12;
-      texture.needsUpdate = true;
-    };
-    context.addEventListener("onBeforeRender", onBeforeRender);
-    return () => {
-      context.removeEventListener("onBeforeRender", onBeforeRender);
-      OdysseyMaterialBuilder.disposeManagedTextures(previewManagedTexturesRef.current);
-      if (previewTextureRef.current) {
-        previewTextureRef.current.dispose();
-        previewTextureRef.current = null;
-      }
-      context.destroy();
-    };
-  }, []);
-
-  useEffect(() => {
-    const context = preview3DContextRef.current;
-    const sourceCanvas = canvasRef.current;
-    if (!sourceCanvas) return;
-    let texture = previewTextureRef.current;
-    if (!texture) {
-      texture = new KotOR.OdysseyTexture(sourceCanvas);
-      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      previewTextureRef.current = texture;
-    } else if (texture.image !== sourceCanvas) {
-      texture.image = sourceCanvas;
-    }
-    texture.txi = new TXI(props.txiPreview || "");
-    texture.needsUpdate = true;
-    texture.updateMatrix();
-
-    let material = previewMaterialRef.current;
-    if (!material) {
-      material = OdysseyMaterialBuilder.createOdysseyMaterial(texture);
-      previewMaterialRef.current = material;
-    } else {
-      material.uniforms.map.value = texture;
-      material.uniforms.uvTransform.value = texture.matrix;
-    }
-
-    let mesh = previewPlaneRef.current;
-    const planeAspect = doc.width > 0 && doc.height > 0 ? doc.width / doc.height : 1;
-    const planeW = Math.max(1, planeAspect);
-    const planeH = Math.max(1, 1 / Math.max(planeAspect, 0.0001));
-    if (!mesh) {
-      mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), material);
-      previewPlaneRef.current = mesh;
-      context.attachObject(mesh, false);
-    } else {
-      const nextGeo = new THREE.PlaneGeometry(planeW, planeH);
-      mesh.geometry.dispose();
-      mesh.geometry = nextGeo;
-      mesh.material = material;
-    }
-
-    let cancelled = false;
-    OdysseyMaterialBuilder.disposeManagedTextures(previewManagedTexturesRef.current);
-    OdysseyMaterialBuilder.resetMaterialTXIState(material);
-    void OdysseyMaterialBuilder.applyTXIToMaterial(texture, material, {
-      resolveTexture: (resRef: string, noCache?: boolean) => KotOR.TextureLoader.Load(resRef, !!noCache),
-      noCache: KotOR.TextureLoader.NOCACHE,
-      managedTextures: previewManagedTexturesRef.current,
-    }).then(() => {
-      if (cancelled || !previewMaterialRef.current) return;
-      previewMaterialRef.current.side = THREE.DoubleSide;
-      previewMaterialRef.current.needsUpdate = true;
-      previewMaterialRef.current.uniformsNeedUpdate = true;
-    }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [props.txiPreview, doc.width, doc.height]);
-
-  useEffect(() => {
-    const context = preview3DContextRef.current;
-    if (tab.preview3D) {
-      context.clearColor = new Color(0x0d1118);
-      context.camera.position.set(0, 0, 2.25);
-      context.camera.lookAt(0, 0, 0);
-      context.orbitControls.target.set(0, 0, 0);
-      context.orbitControls.update();
-      context.enabled = true;
-      context.render();
-    } else {
-      context.enabled = false;
-    }
-  }, [tab.preview3D]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -259,7 +138,6 @@ export function ImageCanvas(props: { tab: TabImageViewerState; txiPreview: strin
       <div
         ref={containerRef}
         className="image-canvas-wrap"
-        style={{ display: tab.preview3D ? "none" : "flex" }}
       >
         <div
           className={`image-canvas-stack${imagePrefs.checkerboard ? " checkerboard" : ""} image-canvas-stack--${imagePrefs.filter}`}
@@ -287,11 +165,6 @@ export function ImageCanvas(props: { tab: TabImageViewerState; txiPreview: strin
           />
         </div>
       </div>
-      {tab.preview3D ? (
-        <div className="image-canvas-wrap image-canvas-wrap--3d">
-          <UI3DRendererView context={preview3DContextRef.current} />
-        </div>
-      ) : null}
     </>
   );
 }

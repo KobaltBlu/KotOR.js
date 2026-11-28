@@ -108,7 +108,6 @@ export class GameLoop {
     GameState.stats.begin();
 
     GameState.forwardVector.set(0, 0, -1);
-    GameState.shadowSystemsUpdatedThisFrame = false;
 
     GameState.clock.update();
     const delta = GameState.clock.getDelta();
@@ -234,16 +233,6 @@ export class GameLoop {
     GameState.currentCameraPosition.applyMatrix4(GameState.currentCamera.matrixWorld);
   }
 
-  static updateShadowSystems(_delta: number, focus?: Vector3): void {
-    if(!GameState.areShadowsEnabled()){ return; }
-    GameState.odysseyShadowManager?.update(
-      GameState.currentCamera ?? undefined,
-      focus ?? GameState.lightManager?.focusPosition,
-      _delta
-    );
-    GameState.shadowSystemsUpdatedThisFrame = true;
-  }
-
   static UpdateIngame(delta: number = 0): void {
     if(GameState.module?.readyToProcessEvents && GameState.module.area){
       GameState.module.area.updateRoomVisibility(0);
@@ -296,7 +285,6 @@ export class GameLoop {
 
     GameLoop.updateViewportFrustum();
     GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
-    GameLoop.updateShadowSystems(delta, GameState.PartyManager.getCurrentPlayer()?.position ?? GameState.currentCameraPosition);
     GameLoop.updateEnvironmentSim(delta, GameState.State == EngineState.PAUSED || modalPauses);
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
@@ -322,7 +310,6 @@ export class GameLoop {
     }
     GameLoop.updateViewportFrustum();
     GameState.lightManager.update(delta, GameState.currentCamera);
-    GameLoop.updateShadowSystems(delta, GameState.currentCamera?.position ?? GameState.currentCameraPosition);
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
@@ -344,7 +331,6 @@ export class GameLoop {
 
     GameLoop.updateViewportFrustum();
     GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
-    GameLoop.updateShadowSystems(delta, GameState.PartyManager.getCurrentPlayer()?.position ?? GameState.currentCameraPosition);
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
@@ -381,7 +367,6 @@ export class GameLoop {
 
     GameLoop.updateViewportFrustum();
     GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
-    GameLoop.updateShadowSystems(delta, GameState.PartyManager.getCurrentPlayer()?.position ?? GameState.currentCameraPosition);
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
   }
