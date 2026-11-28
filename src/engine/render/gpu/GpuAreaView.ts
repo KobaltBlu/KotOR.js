@@ -40,6 +40,8 @@ import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAn
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
+import { WalkmeshDebugView } from "@engine/debug/WalkmeshDebugView";
+import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
 import { EngineDebugType, EngineState } from "@engine/enums/engine";
 
 const _matrix = new Matrix4();
@@ -142,6 +144,8 @@ export class GpuAreaView {
   /** Rain / snow / lightning from the area's weather state. */
   private readonly weather: GpuWeather;
   private readonly debugLines: GpuDebugLines;
+  /** Room, door and placeable walkmeshes, while a walkmesh debug toggle is on. */
+  private readonly debugWalkmeshes: GpuWalkmeshes;
   private readonly rooms = new Map<string, Group>();
   /** Each built room's MDL lights, fixed in world space. */
   private readonly roomLights = new Map<string, GpuOdysseyLight[]>();
@@ -239,6 +243,7 @@ export class GpuAreaView {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.screenTexture(name));
     this.debugLines = new GpuDebugLines(this.scene);
+    this.debugWalkmeshes = new GpuWalkmeshes(this.scene);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
     this.miniGame = new GpuMiniGameVisuals(this.textures, this.particles, this.scene);
@@ -486,6 +491,10 @@ export class GpuAreaView {
           : true);
     // Light and shadow-light gizmos, while their debug toggles are on.
     for (const set of GameState.lightManager?.gizmoLines() ?? []) this.debugLines.builder.lines(set);
+    // Walkmeshes coloured by surface, with their edge normals.
+    const walkmeshes = WalkmeshDebugView.anyEnabled() ? WalkmeshDebugView.entries() : [];
+    this.debugWalkmeshes.sync(walkmeshes.map((entry) => ({ wok: entry.wok, matrix: entry.matrix, opacity: 1, visible: true })));
+    for (const arrow of WalkmeshDebugView.edgeArrows(walkmeshes)) this.debugLines.builder.arrow(arrow.origin, arrow.dir, arrow.length, arrow.color);
     this.debugLines.end();
   }
 

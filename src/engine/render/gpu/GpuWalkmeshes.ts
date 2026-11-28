@@ -1,4 +1,5 @@
 import { Geometry, Material, Mesh, type Node } from "@gpu";
+import type { Matrix4 } from "@math";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 
 /** A walkmesh to show: where it sits and how opaque it is. */
@@ -6,6 +7,8 @@ export interface WalkmeshView {
   wok: OdysseyWalkMesh;
   /** Translation applied to the walkmesh's vertices. */
   position?: { x: number; y: number; z: number } | null;
+  /** World transform for the walkmesh's vertices; overrides `position` when set. */
+  matrix?: Matrix4 | null;
   opacity: number;
   visible: boolean;
   /** A face drawn in `highlightColor` instead of its surface colour (-1 for none). */
@@ -88,9 +91,16 @@ export class GpuWalkmeshes {
         material.markDataChanged();
       }
       mesh.visible = view.visible;
-      const p = view.position;
-      mesh.position.set(p?.x ?? 0, p?.y ?? 0, p?.z ?? 0);
-      mesh.updateMatrixWorld();
+      if (view.matrix) {
+        mesh.matrixAutoUpdate = false;
+        mesh.matrix.copy(view.matrix);
+        mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
+      } else {
+        mesh.matrixAutoUpdate = true;
+        const p = view.position;
+        mesh.position.set(p?.x ?? 0, p?.y ?? 0, p?.z ?? 0);
+      }
+      mesh.updateMatrixWorld(true);
     }
     for (const [wok, entry] of this.entries) {
       if (entry.seen) continue;
