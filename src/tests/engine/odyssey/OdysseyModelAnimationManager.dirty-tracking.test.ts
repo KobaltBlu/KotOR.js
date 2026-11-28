@@ -10,7 +10,7 @@ import { AuroraAnimationFlag } from '@core/enums/animation/AuroraAnimationFlag';
 import type { OdysseyModelAnimation } from '@engine/odyssey/OdysseyModelAnimation';
 import { classifyControllerKind, BoundControllerKind } from '@engine/odyssey/BoundControllerKind';
 import { bindAnimation } from '@engine/odyssey/BoundAnimation';
-import { buildAnimationTransformBinding } from '@engine/odyssey/AnimationTransformBinding';
+import { buildAnimationTransformBinding } from '@engine/render/three/odyssey/AnimationTransformBinding';
 
 function makePosController(x: number, y: number, z: number){
   return {

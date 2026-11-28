@@ -1,4 +1,4 @@
-import type { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
+import type { IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 
 /**
  * Tree node shape used by SynchronizeNodes (name + id + children).
@@ -65,8 +65,8 @@ export function synchronizeNodeIds(
  * Max id among a reference name→nodeNumber map (geometry nodesById / nodes Map).
  */
 export function getMaxNodeIdFromMap(
-  nodesById: (OdysseyObject3D | undefined)[],
-  nodesByName?: Map<string, OdysseyObject3D>,
+  nodesById: (IAnimatedNode | undefined)[],
+  nodesByName?: Map<string, IAnimatedNode>,
 ): number {
   let maxId = -1;
   for(let i = 0; i < nodesById.length; i++){
@@ -89,10 +89,10 @@ export function getMaxNodeIdFromMap(
 
 /**
  * Build a name→sync-node tree from a runtime model's nodes Map + nodesById.
- * Uses parent links on OdysseyObject3D when available; falls back to a flat list.
+ * Uses parent links on IAnimatedNode when available; falls back to a flat list.
  */
 export function buildReferenceSyncForest(
-  nodesByName: Map<string, OdysseyObject3D>,
+  nodesByName: Map<string, IAnimatedNode>,
 ): IOdysseySyncNode[] {
   const syncByName = new Map<string, IOdysseySyncNode>();
   const roots: IOdysseySyncNode[] = [];
@@ -111,7 +111,7 @@ export function buildReferenceSyncForest(
 
   syncByName.forEach((syncNode, name) => {
     const obj = nodesByName.get(name);
-    const parent = obj?.parent as OdysseyObject3D | undefined;
+    const parent = obj?.parent as IAnimatedNode | undefined;
     const parentName = parent?.name?.toLowerCase();
     const parentSync = parentName ? syncByName.get(parentName) : undefined;
     if(parentSync && parentSync !== syncNode){
@@ -131,8 +131,8 @@ export function buildReferenceSyncForest(
  */
 export function synchronizeAnimationToModel(
   anim: IOdysseyAnimForSync,
-  nodesByName: Map<string, OdysseyObject3D>,
-  nodesById: (OdysseyObject3D | undefined)[],
+  nodesByName: Map<string, IAnimatedNode>,
+  nodesById: (IAnimatedNode | undefined)[],
 ): void {
   if(!anim?.nodes?.length){
     return;

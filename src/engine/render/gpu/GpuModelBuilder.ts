@@ -1,9 +1,10 @@
-import { Geometry, Group, Material, Mesh, Node, type ShaderLibrary } from "@gpu";
+import { Geometry, Group, Material, Mesh, Node, Skin, type ShaderLibrary } from "@gpu";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
+import type { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
@@ -80,22 +81,85 @@ export function interleaveStaticVertices(node: Pick<OdysseyModelNodeMesh, 'verti
 
 function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptions, pending: Promise<void>[]): Mesh | null {
   const vertices = interleaveStaticVertices(node);
-  const vertexCount = vertices.length / FLOATS_PER_VERTEX;
   const geometry = new Geometry();
   geometry.name = node.name ?? '';
   geometry.setAttribute('position', vertices, 3, { stride: STRIDE, offset: 0 });
   geometry.setAttribute('normal', vertices, 3, { stride: STRIDE, offset: 12 });
   geometry.setAttribute('uv', vertices, 2, { stride: STRIDE, offset: 24 });
   geometry.setAttribute('uv1', vertices, 2, { stride: STRIDE, offset: 32 });
+  setOdysseyIndex(geometry, node, vertices.length / FLOATS_PER_VERTEX);
+  const mesh = new Mesh(geometry, createOdysseyMaterial(node, options.textures, pending));
+  mesh.name = node.name ?? '';
+  mesh.static = !!options.static;
+  if (options.bundleGroup !== undefined) mesh.bundleGroup = options.bundleGroup;
+  return mesh;
+}
+
+/** Interleaved skinned vertex: the static layout followed by skinIndex and skinWeight. */
+const SKIN_FLOATS_PER_VERTEX = FLOATS_PER_VERTEX + 8;
+const SKIN_STRIDE = SKIN_FLOATS_PER_VERTEX * 4;
+
+/** Interleave an MDL skin's streams: position, normal, uv, uv1, bone slots, weights. */
+export function interleaveSkinVertices(node: Pick<OdysseyModelNodeSkin, 'vertices' | 'normals' | 'tvectors' | 'boneIdx' | 'weights'>): Float32Array {
+  const base = interleaveStaticVertices(node);
+  const count = base.length / FLOATS_PER_VERTEX;
+  const out = new Float32Array(count * SKIN_FLOATS_PER_VERTEX);
+  const bones = node.boneIdx ?? [];
+  const weights = node.weights ?? [];
+  for (let i = 0; i < count; i++) {
+    const o = i * SKIN_FLOATS_PER_VERTEX;
+    out.set(base.subarray(i * FLOATS_PER_VERTEX, (i + 1) * FLOATS_PER_VERTEX), o);
+    for (let k = 0; k < 4; k++) {
+      const w = weights[i * 4 + k] ?? 0;
+      const bone = bones[i * 4 + k] ?? 0;
+      // Unused slots are -1 in the MDX; point them at slot 0 with no weight.
+      out[o + FLOATS_PER_VERTEX + k] = bone >= 0 ? bone : 0;
+      out[o + FLOATS_PER_VERTEX + 4 + k] = bone >= 0 ? w : 0;
+    }
+  }
+  return out;
+}
+
+/** A dynamic mesh for an MDL skin; the caller fills mesh.skin's palette each frame. */
+export function buildSkinMesh(node: OdysseyModelNodeSkin, textures: GpuTextureCache, pending: Promise<void>[]): Mesh | null {
+  if (!node.vertices?.length || !node.indices?.length) return null;
+  const vertices = interleaveSkinVertices(node);
+  const geometry = new Geometry();
+  geometry.name = node.name ?? '';
+  geometry.setAttribute('position', vertices, 3, { stride: SKIN_STRIDE, offset: 0 });
+  geometry.setAttribute('normal', vertices, 3, { stride: SKIN_STRIDE, offset: 12 });
+  geometry.setAttribute('uv', vertices, 2, { stride: SKIN_STRIDE, offset: 24 });
+  geometry.setAttribute('uv1', vertices, 2, { stride: SKIN_STRIDE, offset: 32 });
+  geometry.setAttribute('skinIndex', vertices, 4, { stride: SKIN_STRIDE, offset: 40 });
+  geometry.setAttribute('skinWeight', vertices, 4, { stride: SKIN_STRIDE, offset: 56 });
+  setOdysseyIndex(geometry, node, vertices.length / SKIN_FLOATS_PER_VERTEX);
+  const mesh = new Mesh(geometry, createOdysseyMaterial(node, textures, pending));
+  mesh.name = node.name ?? '';
+  mesh.skin = new Skin(node.bone_parts?.length ?? 0);
+  return mesh;
+}
+
+/** A dynamic (non-bundled) mesh for an MDL trimesh / dangly node in its rest shape. */
+export function buildDynamicMesh(node: OdysseyModelNodeMesh, textures: GpuTextureCache, pending: Promise<void>[]): Mesh | null {
+  return buildStaticMesh(node, { textures }, pending);
+}
+
+function setOdysseyIndex(geometry: Geometry, node: OdysseyModelNodeMesh, vertexCount: number): void {
   const indices = node.indices;
   geometry.setIndex(vertexCount <= 0xffff ? Uint16Array.from(indices as ArrayLike<number>) : Uint32Array.from(indices as ArrayLike<number>));
+}
 
+/**
+ * Material for an MDL mesh node: diffuse colour when untextured, alpha
+ * controller and transparency hint; hidden until its textures load.
+ */
+export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuTextureCache, pending: Promise<void>[]): Material {
   const material = new Material();
   material.name = node.name ?? '';
   material.shader = ODYSSEY_STATIC_SHADER;
   const map = (node.textureMap1 || '').toLowerCase();
   const lightmap = node.hasLightmap ? (node.textureMap2 || '').toLowerCase() : '';
-  if (!map || map === 'null' || map === 'toolcolors') material.color.setRGB(node.diffuse.r, node.diffuse.g, node.diffuse.b);
+  if (!isTextureName(map)) material.color.setRGB(node.diffuse.r, node.diffuse.g, node.diffuse.b);
 
   const alpha = node.controllers?.get(OdysseyModelControllerType.Alpha)?.data?.[0]?.value;
   if (typeof alpha === 'number') {
@@ -104,37 +168,42 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   }
   if (node.transparencyHint) material.transparent = true;
   if (material.transparent) material.depthWrite = false;
-
-  const mesh = new Mesh(geometry, material);
-  mesh.name = node.name ?? '';
-  mesh.static = !!options.static;
-  if (options.bundleGroup !== undefined) mesh.bundleGroup = options.bundleGroup;
   // Hidden until its textures arrive, so a mesh never flashes untextured.
   material.visible = false;
+  pending.push(applyOdysseyTextures(material, map, lightmap, textures));
+  return material;
+}
 
-  pending.push((async () => {
-    const [diffuse, baked] = await Promise.all([
-      map && map !== 'null' && map !== 'toolcolors' ? options.textures.load(map) : Promise.resolve(null),
-      lightmap && lightmap !== 'null' ? options.textures.loadLightmap(lightmap) : Promise.resolve(null),
-    ]);
-    if (diffuse) {
-      material.setTexture('map', { texture: diffuse.uploaded.texture, dimension: diffuse.uploaded.dimension === 'cube' ? 'cube' : '2d' });
-      options.textures.animate(material, diffuse);
-      const a = diffuse.alpha;
-      material.params[1] = a.ignoreAlpha ? 1 : 0;
-      if (a.alphaTest > 0) material.alphaTest = a.alphaTest;
-      if (a.transparent) { material.transparent = true; material.depthWrite = false; }
-      if (a.additive) { material.blending = 'additive'; material.depthWrite = false; }
-      if (a.decal) material.side = 'double';
-    }
-    if (baked) {
-      options.textures.bindLightmap(material, baked);
-      material.defines.USE_LIGHTMAP = true;
-      material.params[0] = baked.layer;
-    }
-    material.visible = true;
-    material.markStateChanged();
-    material.markDataChanged();
-  })());
-  return mesh;
+/** True when an MDL texture name refers to a real texture. */
+export function isTextureName(name: string): boolean {
+  return !!name && name !== 'null' && name !== 'toolcolors';
+}
+
+/**
+ * Load a material's diffuse map and lightmap, apply the texture's alpha
+ * rules (TXI / TPC header) and show the material once both are bound.
+ */
+export async function applyOdysseyTextures(material: Material, map: string, lightmap: string, textures: GpuTextureCache): Promise<void> {
+  const [diffuse, baked] = await Promise.all([
+    isTextureName(map) ? textures.load(map) : Promise.resolve(null),
+    lightmap && lightmap !== 'null' ? textures.loadLightmap(lightmap) : Promise.resolve(null),
+  ]);
+  if (diffuse) {
+    material.setTexture('map', { texture: diffuse.uploaded.texture, dimension: diffuse.uploaded.dimension === 'cube' ? 'cube' : '2d' });
+    textures.animate(material, diffuse);
+    const a = diffuse.alpha;
+    material.params[1] = a.ignoreAlpha ? 1 : 0;
+    if (a.alphaTest > 0) material.alphaTest = a.alphaTest;
+    if (a.transparent) { material.transparent = true; material.depthWrite = false; }
+    if (a.additive) { material.blending = 'additive'; material.depthWrite = false; }
+    if (a.decal) material.side = 'double';
+  }
+  if (baked) {
+    textures.bindLightmap(material, baked);
+    material.defines.USE_LIGHTMAP = true;
+    material.params[0] = baked.layer;
+  }
+  material.visible = true;
+  material.markStateChanged();
+  material.markDataChanged();
 }

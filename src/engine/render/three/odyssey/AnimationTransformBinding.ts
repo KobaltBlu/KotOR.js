@@ -1,12 +1,15 @@
 import * as THREE from "three";
-import type { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
+import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
+import type { IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
+import { RenderPerfStats } from "@engine/render/RenderPerfStats";
+import { markOdysseySkeletonDirty, markOdysseySkeletonsDirtyUnder } from "@engine/render/three/odyssey/OdysseySkeletonBind";
 
 /**
  * Model-local map from transform nodes (bones) to skeletons they affect.
  * Built once from skins[].skeleton.bones + ancestor walk.
  *
- * Ownership note: animation manager flush uses this for selective skeleton
- * invalidation; falls back to whole-model dirty when missing.
+ * Used by ThreePoseInvalidator for selective skeleton invalidation after the
+ * animation manager poses nodes; falls back to whole-model dirty when missing.
  */
 export interface AnimationTransformBinding {
   /** node.uuid → skeletons that include this bone or a descendant bone. */
@@ -61,7 +64,7 @@ export function buildAnimationTransformBinding(
 /** Collect unique skeletons affected by a list of dirty transform nodes. */
 export function collectAffectedSkeletons(
   binding: AnimationTransformBinding | undefined,
-  nodes: Array<OdysseyObject3D | THREE.Object3D>,
+  nodes: readonly (IAnimatedNode | THREE.Object3D)[],
   out: THREE.Skeleton[]
 ): number {
   out.length = 0;
@@ -77,4 +80,41 @@ export function collectAffectedSkeletons(
     }
   }
   return out.length;
+}
+
+/**
+ * Marks the three skeletons affected by posed nodes dirty, so bone uploads
+ * only happen for skins whose bones actually moved.
+ */
+export class ThreePoseInvalidator {
+  private binding: AnimationTransformBinding | undefined;
+  private built = false;
+  private readonly affected: THREE.Skeleton[] = [];
+
+  constructor(readonly model: OdysseyModel3D) {}
+
+  /** Rebuild the node→skeleton map after skins / head merge change. */
+  reset(): void {
+    this.built = false;
+    this.binding = undefined;
+  }
+
+  invalidate(nodes: readonly IAnimatedNode[] | null): void {
+    if (!this.built) {
+      this.built = true;
+      this.binding = buildAnimationTransformBinding(this.model);
+    }
+    const binding = this.binding;
+    if (binding && nodes && nodes.length && nodes.every((node) => !node || binding.nodeSkeletons.has(node.uuid))) {
+      const n = collectAffectedSkeletons(binding, nodes, this.affected);
+      if (n > 0) {
+        for (let i = 0; i < n; i++) markOdysseySkeletonDirty(this.affected[i]);
+        if (RenderPerfStats.enabled) RenderPerfStats.animSkeletonInvalidations += n;
+        return;
+      }
+    }
+    // Unknown dependency — whole-model dirty.
+    markOdysseySkeletonsDirtyUnder(this.model);
+    if (RenderPerfStats.enabled) RenderPerfStats.animSkeletonInvalidations++;
+  }
 }

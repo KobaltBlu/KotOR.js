@@ -1,0 +1,92 @@
+import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
+import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
+import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
+import type { OdysseyEmitter3D } from "@engine/render/three/odyssey/OdysseyEmitter3D";
+import type { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
+import type { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
+
+interface Vec3Like { x: number; y: number; z: number }
+interface QuatLike { x: number; y: number; z: number; w: number }
+
+/** The vector API animation uses on node transforms (three's and @math's Vector3 both fit). */
+export interface AnimVector3 extends Vec3Like {
+  set(x: number, y: number, z: number): unknown;
+  copy(v: Vec3Like): unknown;
+  add(v: Vec3Like): unknown;
+  sub(v: Vec3Like): unknown;
+  lerp(v: Vec3Like, alpha: number): unknown;
+  setScalar(value: number): unknown;
+  equals(v: Vec3Like): boolean;
+}
+
+/** The quaternion API animation uses on node transforms. */
+export interface AnimQuaternion extends QuatLike {
+  set(x: number, y: number, z: number, w: number): unknown;
+  copy(q: QuatLike): unknown;
+  slerp(q: QuatLike, t: number): unknown;
+  equals(q: QuatLike): boolean;
+  dot(q: QuatLike): number;
+}
+
+/** Material state animation controllers drive on a node's mesh, renderer-neutral. */
+export interface IAnimatedMaterial {
+  setOpacity(value: number): void;
+  setSelfIllumColor(r: number, g: number, b: number): void;
+}
+
+/**
+ * A model node the animation system can pose: local TRS plus the MDL data
+ * controllers read. Renderer-neutral: three's OdysseyObject3D and the
+ * WebGPU model's nodes both satisfy it.
+ */
+export interface IAnimatedNode {
+  uuid: string;
+  name: string;
+  position: AnimVector3;
+  quaternion: AnimQuaternion;
+  scale: AnimVector3;
+  /** Euler view of quaternion (emitter orientation reset). */
+  rotation?: { x: number; y: number; z: number };
+  matrixWorldNeedsUpdate: boolean;
+  updateMatrix(): void;
+  parent: { position: AnimVector3 } | null;
+  userData: Record<string, any>;
+  odysseyModelNode?: OdysseyModelNode;
+  controllers?: Map<number, OdysseyController>;
+  controllerHelpers?: Record<string, any>;
+  transitionState?: { position: AnimVector3; quaternion: AnimQuaternion };
+  /** When set, alpha / self-illum controllers write here instead of a three material. */
+  animatedMaterial?: IAnimatedMaterial;
+  /** Emitter / light attached to this node (render-layer objects controllers drive). */
+  emitter?: OdysseyEmitter3D;
+  light?: OdysseyLight3D;
+}
+
+/** A posable model instance driven by OdysseyModelAnimationManager. */
+export interface IAnimatedModel extends IAnimatedNode {
+  /** Nodes by MDL name. */
+  nodes: Map<string, IAnimatedNode>;
+  /** Nodes by MDL node number, when known. */
+  nodesById?: IAnimatedNode[];
+  /** Always-on loops (e.g. ambient idle loops on placeables). */
+  animLoops: OdysseyModelAnimation[];
+  bonesInitialized: boolean;
+  /** When false, stack timing still advances but no pose is sampled. */
+  animateFrame: boolean;
+  wasOffscreen: boolean;
+  rootdummy?: IAnimatedNode;
+  playOutOfPlaceActive?: boolean;
+  posedThisFrame?: boolean;
+  Scale?: number;
+  playEvent(name: string, frame: number): void;
+  /**
+   * Local transforms of these nodes changed (null: unknown, treat the whole
+   * model as posed). Renderers use it to refresh skins.
+   */
+  onNodesPosed?(nodes: readonly IAnimatedNode[] | null): void;
+  /**
+   * Whether this model can apply a controller kind on a node (e.g. a model
+   * without lights skips light controllers). Everything applies when absent.
+   */
+  appliesControllerKind?(kind: BoundControllerKind, node: IAnimatedNode | undefined): boolean;
+}

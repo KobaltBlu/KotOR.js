@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { ThreePoseInvalidator } from "@engine/render/three/odyssey/AnimationTransformBinding";
+import type { IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { Box3, Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
 import type { IModelHandle, ModelNodeName } from "@engine/interface/odyssey/IModelHandle";
 import { IOdysseyControllerGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerGeneric";
@@ -149,6 +151,8 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
   //Beta AnimationManager
   animationManager: OdysseyModelAnimationManager = new OdysseyModelAnimationManager(this);
+  /** Marks the skeletons whose bones the animation manager moved dirty. */
+  readonly poseInvalidator = new ThreePoseInvalidator(this);
 
   wasOffscreen = false;
   animateFrame = true;
@@ -460,7 +464,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
       //fix skins
       this.buildSkeleton();
       this.applyShadowCasterMaterials();
-      this.animationManager?.invalidateTransformBinding?.();
+      this.poseInvalidator.reset();
 
       for(let i = 0; i < head.materials.length; i++){
         this.materials.push(head.materials[i]);
@@ -1088,6 +1092,10 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
         this.pose(this.children[i])
       }
     }
+  }
+
+  onNodesPosed(nodes: readonly IAnimatedNode[] | null): void {
+    this.poseInvalidator.invalidate(nodes);
   }
 
   playEvent(event: string, index: number = 0){

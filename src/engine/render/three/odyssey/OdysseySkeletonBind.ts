@@ -441,77 +441,8 @@ export function installOdysseySkeletonUpdate(
 /** Identity bindMatrix passed to SkinnedMesh.bind to skip calculateInverses. */
 export const ODYSSEY_IDENTITY_BIND_MATRIX = new Matrix4();
 
-export interface IOdysseyGatherBonesDfs {
-  /** Nodes in GatherBones / hierarchy DFS order. */
-  dfsNodes: THREE.Object3D[];
-  /** nameIndex → index into dfsNodes / qbone_ref_inv. */
-  dfsIndexByNameIndex: number[];
-}
-
-/**
- * Build GatherBones DFS order for a model's geometry nodes.
- * Only includes Object3Ds whose odysseyModelNode.nameIndex maps to names[nameIndex]
- * (keeps head/weapon attaches out of another model's table).
- *
- * bone_parts[slot] and QBone/TBone are parallel to this DFS order
- * (/ FindPartIndexDFS / ExecuteSkinTransforms).
- * On p_bastilabb nameIndex ≠ DFS for leg bones — bind must use DFS, not nameIndex.
- */
-export function buildGatherBonesDfsOrder(
-  root: THREE.Object3D,
-  names: string[],
-): IOdysseyGatherBonesDfs {
-  const dfsNodes: THREE.Object3D[] = [];
-  const dfsIndexByNameIndex: number[] = [];
-
-  const walk = (obj: THREE.Object3D) => {
-    const odysseyNode = (obj as any).odysseyModelNode;
-    if(odysseyNode && typeof odysseyNode.nameIndex === 'number' && odysseyNode.nameIndex >= 0){
-      const nameIndex = odysseyNode.nameIndex;
-      // First-wins: head/weapon attaches can share nameIndex namespaces that collide
-      // with body names (e.g. cutscenedummy). Do not overwrite body DFS slots.
-      if(names[nameIndex] === obj.name && typeof dfsIndexByNameIndex[nameIndex] === 'undefined'){
-        dfsIndexByNameIndex[nameIndex] = dfsNodes.length;
-        dfsNodes.push(obj);
-      }
-    }
-    const children = obj.children;
-    for(let i = 0; i < children.length; i++){
-      walk(children[i]);
-    }
-  };
-  walk(root);
-
-  return { dfsNodes, dfsIndexByNameIndex };
-}
-
-/**
- * Resolve a skin palette slot: bone_parts[slot] is a GatherBones DFS index.
- * Bone Object3D and QBone/TBone inverse both come from that DFS index.
- */
-export function resolveSkinBoneSlot(
-  dfsIndex: number,
-  dfsNodes: (THREE.Object3D | undefined)[],
-  inverseMats: Matrix4[],
-  dfsNodeCount: number,
-  slotIndex?: number,
-): { bone: THREE.Object3D | undefined; inverse: Matrix4 } {
-  if(dfsIndex === 0xFFFF || dfsIndex < 0 || dfsIndex >= dfsNodeCount){
-    return { bone: undefined, inverse: new Matrix4() };
-  }
-  const bone = dfsNodes[dfsIndex];
-  if(typeof bone === 'undefined'){
-    return { bone: undefined, inverse: new Matrix4() };
-  }
-  if(dfsIndex < inverseMats.length){
-    return { bone, inverse: inverseMats[dfsIndex] ?? new Matrix4() };
-  }
-  // Odd files: inverses sized to palette slots rather than DFS/node list
-  if(typeof slotIndex === 'number' && slotIndex >= 0 && slotIndex < inverseMats.length){
-    return { bone, inverse: inverseMats[slotIndex] ?? new Matrix4() };
-  }
-  return { bone, inverse: new Matrix4() };
-}
+export { buildGatherBonesDfsOrder, resolveSkinBoneSlot, type IOdysseyGatherBonesDfs } from "@engine/odyssey/OdysseySkinBones";
+import { buildGatherBonesDfsOrder, resolveSkinBoneSlot } from "@engine/odyssey/OdysseySkinBones";
 
 /**
  * Names owned by the body along the path to headhook (inclusive).

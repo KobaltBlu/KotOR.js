@@ -24,6 +24,10 @@ export class AlphaController extends OdysseyController {
   }
 
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
+    if(manager.modelNode.animatedMaterial){
+      manager.modelNode.animatedMaterial.setOpacity(data.value);
+      return;
+    }
     if(manager.modelNode.userData.mesh){
       if(manager.modelNode.userData.mesh.material instanceof THREE.Material){
         if(manager.modelNode.userData.mesh.material instanceof THREE.ShaderMaterial){
@@ -40,6 +44,10 @@ export class AlphaController extends OdysseyController {
   }
 
   animate(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, last: IOdysseyControllerFrameGeneric, next: IOdysseyControllerFrameGeneric, fl: number = 0){
+    if(manager.modelNode.animatedMaterial){
+      manager.modelNode.animatedMaterial.setOpacity((next.value - last.value) * fl + last.value);
+      return;
+    }
     if(manager.modelNode.userData.mesh){
       if(manager.modelNode.userData.mesh.material instanceof THREE.ShaderMaterial){
         manager.modelNode.userData.mesh.material.uniforms.opacity.value = ((next.value - last.value) * fl + last.value);;

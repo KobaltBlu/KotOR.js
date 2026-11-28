@@ -1,7 +1,7 @@
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
-import type { OdysseyObject3D, OdysseyModel3D } from "@engine/render/three/odyssey";
+import type { IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import type { AnimRun } from "@engine/odyssey/AnimRun";
 import {
   BoundControllerKind,
@@ -14,7 +14,7 @@ export interface BoundController {
   controller: OdysseyController;
   /** Index into AnimRun.frameCursorArray. */
   cursorIndex: number;
-  /** True when data.length === frameCount (validated at bind). */
+  /** True when data.length === frameCount and the model applies this kind (validated at bind). */
   valid: boolean;
   kind: BoundControllerKind;
   /** frameCount === 1. */
@@ -30,7 +30,7 @@ export interface BoundController {
 }
 
 export interface BoundAnimationNode {
-  target: OdysseyObject3D | undefined;
+  target: IAnimatedNode | undefined;
   controllers: BoundController[];
   /** Dense index within BoundAnimation.nodes (pose buffer indexing). */
   nodeIndex: number;
@@ -51,10 +51,10 @@ export {
 
 /**
  * Resolve anim nodes → model targets and assign dense cursor indexes.
- * Model-specific: targets belong to one OdysseyModel3D instance.
+ * Model-specific: targets belong to one IAnimatedModel instance.
  */
 export function bindAnimation(
-  model: OdysseyModel3D,
+  model: IAnimatedModel,
   animation: OdysseyModelAnimation
 ): BoundAnimation {
   const nodes: BoundAnimationNode[] = [];
@@ -66,7 +66,7 @@ export function bindAnimation(
 
   for(let i = 0, nl = animation.nodes.length; i < nl; i++){
     const node = animation.nodes[i] as OdysseyModelAnimationNode;
-    let target: OdysseyObject3D | undefined;
+    let target: IAnimatedNode | undefined;
     if(typeof node.nodeNumber === "number" && node.nodeNumber >= 0){
       target = model.nodesById?.[node.nodeNumber];
     }
@@ -78,11 +78,12 @@ export function bindAnimation(
     if(node.controllers){
       for(const c of node.controllers){
         const controller = c[1] as OdysseyController;
+        const kind = classifyControllerKind(controller);
         const valid =
           !!controller &&
           Array.isArray(controller.data) &&
-          controller.data.length === controller.frameCount;
-        const kind = classifyControllerKind(controller);
+          controller.data.length === controller.frameCount &&
+          (model.appliesControllerKind?.(kind, target) ?? true);
         const constant = !!controller && controller.frameCount === 1;
         const statefulSample =
           !!controller && isStatefulTransformController(controller.type);

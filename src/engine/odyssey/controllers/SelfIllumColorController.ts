@@ -24,6 +24,10 @@ export class SelfIllumColorController extends OdysseyController {
   }
 
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
+    if(manager.modelNode.animatedMaterial){
+      manager.modelNode.animatedMaterial.setSelfIllumColor(data.x, data.y, data.z);
+      return;
+    }
     if(manager.modelNode.userData.mesh){
       if(manager.modelNode.userData.mesh.material instanceof THREE.ShaderMaterial){
         manager.modelNode.userData.mesh.material.uniforms.selfIllumColor.value.setRGB(
@@ -42,7 +46,10 @@ export class SelfIllumColorController extends OdysseyController {
     let lerpIllumColorR = last.x + fl * (next.x - last.x);
     let lerpIllumColorG = last.y + fl * (next.y - last.y);
     let lerpIllumColorB = last.z + fl * (next.z - last.z);
-    //console.log(manager.modelNode.mesh.odysseyModelNode.Diffuse.r, lerpIllumColor);
+    if(manager.modelNode.animatedMaterial){
+      manager.modelNode.animatedMaterial.setSelfIllumColor(lerpIllumColorR, lerpIllumColorG, lerpIllumColorB);
+      return;
+    }
     if(manager.modelNode.userData.mesh){
 
       if(manager.modelNode.userData.mesh.material instanceof THREE.ShaderMaterial){

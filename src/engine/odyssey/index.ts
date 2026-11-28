@@ -9,7 +9,7 @@ export * from "@engine/odyssey/OdysseyModelAnimationManager";
 export * from "@engine/odyssey/AnimRun";
 export * from "@engine/odyssey/BoundAnimation";
 export * from "@engine/odyssey/BoundControllerKind";
-export * from "@engine/odyssey/AnimationTransformBinding";
+export * from "@engine/odyssey/IAnimationTarget";
 export * from "@engine/odyssey/AnimationPoseBuffer";
 export * from "@engine/odyssey/resolveFrameCursor";
 export * from "@engine/odyssey/OdysseyModelAnimationNode";

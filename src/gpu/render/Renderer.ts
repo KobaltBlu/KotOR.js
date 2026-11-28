@@ -25,7 +25,8 @@ import { RenderTargets } from './RenderTargets';
 import { ShaderLibrary } from './ShaderLibrary';
 import { StaticBundles, type BundleRecorder } from './StaticBundles';
 import { createFrameUniformsLayout } from './StandardLayouts';
-import { resolveVertexLayout } from './VertexLayout';
+import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
+import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
 
 export interface RendererOptions {
   /** HDR scene colour format (default rgba16float). */
@@ -95,6 +96,8 @@ interface DrawState {
   geometryRevision: number;
   topology: Mesh['topology'];
   formats: string;
+  /** Position/normal come from the skinning pass's output. */
+  skinned: boolean;
 }
 
 interface DrawItem {
@@ -109,7 +112,14 @@ interface DrawItem {
   depth: number;
   /** Index in the GPU culler's draw list, or -1 for a direct draw. */
   indirect: number;
+  /** First vertex in the skinned output, or -1 when not skinned. */
+  skinBase: number;
 }
+
+const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
+  position: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
+  normal: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
+};
 
 interface TextureGroup { version: number; group: GPUBindGroup }
 
@@ -145,6 +155,7 @@ export class Renderer {
   readonly targets: RenderTargets;
   readonly bundles = new StaticBundles();
   readonly culler: GpuCuller | null;
+  readonly skinner: GpuSkinner;
   readonly timestamps: TimestampQueryPool | null;
   readonly sceneFormat: GPUTextureFormat;
   readonly stats: RenderStats;
@@ -205,6 +216,7 @@ export class Renderer {
     this.culler = (options.gpuCulling ?? true) && caps.indirectFirstInstance
       ? new GpuCuller(device, this.shaders.composer, this.layouts.get('frame', []), gpu.logger)
       : null;
+    this.skinner = new GpuSkinner(device, this.shaders.composer, gpu.logger);
     this.timestamps = (options.timestamps ?? true) && caps.timestampQuery ? new TimestampQueryPool(device, 16) : null;
 
     this.stats = {
@@ -214,6 +226,7 @@ export class Renderer {
     };
 
     this.graph
+      .addPass(this.createSkinPass())
       .addPass(this.createCullPass())
       .addPass(this.createForwardPass())
       .addPass(this.createPresentPass());
@@ -271,6 +284,7 @@ export class Renderer {
   dispose(): void {
     this.graph.dispose();
     this.culler?.dispose();
+    this.skinner.dispose();
     this.timestamps?.dispose();
     this.frameBuffer.dispose();
     this.objects.dispose();
@@ -288,7 +302,7 @@ export class Renderer {
     scene.traverseVisible((node) => {
       const mesh = node as Mesh;
       if (!mesh.isMesh || !mesh.material.visible) return;
-      if (mesh.static && !mesh.material.transparent) {
+      if (mesh.static && !mesh.skin && !mesh.material.transparent) {
         let list = this.staticLists.get(mesh.bundleGroup);
         if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
         list.push(mesh);
@@ -320,6 +334,7 @@ export class Renderer {
     this.opaque.length = 0;
     this.transparent.length = 0;
     this.culler?.reset();
+    this.skinner.reset();
     const frustum = camera.frustum;
     let pooled = 0;
     for (let i = 0; i < this.dynamic.length; i++) {
@@ -349,6 +364,7 @@ export class Renderer {
       item.materialId = mesh.material.id;
       item.depth = world.center.distanceTo(camera.position);
       item.indirect = -1;
+      item.skinBase = state.skinned ? this.skinner.add(mesh.geometry, record, mesh.skin!) : -1;
       (transparent ? this.transparent : this.opaque).push(item);
     }
     objects.upload(base, this.dynamic.length);
@@ -358,10 +374,10 @@ export class Renderer {
     this.transparent.sort(compareTransparent);
     if (this.culler) {
       for (const item of this.opaque) {
-        const geometry = item.mesh.geometry;
         const indexed = item.record.index !== null;
-        const first = (indexed ? item.record.firstIndex : item.record.baseVertex) + geometry.drawRange.start;
-        item.indirect = this.culler.add(item.objectIndex, indexed, geometry.drawCount, first, item.record.baseVertex);
+        const baseVertex = item.skinBase >= 0 ? 0 : item.record.baseVertex;
+        const first = (indexed ? item.record.firstIndex : baseVertex) + item.mesh.drawStart;
+        item.indirect = this.culler.add(item.objectIndex, indexed, item.mesh.drawCount, first, baseVertex);
       }
       stats.gpuCulled = this.opaque.length;
     }
@@ -416,6 +432,7 @@ export class Renderer {
   // --- per-mesh state ------------------------------------------------------
 
   private localSphere(mesh: Mesh): Sphere {
+    if (mesh.skin?.boundingSphere) return mesh.skin.boundingSphere;
     return mesh.geometry.boundingSphere ?? mesh.geometry.computeBoundingSphere();
   }
 
@@ -425,15 +442,16 @@ export class Renderer {
     const geometry = mesh.geometry;
     const formats = `${this.sceneFormat}|${DEPTH_FORMAT}|${this.camera?.depthCompare ?? 'greater'}`;
     const cached = this.drawStates.get(mesh);
+    const skinned = mesh.skin !== null && !mesh.static && isSkinnable(geometry);
     if (cached && (cached === FAILED
       ? false
-      : cached.material === material && cached.materialState === material.stateVersion && cached.textureVersion === material.textureVersion
+      : cached.skinned === skinned && cached.material === material && cached.materialState === material.stateVersion && cached.textureVersion === material.textureVersion
         && cached.geometry === geometry && cached.geometryRevision === geometry.revision && cached.topology === mesh.topology && cached.formats === formats)) {
       return cached;
     }
     let state: DrawState;
     try {
-      state = this.createDrawState(mesh, formats);
+      state = this.createDrawState(mesh, formats, skinned);
     } catch (error) {
       const message = `${material.shader}: ${(error as Error).message}`;
       if (!this.loggedErrors.has(message)) {
@@ -446,7 +464,7 @@ export class Renderer {
     return state;
   }
 
-  private createDrawState(mesh: Mesh, formats: string): DrawState {
+  private createDrawState(mesh: Mesh, formats: string, skinned: boolean): DrawState {
     const material = mesh.material;
     const geometry = mesh.geometry;
     const defines = { ...material.defines };
@@ -455,7 +473,13 @@ export class Renderer {
     if (geometry.hasAttribute('color')) defines.USE_COLOR ??= true;
     if (material.textures.has('map')) defines.USE_MAP ??= true;
     const program = this.shaders.get(material.shader, defines);
-    const vertex = resolveVertexLayout(program.vertexInputs, geometry.attributes);
+    let attributes: ReadonlyMap<string, VertexAttributeSource> = geometry.attributes;
+    if (skinned) {
+      const overridden = new Map<string, VertexAttributeSource>(geometry.attributes);
+      for (const name of Object.keys(SKINNED_ATTRIBUTES)) if (overridden.has(name)) overridden.set(name, SKINNED_ATTRIBUTES[name]);
+      attributes = overridden;
+    }
+    const vertex = resolveVertexLayout(program.vertexInputs, attributes);
     const slots = [...material.textures.keys()].sort();
     const textured = slots.length > 0;
     const textureLayoutKey = textured ? this.textureLayout(material, slots) : null;
@@ -500,6 +524,7 @@ export class Renderer {
       geometryRevision: geometry.revision,
       topology: mesh.topology,
       formats,
+      skinned,
     };
   }
 
@@ -531,13 +556,27 @@ export class Renderer {
   }
 
   /** Shared draw recording for passes and bundles. */
-  private bindDraw(encoder: GPURenderPassEncoder | GPURenderBundleEncoder, mesh: Mesh, state: DrawState, pipeline: GPURenderPipeline, record: GeometryRecord): void {
+  private bindDraw(encoder: GPURenderPassEncoder | GPURenderBundleEncoder, mesh: Mesh, state: DrawState, pipeline: GPURenderPipeline, record: GeometryRecord, skinBase = -1): void {
     encoder.setPipeline(pipeline);
     if (state.textured) {
       encoder.setBindGroup(1, this.emptyGroup);
       encoder.setBindGroup(2, this.textureGroup(mesh.material));
     }
-    for (let slot = 0; slot < state.slots.length; slot++) encoder.setVertexBuffer(slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
+    if (skinBase >= 0) {
+      // Skinned draws use baseVertex 0: every stream is bound at this mesh's first vertex.
+      const output = this.skinner.output.handle;
+      for (let slot = 0; slot < state.slots.length; slot++) {
+        const name = state.slots[slot];
+        if (name in SKINNED_ATTRIBUTES) {
+          encoder.setVertexBuffer(slot, output, skinBase * SKINNED_VERTEX_STRIDE);
+        } else {
+          const pooled = record.attributeBuffers.get(name)!;
+          encoder.setVertexBuffer(slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
+        }
+      }
+    } else {
+      for (let slot = 0; slot < state.slots.length; slot++) encoder.setVertexBuffer(slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
+    }
     if (record.index) encoder.setIndexBuffer(record.index.buffer.handle, record.indexFormat!);
   }
 
@@ -565,17 +604,29 @@ export class Renderer {
       const pipeline = this.pipelines.requestRender(state.pipelineKey, state.descriptor);
       if (!pipeline) return this.pipelines.status(state.pipelineKey) === 'pending' ? 'pending' : 'skipped';
       const geometry = mesh.geometry;
-      const count = geometry.drawCount;
+      const count = mesh.drawCount;
       if (count === 0) return 'skipped';
       const record = this.geometries.get(geometry);
       this.bindDraw(encoder, mesh, state, pipeline, record);
-      if (record.index) encoder.drawIndexed(count, 1, record.firstIndex + geometry.drawRange.start, record.baseVertex, objectIndex);
-      else encoder.draw(count, 1, record.baseVertex + geometry.drawRange.start, objectIndex);
+      if (record.index) encoder.drawIndexed(count, 1, record.firstIndex + mesh.drawStart, record.baseVertex, objectIndex);
+      else encoder.draw(count, 1, record.baseVertex + mesh.drawStart, objectIndex);
       return 'drawn';
     },
   };
 
   // --- passes ----------------------------------------------------------------
+
+  private createSkinPass(): RenderPassNode<FrameContext> {
+    return {
+      name: 'skin',
+      enabled: true,
+      writes: ['skinnedVertices'],
+      execute: ({ encoder }) => {
+        if (this.skinner.jobCount === 0) return;
+        this.skinner.encode(encoder, this.timestamps?.timestampWrites('skin'));
+      },
+    };
+  }
 
   private createCullPass(): RenderPassNode<FrameContext> {
     return {
@@ -593,7 +644,7 @@ export class Renderer {
     return {
       name: 'forward',
       enabled: true,
-      reads: ['drawArgs'],
+      reads: ['drawArgs', 'skinnedVertices'],
       writes: ['sceneColor', 'depth'],
       execute: ({ encoder, camera }) => {
         const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
@@ -626,17 +677,17 @@ export class Renderer {
   }
 
   private drawItem(pass: GPURenderPassEncoder, item: DrawItem, args: GPUBuffer | undefined): void {
-    const geometry = item.mesh.geometry;
-    const count = geometry.drawCount;
+    const count = item.mesh.drawCount;
     if (count === 0) return;
-    this.bindDraw(pass, item.mesh, item.state, item.pipeline, item.record);
+    this.bindDraw(pass, item.mesh, item.state, item.pipeline, item.record, item.skinBase);
+    const baseVertex = item.skinBase >= 0 ? 0 : item.record.baseVertex;
     if (item.indirect >= 0 && args) {
       if (item.record.index) pass.drawIndexedIndirect(args, item.indirect * INDIRECT_ARGS_BYTES);
       else pass.drawIndirect(args, item.indirect * INDIRECT_ARGS_BYTES);
     } else if (item.record.index) {
-      pass.drawIndexed(count, 1, item.record.firstIndex + geometry.drawRange.start, item.record.baseVertex, item.objectIndex);
+      pass.drawIndexed(count, 1, item.record.firstIndex + item.mesh.drawStart, baseVertex, item.objectIndex);
     } else {
-      pass.draw(count, 1, item.record.baseVertex + geometry.drawRange.start, item.objectIndex);
+      pass.draw(count, 1, baseVertex + item.mesh.drawStart, item.objectIndex);
     }
     this.stats.drawCalls++;
   }

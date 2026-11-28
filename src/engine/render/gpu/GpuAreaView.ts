@@ -1,20 +1,27 @@
 import * as THREE from "three";
-import { Matrix4 } from "@math";
+import { Matrix4, Quaternion, Vector3 } from "@math";
 import { GPUCamera, GPUContext, Group, Renderer, Scene, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
 import type { Area } from "@engine/module/Area";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
-import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
+import type { GameObject } from "@engine/module/GameObject";
 import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 
 const _matrix = new Matrix4();
+const _quaternion = new Quaternion();
+const _unit = new Vector3(1, 1, 1);
 
 /**
- * Milestone-1 view of the WebGPU backend: mirrors the current area's rooms
- * (static geometry, lightmaps, fog, VIS visibility) into the @gpu renderer and
- * draws them with the game camera into a canvas laid over the game's. Debug
- * only: three.js still renders the game underneath.
+ * Debug view of the WebGPU backend, drawn with the game camera into a canvas
+ * laid over the game's: the area's rooms (static bundles, lightmaps, fog, VIS)
+ * and its placeables, doors and creatures as native GpuOdysseyModels (built
+ * from MDL data, animated by their own animation manager, GPU skinned).
+ *
+ * Until game objects own their render models, each object's model plays the
+ * clip the game's animation state names, placed from the object's position
+ * and rotation.
  *
  * Toggle from devtools: `KotOR.GpuAreaView.enable()` / `.disable()`, and
  * `view.opacity` to compare against the three.js frame.
@@ -28,9 +35,10 @@ export class GpuAreaView {
   readonly textures: GpuTextureCache;
   private readonly rooms = new Map<string, Group>();
   private readonly building = new Set<string>();
-  /** Placeables and doors, keyed by their three.js model; transforms follow it each frame. */
-  private readonly objects = new Map<THREE.Object3D, Group>();
-  private readonly buildingObjects = new Set<THREE.Object3D>();
+  /** Placeables, doors and creatures with their native models. */
+  private readonly objects = new Map<GameObject, GpuOdysseyModel>();
+  private readonly buildingObjects = new Set<GameObject>();
+  private frameDelta = 0;
   private area: Area | null = null;
   private frameHandle = 0;
   private lastFrameTime = 0;
@@ -81,7 +89,7 @@ export class GpuAreaView {
     return this.rooms.size;
   }
 
-  /** Placeables and doors mirrored so far. */
+  /** Placeables, doors and creatures built so far. */
   get objectCount(): number {
     return this.objects.size;
   }
@@ -112,8 +120,10 @@ export class GpuAreaView {
     if (!this.syncCamera()) return;
     this.syncEnvironment(area);
     const now = performance.now();
-    this.textures.updateAnimations(this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0);
+    this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
+    this.updateObjects();
+    this.textures.updateAnimations(this.frameDelta);
     this.textures.refreshLightmapBindings();
     this.renderer.render(this.scene, this.camera);
   }
@@ -161,45 +171,47 @@ export class GpuAreaView {
     this.rooms.set(name, group);
   }
 
-  /**
-   * Mirror placeable and door models as dynamic meshes (GPU culled) that copy
-   * the three.js model's world matrix and visibility each frame. Node
-   * animation (door panels) arrives with the animation phase; until then they
-   * show their rest pose.
-   */
+  /** Build a native model for each placeable, door and creature; drop ones that left the area. */
   private syncObjects(area: Area): void {
-    const live = new Set<THREE.Object3D>();
-    for (const object of [...(area.placeables ?? []), ...(area.doors ?? [])]) {
-      const model = object?.model;
-      if (!model?.sourceModel) continue;
-      live.add(model);
-      const group = this.objects.get(model);
-      if (group) {
-        group.visible = model.visible !== false && model.parent !== null;
-        group.matrix.fromArray(model.matrixWorld.elements);
-        group.matrixWorldNeedsUpdate = true;
-        continue;
-      }
-      if (this.buildingObjects.has(model)) continue;
-      this.buildingObjects.add(model);
-      void this.buildObject(model).finally(() => this.buildingObjects.delete(model));
+    const live = new Set<GameObject>();
+    const sources = [...(area.placeables ?? []), ...(area.doors ?? []), ...(area.creatures ?? []), ...(GameState.PartyManager?.party ?? [])] as GameObject[];
+    for (const object of sources) {
+      const source = object?.model?.sourceModel;
+      if (!source || live.has(object)) continue;
+      live.add(object);
+      if (this.objects.has(object) || this.buildingObjects.has(object)) continue;
+      this.buildingObjects.add(object);
+      void this.buildObject(object).finally(() => this.buildingObjects.delete(object));
     }
-    for (const [model, group] of this.objects) {
-      if (live.has(model)) continue;
-      this.scene.remove(group);
-      this.objects.delete(model);
+    for (const [object, model] of this.objects) {
+      if (live.has(object)) continue;
+      this.scene.remove(model);
+      this.objects.delete(object);
     }
   }
 
-  private async buildObject(model: OdysseyModel3D): Promise<void> {
-    const group = await buildGpuModel(model.sourceModel, { textures: this.textures });
+  private async buildObject(object: GameObject): Promise<void> {
+    const model = await GpuOdysseyModel.create(object.model.sourceModel, this.textures);
     if (this.disposed || this.area !== GameState.module?.area) return;
-    group.name = model.name;
-    group.matrixAutoUpdate = false;
-    group.matrix.fromArray(model.matrixWorld.elements);
-    group.matrixWorldNeedsUpdate = true;
-    this.scene.add(group);
-    this.objects.set(model, group);
+    model.matrixAutoUpdate = false;
+    this.scene.add(model);
+    this.objects.set(object, model);
+  }
+
+  /** Place each model from its object and play the clip the game's animation state names. */
+  private updateObjects(): void {
+    for (const [object, model] of this.objects) {
+      model.visible = object.model?.visible !== false;
+      _quaternion.setFromEuler(object.rotation);
+      model.matrix.compose(object.position, _quaternion, _unit);
+      model.matrixWorldNeedsUpdate = true;
+      const wanted = object.model?.animationManager?.currentAnimation;
+      const name = wanted?.name?.toLowerCase();
+      if (name && name !== model.getAnimationName()?.toLowerCase()) {
+        model.playAnimation(name, !!object.model.animationManager.currentAnimationState?.loop);
+      }
+      model.update(this.frameDelta);
+    }
   }
 
   private placeCanvas(): void {

@@ -29,12 +29,14 @@ export * from './render/RenderTargets';
 export * from './render/ShaderLibrary';
 export * from './render/StaticBundles';
 export * from './render/GpuCuller';
+export * from './render/GpuSkinner';
 export * from './render/Renderer';
 
 export * from './scene/Node';
 export * from './scene/Geometry';
 export * from './scene/Material';
 export * from './scene/Mesh';
+export * from './scene/Skin';
 
 export * from './textures/bcDecode';
 export * from './textures/MipmapGenerator';

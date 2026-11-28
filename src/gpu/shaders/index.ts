@@ -5,6 +5,7 @@ import basic from './basic.wgsl';
 import present from './present.wgsl';
 import cull from './cull.wgsl';
 import mipmap from './mipmap.wgsl';
+import skin from './skin.wgsl';
 import { ShaderComposer } from './ShaderComposer';
 
 export * from './ShaderComposer';
@@ -12,7 +13,7 @@ export * from './ShaderComposer';
 /** Chunks every renderer shader can #include. */
 export const shaderChunks = { common, objects } as const;
 
-export const shaderSources = { unlit, basic, present, cull, mipmap } as const;
+export const shaderSources = { unlit, basic, present, cull, mipmap, skin } as const;
 
 /** A composer preloaded with the built-in chunks. */
 export function createShaderComposer(): ShaderComposer {

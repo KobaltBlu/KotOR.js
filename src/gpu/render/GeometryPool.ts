@@ -6,6 +6,8 @@ import { RangeAllocator } from './RangeAllocator';
 /** A pooled GPU buffer; `buffer` is replaced when the pool grows. */
 export interface PooledBuffer {
   buffer: Buffer;
+  /** Vertex stride in bytes (vertex pools only). */
+  stride?: number;
 }
 
 /** Where one Geometry lives inside the pools. */
@@ -257,7 +259,7 @@ export class GeometryPool {
   }
 
   private createVertexBuffer(key: string, size: number): Buffer {
-    return new Buffer(this.device, { label: `vertex-pool:${key}`, size, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST | BufferUsage.COPY_SRC });
+    return new Buffer(this.device, { label: `vertex-pool:${key}`, size, usage: BufferUsage.VERTEX | BufferUsage.STORAGE | BufferUsage.COPY_DST | BufferUsage.COPY_SRC });
   }
 
   private createIndexBuffer(format: GPUIndexFormat, size: number): Buffer {
