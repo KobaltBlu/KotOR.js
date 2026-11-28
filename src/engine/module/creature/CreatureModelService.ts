@@ -62,23 +62,14 @@ export class CreatureModelService {
   private detachEquippedModelsFromBody(){
     try{
       const rh = this.host.equipment.RIGHTHAND?.model;
-      if(rh instanceof OdysseyModel3D){
-        OdysseyModel3D.restoreAttachedEquipmentShadowCasting(rh);
-      }
       if(rh?.parent) rh.parent.remove(rh);
     }catch(e){}
     try{
       const lh = this.host.equipment.LEFTHAND?.model;
-      if(lh instanceof OdysseyModel3D){
-        OdysseyModel3D.restoreAttachedEquipmentShadowCasting(lh);
-      }
       if(lh?.parent) lh.parent.remove(lh);
     }catch(e){}
     try{
       const helm = this.host.equipment.HEAD?.model;
-      if(helm instanceof OdysseyModel3D){
-        OdysseyModel3D.restoreAttachedEquipmentShadowCasting(helm);
-      }
       if(helm?.parent) helm.parent.remove(helm);
     }catch(e){}
     try{
@@ -86,17 +77,6 @@ export class CreatureModelService {
     }catch(e){}
   }
 
-  private syncCreatureShadowCasters(){
-    if(!this.host.shadowsEnabled){ return; }
-    const mark = (model?: OdysseyModel3D) => {
-      if(model instanceof OdysseyModel3D){
-        OdysseyModel3D.markAttachedEquipmentShadowCasting(model, true);
-      }
-    };
-    mark(this.host.equipment.RIGHTHAND?.model as OdysseyModel3D);
-    mark(this.host.equipment.LEFTHAND?.model as OdysseyModel3D);
-    mark(this.host.equipment.HEAD?.model as OdysseyModel3D);
-  }
 
   async loadBody(generation?: number) {
     let appearance = this.host.creatureAppearance;
@@ -183,7 +163,6 @@ export class CreatureModelService {
         console.error('Creature.LoadBody', e);
       }
 
-      this.syncCreatureShadowCasters();
 
       this.host.model.disableMatrixUpdate();
       const sizeCat = appearance.sizecategory ?? 3;
@@ -280,7 +259,6 @@ export class CreatureModelService {
         console.error('Creature', e);
       }
 
-      this.syncCreatureShadowCasters();
       
       this.host.head.disableMatrixUpdate();
       return this.host.head;

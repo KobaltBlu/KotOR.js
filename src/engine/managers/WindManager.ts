@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { Vector2, Vector3, Vector4 } from "@math";
 import { ODYSSEY_AREA_WIND_DIRECTION } from "@engine/render/three/odyssey/windPowerContext";
-import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 import { OdysseyUniformBuffers } from "@engine/render/three/odyssey/OdysseyUniformBuffers";
 
 const WIND_GRID_SIZE = 16;
@@ -398,37 +397,6 @@ export class WindManager {
     uniforms.windPointSourceCount = wm.uniformValues.windPointSourceCount;
     uniforms.windPointSources = { value: wm.windPointSources };
     uniforms.windPointStrengths = { value: wm.windPointStrengths };
-  }
-
-  /** Bind wind uniforms on all dangly materials on a model if not yet cached. */
-  static bindModelWindUniforms(model: OdysseyModel3D, cacheID: number): void {
-    for (let j = 0, jl = model.materials.length; j < jl; j++) {
-      const material = model.materials[j];
-      if (!(material instanceof THREE.ShaderMaterial)) continue;
-      if (!material.defines?.DANGLY) continue;
-      if (material.userData.windCacheID === cacheID) continue;
-      WindManager.bindWindUniforms(material.uniforms, material);
-      material.userData.windCacheID = cacheID;
-      material.uniformsNeedUpdate = true;
-    }
-
-    if (model.mergedDanglyMesh) {
-      const mm = model.mergedDanglyMesh.material;
-      const materials = Array.isArray(mm) ? mm : [mm];
-      for (let m = 0; m < materials.length; m++) {
-        const material = materials[m];
-        if (!(material instanceof THREE.ShaderMaterial)) continue;
-        if (material.userData.windCacheID === cacheID) continue;
-        WindManager.bindWindUniforms(material.uniforms, material);
-        material.userData.windCacheID = cacheID;
-        material.uniformsNeedUpdate = true;
-        if (!material.defines?.DANGLY) {
-          material.defines = material.defines || {};
-          material.defines.DANGLY = '';
-          material.needsUpdate = true;
-        }
-      }
-    }
   }
 
   private static _instance: WindManager | null = null;

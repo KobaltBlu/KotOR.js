@@ -41,7 +41,6 @@ import type { NestedItemEntry } from "@engine/module/serialization/NestedItemLis
 import { Item } from "@engine/module/Item";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
-import { PlaceableLightmapBaker } from "@engine/managers/PlaceableLightmapBaker";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { ModulePlaceableObjectSound } from "@core/enums/module/ModulePlaceableObjectSound";
@@ -380,7 +379,6 @@ export class Placeable extends GameObject {
     const transitioning = this.animStateInfo.currentAnimState === ModulePlaceableAnimState.OPEN_CLOSE
       || this.animStateInfo.currentAnimState === ModulePlaceableAnimState.CLOSE_OPEN;
     if(transitioning){
-      PlaceableLightmapBaker.noteActivity(this);
     }
 
     let currentAnimation = this.model.getAnimationName();
@@ -632,8 +630,6 @@ export class Placeable extends GameObject {
 
         this.scripts[ScriptHook.PlaceableOnOpen]?.run(this)
         // Settle pose: deferred static-chart rebake (animated parts stay nearest-lit).
-        PlaceableLightmapBaker.noteActivity(this);
-        PlaceableLightmapBaker.invalidate(this);
       break;
       case ModulePlaceableEvent.CLOSE_START:
         this.setOpenState(ModulePlaceableState.CLOSED);
@@ -641,8 +637,6 @@ export class Placeable extends GameObject {
       break;
       case ModulePlaceableEvent.CLOSE_END:
         this.scripts[ScriptHook.PlaceableOnClosed]?.run(this)
-        PlaceableLightmapBaker.noteActivity(this);
-        PlaceableLightmapBaker.invalidate(this);
       break;
     }
   }
@@ -811,8 +805,6 @@ export class Placeable extends GameObject {
       void this.applyShadowBlob(GameObject.shadowBlobResRefFromPlaceableShadowSize(shadowSize));
 
       // Queue bake for late spawns; area load finishes with bakeArea.
-      PlaceableLightmapBaker.noteActivity(this);
-      PlaceableLightmapBaker.invalidate(this);
     }catch(e){
       console.error(e);
     }
@@ -959,8 +951,6 @@ export class Placeable extends GameObject {
    */
   setFacing(facing = 0, instant = false, speed?: number){
     super.setFacing(facing, instant, speed as any);
-    PlaceableLightmapBaker.noteActivity(this);
-    PlaceableLightmapBaker.invalidate(this);
   }
 
   /**
@@ -968,12 +958,9 @@ export class Placeable extends GameObject {
    */
   setPosition(x: Vector3|number = 0, y = 0, z = 0){
     super.setPosition(x as any, y, z);
-    PlaceableLightmapBaker.noteActivity(this);
-    PlaceableLightmapBaker.invalidate(this);
   }
 
   destroy(): void {
-    PlaceableLightmapBaker.dispose(this);
     // SpawnBodyBag accepts placeables with items when destroyable
     if(!this.isBodyBag && this.isDestroyable){
       this.spawnBodyBag();

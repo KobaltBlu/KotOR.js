@@ -428,18 +428,8 @@ export class EffectVisualEffect extends GameEffect {
     const creature = this.object as Creature;
     const fx_tex = this.getProgFXTexture(id);
     creature.forceShieldTexture = fx_tex;
+    // The WebGPU view draws the shell from forceShieldTexture.
     this.bumpedOutShell = true;
-    if(!(creature.model instanceof OdysseyModel3D))
-      return;
-
-    creature.model.generateForceShieldGeometry(fx_tex);
-    // also EnableBumpedOutShell on equipped Head item
-    const headItem = creature.equipment?.HEAD;
-    if(headItem?.model instanceof OdysseyModel3D){
-      headItem.model.generateForceShieldGeometry(fx_tex);
-    }
-    this.bumpedOutShell = true;
-    TextureLoader.LoadQueue();
   }
 
   /** RemoveBumpedOutShell */
@@ -450,13 +440,6 @@ export class EffectVisualEffect extends GameEffect {
       return;
     const creature = this.object as Creature;
     creature.forceShieldTexture = '';
-    if(creature.model instanceof OdysseyModel3D){
-      creature.model.disposeForceShieldGeometry();
-    }
-    const headItem = creature.equipment?.HEAD;
-    if(headItem?.model instanceof OdysseyModel3D){
-      headItem.model.disposeForceShieldGeometry();
-    }
   }
 
   progFX_Impact(){

@@ -34,14 +34,6 @@ describe("AreaRoom.roomModelNeedsAnimation", () => {
         animDummyInstanceBatches: [],
       } as unknown as OdysseyModel3D)
     ).toBe(true);
-    expect(
-      AreaRoom.roomModelNeedsAnimation({
-        animLoops: [],
-        emitters: [],
-        danglyMeshes: [{}],
-        animDummyInstanceBatches: [],
-      } as unknown as OdysseyModel3D)
-    ).toBe(true);
   });
 
   it("is true while a script-started room animation is running", () => {

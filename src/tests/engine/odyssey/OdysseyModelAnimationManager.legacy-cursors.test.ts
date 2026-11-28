@@ -8,10 +8,6 @@ jest.mock("@engine/render/three/odyssey", () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
 }));
-jest.mock("@engine/render/three/odyssey/OdysseySkeletonBind", () => ({
-  markOdysseySkeletonsDirtyUnder: () => {},
-  markOdysseySkeletonDirty: () => {},
-}));
 
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
 import {

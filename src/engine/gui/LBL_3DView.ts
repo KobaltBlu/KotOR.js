@@ -3,7 +3,7 @@ import { Color, Frustum, Matrix4, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import type { LightManager } from "@engine/managers";
 import { updateViewMatrices } from "@engine/render/worldMatrix";
-import { OdysseyModel3D, OdysseyEmitter3D, OdysseyLightingBinder } from "@engine/render/three/odyssey";
+import { OdysseyModel3D, OdysseyEmitter3D } from "@engine/render/three/odyssey";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import { asExtentInt } from "@engine/gui/GUICoord";
 import { GUI_RENDER_TARGET_PREFIX, GUI_RENDER_TARGETS } from "@engine/gui/GuiDrawState";
@@ -211,33 +211,9 @@ export class LBL_3DView {
     return this.texture.texture;
   }
 
-  /**
-   * Pack gob nearest lights onto a model immediately so the first paint after
-   * a swap is not unlit (materials start with zero odysseyLight* uniforms).
-   */
-  bindModelLights(model: OdysseyModel3D){
-    if(!this.currentCamera) return;
-    this.lightManager.update(0, { position: this.lightFocus });
-    OdysseyLightingBinder.bindSceneModel(
-      this.lightManager,
-      model,
-      this.currentCamera,
-      this.lightFocus,
-      'gob'
-    );
-  }
-
   addModel(model: THREE.Object3D){
     if(model instanceof THREE.Object3D){
       this.scene.add(model);
-      // SkinnedMesh bounds ignore bone deformation — GUI cameras often cull
-      // character skins incorrectly (esp. after head attach / odd FOV).
-      if(model instanceof OdysseyModel3D){
-        for(let i = 0; i < model.skins.length; i++){
-          model.skins[i].frustumCulled = false;
-        }
-        this.bindModelLights(model);
-      }
     }
   }
 
@@ -302,13 +278,6 @@ export class LBL_3DView {
     });
   }
 
-  /** SkinnedMesh bounds ignore bone deformation — keep GUI portraits visible. */
-  private ensureSkinFrustumState(model: OdysseyModel3D){
-    for(let i = 0; i < model.skins.length; i++){
-      model.skins[i].frustumCulled = false;
-    }
-  }
-
   /** Collect dict + model emitters for maturity warmup. */
   private collectEmitters(): OdysseyEmitter3D[] {
     const seen = new Set<OdysseyEmitter3D>();
@@ -358,7 +327,6 @@ export class LBL_3DView {
       // parent.childModels — still need their own update(). Skip only models
       // that a parent OdysseyModel3D already ticks via childModels.
       this.forEachOdysseyModel((model) => {
-        this.ensureSkinFrustumState(model);
         let parent: THREE.Object3D | null = model.parent;
         while(parent && parent !== this.scene){
           if(parent instanceof OdysseyModel3D){
@@ -372,8 +340,6 @@ export class LBL_3DView {
         }
         model.update(delta);
       });
-    }else{
-      this.forEachOdysseyModel((model) => this.ensureSkinFrustumState(model));
     }
 
     if(this.currentCamera){

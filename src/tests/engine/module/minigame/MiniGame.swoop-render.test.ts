@@ -144,31 +144,6 @@ describe('swoop obstacle / enemy rendering attach', () => {
     expect(obstacle.template).toBe(template);
   });
 
-  it('collectLightingModels omits tunnel-local position (binder uses model world pose)', () => {
-    const mg = Object.create(MiniGame.prototype) as MiniGame;
-    const worldModel = { materials: [{}], name: 'bike' } as any;
-    mg.player = {
-      position: new Vector3(0, 0, 2), // tunnel-local — must not be used for lights
-      models: [worldModel],
-      gunBanks: [],
-      camera: { materials: [{}], name: 'hud_cam' },
-    } as any;
-    mg.enemies = [];
-    mg.obstacles = [
-      {
-        position: new Vector3(100, 20, 2),
-        models: [{ materials: [{}], name: 'buoy' }],
-      } as any,
-    ];
-
-    const out: Array<{ model?: unknown; position?: Vector3 }> = [];
-    mg.collectLightingModels(out);
-
-    expect(out.length).toBe(2);
-    expect(out.every((e) => e.position === undefined)).toBe(true);
-    expect(out.map((e) => (e.model as any).name).sort()).toEqual(['bike', 'buoy']);
-  });
-
   it('bindFollowerTrack returns false and leaves creatures empty when Track missing', async () => {
     const mg = Object.create(MiniGame.prototype) as MiniGame;
     mg.tracks = [];

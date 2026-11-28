@@ -1,7 +1,6 @@
 import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 import { Vector3 } from "@math";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
-import { PlaceableLightmapBaker } from "@engine/managers/PlaceableLightmapBaker";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
 import type { Area } from "@engine/module/Area";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
@@ -31,7 +30,6 @@ export class AreaObjectSceneLoader {
     area.walkFaces = [];
 
     const groups = context.getSceneGroups();
-    const collisionList = context.getCollisionList();
 
     // Start every room MDL/MDX read up front so the I/O overlaps; the build loop
     // below stays sequential and joins each in-flight load.
@@ -45,10 +43,6 @@ export class AreaObjectSceneLoader {
       const room = area.rooms[i];
       const model = await room.loadModel();
       if(model instanceof OdysseyModel3D){
-        if(typeof model.walkmesh != 'undefined'){
-          collisionList.push(model.walkmesh);
-        }
-
         if(typeof model.wok != 'undefined'){
           area.walkEdges = [...area.walkEdges, ...model.wok.edges.values()];
           area.walkFaces = [...area.walkFaces, ...model.wok.walkableFaces];
@@ -166,12 +160,6 @@ export class AreaObjectSceneLoader {
     // Any query during load built the blocker grid from unposed objects
     // (position 0,0 / empty boxes) — rebuild now that placeables are placed.
     invalidateStaticBlockerGrid(area);
-    // Bake placeable lightmaps after all models are posed (rooms already registered lights).
-    try{
-      PlaceableLightmapBaker.bakeArea(area, context.getLightManager());
-    }catch(e){
-      console.error(e);
-    }
   }
 
   /**

@@ -97,24 +97,6 @@ export class OdysseyModel3DEditorSync {
     return true;
   }
 
-  /** Remove mesh materials/skins from model tracking arrays before dispose. */
-  private stripMeshFromModelTracking(mesh: THREE.Mesh): void {
-    const materials: THREE.Material[] = Array.isArray(mesh.material)
-      ? mesh.material as THREE.Material[]
-      : mesh.material
-        ? [mesh.material as THREE.Material]
-        : [];
-    for (let m = 0; m < materials.length; m++) {
-      const mat = materials[m];
-      const idx = this.model.materials.indexOf(mat);
-      if (idx >= 0) this.model.materials.splice(idx, 1);
-    }
-    if (mesh instanceof THREE.SkinnedMesh) {
-      const si = this.model.skins.indexOf(mesh);
-      if (si >= 0) this.model.skins.splice(si, 1);
-    }
-  }
-
   rebuildNode(nodeUUID?: string): boolean {
     const model = this.model;
     if (!nodeUUID) return false;
@@ -122,31 +104,8 @@ export class OdysseyModel3DEditorSync {
     if (!runtimeNode || !runtimeNode.odysseyModelNode) return false;
     const sourceNode = runtimeNode.odysseyModelNode;
 
-    if (runtimeNode.saberTrail) {
-      runtimeNode.saberTrail.dispose();
-      runtimeNode.saberTrail = undefined;
-    }
-
-    if (runtimeNode.mesh) {
-      this.stripMeshFromModelTracking(runtimeNode.mesh);
-      const saberIdx = model.saberMeshes.indexOf(runtimeNode.mesh);
-      if (saberIdx >= 0) model.saberMeshes.splice(saberIdx, 1);
-      runtimeNode.remove(runtimeNode.mesh);
-      if (runtimeNode.mesh.material) {
-        if (Array.isArray(runtimeNode.mesh.material)) {
-          for (let i = 0; i < runtimeNode.mesh.material.length; i++) {
-            model.disposeMaterial(runtimeNode.mesh.material[i]);
-            runtimeNode.mesh.material[i].dispose();
-          }
-        } else {
-          model.disposeMaterial(runtimeNode.mesh.material);
-          runtimeNode.mesh.material.dispose();
-        }
-      }
-      runtimeNode.mesh.geometry?.dispose();
-      runtimeNode.mesh = undefined;
-      runtimeNode.userData.mesh = undefined;
-    }
+    // The node's MDL geometry view is rebuilt below from the edited source.
+    delete (runtimeNode as { geometry?: unknown }).geometry;
 
     if (runtimeNode.emitter) {
       const emitterIdx = model.emitters.indexOf(runtimeNode.emitter);
@@ -182,9 +141,6 @@ export class OdysseyModel3DEditorSync {
     }
 
     runtimeNode.updateMatrixWorld(true);
-    if (runtimeNode.mesh instanceof THREE.SkinnedMesh) {
-      model.buildSkeleton();
-    }
     return true;
   }
 

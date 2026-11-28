@@ -14,9 +14,8 @@ import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { EngineDebugType } from "@engine/enums/engine";
 import { freezeGuiObject } from "@engine/gui/guiMatrix";
 import { orthoFrustumInt } from "@engine/gui/GUICoord";
-import { OdysseyLightingBinder } from "@engine/render/three/odyssey/OdysseyLightingBinder";
 import {
-  OdysseyLightmapBaker, PlaceableLightmapBaker, OdysseyShadowManager,
+  OdysseyShadowManager,
   WindManager, GrassManager,
 } from "@engine/managers";
 import { AudioEngine, AudioEmitter } from "@engine/audio";
@@ -47,9 +46,6 @@ export class GameRuntimeBootstrap {
   /** Construct light/shadow/wind/grass managers and bind their providers. */
   static createWorldManagers(): void {
     GameState.lightManager = new GameState.LightManager();
-    OdysseyLightingBinder.setActiveManager(GameState.lightManager);
-    PlaceableLightmapBaker.setLightManagerProvider(() => GameState.lightManager);
-    OdysseyLightmapBaker.setLightManagerProvider(() => GameState.lightManager);
     GameState.odysseyShadowManager = new OdysseyShadowManager();
     GameState.windManager = new GameState.WindManager();
     WindManager.setInstance(GameState.windManager);
@@ -247,17 +243,13 @@ export class GameRuntimeBootstrap {
     GameState.viewportFrustum = new Frustum();
     GameState.viewportProjectionMatrix = new Matrix4();
 
-    // DynAmbient + sun ambient/diffuse — OdysseyLightingBinder (no THREE lights)
+    // DynAmbient + sun ambient/diffuse.
     GameState.ambientColor.setRGB(1, 1, 1);
     GameState.sunAmbientColor.setRGB(0, 0, 0);
     GameState.sunColor.setRGB(1, 1, 1);
     GameState.sunDirection.set(4000, 4500, 7000).normalize();
     GameState.globalLight = { color: GameState.ambientColor, intensity: 1 };
     GameState.sunLight = { color: GameState.sunColor, intensity: 1, position: GameState.sunDirection };
-    OdysseyLightingBinder.setAreaAmbient(GameState.ambientColor);
-    OdysseyLightingBinder.setAreaSunAmbient(GameState.sunAmbientColor);
-    OdysseyLightingBinder.setAreaSun(GameState.sunColor);
-    OdysseyLightingBinder.setAreaSunDirection(GameState.sunDirection.x, GameState.sunDirection.y, GameState.sunDirection.z);
 
     GameState.currentLeader = undefined;
     GameState.playerFeetOffset = new Vector3(0,0,1);

@@ -1,29 +1,11 @@
-import * as THREE from "three";
-import * as BufferGeometryUtils from "three/examples/jsm/utils/BufferGeometryUtils";
 import { MDLLoader } from "@engine/loaders";
 import { IOdysseyModelLoaderOptions } from "@engine/interface/odyssey/IOdysseyModelLoaderOptions";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import { synchronizeAnimationToModel } from "@engine/odyssey/OdysseyNodeIdSync";
 import { type OdysseyModel } from "@engine/odyssey/OdysseyModel";
-import {
-  initMergedDanglyWindMesh,
-} from "@engine/odyssey/DanglyWindSimulator";
-import { enableOdysseyMaterialShadowReceive } from "@engine/render/shaders/chunks/OdysseyShadow";
-import { applyOdysseyMergedShadowCasterDepthMaterial } from "@engine/render/three/odyssey/OdysseyShadowCasterMaterial";
 import { createNodeParseContext } from "@engine/render/three/odyssey/OdysseyModel3DNodeParseContext";
 import { parseOdysseyNode } from "@engine/render/three/odyssey/OdysseyModel3DNodeParser";
-import {
-  buildAnimDummyInstanceBatches,
-} from "@engine/render/three/odyssey/OdysseyAnimDummyInstancer";
-import {
-  collectMaterialUniqueAnimatedNodeNames,
-} from "@engine/render/three/odyssey/nodeMaterialCacheShareable";
-import { ensureMergeCompatibleAttributes } from "@engine/render/three/odyssey/ensureMergeCompatibleAttributes";
-import {
-  buildOdysseyNodeMesh,
-  collectMergeExcludeAnimatedNodeNames,
-  expandMergeExcludeWithDescendants,
-} from "@engine/render/three/odyssey/OdysseyMeshBuilder";
+import { buildOdysseyNodeMesh } from "@engine/render/three/odyssey/OdysseyMeshBuilder";
 import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 
@@ -110,97 +92,21 @@ export async function loadOdysseySuperModel(
   return odysseyModel;
 }
 
-function finishMergeStatic(odysseyModel: OdysseyModel3D, options: IOdysseyModelLoaderOptions): void {
-  //Merge Basic Geometries by Material
-  if(odysseyModel.geometryGroupsByMaterial.size > 0){
-    const finalGeometries: THREE.BufferGeometry[] = [];
-    const finalMaterials: THREE.Material[] = [];
-
-    // Process each material group
-    for(const [material, geometries] of odysseyModel.geometryGroupsByMaterial){
-      if(!geometries.length){ continue; }
-
-      // Pre-merge geometries that use the same material
-      ensureMergeCompatibleAttributes(geometries);
-      const mergedGeometry = BufferGeometryUtils.mergeGeometries(geometries, true);
-      if(!mergedGeometry){
-        console.warn('OdysseyModel3DFactory', 'mergeGeometries failed for material group', material);
-        continue;
-      }
-      finalGeometries.push(mergedGeometry);
-      finalMaterials.push(material);
-
-      // Dispose of individual geometries
-      for(const geometry of geometries){
-        geometry.dispose();
-      }
+/**
+ * Room models (mergeStatic): drop empty leaf trimesh nodes outside the
+ * animation dummy so fewer nodes need world matrices. Nodes with MDL
+ * geometry stay — they carry the room's bounds.
+ */
+function pruneEmptyStaticNodes(odysseyModel: OdysseyModel3D): void {
+  const pruneList: OdysseyObject3D[] = [];
+  odysseyModel.traverseIgnore(odysseyModel.name+'a', (node: OdysseyObject3D & { geometry?: unknown }) => {
+    if(node.NodeType == 33 && !node.children.length && !node.geometry){
+      pruneList.push(node);
     }
-
-    // Final merge of all pre-merged geometries
-    if(finalGeometries.length > 0){
-      ensureMergeCompatibleAttributes(finalGeometries);
-      odysseyModel.mergedBufferGeometry = BufferGeometryUtils.mergeGeometries(finalGeometries, true);
-      if(!odysseyModel.mergedBufferGeometry){
-        console.warn('OdysseyModel3DFactory', 'final mergeGeometries failed', odysseyModel.name);
-      }else{
-        odysseyModel.mergedMesh = new THREE.Mesh(odysseyModel.mergedBufferGeometry, finalMaterials);
-        odysseyModel.mergedMesh.receiveShadow = true;
-        odysseyModel.mergedMesh.castShadow = odysseyModel.mergedCastsShadow;
-        if(odysseyModel.mergedMesh.castShadow){
-          applyOdysseyMergedShadowCasterDepthMaterial(odysseyModel.mergedMesh);
-        }
-        odysseyModel.mergedMesh.userData.odysseyMergedStatic = true;
-        enableOdysseyMaterialShadowReceive(finalMaterials);
-        OdysseyModel3D.registerMeshShadow(odysseyModel.mergedMesh, options);
-        odysseyModel.add(odysseyModel.mergedMesh);
-      }
-
-      // Dispose of pre-merged geometries
-      for(const geometry of finalGeometries){
-        geometry.dispose();
-      }
-    }
-
-    // Clear the material groups
-    odysseyModel.geometryGroupsByMaterial.clear();
+  });
+  for(const node of pruneList){
+    node.removeFromParent();
   }
-
-  //Merge Dangly Geometries
-  if(odysseyModel.mergedDanglyGeometries.length){
-
-    ensureMergeCompatibleAttributes(odysseyModel.mergedDanglyGeometries);
-    odysseyModel.mergedBufferDanglyGeometry = BufferGeometryUtils.mergeGeometries(odysseyModel.mergedDanglyGeometries, true);
-    odysseyModel.mergedDanglyMesh = new THREE.Mesh(odysseyModel.mergedBufferDanglyGeometry, odysseyModel.mergedDanglyMaterials);
-    //odysseyModel.mergedDanglyMesh.receiveShadow = true;
-    odysseyModel.add(odysseyModel.mergedDanglyMesh);
-    initMergedDanglyWindMesh(odysseyModel.mergedDanglyMesh, odysseyModel.mergedDanglyGroups);
-
-    for(let i = 0, len = odysseyModel.mergedDanglyGeometries.length; i < len; i++){
-      odysseyModel.mergedDanglyGeometries[i].dispose();
-    }
-    odysseyModel.mergedDanglyGeometries = [];
-
-  }
-
-  //Prune all the empty nodes
-  // Not for skinned models: skin bone slots are indices into the full node
-  // tree (depth-first), so removing empty leaves (finger/toe tips) shifts them.
-  if(!odysseyModel.skins.length){
-    let pruneList: any = [];
-    odysseyModel.traverseIgnore(odysseyModel.name+'a', (node: any) => {
-      if(node.NodeType == 33 && !node.children.length){
-        pruneList.push(node);
-      }
-    });
-    let pruneCount = pruneList.length;
-    while(pruneCount--){
-      let node = pruneList.splice(0, 1)[0];
-      node.removeFromParent();
-    }
-  }
-
-  // Hangar ships / anim-dummy props: InstancedMesh by shared mat+geo.
-  odysseyModel.animDummyInstanceBatches = buildAnimDummyInstanceBatches(odysseyModel);
 }
 
 /**
@@ -253,38 +159,6 @@ export async function createOdysseyModel3DFromMDL(
       odysseyModel.modelHeader = model.modelHeader;
       odysseyModel.affectedByFog = model.modelHeader.fogged ? true : false;
 
-      // SelfIllum / Alpha clips mutate material uniforms — never share those ShaderMaterials.
-      odysseyModel.materialUniqueAnimatedNodeNames =
-        collectMaterialUniqueAnimatedNodeNames(odysseyModel.odysseyAnimations);
-
-      if(options.mergeStatic){
-        odysseyModel.mergedGeometries = [];
-        odysseyModel.mergedDanglyGeometries = [];
-        odysseyModel.mergedMaterials = [];
-        odysseyModel.mergedDanglyMaterials = [];
-        odysseyModel.mergedDanglyGroups = [];
-        odysseyModel.mergedDanglyVertexOffset = 0;
-        odysseyModel.mergedCastsShadow = false;
-
-        // Material-based geometry grouping for optimized merging
-        odysseyModel.geometryGroupsByMaterial = new Map<THREE.Material, THREE.BufferGeometry[]>();
-
-        // Doors/placeables animate mesh nodes under the root (not room `modela`).
-        // Exclude those from static merge so open/close clips still move geometry.
-        // Also keep SelfIllum/Alpha animated meshes live (cannot bake into mergedMesh).
-        odysseyModel.mergeExcludeAnimatedNodeNames =
-          collectMergeExcludeAnimatedNodeNames(odysseyModel.odysseyAnimations);
-        for(const name of odysseyModel.materialUniqueAnimatedNodeNames){
-          odysseyModel.mergeExcludeAnimatedNodeNames.add(name);
-        }
-        // Mesh children under animated dummies (e.g. ani1_dummy → object02) are
-        // not named in clips — keep their descendants out of mergeStatic too.
-        odysseyModel.mergeExcludeAnimatedNodeNames =
-          expandMergeExcludeWithDescendants(
-            odysseyModel.mergeExcludeAnimatedNodeNames,
-            model.rootNode,
-          );
-      }
 
       const parseContext = createNodeParseContext(options, {
         NodeMeshBuilder: buildOdysseyNodeMesh,
@@ -296,10 +170,9 @@ export async function createOdysseyModel3DFromMDL(
       odysseyModel.userData.uuids = OdysseyObject3D.getUUIDs(odysseyModel);
 
       if(options.mergeStatic){
-        finishMergeStatic(odysseyModel, options);
+        pruneEmptyStaticNodes(odysseyModel);
       }
 
-      // buildSkeleton() finishes with applyShadowCasterMaterials().
       odysseyModel.buildSkeleton();
 
       if(model.modelHeader.superModelName.indexOf("null") == -1 && model.modelHeader.superModelName != ''){

@@ -1110,13 +1110,6 @@ export class TabModelViewerState extends TabState {
       for (let e = 0; e < m.emitters.length; e++) {
         m.emitters[e].visible = layers.emitters;
       }
-
-      if (m.mergedMesh) {
-        m.mergedMesh.visible = layers.trimesh;
-      }
-      if (m.mergedDanglyMesh) {
-        m.mergedDanglyMesh.visible = layers.dangly;
-      }
     }
 
     model.traverse((obj) => {

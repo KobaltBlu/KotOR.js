@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { Box3, Matrix4, Quaternion, Vector3 } from "@math";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
-import type { OdysseySaberTrail } from "@engine/odyssey/OdysseySaberTrail";
 import type { OdysseyEmitter3D } from "@engine/render/three/odyssey/OdysseyEmitter3D";
 import type { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
 import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
@@ -43,8 +42,6 @@ export class OdysseyObject3D extends THREE.Object3D {
   emitter: OdysseyEmitter3D;
   light: OdysseyLight3D;
   mesh: THREE.Mesh | THREE.SkinnedMesh;
-  /** CPU saber trail component (saber nodes only). */
-  saberTrail?: OdysseySaberTrail;
 
   constructor( node: OdysseyModelNode = undefined ){
     super();

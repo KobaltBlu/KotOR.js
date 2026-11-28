@@ -1,12 +1,8 @@
 import * as THREE from "three";
-import { ThreePoseInvalidator } from "@engine/render/three/odyssey/AnimationTransformBinding";
 import type { IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { Box3, Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
 import type { IModelHandle, ModelNodeName } from "@engine/interface/odyssey/IModelHandle";
 import { IOdysseyControllerGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerGeneric";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
-import { TextureLoader } from "@engine/loaders";
-import { TextureType } from "@core/enums/loaders/TextureType";
 import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -20,13 +16,7 @@ import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { type OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLight";
 import { type OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { type OdysseyModelChangeEvent } from "@engine/odyssey/OdysseyModel";
-import { type OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
-import {
-  type DanglyGroupParams,
-  updateModelDanglyWind,
-} from "@engine/odyssey/DanglyWindSimulator";
 import { markWorldMatrixDirty } from "@engine/render/worldMatrix";
-import { type OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
 import { type OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { type OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { IOdysseyModelHeader } from "@core/interface/odyssey/IOdysseyModelHeader";
@@ -36,35 +26,9 @@ import { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
 import { type IGameContext } from "@engine/interface/engine/IGameContext";
 import { type NodeParseContext } from "@engine/render/three/odyssey/OdysseyModel3DNodeParseContext";
 import { parseOdysseyNode } from "@engine/render/three/odyssey/OdysseyModel3DNodeParser";
-import { enableOdysseyMaterialShadowReceive } from "@engine/render/shaders/chunks/OdysseyShadow";
-import {
-  applyOdysseyShadowCasterDepthMaterials,
-  isOdysseyShadowCasterMaterial,
-  shouldExcludeOdysseyShadowCasterMesh,
-} from "@engine/render/three/odyssey/OdysseyShadowCasterMaterial";
-import {
-  buildGatherBonesDfsOrder,
-  collectHeadhookAncestorNames,
-  installOdysseySkeletonUpdate,
-  ODYSSEY_IDENTITY_BIND_MATRIX,
-  preferHeadBonesForNameCollisions,
-  registerOdysseySkinBounds,
-  resolveSkinBoneSlot,
-  unregisterOdysseySkinBounds,
-} from "@engine/render/three/odyssey/OdysseySkeletonBind";
-import {
-  updateAnimDummyInstances,
-  type IAnimDummyInstanceBatch,
-} from "@engine/render/three/odyssey/OdysseyAnimDummyInstancer";
-import {
-  collectMaterialUniqueAnimatedNodeNames as collectMaterialUniqueAnimNodeNames,
-} from "@engine/render/three/odyssey/nodeMaterialCacheShareable";
-import { OdysseyMaterialBuilder } from "@engine/render/three/odyssey/OdysseyMaterialBuilder";
-import {
-  buildOdysseyNodeMesh,
-  collectMergeExcludeAnimatedNodeNames,
-  expandMergeExcludeWithDescendants,
-} from "@engine/render/three/odyssey/OdysseyMeshBuilder";
+import { buildGatherBonesDfsOrder } from "@engine/odyssey/OdysseySkinBones";
+import { collectHeadhookAncestorNames, preferHeadBonesForNameCollisions } from "@engine/odyssey/OdysseyHeadBones";
+import { buildOdysseyNodeMesh } from "@engine/render/three/odyssey/OdysseyMeshBuilder";
 import {
   createOdysseyModel3DFromMDL,
   loadOdysseySuperModel,
@@ -98,43 +62,15 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   box = new Box3;
   sphere = new Sphere();
   context: IGameContext = undefined;
-  meshes: any[] = [];
-  danglyMeshes: any[] = [];
-  /** lightsaber blade meshes — trails live on parent OdysseyObject3D.saberTrail */
-  saberMeshes: THREE.Mesh[] = [];
   odysseyAnimations: OdysseyModelAnimation[] = [];
   odysseyAnimationMap: Map<string, OdysseyModelAnimation> = new Map<string, OdysseyModelAnimation>();
   emitters: OdysseyEmitter3D[] = [];
   lights: any = [];
   aabb: OdysseyModelNodeAABB = {} as any;
-  materials: THREE.Material[] = [];
   parentModel: any = undefined;
 
   effects: any[] = [];
 
-  constructor(...args: ConstructorParameters<typeof OdysseyObject3D>){
-    super(...args);
-    this.addEventListener('added', OdysseyModel3D.onAddedToParent);
-  }
-
-  /**
-   * A model attached under another (weapon, head, VFX) brings materials the
-   * ancestors' cached light binds have never seen; drop those caches so the
-   * next bind reaches the new materials even if nothing else changed.
-   */
-  private static onAddedToParent(event: { target: THREE.Object3D }){
-    OdysseyModel3D.invalidateLightingBinds(event.target.parent);
-  }
-
-  static invalidateLightingBinds(from: THREE.Object3D | null | undefined){
-    for(let obj = from; obj; obj = obj.parent){
-      const ud = obj.userData;
-      if(!ud){ continue; }
-      delete ud.odysseyObjectBindFp;
-      delete ud.odysseyBindFp;
-      delete ud.odysseyShadowBoundEpoch;
-    }
-  }
 
   puppeteer: any = undefined; 
   oddFrame = false;
@@ -145,14 +81,10 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   target: any = null;
   controlled = false;
 
-  skins: THREE.SkinnedMesh[] = [];
-  forceShieldGeometry: any[] = [];
   childModels: OdysseyModel3D[] = [];
 
   //Beta AnimationManager
   animationManager: OdysseyModelAnimationManager = new OdysseyModelAnimationManager(this);
-  /** Marks the skeletons whose bones the animation manager moved dirty. */
-  readonly poseInvalidator = new ThreePoseInvalidator(this);
 
   wasOffscreen = false;
   animateFrame = true;
@@ -193,7 +125,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   nodesByUUID: Map<string, OdysseyObject3D> = new Map<string, OdysseyObject3D>();
   sourceModel: OdysseyModel;
   readonly editorSync: OdysseyModel3DEditorSync = new OdysseyModel3DEditorSync(this);
-  cachedMaterials: Map<string, THREE.Material> = new Map<string, THREE.Material>();
 
   animNodeCache: {[key: string]: OdysseyObject3D} = {
 
@@ -244,35 +175,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   affectedByFog: boolean;
   options: any = {};
   oldAnim: OdysseyModelAnimation;
-  mergedGeometries: any[];
-  mergedDanglyGeometries: any[];
-  mergedMaterials: any[];
-  mergedDanglyMaterials: any[];
-  mergedBufferGeometry: THREE.BufferGeometry;
-  
-  // Material-based geometry grouping for optimized merging
-  geometryGroupsByMaterial: Map<THREE.Material, THREE.BufferGeometry[]>;
-  mergedMesh: THREE.Mesh;
-  /** True when any merged static part had MDL flagShadow / castShadow. */
-  mergedCastsShadow = false;
-  /**
-   * Node names with Position/Orientation/Scale keys in any clip.
-   * mergeStatic must keep these live (doors/placeables are not under room `*a` dummies).
-   * Also includes SelfIllumColor / Alpha animated nodes (cannot bake into mergedMesh).
-   */
-  mergeExcludeAnimatedNodeNames: Set<string> = new Set();
-  /**
-   * Node names with SelfIllumColor / Alpha keys in any clip.
-   * Those materials mutate per-mesh uniforms and must not share a ShaderMaterial.
-   */
-  materialUniqueAnimatedNodeNames: Set<string> = new Set();
-  /** Anim-dummy leaf InstancedMesh batches (hangar ships, etc.). */
-  animDummyInstanceBatches: IAnimDummyInstanceBatch[] = [];
-  mergedBufferDanglyGeometry: THREE.BufferGeometry;
-  mergedDanglyMesh: THREE.Mesh;
-  mergedDanglyGroups: DanglyGroupParams[];
-  mergedDanglyVertexOffset: number;
-  walkmesh: THREE.Mesh;
   wok: OdysseyWalkMesh;
   animLoops: OdysseyModelAnimation[] = [];
   hasCollision: boolean;
@@ -295,116 +197,10 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
   setOpacity(opacity: number){
     this.opacity = opacity;
-    if(!this.materials.length) return;
-    const fading = opacity < 1;
-    for(let i = 0; i < this.materials.length; i++){
-      const mat = this.materials[i];
-      mat.opacity = opacity;
-      mat.needsUpdate = true;
-      if(mat instanceof THREE.ShaderMaterial && mat.uniforms?.opacity){
-        mat.uniforms.opacity.value = opacity;
-        mat.uniformsNeedUpdate = true;
-      }
-      // Additive/TXI special blends keep their own transparent/depthWrite; normal materials
-      // must disable depthWrite while fading or the mesh pops invisible in WebGL.
-      if(mat.blending === THREE.AdditiveBlending){
-        continue;
-      }
-      mat.transparent = fading;
-      mat.depthWrite = !fading;
-    }
-  }
-
-  applyShadowCasterMaterials(){
-    for(let i = 0; i < this.skins.length; i++){
-      const skin = this.skins[i];
-      if(skin.castShadow){
-        OdysseyModel3D.applyShadowCasterDepthMaterial(skin);
-      }
-    }
-  }
-
-  /** Materials excluded from shadow-map casting. */
-  static isShadowCasterMaterial(material: THREE.Material): boolean {
-    return isOdysseyShadowCasterMaterial(material);
-  }
-
-  static shouldExcludeShadowCasterMesh(mesh: THREE.Mesh): boolean {
-    return shouldExcludeOdysseyShadowCasterMesh(mesh);
-  }
-
-  static applyShadowCasterDepthMaterial(mesh: THREE.Mesh | THREE.SkinnedMesh): void {
-    if(shouldExcludeOdysseyShadowCasterMesh(mesh)){ return; }
-    applyOdysseyShadowCasterDepthMaterials(mesh);
-  }
-
-  static resolveMeshShadowFlags(
-    odysseyNode: OdysseyModelNodeMesh,
-    options: IOdysseyModelLoaderOptions,
-    isSaber: boolean
-  ): { castShadow: boolean; receiveShadow: boolean } {
-    const shadowsOn = options.shadowsEnabled !== false;
-    if(!shadowsOn || isSaber){
-      return { castShadow: false, receiveShadow: false };
-    }
-    // castShadow: false (rooms/doors) must suppress MDL flagShadow so tiles
-    // receive shadows without self-shadowing. true forces cast; omit uses MDL.
-    const castShadow = options.castShadow === false
-      ? false
-      : (!!odysseyNode.flagShadow || !!options.castShadow);
-    return {
-      castShadow,
-      receiveShadow: !!options.receiveShadow,
-    };
-  }
-
-  /** Mark attached rigid equipment (weapons/helm) as shadow casters. */
-  static markAttachedEquipmentShadowCasting(root: THREE.Object3D, shadowsEnabled = true): void {
-    if(!shadowsEnabled){ return; }
-    root.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if(!mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh){ return; }
-      if(shouldExcludeOdysseyShadowCasterMesh(mesh)){ return; }
-      if(mesh.userData.odysseyShadowCastAuthored === undefined){
-        mesh.userData.odysseyShadowCastAuthored = mesh.castShadow;
-      }
-      mesh.castShadow = true;
-      mesh.userData.odysseyAttachedEquipmentCaster = true;
-      OdysseyModel3D.applyShadowCasterDepthMaterial(mesh);
-    });
-  }
-
-  static restoreAttachedEquipmentShadowCasting(root: THREE.Object3D): void {
-    root.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if(!mesh.isMesh){ return; }
-      if(mesh.userData.odysseyShadowCastAuthored !== undefined){
-        mesh.castShadow = mesh.userData.odysseyShadowCastAuthored;
-      }
-      delete mesh.userData.odysseyAttachedEquipmentCaster;
-      if(mesh.castShadow){
-        // Authored casters still need RGBA-packed depth (Three's default is basic packing).
-        OdysseyModel3D.applyShadowCasterDepthMaterial(mesh);
-      }else{
-        mesh.customDepthMaterial = undefined;
-        mesh.customDistanceMaterial = undefined;
-      }
-    });
   }
 
   attachHead(head: OdysseyModel3D){
 
-    // Prior head dispose leaves SkinnedMeshes in this.skins; drop orphans.
-    this.skins = this.skins.filter((skin) => {
-      let obj: THREE.Object3D | null = skin;
-      while(obj){
-        if(obj === this){
-          return true;
-        }
-        obj = obj.parent;
-      }
-      return false;
-    });
 
     const rootNode = head.getRootOdysseyNode();
     this.attachedHead = head;
@@ -414,21 +210,10 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
         // console.log('traverse', node);
         if(node == rootNode) return;
 
-        if(node instanceof THREE.SkinnedMesh){
-          // bone_parts / QBone use the head model's GatherBones DFS, not body
-          head.ensureGatherBonesDfs();
-          node.userData.boneNames = head.names;
-          node.userData.nodesByNameIndex = head.nodesByNameIndex;
-          node.userData.dfsNodes = head.dfsNodes;
-          node.userData.dfsIndexByNameIndex = head.dfsIndexByNameIndex;
-          this.skins.push(node);
-          let m_node = node.parent;
-          let n_parent = this.nodes.get(m_node.parent?.name);
-          if(n_parent) remapper.push([m_node as OdysseyObject3D, n_parent]);
-        }else if(node instanceof THREE.Mesh){
-          let m_node = node.parent;
-          let n_parent = this.nodes.get(m_node.parent?.name);
-          if(n_parent) remapper.push([m_node as OdysseyObject3D, n_parent]);
+        if((node as { geometry?: unknown }).geometry){
+          // Head mesh nodes follow the body bone their parent is named after.
+          let n_parent = this.nodes.get(node.parent?.name);
+          if(n_parent) remapper.push([node, n_parent]);
         }else if(node instanceof THREE.Light){
           let n_parent = this.nodes.get(node.parent?.name);
           if(n_parent) remapper.push([node, n_parent]);
@@ -463,15 +248,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
         collectHeadhookAncestorNames(this.headhook),
       );
 
-      //fix skins
       this.buildSkeleton();
-      this.applyShadowCasterMaterials();
-      this.poseInvalidator.reset();
-
-      for(let i = 0; i < head.materials.length; i++){
-        this.materials.push(head.materials[i]);
-      }
-      OdysseyModel3D.invalidateLightingBinds(this);
     }
 
   }
@@ -551,11 +328,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     if(node == null)
       node = this;
 
-    if (node instanceof OdysseyObject3D && node.saberTrail) {
-      node.saberTrail.dispose();
-      node.saberTrail = undefined;
-    }
-
     while(this.childModels.length){
       const childModel3D = this.childModels.shift();
       if(childModel3D){
@@ -571,30 +343,8 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     // console.log('dispose', node)
     for (let i = node.children.length; i > 0; i--) {
       const object = node.children[i-1];
-      if (object instanceof OdysseyObject3D && object.saberTrail) {
-        object.saberTrail.dispose();
-        object.saberTrail = undefined;
-      }
       node.remove(object);
-      if (object.type === 'Mesh' || object.type === 'SkinnedMesh' || object.type === 'Points') {
-        if(object instanceof THREE.Mesh){
-          OdysseyModel3D.unregisterMeshShadow(object);
-          const isSaberTrailMesh = !!object.userData?.saberTrailMesh;
-          if (!isSaberTrailMesh) {
-            if(Array.isArray(object.material)){
-              while(object.material.length){
-                let material = object.material.splice(0, 1)[0];
-                this.disposeMaterial(material);
-                material.dispose();
-              }
-            }else if(object.material){
-              this.disposeMaterial(object.material);
-              object.material.dispose();
-            }
-          }
-          object.geometry.dispose();
-        }
-      }else if(object.type === 'OdysseyLight'){
+      if(object.type === 'OdysseyLight'){
         if(!!this.context && !!this.context.lightManager){
           this.context.lightManager.removeLight(node as OdysseyLight3D);
         }
@@ -621,15 +371,10 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
     if(node instanceof OdysseyModel3D){
       this.editorSync.unsubscribe();
-      this.meshes = [];
-      this.danglyMeshes = [];
-      this.saberMeshes = [];
       this.odysseyAnimations = [];
       this.emitters = [];
       this.lights = [];
       this.aabb = {} as any;
-      this.materials = [];
-      this.skins = [];
 
       this.puppeteer = undefined; 
       this.names = [];
@@ -653,8 +398,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
         this.parent.remove(this);
       }
       //console.log(node);
-
-      this.disposeForceShieldGeometry();
 
       super.dispose();
     }
@@ -693,25 +436,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     this.editorSync.rebuildFromSourceModel();
   }
 
-  disposeMaterial(material: THREE.Material){
-    if(material instanceof THREE.ShaderMaterial){
-      if(material.uniforms.map && material.uniforms.map.value)
-        material.uniforms.map.value.dispose();
-
-      if(material.uniforms.envMap && material.uniforms.envMap.value)
-        material.uniforms.envMap.value.dispose();
-
-      if(material.uniforms.alphaMap && material.uniforms.alphaMap.value)
-        material.uniforms.alphaMap.value.dispose();
-
-      if(material.uniforms.lightMap && material.uniforms.lightMap.value)
-        material.uniforms.lightMap.value.dispose();
-
-      if(material.uniforms.bumpMap && material.uniforms.bumpMap.value)
-        material.uniforms.bumpMap.value.dispose();
-    }
-  }
-
   update(delta: number = 0){
 
     // if((GameState.debug as any).disableAnimation) return;
@@ -723,35 +447,8 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     }
 
     this.animationManager.update(delta);
-    // Instance matrices follow pose — skip when animateFrame gated this model off.
-    if(this.animateFrame){
-      updateAnimDummyInstances(this);
-    }
-
-    const dt =
-      delta > 0 ? delta : (this.context?.deltaTime ?? 0);
 
     if(this.animateFrame){
-      // Odyssey vertex shaders use `time` in sin for dangly, animated effects, etc. — must accumulate (seconds), not reset to delta each frame.
-      for(let i = 0; i < this.materials.length; i++){
-        let material = this.materials[i];
-        if(material instanceof THREE.ShaderMaterial){
-          if(material.type == 'ShaderMaterial'){
-            material.uniforms.time.value += dt;
-            // ProceduralAnimateHierarchy — once per rendered frame, no deltaT:
-            // base += (uvDirectionX, uvDirectionY); jitter phase driven by uvJitterSpeed
-            if(material.defines?.ANIMATED_UV != null && material.uniforms.animatedUVState && material.uniforms.animatedUV){
-              const state = material.uniforms.animatedUVState.value;
-              const uv = material.uniforms.animatedUV.value;
-              state.x += uv.x;
-              state.y += uv.y;
-              state.z += uv.w;
-              material.uniformsNeedUpdate = true;
-            }
-          }
-        }
-      }
-
       //Update emitters
       for(let i = 0; i < this.emitters.length; i++){
         this.emitters[i].tick(delta);
@@ -766,16 +463,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     }
 
     if(this.animateFrame){
-      const windManager = this.context?.getWindManager?.();
-      updateModelDanglyWind(this, windManager, dt);
-      for (let i = 0, len = this.saberMeshes.length; i < len; i++) {
-        const mesh = this.saberMeshes[i];
-        if (!mesh) continue;
-        // Resolve parent bone matrices after animation; trails must not call this themselves.
-        mesh.updateWorldMatrix(true, false);
-        const node = mesh.parent as OdysseyObject3D | null;
-        node?.saberTrail?.update(dt, mesh.matrixWorld);
-      }
       // Scene matrixWorldAutoUpdate is off — queue a dirty flush for posed leaves.
       markWorldMatrixDirty(this);
     }
@@ -1011,54 +698,8 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     this.ensureNodesById();
     this.updateMatrixWorld(true);
 
-    for(let i = 0; i < this.skins.length; i++){
-      const skinNode = this.skins[i];
-      if(typeof skinNode.userData.boneNames === 'undefined'){
-        skinNode.userData.boneNames = this.names;
-      }
-      if(typeof skinNode.userData.nodesByNameIndex === 'undefined'){
-        skinNode.userData.nodesByNameIndex = this.nodesByNameIndex;
-      }
-      if(typeof skinNode.userData.dfsNodes === 'undefined'){
-        skinNode.userData.dfsNodes = this.dfsNodes;
-      }
-      if(typeof skinNode.userData.dfsIndexByNameIndex === 'undefined'){
-        skinNode.userData.dfsIndexByNameIndex = this.dfsIndexByNameIndex;
-      }
-      const odysseyModelNode = skinNode.userData.odysseyModelNode as OdysseyModelNodeSkin | undefined;
-      if(typeof odysseyModelNode?.bone_parts !== 'undefined'){
-        const slotCount = odysseyModelNode.bone_parts.length;
-        const bones: (THREE.Object3D | undefined)[] = new Array(slotCount);
-        const inverses: Matrix4[] = new Array(slotCount);
-        const dfsNodes: OdysseyObject3D[] = skinNode.userData.dfsNodes;
-        const inverseMats = odysseyModelNode.bone_inverse_matrix;
-
-        for(let j = 0; j < slotCount; j++){
-          const dfsIndex = odysseyModelNode.bone_parts[j];
-          const { bone, inverse } = resolveSkinBoneSlot(
-            dfsIndex,
-            dfsNodes,
-            inverseMats,
-            dfsNodes.length,
-            j,
-          );
-          bones[j] = bone;
-          inverses[j] = inverse;
-        }
-
-        const skeleton = new THREE.Skeleton(bones as any[], inverses);
-        // Identity bindMatrix skips calculateInverses so MDL inverses are kept.
-        skinNode.bindMode = 'detached';
-        skinNode.bind(skeleton, ODYSSEY_IDENTITY_BIND_MATRIX);
-        installOdysseySkeletonUpdate(skeleton, skinNode);
-        skinNode.skeleton.update();
-        skinNode.updateMatrixWorld();
-      }
-    }
-
     this.bonesInitialized = true;
     this.animationManager.currentAnimation = this.oldAnim;
-    this.applyShadowCasterMaterials();
   }
 
   pose(node: OdysseyModel3D|THREE.Object3D = undefined){
@@ -1096,9 +737,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     }
   }
 
-  onNodesPosed(nodes: readonly IAnimatedNode[] | null): void {
-    this.poseInvalidator.invalidate(nodes);
-  }
+  onNodesPosed(_nodes: readonly IAnimatedNode[] | null): void {}
 
   playEvent(event: string, index: number = 0){
     //console.log(event)
@@ -1268,96 +907,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     this.matrixAutoUpdate = true;
   }
 
-  /**
-   * EnableBumpedOutShell — clone skinned meshes onto the
-   * same parents/skeleton so the shell inherits creature transform + bone animation.
-   */
-  generateForceShieldGeometry( shieldTexName = '' ){
-    //Start by making sure there are not any lingering forceShieldGeometries
-    this.disposeForceShieldGeometry();
-
-    for(let i = 0, len = this.skins.length; i < len; i++){
-      const originalSkinMesh = this.skins[i];
-      if(!(originalSkinMesh instanceof THREE.SkinnedMesh))
-        continue;
-      if(!originalSkinMesh.parent || !originalSkinMesh.skeleton || !originalSkinMesh.geometry)
-        continue;
-
-      // Do not use SkinnedMesh.clone — recursive copy walks Odyssey node children and
-      // can hit undefined refs in Material/Object3D.toJSON. Share geometry + skeleton only.
-      const skinMaterial = new THREE.ShaderMaterial({
-        fragmentShader: THREE.ShaderLib.odyssey.fragmentShader,
-        vertexShader: THREE.ShaderLib.odyssey.vertexShader,
-        uniforms: THREE.UniformsUtils.clone(THREE.ShaderLib.odyssey.uniforms),
-        side: THREE.FrontSide,
-        lights: false,
-        fog: true,
-        skinning: true
-      } as THREE.ShaderMaterialParameters);
-      skinMaterial.defines.FORCE_SHIELD = '';
-      skinMaterial.defines.IGNORE_LIGHTING = '';
-      skinMaterial.defines.AURORA = '';
-      skinMaterial.defines.USE_UV = '';
-      // USE_MAP is set by TextureLoader.assignMaterialTexture once the shield map binds.
-      skinMaterial.defines.USE_SKINNING = '';
-      skinMaterial.defines.MAX_ODYSSEY_LIGHTS = '8';
-      skinMaterial.uniforms.diffuse.value.setRGB(1, 1, 1);
-      // Additive shell — stay in transparent list so body opaques draw first
-      // (same pattern as SABER / beaming; TXI re-affirms via FORCE_SHIELD).
-      skinMaterial.transparent = true;
-      skinMaterial.blending = THREE.AdditiveBlending;
-      skinMaterial.depthWrite = false;
-
-      if(typeof shieldTexName == 'string' && shieldTexName.length){
-        skinMaterial.userData.shield = shieldTexName;
-        TextureLoader.enQueue(shieldTexName, skinMaterial, TextureType.TEXTURE);
-      }
-
-      const skinMesh = new THREE.SkinnedMesh(originalSkinMesh.geometry, skinMaterial);
-      skinMesh.bindMode = originalSkinMesh.bindMode;
-      skinMesh.bindMatrix.copy(originalSkinMesh.bindMatrix);
-      skinMesh.bindMatrixInverse.copy(originalSkinMesh.bindMatrixInverse);
-      skinMesh.skeleton = originalSkinMesh.skeleton;
-      skinMesh.position.copy(originalSkinMesh.position);
-      skinMesh.quaternion.copy(originalSkinMesh.quaternion);
-      skinMesh.scale.copy(originalSkinMesh.scale);
-      skinMesh.matrixAutoUpdate = true;
-      skinMesh.frustumCulled = originalSkinMesh.frustumCulled;
-      skinMesh.userData.isForceShield = true;
-      skinMesh.castShadow = false;
-      skinMesh.receiveShadow = false;
-      skinMesh.name = (originalSkinMesh.name || 'skin') + '_forceshield';
-      // Share boneMatrices; register so pose changes refresh this shell's sphere too.
-      registerOdysseySkinBounds(originalSkinMesh.skeleton, skinMesh);
-
-      originalSkinMesh.matrixAutoUpdate = true;
-      originalSkinMesh.parent.add(skinMesh);
-      this.forceShieldGeometry.push(skinMesh);
-    }
-  };
-
-  /** DisableBumpedOutShell */
-  disposeForceShieldGeometry(){
-    while(this.forceShieldGeometry.length){
-      let object = this.forceShieldGeometry.splice(0, 1)[0];
-      object.removeFromParent();
-      if(object.isSkinnedMesh && object.skeleton){
-        unregisterOdysseySkinBounds(object.skeleton, object);
-      }
-
-      if(Array.isArray(object.material)){
-        while(object.material.length){
-          let material = object.material.splice(0, 1)[0];
-          this.disposeMaterial(material);
-          material.dispose();
-        }
-      }else if(object.material){
-        this.disposeMaterial(object.material);
-        object.material.dispose();
-      }
-      // Geometry is shared with the creature skin — never dispose it here.
-    }
-  };
 
   traverseIgnore( ignoreName: string = '', callback?: Function ){
 
@@ -1385,25 +934,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     return createOdysseyModel3DFromMDL(model, _options);
   }
 
-  static collectMergeExcludeAnimatedNodeNames(
-    animations: OdysseyModelAnimation[] | undefined,
-  ): Set<string> {
-    return collectMergeExcludeAnimatedNodeNames(animations);
-  }
-
-  static expandMergeExcludeWithDescendants(
-    seed: Set<string>,
-    root: OdysseyModelNode | undefined,
-  ): Set<string> {
-    return expandMergeExcludeWithDescendants(seed, root);
-  }
-
-  static collectMaterialUniqueAnimatedNodeNames(
-    animations: OdysseyModelAnimation[] | undefined,
-  ): Set<string> {
-    return collectMaterialUniqueAnimNodeNames(animations);
-  }
-
   /** Delegates to {@link parseOdysseyNode}; retained as `OdysseyModel3D.NodeParser` for existing call sites. */
   static NodeParser(
     odysseyModel: OdysseyModel3D,
@@ -1423,25 +953,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     return buildOdysseyNodeMesh(odysseyModel, parentNode, odysseyNode, options);
   }
 
-  static NodeMaterialCacheId(
-    odysseyNode: OdysseyModelNodeMesh,
-    options?: IOdysseyModelLoaderOptions,
-    odysseyModel?: OdysseyModel3D,
-  ): string {
-    return OdysseyMaterialBuilder.nodeMaterialCacheId(odysseyNode, options, odysseyModel);
-  }
-
-  static NodeMaterialCacheShareable(
-    odysseyNode: OdysseyModelNodeMesh,
-    options?: IOdysseyModelLoaderOptions,
-    uniqueMaterialNodeNames?: Set<string>,
-  ): boolean {
-    return OdysseyMaterialBuilder.nodeMaterialCacheShareable(odysseyNode, options, uniqueMaterialNodeNames);
-  }
-
-  static NodeMaterialBuilder(odysseyModel: OdysseyModel3D, parentNode: THREE.Object3D, odysseyNode: OdysseyModelNodeMesh, options: IOdysseyModelLoaderOptions){
-    return OdysseyMaterialBuilder.buildNodeMaterial(odysseyModel, parentNode, odysseyNode, options);
-  }
 
   static NodeLightBuilder(odysseyModel: OdysseyModel3D, parentNode: THREE.Object3D, odysseyNode: OdysseyModelNodeLight, options: IOdysseyModelLoaderOptions): OdysseyLight3D {
 
@@ -1527,30 +1038,8 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     parentNode.flareSizes = flare.sizes.slice();
     parentNode.flarePositions = flare.positions.slice();
     parentNode.flareColorShifts = flare.colorShifts.map((c) => new Color(c.r, c.g, c.b));
-    parentNode.flareTextures = new Array(flare.textures.length).fill(null);
     parentNode.flareOcclusionFade = 0;
-
-    for(let i = 0, len = flare.textures.length; i < len; i++){
-      const index = i;
-      const resref = flare.textures[i];
-      if(!resref){
-        continue;
-      }
-      TextureLoader.enQueue(resref, null, TextureType.TEXTURE, (texture: OdysseyTexture) => {
-        parentNode.flareTextures[index] = texture;
-      });
-    }
   }
 
-  static registerMeshShadow(mesh: THREE.Mesh | THREE.SkinnedMesh, options?: IOdysseyModelLoaderOptions){
-    if(options?.shadowsEnabled === false){ return; }
-    if(!mesh?.receiveShadow){ return; }
-    enableOdysseyMaterialShadowReceive(mesh.material);
-  }
-
-  static unregisterMeshShadow(mesh: THREE.Mesh | THREE.SkinnedMesh){
-    mesh.customDepthMaterial = undefined;
-    mesh.customDistanceMaterial = undefined;
-  }
 
 };

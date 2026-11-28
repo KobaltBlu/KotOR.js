@@ -4,11 +4,9 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { WindManager } from "@engine/managers/WindManager";
 import { DirtyTextureManager } from "@engine/managers/DirtyTextureManager";
 import { TextureAnimationManager } from "@engine/managers/TextureAnimationManager";
-import { PlaceableLightmapBaker } from "@engine/managers/PlaceableLightmapBaker";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
 import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
-import { OdysseyLightingBinder } from "@engine/render/three/odyssey/OdysseyLightingBinder";
 import { AreaMap } from "@engine/module/area/AreaMap";
 import { AreaWeather } from "@engine/module/area/AreaWeather";
 import { Box3, Frustum, Matrix4, Vector3 } from "@math";
@@ -278,11 +276,6 @@ export class Area extends GameObject {
   gameObjectsDirty: boolean = true;
   miniGame: MiniGame;
   walkmesh_rooms: AreaRoom[] = [];
-  /** Reused list for updateRoomAnimatedLights (creatures/placeables/doors/…). */
-  private _lightingDynamicsScratch: Array<{ model?: unknown; position?: Vector3 }> = [];
-  /** Accrue delta; bindArea runs at ~30Hz. Seeded so the first call binds immediately. */
-  private _lightingBindAccum = 1 / 30;
-  private static readonly LIGHTING_BIND_INTERVAL = 1 / 30;
   private _walkCandidateFaceScratch: OdysseyFace3[] = [];
   private _walkCandidateEdgeScratch: WalkmeshEdge[] = [];
 
@@ -1065,7 +1058,7 @@ export class Area extends GameObject {
   /**
    * Apply sun/moon directional ambient + diffuse (+ fog/clear).
    * Scene light-model ambient stays ARE DynAmbientColor (see applyDynAmbient).
-   * sunAmbient → directional ambient channel; diffuse → OdysseyLightingBinder sunColor.
+   * sunAmbient → directional ambient channel; diffuse → sun color.
    * Colors are applied directly — no invented intensity curves (UpdateDayNightCycle).
    * shadowAlpha / beamingProjectionAlpha remain on GameState for stencil shadows / beaming meshes.
    */
@@ -1096,7 +1089,6 @@ export class Area extends GameObject {
     const sab = ((sunAmbientColor >> 16) & 0xFF) / 255;
     GameState.sunAmbientColor.setRGB(sar, sag, sab);
     this.renderSettings.lighting.sunAmbient.setRGB(sar, sag, sab);
-    OdysseyLightingBinder.setAreaSunAmbient(GameState.sunAmbientColor);
 
     const dr = (diffuseColor & 0xFF) / 255;
     const dg = ((diffuseColor >> 8) & 0xFF) / 255;
@@ -1104,14 +1096,10 @@ export class Area extends GameObject {
     GameState.sunColor.setRGB(dr, dg, db);
     this.renderSettings.lighting.sunColor.setRGB(dr, dg, db);
     this.renderSettings.lighting.sunDirection.set(GameState.sunDirection.x, GameState.sunDirection.y, GameState.sunDirection.z);
-    OdysseyLightingBinder.setAreaSun(GameState.sunColor);
-    OdysseyLightingBinder.setAreaSunDirection(GameState.sunDirection.x, GameState.sunDirection.y, GameState.sunDirection.z);
     if(GameState.sunLight){
       GameState.sunLight.color.copy(GameState.sunColor);
       GameState.sunLight.intensity = 1;
     }
-    // Sun/ambient are baked into placeable lightmaps — rebake when they change.
-    // PlaceableLightmapBaker.invalidateArea(this);
 
     this.renderSettings.fog.set(fogOn, fogColor, fogNear, fogFar);
     this.renderSettings.clearColor.setHex(fogColor);
@@ -1125,26 +1113,6 @@ export class Area extends GameObject {
     Area.presentation?.applyRenderSettings(this);
   }
 
-  /** Models that may carry beaming materials (rooms, creatures, placeables, doors, party). */
-  *collectBeamingModels(): Generator<unknown> {
-    for(let i = 0, il = this.rooms.length; i < il; i++){
-      if(this.rooms[i]?.model) yield this.rooms[i].model;
-    }
-    const objectLists = [
-      this.creatures,
-      this.placeables,
-      this.doors,
-      GameState.PartyManager?.party,
-    ];
-    for(let oi = 0; oi < objectLists.length; oi++){
-      const list = objectLists[oi];
-      if(!list?.length){ continue; }
-      for(let gi = 0; gi < list.length; gi++){
-        if(list[gi]?.model) yield list[gi].model;
-      }
-    }
-  }
-
   /**
    * LoadArea → SetAmbient(DynAmbientColor).
    * This is the light-model ambient for dynamic objects — not sun/moon ambient.
@@ -1156,7 +1124,6 @@ export class Area extends GameObject {
     const ab = ((c >> 16) & 0xFF) / 255;
     GameState.ambientColor.setRGB(ar, ag, ab);
     this.renderSettings.lighting.ambient.setRGB(ar, ag, ab);
-    OdysseyLightingBinder.setAreaAmbient(GameState.ambientColor);
     if(GameState.globalLight){
       GameState.globalLight.color.copy(GameState.ambientColor);
       GameState.globalLight.intensity = 1;
@@ -1255,75 +1222,6 @@ export class Area extends GameObject {
     if (GameState.windManager) {
       GameState.windManager.applyWindLevel(effectiveWind);
     }
-  }
-
-  /**
-   * Push wind grid uniforms to grass and dangly materials that are not yet bound.
-   */
-  updateRoomWindUniforms(): void {
-    const wm = GameState.windManager;
-    if (!wm) return;
-
-    const rooms = this.rooms;
-    for (let i = 0, il = rooms.length; i < il; i++) {
-      const room = rooms[i];
-      if (!room.isVisible() || !room.model) continue;
-      if (!(room.model instanceof OdysseyModel3D)) continue;
-      WindManager.bindModelWindUniforms(room.model, wm.windCacheID);
-    }
-
-    const bindCreatureModel = (obj: { model?: unknown }) => {
-      if (obj?.model instanceof OdysseyModel3D) {
-        WindManager.bindModelWindUniforms(obj.model, wm.windCacheID);
-      }
-    };
-    for (let i = 0; i < this.creatures.length; i++) bindCreatureModel(this.creatures[i]);
-    for (let i = 0; i < this.placeables.length; i++) bindCreatureModel(this.placeables[i]);
-    for (let i = 0; i < this.doors.length; i++) bindCreatureModel(this.doors[i]);
-    for (let i = 0; i < this.items.length; i++) bindCreatureModel(this.items[i]);
-  }
-
-  /**
-   * Push packed Odyssey light + area ambient/sun uniforms to room and dynamic materials.
-   * Lightmap baker runs every frame; material bindArea is throttled to ~30Hz.
-   */
-  updateRoomAnimatedLights(delta: number = 0){
-    PlaceableLightmapBaker.tickIdle(delta, GameState.lightManager);
-    PlaceableLightmapBaker.flushDirty(GameState.lightManager);
-
-    this._lightingBindAccum += delta > 0 ? delta : 0;
-    if(this._lightingBindAccum < Area.LIGHTING_BIND_INTERVAL){
-      return;
-    }
-    this._lightingBindAccum -= Area.LIGHTING_BIND_INTERVAL;
-    // After a hitch, do not catch up with a bind storm.
-    if(this._lightingBindAccum > Area.LIGHTING_BIND_INTERVAL){
-      this._lightingBindAccum = 0;
-    }
-
-    const lm = GameState.lightManager;
-    const camera = GameState.currentCamera;
-    // RenderOnlyGobs walks Scene.objects — creatures, placeables, doors, items,
-    // party members, and other model-bearing gobs that receive nearest light selection.
-    const dynamics = this._lightingDynamicsScratch;
-    dynamics.length = 0;
-    for(let i = 0; i < this.creatures.length; i++) dynamics.push(this.creatures[i]);
-    for(let i = 0; i < this.placeables.length; i++) dynamics.push(this.placeables[i]);
-    for(let i = 0; i < this.doors.length; i++) dynamics.push(this.doors[i]);
-    for(let i = 0; i < this.items.length; i++) dynamics.push(this.items[i]);
-    for(let i = 0; i < this.areaOfEffects.length; i++) dynamics.push(this.areaOfEffects[i]);
-    const party = GameState.PartyManager?.party;
-    if(party){
-      for(let i = 0; i < party.length; i++) dynamics.push(party[i]);
-    }
-    if(GameState.player){
-      dynamics.push(GameState.player);
-    }
-    // MG followers use container as `.model` (no materials) — bind child OdysseyModel3Ds.
-    if(this.miniGame){
-      this.miniGame.collectLightingModels(dynamics);
-    }
-    OdysseyLightingBinder.bindArea(lm, this.rooms, dynamics, camera);
   }
 
   updateMusic(delta: number = 0){

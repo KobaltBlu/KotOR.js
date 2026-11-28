@@ -298,8 +298,6 @@ export class GameLoop {
     GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateShadowSystems(delta, GameState.PartyManager.getCurrentPlayer()?.position ?? GameState.currentCameraPosition);
     GameLoop.updateEnvironmentSim(delta, GameState.State == EngineState.PAUSED || modalPauses);
-    GameState.module.area.updateRoomAnimatedLights(delta);
-    GameState.module.area.updateRoomWindUniforms();
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
     AutoPauseManager.syncPauseOverlay({ requireInGameOverlay: true });
@@ -326,8 +324,6 @@ export class GameLoop {
     GameState.lightManager.update(delta, GameState.currentCamera);
     GameLoop.updateShadowSystems(delta, GameState.currentCamera?.position ?? GameState.currentCameraPosition);
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
-    GameState.module.area.updateRoomAnimatedLights(delta);
-    GameState.module.area.updateRoomWindUniforms();
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
     AutoPauseManager.syncPauseOverlay({ requireInGameOverlay: true });
@@ -350,8 +346,6 @@ export class GameLoop {
     GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateShadowSystems(delta, GameState.PartyManager.getCurrentPlayer()?.position ?? GameState.currentCameraPosition);
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
-    GameState.module.area.updateRoomAnimatedLights(delta);
-    GameState.module.area.updateRoomWindUniforms();
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
     AutoPauseManager.syncPauseOverlay({ requireInGameOverlay: false });
@@ -389,10 +383,6 @@ export class GameLoop {
     GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateShadowSystems(delta, GameState.PartyManager.getCurrentPlayer()?.position ?? GameState.currentCameraPosition);
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
-    if(GameState.module?.area){
-      GameState.module.area.updateRoomAnimatedLights(delta);
-      GameState.module.area.updateRoomWindUniforms();
-    }
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
   }
 

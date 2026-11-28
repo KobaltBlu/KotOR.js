@@ -379,16 +379,14 @@ export class AreaRoom {
   }
 
   /**
-   * True when the room MDL has anim loops, emitters, dangly, anim-dummy
-   * batches, or a script-started animation (PlayRoomAnimation) running.
+   * True when the room MDL has anim loops, emitters, or a script-started
+   * animation (PlayRoomAnimation) running.
    */
   static roomModelNeedsAnimation(model: OdysseyModel3D): boolean {
     return (
       (model.animationManager?.runs?.length ?? 0) > 0 ||
       (model.animLoops?.length ?? 0) > 0 ||
-      (model.emitters?.length ?? 0) > 0 ||
-      (model.danglyMeshes?.length ?? 0) > 0 ||
-      (model.animDummyInstanceBatches?.length ?? 0) > 0
+      (model.emitters?.length ?? 0) > 0
     );
   }
 
@@ -523,12 +521,6 @@ export class AreaRoom {
 
     // Nested OdysseyModel3D roots stay frozen; room container stays put after load.
     this.model.disableMatrixUpdate();
-    if(this.model.mergedMesh){
-      this.model.mergedMesh.matrixAutoUpdate = false;
-    }
-    if(this.model.mergedDanglyMesh){
-      this.model.mergedDanglyMesh.matrixAutoUpdate = false;
-    }
     freezeWorldContainer(this.container);
 
     try{

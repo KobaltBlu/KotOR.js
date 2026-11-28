@@ -1472,12 +1472,6 @@ export class GameObject {
   setCutsceneMode(state: boolean = false){
     console.log('setCutsceneMode', this.getTag(), state);
     this.cutsceneMode = state;
-    if(this.model && this.model.skins){
-      for(let i = 0, len = this.model.skins.length; i < len; i++){
-        // Cutscenes disable cull (camera cuts / close-ups); gameplay keeps it on.
-        this.model.skins[i].frustumCulled = !state;
-      }
-    }
   }
 
   /**

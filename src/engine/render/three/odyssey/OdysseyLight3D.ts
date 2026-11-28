@@ -48,8 +48,6 @@ export class OdysseyLight3D extends OdysseyObject3D {
   flareSizes: number[] = [];
   flarePositions: number[] = [];
   flareColorShifts: Color[] = [];
-  /** Loaded flare textures (parallel to flareTextures resrefs / sizes). */
-  flareTextures: (THREE.Texture | null)[] = [];
   /**
    * light node+0x88 occlusion fade 0–1 (lens flare render hit-check).
    * Independent of light fade pass fadeFactor.

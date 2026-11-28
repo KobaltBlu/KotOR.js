@@ -2,8 +2,8 @@
  * @jest-environment node
  *
  * Areas describe fog / clear color / beaming alpha in AreaRenderSettings; the
- * three presentation turns that into scene fog and
- * beaming material alpha. Logic never builds a THREE.Fog itself.
+ * three presentation turns that into scene fog. Logic never builds a
+ * THREE.Fog itself.
  */
 import { describe, expect, it, jest } from "@jest/globals";
 import * as THREE from "three";
@@ -14,21 +14,15 @@ const mockGameState: any = {
 jest.mock("@engine/runtime/GameState", () => ({ GameState: mockGameState }));
 jest.mock("@engine/runtime/GameLoop", () => ({ GameLoop: { updateViewportFrustum: jest.fn() } }));
 jest.mock("@engine/render/FollowerCamera", () => ({ FollowerCamera: { update: jest.fn() } }));
-jest.mock("@engine/render/three/odyssey/OdysseyModel3D", () => {
-  class OdysseyModel3D { materials: any[] = []; }
-  return { OdysseyModel3D };
-});
 
 import { AreaRenderSettings } from "@engine/module/area/AreaRenderSettings";
 import { ThreeAreaPresentation } from "@engine/render/three/AreaPresentation";
-import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { GameLoop } from "@engine/runtime/GameLoop";
 
-function fakeArea(models: unknown[] = []){
+function fakeArea(){
   return {
     renderSettings: new AreaRenderSettings(),
-    *collectBeamingModels(){ yield* models; },
   } as any;
 }
 
@@ -67,22 +61,6 @@ describe("ThreeAreaPresentation", () => {
     expect(mockGameState.scene.fog).toBeNull();
   });
 
-  it("sets beaming alpha on beaming materials only", () => {
-    const model = new (OdysseyModel3D as any)();
-    const beaming = new THREE.ShaderMaterial({ uniforms: { opacity: { value: 1 } } });
-    beaming.userData.beaming = true;
-    const plain = new THREE.MeshBasicMaterial();
-    model.materials = [beaming, plain];
-    const area = fakeArea([model]);
-    area.renderSettings.beamingAlpha = 0;
-
-    new ThreeAreaPresentation().applyRenderSettings(area);
-
-    expect(beaming.uniforms.opacity.value).toBe(0);
-    expect(beaming.visible).toBe(false);
-    expect(plain.opacity).toBe(1);
-    expect(plain.visible).toBe(true);
-  });
 
   it("beginFrame moves the camera and rebuilds the frustum", () => {
     const area = fakeArea();

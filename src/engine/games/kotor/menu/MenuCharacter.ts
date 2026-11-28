@@ -386,7 +386,6 @@ export class MenuCharacter extends GameMenu {
       this.char = model;
       const portraitAttachRoot = this._3dViewModel?.getRootOdysseyNode?.() || this._3dViewModel;
       portraitAttachRoot?.add(this.char);
-      this._3dView.bindModelLights(model);
       void TextureLoader.LoadQueue().then(() => {
         if(gen !== this.portraitGen || !this.char) return;
         this.char.playAnimation(this.getPortraitIdleAnim(goodEvil), true);

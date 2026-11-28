@@ -431,11 +431,6 @@ export class CreatureAnimationService {
       if(this.host.lipObject instanceof LIPObject){
         LipSyncPlayer.update(this.host.lipObject, delta, this.host.model);
       }
-      if(this.host.cutsceneMode && this.host.model){
-        for(let i = 0, len = this.host.model.skins.length; i < len; i++){
-          this.host.model.skins[i].frustumCulled = false;
-        }
-      }
     }
 
     this.host.updateHeadTracking(delta);

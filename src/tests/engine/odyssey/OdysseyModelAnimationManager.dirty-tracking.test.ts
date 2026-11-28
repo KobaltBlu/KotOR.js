@@ -10,7 +10,6 @@ import { AuroraAnimationFlag } from '@core/enums/animation/AuroraAnimationFlag';
 import type { OdysseyModelAnimation } from '@engine/odyssey/OdysseyModelAnimation';
 import { classifyControllerKind, BoundControllerKind } from '@engine/odyssey/BoundControllerKind';
 import { bindAnimation } from '@engine/odyssey/BoundAnimation';
-import { buildAnimationTransformBinding } from '@engine/render/three/odyssey/AnimationTransformBinding';
 
 function makePosController(x: number, y: number, z: number){
   return {
@@ -201,23 +200,6 @@ describe('OdysseyModelAnimationManager dirty tracking', () => {
     const a = new Quaternion(0, 0, 0, 1);
     const b = new Quaternion(0, 0, 0, -1);
     expect((manager as any).quaternionsEqual(a, b)).toBe(true);
-  });
-});
-
-describe('AnimationTransformBinding', () => {
-  test('maps bones to owning skeletons', () => {
-    const bone = new THREE.Bone();
-    bone.name = 'b0';
-    const skeleton = new THREE.Skeleton([bone], [new Matrix4()]);
-    const skin = new THREE.SkinnedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
-    skin.skeleton = skeleton;
-    const model: any = {
-      skins: [skin],
-      uuid: 'model',
-    };
-    bone.parent = model;
-    const binding = buildAnimationTransformBinding(model);
-    expect(binding?.nodeSkeletons.get(bone.uuid)?.length).toBe(1);
   });
 });
 
