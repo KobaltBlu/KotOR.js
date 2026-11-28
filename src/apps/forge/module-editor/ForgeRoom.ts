@@ -1,4 +1,5 @@
-import { asThree, asNode } from "@apps/forge/helpers/sceneBridge";
+import { asThree } from "@apps/forge/helpers/sceneBridge";
+import { Matrix4 } from "@math";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { shouldBuildFromMdl } from "@apps/forge/helpers/keyModelLoad";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -17,6 +18,13 @@ export class ForgeRoom extends ForgeGameObject {
   linkedRoomData: KotOR.IVISRoom[] = [];
   linkedRoomNames: string[] = [];
   linkedRooms: Map<string, ForgeRoom> = new Map<string, ForgeRoom>();
+
+  /** Whether the Layers → Walkmesh toggle wants this room's .wok drawn. */
+  private walkmeshShown = false;
+  private readonly walkmeshMatrix = new Matrix4();
+  private static readonly walkmeshLift = new Matrix4().makeTranslation(0, 0, 0.001);
+  private static nextWalkmeshKey = 0;
+  private readonly walkmeshKey = `room:${ForgeRoom.nextWalkmeshKey++}`;
 
   constructor(roomName: string){
     super();
@@ -84,9 +92,7 @@ export class ForgeRoom extends ForgeGameObject {
    * - MDL AABB / makmesh nodes inside the room model
    */
   applyEditorWalkmeshVisibility(visible = this.editorWalkmeshVisible()): void {
-    if (this.walkmesh) {
-      KotOR.WalkmeshRenderAdapter.for(this.walkmesh).material.visible = visible;
-    }
+    this.walkmeshShown = visible;
     if (!this.model) {
       return;
     }
@@ -168,23 +174,43 @@ export class ForgeRoom extends ForgeGameObject {
       if(this.model){
         this.model.wok = this.walkmesh;
       }
-      const mesh = KotOR.WalkmeshRenderAdapter.for(this.walkmesh).mesh;
-      if(mesh){
-        mesh.position.z += 0.001;
-        // Prefer parenting under the room model so it follows room transforms.
-        if(this.model){
-          this.model.add(asNode(mesh));
-        }else{
-          this.container.add(mesh);
-        }
-        KotOR.WalkmeshRenderAdapter.for(this.walkmesh).material.visible = this.editorWalkmeshVisible();
-        mesh.visible = true;
-      }
+      this.walkmeshShown = this.editorWalkmeshVisible();
+      this.registerWalkmeshView();
       return this.walkmesh;
     }catch(e){
       console.error(e);
     }
     return undefined;
+  }
+
+  /**
+   * Draw the .wok in the viewport while the walkmesh layer is on: in the room
+   * model's frame (the container's when there is no model), lifted a hair
+   * off the floor so it doesn't z-fight it.
+   */
+  private registerWalkmeshView(): void {
+    const room = this;
+    const views: Map<string, KotOR.WalkmeshView> | undefined = this.context?.gpuWalkmeshes;
+    if(!views) return;
+    views.set(this.walkmeshKey, {
+      get wok() { return room.walkmesh!; },
+      get matrix() {
+        const frame = (room.model ?? room.container) as unknown as KotOR.Gpu.Node;
+        frame.updateWorldMatrix(true, false);
+        return room.walkmeshMatrix.multiplyMatrices(frame.matrixWorld, ForgeRoom.walkmeshLift);
+      },
+      opacity: 1,
+      get visible() { return !!room.walkmesh && room.walkmeshShown && room.inViewportScene(); },
+    });
+  }
+
+  /** Whether this room's container is still in the viewport's scene (not removed from the area). */
+  private inViewportScene(): boolean {
+    const scene = this.context?.scene;
+    for(let n: { parent?: unknown } | null = this.container as unknown as { parent?: unknown }; n; n = (n.parent as typeof n) ?? null){
+      if(n === scene) return true;
+    }
+    return false;
   }
 
 }

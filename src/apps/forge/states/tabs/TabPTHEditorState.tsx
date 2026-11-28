@@ -744,8 +744,8 @@ export class TabPTHEditorState extends TabState {
               if(wokBuffer && wokBuffer.length > 0){
                 const wok = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(wokBuffer));
                 model.wok = wok;
-                this.ui3DRenderer.unselectable.add(KotOR.WalkmeshRenderAdapter.for(wok).mesh);
                 this.walkmeshes.push(wok);
+                this.registerWalkmeshView(wok, this.walkmeshes.length - 1);
               }
             } catch (wokError) {
               // Walkmesh might not exist for this room - that's okay
@@ -773,6 +773,16 @@ export class TabPTHEditorState extends TabState {
     this.refreshModelViewerLayers();
   }
 
+  /** Draw a layout room's walkmesh (world space) while the walkmesh layer is on. */
+  private registerWalkmeshView(wok: KotOR.OdysseyWalkMesh, index: number): void {
+    const tab = this;
+    this.ui3DRenderer.gpuWalkmeshes.set(`pth:${index}`, {
+      wok,
+      opacity: 1,
+      get visible() { return tab.modelViewerLayerVisibility.walkmeshes; },
+    });
+  }
+
   refreshModelViewerLayers(): void {
     TabModelViewerState.applyModelViewerLayers(undefined, this.modelViewerLayerVisibility, {
       layoutGroup: this.ui3DRenderer.group.rooms,
@@ -781,13 +791,6 @@ export class TabPTHEditorState extends TabState {
 
     for (let i = 0; i < this.layoutModels.length; i++) {
       TabModelViewerState.applyModelViewerLayers(this.layoutModels[i], this.modelViewerLayerVisibility);
-    }
-
-    for (let i = 0; i < this.walkmeshes.length; i++) {
-      const walkmesh = this.walkmeshes[i];
-      if (walkmesh) {
-        KotOR.WalkmeshRenderAdapter.for(walkmesh).mesh.visible = this.modelViewerLayerVisibility.walkmeshes;
-      }
     }
 
     this.ui3DRenderer.render();
@@ -886,12 +889,7 @@ export class TabPTHEditorState extends TabState {
       }
     });
     this.layoutModels = [];
-    this.walkmeshes.forEach((walkmesh) => {
-      if(walkmesh){
-        // Removes the adapter mesh from its parent and frees its GPU resources.
-        KotOR.WalkmeshRenderAdapter.peek(walkmesh)?.dispose();
-      }
-    });
+    for (let i = 0; i < this.walkmeshes.length; i++) this.ui3DRenderer.gpuWalkmeshes.delete(`pth:${i}`);
     this.walkmeshes = [];
   }
 

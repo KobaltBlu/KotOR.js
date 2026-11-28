@@ -860,7 +860,7 @@ export class UI3DRenderer extends EventListenerModel {
       this.selectObject(hit.marker as THREE.Object3D);
       return;
     }
-    const root = (hit.wok ? KotOR.WalkmeshRenderAdapter.for(hit.wok).mesh : hit.source) as unknown as THREE.Object3D | undefined;
+    const root = (hit.wok ? this.walkmeshOwner(hit.wok) : hit.source) as unknown as THREE.Object3D | undefined;
     let object: THREE.Object3D | undefined = root;
     if(root && hit?.node){
       root.traverse((child) => {
@@ -875,6 +875,18 @@ export class UI3DRenderer extends EventListenerModel {
       if(n === this.selectable){ inSelectable = true; break; }
     }
     this.selectObject(inSelectable ? object : undefined);
+  }
+
+  /**
+   * What selecting a walkmesh selects: the selectable model it belongs to
+   * (a room model carries its .wok), else the editor's own view of it.
+   */
+  private walkmeshOwner(wok: KotOR.OdysseyWalkMesh): unknown {
+    let owner: unknown;
+    this.selectable.traverse((node) => {
+      if(!owner && (node as { wok?: unknown }).wok === wok) owner = node;
+    });
+    return owner ?? KotOR.WalkmeshRenderAdapter.for(wok).mesh;
   }
 
   onMouseUp(event: MouseEvent) {
