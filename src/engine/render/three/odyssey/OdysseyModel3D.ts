@@ -229,6 +229,8 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   gunhook3: OdysseyObject3D;
   modelhook: OdysseyObject3D;
   hturn_g: OdysseyObject3D;
+  /** The head grafted under the headhook (its nodes move here; the model stays out of the scene). */
+  attachedHead: OdysseyModel3D | null = null;
   
   bonesInitialized = false;
   Scale: number;
@@ -405,7 +407,7 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     });
 
     const rootNode = head.getRootOdysseyNode();
-    // console.log('attachHead', rootNode);
+    this.attachedHead = head;
     let remapper: [OdysseyObject3D, OdysseyObject3D][] = [];
     if(rootNode){
       rootNode.traverse( (node: OdysseyObject3D) => {

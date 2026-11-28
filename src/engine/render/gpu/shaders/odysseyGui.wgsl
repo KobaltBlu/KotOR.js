@@ -3,7 +3,8 @@
 // hover mode: 0 border only, 1 highlight where it has alpha else border,
 // 2 highlight laid over the border. Mode 3 is map fog: the border map tiled
 // (uv carries the tiling) and averaged with a half-tile offset, its alpha
-// from the mask in the highlight slot at the uv in highlightTint.xy.
+// from the mask in the highlight slot at the uv in highlightTint.xy. Mode 4
+// fades the edges: highlightTint.xy is the 0..1 position across the quad.
 
 struct VsIn {
   @location(0) position: vec2<f32>,
@@ -47,6 +48,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let border = textureSample(borderMap, guiSampler, in.uv) * in.tint;
   let highlight = textureSample(highlightMap, guiSampler, in.uv) * in.highlightTint;
   let mode = in.modeOpacity.x;
+  if (mode > 3.5) {
+    let q = in.highlightTint.xy;
+    let e = smoothstep(vec2<f32>(0.0), vec2<f32>(0.175), q) * smoothstep(vec2<f32>(0.0), vec2<f32>(0.175), vec2<f32>(1.0) - q);
+    return vec4<f32>(border.rgb, border.a * e.x * e.y * in.modeOpacity.y);
+  }
   if (mode > 2.5) {
     let a = textureSampleLevel(borderMap, guiSampler, fract(in.uv), 0.0);
     let b = textureSampleLevel(borderMap, guiSampler, fract(in.uv + vec2<f32>(0.5)), 0.0);

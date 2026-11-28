@@ -264,6 +264,9 @@ export class GpuGuiDrawList {
         // Mask rows run bottom-up; the GPU texture's v runs top-down.
         const maskUv = { r: us[v], g: 1 - vs[v], b: 0 };
         this.vertex(item, xs[v], ys[v], us[v] * tileX, vs[v] * tileY, sprite.color, 1, maskUv, 0, 3, sprite.opacity);
+      } else if (sprite.edgeFade) {
+        const across = { r: us[v], g: vs[v], b: 0 };
+        this.vertex(item, xs[v], ys[v], us[v], flip ? 1 - vs[v] : vs[v], sprite.color, 1, across, 0, 4, sprite.opacity);
       } else {
         this.vertex(item, xs[v], ys[v], us[v], flip ? 1 - vs[v] : vs[v], sprite.color, sprite.opacity, sprite.color, 0, 0, 1);
       }

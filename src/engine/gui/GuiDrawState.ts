@@ -90,6 +90,8 @@ export interface GuiSprite {
   mask?: GuiMask | null;
   tileX?: number;
   tileY?: number;
+  /** Fade the outer edges to transparent (a menu background over the void). */
+  edgeFade?: boolean;
 }
 
 /** Name prefix of {@link GuiMask} textures. */

@@ -3,12 +3,15 @@ import type { Mesh, Node } from "@gpu";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { followClip, type EffectModelSource } from "@engine/render/gpu/GpuEffectVisuals";
 
 /** A node of the game's minigame scene tree: a model (has sourceModel) or a plain holder. */
 export interface MiniGameSceneNode extends Omit<EffectModelSource, 'parent'> {
   parent?: MiniGameSceneNode | null;
   children?: MiniGameSceneNode[];
+  /** A head grafted under the model's headhook. */
+  attachedHead?: { sourceModel?: OdysseyModel } | null;
 }
 
 /** One minigame model to show, and whether it is the player's camera HUD. */
@@ -63,6 +66,8 @@ interface Entry {
   model: GpuOdysseyModel | null;
   overlay: boolean;
   seen: boolean;
+  /** The grafted head this entry was built with (a different one rebuilds it). */
+  head: unknown;
 }
 
 /**
@@ -84,8 +89,13 @@ export class GpuMiniGameVisuals {
     collectMiniGameVisuals(root, hud, skip, visuals);
     for (const visual of visuals) {
       let entry = this.entries.get(visual.source);
+      if (entry && entry.head !== (visual.source.attachedHead ?? null)) {
+        this.release(entry);
+        this.entries.delete(visual.source);
+        entry = undefined;
+      }
       if (!entry) {
-        entry = { model: null, overlay: visual.overlay, seen: true };
+        entry = { model: null, overlay: visual.overlay, seen: true, head: visual.source.attachedHead ?? null };
         this.entries.set(visual.source, entry);
         void this.build(visual.source, entry);
       }
@@ -115,11 +125,17 @@ export class GpuMiniGameVisuals {
   }
 
   private async build(source: MiniGameSceneNode, entry: Entry): Promise<void> {
-    const model = await GpuOdysseyModel.create(source.sourceModel!, this.textures, { particles: this.particles });
+    const headSource = source.attachedHead?.sourceModel;
+    const [model, head] = await Promise.all([
+      GpuOdysseyModel.create(source.sourceModel!, this.textures, { particles: this.particles }),
+      headSource ? GpuOdysseyModel.create(headSource, this.textures, { particles: this.particles }) : undefined,
+    ]);
     if (this.entries.get(source) !== entry) {
       model.disposeEmitters();
+      head?.disposeEmitters();
       return;
     }
+    if (head) model.attachHead(head);
     if (entry.overlay) setOverlay(model, true);
     entry.model = model;
   }

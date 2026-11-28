@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { GuiSprite } from "@engine/gui/GuiDrawState";
 import { GFFObject } from "@core/resource/GFFObject";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -508,6 +509,11 @@ export class GameMenu {
       this.backgroundMaterial.depthTest = false;
       this.backgroundMaterial.depthWrite = false;
       this.backgroundSprite = new THREE.Mesh( geometry, this.backgroundMaterial );
+      // Renderer-neutral: the background art, faded at the edges over the void.
+      this.backgroundSprite.userData.guiSprite = {
+        texture: this.background, color: { r: 1, g: 1, b: 1 }, opacity: 1,
+        minX: -800, maxX: 800, minY: -600, maxY: 600, edgeFade: !!this.voidFill,
+      } satisfies GuiSprite;
       this.backgroundSprite.position.z = -5;
       this.backgroundSprite.renderOrder = this.renderOrderBias - 5;
       commitGuiTransform(this.backgroundSprite);

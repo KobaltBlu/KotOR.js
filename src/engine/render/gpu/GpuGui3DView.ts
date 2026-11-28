@@ -50,7 +50,8 @@ export class GpuGui3DView {
     const env = this.renderer.environment;
     env.clearColor.setRGB(0, 0, 0);
     env.fog.enabled = false;
-    env.ambientColor.setRGB(0.5, 0.5, 0.5);
+    // GUI views are lit by their models' own lights only.
+    env.ambientColor.setRGB(0, 0, 0);
     env.sun.enabled = false;
   }
 
