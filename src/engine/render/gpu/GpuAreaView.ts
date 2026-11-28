@@ -41,7 +41,7 @@ interface CreatureParts {
   hologram: boolean;
 }
 
-interface EquipmentLike { getModelResRef?(): string; baseItem?: { partEnvMap?: boolean } }
+interface EquipmentLike { getModelResRef?(): string; baseItem?: { partEnvMap?: boolean }; poweredDesired?: boolean }
 
 function creatureParts(object: GameObject): CreatureParts | null {
   const creature = object as GameObject & {
@@ -126,6 +126,8 @@ export class GpuAreaView {
   private readonly buildingObjects = new Set<GameObject>();
   /** Creature part list each built model came from; a change rebuilds it. */
   private readonly objectParts = new Map<GameObject, string>();
+  /** Weapon models in a creature's hands with the items they show (lightsaber power state). */
+  private readonly weapons = new Map<GameObject, { model: GpuOdysseyModel; slot: 'RIGHTHAND' | 'LEFTHAND' }[]>();
   /** Overlay clip each model was last told to play. */
   private readonly overlays = new WeakMap<GpuOdysseyModel, string>();
   private frameDelta = 0;
@@ -243,6 +245,7 @@ export class GpuAreaView {
     this.textures.clearUVAnimations();
     this.textures.defaultEnvMap = area?.defaultEnvMap ?? '';
     this.objects.clear();
+    this.weapons.clear();
     this.objectParts.clear();
     this.area = area;
   }
@@ -328,12 +331,14 @@ export class GpuAreaView {
       this.scene.remove(model);
       this.objects.delete(object);
       this.objectParts.delete(object);
+      this.weapons.delete(object);
     }
   }
 
   private async buildObject(object: GameObject): Promise<void> {
     const parts = creatureParts(object);
-    const model = parts ? await this.buildCreature(parts) : await GpuOdysseyModel.create(object.model.sourceModel, this.textures, this.lightingOptions(object));
+    const weapons: { model: GpuOdysseyModel; slot: 'RIGHTHAND' | 'LEFTHAND' }[] = [];
+    const model = parts ? await this.buildCreature(parts, weapons) : await GpuOdysseyModel.create(object.model.sourceModel, this.textures, this.lightingOptions(object));
     if (!model || this.disposed || this.area !== GameState.module?.area) return;
     model.matrixAutoUpdate = false;
     model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
@@ -342,10 +347,11 @@ export class GpuAreaView {
     this.scene.add(model);
     this.objects.set(object, model);
     this.objectParts.set(object, partsKey(parts));
+    this.weapons.set(object, weapons);
   }
 
   /** Body with its texture variation, the head under the headhook, weapons in the hands and the helmet on the head. */
-  private async buildCreature(parts: CreatureParts): Promise<GpuOdysseyModel | null> {
+  private async buildCreature(parts: CreatureParts, weapons: { model: GpuOdysseyModel; slot: 'RIGHTHAND' | 'LEFTHAND' }[] = []): Promise<GpuOdysseyModel | null> {
     const [bodyMdl, headMdl, rhandMdl, lhandMdl, helmMdl] = await Promise.all([
       loadMdl(parts.body), loadMdl(parts.head), loadMdl(parts.rhand), loadMdl(parts.lhand), loadMdl(parts.helm),
     ]);
@@ -361,8 +367,11 @@ export class GpuAreaView {
       helmMdl ? GpuOdysseyModel.create(helmMdl, textures, item(parts.helmEnvMap)) : undefined,
     ]);
     if (head) body.attachHead(head);
-    for (const [hook, weapon] of [['rhand', rhand], ['lhand', lhand]] as const) {
-      if (weapon && body.attachToHook(hook, weapon)) weapon.playAnimation('off', true);
+    for (const [hook, weapon, slot] of [['rhand', rhand, 'RIGHTHAND'], ['lhand', lhand, 'LEFTHAND']] as const) {
+      if (weapon && body.attachToHook(hook, weapon)) {
+        weapon.playAnimation('off', true);
+        weapons.push({ model: weapon, slot });
+      }
     }
     if (helm) body.attachToHook('gogglehook', helm, head ?? body);
     return body;
@@ -442,6 +451,8 @@ export class GpuAreaView {
       model.lip = (object as GameObject & { lipObject?: GpuOdysseyModel['lip'] }).lipObject ?? null;
       const look = object as GameObject & { headTrackingAngle?: number; headTrackingPitch?: number };
       if (typeof look.headTrackingAngle === 'number') model.setHeadLook(look.headTrackingAngle, look.headTrackingPitch ?? 0);
+      const equipment = (object as GameObject & { equipment?: Record<string, EquipmentLike | undefined> }).equipment;
+      for (const weapon of this.weapons.get(object) ?? []) weapon.model.setPowered(!!equipment?.[weapon.slot]?.poweredDesired);
       model.update(this.frameDelta);
     }
   }

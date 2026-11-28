@@ -231,6 +231,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   private headLook: { yaw: number; pitch: number } | null = null;
   /** Models hung on this model's hooks (weapons, helmets); updated with it. */
   readonly attachments: GpuOdysseyModel[] = [];
+  /** PowerItem state (lightsabers): the wanted state and a powerup waiting to settle into 'powered'. */
+  private powered = false;
+  private pendingPowered = false;
   /** Texture cache the model was built with (force shield shells load from it). */
   private textures: GpuTextureCache | null = null;
   private readonly shieldShells: Mesh[] = [];
@@ -267,9 +270,32 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   /** Resolves when every mesh's textures are bound. */
   ready: Promise<void> = Promise.resolve();
 
+  /**
+   * Power a weapon on or off (lightsaber ignition): 'powerup' settling into a
+   * looping 'powered', or 'powerdown' then 'off'.
+   */
+  setPowered(powered: boolean): void {
+    if (powered === this.powered) return;
+    this.powered = powered;
+    const name = (this.getAnimationName() ?? 'off').toLowerCase();
+    if (powered) {
+      if (name === 'powered') return;
+      this.pendingPowered = true;
+      if (name !== 'powerup') this.playAnimation('powerup');
+      return;
+    }
+    this.pendingPowered = false;
+    if (name === 'powered' || name === 'powerup') this.playAnimation('powerdown');
+    else if (name !== 'powerdown') this.playAnimation('off', true);
+  }
+
   /** Advance animation and refresh skin palettes. */
   update(delta: number): void {
     this.posedThisFrame = false;
+    if (this.pendingPowered && (this.getAnimationName() ?? '').toLowerCase() !== 'powerup') {
+      this.pendingPowered = false;
+      if (this.powered) this.playAnimation('powered', true);
+    }
     const hturn = this.headLook ? this.hturn : undefined;
     // Animation must not blend from last frame's looked pose.
     if (hturn) stripHeadTrackingFromHturn(hturn);
@@ -485,7 +511,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     const node = new GpuOdysseyNode(source);
     const type = source.nodeType;
     const isMesh = (type & OdysseyModelNodeType.Mesh) !== 0
-      && (type & (OdysseyModelNodeType.AABB | OdysseyModelNodeType.Saber)) === 0
+      && (type & OdysseyModelNodeType.AABB) === 0
       && (source as OdysseyModelNodeMesh).flagRender;
     if (isMesh) {
       const mesh = (type & OdysseyModelNodeType.Skin)

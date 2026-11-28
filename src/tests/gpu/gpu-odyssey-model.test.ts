@@ -283,3 +283,46 @@ describe("GpuOdysseyModel", () => {
     expect(skinMesh!.skin!.boundingSphere!.radius).toBeGreaterThan(0);
   });
 });
+
+describe("lightsabers", () => {
+  function saberModel() {
+    const blade = node("blade", 1, {
+      nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Saber, flagRender: true,
+      vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1], tvectors: [[0, 0, 1, 0, 0, 1]],
+      indices: [0, 1, 2], textureMap1: "", diffuse: { r: 1, g: 1, b: 1 },
+    });
+    const root = node("w_lsabre", 0, {}, [blade]);
+    return {
+      rootNode: root, names: ["w_lsabre", "blade"], animations: [],
+      geometryHeader: { modelName: "w_lsabre" }, modelHeader: { superModelName: "NULL" },
+    } as unknown as OdysseyModel;
+  }
+
+  it("draws the blade unlit and additive, even on lit weapons", async () => {
+    const saber = await GpuOdysseyModel.create(saberModel(), textures, { lighting: true, castShadow: true });
+    const blade = saber.meshes[0];
+    expect(blade).toBeDefined();
+    expect(blade.material.defines.USE_LIGHTING).toBeUndefined();
+    expect(blade.material.blending).toBe("additive");
+    expect(blade.material.side).toBe("double");
+    expect(blade.material.depthWrite).toBe(false);
+  });
+
+  it("powers up into a looping 'powered' and down into 'off'", async () => {
+    const saber = await GpuOdysseyModel.create(saberModel(), textures);
+    let current = "off";
+    const played: string[] = [];
+    jest.spyOn(saber, "getAnimationName").mockImplementation(() => current);
+    jest.spyOn(saber, "playAnimation").mockImplementation(((name: string): undefined => { played.push(name); current = name; return undefined; }) as never);
+    saber.setPowered(true);
+    expect(played).toEqual(["powerup"]);
+    saber.update(0.016);
+    expect(played).toEqual(["powerup"]);
+    current = "";
+    saber.update(0.016);
+    expect(played).toEqual(["powerup", "powered"]);
+    saber.setPowered(true);
+    saber.setPowered(false);
+    expect(played).toEqual(["powerup", "powered", "powerdown"]);
+  });
+});

@@ -233,7 +233,15 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     material.opacity = alpha;
     if (alpha < 1) material.transparent = true;
   }
-  if (isOdysseyMeshLit(node, options)) material.defines.USE_LIGHTING = true;
+  const saber = (node.nodeType & OdysseyModelNodeType.Saber) === OdysseyModelNodeType.Saber;
+  if (isOdysseyMeshLit(node, options) && !saber) material.defines.USE_LIGHTING = true;
+  if (saber) {
+    // Lightsaber blades: the raw blade texture added to the scene, both sides, unlit.
+    material.blending = 'additive';
+    material.transparent = true;
+    material.depthWrite = false;
+    material.side = 'double';
+  }
   if (options.receiveShadow) material.defines.USE_SHADOWS = true;
   const selfIllum = node.controllers?.get(OdysseyModelControllerType.SelfIllumColor)?.data?.[0];
   if (selfIllum) { material.params[3] = selfIllum.x; material.params[4] = selfIllum.y; material.params[5] = selfIllum.z; }
