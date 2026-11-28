@@ -90,8 +90,33 @@ export interface GuiSprite {
   mask?: GuiMask | null;
   tileX?: number;
   tileY?: number;
-  /** Fade the outer edges to transparent (a menu background over the void). */
+  /** Fade the outer edges to transparent with drifting noise (a menu background over the void). */
   edgeFade?: boolean;
+  /** Seconds driving the edge noise. */
+  time?: number;
+}
+
+/**
+ * The menu void as a GUI render target (kind 'void'): the renderer draws it
+ * into the named texture at `width` × `height` and the void sprite shows it.
+ */
+export interface GuiVoidSource {
+  guiTargetKind: 'void';
+  visible: boolean;
+  width: number;
+  height: number;
+  /** Position in the fog loop, 0..1. */
+  fogTime: number;
+  heightOverWidth: number;
+  color: GuiRgb;
+  colorIntensity: number;
+  intensity: number;
+  /** God ray turn as (cos, sin). */
+  godRayRotation: { x: number; y: number };
+  /** God ray shafts: one byte per texel, size × size. */
+  godRays: { data: Uint8Array; size: number };
+  /** The fog volume's layout. */
+  fogVolume: { sliceWidth: number; sliceHeight: number; frameCount: number; pExtentX: number; pExtentY: number; periodSeconds: number; loopBlendStart: number };
 }
 
 /** Name prefix of {@link GuiMask} textures. */

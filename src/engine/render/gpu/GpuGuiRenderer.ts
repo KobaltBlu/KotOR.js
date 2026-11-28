@@ -1,6 +1,7 @@
 import { BufferUsage, ShaderStage, type PostEffect, type PostEffectTarget, type Texture } from "@gpu";
 import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiSceneNode, type GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import guiSource from "@engine/render/gpu/shaders/odysseyGui.wgsl";
+import noiseSource from "@engine/render/gpu/shaders/simplexNoise.wgsl";
 
 /**
  * The game GUI as the last final-stage post effect: menus, the HUD, dialog
@@ -46,7 +47,7 @@ export class GpuGuiRenderer implements PostEffect {
       ],
     });
     this.pipelineLayout = device.createPipelineLayout({ label: 'gui', bindGroupLayouts: [this.layout] });
-    this.module = device.createShaderModule({ label: 'odyssey-gui', code: guiSource });
+    this.module = device.createShaderModule({ label: 'odyssey-gui', code: noiseSource + guiSource });
     this.sampler = device.createSampler({ label: 'gui', minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.blank = device.createTexture({ label: 'gui-blank', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: this.blank }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);

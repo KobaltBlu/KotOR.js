@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { GuiSprite } from "@engine/gui/GuiDrawState";
+import { GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiSprite, type GuiVoidSource } from "@engine/gui/GuiDrawState";
 import { GFFObject } from "@core/resource/GFFObject";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -28,7 +28,7 @@ import {
   type PadDirection,
   type PadRect,
 } from "@engine/gui/padNavigation";
-import { getGodRayTexture } from "@engine/render/shaders/datatextures/godray.datatexture";
+import { getGodRayPixels, getGodRayTexture } from "@engine/render/shaders/datatextures/godray.datatexture";
 import {
   createGUIFogVolumeTexture,
   GUI_FOG_VOLUME
@@ -40,6 +40,12 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
  * then upscale with LinearFilter.
  */
 const VOID_GUI_RENDER_SCALE = 0.5;
+
+/** God ray map size for the void. */
+const VOID_GOD_RAY_SIZE = 1024;
+
+/** Names each menu's void target uniquely. */
+let voidTargetCount = 0;
 
 let fogVolumeTexture: THREE.Data3DTexture = undefined;
 
@@ -447,7 +453,7 @@ export class GameMenu {
               value: viewportHeight / Math.max(viewportWidth, 1)
             },
             u_godRayMap: {
-              value: getGodRayTexture(1024)
+              value: getGodRayTexture(VOID_GOD_RAY_SIZE)
             },
             u_fogVolume: {
               value: fogVolumeTexture || null
@@ -482,6 +488,30 @@ export class GameMenu {
       this.backgroundVoidSprite.position.z = -6;
       this.backgroundVoidSprite.renderOrder = this.renderOrderBias - 6;
       commitGuiTransform(this.backgroundVoidSprite);
+
+      // Renderer-neutral: the void as a GUI render target the sprite shows.
+      const voidName = `${GUI_RENDER_TARGET_PREFIX}void_${voidTargetCount++}`;
+      const menu = this;
+      const uniforms = this.backgroundVoidMaterial.uniforms;
+      const voidSource: GuiVoidSource = {
+        guiTargetKind: 'void',
+        get visible() { return menu.bVisible; },
+        get width() { return Math.ceil(ResolutionManager.getViewportWidth() * VOID_GUI_RENDER_SCALE); },
+        get height() { return Math.ceil(ResolutionManager.getViewportHeight() * VOID_GUI_RENDER_SCALE); },
+        get fogTime() { return uniforms.u_fogTime.value; },
+        get heightOverWidth() { return uniforms.u_heightOverWidth.value; },
+        get color() { return uniforms.u_color.value; },
+        get colorIntensity() { return uniforms.u_colorIntensity.value; },
+        get intensity() { return uniforms.u_intensity.value; },
+        get godRayRotation() { return uniforms.u_godRayRotation.value; },
+        godRays: { get data() { return getGodRayPixels(VOID_GOD_RAY_SIZE); }, size: VOID_GOD_RAY_SIZE },
+        fogVolume: GUI_FOG_VOLUME,
+      };
+      GUI_RENDER_TARGETS.set(voidName, voidSource);
+      this.backgroundVoidSprite.userData.guiSprite = {
+        texture: voidName, color: { r: 1, g: 1, b: 1 }, opacity: 1,
+        minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+      } satisfies GuiSprite;
     }
 
     /**
@@ -510,9 +540,11 @@ export class GameMenu {
       this.backgroundMaterial.depthWrite = false;
       this.backgroundSprite = new THREE.Mesh( geometry, this.backgroundMaterial );
       // Renderer-neutral: the background art, faded at the edges over the void.
+      const backgroundMenu = this;
       this.backgroundSprite.userData.guiSprite = {
         texture: this.background, color: { r: 1, g: 1, b: 1 }, opacity: 1,
         minX: -800, maxX: 800, minY: -600, maxY: 600, edgeFade: !!this.voidFill,
+        get time() { return backgroundMenu.context.deltaTimeFixed; },
       } satisfies GuiSprite;
       this.backgroundSprite.position.z = -5;
       this.backgroundSprite.renderOrder = this.renderOrderBias - 5;

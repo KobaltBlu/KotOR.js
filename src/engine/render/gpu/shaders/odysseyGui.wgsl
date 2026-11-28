@@ -4,7 +4,10 @@
 // 2 highlight laid over the border. Mode 3 is map fog: the border map tiled
 // (uv carries the tiling) and averaged with a half-tile offset, its alpha
 // from the mask in the highlight slot at the uv in highlightTint.xy. Mode 4
-// fades the edges: highlightTint.xy is the 0..1 position across the quad.
+// is a menu background over the void: its edges fade out with drifting
+// noise and its art warps slightly there; highlightTint.xy is the 0..1
+// position across the quad and highlightTint.z the time in seconds.
+// Needs simplexNoise.wgsl.
 
 struct VsIn {
   @location(0) position: vec2<f32>,
@@ -43,15 +46,39 @@ fn alphaOver(under: vec4<f32>, over: vec4<f32>) -> vec4<f32> {
   return vec4<f32>(rgb, a);
 }
 
+fn backgroundOverVoid(in: VsOut, uvDx: vec2<f32>, uvDy: vec2<f32>) -> vec4<f32> {
+  let q = in.highlightTint.xy;
+  let t = in.highlightTint.z;
+  // Noise coordinates 1:1, both axes over the menu's 1600 width.
+  let p = in.position.xy / 1600.0;
+  let e = smoothstep(vec2<f32>(0.0), vec2<f32>(0.175), q) * smoothstep(vec2<f32>(0.0), vec2<f32>(0.175), vec2<f32>(1.0) - q);
+  let grad = e.x * e.y;
+  let gradInv = 1.0 - grad;
+  let edgeNoise = simplex3dFractal(vec3<f32>(p, t * 0.025) * 8.0 + 8.0) * 0.5 + 0.5;
+  // Fine and large-scale smoke warps, strongest toward the edges.
+  let nX = simplex3d(vec3<f32>(p * 3.2, t * 0.03));
+  let nY = simplex3d(vec3<f32>(p * 3.2 + 19.0, t * 0.028));
+  let pSmoke = vec3<f32>(p + vec2<f32>(t * 0.008, -t * 0.005), t * 0.02);
+  let sX = simplex3dFractal(pSmoke * 3.5 + 4.0);
+  let sY = simplex3dFractal(pSmoke * 3.5 + 9.0);
+  let warp = vec2<f32>(nX, nY) * gradInv * gradInv * 0.022 + vec2<f32>(sX, sY) * gradInv * gradInv * 0.014;
+  let uv = clamp(in.uv + warp, vec2<f32>(0.0), vec2<f32>(1.0));
+  let tex = textureSampleGrad(borderMap, guiSampler, uv, uvDx, uvDy) * in.tint;
+  // The centre stays opaque; the transition takes the noise's profile.
+  let noisyEdge = mix(edgeNoise, 1.0, grad);
+  let alpha = clamp(grad + noisyEdge * gradInv * grad, 0.0, 1.0);
+  return vec4<f32>(tex.rgb, tex.a * alpha * in.modeOpacity.y);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let border = textureSample(borderMap, guiSampler, in.uv) * in.tint;
   let highlight = textureSample(highlightMap, guiSampler, in.uv) * in.highlightTint;
   let mode = in.modeOpacity.x;
+  let uvDx = dpdx(in.uv);
+  let uvDy = dpdy(in.uv);
   if (mode > 3.5) {
-    let q = in.highlightTint.xy;
-    let e = smoothstep(vec2<f32>(0.0), vec2<f32>(0.175), q) * smoothstep(vec2<f32>(0.0), vec2<f32>(0.175), vec2<f32>(1.0) - q);
-    return vec4<f32>(border.rgb, border.a * e.x * e.y * in.modeOpacity.y);
+    return backgroundOverVoid(in, uvDx, uvDy);
   }
   if (mode > 2.5) {
     let a = textureSampleLevel(borderMap, guiSampler, fract(in.uv), 0.0);

@@ -29,10 +29,11 @@ import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
 import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuGui2DView, type Gui2DViewSource } from "@engine/render/gpu/GpuGui2DView";
-import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask } from "@engine/gui/GuiDrawState";
+import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask, type GuiVoidSource } from "@engine/gui/GuiDrawState";
 import type { GuiSceneNode, GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
+import { GpuGuiVoid } from "@engine/render/gpu/GpuGuiVoid";
 import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
@@ -172,7 +173,7 @@ export class GpuAreaView {
   /** The game GUI, drawn last over the frame. */
   private readonly gui: GpuGuiRenderer;
   /** GUI 3D views drawn natively, by texture name, with the frame each was last shown. */
-  private readonly gui3DViews = new Map<string, { view: GpuGui3DView | GpuGui2DView; seen: number }>();
+  private readonly gui3DViews = new Map<string, { view: GpuGui3DView | GpuGui2DView | GpuGuiVoid; seen: number }>();
   /** GUI alpha masks (map fog) uploaded as r8 textures, with the revision uploaded. */
   private readonly guiMasks = new Map<string, { texture: Texture; revision: number }>();
   private guiFrame = 0;
@@ -308,13 +309,17 @@ export class GpuAreaView {
         const source = GUI_RENDER_TARGETS.get(name) as (Gui3DViewSource & Gui2DViewSource & { guiTargetKind?: string }) | undefined;
         if (!source?.visible) continue;
         if (!entry) {
-          const view = source.guiTargetKind === '2d' ? new GpuGui2DView(this.gpu.device) : new GpuGui3DView(this.gpu, this.textures);
+          const kind = source.guiTargetKind;
+          const view = kind === 'void' ? new GpuGuiVoid(this.gpu.device)
+            : kind === '2d' ? new GpuGui2DView(this.gpu.device) : new GpuGui3DView(this.gpu, this.textures);
           if (view instanceof GpuGui2DView) view.gui.textureFor = (texture) => this.guiTexture(texture);
           entry = { view, seen: frame };
           this.gui3DViews.set(name, entry);
         }
         entry.seen = frame;
-        if (entry.view instanceof GpuGui2DView) {
+        if (entry.view instanceof GpuGuiVoid) {
+          entry.view.render(source as unknown as GuiVoidSource);
+        } else if (entry.view instanceof GpuGui2DView) {
           if (!entry.view.prepare(source)) continue;
           this.renderGuiViews(entry.view.gui, frame);
           entry.view.draw();

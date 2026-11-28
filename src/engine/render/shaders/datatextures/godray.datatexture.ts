@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 const textureCache: Map<number, THREE.DataTexture> = new Map<number, THREE.DataTexture>();
+const pixelCache: Map<number, Uint8Array> = new Map<number, Uint8Array>();
 
 /**
  * Get the god ray texture.
@@ -11,6 +12,42 @@ export const getGodRayTexture = (size: number = 256): THREE.DataTexture => {
 
   if(textureCache.has(size)){
     return textureCache.get(size);
+  }
+
+  const data = getGodRayPixels(size);
+
+  const texture = new THREE.DataTexture(
+    data,
+    size,
+    size,
+    THREE.RedFormat,
+    THREE.UnsignedByteType
+  );
+
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+
+  texture.generateMipmaps = false;
+  texture.unpackAlignment = 1;
+  texture.needsUpdate = true;
+
+  textureCache.set(size, texture);
+
+  return texture;
+}
+
+/**
+ * The god ray shafts as one byte per texel (size × size, rows bottom-up).
+ * @param size - The size of the map.
+ */
+export const getGodRayPixels = (size: number = 256): Uint8Array => {
+
+  const cached = pixelCache.get(size);
+  if(cached){
+    return cached;
   }
 
   const data = new Uint8Array(size * size);
@@ -232,25 +269,7 @@ export const getGodRayTexture = (size: number = 256): THREE.DataTexture => {
     }
   }
 
-  const texture = new THREE.DataTexture(
-    data,
-    size,
-    size,
-    THREE.RedFormat,
-    THREE.UnsignedByteType
-  );
+  pixelCache.set(size, data);
 
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-
-  texture.generateMipmaps = false;
-  texture.unpackAlignment = 1;
-  texture.needsUpdate = true;
-
-  textureCache.set(size, texture);
-
-  return texture;
+  return data;
 }
