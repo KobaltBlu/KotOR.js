@@ -7,7 +7,6 @@ import { IGUIControlBorder } from "@engine/interface/gui/IGUIControlBorder";
 import type { IGUIControlChrome } from "@engine/interface/gui/IGUIControlChrome";
 import { TextureLoader } from "@engine/loaders";
 import type { GFFStruct } from "@core/resource/GFFStruct";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import {
@@ -19,6 +18,7 @@ import {
 } from "@engine/gui/guiChrome";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 
 /**
  * GUIProgressBar class.
@@ -120,8 +120,6 @@ export class GUIProgressBar extends GUIControl {
           }
           return;
         }
-        texture.wrapS = THREE.ClampToEdgeWrapping;
-        texture.wrapT = THREE.ClampToEdgeWrapping;
         bindChromeTexture(this.progressChrome.material, slot, texture);
       }, undefined, slot);
     };
@@ -231,11 +229,11 @@ export class GUIProgressBar extends GUIControl {
     })
   }
 
-  setFillTexture(map: THREE.Texture){
-    if(!(map instanceof THREE.Texture)){
+  setFillTexture(map: OdysseyTexture){
+    if(!isOdysseyTexture(map)){
       map = TextureLoader.textures.get('fx_static');
     }
-    bindChromeTexture(this.progressChrome.material, 'fillMap', map instanceof THREE.Texture ? map : null);
+    bindChromeTexture(this.progressChrome.material, 'fillMap', isOdysseyTexture(map) ? map : null);
   }
 
   _onCreate(){

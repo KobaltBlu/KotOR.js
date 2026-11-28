@@ -13,7 +13,6 @@ import { GFFStruct } from "@core/resource/GFFStruct";
 import { GameState } from "@engine/runtime/GameState";
 import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { GameEngineType } from "@core/enums/engine";
 import { KeyMapper, Mouse } from "@engine/controls";
 import { IGUIControlColors } from "@engine/interface/gui/IGUIControlColors";
@@ -65,6 +64,7 @@ import {
   createGuiMesh,
 } from "@engine/gui/guiChrome";
 import { GuiMaterial, isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 
 const itemSize = 2
 const box = { min: [0, 0], max: [0, 0] }
@@ -765,11 +765,6 @@ export class GUIControl {
           this._endTextureLoad();
           return;
         }
-        texture.wrapS = THREE.ClampToEdgeWrapping;
-        texture.wrapT = THREE.ClampToEdgeWrapping;
-        texture.anisotropy = 1;
-        texture.minFilter = THREE.LinearFilter;
-        texture.magFilter = THREE.LinearFilter;
         texture.needsUpdate = true;
         bindChromeTexture(this.chrome.material, slot, texture);
         onReady?.(texture);
@@ -855,9 +850,6 @@ export class GUIControl {
           return;
         }
 
-        texture.anisotropy = 1;
-        texture.minFilter = THREE.LinearFilter;
-        texture.magFilter = THREE.LinearFilter;
         texture.needsUpdate = true;
         this.text.texture = texture;
         this.text.material.uniforms.map.value = texture;
@@ -1351,13 +1343,13 @@ export class GUIControl {
     this.chrome.material.uniformsNeedUpdate = true;
   }
 
-  setHighlightFillTexture(map: THREE.Texture){
-    if(!(map instanceof THREE.Texture)){
+  setHighlightFillTexture(map: OdysseyTexture){
+    if(!isOdysseyTexture(map)){
       map = TextureLoader.textures.get('fx_static');
     }
 
-    bindChromeTexture(this.chrome.material, 'highlightFillMap', map instanceof THREE.Texture ? map : null);
-    this.highlightFillEnabled = map instanceof THREE.Texture;
+    bindChromeTexture(this.chrome.material, 'highlightFillMap', isOdysseyTexture(map) ? map : null);
+    this.highlightFillEnabled = isOdysseyTexture(map);
     this.syncChromeEnableFlags();
   }
 
@@ -1370,14 +1362,14 @@ export class GUIControl {
     return this.chrome.material.uniforms.fillMap.value;
   }
 
-  setFillTexture(map: THREE.Texture){
+  setFillTexture(map: OdysseyTexture){
     
-    if(!(map instanceof THREE.Texture)){
+    if(!isOdysseyTexture(map)){
       map = TextureLoader.textures.get('fx_static');
     }
 
-    bindChromeTexture(this.chrome.material, 'fillMap', map instanceof THREE.Texture ? map : null);
-    this.borderFillEnabled = map instanceof THREE.Texture;
+    bindChromeTexture(this.chrome.material, 'fillMap', isOdysseyTexture(map) ? map : null);
+    this.borderFillEnabled = isOdysseyTexture(map);
     this.syncChromeEnableFlags();
   }
 
@@ -1438,7 +1430,7 @@ export class GUIControl {
     });
   }
 
-  setMaterialTexture(material: IUniformMaterial, texture: THREE.Texture|null){
+  setMaterialTexture(material: IUniformMaterial, texture: OdysseyTexture|null){
     if(!isUniformMaterial(material))
       return false;
 
@@ -1448,14 +1440,14 @@ export class GUIControl {
     // Chrome materials use named map slots; map material identity to the fill slot.
     if(material === this.chrome?.material){
       bindChromeTexture(material, 'fillMap', texture);
-      this.borderFillEnabled = texture instanceof THREE.Texture;
+      this.borderFillEnabled = isOdysseyTexture(texture);
       this.syncChromeEnableFlags();
       return true;
     }
 
     TextureLoader.assignMaterialTexture(material, texture, 'map');
 
-    if(texture instanceof THREE.Texture){
+    if(isOdysseyTexture(texture)){
       material.visible = true;
       material.uniforms.opacity.value = 1;
       material.defines.USE_UV = '';
@@ -1466,7 +1458,7 @@ export class GUIControl {
 
     material.needsUpdate = true;
     material.uniformsNeedUpdate = true;
-    material.visible = (texture instanceof THREE.Texture);
+    material.visible = isOdysseyTexture(texture);
     return true;
   }
 
@@ -2086,9 +2078,6 @@ export class GUIControl {
     
     let texture = this.text.texture;
     texture.flipY = false;
-    texture.anisotropy = 1;
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
 
     if(this.text.text != '' || (this.text.strref != 0 && typeof GameState.TLKManager.TLKStrings[this.text.strref] != 'undefined'))
@@ -2152,7 +2141,7 @@ export class GUIControl {
 
   updateTextGeometry(text: string){
 
-    if(!(this.text.texture instanceof THREE.Texture))
+    if(!isOdysseyTexture(this.text.texture))
       return;
 
     if(this.guiFont){

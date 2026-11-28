@@ -164,8 +164,6 @@ export class GUICheckBox extends GUIControl{
     if(!name) return;
     TextureLoader.enQueue(name, this.chrome.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
       if(texture){
-        texture.wrapS = THREE.ClampToEdgeWrapping;
-        texture.wrapT = THREE.ClampToEdgeWrapping;
         this._texCache[name.toLowerCase()] = texture;
       }
       onLoad?.(texture);

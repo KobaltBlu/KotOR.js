@@ -5,6 +5,7 @@ import type { GUIChromeMapSlot, IGUIControlChrome } from "@engine/interface/gui/
 import { GuiMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
 import { TextureLoader } from "@engine/loaders";
 import { asGuiSize, asExtentInt, writeOrthoAlignedPlanePositions } from "@engine/gui/GUICoord";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 export {
   GUI_CHROME_REGION_CORNER,
   GUI_CHROME_REGION_EDGE,
@@ -68,8 +69,8 @@ export function odysseyBorderDim(
 }
 
 /** GUI pixel size from a loaded chrome edge/corner map (image GetHeight). */
-export function chromeTextureGuiSize(texture: THREE.Texture | null | undefined): number {
-  if(!(texture instanceof THREE.Texture)){
+export function chromeTextureGuiSize(texture: OdysseyTexture | null | undefined): number {
+  if(!isOdysseyTexture(texture)){
     return 0;
   }
   const img: any = texture.image;
@@ -164,16 +165,12 @@ export function layoutOrthoPlanePositions(
 export function bindChromeTexture(
   material: IUniformMaterial,
   slot: GUIChromeMapSlot,
-  texture: THREE.Texture | null,
+  texture: OdysseyTexture | null,
 ): void {
   TextureLoader.assignMaterialTexture(material, texture, slot);
   const hasKey = HAS_UNIFORM[slot];
   if(material.uniforms[hasKey]){
-    material.uniforms[hasKey].value = texture instanceof THREE.Texture ? 1 : 0;
-  }
-  if(texture instanceof THREE.Texture && material.uniforms.uvTransform && (texture as any).matrix){
-    material.uniforms.uvTransform.value = (texture as any).matrix;
-    texture.updateMatrix();
+    material.uniforms[hasKey].value = isOdysseyTexture(texture) ? 1 : 0;
   }
   material.uniformsNeedUpdate = true;
   material.needsUpdate = true;

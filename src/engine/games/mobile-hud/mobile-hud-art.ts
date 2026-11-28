@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 
 /**
  * Textures for touch HUD pieces the game files have no art for: round
@@ -35,7 +35,7 @@ const SIZES: Record<HudArtKind, [number, number]> = {
   'ring': [128, 128],
 };
 
-const cache = new Map<string, THREE.Texture>();
+const cache = new Map<string, OdysseyTexture>();
 
 const css = (t: HudTint, a = 1) => `rgba(${Math.round(t.r * 255)},${Math.round(t.g * 255)},${Math.round(t.b * 255)},${a})`;
 
@@ -181,7 +181,7 @@ function paint(kind: HudArtKind, ctx: CanvasRenderingContext2D, w: number, h: nu
  * Texture for one HUD piece. `lit` is the pressed / hover look. Returns
  * undefined where there is no 2D canvas (tests, workers).
  */
-export function hudArt(kind: HudArtKind, tint: HudTint, lit = false): THREE.Texture | undefined {
+export function hudArt(kind: HudArtKind, tint: HudTint, lit = false): OdysseyTexture | undefined {
   const key = `${kind}:${tint.r.toFixed(3)},${tint.g.toFixed(3)},${tint.b.toFixed(3)}:${lit ? 1 : 0}`;
   const hit = cache.get(key);
   if(hit) return hit;
@@ -193,13 +193,8 @@ export function hudArt(kind: HudArtKind, tint: HudTint, lit = false): THREE.Text
   const ctx = canvas.getContext('2d');
   if(!ctx) return undefined;
   paint(kind, ctx, w, h, tint, lit);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
+  const tex = new OdysseyTexture(canvas);
+  tex.name = `hudart_${key}`;
   tex.needsUpdate = true;
   cache.set(key, tex);
   return tex;

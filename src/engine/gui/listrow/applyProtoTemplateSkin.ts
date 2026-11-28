@@ -1,5 +1,5 @@
 import type { GUIControl } from "@engine/gui/GUIControl";
-import * as THREE from "three";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 
 /**
  * Applies shared PROTOITEM font/texture from the list template to a row control.
@@ -9,7 +9,7 @@ import * as THREE from "three";
 export function applyProtoTemplateSkin(row: GUIControl, template: GUIControl): void {
   row.guiFont = template.guiFont;
   const texture = template.text?.texture ?? template.text?.material?.uniforms?.map?.value;
-  if (!(texture instanceof THREE.Texture) || !row.text?.material) {
+  if (!isOdysseyTexture(texture) || !row.text?.material) {
     return;
   }
 

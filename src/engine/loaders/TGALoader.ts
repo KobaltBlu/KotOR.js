@@ -1,5 +1,4 @@
 import * as path from "path";
-import * as THREE from "three";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { decodeTGA } from "@core/utility/TGADecoder";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -16,7 +15,7 @@ const TGA_ORIGIN_BR = 0x01;
 /**
  * TGALoader class.
  * 
- * This TGALoader class is a modified version of the standard one that comes with THREE.js.
+ * Loads TGA textures (with their TXI) as OdysseyTextures.
  * The modifications include KotOR related stuff like TXI support.
  * 
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
@@ -236,16 +235,11 @@ export class TGALoader {
 				frameTex.tgaOrigin = texture.tgaOrigin;
 				frameTex.bumpMapType = texture.bumpMapType;
 				frameTex.generateMipmaps = texture.generateMipmaps;
-				frameTex.wrapS = THREE.RepeatWrapping;
-				frameTex.wrapT = THREE.RepeatWrapping;
-				frameTex.minFilter = texture.minFilter;
-				frameTex.magFilter = texture.magFilter;
 				frameTex.needsUpdate = true;
 				cycleFrames.push(frameTex);
 			}
 		}
 
-		texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
 		texture.cycleFrames = cycleFrames;
 		for(let f = 1; f < cycleFrames.length; f++){
 			(cycleFrames[f] as OdysseyTexture).cycleFrames = cycleFrames;

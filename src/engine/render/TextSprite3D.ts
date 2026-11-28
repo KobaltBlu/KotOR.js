@@ -3,7 +3,6 @@ import * as THREE from "three";
 import { Box3, Color, Sphere, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { IGUIControlText } from "@engine/interface/gui/IGUIControlText";
 import { GuiMaterial } from "@engine/gui/GuiMaterial";
 import { createGuiMesh } from "@engine/gui/guiChrome";
@@ -14,6 +13,7 @@ import { TextureType } from "@core/enums/loaders/TextureType";
 import { TextSprite3DType } from "@engine/enums/engine/TextSprite3DType";
 import { GUIFont, computeBoundingBoxXY } from "@engine/gui/GUIFont";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 
 const itemSize = 2
 const box = { min: [0, 0], max: [0, 0] }
@@ -169,9 +169,6 @@ export class TextSprite3D {
     let texture = this.text.texture;
 
     texture.flipY = false;
-    texture.anisotropy = 1;
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
 
     if(this.text.text != '' || (this.text.strref != 0 && typeof TLKManager.TLKStrings[this.text.strref] != 'undefined'))
@@ -209,7 +206,7 @@ export class TextSprite3D {
   }
 
   updateTextGeometry(text: string){
-    if(!(this.text.texture instanceof THREE.Texture))
+    if(!isOdysseyTexture(this.text.texture))
       return;
 
     if(!this.guiFont)

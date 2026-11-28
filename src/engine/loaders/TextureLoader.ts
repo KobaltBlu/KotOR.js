@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import * as path from "path";
 import { PixelFormat } from "@core/enums/graphics/tpc/PixelFormat";
 import { TextureType } from "@core/enums/loaders/TextureType";
@@ -6,7 +5,7 @@ import { ITextureLoaderQueuedRef } from "@engine/interface/loaders/ITextureLoade
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { TPCLoader } from "@engine/loaders/TPCLoader";
 import { TGALoader } from "@engine/loaders/TGALoader";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { GameEngineType } from "@core/enums/engine";
 import { isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
@@ -35,12 +34,8 @@ export class TextureLoader {
 
   static GameKey: GameEngineType;
 
-  static onAnisotropyChanged = () => {
-    TextureLoader.textures.forEach( tex => {
-      tex.anisotropy = TextureLoader.Anisotropy;
-      tex.needsUpdate = true;
-    });
-  };
+  /** The renderer reads {@link TextureLoader.Anisotropy} when it builds samplers; nothing to refresh here. */
+  static onAnisotropyChanged = () => {};
 
   static CACHE = false; //Should be false but it's causing isses if textures are cached
   static NOCACHE = true;
@@ -63,21 +58,12 @@ export class TextureLoader {
   private static async _load(resRef: string, noCache: boolean): Promise<OdysseyTexture> {
     const tga = await TextureLoader.tgaLoader.fetch(resRef);
     if(!!tga){
-      tga.anisotropy = TextureLoader.Anisotropy;
-      tga.wrapS = tga.wrapT = THREE.RepeatWrapping;
-      TextureLoader.applySamplerStateToCycleFrames(tga);
       if(!noCache) TextureLoader.textures.set(resRef, tga);
       return tga;
     }
 
     const texture = await TextureLoader.tpcLoader.fetch(resRef);
     if(!!texture){
-      texture.anisotropy = TextureLoader.Anisotropy;
-      // Cubemaps keep GL_CLAMP_TO_EDGE set by TPCObject (CreateCubeTexture).
-      if(!(texture as any).header?.isCubemap && !(texture as any).isCubeTexture){
-        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      }
-      TextureLoader.applySamplerStateToCycleFrames(texture);
       if(!noCache){
         if(texture.pack === 0){
           TextureLoader.guiTextures.set(resRef, texture);
@@ -91,26 +77,6 @@ export class TextureLoader {
     return undefined;
   }
 
-  /**
-   * CreateTexture applies wrap/filter to every cycle frame GL tid.
-   * TextureLoader only configures the returned texture (frame 0); copy that sampler
-   * state onto the rest of cycleFrames so animateuv scroll tiles correctly.
-   */
-  static applySamplerStateToCycleFrames(texture: OdysseyTexture): void {
-    const frames = texture?.cycleFrames;
-    if(!frames || frames.length < 2) return;
-    for(let i = 0; i < frames.length; i++){
-      const frame = frames[i];
-      if(!frame || frame === texture) continue;
-      frame.wrapS = texture.wrapS;
-      frame.wrapT = texture.wrapT;
-      frame.minFilter = texture.minFilter;
-      frame.magFilter = texture.magFilter;
-      frame.anisotropy = texture.anisotropy;
-      frame.needsUpdate = true;
-    }
-  }
-
   static async LoadLocal(resRef: string, noCache: boolean = false): Promise<OdysseyTexture> {
 
     let dir = resRef;
@@ -119,9 +85,6 @@ export class TextureLoader {
 
     const tga = await TextureLoader.tgaLoader.fetchLocal(resRef);
     if(!tga){ return undefined; }
-
-    tga.anisotropy = TextureLoader.Anisotropy;
-    tga.wrapS = tga.wrapT = THREE.RepeatWrapping;
 
     if(!noCache)
       TextureLoader.textures.set(resRef, tga);
@@ -167,7 +130,7 @@ export class TextureLoader {
   }
 
   /** Assign a texture to `map` or a named uniform slot (chrome slots) of a uniform material. */
-  static assignMaterialTexture(material: IUniformMaterial | undefined, texture: THREE.Texture | null, uniformName?: string){
+  static assignMaterialTexture(material: IUniformMaterial | undefined, texture: OdysseyTexture | null, uniformName?: string){
     if(!isUniformMaterial(material)) return;
     const slot = uniformName && uniformName.length ? uniformName : 'map';
     {
@@ -176,7 +139,7 @@ export class TextureLoader {
       }
       if(slot === 'map'){
         material.defines = material.defines || {};
-        if(texture instanceof THREE.Texture){
+        if(isOdysseyTexture(texture)){
           material.defines.USE_MAP = '';
         }else{
           delete material.defines.USE_MAP;
@@ -184,7 +147,7 @@ export class TextureLoader {
       }
       const hasKey = 'has' + slot.charAt(0).toUpperCase() + slot.slice(1);
       if(material.uniforms?.[hasKey]){
-        material.uniforms[hasKey].value = texture instanceof THREE.Texture ? 1 : 0;
+        material.uniforms[hasKey].value = isOdysseyTexture(texture) ? 1 : 0;
       }
       material.uniformsNeedUpdate = true;
       material.needsUpdate = true;

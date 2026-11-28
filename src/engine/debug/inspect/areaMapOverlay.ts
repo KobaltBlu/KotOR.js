@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { GameState } from "@engine/runtime/GameState";
 import { AreaMap } from "@engine/module/area/AreaMap";
 import { TextureLoader } from "@engine/loaders";
@@ -180,7 +179,7 @@ async function loadMapTextureDataUrl(resRef: string): Promise<{ dataUrl: string;
   return null;
 }
 
-function textureImageToDataUrl(texture: OdysseyTexture | THREE.Texture): string | null {
+function textureImageToDataUrl(texture: OdysseyTexture | OdysseyTexture): string | null {
   const img: any = (texture as any).image
     ?? (texture as any).source?.data
     ?? (texture as any).mipmaps?.[0];
