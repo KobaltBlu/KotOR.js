@@ -127,6 +127,9 @@ async function loadMdl(resref: string | undefined): Promise<OdysseyModel | undef
  */
 export class GpuAreaView {
   static instance: GpuAreaView | null = null;
+  /** While capturing: draw into this instead of the canvas. */
+  private captureTarget: Texture | null = null;
+  private captureWithoutGui = false;
 
   readonly scene = new Scene();
   /** Drawn instead of the area while a movie shows. */
@@ -386,6 +389,47 @@ export class GpuAreaView {
     this.renderer.environment.distortion.texture = this.distortionMap ?? createNoiseDistortionTexture(this.gpu.device);
   }
 
+  /**
+   * Draw a frame now at the given size and read it back: RGBA rows top-down,
+   * alpha forced opaque. Without the GUI it is the bare scene (save thumbnails).
+   */
+  async capture(width: number, height: number, withGui: boolean): Promise<Uint8ClampedArray<ArrayBuffer>> {
+    const device = this.gpu.device;
+    width = Math.max(1, Math.floor(width));
+    height = Math.max(1, Math.floor(height));
+    const target = new Texture(device, {
+      label: 'capture',
+      size: [width, height],
+      format: 'rgba8unorm',
+      usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC,
+    });
+    this.captureTarget = target;
+    this.captureWithoutGui = !withGui;
+    try {
+      this.frame();
+    } finally {
+      this.captureTarget = null;
+      this.captureWithoutGui = false;
+    }
+    const bytesPerRow = Math.ceil(width * 4 / 256) * 256;
+    const buffer = device.createBuffer({ label: 'capture', size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = device.createCommandEncoder({ label: 'capture' });
+    encoder.copyTextureToBuffer({ texture: target.handle }, { buffer, bytesPerRow }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    try {
+      await buffer.mapAsync(GPUMapMode.READ);
+      const mapped = new Uint8Array(buffer.getMappedRange());
+      const pixels = new Uint8ClampedArray(new ArrayBuffer(width * height * 4));
+      for (let y = 0; y < height; y++) pixels.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + width * 4), y * width * 4);
+      for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+      buffer.unmap();
+      return pixels;
+    } finally {
+      buffer.destroy();
+      target.dispose();
+    }
+  }
+
   static async enable(): Promise<GpuAreaView> {
     if (GpuAreaView.instance) return GpuAreaView.instance;
     const canvas = document.createElement('canvas');
@@ -467,7 +511,7 @@ export class GpuAreaView {
       this.frameMovie();
       return;
     }
-    this.gui.enabled = true;
+    this.gui.enabled = !this.captureWithoutGui;
     const area = GameState.module?.area ?? null;
     if (area !== this.area) this.switchArea(area);
     if (!area) {
@@ -499,7 +543,7 @@ export class GpuAreaView {
     this.textures.updateAnimations(this.frameDelta);
     this.textures.refreshLightmapBindings();
     this.syncGui(true);
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined);
   }
 
   /** A movie alone: no area, no GUI. */
@@ -531,7 +575,7 @@ export class GpuAreaView {
     this.lastFrameTime = now;
     this.syncCamera();
     this.syncGui();
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined);
   }
 
   private loop(): void {

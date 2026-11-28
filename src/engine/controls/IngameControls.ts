@@ -39,7 +39,6 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
-import { OdysseyRenderPipeline } from '@engine/render/OdysseyRenderPipeline';
 
 function ensurePlayerControl(creature: { playerControl?: ReturnType<typeof createPlayerCamRelativeState> }){
   if(!creature.playerControl){
@@ -321,21 +320,13 @@ export class IngameControls {
         if(GameState.iniConfig.getProperty('Game Options.EnableScreenShot') != 1){
           return;
         }
-        /**
-         * Render the scene
-         */
-        const oldCursorState = GameState.scene_cursor_holder.visible;
-        GameState.scene_cursor_holder.visible = false;
-        GameState.renderer.clear();
-        OdysseyRenderPipeline.composer.render(0);
-        GameState.scene_cursor_holder.visible = oldCursorState;
-
         const width = GameState.ResolutionManager.getViewportWidth();
         const height = GameState.ResolutionManager.getViewportHeight();
-        const ssCanvas = GameplayCapture.captureFramebufferToOffscreenCanvas(width, height);
-        const tga = TGAObject.FromCanvas(ssCanvas);
+        // Drawn now (without the cursor); read back asynchronously.
+        const ssCanvas = GameplayCapture.captureScreen(width, height);
 
         void (async () => {
+          const tga = TGAObject.FromCanvas(await ssCanvas);
           /**
            * Generate the export filename
            */
