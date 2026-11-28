@@ -34,7 +34,7 @@ export class TextureLoader {
 
   static GameKey: GameEngineType;
 
-  /** The renderer reads {@link TextureLoader.Anisotropy} when it builds samplers; nothing to refresh here. */
+  /** The game view applies {@link TextureLoader.Anisotropy} to its renderer each frame; nothing to refresh here. */
   static onAnisotropyChanged = () => {};
 
   static CACHE = false; //Should be false but it's causing isses if textures are cached

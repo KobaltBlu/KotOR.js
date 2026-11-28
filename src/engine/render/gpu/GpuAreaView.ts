@@ -42,6 +42,7 @@ import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { WalkmeshDebugView } from "@engine/debug/WalkmeshDebugView";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
+import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
 import { EngineDebugType, EngineState } from "@engine/enums/engine";
 
@@ -442,6 +443,8 @@ export class GpuAreaView {
 
   /** Draw one frame now (also driven by requestAnimationFrame). */
   frame(): void {
+    // The graphics options' anisotropy, on world and lightmap textures.
+    this.renderer.anisotropy = TextureLoader.Anisotropy;
     if (this.movie.sync(GameState.VideoManager?.movieFrame)) {
       this.frameMovie();
       return;

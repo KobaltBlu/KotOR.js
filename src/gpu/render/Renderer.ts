@@ -190,7 +190,7 @@ const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
   normal: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
 };
 
-interface TextureGroup { version: number; group: GPUBindGroup }
+interface TextureGroup { version: number; samplerRevision: number; group: GPUBindGroup }
 
 const FAILED = Object.freeze({}) as DrawState;
 const _sphere = new Sphere();
@@ -246,6 +246,9 @@ export class Renderer {
   private readonly emptyGroup: GPUBindGroup;
   private readonly drawStates = new WeakMap<Mesh, DrawState>();
   private readonly textureGroups = new WeakMap<Material, TextureGroup>();
+  private _anisotropy = 1;
+  /** Bumped when material sampling changes, so texture groups and bundles rebuild. */
+  private samplerRevision = 0;
   private readonly instanceResources = new WeakMap<Instances, InstanceResources>();
   /**
    * Compute work encoded every frame before culling, shadows and the forward
@@ -504,6 +507,27 @@ export class Renderer {
     return this.pipelines.whenIdle();
   }
 
+  /**
+   * Max anisotropic filtering (1-16) for material textures sampled with
+   * linear min, mag and mip filters; others keep their own sampler.
+   */
+  get anisotropy(): number {
+    return this._anisotropy;
+  }
+
+  set anisotropy(value: number) {
+    const level = Math.min(16, Math.max(1, Math.floor(Number(value) || 1)));
+    if (level === this._anisotropy) return;
+    this._anisotropy = level;
+    this.samplerRevision++;
+  }
+
+  /** A material texture's sampler with the renderer's anisotropy where it can filter anisotropically. */
+  private materialSampler(descriptor: GPUSamplerDescriptor): GPUSampler {
+    const anisotropic = this._anisotropy > 1 && descriptor.magFilter === 'linear' && descriptor.minFilter === 'linear' && descriptor.mipmapFilter === 'linear';
+    return this.samplers.get(anisotropic ? { ...descriptor, maxAnisotropy: this._anisotropy } : descriptor);
+  }
+
   /** Free a material's storage slot (call when it will not be drawn again). */
   releaseMaterial(material: Material): void {
     this.materials.release(material);
@@ -644,7 +668,7 @@ export class Renderer {
     }
 
     this.ensureFrameBindGroup();
-    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this.geometries.generation]);
+    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this.geometries.generation, this.samplerRevision]);
     stats.pendingDraws += this.bundles.pendingDraws;
   }
 
@@ -854,17 +878,17 @@ export class Renderer {
 
   private textureGroup(material: Material): GPUBindGroup {
     const cached = this.textureGroups.get(material);
-    if (cached && cached.version === material.textureVersion) return cached.group;
+    if (cached && cached.version === material.textureVersion && cached.samplerRevision === this.samplerRevision) return cached.group;
     const slots = [...material.textures.keys()].sort();
     const layoutKey = this.textureLayout(material, slots);
     const entries: GPUBindGroupEntry[] = [];
     slots.forEach((slot, i) => {
       const t = material.textures.get(slot)!;
       entries.push({ binding: i * 2, resource: t.texture.createView(t.dimension ? { dimension: t.dimension } : {}) });
-      entries.push({ binding: i * 2 + 1, resource: this.samplers.get(t.sampler ?? DEFAULT_SAMPLER) });
+      entries.push({ binding: i * 2 + 1, resource: this.materialSampler(t.sampler ?? DEFAULT_SAMPLER) });
     });
     const group = this.device.createBindGroup({ label: `textures:${material.name || material.id}`, layout: this.layouts.get(layoutKey, []), entries });
-    this.textureGroups.set(material, { version: material.textureVersion, group });
+    this.textureGroups.set(material, { version: material.textureVersion, samplerRevision: this.samplerRevision, group });
     return group;
   }
 
