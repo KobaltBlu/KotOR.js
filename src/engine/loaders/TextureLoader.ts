@@ -7,7 +7,6 @@ import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { TPCLoader } from "@engine/loaders/TPCLoader";
 import { TGALoader } from "@engine/loaders/TGALoader";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
-import { syncOdysseyMapTransforms } from "@engine/render/shaders/chunks/OdysseyLighting";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { GameEngineType } from "@core/enums/engine";
 import { isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
@@ -179,12 +178,9 @@ export class TextureLoader {
         material.defines = material.defines || {};
         if(texture instanceof THREE.Texture){
           material.defines.USE_MAP = '';
-          syncOdysseyMapTransforms(material.uniforms, 'map', texture);
         }else{
           delete material.defines.USE_MAP;
         }
-      }else if(texture instanceof THREE.Texture){
-        syncOdysseyMapTransforms(material.uniforms, slot, texture);
       }
       const hasKey = 'has' + slot.charAt(0).toUpperCase() + slot.slice(1);
       if(material.uniforms?.[hasKey]){

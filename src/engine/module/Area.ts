@@ -2,8 +2,6 @@ import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { WindManager } from "@engine/managers/WindManager";
-import { DirtyTextureManager } from "@engine/managers/DirtyTextureManager";
-import { TextureAnimationManager } from "@engine/managers/TextureAnimationManager";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
 import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
@@ -608,8 +606,6 @@ export class Area extends GameObject {
     }
 
     this.weather.destroy();
-    DirtyTextureManager.dispose();
-    TextureAnimationManager.dispose();
   }
 
   /**

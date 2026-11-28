@@ -22,8 +22,6 @@ jest.mock('@engine/audio/AudioEngine', () => ({
   },
 }));
 jest.mock('@engine/managers', () => ({
-  DirtyTextureManager: { dispose: jest.fn() },
-  TextureAnimationManager: { dispose: jest.fn() },
 }));
 jest.mock('@engine/render/three/odyssey', () => ({ OdysseyFace3: class {}, OdysseyModel3D: class {}, OdysseyObject3D: class {} }));
 jest.mock('@engine/render/three/odyssey/OdysseyModel3D', () => ({ OdysseyModel3D: class {} }));

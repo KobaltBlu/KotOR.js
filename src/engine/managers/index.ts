@@ -6,8 +6,6 @@ export * from "@engine/managers/CharGenManager";
 export * from "@engine/managers/LevelUpManager";
 export * from "@engine/managers/CheatConsoleManager";
 export * from "@engine/managers/CursorManager";
-export * from "@engine/managers/DirtyTextureManager";
-export * from "@engine/managers/TextureAnimationManager";
 export * from "@engine/managers/DialogMessageManager";
 export * from "@core/managers/ERFManager";
 export * from "@engine/managers/FactionManager";

@@ -12,7 +12,7 @@ import { GameDebuggerBridge } from "@engine/debug/GameDebuggerBridge";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
-import { AutoPauseManager, TextureAnimationManager } from "@engine/managers";
+import { AutoPauseManager } from "@engine/managers";
 import { flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 
@@ -136,7 +136,6 @@ export class GameLoop {
       return;
     }
 
-    TextureAnimationManager.update(delta);
 
     GameState.MenuManager.Update(delta);
 
