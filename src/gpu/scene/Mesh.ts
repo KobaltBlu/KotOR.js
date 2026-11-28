@@ -24,6 +24,8 @@ export class Mesh extends Node {
   dangly: Dangly | null = null;
   /** Indices into the renderer's LightBuffer lighting this mesh this frame (up to three). */
   lights: number[] | null = null;
+  /** Draw into the frame's shadow maps (opaque, non-additive materials only). */
+  castShadow = false;
   /** Overrides the geometry's draw range (e.g. one material group of a shared geometry). */
   drawRange: { start: number; count: number } | null = null;
 

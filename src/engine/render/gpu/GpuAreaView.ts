@@ -8,6 +8,7 @@ import type { GameObject } from "@engine/module/GameObject";
 import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GpuOdysseyModel, type GpuOdysseyLight, type GpuOdysseyModelOptions } from "@engine/render/gpu/GpuOdysseyModel";
+import { GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
 import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag";
@@ -84,6 +85,9 @@ export class GpuAreaView {
   /** Each built room's MDL lights, fixed in world space. */
   private readonly roomLights = new Map<string, GpuOdysseyLight[]>();
   private staged: StagedLight[] = [];
+  private readonly shadowSelector = new GpuShadowSelector();
+  private readonly sceneLights: GpuOdysseyLight[] = [];
+  private readonly focus = new Vector3();
   private readonly building = new Set<string>();
   /** Placeables, doors and creatures with their native models. */
   private readonly objects = new Map<GameObject, GpuOdysseyModel>();
@@ -198,6 +202,7 @@ export class GpuAreaView {
     for (const group of this.objects.values()) this.scene.remove(group);
     this.rooms.clear();
     this.roomLights.clear();
+    this.shadowSelector.clear();
     this.objects.clear();
     this.objectParts.clear();
     this.area = area;
@@ -219,7 +224,7 @@ export class GpuAreaView {
   }
 
   private async buildRoom(room: AreaRoom, name: string): Promise<void> {
-    const group = await buildGpuModel(room.model.sourceModel, { textures: this.textures, static: true, bundleGroup: name });
+    const group = await buildGpuModel(room.model.sourceModel, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true });
     if (this.disposed || this.area !== GameState.module?.area) return;
     group.name = name;
     group.position.copy(room.position);
@@ -274,9 +279,9 @@ export class GpuAreaView {
     const [body, head, rhand, lhand, helm] = await Promise.all([
       GpuOdysseyModel.create(bodyMdl, textures, { textureVar: parts.bodyTexture, castShadow: true }),
       headMdl ? GpuOdysseyModel.create(headMdl, textures, { textureVar: parts.headTexture, castShadow: true }) : undefined,
-      rhandMdl ? GpuOdysseyModel.create(rhandMdl, textures, { lighting: true }) : undefined,
-      lhandMdl ? GpuOdysseyModel.create(lhandMdl, textures, { lighting: true }) : undefined,
-      helmMdl ? GpuOdysseyModel.create(helmMdl, textures, { lighting: true }) : undefined,
+      rhandMdl ? GpuOdysseyModel.create(rhandMdl, textures, { lighting: true, castShadow: true }) : undefined,
+      lhandMdl ? GpuOdysseyModel.create(lhandMdl, textures, { lighting: true, castShadow: true }) : undefined,
+      helmMdl ? GpuOdysseyModel.create(helmMdl, textures, { lighting: true, castShadow: true }) : undefined,
     ]);
     if (head) body.attachHead(head);
     for (const [hook, weapon] of [['rhand', rhand], ['lhand', lhand]] as const) {
@@ -286,17 +291,21 @@ export class GpuAreaView {
     return body;
   }
 
-  /** Placeables are always lit; doors follow their meshes' flags and are unlit when static; creatures cast shadows. */
+  /**
+   * Placeables are always lit and cast shadows; doors follow their meshes'
+   * flags, are unlit when static and receive shadows; creatures cast them.
+   */
   private lightingOptions(object: GameObject): GpuOdysseyModelOptions {
     const area = this.area;
-    if (area?.placeables?.includes(object as never)) return { lighting: true };
-    if (area?.doors?.includes(object as never)) return { castShadow: false, static: !!(object as GameObject & { static?: boolean }).static };
+    if (area?.placeables?.includes(object as never)) return { lighting: true, castShadow: true };
+    if (area?.doors?.includes(object as never)) return { castShadow: false, receiveShadow: true, static: !!(object as GameObject & { static?: boolean }).static };
     return { castShadow: true };
   }
 
   /**
    * Stage room lights, then object lights, into the frame's light buffer and
-   * give each object the first three that reach it.
+   * give each object the first three that reach it; then pick the shadow
+   * lights around the party leader.
    */
   private updateLights(area: Area): void {
     const buffer = this.renderer.lights;
@@ -316,6 +325,28 @@ export class GpuAreaView {
       const indices = selectObjectLights(staged, object.position, []);
       model.setLights(indices.length ? indices : null);
     }
+    this.updateShadows(area);
+  }
+
+  private updateShadows(area: Area): void {
+    const all = this.sceneLights;
+    all.length = 0;
+    for (const room of area.rooms ?? []) {
+      const lights = room.roomName ? this.roomLights.get(room.roomName) : undefined;
+      if (lights) for (const light of lights) all.push(light);
+    }
+    for (const model of this.objects.values()) {
+      if (!model.visible) continue;
+      for (const light of model.lights) all.push(light);
+      for (const attachment of model.attachments) for (const light of attachment.lights) all.push(light);
+    }
+    const leader = GameState.PartyManager?.party?.[0];
+    if (leader?.position) this.focus.copy(leader.position);
+    else this.focus.copy(this.camera.position);
+    const enabled = GameState.userShadowsEnabled !== false;
+    const shadowAlpha = enabled ? (area as Area & { shadowAlpha?: number }).shadowAlpha ?? 0 : 0;
+    const selected = shadowAlpha > 0 ? this.shadowSelector.update(all, this.focus, this.frameDelta) : [];
+    stageShadows(this.renderer.shadows, selected, this.focus, shadowAlpha);
   }
 
   /** Place each model from its object and play the clip the game's animation state names. */

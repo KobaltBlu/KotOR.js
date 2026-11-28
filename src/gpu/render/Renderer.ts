@@ -28,6 +28,7 @@ import { createFrameUniformsLayout } from './StandardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
 import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
 import { LightBuffer, packObjectLights } from './LightBuffer';
+import { MAX_SHADOW_MAPS, SHADOW_MAP_FORMAT, ShadowMaps } from './ShadowMaps';
 
 export interface RendererOptions {
   /** HDR scene colour format (default rgba16float). */
@@ -41,6 +42,8 @@ export interface RendererOptions {
   pixelRatio?: number;
   /** Call scene.updateMatrixWorld() at the start of render (default true). */
   autoUpdateMatrices?: boolean;
+  /** Shadow map resolution per layer (default 2048). */
+  shadowMapSize?: number;
 }
 
 /** Scene-wide lighting, fog and clear settings, packed into frame uniforms. */
@@ -101,6 +104,23 @@ interface DrawState {
   skinned: boolean;
 }
 
+/** Depth-only pipeline for a shadow caster. */
+interface ShadowDrawState {
+  pipelineKey: string;
+  descriptor: () => GPURenderPipelineDescriptor;
+  slots: readonly string[];
+  geometryRevision: number;
+  skinned: boolean;
+}
+
+const SHADOW_SAMPLER: GPUSamplerDescriptor = {
+  compare: 'less-equal',
+  magFilter: 'linear',
+  minFilter: 'linear',
+  addressModeU: 'clamp-to-edge',
+  addressModeV: 'clamp-to-edge',
+};
+
 interface DrawItem {
   mesh: Mesh;
   state: DrawState;
@@ -155,6 +175,8 @@ export class Renderer {
   readonly objects: ObjectDataBuffer;
   /** The frame's point lights; refill each frame (begin / push) and point meshes at them. */
   readonly lights: LightBuffer;
+  /** The frame's shadow-casting lights; refill each frame (begin / add). */
+  readonly shadows: ShadowMaps;
   readonly targets: RenderTargets;
   readonly bundles = new StaticBundles();
   readonly culler: GpuCuller | null;
@@ -180,6 +202,11 @@ export class Renderer {
   private readonly dynamic: Mesh[] = [];
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
+  private readonly casters: DrawItem[] = [];
+  private readonly shadowStates = new WeakMap<Mesh, ShadowDrawState>();
+  private readonly shadowLayerGroups: GPUBindGroup[] = [];
+  private shadowFrameGroup: GPUBindGroup | null = null;
+  private shadowFrameKey = -1;
   private readonly itemPool: DrawItem[] = [];
   private presentGroup: GPUBindGroup | null = null;
   private presentGroupGeneration = -1;
@@ -203,6 +230,7 @@ export class Renderer {
     this.materials = new MaterialRegistry(device);
     this.objects = new ObjectDataBuffer(device);
     this.lights = new LightBuffer(device);
+    this.shadows = new ShadowMaps(device, options.shadowMapSize ?? 2048);
     this.targets = new RenderTargets(device);
 
     this.frameData = this.frameLayout.createArrayBuffer();
@@ -213,7 +241,22 @@ export class Renderer {
       { binding: 1, visibility: visible, buffer: { type: 'read-only-storage' } },
       { binding: 2, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
       { binding: 3, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 4, visibility: ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 5, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
+      { binding: 6, visibility: ShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
     ]);
+    // The shadow pass cannot bind the shadow texture it renders into, so it has its own group 0.
+    this.layouts.get('shadow-frame', [
+      { binding: 1, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      { binding: 4, visibility: ShaderStage.VERTEX, buffer: { type: 'uniform' } },
+    ]);
+    const layerLayout = this.layouts.get('shadow-layer', [{ binding: 0, visibility: ShaderStage.VERTEX, buffer: { type: 'uniform' } }]);
+    for (let layer = 0; layer < MAX_SHADOW_MAPS; layer++) {
+      const buffer = new Buffer(device, { label: `shadow-layer ${layer}`, size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+      device.queue.writeBuffer(buffer.handle, 0, new Uint32Array([layer, 0, 0, 0]));
+      this.shadowLayerGroups.push(device.createBindGroup({ label: `shadow-layer ${layer}`, layout: layerLayout, entries: [{ binding: 0, resource: { buffer: buffer.handle } }] }));
+    }
+    this.shaders.register('gpu:shadow', shaderSources.shadow);
     this.emptyGroup = device.createBindGroup({ label: 'empty', layout: this.layouts.get('empty', []), entries: [] });
     this.layouts.get('present', [{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } }]);
 
@@ -233,6 +276,7 @@ export class Renderer {
     this.graph
       .addPass(this.createSkinPass())
       .addPass(this.createCullPass())
+      .addPass(this.createShadowPass())
       .addPass(this.createForwardPass())
       .addPass(this.createPresentPass());
   }
@@ -262,6 +306,7 @@ export class Renderer {
     this.prepareObjects(camera);
     this.writeFrameUniforms(camera, width, height, (now - this.startTime) / 1000, delta);
     this.lights.upload();
+    this.shadows.upload();
 
     const encoder = this.device.createCommandEncoder({ label: `frame ${this.frame}` });
     this.graph.execute({ renderer: this, encoder, camera, width, height, output, outputFormat });
@@ -295,6 +340,7 @@ export class Renderer {
     this.frameBuffer.dispose();
     this.objects.dispose();
     this.lights.dispose();
+    this.shadows.dispose();
     this.materials.dispose();
     this.geometries.dispose();
     this.targets.dispose();
@@ -340,6 +386,7 @@ export class Renderer {
     if (objects.ensureCapacity(base + this.dynamic.length)) objects.upload(0, base);
     this.opaque.length = 0;
     this.transparent.length = 0;
+    this.casters.length = 0;
     this.culler?.reset();
     this.skinner.reset();
     const frustum = camera.frustum;
@@ -374,6 +421,7 @@ export class Renderer {
       item.indirect = -1;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
       (transparent ? this.transparent : this.opaque).push(item);
+      if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
     }
     objects.upload(base, this.dynamic.length);
     this.materials.flush();
@@ -396,7 +444,7 @@ export class Renderer {
   }
 
   private ensureFrameBindGroup(): void {
-    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}`;
+    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}|${this.shadows.generation}`;
     if (this.frameBindGroup && key === this.frameBindGroupKey) return;
     this.frameBindGroupKey = key;
     this.frameBindGroup = this.device.createBindGroup({
@@ -407,6 +455,9 @@ export class Renderer {
         { binding: 1, resource: { buffer: this.objects.buffer.handle } },
         { binding: 2, resource: { buffer: this.materials.buffer.handle } },
         { binding: 3, resource: { buffer: this.lights.buffer.handle } },
+        { binding: 4, resource: { buffer: this.shadows.uniforms.handle } },
+        { binding: 5, resource: this.shadows.arrayView() },
+        { binding: 6, resource: this.samplers.get(SHADOW_SAMPLER) },
       ],
     });
   }
@@ -649,6 +700,122 @@ export class Renderer {
         this.culler.encode(encoder, this.frameBindGroup!, this.timestamps?.timestampWrites('cull'));
       },
     };
+  }
+
+  /** Depth-only draws of every shadow caster into each shadow layer. */
+  private createShadowPass(): RenderPassNode<FrameContext> {
+    return {
+      name: 'shadow',
+      enabled: true,
+      reads: ['skinnedVertices'],
+      writes: ['shadowMaps'],
+      execute: ({ encoder }) => {
+        const shadows = this.shadows;
+        if (shadows.count === 0) return;
+        const group = this.ensureShadowFrameGroup();
+        for (let layer = 0; layer < shadows.count; layer++) {
+          const pass = encoder.beginRenderPass({
+            label: `shadow ${layer}`,
+            colorAttachments: [],
+            depthStencilAttachment: { view: shadows.layerView(layer), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
+          });
+          pass.setBindGroup(0, group);
+          pass.setBindGroup(1, this.shadowLayerGroups[layer]);
+          for (const item of this.casters) this.drawShadowItem(pass, item);
+          pass.end();
+        }
+      },
+    };
+  }
+
+  private ensureShadowFrameGroup(): GPUBindGroup {
+    if (this.shadowFrameGroup && this.shadowFrameKey === this.objects.generation) return this.shadowFrameGroup;
+    this.shadowFrameKey = this.objects.generation;
+    this.shadowFrameGroup = this.device.createBindGroup({
+      label: 'shadow-frame',
+      layout: this.layouts.get('shadow-frame', []),
+      entries: [
+        { binding: 1, resource: { buffer: this.objects.buffer.handle } },
+        { binding: 4, resource: { buffer: this.shadows.uniforms.handle } },
+      ],
+    });
+    return this.shadowFrameGroup;
+  }
+
+  private shadowState(item: DrawItem): ShadowDrawState | null {
+    const mesh = item.mesh;
+    const geometry = mesh.geometry;
+    const skinned = item.skinBase >= 0;
+    const cached = this.shadowStates.get(mesh);
+    if (cached && cached.geometryRevision === geometry.revision && cached.skinned === skinned) return cached;
+    try {
+      const program = this.shaders.get('gpu:shadow', {});
+      let attributes: ReadonlyMap<string, VertexAttributeSource> = geometry.attributes;
+      if (skinned) {
+        const overridden = new Map<string, VertexAttributeSource>(geometry.attributes);
+        for (const name of Object.keys(SKINNED_ATTRIBUTES)) if (overridden.has(name)) overridden.set(name, SKINNED_ATTRIBUTES[name]);
+        attributes = overridden;
+      }
+      const vertex = resolveVertexLayout(program.vertexInputs, attributes);
+      const strip = mesh.topology === 'triangle-strip' || mesh.topology === 'line-strip';
+      const indexFormat: GPUIndexFormat = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
+      const pipelineKey = `shadow|${program.key}|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}`;
+      const state: ShadowDrawState = {
+        pipelineKey,
+        slots: vertex.slots,
+        geometryRevision: geometry.revision,
+        skinned,
+        descriptor: () => ({
+          label: pipelineKey,
+          layout: this.layouts.pipeline(['shadow-frame', 'shadow-layer']),
+          vertex: { module: program.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers },
+          primitive: { topology: mesh.topology, cullMode: 'none', stripIndexFormat: strip && geometry.index ? indexFormat : undefined },
+          depthStencil: { format: SHADOW_MAP_FORMAT, depthWriteEnabled: true, depthCompare: 'less', depthBiasSlopeScale: 1.5 },
+        }),
+      };
+      this.shadowStates.set(mesh, state);
+      return state;
+    } catch (error) {
+      const message = `cannot draw shadow for '${mesh.name}'`;
+      if (!this.loggedErrors.has(message)) {
+        this.loggedErrors.add(message);
+        this.gpu.logger.error(message, error);
+      }
+      return null;
+    }
+  }
+
+  private drawShadowItem(pass: GPURenderPassEncoder, item: DrawItem): void {
+    const count = item.mesh.drawCount;
+    if (count === 0) return;
+    const state = this.shadowState(item);
+    if (!state) return;
+    const pipeline = this.pipelines.requestRender(state.pipelineKey, state.descriptor);
+    if (!pipeline) return;
+    const record = item.record;
+    pass.setPipeline(pipeline);
+    if (item.skinBase >= 0) {
+      const output = this.skinner.output.handle;
+      for (let slot = 0; slot < state.slots.length; slot++) {
+        const name = state.slots[slot];
+        if (name in SKINNED_ATTRIBUTES) {
+          pass.setVertexBuffer(slot, output, item.skinBase * SKINNED_VERTEX_STRIDE);
+        } else {
+          const pooled = record.attributeBuffers.get(name)!;
+          pass.setVertexBuffer(slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
+        }
+      }
+    } else {
+      for (let slot = 0; slot < state.slots.length; slot++) pass.setVertexBuffer(slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
+    }
+    const baseVertex = item.skinBase >= 0 ? 0 : record.baseVertex;
+    if (record.index) {
+      pass.setIndexBuffer(record.index.buffer.handle, record.indexFormat!);
+      pass.drawIndexed(count, 1, record.firstIndex + item.mesh.drawStart, baseVertex, item.objectIndex);
+    } else {
+      pass.draw(count, 1, baseVertex + item.mesh.drawStart, item.objectIndex);
+    }
+    this.stats.drawCalls++;
   }
 
   private createForwardPass(): RenderPassNode<FrameContext> {

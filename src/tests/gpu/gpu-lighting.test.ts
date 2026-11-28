@@ -84,7 +84,7 @@ describe("LightBuffer", () => {
 describe("odysseyStatic lighting", () => {
   it("reads normals and binds the light buffer only when lit", () => {
     const composer = createShaderComposer();
-    const lit = composer.compose(odysseyStaticSource, { USE_UV: true, USE_MAP: true, USE_LIGHTING: true });
+    const lit = composer.compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_LIGHTING: true });
     expect(reflectVertexInputs(lit).map((i) => i.name)).toEqual(["position", "normal", "uv"]);
     expect(reflectBindings(lit).find((b) => b.group === 0 && b.binding === 3)?.name).toBe("lights");
     const unlit = composer.compose(odysseyStaticSource, { USE_UV: true, USE_MAP: true });

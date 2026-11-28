@@ -2,7 +2,8 @@
 // with USE_LIGHTING, times the irradiance of the area ambient, the sun and
 // the object's selected point lights, plus self-illumination (OpenGL FFP
 // style: (direct + indirect) * albedo + selfIllum * albedo). Unlit diffuse
-// otherwise.
+// otherwise. With USE_SHADOWS (rooms, doors) the result is darkened by the
+// frame's shadow maps.
 //
 // Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
 // diffuse texture's alpha; params1 rgb self-illumination colour.
@@ -13,6 +14,9 @@
 #include <objects>
 #ifdef USE_LIGHTING
 #include <lights>
+#endif
+#ifdef USE_SHADOWS
+#include <shadows>
 #endif
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -34,7 +38,7 @@
 struct VertexInput {
   @builtin(instance_index) instance: u32,
   @location(0) position: vec3<f32>,
-#ifdef USE_LIGHTING
+#ifdef USE_NORMAL
   @location(1) normal: vec3<f32>,
 #endif
 #ifdef USE_UV
@@ -67,7 +71,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   out.materialIndex = object.materialIndex;
   out.instance = input.instance;
   out.normal = vec3<f32>(0.0, 0.0, 1.0);
-#ifdef USE_LIGHTING
+#ifdef USE_NORMAL
   out.normal = (object.normal * vec4<f32>(input.normal, 0.0)).xyz;
 #endif
 #ifdef USE_UV
@@ -109,6 +113,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   light += object_light_irradiance(object, input.worldPosition, n);
   rgb = rgb * (light + material.params1.rgb);
 #endif
+#endif
+#ifdef USE_SHADOWS
+  var flatLightmapped = false;
+#ifdef USE_LIGHTMAP
+  flatLightmapped = true;
+#endif
+  rgb = rgb * shadow_factor(input.worldPosition, normalize(input.normal), flatLightmapped);
 #endif
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   rgb = mix(rgb, frame.fogColor.rgb, fog_factor(frame, distance));

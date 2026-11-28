@@ -26,6 +26,8 @@ export interface OdysseyMaterialOptions {
   castShadow?: boolean;
   /** Static geometry: baked lightmaps / unlit unless lighting is forced. */
   static?: boolean;
+  /** Darken by the frame's shadow maps (rooms, doors). */
+  receiveShadow?: boolean;
 }
 
 export interface GpuModelBuildOptions extends OdysseyMaterialOptions {
@@ -115,6 +117,7 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   const mesh = new Mesh(geometry, createOdysseyMaterial(node, options.textures, pending, options));
   mesh.name = node.name ?? '';
   mesh.static = !!options.static;
+  mesh.castShadow = !!options.castShadow;
   if (options.bundleGroup !== undefined) mesh.bundleGroup = options.bundleGroup;
   return mesh;
 }
@@ -160,6 +163,7 @@ export function buildSkinMesh(node: OdysseyModelNodeSkin, textures: GpuTextureCa
   const mesh = new Mesh(geometry, createOdysseyMaterial(node, textures, pending, options));
   mesh.name = node.name ?? '';
   mesh.skin = new Skin(node.bone_parts?.length ?? 0);
+  mesh.castShadow = !!options.castShadow;
   return mesh;
 }
 
@@ -195,6 +199,7 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     if (alpha < 1) material.transparent = true;
   }
   if (isOdysseyMeshLit(node, options)) material.defines.USE_LIGHTING = true;
+  if (options.receiveShadow) material.defines.USE_SHADOWS = true;
   const selfIllum = node.controllers?.get(OdysseyModelControllerType.SelfIllumColor)?.data?.[0];
   if (selfIllum) { material.params[3] = selfIllum.x; material.params[4] = selfIllum.y; material.params[5] = selfIllum.z; }
   if (node.transparencyHint) material.transparent = true;
