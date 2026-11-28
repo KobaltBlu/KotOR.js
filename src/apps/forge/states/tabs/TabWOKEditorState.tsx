@@ -224,6 +224,21 @@ export class TabWOKEditorState extends TabState {
         }
       }
     });
+    // Vertex and edge handles: picking one hands back its helper mesh.
+    const vertexShape: KotOR.MarkerShape = { kind: 'box', x: 1, y: 1, z: 1 };
+    const edgeShape: KotOR.MarkerShape = { kind: 'cylinder', radius: 0.15, height: 1, segments: 6 };
+    const handleMarkers = function*(group: THREE.Group, helpers: readonly THREE.Mesh[], shape: KotOR.MarkerShape): Generator<KotOR.ForgeMarker> {
+      if(!group.visible || !group.parent) return;
+      group.updateMatrixWorld(true);
+      for(const helper of helpers){
+        const color = (helper.material as THREE.MeshBasicMaterial).color.getHex(THREE.LinearSRGBColorSpace);
+        yield { key: helper, shape, matrix: helper.matrixWorld.elements, color };
+      }
+    };
+    this.ui3DRenderer.gpuMarkers.set('wok', function*(){
+      yield* handleMarkers(tab.vertexHelpersGroup, tab.vertexHelpers, vertexShape);
+      yield* handleMarkers(tab.edgeHelpersGroup, tab.edgeHelpers, edgeShape);
+    });
     this.ui3DRenderer.gpuOverlayLines.set('wok', (lines) => {
       const wok = this.wok;
       if(!wok || !this.wireframeVisible) return;
