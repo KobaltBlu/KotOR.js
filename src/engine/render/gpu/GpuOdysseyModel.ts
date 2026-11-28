@@ -1,5 +1,6 @@
 import { Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
-import { Dangly, Mesh, Node } from "@gpu";
+import { Dangly, Geometry, Mesh, Node } from "@gpu";
+import { SaberTrailRibbon } from "@engine/odyssey/SaberTrailRibbon";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
@@ -216,6 +217,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   readonly animationManager: OdysseyModelAnimationManager;
   readonly skins: SkinBinding[] = [];
   readonly danglies: DanglyBinding[] = [];
+  /** Lightsaber blades with their swing ribbons (drawn with the blade's material). */
+  readonly saberTrails: { blade: Mesh; trail: Mesh; ribbon: SaberTrailRibbon }[] = [];
   /** MDL lights on this model's nodes (and its head's, once attached). */
   readonly lights: GpuOdysseyLight[] = [];
   /** Every mesh this model draws (body, head; not hook attachments). */
@@ -315,6 +318,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     this.updateMatrixWorld();
     if (this.skinsDirty || this.posedThisFrame) this.updateSkins();
     if (this.danglies.length) this.updateDanglies(delta);
+    if (this.saberTrails.length) this.updateSaberTrails(delta);
     for (const child of this.attachments) {
       child.wind ??= this.wind;
       child.update(delta);
@@ -520,6 +524,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
           ? buildDynamicMesh(source as OdysseyModelNodeMesh, textures, pending, options)
           : null;
       if (mesh && (type & OdysseyModelNodeType.Dangly)) this.addDangly(mesh, source as OdysseyModelNodeDangly);
+      if (mesh && (type & OdysseyModelNodeType.Saber)) this.addSaberTrail(mesh, source as OdysseyModelNodeMesh);
       if (mesh) {
         this.meshes.push(mesh);
         mesh.userData.odysseyModelNode = source;
@@ -609,6 +614,32 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       this.addAnimations(superModel.animations ?? [], true);
       const next = (superModel.modelHeader?.superModelName ?? '').toLowerCase();
       name = next && next.indexOf('null') === -1 ? next : '';
+    }
+  }
+
+  /** A swing ribbon under a lightsaber blade, sharing its material. */
+  private addSaberTrail(blade: Mesh, source: OdysseyModelNodeMesh): void {
+    const ribbon = new SaberTrailRibbon(source.vertices ?? [], source.tvectors?.[0] ?? []);
+    const geometry = new Geometry();
+    geometry.name = `${blade.name}_trail`;
+    geometry.setAttribute('position', ribbon.positions, 3);
+    geometry.setAttribute('uv', ribbon.uvs, 2);
+    geometry.setIndex(ribbon.indices);
+    const trail = new Mesh(geometry, blade.material);
+    trail.name = geometry.name;
+    trail.visible = false;
+    trail.drawRange = { start: 0, count: 0 };
+    blade.add(trail);
+    this.saberTrails.push({ blade, trail, ribbon });
+  }
+
+  /** Sample each blade's pose into its ribbon (world matrices are current). */
+  private updateSaberTrails(delta: number): void {
+    for (const { blade, trail, ribbon } of this.saberTrails) {
+      if (!ribbon.update(delta, blade.matrixWorld)) continue;
+      trail.geometry.markDataChanged();
+      trail.drawRange = { start: 0, count: ribbon.indexCount };
+      trail.visible = ribbon.active && ribbon.indexCount > 0;
     }
   }
 
