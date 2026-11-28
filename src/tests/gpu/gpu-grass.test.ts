@@ -9,7 +9,7 @@ import { Box3, Matrix4, Vector2, Vector3 } from "@math";
 import { Instances, createShaderComposer, reflectBindings } from "@gpu";
 import { GRASS_BLADE_SEGMENTS, GRASS_CLUMP_CARDS } from "@engine/managers/grass/grassHelpers";
 import { binGrassPlacements, type GrassBladePlacement } from "@engine/managers/grass/grassPlacement";
-import { GRASS_INSTANCE_FLOATS, GpuGrass, createGrassClumpGeometry, grassTint, packGrassInstances } from "@engine/render/gpu/GpuGrass";
+import { GRASS_INSTANCE_FLOATS, GpuGrass, createGrassClumpGeometry, grassTint, packGrassInstances, toHalf } from "@engine/render/gpu/GpuGrass";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import odysseyGrassSource from "@engine/render/gpu/shaders/odysseyGrass.wgsl";
 
@@ -17,6 +17,18 @@ function clump(x: number, y: number, z = 0): GrassBladePlacement {
   const matrix = new Matrix4().makeBasis(new Vector3(2, 0, 0), new Vector3(0, 0, 3), new Vector3(0, -2, 0)).setPosition(x, y, z);
   return { matrix, grassQuads: [0, 1, 3], lightmapUV: new Vector2(0.25, 0.75), seed: 0.5, brightness: 0.9, dryness: 0.1, worldX: x, worldY: y };
 }
+
+describe("gust half floats", () => {
+  it("encode the values gusts use", () => {
+    expect(toHalf(0)).toBe(0);
+    expect(toHalf(1)).toBe(0x3c00);
+    expect(toHalf(-2)).toBe(0xc000);
+    expect(toHalf(0.5)).toBe(0x3800);
+    expect(toHalf(65504)).toBe(0x7bff);
+    expect(toHalf(1e6)).toBe(0x7c00);
+    expect(toHalf(3.75)).toBe(0x4380);
+  });
+});
 
 describe("instances", () => {
   it("requires a vec4-aligned stride and draws every instance by default", () => {

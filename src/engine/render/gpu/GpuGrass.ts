@@ -155,6 +155,74 @@ export class GpuGrassTrample {
   }
 }
 
+/** Gusts grass bends away from at once (the rest are ignored). */
+export const MAX_GRASS_GUSTS = 16;
+
+/**
+ * Point-source gusts (explosion blasts) as a 16 x 2 rgba16float texture every
+ * grass material reads: row 0 centre relative to `origin` + radius, row 1
+ * strength. Centres are stored near the camera so half floats keep them
+ * precise; the origin and count go in each material's params3.
+ */
+export class GpuGrassGusts {
+  readonly texture: Texture;
+  readonly origin = new Vector3();
+  count = 0;
+  private readonly data = new Uint16Array(MAX_GRASS_GUSTS * 2 * 4);
+
+  constructor(readonly device: GPUDevice) {
+    this.texture = new Texture(device, {
+      label: 'grass-gusts',
+      size: [MAX_GRASS_GUSTS, 2],
+      format: 'rgba16float',
+      usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST,
+    });
+    this.device.queue.writeTexture({ texture: this.texture.handle }, this.data, { bytesPerRow: MAX_GRASS_GUSTS * 8 }, [MAX_GRASS_GUSTS, 2]);
+  }
+
+  /** Repack the frame's gusts around `origin` (the camera). */
+  update(sources: readonly { position: { x: number; y: number; z: number }; radius: number; strength: number }[], origin: Vector3): void {
+    const count = Math.min(sources.length, MAX_GRASS_GUSTS);
+    if (count === 0 && this.count === 0) return;
+    this.count = count;
+    this.origin.copy(origin);
+    const data = this.data;
+    data.fill(0);
+    for (let i = 0; i < count; i++) {
+      const s = sources[i];
+      const o = i * 4;
+      data[o] = toHalf(s.position.x - origin.x);
+      data[o + 1] = toHalf(s.position.y - origin.y);
+      data[o + 2] = toHalf(s.position.z - origin.z);
+      data[o + 3] = toHalf(s.radius);
+      data[MAX_GRASS_GUSTS * 4 + o] = toHalf(s.strength);
+    }
+    this.device.queue.writeTexture({ texture: this.texture.handle }, data, { bytesPerRow: MAX_GRASS_GUSTS * 8 }, [MAX_GRASS_GUSTS, 2]);
+  }
+
+  dispose(): void {
+    this.texture.dispose();
+  }
+}
+
+const _f32 = new Float32Array(1);
+const _u32 = new Uint32Array(_f32.buffer);
+/** IEEE half-float bits (round to nearest, overflow to infinity). */
+export function toHalf(value: number): number {
+  _f32[0] = value;
+  const x = _u32[0];
+  const sign = (x >>> 16) & 0x8000;
+  const exp = ((x >>> 23) & 0xff) - 127 + 15;
+  const mantissa = x & 0x7fffff;
+  if (exp <= 0) {
+    if (exp < -10) return sign;
+    const m = (mantissa | 0x800000) >>> (1 - exp);
+    return sign | ((m + 0x1000) >>> 13);
+  }
+  if (exp >= 31) return sign | 0x7c00;
+  return (sign | (exp << 10) | (mantissa >>> 13)) + ((mantissa >>> 12) & 1);
+}
+
 interface GrassBin {
   mesh: Mesh;
   instances: Instances;
@@ -175,6 +243,7 @@ export class GpuGrass {
   readonly group = new Group();
   readonly material = new Material();
   private readonly bins: GrassBin[] = [];
+  private gusts: GpuGrassGusts | null = null;
 
   private constructor(geometry: Geometry, layout: GrassRoomLayout) {
     this.group.name = 'grass';
@@ -201,7 +270,7 @@ export class GpuGrass {
   }
 
   /** Grass for a room layout: the atlas, the AABB lightmap (when the clumps have UVs) and the trample field. */
-  static async create(layout: GrassRoomLayout, look: GrassLook, textures: GpuTextureCache, trample: GpuGrassTrample | null): Promise<GpuGrass | null> {
+  static async create(layout: GrassRoomLayout, look: GrassLook, textures: GpuTextureCache, trample: GpuGrassTrample | null, gusts: GpuGrassGusts | null = null): Promise<GpuGrass | null> {
     const quadSize = look.quadSize ?? 0;
     if (!(quadSize > 0) || !layout.bins.length) return null;
     const grass = new GpuGrass(createGrassClumpGeometry(quadSize), layout);
@@ -227,6 +296,11 @@ export class GpuGrass {
       material.setTexture('trampleMap', { texture: trample.texture, dimension: '2d', sampler: TRAMPLE_SAMPLER });
       material.defines.USE_TRAMPLE = true;
     }
+    if (gusts) {
+      material.setTexture('gustMap', { texture: gusts.texture, dimension: '2d' });
+      material.defines.USE_GUSTS = true;
+    }
+    grass.gusts = gusts;
     material.visible = true;
     material.markStateChanged();
     material.markDataChanged();
@@ -261,6 +335,9 @@ export class GpuGrass {
     } else {
       params[10] = 0;
     }
+    const gusts = this.gusts;
+    params[11] = gusts?.count ?? 0;
+    if (gusts) { params[12] = gusts.origin.x; params[13] = gusts.origin.y; params[14] = gusts.origin.z; }
     this.material.markDataChanged();
   }
 }

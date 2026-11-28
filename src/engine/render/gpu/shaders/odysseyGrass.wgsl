@@ -47,6 +47,9 @@ struct GrassInstance {
 @group(2) @binding(TRAMPLEMAP_BINDING) var trampleTexture: texture_2d<f32>;
 @group(2) @binding(TRAMPLEMAP_BINDING + 1) var trampleSampler: sampler;
 #endif
+#ifdef USE_GUSTS
+@group(2) @binding(GUSTMAP_BINDING) var gustTexture: texture_2d<f32>;
+#endif
 #ifdef USE_LIGHTMAP
 @group(2) @binding(LIGHTMAP_BINDING) var lightmapTexture: texture_2d<f32>;
 @group(2) @binding(LIGHTMAP_BINDING + 1) var lightmapSampler: sampler;
@@ -64,6 +67,27 @@ fn grass_lod_fraction(d: f32) -> f32 {
   if (d < LOD_FAR) { return LOD_MID_FRACTION * (1.0 - (d - LOD_MID) / (LOD_FAR - LOD_MID)); }
   return 0.0;
 }
+
+#ifdef USE_GUSTS
+// Point-source gusts (params3: x count, yzw origin the centres are stored
+// relative to): away from each centre inside its radius (largest axis
+// distance), falling off linearly to the edge.
+fn grass_gust(root: vec3<f32>, params: vec4<f32>) -> vec2<f32> {
+  var result = vec2<f32>(0.0);
+  let count = min(u32(params.x), 16u);
+  for (var i = 0u; i < count; i++) {
+    let src = textureLoad(gustTexture, vec2<i32>(i32(i), 0), 0);
+    let strength = textureLoad(gustTexture, vec2<i32>(i32(i), 1), 0).x;
+    let delta = root - (params.yzw + src.xyz);
+    let d = max(max(abs(delta.x), abs(delta.y)), abs(delta.z));
+    let len = length(delta);
+    if (d < src.w && len > 1e-8) {
+      result += delta.xy * (((src.w - d) / src.w) * strength / len);
+    }
+  }
+  return result;
+}
+#endif
 
 #ifdef USE_TRAMPLE
 fn grass_trample(rootXY: vec2<f32>, window: vec4<f32>) -> vec2<f32> {
@@ -151,8 +175,12 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   tr = grass_trample(root.xy, material.params2);
 #endif
   let flatAmt = clamp(length(tr), 0.0, 1.0);
+  var gust = vec2<f32>(0.0);
+#ifdef USE_GUSTS
+  gust = grass_gust(root, material.params3) * 0.45;
+#endif
 
-  var bend = (windBend + flutter) * material.params0.z * (1.0 - 0.85 * flatAmt) + tr * 1.35;
+  var bend = (windBend + flutter) * material.params0.z * (1.0 - 0.85 * flatAmt) + gust + tr * 1.35;
   var angle = length(bend);
   if (angle > 1.45) {
     bend = bend * (1.45 / angle);

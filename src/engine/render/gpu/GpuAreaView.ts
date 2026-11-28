@@ -12,7 +12,7 @@ import { GpuOdysseyModel, type GpuOdysseyLight, type GpuOdysseyModelOptions } fr
 import { GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
 import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
-import { GpuGrass, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
+import { GpuGrass, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
 import { createGpuEmitter, GpuParticleSystem, registerParticleShader, supportsGpuEmitter, type GpuEmitterHandle, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import { GpuWeather } from "@engine/render/gpu/GpuWeather";
@@ -122,6 +122,7 @@ export class GpuAreaView {
   /** Each room's grass (ARE grass over its grass faces). */
   private readonly grass = new Map<string, GpuGrass>();
   private trample: GpuGrassTrample | null = null;
+  private grassGusts: GpuGrassGusts | null = null;
   private staged: StagedLight[] = [];
   private readonly shadowSelector = new GpuShadowSelector();
   private readonly sceneLights: GpuOdysseyLight[] = [];
@@ -227,6 +228,7 @@ export class GpuAreaView {
     this.particles.pointWind.dispose();
     this.renderer.dispose();
     this.trample?.dispose();
+    this.grassGusts?.dispose();
     this.textures.dispose();
     this.gpu.dispose();
     this.canvas.remove();
@@ -412,7 +414,8 @@ export class GpuAreaView {
     if (!layout) return;
     const field = GameState.grassManager?.trample;
     if (field && !this.trample) this.trample = new GpuGrassTrample(this.gpu.device, field.size);
-    const grass = await GpuGrass.create(layout, look, this.textures, this.trample);
+    this.grassGusts ??= new GpuGrassGusts(this.gpu.device);
+    const grass = await GpuGrass.create(layout, look, this.textures, this.trample, this.grassGusts);
     if (!grass || this.disposed || this.area !== GameState.module?.area) return;
     grass.group.name = `grass_${name}`;
     this.scene.add(grass.group);
@@ -425,6 +428,7 @@ export class GpuAreaView {
     if (!this.grass.size) return;
     const field = GameState.grassManager?.trample;
     if (field && this.trample) this.trample.sync(field.pixels, field.version);
+    this.grassGusts?.update(GameState.windManager?.pointSourceWinds ?? [], this.camera.position);
     const wind = GameState.windManager?.globalWind ?? { x: 0, y: 0, z: 0 };
     const camera = this.camera.position;
     for (const room of area.rooms ?? []) {
