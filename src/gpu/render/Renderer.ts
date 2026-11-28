@@ -14,7 +14,7 @@ import type { Mesh } from '../scene/Mesh';
 import type { Node } from '../scene/Node';
 import { shaderSources } from '../shaders';
 import { worldBoundingSphere } from './Culling';
-import { GeometryCache, type GeometryRecord } from './GeometryCache';
+import { GeometryPool, type GeometryRecord } from './GeometryPool';
 import type { GPUCamera } from './GPUCamera';
 import { GpuCuller, INDIRECT_ARGS_BYTES } from './GpuCuller';
 import { MaterialRegistry } from './MaterialRegistry';
@@ -139,7 +139,7 @@ export class Renderer {
   readonly pipelines: PipelineCache;
   readonly layouts: BindGroupLayoutCache;
   readonly samplers: SamplerCache;
-  readonly geometries: GeometryCache;
+  readonly geometries: GeometryPool;
   readonly materials: MaterialRegistry;
   readonly objects: ObjectDataBuffer;
   readonly targets: RenderTargets;
@@ -185,7 +185,7 @@ export class Renderer {
     this.pipelines = new PipelineCache(device, gpu.logger);
     this.layouts = new BindGroupLayoutCache(device);
     this.samplers = new SamplerCache(device);
-    this.geometries = new GeometryCache(device);
+    this.geometries = new GeometryPool(device);
     this.materials = new MaterialRegistry(device);
     this.objects = new ObjectDataBuffer(device);
     this.targets = new RenderTargets(device);
@@ -360,13 +360,14 @@ export class Renderer {
       for (const item of this.opaque) {
         const geometry = item.mesh.geometry;
         const indexed = item.record.index !== null;
-        item.indirect = this.culler.add(item.objectIndex, indexed, geometry.drawCount, geometry.drawRange.start);
+        const first = (indexed ? item.record.firstIndex : item.record.baseVertex) + geometry.drawRange.start;
+        item.indirect = this.culler.add(item.objectIndex, indexed, geometry.drawCount, first, item.record.baseVertex);
       }
       stats.gpuCulled = this.opaque.length;
     }
 
     this.ensureFrameBindGroup();
-    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat]);
+    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this.geometries.generation]);
     stats.pendingDraws += this.bundles.pendingDraws;
   }
 
@@ -536,8 +537,8 @@ export class Renderer {
       encoder.setBindGroup(1, this.emptyGroup);
       encoder.setBindGroup(2, this.textureGroup(mesh.material));
     }
-    for (let slot = 0; slot < state.slots.length; slot++) encoder.setVertexBuffer(slot, record.attributeBuffers.get(state.slots[slot])!.handle);
-    if (record.index) encoder.setIndexBuffer(record.index.handle, record.indexFormat!);
+    for (let slot = 0; slot < state.slots.length; slot++) encoder.setVertexBuffer(slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
+    if (record.index) encoder.setIndexBuffer(record.index.buffer.handle, record.indexFormat!);
   }
 
   private readonly recorder: BundleRecorder = {
@@ -568,8 +569,8 @@ export class Renderer {
       if (count === 0) return 'skipped';
       const record = this.geometries.get(geometry);
       this.bindDraw(encoder, mesh, state, pipeline, record);
-      if (record.index) encoder.drawIndexed(count, 1, geometry.drawRange.start, 0, objectIndex);
-      else encoder.draw(count, 1, geometry.drawRange.start, objectIndex);
+      if (record.index) encoder.drawIndexed(count, 1, record.firstIndex + geometry.drawRange.start, record.baseVertex, objectIndex);
+      else encoder.draw(count, 1, record.baseVertex + geometry.drawRange.start, objectIndex);
       return 'drawn';
     },
   };
@@ -633,9 +634,9 @@ export class Renderer {
       if (item.record.index) pass.drawIndexedIndirect(args, item.indirect * INDIRECT_ARGS_BYTES);
       else pass.drawIndirect(args, item.indirect * INDIRECT_ARGS_BYTES);
     } else if (item.record.index) {
-      pass.drawIndexed(count, 1, geometry.drawRange.start, 0, item.objectIndex);
+      pass.drawIndexed(count, 1, item.record.firstIndex + geometry.drawRange.start, item.record.baseVertex, item.objectIndex);
     } else {
-      pass.draw(count, 1, geometry.drawRange.start, item.objectIndex);
+      pass.draw(count, 1, item.record.baseVertex + geometry.drawRange.start, item.objectIndex);
     }
     this.stats.drawCalls++;
   }

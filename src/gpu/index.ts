@@ -23,7 +23,8 @@ export * from './render/RenderGraph';
 export * from './render/GPUCamera';
 export * from './render/ObjectDataBuffer';
 export * from './render/MaterialRegistry';
-export * from './render/GeometryCache';
+export * from './render/RangeAllocator';
+export * from './render/GeometryPool';
 export * from './render/RenderTargets';
 export * from './render/ShaderLibrary';
 export * from './render/StaticBundles';
@@ -34,6 +35,11 @@ export * from './scene/Node';
 export * from './scene/Geometry';
 export * from './scene/Material';
 export * from './scene/Mesh';
+
+export * from './textures/bcDecode';
+export * from './textures/MipmapGenerator';
+export * from './textures/TextureFactory';
+export * from './textures/TextureLayerPool';
 
 export * from './shaders';
 

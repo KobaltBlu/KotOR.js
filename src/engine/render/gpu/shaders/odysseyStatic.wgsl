@@ -1,0 +1,89 @@
+// Static Odyssey geometry (area rooms, merged placeables): diffuse texture
+// times baked lightmap, or unlit diffuse when there is no lightmap.
+//
+// Material params (MaterialData.params0): x alphaTest, y lightmap layer,
+// z 1 = ignore the diffuse texture's alpha.
+//
+// Bind group 2 holds the material's textures sorted by slot name:
+// 'lightmap' (texture_2d_array) then 'map'.
+#include <common>
+#include <objects>
+
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+
+#ifdef USE_LIGHTMAP
+@group(2) @binding(0) var lightmapTexture: texture_2d_array<f32>;
+@group(2) @binding(1) var lightmapSampler: sampler;
+#ifdef USE_MAP
+@group(2) @binding(2) var mapTexture: texture_2d<f32>;
+@group(2) @binding(3) var mapSampler: sampler;
+#endif
+#else
+#ifdef USE_MAP
+@group(2) @binding(0) var mapTexture: texture_2d<f32>;
+@group(2) @binding(1) var mapSampler: sampler;
+#endif
+#endif
+
+struct VertexInput {
+  @builtin(instance_index) instance: u32,
+  @location(0) position: vec3<f32>,
+#ifdef USE_UV
+  @location(2) uv: vec2<f32>,
+#endif
+#ifdef USE_LIGHTMAP
+  @location(3) uv1: vec2<f32>,
+#endif
+};
+
+struct VertexOutput {
+  @builtin(position) position: vec4<f32>,
+  @location(0) worldPosition: vec3<f32>,
+  @location(1) uv: vec2<f32>,
+  @location(2) uv1: vec2<f32>,
+  @location(3) @interpolate(flat) materialIndex: u32,
+};
+
+@vertex
+fn vs_main(input: VertexInput) -> VertexOutput {
+  let object = objects[input.instance];
+  let world = object.model * vec4<f32>(input.position, 1.0);
+  var out: VertexOutput;
+  out.position = frame.viewProjection * world;
+  out.worldPosition = world.xyz;
+  out.uv = vec2<f32>(0.0);
+  out.uv1 = vec2<f32>(0.0);
+  out.materialIndex = object.materialIndex;
+#ifdef USE_UV
+  out.uv = input.uv;
+#endif
+#ifdef USE_LIGHTMAP
+  out.uv1 = input.uv1;
+#endif
+  return out;
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+  let material = materials[input.materialIndex];
+  var color = material.color;
+  // Sample everything before any discard (derivatives need uniform control flow).
+#ifdef USE_MAP
+  var texel = textureSample(mapTexture, mapSampler, input.uv);
+  if (material.params0.z > 0.5) { texel.a = 1.0; }
+  color = color * texel;
+#endif
+#ifdef USE_LIGHTMAP
+  let layer = i32(material.params0.y + 0.5);
+  let irradiance = textureSample(lightmapTexture, lightmapSampler, input.uv1, layer).rgb;
+#endif
+  if (material.params0.x > 0.0 && color.a < material.params0.x) { discard; }
+
+  var rgb = color.rgb;
+#ifdef USE_LIGHTMAP
+  rgb = rgb * irradiance;
+#endif
+  let distance = length(input.worldPosition - frame.cameraPosition.xyz);
+  rgb = mix(rgb, frame.fogColor.rgb, fog_factor(frame, distance));
+  return vec4<f32>(rgb, color.a);
+}

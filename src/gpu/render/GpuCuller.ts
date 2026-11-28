@@ -55,14 +55,14 @@ export class GpuCuller {
   }
 
   /** Append a draw; returns its index (byte offset = index * INDIRECT_ARGS_BYTES). */
-  add(objectIndex: number, indexed: boolean, count: number, first: number): number {
+  add(objectIndex: number, indexed: boolean, count: number, first: number, baseVertex = 0): number {
     const i = this.count++;
     if (i >= this.capacity) this.ensureCapacity(i + 1);
     this.drawObjects[i] = objectIndex;
     const a = i * INDIRECT_ARGS_U32;
     const args = this.drawArgs;
     if (indexed) {
-      args[a] = count; args[a + 1] = 1; args[a + 2] = first; args[a + 3] = 0; args[a + 4] = objectIndex;
+      args[a] = count; args[a + 1] = 1; args[a + 2] = first; args[a + 3] = baseVertex; args[a + 4] = objectIndex;
     } else {
       args[a] = count; args[a + 1] = 1; args[a + 2] = first; args[a + 3] = objectIndex; args[a + 4] = 0;
     }
