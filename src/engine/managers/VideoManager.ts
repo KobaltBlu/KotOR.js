@@ -9,6 +9,7 @@ import { MainMovies } from "@engine/games/kotor/menu/MainMovies";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import type { MovieFrame } from "@engine/video/MovieFrame";
 
 /**
  * VideoManager class.
@@ -46,6 +47,13 @@ export class VideoManager {
   private static videoHeight: number = 480;
 
   private static onQueueComplete?: Function;
+
+  /** Renderer-neutral: the frame being shown (planes shared with the textures above). */
+  static readonly movieFrame: MovieFrame = {
+    visible: false, width: 0, height: 0,
+    y: new Uint8Array(0), u: new Uint8Array(0), v: new Uint8Array(0),
+    yWidth: 0, yHeight: 0, cWidth: 0, cHeight: 0, yScale: 1, uvScale: 1, revision: 0,
+  };
 
   /**
    * Create or reuse Three.js planes and material. Call before adding to scene.
@@ -141,6 +149,12 @@ export class VideoManager {
     const vBuffer = new Uint8Array(cStride * cBh);
     uBuffer.fill(128);
     vBuffer.fill(128);
+    Object.assign(VideoManager.movieFrame, {
+      width, height, y: yBuffer, u: uBuffer, v: vBuffer,
+      yWidth: yStride, yHeight: yBh, cWidth: cStride, cHeight: cBh,
+      yScale: width / yStride, uvScale: binkChromaVisibleWidth(width) / cStride,
+    });
+    VideoManager.movieFrame.revision++;
 
     if (VideoManager.yTex) VideoManager.yTex.dispose();
     if (VideoManager.uTex) VideoManager.uTex.dispose();
@@ -178,6 +192,10 @@ export class VideoManager {
     VideoManager.yTex.image.data.set(yuv.y);
     VideoManager.uTex.image.data.set(yuv.u);
     VideoManager.vTex.image.data.set(yuv.v);
+    const frame = VideoManager.movieFrame;
+    frame.yScale = yuv.width / yuv.linesizeY;
+    frame.uvScale = binkChromaVisibleWidth(yuv.width) / yuv.linesizeU;
+    frame.revision++;
     VideoManager.yTex.needsUpdate = true;
     VideoManager.uTex.needsUpdate = true;
     VideoManager.vTex.needsUpdate = true;
@@ -259,6 +277,7 @@ export class VideoManager {
 
       VideoManager.videoPlane!.visible = true;
       VideoManager.backPlane!.visible = true;
+      VideoManager.movieFrame.visible = true;
 
     } catch (error) {
       console.error('VideoManager.playMovie: Failed to play movie:', error);
@@ -376,6 +395,7 @@ export class VideoManager {
     }
     if (VideoManager.videoPlane) VideoManager.videoPlane.visible = false;
     if (VideoManager.backPlane) VideoManager.backPlane.visible = false;
+    VideoManager.movieFrame.visible = false;
 
     if (this.bikObject) {
       this.bikObject.dispose();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { scissorRect } from '@engine/render/gpu/GpuGuiRenderer';
 import { orthoViewProjection } from '@engine/render/gpu/GpuGui2DView';
+import { movieRect } from '@engine/render/gpu/GpuMovie';
 import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiTextSource, type GuiSceneNode } from '@engine/render/gpu/GpuGuiDrawList';
 
 const v = <T>(value: T) => ({ value });
@@ -177,5 +178,14 @@ describe('GpuGuiDrawList world sprites', () => {
     // Centre x 1 / w 2 = 0.5, half-size 1 / w 2 = 0.5.
     expect(Math.min(...xs)).toBeCloseTo(0);
     expect(Math.max(...xs)).toBeCloseTo(1);
+  });
+});
+
+describe('movieRect', () => {
+  it('fits the picture inside the target at its aspect', () => {
+    expect(movieRect(640, 480, 1920, 1080)).toEqual([0.75, 1]);
+    const [x, y] = movieRect(1920, 800, 800, 600);
+    expect(x).toBe(1);
+    expect(y).toBeCloseTo((4 / 3) / 2.4);
   });
 });

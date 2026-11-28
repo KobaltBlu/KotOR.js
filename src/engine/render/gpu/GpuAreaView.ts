@@ -32,6 +32,7 @@ import { GpuGui2DView, type Gui2DViewSource } from "@engine/render/gpu/GpuGui2DV
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask } from "@engine/gui/GuiDrawState";
 import type { GuiSceneNode, GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
+import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
@@ -127,6 +128,9 @@ export class GpuAreaView {
   static instance: GpuAreaView | null = null;
 
   readonly scene = new Scene();
+  /** Drawn instead of the area while a movie shows. */
+  private readonly movieScene = new Scene();
+  private readonly movie: GpuMovie;
   readonly camera = new GPUCamera(55, 1, 0.1, 1000, true);
   readonly renderer: Renderer;
   readonly textures: GpuTextureCache;
@@ -222,6 +226,8 @@ export class GpuAreaView {
     this.gui = new GpuGuiRenderer(gpu.device);
     this.gui.textureFor = (name) => this.guiTexture(name);
     this.renderer.postEffects.push(this.gui);
+    this.movie = new GpuMovie(gpu.device);
+    this.renderer.postEffects.push(this.movie);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
@@ -440,6 +446,7 @@ export class GpuAreaView {
     this.lensFlares.dispose();
     this.aspectMask.dispose();
     this.gui.dispose();
+    this.movie.dispose();
     for (const entry of this.gui3DViews.values()) entry.view.dispose();
     this.gui3DViews.clear();
     for (const mask of this.guiMasks.values()) mask.texture.dispose();
@@ -451,6 +458,11 @@ export class GpuAreaView {
 
   /** Draw one frame now (also driven by requestAnimationFrame). */
   frame(): void {
+    if (this.movie.sync(GameState.VideoManager?.movieFrame)) {
+      this.frameMovie();
+      return;
+    }
+    this.gui.enabled = true;
     const area = GameState.module?.area ?? null;
     if (area !== this.area) this.switchArea(area);
     if (!area) {
@@ -483,6 +495,20 @@ export class GpuAreaView {
     this.textures.refreshLightmapBindings();
     this.syncGui(true);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** A movie alone: no area, no GUI. */
+  private frameMovie(): void {
+    this.placeCanvas();
+    this.bloom.enabled = false;
+    this.speedBlur.enabled = false;
+    this.videoEffects.enabled = false;
+    this.lensFlares.enabled = false;
+    this.aspectMask.enabled = false;
+    this.gui.enabled = false;
+    this.lastFrameTime = 0;
+    this.syncCamera();
+    this.renderer.render(this.movieScene, this.camera);
   }
 
   /** Menus and loading screens with no area: just the GUI over black. */
