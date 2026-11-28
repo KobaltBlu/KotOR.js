@@ -254,12 +254,19 @@ export class Renderer {
   readonly computeJobs = new Set<ComputeJob>();
   /** Full-screen effects on the scene colour (bloom, film effects), in order. */
   readonly postEffects: PostEffect[] = [];
+  /**
+   * Draws the overlay meshes (Mesh.overlay) over the scene colour with a
+   * cleared depth of their own; place it in postEffects where they belong.
+   * Enabled while any overlay mesh is drawn.
+   */
+  readonly overlay: PostEffect;
   private readonly staticLists = new Map<string | number, Mesh[]>();
   private readonly dynamic: Mesh[] = [];
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
   private readonly distortionMasks: DrawItem[] = [];
   private readonly casters: DrawItem[] = [];
+  private readonly overlayItems: DrawItem[] = [];
   private readonly shadowStates = new WeakMap<Mesh, ShadowDrawState>();
   private readonly shadowLayerGroups: GPUBindGroup[] = [];
   private shadowFrameGroup: GPUBindGroup | null = null;
@@ -344,6 +351,8 @@ export class Renderer {
       pendingDraws: 0, pendingPipelines: 0, objects: 0, materials: 0,
       gpuTimes: this.timestamps?.durations ?? new Map(),
     };
+
+    this.overlay = this.createOverlayEffect();
 
     this.graph
       .addPass(this.createSkinPass())
@@ -469,6 +478,7 @@ export class Renderer {
     this.transparent.length = 0;
     this.distortionMasks.length = 0;
     this.casters.length = 0;
+    this.overlayItems.length = 0;
     this.culler?.reset();
     this.skinner.reset();
     const frustum = camera.frustum;
@@ -482,7 +492,7 @@ export class Renderer {
       objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lights0, lights1);
       if (world.radius < 0) continue;
       const transparent = mesh.material.transparent;
-      const gpuCull = !transparent && this.culler !== null && !mesh.instances;
+      const gpuCull = !transparent && !mesh.overlay && this.culler !== null && !mesh.instances;
       if (!gpuCull && !frustum.intersectsSphere(world)) { stats.culled++; continue; }
       const state = this.drawState(mesh);
       if (state === FAILED) continue;
@@ -507,6 +517,11 @@ export class Renderer {
         if (mesh.instances) this.syncInstances(mesh.instances, index);
         continue;
       }
+      if (mesh.overlay) {
+        this.overlayItems.push(item);
+        if (mesh.instances) this.syncInstances(mesh.instances, index);
+        continue;
+      }
       (transparent ? this.transparent : this.opaque).push(item);
       if (mesh.instances) this.syncInstances(mesh.instances, index);
       else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
@@ -516,6 +531,12 @@ export class Renderer {
 
     this.opaque.sort(compareOpaque);
     this.transparent.sort(compareTransparent);
+    // Opaque overlay first, then transparent back to front.
+    this.overlayItems.sort((a, b) => {
+      const at = a.mesh.material.transparent ? 1 : 0, bt = b.mesh.material.transparent ? 1 : 0;
+      return at !== bt ? at - bt : at ? compareTransparent(a, b) : compareOpaque(a, b);
+    });
+    this.overlay.enabled = this.overlayItems.length > 0;
     if (this.culler) {
       let culled = 0;
       for (const item of this.opaque) {
@@ -1108,6 +1129,27 @@ export class Renderer {
   }
 
   /** Run the enabled post effects of one stage on the scene colour. */
+  private createOverlayEffect(): PostEffect {
+    const effect: PostEffect = {
+      stage: 'scene',
+      enabled: false,
+      encode: (encoder, target) => {
+        const camera = this.camera;
+        if (!camera || !this.overlayItems.length) return;
+        const depth = this.targets.get('overlayDepth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT });
+        const pass = encoder.beginRenderPass({
+          label: 'overlay',
+          colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
+          depthStencilAttachment: { view: depth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+        });
+        pass.setBindGroup(0, this.frameBindGroup!);
+        for (const item of this.overlayItems) this.drawItem(pass, item, undefined);
+        pass.end();
+      },
+    };
+    return effect;
+  }
+
   private createPostPass(stage: PostEffect['stage']): RenderPassNode<FrameContext> {
     return {
       name: `post-${stage}`,

@@ -16,8 +16,8 @@ interface MiniGameAspectMaskShader {
   fragmentShader: string;
 }
 
-/** Design aspect matching GUI / MG HUD framing. */
-export const MINIGAME_SAFE_ASPECT = 4 / 3;
+import { MINIGAME_SAFE_ASPECT } from '@engine/render/shaders/pass/MiniGameAspectMaskGates';
+export { MINIGAME_SAFE_ASPECT };
 
 export const MiniGameAspectMaskShader: MiniGameAspectMaskShader = {
   uniforms: {

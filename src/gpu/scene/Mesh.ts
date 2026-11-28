@@ -30,6 +30,12 @@ export class Mesh extends Node {
   lights: number[] | null = null;
   /** Draw into the frame's shadow maps (opaque, non-additive materials only). */
   castShadow = false;
+  /**
+   * Draw in the renderer's overlay pass (Renderer.overlay) instead of the
+   * forward pass: over the scene with its own depth, wherever that effect
+   * sits among the post effects (a HUD that speed blur must not smear).
+   */
+  overlay = false;
   /** Overrides the geometry's draw range (e.g. one material group of a shared geometry). */
   drawRange: { start: number; count: number } | null = null;
   /**

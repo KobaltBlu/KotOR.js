@@ -245,7 +245,7 @@ export class GpuEffectVisuals {
 }
 
 /** Play the clip the game's copy of the model is playing. */
-function followClip(source: EffectModelSource, model: GpuOdysseyModel): void {
+export function followClip(source: Pick<EffectModelSource, 'animationManager'>, model: GpuOdysseyModel): void {
   const clip = source.animationManager?.currentAnimation?.name?.toLowerCase();
   if (clip && clip !== model.getAnimationName()?.toLowerCase()) {
     model.playAnimation(clip, !!source.animationManager?.currentAnimationState?.loop);

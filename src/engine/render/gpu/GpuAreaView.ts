@@ -26,6 +26,9 @@ import { GpuVideoEffects, type VideoEffectState } from "@engine/render/gpu/GpuVi
 import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
 import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
 import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
+import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
+import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
+import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { frameBufferEffectsEnabled, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
@@ -151,6 +154,12 @@ export class GpuAreaView {
   private readonly bloom: GpuBloom;
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
   private readonly speedBlur: GpuSpeedBlur;
+  /** Swoop / turret models (tracks, racers, guns, obstacles, camera HUD). */
+  private readonly miniGame: GpuMiniGameVisuals;
+  /** Regular objects' game models, which the minigame walk skips. */
+  private readonly objectModels = new Set<unknown>();
+  /** Swoop / turret 4:3 bars (last before the GUI). */
+  private readonly aspectMask: GpuAspectMask;
   /** Lens flares of the lights around the party leader (after the video effects). */
   private readonly lensFlares: GpuLensFlares;
   private readonly flareLights: FlareLight[] = [];
@@ -185,6 +194,8 @@ export class GpuAreaView {
     this.renderer.computeJobs.add(this.particles);
     this.speedBlur = new GpuSpeedBlur(gpu.device);
     this.renderer.postEffects.push(this.speedBlur);
+    // The minigame camera HUD draws after speed blur, before bloom.
+    this.renderer.postEffects.push(this.renderer.overlay);
     this.bloom = new GpuBloom(gpu.device);
     this.renderer.postEffects.push(this.bloom);
     this.videoEffects = new GpuVideoEffects(gpu.device);
@@ -192,11 +203,25 @@ export class GpuAreaView {
     this.lensFlares = new GpuLensFlares(gpu.device);
     this.lensFlares.textureFor = (name) => this.screenTexture(name);
     this.renderer.postEffects.push(this.lensFlares);
+    this.aspectMask = new GpuAspectMask(gpu.device);
+    this.renderer.postEffects.push(this.aspectMask);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
+    this.miniGame = new GpuMiniGameVisuals(this.textures, this.particles, this.scene);
     this.renderer.visibleBundleGroups = new Set();
     void this.loadDistortionTexture();
+  }
+
+  /** Minigame models while a swoop / turret game runs, and its 4:3 mask. */
+  private syncMiniGame(area: Area): void {
+    const game = area.miniGame;
+    this.aspectMask.enabled = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type });
+    const models = this.objectModels;
+    models.clear();
+    if (game) for (const object of this.objects.keys()) if (object.model) models.add(object.model);
+    const root = game ? GameState.group?.creatures as unknown as MiniGameSceneNode : undefined;
+    this.miniGame.sync(root, game?.player?.camera, models, this.frameDelta);
   }
 
   /** Speed blur follows SWMG_SetSpeedBlurEffect / Force Speed, its ratio the runner's speed. */
@@ -292,6 +317,7 @@ export class GpuAreaView {
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
     this.effects.clear();
+    this.miniGame.clear();
     this.particles.collision.dispose();
     this.particles.pointWind.dispose();
     this.renderer.dispose();
@@ -301,6 +327,7 @@ export class GpuAreaView {
     this.bloom.dispose();
     this.videoEffects.dispose();
     this.lensFlares.dispose();
+    this.aspectMask.dispose();
     this.textures.dispose();
     this.gpu.dispose();
     this.canvas.remove();
@@ -327,6 +354,7 @@ export class GpuAreaView {
     this.syncParticleEnvironment();
     this.updateObjects();
     this.effects.sync(this.objects, GameState.group?.effects as unknown as EffectGroupLike | undefined, this.frameDelta, area.spellInstances as unknown as SpellCastLike[]);
+    this.syncMiniGame(area);
     this.updateRoomAnimators(area);
     this.weather.update(area.weather?.visual, this.frameDelta);
     this.updateLights(area);
@@ -354,6 +382,7 @@ export class GpuAreaView {
       group.disposeEmitters();
     }
     this.effects.clear();
+    this.miniGame.clear();
     this.weather.clear();
     this.particles.disposeAll();
     this.particles.collision.clear();
