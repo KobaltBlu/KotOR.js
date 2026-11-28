@@ -8,6 +8,7 @@ import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
+import { GpuMarkers, type ForgeMarker } from "@engine/render/gpu/GpuMarkers";
 import { GpuWalkmeshes, type WalkmeshView } from "@engine/render/gpu/GpuWalkmeshes";
 import { GpuDebugLines, type LineBuilder, type TransformGizmo } from "@engine/render/gpu/GpuDebugLines";
 
@@ -24,6 +25,8 @@ export interface ForgePickHit {
   node: OdysseyModelNode | null;
   /** The walkmesh hit, when it was one. */
   wok?: OdysseyWalkMesh | null;
+  /** The marker's key, when a marker was hit. */
+  marker?: unknown;
 }
 
 /** What the GPU side reads from a Forge 3D viewport. */
@@ -48,6 +51,8 @@ export interface ForgeViewportSource {
   gui?: { root: GuiSceneNode; projection: ArrayLike<number>; viewInverse: ArrayLike<number> } | null;
   /** Walkmeshes the editor shows. */
   walkmeshes?: Iterable<WalkmeshView>;
+  /** Editor markers (path points, placement previews), pickable. */
+  markers?: Iterable<ForgeMarker>;
   /** The transform handle on the selection, with its size multiplier; none when nothing is attached. */
   transformGizmo?: (TransformGizmo & { size: number }) | null;
 }
@@ -62,6 +67,7 @@ export class GpuForgeView {
   private readonly textures: GpuTextureCache;
   private readonly lines: GpuDebugLines;
   private readonly walkmeshes: GpuWalkmeshes;
+  private readonly markers: GpuMarkers;
   private gui: GpuGuiRenderer | null = null;
   private guiTargets: GpuGuiTargets | null = null;
   private readonly guiTextures = new Map<string, Texture | null>();
@@ -77,6 +83,7 @@ export class GpuForgeView {
     this.view = new GpuGui3DView(gpu, this.textures);
     this.lines = new GpuDebugLines(this.view.scene);
     this.walkmeshes = new GpuWalkmeshes(this.view.scene);
+    this.markers = new GpuMarkers(this.view.scene);
     this.gizmo = new GpuDebugLines(this.view.scene, { overlay: true });
     const renderer = this.view.renderer;
     if (!renderer.postEffects.includes(renderer.overlay)) renderer.postEffects.push(renderer.overlay);
@@ -105,6 +112,7 @@ export class GpuForgeView {
     cancelAnimationFrame(this.frameHandle);
     this.lines.dispose();
     this.walkmeshes.clear();
+    this.markers.clear();
     this.gui?.dispose();
     this.guiTargets?.dispose();
     this.gizmo.dispose();
@@ -123,6 +131,8 @@ export class GpuForgeView {
     if (this.disposed || !canvas.clientWidth || !canvas.clientHeight) return null;
     const mesh = await this.view.renderer.pick(x * (canvas.width / canvas.clientWidth), y * (canvas.height / canvas.clientHeight));
     if (!mesh) return null;
+    const marker = this.markers.keyOf(mesh);
+    if (marker !== undefined) return { source: null, node: null, marker };
     const wok = this.walkmeshes.wokOf(mesh);
     if (wok) return { source: null, node: null, wok };
     const source = this.view.models.sourceOf(mesh);
@@ -162,9 +172,13 @@ export class GpuForgeView {
     env.sun.enabled = true;
     env.sun.color.setRGB(sun.r, sun.g, sun.b);
     this.walkmeshes.sync(source.walkmeshes ?? []);
+    this.markers.sync(source.markers ?? []);
     source.drawLines?.(this.lines.begin());
     this.lines.end();
     this.drawGizmo(source);
+    // Animated textures advance, and materials follow lightmap pools that grew.
+    this.textures.updateAnimations(delta);
+    this.textures.refreshLightmapBindings();
     this.view.present({ width: this.canvas.width, height: this.canvas.height, visible: true, scene: source.scene, currentCamera: source.currentCamera }, delta);
   }
 

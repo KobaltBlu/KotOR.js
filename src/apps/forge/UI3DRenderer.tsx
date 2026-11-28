@@ -241,6 +241,12 @@ export class UI3DRenderer extends EventListenerModel {
   readonly gpuLines = new Map<string, (lines: KotOR.LineBuilder) => void>();
   /** Editor line drawers shown over the scene in the WebGPU viewport, keyed by owner. */
   readonly gpuOverlayLines = new Map<string, (lines: KotOR.LineBuilder) => void>();
+  /** Pickable editor markers in the WebGPU viewport, keyed by owner; a picked marker selects its key. */
+  readonly gpuMarkers = new Map<string, () => Iterable<KotOR.ForgeMarker>>();
+
+  private *gpuMarkerList(): Generator<KotOR.ForgeMarker> {
+    for(const list of this.gpuMarkers.values()) yield* list();
+  }
   /** Walkmeshes for the WebGPU viewport, keyed by owner. */
   readonly gpuWalkmeshes = new Map<string, KotOR.WalkmeshView>();
   disableSelection: boolean = false;
@@ -879,6 +885,10 @@ export class UI3DRenderer extends EventListenerModel {
       this.pickWithRaycast();
       return;
     }
+    if(hit.marker !== undefined){
+      this.selectObject(hit.marker as THREE.Object3D);
+      return;
+    }
     const root = (hit.wok ? KotOR.WalkmeshRenderAdapter.for(hit.wok).mesh : hit.source) as unknown as THREE.Object3D | undefined;
     let object: THREE.Object3D | undefined = root;
     if(root && hit?.node){
@@ -1371,6 +1381,7 @@ export class UI3DRenderer extends EventListenerModel {
       drawOverlayLines(lines) { for(const draw of viewport.gpuOverlayLines.values()) draw(lines); },
       get transformGizmo() { return viewport.gpuTransformGizmo(); },
       get walkmeshes() { return viewport.gpuWalkmeshes.values(); },
+      get markers() { return viewport.gpuMarkerList(); },
       get gui() {
         if(!viewport.guiMode || !viewport.guiCamera) return null;
         viewport.guiCamera.updateMatrixWorld();

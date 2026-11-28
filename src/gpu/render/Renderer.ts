@@ -464,13 +464,16 @@ export class Renderer {
     const vertex = resolveVertexLayout(program.vertexInputs, attributes);
     const strip = mesh.topology === 'triangle-strip';
     const indexFormat: GPUIndexFormat = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
-    const key = `pick|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}|${depthCompare}`;
+    // Cull as the colour pass does, so a back face hidden on screen cannot win the pick.
+    const side = mesh.material.side;
+    const cullMode: GPUCullMode = side === 'double' ? 'none' : side === 'back' ? 'front' : 'back';
+    const key = `pick|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}|${depthCompare}|${cullMode}`;
     const pipeline = this.pipelines.getRenderSync(key, () => ({
       label: key,
       layout: this.layouts.pipeline(['frame']),
       vertex: { module: program.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers },
       fragment: { module: program.shader.module, entryPoint: 'fs_main', targets: [{ format: 'r32uint' }] },
-      primitive: { topology: mesh.topology, cullMode: 'none', stripIndexFormat: strip && geometry.index ? indexFormat : undefined },
+      primitive: { topology: mesh.topology, cullMode, stripIndexFormat: strip && geometry.index ? indexFormat : undefined },
       depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare },
     }));
     const record = item.record;

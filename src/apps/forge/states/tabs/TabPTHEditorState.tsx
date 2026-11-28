@@ -105,6 +105,7 @@ export class TabPTHEditorState extends TabState {
     this.ghostPreviewMesh = new THREE.Mesh(ghostGeometry, ghostMaterial);
     this.ghostPreviewMesh.visible = false;
     this.pathHelperGroup.add(this.ghostPreviewMesh);
+    this.registerGpuViews();
 
     this.addEventListener('onKeyUp', (e: KeyboardEvent) => {
       if(e.key === 'Escape'){
@@ -113,6 +114,30 @@ export class TabPTHEditorState extends TabState {
         this.ui3DRenderer.selectObject(undefined);
       } else if(e.key === 'Delete'){
         this.deleteSelectedPoint();
+      }
+    });
+  }
+
+  /** The path as the WebGPU viewport draws it: point spheres (picking selects their mesh) and cyan connections. */
+  private registerGpuViews(): void {
+    const tab = this;
+    this.ui3DRenderer.gpuMarkers.set('pth', function* (): Generator<KotOR.ForgeMarker> {
+      for(const mesh of tab.pointMeshes){
+        yield { key: mesh, position: mesh.position, radius: 0.5, color: 0x00ff00, visible: mesh.visible };
+      }
+      const ghost = tab.ghostPreviewMesh;
+      if(ghost?.visible){
+        yield { key: ghost, position: ghost.position, radius: 0.5, color: 0x00ff00, opacity: 0.5 };
+      }
+    });
+    this.ui3DRenderer.gpuLines.set('pth', (lines) => {
+      if(!this.roomsLoaded) return;
+      for(const point of this.points){
+        const a = point.vector;
+        for(const other of point.connections){
+          const b = other.vector;
+          lines.segment(a.x, a.y, a.z || 0, b.x, b.y, b.z || 0, 0x00ffff);
+        }
       }
     });
   }
@@ -245,12 +270,10 @@ export class TabPTHEditorState extends TabState {
   private onSelect(intersect: Intersection): void {
     if(this.controlMode === TabPTHEditorControlMode.SELECT){
       // SELECT mode: select points for transform controls
-      if(intersect && intersect.object){
-        const pointIndex = (intersect.object as THREE.Mesh).userData.pointIndex;
-        if(pointIndex !== undefined){
-          this.selectPoint(pointIndex);
-          return;
-        }
+      const pointIndex = pthPointIndexOf(intersect);
+      if(pointIndex !== undefined){
+        this.selectPoint(pointIndex);
+        return;
       }
       this.selectPoint(-1);
     } else if(this.controlMode === TabPTHEditorControlMode.ADD_POINT){
@@ -287,11 +310,11 @@ export class TabPTHEditorState extends TabState {
   }
   
   private handleConnection(intersect: Intersection | undefined): void {
-    if(!intersect || !intersect.object){
+    if(!intersect){
       return;
     }
     
-    const pointIndex = (intersect.object as THREE.Mesh).userData.pointIndex;
+    const pointIndex = pthPointIndexOf(intersect);
     if(pointIndex !== undefined && pointIndex >= 0 && pointIndex < this.points.length){
       const clickedPoint = this.points[pointIndex];
       
@@ -966,4 +989,11 @@ export class TabPTHEditorState extends TabState {
 
     this.blueprint = pth;
   }
+}
+
+/** The path point a selection names: the viewport hands over the picked object (or a raycast hit holding it). */
+function pthPointIndexOf(picked: unknown): number | undefined {
+  const object = (picked as { object?: THREE.Object3D } | undefined)?.object ?? (picked as THREE.Object3D | undefined);
+  const index = object?.userData?.pointIndex;
+  return typeof index === 'number' ? index : undefined;
 }
