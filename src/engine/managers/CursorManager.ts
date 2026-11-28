@@ -2,7 +2,6 @@ import * as THREE from "three";
 import type { GuiSprite } from "@engine/gui/GuiDrawState";
 
 import { Box3, Raycaster, Vector3 } from "@math";
-import { TextureLoader } from "@engine/loaders";
 import { Mouse } from "@engine/controls/Mouse";
 import type { GameObject } from "@engine/module/GameObject";
 import type { Creature } from "@engine/module/Creature";
@@ -104,19 +103,19 @@ export class CombatReticlePulse {
 export class CursorManager {
 	/** Reference to the active `MenuManager` type for UI state checks */
 	static MenuManager: typeof MenuManager;
-	
-	/** Map of named cursor sprite materials (e.g., "default", "attack") */
-	static cursorMaterials: Map<string, THREE.SpriteMaterial> = new Map();
-	
-	/** Main cursor sprite shown in the UI layer */
-	static cursor: THREE.Sprite;
+
+	/** Texture resref for each named cursor or reticle look (e.g., "default", "attack"). */
+	static cursorTextures: Map<string, string> = new Map();
+
+	/** Main cursor shown in the UI layer: a plain node carrying a {@link GuiSprite}. */
+	static cursor: THREE.Object3D;
 	/** Primary reticle shown over hovered objects */
-	static reticle: THREE.Sprite;
+	static reticle: THREE.Object3D;
 	/** Secondary reticle shown over selected objects */
-	static reticle2: THREE.Sprite;
-	/** Directional arrow sprite (friendly/hostile) */
-	static arrow: THREE.Sprite;
-	
+	static reticle2: THREE.Object3D;
+	/** Directional arrow (friendly/hostile) */
+	static arrow: THREE.Object3D;
+
 	/** Three.js node for the currently selected object (reticle anchor) */
 	static selected: THREE.Object3D;
 	/** Game module object currently selected */
@@ -129,7 +128,7 @@ export class CursorManager {
 	/** combat-reticle swell */
 	static combatReticlePulse = new CombatReticlePulse();
 	static lastCombatReticleTargetId: number = -1;
-	
+
 	/** Subset of module objects considered for selection/hover */
 	static visibleObjects: GameObject[];
 
@@ -290,86 +289,40 @@ export class CursorManager {
 		}
 		return { hostile: true, material: 'reticleH2' };
 	}
-	
+
 	/**
 	 * Initializes cursor/reticle materials and sprites, and loads textures.
 	 */
 	static async init(){
-		CursorManager.cursorMaterials.set('default', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('defaultD', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('select', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('selectD', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('bash', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('bashD', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('door', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('doorD', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('use', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('useD', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('talk', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('talkD', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('trap', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('trapD', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('attack', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('attackD', new THREE.SpriteMaterial());
+		const tsl = ApplicationProfile.GameKey == GameEngineType.TSL;
+		const looks: [string, string][] = [
+			['default', 'gui_mp_defaultU'], ['defaultD', 'gui_mp_defaultD'],
+			['select', 'gui_mp_selectU'], ['selectD', 'gui_mp_selectD'],
+			['door', 'gui_mp_doorU'], ['doorD', 'gui_mp_doorD'],
+			['use', 'gui_mp_useU'], ['useD', 'gui_mp_useD'],
+			['talk', 'gui_mp_talkU'], ['talkD', 'gui_mp_talkD'],
+			['trap', 'gui_mp_dismineU'], ['trapD', 'gui_mp_dismineD'],
+			['attack', tsl ? 'gui_mp_killU' : 'gui_mp_attackU'], ['attackD', tsl ? 'gui_mp_killD' : 'gui_mp_attackD'],
+			['reticleF', 'friendlyreticle'], ['reticleF2', 'friendlyreticle2'],
+			['reticleH', 'hostilereticle'], ['reticleH2', 'hostilereticle2'],
+			['reticleCombat', 'combatreticle'],
+			['arrowF', 'friendlyarrow'], ['arrowH', 'hostilearrow'],
+		];
+		for(const [key, resref] of looks){
+			CursorManager.cursorTextures.set(key, resref.toLowerCase());
+		}
 
-		CursorManager.cursorMaterials.set('reticleF', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('reticleF2', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('reticleH', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('reticleH2', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('reticleCombat', new THREE.SpriteMaterial());
-
-		CursorManager.cursorMaterials.set('arrowF', new THREE.SpriteMaterial());
-		CursorManager.cursorMaterials.set('arrowH', new THREE.SpriteMaterial());
-
-
-		CursorManager.cursor = new THREE.Sprite( CursorManager.cursorMaterials.get('default') );
+		CursorManager.cursor = CursorManager.createSprite('default');
 		CursorManager.cursor.scale.set( 32, 32, 1.0 );
 		CursorManager.cursor.position.z = 1;
-		// Renderer-neutral: the current cursor art as a GUI sprite.
-		const cursorSprite = CursorManager.cursor;
-		CursorManager.cursor.userData.guiSprite = {
-			get texture() { return (cursorSprite.material as THREE.SpriteMaterial).map?.name || null; },
-			color: { r: 1, g: 1, b: 1 },
-			get opacity() { return (cursorSprite.material as THREE.SpriteMaterial).opacity; },
-			minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
-		} satisfies GuiSprite;
 		commitGuiTransform(CursorManager.cursor);
-
-		TextureLoader.enQueue('gui_mp_defaultU', CursorManager.cursorMaterials.get('default'));
-		TextureLoader.enQueue('gui_mp_defaultD', CursorManager.cursorMaterials.get('defaultD'));
-		TextureLoader.enQueue('gui_mp_doorU', CursorManager.cursorMaterials.get('door'));
-		TextureLoader.enQueue('gui_mp_doorD', CursorManager.cursorMaterials.get('doorD'));
-		TextureLoader.enQueue('gui_mp_talkU', CursorManager.cursorMaterials.get('talk'));
-		TextureLoader.enQueue('gui_mp_talkD', CursorManager.cursorMaterials.get('talkD'));
-		TextureLoader.enQueue('gui_mp_useU', CursorManager.cursorMaterials.get('use'));
-		TextureLoader.enQueue('gui_mp_useD', CursorManager.cursorMaterials.get('useD'));
-		if(ApplicationProfile.GameKey == GameEngineType.TSL){
-			TextureLoader.enQueue('gui_mp_killU', CursorManager.cursorMaterials.get('attack'));
-			TextureLoader.enQueue('gui_mp_killD', CursorManager.cursorMaterials.get('attackD'));
-		}else{
-			TextureLoader.enQueue('gui_mp_attackU', CursorManager.cursorMaterials.get('attack'));
-			TextureLoader.enQueue('gui_mp_attackD', CursorManager.cursorMaterials.get('attackD'));
-		}
-		TextureLoader.enQueue('gui_mp_dismineU', CursorManager.cursorMaterials.get('trap'));
-		TextureLoader.enQueue('gui_mp_dismineD', CursorManager.cursorMaterials.get('trapD'));
-		TextureLoader.enQueue('gui_mp_selectU', CursorManager.cursorMaterials.get('select'));
-		TextureLoader.enQueue('gui_mp_selectD', CursorManager.cursorMaterials.get('selectD'));
 
 		CursorManager.setCursor('default');
 
-		CursorManager.reticle = new THREE.Sprite( CursorManager.cursorMaterials.get('reticleF') );
-		CursorManager.reticle2 = new THREE.Sprite( CursorManager.cursorMaterials.get('reticleF2') );
-		CursorManager.arrow = new THREE.Sprite( CursorManager.cursorMaterials.get('arrowF') );
-		
-		// Renderer-neutral: each reticle's current art as a world sprite.
-		for(const reticle of [CursorManager.reticle, CursorManager.reticle2]){
-			reticle.userData.guiSprite = {
-				get texture() { return (reticle.material as THREE.SpriteMaterial).map?.name || null; },
-				color: { r: 1, g: 1, b: 1 },
-				get opacity() { return (reticle.material as THREE.SpriteMaterial).opacity; },
-				minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
-			} satisfies GuiSprite;
-		}
+		CursorManager.reticle = CursorManager.createSprite('reticleF');
+		CursorManager.reticle2 = CursorManager.createSprite('reticleF2');
+		CursorManager.arrow = CursorManager.createSprite('arrowF');
+
 		CursorManager.reticle.scale.set( 0.5, 0.5, 0.5 );
 		CursorManager.reticle.name = 'reticle';
 		CursorManager.reticle.renderOrder = 1;
@@ -379,37 +332,32 @@ export class CursorManager {
 		CursorManager.arrow.scale.set( 32.0, 32.0, 1.0 );
 		CursorManager.arrow.name = 'arrow';
 		commitGuiTransform(CursorManager.arrow);
-		TextureLoader.enQueue('friendlyreticle', CursorManager.cursorMaterials.get('reticleF'));
-		TextureLoader.enQueue('friendlyreticle2', CursorManager.cursorMaterials.get('reticleF2'));
-		TextureLoader.enQueue('hostilereticle', CursorManager.cursorMaterials.get('reticleH'));
-		TextureLoader.enQueue('hostilereticle2', CursorManager.cursorMaterials.get('reticleH2'));
-		TextureLoader.enQueue('combatreticle', CursorManager.cursorMaterials.get('reticleCombat'));
+	}
 
-		TextureLoader.enQueue('friendlyarrow', CursorManager.cursorMaterials.get('arrowF'));
-		TextureLoader.enQueue('hostilearrow', CursorManager.cursorMaterials.get('arrowH'));
+	/** A node drawing one of the named looks as a unit quad. */
+	private static createSprite(look: string): THREE.Object3D {
+		const node = new THREE.Object3D();
+		node.userData.guiSprite = {
+			texture: CursorManager.cursorTextures.get(look) ?? null,
+			color: { r: 1, g: 1, b: 1 },
+			opacity: 1,
+			minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+		} satisfies GuiSprite;
+		return node;
+	}
 
-		await TextureLoader.LoadQueue();
-
-		for(const key of CursorManager.cursorMaterials.keys()){
-			const mat = CursorManager.cursorMaterials.get(key);
-			if(mat){
-				mat.depthTest = false;
-				mat.depthWrite = false;
-				mat.transparent = true;
-				mat.alphaTest = 0.51;
-			}
-		}
+	/** Switch a cursor or reticle node to a named look. */
+	private static setLook(node: THREE.Object3D | undefined, look: string): void {
+		const texture = CursorManager.cursorTextures.get(look);
+		const sprite = node?.userData.guiSprite as GuiSprite | undefined;
+		if(texture && sprite) sprite.texture = texture;
 	}
 
 	/**
-	 * Sets the current cursor sprite material by name.
+	 * Sets the current cursor look by name (its pressed variant while the mouse is down).
 	 */
 	static setCursor(cursor = 'default'){
-		const cursorName = !Mouse.leftDown ? cursor : cursor+'D';
-		const cursorMaterial = CursorManager.cursorMaterials.get(cursorName);
-		if(CursorManager.cursor.material != cursorMaterial){
-			CursorManager.cursor.material = cursorMaterial;
-		}
+		CursorManager.setLook(CursorManager.cursor, !Mouse.leftDown ? cursor : cursor+'D');
 	}
 
 	/**
@@ -435,24 +383,20 @@ export class CursorManager {
 	}
 
 	/**
-	 * Sets the primary reticle material by name (guarded to avoid redundant swaps).
+	 * Sets the primary reticle look by name.
 	 */
 	static setReticle(reticle = 'reticleF'){
-		const reticleMaterial = CursorManager.cursorMaterials.get(reticle);
-		if(reticleMaterial && CursorManager.reticle.material != reticleMaterial)
-			CursorManager.reticle.material = reticleMaterial;
+		CursorManager.setLook(CursorManager.reticle, reticle);
 	}
 
 	/**
-	 * Sets the secondary reticle material by name (guarded to avoid redundant swaps).
+	 * Sets the secondary reticle look by name.
 	 */
 	static setReticle2(reticle = 'reticleF'){
-		const reticleMaterial = CursorManager.cursorMaterials.get(reticle);
-		if(reticleMaterial && CursorManager.reticle2.material != reticleMaterial)
-			CursorManager.reticle2.material = reticleMaterial;
+		CursorManager.setLook(CursorManager.reticle2, reticle);
 	}
 
-	static applyReticleScale(sprite: THREE.Sprite, object: GameObject | undefined, pulseExtraPx = 0){
+	static applyReticleScale(sprite: THREE.Object3D, object: GameObject | undefined, pulseExtraPx = 0){
 		const player = GameState.PartyManager.getCurrentPlayer();
 		if(!object || !player || !sprite){
 			return;

@@ -34,8 +34,8 @@ export class InGameDialog extends GameMenu {
   //letterbox
   canLetterbox: boolean;
   letterBoxed: boolean;
-  topBar: THREE.Mesh;
-  bottomBar: THREE.Mesh;
+  topBar: THREE.Object3D;
+  bottomBar: THREE.Object3D;
 
   // GameMenu.show applies this.engineMode — must be DIALOG, not GUI default
   engineMode: EngineMode = EngineMode.DIALOG;
@@ -63,10 +63,8 @@ export class InGameDialog extends GameMenu {
         GameState.CutsceneManager.selectReplyAtIndex(index);
       }
 
-      const geometry = new THREE.PlaneGeometry( 1, 1, 1 );
-      const material = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.FrontSide });
-      this.topBar = new THREE.Mesh( geometry, material );
-      this.bottomBar = new THREE.Mesh( geometry, material );
+      this.topBar = new THREE.Object3D();
+      this.bottomBar = new THREE.Object3D();
 
       // Renderer-neutral: a solid black unit quad (scaled to the bar).
       this.topBar.userData.guiSolid = this.bottomBar.userData.guiSolid = LETTERBOX_SOLID;

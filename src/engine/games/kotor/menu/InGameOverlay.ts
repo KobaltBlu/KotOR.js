@@ -8,6 +8,7 @@ import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import * as THREE from "three";
 import { Vector3 } from "@math";
+import type { GuiSprite } from "@engine/gui/GuiDrawState";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { TalentObject } from "@engine/talents";
@@ -211,8 +212,10 @@ export class InGameOverlay extends GameMenu {
   LBL_TARGET2: GUIButton;
   miniMap: LBL_MapView;
 
-  namePlateArrow: THREE.Mesh;
-  namePlateArrowMaterial: THREE.MeshBasicMaterial;
+  /** The target name plate's direction arrow: a plain node carrying {@link namePlateArrowSprite}. */
+  namePlateArrow: THREE.Object3D;
+  /** Its draw data; the texture flips between the friendly and hostile arrow. */
+  readonly namePlateArrowSprite: GuiSprite = { texture: 'friendlyarrow', color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
 
   /** GUI layout gaps / width from GUI init. */
   targetMenuLayout: TargetMenuLayout;
@@ -541,11 +544,8 @@ export class InGameOverlay extends GameMenu {
         preloadTexturesMap.set(texture, tex);
       }
 
-      const arrowGeometry = new THREE.PlaneGeometry( 1, 1, 1 );
-      const arrowMaterial = new THREE.MeshBasicMaterial( { color: 0xffffff, transparent: false, blending: THREE.AdditiveBlending } );
-      arrowMaterial.map = preloadTexturesMap.get('friendlyarrow');
-      this.namePlateArrowMaterial = arrowMaterial;
-      this.namePlateArrow = new THREE.Mesh( arrowGeometry, arrowMaterial );
+      this.namePlateArrow = new THREE.Object3D();
+      this.namePlateArrow.userData.guiSprite = this.namePlateArrowSprite;
       this.namePlateArrow.scale.x = 32;
       this.namePlateArrow.scale.y = 32;
       commitGuiTransform(this.namePlateArrow);
@@ -648,7 +648,7 @@ export class InGameOverlay extends GameMenu {
   }
 
   TogglePartyMember(nth = 0, bVisible = false) {
-    if (!bVisible) { 
+    if (!bVisible) {
       this.getControlByName('LBL_CMBTEFCTRED' + (nth + 1))?.hide();
       this.getControlByName('LBL_CMBTEFCTINC' + (nth + 1))?.hide();
       this.getControlByName('LBL_LEVELUP' + (nth + 1))?.hide();
@@ -715,7 +715,7 @@ export class InGameOverlay extends GameMenu {
     return (
       !this.manager.MenuContainer.bVisible &&
       !!GameState.CursorManager.selectedObject &&
-      isGameObject(GameState.CursorManager.selectedObject) 
+      isGameObject(GameState.CursorManager.selectedObject)
     );
   }
 
@@ -1019,17 +1019,13 @@ export class InGameOverlay extends GameMenu {
         this.PB_HEALTH.setFillTextureName('enemy_bar');
         this.PB_HEALTH.setFillTexture(preloadTexturesMap.get('enemy_bar'));
       }
-      if (this.namePlateArrowMaterial) {
-        this.namePlateArrowMaterial.map = preloadTexturesMap.get('hostilearrow');
-      }
+      this.namePlateArrowSprite.texture = 'hostilearrow';
     } else {
       if (this.PB_HEALTH.getFillTextureName() != 'friend_bar') {
         this.PB_HEALTH.setFillTextureName('friend_bar');
         this.PB_HEALTH.setFillTexture(preloadTexturesMap.get('friend_bar'));
       }
-      if (this.namePlateArrowMaterial) {
-        this.namePlateArrowMaterial.map = preloadTexturesMap.get('friendlyarrow');
-      }
+      this.namePlateArrowSprite.texture = 'friendlyarrow';
     }
 
     if (this.LBL_NAME.text.text != selected.getName()) {
@@ -1339,7 +1335,7 @@ export class InGameOverlay extends GameMenu {
     this.TogglePartyMember(0, false);
     this.TogglePartyMember(1, false);
     this.TogglePartyMember(2, false);
-    
+
     for (let i = 0; i < GameState.PartyManager.party.length; i++) {
       let partyMember = GameState.PartyManager.party[i];
       let id = i;
@@ -1447,5 +1443,5 @@ export class InGameOverlay extends GameMenu {
       }
     }
   }
-  
+
 }

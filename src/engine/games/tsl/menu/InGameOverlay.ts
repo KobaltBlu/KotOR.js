@@ -385,10 +385,8 @@ export class InGameOverlay extends K1_InGameOverlay {
         preloadTexturesMap.set(texture, tex);
       }
 
-      const arrowGeometry = new THREE.PlaneGeometry( 1, 1, 1 );
-      const arrowMaterial = new THREE.MeshBasicMaterial( { color: 0xffffff, transparent: false, blending: THREE.AdditiveBlending } );
-      arrowMaterial.map = preloadTexturesMap.get('friendlyarrow');
-      this.namePlateArrow = new THREE.Mesh( arrowGeometry, arrowMaterial );
+      this.namePlateArrow = new THREE.Object3D();
+      this.namePlateArrow.userData.guiSprite = this.namePlateArrowSprite;
       this.namePlateArrow.scale.x = 32;
       this.namePlateArrow.scale.y = 32;
       this.namePlateArrow.renderOrder = 5;
@@ -417,5 +415,5 @@ export class InGameOverlay extends K1_InGameOverlay {
   resize() {
     super.resize();
   }
-  
+
 }
