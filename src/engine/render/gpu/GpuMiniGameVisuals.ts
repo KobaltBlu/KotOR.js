@@ -135,6 +135,16 @@ export class GpuMiniGameVisuals {
     return null;
   }
 
+  /** The built models of every source at or below `root` in the scene tree. */
+  *modelsUnder(root: unknown): Generator<GpuOdysseyModel> {
+    for (const [source, entry] of this.entries) {
+      if (!entry.model) continue;
+      for (let n: MiniGameSceneNode | null | undefined = source; n; n = n.parent) {
+        if (n === root) { yield entry.model; break; }
+      }
+    }
+  }
+
   /** Remove every minigame model (area switch). */
   clear(): void {
     for (const entry of this.entries.values()) this.release(entry);

@@ -9,6 +9,7 @@ import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { GpuMarkers, type ForgeMarker } from "@engine/render/gpu/GpuMarkers";
+import { GpuHighlights, type ForgeHighlight } from "@engine/render/gpu/GpuHighlights";
 import { GpuWalkmeshes, type WalkmeshView } from "@engine/render/gpu/GpuWalkmeshes";
 import { GpuDebugLines, type LineBuilder, type TransformGizmo } from "@engine/render/gpu/GpuDebugLines";
 
@@ -53,6 +54,8 @@ export interface ForgeViewportSource {
   walkmeshes?: Iterable<WalkmeshView>;
   /** Editor markers (path points, placement previews), pickable. */
   markers?: Iterable<ForgeMarker>;
+  /** Objects outlined (the selection, and a faint rim on everything selectable). */
+  highlights?: Iterable<ForgeHighlight>;
   /** The transform handle on the selection, with its size multiplier; none when nothing is attached. */
   transformGizmo?: (TransformGizmo & { size: number }) | null;
 }
@@ -68,6 +71,7 @@ export class GpuForgeView {
   private readonly lines: GpuDebugLines;
   private readonly walkmeshes: GpuWalkmeshes;
   private readonly markers: GpuMarkers;
+  private readonly highlights = new GpuHighlights();
   private gui: GpuGuiRenderer | null = null;
   private guiTargets: GpuGuiTargets | null = null;
   private readonly guiTextures = new Map<string, Texture | null>();
@@ -113,6 +117,7 @@ export class GpuForgeView {
     this.lines.dispose();
     this.walkmeshes.clear();
     this.markers.clear();
+    this.highlights.clear();
     this.gui?.dispose();
     this.guiTargets?.dispose();
     this.gizmo.dispose();
@@ -176,6 +181,7 @@ export class GpuForgeView {
     this.markers.sync(source.markers ?? [], lines);
     source.drawLines?.(lines);
     this.lines.end();
+    this.highlights.sync(source.highlights ?? [], (root) => this.view.models.modelsUnder(root));
     this.drawGizmo(source);
     // Animated textures advance, and materials follow lightmap pools that grew.
     this.textures.updateAnimations(delta);

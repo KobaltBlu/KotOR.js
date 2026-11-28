@@ -541,6 +541,7 @@ export class TabModuleEditorState extends TabState {
       }
     });
     this.ui3DRenderer.gpuMarkers.set('module', () => this.moduleGpuMarkers(shown));
+    this.ui3DRenderer.gpuHighlights.set('module', () => this.highlightService.gpuHighlights());
   }
 
   private moduleGpuMarkers(shown: (object: THREE.Object3D) => boolean): KotOR.ForgeMarker[] {

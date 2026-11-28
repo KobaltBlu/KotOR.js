@@ -247,6 +247,12 @@ export class UI3DRenderer extends EventListenerModel {
   private *gpuMarkerList(): Generator<KotOR.ForgeMarker> {
     for(const list of this.gpuMarkers.values()) yield* list();
   }
+  /** Outlined objects in the WebGPU viewport, keyed by owner. */
+  readonly gpuHighlights = new Map<string, () => Iterable<KotOR.ForgeHighlight>>();
+
+  private *gpuHighlightList(): Generator<KotOR.ForgeHighlight> {
+    for(const list of this.gpuHighlights.values()) yield* list();
+  }
   /** Walkmeshes for the WebGPU viewport, keyed by owner. */
   readonly gpuWalkmeshes = new Map<string, KotOR.WalkmeshView>();
   disableSelection: boolean = false;
@@ -1382,6 +1388,7 @@ export class UI3DRenderer extends EventListenerModel {
       get transformGizmo() { return viewport.gpuTransformGizmo(); },
       get walkmeshes() { return viewport.gpuWalkmeshes.values(); },
       get markers() { return viewport.gpuMarkerList(); },
+      get highlights() { return viewport.gpuHighlightList(); },
       get gui() {
         if(!viewport.guiMode || !viewport.guiCamera) return null;
         viewport.guiCamera.updateMatrixWorld();

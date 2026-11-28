@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import type { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
+import type * as KotOR from "@apps/forge/KotOR";
 
 export const HIGHLIGHT_IDLE_COLOR = 0x44aaff;
 export const HIGHLIGHT_SELECTED_COLOR = 0xffee66;
@@ -19,6 +20,9 @@ export const HIGHLIGHT_IDLE_SCALE = 1.035;
 export const HIGHLIGHT_SELECTED_SCALE = 1.075;
 
 const OUTLINE_NAME = "selection-outline";
+
+const IDLE_GPU = { color: new THREE.Color(HIGHLIGHT_IDLE_COLOR).getHex(THREE.LinearSRGBColorSpace), opacity: HIGHLIGHT_IDLE_OPACITY, scale: HIGHLIGHT_IDLE_SCALE };
+const SELECTED_GPU = { color: new THREE.Color(HIGHLIGHT_SELECTED_COLOR).getHex(THREE.LinearSRGBColorSpace), opacity: HIGHLIGHT_SELECTED_OPACITY, scale: HIGHLIGHT_SELECTED_SCALE };
 
 interface OutlineEntry {
   meshes: THREE.Mesh[];
@@ -163,6 +167,16 @@ export class SelectionHighlightService {
     entry.selected = selected;
     for (const mesh of entry.meshes) {
       applyStrength(mesh, selected);
+    }
+  }
+
+  /**
+   * The outlines as the WebGPU viewport draws them: each outlined object's
+   * container, idle or selected strength (colours linear).
+   */
+  *gpuHighlights(): Generator<KotOR.ForgeHighlight> {
+    for (const [object, entry] of this.entries) {
+      yield entry.selected ? { root: object.container, ...SELECTED_GPU } : { root: object.container, ...IDLE_GPU };
     }
   }
 
