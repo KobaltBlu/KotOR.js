@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { scissorRect } from '@engine/render/gpu/GpuGuiRenderer';
+import { orthoViewProjection } from '@engine/render/gpu/GpuGui2DView';
 import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiTextSource, type GuiSceneNode } from '@engine/render/gpu/GpuGuiDrawList';
 
 const v = <T>(value: T) => ({ value });
@@ -123,6 +124,29 @@ describe('GpuGuiDrawList render targets', () => {
     list.build({ children: [control(1, state, 0, undefined, [quad])] }, identity);
     // vertex 0 is corner 0 (TL), uv v = 1 → 0
     expect(list.vertices[3]).toBe(0);
+  });
+});
+
+describe('GpuGuiDrawList sprites', () => {
+  it('draws a fog sprite tiled with its mask uv flipped', () => {
+    const list = new GpuGuiDrawList();
+    const mask = { name: '__gui_mask_fog', data: new Uint8Array(4), width: 2, height: 2, revision: 0 };
+    const sprite = { texture: 'blackdot', color: white, opacity: 1, minX: -1, maxX: 1, minY: -1, maxY: 1, mask, tileX: 8, tileY: 4 };
+    const node: GuiSceneNode = { matrixWorld: translate(0, 0), userData: { guiSprite: sprite } as any };
+    list.build({ children: [node] }, identity);
+    expect(list.batches).toEqual([{ border: 'blackdot', highlight: '__gui_mask_fog', first: 0, count: 6, clip: null }]);
+    const d = list.vertices;
+    // TL: uv (0, 4) tiled, mask uv (0, 0), mode 3
+    expect([d[2], d[3], d[8], d[9], d[12]]).toEqual([0, 4, 0, 0, 3]);
+  });
+});
+
+describe('orthoViewProjection', () => {
+  it('maps the camera frustum around its position to NDC', () => {
+    const m = orthoViewProjection({ left: -50, right: 50, top: 25, bottom: -25, position: { x: 100, y: 10 } });
+    expect(m[0] * 150 + m[12]).toBeCloseTo(1);
+    expect(m[0] * 50 + m[12]).toBeCloseTo(-1);
+    expect(m[5] * 35 + m[13]).toBeCloseTo(1);
   });
 });
 

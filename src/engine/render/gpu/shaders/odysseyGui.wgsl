@@ -1,7 +1,9 @@
 // GUI chrome and text: clip-space triangles from the GUI draw list. Each
 // vertex carries the border and highlight tints (alpha 0 = no map) and the
 // hover mode: 0 border only, 1 highlight where it has alpha else border,
-// 2 highlight laid over the border.
+// 2 highlight laid over the border. Mode 3 is map fog: the border map tiled
+// (uv carries the tiling) and averaged with a half-tile offset, its alpha
+// from the mask in the highlight slot at the uv in highlightTint.xy.
 
 struct VsIn {
   @location(0) position: vec2<f32>,
@@ -45,6 +47,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let border = textureSample(borderMap, guiSampler, in.uv) * in.tint;
   let highlight = textureSample(highlightMap, guiSampler, in.uv) * in.highlightTint;
   let mode = in.modeOpacity.x;
+  if (mode > 2.5) {
+    let a = textureSampleLevel(borderMap, guiSampler, fract(in.uv), 0.0);
+    let b = textureSampleLevel(borderMap, guiSampler, fract(in.uv + vec2<f32>(0.5)), 0.0);
+    let mask = textureSampleLevel(highlightMap, guiSampler, in.highlightTint.xy, 0.0).r;
+    return vec4<f32>(mix(a, b, 0.5).rgb * in.tint.rgb, mask * in.modeOpacity.y);
+  }
   var color = border;
   if (mode > 1.5) {
     color = alphaOver(border, highlight);

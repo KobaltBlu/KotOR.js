@@ -20,6 +20,8 @@ export function scissorRect(clip: readonly number[] | null, width: number, heigh
 export class GpuGuiRenderer implements PostEffect {
   readonly stage = 'final' as const;
   enabled = true;
+  /** Clear the target to this colour first (offscreen GUI scenes); null draws over it. */
+  clearColor: GPUColor | null = null;
   readonly list = new GpuGuiDrawList();
   /** Resolves a GUI texture by resref (null until loaded). */
   textureFor: (name: string) => Texture | null = () => null;
@@ -58,7 +60,17 @@ export class GpuGuiRenderer implements PostEffect {
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
     const list = this.list;
-    if (!list.vertexCount) return;
+    const clearOnly = (): void => {
+      if (!this.clearColor) return;
+      encoder.beginRenderPass({
+        label: 'gui-clear',
+        colorAttachments: [{ view: target.color.createView(), loadOp: 'clear', clearValue: this.clearColor, storeOp: 'store' }],
+      }).end();
+    };
+    if (!list.vertexCount) {
+      clearOnly();
+      return;
+    }
     const draws: { group: GPUBindGroup; first: number; count: number; clip: readonly number[] | null }[] = [];
     for (const batch of list.batches) {
       const border = batch.border ? this.textureFor(batch.border) : null;
@@ -67,13 +79,18 @@ export class GpuGuiRenderer implements PostEffect {
       if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
       draws.push({ group: this.group(border, highlight), first: batch.first, count: batch.count, clip: batch.clip });
     }
-    if (!draws.length) return;
+    if (!draws.length) {
+      clearOnly();
+      return;
+    }
     const bytes = list.vertexCount * GUI_VERTEX_FLOATS * 4;
     this.ensureBuffer(bytes);
     this.device.queue.writeBuffer(this.buffer!, 0, list.vertices.buffer, list.vertices.byteOffset, bytes);
     const pass = encoder.beginRenderPass({
       label: 'gui',
-      colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
+      colorAttachments: [this.clearColor
+        ? { view: target.color.createView(), loadOp: 'clear', clearValue: this.clearColor, storeOp: 'store' }
+        : { view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
     });
     pass.setPipeline(this.pipeline(target.format));
     pass.setVertexBuffer(0, this.buffer!);

@@ -11,6 +11,7 @@ import { TextureLoader } from "@engine/loaders";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform, flushGuiMatrices, freezeGuiObject } from "@engine/gui/guiMatrix";
 import { RenderPerfStats } from "@engine/render/RenderPerfStats";
+import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask, type GuiSprite } from "@engine/gui/GuiDrawState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 
@@ -28,7 +29,20 @@ const planeGeometry = new THREE.PlaneGeometry(1, 1, 1, 1);
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+const UNIT_RECT = { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+const NO_FOG = new Uint8Array(1);
+
 export class LBL_MapView {
+  private static nextId = 0;
+  /** Renderers that draw the view natively find it by its texture name. */
+  readonly textureName: string = `${GUI_RENDER_TARGET_PREFIX}mapview_${LBL_MapView.nextId}`;
+  readonly guiTargetKind = '2d';
+  /** Renderer-neutral draw records for the map art, fog, arrow and markers. */
+  private readonly mapSprite: GuiSprite = { texture: null, color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT };
+  private readonly fogSprite: GuiSprite = { texture: 'blackdot', color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT, mask: null, tileX: 1, tileY: 1 };
+  private readonly arrowSprite: GuiSprite = { texture: 'mm_barrow', color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT };
+  private readonly fogMask: GuiMask;
+
   LBL_MAPVIEW: GUILabel;
   control: GUIControl;
 
@@ -116,6 +130,17 @@ export class LBL_MapView {
     );
 
     this.texture = new THREE.WebGLRenderTarget( this.width, this.height, { minFilter: THREE.LinearFilter, magFilter: THREE.NearestFilter});
+    this.texture.texture.name = this.textureName;
+    GUI_RENDER_TARGETS.set(this.textureName, this);
+    const view = this;
+    this.fogMask = {
+      name: `${GUI_MASK_PREFIX}mapfog_${LBL_MapView.nextId++}`,
+      get data() { return view.areaMap?.fogAlphaPixelData ?? NO_FOG; },
+      get width() { return view.areaMap ? view.areaMap.mapResX + 1 : 1; },
+      get height() { return view.areaMap ? view.areaMap.mapResY + 1 : 1; },
+      get revision() { return view.areaMap?.fogAlphaRevision ?? -1; },
+    };
+    GUI_RENDER_TARGETS.set(this.fogMask.name, this.fogMask);
     this.tDepth = null;
     this.clearColor = new Color(0x000000);
 
@@ -135,6 +160,7 @@ export class LBL_MapView {
     });
 
     this.mapPlane = new THREE.Mesh(planeGeometry, mapPlaneMaterial);
+    this.mapPlane.userData.guiSprite = this.mapSprite;
     this.mapPlane.position.set(0, 0, 0);
     commitGuiTransform(this.mapPlane);
     this.mapGroup.add(this.mapPlane);
@@ -153,6 +179,7 @@ export class LBL_MapView {
     fogPlaneMaterial.transparent = true;
 
     this.fogPlane = new THREE.Mesh(planeGeometry, fogPlaneMaterial);
+    this.fogPlane.userData.guiSprite = this.fogSprite;
     this.fogPlane.position.set(0, 0, 0);
     commitGuiTransform(this.fogPlane);
     this.scene.add(this.fogPlane);
@@ -164,6 +191,7 @@ export class LBL_MapView {
     });
 
     this.arrowPlane = new THREE.Mesh(planeGeometry, arrowPlaneMaterial);
+    this.arrowPlane.userData.guiSprite = this.arrowSprite;
     this.arrowPlane.position.set(0, 0, 0);
     this.arrowPlane.scale.set(this.arrowSize, this.arrowSize, 0);
     commitGuiTransform(this.arrowPlane);
@@ -174,8 +202,10 @@ export class LBL_MapView {
       transparent: true,
     });
 
+    const pmSprite: GuiSprite = { texture: 'lbl_mapcircle', color: pmCircleMaterial.color, opacity: 1, ...UNIT_RECT };
     for(let i = 0; i < 2; i++){
       const pmCircle = new THREE.Mesh(planeGeometry, pmCircleMaterial);
+      pmCircle.userData.guiSprite = pmSprite;
       pmCircle.scale.set(16, 16, 1);
       commitGuiTransform(pmCircle);
       this.partyGroup.add(pmCircle);
@@ -279,6 +309,7 @@ export class LBL_MapView {
     this.mapTexture.wrapT = THREE.RepeatWrapping;
     const material = this.mapPlane.material as THREE.MeshBasicMaterial;
     material.map = this.mapTexture;
+    this.mapSprite.texture = this.mapTexture.name || null;
 
     this.applyMapPlaneScale();
     this._rttDirty = true;
@@ -320,6 +351,9 @@ export class LBL_MapView {
 
     (this.fogPlane.material as THREE.ShaderMaterial).uniforms.alphaMap.value = getAreaMapFogTexture(this.areaMap);
     (this.fogPlane.material as THREE.ShaderMaterial).uniforms.mapRes.value.set(this.areaMap.mapResX+1, this.areaMap.mapResY+1);
+    this.fogSprite.mask = this.fogMask;
+    this.fogSprite.tileX = (this.areaMap.mapResX + 1) / 2;
+    this.fogSprite.tileY = (this.areaMap.mapResY + 1) / 2;
     this.applyMapPlaneScale();
 
     if(this.mode == MapMode.FULLMAP){
@@ -331,6 +365,7 @@ export class LBL_MapView {
         });
 
         const noteMesh = new THREE.Mesh(planeGeometry, noteMaterial);
+        noteMesh.userData.guiSprite = { texture: 'whitetarget', color: noteMaterial.color, opacity: 1, ...UNIT_RECT } satisfies GuiSprite;
         this.mapNotes.push(noteMesh);
         this.scene.add(noteMesh);
         noteMesh.userData.gameObject = note;
@@ -470,6 +505,7 @@ export class LBL_MapView {
       commitGuiTransform(this.arrowPlane);
       if(this.mode == MapMode.FULLMAP){
         (this.arrowPlane.material as THREE.MeshBasicMaterial).opacity = GameState.MenuManager.pulseOpacity;
+        this.arrowSprite.opacity = GameState.MenuManager.pulseOpacity;
       }
     }
 

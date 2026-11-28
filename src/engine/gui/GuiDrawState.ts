@@ -73,6 +73,40 @@ export interface GuiSolidQuad {
   maxY: number;
 }
 
+/**
+ * A textured rectangle in its mesh's space (map art, markers). With a mask
+ * it is the map's fog of war: the texture tiled `tileX` × `tileY` times
+ * (averaged with a half-tile offset), its alpha read from the mask.
+ */
+export interface GuiSprite {
+  /** Texture resref (or a {@link GUI_RENDER_TARGET_PREFIX} name); none draws the colour. */
+  texture: string | null;
+  color: GuiRgb;
+  opacity: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  mask?: GuiMask | null;
+  tileX?: number;
+  tileY?: number;
+}
+
+/** Name prefix of {@link GuiMask} textures. */
+export const GUI_MASK_PREFIX = '__gui_mask_';
+
+/**
+ * A one-byte-per-texel alpha mask the game updates (explored map cells),
+ * rows bottom-up, uploaded again when `revision` changes.
+ */
+export interface GuiMask {
+  name: string;
+  data: Uint8Array;
+  width: number;
+  height: number;
+  revision: number;
+}
+
 /** Text state: the font map, tint and opacity. */
 export interface GuiTextState {
   map: GuiValue<GuiTextureRef | null>;
