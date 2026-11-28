@@ -2,9 +2,8 @@
  * HitCheckPart stand-in for minigame collisions.
  * World segment → gob local → bounding-sphere cull → part mesh triangles → world hit.
  *
- * Triangle tests follow three's mesh raycast rules (material side, index,
- * draw range) so results match the renderer's geometry exactly, without
- * going through a scene-graph raycaster.
+ * Triangle tests read each part node's MDL geometry (node-local vertices and
+ * indices) and accept hits from either side.
  *
  * @file MGHitCheck.ts
  */
@@ -35,14 +34,8 @@ interface HitGeometry {
   computeBoundingSphere(): void;
 }
 interface HitMesh extends MGHitNode {
-  isMesh: true;
   geometry: HitGeometry;
-  material?: { side?: number } | { side?: number }[];
 }
-
-/** three side constants (FrontSide / BackSide / DoubleSide). */
-const FRONT_SIDE = 0;
-const BACK_SIDE = 1;
 
 const _inv = new Matrix4();
 const _meshWorld = new Matrix4();
@@ -114,8 +107,6 @@ export function hitCheckPart(
     _localRay.origin.copy(fromWorld).applyMatrix4(_inv);
     _localRay.direction.copy(fromWorld).add(_worldDir).applyMatrix4(_inv).sub(_localRay.origin).normalize();
 
-    const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-    const side = material?.side ?? FRONT_SIDE;
     const index = geometry.index;
     const count = index ? index.count : position.count;
     const start = Math.max(0, geometry.drawRange.start);
@@ -129,9 +120,7 @@ export function hitCheckPart(
       _b.set(position.getX(ib), position.getY(ib), position.getZ(ib));
       _c.set(position.getX(ic), position.getY(ic), position.getZ(ic));
 
-      const hit = side === BACK_SIDE
-        ? _localRay.intersectTriangle(_c, _b, _a, true, _hitLocal)
-        : _localRay.intersectTriangle(_a, _b, _c, side === FRONT_SIDE, _hitLocal);
+      const hit = _localRay.intersectTriangle(_a, _b, _c, false, _hitLocal);
       if(!hit){ continue; }
 
       _hitWorld.copy(_hitLocal).applyMatrix4(_meshWorld);
@@ -157,7 +146,7 @@ export function hitCheckPart(
 function collectMeshes(root: MGHitNode): HitMesh[] {
   const meshes: HitMesh[] = [];
   root.traverse((obj: Partial<HitMesh>) => {
-    if(obj.isMesh && obj.geometry){
+    if((obj.geometry as { isOdysseyNodeGeometry?: boolean } | undefined)?.isOdysseyNodeGeometry){
       meshes.push(obj as HitMesh);
     }
   });
@@ -168,8 +157,8 @@ function getLocalBoundingRadius(root: MGHitNode, centerOut: Vector3): number {
   // Prefer mdl-local geometry BS when the root is a mesh; otherwise skip cull
   // (world Box3 from setFromObject is not safe in local space).
   const mesh = root as Partial<HitMesh>;
-  if(mesh.isMesh && mesh.geometry){
-    if(!mesh.geometry.boundingSphere){
+  if((mesh.geometry as { isOdysseyNodeGeometry?: boolean } | undefined)?.isOdysseyNodeGeometry){
+    if(!mesh.geometry!.boundingSphere){
       mesh.geometry.computeBoundingSphere();
     }
     const bs = mesh.geometry.boundingSphere;

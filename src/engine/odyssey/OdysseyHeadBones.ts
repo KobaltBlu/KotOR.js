@@ -12,6 +12,7 @@ export interface HeadBoneNode {
   add(...objects: any[]): unknown;
   remove(...objects: any[]): unknown;
   isMesh?: boolean;
+  geometry?: unknown;
   odysseyModelNode?: { nodeNumber?: number };
 }
 
@@ -37,7 +38,7 @@ export function collectHeadhookAncestorNames(headhook: HeadBoneNode | undefined 
 
 /** True if obj or any descendant is a mesh. */
 export function odysseyObjectHasMesh(obj: HeadBoneNode): boolean {
-  if (obj.isMesh) return true;
+  if (obj.isMesh || obj.geometry) return true;
   for (let i = 0; i < obj.children.length; i++) {
     if (odysseyObjectHasMesh(obj.children[i])) return true;
   }
