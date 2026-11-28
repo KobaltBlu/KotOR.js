@@ -7,23 +7,18 @@ import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { TPCLoader } from "@engine/loaders/TPCLoader";
 import { TGALoader } from "@engine/loaders/TGALoader";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
-import { syncOdysseyMapTransforms, enableOdysseyLightmapDefines } from "@engine/render/shaders/chunks/OdysseyLighting";
+import { syncOdysseyMapTransforms } from "@engine/render/shaders/chunks/OdysseyLighting";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { GameEngineType } from "@core/enums/engine";
 import { isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
-
-/** A three material, or a uniform-based one (the GUI's): either can take a texture. */
-function isTextureMaterial(material: unknown): material is THREE.Material | IUniformMaterial {
-  return material instanceof THREE.Material || isUniformMaterial(material);
-}
 
 type onProgressCallback = (ref: ITextureLoaderQueuedRef, index: number, total: number) => void;
 
 /**
  * TextureLoader class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file TextureLoader.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -34,22 +29,20 @@ export class TextureLoader {
   static tgaLoader = new TGALoader();
   static textures = new Map();
   static guiTextures = new Map();
-  static lightmaps: any = {};
-  static particles: any = {};
   static queue: ITextureLoaderQueuedRef[] = [];
   static Anisotropy = 8;
   static loadInflight: Map<string, Promise<OdysseyTexture>> = new Map();
   static pendingSubscribers: Map<string, ITextureLoaderQueuedRef[]> = new Map();
 
   static GameKey: GameEngineType;
-  
+
   static onAnisotropyChanged = () => {
     TextureLoader.textures.forEach( tex => {
       tex.anisotropy = TextureLoader.Anisotropy;
       tex.needsUpdate = true;
     });
   };
-  
+
   static CACHE = false; //Should be false but it's causing isses if textures are cached
   static NOCACHE = true;
 
@@ -137,34 +130,7 @@ export class TextureLoader {
     return tga;
   }
 
-  static async LoadLightmap(resRef: string, noCache: boolean = false){
-    resRef = resRef.toLowerCase();
-    if(TextureLoader.lightmaps.hasOwnProperty(resRef) && !noCache){
-      return TextureLoader.lightmaps[resRef];
-    }
-    
-    if(TextureLoader.GameKey == GameEngineType.TSL){
-      const lightmap = await TextureLoader.tpcLoader.fetch(resRef);
-      if(!lightmap){ return undefined; }
-
-      lightmap.wrapS = lightmap.wrapT = THREE.RepeatWrapping;
-      lightmap.anisotropy = TextureLoader.Anisotropy;
-
-      TextureLoader.lightmaps[resRef] = lightmap;
-      return TextureLoader.lightmaps[resRef];
-    }else{
-      const lightmap = await TextureLoader.tgaLoader.fetch(resRef);
-      if(!lightmap){ return undefined; }
-
-      lightmap.wrapS = lightmap.wrapT = THREE.RepeatWrapping;
-      lightmap.anisotropy = TextureLoader.Anisotropy;
-
-      TextureLoader.lightmaps[resRef] = lightmap;
-      return TextureLoader.lightmaps[resRef];
-    }
-  }
-
-  static enQueue(name: string|string[], material: THREE.Material | IUniformMaterial, type = TextureType.TEXTURE, onLoad?: Function, fallback?: string, uniformName?: string){
+  static enQueue(name: string|string[], material: IUniformMaterial | undefined, type = TextureType.TEXTURE, onLoad?: Function, fallback?: string, uniformName?: string){
     if(typeof name == 'string' && name.length){
       name = name.toLowerCase();
       const obj = { name: name, material: material, type: type, fallback: fallback, onLoad: onLoad, uniformName: uniformName } as ITextureLoaderQueuedRef;
@@ -201,11 +167,11 @@ export class TextureLoader {
     }
   }
 
-  /** Assign a texture to either `map` or a named uniform (chrome slots) on a material. */
-  static assignMaterialTexture(material: THREE.Material | IUniformMaterial, texture: THREE.Texture | null, uniformName?: string){
-    if(!isTextureMaterial(material)) return;
+  /** Assign a texture to `map` or a named uniform slot (chrome slots) of a uniform material. */
+  static assignMaterialTexture(material: IUniformMaterial | undefined, texture: THREE.Texture | null, uniformName?: string){
+    if(!isUniformMaterial(material)) return;
     const slot = uniformName && uniformName.length ? uniformName : 'map';
-    if(isUniformMaterial(material)){
+    {
       if(material.uniforms?.[slot]){
         material.uniforms[slot].value = texture;
       }
@@ -226,21 +192,7 @@ export class TextureLoader {
       }
       material.uniformsNeedUpdate = true;
       material.needsUpdate = true;
-    }else if(
-      material instanceof THREE.MeshBasicMaterial ||
-      material instanceof THREE.MeshStandardMaterial ||
-      material instanceof THREE.MeshPhongMaterial ||
-      material instanceof THREE.MeshLambertMaterial ||
-      material instanceof THREE.SpriteMaterial
-    ){
-      material.map = texture;
-      material.needsUpdate = true;
     }
-  }
-
-  static enQueueParticle(name: string, partGroup: any, onLoad?: Function){
-    name = name.toLowerCase();
-    TextureLoader.queue.push({ name: name, partGroup: partGroup, type: TextureType.PARTICLE, onLoad: onLoad });
   }
 
   static async LoadQueue(onProgress?: onProgressCallback){
@@ -268,7 +220,7 @@ export class TextureLoader {
     switch(tex.type){
       case TextureType.TEXTURE:
         let texture: OdysseyTexture = await TextureLoader.Load(tex.name, TextureLoader.CACHE);
-        if(!!texture && isTextureMaterial(tex.material)){
+        if(!!texture && isUniformMaterial(tex.material)){
 
           TextureLoader.assignMaterialTexture(tex.material, texture, tex.uniformName);
 
@@ -278,7 +230,7 @@ export class TextureLoader {
             //This lead to bad issues with auto sorting objects in the renderer because opaque and
             //objects with transparency need to be on separate layers when rendering to keep everything
             //blending smoothly. I'm leaving the commented code below just because :/
-          
+
             if(texture.format == THREE.RGBA_S3TC_DXT5_Format){
               tex.material.transparent = true;
             }
@@ -293,17 +245,15 @@ export class TextureLoader {
               if(texture.txi.blending != TXIBlending.PUNCHTHROUGH){
                 tex.material.transparent = true;
               }
-              
+
               if(texture.txi.blending == TXIBlending.ADDITIVE){
                 //tex.material.alphaTest = 0;
               }
 
               if( (texture.header.alphaTest && texture.header.format != PixelFormat.DXT5) || texture.txi.blending == TXIBlending.PUNCHTHROUGH){
-                if(isUniformMaterial(tex.material)){
-                  tex.material.alphaTest = texture.header.alphaTest;
-                  if(tex.material.uniforms?.alphaTest){
-                    tex.material.uniforms.alphaTest.value = texture.header.alphaTest;
-                  }
+                tex.material.alphaTest = texture.header.alphaTest;
+                if(tex.material.uniforms?.alphaTest){
+                  tex.material.uniforms.alphaTest.value = texture.header.alphaTest;
                 }
                 tex.material.transparent = false;
               }
@@ -324,7 +274,7 @@ export class TextureLoader {
             tex.onLoad(texture, tex)
         }else if(!texture && !!tex.fallback){
           let fallback: OdysseyTexture = await TextureLoader.Load(tex.fallback, TextureLoader.CACHE);
-          if(!!fallback && isTextureMaterial(tex.material)){
+          if(!!fallback && isUniformMaterial(tex.material)){
 
             TextureLoader.assignMaterialTexture(tex.material, fallback, tex.uniformName);
 
@@ -334,7 +284,7 @@ export class TextureLoader {
               //This lead to bad issues with auto sorting objects in the renderer because opaque and
               //objects with transparency need to be on separate layers when rendering to keep everything
               //blending smoothly. I'm leaving the commented code below just because :/
-            
+
               if(fallback.format == THREE.RGBA_S3TC_DXT5_Format){
                 tex.material.transparent = true;
               }
@@ -363,61 +313,6 @@ export class TextureLoader {
           if(typeof tex.onLoad == 'function')
             tex.onLoad(texture, tex)
         }
-      break;
-      case TextureType.LIGHTMAP:
-        let lightmap: OdysseyTexture = await TextureLoader.LoadLightmap(tex.name, TextureLoader.CACHE);
-        if(!!lightmap){
-          if(tex.material instanceof THREE.RawShaderMaterial || tex.material instanceof THREE.ShaderMaterial){
-            tex.material.uniforms.lightMap.value = lightmap;
-            syncOdysseyMapTransforms(tex.material.uniforms, 'lightMap', lightmap);
-            if(tex.material.uniforms.map.value){
-              syncOdysseyMapTransforms(tex.material.uniforms, 'map', tex.material.uniforms.map.value);
-            }
-            enableOdysseyLightmapDefines(tex.material, true);
-            // Do not enable USE_ENVMAP here — lightmaps are independent of cubemaps,
-            // and a null envMap with reflectivity=1 can corrupt shading.
-            delete tex.material.defines.IGNORE_LIGHTING;
-            tex.material.defines.AURORA = "";
-            tex.material.uniformsNeedUpdate = true;
-          }else if(
-            tex.material instanceof THREE.MeshBasicMaterial ||
-            tex.material instanceof THREE.MeshStandardMaterial ||
-            tex.material instanceof THREE.MeshPhongMaterial ||
-            tex.material instanceof THREE.MeshLambertMaterial
-          ){
-            tex.material.lightMap = lightmap;
-          }
-          
-          tex.material.needsUpdate = true;
-        }else{
-          if(tex.material instanceof THREE.RawShaderMaterial || tex.material instanceof THREE.ShaderMaterial){
-            delete tex.material.defines.IGNORE_LIGHTING;
-            tex.material.uniformsNeedUpdate = true;
-          }
-        }
-
-        if(typeof tex.onLoad == 'function')
-          tex.onLoad(lightmap, tex)
-      break;
-      case TextureType.PARTICLE:
-        let particle_texture = await TextureLoader.Load(tex.name, TextureLoader.CACHE);
-        if(!!particle_texture){
-          if(tex.partGroup?.type == 'OdysseyEmitter'){
-            tex.partGroup.material.uniforms.map.value = particle_texture;
-            tex.partGroup.material.defines = tex.partGroup.material.defines || {};
-            tex.partGroup.material.defines.USE_MAP = '';
-            tex.partGroup.material.depthWrite = false;
-            tex.partGroup.material.needsUpdate = true;
-          }else{
-            tex.partGroup.material.uniforms.texture.value = particle_texture;
-            tex.partGroup.material.map = particle_texture;
-            tex.partGroup.material.depthWrite = false;
-            tex.partGroup.material.needsUpdate = true;
-          }
-        }
-
-        if(typeof tex.onLoad == 'function')
-          tex.onLoad(texture, tex)
       break;
       default:
         console.warn('TextureLoader.UpdateMaterial: Unhandled Texture Type', tex);

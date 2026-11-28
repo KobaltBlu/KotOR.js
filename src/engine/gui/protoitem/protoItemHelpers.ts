@@ -6,7 +6,6 @@ import type { GUIButton } from "@engine/gui/GUIButton";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { TextureLoader } from "@engine/loaders";
 import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
-import * as THREE from "three";
 import { textureSize } from "@engine/loaders/textureSize";
 import { setGuiSpriteTexture, type GuiSpriteNode, type TintedGuiSprite } from "@engine/gui/guiSpriteNode";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
@@ -382,7 +381,7 @@ export function showProtoIconAtTextureSize(
 export function enqueueProtoTexture(
   ctrl: TextureGateControl,
   name: string,
-  material: THREE.Material | IUniformMaterial,
+  material: IUniformMaterial,
   onLoaded?: (texture: OdysseyTexture) => void,
   uniformName?: string,
 ): void {

@@ -47,7 +47,7 @@ describe("applyProtoTemplateSkin font bind", () => {
 
 describe("TextureLoader.enQueue cache-hit onLoad order", () => {
   it("does not invoke onLoad until uniforms.map is assigned", async () => {
-    // Load TextureLoader + three in one module graph so instanceof ShaderMaterial matches.
+    // Load TextureLoader + three in one module graph so instanceof Texture matches.
     jest.resetModules();
     jest.doMock("@engine/loaders/TPCLoader", () => ({
       TPCLoader: jest.fn().mockImplementation(() => ({ fetch: jest.fn() })),
@@ -67,12 +67,8 @@ describe("TextureLoader.enQueue cache-hit onLoad order", () => {
     const cached = new THREE2.Texture() as any;
     TextureLoader.guiTextures.set(name, cached);
 
-    const material = new THREE2.ShaderMaterial({
-      uniforms: {
-        map: { value: null },
-      },
-      defines: { GUI_SORT: "" },
-    });
+    const { GuiMaterial } = await import("@engine/gui/GuiMaterial");
+    const material = new GuiMaterial();
 
     let onLoadCalls = 0;
     let mapAtOnLoad: THREE.Texture | null | undefined;
@@ -98,7 +94,7 @@ describe("TextureLoader.enQueue cache-hit onLoad order", () => {
     TextureLoader.guiTextures.delete(name);
   });
 
-  it("assignMaterialTexture binds map on SpriteMaterial", async () => {
+  it("assignMaterialTexture binds a uniform slot and its has-flag", async () => {
     jest.resetModules();
     jest.doMock("@engine/loaders/TPCLoader", () => ({
       TPCLoader: jest.fn().mockImplementation(() => ({ fetch: jest.fn() })),
@@ -113,9 +109,12 @@ describe("TextureLoader.enQueue cache-hit onLoad order", () => {
     const THREE2 = await import("three");
     const { TextureLoader } = await import("@engine/loaders/TextureLoader");
 
+    const { GuiMaterial } = await import("@engine/gui/GuiMaterial");
+
     const texture = new THREE2.Texture();
-    const material = new THREE2.SpriteMaterial();
-    TextureLoader.assignMaterialTexture(material, texture);
-    expect(material.map).toBe(texture);
+    const material = new GuiMaterial();
+    TextureLoader.assignMaterialTexture(material, texture, 'fillMap');
+    expect(material.uniforms.fillMap.value).toBe(texture);
+    expect(material.uniforms.hasFillMap.value).toBe(1);
   });
 });
