@@ -23,7 +23,9 @@ import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuBloom } from "@engine/render/gpu/GpuBloom";
 import { GpuVideoEffects, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
-import { frameBufferEffectsEnabled } from "@engine/render/shaders/pass/FrameBufferEffectGates";
+import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
+import { MotionBlurController } from "@engine/render/MotionBlurController";
+import { frameBufferEffectsEnabled, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 
@@ -145,6 +147,8 @@ export class GpuAreaView {
   private readonly particles: GpuParticleSystem;
   /** Odyssey convolution bloom over the scene. */
   private readonly bloom: GpuBloom;
+  /** Force Speed / swoop accumulation blur (runs first, before bloom). */
+  private readonly speedBlur: GpuSpeedBlur;
   /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
   private readonly videoEffects: GpuVideoEffects;
   /** Screen textures the video effects sample, by resref (null while loading or missing). */
@@ -173,6 +177,8 @@ export class GpuAreaView {
     this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
     this.particles.environment.onBlast = (position, radius, length) => GameState.windManager?.addPointSourceWind(position, radius, length, 1.0);
     this.renderer.computeJobs.add(this.particles);
+    this.speedBlur = new GpuSpeedBlur(gpu.device);
+    this.renderer.postEffects.push(this.speedBlur);
     this.bloom = new GpuBloom(gpu.device);
     this.renderer.postEffects.push(this.bloom);
     this.videoEffects = new GpuVideoEffects(gpu.device);
@@ -182,6 +188,16 @@ export class GpuAreaView {
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
     this.renderer.visibleBundleGroups = new Set();
     void this.loadDistortionTexture();
+  }
+
+  /** Speed blur follows SWMG_SetSpeedBlurEffect / Force Speed, its ratio the runner's speed. */
+  private syncSpeedBlur(): void {
+    MotionBlurController.syncMotionBlurRatio();
+    this.speedBlur.ratio = MotionBlurController.speedBlurRatio;
+    this.speedBlur.enabled = resolveSpeedBlurPass({
+      frameBufferIniEnabled: frameBufferEffectsEnabled(GameState.iniConfig),
+      enableSpeedBlur: MotionBlurController.speedBlurEnabled,
+    });
   }
 
   /** The active video effect, with the noise / fury textures it samples (loaded on first use). */
@@ -272,6 +288,7 @@ export class GpuAreaView {
     this.renderer.dispose();
     this.trample?.dispose();
     this.grassGusts?.dispose();
+    this.speedBlur.dispose();
     this.bloom.dispose();
     this.videoEffects.dispose();
     this.textures.dispose();
@@ -295,6 +312,7 @@ export class GpuAreaView {
     const now = performance.now();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
+    this.syncSpeedBlur();
     this.syncVideoEffects();
     this.syncParticleEnvironment();
     this.updateObjects();
