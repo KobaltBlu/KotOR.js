@@ -1,4 +1,5 @@
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
+import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 
 /**
@@ -24,9 +25,14 @@ export function isStatefulTransformController(type: OdysseyModelControllerType):
 }
 
 export function classifyControllerKind(
-  controller: OdysseyController | undefined | null
+  controller: OdysseyController | undefined | null,
+  nodeType = 0
 ): BoundControllerKind {
   if(!controller) return BoundControllerKind.SideEffect;
+  // Emitter controllers reuse light numbers (88 is BirthRate, not Radius).
+  if((nodeType & OdysseyModelNodeType.Emitter) && controller.type >= 80){
+    return BoundControllerKind.Emitter;
+  }
   switch(controller.type){
     case OdysseyModelControllerType.Position:
       return BoundControllerKind.TransformPos;

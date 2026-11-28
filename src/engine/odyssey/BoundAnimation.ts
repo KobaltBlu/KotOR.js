@@ -78,7 +78,7 @@ export function bindAnimation(
     if(node.controllers){
       for(const c of node.controllers){
         const controller = c[1] as OdysseyController;
-        const kind = classifyControllerKind(controller);
+        const kind = classifyControllerKind(controller, node.nodeType ?? 0);
         const valid =
           !!controller &&
           Array.isArray(controller.data) &&

@@ -98,6 +98,16 @@ describe('BoundController classification', () => {
       .toBe(BoundControllerKind.Material);
   });
 
+  test('emitter controllers sharing light numbers classify by node type', () => {
+    // 88 is Radius on a light, BirthRate on an emitter.
+    expect(classifyControllerKind({ type: OdysseyModelControllerType.Radius } as any, 0x02))
+      .toBe(BoundControllerKind.Light);
+    expect(classifyControllerKind({ type: OdysseyModelControllerType.Radius } as any, 0x01 | 0x04))
+      .toBe(BoundControllerKind.Emitter);
+    expect(classifyControllerKind({ type: OdysseyModelControllerType.Position } as any, 0x04))
+      .toBe(BoundControllerKind.TransformPos);
+  });
+
   test('bindAnimation caches constant transform tracks', () => {
     const node = new THREE.Object3D() as any;
     node.name = 'bone01';
