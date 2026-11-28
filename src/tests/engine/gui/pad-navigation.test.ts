@@ -19,7 +19,6 @@ jest.mock('@engine/managers/ResolutionManager', () => ({
     getWindowHeight: () => 720,
   },
 }));
-jest.mock('@engine/managers/ShaderManager', () => ({ ShaderManager: {} }));
 jest.mock('@engine/loaders', () => ({ ResourceLoader: {}, TextureLoader: {} }));
 jest.mock('@engine/gui/GUIControl', () => ({ GUIControl: class {} }));
 jest.mock('@engine/gui/GUIControlFactory', () => ({ GUIControlFactory: {} }));

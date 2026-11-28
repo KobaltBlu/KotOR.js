@@ -3,7 +3,7 @@ import { Color, ColorManagement, Frustum, Matrix4, Raycaster, Vector2, Vector3 }
 import {
   AppearanceManager, AutoPauseManager, TLKManager, CharGenManager, LevelUpManager, CheatConsoleManager, CameraShakeManager, CursorManager, DialogMessageManager,
   FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, LightManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
-  ResolutionManager, ShaderManager, TwoDAManager, FactionManager,
+  ResolutionManager, TwoDAManager, FactionManager,
   VideoEffectManager, VideoManager, PazaakManager, UINotificationManager, GuiTimingBarManager, GameOverManager, CutsceneManager, LegalScreenManager, TutorialManager
 } from "@engine/managers";
 
@@ -72,7 +72,6 @@ export class GameState implements EngineContext {
   static GameObjectManager: typeof GameObjectManager;
   static PartyManager: typeof PartyManager;
   static ResolutionManager: typeof ResolutionManager;
-  static ShaderManager: typeof ShaderManager;
   static TLKManager: typeof TLKManager;
   static TwoDAManager: typeof TwoDAManager;
   static PazaakManager: typeof PazaakManager;
@@ -376,10 +375,6 @@ export class GameState implements EngineContext {
     await GameRuntimeBootstrap.initGpuBackend();
 
     try{
-      PerformanceMonitor.start('ShaderManager.Init');
-      GameState.ShaderManager.Init();
-      PerformanceMonitor.stop('ShaderManager.Init');
-
       GameState.TutorialWindowTracker = [];
 
       GameRuntimeBootstrap.initAudioEmitters();

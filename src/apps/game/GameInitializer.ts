@@ -124,7 +124,6 @@ export class GameInitializer {
     KotOR.GameState.GameObjectManager = KotOR.GameObjectManager;
     KotOR.GameState.PartyManager = KotOR.PartyManager;
     KotOR.GameState.ResolutionManager = KotOR.ResolutionManager;
-    KotOR.GameState.ShaderManager = KotOR.ShaderManager;
     KotOR.GameState.TLKManager = KotOR.TLKManager;
     KotOR.GameState.TwoDAManager = KotOR.TwoDAManager;
     KotOR.GameState.PazaakManager = KotOR.PazaakManager;

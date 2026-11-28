@@ -1381,6 +1381,19 @@ export class GUIControl {
     this.syncChromeEnableFlags();
   }
 
+  /**
+   * Bind a GUI render target (a view the GUI renderer draws itself) as the
+   * fill, by its texture name. No texture object is involved.
+   */
+  setFillTarget(name: string){
+    const uniforms = this.chrome.material.uniforms;
+    uniforms.fillMap.value = { name };
+    uniforms.hasFillMap.value = 1;
+    this.chrome.material.uniformsNeedUpdate = true;
+    this.borderFillEnabled = true;
+    this.syncChromeEnableFlags();
+  }
+
   getFillTextureName(){
     return this.border.fill.texture;
   }

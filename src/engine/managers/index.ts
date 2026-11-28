@@ -24,7 +24,6 @@ export * from "@engine/managers/MenuManager";
 export * from "@engine/managers/GameObjectManager";
 export * from "@engine/managers/PartyManager";
 export * from "@core/managers/RIMManager";
-export * from "@engine/managers/ShaderManager";
 export * from "@core/managers/TLKManager";
 export * from "@engine/managers/TutorialManager";
 export * from "@core/managers/TwoDAManager";

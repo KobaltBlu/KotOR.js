@@ -20,16 +20,7 @@ import {
 } from '@engine/managers/grass/grassHelpers';
 
 jest.mock('@engine/runtime/GameState', () => ({
-  GameState: {
-    ShaderManager: {
-      Shaders: new Map([
-        ['grass', {
-          getVertex: () => 'void main(){}',
-          getFragment: () => 'void main(){}',
-        }],
-      ]),
-    },
-  },
+  GameState: {},
 }));
 
 import { GrassManager } from '@engine/managers/GrassManager';

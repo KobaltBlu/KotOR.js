@@ -1,16 +1,14 @@
 import { GameState } from "@engine/runtime/GameState";
-import { getAreaMapFogTexture } from "@engine/render/three/AreaMapFogTexture";
 import { AreaMap, Waypoint } from "@engine/module";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import type { GUIControl, GUILabel } from "@engine/gui";
 import { MapNorthAxis } from "@core/enums/engine/MapNorthAxis";
 import { MapMode } from "@core/enums/engine/MapMode";
 import * as THREE from "three";
-import { Box2, Color, Frustum, Matrix4, Vector2, Vector3 } from "@math";
+import { Box2, Color, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform, flushGuiMatrices, freezeGuiObject } from "@engine/gui/guiMatrix";
-import { updateViewMatrices } from "@engine/render/worldMatrix";
 import { RenderPerfStats } from "@engine/render/RenderPerfStats";
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask, type GuiSprite } from "@engine/gui/GuiDrawState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -18,8 +16,6 @@ import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 
 const FOG_SIZE = 64;
 const FOG_SIZE_HALF = FOG_SIZE/2;
-
-const planeGeometry = new THREE.PlaneGeometry(1, 1, 1, 1);
 
 /**
  * LBL_MapView class.
@@ -54,21 +50,18 @@ export class LBL_MapView {
 
   mode: MapMode = MapMode.MINIMAP;
 
-  scene: THREE.Scene;
-  camera: THREE.OrthographicCamera;
-  texture: THREE.WebGLRenderTarget;
-  /** @deprecated Unused depth RT — disposed after construction. */
-  tDepth: THREE.WebGLRenderTarget | null = null;
+  /** The view's draw tree: plain nodes carrying {@link GuiSprite} records. */
+  scene: THREE.Object3D;
+  /** An orthographic view: extents around a pan position, in map pixels. */
+  camera: { left: number; right: number; top: number; bottom: number; position: Vector3 };
   clearColor: Color;
-  currentCamera: THREE.Camera;
-  frustumMat4: Matrix4;
-  viewportFrustum: Frustum;
+  currentCamera: LBL_MapView['camera'];
 
   mapGroup: THREE.Group = new THREE.Group();
-  mapPlane: THREE.Mesh;
-  fogPlane: THREE.Mesh;
-  arrowPlane: THREE.Mesh;
-  mapNotes: THREE.Mesh[] = [];
+  mapPlane: THREE.Object3D;
+  fogPlane: THREE.Object3D;
+  arrowPlane: THREE.Object3D;
+  mapNotes: THREE.Object3D[] = [];
   fogGroup: THREE.Group = new THREE.Group();
   partyGroup: THREE.Group = new THREE.Group();
 
@@ -93,7 +86,6 @@ export class LBL_MapView {
 
   _mapCoordinates: Vector2 = new Vector2(0, 0);
   mousePosition: Vector2 = new Vector2(0, 0);
-  globalLight: THREE.AmbientLight;
 
   /** Skip RTT when nothing visible changed. */
   private _rttDirty = true;
@@ -114,24 +106,14 @@ export class LBL_MapView {
     this.LBL_MAPVIEW = LBL_MAPVIEW;
 
     this.visible = true;
-    this.frustumMat4 = new Matrix4();
-    this.viewportFrustum = new Frustum();
 
-    this.scene = new THREE.Scene();
+    this.scene = new THREE.Object3D();
     freezeGuiObject(this.scene);
     this.scene.matrixWorldAutoUpdate = false;
     const halfW = truncDiv(asExtentInt(this.width), 2);
     const halfH = truncDiv(asExtentInt(this.height), 2);
-    this.camera = new THREE.OrthographicCamera( 
-      -halfW,
-      halfW,
-      halfH,
-      -halfH,
-      1, 1000
-    );
+    this.camera = { left: -halfW, right: halfW, top: halfH, bottom: -halfH, position: new Vector3(0, 0, 100) };
 
-    this.texture = new THREE.WebGLRenderTarget( this.width, this.height, { minFilter: THREE.LinearFilter, magFilter: THREE.NearestFilter});
-    this.texture.texture.name = this.textureName;
     GUI_RENDER_TARGETS.set(this.textureName, this);
     const view = this;
     this.fogMask = {
@@ -142,70 +124,35 @@ export class LBL_MapView {
       get revision() { return view.areaMap?.fogAlphaRevision ?? -1; },
     };
     GUI_RENDER_TARGETS.set(this.fogMask.name, this.fogMask);
-    this.tDepth = null;
     this.clearColor = new Color(0x000000);
 
     this.currentCamera = this.camera;
-    this.camera.position.z = 100;
-
-    this.globalLight = new THREE.AmbientLight(0x7F7F7F);
-    this.globalLight.position.x = 0;
-    this.globalLight.position.y = 0;
-    this.globalLight.position.z = 0;
-    this.globalLight.intensity  = 1;
-    this.scene.add(this.globalLight);
 
     //MAP
-    const mapPlaneMaterial = new THREE.MeshBasicMaterial({
-      color: 0xFFFFFF
-    });
-
-    this.mapPlane = new THREE.Mesh(planeGeometry, mapPlaneMaterial);
+    this.mapPlane = new THREE.Object3D();
     this.mapPlane.userData.guiSprite = this.mapSprite;
     this.mapPlane.position.set(0, 0, 0);
     commitGuiTransform(this.mapPlane);
     this.mapGroup.add(this.mapPlane);
 
-    //FOG
-    const fogPlaneMaterial = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.merge([
-        GameState.ShaderManager.Shaders.get('odyssey-fow').getUniforms()
-      ]),
-      vertexShader: GameState.ShaderManager.Shaders.get('odyssey-fow').getVertex(),
-      fragmentShader: GameState.ShaderManager.Shaders.get('odyssey-fow').getFragment(),
-    });
-    fogPlaneMaterial.defines.USE_MAP = '';
-    fogPlaneMaterial.defines.USE_UV = '';
-    fogPlaneMaterial.defines.USE_ALPHAMAP = '';
-    fogPlaneMaterial.transparent = true;
-
-    this.fogPlane = new THREE.Mesh(planeGeometry, fogPlaneMaterial);
+    //FOG: blackdot tiles masked by the area's explored-cell alpha.
+    this.fogPlane = new THREE.Object3D();
     this.fogPlane.userData.guiSprite = this.fogSprite;
     this.fogPlane.position.set(0, 0, 0);
     commitGuiTransform(this.fogPlane);
     this.scene.add(this.fogPlane);
 
     //ARROW
-    const arrowPlaneMaterial = new THREE.MeshBasicMaterial({
-      color: 0xFFFFFF,
-      transparent: true,
-    });
-
-    this.arrowPlane = new THREE.Mesh(planeGeometry, arrowPlaneMaterial);
+    this.arrowPlane = new THREE.Object3D();
     this.arrowPlane.userData.guiSprite = this.arrowSprite;
     this.arrowPlane.position.set(0, 0, 0);
     this.arrowPlane.scale.set(this.arrowSize, this.arrowSize, 0);
     commitGuiTransform(this.arrowPlane);
     this.scene.add(this.arrowPlane);
 
-    const pmCircleMaterial = new THREE.MeshBasicMaterial({
-      color: 0xFF7F50,
-      transparent: true,
-    });
-
-    const pmSprite: GuiSprite = { texture: 'lbl_mapcircle', color: pmCircleMaterial.color, opacity: 1, ...UNIT_RECT };
+    const pmSprite: GuiSprite = { texture: 'lbl_mapcircle', color: new Color(0xFF7F50), opacity: 1, ...UNIT_RECT };
     for(let i = 0; i < 2; i++){
-      const pmCircle = new THREE.Mesh(planeGeometry, pmCircleMaterial);
+      const pmCircle = new THREE.Object3D();
       pmCircle.userData.guiSprite = pmSprite;
       pmCircle.scale.set(16, 16, 1);
       commitGuiTransform(pmCircle);
@@ -216,23 +163,10 @@ export class LBL_MapView {
     this.scene.add(this.mapGroup);
     this.scene.add(this.fogGroup);
 
-    TextureLoader.Load('blackdot').then((texture: OdysseyTexture) => {
-      fogPlaneMaterial.uniforms.map.value = texture;
-      this.fogTexture = texture;
-    });
-
-    TextureLoader.Load('mm_barrow').then((texture: OdysseyTexture) => {
-      this.arrowTexture = texture;
-      (this.arrowPlane.material as THREE.MeshBasicMaterial).map = texture;
-    });
-
-    TextureLoader.Load('whitetarget').then((texture: OdysseyTexture) => {
-      this.noteTexture = texture;
-    });
-
-    TextureLoader.Load('lbl_mapcircle').then((texture: OdysseyTexture) => {
-      this.pmTexture = pmCircleMaterial.map = texture;
-    });
+    TextureLoader.Load('blackdot').then((texture: OdysseyTexture) => { this.fogTexture = texture; });
+    TextureLoader.Load('mm_barrow').then((texture: OdysseyTexture) => { this.arrowTexture = texture; });
+    TextureLoader.Load('whitetarget').then((texture: OdysseyTexture) => { this.noteTexture = texture; });
+    TextureLoader.Load('lbl_mapcircle').then((texture: OdysseyTexture) => { this.pmTexture = texture; });
   }
 
   setControl(control: GUIControl){
@@ -244,14 +178,14 @@ export class LBL_MapView {
   }
 
   /**
-   * Bind the RTT to the GUI fill slot. Clears named FILL so initTextures /
-   * TextureLoader cannot race-overwrite the procedural map.
+   * Bind this view to the GUI fill slot by name. Clears named FILL so
+   * initTextures / TextureLoader cannot race-overwrite the procedural map.
    */
   private bindFillToControl(opaque: boolean){
     if(!this.control){ return; }
     if(this.control.border?.fill){ this.control.border.fill.texture = ''; }
     if(this.control.highlight?.fill){ this.control.highlight.fill.texture = ''; }
-    this.control.setFillTexture(this.texture.texture);
+    this.control.setFillTarget(this.textureName);
     this.control.setFillColor(1, 1, 1);
     this.control.setFillOpaque(opaque);
     this._fillBound = true;
@@ -260,7 +194,7 @@ export class LBL_MapView {
   private ensureFillBound(){
     if(!this.control){ return; }
     const current = this.control.getFillTexture?.();
-    if(!this._fillBound || current !== this.texture.texture){
+    if(!this._fillBound || current?.name !== this.textureName){
       // Keep prior bind mode; do not infer from material.transparent
       // (setFillOpaque no longer toggles that flag — see GUIControl).
       this.bindFillToControl(false);
@@ -280,20 +214,17 @@ export class LBL_MapView {
   setSize(width = 0, height = 0){
     this.width = Math.max(1, asExtentInt(width));
     this.height = Math.max(1, asExtentInt(height));
-    this.texture.setSize(this.width, this.height);
     this.updateRatio();
     this._rttDirty = true;
   }
 
   updateRatio(){
-    this.texture.setSize(this.width, this.height);
     const halfW = truncDiv(asExtentInt(this.width), 2);
     const halfH = truncDiv(asExtentInt(this.height), 2);
     this.camera.left = -halfW;
     this.camera.right = halfW;
     this.camera.top = halfH;
     this.camera.bottom = -halfH;
-    this.camera.updateProjectionMatrix();
   }
 
   /** MapZoom — only applied to HUD minimap (InitializeMap). */
@@ -306,10 +237,6 @@ export class LBL_MapView {
     this.mapTexture = texture;
     if(!this.mapTexture) return;
 
-    this.mapTexture.wrapS = THREE.RepeatWrapping;
-    this.mapTexture.wrapT = THREE.RepeatWrapping;
-    const material = this.mapPlane.material as THREE.MeshBasicMaterial;
-    material.map = this.mapTexture;
     this.mapSprite.texture = this.mapTexture.name || null;
 
     this.applyMapPlaneScale();
@@ -350,8 +277,6 @@ export class LBL_MapView {
     this._rttDirty = true;
     if(!this.areaMap) return;
 
-    (this.fogPlane.material as THREE.ShaderMaterial).uniforms.alphaMap.value = getAreaMapFogTexture(this.areaMap);
-    (this.fogPlane.material as THREE.ShaderMaterial).uniforms.mapRes.value.set(this.areaMap.mapResX+1, this.areaMap.mapResY+1);
     this.fogSprite.mask = this.fogMask;
     this.fogSprite.tileX = (this.areaMap.mapResX + 1) / 2;
     this.fogSprite.tileY = (this.areaMap.mapResY + 1) / 2;
@@ -359,14 +284,8 @@ export class LBL_MapView {
 
     if(this.mode == MapMode.FULLMAP){
       this.areaMap.addEventListener('mapNoteAdded', (note: Waypoint) => {
-        const noteMaterial = new THREE.MeshBasicMaterial({
-          map: this.noteTexture,
-          transparent: true,
-          color: this.LBL_MAPVIEW.defaultColor
-        });
-
-        const noteMesh = new THREE.Mesh(planeGeometry, noteMaterial);
-        noteMesh.userData.guiSprite = { texture: 'whitetarget', color: noteMaterial.color, opacity: 1, ...UNIT_RECT } satisfies GuiSprite;
+        const noteMesh = new THREE.Object3D();
+        noteMesh.userData.guiSprite = { texture: 'whitetarget', color: new Color().copy(this.LBL_MAPVIEW.defaultColor), opacity: 1, ...UNIT_RECT } satisfies GuiSprite;
         this.mapNotes.push(noteMesh);
         this.scene.add(noteMesh);
         noteMesh.userData.gameObject = note;
@@ -392,7 +311,6 @@ export class LBL_MapView {
 
           if(mesh.userData.gameObject == note){
             mesh.removeFromParent();
-            (mesh.material as THREE.MeshBasicMaterial).dispose();
             this.mapNotes.splice(i, 1);
           }
         }
@@ -439,7 +357,6 @@ export class LBL_MapView {
     // Fog reveal can change alpha even when pose is static — always try reveal,
     // then decide whether the RTT needs a redraw.
     this.areaMap.revealPosition(this.position.x, this.position.y, 1);
-    (this.fogPlane.material as THREE.ShaderMaterial).uniforms.alphaMap.value = getAreaMapFogTexture(this.areaMap);
 
     const pulse = this.mode == MapMode.FULLMAP ? GameState.MenuManager.pulseOpacity : Number.NaN;
     const cheat = !!GameState.cheatRevealMap;
@@ -456,11 +373,6 @@ export class LBL_MapView {
     }
 
     if(!this.currentCamera) this.currentCamera = this.camera;
-
-    if(this.currentCamera){
-      this.frustumMat4.multiplyMatrices( this.currentCamera.projectionMatrix, this.currentCamera.matrixWorldInverse )
-      this.viewportFrustum.setFromProjectionMatrix(this.frustumMat4);
-    }
 
     this.updateFog();
 
@@ -505,7 +417,6 @@ export class LBL_MapView {
       this.arrowPlane.rotation.set(0, 0, this.arrowAngle);
       commitGuiTransform(this.arrowPlane);
       if(this.mode == MapMode.FULLMAP){
-        (this.arrowPlane.material as THREE.MeshBasicMaterial).opacity = GameState.MenuManager.pulseOpacity;
         this.arrowSprite.opacity = GameState.MenuManager.pulseOpacity;
       }
     }
@@ -532,7 +443,7 @@ export class LBL_MapView {
     if(this.mode == MapMode.FULLMAP){
       for(let i = 0, len = this.mapNotes.length; i < len; i++){
         const mesh = this.mapNotes[i];
-        const material = mesh.material as THREE.MeshBasicMaterial;
+        const color = (mesh.userData.guiSprite as GuiSprite).color as Color;
         const note = mesh.userData.gameObject;
         mesh.visible = note.mapNoteEnabled;
         if(this.areaMap.isMapPositionExplored(note.position.x, note.position.y)){
@@ -543,7 +454,7 @@ export class LBL_MapView {
           this.bounds.max.set(mx + half, my + half);
 
           if(this.mapNoteSelected == note){
-            material.color.copy(this.LBL_MAPVIEW.defaultHighlightColor);
+            color.copy(this.LBL_MAPVIEW.defaultHighlightColor);
             mesh.scale.set(this.mapNoteSize*this.mapNodeHoverScale, this.mapNoteSize*this.mapNodeHoverScale, 1);
             commitGuiTransform(mesh);
           }else if(
@@ -552,11 +463,11 @@ export class LBL_MapView {
             asExtentInt(this.mousePosition.y) >= this.bounds.min.y &&
             asExtentInt(this.mousePosition.y) <= this.bounds.max.y
           ){
-            material.color.copy(this.LBL_MAPVIEW.defaultHighlightColor);
+            color.copy(this.LBL_MAPVIEW.defaultHighlightColor);
             mesh.scale.set(this.mapNoteSize*this.mapNoteDefaultScale, this.mapNoteSize*this.mapNoteDefaultScale, 1);
             commitGuiTransform(mesh);
           }else{
-            material.color.copy(this.LBL_MAPVIEW.defaultColor);
+            color.copy(this.LBL_MAPVIEW.defaultColor);
             mesh.scale.set(this.mapNoteSize*this.mapNoteDefaultScale, this.mapNoteSize*this.mapNoteDefaultScale, 1);
             commitGuiTransform(mesh);
           }
@@ -569,7 +480,6 @@ export class LBL_MapView {
     // The WebGPU GUI draws this view natively, keyed by its texture name,
     // from the scene's and camera's world matrices.
     flushGuiMatrices();
-    updateViewMatrices(this.scene, this.currentCamera);
 
     this.ensureFillBound();
 
@@ -594,12 +504,14 @@ export class LBL_MapView {
     let texWidth = 512;
     let texHeight = 256;
 
-    if(this.mapTexture.mipmaps.length){
-      texWidth = this.mapTexture.mipmaps[0].width;
-      texHeight = this.mapTexture.mipmaps[0].height;
-    }else if(this.mapTexture.source.data){
-      texWidth = this.mapTexture.source.data.width;
-      texHeight = this.mapTexture.source.data.height;
+    const mip = this.mapTexture.mipmaps?.[0];
+    const image = this.mapTexture.image as { width?: number, height?: number } | undefined;
+    if(mip){
+      texWidth = mip.width;
+      texHeight = mip.height;
+    }else if(image?.width){
+      texWidth = image.width;
+      texHeight = image.height;
     }
 
     return { width: texWidth, height: texHeight };
