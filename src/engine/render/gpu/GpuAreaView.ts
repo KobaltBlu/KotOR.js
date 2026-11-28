@@ -27,14 +27,22 @@ interface CreatureParts {
   rhand?: string;
   lhand?: string;
   helm?: string;
+  /** appearance.2da ENVMAP for the body ("DEFAULT" when blank). */
+  bodyEnvMap: string;
+  /** baseitems PartEnvMap per equipped model. */
+  rhandEnvMap?: boolean;
+  lhandEnvMap?: boolean;
+  helmEnvMap?: boolean;
+  hologram: boolean;
 }
 
-interface EquipmentLike { getModelResRef?(): string }
+interface EquipmentLike { getModelResRef?(): string; baseItem?: { partEnvMap?: boolean } }
 
 function creatureParts(object: GameObject): CreatureParts | null {
   const creature = object as GameObject & {
     bodyModel?: string; bodyTexture?: string; headModel?: string; headTexture?: string;
     equipment?: Record<string, EquipmentLike | undefined>;
+    creatureAppearance?: { envmap?: string }; isHologram?: boolean | number;
   };
   if (!creature.bodyModel) return null;
   const item = (slot: string): string | undefined => {
@@ -49,11 +57,16 @@ function creatureParts(object: GameObject): CreatureParts | null {
     rhand: item('RIGHTHAND'),
     lhand: item('LEFTHAND'),
     helm: item('HEAD'),
+    bodyEnvMap: creature.creatureAppearance?.envmap || 'DEFAULT',
+    rhandEnvMap: !!creature.equipment?.RIGHTHAND?.baseItem?.partEnvMap,
+    lhandEnvMap: !!creature.equipment?.LEFTHAND?.baseItem?.partEnvMap,
+    helmEnvMap: !!creature.equipment?.HEAD?.baseItem?.partEnvMap,
+    hologram: !!creature.isHologram,
   };
 }
 
 function partsKey(parts: CreatureParts | null): string {
-  return parts ? [parts.body, parts.bodyTexture, parts.head, parts.headTexture, parts.rhand, parts.lhand, parts.helm].join('|') : '';
+  return parts ? [parts.body, parts.bodyTexture, parts.head, parts.headTexture, parts.rhand, parts.lhand, parts.helm, parts.bodyEnvMap, parts.hologram].join('|') : '';
 }
 
 async function loadMdl(resref: string | undefined): Promise<OdysseyModel | undefined> {
@@ -278,12 +291,14 @@ export class GpuAreaView {
     ]);
     if (!bodyMdl) return null;
     const textures = this.textures;
+    const hologram = parts.hologram;
+    const item = (envMap: boolean | undefined): GpuOdysseyModelOptions => ({ lighting: true, castShadow: true, hologram, envMapOverride: envMap ? 'DEFAULT' : undefined });
     const [body, head, rhand, lhand, helm] = await Promise.all([
-      GpuOdysseyModel.create(bodyMdl, textures, { textureVar: parts.bodyTexture, castShadow: true }),
-      headMdl ? GpuOdysseyModel.create(headMdl, textures, { textureVar: parts.headTexture, castShadow: true }) : undefined,
-      rhandMdl ? GpuOdysseyModel.create(rhandMdl, textures, { lighting: true, castShadow: true }) : undefined,
-      lhandMdl ? GpuOdysseyModel.create(lhandMdl, textures, { lighting: true, castShadow: true }) : undefined,
-      helmMdl ? GpuOdysseyModel.create(helmMdl, textures, { lighting: true, castShadow: true }) : undefined,
+      GpuOdysseyModel.create(bodyMdl, textures, { textureVar: parts.bodyTexture, castShadow: true, hologram, envMapOverride: parts.bodyEnvMap }),
+      headMdl ? GpuOdysseyModel.create(headMdl, textures, { textureVar: parts.headTexture, castShadow: true, hologram }) : undefined,
+      rhandMdl ? GpuOdysseyModel.create(rhandMdl, textures, item(parts.rhandEnvMap)) : undefined,
+      lhandMdl ? GpuOdysseyModel.create(lhandMdl, textures, item(parts.lhandEnvMap)) : undefined,
+      helmMdl ? GpuOdysseyModel.create(helmMdl, textures, item(parts.helmEnvMap)) : undefined,
     ]);
     if (head) body.attachHead(head);
     for (const [hook, weapon] of [['rhand', rhand], ['lhand', lhand]] as const) {

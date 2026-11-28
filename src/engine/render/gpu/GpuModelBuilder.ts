@@ -28,6 +28,14 @@ export interface OdysseyMaterialOptions {
   static?: boolean;
   /** Darken by the frame's shadow maps (rooms, doors). */
   receiveShadow?: boolean;
+  /** Draw as a hologram (creature Hologram flag); meshes flagged hide-in-holograms are skipped. */
+  hologram?: boolean;
+  /**
+   * Object-level envmap (appearance.2da ENVMAP, baseitems PartEnvMap): wins
+   * over the TXI envmap and makes every part's texture alpha a reflection
+   * mask. "DEFAULT" is the area's DefaultEnvMap.
+   */
+  envMapOverride?: string;
 }
 
 export interface GpuModelBuildOptions extends OdysseyMaterialOptions {
@@ -214,10 +222,16 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     textures.addBeaming(material);
   }
   if (node.transparencyHint) material.transparent = true;
+  if (options.hologram) {
+    material.defines.USE_HOLOGRAM = true;
+    material.transparent = true;
+  }
   if (material.transparent) material.depthWrite = false;
   // Hidden until its textures arrive, so a mesh never flashes untextured.
   material.visible = false;
-  pending.push(applyOdysseyTextures(material, map, lightmap, textures, variation ? mdlMap : ''));
+  const loaded = applyOdysseyTextures(material, map, lightmap, textures, variation ? mdlMap : '', options.envMapOverride);
+  // Hologram-hidden parts stay invisible.
+  pending.push(options.hologram && node.hideInHolograms ? loaded.then(() => { material.visible = false; }) : loaded);
   return material;
 }
 
@@ -302,7 +316,7 @@ export function isTextureName(name: string): boolean {
  * rules (TXI / TPC header), bind the TXI's environment cube map, and show
  * the material once everything is bound.
  */
-export async function applyOdysseyTextures(material: Material, map: string, lightmap: string, textures: GpuTextureCache, fallbackMap = ''): Promise<void> {
+export async function applyOdysseyTextures(material: Material, map: string, lightmap: string, textures: GpuTextureCache, fallbackMap = '', envMapOverride = ''): Promise<void> {
   const loadDiffuse = async (): Promise<Awaited<ReturnType<GpuTextureCache['load']>>> => {
     const found = isTextureName(map) ? await textures.load(map) : null;
     return found ?? (isTextureName(fallbackMap) ? textures.load(fallbackMap) : null);
@@ -315,14 +329,16 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
     material.setTexture('map', { texture: diffuse.uploaded.texture, dimension: diffuse.uploaded.dimension === 'cube' ? 'cube' : '2d' });
     textures.animate(material, diffuse);
     const a = diffuse.alpha;
-    material.params[1] = a.ignoreAlpha ? 1 : 0;
-    if (a.alphaTest > 0) material.alphaTest = a.alphaTest;
-    if (a.transparent) { material.transparent = true; material.depthWrite = false; }
+    // An object envmap turns the texture alpha into its reflection mask.
+    const masked = !!envMapOverride;
+    material.params[1] = a.ignoreAlpha || masked ? 1 : 0;
+    if (a.alphaTest > 0 && !masked) material.alphaTest = a.alphaTest;
+    if (a.transparent && !(masked && !a.decal)) { material.transparent = true; material.depthWrite = false; }
     if (a.additive) { material.blending = 'additive'; material.depthWrite = false; }
     if (a.decal) material.side = 'double';
     const bump = await applyBumpMap(material, diffuse.txi, textures);
     if (bump && typeof diffuse.txi.waterAlpha === 'number') applyWater(material, bump, diffuse.txi.waterAlpha);
-    const envName = resolveEnvMapName(diffuse.txi.envMapTexture, textures.defaultEnvMap);
+    const envName = resolveEnvMapName(envMapOverride || diffuse.txi.envMapTexture, textures.defaultEnvMap);
     const env = envName ? await textures.load(envName) : null;
     if (env && env.uploaded.dimension === 'cube') {
       material.setTexture('envMap', { texture: env.uploaded.texture, dimension: 'cube', sampler: ENVMAP_SAMPLER });

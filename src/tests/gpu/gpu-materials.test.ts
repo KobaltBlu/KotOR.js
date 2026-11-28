@@ -212,3 +212,53 @@ describe("water and beaming", () => {
     expect(material.opacity).toBe(0);
   });
 });
+
+describe("holograms and object envmaps", () => {
+  const meshNode = (extra: Record<string, unknown> = {}) => ({
+    name: "body", nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh, flagRender: true,
+    vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], textureMap1: "", diffuse: { r: 1, g: 1, b: 1 },
+    controllers: new Map(), position: new Vector3(), quaternion: new Quaternion(), children: [], ...extra,
+  }) as any;
+  const noTextures = { load: async (): Promise<null> => null, animate: (): void => undefined } as unknown as GpuTextureCache;
+
+  it("marks hologram materials transparent and keeps hide-in-hologram parts hidden", async () => {
+    const pending: Promise<void>[] = [];
+    const shown = createOdysseyMaterial(meshNode(), noTextures, pending, { hologram: true });
+    const hidden = createOdysseyMaterial(meshNode({ hideInHolograms: 1 }), noTextures, pending, { hologram: true });
+    const normal = createOdysseyMaterial(meshNode({ hideInHolograms: 1 }), noTextures, pending);
+    await Promise.all(pending);
+    expect(shown.defines.USE_HOLOGRAM).toBe(true);
+    expect(shown.transparent).toBe(true);
+    expect(shown.visible).toBe(true);
+    expect(hidden.visible).toBe(false);
+    expect(normal.visible).toBe(true);
+    expect(normal.defines.USE_HOLOGRAM).toBeUndefined();
+  });
+
+  it("composes the hologram output", () => {
+    const source = createShaderComposer().compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_HOLOGRAM: true, MAP_BINDING: 0 });
+    expect(source).toContain("hologram(color.rgb, holoUv, frame.time.x)");
+  });
+
+  it("lets an object envmap win over the TXI and mask with texture alpha", async () => {
+    const txi = new TXI("");
+    txi.envMapTexture = "cm_txi";
+    const loaded: string[] = [];
+    const diffuse = entry("skin", "2d", txi);
+    diffuse.alpha.transparent = true;
+    diffuse.alpha.alphaTest = 0.5;
+    diffuse.alpha.ignoreAlpha = false;
+    const textures = {
+      defaultEnvMap: "CM_Area",
+      load: async (name: string) => { loaded.push(name); return name.startsWith("cm_") ? entry(name, "cube") : diffuse; },
+      animate: (): void => undefined,
+    } as unknown as GpuTextureCache;
+    const material = new Material();
+    await applyOdysseyTextures(material, "skin", "", textures, "", "DEFAULT");
+    expect(loaded).toEqual(["skin", "cm_area"]);
+    expect(material.defines.USE_ENVMAP).toBe(true);
+    expect(material.transparent).toBe(false);
+    expect(material.alphaTest).toBe(0);
+    expect(material.params[1]).toBe(1);
+  });
+});

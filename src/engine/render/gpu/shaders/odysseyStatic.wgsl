@@ -13,6 +13,8 @@
 // tangent frame from screen-space derivatives.
 // USE_WATER mixes the envmap in instead of adding it and premultiplies the
 // result by the water alpha (drawn additively).
+// USE_HOLOGRAM replaces the result with a blue-tinted, scanlined, flickering
+// grey of the diffuse at half opacity (creature Hologram flag).
 //
 // Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
 // diffuse texture's alpha; params1 rgb self-illumination colour, w envmap
@@ -83,6 +85,22 @@ fn perturb_bump(position: vec3<f32>, n: vec3<f32>, height: f32, heightX: f32, he
   let det = dot(sigmaX, r1);
   let grad = sign(det) * (dBx * r1 + dBy * r2);
   return normalize(abs(det) * n - grad);
+}
+#endif
+
+#ifdef USE_HOLOGRAM
+fn holo_rand(co: vec2<f32>) -> f32 {
+  return fract(sin(dot(co, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+}
+
+fn hologram(albedo: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {
+  let gray = dot(albedo, vec3<f32>(0.299, 0.587, 0.114));
+  var col = vec3<f32>(gray * 0.33, gray * 0.75, clamp(gray * 1.5, 0.0, 1.0));
+  col = clamp(col * 0.5 + 0.5 * col * col * 1.2, vec3<f32>(0.0), vec3<f32>(1.0));
+  col = col * (0.6 + 0.4 * 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y));
+  col = col * vec3<f32>(0.9, 1.0, 0.7);
+  col = col * (0.8 + 0.2 * sin(10.0 * time + uv.y * 900.0));
+  return col * (1.0 - 0.07 * holo_rand(vec2<f32>(time, tan(time))));
 }
 #endif
 
@@ -227,5 +245,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #endif
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   rgb = mix(rgb, frame.fogColor.rgb, fog_factor(frame, distance));
+#ifdef USE_HOLOGRAM
+  var holoUv = vec2<f32>(0.5);
+#ifdef USE_UV
+  holoUv = input.uv;
+#endif
+  return vec4<f32>(hologram(color.rgb, holoUv, frame.time.x), 0.5 * material.color.a);
+#else
   return vec4<f32>(rgb, color.a);
+#endif
 }
