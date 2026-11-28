@@ -73,6 +73,9 @@ export class GpuTextureCache {
   private readonly lightmapUsers = new Map<TextureLayerPool, Map<Material, number>>();
   readonly mipmaps: MipmapGenerator;
 
+  /** Uploaded textures whose TXI asks for additive blending. */
+  private readonly additiveTextures = new WeakSet<object>();
+
   constructor(readonly device: GPUDevice, readonly bc: boolean) {
     this.mipmaps = new MipmapGenerator(device);
   }
@@ -248,7 +251,14 @@ export class GpuTextureCache {
     const options = { bc: this.bc, mipmaps: this.mipmaps };
     const frames = (found.frames ?? [found.source]).map((source) => createTextureFromSource(this.device, source, options));
     const fps = found.txi.fps > 0 ? found.txi.fps : 1;
-    return { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha: resolveAlpha(found), kind: found.kind };
+    const alpha = resolveAlpha(found);
+    if (alpha.additive) for (const frame of frames) this.additiveTextures.add(frame.texture);
+    return { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha, kind: found.kind };
+  }
+
+  /** Whether a texture loaded here is drawn additively (TXI `blending additive`). */
+  isAdditive(texture: object | null | undefined): boolean {
+    return !!texture && this.additiveTextures.has(texture);
   }
 
   private async loadLightmapLayer(name: string): Promise<GpuLightmapEntry | null> {

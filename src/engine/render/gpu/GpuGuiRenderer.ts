@@ -26,13 +26,15 @@ export class GpuGuiRenderer implements PostEffect {
   readonly list = new GpuGuiDrawList();
   /** Resolves a GUI texture by resref (null until loaded). */
   textureFor: (name: string) => Texture | null = () => null;
+  /** Whether a texture draws additively (TXI `blending additive`: black adds nothing). */
+  additiveFor: (texture: Texture) => boolean = () => false;
   private readonly layout: GPUBindGroupLayout;
   private readonly pipelineLayout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
   private readonly sampler: GPUSampler;
   private readonly blank: GPUTexture;
   private readonly blankView: GPUTextureView;
-  private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
+  private readonly pipelines = new Map<string, GPURenderPipeline>();
   private readonly groups = new Map<GPUTexture | Texture, Map<GPUTexture | Texture, GPUBindGroup>>();
   private readonly views = new WeakMap<object, GPUTextureView>();
   private buffer: GPUBuffer | null = null;
@@ -72,13 +74,13 @@ export class GpuGuiRenderer implements PostEffect {
       clearOnly();
       return;
     }
-    const draws: { group: GPUBindGroup; first: number; count: number; clip: readonly number[] | null }[] = [];
+    const draws: { group: GPUBindGroup; first: number; count: number; clip: readonly number[] | null; additive: boolean }[] = [];
     for (const batch of list.batches) {
       const border = batch.border ? this.textureFor(batch.border) : null;
       const highlight = batch.highlight ? this.textureFor(batch.highlight) : null;
       // A map still loading: skip rather than draw it white.
       if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
-      draws.push({ group: this.group(border, highlight), first: batch.first, count: batch.count, clip: batch.clip });
+      draws.push({ group: this.group(border, highlight), first: batch.first, count: batch.count, clip: batch.clip, additive: !!border && this.additiveFor(border) });
     }
     if (!draws.length) {
       clearOnly();
@@ -93,8 +95,8 @@ export class GpuGuiRenderer implements PostEffect {
         ? { view: target.color.createView(), loadOp: 'clear', clearValue: this.clearColor, storeOp: 'store' }
         : { view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
     });
-    pass.setPipeline(this.pipeline(target.format));
     pass.setVertexBuffer(0, this.buffer!);
+    let additive: boolean | null = null;
     const width = target.color.width, height = target.color.height;
     let clip: readonly number[] | null = null;
     for (const draw of draws) {
@@ -103,6 +105,10 @@ export class GpuGuiRenderer implements PostEffect {
         const rect = scissorRect(clip, width, height);
         if (!rect) { clip = null; pass.setScissorRect(0, 0, width, height); continue; }
         pass.setScissorRect(rect[0], rect[1], rect[2], rect[3]);
+      }
+      if (draw.additive !== additive) {
+        additive = draw.additive;
+        pass.setPipeline(this.pipeline(target.format, additive));
       }
       pass.setBindGroup(0, draw.group);
       pass.draw(draw.count, 1, draw.first);
@@ -154,8 +160,9 @@ export class GpuGuiRenderer implements PostEffect {
     return group;
   }
 
-  private pipeline(format: GPUTextureFormat): GPURenderPipeline {
-    let pipeline = this.pipelines.get(format);
+  private pipeline(format: GPUTextureFormat, additive: boolean): GPURenderPipeline {
+    const key = additive ? `${format}+add` : format;
+    let pipeline = this.pipelines.get(key);
     if (!pipeline) {
       const stride = GUI_VERTEX_FLOATS * 4;
       pipeline = this.device.createRenderPipeline({
@@ -180,7 +187,10 @@ export class GpuGuiRenderer implements PostEffect {
           entryPoint: 'fs_main',
           targets: [{
             format,
-            blend: {
+            blend: additive ? {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
+              alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+            } : {
               color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
               alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
             },
@@ -188,7 +198,7 @@ export class GpuGuiRenderer implements PostEffect {
         },
         primitive: { topology: 'triangle-list' },
       });
-      this.pipelines.set(format, pipeline);
+      this.pipelines.set(key, pipeline);
     }
     return pipeline;
   }
