@@ -118,6 +118,14 @@ export class GpuMiniGameVisuals {
     }
   }
 
+  /** The scene node whose model drew `node` (a mesh of one of its models or its head), if any. */
+  sourceOf(node: object | null): MiniGameSceneNode | null {
+    for (let n = node as { parent?: unknown } | null; n; n = (n.parent as typeof n) ?? null) {
+      for (const [source, entry] of this.entries) if (entry.model === n) return source;
+    }
+    return null;
+  }
+
   /** Remove every minigame model (area switch). */
   clear(): void {
     for (const entry of this.entries.values()) this.release(entry);

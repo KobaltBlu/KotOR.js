@@ -848,6 +848,11 @@ export class UI3DRenderer extends EventListenerModel {
     KotOR.Mouse.Vector.x = ( (KotOR.Mouse.MouseX) / this.canvas.width ) * 2 - 1;
     KotOR.Mouse.Vector.y = - ( (KotOR.Mouse.MouseY) / this.canvas.height ) * 2 + 1;
 
+    if(KotOR.Mouse.ButtonState == KotOR.MouseState.LEFT && !this.transformControlsDragging && this.gpuView){
+      void this.pickWithGpu(this.gpuView, KotOR.Mouse.MouseX, KotOR.Mouse.MouseY);
+      return;
+    }
+
     if(KotOR.Mouse.ButtonState == KotOR.MouseState.LEFT && !this.transformControlsDragging){
       this.raycaster.setFromCamera( KotOR.Mouse.Vector, this.camera );
       const intersects = this.raycaster.intersectObjects( this.selectable.children, true );
@@ -859,6 +864,27 @@ export class UI3DRenderer extends EventListenerModel {
         this.selectObject(undefined);
       }
     }
+  }
+
+  /** Select what the WebGPU viewport drew under the cursor: the mesh's own node, else its model. */
+  private async pickWithGpu(view: KotOR.GpuForgeView, x: number, y: number): Promise<void> {
+    const hit = await view.pick(x, y);
+    if(this.transformControlsDragging) return;
+    const root = hit?.source as unknown as THREE.Object3D | undefined;
+    let object: THREE.Object3D | undefined = root;
+    if(root && hit?.node){
+      root.traverse((child) => {
+        if(!object || object === root){
+          if((child as { odysseyModelNode?: unknown }).odysseyModelNode === hit.node) object = child;
+        }
+      });
+    }
+    // Only what the editor lets you select.
+    let inSelectable = false;
+    for(let n: THREE.Object3D | null = object ?? null; n; n = n.parent){
+      if(n === this.selectable){ inSelectable = true; break; }
+    }
+    this.selectObject(inSelectable ? object : undefined);
   }
 
   onMouseUp(event: MouseEvent) {

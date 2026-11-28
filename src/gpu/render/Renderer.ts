@@ -327,6 +327,7 @@ export class Renderer {
       this.shadowLayerGroups.push(device.createBindGroup({ label: `shadow-layer ${layer}`, layout: layerLayout, entries: [{ binding: 0, resource: { buffer: buffer.handle } }] }));
     }
     this.shaders.register('gpu:shadow', shaderSources.shadow);
+    this.shaders.register('gpu:pick', shaderSources.pick);
     this.emptyGroup = device.createBindGroup({ label: 'empty', layout: this.layouts.get('empty', []), entries: [] });
     this.layouts.get('instances', [
       { binding: 0, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
@@ -407,6 +408,88 @@ export class Renderer {
     stats.pendingPipelines = this.pipelines.pendingCount;
     stats.objects = this.bundles.staticCount + this.dynamic.length;
     stats.materials = this.materials.size;
+  }
+
+  /**
+   * The mesh drawn at pixel (x, y) of the last frame (top-left origin, in
+   * render pixels), or null. Redraws that frame's opaque and transparent
+   * meshes into an object-ID target scissored to the pixel and reads it back;
+   * call it after render() and before the next one. Static bundles,
+   * instanced meshes, overlays and lines are not pickable.
+   */
+  async pick(x: number, y: number): Promise<Mesh | null> {
+    const camera = this.camera;
+    const width = this.targets.width, height = this.targets.height;
+    x = Math.floor(x); y = Math.floor(y);
+    if (!camera || !this.frameBindGroup || x < 0 || y < 0 || x >= width || y >= height) return null;
+    const items = [...this.opaque, ...this.transparent].filter((item) => !item.mesh.instances && item.mesh.topology.startsWith('triangle'));
+    const meshes = new Map<number, Mesh>();
+    for (const item of items) meshes.set(item.objectIndex, item.mesh);
+
+    const device = this.device;
+    const ids = device.createTexture({ label: 'pick-ids', size: [width, height], format: 'r32uint', usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
+    const depth = device.createTexture({ label: 'pick-depth', size: [width, height], format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT });
+    const readback = device.createBuffer({ label: 'pick-readback', size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = device.createCommandEncoder({ label: 'pick' });
+    const pass = encoder.beginRenderPass({
+      label: 'pick',
+      colorAttachments: [{ view: ids.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' }],
+      depthStencilAttachment: { view: depth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+    });
+    pass.setScissorRect(x, y, 1, 1);
+    pass.setBindGroup(0, this.frameBindGroup);
+    for (const item of items) this.drawPickItem(pass, item, camera.depthCompare);
+    pass.end();
+    encoder.copyTextureToBuffer({ texture: ids, origin: [x, y, 0] }, { buffer: readback, bytesPerRow: 256 }, [1, 1, 1]);
+    device.queue.submit([encoder.finish()]);
+    try {
+      await readback.mapAsync(GPUMapMode.READ);
+      const id = new Uint32Array(readback.getMappedRange(0, 4))[0];
+      readback.unmap();
+      return id ? meshes.get(id - 1) ?? null : null;
+    } finally {
+      readback.destroy();
+      ids.destroy();
+      depth.destroy();
+    }
+  }
+
+  private drawPickItem(pass: GPURenderPassEncoder, item: DrawItem, depthCompare: GPUCompareFunction): void {
+    const mesh = item.mesh, geometry = mesh.geometry;
+    const count = mesh.drawCount;
+    if (count === 0 || !geometry.hasAttribute('position')) return;
+    const skinned = item.skinBase >= 0;
+    const program = this.shaders.get('gpu:pick', {});
+    const attributes = skinned ? new Map<string, VertexAttributeSource>([['position', SKINNED_ATTRIBUTES.position]]) : geometry.attributes;
+    const vertex = resolveVertexLayout(program.vertexInputs, attributes);
+    const strip = mesh.topology === 'triangle-strip';
+    const indexFormat: GPUIndexFormat = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
+    const key = `pick|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}|${depthCompare}`;
+    const pipeline = this.pipelines.getRenderSync(key, () => ({
+      label: key,
+      layout: this.layouts.pipeline(['frame']),
+      vertex: { module: program.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers },
+      fragment: { module: program.shader.module, entryPoint: 'fs_main', targets: [{ format: 'r32uint' }] },
+      primitive: { topology: mesh.topology, cullMode: 'none', stripIndexFormat: strip && geometry.index ? indexFormat : undefined },
+      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare },
+    }));
+    const record = item.record;
+    pass.setPipeline(pipeline);
+    for (let slot = 0; slot < vertex.slots.length; slot++) {
+      const name = vertex.slots[slot];
+      if (skinned && name === 'position') pass.setVertexBuffer(slot, this.skinner.output.handle, item.skinBase * SKINNED_VERTEX_STRIDE);
+      else if (skinned) {
+        const pooled = record.attributeBuffers.get(name)!;
+        pass.setVertexBuffer(slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
+      } else pass.setVertexBuffer(slot, record.attributeBuffers.get(name)!.buffer.handle);
+    }
+    const baseVertex = skinned ? 0 : record.baseVertex;
+    if (record.index) {
+      pass.setIndexBuffer(record.index.buffer.handle, record.indexFormat!);
+      pass.drawIndexed(count, 1, record.firstIndex + mesh.drawStart, baseVertex, item.objectIndex);
+    } else {
+      pass.draw(count, 1, baseVertex + mesh.drawStart, item.objectIndex);
+    }
   }
 
   /** Resolves when every pipeline requested so far has compiled. */

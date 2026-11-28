@@ -35,7 +35,7 @@ export class GpuGui3DView {
   readonly scene = new Scene();
   readonly camera = new GPUCamera(22.72, 1, 0.1, 15000, true);
   private readonly particles: GpuParticleSystem;
-  private readonly models: GpuMiniGameVisuals;
+  readonly models: GpuMiniGameVisuals;
   private color: Texture | null = null;
   private readonly staged: StagedLight[] = [];
   private readonly lit: GpuOdysseyModel[] = [];

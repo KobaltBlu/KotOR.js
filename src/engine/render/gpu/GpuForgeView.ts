@@ -3,6 +3,7 @@ import { MathUtils, Vector3 } from "@math";
 import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
+import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { GpuDebugLines, type LineBuilder, type TransformGizmo } from "@engine/render/gpu/GpuDebugLines";
 
 const GIZMO_DISTANCE = 1;
@@ -10,6 +11,12 @@ const GIZMO_DISTANCE = 1;
 const GIZMO_MARGIN = 64;
 const GIZMO_PIXELS = 40;
 const _right = new Vector3(), _up = new Vector3(), _forward = new Vector3(), _center = new Vector3();
+
+/** What a viewport click hit: the scene model and the MDL node of the mesh under the cursor. */
+export interface ForgePickHit {
+  source: MiniGameSceneNode;
+  node: OdysseyModelNode | null;
+}
 
 /** What the GPU side reads from a Forge 3D viewport. */
 export interface ForgeViewportSource {
@@ -79,6 +86,20 @@ export class GpuForgeView {
     this.textures.dispose();
     this.gpu.dispose();
     this.canvas.remove();
+  }
+
+  /**
+   * What is drawn at a point given in CSS pixels from the viewport's
+   * top-left corner, read from the last frame's object IDs.
+   */
+  async pick(x: number, y: number): Promise<ForgePickHit | null> {
+    const canvas = this.canvas;
+    if (this.disposed || !canvas.clientWidth || !canvas.clientHeight) return null;
+    const mesh = await this.view.renderer.pick(x * (canvas.width / canvas.clientWidth), y * (canvas.height / canvas.clientHeight));
+    if (!mesh) return null;
+    const source = this.view.models.sourceOf(mesh);
+    if (!source) return null;
+    return { source, node: (mesh.userData.odysseyModelNode as OdysseyModelNode | undefined) ?? null };
   }
 
   private loop(): void {
