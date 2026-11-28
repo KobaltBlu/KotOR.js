@@ -29,6 +29,8 @@ export interface TransformGizmo {
   mode: 'translate' | 'rotate' | 'scale';
   /** The handle under the cursor or being dragged ('X', 'XY', 'E', ...), drawn highlighted. */
   axis?: string | null;
+  /** Axes left off the handle (false hides one). */
+  show?: { x?: boolean; y?: boolean; z?: boolean };
 }
 
 /** Accumulates world-space line vertices (xyz + rgb) for one frame. */
@@ -192,8 +194,10 @@ export class LineBuilder {
     const at = (a: number[], t: number): [number, number, number] => [c.x + a[0] * t * unit, c.y + a[1] * t * unit, c.z + a[2] * t * unit];
     const line = (p: number[], q2: number[], color: number): void => this.segment(p[0], p[1], p[2], q2[0], q2[1], q2[2], color);
     const view = [right, up].map((v) => [v.x, v.y, v.z]);
+    const shown = [g.show?.x !== false, g.show?.y !== false, g.show?.z !== false];
     if (g.mode === 'rotate') {
       for (let i = 0; i < 3; i++) {
+        if (!shown[i]) continue;
         const u = axes[(i + 1) % 3], v = axes[(i + 2) % 3];
         this.circle(c, u, v, 0.5 * unit, colorOf(i), 48);
       }
@@ -201,6 +205,7 @@ export class LineBuilder {
       return;
     }
     for (let i = 0; i < 3; i++) {
+      if (!shown[i]) continue;
       const a = axes[i], color = colorOf(i);
       line(at(a, 0), at(a, 0.5), color);
       const u = axes[(i + 1) % 3], v = axes[(i + 2) % 3];
@@ -224,6 +229,7 @@ export class LineBuilder {
       // Plane squares, 0.15 across at (0.15, 0.15), coloured by the axis they hold fixed.
       const planes: [number, number, number, string][] = [[0, 1, 2, 'XY'], [1, 2, 0, 'YZ'], [0, 2, 1, 'XZ']];
       for (const [i, j, k, name] of planes) {
+        if (!shown[i] || !shown[j]) continue;
         const color = hot(name) ? HIGHLIGHT : GIZMO_COLORS[k];
         const corner = (s0: number, s1: number): number[] => {
           const p0 = at(axes[i], s0), d = axes[j];

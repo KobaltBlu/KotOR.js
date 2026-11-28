@@ -10,6 +10,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { GpuMarkers, type ForgeMarker } from "@engine/render/gpu/GpuMarkers";
 import { GpuHighlights, type ForgeHighlight } from "@engine/render/gpu/GpuHighlights";
+import { transformGizmoUnit } from "@engine/render/gpu/TransformGizmoShapes";
 import { GpuWalkmeshes, type WalkmeshView } from "@engine/render/gpu/GpuWalkmeshes";
 import { GpuDebugLines, type LineBuilder, type TransformGizmo } from "@engine/render/gpu/GpuDebugLines";
 
@@ -246,8 +247,7 @@ export class GpuForgeView {
         // Constant on screen: scaled with distance and field of view.
         const p = handle.position;
         const distance = Math.hypot(p.x - e[12], p.y - e[13], p.z - e[14]);
-        const factor = distance * Math.min(1.9 * Math.tan(MathUtils.DEG2RAD * fov * 0.5), 7);
-        lines.transformGizmo(handle, (factor * handle.size) / 4, right, up);
+        lines.transformGizmo(handle, transformGizmoUnit(distance, fov, handle.size), right, up);
       }
     }
     source.drawOverlayLines?.(lines);

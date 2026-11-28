@@ -5,15 +5,15 @@ import { EditorOrbitControls, OrbitAction } from '@apps/forge/controls/EditorOrb
 function setup() {
   const element = {
     clientWidth: 800, clientHeight: 600, style: {} as Record<string, string>,
-    addEventListener: () => undefined, removeEventListener: () => undefined,
+    addEventListener: (): void => undefined, removeEventListener: (): void => undefined,
   } as unknown as HTMLElement;
   // Camera right along +X and up along +Z (looking down +Y).
   const camera = {
     position: new Vector3(0, -10, 0),
     up: new Vector3(0, 0, 1),
     matrix: { elements: [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1] },
-    lookAt: () => undefined,
-    updateMatrix: () => undefined,
+    lookAt: (): void => undefined,
+    updateMatrix: (): void => undefined,
     isPerspectiveCamera: true,
     fov: 50,
   };

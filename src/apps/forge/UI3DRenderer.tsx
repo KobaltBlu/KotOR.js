@@ -2,9 +2,9 @@ import { SceneGraphTreeViewManager } from "@apps/forge/managers/SceneGraphTreeVi
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from 'three';
-import { Box3, Color, Frustum, Matrix4, Raycaster, Vector3, Vector4 } from "@math";
+import { Box3, Color, Frustum, Matrix4, Quaternion, Raycaster, Vector3, Vector4 } from "@math";
 import { EditorOrbitControls, OrbitAction } from '@apps/forge/controls/EditorOrbitControls';
-import { TransformControls } from 'three/examples/jsm/controls/TransformControls';
+import { EditorTransformControls } from '@apps/forge/controls/EditorTransformControls';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass';
 import { CopyShader } from 'three/examples/jsm/shaders/CopyShader';
 import { ForceDistortionPass } from "@apps/forge/KotOR";
@@ -255,7 +255,7 @@ export class UI3DRenderer extends EventListenerModel {
   readonly gpuWalkmeshes = new Map<string, KotOR.WalkmeshView>();
   disableSelection: boolean = false;
 
-  transformControls: TransformControls;
+  transformControls: EditorTransformControls;
 
   // Camera preview
   /** The WebGPU drawing of this viewport (`?renderer=webgpu`). */
@@ -387,28 +387,17 @@ export class UI3DRenderer extends EventListenerModel {
 
   buildTransformControls() {
     if(this.transformControls){
-      const prevHelper = this.transformControls.getHelper();
-      prevHelper.removeFromParent();
       this.transformControls.dispose();
     }
     if(this.canvas){
       if(this.orbitControls){
         this.orbitControls.dispose();
       }
-      this.orbitControls = new EditorOrbitControls(this.currentCamera, this.canvas);
-      this.orbitControls.enableDamping = true;
-      this.orbitControls.enableZoom = true;
-      this.orbitControls.enablePan = true;
-      this.orbitControls.enableRotate = true;
-      this.orbitControls.panSpeed = 2;
-      this.applyOrbitMouseButtons();
-      this.syncOrbitEnabled();
-      this.transformControls = new TransformControls(this.currentCamera, this.canvas);
-      const helper = this.transformControls.getHelper();
-      helper.visible = false;
-      this.unselectable.add(helper);
+      // Created first so a grab on the handle turns orbiting off before the
+      // orbit controls see the same pointerdown.
+      this.transformControls = new EditorTransformControls(this.currentCamera, this.canvas);
 
-      this.transformControls.addEventListener('dragging-changed', (event: any) => {
+      this.transformControls.addEventListener('dragging-changed', (event) => {
         this.transformControlsDragging = event.value === true;
         this.syncOrbitEnabled();
       });
@@ -419,6 +408,15 @@ export class UI3DRenderer extends EventListenerModel {
       this.transformControls.addEventListener('mouseUp', () => {
         this.syncOrbitEnabled();
       });
+
+      this.orbitControls = new EditorOrbitControls(this.currentCamera, this.canvas);
+      this.orbitControls.enableDamping = true;
+      this.orbitControls.enableZoom = true;
+      this.orbitControls.enablePan = true;
+      this.orbitControls.enableRotate = true;
+      this.orbitControls.panSpeed = 2;
+      this.applyOrbitMouseButtons();
+      this.syncOrbitEnabled();
     }
   }
 
@@ -1397,23 +1395,25 @@ export class UI3DRenderer extends EventListenerModel {
     });
   }
 
-  private readonly gizmoPosition = new THREE.Vector3();
-  private readonly gizmoQuaternion = new THREE.Quaternion();
+  private readonly gizmoPosition = new Vector3();
+  private readonly gizmoQuaternion = new Quaternion();
+  private readonly gizmoScale = new Vector3();
+  private readonly gizmoMatrix = new Matrix4();
 
   /** The transform controls' handle as plain data, for the WebGPU viewport. */
   private gpuTransformGizmo(): KotOR.ForgeViewportSource['transformGizmo'] {
     const controls = this.transformControls;
     const object = controls?.object;
     if(!controls || !object || !controls.getHelper().visible || !controls.enabled) return null;
-    object.updateMatrixWorld();
-    object.getWorldPosition(this.gizmoPosition);
+    object.updateWorldMatrix(true, false);
+    this.gizmoMatrix.fromArray(object.matrixWorld.elements as number[]).decompose(this.gizmoPosition, this.gizmoQuaternion, this.gizmoScale);
     const local = controls.space === 'local' || controls.mode === 'scale';
-    if(local) object.getWorldQuaternion(this.gizmoQuaternion);
     return {
       position: this.gizmoPosition,
       quaternion: local ? this.gizmoQuaternion : null,
       mode: controls.mode,
       axis: controls.axis,
+      show: { x: controls.showX, y: controls.showY, z: controls.showZ },
       size: controls.size,
     };
   }
