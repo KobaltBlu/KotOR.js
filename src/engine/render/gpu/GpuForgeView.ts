@@ -2,8 +2,8 @@ import { GPUContext, type Texture } from "@gpu";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
 import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
 import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
-import { MathUtils, Vector3 } from "@math";
-import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
+import { MathUtils, Matrix4, Sphere, Vector3 } from "@math";
+import { GpuGui3DView, type Gui3DViewShadows, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
@@ -19,6 +19,12 @@ const GIZMO_DISTANCE = 1;
 const GIZMO_MARGIN = 64;
 const GIZMO_PIXELS = 40;
 const _right = new Vector3(), _up = new Vector3(), _forward = new Vector3(), _center = new Vector3();
+/** Shadow debug overlay: the primary shadow light's marker. */
+const SHADOW_MARKER_COLOR = 0xff6600;
+const SHADOW_MARKER_RADIUS = 0.15;
+const SHADOW_FRUSTUM_COLOR = 0xffaa00;
+const _shadowMarker = new Sphere();
+const _clipToWorld = new Matrix4();
 
 /** What a viewport click hit: the scene model and the MDL node of the mesh under the cursor. */
 export interface ForgePickHit {
@@ -42,6 +48,10 @@ export interface ForgeViewportSource {
   ambient: { r: number; g: number; b: number };
   sun: { r: number; g: number; b: number };
   enabled: boolean;
+  /** Shadows from the scene's lights, as the game draws them (none when absent). */
+  shadows?: Gui3DViewShadows | null;
+  /** Show the primary shadow light's marker and its shadow frustum while shadows draw. */
+  shadowDebug?: boolean;
   /** Editor lines for this frame (grids, selection bounds), in world space. */
   drawLines?(lines: LineBuilder): void;
   /** Editor lines drawn over the scene, never hidden by it (wireframes). */
@@ -80,12 +90,14 @@ export class GpuForgeView {
   /** The corner orientation gizmo, over the scene. */
   private readonly gizmo: GpuDebugLines;
   private frameHandle = 0;
+  private shadowMarker: Sphere | null = null;
   private lastTime = 0;
   private disposed = false;
 
   private constructor(private readonly source: ForgeViewportSource, private readonly canvas: HTMLCanvasElement, private readonly gpu: GPUContext) {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.view = new GpuGui3DView(gpu, this.textures);
+    this.view.models.shadowOptions = true;
     this.lines = new GpuDebugLines(this.view.scene);
     this.walkmeshes = new GpuWalkmeshes(this.view.scene);
     this.markers = new GpuMarkers(this.view.scene, (geometry) => this.view.renderer.geometries.delete(geometry));
@@ -181,13 +193,14 @@ export class GpuForgeView {
     const lines = this.lines.begin();
     this.markers.sync(source.markers ?? [], lines);
     source.drawLines?.(lines);
+    this.drawShadowDebug(source, lines);
     this.lines.end();
     this.highlights.sync(source.highlights ?? [], (root) => this.view.models.modelsUnder(root));
     this.drawGizmo(source);
     // Animated textures advance, and materials follow lightmap pools that grew.
     this.textures.updateAnimations(delta);
     this.textures.refreshLightmapBindings();
-    this.view.present({ width: this.canvas.width, height: this.canvas.height, visible: true, scene: source.scene, currentCamera: source.currentCamera }, delta);
+    this.view.present({ width: this.canvas.width, height: this.canvas.height, visible: true, scene: source.scene, currentCamera: source.currentCamera, shadows: source.shadows }, delta);
   }
 
   /** The GUI editor's menu: its draw list over the clear colour, straight to the canvas. */
@@ -225,6 +238,23 @@ export class GpuForgeView {
    * fixed distance down the ray through that corner and sized to stay
    * GIZMO_PIXELS across.
    */
+  /**
+   * The primary shadow light (the strongest one staged) as a marker, and the
+   * frustum its map covers, while shadows draw. They follow the last frame's
+   * staging, which is what is on screen.
+   */
+  private drawShadowDebug(source: ForgeViewportSource, lines: LineBuilder): void {
+    const maps = this.view.renderer.shadows;
+    if (!source.shadowDebug || !(source.shadows && source.shadows.alpha > 0) || maps.count === 0) {
+      this.shadowMarker = null;
+      return;
+    }
+    const staged = maps.read(0);
+    this.shadowMarker = _shadowMarker.set(_center.set(staged[0], staged[1], staged[2]), SHADOW_MARKER_RADIUS);
+    _clipToWorld.fromArray(maps.viewProjection(0)).invert();
+    lines.frustum(_clipToWorld, _shadowMarker.center, SHADOW_FRUSTUM_COLOR, SHADOW_FRUSTUM_COLOR, 0, 1);
+  }
+
   private drawGizmo(source: ForgeViewportSource): void {
     const lines = this.gizmo.begin();
     const camera = source.currentCamera;
@@ -252,6 +282,8 @@ export class GpuForgeView {
       }
     }
     source.drawOverlayLines?.(lines);
+    // The shadow light marker shows through the scene.
+    if (this.shadowMarker) lines.sphere(this.shadowMarker, SHADOW_MARKER_COLOR);
     this.gizmo.end();
   }
 

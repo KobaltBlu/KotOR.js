@@ -12,6 +12,8 @@ export interface MiniGameSceneNode extends Omit<EffectModelSource, 'parent'> {
   children?: MiniGameSceneNode[];
   /** A head grafted under the model's headhook. */
   attachedHead?: { sourceModel?: OdysseyModel } | null;
+  /** The model's loader options (Forge: whether it casts and receives shadows). */
+  options?: { castShadow?: boolean; receiveShadow?: boolean } | null;
 }
 
 /** One minigame model to show, and whether it is the player's camera HUD. */
@@ -79,6 +81,8 @@ export class GpuMiniGameVisuals {
   private readonly entries = new Map<MiniGameSceneNode, Entry>();
   private readonly building = new Set<Promise<void>>();
   private readonly visuals: MiniGameVisual[] = [];
+  /** Build models casting and receiving shadows as their loader options say (Forge). */
+  shadowOptions = false;
 
   constructor(private readonly textures: GpuTextureCache, private readonly particles: GpuParticleSystem, private readonly scene: Node) {}
 
@@ -153,9 +157,11 @@ export class GpuMiniGameVisuals {
 
   private async build(source: MiniGameSceneNode, entry: Entry): Promise<void> {
     const headSource = source.attachedHead?.sourceModel;
+    const shadows = this.shadowOptions ? source.options : null;
+    const options = { particles: this.particles, castShadow: !!shadows?.castShadow, receiveShadow: !!shadows?.receiveShadow };
     const [model, head] = await Promise.all([
-      GpuOdysseyModel.create(source.sourceModel!, this.textures, { particles: this.particles }),
-      headSource ? GpuOdysseyModel.create(headSource, this.textures, { particles: this.particles }) : undefined,
+      GpuOdysseyModel.create(source.sourceModel!, this.textures, options),
+      headSource ? GpuOdysseyModel.create(headSource, this.textures, options) : undefined,
     ]);
     if (this.entries.get(source) !== entry) {
       model.disposeEmitters();

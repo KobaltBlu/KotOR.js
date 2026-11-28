@@ -195,7 +195,8 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   lightManager: KotOR.LightManager = new KotOR.LightManager();
-  /** Forge overlay — shadow light position markers. */
+  /** Forge overlay: the primary shadow light's marker and its shadow frustum, while shadows draw. */
+  shadowDebugEnabled = true;
 
   referenceNode: THREE.Object3D = new THREE.Object3D();
 
@@ -1331,6 +1332,21 @@ export class UI3DRenderer extends EventListenerModel {
     }
   }
 
+  /**
+   * Shadows as the game draws them: while shadows are on (the user setting
+   * and a shadow opacity), from the scene's lights around the light focus.
+   */
+  private gpuShadows(): KotOR.ForgeViewportSource["shadows"] {
+    if(!KotOR.GameState.areShadowsEnabled?.()) return null;
+    return {
+      alpha: KotOR.GameState.shadowAlpha,
+      focus: this.lightManager.focusPosition,
+      knobs: KotOR.OdysseyLightingDebug.values,
+      soft: this.lightManager.softShadowsEnabled,
+      maxShadowLights: this.lightManager.maxShadowLights,
+    };
+  }
+
   /** Draw this viewport with WebGPU over the canvas. */
   private attachGpuView(): void {
     if(this.gpuView || this.gpuViewPending) return;
@@ -1348,6 +1364,8 @@ export class UI3DRenderer extends EventListenerModel {
       get walkmeshes() { return viewport.gpuWalkmeshes.values(); },
       get markers() { return viewport.gpuMarkerList(); },
       get highlights() { return viewport.gpuHighlightList(); },
+      get shadows() { return viewport.gpuShadows(); },
+      get shadowDebug() { return viewport.shadowDebugEnabled; },
       get gui() {
         if(!viewport.guiMode || !viewport.guiCamera) return null;
         viewport.guiCamera.updateMatrixWorld();

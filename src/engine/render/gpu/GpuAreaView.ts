@@ -1,6 +1,6 @@
 import { PerspectiveCamera } from "@gpu/scene/Camera";
 import { Matrix4, Quaternion, Vector3 } from "@math";
-import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, MAX_SHADOW_MAPS, type RenderStats } from "@gpu";
+import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Area } from "@engine/module/Area";
@@ -9,7 +9,7 @@ import type { GameObject } from "@engine/module/GameObject";
 import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GpuOdysseyModel, type GpuOdysseyLight, type GpuOdysseyModelOptions } from "@engine/render/gpu/GpuOdysseyModel";
-import { GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
+import { applyShadowTuning, GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
 import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { GpuGrass, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
@@ -932,31 +932,16 @@ export class GpuAreaView {
     else this.focus.copy(this.camera.position);
     const enabled = GameState.userShadowsEnabled !== false;
     const shadowAlpha = enabled ? (area as Area & { shadowAlpha?: number }).shadowAlpha ?? 0 : 0;
-    // The lighting debug knobs (lightset / the debug panel), defaulting to production values.
-    const knobs = OdysseyLightingDebug.values;
-    const maps = this.renderer.shadows;
-    // Graphics options: Soft Shadows keeps one steady shadow light with soft
-    // PCF; otherwise the video quality row's NumShadowCastingLights, hard.
-    // One map stays free for a caster fading out.
+    // The lighting debug knobs (lightset / the debug panel) and the graphics options.
     const lightManager = GameState.lightManager;
-    const soft = !!lightManager?.softShadowsEnabled;
-    this.shadowSelector.maxLights = soft ? 1 : Math.min(Math.max(Math.floor(lightManager?.maxShadowLights ?? 3), 1), MAX_SHADOW_MAPS - 1);
-    maps.soft = soft;
-    maps.radialFadeStart = soft ? knobs.influenceFadeStartSoft : knobs.influenceFadeStart;
-    maps.edgeFade = soft ? knobs.mapEdgeFadeSoft : knobs.mapEdgeFade;
-    maps.depthWidthLocal = knobs.softDepthWidthLocal;
-    maps.depthWidthDistant = knobs.softDepthWidthDistant;
-    maps.constantBias = knobs.constantBias;
-    maps.slopeBias = knobs.slopeBias;
-    maps.floorBiasScale = knobs.floorBiasScale;
-    maps.contactNormalZ = knobs.contactNormalZ;
-    maps.texelSpreadLocal = knobs.softTexelSpreadLocal;
-    maps.texelSpreadDistant = knobs.softTexelSpreadDistant;
-    maps.minDarkness = knobs.minVertexColor;
-    this.shadowSelector.fadeSeconds = knobs.shadowFadeSec;
-    this.shadowSelector.stickiness = knobs.softStickyScoreMargin;
+    const maps = this.renderer.shadows;
+    const strengthScale = applyShadowTuning(maps, this.shadowSelector, {
+      knobs: OdysseyLightingDebug.values,
+      soft: !!lightManager?.softShadowsEnabled,
+      maxShadowLights: lightManager?.maxShadowLights ?? 3,
+    });
     const selected = shadowAlpha > 0 ? this.shadowSelector.update(all, this.focus, this.frameDelta) : [];
-    stageShadows(maps, selected, this.focus, shadowAlpha, { local: knobs.strengthScaleLocal, distant: knobs.strengthScaleDistant });
+    stageShadows(maps, selected, this.focus, shadowAlpha, strengthScale);
   }
 
   /** Place each model from its object and play the clip the game's animation state names. */

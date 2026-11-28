@@ -7,6 +7,15 @@ import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
 import { selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
+import { applyShadowTuning, GpuShadowSelector, stageShadows, type ShadowTuning } from "@engine/render/gpu/GpuShadowLights";
+import type { GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
+
+/** Shadows for a view (Forge): the opacity, the point they gather around and their tuning. */
+export interface Gui3DViewShadows extends ShadowTuning {
+  /** Shadow opacity (0 draws none). */
+  alpha: number;
+  focus: { x: number; y: number; z: number };
+}
 
 /** What the GPU side reads from a GUI 3D view (character, main menu, galaxy map). */
 export interface Gui3DViewSource {
@@ -14,6 +23,8 @@ export interface Gui3DViewSource {
   height: number;
   visible: boolean;
   scene: MiniGameSceneNode;
+  /** Shadows from the models' own lights (none when absent). */
+  shadows?: Gui3DViewShadows | null;
   currentCamera?: {
     fov?: number;
     near?: number;
@@ -40,6 +51,9 @@ export class GpuGui3DView {
   private color: Texture | null = null;
   private readonly staged: StagedLight[] = [];
   private readonly lit: GpuOdysseyModel[] = [];
+  private readonly shadowSelector = new GpuShadowSelector();
+  private readonly shadowLights: GpuOdysseyLight[] = [];
+  private readonly shadowFocus = new Vector3();
 
   constructor(gpu: GPUContext, textures: GpuTextureCache) {
     this.renderer = new Renderer(gpu, { autoResize: false });
@@ -103,6 +117,7 @@ export class GpuGui3DView {
     this.models.sync(source.scene, null, NO_SKIP, delta);
     if (!this.syncCamera(source, aspect)) return false;
     this.updateLights();
+    this.updateShadows(source.shadows, delta);
     return true;
   }
 
@@ -128,6 +143,25 @@ export class GpuGui3DView {
     }
     camera.setWorldMatrix(_matrix.fromArray(from.matrixWorld.elements));
     return true;
+  }
+
+  /** Shadows from the visible models' lights around the focus, as the game picks and fades them. */
+  private updateShadows(shadows: Gui3DViewShadows | null | undefined, delta: number): void {
+    const maps = this.renderer.shadows;
+    if (!shadows || shadows.alpha <= 0) {
+      maps.begin();
+      this.shadowSelector.clear();
+      return;
+    }
+    const all = this.shadowLights;
+    all.length = 0;
+    for (const model of this.lit) {
+      for (const light of model.lights) all.push(light);
+      for (const attachment of model.attachments) for (const light of attachment.lights) all.push(light);
+    }
+    const focus = this.shadowFocus.set(shadows.focus.x, shadows.focus.y, shadows.focus.z);
+    const strengthScale = applyShadowTuning(maps, this.shadowSelector, shadows);
+    stageShadows(maps, this.shadowSelector.update(all, focus, delta), focus, shadows.alpha, strengthScale);
   }
 
   /** Every model's own lights, each model lit by the nearest. */

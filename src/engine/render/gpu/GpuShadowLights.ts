@@ -1,6 +1,7 @@
 import { MathUtils, Matrix4, Vector3, WebGPUCoordinateSystem } from "@math";
 import { MAX_SHADOW_MAPS, type ShadowMaps } from "@gpu";
 import type { GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
+import type { IOdysseyLightingDebugValues } from "@engine/render/odysseyLightingDebug";
 
 /** Lights at or past this radius are distant (sun-like): orthographic maps, sharp sampling. */
 export const DISTANT_SHADOW_RADIUS = 100;
@@ -71,6 +72,41 @@ export function shadowStrength(shadowAlpha: number, fade: number, radius: number
   const distant = MathUtils.smoothstep(radius, 20, DISTANT_SHADOW_RADIUS);
   const base = MathUtils.clamp(shadowAlpha * 0.5, 0, 1);
   return MathUtils.clamp(base * fade * MathUtils.lerp(localScale, distantScale, distant), 0, 1);
+}
+
+/** What a view tunes its shadows from each frame: the lighting knobs and the graphics options. */
+export interface ShadowTuning {
+  knobs: Readonly<IOdysseyLightingDebugValues>;
+  /** The Soft Shadows graphics option. */
+  soft: boolean;
+  /** NumShadowCastingLights from the video quality row. */
+  maxShadowLights: number;
+}
+
+/**
+ * Apply the tuning to the shadow maps and selector: Soft Shadows keeps one
+ * steady shadow light with soft PCF, otherwise NumShadowCastingLights hard
+ * ones, a map left free for a caster fading out. Returns the strength scales
+ * for stageShadows.
+ */
+export function applyShadowTuning(maps: ShadowMaps, selector: GpuShadowSelector, tuning: ShadowTuning): { local: number; distant: number } {
+  const { knobs, soft } = tuning;
+  selector.maxLights = soft ? 1 : MathUtils.clamp(Math.floor(tuning.maxShadowLights), 1, MAX_SHADOW_MAPS - 1);
+  selector.fadeSeconds = knobs.shadowFadeSec;
+  selector.stickiness = knobs.softStickyScoreMargin;
+  maps.soft = soft;
+  maps.radialFadeStart = soft ? knobs.influenceFadeStartSoft : knobs.influenceFadeStart;
+  maps.edgeFade = soft ? knobs.mapEdgeFadeSoft : knobs.mapEdgeFade;
+  maps.depthWidthLocal = knobs.softDepthWidthLocal;
+  maps.depthWidthDistant = knobs.softDepthWidthDistant;
+  maps.constantBias = knobs.constantBias;
+  maps.slopeBias = knobs.slopeBias;
+  maps.floorBiasScale = knobs.floorBiasScale;
+  maps.contactNormalZ = knobs.contactNormalZ;
+  maps.texelSpreadLocal = knobs.softTexelSpreadLocal;
+  maps.texelSpreadDistant = knobs.softTexelSpreadDistant;
+  maps.minDarkness = knobs.minVertexColor;
+  return { local: knobs.strengthScaleLocal, distant: knobs.strengthScaleDistant };
 }
 
 /**
