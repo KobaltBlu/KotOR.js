@@ -19,6 +19,8 @@ export class VideoEffectManager {
   static videoEffects: VideoEffect[] = [];
   static videoEffect: VideoEffect;
   static videoEffectId: number = -1;
+  /** Debug: run the overbrighten frame buffer pass (off in shipping). */
+  static debugVisualizeOverbrighten: boolean = false;
 
   /** AurEnableForceSight flag (constant). Cubemap/scene path — not a color grade. */
   static forceSightActive: boolean = false;

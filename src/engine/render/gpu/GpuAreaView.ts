@@ -24,6 +24,7 @@ import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuBloom } from "@engine/render/gpu/GpuBloom";
 import { GpuVideoEffects, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
 import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
+import { GpuOverbrighten } from "@engine/render/gpu/GpuOverbrighten";
 import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
 import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
@@ -34,7 +35,7 @@ import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
-import { frameBufferEffectsEnabled, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
+import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
@@ -183,6 +184,7 @@ export class GpuAreaView {
   private readonly bloom: GpuBloom;
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
   private readonly speedBlur: GpuSpeedBlur;
+  private readonly overbrighten: GpuOverbrighten;
   /** Swoop / turret models (tracks, racers, guns, obstacles, camera HUD). */
   private readonly miniGame: GpuMiniGameVisuals;
   /** Regular objects' game models, which the minigame walk skips. */
@@ -235,6 +237,9 @@ export class GpuAreaView {
     this.renderer.postEffects.push(this.speedBlur);
     // The minigame camera HUD draws after speed blur, before bloom.
     this.renderer.postEffects.push(this.renderer.overlay);
+    // Overbrighten (debug visualisation) sits between the HUD and bloom.
+    this.overbrighten = new GpuOverbrighten(gpu.device);
+    this.renderer.postEffects.push(this.overbrighten);
     this.bloom = new GpuBloom(gpu.device);
     this.renderer.postEffects.push(this.bloom);
     this.videoEffects = new GpuVideoEffects(gpu.device);
@@ -438,6 +443,7 @@ export class GpuAreaView {
     this.trample?.dispose();
     this.grassGusts?.dispose();
     this.speedBlur.dispose();
+    this.overbrighten.dispose();
     this.bloom.dispose();
     this.videoEffects.dispose();
     this.lensFlares.dispose();
@@ -471,8 +477,15 @@ export class GpuAreaView {
     this.placeCanvas();
     if (!this.syncCamera()) return;
     this.syncEnvironment(area);
-    // Convolution bloom is always on in rooms while frame buffer effects are.
-    this.bloom.enabled = frameBufferEffectsEnabled(GameState.iniConfig) && (area.rooms?.length ?? 0) > 0;
+    // Convolution bloom is always on in rooms while frame buffer effects are; overbrighten only while visualised.
+    const passes = resolveAlwaysOnFrameBufferPasses({
+      frameBufferIniEnabled: frameBufferEffectsEnabled(GameState.iniConfig),
+      roomedArea: (area.rooms?.length ?? 0) > 0,
+      visualizeOverbrighten: !!GameState.VideoEffectManager?.debugVisualizeOverbrighten,
+      visualizeConvolution: true,
+    });
+    this.bloom.enabled = passes.convolution;
+    this.overbrighten.enabled = passes.overbrighten;
     const now = performance.now();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
@@ -520,6 +533,7 @@ export class GpuAreaView {
   private frameMovie(): void {
     this.placeCanvas();
     this.bloom.enabled = false;
+    this.overbrighten.enabled = false;
     this.speedBlur.enabled = false;
     this.videoEffects.enabled = false;
     this.lensFlares.enabled = false;
@@ -536,6 +550,7 @@ export class GpuAreaView {
     this.renderer.environment.clearColor.setRGB(0, 0, 0);
     this.renderer.environment.fog.enabled = false;
     this.bloom.enabled = false;
+    this.overbrighten.enabled = false;
     this.speedBlur.enabled = false;
     this.videoEffects.enabled = false;
     this.lensFlares.enabled = false;
