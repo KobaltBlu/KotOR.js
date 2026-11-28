@@ -186,7 +186,7 @@ export class MenuUpgrade extends GameMenu {
     this._3dView.setControl(lbl);
     const other = isLS ? this._3D_MODEL : this._3D_MODEL_LS;
     if(other && other !== lbl){
-      other.setFillTexture?.(this._3dView.texture.texture);
+      other.setFillTarget?.(this._3dView.textureName);
     }
   }
 

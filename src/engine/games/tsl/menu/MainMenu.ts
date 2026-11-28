@@ -114,7 +114,7 @@ export class MainMenu extends K1_MainMenu {
       this._3dView = new LBL_3DView();
       this._3dView.visible = true;
       this._3dView.setControl(this.LBL_3DVIEW);
-      this.LBL_3DVIEW.setFillTexture(this._3dView.texture.texture);
+      this.LBL_3DVIEW.setFillTarget(this._3dView.textureName);
       this.LBL_3DVIEW.setFillOpaque(true);
 
       MDLLoader.loader.load('mainmenu01')

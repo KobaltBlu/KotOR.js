@@ -121,7 +121,7 @@ export class MainMenu extends GameMenu {
         this._3dView = new LBL_3DView();
         this._3dView.setControl(this.LBL_3DVIEW);
         this._3dView.visible = true;
-        this.LBL_3DVIEW.setFillTexture(this._3dView.texture.texture);
+        this.LBL_3DVIEW.setFillTarget(this._3dView.textureName);
         this.LBL_3DVIEW.setFillOpaque(true);
 
         OdysseyModel3D.FromMDL(mdl, {

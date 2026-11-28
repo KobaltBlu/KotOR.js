@@ -203,7 +203,6 @@ export class MenuCharacter extends GameMenu {
           this.attachPortraitCamera();
 
           TextureLoader.LoadQueue().then(() => {
-            this.LBL_3DCHAR.setFillTexture(this.LBL_3DCHAR.getFillTexture());
             this._3dViewModel.playAnimation(0, true);
             this._3dViewModel.update(1.0);
             resolve();

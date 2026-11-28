@@ -16,9 +16,9 @@ export const GUI_3D_VIEW_FOV = 22.72;
 
 /**
  * LBL_3DView class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file LBL_3DView.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -32,26 +32,13 @@ export class LBL_3DView {
   visible: boolean;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  texture: THREE.WebGLRenderTarget;
-  /**
-   * Soft-particle / POINTS resolution target — sized to this view's RTT.
-   * Emitters read context.depthTarget for gl_PointSize and DEPTH_TEXTURE.
-   * Falling back to GameState.depthTarget (full viewport) made GUI POINTS
-   * ~viewport/rtt times too large (CharGenMain gas_neut wall of smoke).
-   */
-  depthTarget: THREE.WebGLRenderTarget | null = null;
-  /** Set by DEPTH_TEXTURE emitters during tick; cleared after prepass. */
-  softDepthNeeded: boolean = false;
-  /** @deprecated Unused — kept for older call sites; prefer depthTarget. */
-  tDepth: THREE.WebGLRenderTarget | null = null;
   clearColor: Color;
   currentCamera: THREE.Camera;
-  globalLight: THREE.AmbientLight;
   lightManager: LightManager = new GameState.LightManager();
-  group: { 
-    emitters: THREE.Group; 
-    lights: THREE.Group; 
-    creatures: THREE.Group; 
+  group: {
+    emitters: THREE.Group;
+    lights: THREE.Group;
+    creatures: THREE.Group;
   };
   control: any;
   frustumMat4: Matrix4;
@@ -79,22 +66,12 @@ export class LBL_3DView {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera( GUI_3D_VIEW_FOV, this.width/this.height, 0.1, 15000 );
-    this.texture = new THREE.WebGLRenderTarget( this.width, this.height, { minFilter: THREE.LinearFilter, magFilter: THREE.NearestFilter});
-    this.texture.texture.name = this.textureName;
-    // Renderers that draw the view natively find it by its texture name.
+    // The GUI renderer draws the view itself, found by its texture name.
     GUI_RENDER_TARGETS.set(this.textureName, this);
-    this.tDepth = null;
-    this.ensureDepthTarget();
     this.clearColor = new Color(0x000000);
 
     this.currentCamera = this.camera;
 
-    this.globalLight = new THREE.AmbientLight(0x7F7F7F);
-    this.globalLight.position.x = 0;
-    this.globalLight.position.y = 0;
-    this.globalLight.position.z = 0;
-    this.globalLight.intensity  = 1;
-    //this.scene.add(this.globalLight);
     this.camera.up = new Vector3( 0, 0, 1 );
     this.camera.updateProjectionMatrix();
 
@@ -127,7 +104,7 @@ export class LBL_3DView {
   }
 
   /**
-   * Bind the RTT to the GUI fill slot. Clears named FILL so initTextures /
+   * Bind this view to the GUI fill slot by name. Clears named FILL so initTextures /
    * TextureLoader cannot race-overwrite the procedural map (that was the
    * mainmenu black-screen regression after _fillBound skipped per-frame rebinds).
    * `opaque` is retained for callers; chrome stays on the transparent pass
@@ -138,17 +115,17 @@ export class LBL_3DView {
     this._fillOpaque = opaque;
     if(this.control.border?.fill){ this.control.border.fill.texture = ''; }
     if(this.control.highlight?.fill){ this.control.highlight.fill.texture = ''; }
-    this.control.setFillTexture(this.texture.texture);
+    this.control.setFillTarget(this.textureName);
     this.control.setFillColor(1, 1, 1);
     this.control.setFillOpaque(opaque);
     this._fillBound = true;
   }
 
-  /** Rebind if async GUI chrome loads replaced the RTT or setSize recreated it. */
+  /** Rebind if an async GUI chrome load replaced the fill. */
   private ensureFillBound(){
     if(!this.control){ return; }
     const current = this.control.getFillTexture?.();
-    if(!this._fillBound || current !== this.texture.texture){
+    if(!this._fillBound || current?.name !== this.textureName){
       this.bindFillToControl(this._fillOpaque);
     }
   }
@@ -189,10 +166,6 @@ export class LBL_3DView {
     return this.camera;
   }
 
-  getTexture(){
-    return this.texture.texture;
-  }
-
   addModel(model: THREE.Object3D){
     if(model instanceof THREE.Object3D){
       this.scene.add(model);
@@ -216,39 +189,8 @@ export class LBL_3DView {
   }
 
   updateRatio(){
-    this.texture.setSize(this.width, this.height);
-    this.ensureDepthTarget();
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
-  }
-
-  /** Allocate/resize depthTarget to match the color RTT. */
-  private ensureDepthTarget(){
-    const w = Math.max(1, this.width);
-    const h = Math.max(1, this.height);
-    if(!this.depthTarget){
-      this.depthTarget = new THREE.WebGLRenderTarget(w, h, {
-        minFilter: THREE.NearestFilter,
-        magFilter: THREE.NearestFilter,
-      });
-      this.depthTarget.texture.generateMipmaps = false;
-      this.depthTarget.stencilBuffer = false;
-      this.depthTarget.depthBuffer = true;
-      this.depthTarget.depthTexture = new THREE.DepthTexture(w, h);
-      this.depthTarget.depthTexture.type = THREE.UnsignedShortType;
-    }else{
-      this.depthTarget.setSize(w, h);
-    }
-    const dt = this.depthTarget.depthTexture;
-    if(dt){
-      if(!dt.image){
-        dt.image = { width: w, height: h } as any;
-      }else{
-        dt.image.width = w;
-        dt.image.height = h;
-      }
-      dt.needsUpdate = true;
-    }
   }
 
   /** Update every OdysseyModel3D in the view (nested portraits under light rigs). */
@@ -294,7 +236,6 @@ export class LBL_3DView {
 
     // The WebGPU GUI draws this view natively, keyed by its texture name,
     // from the scene's and camera's world matrices.
-    this.softDepthNeeded = false;
     updateViewMatrices(this.scene, this.currentCamera);
 
     this.ensureFillBound();

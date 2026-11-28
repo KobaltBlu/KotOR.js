@@ -156,7 +156,7 @@ export class MenuSwoopUp extends GameMenu {
     }
     this._3dView.setControl(lbl);
     if(this._3D_MODEL_LS && this._3D_MODEL_LS !== lbl){
-      this._3D_MODEL_LS.setFillTexture?.(this._3dView.texture.texture);
+      this._3D_MODEL_LS.setFillTarget?.(this._3dView.textureName);
     }
 
     try{

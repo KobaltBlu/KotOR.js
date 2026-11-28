@@ -241,7 +241,7 @@ export class CharGenPortCust extends GameMenu {
       creature.model.removeFromParent();
     }
     void this.init3DScene();
-    control.setFillTexture(this._3dView.texture.texture);
+    control.setFillTarget(this._3dView.textureName);
     control.setFillOpaque(true);
     control.setChromeBlending(1);
   }
