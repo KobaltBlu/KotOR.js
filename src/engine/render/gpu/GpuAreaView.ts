@@ -9,6 +9,7 @@ import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuMod
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
+import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 
 const _matrix = new Matrix4();
@@ -85,6 +86,8 @@ export class GpuAreaView {
   private readonly buildingObjects = new Set<GameObject>();
   /** Creature part list each built model came from; a change rebuilds it. */
   private readonly objectParts = new Map<GameObject, string>();
+  /** Overlay clip each model was last told to play. */
+  private readonly overlays = new WeakMap<GpuOdysseyModel, string>();
   private frameDelta = 0;
   private area: Area | null = null;
   private frameHandle = 0;
@@ -288,8 +291,25 @@ export class GpuAreaView {
       if (name && name !== model.getAnimationName()?.toLowerCase()) {
         model.playAnimation(name, !!object.model.animationManager.currentAnimationState?.loop);
       }
+      this.syncOverlay(object, model);
+      const look = object as GameObject & { headTrackingAngle?: number; headTrackingPitch?: number };
+      if (typeof look.headTrackingAngle === 'number') model.setHeadLook(look.headTrackingAngle, look.headTrackingPitch ?? 0);
       model.update(this.frameDelta);
     }
+  }
+
+  /** Follow the creature's overlay animation (gestures, talk) on its body and head. */
+  private syncOverlay(object: GameObject, model: GpuOdysseyModel): void {
+    const overlay = (object as GameObject & { overlayAnimationState?: { animationName?: string; animation?: { looping?: unknown }; started?: boolean; stopFlag?: number } }).overlayAnimationState;
+    if (!overlay) return;
+    const wanted = overlay.started ? overlay.animationName?.toLowerCase().trim() || '' : '';
+    const playing = this.overlays.get(model) ?? '';
+    if (wanted === playing) return;
+    if (playing) model.stopOverlay(overlay.stopFlag || undefined);
+    if (wanted) {
+      model.playOverlay(wanted, isAnimation2DAFlagSet(overlay.animation?.looping as never));
+    }
+    this.overlays.set(model, wanted);
   }
 
   private placeCanvas(): void {

@@ -88,6 +88,17 @@ function headModel() {
   } as unknown as OdysseyModel;
 }
 
+/** head: root → hturn_g → face. */
+function lookHeadModel() {
+  const face = node("face", 2);
+  const hturn = node("hturn_g", 1, {}, [face]);
+  const root = node("head", 0, {}, [hturn]);
+  return {
+    rootNode: root, names: ["head", "hturn_g", "face"], animations: [],
+    geometryHeader: { modelName: "head" }, modelHeader: { superModelName: "NULL" },
+  } as unknown as OdysseyModel;
+}
+
 /** root → a two-vertex-pinned dangly triangle. */
 function danglyModel() {
   const cloth = node("cloth", 1, {
@@ -138,6 +149,41 @@ describe("GpuOdysseyModel", () => {
     expect(body.nodes.get("neck")).not.toBe(bodyNeck);
     expect(body.nodes.get("face")).toBeDefined();
     expect(body.attachHead(head)).toBe(false);
+  });
+
+  it("composes head look onto the head's hturn_g after animation", async () => {
+    const body = await GpuOdysseyModel.create(bodyModel(), textures);
+    const head = await GpuOdysseyModel.create(lookHeadModel(), textures);
+    body.attachHead(head);
+    const hturn = head.nodes.get("hturn_g")!;
+    expect(body.hturn).toBe(hturn);
+    body.setHeadLook(0.5, 0.2);
+    body.update(0.016);
+    expect(hturn.rotation.z).toBeCloseTo(0.5);
+    expect(hturn.rotation.x).toBeCloseTo(0.2);
+    // Re-applied each frame against the animated baseline, never accumulated.
+    body.update(0.016);
+    expect(hturn.rotation.x).toBeCloseTo(0.2);
+    body.clearHeadLook();
+    expect(hturn.rotation.x).toBeCloseTo(0);
+  });
+
+  it("plays overlays on the body and the head's own clips", async () => {
+    const body = await GpuOdysseyModel.create(bodyModel(), textures);
+    const head = await GpuOdysseyModel.create(lookHeadModel(), textures);
+    body.attachHead(head);
+    const clip = (name: string) => ({
+      type: "OdysseyModelAnimation", name, length: 1, transition: 0, events: [], nodes: [],
+      _position: new Vector3(), _quaternion: new Quaternion(),
+    }) as unknown as OdysseyModelAnimation;
+    head.animations.push(clip("talk"));
+    head.animationMap.set("talk", head.animations[0]);
+    expect(body.playOverlay("talk", true)).toBe(true);
+    expect(head.getOverlayName()).toBe("talk");
+    expect(body.getOverlayName()).toBeUndefined();
+    body.stopOverlay();
+    expect(head.getOverlayName()).toBeUndefined();
+    expect(body.playOverlay("missing", false)).toBe(false);
   });
 
   it("hangs equipment on hooks and updates it with the body", async () => {

@@ -16,6 +16,7 @@ import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimat
 import { synchronizeAnimationToModel } from "@engine/odyssey/OdysseyNodeIdSync";
 import { buildGatherBonesDfsOrder, resolveSkinBoneSlot } from "@engine/odyssey/OdysseySkinBones";
 import { collectHeadhookAncestorNames, preferHeadBonesForNameCollisions } from "@engine/odyssey/OdysseyHeadBones";
+import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from "@engine/module/creature/applyHeadTrackingToHturn";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildDynamicMesh, buildSkinMesh } from "@engine/render/gpu/GpuModelBuilder";
@@ -160,6 +161,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   readonly danglies: DanglyBinding[] = [];
   /** Wind for dangly meshes; none when unset. */
   wind?: GpuWindSource;
+  /** Head-turn bone the look-at offsets apply to (the head's, once attached). */
+  hturn?: GpuOdysseyNode;
+  /** Look-at yaw / pitch (radians) composed onto hturn after animation, or null for none. */
+  private headLook: { yaw: number; pitch: number } | null = null;
   /** Models hung on this model's hooks (weapons, helmets); updated with it. */
   readonly attachments: GpuOdysseyModel[] = [];
   /** The attached head model, if any. Its nodes now live in this model's tables. */
@@ -196,7 +201,21 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   /** Advance animation and refresh skin palettes. */
   update(delta: number): void {
     this.posedThisFrame = false;
+    const hturn = this.headLook ? this.hturn : undefined;
+    // Animation must not blend from last frame's looked pose.
+    if (hturn) stripHeadTrackingFromHturn(hturn);
     this.animationManager.update(delta);
+    // The head keeps its own clips (facial overlays) on its own nodes.
+    const head = this.head;
+    if (head) {
+      head.posedThisFrame = false;
+      head.animationManager.update(delta);
+      if (head.posedThisFrame) this.skinsDirty = true;
+    }
+    if (hturn) {
+      applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch);
+      this.skinsDirty = true;
+    }
     this.updateMatrixWorld();
     if (this.skinsDirty || this.posedThisFrame) this.updateSkins();
     if (this.danglies.length) this.updateDanglies(delta);
@@ -248,6 +267,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     head.skins.length = 0;
     for (const binding of head.danglies) this.danglies.push(binding);
     head.danglies.length = 0;
+    this.hturn = head.nodes.get('hturn_g') ?? this.hturn;
     this.head = head;
     this.ready = Promise.all([this.ready, head.ready]).then((): void => undefined);
     this.animationManager.invalidateBoundAnimations();
@@ -274,6 +294,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     child.removeFromParent();
   }
 
+  /** Turn the head toward a look target (yaw / pitch relative to the body); null stops. */
+  setHeadLook(yaw: number, pitch: number): void {
+    if (!this.headLook) this.headLook = { yaw, pitch };
+    else { this.headLook.yaw = yaw; this.headLook.pitch = pitch; }
+  }
+
+  clearHeadLook(): void {
+    if (this.headLook && this.hturn) applyHeadTrackingToHturn(this.hturn, 0, 0);
+    this.headLook = null;
+  }
+
   /** Start an animation by name or index; returns the clip, or undefined if the model lacks it. */
   playAnimation(animation: OdysseyModelAnimation | string | number, loop = false): OdysseyModelAnimation | undefined {
     const clip = this.resolveAnimation(animation);
@@ -285,6 +316,34 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
 
   stopAnimation(): void {
     this.animationManager.stopAnimation();
+  }
+
+  /** Name of the newest overlay clip on this model, if any. */
+  getOverlayName(): string | undefined {
+    return this.animationManager.overlayAnimation?.name;
+  }
+
+  /**
+   * Play an overlay (gesture, talk) on this model and its head; each plays it
+   * if it has the clip. Returns whether either did.
+   */
+  playOverlay(name: string, loop: boolean, flags = AuroraAnimationFlag.OVERLAY_SLOT): boolean {
+    let played = false;
+    for (const target of this.head ? [this, this.head] : [this]) {
+      const clip = target.resolveAnimation(name);
+      if (!clip) continue;
+      let f = flags | AuroraAnimationFlag.OVERLAY_SLOT;
+      f |= loop ? AuroraAnimationFlag.LOOPING : AuroraAnimationFlag.FIRE_FORGET;
+      const state = { loop, cFrame: 0, elapsed: 0, lastTime: 0, delta: 0, lastEvent: -1, events: [] as unknown[], speed: 1 };
+      target.animationManager.playOverlayAnimation(clip, f, state as never);
+      played = true;
+    }
+    return played;
+  }
+
+  stopOverlay(stopFlag = AuroraAnimationFlag.OVERLAY_STOP): void {
+    this.animationManager.stopOverlayAnimation(stopFlag);
+    this.head?.animationManager.stopOverlayAnimation(stopFlag);
   }
 
   getAnimationName(): string | undefined {
@@ -387,6 +446,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       this.nodesById[id] ??= node;
     });
     this.rootdummy = this.nodes.get('rootdummy');
+    this.hturn = this.nodes.get('hturn_g');
   }
 
   private addAnimations(animations: readonly OdysseyModelAnimation[], fromSuperModel = false): void {
