@@ -119,6 +119,7 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
     ]);
     if (diffuse) {
       material.setTexture('map', { texture: diffuse.uploaded.texture, dimension: diffuse.uploaded.dimension === 'cube' ? 'cube' : '2d' });
+      options.textures.animate(material, diffuse);
       const a = diffuse.alpha;
       material.params[1] = a.ignoreAlpha ? 1 : 0;
       if (a.alphaTest > 0) material.alphaTest = a.alphaTest;

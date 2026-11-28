@@ -94,6 +94,7 @@ export * from "@core/resource/ResourceTypeInfo";
 export * from "@core/types/vec";
 export * from "@core/utility/ApplicationProfile";
 export * from "@core/utility/AsyncLoop";
+export * from "@core/utility/TGADecoder";
 export * from "@core/utility/BitWise";
 export * from "@core/utility/DeepObject";
 export * from "@core/utility/Dice";

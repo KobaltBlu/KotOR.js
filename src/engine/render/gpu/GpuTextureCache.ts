@@ -4,6 +4,7 @@ import {
 } from "@gpu";
 import { PixelFormat } from "@core/enums/graphics/tpc/PixelFormat";
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
+import { TXIPROCEDURETYPE } from "@core/enums/graphics/txi/TXIPROCEDURETYPE";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TPCObject } from "@core/resource/TPCObject";
 import { TXI } from "@core/resource/TXI";
@@ -26,7 +27,12 @@ export interface GpuTextureAlpha {
 
 export interface GpuTextureEntry {
   name: string;
+  /** Frame 0 for cycle textures. */
   uploaded: UploadedTexture;
+  /** Cycle-texture frames (frame 0 is `uploaded`); a single entry otherwise. */
+  frames: UploadedTexture[];
+  /** Cycle rate in frames per second. */
+  fps: number;
   txi: TXI;
   alpha: GpuTextureAlpha;
 }
@@ -48,6 +54,8 @@ export class GpuTextureCache {
   private readonly textures = new Map<string, Promise<GpuTextureEntry | null>>();
   private readonly lightmaps = new Map<string, Promise<GpuLightmapEntry | null>>();
   private readonly pools = new Map<string, TextureLayerPool>();
+  /** Cycle textures playing on materials (one clock per texture, as the game keeps). */
+  private readonly animations = new Map<GpuTextureEntry, { index: number; accumulator: number; materials: Set<Material> }>();
   /** Materials sampling each pool, with the pool generation they were bound at. */
   private readonly lightmapUsers = new Map<TextureLayerPool, Map<Material, number>>();
   readonly mipmaps: MipmapGenerator;
@@ -80,6 +88,31 @@ export class GpuTextureCache {
       this.lightmaps.set(key, entry);
     }
     return entry;
+  }
+
+  /** Play a cycle texture on a material's 'map' slot. */
+  animate(material: Material, entry: GpuTextureEntry): void {
+    if (entry.frames.length < 2) return;
+    let animation = this.animations.get(entry);
+    if (!animation) this.animations.set(entry, animation = { index: 0, accumulator: 0, materials: new Set() });
+    animation.materials.add(material);
+  }
+
+  /**
+   * Advance cycle textures: after 1/fps seconds a texture steps to its next
+   * frame (the accumulator resets rather than carrying over, as the game's
+   * cycle controller does).
+   */
+  updateAnimations(delta: number): void {
+    if (delta <= 0) return;
+    for (const [entry, animation] of this.animations) {
+      animation.accumulator += delta;
+      if (animation.accumulator <= 1 / entry.fps) continue;
+      animation.accumulator = 0;
+      animation.index = (animation.index + 1) % entry.frames.length;
+      const frame = entry.frames[animation.index];
+      for (const material of animation.materials) material.setTexture('map', { texture: frame.texture, dimension: '2d' });
+    }
   }
 
   /** Bind a lightmap's array to a material's 'lightmap' slot; kept current if the pool grows. */
@@ -117,8 +150,10 @@ export class GpuTextureCache {
   private async loadTexture(name: string): Promise<GpuTextureEntry | null> {
     const found = await findTextureSource(name);
     if (!found) return null;
-    const uploaded = createTextureFromSource(this.device, found.source, { bc: this.bc, mipmaps: this.mipmaps });
-    return { name, uploaded, txi: found.txi, alpha: resolveAlpha(found) };
+    const options = { bc: this.bc, mipmaps: this.mipmaps };
+    const frames = (found.frames ?? [found.source]).map((source) => createTextureFromSource(this.device, source, options));
+    const fps = found.txi.fps > 0 ? found.txi.fps : 1;
+    return { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha: resolveAlpha(found) };
   }
 
   private async loadLightmapLayer(name: string): Promise<GpuLightmapEntry | null> {
@@ -145,6 +180,8 @@ export class GpuTextureCache {
 
 interface FoundTexture {
   source: TextureSource;
+  /** Cycle-texture frames, frame 0 first. */
+  frames?: TextureSource[];
   txi: TXI;
   /** TPC header alphaTest (1 = opaque); undefined for TGA. */
   headerAlphaTest?: number;
@@ -163,11 +200,8 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     const layers = decoded.faces
       ? decoded.faces.map((data) => [{ data, width: decoded.width, height: decoded.width }])
       : [[{ data: decoded.data, width: decoded.width, height: decoded.height }]];
-    return {
-      source: { label: name, format: 'rgba8', width: decoded.width, height: decoded.faces ? decoded.width : decoded.height, layers },
-      txi,
-      hasAlpha: decoded.hasAlpha,
-    };
+    const source: TextureSource = { label: name, format: 'rgba8', width: decoded.width, height: decoded.faces ? decoded.width : decoded.height, layers };
+    return { source, frames: decoded.faces ? undefined : sliceTGACycle(name, decoded.data, decoded.width, decoded.height, decoded.origin, txi), txi, hasAlpha: decoded.hasAlpha };
   }
 
   const found = await TextureLoader.tpcLoader.findTPC(name).catch((): null => null);
@@ -177,6 +211,16 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
   const format = tpcFormat(dds.format);
   const mipCount = Math.max(1, dds.mipmapCount | 0);
   const faceCount = dds.isCubemap ? Math.max(1, Math.floor(dds.mipmaps.length / mipCount)) : 1;
+  const frameCount = Math.max(1, dds.frameCount | 0);
+  if (tpc.txi.procedureType === TXIPROCEDURETYPE.CYCLE && frameCount > 1) {
+    // Each frame is its own mip chain, frame after frame.
+    const frames: TextureSource[] = [];
+    for (let f = 0; f < frameCount; f++) {
+      const levels = dds.mipmaps.slice(f * mipCount, f * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height }));
+      frames.push({ label: `${name}#${f}`, format, width: dds.width, height: dds.height, layers: [levels] });
+    }
+    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1' };
+  }
   const layers = [];
   for (let face = 0; face < faceCount; face++) {
     layers.push(dds.mipmaps.slice(face * mipCount, face * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height })));
@@ -188,6 +232,33 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     pixelFormat: dds.format,
     hasAlpha: format !== 'bc1',
   };
+}
+
+/**
+ * Cut an uncompressed cycle contact sheet into frames: frame i is cell
+ * (i % numx, i / numx), counted from the bottom row for bottom-origin files
+ * and from the top row otherwise (rows here are bottom-up).
+ */
+export function sliceTGACycle(name: string, data: Uint8Array, width: number, height: number, origin: number, txi: TXI): TextureSource[] | undefined {
+  if (txi.procedureType !== TXIPROCEDURETYPE.CYCLE) return undefined;
+  const numx = txi.numx | 0, numy = txi.numy | 0;
+  if (numx < 1 || numy < 1 || numx * numy < 2) return undefined;
+  const frameW = Math.floor(width / numx), frameH = Math.floor(height / numy);
+  if (frameW < 1 || frameH < 1) return undefined;
+  const bottomOrigin = origin === 0 || origin === 1;
+  const frames: TextureSource[] = [];
+  for (let i = 0; i < numx * numy; i++) {
+    const col = i % numx;
+    const rowFromIndex = Math.floor(i / numx);
+    const cellRow = bottomOrigin ? rowFromIndex : numy - 1 - rowFromIndex;
+    const out = new Uint8Array(frameW * frameH * 4);
+    for (let y = 0; y < frameH; y++) {
+      const src = ((cellRow * frameH + y) * width + col * frameW) * 4;
+      out.set(data.subarray(src, src + frameW * 4), y * frameW * 4);
+    }
+    frames.push({ label: `${name}#${i}`, format: 'rgba8', width: frameW, height: frameH, layers: [[{ data: out, width: frameW, height: frameH }]] });
+  }
+  return frames;
 }
 
 function tpcFormat(format: PixelFormat): TextureSourceFormat {

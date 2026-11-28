@@ -215,3 +215,52 @@ describe("static Odyssey meshes", () => {
     expect(reflectBindings(mapOnly).filter((b) => b.group === 2).map((b) => b.binding)).toEqual([0, 1]);
   });
 });
+
+import { GpuTextureCache, sliceTGACycle } from "@engine/render/gpu/GpuTextureCache";
+import { TXI } from "@core/resource/TXI";
+import { Material } from "@gpu";
+
+describe("cycle textures", () => {
+  function cycleTxi(numx: number, numy: number, fps = 2): TXI {
+    const txi = new TXI("");
+    txi.procedureType = 1 as never; // CYCLE
+    txi.numx = numx;
+    txi.numy = numy;
+    txi.fps = fps;
+    return txi;
+  }
+
+  it("slices a 2x2 sheet: frame 0 is the bottom-left cell for bottom-origin files, top-left otherwise", () => {
+    // 2x2 sheet of 1x1 cells, bottom-up rows; red channel = cell id (bottom row 0,1; top row 2,3).
+    const data = new Uint8Array([0, 0, 0, 255, 1, 0, 0, 255, 2, 0, 0, 255, 3, 0, 0, 255]);
+    const txi = cycleTxi(2, 2);
+    const { TXIPROCEDURETYPE } = jest.requireActual("@core/enums/graphics/txi/TXIPROCEDURETYPE") as { TXIPROCEDURETYPE: { CYCLE: number } };
+    txi.procedureType = TXIPROCEDURETYPE.CYCLE as never;
+    const bottom = sliceTGACycle("sheet", data, 2, 2, 0, txi)!;
+    expect(bottom.map((f) => f.layers[0][0].data[0])).toEqual([0, 1, 2, 3]);
+    const top = sliceTGACycle("sheet", data, 2, 2, 2, txi)!;
+    expect(top.map((f) => f.layers[0][0].data[0])).toEqual([2, 3, 0, 1]);
+  });
+
+  it("steps frames after 1/fps seconds and resets the accumulator", () => {
+    const device = {
+      createShaderModule: jest.fn(() => ({})),
+      createBindGroupLayout: jest.fn(() => ({})),
+      createSampler: jest.fn(() => ({})),
+    } as unknown as GPUDevice;
+    const cache = new GpuTextureCache(device, true);
+    const frames = [0, 1, 2].map((i) => ({ texture: { id: i } as never, dimension: "2d" as const, compressed: false, hasAlpha: true }));
+    const entry = { name: "anim", uploaded: frames[0], frames, fps: 2, txi: new TXI(""), alpha: {} as never };
+    const material = new Material();
+    cache.animate(material, entry);
+    cache.updateAnimations(0.4);
+    expect(material.textures.get("map")).toBeUndefined();
+    cache.updateAnimations(0.2); // 0.6 > 0.5
+    expect((material.textures.get("map")!.texture as unknown as { id: number }).id).toBe(1);
+    cache.updateAnimations(0.3); // accumulator restarted at 0
+    expect((material.textures.get("map")!.texture as unknown as { id: number }).id).toBe(1);
+    cache.updateAnimations(0.3);
+    cache.updateAnimations(0.6);
+    expect((material.textures.get("map")!.texture as unknown as { id: number }).id).toBe(0);
+  });
+});

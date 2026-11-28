@@ -4,6 +4,7 @@ import { GPUCamera, GPUContext, Group, Renderer, Scene, type RenderStats } from 
 import { GameState } from "@engine/runtime/GameState";
 import type { Area } from "@engine/module/Area";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
+import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 
@@ -27,8 +28,12 @@ export class GpuAreaView {
   readonly textures: GpuTextureCache;
   private readonly rooms = new Map<string, Group>();
   private readonly building = new Set<string>();
+  /** Placeables and doors, keyed by their three.js model; transforms follow it each frame. */
+  private readonly objects = new Map<THREE.Object3D, Group>();
+  private readonly buildingObjects = new Set<THREE.Object3D>();
   private area: Area | null = null;
   private frameHandle = 0;
+  private lastFrameTime = 0;
   private disposed = false;
 
   private constructor(readonly canvas: HTMLCanvasElement, readonly gpu: GPUContext) {
@@ -76,9 +81,14 @@ export class GpuAreaView {
     return this.rooms.size;
   }
 
+  /** Placeables and doors mirrored so far. */
+  get objectCount(): number {
+    return this.objects.size;
+  }
+
   /** Resolves once every room requested so far is built and its pipelines compiled. */
   async whenReady(): Promise<void> {
-    while (this.building.size) await new Promise((r) => setTimeout(r, 50));
+    while (this.building.size || this.buildingObjects.size) await new Promise((r) => setTimeout(r, 50));
     await this.renderer.whenPipelinesReady();
   }
 
@@ -97,9 +107,13 @@ export class GpuAreaView {
     if (area !== this.area) this.switchArea(area);
     if (!area) return;
     this.syncRooms(area);
+    this.syncObjects(area);
     this.placeCanvas();
     if (!this.syncCamera()) return;
     this.syncEnvironment(area);
+    const now = performance.now();
+    this.textures.updateAnimations(this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0);
+    this.lastFrameTime = now;
     this.textures.refreshLightmapBindings();
     this.renderer.render(this.scene, this.camera);
   }
@@ -116,7 +130,9 @@ export class GpuAreaView {
 
   private switchArea(area: Area | null): void {
     for (const group of this.rooms.values()) this.scene.remove(group);
+    for (const group of this.objects.values()) this.scene.remove(group);
     this.rooms.clear();
+    this.objects.clear();
     this.area = area;
   }
 
@@ -143,6 +159,47 @@ export class GpuAreaView {
     this.scene.add(group);
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
+  }
+
+  /**
+   * Mirror placeable and door models as dynamic meshes (GPU culled) that copy
+   * the three.js model's world matrix and visibility each frame. Node
+   * animation (door panels) arrives with the animation phase; until then they
+   * show their rest pose.
+   */
+  private syncObjects(area: Area): void {
+    const live = new Set<THREE.Object3D>();
+    for (const object of [...(area.placeables ?? []), ...(area.doors ?? [])]) {
+      const model = object?.model;
+      if (!model?.sourceModel) continue;
+      live.add(model);
+      const group = this.objects.get(model);
+      if (group) {
+        group.visible = model.visible !== false && model.parent !== null;
+        group.matrix.fromArray(model.matrixWorld.elements);
+        group.matrixWorldNeedsUpdate = true;
+        continue;
+      }
+      if (this.buildingObjects.has(model)) continue;
+      this.buildingObjects.add(model);
+      void this.buildObject(model).finally(() => this.buildingObjects.delete(model));
+    }
+    for (const [model, group] of this.objects) {
+      if (live.has(model)) continue;
+      this.scene.remove(group);
+      this.objects.delete(model);
+    }
+  }
+
+  private async buildObject(model: OdysseyModel3D): Promise<void> {
+    const group = await buildGpuModel(model.sourceModel, { textures: this.textures });
+    if (this.disposed || this.area !== GameState.module?.area) return;
+    group.name = model.name;
+    group.matrixAutoUpdate = false;
+    group.matrix.fromArray(model.matrixWorld.elements);
+    group.matrixWorldNeedsUpdate = true;
+    this.scene.add(group);
+    this.objects.set(model, group);
   }
 
   private placeCanvas(): void {
