@@ -29,7 +29,7 @@ describe("OdysseyRibbonEmitter", () => {
     expect(OdysseyRibbonEmitter.supportsRibbon(emitterNode({ renderMode: 'Normal' }))).toBe(false);
     expect(supportsGpuEmitter(emitterNode())).toBe(true);
     expect(supportsGpuEmitter(emitterNode({ renderMode: 'Normal', flags: { isP2P: true } }))).toBe(true);
-    expect(supportsGpuEmitter(emitterNode({ renderMode: 'Normal', chunkResRef: 'chunk01' }))).toBe(false);
+    expect(supportsGpuEmitter(emitterNode({ renderMode: 'Normal', chunkResRef: 'chunk01' }))).toBe(true);
   });
 
   it("drops a linked sample every 1/birthRate seconds and ages it along the life curve", () => {

@@ -1,5 +1,5 @@
 import { Color, Sphere, Vector3, type Matrix4 } from "@math";
-import { BufferUsage, Geometry, Instances, Material, Mesh, ShaderStage, type ComputeJob, type ShaderComposer, type ShaderLibrary } from "@gpu";
+import { BufferUsage, Geometry, Instances, Material, Mesh, ShaderStage, type ComputeJob, type MaterialTexture, type ShaderComposer, type ShaderLibrary } from "@gpu";
 import {
   OdysseyParticleEmitter, PARTICLE_FLOATS, type EmitterEnvironment,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
@@ -8,21 +8,40 @@ import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wgsl";
 import odysseyParticleSimSource from "@engine/render/gpu/shaders/odysseyParticleSim.wgsl";
 import odysseyRibbonSource from "@engine/render/gpu/shaders/odysseyRibbon.wgsl";
+import odysseyChunkSource from "@engine/render/gpu/shaders/odysseyChunk.wgsl";
 import { OdysseyRibbonEmitter, RIBBON_SAMPLE_FLOATS } from "@engine/odyssey/emitter/OdysseyRibbonEmitter";
+import { GpuWalkmeshCollision } from "@engine/render/gpu/GpuWalkmeshCollision";
 
 export const ODYSSEY_PARTICLE_SHADER = 'odyssey-particle';
 export const ODYSSEY_RIBBON_SHADER = 'odyssey-ribbon';
+export const ODYSSEY_CHUNK_SHADER = 'odyssey-chunk';
 
 /** Floats in the emitter header at the front of each particle buffer (EmitterParams). */
 export const EMITTER_HEADER_FLOATS = 48;
 const HEADER_BYTES = EMITTER_HEADER_FLOATS * 4;
 const PARTICLE_BYTES = PARTICLE_FLOATS * 4;
-const SIM_FLOATS = 32;
+const SIM_FLOATS = 36;
 const WORKGROUP = 64;
 
 export function registerParticleShader(shaders: ShaderLibrary): void {
   if (!shaders.has(ODYSSEY_PARTICLE_SHADER)) shaders.register(ODYSSEY_PARTICLE_SHADER, odysseyParticleSource);
   if (!shaders.has(ODYSSEY_RIBBON_SHADER)) shaders.register(ODYSSEY_RIBBON_SHADER, odysseyRibbonSource);
+  if (!shaders.has(ODYSSEY_CHUNK_SHADER)) shaders.register(ODYSSEY_CHUNK_SHADER, odysseyChunkSource);
+}
+
+/** A chunk emitter's model: the mesh every particle draws and its texture. */
+export interface ParticleChunk {
+  geometry: Geometry;
+  texture: MaterialTexture;
+}
+
+/** Loads a chunk model by resref (null when missing or meshless). */
+export type ParticleChunkLoader = (resref: string) => Promise<ParticleChunk | null>;
+
+/** The chunk model resref of an emitter node, or '' for quad particles. */
+export function chunkResRef(node: OdysseyModelNodeEmitter): string {
+  const name = (node.chunkResRef ?? '').toLowerCase().trim();
+  return name && name !== 'null' ? name : '';
 }
 
 /** An emitter the GPU path draws: particles or a ribbon. */
@@ -34,7 +53,7 @@ export interface GpuEmitterHandle {
   dispose(): void;
 }
 
-/** Emitters the GPU path draws (not yet: point-to-point and chunk emitters). */
+/** Emitters the GPU path draws. */
 export function supportsGpuEmitter(node: OdysseyModelNodeEmitter): boolean {
   return OdysseyRibbonEmitter.supportsRibbon(node) || OdysseyParticleEmitter.supports(node);
 }
@@ -44,6 +63,16 @@ export function createGpuEmitter(system: GpuParticleSystem, node: OdysseyModelNo
   if (OdysseyRibbonEmitter.supportsRibbon(node)) return new GpuRibbonEmitter(system, node, textures, pending);
   if (OdysseyParticleEmitter.supports(node)) return new GpuEmitter(system, node, textures, pending);
   return null;
+}
+
+/** Opaque, lit chunk material; visible once the chunk model loads. */
+function createChunkMaterial(node: OdysseyModelNodeEmitter): Material {
+  const material = new Material();
+  material.name = `${node.name ?? 'emitter'}_chunk`;
+  material.shader = ODYSSEY_CHUNK_SHADER;
+  material.side = 'double';
+  material.visible = false;
+  return material;
 }
 
 /** Transparent, unlit emitter material; visible once its texture loads. */
@@ -119,6 +148,7 @@ export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array
   out[20] = s.p2pTarget.x; out[21] = s.p2pTarget.y; out[22] = s.p2pTarget.z; out[23] = s.p2pThresholdSq;
   out[24] = s.p2pControl1.x; out[25] = s.p2pControl1.y; out[26] = s.p2pControl1.z; out[27] = emitter.drag;
   out[28] = s.p2pControl2.x; out[29] = s.p2pControl2.y; out[30] = s.p2pControl2.z; out[31] = emitter.gravity;
+  out[32] = emitter.bounceCo; out[33] = 0; out[34] = 0; out[35] = 0;
   return out;
 }
 
@@ -135,7 +165,11 @@ export interface ParticleEnvironment extends EmitterEnvironment {
 export class GpuParticleSystem implements ComputeJob {
   readonly emitters = new Set<GpuEmitter>();
   readonly ribbons = new Set<GpuRibbonEmitter>();
+  /** Loads chunk-emitter models; chunk emitters stay hidden without one. */
+  chunkLoader: ParticleChunkLoader | null = null;
   readonly environment: ParticleEnvironment = { cameraPosition: new Vector3(), windLevel: 0, ambient: new Color(1, 1, 1) };
+  /** Area walkmesh that bouncing particles collide with. */
+  readonly collision: GpuWalkmeshCollision;
   private readonly layout: GPUBindGroupLayout;
   private readonly pipeline: GPUComputePipeline;
   readonly quad: Geometry;
@@ -149,9 +183,10 @@ export class GpuParticleSystem implements ComputeJob {
         { binding: 1, visibility: ShaderStage.COMPUTE, buffer: { type: 'storage' } },
       ],
     });
+    this.collision = new GpuWalkmeshCollision(device);
     this.pipeline = device.createComputePipeline({
       label: 'odyssey-particle-sim',
-      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout] }),
+      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout, this.collision.layout] }),
       compute: { module, entryPoint: 'cs_main' },
     });
     this.quad = createParticleQuad();
@@ -176,8 +211,11 @@ export class GpuParticleSystem implements ComputeJob {
     for (const emitter of this.emitters) {
       const count = emitter.takeStep();
       if (count <= 0) continue;
-      pass ??= encoder.beginComputePass({ label: 'odyssey-particles' });
-      pass.setPipeline(this.pipeline);
+      if (!pass) {
+        pass = encoder.beginComputePass({ label: 'odyssey-particles' });
+        pass.setPipeline(this.pipeline);
+        pass.setBindGroup(1, this.collision.group);
+      }
       pass.setBindGroup(0, emitter.simGroup);
       pass.dispatchWorkgroups(Math.ceil(count / WORKGROUP));
     }
@@ -221,8 +259,9 @@ export class GpuEmitter implements GpuEmitterHandle {
     this.sim = device.createBuffer({ label: `emitter-sim:${node.name}`, size: SIM_FLOATS * 4, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
     this.simGroup = system.createBindGroup(this.sim, this.buffer);
 
+    const chunk = chunkResRef(node);
     const doubleSided = !!node.twoSidedTex || node.renderMode === 'Billboard_to_Local_Z' || node.renderMode === 'Motion_Blur';
-    this.material = createEmitterMaterial(node, ODYSSEY_PARTICLE_SHADER, doubleSided, textures, pending);
+    this.material = chunk ? createChunkMaterial(node) : createEmitterMaterial(node, ODYSSEY_PARTICLE_SHADER, doubleSided, textures, pending);
 
     const mesh = new Mesh(system.quad, this.material);
     mesh.name = `${node.name ?? 'emitter'}_particles`;
@@ -234,6 +273,17 @@ export class GpuEmitter implements GpuEmitterHandle {
     mesh.instances = instances;
     this.mesh = mesh;
     system.emitters.add(this);
+    if (chunk) pending.push(this.loadChunk(chunk));
+  }
+
+  /** Chunk emitters draw the chunk model's mesh per particle instead of a quad. */
+  private async loadChunk(resref: string): Promise<void> {
+    const loaded = await this.system.chunkLoader?.(resref).catch((): null => null);
+    if (!loaded) return;
+    this.mesh.geometry = loaded.geometry;
+    this.material.setTexture('map', loaded.texture);
+    this.material.visible = true;
+    this.material.markStateChanged();
   }
 
   /** Tick the emitter at its node's world matrix and queue its records and step. */
@@ -241,7 +291,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     const control = this.control;
     control.target = target ?? null;
     const env = this.system.environment;
-    control.tick(delta, matrixWorld, { cameraPosition: env.cameraPosition, windLevel: env.windLevel, rootZ });
+    control.tick(delta, matrixWorld, { cameraPosition: env.cameraPosition, windLevel: env.windLevel, rootZ, collision: this.system.collision.loaded });
     if (control.capacity > this.capacity) this.grow(control.capacity);
     const queue = this.system.device.queue;
     this.writeRecords(queue);

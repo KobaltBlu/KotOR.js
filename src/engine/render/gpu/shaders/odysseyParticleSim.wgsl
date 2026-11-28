@@ -17,6 +17,14 @@
 // threshold; Bezier mode inherits and drifts like a fountain, then blends
 // onto the cubic from the emitter to the target at t = age / transit by
 // (t^3)^drag, and its velocity decays by |1 - dt|.
+//
+// Bouncing emitters trace each standard step (start to end) against the
+// area walkmesh, floors and walls alike (group 1: a BVH over the room
+// walkmesh triangles). At the first hit the particle snaps to the contact,
+// its velocity is mirrored about the face normal and scaled by 0.75, with Z
+// further scaled by clamp(0.033 / dt, 0.5, 1) * bounceCo (bounceCo 0 stops
+// it dead). A particle left slower than sqrt(0.5) rests (state 3) 0.02 off
+// the face, keeping the face normal in velocity.xyz, and ages in place.
 
 struct EmitterParams {
   colorStart: vec4<f32>,
@@ -40,7 +48,8 @@ struct Particle {
   velocity: vec4<f32>,
   // xyz motion-blur tail, w texture frame
   tail: vec4<f32>,
-  // xyz inherited velocity, w state (0 free, 1 alive, 2 newborn)
+  // xyz inherited velocity, w state (0 free, 1 alive, 2 newborn, 3 resting:
+  // x age at rest, velocity.xyz the contact normal)
   inherit: vec4<f32>,
 };
 
@@ -66,6 +75,8 @@ struct SimParams {
   p2pControl1: vec4<f32>,
   // xyz Bezier control point 2, w gravity
   p2pControl2: vec4<f32>,
+  // x bounceCo
+  bounce: vec4<f32>,
 };
 
 const SIM_INHERIT: u32 = 1u;
@@ -77,6 +88,124 @@ const SIM_SINGLE: u32 = 32u;
 const SIM_ROTATE_INHERIT: u32 = 64u;
 const SIM_P2P_GRAVITY: u32 = 128u;
 const SIM_P2P_BEZIER: u32 = 256u;
+const SIM_BOUNCE: u32 = 512u;
+const STATE_RESTING: f32 = 3.0;
+
+// A particle that just came to rest drops its tail and keeps its age at
+// rest in inherit.x (chunks stop spinning there).
+fn settle(p: ptr<function, Particle>) {
+  if ((*p).inherit.w < 2.5) { return; }
+  (*p).tail = vec4<f32>((*p).position.xyz, (*p).tail.w);
+  (*p).inherit = vec4<f32>((*p).position.w, 0.0, 0.0, STATE_RESTING);
+}
+
+// Walkmesh BVH node: min.xyz + left child (internal) or first triangle
+// (leaf); max.xyz + triangle count, -1 for internal nodes (right child is
+// left + 1).
+struct BvhNode {
+  min: vec4<f32>,
+  max: vec4<f32>,
+};
+
+// v0, edge1, edge2, unit normal (xyz each).
+struct Triangle {
+  v0: vec4<f32>,
+  e1: vec4<f32>,
+  e2: vec4<f32>,
+  normal: vec4<f32>,
+};
+
+@group(1) @binding(0) var<storage, read> bvhNodes: array<BvhNode>;
+@group(1) @binding(1) var<storage, read> bvhTriangles: array<Triangle>;
+
+const BVH_STACK: u32 = 32u;
+// Contacts closer than this to the segment start are the surface the
+// particle already sits on.
+const HIT_EPSILON: f32 = 1e-4;
+// A bounced particle leaves the face by this much so the next step's trace
+// starts in front of it.
+const BOUNCE_LIFT: f32 = 0.002;
+// Barycentric slack so a step crossing the shared edge of two faces can't
+// slip between them.
+const EDGE_SLACK: f32 = 1e-4;
+
+// Segment a -> a + d against the walkmesh. Returns the first hit as
+// (fraction of d, face normal), fraction > 1 when nothing is hit.
+fn trace_walkmesh(a: vec3<f32>, d: vec3<f32>) -> vec4<f32> {
+  var best = 1.0;
+  var normal = vec3<f32>(0.0, 0.0, 1.0);
+  var hit = false;
+  let inv = vec3<f32>(1.0) / select(d, vec3<f32>(1e-12), abs(d) < vec3<f32>(1e-12));
+  var stack: array<u32, BVH_STACK>;
+  var sp = 1u;
+  stack[0] = 0u;
+  while (sp > 0u) {
+    sp = sp - 1u;
+    let node = bvhNodes[stack[sp]];
+    let t0 = (node.min.xyz - a) * inv;
+    let t1 = (node.max.xyz - a) * inv;
+    let near = max(max(min(t0.x, t1.x), min(t0.y, t1.y)), max(min(t0.z, t1.z), 0.0));
+    let far = min(min(max(t0.x, t1.x), max(t0.y, t1.y)), min(max(t0.z, t1.z), best));
+    if (near > far) { continue; }
+    let count = i32(node.max.w);
+    let first = u32(node.min.w);
+    if (count < 0) {
+      if (sp + 2u <= BVH_STACK) {
+        stack[sp] = first + 1u;
+        stack[sp + 1u] = first;
+        sp = sp + 2u;
+      }
+      continue;
+    }
+    for (var k = 0u; k < u32(count); k = k + 1u) {
+      let tri = bvhTriangles[first + k];
+      let pv = cross(d, tri.e2.xyz);
+      let det = dot(tri.e1.xyz, pv);
+      if (abs(det) < 1e-12) { continue; }
+      let f = 1.0 / det;
+      let s = a - tri.v0.xyz;
+      let u = dot(s, pv) * f;
+      if (u < -EDGE_SLACK || u > 1.0 + EDGE_SLACK) { continue; }
+      let q = cross(s, tri.e1.xyz);
+      let v = dot(d, q) * f;
+      if (v < -EDGE_SLACK || u + v > 1.0 + EDGE_SLACK) { continue; }
+      let t = dot(tri.e2.xyz, q) * f;
+      if (t > HIT_EPSILON && t < best) {
+        best = t;
+        normal = tri.normal.xyz;
+        hit = true;
+      }
+    }
+  }
+  if (!hit) { return vec4<f32>(2.0, normal); }
+  // Face the side the particle came from.
+  return vec4<f32>(best, select(normal, -normal, dot(normal, d) > 0.0));
+}
+
+// Bounce a particle that hit the walkmesh moving from `start` to `pos`.
+fn bounce_walkmesh(flags: u32, start: vec3<f32>, pos: ptr<function, vec3<f32>>, vel: ptr<function, vec3<f32>>, state: ptr<function, f32>, dt: f32) {
+  if ((flags & SIM_BOUNCE) == 0u) { return; }
+  let d = *pos - start;
+  if (dot(d, d) < 1e-12) { return; }
+  let hit = trace_walkmesh(start, d);
+  if (hit.x > 1.0) { return; }
+  let n = hit.yzw;
+  let contact = start + d * hit.x;
+  var v = vec3<f32>(0.0);
+  let bounceCo = sim.bounce.x;
+  if (bounceCo != 0.0) {
+    v = (*vel - 2.0 * dot(*vel, n) * n) * 0.75;
+    v.z = v.z * clamp(0.033 / max(dt, 1e-6), 0.5, 1.0) * bounceCo;
+  }
+  if (dot(v, v) < 0.5) {
+    *pos = contact + n * 0.02;
+    *vel = n;
+    *state = STATE_RESTING;
+    return;
+  }
+  *pos = contact + n * BOUNCE_LIFT;
+  *vel = v;
+}
 
 @group(0) @binding(0) var<uniform> sim: SimParams;
 @group(0) @binding(1) var<storage, read_write> buffer: ParticleBuffer;
@@ -92,7 +221,7 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
   var p = buffer.particles[i];
   let state = p.inherit.w;
   if (state < 0.5) { return; }
-  if (state > 1.5) {
+  if (state > 1.5 && state < 2.5) {
     p.inherit.w = 1.0;
     buffer.particles[i] = p;
     return;
@@ -114,8 +243,14 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
     if (maxAge > 0.0 && age > maxAge) { age = maxAge; }
   }
   p.position.w = age;
+  if (state > 2.5) {
+    buffer.particles[i] = p;
+    return;
+  }
 
   var pos = p.position.xyz;
+  let start = pos;
+  var alive = 1.0;
   var vel = p.velocity.xyz;
   var tail = p.tail.xyz;
   if ((flags & SIM_MOTION_BLUR) != 0u) {
@@ -161,7 +296,8 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
     p.position = vec4<f32>(pos, age);
     p.velocity = vec4<f32>(vel, maxAge);
     p.tail = vec4<f32>(tail, p.tail.w);
-    p.inherit.w = 1.0;
+    p.inherit.w = alive;
+    settle(&p);
     buffer.particles[i] = p;
     return;
   }
@@ -175,10 +311,12 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
     let w = select(1.0, pow(max(t * t * t, 1e-30), drag), drag > 0.0);
     vel.z = vel.z - sim.step.y * dt;
     vel = vel * sim.previous.w;
-    p.position = vec4<f32>(mix(free, curve, w), age);
+    pos = mix(free, curve, w);
+    p.position = vec4<f32>(pos, age);
     p.velocity = vec4<f32>(vel, maxAge);
     p.tail = vec4<f32>(tail, p.tail.w);
-    p.inherit.w = 1.0;
+    p.inherit.w = alive;
+    settle(&p);
     buffer.particles[i] = p;
     return;
   }
@@ -191,10 +329,12 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   pos = pos + sim.wind.xyz;
   vel.z = vel.z - sim.step.y * dt;
+  bounce_walkmesh(flags, start, &pos, &vel, &alive, dt);
 
   p.position = vec4<f32>(pos, age);
   p.velocity = vec4<f32>(vel, maxAge);
   p.tail = vec4<f32>(tail, p.tail.w);
-  p.inherit = vec4<f32>(inherit, 1.0);
+  p.inherit = vec4<f32>(inherit, alive);
+  settle(&p);
   buffer.particles[i] = p;
 }

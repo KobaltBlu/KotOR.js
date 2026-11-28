@@ -13,7 +13,7 @@ import { GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLig
 import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { GpuGrass, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
-import { createGpuEmitter, GpuParticleSystem, registerParticleShader, supportsGpuEmitter, type GpuEmitterHandle } from "@engine/render/gpu/GpuParticles";
+import { createGpuEmitter, GpuParticleSystem, registerParticleShader, supportsGpuEmitter, type GpuEmitterHandle, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -136,12 +136,15 @@ export class GpuAreaView {
   /** Particle simulation every emitter joins (a renderer compute job). */
   private readonly particles: GpuParticleSystem;
   /** Room emitters at their rest pose, per room. */
+  private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
   private readonly roomEmitters = new Map<string, { emitter: GpuEmitterHandle; matrix: Matrix4; target: Matrix4 | null }[]>();
   private frameDelta = 0;
   private area: Area | null = null;
   private frameHandle = 0;
   private lastFrameTime = 0;
   private disposed = false;
+  /** Room walkmeshes in the particle collision world (rebuilt when more load). */
+  private collisionWalkmeshes = 0;
 
   private constructor(readonly canvas: HTMLCanvasElement, readonly gpu: GPUContext) {
     this.renderer = new Renderer(gpu, { autoResize: true });
@@ -149,6 +152,7 @@ export class GpuAreaView {
     registerGrassShader(this.renderer.shaders);
     registerParticleShader(this.renderer.shaders);
     this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
+    this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
     this.renderer.computeJobs.add(this.particles);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.renderer.visibleBundleGroups = new Set();
@@ -206,6 +210,7 @@ export class GpuAreaView {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
+    this.particles.collision.dispose();
     this.renderer.dispose();
     this.trample?.dispose();
     this.textures.dispose();
@@ -219,6 +224,7 @@ export class GpuAreaView {
     if (area !== this.area) this.switchArea(area);
     if (!area) return;
     this.syncRooms(area);
+    this.syncCollision(area);
     this.syncObjects(area);
     this.placeCanvas();
     if (!this.syncCamera()) return;
@@ -253,6 +259,8 @@ export class GpuAreaView {
       group.disposeEmitters();
     }
     this.particles.disposeAll();
+    this.particles.collision.clear();
+    this.collisionWalkmeshes = 0;
     this.roomEmitters.clear();
     for (const grass of this.grass.values()) this.scene.remove(grass.group);
     this.grass.clear();
@@ -267,6 +275,18 @@ export class GpuAreaView {
     this.weapons.clear();
     this.objectParts.clear();
     this.area = area;
+  }
+
+  /** Put the area's room walkmeshes (floors and walls) on the GPU for bouncing particles. */
+  private syncCollision(area: Area): void {
+    const walkmeshes = [];
+    for (const room of area.rooms ?? []) {
+      const wok = room.collisionManager?.walkmesh;
+      if (wok?.faces?.length) walkmeshes.push(wok);
+    }
+    if (walkmeshes.length === this.collisionWalkmeshes) return;
+    this.collisionWalkmeshes = walkmeshes.length;
+    this.particles.collision.setWalkmeshes(walkmeshes);
   }
 
   private syncRooms(area: Area): void {
@@ -295,6 +315,22 @@ export class GpuAreaView {
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
     this.buildRoomEmitters(room, name, group);
     await this.buildGrass(room, name);
+  }
+
+  /** A chunk emitter's model, built once per resref: its first textured mesh. */
+  private loadParticleChunk(resref: string): Promise<ParticleChunk | null> {
+    let chunk = this.particleChunks.get(resref);
+    if (!chunk) {
+      chunk = loadMdl(resref).then(async (mdl): Promise<ParticleChunk | null> => {
+        if (!mdl) return null;
+        const model = await GpuOdysseyModel.create(mdl, this.textures);
+        await model.ready;
+        const mesh = model.meshes.find((m) => m.material.textures.has('map'));
+        return mesh ? { geometry: mesh.geometry, texture: mesh.material.textures.get('map')! } : null;
+      });
+      this.particleChunks.set(resref, chunk);
+    }
+    return chunk;
   }
 
   /** Emitters in a room model, fixed at their rest pose. */

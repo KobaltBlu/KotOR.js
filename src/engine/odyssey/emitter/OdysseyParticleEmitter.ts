@@ -40,6 +40,10 @@ export const SIM_ROTATE_INHERIT = 64;
 export const SIM_P2P_GRAVITY = 128;
 /** Point-to-point: pulled onto a cubic Bezier from the emitter to the target over lifeExp. */
 export const SIM_P2P_BEZIER = 256;
+/** Bounce off the area walkmesh (floors and walls); slow particles come to rest on it. */
+export const SIM_BOUNCE = 512;
+/** Particle state set by the simulation: resting on the walkmesh (ages, no longer moves). */
+export const PARTICLE_RESTING = 3;
 
 /** What a renderer needs from the scene to tick an emitter. */
 export interface EmitterEnvironment {
@@ -49,6 +53,8 @@ export interface EmitterEnvironment {
   windLevel?: number;
   /** World Z of the emitter's model root (tall-emitter fade). */
   rootZ?: number;
+  /** The area walkmesh is on the GPU; bouncing emitters collide with it. */
+  collision?: boolean;
 }
 
 const _pos = new Vector3();
@@ -178,17 +184,18 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
       if (frame) this.applyController(controller.type, frame);
     });
     if (!(this.sizes[0] > 0 || this.sizes[1] > 0 || this.sizes[2] > 0)) {
-      // Missing size keys would make every quad invisible.
-      this.sizes[0] = 0.04; this.sizes[1] = 0.04; this.sizes[2] = 0.02;
+      // Missing size keys would make every quad invisible; chunks draw their model as authored.
+      const chunk = (node.chunkResRef ?? '').trim();
+      if (chunk && chunk.toLowerCase() !== 'null') { this.sizes[0] = 1; this.sizes[1] = 1; this.sizes[2] = 1; }
+      else { this.sizes[0] = 0.04; this.sizes[1] = 0.04; this.sizes[2] = 0.02; }
     }
     this.birthTimer = this.birthRate > 0 ? 1 / this.birthRate : 1;
     this.ensureCapacity(this.requiredCapacity());
   }
 
-  /** Emitter kinds this class simulates (others: linked trails, lightning, point-to-point, chunks). */
+  /** Emitter kinds this class simulates (not linked trails or lightning: see OdysseyRibbonEmitter). */
   static supports(node: OdysseyModelNodeEmitter): boolean {
     if (node.renderMode === 'Linked' || node.updateMode === 'Lightning') return false;
-    if (node.chunkResRef && node.chunkResRef.length > 0 && node.chunkResRef.toLowerCase() !== 'null') return false;
     return true;
   }
 
@@ -260,6 +267,8 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     const single = this.updateMode === 'Single';
     if (single) simFlags |= SIM_SINGLE;
     simFlags |= this.stepP2P();
+    // Only the standard motion collides; point-to-point particles never bounce.
+    if (flags.canBounce && env.collision && !(simFlags & (SIM_P2P_GRAVITY | SIM_P2P_BEZIER))) simFlags |= SIM_BOUNCE;
     step.flags = simFlags;
     const wind = flags.affectedByWind ? (env.windLevel ?? 0) * 0.01 : 0;
     step.wind.copy(EMITTER_WIND_DIRECTION).multiplyScalar(wind > 1e-6 ? wind * dt : 0);

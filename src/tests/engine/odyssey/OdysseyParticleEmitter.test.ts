@@ -3,9 +3,9 @@ import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import {
   OdysseyParticleEmitter, PARTICLE_FLOATS, PARTICLE_MAX_AGE, PARTICLE_NEWBORN, PARTICLE_POSITION, PARTICLE_STATE,
-  PARTICLE_VELOCITY, SIM_INHERIT, SIM_P2P_BEZIER, SIM_P2P_GRAVITY, SIM_ROTATE_INHERIT, SIM_SINGLE,
+  PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_P2P_BEZIER, SIM_P2P_GRAVITY, SIM_ROTATE_INHERIT, SIM_SINGLE,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
-import { EMITTER_HEADER_FLOATS, packEmitterHeader, packSimParams, particleRenderMode } from "@engine/render/gpu/GpuParticles";
+import { chunkResRef, EMITTER_HEADER_FLOATS, packEmitterHeader, packSimParams, particleRenderMode } from "@engine/render/gpu/GpuParticles";
 
 const controller = (type: number, value: number | [number, number, number]) => [type, {
   type,
@@ -39,12 +39,12 @@ describe("OdysseyParticleEmitter", () => {
     expect(e.capacity).toBe(40);
   });
 
-  it("skips linked, lightning and chunk emitters", () => {
+  it("skips linked trails and lightning", () => {
     expect(OdysseyParticleEmitter.supports(emitterNode())).toBe(true);
     expect(OdysseyParticleEmitter.supports(emitterNode({ renderMode: 'Linked' }))).toBe(false);
     expect(OdysseyParticleEmitter.supports(emitterNode({ updateMode: 'Lightning' }))).toBe(false);
     expect(OdysseyParticleEmitter.supports(emitterNode({ flags: { isP2P: true } }))).toBe(true);
-    expect(OdysseyParticleEmitter.supports(emitterNode({ chunkResRef: 'chunk01' }))).toBe(false);
+    expect(OdysseyParticleEmitter.supports(emitterNode({ chunkResRef: 'chunk01' }))).toBe(true);
   });
 
   it("births fountain batches into free slots as newborn records moving along the emitter Z", () => {
@@ -172,10 +172,40 @@ describe("GPU particle packing", () => {
     expect(header[39]).toBe(1); // render mode 'Normal'
     expect(header[43]).toBe(1); // tinted
     expect(Array.from(header.slice(44, 47))).toEqual([0.5, 0.25, 1]);
-    const sim = packSimParams(e, new Float32Array(32));
+    const sim = packSimParams(e, new Float32Array(36));
     expect(sim[0]).toBeCloseTo(0.1);
     expect(sim[1]).toBeCloseTo(9.81);
     expect(Array.from(sim.slice(4, 7))).toEqual([2, 3, 4]);
     expect(PARTICLE_FLOATS).toBe(16);
+  });
+});
+
+describe("chunk emitters", () => {
+  it("names the chunk model, ignoring empty and 'NULL' resrefs", () => {
+    expect(chunkResRef(emitterNode({ chunkResRef: 'PLC_Chunkybit02 ' }))).toBe('plc_chunkybit02');
+    expect(chunkResRef(emitterNode({ chunkResRef: 'NULL' }))).toBe('');
+    expect(chunkResRef(emitterNode())).toBe('');
+  });
+
+  it("defaults chunk sizes to the model's own scale", () => {
+    expect(new OdysseyParticleEmitter(emitterNode({ chunkResRef: 'rock' })).sizes).toEqual([1, 1, 1]);
+  });
+
+  it("collides bouncing standard emitters with the walkmesh once it is loaded", () => {
+    const flags = { ...emitterNode().flags, canBounce: true };
+    const bouncy = new OdysseyParticleEmitter(emitterNode({ flags }, [[OdysseyModelControllerType.Bounce_Co, 0.4]]));
+    bouncy.tick(0.05, at(0, 0, 3), { collision: true });
+    expect(bouncy.step.flags & SIM_BOUNCE).toBe(SIM_BOUNCE);
+    expect(packSimParams(bouncy, new Float32Array(36))[32]).toBeCloseTo(0.4);
+
+    bouncy.tick(0.05, at(0, 0, 3), {});
+    expect(bouncy.step.flags & SIM_BOUNCE).toBe(0);
+    const plain = new OdysseyParticleEmitter(emitterNode());
+    plain.tick(0.05, at(0, 0, 3), { collision: true });
+    expect(plain.step.flags & SIM_BOUNCE).toBe(0);
+    const p2p = new OdysseyParticleEmitter(emitterNode({ flags: { ...flags, isP2P: true } }));
+    p2p.target = at(5);
+    p2p.tick(0.05, at(0, 0, 3), { collision: true });
+    expect(p2p.step.flags & SIM_BOUNCE).toBe(0);
   });
 });
