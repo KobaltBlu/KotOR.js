@@ -58,6 +58,28 @@ export function collectEffectVisuals(object: GameObject, out: EffectVisual[]): v
   }
 }
 
+/** A spell being cast: its caster and the hand, head and ground visuals hung on them. */
+export interface SpellCastLike {
+  owner?: GameObject;
+  casthandmodel?: EffectModelSource;
+  castheadmodel?: EffectModelSource;
+  castgrndmodel?: EffectModelSource;
+}
+
+const CAST_KEYS = ['casthandmodel', 'castheadmodel', 'castgrndmodel'] as const;
+
+/** Cast visuals of spells in progress, on their casters. */
+export function collectCastVisuals(casts: readonly SpellCastLike[] | undefined, out: EffectVisual[]): void {
+  for (const cast of casts ?? []) {
+    const owner = cast?.owner;
+    if (!owner) continue;
+    for (const key of CAST_KEYS) {
+      const source = cast[key];
+      if (source?.sourceModel && source.parent) out.push({ source, host: owner });
+    }
+  }
+}
+
 /** The host node an effect model hangs on: its parent's name, or '' for the model root. */
 export function effectAttachNode(source: EffectModelSource, hostModel: unknown): string {
   const parent = source.parent;
@@ -129,12 +151,13 @@ export class GpuEffectVisuals {
    * Follow this frame's effects (call after the host models have updated):
    * effect models on objects, and free-standing ones in the game's effects group.
    */
-  sync(objects: ReadonlyMap<GameObject, GpuOdysseyModel>, world: EffectGroupLike | undefined, delta: number): void {
+  sync(objects: ReadonlyMap<GameObject, GpuOdysseyModel>, world: EffectGroupLike | undefined, delta: number, casts?: readonly SpellCastLike[]): void {
     for (const entry of this.entries.values()) entry.seen = false;
     this.syncWorld(world, delta);
     const visuals = this.visuals;
     visuals.length = 0;
     for (const object of objects.keys()) collectEffectVisuals(object, visuals);
+    collectCastVisuals(casts, visuals);
     for (const visual of visuals) {
       const host = objects.get(visual.host);
       if (!host) continue;

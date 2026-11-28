@@ -21,7 +21,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
-import { GpuEffectVisuals, type EffectGroupLike } from "@engine/render/gpu/GpuEffectVisuals";
+import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 
 const _matrix = new Matrix4();
@@ -255,7 +255,7 @@ export class GpuAreaView {
     this.lastFrameTime = now;
     this.syncParticleEnvironment();
     this.updateObjects();
-    this.effects.sync(this.objects, GameState.group?.effects as unknown as EffectGroupLike | undefined, this.frameDelta);
+    this.effects.sync(this.objects, GameState.group?.effects as unknown as EffectGroupLike | undefined, this.frameDelta, area.spellInstances as unknown as SpellCastLike[]);
     this.updateRoomAnimators(area);
     this.weather.update(area.weather?.visual, this.frameDelta);
     this.updateLights(area);

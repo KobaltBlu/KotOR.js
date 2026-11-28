@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { collectEffectVisuals, collectWorldEffectVisuals, effectAttachNode, type EffectVisual, type WorldEffectVisual } from "@engine/render/gpu/GpuEffectVisuals";
+import { collectCastVisuals, collectEffectVisuals, collectWorldEffectVisuals, effectAttachNode, type EffectVisual, type WorldEffectVisual } from "@engine/render/gpu/GpuEffectVisuals";
 
 describe('GpuEffectVisuals', () => {
   const mdl = {} as any;
@@ -39,5 +39,13 @@ describe('GpuEffectVisuals', () => {
     expect(out).toEqual([{ source: bolt, holder: null }, { source: impact, holder }]);
     collectWorldEffectVisuals(undefined, out);
     expect(out.length).toBe(2);
+  });
+
+  it('collects cast visuals hung on the caster', () => {
+    const hand = { sourceModel: mdl, parent: { name: 'handconjure' } };
+    const loading = { sourceModel: mdl, parent: null as null };
+    const out: EffectVisual[] = [];
+    collectCastVisuals([{ owner: caster, casthandmodel: hand, castgrndmodel: loading }, { casthandmodel: hand }], out);
+    expect(out).toEqual([{ source: hand, host: caster }]);
   });
 });
