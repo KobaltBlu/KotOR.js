@@ -172,8 +172,9 @@ export class GpuForgeView {
     env.sun.enabled = true;
     env.sun.color.setRGB(sun.r, sun.g, sun.b);
     this.walkmeshes.sync(source.walkmeshes ?? []);
-    this.markers.sync(source.markers ?? []);
-    source.drawLines?.(this.lines.begin());
+    const lines = this.lines.begin();
+    this.markers.sync(source.markers ?? [], lines);
+    source.drawLines?.(lines);
     this.lines.end();
     this.drawGizmo(source);
     // Animated textures advance, and materials follow lightmap pools that grew.

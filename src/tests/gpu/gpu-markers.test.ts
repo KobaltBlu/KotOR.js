@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { Group } from '@gpu';
-import { GpuMarkers, sphereGeometryData } from '@engine/render/gpu/GpuMarkers';
+import { GpuMarkers, boxGeometryData, cylinderGeometryData, sphereGeometryData, triangleEdges } from '@engine/render/gpu/GpuMarkers';
+import { LineBuilder } from '@engine/render/gpu/GpuDebugLines';
 
 describe('sphereGeometryData', () => {
   it('puts every vertex on the unit sphere with in-range indices', () => {
@@ -40,5 +41,42 @@ describe('GpuMarkers', () => {
     expect(meshA.position.toArray()).toEqual([4, 5, 6]);
     markers.clear();
     expect(parent.children.length).toBe(0);
+  });
+});
+
+describe('marker shapes', () => {
+  it('builds a sized box whose wireframe has 12 sides and 6 face diagonals', () => {
+    const { positions, index } = boxGeometryData(2, 4, 6);
+    let maxX = 0, maxY = 0, maxZ = 0;
+    for (let i = 0; i < positions.length; i += 3) {
+      maxX = Math.max(maxX, positions[i]); maxY = Math.max(maxY, positions[i + 1]); maxZ = Math.max(maxZ, positions[i + 2]);
+    }
+    expect([maxX, maxY, maxZ]).toEqual([1, 2, 3]);
+    expect(index.length).toBe(36);
+    expect(triangleEdges(index, positions).length / 2).toBe(18);
+  });
+
+  it('builds a cone standing along +Y with its apex at half height', () => {
+    const { positions } = cylinderGeometryData(0, 0.5, 2, 8);
+    let maxY = -Infinity, minY = Infinity;
+    for (let i = 1; i < positions.length; i += 3) { maxY = Math.max(maxY, positions[i]); minY = Math.min(minY, positions[i]); }
+    expect(maxY).toBe(1);
+    expect(minY).toBe(-1);
+  });
+
+  it('draws a wireframe marker as lines over an invisible pickable solid, and drops the solid when unpickable', () => {
+    const parent = new Group();
+    const markers = new GpuMarkers(parent);
+    const lines = new LineBuilder();
+    markers.sync([{ key: 1, shape: { kind: 'box', x: 1, y: 1, z: 1 }, position: { x: 0, y: 0, z: 0 }, color: 0xffffff, wireframe: true }], lines);
+    expect(lines.count).toBe(18 * 2);
+    const mesh = parent.children[0] as unknown as { visible: boolean; pickable: boolean; material: { colorWrite: boolean; depthWrite: boolean } };
+    expect(mesh.visible).toBe(true);
+    expect(mesh.material.colorWrite).toBe(false);
+    expect(mesh.material.depthWrite).toBe(false);
+
+    markers.sync([{ key: 1, shape: { kind: 'box', x: 1, y: 1, z: 1 }, position: { x: 0, y: 0, z: 0 }, color: 0xffffff, wireframe: true, pickable: false }], new LineBuilder());
+    expect(mesh.visible).toBe(false);
+    expect(mesh.pickable).toBe(false);
   });
 });

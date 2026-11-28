@@ -39,6 +39,8 @@ export class Material {
   blending: MaterialBlending = 'normal';
   depthTest = true;
   depthWrite = true;
+  /** False draws depth (and the pick ID) only: an invisible pick proxy or depth occluder. */
+  colorWrite = true;
   side: MaterialSide = 'front';
   /** Discard fragments with alpha below this (0 disables). */
   alphaTest = 0;
@@ -90,6 +92,6 @@ export class Material {
     const defines = Object.keys(this.defines).sort().map((k) => `${k}=${this.defines[k]}`).join(',');
     const constants = Object.keys(this.constants).sort().map((k) => `${k}=${this.constants[k]}`).join(',');
     const textures = [...this.textures.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([slot, t]) => `${slot}:${t.dimension ?? '2d'}`).join(',');
-    return `${this.shader}|${defines}|${constants}|${textures}|${this.transparent ? 1 : 0}${this.blending}|${this.depthTest ? 1 : 0}${this.depthWrite ? 1 : 0}|${this.side}|${this.distortionMask ? 'mask' : ''}`;
+    return `${this.shader}|${defines}|${constants}|${textures}|${this.transparent ? 1 : 0}${this.blending}|${this.depthTest ? 1 : 0}${this.depthWrite ? 1 : 0}|${this.side}|${this.distortionMask ? 'mask' : ''}${this.colorWrite ? '' : '|nocolor'}`;
   }
 }

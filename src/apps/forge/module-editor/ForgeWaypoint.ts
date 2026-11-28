@@ -3,6 +3,9 @@ import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from "three";
 
+/** The waypoint cone: stood up along +Z, its base on the ground. */
+const WAYPOINT_HELPER_LOCAL = new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 0, 0.3);
+
 export class ForgeWaypoint extends ForgeGameObject {
   //GIT Instance Properties
   templateResType: typeof KotOR.ResourceTypes = KotOR.ResourceTypes.utw;
@@ -111,6 +114,11 @@ export class ForgeWaypoint extends ForgeGameObject {
       this.container.add(helper);
     }
     this.updateBoundingBox();
+  }
+
+  gpuMarkers(): KotOR.ForgeMarker[] {
+    const marker = this.helperMarker('waypoint-helper', { kind: 'cone', radius: 0.2, height: 0.6, segments: 12 }, 0x44aaff, WAYPOINT_HELPER_LOCAL);
+    return marker ? [marker] : [];
   }
 
   getGITInstance(): KotOR.GFFStruct {

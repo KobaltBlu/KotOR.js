@@ -273,6 +273,11 @@ export class ForgeItem extends ForgeGameObject {
     this.updateBoundingBox();
   }
 
+  gpuMarkers(): KotOR.ForgeMarker[] {
+    const marker = this.helperMarker('item-helper', { kind: 'box', x: 0.35, y: 0.35, z: 0.35 }, 0x66ddff, new THREE.Matrix4().makeTranslation(0, 0, 0.175));
+    return marker ? [marker] : [];
+  }
+
   getGITInstance(): KotOR.GFFStruct {
     const instance = new KotOR.GFFStruct(0);
     const facing = facingFromYaw(this.rotation.z);

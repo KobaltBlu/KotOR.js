@@ -422,7 +422,7 @@ export class Renderer {
     const width = this.targets.width, height = this.targets.height;
     x = Math.floor(x); y = Math.floor(y);
     if (!camera || !this.frameBindGroup || x < 0 || y < 0 || x >= width || y >= height) return null;
-    const items = [...this.opaque, ...this.transparent].filter((item) => !item.mesh.instances && item.mesh.topology.startsWith('triangle'));
+    const items = [...this.opaque, ...this.transparent].filter((item) => item.mesh.pickable && !item.mesh.instances && item.mesh.topology.startsWith('triangle'));
     const meshes = new Map<number, Mesh>();
     for (const item of items) meshes.set(item.objectIndex, item.mesh);
 
@@ -771,7 +771,7 @@ export class Renderer {
         constants,
         targets: mask
           ? [{ format: DISTORTION_MASK_FORMAT }]
-          : [{ format: this.sceneFormat, blend: blendState(material.blending, material.transparent) }],
+          : [{ format: this.sceneFormat, blend: blendState(material.blending, material.transparent), writeMask: material.colorWrite ? 0xf : 0 }],
       },
       primitive: {
         topology: mesh.topology,

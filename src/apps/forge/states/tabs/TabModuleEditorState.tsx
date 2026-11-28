@@ -194,6 +194,7 @@ export class TabModuleEditorState extends TabState {
     entryPole.rotation.x = Math.PI / 2;
     this.entryMarker.add(entryPole);
     this.entryMarker.userData.moduleEntry = true;
+    this.registerGpuViews();
 
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onBeforeRender', this.animate.bind(this));
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onMouseDown', this.onMouseDown.bind(this));
@@ -513,6 +514,65 @@ export class TabModuleEditorState extends TabState {
   hide(): void {
     super.hide();
     this.ui3DRenderer.setEnabled(false);
+  }
+
+  /** What the WebGPU viewport draws for the editor: ground, object helpers, the entry marker, placement ghost and path overlay. */
+  private registerGpuViews(): void {
+    const shown = (object: THREE.Object3D): boolean => {
+      for(let node: THREE.Object3D | null = object; node; node = node.parent){
+        if(!node.visible) return false;
+      }
+      return true;
+    };
+    this.ui3DRenderer.gpuLines.set('module', (lines) => {
+      if(this.groundMesh?.visible){
+        lines.grid(2500, 100, this.groundColor.getHex('srgb-linear'));
+      }
+      const entry = this.entryMarker;
+      if(entry && shown(entry) && entry.parent){
+        entry.updateMatrixWorld();
+        const e = entry.matrixWorld.elements;
+        const o = { x: e[12], y: e[13], z: e[14] };
+        const axis = (i: number, color: number) => {
+          const len = Math.hypot(e[i], e[i + 1], e[i + 2]) || 1;
+          lines.segment(o.x, o.y, o.z, o.x + (e[i] / len) * 1.25, o.y + (e[i + 1] / len) * 1.25, o.z + (e[i + 2] / len) * 1.25, color);
+        };
+        axis(0, 0xff0000); axis(4, 0x00ff00); axis(8, 0x0000ff);
+      }
+    });
+    this.ui3DRenderer.gpuMarkers.set('module', () => this.moduleGpuMarkers(shown));
+  }
+
+  private moduleGpuMarkers(shown: (object: THREE.Object3D) => boolean): KotOR.ForgeMarker[] {
+    const markers: KotOR.ForgeMarker[] = [];
+    const area = this.module?.area;
+    if(area){
+      for(const list of [area.waypoints, area.items, area.stores, area.sounds]){
+        for(const object of list as ForgeGameObject[]){
+          for(const marker of object.gpuMarkers()) markers.push(marker);
+        }
+      }
+    }
+    const entry = this.entryMarker;
+    if(entry && entry.parent && shown(entry)){
+      const pole = entry.children.find((c) => c instanceof THREE.Mesh);
+      if(pole){
+        pole.updateMatrixWorld();
+        markers.push({ key: entry, shape: { kind: 'cylinder', radius: 0.04, height: 1.2, segments: 8 }, matrix: pole.matrixWorld.elements, color: 0x66ccff });
+      }
+    }
+    const ghost = this.ghostPreviewMesh;
+    if(ghost?.visible && ghost.parent){
+      ghost.updateMatrixWorld();
+      markers.push({ key: ghost, shape: { kind: 'box', x: 1, y: 1, z: 1 }, matrix: ghost.matrixWorld.elements, color: 0x00ff00, wireframe: true, pickable: false });
+    }
+    const overlay = this.pathOverlayGroup;
+    if(overlay.parent && shown(overlay)){
+      for(const child of overlay.children){
+        markers.push({ key: child, position: child.position, radius: 0.2, color: 0xffcc66, opacity: 0.7, onTop: true, pickable: false });
+      }
+    }
+    return markers;
   }
 
   applyModuleHelperVisibility(): void {

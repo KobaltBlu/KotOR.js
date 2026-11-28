@@ -226,6 +226,11 @@ export class ForgeSound extends ForgeGameObject {
     this.updateBoundingBox();
   }
 
+  gpuMarkers(): KotOR.ForgeMarker[] {
+    const marker = this.helperMarker('sound-radius-helper', { kind: 'sphere', radius: Math.max(this.maxDistance, 1), widthSegments: 16, heightSegments: 8 }, 0xaa66ff, null, 0.45);
+    return marker ? [marker] : [];
+  }
+
   getGITInstance(): KotOR.GFFStruct {
     const instance = new KotOR.GFFStruct(6);
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.DWORD, 'GeneratedType', this.generatedType));

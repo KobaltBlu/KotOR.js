@@ -9,6 +9,8 @@ interface BlueprintEditorTab {
   updateFile(): void;
 }
 
+const _helperMatrix = new THREE.Matrix4();
+
 type FieldChangeEvent = { target: { value: string; checked?: boolean } };
 
 export class ForgeGameObject extends EventListenerModel {
@@ -178,6 +180,25 @@ export class ForgeGameObject extends EventListenerModel {
 
   update(delta: number = 0){
     // Stub method to be overridden by child classes
+  }
+
+  /** Editor markers this object shows in the WebGPU viewport (helpers for objects drawn without a model). */
+  gpuMarkers(): KotOR.ForgeMarker[] {
+    return [];
+  }
+
+  /**
+   * A wireframe helper marker placed by `local` (relative to the object),
+   * shown while the named helper exists and the object is visible. Picking it
+   * selects this object.
+   */
+  protected helperMarker(helperName: string, shape: KotOR.MarkerShape, color: number, local: THREE.Matrix4 | null, opacity = 1): KotOR.ForgeMarker | null {
+    if(!this.container.getObjectByName(helperName)) return null;
+    for(let node: THREE.Object3D | null = this.container; node; node = node.parent){
+      if(!node.visible) return null;
+    }
+    const matrix = local ? _helperMatrix.multiplyMatrices(this.container.matrixWorld, local) : this.container.matrixWorld;
+    return { key: this, shape, matrix: matrix.elements.slice(), color, opacity, wireframe: true };
   }
 
   updateBoundingBox(){

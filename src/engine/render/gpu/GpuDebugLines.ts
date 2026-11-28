@@ -347,7 +347,9 @@ export class GpuDebugLines {
     material.name = 'debug-lines';
     material.shader = 'basic';
     material.constants.USE_LIGHTING = false;
-    material.depthWrite = false;
+    // World lines write depth so transparent draws behind them (a skybox
+    // drawn after the opaque pass) do not paint over them.
+    material.depthWrite = !options.overlay;
     material.side = 'double';
     this.geometry.name = 'debug-lines';
     this.mesh = new Mesh(this.geometry, material);

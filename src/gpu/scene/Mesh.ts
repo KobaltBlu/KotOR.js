@@ -30,6 +30,8 @@ export class Mesh extends Node {
   lights: number[] | null = null;
   /** Draw into the frame's shadow maps (opaque, non-additive materials only). */
   castShadow = false;
+  /** False leaves it out of Renderer.pick (overlays that must not catch clicks). */
+  pickable = true;
   /**
    * Draw in the renderer's overlay pass (Renderer.overlay) instead of the
    * forward pass: over the scene with its own depth, wherever that effect
