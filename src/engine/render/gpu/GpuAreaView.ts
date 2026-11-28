@@ -292,6 +292,7 @@ export class GpuAreaView {
         model.playAnimation(name, !!object.model.animationManager.currentAnimationState?.loop);
       }
       this.syncOverlay(object, model);
+      model.lip = (object as GameObject & { lipObject?: GpuOdysseyModel['lip'] }).lipObject ?? null;
       const look = object as GameObject & { headTrackingAngle?: number; headTrackingPitch?: number };
       if (typeof look.headTrackingAngle === 'number') model.setHeadLook(look.headTrackingAngle, look.headTrackingPitch ?? 0);
       model.update(this.frameDelta);

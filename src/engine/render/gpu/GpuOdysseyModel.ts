@@ -17,6 +17,8 @@ import { synchronizeAnimationToModel } from "@engine/odyssey/OdysseyNodeIdSync";
 import { buildGatherBonesDfsOrder, resolveSkinBoneSlot } from "@engine/odyssey/OdysseySkinBones";
 import { collectHeadhookAncestorNames, preferHeadBonesForNameCollisions } from "@engine/odyssey/OdysseyHeadBones";
 import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from "@engine/module/creature/applyHeadTrackingToHturn";
+import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlayer";
+import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildDynamicMesh, buildSkinMesh } from "@engine/render/gpu/GpuModelBuilder";
@@ -163,6 +165,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   wind?: GpuWindSource;
   /** Head-turn bone the look-at offsets apply to (the head's, once attached). */
   hturn?: GpuOdysseyNode;
+  /** Lip-sync clip whose current time poses the talk nodes after animation (the game advances it). */
+  lip: LIPObject | null = null;
+  private lipHost?: LipSyncModelHost;
   /** Look-at yaw / pitch (radians) composed onto hturn after animation, or null for none. */
   private headLook: { yaw: number; pitch: number } | null = null;
   /** Models hung on this model's hooks (weapons, helmets); updated with it. */
@@ -212,6 +217,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       head.animationManager.update(delta);
       if (head.posedThisFrame) this.skinsDirty = true;
     }
+    if (this.lip && LipSyncPlayer.pose(this.lip, this.lipSyncHost())) this.skinsDirty = true;
     if (hturn) {
       applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch);
       this.skinsDirty = true;
@@ -292,6 +298,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     const index = this.attachments.indexOf(child);
     if (index >= 0) this.attachments.splice(index, 1);
     child.removeFromParent();
+  }
+
+  /** Talk shapes come from this model's 'talk' clip, else the attached head's. */
+  private lipSyncHost(): LipSyncModelHost {
+    const map = this.animationMap.has('talk') || !this.head ? this.animationMap : this.head.animationMap;
+    if (this.lipHost?.animationMap !== map) this.lipHost = { nodes: this.nodes, animationMap: map };
+    return this.lipHost;
   }
 
   /** Turn the head toward a look target (yaw / pitch relative to the body); null stops. */

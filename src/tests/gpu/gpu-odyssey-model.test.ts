@@ -11,6 +11,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { DanglyMode, type Mesh } from "@gpu";
 import { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { LIPObject } from "@core/resource/LIPObject";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -184,6 +185,27 @@ describe("GpuOdysseyModel", () => {
     body.stopOverlay();
     expect(head.getOverlayName()).toBeUndefined();
     expect(body.playOverlay("missing", false)).toBe(false);
+  });
+
+  it("poses talk nodes from the creature's lip clip using the head's talk shapes", async () => {
+    const body = await GpuOdysseyModel.create(bodyModel(), textures);
+    const head = await GpuOdysseyModel.create(lookHeadModel(), textures);
+    body.attachHead(head);
+    const shut = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.4);
+    head.animationMap.set("talk", {
+      name: "talk", _position: new Vector3(), _quaternion: new Quaternion(),
+      nodes: [{ name: "face", controllers: new Map([[OdysseyModelControllerType.Orientation, {
+        type: OdysseyModelControllerType.Orientation,
+        data: [{ x: 0, y: 0, z: 0, w: 1 }, { x: shut.x, y: shut.y, z: shut.z, w: shut.w }],
+      }]]) }],
+    } as unknown as OdysseyModelAnimation);
+    const lip = new LIPObject(null as unknown as Uint8Array);
+    lip.keyframes = [{ uuid: "a", time: 0, shape: 1 }, { uuid: "b", time: 1, shape: 1 }];
+    lip.elapsed = 0.5;
+    body.lip = lip;
+    body.update(0.016);
+    expect(body.nodes.get("face")!.quaternion.angleTo(shut)).toBeLessThan(1e-5);
+    expect(lip.elapsed).toBe(0.5);
   });
 
   it("hangs equipment on hooks and updates it with the body", async () => {
