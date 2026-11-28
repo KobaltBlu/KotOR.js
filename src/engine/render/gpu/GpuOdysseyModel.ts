@@ -27,6 +27,7 @@ import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildDynamicMesh, buildForceShieldMesh, buildSkinMesh, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 import { createGpuEmitter, supportsGpuEmitter, type GpuEmitterHandle, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
+import { buildAabbMesh, type AabbNodeFaces } from "@engine/render/gpu/GpuAabbMesh";
 import type { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 
@@ -177,7 +178,11 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
 }
 
 /** Texture variation and lighting rules for the model's meshes; the particle system its emitters join. */
-export type GpuOdysseyModelOptions = OdysseyMaterialOptions & { particles?: GpuParticleSystem };
+export type GpuOdysseyModelOptions = OdysseyMaterialOptions & {
+  particles?: GpuParticleSystem;
+  /** Draw walkmesh (AABB) nodes in their surface colours (editor views). */
+  aabbMeshes?: boolean;
+};
 
 interface DanglyBinding {
   mesh: Mesh;
@@ -588,6 +593,14 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
         node.add(mesh);
         node.mesh = mesh;
         node.animatedMaterial = new GpuAnimatedMaterial(mesh);
+      }
+    }
+    if ((type & OdysseyModelNodeType.AABB) && options.aabbMeshes) {
+      const mesh = buildAabbMesh(source as unknown as AabbNodeFaces);
+      if (mesh) {
+        mesh.userData.odysseyModelNode = source;
+        node.add(mesh);
+        node.mesh = mesh;
       }
     }
     const emitter = (type & OdysseyModelNodeType.Emitter) && options.particles && supportsGpuEmitter(source as OdysseyModelNodeEmitter)

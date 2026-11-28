@@ -100,6 +100,7 @@ export class GpuForgeView {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.view = new GpuGui3DView(gpu, this.textures);
     this.view.models.shadowOptions = true;
+    this.view.models.mirrorVisibility = true;
     this.lines = new GpuDebugLines(this.view.scene);
     this.walkmeshes = new GpuWalkmeshes(this.view.scene);
     this.markers = new GpuMarkers(this.view.scene, (geometry) => this.view.renderer.geometries.delete(geometry));

@@ -1090,35 +1090,28 @@ export class TabModelViewerState extends TabState {
       }
       if (obj instanceof KotOR.OdysseyObject3D && obj.odysseyModelNode) {
         const nt = obj.odysseyModelNode.nodeType;
+        if ((nt & OdysseyModelNodeType.Emitter) === OdysseyModelNodeType.Emitter) {
+          obj.visible = layers.emitters;
+          return;
+        }
         if ((nt & OdysseyModelNodeType.AABB) === OdysseyModelNodeType.AABB) {
           obj.visible = layers.walkmeshes;
         }
-      }
-      if (obj instanceof THREE.Mesh || obj instanceof THREE.SkinnedMesh) {
-        const odysseyNode = obj.userData?.odysseyModelNode as KotOR.OdysseyModelNode | undefined;
-        if (!odysseyNode) return;
-        const nt = odysseyNode.nodeType;
-        if ((nt & OdysseyModelNodeType.AABB) === OdysseyModelNodeType.AABB) {
-          obj.visible = layers.walkmeshes;
-          return;
-        }
-        if ((nt & OdysseyModelNodeType.Saber) === OdysseyModelNodeType.Saber) {
-          obj.visible = layers.saber;
-          return;
-        }
-        if ((nt & OdysseyModelNodeType.Skin) === OdysseyModelNodeType.Skin) {
-          obj.visible = layers.skin;
-          return;
-        }
-        if ((nt & OdysseyModelNodeType.Dangly) === OdysseyModelNodeType.Dangly) {
-          obj.visible = layers.dangly;
-          return;
-        }
-        if ((nt & OdysseyModelNodeType.Mesh) === OdysseyModelNodeType.Mesh) {
-          obj.visible = layers.trimesh;
-        }
+        // The node's own mesh (drawn by the WebGPU view, which follows this flag).
+        const meshVisible = TabModelViewerState.meshLayerVisible(nt, layers);
+        if (meshVisible !== undefined) obj.userData.meshVisible = meshVisible;
       }
     });
+  }
+
+  /** Whether a node's mesh shows under the layers, by its most specific mesh type; undefined for meshless nodes. */
+  static meshLayerVisible(nodeType: number, layers: ModelViewerLayerVisibility): boolean | undefined {
+    if ((nodeType & OdysseyModelNodeType.AABB) === OdysseyModelNodeType.AABB) return layers.walkmeshes;
+    if ((nodeType & OdysseyModelNodeType.Saber) === OdysseyModelNodeType.Saber) return layers.saber;
+    if ((nodeType & OdysseyModelNodeType.Skin) === OdysseyModelNodeType.Skin) return layers.skin;
+    if ((nodeType & OdysseyModelNodeType.Dangly) === OdysseyModelNodeType.Dangly) return layers.dangly;
+    if ((nodeType & OdysseyModelNodeType.Mesh) === OdysseyModelNodeType.Mesh) return layers.trimesh;
+    return undefined;
   }
 
   refreshModelViewerLayers(): void {

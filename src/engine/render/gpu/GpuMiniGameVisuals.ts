@@ -13,7 +13,30 @@ export interface MiniGameSceneNode extends Omit<EffectModelSource, 'parent'> {
   /** A head grafted under the model's headhook. */
   attachedHead?: { sourceModel?: OdysseyModel } | null;
   /** The model's loader options (Forge: whether it casts and receives shadows). */
-  options?: { castShadow?: boolean; receiveShadow?: boolean } | null;
+  options?: { castShadow?: boolean; receiveShadow?: boolean; attachMdlAabbMesh?: boolean } | null;
+  /** The model's nodes by name (Forge mirrors their visibility). */
+  nodes?: ReadonlyMap<string, VisibilitySourceNode>;
+}
+
+/** A source model node: hidden itself, or only its own mesh hidden (editor layers set `userData.meshVisible`). */
+export interface VisibilitySourceNode {
+  visible?: boolean;
+  userData?: { meshVisible?: boolean };
+}
+
+/**
+ * Copy the source model's node visibility onto the GPU model by node name:
+ * a hidden node hides its subtree (walkmeshes, emitters, lights), a hidden
+ * node mesh hides only that node's mesh (trimesh, skin, dangly, saber).
+ */
+export function mirrorNodeVisibility(nodes: ReadonlyMap<string, VisibilitySourceNode> | undefined, model: GpuOdysseyModel): void {
+  if (!nodes) return;
+  for (const [name, node] of model.nodes) {
+    const from = nodes.get(name);
+    if (!from) continue;
+    node.visible = from.visible !== false;
+    if (node.mesh) node.mesh.visible = from.userData?.meshVisible !== false;
+  }
 }
 
 /** One minigame model to show, and whether it is the player's camera HUD. */
@@ -81,8 +104,10 @@ export class GpuMiniGameVisuals {
   private readonly entries = new Map<MiniGameSceneNode, Entry>();
   private readonly building = new Set<Promise<void>>();
   private readonly visuals: MiniGameVisual[] = [];
-  /** Build models casting and receiving shadows as their loader options say (Forge). */
+  /** Build models as their loader options say (Forge): shadows cast and received, walkmesh nodes drawn. */
   shadowOptions = false;
+  /** Follow the source models' node and mesh visibility (Forge's layer toggles). */
+  mirrorVisibility = false;
 
   constructor(private readonly textures: GpuTextureCache, private readonly particles: GpuParticleSystem, private readonly scene: Node) {}
 
@@ -116,6 +141,11 @@ export class GpuMiniGameVisuals {
       model.matrixAutoUpdate = false;
       model.matrixWorldNeedsUpdate = true;
       followClip(visual.source, model);
+      if (this.mirrorVisibility) {
+        mirrorNodeVisibility(visual.source.nodes, model);
+        const head = visual.source.attachedHead as { nodes?: ReadonlyMap<string, VisibilitySourceNode> } | null | undefined;
+        if (model.head) mirrorNodeVisibility(head?.nodes, model.head);
+      }
       model.update(delta);
     }
     for (const [source, entry] of this.entries) {
@@ -157,8 +187,13 @@ export class GpuMiniGameVisuals {
 
   private async build(source: MiniGameSceneNode, entry: Entry): Promise<void> {
     const headSource = source.attachedHead?.sourceModel;
-    const shadows = this.shadowOptions ? source.options : null;
-    const options = { particles: this.particles, castShadow: !!shadows?.castShadow, receiveShadow: !!shadows?.receiveShadow };
+    const editor = this.shadowOptions ? source.options : null;
+    const options = {
+      particles: this.particles,
+      castShadow: !!editor?.castShadow,
+      receiveShadow: !!editor?.receiveShadow,
+      aabbMeshes: !!editor?.attachMdlAabbMesh,
+    };
     const [model, head] = await Promise.all([
       GpuOdysseyModel.create(source.sourceModel!, this.textures, options),
       headSource ? GpuOdysseyModel.create(headSource, this.textures, options) : undefined,
