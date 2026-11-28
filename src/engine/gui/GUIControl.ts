@@ -62,7 +62,9 @@ import {
   GUI_HOVER_MODE_OVERLAY,
   GUI_HOVER_MODE_SWAP,
   odysseyBorderDim,
+  createGuiMesh,
 } from "@engine/gui/guiChrome";
+import { GuiMaterial, isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
 
 const itemSize = 2
 const box = { min: [0, 0], max: [0, 0] }
@@ -378,7 +380,7 @@ export class GUIControl {
       pulsing: 0,
       geometry: {} as THREE.BufferGeometry,
       mesh: {} as THREE.Mesh,
-      material: {} as THREE.ShaderMaterial,
+      material: {} as GuiMaterial,
       texture: {} as OdysseyTexture,
     };
 
@@ -397,24 +399,10 @@ export class GUIControl {
     // itemSize-2 positions: install before any setText/buildGeometry (Three r186 getZ NaN).
     this.installTextGeometryBoundsOverrides();
 
-    this.text.material = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.merge([
-        GameState.ShaderManager.Shaders.get('odyssey-gui').getUniforms()
-      ]),
-      vertexShader: GameState.ShaderManager.Shaders.get('odyssey-gui').getVertex(),
-      fragmentShader: GameState.ShaderManager.Shaders.get('odyssey-gui').getFragment(),
-      side: THREE.FrontSide,
-      transparent: true,
-      fog: false,
-      visible: true,
-      defines: {
-        GUI_SORT: ''
-      }
-    });
-    //this.text.material.defines.USE_MAP = '';
+    this.text.material = new GuiMaterial();
+    this.text.material.name = 'GUIText';
     this.text.material.uniforms.diffuse.value = this.text.color;
-    //new THREE.MeshBasicMaterial({color: this.text.color, side: THREE.DoubleSide, transparent: true});
-    this.text.mesh = new THREE.Mesh( this.text.geometry, this.text.material );
+    this.text.mesh = createGuiMesh( this.text.geometry, this.text.material );
     this.text.mesh.frustumCulled = false;
     this.text.mesh.visible = false;
     this.text.mesh.userData.guiText = this.text;
@@ -1346,7 +1334,7 @@ export class GUIControl {
     // opaque=true: NormalBlending solid RTT; false: keep default blending
     // for alpha PNGs. Both remain transparent=true for the GUI pass.
     if(opaque){
-      this.chrome.material.blending = THREE.NormalBlending;
+      this.chrome.material.blending = 1;
     }
     this.chrome.material.needsUpdate = true;
   }
@@ -1437,8 +1425,8 @@ export class GUIControl {
     });
   }
 
-  setMaterialTexture(material: THREE.ShaderMaterial, texture: THREE.Texture|null){
-    if(!(material instanceof THREE.ShaderMaterial))
+  setMaterialTexture(material: IUniformMaterial, texture: THREE.Texture|null){
+    if(!isUniformMaterial(material))
       return false;
 
     if(texture == undefined)
@@ -2550,12 +2538,6 @@ export class GUIControl {
     let length = Math.sqrt(width * width + height * height)
     output.center.set(minX + width / 2, minY + height / 2, 0)
     output.radius = length / 2
-  }
-
-  setDepthMode(mode: THREE.DepthModes) {
-    if(this.chrome?.material){
-      this.chrome.material.depthFunc = mode;
-    }
   }
 
 }

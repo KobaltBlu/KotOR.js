@@ -48,7 +48,7 @@ describe("gui chrome region attribute", () => {
 });
 
 describe("gui chrome hover mode constants", () => {
-  it("matches ShaderAuroraGUI hoverMode swap/overlay values", () => {
+  it("matches the GUI hoverMode swap/overlay values", () => {
     // Keep in sync with guiChrome.ts exports (avoid importing BufferGeometryUtils ESM here).
     const GUI_HOVER_MODE_SWAP = 0;
     const GUI_HOVER_MODE_OVERLAY = 1;
@@ -124,18 +124,17 @@ describe("chromeFrameDimension", () => {
   });
 });
 
-describe("ShaderAuroraGUI chrome uniforms", () => {
+describe("GuiMaterial chrome uniforms", () => {
   it("exposes chrome map and hover uniforms by default", async () => {
-    const { ShaderAuroraGUI } = await import("@engine/render/shaders/ShaderAuroraGUI");
-    const shader = new ShaderAuroraGUI();
-    const uniforms = shader.getUniforms() as any;
+    const { GuiMaterial } = await import("@engine/gui/GuiMaterial");
+    const material = new GuiMaterial();
+    const uniforms = material.uniforms;
     expect(uniforms.edgeMap).toBeDefined();
     expect(uniforms.highlightFillMap).toBeDefined();
     expect(uniforms.hovered).toBeDefined();
     expect(uniforms.hoverMode).toBeDefined();
     expect(uniforms.hasEdgeMap).toBeDefined();
     expect(uniforms.enableFrame).toBeDefined();
-    expect(shader.getFragment()).toContain('GUI_CHROME');
-    expect(shader.getVertex()).toContain('vRegion');
+    expect(material.defines.GUI_SORT).toBe('');
   });
 });

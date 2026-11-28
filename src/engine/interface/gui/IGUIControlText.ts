@@ -1,4 +1,5 @@
 import type { GuiTextLayout } from "@engine/gui/GuiDrawState";
+import type { GuiMaterial } from "@engine/gui/GuiMaterial";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 
 /**
@@ -22,7 +23,7 @@ export interface IGUIControlText {
   layout?: GuiTextLayout,
 
   geometry: THREE.BufferGeometry,
-  material: THREE.ShaderMaterial,
+  material: GuiMaterial,
   mesh: THREE.Mesh,
   texture: OdysseyTexture,
 }

@@ -1,4 +1,5 @@
 import { GameEngineType } from "@core/enums/engine";
+import type { IUniformMaterial } from "@engine/gui/GuiMaterial";
 import { GameState } from "@engine/runtime/GameState";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import type { GUIButton } from "@engine/gui/GUIButton";
@@ -381,7 +382,7 @@ export function showProtoIconAtTextureSize(
 export function enqueueProtoTexture(
   ctrl: TextureGateControl,
   name: string,
-  material: THREE.Material,
+  material: THREE.Material | IUniformMaterial,
   onLoaded?: (texture: OdysseyTexture) => void,
   uniformName?: string,
 ): void {

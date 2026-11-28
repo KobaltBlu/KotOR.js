@@ -5,7 +5,8 @@ import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { IGUIControlText } from "@engine/interface/gui/IGUIControlText";
-import { ShaderManager } from "@engine/managers/ShaderManager";
+import { GuiMaterial } from "@engine/gui/GuiMaterial";
+import { createGuiMesh } from "@engine/gui/guiChrome";
 // import { createQuadElements as createIndicies } from "@engine/render/QuadIndices";
 import { TLKManager } from "@core/managers/TLKManager";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
@@ -80,7 +81,7 @@ export class TextSprite3D {
       pulsing: 0,
       geometry: {} as THREE.BufferGeometry,
       mesh: {} as THREE.Mesh,
-      material: {} as THREE.ShaderMaterial,
+      material: {} as GuiMaterial,
       texture: {} as OdysseyTexture,
     };
 
@@ -96,24 +97,11 @@ export class TextSprite3D {
     this.text.geometry.attributes.position.needsUpdate = true;
     this.text.geometry.attributes.uv.needsUpdate = true;
 
-    this.text.material = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.merge([
-        ShaderManager.Shaders.get('odyssey-gui')?.getUniforms()
-      ]),
-      vertexShader: ShaderManager.Shaders.get('odyssey-gui')?.getVertex(),
-      fragmentShader: ShaderManager.Shaders.get('odyssey-gui')?.getFragment(),
-      side: THREE.DoubleSide,
-      transparent: true,
-      fog: false,
-      visible: true
-    });
-    
-    this.text.material.defines.BILLBOARD = '';
-    // this.text.material.defines.USE_SIZEATTENUATION = '';
+    this.text.material = new GuiMaterial();
+    this.text.material.name = 'TextSprite3D';
+    this.text.material.defines = { BILLBOARD: '' };
     this.text.material.uniforms.diffuse.value = this.text.color;
-    this.text.material.depthTest = false;
-    this.text.material.transparent = true;
-    this.text.mesh = new THREE.Mesh( this.text.geometry, this.text.material );
+    this.text.mesh = createGuiMesh( this.text.geometry, this.text.material );
     this.text.mesh.frustumCulled = false;
 
     this.text.mesh.scale.setScalar(this.scale);

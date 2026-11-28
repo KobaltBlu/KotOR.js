@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { asExtentInt, clampFrameDim, truncDiv } from "@engine/gui/GUICoord";
 
-/** Chrome mesh region ids — must match ShaderAuroraGUI GUI_CHROME sampling. */
+/** Chrome mesh region ids — the GUI renderer picks edge, corner or fill maps by these. */
 export const GUI_CHROME_REGION_EDGE = 0;
 export const GUI_CHROME_REGION_CORNER = 1;
 export const GUI_CHROME_REGION_FILL = 2;

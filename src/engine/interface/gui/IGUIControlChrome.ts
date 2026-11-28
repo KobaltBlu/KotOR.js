@@ -1,5 +1,6 @@
 import type { ChromeWorldQuad } from "@engine/gui/chromeGeometry";
 import type { GuiChromeState } from "@engine/gui/GuiDrawState";
+import type { GuiMaterial } from "@engine/gui/GuiMaterial";
 /**
  * IGUIControlChrome interface.
  *
@@ -28,6 +29,6 @@ export interface IGUIControlChrome {
   /** Per-corner uv override for a single piece (TL, TR, BL, BR u/v pairs). */
   uvs?: ArrayLike<number>;
   geometry: THREE.BufferGeometry;
-  material: THREE.ShaderMaterial;
+  material: GuiMaterial;
   mesh: THREE.Mesh;
 }

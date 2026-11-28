@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Color } from "@math";
 import type { GuiChromeState } from "@engine/gui/GuiDrawState";
 import type { GUIChromeMapSlot, IGUIControlChrome } from "@engine/interface/gui/IGUIControlChrome";
-import { GameState } from "@engine/runtime/GameState";
+import { GuiMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
 import { TextureLoader } from "@engine/loaders";
 import { asGuiSize, asExtentInt, writeOrthoAlignedPlanePositions } from "@engine/gui/GUICoord";
 export {
@@ -92,29 +92,21 @@ const HAS_UNIFORM: Record<GUIChromeMapSlot, string> = {
   highlightFillMap: 'hasHighlightFillMap',
 };
 
-/** Create the shared odyssey-gui chrome ShaderMaterial. */
+/** A GUI mesh node: geometry for layout and hit tests, the GUI material the renderer reads. */
+export function createGuiMesh(geometry: THREE.BufferGeometry, material: GuiMaterial): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometry);
+  (mesh as unknown as { material: GuiMaterial }).material = material;
+  return mesh;
+}
+
+/** Create a chrome material: border and highlight tints, everything else at its default. */
 export function createGuiChromeMaterial(
   borderColor: Color,
   highlightColor: Color,
-): THREE.ShaderMaterial {
-  const shader = GameState.ShaderManager.Shaders.get('odyssey-gui');
-  const material = new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([shader.getUniforms()]),
-    vertexShader: shader.getVertex(),
-    fragmentShader: shader.getFragment(),
-    side: THREE.FrontSide,
-    fog: false,
-    visible: true,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    defines: {
-      GUI_SORT: '',
-      GUI_CHROME: '',
-      // Three.js UV chunks only declare/pass vUv when USE_UV is set.
-      USE_UV: '',
-    },
-  });
+): GuiMaterial {
+  const material = new GuiMaterial();
+  material.name = 'GUIChrome';
+  material.defines.GUI_CHROME = '';
   material.uniforms.diffuse.value = borderColor.clone();
   material.uniforms.highlightDiffuse.value = highlightColor.clone();
   material.uniforms.fillDiffuse.value = new Color(1, 1, 1);
@@ -135,7 +127,7 @@ export function createGuiChrome(): IGUIControlChrome {
     new Color(1, 1, 1),
     new Color(1, 1, 0),
   );
-  const mesh = new THREE.Mesh(geometry, material);
+  const mesh = createGuiMesh(geometry, material);
   mesh.name = 'GUIChrome';
   mesh.frustumCulled = false;
   const chrome: IGUIControlChrome = { geometry, material, mesh, state: material.uniforms as unknown as GuiChromeState };
@@ -170,7 +162,7 @@ export function layoutOrthoPlanePositions(
 }
 
 export function bindChromeTexture(
-  material: THREE.ShaderMaterial,
+  material: IUniformMaterial,
   slot: GUIChromeMapSlot,
   texture: THREE.Texture | null,
 ): void {
@@ -187,6 +179,6 @@ export function bindChromeTexture(
   material.needsUpdate = true;
 }
 
-export function clearChromeTexture(material: THREE.ShaderMaterial, slot: GUIChromeMapSlot): void {
+export function clearChromeTexture(material: IUniformMaterial, slot: GUIChromeMapSlot): void {
   bindChromeTexture(material, slot, null);
 }

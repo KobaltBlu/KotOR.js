@@ -1,7 +1,6 @@
 import * as THREE from "three";
 
 import { Shader } from "@engine/render/shaders/Shader";
-import { ShaderAuroraGUI } from "@engine/render/shaders/ShaderAuroraGUI";
 import { ShaderFogOfWar } from "@engine/render/shaders/ShaderFogOfWar";
 
 
@@ -33,5 +32,4 @@ export class ShaderManager {
 
 }
 
-ShaderManager.AddShader(new ShaderAuroraGUI());
 ShaderManager.AddShader(new ShaderFogOfWar());

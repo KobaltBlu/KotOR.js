@@ -10,6 +10,12 @@ import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { syncOdysseyMapTransforms, enableOdysseyLightmapDefines } from "@engine/render/shaders/chunks/OdysseyLighting";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { GameEngineType } from "@core/enums/engine";
+import { isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
+
+/** A three material, or a uniform-based one (the GUI's): either can take a texture. */
+function isTextureMaterial(material: unknown): material is THREE.Material | IUniformMaterial {
+  return material instanceof THREE.Material || isUniformMaterial(material);
+}
 
 type onProgressCallback = (ref: ITextureLoaderQueuedRef, index: number, total: number) => void;
 
@@ -158,7 +164,7 @@ export class TextureLoader {
     }
   }
 
-  static enQueue(name: string|string[], material: THREE.Material, type = TextureType.TEXTURE, onLoad?: Function, fallback?: string, uniformName?: string){
+  static enQueue(name: string|string[], material: THREE.Material | IUniformMaterial, type = TextureType.TEXTURE, onLoad?: Function, fallback?: string, uniformName?: string){
     if(typeof name == 'string' && name.length){
       name = name.toLowerCase();
       const obj = { name: name, material: material, type: type, fallback: fallback, onLoad: onLoad, uniformName: uniformName } as ITextureLoaderQueuedRef;
@@ -195,11 +201,11 @@ export class TextureLoader {
     }
   }
 
-  /** Assign a texture to either `map` or a named chrome uniform on a ShaderMaterial. */
-  static assignMaterialTexture(material: THREE.Material, texture: THREE.Texture | null, uniformName?: string){
-    if(!(material instanceof THREE.Material)) return;
+  /** Assign a texture to either `map` or a named uniform (chrome slots) on a material. */
+  static assignMaterialTexture(material: THREE.Material | IUniformMaterial, texture: THREE.Texture | null, uniformName?: string){
+    if(!isTextureMaterial(material)) return;
     const slot = uniformName && uniformName.length ? uniformName : 'map';
-    if(material instanceof THREE.RawShaderMaterial || material instanceof THREE.ShaderMaterial){
+    if(isUniformMaterial(material)){
       if(material.uniforms?.[slot]){
         material.uniforms[slot].value = texture;
       }
@@ -262,7 +268,7 @@ export class TextureLoader {
     switch(tex.type){
       case TextureType.TEXTURE:
         let texture: OdysseyTexture = await TextureLoader.Load(tex.name, TextureLoader.CACHE);
-        if(!!texture && tex.material instanceof THREE.Material){
+        if(!!texture && isTextureMaterial(tex.material)){
 
           TextureLoader.assignMaterialTexture(tex.material, texture, tex.uniformName);
 
@@ -293,7 +299,7 @@ export class TextureLoader {
               }
 
               if( (texture.header.alphaTest && texture.header.format != PixelFormat.DXT5) || texture.txi.blending == TXIBlending.PUNCHTHROUGH){
-                if(tex.material instanceof THREE.RawShaderMaterial || tex.material instanceof THREE.ShaderMaterial){
+                if(isUniformMaterial(tex.material)){
                   tex.material.alphaTest = texture.header.alphaTest;
                   if(tex.material.uniforms?.alphaTest){
                     tex.material.uniforms.alphaTest.value = texture.header.alphaTest;
@@ -318,7 +324,7 @@ export class TextureLoader {
             tex.onLoad(texture, tex)
         }else if(!texture && !!tex.fallback){
           let fallback: OdysseyTexture = await TextureLoader.Load(tex.fallback, TextureLoader.CACHE);
-          if(!!fallback && tex.material instanceof THREE.Material){
+          if(!!fallback && isTextureMaterial(tex.material)){
 
             TextureLoader.assignMaterialTexture(tex.material, fallback, tex.uniformName);
 

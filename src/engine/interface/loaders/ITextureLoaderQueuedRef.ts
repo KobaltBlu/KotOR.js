@@ -1,5 +1,6 @@
 import type * as THREE from "three";
 import type { TextureType } from "@core/enums/loaders/TextureType";
+import type { IUniformMaterial } from "@engine/gui/GuiMaterial";
 
 /**
  * ITextureLoaderQueuedRef interface.
@@ -14,7 +15,7 @@ import type { TextureType } from "@core/enums/loaders/TextureType";
 export interface ITextureLoaderQueuedRef {
   name: string,
   type: TextureType,
-  material?: THREE.ShaderMaterial,
+  material?: THREE.Material | IUniformMaterial,
   /** When set, assign the loaded texture to this ShaderMaterial uniform instead of `map`. */
   uniformName?: string,
   partGroup?: any,
