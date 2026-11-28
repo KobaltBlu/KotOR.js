@@ -11,11 +11,13 @@
 // USE_NORMALMAP (tangent-space normal map) / USE_BUMPMAP (height map)
 // perturb the normal used for lighting, reflection and shadows, with a
 // tangent frame from screen-space derivatives.
+// USE_WATER mixes the envmap in instead of adding it and premultiplies the
+// result by the water alpha (drawn additively).
 //
 // Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
 // diffuse texture's alpha; params1 rgb self-illumination colour, w envmap
 // alpha; params2 xy animated UV offset, z jitter, w jitter phase; params3 x
-// bump scale.
+// bump scale, y water alpha.
 //
 // Bind group 2 holds the material's textures; the renderer passes each
 // slot's binding as <SLOT>_BINDING (texture) and <SLOT>_BINDING + 1
@@ -205,8 +207,16 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #endif
 #endif
 #ifdef USE_ENVMAP
+#ifdef USE_WATER
+  rgb = mix(rgb, env, 1.0 - textureAlpha);
+#else
   rgb = rgb + env * (1.0 - textureAlpha);
   color.a = color.a * material.params1.w;
+#endif
+#endif
+#ifdef USE_WATER
+  color.a = material.params3.y * material.color.a;
+  rgb = rgb * color.a;
 #endif
 #ifdef USE_SHADOWS
   var flatLightmapped = false;

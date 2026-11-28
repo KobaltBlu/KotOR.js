@@ -206,6 +206,13 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     material.defines.USE_ANIMATED_UV = true;
     textures.animateUV(material, node.fUVDirectionX || 0, node.fUVDirectionY || 0, node.fUVJitter || 0, node.fUVJitterSpeed || 0);
   }
+  if (node.beaming) {
+    // Beaming projections add light and fade with the area's beaming alpha.
+    material.blending = 'additive';
+    material.transparent = true;
+    material.depthWrite = false;
+    textures.addBeaming(material);
+  }
   if (node.transparencyHint) material.transparent = true;
   if (material.transparent) material.depthWrite = false;
   // Hidden until its textures arrive, so a mesh never flashes untextured.
@@ -235,18 +242,54 @@ const ENVMAP_SAMPLER: GPUSamplerDescriptor = {
  * Bind the TXI's bump texture: a TPC is a tangent-space normal map, a TGA a
  * height map scaled by bumpmapscaling.
  */
-export async function applyBumpMap(material: Material, txi: GpuTextureEntry['txi'], textures: GpuTextureCache): Promise<void> {
+export async function applyBumpMap(material: Material, txi: GpuTextureEntry['txi'], textures: GpuTextureCache): Promise<GpuTextureEntry | null> {
   const name = typeof txi.bumpMapTexture === 'string' ? txi.bumpMapTexture.trim().toLowerCase() : '';
-  if (!isTextureName(name)) return;
+  if (!isTextureName(name)) return null;
   const bump = await textures.load(name);
-  if (!bump || bump.uploaded.dimension === 'cube') return;
+  if (!bump || bump.uploaded.dimension === 'cube') return null;
   material.setTexture('bumpMap', { texture: bump.uploaded.texture, dimension: '2d' });
+  textures.animate(material, bump, 'bumpMap');
   if (bump.kind === 'tga') {
     material.defines.USE_BUMPMAP = true;
-    material.params[11] = typeof txi.bumpMapScaling === 'number' ? txi.bumpMapScaling : 1;
+    material.params[11] = bumpScaling(bump);
   } else {
     material.defines.USE_NORMALMAP = true;
   }
+  return bump;
+}
+
+function bumpScaling(bump: GpuTextureEntry): number {
+  return typeof bump.txi.bumpMapScaling === 'number' ? bump.txi.bumpMapScaling : 1;
+}
+
+const WATER_BUMP_SAMPLER: GPUSamplerDescriptor = {
+  magFilter: 'linear',
+  minFilter: 'linear',
+  addressModeU: 'repeat',
+  addressModeV: 'repeat',
+  lodMaxClamp: 0,
+};
+
+/**
+ * Water (TXI wateralpha with a bump texture): height bumps only, at a tenth
+ * of their scaling and without mips; the envmap is mixed in rather than
+ * added; output is premultiplied by wateralpha and added to the scene.
+ */
+export function applyWater(material: Material, bump: GpuTextureEntry, waterAlpha: number): void {
+  material.defines.USE_WATER = true;
+  delete material.defines.USE_NORMALMAP;
+  if (bump.kind === 'tga') {
+    material.defines.USE_BUMPMAP = true;
+    material.params[11] = bumpScaling(bump) * 0.1;
+    const current = material.textures.get('bumpMap');
+    if (current) material.setTexture('bumpMap', { ...current, sampler: WATER_BUMP_SAMPLER });
+  } else {
+    delete material.defines.USE_BUMPMAP;
+  }
+  material.params[12] = waterAlpha;
+  material.blending = 'additive';
+  material.transparent = true;
+  material.depthWrite = false;
 }
 
 /** True when an MDL texture name refers to a real texture. */
@@ -277,7 +320,8 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
     if (a.transparent) { material.transparent = true; material.depthWrite = false; }
     if (a.additive) { material.blending = 'additive'; material.depthWrite = false; }
     if (a.decal) material.side = 'double';
-    await applyBumpMap(material, diffuse.txi, textures);
+    const bump = await applyBumpMap(material, diffuse.txi, textures);
+    if (bump && typeof diffuse.txi.waterAlpha === 'number') applyWater(material, bump, diffuse.txi.waterAlpha);
     const envName = resolveEnvMapName(diffuse.txi.envMapTexture, textures.defaultEnvMap);
     const env = envName ? await textures.load(envName) : null;
     if (env && env.uploaded.dimension === 'cube') {

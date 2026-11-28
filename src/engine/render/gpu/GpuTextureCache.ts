@@ -57,7 +57,10 @@ export class GpuTextureCache {
   private readonly lightmaps = new Map<string, Promise<GpuLightmapEntry | null>>();
   private readonly pools = new Map<string, TextureLayerPool>();
   /** Cycle textures playing on materials (one clock per texture, as the game keeps). */
-  private readonly animations = new Map<GpuTextureEntry, { index: number; accumulator: number; materials: Set<Material> }>();
+  private readonly animations = new Map<GpuTextureEntry, { index: number; accumulator: number; materials: Map<Material, string> }>();
+  /** MDL beaming meshes: their opacity follows the area's beaming projection alpha. */
+  private readonly beaming = new Set<Material>();
+  private beamingAlpha = 1;
   /** MDL animated UVs: offsets advance by the node's direction once per rendered frame. */
   private readonly uvAnimations = new Map<Material, { dx: number; dy: number; jitter: number; speed: number; x: number; y: number; phase: number }>();
   /** The area's DefaultEnvMap, which TXI envmaps named "DEFAULT" resolve to. */
@@ -96,12 +99,28 @@ export class GpuTextureCache {
     return entry;
   }
 
-  /** Play a cycle texture on a material's 'map' slot. */
-  animate(material: Material, entry: GpuTextureEntry): void {
+  /** Play a cycle texture on one of a material's slots ('map' by default, 'bumpMap' for water). */
+  animate(material: Material, entry: GpuTextureEntry, slot = 'map'): void {
     if (entry.frames.length < 2) return;
     let animation = this.animations.get(entry);
-    if (!animation) this.animations.set(entry, animation = { index: 0, accumulator: 0, materials: new Set() });
-    animation.materials.add(material);
+    if (!animation) this.animations.set(entry, animation = { index: 0, accumulator: 0, materials: new Map() });
+    animation.materials.set(material, slot);
+  }
+
+  /** Make a material a beaming projection: additive, its opacity the area's beaming alpha. */
+  addBeaming(material: Material): void {
+    this.beaming.add(material);
+    material.opacity = this.beamingAlpha;
+  }
+
+  /** The area's beaming projection alpha (0 hides beaming meshes). */
+  setBeamingAlpha(alpha: number): void {
+    if (alpha === this.beamingAlpha) return;
+    this.beamingAlpha = alpha;
+    for (const material of this.beaming) {
+      material.opacity = alpha;
+      material.markDataChanged();
+    }
   }
 
   /**
@@ -118,6 +137,7 @@ export class GpuTextureCache {
   /** Stop every UV animation (area change: every model is rebuilt). */
   clearUVAnimations(): void {
     this.uvAnimations.clear();
+    this.beaming.clear();
   }
 
   /** Stop scrolling a material's UVs (it is no longer drawn). */
@@ -147,7 +167,10 @@ export class GpuTextureCache {
       animation.accumulator = 0;
       animation.index = (animation.index + 1) % entry.frames.length;
       const frame = entry.frames[animation.index];
-      for (const material of animation.materials) material.setTexture('map', { texture: frame.texture, dimension: '2d' });
+      for (const [material, slot] of animation.materials) {
+        const current = material.textures.get(slot);
+        material.setTexture(slot, { ...current, texture: frame.texture, dimension: '2d' });
+      }
     }
   }
 

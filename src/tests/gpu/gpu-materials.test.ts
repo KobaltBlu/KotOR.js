@@ -9,7 +9,7 @@ import { Quaternion, Vector3 } from "@math";
 import { Material, createShaderComposer, reflectBindings } from "@gpu";
 import { TXI } from "@core/resource/TXI";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
-import { applyBumpMap, applyOdysseyTextures, createOdysseyMaterial, resolveEnvMapName } from "@engine/render/gpu/GpuModelBuilder";
+import { applyBumpMap, applyOdysseyTextures, applyWater, createOdysseyMaterial, resolveEnvMapName } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
@@ -121,17 +121,19 @@ describe("bump and normal maps", () => {
     return txi;
   };
 
-  it("treats a TPC bump texture as a normal map and a TGA as a scaled height map", async () => {
-    const tpc = { load: async (name: string) => entry(name, "2d", new TXI(""), "tpc") } as unknown as GpuTextureCache;
+  it("treats a TPC bump texture as a normal map and a TGA as a height map scaled by its own TXI", async () => {
+    const animate = jest.fn();
+    const tpc = { load: async (name: string) => entry(name, "2d", new TXI(""), "tpc"), animate } as unknown as GpuTextureCache;
     const normal = new Material();
     await applyBumpMap(normal, bumpTxi("Metal_N"), tpc);
     expect(normal.defines.USE_NORMALMAP).toBe(true);
     expect(normal.defines.USE_BUMPMAP).toBeUndefined();
     expect(normal.textures.get("bumpMap")?.dimension).toBe("2d");
+    expect(animate).toHaveBeenCalledWith(normal, expect.anything(), "bumpMap");
 
-    const tga = { load: async (name: string) => entry(name, "2d", new TXI(""), "tga") } as unknown as GpuTextureCache;
+    const tga = { load: async (name: string) => entry(name, "2d", bumpTxi("", 0.3), "tga"), animate } as unknown as GpuTextureCache;
     const height = new Material();
-    await applyBumpMap(height, bumpTxi("Water_B", 0.3), tga);
+    await applyBumpMap(height, bumpTxi("Water_B"), tga);
     expect(height.defines.USE_BUMPMAP).toBe(true);
     expect(height.params[11]).toBeCloseTo(0.3, 6);
   });
@@ -153,5 +155,60 @@ describe("bump and normal maps", () => {
       })).filter((b) => b.group === 2).map((b) => `${b.binding}:${b.name}`).sort();
       expect(bindings).toEqual(["0:bumpTexture", "1:bumpSampler", "2:mapTexture", "3:mapSampler"]);
     }
+  });
+});
+
+describe("water and beaming", () => {
+  const bumpEntry = (kind: "tga" | "tpc", scaling = 2) => {
+    const txi = new TXI("");
+    txi.bumpMapScaling = scaling;
+    return entry("water_b", "2d", txi, kind) as any;
+  };
+
+  it("turns a height-bumped surface into additive, premultiplied water", () => {
+    const material = new Material();
+    material.setTexture("bumpMap", { texture: {} as never, dimension: "2d" });
+    material.defines.USE_BUMPMAP = true;
+    applyWater(material, bumpEntry("tga"), 0.6);
+    expect(material.defines.USE_WATER).toBe(true);
+    expect(material.params[11]).toBeCloseTo(0.2, 6);
+    expect(material.params[12]).toBeCloseTo(0.6, 6);
+    expect(material.blending).toBe("additive");
+    expect(material.depthWrite).toBe(false);
+    expect(material.textures.get("bumpMap")?.sampler?.lodMaxClamp).toBe(0);
+  });
+
+  it("drops a normal-map bump on water", () => {
+    const material = new Material();
+    material.defines.USE_NORMALMAP = true;
+    applyWater(material, bumpEntry("tpc"), 1);
+    expect(material.defines.USE_NORMALMAP).toBeUndefined();
+    expect(material.defines.USE_BUMPMAP).toBeUndefined();
+  });
+
+  it("composes the water path", () => {
+    const source = createShaderComposer().compose(odysseyStaticSource, {
+      USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_ENVMAP: true, USE_BUMPMAP: true, USE_WATER: true, USE_LIGHTING: true,
+      BUMPMAP_BINDING: 0, ENVMAP_BINDING: 2, MAP_BINDING: 4,
+    });
+    expect(source).toContain("rgb = mix(rgb, env, 1.0 - textureAlpha);");
+    expect(source).toContain("color.a = material.params3.y * material.color.a;");
+    expect(source).not.toContain("rgb = rgb + env * (1.0 - textureAlpha);");
+  });
+
+  it("fades beaming meshes with the area's beaming alpha", () => {
+    const cache = new GpuTextureCache(fakeDevice(), true);
+    const node = {
+      name: "beam", nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh, flagRender: true,
+      vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], textureMap1: "", diffuse: { r: 1, g: 1, b: 1 },
+      controllers: new Map(), position: new Vector3(), quaternion: new Quaternion(), children: [], beaming: true,
+    } as any;
+    const material = createOdysseyMaterial(node, cache, []);
+    expect(material.blending).toBe("additive");
+    expect(material.transparent).toBe(true);
+    cache.setBeamingAlpha(0.05);
+    expect(material.opacity).toBeCloseTo(0.05, 6);
+    cache.setBeamingAlpha(0);
+    expect(material.opacity).toBe(0);
   });
 });

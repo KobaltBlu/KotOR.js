@@ -420,6 +420,7 @@ export class GpuAreaView {
     env.fog.color.copy(settings.fog.color);
     env.fog.near = settings.fog.near;
     env.fog.far = settings.fog.far;
+    this.textures.setBeamingAlpha(settings.beamingAlpha);
     const lighting = settings.lighting;
     env.ambientColor.setRGB(
       lighting.ambient.r + lighting.sunAmbient.r,
