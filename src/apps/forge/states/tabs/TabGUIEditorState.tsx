@@ -95,8 +95,7 @@ export class TabGUIEditorState extends TabState {
       if (this.ui3DRenderer.orbitControls) {
         this.ui3DRenderer.orbitControls.enabled = false;
       }
-      // openFile/rebuildMenu often runs before the canvas/WebGLRenderer exists.
-      this.menu?.ensureVoidFogVolume?.(this.ui3DRenderer.renderer);
+      this.menu?.ensureVoidFogVolume?.();
     });
 
     this.openFile();
@@ -685,8 +684,8 @@ export class TabGUIEditorState extends TabState {
     this.menu.voidFill = true;
     this.menu.bVisible = true;
     this.menu.context = this.ui3DRenderer;
-    await this.menu.loadBackground(this.ui3DRenderer.renderer);
-    this.menu.ensureVoidFogVolume(this.ui3DRenderer.renderer);
+    await this.menu.loadBackground();
+    this.menu.ensureVoidFogVolume();
     await this.menu.buildMenu(this.gff);
     // menuGroup includes void/background sprites + the root panel widget
     this.ui3DRenderer.scene.add(this.menu.menuGroup);

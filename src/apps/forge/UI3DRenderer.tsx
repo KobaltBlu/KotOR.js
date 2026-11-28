@@ -2,12 +2,9 @@ import { SceneGraphTreeViewManager } from "@apps/forge/managers/SceneGraphTreeVi
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
 import * as THREE from 'three';
-import { Box3, Color, Frustum, Matrix4, Quaternion, Raycaster, Vector3, Vector4 } from "@math";
+import { Box3, Color, Frustum, Matrix4, Quaternion, Raycaster, Vector3 } from "@math";
 import { EditorOrbitControls, OrbitAction } from '@apps/forge/controls/EditorOrbitControls';
 import { EditorTransformControls } from '@apps/forge/controls/EditorTransformControls';
-import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass';
-import { CopyShader } from 'three/examples/jsm/shaders/CopyShader';
-import { ForceDistortionPass } from "@apps/forge/KotOR";
 import { ForgeModule } from "@apps/forge/module-editor/ForgeModule";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { resolveVertexHandleRoot } from "@apps/forge/module-editor/vertexHandleVisuals";
@@ -157,7 +154,6 @@ export class UI3DRenderer extends EventListenerModel {
 
   guiMode: boolean = false;
   clock: THREE.Timer;
-  renderer?: THREE.WebGLRenderer;
   clearColor: Color = new Color(0x333333);
   scene: THREE.Scene = new THREE.Scene();
   camera: THREE.PerspectiveCamera;
@@ -167,20 +163,10 @@ export class UI3DRenderer extends EventListenerModel {
   light: THREE.AmbientLight;
   lights: THREE.Group = new THREE.Group();
   globalLight: THREE.Light;
-  depthTarget: THREE.WebGLRenderTarget;
-  /** Set by DEPTH_TEXTURE emitters; triggers a depth prepass before render. */
+  /** Set by DEPTH_TEXTURE emitters; the WebGPU view draws soft particles itself. */
   softDepthNeeded: boolean = false;
-  private _depthPrepassHidden: THREE.Object3D[] = [];
-  /**
-   * Set by TILE / Gob.distortion emitters during tick. Triggers force-distortion
-   * post-pass (RenderForceDistortion) after the scene color is drawn.
-   */
+  /** Set by TILE / Gob.distortion emitters; the WebGPU view draws the warp itself. */
   forceDistortionNeeded: boolean = false;
-  forceDistortionTexture: THREE.Texture | null = null;
-  private forceDistortionPass: ForceDistortionPass | null = null;
-  /** Scene color + stencil for force-distortion (Forge has no EffectComposer). */
-  private sceneTarget: THREE.WebGLRenderTarget | null = null;
-  private copyToScreenQuad: FullScreenQuad | null = null;
   raycaster: Raycaster = new Raycaster();
   orbitControls: EditorOrbitControls;
 
@@ -258,7 +244,7 @@ export class UI3DRenderer extends EventListenerModel {
   transformControls: EditorTransformControls;
 
   // Camera preview
-  /** The WebGPU drawing of this viewport (`?renderer=webgpu`). */
+  /** The WebGPU drawing of this viewport. */
   gpuView: KotOR.GpuForgeView | null = null;
   private gpuViewPending = false;
   previewCamera: THREE.PerspectiveCamera | null = null;
@@ -361,8 +347,7 @@ export class UI3DRenderer extends EventListenerModel {
 
     this.buildCamera();
     if(this.canvas){
-      this.buildWebGLRenderer();
-      this.buildDepthTarget();
+      this.sizeCanvas();
       this.buildAmbientLight();
       this.buildScene();
     }
@@ -1339,8 +1324,7 @@ export class UI3DRenderer extends EventListenerModel {
     if(oCanvas?.parentElement) this.resizeObserver.unobserve(oCanvas.parentElement);
     this.canvas = canvas;
     if(this.canvas && oCanvas != this.canvas){
-      this.buildWebGLRenderer();
-      this.buildDepthTarget();
+      this.sizeCanvas();
 
       // this.buildCamera;
       this.buildAmbientLight();
@@ -1496,130 +1480,26 @@ export class UI3DRenderer extends EventListenerModel {
     this.sceneGraphManager.rebuild();
   }
   
-  private buildWebGLRenderer(){
-    if(this.renderer) this.renderer.dispose();
-    this.renderer = new THREE.WebGLRenderer({
-      canvas: this.canvas,
-      antialias: true,
-      // autoClear: false,
-      depth: true,
-      alpha: true,
-      // Stencil required for force-distortion emitter masks
-      stencil: true,
-      logarithmicDepthBuffer: false,
-      preserveDrawingBuffer: false,
-    });
-
-    if(this.renderer){
-      this.renderer.setClearColor(this.clearColor)
-      this.renderer.autoClear = false;
-      this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-      this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.autoUpdate = false;
-      this.renderer.shadowMap.type = THREE.PCFShadowMap;
-      this.renderer.setSize( this.width, this.height );
-    }
-
-    if(!this.forceDistortionPass){
-      this.forceDistortionPass = new ForceDistortionPass();
-    }
-    if(!this.copyToScreenQuad){
-      const mat = new THREE.ShaderMaterial({
-        uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms),
-        vertexShader: CopyShader.vertexShader,
-        fragmentShader: CopyShader.fragmentShader,
-        depthTest: false,
-        depthWrite: false,
-        blending: THREE.NoBlending,
-      });
-      this.copyToScreenQuad = new FullScreenQuad(mat);
-    }
-    this.ensureSceneTarget();
-    void this.ensureForceDistortionTexture();
-  }
-
-  private ensureSceneTarget(){
-    const w = Math.max(1, this.width || 1);
-    const h = Math.max(1, this.height || 1);
-    if(
-      this.sceneTarget &&
-      this.sceneTarget.width === w &&
-      this.sceneTarget.height === h
-    ){
-      return;
-    }
-    if(this.sceneTarget){
-      this.sceneTarget.dispose();
-    }
-    this.sceneTarget = new THREE.WebGLRenderTarget(w, h, {
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      format: THREE.RGBAFormat,
-      depthBuffer: true,
-      stencilBuffer: true,
-    });
-  }
-
-  private async ensureForceDistortionTexture(){
-    if(this.forceDistortionTexture && !(this.forceDistortionTexture as any)._forceDistortionFallback){
-      return;
-    }
-    if(!this.forceDistortionTexture){
-      this.forceDistortionTexture = KotOR.createFallbackDistortionTexture();
-      this.forceDistortionPass?.setDistortionTexture(this.forceDistortionTexture);
-    }
-    try {
-      const tex = await KotOR.TextureLoader.Load('distortiontex');
-      if(tex){
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.minFilter = THREE.LinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        this.forceDistortionTexture = tex;
-        this.forceDistortionPass?.setDistortionTexture(tex);
-      }
-    }catch(e){
-      console.warn('UI3DRenderer: failed to load distortiontex', e);
-    }
-  }
-
-  private buildDepthTarget(){
-    if(this.depthTarget) this.depthTarget.dispose();
-    const pars = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat };
-		this.depthTarget = new THREE.WebGLRenderTarget( window.innerWidth, window.innerHeight, pars );
-    this.depthTarget.texture.generateMipmaps = false;
-    this.depthTarget.stencilBuffer = false;
-    this.depthTarget.depthBuffer = true;
-    this.depthTarget.depthTexture = new THREE.DepthTexture(window.innerWidth, window.innerHeight);
-    this.depthTarget.depthTexture.type = THREE.UnsignedShortType;
-    this.syncDepthTargetTextureSize();
-  }
-
-  /** Keep DepthTexture.image size in sync after WebGLRenderTarget.setSize. */
-  private syncDepthTargetTextureSize(): void {
-    const rt = this.depthTarget;
-    const dt = rt?.depthTexture;
-    if(!rt || !dt) return;
-    if(!dt.image){
-      dt.image = { width: rt.width, height: rt.height } as any;
-    }else{
-      dt.image.width = rt.width;
-      dt.image.height = rt.height;
-    }
-    dt.needsUpdate = true;
+  /** Size the viewport canvas; the WebGPU overlay follows its box and pixel size. */
+  private sizeCanvas(){
+    const canvas = this.canvas;
+    if(!canvas) return;
+    const ratio = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.floor(this.width * ratio)), h = Math.max(1, Math.floor(this.height * ratio));
+    if(canvas.width !== w) canvas.width = w;
+    if(canvas.height !== h) canvas.height = h;
+    canvas.style.width = `${this.width}px`;
+    canvas.style.height = `${this.height}px`;
   }
 
   setSize( width = 100, height = 100){
     this.width = width;
     this.height = height;
-    if(this.renderer) this.renderer.setSize(this.width, this.height);
+    this.sizeCanvas();
 
     this.camera.up = new Vector3( 0, 0, 1 );
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
-    this.depthTarget.setSize( this.width, this.height );
-    this.syncDepthTargetTextureSize();
-    this.ensureSceneTarget();
 
     this.guiCamera.left = this.width / -2;
     this.guiCamera.right = this.width / 2;
@@ -1648,13 +1528,6 @@ export class UI3DRenderer extends EventListenerModel {
 
   getCamera(){
     return this.camera;
-  }
-
-  getRenderedImage(): string {
-    if(this.canvas){
-      return this.canvas.toDataURL();
-    }
-    return '';
   }
 
   /** Mark an interaction so the viewport returns to the active render rate. */
@@ -1696,19 +1569,6 @@ export class UI3DRenderer extends EventListenerModel {
     }
   }
 
-  /** Scene depth into depthTarget for soft particles. */
-  renderDepthPrepass(): void {
-    if(!this.softDepthNeeded || !this.depthTarget || !this.renderer || !this.currentCamera) return;
-    this.softDepthNeeded = false;
-
-    KotOR.runOdysseyDepthPrepass({
-      scene: this.scene,
-      renderer: this.renderer,
-      camera: this.guiMode ? this.guiCamera : this.currentCamera,
-      depthTarget: this.depthTarget,
-    });
-  }
-
   render(){
     if(!this.enabled) return;
     this.queuedAnimationFrame = requestAnimationFrame( () => {
@@ -1729,8 +1589,7 @@ export class UI3DRenderer extends EventListenerModel {
       this.idleFrameAccumulator = 0;
     }
 
-    if(this.renderer){
-      this.renderer.clear();
+    {
       if (this.selectionBox.visible) {
         this.selectionBox.update();
         if (this.gpuView) this.selectionBounds.setFromObject(this.selectionBox.object, true);
@@ -1762,106 +1621,12 @@ export class UI3DRenderer extends EventListenerModel {
         this.lightManager.update(delta, this.currentCamera);
         const focus = this.lightManager.focusPosition;
         this.odysseyShadowManager.update(this.currentCamera, focus, delta);
-        if(KotOR.GameState.areShadowsEnabled?.() && this.odysseyShadowManager.activeLightCount){
-          this.odysseyShadowManager.markShadowMapForRender(this.renderer!);
-        }
         this.updateShadowDebugOverlay();
-        this.selectable.traverse((obj: any) => {
-          if(obj?.materials && typeof obj.update === 'function'){
-            KotOR.OdysseyLightingBinder.bindSceneModel(this.lightManager, obj, this.currentCamera);
-          }
-        });
       }
 
-      // Soft-particle depth (DEPTH_TEXTURE emitters) before color pass
-      this.renderDepthPrepass();
-
-      const cam = this.guiMode ? this.guiCamera : this.currentCamera;
-      const forceNeeded = this.forceDistortionNeeded;
+      // The WebGPU view (GpuForgeView) draws the scene on its own frame loop.
+      this.softDepthNeeded = false;
       this.forceDistortionNeeded = false;
-
-      // Force distortion (TILE / Gob.distortion): scene→stencil RT, warp, blit
-      if(forceNeeded && this.forceDistortionPass && this.sceneTarget && cam){
-        if(!this.forceDistortionTexture){
-          this.forceDistortionTexture = KotOR.createFallbackDistortionTexture();
-          this.forceDistortionPass.setDistortionTexture(this.forceDistortionTexture);
-          void this.ensureForceDistortionTexture();
-        }
-        this.ensureSceneTarget();
-        const rt = this.sceneTarget!;
-        this.renderer.setRenderTarget(rt);
-        this.renderer.clear(true, true, true);
-        this.renderer.render(this.scene, cam);
-
-        this.forceDistortionPass.setDistortionTexture(this.forceDistortionTexture);
-        this.forceDistortionPass.render(this.renderer, rt, rt);
-
-        this.renderer.setRenderTarget(null);
-        const copyMat = this.copyToScreenQuad!.material as THREE.ShaderMaterial;
-        copyMat.uniforms.tDiffuse.value = rt.texture;
-        this.copyToScreenQuad!.render(this.renderer);
-      }else{
-        this.renderer.setRenderTarget(null);
-        this.renderer.render( this.scene, cam );
-      }
-
-      if(KotOR.GameState.areShadowsEnabled?.() && this.odysseyShadowManager.activeLightCount){
-        this.odysseyShadowManager.noteShadowMapRendered();
-        KotOR.OdysseyLightingBinder.refreshSceneShadowMapUniforms(this.scene);
-      }
-
-      // Render camera preview if enabled
-      if(this.previewEnabled && this.previewCamera && this.canvas){
-        const previewSize = this.previewSize;
-        const x = this.width - previewSize - 10; // 10px margin from right
-        const y = 10; // 10px margin from top
-        
-        // Save current viewport and scissor state
-        const currentViewport = new Vector4();
-        const currentScissor = new Vector4();
-        this.renderer.getViewport(currentViewport);
-        this.renderer.getScissor(currentScissor);
-        const scissorTest = this.renderer.getScissorTest();
-        
-        // Hide camera helpers from preview
-        const hiddenHelpers: THREE.Object3D[] = [];
-        if(this.module){
-          for(const camera of this.module.area.cameras){
-            camera.cameraHelper.visible = false;
-            hiddenHelpers.push(camera.cameraHelper);
-          }
-        }
-        const transformHelper = this.transformControls?.getHelper();
-        const wasTransformControlsVisible = transformHelper?.visible ?? false;
-        if(transformHelper) transformHelper.visible = false;
-        // Update preview camera aspect ratio (square preview)
-        this.previewCamera.aspect = 1.0;
-        this.previewCamera.updateProjectionMatrix();
-        
-        // Set viewport for preview (top right corner)
-        // Note: WebGL viewport uses bottom-left origin
-        const viewportY = this.height - y - previewSize;
-        this.renderer.setViewport(x, viewportY, previewSize, previewSize);
-        this.renderer.setScissor(x, viewportY, previewSize, previewSize);
-        this.renderer.setScissorTest(true);
-        
-        // Clear only the preview area (color and depth, but not stencil)
-        // This ensures the preview area is clean before rendering
-        this.renderer.clear(true, true, false);
-        
-        // Render preview scene
-        this.renderer.render(this.scene, this.previewCamera);
-        
-        // Restore camera helpers visibility
-        for(const helper of hiddenHelpers){
-          helper.visible = true;
-        }
-        if(transformHelper) transformHelper.visible = wasTransformControlsVisible;
-        // Restore viewport and scissor
-        this.renderer.setViewport(currentViewport);
-        this.renderer.setScissor(currentScissor);
-        this.renderer.setScissorTest(scissorTest);
-      }
 
       //Custom render logic can run here
       this.processEventListener('onAfterRender', [delta]);
@@ -1937,8 +1702,6 @@ export class UI3DRenderer extends EventListenerModel {
     this.enabled = false;
     cancelAnimationFrame(this.queuedAnimationFrame);
     
-    if(this.renderer) this.renderer.dispose();
-    this.renderer = undefined;
     this.gpuView?.dispose();
     this.gpuView = null;
 
@@ -1946,19 +1709,6 @@ export class UI3DRenderer extends EventListenerModel {
       this.orbitControls.dispose();
     }
 
-    if(this.forceDistortionPass){
-      this.forceDistortionPass.dispose();
-      this.forceDistortionPass = null;
-    }
-    if(this.copyToScreenQuad){
-      (this.copyToScreenQuad.material as THREE.Material).dispose();
-      this.copyToScreenQuad.dispose();
-      this.copyToScreenQuad = null;
-    }
-    if(this.sceneTarget){
-      this.sceneTarget.dispose();
-      this.sceneTarget = null;
-    }
 
     if(this.camera){
       this.camera.removeFromParent();

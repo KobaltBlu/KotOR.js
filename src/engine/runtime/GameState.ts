@@ -254,7 +254,7 @@ export class GameState implements EngineContext {
   static softDepthNeeded: boolean = false;
   /**
    * Set by force-distortion emitters (TILE / Gob.distortion) during tick when
-   * the area has rooms. Enables ForceDistortionPass for that frame
+   * the area has rooms. The WebGPU view draws the warp for that frame
    * (forcePushBucket nonempty → FrameBufferModifications bit 0x20).
    */
   static forceDistortionNeeded: boolean = false;

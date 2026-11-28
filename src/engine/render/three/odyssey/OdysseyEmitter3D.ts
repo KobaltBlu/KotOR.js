@@ -10,7 +10,6 @@ import {
   ODYSSEY_AREA_WIND_DIRECTION,
   resolveDanglyWindPower,
 } from "@engine/render/three/odyssey/windPowerContext";
-import { FORCE_DISTORTION_STENCIL_BIT } from "@engine/render/shaders/pass/ForceDistortionPass";
 
 /**
  * OdysseyEmitter3D class.
@@ -28,6 +27,9 @@ import { FORCE_DISTORTION_STENCIL_BIT } from "@engine/render/shaders/pass/ForceD
  */
 /** Shared zero-length placeholder; per-emitter buffers are (re)allocated on first use. */
 const EMPTY_F32 = new Float32Array(0);
+
+/** Stencil bit force-distortion emitters write; shadow disks keep bits 0–6. */
+const FORCE_DISTORTION_STENCIL_BIT = 0x80;
 
 export class OdysseyEmitter3D extends OdysseyObject3D {
 

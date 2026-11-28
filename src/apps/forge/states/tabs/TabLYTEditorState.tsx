@@ -224,10 +224,6 @@ export class TabLYTEditorState extends TabState {
       console.warn('TabLYTEditorState: texture queue failed', e);
     }
 
-    if (this.ui3DRenderer.renderer) {
-      this.ui3DRenderer.renderer.compile(this.ui3DRenderer.scene, this.ui3DRenderer.currentCamera);
-    }
-
     this.refreshModelViewerLayers();
     this.processEventListener('onRoomsLoaded', [this.roomEntries]);
   }
