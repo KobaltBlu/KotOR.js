@@ -37,7 +37,6 @@ const _invQuat = new Quaternion();
 const _deltaQuat = new Quaternion();
 const _parentDelta = new Vector3();
 const _localWind = new Vector3();
-const _emitterTarget = new Vector3();
 
 /** World-space wind at a point (scaled by dt), e.g. the area's wind manager. */
 export type GpuWindSource = (position: Vector3, dt: number) => { x: number; y: number; z: number };
@@ -230,8 +229,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   readonly lights: GpuOdysseyLight[] = [];
   /** Particle emitters on this model's nodes. */
   readonly emitters: { node: GpuOdysseyNode; emitter: GpuEmitterHandle; reference: GpuOdysseyNode | null }[] = [];
-  /** Retargets lightning emitters (a beam's victim); null uses each emitter's MDL reference node. */
-  emitterTarget: { getWorldPosition(out: Vector3): Vector3 } | null = null;
+  /** Retargets lightning and point-to-point emitters (a beam's victim); null uses each emitter's MDL reference node. */
+  emitterTarget: { matrixWorld: Matrix4 } | null = null;
   /** Every mesh this model draws (body, head; not hook attachments). */
   readonly meshes: Mesh[] = [];
   /** Wind for dangly meshes; none when unset. */
@@ -334,7 +333,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       const rootZ = this.matrixWorld.elements[14];
       for (const { node, emitter, reference } of this.emitters) {
         const target = this.emitterTarget ?? reference;
-        emitter.update(delta, node.matrixWorld, rootZ, target ? target.getWorldPosition(_emitterTarget) : null);
+        emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null);
       }
     }
     for (const child of this.attachments) {
@@ -582,7 +581,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       if (!reference && (child.nodeType & OdysseyModelNodeType.Reference)) reference = built;
       node.add(built);
     }
-    // An emitter's reference child (omenref) is where its lightning ends.
+    // An emitter's reference child (omenref) is where its lightning and point-to-point particles end.
     if (emitter) this.emitters.push({ node, emitter, reference });
     return node;
   }

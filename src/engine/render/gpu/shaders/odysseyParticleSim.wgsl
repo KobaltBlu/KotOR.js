@@ -10,6 +10,13 @@
 // emitter (inherit flags), then move: position += velocity * dt (+ inherited
 // velocity, + wind), velocity.z -= mass * 9.81 * dt, inherited velocity
 // decays by |1 - dt|.
+//
+// Point-to-point emitters replace the move (after the tail catch-up and the
+// inherit flags, so particles and tails follow a moving emitter): gravity mode drifts, slows by
+// drag^dt and is pulled towards the target at `gravity`, dying inside the
+// threshold; Bezier mode inherits and drifts like a fountain, then blends
+// onto the cubic from the emitter to the target at t = age / transit by
+// (t^3)^drag, and its velocity decays by |1 - dt|.
 
 struct EmitterParams {
   colorStart: vec4<f32>,
@@ -51,8 +58,14 @@ struct SimParams {
   previous: vec4<f32>,
   // rotation from last step's emitter orientation to this one
   deltaRotation: vec4<f32>,
-  // xyz wind displacement this step
+  // xyz wind displacement this step, w Bezier transit seconds
   wind: vec4<f32>,
+  // xyz point-to-point target, w gravity kill radius squared
+  p2pTarget: vec4<f32>,
+  // xyz Bezier control point 1, w drag
+  p2pControl1: vec4<f32>,
+  // xyz Bezier control point 2, w gravity
+  p2pControl2: vec4<f32>,
 };
 
 const SIM_INHERIT: u32 = 1u;
@@ -62,6 +75,8 @@ const SIM_INHERIT_VEL: u32 = 8u;
 const SIM_MOTION_BLUR: u32 = 16u;
 const SIM_SINGLE: u32 = 32u;
 const SIM_ROTATE_INHERIT: u32 = 64u;
+const SIM_P2P_GRAVITY: u32 = 128u;
+const SIM_P2P_BEZIER: u32 = 256u;
 
 @group(0) @binding(0) var<uniform> sim: SimParams;
 @group(0) @binding(1) var<storage, read_write> buffer: ParticleBuffer;
@@ -122,6 +137,50 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
   if ((flags & SIM_INHERIT_LOCAL) != 0u) {
     pos = pos + moved;
     tail = tail + moved;
+  }
+
+  if ((flags & SIM_P2P_GRAVITY) != 0u) {
+    let toTarget = sim.p2pTarget.xyz - pos;
+    let distSq = dot(toTarget, toTarget);
+    if (sim.p2pTarget.w > 0.0 && distSq < sim.p2pTarget.w) {
+      p.position.w = 0.0;
+      p.inherit.w = 0.0;
+      buffer.particles[i] = p;
+      return;
+    }
+    pos = pos + vel * dt;
+    let drag = sim.p2pControl1.w;
+    vel = vel * select(0.0, pow(drag, dt), drag > 0.0);
+    let gravity = sim.p2pControl2.w;
+    if (gravity != 0.0 && distSq > 1e-12) {
+      let pull = toTarget * inverseSqrt(distSq) * gravity * dt;
+      pos = pos + pull * dt;
+      vel = vel + pull;
+    }
+    vel.z = vel.z - sim.step.y * dt;
+    p.position = vec4<f32>(pos, age);
+    p.velocity = vec4<f32>(vel, maxAge);
+    p.tail = vec4<f32>(tail, p.tail.w);
+    p.inherit.w = 1.0;
+    buffer.particles[i] = p;
+    return;
+  }
+  if ((flags & SIM_P2P_BEZIER) != 0u) {
+    let free = pos + vel * dt + sim.wind.xyz;
+    let t = clamp(age / max(sim.wind.w, 1e-6), 0.0, 1.0);
+    let u = 1.0 - t;
+    let curve = sim.position.xyz * (u * u * u) + sim.p2pControl1.xyz * (3.0 * u * u * t)
+      + sim.p2pControl2.xyz * (3.0 * u * t * t) + sim.p2pTarget.xyz * (t * t * t);
+    let drag = sim.p2pControl1.w;
+    let w = select(1.0, pow(max(t * t * t, 1e-30), drag), drag > 0.0);
+    vel.z = vel.z - sim.step.y * dt;
+    vel = vel * sim.previous.w;
+    p.position = vec4<f32>(mix(free, curve, w), age);
+    p.velocity = vec4<f32>(vel, maxAge);
+    p.tail = vec4<f32>(tail, p.tail.w);
+    p.inherit.w = 1.0;
+    buffer.particles[i] = p;
+    return;
   }
 
   pos = pos + vel * dt;

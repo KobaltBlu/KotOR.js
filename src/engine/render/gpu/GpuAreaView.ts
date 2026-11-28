@@ -136,7 +136,7 @@ export class GpuAreaView {
   /** Particle simulation every emitter joins (a renderer compute job). */
   private readonly particles: GpuParticleSystem;
   /** Room emitters at their rest pose, per room. */
-  private readonly roomEmitters = new Map<string, { emitter: GpuEmitterHandle; matrix: Matrix4; target: Vector3 | null }[]>();
+  private readonly roomEmitters = new Map<string, { emitter: GpuEmitterHandle; matrix: Matrix4; target: Matrix4 | null }[]>();
   private frameDelta = 0;
   private area: Area | null = null;
   private frameHandle = 0;
@@ -299,7 +299,7 @@ export class GpuAreaView {
 
   /** Emitters in a room model, fixed at their rest pose. */
   private buildRoomEmitters(room: AreaRoom, name: string, group: Group): void {
-    const list: { emitter: GpuEmitterHandle; matrix: Matrix4; target: Vector3 | null }[] = [];
+    const list: { emitter: GpuEmitterHandle; matrix: Matrix4; target: Matrix4 | null }[] = [];
     const pending: Promise<void>[] = [];
     const base = new Matrix4().makeTranslation(room.position.x, room.position.y, room.position.z);
     const visit = (node: OdysseyModelNode, parent: Matrix4): void => {
@@ -313,9 +313,12 @@ export class GpuAreaView {
         : null;
       if (emitter) {
         group.add(emitter.mesh);
-        // Lightning ends at the emitter's reference child, at its rest pose.
+        // Lightning and point-to-point particles end at the emitter's reference child, at its rest pose.
         const ref = (node.children ?? []).find((child) => child.nodeType & OdysseyModelNodeType.Reference);
-        const target = ref ? new Vector3(ref.position.x, ref.position.y, ref.position.z).applyMatrix4(world) : null;
+        const target = ref ? new Matrix4().multiplyMatrices(world, new Matrix4().compose(
+          new Vector3(ref.position.x, ref.position.y, ref.position.z),
+          new Quaternion(ref.quaternion.x, ref.quaternion.y, ref.quaternion.z, ref.quaternion.w),
+          new Vector3(1, 1, 1))) : null;
         list.push({ emitter, matrix: world, target });
       }
       for (const child of node.children ?? []) visit(child, world);

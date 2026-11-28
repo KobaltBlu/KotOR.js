@@ -28,7 +28,8 @@ describe("OdysseyRibbonEmitter", () => {
     expect(OdysseyRibbonEmitter.supportsRibbon(emitterNode({ renderMode: 'Normal', updateMode: 'Lightning' }))).toBe(true);
     expect(OdysseyRibbonEmitter.supportsRibbon(emitterNode({ renderMode: 'Normal' }))).toBe(false);
     expect(supportsGpuEmitter(emitterNode())).toBe(true);
-    expect(supportsGpuEmitter(emitterNode({ renderMode: 'Normal', flags: { isP2P: true } }))).toBe(false);
+    expect(supportsGpuEmitter(emitterNode({ renderMode: 'Normal', flags: { isP2P: true } }))).toBe(true);
+    expect(supportsGpuEmitter(emitterNode({ renderMode: 'Normal', chunkResRef: 'chunk01' }))).toBe(false);
   });
 
   it("drops a linked sample every 1/birthRate seconds and ages it along the life curve", () => {
@@ -76,7 +77,7 @@ describe("OdysseyRibbonEmitter", () => {
     const e = new OdysseyRibbonEmitter(emitterNode({ updateMode: 'Lightning' }, [
       [OdysseyModelControllerType.BirthRate, 8], [OdysseyModelControllerType.LightningRadius, 0.5], [OdysseyModelControllerType.LightningZigZag, 30],
     ]), seeded());
-    e.target = new Vector3(10, 0, 0);
+    e.lightningTarget = new Vector3(10, 0, 0);
     e.tick(0.1, at(0));
     expect(e.sampleCount).toBe(8);
     expect(sample(e, 0, 0)).toBeCloseTo(0);
@@ -91,7 +92,7 @@ describe("OdysseyRibbonEmitter", () => {
 
   it("sizes the bolt by subDiv when birthRate is 0 and appends branch strips", () => {
     const e = new OdysseyRibbonEmitter(emitterNode({ updateMode: 'Lightning', branchCount: 8 }, [[OdysseyModelControllerType.LightningSubDiv, 2]]), seeded(7));
-    e.target = new Vector3(0, 0, 5);
+    e.lightningTarget = new Vector3(0, 0, 5);
     let branched = false;
     for (let i = 0; i < 20 && !branched; i++) {
       e.tick(0.1, at(0));

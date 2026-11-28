@@ -3,7 +3,7 @@ import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import {
   OdysseyParticleEmitter, PARTICLE_FLOATS, PARTICLE_MAX_AGE, PARTICLE_NEWBORN, PARTICLE_POSITION, PARTICLE_STATE,
-  PARTICLE_VELOCITY, SIM_INHERIT, SIM_ROTATE_INHERIT, SIM_SINGLE,
+  PARTICLE_VELOCITY, SIM_INHERIT, SIM_P2P_BEZIER, SIM_P2P_GRAVITY, SIM_ROTATE_INHERIT, SIM_SINGLE,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import { EMITTER_HEADER_FLOATS, packEmitterHeader, packSimParams, particleRenderMode } from "@engine/render/gpu/GpuParticles";
 
@@ -39,11 +39,11 @@ describe("OdysseyParticleEmitter", () => {
     expect(e.capacity).toBe(40);
   });
 
-  it("skips linked, lightning, point-to-point and chunk emitters", () => {
+  it("skips linked, lightning and chunk emitters", () => {
     expect(OdysseyParticleEmitter.supports(emitterNode())).toBe(true);
     expect(OdysseyParticleEmitter.supports(emitterNode({ renderMode: 'Linked' }))).toBe(false);
     expect(OdysseyParticleEmitter.supports(emitterNode({ updateMode: 'Lightning' }))).toBe(false);
-    expect(OdysseyParticleEmitter.supports(emitterNode({ flags: { isP2P: true } }))).toBe(false);
+    expect(OdysseyParticleEmitter.supports(emitterNode({ flags: { isP2P: true } }))).toBe(true);
     expect(OdysseyParticleEmitter.supports(emitterNode({ chunkResRef: 'chunk01' }))).toBe(false);
   });
 
@@ -111,6 +111,45 @@ describe("OdysseyParticleEmitter", () => {
     expect(e.step.position.x).toBe(1);
   });
 
+  it("hides point-to-point emitters until they have a target, then steps gravity towards it", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({ flags: { isP2P: true } }, [
+      [OdysseyModelControllerType.BirthRate, 10], [OdysseyModelControllerType.Threshold, 0.5],
+    ]), seeded());
+    e.tick(0.1, at(0));
+    expect(e.drawable).toBe(false);
+    expect(e.step.flags & SIM_P2P_GRAVITY).toBe(0);
+    e.target = at(4, 0, 2);
+    e.tick(0.1, at(0));
+    expect(e.drawable).toBe(true);
+    expect(e.step.flags & SIM_P2P_GRAVITY).toBeTruthy();
+    expect(e.step.p2pTarget.toArray()).toEqual([4, 0, 2]);
+    expect(e.step.p2pThresholdSq).toBeCloseTo(0.25);
+  });
+
+  it("lays Bezier control points along the emitter and target Z axes", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({ flags: { isP2P: true, isP2PSel: true } }, [
+      [OdysseyModelControllerType.P2P_Bezier2, 2], [OdysseyModelControllerType.P2P_Bezier3, 3], [OdysseyModelControllerType.LifeExp, 1.5],
+    ]), seeded());
+    e.target = at(10, 0, 0, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI));
+    e.tick(0.1, at(0));
+    expect(e.step.flags & SIM_P2P_BEZIER).toBeTruthy();
+    expect(e.step.p2pControl1.toArray()).toEqual([0, 0, 2]);
+    expect(e.step.p2pControl2.x).toBeCloseTo(10);
+    expect(e.step.p2pControl2.z).toBeCloseTo(-3);
+    expect(e.step.p2pTransit).toBe(1.5);
+  });
+
+  it("recycles the oldest slot when forever-lived gravity particles fill every slot", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({ flags: { isP2P: true } }, [[OdysseyModelControllerType.BirthRate, 4]]), seeded());
+    e.target = at(5);
+    for (let i = 0; i < 40; i++) e.tick(0.1, at(0));
+    expect(e.liveCount).toBe(e.capacity);
+    let reborn = 0;
+    for (let i = 0; i < 3; i++) { e.tick(0.1, at(0)); reborn += e.writeSlots.length; }
+    expect(reborn).toBeGreaterThan(0);
+    expect(e.liveCount).toBe(e.capacity);
+  });
+
   it("births trail emitters by distance travelled", () => {
     const e = new OdysseyParticleEmitter(emitterNode({ spaceType: 1 }, [[OdysseyModelControllerType.BirthRate, 4], [OdysseyModelControllerType.LifeExp, 1]]), seeded());
     e.tick(0.01, at(0));
@@ -133,7 +172,7 @@ describe("GPU particle packing", () => {
     expect(header[39]).toBe(1); // render mode 'Normal'
     expect(header[43]).toBe(1); // tinted
     expect(Array.from(header.slice(44, 47))).toEqual([0.5, 0.25, 1]);
-    const sim = packSimParams(e, new Float32Array(20));
+    const sim = packSimParams(e, new Float32Array(32));
     expect(sim[0]).toBeCloseTo(0.1);
     expect(sim[1]).toBeCloseTo(9.81);
     expect(Array.from(sim.slice(4, 7))).toEqual([2, 3, 4]);

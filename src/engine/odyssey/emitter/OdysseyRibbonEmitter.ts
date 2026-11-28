@@ -50,7 +50,7 @@ const _v = new Vector3();
  * recycles the oldest; each sample ages towards its lifeExp, which drives
  * the size and colour curves.
  *
- * Lightning runs from the emitter to `target` (its reference node): a zigzag
+ * Lightning runs from the emitter to `lightningTarget` (its reference node): a zigzag
  * of birthRate samples (or |bolt| × subDiv + 2 when birthRate is 0) bent
  * through jittered Hermite control points, re-rolled every lightningDelay /
  * controlPTDelay seconds, with up to branchCount random side branches.
@@ -59,7 +59,7 @@ const _v = new Vector3();
 export class OdysseyRibbonEmitter extends OdysseyParticleEmitter {
   readonly lightning: boolean;
   /** Lightning end point (the reference node's world position), null when unwired. */
-  target: Vector3 | null = null;
+  lightningTarget: Vector3 | null = null;
   samples = new Float32Array(0);
   sampleCount = 0;
 
@@ -251,7 +251,7 @@ export class OdysseyRibbonEmitter extends OdysseyParticleEmitter {
   // ------------------------------------------------------------- lightning
 
   private tickLightning(dt: number): void {
-    const target = this.target;
+    const target = this.lightningTarget;
     const rate = Math.floor(this.birthRate);
     if (!target || (rate <= 0 && !(this.lightningSubDiv > 0))) {
       this.sampleCount = 0;

@@ -36,6 +36,10 @@ export const SIM_INHERIT_VEL = 8;
 export const SIM_MOTION_BLUR = 16;
 export const SIM_SINGLE = 32;
 export const SIM_ROTATE_INHERIT = 64;
+/** Point-to-point: attracted towards the target, killed inside the threshold. */
+export const SIM_P2P_GRAVITY = 128;
+/** Point-to-point: pulled onto a cubic Bezier from the emitter to the target over lifeExp. */
+export const SIM_P2P_BEZIER = 256;
 
 /** What a renderer needs from the scene to tick an emitter. */
 export interface EmitterEnvironment {
@@ -114,6 +118,8 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   p2pBezier2 = 0;
   p2pBezier3 = 0;
   _detonate = 0;
+  /** Point-to-point target (the reference node's world matrix); null when unwired. */
+  target: Matrix4 | null = null;
 
   /** Slots the simulation must hold (grows with birthRate / lifeExp, never shrinks). */
   capacity = 0;
@@ -140,6 +146,15 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     blur: 0,
     /** Emitter-wide alpha (tall-emitter fade). */
     alpha: 1,
+    /** Point-to-point end point (targetSize jitter applied). */
+    p2pTarget: new Vector3(),
+    /** Bezier control points: emitter + its Z × bezier2, target + its Z × bezier3. */
+    p2pControl1: new Vector3(),
+    p2pControl2: new Vector3(),
+    /** Gravity kill radius, squared (0 = none). */
+    p2pThresholdSq: 0,
+    /** Seconds a Bezier particle takes to arrive. */
+    p2pTransit: 1,
   };
 
   private ages = new Float32Array(0);
@@ -173,9 +188,13 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   /** Emitter kinds this class simulates (others: linked trails, lightning, point-to-point, chunks). */
   static supports(node: OdysseyModelNodeEmitter): boolean {
     if (node.renderMode === 'Linked' || node.updateMode === 'Lightning') return false;
-    if (node.flags?.isP2P) return false;
     if (node.chunkResRef && node.chunkResRef.length > 0 && node.chunkResRef.toLowerCase() !== 'null') return false;
     return true;
+  }
+
+  /** Point-to-point emitters draw nothing until they have a target. */
+  get drawable(): boolean {
+    return !this.node.flags?.isP2P || !!this.target;
   }
 
   /** Texture grid columns and rows. */
@@ -240,6 +259,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     }
     const single = this.updateMode === 'Single';
     if (single) simFlags |= SIM_SINGLE;
+    simFlags |= this.stepP2P();
     step.flags = simFlags;
     const wind = flags.affectedByWind ? (env.windLevel ?? 0) * 0.01 : 0;
     step.wind.copy(EMITTER_WIND_DIRECTION).multiplyScalar(wind > 1e-6 ? wind * dt : 0);
@@ -254,6 +274,28 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     if (this.birthTimer <= 0) this.birthTimer = this.birthRate > 0 ? 1 / this.birthRate : 1;
     this.detonated = false;
     this.hasPose = true;
+  }
+
+  /** Point-to-point motion for this step (none without a target). */
+  private stepP2P(): number {
+    const target = this.target;
+    if (!this.node.flags?.isP2P || !target) return 0;
+    const step = this.step;
+    target.decompose(step.p2pTarget, _qa, _scale);
+    if (!this.node.flags.isP2PSel) {
+      step.p2pThresholdSq = this.threshold > 0 ? this.threshold * this.threshold : 0;
+      return SIM_P2P_GRAVITY;
+    }
+    if (this.targetSize > 0) {
+      const j = this.targetSize;
+      step.p2pTarget.x += (this.random() - 0.5) * j;
+      step.p2pTarget.y += (this.random() - 0.5) * j;
+      step.p2pTarget.z += (this.random() - 0.5) * j;
+    }
+    step.p2pControl1.set(0, 0, 1).applyQuaternion(step.rotation).multiplyScalar(this.p2pBezier2 || 0).add(step.position);
+    step.p2pControl2.set(0, 0, 1).applyQuaternion(_qa).multiplyScalar(this.p2pBezier3 || 0).add(step.p2pTarget);
+    step.p2pTransit = this.lifeExp > 0 ? this.lifeExp : (this.combineTime > 0 ? this.combineTime : 1);
+    return SIM_P2P_BEZIER;
   }
 
   /** Same rules as the simulation's ageing, in float32. */
@@ -297,6 +339,19 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
       if (this.alive[i]) continue;
       this.spawn(i, dt, env);
       quota--;
+    }
+    // The simulation kills gravity point-to-point particles at the target
+    // without telling us; when they live forever, recycle the oldest slots.
+    if (quota > 0 && this.lifeExp < 0 && (this.step.flags & SIM_P2P_GRAVITY)) {
+      while (quota-- > 0) {
+        let oldest = -1;
+        for (let i = 0; i < this.capacity; i++) {
+          if (this.alive[i] && this.ages[i] > 0 && (oldest < 0 || this.ages[i] > this.ages[oldest])) oldest = i;
+        }
+        if (oldest < 0) break;
+        this.liveCount--;
+        this.spawn(oldest, dt, env);
+      }
     }
   }
 

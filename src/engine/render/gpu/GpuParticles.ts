@@ -17,7 +17,7 @@ export const ODYSSEY_RIBBON_SHADER = 'odyssey-ribbon';
 export const EMITTER_HEADER_FLOATS = 48;
 const HEADER_BYTES = EMITTER_HEADER_FLOATS * 4;
 const PARTICLE_BYTES = PARTICLE_FLOATS * 4;
-const SIM_FLOATS = 20;
+const SIM_FLOATS = 32;
 const WORKGROUP = 64;
 
 export function registerParticleShader(shaders: ShaderLibrary): void {
@@ -29,8 +29,8 @@ export function registerParticleShader(shaders: ShaderLibrary): void {
 export interface GpuEmitterHandle {
   readonly control: OdysseyParticleEmitter;
   readonly mesh: Mesh;
-  /** Tick at the node's world matrix; `target` is the lightning end point (reference node). */
-  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Vector3 | null): void;
+  /** Tick at the node's world matrix; `target` is the reference node's world matrix (lightning and point-to-point end). */
+  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null): void;
   dispose(): void;
 }
 
@@ -115,7 +115,10 @@ export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array
   out[4] = s.position.x; out[5] = s.position.y; out[6] = s.position.z; out[7] = s.blur;
   out[8] = s.previousPosition.x; out[9] = s.previousPosition.y; out[10] = s.previousPosition.z; out[11] = Math.abs(1 - s.delta);
   out[12] = s.deltaRotation.x; out[13] = s.deltaRotation.y; out[14] = s.deltaRotation.z; out[15] = s.deltaRotation.w;
-  out[16] = s.wind.x; out[17] = s.wind.y; out[18] = s.wind.z; out[19] = 0;
+  out[16] = s.wind.x; out[17] = s.wind.y; out[18] = s.wind.z; out[19] = s.p2pTransit;
+  out[20] = s.p2pTarget.x; out[21] = s.p2pTarget.y; out[22] = s.p2pTarget.z; out[23] = s.p2pThresholdSq;
+  out[24] = s.p2pControl1.x; out[25] = s.p2pControl1.y; out[26] = s.p2pControl1.z; out[27] = emitter.drag;
+  out[28] = s.p2pControl2.x; out[29] = s.p2pControl2.y; out[30] = s.p2pControl2.z; out[31] = emitter.gravity;
   return out;
 }
 
@@ -234,8 +237,9 @@ export class GpuEmitter implements GpuEmitterHandle {
   }
 
   /** Tick the emitter at its node's world matrix and queue its records and step. */
-  update(delta: number, matrixWorld: Matrix4, rootZ?: number): void {
+  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null): void {
     const control = this.control;
+    control.target = target ?? null;
     const env = this.system.environment;
     control.tick(delta, matrixWorld, { cameraPosition: env.cameraPosition, windLevel: env.windLevel, rootZ });
     if (control.capacity > this.capacity) this.grow(control.capacity);
@@ -244,7 +248,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     queue.writeBuffer(this.buffer, 0, packEmitterHeader(control, this.header, env.ambient));
     queue.writeBuffer(this.sim, 0, packSimParams(control, this.simData));
     this.pendingCount = control.highWater;
-    this.mesh.instances!.count = control.highWater;
+    this.mesh.instances!.count = control.drawable ? control.highWater : 0;
   }
 
   /** Slots to simulate this frame (0 once taken, until the next update). */
@@ -326,9 +330,9 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
     system.ribbons.add(this);
   }
 
-  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Vector3 | null): void {
+  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null): void {
     const control = this.control;
-    control.target = target ?? null;
+    control.lightningTarget = target ? (control.lightningTarget ?? new Vector3()).setFromMatrixPosition(target) : null;
     control.tick(delta, matrixWorld, { rootZ });
     const count = control.sampleCount;
     if (count > this.capacity) this.grow(count);
