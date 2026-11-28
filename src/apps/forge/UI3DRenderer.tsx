@@ -1364,6 +1364,7 @@ export class UI3DRenderer extends EventListenerModel {
       get walkmeshes() { return viewport.gpuWalkmeshes.values(); },
       get markers() { return viewport.gpuMarkerList(); },
       get highlights() { return viewport.gpuHighlightList(); },
+      get defaultEnvMap() { return viewport.module?.area?.defaultEnvMap ?? ''; },
       get shadows() { return viewport.gpuShadows(); },
       get shadowDebug() { return viewport.shadowDebugEnabled; },
       get gui() {

@@ -48,6 +48,8 @@ export interface ForgeViewportSource {
   ambient: { r: number; g: number; b: number };
   sun: { r: number; g: number; b: number };
   enabled: boolean;
+  /** The area's DefaultEnvMap, which TXI envmaps named "DEFAULT" resolve to (module editor). */
+  defaultEnvMap?: string;
   /** Shadows from the scene's lights, as the game draws them (none when absent). */
   shadows?: Gui3DViewShadows | null;
   /** Show the primary shadow light's marker and its shadow frustum while shadows draw. */
@@ -197,6 +199,8 @@ export class GpuForgeView {
     this.lines.end();
     this.highlights.sync(source.highlights ?? [], (root) => this.view.models.modelsUnder(root));
     this.drawGizmo(source);
+    // Models built from here on resolve "DEFAULT" envmaps to the area's.
+    this.textures.defaultEnvMap = source.defaultEnvMap ?? '';
     // Animated textures advance, and materials follow lightmap pools that grew.
     this.textures.updateAnimations(delta);
     this.textures.refreshLightmapBindings();
