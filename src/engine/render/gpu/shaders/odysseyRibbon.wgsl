@@ -13,6 +13,7 @@
 #include <common>
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
+#include <odyssey_soft_particles>
 
 struct InstanceParams {
   objectIndex: u32,
@@ -66,6 +67,8 @@ struct VertexOutput {
   @location(0) uv: vec2<f32>,
   @location(1) color: vec4<f32>,
   @location(2) @interpolate(flat) alphaTest: f32,
+  // Soft-particle fade distance (0 = hard).
+  @location(3) @interpolate(flat) softness: f32,
 };
 
 fn over_life(t: f32, keys: vec3<f32>, percents: vec3<f32>) -> f32 {
@@ -89,6 +92,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   out.uv = vec2<f32>(0.0);
   out.color = vec4<f32>(0.0);
   out.alphaTest = 0.0;
+  out.softness = 0.0;
   if (first.extra.y > 0.5) {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     return out;
@@ -130,13 +134,14 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   out.color = vec4<f32>(rgb * tint, alpha);
   out.uv = vec2<f32>(input.uv.x, 1.0 - s.extra.z);
   out.alphaTest = e.colorEnd.w;
+  out.softness = e.tint.w;
   return out;
 }
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let texel = textureSample(mapTexture, mapSampler, input.uv);
-  let alpha = texel.a * input.color.a;
+  let alpha = texel.a * input.color.a * soft_particle_fade(input.position, input.softness);
   if (input.alphaTest > 0.0 && alpha < input.alphaTest) { discard; }
   return vec4<f32>(input.color.rgb * texel.rgb, alpha);
 }

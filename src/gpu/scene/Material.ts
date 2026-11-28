@@ -43,6 +43,12 @@ export class Material {
   /** Discard fragments with alpha below this (0 disables). */
   alphaTest = 0;
   visible = true;
+  /**
+   * Transparent materials that sample the opaque scene's depth (frame group
+   * binding 7, e.g. soft particles). The renderer then copies depth between
+   * the opaque and transparent halves of the forward pass.
+   */
+  readsSceneDepth = false;
 
   readonly color = new Color(1, 1, 1);
   opacity = 1;

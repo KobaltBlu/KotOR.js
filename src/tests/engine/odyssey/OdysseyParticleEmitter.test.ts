@@ -180,6 +180,17 @@ describe("GPU particle packing", () => {
   });
 });
 
+describe("soft particles", () => {
+  it("packs the soft fade distance only for scene-depth emitters", () => {
+    const hard = new OdysseyParticleEmitter(emitterNode());
+    hard.tick(0.05, at(0));
+    expect(packEmitterHeader(hard, new Float32Array(EMITTER_HEADER_FLOATS))[47]).toBe(0);
+    const soft = new OdysseyParticleEmitter(emitterNode({ flags: { ...emitterNode().flags, isDepthTexture: true } }));
+    soft.tick(0.05, at(0));
+    expect(packEmitterHeader(soft, new Float32Array(EMITTER_HEADER_FLOATS))[47]).toBeCloseTo(0.5);
+  });
+});
+
 describe("weather emitters", () => {
   it("wrap around the camera only when marked as weather", () => {
     const e = new OdysseyParticleEmitter(emitterNode());

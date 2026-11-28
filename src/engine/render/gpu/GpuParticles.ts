@@ -9,6 +9,7 @@ import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wg
 import odysseyParticleSimSource from "@engine/render/gpu/shaders/odysseyParticleSim.wgsl";
 import odysseyRibbonSource from "@engine/render/gpu/shaders/odysseyRibbon.wgsl";
 import odysseyChunkSource from "@engine/render/gpu/shaders/odysseyChunk.wgsl";
+import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
 import { OdysseyRibbonEmitter, RIBBON_SAMPLE_FLOATS } from "@engine/odyssey/emitter/OdysseyRibbonEmitter";
 import { GpuWalkmeshCollision } from "@engine/render/gpu/GpuWalkmeshCollision";
 
@@ -23,7 +24,11 @@ const PARTICLE_BYTES = PARTICLE_FLOATS * 4;
 const SIM_FLOATS = 36;
 const WORKGROUP = 64;
 
+/** World units a soft (scene depth) emitter fades over near geometry. */
+export const SOFT_PARTICLE_DISTANCE = 0.5;
+
 export function registerParticleShader(shaders: ShaderLibrary): void {
+  if (!shaders.composer.has('odyssey_soft_particles')) shaders.composer.register('odyssey_soft_particles', softParticlesSource);
   if (!shaders.has(ODYSSEY_PARTICLE_SHADER)) shaders.register(ODYSSEY_PARTICLE_SHADER, odysseyParticleSource);
   if (!shaders.has(ODYSSEY_RIBBON_SHADER)) shaders.register(ODYSSEY_RIBBON_SHADER, odysseyRibbonSource);
   if (!shaders.has(ODYSSEY_CHUNK_SHADER)) shaders.register(ODYSSEY_CHUNK_SHADER, odysseyChunkSource);
@@ -84,6 +89,7 @@ function createEmitterMaterial(node: OdysseyModelNodeEmitter, shader: string, do
   material.depthWrite = false;
   material.blending = node.blendMode === 'Lighten' ? 'additive' : 'normal';
   material.side = doubleSided ? 'double' : 'front';
+  material.readsSceneDepth = !!node.flags?.isDepthTexture;
   material.visible = false;
   const name = (node.textureResRef ?? '').toLowerCase().trim();
   pending.push((name && name !== 'null' ? textures.load(name) : Promise.resolve(null)).then((texture) => {
@@ -133,7 +139,7 @@ export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32A
   set(9, _axis.x, _axis.y, _axis.z, particleRenderMode(node.renderMode));
   _axis.set(0, 0, 1).applyQuaternion(step.rotation);
   set(10, _axis.x, _axis.y, _axis.z, node.flags?.isTinted ? 1 : 0);
-  set(11, tint.r, tint.g, tint.b, 0);
+  set(11, tint.r, tint.g, tint.b, node.flags?.isDepthTexture ? SOFT_PARTICLE_DISTANCE : 0);
   return out;
 }
 

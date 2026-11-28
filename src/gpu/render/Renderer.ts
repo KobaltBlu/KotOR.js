@@ -272,6 +272,8 @@ export class Renderer {
       { binding: 4, visibility: ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
       { binding: 5, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
       { binding: 6, visibility: ShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+      // Opaque scene depth, for transparents that read it (soft particles).
+      { binding: 7, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
     ]);
     // The shadow pass cannot bind the shadow texture it renders into, so it has its own group 0.
     this.layouts.get('shadow-frame', [
@@ -486,7 +488,8 @@ export class Renderer {
   }
 
   private ensureFrameBindGroup(): void {
-    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}|${this.shadows.generation}`;
+    const sceneDepth = this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}|${this.shadows.generation}|${this.targets.generation}`;
     if (this.frameBindGroup && key === this.frameBindGroupKey) return;
     this.frameBindGroupKey = key;
     this.frameBindGroup = this.device.createBindGroup({
@@ -500,6 +503,7 @@ export class Renderer {
         { binding: 4, resource: { buffer: this.shadows.uniforms.handle } },
         { binding: 5, resource: this.shadows.arrayView() },
         { binding: 6, resource: this.samplers.get(SHADOW_SAMPLER) },
+        { binding: 7, resource: sceneDepth.createView() },
       ],
     });
   }
@@ -918,19 +922,25 @@ export class Renderer {
       writes: ['sceneColor', 'depth'],
       execute: ({ encoder, camera }) => {
         const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
-        const depth = this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT });
+        const depth = this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
         const clear = this.environment.clearColor;
-        const pass = encoder.beginRenderPass({
-          label: 'forward',
+        // Transparents that read the opaque depth draw in a second pass after
+        // it is copied out; otherwise everything stays in one pass.
+        const split = this.transparent.some((item) => item.mesh.material.readsSceneDepth);
+        const colorView = color.createView();
+        const depthView = depth.createView();
+        const begin = (label: string, load: boolean): GPURenderPassEncoder => encoder.beginRenderPass({
+          label,
           colorAttachments: [{
-            view: color.createView(),
+            view: colorView,
             clearValue: { r: clear.r, g: clear.g, b: clear.b, a: this.environment.clearAlpha },
-            loadOp: 'clear',
+            loadOp: load ? 'load' : 'clear',
             storeOp: 'store',
           }],
-          depthStencilAttachment: { view: depth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'store' },
-          timestampWrites: this.timestamps?.timestampWrites('forward'),
+          depthStencilAttachment: { view: depthView, depthClearValue: camera.depthClearValue, depthLoadOp: load ? 'load' : 'clear', depthStoreOp: 'store' },
+          timestampWrites: load ? undefined : this.timestamps?.timestampWrites('forward'),
         });
+        let pass = begin('forward', false);
         const stats = this.stats;
         const bundles = this.bundles.visible(camera.frustum, this.visibleBundleGroups);
         if (bundles.length) pass.executeBundles(bundles);
@@ -940,6 +950,13 @@ export class Renderer {
         pass.setBindGroup(0, this.frameBindGroup!);
         const args = this.culler?.argsBuffer.handle;
         for (const item of this.opaque) this.drawItem(pass, item, args);
+        if (split) {
+          pass.end();
+          const sceneDepth = this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+          encoder.copyTextureToTexture({ texture: depth.handle }, { texture: sceneDepth.handle }, [depth.width, depth.height]);
+          pass = begin('forward-transparent', true);
+          pass.setBindGroup(0, this.frameBindGroup!);
+        }
         for (const item of this.transparent) this.drawItem(pass, item, args);
         pass.end();
       },
