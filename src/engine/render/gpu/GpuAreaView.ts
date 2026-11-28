@@ -40,6 +40,9 @@ import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { frameBufferEffectsEnabled, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
+import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
+import { EngineDebugType } from "@engine/enums/engine";
 
 const _matrix = new Matrix4();
 const _quaternion = new Quaternion();
@@ -140,6 +143,7 @@ export class GpuAreaView {
   readonly textures: GpuTextureCache;
   /** Rain / snow / lightning from the area's weather state. */
   private readonly weather: GpuWeather;
+  private readonly debugLines: GpuDebugLines;
   private readonly rooms = new Map<string, Group>();
   /** Each built room's MDL lights, fixed in world space. */
   private readonly roomLights = new Map<string, GpuOdysseyLight[]>();
@@ -233,6 +237,7 @@ export class GpuAreaView {
     this.movie = new GpuMovie(gpu.device);
     this.renderer.postEffects.push(this.movie);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
+    this.debugLines = new GpuDebugLines(this.scene);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
     this.miniGame = new GpuMiniGameVisuals(this.textures, this.particles, this.scene);
@@ -542,8 +547,20 @@ export class GpuAreaView {
     this.updateGrass(area);
     this.textures.updateAnimations(this.frameDelta);
     this.textures.refreshLightmapBindings();
+    this.syncDebugLines();
     this.syncGui(true);
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined);
+  }
+
+  /** DebugDraw's triggers, paths and collision shapes, on the channels the debug toggles show. */
+  private syncDebugLines(): void {
+    const debug = GameState.debug;
+    this.debugLines.begin();
+    this.debugLines.addDebugDraw(DebugDraw.all(), (channel) =>
+      channel === DebugDrawChannel.PATHS ? !!debug[EngineDebugType.PATH_FINDING]
+        : channel === DebugDrawChannel.COLLISION ? !!debug[EngineDebugType.COLLISION_HELPERS]
+          : true);
+    this.debugLines.end();
   }
 
   /** A movie alone: no area, no GUI. */

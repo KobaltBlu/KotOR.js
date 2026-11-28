@@ -2,6 +2,7 @@ import { GPUContext } from "@gpu";
 import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
+import { GpuDebugLines, type LineBuilder } from "@engine/render/gpu/GpuDebugLines";
 
 /** What the GPU side reads from a Forge 3D viewport. */
 export interface ForgeViewportSource {
@@ -14,6 +15,8 @@ export interface ForgeViewportSource {
   ambient: { r: number; g: number; b: number };
   sun: { r: number; g: number; b: number };
   enabled: boolean;
+  /** Editor lines for this frame (grids, selection bounds), in world space. */
+  drawLines?(lines: LineBuilder): void;
 }
 
 /**
@@ -24,6 +27,7 @@ export interface ForgeViewportSource {
 export class GpuForgeView {
   private readonly view: GpuGui3DView;
   private readonly textures: GpuTextureCache;
+  private readonly lines: GpuDebugLines;
   private frameHandle = 0;
   private lastTime = 0;
   private disposed = false;
@@ -31,6 +35,7 @@ export class GpuForgeView {
   private constructor(private readonly source: ForgeViewportSource, private readonly canvas: HTMLCanvasElement, private readonly gpu: GPUContext) {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.view = new GpuGui3DView(gpu, this.textures);
+    this.lines = new GpuDebugLines(this.view.scene);
   }
 
   /** Lay a GPU canvas over the viewport and start drawing it. */
@@ -54,6 +59,7 @@ export class GpuForgeView {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
+    this.lines.dispose();
     this.view.dispose();
     this.textures.dispose();
     this.gpu.dispose();
@@ -87,6 +93,8 @@ export class GpuForgeView {
     env.ambientColor.setRGB(ambient.r, ambient.g, ambient.b);
     env.sun.enabled = true;
     env.sun.color.setRGB(sun.r, sun.g, sun.b);
+    source.drawLines?.(this.lines.begin());
+    this.lines.end();
     this.view.present({ width: this.canvas.width, height: this.canvas.height, visible: true, scene: source.scene, currentCamera: source.currentCamera }, delta);
   }
 

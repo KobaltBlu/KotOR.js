@@ -235,6 +235,10 @@ export class UI3DRenderer extends EventListenerModel {
 
   odysseyModels: KotOR.OdysseyModel3D[] = [];
   selectionBox = new THREE.BoxHelper(new THREE.Object3D(), 0xffffff);
+  /** World bounds of the selection, refreshed with the box each frame. */
+  private readonly selectionBounds = new THREE.Box3();
+  /** Editor line drawers for the WebGPU viewport (grids and the like), keyed by owner. */
+  readonly gpuLines = new Map<string, (lines: KotOR.LineBuilder) => void>();
   disableSelection: boolean = false;
 
   flyControls: FirstPersonControls;
@@ -1328,6 +1332,7 @@ export class UI3DRenderer extends EventListenerModel {
       get currentCamera() { return viewport.guiMode ? null : viewport.currentCamera; },
       get clearColor() { return viewport.clearColor; },
       get enabled() { return viewport.enabled; },
+      drawLines(lines) { viewport.drawGpuLines(lines); },
       ambient: { r: 0.5, g: 0.5, b: 0.5 },
       sun: { r: 0.35, g: 0.35, b: 0.35 },
     }).then((view) => {
@@ -1338,6 +1343,11 @@ export class UI3DRenderer extends EventListenerModel {
       this.gpuViewPending = false;
       console.warn('UI3DRenderer: WebGPU viewport unavailable', error);
     });
+  }
+
+  private drawGpuLines(lines: KotOR.LineBuilder): void {
+    for(const draw of this.gpuLines.values()) draw(lines);
+    if(this.selectionBox.visible && !this.selectionBounds.isEmpty()) lines.box(this.selectionBounds, 0xffffff);
   }
 
   private buildCamera(){
@@ -1641,6 +1651,7 @@ export class UI3DRenderer extends EventListenerModel {
       this.renderer.clear();
       if (this.selectionBox.visible) {
         this.selectionBox.update();
+        if (this.gpuView) this.selectionBounds.setFromObject(this.selectionBox.object, true);
       }
 
       const delta = idle ? (1 / Math.max(1, this.viewportPerfPolicy.idleRenderHz)) : rawDelta;

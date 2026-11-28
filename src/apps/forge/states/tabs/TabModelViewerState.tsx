@@ -265,6 +265,9 @@ export class TabModelViewerState extends TabState {
       this.applySelectedOdysseyNode(odysseyNode);
     });
     this.ui3DRenderer.scene.add(this.groundMesh);
+    this.ui3DRenderer.gpuLines.set('ground', (lines) => {
+      if(this.groundMesh.visible) lines.grid(2500, 100, this.groundColor.getHex('srgb-linear'));
+    });
     this.ui3DRenderer.scene.add(this.layout_group);
 
     this.layoutSceneGraphNode = new SceneGraphNode({
