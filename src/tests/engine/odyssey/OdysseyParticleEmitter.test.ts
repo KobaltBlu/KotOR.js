@@ -3,7 +3,7 @@ import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import {
   OdysseyParticleEmitter, PARTICLE_FLOATS, PARTICLE_MAX_AGE, PARTICLE_NEWBORN, PARTICLE_POSITION, PARTICLE_STATE,
-  PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_P2P_BEZIER, SIM_P2P_GRAVITY, SIM_ROTATE_INHERIT, SIM_SINGLE,
+  PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_WEATHER, SIM_P2P_BEZIER, SIM_P2P_GRAVITY, SIM_ROTATE_INHERIT, SIM_SINGLE,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import { chunkResRef, EMITTER_HEADER_FLOATS, packEmitterHeader, packSimParams, particleRenderMode } from "@engine/render/gpu/GpuParticles";
 
@@ -177,6 +177,22 @@ describe("GPU particle packing", () => {
     expect(sim[1]).toBeCloseTo(9.81);
     expect(Array.from(sim.slice(4, 7))).toEqual([2, 3, 4]);
     expect(PARTICLE_FLOATS).toBe(16);
+  });
+});
+
+describe("weather emitters", () => {
+  it("wrap around the camera only when marked as weather", () => {
+    const e = new OdysseyParticleEmitter(emitterNode());
+    const cameraPosition = new Vector3(12, -4, 3);
+    e.tick(0.05, at(0, 0, 8), { cameraPosition });
+    expect(e.step.flags & SIM_WEATHER).toBe(0);
+    e.weather = true;
+    e.tick(0.05, at(0, 0, 8), { cameraPosition });
+    expect(e.step.flags & SIM_WEATHER).toBe(SIM_WEATHER);
+    const sim = packSimParams(e, new Float32Array(36));
+    expect([sim[34], sim[35]]).toEqual([12, -4]);
+    e.tick(0.05, at(0, 0, 8), {});
+    expect(e.step.flags & SIM_WEATHER).toBe(0);
   });
 });
 

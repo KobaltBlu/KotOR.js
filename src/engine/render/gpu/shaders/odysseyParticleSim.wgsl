@@ -26,6 +26,10 @@
 // it dead). A particle left slower than sqrt(0.5) rests (state 3) 0.02 off
 // the face (plus its start size for splat emitters), keeping the face
 // normal in velocity.xyz, and ages in place; renderers lay it on the face.
+//
+// Weather emitters (rain, snow) fold each standard step's X/Y into a 10 x 10
+// box around the camera with a truncating fmod, so the FX stays with the
+// view as its models follow the camera; the motion-blur tail moves along.
 
 struct EmitterParams {
   colorStart: vec4<f32>,
@@ -76,7 +80,8 @@ struct SimParams {
   p2pControl1: vec4<f32>,
   // xyz Bezier control point 2, w gravity
   p2pControl2: vec4<f32>,
-  // x bounceCo, y extra lift off the face when resting (splat size)
+  // x bounceCo, y extra lift off the face when resting (splat size),
+  // zw weather wrap centre (camera XY)
   bounce: vec4<f32>,
 };
 
@@ -90,6 +95,16 @@ const SIM_ROTATE_INHERIT: u32 = 64u;
 const SIM_P2P_GRAVITY: u32 = 128u;
 const SIM_P2P_BEZIER: u32 = 256u;
 const SIM_BOUNCE: u32 = 512u;
+const SIM_WEATHER: u32 = 1024u;
+const WEATHER_HALF: f32 = 5.0;
+
+// One axis of the weather wrap: offset from the centre folded into about
+// [-half, half] the way C fmod truncates.
+fn weather_fold(offset: f32) -> f32 {
+  let d = offset + WEATHER_HALF;
+  let period = WEATHER_HALF * 2.0;
+  return select((d % period) - WEATHER_HALF, (d % period) + WEATHER_HALF, d < 0.0);
+}
 const STATE_RESTING: f32 = 3.0;
 
 // A particle that just came to rest drops its tail and inherited velocity.
@@ -330,6 +345,12 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
   pos = pos + sim.wind.xyz;
   vel.z = vel.z - sim.step.y * dt;
   bounce_walkmesh(flags, start, &pos, &vel, &alive, dt);
+  if ((flags & SIM_WEATHER) != 0u) {
+    let center = sim.bounce.zw;
+    let wrapped = center + vec2<f32>(weather_fold(pos.x - center.x), weather_fold(pos.y - center.y));
+    tail = vec3<f32>(tail.xy + (wrapped - pos.xy), tail.z);
+    pos = vec3<f32>(wrapped, pos.z);
+  }
 
   p.position = vec4<f32>(pos, age);
   p.velocity = vec4<f32>(vel, maxAge);

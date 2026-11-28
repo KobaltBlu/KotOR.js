@@ -42,6 +42,10 @@ export const SIM_P2P_GRAVITY = 128;
 export const SIM_P2P_BEZIER = 256;
 /** Bounce off the area walkmesh (floors and walls); slow particles come to rest on it. */
 export const SIM_BOUNCE = 512;
+/** Weather: live particles wrap in X/Y around the camera (WEATHER_WRAP_HALF either side). */
+export const SIM_WEATHER = 1024;
+/** Half extent of the weather wrap box around the camera. */
+export const WEATHER_WRAP_HALF = 5;
 /** Particle state set by the simulation: resting on the walkmesh (ages, no longer moves). */
 export const PARTICLE_RESTING = 3;
 
@@ -121,6 +125,8 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   controlPTRadius = 0;
   combineTime = 0;
   bounceCo = 0;
+  /** Weather emitter (rain/snow FX): particles stay in a box around the camera. */
+  weather = false;
   p2pBezier2 = 0;
   p2pBezier3 = 0;
   _detonate = 0;
@@ -161,6 +167,8 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     p2pThresholdSq: 0,
     /** Seconds a Bezier particle takes to arrive. */
     p2pTransit: 1,
+    /** Weather wrap centre (camera XY, SIM_WEATHER). */
+    weatherCenter: new Vector3(),
   };
 
   private ages = new Float32Array(0);
@@ -269,6 +277,10 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     simFlags |= this.stepP2P();
     // Only the standard motion collides; point-to-point particles never bounce.
     if (flags.canBounce && env.collision && !(simFlags & (SIM_P2P_GRAVITY | SIM_P2P_BEZIER))) simFlags |= SIM_BOUNCE;
+    if (this.weather && env.cameraPosition && !(simFlags & (SIM_P2P_GRAVITY | SIM_P2P_BEZIER))) {
+      simFlags |= SIM_WEATHER;
+      step.weatherCenter.copy(env.cameraPosition);
+    }
     step.flags = simFlags;
     const wind = flags.affectedByWind ? (env.windLevel ?? 0) * 0.01 : 0;
     step.wind.copy(EMITTER_WIND_DIRECTION).multiplyScalar(wind > 1e-6 ? wind * dt : 0);

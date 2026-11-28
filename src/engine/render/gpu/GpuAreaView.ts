@@ -15,6 +15,7 @@ import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { GpuGrass, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
 import { createGpuEmitter, GpuParticleSystem, registerParticleShader, supportsGpuEmitter, type GpuEmitterHandle, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
+import { GpuWeather } from "@engine/render/gpu/GpuWeather";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
@@ -113,6 +114,8 @@ export class GpuAreaView {
   readonly camera = new GPUCamera(55, 1, 0.1, 1000, true);
   readonly renderer: Renderer;
   readonly textures: GpuTextureCache;
+  /** Rain / snow / lightning from the area's weather state. */
+  private readonly weather: GpuWeather;
   private readonly rooms = new Map<string, Group>();
   /** Each built room's MDL lights, fixed in world space. */
   private readonly roomLights = new Map<string, GpuOdysseyLight[]>();
@@ -155,6 +158,7 @@ export class GpuAreaView {
     this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
     this.renderer.computeJobs.add(this.particles);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
+    this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.renderer.visibleBundleGroups = new Set();
   }
 
@@ -235,6 +239,7 @@ export class GpuAreaView {
     this.syncParticleEnvironment();
     this.updateObjects();
     this.updateRoomEmitters(area);
+    this.weather.update(area.weather?.visual, this.frameDelta);
     this.updateLights(area);
     this.updateGrass(area);
     this.textures.updateAnimations(this.frameDelta);
@@ -258,6 +263,7 @@ export class GpuAreaView {
       this.scene.remove(group);
       group.disposeEmitters();
     }
+    this.weather.clear();
     this.particles.disposeAll();
     this.particles.collision.clear();
     this.collisionWalkmeshes = 0;
