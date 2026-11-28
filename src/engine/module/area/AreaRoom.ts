@@ -381,7 +381,7 @@ export class AreaRoom {
     return (
       (model.animationManager?.runs?.length ?? 0) > 0 ||
       (model.animLoops?.length ?? 0) > 0 ||
-      (model.emitters?.length ?? 0) > 0
+      (model.emitterNodes?.length ?? 0) > 0
     );
   }
 

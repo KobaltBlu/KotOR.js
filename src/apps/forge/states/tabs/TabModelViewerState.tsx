@@ -214,16 +214,6 @@ export class TabModelViewerState extends TabState {
       this.model.animationManager.currentAnimationState = this.currentAnimationState;
     }
 
-    next.emitters.map((emitter) => {
-      // Lightning / P2P: override MDL omenref (e.g. v_coldray_dur) with the gizmo.
-      if(
-        emitter.node?.updateMode === 'Lightning' ||
-        emitter.node?.flags?.isP2P ||
-        emitter.hasReferenceTarget
-      ){
-        emitter.setReferenceNode(this.ui3DRenderer.referenceNode);
-      }
-    });
 
     this.ui3DRenderer.sceneGraphManager.rebuild();
     TabModelViewerState.applyModelViewerLayers(this.model, this.modelViewerLayerVisibility, {
@@ -424,15 +414,6 @@ export class TabModelViewerState extends TabState {
               this.currentAnimation = this.animations[this.selectedAnimationIndex];
               this.paused = true;
 
-              model.emitters.map( (emitter) => {
-                if(
-                  emitter.node?.updateMode === 'Lightning' ||
-                  emitter.node?.flags?.isP2P ||
-                  emitter.hasReferenceTarget
-                ){
-                  emitter.setReferenceNode(this.ui3DRenderer.referenceNode);
-                }
-              })
 
               if(model.camerahook){
                 const camera = new THREE.PerspectiveCamera( 75, window.innerWidth / window.innerHeight, 0.1, 1000 );
@@ -1101,22 +1082,7 @@ export class TabModelViewerState extends TabState {
       model.childModels[i].visible = layers.childModels;
     }
 
-    const roots: KotOR.OdysseyModel3D[] = [model, ...model.childModels];
-    for (let r = 0; r < roots.length; r++) {
-      const m = roots[r];
-      const rootVisible = m === model || layers.childModels;
-      if (!rootVisible) continue;
-
-      for (let e = 0; e < m.emitters.length; e++) {
-        m.emitters[e].visible = layers.emitters;
-      }
-    }
-
     model.traverse((obj) => {
-      if (obj instanceof KotOR.OdysseyEmitter3D) {
-        obj.visible = layers.emitters;
-        return;
-      }
       if (obj instanceof KotOR.OdysseyLight3D || obj instanceof THREE.Light) {
         obj.visible = layers.lights;
         return;

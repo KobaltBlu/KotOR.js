@@ -6,7 +6,6 @@ import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeReference } from "@engine/odyssey/OdysseyModelNodeReference";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
-import { OdysseyEmitter3D } from "@engine/render/three/odyssey/OdysseyEmitter3D";
 import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 import type { NodeParseContext } from "@engine/render/three/odyssey/OdysseyModel3DNodeParseContext";
@@ -72,20 +71,6 @@ function attachLightIfNeeded(
   }
 }
 
-function attachEmitterIfNeeded(
-  odysseyModel: OdysseyModel3D,
-  node: OdysseyObject3D,
-  odysseyNode: OdysseyModelNode,
-): void {
-  if ((odysseyNode.nodeType & OdysseyModelNodeType.Emitter) == OdysseyModelNodeType.Emitter && odysseyNode) {
-    node.emitter = new OdysseyEmitter3D(odysseyNode);
-    node.emitter.context = odysseyModel.context;
-    node.emitter.name = odysseyNode.name + "_em";
-    node.add(node.emitter);
-    odysseyModel.emitters.push(node.emitter);
-  }
-}
-
 /**
  * Reference child models load asynchronously; the placeholder node is parented first, then
  * {@link OdysseyModel3D.FromMDL} resolves and attaches the child graph (same as legacy behavior).
@@ -100,8 +85,9 @@ function attachReferenceIfNeeded(
   if ((odysseyNode.nodeType & OdysseyModelNodeType.Reference) != OdysseyModelNodeType.Reference || !odysseyNode) {
     return;
   }
-  if (parentNode instanceof OdysseyObject3D && parentNode.emitter instanceof OdysseyEmitter3D) {
-    parentNode.emitter.setReferenceNode(node);
+  // An emitter's reference child marks where its beams end; it loads no model.
+  if (parentNode instanceof OdysseyObject3D && parentNode.odysseyModelNode &&
+    (parentNode.odysseyModelNode.nodeType & OdysseyModelNodeType.Emitter) == OdysseyModelNodeType.Emitter) {
     return;
   }
   const ref = odysseyNode as OdysseyModelNodeReference;
@@ -190,7 +176,9 @@ export function parseOdysseyNode(
 
   attachMeshIfNeeded(odysseyModel, node, odysseyNode, parseContext);
   attachLightIfNeeded(odysseyModel, node, odysseyNode, parseContext);
-  attachEmitterIfNeeded(odysseyModel, node, odysseyNode);
+  if ((odysseyNode.nodeType & OdysseyModelNodeType.Emitter) == OdysseyModelNodeType.Emitter) {
+    odysseyModel.emitterNodes.push(node);
+  }
   attachReferenceIfNeeded(odysseyModel, parentNode, node, odysseyNode, parseContext);
 
   assignNamedModelHook(odysseyModel, node.name, node);

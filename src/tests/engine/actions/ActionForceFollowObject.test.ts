@@ -10,7 +10,6 @@ const queue: { type: number; params: unknown[] }[] = [];
 jest.mock("@engine/render/three/odyssey", () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
-  OdysseyEmitter3D: class {},
   OdysseyLight3D: class {},
 }));
 

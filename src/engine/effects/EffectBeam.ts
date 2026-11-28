@@ -133,13 +133,6 @@ export class EffectBeam extends GameEffect {
     // nwscript: nBodyPart is the origin on oEffector (BODY_NODE_HAND → handconjure).
     const origin = this.resolveBodyNode(caster, this.getInt(1)) || caster.model;
     origin.add(this.model);
-
-    // Beam end = ApplyEffectToObject target. MDL omenref (v_coldray_dur omenref01)
-    // is the default preview hook; EffectBeam retargets Lightning via setReferenceNode.
-    const targetModel = this.object?.model;
-    if(targetModel){
-      this.model.setEmitterTarget(targetModel);
-    }
   }
 
   /**

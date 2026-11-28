@@ -21,7 +21,6 @@ import { type OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB"
 import { type OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { IOdysseyModelHeader } from "@core/interface/odyssey/IOdysseyModelHeader";
 import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
-import { OdysseyEmitter3D } from "@engine/render/three/odyssey/OdysseyEmitter3D";
 import { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
 import { type IGameContext } from "@engine/interface/engine/IGameContext";
 import { type NodeParseContext } from "@engine/render/three/odyssey/OdysseyModel3DNodeParseContext";
@@ -64,7 +63,8 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
   context: IGameContext = undefined;
   odysseyAnimations: OdysseyModelAnimation[] = [];
   odysseyAnimationMap: Map<string, OdysseyModelAnimation> = new Map<string, OdysseyModelAnimation>();
-  emitters: OdysseyEmitter3D[] = [];
+  /** Nodes that carry an MDL emitter (the WebGPU view simulates their particles). */
+  emitterNodes: OdysseyObject3D[] = [];
   lights: any = [];
   aabb: OdysseyModelNodeAABB = {} as any;
   parentModel: any = undefined;
@@ -317,12 +317,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     return undefined;
   }
 
-  disableEmitters(){
-    for(let i = 0; i < this.emitters.length; i++){
-      this.emitters[i].disable();
-    }
-  };
-
   dispose(node?: THREE.Object3D){
 
     if(node == null)
@@ -333,11 +327,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
       if(childModel3D){
         childModel3D.dispose();
       }
-    }
-
-    for(let i = 0; i < this.emitters.length; i++){
-      if((this.emitters[i] as any).group)
-        this.emitters[i].removeFromParent();
     }
 
     // console.log('dispose', node)
@@ -354,25 +343,13 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
         }
       }
 
-      if((object as any).emitter){
-        if(this.modelHeader.classification == 1){
-          if((object as any).emitter.group){
-            (object as any).emitter.group.dispose();
-          }
-        }else{
-          if((object as any).emitter.group){
-            (object as any).emitter.remove();
-          }
-        }
-      }
-
       this.dispose(object);
     }
 
     if(node instanceof OdysseyModel3D){
       this.editorSync.unsubscribe();
       this.odysseyAnimations = [];
-      this.emitters = [];
+      this.emitterNodes = [];
       this.lights = [];
       this.aabb = {} as any;
 
@@ -448,13 +425,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
     this.animationManager.update(delta);
 
-    if(this.animateFrame){
-      //Update emitters
-      for(let i = 0; i < this.emitters.length; i++){
-        this.emitters[i].tick(delta);
-      }
-    }
-    
     //Update childModels (propagate pose gate so equipment emitters stay quiet too)
     for(let i = 0; i < this.childModels.length; i++){
       const child = this.childModels[i];
@@ -470,22 +440,6 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
     this.oddFrame = !this.oddFrame;
 
   }
-
-  setEmitterTarget(node: OdysseyObject3D | OdysseyModel3D | THREE.Object3D){
-    if(!node) return;
-    for(let i = 0; i < this.emitters.length; i++){
-      const em = this.emitters[i];
-      // Lightning / P2P beams retarget via EffectBeam (e.g. v_coldray_dur).
-      // Do not use !!referenceNode — emitters always hold a default placeholder Object3D.
-      if(
-        em.node?.updateMode === 'Lightning' ||
-        em.node?.flags?.isP2P ||
-        em.hasReferenceTarget
-      ){
-        em.setReferenceNode(node);
-      }
-    }
-  };
 
   setPuppeteer(pup: OdysseyModel3D = undefined){
     this.puppeteer = pup;
@@ -741,20 +695,8 @@ export class OdysseyModel3D extends OdysseyObject3D implements IModelHandle {
 
   playEvent(event: string, index: number = 0){
     //console.log(event)
-    if(event == 'detonate'){
-      let idx = 0;
-      for(let i = 0; i < this.emitters.length; i++){
-        let emitter = this.emitters[i];
-        if(emitter.type == 'OdysseyEmitter'){
-          if(emitter.updateType == 'Explosion'){
-            if(idx == index){
-              emitter.detonate();
-            }
-            idx++;
-          }
-        }
-      }
-    }else{
+    // Explosion emitters detonate in the WebGPU model's own animation.
+    if(event != 'detonate'){
       this.dispatchEvent({type: 'playEvent', event: event});
     }
 

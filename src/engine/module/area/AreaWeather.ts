@@ -447,8 +447,6 @@ export class AreaWeather {
         if(this.models[i]) continue;
         const model = await OdysseyModel3D.FromMDL(mdl, { context: GameState });
         model.playAnimation(type === WeatherCondition.SNOW ? 'snow' : 'rain', true);
-        // SetEmitterAsWeather(1) — PartEmitter
-        this.markEmittersAsWeather(model);
         this.models[i] = model;
         group.add(model);
       }
@@ -479,14 +477,6 @@ export class AreaWeather {
     }
   }
 
-  /** SetEmitterAsWeather — mark every emitter under the weather Gob. */
-  private markEmittersAsWeather(model: OdysseyModel3D){
-    const emitters = model.emitters;
-    if(!emitters) return;
-    for(let i = 0; i < emitters.length; i++){
-      emitters[i].isWeather = true;
-    }
-  }
 
   private updateWeatherPositions(delta: number = 0){
     const player = GameState.PartyManager.getCurrentPlayer?.();

@@ -15,7 +15,6 @@ const jumpFacingFromOrientation = jest.fn((_ox: number, _oy: number) => 0.5);
 jest.mock('@engine/render/three/odyssey', () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
-  OdysseyEmitter3D: class {},
   OdysseyLight3D: class {},
 }));
 

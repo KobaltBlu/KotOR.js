@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { type OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { type OdysseyModelChangeEvent } from "@engine/odyssey/OdysseyModel";
-import { OdysseyEmitter3D } from "@engine/render/three/odyssey/OdysseyEmitter3D";
 import { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
 import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 import { buildOdysseyNodeMesh } from "@engine/render/three/odyssey/OdysseyMeshBuilder";
@@ -107,13 +106,6 @@ export class OdysseyModel3DEditorSync {
     // The node's MDL geometry view is rebuilt below from the edited source.
     delete (runtimeNode as { geometry?: unknown }).geometry;
 
-    if (runtimeNode.emitter) {
-      const emitterIdx = model.emitters.indexOf(runtimeNode.emitter);
-      if (emitterIdx >= 0) model.emitters.splice(emitterIdx, 1);
-      runtimeNode.emitter.removeFromParent();
-      runtimeNode.emitter = undefined;
-    }
-
     if (runtimeNode.light) {
       if (model.context?.lightManager && runtimeNode.light instanceof OdysseyLight3D) {
         model.context.lightManager.removeLight(runtimeNode.light);
@@ -131,13 +123,6 @@ export class OdysseyModel3DEditorSync {
     }
     if ((sourceNode.nodeType & OdysseyModelNodeType.Light) == OdysseyModelNodeType.Light) {
       runtimeNode.light = OdysseyModel3D.NodeLightBuilder(model, runtimeNode, sourceNode as any, model.options);
-    }
-    if ((sourceNode.nodeType & OdysseyModelNodeType.Emitter) == OdysseyModelNodeType.Emitter) {
-      runtimeNode.emitter = new OdysseyEmitter3D(sourceNode as any);
-      runtimeNode.emitter.context = model.context;
-      runtimeNode.emitter.name = sourceNode.name + '_em';
-      runtimeNode.add(runtimeNode.emitter);
-      model.emitters.push(runtimeNode.emitter);
     }
 
     runtimeNode.updateMatrixWorld(true);

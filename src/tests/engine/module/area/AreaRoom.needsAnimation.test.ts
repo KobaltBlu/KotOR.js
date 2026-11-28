@@ -10,7 +10,7 @@ describe("AreaRoom.roomModelNeedsAnimation", () => {
   it("is false for empty static room models", () => {
     const model = {
       animLoops: [],
-      emitters: [],
+      emitterNodes: [],
       danglyMeshes: [],
       animDummyInstanceBatches: [],
     } as unknown as OdysseyModel3D;
@@ -21,7 +21,7 @@ describe("AreaRoom.roomModelNeedsAnimation", () => {
     expect(
       AreaRoom.roomModelNeedsAnimation({
         animLoops: [{}],
-        emitters: [],
+        emitterNodes: [],
         danglyMeshes: [],
         animDummyInstanceBatches: [],
       } as unknown as OdysseyModel3D)
@@ -29,7 +29,7 @@ describe("AreaRoom.roomModelNeedsAnimation", () => {
     expect(
       AreaRoom.roomModelNeedsAnimation({
         animLoops: [],
-        emitters: [{}],
+        emitterNodes: [{}],
         danglyMeshes: [],
         animDummyInstanceBatches: [],
       } as unknown as OdysseyModel3D)
@@ -41,7 +41,7 @@ describe("AreaRoom.roomModelNeedsAnimation", () => {
       AreaRoom.roomModelNeedsAnimation({
         animationManager: { runs: [{}] },
         animLoops: [],
-        emitters: [],
+        emitterNodes: [],
         danglyMeshes: [],
         animDummyInstanceBatches: [],
       } as unknown as OdysseyModel3D)

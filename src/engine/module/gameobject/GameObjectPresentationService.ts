@@ -26,9 +26,6 @@ export class GameObjectPresentationService {
 
   setContext(ctx: any){
     this.host.context = ctx;
-    if(this.host.model instanceof OdysseyModel3D){
-      this.host.model.emitters.forEach((emitter) => emitter.context = ctx);
-    }
   }
 
   getModel(){

@@ -13,7 +13,6 @@ const classifyJumpDestination = jest.fn(() => ({ kind: 'same' }));
 jest.mock('@engine/render/three/odyssey', () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
-  OdysseyEmitter3D: class {},
   OdysseyLight3D: class {},
 }));
 

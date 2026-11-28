@@ -471,22 +471,9 @@ export class GUIListBox extends GUIControl {
     this.markListRttDirty();
   }
 
+  /** The WebGPU GUI draws the list's nodes clipped to its quad; only their matrices need to be current. */
   render(){
-    const oldClearColor = new Color();
-    this.menu.context.renderer.getClearColor(oldClearColor);
-    const oldClearAlpha =
-      typeof (this.menu.context.renderer as any).getClearAlpha === 'function'
-        ? (this.menu.context.renderer as any).getClearAlpha()
-        : 1;
-    this.menu.context.renderer.setClearColor(this.clearColor, 0);
-    this.menu.context.renderer.setRenderTarget(this.texture);
-    this.menu.context.renderer.clear(true, true, true);
     flushGuiMatrices();
-    this.menu.context.renderer.render(this.scene, this.camera);
-    (this.texture as any).needsUpdate = true;
-    this.menu.context.renderer.setRenderTarget(null);
-    this.targetMaterial.needsUpdate = true;
-    this.menu.context.renderer.setClearColor(oldClearColor, oldClearAlpha);
   }
 
   calculatePosition(){

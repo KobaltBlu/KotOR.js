@@ -1493,7 +1493,6 @@ export class GameObject {
             setTimeout(() => {
               effectMDL.stopAnimation();
               this.model.remove(effectMDL);
-              effectMDL.disableEmitters();
               setTimeout( () => {
                 if(this.model instanceof OdysseyModel3D){
                   let index = this.model.effects.indexOf(effectMDL);

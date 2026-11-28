@@ -11,7 +11,11 @@ export interface EmitterSectionProps {
 export const EmitterSection: React.FC<EmitterSectionProps> = ({ node, modelNode }) => {
   const flagEntries = Object.entries(modelNode.flags || {}).filter(([, v]) => v);
 
-  const refNode = node.emitter?.referenceNode;
+  // The emitter's reference child (omenref) marks where its beams end.
+  const refNode = node.children.find((child) =>
+    child instanceof KotOR.OdysseyObject3D &&
+    ((child.odysseyModelNode?.nodeType ?? 0) & KotOR.OdysseyModelNodeType.Reference) == KotOR.OdysseyModelNodeType.Reference
+  );
   const hasRefNode = refNode && refNode.name;
 
   const [refX, setRefX] = useState<string>(hasRefNode ? refNode.position.x.toFixed(4) : '0');

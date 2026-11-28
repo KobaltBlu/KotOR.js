@@ -4,7 +4,6 @@ import {shadertoy_perlin} from "@engine/render/shaders/chunks/ShaderToyPerlin";
 THREE.ShaderChunk.shadertoy_perlin = shadertoy_perlin;
 
 import { Shader } from "@engine/render/shaders/Shader";
-import { ShaderOdysseyEmitter } from "@engine/render/shaders/ShaderOdysseyEmitter";
 import { ShaderAuroraGUI } from "@engine/render/shaders/ShaderAuroraGUI";
 import { ShaderGUIVoid } from "@engine/render/shaders/ShaderGUIVoid";
 import { ShaderGUIBackground } from "@engine/render/shaders/ShaderGUIBackground";
@@ -39,7 +38,6 @@ export class ShaderManager {
 
 }
 
-ShaderManager.AddShader(new ShaderOdysseyEmitter());
 ShaderManager.AddShader(new ShaderAuroraGUI());
 ShaderManager.AddShader(new ShaderGUIVoid());
 ShaderManager.AddShader(new ShaderGUIBackground());
