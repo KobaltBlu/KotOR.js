@@ -203,6 +203,8 @@ export class GpuAreaView {
     this.rooms.clear();
     this.roomLights.clear();
     this.shadowSelector.clear();
+    this.textures.clearUVAnimations();
+    this.textures.defaultEnvMap = area?.defaultEnvMap ?? '';
     this.objects.clear();
     this.objectParts.clear();
     this.area = area;

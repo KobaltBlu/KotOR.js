@@ -202,6 +202,10 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   if (options.receiveShadow) material.defines.USE_SHADOWS = true;
   const selfIllum = node.controllers?.get(OdysseyModelControllerType.SelfIllumColor)?.data?.[0];
   if (selfIllum) { material.params[3] = selfIllum.x; material.params[4] = selfIllum.y; material.params[5] = selfIllum.z; }
+  if (node.nAnimateUV && (node.fUVDirectionX || node.fUVDirectionY || node.fUVJitter)) {
+    material.defines.USE_ANIMATED_UV = true;
+    textures.animateUV(material, node.fUVDirectionX || 0, node.fUVDirectionY || 0, node.fUVJitter || 0, node.fUVJitterSpeed || 0);
+  }
   if (node.transparencyHint) material.transparent = true;
   if (material.transparent) material.depthWrite = false;
   // Hidden until its textures arrive, so a mesh never flashes untextured.
@@ -210,6 +214,23 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   return material;
 }
 
+/** A TXI envmap name to load: "DEFAULT" means the area's DefaultEnvMap; '' when there is none. */
+export function resolveEnvMapName(name: unknown, defaultEnvMap: string): string {
+  const value = typeof name === 'string' ? name.trim() : '';
+  if (!value) return '';
+  const resolved = value.toUpperCase() === 'DEFAULT' ? defaultEnvMap.trim() : value;
+  return isTextureName(resolved.toLowerCase()) ? resolved.toLowerCase() : '';
+}
+
+const ENVMAP_SAMPLER: GPUSamplerDescriptor = {
+  magFilter: 'linear',
+  minFilter: 'linear',
+  mipmapFilter: 'linear',
+  addressModeU: 'clamp-to-edge',
+  addressModeV: 'clamp-to-edge',
+  addressModeW: 'clamp-to-edge',
+};
+
 /** True when an MDL texture name refers to a real texture. */
 export function isTextureName(name: string): boolean {
   return !!name && name !== 'null' && name !== 'toolcolors';
@@ -217,7 +238,8 @@ export function isTextureName(name: string): boolean {
 
 /**
  * Load a material's diffuse map and lightmap, apply the texture's alpha
- * rules (TXI / TPC header) and show the material once both are bound.
+ * rules (TXI / TPC header), bind the TXI's environment cube map, and show
+ * the material once everything is bound.
  */
 export async function applyOdysseyTextures(material: Material, map: string, lightmap: string, textures: GpuTextureCache, fallbackMap = ''): Promise<void> {
   const loadDiffuse = async (): Promise<Awaited<ReturnType<GpuTextureCache['load']>>> => {
@@ -237,6 +259,15 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
     if (a.transparent) { material.transparent = true; material.depthWrite = false; }
     if (a.additive) { material.blending = 'additive'; material.depthWrite = false; }
     if (a.decal) material.side = 'double';
+    const envName = resolveEnvMapName(diffuse.txi.envMapTexture, textures.defaultEnvMap);
+    const env = envName ? await textures.load(envName) : null;
+    if (env && env.uploaded.dimension === 'cube') {
+      material.setTexture('envMap', { texture: env.uploaded.texture, dimension: 'cube', sampler: ENVMAP_SAMPLER });
+      material.defines.USE_ENVMAP = true;
+      material.params[6] = typeof diffuse.txi.envMapAlpha === 'number' ? diffuse.txi.envMapAlpha : 1;
+      // Reflective meshes are lit (unless baked).
+      if (!baked) material.defines.USE_LIGHTING = true;
+    }
   }
   if (baked) {
     textures.bindLightmap(material, baked);

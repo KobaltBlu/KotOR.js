@@ -56,6 +56,10 @@ export class GpuTextureCache {
   private readonly pools = new Map<string, TextureLayerPool>();
   /** Cycle textures playing on materials (one clock per texture, as the game keeps). */
   private readonly animations = new Map<GpuTextureEntry, { index: number; accumulator: number; materials: Set<Material> }>();
+  /** MDL animated UVs: offsets advance by the node's direction once per rendered frame. */
+  private readonly uvAnimations = new Map<Material, { dx: number; dy: number; jitter: number; speed: number; x: number; y: number; phase: number }>();
+  /** The area's DefaultEnvMap, which TXI envmaps named "DEFAULT" resolve to. */
+  defaultEnvMap = '';
   /** Materials sampling each pool, with the pool generation they were bound at. */
   private readonly lightmapUsers = new Map<TextureLayerPool, Map<Material, number>>();
   readonly mipmaps: MipmapGenerator;
@@ -99,11 +103,41 @@ export class GpuTextureCache {
   }
 
   /**
-   * Advance cycle textures: after 1/fps seconds a texture steps to its next
-   * frame (the accumulator resets rather than carrying over, as the game's
-   * cycle controller does).
+   * Scroll a material's UVs like an MDL animated-UV mesh: the offset grows by
+   * (dirX, dirY) and the jitter phase by jitterSpeed every rendered frame.
+   * Written to material params[7..10] (MaterialData.params2: offset xy,
+   * jitter, phase).
+   */
+  animateUV(material: Material, dirX: number, dirY: number, jitter: number, jitterSpeed: number): void {
+    this.uvAnimations.set(material, { dx: dirX, dy: dirY, jitter, speed: jitterSpeed, x: 0, y: 0, phase: 0 });
+    material.params[9] = jitter;
+  }
+
+  /** Stop every UV animation (area change: every model is rebuilt). */
+  clearUVAnimations(): void {
+    this.uvAnimations.clear();
+  }
+
+  /** Stop scrolling a material's UVs (it is no longer drawn). */
+  stopUVAnimation(material: Material): void {
+    this.uvAnimations.delete(material);
+  }
+
+  /**
+   * Advance animated UVs by one frame, and cycle textures: after 1/fps
+   * seconds a texture steps to its next frame (the accumulator resets rather
+   * than carrying over, as the game's cycle controller does).
    */
   updateAnimations(delta: number): void {
+    for (const [material, uv] of this.uvAnimations) {
+      // Wrap the offset so it never loses float precision.
+      uv.x = (uv.x + uv.dx) % 1;
+      uv.y = (uv.y + uv.dy) % 1;
+      uv.phase += uv.speed;
+      const params = material.params;
+      params[7] = uv.x; params[8] = uv.y; params[9] = uv.jitter; params[10] = uv.phase;
+      material.markDataChanged();
+    }
     if (delta <= 0) return;
     for (const [entry, animation] of this.animations) {
       animation.accumulator += delta;
