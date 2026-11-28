@@ -10,7 +10,7 @@ import type { QuadraticBezierCurve3 } from "@math";
  * @interface
  */
 export interface IOdysseyControllerFrameGeneric {
-  /** Bezier control A (plain xyz at parse; may become THREE.Vector3 lazily). */
+  /** Bezier control A (plain xyz at parse; may become Vector3 lazily). */
   a?: { x: number; y: number; z: number };
   b?: { x: number; y: number; z: number };
   c?: { x: number; y: number; z: number };

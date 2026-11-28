@@ -136,7 +136,7 @@ export class AudioEmitter {
     y = isNaN(y) ? this.position.y : y;
     z = isNaN(z) ? this.position.z : z;
 
-    // We need to cache the values below because setPosition stores the floats in a higher precision than THREE.Vector3
+    // We need to cache the values below because setPosition stores the floats in a higher precision than Vector3
     // which could keep them from matching when compared
     if(this.position.x != x || this.position.y != y || this.position.z != z){
       this.position.x = x;
