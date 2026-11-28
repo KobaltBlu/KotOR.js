@@ -11,14 +11,22 @@ export interface IOdysseyLightingDebugValues {
   strengthScaleLocal: number;
   /** Shadow strength multiplier for area/sun lights. */
   strengthScaleDistant: number;
-  /** Local lights: PCF tap spacing in texels (0 = one hard tap). */
+  /** Soft shadows: local lights' PCF tap spacing in texels. */
   softTexelSpreadLocal: number;
-  /** Distant lights: PCF tap spacing in texels (0 = one hard tap). */
+  /** Soft shadows: distant lights' PCF tap spacing in texels. */
   softTexelSpreadDistant: number;
-  /** Radial fade start, as a fraction of the light's influence. */
+  /** Soft shadows: local lights' depth compare half-width. */
+  softDepthWidthLocal: number;
+  /** Soft shadows: distant lights' depth compare half-width. */
+  softDepthWidthDistant: number;
+  /** Hard shadows: radial fade start, as a fraction of the light's influence. */
   influenceFadeStart: number;
-  /** Shadow map UV border fade width. */
+  /** Soft shadows: radial fade start (a gentler disk falloff). */
+  influenceFadeStartSoft: number;
+  /** Hard shadows: shadow map UV border fade width. */
   mapEdgeFade: number;
+  /** Soft shadows: shadow map UV border fade width. */
+  mapEdgeFadeSoft: number;
   /** Receiver bias scale on lightmapped floors. */
   floorBiasScale: number;
   /** Min receiver normal z for the floor bias path. */
@@ -40,10 +48,14 @@ export type OdysseyLightingDebugKey = keyof IOdysseyLightingDebugValues;
 export const ODYSSEY_LIGHTING_DEBUG_DEFAULTS: Readonly<IOdysseyLightingDebugValues> = Object.freeze({
   strengthScaleLocal: 0.50,
   strengthScaleDistant: 1.35,
-  softTexelSpreadLocal: 1.0,
-  softTexelSpreadDistant: 0.0,
+  softTexelSpreadLocal: 3.0,
+  softTexelSpreadDistant: 0.65,
+  softDepthWidthLocal: 0.012,
+  softDepthWidthDistant: 0.003,
   influenceFadeStart: 0.65,
+  influenceFadeStartSoft: 0.45,
   mapEdgeFade: 0.05,
+  mapEdgeFadeSoft: 0.12,
   floorBiasScale: 0.15,
   contactNormalZ: 0.5,
   constantBias: 0.001,

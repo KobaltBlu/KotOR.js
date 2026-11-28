@@ -145,6 +145,11 @@ export class LightManager {
   /** Soft-shadow INI path (Graphics Options.Soft Shadows). */
   softShadowsEnabled = false;
 
+  /** Steady shadow-casting lights from the video quality row (NumShadowCastingLights). */
+  get maxShadowLights(): number {
+    return LightManager.MAXSHADOWLIGHTS;
+  }
+
   /**
    * LightManager.lens_flare_lights — rebuilt by CollectLightsForGivenRoom
    * equivalent (current + linked rooms, flarecolorshifts.count > 0).

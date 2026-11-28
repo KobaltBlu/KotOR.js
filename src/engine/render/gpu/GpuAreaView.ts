@@ -1,6 +1,6 @@
 import { PerspectiveCamera } from "@gpu/scene/Camera";
 import { Matrix4, Quaternion, Vector3 } from "@math";
-import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type RenderStats } from "@gpu";
+import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, MAX_SHADOW_MAPS, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Area } from "@engine/module/Area";
@@ -935,8 +935,17 @@ export class GpuAreaView {
     // The lighting debug knobs (lightset / the debug panel), defaulting to production values.
     const knobs = OdysseyLightingDebug.values;
     const maps = this.renderer.shadows;
-    maps.radialFadeStart = knobs.influenceFadeStart;
-    maps.edgeFade = knobs.mapEdgeFade;
+    // Graphics options: Soft Shadows keeps one steady shadow light with soft
+    // PCF; otherwise the video quality row's NumShadowCastingLights, hard.
+    // One map stays free for a caster fading out.
+    const lightManager = GameState.lightManager;
+    const soft = !!lightManager?.softShadowsEnabled;
+    this.shadowSelector.maxLights = soft ? 1 : Math.min(Math.max(Math.floor(lightManager?.maxShadowLights ?? 3), 1), MAX_SHADOW_MAPS - 1);
+    maps.soft = soft;
+    maps.radialFadeStart = soft ? knobs.influenceFadeStartSoft : knobs.influenceFadeStart;
+    maps.edgeFade = soft ? knobs.mapEdgeFadeSoft : knobs.mapEdgeFade;
+    maps.depthWidthLocal = knobs.softDepthWidthLocal;
+    maps.depthWidthDistant = knobs.softDepthWidthDistant;
     maps.constantBias = knobs.constantBias;
     maps.slopeBias = knobs.slopeBias;
     maps.floorBiasScale = knobs.floorBiasScale;

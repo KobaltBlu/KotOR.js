@@ -15,8 +15,10 @@ struct ShadowData {
   header: vec4<f32>,
   // x constant bias, y slope bias, z floor bias scale, w floor normal z.
   bias: vec4<f32>,
-  // x local tap spacing (texels), y distant tap spacing, z darkness floor.
+  // x soft local tap spacing (texels), y soft distant tap spacing, z darkness floor, w soft (0 / 1).
   sampling: vec4<f32>,
+  // x soft local depth compare half-width, y soft distant.
+  softness: vec4<f32>,
   lights: array<ShadowLight, 4>,
 };
 
@@ -51,18 +53,34 @@ fn shadow_factor(position: vec3<f32>, normal: vec3<f32>, flatLightmapped: bool) 
     let scale = select(1.0, bias.z, flatLightmapped && normal.z > bias.w);
     let compare = ndc.z - (bias.x + bias.y * min(tanTheta, 20.0)) * scale;
 
-    let spread = select(shadowData.sampling.x, shadowData.sampling.y, light.params.y > 0.99);
+    // Soft: a 5x5 PCF over every tap at the soft spacing, each compare
+    // widened by the depth half-width. Hard: local lamps a 3x3 one texel
+    // apart, distant lights the centre tap (blended by how distant).
+    let distant = light.params.y;
+    let soft = shadowData.sampling.w;
+    let spread = mix(1.0, mix(shadowData.sampling.x, shadowData.sampling.y, distant), soft);
+    let width = mix(shadowData.softness.x, shadowData.softness.y, distant);
     var lit = 0.0;
-    if (spread <= 0.0) {
-      lit = textureSampleCompareLevel(shadowMaps, shadowSampler, uv, i, compare);
-    } else {
-      for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-          lit += textureSampleCompareLevel(shadowMaps, shadowSampler, uv + vec2<f32>(f32(x), f32(y)) * texel * spread, i, compare);
+    var weights = 0.0;
+    for (var y = -2; y <= 2; y++) {
+      for (var x = -2; x <= 2; x++) {
+        let centre = select(0.0, 1.0, x == 0 && y == 0);
+        let local3 = select(0.0, 1.0, abs(x) <= 1 && abs(y) <= 1);
+        let weight = mix(mix(local3, centre, distant), 1.0, soft);
+        if (weight <= 0.0) { continue; }
+        let tap = uv + vec2<f32>(f32(x), f32(y)) * texel * spread;
+        var tapLit: f32;
+        if (soft > 0.5) {
+          tapLit = 0.5 * (textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, compare - width)
+            + textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, compare + width));
+        } else {
+          tapLit = textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, compare);
         }
+        lit += tapLit * weight;
+        weights += weight;
       }
-      lit = lit / 9.0;
     }
+    lit = lit / max(weights, 1.0);
     let darkened = 1.0 - light.params.x * (1.0 - shadowData.sampling.z);
     factor *= mix(1.0, mix(darkened, 1.0, lit), fade);
   }

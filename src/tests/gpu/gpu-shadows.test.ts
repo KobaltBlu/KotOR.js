@@ -53,7 +53,7 @@ describe("ShadowMaps", () => {
     for (let i = 1; i < MAX_SHADOW_MAPS; i++) maps.add({ viewProjection: m, position: new Vector3(), influence: 1, strength: 1 });
     expect(maps.add({ viewProjection: m, position: new Vector3(), influence: 1, strength: 1 })).toBe(-1);
     maps.upload();
-    expect(writes.at(-1)).toBe((12 + MAX_SHADOW_MAPS * 24) * 4);
+    expect(writes.at(-1)).toBe((16 + MAX_SHADOW_MAPS * 24) * 4);
     const generation = maps.generation;
     maps.resize(2048);
     expect(maps.generation).toBe(generation + 1);
@@ -66,10 +66,11 @@ describe("ShadowMaps", () => {
     Object.assign(maps, {
       radialFadeStart: 0.5, edgeFade: 0.25, constantBias: 0.002, slopeBias: 0.004,
       floorBiasScale: 0.3, contactNormalZ: 0.6, texelSpreadLocal: 2, texelSpreadDistant: 1, minDarkness: 0.1,
+      soft: true, depthWidthLocal: 0.02, depthWidthDistant: 0.005,
     });
     maps.upload();
-    const header = Array.from(data.at(-1)!.subarray(0, 12));
-    const expected = [0, 1 / 1024, 0.5, 0.25, 0.002, 0.004, 0.3, 0.6, 2, 1, 0.1, 0];
+    const header = Array.from(data.at(-1)!.subarray(0, 16));
+    const expected = [0, 1 / 1024, 0.5, 0.25, 0.002, 0.004, 0.3, 0.6, 2, 1, 0.1, 1, 0.02, 0.005, 0, 0];
     header.forEach((v, i) => expect(v).toBeCloseTo(expected[i], 6));
   });
 });
