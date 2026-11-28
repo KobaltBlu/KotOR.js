@@ -42,6 +42,8 @@ export interface OdysseyMaterialOptions {
 export interface GpuModelBuildOptions extends OdysseyMaterialOptions {
   textures: GpuTextureCache;
   bundleGroup?: string | number;
+  /** Leave these mesh nodes out (a room's animated meshes, drawn by its live model). */
+  exclude?: (node: OdysseyModelNode) => boolean;
 }
 
 const MDX_TANGENTS = OdysseyModelMDXFlag.TANGENT1 | OdysseyModelMDXFlag.TANGENT2 | OdysseyModelMDXFlag.TANGENT3 | OdysseyModelMDXFlag.TANGENT4;
@@ -76,7 +78,7 @@ export async function buildGpuModel(model: OdysseyModel, options: GpuModelBuildO
     node.position.set(source.position.x, source.position.y, source.position.z);
     node.quaternion.set(source.quaternion.x, source.quaternion.y, source.quaternion.z, source.quaternion.w);
     parent.add(node);
-    if (isStaticMesh(source)) {
+    if (isStaticMesh(source) && !options.exclude?.(source)) {
       const mesh = buildStaticMesh(source as OdysseyModelNodeMesh, options, pending);
       if (mesh) node.add(mesh);
     }

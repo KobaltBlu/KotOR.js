@@ -108,6 +108,8 @@ export class AreaRoom {
   envAudio: number = 0;
   /** ARE Rooms.DisableWeather — suppress weather FX in this room. */
   disableWeather: boolean = false;
+  /** scriptloopNN clip PlayRoomAnimation last started (loops forever), or '' for none. */
+  scriptAnimation = '';
   roomName: string;
   visObject: VISObject;
   box: Box3;
@@ -369,6 +371,7 @@ export class AreaRoom {
     if(!clip){
       return false;
     }
+    this.scriptAnimation = name;
     return !!this.model.animationManager.playAnimation(
       clip,
       AuroraAnimationFlag.OVERLAY_SLOT | AuroraAnimationFlag.LOOPING

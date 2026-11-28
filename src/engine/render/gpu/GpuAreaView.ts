@@ -13,8 +13,7 @@ import { GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLig
 import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { GpuGrass, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
-import { createGpuEmitter, GpuParticleSystem, registerParticleShader, supportsGpuEmitter, type GpuEmitterHandle, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
-import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
+import { GpuParticleSystem, registerParticleShader, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
 import { GpuWeather } from "@engine/render/gpu/GpuWeather";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -22,6 +21,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 
 const _matrix = new Matrix4();
 const _quaternion = new Quaternion();
@@ -139,9 +139,9 @@ export class GpuAreaView {
   private readonly overlays = new WeakMap<GpuOdysseyModel, string>();
   /** Particle simulation every emitter joins (a renderer compute job). */
   private readonly particles: GpuParticleSystem;
-  /** Room emitters at their rest pose, per room. */
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
-  private readonly roomEmitters = new Map<string, { emitter: GpuEmitterHandle; matrix: Matrix4; target: Matrix4 | null }[]>();
+  /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
+  private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
   private frameDelta = 0;
   private area: Area | null = null;
   private frameHandle = 0;
@@ -250,7 +250,7 @@ export class GpuAreaView {
     this.lastFrameTime = now;
     this.syncParticleEnvironment();
     this.updateObjects();
-    this.updateRoomEmitters(area);
+    this.updateRoomAnimators(area);
     this.weather.update(area.weather?.visual, this.frameDelta);
     this.updateLights(area);
     this.updateGrass(area);
@@ -279,7 +279,11 @@ export class GpuAreaView {
     this.particles.disposeAll();
     this.particles.collision.clear();
     this.collisionWalkmeshes = 0;
-    this.roomEmitters.clear();
+    for (const model of this.roomAnimators.values()) {
+      this.scene.remove(model);
+      model.disposeEmitters();
+    }
+    this.roomAnimators.clear();
     for (const grass of this.grass.values()) this.scene.remove(grass.group);
     this.grass.clear();
     this.rooms.clear();
@@ -323,7 +327,10 @@ export class GpuAreaView {
   }
 
   private async buildRoom(room: AreaRoom, name: string): Promise<void> {
-    const group = await buildGpuModel(room.model.sourceModel, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true });
+    const source = room.model.sourceModel;
+    const animated = animatedRoomNodes(source);
+    const exclude = (node: OdysseyModelNode): boolean => animated.has((node.name ?? '').toLowerCase());
+    const group = await buildGpuModel(source, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true, exclude });
     if (this.disposed || this.area !== GameState.module?.area) return;
     group.name = name;
     group.position.copy(room.position);
@@ -331,7 +338,7 @@ export class GpuAreaView {
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
-    this.buildRoomEmitters(room, name, group);
+    await this.buildRoomAnimator(room, name, source, animated);
     await this.buildGrass(room, name);
   }
 
@@ -351,48 +358,41 @@ export class GpuAreaView {
     return chunk;
   }
 
-  /** Emitters in a room model, fixed at their rest pose. */
-  private buildRoomEmitters(room: AreaRoom, name: string, group: Group): void {
-    const list: { emitter: GpuEmitterHandle; matrix: Matrix4; target: Matrix4 | null }[] = [];
-    const pending: Promise<void>[] = [];
-    const base = new Matrix4().makeTranslation(room.position.x, room.position.y, room.position.z);
-    const visit = (node: OdysseyModelNode, parent: Matrix4): void => {
-      const local = new Matrix4().compose(
-        new Vector3(node.position.x, node.position.y, node.position.z),
-        new Quaternion(node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w),
-        new Vector3(1, 1, 1));
-      const world = new Matrix4().multiplyMatrices(parent, local);
-      const emitter = (node.nodeType & OdysseyModelNodeType.Emitter) && supportsGpuEmitter(node as OdysseyModelNodeEmitter)
-        ? createGpuEmitter(this.particles, node as OdysseyModelNodeEmitter, this.textures, pending)
-        : null;
-      if (emitter) {
-        group.add(emitter.mesh);
-        // Lightning and point-to-point particles end at the emitter's reference child, at its rest pose.
-        const ref = (node.children ?? []).find((child) => child.nodeType & OdysseyModelNodeType.Reference);
-        const target = ref ? new Matrix4().multiplyMatrices(world, new Matrix4().compose(
-          new Vector3(ref.position.x, ref.position.y, ref.position.z),
-          new Quaternion(ref.quaternion.x, ref.quaternion.y, ref.quaternion.z, ref.quaternion.w),
-          new Vector3(1, 1, 1))) : null;
-        list.push({ emitter, matrix: world, target });
-      }
-      for (const child of node.children ?? []) visit(child, world);
-    };
-    const root = room.model.sourceModel.rootNode;
-    if (root) visit(root, base);
-    if (list.length) this.roomEmitters.set(name, list);
+  /**
+   * A room's moving parts on a live model: meshes its loop clips keyframe
+   * (and dangly ones), with every emitter. The static bundle has the rest;
+   * the live model's copies of those stay hidden.
+   */
+  private async buildRoomAnimator(room: AreaRoom, name: string, source: OdysseyModel, animated: ReadonlySet<string>): Promise<void> {
+    if (!animated.size && !roomHasEmitters(source)) return;
+    const model = await GpuOdysseyModel.create(source, this.textures, { static: true, receiveShadow: true, particles: this.particles });
+    if (this.disposed || this.area !== GameState.module?.area) {
+      model.disposeEmitters();
+      return;
+    }
+    for (const mesh of model.meshes) {
+      const node = mesh.userData.odysseyModelNode as OdysseyModelNode | undefined;
+      if (!animated.has((node?.name ?? '').toLowerCase())) mesh.visible = false;
+    }
+    model.animLoops = model.animations.filter((clip) => (clip.name ?? '').toLowerCase().includes('animloop'));
+    model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
+    model.name = name;
+    model.position.copy(room.position);
+    this.scene.add(model);
+    this.roomAnimators.set(name, model);
   }
 
-  /** Tick room emitters in rooms VIS shows (hidden rooms' emitters pause). */
-  private updateRoomEmitters(area: Area): void {
-    if (!this.roomEmitters.size) return;
+  /** Animate rooms VIS shows (hidden rooms pause), with any PlayRoomAnimation loop. */
+  private updateRoomAnimators(area: Area): void {
+    if (!this.roomAnimators.size) return;
     for (const room of area.rooms ?? []) {
-      const list = room.roomName ? this.roomEmitters.get(room.roomName) : undefined;
-      if (!list) continue;
-      const visible = !!room.model?.visible;
-      for (const { emitter, matrix, target } of list) {
-        emitter.mesh.visible = visible;
-        if (visible) emitter.update(this.frameDelta, matrix, undefined, target);
-      }
+      const model = room.roomName ? this.roomAnimators.get(room.roomName) : undefined;
+      if (!model) continue;
+      model.visible = !!room.model?.visible;
+      if (!model.visible) continue;
+      const script = room.scriptAnimation;
+      if (script && model.getOverlayName()?.toLowerCase() !== script) model.playOverlay(script, true);
+      model.update(this.frameDelta);
     }
   }
 
