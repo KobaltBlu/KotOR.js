@@ -53,4 +53,31 @@ describe("LineBuilder", () => {
     expect(b.count).toBe(3 * (1 + 16 + 16) * 2);
     expect(Array.from(b.positions.slice(3, 6))).toEqual([1, 0, 0]);
   });
+
+  it("draws translate, rotate and scale handles, highlighting the hovered axis", () => {
+    const right = new Vector3(1, 0, 0), up = new Vector3(0, 0, 1);
+    const t = new LineBuilder();
+    t.transformGizmo({ position: { x: 0, y: 0, z: 0 }, mode: 'translate', axis: 'X' }, 2, right, up);
+    // Three axes, two four-line cones each, three plane squares.
+    expect(t.count).toBe((3 * (1 + 8) + 3 * 4) * 2);
+    expect(Array.from(t.positions.slice(3, 6))).toEqual([1, 0, 0]);
+    expect(Array.from(t.colors.slice(0, 3))).toEqual([1, 1, 0]);
+    expect(Array.from(t.colors.slice(18 * 3, 18 * 3 + 3))).toEqual([0, 1, 0]);
+
+    const r = new LineBuilder();
+    r.transformGizmo({ position: { x: 0, y: 0, z: 0 }, mode: 'rotate' }, 2, right, up);
+    expect(r.count).toBe(4 * 48 * 2);
+
+    const s = new LineBuilder();
+    s.transformGizmo({ position: { x: 0, y: 0, z: 0 }, mode: 'scale' }, 2, right, up);
+    expect(s.count).toBe(3 * (1 + 12) * 2);
+  });
+
+  it("turns handles with the object's quaternion", () => {
+    const b = new LineBuilder();
+    const q = { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 };
+    b.transformGizmo({ position: { x: 0, y: 0, z: 0 }, quaternion: q, mode: 'scale' }, 2, new Vector3(1, 0, 0), new Vector3(0, 0, 1));
+    expect(b.positions[3]).toBeCloseTo(0);
+    expect(b.positions[4]).toBeCloseTo(1);
+  });
 });

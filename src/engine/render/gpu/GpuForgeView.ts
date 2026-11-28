@@ -3,7 +3,7 @@ import { MathUtils, Vector3 } from "@math";
 import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
-import { GpuDebugLines, type LineBuilder } from "@engine/render/gpu/GpuDebugLines";
+import { GpuDebugLines, type LineBuilder, type TransformGizmo } from "@engine/render/gpu/GpuDebugLines";
 
 const GIZMO_DISTANCE = 1;
 /** Gizmo centre's inset from the corner, and its axis length, in pixels. */
@@ -24,6 +24,8 @@ export interface ForgeViewportSource {
   enabled: boolean;
   /** Editor lines for this frame (grids, selection bounds), in world space. */
   drawLines?(lines: LineBuilder): void;
+  /** The transform handle on the selection, with its size multiplier; none when nothing is attached. */
+  transformGizmo?: (TransformGizmo & { size: number }) | null;
 }
 
 /**
@@ -135,6 +137,14 @@ export class GpuForgeView {
         .addScaledVector(right, cx * halfWidth)
         .addScaledVector(up, cy * halfHeight);
       lines.axes(_center, ((2 * GIZMO_PIXELS) / height) * halfHeight, right, up);
+      const handle = source.transformGizmo;
+      if (handle) {
+        // Constant on screen: scaled with distance and field of view.
+        const p = handle.position;
+        const distance = Math.hypot(p.x - e[12], p.y - e[13], p.z - e[14]);
+        const factor = distance * Math.min(1.9 * Math.tan(MathUtils.DEG2RAD * fov * 0.5), 7);
+        lines.transformGizmo(handle, (factor * handle.size) / 4, right, up);
+      }
     }
     this.gizmo.end();
   }

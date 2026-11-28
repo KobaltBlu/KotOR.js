@@ -1333,6 +1333,7 @@ export class UI3DRenderer extends EventListenerModel {
       get clearColor() { return viewport.clearColor; },
       get enabled() { return viewport.enabled; },
       drawLines(lines) { viewport.drawGpuLines(lines); },
+      get transformGizmo() { return viewport.gpuTransformGizmo(); },
       ambient: { r: 0.5, g: 0.5, b: 0.5 },
       sun: { r: 0.35, g: 0.35, b: 0.35 },
     }).then((view) => {
@@ -1343,6 +1344,27 @@ export class UI3DRenderer extends EventListenerModel {
       this.gpuViewPending = false;
       console.warn('UI3DRenderer: WebGPU viewport unavailable', error);
     });
+  }
+
+  private readonly gizmoPosition = new THREE.Vector3();
+  private readonly gizmoQuaternion = new THREE.Quaternion();
+
+  /** The transform controls' handle as plain data, for the WebGPU viewport. */
+  private gpuTransformGizmo(): KotOR.ForgeViewportSource['transformGizmo'] {
+    const controls = this.transformControls;
+    const object = controls?.object;
+    if(!controls || !object || !controls.getHelper().visible || !controls.enabled) return null;
+    object.updateMatrixWorld();
+    object.getWorldPosition(this.gizmoPosition);
+    const local = controls.space === 'local' || controls.mode === 'scale';
+    if(local) object.getWorldQuaternion(this.gizmoQuaternion);
+    return {
+      position: this.gizmoPosition,
+      quaternion: local ? this.gizmoQuaternion : null,
+      mode: controls.mode,
+      axis: controls.axis,
+      size: controls.size,
+    };
   }
 
   private readonly clipToWorld = new THREE.Matrix4();

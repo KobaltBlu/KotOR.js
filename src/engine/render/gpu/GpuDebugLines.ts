@@ -19,6 +19,18 @@ export interface LineSet {
 
 const SPHERE_SEGMENTS = 32;
 
+type Vec3Like = { x: number; y: number; z: number };
+
+/** An editor transform handle: where it sits, how it turns and what it edits. */
+export interface TransformGizmo {
+  position: Vec3Like;
+  /** Handle orientation (local space); world axes without it. */
+  quaternion?: { x: number; y: number; z: number; w: number } | null;
+  mode: 'translate' | 'rotate' | 'scale';
+  /** The handle under the cursor or being dragged ('X', 'XY', 'E', ...), drawn highlighted. */
+  axis?: string | null;
+}
+
 /** Accumulates world-space line vertices (xyz + rgb) for one frame. */
 export class LineBuilder {
   positions = new Float32Array(3 * 1024);
@@ -145,6 +157,86 @@ export class LineBuilder {
     }
   }
 
+  /**
+   * A transform handle `unit` world units across its unit shape: translate
+   * axes with arrowheads at both ends and plane squares, rotate rings with a
+   * view-facing outer ring, or scale axes ending in boxes.
+   */
+  transformGizmo(g: TransformGizmo, unit: number, right: Vector3, up: Vector3): void {
+    const c = g.position, q = g.quaternion;
+    const axes = [rotateByQuat(1, 0, 0, q), rotateByQuat(0, 1, 0, q), rotateByQuat(0, 0, 1, q)];
+    const names = ['X', 'Y', 'Z'];
+    const hot = (name: string): boolean => !!g.axis && g.axis === name;
+    const colorOf = (i: number, name = names[i]): number => (hot(name) ? HIGHLIGHT : GIZMO_COLORS[i]);
+    const at = (a: number[], t: number): [number, number, number] => [c.x + a[0] * t * unit, c.y + a[1] * t * unit, c.z + a[2] * t * unit];
+    const line = (p: number[], q2: number[], color: number): void => this.segment(p[0], p[1], p[2], q2[0], q2[1], q2[2], color);
+    const view = [right, up].map((v) => [v.x, v.y, v.z]);
+    if (g.mode === 'rotate') {
+      for (let i = 0; i < 3; i++) {
+        const u = axes[(i + 1) % 3], v = axes[(i + 2) % 3];
+        this.circle(c, u, v, 0.5 * unit, colorOf(i), 48);
+      }
+      this.circle(c, view[0], view[1], 0.75 * unit, hot('E') ? HIGHLIGHT : 0x808000, 48);
+      return;
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = axes[i], color = colorOf(i);
+      line(at(a, 0), at(a, 0.5), color);
+      const u = axes[(i + 1) % 3], v = axes[(i + 2) % 3];
+      for (const sign of g.mode === 'translate' ? [1, -1] : [1]) {
+        const tip = at(a, sign * 0.6);
+        const base = at(a, sign * 0.5);
+        if (g.mode === 'translate') {
+          // Four-sided cone, 0.1 long and 0.04 across.
+          for (let k = 0; k < 4; k++) {
+            const ang = (k / 4) * Math.PI * 2;
+            const off = [0, 1, 2].map((j) => (u[j] * Math.cos(ang) + v[j] * Math.sin(ang)) * 0.04 * unit);
+            line(tip, [base[0] + off[0], base[1] + off[1], base[2] + off[2]], color);
+          }
+        } else {
+          const center = at(a, 0.54);
+          this.cube(center, u, v, a, 0.04 * unit, color);
+        }
+      }
+    }
+    if (g.mode === 'translate') {
+      // Plane squares, 0.15 across at (0.15, 0.15), coloured by the axis they hold fixed.
+      const planes: [number, number, number, string][] = [[0, 1, 2, 'XY'], [1, 2, 0, 'YZ'], [0, 2, 1, 'XZ']];
+      for (const [i, j, k, name] of planes) {
+        const color = hot(name) ? HIGHLIGHT : GIZMO_COLORS[k];
+        const corner = (s0: number, s1: number): number[] => {
+          const p0 = at(axes[i], s0), d = axes[j];
+          return [p0[0] + d[0] * s1 * unit, p0[1] + d[1] * s1 * unit, p0[2] + d[2] * s1 * unit];
+        };
+        const pts = [corner(0.075, 0.075), corner(0.225, 0.075), corner(0.225, 0.225), corner(0.075, 0.225)];
+        for (let n = 0; n < 4; n++) line(pts[n], pts[(n + 1) % 4], color);
+      }
+    }
+  }
+
+  private circle(c: Vec3Like, u: number[], v: number[], radius: number, color: number, n: number): void {
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+      const p = (a: number): number[] => [0, 1, 2].map((j) => [c.x, c.y, c.z][j] + (u[j] * Math.cos(a) + v[j] * Math.sin(a)) * radius);
+      const p0 = p(a0), p1 = p(a1);
+      this.segment(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], color);
+    }
+  }
+
+  /** A cube `half` across each way along the axes u, v, w. */
+  private cube(center: number[], u: number[], v: number[], w: number[], half: number, color: number): void {
+    const corner = (a: number, b: number, d: number): number[] => [0, 1, 2].map((j) => center[j] + (u[j] * a + v[j] * b + w[j] * d) * half);
+    const signs = [-1, 1];
+    for (const a of signs) for (const b of signs) {
+      const p = corner(a, b, -1), q2 = corner(a, b, 1);
+      this.segment(p[0], p[1], p[2], q2[0], q2[1], q2[2], color);
+      const r0 = corner(a, -1, b), r1 = corner(a, 1, b);
+      this.segment(r0[0], r0[1], r0[2], r1[0], r1[1], r1[2], color);
+      const s0 = corner(-1, a, b), s1 = corner(1, a, b);
+      this.segment(s0[0], s0[1], s0[2], s1[0], s1[1], s1[2], color);
+    }
+  }
+
   private ring(cx: number, cy: number, cz: number, radius: number, right: Vector3, up: Vector3, color: number): void {
     const n = 16;
     for (let i = 0; i < n; i++) {
@@ -194,6 +286,17 @@ function circlePoint(axis: number, angle: number, r: number): [number, number, n
 
 /** X, Y and Z: red, green, blue. */
 const AXIS_COLORS = [0xff3653, 0x8adb00, 0x2c8fff] as const;
+
+/** Transform handle axes, and the highlight for the handle under the cursor. */
+const GIZMO_COLORS = [0xff0000, 0x00ff00, 0x0000ff] as const;
+const HIGHLIGHT = 0xffff00;
+
+/** Rotate (x, y, z) by a unit quaternion. */
+function rotateByQuat(x: number, y: number, z: number, q?: { x: number; y: number; z: number; w: number } | null): number[] {
+  if (!q) return [x, y, z];
+  const ix = q.w * x + q.y * z - q.z * y, iy = q.w * y + q.z * x - q.x * z, iz = q.w * z + q.x * y - q.y * x, iw = -q.x * x - q.y * y - q.z * z;
+  return [ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y, iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z, iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x];
+}
 
 function dim(hex: number): number {
   const [r, g, b] = rgb(hex);
