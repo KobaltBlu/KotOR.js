@@ -51,3 +51,4 @@ export * from "@engine/debug/inspect/runtimeSnapshots";
 export * from "@engine/debug/inspect/areaMapOverlay";
 export * from "@engine/debug/inspect/worldMarkers";
 export * from "@engine/debug/server";
+export * as Gpu from "@gpu";

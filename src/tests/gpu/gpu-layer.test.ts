@@ -21,7 +21,8 @@ describe("UniformBufferLayout", () => {
     const frame = createFrameUniformsLayout();
     expect(["viewProjection", "view", "projection", "cameraPosition", "time"].map((n) => frame.get(n).offset))
       .toEqual([0, 64, 128, 192, 208]);
-    expect(frame.size).toBe(224);
+    expect(frame.size).toBe(416);
+    expect(frame.get("frustumPlanes").offset).toBe(320);
     expect(createObjectUniformsLayout().size).toBe(128);
   });
 

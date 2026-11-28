@@ -48,6 +48,11 @@ export class PipelineCache {
     while (this.pendingCount > 0) await new Promise((r) => setTimeout(r, 0));
   }
 
+  /** Compile state of a requested render or compute pipeline. */
+  status(key: string): 'pending' | 'ready' | 'failed' | undefined {
+    return (this.render.get(key) ?? this.compute.get(key))?.state;
+  }
+
   get size(): number {
     return this.render.size + this.compute.size;
   }

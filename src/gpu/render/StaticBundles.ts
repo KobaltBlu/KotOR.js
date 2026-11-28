@@ -1,0 +1,180 @@
+import { Box3, Sphere, Vector3, type Frustum } from '@math';
+import type { Mesh } from '../scene/Mesh';
+import { worldBoundingSphere } from './Culling';
+
+/** What a bundle group needs from the renderer to record its draws. */
+export interface BundleRecorder {
+  /** Per-mesh draw-state token; a new value means the bundle must be re-recorded. */
+  drawToken(mesh: Mesh): object | null;
+  /** Material storage slot, staging data changes. */
+  materialIndex(mesh: Mesh): number;
+  /** Keep the mesh's geometry buffers current (in-place data edits). */
+  touchGeometry(mesh: Mesh): void;
+  /** Local bounding sphere of the mesh's geometry. */
+  localSphere(mesh: Mesh): Sphere;
+  /** Stage ObjectData for a static mesh. */
+  writeObject(index: number, mesh: Mesh, worldSphere: Sphere, materialIndex: number): void;
+  /** Sort key so recorded draws share pipeline/material state. */
+  sortKey(mesh: Mesh): number;
+  createEncoder(label: string): GPURenderBundleEncoder;
+  /** Record one draw; 'pending' when its pipeline is still compiling. */
+  recordDraw(encoder: GPURenderBundleEncoder, mesh: Mesh, objectIndex: number): 'drawn' | 'pending' | 'skipped';
+}
+
+interface BundleGroup {
+  key: string | number;
+  meshes: Mesh[];
+  staticVersions: number[];
+  tokens: (object | null)[];
+  firstObject: number;
+  bundle: GPURenderBundle | null;
+  drawCount: number;
+  /** Re-record next sync (pending pipelines, invalidated state). */
+  dirty: boolean;
+  /** Draws left out of the last recording because their pipeline was compiling. */
+  pending: number;
+  readonly sphere: Sphere;
+}
+
+const _box = new Box3();
+const _sphere = new Sphere();
+const _min = new Vector3();
+const _max = new Vector3();
+
+/**
+ * Render bundles for static opaque meshes, one per `mesh.bundleGroup` (e.g.
+ * per VIS room). Static meshes own a persistent prefix of the ObjectData
+ * buffer written only when the static set changes, so a frame with no static
+ * changes costs one compare per mesh plus one executeBundles call.
+ *
+ * Membership changes reassign the whole prefix and re-record every bundle;
+ * static sets are expected to change only at load time.
+ */
+export class StaticBundles {
+  private groups = new Map<string | number, BundleGroup>();
+  /** Objects in the static prefix. */
+  staticCount = 0;
+  /** Bumped when the prefix is rewritten; the renderer uploads [0, staticCount). */
+  prefixVersion = 0;
+  /** Last frame's executed bundles/draws. */
+  executedBundles = 0;
+  executedDraws = 0;
+  /** Static draws whose pipeline is still compiling (as of the last record). */
+  pendingDraws = 0;
+  private recordedWith: unknown[] = [];
+
+  /**
+   * Bring groups in line with this frame's static meshes. Returns true if the
+   * static prefix was reassigned (the caller must upload it).
+   */
+  sync(lists: ReadonlyMap<string | number, readonly Mesh[]>, recorder: BundleRecorder): boolean {
+    let changed = lists.size !== this.groups.size;
+    for (const [key, meshes] of lists) {
+      const group = this.groups.get(key);
+      if (!group || group.meshes.length !== meshes.length) { changed = true; continue; }
+      for (let i = 0; i < meshes.length; i++) {
+        const mesh = meshes[i];
+        recorder.materialIndex(mesh);
+        recorder.touchGeometry(mesh);
+        if (group.meshes[i] !== mesh || group.staticVersions[i] !== mesh.staticVersion) { changed = true; continue; }
+        if (group.tokens[i] !== recorder.drawToken(mesh)) group.dirty = true;
+      }
+    }
+    if (!changed) return false;
+    this.rebuild(lists, recorder);
+    return true;
+  }
+
+  /**
+   * Re-record bundles that are dirty or were recorded against other shared
+   * resources (frame bind group, buffer generations, target formats).
+   */
+  record(recorder: BundleRecorder, dependencies: readonly unknown[]): void {
+    const stale = dependencies.length !== this.recordedWith.length || dependencies.some((d, i) => d !== this.recordedWith[i]);
+    if (stale) this.recordedWith = [...dependencies];
+    for (const group of this.groups.values()) {
+      if (!stale && !group.dirty && group.bundle) continue;
+      const encoder = recorder.createEncoder(`bundle:${group.key}`);
+      let drawn = 0;
+      let pending = 0;
+      const order = group.meshes.map((mesh, i) => ({ mesh, index: group.firstObject + i, key: recorder.sortKey(mesh) }));
+      order.sort((a, b) => a.key - b.key);
+      for (const { mesh, index } of order) {
+        const result = recorder.recordDraw(encoder, mesh, index);
+        if (result === 'drawn') drawn++;
+        else if (result === 'pending') pending++;
+      }
+      group.bundle = encoder.finish({ label: `bundle:${group.key}` });
+      group.drawCount = drawn;
+      group.tokens = group.meshes.map((mesh) => recorder.drawToken(mesh));
+      group.pending = pending;
+      group.dirty = pending > 0;
+    }
+    let pendingDraws = 0;
+    for (const group of this.groups.values()) pendingDraws += group.pending;
+    this.pendingDraws = pendingDraws;
+  }
+
+  /** Bundles whose group bounds intersect the frustum (and pass the optional filter). */
+  visible(frustum: Frustum, filter?: ReadonlySet<string | number>): GPURenderBundle[] {
+    const result: GPURenderBundle[] = [];
+    let draws = 0;
+    for (const group of this.groups.values()) {
+      if (!group.bundle || group.drawCount === 0) continue;
+      if (filter && !filter.has(group.key)) continue;
+      if (group.sphere.radius >= 0 && !frustum.intersectsSphere(group.sphere)) continue;
+      result.push(group.bundle);
+      draws += group.drawCount;
+    }
+    this.executedBundles = result.length;
+    this.executedDraws = draws;
+    return result;
+  }
+
+  get groupCount(): number {
+    return this.groups.size;
+  }
+
+  clear(): void {
+    this.groups.clear();
+    this.staticCount = 0;
+    this.prefixVersion++;
+  }
+
+  private rebuild(lists: ReadonlyMap<string | number, readonly Mesh[]>, recorder: BundleRecorder): void {
+    const groups = new Map<string | number, BundleGroup>();
+    let next = 0;
+    for (const [key, meshes] of lists) {
+      if (meshes.length === 0) continue;
+      const group: BundleGroup = {
+        key,
+        meshes: [...meshes],
+        staticVersions: meshes.map((m) => m.staticVersion),
+        tokens: [],
+        firstObject: next,
+        bundle: null,
+        drawCount: 0,
+        dirty: true,
+        pending: 0,
+        sphere: new Sphere(),
+      };
+      _box.makeEmpty();
+      for (const mesh of meshes) {
+        const world = worldBoundingSphere(recorder.localSphere(mesh), mesh.matrixWorld, _sphere);
+        recorder.writeObject(next++, mesh, world, recorder.materialIndex(mesh));
+        if (world.radius < 0) continue;
+        _box.expandByPoint(_min.copy(world.center).subScalar(world.radius));
+        _box.expandByPoint(_max.copy(world.center).addScalar(world.radius));
+      }
+      if (_box.isEmpty()) group.sphere.radius = -1;
+      else {
+        _box.getCenter(group.sphere.center);
+        group.sphere.radius = _box.min.distanceTo(_box.max) / 2;
+      }
+      groups.set(key, group);
+    }
+    this.groups = groups;
+    this.staticCount = next;
+    this.prefixVersion++;
+  }
+}

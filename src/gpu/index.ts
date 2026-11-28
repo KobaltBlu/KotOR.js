@@ -21,6 +21,19 @@ export * from './render/RenderList';
 export * from './render/Culling';
 export * from './render/RenderGraph';
 export * from './render/GPUCamera';
+export * from './render/ObjectDataBuffer';
+export * from './render/MaterialRegistry';
+export * from './render/GeometryCache';
+export * from './render/RenderTargets';
+export * from './render/ShaderLibrary';
+export * from './render/StaticBundles';
+export * from './render/GpuCuller';
+export * from './render/Renderer';
+
+export * from './scene/Node';
+export * from './scene/Geometry';
+export * from './scene/Material';
+export * from './scene/Mesh';
 
 export * from './shaders';
 

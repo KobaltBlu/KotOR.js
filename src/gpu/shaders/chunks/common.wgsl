@@ -1,4 +1,4 @@
-// Per-frame data, bind group 0 binding 0.
+// Per-frame data, bind group 0 binding 0. Mirrors createFrameUniformsLayout().
 struct FrameUniforms {
   viewProjection: mat4x4<f32>,
   view: mat4x4<f32>,
@@ -7,9 +7,21 @@ struct FrameUniforms {
   cameraPosition: vec4<f32>,
   // x elapsed seconds, y delta seconds, z frame index, w unused.
   time: vec4<f32>,
+  // xyz direction towards the sun (world space), w = 1 when the sun is on.
+  sunDirection: vec4<f32>,
+  sunColor: vec4<f32>,
+  ambientColor: vec4<f32>,
+  // rgb fog colour, w = 1 when fog is on.
+  fogColor: vec4<f32>,
+  // x near, y far.
+  fogParams: vec4<f32>,
+  // x width, y height, z 1/width, w 1/height (pixels).
+  viewport: vec4<f32>,
+  // Frustum planes (xyz normal, w constant); inside when dot(n, p) + w >= 0.
+  frustumPlanes: array<vec4<f32>, 6>,
 };
 
-// Per-draw data (Phase 3 moves this into a storage buffer indexed by instance).
+// Per-draw data used by the Phase 0 unlit shader.
 struct ObjectUniforms {
   model: mat4x4<f32>,
   normal: mat4x4<f32>,
@@ -25,4 +37,11 @@ fn srgb_to_linear(v: vec3<f32>) -> vec3<f32> {
   let low = v / 12.92;
   let high = pow((max(v, vec3<f32>(0.0)) + 0.055) / 1.055, vec3<f32>(2.4));
   return select(high, low, v <= vec3<f32>(0.04045));
+}
+
+// Linear fog factor (0 = no fog, 1 = full fog) for a view distance.
+fn fog_factor(frame: FrameUniforms, distance: f32) -> f32 {
+  if (frame.fogColor.w < 0.5) { return 0.0; }
+  let range = max(frame.fogParams.y - frame.fogParams.x, 1e-4);
+  return clamp((distance - frame.fogParams.x) / range, 0.0, 1.0);
 }
