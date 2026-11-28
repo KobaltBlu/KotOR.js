@@ -182,6 +182,16 @@ export class GpuMiniGameVisuals {
     }
   }
 
+  /**
+   * The built models area lights reach: every placed model except the camera
+   * HUD, which stays unlit. Each is placed by its world matrix (`matrix`).
+   */
+  *litModels(): Generator<GpuOdysseyModel> {
+    for (const entry of this.entries.values()) {
+      if (entry.model && !entry.overlay && entry.model.parent) yield entry.model;
+    }
+  }
+
   /** Remove every minigame model (area switch). */
   clear(): void {
     for (const entry of this.entries.values()) this.release(entry);

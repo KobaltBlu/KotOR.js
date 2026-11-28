@@ -168,6 +168,7 @@ export class GpuAreaView {
   private readonly shadowSelector = new GpuShadowSelector();
   private readonly sceneLights: GpuOdysseyLight[] = [];
   private readonly focus = new Vector3();
+  private readonly lightProbe = new Vector3();
   private readonly building = new Set<string>();
   /** Placeables, doors and creatures with their native models. */
   private readonly objects = new Map<GameObject, GpuOdysseyModel>();
@@ -849,8 +850,21 @@ export class GpuAreaView {
       stageLights(buffer, model.lights, staged);
       for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
     }
+    // Minigame models (swoop bike, track obstacles, enemies) light from their own pose.
+    const miniGame = [...this.miniGame.litModels()];
+    for (const model of miniGame) {
+      if (!model.visible) continue;
+      stageLights(buffer, model.lights, staged);
+      for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
+    }
     for (const [object, model] of this.objects) {
       const indices = selectObjectLights(staged, object.position, []);
+      model.setLights(indices.length ? indices : null);
+    }
+    const at = this.lightProbe;
+    for (const model of miniGame) {
+      at.setFromMatrixPosition(model.matrix);
+      const indices = selectObjectLights(staged, at, []);
       model.setLights(indices.length ? indices : null);
     }
     this.updateShadows(area);
