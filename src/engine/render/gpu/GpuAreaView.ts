@@ -356,7 +356,10 @@ export class GpuAreaView {
   frame(): void {
     const area = GameState.module?.area ?? null;
     if (area !== this.area) this.switchArea(area);
-    if (!area) return;
+    if (!area) {
+      this.frameWithoutArea();
+      return;
+    }
     this.syncRooms(area);
     this.syncCollision(area);
     this.syncObjects(area);
@@ -381,6 +384,22 @@ export class GpuAreaView {
     this.updateGrass(area);
     this.textures.updateAnimations(this.frameDelta);
     this.textures.refreshLightmapBindings();
+    this.syncGui();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Menus and loading screens with no area: just the GUI over black. */
+  private frameWithoutArea(): void {
+    this.placeCanvas();
+    this.renderer.environment.clearColor.setRGB(0, 0, 0);
+    this.renderer.environment.fog.enabled = false;
+    this.bloom.enabled = false;
+    this.speedBlur.enabled = false;
+    this.videoEffects.enabled = false;
+    this.lensFlares.enabled = false;
+    this.aspectMask.enabled = false;
+    this.lastFrameTime = 0;
+    this.syncCamera();
     this.syncGui();
     this.renderer.render(this.scene, this.camera);
   }
