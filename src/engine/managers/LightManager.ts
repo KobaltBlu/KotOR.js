@@ -1,6 +1,5 @@
 import { Camera } from "@gpu/scene/Camera";
 import { Node, Scene } from "@gpu/scene/Node";
-import * as THREE from "three";
 import { Color, Vector3, Vector4 } from "@math";
 import { OdysseyLight3D } from "@engine/render/three/odyssey";
 import { GizmoLines, ShadowGizmoRole, addLightGizmo, addShadowLightGizmo } from "@engine/debug/LightGizmos";
@@ -58,7 +57,7 @@ function createLightUniformSet(): IOdysseyLightUniformSlot {
  * Dynamic lighting engine-aligned K1 LightManager / light node selection,
  * fade, ambient flag, and quadratic attenuation. Shader RGB follows the VP
  * path (fade×color / color; no light node.multiplier). This manager deliberately
- * owns only Odyssey light data; no THREE.Light instances exist.
+ * owns only Odyssey light data; no renderer light objects exist.
  */
 export class LightManager {
   /**
@@ -1161,7 +1160,7 @@ export class LightManager {
 
   /**
    * Plain-object snapshot for debugging menu / area lighting.
-   * Safe to `JSON.stringify` — no THREE object cycles.
+   * Safe to `JSON.stringify` — no scene object cycles.
    */
   dumpState(): ILightManagerDebugDump {
     const dumpLight = (light: OdysseyLight3D): ILightDebugDump => {

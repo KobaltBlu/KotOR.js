@@ -1,7 +1,6 @@
 import { Camera, OrthographicCamera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { Group, Node, Scene } from "@gpu/scene/Node";
-import * as THREE from "three";
-import { Color, ColorManagement, Frustum, Matrix4, Raycaster, Vector2, Vector3 } from "@math";
+import { Color, ColorManagement, Frustum, Matrix4, Raycaster, Timer, Vector2, Vector3 } from "@math";
 import {
   AppearanceManager, AutoPauseManager, TLKManager, CharGenManager, LevelUpManager, CheatConsoleManager, CameraShakeManager, CursorManager, DialogMessageManager,
   FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, LightManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
@@ -20,7 +19,7 @@ import type { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import type { ActionFactory } from "@engine/actions/ActionFactory";
 import type { IngameControls } from "@engine/controls/IngameControls";
 import type { AudioEmitter } from "@engine/audio";
-import type Stats from 'three/examples/jsm/libs/stats.module';
+import type { PerfStats } from "@engine/debug/PerfStats";
 
 import { INIConfig } from "@engine/runtime/INIConfig";
 import { UpdateLoopArm } from "@engine/runtime/updateLoopSchedule";
@@ -41,7 +40,6 @@ import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { GuiGroup, GuiScene } from "@engine/gui/GuiNode";
 
 // Preserve r149-like color appearance until a dedicated color-management pass.
-THREE.ColorManagement.enabled = false;
 ColorManagement.enabled = false;
 
 export interface GameStateInitializeOptions {
@@ -252,8 +250,8 @@ export class GameState implements EngineContext {
   static forceDistortionNeeded: boolean = false;
   /** Global "distortiontex" from Scene ctor — heat-warp lookup. */
   static forceDistortionTexture: OdysseyTexture | null = null;
-  static clock: THREE.Timer;
-  static stats: Stats;
+  static clock: Timer;
+  static stats: PerfStats;
 
   static lightManager: LightManager;
   static windManager: WindManager;

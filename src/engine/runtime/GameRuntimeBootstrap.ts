@@ -1,8 +1,7 @@
 import { Camera, OrthographicCamera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { Group, Scene } from "@gpu/scene/Node";
-import * as THREE from "three";
-import { Frustum, Matrix4, Vector3 } from "@math";
-import Stats from 'three/examples/jsm/libs/stats.module';
+import { Frustum, Matrix4, Timer, Vector3 } from "@math";
+import { PerfStats } from "@engine/debug/PerfStats";
 import { Area } from "@engine/module/Area";
 import { AreaPresentation } from "@engine/render/AreaPresentation";
 
@@ -41,7 +40,7 @@ const namedGroup = (name: string = 'na'): Group => {
 };
 
 /**
- * THREE.js renderer, scenes, cameras, scene groups, composer hookup, and input/fade wiring.
+ * WebGPU renderer, scenes, cameras, scene groups, composer hookup, and input/fade wiring.
  */
 export class GameRuntimeBootstrap {
 
@@ -174,8 +173,8 @@ export class GameRuntimeBootstrap {
       GameState.ResolutionManager.getViewportHeight(),
     );
 
-    GameState.clock = new THREE.Timer();
-    GameState.stats = new Stats();
+    GameState.clock = new Timer();
+    GameState.stats = new PerfStats();
     GameState.stats.showPanel(undefined);
 
     GameState.visible = true;
