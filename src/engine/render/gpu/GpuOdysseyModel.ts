@@ -24,8 +24,8 @@ import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildDynamicMesh, buildForceShieldMesh, buildSkinMesh, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
-import { GpuEmitter, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
-import { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
+import { createGpuEmitter, supportsGpuEmitter, type GpuEmitterHandle, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
+import type { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 
 const _skinInverse = new Matrix4();
@@ -37,6 +37,7 @@ const _invQuat = new Quaternion();
 const _deltaQuat = new Quaternion();
 const _parentDelta = new Vector3();
 const _localWind = new Vector3();
+const _emitterTarget = new Vector3();
 
 /** World-space wind at a point (scaled by dt), e.g. the area's wind manager. */
 export type GpuWindSource = (position: Vector3, dt: number) => { x: number; y: number; z: number };
@@ -228,7 +229,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   /** MDL lights on this model's nodes (and its head's, once attached). */
   readonly lights: GpuOdysseyLight[] = [];
   /** Particle emitters on this model's nodes. */
-  readonly emitters: { node: GpuOdysseyNode; emitter: GpuEmitter }[] = [];
+  readonly emitters: { node: GpuOdysseyNode; emitter: GpuEmitterHandle; reference: GpuOdysseyNode | null }[] = [];
+  /** Retargets lightning emitters (a beam's victim); null uses each emitter's MDL reference node. */
+  emitterTarget: { getWorldPosition(out: Vector3): Vector3 } | null = null;
   /** Every mesh this model draws (body, head; not hook attachments). */
   readonly meshes: Mesh[] = [];
   /** Wind for dangly meshes; none when unset. */
@@ -329,7 +332,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     if (this.saberTrails.length) this.updateSaberTrails(delta);
     if (this.emitters.length) {
       const rootZ = this.matrixWorld.elements[14];
-      for (const { node, emitter } of this.emitters) emitter.update(delta, node.matrixWorld, rootZ);
+      for (const { node, emitter, reference } of this.emitters) {
+        const target = this.emitterTarget ?? reference;
+        emitter.update(delta, node.matrixWorld, rootZ, target ? target.getWorldPosition(_emitterTarget) : null);
+      }
     }
     for (const child of this.attachments) {
       child.wind ??= this.wind;
@@ -559,17 +565,25 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
         node.animatedMaterial = new GpuAnimatedMaterial(mesh);
       }
     }
-    if ((type & OdysseyModelNodeType.Emitter) && options.particles && OdysseyParticleEmitter.supports(source as OdysseyModelNodeEmitter)) {
-      const emitter = new GpuEmitter(options.particles, source as OdysseyModelNodeEmitter, textures, pending);
+    const emitter = (type & OdysseyModelNodeType.Emitter) && options.particles && supportsGpuEmitter(source as OdysseyModelNodeEmitter)
+      ? createGpuEmitter(options.particles, source as OdysseyModelNodeEmitter, textures, pending)
+      : null;
+    if (emitter) {
       node.add(emitter.mesh);
       node.emitter = emitter.control;
-      this.emitters.push({ node, emitter });
     }
     if (type & OdysseyModelNodeType.Light) {
       node.light = new GpuOdysseyLight(node, source as OdysseyModelNodeLight);
       this.lights.push(node.light);
     }
-    for (const child of source.children ?? []) node.add(this.buildNode(child, textures, pending, options));
+    let reference: GpuOdysseyNode | null = null;
+    for (const child of source.children ?? []) {
+      const built = this.buildNode(child, textures, pending, options);
+      if (!reference && (child.nodeType & OdysseyModelNodeType.Reference)) reference = built;
+      node.add(built);
+    }
+    // An emitter's reference child (omenref) is where its lightning ends.
+    if (emitter) this.emitters.push({ node, emitter, reference });
     return node;
   }
 

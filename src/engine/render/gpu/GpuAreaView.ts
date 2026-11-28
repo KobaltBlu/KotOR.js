@@ -13,8 +13,7 @@ import { GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLig
 import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { GpuGrass, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
-import { GpuEmitter, GpuParticleSystem, registerParticleShader } from "@engine/render/gpu/GpuParticles";
-import { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
+import { createGpuEmitter, GpuParticleSystem, registerParticleShader, supportsGpuEmitter, type GpuEmitterHandle } from "@engine/render/gpu/GpuParticles";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -137,7 +136,7 @@ export class GpuAreaView {
   /** Particle simulation every emitter joins (a renderer compute job). */
   private readonly particles: GpuParticleSystem;
   /** Room emitters at their rest pose, per room. */
-  private readonly roomEmitters = new Map<string, { emitter: GpuEmitter; matrix: Matrix4 }[]>();
+  private readonly roomEmitters = new Map<string, { emitter: GpuEmitterHandle; matrix: Matrix4; target: Vector3 | null }[]>();
   private frameDelta = 0;
   private area: Area | null = null;
   private frameHandle = 0;
@@ -253,7 +252,7 @@ export class GpuAreaView {
       this.scene.remove(group);
       group.disposeEmitters();
     }
-    for (const emitter of [...this.particles.emitters]) emitter.dispose();
+    this.particles.disposeAll();
     this.roomEmitters.clear();
     for (const grass of this.grass.values()) this.scene.remove(grass.group);
     this.grass.clear();
@@ -300,7 +299,7 @@ export class GpuAreaView {
 
   /** Emitters in a room model, fixed at their rest pose. */
   private buildRoomEmitters(room: AreaRoom, name: string, group: Group): void {
-    const list: { emitter: GpuEmitter; matrix: Matrix4 }[] = [];
+    const list: { emitter: GpuEmitterHandle; matrix: Matrix4; target: Vector3 | null }[] = [];
     const pending: Promise<void>[] = [];
     const base = new Matrix4().makeTranslation(room.position.x, room.position.y, room.position.z);
     const visit = (node: OdysseyModelNode, parent: Matrix4): void => {
@@ -309,10 +308,15 @@ export class GpuAreaView {
         new Quaternion(node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w),
         new Vector3(1, 1, 1));
       const world = new Matrix4().multiplyMatrices(parent, local);
-      if ((node.nodeType & OdysseyModelNodeType.Emitter) && OdysseyParticleEmitter.supports(node as OdysseyModelNodeEmitter)) {
-        const emitter = new GpuEmitter(this.particles, node as OdysseyModelNodeEmitter, this.textures, pending);
+      const emitter = (node.nodeType & OdysseyModelNodeType.Emitter) && supportsGpuEmitter(node as OdysseyModelNodeEmitter)
+        ? createGpuEmitter(this.particles, node as OdysseyModelNodeEmitter, this.textures, pending)
+        : null;
+      if (emitter) {
         group.add(emitter.mesh);
-        list.push({ emitter, matrix: world });
+        // Lightning ends at the emitter's reference child, at its rest pose.
+        const ref = (node.children ?? []).find((child) => child.nodeType & OdysseyModelNodeType.Reference);
+        const target = ref ? new Vector3(ref.position.x, ref.position.y, ref.position.z).applyMatrix4(world) : null;
+        list.push({ emitter, matrix: world, target });
       }
       for (const child of node.children ?? []) visit(child, world);
     };
@@ -328,9 +332,9 @@ export class GpuAreaView {
       const list = room.roomName ? this.roomEmitters.get(room.roomName) : undefined;
       if (!list) continue;
       const visible = !!room.model?.visible;
-      for (const { emitter, matrix } of list) {
+      for (const { emitter, matrix, target } of list) {
         emitter.mesh.visible = visible;
-        if (visible) emitter.update(this.frameDelta, matrix);
+        if (visible) emitter.update(this.frameDelta, matrix, undefined, target);
       }
     }
   }

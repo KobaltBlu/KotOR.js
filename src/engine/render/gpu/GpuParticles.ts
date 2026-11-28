@@ -7,8 +7,11 @@ import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEm
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wgsl";
 import odysseyParticleSimSource from "@engine/render/gpu/shaders/odysseyParticleSim.wgsl";
+import odysseyRibbonSource from "@engine/render/gpu/shaders/odysseyRibbon.wgsl";
+import { OdysseyRibbonEmitter, RIBBON_SAMPLE_FLOATS } from "@engine/odyssey/emitter/OdysseyRibbonEmitter";
 
 export const ODYSSEY_PARTICLE_SHADER = 'odyssey-particle';
+export const ODYSSEY_RIBBON_SHADER = 'odyssey-ribbon';
 
 /** Floats in the emitter header at the front of each particle buffer (EmitterParams). */
 export const EMITTER_HEADER_FLOATS = 48;
@@ -19,6 +22,48 @@ const WORKGROUP = 64;
 
 export function registerParticleShader(shaders: ShaderLibrary): void {
   if (!shaders.has(ODYSSEY_PARTICLE_SHADER)) shaders.register(ODYSSEY_PARTICLE_SHADER, odysseyParticleSource);
+  if (!shaders.has(ODYSSEY_RIBBON_SHADER)) shaders.register(ODYSSEY_RIBBON_SHADER, odysseyRibbonSource);
+}
+
+/** An emitter the GPU path draws: particles or a ribbon. */
+export interface GpuEmitterHandle {
+  readonly control: OdysseyParticleEmitter;
+  readonly mesh: Mesh;
+  /** Tick at the node's world matrix; `target` is the lightning end point (reference node). */
+  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Vector3 | null): void;
+  dispose(): void;
+}
+
+/** Emitters the GPU path draws (not yet: point-to-point and chunk emitters). */
+export function supportsGpuEmitter(node: OdysseyModelNodeEmitter): boolean {
+  return OdysseyRibbonEmitter.supportsRibbon(node) || OdysseyParticleEmitter.supports(node);
+}
+
+/** The GPU emitter for an MDL emitter node, or null when it is not supported yet. */
+export function createGpuEmitter(system: GpuParticleSystem, node: OdysseyModelNodeEmitter, textures: GpuTextureCache, pending: Promise<void>[]): GpuEmitterHandle | null {
+  if (OdysseyRibbonEmitter.supportsRibbon(node)) return new GpuRibbonEmitter(system, node, textures, pending);
+  if (OdysseyParticleEmitter.supports(node)) return new GpuEmitter(system, node, textures, pending);
+  return null;
+}
+
+/** Transparent, unlit emitter material; visible once its texture loads. */
+function createEmitterMaterial(node: OdysseyModelNodeEmitter, shader: string, doubleSided: boolean, textures: GpuTextureCache, pending: Promise<void>[]): Material {
+  const material = new Material();
+  material.name = node.name ?? 'emitter';
+  material.shader = shader;
+  material.transparent = true;
+  material.depthWrite = false;
+  material.blending = node.blendMode === 'Lighten' ? 'additive' : 'normal';
+  material.side = doubleSided ? 'double' : 'front';
+  material.visible = false;
+  const name = (node.textureResRef ?? '').toLowerCase().trim();
+  pending.push((name && name !== 'null' ? textures.load(name) : Promise.resolve(null)).then((texture) => {
+    if (!texture) return;
+    material.setTexture('map', { texture: texture.uploaded.texture, dimension: '2d' });
+    material.visible = true;
+    material.markStateChanged();
+  }));
+  return material;
 }
 
 /** odysseyParticle.wgsl render mode for an MDL render mode. */
@@ -86,6 +131,7 @@ export interface ParticleEnvironment extends EmitterEnvironment {
  */
 export class GpuParticleSystem implements ComputeJob {
   readonly emitters = new Set<GpuEmitter>();
+  readonly ribbons = new Set<GpuRibbonEmitter>();
   readonly environment: ParticleEnvironment = { cameraPosition: new Vector3(), windLevel: 0, ambient: new Color(1, 1, 1) };
   private readonly layout: GPUBindGroupLayout;
   private readonly pipeline: GPUComputePipeline;
@@ -114,6 +160,12 @@ export class GpuParticleSystem implements ComputeJob {
       layout: this.layout,
       entries: [{ binding: 0, resource: { buffer: sim } }, { binding: 1, resource: { buffer: particles } }],
     });
+  }
+
+  /** Dispose every emitter and ribbon (area switch). */
+  disposeAll(): void {
+    for (const emitter of [...this.emitters]) emitter.dispose();
+    for (const ribbon of [...this.ribbons]) ribbon.dispose();
   }
 
   encode(encoder: GPUCommandEncoder): void {
@@ -146,7 +198,7 @@ export function createParticleQuad(): Geometry {
  * header first) that the system's compute pass moves and the mesh draws,
  * one instance per slot.
  */
-export class GpuEmitter {
+export class GpuEmitter implements GpuEmitterHandle {
   readonly control: OdysseyParticleEmitter;
   readonly mesh: Mesh;
   readonly material: Material;
@@ -166,17 +218,10 @@ export class GpuEmitter {
     this.sim = device.createBuffer({ label: `emitter-sim:${node.name}`, size: SIM_FLOATS * 4, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
     this.simGroup = system.createBindGroup(this.sim, this.buffer);
 
-    const material = new Material();
-    material.name = node.name ?? 'emitter';
-    material.shader = ODYSSEY_PARTICLE_SHADER;
-    material.transparent = true;
-    material.depthWrite = false;
-    material.blending = node.blendMode === 'Lighten' ? 'additive' : 'normal';
-    material.side = node.twoSidedTex || node.renderMode === 'Billboard_to_Local_Z' || node.renderMode === 'Motion_Blur' ? 'double' : 'front';
-    material.visible = false;
-    this.material = material;
+    const doubleSided = !!node.twoSidedTex || node.renderMode === 'Billboard_to_Local_Z' || node.renderMode === 'Motion_Blur';
+    this.material = createEmitterMaterial(node, ODYSSEY_PARTICLE_SHADER, doubleSided, textures, pending);
 
-    const mesh = new Mesh(system.quad, material);
+    const mesh = new Mesh(system.quad, this.material);
     mesh.name = `${node.name ?? 'emitter'}_particles`;
     mesh.renderOrder = node.renderOrder || 0;
     const instances = Instances.fromBuffer(this.buffer, this.capacity, PARTICLE_FLOATS);
@@ -185,14 +230,6 @@ export class GpuEmitter {
     instances.boundingSphere = new Sphere(new Vector3(), 1e9);
     mesh.instances = instances;
     this.mesh = mesh;
-
-    const name = (node.textureResRef ?? '').toLowerCase().trim();
-    pending.push((name && name !== 'null' ? textures.load(name) : Promise.resolve(null)).then((texture) => {
-      if (!texture) return;
-      material.setTexture('map', { texture: texture.uploaded.texture, dimension: '2d' });
-      material.visible = true;
-      material.markStateChanged();
-    }));
     system.emitters.add(this);
   }
 
@@ -256,5 +293,69 @@ export class GpuEmitter {
     this.capacity = capacity;
     this.simGroup = this.system.createBindGroup(this.sim, next);
     this.mesh.instances!.setBuffer(next, capacity);
+  }
+}
+
+/**
+ * A linked-trail or lightning emitter on the GPU: its OdysseyRibbonEmitter
+ * lays out the samples each tick; they are uploaded behind the
+ * EmitterParams header and drawn as one camera-facing quad per segment.
+ */
+export class GpuRibbonEmitter implements GpuEmitterHandle {
+  readonly control: OdysseyRibbonEmitter;
+  readonly mesh: Mesh;
+  readonly material: Material;
+  private buffer: GPUBuffer;
+  private capacity: number;
+  private readonly header = new Float32Array(EMITTER_HEADER_FLOATS);
+
+  constructor(private readonly system: GpuParticleSystem, node: OdysseyModelNodeEmitter, textures: GpuTextureCache, pending: Promise<void>[]) {
+    this.control = new OdysseyRibbonEmitter(node);
+    this.capacity = this.control.sampleCapacity;
+    this.buffer = this.createBuffer(this.capacity);
+    this.material = createEmitterMaterial(node, ODYSSEY_RIBBON_SHADER, true, textures, pending);
+    const mesh = new Mesh(system.quad, this.material);
+    mesh.name = `${node.name ?? 'emitter'}_ribbon`;
+    mesh.renderOrder = node.renderOrder || 0;
+    const instances = Instances.fromBuffer(this.buffer, this.capacity, RIBBON_SAMPLE_FLOATS);
+    instances.count = 0;
+    // Samples are world space: never cull by the node's bounds.
+    instances.boundingSphere = new Sphere(new Vector3(), 1e9);
+    mesh.instances = instances;
+    this.mesh = mesh;
+    system.ribbons.add(this);
+  }
+
+  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Vector3 | null): void {
+    const control = this.control;
+    control.target = target ?? null;
+    control.tick(delta, matrixWorld, { rootZ });
+    const count = control.sampleCount;
+    if (count > this.capacity) this.grow(count);
+    const queue = this.system.device.queue;
+    queue.writeBuffer(this.buffer, 0, packEmitterHeader(control, this.header, this.system.environment.ambient));
+    if (count >= 2) queue.writeBuffer(this.buffer, HEADER_BYTES, control.samples, 0, count * RIBBON_SAMPLE_FLOATS);
+    this.mesh.instances!.count = count >= 2 ? count - 1 : 0;
+  }
+
+  dispose(): void {
+    this.system.ribbons.delete(this);
+    this.buffer.destroy();
+  }
+
+  private createBuffer(capacity: number): GPUBuffer {
+    return this.system.device.createBuffer({
+      label: `ribbon:${this.control.node.name}`,
+      size: HEADER_BYTES + Math.max(2, capacity) * RIBBON_SAMPLE_FLOATS * 4,
+      usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
+    });
+  }
+
+  /** Samples are rewritten every tick, so a larger buffer needs no copy. */
+  private grow(capacity: number): void {
+    this.buffer.destroy();
+    this.buffer = this.createBuffer(capacity);
+    this.capacity = capacity;
+    this.mesh.instances!.setBuffer(this.buffer, capacity);
   }
 }

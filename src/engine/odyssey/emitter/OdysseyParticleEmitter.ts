@@ -152,9 +152,9 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   private readonly trailPos = new Vector3();
   private hasPose = false;
   private detonated = false;
-  private disabled = false;
+  protected disabled = false;
 
-  constructor(node: OdysseyModelNodeEmitter, private readonly random: () => number = Math.random) {
+  constructor(node: OdysseyModelNodeEmitter, protected readonly random: () => number = Math.random) {
     this.node = node;
     this.renderMode = node.renderMode;
     this.updateMode = node.updateMode;
@@ -470,13 +470,13 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   }
 
   /** Emitters high above their model fade by their dead-space value. */
-  private fadeAlpha(rootZ: number | undefined): number {
+  protected fadeAlpha(rootZ: number | undefined): number {
     const dead = this.node.deadSpace;
     if (!dead || rootZ === undefined) return 1;
     return this.step.position.z - rootZ > EMITTER_FADE_HEIGHT ? dead : 1;
   }
 
-  private requiredCapacity(): number {
+  protected requiredCapacity(): number {
     const life = Math.max(1, Math.ceil(this.lifeExp >= 0 ? this.lifeExp : 1));
     const rate = Math.max(1, Math.ceil(this.birthRate || 1));
     if (this.updateMode === 'Single') return 1;
