@@ -43,6 +43,14 @@ export const OdysseyVisualizePassDefaults = {
   speedBlur: true,
 } as const;
 
+/** swkotor.ini "Graphics Options.Frame Buffer": on unless set to 0 (or no ini). */
+export function frameBufferEffectsEnabled(ini: { getProperty(key: string): unknown } | null | undefined): boolean {
+  if(!ini) return true;
+  const raw = ini.getProperty('Graphics Options.Frame Buffer');
+  if(raw === undefined || raw === null || raw === '') return true;
+  return String(raw) !== '0';
+}
+
 /** BloomFilter glColor4f alpha / bloomFilterMultiplier. */
 export const ODYSSEY_BLOOM_FILTER_MULTIPLIER = 0.35;
 

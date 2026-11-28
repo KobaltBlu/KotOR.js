@@ -17,7 +17,7 @@ import { MiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspe
 import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { OdysseyLensFlarePass } from "@engine/render/shaders/pass/OdysseyLensFlarePass";
 import { AccumulationBlurPass } from "@engine/render/shaders/pass/AccumulationBlurPass";
-import { resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
+import { frameBufferEffectsEnabled, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { createDepthStencilTexture, runOdysseyDepthPrepass, runOdysseySoftDepthSplit } from "@engine/render/odysseyDepthPrepass";
 import { RenderPerfStats } from "@engine/render/RenderPerfStats";
@@ -385,10 +385,7 @@ export class OdysseyRenderPipeline {
    * "Graphics Options"."Frame Buffer" (defaults to "1" in swkotor*-config).
    */
   static isFrameBufferEffectsEnabled(): boolean {
-    if(!GameState.iniConfig) return true;
-    const raw = GameState.iniConfig.getProperty('Graphics Options.Frame Buffer');
-    if(raw === undefined || raw === null || raw === '') return true;
-    return String(raw) !== '0';
+    return frameBufferEffectsEnabled(GameState.iniConfig);
   }
 
   /**

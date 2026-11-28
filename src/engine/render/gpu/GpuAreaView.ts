@@ -21,6 +21,8 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { GpuBloom } from "@engine/render/gpu/GpuBloom";
+import { frameBufferEffectsEnabled } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 
@@ -140,6 +142,8 @@ export class GpuAreaView {
   private readonly overlays = new WeakMap<GpuOdysseyModel, string>();
   /** Particle simulation every emitter joins (a renderer compute job). */
   private readonly particles: GpuParticleSystem;
+  /** Odyssey convolution bloom over the scene. */
+  private readonly bloom: GpuBloom;
   /** Game effect models (impact VFX, beams) on their hosts. */
   private readonly effects: GpuEffectVisuals;
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
@@ -162,6 +166,8 @@ export class GpuAreaView {
     this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
     this.particles.environment.onBlast = (position, radius, length) => GameState.windManager?.addPointSourceWind(position, radius, length, 1.0);
     this.renderer.computeJobs.add(this.particles);
+    this.bloom = new GpuBloom(gpu.device);
+    this.renderer.postEffects.push(this.bloom);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
@@ -234,6 +240,7 @@ export class GpuAreaView {
     this.renderer.dispose();
     this.trample?.dispose();
     this.grassGusts?.dispose();
+    this.bloom.dispose();
     this.textures.dispose();
     this.gpu.dispose();
     this.canvas.remove();
@@ -250,6 +257,8 @@ export class GpuAreaView {
     this.placeCanvas();
     if (!this.syncCamera()) return;
     this.syncEnvironment(area);
+    // Convolution bloom is always on in rooms while frame buffer effects are.
+    this.bloom.enabled = frameBufferEffectsEnabled(GameState.iniConfig) && (area.rooms?.length ?? 0) > 0;
     const now = performance.now();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;

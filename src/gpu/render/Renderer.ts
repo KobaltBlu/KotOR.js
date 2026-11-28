@@ -118,6 +118,26 @@ export interface ComputeJob {
   encode(encoder: GPUCommandEncoder): void;
 }
 
+/** Where post effects work: the scene colour (rgba16float by default), read and drawn into in place. */
+export interface PostEffectTarget {
+  color: Texture;
+  format: GPUTextureFormat;
+  /** Changes when the targets are reallocated (resize): rebuild bind groups. */
+  generation: number;
+}
+
+/**
+ * Full-screen work on the scene colour after the forward pass (see
+ * Renderer.postEffects): 'scene' effects run before force distortion,
+ * 'final' ones after it, each in list order.
+ */
+export interface PostEffect {
+  stage: 'scene' | 'final';
+  /** Skip this frame. */
+  enabled: boolean;
+  encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void;
+}
+
 /** GPU side of an Instances: storage data plus the object-index uniform, bound at group 1. */
 interface InstanceResources {
   /** Our upload of `data`; null when the Instances brings its own GPU buffer. */
@@ -232,6 +252,8 @@ export class Renderer {
    * pass (particle simulation): add a job once, remove it when done.
    */
   readonly computeJobs = new Set<ComputeJob>();
+  /** Full-screen effects on the scene colour (bloom, film effects), in order. */
+  readonly postEffects: PostEffect[] = [];
   private readonly staticLists = new Map<string | number, Mesh[]>();
   private readonly dynamic: Mesh[] = [];
   private readonly opaque: DrawItem[] = [];
@@ -329,7 +351,9 @@ export class Renderer {
       .addPass(this.createCullPass())
       .addPass(this.createShadowPass())
       .addPass(this.createForwardPass())
+      .addPass(this.createPostPass('scene'))
       .addPass(this.createDistortionPass())
+      .addPass(this.createPostPass('final'))
       .addPass(this.createPresentPass());
   }
 
@@ -1079,6 +1103,28 @@ export class Renderer {
         warp.setBindGroup(0, this.distortionGroup);
         warp.draw(3);
         warp.end();
+      },
+    };
+  }
+
+  /** Run the enabled post effects of one stage on the scene colour. */
+  private createPostPass(stage: PostEffect['stage']): RenderPassNode<FrameContext> {
+    return {
+      name: `post-${stage}`,
+      enabled: true,
+      reads: ['sceneColor'],
+      writes: ['sceneColor'],
+      execute: ({ encoder }) => {
+        let target: PostEffectTarget | null = null;
+        for (const effect of this.postEffects) {
+          if (effect.stage !== stage || !effect.enabled) continue;
+          target ??= {
+            color: this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE }),
+            format: this.sceneFormat,
+            generation: this.targets.generation,
+          };
+          effect.encode(encoder, target);
+        }
       },
     };
   }
