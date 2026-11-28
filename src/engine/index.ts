@@ -7,7 +7,6 @@ export * from "@engine/minigames";
 export * from "@engine/enums";
 export * from "@engine/render/GameplayCapture";
 export * from "@engine/render/MotionBlurController";
-export * from "@engine/render/OdysseyRenderPipeline";
 export * from "@engine/render/TextSprite3D";
 export * from "@engine/render/FollowerCamera";
 export * from "@engine/render/VideoEffect";

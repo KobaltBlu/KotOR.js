@@ -1,36 +1,25 @@
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
-import type { AccumulationBlurPass } from "@engine/render/shaders/pass/AccumulationBlurPass";
 
 /**
  * SWMG_SetSpeedBlurEffect / Force Speed ApplyMotionBlur —
- * AccumulationBlurPass ratio + enable/disable and Force Speed VFX refcount.
+ * the speed blur ratio, enable/disable and the Force Speed VFX refcount (the
+ * renderer reads them each frame).
  */
 export class MotionBlurController {
   static speedBlurEnabled: boolean = false;
   static speedBlurRatio: number = 0.75;
   /** Force Speed progFX 0x641/0x642 refcount. */
   static motionBlurVFXCount: number = 0;
-  /** Set by OdysseyRenderPipeline.initComposer. */
-  static boundSpeedBlurPass?: AccumulationBlurPass;
 
   /**
    * SWMG_SetSpeedBlurEffect —
    * AurSetSpeedBlurRatio (default 0.75) + AurEnable/DisableSpeedBlur.
-   * Accumulation via AccumulationBlurPass (RenderAccumulationBlur + 128^2 RenderFrameToTexture).
    */
   static SetSpeedBlurEffect(enabled: boolean, ratio: number = 0.75){
-    const wasEnabled = MotionBlurController.speedBlurEnabled;
     MotionBlurController.speedBlurEnabled = !!enabled;
     if(typeof ratio === 'number' && Number.isFinite(ratio)){
       MotionBlurController.speedBlurRatio = ratio;
-    }
-    const pass = MotionBlurController.boundSpeedBlurPass;
-    if(pass){
-      pass.ratio = MotionBlurController.speedBlurRatio;
-      if(!MotionBlurController.speedBlurEnabled && wasEnabled){
-        pass.resetAccumulation();
-      }
     }
   }
 
@@ -103,18 +92,12 @@ export class MotionBlurController {
     if(t > 1) t = 1;
     if(t < 0) t = 0;
     MotionBlurController.speedBlurRatio = t * 0.75;
-    if(MotionBlurController.boundSpeedBlurPass){
-      MotionBlurController.boundSpeedBlurPass.ratio = MotionBlurController.speedBlurRatio;
-    }
   }
 
   /** Clear Force Speed / MG blur state when unloading a module. */
   static resetForUnload(){
     MotionBlurController.motionBlurVFXCount = 0;
     MotionBlurController.SetSpeedBlurEffect(false);
-    if(MotionBlurController.boundSpeedBlurPass){
-      MotionBlurController.boundSpeedBlurPass.enabled = false;
-    }
   }
 
   /** Leaving minigame: clear blur unless Force Speed VFX still holds it. */

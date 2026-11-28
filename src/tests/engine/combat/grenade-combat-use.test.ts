@@ -7,10 +7,6 @@ import { Vector3 } from "@math";
 
 jest.mock('@core/utility/polyfills', () => ({}));
 
-jest.mock('@engine/render/OdysseyRenderPipeline', () => ({
-  OdysseyRenderPipeline: {},
-}));
-
 jest.mock('@engine/render/FollowerCamera', () => ({
   FollowerCamera: {
     setCombatCameraActive: jest.fn(),

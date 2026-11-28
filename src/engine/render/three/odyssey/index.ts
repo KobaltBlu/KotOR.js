@@ -13,4 +13,3 @@ export * from "@engine/render/three/odyssey/OdysseyFace3";
 export * from "@engine/render/three/odyssey/OdysseyLightingBinder";
 export * from "@engine/render/three/odyssey/OdysseyMaterialBuilder";
 export * from "@engine/render/three/odyssey/OdysseyDepthPrepassMaterial";
-export * from "@engine/render/three/odyssey/warmRoomGpuResources";

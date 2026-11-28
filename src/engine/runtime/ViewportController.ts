@@ -1,5 +1,4 @@
 import { GameState } from "@engine/runtime/GameState";
-import { OdysseyRenderPipeline } from "@engine/render/OdysseyRenderPipeline";
 import { asExtentInt, orthoFrustumInt } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 
@@ -12,8 +11,6 @@ export class ViewportController {
     GameState.ResolutionManager.recalculate();
     let width = asExtentInt(GameState.ResolutionManager.getViewportWidth());
     let height = asExtentInt(GameState.ResolutionManager.getViewportHeight());
-
-    OdysseyRenderPipeline.resizeComposerTargets(width, height);
 
     GameState.FadeOverlayManager.plane.scale.set(width, height, 1);
     commitGuiTransform(GameState.FadeOverlayManager.plane);

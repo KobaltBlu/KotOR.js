@@ -137,7 +137,6 @@ export class GameLoop {
       return;
     }
 
-    GameState.VideoEffectManager.Update(delta);
     TextureAnimationManager.update(delta);
 
     GameState.MenuManager.Update(delta);

@@ -36,12 +36,6 @@ jest.mock('@engine/debug/GameDebuggerBridge', () => ({
   },
 }));
 
-jest.mock('@engine/render/OdysseyRenderPipeline', () => ({
-  OdysseyRenderPipeline: {
-    renderFrame: jest.fn(),
-  },
-}));
-
 
 
 jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: {} }));

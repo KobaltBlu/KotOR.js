@@ -16,10 +16,6 @@ jest.mock('@engine/render/three/odyssey', () => ({
   OdysseyLight3D: class {},
 }));
 
-jest.mock('@engine/render/OdysseyRenderPipeline', () => ({
-  OdysseyRenderPipeline: {},
-}));
-
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     PartyManager: {

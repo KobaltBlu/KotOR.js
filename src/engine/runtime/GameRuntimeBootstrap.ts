@@ -9,7 +9,6 @@ import { GPUContext } from "@gpu";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { IngameControls } from "@engine/controls/IngameControls";
 import { TouchControls } from "@engine/controls/TouchControls";
-import { OdysseyRenderPipeline } from "@engine/render/OdysseyRenderPipeline";
 import { createDepthStencilTexture } from "@engine/render/odysseyDepthPrepass";
 import { ViewportController } from "@engine/runtime/ViewportController";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
@@ -135,7 +134,6 @@ export class GameRuntimeBootstrap {
       undefined,
       TextureType.TEXTURE
     );
-    void OdysseyRenderPipeline.ensureForceDistortionTexture();
 
     // BeginIntro: K1 queues leclogo/biologo/legal BIKs; TSL queues
     // leclogo/obsidianent then legal screen texture, not a Legal movie.
@@ -406,8 +404,6 @@ export class GameRuntimeBootstrap {
     GameState.scene_cursor_holder = new THREE.Group();
     freezeGuiObject(GameState.scene_cursor_holder);
     GameState.scene_gui.add(GameState.scene_cursor_holder);
-
-    OdysseyRenderPipeline.initComposer();
 
     /**
      * Initialize the game controls

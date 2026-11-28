@@ -23,10 +23,6 @@ jest.mock("@engine/render/three/odyssey/OdysseyModel3D", () => ({
   OdysseyModel3D: class {},
 }));
 
-jest.mock("@engine/render/OdysseyRenderPipeline", () => ({
-  OdysseyRenderPipeline: {},
-}));
-
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     module: { area: { id: 1 } },

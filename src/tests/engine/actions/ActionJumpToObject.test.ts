@@ -32,10 +32,6 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@engine/render/OdysseyRenderPipeline', () => ({
-  OdysseyRenderPipeline: {},
-}));
-
 jest.mock('@engine/runtime/ModuleLoadCoordinator', () => ({
   ModuleLoadCoordinator: {
     LoadModuleWithJumpSpawn: jest.fn(),

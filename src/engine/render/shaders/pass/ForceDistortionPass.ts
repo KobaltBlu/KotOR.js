@@ -137,3 +137,23 @@ export class ForceDistortionPass extends Pass {
     }
   }
 }
+
+/** Tiling noise for force distortion while distortiontex loads (or when the install lacks it). */
+export function createFallbackDistortionTexture(): THREE.DataTexture {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for(let i = 0; i < size * size; i++){
+    data[i * 4] = 128 + ((Math.random() * 48) | 0) - 24;
+    data[i * 4 + 1] = 128 + ((Math.random() * 48) | 0) - 24;
+    data[i * 4 + 2] = 128;
+    data[i * 4 + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  (tex as THREE.DataTexture & { _forceDistortionFallback?: boolean })._forceDistortionFallback = true;
+  return tex;
+}

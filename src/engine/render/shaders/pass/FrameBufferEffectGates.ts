@@ -129,3 +129,21 @@ export const MOTION_BLUR_PROGFX_ENABLE = new Set([0x641, 0x642]);
 export function isMotionBlurProgFX(id: number): boolean {
   return id >= 0x640 && id < 0x6a4;
 }
+
+/**
+ * Bright-extract LUTs (GOG K1): each channel is zero below its cutoff, then
+ * ramps, truncated like __ftol2. R: cutoff 234, G/B: cutoff 216, so greys in
+ * 216-233 extract as (0, g, g), a cyan bloom band. That asymmetry is the
+ * game's; do not symmetrize the thresholds.
+ */
+export function odysseyBrightExtractChannel(i: number, cutoff: number, scale: number): number {
+  if(i < cutoff){ return 0; }
+  return Math.max(0, Math.min(255, Math.trunc((i - cutoff) * scale * 178.5)));
+}
+
+/** Per-input grey sample of the combined R/G/B bright-extract LUT. */
+export function odysseyBrightExtractRgb(i: number): { r: number; g: number; b: number } {
+  const r = odysseyBrightExtractChannel(i, 0xea, 0.04761905);
+  const g = odysseyBrightExtractChannel(i, 0xd8, 0.025641026);
+  return { r, g, b: g };
+}
