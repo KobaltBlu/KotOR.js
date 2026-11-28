@@ -37,6 +37,7 @@ export * from './scene/Geometry';
 export * from './scene/Material';
 export * from './scene/Mesh';
 export * from './scene/Skin';
+export * from './scene/Dangly';
 
 export * from './textures/bcDecode';
 export * from './textures/MipmapGenerator';

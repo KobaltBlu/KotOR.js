@@ -1507,12 +1507,9 @@ export class Item extends GameObject {
     }
   }
 
-  async loadModel(): Promise<OdysseyModel3D> {
-    if(!this.baseItem){ 
-      this.model = new OdysseyModel3D;
-      return this.model;
-    }
-
+  /** The item's model resref: the base item's default model with this item's model variation. */
+  getModelResRef(): string {
+    if(!this.baseItem) return '';
     let itemclass = this.baseItem.itemClass;
     let defaultModel = this.baseItem.defaultModel;
     itemclass = itemclass.replace(/\0[\s\S]*$/g,'').trim().toLowerCase();
@@ -1524,6 +1521,16 @@ export class Item extends GameObject {
         defaultModel = itemclass+'_'+(('000'+this.getModelVariation()).substr(-3));
       }
     }
+    return defaultModel;
+  }
+
+  async loadModel(): Promise<OdysseyModel3D> {
+    if(!this.baseItem){ 
+      this.model = new OdysseyModel3D;
+      return this.model;
+    }
+
+    const defaultModel = this.getModelResRef();
 
     try{
       const mdl = await MDLLoader.loader.load(defaultModel);

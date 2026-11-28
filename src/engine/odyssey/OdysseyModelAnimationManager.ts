@@ -715,6 +715,11 @@ export class OdysseyModelAnimationManager {
     }
   }
 
+  /** Rebind clips against the model's node tables (after a head or attachment changes them). */
+  invalidateBoundAnimations(): void {
+    this._boundAnimations = new WeakMap();
+  }
+
   private getBoundAnimation(anim: OdysseyModelAnimation): BoundAnimation {
     if(!this._boundAnimations){
       this._boundAnimations = new WeakMap();

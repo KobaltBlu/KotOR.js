@@ -225,6 +225,7 @@ export class CreatureModelService {
     let appearance = this.host.creatureAppearance;
     let headId = this.host.resolveAppearanceHeadId();
     this.host.headModel = undefined;
+    this.host.headTexture = undefined;
     if(!( headId >= 0 && appearance.modeltype == 'B' )){
       return;
     }
@@ -236,6 +237,7 @@ export class CreatureModelService {
 
     const headTexture = headDetails.getTextureGoodEvil(this.host.getGoodEvil());
     this.host.headModel = headDetails.head;
+    this.host.headTexture = headTexture;
     const mdl = await MDLLoader.loader.load(this.host.headModel);
  
     const head = await OdysseyModel3D.FromMDL(mdl, {

@@ -2,6 +2,7 @@ import { Node } from './Node';
 import type { Geometry } from './Geometry';
 import type { Material } from './Material';
 import type { Skin } from './Skin';
+import type { Dangly } from './Dangly';
 
 export type MeshTopology = 'triangle-list' | 'triangle-strip' | 'line-list' | 'line-strip' | 'point-list';
 
@@ -19,6 +20,8 @@ export class Mesh extends Node {
   staticVersion = 0;
   /** Skinned on the GPU each frame when set (dynamic meshes only). */
   skin: Skin | null = null;
+  /** Spring/wind simulated on the GPU each frame when set (dynamic meshes only). */
+  dangly: Dangly | null = null;
   /** Overrides the geometry's draw range (e.g. one material group of a shared geometry). */
   drawRange: { start: number; count: number } | null = null;
 

@@ -8,10 +8,55 @@ import type { GameObject } from "@engine/module/GameObject";
 import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { MDLLoader } from "@engine/loaders/MDLLoader";
+import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 
 const _matrix = new Matrix4();
 const _quaternion = new Quaternion();
 const _unit = new Vector3(1, 1, 1);
+
+/** What a creature's render model is assembled from (game data, no render state). */
+interface CreatureParts {
+  body: string;
+  bodyTexture?: string;
+  head?: string;
+  headTexture?: string;
+  rhand?: string;
+  lhand?: string;
+  helm?: string;
+}
+
+interface EquipmentLike { getModelResRef?(): string }
+
+function creatureParts(object: GameObject): CreatureParts | null {
+  const creature = object as GameObject & {
+    bodyModel?: string; bodyTexture?: string; headModel?: string; headTexture?: string;
+    equipment?: Record<string, EquipmentLike | undefined>;
+  };
+  if (!creature.bodyModel) return null;
+  const item = (slot: string): string | undefined => {
+    const resref = creature.equipment?.[slot]?.getModelResRef?.();
+    return resref && resref !== 'i_null' ? resref : undefined;
+  };
+  return {
+    body: creature.bodyModel,
+    bodyTexture: creature.bodyTexture || undefined,
+    head: creature.headModel || undefined,
+    headTexture: creature.headTexture || undefined,
+    rhand: item('RIGHTHAND'),
+    lhand: item('LEFTHAND'),
+    helm: item('HEAD'),
+  };
+}
+
+function partsKey(parts: CreatureParts | null): string {
+  return parts ? [parts.body, parts.bodyTexture, parts.head, parts.headTexture, parts.rhand, parts.lhand, parts.helm].join('|') : '';
+}
+
+async function loadMdl(resref: string | undefined): Promise<OdysseyModel | undefined> {
+  if (!resref) return undefined;
+  return MDLLoader.loader.load(resref).catch((): undefined => undefined);
+}
 
 /**
  * Debug view of the WebGPU backend, drawn with the game camera into a canvas
@@ -38,6 +83,8 @@ export class GpuAreaView {
   /** Placeables, doors and creatures with their native models. */
   private readonly objects = new Map<GameObject, GpuOdysseyModel>();
   private readonly buildingObjects = new Set<GameObject>();
+  /** Creature part list each built model came from; a change rebuilds it. */
+  private readonly objectParts = new Map<GameObject, string>();
   private frameDelta = 0;
   private area: Area | null = null;
   private frameHandle = 0;
@@ -143,6 +190,7 @@ export class GpuAreaView {
     for (const group of this.objects.values()) this.scene.remove(group);
     this.rooms.clear();
     this.objects.clear();
+    this.objectParts.clear();
     this.area = area;
   }
 
@@ -179,7 +227,9 @@ export class GpuAreaView {
       const source = object?.model?.sourceModel;
       if (!source || live.has(object)) continue;
       live.add(object);
-      if (this.objects.has(object) || this.buildingObjects.has(object)) continue;
+      if (this.buildingObjects.has(object)) continue;
+      const built = this.objects.get(object);
+      if (built && this.objectParts.get(object) === partsKey(creatureParts(object))) continue;
       this.buildingObjects.add(object);
       void this.buildObject(object).finally(() => this.buildingObjects.delete(object));
     }
@@ -187,15 +237,43 @@ export class GpuAreaView {
       if (live.has(object)) continue;
       this.scene.remove(model);
       this.objects.delete(object);
+      this.objectParts.delete(object);
     }
   }
 
   private async buildObject(object: GameObject): Promise<void> {
-    const model = await GpuOdysseyModel.create(object.model.sourceModel, this.textures);
-    if (this.disposed || this.area !== GameState.module?.area) return;
+    const parts = creatureParts(object);
+    const model = parts ? await this.buildCreature(parts) : await GpuOdysseyModel.create(object.model.sourceModel, this.textures);
+    if (!model || this.disposed || this.area !== GameState.module?.area) return;
     model.matrixAutoUpdate = false;
+    model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
+    const previous = this.objects.get(object);
+    if (previous) this.scene.remove(previous);
     this.scene.add(model);
     this.objects.set(object, model);
+    this.objectParts.set(object, partsKey(parts));
+  }
+
+  /** Body with its texture variation, the head under the headhook, weapons in the hands and the helmet on the head. */
+  private async buildCreature(parts: CreatureParts): Promise<GpuOdysseyModel | null> {
+    const [bodyMdl, headMdl, rhandMdl, lhandMdl, helmMdl] = await Promise.all([
+      loadMdl(parts.body), loadMdl(parts.head), loadMdl(parts.rhand), loadMdl(parts.lhand), loadMdl(parts.helm),
+    ]);
+    if (!bodyMdl) return null;
+    const textures = this.textures;
+    const [body, head, rhand, lhand, helm] = await Promise.all([
+      GpuOdysseyModel.create(bodyMdl, textures, { textureVar: parts.bodyTexture }),
+      headMdl ? GpuOdysseyModel.create(headMdl, textures, { textureVar: parts.headTexture }) : undefined,
+      rhandMdl ? GpuOdysseyModel.create(rhandMdl, textures) : undefined,
+      lhandMdl ? GpuOdysseyModel.create(lhandMdl, textures) : undefined,
+      helmMdl ? GpuOdysseyModel.create(helmMdl, textures) : undefined,
+    ]);
+    if (head) body.attachHead(head);
+    for (const [hook, weapon] of [['rhand', rhand], ['lhand', lhand]] as const) {
+      if (weapon && body.attachToHook(hook, weapon)) weapon.playAnimation('off', true);
+    }
+    if (helm) body.attachToHook('gogglehook', helm, head ?? body);
+    return body;
   }
 
   /** Place each model from its object and play the clip the game's animation state names. */

@@ -4,6 +4,7 @@ import { Shader } from '../core/Shader';
 import type { GPULogger } from '../core/logger';
 import type { Geometry, GeometryAttribute } from '../scene/Geometry';
 import type { Skin } from '../scene/Skin';
+import { DANGLY_STATE_FLOATS, DanglyMode, type Dangly } from '../scene/Dangly';
 import type { ShaderComposer } from '../shaders/ShaderComposer';
 import { shaderSources } from '../shaders';
 import type { GeometryRecord } from './GeometryPool';
@@ -13,6 +14,20 @@ export const SKINNED_VERTEX_FLOATS = 6;
 export const SKINNED_VERTEX_STRIDE = SKINNED_VERTEX_FLOATS * 4;
 const PARAMS_STRIDE = 256; // minUniformBufferOffsetAlignment
 const PARAMS_U32 = 20;
+const DANGLY_PARAMS_FLOATS = 20;
+
+interface DanglyJob {
+  dangly: Dangly;
+  outBase: number;
+}
+
+/** A dangly mesh's state buffer on the device. */
+class DanglyGpuState {
+  constructor(readonly buffer: Buffer) {}
+  dispose(): void {
+    this.buffer.dispose();
+  }
+}
 
 interface Job {
   vertexCount: number;
@@ -39,6 +54,9 @@ export function isSkinnable(geometry: Geometry): boolean {
  * output buffer; draws then read position/normal from there and everything
  * else from the pool, so the forward, depth and shadow passes all reuse the
  * same skinned result.
+ *
+ * Dangly meshes are simulated in the same pass: each keeps its spring state
+ * in its own storage buffer and writes its shape into the same output.
  */
 export class GpuSkinner {
   readonly pipeline: GPUComputePipeline;
@@ -54,6 +72,13 @@ export class GpuSkinner {
   private paramsCapacity = 0;
   private paramsData = new ArrayBuffer(0);
   private readonly jobs: Job[] = [];
+  private readonly danglyJobs: DanglyJob[] = [];
+  readonly danglyPipeline: GPUComputePipeline;
+  readonly danglyLayout: GPUBindGroupLayout;
+  private danglyParams: Buffer;
+  private danglyParamsCapacity = 0;
+  private danglyParamsData = new Float32Array(0);
+  private readonly danglyGroups = new WeakMap<Dangly, { group: GPUBindGroup; generation: number; params: Buffer }>();
   private vertexTotal = 0;
   private paletteTotal = 0;
   private readonly bindGroups = new Map<string, GPUBindGroup>();
@@ -76,17 +101,33 @@ export class GpuSkinner {
       layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout] }),
       compute: { module: shader.module, entryPoint: 'cs_main' },
     });
+    const danglyShader = new Shader(device, composer.compose(shaderSources.dangly), 'dangly');
+    void danglyShader.check(logger);
+    this.danglyLayout = device.createBindGroupLayout({
+      label: 'dangly',
+      entries: [
+        { binding: 0, visibility: ShaderStage.COMPUTE, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: DANGLY_PARAMS_FLOATS * 4 } },
+        storage(1, 'storage'), storage(2, 'storage'),
+      ],
+    });
+    this.danglyPipeline = device.createComputePipeline({
+      label: 'dangly',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [this.danglyLayout] }),
+      compute: { module: danglyShader.module, entryPoint: 'cs_main' },
+    });
+    this.danglyParams = this.createDanglyParams(16);
     this.output = this.createOutput(1024);
     this.palette = this.createPalette(64);
     this.params = this.createParams(16);
   }
 
   get jobCount(): number {
-    return this.jobs.length;
+    return this.jobs.length + this.danglyJobs.length;
   }
 
   reset(): void {
     this.jobs.length = 0;
+    this.danglyJobs.length = 0;
     this.vertexTotal = 0;
     this.paletteTotal = 0;
   }
@@ -124,11 +165,23 @@ export class GpuSkinner {
     return job.outBase;
   }
 
+  /**
+   * Queue a dangly mesh's simulation for this frame. Returns the first output
+   * vertex, like `add`. Its inputs are consumed: it holds its shape on later
+   * frames until stepped again.
+   */
+  addDangly(dangly: Dangly): number {
+    const outBase = this.vertexTotal;
+    this.vertexTotal += dangly.vertexCount;
+    this.danglyJobs.push({ dangly, outBase });
+    return outBase;
+  }
+
   /** Upload this frame's palettes and params and record one dispatch per job. */
   encode(encoder: GPUCommandEncoder, timestampWrites?: GPUComputePassTimestampWrites): void {
-    if (this.jobs.length === 0) return;
+    if (this.jobCount === 0) return;
     this.ensureOutput(this.vertexTotal);
-    this.ensureParams(this.jobs.length);
+    this.ensureParams(Math.max(1, this.jobs.length));
     const u32 = new Uint32Array(this.paramsData);
     this.jobs.forEach((job, i) => {
       const o = (i * PARAMS_STRIDE) / 4;
@@ -136,18 +189,31 @@ export class GpuSkinner {
       job.streams.forEach(([base, stride], s) => { u32[o + 4 + s * 4] = base; u32[o + 5 + s * 4] = stride; });
     });
     const queue = this.device.queue;
-    queue.writeBuffer(this.params.handle, 0, this.paramsData, 0, this.jobs.length * PARAMS_STRIDE);
-    queue.writeBuffer(this.palette.handle, 0, this.paletteData.buffer, 0, this.paletteTotal * 64);
+    if (this.jobs.length) {
+      queue.writeBuffer(this.params.handle, 0, this.paramsData, 0, this.jobs.length * PARAMS_STRIDE);
+      queue.writeBuffer(this.palette.handle, 0, this.paletteData.buffer, 0, this.paletteTotal * 64);
+    }
+    if (this.danglyJobs.length) this.writeDanglyParams();
     const pass = encoder.beginComputePass({ label: 'skin', timestampWrites });
-    pass.setPipeline(this.pipeline);
-    this.jobs.forEach((job, i) => {
-      pass.setBindGroup(0, this.bindGroup(job), [i * PARAMS_STRIDE]);
-      pass.dispatchWorkgroups(Math.ceil(job.vertexCount / 64));
-    });
+    if (this.jobs.length) {
+      pass.setPipeline(this.pipeline);
+      this.jobs.forEach((job, i) => {
+        pass.setBindGroup(0, this.bindGroup(job), [i * PARAMS_STRIDE]);
+        pass.dispatchWorkgroups(Math.ceil(job.vertexCount / 64));
+      });
+    }
+    if (this.danglyJobs.length) {
+      pass.setPipeline(this.danglyPipeline);
+      this.danglyJobs.forEach((job, i) => {
+        pass.setBindGroup(0, this.danglyBindGroup(job.dangly), [i * PARAMS_STRIDE]);
+        pass.dispatchWorkgroups(Math.ceil(job.dangly.vertexCount / 64));
+      });
+    }
     pass.end();
   }
 
   dispose(): void {
+    this.danglyParams.dispose();
     this.output.dispose();
     this.palette.dispose();
     this.params.dispose();
@@ -170,6 +236,59 @@ export class GpuSkinner {
       this.bindGroups.set(key, group);
     }
     return group;
+  }
+
+  /** Pack each dangly job's inputs, then mark the mesh as holding until it is stepped again. */
+  private writeDanglyParams(): void {
+    const count = this.danglyJobs.length;
+    if (count > this.danglyParamsCapacity) {
+      let capacity = Math.max(16, this.danglyParamsCapacity);
+      while (capacity < count) capacity *= 2;
+      this.danglyParams.dispose();
+      this.danglyParams = this.createDanglyParams(capacity);
+    }
+    const f32 = this.danglyParamsData;
+    const u32 = new Uint32Array(f32.buffer);
+    this.danglyJobs.forEach(({ dangly, outBase }, i) => {
+      const o = (i * PARAMS_STRIDE) / 4;
+      u32[o] = dangly.vertexCount; u32[o + 1] = outBase; u32[o + 2] = dangly.mode; u32[o + 3] = 0;
+      const q = dangly.deltaQuaternion;
+      f32[o + 4] = q.x; f32[o + 5] = q.y; f32[o + 6] = q.z; f32[o + 7] = q.w;
+      f32[o + 8] = dangly.parentDelta.x; f32[o + 9] = dangly.parentDelta.y; f32[o + 10] = dangly.parentDelta.z; f32[o + 11] = dangly.dt;
+      f32[o + 12] = dangly.wind.x; f32[o + 13] = dangly.wind.y; f32[o + 14] = dangly.wind.z; f32[o + 15] = 0;
+      f32[o + 16] = dangly.displacement; f32[o + 17] = dangly.tightness; f32[o + 18] = dangly.period; f32[o + 19] = 0;
+      dangly.mode = DanglyMode.Hold;
+    });
+    this.device.queue.writeBuffer(this.danglyParams.handle, 0, f32.buffer, 0, count * PARAMS_STRIDE);
+  }
+
+  private danglyBindGroup(dangly: Dangly): GPUBindGroup {
+    let state = dangly.gpuState as DanglyGpuState | null;
+    if (!state) {
+      const buffer = new Buffer(this.device, { label: 'dangly-state', size: Math.max(1, dangly.vertexCount) * DANGLY_STATE_FLOATS * 4, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST | BufferUsage.COPY_SRC });
+      const data = dangly.initialState;
+      this.device.queue.writeBuffer(buffer.handle, 0, data.buffer, data.byteOffset, data.byteLength);
+      dangly.gpuState = state = new DanglyGpuState(buffer);
+    }
+    const cached = this.danglyGroups.get(dangly);
+    if (cached && cached.generation === this.generation && cached.params === this.danglyParams) return cached.group;
+    const group = this.device.createBindGroup({
+      label: 'dangly',
+      layout: this.danglyLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.danglyParams.handle, size: DANGLY_PARAMS_FLOATS * 4 } },
+        { binding: 1, resource: { buffer: state.buffer.handle } },
+        { binding: 2, resource: { buffer: this.output.handle } },
+      ],
+    });
+    this.danglyGroups.set(dangly, { group, generation: this.generation, params: this.danglyParams });
+    return group;
+  }
+
+  private createDanglyParams(jobs: number): Buffer {
+    this.danglyParamsCapacity = jobs;
+    this.danglyParamsData = new Float32Array((jobs * PARAMS_STRIDE) / 4);
+    return new Buffer(this.device, { label: 'dangly-params', size: jobs * PARAMS_STRIDE, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
   }
 
   private bufferId(buffer: Buffer): number {

@@ -9,7 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, expect, it, jest } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
-import type { Mesh } from "@gpu";
+import { DanglyMode, type Mesh } from "@gpu";
 import { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
@@ -61,7 +61,97 @@ function skinnedModel() {
   } as unknown as OdysseyModel;
 }
 
+/** body: root → torso → headhook, plus a "neck" bone the head MDL also has. */
+function bodyModel() {
+  const neck = node("neck", 3, { position: new Vector3(0, 0, 1) });
+  const headhook = node("headhook", 2);
+  const torso = node("torso", 1, {}, [headhook, neck]);
+  const root = node("body", 0, {}, [torso]);
+  return {
+    rootNode: root, names: ["body", "torso", "headhook", "neck"], animations: [],
+    geometryHeader: { modelName: "body" }, modelHeader: { superModelName: "NULL" },
+  } as unknown as OdysseyModel;
+}
+
+/** head: root → neck → face mesh. */
+function headModel() {
+  const face = node("face", 2, {
+    nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh, flagRender: true,
+    vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1], tvectors: [[0, 0, 1, 0, 0, 1]],
+    indices: [0, 1, 2], textureMap1: "", diffuse: { r: 1, g: 1, b: 1 },
+  });
+  const neck = node("neck", 1, {}, [face]);
+  const root = node("head", 0, {}, [neck]);
+  return {
+    rootNode: root, names: ["head", "neck", "face"], animations: [],
+    geometryHeader: { modelName: "head" }, modelHeader: { superModelName: "NULL" },
+  } as unknown as OdysseyModel;
+}
+
+/** root → a two-vertex-pinned dangly triangle. */
+function danglyModel() {
+  const cloth = node("cloth", 1, {
+    nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Dangly, flagRender: true,
+    vertices: [0, 0, 0, 1, 0, 0, 0, -1, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1], tvectors: [[0, 0, 1, 0, 0, 1]],
+    indices: [0, 1, 2], textureMap1: "", diffuse: { r: 1, g: 1, b: 1 },
+    danglyDisplacement: 0.5, danglyTightness: 10, danglyPeriod: 2, constraints: [0, 0, 200],
+  });
+  const root = node("flag", 0, {}, [cloth]);
+  return {
+    rootNode: root, names: ["flag", "cloth"], animations: [],
+    geometryHeader: { modelName: "flag" }, modelHeader: { superModelName: "NULL" },
+  } as unknown as OdysseyModel;
+}
+
 describe("GpuOdysseyModel", () => {
+  it("feeds dangly meshes their local motion and resets on teleport", async () => {
+    const model = await GpuOdysseyModel.create(danglyModel(), textures);
+    expect(model.danglies).toHaveLength(1);
+    const dangly = model.danglies[0].dangly;
+    expect(Array.from(dangly.initialState).filter((_, i) => i % 16 === 3)).toEqual([0, 0, 200]);
+    model.wind = () => ({ x: 0, y: 0, z: 0 });
+
+    model.update(0.016);
+    expect(dangly.mode).toBe(DanglyMode.Reset);
+
+    dangly.mode = DanglyMode.Hold;
+    model.position.set(1, 0, 0);
+    model.update(0.016);
+    expect(dangly.mode).toBe(DanglyMode.Step);
+    expect(dangly.dt).toBeCloseTo(0.016, 6);
+    expect(dangly.parentDelta.distanceTo(new Vector3(-1, 0, 0))).toBeLessThan(1e-6);
+
+    model.position.set(20, 0, 0);
+    model.update(0.016);
+    expect(dangly.mode).toBe(DanglyMode.Reset);
+  });
+
+  it("attaches a head under the headhook, preferring the head's colliding bones", async () => {
+    const body = await GpuOdysseyModel.create(bodyModel(), textures);
+    const head = await GpuOdysseyModel.create(headModel(), textures);
+    const bodyNeck = body.nodes.get("neck")!;
+    const headNeck = head.nodes.get("neck")!;
+    expect(body.attachHead(head)).toBe(true);
+    expect(body.nodes.get("headhook")!.children.map((c) => c.name)).toContain("head");
+    // Colliding bone: the head's wins in the body's tables; the face is reachable.
+    expect(body.nodes.get("neck")).toBe(headNeck);
+    expect(body.nodes.get("neck")).not.toBe(bodyNeck);
+    expect(body.nodes.get("face")).toBeDefined();
+    expect(body.attachHead(head)).toBe(false);
+  });
+
+  it("hangs equipment on hooks and updates it with the body", async () => {
+    const body = await GpuOdysseyModel.create(bodyModel(), textures);
+    const weapon = await GpuOdysseyModel.create(headModel(), textures);
+    const spy = jest.spyOn(weapon, "update");
+    expect(body.attachToHook("torso", weapon)).toBe(true);
+    expect(body.attachToHook("missing", weapon)).toBe(false);
+    body.update(0.016);
+    expect(spy).toHaveBeenCalledWith(0.016);
+    body.detachFromHook(weapon);
+    expect(weapon.parent).toBeNull();
+  });
+
   it("builds nodes and meshes from a binary MDL", async () => {
     const mdl = OdysseyModel.FromBuffers(
       new Uint8Array(fs.readFileSync(path.join(FIXTURES, "dor_ukn02.mdl"))),

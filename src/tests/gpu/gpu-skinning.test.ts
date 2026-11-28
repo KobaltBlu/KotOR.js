@@ -5,7 +5,7 @@
  * skin palettes and mesh draw ranges.
  */
 import { describe, expect, it } from "@jest/globals";
-import { Geometry, Material, Mesh, Skin, isSkinnable, createShaderComposer, reflectBindings, shaderSources } from "@gpu";
+import { Dangly, DanglyMode, Geometry, Material, Mesh, Skin, isSkinnable, createShaderComposer, reflectBindings, shaderSources } from "@gpu";
 
 describe("skin.wgsl", () => {
   it("declares params, four source streams, the palette and the output", () => {
@@ -37,5 +37,20 @@ describe("Mesh.drawRange", () => {
     expect([mesh.drawStart, mesh.drawCount]).toEqual([0, 6]);
     mesh.drawRange = { start: 3, count: 100 };
     expect([mesh.drawStart, mesh.drawCount]).toEqual([3, 3]);
+  });
+});
+
+describe("dangly.wgsl / Dangly", () => {
+  it("declares params, the per-mesh state and the shared output", () => {
+    const bindings = reflectBindings(createShaderComposer().compose(shaderSources.dangly));
+    expect(bindings.map((b) => b.binding).sort()).toEqual([0, 1, 2]);
+  });
+
+  it("packs rest position + weight, normal and starting position per vertex", () => {
+    const dangly = new Dangly([1, 2, 3, 4, 5, 6], [0, 0, 1, 0, 1, 0], [0, 128], 0.5, 1, 2);
+    expect(dangly.vertexCount).toBe(2);
+    expect(Array.from(dangly.initialState.subarray(0, 12))).toEqual([1, 2, 3, 0, 0, 0, 1, 0, 1, 2, 3, 0]);
+    expect(dangly.initialState[16 + 3]).toBe(128);
+    expect(dangly.mode).toBe(DanglyMode.Reset);
   });
 });

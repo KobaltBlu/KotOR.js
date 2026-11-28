@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Sphere, Vector3 } from "@math";
-import { Mesh, Node } from "@gpu";
+import { Dangly, Mesh, Node } from "@gpu";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
@@ -7,6 +7,7 @@ import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import type { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
+import type { OdysseyModelNodeDangly } from "@engine/odyssey/OdysseyModelNodeDangly";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { IAnimatedMaterial, IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
@@ -14,12 +15,35 @@ import { BoundControllerKind, isTransformKind } from "@engine/odyssey/BoundContr
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
 import { synchronizeAnimationToModel } from "@engine/odyssey/OdysseyNodeIdSync";
 import { buildGatherBonesDfsOrder, resolveSkinBoneSlot } from "@engine/odyssey/OdysseySkinBones";
+import { collectHeadhookAncestorNames, preferHeadBonesForNameCollisions } from "@engine/odyssey/OdysseyHeadBones";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildDynamicMesh, buildSkinMesh } from "@engine/render/gpu/GpuModelBuilder";
 
 const _skinInverse = new Matrix4();
 const _bone = new Matrix4();
+const _worldPos = new Vector3();
+const _worldQuat = new Quaternion();
+const _worldScale = new Vector3();
+const _invQuat = new Quaternion();
+const _deltaQuat = new Quaternion();
+const _parentDelta = new Vector3();
+const _localWind = new Vector3();
+
+/** World-space wind at a point (scaled by dt), e.g. the area's wind manager. */
+export type GpuWindSource = (position: Vector3, dt: number) => { x: number; y: number; z: number };
+
+/** Per-vertex constraint weights of a dangly node (0 pinned .. 255 no travel). */
+export function danglyWeights(node: OdysseyModelNodeDangly, vertexCount: number): Float32Array {
+  const weights = new Float32Array(vertexCount).fill(255);
+  const vec4 = node.danglyVec4;
+  const constraints = node.constraints;
+  for (let i = 0; i < vertexCount; i++) {
+    if (vec4 && vec4.length >= (i + 1) * 4) weights[i] = vec4[i * 4 + 3];
+    else if (constraints && i < constraints.length) weights[i] = constraints[i];
+  }
+  return weights;
+}
 
 /** Alpha / self-illum controller target for a node's mesh. */
 export class GpuAnimatedMaterial implements IAnimatedMaterial {
@@ -80,6 +104,19 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
   }
 }
 
+export interface GpuOdysseyModelOptions {
+  /** Diffuse map override for every mesh (creature body variations). */
+  textureVar?: string;
+}
+
+interface DanglyBinding {
+  mesh: Mesh;
+  dangly: Dangly;
+  lastPosition: Vector3;
+  lastQuaternion: Quaternion;
+  initialized: boolean;
+}
+
 interface SkinBinding {
   mesh: Mesh;
   /** Node the skin mesh hangs under (its world matrix is the skin space). */
@@ -96,7 +133,13 @@ interface SkinBinding {
  * that poses the nodes directly. Skins are bound to their GatherBones slots
  * and get a fresh bone palette every update (skinned on the GPU).
  *
- * Not drawn yet: emitters, lights, sabers, walkmesh nodes, dangly motion.
+ * A head model attaches under the headhook (attachHead) and equipment under
+ * hooks (attachToHook).
+ *
+ * Dangly meshes (cloth, hair) spring and sway on the GPU from the motion
+ * and wind fed in each update.
+ *
+ * Not drawn yet: emitters, lights, sabers, walkmesh nodes.
  */
 export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   readonly nodes = new Map<string, GpuOdysseyNode>();
@@ -114,6 +157,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   Scale = 1;
   readonly animationManager: OdysseyModelAnimationManager;
   readonly skins: SkinBinding[] = [];
+  readonly danglies: DanglyBinding[] = [];
+  /** Wind for dangly meshes; none when unset. */
+  wind?: GpuWindSource;
+  /** Models hung on this model's hooks (weapons, helmets); updated with it. */
+  readonly attachments: GpuOdysseyModel[] = [];
+  /** The attached head model, if any. Its nodes now live in this model's tables. */
+  head?: GpuOdysseyModel;
   private skinsDirty = true;
 
   private constructor(readonly sourceModel: OdysseyModel) {
@@ -127,10 +177,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
    * Build a model from parsed MDL data. Textures stream in afterwards (meshes
    * stay hidden until theirs are bound); `ready` resolves when they have.
    */
-  static async create(model: OdysseyModel, textures: GpuTextureCache): Promise<GpuOdysseyModel> {
+  static async create(model: OdysseyModel, textures: GpuTextureCache, options: GpuOdysseyModelOptions = {}): Promise<GpuOdysseyModel> {
     const instance = new GpuOdysseyModel(model);
     const pending: Promise<void>[] = [];
-    if (model.rootNode) instance.add(instance.buildNode(model.rootNode, textures, pending));
+    if (model.rootNode) instance.add(instance.buildNode(model.rootNode, textures, pending, options.textureVar));
     instance.indexNodes();
     instance.addAnimations(model.animations ?? []);
     const superModel = (model.modelHeader?.superModelName ?? '').toLowerCase();
@@ -149,6 +199,79 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     this.animationManager.update(delta);
     this.updateMatrixWorld();
     if (this.skinsDirty || this.posedThisFrame) this.updateSkins();
+    if (this.danglies.length) this.updateDanglies(delta);
+    for (const child of this.attachments) {
+      child.wind ??= this.wind;
+      child.update(delta);
+    }
+  }
+
+  /**
+   * Attach a head model under this body's headhook. The head's nodes join this
+   * model's tables (the body's animations drive them); head meshes whose
+   * parent bone also exists on the body hang from the body's bone; where both
+   * MDLs carry the same bone names, the head's bones win (except the
+   * headhook's own ancestors) and body-only attachments move onto them.
+   * Head skins stay bound to the head's GatherBones order.
+   */
+  attachHead(head: GpuOdysseyModel): boolean {
+    const headhook = this.nodes.get('headhook');
+    const root = head.children[0] as GpuOdysseyNode | undefined;
+    if (!headhook || !root || this.head) return false;
+
+    // The head's own GatherBones order, taken before any of its meshes move.
+    const headDfs = buildGatherBonesDfsOrder<GpuOdysseyNode>(root, head.names.map((n) => (n ?? '').toLowerCase())).dfsNodes;
+    const moves: [GpuOdysseyNode, GpuOdysseyNode][] = [];
+    root.traverse((object) => {
+      if (object === root || !(object instanceof GpuOdysseyNode)) return;
+      if (!this.nodes.has(object.name)) this.nodes.set(object.name, object);
+      if (!object.mesh) return;
+      const target = this.nodes.get(object.parent?.name ?? '');
+      if (target && target !== object.parent) moves.push([object, target]);
+    });
+    for (const [node, target] of moves) target.add(node);
+    headhook.add(root);
+
+    const replaced = preferHeadBonesForNameCollisions(
+      { nodes: this.nodes, nodesById: this.nodesById, dfsNodes: [] as GpuOdysseyNode[] },
+      headDfs,
+      collectHeadhookAncestorNames(headhook),
+    );
+    // Body skins bound to a replaced bone follow the head's bone instead.
+    for (const binding of this.skins) {
+      for (let slot = 0; slot < binding.bones.length; slot++) {
+        const swap = replaced.get(binding.bones[slot] as GpuOdysseyNode);
+        if (swap) binding.bones[slot] = swap;
+      }
+    }
+    for (const binding of head.skins) this.skins.push(binding);
+    head.skins.length = 0;
+    for (const binding of head.danglies) this.danglies.push(binding);
+    head.danglies.length = 0;
+    this.head = head;
+    this.ready = Promise.all([this.ready, head.ready]).then((): void => undefined);
+    this.animationManager.invalidateBoundAnimations();
+    this.skinsDirty = true;
+    return true;
+  }
+
+  /**
+   * Hang another model (weapon, helmet) on a hook node; it animates on its
+   * own, updated with this model. `owner` picks whose hook (the attached
+   * head's gogglehook rather than a body node of the same name).
+   */
+  attachToHook(hook: string, child: GpuOdysseyModel, owner: GpuOdysseyModel = this): boolean {
+    const node = owner.nodes.get(hook.toLowerCase());
+    if (!node) return false;
+    node.add(child);
+    if (!this.attachments.includes(child)) this.attachments.push(child);
+    return true;
+  }
+
+  detachFromHook(child: GpuOdysseyModel): void {
+    const index = this.attachments.indexOf(child);
+    if (index >= 0) this.attachments.splice(index, 1);
+    child.removeFromParent();
   }
 
   /** Start an animation by name or index; returns the clip, or undefined if the model lacks it. */
@@ -189,7 +312,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     return animation;
   }
 
-  private buildNode(source: OdysseyModelNode, textures: GpuTextureCache, pending: Promise<void>[]): GpuOdysseyNode {
+  private buildNode(source: OdysseyModelNode, textures: GpuTextureCache, pending: Promise<void>[], textureVar?: string): GpuOdysseyNode {
     const node = new GpuOdysseyNode(source);
     const type = source.nodeType;
     const isMesh = (type & OdysseyModelNodeType.Mesh) !== 0
@@ -197,10 +320,11 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       && (source as OdysseyModelNodeMesh).flagRender;
     if (isMesh) {
       const mesh = (type & OdysseyModelNodeType.Skin)
-        ? buildSkinMesh(source as OdysseyModelNodeSkin, textures, pending)
+        ? buildSkinMesh(source as OdysseyModelNodeSkin, textures, pending, textureVar)
         : (source as OdysseyModelNodeMesh).vertices?.length && (source as OdysseyModelNodeMesh).indices?.length
-          ? buildDynamicMesh(source as OdysseyModelNodeMesh, textures, pending)
+          ? buildDynamicMesh(source as OdysseyModelNodeMesh, textures, pending, textureVar)
           : null;
+      if (mesh && (type & OdysseyModelNodeType.Dangly)) this.addDangly(mesh, source as OdysseyModelNodeDangly);
       if (mesh) {
         mesh.userData.odysseyModelNode = source;
         node.add(mesh);
@@ -208,8 +332,45 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
         node.animatedMaterial = new GpuAnimatedMaterial(mesh);
       }
     }
-    for (const child of source.children ?? []) node.add(this.buildNode(child, textures, pending));
+    for (const child of source.children ?? []) node.add(this.buildNode(child, textures, pending, textureVar));
     return node;
+  }
+
+  private addDangly(mesh: Mesh, source: OdysseyModelNodeDangly): void {
+    const vertices = source.vertices as ArrayLike<number>;
+    const count = Math.floor(vertices.length / 3);
+    if (count !== mesh.geometry.vertexCount) return;
+    const normals = source.normals?.length === vertices.length ? source.normals as ArrayLike<number> : null;
+    const rest = mesh.geometry.boundingSphere ?? mesh.geometry.computeBoundingSphere();
+    mesh.dangly = new Dangly(vertices, normals, danglyWeights(source, count),
+      source.danglyDisplacement ?? 0, source.danglyTightness ?? 0, source.danglyPeriod ?? 0, rest);
+    this.danglies.push({ mesh, dangly: mesh.dangly, lastPosition: new Vector3(), lastQuaternion: new Quaternion(), initialized: false });
+  }
+
+  /**
+   * Feed each dangly mesh this frame's motion in its local space: the
+   * rotation and origin shift since last frame, and the wind. A mesh that
+   * jumped more than 5 units (teleport) snaps back to rest.
+   */
+  private updateDanglies(delta: number): void {
+    const dt = Math.max(0.0125, Math.min(delta || 0.025, 0.035));
+    for (const binding of this.danglies) {
+      binding.mesh.matrixWorld.decompose(_worldPos, _worldQuat, _worldScale);
+      if (!binding.initialized || binding.lastPosition.distanceTo(_worldPos) > 5) {
+        binding.initialized = true;
+        binding.dangly.reset();
+      } else {
+        _invQuat.copy(_worldQuat).invert();
+        _deltaQuat.copy(binding.lastQuaternion).invert().multiply(_worldQuat);
+        const wind = this.wind?.(_worldPos, dt);
+        if (wind) _localWind.set(wind.x, wind.y, wind.z).applyQuaternion(_invQuat).multiplyScalar(20);
+        else _localWind.set(0, 0, 0);
+        _parentDelta.copy(binding.lastPosition).sub(_worldPos).applyQuaternion(_invQuat);
+        binding.dangly.step(dt, _deltaQuat, _parentDelta, _localWind);
+      }
+      binding.lastPosition.copy(_worldPos);
+      binding.lastQuaternion.copy(_worldQuat);
+    }
   }
 
   /** Name, node-number and root lookups the animation manager binds against. */

@@ -302,7 +302,7 @@ export class Renderer {
     scene.traverseVisible((node) => {
       const mesh = node as Mesh;
       if (!mesh.isMesh || !mesh.material.visible) return;
-      if (mesh.static && !mesh.skin && !mesh.material.transparent) {
+      if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.material.transparent) {
         let list = this.staticLists.get(mesh.bundleGroup);
         if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
         list.push(mesh);
@@ -364,7 +364,7 @@ export class Renderer {
       item.materialId = mesh.material.id;
       item.depth = world.center.distanceTo(camera.position);
       item.indirect = -1;
-      item.skinBase = state.skinned ? this.skinner.add(mesh.geometry, record, mesh.skin!) : -1;
+      item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
       (transparent ? this.transparent : this.opaque).push(item);
     }
     objects.upload(base, this.dynamic.length);
@@ -433,6 +433,7 @@ export class Renderer {
 
   private localSphere(mesh: Mesh): Sphere {
     if (mesh.skin?.boundingSphere) return mesh.skin.boundingSphere;
+    if (mesh.dangly?.boundingSphere) return mesh.dangly.boundingSphere;
     return mesh.geometry.boundingSphere ?? mesh.geometry.computeBoundingSphere();
   }
 
@@ -442,7 +443,8 @@ export class Renderer {
     const geometry = mesh.geometry;
     const formats = `${this.sceneFormat}|${DEPTH_FORMAT}|${this.camera?.depthCompare ?? 'greater'}`;
     const cached = this.drawStates.get(mesh);
-    const skinned = mesh.skin !== null && !mesh.static && isSkinnable(geometry);
+    // Skinned and dangly meshes both draw position/normal from the deformed output.
+    const skinned = !mesh.static && ((mesh.skin !== null && isSkinnable(geometry)) || (mesh.dangly !== null && mesh.dangly.vertexCount === geometry.vertexCount));
     if (cached && (cached === FAILED
       ? false
       : cached.skinned === skinned && cached.material === material && cached.materialState === material.stateVersion && cached.textureVersion === material.textureVersion

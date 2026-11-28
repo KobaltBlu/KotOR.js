@@ -554,6 +554,8 @@ export class Creature extends GameObject {
   bodyModel: any;
   bodyTexture: any;
   headModel: any;
+  /** Head texture variation (good / evil) the head model was loaded with. */
+  headTexture: string | undefined;
   ssf: SSFObject;
   joiningXP: any;
   skillPoints: any;
