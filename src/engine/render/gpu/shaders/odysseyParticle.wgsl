@@ -1,6 +1,8 @@
 // MDL emitter particles: one instance per particle slot, a unit quad
 // (corners in [-0.5, 0.5]) placed from the simulated record. Free slots
-// collapse outside the clip volume.
+// collapse outside the clip volume. Resting particles (state 3, bounced to a
+// stop) lie flat on the surface they hit, whatever the render mode, except
+// motion blur.
 //
 // Size, colour and alpha follow the emitter's start / mid / end keys over
 // each particle's life (percents x = 255: straight start -> end), the texture
@@ -154,7 +156,15 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   let spin = -e.opacity.w * age;
   var world = center;
   var clip: vec4<f32>;
-  if (mode == 6) {
+  if (p.inherit.w > 2.5 && mode != 6) {
+    // Resting (splat): the quad lies on the surface it stopped on, normal in velocity.xyz.
+    let n = normalize(p.velocity.xyz + vec3<f32>(1e-6));
+    let helper = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(n.z) < 0.999);
+    let t = normalize(cross(helper, n));
+    let b = cross(n, t);
+    world = center + t * (corner.x * size) + b * (corner.y * sizeY);
+    clip = frame.viewProjection * vec4<f32>(world, 1.0);
+  } else if (mode == 6) {
     let head = center;
     let tail = p.tail.xyz;
     let motion = head - tail;

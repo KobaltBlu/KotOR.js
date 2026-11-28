@@ -1,6 +1,7 @@
 // MDL chunk emitters: each live particle draws one copy of the chunk model's
 // mesh, scaled by the size curve, spun about the emitter's Z by
-// particleRot * age, oriented with the emitter and lit by the sun and
+// particleRot * age, oriented with the emitter (resting chunks turn +Z onto
+// the surface they stopped on) and lit by the sun and
 // ambient. Colour follows the colour curve (tinted emitters take the area
 // ambient). Free slots collapse outside the clip volume.
 //
@@ -77,6 +78,14 @@ fn over_life(t: f32, keys: vec3<f32>, percents: vec3<f32>) -> f32 {
   return mix(keys.y, keys.z, select(1.0, clamp((u - percents.y) / d, 0.0, 1.0), d > 1e-6));
 }
 
+// Rotate v by the shortest arc taking +Z onto unit n.
+fn arc_from_z(n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+  let c = n.z;
+  if (c < -0.9999) { return vec3<f32>(v.x, -v.y, -v.z); }
+  let k = vec3<f32>(-n.y, n.x, 0.0);
+  return v * c + cross(k, v) + k * dot(k, v) / (1.0 + c);
+}
+
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
   let e = buffer.emitter;
@@ -93,14 +102,24 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   let percents = e.percents.xyz;
   let lifeT = select(age / maxAge, age, maxAge == -1.0);
   let size = max(over_life(select(lifeT, 1.0, maxAge == -1.0), e.sizes.xyz, percents), 0.001);
-  // Resting chunks keep the angle they landed at.
-  let spin = e.opacity.w * select(age, p.inherit.x, p.inherit.w > 2.5);
+  var axisX = e.axisX.xyz;
+  var axisY = e.axisY.xyz;
+  var axisZ = e.axisZ.xyz;
+  var spin = e.opacity.w * age;
+  if (p.inherit.w > 2.5) {
+    // Resting: the chunk's +Z turns onto the contact normal (velocity.xyz).
+    let n = normalize(p.velocity.xyz + vec3<f32>(0.0, 0.0, 1e-6));
+    axisX = arc_from_z(n, vec3<f32>(1.0, 0.0, 0.0));
+    axisY = arc_from_z(n, vec3<f32>(0.0, 1.0, 0.0));
+    axisZ = n;
+    spin = 0.0;
+  }
   let c = cos(spin);
   let s = sin(spin);
   let local = vec3<f32>(c * input.position.x - s * input.position.y, s * input.position.x + c * input.position.y, input.position.z);
   let localNormal = vec3<f32>(c * input.normal.x - s * input.normal.y, s * input.normal.x + c * input.normal.y, input.normal.z);
-  let world = p.position.xyz + (e.axisX.xyz * local.x + e.axisY.xyz * local.y + e.axisZ.xyz * local.z) * size;
-  let normal = normalize(e.axisX.xyz * localNormal.x + e.axisY.xyz * localNormal.y + e.axisZ.xyz * localNormal.z);
+  let world = p.position.xyz + (axisX * local.x + axisY * local.y + axisZ * local.z) * size;
+  let normal = normalize(axisX * localNormal.x + axisY * localNormal.y + axisZ * localNormal.z);
   out.position = frame.viewProjection * vec4<f32>(world, 1.0);
 
   let rgb = vec3<f32>(

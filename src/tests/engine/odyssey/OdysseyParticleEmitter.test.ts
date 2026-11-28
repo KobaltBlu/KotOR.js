@@ -197,6 +197,9 @@ describe("chunk emitters", () => {
     bouncy.tick(0.05, at(0, 0, 3), { collision: true });
     expect(bouncy.step.flags & SIM_BOUNCE).toBe(SIM_BOUNCE);
     expect(packSimParams(bouncy, new Float32Array(36))[32]).toBeCloseTo(0.4);
+    expect(packSimParams(bouncy, new Float32Array(36))[33]).toBe(0);
+    const splat = new OdysseyParticleEmitter(emitterNode({ flags: { ...flags, canSplat: true } }, [[OdysseyModelControllerType.SizeStart, 0.3]]));
+    expect(packSimParams(splat, new Float32Array(36))[33]).toBeCloseTo(0.3);
 
     bouncy.tick(0.05, at(0, 0, 3), {});
     expect(bouncy.step.flags & SIM_BOUNCE).toBe(0);

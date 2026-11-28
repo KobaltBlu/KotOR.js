@@ -148,7 +148,7 @@ export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array
   out[20] = s.p2pTarget.x; out[21] = s.p2pTarget.y; out[22] = s.p2pTarget.z; out[23] = s.p2pThresholdSq;
   out[24] = s.p2pControl1.x; out[25] = s.p2pControl1.y; out[26] = s.p2pControl1.z; out[27] = emitter.drag;
   out[28] = s.p2pControl2.x; out[29] = s.p2pControl2.y; out[30] = s.p2pControl2.z; out[31] = emitter.gravity;
-  out[32] = emitter.bounceCo; out[33] = 0; out[34] = 0; out[35] = 0;
+  out[32] = emitter.bounceCo; out[33] = emitter.node.flags?.canSplat ? emitter.sizes[0] : 0; out[34] = 0; out[35] = 0;
   return out;
 }
 

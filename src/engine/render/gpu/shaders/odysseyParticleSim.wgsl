@@ -24,7 +24,8 @@
 // its velocity is mirrored about the face normal and scaled by 0.75, with Z
 // further scaled by clamp(0.033 / dt, 0.5, 1) * bounceCo (bounceCo 0 stops
 // it dead). A particle left slower than sqrt(0.5) rests (state 3) 0.02 off
-// the face, keeping the face normal in velocity.xyz, and ages in place.
+// the face (plus its start size for splat emitters), keeping the face
+// normal in velocity.xyz, and ages in place; renderers lay it on the face.
 
 struct EmitterParams {
   colorStart: vec4<f32>,
@@ -49,7 +50,7 @@ struct Particle {
   // xyz motion-blur tail, w texture frame
   tail: vec4<f32>,
   // xyz inherited velocity, w state (0 free, 1 alive, 2 newborn, 3 resting:
-  // x age at rest, velocity.xyz the contact normal)
+  // velocity.xyz the contact normal)
   inherit: vec4<f32>,
 };
 
@@ -75,7 +76,7 @@ struct SimParams {
   p2pControl1: vec4<f32>,
   // xyz Bezier control point 2, w gravity
   p2pControl2: vec4<f32>,
-  // x bounceCo
+  // x bounceCo, y extra lift off the face when resting (splat size)
   bounce: vec4<f32>,
 };
 
@@ -91,12 +92,11 @@ const SIM_P2P_BEZIER: u32 = 256u;
 const SIM_BOUNCE: u32 = 512u;
 const STATE_RESTING: f32 = 3.0;
 
-// A particle that just came to rest drops its tail and keeps its age at
-// rest in inherit.x (chunks stop spinning there).
+// A particle that just came to rest drops its tail and inherited velocity.
 fn settle(p: ptr<function, Particle>) {
   if ((*p).inherit.w < 2.5) { return; }
   (*p).tail = vec4<f32>((*p).position.xyz, (*p).tail.w);
-  (*p).inherit = vec4<f32>((*p).position.w, 0.0, 0.0, STATE_RESTING);
+  (*p).inherit = vec4<f32>(0.0, 0.0, 0.0, STATE_RESTING);
 }
 
 // Walkmesh BVH node: min.xyz + left child (internal) or first triangle
@@ -198,7 +198,7 @@ fn bounce_walkmesh(flags: u32, start: vec3<f32>, pos: ptr<function, vec3<f32>>, 
     v.z = v.z * clamp(0.033 / max(dt, 1e-6), 0.5, 1.0) * bounceCo;
   }
   if (dot(v, v) < 0.5) {
-    *pos = contact + n * 0.02;
+    *pos = contact + n * (0.02 + sim.bounce.y);
     *vel = n;
     *state = STATE_RESTING;
     return;
