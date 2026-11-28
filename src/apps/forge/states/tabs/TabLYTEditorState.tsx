@@ -69,6 +69,12 @@ export class TabLYTEditorState extends TabState {
     this.groundGridGroup.add(grid1);
     this.groundGridGroup.add(grid2);
     this.ui3DRenderer.scene.add(this.groundGridGroup);
+    // The same ground grids for the WebGPU viewport.
+    this.ui3DRenderer.gpuLines.set('lyt', (lines) => {
+      if (!this.groundGridGroup.visible) return;
+      lines.grid(250, 26, 0x888888, null, 0x00ff00);
+      lines.grid(250, 2, 0x888888, null, 0xff0000);
+    });
     this.ui3DRenderer.group.light_helpers.visible = false;
 
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onSelect', this.onSelect.bind(this));
@@ -310,7 +316,7 @@ export class TabLYTEditorState extends TabState {
     const entry = this.roomEntries[this.selectedRoomIndex];
     if (!entry?.model) return;
 
-    entry.lytRoom.position.copy(entry.model.position);
+    setLytPosition(entry.lytRoom.position, entry.model.position);
 
     this.rebuildCodeFromLYT();
 
@@ -361,7 +367,7 @@ export class TabLYTEditorState extends TabState {
       for (let i = 0; i < newLyt.rooms.length && i < this.roomEntries.length; i++) {
         const entry = this.roomEntries[i];
         const newRoom = newLyt.rooms[i];
-        entry.lytRoom.position.copy(newRoom.position);
+        setLytPosition(entry.lytRoom.position, newRoom.position);
         if (entry.model) {
           entry.model.position.copy(newRoom.position);
         }
@@ -411,7 +417,7 @@ export class TabLYTEditorState extends TabState {
       this._sidebarUndoStopPushed = true;
     }
 
-    entry.lytRoom.position.set(x, y, z);
+    setLytPosition(entry.lytRoom.position, { x, y, z });
     if (entry.model) {
       entry.model.position.set(x, y, z);
     }
@@ -435,8 +441,9 @@ export class TabLYTEditorState extends TabState {
     if (this.selectedRoomIndex >= 0) {
       const entry = this.roomEntries[this.selectedRoomIndex];
       if (entry?.model && this.ui3DRenderer.transformControls.object === entry.model) {
-        if (!entry.model.position.equals(entry.lytRoom.position)) {
-          entry.lytRoom.position.copy(entry.model.position);
+        const p = entry.lytRoom.position, m = entry.model.position;
+        if (p.x !== m.x || p.y !== m.y || p.z !== m.z) {
+          setLytPosition(p, m);
         }
       }
     }
@@ -519,4 +526,11 @@ export class TabLYTEditorState extends TabState {
       failedFiles,
     }, progress);
   }
+}
+
+/** LYT positions are plain {x, y, z} records: copy the fields across. */
+function setLytPosition(target: { x: number; y: number; z: number }, source: { x: number; y: number; z: number }): void {
+  target.x = source.x;
+  target.y = source.y;
+  target.z = source.z;
 }
