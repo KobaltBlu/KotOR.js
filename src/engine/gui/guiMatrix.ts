@@ -1,8 +1,8 @@
-import * as THREE from "three";
 import { Matrix4 } from "@math";
+import { GuiNode } from "@engine/gui/GuiNode";
 
-const _frozen = new WeakSet<THREE.Object3D>();
-const _dirty = new Set<THREE.Object3D>();
+const _frozen = new WeakSet<GuiNode>();
+const _dirty = new Set<GuiNode>();
 let _auditCompose: Matrix4 | undefined;
 
 function getAuditCompose(): Matrix4 {
@@ -12,14 +12,14 @@ function getAuditCompose(): Matrix4 {
   return _auditCompose;
 }
 
-function onChildAdded(this: THREE.Object3D, event: { child?: THREE.Object3D }): void {
+function onChildAdded(this: GuiNode, event: { child?: GuiNode }): void {
   const child = event.child;
   if (child) {
     freezeGuiTree(child);
   }
 }
 
-function onAdded(this: THREE.Object3D): void {
+function onAdded(this: GuiNode): void {
   markGuiWorldDirty(this);
 }
 
@@ -27,7 +27,7 @@ function onAdded(this: THREE.Object3D): void {
  * Freeze a single GUI Object3D: stop auto local-matrix updates and install
  * attach hooks so newly added children freeze too.
  */
-export function freezeGuiObject(obj: THREE.Object3D): void {
+export function freezeGuiObject(obj: GuiNode): void {
   if (!obj || _frozen.has(obj)) {
     return;
   }
@@ -41,7 +41,7 @@ export function freezeGuiObject(obj: THREE.Object3D): void {
 /**
  * Freeze an entire GUI subtree (depth-first).
  */
-export function freezeGuiTree(root: THREE.Object3D): void {
+export function freezeGuiTree(root: GuiNode): void {
   if (!root) {
     return;
   }
@@ -54,7 +54,7 @@ export function freezeGuiTree(root: THREE.Object3D): void {
  * Mark a node so the next {@link flushGuiMatrices} refreshes its world matrix
  * (and descendants).
  */
-export function markGuiWorldDirty(obj: THREE.Object3D): void {
+export function markGuiWorldDirty(obj: GuiNode): void {
   if (obj) {
     _dirty.add(obj);
   }
@@ -64,7 +64,7 @@ export function markGuiWorldDirty(obj: THREE.Object3D): void {
  * Recompute local matrix from position/quaternion/scale and queue a world flush.
  * Call after any write to position, scale, or rotation on a frozen GUI node.
  */
-export function commitGuiTransform(obj: THREE.Object3D): void {
+export function commitGuiTransform(obj: GuiNode): void {
   if (!obj) {
     return;
   }
@@ -93,7 +93,7 @@ export function flushGuiMatrices(): void {
  * Debug: warn when a node's stored local matrix no longer matches its
  * position / quaternion / scale (missed {@link commitGuiTransform}).
  */
-export function auditGuiMatrices(root: THREE.Object3D): void {
+export function auditGuiMatrices(root: GuiNode): void {
   if (!root) {
     return;
   }

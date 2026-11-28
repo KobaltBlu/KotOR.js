@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiSprite, type GuiVoidSource } from "@engine/gui/GuiDrawState";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
@@ -30,6 +29,7 @@ import {
 import { getGodRayPixels, GUI_FOG_VOLUME } from "@engine/gui/guiVoid";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
 
 /** The void renders at this fraction of the viewport and is upscaled. */
 const VOID_GUI_RENDER_SCALE = 0.5;
@@ -42,9 +42,9 @@ let voidTargetCount = 0;
 
 /**
  * GameMenu class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file GameMenu.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -97,11 +97,11 @@ export class GameMenu {
 
   /** Background art (a texture name), shown edge-faded over the void when there is one. */
   background: string;
-  backgroundSprite: THREE.Object3D;
+  backgroundSprite: GuiNode;
 
   voidFill: boolean = false;
   /** Full-screen quad showing the menu void's render target. */
-  backgroundVoidSprite: THREE.Object3D;
+  backgroundVoidSprite: GuiNode;
   /** The void's look: fog loop position, tint, strengths and god ray turn. */
   readonly voidState = {
     fogTime: 0,
@@ -118,7 +118,7 @@ export class GameMenu {
   eventListenters: Map<String, Function[]> = new Map<String, Function[]>();
   context: any = GameState;
 
-  menuGroup: THREE.Group = new THREE.Group();
+  menuGroup: GuiGroup = new GuiGroup();
 
   constructor(){
     this._button_a = undefined;
@@ -164,7 +164,7 @@ export class GameMenu {
     GameState.PerformanceMonitor.start(this.constructor.name+'.buildMenu');
     this.tGuiPanel = new GUIControl(this, gff.RootNode, undefined, this.enablePositionScaling);
     this.tGuiPanel.allowClick = false;
-    
+
     const extent = this.tGuiPanel.extent;
     this.width = Math.trunc(extent.width) | 0;
     this.height = Math.trunc(extent.height) | 0;
@@ -180,14 +180,14 @@ export class GameMenu {
     }
 
     this.menuGroup.add(panelControl);
-    
+
     panelControl.position.x = 0;
     panelControl.position.y = 0;
     commitGuiTransform(panelControl);
 
     //This auto assigns references for the controls to the menu object.
     //It is no longer required to use this.getControlByName('CONTROL_NAME') when initializing a menu
-    //You can just use this.CONTROL_NAME 
+    //You can just use this.CONTROL_NAME
     this.assignChildControlsToMenu(this.tGuiPanel);
 
     // StopLoadFromLayout — MOVETO IDs → control pointers
@@ -288,7 +288,7 @@ export class GameMenu {
   async loadBackground(){
     const menu = this;
     if(this.voidFill){
-      this.backgroundVoidSprite = new THREE.Object3D();
+      this.backgroundVoidSprite = new GuiNode();
       this.backgroundVoidSprite.position.z = -6;
       this.backgroundVoidSprite.renderOrder = this.renderOrderBias - 6;
       commitGuiTransform(this.backgroundVoidSprite);
@@ -317,7 +317,7 @@ export class GameMenu {
     }
 
     if(this.background){
-      this.backgroundSprite = new THREE.Object3D();
+      this.backgroundSprite = new GuiNode();
       // The background art, faded at the edges over the void; follows `background` when it changes.
       this.backgroundSprite.userData.guiSprite = {
         get texture() { return menu.background; },
@@ -381,7 +381,7 @@ export class GameMenu {
     // this.Hide;
     if(!this.isOverlayGUI && GameState.Mode !== EngineMode.MOVIE)
       EngineModeController.SetEngineMode(this.engineMode);
-      
+
     this.bVisible = true;
     GameState.scene_gui.add(this.menuGroup);
 

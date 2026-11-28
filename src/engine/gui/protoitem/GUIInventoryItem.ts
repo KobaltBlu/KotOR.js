@@ -6,7 +6,6 @@ import { GameEngineType } from "@core/enums/engine";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import {
   applyProtoItemHexMap,
@@ -14,6 +13,7 @@ import {
   enqueueProtoIconLoad,
 } from "@engine/gui/protoitem/protoItemHelpers";
 import { createGuiSpriteNode, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
+import { GuiGroup } from "@engine/gui/GuiNode";
 
 /**
  * GUIInventoryItem — shared K1/TSL inventory / equip / container list row.
@@ -27,7 +27,7 @@ export class GUIInventoryItem extends GUIProtoItem {
   buttonLabel: GUIButton;
   buttonIcon: GUIButton;
 
-  spriteGroup: THREE.Group;
+  spriteGroup: GuiGroup;
   hexSprite: GuiSpriteNode;
   iconSprite: GuiSpriteNode;
 
@@ -113,7 +113,7 @@ export class GUIInventoryItem extends GUIProtoItem {
       this.widget.add(_buttonIconWidget);
 
       this.iconSprite = createGuiSpriteNode();
-      this.spriteGroup = new THREE.Group();
+      this.spriteGroup = new GuiGroup();
       this.iconSprite.node.scale.x = asExtentInt(iconWidth * 0.9);
       this.iconSprite.node.scale.y = asExtentInt(iconHeight * 0.9);
       this.iconSprite.node.position.z = 2;

@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { asExtentInt, clampFrameDim, truncDiv } from "@engine/gui/GUICoord";
 
 /** Chrome mesh region ids — the GUI renderer picks edge, corner or fill maps by these. */
@@ -191,64 +190,6 @@ export function chromeWorldQuadCorners(quad: ChromeWorldQuad): {
   };
 }
 
-export function buildChromeGeometryFromWorldQuads(
-  quads: readonly ChromeWorldQuad[],
-): THREE.BufferGeometry {
-  const n = quads.length;
-  if(n === 0){
-    return new THREE.BufferGeometry();
-  }
-  const positions = new Float32Array(n * 4 * 3);
-  const uvs = new Float32Array(n * 4 * 2);
-  const regions = new Float32Array(n * 4);
-  const indices = new Uint16Array(n * 6);
-
-  for(let q = 0; q < n; q++){
-    const spec = quads[q];
-    const { positions: xy, uvs: uv } = chromeWorldQuadCorners(spec);
-    const region = Number.isFinite(spec.region) ? spec.region : 0;
-    const vBase = q * 4;
-    const iBase = q * 6;
-    for(let v = 0; v < 4; v++){
-      const p = vBase * 3 + v * 3;
-      positions[p] = xy[v * 2];
-      positions[p + 1] = xy[v * 2 + 1];
-      positions[p + 2] = 0;
-      uvs[vBase * 2 + v * 2] = uv[v * 2];
-      uvs[vBase * 2 + v * 2 + 1] = uv[v * 2 + 1];
-      regions[vBase + v] = region;
-    }
-    indices[iBase] = vBase;
-    indices[iBase + 1] = vBase + 2;
-    indices[iBase + 2] = vBase + 1;
-    indices[iBase + 3] = vBase + 2;
-    indices[iBase + 4] = vBase + 3;
-    indices[iBase + 5] = vBase + 1;
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geometry.setAttribute('region', new THREE.BufferAttribute(regions, 1));
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-  geometry.computeBoundingBox();
-  return geometry;
-}
-
-/** Build chrome from control extent + frame dim. */
-export function buildChromeGeometryForControl(
-  width: number,
-  height: number,
-  dimension: number,
-  shrinkWidth: number = 0,
-  fillOffsetX: number = 0,
-): THREE.BufferGeometry {
-  return buildChromeGeometryFromWorldQuads(
-    chromeWorldQuadsFromRings(width, height, dimension, shrinkWidth, fillOffsetX),
-  );
-}
-
-/** Single axis-aligned fill quad (ProgressBar / options checkbox). */
 /** A single centred fill piece (checkbox / progress fill). */
 export function fillChromeQuad(
   width: number,
@@ -266,13 +207,4 @@ export function fillChromeQuad(
     rotateZ: 0,
     region: GUI_CHROME_REGION_FILL,
   };
-}
-
-export function buildFillChromeGeometry(
-  width: number,
-  height: number,
-  offsetX: number = 0,
-  offsetY: number = 0,
-): THREE.BufferGeometry {
-  return buildChromeGeometryFromWorldQuads([fillChromeQuad(width, height, offsetX, offsetY)]);
 }

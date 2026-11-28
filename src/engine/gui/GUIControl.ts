@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { Box2, Box3, Color, Sphere, Vector2, Vector3 } from "@math";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
@@ -22,7 +21,7 @@ import type { GameMenu } from "@engine/gui/GameMenu";
 import { BitWise } from "@core/utility/BitWise";
 import { GUIListBox } from "@engine/gui/GUIListBox";
 import { commitGuiTransform, freezeGuiObject } from "@engine/gui/guiMatrix";
-import { GUIFont, computeBoundingBoxXY } from "@engine/gui/GUIFont";
+import { GUIFont } from "@engine/gui/GUIFont";
 import { GUIControlEvent } from "@engine/gui/GUIControlEvent";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
@@ -53,7 +52,6 @@ import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { createGuiControlStruct, isTslGuiGame } from "@engine/gui/guiControlSchema";
 import {
   bindChromeTexture,
-  buildChromeGeometryFromWorldQuads,
   chromeWorldQuadsFromRings,
   chromeFrameDimension,
   chromeTextureGuiSize,
@@ -65,15 +63,16 @@ import {
 } from "@engine/gui/guiChrome";
 import { GuiMaterial, isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { GuiGroup, GuiMesh, GuiNode, GuiTextGeometry } from "@engine/gui/GuiNode";
 
 const itemSize = 2
 const box = { min: [0, 0], max: [0, 0] }
 
 /**
  * GUIControl class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file GUIControl.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -90,7 +89,7 @@ export class GUIControl {
   calculateBox() {
     return;
   }
-  
+
   static COLORS: IGUIControlColors = {
     BORDER: new Color(1, 1, 1),
     BORDER_HOVER: new Color(1, 1, 1),
@@ -122,7 +121,7 @@ export class GUIControl {
 
   offset: Vector2;
   worldPosition: Vector3;
-  widget: THREE.Group;
+  widget: GuiGroup;
   box: Box2;
   children: GUIControl[] = [];
   zOffset: number = 1;
@@ -260,7 +259,7 @@ export class GUIControl {
       this.onTexturesReady();
     }
   }
-  
+
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl|undefined, scale: boolean = false){
 
     this.menu = menu;
@@ -270,7 +269,7 @@ export class GUIControl {
 
     this.offset = new Vector2();
 
-    this.widget = new THREE.Group();
+    this.widget = new GuiGroup();
     this.widget.userData.control = this;
     freezeGuiObject(this.widget);
 
@@ -378,31 +377,16 @@ export class GUIControl {
       text: '',
       alignment: 9, //9 //18 //17
       pulsing: 0,
-      geometry: {} as THREE.BufferGeometry,
-      mesh: {} as THREE.Mesh,
-      material: {} as GuiMaterial,
+      geometry: new GuiTextGeometry(),
+      mesh: undefined as unknown as GuiMesh<GuiMaterial>,
+      material: undefined as unknown as GuiMaterial,
       texture: {} as OdysseyTexture,
     };
-
-    this.text.geometry = new THREE.BufferGeometry();
-    this.text.geometry.index = new THREE.BufferAttribute( new Uint16Array(), 1 ).setUsage( THREE.StaticDrawUsage );
-
-    let posAttribute = new THREE.BufferAttribute( new Float32Array(), 2 ).setUsage( THREE.StaticDrawUsage );
-    let uvAttribute = new THREE.BufferAttribute( new Float32Array(), 2 ).setUsage( THREE.StaticDrawUsage );
-    this.text.geometry.setAttribute( 'position', posAttribute );
-    this.text.geometry.setAttribute( 'uv', uvAttribute );
-
-    this.text.geometry.index.needsUpdate = true;
-    this.text.geometry.attributes.position.needsUpdate = true;
-    this.text.geometry.attributes.uv.needsUpdate = true;
-
-    // itemSize-2 positions: install before any setText/buildGeometry (Three r186 getZ NaN).
-    this.installTextGeometryBoundsOverrides();
 
     this.text.material = new GuiMaterial();
     this.text.material.name = 'GUIText';
     this.text.material.uniforms.diffuse.value = this.text.color;
-    this.text.mesh = createGuiMesh( this.text.geometry, this.text.material );
+    this.text.mesh = createGuiMesh( this.text.material );
     this.text.mesh.frustumCulled = false;
     this.text.mesh.visible = false;
     this.text.mesh.userData.guiText = this.text;
@@ -457,7 +441,7 @@ export class GUIControl {
       commitGuiTransform(this.text.mesh);
       this.attachEventListenters( this.text.mesh );
     }
-    
+
   }
 
   /** Local GUI order + menu layer bias (overlays above parents). */
@@ -481,8 +465,8 @@ export class GUIControl {
     }
   }
 
-  attachEventListenters( object: THREE.Object3D ){
-    if( object instanceof THREE.Object3D ){
+  attachEventListenters( object: GuiNode ){
+    if( object ){
       object.userData.isClickable = (e: any) => {
         return this.isClickable();
       };
@@ -502,7 +486,7 @@ export class GUIControl {
       object.userData.onMouseUp = (e: any) => {
         this.processEventListener('mouseUp', [e]);
       };
-      
+
       object.userData.onHover = (e: any) => {
         this.processEventListener('hover', [e]);
       };
@@ -661,7 +645,7 @@ export class GUIControl {
         if(typeof this.border.color === 'undefined'){
           this.border.color = new Color(1, 1, 1); //this.defaultColor;
         }
-  
+
         this.border.dimension = border.getFieldByLabel('DIMENSION')?.getValue() || 0;
         this.border.corner = border.getFieldByLabel('CORNER')?.getValue();
         this.border.edge = border.getFieldByLabel('EDGE')?.getValue();
@@ -720,7 +704,7 @@ export class GUIControl {
             }
           }
         }
-  
+
         if(typeof this.highlight.color === 'undefined'){
           this.highlight.color = new Color(1, 1, 1); //this.defaultColor;
         }
@@ -934,7 +918,7 @@ export class GUIControl {
     this.processEventListener('hover');
     this.processEventListener('mouseIn');
     this.list?.markListRttDirty?.();
-    
+
     // this.setTooltipVisible(true);
   }
 
@@ -996,7 +980,7 @@ export class GUIControl {
   /** Hide text mesh when geometry has no indices (Spector empty draws). */
   protected syncTextMeshVisibility(){
     if(!this.text?.mesh) return;
-    const count = this.text.geometry?.index?.count ?? 0;
+    const count = this.text.geometry?.indexCount ?? 0;
     const show = count > 0;
     if(this.text.mesh.visible !== show){
       this.text.mesh.visible = show;
@@ -1034,17 +1018,17 @@ export class GUIControl {
 
   createControl(){
 
-    if(this.widget instanceof THREE.Object3D && this.widget.parent){
+    if(this.widget?.parent){
       this.widget.parent.remove(this.widget);
     }
-    
+
     //if(this.parent === undefined){
     // this.widget.add(this.menu.backgroundSprite);
     //}
 
     this.buildChrome();
     this.applyChromeHoverState(false);
-    
+
     this._onCreate();
     //Calculate the widget screen position
     this.calculatePosition();
@@ -1066,7 +1050,7 @@ export class GUIControl {
 
     if(this.menu.tGuiPanel.control.hasField('CONTROLS')){
       let children = this.menu.tGuiPanel.control.getFieldByLabel('CONTROLS')?.getChildStructs() || [];
-      
+
       for(let i = 0; i < children.length; i++){
         let childParent = ( children[i].hasField('Obj_Parent') ? children[i].getFieldByLabel('Obj_Parent')?.getValue() : '' );
         if(childParent == this.name){
@@ -1080,7 +1064,7 @@ export class GUIControl {
           let _cWidget = control.createControl();
           _cWidget.position.z = control.zIndex;
           commitGuiTransform(_cWidget);
-          
+
           //this.widget.add(_cWidget);
           this.menu.tGuiPanel.widget.add(_cWidget);
 
@@ -1094,7 +1078,7 @@ export class GUIControl {
     if(typeof this.parent != 'undefined'){
       this.parent.widget.remove(this.widget);
     }
-    
+
     this.parent = parent;
     this.parent.widget.add(this.widget);
   }
@@ -1207,7 +1191,7 @@ export class GUIControl {
       this.text.material.uniforms.opacity.value = 1 * opacity;
       this.setTextColor(this.text.color.r, this.text.color.g, this.text.color.b);
     }
-    
+
     if(this.disableSelection || this.disableHover){
       this.applyChromeHoverState(false);
     }
@@ -1306,7 +1290,7 @@ export class GUIControl {
    * setFillOpaque / setChromeBlending / markChromeNeedsUpdate. Still returns chrome.mesh
    * for legacy mesh-transform callers (e.g. timing bar).
    */
-  getFill(): THREE.Mesh {
+  getFill(): GuiMesh<GuiMaterial> {
     return this.chrome.mesh;
   }
 
@@ -1363,7 +1347,7 @@ export class GUIControl {
   }
 
   setFillTexture(map: OdysseyTexture){
-    
+
     if(!isOdysseyTexture(map)){
       map = TextureLoader.textures.get('fx_static');
     }
@@ -1778,7 +1762,7 @@ export class GUIControl {
         control.clearHoverTree();
       }
     }
-    
+
     return controls;
   }
 
@@ -1789,7 +1773,7 @@ export class GUIControl {
     if(this.list){
       worldPosition.copy(this.parent.widget.position.clone());
       // RTT content is drawn on list.targetMesh, which may be shifted for the scrollbar
-      const rtt = (this.list as any).targetMesh as THREE.Mesh | undefined;
+      const rtt = (this.list as any).targetMesh as GuiNode | undefined;
       const ox = asExtentInt(rtt?.position?.x ?? 0);
       const oy = asExtentInt(rtt?.position?.y ?? 0);
       const wx = asExtentInt(this.widget.position.x);
@@ -1800,7 +1784,7 @@ export class GUIControl {
       this.box.min.y = wy - truncDiv(h, 2) + py + oy;
       this.box.max.x = wx + centeredExtentMax(w) + px + ox;
       this.box.max.y = wy + centeredExtentMax(h) + py + oy;
-      
+
       for(let i = 0; i < this.children.length; i++){
         this.children[i].updateBounds();
       }
@@ -2051,16 +2035,10 @@ export class GUIControl {
     const dim = this.getChromeFrameSize();
     const shrink = asExtentInt(this.getShrinkWidth());
 
-    if(this.chrome.geometry instanceof THREE.BufferGeometry){
-      this.chrome.geometry.dispose();
-    }
-
     // Rings shrink from the right; fillOffset is baked into outerR (no extra X nudge).
     // flipLeft: translate the whole mesh so the missing strip sits on the left.
     this.chrome.quads = chromeWorldQuadsFromRings(ew, eh, dim, shrink, 0);
-    this.chrome.geometry = buildChromeGeometryFromWorldQuads(this.chrome.quads);
     if(this.chrome.mesh){
-      this.chrome.mesh.geometry = this.chrome.geometry;
       this.chrome.mesh.position.z = this.zOffset;
       this.chrome.mesh.position.x = this.flipLeft() ? shrink : 0;
       commitGuiTransform(this.chrome.mesh);
@@ -2075,52 +2053,20 @@ export class GUIControl {
       this.text.mesh.parent.remove(this.text.mesh);
 
     this.widget.add(this.text.mesh);
-    
+
     let texture = this.text.texture;
     texture.flipY = false;
     texture.needsUpdate = true;
 
     if(this.text.text != '' || (this.text.strref != 0 && typeof GameState.TLKManager.TLKStrings[this.text.strref] != 'undefined'))
       this.updateTextGeometry(this.text.text != '' ? this.menu.gameStringParse(this.text.text) : this.menu.gameStringParse(GameState.TLKManager.TLKStrings[this.text.strref].Value));
-    else if(this.text.geometry?.index){
-      // Keep empty index buffer; hide mesh so Three skips the draw.
-      this.text.geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(), 1).setUsage(THREE.StaticDrawUsage));
+    else{
+      // Nothing to draw: an empty layout hides the text mesh.
+      this.text.layout = this.text.geometry.layout = { positions: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint16Array(0) };
+      this.text.geometry.computeBoundingBox();
     }
     this.syncTextMeshVisibility();
-    
-    // Bounds overrides already installed at geometry creation; keep sphere override refresh here
-    // in case an older control path replaced the geometry instance.
-    this.installTextGeometryBoundsOverrides();
 
-  }
-
-  /** Safe AABB/sphere for vec2 GUI text positions (Three r186 getZ is OOB on itemSize 2). */
-  private installTextGeometryBoundsOverrides(): void {
-    if(!this.text?.geometry) return;
-    const geometry = this.text.geometry;
-
-    geometry.computeBoundingSphere = function () {
-      if (this.boundingSphere === null) {
-        this.boundingSphere = new Sphere()
-      }
-    
-      let positions = this.attributes.position.array
-      let itemSize = this.attributes.position.itemSize
-      if (!positions || !itemSize || positions.length < 2) {
-        this.boundingSphere.radius = 0
-        this.boundingSphere.center.set(0, 0, 0)
-        return
-      }
-      if (isNaN(this.boundingSphere.radius)) {
-        console.error('THREE.BufferGeometry.computeBoundingSphere(): ' +
-          'Computed radius is NaN. The ' +
-          '"position" attribute is likely to have NaN values.')
-      }
-    }
-    
-    geometry.computeBoundingBox = function () {
-      computeBoundingBoxXY(this);
-    }
   }
 
   getCharPositions(char: number){
@@ -2148,12 +2094,12 @@ export class GUIControl {
       this.text.layout = this.guiFont.buildGeometry(this.text.geometry, this.text.text, this.text.alignment, this.getInnerSize().width);
       this.alignText();
     }
-    
+
     if(this.text.geometry && this.text.geometry.boundingBox){
       this.text.geometry.boundingBox.getSize(this.textSize);
     }
     this.syncTextMeshVisibility();
-    
+
   }
 
   textSize: Vector3 = new Vector3(0, 0, 0);
@@ -2198,7 +2144,7 @@ export class GUIControl {
       this.resizeControl();
       this.list.relayoutAfterRowHeightChange();
     }
-    
+
   }
 
   disableBorder(){
@@ -2290,7 +2236,7 @@ export class GUIControl {
 
     if(typeof this.text.geometry !== 'object')
       this.buildText();
-    
+
     if(this.text.mesh){
       this.text.mesh.renderOrder = this.getRenderOrder(renderOrder);
     }
@@ -2299,7 +2245,7 @@ export class GUIControl {
       //console.log('updateText', this.text.text);
       this.updateTextGeometry(this.text.text);
     }
-    
+
     if(this.text.geometry && this.text.geometry.boundingBox){
       this.text.geometry.boundingBox.getSize(this.textSize);
     }

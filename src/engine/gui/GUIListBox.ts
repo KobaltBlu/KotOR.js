@@ -1,7 +1,7 @@
+import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
 import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
 import type { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
 import { Color, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
@@ -89,16 +89,16 @@ export class GUIListBox extends GUIControl {
   protoItem: GUIControl;
   hasScrollBar: boolean;
   _scrollbar: GFFStruct;
-  itemGroup: THREE.Group;
+  itemGroup: GuiGroup;
   /** The items' draw tree, shown through {@link targetMesh}'s portal. */
-  scene: THREE.Object3D;
+  scene: GuiNode;
   scrollbar: GUIScrollBar;
-  scrollWrapper: THREE.Group;
+  scrollWrapper: GuiGroup;
   width: number;
   height: number;
   clearColor: Color;
   /** The content viewport: a node carrying the portal that clips the item tree to it. */
-  targetMesh: THREE.Object3D;
+  targetMesh: GuiNode;
   selectedItem: GUIControl | undefined;
 
   /** bit flags / organize state */
@@ -144,7 +144,7 @@ export class GUIListBox extends GUIControl {
 
     this.listItems = [];
     this.offset = new Vector2(0, 0);
-    this.scene = new THREE.Object3D();
+    this.scene = new GuiNode();
     freezeGuiObject(this.scene);
     this.scene.matrixWorldAutoUpdate = false;
     this.bitFlags = createDefaultListBoxBitFlags();
@@ -182,13 +182,13 @@ export class GUIListBox extends GUIControl {
     if(this.hasScrollBar){
       this.scrollbar = new this.menu.factory.GUIScrollBar(this.menu, this._scrollbar, this, this.scale);
       // Draw: scrollbar is outside AurGUISetupViewport — parent beside border, not inside RTT
-      this.scrollWrapper = new THREE.Group();
+      this.scrollWrapper = new GuiGroup();
       this.scrollWrapper.add(this.scrollbar.createControl());
       this.widget.add(this.scrollWrapper);
       this.scrollbar.setList(this);
     }
 
-    this.itemGroup = new THREE.Group();
+    this.itemGroup = new GuiGroup();
     this.itemGroup.name = 'ListItems';
     this.itemGroup.position.set(0, 0, 0);
     commitGuiTransform(this.itemGroup);
@@ -199,7 +199,7 @@ export class GUIListBox extends GUIControl {
     const rttFrustum = orthoFrustumInt(this.width, this.height);
     this.clearColor = new Color(0x000000);
 
-    this.targetMesh = new THREE.Object3D();
+    this.targetMesh = new GuiNode();
     this.targetMesh.position.z = 4;
     this.targetMesh.renderOrder = this.getRenderOrder(5);
     this.layoutRttQuad();

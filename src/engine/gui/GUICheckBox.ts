@@ -1,7 +1,6 @@
 import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
 import { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
 import { Color, Vector2 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
@@ -16,7 +15,6 @@ import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import {
   bindChromeTexture,
-  buildFillChromeGeometry,
   fillChromeQuad,
 } from "@engine/gui/guiChrome";
 
@@ -27,14 +25,14 @@ const OPTIONS_TEXT_OFFSET = 0x1e;
 
 /**
  * GUICheckBox class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * Maps to K1 button-toggle controls. Tags starting with `CB_` use the
  * options-checkbox SetExtent layout (fixed 25×25 glyph + label strip).
- * 
+ *
  * Selected vs unselected textures are rebound onto the shared chrome material.
- * 
+ *
  * @file GUICheckBox.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -82,7 +80,7 @@ export class GUICheckBox extends GUIControl{
     };
 
     if(this.control instanceof GFFStruct){
-      
+
       //Selected
       this.hasSelected = control.hasField('SELECTED');
       if(this.hasSelected){
@@ -109,7 +107,7 @@ export class GUICheckBox extends GUIControl{
 
         this.borderSelected.pulsing = selected.getFieldByLabel('PULSING').getValue() || 0;
       }
-      
+
       //Highlight Selected
       this.hashighlightSelected = control.hasField('HILIGHTSELECTED');
       if(this.hashighlightSelected){
@@ -224,13 +222,8 @@ export class GUICheckBox extends GUIControl{
       const cbSize = this.getCBScale();
       const center = this.getOptionsCheckboxCenter();
 
-      if(this.chrome.geometry instanceof THREE.BufferGeometry){
-        this.chrome.geometry.dispose();
-      }
       this.chrome.quads = [fillChromeQuad(cbSize, cbSize, center.x, center.y)];
-      this.chrome.geometry = buildFillChromeGeometry(cbSize, cbSize, center.x, center.y);
       if(this.chrome.mesh){
-        this.chrome.mesh.geometry = this.chrome.geometry;
         this.chrome.mesh.position.z = this.zOffset;
         commitGuiTransform(this.chrome.mesh);
       }
@@ -405,7 +398,7 @@ export class GUICheckBox extends GUIControl{
     if(this.isClickable()){
       GameState.guiAudioEmitter.playSoundFireAndForget('gui_scroll');
     }
-    
+
     this.processEventListener('hover');
     this.processEventListener('mouseIn');
   }
@@ -422,7 +415,7 @@ export class GUICheckBox extends GUIControl{
     if(this.iniProperty){
       GameState.iniConfig.setProperty(this.iniProperty, this.value);
     }
-    
+
     if(typeof this.onValueChanged === 'function')
       this.onValueChanged(this.value);
 

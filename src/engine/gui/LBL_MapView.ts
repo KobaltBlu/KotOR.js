@@ -4,7 +4,6 @@ import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import type { GUIControl, GUILabel } from "@engine/gui";
 import { MapNorthAxis } from "@core/enums/engine/MapNorthAxis";
 import { MapMode } from "@core/enums/engine/MapMode";
-import * as THREE from "three";
 import { Box2, Color, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
@@ -13,15 +12,16 @@ import { RenderPerfStats } from "@engine/render/RenderPerfStats";
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask, type GuiSprite } from "@engine/gui/GuiDrawState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
 
 const FOG_SIZE = 64;
 const FOG_SIZE_HALF = FOG_SIZE/2;
 
 /**
  * LBL_MapView class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file LBL_MapView.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -51,19 +51,19 @@ export class LBL_MapView {
   mode: MapMode = MapMode.MINIMAP;
 
   /** The view's draw tree: plain nodes carrying {@link GuiSprite} records. */
-  scene: THREE.Object3D;
+  scene: GuiNode;
   /** An orthographic view: extents around a pan position, in map pixels. */
   camera: { left: number; right: number; top: number; bottom: number; position: Vector3 };
   clearColor: Color;
   currentCamera: LBL_MapView['camera'];
 
-  mapGroup: THREE.Group = new THREE.Group();
-  mapPlane: THREE.Object3D;
-  fogPlane: THREE.Object3D;
-  arrowPlane: THREE.Object3D;
-  mapNotes: THREE.Object3D[] = [];
-  fogGroup: THREE.Group = new THREE.Group();
-  partyGroup: THREE.Group = new THREE.Group();
+  mapGroup: GuiGroup = new GuiGroup();
+  mapPlane: GuiNode;
+  fogPlane: GuiNode;
+  arrowPlane: GuiNode;
+  mapNotes: GuiNode[] = [];
+  fogGroup: GuiGroup = new GuiGroup();
+  partyGroup: GuiGroup = new GuiGroup();
 
   mapTexture: OdysseyTexture;
   fogTexture: OdysseyTexture;
@@ -107,7 +107,7 @@ export class LBL_MapView {
 
     this.visible = true;
 
-    this.scene = new THREE.Object3D();
+    this.scene = new GuiNode();
     freezeGuiObject(this.scene);
     this.scene.matrixWorldAutoUpdate = false;
     const halfW = truncDiv(asExtentInt(this.width), 2);
@@ -129,21 +129,21 @@ export class LBL_MapView {
     this.currentCamera = this.camera;
 
     //MAP
-    this.mapPlane = new THREE.Object3D();
+    this.mapPlane = new GuiNode();
     this.mapPlane.userData.guiSprite = this.mapSprite;
     this.mapPlane.position.set(0, 0, 0);
     commitGuiTransform(this.mapPlane);
     this.mapGroup.add(this.mapPlane);
 
     //FOG: blackdot tiles masked by the area's explored-cell alpha.
-    this.fogPlane = new THREE.Object3D();
+    this.fogPlane = new GuiNode();
     this.fogPlane.userData.guiSprite = this.fogSprite;
     this.fogPlane.position.set(0, 0, 0);
     commitGuiTransform(this.fogPlane);
     this.scene.add(this.fogPlane);
 
     //ARROW
-    this.arrowPlane = new THREE.Object3D();
+    this.arrowPlane = new GuiNode();
     this.arrowPlane.userData.guiSprite = this.arrowSprite;
     this.arrowPlane.position.set(0, 0, 0);
     this.arrowPlane.scale.set(this.arrowSize, this.arrowSize, 0);
@@ -152,7 +152,7 @@ export class LBL_MapView {
 
     const pmSprite: GuiSprite = { texture: 'lbl_mapcircle', color: new Color(0xFF7F50), opacity: 1, ...UNIT_RECT };
     for(let i = 0; i < 2; i++){
-      const pmCircle = new THREE.Object3D();
+      const pmCircle = new GuiNode();
       pmCircle.userData.guiSprite = pmSprite;
       pmCircle.scale.set(16, 16, 1);
       commitGuiTransform(pmCircle);
@@ -284,7 +284,7 @@ export class LBL_MapView {
 
     if(this.mode == MapMode.FULLMAP){
       this.areaMap.addEventListener('mapNoteAdded', (note: Waypoint) => {
-        const noteMesh = new THREE.Object3D();
+        const noteMesh = new GuiNode();
         noteMesh.userData.guiSprite = { texture: 'whitetarget', color: new Color().copy(this.LBL_MAPVIEW.defaultColor), opacity: 1, ...UNIT_RECT } satisfies GuiSprite;
         this.mapNotes.push(noteMesh);
         this.scene.add(noteMesh);

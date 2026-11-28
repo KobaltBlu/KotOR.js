@@ -10,7 +10,6 @@ import {
   buildCharGenPortraitList,
   type CharGenPortraitEntry,
 } from "@engine/rules/chargen-appearance";
-import * as THREE from "three";
 import { GameState } from "@engine/runtime/GameState";
 
 /**

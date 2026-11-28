@@ -1,6 +1,5 @@
 import type { GFFStruct } from "@core/resource/GFFStruct";
 
-import * as THREE from "three";
 import { Box2, Vector2, Vector3 } from "@math";
 import { Mouse } from "@engine/controls/Mouse";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
@@ -17,6 +16,7 @@ import {
   scrollBarThumbSize,
 } from "@engine/gui/scrollBarThumb";
 import type { IGUIControlExtent } from "@engine/interface/gui/IGUIControlExtent";
+import { GuiNode } from "@engine/gui/GuiNode";
 
 /** GUI */
 export enum ScrollBarHit {
@@ -39,10 +39,10 @@ export class GUIScrollBar extends GUIControl{
   scrollMax: number;
   mouseOffset: { x: number; y: number; };
   /** The DIR arrows and the THUMB: plain nodes carrying {@link GuiSprite} records. */
-  upArrow: THREE.Object3D;
-  downArrow: THREE.Object3D;
+  upArrow: GuiNode;
+  downArrow: GuiNode;
   _thumb: GFFStruct;
-  thumb: THREE.Object3D;
+  thumb: GuiNode;
   /** Alpha of both arrows (the shared pulse). */
   private readonly arrowOpacity = { value: 1 };
   inner_box: any;
@@ -108,7 +108,7 @@ export class GUIScrollBar extends GUIControl{
         const arrowImage: string = this._dir.getFieldByLabel('IMAGE')?.getValue() || '';
         {
           //Up Arrow
-          this.upArrow = new THREE.Object3D();
+          this.upArrow = new GuiNode();
 
           this.widget.add(this.upArrow);
           this.upArrow.name = 'SCROLLBAR up arrow';
@@ -134,7 +134,7 @@ export class GUIScrollBar extends GUIControl{
           this.upArrow.userData.updateBox();
 
           //Down Arrow
-          this.downArrow = new THREE.Object3D();
+          this.downArrow = new GuiNode();
 
           this.widget.add(this.downArrow);
           this.downArrow.name = 'SCROLLBAR down arrow';
@@ -166,7 +166,7 @@ export class GUIScrollBar extends GUIControl{
     if(this.control.hasField('THUMB')){
       this._thumb = this.control.getFieldByLabel('THUMB').getChildStructs()[0];
 
-      this.thumb = new THREE.Object3D();
+      this.thumb = new GuiNode();
 
       this.widget.add(this.thumb);
       this.thumb.name = 'SCROLLBAR thumb';

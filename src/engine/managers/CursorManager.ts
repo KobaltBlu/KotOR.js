@@ -16,13 +16,13 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { BitWise } from "@core/utility/BitWise";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
-import { commitWorldTransform } from "@engine/render/worldMatrix";
 import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
 import { getClientCombatMode } from "@engine/combat/combat-engagement";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
+import { GuiNode } from "@engine/gui/GuiNode";
 
 
 /** ProcessInput pick range (√900) — XY distance player↔object. */
@@ -108,13 +108,13 @@ export class CursorManager {
 	static cursorTextures: Map<string, string> = new Map();
 
 	/** Main cursor shown in the UI layer: a plain node carrying a {@link GuiSprite}. */
-	static cursor: THREE.Object3D;
+	static cursor: GuiNode;
 	/** Primary reticle shown over hovered objects */
-	static reticle: THREE.Object3D;
+	static reticle: GuiNode;
 	/** Secondary reticle shown over selected objects */
-	static reticle2: THREE.Object3D;
+	static reticle2: GuiNode;
 	/** Directional arrow (friendly/hostile) */
-	static arrow: THREE.Object3D;
+	static arrow: GuiNode;
 
 	/** Three.js node for the currently selected object (reticle anchor) */
 	static selected: THREE.Object3D;
@@ -335,8 +335,8 @@ export class CursorManager {
 	}
 
 	/** A node drawing one of the named looks as a unit quad. */
-	private static createSprite(look: string): THREE.Object3D {
-		const node = new THREE.Object3D();
+	private static createSprite(look: string): GuiNode {
+		const node = new GuiNode();
 		node.userData.guiSprite = {
 			texture: CursorManager.cursorTextures.get(look) ?? null,
 			color: { r: 1, g: 1, b: 1 },
@@ -347,7 +347,7 @@ export class CursorManager {
 	}
 
 	/** Switch a cursor or reticle node to a named look. */
-	private static setLook(node: THREE.Object3D | undefined, look: string): void {
+	private static setLook(node: GuiNode | undefined, look: string): void {
 		const texture = CursorManager.cursorTextures.get(look);
 		const sprite = node?.userData.guiSprite as GuiSprite | undefined;
 		if(texture && sprite) sprite.texture = texture;
@@ -396,7 +396,7 @@ export class CursorManager {
 		CursorManager.setLook(CursorManager.reticle2, reticle);
 	}
 
-	static applyReticleScale(sprite: THREE.Object3D, object: GameObject | undefined, pulseExtraPx = 0){
+	static applyReticleScale(sprite: GuiNode, object: GameObject | undefined, pulseExtraPx = 0){
 		const player = GameState.PartyManager.getCurrentPlayer();
 		if(!object || !player || !sprite){
 			return;
@@ -616,7 +616,7 @@ export class CursorManager {
 				CursorManager.setReticle(CursorManager.getHoverReticleStyle(CursorManager.hoveredObject).material);
 				// GameState.scene does not auto-update world matrices; without this the
 				// sprite stays at the origin and is frustum-culled.
-				commitWorldTransform(CursorManager.reticle);
+				commitGuiTransform(CursorManager.reticle);
 			}else{
 				CursorManager.reticle.visible = false;
 			}
@@ -643,7 +643,7 @@ export class CursorManager {
 				CursorManager.reticle2.visible = true;
 				CursorManager.setReticle2(style.material);
 				CursorManager.applyReticleScale(CursorManager.reticle2, CursorManager.selectedObject, pulsePx);
-				commitWorldTransform(CursorManager.reticle2);
+				commitGuiTransform(CursorManager.reticle2);
 			}else{
 				// Off-screen: swaps to edge arrow (InGameOverlay.updateArrow)
 				CursorManager.reticle2.visible = false;

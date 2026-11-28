@@ -6,7 +6,6 @@ import { GameMenu, LBL_MapView, GUIPanelCoordFlags, asExtentInt, truncDiv, commi
 import type { GUILabel, GUIButton, GUICheckBox, GUIProgressBar } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
-import * as THREE from "three";
 import { Vector3 } from "@math";
 import type { GuiSprite } from "@engine/gui/GuiDrawState";
 import { Anchor } from "@core/enums/gui/Anchor";
@@ -33,6 +32,7 @@ import {
   type TargetMenuPoint,
 } from "@engine/games/ingame-overlay-utils";
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
+import { GuiNode } from "@engine/gui/GuiNode";
 
 const TLK_TOOLTIP_FULL_HEALTH = 42498;
 
@@ -213,7 +213,7 @@ export class InGameOverlay extends GameMenu {
   miniMap: LBL_MapView;
 
   /** The target name plate's direction arrow: a plain node carrying {@link namePlateArrowSprite}. */
-  namePlateArrow: THREE.Object3D;
+  namePlateArrow: GuiNode;
   /** Its draw data; the texture flips between the friendly and hostile arrow. */
   readonly namePlateArrowSprite: GuiSprite = { texture: 'friendlyarrow', color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
 
@@ -544,7 +544,7 @@ export class InGameOverlay extends GameMenu {
         preloadTexturesMap.set(texture, tex);
       }
 
-      this.namePlateArrow = new THREE.Object3D();
+      this.namePlateArrow = new GuiNode();
       this.namePlateArrow.userData.guiSprite = this.namePlateArrowSprite;
       this.namePlateArrow.scale.x = 32;
       this.namePlateArrow.scale.y = 32;

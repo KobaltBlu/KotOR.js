@@ -6,7 +6,6 @@ import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import { asExtentInt } from "@engine/gui/GUICoord";
 import { GameState } from "@engine/runtime/GameState";
-import type { BufferAttribute } from "three";
 
 /**
  * GUIEditBox — edit box.
@@ -174,17 +173,17 @@ export class GUIEditBox extends GUIControl {
 
   /** Collapse the last character quad so the caret blinks without reflow. */
   private hideTrailingCaretGlyph(): void {
-    const pos = this.text.geometry?.getAttribute('position') as BufferAttribute | undefined;
-    if(!pos || pos.count < 4){
+    const pos = this.text.layout?.positions;
+    if(!pos || pos.length < 8){
       return;
     }
-    const base = pos.count - 4;
-    const x = pos.getX(base);
-    const y = pos.getY(base);
+    const base = pos.length - 8;
+    const x = pos[base];
+    const y = pos[base + 1];
     for(let i = 0; i < 4; i++){
-      pos.setXY(base + i, x, y);
+      pos[base + i * 2] = x;
+      pos[base + i * 2 + 1] = y;
     }
-    pos.needsUpdate = true;
   }
 
   static _focusClickHandler: (e: GUIControlEvent) => void = (e: GUIControlEvent) => {

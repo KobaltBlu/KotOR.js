@@ -36,6 +36,7 @@ import { EngineState, EngineMode, EngineDebugType } from "@engine/enums/engine";
 import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
 import { EngineContext } from "@engine/runtime/EngineContext";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { GuiGroup, GuiScene } from "@engine/gui/GuiNode";
 
 // Preserve r149-like color appearance until a dedicated color-management pass.
 THREE.ColorManagement.enabled = false;
@@ -112,18 +113,18 @@ export class GameState implements EngineContext {
 
   /** Pending Update callback arm (at most one RAF or timeout). */
   static updateLoop = new UpdateLoopArm();
-  
+
   static Ready = false;
   /** When true, Init skips MainMenu/legal and stays ready for Forge module preview. */
   static forgePreviewHost = false;
-  
+
   static CameraDebugZoom = 1;
-  
+
   static raycaster = new Raycaster();
   static mouse = new Vector2();
   static mouseUI = new Vector2();
   static screenCenter = new Vector3();
-  
+
   static SOLOMODE = false;
   static isLoadingSave = false;
 
@@ -162,7 +163,7 @@ export class GameState implements EngineContext {
   static enableRain = false;
   /** TSL EnableRendering — when false, skip rendering. */
   static enableRendering = true;
-  
+
   static Flags = {
     EnableAreaVIS: false,
     LogScripts: false,
@@ -187,14 +188,14 @@ export class GameState implements EngineContext {
     SHADOW_LIGHTS: false,
     MOVEMENT_OWNERSHIP: false,
   };
-  
+
   static IsPaused = false;
 
   /** TimeStop effect: world paused with exclusion list (pause bit 1). */
   static timeStopActive = false;
   static timeStopPausedByEffect = false;
   static timeStopExclusions: Set<number> = new Set();
-  
+
   static Mode: EngineMode = EngineMode.GUI;
   /** camera_mode — default 3 (OnAStick); SetCameraMode / drive gate */
   static clientCameraMode: number = 3;
@@ -226,7 +227,7 @@ export class GameState implements EngineContext {
   static delta: number = 0;
 
   static SaveGame: SaveGame;
-  
+
   static currentGamepad: Gamepad;
   static videoEffect: number = -1;
   static onScreenShot?: Function;
@@ -264,8 +265,7 @@ export class GameState implements EngineContext {
   static visible: boolean;
 
   static scene: THREE.Scene;
-  static scene_gui: THREE.Scene;
-  static scene_movie: THREE.Scene;
+  static scene_gui: GuiScene;
 
   //Camera properties
   static frustumMat4: Matrix4;
@@ -334,12 +334,12 @@ export class GameState implements EngineContext {
     debug: new THREE.Group,
     collision_helpers: new THREE.Group,
   };
-  
+
   static interactableObjects: any[];
 
-  static scene_cursor_holder: THREE.Group;
+  static scene_cursor_holder: GuiGroup;
   static controls: IngameControls;
-  
+
   static module: Module;
   static loadingModule: boolean = false;
   static TutorialWindowTracker: number[];
@@ -348,7 +348,7 @@ export class GameState implements EngineContext {
   static State: EngineState;
   static inMenu: boolean;
   static OnReadyCalled: boolean;
-  
+
   static loadingTextures: boolean;
 
   static preloadTextures: string[] = ['fx_tex_01', 'fx_tex_02', 'fx_tex_03', 'fx_tex_04', 'fx_tex_05', 'fx_tex_06', 'fx_tex_07', 'fx_tex_08',

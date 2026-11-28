@@ -26,6 +26,7 @@ import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
 import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { GameEngineType } from "@core/enums/engine";
+import { GuiGroup, GuiScene } from "@engine/gui/GuiNode";
 
 const namedGroup = (name: string = 'na'): THREE.Group => {
   const group = new THREE.Group();
@@ -95,8 +96,9 @@ export class GameRuntimeBootstrap {
     await GameState.CursorManager.init();
 
     GameState.scene_cursor_holder.add( GameState.CursorManager.cursor );
-    GameState.scene.add( GameState.CursorManager.reticle );
-    GameState.scene.add( GameState.CursorManager.reticle2 );
+    // World sprites: drawn by the GUI pass from their world transform.
+    GameState.scene.add( GameState.CursorManager.reticle as unknown as THREE.Object3D );
+    GameState.scene.add( GameState.CursorManager.reticle2 as unknown as THREE.Object3D );
     GameState.scene_gui.add( GameState.CursorManager.arrow );
     console.log('CursorManager: Complete');
   }
@@ -181,8 +183,7 @@ export class GameRuntimeBootstrap {
      */
 
     GameState.scene = new THREE.Scene();
-    GameState.scene_gui = new THREE.Scene();
-    GameState.scene_movie = new THREE.Scene();
+    GameState.scene_gui = new GuiScene();
     // Scene roots never move; freezing avoids a force-flagged walk of every
     // object when Object3D.updateMatrix unconditionally dirties matrixWorld.
     GameState.scene.matrixAutoUpdate = false;
@@ -194,8 +195,6 @@ export class GameRuntimeBootstrap {
     // Children are frozen via childadded; world matrices flush explicitly.
     freezeGuiObject(GameState.scene_gui);
     GameState.scene_gui.matrixWorldAutoUpdate = false;
-    freezeGuiObject(GameState.scene_movie);
-    GameState.scene_movie.matrixWorldAutoUpdate = false;
     GameState.frustumMat4 = new Matrix4();
     GameState.camera = FollowerCamera.camera;
 
@@ -208,7 +207,7 @@ export class GameRuntimeBootstrap {
     GameState.camera.up = new Vector3( 0, 0, 1 );
     GameState.camera.position.set( .1, 5, 1 );              // offset the camera a bit
     GameState.camera.lookAt(new Vector3( 0, 0, 0 ));
-    
+
     const guiFrustum = orthoFrustumInt(
       GameState.ResolutionManager.getViewportWidth(),
       GameState.ResolutionManager.getViewportHeight(),
@@ -223,8 +222,6 @@ export class GameRuntimeBootstrap {
     GameState.camera_gui.up = new Vector3( 0, 0, 1 );
     GameState.camera_gui.position.z = 500;
     GameState.camera_gui.updateProjectionMatrix();
-    GameState.scene_gui.add(new THREE.AmbientLight(0x60534A));
-    GameState.scene_movie.add(new THREE.AmbientLight(0x60534A));
 
     FollowerCamera.facing = Math.PI/2;
     FollowerCamera.speed = 0;
@@ -299,15 +296,15 @@ export class GameRuntimeBootstrap {
     GameState.group.collision_helpers.visible = GameState.debug[EngineDebugType.COLLISION_HELPERS];
 
     GameState.interactableObjects = [
-      GameState.group.placeables, 
-      GameState.group.doors, 
-      GameState.group.creatures, 
+      GameState.group.placeables,
+      GameState.group.doors,
+      GameState.group.creatures,
       GameState.group.party,
       //GameState.group.rooms
       GameState.group.room_walkmeshes
     ];
 
-    GameState.scene_cursor_holder = new THREE.Group();
+    GameState.scene_cursor_holder = new GuiGroup();
     freezeGuiObject(GameState.scene_cursor_holder);
     GameState.scene_gui.add(GameState.scene_cursor_holder);
 

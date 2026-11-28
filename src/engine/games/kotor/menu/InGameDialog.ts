@@ -2,7 +2,6 @@ import { GameState } from "@engine/runtime/GameState";
 import type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
 import type { GUIListBox, GUILabel } from "@engine/gui";
-import * as THREE from "three";
 import { Box2, Vector2 } from "@math";
 import { CutsceneMode } from "@core/enums/dialog/CutsceneMode";
 import { DLGNode } from "@engine/dialog/DLGNode";
@@ -10,6 +9,7 @@ import { ConversationState } from "@core/enums/dialog/ConversationState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { GuiNode } from "@engine/gui/GuiNode";
 
 const LETTERBOX_HEIGHT = 100;
 
@@ -34,8 +34,8 @@ export class InGameDialog extends GameMenu {
   //letterbox
   canLetterbox: boolean;
   letterBoxed: boolean;
-  topBar: THREE.Object3D;
-  bottomBar: THREE.Object3D;
+  topBar: GuiNode;
+  bottomBar: GuiNode;
 
   // GameMenu.show applies this.engineMode — must be DIALOG, not GUI default
   engineMode: EngineMode = EngineMode.DIALOG;
@@ -63,8 +63,8 @@ export class InGameDialog extends GameMenu {
         GameState.CutsceneManager.selectReplyAtIndex(index);
       }
 
-      this.topBar = new THREE.Object3D();
-      this.bottomBar = new THREE.Object3D();
+      this.topBar = new GuiNode();
+      this.bottomBar = new GuiNode();
 
       // Renderer-neutral: a solid black unit quad (scaled to the bar).
       this.topBar.userData.guiSolid = this.bottomBar.userData.guiSolid = LETTERBOX_SOLID;
@@ -120,7 +120,7 @@ export class InGameDialog extends GameMenu {
       this.LBL_MESSAGE.show();
       return;
     }
-    
+
     if (this.bottomBar.position.y < -(GameState.ResolutionManager.getViewportHeight() / 2) + LETTERBOX_HEIGHT / 2) {
       this.bottomBar.position.y += 5;
       this.topBar.position.y -= 5;
@@ -213,5 +213,5 @@ export class InGameDialog extends GameMenu {
     if(!this.LB_REPLIES.isVisible()) return;
     this.LB_REPLIES.directionalNavigate('down');
   }
-  
+
 }

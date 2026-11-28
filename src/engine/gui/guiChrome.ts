@@ -1,18 +1,15 @@
-import * as THREE from "three";
 import { Color } from "@math";
 import type { GuiChromeState } from "@engine/gui/GuiDrawState";
 import type { GUIChromeMapSlot, IGUIControlChrome } from "@engine/interface/gui/IGUIControlChrome";
 import { GuiMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
 import { TextureLoader } from "@engine/loaders";
-import { asGuiSize, asExtentInt, writeOrthoAlignedPlanePositions } from "@engine/gui/GUICoord";
+import { asGuiSize } from "@engine/gui/GUICoord";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { GuiMesh } from "@engine/gui/GuiNode";
 export {
   GUI_CHROME_REGION_CORNER,
   GUI_CHROME_REGION_EDGE,
   GUI_CHROME_REGION_FILL,
-  buildChromeGeometryForControl,
-  buildChromeGeometryFromWorldQuads,
-  buildFillChromeGeometry,
   fillChromeQuad,
   chromeFrameRings,
   chromeWorldQuadCorners,
@@ -93,11 +90,9 @@ const HAS_UNIFORM: Record<GUIChromeMapSlot, string> = {
   highlightFillMap: 'hasHighlightFillMap',
 };
 
-/** A GUI mesh node: geometry for layout and hit tests, the GUI material the renderer reads. */
-export function createGuiMesh(geometry: THREE.BufferGeometry, material: GuiMaterial): THREE.Mesh {
-  const mesh = new THREE.Mesh(geometry);
-  (mesh as unknown as { material: GuiMaterial }).material = material;
-  return mesh;
+/** A GUI mesh node carrying the GUI material the renderer reads. */
+export function createGuiMesh(material: GuiMaterial): GuiMesh<GuiMaterial> {
+  return new GuiMesh(material);
 }
 
 /** Create a chrome material: border and highlight tints, everything else at its default. */
@@ -123,43 +118,16 @@ export function createGuiChromeMaterial(
 }
 
 export function createGuiChrome(): IGUIControlChrome {
-  const geometry = new THREE.BufferGeometry();
   const material = createGuiChromeMaterial(
     new Color(1, 1, 1),
     new Color(1, 1, 0),
   );
-  const mesh = createGuiMesh(geometry, material);
+  const mesh = createGuiMesh(material);
   mesh.name = 'GUIChrome';
   mesh.frustumCulled = false;
-  const chrome: IGUIControlChrome = { geometry, material, mesh, state: material.uniforms as unknown as GuiChromeState };
+  const chrome: IGUIControlChrome = { material, mesh, state: material.uniforms as unknown as GuiChromeState };
   mesh.userData.guiChrome = chrome;
   return chrome;
-}
-
-export function stampRegionAttribute(geometry: THREE.BufferGeometry, region: number): void {
-  const pos = geometry.getAttribute('position');
-  if(!pos) return;
-  // Non-finite region (e.g. missing export → undefined) becomes NaN in Float32Array
-  // and makes the chrome shader discard every fragment.
-  const id = Number.isFinite(region) ? region : 0;
-  const arr = new Float32Array(pos.count);
-  arr.fill(id);
-  geometry.setAttribute('region', new THREE.BufferAttribute(arr, 1));
-}
-
-export function layoutOrthoPlanePositions(
-  geometry: THREE.BufferGeometry,
-  width: number,
-  height: number,
-): void {
-  const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
-  if(!pos || pos.count < 4) return;
-  writeOrthoAlignedPlanePositions(
-    pos,
-    Math.max(0, asExtentInt(width)),
-    Math.max(0, asExtentInt(height)),
-  );
-  geometry.computeBoundingBox();
 }
 
 export function bindChromeTexture(

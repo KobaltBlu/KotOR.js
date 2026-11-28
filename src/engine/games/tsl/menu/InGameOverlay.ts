@@ -9,8 +9,8 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
-import * as THREE from "three";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { GuiNode } from "@engine/gui/GuiNode";
 
 const preloadTextures = ['enemy_bar', 'hostilearrow', 'friend_bar', 'friendlyarrow'];
 const preloadTexturesMap = new Map<string, OdysseyTexture>();
@@ -385,7 +385,7 @@ export class InGameOverlay extends K1_InGameOverlay {
         preloadTexturesMap.set(texture, tex);
       }
 
-      this.namePlateArrow = new THREE.Object3D();
+      this.namePlateArrow = new GuiNode();
       this.namePlateArrow.userData.guiSprite = this.namePlateArrowSprite;
       this.namePlateArrow.scale.x = 32;
       this.namePlateArrow.scale.y = 32;

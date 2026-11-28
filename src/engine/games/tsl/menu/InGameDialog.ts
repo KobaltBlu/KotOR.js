@@ -2,7 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
 import type { GUILabel, GUIListBox } from "@engine/gui";
 import { InGameDialog as K1_InGameDialog } from "@engine/games/kotor/menu/InGameDialog";
-import * as THREE from "three";
+import { GuiNode } from "@engine/gui/GuiNode";
 
 /**
  * InGameDialog class.
@@ -46,8 +46,8 @@ export class InGameDialog extends K1_InGameDialog {
         GameState.CutsceneManager.selectReplyAtIndex(index);
       }
 
-      this.topBar = new THREE.Object3D();
-      this.bottomBar = new THREE.Object3D();
+      this.topBar = new GuiNode();
+      this.bottomBar = new GuiNode();
 
       // Renderer-neutral: a solid black unit quad (scaled to the bar).
       this.topBar.userData.guiSolid = this.bottomBar.userData.guiSolid = LETTERBOX_SOLID;
@@ -59,5 +59,5 @@ export class InGameDialog extends K1_InGameDialog {
       resolve();
     });
   }
-  
+
 }

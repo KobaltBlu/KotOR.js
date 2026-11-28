@@ -7,7 +7,6 @@ import { CharGenClasses } from "@engine/games/CharGenClasses";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
-import * as THREE from "three";
 
 /** MAIN_TITLE_LBL SetStrRef */
 const TLK_LEVEL_UP_TITLE = 0x42f; // 1071
@@ -336,5 +335,5 @@ export class CharGenMain extends GameMenu {
       }
     }
   }
-  
+
 }

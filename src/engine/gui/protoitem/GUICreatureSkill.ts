@@ -3,7 +3,6 @@ import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
 import type { TalentSkill } from "@engine/talents/TalentSkill";
 import type { TalentFeat } from "@engine/talents/TalentFeat";
 import {
@@ -12,6 +11,7 @@ import {
   enqueueProtoIconLoad,
 } from "@engine/gui/protoitem/protoItemHelpers";
 import { createGuiSpriteNode, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
+import { GuiGroup } from "@engine/gui/GuiNode";
 
 /** Duck type for SetSkill payloads (skill / feat / power). */
 export type SkillEntryNode = {
@@ -138,7 +138,7 @@ export class GUICreatureSkill extends GUIProtoItem {
 
       applyProtoItemHexMap(this.hexSprite, 1);
 
-      const spriteGroup = new THREE.Group();
+      const spriteGroup = new GuiGroup();
       spriteGroup.add(hexNode);
       spriteGroup.add(iconNode);
       _buttonIconWidget.add(spriteGroup);

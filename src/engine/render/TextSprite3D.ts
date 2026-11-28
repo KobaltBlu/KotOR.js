@@ -11,9 +11,10 @@ import { TLKManager } from "@core/managers/TLKManager";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { TextSprite3DType } from "@engine/enums/engine/TextSprite3DType";
-import { GUIFont, computeBoundingBoxXY } from "@engine/gui/GUIFont";
+import { GUIFont } from "@engine/gui/GUIFont";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { GuiMesh, GuiTextGeometry } from "@engine/gui/GuiNode";
 
 const itemSize = 2
 const box = { min: [0, 0], max: [0, 0] }
@@ -79,29 +80,17 @@ export class TextSprite3D {
       text: text,
       alignment: GUIControlAlignment.HorizontalCenter | GUIControlAlignment.VerticalCenter, //9 //18 //17
       pulsing: 0,
-      geometry: {} as THREE.BufferGeometry,
-      mesh: {} as THREE.Mesh,
-      material: {} as GuiMaterial,
+      geometry: new GuiTextGeometry(),
+      mesh: undefined as unknown as GuiMesh<GuiMaterial>,
+      material: undefined as unknown as GuiMaterial,
       texture: {} as OdysseyTexture,
     };
-
-    this.text.geometry = new THREE.BufferGeometry();
-    this.text.geometry.index = new THREE.BufferAttribute( new Uint16Array(), 1 ).setUsage( THREE.StaticDrawUsage );
-
-    let posAttribute = new THREE.BufferAttribute( new Float32Array(), 2 ).setUsage( THREE.StaticDrawUsage );
-    let uvAttribute = new THREE.BufferAttribute( new Float32Array(), 2 ).setUsage( THREE.StaticDrawUsage );
-    this.text.geometry.setAttribute( 'position', posAttribute );
-    this.text.geometry.setAttribute( 'uv', uvAttribute );
-
-    this.text.geometry.index.needsUpdate = true;
-    this.text.geometry.attributes.position.needsUpdate = true;
-    this.text.geometry.attributes.uv.needsUpdate = true;
 
     this.text.material = new GuiMaterial();
     this.text.material.name = 'TextSprite3D';
     this.text.material.defines = { BILLBOARD: '' };
     this.text.material.uniforms.diffuse.value = this.text.color;
-    this.text.mesh = createGuiMesh( this.text.geometry, this.text.material );
+    this.text.mesh = createGuiMesh( this.text.material );
     this.text.mesh.frustumCulled = false;
 
     this.text.mesh.scale.setScalar(this.scale);
@@ -117,8 +106,8 @@ export class TextSprite3D {
       commitWorldTransform(this.container);
       this.ready = true;
     });
-    
-    this.container.add(this.text.mesh);
+
+    this.container.add(this.text.mesh as unknown as THREE.Object3D);
   }
 
   setColor(color: Color){
@@ -136,7 +125,7 @@ export class TextSprite3D {
     }
 
     if(!this.ready) return;
-    
+
     if(this.currentTimer <= 0){
       this.currentTimer = 0;
       this.expired = true;
@@ -164,8 +153,8 @@ export class TextSprite3D {
     if(this.text.mesh.parent)
       this.text.mesh.parent.remove(this.text.mesh);
 
-    this.container.add(this.text.mesh);
-    
+    this.container.add(this.text.mesh as unknown as THREE.Object3D);
+
     let texture = this.text.texture;
 
     texture.flipY = false;
@@ -173,30 +162,6 @@ export class TextSprite3D {
 
     if(this.text.text != '' || (this.text.strref != 0 && typeof TLKManager.TLKStrings[this.text.strref] != 'undefined'))
       this.updateTextGeometry(this.text.text != '' ? this.text.text : TLKManager.TLKStrings[this.text.strref].Value);
-    
-    this.text.geometry.computeBoundingSphere = function () {
-      if (this.boundingSphere === null) {
-        this.boundingSphere = new Sphere()
-      }
-    
-      let positions = this.attributes.position.array
-      let itemSize = this.attributes.position.itemSize
-      if (!positions || !itemSize || positions.length < 2) {
-        this.boundingSphere.radius = 0
-        this.boundingSphere.center.set(0, 0, 0)
-        return
-      }
-      // this.computeSphere(positions, this.boundingSphere)
-      if (isNaN(this.boundingSphere.radius)) {
-        console.error('THREE.BufferGeometry.computeBoundingSphere(): ' +
-          'Computed radius is NaN. The ' +
-          '"position" attribute is likely to have NaN values.')
-      }
-    }
-    
-    this.text.geometry.computeBoundingBox = function () {
-      computeBoundingBoxXY(this);
-    }
 
     // this.text.geometry.computeBoundingBox;
     // this.text.geometry.computeBoundingSphere;
@@ -211,8 +176,8 @@ export class TextSprite3D {
 
     if(!this.guiFont)
       return;
-    
-    this.guiFont.buildGeometry(this.text.geometry, text, this.text.alignment);
+
+    this.text.layout = this.guiFont.buildGeometry(this.text.geometry, text, this.text.alignment);
   }
 
   bounds(positions: number[] = []) {
@@ -237,14 +202,13 @@ export class TextSprite3D {
     output.min.set(box.min[0], box.min[1], 0)
     output.max.set(box.max[0], box.max[1], 0)
   }
-  
+
 
   dispose(){
     if(this.disposed) return;
     this.disposed = true;
 
     this.text.geometry.dispose();
-    this.text.material.dispose();
     if(this.text.mesh) this.text.mesh.removeFromParent();
     this.container.removeFromParent();
   }

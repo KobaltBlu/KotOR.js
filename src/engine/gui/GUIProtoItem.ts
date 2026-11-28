@@ -1,7 +1,6 @@
 import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
 import type { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
 import { Vector3 } from "@math";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
@@ -20,29 +19,16 @@ export type ProtoRowExtent = {
   height: number;
 };
 
-// build a normalized unit rect, scale to extent
-const points = [
-  new Vector3(-0.5, -0.5, 0),
-  new Vector3( 0.5, -0.5, 0),
-  new Vector3( 0.5,  0.5, 0),
-  new Vector3(-0.5,  0.5, 0),
-  new Vector3(-0.5, -0.5, 0), // close loop
-];
-
 /**
  * GUIProtoItem class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file GUIProtoItem.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class GUIProtoItem extends GUIControl{
-
-  static debugExtentLine: THREE.Line;
-  static debugGeom = new THREE.BufferGeometry().setFromPoints(points);
-  static debugMaterial  = new THREE.LineBasicMaterial({ color: 0x00ffff, depthTest: false });
 
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){
     super(menu, control, parent, scale);
@@ -105,13 +91,6 @@ export class GUIProtoItem extends GUIControl{
 
   createControl(){
     const widget = super.createControl();
-
-    GUIProtoItem.debugExtentLine = new THREE.Line(GUIProtoItem.debugGeom, GUIProtoItem.debugMaterial);
-    GUIProtoItem.debugExtentLine.scale.set(this.extent.width, this.extent.height, 1);
-    GUIProtoItem.debugExtentLine.position.z = 50; // above all UI layers
-    commitGuiTransform(GUIProtoItem.debugExtentLine);
-    GUIProtoItem.debugExtentLine.visible = true;//GameState.debug[EngineDebugType.GUI_PROTO_EXTENTS];
-    // this.widget.add(GUIProtoItem.debugExtentLine);
     return widget;
   }
 
@@ -168,7 +147,7 @@ export class GUIProtoItem extends GUIControl{
 
     this.widget.position.x = this.anchorOffset.x + this.offset.x;
     this.widget.position.y = this.anchorOffset.y + this.offset.y;
-    
+
     this.calculateBox;*/
   }
 
@@ -209,7 +188,7 @@ export class GUIProtoItem extends GUIControl{
     this.box.min.y = wy - truncDiv(h, 2) + py + oy;
     this.box.max.x = wx + truncDiv(w, 2) + px + ox;
     this.box.max.y = wy + truncDiv(h, 2) + py + oy;
-    
+
     for(let i = 0; i < this.children.length; i++){
       this.children[i].updateBounds();
     }

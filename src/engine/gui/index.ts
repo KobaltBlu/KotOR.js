@@ -3,6 +3,7 @@ export * from "@engine/gui/guiControlSchema";
 export * from "@engine/gui/GUIControlEvent";
 export * from "@engine/gui/GUICoord";
 export * from "@engine/gui/guiMatrix";
+export * from "@engine/gui/GuiNode";
 export * from "@engine/gui/GUIControl";
 export * from "@engine/gui/GUIButton";
 export * from "@engine/gui/GUICheckBox";

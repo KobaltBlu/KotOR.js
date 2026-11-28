@@ -15,8 +15,8 @@ const read = (...p: string[]) => fs.readFileSync(srcPath(...p), 'utf8');
 describe('world-scene sprites commit their transforms', () => {
   it('commits both reticles after placing them', () => {
     const src = read('engine', 'managers', 'CursorManager.ts');
-    expect(src).toMatch(/applyReticleScale\(CursorManager\.reticle, [\s\S]*?commitWorldTransform\(CursorManager\.reticle\)/);
-    expect(src).toMatch(/applyReticleScale\(CursorManager\.reticle2, [\s\S]*?commitWorldTransform\(CursorManager\.reticle2\)/);
+    expect(src).toMatch(/applyReticleScale\(CursorManager\.reticle, [\s\S]*?commitGuiTransform\(CursorManager\.reticle\)/);
+    expect(src).toMatch(/applyReticleScale\(CursorManager\.reticle2, [\s\S]*?commitGuiTransform\(CursorManager\.reticle2\)/);
   });
 
   it('commits text sprites when attached and when their mesh is built', () => {
