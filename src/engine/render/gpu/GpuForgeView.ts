@@ -4,6 +4,8 @@ import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DV
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
+import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
+import { GpuWalkmeshes, type WalkmeshView } from "@engine/render/gpu/GpuWalkmeshes";
 import { GpuDebugLines, type LineBuilder, type TransformGizmo } from "@engine/render/gpu/GpuDebugLines";
 
 const GIZMO_DISTANCE = 1;
@@ -14,8 +16,11 @@ const _right = new Vector3(), _up = new Vector3(), _forward = new Vector3(), _ce
 
 /** What a viewport click hit: the scene model and the MDL node of the mesh under the cursor. */
 export interface ForgePickHit {
-  source: MiniGameSceneNode;
+  /** The model hit (null for a walkmesh). */
+  source: MiniGameSceneNode | null;
   node: OdysseyModelNode | null;
+  /** The walkmesh hit, when it was one. */
+  wok?: OdysseyWalkMesh | null;
 }
 
 /** What the GPU side reads from a Forge 3D viewport. */
@@ -31,6 +36,10 @@ export interface ForgeViewportSource {
   enabled: boolean;
   /** Editor lines for this frame (grids, selection bounds), in world space. */
   drawLines?(lines: LineBuilder): void;
+  /** Editor lines drawn over the scene, never hidden by it (wireframes). */
+  drawOverlayLines?(lines: LineBuilder): void;
+  /** Walkmeshes the editor shows. */
+  walkmeshes?: Iterable<WalkmeshView>;
   /** The transform handle on the selection, with its size multiplier; none when nothing is attached. */
   transformGizmo?: (TransformGizmo & { size: number }) | null;
 }
@@ -44,6 +53,7 @@ export class GpuForgeView {
   private readonly view: GpuGui3DView;
   private readonly textures: GpuTextureCache;
   private readonly lines: GpuDebugLines;
+  private readonly walkmeshes: GpuWalkmeshes;
   /** The corner orientation gizmo, over the scene. */
   private readonly gizmo: GpuDebugLines;
   private frameHandle = 0;
@@ -54,6 +64,7 @@ export class GpuForgeView {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.view = new GpuGui3DView(gpu, this.textures);
     this.lines = new GpuDebugLines(this.view.scene);
+    this.walkmeshes = new GpuWalkmeshes(this.view.scene);
     this.gizmo = new GpuDebugLines(this.view.scene, { overlay: true });
     const renderer = this.view.renderer;
     if (!renderer.postEffects.includes(renderer.overlay)) renderer.postEffects.push(renderer.overlay);
@@ -81,6 +92,7 @@ export class GpuForgeView {
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
     this.lines.dispose();
+    this.walkmeshes.clear();
     this.gizmo.dispose();
     this.view.dispose();
     this.textures.dispose();
@@ -97,6 +109,8 @@ export class GpuForgeView {
     if (this.disposed || !canvas.clientWidth || !canvas.clientHeight) return null;
     const mesh = await this.view.renderer.pick(x * (canvas.width / canvas.clientWidth), y * (canvas.height / canvas.clientHeight));
     if (!mesh) return null;
+    const wok = this.walkmeshes.wokOf(mesh);
+    if (wok) return { source: null, node: null, wok };
     const source = this.view.models.sourceOf(mesh);
     if (!source) return null;
     return { source, node: (mesh.userData.odysseyModelNode as OdysseyModelNode | undefined) ?? null };
@@ -129,6 +143,7 @@ export class GpuForgeView {
     env.ambientColor.setRGB(ambient.r, ambient.g, ambient.b);
     env.sun.enabled = true;
     env.sun.color.setRGB(sun.r, sun.g, sun.b);
+    this.walkmeshes.sync(source.walkmeshes ?? []);
     source.drawLines?.(this.lines.begin());
     this.lines.end();
     this.drawGizmo(source);
@@ -167,6 +182,7 @@ export class GpuForgeView {
         lines.transformGizmo(handle, (factor * handle.size) / 4, right, up);
       }
     }
+    source.drawOverlayLines?.(lines);
     this.gizmo.end();
   }
 

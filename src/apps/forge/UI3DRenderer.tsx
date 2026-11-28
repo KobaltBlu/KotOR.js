@@ -239,6 +239,10 @@ export class UI3DRenderer extends EventListenerModel {
   private readonly selectionBounds = new THREE.Box3();
   /** Editor line drawers for the WebGPU viewport (grids and the like), keyed by owner. */
   readonly gpuLines = new Map<string, (lines: KotOR.LineBuilder) => void>();
+  /** Editor line drawers shown over the scene in the WebGPU viewport, keyed by owner. */
+  readonly gpuOverlayLines = new Map<string, (lines: KotOR.LineBuilder) => void>();
+  /** Walkmeshes for the WebGPU viewport, keyed by owner. */
+  readonly gpuWalkmeshes = new Map<string, KotOR.WalkmeshView>();
   disableSelection: boolean = false;
 
   flyControls: FirstPersonControls;
@@ -854,23 +858,28 @@ export class UI3DRenderer extends EventListenerModel {
     }
 
     if(KotOR.Mouse.ButtonState == KotOR.MouseState.LEFT && !this.transformControlsDragging){
-      this.raycaster.setFromCamera( KotOR.Mouse.Vector, this.camera );
-      const intersects = this.raycaster.intersectObjects( this.selectable.children, true );
-      // Three.js may still return hits on visible:false meshes; skip Layer-hidden objects.
-      const closestIntersection = PickService.firstVisibleIntersection(intersects);
-      if(closestIntersection){
-        this.selectObject(closestIntersection.object);
-      }else{
-        this.selectObject(undefined);
-      }
+      this.pickWithRaycast();
     }
+  }
+
+  private pickWithRaycast(): void {
+    this.raycaster.setFromCamera( KotOR.Mouse.Vector, this.camera );
+    const intersects = this.raycaster.intersectObjects( this.selectable.children, true );
+    // Three.js may still return hits on visible:false meshes; skip Layer-hidden objects.
+    const closestIntersection = PickService.firstVisibleIntersection(intersects);
+    this.selectObject(closestIntersection ? closestIntersection.object : undefined);
   }
 
   /** Select what the WebGPU viewport drew under the cursor: the mesh's own node, else its model. */
   private async pickWithGpu(view: KotOR.GpuForgeView, x: number, y: number): Promise<void> {
     const hit = await view.pick(x, y);
     if(this.transformControlsDragging) return;
-    const root = hit?.source as unknown as THREE.Object3D | undefined;
+    // Nothing the GPU draws there: editor helpers it does not draw yet may still be.
+    if(!hit){
+      this.pickWithRaycast();
+      return;
+    }
+    const root = (hit.wok ? KotOR.WalkmeshRenderAdapter.for(hit.wok).mesh : hit.source) as unknown as THREE.Object3D | undefined;
     let object: THREE.Object3D | undefined = root;
     if(root && hit?.node){
       root.traverse((child) => {
@@ -1359,7 +1368,9 @@ export class UI3DRenderer extends EventListenerModel {
       get clearColor() { return viewport.clearColor; },
       get enabled() { return viewport.enabled; },
       drawLines(lines) { viewport.drawGpuLines(lines); },
+      drawOverlayLines(lines) { for(const draw of viewport.gpuOverlayLines.values()) draw(lines); },
       get transformGizmo() { return viewport.gpuTransformGizmo(); },
+      get walkmeshes() { return viewport.gpuWalkmeshes.values(); },
       ambient: { r: 0.5, g: 0.5, b: 0.5 },
       sun: { r: 0.35, g: 0.35, b: 0.35 },
     }).then((view) => {

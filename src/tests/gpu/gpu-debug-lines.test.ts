@@ -80,4 +80,20 @@ describe("LineBuilder", () => {
     expect(b.positions[3]).toBeCloseTo(0);
     expect(b.positions[4]).toBeCloseTo(1);
   });
+
+  it("colours a grid's centre lines apart from the rest", () => {
+    const b = new LineBuilder();
+    b.grid(4, 2, 0x808080, null, 0x00ff00);
+    // Lines at -2, 0, 2: the middle pair is green.
+    expect(Array.from(b.colors.slice(4 * 3, 4 * 3 + 3))).toEqual([0, 1, 0]);
+    expect(b.colors[0]).toBeCloseTo(128 / 255);
+  });
+
+  it("draws an arrow as a shaft and a four-line head", () => {
+    const b = new LineBuilder();
+    b.arrow({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, 1, 0xffffff);
+    expect(b.count).toBe(10);
+    expect(Array.from(b.positions.slice(3, 6))).toEqual([0, 0, 1]);
+    expect(b.positions[3 * 3 + 2]).toBeCloseTo(0.8);
+  });
 });

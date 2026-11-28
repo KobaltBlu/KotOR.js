@@ -55,6 +55,7 @@ export * as Gpu from "@gpu";
 export * from "@engine/render/gpu/GpuAreaView";
 export * from "@engine/render/gpu/GpuForgeView";
 export * from "@engine/render/gpu/GpuSceneThumbnailer";
+export type { WalkmeshView } from "@engine/render/gpu/GpuWalkmeshes";
 export { LineBuilder, type LineSet } from "@engine/render/gpu/GpuDebugLines";
 export * from "@engine/runtime/RendererBackend";
 export * from "@engine/render/gpu/GpuModelBuilder";

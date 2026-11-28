@@ -109,13 +109,34 @@ export class LineBuilder {
     }
   }
 
-  /** A square grid of `divisions` cells across `size`, centred on the origin in the XY plane. */
-  grid(size: number, divisions: number, color: number, m?: Matrix4 | null): void {
+  /**
+   * A square grid of `divisions` cells across `size`, centred on the origin
+   * in the XY plane; the lines through the origin take `centerColor`.
+   */
+  grid(size: number, divisions: number, color: number, m?: Matrix4 | null, centerColor = color): void {
     const half = size / 2, step = size / Math.max(1, divisions);
     for (let i = 0; i <= divisions; i++) {
       const t = -half + i * step;
-      this.segment(-half, t, 0, half, t, 0, color, m);
-      this.segment(t, -half, 0, t, half, 0, color, m);
+      const c = Math.abs(t) < step * 1e-3 ? centerColor : color;
+      this.segment(-half, t, 0, half, t, 0, c, m);
+      this.segment(t, -half, 0, t, half, 0, c, m);
+    }
+  }
+
+  /** An arrow from `origin` along unit `dir`: a shaft and a four-line head a fifth of its length. */
+  arrow(origin: Vec3Like, dir: Vec3Like, length: number, color: number): void {
+    const tip = [origin.x + dir.x * length, origin.y + dir.y * length, origin.z + dir.z * length];
+    this.segment(origin.x, origin.y, origin.z, tip[0], tip[1], tip[2], color);
+    const head = length * 0.2, radius = head * 0.4;
+    // Any two axes perpendicular to dir.
+    const ref = Math.abs(dir.z) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let u = [dir.y * ref[2] - dir.z * ref[1], dir.z * ref[0] - dir.x * ref[2], dir.x * ref[1] - dir.y * ref[0]];
+    const ul = Math.hypot(u[0], u[1], u[2]) || 1;
+    u = u.map((x) => x / ul);
+    const v = [dir.y * u[2] - dir.z * u[1], dir.z * u[0] - dir.x * u[2], dir.x * u[1] - dir.y * u[0]];
+    const base = [tip[0] - dir.x * head, tip[1] - dir.y * head, tip[2] - dir.z * head];
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      this.segment(tip[0], tip[1], tip[2], base[0] + (u[0] * a + v[0] * b) * radius, base[1] + (u[1] * a + v[1] * b) * radius, base[2] + (u[2] * a + v[2] * b) * radius, color);
     }
   }
 

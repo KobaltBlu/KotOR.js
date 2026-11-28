@@ -128,6 +128,7 @@ export class TabWOKEditorState extends TabState {
     this.ui3DRenderer.addEventListener('onBeforeRender', this.animate.bind(this));
     this.ui3DRenderer.scene.add(this.gridGroup);
     this.ui3DRenderer.scene.add(this.faceHelperMesh);
+    this.registerGpuViews();
     this.ui3DRenderer.group.light_helpers.visible = false;
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onSelect', this.onSelect.bind(this));
@@ -186,6 +187,57 @@ export class TabWOKEditorState extends TabState {
   }
 
   /** three.js view of the edited walkmesh (mesh, geometry, material). */
+  /** The walkmesh, its wireframe and the grid for the WebGPU viewport. */
+  private registerGpuViews(): void {
+    const tab = this;
+    const offset = { x: 0, y: 0, z: 0 };
+    this.ui3DRenderer.gpuWalkmeshes.set('wok', {
+      get wok() { return tab.wok; },
+      get position() {
+        offset.x = -tab.walkmeshRootOffset.x; offset.y = -tab.walkmeshRootOffset.y; offset.z = -tab.walkmeshRootOffset.z;
+        return offset;
+      },
+      get opacity() { return tab.wok ? tab.wokView.material.opacity : 1; },
+      get visible() { return !!tab.wok && tab.wokView.material.visible; },
+      get highlightFace() { return tab.selectedFaceIndex; },
+      get highlightColor() { return tab.selectColor; },
+    });
+    this.ui3DRenderer.gpuLines.set('wok', (lines) => {
+      if(this.gridGroup.visible){
+        lines.grid(250, 26, 0x888888, null, 0x00ff00);
+        lines.grid(250, 2, 0x888888, null, 0xff0000);
+      }
+      const wok = this.wok;
+      if(!wok) return;
+      const o = this.walkmeshRootOffset;
+      const at = { x: 0, y: 0, z: 0 };
+      if(this.edgeNormalHelpersVisible){
+        for(const edge of wok.edges.values()){
+          at.x = edge.center_point.x - o.x; at.y = edge.center_point.y - o.y; at.z = edge.center_point.z - o.z;
+          lines.arrow(at, edge.normal, 0.5, getComplementaryColor(edge.face.color.getHex()));
+        }
+      }
+      if(this.faceNormalHelpersVisible){
+        for(const face of wok.faces){
+          at.x = face.centroid.x - o.x; at.y = face.centroid.y - o.y; at.z = face.centroid.z - o.z;
+          lines.arrow(at, face.normal, 0.5, getComplementaryColor(face.color.getHex()));
+        }
+      }
+    });
+    this.ui3DRenderer.gpuOverlayLines.set('wok', (lines) => {
+      const wok = this.wok;
+      if(!wok || !this.wireframeVisible) return;
+      const o = this.walkmeshRootOffset, v = wok.vertices;
+      for(const face of wok.faces){
+        const corners = [v[face.a], v[face.b], v[face.c]];
+        for(let k = 0; k < 3; k++){
+          const a = corners[k], b = corners[(k + 1) % 3];
+          if(a && b) lines.segment(a.x - o.x, a.y - o.y, a.z - o.z, b.x - o.x, b.y - o.y, b.z - o.z, 0x000000);
+        }
+      }
+    });
+  }
+
   private get wokView(): KotOR.WalkmeshRenderAdapter {
     return KotOR.WalkmeshRenderAdapter.for(this.wok);
   }
