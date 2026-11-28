@@ -95,7 +95,6 @@ export class TabGUIEditorState extends TabState {
       if (this.ui3DRenderer.orbitControls) {
         this.ui3DRenderer.orbitControls.enabled = false;
       }
-      this.menu?.ensureVoidFogVolume?.();
     });
 
     this.openFile();
@@ -685,7 +684,6 @@ export class TabGUIEditorState extends TabState {
     this.menu.bVisible = true;
     this.menu.context = this.ui3DRenderer;
     await this.menu.loadBackground();
-    this.menu.ensureVoidFogVolume();
     await this.menu.buildMenu(this.gff);
     // menuGroup includes void/background sprites + the root panel widget
     this.ui3DRenderer.scene.add(this.menu.menuGroup);

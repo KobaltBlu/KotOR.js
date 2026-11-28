@@ -1,12 +1,7 @@
 import * as THREE from "three";
 
-import {shadertoy_perlin} from "@engine/render/shaders/chunks/ShaderToyPerlin";
-THREE.ShaderChunk.shadertoy_perlin = shadertoy_perlin;
-
 import { Shader } from "@engine/render/shaders/Shader";
 import { ShaderAuroraGUI } from "@engine/render/shaders/ShaderAuroraGUI";
-import { ShaderGUIVoid } from "@engine/render/shaders/ShaderGUIVoid";
-import { ShaderGUIBackground } from "@engine/render/shaders/ShaderGUIBackground";
 import { ShaderFogOfWar } from "@engine/render/shaders/ShaderFogOfWar";
 
 
@@ -39,6 +34,4 @@ export class ShaderManager {
 }
 
 ShaderManager.AddShader(new ShaderAuroraGUI());
-ShaderManager.AddShader(new ShaderGUIVoid());
-ShaderManager.AddShader(new ShaderGUIBackground());
 ShaderManager.AddShader(new ShaderFogOfWar());

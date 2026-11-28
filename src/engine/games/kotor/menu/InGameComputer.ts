@@ -126,20 +126,8 @@ export class InGameComputer extends GameMenu {
     if(!bg){
       return;
     }
+    // The background quad follows `background`; the GUI loads the texture by name.
     this.background = bg;
-    void this.refreshBackgroundTexture(bg);
-  }
-
-  private async refreshBackgroundTexture(resRef: string) {
-    try {
-      const texture: OdysseyTexture = await TextureLoader.tpcLoader.fetch(resRef);
-      if(!texture){ return; }
-      if(this.backgroundMaterial?.uniforms?.map){
-        this.backgroundMaterial.uniforms.map.value = texture;
-      }
-    } catch (e) {
-      console.warn('InGameComputer.setType: failed to load background', resRef, e);
-    }
   }
 
   /**

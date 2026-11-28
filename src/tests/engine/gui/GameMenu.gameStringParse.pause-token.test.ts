@@ -38,9 +38,8 @@ jest.mock('@engine/gui/GUIControl', () => ({ GUIControl: class {} }));
 jest.mock('@engine/gui/GUIControlFactory', () => ({ GUIControlFactory: {} }));
 jest.mock('@engine/gui/listrow/listRowHover', () => ({ shouldSuppressGameMenuHoverForListRow: () => false }));
 jest.mock('@engine/gui/GUICoord', () => ({ GUIPanelCoordFlags: {} }));
-jest.mock('@engine/render/shaders/datatextures/godray.datatexture', () => ({ getGodRayTexture: () => null }));
-jest.mock('@engine/render/shaders/datatextures/fog.datatexture', () => ({
-  createGUIFogVolumeTexture: () => null,
+jest.mock('@engine/gui/guiVoid', () => ({
+  getGodRayPixels: (): Uint8Array => new Uint8Array(0),
   GUI_FOG_VOLUME: { periodSeconds: 64 },
 }));
 jest.mock('@core/resource/GFFObject', () => ({ GFFObject: class {} }));

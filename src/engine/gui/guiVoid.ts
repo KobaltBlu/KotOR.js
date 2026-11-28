@@ -1,43 +1,63 @@
-import * as THREE from "three";
+/**
+ * Data for the menu void (the steel fog behind full-screen menus): the god
+ * ray shafts baked on the CPU and the layout of the fog volume the WebGPU
+ * GUI bakes.
+ */
 
-const textureCache: Map<number, THREE.DataTexture> = new Map<number, THREE.DataTexture>();
 const pixelCache: Map<number, Uint8Array> = new Map<number, Uint8Array>();
 
 /**
- * Get the god ray texture.
- * @param size - The size of the texture.
- * @returns The god ray texture.
+ * Configuration for the baked GUI fog volume (far + mid + near).
+ *
+ * Mid matches the original procedural expression:
+ *
+ *   vec3 pMid = vec3(
+ *     p * vec2(1.6, 2.3) + vec2(-t * 0.014, t * 0.009),
+ *     t * 0.028
+ *   );
+ *   simplex3d_fractal(pMid * 2.6 + 6.0);
+ *
+ * Far / near match the runtime metalFog coordinate expressions.
+ *
+ * Noise is evaluated by the WebGPU bake (odysseyGuiVoidBake.wgsl).
  */
-export const getGodRayTexture = (size: number = 256): THREE.DataTexture => {
+export const GUI_FOG_VOLUME = Object.freeze({
+  /**
+   * 160 samples per horizontal p-unit.
+   */
+  sliceWidth: 160,
 
-  if(textureCache.has(size)){
-    return textureCache.get(size);
-  }
+  /**
+   * p.y may exceed 1.0 when the viewport is taller than wide.
+   *
+   * 240 / 160 = 1.5, giving identical texel density on X/Y.
+   */
+  sliceHeight: 240,
 
-  const data = getGodRayPixels(size);
+  pExtentX: 1.0,
+  pExtentY: 1.5,
 
-  const texture = new THREE.DataTexture(
-    data,
-    size,
-    size,
-    THREE.RedFormat,
-    THREE.UnsignedByteType
-  );
+  /**
+   * 32 animation frames along the volume depth axis.
+   *
+   * Runtime uses hardware linear filtering between adjacent slices.
+   */
+  frameCount: 32,
 
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
+  /**
+   * The baked animation repeats after this many seconds.
+   *
+   * 64 seconds / 32 frames = 2 seconds between baked states.
+   */
+  periodSeconds: 64.0,
 
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-
-  texture.generateMipmaps = false;
-  texture.unpackAlignment = 1;
-  texture.needsUpdate = true;
-
-  textureCache.set(size, texture);
-
-  return texture;
-}
+  /**
+   * The procedural field is untouched through most of the cycle.
+   * Only the final 12.5% crossfades toward t - period so the volume
+   * loops without popping under RepeatWrapping on Z.
+   */
+  loopBlendStart: 0.875,
+});
 
 /**
  * The god ray shafts as one byte per texel (size × size, rows bottom-up).
