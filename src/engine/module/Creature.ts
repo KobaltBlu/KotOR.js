@@ -441,6 +441,8 @@ export class Creature extends GameObject {
   deity: string;
   disarmable: number;
   isHologram: boolean;
+  /** Texture of the active bumped-out force shield shell (ProgFX 1400-1499), '' when none. */
+  forceShieldTexture = '';
   experience: number;
   feats: TalentFeat[];
   firstName: CExoLocString;

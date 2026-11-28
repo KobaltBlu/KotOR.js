@@ -22,7 +22,7 @@ import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlaye
 import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { buildDynamicMesh, buildSkinMesh, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
+import { buildDynamicMesh, buildForceShieldMesh, buildSkinMesh, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 
 const _skinInverse = new Matrix4();
 const _bone = new Matrix4();
@@ -231,6 +231,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   private headLook: { yaw: number; pitch: number } | null = null;
   /** Models hung on this model's hooks (weapons, helmets); updated with it. */
   readonly attachments: GpuOdysseyModel[] = [];
+  /** Texture cache the model was built with (force shield shells load from it). */
+  private textures: GpuTextureCache | null = null;
+  private readonly shieldShells: Mesh[] = [];
+  private shieldTexture = '';
   /** The attached head model, if any. Its nodes now live in this model's tables. */
   head?: GpuOdysseyModel;
   private skinsDirty = true;
@@ -248,6 +252,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
    */
   static async create(model: OdysseyModel, textures: GpuTextureCache, options: GpuOdysseyModelOptions = {}): Promise<GpuOdysseyModel> {
     const instance = new GpuOdysseyModel(model);
+    instance.textures = textures;
     const pending: Promise<void>[] = [];
     if (model.rootNode) instance.add(instance.buildNode(model.rootNode, textures, pending, options));
     instance.indexNodes();
@@ -435,6 +440,29 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     if (kind === BoundControllerKind.Material) return !!node?.animatedMaterial;
     if (kind === BoundControllerKind.Light) return !!node?.light;
     return false;
+  }
+
+  /**
+   * Show a bumped-out force shield shell with this texture over every skinned
+   * mesh (head and attachments included), or remove it with ''.
+   */
+  setForceShield(texture: string): void {
+    if (texture !== this.shieldTexture) {
+      this.shieldTexture = texture;
+      for (const shell of this.shieldShells) shell.parent?.remove(shell);
+      this.shieldShells.length = 0;
+      if (texture && this.textures) {
+        for (const binding of this.skins) {
+          const parent = binding.mesh.parent;
+          if (!parent) continue;
+          const shell = buildForceShieldMesh(binding.mesh, texture, this.textures);
+          shell.lights = binding.mesh.lights;
+          parent.add(shell);
+          this.shieldShells.push(shell);
+        }
+      }
+    }
+    for (const child of this.attachments) child.setForceShield(texture);
   }
 
   /** Point every mesh of this model, its head and its attachments at these renderer light indices. */

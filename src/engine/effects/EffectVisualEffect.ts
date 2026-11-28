@@ -426,10 +426,12 @@ export class EffectVisualEffect extends GameEffect {
       return;
 
     const creature = this.object as Creature;
+    const fx_tex = this.getProgFXTexture(id);
+    creature.forceShieldTexture = fx_tex;
+    this.bumpedOutShell = true;
     if(!(creature.model instanceof OdysseyModel3D))
       return;
 
-    const fx_tex = this.getProgFXTexture(id);
     creature.model.generateForceShieldGeometry(fx_tex);
     // also EnableBumpedOutShell on equipped Head item
     const headItem = creature.equipment?.HEAD;
@@ -447,6 +449,7 @@ export class EffectVisualEffect extends GameEffect {
     if(!BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature))
       return;
     const creature = this.object as Creature;
+    creature.forceShieldTexture = '';
     if(creature.model instanceof OdysseyModel3D){
       creature.model.disposeForceShieldGeometry();
     }

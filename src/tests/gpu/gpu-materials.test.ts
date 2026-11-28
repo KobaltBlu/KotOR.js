@@ -6,10 +6,10 @@
  */
 import { describe, expect, it, jest } from "@jest/globals";
 import { Quaternion, Vector3 } from "@math";
-import { Material, createShaderComposer, reflectBindings } from "@gpu";
+import { Geometry, Material, Mesh, Skin, createShaderComposer, reflectBindings } from "@gpu";
 import { TXI } from "@core/resource/TXI";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
-import { applyBumpMap, applyOdysseyTextures, applyWater, createOdysseyMaterial, resolveEnvMapName } from "@engine/render/gpu/GpuModelBuilder";
+import { applyBumpMap, applyOdysseyTextures, applyWater, buildForceShieldMesh, createOdysseyMaterial, resolveEnvMapName } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
@@ -260,5 +260,31 @@ describe("holograms and object envmaps", () => {
     expect(material.transparent).toBe(false);
     expect(material.alphaTest).toBe(0);
     expect(material.params[1]).toBe(1);
+  });
+});
+
+describe("force shields", () => {
+  it("builds an additive, unlit shell sharing the skinned mesh's geometry and palette", async () => {
+    const source = new Mesh(new Geometry(), new Material());
+    source.skin = new Skin(4);
+    source.position.set(1, 2, 3);
+    const textures = { defaultEnvMap: "", load: async (name: string) => entry(name, "2d"), animate: (): void => undefined } as unknown as GpuTextureCache;
+    const shell = buildForceShieldMesh(source, "FX_TEX_01", textures);
+    expect(shell.geometry).toBe(source.geometry);
+    expect(shell.skin).toBe(source.skin);
+    expect(shell.position.toArray()).toEqual([1, 2, 3]);
+    expect(shell.castShadow).toBe(false);
+    expect(shell.material.defines.USE_FORCE_SHIELD).toBe(true);
+    expect(shell.material.blending).toBe("additive");
+    expect(shell.material.depthWrite).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(shell.material.visible).toBe(true);
+    expect(shell.material.defines.USE_LIGHTING).toBeUndefined();
+    expect((shell.material.textures.get("map")?.texture as unknown as { name: string }).name).toBe("fx_tex_01");
+  });
+
+  it("pushes shell vertices out along the normal", () => {
+    const source = createShaderComposer().compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_FORCE_SHIELD: true });
+    expect(source).toContain("position = position + input.normal * 0.02;");
   });
 });

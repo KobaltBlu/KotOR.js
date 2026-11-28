@@ -259,7 +259,10 @@ export class GpuAreaView {
       live.add(object);
       if (this.buildingObjects.has(object)) continue;
       const built = this.objects.get(object);
-      if (built && this.objectParts.get(object) === partsKey(creatureParts(object))) continue;
+      if (built && this.objectParts.get(object) === partsKey(creatureParts(object))) {
+        built.setForceShield((object as GameObject & { forceShieldTexture?: string }).forceShieldTexture ?? '');
+        continue;
+      }
       this.buildingObjects.add(object);
       void this.buildObject(object).finally(() => this.buildingObjects.delete(object));
     }

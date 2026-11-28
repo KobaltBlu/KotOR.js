@@ -175,6 +175,33 @@ export function buildSkinMesh(node: OdysseyModelNodeSkin, textures: GpuTextureCa
   return mesh;
 }
 
+/**
+ * Bumped-out force shield shell over a skinned mesh: the same geometry and
+ * bone palette, pushed out along the normals, unlit and added to the scene
+ * with the shield texture.
+ */
+export function buildForceShieldMesh(source: Mesh, texture: string, textures: GpuTextureCache): Mesh {
+  const material = new Material();
+  material.name = `${source.material.name}_forceshield`;
+  material.shader = ODYSSEY_STATIC_SHADER;
+  material.defines.USE_FORCE_SHIELD = true;
+  material.blending = 'additive';
+  material.transparent = true;
+  material.depthWrite = false;
+  material.visible = false;
+  void applyOdysseyTextures(material, texture.toLowerCase(), '', textures).then(() => {
+    delete material.defines.USE_LIGHTING;
+    material.markStateChanged();
+  });
+  const shell = new Mesh(source.geometry, material);
+  shell.name = `${source.name}_forceshield`;
+  shell.skin = source.skin;
+  shell.position.copy(source.position);
+  shell.quaternion.copy(source.quaternion);
+  shell.scale.copy(source.scale);
+  return shell;
+}
+
 /** A dynamic (non-bundled) mesh for an MDL trimesh / dangly node in its rest shape. */
 export function buildDynamicMesh(node: OdysseyModelNodeMesh, textures: GpuTextureCache, pending: Promise<void>[], options: OdysseyMaterialOptions = {}): Mesh | null {
   return buildStaticMesh(node, { ...options, textures, static: false }, pending);

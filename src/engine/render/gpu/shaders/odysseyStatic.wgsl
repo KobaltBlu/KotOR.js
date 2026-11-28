@@ -15,6 +15,8 @@
 // result by the water alpha (drawn additively).
 // USE_HOLOGRAM replaces the result with a blue-tinted, scanlined, flickering
 // grey of the diffuse at half opacity (creature Hologram flag).
+// USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
+// bumped-out force shield shell drawn over a skinned mesh).
 //
 // Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
 // diffuse texture's alpha; params1 rgb self-illumination colour, w envmap
@@ -149,7 +151,13 @@ struct VertexOutput {
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
   let object = objects[input.instance];
-  let world = object.model * vec4<f32>(input.position, 1.0);
+  var position = input.position;
+#ifdef USE_FORCE_SHIELD
+#ifdef USE_NORMAL
+  position = position + input.normal * 0.02;
+#endif
+#endif
+  let world = object.model * vec4<f32>(position, 1.0);
   var out: VertexOutput;
   out.position = frame.viewProjection * world;
   out.worldPosition = world.xyz;
