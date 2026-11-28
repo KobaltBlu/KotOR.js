@@ -9,7 +9,7 @@ import { Quaternion, Vector3 } from "@math";
 import { Material, createShaderComposer, reflectBindings } from "@gpu";
 import { TXI } from "@core/resource/TXI";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
-import { applyOdysseyTextures, createOdysseyMaterial, resolveEnvMapName } from "@engine/render/gpu/GpuModelBuilder";
+import { applyBumpMap, applyOdysseyTextures, createOdysseyMaterial, resolveEnvMapName } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
@@ -21,9 +21,9 @@ function fakeDevice(): GPUDevice {
   } as unknown as GPUDevice;
 }
 
-function entry(name: string, dimension: "2d" | "cube", txi = new TXI("")) {
+function entry(name: string, dimension: "2d" | "cube", txi = new TXI(""), kind: "tga" | "tpc" = "tpc") {
   const uploaded = { texture: { name } as never, dimension, compressed: false, hasAlpha: true };
-  return { name, uploaded, frames: [uploaded], fps: 1, txi, alpha: { transparent: false, alphaTest: 0, ignoreAlpha: true, additive: false, decal: false } };
+  return { name, uploaded, frames: [uploaded], fps: 1, txi, kind, alpha: { transparent: false, alphaTest: 0, ignoreAlpha: true, additive: false, decal: false } };
 }
 
 describe("environment maps", () => {
@@ -69,12 +69,13 @@ describe("environment maps", () => {
 
   it("orders the cube map before the lightmap and diffuse map in group 2", () => {
     const composer = createShaderComposer();
-    const group2 = (defines: Record<string, boolean>) => reflectBindings(composer.compose(odysseyStaticSource, defines))
+    const group2 = (defines: Record<string, boolean | number>) => reflectBindings(composer.compose(odysseyStaticSource, defines))
       .filter((b) => b.group === 2).map((b) => [b.binding, b.name]);
-    expect(group2({ USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_ENVMAP: true })).toEqual([
+    const sorted = (rows: (string | number)[][]) => rows.sort((a, b) => (a[0] as number) - (b[0] as number));
+    expect(sorted(group2({ USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_ENVMAP: true, ENVMAP_BINDING: 0, MAP_BINDING: 2 }))).toEqual([
       [0, "envTexture"], [1, "envSampler"], [2, "mapTexture"], [3, "mapSampler"],
     ]);
-    expect(group2({ USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_ENVMAP: true, USE_LIGHTMAP: true })).toEqual([
+    expect(sorted(group2({ USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_ENVMAP: true, USE_LIGHTMAP: true, ENVMAP_BINDING: 0, LIGHTMAP_BINDING: 2, MAP_BINDING: 4 }))).toEqual([
       [0, "envTexture"], [1, "envSampler"], [2, "lightmapTexture"], [3, "lightmapSampler"], [4, "mapTexture"], [5, "mapSampler"],
     ]);
   });
@@ -109,5 +110,48 @@ describe("animated UVs", () => {
     expect(material.defines.USE_ANIMATED_UV).toBe(true);
     expect(animateUV).toHaveBeenCalledWith(material, 0.01, 0, 0, 0);
     expect(createOdysseyMaterial({ ...node, nAnimateUV: false }, textures, []).defines.USE_ANIMATED_UV).toBeUndefined();
+  });
+});
+
+describe("bump and normal maps", () => {
+  const bumpTxi = (name: string, scaling?: number) => {
+    const txi = new TXI("");
+    txi.bumpMapTexture = name;
+    if (scaling !== undefined) txi.bumpMapScaling = scaling;
+    return txi;
+  };
+
+  it("treats a TPC bump texture as a normal map and a TGA as a scaled height map", async () => {
+    const tpc = { load: async (name: string) => entry(name, "2d", new TXI(""), "tpc") } as unknown as GpuTextureCache;
+    const normal = new Material();
+    await applyBumpMap(normal, bumpTxi("Metal_N"), tpc);
+    expect(normal.defines.USE_NORMALMAP).toBe(true);
+    expect(normal.defines.USE_BUMPMAP).toBeUndefined();
+    expect(normal.textures.get("bumpMap")?.dimension).toBe("2d");
+
+    const tga = { load: async (name: string) => entry(name, "2d", new TXI(""), "tga") } as unknown as GpuTextureCache;
+    const height = new Material();
+    await applyBumpMap(height, bumpTxi("Water_B", 0.3), tga);
+    expect(height.defines.USE_BUMPMAP).toBe(true);
+    expect(height.params[11]).toBeCloseTo(0.3, 6);
+  });
+
+  it("skips missing or null bump textures", async () => {
+    const load = jest.fn(async (): Promise<null> => null);
+    const material = new Material();
+    await applyBumpMap(material, bumpTxi("null"), { load } as unknown as GpuTextureCache);
+    await applyBumpMap(material, bumpTxi("gone"), { load } as unknown as GpuTextureCache);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(material.textures.has("bumpMap")).toBe(false);
+  });
+
+  it("binds the bump texture at the slot binding the renderer passes", () => {
+    const composer = createShaderComposer();
+    for (const define of ["USE_NORMALMAP", "USE_BUMPMAP"]) {
+      const bindings = reflectBindings(composer.compose(odysseyStaticSource, {
+        USE_NORMAL: true, USE_UV: true, USE_MAP: true, [define]: true, BUMPMAP_BINDING: 0, MAP_BINDING: 2,
+      })).filter((b) => b.group === 2).map((b) => `${b.binding}:${b.name}`).sort();
+      expect(bindings).toEqual(["0:bumpTexture", "1:bumpSampler", "2:mapTexture", "3:mapSampler"]);
+    }
   });
 });

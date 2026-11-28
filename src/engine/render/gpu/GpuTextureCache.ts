@@ -35,6 +35,8 @@ export interface GpuTextureEntry {
   fps: number;
   txi: TXI;
   alpha: GpuTextureAlpha;
+  /** Where it came from: TGA sources are height maps when used as bumps, TPC normal maps. */
+  kind: 'tga' | 'tpc';
 }
 
 /** A lightmap packed into a shared texture array. */
@@ -187,7 +189,7 @@ export class GpuTextureCache {
     const options = { bc: this.bc, mipmaps: this.mipmaps };
     const frames = (found.frames ?? [found.source]).map((source) => createTextureFromSource(this.device, source, options));
     const fps = found.txi.fps > 0 ? found.txi.fps : 1;
-    return { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha: resolveAlpha(found) };
+    return { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha: resolveAlpha(found), kind: found.kind };
   }
 
   private async loadLightmapLayer(name: string): Promise<GpuLightmapEntry | null> {
@@ -221,6 +223,7 @@ interface FoundTexture {
   headerAlphaTest?: number;
   pixelFormat?: PixelFormat;
   hasAlpha: boolean;
+  kind: 'tga' | 'tpc';
 }
 
 /** TGA (with optional .txi) first, then TPC, matching TextureLoader. */
@@ -235,7 +238,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
       ? decoded.faces.map((data) => [{ data, width: decoded.width, height: decoded.width }])
       : [[{ data: decoded.data, width: decoded.width, height: decoded.height }]];
     const source: TextureSource = { label: name, format: 'rgba8', width: decoded.width, height: decoded.faces ? decoded.width : decoded.height, layers };
-    return { source, frames: decoded.faces ? undefined : sliceTGACycle(name, decoded.data, decoded.width, decoded.height, decoded.origin, txi), txi, hasAlpha: decoded.hasAlpha };
+    return { source, frames: decoded.faces ? undefined : sliceTGACycle(name, decoded.data, decoded.width, decoded.height, decoded.origin, txi), txi, hasAlpha: decoded.hasAlpha, kind: 'tga' };
   }
 
   const found = await TextureLoader.tpcLoader.findTPC(name).catch((): null => null);
@@ -253,7 +256,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
       const levels = dds.mipmaps.slice(f * mipCount, f * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height }));
       frames.push({ label: `${name}#${f}`, format, width: dds.width, height: dds.height, layers: [levels] });
     }
-    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1' };
+    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1', kind: 'tpc' };
   }
   const layers = [];
   for (let face = 0; face < faceCount; face++) {
@@ -265,6 +268,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     headerAlphaTest: tpc.header.alphaTest,
     pixelFormat: dds.format,
     hasAlpha: format !== 'bc1',
+    kind: 'tpc',
   };
 }
 

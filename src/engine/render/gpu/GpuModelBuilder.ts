@@ -6,7 +6,7 @@ import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import type { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
-import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import type { GpuTextureCache, GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
 export const ODYSSEY_STATIC_SHADER = 'odysseyStatic';
@@ -231,6 +231,24 @@ const ENVMAP_SAMPLER: GPUSamplerDescriptor = {
   addressModeW: 'clamp-to-edge',
 };
 
+/**
+ * Bind the TXI's bump texture: a TPC is a tangent-space normal map, a TGA a
+ * height map scaled by bumpmapscaling.
+ */
+export async function applyBumpMap(material: Material, txi: GpuTextureEntry['txi'], textures: GpuTextureCache): Promise<void> {
+  const name = typeof txi.bumpMapTexture === 'string' ? txi.bumpMapTexture.trim().toLowerCase() : '';
+  if (!isTextureName(name)) return;
+  const bump = await textures.load(name);
+  if (!bump || bump.uploaded.dimension === 'cube') return;
+  material.setTexture('bumpMap', { texture: bump.uploaded.texture, dimension: '2d' });
+  if (bump.kind === 'tga') {
+    material.defines.USE_BUMPMAP = true;
+    material.params[11] = typeof txi.bumpMapScaling === 'number' ? txi.bumpMapScaling : 1;
+  } else {
+    material.defines.USE_NORMALMAP = true;
+  }
+}
+
 /** True when an MDL texture name refers to a real texture. */
 export function isTextureName(name: string): boolean {
   return !!name && name !== 'null' && name !== 'toolcolors';
@@ -259,6 +277,7 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
     if (a.transparent) { material.transparent = true; material.depthWrite = false; }
     if (a.additive) { material.blending = 'additive'; material.depthWrite = false; }
     if (a.decal) material.side = 'double';
+    await applyBumpMap(material, diffuse.txi, textures);
     const envName = resolveEnvMapName(diffuse.txi.envMapTexture, textures.defaultEnvMap);
     const env = envName ? await textures.load(envName) : null;
     if (env && env.uploaded.dimension === 'cube') {

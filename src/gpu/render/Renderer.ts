@@ -379,6 +379,11 @@ export class Renderer {
     const objects = this.objects;
     const grewForStatic = objects.ensureCapacity(staticTotal + this.dynamic.length);
     const reassigned = this.bundles.sync(this.staticLists, this.recorder);
+    // Allocate every static geometry now: growing the pool later in the frame
+    // (while recording bundles) would leave earlier bundles and skin jobs
+    // pointing at the retired buffers.
+    for (const list of this.staticLists.values()) for (const mesh of list) this.geometries.get(mesh.geometry);
+    for (const mesh of this.dynamic) this.geometries.get(mesh.geometry);
     if (reassigned || grewForStatic) objects.upload(0, this.bundles.staticCount);
 
     // Dynamic objects follow the prefix.
@@ -534,6 +539,9 @@ export class Renderer {
     if (geometry.hasAttribute('uv')) defines.USE_UV ??= true;
     if (geometry.hasAttribute('color')) defines.USE_COLOR ??= true;
     if (material.textures.has('map')) defines.USE_MAP ??= true;
+    // Texture slot i (sorted by name) binds at 2i / 2i + 1: tell the shader as <SLOT>_BINDING.
+    const slots = [...material.textures.keys()].sort();
+    slots.forEach((slot, i) => { defines[`${slot.toUpperCase()}_BINDING`] ??= i * 2; });
     const program = this.shaders.get(material.shader, defines);
     let attributes: ReadonlyMap<string, VertexAttributeSource> = geometry.attributes;
     if (skinned) {
@@ -542,7 +550,6 @@ export class Renderer {
       attributes = overridden;
     }
     const vertex = resolveVertexLayout(program.vertexInputs, attributes);
-    const slots = [...material.textures.keys()].sort();
     const textured = slots.length > 0;
     const textureLayoutKey = textured ? this.textureLayout(material, slots) : null;
     const layoutKeys = textureLayoutKey ? ['frame', 'empty', textureLayoutKey] : ['frame'];

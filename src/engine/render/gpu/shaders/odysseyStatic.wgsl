@@ -8,13 +8,18 @@
 // USE_ENVMAP adds a cube map reflection (world-space reflect of the view
 // ray) masked by the diffuse texture's alpha: rgb += env * (1 - texAlpha).
 // USE_ANIMATED_UV scrolls UVs by the MDL animated-UV offset and jitter.
+// USE_NORMALMAP (tangent-space normal map) / USE_BUMPMAP (height map)
+// perturb the normal used for lighting, reflection and shadows, with a
+// tangent frame from screen-space derivatives.
 //
 // Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
 // diffuse texture's alpha; params1 rgb self-illumination colour, w envmap
-// alpha; params2 xy animated UV offset, z jitter, w jitter phase.
+// alpha; params2 xy animated UV offset, z jitter, w jitter phase; params3 x
+// bump scale.
 //
-// Bind group 2 holds the material's textures sorted by slot name:
-// 'envMap' (texture_cube), 'lightmap' (texture_2d_array), then 'map'.
+// Bind group 2 holds the material's textures; the renderer passes each
+// slot's binding as <SLOT>_BINDING (texture) and <SLOT>_BINDING + 1
+// (sampler): 'bumpMap', 'envMap' (cube), 'lightmap' (2d array), 'map'.
 #include <common>
 #include <objects>
 #ifdef USE_LIGHTING
@@ -26,32 +31,57 @@
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 
+#ifdef USE_MAP
+@group(2) @binding(MAP_BINDING) var mapTexture: texture_2d<f32>;
+@group(2) @binding(MAP_BINDING + 1) var mapSampler: sampler;
+#endif
+#ifdef USE_LIGHTMAP
+@group(2) @binding(LIGHTMAP_BINDING) var lightmapTexture: texture_2d_array<f32>;
+@group(2) @binding(LIGHTMAP_BINDING + 1) var lightmapSampler: sampler;
+#endif
 #ifdef USE_ENVMAP
-@group(2) @binding(0) var envTexture: texture_cube<f32>;
-@group(2) @binding(1) var envSampler: sampler;
-#ifdef USE_LIGHTMAP
-@group(2) @binding(2) var lightmapTexture: texture_2d_array<f32>;
-@group(2) @binding(3) var lightmapSampler: sampler;
-@group(2) @binding(4) var mapTexture: texture_2d<f32>;
-@group(2) @binding(5) var mapSampler: sampler;
-#else
-@group(2) @binding(2) var mapTexture: texture_2d<f32>;
-@group(2) @binding(3) var mapSampler: sampler;
+@group(2) @binding(ENVMAP_BINDING) var envTexture: texture_cube<f32>;
+@group(2) @binding(ENVMAP_BINDING + 1) var envSampler: sampler;
 #endif
-#else
-#ifdef USE_LIGHTMAP
-@group(2) @binding(0) var lightmapTexture: texture_2d_array<f32>;
-@group(2) @binding(1) var lightmapSampler: sampler;
-#ifdef USE_MAP
-@group(2) @binding(2) var mapTexture: texture_2d<f32>;
-@group(2) @binding(3) var mapSampler: sampler;
+#ifdef USE_NORMALMAP
+@group(2) @binding(BUMPMAP_BINDING) var bumpTexture: texture_2d<f32>;
+@group(2) @binding(BUMPMAP_BINDING + 1) var bumpSampler: sampler;
 #endif
-#else
-#ifdef USE_MAP
-@group(2) @binding(0) var mapTexture: texture_2d<f32>;
-@group(2) @binding(1) var mapSampler: sampler;
+#ifdef USE_BUMPMAP
+@group(2) @binding(BUMPMAP_BINDING) var bumpTexture: texture_2d<f32>;
+@group(2) @binding(BUMPMAP_BINDING + 1) var bumpSampler: sampler;
 #endif
+
+#ifdef USE_NORMALMAP
+// Tangent-space normal map with a derivative tangent frame.
+fn perturb_normal_map(position: vec3<f32>, n: vec3<f32>, uv: vec2<f32>, mapN: vec3<f32>) -> vec3<f32> {
+  let q0 = dpdx(position);
+  let q1 = dpdy(position);
+  let st0 = dpdx(uv);
+  let st1 = dpdy(uv);
+  let q1perp = cross(q1, n);
+  let q0perp = cross(n, q0);
+  let t = q1perp * st0.x + q0perp * st1.x;
+  let b = q1perp * st0.y + q0perp * st1.y;
+  let det = max(dot(t, t), dot(b, b));
+  let scale = select(inverseSqrt(det), 0.0, det == 0.0);
+  return normalize(t * (mapN.x * scale) + b * (mapN.y * scale) + n * mapN.z);
+}
 #endif
+
+#ifdef USE_BUMPMAP
+// Height-map bump: slope of the scaled height along the screen derivatives.
+fn perturb_bump(position: vec3<f32>, n: vec3<f32>, height: f32, heightX: f32, heightY: f32, scale: f32) -> vec3<f32> {
+  let dBx = scale * (heightX - height);
+  let dBy = scale * (heightY - height);
+  let sigmaX = dpdx(position);
+  let sigmaY = dpdy(position);
+  let r1 = cross(sigmaY, n);
+  let r2 = cross(n, sigmaX);
+  let det = dot(sigmaX, r1);
+  let grad = sign(det) * (dBx * r1 + dBy * r2);
+  return normalize(abs(det) * n - grad);
+}
 #endif
 
 #ifdef USE_ANIMATED_UV
@@ -136,9 +166,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   if (material.params0.z > 0.5) { texel.a = 1.0; }
   color = color * texel;
 #endif
+  var n = normalize(input.normal);
+#ifdef USE_NORMALMAP
+  let mapN = textureSample(bumpTexture, bumpSampler, input.uv).xyz * 2.0 - 1.0;
+  n = perturb_normal_map(input.worldPosition, n, input.uv, mapN);
+#endif
+#ifdef USE_BUMPMAP
+  let dSTdx = dpdx(input.uv);
+  let dSTdy = dpdy(input.uv);
+  let height = textureSample(bumpTexture, bumpSampler, input.uv).x;
+  let heightX = textureSample(bumpTexture, bumpSampler, input.uv + dSTdx).x;
+  let heightY = textureSample(bumpTexture, bumpSampler, input.uv + dSTdy).x;
+  n = perturb_bump(input.worldPosition, n, height, heightX, heightY, material.params3.x);
+#endif
 #ifdef USE_ENVMAP
   let viewRay = normalize(input.worldPosition - frame.cameraPosition.xyz);
-  let reflected = reflect(viewRay, normalize(input.normal));
+  let reflected = reflect(viewRay, n);
   let env = textureSample(envTexture, envSampler, reflected).rgb;
 #endif
 #ifdef USE_LIGHTMAP
@@ -153,7 +196,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #else
 #ifdef USE_LIGHTING
   let object = objects[input.instance];
-  let n = normalize(input.normal);
   var light = frame.ambientColor.rgb;
   if (frame.sunDirection.w > 0.5) {
     light += frame.sunColor.rgb * max(dot(n, normalize(frame.sunDirection.xyz)), 0.0);
@@ -171,7 +213,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #ifdef USE_LIGHTMAP
   flatLightmapped = true;
 #endif
-  rgb = rgb * shadow_factor(input.worldPosition, normalize(input.normal), flatLightmapped);
+  rgb = rgb * shadow_factor(input.worldPosition, n, flatLightmapped);
 #endif
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   rgb = mix(rgb, frame.fogColor.rgb, fog_factor(frame, distance));

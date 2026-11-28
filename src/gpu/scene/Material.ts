@@ -47,7 +47,7 @@ export class Material {
   readonly color = new Color(1, 1, 1);
   opacity = 1;
   /** Shader-specific values, packed after color/opacity (12 floats). */
-  readonly params = new Float32Array(12);
+  readonly params = new Float32Array(15);
   readonly textures = new Map<string, MaterialTexture>();
 
   /** Bumped by markDataChanged(); the renderer re-uploads material data. */

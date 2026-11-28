@@ -16,7 +16,8 @@ export interface ShaderVertexInput {
   type: string;
 }
 
-const BINDING_RE = /@group\((\d+)\)\s*@binding\((\d+)\)\s*var(?:<([^>]+)>)?\s+(\w+)\s*:\s*([^;]+);/g;
+const BINDING_RE = /@group\((\d+)\)\s*@binding\(([^)]+)\)\s*var(?:<([^>]+)>)?\s+(\w+)\s*:\s*([^;]+);/g;
+const CONST_RE = /^const\s+(\w+)\s*=\s*(-?\d+)\s*;/gm;
 const STRUCT_RE = /struct\s+(\w+)\s*\{([^}]*)\}/g;
 const FIELD_RE = /@location\((\d+)\)\s*(?:@interpolate\([^)]*\)\s*)?(\w+)\s*:\s*([\w<>, ]+?)\s*(?:,|$)/gm;
 const ENTRY_RE = /@vertex\s+fn\s+(\w+)\s*\(/g;
@@ -78,10 +79,24 @@ export function reflectVertexInputs(source: string, entryPoint = 'vs_main'): Sha
   return [];
 }
 
+/** A binding index: a literal, an integer const, or a sum of them (`MAP_BINDING + 1`). */
+function evaluateBinding(expression: string, consts: ReadonlyMap<string, number>): number {
+  let total = 0;
+  for (const term of expression.split('+')) {
+    const t = term.trim();
+    const value = /^\d+$/.test(t) ? Number(t) : consts.get(t);
+    if (value === undefined) return NaN;
+    total += value;
+  }
+  return total;
+}
+
 export function reflectBindings(source: string): ShaderBinding[] {
   const out: ShaderBinding[] = [];
+  const consts = new Map<string, number>();
+  for (const c of source.matchAll(CONST_RE)) consts.set(c[1], Number(c[2]));
   for (const m of source.matchAll(BINDING_RE)) {
-    out.push({ group: Number(m[1]), binding: Number(m[2]), addressSpace: m[3]?.trim() ?? '', name: m[4], type: m[5].trim() });
+    out.push({ group: Number(m[1]), binding: evaluateBinding(m[2], consts), addressSpace: m[3]?.trim() ?? '', name: m[4], type: m[5].trim() });
   }
   return out;
 }

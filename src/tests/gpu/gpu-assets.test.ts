@@ -207,11 +207,11 @@ describe("static Odyssey meshes", () => {
 
   it("odysseyStatic binds lightmap before map and reads uv1 only with a lightmap", () => {
     const composer = createShaderComposer();
-    const both = composer.compose(odysseyStaticSource, { USE_UV: true, USE_MAP: true, USE_LIGHTMAP: true });
+    const both = composer.compose(odysseyStaticSource, { USE_UV: true, USE_MAP: true, USE_LIGHTMAP: true, LIGHTMAP_BINDING: 0, MAP_BINDING: 2 });
     expect(reflectVertexInputs(both).map((i) => i.name)).toEqual(["position", "uv", "uv1"]);
-    const group2 = reflectBindings(both).filter((b) => b.group === 2).map((b) => [b.binding, b.name]);
+    const group2 = reflectBindings(both).filter((b) => b.group === 2).sort((x, y) => x.binding - y.binding).map((b) => [b.binding, b.name]);
     expect(group2).toEqual([[0, "lightmapTexture"], [1, "lightmapSampler"], [2, "mapTexture"], [3, "mapSampler"]]);
-    const mapOnly = composer.compose(odysseyStaticSource, { USE_UV: true, USE_MAP: true });
+    const mapOnly = composer.compose(odysseyStaticSource, { USE_UV: true, USE_MAP: true, MAP_BINDING: 0 });
     expect(reflectBindings(mapOnly).filter((b) => b.group === 2).map((b) => b.binding)).toEqual([0, 1]);
   });
 });
@@ -250,7 +250,7 @@ describe("cycle textures", () => {
     } as unknown as GPUDevice;
     const cache = new GpuTextureCache(device, true);
     const frames = [0, 1, 2].map((i) => ({ texture: { id: i } as never, dimension: "2d" as const, compressed: false, hasAlpha: true }));
-    const entry = { name: "anim", uploaded: frames[0], frames, fps: 2, txi: new TXI(""), alpha: {} as never };
+    const entry = { name: "anim", uploaded: frames[0], frames, fps: 2, txi: new TXI(""), alpha: {} as never, kind: "tpc" as const };
     const material = new Material();
     cache.animate(material, entry);
     cache.updateAnimations(0.4);
