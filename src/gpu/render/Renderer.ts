@@ -267,6 +267,8 @@ export class Renderer {
   private readonly distortionMasks: DrawItem[] = [];
   private readonly casters: DrawItem[] = [];
   private readonly overlayItems: DrawItem[] = [];
+  /** Frame the overlay depth was last drawn (distortion clears it otherwise). */
+  private overlayFrame = -1;
   private readonly shadowStates = new WeakMap<Mesh, ShadowDrawState>();
   private readonly shadowLayerGroups: GPUBindGroup[] = [];
   private shadowFrameGroup: GPUBindGroup | null = null;
@@ -337,6 +339,7 @@ export class Renderer {
       { binding: 2, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 3, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       { binding: 4, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 5, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
     ]);
 
     const caps = gpu.capabilities;
@@ -1073,13 +1076,22 @@ export class Renderer {
       enabled: true,
       reads: ['sceneColor', 'depth', 'drawArgs', 'skinnedVertices'],
       writes: ['sceneColor'],
-      execute: ({ encoder }) => {
+      execute: ({ encoder, camera }) => {
         const map = this.environment.distortion.texture;
         if (!this.distortionMasks.length || !map) return;
         const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
         const depth = this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
         const mask = this.targets.get('distortionMask', { format: DISTORTION_MASK_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
         const copy = this.targets.get('sceneColorCopy', { format: this.sceneFormat, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+        // Overlay (HUD) pixels are neither warped nor sampled; clear their depth when no overlay drew this frame.
+        const overlayDepth = this.overlayDepthTarget();
+        if (this.overlayFrame !== this.frame) {
+          encoder.beginRenderPass({
+            label: 'overlay-depth-clear',
+            colorAttachments: [],
+            depthStencilAttachment: { view: overlayDepth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'store' },
+          }).end();
+        }
 
         const maskPass = encoder.beginRenderPass({
           label: 'distortion-mask',
@@ -1094,11 +1106,12 @@ export class Renderer {
         encoder.copyTextureToTexture({ texture: color.handle }, { texture: copy.handle }, [color.width, color.height]);
 
         const scale = this.environment.distortion.scale;
-        const pipeline = this.pipelines.getRenderSync(`distortion|${this.sceneFormat}|${scale}`, () => ({
+        const overlayClear = camera.depthClearValue;
+        const pipeline = this.pipelines.getRenderSync(`distortion|${this.sceneFormat}|${scale}|${overlayClear}`, () => ({
           label: 'distortion',
           layout: this.layouts.pipeline(['distortion']),
           vertex: { module: shader.module, entryPoint: 'vs_main' },
-          fragment: { module: shader.module, entryPoint: 'fs_main', targets: [{ format: this.sceneFormat }], constants: { SCALE: scale } },
+          fragment: { module: shader.module, entryPoint: 'fs_main', targets: [{ format: this.sceneFormat }], constants: { SCALE: scale, OVERLAY_CLEAR: overlayClear } },
           primitive: { topology: 'triangle-list' },
         }));
         const key = `${this.targets.generation}|${distortionTextureId(map)}`;
@@ -1113,6 +1126,7 @@ export class Renderer {
               { binding: 2, resource: map.createView({ dimension: '2d' }) },
               { binding: 3, resource: this.samplers.get(DEFAULT_SAMPLER) },
               { binding: 4, resource: this.samplers.get(CLAMP_SAMPLER) },
+              { binding: 5, resource: overlayDepth.createView() },
             ],
           });
         }
@@ -1129,6 +1143,10 @@ export class Renderer {
   }
 
   /** Run the enabled post effects of one stage on the scene colour. */
+  private overlayDepthTarget(): Texture {
+    return this.targets.get('overlayDepth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
+  }
+
   private createOverlayEffect(): PostEffect {
     const effect: PostEffect = {
       stage: 'scene',
@@ -1136,12 +1154,14 @@ export class Renderer {
       encode: (encoder, target) => {
         const camera = this.camera;
         if (!camera || !this.overlayItems.length) return;
-        const depth = this.targets.get('overlayDepth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT });
+        const depth = this.overlayDepthTarget();
         const pass = encoder.beginRenderPass({
           label: 'overlay',
           colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
-          depthStencilAttachment: { view: depth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+          // Kept for the distortion pass, which leaves overlay pixels alone.
+          depthStencilAttachment: { view: depth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'store' },
         });
+        this.overlayFrame = this.frame;
         pass.setBindGroup(0, this.frameBindGroup!);
         for (const item of this.overlayItems) this.drawItem(pass, item, undefined);
         pass.end();
