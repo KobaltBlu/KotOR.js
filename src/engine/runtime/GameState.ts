@@ -324,8 +324,6 @@ export class GameState implements EngineContext {
     waypoints: new THREE.Group,
     party: new THREE.Group,
     lights: new THREE.Group,
-    light_helpers: new THREE.Group,
-    shadow_lights: new THREE.Group,
     path_helpers: new THREE.Group,
     emitters: new THREE.Group,
     effects: new THREE.Group,

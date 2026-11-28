@@ -1397,6 +1397,7 @@ export class UI3DRenderer extends EventListenerModel {
 
   private drawGpuLines(lines: KotOR.LineBuilder): void {
     for(const draw of this.gpuLines.values()) draw(lines);
+    for(const set of this.lightManager.gizmoLines()) lines.lines(set);
     for(const camera of this.cameras){
       const helper = camera.userData.heler as THREE.Object3D | undefined;
       if(!helper?.visible || camera === this.currentCamera) continue;

@@ -1,11 +1,7 @@
 import * as THREE from "three";
 import { Color, Vector3, Vector4 } from "@math";
 import { OdysseyLight3D } from "@engine/render/three/odyssey";
-import { OdysseyLightHelper } from "@engine/render/three/odyssey/OdysseyLightHelper";
-import {
-  OdysseyShadowHelperRole,
-  OdysseyShadowLightHelper,
-} from "@engine/render/three/odyssey/OdysseyShadowLightHelper";
+import { GizmoLines, ShadowGizmoRole, addLightGizmo, addShadowLightGizmo } from "@engine/debug/LightGizmos";
 import type { GameObject } from "@engine/module/GameObject";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import { EngineDebugType } from "@engine/enums/engine/EngineDebugType";
@@ -197,18 +193,13 @@ export class LightManager {
   private _prevDynamicCacheID = -1;
   private _prevLightmapCacheID = -1;
 
-  /** Per-light debug gizmos keyed by light uuid. */
-  private lightHelpers = new Map<string, OdysseyLightHelper>();
-  /** Scratch set of bound light uuids for helper styling / filter. */
-  private _boundHelperSet = new Set<string>();
-  /** Active shadow-caster gizmos keyed by light uuid. */
-  private shadowHelpers = new Map<string, OdysseyShadowLightHelper>();
-  /** Scratch role bitmask per uuid while rebuilding shadow helpers. */
-  private _shadowRoleScratch = new Map<string, number>();
-  /** Scratch light lookup while rebuilding shadow helpers. */
-  private _shadowLightScratch = new Map<string, OdysseyLight3D>();
-  /** Scratch list of shadow-helper uuids to dispose. */
-  private _shadowHelperDisposeScratch: string[] = [];
+  /** Light and shadow-light gizmo lines, rebuilt each update while their debug toggles are on. */
+  private readonly lightGizmoLines = new GizmoLines();
+  private readonly shadowGizmoLines = new GizmoLines();
+  /** Scratch set of bound lights for gizmo styling / filter. */
+  private _boundGizmoSet = new Set<OdysseyLight3D>();
+  /** Scratch role bitmask per light while drawing shadow gizmos. */
+  private _shadowRoleScratch = new Map<OdysseyLight3D, number>();
 
   init(context: any){
     this.context = context;
@@ -284,8 +275,8 @@ export class LightManager {
   }
 
   clearLights(){
-    this.disposeAllLightHelpers();
-    this.disposeAllShadowHelpers();
+    this.lightGizmoLines.reset();
+    this.shadowGizmoLines.reset();
     this.modelLightCounter = {};
     this.lights = [];
     this.boundLights = [];
@@ -325,7 +316,6 @@ export class LightManager {
       this.lights.push(light);
       light.getWorldPosition(light.worldPosition);
       this.lightsPoseEpoch++;
-      this.ensureLightHelper(light);
     }
   }
 
@@ -335,8 +325,6 @@ export class LightManager {
       this.lights.splice(index, 1);
       this.lightsPoseEpoch++;
     }
-    this.disposeLightHelper(light);
-    this.disposeShadowHelper(light);
     this.boundLights = this.boundLights.filter((entry) => entry !== light);
     this.selectedLights = this.selectedLights.filter((entry) => entry !== light);
     this.bumpLights = this.bumpLights.filter((entry) => entry !== light);
@@ -381,8 +369,8 @@ export class LightManager {
     this.updateDynamicLights(delta);
     this.updateShadowLightSelection(delta);
     this.rebuildLensFlareLights(this.resolveCollectLightsRoom(target));
-    this.updateLightHelpers();
-    this.updateShadowHelpers();
+    this.updateLightGizmos();
+    this.updateShadowGizmos();
   }
 
   /**
@@ -470,160 +458,62 @@ export class LightManager {
     return this.lensFlareLights;
   }
 
-  private ensureLightHelper(light: OdysseyLight3D){
-    if(this.lightHelpers.has(light.uuid)){
-      return;
-    }
-    const group = this.context?.group?.light_helpers as THREE.Group | undefined;
-    if(!group){
-      return;
-    }
-    const helper = new OdysseyLightHelper(light);
-    this.lightHelpers.set(light.uuid, helper);
-    group.add(helper);
-  }
-
-  private disposeLightHelper(light: OdysseyLight3D){
-    const helper = this.lightHelpers.get(light.uuid);
-    if(!helper){
-      return;
-    }
-    this.lightHelpers.delete(light.uuid);
-    helper.dispose();
-  }
-
-  private disposeAllLightHelpers(){
-    for(const helper of this.lightHelpers.values()){
-      helper.dispose();
-    }
-    this.lightHelpers.clear();
-  }
-
   /**
-   * Sync OdysseyLightHelper gizmos for every registered light.
-   * Respects group visibility and optional bound-only debug filter.
+   * Whether a debug toggle is on: the game's debug table, or for a Forge
+   * viewport (no table) its light helper layer.
    */
-  private updateLightHelpers(){
-    const group = this.context?.group?.light_helpers as THREE.Group | undefined;
-    if(!group){
-      return;
-    }
+  private debugOn(type: EngineDebugType): boolean {
+    const debug = this.context?.debug;
+    if(debug) return !!debug[type];
+    return type === EngineDebugType.LIGHT_HELPERS && !!this.context?.group?.light_helpers?.visible;
+  }
 
-    // Attach helpers for lights registered before the group existed.
-    for(let i = 0, il = this.lights.length; i < il; i++){
-      this.ensureLightHelper(this.lights[i]);
+  /** This frame's light and shadow-light gizmo line lists (xyz pairs, per-vertex rgb) for a renderer to draw. */
+  gizmoLines(): { positions: Float32Array; colors: Float32Array; color: number }[] {
+    const out: { positions: Float32Array; colors: Float32Array; color: number }[] = [];
+    for(const lines of [this.lightGizmoLines, this.shadowGizmoLines]){
+      if(lines.count) out.push({ ...lines.view(), color: 0xffffff });
     }
+    return out;
+  }
 
-    if(!group.visible){
-      return;
-    }
-
-    this._boundHelperSet.clear();
+  /** Gizmos for every registered light, optionally only those in the bound (faded-in) set. */
+  private updateLightGizmos(){
+    const lines = this.lightGizmoLines;
+    lines.reset();
+    if(!this.debugOn(EngineDebugType.LIGHT_HELPERS)) return;
+    this._boundGizmoSet.clear();
     for(let i = 0, il = this.boundLights.length; i < il; i++){
-      this._boundHelperSet.add(this.boundLights[i].uuid);
+      this._boundGizmoSet.add(this.boundLights[i]);
     }
-
-    const boundOnly = !!this.context?.debug?.[EngineDebugType.LIGHT_HELPERS_BOUND_ONLY];
-
+    const boundOnly = this.debugOn(EngineDebugType.LIGHT_HELPERS_BOUND_ONLY);
     for(let i = 0, il = this.lights.length; i < il; i++){
       const light = this.lights[i];
-      const helper = this.lightHelpers.get(light.uuid);
-      if(!helper){
-        continue;
-      }
-      const bound = this._boundHelperSet.has(light.uuid);
-      helper.visible = !boundOnly || bound;
-      if(helper.visible){
-        helper.update(bound);
-      }
+      const bound = this._boundGizmoSet.has(light);
+      if(boundOnly && !bound) continue;
+      addLightGizmo(lines, light, bound);
     }
   }
 
-  private ensureShadowHelper(light: OdysseyLight3D){
-    if(this.shadowHelpers.has(light.uuid)){
-      return this.shadowHelpers.get(light.uuid)!;
-    }
-    const group = this.context?.group?.shadow_lights as THREE.Group | undefined;
-    if(!group){
-      return undefined;
-    }
-    const helper = new OdysseyShadowLightHelper(light);
-    this.shadowHelpers.set(light.uuid, helper);
-    group.add(helper);
-    return helper;
-  }
-
-  private disposeShadowHelper(light: OdysseyLight3D){
-    const helper = this.shadowHelpers.get(light.uuid);
-    if(!helper){
-      return;
-    }
-    this.shadowHelpers.delete(light.uuid);
-    helper.dispose();
-  }
-
-  private disposeAllShadowHelpers(){
-    for(const helper of this.shadowHelpers.values()){
-      helper.dispose();
-    }
-    this.shadowHelpers.clear();
-  }
-
-  /**
-   * Gizmos for lights currently in shadow light selection pools (multi / static / distant).
-   * Populates `context.group.shadow_lights` when that debug layer is available.
-   */
-  private updateShadowHelpers(){
-    const group = this.context?.group?.shadow_lights as THREE.Group | undefined;
-    if(!group){
-      return;
-    }
-
-    this._shadowRoleScratch.clear();
-    this._shadowLightScratch.clear();
+  /** Gizmos for lights in the shadow selection pools (multi / static mesh / distant). */
+  private updateShadowGizmos(){
+    const lines = this.shadowGizmoLines;
+    lines.reset();
+    if(!this.debugOn(EngineDebugType.SHADOW_LIGHTS)) return;
+    const roles = this._shadowRoleScratch;
+    roles.clear();
     const addRole = (light: OdysseyLight3D | undefined, role: number) => {
-      if(!light){ return; }
-      this._shadowLightScratch.set(light.uuid, light);
-      const prev = this._shadowRoleScratch.get(light.uuid) || 0;
-      this._shadowRoleScratch.set(light.uuid, prev | role);
+      if(light) roles.set(light, (roles.get(light) || 0) | role);
     };
-
     for(let i = 0, il = this.shadowLights.length; i < il; i++){
-      addRole(this.shadowLights[i], OdysseyShadowHelperRole.Multi);
+      addRole(this.shadowLights[i], ShadowGizmoRole.Multi);
     }
     for(let i = 0, il = this.staticMeshShadowLights.length; i < il; i++){
-      addRole(this.staticMeshShadowLights[i], OdysseyShadowHelperRole.StaticMesh);
+      addRole(this.staticMeshShadowLights[i], ShadowGizmoRole.StaticMesh);
     }
-    addRole(this.distantShadowLight, OdysseyShadowHelperRole.Distant);
-
-    this._shadowHelperDisposeScratch.length = 0;
-    for(const uuid of this.shadowHelpers.keys()){
-      if(!this._shadowRoleScratch.has(uuid)){
-        this._shadowHelperDisposeScratch.push(uuid);
-      }
-    }
-    for(let i = 0; i < this._shadowHelperDisposeScratch.length; i++){
-      const helper = this.shadowHelpers.get(this._shadowHelperDisposeScratch[i]);
-      if(helper){
-        this.shadowHelpers.delete(this._shadowHelperDisposeScratch[i]);
-        helper.dispose();
-      }
-    }
-
-    if(!group.visible){
-      return;
-    }
-
-    for(const [uuid, roles] of this._shadowRoleScratch){
-      const light = this._shadowLightScratch.get(uuid);
-      if(!light){
-        continue;
-      }
-      const helper = this.ensureShadowHelper(light);
-      if(helper){
-        helper.visible = true;
-        helper.update(roles, this.focusPosition);
-      }
+    addRole(this.distantShadowLight, ShadowGizmoRole.Distant);
+    for(const [light, role] of roles){
+      addShadowLightGizmo(lines, light, role, this.focusPosition);
     }
   }
 
@@ -1251,13 +1141,13 @@ export class LightManager {
   }
 
   toggleLightHelpers(){
-    if(this.context?.group?.light_helpers){
-      this.context.group.light_helpers.visible = !this.context.group.light_helpers.visible;
-    }
+    this.setLightHelpersVisible(!this.debugOn(EngineDebugType.LIGHT_HELPERS));
   }
 
   setLightHelpersVisible(on = false){
-    if(this.context?.group?.light_helpers){
+    if(this.context?.debug){
+      this.context.debug[EngineDebugType.LIGHT_HELPERS] = !!on;
+    }else if(this.context?.group?.light_helpers){
       this.context.group.light_helpers.visible = !!on;
     }
   }

@@ -262,8 +262,6 @@ export class GameRuntimeBootstrap {
       waypoints: namedGroup('waypoints'),
       party: namedGroup('party'),
       lights: namedGroup('lights'),
-      light_helpers: namedGroup('light_helpers'),
-      shadow_lights: namedGroup('shadow_lights'),
       path_helpers: namedGroup('path_helpers'),
       emitters: namedGroup('emitters'),
       effects: namedGroup('effects'),
@@ -294,13 +292,9 @@ export class GameRuntimeBootstrap {
     GameState.scene.add(GameState.group.spell_instances);
     GameState.scene.add(GameState.group.debug);
     GameState.group.debug.add(GameState.group.room_walkmeshes);
-    GameState.group.debug.add(GameState.group.light_helpers);
-    GameState.group.debug.add(GameState.group.shadow_lights);
     GameState.group.debug.add(GameState.group.path_helpers);
     GameState.group.debug.add(GameState.group.collision_helpers);
     GameState.group.room_walkmeshes.visible = GameState.debug[EngineDebugType.ROOM_WALKMESH] || GameState.debug[EngineDebugType.DOOR_WALKMESH] || GameState.debug[EngineDebugType.PLACEABLE_WALKMESH];
-    GameState.group.light_helpers.visible = GameState.debug[EngineDebugType.LIGHT_HELPERS];
-    GameState.group.shadow_lights.visible = GameState.debug[EngineDebugType.SHADOW_LIGHTS];
     GameState.group.path_helpers.visible = GameState.debug[EngineDebugType.PATH_FINDING];
     GameState.group.collision_helpers.visible = GameState.debug[EngineDebugType.COLLISION_HELPERS];
 

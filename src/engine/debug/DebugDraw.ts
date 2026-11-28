@@ -11,6 +11,8 @@ export enum DebugDrawChannel {
   PATHS = 'paths',
   /** Collision boxes and spheres (EngineDebugType.COLLISION_HELPERS). */
   COLLISION = 'collision',
+  /** The debugger's scene overview pins (shown while the overview asks for them). */
+  OVERVIEW = 'overview',
 }
 
 interface DebugDrawEntryBase {
@@ -64,7 +66,7 @@ type Options = { visible?: boolean; matrix?: Matrix4 };
 /**
  * Renderer-independent store of debug primitives. Game logic describes what to
  * draw here with `@math` data only; a render backend mirrors the entries into
- * its own objects each frame (see ThreeDebugDrawRenderer).
+ * its own objects each frame (see GpuDebugLines).
  */
 export class DebugDraw {
   private static readonly entries = new Map<string, DebugDrawEntry>();

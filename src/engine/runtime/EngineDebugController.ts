@@ -69,12 +69,6 @@ export class EngineDebugController {
       case EngineDebugType.COLLISION_HELPERS:
         GameState.group.collision_helpers.visible = enabled;
       break;
-      case EngineDebugType.LIGHT_HELPERS:
-        GameState.group.light_helpers.visible = enabled;
-      break;
-      case EngineDebugType.SHADOW_LIGHTS:
-        GameState.group.shadow_lights.visible = enabled;
-      break;
     }
   }
 

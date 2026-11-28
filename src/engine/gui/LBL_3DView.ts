@@ -51,8 +51,6 @@ export class LBL_3DView {
   group: { 
     emitters: THREE.Group; 
     lights: THREE.Group; 
-    light_helpers: THREE.Group; 
-    shadow_lights: THREE.Group; 
     creatures: THREE.Group; 
   };
   control: any;
@@ -103,18 +101,12 @@ export class LBL_3DView {
     this.group = {
       emitters: new THREE.Group(),
       lights: new THREE.Group(),
-      light_helpers: new THREE.Group(),
-      shadow_lights: new THREE.Group(),
       creatures: new THREE.Group()
     }
 
-    // Match GameState debug defaults — helpers only when explicitly enabled.
-    this.group.light_helpers.visible = false;
-    this.group.shadow_lights.visible = false;
 
     this.scene.add(this.group.emitters);
     this.scene.add(this.group.lights);
-    this.scene.add(this.group.shadow_lights);
     this.scene.add(this.group.creatures);
 
     this.lightManager.init(this);

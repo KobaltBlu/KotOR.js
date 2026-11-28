@@ -21,8 +21,6 @@ export interface IGameStateGroups {
   waypoints: THREE.Group;
   party: THREE.Group;
   lights: THREE.Group;
-  light_helpers: THREE.Group;
-  shadow_lights: THREE.Group;
   path_helpers: THREE.Group;
   emitters: THREE.Group;
   effects: THREE.Group;

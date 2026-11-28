@@ -476,7 +476,7 @@ export class GpuAreaView {
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined);
   }
 
-  /** DebugDraw's triggers, paths and collision shapes, on the channels the debug toggles show. */
+  /** DebugDraw's triggers, paths, collision shapes and light gizmos, on the channels the debug toggles show. */
   private syncDebugLines(): void {
     const debug = GameState.debug;
     this.debugLines.begin();
@@ -484,6 +484,8 @@ export class GpuAreaView {
       channel === DebugDrawChannel.PATHS ? !!debug[EngineDebugType.PATH_FINDING]
         : channel === DebugDrawChannel.COLLISION ? !!debug[EngineDebugType.COLLISION_HELPERS]
           : true);
+    // Light and shadow-light gizmos, while their debug toggles are on.
+    for (const set of GameState.lightManager?.gizmoLines() ?? []) this.debugLines.builder.lines(set);
     this.debugLines.end();
   }
 
