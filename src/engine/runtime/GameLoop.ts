@@ -88,11 +88,11 @@ export class GameLoop {
    * when the GPU is more than a frame behind (RAF already provides this).
    */
   private static fenceGpuFrame(): void {
-    const gl = GameState.renderer?.getContext();
-    if(!(typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)) return;
+    const queue = GpuAreaView.instance?.gpu.device.queue;
+    if(!queue) return;
     const loop = GameState.updateLoop;
     if(!loop.gpuFence) loop.gpuFence = new GpuFrameFence();
-    loop.gpuFence.attach(gl);
+    loop.gpuFence.attach(queue);
     loop.gpuFence.insert();
   }
 

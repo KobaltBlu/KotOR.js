@@ -41,9 +41,6 @@ export class ThreeAreaPresentation implements IAreaPresentation {
       scene.fog = null;
     }
 
-    if(GameState.renderer){
-      GameState.renderer.setClearColor(new THREE.Color(settings.clearColor.r, settings.clearColor.g, settings.clearColor.b));
-    }
 
     this.applyBeaming(area, settings.beamingAlpha);
   }

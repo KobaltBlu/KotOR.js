@@ -427,8 +427,7 @@ export class GameMenu {
      * Background black void to fill the screen behind the menu
      */
     if(this.voidFill){
-      const bakeRenderer = renderer ?? GameState.renderer;
-      // Forge (and other hosts) may not have GameState.renderer yet — bake later via ensureVoidFogVolume.
+      const bakeRenderer = renderer;
       if(!fogVolumeTexture && bakeRenderer){
         fogVolumeTexture = createGUIFogVolumeTexture(bakeRenderer);
       }
@@ -644,7 +643,7 @@ export class GameMenu {
     if(!this.backgroundVoidMaterial){
       return;
     }
-    const bakeRenderer = renderer ?? GameState.renderer;
+    const bakeRenderer = renderer;
     if(!fogVolumeTexture && bakeRenderer){
       fogVolumeTexture = createGUIFogVolumeTexture(bakeRenderer);
     }
@@ -728,9 +727,7 @@ export class GameMenu {
         Math.sin(rayAngle)
       );
 
-      const renderer =
-        this.context.renderer ??
-        GameState.renderer;
+      const renderer = this.context.renderer;
 
       if(renderer){
         renderVoidOffscreen(

@@ -181,9 +181,7 @@ export class Sound extends GameObject {
   async loadModel ( ) {
     const modelName = this.getPreviewModelResRef();
     const mdl = await MDLLoader.loader.load(modelName);
-    const model = await OdysseyModel3D.FromMDL(mdl, {
-      context: GameState.context
-    });
+    const model = await OdysseyModel3D.FromMDL(mdl);
     this.model = model;
     return model;
   }

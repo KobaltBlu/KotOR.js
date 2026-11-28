@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * Areas describe fog / clear color / beaming alpha in AreaRenderSettings; the
- * three presentation turns that into scene fog, the renderer clear color and
+ * three presentation turns that into scene fog and
  * beaming material alpha. Logic never builds a THREE.Fog itself.
  */
 import { describe, expect, it, jest } from "@jest/globals";
@@ -10,7 +10,6 @@ import * as THREE from "three";
 
 const mockGameState: any = {
   scene: new THREE.Scene(),
-  renderer: { setClearColor: jest.fn() },
 };
 jest.mock("@engine/runtime/GameState", () => ({ GameState: mockGameState }));
 jest.mock("@engine/runtime/GameLoop", () => ({ GameLoop: { updateViewportFrustum: jest.fn() } }));
@@ -45,11 +44,10 @@ describe("AreaRenderSettings", () => {
 });
 
 describe("ThreeAreaPresentation", () => {
-  it("applies fog and clear color, and clears fog when off", () => {
+  it("applies fog, and clears fog when off", () => {
     const presentation = new ThreeAreaPresentation();
     const area = fakeArea();
     area.renderSettings.fog.set(true, 0xff0000, 10, 80);
-    area.renderSettings.clearColor.setHex(0x00ff00);
     presentation.applyRenderSettings(area);
 
     const fog = mockGameState.scene.fog as THREE.Fog;
@@ -57,8 +55,6 @@ describe("ThreeAreaPresentation", () => {
     expect(fog.near).toBe(10);
     expect(fog.far).toBe(80);
     expect(fog.color.getHex()).toBe(new THREE.Color(0xff0000).getHex());
-    const clear = mockGameState.renderer.setClearColor.mock.calls.at(-1)[0] as THREE.Color;
-    expect(clear.getHex()).toBe(new THREE.Color(0x00ff00).getHex());
 
     // Updates reuse the same fog object.
     area.renderSettings.fog.set(true, 0x0000ff, 1, 2);

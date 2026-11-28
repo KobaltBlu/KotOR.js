@@ -238,19 +238,8 @@ export class GameState implements EngineContext {
 
   /** DOM placeholder — events, focus, CSS scale/contrast, Forge reparent. */
   static canvas: HTMLCanvasElement;
-  /**
-   * GPU surface when `transferControlToOffscreen` succeeded; null keeps
-   * WebGL on the HTML canvas (fallback).
-   */
-  static offscreenCanvas: OffscreenCanvas | null = null;
-  static context: WebGL2RenderingContext;
   static rendererUpscaleFactor: number;
-  static renderer: THREE.WebGLRenderer;
-  static depthTarget: THREE.WebGLRenderTarget;
-  /**
-   * Set by DEPTH_TEXTURE emitters during tick.
-   * When true, Render runs a scene depth prepass into depthTarget.
-   */
+  /** Set by DEPTH_TEXTURE emitters during tick; the WebGPU view reads scene depth itself. */
   static softDepthNeeded: boolean = false;
   /**
    * Set by force-distortion emitters (TILE / Gob.distortion) during tick when

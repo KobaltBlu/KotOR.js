@@ -97,48 +97,36 @@ export function backoffYieldMs(workMs: number, ratio: number): number {
 }
 
 /**
- * Bounds how far the CPU runs ahead of the GPU. Each uncapped tick inserts a
- * fence after its draw calls; the next tick may start only while fewer than
- * MAX_GPU_FRAMES_IN_FLIGHT fences are unsignaled. Status queries never block.
+ * Bounds how far the CPU runs ahead of the GPU. Each uncapped tick records
+ * the queue's submitted work after its frame; the next tick may start only
+ * while fewer than MAX_GPU_FRAMES_IN_FLIGHT of those are still pending.
  */
 export class GpuFrameFence {
-  private gl: WebGL2RenderingContext | null = null;
-  private fences: WebGLSync[] = [];
+  private queue: GPUQueue | null = null;
+  private pending = 0;
+  private epoch = 0;
   private waitStartedAt = 0;
 
-  attach(gl: WebGL2RenderingContext | null): void {
-    if(gl === this.gl) return;
+  attach(queue: GPUQueue | null): void {
+    if(queue === this.queue) return;
     this.reset();
-    this.gl = gl;
+    this.queue = queue;
   }
 
   /** Record the end of this frame's GPU work. */
   insert(): void {
-    const gl = this.gl;
-    if(!gl || gl.isContextLost()) return;
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    if(!sync) return;
-    this.fences.push(sync);
-    // Bound the queue even if ticks run without consulting isReady().
-    while(this.fences.length > MAX_GPU_FRAMES_IN_FLIGHT + 1){
-      gl.deleteSync(this.fences.shift()!);
-    }
+    const queue = this.queue;
+    if(!queue || this.pending > MAX_GPU_FRAMES_IN_FLIGHT) return;
+    const epoch = this.epoch;
+    this.pending++;
+    const done = () => { if(epoch === this.epoch) this.pending = Math.max(0, this.pending - 1); };
+    queue.onSubmittedWorkDone().then(done, done);
   }
 
   /** True when another frame may be queued. */
   isReady(now: number): boolean {
-    const gl = this.gl;
-    if(!gl) return true;
-    if(gl.isContextLost()){
-      this.fences.length = 0;
-      return true;
-    }
-    while(this.fences.length){
-      const status = gl.getSyncParameter(this.fences[0], gl.SYNC_STATUS);
-      if(status !== gl.SIGNALED) break;
-      gl.deleteSync(this.fences.shift()!);
-    }
-    if(this.fences.length < MAX_GPU_FRAMES_IN_FLIGHT){
+    if(!this.queue) return true;
+    if(this.pending < MAX_GPU_FRAMES_IN_FLIGHT){
       this.waitStartedAt = 0;
       return true;
     }
@@ -147,7 +135,7 @@ export class GpuFrameFence {
       return false;
     }
     if(now - this.waitStartedAt >= MAX_GPU_FENCE_WAIT_MS){
-      // Fence never signaled in time; stop tracking it rather than freeze.
+      // Work never completed in time; stop tracking it rather than freeze.
       this.reset();
       return true;
     }
@@ -155,11 +143,8 @@ export class GpuFrameFence {
   }
 
   reset(): void {
-    const gl = this.gl;
-    if(gl && !gl.isContextLost()){
-      for(const sync of this.fences) gl.deleteSync(sync);
-    }
-    this.fences.length = 0;
+    this.epoch++;
+    this.pending = 0;
     this.waitStartedAt = 0;
   }
 }

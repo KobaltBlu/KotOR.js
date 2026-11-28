@@ -9,13 +9,11 @@ import { GPUContext } from "@gpu";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { IngameControls } from "@engine/controls/IngameControls";
 import { TouchControls } from "@engine/controls/TouchControls";
-import { createDepthStencilTexture } from "@engine/render/odysseyDepthPrepass";
 import { ViewportController } from "@engine/runtime/ViewportController";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { EngineDebugType } from "@engine/enums/engine";
 import { freezeGuiObject } from "@engine/gui/guiMatrix";
 import { orthoFrustumInt } from "@engine/gui/GUICoord";
-import { odysseyOpaqueRenderSort } from "@engine/render/odysseyOpaqueRenderSort";
 import { OdysseyLightingBinder } from "@engine/render/three/odyssey/OdysseyLightingBinder";
 import {
   OdysseyLightmapBaker, PlaceableLightmapBaker, OdysseyShadowManager,
@@ -167,7 +165,6 @@ export class GameRuntimeBootstrap {
     GameState.deltaTimeFixed = 0;
 
     GameState.canvas = document.createElement( 'canvas' );
-    //GameState.canvas = GameState.renderer.domElement;
 
     GameState.canvas.classList.add('noselect');
     GameState.canvas.setAttribute('tabindex', '1');
@@ -175,84 +172,11 @@ export class GameRuntimeBootstrap {
       GameState.domElement.appendChild(GameState.canvas);
     }
 
-    // Transfer before any getContext. HTML canvas stays the DOM/input
-    // placeholder; OffscreenCanvas owns WebGL. Falls back to HTML GL when
-    // transfer is unavailable.
-    GameState.offscreenCanvas = null;
-    if(typeof GameState.canvas.transferControlToOffscreen === 'function'){
-      try{
-        GameState.offscreenCanvas = GameState.canvas.transferControlToOffscreen();
-        console.log('GameState: WebGL on OffscreenCanvas (transferControlToOffscreen)');
-      }catch(e){
-        GameState.offscreenCanvas = null;
-        console.warn('GameState: transferControlToOffscreen failed; using HTML canvas', e);
-      }
-    }else{
-      console.log('GameState: WebGL on HTMLCanvasElement (no transferControlToOffscreen)');
-    }
-
-    GameState.canvas.style.setProperty('width', '0');
-    GameState.canvas.style.setProperty('height', '0');
-
     GameState.rendererUpscaleFactor = 1;
-    // WebGL2 required (Three r163+). Stencil must be requested on the
-    // first getContext call (shadow disks / force-distortion masks).
-    const glAttrs: WebGLContextAttributes = {
-      antialias: false,
-      alpha: true,
-      depth: true,
-      stencil: true,
-      preserveDrawingBuffer: false,
-    };
-    const glTarget: HTMLCanvasElement | OffscreenCanvas =
-      GameState.offscreenCanvas ?? GameState.canvas;
-    GameState.context = glTarget.getContext('webgl2', glAttrs) as WebGL2RenderingContext | null;
-    if(!GameState.context){
-      throw new Error('KotOR.js requires WebGL 2. This browser or GPU does not provide a WebGL2 context.');
-    }
-    GameState.renderer = new THREE.WebGLRenderer({
-      antialias: false,
-      canvas: glTarget,
-      context: GameState.context,
-      logarithmicDepthBuffer: true,
-      alpha: true,
-      preserveDrawingBuffer: false,
-      stencil: true,
-    }) as THREE.WebGLRenderer;
-
-    GameState.renderer.autoClear = false;
-    GameState.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-    GameState.renderer.shadowMap.enabled = true;
-    GameState.renderer.shadowMap.autoUpdate = false;
-    GameState.renderer.shadowMap.type = THREE.PCFShadowMap;
-    GameState.renderer.setOpaqueSort(odysseyOpaqueRenderSort);
     ViewportController.setRendererSize(
       GameState.ResolutionManager.getViewportWidth(),
       GameState.ResolutionManager.getViewportHeight(),
     );
-    GameState.renderer.setClearColor(0x000000);
-
-    // Soft particles sample depthTexture only; color exists for MeshDepthMaterial
-    // fallback prepass. No stencil — depth sample target is never stencil-tested.
-    const depthPars = {
-      minFilter: THREE.NearestFilter,
-      magFilter: THREE.NearestFilter,
-      format: THREE.RGBAFormat,
-      depthBuffer: true,
-      stencilBuffer: false,
-    };
-    GameState.depthTarget = new THREE.WebGLRenderTarget(
-      GameState.ResolutionManager.getViewportWidth(),
-      GameState.ResolutionManager.getViewportHeight(),
-      depthPars
-    );
-    GameState.depthTarget.texture.generateMipmaps = false;
-    // Must match composer renderTarget2 (DEPTH24_STENCIL8) for the soft-depth blit.
-    GameState.depthTarget.depthTexture = createDepthStencilTexture(
-      GameState.ResolutionManager.getViewportWidth(),
-      GameState.ResolutionManager.getViewportHeight()
-    );
-    ViewportController.syncDepthTargetTextureSize();
 
     GameState.clock = new THREE.Timer();
     GameState.stats = new Stats();

@@ -10,6 +10,7 @@ import { Box2, Color, Frustum, Matrix4, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform, flushGuiMatrices, freezeGuiObject } from "@engine/gui/guiMatrix";
+import { updateViewMatrices } from "@engine/render/worldMatrix";
 import { RenderPerfStats } from "@engine/render/RenderPerfStats";
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask, type GuiSprite } from "@engine/gui/GuiDrawState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -565,16 +566,10 @@ export class LBL_MapView {
       }
     }
 
-    let oldClearColor = new Color();
-    GameState.renderer.getClearColor(oldClearColor);
-    GameState.renderer.setClearColor(this.clearColor, 1);
-    GameState.renderer.setRenderTarget(this.texture);
-    GameState.renderer.clear();
+    // The WebGPU GUI draws this view natively, keyed by its texture name,
+    // from the scene's and camera's world matrices.
     flushGuiMatrices();
-    GameState.renderer.render(this.scene, this.currentCamera);
-    (this.texture as any).needsUpdate = true;
-    GameState.renderer.setRenderTarget(null);
-    GameState.renderer.setClearColor(oldClearColor, 1);
+    updateViewMatrices(this.scene, this.currentCamera);
 
     this.ensureFillBound();
 

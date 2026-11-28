@@ -426,11 +426,6 @@ export class MenuGraphicsAdvanced extends GameMenu {
   }
 
   private getMaxAnisotropy(): number {
-    const caps = GameState.renderer?.capabilities?.getMaxAnisotropy?.();
-    const max = Number(caps);
-    if(Number.isFinite(max) && max >= 1){
-      return Math.min(16, Math.floor(max));
-    }
     return 16;
   }
 

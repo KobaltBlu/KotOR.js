@@ -248,7 +248,7 @@ export class OdysseyLightingBinder {
       return;
     }
 
-    const useLightUbo = !!lightUboSet && OdysseyUniformBuffers.isEnabled(GameState.renderer);
+    const useLightUbo = !!lightUboSet && OdysseyUniformBuffers.isEnabled();
     if(useLightUbo && lightUboSet){
       OdysseyUniformBuffers.applyWebGL2Defines(material, { light: true });
       OdysseyUniformBuffers.ensureMaterialHooks(material, lightUboSet);
@@ -342,7 +342,7 @@ export class OdysseyLightingBinder {
     lightManager?: LightManager,
     camera?: THREE.Camera
   ): void {
-    if(!OdysseyUniformBuffers.isEnabled(GameState.renderer)) return;
+    if(!OdysseyUniformBuffers.isEnabled()) return;
     const fp = this.areaFingerprint(lightManager, camera);
     const cacheToken = `${setId}:${lightSet.cacheID}:${fp.areaFp}:${fp.headKey}:${fp.ambientHex}:${fp.sunHex}`;
     if(this._uboLightingTokens[setId] === cacheToken){
@@ -456,8 +456,7 @@ export class OdysseyLightingBinder {
    * Pack scene-wide shadow UBO from the live shadow manager (WebGL2).
    */
   static packShadowUbo(shadowManager?: OdysseyShadowManager | null): void {
-    const renderer = GameState.renderer;
-    if(!OdysseyUniformBuffers.isEnabled(renderer)) return;
+    if(!OdysseyUniformBuffers.isEnabled()) return;
     const manager = shadowManager ?? GameState.odysseyShadowManager;
     const epoch = manager?.frameEpoch ?? 0;
     const lightingRev = OdysseyLightingDebug.revision;
@@ -541,7 +540,7 @@ export class OdysseyLightingBinder {
     }
 
     const manager = shadowManager ?? GameState.odysseyShadowManager;
-    const useUbo = OdysseyUniformBuffers.isEnabled(GameState.renderer);
+    const useUbo = OdysseyUniformBuffers.isEnabled();
     if(useUbo){
       OdysseyUniformBuffers.applyWebGL2Defines(material, { shadow: true });
       OdysseyUniformBuffers.ensureMaterialHooks(material);

@@ -2,11 +2,11 @@ import * as THREE from "three";
 import { Color, Frustum, Matrix4, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import type { LightManager } from "@engine/managers";
+import { updateViewMatrices } from "@engine/render/worldMatrix";
 import { OdysseyModel3D, OdysseyEmitter3D, OdysseyLightingBinder } from "@engine/render/three/odyssey";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import { asExtentInt } from "@engine/gui/GUICoord";
 import { GUI_RENDER_TARGET_PREFIX, GUI_RENDER_TARGETS } from "@engine/gui/GuiDrawState";
-import { runOdysseyDepthPrepass } from "@engine/render/odysseyDepthPrepass";
 
 /**
  * SetViewAngle value used by ClassSel / MainCG / PORTCUST /
@@ -381,45 +381,12 @@ export class LBL_3DView {
       this.viewportFrustum.setFromProjectionMatrix(this.frustumMat4);
       // Score lights vs subject focus (Scene.focus_position, default origin).
       this.lightManager.update(delta, { position: this.lightFocus });
-      // Mainmenu is an AddModel gob: nearest light selection around focus (not room globals).
-      this.forEachOdysseyModel((model) => {
-        let parent: THREE.Object3D | null = model.parent;
-        while(parent && parent !== this.scene){
-          if(parent instanceof OdysseyModel3D){
-            return;
-          }
-          parent = parent.parent;
-        }
-        OdysseyLightingBinder.bindSceneModel(
-          this.lightManager,
-          model,
-          this.currentCamera,
-          this.lightFocus,
-          'gob'
-        );
-      });
     }
 
-    let oldClearColor = new Color()
-    GameState.renderer.getClearColor(oldClearColor);
-    // Soft-particle depth prepass into this view's depthTarget (not the
-    // full-screen GameState.depthTarget — wrong size for POINTS / tDepth UV).
-    if(this.softDepthNeeded && this.depthTarget && this.currentCamera){
-      this.softDepthNeeded = false;
-      runOdysseyDepthPrepass({
-        scene: this.scene,
-        renderer: GameState.renderer,
-        camera: this.currentCamera,
-        depthTarget: this.depthTarget,
-      });
-    }
-    //GameState.renderer.setClearColor(this.clearColor, 1);
-    GameState.renderer.setRenderTarget(this.texture);
-    GameState.renderer.clear();
-    GameState.renderer.render(this.scene, this.currentCamera);
-    (this.texture as any).needsUpdate = true;
-    GameState.renderer.setRenderTarget(null);
-    //GameState.renderer.setClearColor(oldClearColor, 1);
+    // The WebGPU GUI draws this view natively, keyed by its texture name,
+    // from the scene's and camera's world matrices.
+    this.softDepthNeeded = false;
+    updateViewMatrices(this.scene, this.currentCamera);
 
     this.ensureFillBound();
 

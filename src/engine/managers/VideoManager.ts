@@ -160,10 +160,7 @@ export class VideoManager {
     if (VideoManager.uTex) VideoManager.uTex.dispose();
     if (VideoManager.vTex) VideoManager.vTex.dispose();
 
-    // RedFormat (R8) on WebGL2; LuminanceFormat on WebGL1 fallback.
-    const planeFormat = GameState.renderer?.capabilities?.isWebGL2
-      ? THREE.RedFormat
-      : THREE.LuminanceFormat;
+    const planeFormat = THREE.RedFormat;
     VideoManager.yTex = new THREE.DataTexture(yBuffer, yStride, yBh, planeFormat, THREE.UnsignedByteType, THREE.UVMapping, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping, THREE.LinearFilter, THREE.LinearFilter);
     VideoManager.uTex = new THREE.DataTexture(uBuffer, cStride, cBh, planeFormat, THREE.UnsignedByteType, THREE.UVMapping, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping, THREE.LinearFilter, THREE.LinearFilter);
     VideoManager.vTex = new THREE.DataTexture(vBuffer, cStride, cBh, planeFormat, THREE.UnsignedByteType, THREE.UVMapping, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping, THREE.LinearFilter, THREE.LinearFilter);

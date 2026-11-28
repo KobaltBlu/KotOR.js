@@ -70,3 +70,12 @@ export function getWorldMatrixDirtyCount(): number {
 export function clearWorldMatrixDirty(): void {
   _dirty.clear();
 }
+
+/**
+ * Bring an offscreen view's scene and root camera world matrices current
+ * before the GPU reads them (what a scene-graph render pass used to do).
+ */
+export function updateViewMatrices(scene: THREE.Object3D | null | undefined, camera?: THREE.Object3D | null): void {
+  if(scene && scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+  if(camera && !camera.parent && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+}
