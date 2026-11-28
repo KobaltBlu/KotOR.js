@@ -32,6 +32,28 @@ export class TextSprite3D {
 
   static HEIGHT: number = 0.1;
 
+  /** Text sprites not yet disposed (floating text and object labels), for the renderer. */
+  static readonly live = new Set<TextSprite3D>();
+
+  /**
+   * Text meshes of live sprites that are shown: in the `root` scene with
+   * every ancestor visible, built and not expired.
+   */
+  static visibleTextMeshes(root: Node | null | undefined, out: Node[] = []): Node[] {
+    if(!root) return out;
+    for(const sprite of TextSprite3D.live){
+      if(!sprite.ready || sprite.expired) continue;
+      let node: Node | null = sprite.text.mesh;
+      let shown = true;
+      while(node && node !== root){
+        if(!node.visible){ shown = false; break; }
+        node = node.parent;
+      }
+      if(shown && node === root) out.push(sprite.text.mesh);
+    }
+    return out;
+  }
+
   container: Node = new Node();
   area: Area;
   owner: GameObject;
@@ -94,6 +116,8 @@ export class TextSprite3D {
     this.text.mesh.frustumCulled = false;
 
     this.text.mesh.scale.setScalar(this.scale);
+    this.text.mesh.userData.guiText = this.text;
+    TextSprite3D.live.add(this);
 
     TextureLoader.enQueue('fnt_console', this.text.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
       this.guiFont = new GUIFont(texture);
@@ -207,6 +231,7 @@ export class TextSprite3D {
   dispose(){
     if(this.disposed) return;
     this.disposed = true;
+    TextSprite3D.live.delete(this);
 
     this.text.geometry.dispose();
     if(this.text.mesh) this.text.mesh.removeFromParent();

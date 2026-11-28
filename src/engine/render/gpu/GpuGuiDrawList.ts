@@ -41,9 +41,11 @@ export interface GuiPortalSource {
 }
 
 /**
- * Camera-facing sprites placed in the 3D world (target reticles), drawn
- * under the GUI: each node's world position seen through the world camera,
- * sized by its world scale.
+ * Camera-facing sprites placed in the 3D world, drawn under the GUI: each
+ * node's world position seen through the world camera. Sprite nodes (target
+ * reticles) are sized by their world scale in world units; text nodes
+ * (floating combat text, object labels) keep a constant size on screen, their
+ * world scale giving clip units per glyph unit.
  */
 export interface GuiWorldSprites {
   nodes: readonly GuiSceneNode[];
@@ -167,13 +169,18 @@ export class GpuGuiDrawList {
   private collectWorld(world: GuiWorldSprites): void {
     const v = world.view, p = world.projection, m = this.mvp;
     for (const node of world.nodes) {
-      const sprite = node.userData?.guiSprite, w = node.matrixWorld?.elements;
-      if (!sprite?.texture || !w || node.visible === false || node.material?.visible === false) continue;
-      const sx = Math.hypot(w[0], w[1], w[2]), sy = Math.hypot(w[4], w[5], w[6]);
+      const sprite = node.userData?.guiSprite, text = node.userData?.guiText, w = node.matrixWorld?.elements;
+      if ((!sprite?.texture && !text) || !w || node.visible === false || node.material?.visible === false) continue;
+      let sx = Math.hypot(w[0], w[1], w[2]), sy = Math.hypot(w[4], w[5], w[6]);
       // Centre in view space, then the projection; the quad spans the view's x and y.
       const cx = v[0] * w[12] + v[4] * w[13] + v[8] * w[14] + v[12];
       const cy = v[1] * w[12] + v[5] * w[13] + v[9] * w[14] + v[13];
       const cz = v[2] * w[12] + v[6] * w[13] + v[10] * w[14] + v[14];
+      if (text && p[15] === 0) {
+        // Constant screen size under perspective: grow with view depth.
+        sx *= -cz;
+        sy *= -cz;
+      }
       m.fill(0);
       for (let r = 0; r < 4; r++) {
         m[r] = p[r] * sx;
@@ -181,6 +188,10 @@ export class GpuGuiDrawList {
         m[12 + r] = p[r] * cx + p[4 + r] * cy + p[8 + r] * cz + p[12 + r];
       }
       if (m[15] <= 1e-6) continue; // behind the camera
+      if (text) {
+        this.textItem(text, -Infinity, 0, this.seq++);
+        continue;
+      }
       const item = this.item(-Infinity, 0, this.seq++, sprite.texture.toLowerCase(), null);
       const xs = [sprite.minX, sprite.maxX, sprite.minX, sprite.maxX], ys = [sprite.maxY, sprite.maxY, sprite.minY, sprite.minY];
       const us = [0, 1, 0, 1], vs = [1, 1, 0, 0];
@@ -335,7 +346,16 @@ export class GpuGuiDrawList {
     if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
     const font = textureName(uniforms.map);
     if (!font || !this.prepare(node, viewProjection)) return;
-    const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, font, null);
+    this.textItem(text, node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq);
+  }
+
+  /** A text mesh's glyphs through the current mvp. */
+  private textItem(text: GuiTextSource, order: number, z: number, seq: number): void {
+    const layout = text.layout, uniforms = text.material?.uniforms;
+    if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
+    const font = textureName(uniforms.map);
+    if (!font) return;
+    const item = this.item(order, z, seq, font, null);
     const { positions, uvs, indices } = layout;
     const tint = uniforms.diffuse.value, alpha = uniforms.opacity.value;
     for (let i = 0; i < indices.length; i++) {

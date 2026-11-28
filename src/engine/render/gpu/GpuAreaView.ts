@@ -41,6 +41,7 @@ import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { WalkmeshDebugView } from "@engine/debug/WalkmeshDebugView";
+import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
 import { EngineDebugType, EngineState } from "@engine/enums/engine";
 
@@ -259,9 +260,13 @@ export class GpuAreaView {
     const viewProjection = this.guiProjection.fromArray(camera.projectionMatrix.elements)
       .multiply(this.guiView.fromArray(camera.matrixWorldInverse.elements));
     const cursor = GameState.CursorManager;
-    const world: GuiWorldSprites | undefined = withWorldSprites && cursor?.reticle
-      ? { nodes: [cursor.reticle, cursor.reticle2] as unknown as GuiSceneNode[], view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements }
-      : undefined;
+    let world: GuiWorldSprites | undefined;
+    if (withWorldSprites) {
+      // Floating combat text and object labels, then the target reticles over them.
+      const nodes = TextSprite3D.visibleTextMeshes(GameState.scene) as unknown as GuiSceneNode[];
+      if (cursor?.reticle) nodes.push(cursor.reticle as unknown as GuiSceneNode, cursor.reticle2 as unknown as GuiSceneNode);
+      if (nodes.length) world = { nodes, view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements };
+    }
     const legal = GameState.LegalScreenManager;
     const root = legal?.active ? legal.scene : GameState.scene_gui;
     this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
