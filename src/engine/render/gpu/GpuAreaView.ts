@@ -24,6 +24,8 @@ import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuBloom } from "@engine/render/gpu/GpuBloom";
 import { GpuVideoEffects, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
 import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
+import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
+import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { frameBufferEffectsEnabled, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
@@ -149,6 +151,10 @@ export class GpuAreaView {
   private readonly bloom: GpuBloom;
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
   private readonly speedBlur: GpuSpeedBlur;
+  /** Lens flares of the lights around the party leader (after the video effects). */
+  private readonly lensFlares: GpuLensFlares;
+  private readonly flareLights: FlareLight[] = [];
+  private readonly flareRooms = new Set<AreaRoom>();
   /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
   private readonly videoEffects: GpuVideoEffects;
   /** Screen textures the video effects sample, by resref (null while loading or missing). */
@@ -183,6 +189,9 @@ export class GpuAreaView {
     this.renderer.postEffects.push(this.bloom);
     this.videoEffects = new GpuVideoEffects(gpu.device);
     this.renderer.postEffects.push(this.videoEffects);
+    this.lensFlares = new GpuLensFlares(gpu.device);
+    this.lensFlares.textureFor = (name) => this.screenTexture(name);
+    this.renderer.postEffects.push(this.lensFlares);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
     this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
@@ -291,6 +300,7 @@ export class GpuAreaView {
     this.speedBlur.dispose();
     this.bloom.dispose();
     this.videoEffects.dispose();
+    this.lensFlares.dispose();
     this.textures.dispose();
     this.gpu.dispose();
     this.canvas.remove();
@@ -320,6 +330,7 @@ export class GpuAreaView {
     this.updateRoomAnimators(area);
     this.weather.update(area.weather?.visual, this.frameDelta);
     this.updateLights(area);
+    this.updateLensFlares(area);
     this.updateGrass(area);
     this.textures.updateAnimations(this.frameDelta);
     this.textures.refreshLightmapBindings();
@@ -614,6 +625,37 @@ export class GpuAreaView {
       model.setLights(indices.length ? indices : null);
     }
     this.updateShadows(area);
+  }
+
+  /**
+   * Flare lights in the party leader's room and the rooms linked to it (every
+   * room when the leader has none), faded by line of sight to the camera.
+   */
+  private updateLensFlares(area: Area): void {
+    const rooms = this.flareRooms;
+    rooms.clear();
+    const leader = (GameState.PartyManager?.getCurrentPlayer?.() ?? GameState.PartyManager?.party?.[0]) as (GameObject & { room?: AreaRoom }) | undefined;
+    const current = leader?.room;
+    if (current) {
+      rooms.add(current);
+      for (const linked of (current as AreaRoom & { linkedRoomsArray?: AreaRoom[] }).linkedRoomsArray ?? []) rooms.add(linked);
+    }
+    const inScope = (room: AreaRoom | undefined) => !rooms.size || (!!room && rooms.has(room));
+    const lights = this.flareLights;
+    lights.length = 0;
+    for (const room of area.rooms ?? []) {
+      if (!inScope(room)) continue;
+      for (const light of (room.roomName ? this.roomLights.get(room.roomName) : undefined) ?? []) if (light.flare) lights.push(light);
+    }
+    for (const [object, model] of this.objects) {
+      if (!model.visible || !inScope((object as GameObject & { room?: AreaRoom }).room)) continue;
+      for (const light of model.lights) if (light.flare) lights.push(light);
+    }
+    computeFlareElements(lights, this.camera, {
+      delta: this.frameDelta,
+      occluded: (from, to) => sceneHitCheckSegment(area, from, to),
+    }, this.lensFlares.elements);
+    this.lensFlares.enabled = this.lensFlares.elements.length > 0;
   }
 
   private updateShadows(area: Area): void {

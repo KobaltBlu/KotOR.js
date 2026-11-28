@@ -1,3 +1,4 @@
+import type { IOdysseyModelFlare } from "@core/interface/odyssey/IOdysseyModelFlare";
 import { Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
 import { Dangly, Geometry, Mesh, Node } from "@gpu";
 import { SaberTrailRibbon } from "@engine/odyssey/SaberTrailRibbon";
@@ -99,6 +100,10 @@ export class GpuOdysseyLight implements IAnimatedLight {
   readonly dynamicType: number;
   readonly affectDynamic: boolean;
   readonly isFading: boolean;
+  /** MDL lens flare (elements, radius), when the light has flare colour shifts. */
+  readonly flare: IOdysseyModelFlare | null;
+  /** Lens flare occlusion fade 0–1, stepped by the flare pass's line-of-sight check. */
+  flareOcclusionFade = 0;
 
   constructor(readonly node: { getWorldPosition(out: Vector3): Vector3 }, source: OdysseyModelNodeLight) {
     if (source.color) this.color.setRGB(source.color.r, source.color.g, source.color.b);
@@ -109,6 +114,7 @@ export class GpuOdysseyLight implements IAnimatedLight {
     this.dynamicType = source.dynamicFlag | 0;
     this.affectDynamic = !!source.affectDynamicFlag;
     this.isFading = !!source.fadingLightFlag;
+    this.flare = source.flare?.colorShifts?.length ? source.flare : null;
     // Constant controllers carry the authored values.
     const first = (type: number) => source.controllers?.get(type)?.data?.[0];
     const color = first(OdysseyModelControllerType.Color);
