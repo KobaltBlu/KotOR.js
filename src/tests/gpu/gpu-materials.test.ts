@@ -288,3 +288,56 @@ describe("force shields", () => {
     expect(source).toContain("position = position + input.normal * 0.02;");
   });
 });
+
+describe("dirt", () => {
+  const dirtNode = (extra: Record<string, unknown> = {}) => ({
+    name: "floor", nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh, flagRender: true,
+    vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], textureMap1: "", diffuse: { r: 1, g: 1, b: 1 },
+    controllers: new Map(), position: new Vector3(), quaternion: new Quaternion(), children: [],
+    dirtEnabled: 1, dirtTexture: 2, dirtCoordSpace: 1, ...extra,
+  }) as any;
+  const dirtTextures = (slots: string[]) => {
+    const asked: number[] = [];
+    const textures = {
+      load: async (): Promise<null> => null,
+      animate: (): void => undefined,
+      dirtTexture: async (slot: number) => { asked.push(slot); return slots[slot] ? { texture: { name: slots[slot] } as never, dimension: "2d" } : null; },
+    } as unknown as GpuTextureCache;
+    return { textures, asked };
+  };
+
+  it("binds the node's dirt slot with worldspace tiling", async () => {
+    const { textures, asked } = dirtTextures(["", "dirtytex2"]);
+    const pending: Promise<void>[] = [];
+    const material = createOdysseyMaterial(dirtNode(), textures, pending);
+    await Promise.all(pending);
+    expect(asked).toEqual([1]);
+    expect(material.defines.USE_DIRT).toBe(true);
+    expect((material.textures.get("dirtMap")?.texture as unknown as { name: string }).name).toBe("dirtytex2");
+    expect(material.textures.get("dirtMap")?.sampler?.addressModeU).toBe("repeat");
+    expect(material.params[13]).toBe(1);
+    expect(material.params[14]).toBeCloseTo(0.1);
+  });
+
+  it("uses mesh UVs for texture-space dirt and skips missing textures and undirtied nodes", async () => {
+    const { textures, asked } = dirtTextures(["dirtytex"]);
+    const pending: Promise<void>[] = [];
+    const uvSpace = createOdysseyMaterial(dirtNode({ dirtTexture: 1, dirtCoordSpace: 0 }), textures, pending);
+    const missing = createOdysseyMaterial(dirtNode({ dirtTexture: 3 }), textures, pending);
+    const clean = createOdysseyMaterial(dirtNode({ dirtEnabled: 0 }), textures, pending);
+    await Promise.all(pending);
+    expect(uvSpace.defines.USE_DIRT).toBe(true);
+    expect(uvSpace.params[13]).toBe(0);
+    expect(missing.defines.USE_DIRT).toBeUndefined();
+    expect(missing.visible).toBe(true);
+    expect(clean.defines.USE_DIRT).toBeUndefined();
+    expect(asked).toEqual([0, 2]);
+  });
+
+  it("composes the dirt blend", () => {
+    const source = createShaderComposer().compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_DIRT: true, DIRTMAP_BINDING: 0 });
+    expect(source).toContain("rgb = mix(rgb, dirt.rgb, dirt.a);");
+    expect(source).toContain("input.worldPosition.xy * material.params3.w");
+    expect(reflectBindings(source).some((b) => b.group === 2 && b.binding === 0)).toBe(true);
+  });
+});

@@ -17,15 +17,18 @@
 // grey of the diffuse at half opacity (creature Hologram flag).
 // USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
 // bumped-out force shield shell drawn over a skinned mesh).
+// USE_DIRT (TSL) blends the area dirt texture over the lit colour by its
+// alpha, at world xy * scale or the mesh UVs.
 //
 // Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
 // diffuse texture's alpha; params1 rgb self-illumination colour, w envmap
 // alpha; params2 xy animated UV offset, z jitter, w jitter phase; params3 x
-// bump scale, y water alpha.
+// bump scale, y water alpha, z 1 = worldspace dirt, w dirt world scale.
 //
 // Bind group 2 holds the material's textures; the renderer passes each
 // slot's binding as <SLOT>_BINDING (texture) and <SLOT>_BINDING + 1
-// (sampler): 'bumpMap', 'envMap' (cube), 'lightmap' (2d array), 'map'.
+// (sampler): 'bumpMap', 'dirtMap', 'envMap' (cube), 'lightmap' (2d array),
+// 'map'.
 #include <common>
 #include <objects>
 #ifdef USE_LIGHTING
@@ -48,6 +51,10 @@
 #ifdef USE_ENVMAP
 @group(2) @binding(ENVMAP_BINDING) var envTexture: texture_cube<f32>;
 @group(2) @binding(ENVMAP_BINDING + 1) var envSampler: sampler;
+#endif
+#ifdef USE_DIRT
+@group(2) @binding(DIRTMAP_BINDING) var dirtTexture: texture_2d<f32>;
+@group(2) @binding(DIRTMAP_BINDING + 1) var dirtSampler: sampler;
 #endif
 #ifdef USE_NORMALMAP
 @group(2) @binding(BUMPMAP_BINDING) var bumpTexture: texture_2d<f32>;
@@ -216,6 +223,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let layer = i32(material.params0.y + 0.5);
   let irradiance = textureSample(lightmapTexture, lightmapSampler, input.uv1, layer).rgb;
 #endif
+#ifdef USE_DIRT
+  let dirtUv = select(input.uv, input.worldPosition.xy * material.params3.w, material.params3.z > 0.5);
+  let dirt = textureSample(dirtTexture, dirtSampler, dirtUv);
+#endif
   if (material.params0.x > 0.0 && color.a < material.params0.x) { discard; }
 
   var rgb = color.rgb;
@@ -239,6 +250,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   rgb = rgb + env * (1.0 - textureAlpha);
   color.a = color.a * material.params1.w;
 #endif
+#endif
+#ifdef USE_DIRT
+  rgb = mix(rgb, dirt.rgb, dirt.a);
 #endif
 #ifdef USE_WATER
   color.a = material.params3.y * material.color.a;

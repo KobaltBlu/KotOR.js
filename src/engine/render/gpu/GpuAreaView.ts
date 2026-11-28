@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { GPUCamera, GPUContext, Group, Renderer, Scene, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Area } from "@engine/module/Area";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { GameObject } from "@engine/module/GameObject";
@@ -244,6 +245,8 @@ export class GpuAreaView {
     this.shadowSelector.clear();
     this.textures.clearUVAnimations();
     this.textures.defaultEnvMap = area?.defaultEnvMap ?? '';
+    // Dirt overlays are a TSL feature; KotOR has no dirt textures.
+    this.textures.setDirt(area && GameState.GameKey === GameEngineType.TSL ? area.dirt : null);
     this.objects.clear();
     this.weapons.clear();
     this.objectParts.clear();

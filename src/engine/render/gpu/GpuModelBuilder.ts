@@ -7,6 +7,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import type { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
 import type { GpuTextureCache, GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
+import { DIRT_WORLD_SCALE, dirtSlot } from "@engine/managers/dirt/proceduralDirt";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
 export const ODYSSEY_STATIC_SHADER = 'odysseyStatic';
@@ -264,10 +265,35 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   if (material.transparent) material.depthWrite = false;
   // Hidden until its textures arrive, so a mesh never flashes untextured.
   material.visible = false;
-  const loaded = applyOdysseyTextures(material, map, lightmap, textures, variation ? mdlMap : '', options.envMapOverride);
+  const textured = applyOdysseyTextures(material, map, lightmap, textures, variation ? mdlMap : '', options.envMapOverride);
+  const loaded = node.dirtEnabled ? Promise.all([textured, applyDirt(material, node, textures)]).then((): void => undefined) : textured;
   // Hologram-hidden parts stay invisible.
   pending.push(options.hologram && node.hideInHolograms ? loaded.then(() => { material.visible = false; }) : loaded);
   return material;
+}
+
+const DIRT_SAMPLER: GPUSamplerDescriptor = {
+  magFilter: 'linear',
+  minFilter: 'linear',
+  mipmapFilter: 'linear',
+  addressModeU: 'repeat',
+  addressModeV: 'repeat',
+};
+
+/**
+ * TSL dirt overlay: the area dirt texture of the node's slot is blended over
+ * the lit colour by its alpha, tiled across world xy (or the mesh UVs when
+ * the node's dirt is in texture space). params3 z = worldspace, w = scale.
+ */
+export async function applyDirt(material: Material, node: OdysseyModelNodeMesh, textures: GpuTextureCache): Promise<void> {
+  const dirt = await textures.dirtTexture(dirtSlot(node.dirtTexture));
+  if (!dirt) return;
+  material.setTexture('dirtMap', { texture: dirt.texture, dimension: '2d', sampler: DIRT_SAMPLER });
+  material.defines.USE_DIRT = true;
+  material.params[13] = (node.dirtCoordSpace ?? 1) !== 0 ? 1 : 0;
+  material.params[14] = DIRT_WORLD_SCALE;
+  material.markStateChanged();
+  material.markDataChanged();
 }
 
 /** A TXI envmap name to load: "DEFAULT" means the area's DefaultEnvMap; '' when there is none. */

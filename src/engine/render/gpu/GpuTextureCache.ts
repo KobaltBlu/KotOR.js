@@ -11,6 +11,8 @@ import { TXI } from "@core/resource/TXI";
 import { decodeTGA } from "@core/utility/TGADecoder";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
+import type { IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
+import { DIRT_TEXTURE_NAMES, generateDirtPixels } from "@engine/managers/dirt/proceduralDirt";
 
 /** How a texture should affect the material that samples it (TextureLoader's TPC header + TXI rules). */
 export interface GpuTextureAlpha {
@@ -63,6 +65,8 @@ export class GpuTextureCache {
   private beamingAlpha = 1;
   /** MDL animated UVs: offsets advance by the node's direction once per rendered frame. */
   private readonly uvAnimations = new Map<Material, { dx: number; dy: number; jitter: number; speed: number; x: number; y: number; phase: number }>();
+  /** The area's three dirt textures (TSL), or none. */
+  private dirt: Promise<UploadedTexture | null>[] = [];
   /** The area's DefaultEnvMap, which TXI envmaps named "DEFAULT" resolve to. */
   defaultEnvMap = '';
   /** Materials sampling each pool, with the pool generation they were bound at. */
@@ -174,6 +178,37 @@ export class GpuTextureCache {
     }
   }
 
+  /**
+   * Load the area's dirt textures (dirtytex, dirtytex2, dirtytex3); a TXI
+   * dirty procedure regenerates a slot from the ARE dirt layer. Null clears
+   * them (areas without dirt).
+   */
+  setDirt(dirt: IAreaDirtProperties | null): void {
+    const previous = this.dirt;
+    this.dirt = dirt ? DIRT_TEXTURE_NAMES.map((name, slot) => this.loadDirtTexture(name, dirt.layers?.[slot]).catch((error): null => {
+      console.warn(`GpuTextureCache: failed to load dirt ${name}`, error);
+      return null;
+    })) : [];
+    for (const old of previous) void old.then((t) => t?.texture.dispose());
+  }
+
+  /** An area dirt texture by slot (0..2), or null. */
+  dirtTexture(slot: number): Promise<UploadedTexture | null> {
+    return this.dirt[slot] ?? Promise.resolve(null);
+  }
+
+  private async loadDirtTexture(name: string, layer: IAreaDirtProperties['layers'][number] | undefined): Promise<UploadedTexture | null> {
+    const found = await findTextureSource(name);
+    if (!found) return null;
+    const procedure = found.txi.procedureType;
+    const dirty = procedure === TXIPROCEDURETYPE.DIRTY || procedure === TXIPROCEDURETYPE.DIRTY2 || procedure === TXIPROCEDURETYPE.DIRTY3;
+    const pixels = dirty && layer ? generateDirtPixels(layer) : null;
+    const source: TextureSource = pixels
+      ? { label: name, format: 'rgba8', width: pixels.size, height: pixels.size, layers: [[{ data: pixels.data, width: pixels.size, height: pixels.size }]] }
+      : found.source;
+    return createTextureFromSource(this.device, source, { bc: this.bc, mipmaps: this.mipmaps });
+  }
+
   /** Bind a lightmap's array to a material's 'lightmap' slot; kept current if the pool grows. */
   bindLightmap(material: Material, entry: GpuLightmapEntry): void {
     material.setTexture('lightmap', { texture: entry.pool.texture, dimension: '2d-array' });
@@ -199,6 +234,7 @@ export class GpuTextureCache {
   }
 
   dispose(): void {
+    this.setDirt(null);
     for (const pool of this.pools.values()) pool.dispose();
     this.pools.clear();
     for (const entry of this.textures.values()) void entry.then((e) => e?.uploaded.texture.dispose());
