@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
 import { GameState } from "@engine/runtime/GameState";
 import { FadeOverlayState } from "@engine/enums/engine/FadeOverlayState";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
@@ -120,6 +121,13 @@ export class FadeOverlayManager {
     FadeOverlayManager.plane.renderOrder = FadeOverlayManager.FADE_RENDER_ORDER;
     commitGuiTransform(FadeOverlayManager.plane);
     FadeOverlayManager.material.visible = false;
+    // Renderer-neutral: the fade as a solid quad (hidden with the material).
+    const material = FadeOverlayManager.material;
+    FadeOverlayManager.plane.userData.guiSolid = {
+      get color() { return material.color; },
+      get opacity() { return material.opacity; },
+      minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+    } satisfies GuiSolidQuad;
     GameState.scene_gui.add( FadeOverlayManager.plane );
   }
 

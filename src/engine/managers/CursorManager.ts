@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import type { GuiSprite } from "@engine/gui/GuiDrawState";
+
 import { Box3, Raycaster, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { Mouse } from "@engine/controls/Mouse";
@@ -22,6 +24,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
+
 
 /** ProcessInput pick range (√900) — XY distance player↔object. */
 export const MOUSE_PICK_RANGE = 30;
@@ -322,6 +325,14 @@ export class CursorManager {
 		CursorManager.cursor = new THREE.Sprite( CursorManager.cursorMaterials.get('default') );
 		CursorManager.cursor.scale.set( 32, 32, 1.0 );
 		CursorManager.cursor.position.z = 1;
+		// Renderer-neutral: the current cursor art as a GUI sprite.
+		const cursorSprite = CursorManager.cursor;
+		CursorManager.cursor.userData.guiSprite = {
+			get texture() { return (cursorSprite.material as THREE.SpriteMaterial).map?.name || null; },
+			color: { r: 1, g: 1, b: 1 },
+			get opacity() { return (cursorSprite.material as THREE.SpriteMaterial).opacity; },
+			minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+		} satisfies GuiSprite;
 		commitGuiTransform(CursorManager.cursor);
 
 		TextureLoader.enQueue('gui_mp_defaultU', CursorManager.cursorMaterials.get('default'));
