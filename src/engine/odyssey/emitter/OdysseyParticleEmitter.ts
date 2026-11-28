@@ -44,6 +44,8 @@ export const SIM_P2P_BEZIER = 256;
 export const SIM_BOUNCE = 512;
 /** Weather: live particles wrap in X/Y around the camera (WEATHER_WRAP_HALF either side). */
 export const SIM_WEATHER = 1024;
+/** Wind-affected standard motion: pushed by the frame's point-source gusts. */
+export const SIM_POINT_WIND = 2048;
 /** Half extent of the weather wrap box around the camera. */
 export const WEATHER_WRAP_HALF = 5;
 /** Particle state set by the simulation: resting on the walkmesh (ages, no longer moves). */
@@ -55,6 +57,8 @@ export interface EmitterEnvironment {
   cameraPosition?: Vector3;
   /** Area wind level (0..2). */
   windLevel?: number;
+  /** Point-source gusts are blowing this frame (wind-affected particles feel them). */
+  pointWind?: boolean;
   /** World Z of the emitter's model root (tall-emitter fade). */
   rootZ?: number;
   /** The area walkmesh is on the GPU; bouncing emitters collide with it. */
@@ -181,6 +185,8 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   private readonly trailPos = new Vector3();
   private hasPose = false;
   private detonated = false;
+  /** A detonation's gust not yet handed to the area wind. */
+  private pendingBlast: { radius: number; length: number } | null = null;
   protected disabled = false;
 
   constructor(node: OdysseyModelNodeEmitter, protected readonly random: () => number = Math.random) {
@@ -223,9 +229,21 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   /** Explosion emitters fire their burst on the next tick; restarts trails. */
   detonate(): void {
     this.detonated = true;
+    const { blastRadius, blastLength } = this.node;
+    if (blastRadius > 0 && blastLength > 0) this.pendingBlast = { radius: blastRadius, length: blastLength };
     this.birthAccum = 0;
     this.hasTrailPos = false;
     this.trailAccum = 0;
+  }
+
+  /**
+   * The gust (radius, seconds) of a detonation since the last call, once:
+   * renderers add it to the area wind at the emitter's position.
+   */
+  takeBlast(): { radius: number; length: number } | null {
+    const blast = this.pendingBlast;
+    this.pendingBlast = null;
+    return blast;
   }
 
   /** Stop births (live particles finish their lives). */
@@ -281,6 +299,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
       simFlags |= SIM_WEATHER;
       step.weatherCenter.copy(env.cameraPosition);
     }
+    if (flags.affectedByWind && env.pointWind && !(simFlags & (SIM_P2P_GRAVITY | SIM_P2P_BEZIER))) simFlags |= SIM_POINT_WIND;
     step.flags = simFlags;
     const wind = flags.affectedByWind ? (env.windLevel ?? 0) * 0.01 : 0;
     step.wind.copy(EMITTER_WIND_DIRECTION).multiplyScalar(wind > 1e-6 ? wind * dt : 0);

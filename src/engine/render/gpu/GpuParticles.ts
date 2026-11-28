@@ -9,6 +9,7 @@ import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wg
 import odysseyParticleSimSource from "@engine/render/gpu/shaders/odysseyParticleSim.wgsl";
 import odysseyRibbonSource from "@engine/render/gpu/shaders/odysseyRibbon.wgsl";
 import odysseyChunkSource from "@engine/render/gpu/shaders/odysseyChunk.wgsl";
+import { GpuPointWind, type PointWindSource } from "@engine/render/gpu/GpuPointWind";
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
 import { OdysseyRibbonEmitter, RIBBON_SAMPLE_FLOATS } from "@engine/odyssey/emitter/OdysseyRibbonEmitter";
 import { GpuWalkmeshCollision } from "@engine/render/gpu/GpuWalkmeshCollision";
@@ -162,6 +163,8 @@ export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array
 export interface ParticleEnvironment extends EmitterEnvironment {
   /** Area dynamic ambient (tinted emitters). */
   ambient?: { r: number; g: number; b: number };
+  /** Receives an explosion's gust (centre, radius, seconds) when an emitter detonates. */
+  onBlast?: (position: Vector3, radius: number, length: number) => void;
 }
 
 /**
@@ -176,6 +179,8 @@ export class GpuParticleSystem implements ComputeJob {
   readonly environment: ParticleEnvironment = { cameraPosition: new Vector3(), windLevel: 0, ambient: new Color(1, 1, 1) };
   /** Area walkmesh that bouncing particles collide with. */
   readonly collision: GpuWalkmeshCollision;
+  /** Point-source gusts wind-affected particles drift away from. */
+  readonly pointWind: GpuPointWind;
   private readonly layout: GPUBindGroupLayout;
   private readonly pipeline: GPUComputePipeline;
   readonly quad: Geometry;
@@ -190,9 +195,10 @@ export class GpuParticleSystem implements ComputeJob {
       ],
     });
     this.collision = new GpuWalkmeshCollision(device);
+    this.pointWind = new GpuPointWind(device);
     this.pipeline = device.createComputePipeline({
       label: 'odyssey-particle-sim',
-      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout, this.collision.layout] }),
+      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout, this.collision.layout, this.pointWind.layout] }),
       compute: { module, entryPoint: 'cs_main' },
     });
     this.quad = createParticleQuad();
@@ -204,6 +210,12 @@ export class GpuParticleSystem implements ComputeJob {
       layout: this.layout,
       entries: [{ binding: 0, resource: { buffer: sim } }, { binding: 1, resource: { buffer: particles } }],
     });
+  }
+
+  /** This frame's gusts; call before ticking emitters. */
+  setPointWinds(sources: readonly PointWindSource[]): void {
+    this.pointWind.update(sources);
+    this.environment.pointWind = this.pointWind.count > 0;
   }
 
   /** Dispose every emitter and ribbon (area switch). */
@@ -221,6 +233,7 @@ export class GpuParticleSystem implements ComputeJob {
         pass = encoder.beginComputePass({ label: 'odyssey-particles' });
         pass.setPipeline(this.pipeline);
         pass.setBindGroup(1, this.collision.group);
+        pass.setBindGroup(2, this.pointWind.group);
       }
       pass.setBindGroup(0, emitter.simGroup);
       pass.dispatchWorkgroups(Math.ceil(count / WORKGROUP));
@@ -298,7 +311,9 @@ export class GpuEmitter implements GpuEmitterHandle {
     const control = this.control;
     control.target = target ?? null;
     const env = this.system.environment;
-    control.tick(delta, matrixWorld, { cameraPosition: env.cameraPosition, windLevel: env.windLevel, rootZ, collision: this.system.collision.loaded });
+    control.tick(delta, matrixWorld, { cameraPosition: env.cameraPosition, windLevel: env.windLevel, pointWind: env.pointWind, rootZ, collision: this.system.collision.loaded });
+    const blast = control.takeBlast();
+    if (blast) env.onBlast?.(control.step.position, blast.radius, blast.length);
     if (control.capacity > this.capacity) this.grow(control.capacity);
     const queue = this.system.device.queue;
     this.writeRecords(queue);

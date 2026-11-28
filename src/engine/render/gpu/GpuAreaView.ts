@@ -156,6 +156,7 @@ export class GpuAreaView {
     registerParticleShader(this.renderer.shaders);
     this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
     this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
+    this.particles.environment.onBlast = (position, radius, length) => GameState.windManager?.addPointSourceWind(position, radius, length, 1.0);
     this.renderer.computeJobs.add(this.particles);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
@@ -223,6 +224,7 @@ export class GpuAreaView {
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
     this.particles.collision.dispose();
+    this.particles.pointWind.dispose();
     this.renderer.dispose();
     this.trample?.dispose();
     this.textures.dispose();
@@ -396,6 +398,7 @@ export class GpuAreaView {
     const env = this.particles.environment;
     env.cameraPosition!.copy(this.camera.position);
     env.windLevel = GameState.windManager?.windLevel ?? 0;
+    this.particles.setPointWinds(GameState.windManager?.pointSourceWinds ?? []);
     const ambient = GameState.ambientColor;
     env.ambient = ambient ? { r: ambient.r, g: ambient.g, b: ambient.b } : { r: 1, g: 1, b: 1 };
   }

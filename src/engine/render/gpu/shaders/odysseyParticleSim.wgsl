@@ -30,6 +30,10 @@
 // Weather emitters (rain, snow) fold each standard step's X/Y into a 10 x 10
 // box around the camera with a truncating fmod, so the FX stays with the
 // view as its models follow the camera; the motion-blur tail moves along.
+//
+// Wind-affected standard motion also drifts away from each point-source gust
+// (group 2) it is inside: by (radius - d) / radius * strength per second
+// along the direction from the centre, d the largest axis distance.
 
 struct EmitterParams {
   colorStart: vec4<f32>,
@@ -96,6 +100,33 @@ const SIM_P2P_GRAVITY: u32 = 128u;
 const SIM_P2P_BEZIER: u32 = 256u;
 const SIM_BOUNCE: u32 = 512u;
 const SIM_WEATHER: u32 = 1024u;
+const SIM_POINT_WIND: u32 = 2048u;
+const MAX_POINT_WINDS: u32 = 16u;
+
+struct PointWinds {
+  // x gust count
+  count: vec4<f32>,
+  // xyz centre, w radius
+  sources: array<vec4<f32>, 16>,
+  // x strength
+  strengths: array<vec4<f32>, 16>,
+};
+@group(2) @binding(0) var<uniform> pointWinds: PointWinds;
+
+fn point_wind(pos: vec3<f32>) -> vec3<f32> {
+  var result = vec3<f32>(0.0);
+  let count = min(u32(pointWinds.count.x), MAX_POINT_WINDS);
+  for (var i = 0u; i < count; i++) {
+    let src = pointWinds.sources[i];
+    let delta = pos - src.xyz;
+    let d = max(max(abs(delta.x), abs(delta.y)), abs(delta.z));
+    let len = length(delta);
+    if (d < src.w && len > 1e-8) {
+      result += delta * (((src.w - d) / src.w) * pointWinds.strengths[i].x / len);
+    }
+  }
+  return result;
+}
 const WEATHER_HALF: f32 = 5.0;
 
 // One axis of the weather wrap: offset from the centre folded into about
@@ -342,6 +373,7 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
     pos = pos + inherit * dt;
     inherit = inherit * sim.previous.w;
   }
+  if ((flags & SIM_POINT_WIND) != 0u) { pos = pos + point_wind(pos) * dt; }
   pos = pos + sim.wind.xyz;
   vel.z = vel.z - sim.step.y * dt;
   bounce_walkmesh(flags, start, &pos, &vel, &alive, dt);

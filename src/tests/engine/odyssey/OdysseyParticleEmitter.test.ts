@@ -3,8 +3,9 @@ import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import {
   OdysseyParticleEmitter, PARTICLE_FLOATS, PARTICLE_MAX_AGE, PARTICLE_NEWBORN, PARTICLE_POSITION, PARTICLE_STATE,
-  PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_WEATHER, SIM_P2P_BEZIER, SIM_P2P_GRAVITY, SIM_ROTATE_INHERIT, SIM_SINGLE,
+  PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_POINT_WIND, SIM_WEATHER, SIM_P2P_BEZIER, SIM_P2P_GRAVITY, SIM_ROTATE_INHERIT, SIM_SINGLE,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
+import { MAX_POINT_WINDS, packPointWinds, POINT_WIND_FLOATS } from "@engine/render/gpu/GpuPointWind";
 import { chunkResRef, EMITTER_HEADER_FLOATS, packEmitterHeader, packSimParams, particleRenderMode } from "@engine/render/gpu/GpuParticles";
 
 const controller = (type: number, value: number | [number, number, number]) => [type, {
@@ -204,6 +205,41 @@ describe("weather emitters", () => {
     expect([sim[34], sim[35]]).toEqual([12, -4]);
     e.tick(0.05, at(0, 0, 8), {});
     expect(e.step.flags & SIM_WEATHER).toBe(0);
+  });
+
+  it("feel point-source gusts only when wind-affected and gusts blow", () => {
+    const windy = new OdysseyParticleEmitter(emitterNode({ flags: { ...emitterNode().flags, affectedByWind: true } }));
+    windy.tick(0.05, at(0, 0, 1), { pointWind: true });
+    expect(windy.step.flags & SIM_POINT_WIND).toBe(SIM_POINT_WIND);
+    windy.tick(0.05, at(0, 0, 1), {});
+    expect(windy.step.flags & SIM_POINT_WIND).toBe(0);
+    const still = new OdysseyParticleEmitter(emitterNode());
+    still.tick(0.05, at(0, 0, 1), { pointWind: true });
+    expect(still.step.flags & SIM_POINT_WIND).toBe(0);
+  });
+
+  it("hands a detonation's blast gust over once", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({ updateMode: 'Explosion', blastRadius: 4, blastLength: 1.5 }));
+    expect(e.takeBlast()).toBeNull();
+    e.detonate();
+    expect(e.takeBlast()).toEqual({ radius: 4, length: 1.5 });
+    expect(e.takeBlast()).toBeNull();
+    const quiet = new OdysseyParticleEmitter(emitterNode({ updateMode: 'Explosion', blastRadius: 0, blastLength: 1 }));
+    quiet.detonate();
+    expect(quiet.takeBlast()).toBeNull();
+  });
+});
+
+describe("point winds", () => {
+  it("pack count, centre + radius and strength, capped", () => {
+    const out = new Float32Array(POINT_WIND_FLOATS);
+    expect(packPointWinds([{ position: { x: 1, y: 2, z: 3 }, radius: 5, strength: 0.5 }], out)).toBe(1);
+    expect(Array.from(out.subarray(0, 8))).toEqual([1, 0, 0, 0, 1, 2, 3, 5]);
+    expect(out[4 + MAX_POINT_WINDS * 4]).toBe(0.5);
+    const many = Array.from({ length: 20 }, () => ({ position: { x: 0, y: 0, z: 0 }, radius: 1, strength: 1 }));
+    expect(packPointWinds(many, out)).toBe(MAX_POINT_WINDS);
+    expect(packPointWinds([], out)).toBe(0);
+    expect(out[0]).toBe(0);
   });
 });
 
