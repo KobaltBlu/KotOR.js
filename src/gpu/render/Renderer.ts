@@ -475,7 +475,7 @@ export class Renderer {
       item.renderOrder = mesh.renderOrder;
       item.pipelineId = state.pipelineId;
       item.materialId = mesh.material.id;
-      item.depth = world.center.distanceTo(camera.position);
+      item.depth = (mesh.sortCenter ?? world.center).distanceTo(camera.position);
       item.indirect = -1;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
       if (mesh.material.distortionMask) {

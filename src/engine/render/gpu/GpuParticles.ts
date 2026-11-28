@@ -294,6 +294,7 @@ export class GpuEmitter implements GpuEmitterHandle {
 
   /** Tick the emitter at its node's world matrix and queue its records and step. */
   update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null): void {
+    (this.mesh.sortCenter ??= new Vector3()).setFromMatrixPosition(matrixWorld);
     const control = this.control;
     control.target = target ?? null;
     const env = this.system.environment;
@@ -387,6 +388,7 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
   }
 
   update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null): void {
+    (this.mesh.sortCenter ??= new Vector3()).setFromMatrixPosition(matrixWorld);
     const control = this.control;
     control.lightningTarget = target ? (control.lightningTarget ?? new Vector3()).setFromMatrixPosition(target) : null;
     control.tick(delta, matrixWorld, { rootZ });

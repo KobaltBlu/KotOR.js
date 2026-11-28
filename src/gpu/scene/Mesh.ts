@@ -1,4 +1,5 @@
 import { Node } from './Node';
+import type { Vector3 } from '@math';
 import type { Geometry } from './Geometry';
 import type { Material } from './Material';
 import type { Skin } from './Skin';
@@ -31,6 +32,11 @@ export class Mesh extends Node {
   castShadow = false;
   /** Overrides the geometry's draw range (e.g. one material group of a shared geometry). */
   drawRange: { start: number; count: number } | null = null;
+  /**
+   * World point transparent draws are depth-sorted by, instead of the
+   * bounding sphere's centre (e.g. a world-space particle emitter's origin).
+   */
+  sortCenter: Vector3 | null = null;
 
   constructor(public geometry: Geometry, public material: Material) {
     super();
