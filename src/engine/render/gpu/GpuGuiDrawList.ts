@@ -41,6 +41,19 @@ export interface GuiPortalSource {
 }
 
 /**
+ * Camera-facing sprites placed in the 3D world (target reticles), drawn
+ * under the GUI: each node's world position seen through the world camera,
+ * sized by its world scale.
+ */
+export interface GuiWorldSprites {
+  nodes: readonly GuiSceneNode[];
+  /** World camera view matrix (column-major). */
+  view: ArrayLike<number>;
+  /** World camera projection (column-major). */
+  projection: ArrayLike<number>;
+}
+
+/**
  * Vertex layout: clip xy, uv, border tint rgba, highlight tint rgba,
  * mode (0 border, 1 highlight where it has alpha, 2 highlight over border), opacity.
  */
@@ -88,8 +101,9 @@ export class GpuGuiDrawList {
   /**
    * @param root the GUI scene
    * @param viewProjection the GUI camera's projection × view (column-major)
+   * @param world sprites in the 3D world, drawn beneath the GUI
    */
-  build(root: GuiSceneNode | undefined, viewProjection: ArrayLike<number>): void {
+  build(root: GuiSceneNode | undefined, viewProjection: ArrayLike<number>, world?: GuiWorldSprites): void {
     this.release(this.items);
     this.items.length = 0;
     this.batches.length = 0;
@@ -97,8 +111,9 @@ export class GpuGuiDrawList {
     this.out = this.items;
     this.clip = null;
     this.seq = 0;
-    if (!root || root.visible === false) return;
-    this.collect(root, viewProjection);
+    if (world) this.collectWorld(world);
+    if (root && root.visible !== false) this.collect(root, viewProjection);
+    if (!this.items.length) return;
     let floats = 0;
     const count = (items: Item[]): void => {
       for (const item of items) {
@@ -146,6 +161,32 @@ export class GpuGuiDrawList {
     };
     visit(root);
     this.out.sort((a, b) => a.order - b.order || a.z - b.z || a.seq - b.seq);
+  }
+
+  /** World sprites as billboards: view-space quads around each node's position. */
+  private collectWorld(world: GuiWorldSprites): void {
+    const v = world.view, p = world.projection, m = this.mvp;
+    for (const node of world.nodes) {
+      const sprite = node.userData?.guiSprite, w = node.matrixWorld?.elements;
+      if (!sprite?.texture || !w || node.visible === false || node.material?.visible === false) continue;
+      const sx = Math.hypot(w[0], w[1], w[2]), sy = Math.hypot(w[4], w[5], w[6]);
+      // Centre in view space, then the projection; the quad spans the view's x and y.
+      const cx = v[0] * w[12] + v[4] * w[13] + v[8] * w[14] + v[12];
+      const cy = v[1] * w[12] + v[5] * w[13] + v[9] * w[14] + v[13];
+      const cz = v[2] * w[12] + v[6] * w[13] + v[10] * w[14] + v[14];
+      m.fill(0);
+      for (let r = 0; r < 4; r++) {
+        m[r] = p[r] * sx;
+        m[4 + r] = p[4 + r] * sy;
+        m[12 + r] = p[r] * cx + p[4 + r] * cy + p[8 + r] * cz + p[12 + r];
+      }
+      if (m[15] <= 1e-6) continue; // behind the camera
+      const item = this.item(-Infinity, 0, this.seq++, sprite.texture.toLowerCase(), null);
+      const xs = [sprite.minX, sprite.maxX, sprite.minX, sprite.maxX], ys = [sprite.maxY, sprite.maxY, sprite.minY, sprite.minY];
+      const us = [0, 1, 0, 1], vs = [1, 1, 0, 0];
+      for (const q of QUAD_ORDER) this.vertex(item, xs[q], ys[q], us[q], vs[q], sprite.color, sprite.opacity, sprite.color, 0, 0, 1);
+      this.items.push(item);
+    }
   }
 
   private emitPortal(node: GuiSceneNode, portal: GuiPortalSource, viewProjection: ArrayLike<number>, seq: number): void {

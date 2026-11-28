@@ -30,7 +30,7 @@ import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
 import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuGui2DView, type Gui2DViewSource } from "@engine/render/gpu/GpuGui2DView";
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask } from "@engine/gui/GuiDrawState";
-import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
+import type { GuiSceneNode, GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
@@ -231,12 +231,16 @@ export class GpuAreaView {
   }
 
   /** This frame's GUI from the game's GUI scene, seen through the GUI camera. */
-  private syncGui(): void {
+  private syncGui(withWorldSprites = false): void {
     const camera = GameState.camera_gui;
     if (!camera) return;
     const viewProjection = this.guiProjection.fromArray(camera.projectionMatrix.elements)
       .multiply(this.guiView.fromArray(camera.matrixWorldInverse.elements));
-    this.gui.update(GameState.scene_gui as unknown as GuiSceneNode, viewProjection.elements);
+    const cursor = GameState.CursorManager;
+    const world: GuiWorldSprites | undefined = withWorldSprites && cursor?.reticle
+      ? { nodes: [cursor.reticle, cursor.reticle2] as unknown as GuiSceneNode[], view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements }
+      : undefined;
+    this.gui.update(GameState.scene_gui as unknown as GuiSceneNode, viewProjection.elements, world);
     this.renderGui3DViews();
   }
 
@@ -477,7 +481,7 @@ export class GpuAreaView {
     this.updateGrass(area);
     this.textures.updateAnimations(this.frameDelta);
     this.textures.refreshLightmapBindings();
-    this.syncGui();
+    this.syncGui(true);
     this.renderer.render(this.scene, this.camera);
   }
 

@@ -157,3 +157,25 @@ describe('scissorRect', () => {
     expect(scissorRect([2, 0, 3, 1], 800, 600)).toBeNull();
   });
 });
+
+describe('GpuGuiDrawList world sprites', () => {
+  const sprite = (x: number, y: number, z: number, s: number): GuiSceneNode => ({
+    matrixWorld: { elements: [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, y, z, 1] },
+    userData: { guiSprite: { texture: 'Reticle', color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 } },
+  });
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  // w = -z (perspective-style), x and y unscaled.
+  const projection = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0];
+
+  it('draws camera-facing quads beneath the GUI and skips ones behind the camera', () => {
+    const list = new GpuGuiDrawList();
+    list.build(undefined, identity, { nodes: [sprite(1, 0, -2, 2), sprite(0, 0, 3, 1)], view: identity, projection });
+    expect(list.vertexCount).toBe(6);
+    expect(list.batches[0].border).toBe('reticle');
+    const xs: number[] = [];
+    for (let i = 0; i < 6; i++) xs.push(list.vertices[i * GUI_VERTEX_FLOATS]);
+    // Centre x 1 / w 2 = 0.5, half-size 1 / w 2 = 0.5.
+    expect(Math.min(...xs)).toBeCloseTo(0);
+    expect(Math.max(...xs)).toBeCloseTo(1);
+  });
+});

@@ -361,6 +361,15 @@ export class CursorManager {
 		CursorManager.reticle2 = new THREE.Sprite( CursorManager.cursorMaterials.get('reticleF2') );
 		CursorManager.arrow = new THREE.Sprite( CursorManager.cursorMaterials.get('arrowF') );
 		
+		// Renderer-neutral: each reticle's current art as a world sprite.
+		for(const reticle of [CursorManager.reticle, CursorManager.reticle2]){
+			reticle.userData.guiSprite = {
+				get texture() { return (reticle.material as THREE.SpriteMaterial).map?.name || null; },
+				color: { r: 1, g: 1, b: 1 },
+				get opacity() { return (reticle.material as THREE.SpriteMaterial).opacity; },
+				minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+			} satisfies GuiSprite;
+		}
 		CursorManager.reticle.scale.set( 0.5, 0.5, 0.5 );
 		CursorManager.reticle.name = 'reticle';
 		CursorManager.reticle.renderOrder = 1;
