@@ -1,13 +1,10 @@
 import { GameState } from "@engine/runtime/GameState";
-import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
-import { ResourceLoader } from "@core/loaders/ResourceLoader";
-import { ResourceTypes } from "@core/resource/ResourceTypes";
-import { TPCObject } from "@core/resource/TPCObject";
+import { textureSize } from "@engine/loaders/textureSize";
 import type { GuiSolidQuad, GuiSprite } from "@engine/gui/GuiDrawState";
 
 /**
@@ -39,16 +36,6 @@ export interface LegalScreenNode {
 
 function scaleMatrix(sx: number, sy: number, z: number): number[] {
   return [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, 0, 0, z, 1];
-}
-
-/** Pixel size of a texture resref (TGA first, then TPC), without decoding it. */
-async function textureSize(name: string): Promise<{ width: number; height: number } | null> {
-  const tga = await ResourceLoader.loadResource(ResourceTypes.tga, name).catch((): Uint8Array | undefined => undefined);
-  if (tga && tga.length >= 18) return { width: tga[12] | (tga[13] << 8), height: tga[14] | (tga[15] << 8) };
-  const found = await TextureLoader.tpcLoader.findTPC(name).catch((): null => null);
-  if (!found?.buffer) return null;
-  const header = new TPCObject({ filename: name, file: found.buffer, pack: found.pack }).header;
-  return { width: header.width, height: header.height };
 }
 
 export class LegalScreenManager {

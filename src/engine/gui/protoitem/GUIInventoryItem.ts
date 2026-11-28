@@ -13,6 +13,7 @@ import {
   applyProtoSelectVisuals,
   enqueueProtoIconLoad,
 } from "@engine/gui/protoitem/protoItemHelpers";
+import { createGuiSpriteNode, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
 
 /**
  * GUIInventoryItem — shared K1/TSL inventory / equip / container list row.
@@ -27,10 +28,8 @@ export class GUIInventoryItem extends GUIProtoItem {
   buttonIcon: GUIButton;
 
   spriteGroup: THREE.Group;
-  hexMaterial: THREE.SpriteMaterial;
-  hexSprite: THREE.Sprite;
-  iconMaterial: THREE.SpriteMaterial;
-  iconSprite: THREE.Sprite;
+  hexSprite: GuiSpriteNode;
+  iconSprite: GuiSpriteNode;
 
   private _iconLoadStarted = false;
 
@@ -113,35 +112,29 @@ export class GUIInventoryItem extends GUIProtoItem {
       commitGuiTransform(_buttonIconWidget);
       this.widget.add(_buttonIconWidget);
 
-      this.iconMaterial = new THREE.SpriteMaterial({ map: null, color: 0xffffff });
-      this.iconMaterial.transparent = true;
-      this.iconMaterial.visible = false;
-      this.iconSprite = new THREE.Sprite(this.iconMaterial);
-
+      this.iconSprite = createGuiSpriteNode();
       this.spriteGroup = new THREE.Group();
-      this.iconSprite.scale.x = asExtentInt(iconWidth * 0.9);
-      this.iconSprite.scale.y = asExtentInt(iconHeight * 0.9);
-      this.iconSprite.position.z = 2;
-      commitGuiTransform(this.iconSprite);
+      this.iconSprite.node.scale.x = asExtentInt(iconWidth * 0.9);
+      this.iconSprite.node.scale.y = asExtentInt(iconHeight * 0.9);
+      this.iconSprite.node.position.z = 2;
+      commitGuiTransform(this.iconSprite.node);
 
-      this.hexMaterial = new THREE.SpriteMaterial({ map: null, color: 0xffffff });
-      this.hexMaterial.transparent = true;
-      this.hexSprite = new THREE.Sprite(this.hexMaterial);
-      this.hexSprite.scale.x = iconWidth;
-      this.hexSprite.scale.y = iconWidth;
-      this.hexSprite.position.z = 1;
-      commitGuiTransform(this.hexSprite);
+      this.hexSprite = createGuiSpriteNode();
+      this.hexSprite.node.scale.x = iconWidth;
+      this.hexSprite.node.scale.y = iconWidth;
+      this.hexSprite.node.position.z = 1;
+      commitGuiTransform(this.hexSprite.node);
 
-      this.spriteGroup.add(this.hexSprite);
-      this.spriteGroup.add(this.iconSprite);
+      this.spriteGroup.add(this.hexSprite.node);
+      this.spriteGroup.add(this.iconSprite.node);
 
-      applyProtoItemHexMap(this.hexMaterial, this.node?.getStackSize?.() ?? 1);
+      applyProtoItemHexMap(this.hexSprite, this.node?.getStackSize?.() ?? 1);
 
       this.onSelect = () => {
         applyProtoSelectVisuals(this, !!this.selected, {
           buttonLabel: this.buttonLabel,
           buttonIcon: this.buttonIcon,
-          hexMaterial: this.hexMaterial,
+          hexSprite: this.hexSprite.sprite,
         });
       };
       this.onSelect.call(this);
@@ -159,19 +152,19 @@ export class GUIInventoryItem extends GUIProtoItem {
   update(delta: number){
     const isDirty = this.needsUpdate;
     super.update(delta);
-    if(!this.hexMaterial){
+    if(!this.hexSprite){
       this.needsUpdate = false;
       return;
     }
     const opacity = this.disableSelection ? 0.5 : 1;
-    this.hexMaterial.opacity = this.pulsing
+    this.hexSprite.sprite.opacity = this.pulsing
       ? GameState.MenuManager.pulseOpacity * opacity
       : opacity;
 
     if(isDirty){
       const stackSize = this.node?.getStackSize?.() ?? 1;
       this.buttonIcon?.setText(stackSize > 1 ? stackSize.toString() : '');
-      applyProtoItemHexMap(this.hexMaterial, stackSize);
+      applyProtoItemHexMap(this.hexSprite, stackSize);
     }
     this.needsUpdate = false;
   }
@@ -181,14 +174,14 @@ export class GUIInventoryItem extends GUIProtoItem {
   }
 
   private _loadIcon(): void {
-    if(!this.node || !this.iconMaterial){
+    if(!this.node || !this.iconSprite){
       return;
     }
     const flag = { value: this._iconLoadStarted };
     enqueueProtoIconLoad(
       this as any,
       this.node.getIcon?.(),
-      this.iconMaterial,
+      this.iconSprite,
       flag,
     );
     this._iconLoadStarted = flag.value;

@@ -1,12 +1,14 @@
 import { GameEngineType } from "@core/enums/engine";
 import { GameState } from "@engine/runtime/GameState";
-import { GUIListBox } from "@engine/gui/GUIListBox";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import type { GUIButton } from "@engine/gui/GUIButton";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { TextureLoader } from "@engine/loaders";
 import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import * as THREE from "three";
+import { textureSize } from "@engine/loaders/textureSize";
+import { setGuiSpriteTexture, type GuiSpriteNode, type TintedGuiSprite } from "@engine/gui/guiSpriteNode";
+import { commitGuiTransform } from "@engine/gui/guiMatrix";
 
 /**
  * Stack-size → hex border texture (lbl_hex_* / uibit_eqp_itm*).
@@ -23,12 +25,11 @@ export function getProtoItemHexTextureName(stackSize: number): string {
 }
 
 export function applyProtoItemHexMap(
-  hexMaterial: THREE.SpriteMaterial | undefined,
+  hex: GuiSpriteNode | undefined,
   stackSize: number,
 ): void {
-  if(!hexMaterial) return;
-  hexMaterial.map = GUIListBox.hexTextures.get(getProtoItemHexTextureName(stackSize)) ?? null;
-  hexMaterial.needsUpdate = true;
+  if(!hex) return;
+  setGuiSpriteTexture(hex, getProtoItemHexTextureName(stackSize));
 }
 
 /**
@@ -40,7 +41,7 @@ export function applyProtoSelectVisuals(
   opts?: {
     buttonLabel?: GUIButton;
     buttonIcon?: GUIButton;
-    hexMaterial?: THREE.SpriteMaterial;
+    hexSprite?: TintedGuiSprite;
   },
 ): void {
   const hi = ctrl.defaultHighlightColor;
@@ -71,8 +72,8 @@ export function applyProtoSelectVisuals(
     if(opts?.buttonIcon){
       opts.buttonIcon.setPulsingAlpha(true, true, false);
     }
-    if(opts?.hexMaterial){
-      opts.hexMaterial.color.copy(hi);
+    if(opts?.hexSprite){
+      opts.hexSprite.color.copy(hi);
     }
   }else{
     ctrl.hideHighlight();
@@ -98,8 +99,8 @@ export function applyProtoSelectVisuals(
     if(opts?.buttonIcon){
       opts.buttonIcon.setPulsingAlpha(false);
     }
-    if(opts?.hexMaterial){
-      opts.hexMaterial.color.copy(lo);
+    if(opts?.hexSprite){
+      opts.hexSprite.color.copy(lo);
     }
   }
 }
@@ -160,7 +161,7 @@ export type SkillFlowSlotVisuals = {
   button: GUIButton;
   status: SkillFlowStatus | number;
   selected: boolean;
-  iconMaterial?: THREE.SpriteMaterial;
+  iconSprite?: TintedGuiSprite;
   arrowButton?: GUIButton;
   /** True when this slot is mid/end (has a preceding arrow). */
   hasArrow?: boolean;
@@ -175,7 +176,7 @@ export function applySkillFlowStatus(
   slot: SkillFlowSlotVisuals,
   opts?: { alphasOnly?: boolean },
 ): void {
-  const { button, status, selected, iconMaterial, arrowButton, hasArrow } = slot;
+  const { button, status, selected, iconSprite, arrowButton, hasArrow } = slot;
   if(!button) return;
 
   const isTsl = GameState.GameKey == GameEngineType.TSL;
@@ -247,10 +248,8 @@ export function applySkillFlowStatus(
       break;
   }
 
-  if(iconMaterial){
-    iconMaterial.transparent = true;
-    iconMaterial.opacity = iconAlpha;
-    iconMaterial.needsUpdate = true;
+  if(iconSprite){
+    iconSprite.opacity = iconAlpha;
   }
 
   // Keep indent/back fill visible; dim only when locked (field alpha on case 3).
@@ -332,13 +331,14 @@ export function isUnsetFeatPrereq(id: number | string | null | undefined): boole
 }
 
 /**
- * Queue an icon texture load with ListBox RTT publish gating.
- * Returns true if a load was started (or already in flight).
+ * Show an item / skill icon on its sprite. The renderer loads the texture by
+ * name; the list only needs redrawing.
+ * Returns true if an icon was set (or already was).
  */
 export function enqueueProtoIconLoad(
   ctrl: TextureGateControl,
   iconName: string | undefined,
-  iconMaterial: THREE.SpriteMaterial,
+  icon: GuiSpriteNode,
   startedFlag: { value: boolean },
 ): boolean {
   if(startedFlag.value){
@@ -349,16 +349,30 @@ export function enqueueProtoIconLoad(
     return false;
   }
   startedFlag.value = true;
-  ctrl._beginTextureLoad();
-  TextureLoader.Load(iconName).then((texture: OdysseyTexture) => {
-    if(texture){
-      iconMaterial.map = texture;
-      iconMaterial.needsUpdate = true;
-      iconMaterial.visible = true;
-    }
-    ctrl._endTextureLoad();
-  });
+  setGuiSpriteTexture(icon, iconName);
+  ctrl.invalidateListRtt();
   return true;
+}
+
+/**
+ * Show an icon at its texture's own pixel size (feat / power flow icons),
+ * then call `onSized` once that size is known.
+ */
+export function showProtoIconAtTextureSize(
+  ctrl: TextureGateControl,
+  iconName: string | undefined,
+  icon: GuiSpriteNode,
+  onSized?: () => void,
+): void {
+  setGuiSpriteTexture(icon, iconName);
+  if(!icon.sprite.texture) return;
+  ctrl._beginTextureLoad();
+  textureSize(icon.sprite.texture).then((size) => {
+    if(size?.width) icon.node.scale.x = size.width;
+    if(size?.height) icon.node.scale.y = size.height;
+    commitGuiTransform(icon.node);
+    onSized?.();
+  }).finally(() => ctrl._endTextureLoad());
 }
 
 /**
