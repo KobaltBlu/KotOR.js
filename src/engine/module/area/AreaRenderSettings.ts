@@ -1,4 +1,4 @@
-import { Color } from "@math";
+import { Color, Vector3 } from "@math";
 
 /** Distance fog, as the area's ARE / day-night state describes it. */
 export class AreaFogSettings {
@@ -21,9 +21,21 @@ export class AreaFogSettings {
   }
 }
 
+/** Scene lighting for dynamic (non-lightmapped) geometry. */
+export class AreaLightingSettings {
+  /** Light-model ambient (DynAmbientColor). */
+  readonly ambient = new Color(0, 0, 0);
+  /** Sun / moon ambient channel (no N·L). */
+  readonly sunAmbient = new Color(0, 0, 0);
+  /** Sun / moon diffuse colour. */
+  readonly sunColor = new Color(0, 0, 0);
+  /** World-space direction towards the sun / moon. */
+  readonly sunDirection = new Vector3(0, 0, 1);
+}
+
 /**
- * What an area asks the renderer to draw with: fog, clear color and the
- * beaming projection alpha. Game logic fills it in (ARE load, day/night,
+ * What an area asks the renderer to draw with: fog, clear color, scene
+ * lighting and the beaming projection alpha. Game logic fills it in (ARE load, day/night,
  * scripts); the presentation layer applies it to the active backend.
  *
  * Bump `revision` after changing fields so the presentation reapplies.
@@ -31,6 +43,7 @@ export class AreaFogSettings {
 export class AreaRenderSettings {
   readonly fog = new AreaFogSettings();
   readonly clearColor = new Color(0, 0, 0);
+  readonly lighting = new AreaLightingSettings();
   beamingAlpha = 1;
   revision = 0;
 

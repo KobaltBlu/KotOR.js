@@ -12,6 +12,7 @@ const OFFSET_NORMAL = LAYOUT.get('normal').offset / 4;
 const OFFSET_BOUNDS = LAYOUT.get('bounds').offset / 4;
 const OFFSET_MATERIAL = LAYOUT.get('materialIndex').offset / 4;
 const OFFSET_FLAGS = LAYOUT.get('flags').offset / 4;
+const OFFSET_LIGHTS = LAYOUT.get('lights0').offset / 4;
 
 /**
  * The per-object storage array (bind group 0, binding 1). Draws index it with
@@ -53,7 +54,7 @@ export class ObjectDataBuffer {
   }
 
   /** Write one object into the CPU staging copy. */
-  write(index: number, matrixWorld: Matrix4, bounds: Sphere, materialIndex: number, flags = 0): void {
+  write(index: number, matrixWorld: Matrix4, bounds: Sphere, materialIndex: number, flags = 0, lights0 = 0, lights1 = 0): void {
     const base = index * STRIDE_F32;
     const f = this.f32;
     const m = matrixWorld.elements;
@@ -65,6 +66,8 @@ export class ObjectDataBuffer {
     f[base + OFFSET_BOUNDS + 3] = bounds.radius;
     this.u32[base + OFFSET_MATERIAL] = materialIndex;
     this.u32[base + OFFSET_FLAGS] = flags;
+    this.u32[base + OFFSET_LIGHTS] = lights0;
+    this.u32[base + OFFSET_LIGHTS + 1] = lights1;
   }
 
   /** Upload objects [start, start + count) to the GPU. */

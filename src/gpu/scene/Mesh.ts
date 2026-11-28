@@ -22,6 +22,8 @@ export class Mesh extends Node {
   skin: Skin | null = null;
   /** Spring/wind simulated on the GPU each frame when set (dynamic meshes only). */
   dangly: Dangly | null = null;
+  /** Indices into the renderer's LightBuffer lighting this mesh this frame (up to three). */
+  lights: number[] | null = null;
   /** Overrides the geometry's draw range (e.g. one material group of a shared geometry). */
   drawRange: { start: number; count: number } | null = null;
 

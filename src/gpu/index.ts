@@ -22,6 +22,7 @@ export * from './render/Culling';
 export * from './render/RenderGraph';
 export * from './render/GPUCamera';
 export * from './render/ObjectDataBuffer';
+export * from './render/LightBuffer';
 export * from './render/MaterialRegistry';
 export * from './render/RangeAllocator';
 export * from './render/GeometryPool';

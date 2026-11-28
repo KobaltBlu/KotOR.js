@@ -1,4 +1,4 @@
-import { Matrix4, Quaternion, Sphere, Vector3 } from "@math";
+import { Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
 import { Dangly, Mesh, Node } from "@gpu";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -8,8 +8,9 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import type { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
 import type { OdysseyModelNodeDangly } from "@engine/odyssey/OdysseyModelNodeDangly";
+import type { OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLight";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
-import type { IAnimatedMaterial, IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
+import type { IAnimatedLight, IAnimatedMaterial, IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import { BoundControllerKind, isTransformKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
@@ -21,7 +22,7 @@ import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlaye
 import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { buildDynamicMesh, buildSkinMesh } from "@engine/render/gpu/GpuModelBuilder";
+import { buildDynamicMesh, buildSkinMesh, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 
 const _skinInverse = new Matrix4();
 const _bone = new Matrix4();
@@ -68,7 +69,62 @@ export class GpuAnimatedMaterial implements IAnimatedMaterial {
   }
 
   setSelfIllumColor(r: number, g: number, b: number): void {
+    if (this.selfIllum.x === r && this.selfIllum.y === g && this.selfIllum.z === b) return;
     this.selfIllum.set(r, g, b);
+    const params = this.mesh.material.params;
+    params[3] = r; params[4] = g; params[5] = b;
+    this.mesh.material.markDataChanged();
+  }
+}
+
+/**
+ * An MDL light on a model node: authored colour, radius and flags, animated
+ * by colour / radius / multiplier controllers. Lights the model's
+ * surroundings through the area's light list.
+ */
+export class GpuOdysseyLight implements IAnimatedLight {
+  readonly type = 'OdysseyLight';
+  readonly color = new Color(1, 1, 1);
+  radius: number;
+  multiplier: number;
+  verticalDisplacement = 0;
+  priority: number;
+  readonly isAmbient: boolean;
+  /** MDL dynamic type (0 static, 1 / 2 dynamic). */
+  readonly dynamicType: number;
+  readonly affectDynamic: boolean;
+  readonly isFading: boolean;
+
+  constructor(readonly node: { getWorldPosition(out: Vector3): Vector3 }, source: OdysseyModelNodeLight) {
+    if (source.color) this.color.setRGB(source.color.r, source.color.g, source.color.b);
+    this.radius = source.radius || 0;
+    this.multiplier = source.multiplier || 0;
+    this.priority = source.lightPriority | 0;
+    this.isAmbient = !!source.ambientFlag;
+    this.dynamicType = source.dynamicFlag | 0;
+    this.affectDynamic = !!source.affectDynamicFlag;
+    this.isFading = !!source.fadingLightFlag;
+    // Constant controllers carry the authored values.
+    const first = (type: number) => source.controllers?.get(type)?.data?.[0];
+    const color = first(OdysseyModelControllerType.Color);
+    if (color) this.color.setRGB(color.x, color.y, color.z);
+    const radius = first(OdysseyModelControllerType.Radius);
+    if (radius) this.radius = radius.value;
+    const multiplier = first(OdysseyModelControllerType.Multiplier);
+    if (multiplier) this.multiplier = multiplier.value;
+  }
+
+  get isDynamic(): boolean {
+    return this.dynamicType !== 0;
+  }
+
+  /** Lights dynamic objects (nearest-light selection) when dynamic or flagged so, with a radius. */
+  get affectsDynamicObjects(): boolean {
+    return (this.isDynamic || this.affectDynamic) && this.radius > 0;
+  }
+
+  getWorldPosition(out: Vector3): Vector3 {
+    return this.node.getWorldPosition(out);
   }
 }
 
@@ -78,6 +134,7 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
   /** The mesh built for this node, if any. */
   mesh?: Mesh;
   animatedMaterial?: GpuAnimatedMaterial;
+  light?: GpuOdysseyLight;
   controllers?: Map<number, OdysseyController>;
   controllerHelpers: Record<string, any> = {};
   transitionState = { position: new Vector3(), quaternion: new Quaternion() };
@@ -107,10 +164,8 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
   }
 }
 
-export interface GpuOdysseyModelOptions {
-  /** Diffuse map override for every mesh (creature body variations). */
-  textureVar?: string;
-}
+/** Texture variation and lighting rules for the model's meshes. */
+export type GpuOdysseyModelOptions = OdysseyMaterialOptions;
 
 interface DanglyBinding {
   mesh: Mesh;
@@ -161,6 +216,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   readonly animationManager: OdysseyModelAnimationManager;
   readonly skins: SkinBinding[] = [];
   readonly danglies: DanglyBinding[] = [];
+  /** MDL lights on this model's nodes (and its head's, once attached). */
+  readonly lights: GpuOdysseyLight[] = [];
+  /** Every mesh this model draws (body, head; not hook attachments). */
+  readonly meshes: Mesh[] = [];
   /** Wind for dangly meshes; none when unset. */
   wind?: GpuWindSource;
   /** Head-turn bone the look-at offsets apply to (the head's, once attached). */
@@ -190,7 +249,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   static async create(model: OdysseyModel, textures: GpuTextureCache, options: GpuOdysseyModelOptions = {}): Promise<GpuOdysseyModel> {
     const instance = new GpuOdysseyModel(model);
     const pending: Promise<void>[] = [];
-    if (model.rootNode) instance.add(instance.buildNode(model.rootNode, textures, pending, options.textureVar));
+    if (model.rootNode) instance.add(instance.buildNode(model.rootNode, textures, pending, options));
     instance.indexNodes();
     instance.addAnimations(model.animations ?? []);
     const superModel = (model.modelHeader?.superModelName ?? '').toLowerCase();
@@ -273,6 +332,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     head.skins.length = 0;
     for (const binding of head.danglies) this.danglies.push(binding);
     head.danglies.length = 0;
+    for (const light of head.lights) this.lights.push(light);
+    head.lights.length = 0;
+    for (const mesh of head.meshes) this.meshes.push(mesh);
     this.hturn = head.nodes.get('hturn_g') ?? this.hturn;
     this.head = head;
     this.ready = Promise.all([this.ready, head.ready]).then((): void => undefined);
@@ -367,11 +429,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     // Sound / effect events belong to game logic; the render model ignores them.
   }
 
-  /** Transforms everywhere; material controllers on nodes with a mesh; no lights or emitters yet. */
+  /** Transforms everywhere; material controllers on meshes; light controllers on lights; no emitters yet. */
   appliesControllerKind(kind: BoundControllerKind, node: IAnimatedNode | undefined): boolean {
     if (isTransformKind(kind)) return true;
     if (kind === BoundControllerKind.Material) return !!node?.animatedMaterial;
+    if (kind === BoundControllerKind.Light) return !!node?.light;
     return false;
+  }
+
+  /** Point every mesh of this model, its head and its attachments at these renderer light indices. */
+  setLights(indices: number[] | null): void {
+    for (const mesh of this.meshes) mesh.lights = indices;
+    for (const child of this.attachments) child.setLights(indices);
   }
 
   onNodesPosed(): void {
@@ -384,7 +453,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     return animation;
   }
 
-  private buildNode(source: OdysseyModelNode, textures: GpuTextureCache, pending: Promise<void>[], textureVar?: string): GpuOdysseyNode {
+  private buildNode(source: OdysseyModelNode, textures: GpuTextureCache, pending: Promise<void>[], options: OdysseyMaterialOptions): GpuOdysseyNode {
     const node = new GpuOdysseyNode(source);
     const type = source.nodeType;
     const isMesh = (type & OdysseyModelNodeType.Mesh) !== 0
@@ -392,19 +461,24 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       && (source as OdysseyModelNodeMesh).flagRender;
     if (isMesh) {
       const mesh = (type & OdysseyModelNodeType.Skin)
-        ? buildSkinMesh(source as OdysseyModelNodeSkin, textures, pending, textureVar)
+        ? buildSkinMesh(source as OdysseyModelNodeSkin, textures, pending, options)
         : (source as OdysseyModelNodeMesh).vertices?.length && (source as OdysseyModelNodeMesh).indices?.length
-          ? buildDynamicMesh(source as OdysseyModelNodeMesh, textures, pending, textureVar)
+          ? buildDynamicMesh(source as OdysseyModelNodeMesh, textures, pending, options)
           : null;
       if (mesh && (type & OdysseyModelNodeType.Dangly)) this.addDangly(mesh, source as OdysseyModelNodeDangly);
       if (mesh) {
+        this.meshes.push(mesh);
         mesh.userData.odysseyModelNode = source;
         node.add(mesh);
         node.mesh = mesh;
         node.animatedMaterial = new GpuAnimatedMaterial(mesh);
       }
     }
-    for (const child of source.children ?? []) node.add(this.buildNode(child, textures, pending, textureVar));
+    if (type & OdysseyModelNodeType.Light) {
+      node.light = new GpuOdysseyLight(node, source as OdysseyModelNodeLight);
+      this.lights.push(node.light);
+    }
+    for (const child of source.children ?? []) node.add(this.buildNode(child, textures, pending, options));
     return node;
   }
 

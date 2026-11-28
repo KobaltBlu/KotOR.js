@@ -27,6 +27,7 @@ import { StaticBundles, type BundleRecorder } from './StaticBundles';
 import { createFrameUniformsLayout } from './StandardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
 import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
+import { LightBuffer, packObjectLights } from './LightBuffer';
 
 export interface RendererOptions {
   /** HDR scene colour format (default rgba16float). */
@@ -152,6 +153,8 @@ export class Renderer {
   readonly geometries: GeometryPool;
   readonly materials: MaterialRegistry;
   readonly objects: ObjectDataBuffer;
+  /** The frame's point lights; refill each frame (begin / push) and point meshes at them. */
+  readonly lights: LightBuffer;
   readonly targets: RenderTargets;
   readonly bundles = new StaticBundles();
   readonly culler: GpuCuller | null;
@@ -199,6 +202,7 @@ export class Renderer {
     this.geometries = new GeometryPool(device);
     this.materials = new MaterialRegistry(device);
     this.objects = new ObjectDataBuffer(device);
+    this.lights = new LightBuffer(device);
     this.targets = new RenderTargets(device);
 
     this.frameData = this.frameLayout.createArrayBuffer();
@@ -208,6 +212,7 @@ export class Renderer {
       { binding: 0, visibility: visible, buffer: { type: 'uniform' } },
       { binding: 1, visibility: visible, buffer: { type: 'read-only-storage' } },
       { binding: 2, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 3, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
     ]);
     this.emptyGroup = device.createBindGroup({ label: 'empty', layout: this.layouts.get('empty', []), entries: [] });
     this.layouts.get('present', [{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } }]);
@@ -256,6 +261,7 @@ export class Renderer {
     this.collect(scene);
     this.prepareObjects(camera);
     this.writeFrameUniforms(camera, width, height, (now - this.startTime) / 1000, delta);
+    this.lights.upload();
 
     const encoder = this.device.createCommandEncoder({ label: `frame ${this.frame}` });
     this.graph.execute({ renderer: this, encoder, camera, width, height, output, outputFormat });
@@ -288,6 +294,7 @@ export class Renderer {
     this.timestamps?.dispose();
     this.frameBuffer.dispose();
     this.objects.dispose();
+    this.lights.dispose();
     this.materials.dispose();
     this.geometries.dispose();
     this.targets.dispose();
@@ -342,7 +349,8 @@ export class Renderer {
       const index = base + i;
       const materialIndex = this.materials.acquire(mesh.material);
       const world = worldBoundingSphere(this.localSphere(mesh), mesh.matrixWorld, _sphere);
-      objects.write(index, mesh.matrixWorld, world, materialIndex);
+      const [lights0, lights1] = packObjectLights(mesh.lights);
+      objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lights0, lights1);
       if (world.radius < 0) continue;
       const transparent = mesh.material.transparent;
       const gpuCull = !transparent && this.culler !== null;
@@ -388,7 +396,7 @@ export class Renderer {
   }
 
   private ensureFrameBindGroup(): void {
-    const key = `${this.objects.generation}|${this.materials.generation}`;
+    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}`;
     if (this.frameBindGroup && key === this.frameBindGroupKey) return;
     this.frameBindGroupKey = key;
     this.frameBindGroup = this.device.createBindGroup({
@@ -398,6 +406,7 @@ export class Renderer {
         { binding: 0, resource: { buffer: this.frameBuffer.handle } },
         { binding: 1, resource: { buffer: this.objects.buffer.handle } },
         { binding: 2, resource: { buffer: this.materials.buffer.handle } },
+        { binding: 3, resource: { buffer: this.lights.buffer.handle } },
       ],
     });
   }

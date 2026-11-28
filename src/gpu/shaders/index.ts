@@ -1,5 +1,6 @@
 import common from './chunks/common.wgsl';
 import objects from './chunks/objects.wgsl';
+import lights from './chunks/lights.wgsl';
 import unlit from './unlit.wgsl';
 import basic from './basic.wgsl';
 import present from './present.wgsl';
@@ -12,7 +13,7 @@ import { ShaderComposer } from './ShaderComposer';
 export * from './ShaderComposer';
 
 /** Chunks every renderer shader can #include. */
-export const shaderChunks = { common, objects } as const;
+export const shaderChunks = { common, objects, lights } as const;
 
 export const shaderSources = { unlit, basic, present, cull, mipmap, skin, dangly } as const;
 

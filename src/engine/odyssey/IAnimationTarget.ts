@@ -2,7 +2,6 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { OdysseyEmitter3D } from "@engine/render/three/odyssey/OdysseyEmitter3D";
-import type { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
 import type { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 
 interface Vec3Like { x: number; y: number; z: number }
@@ -35,6 +34,18 @@ export interface IAnimatedMaterial {
 }
 
 /**
+ * A light node's state light controllers (colour, radius, multiplier) drive,
+ * renderer-neutral. `type` is 'OdysseyLight'.
+ */
+export interface IAnimatedLight {
+  type: string;
+  color: { r: number; g: number; b: number; setRGB(r: number, g: number, b: number): unknown };
+  radius: number;
+  multiplier: number;
+  verticalDisplacement?: number;
+}
+
+/**
  * A model node the animation system can pose: local TRS plus the MDL data
  * controllers read. Renderer-neutral: three's OdysseyObject3D and the
  * WebGPU model's nodes both satisfy it.
@@ -59,7 +70,7 @@ export interface IAnimatedNode {
   animatedMaterial?: IAnimatedMaterial;
   /** Emitter / light attached to this node (render-layer objects controllers drive). */
   emitter?: OdysseyEmitter3D;
-  light?: OdysseyLight3D;
+  light?: IAnimatedLight;
 }
 
 /** A posable model instance driven by OdysseyModelAnimationManager. */

@@ -32,8 +32,8 @@ export function createObjectDataLayout(): UniformBufferLayout {
     .add('bounds', 'vec4f')
     .add('materialIndex', 'u32')
     .add('flags', 'u32')
-    .add('_pad0', 'u32')
-    .add('_pad1', 'u32');
+    .add('lights0', 'u32')
+    .add('lights1', 'u32');
 }
 
 /** Matches `MaterialData` in shaders/chunks/objects.wgsl. */

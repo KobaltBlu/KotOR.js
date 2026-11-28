@@ -7,7 +7,8 @@ import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { GameObject } from "@engine/module/GameObject";
 import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GpuOdysseyModel, type GpuOdysseyLight, type GpuOdysseyModelOptions } from "@engine/render/gpu/GpuOdysseyModel";
+import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
@@ -80,6 +81,9 @@ export class GpuAreaView {
   readonly renderer: Renderer;
   readonly textures: GpuTextureCache;
   private readonly rooms = new Map<string, Group>();
+  /** Each built room's MDL lights, fixed in world space. */
+  private readonly roomLights = new Map<string, GpuOdysseyLight[]>();
+  private staged: StagedLight[] = [];
   private readonly building = new Set<string>();
   /** Placeables, doors and creatures with their native models. */
   private readonly objects = new Map<GameObject, GpuOdysseyModel>();
@@ -173,6 +177,7 @@ export class GpuAreaView {
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
     this.updateObjects();
+    this.updateLights(area);
     this.textures.updateAnimations(this.frameDelta);
     this.textures.refreshLightmapBindings();
     this.renderer.render(this.scene, this.camera);
@@ -192,6 +197,7 @@ export class GpuAreaView {
     for (const group of this.rooms.values()) this.scene.remove(group);
     for (const group of this.objects.values()) this.scene.remove(group);
     this.rooms.clear();
+    this.roomLights.clear();
     this.objects.clear();
     this.objectParts.clear();
     this.area = area;
@@ -220,6 +226,7 @@ export class GpuAreaView {
     this.scene.add(group);
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
+    this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
   }
 
   /** Build a native model for each placeable, door and creature; drop ones that left the area. */
@@ -246,7 +253,7 @@ export class GpuAreaView {
 
   private async buildObject(object: GameObject): Promise<void> {
     const parts = creatureParts(object);
-    const model = parts ? await this.buildCreature(parts) : await GpuOdysseyModel.create(object.model.sourceModel, this.textures);
+    const model = parts ? await this.buildCreature(parts) : await GpuOdysseyModel.create(object.model.sourceModel, this.textures, this.lightingOptions(object));
     if (!model || this.disposed || this.area !== GameState.module?.area) return;
     model.matrixAutoUpdate = false;
     model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
@@ -265,11 +272,11 @@ export class GpuAreaView {
     if (!bodyMdl) return null;
     const textures = this.textures;
     const [body, head, rhand, lhand, helm] = await Promise.all([
-      GpuOdysseyModel.create(bodyMdl, textures, { textureVar: parts.bodyTexture }),
-      headMdl ? GpuOdysseyModel.create(headMdl, textures, { textureVar: parts.headTexture }) : undefined,
-      rhandMdl ? GpuOdysseyModel.create(rhandMdl, textures) : undefined,
-      lhandMdl ? GpuOdysseyModel.create(lhandMdl, textures) : undefined,
-      helmMdl ? GpuOdysseyModel.create(helmMdl, textures) : undefined,
+      GpuOdysseyModel.create(bodyMdl, textures, { textureVar: parts.bodyTexture, castShadow: true }),
+      headMdl ? GpuOdysseyModel.create(headMdl, textures, { textureVar: parts.headTexture, castShadow: true }) : undefined,
+      rhandMdl ? GpuOdysseyModel.create(rhandMdl, textures, { lighting: true }) : undefined,
+      lhandMdl ? GpuOdysseyModel.create(lhandMdl, textures, { lighting: true }) : undefined,
+      helmMdl ? GpuOdysseyModel.create(helmMdl, textures, { lighting: true }) : undefined,
     ]);
     if (head) body.attachHead(head);
     for (const [hook, weapon] of [['rhand', rhand], ['lhand', lhand]] as const) {
@@ -277,6 +284,38 @@ export class GpuAreaView {
     }
     if (helm) body.attachToHook('gogglehook', helm, head ?? body);
     return body;
+  }
+
+  /** Placeables are always lit; doors follow their meshes' flags and are unlit when static; creatures cast shadows. */
+  private lightingOptions(object: GameObject): GpuOdysseyModelOptions {
+    const area = this.area;
+    if (area?.placeables?.includes(object as never)) return { lighting: true };
+    if (area?.doors?.includes(object as never)) return { castShadow: false, static: !!(object as GameObject & { static?: boolean }).static };
+    return { castShadow: true };
+  }
+
+  /**
+   * Stage room lights, then object lights, into the frame's light buffer and
+   * give each object the first three that reach it.
+   */
+  private updateLights(area: Area): void {
+    const buffer = this.renderer.lights;
+    buffer.begin();
+    const staged = this.staged;
+    staged.length = 0;
+    for (const room of area.rooms ?? []) {
+      const lights = room.roomName ? this.roomLights.get(room.roomName) : undefined;
+      if (lights) stageLights(buffer, lights, staged);
+    }
+    for (const model of this.objects.values()) {
+      if (!model.visible) continue;
+      stageLights(buffer, model.lights, staged);
+      for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
+    }
+    for (const [object, model] of this.objects) {
+      const indices = selectObjectLights(staged, object.position, []);
+      model.setLights(indices.length ? indices : null);
+    }
   }
 
   /** Place each model from its object and play the clip the game's animation state names. */
@@ -348,5 +387,15 @@ export class GpuAreaView {
     env.fog.color.copy(settings.fog.color);
     env.fog.near = settings.fog.near;
     env.fog.far = settings.fog.far;
+    const lighting = settings.lighting;
+    env.ambientColor.setRGB(
+      lighting.ambient.r + lighting.sunAmbient.r,
+      lighting.ambient.g + lighting.sunAmbient.g,
+      lighting.ambient.b + lighting.sunAmbient.b,
+    );
+    const sun = lighting.sunColor;
+    env.sun.enabled = sun.r > 0 || sun.g > 0 || sun.b > 0;
+    env.sun.color.copy(sun);
+    env.sun.direction.copy(lighting.sunDirection);
   }
 }

@@ -1,6 +1,7 @@
 import { Geometry, Group, Material, Mesh, Node, Skin, type ShaderLibrary } from "@gpu";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
@@ -15,13 +16,34 @@ export function registerOdysseyShaders(shaders: ShaderLibrary): void {
   if (!shaders.has(ODYSSEY_STATIC_SHADER)) shaders.register(ODYSSEY_STATIC_SHADER, odysseyStaticSource);
 }
 
-export interface GpuModelBuildOptions {
-  textures: GpuTextureCache;
-  /** Mark meshes static (render bundles). */
-  static?: boolean;
-  bundleGroup?: string | number;
+/** How an object's meshes are shaded. */
+export interface OdysseyMaterialOptions {
   /** Replaces every mesh's diffuse map (creature body variations); the MDL map is the fallback. */
   textureVar?: string;
+  /** Force dynamic lighting on every mesh (placeables, items). */
+  lighting?: boolean;
+  /** The object casts shadows (creatures), which also makes its meshes lit. */
+  castShadow?: boolean;
+  /** Static geometry: baked lightmaps / unlit unless lighting is forced. */
+  static?: boolean;
+}
+
+export interface GpuModelBuildOptions extends OdysseyMaterialOptions {
+  textures: GpuTextureCache;
+  bundleGroup?: string | number;
+}
+
+const MDX_TANGENTS = OdysseyModelMDXFlag.TANGENT1 | OdysseyModelMDXFlag.TANGENT2 | OdysseyModelMDXFlag.TANGENT3 | OdysseyModelMDXFlag.TANGENT4;
+
+/**
+ * Whether an MDL mesh takes dynamic lighting: background geometry and static
+ * objects are unlit (lightmapped), meshes without tangents or the shadow flag
+ * only when their object casts shadows, unless lighting is forced.
+ */
+export function isOdysseyMeshLit(node: Pick<OdysseyModelNodeMesh, 'MDXDataBitmap' | 'flagShadow' | 'backgroundGeometry'>, options: OdysseyMaterialOptions = {}): boolean {
+  if (options.lighting) return true;
+  if (node.backgroundGeometry || options.static) return false;
+  return ((node.MDXDataBitmap ?? 0) & MDX_TANGENTS) !== 0 || !!node.flagShadow || !!options.castShadow;
 }
 
 /** Interleaved static vertex: position, normal, uv, uv1 (lightmap). */
@@ -90,7 +112,7 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   geometry.setAttribute('uv', vertices, 2, { stride: STRIDE, offset: 24 });
   geometry.setAttribute('uv1', vertices, 2, { stride: STRIDE, offset: 32 });
   setOdysseyIndex(geometry, node, vertices.length / FLOATS_PER_VERTEX);
-  const mesh = new Mesh(geometry, createOdysseyMaterial(node, options.textures, pending, options.textureVar));
+  const mesh = new Mesh(geometry, createOdysseyMaterial(node, options.textures, pending, options));
   mesh.name = node.name ?? '';
   mesh.static = !!options.static;
   if (options.bundleGroup !== undefined) mesh.bundleGroup = options.bundleGroup;
@@ -123,7 +145,7 @@ export function interleaveSkinVertices(node: Pick<OdysseyModelNodeSkin, 'vertice
 }
 
 /** A dynamic mesh for an MDL skin; the caller fills mesh.skin's palette each frame. */
-export function buildSkinMesh(node: OdysseyModelNodeSkin, textures: GpuTextureCache, pending: Promise<void>[], textureVar?: string): Mesh | null {
+export function buildSkinMesh(node: OdysseyModelNodeSkin, textures: GpuTextureCache, pending: Promise<void>[], options: OdysseyMaterialOptions = {}): Mesh | null {
   if (!node.vertices?.length || !node.indices?.length) return null;
   const vertices = interleaveSkinVertices(node);
   const geometry = new Geometry();
@@ -135,15 +157,15 @@ export function buildSkinMesh(node: OdysseyModelNodeSkin, textures: GpuTextureCa
   geometry.setAttribute('skinIndex', vertices, 4, { stride: SKIN_STRIDE, offset: 40 });
   geometry.setAttribute('skinWeight', vertices, 4, { stride: SKIN_STRIDE, offset: 56 });
   setOdysseyIndex(geometry, node, vertices.length / SKIN_FLOATS_PER_VERTEX);
-  const mesh = new Mesh(geometry, createOdysseyMaterial(node, textures, pending, textureVar));
+  const mesh = new Mesh(geometry, createOdysseyMaterial(node, textures, pending, options));
   mesh.name = node.name ?? '';
   mesh.skin = new Skin(node.bone_parts?.length ?? 0);
   return mesh;
 }
 
 /** A dynamic (non-bundled) mesh for an MDL trimesh / dangly node in its rest shape. */
-export function buildDynamicMesh(node: OdysseyModelNodeMesh, textures: GpuTextureCache, pending: Promise<void>[], textureVar?: string): Mesh | null {
-  return buildStaticMesh(node, { textures, textureVar }, pending);
+export function buildDynamicMesh(node: OdysseyModelNodeMesh, textures: GpuTextureCache, pending: Promise<void>[], options: OdysseyMaterialOptions = {}): Mesh | null {
+  return buildStaticMesh(node, { ...options, textures, static: false }, pending);
 }
 
 function setOdysseyIndex(geometry: Geometry, node: OdysseyModelNodeMesh, vertexCount: number): void {
@@ -153,9 +175,11 @@ function setOdysseyIndex(geometry: Geometry, node: OdysseyModelNodeMesh, vertexC
 
 /**
  * Material for an MDL mesh node: diffuse colour when untextured, alpha
- * controller and transparency hint; hidden until its textures load.
+ * controller, self-illumination, transparency hint and whether it is lit;
+ * hidden until its textures load.
  */
-export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuTextureCache, pending: Promise<void>[], textureVar?: string): Material {
+export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuTextureCache, pending: Promise<void>[], options: OdysseyMaterialOptions = {}): Material {
+  const textureVar = options.textureVar;
   const material = new Material();
   material.name = node.name ?? '';
   material.shader = ODYSSEY_STATIC_SHADER;
@@ -170,6 +194,9 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     material.opacity = alpha;
     if (alpha < 1) material.transparent = true;
   }
+  if (isOdysseyMeshLit(node, options)) material.defines.USE_LIGHTING = true;
+  const selfIllum = node.controllers?.get(OdysseyModelControllerType.SelfIllumColor)?.data?.[0];
+  if (selfIllum) { material.params[3] = selfIllum.x; material.params[4] = selfIllum.y; material.params[5] = selfIllum.z; }
   if (node.transparencyHint) material.transparent = true;
   if (material.transparent) material.depthWrite = false;
   // Hidden until its textures arrive, so a mesh never flashes untextured.

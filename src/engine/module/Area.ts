@@ -1095,12 +1095,15 @@ export class Area extends GameObject {
     const sag = ((sunAmbientColor >> 8) & 0xFF) / 255;
     const sab = ((sunAmbientColor >> 16) & 0xFF) / 255;
     GameState.sunAmbientColor.setRGB(sar, sag, sab);
+    this.renderSettings.lighting.sunAmbient.setRGB(sar, sag, sab);
     OdysseyLightingBinder.setAreaSunAmbient(GameState.sunAmbientColor);
 
     const dr = (diffuseColor & 0xFF) / 255;
     const dg = ((diffuseColor >> 8) & 0xFF) / 255;
     const db = ((diffuseColor >> 16) & 0xFF) / 255;
     GameState.sunColor.setRGB(dr, dg, db);
+    this.renderSettings.lighting.sunColor.setRGB(dr, dg, db);
+    this.renderSettings.lighting.sunDirection.set(GameState.sunDirection.x, GameState.sunDirection.y, GameState.sunDirection.z);
     OdysseyLightingBinder.setAreaSun(GameState.sunColor);
     OdysseyLightingBinder.setAreaSunDirection(GameState.sunDirection.x, GameState.sunDirection.y, GameState.sunDirection.z);
     if(GameState.sunLight){
@@ -1152,6 +1155,7 @@ export class Area extends GameObject {
     const ag = ((c >> 8) & 0xFF) / 255;
     const ab = ((c >> 16) & 0xFF) / 255;
     GameState.ambientColor.setRGB(ar, ag, ab);
+    this.renderSettings.lighting.ambient.setRGB(ar, ag, ab);
     OdysseyLightingBinder.setAreaAmbient(GameState.ambientColor);
     if(GameState.globalLight){
       GameState.globalLight.color.copy(GameState.ambientColor);
