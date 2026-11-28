@@ -244,6 +244,8 @@ export class TabModelViewerState extends TabState {
     // this.unselectable.add(this.groundMesh);
 
     this.ui3DRenderer = new UI3DRenderer();
+    // Lightning / P2P emitters aim at the reference gizmo, overriding the MDL omenref (e.g. v_coldray_dur).
+    this.ui3DRenderer.emittersTargetReference = true;
     this.ui3DRenderer.windowPower = forgeViewportSettings.get().windPower;
     this.bindTransformControlsEvents();
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onCanvasAttached', () => this.bindTransformControlsEvents());

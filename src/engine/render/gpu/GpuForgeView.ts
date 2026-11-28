@@ -54,6 +54,8 @@ export interface ForgeViewportSource {
   shadows?: Gui3DViewShadows | null;
   /** Show the primary shadow light's marker and its shadow frustum while shadows draw. */
   shadowDebug?: boolean;
+  /** Where lightning and point-to-point emitters aim (the model viewer's reference node); none uses their MDL reference. */
+  emitterTarget?: { matrixWorld: { elements: ArrayLike<number> } } | null;
   /** Editor lines for this frame (grids, selection bounds), in world space. */
   drawLines?(lines: LineBuilder): void;
   /** Editor lines drawn over the scene, never hidden by it (wireframes). */
@@ -93,6 +95,7 @@ export class GpuForgeView {
   private readonly gizmo: GpuDebugLines;
   private frameHandle = 0;
   private shadowMarker: Sphere | null = null;
+  private readonly emitterTarget = { matrixWorld: new Matrix4() };
   private lastTime = 0;
   private disposed = false;
 
@@ -200,6 +203,9 @@ export class GpuForgeView {
     this.lines.end();
     this.highlights.sync(source.highlights ?? [], (root) => this.view.models.modelsUnder(root));
     this.drawGizmo(source);
+    const aim = source.emitterTarget;
+    if (aim?.matrixWorld) this.emitterTarget.matrixWorld.fromArray(aim.matrixWorld.elements);
+    this.view.models.emitterTarget = aim?.matrixWorld ? this.emitterTarget : null;
     // Models built from here on resolve "DEFAULT" envmaps to the area's.
     this.textures.defaultEnvMap = source.defaultEnvMap ?? '';
     // Animated textures advance, and materials follow lightmap pools that grew.

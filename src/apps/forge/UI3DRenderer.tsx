@@ -199,6 +199,8 @@ export class UI3DRenderer extends EventListenerModel {
   shadowDebugEnabled = true;
 
   referenceNode: THREE.Object3D = new THREE.Object3D();
+  /** Aim lightning and point-to-point emitters at the reference node instead of their MDL reference (model viewer). */
+  emittersTargetReference = false;
 
   selectable: THREE.Group = new THREE.Group();
   unselectable: THREE.Group = new THREE.Group();
@@ -1367,6 +1369,11 @@ export class UI3DRenderer extends EventListenerModel {
       get defaultEnvMap() { return viewport.module?.area?.defaultEnvMap ?? ''; },
       get shadows() { return viewport.gpuShadows(); },
       get shadowDebug() { return viewport.shadowDebugEnabled; },
+      get emitterTarget() {
+        if(!viewport.emittersTargetReference) return null;
+        viewport.referenceNode.updateMatrixWorld();
+        return viewport.referenceNode;
+      },
       get gui() {
         if(!viewport.guiMode || !viewport.guiCamera) return null;
         viewport.guiCamera.updateMatrixWorld();

@@ -108,6 +108,8 @@ export class GpuMiniGameVisuals {
   shadowOptions = false;
   /** Follow the source models' node and mesh visibility (Forge's layer toggles). */
   mirrorVisibility = false;
+  /** Aim every model's lightning and point-to-point emitters here (Forge's reference node); null uses their MDL reference. */
+  emitterTarget: { matrixWorld: Matrix4 } | null = null;
 
   constructor(private readonly textures: GpuTextureCache, private readonly particles: GpuParticleSystem, private readonly scene: Node) {}
 
@@ -141,6 +143,7 @@ export class GpuMiniGameVisuals {
       model.matrixAutoUpdate = false;
       model.matrixWorldNeedsUpdate = true;
       followClip(visual.source, model);
+      model.emitterTarget = this.emitterTarget;
       if (this.mirrorVisibility) {
         mirrorNodeVisibility(visual.source.nodes, model);
         const head = visual.source.attachedHead as { nodes?: ReadonlyMap<string, VisibilitySourceNode> } | null | undefined;
