@@ -54,6 +54,16 @@ export interface GuiChromeState {
   fillFlipY: GuiValue<number>;
 }
 
+/** An untextured coloured rectangle in its mesh's space (letterbox bars). */
+export interface GuiSolidQuad {
+  color: GuiRgb;
+  opacity: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
 /** Text state: the font map, tint and opacity. */
 export interface GuiTextState {
   map: GuiValue<GuiTextureRef | null>;

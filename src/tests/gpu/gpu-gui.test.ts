@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
+import { scissorRect } from '@engine/render/gpu/GpuGuiRenderer';
 import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiTextSource, type GuiSceneNode } from '@engine/render/gpu/GpuGuiDrawList';
 
 const v = <T>(value: T) => ({ value });
@@ -79,7 +80,7 @@ describe('GpuGuiDrawList', () => {
     // 2D ortho: x / 100, y / 50
     const projection = [0.01, 0, 0, 0, 0, 0.02, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     list.build({ children: [hidden, shown] }, projection);
-    expect(list.batches).toEqual([{ border: 'fnt_d16x16', highlight: null, first: 0, count: 6 }]);
+    expect(list.batches).toEqual([{ border: 'fnt_d16x16', highlight: null, first: 0, count: 6, clip: null }]);
     const d = list.vertices;
     expect(d[0]).toBeCloseTo(0.04);
     expect(d[1]).toBeCloseTo(0.04);
@@ -93,5 +94,31 @@ describe('GpuGuiDrawList', () => {
     expect(list.vertexCount).toBe(6);
     // vertex 5 is corner 1 (TR)
     expect(list.vertices[5 * GUI_VERTEX_FLOATS + 3]).toBeCloseTo(0.3);
+  });
+
+  it('draws a portal scene through its quad, clipped and in the quad slot', () => {
+    const list = new GpuGuiDrawList();
+    const fillOnly = (name: string) => chromeState({ fillMap: v({ name }), enableFrame: v(0) });
+    const inner: GuiSceneNode = { children: [control(50, fillOnly('row'))] };
+    const quad: GuiSceneNode = { renderOrder: 3, matrixWorld: translate(20, 0), userData: { guiPortal: { root: inner, left: -5, right: 5, top: 4, bottom: -4 } } };
+    const projection = [0.01, 0, 0, 0, 0, 0.02, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    list.build({ children: [control(1, fillOnly('under')), quad, control(9, fillOnly('over'))] }, projection);
+    expect(list.batches.map((b) => b.border)).toEqual(['under', 'row', 'over']);
+    const row = list.batches[1];
+    expect(row.clip![0]).toBeCloseTo(0.15);
+    expect(row.clip![2]).toBeCloseTo(0.25);
+    expect(row.clip![1]).toBeCloseTo(-0.08);
+    expect(row.clip![3]).toBeCloseTo(0.08);
+    // the row's TL (-10, 5) lands through the quad's transform
+    expect(list.vertices[row.first * GUI_VERTEX_FLOATS]).toBeCloseTo(0.1);
+    expect(list.batches[0].clip).toBeNull();
+  });
+});
+
+describe('scissorRect', () => {
+  it('maps NDC to pixels with y down and drops empty rectangles', () => {
+    expect(scissorRect(null, 800, 600)).toEqual([0, 0, 800, 600]);
+    expect(scissorRect([-0.5, 0, 0.5, 1], 800, 600)).toEqual([200, 0, 400, 300]);
+    expect(scissorRect([2, 0, 3, 1], 800, 600)).toBeNull();
   });
 });

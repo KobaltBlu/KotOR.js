@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
 import type { GUIListBox, GUILabel } from "@engine/gui";
 import * as THREE from "three";
@@ -21,6 +22,10 @@ const LETTERBOX_HEIGHT = 100;
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+
+/** The letterbox bars as plain draw data. */
+const LETTERBOX_SOLID: GuiSolidQuad = { color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+
 export class InGameDialog extends GameMenu {
 
   LBL_MESSAGE: GUILabel;
@@ -62,6 +67,9 @@ export class InGameDialog extends GameMenu {
       const material = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.FrontSide });
       this.topBar = new THREE.Mesh( geometry, material );
       this.bottomBar = new THREE.Mesh( geometry, material );
+
+      // Renderer-neutral: a solid black unit quad (scaled to the bar).
+      this.topBar.userData.guiSolid = this.bottomBar.userData.guiSolid = LETTERBOX_SOLID;
 
       this.resetLetterBox();
 

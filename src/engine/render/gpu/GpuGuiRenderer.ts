@@ -7,6 +7,16 @@ import guiSource from "@engine/render/gpu/shaders/odysseyGui.wgsl";
  * and their text drawn over the finished frame from the GUI draw list, in
  * texture runs with alpha blending.
  */
+/** Pixel scissor (x, y, w, h) for an NDC clip rectangle; full target for none, null when empty. */
+export function scissorRect(clip: readonly number[] | null, width: number, height: number): [number, number, number, number] | null {
+  if (!clip) return [0, 0, width, height];
+  const x0 = Math.max(0, Math.floor((clip[0] + 1) * 0.5 * width));
+  const x1 = Math.min(width, Math.ceil((clip[2] + 1) * 0.5 * width));
+  const y0 = Math.max(0, Math.floor((1 - clip[3]) * 0.5 * height));
+  const y1 = Math.min(height, Math.ceil((1 - clip[1]) * 0.5 * height));
+  return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
+}
+
 export class GpuGuiRenderer implements PostEffect {
   readonly stage = 'final' as const;
   enabled = true;
@@ -49,13 +59,13 @@ export class GpuGuiRenderer implements PostEffect {
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
     const list = this.list;
     if (!list.vertexCount) return;
-    const draws: { group: GPUBindGroup; first: number; count: number }[] = [];
+    const draws: { group: GPUBindGroup; first: number; count: number; clip: readonly number[] | null }[] = [];
     for (const batch of list.batches) {
       const border = batch.border ? this.textureFor(batch.border) : null;
       const highlight = batch.highlight ? this.textureFor(batch.highlight) : null;
       // A map still loading: skip rather than draw it white.
       if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
-      draws.push({ group: this.group(border, highlight), first: batch.first, count: batch.count });
+      draws.push({ group: this.group(border, highlight), first: batch.first, count: batch.count, clip: batch.clip });
     }
     if (!draws.length) return;
     const bytes = list.vertexCount * GUI_VERTEX_FLOATS * 4;
@@ -67,7 +77,15 @@ export class GpuGuiRenderer implements PostEffect {
     });
     pass.setPipeline(this.pipeline(target.format));
     pass.setVertexBuffer(0, this.buffer!);
+    const width = target.color.width, height = target.color.height;
+    let clip: readonly number[] | null = null;
     for (const draw of draws) {
+      if (draw.clip !== clip) {
+        clip = draw.clip;
+        const rect = scissorRect(clip, width, height);
+        if (!rect) { clip = null; pass.setScissorRect(0, 0, width, height); continue; }
+        pass.setScissorRect(rect[0], rect[1], rect[2], rect[3]);
+      }
       pass.setBindGroup(0, draw.group);
       pass.draw(draw.count, 1, draw.first);
     }

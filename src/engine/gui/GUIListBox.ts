@@ -230,6 +230,14 @@ export class GUIListBox extends GUIControl {
     this.targetMesh.renderOrder = this.getRenderOrder(5);
     this.layoutRttQuad();
     this.widget.add(this.targetMesh);
+    // Renderer-neutral: the item scene drawn through the RTT quad, clipped to it.
+    this.targetMesh.userData.guiPortal = {
+      root: this.scene,
+      left: rttFrustum.left,
+      right: rttFrustum.right,
+      top: rttFrustum.top,
+      bottom: rttFrustum.bottom,
+    };
 
     this.scene.add(this.itemGroup);
     this.syncScrollBarExtent();
@@ -1669,6 +1677,13 @@ export class GUIListBox extends GUIControl {
     this.camera.top = frustum.top;
     this.camera.bottom = frustum.bottom;
     this.camera.updateProjectionMatrix();
+    const portal = this.targetMesh?.userData.guiPortal;
+    if (portal) {
+      portal.left = frustum.left;
+      portal.right = frustum.right;
+      portal.top = frustum.top;
+      portal.bottom = frustum.bottom;
+    }
   }
 
 }

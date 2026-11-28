@@ -1,5 +1,5 @@
 import { GUI_CHROME_REGION_CORNER, GUI_CHROME_REGION_EDGE, chromeWorldQuadCorners, type ChromeWorldQuad } from "@engine/gui/chromeGeometry";
-import type { GuiChromeState, GuiRgb, GuiTextLayout, GuiTextState, GuiTextureRef, GuiValue } from "@engine/gui/GuiDrawState";
+import type { GuiChromeState, GuiRgb, GuiSolidQuad, GuiTextLayout, GuiTextState, GuiTextureRef, GuiValue } from "@engine/gui/GuiDrawState";
 
 /** A node of the game's GUI scene tree (menus, controls, their chrome and text meshes). */
 export interface GuiSceneNode {
@@ -8,8 +8,8 @@ export interface GuiSceneNode {
   matrixWorld?: { elements: ArrayLike<number> };
   material?: { visible?: boolean };
   children?: GuiSceneNode[];
-  /** Chrome and text meshes carry their draw records. */
-  userData?: { guiChrome?: GuiChromeSource; guiText?: GuiTextSource };
+  /** Chrome, text and portal meshes carry their draw records. */
+  userData?: { guiChrome?: GuiChromeSource; guiText?: GuiTextSource; guiPortal?: GuiPortalSource; guiSolid?: GuiSolidQuad };
 }
 
 /** A chrome mesh's pieces and state. */
@@ -27,17 +27,32 @@ export interface GuiTextSource {
 }
 
 /**
+ * A separately built GUI scene shown through a quad (list box contents):
+ * its nodes are drawn through the quad's transform, clipped to the quad's
+ * local rectangle, at the quad's place in the draw order.
+ */
+export interface GuiPortalSource {
+  root: GuiSceneNode;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/**
  * Vertex layout: clip xy, uv, border tint rgba, highlight tint rgba,
  * mode (0 border, 1 highlight where it has alpha, 2 highlight over border), opacity.
  */
 export const GUI_VERTEX_FLOATS = 14;
 
-/** A run of triangles sharing one texture pair. */
+/** A run of triangles sharing one texture pair and clip. */
 export interface GuiBatch {
   border: string | null;
   highlight: string | null;
   first: number;
   count: number;
+  /** Scissor rectangle in NDC (x0, y0, x1, y1), or null for the full target. */
+  clip: readonly number[] | null;
 }
 
 interface Item {
@@ -46,8 +61,11 @@ interface Item {
   seq: number;
   border: string | null;
   highlight: string | null;
+  clip: readonly number[] | null;
   /** Vertex floats (triangle list). */
   vertices: number[];
+  /** A portal's own items, sorted, drawn in its place. */
+  children: Item[] | null;
 }
 
 /**
@@ -62,51 +80,115 @@ export class GpuGuiDrawList {
   private readonly items: Item[] = [];
   private readonly pool: Item[] = [];
   private readonly mvp = new Float64Array(16);
+  private out: Item[] = this.items;
+  private clip: readonly number[] | null = null;
+  private seq = 0;
 
   /**
    * @param root the GUI scene
    * @param viewProjection the GUI camera's projection × view (column-major)
    */
   build(root: GuiSceneNode | undefined, viewProjection: ArrayLike<number>): void {
-    for (const item of this.items) this.pool.push(item);
+    this.release(this.items);
     this.items.length = 0;
     this.batches.length = 0;
     this.vertexCount = 0;
+    this.out = this.items;
+    this.clip = null;
+    this.seq = 0;
     if (!root || root.visible === false) return;
-    let seq = 0;
-    const visit = (node: GuiSceneNode): void => {
-      if (node.visible === false) return;
-      const data = node.userData;
-      if (data?.guiChrome) this.emitChrome(node, data.guiChrome, viewProjection, seq++);
-      else if (data?.guiText) this.emitText(node, data.guiText, viewProjection, seq++);
-      for (const child of node.children ?? []) visit(child);
-    };
-    visit(root);
-    const items = this.items;
-    items.sort((a, b) => a.order - b.order || a.z - b.z || a.seq - b.seq);
+    this.collect(root, viewProjection);
     let floats = 0;
-    for (const item of items) floats += item.vertices.length;
+    const count = (items: Item[]): void => {
+      for (const item of items) {
+        floats += item.vertices.length;
+        if (item.children) count(item.children);
+      }
+    };
+    count(this.items);
     if (this.vertices.length < floats) this.vertices = new Float32Array(Math.max(floats, this.vertices.length * 2, 1024));
     let offset = 0;
     let batch: GuiBatch | null = null;
-    for (const item of items) {
-      this.vertices.set(item.vertices, offset);
-      const first = offset / GUI_VERTEX_FLOATS;
-      const count = item.vertices.length / GUI_VERTEX_FLOATS;
-      offset += item.vertices.length;
-      if (batch && batch.border === item.border && batch.highlight === item.highlight) {
-        batch.count += count;
-      } else {
-        batch = { border: item.border, highlight: item.highlight, first, count };
-        this.batches.push(batch);
+    const flatten = (items: Item[]): void => {
+      for (const item of items) {
+        if (item.children) {
+          flatten(item.children);
+          continue;
+        }
+        this.vertices.set(item.vertices, offset);
+        const first = offset / GUI_VERTEX_FLOATS;
+        const n = item.vertices.length / GUI_VERTEX_FLOATS;
+        offset += item.vertices.length;
+        if (batch && batch.border === item.border && batch.highlight === item.highlight && batch.clip === item.clip) {
+          batch.count += n;
+        } else {
+          batch = { border: item.border, highlight: item.highlight, first, count: n, clip: item.clip };
+          this.batches.push(batch);
+        }
       }
-    }
+    };
+    flatten(this.items);
     this.vertexCount = offset / GUI_VERTEX_FLOATS;
   }
 
+  /** Gather a visible subtree's items into the current output, sorted. */
+  private collect(root: GuiSceneNode, viewProjection: ArrayLike<number>): void {
+    const visit = (node: GuiSceneNode): void => {
+      if (node.visible === false) return;
+      const data = node.userData;
+      if (data?.guiChrome) this.emitChrome(node, data.guiChrome, viewProjection, this.seq++);
+      else if (data?.guiText) this.emitText(node, data.guiText, viewProjection, this.seq++);
+      else if (data?.guiPortal) this.emitPortal(node, data.guiPortal, viewProjection, this.seq++);
+      else if (data?.guiSolid) this.emitSolid(node, data.guiSolid, viewProjection, this.seq++);
+      for (const child of node.children ?? []) visit(child);
+    };
+    visit(root);
+    this.out.sort((a, b) => a.order - b.order || a.z - b.z || a.seq - b.seq);
+  }
+
+  private emitPortal(node: GuiSceneNode, portal: GuiPortalSource, viewProjection: ArrayLike<number>, seq: number): void {
+    if (node.material?.visible === false || !portal.root || portal.root.visible === false) return;
+    if (!this.prepare(node, viewProjection)) return;
+    const m = Float64Array.from(this.mvp);
+    // The portal's rectangle on screen, inside any enclosing clip.
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const x of [portal.left, portal.right]) {
+      for (const y of [portal.bottom, portal.top]) {
+        const w = m[3] * x + m[7] * y + m[15] || 1;
+        const cx = (m[0] * x + m[4] * y + m[12]) / w, cy = (m[1] * x + m[5] * y + m[13]) / w;
+        x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); y0 = Math.min(y0, cy); y1 = Math.max(y1, cy);
+      }
+    }
+    const outer = this.clip;
+    if (outer) {
+      x0 = Math.max(x0, outer[0]); y0 = Math.max(y0, outer[1]); x1 = Math.min(x1, outer[2]); y1 = Math.min(y1, outer[3]);
+    }
+    if (x1 <= x0 || y1 <= y0) return;
+    const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, null, null);
+    const children: Item[] = [];
+    const savedOut = this.out, savedClip = this.clip;
+    this.out = children;
+    this.clip = [x0, y0, x1, y1];
+    this.collect(portal.root, m);
+    this.out = savedOut;
+    this.clip = savedClip;
+    item.children = children;
+    this.out.push(item);
+  }
+
+  private release(items: Item[]): void {
+    for (const item of items) {
+      if (item.children) this.release(item.children);
+      item.children = null;
+      this.pool.push(item);
+    }
+  }
+
   private item(order: number, z: number, seq: number, border: string | null, highlight: string | null): Item {
-    const item = this.pool.pop() ?? { order: 0, z: 0, seq: 0, border: null, highlight: null, vertices: [] };
+    const item = this.pool.pop() ?? { order: 0, z: 0, seq: 0, border: null, highlight: null, clip: null, vertices: [], children: null };
     item.order = order; item.z = z; item.seq = seq; item.border = border; item.highlight = highlight;
+    item.clip = this.clip;
+    item.children = null;
     item.vertices.length = 0;
     return item;
   }
@@ -152,8 +234,16 @@ export class GpuGuiDrawList {
         this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], flip ? 1 - uvs[v * 2 + 1] : uvs[v * 2 + 1],
           tint, border ? alpha : 0, highlightTint, highlight ? alpha : 0, mode, opacity);
       }
-      this.items.push(item);
+      this.out.push(item);
     }
+  }
+
+  private emitSolid(node: GuiSceneNode, solid: GuiSolidQuad, viewProjection: ArrayLike<number>, seq: number): void {
+    if (node.material?.visible === false || !this.prepare(node, viewProjection)) return;
+    const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, null, null);
+    const xs = [solid.minX, solid.maxX, solid.minX, solid.maxX], ys = [solid.maxY, solid.maxY, solid.minY, solid.minY];
+    for (const v of QUAD_ORDER) this.vertex(item, xs[v], ys[v], 0, 0, solid.color, solid.opacity, solid.color, 0, 0, 1);
+    this.out.push(item);
   }
 
   private emitText(node: GuiSceneNode, text: GuiTextSource, viewProjection: ArrayLike<number>, seq: number): void {
@@ -168,7 +258,7 @@ export class GpuGuiDrawList {
       const v = indices[i];
       this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], uvs[v * 2 + 1], tint, alpha, tint, 0, 0, 1);
     }
-    this.items.push(item);
+    this.out.push(item);
   }
 
   private vertex(item: Item, x: number, y: number, u: number, v: number, tint: GuiRgb, alpha: number, highlightTint: GuiRgb, highlightAlpha: number, mode: number, opacity: number): void {
