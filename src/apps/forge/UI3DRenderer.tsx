@@ -878,15 +878,15 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   /**
-   * What selecting a walkmesh selects: the selectable model it belongs to
-   * (a room model carries its .wok), else the editor's own view of it.
+   * What selecting a walkmesh selects: the selectable node carrying it as
+   * `wok` (a room model, or an editor's stand-in for the walkmesh).
    */
-  private walkmeshOwner(wok: KotOR.OdysseyWalkMesh): unknown {
+  walkmeshOwner(wok: KotOR.OdysseyWalkMesh): unknown {
     let owner: unknown;
     this.selectable.traverse((node) => {
       if(!owner && (node as { wok?: unknown }).wok === wok) owner = node;
     });
-    return owner ?? KotOR.WalkmeshRenderAdapter.for(wok).mesh;
+    return owner;
   }
 
   onMouseUp(event: MouseEvent) {
