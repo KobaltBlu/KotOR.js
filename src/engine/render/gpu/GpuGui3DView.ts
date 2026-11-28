@@ -1,0 +1,123 @@
+import { Matrix4, Vector3 } from "@math";
+import { GPUCamera, GPUContext, Renderer, Scene, Texture, TextureUsage } from "@gpu";
+import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
+import { GpuParticleSystem, registerParticleShader } from "@engine/render/gpu/GpuParticles";
+import { registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
+import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
+
+/** What the GPU side reads from a GUI 3D view (character, main menu, galaxy map). */
+export interface Gui3DViewSource {
+  width: number;
+  height: number;
+  visible: boolean;
+  scene: MiniGameSceneNode;
+  currentCamera?: {
+    fov?: number;
+    near?: number;
+    far?: number;
+    matrixWorld: { elements: ArrayLike<number> };
+  } | null;
+}
+
+const _matrix = new Matrix4();
+const _position = new Vector3();
+const NO_SKIP: ReadonlySet<unknown> = new Set();
+
+/**
+ * One GUI 3D view drawn natively: its models built from their MDL data,
+ * following the view's scene (placement and clips), lit by their own
+ * lights, rendered into a texture the GUI pass shows on the view's control.
+ */
+export class GpuGui3DView {
+  readonly renderer: Renderer;
+  readonly scene = new Scene();
+  readonly camera = new GPUCamera(22.72, 1, 0.1, 15000, true);
+  private readonly particles: GpuParticleSystem;
+  private readonly models: GpuMiniGameVisuals;
+  private color: Texture | null = null;
+  private readonly staged: StagedLight[] = [];
+  private readonly lit: GpuOdysseyModel[] = [];
+
+  constructor(gpu: GPUContext, textures: GpuTextureCache) {
+    this.renderer = new Renderer(gpu, { autoResize: false });
+    registerOdysseyShaders(this.renderer.shaders);
+    registerParticleShader(this.renderer.shaders);
+    this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
+    this.renderer.computeJobs.add(this.particles);
+    this.models = new GpuMiniGameVisuals(textures, this.particles, this.scene);
+    const env = this.renderer.environment;
+    env.clearColor.setRGB(0, 0, 0);
+    env.fog.enabled = false;
+    env.ambientColor.setRGB(0.5, 0.5, 0.5);
+    env.sun.enabled = false;
+  }
+
+  /** The last rendered frame (null before the first). */
+  get texture(): Texture | null {
+    return this.color;
+  }
+
+  /** Follow the view's scene and draw it at the view's size. */
+  render(source: Gui3DViewSource, delta: number): void {
+    const width = Math.max(1, Math.floor(source.width)), height = Math.max(1, Math.floor(source.height));
+    this.models.sync(source.scene, null, NO_SKIP, delta);
+    if (!this.syncCamera(source, width / height)) return;
+    this.updateLights();
+    if (!this.color || this.color.width !== width || this.color.height !== height) {
+      this.color?.dispose();
+      this.color = new Texture(this.renderer.gpu.device, {
+        label: 'gui-3d-view',
+        size: [width, height],
+        format: 'rgba8unorm',
+        usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING,
+      });
+    }
+    this.renderer.render(this.scene, this.camera, this.color);
+  }
+
+  dispose(): void {
+    this.models.clear();
+    this.particles.disposeAll();
+    this.renderer.dispose();
+    this.color?.dispose();
+    this.color = null;
+  }
+
+  private syncCamera(source: Gui3DViewSource, aspect: number): boolean {
+    const from = source.currentCamera;
+    if (!from?.matrixWorld) return false;
+    const camera = this.camera;
+    const fov = from.fov ?? camera.fov, near = from.near ?? camera.near, far = from.far ?? camera.far;
+    if (camera.fov !== fov || camera.near !== near || camera.far !== far || camera.aspect !== aspect) {
+      camera.fov = fov;
+      camera.near = near;
+      camera.far = far;
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+    }
+    camera.setWorldMatrix(_matrix.fromArray(from.matrixWorld.elements));
+    return true;
+  }
+
+  /** Every model's own lights, each model lit by the nearest. */
+  private updateLights(): void {
+    const buffer = this.renderer.lights;
+    buffer.begin();
+    const staged = this.staged;
+    staged.length = 0;
+    const lit = this.lit;
+    lit.length = 0;
+    this.scene.traverse((node) => {
+      if (node instanceof GpuOdysseyModel && node.visible) {
+        lit.push(node);
+        stageLights(buffer, node.lights, staged);
+      }
+    });
+    for (const model of lit) {
+      const indices = selectObjectLights(staged, _position.setFromMatrixPosition(model.matrixWorld), []);
+      model.setLights(indices.length ? indices : null);
+    }
+  }
+}

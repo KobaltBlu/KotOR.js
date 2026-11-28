@@ -1,4 +1,5 @@
 import { GUI_CHROME_REGION_CORNER, GUI_CHROME_REGION_EDGE, chromeWorldQuadCorners, type ChromeWorldQuad } from "@engine/gui/chromeGeometry";
+import { GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GuiDrawState";
 import type { GuiChromeState, GuiRgb, GuiSolidQuad, GuiTextLayout, GuiTextState, GuiTextureRef, GuiValue } from "@engine/gui/GuiDrawState";
 
 /** A node of the game's GUI scene tree (menus, controls, their chrome and text meshes). */
@@ -228,7 +229,8 @@ export class GpuGuiDrawList {
       const corners = chromeWorldQuadCorners(quad);
       const positions = corners.positions;
       const uvs = quads.length === 1 && chrome.uvs ? chrome.uvs : corners.uvs;
-      const flip = !frame && s.fillFlipY.value > 0.5;
+      // A renderer-drawn texture is top-down: flip it as well.
+      const flip = (!frame && s.fillFlipY.value > 0.5) !== !!border?.startsWith(GUI_RENDER_TARGET_PREFIX);
       // Corners 0 TL, 1 TR, 2 BL, 3 BR: triangles (0,2,1) (2,3,1) as the chrome mesh.
       for (const v of QUAD_ORDER) {
         this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], flip ? 1 - uvs[v * 2 + 1] : uvs[v * 2 + 1],

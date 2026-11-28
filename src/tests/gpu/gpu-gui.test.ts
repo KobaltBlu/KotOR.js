@@ -115,6 +115,17 @@ describe('GpuGuiDrawList', () => {
   });
 });
 
+describe('GpuGuiDrawList render targets', () => {
+  it('flips v for renderer-drawn textures', () => {
+    const list = new GpuGuiDrawList();
+    const quad = { minX: 0, maxX: 4, minY: 0, maxY: 8, rotateZ: 0, region: 2 };
+    const state = chromeState({ fillMap: v({ name: '__gui_rt_3dview_0' }), enableFrame: v(0) });
+    list.build({ children: [control(1, state, 0, undefined, [quad])] }, identity);
+    // vertex 0 is corner 0 (TL), uv v = 1 → 0
+    expect(list.vertices[3]).toBe(0);
+  });
+});
+
 describe('scissorRect', () => {
   it('maps NDC to pixels with y down and drops empty rectangles', () => {
     expect(scissorRect(null, 800, 600)).toEqual([0, 0, 800, 600]);

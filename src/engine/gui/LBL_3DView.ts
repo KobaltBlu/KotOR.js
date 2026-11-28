@@ -5,6 +5,7 @@ import type { LightManager } from "@engine/managers";
 import { OdysseyModel3D, OdysseyEmitter3D, OdysseyLightingBinder } from "@engine/render/three/odyssey";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import { asExtentInt } from "@engine/gui/GUICoord";
+import { GUI_RENDER_TARGET_PREFIX, GUI_RENDER_TARGETS } from "@engine/gui/GuiDrawState";
 import { runOdysseyDepthPrepass } from "@engine/render/odysseyDepthPrepass";
 
 /**
@@ -23,6 +24,9 @@ export const GUI_3D_VIEW_FOV = 22.72;
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class LBL_3DView {
+  private static nextId = 0;
+  readonly textureName: string = `${GUI_RENDER_TARGET_PREFIX}3dview_${LBL_3DView.nextId++}`;
+
   width: number;
   height: number;
   visible: boolean;
@@ -86,6 +90,9 @@ export class LBL_3DView {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera( GUI_3D_VIEW_FOV, this.width/this.height, 0.1, 15000 );
     this.texture = new THREE.WebGLRenderTarget( this.width, this.height, { minFilter: THREE.LinearFilter, magFilter: THREE.NearestFilter});
+    this.texture.texture.name = this.textureName;
+    // Renderers that draw the view natively find it by its texture name.
+    GUI_RENDER_TARGETS.set(this.textureName, this);
     this.tDepth = null;
     this.ensureDepthTarget();
     this.clearColor = new Color(0x000000);

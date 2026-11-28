@@ -27,6 +27,8 @@ import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
 import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
 import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
+import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
+import { GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GuiDrawState";
 import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
@@ -164,6 +166,9 @@ export class GpuAreaView {
   private readonly aspectMask: GpuAspectMask;
   /** The game GUI, drawn last over the frame. */
   private readonly gui: GpuGuiRenderer;
+  /** GUI 3D views drawn natively, by texture name, with the frame each was last shown. */
+  private readonly gui3DViews = new Map<string, { view: GpuGui3DView; seen: number }>();
+  private guiFrame = 0;
   private readonly guiProjection = new Matrix4();
   private readonly guiView = new Matrix4();
   /** Lens flares of the lights around the party leader (after the video effects). */
@@ -212,7 +217,7 @@ export class GpuAreaView {
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
     this.gui = new GpuGuiRenderer(gpu.device);
-    this.gui.textureFor = (name) => this.screenTexture(name);
+    this.gui.textureFor = (name) => name.startsWith(GUI_RENDER_TARGET_PREFIX) ? this.gui3DViews.get(name)?.view.texture ?? null : this.screenTexture(name);
     this.renderer.postEffects.push(this.gui);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
@@ -229,6 +234,31 @@ export class GpuAreaView {
     const viewProjection = this.guiProjection.fromArray(camera.projectionMatrix.elements)
       .multiply(this.guiView.fromArray(camera.matrixWorldInverse.elements));
     this.gui.update(GameState.scene_gui as unknown as GuiSceneNode, viewProjection.elements);
+    this.renderGui3DViews();
+  }
+
+  /** Draw the 3D views the GUI shows this frame; drop ones unseen for a while. */
+  private renderGui3DViews(): void {
+    const frame = ++this.guiFrame;
+    for (const batch of this.gui.list.batches) {
+      const name = batch.border;
+      if (!name?.startsWith(GUI_RENDER_TARGET_PREFIX)) continue;
+      let entry = this.gui3DViews.get(name);
+      if (entry?.seen === frame) continue;
+      const source = GUI_RENDER_TARGETS.get(name) as Gui3DViewSource | undefined;
+      if (!source?.visible) continue;
+      if (!entry) {
+        entry = { view: new GpuGui3DView(this.gpu, this.textures), seen: frame };
+        this.gui3DViews.set(name, entry);
+      }
+      entry.seen = frame;
+      entry.view.render(source, this.frameDelta);
+    }
+    for (const [name, entry] of this.gui3DViews) {
+      if (frame - entry.seen < 600) continue;
+      entry.view.dispose();
+      this.gui3DViews.delete(name);
+    }
   }
 
   /** Minigame models while a swoop / turret game runs, and its 4:3 mask. */
@@ -347,6 +377,8 @@ export class GpuAreaView {
     this.lensFlares.dispose();
     this.aspectMask.dispose();
     this.gui.dispose();
+    for (const entry of this.gui3DViews.values()) entry.view.dispose();
+    this.gui3DViews.clear();
     this.textures.dispose();
     this.gpu.dispose();
     this.canvas.remove();
@@ -398,7 +430,9 @@ export class GpuAreaView {
     this.videoEffects.enabled = false;
     this.lensFlares.enabled = false;
     this.aspectMask.enabled = false;
-    this.lastFrameTime = 0;
+    const now = performance.now();
+    this.frameDelta = this.lastFrameTime ? Math.min((now - this.lastFrameTime) / 1000, 0.1) : 0;
+    this.lastFrameTime = now;
     this.syncCamera();
     this.syncGui();
     this.renderer.render(this.scene, this.camera);

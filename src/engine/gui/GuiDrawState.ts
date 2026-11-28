@@ -6,6 +6,15 @@
  * @file GuiDrawState.ts
  */
 
+/**
+ * Name prefix of textures a renderer draws itself (GUI 3D views): stored
+ * top-down, so the GUI flips their v.
+ */
+export const GUI_RENDER_TARGET_PREFIX = '__gui_rt_';
+
+/** The views behind {@link GUI_RENDER_TARGET_PREFIX} textures, by texture name. */
+export const GUI_RENDER_TARGETS = new Map<string, object>();
+
 /** A texture the GUI bound, identified by its resref. */
 export interface GuiTextureRef {
   name?: string;
