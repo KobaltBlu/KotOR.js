@@ -1,3 +1,4 @@
+import { describe, expect, it } from "@jest/globals";
 import { Box3, Matrix4, Sphere, Vector3 } from "@math";
 import { LineBuilder } from "@engine/render/gpu/GpuDebugLines";
 import { DebugDrawChannel, type DebugDrawEntry } from "@engine/debug/DebugDraw";
@@ -35,5 +36,21 @@ describe("LineBuilder", () => {
     b.grid(100, 1000, 0x808080);
     expect(b.count).toBe(6 + 1001 * 4);
     expect(b.positions.length).toBeGreaterThanOrEqual(b.count * 3);
+  });
+
+  it("draws a frustum's twelve edges and a four-line cone from the eye", () => {
+    const b = new LineBuilder();
+    b.frustum(new Matrix4(), { x: 0, y: 0, z: 5 }, 0xffaa00, 0xff0000);
+    expect(b.count).toBe(32);
+    // The identity clip space spans the unit cube.
+    expect(Array.from(b.positions.slice(0, 3))).toEqual([-1, -1, -1]);
+    expect(Array.from(b.positions.slice(24 * 3, 24 * 3 + 3))).toEqual([0, 0, 5]);
+  });
+
+  it("draws three axes with a ring at each end", () => {
+    const b = new LineBuilder();
+    b.axes(new Vector3(), 1, new Vector3(1, 0, 0), new Vector3(0, 0, 1));
+    expect(b.count).toBe(3 * (1 + 16 + 16) * 2);
+    expect(Array.from(b.positions.slice(3, 6))).toEqual([1, 0, 0]);
   });
 });

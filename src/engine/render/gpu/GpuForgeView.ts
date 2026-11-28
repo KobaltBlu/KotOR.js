@@ -1,8 +1,15 @@
 import { GPUContext } from "@gpu";
+import { MathUtils, Vector3 } from "@math";
 import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { GpuDebugLines, type LineBuilder } from "@engine/render/gpu/GpuDebugLines";
+
+const GIZMO_DISTANCE = 1;
+/** Gizmo centre's inset from the corner, and its axis length, in pixels. */
+const GIZMO_MARGIN = 64;
+const GIZMO_PIXELS = 40;
+const _right = new Vector3(), _up = new Vector3(), _forward = new Vector3(), _center = new Vector3();
 
 /** What the GPU side reads from a Forge 3D viewport. */
 export interface ForgeViewportSource {
@@ -28,6 +35,8 @@ export class GpuForgeView {
   private readonly view: GpuGui3DView;
   private readonly textures: GpuTextureCache;
   private readonly lines: GpuDebugLines;
+  /** The corner orientation gizmo, over the scene. */
+  private readonly gizmo: GpuDebugLines;
   private frameHandle = 0;
   private lastTime = 0;
   private disposed = false;
@@ -36,6 +45,9 @@ export class GpuForgeView {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.view = new GpuGui3DView(gpu, this.textures);
     this.lines = new GpuDebugLines(this.view.scene);
+    this.gizmo = new GpuDebugLines(this.view.scene, { overlay: true });
+    const renderer = this.view.renderer;
+    if (!renderer.postEffects.includes(renderer.overlay)) renderer.postEffects.push(renderer.overlay);
   }
 
   /** Lay a GPU canvas over the viewport and start drawing it. */
@@ -60,6 +72,7 @@ export class GpuForgeView {
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
     this.lines.dispose();
+    this.gizmo.dispose();
     this.view.dispose();
     this.textures.dispose();
     this.gpu.dispose();
@@ -95,7 +108,35 @@ export class GpuForgeView {
     env.sun.color.setRGB(sun.r, sun.g, sun.b);
     source.drawLines?.(this.lines.begin());
     this.lines.end();
+    this.drawGizmo(source);
     this.view.present({ width: this.canvas.width, height: this.canvas.height, visible: true, scene: source.scene, currentCamera: source.currentCamera }, delta);
+  }
+
+  /**
+   * World axes in the bottom-right corner, turning with the camera: placed a
+   * fixed distance down the ray through that corner and sized to stay
+   * GIZMO_PIXELS across.
+   */
+  private drawGizmo(source: ForgeViewportSource): void {
+    const lines = this.gizmo.begin();
+    const camera = source.currentCamera;
+    const width = this.canvas.width, height = this.canvas.height;
+    if (camera?.matrixWorld && width > 0 && height > 0) {
+      const e = camera.matrixWorld.elements;
+      const fov = camera.fov ?? 50;
+      const right = _right.set(e[0], e[1], e[2]).normalize();
+      const up = _up.set(e[4], e[5], e[6]).normalize();
+      const forward = _forward.set(-e[8], -e[9], -e[10]).normalize();
+      const halfHeight = Math.tan(MathUtils.DEG2RAD * fov * 0.5) * GIZMO_DISTANCE;
+      const halfWidth = halfHeight * (width / height);
+      const cx = 1 - (2 * GIZMO_MARGIN) / width, cy = -1 + (2 * GIZMO_MARGIN) / height;
+      _center.set(e[12], e[13], e[14])
+        .addScaledVector(forward, GIZMO_DISTANCE)
+        .addScaledVector(right, cx * halfWidth)
+        .addScaledVector(up, cy * halfHeight);
+      lines.axes(_center, ((2 * GIZMO_PIXELS) / height) * halfHeight, right, up);
+    }
+    this.gizmo.end();
   }
 
   /** Match the viewport canvas's box and pixel size. */

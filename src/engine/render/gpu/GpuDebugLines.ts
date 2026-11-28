@@ -1,5 +1,11 @@
 import { Geometry, Material, Mesh, type Node } from "@gpu";
-import type { Box3, Matrix4, Sphere, Vector3 } from "@math";
+import type { Box3, Sphere, Vector3 } from "@math";
+
+/** Any column-major 4×4 matrix (ours or an editor camera's). */
+export interface MatrixLike {
+  elements: ArrayLike<number>;
+}
+type Matrix4 = MatrixLike;
 import { DebugDrawChannel, type DebugDrawEntry } from "@engine/debug/DebugDraw";
 
 /** Line segments in local space: xyz pairs, per-vertex rgb (same length) or one colour. */
@@ -101,6 +107,57 @@ export class LineBuilder {
     }
   }
 
+  /**
+   * A camera's view volume: near and far rectangles, their joining edges and
+   * a cone from the eye to the near corners. `clipToWorld` maps clip space to
+   * world (world × inverse projection); `nearZ`/`farZ` are its clip depths
+   * (-1/1 for GL-style projections).
+   */
+  frustum(clipToWorld: MatrixLike, eye: { x: number; y: number; z: number }, color: number, coneColor = color, nearZ = -1, farZ = 1): void {
+    const m = clipToWorld;
+    const corners: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (const z of [nearZ, farZ]) {
+      for (let i = 0; i < 4; i++) {
+        const a = corners[i], b = corners[(i + 1) % 4];
+        this.segment(a[0], a[1], z, b[0], b[1], z, color, m);
+      }
+    }
+    for (const [x, y] of corners) this.segment(x, y, nearZ, x, y, farZ, color, m);
+    const [r, g, b] = rgb(coneColor);
+    for (const [x, y] of corners) {
+      this.vertex(eye.x, eye.y, eye.z, r, g, b);
+      this.vertex(x, y, nearZ, r, g, b, m);
+    }
+  }
+
+  /**
+   * An orientation gizmo: world X, Y and Z axes from `center`, `size` long,
+   * each ending in a ring facing the viewer (`right`/`up` are the view's axes).
+   */
+  axes(center: Vector3, size: number, right: Vector3, up: Vector3): void {
+    const dirs: [number, number, number, number][] = [[1, 0, 0, AXIS_COLORS[0]], [0, 1, 0, AXIS_COLORS[1]], [0, 0, 1, AXIS_COLORS[2]]];
+    const ring = size * 0.18;
+    for (const [dx, dy, dz, color] of dirs) {
+      const ex = center.x + dx * size, ey = center.y + dy * size, ez = center.z + dz * size;
+      this.segment(center.x, center.y, center.z, ex, ey, ez, color);
+      this.ring(ex, ey, ez, ring, right, up, color);
+      this.ring(center.x - dx * size, center.y - dy * size, center.z - dz * size, ring * 0.8, right, up, dim(color));
+    }
+  }
+
+  private ring(cx: number, cy: number, cz: number, radius: number, right: Vector3, up: Vector3, color: number): void {
+    const n = 16;
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+      const c0 = Math.cos(a0) * radius, s0 = Math.sin(a0) * radius, c1 = Math.cos(a1) * radius, s1 = Math.sin(a1) * radius;
+      this.segment(
+        cx + right.x * c0 + up.x * s0, cy + right.y * c0 + up.y * s0, cz + right.z * c0 + up.z * s0,
+        cx + right.x * c1 + up.x * s1, cy + right.y * c1 + up.y * s1, cz + right.z * c1 + up.z * s1,
+        color,
+      );
+    }
+  }
+
   /** A closed outline through `points`. */
   loop(points: readonly Vector3[], color: number, m?: Matrix4 | null): void {
     for (let i = 0; i < points.length; i++) {
@@ -135,6 +192,14 @@ function circlePoint(axis: number, angle: number, r: number): [number, number, n
   return axis === 0 ? [u, v, 0] : axis === 1 ? [u, 0, v] : [0, u, v];
 }
 
+/** X, Y and Z: red, green, blue. */
+const AXIS_COLORS = [0xff3653, 0x8adb00, 0x2c8fff] as const;
+
+function dim(hex: number): number {
+  const [r, g, b] = rgb(hex);
+  return (Math.round(r * 110) << 16) | (Math.round(g * 110) << 8) | Math.round(b * 110);
+}
+
 function rgb(hex: number): [number, number, number] {
   return [((hex >> 16) & 0xff) / 255, ((hex >> 8) & 0xff) / 255, (hex & 0xff) / 255];
 }
@@ -152,7 +217,8 @@ export class GpuDebugLines {
   private readonly geometry = new Geometry();
   private capacity = 0;
 
-  constructor(parent: Node) {
+  /** `overlay`: drawn over the scene (renderer overlay pass), never hidden by it. */
+  constructor(parent: Node, options: { overlay?: boolean } = {}) {
     const material = new Material();
     material.name = 'debug-lines';
     material.shader = 'basic';
@@ -164,6 +230,7 @@ export class GpuDebugLines {
     this.mesh.name = 'debug-lines';
     this.mesh.topology = 'line-list';
     this.mesh.visible = false;
+    this.mesh.overlay = !!options.overlay;
     parent.add(this.mesh);
   }
 

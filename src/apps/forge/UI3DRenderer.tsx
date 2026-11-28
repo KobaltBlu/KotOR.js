@@ -1345,8 +1345,18 @@ export class UI3DRenderer extends EventListenerModel {
     });
   }
 
+  private readonly clipToWorld = new THREE.Matrix4();
+  private readonly cameraEye = new THREE.Vector3();
+
   private drawGpuLines(lines: KotOR.LineBuilder): void {
     for(const draw of this.gpuLines.values()) draw(lines);
+    for(const camera of this.cameras){
+      const helper = camera.userData.heler as THREE.Object3D | undefined;
+      if(!helper?.visible || camera === this.currentCamera) continue;
+      camera.updateMatrixWorld();
+      this.clipToWorld.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+      lines.frustum(this.clipToWorld, camera.getWorldPosition(this.cameraEye), 0xffaa00, 0xff0000);
+    }
     if(this.selectionBox.visible && !this.selectionBounds.isEmpty()) lines.box(this.selectionBounds, 0xffffff);
   }
 
