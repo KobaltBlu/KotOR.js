@@ -57,7 +57,7 @@ export function spawnWorldImpactVfx(
   MDLLoader.loader.load(String(resRef)).then((mdl: OdysseyModel) => {
     OdysseyModel3D.FromMDL(mdl, { context }).then((model: OdysseyModel3D) => {
       model.position.copy(position);
-      GameState.scene.add(model);
+      (GameState.group?.effects ?? GameState.scene).add(model);
       TextureLoader.LoadQueue();
       try{
         model.playAnimation('impact');

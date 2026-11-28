@@ -1,3 +1,4 @@
+import { describe, expect, it } from '@jest/globals';
 import { animatedRoomNodes, isRoomLoopClip, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 
@@ -23,12 +24,12 @@ describe('GpuRoomAnimation', () => {
     const clip = {
       name: 'animloop01',
       rootNode: { name: 'room', controllers: keys(1), children: [
-        { name: 'Fan', controllers: keys(12), children: [] },
+        { name: 'Fan', controllers: keys(12), children: [] as any[] },
         { name: 'still', controllers: keys(1), children: [] },
       ] },
-      nodes: [],
+      nodes: [] as any[],
     };
-    const other = { name: 'default', rootNode: { name: 'floor', controllers: keys(5), children: [] }, nodes: [] };
+    const other = { name: 'default', rootNode: { name: 'floor', controllers: keys(5), children: [] as any[] }, nodes: [] as any[] };
     const animated = animatedRoomNodes({ rootNode: root, animations: [clip, other] } as any);
     expect([...animated].sort()).toEqual(['blade', 'fan', 'flag']);
   });

@@ -1,4 +1,5 @@
-import { collectEffectVisuals, effectAttachNode, type EffectVisual } from "@engine/render/gpu/GpuEffectVisuals";
+import { describe, expect, it } from '@jest/globals';
+import { collectEffectVisuals, collectWorldEffectVisuals, effectAttachNode, type EffectVisual, type WorldEffectVisual } from "@engine/render/gpu/GpuEffectVisuals";
 
 describe('GpuEffectVisuals', () => {
   const mdl = {} as any;
@@ -27,5 +28,16 @@ describe('GpuEffectVisuals', () => {
     const source = { sourceModel: mdl, parent: casterModel };
     expect(effectAttachNode(source, casterModel)).toBe('');
     expect(effectAttachNode({ sourceModel: mdl, parent: null }, casterModel)).toBe('');
+  });
+
+  it('collects world models and models under placeholders', () => {
+    const bolt = { sourceModel: mdl };
+    const impact = { sourceModel: mdl };
+    const holder = { children: [impact, { name: 'empty' }] };
+    const out: WorldEffectVisual[] = [];
+    collectWorldEffectVisuals({ children: [bolt, holder as any, { children: [] }] }, out);
+    expect(out).toEqual([{ source: bolt, holder: null }, { source: impact, holder }]);
+    collectWorldEffectVisuals(undefined, out);
+    expect(out.length).toBe(2);
   });
 });

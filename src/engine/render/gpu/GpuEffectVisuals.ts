@@ -1,13 +1,22 @@
+import { Matrix4, Quaternion, Vector3 } from "@math";
+import type { Node } from "@gpu";
 import type { GameObject } from "@engine/module/GameObject";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 
+interface Vec3Like { x: number; y: number; z: number }
+interface QuatLike extends Vec3Like { w: number }
+
 /** An effect's model as the game holds it: its MDL, the node it hangs on and the clip it plays. */
 export interface EffectModelSource {
   sourceModel?: OdysseyModel;
   parent?: { name?: string } | null;
+  position?: Vec3Like;
+  quaternion?: QuatLike;
+  scale?: Vec3Like;
+  visible?: boolean;
   animationManager?: { currentAnimation?: { name?: string }; currentAnimationState?: { loop?: boolean } };
 }
 
@@ -56,9 +65,50 @@ export function effectAttachNode(source: EffectModelSource, hostModel: unknown):
   return (parent.name ?? '').toLowerCase();
 }
 
+/** A free-standing effect model in the world (projectile, muzzle flash, location impact). */
+export interface WorldEffectVisual {
+  source: EffectModelSource;
+  /** Placeholder the model hangs under (a location's impacts), composed before the model's own transform. */
+  holder: EffectModelSource | null;
+}
+
+/** The game's effects group with its children (each a model, or a placeholder holding models). */
+export interface EffectGroupLike {
+  children: (EffectModelSource & { children?: EffectModelSource[] })[];
+}
+
+/** World effect models in the game's effects group: its models, and models one level under placeholders. */
+export function collectWorldEffectVisuals(group: EffectGroupLike | undefined, out: WorldEffectVisual[]): void {
+  for (const child of group?.children ?? []) {
+    if (child.sourceModel) {
+      out.push({ source: child, holder: null });
+      continue;
+    }
+    for (const inner of child.children ?? []) {
+      if (inner.sourceModel) out.push({ source: inner, holder: child });
+    }
+  }
+}
+
+const _pos = new Vector3();
+const _quat = new Quaternion();
+const _scale = new Vector3();
+const _holder = new Matrix4();
+
+/** Local matrix from a game object's position / quaternion / scale. */
+function composeLocal(source: EffectModelSource, out: Matrix4): Matrix4 {
+  const p = source.position, q = source.quaternion, s = source.scale;
+  _pos.set(p?.x ?? 0, p?.y ?? 0, p?.z ?? 0);
+  _quat.set(q?.x ?? 0, q?.y ?? 0, q?.z ?? 0, q?.w ?? 1);
+  _scale.set(s?.x ?? 1, s?.y ?? 1, s?.z ?? 1);
+  return out.compose(_pos, _quat, _scale);
+}
+
 interface Entry {
   model: GpuOdysseyModel | null;
   host: GpuOdysseyModel | null;
+  /** In the scene on its own (world effects), updated here. */
+  world: boolean;
   seen: boolean;
 }
 
@@ -71,12 +121,17 @@ interface Entry {
 export class GpuEffectVisuals {
   private readonly entries = new Map<EffectModelSource, Entry>();
   private readonly visuals: EffectVisual[] = [];
+  private readonly worldVisuals: WorldEffectVisual[] = [];
 
-  constructor(private readonly textures: GpuTextureCache, private readonly particles: GpuParticleSystem) {}
+  constructor(private readonly textures: GpuTextureCache, private readonly particles: GpuParticleSystem, private readonly scene: Node) {}
 
-  /** Follow this frame's effects; call after the host models have updated. */
-  sync(objects: ReadonlyMap<GameObject, GpuOdysseyModel>): void {
+  /**
+   * Follow this frame's effects (call after the host models have updated):
+   * effect models on objects, and free-standing ones in the game's effects group.
+   */
+  sync(objects: ReadonlyMap<GameObject, GpuOdysseyModel>, world: EffectGroupLike | undefined, delta: number): void {
     for (const entry of this.entries.values()) entry.seen = false;
+    this.syncWorld(world, delta);
     const visuals = this.visuals;
     visuals.length = 0;
     for (const object of objects.keys()) collectEffectVisuals(object, visuals);
@@ -85,7 +140,7 @@ export class GpuEffectVisuals {
       if (!host) continue;
       let entry = this.entries.get(visual.source);
       if (!entry) {
-        entry = { model: null, host: null, seen: true };
+        entry = { model: null, host: null, world: false, seen: true };
         this.entries.set(visual.source, entry);
         void this.build(visual, entry);
       }
@@ -95,10 +150,7 @@ export class GpuEffectVisuals {
       if (entry.host !== host) this.attach(entry, model, host, effectAttachNode(visual.source, visual.host.model));
       const target = visual.target ? objects.get(visual.target) : undefined;
       model.emitterTarget = target ? (target.nodes.get('impact') ?? target) : null;
-      const clip = visual.source.animationManager?.currentAnimation?.name?.toLowerCase();
-      if (clip && clip !== model.getAnimationName()?.toLowerCase()) {
-        model.playAnimation(clip, !!visual.source.animationManager?.currentAnimationState?.loop);
-      }
+      followClip(visual.source, model);
     }
     for (const [source, entry] of this.entries) {
       if (entry.seen) continue;
@@ -113,7 +165,32 @@ export class GpuEffectVisuals {
     this.entries.clear();
   }
 
-  private async build(visual: EffectVisual, entry: Entry): Promise<void> {
+  private syncWorld(group: EffectGroupLike | undefined, delta: number): void {
+    const visuals = this.worldVisuals;
+    visuals.length = 0;
+    collectWorldEffectVisuals(group, visuals);
+    for (const visual of visuals) {
+      let entry = this.entries.get(visual.source);
+      if (!entry) {
+        entry = { model: null, host: null, world: true, seen: true };
+        this.entries.set(visual.source, entry);
+        void this.build(visual, entry);
+      }
+      entry.seen = true;
+      const model = entry.model;
+      if (!model) continue;
+      if (!model.parent) this.scene.add(model);
+      model.visible = visual.source.visible !== false && visual.holder?.visible !== false;
+      composeLocal(visual.source, model.matrix);
+      if (visual.holder) model.matrix.premultiply(composeLocal(visual.holder, _holder));
+      model.matrixAutoUpdate = false;
+      model.matrixWorldNeedsUpdate = true;
+      followClip(visual.source, model);
+      model.update(delta);
+    }
+  }
+
+  private async build(visual: { source: EffectModelSource }, entry: Entry): Promise<void> {
     const mdl = visual.source.sourceModel!;
     const model = await GpuOdysseyModel.create(mdl, this.textures, { particles: this.particles });
     if (this.entries.get(visual.source) !== entry) {
@@ -137,8 +214,17 @@ export class GpuEffectVisuals {
     const model = entry.model;
     if (!model) return;
     entry.host?.detachFromHook(model);
+    if (entry.world) model.removeFromParent();
     model.disposeEmitters();
     entry.model = null;
     entry.host = null;
+  }
+}
+
+/** Play the clip the game's copy of the model is playing. */
+function followClip(source: EffectModelSource, model: GpuOdysseyModel): void {
+  const clip = source.animationManager?.currentAnimation?.name?.toLowerCase();
+  if (clip && clip !== model.getAnimationName()?.toLowerCase()) {
+    model.playAnimation(clip, !!source.animationManager?.currentAnimationState?.loop);
   }
 }
