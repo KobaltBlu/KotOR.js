@@ -48,7 +48,7 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     super();
     this.gui_resref = 'upgradesel_p';
     this.background = '1600x1200back';
-    this.voidFill = false;
+    this.voidFill = true;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {

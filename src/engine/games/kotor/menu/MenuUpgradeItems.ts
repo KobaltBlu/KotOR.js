@@ -39,7 +39,7 @@ export class MenuUpgradeItems extends GameMenu {
     super();
     this.gui_resref = 'upgradeitems';
     this.background = '1600x1200back';
-    this.voidFill = false;
+    this.voidFill = true;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
