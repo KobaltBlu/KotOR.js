@@ -19,14 +19,9 @@ import { canPathToPoint } from "@engine/pathfinding/can-path-to";
 import { isInUseRange, getUseRange } from "@engine/actions/use-range";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
-import type { ActionMoveToPoint } from "@engine/actions/ActionMoveToPoint";
 
 /** Seconds a move-into-radius check waits before retrying a move that found no path. */
-export const UNREACHABLE_RETRY_S = 1.0;
-/** How long a radius-check chain may get nowhere before jumping to its target. */
-export const RADIUS_STUCK_TIMEOUT_S = 30.0;
-/** A move that left its owner within this of where it started made no progress. */
-const STALLED_MOVE_M = 0.05;
+
 
 /**
  * ActionCheckPath — path-validation ActionTypes.
@@ -380,14 +375,6 @@ export class ActionCheckMoveToPoint extends ActionCheckPath {
 }
 
 export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
-  /** The move this check queued ahead of itself, if any. */
-  precedingMove?: ActionMoveToPoint;
-  /** Where the owner stood when the preceding move was queued. */
-  moveOrigin?: Vector3;
-  /** Time the chain may spend getting nowhere before it jumps to the target. */
-  stuckTimeLeft = RADIUS_STUCK_TIMEOUT_S;
-  private retryWait = -1;
-
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(ActionType.ActionCheckMoveToObjectRadius, actionId, groupId);
 
@@ -424,28 +411,10 @@ export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
       return ActionStatus.COMPLETE;
     }
 
-    if(this.precedingMove){
-      // The last move found no path, or got nowhere (it ended at the closest
-      // walkable point it could reach): retry at a walking pace rather than
-      // replotting the same target on every tick. Time spent stuck counts
-      // across the chain (each requeued move restarts its own timeout), and
-      // once it runs out the owner jumps, as a move's own timeout does.
-      const stalled = !!this.moveOrigin &&
-        Math.hypot(this.owner.position.x - this.moveOrigin.x, this.owner.position.y - this.moveOrigin.y) < STALLED_MOVE_M;
-      if(this.precedingMove.unreachable || stalled){
-        this.stuckTimeLeft -= delta;
-        if(this.stuckTimeLeft <= 0){
-          this.queueJumpTo(target);
-          return ActionStatus.COMPLETE;
-        }
-        if(this.retryWait < 0) this.retryWait = UNREACHABLE_RETRY_S;
-        this.retryWait -= delta;
-        if(this.retryWait > 0) return ActionStatus.IN_PROGRESS;
-      }
-    }
-
-    // Still out of range: requeue check then move (front-queue → move runs first).
-    // use.point is already walkable-gated — do not re-snap with owner personal space.
+    // Still out of range: requeue the check, then an untimed move to the use
+    // point, with a zero-length wait ahead of it (front-queued, so the wait
+    // runs first, then the move, then the check). A move that cannot plan
+    // waits 2–4 s itself, which paces an unreachable target's retries.
     const recheck = new GameState.ActionFactory.ActionCheckMoveToObjectRadius(undefined, this.groupId);
     for(let i = 0; i <= 6; i++){
       const p = this.parameters[i];
@@ -464,26 +433,13 @@ export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
     action.setParameter(5, ActionParameterType.INT, run);
     action.setParameter(6, ActionParameterType.FLOAT, range);
     action.setParameter(7, ActionParameterType.INT, 0);
-    action.setParameter(8, ActionParameterType.FLOAT, 30.0);
-    recheck.precedingMove = action;
-    recheck.moveOrigin = this.owner.position.clone();
-    recheck.stuckTimeLeft = this.stuckTimeLeft;
+    action.setParameter(8, ActionParameterType.FLOAT, 0);
     this.owner.actionQueue.addFront(action);
-    return ActionStatus.COMPLETE;
-  }
 
-  /** Timed out: jump to the target, as a move's own timeout does. */
-  private queueJumpTo(target: GameObject): void {
-    const jump = new GameState.ActionFactory.ActionJumpToPoint(undefined, this.groupId);
-    jump.setParameter(0, ActionParameterType.FLOAT, target.position.x);
-    jump.setParameter(1, ActionParameterType.FLOAT, target.position.y);
-    jump.setParameter(2, ActionParameterType.FLOAT, target.position.z);
-    jump.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? 0);
-    jump.setParameter(4, ActionParameterType.INT, 0);
-    jump.setParameter(5, ActionParameterType.FLOAT, 20.0);
-    jump.setParameter(6, ActionParameterType.FLOAT, 0);
-    jump.setParameter(7, ActionParameterType.FLOAT, 0);
-    this.owner.actionQueue.addFront(jump);
+    const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
+    wait.setParameter(0, ActionParameterType.FLOAT, 0);
+    this.owner.actionQueue.addFront(wait);
+    return ActionStatus.COMPLETE;
   }
 }
 

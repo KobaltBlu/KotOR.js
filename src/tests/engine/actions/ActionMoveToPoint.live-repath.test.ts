@@ -86,6 +86,11 @@ jest.mock("@core/utility/BitWise", () => ({
   },
 }));
 
+const mockTeleport = jest.fn();
+jest.mock("@engine/movement/teleport", () => ({
+  teleportObject: (...args: unknown[]) => mockTeleport(...args),
+}));
+
 jest.mock("@engine/combat/attack-range", () => ({
   getPathPersonalSpace: () => 0.5,
 }));
@@ -1432,20 +1437,18 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(queued.length).toBe(1);
   });
 
-  const snappedShort = (timeout: number) => {
+  const unplannable = (timeout: number) => {
     const queued: { parameters: unknown[] }[] = [];
-    (GameState.ActionFactory as unknown as Record<string, unknown>).ActionJumpToPoint = class {
+    (GameState.ActionFactory as unknown as Record<string, unknown>).ActionWait = class {
       parameters: unknown[] = [];
       setParameter(i: number, _t: number, v: unknown){ this.parameters[i] = v; }
     };
     let ownerPath: unknown = undefined;
-    // The destination is off the walkmesh; the closest walkable point is where
-    // the owner already stands, 2 m short.
     const owner = {
       id: 1,
-      position: new Vector3(1, 0, 0),
+      position: new Vector3(0, 0, 0),
       rotation: { z: 0 },
-      area: { id: 1, getNearestWalkablePoint: () => new Vector3(1, 0, 0), isPointWalkable: () => false },
+      area: { id: 1, getNearestWalkablePoint: (p: Vector3) => p.clone(), isPointWalkable: () => true },
       walkSpeedFactor: 0,
       locomotionScale: 1,
       movementSpeed: 1,
@@ -1462,19 +1465,15 @@ describe("ActionMoveToPoint live-chase repath", () => {
       pathFindApproachPersonalSpace: 0,
       actionQueue: { addFront: (a: { parameters: unknown[] }) => { queued.unshift(a); } },
     } as unknown as Creature;
-    mockPlotPath.mockImplementation(() => ({
-      code: WalkPathCode.Ready,
-      path: {
-        points: [{ vector: new Vector3(1, 0, 0) }],
-        fixWalkEdges: () => {}, setColor: () => {}, realtime: false, timer: 20, pop: () => {},
-      },
-    }));
+    // No path, and no detour around the first hop either.
+    mockPlotPath.mockImplementation(() => ({ code: WalkPathCode.Fail, path: undefined }));
+    mockFindWalkClearDetour.mockImplementation(() => undefined);
 
     const action = new ActionMoveToPoint();
     action.setOwner(owner);
     action.setParameter(0, ActionParameterType.FLOAT, 3);
     action.setParameter(1, ActionParameterType.FLOAT, 0);
-    action.setParameter(2, ActionParameterType.FLOAT, 0);
+    action.setParameter(2, ActionParameterType.FLOAT, 0.4);
     action.setParameter(3, ActionParameterType.DWORD, 1);
     action.setParameter(4, ActionParameterType.DWORD, 0x7f000000);
     action.setParameter(5, ActionParameterType.INT, 0);
@@ -1483,18 +1482,23 @@ describe("ActionMoveToPoint live-chase repath", () => {
     return { action, queued };
   };
 
-  it("a timed move that ends short of an off-walkmesh target waits out its timeout, then jumps", () => {
-    const { action, queued } = snappedShort(0.02);
-    expect(action.update(0.01)).toBe(ActionStatus.IN_PROGRESS);
-    expect(queued.length).toBe(0);
-    expect(action.update(0.015)).toBe(ActionStatus.FAILED);
+  it("a timed move with no path waits 2-4 s and is placed on its goal", () => {
+    const { action, queued } = unplannable(30);
+    mockTeleport.mockClear();
+    expect(action.update(0.01)).toBe(ActionStatus.COMPLETE);
     expect(queued.length).toBe(1);
-    expect(queued[0].parameters.slice(0, 3)).toEqual([3, 0, 0]);
+    const wait = queued[0].parameters[0] as number;
+    expect(wait).toBeGreaterThanOrEqual(2);
+    expect(wait).toBeLessThan(4);
+    expect(mockTeleport).toHaveBeenCalledTimes(1);
+    expect(mockTeleport.mock.calls[0].slice(1, 4)).toEqual([3, 0, 0.4]);
   });
 
-  it("an untimed move that ends short of an off-walkmesh target completes there", () => {
-    const { action, queued } = snappedShort(0);
-    expect(action.update(0.01)).toBe(ActionStatus.COMPLETE);
-    expect(queued.length).toBe(0);
+  it("an untimed move with no path waits 2-4 s and fails", () => {
+    const { action, queued } = unplannable(0);
+    mockTeleport.mockClear();
+    expect(action.update(0.01)).toBe(ActionStatus.FAILED);
+    expect(queued.length).toBe(1);
+    expect(mockTeleport).not.toHaveBeenCalled();
   });
 });

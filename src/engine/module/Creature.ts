@@ -1602,9 +1602,11 @@ export class Creature extends GameObject {
   }
 
   /**
-   * Enqueue MoveToPoint. AddMoveToPointAction: timeout 0 = no
-   * Jump fallback (ActionMoveTo*); timeout > 0 = ForceMove jump-on-expiry.
-   * Arrive range: max(script fRange, GetUseRange) — ExecuteCommandMoveToObject.
+   * Enqueue MoveToPoint to the target's position, then a radius check that
+   * keeps moving until in range. Timeout 0 = no jump fallback
+   * (ActionMoveTo*); timeout > 0 = ForceMove (jump on expiry, placed on the
+   * goal when no path can be planned).
+   * Arrive range: max(script fRange, GetUseRange).
    */
   moveToObject(target: GameObject, bRun = true, distance = 1.0, timeout = 0){
 
@@ -1624,6 +1626,17 @@ export class Creature extends GameObject {
       action.setParameter(7, ActionParameterType.INT, 0);
       action.setParameter(8, ActionParameterType.FLOAT, timeout > 0 ? timeout : 0);
       this.actionQueue.add(action);
+
+      // Behind the move, a check that keeps moving until in range of the
+      // target (the move alone may end short, e.g. after a failed plan).
+      const range = Math.max(use.range, distance);
+      const check = getDefaultRuntimeContext().createAction('ActionCheckMoveToObjectRadius');
+      check.setParameter(0, ActionParameterType.DWORD, target.id);
+      check.setParameter(1, ActionParameterType.INT, bRun ? 1 : 0);
+      check.setParameter(2, ActionParameterType.FLOAT, range);
+      check.setParameter(3, ActionParameterType.FLOAT, range);
+      check.setParameter(4, ActionParameterType.INT, 1);
+      this.actionQueue.add(check);
     }
 
   }

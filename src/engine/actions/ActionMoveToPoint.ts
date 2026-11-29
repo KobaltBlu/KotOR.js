@@ -42,6 +42,7 @@ import type { Creature } from "@engine/module/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isWaypoint } from "@engine/module/guards/isWaypoint";
+import { teleportObject } from "@engine/movement/teleport";
 
 const _safeDest = new Vector3();
 
@@ -54,11 +55,9 @@ const JAM_REPATH_COOLDOWN_S = 0.5;
  * several times per frame. Roughly one retry per 30 Hz frame.
  */
 export const BLOCKED_REPLOT_INTERVAL_S = 1 / 30;
-/**
- * How far past its range a timed move may end from its real target (the
- * walkable snap and capsule nudge move the destination a little).
- */
-const SNAPPED_SHORT_SLACK_M = 1.0;
+/** A failed plan waits this long, plus up to the jitter, before moving on. */
+const PLAN_FAILED_WAIT_S = 2.0;
+const PLAN_FAILED_WAIT_JITTER_S = 2.0;
 
 /**
  * Live-chase dest snap: safe location around target (r=20, require LOS).
@@ -109,6 +108,15 @@ function snapCapsuleSafeDest(
 }
 
 /**
+ * Where a creature's last move resolved its raw goal (walkable + capsule-safe).
+ * A radius check re-sends the same goal every few ticks while short of it;
+ * resolving it again each time re-runs the open-spot ring search for nothing.
+ */
+type ResolvedGoal = { raw: Vector3; dest: Vector3; areaId: number; time: number };
+const resolvedGoals = new WeakMap<Creature, ResolvedGoal>();
+const RESOLVED_GOAL_TTL_S = 1.0;
+
+/**
  * ActionMoveToPoint class.
  *
  * Move-to-point — path + creature walk update trapezoid stepping
@@ -131,8 +139,6 @@ export class ActionMoveToPoint extends Action {
   jamRepathCooldown = 0;
   /** The target ends the move once in its use range (not a waypoint). */
   private useRangeTarget = false;
-  /** Gave up because no path (nor detour) reaches the destination. */
-  unreachable = false;
 
   /** Seconds before a body-blocked creature may replot again (see BLOCKED_REPLOT_INTERVAL_S). */
   blockedReplotCooldown = 0;
@@ -272,13 +278,16 @@ export class ActionMoveToPoint extends Action {
       const area = this.owner.area;
       // Fresh plot only — Incomplete resume must not re-snap endpoints every
       // frame (jitters dest and forces traverseToPoint to restart).
-      if(this.pathFindInfo?.lastCode !== WalkPathCode.Incomplete){
+      if(this.pathFindInfo?.lastCode !== WalkPathCode.Incomplete && !this.reuseResolvedGoal(this.owner, chaseLive)){
         if(area && typeof area.isPointWalkable === 'function' && !area.isPointWalkable(this.target_position)){
+          // A goal off the walkmesh plans to the closest point that can be
+          // reached (the game's grid search returns its closest result).
           this.target_position.copy(area.getNearestWalkablePoint(this.target_position, 0.05));
         }else if(area && typeof area.getNearestWalkablePoint === 'function' && typeof area.isPointWalkable !== 'function'){
           this.target_position.copy(area.getNearestWalkablePoint(this.target_position, 0.05));
         }
         snapCapsuleSafeDest(this.owner, this.target_position);
+        if(!chaseLive) this.rememberResolvedGoal(this.owner);
       }
       this.calculatePath();
     }
@@ -306,10 +315,7 @@ export class ActionMoveToPoint extends Action {
       if(this.tryWalkClearDetour(this.owner) && this.computedPath?.points?.length){
         // Fall through to walk the detour path this frame.
       }else{
-        this.stopMoving(this.owner);
-        this.setComputedPath(undefined);
-        this.unreachable = true;
-        return ActionStatus.FAILED;
+        return this.failPlan(this.owner);
       }
     }
 
@@ -376,21 +382,56 @@ export class ActionMoveToPoint extends Action {
           }
         }
       }
-      // Reached the walkable point the target snapped to but still short of
-      // the target itself: a timed move (ForceMove) stands and lets its
-      // timeout end in the jump, rather than ending for its script to reissue.
-      if(
-        !chaseLive &&
-        this.hasMoveTimeout() &&
-        Utility.Distance2D(this.owner.position, this.real_target_position) > range + SNAPPED_SHORT_SLACK_M
-      ){
-        this.pauseWalkInPlace(this.owner);
-        return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.FAILED : ActionStatus.IN_PROGRESS;
-      }
       this.stopMoving(this.owner);
       this.setComputedPath(undefined);
       return ActionStatus.COMPLETE;
     }
+  }
+
+  /** Use where this creature's last move resolved the same raw goal, if recent. */
+  private reuseResolvedGoal(owner: Creature, chaseLive: boolean): boolean {
+    if(chaseLive) return false;
+    const hit = resolvedGoals.get(owner);
+    if(
+      !hit ||
+      hit.areaId !== owner.area?.id ||
+      !(GameState.time - hit.time <= RESOLVED_GOAL_TTL_S) ||
+      hit.raw.distanceToSquared(this.real_target_position) > 1e-8
+    ) return false;
+    this.target_position.copy(hit.dest);
+    return true;
+  }
+
+  private rememberResolvedGoal(owner: Creature): void {
+    const areaId = owner.area?.id;
+    if(typeof areaId !== 'number') return;
+    let entry = resolvedGoals.get(owner);
+    if(!entry){
+      entry = { raw: new Vector3(), dest: new Vector3(), areaId, time: 0 };
+      resolvedGoals.set(owner, entry);
+    }
+    entry.raw.copy(this.real_target_position);
+    entry.dest.copy(this.target_position);
+    entry.areaId = areaId;
+    entry.time = GameState.time;
+  }
+
+  /**
+   * No path to the goal: wait 2–4 s before anything else runs. A timed move
+   * (ForceMove) is then placed on its goal as given and completes; any other
+   * move fails.
+   */
+  private failPlan(owner: Creature): ActionStatus {
+    this.stopMoving(owner);
+    this.setComputedPath(undefined);
+    const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
+    wait.setParameter(0, ActionParameterType.FLOAT, PLAN_FAILED_WAIT_S + Math.random() * PLAN_FAILED_WAIT_JITTER_S);
+    owner.actionQueue.addFront(wait);
+    if(!this.hasMoveTimeout()) return ActionStatus.FAILED;
+    teleportObject(owner, this.getParameter<number>(0), this.getParameter<number>(1), this.getParameter<number>(2), {
+      caller: 'ActionMoveToPoint.failPlan',
+    });
+    return ActionStatus.COMPLETE;
   }
 
   private hasMoveTimeout(): boolean {
