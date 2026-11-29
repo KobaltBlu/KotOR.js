@@ -3,7 +3,7 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
 import { Box3, Matrix4, Vector3 } from "@math";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
-import { OdysseyObject3D } from "@engine/render/three/odyssey";
+import { Node } from "@gpu/scene/Node";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameState } from "@engine/runtime/GameState";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -53,7 +53,7 @@ export class Trigger extends GameObject {
   trapAnimationState: ModuleDoorAnimState = ModuleDoorAnimState.DEFAULT;
   trapName: string = '';
 
-  reticleNode: OdysseyObject3D = new OdysseyObject3D();
+  reticleNode: Node = new Node();
   trapModelResRef: string;
   trapExplosionSound: string;
   trapTriggered: boolean;

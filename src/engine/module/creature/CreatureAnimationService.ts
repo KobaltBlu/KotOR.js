@@ -41,7 +41,6 @@ import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movement-rate';
 import { finishForcePushSequence, isForcePushRecovering } from '@engine/pathfinding/force-push-loco';
-import { OdysseyModel3D } from '@engine/render/three/odyssey';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameState } from '@engine/runtime/GameState';

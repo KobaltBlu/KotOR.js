@@ -10,7 +10,6 @@ import { BitWise } from '@core/utility/BitWise';
 import { SWBodyBag } from '@engine/rules/SWBodyBag';
 import { Placeable } from '@engine/module/Placeable';
 import type { Encounter } from '@engine/module/Encounter';
-import { OdysseyModel3D } from '@engine/render/three/odyssey';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/Creature';
 import { GameObject } from '@engine/module/GameObject';

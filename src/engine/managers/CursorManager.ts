@@ -17,7 +17,7 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { BitWise } from "@core/utility/BitWise";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
-import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
+import { isSceneNode } from "@engine/render/sceneNode";
 import { getClientCombatMode } from "@engine/combat/combat-engagement";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -607,7 +607,7 @@ export class CursorManager {
 
 		const delta = GameState.delta || 0;
 
-		if(GameState.Mode == EngineMode.INGAME && CursorManager.hovered instanceof OdysseyObject3D){
+		if(GameState.Mode == EngineMode.INGAME && isSceneNode(CursorManager.hovered)){
 			CursorManager.hovered.getWorldPosition(CursorManager.#tmpWorld);
 			const onScreen = GameState.viewportFrustum?.containsPoint(CursorManager.#tmpWorld) ?? true;
 			if(onScreen){
@@ -625,7 +625,7 @@ export class CursorManager {
 			CursorManager.reticle.visible = false;
 		}
 
-		if(GameState.Mode == EngineMode.INGAME && CursorManager.selected instanceof OdysseyObject3D && !CursorManager.MenuManager.MenuContainer.bVisible){
+		if(GameState.Mode == EngineMode.INGAME && isSceneNode(CursorManager.selected) && !CursorManager.MenuManager.MenuContainer.bVisible){
 			CursorManager.selected.getWorldPosition(CursorManager.#tmpWorld);
 			const onScreen = GameState.viewportFrustum?.containsPoint(CursorManager.#tmpWorld) ?? true;
 			if(onScreen){

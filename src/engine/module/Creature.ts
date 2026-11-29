@@ -30,7 +30,6 @@ import { TalentObject } from "@engine/talents/TalentObject";
 import { TalentSkill } from "@engine/talents/TalentSkill";
 import { TalentSpell } from "@engine/talents/TalentSpell";
 import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
-import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
 import { CreaturePerceptionService } from "@engine/module/creature/CreaturePerceptionService";
 import { CreatureStatsService } from "@engine/module/creature/CreatureStatsService";
 import { CreatureCombatService } from "@engine/module/creature/CreatureCombatService";

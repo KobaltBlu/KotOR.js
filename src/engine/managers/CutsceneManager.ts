@@ -10,7 +10,7 @@ import { ConversationState } from "@core/enums/dialog/ConversationState";
 import { GameState } from "@engine/runtime/GameState";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
 import { DLGCameraAngle } from "@core/enums/dialog/DLGCameraAngle";
-import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { AILevel } from "@core/enums/module/AILevel";
 import { AudioLoader } from "@engine/audio/AudioLoader";
@@ -1272,7 +1272,7 @@ export class CutsceneManager {
     this.state = ConversationState.INVALID;
 
     if(this.dialog){
-      if (this.dialog.animatedCamera instanceof OdysseyModel3D)
+      if (this.dialog.animatedCamera instanceof GpuOdysseyModel)
         this.dialog.animatedCamera.animationManager.currentAnimation = undefined;
       console.log('CutsceneManager.endConversation: onEndConversation', this.dialog.scripts.onEndConversation);
       if (!aborted) {
@@ -1846,7 +1846,7 @@ export class CutsceneManager {
    * @returns true if animated camera was applied
    */
   static trySetAnimatedCamera(nCamera: number, nFOV: number = -1): boolean {
-    if(!(this.dialog?.animatedCamera instanceof OdysseyModel3D)){
+    if(!(this.dialog?.animatedCamera instanceof GpuOdysseyModel)){
       return false;
     }
     if(!(nCamera > 999 && nCamera < 0x6c0)){

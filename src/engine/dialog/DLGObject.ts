@@ -1,7 +1,8 @@
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { DLGNode } from "@engine/dialog/DLGNode";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -59,7 +60,8 @@ export class DLGObject {
   skippable: boolean = true;
   isAnimatedCutscene: boolean;
   animatedCameraResRef: string;
-  animatedCamera: OdysseyModel3D;
+  /** CameraModel: never drawn; its camerahook clips drive the animated dialog camera. */
+  animatedCamera: GpuOdysseyModel;
   recordNoVO: boolean;
   oldHitCheck: boolean;
   postProcOwner: number;
@@ -364,9 +366,10 @@ export class DLGObject {
       const model = await MDLLoader.loader.load(this.animatedCameraResRef);
       if(!model){ return; }
 
-      const mdl = await OdysseyModel3D.FromMDL(model);
+      const mdl = await GameModels.create(model, { animatedByOwner: true, context: GameState });
       if(!mdl){ return; }
 
+      this.animatedCamera?.dispose();
       this.animatedCamera = mdl;
       this.animatedCamera.bonesInitialized = true;
     }catch(e){
@@ -413,10 +416,10 @@ export class DLGObject {
       if(actor.resref){
         const actorModel = await MDLLoader.loader.load(actor.resref);
         if(actorModel){
-          const actorSuperModel = await OdysseyModel3D.FromMDL(actorModel);
-          if(actorSuperModel){
-            actor.animations = actorSuperModel.odysseyAnimations;
-          }
+          // The stunt model's clips with its supermodels', remapped onto its nodes.
+          const stunt = await GameModels.create(actorModel, { animatedByOwner: true, context: GameState });
+          actor.animations = stunt.odysseyAnimations;
+          stunt.dispose();
         }
       }
 

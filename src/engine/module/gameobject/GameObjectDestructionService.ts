@@ -3,7 +3,6 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { isCreature } from '@engine/module/guards/isCreature';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
 import { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';
-import { OdysseyModel3D } from '@engine/render/three/odyssey';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

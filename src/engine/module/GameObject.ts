@@ -29,7 +29,7 @@ import { GFFStruct } from "@core/resource/GFFStruct";
 import { LIPObject } from "@core/resource/LIPObject";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import type { Node } from "@gpu/scene/Node";
-import { OdysseyObject3D } from "@engine/render/three/odyssey";
+import { Node as SceneNode } from "@gpu/scene/Node";
 import { markWorldMatrixDirty } from "@engine/render/worldMatrix";
 import { Utility } from "@core/utility/Utility";
 import { ComputedPath } from "@engine/pathfinding";
@@ -148,7 +148,7 @@ export class GameObject {
 
   effectIconList: IEffectIconListItem[] = [];
 
-  container: OdysseyObject3D;
+  container: SceneNode;
   /**
    * Scratch XY displacement for the current frame (PlayerControl RK4 output,
    * residual ExternalForce impulse). Not a second locomotion solver — policies
@@ -460,10 +460,9 @@ export class GameObject {
 
     //this.gameObject = null;
     this.forceVector = new Vector3();
-    this.container = new OdysseyObject3D();
+    this.container = new SceneNode();
     this.container.userData.gameObject = this;
     this.position = this.container.position;
-    // The container is still a three.js Object3D; its Euler/Quaternion share our runtime layout.
     this.rotation = this.container.rotation as unknown as Euler;
     this.quaternion = this.container.quaternion as unknown as Quaternion;
     this._triangle = new Triangle();

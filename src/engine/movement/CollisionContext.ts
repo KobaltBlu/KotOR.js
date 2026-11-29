@@ -2,7 +2,7 @@ import type { GameObject } from "@engine/module/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { OdysseyWalkMesh, WalkmeshEdge } from "@engine/odyssey";
 import { isSceneNode } from "@engine/render/sceneNode";
-import type { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
+import type { Node } from "@gpu/scene/Node";
 import { Box3, Matrix4, Vector3 } from "@math";
 import { OdysseyFace3 } from "@engine/render/three/odyssey";
 import {
@@ -35,7 +35,7 @@ export class CollisionContext {
   edges: WalkmeshEdge[] = [];
 
   private cachedLocalBounds = new Box3();
-  private cachedBoundsSource?: OdysseyObject3D;
+  private cachedBoundsSource?: Node;
   private cachedBoundsScale = new Vector3(NaN, NaN, NaN);
   private cachedBoundsInverse = new Matrix4();
 
@@ -90,7 +90,7 @@ export class CollisionContext {
           source.updateMatrixWorld(forceLocal);
         }
       }
-      // Mesh-derived local AABB only — MDL header OdysseyModel3D.box is often
+      // Mesh-derived local AABB only — MDL header model box is often
       // the Aurora default (±5 / 10m) and inflates mouse-pick / collision boxes.
       this.cachedLocalBounds.setFromObject(source);
       this.cachedBoundsInverse.copy(transformRoot.matrixWorld).invert();
