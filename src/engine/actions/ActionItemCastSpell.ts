@@ -6,6 +6,7 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
 import {
@@ -196,7 +197,8 @@ export class ActionItemCastSpell extends Action {
     const flightMs = calculateSpellProjectileImpactDelayMs(
       this.spell,
       distance,
-      pathOverride
+      pathOverride,
+      GameState.GameKey === GameEngineType.TSL
     );
 
     if(this.spell){
@@ -264,7 +266,8 @@ export class ActionItemCastSpell extends Action {
       flightMs = calculateSpellProjectileImpactDelayMs(
         this.spell,
         distance,
-        pathOverride
+        pathOverride,
+        GameState.GameKey === GameEngineType.TSL
       );
       if(flightMs <= 0){
         spellCastInstance.castTime = 0;

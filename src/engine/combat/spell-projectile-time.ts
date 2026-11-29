@@ -2,7 +2,8 @@
  * CalculateLastSpellProjectileTime.
  *
  * Speed = ln(distance) * 3 + 2 (with path-type multipliers), then
- * flightMs = (distance / speed) * 1000. Path type 6 adds +2500 ms.
+ * flightMs = (distance / speed) * 1000, truncated in K1 and rounded in TSL.
+ * Spells whose own spells.2da path is 6 add +2500 ms.
  */
 
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
@@ -10,13 +11,24 @@ import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
 /** path type 6 hang time after base flight (0x9C4). */
 export const SPELL_PROJECTILE_PATH6_EXTRA_MS = 2500;
 
+export interface SpellProjectileTimeOptions {
+  /**
+   * The spell's own spells.2da path. The +2500 ms hang follows this, not a
+   * script override. Defaults to pathType.
+   */
+  spellPath?: number;
+  /** Round to the nearest millisecond (TSL) instead of truncating (K1). */
+  round?: boolean;
+}
+
 /**
  * @param distance - world units from caster to impact
- * @param pathType - spells.2da projectile path (0–8); 0 uses default speed
+ * @param pathType - projectile path used for speed (0–8); 0 uses default speed
  */
 export function calculateLastSpellProjectileTimeMs(
   distance: number,
-  pathType: number = 0
+  pathType: number = 0,
+  opts: SpellProjectileTimeOptions = {}
 ): number {
   const mag = Math.max(0, distance);
   if(!(mag > 0)){
@@ -50,9 +62,10 @@ export function calculateLastSpellProjectileTimeMs(
     return 1;
   }
 
-  let ms = Math.floor((mag / speed) * 1000);
-  // checks spell path field == 6 after the switch (not only param)
-  if(path === 6){
+  const raw = (mag / speed) * 1000;
+  let ms = opts.round ? Math.round(raw) : Math.trunc(raw);
+  const spellPath = opts.spellPath ?? path;
+  if((spellPath | 0) === 6){
     ms += SPELL_PROJECTILE_PATH6_EXTRA_MS;
   }
   return Math.max(1, ms);
@@ -126,14 +139,14 @@ function spellHasProjectileFlag(
 export function calculateSpellProjectileImpactDelayMs(
   spell: { proj?: number; projtype?: unknown } | undefined,
   distance: number,
-  pathOverride: number = -1
+  pathOverride: number = -1,
+  round: boolean = false
 ): number {
   if(spellHasProjectileFlag(spell) && (spell!.proj | 0) === 0){
     return 0;
   }
-  const pathType =
-    pathOverride >= 0
-      ? pathOverride
-      : resolveSpellProjectilePathType(spell?.projtype);
-  return calculateLastSpellProjectileTimeMs(distance, pathType);
+  // An override of 0 (or none) means the spell's own path.
+  const spellPath = resolveSpellProjectilePathType(spell?.projtype);
+  const pathType = pathOverride > 0 ? pathOverride : spellPath;
+  return calculateLastSpellProjectileTimeMs(distance, pathType, { spellPath, round });
 }

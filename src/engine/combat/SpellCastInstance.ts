@@ -6,6 +6,7 @@ import { Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine";
 import { MDLLoader } from "@engine/loaders";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { Utility } from "@core/utility/Utility";
@@ -436,12 +437,13 @@ export class SpellCastInstance {
       const origin = this.owner.position;
       const dest = this.projectileTarget || this.targetLocation;
       const distance = origin.distanceTo(dest);
-      // Delay uses spell path field (+2500 only when path==6); do not force 6
-      const pathType =
-        this.projectilePathOverride >= 0
-          ? this.projectilePathOverride
-          : resolveSpellProjectilePathType(this.spell?.projtype);
-      const flightMs = calculateLastSpellProjectileTimeMs(distance, pathType);
+      // Speed follows the override; the +2500 hang follows the spell's own path.
+      const spellPath = resolveSpellProjectilePathType(this.spell?.projtype);
+      const pathType = this.projectilePathOverride > 0 ? this.projectilePathOverride : spellPath;
+      const flightMs = calculateLastSpellProjectileTimeMs(distance, pathType, {
+        spellPath,
+        round: GameState.GameKey === GameEngineType.TSL,
+      });
       this.castTime = Math.max(this.castTime || 0, flightMs);
     }else if(typeof this.spell?.proj === 'number' && (this.spell.proj | 0) === 0){
       this.impactAtProjectileLanding = false;
