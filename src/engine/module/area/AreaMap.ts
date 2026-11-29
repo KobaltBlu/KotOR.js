@@ -23,7 +23,7 @@ export interface AreaMapPixelResult {
 * in-game mini-map and area map.
 *
 * World→pixel uses NorthAxis transform + MapPt affine. Display UV Y-flips
-* because map pixels are top-origin while the Three.js map scene is Y-up.
+* because map pixels are top-origin while the map scene is Y-up.
 *
 * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
 *
@@ -237,7 +237,7 @@ export class AreaMap {
    * World XY → map UV for LBL_MapView.
    * X matches logical map-pixel width.
    * Y is flipped: map pixels are top-origin (Y-down), while the
-   * Three.js map scene is bottom-origin (Y-up).
+   * The map scene is bottom-origin (Y-up).
    */
   toMapCoordinates(x: number = 0, y: number = 0): Vector2 {
     const { width, height } = AreaMap.getLogicalMapSize();

@@ -28,16 +28,16 @@ describe('@math Vector parity with three', () => {
       const b = random3(rng);
       const s = range(rng, -3, 3);
 
-      expectClose(vec3(a.clone().add(b)), G<any>(), 1e-12, 'add');
-      expectClose(vec3(a.clone().cross(b)), G<any>(), 1e-12, 'cross');
-      expectClose(a.dot(b), G<any>(), 1e-12, 'dot');
-      expectClose(vec3(a.clone().normalize()), G<any>(), 1e-12, 'normalize');
-      expectClose(vec3(a.clone().lerp(b, s)), G<any>(), 1e-12, 'lerp');
-      expectClose(vec3(a.clone().projectOnVector(b)), G<any>(), 1e-12, 'projectOnVector');
-      expectClose(vec3(a.clone().reflect(b.clone().normalize())), G<any>(), 1e-12, 'reflect');
-      expectClose(a.angleTo(b), G<any>(), 1e-12, 'angleTo');
-      expectClose(a.distanceTo(b), G<any>(), 1e-12, 'distanceTo');
-      expectClose(vec3(a.clone().clampLength(1, 4)), G<any>(), 1e-12, 'clampLength');
+      expectClose(vec3(a.clone().add(b)), G(), 1e-12, 'add');
+      expectClose(vec3(a.clone().cross(b)), G(), 1e-12, 'cross');
+      expectClose(a.dot(b), G(), 1e-12, 'dot');
+      expectClose(vec3(a.clone().normalize()), G(), 1e-12, 'normalize');
+      expectClose(vec3(a.clone().lerp(b, s)), G(), 1e-12, 'lerp');
+      expectClose(vec3(a.clone().projectOnVector(b)), G(), 1e-12, 'projectOnVector');
+      expectClose(vec3(a.clone().reflect(b.clone().normalize())), G(), 1e-12, 'reflect');
+      expectClose(a.angleTo(b), G(), 1e-12, 'angleTo');
+      expectClose(a.distanceTo(b), G(), 1e-12, 'distanceTo');
+      expectClose(vec3(a.clone().clampLength(1, 4)), G(), 1e-12, 'clampLength');
     }
   });
 
@@ -50,20 +50,20 @@ describe('@math Vector parity with three', () => {
       const s = random3(rng, 3);
       const m = new M.Matrix4().compose(p, q, s);
 
-      expectClose(vec3(v.clone().applyQuaternion(q)), G<any>(), 1e-12, 'applyQuaternion');
-      expectClose(vec3(v.clone().applyMatrix4(m)), G<any>(), 1e-12, 'applyMatrix4');
-      expectClose(vec3(v.clone().transformDirection(m)), G<any>(), 1e-12, 'transformDirection');
+      expectClose(vec3(v.clone().applyQuaternion(q)), G(), 1e-12, 'applyQuaternion');
+      expectClose(vec3(v.clone().applyMatrix4(m)), G(), 1e-12, 'applyMatrix4');
+      expectClose(vec3(v.clone().transformDirection(m)), G(), 1e-12, 'transformDirection');
       expectClose(
         vec3(v.clone().applyNormalMatrix(new M.Matrix3().getNormalMatrix(m))),
-        G<any>(),
+        G(),
         1e-9, 'applyNormalMatrix',
       );
 
       const order = ORDERS[i % ORDERS.length];
       const e = new M.Euler(range(rng, -3, 3), range(rng, -3, 3), range(rng, -3, 3), order);
-      expectClose(vec3(v.clone().applyEuler(e)), G<any>(), 1e-12, 'applyEuler');
+      expectClose(vec3(v.clone().applyEuler(e)), G(), 1e-12, 'applyEuler');
 
-      expectClose(vec3(new M.Vector3().setFromMatrixScale(m)), G<any>(), 1e-12, 'setFromMatrixScale');
+      expectClose(vec3(new M.Vector3().setFromMatrixScale(m)), G(), 1e-12, 'setFromMatrixScale');
     }
   });
 
@@ -73,12 +73,12 @@ describe('@math Vector parity with three', () => {
       const r = range(rng, 0.1, 10), phi = range(rng, 0, Math.PI), theta = range(rng, -Math.PI, Math.PI);
       expectClose(
         vec3(new M.Vector3().setFromSphericalCoords(r, phi, theta)),
-        G<any>(),
+        G(),
         1e-12, 'setFromSphericalCoords',
       );
       const v = random3(rng);
       const s = new M.Spherical().setFromVector3(v);
-      expectClose([s.radius, s.phi, s.theta], G<any>(), 1e-12, 'Spherical.setFromVector3');
+      expectClose([s.radius, s.phi, s.theta], G(), 1e-12, 'Spherical.setFromVector3');
     }
   });
 
@@ -87,17 +87,17 @@ describe('@math Vector parity with three', () => {
     for (let i = 0; i < N; i++) {
       const x = range(rng, -5, 5), y = range(rng, -5, 5), a = range(rng, -3, 3);
       const v = new M.Vector2(x, y).rotateAround(new M.Vector2(1, 2), a);
-      expectClose([v.x, v.y], G<any>(), 1e-12, 'Vector2.rotateAround');
-      expectClose(new M.Vector2(x, y).angle(), G<any>(), 1e-12, 'Vector2.angle');
+      expectClose([v.x, v.y], G(), 1e-12, 'Vector2.rotateAround');
+      expectClose(new M.Vector2(x, y).angle(), G(), 1e-12, 'Vector2.angle');
 
       const q = randomQuat(rng);
       const v4 = new M.Vector4().setAxisAngleFromQuaternion(q);
-      expectClose(vec4(v4), G<any>(), 1e-9, 'Vector4.setAxisAngleFromQuaternion');
+      expectClose(vec4(v4), G(), 1e-9, 'Vector4.setAxisAngleFromQuaternion');
 
       const m = new M.Matrix4().makeRotationFromQuaternion(q);
       expectClose(
         vec4(new M.Vector4().setAxisAngleFromRotationMatrix(m)),
-        G<any>(),
+        G(),
         1e-9, 'Vector4.setAxisAngleFromRotationMatrix',
       );
     }
@@ -111,11 +111,11 @@ describe('@math Quaternion and Euler parity with three', () => {
       for (let i = 0; i < N; i++) {
         const x = range(rng, -Math.PI, Math.PI), y = range(rng, -Math.PI, Math.PI), z = range(rng, -Math.PI, Math.PI);
         const q = new M.Quaternion().setFromEuler(new M.Euler(x, y, z, order));
-        expectClose(vec4(q), G<any>(), 1e-12, `setFromEuler ${order}`);
+        expectClose(vec4(q), G(), 1e-12, `setFromEuler ${order}`);
 
         const e = new M.Euler().setFromQuaternion(q, order);
-        expectClose([e.x, e.y, e.z], G<any>(), 1e-9, `Euler.setFromQuaternion ${order}`);
-        expect(e.order).toBe(G<any>());
+        expectClose([e.x, e.y, e.z], G(), 1e-9, `Euler.setFromQuaternion ${order}`);
+        expect(e.order).toBe(G());
       }
     }
   });
@@ -124,9 +124,9 @@ describe('@math Quaternion and Euler parity with three', () => {
     for (const order of ORDERS) {
       for (const pitch of [Math.PI / 2, -Math.PI / 2, Math.PI / 2 - 1e-8]) {
         const m = new M.Matrix4().makeRotationFromEuler(new M.Euler(0.3, pitch, -0.7, order));
-        expectClose(m.elements, G<any>(), 1e-12, `makeRotationFromEuler ${order}`);
+        expectClose(m.elements, G(), 1e-12, `makeRotationFromEuler ${order}`);
         const e = new M.Euler().setFromRotationMatrix(m, order);
-        expectClose([e.x, e.y, e.z], G<any>(), 1e-9, `setFromRotationMatrix ${order}`);
+        expectClose([e.x, e.y, e.z], G(), 1e-9, `setFromRotationMatrix ${order}`);
       }
     }
   });
@@ -137,12 +137,12 @@ describe('@math Quaternion and Euler parity with three', () => {
       const a = randomQuat(rng);
       const b = randomQuat(rng);
       const t = rng();
-      expectClose(vec4(a.clone().slerp(b, t)), G<any>(), 1e-12, 'slerp');
-      expectClose(vec4(a.clone().multiply(b)), G<any>(), 1e-12, 'multiply');
-      expectClose(vec4(a.clone().premultiply(b)), G<any>(), 1e-12, 'premultiply');
-      expectClose(vec4(a.clone().invert()), G<any>(), 1e-12, 'invert');
-      expectClose(a.angleTo(b), G<any>(), 1e-9, 'angleTo');
-      expectClose(vec4(a.clone().rotateTowards(b, 0.2)), G<any>(), 1e-9, 'rotateTowards');
+      expectClose(vec4(a.clone().slerp(b, t)), G(), 1e-12, 'slerp');
+      expectClose(vec4(a.clone().multiply(b)), G(), 1e-12, 'multiply');
+      expectClose(vec4(a.clone().premultiply(b)), G(), 1e-12, 'premultiply');
+      expectClose(vec4(a.clone().invert()), G(), 1e-12, 'invert');
+      expectClose(a.angleTo(b), G(), 1e-9, 'angleTo');
+      expectClose(vec4(a.clone().rotateTowards(b, 0.2)), G(), 1e-9, 'rotateTowards');
     }
   });
 
@@ -154,27 +154,27 @@ describe('@math Quaternion and Euler parity with three', () => {
       a.normalize(); b.normalize();
       expectClose(
         vec4(new M.Quaternion().setFromUnitVectors(a, b)),
-        G<any>(),
+        G(),
         1e-12, 'setFromUnitVectors',
       );
       const angle = range(rng, -7, 7);
       expectClose(
         vec4(new M.Quaternion().setFromAxisAngle(a, angle)),
-        G<any>(),
+        G(),
         1e-12, 'setFromAxisAngle',
       );
       const q = randomQuat(rng);
       const m = new M.Matrix4().makeRotationFromQuaternion(q);
       expectClose(
         vec4(new M.Quaternion().setFromRotationMatrix(m)),
-        G<any>(),
+        G(),
         1e-9, 'setFromRotationMatrix',
       );
     }
     // Opposite vectors take the special-case branch.
     expectClose(
       vec4(new M.Quaternion().setFromUnitVectors(new M.Vector3(1, 0, 0), new M.Vector3(-1, 0, 0))),
-      G<any>(),
+      G(),
       1e-12, 'setFromUnitVectors opposite',
     );
   });
@@ -185,7 +185,7 @@ describe('@math Quaternion and Euler parity with three', () => {
     e._onChange(() => q.setFromEuler(e, false));
     q._onChange(() => e.setFromQuaternion(q, undefined, false));
     e.set(0.1, 0.2, 0.3);
-    expectClose(vec4(q), G<any>(), 1e-12, 'euler -> quaternion');
+    expectClose(vec4(q), G(), 1e-12, 'euler -> quaternion');
     q.set(0, 0, Math.SQRT1_2, Math.SQRT1_2);
     expectClose([e.x, e.y, e.z], [0, 0, Math.PI / 2], 1e-12, 'quaternion -> euler');
   });

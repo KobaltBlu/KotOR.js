@@ -27,7 +27,7 @@ function rng(seed: number): () => number {
 type Shape = { positions: number[]; indices: number[] };
 
 /** Box (1 × 2 × 0.5) and sphere (r 0.4, 8 × 6) triangle data, recorded from three's generators. */
-const shapes = G<any>() as { box: Shape; ball: Shape };
+const shapes = G() as { box: Shape; ball: Shape };
 
 /** A part node carrying MDL geometry (node-local vertices + triangle indices). */
 function mdlNode(shape: Shape): Node {
@@ -63,7 +63,7 @@ describe("hitCheckPart on MDL node geometry", () => {
     for(let i = 0; i < 300; i++){
       const from = [3 + (r() - 0.5) * 8, -2 + (r() - 0.5) * 8, 1 + (r() - 0.5) * 8];
       const to = [3 + (r() - 0.5) * 3, -2 + (r() - 0.5) * 3, 1 + (r() - 0.5) * 3];
-      const expected = G<any>() as { distance: number; normal: number[] } | null;
+      const expected = G() as { distance: number; normal: number[] } | null;
       const out = { point: new Vector3(), normal: new Vector3() };
       const start = new Vector3(...from), end = new Vector3(...to);
       const got = hitCheckPart(root as any, part as any, start, end, out);

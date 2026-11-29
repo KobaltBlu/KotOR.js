@@ -26,8 +26,8 @@ import { areaCameraSerializer } from "@engine/module/serialization/AreaCameraSer
  * console.log(camera.fov); // Field of view
  * console.log(camera.position); // Camera position
  *
- * // Get the Three.js camera object
- * const threeCamera = camera.perspectiveCamera;
+ * // Get the scene camera
+ * const sceneCamera = camera.perspectiveCamera;
  * ```
  *
  * @file AreaCamera.ts
@@ -54,7 +54,7 @@ export class AreaCamera {
   /** Camera pitch angle in degrees */
   pitch: number;
 
-  /** The Three.js PerspectiveCamera instance */
+  /** The scene PerspectiveCamera */
   perspectiveCamera: PerspectiveCamera;
 
   /** Camera position in 3D space */
@@ -86,15 +86,15 @@ export class AreaCamera {
   }
 
   /**
-   * Loads camera data from the GFF template and builds the Three.js camera.
+   * Loads camera data from the GFF template and builds the scene camera.
    *
    * This method initializes all camera properties from the GFF data and creates
-   * the corresponding Three.js PerspectiveCamera instance.
+   * the corresponding scene PerspectiveCamera.
    *
    * @example
    * ```typescript
    * const camera = new AreaCamera(cameraGFF);
-   * camera.load; // Loads data and builds Three.js camera
+   * camera.load; // Loads data and builds the scene camera
    * ```
    */
   load(){
@@ -103,7 +103,7 @@ export class AreaCamera {
   }
 
   /**
-   * Builds the Three.js PerspectiveCamera instance from the camera properties.
+   * Builds the scene PerspectiveCamera from the camera properties.
    *
    * This method creates a new PerspectiveCamera with the configured field of view,
    * position, orientation, and other properties. It also applies a clipping hack
@@ -114,7 +114,7 @@ export class AreaCamera {
    * const camera = new AreaCamera;
    * camera.fov = 75;
    * camera.position.set(10, 5, 10);
-   * camera.buildCamera; // Creates the Three.js camera
+   * camera.buildCamera; // Creates the scene camera
    * ```
    */
   buildCamera(){
@@ -127,7 +127,7 @@ export class AreaCamera {
     // position.z += Height; FOV default 55;
     // orientation = YawPitchRoll(Yaw(q), Pitch(q)+Pitch, Roll(q)).
     // GFF Orientation is WXYZ (ReadFieldQuaternion).
-    // Aurora Camera and Three.js both look along local −Z.
+    // Aurora cameras and scene cameras both look along local −Z.
     // No near-plane pad — SetShot uses the rebuilt pose as-is.
     const fov = (typeof this.fov === 'number' && this.fov > 0) ? this.fov : 55;
     this.perspectiveCamera = new PerspectiveCamera(

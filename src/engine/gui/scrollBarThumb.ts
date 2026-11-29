@@ -69,7 +69,7 @@ export function scrollBarDragValue(params: {
   return next;
 }
 
-/** Three.js Y-up thumb center from 0..1 scroll fraction along travel. */
+/** Y-up thumb center from 0..1 scroll fraction along travel. */
 export function scrollBarThumbCenterY(travel: number, t: number): number {
   const tr = Math.max(0, asExtentInt(travel));
   return asExtentInt(truncDiv(tr, 2) - t * tr);

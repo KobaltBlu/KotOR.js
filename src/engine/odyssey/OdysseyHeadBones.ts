@@ -2,7 +2,7 @@
  * Renderer-neutral tree surgery for attaching a head model to a body: which
  * bones win when both MDLs carry the same names, and moving body-only
  * attachments onto the bones that win. Works on any scene graph whose nodes
- * have name / parent / children / add / remove (three's Object3D, @gpu Node).
+ * have name / parent / children / add / remove (@gpu Node).
  */
 
 export interface HeadBoneNode {

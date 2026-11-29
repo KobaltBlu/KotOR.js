@@ -44,11 +44,11 @@ function decode(value: Golden): unknown {
 }
 
 /** The golden values stored as `__golden__/<name>.json` next to this folder's tests. */
-export function golden(name: string): { <T>(): T } {
+export function golden(name: string): { <T = any>(): T } {
   const file = path.join(__dirname, '..', '__golden__', `${name}.json`);
   const data = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, Golden[]>;
   const cursors = new Map<string, number>();
-  return <T>(): T => {
+  return <T = any>(): T => {
     const test = expect.getState().currentTestName ?? '';
     const values = data[test];
     if (!values) throw new Error(`no golden values for "${test}" in ${name}.json`);

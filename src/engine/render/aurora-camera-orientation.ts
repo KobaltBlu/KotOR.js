@@ -91,7 +91,7 @@ export function auroraYawPitchRoll(
  * Matches `SetShotFromScript` then `Control`
  * (`YawPitchRoll(Yaw(q), Pitch(q)+Pitch, Roll(q))` with zero Control offsets).
  *
- * Aurora Camera and Three.js both look along local −Z, so the result can be
+ * Aurora cameras and scene cameras both look along local −Z, so the result can be
  * assigned directly to a PerspectiveCamera quaternion (world Z-up).
  */
 export function placeableCameraOrientation(
@@ -106,9 +106,9 @@ export function placeableCameraOrientation(
 }
 
 /**
- * Orient a Z-up Three.js camera so local −Z equals `dir` (world look direction).
+ * Orient a Z-up scene camera so local −Z equals `dir` (world look direction).
  *
- * Aurora facing pitch 0 is horizontal (+Y for identity), but THREE cameras look
+ * Aurora facing pitch 0 is horizontal (+Y for identity), but scene cameras look
  * along −Z. Placeable cameras bridge this with GIT Pitch ≈ 90°; dialog look-at
  * must apply the same +90° camera-space offset so shots aim at the speaker.
  *

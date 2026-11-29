@@ -76,7 +76,7 @@ export class ForgeGameObject extends EventListenerModel {
   constructor(){
     super();
     this.position = this.container.position;
-    // The container is still a three.js Object3D; its Euler/Quaternion share our runtime layout.
+    // The container's Euler/Quaternion share the runtime layout.
     this.rotation = this.container.rotation as unknown as Euler;
     this.scale = this.container.scale;
     this.quaternion = this.container.quaternion as unknown as Quaternion;

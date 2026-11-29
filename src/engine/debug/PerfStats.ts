@@ -1,7 +1,7 @@
 /**
  * The frame-time panel the game shows in its corner (FPS, milliseconds per
  * frame, and heap MB where the browser reports it); click cycles the panels.
- * Same API as three.js's stats.js: `begin` / `end` around a frame,
+ * Same API as stats.js: `begin` / `end` around a frame,
  * `showPanel(index)`, and `domElement` to mount.
  */
 export class PerfStats {

@@ -6,7 +6,7 @@ import type { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 interface Vec3Like { x: number; y: number; z: number }
 interface QuatLike { x: number; y: number; z: number; w: number }
 
-/** The vector API animation uses on node transforms (three's and @math's Vector3 both fit). */
+/** The vector API animation uses on node transforms (@math's Vector3 fits). */
 export interface AnimVector3 extends Vec3Like {
   set(x: number, y: number, z: number): unknown;
   copy(v: Vec3Like): unknown;
@@ -118,7 +118,7 @@ export interface IAnimatedNode {
   controllers?: Map<number, OdysseyController>;
   controllerHelpers?: Record<string, any>;
   transitionState?: { position: AnimVector3; quaternion: AnimQuaternion };
-  /** When set, alpha / self-illum controllers write here instead of a three material. */
+  /** When set, alpha / self-illum controllers write here instead of the material directly. */
   animatedMaterial?: IAnimatedMaterial;
   /** Emitter / light attached to this node (render-layer objects controllers drive). */
   emitter?: IAnimatedEmitter;

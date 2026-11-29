@@ -229,7 +229,7 @@ export interface BakePlaceable {
 const _normalMatrix = new Matrix3();
 
 /**
- * Runtime lightmaps for placeables, as the three.js path baked them: the
+ * Runtime lightmaps for placeables, as the original renderer baked them: the
  * area ambient, the sun and every static (type 0) light are rasterized into
  * a small float lightmap per mesh on auto-generated charts, and the mesh
  * draws `diffuse × (baked + its nearest dynamic lights + self-illum)`.

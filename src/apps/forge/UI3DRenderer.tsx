@@ -855,7 +855,7 @@ export class UI3DRenderer extends EventListenerModel {
   private pickWithRaycast(): void {
     this.raycaster.setFromCamera( KotOR.Mouse.Vector, this.camera );
     const intersects = this.raycaster.intersectObjects( this.selectable.children, true );
-    // Three.js may still return hits on visible:false meshes; skip Layer-hidden objects.
+    // The raycast still returns hits on visible:false meshes; skip hidden objects.
     const closestIntersection = PickService.firstVisibleIntersection(intersects);
     this.selectObject(closestIntersection ? closestIntersection.object : undefined);
   }

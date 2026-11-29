@@ -3,14 +3,13 @@ import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelCont
 
 /**
  * Minimal host surface for lip-sync playback against a loaded Odyssey model:
- * nodes by name and the clip map holding its 'talk' shapes. Renderer-neutral
- * (the three.js model and the WebGPU model both fit).
+ * nodes by name and the clip map holding its 'talk' shapes.
  */
 export interface LipSyncModelHost {
   nodes: Map<string, any>;
-  /** three.js model clip map. */
+  /** The game's name for the model's clip map. */
   odysseyAnimationMap?: Map<string, any>;
-  /** WebGPU model clip map. */
+  /** The model's clip map. */
   animationMap?: Map<string, any>;
   userData?: { gameObject?: { lipObject?: LIPObject | undefined } };
   /** When present, posed nodes are marked dirty here instead of updating their matrix directly. */

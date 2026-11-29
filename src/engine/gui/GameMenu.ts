@@ -90,7 +90,7 @@ export class GameMenu {
   height: number = 480;
   /**
    * GUI panel bit_flags for GetLocalMouseCoords.
-   * UseExtentOffset|CenterInViewport matches our centered Three.js panel projection
+   * UseExtentOffset|CenterInViewport matches our centered panel projection
    * (clear UseExtentOffset for 640×480 mouse letterbox).
    */
   panelCoordFlags: number = GUIPanelCoordFlags.UseExtentOffset | GUIPanelCoordFlags.CenterInViewport;

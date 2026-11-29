@@ -111,7 +111,7 @@ export function isInUseRange(
   }
 
   // Already on / at the use point — no meaningful LOS segment (still calls
-  // visual LOS / hasVisualLos, but a zero-length ray is undefined in three.js).
+  // visual LOS / hasVisualLos, but a zero-length ray has no direction).
   if(dist < 0.05){
     return true;
   }

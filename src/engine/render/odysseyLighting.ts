@@ -491,7 +491,7 @@ function buildPlaneTangentBasis(
 }
 
 /**
- * Build shadow receiver plane in world space (Three.js plane: n·p + constant = 0).
+ * Build shadow receiver plane in world space (plane: n·p + constant = 0).
  */
 export function buildRetailShadowProjectionPlane(
   kind: OdysseyShadowProjectionPlaneKind,

@@ -1476,7 +1476,7 @@ export class GUIControl {
   /**
    * Panel-local mouse (top-left Y-down ints) for this control's menu root panel.
    *
-   * Matches our Three.js projection: panel design rect is centered in the viewport
+   * Matches our GUI projection: panel design rect is centered in the viewport
    * (and optionally scaled / offset on the root widget). This is GetLocalMouseCoords
    * with CenterInViewport when UseExtentOffset is set; letterbox path when cleared.
    *
@@ -1511,7 +1511,7 @@ export class GUIControl {
       );
     }
 
-    // Inverse of centered (and scaled) Three.js GUI projection → panel-local ints
+    // Inverse of centered (and scaled) GUI projection → panel-local ints
     let { x: uiX, y: uiY } = this.getCenteredUIMouseInt();
     const scale = this.menu?.scale ?? 1;
     if (scale !== 0 && scale !== 1) {
@@ -1887,7 +1887,7 @@ export class GUIControl {
     return false;
   }
 
-  /** Three.js rejects zero scale; apply only after int layout math. */
+  /** A zero scale is not invertible; apply only after int layout math. */
   private static readonly MESH_EPS = 1e-5;
 
   private meshSize(n: number): number {

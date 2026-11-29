@@ -5,10 +5,10 @@
  * recorded from three.js r186.
  */
 import { describe, expect, it } from "@jest/globals";
+import { CatmullRomCurve3, Vector3, type CatmullRomCurveType } from "@math";
 import { golden } from "../helpers/golden";
 
 const G = golden("CatmullRomCurve3");
-import { CatmullRomCurve3, Vector3, type CatmullRomCurveType } from "@math";
 
 function rng(seed: number): () => number {
   let a = seed >>> 0;

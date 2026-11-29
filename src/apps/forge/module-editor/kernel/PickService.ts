@@ -63,7 +63,7 @@ export class PickService {
 
   /**
    * True when this object and every ancestor has `visible !== false`.
-   * Three.js raycasts can still hit invisible meshes in our build.
+   * Raycasts walk hidden children too, so hits are filtered here.
    */
   static isWorldVisible(object: PickNode | null | undefined): boolean {
     let current: PickNode | null = object ?? null;

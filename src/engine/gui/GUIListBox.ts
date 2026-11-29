@@ -822,7 +822,7 @@ export class GUIListBox extends GUIControl {
   }
 
   /**
-   * Place a row using top-down extents converted to Three.js Y-up center coords.
+   * Place a row using top-down extents converted to Y-up center coords.
    * Origin top=0 is the top of the border-inner viewport (AurGUISetupViewport).
    * SetExtent: left = padding, width = viewport - 2*padding (center X = 0 in RTT).
    */

@@ -87,8 +87,8 @@ async function loadMdl(resref: string | undefined): Promise<OdysseyModel | undef
  * clip the game's animation state names, placed from the object's position
  * and rotation.
  *
- * Toggle from devtools: `KotOR.GpuAreaView.enable()` / `.disable()`, and
- * `view.opacity` to compare against the three.js frame.
+ * Toggle from devtools: `KotOR.GpuAreaView.enable()` / `.disable()`;
+ * `view.opacity` fades the canvas.
  */
 export class GpuAreaView {
   static instance: GpuAreaView | null = null;

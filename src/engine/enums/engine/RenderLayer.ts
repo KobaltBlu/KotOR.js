@@ -1,9 +1,9 @@
 /**
- * Three.js camera/object layer indices used by the game render pipeline.
+ * Camera/object layer indices used by the game render pipeline.
  * Avoid layer 7 (legacy stencil shadow pass).
  */
 export enum RenderLayer {
-  /** Default world geometry (Three.js default). */
+  /** Default world geometry (layer 0). */
   DEFAULT = 0,
   /**
    * Minigame camera HUD (e.g. m17mg_camera) — drawn after AccumulationBlurPass

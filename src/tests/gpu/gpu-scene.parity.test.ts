@@ -73,7 +73,7 @@ describe("scene Node parity with THREE.Object3D", () => {
   it("updateMatrixWorld matches over a random hierarchy", () => {
     const ours = build(7, () => new Node());
     ours[0].updateMatrixWorld(true);
-    const expected = G<any>() as number[][];
+    const expected = G() as number[][];
     for (let i = 0; i < ours.length; i++) expectMatrixClose(ours[i].matrixWorld.elements, expected[i], 4);
   });
 
@@ -82,7 +82,7 @@ describe("scene Node parity with THREE.Object3D", () => {
     const leaf = ours.length - 1;
     ours[leaf].position.x += 1;
     ours[leaf].updateWorldMatrix(true, true);
-    const expected = G<any>() as number[];
+    const expected = G() as number[];
     expectMatrixClose(ours[leaf].matrixWorld.elements, expected, 4);
   });
 
@@ -91,7 +91,7 @@ describe("scene Node parity with THREE.Object3D", () => {
     ours[0].updateMatrixWorld(true);
     ours[5].attach(ours[17]);
     ours[0].updateMatrixWorld(true);
-    const expected = G<any>() as { position: number[]; quaternion: number[]; world: number[] };
+    const expected = G() as { position: number[]; quaternion: number[]; world: number[] };
     expectMatrixClose(ours[17].position.toArray(), expected.position, 4);
     expectMatrixClose(ours[17].quaternion.toArray(), expected.quaternion, 4);
     expectMatrixClose(ours[17].matrixWorld.elements, expected.world, 4);
@@ -102,7 +102,7 @@ describe("scene Node parity with THREE.Object3D", () => {
     a.position.set(1, 2, 3);
     a.lookAt(new Vector3(-4, 5, 9));
     a.updateMatrixWorld();
-    const expected = G<any>() as { quaternion: number[]; rotation: number[]; local: number[] };
+    const expected = G() as { quaternion: number[]; rotation: number[]; local: number[] };
     expectMatrixClose(a.quaternion.toArray(), expected.quaternion);
     expectMatrixClose([a.rotation.x, a.rotation.y, a.rotation.z], expected.rotation);
     expectMatrixClose(a.localToWorld(new Vector3(1, 1, 1)).toArray(), expected.local);

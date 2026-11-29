@@ -117,11 +117,11 @@ export class CursorManager {
 	/** Directional arrow (friendly/hostile) */
 	static arrow: GuiNode;
 
-	/** Three.js node for the currently selected object (reticle anchor) */
+	/** Scene node for the currently selected object (reticle anchor) */
 	static selected: Node;
 	/** Game module object currently selected */
 	static selectedObject: GameObject;
-	/** Three.js node for the currently hovered object (reticle anchor) */
+	/** Scene node for the currently hovered object (reticle anchor) */
 	static hovered: Node;
 	/** Game module object currently hovered */
 	static hoveredObject: GameObject;
