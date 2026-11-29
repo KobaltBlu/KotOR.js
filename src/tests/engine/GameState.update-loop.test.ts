@@ -227,16 +227,21 @@ describe('updateLoopSchedule', () => {
       setTimeoutSpy.mockRestore();
     });
 
-    it('defers the tick while the GPU fence reports frames in flight', () => {
+    it('keeps ticking but skips the draw while the GPU fence reports frames in flight', () => {
       let ready = false;
       arm.gpuFence = { isReady: () => ready, reset: () => {} } as unknown as GpuFrameFence;
       arm.schedule(false, 0, onTick);
       jest.advanceTimersByTime(5);
-      expect(onTick).not.toHaveBeenCalled();
-      expect(arm.armedCount).toBe(1);
-      ready = true;
-      jest.advanceTimersByTime(5);
       expect(onTick).toHaveBeenCalledTimes(1);
+      // A refresh already went by undrawn, so only the fence can hold the draw.
+      arm.renderSeq = 5;
+      const now = performance.now();
+      const margin = arm.presentMarginMs;
+      expect(arm.shouldPresentFrame(false, now)).toBe(false);
+      ready = true;
+      expect(arm.shouldPresentFrame(false, now)).toBe(true);
+      // The refresh was lost to the GPU, not to late timing: the margin holds.
+      expect(arm.presentMarginMs).toBe(margin);
     });
 
     describe('shouldPresentFrame', () => {

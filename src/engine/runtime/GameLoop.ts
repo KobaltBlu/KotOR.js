@@ -25,6 +25,9 @@ export class GameLoop {
   /** Sim time since the last world draw (uncapped ticks may skip drawing). */
   static pendingRenderDelta = 0;
 
+  /** This tick submitted a frame to the GPU. */
+  private static drewThisTick = false;
+
   static updateTime(delta: number = 0){
     GameState.time += delta;
 
@@ -78,7 +81,8 @@ export class GameLoop {
 
   static scheduleNextUpdate(workMs = 0): void {
     const vsync = GameLoop.isVSyncEnabled();
-    if(!vsync) GameLoop.fenceGpuFrame();
+    if(!vsync) GameLoop.fenceGpuFrame(GameLoop.drewThisTick);
+    GameLoop.drewThisTick = false;
     GameState.updateLoop.schedule(
       vsync,
       workMs,
@@ -87,16 +91,17 @@ export class GameLoop {
   }
 
   /**
-   * Uncapped only: mark the end of this tick's GPU work so the next tick waits
-   * when the GPU is more than a frame behind (RAF already provides this).
+   * Uncapped only: mark the end of a drawn frame's GPU work so later ticks skip
+   * drawing while the GPU is more than a frame behind (RAF already provides this).
+   * Ticks that only simulate add nothing for the GPU to finish, so they are not fenced.
    */
-  private static fenceGpuFrame(): void {
+  private static fenceGpuFrame(drew: boolean): void {
     const queue = GpuAreaView.instance?.gpu.device.queue;
     if(!queue) return;
     const loop = GameState.updateLoop;
     if(!loop.gpuFence) loop.gpuFence = new GpuFrameFence();
     loop.gpuFence.attach(queue);
-    loop.gpuFence.insert();
+    if(drew) loop.gpuFence.insert();
   }
 
   static applyVSyncOption(): void {
@@ -214,6 +219,7 @@ export class GameLoop {
 
   /** Draw the frame: settle the scene's world matrices, then the WebGPU view. */
   static present(): void {
+    GameLoop.drewThisTick = true;
     GpuOdysseyModel.flushPoses();
     // Models the view advances while drawing pose at once.
     GpuOdysseyModel.deferPoses = false;
