@@ -4,7 +4,6 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { WindManager } from "@engine/managers/WindManager";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
-import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 import { AreaMap } from "@engine/module/area/AreaMap";
 import { AreaWeather } from "@engine/module/area/AreaWeather";
 import { Box3, Frustum, Matrix4, Vector3 } from "@math";

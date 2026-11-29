@@ -8,7 +8,9 @@ import type { Sound } from "@engine/module/Sound";
 import type { Trigger } from "@engine/module/Trigger";
 import { Box3, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
-import { OdysseyFace3, OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import { Group } from "@gpu/scene/Node";
+import { AreaRoomModel } from "@engine/module/area/AreaRoomModel";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 import { Utility } from "@core/utility/Utility";
 import { OdysseyWalkMesh } from "@engine/odyssey";
@@ -16,7 +18,6 @@ import { BinaryReader } from "@core/binary/BinaryReader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 import { BitWise } from "@core/utility/BitWise";
 import { VISObject } from "@core/resource/VISObject";
 import { IVISRoom } from "@core/interface";
@@ -114,9 +115,10 @@ export class AreaRoom {
   box: Box3;
   area: Area;
   position: Vector3;
-  model: OdysseyModel3D;
+  /** The room's model as the game sees it (MDL, VIS state, bounds); the area view draws it. */
+  model: AreaRoomModel;
   objectType: number = GameObjectType.AreaRoom;
-  container: OdysseyObject3D;
+  container: Group;
   context: any;
   collisionContext: CollisionContext;
 
@@ -143,7 +145,7 @@ export class AreaRoom {
     this.area = area;
     this.context = GameState;
 
-    this.container = new OdysseyObject3D();
+    this.container = new Group();
     this.container.userData.gameObject = this;
     this.position = this.container.position;
     this.box = new Box3();
@@ -333,56 +335,27 @@ export class AreaRoom {
 
   getVisisbleNeighbors(){  }
 
-  update(delta: number = 0){
-    if(!(this.model instanceof OdysseyModel3D)){
-      return;
-    }
-    // Last-frame VIS/frustum flags (same-frame cull runs after object ticks).
-    if(!this.model.visible){
-      return;
-    }
-    // Skip pose/emitter/dangly work for drawn rooms with only static geometry.
-    if(!AreaRoom.roomModelNeedsAnimation(this.model)){
-      return;
-    }
-    this.model.animateFrame = true;
-    this.model.update(delta);
-  }
+  /** Rooms animate where they are drawn: the area view runs their loops, emitters and script clip. */
+  update(_delta: number = 0){}
 
   /**
    * PlayRoomAnimation: play `scriptloopNN` on the room model.
    * Retail plays it as an overlay with no fire-and-forget bit, so the clip
    * wraps forever and holds its pose (e.g. the Ebon Hawk window backdrop)
-   * alongside the room's animloops.
+   * alongside the room's animloops. The area view plays it from scriptAnimation.
    * @returns false when the room has no model or no such clip
    */
   playScriptAnimation(index: number): boolean {
-    if(!(this.model instanceof OdysseyModel3D)){
+    if(!this.model){
       return false;
     }
     const n = index & 0xffff;
     const name = 'scriptloop' + (n < 10 ? '0' + n : String(n));
-    const clip = this.model.odysseyAnimationMap?.get(name);
-    if(!clip){
+    if(!this.model.getAnimation(name)){
       return false;
     }
     this.scriptAnimation = name;
-    return !!this.model.animationManager.playAnimation(
-      clip,
-      AuroraAnimationFlag.OVERLAY_SLOT | AuroraAnimationFlag.LOOPING
-    );
-  }
-
-  /**
-   * True when the room MDL has anim loops, emitters, or a script-started
-   * animation (PlayRoomAnimation) running.
-   */
-  static roomModelNeedsAnimation(model: OdysseyModel3D): boolean {
-    return (
-      (model.animationManager?.runs?.length ?? 0) > 0 ||
-      (model.animLoops?.length ?? 0) > 0 ||
-      (model.emitterNodes?.length ?? 0) > 0
-    );
+    return true;
   }
 
   show(showLinkedRooms = false){
@@ -460,7 +433,7 @@ export class AreaRoom {
     }
   }
 
-  async loadModel(): Promise<OdysseyModel3D> {
+  async loadModel(): Promise<AreaRoomModel> {
     //Check if the room name is NULL
     if(Utility.is2daNULL(this.roomName)){
       return this.model;
@@ -468,35 +441,17 @@ export class AreaRoom {
 
     //Load the model
     const roomFile = await MDLLoader.loader.load(this.roomName);
-    const room: OdysseyModel3D = await OdysseyModel3D.FromMDL(roomFile, {
-      context: this.context,
-      castShadow: false,
-      receiveShadow: true,
-      //Merge Static Geometry
-      mergeStatic: !this.area.miniGame ? true : false
-    });
+    if(!roomFile){
+      return this.model;
+    }
 
     //Remove the old model
-    if(this.model instanceof OdysseyModel3D){
-      this.model.removeFromParent();
-      try{ this.model.dispose(); }catch(e){}
-    }
+    this.model?.removeFromParent();
 
-    this.model = room;
+    this.model = new AreaRoomModel(roomFile, this.box);
     this.model.userData.gameObject = this;
     this.container.add(this.model);
-    this.box.setFromObject(this.container);
-
-    //Load the animations
-    if(this.model.odysseyAnimations.length){
-      for(let animI = 0; animI < this.model.odysseyAnimations.length; animI++){
-        if(this.model.odysseyAnimations[animI].name.indexOf('animloop') >= 0){
-          this.model.animLoops.push(
-            this.model.odysseyAnimations[animI]
-          );
-        }
-      }
-    }
+    this.model.computeWorldBounds(this.box);
 
     //Load the walkmesh
     try{
@@ -511,8 +466,7 @@ export class AreaRoom {
       console.error(e);
     }
 
-    // Nested OdysseyModel3D roots stay frozen; room container stays put after load.
-    this.model.disableMatrixUpdate();
+    // The room container stays put after load.
     freezeWorldContainer(this.container);
 
 
@@ -525,7 +479,7 @@ export class AreaRoom {
       const wok = new OdysseyWalkMesh(new BinaryReader(buffer));
       wok.name = resRef;
       wok.gameObject = this;
-      this.model.wok = wok;
+      if(this.model) this.model.wok = wok;
       return wok;
     }catch(e){
       console.error(e);
@@ -545,14 +499,11 @@ export class AreaRoom {
   }
 
   computeBoundingBox(force: boolean = false){
-    // Single root walk — Three.js updateMatrixWorld already propagates to descendants.
     if(this.container){
       this.container.updateMatrixWorld(force);
-    }else if(this.model){
-      this.model.updateMatrixWorld(force);
     }
 
-    if(this.model instanceof OdysseyModel3D){
+    if(this.model){
       this.model.computeWorldBounds(this.box);
     }
 
@@ -610,9 +561,8 @@ export class AreaRoom {
       this.container?.removeFromParent();
     }catch(e){}
 
-    if(this.model instanceof OdysseyModel3D){
+    if(this.model){
       this.model.removeFromParent();
-      try{ this.model.dispose(); }catch(e){}
       this.model = undefined;
     }
 

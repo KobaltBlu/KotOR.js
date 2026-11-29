@@ -43,7 +43,7 @@ export type GrassRoomLayout = {
 /** What a room needs to grow grass (an AreaRoom satisfies it). */
 export interface GrassRoomSource {
   position: Vector3;
-  model?: { aabb?: unknown } | null;
+  model?: object | null;
   collisionManager?: { walkmesh?: unknown } | null;
 }
 

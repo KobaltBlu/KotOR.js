@@ -1,10 +1,10 @@
-import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
+import { Node } from "@gpu/scene/Node";
 import { Vector3 } from "@math";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
 import type { Area } from "@engine/module/Area";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
-import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { Utility } from "@core/utility/Utility";
@@ -42,7 +42,7 @@ export class AreaObjectSceneLoader {
     for(let i = 0; i < area.rooms.length; i++){
       const room = area.rooms[i];
       const model = await room.loadModel();
-      if(model instanceof OdysseyModel3D){
+      if(model){
         if(typeof model.wok != 'undefined'){
           area.walkEdges = [...area.walkEdges, ...model.wok.edges.values()];
           area.walkFaces = [...area.walkFaces, ...model.wok.walkableFaces];
@@ -52,7 +52,6 @@ export class AreaObjectSceneLoader {
         groups.rooms.add(room.container);
 
         room.computeBoundingBox();
-        room.model.updateMatrix();
       }
     }
 
@@ -111,7 +110,7 @@ export class AreaObjectSceneLoader {
           console.error('Failed to add dwk', model.name, dwk, e);
         }
 
-        if(door.model instanceof OdysseyModel3D){
+        if(door.model instanceof GpuOdysseyModel){
           door.model.computeWorldBounds(door.box);
         }
 
@@ -174,7 +173,7 @@ export class AreaObjectSceneLoader {
     for(let i = 0; i < area.waypoints.length; i++){
       const waypnt = area.waypoints[i];
       waypnt.load();
-      const wpObj = new OdysseyObject3D();
+      const wpObj = new Node();
       wpObj.name = waypnt.getTag();
       wpObj.position.copy(waypnt.position);
       wpObj.quaternion.setFromAxisAngle(new Vector3(0,0,1), Math.atan2(-waypnt.getYOrientation(), -waypnt.getXOrientation()));
@@ -184,9 +183,9 @@ export class AreaObjectSceneLoader {
       let _distance = 1000000000;
       let _currentRoom = null;
       let roomCenter = new Vector3();
-      for(let i = 0; i < groups.rooms.children.length; i++){
-        let room = groups.rooms.children[i];
-        if(room instanceof OdysseyModel3D){
+      for(let i = 0; i < area.rooms.length; i++){
+        let room = area.rooms[i];
+        if(room?.model){
           if(room.box.containsPoint(wpObj.position)){
             room.box.getCenter(roomCenter);
             let distance = wpObj.position.distanceTo(roomCenter);

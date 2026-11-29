@@ -2,88 +2,68 @@
  * @jest-environment node
  */
 import { describe, expect, it } from "@jest/globals";
+import { Box3, Quaternion, Vector3 } from "@math";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
-import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
-import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
+import { AreaRoomModel } from "@engine/module/area/AreaRoomModel";
+import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 
-describe("AreaRoom.roomModelNeedsAnimation", () => {
-  it("is false for empty static room models", () => {
-    const model = {
-      animLoops: [],
-      emitterNodes: [],
-      danglyMeshes: [],
-      animDummyInstanceBatches: [],
-    } as unknown as OdysseyModel3D;
-    expect(AreaRoom.roomModelNeedsAnimation(model)).toBe(false);
+const source = (clipNames: string[], rootNode?: unknown): OdysseyModel => ({
+  animations: clipNames.map((name) => ({ name })),
+  geometryHeader: { modelName: 'm01aa_01a' },
+  rootNode,
+} as unknown as OdysseyModel);
+
+describe("AreaRoomModel", () => {
+  it("collects the room's animloop clips", () => {
+    const model = new AreaRoomModel(source(["animloop01", "scriptloop01", "animloop02"]), new Box3());
+    expect(model.animLoops.map((clip) => clip.name)).toEqual(["animloop01", "animloop02"]);
+    expect(model.name).toBe("m01aa_01a");
   });
 
-  it("is true when any dynamic content exists", () => {
-    expect(
-      AreaRoom.roomModelNeedsAnimation({
-        animLoops: [{}],
-        emitterNodes: [],
-        danglyMeshes: [],
-        animDummyInstanceBatches: [],
-      } as unknown as OdysseyModel3D)
-    ).toBe(true);
-    expect(
-      AreaRoom.roomModelNeedsAnimation({
-        animLoops: [],
-        emitterNodes: [{}],
-        danglyMeshes: [],
-        animDummyInstanceBatches: [],
-      } as unknown as OdysseyModel3D)
-    ).toBe(true);
-  });
-
-  it("is true while a script-started room animation is running", () => {
-    expect(
-      AreaRoom.roomModelNeedsAnimation({
-        animationManager: { runs: [{}] },
-        animLoops: [],
-        emitterNodes: [],
-        danglyMeshes: [],
-        animDummyInstanceBatches: [],
-      } as unknown as OdysseyModel3D)
-    ).toBe(true);
+  it("bounds the MDL's mesh vertices in world space", () => {
+    const mesh = {
+      position: new Vector3(1, 0, 0),
+      quaternion: new Quaternion(),
+      vertices: new Float32Array([0, 0, 0, 2, 3, 4]),
+      children: [],
+    };
+    const root = { position: new Vector3(), quaternion: new Quaternion(), children: [mesh] };
+    const box = new Box3();
+    const model = new AreaRoomModel(source([], root), box);
+    const container = new AreaRoomModel(source([]), new Box3());
+    container.position.set(10, 20, 30);
+    container.add(model);
+    model.computeWorldBounds(box);
+    expect(box.min.toArray()).toEqual([11, 20, 30]);
+    expect(box.max.toArray()).toEqual([13, 23, 34]);
   });
 });
 
 describe("AreaRoom.playScriptAnimation (PlayRoomAnimation)", () => {
   const makeRoom = (clipNames: string[]) => {
-    const model = Object.create(OdysseyModel3D.prototype) as OdysseyModel3D;
-    const playAnimation = jest.fn((clip: unknown) => ({ animation: clip }));
-    (model as any).odysseyAnimationMap = new Map(clipNames.map((n) => [n, { name: n }]));
-    (model as any).animationManager = { playAnimation };
     const room = Object.create(AreaRoom.prototype) as AreaRoom;
-    room.model = model;
-    return { room, playAnimation };
+    room.scriptAnimation = '';
+    room.model = new AreaRoomModel(source(clipNames), new Box3());
+    return room;
   };
 
-  it("plays scriptloopNN as a looping overlay (retail flags: no fire-and-forget)", () => {
-    const { room, playAnimation } = makeRoom(["scriptloop03"]);
+  it("starts scriptloopNN for the area view to loop", () => {
+    const room = makeRoom(["scriptloop03"]);
     expect(room.playScriptAnimation(3)).toBe(true);
-    expect(playAnimation).toHaveBeenCalledWith(
-      { name: "scriptloop03" },
-      AuroraAnimationFlag.OVERLAY_SLOT | AuroraAnimationFlag.LOOPING
-    );
-    const flags = playAnimation.mock.calls[0][1] as number;
-    expect(flags & AuroraAnimationFlag.FIRE_FORGET).toBe(0);
+    expect(room.scriptAnimation).toBe("scriptloop03");
   });
 
   it("formats two-digit and three-digit indices like retail", () => {
-    const { room, playAnimation } = makeRoom(["scriptloop10", "scriptloop123"]);
+    const room = makeRoom(["scriptloop10", "scriptloop123"]);
     expect(room.playScriptAnimation(10)).toBe(true);
+    expect(room.scriptAnimation).toBe("scriptloop10");
     expect(room.playScriptAnimation(123)).toBe(true);
-    expect(playAnimation.mock.calls.map((c) => (c[0] as any).name)).toEqual([
-      "scriptloop10",
-      "scriptloop123",
-    ]);
+    expect(room.scriptAnimation).toBe("scriptloop123");
   });
 
   it("returns false when the clip does not exist", () => {
-    const { room, playAnimation } = makeRoom(["scriptloop01"]);
+    const room = makeRoom(["scriptloop01"]);
     expect(room.playScriptAnimation(7)).toBe(false);
-    expect(playAnimation).not.toHaveBeenCalled();
+    expect(room.scriptAnimation).toBe("");
   });
 });

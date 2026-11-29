@@ -1,5 +1,4 @@
 import { GameState } from "@engine/runtime/GameState";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { Area } from "@engine/module/Area";
 import { WeatherCondition } from "@core/enums/module/WeatherCondition";
 import { Vector3 } from "@math";
@@ -7,7 +6,6 @@ import { MDLLoader } from "@engine/loaders";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 
 /** weather FX slot count (SetWeather). */
-const WEATHER_SLOT_COUNT = 6;
 
 /** weather spread radius (constant = 4.5). */
 const WEATHER_SPREAD = 4.5;
@@ -99,13 +97,7 @@ export class AreaWeather {
 
   area: Area;
 
-  /** Active rain/snow FX models (up to 6). */
-  models: OdysseyModel3D[] = [];
-
-  /** Lightning overlay model (fx_lightning01). */
-  lightningModel: OdysseyModel3D;
-
-  /** What renderers draw this frame. */
+  /** What renderers draw this frame (the area view builds and poses the FX models from it). */
   readonly visual: WeatherVisualState = {
     type: WeatherCondition.CLEAR,
     model: '',
@@ -160,7 +152,6 @@ export class AreaWeather {
   private readonly _forward = new Vector3();
   private readonly _right = new Vector3();
   private readonly _up = new Vector3(0, 0, 1);
-  private readonly _pos = new Vector3();
   private readonly _camPos = new Vector3();
   private _loadingWeather: boolean = false;
   private _loadingLightning: boolean = false;
@@ -405,17 +396,6 @@ export class AreaWeather {
       await this.ensureWeatherModels(type);
     }
 
-    const animName = type === WeatherCondition.SNOW ? 'snow' : 'rain';
-    for(let i = 0; i < this.models.length; i++){
-      const model = this.models[i];
-      if(!model) continue;
-      model.visible = intensity > 0;
-      if(!model.animationManager?.currentAnimation ||
-         model.animationManager.currentAnimation.name?.toLowerCase() !== animName){
-        model.playAnimation(animName, true);
-      }
-    }
-
     // Lightning overlay when ChanceLightning is set and rain/snow is active.
     if(this.chanceLightning > 0 &&
       (type === WeatherCondition.RAIN || type === WeatherCondition.SNOW)){
@@ -442,14 +422,6 @@ export class AreaWeather {
         this.missingModels.add(resRef);
         return;
       }
-      const group = GameState.group.weather_effects;
-      for(let i = 0; i < WEATHER_SLOT_COUNT; i++){
-        if(this.models[i]) continue;
-        const model = await OdysseyModel3D.FromMDL(mdl, { context: GameState });
-        model.playAnimation(type === WeatherCondition.SNOW ? 'snow' : 'rain', true);
-        this.models[i] = model;
-        group.add(model);
-      }
     }catch(e){
       console.error(e);
     }finally{
@@ -458,7 +430,7 @@ export class AreaWeather {
   }
 
   private async ensureLightningModel(){
-    if(this.lightningModel || this._loadingLightning || this.missingModels.has(WEATHER_LIGHTNING_MODEL)) return;
+    if(this.lightningSource || this._loadingLightning || this.missingModels.has(WEATHER_LIGHTNING_MODEL)) return;
     this._loadingLightning = true;
     try{
       const mdl = await MDLLoader.loader.load(WEATHER_LIGHTNING_MODEL);
@@ -467,9 +439,6 @@ export class AreaWeather {
         return;
       }
       this.lightningSource = mdl;
-      const model = await OdysseyModel3D.FromMDL(mdl, { context: GameState });
-      this.lightningModel = model;
-      GameState.group.weather_effects.add(model);
     }catch(e){
       console.error(e);
     }finally{
@@ -488,10 +457,6 @@ export class AreaWeather {
     // Disable weather FX while standing in a DisableWeather room.
     this.visual.visible = !this.isWeatherDisabledInCurrentRoom();
     if(!this.visual.visible){
-      for(let i = 0; i < this.models.length; i++){
-        if(this.models[i]) this.models[i].visible = false;
-      }
-      if(this.lightningModel) this.lightningModel.visible = false;
       return;
     }
 
@@ -519,16 +484,6 @@ export class AreaWeather {
       slot.yaw = -yaw;
     }
 
-    for(let i = 0; i < this.models.length; i++){
-      const model = this.models[i];
-      if(!model) continue;
-      const slot = this.visual.slots[i];
-      this._pos.set(slot.x, slot.y, slot.z);
-      model.position.copy(this._pos);
-      model.rotation.set(0, 0, -yaw);
-      model.visible = this.intensity > 0;
-      model.update(delta);
-    }
   }
 
   /**
@@ -539,7 +494,6 @@ export class AreaWeather {
     if(!this.lightningSource || this.chanceLightning <= 0) return;
     if(this.isWeatherDisabledInCurrentRoom()){
       lightning.visible = false;
-      if(this.lightningModel) this.lightningModel.visible = false;
       return;
     }
     if(this.appliedWeather !== WeatherCondition.RAIN &&
@@ -548,8 +502,6 @@ export class AreaWeather {
     const player = GameState.PartyManager.getCurrentPlayer?.();
     if(!player) return;
 
-    this.lightningModel?.update(delta);
-
     let ready = true;
     if(this.lightningFlashSec > 0){
       this.lightningFlashSec = Math.max(0, this.lightningFlashSec - delta);
@@ -557,8 +509,7 @@ export class AreaWeather {
         ready = false;
       }else{
         lightning.visible = false;
-        if(this.lightningModel) this.lightningModel.visible = false;
-      }
+        }
     }
     if(this.lightningDelaySec > 0){
       this.lightningDelaySec = Math.max(0, this.lightningDelaySec - delta);
@@ -593,11 +544,6 @@ export class AreaWeather {
     lightning.flashSerial++;
     const clip = this.lightningSource.animations?.find(a => a.name?.toLowerCase() === flashName);
     this.lightningFlashSec = clip?.length || 1;
-    if(this.lightningModel){
-      this.lightningModel.position.set(lightning.x, lightning.y, lightning.z);
-      this.lightningModel.visible = true;
-      this.lightningModel.playAnimation(flashName, false);
-    }
     this.playThunder(true);
   }
 
@@ -611,24 +557,12 @@ export class AreaWeather {
     }
   }
 
-  private clearWeatherModels(){
-    for(let i = 0; i < this.models.length; i++){
-      const model = this.models[i];
-      if(!model) continue;
-      model.remove();
-      model.dispose();
-    }
-    this.models = [];
-  }
+  /** The view drops its FX models when the visual type clears. */
+  private clearWeatherModels(){}
 
   private clearLightningModel(){
     this.lightningSource = undefined;
     this.visual.lightning.visible = false;
-    if(this.lightningModel){
-      this.lightningModel.remove();
-      this.lightningModel.dispose();
-      this.lightningModel = undefined;
-    }
   }
 
   destroy(){
