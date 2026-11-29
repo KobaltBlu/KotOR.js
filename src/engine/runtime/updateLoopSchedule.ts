@@ -68,16 +68,6 @@ export const MAX_GPU_FRAMES_IN_FLIGHT = 2;
 /** Give up waiting on a GPU fence after this long (driver stall / lost context). */
 export const MAX_GPU_FENCE_WAIT_MS = 100;
 
-/** Minimum slack added to the predicted tick length when aiming a draw at the next refresh. */
-export const PRESENT_MARGIN_MS = 2;
-/**
- * Per on-time draw, the adaptive margin decays toward PRESENT_MARGIN_MS by this
- * factor (~2–3 s half-life at 60 Hz), slower than misses recur on noisy machines.
- */
-export const PRESENT_MARGIN_DECAY = 0.995;
-/** Each missed refresh widens the margin by this fraction of a refresh interval. */
-export const PRESENT_MARGIN_GROW_FRAMES = 0.25;
-
 /** Smoothing for the work-time EWMA (weight of the newest sample). */
 const WORK_EWMA_ALPHA = 0.2;
 /** Smoothing for the display frame interval EWMA. */
@@ -172,22 +162,6 @@ export class UpdateLoopArm {
 
   /** Optional GPU back-pressure gate, consulted before each uncapped draw. */
   gpuFence: GpuFrameFence | null = null;
-  /** A draw was skipped because the GPU was behind (not a missed refresh to aim for). */
-  private gpuBound = false;
-
-  /** Rendering opportunities seen by the heartbeat. */
-  renderSeq = 0;
-  /** renderSeq at the last tick that drew a frame. */
-  private presentedSeq = -1;
-  /** Smoothed work of ticks that drew a frame (they cost more than sim-only ticks). */
-  presentWorkEwmaMs = -1;
-  /** Slack before the predicted refresh; grows on missed refreshes, decays when on time. */
-  presentMarginMs = PRESENT_MARGIN_MS;
-  /** Smoothed time between successive uncapped tick ends (≈ tick start spacing). */
-  tickSpacingEwmaMs = 0;
-  private lastArmAt = 0;
-  private tickPresented = false;
-
   /** performance.now() of last setTimeout input breath (idle or interval). */
   private lastInputBreathAt = 0;
 
@@ -244,7 +218,6 @@ export class UpdateLoopArm {
         this.frameIntervalMs += (interval - this.frameIntervalMs) * FRAME_EWMA_ALPHA;
       }
       this.lastRenderAt = t;
-      this.renderSeq++;
       this.backoffRatio = Math.max(BACKOFF_BASE_RATIO, this.backoffRatio * BACKOFF_DECAY);
       this.heartbeatId = requestAnimationFrame(beat);
     };
@@ -263,41 +236,12 @@ export class UpdateLoopArm {
   }
 
   /**
-   * Uncapped only: the browser composites the canvas once per display refresh,
-   * so drawing on every tick throws most frames away. Draw at most once per
-   * refresh, on the last tick that can still finish its draw before the
-   * refresh: i.e. draw now when the *next* tick would start too late. The
-   * window is at least one tick wide, so some tick always lands in it. If a
-   * refresh still passed with no draw, draw on the first tick after it.
+   * V-Sync off draws on every tick the GPU can take: a draw is skipped only
+   * while MAX_GPU_FRAMES_IN_FLIGHT drawn frames are still unfinished.
    */
   shouldPresentFrame(vsync: boolean, now: number): boolean {
-    if(vsync || !this.heartbeatId) return true;
-    if(this.presentedSeq === this.renderSeq) return false;
-    if(this.gpuFence && !this.gpuFence.isReady(now)){
-      this.gpuBound = true;
-      return false;
-    }
-    const missedRefresh = this.renderSeq - this.presentedSeq >= 2;
-    const nextRefreshAt = this.lastRenderAt + this.frameIntervalMs;
-    const drawTickMs = this.presentWorkEwmaMs >= 0 ? this.presentWorkEwmaMs : this.workEwmaMs;
-    const lead = Math.max(0, drawTickMs) + this.presentMarginMs;
-    const nextTickStart = now + Math.max(0, this.tickSpacingEwmaMs);
-    if(!missedRefresh && nextTickStart + lead < nextRefreshAt) return false;
-    // A refresh lost to a busy GPU says nothing about the draw's timing.
-    const gpuBound = this.gpuBound;
-    this.gpuBound = false;
-    if(missedRefresh && this.presentedSeq >= 0){
-      // A refresh went out with no new frame: aim earlier from now on.
-      if(!gpuBound) this.presentMarginMs = Math.min(
-        this.frameIntervalMs,
-        this.presentMarginMs + this.frameIntervalMs * PRESENT_MARGIN_GROW_FRAMES
-      );
-    }else{
-      this.presentMarginMs = Math.max(PRESENT_MARGIN_MS, this.presentMarginMs * PRESENT_MARGIN_DECAY);
-    }
-    this.presentedSeq = this.renderSeq;
-    this.tickPresented = true;
-    return true;
+    if(vsync || !this.gpuFence) return true;
+    return this.gpuFence.isReady(now);
   }
 
   isRenderStarved(now: number): boolean {
@@ -308,12 +252,6 @@ export class UpdateLoopArm {
     this.workEwmaMs = this.workEwmaMs < 0
       ? workMs
       : this.workEwmaMs + (workMs - this.workEwmaMs) * WORK_EWMA_ALPHA;
-    if(this.tickPresented){
-      this.tickPresented = false;
-      this.presentWorkEwmaMs = this.presentWorkEwmaMs < 0
-        ? workMs
-        : this.presentWorkEwmaMs + (workMs - this.presentWorkEwmaMs) * WORK_EWMA_ALPHA;
-    }
   }
 
   private armRaf(generation: number, onTick: () => void): void {
@@ -370,17 +308,7 @@ export class UpdateLoopArm {
     }
 
     const now = performance.now();
-    if(measured){
-      this.recordWork(workMs);
-      if(this.lastArmAt > 0){
-        const spacing = now - this.lastArmAt;
-        // Ignore gaps from pauses / hidden tabs; they are not the tick cadence.
-        if(spacing > 0 && spacing < this.renderStarvedThresholdMs()){
-          this.tickSpacingEwmaMs += (spacing - this.tickSpacingEwmaMs) * WORK_EWMA_ALPHA;
-        }
-      }
-      this.lastArmAt = now;
-    }
+    if(measured) this.recordWork(workMs);
     this.startHeartbeat(now);
 
     // The browser has missed rendering opportunities (and with them rAF-aligned

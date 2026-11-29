@@ -144,9 +144,10 @@ export class GameLoop {
       return;
     }
 
-    // Decide up front whether this tick draws: menus, the HUD and cursor
-    // hover only feed the drawn frame, so they run at draw rate on the time
-    // that passed since they last ran (once per tick when V-Sync paces it).
+    // Decide up front whether this tick draws (every tick, unless V-Sync is
+    // off and the GPU is still two frames behind). Menus, the HUD and cursor
+    // hover only feed the drawn frame, so they run on drawn ticks with the
+    // time that passed since they last ran.
     GameLoop.pendingRenderDelta += delta;
     const draw = GameState.updateLoop.shouldPresentFrame(GameLoop.isVSyncEnabled(), performance.now());
     if(draw){
