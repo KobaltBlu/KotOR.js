@@ -3,8 +3,8 @@ import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes, GroupTyp
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
-import * as THREE from 'three';
-import { Color, type Intersection, MathUtils, Vector2, Vector3 } from "@math";
+import { Box3, Color, type Intersection, MathUtils, Plane, Vector2, Vector3 } from "@math";
+import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 import { Project } from "@apps/forge/Project";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -79,6 +79,11 @@ export interface ModuleEditorSnapshot {
   vis?: Uint8Array;
 }
 
+/** A viewport scene node (as opposed to a ForgeGameObject). */
+function isSceneNode(object: unknown): object is KotOR.Gpu.Node {
+  return !!object && (object as { isObject3D?: boolean }).isObject3D === true;
+}
+
 export class TabModuleEditorState extends TabState {
 
   tabName: string = `Module Editor`;
@@ -105,13 +110,15 @@ export class TabModuleEditorState extends TabState {
   areFile: EditorFile | undefined;
   gitFile: EditorFile | undefined;
   groundColor: Color;
-  groundGeometry: THREE.WireframeGeometry<THREE.PlaneGeometry>;
-  groundMaterial: THREE.LineBasicMaterial;
-  groundMesh: THREE.LineSegments<THREE.WireframeGeometry<THREE.PlaneGeometry>, THREE.LineBasicMaterial>;
+  /** The ground grid (drawn by the viewport while visible); placement falls back to its z=0 plane. */
+  groundMesh: KotOR.Gpu.Node;
+  private readonly groundPlane = new Plane(new Vector3(0, 0, 1), 0);
+  private readonly groundHit = new Vector3();
+  private static readonly GROUND_HALF_SIZE = 1250;
   
   // Ghost preview for object placement
-  ghostPreviewMesh: THREE.Mesh;
-  entryMarker: THREE.Object3D;
+  ghostPreviewMesh: HelperNode;
+  entryMarker: KotOR.Gpu.Group;
   selectedEntryPoint: boolean = false;
   previewPosition: Vector3 = new Vector3();
   previewValid: boolean = false;
@@ -122,7 +129,7 @@ export class TabModuleEditorState extends TabState {
   private snapshotRestore: Promise<void> = Promise.resolve();
   private ctrlSnapToggle: boolean = false;
   private shiftSelecting: boolean = false;
-  private pathOverlayGroup: THREE.Group = new THREE.Group();
+  private pathOverlayGroup: KotOR.Gpu.Group = new KotOR.Gpu.Group();
   private multiSelectPrevPos: Vector3 = new Vector3();
   private multiSelectPrevRotZ: number = 0;
   private multiSelectTracking: boolean = false;
@@ -166,30 +173,22 @@ export class TabModuleEditorState extends TabState {
     
     // Geometry
     this.groundColor = new Color(0.5, 0.5, 0.5);
-    this.groundGeometry = new THREE.WireframeGeometry(new THREE.PlaneGeometry( 2500, 2500, 100, 100 ));
-    this.groundMaterial = new THREE.LineBasicMaterial( { color: this.groundColor, linewidth: 2 } );
-    this.groundMesh = new THREE.LineSegments( this.groundGeometry, this.groundMaterial );
+    this.groundMesh = new KotOR.Gpu.Node();
+    this.groundMesh.name = 'module-ground';
     this.groundMesh.userData.excludeFromCameraFocus = true;
 
-    // Create ghost preview mesh for object placement
-    const ghostGeometry = new THREE.BoxGeometry(1, 1, 1);
-    const ghostMaterial = new THREE.MeshBasicMaterial({ 
-      color: 0x00ff00,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.5
-    });
-    this.ghostPreviewMesh = new THREE.Mesh(ghostGeometry, ghostMaterial);
+    // Ghost preview box for object placement (a unit box scaled to the blueprint's bounds)
+    this.ghostPreviewMesh = createHelperNode('placement-ghost', undefined, new Box3(new Vector3(-0.5, -0.5, -0.5), new Vector3(0.5, 0.5, 0.5)));
+    this.ghostPreviewMesh.userData.color = 0x00ff00;
     this.ghostPreviewMesh.visible = false;
     this.ghostPreviewMesh.userData.excludeFromCameraFocus = true;
 
-    this.entryMarker = new THREE.Group();
+    // Entry marker: XYZ axes (drawn as editor lines) and an upright pole.
+    this.entryMarker = new KotOR.Gpu.Group();
+    this.entryMarker.name = 'module-entry';
     this.entryMarker.userData.excludeFromCameraFocus = true;
-    this.entryMarker.add(new THREE.AxesHelper(1.25));
-    const entryPole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.04, 0.04, 1.2, 8),
-      new THREE.MeshBasicMaterial({ color: 0x66ccff })
-    );
+    this.entryMarker.add(createHelperNode('entry-axes', undefined, new Box3(new Vector3(0, 0, 0), new Vector3(1.25, 1.25, 1.25))));
+    const entryPole = createHelperNode('entry-pole', undefined, new Box3(new Vector3(-0.04, -0.6, -0.04), new Vector3(0.04, 0.6, 0.04)));
     entryPole.position.z = 0.6;
     entryPole.rotation.x = Math.PI / 2;
     this.entryMarker.add(entryPole);
@@ -518,19 +517,19 @@ export class TabModuleEditorState extends TabState {
 
   /** What the WebGPU viewport draws for the editor: ground, object helpers, the entry marker, placement ghost and path overlay. */
   private registerGpuViews(): void {
-    const shown = (object: THREE.Object3D): boolean => {
-      for(let node: THREE.Object3D | null = object; node; node = node.parent){
+    const shown = (object: KotOR.Gpu.Node): boolean => {
+      for(let node: KotOR.Gpu.Node | null = object; node; node = node.parent){
         if(!node.visible) return false;
       }
       return true;
     };
     this.ui3DRenderer.gpuLines.set('module', (lines) => {
-      if(this.groundMesh?.visible){
+      if(this.groundMesh?.visible && this.groundMesh.parent){
         lines.grid(2500, 100, this.groundColor.getHex('srgb-linear'));
       }
       const entry = this.entryMarker;
       if(entry && shown(entry) && entry.parent){
-        entry.updateMatrixWorld();
+        entry.updateWorldMatrix(true, false);
         const e = entry.matrixWorld.elements;
         const o = { x: e[12], y: e[13], z: e[14] };
         const axis = (i: number, color: number) => {
@@ -544,7 +543,7 @@ export class TabModuleEditorState extends TabState {
     this.ui3DRenderer.gpuHighlights.set('module', () => this.highlightService.gpuHighlights());
   }
 
-  private moduleGpuMarkers(shown: (object: THREE.Object3D) => boolean): KotOR.ForgeMarker[] {
+  private moduleGpuMarkers(shown: (object: KotOR.Gpu.Node) => boolean): KotOR.ForgeMarker[] {
     const markers: KotOR.ForgeMarker[] = [];
     const area = this.module?.area;
     if(area){
@@ -556,16 +555,16 @@ export class TabModuleEditorState extends TabState {
     }
     const entry = this.entryMarker;
     if(entry && entry.parent && shown(entry)){
-      const pole = entry.children.find((c) => c instanceof THREE.Mesh);
+      const pole = entry.getObjectByName('entry-pole');
       if(pole){
-        pole.updateMatrixWorld();
+        pole.updateWorldMatrix(true, false);
         markers.push({ key: entry, shape: { kind: 'cylinder', radius: 0.04, height: 1.2, segments: 8 }, matrix: pole.matrixWorld.elements, color: 0x66ccff });
       }
     }
     const ghost = this.ghostPreviewMesh;
     if(ghost?.visible && ghost.parent){
-      ghost.updateMatrixWorld();
-      markers.push({ key: ghost, shape: { kind: 'box', x: 1, y: 1, z: 1 }, matrix: ghost.matrixWorld.elements, color: 0x00ff00, wireframe: true, pickable: false });
+      ghost.updateWorldMatrix(true, false);
+      markers.push({ key: ghost, shape: { kind: 'box', x: 1, y: 1, z: 1 }, matrix: ghost.matrixWorld.elements, color: ghost.userData.color ?? 0x00ff00, opacity: 0.5, wireframe: true, pickable: false });
     }
     const overlay = this.pathOverlayGroup;
     if(overlay.parent && shown(overlay)){
@@ -655,8 +654,6 @@ export class TabModuleEditorState extends TabState {
     // Dispose ghost preview
     if(this.ghostPreviewMesh){
       this.ui3DRenderer.scene.remove(this.ghostPreviewMesh);
-      this.ghostPreviewMesh.geometry.dispose();
-      (this.ghostPreviewMesh.material as THREE.Material).dispose();
     }
     
     this.ui3DRenderer.destroy();
@@ -800,11 +797,11 @@ export class TabModuleEditorState extends TabState {
       this.ghostPreviewMesh.position.copy(this.previewPosition);
       this.ghostPreviewMesh.visible = true;
       this.previewValid = true;
-      (this.ghostPreviewMesh.material as THREE.MeshBasicMaterial).color.setHex(0x00ff00);
+      this.ghostPreviewMesh.userData.color = 0x00ff00;
     } else {
       if(this.ghostPreviewMesh){
         this.ghostPreviewMesh.visible = false;
-        (this.ghostPreviewMesh.material as THREE.MeshBasicMaterial).color.setHex(0xff0000);
+        this.ghostPreviewMesh.userData.color = 0xff0000;
       }
       this.previewValid = false;
     }
@@ -859,20 +856,16 @@ export class TabModuleEditorState extends TabState {
     // Try to intersect with walkmesh first, then ground plane
     let intersection: Intersection | null = null;
     
-    // Use cached walkmesh objects from ForgeArea
-    const walkmeshObjects = this.module.area.getWalkmeshObjects();
-    if(walkmeshObjects.length > 0){
-      const walkmeshIntersects = this.ui3DRenderer.raycaster.intersectObjects(walkmeshObjects, true);
-      if(walkmeshIntersects.length > 0){
-        intersection = walkmeshIntersects[0];
-      }
-    }
-    
-    // Fallback to ground plane if no walkmesh intersection
+    // Room walkmeshes, where they are drawn
+    intersection = this.module.area.raycastWalkmeshes(this.ui3DRenderer.raycaster);
+
+    // Fallback to the ground grid's plane if no walkmesh intersection
     if(!intersection && this.groundMesh){
-      const planeIntersects = this.ui3DRenderer.raycaster.intersectObject(this.groundMesh);
-      if(planeIntersects.length > 0){
-        intersection = planeIntersects[0];
+      const ray = this.ui3DRenderer.raycaster.ray;
+      const point = ray.intersectPlane(this.groundPlane, this.groundHit);
+      const half = TabModuleEditorState.GROUND_HALF_SIZE;
+      if(point && Math.abs(point.x) <= half && Math.abs(point.y) <= half){
+        intersection = { distance: ray.origin.distanceTo(point), point: point.clone(), object: this.groundMesh } as Intersection;
       }
     }
 
@@ -960,7 +953,7 @@ export class TabModuleEditorState extends TabState {
     this.processEventListener('onControlModeChange', [mode]);
   }
 
-  onSelect(gameObject: ForgeGameObject | THREE.Object3D | undefined){
+  onSelect(gameObject: ForgeGameObject | KotOR.Gpu.Node | undefined){
     if(this.tabMode === ModuleEditorTabMode.PREVIEW){
       return;
     }
@@ -968,8 +961,8 @@ export class TabModuleEditorState extends TabState {
     if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
       return;
     }
-    if(gameObject instanceof THREE.Object3D){
-      let current: THREE.Object3D | null = gameObject;
+    if(isSceneNode(gameObject)){
+      let current: KotOR.Gpu.Node | null = gameObject;
       while(current){
         if(current.userData?.moduleEntry){
           this.selectedEntryPoint = true;
@@ -984,7 +977,7 @@ export class TabModuleEditorState extends TabState {
     this.selectedEntryPoint = false;
     
     // Check if a vertex helper was selected (pick may hit fill/outline child mesh)
-    if(gameObject instanceof THREE.Object3D && gameObject.userData?.vertexIndex !== undefined){
+    if(isSceneNode(gameObject) && gameObject.userData?.vertexIndex !== undefined){
       const forgeGameObject = gameObject.userData.forgeGameObject as ForgeTrigger | ForgeEncounter;
       if(forgeGameObject && (forgeGameObject instanceof ForgeTrigger || forgeGameObject instanceof ForgeEncounter)){
         const vertexIndex = gameObject.userData.vertexIndex as number;
@@ -1001,9 +994,9 @@ export class TabModuleEditorState extends TabState {
     // Otherwise, select the game object
     if(gameObject instanceof ForgeGameObject){
       this.selectGameObject(gameObject, this.shiftSelecting);
-    } else if(gameObject instanceof THREE.Object3D){
+    } else if(isSceneNode(gameObject)){
       // Try to find ForgeGameObject from userData
-      let current: THREE.Object3D | null = gameObject;
+      let current: KotOR.Gpu.Node | null = gameObject;
       while(current){
         if(current.userData?.forgeGameObject instanceof ForgeGameObject){
           this.selectGameObject(current.userData.forgeGameObject);
@@ -1589,11 +1582,7 @@ export class TabModuleEditorState extends TabState {
   /** Read-only PTH markers in the module viewport (deep edit stays in PTH tab). */
   async refreshPathOverlay(): Promise<void> {
     while(this.pathOverlayGroup.children.length){
-      const child = this.pathOverlayGroup.children.pop();
-      if(child instanceof THREE.Mesh){
-        child.geometry.dispose();
-        (child.material as THREE.Material).dispose();
-      }
+      this.pathOverlayGroup.children[this.pathOverlayGroup.children.length - 1].removeFromParent();
     }
     const area = this.module?.area;
     if(!area){
@@ -1612,16 +1601,10 @@ export class TabModuleEditorState extends TabState {
       }
       const gff = new KotOR.GFFObject(buffer);
       const pathPoints = gff.getFieldByLabel('Path_Points')?.getChildStructs() || [];
-      const sphere = new THREE.SphereGeometry(0.2, 10, 8);
-      const material = new THREE.MeshBasicMaterial({
-        color: 0xffcc66,
-        transparent: true,
-        opacity: 0.7,
-        depthTest: false,
-      });
       for(let i = 0; i < pathPoints.length; i++){
         const point = KotOR.PathPoint.FromGFFStruct(pathPoints[i]);
-        const marker = new THREE.Mesh(sphere, material);
+        // Drawn as an always-on-top sphere (see moduleGpuMarkers).
+        const marker = new KotOR.Gpu.Node();
         marker.position.copy(point.vector);
         marker.position.z += 0.15;
         marker.name = `pth-point-${i}`;

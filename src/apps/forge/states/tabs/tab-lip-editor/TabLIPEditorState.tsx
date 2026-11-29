@@ -1,4 +1,3 @@
-import { asThree } from "@apps/forge/helpers/sceneBridge";
 import React from "react";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs/TabState";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
@@ -16,7 +15,6 @@ import { FileLocationType } from "@apps/forge/enum/FileLocationType";
 import { RhubarbPhonemeService, PhonemeGenerationProgress } from "@apps/forge/states/tabs/tab-lip-editor/AudioPhonemeService";
 import { convertTimedPhonemesToKeyframes, mapPhonemeToShape, PHN_INVALID, TimedPhonemeResult } from "@apps/forge/states/tabs/tab-lip-editor/PhonemeToLIPShape";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from 'three';
 import { Box3, Vector3 } from "@math";
 import { utxShouldShow3DPreview } from "@apps/forge/helpers/utxPreview3D";
 import { forgeLipSettings, resolvePersistedLipHead, ForgeLipSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -112,8 +110,7 @@ export class TabLIPEditorState extends TabState {
   scrubDuration: number|undefined;
 
   head: KotOR.OdysseyModel3D;
-  head_hook: THREE.Object3D = new THREE.Object3D();
-  pointLight: THREE.PointLight;
+  head_hook: KotOR.Gpu.Node = new KotOR.Gpu.Node();
 
   ui3DRenderer: UI3DRenderer;
   box3: Box3 = new Box3();
@@ -182,7 +179,7 @@ export class TabLIPEditorState extends TabState {
 
     // Ensure persisted preview head is present when tab is shown,
     // even if openFile has not completed yet.
-    if(!(this.head instanceof THREE.Object3D)){
+    if(!(this.head instanceof KotOR.OdysseyModel3D)){
       this.loadHead(this.current_head);
     }
 
@@ -307,7 +304,7 @@ export class TabLIPEditorState extends TabState {
   loadHead(model_name = DEFAULT_HEAD){
     return new Promise<void>( (resolve, reject) => {
       const resolved = this.resolvePreviewHead(model_name || DEFAULT_HEAD);
-      if(this.current_head === resolved && this.head instanceof THREE.Object3D){
+      if(this.current_head === resolved && this.head instanceof KotOR.OdysseyModel3D){
         forgeLipSettings.set({ head: this.current_head });
         this.processEventListener<TabLIPEditorStateEventListenerTypes>('onHeadChange', []);
         resolve();
@@ -332,12 +329,12 @@ export class TabLIPEditorState extends TabState {
           editorMode: true
         }).then((model: KotOR.OdysseyModel3D) => {
 
-          if(this.head instanceof THREE.Object3D){
+          if(this.head instanceof KotOR.OdysseyModel3D){
             this.head.parent?.remove(this.head);
           }
 
           this.head = model;
-          this.head_hook.add(asThree(this.head));
+          this.head_hook.add(this.head);
           this.box3.setFromObject(this.head);
 
           this.head.playAnimation('tlknorm', true);

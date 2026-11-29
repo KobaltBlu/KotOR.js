@@ -1,4 +1,3 @@
-import { asThree } from "@apps/forge/helpers/sceneBridge";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 
@@ -395,14 +394,14 @@ export class ForgePlaceable extends ForgeGameObject {
 
     if(!this.templateResRef){
       this.model = new KotOR.OdysseyModel3D();
-      this.container.add(asThree(this.model));
+      this.container.add(this.model);
       return this.model;
     }
 
     const modelName = this.stringCleaner(this.kPlaceableAppearance?.modelname);
     if(!modelName){
       this.model = new KotOR.OdysseyModel3D();
-      this.container.add(asThree(this.model));
+      this.container.add(this.model);
       return this.model;
     }
 
@@ -415,11 +414,11 @@ export class ForgePlaceable extends ForgeGameObject {
         editorMode: true
       });
       this.model = model;
-      this.container.add(asThree(this.model));
+      this.container.add(this.model);
       return this.model;
     }catch(e){
       this.model = new KotOR.OdysseyModel3D();
-      this.container.add(asThree(this.model));
+      this.container.add(this.model);
       return this.model;
     }
   }

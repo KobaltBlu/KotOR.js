@@ -1,11 +1,9 @@
-import { asThree } from "@apps/forge/helpers/sceneBridge";
 import React from "react";
 import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from 'three';
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import { TabLYTEditor } from "@apps/forge/components/tabs/tab-lyt-editor/TabLYTEditor";
 import { ILayoutRoom } from "@core/interface/resource/ILayoutRoom";
@@ -41,7 +39,8 @@ export class TabLYTEditorState extends TabState {
   roomEntries: LYTRoomEntry[] = [];
   selectedRoomIndex: number = -1;
   modelViewerLayerVisibility: ModelViewerLayerVisibility = { ...forgeViewportSettings.get().layers };
-  groundGridGroup: THREE.Group = new THREE.Group();
+  /** The ground grids, drawn as editor lines while visible. */
+  groundGridGroup: KotOR.Gpu.Group = new KotOR.Gpu.Group();
 
   editor: monacoEditor.editor.IStandaloneCodeEditor;
   monaco: typeof monacoEditor;
@@ -57,20 +56,14 @@ export class TabLYTEditorState extends TabState {
   constructor(options: BaseTabStateOptions = {}) {
     super(options);
 
-    const grid1 = new THREE.GridHelper(250, 26, 0x00FF00);
-    grid1.rotation.x = -Math.PI / 2;
-
-    const grid2 = new THREE.GridHelper(250, 2, 0xFF0000);
-    grid2.rotation.x = -Math.PI / 2;
-
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.windowPower = forgeViewportSettings.get().windPower;
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
     this.ui3DRenderer.addEventListener('onBeforeRender', this.animate.bind(this));
-    this.groundGridGroup.add(grid1);
-    this.groundGridGroup.add(grid2);
+    this.groundGridGroup.name = 'lyt-ground-grid';
+    this.groundGridGroup.userData.excludeFromCameraFocus = true;
     this.ui3DRenderer.scene.add(this.groundGridGroup);
-    // The same ground grids for the WebGPU viewport.
+    // The ground grids: 26 green divisions with red centre lines.
     this.ui3DRenderer.gpuLines.set('lyt', (lines) => {
       if (!this.groundGridGroup.visible) return;
       lines.grid(250, 26, 0x888888, null, 0x00ff00);
@@ -208,7 +201,7 @@ export class TabLYTEditorState extends TabState {
           if (model) {
             model.position.copy(room.position);
             model.userData.roomIndex = i;
-            this.ui3DRenderer.selectable.add(asThree(model));
+            this.ui3DRenderer.selectable.add(model);
             entry.model = model;
           }
         }
@@ -266,15 +259,15 @@ export class TabLYTEditorState extends TabState {
     for (const entry of this.roomEntries) {
       if (entry.model) {
         entry.model.dispose();
-        this.ui3DRenderer.selectable.remove(asThree(entry.model));
+        this.ui3DRenderer.selectable.remove(entry.model);
       }
     }
     this.roomEntries = [];
     this.selectRoom(-1);
   }
 
-  private findRoomIndexFromObject(object: THREE.Object3D): number {
-    let current: THREE.Object3D | null = object;
+  private findRoomIndexFromObject(object: KotOR.Gpu.Node): number {
+    let current: KotOR.Gpu.Node | null = object;
     while (current) {
       if (current.userData.roomIndex !== undefined) {
         return current.userData.roomIndex as number;
@@ -284,7 +277,7 @@ export class TabLYTEditorState extends TabState {
     return -1;
   }
 
-  private onSelect(object: THREE.Object3D | undefined): void {
+  private onSelect(object: KotOR.Gpu.Node | undefined): void {
     this.ui3DRenderer.selectionBox.visible = false;
     if (object) {
       const roomIndex = this.findRoomIndexFromObject(object);

@@ -1,4 +1,4 @@
-import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
+import { ForgeGameObject, createHelperNode, helperBoundsGeometry, type HelperBoundsGeometry, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 import {
   createVertexHandle,
@@ -6,14 +6,9 @@ import {
   setVertexHandleSelected,
 } from "@apps/forge/module-editor/vertexHandleVisuals";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from "three";
-import { Vector2, Vector3 } from "@math";
+import { ShapeUtils, Vector2, Vector3 } from "@math";
 
 const DEFAULT_OFFSET_Z = 0.01;
-const TRIGGER_MATERIAL = new THREE.MeshBasicMaterial({
-  color: 0xFF0000,
-  side: THREE.DoubleSide
-});
 
 export class ForgeTrigger extends ForgeGameObject {
   vertices: Vector3[] = [
@@ -60,13 +55,13 @@ export class ForgeTrigger extends ForgeGameObject {
   trapType: number = 0;
   t_type: number = 0;
 
-  bufferGeometry: THREE.BufferGeometry;
-  mesh: THREE.Mesh;
+  /** The polygon's bounds (framing, selection); the viewport draws the polygon itself. */
+  bufferGeometry: HelperBoundsGeometry;
+  mesh: HelperNode;
 
   // Vertex manipulation helpers
-  vertexHelperGeometry = new THREE.BoxGeometry(1, 1, 1, 1, 1);
-  vertexHelpersGroup: THREE.Group = new THREE.Group();
-  vertexHelpers: THREE.Object3D[] = [];
+  vertexHelpersGroup: KotOR.Gpu.Group = new KotOR.Gpu.Group();
+  vertexHelpers: KotOR.Gpu.Node[] = [];
   vertexHelperSize: number = 0.125;
   /** The polygon as last triangulated, for the GPU viewport. */
   polygon: { positions: number[]; index: number[]; revision: number } = { positions: [], index: [], revision: 0 };
@@ -220,30 +215,29 @@ export class ForgeTrigger extends ForgeGameObject {
   }
 
   buildGeometry(){
-    if(!this.bufferGeometry){
-      this.bufferGeometry = new THREE.BufferGeometry();
-    }
     const vertices = this.vertices.slice();
     const holes: Vector2[][] = [];
-    const triangles = THREE.ShapeUtils.triangulateShape ( vertices, holes );
-    this.bufferGeometry.setIndex(triangles.flat());
+    const triangles = ShapeUtils.triangulateShape( vertices, holes );
     this.polygon = {
       positions: vertices.flatMap((v: Vector3) => [v.x, v.y, v.z]),
       index: triangles.flat(),
       revision: this.polygon.revision + 1,
     };
-    this.bufferGeometry.setAttribute( 'position', new THREE.Float32BufferAttribute( vertices.map( (v: Vector3) => v.toArray() ).flat(), 3 ) );
-    this.bufferGeometry.computeVertexNormals();
-    this.bufferGeometry.computeBoundingSphere();
+    if(!this.bufferGeometry){
+      this.bufferGeometry = helperBoundsGeometry();
+    }
+    this.bufferGeometry.boundingBox.setFromPoints(vertices);
+    if(this.mesh) this.updateBoundingBox();
   }
 
   async load(){
     this.buildGeometry();
     if(!this.mesh){
-      this.mesh = new THREE.Mesh(this.bufferGeometry, TRIGGER_MATERIAL);
+      this.mesh = createHelperNode('polygon-bounds', this);
       this.container.add(this.mesh);
     }
     this.mesh.geometry = this.bufferGeometry;
+    this.updateBoundingBox();
     
     // Initialize vertex helpers group
     this.vertexHelpersGroup.visible = false;
@@ -268,7 +262,7 @@ export class ForgeTrigger extends ForgeGameObject {
     // Create helpers for each vertex
     for(let i = 0; i < this.vertices.length; i++){
       const vertex = this.vertices[i];
-      const helper = createVertexHandle(this.vertexHelperGeometry, this.vertexHelperSize, {
+      const helper = createVertexHandle(this.vertexHelperSize, {
         vertexIndex: i,
         forgeGameObject: this,
       });
@@ -316,7 +310,7 @@ export class ForgeTrigger extends ForgeGameObject {
     }
   }
 
-  updateVertexFromHelper(vertexIndex: number, helper: THREE.Object3D){
+  updateVertexFromHelper(vertexIndex: number, helper: KotOR.Gpu.Node){
     if(vertexIndex >= 0 && vertexIndex < this.vertices.length){
       const vertex = this.vertices[vertexIndex];
       const localPos = helper.position.clone();

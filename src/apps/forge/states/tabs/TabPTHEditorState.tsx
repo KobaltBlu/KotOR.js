@@ -1,4 +1,3 @@
-import { asThree } from "@apps/forge/helpers/sceneBridge";
 import React from "react";
 import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -6,7 +5,7 @@ import { TabPTHEditor } from "@apps/forge/components/tabs/tab-pth-editor/TabPTHE
 import { CameraFocusMode, GroupType, ObjectType, UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from 'three';
+import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import { Box3, type Intersection, Plane, Raycaster, Vector3 } from "@math";
 import { gffFromSnapshot, snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
 import { pthCanLoadRoomModels } from "@apps/forge/helpers/pthMap2D";
@@ -27,15 +26,20 @@ export enum TabPTHEditorControlMode {
   PAN = 3,
 };
 
+/** Bounds of a point sphere (radius 0.5), for framing and selection. */
+function pointBounds(): Box3 {
+  return new Box3(new Vector3(-0.5, -0.5, -0.5), new Vector3(0.5, 0.5, 0.5));
+}
+
 export class TabPTHEditorState extends TabState {
   tabName: string = `PTH`;
   blueprint: KotOR.GFFObject;
 
   points: KotOR.PathPoint[] = [];
   ui3DRenderer: UI3DRenderer;
-  pathHelperGroup: THREE.Group;
-  pointMeshes: THREE.Mesh[] = [];
-  connectionLines: THREE.LineSegments;
+  pathHelperGroup: KotOR.Gpu.Group;
+  /** One node per path point: the viewport draws a sphere there, the gizmo moves it. */
+  pointMeshes: HelperNode[] = [];
   layout: KotOR.LYTObject;
   layoutModels: KotOR.OdysseyModel3D[] = [];
   walkmeshes: KotOR.OdysseyWalkMesh[] = [];
@@ -53,7 +57,7 @@ export class TabPTHEditorState extends TabState {
   selectedPointB: KotOR.PathPoint;
 
   // Ghost preview for point placement
-  ghostPreviewMesh: THREE.Mesh;
+  ghostPreviewMesh: HelperNode;
   previewPosition: Vector3 = new Vector3();
   previewValid: boolean = false;
 
@@ -66,7 +70,7 @@ export class TabPTHEditorState extends TabState {
     this.ui3DRenderer.addEventListener('onBeforeRender', this.animate.bind(this));
 
     // Create a group to hold all path visualization elements
-    this.pathHelperGroup = new THREE.Group();
+    this.pathHelperGroup = new KotOR.Gpu.Group();
     this.ui3DRenderer.scene.add(this.pathHelperGroup);
 
     this.setContentView(<TabPTHEditor tab={this}></TabPTHEditor>);
@@ -96,14 +100,8 @@ export class TabPTHEditorState extends TabState {
     }
 
     // Create ghost preview mesh
-    const ghostGeometry = new THREE.SphereGeometry(0.5, 16, 16);
-    const ghostMaterial = new THREE.MeshBasicMaterial({
-      color: 0x00ff00,
-      wireframe: false,
-      transparent: true,
-      opacity: 0.5
-    });
-    this.ghostPreviewMesh = new THREE.Mesh(ghostGeometry, ghostMaterial);
+    this.ghostPreviewMesh = createHelperNode('pth-ghost', undefined, pointBounds());
+    this.ghostPreviewMesh.userData.excludeFromCameraFocus = true;
     this.ghostPreviewMesh.visible = false;
     this.pathHelperGroup.add(this.ghostPreviewMesh);
     this.registerGpuViews();
@@ -491,7 +489,7 @@ export class TabPTHEditorState extends TabState {
     }
     const point = this.points[pointIndex];
     if(point && this.roomsLoaded && controls){
-      const mesh = this.pointMeshes[pointIndex] as THREE.Mesh;
+      const mesh = this.pointMeshes[pointIndex];
       if(mesh){
         controls.attach(mesh);
         controls.size = 0.5;
@@ -509,7 +507,7 @@ export class TabPTHEditorState extends TabState {
   private onTransformControlsChange(): void {
     if(this.selectedPointIndex < 0 || this.selectedPointIndex >= this.points.length) return;
 
-    const mesh = this.pointMeshes[this.selectedPointIndex] as THREE.Mesh;
+    const mesh = this.pointMeshes[this.selectedPointIndex];
     if(!mesh) return;
 
     const point = this.points[this.selectedPointIndex];
@@ -520,8 +518,6 @@ export class TabPTHEditorState extends TabState {
     // Update point vector from mesh position
     point.vector.copy(mesh.position);
 
-    // Update connection lines
-    this.updateConnectionLines();
     this.markUnsaved();
     this.notifyPathChanged();
   }
@@ -536,57 +532,6 @@ export class TabPTHEditorState extends TabState {
     this.notifyPathChanged();
   }
 
-  private updateConnectionLines(): void {
-    if(!this.connectionLines) return;
-
-    const positions: number[] = [];
-    const colors: number[] = [];
-
-    for(let i = 0; i < this.points.length; i++){
-      const point = this.points[i];
-      for(let j = 0; j < point.connections.length; j++){
-        const connectedPoint = point.connections[j];
-
-        // Add line from current point to connected point
-        positions.push(
-          point.vector.x, point.vector.y, point.vector.z || 0,
-          connectedPoint.vector.x, connectedPoint.vector.y, connectedPoint.vector.z || 0
-        );
-
-        // Add colors (cyan for connections)
-        colors.push(
-          0, 1, 1, // cyan
-          0, 1, 1  // cyan
-        );
-      }
-    }
-
-    if(positions.length > 0){
-      const positionArray = new Float32Array(positions);
-      const colorArray = new Float32Array(colors);
-
-      const positionAttribute = this.connectionLines.geometry.getAttribute('position') as THREE.BufferAttribute;
-      if(positionAttribute && positionAttribute.array.length === positionArray.length){
-        // Update existing attribute
-        (positionAttribute.array as Float32Array).set(positionArray);
-        positionAttribute.needsUpdate = true;
-      } else {
-        // Recreate attribute if size changed
-        this.connectionLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positionArray, 3));
-      }
-
-      const colorAttribute = this.connectionLines.geometry.getAttribute('color') as THREE.BufferAttribute;
-      if(colorAttribute && colorAttribute.array.length === colorArray.length){
-        // Update existing attribute
-        (colorAttribute.array as Float32Array).set(colorArray);
-        colorAttribute.needsUpdate = true;
-      } else {
-        // Recreate attribute if size changed
-        this.connectionLines.geometry.setAttribute('color', new THREE.Float32BufferAttribute(colorArray, 3));
-      }
-    }
-  }
-
   private updatePathVisualization(): void {
     if(!this.roomsLoaded){
       return;
@@ -594,74 +539,21 @@ export class TabPTHEditorState extends TabState {
     // Clear existing meshes
     this.pointMeshes.forEach(mesh => {
       this.ui3DRenderer.selectable.remove(mesh);
-      mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
     });
     this.pointMeshes = [];
 
-    // Remove existing connection lines
-    if(this.connectionLines){
-      this.pathHelperGroup.remove(this.connectionLines);
-      this.connectionLines.geometry.dispose();
-      (this.connectionLines.material as THREE.Material).dispose();
-      this.connectionLines = undefined as any;
-    }
-
     if(this.points.length === 0) return;
-
-    // Create shared material for points (geometry will be created per mesh)
-    const pointMaterial = new THREE.MeshBasicMaterial({
-      color: 0x00ff00,
-      wireframe: false
-    });
 
     // Create visual indicators for each point
     for(let i = 0; i < this.points.length; i++){
       const point = this.points[i];
-      const sphereGeometry = new THREE.SphereGeometry(0.5, 16, 16);
-      const sphere = new THREE.Mesh(sphereGeometry, pointMaterial);
+      const sphere = createHelperNode(`pth-point-${i}`, undefined, pointBounds());
       sphere.position.set(point.vector.x, point.vector.y, point.vector.z || 0);
       sphere.userData.pointIndex = i;
       this.ui3DRenderer.selectable.add(sphere);
       this.pointMeshes.push(sphere);
     }
-
-    // Create lines for connections
-    const connectionGeometry = new THREE.BufferGeometry();
-    const positions: number[] = [];
-    const colors: number[] = [];
-
-    for(let i = 0; i < this.points.length; i++){
-      const point = this.points[i];
-      for(let j = 0; j < point.connections.length; j++){
-        const connectedPoint = point.connections[j];
-
-        // Add line from current point to connected point
-        positions.push(
-          point.vector.x, point.vector.y, point.vector.z || 0,
-          connectedPoint.vector.x, connectedPoint.vector.y, connectedPoint.vector.z || 0
-        );
-
-        // Add colors (cyan for connections)
-        colors.push(
-          0, 1, 1, // cyan
-          0, 1, 1  // cyan
-        );
-      }
-    }
-
-    if(positions.length > 0){
-      connectionGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      connectionGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-
-      const connectionMaterial = new THREE.LineBasicMaterial({
-        vertexColors: true,
-        linewidth: 2
-      });
-
-      this.connectionLines = new THREE.LineSegments(connectionGeometry, connectionMaterial);
-      this.pathHelperGroup.add(this.connectionLines);
-    }
+    // Connections are drawn from the points each frame (see registerGpuViews).
   }
 
   public async loadRoomModels(): Promise<boolean> {
@@ -752,7 +644,7 @@ export class TabPTHEditorState extends TabState {
               console.log(`No walkmesh found for room: ${room.name}`);
             }
 
-            this.ui3DRenderer.addObjectToGroup(asThree(model), GroupType.ROOMS);
+            this.ui3DRenderer.addObjectToGroup(model, GroupType.ROOMS);
             this.layoutModels.push(model);
           }
         }
@@ -881,7 +773,7 @@ export class TabPTHEditorState extends TabState {
 
   private disposeLayoutModels(): void {
     this.layoutModels.forEach(model => {
-      this.ui3DRenderer.removeObjectFromGroup(asThree(model), GroupType.ROOMS);
+      this.ui3DRenderer.removeObjectFromGroup(model, GroupType.ROOMS);
       try {
         model.dispose();
       } catch (e) {
@@ -902,8 +794,6 @@ export class TabPTHEditorState extends TabState {
     // Dispose ghost preview
     if(this.ghostPreviewMesh){
       this.pathHelperGroup.remove(this.ghostPreviewMesh);
-      this.ghostPreviewMesh.geometry.dispose();
-      (this.ghostPreviewMesh.material as THREE.Material).dispose();
     }
 
     super.destroy();
@@ -992,7 +882,7 @@ export class TabPTHEditorState extends TabState {
 
 /** The path point a selection names: the viewport hands over the picked object (or a raycast hit holding it). */
 function pthPointIndexOf(picked: unknown): number | undefined {
-  const object = (picked as { object?: THREE.Object3D } | undefined)?.object ?? (picked as THREE.Object3D | undefined);
+  const object = (picked as { object?: KotOR.Gpu.Node } | undefined)?.object ?? (picked as KotOR.Gpu.Node | undefined);
   const index = object?.userData?.pointIndex;
   return typeof index === 'number' ? index : undefined;
 }

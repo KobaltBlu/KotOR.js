@@ -1,4 +1,3 @@
-import { asThree } from "@apps/forge/helpers/sceneBridge";
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
@@ -421,7 +420,7 @@ export class ForgeCreature extends ForgeGameObject {
     const appearance = this.creatureAppearance;
     if(!appearance?.getBodyModelInfo){
       this.model = new KotOR.OdysseyModel3D();
-      this.container.add(asThree(this.model));
+      this.container.add(this.model);
       return this.model;
     }
     let bodyVariation: string = this.templateSlots.armorItem?.bodyVariation || '';
@@ -452,7 +451,7 @@ export class ForgeCreature extends ForgeGameObject {
     }catch(e){
       this.model = new KotOR.OdysseyModel3D();
     }
-    this.container.add(asThree(this.model));
+    this.container.add(this.model);
 
     // this.updateCameraFocus;
 

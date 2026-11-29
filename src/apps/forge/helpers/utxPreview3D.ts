@@ -10,7 +10,7 @@ import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabState } from "@apps/forge/states/tabs/TabState";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
 import { forgeBlueprintsSettings } from "@apps/forge/settings/forgeEditorsSettings";
-import * as THREE from "three";
+import type * as KotOR from "@apps/forge/KotOR";
 
 export function utxShouldShow3DPreview(): boolean {
   return ForgeState.hasGameData && forgeBlueprintsSettings.get().show3DPreview;
@@ -19,7 +19,7 @@ export function utxShouldShow3DPreview(): boolean {
 export interface UtxPreviewObject {
   setContext: (context: UI3DRenderer) => void;
   load: () => Promise<void> | void;
-  container: THREE.Object3D;
+  container: KotOR.Gpu.Node;
 }
 
 export async function attachUtxModelPreview(

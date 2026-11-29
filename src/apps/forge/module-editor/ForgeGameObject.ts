@@ -1,7 +1,6 @@
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from 'three';
-import { Box3, Euler, Quaternion, Sphere, Vector3 } from "@math";
+import { Box3, Color, Euler, LinearSRGBColorSpace, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import {
   VERTEX_HANDLE_FILL,
@@ -15,20 +14,46 @@ interface BlueprintEditorTab {
   updateFile(): void;
 }
 
-const _helperMatrix = new THREE.Matrix4();
+const _helperMatrix = new Matrix4();
 const HANDLE_FILL_SHAPE: KotOR.MarkerShape = { kind: 'box', x: 1, y: 1, z: 1 };
 const HANDLE_OUTLINE_SHAPE: KotOR.MarkerShape = { kind: 'box', x: VERTEX_HANDLE_OUTLINE_SCALE, y: VERTEX_HANDLE_OUTLINE_SCALE, z: VERTEX_HANDLE_OUTLINE_SCALE };
 
 /** A three hex colour (sRGB) as the linear hex GPU markers take. */
 function linearHex(hex: number): number {
-  return new THREE.Color(hex).getHex(THREE.LinearSRGBColorSpace);
+  return new Color(hex).getHex(LinearSRGBColorSpace);
+}
+
+/** Bounds-only geometry an editor helper node carries for framing and selection. */
+export interface HelperBoundsGeometry {
+  boundingBox: Box3;
+  computeBoundingBox(): void;
+  getAttribute(name: string): undefined;
+}
+
+export function helperBoundsGeometry(boundingBox: Box3 = new Box3()): HelperBoundsGeometry {
+  return {
+    boundingBox,
+    computeBoundingBox(): void {},
+    getAttribute(): undefined { return undefined; },
+  };
+}
+
+/** A scene node standing in for an editor helper (its bounds, its owner). */
+export type HelperNode = KotOR.Gpu.Node & { geometry: HelperBoundsGeometry };
+
+export function createHelperNode(name: string, owner: unknown, boundingBox?: Box3): HelperNode {
+  const helper = new KotOR.Gpu.Node() as HelperNode;
+  helper.name = name;
+  helper.userData.forgeGameObject = owner;
+  helper.geometry = helperBoundsGeometry(boundingBox);
+  return helper;
 }
 
 type FieldChangeEvent = { target: { value: string; checked?: boolean } };
 
 export class ForgeGameObject extends EventListenerModel {
   context: any;
-  container: THREE.Object3D = new THREE.Object3D();
+  container: KotOR.Gpu.Node = new KotOR.Gpu.Node();
   blueprint: KotOR.GFFObject = new KotOR.GFFObject();
   uuid: string = crypto.randomUUID();
 
@@ -205,7 +230,7 @@ export class ForgeGameObject extends EventListenerModel {
    * shown while the named helper exists and the object is visible. Picking it
    * selects this object.
    */
-  protected helperMarker(helperName: string, shape: KotOR.MarkerShape, color: number, local: THREE.Matrix4 | null, opacity = 1): KotOR.ForgeMarker | null {
+  protected helperMarker(helperName: string, shape: KotOR.MarkerShape, color: number, local: Matrix4 | null, opacity = 1): KotOR.ForgeMarker | null {
     if(!this.container.getObjectByName(helperName) || !this.shownInScene()) return null;
     const matrix = local ? _helperMatrix.multiplyMatrices(this.container.matrixWorld, local) : this.container.matrixWorld;
     return { key: this, shape, matrix: matrix.elements.slice(), color, opacity, wireframe: true };
@@ -213,7 +238,7 @@ export class ForgeGameObject extends EventListenerModel {
 
   /** Whether this object and every ancestor are visible. */
   protected shownInScene(): boolean {
-    for(let node: THREE.Object3D | null = this.container; node; node = node.parent){
+    for(let node: KotOR.Gpu.Node | null = this.container; node; node = node.parent){
       if(!node.visible) return false;
     }
     return true;
@@ -227,7 +252,7 @@ export class ForgeGameObject extends EventListenerModel {
   protected polygonMarkers(
     polygon: { positions: ArrayLike<number>; index: ArrayLike<number>; revision: number },
     color: number,
-    handles: { group: THREE.Object3D; list: readonly THREE.Object3D[]; selected: number },
+    handles: { group: KotOR.Gpu.Node; list: readonly KotOR.Gpu.Node[]; selected: number },
   ): KotOR.ForgeMarker[] {
     if(!this.shownInScene() || polygon.index.length < 3) return [];
     this.container.updateWorldMatrix(true, false);
@@ -250,6 +275,18 @@ export class ForgeGameObject extends EventListenerModel {
       );
     }
     return markers;
+  }
+
+  /**
+   * Add (or replace) a named helper node spanning `min`..`max` in object
+   * space. The viewport draws it as a marker (see gpuMarkers); its bounds
+   * feed selection framing, and picking it resolves to this object.
+   */
+  protected setHelperBounds(helperName: string, min: [number, number, number], max: [number, number, number]): KotOR.Gpu.Node {
+    this.container.getObjectByName(helperName)?.removeFromParent();
+    const helper = createHelperNode(helperName, this, new Box3(new Vector3(...min), new Vector3(...max)));
+    this.container.add(helper);
+    return helper;
   }
 
   updateBoundingBox(){

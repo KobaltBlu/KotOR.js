@@ -1,6 +1,5 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from "three";
 
 const PRIORITY_LOOPING_AREAWIDE_AMBIENTS = 4;
 const PRIORITY_POSITIONAL_AMBIENTS = 5;
@@ -215,14 +214,8 @@ export class ForgeSound extends ForgeGameObject {
   }
 
   async load(){
-    this.container.getObjectByName('sound-radius-helper')?.removeFromParent();
-    const helper = new THREE.Mesh(
-      new THREE.SphereGeometry(Math.max(this.maxDistance, 1), 16, 8),
-      new THREE.MeshBasicMaterial({ color: 0xaa66ff, wireframe: true, transparent: true, opacity: 0.45 })
-    );
-    helper.name = 'sound-radius-helper';
-    helper.userData.forgeGameObject = this;
-    this.container.add(helper);
+    const radius = Math.max(this.maxDistance, 1);
+    this.setHelperBounds('sound-radius-helper', [-radius, -radius, -radius], [radius, radius, radius]);
     this.updateBoundingBox();
   }
 

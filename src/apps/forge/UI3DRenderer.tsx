@@ -1,8 +1,7 @@
 import { SceneGraphTreeViewManager } from "@apps/forge/managers/SceneGraphTreeViewManager";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from 'three';
-import { Box3, Color, Frustum, Matrix4, Quaternion, Raycaster, Vector3 } from "@math";
+import { Box3, Color, Frustum, Matrix4, Quaternion, Raycaster, Timer, Vector3 } from "@math";
 import { EditorOrbitControls, OrbitAction } from '@apps/forge/controls/EditorOrbitControls';
 import { EditorTransformControls } from '@apps/forge/controls/EditorTransformControls';
 import { ForgeModule } from "@apps/forge/module-editor/ForgeModule";
@@ -21,9 +20,6 @@ import {
 import { PickService } from "@apps/forge/module-editor/kernel/PickService";
 import { isHighlightableGameObject } from "@apps/forge/module-editor/kernel/SelectionHighlightService";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
-
-// Preserve r149-like color appearance until a dedicated color-management pass.
-THREE.ColorManagement.enabled = false;
 
 export enum CameraView {
   Top = 'top',
@@ -72,7 +68,23 @@ export interface UI3DRendererEventListeners {
   
 }
 
-const dummyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 0.25), new THREE.MeshBasicMaterial({color: 0x00ff00}));
+/** A scene node of the viewport (models, cameras, groups, editor helpers). */
+type SceneNode = KotOR.Gpu.Node;
+
+/** Size of the box drawn around a selection that has no geometry of its own. */
+const SELECTION_FALLBACK_SIZE = 0.25;
+
+/**
+ * The white box drawn around the selection (rooms and raw nodes; dynamic GIT
+ * instances use outlines instead). `fallback` boxes a node without geometry
+ * at its position.
+ */
+interface SelectionBox {
+  visible: boolean;
+  object: SceneNode | null;
+  fallback: boolean;
+  userData: Record<string, any>;
+}
 
 interface CameraViewCache {
   position: Vector3;
@@ -153,16 +165,16 @@ export class UI3DRenderer extends EventListenerModel {
   module: ForgeModule;
 
   guiMode: boolean = false;
-  clock: THREE.Timer;
+  clock: Timer;
   clearColor: Color = new Color(0x333333);
-  scene: THREE.Scene = new THREE.Scene();
-  camera: THREE.PerspectiveCamera;
-  guiCamera: THREE.OrthographicCamera;
-  currentCamera: THREE.PerspectiveCamera;
-  cameras: THREE.PerspectiveCamera[] = [];
-  light: THREE.AmbientLight;
-  lights: THREE.Group = new THREE.Group();
-  globalLight: THREE.Light;
+  scene: KotOR.Gpu.Scene = new KotOR.Gpu.Scene();
+  camera: KotOR.Gpu.PerspectiveCamera;
+  guiCamera: KotOR.Gpu.OrthographicCamera;
+  currentCamera: KotOR.Gpu.PerspectiveCamera;
+  cameras: KotOR.Gpu.PerspectiveCamera[] = [];
+  lights: KotOR.Gpu.Group = new KotOR.Gpu.Group();
+  /** The preview's flat ambient, listed in the scene graph (the view lights with `ambient`). */
+  globalLight: SceneNode;
   /** Set by DEPTH_TEXTURE emitters; the WebGPU view draws soft particles itself. */
   softDepthNeeded: boolean = false;
   /** Set by TILE / Gob.distortion emitters; the WebGPU view draws the warp itself. */
@@ -198,12 +210,12 @@ export class UI3DRenderer extends EventListenerModel {
   /** Forge overlay: the primary shadow light's marker and its shadow frustum, while shadows draw. */
   shadowDebugEnabled = true;
 
-  referenceNode: THREE.Object3D = new THREE.Object3D();
+  referenceNode: SceneNode = new KotOR.Gpu.Node();
   /** Aim lightning and point-to-point emitters at the reference node instead of their MDL reference (model viewer). */
   emittersTargetReference = false;
 
-  selectable: THREE.Group = new THREE.Group();
-  unselectable: THREE.Group = new THREE.Group();
+  selectable: KotOR.Gpu.Group = new KotOR.Gpu.Group();
+  unselectable: KotOR.Gpu.Group = new KotOR.Gpu.Group();
 
   resizeObserver: ResizeObserver;
   loadingTextures: boolean;
@@ -216,9 +228,9 @@ export class UI3DRenderer extends EventListenerModel {
   queuedAnimationFrame: number;
 
   odysseyModels: KotOR.OdysseyModel3D[] = [];
-  selectionBox = new THREE.BoxHelper(new THREE.Object3D(), 0xffffff);
+  selectionBox: SelectionBox = { visible: false, object: null, fallback: false, userData: {} };
   /** World bounds of the selection, refreshed with the box each frame. */
-  private readonly selectionBounds = new THREE.Box3();
+  private readonly selectionBounds = new Box3();
   /** Editor line drawers for the WebGPU viewport (grids and the like), keyed by owner. */
   readonly gpuLines = new Map<string, (lines: KotOR.LineBuilder) => void>();
   /** Editor line drawers shown over the scene in the WebGPU viewport, keyed by owner. */
@@ -245,27 +257,27 @@ export class UI3DRenderer extends EventListenerModel {
   /** The WebGPU drawing of this viewport. */
   gpuView: KotOR.GpuForgeView | null = null;
   private gpuViewPending = false;
-  previewCamera: THREE.PerspectiveCamera | null = null;
+  previewCamera: KotOR.Gpu.PerspectiveCamera | null = null;
   previewEnabled: boolean = false;
   previewSize: number = 400; // Size of preview in pixels
 
   group: { 
-    [key in GroupType]: THREE.Group;
+    [key in GroupType]: KotOR.Gpu.Group;
   } = {
-    [GroupType.CAMERA]: new THREE.Group(),
-    [GroupType.LIGHTS]: new THREE.Group(),
-    [GroupType.LIGHT_HELPERS]: new THREE.Group(),
-    [GroupType.SHADOW_LIGHTS]: new THREE.Group(),
-    [GroupType.ROOMS]: new THREE.Group(),
-    [GroupType.CREATURE]: new THREE.Group(),
-    [GroupType.DOOR]: new THREE.Group(),
-    [GroupType.PLACEABLE]: new THREE.Group(),
-    [GroupType.ITEM]: new THREE.Group(),
-    [GroupType.TRIGGER]: new THREE.Group(),
-    [GroupType.WAYPOINT]: new THREE.Group(),
-    [GroupType.SOUND]: new THREE.Group(),
-    [GroupType.STORE]: new THREE.Group(),
-    [GroupType.ENCOUNTER]: new THREE.Group(),
+    [GroupType.CAMERA]: new KotOR.Gpu.Group(),
+    [GroupType.LIGHTS]: new KotOR.Gpu.Group(),
+    [GroupType.LIGHT_HELPERS]: new KotOR.Gpu.Group(),
+    [GroupType.SHADOW_LIGHTS]: new KotOR.Gpu.Group(),
+    [GroupType.ROOMS]: new KotOR.Gpu.Group(),
+    [GroupType.CREATURE]: new KotOR.Gpu.Group(),
+    [GroupType.DOOR]: new KotOR.Gpu.Group(),
+    [GroupType.PLACEABLE]: new KotOR.Gpu.Group(),
+    [GroupType.ITEM]: new KotOR.Gpu.Group(),
+    [GroupType.TRIGGER]: new KotOR.Gpu.Group(),
+    [GroupType.WAYPOINT]: new KotOR.Gpu.Group(),
+    [GroupType.SOUND]: new KotOR.Gpu.Group(),
+    [GroupType.STORE]: new KotOR.Gpu.Group(),
+    [GroupType.ENCOUNTER]: new KotOR.Gpu.Group(),
   };
 
   visibilityState: { [key in ObjectType]: boolean } = {
@@ -316,24 +328,24 @@ export class UI3DRenderer extends EventListenerModel {
     this.time = 0;
     this.deltaTime = 0;
 
-    this.clock = new THREE.Timer();
+    this.clock = new Timer();
     this.selectionBox.visible = false;
 
     this.group = {
-      camera: new THREE.Group(),
-      creature: new THREE.Group(),
-      lights: new THREE.Group(),
-      light_helpers: new THREE.Group(),
-      shadow_lights: new THREE.Group(),
-      rooms: new THREE.Group(),
-      door: new THREE.Group(),
-      placeable: new THREE.Group(),
-      item: new THREE.Group(),
-      trigger: new THREE.Group(),
-      waypoint: new THREE.Group(),
-      sound: new THREE.Group(),
-      store: new THREE.Group(),
-      encounter: new THREE.Group(),
+      camera: new KotOR.Gpu.Group(),
+      creature: new KotOR.Gpu.Group(),
+      lights: new KotOR.Gpu.Group(),
+      light_helpers: new KotOR.Gpu.Group(),
+      shadow_lights: new KotOR.Gpu.Group(),
+      rooms: new KotOR.Gpu.Group(),
+      door: new KotOR.Gpu.Group(),
+      placeable: new KotOR.Gpu.Group(),
+      item: new KotOR.Gpu.Group(),
+      trigger: new KotOR.Gpu.Group(),
+      waypoint: new KotOR.Gpu.Group(),
+      sound: new KotOR.Gpu.Group(),
+      store: new KotOR.Gpu.Group(),
+      encounter: new KotOR.Gpu.Group(),
     }
 
     this.resizeObserver = new ResizeObserver((elements: ResizeObserverEntry[]) => {
@@ -443,7 +455,7 @@ export class UI3DRenderer extends EventListenerModel {
       !forceOff && !this.transformControlsDragging && !this.orbitSuspended;
   }
 
-  lookAtObject(object?: THREE.Object3D) {
+  lookAtObject(object?: SceneNode) {
     if(!object || !this.camera || !this.orbitControls) return;
     object.getWorldPosition(this.#lookAtWorldPos);
     this.orbitControls.target.copy(this.#lookAtWorldPos);
@@ -575,7 +587,7 @@ export class UI3DRenderer extends EventListenerModel {
    * Frame one or more objects (selection). Preserves the current orbit direction
    * so framing a creature zooms in place rather than snapping to isometric.
    */
-  public frameObjects(objects: THREE.Object3D[], offset: number = 1.5): boolean {
+  public frameObjects(objects: SceneNode[], offset: number = 1.5): boolean {
     if (!this.camera || !this.orbitControls || !objects.length) {
       return false;
     }
@@ -857,11 +869,11 @@ export class UI3DRenderer extends EventListenerModel {
       return;
     }
     if(hit.marker !== undefined){
-      this.selectObject(hit.marker as THREE.Object3D);
+      this.selectObject(hit.marker as SceneNode);
       return;
     }
-    const root = (hit.wok ? this.walkmeshOwner(hit.wok) : hit.source) as unknown as THREE.Object3D | undefined;
-    let object: THREE.Object3D | undefined = root;
+    const root = (hit.wok ? this.walkmeshOwner(hit.wok) : hit.source) as unknown as SceneNode | undefined;
+    let object: SceneNode | undefined = root;
     if(root && hit?.node){
       root.traverse((child) => {
         if(!object || object === root){
@@ -871,7 +883,7 @@ export class UI3DRenderer extends EventListenerModel {
     }
     // Only what the editor lets you select.
     let inSelectable = false;
-    for(let n: THREE.Object3D | null = object ?? null; n; n = n.parent){
+    for(let n: SceneNode | null = object ?? null; n; n = n.parent){
       if(n === this.selectable){ inSelectable = true; break; }
     }
     this.selectObject(inSelectable ? object : undefined);
@@ -935,21 +947,7 @@ export class UI3DRenderer extends EventListenerModel {
     this.applyVisibilityByType(type, visible);
   }
 
-  private setMaterialVisible(
-    material: THREE.Material | THREE.Material[] | undefined,
-    visible: boolean,
-  ): void {
-    if (!material) return;
-    if (Array.isArray(material)) {
-      for (let i = 0; i < material.length; i++) {
-        material[i].visible = visible;
-      }
-    } else {
-      material.visible = visible;
-    }
-  }
-
-  private isAabbWalkmeshObject(obj: THREE.Object3D): boolean {
+  private isAabbWalkmeshObject(obj: SceneNode): boolean {
     const node =
       (obj as { odysseyModelNode?: { nodeType?: number } }).odysseyModelNode ||
       (obj.userData?.odysseyModelNode as { nodeType?: number } | undefined);
@@ -960,23 +958,13 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   /**
-   * Room walkmeshes come in two forms:
-   * 1) `.wok` collision mesh (`userData.wok`)
-   * 2) MDL AABB / makmesh nodes embedded in the room model
+   * Room walkmeshes come in two forms: the `.wok` (a walkmesh view each room
+   * shows by this layer) and MDL AABB / makmesh nodes inside the room model,
+   * shown and hidden here.
    */
   private applyWalkmeshVisibility(visible: boolean): void {
     this.group.rooms.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (mesh.isMesh && mesh.userData?.wok) {
-        this.setMaterialVisible(mesh.material, visible);
-        return;
-      }
-      if (this.isAabbWalkmeshObject(obj)) {
-        obj.visible = visible;
-        if (mesh.isMesh) {
-          this.setMaterialVisible(mesh.material, visible);
-        }
-      }
+      if (this.isAabbWalkmeshObject(obj)) obj.visible = visible;
     });
   }
 
@@ -1063,25 +1051,14 @@ export class UI3DRenderer extends EventListenerModel {
     }
   }
 
-  addObjectToGroup(object: THREE.Object3D, group: GroupType) {
+  addObjectToGroup(object: SceneNode, group: GroupType) {
     switch(group) {
       case GroupType.ROOMS:
         this.group[GroupType.ROOMS].add(object);
         object.visible = this.visibilityState[ObjectType.ROOM];
-        // Apply current walkmesh visibility to WOK + MDL AABB/makmesh under this room.
+        // Apply current walkmesh visibility to the MDL AABB/makmesh nodes under this room.
         object.traverse((node) => {
-          const mesh = node as THREE.Mesh;
-          if (mesh.isMesh && mesh.userData?.wok) {
-            this.setMaterialVisible(mesh.material, this.visibilityState[ObjectType.WALKMESH]);
-            return;
-          }
-          if (this.isAabbWalkmeshObject(node)) {
-            const walkVisible = this.visibilityState[ObjectType.WALKMESH];
-            node.visible = walkVisible;
-            if (mesh.isMesh) {
-              this.setMaterialVisible(mesh.material, walkVisible);
-            }
-          }
+          if (this.isAabbWalkmeshObject(node)) node.visible = this.visibilityState[ObjectType.WALKMESH];
         });
         break;
       case GroupType.LIGHT_HELPERS:
@@ -1138,7 +1115,7 @@ export class UI3DRenderer extends EventListenerModel {
     }
   }
 
-  removeObjectFromGroup(object: THREE.Object3D, group: GroupType) {
+  removeObjectFromGroup(object: SceneNode, group: GroupType) {
     switch(group) {
       case GroupType.ROOMS:
         this.group[GroupType.ROOMS].remove(object);
@@ -1188,7 +1165,7 @@ export class UI3DRenderer extends EventListenerModel {
     }
   }
 
-  attachObject(object: THREE.Object3D, selectable: boolean = true){
+  attachObject(object: SceneNode, selectable: boolean = true){
     if(object){
       if(selectable) this.selectable.add(object);
       else this.unselectable.add(object);
@@ -1205,7 +1182,7 @@ export class UI3DRenderer extends EventListenerModel {
     }
   }
 
-  detachObject(object: THREE.Object3D){
+  detachObject(object: SceneNode){
     object.removeFromParent();
 
     object.traverse( (node) => {
@@ -1231,13 +1208,27 @@ export class UI3DRenderer extends EventListenerModel {
     this.sceneGraphManager.rebuild();
   }
   
-  attachCamera(camera: THREE.PerspectiveCamera){
-    camera.userData.heler = new THREE.CameraHelper( camera );
-    this.scene.add( camera.userData.heler );
-    this.cameras.push(camera);
+  /** Draw `camera`'s frustum with the editor lines while it is in the scene and visible. */
+  attachCamera(camera: KotOR.Gpu.PerspectiveCamera){
+    camera.userData.frustumHelper = { visible: true };
+    if(this.cameras.indexOf(camera) < 0) this.cameras.push(camera);
   }
 
-  selectObject(object: THREE.Object3D | undefined){
+  detachCamera(camera: KotOR.Gpu.PerspectiveCamera){
+    const index = this.cameras.indexOf(camera);
+    if(index >= 0) this.cameras.splice(index, 1);
+  }
+
+  /** Whether `node` and all its ancestors are visible, up to this viewport's scene. */
+  private shownInScene(node: SceneNode): boolean {
+    for(let n: SceneNode | null = node; n; n = n.parent){
+      if(!n.visible) return false;
+      if(n === this.scene) return true;
+    }
+    return false;
+  }
+
+  selectObject(object: SceneNode | undefined){
     if(!object || this.disableSelection){
       this.selectionBox.visible = false;
       this.processEventListener('onSelect', [undefined]);
@@ -1257,7 +1248,7 @@ export class UI3DRenderer extends EventListenerModel {
       object = object.container;
     } else {
       // Try to find ForgeGameObject from userData or by traversing up the tree
-      let current: THREE.Object3D | null = object;
+      let current: SceneNode | null = object;
       while(current){
         if(current.userData?.forgeGameObject instanceof ForgeGameObject){
           forgeGameObject = current.userData.forgeGameObject;
@@ -1273,7 +1264,7 @@ export class UI3DRenderer extends EventListenerModel {
       if(forgeGameObject){
         object = forgeGameObject.container;
       } else {
-        let current: THREE.Object3D | null = object.parent;
+        let current: SceneNode | null = object.parent;
         while(current){
           if(current.userData?.forgeGameObject instanceof ForgeGameObject){
             forgeGameObject = current.userData.forgeGameObject;
@@ -1290,25 +1281,18 @@ export class UI3DRenderer extends EventListenerModel {
     }
 
     const nodeType: KotOR.OdysseyModelNodeType = (object as any).odysseyModelNode?.nodeType || 1;
-    const isGeometry = (object instanceof THREE.Mesh) || (object instanceof THREE.Line) || (object instanceof THREE.Points) || ((nodeType & KotOR.OdysseyModelNodeType.Mesh) == KotOR.OdysseyModelNodeType.Mesh);
-    const arr = ((this.selectionBox.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array)
-    arr.fill(0);
-    this.selectionBox.geometry.attributes.position.needsUpdate = true;
+    const flags = object as { isMesh?: boolean; isLine?: boolean; isPoints?: boolean };
+    const isGeometry = !!(flags.isMesh || flags.isLine || flags.isPoints) || ((nodeType & KotOR.OdysseyModelNodeType.Mesh) == KotOR.OdysseyModelNodeType.Mesh);
 
-    //@ts-ignore
-    this.selectionBox.setFromObject(object, true);
-    // Dynamic GIT instances use inverted-hull outlines; keep BoxHelper for rooms / raw nodes.
+    this.selectionBox.object = object;
+    this.selectionBox.fallback = false;
+    this.updateSelectionBounds();
+    // Dynamic GIT instances use inverted-hull outlines; keep the box for rooms / raw nodes.
     this.selectionBox.visible = !isHighlightableGameObject(forgeGameObject);
 
-    const size = arr.reduce( (a, b) => a + b, 0 );
-
-    if((!size || !isGeometry) && !forgeGameObject){
-      dummyMesh.position.copy(object.position);
-      // object.getWorldPosition(dummyMesh.position);
-      object.getWorldQuaternion(dummyMesh.quaternion);
-      // dummyMesh.scale.copy(object.scale);
-      //@ts-ignore
-      this.selectionBox.setFromObject(dummyMesh, true);
+    if((this.selectionBounds.isEmpty() || !isGeometry) && !forgeGameObject){
+      this.selectionBox.fallback = true;
+      this.updateSelectionBounds();
       this.selectionBox.visible = true;
     }
 
@@ -1430,16 +1414,33 @@ export class UI3DRenderer extends EventListenerModel {
     };
   }
 
-  private readonly clipToWorld = new THREE.Matrix4();
-  private readonly cameraEye = new THREE.Vector3();
+  private readonly clipToWorld = new Matrix4();
+  private readonly cameraEye = new Vector3();
+  private readonly selectionCentre = new Vector3();
+  private readonly selectionSize = new Vector3(SELECTION_FALLBACK_SIZE, SELECTION_FALLBACK_SIZE, SELECTION_FALLBACK_SIZE);
+
+  /** Bound the selection: its geometry in world space, or a small box at its position when it has none. */
+  private updateSelectionBounds(): void {
+    const { object, fallback } = this.selectionBox;
+    if(!object){
+      this.selectionBounds.makeEmpty();
+      return;
+    }
+    if(fallback){
+      object.getWorldPosition(this.selectionCentre);
+      this.selectionBounds.setFromCenterAndSize(this.selectionCentre, this.selectionSize);
+      return;
+    }
+    this.selectionBounds.setFromObject(object, true);
+  }
 
   private drawGpuLines(lines: KotOR.LineBuilder): void {
     for(const draw of this.gpuLines.values()) draw(lines);
     for(const set of this.lightManager.gizmoLines()) lines.lines(set);
     for(const camera of this.cameras){
-      const helper = camera.userData.heler as THREE.Object3D | undefined;
-      if(!helper?.visible || camera === this.currentCamera) continue;
-      camera.updateMatrixWorld();
+      const helper = camera.userData.frustumHelper as { visible: boolean } | undefined;
+      if(!helper?.visible || camera === this.currentCamera || !this.shownInScene(camera)) continue;
+      camera.updateWorldMatrix(true, false);
       this.clipToWorld.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
       lines.frustum(this.clipToWorld, camera.getWorldPosition(this.cameraEye), 0xffaa00, 0xff0000);
     }
@@ -1448,7 +1449,7 @@ export class UI3DRenderer extends EventListenerModel {
 
   private buildCamera(){
     // if(this.camera) this.camera.dispose;
-    this.camera = new THREE.PerspectiveCamera( 50, this.width / this.height, 0.1, 1500 );
+    this.camera = new KotOR.Gpu.PerspectiveCamera( 50, this.width / this.height, 0.1, 1500 );
     this.camera.up = new Vector3( 0, 0, 1 );
     this.camera.position.set( .1, 5, 1 ); // offset the camera a bit
     this.camera.lookAt(new Vector3( 0, 0, 0 ));
@@ -1457,7 +1458,7 @@ export class UI3DRenderer extends EventListenerModel {
 
     this.currentCamera = this.camera;
 
-    this.guiCamera = new THREE.OrthographicCamera(
+    this.guiCamera = new KotOR.Gpu.OrthographicCamera(
       this.width / -2, this.width / 2,
       this.height / 2, this.height / -2,
       1, 1000
@@ -1468,16 +1469,9 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   private buildAmbientLight(){
-    if(this.globalLight) {
-      this.globalLight.removeFromParent();
-      this.globalLight.dispose();
-    }
-    // Odyssey materials use OdysseyLightingBinder (lights:false); keep a debug AmbientLight
-    // only for non-Odyssey helpers that still use Mesh*Material with lights.
-    this.globalLight = new THREE.AmbientLight(0x7F7F7F);
+    this.globalLight?.removeFromParent();
+    this.globalLight = new KotOR.Gpu.Node();
     this.globalLight.name = 'Ambient Light';
-    this.globalLight.position.set(0, 0, 0);
-    this.globalLight.intensity = 1;
     this.lights.add(this.globalLight);
     // Preview ambient/sun live on this renderer's LightManager.
     this.lightManager.setAreaAmbient(0.5, 0.5, 0.5);
@@ -1485,10 +1479,8 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   private buildScene(){
-    // this.scene = new THREE.Scene;
     this.group.light_helpers.visible = false;
 
-    this.scene.add(this.selectionBox);
     this.scene.add(this.lights);
     this.scene.add(this.selectable);
     this.scene.add(this.unselectable);
@@ -1546,8 +1538,7 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   resetScene(){
-    this.scene = new THREE.Scene();
-    this.scene.add(this.light);
+    this.scene = new KotOR.Gpu.Scene();
 
     return this.scene;
   }
@@ -1620,10 +1611,7 @@ export class UI3DRenderer extends EventListenerModel {
     }
 
     {
-      if (this.selectionBox.visible) {
-        this.selectionBox.update();
-        if (this.gpuView) this.selectionBounds.setFromObject(this.selectionBox.object, true);
-      }
+      if (this.selectionBox.visible) this.updateSelectionBounds();
 
       const delta = idle ? (1 / Math.max(1, this.viewportPerfPolicy.idleRenderHz)) : rawDelta;
       this.time += delta;
@@ -1664,7 +1652,7 @@ export class UI3DRenderer extends EventListenerModel {
   /**
    * Enable camera preview with the specified camera
    */
-  setPreviewCamera(camera: THREE.PerspectiveCamera | null){
+  setPreviewCamera(camera: KotOR.Gpu.PerspectiveCamera | null){
     this.previewCamera = camera;
     this.previewEnabled = camera !== null;
   }

@@ -1,7 +1,9 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from "three";
+import { Matrix4 } from "@math";
+
+const ITEM_HELPER_LOCAL = new Matrix4().makeTranslation(0, 0, 0.175);
 
 export interface ItemPropertyEntry {
   chanceAppear: number;
@@ -261,20 +263,13 @@ export class ForgeItem extends ForgeGameObject {
     this.loadBaseItem();
     await this.loadModel();
     if((!this.model || this.model.children.length === 0) && !this.container.getObjectByName('item-helper')){
-      const helper = new THREE.Mesh(
-        new THREE.BoxGeometry(0.35, 0.35, 0.35),
-        new THREE.MeshBasicMaterial({ color: 0x66ddff, wireframe: true })
-      );
-      helper.name = 'item-helper';
-      helper.position.z = 0.175;
-      helper.userData.forgeGameObject = this;
-      this.container.add(helper);
+      this.setHelperBounds('item-helper', [-0.175, -0.175, 0], [0.175, 0.175, 0.35]);
     }
     this.updateBoundingBox();
   }
 
   gpuMarkers(): KotOR.ForgeMarker[] {
-    const marker = this.helperMarker('item-helper', { kind: 'box', x: 0.35, y: 0.35, z: 0.35 }, 0x66ddff, new THREE.Matrix4().makeTranslation(0, 0, 0.175));
+    const marker = this.helperMarker('item-helper', { kind: 'box', x: 0.35, y: 0.35, z: 0.35 }, 0x66ddff, ITEM_HELPER_LOCAL);
     return marker ? [marker] : [];
   }
 

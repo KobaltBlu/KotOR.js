@@ -6,8 +6,6 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import { asThree } from "@apps/forge/helpers/sceneBridge";
-import * as THREE from "three";
 import { Box3, Vector3 } from "@math";
 import * as KotOR from "@apps/forge/KotOR";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
@@ -93,12 +91,12 @@ function createPreviewObject(type: BlueprintType, buffer: Uint8Array, resref: st
   return new ForgePlaceable(buffer, resref);
 }
 
-function getPreviewModel(object: UtxPreviewObject): THREE.Object3D | undefined {
+function getPreviewModel(object: UtxPreviewObject): KotOR.Gpu.Node | undefined {
   const anyObj = object as ForgeCreature | ForgeDoor | ForgePlaceable;
-  return anyObj.model ? asThree(anyObj.model) : object.container;
+  return anyObj.model ? anyObj.model : object.container;
 }
 
-function frameModel(ui: UI3DRenderer, model: THREE.Object3D, type: BlueprintType): void {
+function frameModel(ui: UI3DRenderer, model: KotOR.Gpu.Node, type: BlueprintType): void {
   const oldRotZ = model.rotation.z;
   model.rotation.z = 0;
   model.position.set(0, 0, 0);
@@ -129,7 +127,7 @@ async function renderWithGpu(ui: UI3DRenderer): Promise<Blob | null> {
   }
   ui.camera.updateMatrixWorld();
   const pixels = await thumbnailer.capture({
-    scene: ui.scene as unknown as KotOR.ThumbnailSource["scene"],
+    scene: ui.scene,
     currentCamera: ui.camera,
     clearColor: ui.clearColor,
     ambient: { r: 0.5, g: 0.5, b: 0.5 },

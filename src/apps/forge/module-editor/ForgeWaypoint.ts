@@ -1,10 +1,10 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from "three";
+import { Matrix4 } from "@math";
 
 /** The waypoint cone: stood up along +Z, its base on the ground. */
-const WAYPOINT_HELPER_LOCAL = new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 0, 0.3);
+const WAYPOINT_HELPER_LOCAL = new Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 0, 0.3);
 
 export class ForgeWaypoint extends ForgeGameObject {
   //GIT Instance Properties
@@ -103,15 +103,7 @@ export class ForgeWaypoint extends ForgeGameObject {
 
   async load(){
     if(!this.container.getObjectByName('waypoint-helper')){
-      const helper = new THREE.Mesh(
-        new THREE.ConeGeometry(0.2, 0.6, 12),
-        new THREE.MeshBasicMaterial({ color: 0x44aaff, wireframe: true })
-      );
-      helper.name = 'waypoint-helper';
-      helper.rotation.x = Math.PI / 2;
-      helper.position.z = 0.3;
-      helper.userData.forgeGameObject = this;
-      this.container.add(helper);
+      this.setHelperBounds('waypoint-helper', [-0.2, -0.2, 0], [0.2, 0.2, 0.6]);
     }
     this.updateBoundingBox();
   }

@@ -1,9 +1,7 @@
-import { asThree, asNode } from "@apps/forge/helpers/sceneBridge";
 import * as fs from "fs";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from 'three';
 import { Color, Vector3 } from "@math";
 import React from "react";
 import { TabModelViewer } from "@apps/forge/components/tabs/tab-model-viewer/TabModelViewer";
@@ -175,17 +173,25 @@ export class TabModelViewerState extends TabState {
   selectedKey: ModelViewerEditableKeySelection | undefined;
   followCameraHook: boolean = false;
   groundColor: Color;
-  groundGeometry: THREE.WireframeGeometry<THREE.PlaneGeometry>;
-  groundMaterial: THREE.LineBasicMaterial;
-  groundMesh: THREE.LineSegments<THREE.WireframeGeometry<THREE.PlaneGeometry>, THREE.LineBasicMaterial>;
+  /** The ground grid, drawn as editor lines while visible. */
+  groundMesh: KotOR.Gpu.Node;
 
   //layout
-  layout_group: THREE.Group = new THREE.Group();
+  layout_group: KotOR.Gpu.Group = new KotOR.Gpu.Group();
   selectedLayoutIndex: number = -1;
   layoutSceneGraphNode: SceneGraphNode;
   layout: KotOR.LYTObject;
+  /** The full run state the animation manager advances (events, cursors) — not just elapsed. */
   currentAnimationState: any = {
-    elapsed: 0
+    loop: false,
+    cFrame: 0,
+    elapsed: 0,
+    elapsedCount: 0,
+    lastTime: 0,
+    delta: 0,
+    lastEvent: -1,
+    events: [],
+    frameCursors: new Map(),
   };
   scrubbing: boolean = false;
   scrubbingTimeout: NodeJS.Timeout;
@@ -196,9 +202,9 @@ export class TabModelViewerState extends TabState {
   private allowNonSelectModeSelection: boolean = false;
 
   /** When OdysseyModel3D.rebuildFromSourceModel swaps instances, rebind viewer state and Forge registry. */
-  private readonly onOdysseyInstanceReplaced = (event: THREE.Event): void => {
-    const next = (event as THREE.Event & { next?: KotOR.OdysseyModel3D; previous?: KotOR.OdysseyModel3D }).next;
-    const prev = (event as THREE.Event & { next?: KotOR.OdysseyModel3D; previous?: KotOR.OdysseyModel3D }).previous;
+  private readonly onOdysseyInstanceReplaced = (event: { type: string; target?: unknown; next?: KotOR.OdysseyModel3D; previous?: KotOR.OdysseyModel3D }): void => {
+    const next = event.next;
+    const prev = event.previous;
     if (!next) return;
     if (prev) {
       prev.removeEventListener('odysseyInstanceReplaced', this.onOdysseyInstanceReplaced as any);
@@ -238,9 +244,9 @@ export class TabModelViewerState extends TabState {
 
     // Geometry
     this.groundColor = new Color(0.5, 0.5, 0.5);
-    this.groundGeometry = new THREE.WireframeGeometry(new THREE.PlaneGeometry( 2500, 2500, 100, 100 ));
-    this.groundMaterial = new THREE.LineBasicMaterial( { color: this.groundColor, linewidth: 2 } );
-    this.groundMesh = new THREE.LineSegments( this.groundGeometry, this.groundMaterial );
+    this.groundMesh = new KotOR.Gpu.Node();
+    this.groundMesh.name = 'model-viewer-ground';
+    this.groundMesh.userData.excludeFromCameraFocus = true;
     // this.unselectable.add(this.groundMesh);
 
     this.ui3DRenderer = new UI3DRenderer();
@@ -250,7 +256,7 @@ export class TabModelViewerState extends TabState {
     this.bindTransformControlsEvents();
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onCanvasAttached', () => this.bindTransformControlsEvents());
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onBeforeRender', this.animate.bind(this));
-    this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onSelect', (object: THREE.Object3D | undefined) => {
+    this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onSelect', (object: KotOR.Gpu.Node | undefined) => {
       if (this.controlMode !== TabModelViewerControlMode.SELECT && !this.allowNonSelectModeSelection) {
         return;
       }
@@ -407,7 +413,7 @@ export class TabModelViewerState extends TabState {
               }
               this.model = model;
               model.addEventListener('odysseyInstanceReplaced', this.onOdysseyInstanceReplaced as any);
-              this.ui3DRenderer.attachObject(asThree(this.model), true);
+              this.ui3DRenderer.attachObject(this.model, true);
 
               this.animations = this.model.odysseyAnimations.slice(0).sort( (a, b) => {
                 return a.name.localeCompare(b.name);
@@ -419,9 +425,9 @@ export class TabModelViewerState extends TabState {
 
 
               if(model.camerahook){
-                const camera = new THREE.PerspectiveCamera( 75, window.innerWidth / window.innerHeight, 0.1, 1000 );
+                const camera = new KotOR.Gpu.PerspectiveCamera( 75, window.innerWidth / window.innerHeight, 0.1, 1000 );
                 camera.name = model.name;
-                model.camerahook.add(asNode(camera));
+                model.camerahook.add(camera);
                 this.ui3DRenderer.attachCamera(camera);
               }
               this.ui3DRenderer.sceneGraphManager.rebuild();
@@ -636,7 +642,7 @@ export class TabModelViewerState extends TabState {
             });
             if(model){
               model.position.copy( room.position )
-              this.layout_group.add(asThree(model));
+              this.layout_group.add(model);
             }
           }
           this.layoutSceneGraphNode.addChildNode(
@@ -665,7 +671,7 @@ export class TabModelViewerState extends TabState {
           let model = this.layout_group.children[modelIndex] as unknown as KotOR.OdysseyModel3D;
           if(model){
             model.dispose();
-            this.layout_group.remove(asThree(model));
+            this.layout_group.remove(model);
           }
           modelIndex--;
         }
@@ -685,8 +691,8 @@ export class TabModelViewerState extends TabState {
     );
   }
 
-  getAvailableCameras(): { name: string; camera: THREE.PerspectiveCamera; isMain: boolean }[] {
-    const result: { name: string; camera: THREE.PerspectiveCamera; isMain: boolean }[] = [];
+  getAvailableCameras(): { name: string; camera: KotOR.Gpu.PerspectiveCamera; isMain: boolean }[] {
+    const result: { name: string; camera: KotOR.Gpu.PerspectiveCamera; isMain: boolean }[] = [];
     result.push({ name: 'Main', camera: this.ui3DRenderer.camera, isMain: true });
     for (const cam of this.ui3DRenderer.cameras) {
       result.push({ name: cam.name || 'Camera Hook', camera: cam, isMain: false });
@@ -694,7 +700,7 @@ export class TabModelViewerState extends TabState {
     return result;
   }
 
-  setCamera(camera: THREE.PerspectiveCamera) {
+  setCamera(camera: KotOR.Gpu.PerspectiveCamera) {
     const isMain = camera === this.ui3DRenderer.camera;
     this.ui3DRenderer.currentCamera = camera;
 
@@ -708,7 +714,7 @@ export class TabModelViewerState extends TabState {
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onCameraChange', [camera]);
   }
 
-  setCameraFov(camera: THREE.PerspectiveCamera, fov: number) {
+  setCameraFov(camera: KotOR.Gpu.PerspectiveCamera, fov: number) {
     camera.fov = fov;
     camera.updateProjectionMatrix();
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onCameraChange', [camera]);
@@ -1068,7 +1074,7 @@ export class TabModelViewerState extends TabState {
   static applyModelViewerLayers(
     model: KotOR.OdysseyModel3D | undefined,
     layers: ModelViewerLayerVisibility,
-    sceneExtras?: { layoutGroup?: THREE.Group; groundMesh?: THREE.Object3D; lightHelpers?: THREE.Object3D },
+    sceneExtras?: { layoutGroup?: KotOR.Gpu.Node; groundMesh?: KotOR.Gpu.Node; lightHelpers?: KotOR.Gpu.Node },
   ): void {
     if (sceneExtras?.layoutGroup) {
       sceneExtras.layoutGroup.visible = layers.layout;
@@ -1086,7 +1092,7 @@ export class TabModelViewerState extends TabState {
     }
 
     model.traverse((obj) => {
-      if (obj instanceof KotOR.OdysseyLight3D || obj instanceof THREE.Light) {
+      if (obj instanceof KotOR.OdysseyLight3D || (obj as { isLight?: boolean }).isLight) {
         obj.visible = layers.lights;
         return;
       }
@@ -1143,8 +1149,8 @@ export class TabModelViewerState extends TabState {
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onModelViewerLayersChange', [this]);
   }
 
-  static findOdysseyObject3D(object: THREE.Object3D | undefined): KotOR.OdysseyObject3D | undefined {
-    let current: THREE.Object3D | null = object ?? null;
+  static findOdysseyObject3D(object: KotOR.Gpu.Node | undefined): KotOR.OdysseyObject3D | undefined {
+    let current: KotOR.Gpu.Node | null = object ?? null;
     while (current) {
       if (current instanceof KotOR.OdysseyObject3D && current.odysseyModelNode) {
         return current;
@@ -1156,19 +1162,10 @@ export class TabModelViewerState extends TabState {
 
   async swapTexture(node: KotOR.OdysseyObject3D, newResRef: string): Promise<void> {
     if (!node) return;
-    const mesh = (node as any).mesh as THREE.Mesh | undefined;
-    const target = mesh || node;
-    const material = (target as any).material as THREE.ShaderMaterial | undefined;
-    if (!material || !material.uniforms) return;
-
-    const texture = await KotOR.TextureLoader.Load(newResRef);
-    if (texture) {
-      material.uniforms.map.value = texture;
-      material.uniformsNeedUpdate = true;
-      if (material.userData) {
-        material.userData.map = newResRef;
-      }
-    }
+    const modelNode = node.odysseyModelNode as KotOR.OdysseyModelNodeMesh | undefined;
+    const view = this.ui3DRenderer.gpuView;
+    if (!modelNode || !view) return;
+    await view.swapTexture(this.model, modelNode, newResRef);
   }
 
   async extractModelAssets(): Promise<void> {

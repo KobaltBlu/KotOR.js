@@ -1,5 +1,4 @@
-import { asThree } from "@apps/forge/helpers/sceneBridge";
-import { Matrix4 } from "@math";
+import { Matrix4, type Intersection, type Raycaster } from "@math";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { shouldBuildFromMdl } from "@apps/forge/helpers/keyModelLoad";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -142,7 +141,7 @@ export class ForgeRoom extends ForgeGameObject {
 
       this.model = room;
       this.model.userData.gameObject = this;
-      this.container.add(asThree(this.model));
+      this.container.add(this.model);
       this.box.setFromObject(this.container);
 
       if(this.model.odysseyAnimations.length){
@@ -194,14 +193,29 @@ export class ForgeRoom extends ForgeGameObject {
     if(!views) return;
     views.set(this.walkmeshKey, {
       get wok() { return room.walkmesh!; },
-      get matrix() {
-        const frame = (room.model ?? room.container) as unknown as KotOR.Gpu.Node;
-        frame.updateWorldMatrix(true, false);
-        return room.walkmeshMatrix.multiplyMatrices(frame.matrixWorld, ForgeRoom.walkmeshLift);
-      },
+      get matrix() { return room.walkmeshWorldMatrix(); },
       opacity: 1,
       get visible() { return !!room.walkmesh && room.walkmeshShown && room.inViewportScene(); },
     });
+  }
+
+  /** Where the walkmesh sits in the world: the room model's frame, lifted off the floor. */
+  walkmeshWorldMatrix(): Matrix4 {
+    const frame = (this.model ?? this.container) as unknown as KotOR.Gpu.Node;
+    frame.updateWorldMatrix(true, false);
+    return this.walkmeshMatrix.multiplyMatrices(frame.matrixWorld, ForgeRoom.walkmeshLift);
+  }
+
+  /** The nearest walkmesh face `raycaster` hits, while the room is in the scene. */
+  raycastWalkmesh(raycaster: Raycaster): Intersection<KotOR.OdysseyWalkMesh> | null {
+    if(!this.walkmesh || !this.inViewportScene()) return null;
+    this.walkmesh.matrixWorld.copy(this.walkmeshWorldMatrix());
+    const hits = this.walkmesh.raycast(raycaster);
+    let nearest: Intersection<KotOR.OdysseyWalkMesh> | null = null;
+    for(const hit of hits){
+      if(!nearest || hit.distance < nearest.distance) nearest = hit;
+    }
+    return nearest;
   }
 
   /** Whether this room's container is still in the viewport's scene (not removed from the area). */

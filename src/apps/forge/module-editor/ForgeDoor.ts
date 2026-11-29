@@ -1,4 +1,3 @@
-import { asThree } from "@apps/forge/helpers/sceneBridge";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 
@@ -380,7 +379,7 @@ export class ForgeDoor extends ForgeGameObject {
       this.model = new KotOR.OdysseyModel3D();
       this.modelLoading = false;
       this.processEventListener('onModelChange', [this]);
-      this.container.add(asThree(this.model));
+      this.container.add(this.model);
       return this.model;
     }
 
@@ -390,7 +389,7 @@ export class ForgeDoor extends ForgeGameObject {
       this.model = new KotOR.OdysseyModel3D();
       this.modelLoading = false;
       this.processEventListener('onModelChange', [this]);
-      this.container.add(asThree(this.model));
+      this.container.add(this.model);
       return this.model;
     }
 
@@ -411,7 +410,7 @@ export class ForgeDoor extends ForgeGameObject {
     }
     this.modelLoading = false;
     this.processEventListener('onModelChange', [this]);
-    this.container.add(asThree(this.model));
+    this.container.add(this.model);
     return this.model;
   }
 

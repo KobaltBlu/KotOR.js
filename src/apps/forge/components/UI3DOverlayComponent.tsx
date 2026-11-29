@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react"
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
-import * as THREE from 'three';
+import type * as KotOR from "@apps/forge/KotOR";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
@@ -9,7 +9,7 @@ import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
 export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab?: TabModuleEditorState }){
   const ui3DRenderer = props.context;
   const tab = props.tab;
-  const [camera, setCamera] = useState<THREE.PerspectiveCamera>(ui3DRenderer?.currentCamera);
+  const [camera, setCamera] = useState<KotOR.Gpu.PerspectiveCamera>(ui3DRenderer?.currentCamera);
   const [, refresh] = useState(0);
 
   const onAfterRender = () => {

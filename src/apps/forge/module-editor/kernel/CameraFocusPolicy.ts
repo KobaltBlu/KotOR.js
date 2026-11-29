@@ -7,8 +7,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import * as THREE from "three";
-import { Box3, MathUtils, Vector3 } from "@math";
+import { Box3, MathUtils, Vector3, type Matrix4 } from "@math";
 
 /** Default radius when an object has no mesh bounds (e.g. empty ForgeCamera container). */
 export const FOCUS_FALLBACK_RADIUS = 0.75;
@@ -34,7 +33,18 @@ export interface FocusNearFar {
  * Covers skyboxes (`affectedByFog === false` on OdysseyModel3D), MDL
  * `m_bIsBackgroundGeometry`, hidden subtrees, and editor helpers marked via userData.
  */
-export function isExcludedFromCameraFocus(object: THREE.Object3D): boolean {
+/** What framing reads from a scene node. */
+export interface FocusNode {
+  visible: boolean;
+  userData?: Record<string, any>;
+  children: readonly FocusNode[];
+  matrixWorld: Matrix4;
+  geometry?: { boundingBox: Box3 | null; computeBoundingBox(): void } | null;
+  material?: unknown;
+  isMesh?: boolean;
+}
+
+export function isExcludedFromCameraFocus(object: FocusNode): boolean {
   if (!object.visible) {
     return true;
   }
@@ -42,7 +52,7 @@ export function isExcludedFromCameraFocus(object: THREE.Object3D): boolean {
     return true;
   }
 
-  const odysseyModel = object as THREE.Object3D & {
+  const odysseyModel = object as FocusNode & {
     affectedByFog?: boolean;
     modelHeader?: unknown;
   };
@@ -54,23 +64,21 @@ export function isExcludedFromCameraFocus(object: THREE.Object3D): boolean {
     return true;
   }
 
-  const meshNode = object.userData?.odysseyModelNode as
+  const meshNode = (object.userData?.odysseyModelNode ?? (object as { odysseyModelNode?: unknown }).odysseyModelNode) as
     | { backgroundGeometry?: boolean }
     | undefined;
   if (meshNode?.backgroundGeometry) {
     return true;
   }
 
-  const mesh = object as THREE.Mesh;
-  if (mesh.isMesh) {
-    const material = mesh.material;
-    const materials = Array.isArray(material) ? material : material ? [material] : [];
+  if (object.isMesh) {
+    const material = object.material;
+    const materials = (Array.isArray(material) ? material : material ? [material] : []) as Array<{ fog?: boolean } | null>;
     if (
       materials.length > 0 &&
       materials.every((m) => {
         if (!m) return false;
-        const fog = (m as THREE.Material & { fog?: boolean }).fog;
-        return fog === false;
+        return m.fog === false;
       })
     ) {
       return true;
@@ -81,10 +89,11 @@ export function isExcludedFromCameraFocus(object: THREE.Object3D): boolean {
 }
 
 /**
- * Recursively union mesh world bounds into `box`, pruning excluded subtrees.
+ * Recursively union node geometry world bounds into `box` (MDL mesh nodes,
+ * editor helper bounds), pruning excluded subtrees.
  */
 export function expandFocusBounds(
-  object: THREE.Object3D,
+  object: FocusNode,
   box: Box3,
   scratch: Box3,
 ): void {
@@ -92,14 +101,13 @@ export function expandFocusBounds(
     return;
   }
 
-  const mesh = object as THREE.Mesh;
-  if (mesh.isMesh && mesh.geometry) {
-    const geometry = mesh.geometry;
+  const geometry = object.geometry;
+  if (geometry) {
     if (!geometry.boundingBox) {
       geometry.computeBoundingBox();
     }
     if (geometry.boundingBox && !geometry.boundingBox.isEmpty()) {
-      scratch.copy(geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+      scratch.copy(geometry.boundingBox).applyMatrix4(object.matrixWorld);
       box.union(scratch);
     }
   }

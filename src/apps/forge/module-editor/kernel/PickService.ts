@@ -6,8 +6,22 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import * as THREE from "three";
-import { Vector3 } from "@math";
+import { Vector3, type Matrix4 } from "@math";
+
+/** A scene node as picking reads it (visibility up its parent chain). */
+interface PickNode {
+  visible: boolean;
+  parent: PickNode | null;
+  matrixWorld: Matrix4;
+}
+
+/** A camera that projects world points to NDC. */
+interface ProjectingCamera {
+  matrixWorld: Matrix4;
+  matrixWorldInverse: Matrix4;
+  projectionMatrix: Matrix4;
+  projectionMatrixInverse: Matrix4;
+}
 import type { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 
 export interface ScreenRect {
@@ -25,7 +39,7 @@ export interface WorldPoint {
 
 export interface PlacementHit {
   point: WorldPoint;
-  object?: ForgeGameObject | THREE.Object3D;
+  object?: ForgeGameObject | PickNode;
   walkmesh: boolean;
 }
 
@@ -51,8 +65,8 @@ export class PickService {
    * True when this object and every ancestor has `visible !== false`.
    * Three.js raycasts can still hit invisible meshes in our build.
    */
-  static isWorldVisible(object: THREE.Object3D | null | undefined): boolean {
-    let current: THREE.Object3D | null = object ?? null;
+  static isWorldVisible(object: PickNode | null | undefined): boolean {
+    let current: PickNode | null = object ?? null;
     if (!current) {
       return false;
     }
@@ -68,9 +82,9 @@ export class PickService {
   /**
    * First raycast hit whose object is world-visible (Layers / helpers off stay unselectable).
    */
-  static firstVisibleIntersection(
-    intersects: Array<{ object: THREE.Object3D }>,
-  ): { object: THREE.Object3D } | undefined {
+  static firstVisibleIntersection<T extends { object: PickNode }>(
+    intersects: readonly T[],
+  ): T | undefined {
     for (let i = 0; i < intersects.length; i++) {
       const hit = intersects[i];
       if (PickService.isWorldVisible(hit.object)) {
@@ -86,7 +100,7 @@ export class PickService {
    */
   static marqueeSelect(
     objects: ForgeGameObject[],
-    camera: THREE.Camera,
+    camera: ProjectingCamera,
     canvas: HTMLCanvasElement,
     rect: ScreenRect,
   ): ForgeGameObject[] {
@@ -98,7 +112,7 @@ export class PickService {
     const vector = new Vector3();
     const hits: ForgeGameObject[] = [];
     for (const object of objects) {
-      const container = (object as any).container as THREE.Object3D | undefined;
+      const container = (object as any).container as PickNode | undefined;
       if (!container || !PickService.isWorldVisible(container)) {
         continue;
       }

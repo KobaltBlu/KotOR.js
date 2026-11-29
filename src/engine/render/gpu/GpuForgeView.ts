@@ -1,4 +1,4 @@
-import { GPUContext, type Texture } from "@gpu";
+import { GPUContext, type Material, type Texture } from "@gpu";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
 import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
 import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
@@ -8,6 +8,8 @@ import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { createNoiseDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
+import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
+import { applyOdysseyTextures } from "@engine/render/gpu/GpuModelBuilder";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { GpuMarkers, type ForgeMarker } from "@engine/render/gpu/GpuMarkers";
 import { GpuHighlights, type ForgeHighlight } from "@engine/render/gpu/GpuHighlights";
@@ -171,6 +173,29 @@ export class GpuForgeView {
     const source = this.view.models.sourceOf(mesh);
     if (!source) return null;
     return { source, node: (mesh.userData.odysseyModelNode as OdysseyModelNode | undefined) ?? null };
+  }
+
+  /** The material the viewport draws `modelNode` with, on the model mirrored from `root`. */
+  materialOf(root: unknown, modelNode: object): Material | null {
+    for (const model of this.view.models.modelsUnder(root)) {
+      for (const mesh of model.meshes) {
+        if (mesh.userData.odysseyModelNode === modelNode) return mesh.material;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Redraw `modelNode` (on the model mirrored from `root`) with diffuse
+   * texture `resref`, keeping its lightmap. False when the node has no
+   * built mesh yet or the texture is missing.
+   */
+  async swapTexture(root: unknown, modelNode: OdysseyModelNodeMesh, resref: string): Promise<boolean> {
+    const material = this.materialOf(root, modelNode);
+    if (!material || !(await this.textures.load(resref).catch((): null => null))) return false;
+    const lightmap = modelNode.hasLightmap ? (modelNode.textureMap2 || '').toLowerCase() : '';
+    await applyOdysseyTextures(material, resref, lightmap, this.textures);
+    return true;
   }
 
   private loop(): void {

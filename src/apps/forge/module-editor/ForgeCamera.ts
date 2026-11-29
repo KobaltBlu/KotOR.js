@@ -1,6 +1,5 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from "three";
 import { MathUtils, Quaternion, Vector3 } from "@math";
 import {
   cameraOrientationFromYaw,
@@ -19,8 +18,8 @@ export class ForgeCamera extends ForgeGameObject {
   /** GIT Orientation (yaw-only). Not the container display quaternion. */
   orientation: Quaternion = cameraOrientationFromYaw(0);
 
-  perspectiveCamera: THREE.PerspectiveCamera;
-  cameraHelper: THREE.CameraHelper;
+  /** The authored camera; the viewport draws its frustum (see UI3DRenderer.attachCamera). */
+  perspectiveCamera: KotOR.Gpu.PerspectiveCamera;
 
   constructor(){
     super();
@@ -48,7 +47,6 @@ export class ForgeCamera extends ForgeGameObject {
       this.perspectiveCamera.position.set(0, 0, this.height);
       this.perspectiveCamera.rotation.set(0, 0, 0);
       this.perspectiveCamera.updateMatrix();
-      this.cameraHelper?.update();
     }
     this.updateBoundingBox();
   }
@@ -74,24 +72,24 @@ export class ForgeCamera extends ForgeGameObject {
       this.cameraID = this.area.getNextCameraId();
     }
 
-    this.perspectiveCamera?.removeFromParent();
-    this.cameraHelper?.removeFromParent();
+    if(this.perspectiveCamera){
+      this.perspectiveCamera.removeFromParent();
+      this.context?.detachCamera?.(this.perspectiveCamera);
+    }
 
     this.applyEditorPose();
 
     // Child camera stays local so gizmo moves on the container are not doubled.
-    this.perspectiveCamera = new THREE.PerspectiveCamera(this.fov, this.aspectRatio, 0.1, 100);
+    this.perspectiveCamera = new KotOR.Gpu.PerspectiveCamera(this.fov, this.aspectRatio, 0.1, 100);
     this.perspectiveCamera.position.set(0, 0, this.height);
     this.perspectiveCamera.rotation.set(0, 0, 0);
     this.perspectiveCamera.updateMatrix();
-
-    this.cameraHelper = new THREE.CameraHelper(this.perspectiveCamera);
-    // CameraHelper defaults to camera.matrixWorld (scene-root assumption).
-    // Under container, bind local matrix so parent.matrixWorld is applied once.
-    this.cameraHelper.matrix = this.perspectiveCamera.matrix;
+    this.perspectiveCamera.userData.forgeGameObject = this;
 
     this.container.add(this.perspectiveCamera);
-    this.container.add(this.cameraHelper);
+    // Selection framing and picking use a small box around the lens.
+    this.setHelperBounds('camera-helper', [-0.25, -0.25, this.height - 0.25], [0.25, 0.25, this.height + 0.25]);
+    this.context?.attachCamera?.(this.perspectiveCamera);
     this.updateBoundingBox();
   }
 

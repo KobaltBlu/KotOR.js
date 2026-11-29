@@ -1,13 +1,14 @@
 /**
- * Always-on inverted-hull outlines for module-editor dynamic GIT objects.
- * Idle = subtle; selected = much stronger. Rooms are excluded.
+ * Always-on inverted-hull outlines for module-editor dynamic GIT objects,
+ * drawn by the viewport around each object's container. Idle = subtle;
+ * selected = much stronger. Rooms are excluded.
  *
  * @file SelectionHighlightService.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import * as THREE from "three";
+import { Color, LinearSRGBColorSpace } from "@math";
 import type { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 import type * as KotOR from "@apps/forge/KotOR";
@@ -19,54 +20,28 @@ export const HIGHLIGHT_SELECTED_OPACITY = 0.85;
 export const HIGHLIGHT_IDLE_SCALE = 1.035;
 export const HIGHLIGHT_SELECTED_SCALE = 1.075;
 
-const OUTLINE_NAME = "selection-outline";
-
-const IDLE_GPU = { color: new THREE.Color(HIGHLIGHT_IDLE_COLOR).getHex(THREE.LinearSRGBColorSpace), opacity: HIGHLIGHT_IDLE_OPACITY, scale: HIGHLIGHT_IDLE_SCALE };
-const SELECTED_GPU = { color: new THREE.Color(HIGHLIGHT_SELECTED_COLOR).getHex(THREE.LinearSRGBColorSpace), opacity: HIGHLIGHT_SELECTED_OPACITY, scale: HIGHLIGHT_SELECTED_SCALE };
+const IDLE_GPU = { color: new Color(HIGHLIGHT_IDLE_COLOR).getHex(LinearSRGBColorSpace), opacity: HIGHLIGHT_IDLE_OPACITY, scale: HIGHLIGHT_IDLE_SCALE };
+const SELECTED_GPU = { color: new Color(HIGHLIGHT_SELECTED_COLOR).getHex(LinearSRGBColorSpace), opacity: HIGHLIGHT_SELECTED_OPACITY, scale: HIGHLIGHT_SELECTED_SCALE };
 
 interface OutlineEntry {
-  meshes: THREE.Mesh[];
   selected: boolean;
 }
 
-function isOutlineSourceMesh(node: THREE.Object3D): node is THREE.Mesh {
-  const mesh = node as THREE.Mesh;
-  if (!mesh.isMesh) {
-    return false;
-  }
-  if (mesh.userData?.selectionOutline) {
-    return false;
-  }
-  if (mesh.userData?.vertexIndex !== undefined) {
-    return false;
-  }
-  if (mesh.userData?.wok) {
-    return false;
-  }
-  if (mesh.userData?.vertexHandleRoot) {
-    return false;
-  }
-  return !!mesh.geometry;
+interface OutlineSourceNode {
+  odysseyModelNode?: { nodeType?: number };
+  userData?: Record<string, any>;
+  children: readonly OutlineSourceNode[];
 }
 
-function makeOutlineMaterial(selected: boolean): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    color: selected ? HIGHLIGHT_SELECTED_COLOR : HIGHLIGHT_IDLE_COLOR,
-    side: THREE.BackSide,
-    transparent: true,
-    opacity: selected ? HIGHLIGHT_SELECTED_OPACITY : HIGHLIGHT_IDLE_OPACITY,
-    depthWrite: false,
-    toneMapped: false,
-  });
-}
+const MESH_NODE = 0x020;
 
-function applyStrength(mesh: THREE.Mesh, selected: boolean): void {
-  const scale = selected ? HIGHLIGHT_SELECTED_SCALE : HIGHLIGHT_IDLE_SCALE;
-  mesh.scale.setScalar(scale);
-  const material = mesh.material as THREE.MeshBasicMaterial;
-  material.color.setHex(selected ? HIGHLIGHT_SELECTED_COLOR : HIGHLIGHT_IDLE_COLOR);
-  material.opacity = selected ? HIGHLIGHT_SELECTED_OPACITY : HIGHLIGHT_IDLE_OPACITY;
-  material.needsUpdate = true;
+/** Model mesh nodes the outline hulls wrap (not editor handles or walkmeshes). */
+function countOutlineSources(node: OutlineSourceNode): number {
+  let count = 0;
+  const type = node.odysseyModelNode?.nodeType ?? 0;
+  if ((type & MESH_NODE) === MESH_NODE && node.userData?.vertexHandleRoot === undefined) count++;
+  for (const child of node.children) count += countOutlineSources(child);
+  return count;
 }
 
 /** True for GIT instance types that should show highlights (not rooms). */
@@ -82,29 +57,7 @@ export class SelectionHighlightService {
       return;
     }
     this.detach(object);
-
-    const meshes: THREE.Mesh[] = [];
-    // Snapshot sources first so adding outline children does not affect traversal.
-    const sources: THREE.Mesh[] = [];
-    object.container.traverse((node) => {
-      if (isOutlineSourceMesh(node)) {
-        sources.push(node);
-      }
-    });
-
-    for (let i = 0; i < sources.length; i++) {
-      const source = sources[i];
-      const outline = new THREE.Mesh(source.geometry, makeOutlineMaterial(false));
-      outline.name = OUTLINE_NAME;
-      outline.userData.selectionOutline = true;
-      outline.raycast = () => {};
-      outline.renderOrder = (source.renderOrder || 0) + 1;
-      outline.scale.setScalar(HIGHLIGHT_IDLE_SCALE);
-      source.add(outline);
-      meshes.push(outline);
-    }
-
-    this.entries.set(object, { meshes, selected: false });
+    this.entries.set(object, { selected: false });
   }
 
   refresh(object: ForgeGameObject): void {
@@ -119,22 +72,6 @@ export class SelectionHighlightService {
   }
 
   detach(object: ForgeGameObject): void {
-    const entry = this.entries.get(object);
-    if (!entry) {
-      return;
-    }
-    for (const mesh of entry.meshes) {
-      mesh.removeFromParent();
-      const material = mesh.material;
-      if (Array.isArray(material)) {
-        for (let i = 0; i < material.length; i++) {
-          material[i].dispose();
-        }
-      } else {
-        material.dispose();
-      }
-      // Geometry is shared with the source mesh — do not dispose.
-    }
     this.entries.delete(object);
   }
 
@@ -153,9 +90,6 @@ export class SelectionHighlightService {
         continue;
       }
       entry.selected = next;
-      for (const mesh of entry.meshes) {
-        applyStrength(mesh, next);
-      }
     }
   }
 
@@ -165,9 +99,6 @@ export class SelectionHighlightService {
       return;
     }
     entry.selected = selected;
-    for (const mesh of entry.meshes) {
-      applyStrength(mesh, selected);
-    }
   }
 
   /**
@@ -184,8 +115,9 @@ export class SelectionHighlightService {
     return this.entries.has(object);
   }
 
+  /** How many model meshes the object's outline wraps (0 when it has none). */
   getMeshCount(object: ForgeGameObject): number {
-    return this.entries.get(object)?.meshes.length ?? 0;
+    return this.entries.has(object) ? countOutlineSources(object.container as unknown as OutlineSourceNode) : 0;
   }
 
   /** Attach outlines for every highlightable instance currently on the area. */

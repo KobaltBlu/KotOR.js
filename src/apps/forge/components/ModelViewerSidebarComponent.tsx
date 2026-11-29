@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import * as THREE from "three";
 import { TabModelViewerState, TabModelViewerStateEventListenerTypes } from "@apps/forge/states/tabs";
 import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
 
@@ -22,7 +21,7 @@ export const ModelViewerSidebarComponent = function(props: any){
   const [selectedNode, setSelectedNode] = useState<KotOR.OdysseyObject3D | undefined>(undefined);
   const [selectedModelNode, setSelectedModelNode] = useState<KotOR.OdysseyModelNode | undefined>(undefined);
 
-  const [cameras, setCameras] = useState<{ name: string; camera: THREE.PerspectiveCamera; isMain: boolean }[]>([]);
+  const [cameras, setCameras] = useState<{ name: string; camera: KotOR.Gpu.PerspectiveCamera; isMain: boolean }[]>([]);
   const [selectedCameraIndex, setSelectedCameraIndex] = useState<number>(0);
   const [cameraFov, setCameraFov] = useState<number>(tab.ui3DRenderer.camera?.fov ?? 50);
   const [keyframeEditorEnabled, setKeyframeEditorEnabled] = useState<boolean>(tab.keyframeEditorEnabled);
@@ -44,7 +43,7 @@ export const ModelViewerSidebarComponent = function(props: any){
     setCameraFov(available[0]?.camera.fov ?? 50);
   };
 
-  const onCameraChange = function(camera: THREE.PerspectiveCamera){
+  const onCameraChange = function(camera: KotOR.Gpu.PerspectiveCamera){
     setCameraFov(camera.fov);
   };
 

@@ -1,7 +1,9 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from "three";
+import { Matrix4 } from "@math";
+
+const STORE_HELPER_LOCAL = new Matrix4().makeTranslation(0, 0, 0.325);
 
 export interface StoreItemEntry {
   inventoryRes: string;
@@ -123,20 +125,13 @@ export class ForgeStore extends ForgeGameObject {
 
   async load(){
     if(!this.container.getObjectByName('store-helper')){
-      const helper = new THREE.Mesh(
-        new THREE.BoxGeometry(0.65, 0.65, 0.65),
-        new THREE.MeshBasicMaterial({ color: 0xffbb33, wireframe: true })
-      );
-      helper.name = 'store-helper';
-      helper.position.z = 0.325;
-      helper.userData.forgeGameObject = this;
-      this.container.add(helper);
+      this.setHelperBounds('store-helper', [-0.325, -0.325, 0], [0.325, 0.325, 0.65]);
     }
     this.updateBoundingBox();
   }
 
   gpuMarkers(): KotOR.ForgeMarker[] {
-    const marker = this.helperMarker('store-helper', { kind: 'box', x: 0.65, y: 0.65, z: 0.65 }, 0xffbb33, new THREE.Matrix4().makeTranslation(0, 0, 0.325));
+    const marker = this.helperMarker('store-helper', { kind: 'box', x: 0.65, y: 0.65, z: 0.65 }, 0xffbb33, STORE_HELPER_LOCAL);
     return marker ? [marker] : [];
   }
 

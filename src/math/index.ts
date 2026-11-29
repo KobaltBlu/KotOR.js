@@ -38,3 +38,4 @@ export {
 export {
   isVector2, isVector3, isVector4, isQuaternion, isMatrix3, isMatrix4, isBox3, isColor,
 } from './guards';
+export { ShapeUtils } from './ShapeUtils';

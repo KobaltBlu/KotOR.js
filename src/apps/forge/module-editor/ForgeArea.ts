@@ -17,7 +17,7 @@ import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { ForgeStore } from "@apps/forge/module-editor/ForgeStore";
 import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
-import * as THREE from 'three';
+import type { Intersection, Raycaster } from "@math";
 
 export class ForgeArea extends ForgeGameObject{
 
@@ -190,8 +190,8 @@ export class ForgeArea extends ForgeGameObject{
   waypoints: ForgeWaypoint[] = [];
   useTemplate: boolean = true;
 
-  // Cached walkmesh objects for performance
-  private cachedWalkmeshObjects: THREE.Object3D[] = [];
+  // Cached rooms that have a walkmesh, for placement raycasts
+  private cachedWalkmeshRooms: ForgeRoom[] = [];
   private walkmeshCacheValid: boolean = false;
   private cachedRoomKey: string = '';
 
@@ -813,31 +813,34 @@ export class ForgeArea extends ForgeGameObject{
   }
 
   /**
-   * Get cached walkmesh objects, rebuilding cache if needed
+   * Get cached rooms with a loaded walkmesh, rebuilding cache if needed
    */
-  getWalkmeshObjects(): THREE.Object3D[] {
+  getWalkmeshRooms(): ForgeRoom[] {
     // Build current room key
     const currentRoomKey = this.buildRoomCacheKey();
     
     // Check if cache is still valid
     if(this.walkmeshCacheValid && this.cachedRoomKey === currentRoomKey){
       // Cache is valid, return cached objects
-      return this.cachedWalkmeshObjects;
+      return this.cachedWalkmeshRooms;
     }
-    
+
     // Rebuild cache
-    this.cachedWalkmeshObjects = [];
-    if(this.rooms && this.rooms.length > 0){
-      for(const room of this.rooms){
-        if(room.container && room.container.children.length > 0){
-          this.cachedWalkmeshObjects.push(...room.container.children);
-        }
-      }
-    }
+    this.cachedWalkmeshRooms = (this.rooms || []).filter((room) => !!room.walkmesh);
     this.cachedRoomKey = currentRoomKey;
     this.walkmeshCacheValid = true;
-    
-    return this.cachedWalkmeshObjects;
+
+    return this.cachedWalkmeshRooms;
+  }
+
+  /** The nearest hit of `raycaster` on any room walkmesh, where it is drawn. */
+  raycastWalkmeshes(raycaster: Raycaster): Intersection<KotOR.OdysseyWalkMesh> | null {
+    let nearest: Intersection<KotOR.OdysseyWalkMesh> | null = null;
+    for(const room of this.getWalkmeshRooms()){
+      const hit = room.raycastWalkmesh(raycaster);
+      if(hit && (!nearest || hit.distance < nearest.distance)) nearest = hit;
+    }
+    return nearest;
   }
 
   /**
