@@ -206,7 +206,6 @@ export class UI3DRenderer extends EventListenerModel {
     default: undefined
   }
 
-  lightManager: KotOR.LightManager = new KotOR.LightManager();
   /** Forge overlay: the primary shadow light's marker and its shadow frustum, while shadows draw. */
   shadowDebugEnabled = true;
 
@@ -369,8 +368,6 @@ export class UI3DRenderer extends EventListenerModel {
     this.selectionBox.visible = false;
     this.buildTransformControls();
     this.buildDOMEventHandlers();
-
-    this.lightManager.init(this);
   }
 
   setModule(module: ForgeModule) {
@@ -1353,11 +1350,16 @@ export class UI3DRenderer extends EventListenerModel {
     if(!KotOR.GameState.areShadowsEnabled?.()) return null;
     return {
       alpha: KotOR.GameState.shadowAlpha,
-      focus: this.lightManager.focusPosition,
+      focus: this.lightFocus(),
       knobs: KotOR.OdysseyLightingDebug.values,
-      soft: this.lightManager.softShadowsEnabled,
-      maxShadowLights: this.lightManager.maxShadowLights,
+      soft: KotOR.OdysseyLightSettings.softShadows,
+      maxShadowLights: KotOR.OdysseyLightSettings.maxShadowLights,
     };
+  }
+
+  /** Scene lights are prioritized around the viewing camera. */
+  private lightFocus(): { x: number; y: number; z: number } {
+    return (this.currentCamera ?? this.camera)?.position ?? { x: 0, y: 0, z: 0 };
   }
 
   /** Draw this viewport with WebGPU over the canvas. */
@@ -1380,6 +1382,10 @@ export class UI3DRenderer extends EventListenerModel {
       get defaultEnvMap() { return viewport.module?.area?.defaultEnvMap ?? ''; },
       get shadows() { return viewport.gpuShadows(); },
       get shadowDebug() { return viewport.shadowDebugEnabled; },
+      get lightFocus() { return viewport.lightFocus(); },
+      get lightGizmos() {
+        return viewport.group.light_helpers.visible ? { lights: true, boundOnly: false, shadows: false } : null;
+      },
       get emitterTarget() {
         if(!viewport.emittersTargetReference) return null;
         viewport.referenceNode.updateMatrixWorld();
@@ -1453,7 +1459,6 @@ export class UI3DRenderer extends EventListenerModel {
 
   private drawGpuLines(lines: KotOR.LineBuilder): void {
     for(const draw of this.gpuLines.values()) draw(lines);
-    for(const set of this.lightManager.gizmoLines()) lines.lines(set);
     for(const camera of this.cameras){
       const helper = camera.userData.frustumHelper as { visible: boolean } | undefined;
       if(!helper?.visible || camera === this.currentCamera || !this.shownInScene(camera)) continue;
@@ -1490,9 +1495,7 @@ export class UI3DRenderer extends EventListenerModel {
     this.globalLight = new KotOR.Gpu.Node();
     this.globalLight.name = 'Ambient Light';
     this.lights.add(this.globalLight);
-    // Preview ambient/sun live on this renderer's LightManager.
-    this.lightManager.setAreaAmbient(0.5, 0.5, 0.5);
-    this.lightManager.setAreaSun(0.35, 0.35, 0.35);
+    // The preview's ambient and sun are the GPU view's (ForgeViewportSource ambient / sun).
   }
 
   private buildScene(){
@@ -1653,7 +1656,6 @@ export class UI3DRenderer extends EventListenerModel {
         this.currentCamera.updateProjectionMatrix();
         this.frustumMat4.multiplyMatrices( this.currentCamera.projectionMatrix, this.currentCamera.matrixWorldInverse )
         this.viewportFrustum.setFromProjectionMatrix(this.frustumMat4);
-        this.lightManager.update(delta, this.currentCamera);
       }
 
       // The WebGPU view (GpuForgeView) draws the scene on its own frame loop.

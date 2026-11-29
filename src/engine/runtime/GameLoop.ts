@@ -306,7 +306,7 @@ export class GameLoop {
     }
 
     GameLoop.updateViewportFrustum();
-    GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
+    GameLoop.updateLightFocus(GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateEnvironmentSim(delta, GameState.State == EngineState.PAUSED || modalPauses);
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
@@ -331,7 +331,7 @@ export class GameLoop {
       GameState.MenuManager.InGameBark.update(delta);
     }
     GameLoop.updateViewportFrustum();
-    GameState.lightManager.update(delta, GameState.currentCamera);
+    GameLoop.updateLightFocus(GameState.currentCamera);
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
@@ -352,7 +352,7 @@ export class GameLoop {
     }
 
     GameLoop.updateViewportFrustum();
-    GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
+    GameLoop.updateLightFocus(GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
@@ -388,9 +388,15 @@ export class GameLoop {
     }
 
     GameLoop.updateViewportFrustum();
-    GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
+    GameLoop.updateLightFocus(GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
+  }
+
+  /** Prioritize scene lights around `target` (kept where it was when there is none). */
+  static updateLightFocus(target: { position?: { x: number; y: number; z: number } } | null | undefined): void {
+    const p = target?.position;
+    if (p) GameState.lightFocus.set(p.x, p.y, p.z);
   }
 
   /** Paused state used by the non-ingame loops (matches their module tickPaused gate). */

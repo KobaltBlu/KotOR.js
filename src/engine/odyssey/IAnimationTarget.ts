@@ -95,12 +95,12 @@ export interface IAnimatedLight {
   radius: number;
   multiplier: number;
   verticalDisplacement?: number;
+  shadowRadius?: number;
 }
 
 /**
  * A model node the animation system can pose: local TRS plus the MDL data
- * controllers read. Renderer-neutral: three's OdysseyObject3D and the
- * WebGPU model's nodes both satisfy it.
+ * controllers read. Renderer-neutral: the WebGPU model's nodes satisfy it.
  */
 export interface IAnimatedNode {
   uuid: string;

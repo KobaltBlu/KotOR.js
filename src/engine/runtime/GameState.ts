@@ -3,7 +3,7 @@ import { Group, Node, Scene } from "@gpu/scene/Node";
 import { Color, ColorManagement, Frustum, Matrix4, Raycaster, Timer, Vector2, Vector3 } from "@math";
 import {
   AppearanceManager, AutoPauseManager, TLKManager, CharGenManager, LevelUpManager, CheatConsoleManager, CameraShakeManager, CursorManager, DialogMessageManager,
-  FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, LightManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
+  FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
   ResolutionManager, TwoDAManager, FactionManager,
   VideoEffectManager, VideoManager, PazaakManager, UINotificationManager, GuiTimingBarManager, GameOverManager, CutsceneManager, LegalScreenManager, TutorialManager
 } from "@engine/managers";
@@ -67,7 +67,6 @@ export class GameState implements EngineContext {
   static GlobalVariableManager: typeof GlobalVariableManager;
   static InventoryManager: typeof InventoryManager;
   static JournalManager: typeof JournalManager;
-  static LightManager: typeof LightManager;
   static WindManager: typeof WindManager;
   static GrassManager: typeof GrassManager;
   static MenuManager: typeof MenuManager;
@@ -253,7 +252,11 @@ export class GameState implements EngineContext {
   static clock: Timer;
   static stats: PerfStats;
 
-  static lightManager: LightManager;
+  /**
+   * Where scene lighting is prioritized around: the controlled player in
+   * play, minigames and free look; the dialog camera in conversations.
+   */
+  static lightFocus = new Vector3();
   static windManager: WindManager;
   static grassManager: GrassManager;
 

@@ -117,7 +117,6 @@ export class GameInitializer {
     KotOR.GameState.GlobalVariableManager = KotOR.GlobalVariableManager;
     KotOR.GameState.InventoryManager = KotOR.InventoryManager;
     KotOR.GameState.JournalManager = KotOR.JournalManager;
-    KotOR.GameState.LightManager = KotOR.LightManager;
     KotOR.GameState.WindManager = KotOR.WindManager;
     KotOR.GameState.GrassManager = KotOR.GrassManager;
     KotOR.GameState.MenuManager = KotOR.MenuManager;

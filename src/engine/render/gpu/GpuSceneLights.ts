@@ -81,3 +81,20 @@ export function selectObjectLights(staged: readonly StagedLight[], position: Vec
   }
   return out;
 }
+
+/**
+ * Stage a scene-wide light set (the pool's faded lights) into the light
+ * buffer and return their indices: colour is the pooled (faded) colour.
+ */
+export function stagePooledLights(
+  buffer: LightBuffer,
+  lights: readonly { position: Vector3; r: number; g: number; b: number; ambient: boolean; light: { radius: number } }[],
+  out: number[] = [],
+): number[] {
+  out.length = 0;
+  for (const pooled of lights) {
+    const p = pooled.position;
+    out.push(buffer.push(p.x, p.y, p.z, odysseyQuadraticAttenuation(pooled.light.radius), pooled.r, pooled.g, pooled.b, pooled.ambient));
+  }
+  return out;
+}

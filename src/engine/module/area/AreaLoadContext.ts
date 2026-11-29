@@ -61,7 +61,6 @@ export interface AreaLoadContext {
     setAILevel(object: any, level: any): void;
   };
   isGrassEnabled(): boolean;
-  getLightManager(): typeof GameState.lightManager;
   getObjectById(id: number): any;
 }
 
@@ -139,9 +138,6 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
     },
     isGrassEnabled(): boolean {
       return !!GameState.iniConfig.getProperty('Graphics Options.Grass');
-    },
-    getLightManager(): typeof GameState.lightManager {
-      return GameState.lightManager;
     },
     getObjectById(id: number): any {
       return GameState.GameObjectManager.GetObjectById(id);

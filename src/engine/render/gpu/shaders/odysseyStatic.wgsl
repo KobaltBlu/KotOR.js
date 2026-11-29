@@ -19,7 +19,10 @@
 // bumped-out force shield shell drawn over a skinned mesh).
 // USE_LIGHTMAP_LIGHTING (with USE_LIGHTMAP and USE_LIGHTING: runtime-baked
 // placeables) adds the object's point lights and self-illumination to the
-// baked irradiance.
+// baked irradiance. Otherwise lightmapped surfaces add the frame's
+// lightmap light set (faded dynamic-only lights) to the bake.
+// USE_ROOM_LIGHTS (lit static geometry) shades with the frame's global light
+// set instead of the object's; USE_BUMPMAP surfaces with the bump set.
 // USE_DIRT (TSL) blends the area dirt texture over the lit colour by its
 // alpha, at world xy * scale or the mesh UVs.
 //
@@ -36,6 +39,10 @@
 #include <objects>
 #ifdef USE_LIGHTING
 #include <lights>
+#else
+#ifdef USE_LIGHTMAP
+#include <lights>
+#endif
 #endif
 #ifdef USE_SHADOWS
 #include <shadows>
@@ -240,7 +247,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let bakedObject = objects[input.instance];
   rgb = rgb * (irradiance + object_light_irradiance(bakedObject, input.worldPosition, n) + material.params1.rgb);
 #else
-  rgb = rgb * irradiance;
+  // Baked light plus the scene's faded dynamic-only lights around the focus.
+  rgb = rgb * (irradiance + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, n));
 #endif
 #else
 #ifdef USE_LIGHTING
@@ -249,7 +257,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   if (frame.sunDirection.w > 0.5) {
     light += frame.sunColor.rgb * max(dot(n, normalize(frame.sunDirection.xyz)), 0.0);
   }
+#ifdef USE_BUMPMAP
+  // Height-bumped surfaces shade with the scene's bump light.
+  light += light_set_irradiance(frame.bumpLights.x, frame.bumpLights.y, input.worldPosition, n);
+#else
+#ifdef USE_ROOM_LIGHTS
+  // Lit static geometry shades with the scene's prioritized lights.
+  light += light_set_irradiance(frame.sceneLights.x, frame.sceneLights.y, input.worldPosition, n);
+#else
   light += object_light_irradiance(object, input.worldPosition, n);
+#endif
+#endif
   rgb = rgb * (light + material.params1.rgb);
 #endif
 #endif

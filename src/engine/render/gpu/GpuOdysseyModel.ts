@@ -103,6 +103,8 @@ export class GpuOdysseyLight implements IAnimatedLight {
   radius: number;
   multiplier: number;
   verticalDisplacement = 0;
+  /** Shadow reach (MDL shadow radius, animated by its controller); 0 uses the radius. */
+  shadowRadius = 0;
   priority: number;
   readonly isAmbient: boolean;
   /** MDL dynamic type (0 static, 1 / 2 dynamic). */

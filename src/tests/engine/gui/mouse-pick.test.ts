@@ -19,9 +19,6 @@ jest.mock("@engine/runtime/GameState", () => ({
     },
   },
 }));
-jest.mock("@engine/render/three/odyssey/OdysseyObject3D", () => ({
-  OdysseyObject3D: class {},
-}));
 jest.mock("@engine/combat/combat-engagement", () => ({
   getClientCombatMode: () => false,
 }));

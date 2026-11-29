@@ -21,6 +21,35 @@ fn object_light_index(object: ObjectData, i: u32) -> u32 {
   return object.lights1 & 0xffffu;
 }
 
+fn light_set_count(l1: u32) -> u32 {
+  return l1 >> 16u;
+}
+
+fn light_set_index(l0: u32, l1: u32, i: u32) -> u32 {
+  if (i == 0u) { return l0 & 0xffffu; }
+  if (i == 1u) { return l0 >> 16u; }
+  return l1 & 0xffffu;
+}
+
+fn light_contribution(light: LightData, position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+  let toLight = light.position.xyz - position;
+  let d = length(toLight);
+  let atten = select(0.0, 1.0 / (1.0 + light.position.w * d * d), light.position.w > 0.0);
+  let color = light.color.rgb * atten;
+  if (light.color.w > 0.5) { return color; }
+  return color * max(dot(normal, toLight / max(d, 1e-5)), 0.0);
+}
+
+// Diffuse irradiance from a packed light set (frame.sceneLights / bumpLights).
+fn light_set_irradiance(l0: u32, l1: u32, position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+  var sum = vec3<f32>(0.0);
+  let count = min(light_set_count(l1), 3u);
+  for (var i = 0u; i < count; i++) {
+    sum += light_contribution(lights[light_set_index(l0, l1, i)], position, normal);
+  }
+  return sum;
+}
+
 // Diffuse irradiance from an object's lights at a world point / normal.
 fn object_light_irradiance(object: ObjectData, position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
   var sum = vec3<f32>(0.0);

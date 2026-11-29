@@ -66,6 +66,13 @@ export class RenderEnvironment {
    * offset in UV units. No texture, no warp.
    */
   readonly distortion: { texture: Texture | null; scale: number } = { texture: null, scale: 0.1 };
+  /**
+   * Scene-wide light sets (indices into the frame's LightBuffer, up to three
+   * each) for surfaces that don't take their own lights: `global` for lit
+   * static (room) surfaces, `lightmap` added over lightmapped surfaces, and
+   * `bump` for height-bumped surfaces.
+   */
+  readonly sceneLights: { global: number[]; lightmap: number[]; bump: number[] } = { global: [], lightmap: [], bump: [] };
 }
 
 export interface RenderStats {
@@ -734,6 +741,12 @@ export class Renderer {
     layout.write(data, 'fogColor', [fog.color.r, fog.color.g, fog.color.b, fog.enabled ? 1 : 0]);
     layout.write(data, 'fogParams', [fog.near, fog.far, 0, 0]);
     layout.write(data, 'viewport', [width, height, 1 / width, 1 / height]);
+    const sets = env.sceneLights;
+    const [g0, g1] = packObjectLights(sets.global);
+    const [l0, l1] = packObjectLights(sets.lightmap);
+    const [b0, b1] = packObjectLights(sets.bump);
+    layout.write(data, 'sceneLights', [g0, g1, l0, l1]);
+    layout.write(data, 'bumpLights', [b0, b1, 0, 0]);
     const planes = camera.frustum.planes;
     for (let i = 0; i < 6; i++) {
       const plane = planes[i];

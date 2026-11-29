@@ -5,6 +5,7 @@ import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { TextureLoaderState } from "@engine/loaders/TextureLoaderState";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GameLoop } from '@engine/runtime/GameLoop';
+import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 
 /** graphics advanced options description TLKs (K1). */
 const TLK_SOFT_SHADOWS = 0xbb51;
@@ -282,7 +283,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
       ModuleLoadCoordinator.ReloadTextureCache();
     }
 
-    GameState.lightManager?.applyVideoQualityLimits?.();
+    OdysseyLightSettings.applyVideoQualityLimits(GameState);
     void GameState.iniConfig.save();
 
     // HandleInputEvent → SetUpOptions after pop.

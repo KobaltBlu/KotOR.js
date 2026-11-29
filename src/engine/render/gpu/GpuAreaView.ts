@@ -11,7 +11,10 @@ import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
 import { applyShadowTuning, GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
-import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
+import { collectStaticModelLights, selectObjectLights, stageLights, stagePooledLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
+import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
+import { GpuLightGizmos } from "@engine/render/gpu/GpuLightGizmos";
+import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { GpuGrass, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
 import { GpuParticleSystem, registerParticleShader, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
@@ -118,6 +121,12 @@ export class GpuAreaView {
   private staged: StagedLight[] = [];
   private readonly shadowSelector = new GpuShadowSelector();
   private readonly sceneLights: GpuOdysseyLight[] = [];
+  /** The prioritized, faded lights around the light focus (room, lightmap and bump sets). */
+  private readonly lightPool = new GpuLightPool();
+  /** Lights the pool considers: VIS-active rooms' and visible objects' lights. */
+  private readonly poolLights: GpuOdysseyLight[] = [];
+  private readonly lightGizmos = new GpuLightGizmos();
+  private shadowLights: { light: GpuOdysseyLight; fade: number }[] = [];
   private readonly focus = new Vector3();
   private readonly lightProbe = new Vector3();
   private readonly building = new Set<string>();
@@ -480,7 +489,7 @@ export class GpuAreaView {
     this.debugLines.addDebugDraw(entries.filter((entry) => !isDebugSolid(entry)), shown);
     this.debugSolids.sync(debugSolidMarkers(entries, shown));
     // Light and shadow-light gizmos, while their debug toggles are on.
-    for (const set of GameState.lightManager?.gizmoLines() ?? []) this.debugLines.builder.lines(set);
+    for (const set of this.lightGizmos.lineSets()) this.debugLines.builder.lines(set);
     // Walkmeshes coloured by surface, with their edge normals.
     const walkmeshes = WalkmeshDebugView.anyEnabled() ? WalkmeshDebugView.entries() : [];
     this.debugWalkmeshes.sync(walkmeshes.map((entry) => ({ wok: entry.wok, matrix: entry.matrix, opacity: 1, visible: true })));
@@ -548,6 +557,9 @@ export class GpuAreaView {
     this.grass.clear();
     this.rooms.clear();
     this.roomLights.clear();
+    this.lightPool.clear();
+    this.lightGizmos.clear();
+    this.shadowLights = [];
     this.placeableLightmaps.clear();
     this.shadowSelector.clear();
     this.textures.clearUVAnimations();
@@ -810,7 +822,43 @@ export class GpuAreaView {
       const indices = selectObjectLights(staged, at, []);
       model.setLights(indices.length ? indices : null);
     }
+    this.updateScenePool(area);
     this.updateShadows(area);
+    const debug = GameState.debug;
+    this.lightGizmos.update(this.sceneLights, this.lightPool, this.shadowLights, this.focus, {
+      lights: !!debug[EngineDebugType.LIGHT_HELPERS],
+      boundOnly: !!debug[EngineDebugType.LIGHT_HELPERS_BOUND_ONLY],
+      shadows: !!debug[EngineDebugType.SHADOW_LIGHTS],
+    });
+  }
+
+  /**
+   * Prioritize the lights of VIS-active rooms and visible objects around the
+   * light focus, fade them, and stage the room, lightmap and bump sets the
+   * static geometry shades with.
+   */
+  private updateScenePool(area: Area): void {
+    const lights = this.poolLights;
+    lights.length = 0;
+    for (const room of area.rooms ?? []) {
+      const model = room.model as { visible?: boolean; userData?: { visActive?: boolean } } | undefined;
+      const active = model?.userData?.visActive ?? model?.visible;
+      if (!active) continue;
+      const roomLights = room.roomName ? this.roomLights.get(room.roomName) : undefined;
+      if (roomLights) for (const light of roomLights) lights.push(light);
+    }
+    for (const model of this.objects.values()) {
+      if (!model.visible) continue;
+      for (const light of model.lights) lights.push(light);
+      for (const attachment of model.attachments) for (const light of attachment.lights) lights.push(light);
+    }
+    const pool = this.lightPool;
+    pool.update(lights, GameState.lightFocus, this.worldDelta);
+    const buffer = this.renderer.lights;
+    const sets = this.renderer.environment.sceneLights;
+    stagePooledLights(buffer, pool.room, sets.global);
+    stagePooledLights(buffer, pool.lightmap, sets.lightmap);
+    stagePooledLights(buffer, pool.bump, sets.bump);
   }
 
   /** Bake (and keep current) the placeables' runtime lightmaps once their models are placed and textured. */
@@ -884,20 +932,18 @@ export class GpuAreaView {
       for (const light of model.lights) all.push(light);
       for (const attachment of model.attachments) for (const light of attachment.lights) all.push(light);
     }
-    const leader = GameState.PartyManager?.party?.[0];
-    if (leader?.position) this.focus.copy(leader.position);
-    else this.focus.copy(this.camera.position);
+    this.focus.copy(GameState.lightFocus);
     const enabled = GameState.userShadowsEnabled !== false;
     const shadowAlpha = enabled ? (area as Area & { shadowAlpha?: number }).shadowAlpha ?? 0 : 0;
     // The lighting debug knobs (lightset / the debug panel) and the graphics options.
-    const lightManager = GameState.lightManager;
     const maps = this.renderer.shadows;
     const strengthScale = applyShadowTuning(maps, this.shadowSelector, {
       knobs: OdysseyLightingDebug.values,
-      soft: !!lightManager?.softShadowsEnabled,
-      maxShadowLights: lightManager?.maxShadowLights ?? 3,
+      soft: OdysseyLightSettings.softShadows,
+      maxShadowLights: OdysseyLightSettings.maxShadowLights,
     });
     const selected = shadowAlpha > 0 ? this.shadowSelector.update(all, this.focus, this.frameDelta) : [];
+    this.shadowLights = selected;
     stageShadows(maps, selected, this.focus, shadowAlpha, strengthScale);
   }
 

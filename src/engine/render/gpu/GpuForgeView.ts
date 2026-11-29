@@ -4,6 +4,7 @@ import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
 import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
 import { MathUtils, Matrix4, Sphere, Vector3 } from "@math";
 import { GpuGui3DView, type Gui3DViewShadows, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
+import type { LightGizmoOptions } from "@engine/render/gpu/GpuLightGizmos";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { createNoiseDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
@@ -58,6 +59,10 @@ export interface ForgeViewportSource {
   defaultEnvMap?: string;
   /** Shadows from the scene's lights, as the game draws them (none when absent). */
   shadows?: Gui3DViewShadows | null;
+  /** Where scene lights are prioritized around (the camera when absent). */
+  lightFocus?: { x: number; y: number; z: number } | null;
+  /** Light / shadow-light gizmos (the light helper toggles); none when absent. */
+  lightGizmos?: LightGizmoOptions | null;
   /** Show the primary shadow light's marker and its shadow frustum while shadows draw. */
   shadowDebug?: boolean;
   /** Where lightning and point-to-point emitters aim (the model viewer's reference node); none uses their MDL reference. */
@@ -274,6 +279,7 @@ export class GpuForgeView {
     const lines = this.lines.begin();
     this.markers.sync(source.markers ?? [], lines);
     source.drawLines?.(lines);
+    for (const set of this.view.lightGizmos.lineSets()) lines.lines(set);
     this.drawShadowDebug(source, lines);
     this.lines.end();
     this.highlights.sync(source.highlights ?? [], (root) => this.modelsUnder(root));
@@ -286,7 +292,7 @@ export class GpuForgeView {
     // Animated textures advance, and materials follow lightmap pools that grew.
     this.textures.updateAnimations(delta);
     this.textures.refreshLightmapBindings();
-    this.view.present({ width: this.canvas.width, height: this.canvas.height, visible: true, scene: source.scene, currentCamera: source.currentCamera, shadows: source.shadows }, delta);
+    this.view.present({ width: this.canvas.width, height: this.canvas.height, visible: true, scene: source.scene, currentCamera: source.currentCamera, shadows: source.shadows, lightFocus: source.lightFocus, lightGizmos: source.lightGizmos }, delta);
   }
 
   /** The GUI editor's menu: its draw list over the clear colour, straight to the canvas. */

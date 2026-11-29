@@ -173,7 +173,7 @@ export class CharGenPortCust extends GameMenu {
     this.portraitListIndex = idx >= 0 ? idx : 0;
   }
 
-  /** Point selectedCreature at this view's LightManager while previewing. */
+  /** Point selectedCreature at this view's scene context while previewing. */
   protected bindCreatureContext(){
     const creature = GameState.CharGenManager.selectedCreature;
     if(!creature) return;

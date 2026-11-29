@@ -14,6 +14,8 @@ export function createFrameUniformsLayout(): UniformBufferLayout {
     .add('fogColor', 'vec4f')
     .add('fogParams', 'vec4f')
     .add('viewport', 'vec4f')
+    .add('sceneLights', 'vec4u')
+    .add('bumpLights', 'vec4u')
     .add('frustumPlanes', 'vec4f', 6);
 }
 

@@ -8,7 +8,9 @@ import { registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
-import { selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
+import { selectObjectLights, stageLights, stagePooledLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
+import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
+import { GpuLightGizmos, type LightGizmoOptions } from "@engine/render/gpu/GpuLightGizmos";
 import { applyShadowTuning, GpuShadowSelector, stageShadows, type ShadowTuning } from "@engine/render/gpu/GpuShadowLights";
 import type { GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
 
@@ -27,6 +29,10 @@ export interface Gui3DViewSource {
   scene: MiniGameSceneNode;
   /** Shadows from the models' own lights (none when absent). */
   shadows?: Gui3DViewShadows | null;
+  /** Where the view's scene lights are prioritized around (the camera when absent). */
+  lightFocus?: { x: number; y: number; z: number } | null;
+  /** Light / shadow-light gizmos to build this frame (see `lightGizmos`); none when absent. */
+  lightGizmos?: LightGizmoOptions | null;
   currentCamera?: {
     fov?: number;
     near?: number;
@@ -86,6 +92,11 @@ export class GpuGui3DView {
   private color: Texture | null = null;
   private readonly staged: StagedLight[] = [];
   private readonly lit: GpuOdysseyModel[] = [];
+  private readonly lightPool = new GpuLightPool();
+  /** The source's light gizmos, built each frame while asked for. */
+  readonly lightGizmos = new GpuLightGizmos();
+  private shadowSelected: { light: GpuOdysseyLight; fade: number }[] = [];
+  private readonly poolLights: GpuOdysseyLight[] = [];
   private readonly shadowSelector = new GpuShadowSelector();
   private readonly shadowLights: GpuOdysseyLight[] = [];
   private readonly shadowFocus = new Vector3();
@@ -195,8 +206,16 @@ export class GpuGui3DView {
     }
     if (!this.syncCamera(source, aspect)) return false;
     this.particles.environment.cameraPosition!.setFromMatrixPosition(this.camera.matrixWorld);
-    this.updateLights();
+    const focus = source.lightFocus ?? this.camera.position;
+    this.updateLights(focus, delta);
     this.updateShadows(source.shadows, delta);
+    const gizmos = source.lightGizmos;
+    if (gizmos && (gizmos.lights || gizmos.shadows)) {
+      const shadowFocus = source.shadows?.focus ?? focus;
+      this.lightGizmos.update(this.poolLights, this.lightPool, this.shadowSelected, this.shadowFocus.set(shadowFocus.x, shadowFocus.y, shadowFocus.z), gizmos);
+    } else {
+      this.lightGizmos.clear();
+    }
     return true;
   }
 
@@ -231,6 +250,7 @@ export class GpuGui3DView {
     if (!shadows || shadows.alpha <= 0) {
       maps.begin();
       this.shadowSelector.clear();
+      this.shadowSelected = [];
       return;
     }
     const all = this.shadowLights;
@@ -241,11 +261,16 @@ export class GpuGui3DView {
     }
     const focus = this.shadowFocus.set(shadows.focus.x, shadows.focus.y, shadows.focus.z);
     const strengthScale = applyShadowTuning(maps, this.shadowSelector, shadows);
-    stageShadows(maps, this.shadowSelector.update(all, focus, delta), focus, shadows.alpha, strengthScale);
+    this.shadowSelected = this.shadowSelector.update(all, focus, delta);
+    stageShadows(maps, this.shadowSelected, focus, shadows.alpha, strengthScale);
   }
 
-  /** Every model's own lights, each model lit by the nearest. */
-  private updateLights(): void {
+  /**
+   * Every model's own lights, each model lit by the nearest; and the
+   * prioritized, faded scene sets around the focus for surfaces that shade
+   * with them (height-bumped, lightmapped, static).
+   */
+  private updateLights(focus: { x: number; y: number; z: number }, delta: number): void {
     const buffer = this.renderer.lights;
     buffer.begin();
     const staged = this.staged;
@@ -267,5 +292,17 @@ export class GpuGui3DView {
       const indices = selectObjectLights(staged, _position.setFromMatrixPosition(model.matrixWorld), []);
       model.setLights(indices.length ? indices : null);
     }
+    const poolLights = this.poolLights;
+    poolLights.length = 0;
+    for (const model of lit) {
+      for (const light of model.lights) poolLights.push(light);
+      for (const attachment of model.attachments) for (const light of attachment.lights) poolLights.push(light);
+    }
+    const pool = this.lightPool;
+    pool.update(poolLights, focus, delta);
+    const sets = this.renderer.environment.sceneLights;
+    stagePooledLights(buffer, pool.room, sets.global);
+    stagePooledLights(buffer, pool.lightmap, sets.lightmap);
+    stagePooledLights(buffer, pool.bump, sets.bump);
   }
 }

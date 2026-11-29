@@ -39,8 +39,6 @@ jest.mock('@engine/module/guards/isDoor', () => ({
 jest.mock('@engine/loaders', () => ({ TextureLoader: { enQueue: jest.fn() } }));
 jest.mock('@engine/controls/Mouse', () => ({ Mouse: {} }));
 jest.mock('@core/utility/ApplicationProfile', () => ({ ApplicationProfile: {} }));
-jest.mock('@engine/render/three/odyssey/OdysseyObject3D', () => ({ OdysseyObject3D: class {} }));
-
 import { CursorManager } from '@engine/managers/CursorManager';
 import { GameState } from '@engine/runtime/GameState';
 

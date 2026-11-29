@@ -4,6 +4,7 @@ import { Frustum, Matrix4, Timer, Vector3 } from "@math";
 import { PerfStats } from "@engine/debug/PerfStats";
 import { Area } from "@engine/module/Area";
 import { AreaPresentation } from "@engine/render/AreaPresentation";
+import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 
 import { GameState } from "@engine/runtime/GameState";
 import { GPUContext } from "@gpu";
@@ -46,7 +47,6 @@ export class GameRuntimeBootstrap {
 
   /** Construct light/shadow/wind/grass managers and bind their providers. */
   static createWorldManagers(): void {
-    GameState.lightManager = new GameState.LightManager();
     GameState.windManager = new GameState.WindManager();
     WindManager.setInstance(GameState.windManager);
     GameState.grassManager = new GameState.GrassManager();
@@ -84,10 +84,11 @@ export class GameRuntimeBootstrap {
   /** Call init on world managers after the scene graph exists. */
   static initWorldManagers(): void {
     Area.presentation = new AreaPresentation();
-    GameState.lightManager.init(GameState);
+    OdysseyLightSettings.reset();
+    OdysseyLightSettings.applyVideoQualityLimits(GameState);
     GameState.windManager.init(GameState);
     GameState.grassManager?.init(GameState);
-    GameState.lightManager.setLightHelpersVisible(ConfigClient.get('GameState.debug.light_helpers') ? true : false);
+    GameState.debug[EngineDebugType.LIGHT_HELPERS] = !!ConfigClient.get('GameState.debug.light_helpers');
   }
 
   static async initCursor(): Promise<void> {

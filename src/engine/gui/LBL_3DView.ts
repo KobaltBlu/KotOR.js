@@ -1,8 +1,6 @@
 import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { Group, Node, Scene } from "@gpu/scene/Node";
 import { Color, Frustum, Matrix4, Vector3 } from "@math";
-import { GameState } from "@engine/runtime/GameState";
-import type { LightManager } from "@engine/managers";
 import { updateViewMatrices } from "@engine/render/worldMatrix";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUIControl } from "@engine/gui/GUIControl";
@@ -35,7 +33,6 @@ export class LBL_3DView {
   camera: PerspectiveCamera;
   clearColor: Color;
   currentCamera: Camera;
-  lightManager: LightManager = new GameState.LightManager();
   group: {
     emitters: Group;
     lights: Group;
@@ -48,7 +45,8 @@ export class LBL_3DView {
   /** Last setFillOpaque for rebinds after async chrome loads steal the map. */
   private _fillOpaque = false;
   /**
-   * PrioritizeLights focus (Scene.focus_position, default origin).
+   * Light prioritization focus (Scene.focus_position, default origin); the
+   * GPU view reads it as the source's lightFocus.
    * GUI gobs score / nearest light selection against the subject, not the camera.
    */
   lightFocus = new Vector3(0, 0, 0);
@@ -86,12 +84,8 @@ export class LBL_3DView {
     this.scene.add(this.group.emitters);
     this.scene.add(this.group.lights);
     this.scene.add(this.group.creatures);
-
-    this.lightManager.init(this);
-    // GUI 3D views have no ARE DynAmbientColor — scene ambient stays black so
-    // authored model lights (and their quadratic falloff) create the mood.
-    this.lightManager.setAreaAmbient(0, 0, 0);
-    this.lightManager.setAreaSun(0, 0, 0);
+    // GUI 3D views have no ARE DynAmbientColor: ambient and sun stay black
+    // (the GPU view's environment) so authored model lights create the mood.
   }
 
   setControl(control: GUIControl){
@@ -224,8 +218,6 @@ export class LBL_3DView {
     if(this.currentCamera){
       this.frustumMat4.multiplyMatrices( this.currentCamera.projectionMatrix, this.currentCamera.matrixWorldInverse )
       this.viewportFrustum.setFromProjectionMatrix(this.frustumMat4);
-      // Score lights vs subject focus (Scene.focus_position, default origin).
-      this.lightManager.update(delta, { position: this.lightFocus });
     }
 
     // The WebGPU GUI draws this view natively, keyed by its texture name,

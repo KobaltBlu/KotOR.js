@@ -8,7 +8,7 @@ import {
   synchronizeNodeIds,
   getMaxNodeIdFromMap,
 } from '@engine/odyssey/OdysseyNodeIdSync';
-import { OdysseyObject3D } from '@engine/render/three/odyssey/OdysseyObject3D';
+import { Node as OdysseyObject3D } from '@gpu/scene/Node';
 
 function makeObj(
   name: string,

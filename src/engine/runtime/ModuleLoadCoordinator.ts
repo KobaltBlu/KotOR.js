@@ -245,7 +245,6 @@ export class ModuleLoadCoordinator {
     const audioEngine = AudioEngine.GetAudioEngine();
     audioEngine.reset();
 
-    GameState.lightManager.clearLights();
     GameState.windManager.clear();
     GameState.grassManager?.clear();
 
