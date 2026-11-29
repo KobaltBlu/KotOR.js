@@ -16,9 +16,15 @@ import {
   shouldDelaySpellImpactToLanding,
 } from "@engine/combat/spell-projectile-time";
 import { resolveSpellProjectileModelCandidates } from "@engine/combat/spell-projectile-model";
-import { sampleSpellProjectilePosition } from "@engine/combat/spell-projectile-motion";
+import {
+  planGrenadeFlight,
+  sampleGrenadeFlight,
+  sampleSpellProjectilePosition,
+  spellProjectileFacesFlight,
+  type GrenadeWaypoint,
+} from "@engine/combat/spell-projectile-motion";
+import { areaGrenadeGroundProbe } from "@engine/combat/grenade-ground-probe";
 import { playSpellProjectileTravelAnimation } from "@engine/combat/combat-projectile";
-import { isGrenadeItemType } from "@engine/combat/item-cast-grenade";
 import type { Item } from "@engine/module/Item";
 import { EventBroadcastSafeProjectile } from "@engine/events/EventBroadcastSafeProjectile";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
@@ -101,6 +107,10 @@ export class SpellCastInstance {
   holdOnHand: boolean = false;
   /** Initial flight duration when impactAtProjectileLanding (for progress 1→0). */
   private flightDurationMs = 0;
+  /** Planned touchdowns for a path 11 throw, set when flight starts. */
+  private grenadeWaypoints: GrenadeWaypoint[] | undefined;
+  /** Leg of the grenade flight reached so far (bounce sounds fire on entry). */
+  private grenadeLeg = 0;
   /** Optional path override from ActionCastSpell param 9. */
   projectilePathOverride: number = -1;
   /** Item used for cast (grenade model fallback when projmodel empty). */
@@ -682,6 +692,28 @@ export class SpellCastInstance {
     }
   }
 
+  /**
+   * Each time the grenade touches down and starts its next hop, play the
+   * grenadesnd row for the surface it is hopping onto. Nothing plays at the
+   * throw or at the final landing.
+   */
+  private playGrenadeTouchdowns(leg: number){
+    const waypoints = this.grenadeWaypoints;
+    if(!waypoints) return;
+    const last = Math.min(leg, waypoints.length - 1);
+    while(this.grenadeLeg < last){
+      this.grenadeLeg++;
+      const next = waypoints[this.grenadeLeg];
+      if(next.surfaceId >= 0){
+        SpellCastInstance.playGrenadeBounceSoundAt(
+          next.surfaceId,
+          waypoints[this.grenadeLeg - 1].position,
+          this.owner
+        );
+      }
+    }
+  }
+
   private syncProjectileOrientation(from: Vector3, to: Vector3){
     if(!this.projectile) return;
     if(to.distanceToSquared(from) > 0.0001){
@@ -853,6 +885,16 @@ export class SpellCastInstance {
 
       if(this.projectile && !this.projectileDistance){
         this.projectileDistance = this.projectileTarget.clone().sub(this.projectileOrigin);
+        this.grenadeWaypoints = undefined;
+        this.grenadeLeg = 0;
+        if(this.resolveProjectilePathType() === ProjectilePath.GRENADE){
+          this.grenadeWaypoints = planGrenadeFlight(
+            this.projectileOrigin,
+            this.projectileTarget,
+            this.flightDurationMs || this.castTime,
+            areaGrenadeGroundProbe(GameState.module?.area)
+          );
+        }
       }
 
       // Instant non-projectile spells impact once at cast-start; throws / L on land
@@ -864,23 +906,35 @@ export class SpellCastInstance {
         const t = 1 - this.castTimeProgress;
         const pathType = this.resolveProjectilePathType();
         const flightMs = this.flightDurationMs || this.castTime;
-        sampleSpellProjectilePosition(
-          pathType,
-          this.projectileOrigin,
-          this.projectileTarget,
-          t,
-          this.projectile.position,
-          { totalMs: flightMs, spiralSign: this.spiralSign }
-        );
-        sampleSpellProjectilePosition(
-          pathType,
-          this.projectileOrigin,
-          this.projectileTarget,
-          Math.min(1, t + 0.05),
-          _projLookAhead,
-          { totalMs: flightMs, spiralSign: this.spiralSign }
-        );
-        this.syncProjectileOrientation(this.projectile.position, _projLookAhead);
+        if(pathType === ProjectilePath.GRENADE && this.grenadeWaypoints){
+          const leg = sampleGrenadeFlight(
+            this.projectileOrigin,
+            this.grenadeWaypoints,
+            t * flightMs,
+            this.projectile.position
+          );
+          this.playGrenadeTouchdowns(leg);
+        }else{
+          sampleSpellProjectilePosition(
+            pathType,
+            this.projectileOrigin,
+            this.projectileTarget,
+            t,
+            this.projectile.position,
+            { totalMs: flightMs, spiralSign: this.spiralSign }
+          );
+        }
+        if(spellProjectileFacesFlight(this.spell?.projorientation)){
+          sampleSpellProjectilePosition(
+            pathType,
+            this.projectileOrigin,
+            this.projectileTarget,
+            Math.min(1, t + 0.05),
+            _projLookAhead,
+            { totalMs: flightMs, spiralSign: this.spiralSign, grenadeWaypoints: this.grenadeWaypoints }
+          );
+          this.syncProjectileOrientation(this.projectile.position, _projLookAhead);
+        }
       }
 
       this.castTime -= (1000 * delta);
@@ -938,17 +992,6 @@ export class SpellCastInstance {
       },
       talentTargetId: this.spell?.oTarget?.id,
     });
-
-    // GrenadeSND bounce at impact point for grenade item casts
-    const castItem =
-      this.castItem ||
-      (this.owner as Creature)?.spellCastItem as Item | undefined;
-    if(isGrenadeItemType(castItem?.baseItem?.itemType)){
-      SpellCastInstance.playGrenadeBounceAtPosition(
-        this.projectileTarget || this.targetLocation,
-        this.owner
-      );
-    }
 
     // EventSpellImpact (0x08) runs the impactscript after flight.
     // SpellCastInstance.castTime is that delay in-process — run it here.

@@ -69,6 +69,7 @@ const PROJTYPE_NAME_TO_PATH: Record<string, number> = {
   spiral: ProjectilePath.SPIRAL,
   linked: ProjectilePath.LINKED,
   bounce: ProjectilePath.BOUNCE,
+  burst: ProjectilePath.BURST,
   path: ProjectilePath.DEFAULT,
   grenade: ProjectilePath.GRENADE,
 };

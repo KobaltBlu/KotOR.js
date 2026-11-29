@@ -11,7 +11,12 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { playSpellProjectileTravelAnimation } from "@engine/combat/combat-projectile";
 import { resolveSpellProjectileModelResRef } from "@engine/combat/spell-projectile-model";
-import { sampleSpellProjectilePosition } from "@engine/combat/spell-projectile-motion";
+import {
+  planGrenadeFlight,
+  sampleSpellProjectilePosition,
+  spellProjectileFacesFlight,
+} from "@engine/combat/spell-projectile-motion";
+import { areaGrenadeGroundProbe } from "@engine/combat/grenade-ground-probe";
 import { resolveSpellProjectilePathType } from "@engine/combat/spell-projectile-time";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
 import type { Item } from "@engine/module/Item";
@@ -126,23 +131,30 @@ export class EventBroadcastSafeProjectile extends GameEvent {
         ProjectilePath.GRENADE;
       const spiralSign = Math.random() < 0.5 ? -1 : 1;
       const lookAhead = new Vector3();
+      const grenadeWaypoints = pathType === ProjectilePath.GRENADE
+        ? planGrenadeFlight(from, to, flight, areaGrenadeGroundProbe(GameState.module?.area))
+        : undefined;
+      const facesFlight = spellProjectileFacesFlight(opts.spell?.projorientation);
 
       const tick = () => {
         const progress = Math.min(1, (performance.now() - start) / flight);
         sampleSpellProjectilePosition(pathType, from, to, progress, model.position, {
           totalMs: flight,
           spiralSign,
+          grenadeWaypoints,
         });
-        sampleSpellProjectilePosition(
-          pathType,
-          from,
-          to,
-          Math.min(1, progress + 0.05),
-          lookAhead,
-          { totalMs: flight, spiralSign }
-        );
-        if(lookAhead.distanceToSquared(model.position) > 0.0001){
-          model.lookAt(lookAhead);
+        if(facesFlight){
+          sampleSpellProjectilePosition(
+            pathType,
+            from,
+            to,
+            Math.min(1, progress + 0.05),
+            lookAhead,
+            { totalMs: flight, spiralSign, grenadeWaypoints }
+          );
+          if(lookAhead.distanceToSquared(model.position) > 0.0001){
+            model.lookAt(lookAhead);
+          }
         }
         if(progress < 1){
           requestAnimationFrame(tick);

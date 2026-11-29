@@ -176,7 +176,7 @@ export class ActionItemCastSpell extends Action {
   }
 
   /**
-   * Release a hand-held grenade into path-6 flight and burn charges.
+   * Release a hand-held grenade into its path 11 flight and burn charges.
    * @returns true when an existing hand-hold instance was released
    */
   private releaseGrenadeIntoFlight(
