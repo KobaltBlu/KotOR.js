@@ -1548,12 +1548,9 @@ export class GUIControl {
         list.box.min.y,
         list.box.max.y,
       );
-      const borderSize = asExtentInt(list.getBorderSize());
-      const shrink = asExtentInt(list.getShrinkWidth());
-      const viewportX = list.isScrollBarLeft() ? borderSize + shrink : borderSize;
-      const viewportY = borderSize;
-      const vx = listLocal.x - viewportX;
-      const vy = listLocal.y - viewportY;
+      const origin = list.getViewportOrigin();
+      const vx = listLocal.x - origin.x;
+      const vy = listLocal.y - origin.y;
 
       // Nested under a list row: extent is parent-local, not list-viewport-local.
       if (this.parent && this.parent !== list) {

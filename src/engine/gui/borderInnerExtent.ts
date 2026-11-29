@@ -54,3 +54,37 @@ export function borderInnerExtent(params: {
     height: h + 2 * rawInnerY,
   };
 }
+
+/**
+ * Top-left of GetInnerExtent, as an offset from the control's top-left corner.
+ * The frame inset is DIMENSION (or half the side when the side is too small
+ * for the frame), less the same INNEROFFSET / INNEROFFSETY rules as above.
+ */
+export function borderInnerOrigin(params: {
+  width: number;
+  height: number;
+  dimension: number;
+  innerOffset: number;
+  innerOffsetY?: number;
+}): { left: number; top: number } {
+  const ew = asExtentInt(params.width);
+  const eh = asExtentInt(params.height);
+  const dim = clampFrameDim(params.dimension, ew, eh);
+  const edge = dim;
+
+  const w = ew - 2 * dim;
+  const left = (w < 1 || (edge !== 0 && truncDiv(w, edge) === 0 && w < truncDiv(edge, 2)))
+    ? truncDiv(ew, 2)
+    : dim;
+  const h = eh - 2 * dim;
+  const top = (h < 1 || (edge !== 0 && truncDiv(h, edge) === 0 && h < truncDiv(edge, 2)))
+    ? truncDiv(eh, 2)
+    : dim;
+
+  const rawInnerYIn = params.innerOffsetY;
+  const rawInnerY = asExtentInt(
+    (rawInnerYIn === 0 || rawInnerYIn == null) ? params.innerOffset : rawInnerYIn,
+  );
+  const cappedInnerX = Math.min(asExtentInt(params.innerOffset), asGuiSize(params.dimension));
+  return { left: left - cappedInnerX, top: top - rawInnerY };
+}

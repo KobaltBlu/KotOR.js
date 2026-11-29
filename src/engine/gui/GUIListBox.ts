@@ -1,3 +1,4 @@
+import { borderInnerOrigin } from "@engine/gui/borderInnerExtent";
 import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
 import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
@@ -755,6 +756,26 @@ export class GUIListBox extends GUIControl {
     return this.getInnerSize().height;
   }
 
+  /**
+   * Top-left of the row viewport in list-local space: the border's inner
+   * extent (DIMENSION less INNEROFFSET/Y), moved past a left scrollbar.
+   * Rows are drawn and hit-tested from here.
+   */
+  getViewportOrigin(): { x: number; y: number } {
+    const inner = borderInnerOrigin({
+      width: asExtentInt(this.extent.width),
+      height: asExtentInt(this.extent.height),
+      dimension: this.getBorderSize(),
+      innerOffset: asExtentInt(this.border.inneroffset || 0),
+      innerOffsetY: asExtentInt(this.border.inneroffsety ?? this.border.inneroffset ?? 0),
+    });
+    const shrink = asExtentInt(this.getShrinkWidth());
+    return {
+      x: this.isScrollBarLeft() ? inner.left + shrink : inner.left,
+      y: inner.top,
+    };
+  }
+
   getViewportWidth(): number {
     // viewport_width = GetInnerExtent width after scrollbar shrink
     return Math.max(0, this.getInnerSize().width - asExtentInt(this.getShrinkWidth()));
@@ -1441,13 +1462,10 @@ export class GUIListBox extends GUIControl {
     let hoveredRow: GUIControl | undefined;
 
     const listLocal = this.getListLocalMouseFromBox();
-    const borderSize = asExtentInt(this.getBorderSize());
-    const shrink = asExtentInt(this.getShrinkWidth());
-    const viewportX = this.isScrollBarLeft() ? borderSize + shrink : borderSize;
-    const viewportY = borderSize;
+    const origin = this.getViewportOrigin();
     // HitCheckMouseLocal — viewport-local mouse for rows
-    const vx = listLocal.x - viewportX;
-    const vy = listLocal.y - viewportY;
+    const vx = listLocal.x - origin.x;
+    const vy = listLocal.y - origin.y;
 
     // HitCheckMouseLocal — scrollbar is tested before rows and wins if hit.
     if(this.scrollbar && this.scrollWrapper?.visible){
