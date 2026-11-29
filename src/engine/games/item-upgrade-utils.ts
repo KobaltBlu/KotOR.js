@@ -203,7 +203,24 @@ export function isItemUpgradable(item: Item): boolean {
   return getUpgradableType(item) !== UpgradeCategory.NONE;
 }
 
-/** Collect upgradable items from party bag + equipped party members. */
+/** Equipment slots the upgrade screens walk (slot bits 0..17). */
+export const UPGRADE_EQUIP_SLOT_COUNT = 0x12;
+
+/** The player first, then the other party members. */
+function upgradeCreatures(): Creature[] {
+  const party = (GameState.PartyManager?.party || []).filter(Boolean) as Creature[];
+  const player = GameState.PartyManager?.Player as Creature | undefined;
+  if(player && party.includes(player)){
+    return [player, ...party.filter((c) => c !== player)];
+  }
+  return party;
+}
+
+/**
+ * Collect upgradable items as the item list orders them: each creature's
+ * equipped items (the player, then the party, slot order), then the party
+ * inventory.
+ */
 export function collectUpgradableItems(filterCategory: UpgradeCategory = UpgradeCategory.NONE): UpgradeItemSource[] {
   const table = getUpgradeTable();
   const results: UpgradeItemSource[] = [];
@@ -218,20 +235,17 @@ export function collectUpgradableItems(filterCategory: UpgradeCategory = Upgrade
     results.push({ item, equipped, creature, equipSlot });
   };
 
-  const inventory = GameState.InventoryManager?.getInventory?.() || [];
-  for(let i = 0; i < inventory.length; i++){
-    consider(inventory[i], false);
-  }
-
-  const party = GameState.PartyManager?.party || [];
-  for(let p = 0; p < party.length; p++){
-    const creature = party[p];
-    if(!creature) continue;
-    for(let slotBit = 0; slotBit < 20; slotBit++){
+  for(const creature of upgradeCreatures()){
+    for(let slotBit = 0; slotBit < UPGRADE_EQUIP_SLOT_COUNT; slotBit++){
       const slot = 1 << slotBit;
       const equipped = creature.GetItemInSlot?.(slot) || creature.getItemInSlot?.(slot);
       if(equipped) consider(equipped, true, creature, slot);
     }
+  }
+
+  const inventory = GameState.InventoryManager?.getInventory?.() || [];
+  for(let i = 0; i < inventory.length; i++){
+    consider(inventory[i], false);
   }
 
   return results;
@@ -385,6 +399,11 @@ export function buildSessionSlots(item: Item, category: UpgradeCategory): Upgrad
 
     if(info.isCrystal){
       upgradeRow = findCrystalRowForItem(item);
+      if(GameState.GameKey !== GameEngineType.TSL){
+        // The installed colour crystal, handed back when another replaces it.
+        templateTag = getUpcrystalItemTemplate(upgradeRow);
+        component = ModuleItemFromTemplate(templateTag);
+      }
     }else if(GameState.GameKey === GameEngineType.TSL){
       upgradeRow = item.getUpgradeSlot(i);
       if(upgradeRow >= 0){
@@ -433,6 +452,28 @@ export function buildSessionSlots(item: Item, category: UpgradeCategory): Upgrad
   return slots;
 }
 
+/** The upgrade.2da row of a slot type (K1 has one row per type); -1 when none. */
+export function findUpgradeRowForType(upgradeType: number): number {
+  const table = getUpgradeTable();
+  if(!table || upgradeType < 0) return -1;
+  const keys = Object.keys(table.rows);
+  for(let i = 0; i < keys.length; i++){
+    const rowIndex = TwoDAObject.normalizeValue(table.rows[keys[i]].__index, 'number', parseInt(keys[i], 10)) as number;
+    if(getUpgradeRowType(rowIndex) === upgradeType) return rowIndex;
+  }
+  return -1;
+}
+
+/** upcrystals.2da Template: the colour crystal item a row stands for. */
+export function getUpcrystalItemTemplate(rowIndex: number): string {
+  const table = getUpcrystalsTable();
+  if(!table || rowIndex < 0) return '';
+  const row = table.getRowByIndex(rowIndex) || table.rows[rowIndex];
+  if(!row) return '';
+  const template = String(TwoDAObject.normalizeValue(row.template, 'string', '')).toLowerCase();
+  return template === '****' ? '' : template;
+}
+
 function findTemplateForSlotType(upgradeType: number): string {
   const table = getUpgradeTable();
   if(!table || upgradeType < 0) return '';
@@ -470,23 +511,31 @@ export function listCompatibleComponents(
   if(!info) return [];
 
   const choices: UpgradeComponentChoice[] = [];
-  choices.push({
-    rowIndex: -1,
-    isRemove: true,
-    label: '',
-  });
+  // Every list starts with the empty (remove) row, except K1's colour crystal list.
+  if(!info.isCrystal || GameState.GameKey === GameEngineType.TSL){
+    choices.push({
+      rowIndex: -1,
+      isRemove: true,
+      label: '',
+    });
+  }
 
   if(info.isCrystal){
     const table = getUpcrystalsTable();
     if(!table) return choices;
-    const currentTag = (item.getTag?.() || '').toLowerCase();
+    const currentRow = findCrystalRowForItem(item);
+    // The installed crystal's template (the saber's own tag on TSL).
+    const currentTag = GameState.GameKey === GameEngineType.TSL
+      ? (item.getTag?.() || '').toLowerCase()
+      : getUpcrystalItemTemplate(currentRow);
     const keys = Object.keys(table.rows);
     // Currently installed crystal first (CreateItemEntry with current).
+    const installed = sessionSlots[slotIndex]?.component;
     choices.push({
-      item: undefined,
-      rowIndex: findCrystalRowForItem(item),
+      item: installed,
+      rowIndex: currentRow,
       isRemove: false,
-      label: item.getName?.() || currentTag,
+      label: installed?.getName?.() || item.getName?.() || currentTag,
     });
     for(let i = 0; i < keys.length; i++){
       const rowIndex = TwoDAObject.normalizeValue(table.rows[keys[i]].__index, 'number', parseInt(keys[i], 10)) as number;

@@ -78,17 +78,14 @@ export class MenuUpgradeItems extends GameMenu {
 
   open() {
     super.open();
-    this.LB_DESCRIPTION.setItem(null);
-    this.selected = undefined;
-    this.selectedSource = undefined;
-    this.BTN_UPGRADEITEM.disableSelection = true;
 
     if(this.forcedItem){
+      const equipped = this.findEquippedCreature(this.forcedItem);
       this.sources = [{
         item: this.forcedItem,
-        equipped: this.isItemEquipped(this.forcedItem),
-        creature: this.findEquippedCreature(this.forcedItem)?.creature,
-        equipSlot: this.findEquippedCreature(this.forcedItem)?.equipSlot,
+        equipped: !!equipped,
+        creature: equipped?.creature,
+        equipSlot: equipped?.equipSlot,
       }];
       this.LB_ITEMS.setItems(this.sources.map(s => s.item));
       // forced-item path opens the upgrade panel immediately.
@@ -97,12 +94,39 @@ export class MenuUpgradeItems extends GameMenu {
       return;
     }
 
+    this.refreshList();
+  }
+
+  /** BuildUpgradeList: the category's upgradable items; selects `select` when listed, else the first. */
+  refreshList(select?: Item) {
+    this.LB_DESCRIPTION.setItem(null);
+    this.selected = undefined;
+    this.selectedSource = undefined;
+    this.BTN_UPGRADEITEM.disableSelection = true;
+
     const category = keyToCategory(this.itemType);
     this.sources = collectUpgradableItems(category === UpgradeCategory.NONE ? UpgradeCategory.NONE : category);
     this.LB_ITEMS.setItems(this.sources.map(s => s.item));
-    if(this.sources.length){
-      this.setSelected(this.sources[0].item);
+    const pick = this.sources.find(s => s.item === select) || this.sources[0];
+    if(pick){
+      this.setSelected(pick.item);
     }
+  }
+
+  /**
+   * After the upgrade screen closes (assembled or cancelled): a forced item
+   * closes the whole workbench; otherwise the list is rebuilt with the
+   * upgraded item selected.
+   */
+  onUpgradeFinished(item?: Item) {
+    // TSL opens the upgrade screen from its own selector, not this list.
+    if(!this.manager.activeMenus.includes(this)) return;
+    if(this.forcedItem){
+      this.close();
+      GameState.MenuManager.MenuUpgradeSelect?.close?.();
+      return;
+    }
+    this.refreshList(item);
   }
 
   isItemEquipped(item: Item): boolean {

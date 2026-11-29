@@ -173,6 +173,8 @@ export class GUIControl {
   runtimePulseFill: boolean = false;
   pulse: number = 1;
   opacity: number = 1;
+  /** Border alpha (edges and fill), e.g. 0.25 for an upgrade slot with nothing to install. */
+  borderAlpha: number = 1;
   hover: boolean;
   swapBorderAndHighlightOnHover = true;
 
@@ -1151,8 +1153,8 @@ export class GUIControl {
       const solidAlpha = opacity;
 
       if(this.chrome?.material){
-        this.chrome.material.uniforms.edgeOpacity.value = pulseEdge ? pulseAlpha : solidAlpha;
-        this.chrome.material.uniforms.fillOpacity.value = pulseFill ? pulseAlpha : solidAlpha;
+        this.chrome.material.uniforms.edgeOpacity.value = (pulseEdge ? pulseAlpha : solidAlpha) * this.borderAlpha;
+        this.chrome.material.uniforms.fillOpacity.value = (pulseFill ? pulseAlpha : solidAlpha) * this.borderAlpha;
         this.chrome.material.uniforms.opacity.value = 1;
         this.chrome.material.uniformsNeedUpdate = true;
       }
@@ -1181,8 +1183,8 @@ export class GUIControl {
   resetPulse(){
     const opacity = this.disableSelection ? 0.5 : 1;
     if(this.chrome?.material){
-      this.chrome.material.uniforms.edgeOpacity.value = 1 * opacity;
-      this.chrome.material.uniforms.fillOpacity.value = 1 * opacity;
+      this.chrome.material.uniforms.edgeOpacity.value = opacity * this.borderAlpha;
+      this.chrome.material.uniforms.fillOpacity.value = opacity * this.borderAlpha;
       this.chrome.material.uniforms.opacity.value = 1;
       this.chrome.material.uniformsNeedUpdate = true;
     }

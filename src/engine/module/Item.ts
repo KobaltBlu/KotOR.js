@@ -53,6 +53,8 @@ interface ItemPropertyDescriptionProperty {
   subType: number;
   costValue: number;
   param1Value: number;
+  /** upgrade.2da row the property belongs to (255 / -1 = always on). */
+  upgradeType?: number;
   isUseable?: () => boolean;
   getValue?: () => number;
 }
@@ -635,6 +637,47 @@ function getItemPropertyDescription(item: ItemPropertyDescriptionHost): string {
   return parts.join('') + identified;
 }
 
+/** TLK: Attack (property 5 line). */
+const STR_ATTACK = 0x177;
+/** TLK: Properties (keyed property header). */
+const STR_PROPERTIES = 0x609;
+
+/** AddProperty — "Name: Subtype, Cost, Param" for one property. */
+function keyedPropertyLine(prop: ItemPropertyDescriptionProperty): string {
+  const id = prop.propertyName;
+  const strings = getPropertyStrings(
+    id,
+    prop.subType | 0,
+    prop.costValue | 0,
+    prop.param1Value !== undefined ? (prop.param1Value | 0) : 0xff,
+  );
+  // Attack bonus 1-2 subtypes read as the generic "Attack" label.
+  const subtype = id === 0xb && (prop.subType | 0) <= 2 ? tlk(0x9698) : strings.subtype;
+  const details = [subtype, strings.cost, strings.param1].filter(Boolean);
+  return details.length ? `${strings.name}: ${details.join(', ')}` : strings.name;
+}
+
+/**
+ * GetKeyedPropertyString — the properties an upgrade row adds to the item,
+ * whether or not the upgrade is installed: a "Properties:" header, then the
+ * lines in ascending order. Empty when the row adds nothing.
+ */
+function getItemKeyedPropertyString(item: ItemPropertyDescriptionHost, upgradeRow: number): string {
+  const lines: string[] = [];
+  for(const prop of item?.properties || []){
+    if(!prop || (prop.upgradeType ?? -1) !== upgradeRow) continue;
+    if(prop.propertyName === 5){
+      const value = prop.costValue | 0;
+      lines.push(value ? `${tlk(STR_ATTACK)} +${value}, ${tlk(STR_DAMAGE)} +${value}` : '');
+    }else{
+      lines.push(keyedPropertyLine(prop));
+    }
+  }
+  if(!lines.length) return '';
+  lines.sort();
+  return `${tlk(STR_PROPERTIES)}:\n` + lines.map((line) => `${line}\n`).join('');
+}
+
 /** InstantUseItem combat lockout (= 3000). */
 export const INSTANT_ITEM_USE_COOLDOWN_MS = 3000;
 /** TLK: one item per combat round (inventory InstantUseItem gate). */
@@ -751,6 +794,11 @@ export class Item extends GameObject {
    */
   getPropertyDescription(): string {
     return getItemPropertyDescription(this);
+  }
+
+  /** GetKeyedPropertyString — the properties upgrade.2da row `upgradeRow` adds. */
+  getKeyedPropertyString(upgradeRow: number): string {
+    return getItemKeyedPropertyString(this, upgradeRow);
   }
 
   getBaseItemId(): number {

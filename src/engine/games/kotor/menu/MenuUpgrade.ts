@@ -16,7 +16,10 @@ import {
   UpgradeItemSource,
   TLK_UPGRADES_LABEL,
   applyUpgradeBit,
+  TLK_UPGRADE_CANT_EQUIP,
   buildSessionSlots,
+  findInventoryItemByTag,
+  findUpgradeRowForType,
   getCrystalTemplate,
   getSlotCount,
   getSlotInfos,
@@ -26,6 +29,7 @@ import {
   returnInventoryUnit,
   tlk,
 } from "@engine/games/item-upgrade-utils";
+import { canCreatureEquipItem } from "@engine/menu/action-menu-usable";
 
 /**
  * MenuUpgrade class.
@@ -75,7 +79,7 @@ export class MenuUpgrade extends GameMenu {
   slots: UpgradeSessionSlot[] = [];
   /** Components taken from inventory during this session (returned on cancel). */
   reservedComponents: Item[] = [];
-  /** Components that were installed at open and removed during editing. */
+  /** Components installed at open and handed back to the inventory while editing (taken again on cancel). */
   returnedToInventory: Item[] = [];
   selectedSlotIndex: number = -1;
   showingComponentList: boolean = false;
@@ -134,6 +138,11 @@ export class MenuUpgrade extends GameMenu {
       });
       this.BTN_BACK.addEventListener('click', (e) => {
         e.stopPropagation();
+        // Back closes an open component list first, then cancels the upgrade.
+        if(this.showingComponentList){
+          this.closeItems();
+          return;
+        }
         this.cancelPanel();
       });
       this._button_b = this.BTN_BACK;
@@ -398,7 +407,7 @@ export class MenuUpgrade extends GameMenu {
     super.show();
     this.showItems(false);
     this.updateSlotIcons();
-    this.setDescription(this.workingItem?.getDescription?.() || '');
+    this.setDescription(this.workingItem?.getPropertyDescription?.() || '');
     this.BTN_ASSEMBLE.disableSelection = false;
     void this.update3DView();
   }
@@ -537,9 +546,14 @@ export class MenuUpgrade extends GameMenu {
       return;
     }
 
-    // Toggle-off if already filled (removes installed upgrade on second click for non-list path).
-    // Prefer opening the component list so the player can choose.
     this.selectedSlotIndex = slotIndex;
+    // K1 weapons and armour have one upgrade per slot: a click puts it in or takes it out.
+    // Lightsaber slots (and every TSL slot) open the component list.
+    if(this.togglesSlots()){
+      this.toggleSlot(slotIndex);
+      return;
+    }
+
     this.componentChoices = listCompatibleComponents(
       this.workingItem,
       this.category,
@@ -566,8 +580,112 @@ export class MenuUpgrade extends GameMenu {
     this.showItems(true);
   }
 
+  /** K1 non-lightsaber slots toggle their single upgrade instead of listing components. */
+  togglesSlots(): boolean {
+    return GameState.GameKey !== GameEngineType.TSL && this.category !== UpgradeCategory.LIGHTSABER;
+  }
+
+  /** The upgrade.2da row a toggle slot installs. */
+  slotUpgradeRow(slot: UpgradeSessionSlot): number {
+    return slot.upgradeRow >= 0 ? slot.upgradeRow : findUpgradeRowForType(slot.info.upgradeType);
+  }
+
+  /**
+   * Put the slot's upgrade in (one unit from the inventory) or take it out
+   * (back to the inventory). When the creature wearing the item could no
+   * longer equip it, ask first; declining leaves the slot empty.
+   */
+  toggleSlot(slotIndex: number) {
+    const slot = this.slots[slotIndex];
+    const item = this.workingItem;
+    if(!slot || !item) return;
+    const row = this.slotUpgradeRow(slot);
+    if(row < 0) return;
+
+    if(slot.component){
+      applyUpgradeBit(item, row, false);
+      this.releaseComponent(slot.component);
+      slot.component = undefined;
+      slot.upgradeRow = -1;
+      this.refreshSlots(slotIndex);
+      return;
+    }
+
+    const stock = findInventoryItemByTag(slot.templateTag);
+    if(!stock) return;
+    applyUpgradeBit(item, row, true);
+    const insert = () => {
+      const unit = this.takeComponent(stock);
+      if(!unit){
+        applyUpgradeBit(item, row, false);
+        return;
+      }
+      slot.component = unit;
+      slot.upgradeRow = row;
+      this.refreshSlots(slotIndex);
+    };
+    const owner = this.source?.equipped ? this.source.creature : undefined;
+    if(owner && !canCreatureEquipItem(owner, item)){
+      GameState.MenuManager.InGameConfirm.showConfirmDialog(
+        TLK_UPGRADE_CANT_EQUIP,
+        insert,
+        () => applyUpgradeBit(item, row, false),
+      );
+      return;
+    }
+    insert();
+  }
+
+  /**
+   * Take one unit of a component out of the inventory for the item. A unit
+   * handed back earlier this session is simply taken again; anything else is
+   * reserved (returned on cancel).
+   */
+  takeComponent(stock: Item): Item | undefined {
+    const tag = (stock.getTag?.() || '').toLowerCase();
+    const unit = reserveInventoryUnit(stock);
+    if(!unit) return undefined;
+    const back = this.returnedToInventory.findIndex((c) => (c.getTag?.() || '').toLowerCase() === tag);
+    if(back >= 0){
+      this.returnedToInventory.splice(back, 1);
+    }else{
+      this.reservedComponents.push(unit);
+    }
+    return unit;
+  }
+
+  /** Hand a component back to the inventory. */
+  releaseComponent(component: Item) {
+    const reserved = this.reservedComponents.indexOf(component);
+    if(reserved >= 0){
+      this.reservedComponents.splice(reserved, 1);
+    }else{
+      this.returnedToInventory.push(component);
+    }
+    returnInventoryUnit(component);
+  }
+
+  /** Slot icons, the item description and the slot's details after a change. */
+  refreshSlots(slotIndex: number) {
+    this.updateSlotIcons();
+    this.setDescription(this.workingItem?.getPropertyDescription?.() || '');
+    this.showSlotInfo(slotIndex);
+  }
+
+  /** CloseItems: back from the component list to the slots. */
+  closeItems() {
+    this.showItems(false);
+    this.updateSlotIcons();
+    this.setDescription(this.workingItem?.getPropertyDescription?.() || '');
+    if(this.selectedSlotIndex >= 0) this.showSlotInfo(this.selectedSlotIndex);
+  }
+
   onEnterSlot(uiIndex: number) {
-    const slotIndex = this.uiIndexToSlotIndex(uiIndex);
+    this.showSlotInfo(this.uiIndexToSlotIndex(uiIndex));
+  }
+
+  /** The slot's name and, off the lightsaber, the stock count and the properties its upgrade adds. */
+  showSlotInfo(slotIndex: number) {
     if(slotIndex < 0 || slotIndex >= this.slots.length) return;
     const slot = this.slots[slotIndex];
     const isLS = this.category === UpgradeCategory.LIGHTSABER;
@@ -588,7 +706,11 @@ export class MenuUpgrade extends GameMenu {
       : false;
     const count = inv && inv !== false ? (inv as Item).getStackSize?.() || 0 : 0;
     this.LBL_UPGRADE_COUNT?.setText(String(count));
-    this.LBL_PROPERTY?.setText(slot.component?.getName?.() || '');
+    if(this.togglesSlots()){
+      this.LBL_PROPERTY?.setText(this.workingItem?.getKeyedPropertyString?.(this.slotUpgradeRow(slot)) || '');
+    }else{
+      this.LBL_PROPERTY?.setText(slot.component?.getName?.() || '');
+    }
   }
 
   onComponentSelected(node: any) {
@@ -600,10 +722,15 @@ export class MenuUpgrade extends GameMenu {
     const slot = this.slots[this.selectedSlotIndex];
     if(!slot) return;
 
-    // Return previously reserved component for this slot.
-    if(slot.component && this.reservedComponents.indexOf(slot.component) >= 0){
-      returnInventoryUnit(slot.component);
-      this.reservedComponents = this.reservedComponents.filter(c => c !== slot.component);
+    // Picking what is already installed changes nothing.
+    if(choice.item && choice.item === slot.component){
+      this.closeItems();
+      return;
+    }
+
+    // The component in the slot goes back to the inventory.
+    if(slot.component){
+      this.releaseComponent(slot.component);
     }
 
     if(choice.isRemove){
@@ -617,23 +744,14 @@ export class MenuUpgrade extends GameMenu {
       slot.upgradeRow = -1;
     }else if(slot.info.isCrystal){
       if(choice.rowIndex >= 0 && choice.item){
-        const reserved = reserveInventoryUnit(choice.item);
-        if(reserved){
-          this.reservedComponents.push(reserved);
-        }
+        const taken = this.takeComponent(choice.item);
         this.pendingCrystalTemplate = getCrystalTemplate(choice.rowIndex, this.workingItem);
         slot.upgradeRow = choice.rowIndex;
-        slot.component = reserved || choice.item;
+        slot.component = taken || choice.item;
       }
     }else{
       if(choice.item && choice.rowIndex >= 0){
-        const reserved = reserveInventoryUnit(choice.item);
-        if(reserved){
-          this.reservedComponents.push(reserved);
-          slot.component = reserved;
-        }else{
-          slot.component = choice.item;
-        }
+        slot.component = this.takeComponent(choice.item) || choice.item;
         if(slot.upgradeRow >= 0){
           applyUpgradeBit(this.workingItem, slot.upgradeRow, false);
         }
@@ -645,10 +763,7 @@ export class MenuUpgrade extends GameMenu {
       }
     }
 
-    this.showItems(false);
-    this.updateSlotIcons();
-    this.setDescription(this.workingItem?.getDescription?.() || '');
-    this.onEnterSlot(this.selectedSlotIndex);
+    this.closeItems();
   }
 
   updateSlotIcons() {
@@ -665,6 +780,10 @@ export class MenuUpgrade extends GameMenu {
       }
       const slot = this.slots[slotIndex];
       const icon = slot.component?.getIcon?.() || infos[slotIndex]?.emptyIcon || '';
+      // An empty slot with nothing in the inventory to put in shows faded.
+      if(lbl){
+        lbl.borderAlpha = this.togglesSlots() && !slot.component && !findInventoryItemByTag(slot.templateTag) ? 0.25 : 1;
+      }
       if(btn && icon){
         btn.setFillTextureName?.(icon);
       }
@@ -699,22 +818,28 @@ export class MenuUpgrade extends GameMenu {
       }
     }
 
-    // Commit: put upgraded item back into inventory or equipment.
-    if(this.source.equipped && this.source.creature && this.source.equipSlot){
-      this.source.creature.equipItem(this.source.equipSlot, this.workingItem);
-    }else{
-      GameState.InventoryManager.addItem(this.workingItem);
-    }
-
-    // Reserved components stay consumed; clear tracking.
+    // Reserved components stay in the item; handed-back ones stay in the inventory.
     this.reservedComponents = [];
     this.returnedToInventory = [];
-    this.close();
+    this.finishUpgrading(this.workingItem);
+  }
 
-    // Refresh item list if parent is open.
-    if(GameState.MenuManager.MenuUpgradeItems?.bVisible){
-      GameState.MenuManager.MenuUpgradeItems.open();
+  /**
+   * FinishUpgrading: the item goes back on the creature that wore it (to the
+   * inventory when it can no longer equip it) or into the inventory, then the
+   * item list picks the result up.
+   */
+  finishUpgrading(item: Item) {
+    const source = this.source;
+    if(item){
+      if(source?.equipped && source.creature && source.equipSlot && canCreatureEquipItem(source.creature, item)){
+        source.creature.equipItem(source.equipSlot, item);
+      }else if(GameState.InventoryManager.inventory.indexOf(item) < 0){
+        GameState.InventoryManager.addItem(item);
+      }
     }
+    this.close();
+    GameState.MenuManager.MenuUpgradeItems?.onUpgradeFinished?.(item);
   }
 
   cancelPanel() {
@@ -732,16 +857,16 @@ export class MenuUpgrade extends GameMenu {
     }
     this.reservedComponents = [];
 
-    // Put the original item back.
-    if(this.source?.item){
-      if(this.source.equipped && this.source.creature && this.source.equipSlot){
-        this.source.creature.equipItem(this.source.equipSlot, this.source.item);
-      }else if(GameState.InventoryManager.inventory.indexOf(this.source.item) < 0){
-        GameState.InventoryManager.addItem(this.source.item);
-      }
+    // Components handed back while editing are in the restored item again.
+    for(let i = 0; i < this.returnedToInventory.length; i++){
+      const stock = findInventoryItemByTag(this.returnedToInventory[i].getTag?.() || '');
+      if(stock) reserveInventoryUnit(stock);
     }
+    this.returnedToInventory = [];
+    this.pendingCrystalTemplate = '';
 
-    this.close();
+    // Put the original item back.
+    this.finishUpgrading(this.source?.item);
   }
 
   close() {
