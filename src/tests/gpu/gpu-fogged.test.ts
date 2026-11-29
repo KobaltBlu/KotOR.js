@@ -80,7 +80,9 @@ describe("MDL fogged flag", () => {
   it("drops the fog mix from the shader only under IGNORE_FOG", () => {
     const composer = createShaderComposer();
     const defines = { USE_NORMAL: true, USE_UV: true };
-    expect(composer.compose(odysseyStaticSource, defines)).toContain("fog_factor(frame, distance)");
-    expect(composer.compose(odysseyStaticSource, { ...defines, IGNORE_FOG: true })).not.toContain("fog_factor(frame, distance)");
+    expect(composer.compose(odysseyStaticSource, defines)).toContain("apply_fog(rgb, input.position.xy, distance)");
+    const unfogged = composer.compose(odysseyStaticSource, { ...defines, IGNORE_FOG: true });
+    expect(unfogged).not.toContain("apply_fog(");
+    expect(unfogged).not.toContain("fogVolume");
   });
 });

@@ -24,6 +24,9 @@ struct FrameUniforms {
   bumpLights: vec4<u32>,
   // Frustum planes (xyz normal, w constant); inside when dot(n, p) + w >= 0.
   frustumPlanes: array<vec4<f32>, 6>,
+  // Volumetric fog: x = 1 when on, y grid near distance, z slice count,
+  // w log(far / near) (slices are spaced exponentially in view distance).
+  volumetric: vec4<f32>,
 };
 
 // Per-draw data used by the Phase 0 unlit shader.

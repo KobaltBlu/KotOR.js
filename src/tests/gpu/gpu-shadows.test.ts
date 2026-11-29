@@ -86,9 +86,9 @@ describe("shadow shaders", () => {
   it("receivers bind the shadow maps only with USE_SHADOWS", () => {
     const composer = createShaderComposer();
     const receiving = reflectBindings(composer.compose(odysseyStaticSource, { USE_NORMAL: true, USE_LIGHTMAP: true, USE_UV: true, USE_SHADOWS: true }));
-    expect(receiving.filter((b) => b.group === 0 && b.binding >= 4).map((b) => b.name)).toEqual(["shadowData", "shadowMaps", "shadowSampler"]);
+    expect(receiving.filter((b) => b.group === 0 && b.binding >= 4 && b.binding < 8).map((b) => b.name)).toEqual(["shadowData", "shadowMaps", "shadowSampler"]);
     const plain = reflectBindings(composer.compose(odysseyStaticSource, { USE_NORMAL: true, USE_LIGHTMAP: true, USE_UV: true }));
-    expect(plain.some((b) => b.group === 0 && b.binding >= 4)).toBe(false);
+    expect(plain.some((b) => b.group === 0 && b.binding >= 4 && b.binding < 8)).toBe(false);
   });
 });
 

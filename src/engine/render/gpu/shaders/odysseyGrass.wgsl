@@ -15,6 +15,7 @@
 // (xy min corner, z size, w 1 when on).
 // Group 2 (renderer slot bindings): 'lightmap', 'map', 'trampleMap'.
 #include <common>
+#include <fog>
 #include <objects>
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -240,7 +241,7 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location
   color = color * (1.0 + 0.12 * input.shade.y);
 
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
-  color = mix(color, frame.fogColor.rgb, fog_factor(frame, distance));
+  color = apply_fog(color, input.position.xy, distance);
   // Force Sight: luminance times the desaturation factor.
   if (frame.fogParams.z > 0.0) {
     color = vec3<f32>(dot(color, vec3<f32>(0.3, 0.59, 0.11)) * frame.fogParams.z);

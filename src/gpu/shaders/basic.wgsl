@@ -1,6 +1,7 @@
 // General-purpose material: colour x optional texture x optional vertex
 // colour, optional sun/ambient lighting, linear fog.
 #include <common>
+#include <fog>
 #include <objects>
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -80,6 +81,6 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) frontFacing: bool) -> @lo
 #endif
 
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
-  rgb = mix(rgb, frame.fogColor.rgb, fog_factor(frame, distance));
+  rgb = apply_fog(rgb, input.position.xy, distance);
   return vec4<f32>(rgb, color.a);
 }

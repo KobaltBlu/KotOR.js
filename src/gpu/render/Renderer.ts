@@ -28,6 +28,7 @@ import { StaticBundles, type BundleRecorder } from './StaticBundles';
 import { createFrameUniformsLayout } from './StandardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
 import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
+import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';
 import { LightBuffer, packObjectLights } from './LightBuffer';
 import { MAX_SHADOW_MAPS, SHADOW_MAP_FORMAT, ShadowMaps } from './ShadowMaps';
 
@@ -59,6 +60,12 @@ export class RenderEnvironment {
   readonly ambientColor = new Color(0.2, 0.2, 0.2);
   readonly sun = { enabled: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
   readonly fog = { enabled: false, color: new Color(0, 0, 0), near: 0, far: 1000 };
+  /**
+   * Volumetric fog in place of the linear fog while `fog` is on: the same
+   * colour and range, with sun shafts through the shadow maps, light glow
+   * and drifting density. Off by default.
+   */
+  readonly volumetricFog = createVolumetricFogSettings();
   /**
    * Scene-wide desaturation (frame fogParams zw): surfaces draw as their
    * luminance times `factor`, and glow-tinted materials pulse their glow
@@ -247,6 +254,7 @@ export class Renderer {
   readonly bundles = new StaticBundles();
   readonly culler: GpuCuller | null;
   readonly skinner: GpuSkinner;
+  readonly volumetric: VolumetricFog;
   readonly timestamps: TimestampQueryPool | null;
   readonly sceneFormat: GPUTextureFormat;
   readonly stats: RenderStats;
@@ -342,6 +350,9 @@ export class Renderer {
       { binding: 6, visibility: ShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
       // Opaque scene depth, for transparents that read it (soft particles).
       { binding: 7, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+      // Integrated volumetric fog (fog chunk) and its sampler.
+      { binding: 8, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
+      { binding: 9, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
     ]);
     // The shadow pass cannot bind the shadow texture it renders into, so it has its own group 0.
     this.layouts.get('shadow-frame', [
@@ -376,6 +387,7 @@ export class Renderer {
       ? new GpuCuller(device, this.shaders.composer, this.layouts.get('frame', []), gpu.logger)
       : null;
     this.skinner = new GpuSkinner(device, this.shaders.composer, gpu.logger);
+    this.volumetric = new VolumetricFog(device, this.shaders.composer, gpu.logger);
     this.timestamps = (options.timestamps ?? true) && caps.timestampQuery ? new TimestampQueryPool(device, 16) : null;
 
     this.stats = {
@@ -391,6 +403,7 @@ export class Renderer {
       .addPass(this.createComputePass())
       .addPass(this.createCullPass())
       .addPass(this.createShadowPass())
+      .addPass(this.createVolumetricPass())
       .addPass(this.createForwardPass())
       .addPass(this.createPostPass('scene'))
       .addPass(this.createDistortionPass())
@@ -572,6 +585,7 @@ export class Renderer {
     this.graph.dispose();
     this.culler?.dispose();
     this.skinner.dispose();
+    this.volumetric.dispose();
     this.timestamps?.dispose();
     this.frameBuffer.dispose();
     this.objects.dispose();
@@ -727,7 +741,8 @@ export class Renderer {
 
   private ensureFrameBindGroup(): void {
     const sceneDepth = this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}|${this.shadows.generation}|${this.targets.generation}`;
+    if (this.volumetricActive) this.volumetric.prepare();
+    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}|${this.shadows.generation}|${this.targets.generation}|${this.volumetric.generation}`;
     if (this.frameBindGroup && key === this.frameBindGroupKey) return;
     this.frameBindGroupKey = key;
     this.frameBindGroup = this.device.createBindGroup({
@@ -742,6 +757,8 @@ export class Renderer {
         { binding: 5, resource: this.shadows.arrayView() },
         { binding: 6, resource: this.samplers.get(SHADOW_SAMPLER) },
         { binding: 7, resource: sceneDepth.createView() },
+        { binding: 8, resource: this.volumetric.view() },
+        { binding: 9, resource: this.samplers.get(CLAMP_SAMPLER_3D) },
       ],
     });
   }
@@ -776,6 +793,8 @@ export class Renderer {
       const plane = planes[i];
       layout.write(data, 'frustumPlanes', [plane.normal.x, plane.normal.y, plane.normal.z, plane.constant], i);
     }
+    const [near, , logRange] = volumetricRange(fog.far);
+    layout.write(data, 'volumetric', [this.volumetricActive ? 1 : 0, near, VOLUMETRIC_SLICES, logRange]);
     this.device.queue.writeBuffer(this.frameBuffer.handle, 0, data);
   }
 
@@ -1019,6 +1038,33 @@ export class Renderer {
       execute: ({ encoder }) => {
         if (this.skinner.jobCount === 0) return;
         this.skinner.encode(encoder, this.timestamps?.timestampWrites('skin'));
+      },
+    };
+  }
+
+  /** Volumetric fog is drawn this frame: switched on, over a scene with fog. */
+  get volumetricActive(): boolean {
+    return this.environment.volumetricFog.enabled && this.environment.fog.enabled;
+  }
+
+  /** Fills and integrates the volumetric fog grid, after the shadow maps it reads. */
+  private createVolumetricPass(): RenderPassNode<FrameContext> {
+    return {
+      name: 'volumetric',
+      enabled: true,
+      reads: ['shadowMaps'],
+      writes: ['fogVolume'],
+      execute: ({ encoder, camera }) => {
+        if (!this.volumetricActive) return;
+        const shadows = this.shadows;
+        this.volumetric.encode(encoder, camera, this.environment.volumetricFog, this.lights.count, {
+          key: `${this.lights.generation}|${shadows.generation}`,
+          frame: this.frameBuffer.handle,
+          lights: this.lights.buffer.handle,
+          shadowData: shadows.uniforms.handle,
+          shadowMaps: shadows.arrayView(),
+          shadowSampler: this.samplers.get(SHADOW_SAMPLER),
+        });
       },
     };
   }
@@ -1415,6 +1461,16 @@ function distortionTextureId(texture: Texture): number {
   if (id === undefined) distortionTextureIds.set(texture, id = nextDistortionTextureId++);
   return id;
 }
+
+const VOLUMETRIC_SLICES = VOLUMETRIC_GRID.slices;
+
+const CLAMP_SAMPLER_3D: GPUSamplerDescriptor = {
+  magFilter: 'linear',
+  minFilter: 'linear',
+  addressModeU: 'clamp-to-edge',
+  addressModeV: 'clamp-to-edge',
+  addressModeW: 'clamp-to-edge',
+};
 
 const CLAMP_SAMPLER: GPUSamplerDescriptor = {
   magFilter: 'linear',

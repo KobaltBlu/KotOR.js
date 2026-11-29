@@ -38,6 +38,9 @@
 // (sampler): 'bumpMap', 'dirtMap', 'envMap' (cube), 'lightmap' (2d array),
 // 'map'.
 #include <common>
+#ifndef IGNORE_FOG
+#include <fog>
+#endif
 #include <objects>
 #ifdef USE_LIGHTING
 #include <lights>
@@ -301,7 +304,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   // Models whose MDL header clears the fogged flag (skyboxes) ignore fog.
 #ifndef IGNORE_FOG
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
-  rgb = mix(rgb, frame.fogColor.rgb, fog_factor(frame, distance));
+  rgb = apply_fog(rgb, input.position.xy, distance);
 #endif
 #ifdef USE_HOLOGRAM
   var holoUv = vec2<f32>(0.5);

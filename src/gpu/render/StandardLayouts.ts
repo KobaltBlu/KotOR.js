@@ -16,7 +16,8 @@ export function createFrameUniformsLayout(): UniformBufferLayout {
     .add('viewport', 'vec4f')
     .add('sceneLights', 'vec4u')
     .add('bumpLights', 'vec4u')
-    .add('frustumPlanes', 'vec4f', 6);
+    .add('frustumPlanes', 'vec4f', 6)
+    .add('volumetric', 'vec4f');
 }
 
 /** Matches `ObjectUniforms` in shaders/chunks/common.wgsl (Phase 0 unlit shader). */
