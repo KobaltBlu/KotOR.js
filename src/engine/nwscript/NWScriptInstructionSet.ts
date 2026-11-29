@@ -1127,9 +1127,25 @@ export const CALL_STORE_STATE = function( this: NWScriptInstance, instruction: N
   //state.script.Definition = this.Definition;
   state.script.subRoutines = [];
 
-  state.script.stack.stack = this.stack.stack.slice();
-  state.script.stack.basePointer = this.stack.basePointer;
-  state.script.stack.pointer = this.stack.pointer;
+  // The deferred block sees only what the instruction saves: bpOffset bytes of
+  // globals under BP and spOffset bytes of locals under SP, rebased so BP sits
+  // on top of the globals. Copying the whole stack let a self-requeueing
+  // ActionDoCommand / DelayCommand loop inherit every earlier iteration's
+  // stack, growing without bound.
+  const stack = this.stack;
+  if(Number.isFinite(instruction.bpOffset) && Number.isFinite(instruction.spOffset)){
+    const bpIndex = stack.basePointer / 4;
+    const spIndex = stack.pointer / 4;
+    const globals = stack.stack.slice(Math.max(0, bpIndex - Math.max(0, instruction.bpOffset / 4)), bpIndex);
+    const locals = stack.stack.slice(Math.max(bpIndex, spIndex - Math.max(0, instruction.spOffset / 4)), spIndex);
+    state.script.stack.stack = globals.concat(locals);
+    state.script.stack.basePointer = globals.length * 4;
+    state.script.stack.pointer = (globals.length + locals.length) * 4;
+  }else{
+    state.script.stack.stack = stack.stack.slice();
+    state.script.stack.basePointer = stack.basePointer;
+    state.script.stack.pointer = stack.pointer;
+  }
   state.script.caller = this.caller;
   state.script.copyOwnerFrom(this);
   state.script.enteringObject = this.enteringObject;
@@ -1144,7 +1160,8 @@ export const CALL_STORE_STATE = function( this: NWScriptInstance, instruction: N
   state.script.lastSpellHarmful = this.lastSpellHarmful;
   state.script.objectInShapeResults = this.objectInShapeResults;
   this.state.push(state);
-  state.script.state = this.state.slice();
+  // The deferred block consumes only the states it stores itself.
+  state.script.state = [];
 
 
 }
