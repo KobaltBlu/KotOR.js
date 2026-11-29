@@ -71,8 +71,11 @@ fn shadow_factor(position: vec3<f32>, normal: vec3<f32>, flatLightmapped: bool) 
         let tap = uv + vec2<f32>(f32(x), f32(y)) * texel * spread;
         var tapLit: f32;
         if (soft > 0.5) {
+          // The far half of the window stops at the cleared depth: near the
+          // far plane (where perspective depth crowds toward 1) it would
+          // otherwise pass 1.0 and shade receivers with nothing in front.
           tapLit = 0.5 * (textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, compare - width)
-            + textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, compare + width));
+            + textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, min(compare + width, 1.0)));
         } else {
           tapLit = textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, compare);
         }
