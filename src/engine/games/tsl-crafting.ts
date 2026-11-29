@@ -6,11 +6,12 @@
  * NWScript GetChemicalPieceValue / GetItemComponentPieceValue: GetCost / 20
  */
 
+/** chemicalcreate.2da group, in the order of the BTN_CREATE_* filters. */
 export const CHEMICAL_CREATE_GROUPS = {
   HEALTH: 0,
   STIMS: 1,
-  GRENADES: 2,
-  MINES: 3,
+  MINES: 2,
+  GRENADES: 3,
 } as const;
 
 /** itemcreate.2da group, in the order of the BTN_CREATE_* filters. */

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import {
+  CHEMICAL_CREATE_GROUPS,
   COMPONENT_CREATE_GROUPS,
   componentPieceValue,
   itemCreateAlignBucket,
@@ -39,6 +40,10 @@ describe('TSL lab station', () => {
     expect(craftBreakdownConfirmLimit(3)).toBe(150);
     expect(craftBreakdownConfirmLimit(9)).toBe(250);
     expect(craftBreakdownConfirmLimit(undefined)).toBe(250);
+  });
+
+  it('numbers the create groups in filter order, mines before grenades', () => {
+    expect(CHEMICAL_CREATE_GROUPS).toEqual({ HEALTH: 0, STIMS: 1, MINES: 2, GRENADES: 3 });
   });
 
   it('reads recipe rows in order and stops at the first incomplete row', () => {
