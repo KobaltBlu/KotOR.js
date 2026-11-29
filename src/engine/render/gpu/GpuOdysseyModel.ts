@@ -34,6 +34,11 @@ import { buildAabbMesh, type AabbNodeFaces } from "@engine/render/gpu/GpuAabbMes
 import type { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 
+/** Remove every item matching `test` from `list`, in place. */
+function removeWhere<T>(list: T[], test: (item: T) => boolean): void {
+  for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) list.splice(i, 1);
+}
+
 const _skinInverse = new Matrix4();
 const _bone = new Matrix4();
 const _worldPos = new Vector3();
@@ -299,6 +304,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private pendingPowered = false;
   /** Texture cache the model was built with (force shield shells load from it). */
   private textures: GpuTextureCache | null = null;
+  private buildOptions: GpuOdysseyModelOptions = {};
   private readonly shieldShells: Mesh[] = [];
   private shieldTexture = '';
   /** The attached head model, if any. Its nodes now live in this model's tables. */
@@ -382,6 +388,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   static async create(model: OdysseyModel, textures: GpuTextureCache, options: GpuOdysseyModelOptions = {}): Promise<GpuOdysseyModel> {
     const instance = new GpuOdysseyModel(model);
     instance.textures = textures;
+    instance.buildOptions = options;
     const pending: Promise<void>[] = [];
     if (model.rootNode) instance.add(instance.buildNode(model.rootNode, textures, pending, options));
     instance.indexNodes();
@@ -904,6 +911,20 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
 
   private buildNode(source: OdysseyModelNode, textures: GpuTextureCache, pending: Promise<void>[], options: GpuOdysseyModelOptions): GpuOdysseyNode {
     const node = new GpuOdysseyNode(source);
+    const emitter = this.buildNodeContent(node, source, textures, pending, options);
+    let reference: GpuOdysseyNode | null = null;
+    for (const child of source.children ?? []) {
+      const built = this.buildNode(child, textures, pending, options);
+      if (!reference && (child.nodeType & OdysseyModelNodeType.Reference)) reference = built;
+      node.add(built);
+    }
+    // An emitter's reference child (omenref) is where its lightning and point-to-point particles end.
+    if (emitter) this.emitters.push({ node, emitter, reference });
+    return node;
+  }
+
+  /** The node's own mesh, emitter and light (not its children); returns the emitter, if any. */
+  private buildNodeContent(node: GpuOdysseyNode, source: OdysseyModelNode, textures: GpuTextureCache, pending: Promise<void>[], options: GpuOdysseyModelOptions): GpuEmitterHandle | null {
     const type = source.nodeType;
     const isMesh = (type & OdysseyModelNodeType.Mesh) !== 0
       && (type & OdysseyModelNodeType.AABB) === 0
@@ -943,15 +964,95 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       node.light = new GpuOdysseyLight(node, source as OdysseyModelNodeLight);
       this.lights.push(node.light);
     }
-    let reference: GpuOdysseyNode | null = null;
-    for (const child of source.children ?? []) {
-      const built = this.buildNode(child, textures, pending, options);
-      if (!reference && (child.nodeType & OdysseyModelNodeType.Reference)) reference = built;
-      node.add(built);
+    return emitter;
+  }
+
+  /** Take down what buildNodeContent made for `node`: its mesh (with its dangly, trail and skin bindings), emitter and light. */
+  private clearNodeContent(node: GpuOdysseyNode): void {
+    const mesh = node.mesh;
+    if (mesh) {
+      removeWhere(this.meshes, (m) => m === mesh);
+      removeWhere(this.danglies, (d) => d.mesh === mesh);
+      removeWhere(this.saberTrails, (t) => t.blade === mesh);
+      removeWhere(this.skins, (s) => s.mesh === mesh);
+      node.remove(mesh);
+      node.mesh = undefined;
+      node.animatedMaterial = undefined;
     }
-    // An emitter's reference child (omenref) is where its lightning and point-to-point particles end.
-    if (emitter) this.emitters.push({ node, emitter, reference });
-    return node;
+    const index = this.emitters.findIndex((e) => e.node === node);
+    if (index >= 0) {
+      const { emitter } = this.emitters[index];
+      emitter.dispose();
+      node.remove(emitter.mesh);
+      this.emitters.splice(index, 1);
+      node.emitter = undefined;
+    }
+    if (node.light) {
+      const light = node.light;
+      removeWhere(this.lights, (l) => l === light);
+      node.light = undefined;
+    }
+  }
+
+  /** The node built from the MDL node with `uuid`. */
+  findNodeBySourceUUID(uuid: string | undefined): GpuOdysseyNode | undefined {
+    if (!uuid) return undefined;
+    let found: GpuOdysseyNode | undefined;
+    this.traverse((object) => {
+      if (!found && (object as GpuOdysseyNode).odysseyModelNode?.uuid === uuid) found = object as GpuOdysseyNode;
+    });
+    return found;
+  }
+
+  /** Put the node's local transform back to its (edited) MDL node's. */
+  syncNodeTransform(node: GpuOdysseyNode): boolean {
+    const source = node.odysseyModelNode;
+    if (!source) return false;
+    node.position.set(source.position.x, source.position.y, source.position.z);
+    node.quaternion.set(source.quaternion.x, source.quaternion.y, source.quaternion.z, source.quaternion.w);
+    this.animationManager.markNodeTransformDirty(node);
+    node.updateMatrixWorld(true);
+    this.posedThisFrame = true;
+    this.skinsDirty = true;
+    return true;
+  }
+
+  /**
+   * Rebuild the node's mesh, emitter and light from its (edited) MDL node,
+   * keeping its children. Skins rebind; `ready` covers the new textures.
+   */
+  rebuildNode(node: GpuOdysseyNode): boolean {
+    const source = node.odysseyModelNode;
+    const textures = this.textures;
+    if (!source || !textures) return false;
+    const hadSkin = this.skins.some((s) => s.mesh === node.mesh);
+    this.clearNodeContent(node);
+    node.controllers = source.controllers;
+    node.position.set(source.position.x, source.position.y, source.position.z);
+    node.quaternion.set(source.quaternion.x, source.quaternion.y, source.quaternion.z, source.quaternion.w);
+    const pending: Promise<void>[] = [];
+    const emitter = this.buildNodeContent(node, source, textures, pending, this.buildOptions);
+    if (emitter) {
+      const reference = node.children.find((child) => ((child as GpuOdysseyNode).odysseyModelNode?.nodeType ?? 0) & OdysseyModelNodeType.Reference);
+      this.emitters.push({ node, emitter, reference: (reference as GpuOdysseyNode | undefined) ?? null });
+    }
+    if (hadSkin || node.mesh?.skin) {
+      this.skins.length = 0;
+      this.bindSkins();
+    }
+    node.updateMatrixWorld(true);
+    this.ready = Promise.all([this.ready, ...pending]).then((): void => undefined);
+    return true;
+  }
+
+  /** A fresh build of the same MDL with the textures and options this one was built with. */
+  async rebuild(): Promise<GpuOdysseyModel | null> {
+    if (!this.textures) return null;
+    const rebuilt = await GpuOdysseyModel.create(this.sourceModel, this.textures, this.buildOptions);
+    rebuilt.context = this.context;
+    rebuilt.animatedByOwner = this.animatedByOwner;
+    rebuilt.options = { ...this.options };
+    return rebuilt;
   }
 
   private addDangly(mesh: Mesh, source: OdysseyModelNodeDangly): void {

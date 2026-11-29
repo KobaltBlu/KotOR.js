@@ -5,7 +5,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { TabModelViewerState } from "@apps/forge/states/tabs";
 
 export interface MaterialTextureSectionProps {
-  node: KotOR.OdysseyObject3D;
+  node: KotOR.GpuOdysseyNode;
   modelNode: KotOR.OdysseyModelNodeMesh;
   tab: TabModelViewerState;
 }

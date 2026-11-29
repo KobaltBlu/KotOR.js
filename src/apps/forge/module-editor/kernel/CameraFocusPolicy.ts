@@ -30,7 +30,7 @@ export interface FocusNearFar {
 
 /**
  * True when this object (and its entire subtree) should be ignored for camera framing.
- * Covers skyboxes (`affectedByFog === false` on OdysseyModel3D), MDL
+ * Covers skyboxes (models with `affectedByFog === false`), MDL
  * `m_bIsBackgroundGeometry`, hidden subtrees, and editor helpers marked via userData.
  */
 /** What framing reads from a scene node. */

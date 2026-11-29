@@ -4,7 +4,7 @@ import { TextureCanvas } from "@apps/forge/components/TextureCanvas/TextureCanva
 import * as KotOR from "@apps/forge/KotOR";
 
 export interface EmitterSectionProps {
-  node: KotOR.OdysseyObject3D;
+  node: KotOR.GpuOdysseyNode;
   modelNode: KotOR.OdysseyModelNodeEmitter;
 }
 
@@ -13,7 +13,7 @@ export const EmitterSection: React.FC<EmitterSectionProps> = ({ node, modelNode 
 
   // The emitter's reference child (omenref) marks where its beams end.
   const refNode = node.children.find((child) =>
-    child instanceof KotOR.OdysseyObject3D &&
+    child instanceof KotOR.GpuOdysseyNode &&
     ((child.odysseyModelNode?.nodeType ?? 0) & KotOR.OdysseyModelNodeType.Reference) == KotOR.OdysseyModelNodeType.Reference
   );
   const hasRefNode = refNode && refNode.name;

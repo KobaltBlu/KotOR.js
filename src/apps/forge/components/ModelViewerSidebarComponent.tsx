@@ -18,7 +18,7 @@ export const ModelViewerSidebarComponent = function(props: any){
 
   const [cameraSpeed, setCameraSpeed] = useState<number>(UI3DRenderer.CameraMoveSpeed);
 
-  const [selectedNode, setSelectedNode] = useState<KotOR.OdysseyObject3D | undefined>(undefined);
+  const [selectedNode, setSelectedNode] = useState<KotOR.GpuOdysseyNode | undefined>(undefined);
   const [selectedModelNode, setSelectedModelNode] = useState<KotOR.OdysseyModelNode | undefined>(undefined);
 
   const [cameras, setCameras] = useState<{ name: string; camera: KotOR.Gpu.PerspectiveCamera; isMain: boolean }[]>([]);
@@ -31,7 +31,7 @@ export const ModelViewerSidebarComponent = function(props: any){
   const [followCameraHook, setFollowCameraHook] = useState<boolean>(tab.followCameraHook);
   const [selectedCameraHookNode, setSelectedCameraHookNode] = useState<string>('');
 
-  const onNodeSelect = function(node: KotOR.OdysseyObject3D | undefined, modelNode: KotOR.OdysseyModelNode | undefined){
+  const onNodeSelect = function(node: KotOR.GpuOdysseyNode | undefined, modelNode: KotOR.OdysseyModelNode | undefined){
     setSelectedNode(node);
     setSelectedModelNode(modelNode);
   };

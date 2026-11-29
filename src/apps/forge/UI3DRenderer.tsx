@@ -1212,8 +1212,8 @@ export class UI3DRenderer extends EventListenerModel {
     return KotOR.GameModels.create(mdl, { context: this, ...options });
   }
 
-  /** Swap a replaced OdysseyModel3D instance in the Forge registry (e.g. after rebuildFromSourceModel). */
-  replaceOdysseyModelInRegistry(prev: KotOR.OdysseyModel3D, next: KotOR.OdysseyModel3D): void {
+  /** Swap a model a full rebuild replaced in the Forge registry. */
+  replaceOdysseyModelInRegistry(prev: KotOR.OdysseyModel3D | KotOR.GpuOdysseyModel, next: KotOR.OdysseyModel3D | KotOR.GpuOdysseyModel): void {
     const index = this.odysseyModels.indexOf(prev);
     if (index >= 0) {
       this.odysseyModels[index] = next;

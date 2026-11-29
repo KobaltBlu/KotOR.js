@@ -141,7 +141,9 @@ export class TabModelViewerState extends TabState {
 
   tabName: string = `Model Viewer`;
 
-  model: KotOR.OdysseyModel3D;
+  model: KotOR.GpuOdysseyModel;
+  /** Applies edits to the MDL onto the drawn model. */
+  editorSync: KotOR.GpuOdysseyModelEditorSync | undefined;
   odysseyModel: KotOR.OdysseyModel;
 
   mdl: Uint8Array;
@@ -149,7 +151,7 @@ export class TabModelViewerState extends TabState {
 
   ui3DRenderer: UI3DRenderer;
 
-  selectedNode: KotOR.OdysseyObject3D | undefined;
+  selectedNode: KotOR.GpuOdysseyNode | undefined;
   selectedModelNode: KotOR.OdysseyModelNode | undefined;
 
   selectedAnimationIndex: number = -1;
@@ -201,8 +203,8 @@ export class TabModelViewerState extends TabState {
   private transformControlsMouseDownHandler = this.onTransformControlsMouseDown.bind(this);
   private allowNonSelectModeSelection: boolean = false;
 
-  /** When OdysseyModel3D.rebuildFromSourceModel swaps instances, rebind viewer state and Forge registry. */
-  private readonly onOdysseyInstanceReplaced = (event: { type: string; target?: unknown; next?: KotOR.OdysseyModel3D; previous?: KotOR.OdysseyModel3D }): void => {
+  /** When a full rebuild from the MDL swaps the model, rebind viewer state and the Forge registry. */
+  private readonly onOdysseyInstanceReplaced = (event: { type: string; target?: unknown; next?: KotOR.GpuOdysseyModel; previous?: KotOR.GpuOdysseyModel }): void => {
     const next = event.next;
     const prev = event.previous;
     if (!next) return;
@@ -211,7 +213,7 @@ export class TabModelViewerState extends TabState {
     }
     this.model = next;
     next.addEventListener('odysseyInstanceReplaced', this.onOdysseyInstanceReplaced as any);
-    this.ui3DRenderer.replaceOdysseyModelInRegistry(prev ?? (event.target as KotOR.OdysseyModel3D), next);
+    this.ui3DRenderer.replaceOdysseyModelInRegistry(prev ?? (event.target as KotOR.GpuOdysseyModel), next);
 
     this.animations = this.model.odysseyAnimations.slice(0).sort((a, b) => a.name.localeCompare(b.name));
     if (this.animations.length) {
@@ -260,7 +262,7 @@ export class TabModelViewerState extends TabState {
       if (this.controlMode !== TabModelViewerControlMode.SELECT && !this.allowNonSelectModeSelection) {
         return;
       }
-      const odysseyNode = TabModelViewerState.findOdysseyObject3D(object);
+      const odysseyNode = TabModelViewerState.findOdysseyNode(object);
       this.applySelectedOdysseyNode(odysseyNode);
     });
     this.ui3DRenderer.scene.add(this.groundMesh);
@@ -372,7 +374,7 @@ export class TabModelViewerState extends TabState {
   }
 
   public openFile(file?: EditorFile){
-    return new Promise<KotOR.OdysseyModel3D>( (resolve, reject) => {
+    return new Promise<KotOR.GpuOdysseyModel>( (resolve, reject) => {
       if(!file && this.file instanceof EditorFile){
         file = this.file;
       }
@@ -402,49 +404,44 @@ export class TabModelViewerState extends TabState {
               new BinaryReader((response.buffer2 as Buffer) ?? new Uint8Array(0)),
             );
           }
-          KotOR.OdysseyModel3D.FromMDL(this.odysseyModel, {
-            // manageLighting: false,
-            context: this.ui3DRenderer,
-            editorMode: true,
-            disableMatrixUpdate: false,
-            onComplete: (model: KotOR.OdysseyModel3D) => {
-              if(!model){
-                return;
-              }
-              this.model = model;
-              model.addEventListener('odysseyInstanceReplaced', this.onOdysseyInstanceReplaced as any);
-              this.ui3DRenderer.attachObject(this.model, true);
-
-              this.animations = this.model.odysseyAnimations.slice(0).sort( (a, b) => {
-                return a.name.localeCompare(b.name);
-              });
-
-              this.selectedAnimationIndex = 0;
-              this.currentAnimation = this.animations[this.selectedAnimationIndex];
-              this.paused = true;
-
-
-              if(model.camerahook){
-                const camera = new KotOR.Gpu.PerspectiveCamera( 75, window.innerWidth / window.innerHeight, 0.1, 1000 );
-                camera.name = model.name;
-                model.camerahook.add(camera);
-                this.ui3DRenderer.attachCamera(camera);
-              }
-              this.ui3DRenderer.sceneGraphManager.rebuild();
-
-              TabModelViewerState.applyModelViewerLayers(this.model, this.modelViewerLayerVisibility, {
-                layoutGroup: this.layout_group,
-                groundMesh: this.groundMesh,
-                lightHelpers: this.ui3DRenderer.group.light_helpers,
-              });
-
-              // this.updateCameraFocus;
-              this.processEventListener('onEditorFileLoad', [this]);
-              this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyframeEditorChange', [this]);
-              resolve(this.model);
+          // The tab advances the model itself (scrubbing, pause) in animate().
+          this.ui3DRenderer.createModel(this.odysseyModel, { animatedByOwner: true }).then((model) => {
+            if(!model){
+              return;
             }
+            this.model = model;
+            this.editorSync?.dispose();
+            this.editorSync = new KotOR.GpuOdysseyModelEditorSync(model);
+            model.addEventListener('odysseyInstanceReplaced', this.onOdysseyInstanceReplaced as any);
+            this.ui3DRenderer.attachObject(this.model, true);
+
+            this.animations = this.model.odysseyAnimations.slice(0).sort( (a, b) => {
+              return a.name.localeCompare(b.name);
+            });
+
+            this.selectedAnimationIndex = 0;
+            this.currentAnimation = this.animations[this.selectedAnimationIndex];
+            this.paused = true;
+
+            if(model.camerahook){
+              const camera = new KotOR.Gpu.PerspectiveCamera( 75, window.innerWidth / window.innerHeight, 0.1, 1000 );
+              camera.name = model.name;
+              model.camerahook.add(camera);
+              this.ui3DRenderer.attachCamera(camera);
+            }
+            this.ui3DRenderer.sceneGraphManager.rebuild();
+
+            TabModelViewerState.applyModelViewerLayers(this.model, this.modelViewerLayerVisibility, {
+              layoutGroup: this.layout_group,
+              groundMesh: this.groundMesh,
+              lightHelpers: this.ui3DRenderer.group.light_helpers,
+            });
+
+            this.processEventListener('onEditorFileLoad', [this]);
+            this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyframeEditorChange', [this]);
+            resolve(this.model);
           }).catch((err) => {
-            console.warn('TabModelViewerState: FromMDL failed', err);
+            console.warn('TabModelViewerState: model build failed', err);
             this.processEventListener('onEditorFileLoad', [this]);
             resolve(this.model);
           });
@@ -608,6 +605,8 @@ export class TabModelViewerState extends TabState {
     if (this.model) {
       this.model.removeEventListener('odysseyInstanceReplaced', this.onOdysseyInstanceReplaced as any);
     }
+    this.editorSync?.dispose();
+    this.editorSync = undefined;
     if (this.transformControlsBound && this.ui3DRenderer.transformControls) {
       this.ui3DRenderer.transformControls.removeEventListener('change', this.transformControlsChangeHandler);
       this.ui3DRenderer.transformControls.removeEventListener('mouseDown', this.transformControlsMouseDownHandler);
@@ -633,13 +632,7 @@ export class TabModelViewerState extends TabState {
           // this.tabLoader.SetMessage(`Loading: ${room.name}`);
           let mdl = await KotOR.MDLLoader.loader.load(room.name);
           if(mdl){
-            let model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-              // manageLighting: false,
-              context: this.ui3DRenderer,
-              editorMode: true,
-              mergeStatic: false,
-              disableMatrixUpdate: false
-            });
+            let model = await this.ui3DRenderer.createModel(mdl, { static: true, receiveShadow: true });
             if(model){
               model.position.copy( room.position )
               this.layout_group.add(model);
@@ -668,7 +661,7 @@ export class TabModelViewerState extends TabState {
       if(this.layout_group.children.length){
         let modelIndex = this.layout_group.children.length - 1;
         while(modelIndex >= 0){
-          let model = this.layout_group.children[modelIndex] as unknown as KotOR.OdysseyModel3D;
+          let model = this.layout_group.children[modelIndex] as KotOR.GpuOdysseyModel;
           if(model){
             model.dispose();
             this.layout_group.remove(model);
@@ -735,7 +728,7 @@ export class TabModelViewerState extends TabState {
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onControlModeChange', [mode]);
   }
 
-  private applySelectedOdysseyNode(odysseyNode: KotOR.OdysseyObject3D | undefined): void {
+  private applySelectedOdysseyNode(odysseyNode: KotOR.GpuOdysseyNode | undefined): void {
     if (odysseyNode) {
       this.selectedNode = odysseyNode;
       this.selectedModelNode = odysseyNode.odysseyModelNode;
@@ -747,10 +740,11 @@ export class TabModelViewerState extends TabState {
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onNodeSelect', [this.selectedNode, this.selectedModelNode]);
   }
 
-  private findSceneNodeByName(nodeName: string): KotOR.OdysseyObject3D | undefined {
+  private findSceneNodeByName(nodeName: string): KotOR.GpuOdysseyNode | undefined {
     if (!this.model || !nodeName) return undefined;
     const normalized = nodeName.toLowerCase().trim();
-    const roots: KotOR.OdysseyModel3D[] = [this.model, ...this.model.childModels];
+    const roots: KotOR.GpuOdysseyModel[] = [this.model, ...this.model.attachments];
+    if (this.model.head) roots.push(this.model.head);
     for (let i = 0; i < roots.length; i++) {
       const node = roots[i].nodes.get(normalized);
       if (node) return node;
@@ -1072,7 +1066,7 @@ export class TabModelViewerState extends TabState {
   }
 
   static applyModelViewerLayers(
-    model: KotOR.OdysseyModel3D | KotOR.GpuOdysseyModel | undefined,
+    model: KotOR.GpuOdysseyModel | undefined,
     layers: ModelViewerLayerVisibility,
     sceneExtras?: { layoutGroup?: KotOR.Gpu.Node; groundMesh?: KotOR.Gpu.Node; lightHelpers?: KotOR.Gpu.Node },
   ): void {
@@ -1087,13 +1081,12 @@ export class TabModelViewerState extends TabState {
     }
     if (!model) return;
 
-    const childModels = (model as { childModels?: KotOR.Gpu.Node[] }).childModels ?? [];
-    for (let i = 0; i < childModels.length; i++) {
-      childModels[i].visible = layers.childModels;
-    }
+    // Models hung on this one (equipment, a head) show with the child-model layer.
+    for (const child of model.attachments) child.visible = layers.childModels;
+    if (model.head) model.head.visible = layers.childModels;
 
     model.traverse((obj) => {
-      if (obj instanceof KotOR.OdysseyLight3D || (obj as { isLight?: boolean }).isLight) {
+      if ((obj as { isLight?: boolean }).isLight) {
         obj.visible = layers.lights;
         return;
       }
@@ -1107,14 +1100,10 @@ export class TabModelViewerState extends TabState {
         if ((nt & OdysseyModelNodeType.AABB) === OdysseyModelNodeType.AABB) {
           obj.visible = layers.walkmeshes;
         }
-        // The node's own mesh: a GPU model's directly, a legacy model's through
-        // the flag the WebGPU view follows.
+        // The node's own mesh, leaving its child nodes to their own layers.
         const meshVisible = TabModelViewerState.meshLayerVisible(nt, layers);
-        if (meshVisible !== undefined) {
-          const ownMesh = (obj as { mesh?: KotOR.Gpu.Node }).mesh;
-          if (obj instanceof KotOR.GpuOdysseyNode && ownMesh) ownMesh.visible = meshVisible;
-          else obj.userData.meshVisible = meshVisible;
-        }
+        const ownMesh = obj instanceof KotOR.GpuOdysseyNode ? obj.mesh : undefined;
+        if (meshVisible !== undefined && ownMesh) ownMesh.visible = meshVisible;
       }
     });
   }
@@ -1156,10 +1145,11 @@ export class TabModelViewerState extends TabState {
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onModelViewerLayersChange', [this]);
   }
 
-  static findOdysseyObject3D(object: KotOR.Gpu.Node | undefined): KotOR.OdysseyObject3D | undefined {
+  /** The model node `object` is, or hangs under (a mesh's node). */
+  static findOdysseyNode(object: KotOR.Gpu.Node | undefined): KotOR.GpuOdysseyNode | undefined {
     let current: KotOR.Gpu.Node | null = object ?? null;
     while (current) {
-      if (current instanceof KotOR.OdysseyObject3D && current.odysseyModelNode) {
+      if (current instanceof KotOR.GpuOdysseyNode && current.odysseyModelNode) {
         return current;
       }
       current = current.parent;
@@ -1167,7 +1157,7 @@ export class TabModelViewerState extends TabState {
     return undefined;
   }
 
-  async swapTexture(node: KotOR.OdysseyObject3D, newResRef: string): Promise<void> {
+  async swapTexture(node: KotOR.GpuOdysseyNode, newResRef: string): Promise<void> {
     if (!node) return;
     const modelNode = node.odysseyModelNode as KotOR.OdysseyModelNodeMesh | undefined;
     const view = this.ui3DRenderer.gpuView;
