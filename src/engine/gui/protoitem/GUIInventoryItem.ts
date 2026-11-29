@@ -84,8 +84,13 @@ export class GUIInventoryItem extends GUIProtoItem {
       this.children.push(this.buttonLabel);
 
       const _buttonWidget = this.buttonLabel.createControl();
-      // Workbench components the item can't take yet are listed greyed.
-      if(this.node?.__upgradeLocked){
+      // Entries that can't be used yet (workbench components, lab recipes) are listed greyed.
+      if(this.node?.__upgradeLocked || this.node?.__unusable){
+        // Hover and deselect put the row's default colour back, so grey that
+        // too; the selected colour stays the highlight.
+        this.defaultColor?.setRGB?.(0.5, 0.5, 0.5);
+        this.buttonLabel.defaultColor?.setRGB?.(0.5, 0.5, 0.5);
+        this.buttonLabel.setBorderColor?.(0.5, 0.5, 0.5);
         this.buttonLabel.setTextColor(0.5, 0.5, 0.5);
       }
       _buttonWidget.position.x = truncDiv(protoWidth - asExtentInt(this.buttonLabel.extent.width), 2);

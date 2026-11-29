@@ -1,36 +1,73 @@
 import { GameMenu } from "@engine/gui";
-import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
+import type { GUILabel, GUIListBox, GUIButton, GUIControl } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
 import { InventoryManager } from "@engine/managers/InventoryManager";
 import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
-import { TwoDAObject } from "@core/resource/TwoDAObject";
 import {
   CHEMICAL_CREATE_GROUPS,
   SKILL_TREAT_INJURY,
+  chemicalBreakdownConfirmLimit,
+  chemicalBreakdownValue,
+  chemicalCreateConfirmLimit,
   chemicalCreateCost,
   chemicalRecipeVisible,
-  parseChemicalCreateRow,
+  readChemicalCreateRows,
   treatInjuryDiscountFactor,
   type CraftRecipeRow,
 } from "@engine/games/tsl-crafting";
 
+/** "Chemical Cost" / "Create New Items" / "Create Item" / "View Breakdown Items" */
+const TLK_BUY_COST = 0xbd32;
+const TLK_BUY_TITLE = 0x1b3d6;
+const TLK_BUY_ACCEPT = 0xbcfb;
+const TLK_BUY_EXAMINE = 0xbcf5;
+/** "Chemical Value" / "Breakdown Inventory Items" / "Breakdown Item" / "View Createable Items" */
+const TLK_SELL_COST = 0x1c2e8;
+const TLK_SELL_TITLE = 0x1c2e1;
+const TLK_SELL_ACCEPT = 0x1c2e2;
+const TLK_SELL_EXAMINE = 0xbcf7;
+/** "Skill Required to Create: " */
+const TLK_SKILL_REQUIRED = 0x1c2e5;
+/** Picked a recipe the skill rank can't make yet. */
+const TLK_SKILL_TOO_LOW = 0x1c644;
+/** Not enough chemicals for the recipe. */
+const TLK_NOT_ENOUGH_CHEMICALS = 0x1c64a;
+/** "This item requires more than <CUSTOM0> chemicals to make. ..." */
+const TLK_CREATE_CONFIRM = 0x1e4d2;
+/** "This item is worth more than <CUSTOM0> chemicals. ..." */
+const TLK_BREAKDOWN_CONFIRM = 0x1e4d4;
+/** "Infinite" */
+const TLK_INFINITE = 0xa3df;
+
+const FILTER_COLOR_YELLOW = { r: 1, g: 1, b: 0 };
+const SKILL_COLOR_HIDDEN = { r: 0.5, g: 0.5, b: 0.5 };
+
 interface ChemicalShopChoice {
   recipe: CraftRecipeRow;
   item: Item;
-  cost: number;
+  /** The skill rank reaches the recipe's skill level. */
+  usable: boolean;
+  /** Drawn greyed by the list entry. */
+  __unusable: boolean;
   getName: () => string;
   getIcon: () => string;
   getStackSize: () => number;
 }
 
+function tlk(strRef: number): string {
+  return GameState.TLKManager?.GetStringById?.(strRef)?.Value || '';
+}
+
 /**
- * MenuChemicals — TSL GUI (`chemical_p` / chemicalcreate.2da).
+ * MenuChemicals — the TSL lab station (`chemical_p` / chemicalcreate.2da).
  *
- * Categories Health/Stims/Grenades/Mines (group 0–3). Create spends
- * PartyManager.ChemicalCount at cost = max(1, GetCost>>1). Breakdown refunds
- * the same sell value into ChemicalCount.
+ * Two views share the screen, toggled by BTN_Examine:
+ * - create: the recipes of the picked group (Health/Stimulants/Grenades/Mines),
+ *   bought with chemicals at the item's sell value;
+ * - breakdown: inventory items that are chemicalcreate recipes, broken down for
+ *   their sell value scaled by the Treat Injury factor.
  *
  * @file MenuChemicals.ts
  */
@@ -62,12 +99,16 @@ export class MenuChemicals extends GameMenu {
 
   skillCharacter: Creature | undefined;
   createGroup: number = CHEMICAL_CREATE_GROUPS.HEALTH;
-  /** true = create from shop list; false = breakdown from inventory */
-  createMode: boolean = true;
+  /** true = create view (recipe list); false = breakdown view (inventory). */
+  buyView: boolean = true;
   shopChoices: ChemicalShopChoice[] = [];
+  invItems: Item[] = [];
   selectedShop: ChemicalShopChoice | undefined;
   selectedInv: Item | undefined;
-  skillDiscount: number = 0;
+  /** Treat Injury rank / 20, at most 1. */
+  skillFactor: number = 0;
+  filterBaseColors = new Map<GUIButton, { r: number; g: number; b: number }>();
+  relatedSkillColor: { r: number; g: number; b: number } | undefined;
 
   constructor(){
     super();
@@ -84,31 +125,24 @@ export class MenuChemicals extends GameMenu {
       this.LB_INVITEMS?.setProtoBuilder?.(GUIInventoryItem);
 
       if(this.LB_SHOPITEMS){
-        this.LB_SHOPITEMS.onSelected = (node: any) => {
-          this.createMode = true;
-          this.onShopSelected(node as ChemicalShopChoice);
-        };
+        this.LB_SHOPITEMS.onSelected = (node: any) => this.onShopEntered(node as ChemicalShopChoice);
       }
       if(this.LB_INVITEMS){
-        this.LB_INVITEMS.onSelected = (node: any) => {
-          this.createMode = false;
-          this.onInvSelected(node as Item);
-        };
+        this.LB_INVITEMS.onSelected = (node: any) => this.onInvEntered(node as Item);
       }
 
-      const categories: [GUIButton, number][] = [
-        [this.BTN_CREATE_HEALTH, CHEMICAL_CREATE_GROUPS.HEALTH],
-        [this.BTN_CREATE_STIMS, CHEMICAL_CREATE_GROUPS.STIMS],
-        [this.BTN_CREATE_GRENADES, CHEMICAL_CREATE_GROUPS.GRENADES],
-        [this.BTN_CREATE_MINES, CHEMICAL_CREATE_GROUPS.MINES],
-      ];
-      for(const [btn, group] of categories){
+      for(const [btn, group] of this.filterButtons()){
         btn?.addEventListener('click', (e) => {
           e.stopPropagation();
           this.onCreateFilter(group);
         });
       }
 
+      this.BTN_Examine?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if(this.buyView) this.showSellView();
+        else this.showBuyView();
+      });
       this.BTN_Accept?.addEventListener('click', (e) => {
         e.stopPropagation();
         this.onAccept();
@@ -122,78 +156,151 @@ export class MenuChemicals extends GameMenu {
     });
   }
 
-  open(args?: { character?: Creature }) {
-    this.skillCharacter = args?.character
-      || GameState.PartyManager?.party?.[0]
-      || GameState.PartyManager?.Player;
-    const rank = this.skillCharacter?.getSkillRank?.(SKILL_TREAT_INJURY) ?? 0;
-    this.skillDiscount = treatInjuryDiscountFactor(rank);
-    this.createGroup = CHEMICAL_CREATE_GROUPS.HEALTH;
-    this.createMode = true;
-    super.open();
-  }
-
-  show() {
-    super.show();
-    this.updateRelatedSkill();
-    this.populateShop();
-    this.populateInventory();
-    this.refreshStockLabels();
-  }
-
-  updateRelatedSkill() {
-    const rank = this.skillCharacter?.getSkillRank?.(SKILL_TREAT_INJURY) ?? 0;
-    this.LBL_RELATEDSKILL?.setText?.(`Treat Injury: ${rank}`);
-  }
-
-  onCreateFilter(group: number) {
-    this.createGroup = group;
-    this.createMode = true;
-    this.updateFilterButtons();
-    this.populateShop();
-  }
-
-  updateFilterButtons() {
-    const map: [GUIButton, number][] = [
+  filterButtons(): [GUIButton, number][] {
+    return [
       [this.BTN_CREATE_HEALTH, CHEMICAL_CREATE_GROUPS.HEALTH],
       [this.BTN_CREATE_STIMS, CHEMICAL_CREATE_GROUPS.STIMS],
       [this.BTN_CREATE_GRENADES, CHEMICAL_CREATE_GROUPS.GRENADES],
       [this.BTN_CREATE_MINES, CHEMICAL_CREATE_GROUPS.MINES],
     ];
-    for(const [btn, group] of map){
+  }
+
+  open(args?: { character?: Creature }) {
+    this.skillCharacter = args?.character
+      || GameState.PartyManager?.party?.[0]
+      || GameState.PartyManager?.Player;
+    this.skillFactor = treatInjuryDiscountFactor(this.getSkillRank(SKILL_TREAT_INJURY));
+    this.createGroup = CHEMICAL_CREATE_GROUPS.HEALTH;
+    this.buyView = true;
+    super.open();
+  }
+
+  show() {
+    super.show();
+    this.updateChemicalCount();
+    if(this.buyView) this.showBuyView();
+    else this.showSellView();
+  }
+
+  getSkillRank(skill: number): number {
+    return (this.skillCharacter?.getSkillRank?.(skill) ?? 0) | 0;
+  }
+
+  getCharacterLevel(): number | undefined {
+    const level = this.skillCharacter?.getTotalClassLevel?.();
+    return typeof level === 'number' ? level : undefined;
+  }
+
+  getSkillName(skill: number): string {
+    const row = GameState.TwoDAManager?.datatables?.get('skills')?.rows?.[skill];
+    const strRef = parseInt(row?.name, 10);
+    return Number.isFinite(strRef) ? tlk(strRef) : String(row?.label ?? '');
+  }
+
+  /** The item's chemical sell value: max(1, cost >> 1). */
+  getSellValue(item: Item | undefined): number {
+    return chemicalCreateCost(item?.getGoldPieceValue?.() ?? 0);
+  }
+
+  /* ---------- views ---------- */
+
+  /** Create view: recipe list, group filters, skill line and its description. */
+  showBuyView() {
+    this.buyView = true;
+    this.setControlVisible(this.LB_INVITEMS, false);
+    this.setControlVisible(this.LB_DESCRIPTIONINV, false);
+    this.setControlVisible(this.LB_SHOPITEMS, true);
+    this.setControlVisible(this.LB_DESCRIPTION, true);
+    this.setControlVisible(this.LBL_RELATEDSKILL, true);
+    this.setControlVisible(this.LBL_BAR2, true);
+    this.setControlVisible(this.LBL_BAR3, true);
+    for(const [btn] of this.filterButtons()) this.setControlVisible(btn, true);
+    this.setStrRef(this.LBL_COST, TLK_BUY_COST);
+    this.setStrRef(this.LBL_TITLE, TLK_BUY_TITLE);
+    this.setStrRef(this.BTN_Accept, TLK_BUY_ACCEPT);
+    this.setStrRef(this.BTN_Examine, TLK_BUY_EXAMINE);
+    this.updateFilterButtons();
+    this.populateShop();
+  }
+
+  /** Breakdown view: the inventory list and its description only. */
+  showSellView() {
+    this.buyView = false;
+    this.setControlVisible(this.LB_SHOPITEMS, false);
+    this.setControlVisible(this.LB_DESCRIPTION, false);
+    this.setControlVisible(this.LBL_RELATEDSKILL, false);
+    this.setControlVisible(this.LBL_BAR2, false);
+    this.setControlVisible(this.LBL_BAR3, false);
+    for(const [btn] of this.filterButtons()) this.setControlVisible(btn, false);
+    this.setControlVisible(this.LB_INVITEMS, true);
+    this.setControlVisible(this.LB_DESCRIPTIONINV, true);
+    this.setStrRef(this.LBL_COST, TLK_SELL_COST);
+    this.setStrRef(this.LBL_TITLE, TLK_SELL_TITLE);
+    this.setStrRef(this.BTN_Accept, TLK_SELL_ACCEPT);
+    this.setStrRef(this.BTN_Examine, TLK_SELL_EXAMINE);
+    this.populateInventory();
+  }
+
+  setControlVisible(control: GUIControl | undefined, visible: boolean) {
+    if(!control) return;
+    if(visible) control.show?.();
+    else control.hide?.();
+  }
+
+  setStrRef(control: GUIControl | undefined, strRef: number) {
+    if(!control) return;
+    if(control.text) control.text.strref = strRef;
+    control.setText?.(tlk(strRef));
+  }
+
+  /* ---------- create view ---------- */
+
+  /** Filters only answer in the create view. */
+  onCreateFilter(group: number) {
+    if(!this.buyView) return;
+    this.createGroup = group;
+    this.updateFilterButtons();
+    this.populateShop();
+  }
+
+  /** The picked group's text is yellow; the others keep the layout colour. */
+  updateFilterButtons() {
+    for(const [btn, group] of this.filterButtons()){
       if(!btn) continue;
-      btn.selected = this.createGroup === group;
-      btn.hover = this.createGroup === group;
+      const picked = this.createGroup === group;
+      btn.selected = picked;
+      const base = this.filterBaseColors.get(btn) || btn.defaultColor?.clone?.();
+      if(base && !this.filterBaseColors.has(btn)) this.filterBaseColors.set(btn, base);
+      const c = picked ? FILTER_COLOR_YELLOW : base;
+      if(!c) continue;
+      btn.defaultColor?.setRGB?.(c.r, c.g, c.b);
+      btn.setTextColor?.(c.r, c.g, c.b);
     }
   }
 
-  getChemicalTable(): TwoDAObject | undefined {
-    return GameState.TwoDAManager?.datatables?.get('chemicalcreate')
+  getChemicalRows(): any[] {
+    const table = GameState.TwoDAManager?.datatables?.get('chemicalcreate')
       || GameState.TwoDAManager?.datatables?.get('ChemicalCreate');
+    if(!table) return [];
+    const rows: any[] = [];
+    const count = table.RowCount ?? Object.keys(table.rows).length;
+    for(let i = 0; i < count; i++) rows.push(table.rows[i]);
+    return rows;
   }
 
+  /**
+   * The recipes of the picked group whose skill level is at most the base
+   * skill's rank + 8. Recipes above the rank itself are listed greyed.
+   */
   populateShop() {
     this.shopChoices = [];
     this.selectedShop = undefined;
-    const table = this.getChemicalTable();
     const ModuleItemClass = GameState.Module?.Area?.Item;
-    if(!table || !ModuleItemClass){
-      this.LB_SHOPITEMS?.setItems?.([]);
-      this.refreshCostLabels(0);
-      return;
-    }
+    const recipes = ModuleItemClass ? readChemicalCreateRows(this.getChemicalRows()) : [];
+    const getSkillRank = (skill: number) => this.getSkillRank(skill);
 
-    const getSkillRank = (skill: number) =>
-      this.skillCharacter?.getSkillRank?.(skill) ?? 0;
-
-    const keys = Object.keys(table.rows);
-    for(let i = 0; i < keys.length; i++){
-      const row = table.rows[keys[i]];
-      const rowIndex = TwoDAObject.normalizeValue(row.__index, 'number', parseInt(keys[i], 10)) as number;
-      const recipe = parseChemicalCreateRow(row, rowIndex);
-      if(!recipe) continue;
+    for(const recipe of recipes){
       if(!chemicalRecipeVisible(recipe, this.createGroup, getSkillRank)) continue;
-
       let item: Item | undefined;
       try{
         item = ModuleItemClass.FromResRef?.(recipe.label);
@@ -202,11 +309,12 @@ export class MenuChemicals extends GameMenu {
       }
       if(!item) continue;
       item.initProperties?.();
-      const cost = chemicalCreateCost(item.getGoldPieceValue?.() ?? 0);
+      const usable = getSkillRank(recipe.baseSkill) >= recipe.skillLevel;
       this.shopChoices.push({
         recipe,
         item,
-        cost,
+        usable,
+        __unusable: !usable,
         getName: () => item.getName?.() || recipe.label,
         getIcon: () => item.getIcon?.() || '',
         getStackSize: () => 1,
@@ -214,94 +322,183 @@ export class MenuChemicals extends GameMenu {
     }
 
     this.LB_SHOPITEMS?.setItems?.(this.shopChoices);
-    this.updateFilterButtons();
     if(this.shopChoices.length){
-      this.onShopSelected(this.shopChoices[0]);
+      this.LB_SHOPITEMS?.setSelectedIndex?.(0);
+      if(!this.selectedShop) this.onShopEntered(this.shopChoices[0]);
     }else{
-      this.refreshCostLabels(0);
-      this.LB_DESCRIPTION?.setItem?.(null);
-      this.BTN_Accept.disableSelection = true;
+      this.clearEntryInfo();
     }
   }
 
-  populateInventory() {
-    const inv = InventoryManager.getNonQuestInventory?.() || InventoryManager.getInventory?.() || [];
-    this.LB_INVITEMS?.setItems?.(inv);
-    this.selectedInv = undefined;
-  }
-
-  onShopSelected(choice: ChemicalShopChoice) {
-    this.selectedShop = choice;
-    this.selectedInv = undefined;
-    this.createMode = true;
-    this.LB_DESCRIPTION?.setItem?.(choice?.item?.getDescription?.() ?? choice?.item ?? null);
-    this.refreshCostLabels(choice?.cost ?? 0);
-    const stock = GameState.PartyManager.ChemicalCount | 0;
-    this.BTN_Accept.disableSelection = !choice || stock < (choice.cost | 0);
-  }
-
-  onInvSelected(item: Item) {
-    this.selectedInv = item;
-    this.selectedShop = undefined;
-    this.createMode = false;
-    this.LB_DESCRIPTIONINV?.setItem?.(item?.getDescription?.() ?? item ?? null);
-    const refund = chemicalCreateCost(item?.getGoldPieceValue?.() ?? 0);
-    this.refreshCostLabels(refund);
-    this.BTN_Accept.disableSelection = !item;
-  }
-
-  refreshCostLabels(cost: number) {
-    this.LBL_COST_VALUE?.setText?.(String(cost | 0));
-    this.refreshStockLabels();
-  }
-
-  refreshStockLabels() {
-    const stock = GameState.PartyManager.ChemicalCount | 0;
-    this.LBL_STOCK_VALUE?.setText?.(String(stock));
-    this.LBL_CREDITS_VALUE?.setText?.(String(stock));
-  }
-
-  onAccept() {
-    if(this.createMode){
-      this.acceptCreate();
-    }else{
-      this.acceptBreakdown();
-    }
-  }
-
-  acceptCreate() {
-    const choice = this.selectedShop;
+  /** Hover: cost, skill line, stock on the party and the recipe description. */
+  onShopEntered(choice: ChemicalShopChoice) {
     if(!choice) return;
-    const stock = GameState.PartyManager.ChemicalCount | 0;
-    if(stock < choice.cost) return;
+    this.selectedShop = choice;
+    const { recipe, item } = choice;
+    this.LBL_COST_VALUE?.setText?.(String(this.getSellValue(item)));
 
-    GameState.PartyManager.ChemicalCount = stock - choice.cost;
-    const ModuleItemClass = GameState.Module?.Area?.Item;
+    const skillName = this.getSkillName(recipe.baseSkill);
+    if(this.LBL_RELATEDSKILL){
+      if(!this.relatedSkillColor){
+        const c = this.LBL_RELATEDSKILL.defaultColor;
+        this.relatedSkillColor = c ? { r: c.r, g: c.g, b: c.b } : { r: 1, g: 1, b: 1 };
+      }
+      this.LBL_RELATEDSKILL.setText?.(`${skillName} (${this.getSkillRank(recipe.baseSkill)})`);
+      const c = choice.usable ? this.relatedSkillColor : SKILL_COLOR_HIDDEN;
+      this.LBL_RELATEDSKILL.setTextColor?.(c.r, c.g, c.b);
+    }
+
+    this.LBL_STOCK_VALUE?.setText?.(String(this.countOnParty(item)));
+
+    const description = item.getPropertyDescription?.() || '';
+    this.LB_DESCRIPTION?.setItem?.(
+      `${tlk(TLK_SKILL_REQUIRED)}\n${skillName} (${recipe.skillLevel})\n${description}`
+    );
+  }
+
+  /** Copies in the inventory plus those the first three party members have equipped. */
+  countOnParty(item: Item): number {
+    const tag = (item.getTag?.() || '').toLowerCase();
+    if(!tag) return 0;
+    const matches = (i: Item | undefined) => !!i && (i.getTag?.() || '').toLowerCase() === tag;
+    let count = 0;
+    for(const inv of InventoryManager.getInventory?.() || []){
+      if(matches(inv)) count += Math.max(1, inv.getStackSize?.() | 0);
+    }
+    const party = GameState.PartyManager?.party || [];
+    for(let p = 0; p < 3 && p < party.length; p++){
+      const equipment = party[p]?.equipment as Record<string, Item | undefined> | undefined;
+      if(!equipment) continue;
+      for(const equipped of Object.values(equipment)){
+        if(matches(equipped)) count += 1;
+      }
+    }
+    return count;
+  }
+
+  /* ---------- breakdown view ---------- */
+
+  /** Inventory items whose tag is a chemicalcreate recipe outside group 5 with a cost, by store panel order. */
+  populateInventory() {
+    this.selectedInv = undefined;
+    const labels = new Map<string, number>();
+    for(const recipe of readChemicalCreateRows(this.getChemicalRows())){
+      const key = recipe.label.toLowerCase();
+      if(!labels.has(key)) labels.set(key, recipe.group);
+    }
+    const inv = (InventoryManager.getNonQuestInventory?.() || []) as Item[];
+    const listed = inv.filter((item) => {
+      const group = labels.get((item.getTag?.() || '').toLowerCase());
+      if(group === undefined || group === 5) return false;
+      return (item.getGoldPieceValue?.() ?? 0) !== 0;
+    });
+    // Stable: same sort value keeps inventory order.
+    this.invItems = listed
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) =>
+        ((a.item.baseItem?.storePanelSort ?? 0) - (b.item.baseItem?.storePanelSort ?? 0)) || (a.index - b.index))
+      .map((e) => e.item);
+
+    this.LB_INVITEMS?.setItems?.(this.invItems);
+    if(this.invItems.length){
+      this.LB_INVITEMS?.setSelectedIndex?.(0);
+      if(!this.selectedInv) this.onInvEntered(this.invItems[0]);
+    }else{
+      this.clearEntryInfo();
+    }
+  }
+
+  /** Hover: breakdown value, stack size and the property description. */
+  onInvEntered(item: Item) {
+    if(!item) return;
+    this.selectedInv = item;
+    this.LBL_COST_VALUE?.setText?.(String(chemicalBreakdownValue(this.getSellValue(item), this.skillFactor)));
+    if(item.infinite){
+      this.LBL_STOCK_VALUE?.setText?.(tlk(TLK_INFINITE));
+    }else{
+      this.LBL_STOCK_VALUE?.setText?.(String(item.getStackSize?.() | 0));
+    }
+    this.LB_DESCRIPTIONINV?.setItem?.(item.getPropertyDescription?.() || '');
+  }
+
+  clearEntryInfo() {
+    this.LBL_COST_VALUE?.setText?.('');
+    this.LBL_STOCK_VALUE?.setText?.('');
+    if(this.buyView) this.LB_DESCRIPTION?.setItem?.('');
+    else this.LB_DESCRIPTIONINV?.setItem?.('');
+  }
+
+  updateChemicalCount() {
+    this.LBL_CREDITS_VALUE?.setText?.(String(GameState.PartyManager.ChemicalCount | 0));
+  }
+
+  /* ---------- accept ---------- */
+
+  /** Accept acts on the current view's selected entry. */
+  onAccept() {
+    if(this.buyView) this.tryCreate(this.selectedShop);
+    else this.tryBreakdown(this.selectedInv);
+  }
+
+  tryCreate(choice: ChemicalShopChoice | undefined) {
+    if(!choice) return;
+    const confirm = GameState.MenuManager.InGameConfirm;
+    if(!choice.usable){
+      confirm?.fromStringRef?.(TLK_SKILL_TOO_LOW);
+      return;
+    }
+    const cost = this.getSellValue(choice.item);
+    if(cost > (GameState.PartyManager.ChemicalCount | 0)){
+      confirm?.fromStringRef?.(TLK_NOT_ENOUGH_CHEMICALS);
+      return;
+    }
+    const limit = chemicalCreateConfirmLimit(this.getCharacterLevel());
+    if(cost > limit){
+      const message = tlk(TLK_CREATE_CONFIRM).replace(/<CUSTOM0>/g, String(limit));
+      confirm?.showConfirmString?.(message, () => this.createItem(choice));
+      return;
+    }
+    this.createItem(choice);
+  }
+
+  createItem(choice: ChemicalShopChoice) {
+    const cost = this.getSellValue(choice.item);
+    GameState.PartyManager.ChemicalCount = (GameState.PartyManager.ChemicalCount | 0) - cost;
     let grant: Item | undefined;
     try{
-      grant = ModuleItemClass?.FromResRef?.(choice.recipe.label);
+      grant = GameState.Module?.Area?.Item?.FromResRef?.(choice.recipe.label);
     }catch(_e){
       grant = undefined;
     }
-    if(grant){
-      InventoryManager.addItem(grant);
-    }
-    this.refreshStockLabels();
-    this.populateInventory();
-    this.onShopSelected(choice);
+    if(grant) InventoryManager.addItem(grant);
+    this.updateChemicalCount();
+    // The selection stays on the recipe; its stock line follows the new copy.
+    this.onShopEntered(choice);
   }
 
-  acceptBreakdown() {
-    const item = this.selectedInv;
+  tryBreakdown(item: Item | undefined) {
     if(!item) return;
-    const refund = chemicalCreateCost(item.getGoldPieceValue?.() ?? 0);
+    const limit = chemicalBreakdownConfirmLimit(this.getCharacterLevel());
+    if(this.getSellValue(item) * this.skillFactor > limit){
+      const message = tlk(TLK_BREAKDOWN_CONFIRM).replace(/<CUSTOM0>/g, String(limit));
+      GameState.MenuManager.InGameConfirm?.showConfirmString?.(message, () => this.breakdownItem(item));
+      return;
+    }
+    this.breakdownItem(item);
+  }
+
+  /** One unit is broken down; the list is rebuilt keeping the selected row. */
+  breakdownItem(item: Item) {
+    const refund = chemicalBreakdownValue(this.getSellValue(item), this.skillFactor);
+    GameState.PartyManager.ChemicalCount = (GameState.PartyManager.ChemicalCount | 0) + refund;
+    const index = Math.max(0, this.invItems.indexOf(item));
     InventoryManager.removeItem(item, 1);
-    GameState.PartyManager.ChemicalCount =
-      (GameState.PartyManager.ChemicalCount | 0) + refund;
-    this.refreshStockLabels();
     this.populateInventory();
-    this.selectedInv = undefined;
-    this.BTN_Accept.disableSelection = true;
-    this.refreshCostLabels(0);
+    if(this.invItems.length){
+      const keep = Math.min(index, this.invItems.length - 1);
+      this.LB_INVITEMS?.setSelectedIndex?.(keep);
+      this.onInvEntered(this.invItems[keep]);
+    }
+    this.updateChemicalCount();
   }
 }

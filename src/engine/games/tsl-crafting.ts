@@ -121,3 +121,41 @@ export function itemCreateAlignBucket(goodEvil: number): number {
   if(ge < 0x3c) return 1;
   return 2;
 }
+
+/** Chemicals the lab station gives back for breaking an item down: max(1, floor(sellValue × Treat Injury factor)). */
+export function chemicalBreakdownValue(sellValue: number, factor: number): number {
+  const value = Math.floor((sellValue | 0) * factor);
+  return value < 1 ? 1 : value;
+}
+
+/** Above this many chemicals, creating an item asks first: 50 per character level (50 with no character). */
+export function chemicalCreateConfirmLimit(level?: number): number {
+  if(level === undefined) return 50;
+  return (level & 0xff) * 50;
+}
+
+/** Above this many chemicals, breaking an item down asks first: 50 per level, at most 250. */
+export function chemicalBreakdownConfirmLimit(level?: number): number {
+  if(level === undefined) return 250;
+  const limit = (level & 0xff) * 50;
+  return limit > 250 ? 250 : limit;
+}
+
+/**
+ * The chemicalcreate rows in table order. The walk stops at the first row
+ * missing its label, group, skill level or base skill.
+ */
+export function readChemicalCreateRows(rows: any[]): CraftRecipeRow[] {
+  const out: CraftRecipeRow[] = [];
+  const missing = (v: unknown) => v === undefined || v === null || String(v).trim() === '' || String(v).trim() === '****';
+  for(let i = 0; i < rows.length; i++){
+    const row = rows[i];
+    if(!row) break;
+    const skillLevel = row.skillLevel ?? row.skilllevel;
+    if(missing(row.label) || missing(row.group) || missing(skillLevel) || missing(row.base_skill)) break;
+    const recipe = parseChemicalCreateRow(row, i);
+    if(!recipe) break;
+    out.push(recipe);
+  }
+  return out;
+}
