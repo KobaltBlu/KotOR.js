@@ -10,6 +10,7 @@ import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { GpuFrameFence, isVSyncEnabledRaw, runUpdateTick } from "@engine/runtime/updateLoopSchedule";
 import { GameDebuggerBridge } from "@engine/debug/GameDebuggerBridge";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { AutoPauseManager } from "@engine/managers";
@@ -32,6 +33,8 @@ export class GameLoop {
   }
 
   static Start(): void {
+    // Ticks outpace presented frames: models pose once per frame drawn.
+    GpuOdysseyModel.deferPoses = true;
     if(GameState.Ready && !GameState.OnReadyCalled){
       GameState.OnReadyCalled = true;
       GameStateEvents.processEventListener('ready');
@@ -211,9 +214,16 @@ export class GameLoop {
 
   /** Draw the frame: settle the scene's world matrices, then the WebGPU view. */
   static present(): void {
-    // The scene's matrixWorldAutoUpdate is off: flush the dirty roots only.
-    flushWorldMatrices();
-    GpuAreaView.present();
+    GpuOdysseyModel.flushPoses();
+    // Models the view advances while drawing pose at once.
+    GpuOdysseyModel.deferPoses = false;
+    try{
+      // The scene's matrixWorldAutoUpdate is off: flush the dirty roots only.
+      flushWorldMatrices();
+      GpuAreaView.present();
+    }finally{
+      GpuOdysseyModel.deferPoses = true;
+    }
   }
 
   static UpdateGUI(_delta: number = 0): void {

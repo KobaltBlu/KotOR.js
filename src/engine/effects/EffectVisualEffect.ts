@@ -156,6 +156,8 @@ export class EffectVisualEffect extends GameEffect {
       this.model.animationManager.currentAnimation = undefined;
 
       if(this.object.model && this.model){
+        // Copy this tick's pose, not the last drawn frame's.
+        this.object.model.flushPose?.();
         const vfxMgr = this.model.animationManager;
         for(let node of this.object.model.nodes){
           let c_node = this.model.nodes.get(node[0]);

@@ -257,6 +257,7 @@ export class CreatureAnimationService {
     if(this.host.model.bonesInitialized){
       this.host.model.animateFrame = true;
       this.host.model.update(0.0000000000000000000001);
+      this.host.model.flushPose();
     }
   }
 
@@ -878,11 +879,20 @@ export class CreatureAnimationService {
     if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.hturn_g) return;
     this.host.headTrackingAngle = 0;
     this.host.headTrackingPitch = 0;
-    applyHeadTrackingToHturn(this.host.model.hturn_g, 0, 0);
-    if(this.host.model.animationManager){
-      this.host.model.animationManager.markNodeTransformDirty(this.host.model.hturn_g as any);
-      this.host.model.posedThisFrame = true;
-    }
+    this.applyHeadLook();
+  }
+
+  /**
+   * The look composes onto hturn after each pose (the model owns that, since
+   * it may pose later, once per drawn frame); applied now as well so this
+   * tick's readers see it.
+   */
+  private applyHeadLook(){
+    const model = this.host.model as GpuOdysseyModel;
+    model.setHeadLook(this.host.headTrackingAngle, this.host.headTrackingPitch);
+    applyHeadTrackingToHturn(model.hturn_g, this.host.headTrackingAngle, this.host.headTrackingPitch);
+    model.onNodesPosed();
+    model.posedThisFrame = true;
   }
 
   updateHeadTracking(delta: number){
@@ -951,16 +961,7 @@ export class CreatureAnimationService {
 
     // Do not force idle axes to 0 - that wipes female neck/hturn bind cancel
     // (+/-0.1745) after anim and makes Model B heads look down (p_bastilah).
-    applyHeadTrackingToHturn(
-      this.host.model.hturn_g,
-      this.host.headTrackingAngle,
-      this.host.headTrackingPitch,
-    );
-    const hturn = this.host.model.hturn_g as { updateMatrix?: () => void } | undefined;
-    if(hturn && this.host.model.animationManager){
-      this.host.model.animationManager.markNodeTransformDirty(hturn as any);
-      this.host.model.posedThisFrame = true;
-    }
+    this.applyHeadLook();
   }
 
   clearLocomotionAnimation(){

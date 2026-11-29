@@ -293,6 +293,54 @@ describe("GpuOdysseyModel", () => {
     expect(model.posedThisFrame).toBe(true);
   });
 
+  it("defers posing to the drawn frame while ticks outpace it", async () => {
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
+    const turnClip = () => {
+      const controller = {
+        type: OdysseyModelControllerType.Orientation,
+        frameCount: 1,
+        data: [{ time: 0, x: turn.x, y: turn.y, z: turn.z, w: turn.w, value: 1 }],
+        setFrame: jest.fn((manager: any, _anim: any, data: any) => {
+          manager.modelNode.quaternion.set(data.x, data.y, data.z, data.w);
+          manager.markNodeTransformDirty();
+        }),
+        animate: jest.fn(),
+      };
+      return {
+        type: "OdysseyModelAnimation", name: "turn", length: 1, transition: 0, events: [],
+        nodes: [{ name: "bone", nodeNumber: 1, controllers: new Map([[OdysseyModelControllerType.Orientation, controller]]) }],
+        _position: new Vector3(), _quaternion: new Quaternion(),
+      } as unknown as OdysseyModelAnimation;
+    };
+    const build = async () => {
+      const model = await GpuOdysseyModel.create(skinnedModel(), textures);
+      model.bonesInitialized = true;
+      model.animations.push(turnClip());
+      model.animationMap.set("turn", model.animations[0]);
+      model.playAnimation("turn", true);
+      return model;
+    };
+    const deferred = await build();
+    const owned = await build();
+    owned.animatedByOwner = true;
+    GpuOdysseyModel.deferPoses = true;
+    try {
+      deferred.update(0.005);
+      deferred.update(0.005);
+      owned.update(0.005);
+      // Clips advanced; the pose waits for the frame.
+      expect(deferred.animationManager.currentAnimation?.name).toBe("turn");
+      expect(deferred.nodes.get("bone")!.quaternion.angleTo(turn)).toBeGreaterThan(1);
+      // Its owner reads it straight after: posed at once.
+      expect(owned.nodes.get("bone")!.quaternion.angleTo(turn)).toBeLessThan(1e-6);
+      GpuOdysseyModel.flushPoses();
+      expect(deferred.nodes.get("bone")!.quaternion.angleTo(turn)).toBeLessThan(1e-6);
+      expect(deferred.posedThisFrame).toBe(true);
+    } finally {
+      GpuOdysseyModel.deferPoses = false;
+    }
+  });
+
   it("skins vertices with their GatherBones slot", async () => {
     const model = await GpuOdysseyModel.create(skinnedModel(), textures);
     const bone = model.nodes.get("bone")!;

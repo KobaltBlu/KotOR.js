@@ -306,6 +306,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private skinsDirty = true;
   /** Posed by an update since the last prepareFrame (matrices and skins are behind). */
   private posedSinceFrame = true;
+  /**
+   * Pose once per drawn frame rather than every update: the game ticks
+   * faster than it presents, so updates only advance clips (and fire their
+   * events) and flushPoses() poses the models that asked, before the frame.
+   * Models their owner animates (dialog cameras, minigame parts) still pose
+   * on every update: their owners read the pose straight after.
+   */
+  static deferPoses = false;
+  private static readonly owed = new Set<GpuOdysseyModel>();
+  private poseOwed = false;
+  /** Time the world loops have to catch up on at the owed pose. */
+  private owedLoopDelta = 0;
 
   // --- What game logic reads of an object's model ---------------------------
   /** Bounds the game caches here (computeWorldBounds fills it on request). */
@@ -426,7 +438,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     // Without animateFrame (hidden and not kept posing), clips advance but
     // nothing is posed until it shows.
     const posing = this.animateFrame;
-    const hturn = posing && this.headLook ? this.hturn : undefined;
+    const defer = posing && GpuOdysseyModel.deferPoses && !this.animatedByOwner;
+    if (defer) {
+      // Advance only; the pose waits for the frame.
+      this.animateFrame = false;
+      this.owedLoopDelta += delta;
+      if (!this.poseOwed) {
+        this.poseOwed = true;
+        GpuOdysseyModel.owed.add(this);
+      }
+    }
+    const posingNow = posing && !defer;
+    const hturn = posingNow && this.headLook ? this.hturn : undefined;
     // Animation must not blend from last frame's looked pose.
     if (hturn) stripHeadTrackingFromHturn(hturn);
     this.animationManager.update(delta);
@@ -434,17 +457,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const head = this.head;
     if (head) {
       head.posedThisFrame = false;
-      head.animateFrame = posing;
+      head.animateFrame = posingNow;
       head.animationManager.update(delta);
+      head.animateFrame = posing;
       if (head.posedThisFrame) this.skinsDirty = true;
     }
-    if (posing) {
-      if (this.lip && LipSyncPlayer.pose(this.lip, this.lipSyncHost())) this.skinsDirty = true;
-      if (hturn) {
-        applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch);
-        this.skinsDirty = true;
-      }
-    }
+    if (defer) this.animateFrame = true;
+    if (posingNow) this.poseLookAndLips(hturn);
     if (this.posedThisFrame) this.posedSinceFrame = true;
     for (const child of this.attachments) {
       child.wind ??= this.wind;
@@ -452,6 +471,42 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       child.update(delta);
     }
     this.oddFrame = !this.oddFrame;
+  }
+
+  /** Lip sync and head look composed onto the pose just sampled. */
+  private poseLookAndLips(hturn: GpuOdysseyNode | undefined): void {
+    if (this.lip && LipSyncPlayer.pose(this.lip, this.lipSyncHost())) this.skinsDirty = true;
+    if (hturn) {
+      applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch);
+      this.skinsDirty = true;
+    }
+  }
+
+  /** Pose now if an update deferred it (clips at their current time). */
+  flushPose(): void {
+    if (!this.poseOwed) return;
+    this.poseOwed = false;
+    GpuOdysseyModel.owed.delete(this);
+    const loopDelta = this.owedLoopDelta;
+    this.owedLoopDelta = 0;
+    if (!this.bonesInitialized) return;
+    const hturn = this.headLook ? this.hturn : undefined;
+    if (hturn) stripHeadTrackingFromHturn(hturn);
+    this.animationManager.pose(loopDelta);
+    const head = this.head;
+    if (head) {
+      head.posedThisFrame = false;
+      head.animationManager.pose(loopDelta);
+      if (head.posedThisFrame) this.skinsDirty = true;
+    }
+    this.poseLookAndLips(hturn);
+    if (this.posedThisFrame) this.posedSinceFrame = true;
+  }
+
+  /** Pose every model whose updates deferred it, before a frame is drawn. */
+  static flushPoses(): void {
+    for (const model of GpuOdysseyModel.owed) model.flushPose();
+    GpuOdysseyModel.owed.clear();
   }
 
   /**
@@ -834,6 +889,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
 
   /** Stop drawing and simulating: emitters stop and the model leaves its parent. */
   dispose(): void {
+    this.poseOwed = false;
+    GpuOdysseyModel.owed.delete(this);
     this.disposeEmitters();
     this.unmount();
     this.removeFromParent();

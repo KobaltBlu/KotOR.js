@@ -560,25 +560,39 @@ export class OdysseyModelAnimationManager {
       }
     }
 
+    if(this.model.bonesInitialized && this.model.animateFrame) this.pose(delta);
+
+    this.syncLegacyLastAnimation();
+    if(perf){
+      RenderPerfStats.animCpuMs += performance.now() - t0;
+    }
+  }
+
+  /**
+   * Pose the stack at its current time (blended oldest to newest), then
+   * sample the world loops and step them by `loopDelta`. update() calls it
+   * while animateFrame is set; a model posing once per drawn frame calls it
+   * then, with the time its loops are owed.
+   */
+  pose(loopDelta = 0){
+    if(!this.model?.bonesInitialized) return;
+    const perf = RenderPerfStats.enabled;
     this.beginMatrixBatch();
     try{
       // Pose: oldest -> newest, blend by weight (skip queued / zero contribution)
       // Paused (speed 0) still contributes frozen pose via run.weight.
-      if(this.model.bonesInitialized && this.model.animateFrame){
-        let activeRuns = 0;
-        for(let i = 0; i < this.runs.length; i++){
-          const run = this.runs[i];
-          if(!run.animation || isQueuedRun(run)) continue;
-          if(run.weight <= 1e-4) continue;
-          activeRuns++;
-          this.applyRunPose(run, run.weight);
-        }
-        if(perf) RenderPerfStats.animActiveRuns += activeRuns;
+      let activeRuns = 0;
+      for(let i = 0; i < this.runs.length; i++){
+        const run = this.runs[i];
+        if(!run.animation || isQueuedRun(run)) continue;
+        if(run.weight <= 1e-4) continue;
+        activeRuns++;
+        this.applyRunPose(run, run.weight);
       }
+      if(perf) RenderPerfStats.animActiveRuns += activeRuns;
 
       // World Model Animation Loops — BoundAnimation + typed cursors.
-      // Same animateFrame gate as applyRunPose — off-screen rooms/creatures skip.
-      if(this.model.bonesInitialized && this.model.animateFrame && this.model.animLoops.length){
+      if(this.model.animLoops.length){
         for(let i = 0, len = this.model.animLoops.length; i < len; i++){
           if(!this.animLoopStates[i]){
             this.animLoopStates[i] = {
@@ -593,16 +607,11 @@ export class OdysseyModelAnimationManager {
               frameCursors: new Map(),
             };
           }
-          this.updateAnimation(this.model.animLoops[i], this.animLoopStates[i], delta);
+          this.updateAnimation(this.model.animLoops[i], this.animLoopStates[i], loopDelta);
         }
       }
     }finally{
       this.endMatrixBatch();
-    }
-
-    this.syncLegacyLastAnimation();
-    if(perf){
-      RenderPerfStats.animCpuMs += performance.now() - t0;
     }
   }
 
