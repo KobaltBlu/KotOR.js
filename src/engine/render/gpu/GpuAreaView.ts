@@ -40,6 +40,8 @@ import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpe
 import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
+import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
+import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/GpuDebugSolids";
 import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { WalkmeshDebugView } from "@engine/debug/WalkmeshDebugView";
@@ -150,6 +152,8 @@ export class GpuAreaView {
   /** Rain / snow / lightning from the area's weather state. */
   private readonly weather: GpuWeather;
   private readonly debugLines: GpuDebugLines;
+  /** DebugDraw's filled trigger / encounter polygons and collision spheres. */
+  private readonly debugSolids: GpuMarkers;
   /** Room, door and placeable walkmeshes, while a walkmesh debug toggle is on. */
   private readonly debugWalkmeshes: GpuWalkmeshes;
   private readonly rooms = new Map<string, Group>();
@@ -260,6 +264,7 @@ export class GpuAreaView {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.screenTexture(name));
     this.debugLines = new GpuDebugLines(this.scene);
+    this.debugSolids = new GpuMarkers(this.scene, (geometry) => this.renderer.geometries.delete(geometry));
     this.debugWalkmeshes = new GpuWalkmeshes(this.scene);
     this.placeableLightmaps = new GpuPlaceableLightmaps(gpu.device);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
@@ -518,10 +523,14 @@ export class GpuAreaView {
   private syncDebugLines(): void {
     const debug = GameState.debug;
     this.debugLines.begin();
-    this.debugLines.addDebugDraw(DebugDraw.all(), (channel) =>
+    const shown = (channel: DebugDrawChannel): boolean =>
       channel === DebugDrawChannel.PATHS ? !!debug[EngineDebugType.PATH_FINDING]
         : channel === DebugDrawChannel.COLLISION ? !!debug[EngineDebugType.COLLISION_HELPERS]
-          : true);
+          : true;
+    const entries = Array.from(DebugDraw.all());
+    // Polygons and spheres are filled solids; lines and boxes stay lines.
+    this.debugLines.addDebugDraw(entries.filter((entry) => !isDebugSolid(entry)), shown);
+    this.debugSolids.sync(debugSolidMarkers(entries, shown));
     // Light and shadow-light gizmos, while their debug toggles are on.
     for (const set of GameState.lightManager?.gizmoLines() ?? []) this.debugLines.builder.lines(set);
     // Walkmeshes coloured by surface, with their edge normals.
