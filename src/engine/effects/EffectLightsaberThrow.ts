@@ -8,8 +8,9 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
-import { MDLLoader, TextureLoader } from "@engine/loaders";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { MDLLoader } from "@engine/loaders";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -128,12 +129,12 @@ export class EffectLightsaberThrow extends GameEffect {
     const resref = EffectLightsaberThrow.resolveWeaponModelResRef(weapon);
     if(!resref) return undefined;
 
-    const handModel = weapon.model instanceof OdysseyModel3D ? weapon.model : undefined;
+    const handModel = weapon.model instanceof GpuOdysseyModel ? weapon.model : undefined;
     const wasVisible = handModel ? handModel.visible !== false : true;
     if(handModel) handModel.visible = false;
 
     let disposed = false;
-    let projectile: OdysseyModel3D | undefined;
+    let projectile: GpuOdysseyModel | undefined;
     let raf = 0;
     const dispose = () => {
       if(disposed) return;
@@ -158,7 +159,7 @@ export class EffectLightsaberThrow extends GameEffect {
         dispose();
         return undefined;
       }
-      projectile = await OdysseyModel3D.FromMDL(mdl, {
+      projectile = await GameModels.create(mdl, {
         context: thrower.context || GameState,
         lighting: true,
       });
@@ -168,7 +169,6 @@ export class EffectLightsaberThrow extends GameEffect {
       }
 
       (thrower.context || GameState).group?.effects?.add(projectile);
-      TextureLoader.LoadQueue?.();
 
       const waypoints: { pos: Vector3; arriveMs: number }[] = [];
       let elapsedMs = 0;

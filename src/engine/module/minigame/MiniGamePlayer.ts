@@ -1761,6 +1761,7 @@ export class MiniGamePlayer extends GameObject {
       MDLLoader.loader.load(resref).then(
         (mdl: OdysseyModel) => {
           GameModels.create(mdl, {
+        animatedByOwner: true,
             context: this.context,
             // Camera HUD meshes are authored shadow 0 — do not force lit-via-castShadow.
             castShadow: false,
@@ -1850,6 +1851,7 @@ export class MiniGamePlayer extends GameObject {
         const resref = item.model.replace(/\0[\s\S]*$/g,'').toLowerCase();
         const mdl = await MDLLoader.loader.load(resref);
         const model = await GameModels.create(mdl, {
+        animatedByOwner: true,
           context: this.context,
           castShadow: true,
           receiveShadow: true

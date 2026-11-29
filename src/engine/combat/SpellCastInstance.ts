@@ -1,11 +1,12 @@
 import type { GameObject } from "@engine/module/GameObject";
 import type { Creature } from "@engine/module/Creature";
 import type { TalentSpell } from "@engine/talents";
-import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
+import { Group } from "@gpu/scene/Node";
 import { Vector3 } from "@math";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameState } from "@engine/runtime/GameState";
-import { MDLLoader, TextureLoader } from "@engine/loaders";
+import { MDLLoader } from "@engine/loaders";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { Utility } from "@core/utility/Utility";
 import { getCounterSpellRange } from "@engine/combat/spell-range";
@@ -55,7 +56,7 @@ export class SpellCastInstance {
   owner: GameObject;
   target: GameObject;
   targetLocation: Vector3 = new Vector3(0, 0, 0);
-  container: OdysseyObject3D = new OdysseyObject3D();
+  container: Group = new Group();
 
   conjtime: string;
   casttime: string;
@@ -70,12 +71,12 @@ export class SpellCastInstance {
   /** Flight path end points (v0 = hook/launch, v2 = target). */
   projectileCurve: { v0: Vector3; v1: Vector3; v2: Vector3 };
 
-  projectile: OdysseyModel3D;
+  projectile: GpuOdysseyModel;
   castTimeProgress: number = 0;
   projectileDistance: Vector3;
-  casthandmodel: OdysseyModel3D;
-  castheadmodel: OdysseyModel3D;
-  castgrndmodel: OdysseyModel3D;
+  casthandmodel: GpuOdysseyModel;
+  castheadmodel: GpuOdysseyModel;
+  castgrndmodel: GpuOdysseyModel;
   impactscript: string;
   casthandvisual: string;
   castheadvisual: string;
@@ -513,7 +514,7 @@ export class SpellCastInstance {
           });
           continue;
         }
-        const model = await OdysseyModel3D.FromMDL(mdl, {
+        const model = await GameModels.create(mdl, {
           context: this.owner.context,
           lighting: true,
         });
@@ -534,8 +535,9 @@ export class SpellCastInstance {
           continue;
         }
         this.projectile = model;
+        // This cast flies and animates it.
+        model.animatedByOwner = true;
         group.add(model);
-        TextureLoader.LoadQueue?.();
         this.attachProjectileToHook(model);
         playSpellProjectileTravelAnimation(model);
         this.playProjectileLaunchSound();
@@ -564,7 +566,7 @@ export class SpellCastInstance {
     }
   }
 
-  private attachProjectileToHook(model: OdysseyModel3D){
+  private attachProjectileToHook(model: GpuOdysseyModel){
     const hook = this.owner.model ? this.resolveProjectileHook() : undefined;
     if(hook){
       this.projectileHook = hook;
@@ -631,28 +633,28 @@ export class SpellCastInstance {
 
     const specs: {
       resRef: string;
-      hook: any;
-      assign: (m: OdysseyModel3D) => void;
+      hook: string;
+      assign: (m: GpuOdysseyModel) => void;
     }[] = [];
 
     if(!SpellCastInstance.isEmptyVisualResRef(this.castheadvisual)){
       specs.push({
         resRef: String(this.castheadvisual).trim().toLowerCase(),
-        hook: model.headconjure || model.findNode('head') || model.headhook || undefined,
+        hook: ['headconjure', 'head', 'headhook'].find((name) => model.hasNode(name)) ?? '',
         assign: (m) => { this.castheadmodel = m; },
       });
     }
     if(!SpellCastInstance.isEmptyVisualResRef(this.casthandvisual)){
       specs.push({
         resRef: String(this.casthandvisual).trim().toLowerCase(),
-        hook: model.handconjure || model.rhand || model.lhand || undefined,
+        hook: ['handconjure', 'rhand', 'lhand'].find((name) => model.hasNode(name)) ?? '',
         assign: (m) => { this.casthandmodel = m; },
       });
     }
     if(!SpellCastInstance.isEmptyVisualResRef(this.castgrndvisual)){
       specs.push({
         resRef: String(this.castgrndvisual).trim().toLowerCase(),
-        hook: model.getRootOdysseyNode() || model || undefined,
+        hook: model.getRootOdysseyNode()?.name ?? '',
         assign: (m) => { this.castgrndmodel = m; },
       });
     }
@@ -662,22 +664,15 @@ export class SpellCastInstance {
       try{
         const mdl = await MDLLoader.loader.load(spec.resRef);
         if(!mdl || this.completed || this.interrupted) continue;
-        const visual = await OdysseyModel3D.FromMDL(mdl, {
+        const visual = await GameModels.create(mdl, {
           context: this.owner.context,
         });
         if(!visual || this.completed || this.interrupted){
           visual?.dispose?.();
           continue;
         }
-        if(spec.hook?.add){
-          spec.hook.add(visual);
-        }else if(model.add){
-          model.add(visual);
-        }else{
-          visual.dispose();
-          continue;
-        }
-        TextureLoader.LoadQueue?.();
+        // Rides on the caster's node; this cast animates it.
+        model.mount(spec.hook, visual);
         // PlayAnimation("cast01", loop=1)
         visual.playAnimation('cast01', true);
         spec.assign(visual);

@@ -54,6 +54,7 @@ export class MiniGameTrack extends GameObject {
   async createFollowerModel(): Promise<GpuOdysseyModel> {
     const mdl = await MDLLoader.loader.load(this.track);
     const model = await GameModels.create(mdl, {
+        animatedByOwner: true,
       context: this.context,
       castShadow: false,
       receiveShadow: false

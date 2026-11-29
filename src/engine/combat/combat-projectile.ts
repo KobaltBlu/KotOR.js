@@ -1,12 +1,13 @@
 import { Vector3 } from "@math";
 import type { IModelHandle } from "@engine/interface/odyssey/IModelHandle";
 import { GameState } from "@engine/runtime/GameState";
-import { MDLLoader, TextureLoader } from "@engine/loaders";
+import { MDLLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 
@@ -146,7 +147,7 @@ function playShotSound(resRef: string, position: Vector3, creature: Creature){
 }
 
 /** projectile SetAnimation case 1 → travel01. */
-export function playSpellProjectileTravelAnimation(model: OdysseyModel3D){
+export function playSpellProjectileTravelAnimation(model: GpuOdysseyModel){
   if(model.playAnimation('travel01', true)){
     // Apply t=0 controllers immediately (travel01 length is often 0) so birthRate is live
     // before the first emitter tick.
@@ -161,7 +162,7 @@ export function playSpellProjectileTravelAnimation(model: OdysseyModel3D){
 }
 
 /** projectile SetAnimation case 2 → impact01 (non-looping). */
-function playImpactAnimation(model: OdysseyModel3D){
+function playImpactAnimation(model: GpuOdysseyModel){
   if(model.playAnimation('impact01', false)){
     model.animationManager?.update?.(0);
     return;
@@ -173,7 +174,7 @@ function playImpactAnimation(model: OdysseyModel3D){
 }
 
 /** CreateMuzzleFlash plays "impact". */
-function playMuzzleFlashAnimation(model: OdysseyModel3D){
+function playMuzzleFlashAnimation(model: GpuOdysseyModel){
   if(model.playAnimation('impact', true)){
     model.animationManager?.update?.(0);
     return;
@@ -182,7 +183,7 @@ function playMuzzleFlashAnimation(model: OdysseyModel3D){
 }
 
 /** @deprecated Use {@link playSpellProjectileTravelAnimation}. */
-function playTravelAnimation(model: OdysseyModel3D){
+function playTravelAnimation(model: GpuOdysseyModel){
   playSpellProjectileTravelAnimation(model);
 }
 
@@ -191,7 +192,7 @@ function playTravelAnimation(model: OdysseyModel3D){
  */
 export class CombatProjectile {
   owner: Creature;
-  model: OdysseyModel3D | undefined;
+  model: GpuOdysseyModel | undefined;
   origin: Vector3 = new Vector3();
   target: Vector3 = new Vector3();
   durationMs: number = 1;
@@ -225,9 +226,11 @@ export class CombatProjectile {
     }
   }
 
-  attachModel(model: OdysseyModel3D){
+  attachModel(model: GpuOdysseyModel){
     this.modelPending = false;
     this.model = model;
+    // This bolt flies and animates it.
+    model.animatedByOwner = true;
     const t = this.flightT();
     this.syncModelTransform(t);
     // Matrix must be current before any emitter tick (Inherit/trail world samples).
@@ -376,14 +379,14 @@ export function spawnCombatProjectile(
         projectile.modelPending = false;
         return;
       }
-      OdysseyModel3D.FromMDL(mdl, { context: owner.context || GameState }).then(async (model: OdysseyModel3D) => {
+      GameModels.create(mdl, { context: owner.context || GameState }).then(async (model: GpuOdysseyModel) => {
         if(projectile.disposed){
           projectile.modelPending = false;
           try{ model.dispose(); }catch(_e){ /* ignore */ }
           return;
         }
-        // Emitters enqueue Fx_laser_* during FromMDL — wait so additive samples aren't black/empty.
-        try{ await TextureLoader.LoadQueue(); }catch(_e){ /* ignore */ }
+        // Wait for its textures so the first additive samples aren't black / empty.
+        try{ await model.ready; }catch(_e){ /* ignore */ }
         if(projectile.disposed){
           projectile.modelPending = false;
           try{ model.dispose(); }catch(_e){ /* ignore */ }
@@ -403,8 +406,8 @@ export function spawnCombatProjectile(
   if(muzzle){
     const flashOrigin = _tmpOrigin.clone();
     MDLLoader.loader.load(muzzle).then((mdl: OdysseyModel) => {
-      OdysseyModel3D.FromMDL(mdl, { context: owner.context || GameState }).then(async (flash: OdysseyModel3D) => {
-        try{ await TextureLoader.LoadQueue(); }catch(_e){ /* ignore */ }
+      GameModels.create(mdl, { context: owner.context || GameState }).then(async (flash: GpuOdysseyModel) => {
+        try{ await flash.ready; }catch(_e){ /* ignore */ }
         flash.position.copy(flashOrigin);
         GameState.group.effects.add(flash);
         playMuzzleFlashAnimation(flash);

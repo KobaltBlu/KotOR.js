@@ -4,7 +4,28 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
-import { followClip, type EffectModelSource } from "@engine/render/gpu/GpuEffectVisuals";
+
+interface Vec3Like { x: number; y: number; z: number }
+interface QuatLike extends Vec3Like { w: number }
+
+/** A legacy scene model as a mirror reads it: its MDL, where it hangs and the clip it plays. */
+export interface EffectModelSource {
+  sourceModel?: OdysseyModel;
+  parent?: { name?: string } | null;
+  position?: Vec3Like;
+  quaternion?: QuatLike;
+  scale?: Vec3Like;
+  visible?: boolean;
+  animationManager?: { currentAnimation?: { name?: string }; currentAnimationState?: { loop?: boolean } };
+}
+
+/** Play the clip the source model is playing. */
+export function followClip(source: Pick<EffectModelSource, 'animationManager'>, model: GpuOdysseyModel): void {
+  const clip = source.animationManager?.currentAnimation?.name?.toLowerCase();
+  if (clip && clip !== model.getAnimationName()?.toLowerCase()) {
+    model.playAnimation(clip, !!source.animationManager?.currentAnimationState?.loop);
+  }
+}
 
 /** A node of the game's minigame scene tree: a model (has sourceModel) or a plain holder. */
 export interface MiniGameSceneNode extends Omit<EffectModelSource, 'parent'> {
@@ -230,7 +251,7 @@ export class GpuMiniGameVisuals {
 }
 
 /** Draw every mesh of the model in the overlay pass (or back in the scene). */
-function setOverlay(model: GpuOdysseyModel, overlay: boolean): void {
+export function setOverlay(model: GpuOdysseyModel, overlay: boolean): void {
   model.traverse((node) => {
     const mesh = node as Mesh;
     if (mesh.isMesh) {

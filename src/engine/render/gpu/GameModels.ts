@@ -7,6 +7,8 @@ import type { GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 export type GameModelOptions = GpuOdysseyModelOptions & {
   /** Game context the model belongs to (the module, a menu's 3D view). */
   context?: unknown;
+  /** Its owner advances it (see GpuOdysseyModel.animatedByOwner). */
+  animatedByOwner?: boolean;
 };
 
 /**
@@ -42,12 +44,13 @@ export class GameModels {
   }
 
   static async create(mdl: OdysseyModel, options: GameModelOptions = {}): Promise<GpuOdysseyModel> {
-    const { context, ...build } = options;
+    const { context, animatedByOwner, ...build } = options;
     const model = await GpuOdysseyModel.create(mdl, GameModels.textures ?? headlessTextures, {
       particles: GameModels.particles ?? undefined,
       ...build,
     });
     model.context = context;
+    model.animatedByOwner = !!animatedByOwner;
     model.options = { ...options };
     return model;
   }

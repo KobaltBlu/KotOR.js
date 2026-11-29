@@ -163,6 +163,7 @@ export class MiniGameObstacle extends GameObject {
       // Same lit path as placeables / MG player & enemies — nearest light selection via
       // collectLightingModels. Authored flagShadow still selects casters.
       const model = await GameModels.create(mdl, {
+        animatedByOwner: true,
         context: this.context,
         castShadow: true,
         receiveShadow: true,

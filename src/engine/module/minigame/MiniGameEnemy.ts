@@ -417,6 +417,7 @@ export class MiniGameEnemy extends GameObject {
       const resref = item.model.replace(/\0[\s\S]*$/g,'').toLowerCase();
       const mdl = await MDLLoader.loader.load(resref);
       const model = await GameModels.create(mdl, {
+        animatedByOwner: true,
         context: this.context,
         castShadow: true,
         receiveShadow: true

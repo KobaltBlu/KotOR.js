@@ -1,4 +1,4 @@
-import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
+import { Group } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
 import * as path from "path";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
@@ -530,7 +530,7 @@ export class Module {
     effect.loadModel();
     const object: any = {
       context: GameState,
-      model: new OdysseyObject3D(),
+      model: new Group(),
       position: lLocation.position,
       effects: [] as GameEffect[],
       dispose: function(){

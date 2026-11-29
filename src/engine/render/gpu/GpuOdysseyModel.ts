@@ -282,6 +282,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private headLook: { yaw: number; pitch: number } | null = null;
   /** Models hung on this model's hooks (weapons, helmets); updated with it. */
   readonly attachments: GpuOdysseyModel[] = [];
+  /**
+   * Models riding on this one's nodes (effect impacts, cast visuals) that
+   * their owner animates: drawn and prepared with this model, not updated by it.
+   */
+  readonly riders: GpuOdysseyModel[] = [];
+  /** The model this one rides on or is attached to, if any. */
+  mountedOn: GpuOdysseyModel | null = null;
+  /**
+   * Its owner advances it (a flying bolt, a minigame part). A free-standing
+   * model without one (a muzzle flash, a ground impact) is animated by the view.
+   */
+  animatedByOwner = false;
   /** PowerItem state (lightsabers): the wanted state and a powerup waiting to settle into 'powered'. */
   private powered = false;
   private pendingPowered = false;
@@ -469,6 +481,32 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       }
     }
     for (const child of this.attachments) child.prepareFrame(delta);
+    for (const rider of this.riders) rider.prepareFrame(delta);
+  }
+
+  /**
+   * Hang a model its owner animates on one of this model's nodes (the MDL
+   * hook name, else the node name; the model root for '' or a missing node).
+   * It draws and prepares with this model and leaves when disposed.
+   */
+  mount(node: string, child: GpuOdysseyModel): GpuOdysseyNode | GpuOdysseyModel {
+    child.unmount();
+    const parent = (node ? this.findNode(node) : undefined) ?? this;
+    parent.add(child);
+    this.riders.push(child);
+    child.mountedOn = this;
+    return parent;
+  }
+
+  /** Leave the model this one rides on or is attached to. */
+  unmount(): void {
+    const host = this.mountedOn;
+    if (!host) return;
+    this.mountedOn = null;
+    const rider = host.riders.indexOf(this);
+    if (rider >= 0) host.riders.splice(rider, 1);
+    const attached = host.attachments.indexOf(this);
+    if (attached >= 0) host.attachments.splice(attached, 1);
   }
 
   /**
@@ -530,16 +568,19 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * head's gogglehook rather than a body node of the same name).
    */
   attachToHook(hook: string, child: GpuOdysseyModel, owner: GpuOdysseyModel = this): boolean {
-    const node = owner.nodes.get(hook.toLowerCase());
+    const node = owner.findNode(hook);
     if (!node) return false;
+    if (child.mountedOn && child.mountedOn !== this) child.unmount();
     node.add(child);
     if (!this.attachments.includes(child)) this.attachments.push(child);
+    child.mountedOn = this;
     return true;
   }
 
   detachFromHook(child: GpuOdysseyModel): void {
     const index = this.attachments.indexOf(child);
     if (index >= 0) this.attachments.splice(index, 1);
+    if (child.mountedOn === this) child.mountedOn = null;
     child.removeFromParent();
   }
 
@@ -639,6 +680,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     for (const { emitter } of this.emitters) emitter.dispose();
     this.emitters.length = 0;
     for (const child of this.attachments) child.disposeEmitters();
+    for (const rider of this.riders) rider.disposeEmitters();
     this.head?.disposeEmitters();
   }
 
@@ -678,6 +720,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   setLights(indices: number[] | null): void {
     for (const mesh of this.meshes) mesh.lights = indices;
     for (const child of this.attachments) child.setLights(indices);
+    for (const rider of this.riders) rider.setLights(indices);
   }
 
   onNodesPosed(): void {
@@ -792,6 +835,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Stop drawing and simulating: emitters stop and the model leaves its parent. */
   dispose(): void {
     this.disposeEmitters();
+    this.unmount();
     this.removeFromParent();
   }
 

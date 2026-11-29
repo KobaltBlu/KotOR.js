@@ -672,6 +672,7 @@ export class MiniGameGunBank extends GameObject {
     try{
       const mdl = await MDLLoader.loader.load(resref);
       const model = await GameModels.create(mdl, {
+        animatedByOwner: true,
         context: this.context,
         castShadow: true,
         receiveShadow: true
@@ -726,6 +727,7 @@ export class MiniGameGunBank extends GameObject {
       }
       MDLLoader.loader.load(resref).then( (mdl: OdysseyModel) => {
         GameModels.create(mdl, {
+        animatedByOwner: true,
           context: this.context,
           castShadow: true,
           receiveShadow: true

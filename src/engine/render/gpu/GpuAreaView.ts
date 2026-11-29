@@ -32,12 +32,11 @@ import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
 import type { GuiSceneNode, GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
-import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
+import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { createNoiseDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
 import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
-import { GpuEffectVisuals, type EffectGroupLike, type SpellCastLike } from "@engine/render/gpu/GpuEffectVisuals";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
@@ -133,10 +132,16 @@ export class GpuAreaView {
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
   private readonly speedBlur: GpuSpeedBlur;
   private readonly overbrighten: GpuOverbrighten;
-  /** Swoop / turret models (tracks, racers, guns, obstacles, camera HUD). */
-  private readonly miniGame: GpuMiniGameVisuals;
-  /** Regular objects' game models, which the minigame walk skips. */
-  private readonly objectModels = new Set<unknown>();
+  /**
+   * Free-standing models drawn with the objects: effects in the world
+   * (projectiles, muzzle flashes, location impacts) and, while a swoop /
+   * turret game runs, its tracks, racers, guns, obstacles and camera HUD.
+   */
+  private readonly looseModels: GpuOdysseyModel[] = [];
+  /** Loose models drawn in the overlay pass (the minigame camera HUD). */
+  private readonly overlaid = new WeakSet<GpuOdysseyModel>();
+  /** The objects' containers (the minigame walk skips them). */
+  private readonly objectContainers = new Set<unknown>();
   /** Swoop / turret 4:3 bars (last before the GUI). */
   private readonly aspectMask: GpuAspectMask;
   /** The game GUI, drawn last over the frame. */
@@ -156,8 +161,6 @@ export class GpuAreaView {
   private readonly screenTextures = new Map<string, Texture | null>();
   /** The install's distortiontex (the dream and fury warps skip without it, unlike force distortion's noise stand-in). */
   private distortionMap: Texture | null = null;
-  /** Game effect models (impact VFX, beams) on their hosts. */
-  private readonly effects: GpuEffectVisuals;
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
   /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
   private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
@@ -213,8 +216,6 @@ export class GpuAreaView {
     this.debugWalkmeshes = new GpuWalkmeshes(this.scene);
     this.placeableLightmaps = new GpuPlaceableLightmaps(gpu.device);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
-    this.effects = new GpuEffectVisuals(this.textures, this.particles, this.scene);
-    this.miniGame = new GpuMiniGameVisuals(this.textures, this.particles, this.scene);
     this.renderer.visibleBundleGroups = new Set();
     void this.loadDistortionTexture();
   }
@@ -240,15 +241,10 @@ export class GpuAreaView {
     this.guiTargets.render(this.gui, this.frameDelta);
   }
 
-  /** Minigame models while a swoop / turret game runs, and its 4:3 mask. */
+  /** The swoop / turret 4:3 mask while a minigame runs. */
   private syncMiniGame(area: Area): void {
     const game = area.miniGame;
     this.aspectMask.enabled = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type });
-    const models = this.objectModels;
-    models.clear();
-    if (game) for (const object of this.objects.keys()) if (object.model) models.add(object.model);
-    const root = game ? GameState.group?.creatures as unknown as MiniGameSceneNode : undefined;
-    this.miniGame.sync(root, game?.player?.camera, models, this.worldDelta);
   }
 
   /** Speed blur follows SWMG_SetSpeedBlurEffect / Force Speed, its ratio the runner's speed. */
@@ -388,8 +384,6 @@ export class GpuAreaView {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
-    this.effects.clear();
-    this.miniGame.clear();
     this.particles.collision.dispose();
     this.particles.pointWind.dispose();
     this.renderer.dispose();
@@ -450,7 +444,6 @@ export class GpuAreaView {
     this.syncVideoEffects();
     this.syncParticleEnvironment();
     this.updateObjects();
-    this.effects.sync(this.objects, GameState.group?.effects as unknown as EffectGroupLike | undefined, this.worldDelta, area.spellInstances as unknown as SpellCastLike[]);
     this.syncMiniGame(area);
     this.updateRoomAnimators(area);
     this.weather.update(area.weather?.visual, this.worldDelta);
@@ -532,11 +525,9 @@ export class GpuAreaView {
 
   private switchArea(area: Area | null): void {
     for (const group of this.rooms.values()) this.scene.remove(group);
-    this.effects.clear();
-    this.miniGame.clear();
     this.weather.clear();
-    // Game objects own their models' emitters (disposed with the objects);
-    // the view's own emitters went with the effects, minigame, weather and room animators.
+    // Game objects, effects and minigames own their models' emitters (disposed
+    // with them); the view's own emitters go with the weather and room animators.
     this.particles.collision.clear();
     this.collisionWalkmeshes = 0;
     for (const model of this.roomAnimators.values()) {
@@ -556,6 +547,7 @@ export class GpuAreaView {
     this.textures.setDirt(area && GameState.GameKey === GameEngineType.TSL ? area.dirt : null);
     this.objects.clear();
     this.objectRoots.length = 0;
+    this.looseModels.length = 0;
     this.area = area;
   }
 
@@ -721,6 +713,56 @@ export class GpuAreaView {
         model.setForceShield((object as GameObject & { forceShieldTexture?: string }).forceShieldTexture ?? '');
       }
     }
+    this.syncLooseModels(area);
+  }
+
+  /**
+   * World effect models (and placeholders holding them) in the game's effects
+   * group, and the minigame's tree under the creature group (objects aside),
+   * drawn as extra roots; their models are collected for the frame.
+   */
+  private syncLooseModels(area: Area): void {
+    const roots = this.objectRoots;
+    const loose = this.looseModels;
+    loose.length = 0;
+    for (const child of GameState.group?.effects?.children ?? []) {
+      if (child instanceof GpuOdysseyModel || child.children.some((inner) => inner instanceof GpuOdysseyModel)) {
+        roots.push(child);
+        this.collectLoose(child, false);
+      }
+    }
+    const game = area.miniGame;
+    if (!game) return;
+    const containers = this.objectContainers;
+    containers.clear();
+    for (const object of this.objects.keys()) containers.add(object.container ?? object.model);
+    this.hud = (game.player as { camera?: unknown } | undefined)?.camera ?? null;
+    for (const child of GameState.group?.creatures?.children ?? []) {
+      if (containers.has(child)) continue;
+      roots.push(child);
+      this.collectLoose(child, false);
+    }
+  }
+
+  private hud: unknown = null;
+
+  /** Models under `node` that nothing else prepares (not riding on, or attached to, another model). */
+  private collectLoose(node: Node, overlay: boolean): void {
+    const isHud = overlay || node === this.hud;
+    if (node instanceof GpuOdysseyModel && !node.mountedOn) {
+      if (isHud !== this.overlaid.has(node)) {
+        setOverlay(node, isHud);
+        if (isHud) this.overlaid.add(node);
+        else this.overlaid.delete(node);
+      }
+      if (!this.adopted.has(node)) {
+        this.adopted.add(node);
+        node.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
+        void node.ready.then(() => this.readyModels.add(node));
+      }
+      this.looseModels.push(node);
+    }
+    for (const child of node.children) this.collectLoose(child, isHud);
   }
 
   /**
@@ -742,9 +784,8 @@ export class GpuAreaView {
       stageLights(buffer, model.lights, staged);
       for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
     }
-    // Minigame models (swoop bike, track obstacles, enemies) light from their own pose.
-    const miniGame = [...this.miniGame.litModels()];
-    for (const model of miniGame) {
+    // Free-standing models (effects, minigame parts) light from their own pose; the HUD stays unlit.
+    for (const model of this.looseModels) {
       if (!model.visible) continue;
       stageLights(buffer, model.lights, staged);
       for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
@@ -754,8 +795,9 @@ export class GpuAreaView {
       model.setLights(indices.length ? indices : null);
     }
     const at = this.lightProbe;
-    for (const model of miniGame) {
-      at.setFromMatrixPosition(model.matrix);
+    for (const model of this.looseModels) {
+      if (this.overlaid.has(model)) continue;
+      at.setFromMatrixPosition(model.matrixWorld);
       const indices = selectObjectLights(staged, at, []);
       model.setLights(indices.length ? indices : null);
     }
@@ -859,6 +901,11 @@ export class GpuAreaView {
     for (const [object, model] of this.objects) {
       if (!model.visible) continue;
       model.prepareFrame(this.objectDelta(object));
+    }
+    // Free-standing models: their owners animate most (bolts, minigame parts); the rest animate here.
+    for (const model of this.looseModels) {
+      if (!model.animatedByOwner) model.update(this.worldDelta);
+      if (model.visible) model.prepareFrame(this.worldDelta);
     }
   }
 

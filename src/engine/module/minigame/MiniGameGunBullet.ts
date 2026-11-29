@@ -290,6 +290,7 @@ export class MiniGameGunBullet extends GameObject {
     }
     return MDLLoader.loader.load(resref).then(
       (mdl: OdysseyModel) => GameModels.create(mdl, {
+        animatedByOwner: true,
         context: this.context,
         castShadow: false,
         receiveShadow: false,

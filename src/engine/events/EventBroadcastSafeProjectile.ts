@@ -7,7 +7,8 @@ import { GameState } from "@engine/runtime/GameState";
 import { TalentSpell } from "@engine/talents";
 import { Vector3 } from "@math";
 import { MDLLoader } from "@engine/loaders";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { playSpellProjectileTravelAnimation } from "@engine/combat/combat-projectile";
 import { resolveSpellProjectileModelResRef } from "@engine/combat/spell-projectile-model";
 import { sampleSpellProjectilePosition } from "@engine/combat/spell-projectile-motion";
@@ -98,7 +99,7 @@ export class EventBroadcastSafeProjectile extends GameEvent {
     flightMs: number;
     projectilePath?: number;
     alreadySpawned?: boolean;
-  }): Promise<OdysseyModel3D | undefined> {
+  }): Promise<GpuOdysseyModel | undefined> {
     if(opts.alreadySpawned) return undefined;
     const projmodel = resolveSpellProjectileModelResRef(opts.spell, opts.item);
     if(!projmodel) return undefined;
@@ -106,7 +107,7 @@ export class EventBroadcastSafeProjectile extends GameEvent {
     try{
       const mdl = await MDLLoader.loader.load(projmodel.toLowerCase());
       if(!mdl) return undefined;
-      const model = await OdysseyModel3D.FromMDL(mdl, {
+      const model = await GameModels.create(mdl, {
         context: opts.caster.context || GameState,
       });
       if(!model) return undefined;
