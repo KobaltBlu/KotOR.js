@@ -144,7 +144,7 @@ export class GUIFeatItem extends GUIProtoItem {
         commitGuiTransform(iconSprite);
         iconSprite.renderOrder = this.getRenderOrder(5);
 
-        showProtoIconAtTextureSize(this as any, feat.icon, icon, () => this.refreshSlotVisuals());
+        showProtoIconAtTextureSize(this as any, feat.icon ?? feat.iconresref, icon, () => this.refreshSlotVisuals());
 
         _buttonIconWidget.add(iconSprite);
 

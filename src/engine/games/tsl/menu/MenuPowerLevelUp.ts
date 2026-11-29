@@ -34,11 +34,7 @@ export class MenuPowerLevelUp extends K1_MenuPowerLevelUp {
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
-    await super.menuControlInitializer(true);
-    if(skipInit) return;
-    return new Promise<void>((resolve, reject) => {
-      resolve();
-    });
+    await super.menuControlInitializer(skipInit);
   }
   
 }
