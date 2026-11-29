@@ -92,11 +92,12 @@ describe("CollisionContext cached object bounds", () => {
     expect(setFromObjectSpy).toHaveBeenCalledTimes(2);
   });
 
-  test("matrix-only refresh updates root once without recomputing local bounds", () => {
+  test("matrix-only refresh updates the root alone without recomputing local bounds", () => {
     const object = makeCollisionObject();
     const manager = object.collisionContext as CollisionContext;
     const setFromObjectSpy = jest.spyOn(Box3.prototype, "setFromObject");
-    const rootSpy = jest.spyOn(object.container, "updateMatrixWorld");
+    const rootSpy = jest.spyOn(object.container, "updateWorldMatrix");
+    const subtreeSpy = jest.spyOn(object.container, "updateMatrixWorld");
 
     manager.refreshObjectBounds(false);
     expect(setFromObjectSpy).toHaveBeenCalledTimes(1);
@@ -107,7 +108,10 @@ describe("CollisionContext cached object bounds", () => {
     object.collisionMatrixDirty = true;
     manager.refreshObjectBounds(false);
 
+    // The root's world matrix only: its subtree recomposes when read.
     expect(rootSpy).toHaveBeenCalledTimes(1);
+    expect(rootSpy.mock.calls[0][1]).toBe(false);
+    expect(subtreeSpy).not.toHaveBeenCalled();
     expect(setFromObjectSpy).not.toHaveBeenCalled();
     expect(object.box.min.x).toBeCloseTo(3);
     expect(object.box.max.x).toBeCloseTo(5);

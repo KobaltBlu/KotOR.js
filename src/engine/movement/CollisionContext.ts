@@ -64,8 +64,11 @@ export class CollisionContext {
     if(!source || !transformRoot || !this.object.box) return;
 
     if(forceLocal || this.object.collisionMatrixDirty || transformRoot.matrixWorldNeedsUpdate){
+      // Only the root's world matrix is needed here: descendants recompose
+      // lazily when read (their parent version moved), so a moving creature
+      // does not recompose its whole skeleton for its bounds.
       transformRoot.updateMatrix();
-      transformRoot.updateMatrixWorld(forceLocal);
+      transformRoot.updateWorldMatrix(true, false, forceLocal);
       this.object.collisionMatrixDirty = false;
     }
 
@@ -77,19 +80,9 @@ export class CollisionContext {
       forceLocal ||
       this.object.collisionBoundsDirty
     ){
-      // transformRoot.updateMatrixWorld already walked descendants; only refresh
-      // source when it is an independent graph (not the root or under it).
-      if(source !== transformRoot && source.parent !== transformRoot){
-        let underRoot = false;
-        let p = source.parent;
-        while(p){
-          if(p === transformRoot){ underRoot = true; break; }
-          p = p.parent;
-        }
-        if(!underRoot){
-          source.updateMatrixWorld(forceLocal);
-        }
-      }
+      // The mesh bounds read every descendant's world matrix: bring the
+      // source's subtree current (only when the local bounds are rebuilt).
+      source.updateWorldMatrix(true, true, forceLocal);
       // Mesh-derived local AABB only — MDL header model box is often
       // the Aurora default (±5 / 10m) and inflates mouse-pick / collision boxes.
       this.cachedLocalBounds.setFromObject(source);

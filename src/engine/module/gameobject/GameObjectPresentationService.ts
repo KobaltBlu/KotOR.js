@@ -40,6 +40,8 @@ export class GameObjectPresentationService {
   }
 
   attachToRoom(room: AreaRoom){
+    // Walking re-attaches every tick; staying in the same room changes nothing.
+    if(room && room === this.host.room) return;
     this.host.detachFromRoom(this.host.room);
     this.host.room = room;
     this.host.room.attachChildObject(this.host);
