@@ -34,9 +34,10 @@ jest.mock('@engine/module/GameObject', () => ({
 }));
 jest.mock('@core/resource/GFFObject', () => ({ GFFObject: class {} }));
 jest.mock('@engine/render/three/odyssey', () => ({
-  OdysseyModel3D: class {},
   OdysseyObject3D: class {},
 }));
+jest.mock('@engine/render/gpu/GpuOdysseyModel', () => ({ GpuOdysseyModel: class {} }));
+jest.mock('@engine/render/gpu/GameModels', () => ({ GameModels: { create: jest.fn(), empty: jest.fn() } }));
 jest.mock('@core/utility/Utility', () => ({ Utility: {} }));
 jest.mock('@engine/odyssey', () => ({
   OdysseyModel: class {},
@@ -388,9 +389,9 @@ describe('Bullet dispatch — M4', () => {
 describe('Gun bank OnFire from synthetic startfire', () => {
   it('starting the "fire" anim runs owner OnFire even when the MDL has no startfire key (K1 mgg_null)', async () => {
     const actual = jest.requireActual('@engine/module/minigame/MiniGameGunBank') as any;
-    const { OdysseyModel3D } = jest.requireMock('@engine/render/three/odyssey') as any;
+    const { GpuOdysseyModel } = jest.requireMock('@engine/render/gpu/GpuOdysseyModel') as any;
     const bank = Object.create(actual.MiniGameGunBank.prototype);
-    const gun = Object.create(OdysseyModel3D.prototype);
+    const gun = Object.create(GpuOdysseyModel.prototype);
     gun.odysseyAnimationMap = new Map([['fire', { events: [{ name: 'fire0' }] }]]);
     gun.playAnimation = jest.fn();
     const onFire = jest.fn();

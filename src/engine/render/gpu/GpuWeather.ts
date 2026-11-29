@@ -50,6 +50,7 @@ export class GpuWeather {
         model.quaternion.setFromAxisAngle(_axisZ, pose.yaw);
         if (state.animation && model.getAnimationName()?.toLowerCase() !== state.animation) model.playAnimation(state.animation, true);
         model.update(delta);
+        model.prepareFrame(delta);
       }
     }
     this.updateLightning(state, delta);
@@ -124,7 +125,10 @@ export class GpuWeather {
       if (lightning.flash) model.playAnimation(lightning.flash, false);
     }
     model.visible = lightning.visible;
-    if (model.visible) model.update(delta);
+    if (model.visible) {
+      model.update(delta);
+      model.prepareFrame(delta);
+    }
   }
 
   private release(model: GpuOdysseyModel): void {

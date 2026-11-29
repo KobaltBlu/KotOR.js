@@ -1,6 +1,8 @@
 import { GameObject } from "@engine/module/GameObject";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameState } from "@engine/runtime/GameState";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+
 import { OdysseyModel } from "@engine/odyssey";
 import { ILayoutTrack } from "@core/interface/resource/ILayoutTrack";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
@@ -49,9 +51,9 @@ export class MiniGameTrack extends GameObject {
    * SetPlayer/AddEnemy path — NewCAurObject(trackResRef) per follower,
    * positioned from proto track Vector.
    */
-  async createFollowerModel(): Promise<OdysseyModel3D> {
+  async createFollowerModel(): Promise<GpuOdysseyModel> {
     const mdl = await MDLLoader.loader.load(this.track);
-    const model = await OdysseyModel3D.FromMDL(mdl, {
+    const model = await GameModels.create(mdl, {
       context: this.context,
       castShadow: false,
       receiveShadow: false

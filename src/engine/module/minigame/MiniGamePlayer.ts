@@ -1,4 +1,6 @@
 import { Group, Node } from "@gpu/scene/Node";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObject } from "@engine/module/GameObject";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { miniGamePlayerSerializer } from "@engine/module/serialization/MiniGamePlayerSerializer";
@@ -6,7 +8,6 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { MathUtils, Matrix4, Quaternion, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
-import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
 import { Utility } from "@core/utility/Utility";
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
@@ -63,9 +64,9 @@ export interface SWMGKeyInfo {
 */
 export class MiniGamePlayer extends GameObject {
 
-  camera: OdysseyModel3D;
-  models: OdysseyModel3D[] = [];
-  track: OdysseyObject3D;
+  camera: GpuOdysseyModel;
+  models: GpuOdysseyModel[] = [];
+  track: Node;
   animationManagers: OdysseyModelAnimationManager[];
   lastRoom: AreaRoom;
   gun_hook: Node;
@@ -230,7 +231,7 @@ export class MiniGamePlayer extends GameObject {
     this.camera = null;
     this.gunBanks = [];
     this.modelProps = [];
-    this.track = new OdysseyObject3D();
+    this.track = new Group();
     this.model = this.container as any;
 
     this.bullets = [];
@@ -285,13 +286,13 @@ export class MiniGamePlayer extends GameObject {
     return this.max_hps;
   }
 
-  setTrack(model: OdysseyObject3D = new OdysseyObject3D(), ownsTrack: boolean = false, attachType: number = 0){
+  setTrack(model: Node = new Group(), ownsTrack: boolean = false, attachType: number = 0){
     // ForceSetTrack: destroy previous track Gob if replacing.
     if(this.track && this.track !== model){
       this.unbindAnimPlayEvent(this.track);
       if(this.ownsTrack){
         this.track.parent?.remove(this.track);
-        (this.track as OdysseyModel3D).dispose?.();
+        (this.track as GpuOdysseyModel).dispose?.();
       }
     }
 
@@ -351,7 +352,7 @@ export class MiniGamePlayer extends GameObject {
   setFollowerSpeed(speed: number){
     this.speed = speed;
     this.trackAnimRate = Math.max(0, speed) * 0.01;
-    if(this.running && this.track instanceof OdysseyModel3D){
+    if(this.running && this.track instanceof GpuOdysseyModel){
       this.ensureTrackAnimation();
     }
   }
@@ -363,7 +364,7 @@ export class MiniGamePlayer extends GameObject {
    * OnReportKey is synthesized from modelhook key crossings (no Aurora CB).
    */
   ensureTrackAnimation(){
-    if(!(this.track instanceof OdysseyModel3D)){ return; }
+    if(!(this.track instanceof GpuOdysseyModel)){ return; }
     const mgr = this.track.animationManager;
     const cur = mgr?.currentAnimation;
     const want =
@@ -446,7 +447,7 @@ export class MiniGamePlayer extends GameObject {
     }
 
     for(let i = 0; i < this.container.children.length; i++){
-      const model = this.container.children[i] as OdysseyModel3D;
+      const model = this.container.children[i] as GpuOdysseyModel;
       if(!model){
         continue;
       }
@@ -459,7 +460,7 @@ export class MiniGamePlayer extends GameObject {
     if(!this.alive){
       for(let i = this.models.length - 1; i >= 0; i--){
         const model = this.models[i];
-        if(!(model instanceof OdysseyModel3D)){
+        if(!(model instanceof GpuOdysseyModel)){
           (model as Node | undefined)?.parent?.remove?.(model as Node);
           (model as any)?.dispose?.();
           this.models.splice(i, 1);
@@ -502,7 +503,7 @@ export class MiniGamePlayer extends GameObject {
         // Control order: advance track → OnReportKey → DoInertia
         // into.acceleration → offset += velocity delta → KeepInTunnel.
         // Track Gob motion is Aurora "track" anim only — never translate the mesh.
-        if(this.track instanceof OdysseyModel3D){
+        if(this.track instanceof GpuOdysseyModel){
           const rate = this.running ? this.trackAnimRate : 0;
           const animState = this.track.animationManager?.currentAnimationState;
           this.inertiaAnimT0 = typeof animState?.lastTime === 'number'
@@ -543,7 +544,7 @@ export class MiniGamePlayer extends GameObject {
       case MiniGameType.TURRET: {
         const miniGame = getDefaultRuntimeContext().getModule()?.area?.miniGame;
         // : Aurora advances the track Gob; we must tick it (same rate as Go/SetSpeed).
-        if(this.track instanceof OdysseyModel3D){
+        if(this.track instanceof GpuOdysseyModel){
           if(this.running){
             this.ensureTrackAnimation();
           }
@@ -565,7 +566,7 @@ export class MiniGamePlayer extends GameObject {
     // After track/physics — refresh world sphere for bumps / audio.
     this.syncWorldSphereAndAudio();
 
-    if(this.camera instanceof OdysseyModel3D && this.camera.bonesInitialized && this.camera.visible){
+    if(this.camera instanceof GpuOdysseyModel && this.camera.bonesInitialized && this.camera.visible){
       this.camera.update(delta);
       // Re-apply after anim — Control writes offset controllers after model tick.
       if(getDefaultRuntimeContext().getModule()?.area?.miniGame?.type === MiniGameType.SWOOPRACE){
@@ -580,7 +581,7 @@ export class MiniGamePlayer extends GameObject {
           this.container.getObjectByName('camerahook') ||
           this.track?.getObjectByName?.('camerahook');
         if(camerahook)
-          this.camera = camerahook.parent.parent as OdysseyModel3D;
+          this.camera = camerahook.parent.parent as GpuOdysseyModel;
       }
     }
 
@@ -644,7 +645,7 @@ export class MiniGamePlayer extends GameObject {
 
     for(let i = this.models.length - 1; i >= 0; i--){
       const model = this.models[i];
-      if(!(model instanceof OdysseyModel3D) || !model.bonesInitialized){
+      if(!(model instanceof GpuOdysseyModel) || !model.bonesInitialized){
         model?.parent?.remove(model);
         model?.dispose?.();
         this.models.splice(i, 1);
@@ -682,7 +683,7 @@ export class MiniGamePlayer extends GameObject {
 
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
-      if(model instanceof OdysseyModel3D && model.bonesInitialized){
+      if(model instanceof GpuOdysseyModel && model.bonesInitialized){
         model.playAnimation('Ready_01', false);
       }
     }
@@ -705,7 +706,7 @@ export class MiniGamePlayer extends GameObject {
    * (Not a hard stopAnimation — disposeFollower hard-stops after this.)
    */
   stopTrack(){
-    if(this.track instanceof OdysseyModel3D && this.running){
+    if(this.track instanceof GpuOdysseyModel && this.running){
       const want =
         this.track.odysseyAnimationMap?.get?.('track') ||
         this.track.odysseyAnimations?.[0];
@@ -731,7 +732,7 @@ export class MiniGamePlayer extends GameObject {
         FollowerCamera.detachMinigameCamera();
       }
     }
-    if(this.track instanceof OdysseyModel3D){
+    if(this.track instanceof GpuOdysseyModel){
       this.track.stopAnimation?.();
     }
     this.alive = false;
@@ -761,10 +762,10 @@ export class MiniGamePlayer extends GameObject {
 
     if(this.ownsTrack && this.track){
       this.track.parent?.remove(this.track);
-      (this.track as OdysseyModel3D).dispose?.();
+      (this.track as GpuOdysseyModel).dispose?.();
       this.ownsTrack = false;
     }
-    this.track = new OdysseyObject3D();
+    this.track = new Group();
     MiniGameObjectArray.unregister(this);
   }
 
@@ -949,7 +950,7 @@ export class MiniGamePlayer extends GameObject {
    * World-bakes Aurora local key values for DoInertia (expects world pos/quat).
    */
   emitInertiaKeysFromTrackAnim(){
-    const trackModel = this.track as OdysseyModel3D;
+    const trackModel = this.track as GpuOdysseyModel;
     const animMgr = trackModel?.animationManager;
     const anim = animMgr?.currentAnimation;
     const state = animMgr?.currentAnimationState;
@@ -1069,7 +1070,7 @@ export class MiniGamePlayer extends GameObject {
 
     // Frame remainder → live modelhook (final DoInertia with leftover dt).
     const t1 = this.inertiaAnimT0 + delta;
-    const trackModel = this.track as OdysseyModel3D;
+    const trackModel = this.track as GpuOdysseyModel;
     const elapsed = trackModel?.animationManager?.currentAnimationState?.elapsed;
     const tEnd = typeof elapsed === 'number' && elapsed > this.inertiaAnimT0 ? elapsed : t1;
     const rem = tEnd - tCursor;
@@ -1386,7 +1387,7 @@ export class MiniGamePlayer extends GameObject {
       this.playerOffset.z
     );
     const camera = this.camera;
-    if(camera instanceof OdysseyModel3D && camera.parent !== this.container){
+    if(camera instanceof GpuOdysseyModel && camera.parent !== this.container){
       camera.position.set(
         this.playerOffset.x,
         this.playerOffset.y,
@@ -1675,7 +1676,7 @@ export class MiniGamePlayer extends GameObject {
       for(let i = 0; i < GameState.module.area.rooms.length; i++){
         let room = GameState.module.area.rooms[i];
         let model = room.model;
-        if(model instanceof OdysseyModel3D){
+        if(model){
           if(model.box.containsPoint(this.position)){
             this.roomIds.push(i);
           }
@@ -1759,8 +1760,12 @@ export class MiniGamePlayer extends GameObject {
       const resref = this.cameraName.replace(/\0[\s\S]*$/g,'').toLowerCase();
       MDLLoader.loader.load(resref).then(
         (mdl: OdysseyModel) => {
-          OdysseyModel3D.FromMDL(mdl, {
-            onComplete: (camera: OdysseyModel3D) => {
+          GameModels.create(mdl, {
+            context: this.context,
+            // Camera HUD meshes are authored shadow 0 — do not force lit-via-castShadow.
+            castShadow: false,
+            receiveShadow: false
+          }).then((camera: GpuOdysseyModel) => {
               try{
                 this.camera = camera;
                 camera.name = this.cameraName;
@@ -1771,11 +1776,6 @@ export class MiniGamePlayer extends GameObject {
                 console.error(e);
                 resolve(false);
               }
-            },
-            context: this.context,
-            // Camera HUD meshes are authored shadow 0 — do not force lit-via-castShadow.
-            castShadow: false,
-            receiveShadow: false
           });
         }
       ).catch((e) => {
@@ -1789,13 +1789,13 @@ export class MiniGamePlayer extends GameObject {
    * Prefer Camera ResRef gob; else first Models-list Gob that owns a camerahook
    * (tar_m03mg: empty Camera field, m17mg_camera in Models).
    */
-  resolveCameraModel(): OdysseyModel3D | undefined {
-    if(this.camera instanceof OdysseyModel3D){
+  resolveCameraModel(): GpuOdysseyModel | undefined {
+    if(this.camera instanceof GpuOdysseyModel){
       return this.camera;
     }
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
-      if(model instanceof OdysseyModel3D && model.camerahook){
+      if(model instanceof GpuOdysseyModel && model.camerahook){
         this.camera = model;
         // Match loadCamera — HUD after AccumulationBlurPass so speed blur does not smear it.
         model.traverse((o) => { o.layers.set(RenderLayer.MG_CAMERA_HUD); });
@@ -1813,7 +1813,7 @@ export class MiniGamePlayer extends GameObject {
    */
   setCameraHook(cameraRotateFlag: number = 0){
     const camera = this.resolveCameraModel();
-    if(!(camera instanceof OdysseyModel3D)){ return; }
+    if(!(camera instanceof GpuOdysseyModel)){ return; }
 
     camera.removeFromParent();
     const hook = this.track?.getObjectByName?.('modelhook') || this.track;
@@ -1849,7 +1849,7 @@ export class MiniGamePlayer extends GameObject {
         const item = this.modelProps[i];
         const resref = item.model.replace(/\0[\s\S]*$/g,'').toLowerCase();
         const mdl = await MDLLoader.loader.load(resref);
-        const model = await OdysseyModel3D.FromMDL(mdl, {
+        const model = await GameModels.create(mdl, {
           context: this.context,
           castShadow: true,
           receiveShadow: true
@@ -1901,7 +1901,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * OnAnimKeyEvent stand-in via OdysseyModel3D playEvent.
+   * OnAnimKeyEvent stand-in via GpuOdysseyModel playEvent.
    * custom_* → lastEvent = suffix + OnAnimEvent script; loop → Num_Loops + OnTrackLoop.
    */
   handleAnimPlayEvent(e: { event?: string; target?: { name?: string } }){

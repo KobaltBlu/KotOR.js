@@ -1,4 +1,5 @@
 import { isSceneNode } from "@engine/render/sceneNode";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
@@ -165,7 +166,7 @@ export class CreatureDeathCorpseService {
     this.host.updateAnimationState();
     this.host.updateItems(delta);
 
-    if(this.host.model instanceof OdysseyModel3D && this.host.model.bonesInitialized){
+    if(this.host.model instanceof GpuOdysseyModel && this.host.model.bonesInitialized){
       this.host.model.animateFrame = true;
       this.host.model.update(delta);
       this.host.updateWeaponModels(delta);
@@ -357,7 +358,7 @@ export class CreatureDeathCorpseService {
       const opacity = Math.max(0, this.host.retainedCorpseFadeRemaining / total);
       this.host.setOpacity(opacity);
       Object.values(this.host.equipment).forEach(item => {
-        if(item && item.model instanceof OdysseyModel3D){
+        if(item && item.model instanceof GpuOdysseyModel){
           item.model.setOpacity(opacity);
         }
       });
@@ -369,7 +370,7 @@ export class CreatureDeathCorpseService {
     }
 
     this.host.updateAnimationState();
-    if(this.host.model instanceof OdysseyModel3D && this.host.model.bonesInitialized){
+    if(this.host.model instanceof GpuOdysseyModel && this.host.model.bonesInitialized){
       this.host.model.animateFrame = true;
       this.host.model.update(delta);
     }
@@ -433,7 +434,7 @@ export class CreatureDeathCorpseService {
       const fadeLen = this.host.getFadeDuration();
       const opacity = fadeLen > 0 ? Math.max(0, 1 - (fadeElapsed / fadeLen)) : 0;
       Object.values(this.host.equipment).forEach(item => {
-        if(item && item.model instanceof OdysseyModel3D){
+        if(item && item.model instanceof GpuOdysseyModel){
           item.model.setOpacity(opacity);
         }
       });
@@ -464,7 +465,7 @@ export class CreatureDeathCorpseService {
   }
 
   disposeCreatureVisuals(){
-    if(this.host.head instanceof OdysseyModel3D){
+    if(this.host.head instanceof GpuOdysseyModel){
       if(isSceneNode(this.host.head.parent)){
         this.host.head.removeFromParent();
       }

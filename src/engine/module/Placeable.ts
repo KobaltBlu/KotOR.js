@@ -1,4 +1,5 @@
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { ModulePlaceableAnimState } from "@core/enums/module/ModulePlaceableAnimState";
@@ -23,7 +24,7 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 import { SWPlaceableAppearance } from "@engine/rules/SWPlaceableAppearance";
 import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/door-walkmesh-matrix";
@@ -347,7 +348,7 @@ export class Placeable extends GameObject {
       }
     }
 
-    if(this.model instanceof OdysseyModel3D){
+    if(this.model instanceof GpuOdysseyModel){
       // Visibility comes from Area.syncObjectModelVisibility → updateModelVisibility
       // (VIS + frustum). Do not toggle model.visible from room visActive alone.
       if(this.model.visible && !this.static){
@@ -373,7 +374,7 @@ export class Placeable extends GameObject {
       this.setAnimationState(ModulePlaceableAnimState.CLOSE_OPEN);
     }
 
-    if(!(this.model instanceof OdysseyModel3D))
+    if(!(this.model instanceof GpuOdysseyModel))
       return;
 
     const transitioning = this.animStateInfo.currentAnimState === ModulePlaceableAnimState.OPEN_CLOSE
@@ -765,26 +766,19 @@ export class Placeable extends GameObject {
     }
   }
 
-  async loadModel(): Promise<OdysseyModel3D> {
+  async loadModel(): Promise<GpuOdysseyModel> {
     const modelName = this.getAppearance().modelname.replace(/\0[\s\S]*$/g,'').toLowerCase();
     try {
       const mdl = await MDLLoader.loader.load(modelName);
-      const plc = await OdysseyModel3D.FromMDL(mdl, {
+      // Always lit (the runtime lightmap bake takes over once it applies) and casting shadows.
+      const plc = await GameModels.create(mdl, {
         context: this.context,
         castShadow: true,
-        receiveShadow: false,
-        // Keep lit until runtime lightmap bake applies USE_LIGHTMAP — options.static
-        // alone would stamp IGNORE_LIGHTING (flat albedo) on unusable placeables.
         lighting: true,
-        static: this.static,
-        // Merge non-anim-dummy leaves (exclusions match rooms). Animated / AABB /
-        // emitter nodes stay live so containers and scripted props keep working.
-        mergeStatic: true,
-        useTweakColor: this.useTweakColor,
-        tweakColor: this.tweakColor
+        useTweakColor: !!this.useTweakColor,
       });
 
-      if(this.model instanceof OdysseyModel3D){
+      if(this.model instanceof GpuOdysseyModel){
         this.model.removeFromParent();
         try{ this.model.dispose(); }catch(e){}
       }

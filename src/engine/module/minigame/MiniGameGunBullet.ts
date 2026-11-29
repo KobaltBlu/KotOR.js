@@ -1,10 +1,12 @@
 import { GameObject } from "@engine/module/GameObject";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { miniGameGunBulletSerializer } from "@engine/module/serialization/MiniGameGunBulletSerializer";
 import { GFFObject } from "@core/resource/GFFObject";
 import { Line3, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+
 import { OdysseyModel } from "@engine/odyssey";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { MDLLoader } from "@engine/loaders";
@@ -247,7 +249,7 @@ export class MiniGameGunBullet extends GameObject {
    * HitCheckBullet explode path — play "explode" if present, else dispose next frame.
    */
   playExplodeThenCull(){
-    const model = this.model as OdysseyModel3D | undefined;
+    const model = this.model as GpuOdysseyModel | undefined;
     const anim = model?.odysseyAnimationMap?.get?.('explode');
     if(!anim || !model){
       return;
@@ -287,12 +289,12 @@ export class MiniGameGunBullet extends GameObject {
       return Promise.reject(new Error('MiniGameGunBullet: empty Bullet_Model'));
     }
     return MDLLoader.loader.load(resref).then(
-      (mdl: OdysseyModel) => OdysseyModel3D.FromMDL(mdl, {
+      (mdl: OdysseyModel) => GameModels.create(mdl, {
         context: this.context,
         castShadow: false,
         receiveShadow: false,
       })
-    ).then((model: OdysseyModel3D) => {
+    ).then((model: GpuOdysseyModel) => {
       this.model = model;
     });
   }

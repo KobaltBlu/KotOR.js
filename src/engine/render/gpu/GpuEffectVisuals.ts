@@ -210,6 +210,7 @@ export class GpuEffectVisuals {
       model.matrixWorldNeedsUpdate = true;
       followClip(visual.source, model);
       model.update(delta);
+      model.prepareFrame(delta);
     }
   }
 

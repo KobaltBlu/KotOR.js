@@ -1,4 +1,5 @@
 import { GameMenu } from "@engine/gui";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUIControl, GUILabel, GUIButton } from "@engine/gui";
 import { truncDiv } from "@engine/gui/GUICoord";
 import { TextureLoader } from "@engine/loaders";
@@ -166,7 +167,7 @@ export class CharGenClass extends GameMenu {
           _3dView.setViewAngle();
           creature.load();
           creature.setContext(_3dView);
-          creature.loadModel().then((creature_model: OdysseyModel3D) => {
+          creature.loadModel().then((creature_model: GpuOdysseyModel) => {
             creature.model.position.set(0, 0, 0);
             creature.model.rotation.z = -Math.PI / 2;
             _3dView.addModel(creature.model);

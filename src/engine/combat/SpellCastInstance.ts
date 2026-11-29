@@ -638,7 +638,7 @@ export class SpellCastInstance {
     if(!SpellCastInstance.isEmptyVisualResRef(this.castheadvisual)){
       specs.push({
         resRef: String(this.castheadvisual).trim().toLowerCase(),
-        hook: model.headconjure || model.head || undefined,
+        hook: model.headconjure || model.findNode('head') || model.headhook || undefined,
         assign: (m) => { this.castheadmodel = m; },
       });
     }
@@ -652,7 +652,7 @@ export class SpellCastInstance {
     if(!SpellCastInstance.isEmptyVisualResRef(this.castgrndvisual)){
       specs.push({
         resRef: String(this.castgrndvisual).trim().toLowerCase(),
-        hook: model.root || model || undefined,
+        hook: model.getRootOdysseyNode() || model || undefined,
         assign: (m) => { this.castgrndmodel = m; },
       });
     }

@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import * as path from "path";
@@ -6,7 +7,6 @@ import { Box3, Vector3 } from "@math";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import { Creature, createDefaultPartyFollowInfo } from "@engine/module/Creature";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
@@ -1637,7 +1637,7 @@ export class PartyManager {
     partyMember.load();
     const pos = location?.position?.clone?.() || location?.position || partyMember.position;
     const facing = location?.getFacing?.() ?? partyMember.getFacing?.() ?? 0;
-    partyMember.loadModel().then( (model: OdysseyModel3D) => {
+    partyMember.loadModel().then( (model: GpuOdysseyModel) => {
       partyMember.model.userData.gameObject = partyMember;
       if(pos) partyMember.setPosition(pos);
       partyMember.setFacing(facing, true);
@@ -1849,7 +1849,7 @@ export class PartyManager {
       partyMember.position.copy(spawn);
       partyMember.quaternion.copy(quaternion);
       partyMember.loadScripts();
-      partyMember.loadModel().then( (model: OdysseyModel3D) => {
+      partyMember.loadModel().then( (model: GpuOdysseyModel) => {
         PartyManager.party[0] = partyMember;
         
         model.userData.gameObject = partyMember;
@@ -2160,7 +2160,7 @@ export class PartyManager {
       partyMember.partyFollowInfo = createDefaultPartyFollowInfo();
     }
     partyMember.clearAllActions();
-    partyMember.loadModel().then( (model: OdysseyModel3D) => {
+    partyMember.loadModel().then( (model: GpuOdysseyModel) => {
       model.userData.gameObject = partyMember;
       partyMember.onSpawn();
       if(typeof onLoad === 'function')

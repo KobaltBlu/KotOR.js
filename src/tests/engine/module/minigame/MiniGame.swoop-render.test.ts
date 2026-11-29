@@ -43,7 +43,7 @@ jest.mock('@engine/loaders', () => ({
   },
 }));
 
-jest.mock('@engine/render/three/odyssey', () => {
+jest.mock('@engine/render/gpu/GpuOdysseyModel', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Gpu = require('@gpu');
   class FakeModel extends Gpu.Node {
@@ -53,12 +53,17 @@ jest.mock('@engine/render/three/odyssey', () => {
     removeEventListener = jest.fn();
     dispose = jest.fn();
   }
-  return {
-    OdysseyModel3D: Object.assign(FakeModel, {
-      FromMDL: jest.fn(async () => new FakeModel()),
-    }),
-    OdysseyObject3D: class extends Gpu.Node {},
-  };
+  return { GpuOdysseyModel: FakeModel };
+});
+jest.mock('@engine/render/gpu/GameModels', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { GpuOdysseyModel } = require('@engine/render/gpu/GpuOdysseyModel');
+  return { GameModels: { create: jest.fn(async () => new GpuOdysseyModel()), empty: jest.fn(() => new GpuOdysseyModel()) } };
+});
+jest.mock('@engine/render/three/odyssey', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Gpu = require('@gpu');
+  return { OdysseyObject3D: class extends Gpu.Node {} };
 });
 
 jest.mock('@engine/odyssey', () => ({
@@ -128,8 +133,8 @@ describe('swoop obstacle / enemy rendering attach', () => {
     expect(obstacle.container.parent).toBe(GameState.scene);
 
     // Lit path matches placeables / MG player & enemies.
-    const { OdysseyModel3D } = await import('@engine/render/three/odyssey');
-    expect(OdysseyModel3D.FromMDL).toHaveBeenCalledWith(
+    const { GameModels } = await import('@engine/render/gpu/GameModels');
+    expect(GameModels.create).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ castShadow: true, receiveShadow: true })
     );

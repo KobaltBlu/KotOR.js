@@ -1,6 +1,6 @@
 import { PerspectiveCamera } from "@gpu/scene/Camera";
 import { Matrix4, Quaternion, Vector3 } from "@math";
-import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type RenderStats } from "@gpu";
+import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type Node, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Area } from "@engine/module/Area";
@@ -8,7 +8,8 @@ import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { GameObject } from "@engine/module/GameObject";
 import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { GpuOdysseyModel, type GpuOdysseyLight, type GpuOdysseyModelOptions } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
+import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
 import { applyShadowTuning, GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
 import { collectStaticModelLights, selectObjectLights, stageLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
@@ -19,7 +20,6 @@ import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
-import { isAnimation2DAFlagSet } from "@engine/module/animation/animation2daFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuBloom } from "@engine/render/gpu/GpuBloom";
 import { GpuVideoEffects, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
@@ -53,59 +53,6 @@ import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
 import { EngineDebugType, EngineState } from "@engine/enums/engine";
 
 const _matrix = new Matrix4();
-const _quaternion = new Quaternion();
-const _unit = new Vector3(1, 1, 1);
-
-/** What a creature's render model is assembled from (game data, no render state). */
-interface CreatureParts {
-  body: string;
-  bodyTexture?: string;
-  head?: string;
-  headTexture?: string;
-  rhand?: string;
-  lhand?: string;
-  helm?: string;
-  /** appearance.2da ENVMAP for the body ("DEFAULT" when blank). */
-  bodyEnvMap: string;
-  /** baseitems PartEnvMap per equipped model. */
-  rhandEnvMap?: boolean;
-  lhandEnvMap?: boolean;
-  helmEnvMap?: boolean;
-  hologram: boolean;
-}
-
-interface EquipmentLike { getModelResRef?(): string; baseItem?: { partEnvMap?: boolean }; poweredDesired?: boolean }
-
-function creatureParts(object: GameObject): CreatureParts | null {
-  const creature = object as GameObject & {
-    bodyModel?: string; bodyTexture?: string; headModel?: string; headTexture?: string;
-    equipment?: Record<string, EquipmentLike | undefined>;
-    creatureAppearance?: { envmap?: string }; isHologram?: boolean | number;
-  };
-  if (!creature.bodyModel) return null;
-  const item = (slot: string): string | undefined => {
-    const resref = creature.equipment?.[slot]?.getModelResRef?.();
-    return resref && resref !== 'i_null' ? resref : undefined;
-  };
-  return {
-    body: creature.bodyModel,
-    bodyTexture: creature.bodyTexture || undefined,
-    head: creature.headModel || undefined,
-    headTexture: creature.headTexture || undefined,
-    rhand: item('RIGHTHAND'),
-    lhand: item('LEFTHAND'),
-    helm: item('HEAD'),
-    bodyEnvMap: creature.creatureAppearance?.envmap || 'DEFAULT',
-    rhandEnvMap: !!creature.equipment?.RIGHTHAND?.baseItem?.partEnvMap,
-    lhandEnvMap: !!creature.equipment?.LEFTHAND?.baseItem?.partEnvMap,
-    helmEnvMap: !!creature.equipment?.HEAD?.baseItem?.partEnvMap,
-    hologram: !!creature.isHologram,
-  };
-}
-
-function partsKey(parts: CreatureParts | null): string {
-  return parts ? [parts.body, parts.bodyTexture, parts.head, parts.headTexture, parts.rhand, parts.lhand, parts.helm, parts.bodyEnvMap, parts.hologram].join('|') : '';
-}
 
 /** The room model's AABB (walkmesh) node, which grass falls back to and takes lightmap UVs from. */
 function findAabbNode(node: OdysseyModelNode | undefined): OdysseyModelNodeAABB | undefined {
@@ -163,8 +110,6 @@ export class GpuAreaView {
   private readonly placeableLightmaps: GpuPlaceableLightmaps;
   /** Models whose textures are bound (a bake must see their final materials). */
   private readonly readyModels = new WeakSet<GpuOdysseyModel>();
-  /** The game animation run each model last started a clip for. */
-  private readonly mirroredRuns = new WeakMap<GpuOdysseyModel, object>();
   /** Each room's grass (ARE grass over its grass faces). */
   private readonly grass = new Map<string, GpuGrass>();
   private trample: GpuGrassTrample | null = null;
@@ -175,15 +120,12 @@ export class GpuAreaView {
   private readonly focus = new Vector3();
   private readonly lightProbe = new Vector3();
   private readonly building = new Set<string>();
-  /** Placeables, doors and creatures with their native models. */
+  /** Placeables, doors and creatures with the models they own (drawn where the game places them). */
   private readonly objects = new Map<GameObject, GpuOdysseyModel>();
-  private readonly buildingObjects = new Set<GameObject>();
-  /** Creature part list each built model came from; a change rebuilds it. */
-  private readonly objectParts = new Map<GameObject, string>();
-  /** Weapon models in a creature's hands with the items they show (lightsaber power state). */
-  private readonly weapons = new Map<GameObject, { model: GpuOdysseyModel; slot: 'RIGHTHAND' | 'LEFTHAND' }[]>();
-  /** Overlay clip each model was last told to play. */
-  private readonly overlays = new WeakMap<GpuOdysseyModel, string>();
+  /** The objects' containers in the game's scene, drawn with this view's scene. */
+  private readonly objectRoots: Node[] = [];
+  /** Models this view has set up (wind, ready tracking). */
+  private readonly adopted = new WeakSet<GpuOdysseyModel>();
   /** Particle simulation every emitter joins (a renderer compute job). */
   private readonly particles: GpuParticleSystem;
   /** Odyssey convolution bloom over the scene. */
@@ -263,6 +205,8 @@ export class GpuAreaView {
     this.movie = new GpuMovie(gpu.device);
     this.renderer.postEffects.push(this.movie);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
+    // Game objects load the models this view draws on its cache and particle system.
+    GameModels.bind(this.textures, this.particles);
     this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.screenTexture(name));
     this.debugLines = new GpuDebugLines(this.scene);
     this.debugSolids = new GpuMarkers(this.scene, (geometry) => this.renderer.geometries.delete(geometry));
@@ -436,7 +380,8 @@ export class GpuAreaView {
 
   /** Resolves once every room requested so far is built and its pipelines compiled. */
   async whenReady(): Promise<void> {
-    while (this.building.size || this.buildingObjects.size) await new Promise((r) => setTimeout(r, 50));
+    while (this.building.size) await new Promise((r) => setTimeout(r, 50));
+    await Promise.all([...this.objects.values()].map((model) => model.ready));
     await this.renderer.whenPipelinesReady();
   }
 
@@ -517,7 +462,7 @@ export class GpuAreaView {
     this.textures.refreshLightmapBindings();
     this.syncDebugLines();
     this.syncGui(true);
-    this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined);
+    this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
   }
 
   /** DebugDraw's triggers, paths, collision shapes and light gizmos, on the channels the debug toggles show. */
@@ -587,14 +532,11 @@ export class GpuAreaView {
 
   private switchArea(area: Area | null): void {
     for (const group of this.rooms.values()) this.scene.remove(group);
-    for (const group of this.objects.values()) {
-      this.scene.remove(group);
-      group.disposeEmitters();
-    }
     this.effects.clear();
     this.miniGame.clear();
     this.weather.clear();
-    this.particles.disposeAll();
+    // Game objects own their models' emitters (disposed with the objects);
+    // the view's own emitters went with the effects, minigame, weather and room animators.
     this.particles.collision.clear();
     this.collisionWalkmeshes = 0;
     for (const model of this.roomAnimators.values()) {
@@ -613,8 +555,7 @@ export class GpuAreaView {
     // Dirt overlays are a TSL feature; KotOR has no dirt textures.
     this.textures.setDirt(area && GameState.GameKey === GameEngineType.TSL ? area.dirt : null);
     this.objects.clear();
-    this.weapons.clear();
-    this.objectParts.clear();
+    this.objectRoots.length = 0;
     this.area = area;
   }
 
@@ -712,6 +653,7 @@ export class GpuAreaView {
       const script = room.scriptAnimation;
       if (script && model.getOverlayName()?.toLowerCase() !== script) model.playOverlay(script, true);
       model.update(this.worldDelta);
+      model.prepareFrame(this.worldDelta);
     }
   }
 
@@ -758,90 +700,27 @@ export class GpuAreaView {
     }
   }
 
-  /** Build a native model for each placeable, door and creature; drop ones that left the area. */
+  /** Draw each placeable's, door's and creature's own model, where the game placed it. */
   private syncObjects(area: Area): void {
-    const live = new Set<GameObject>();
-    const sources = [...(area.placeables ?? []), ...(area.doors ?? []), ...(area.creatures ?? []), ...(GameState.PartyManager?.party ?? [])] as GameObject[];
-    for (const object of sources) {
-      const source = object?.model?.sourceModel;
-      if (!source || live.has(object)) continue;
-      live.add(object);
-      if (this.buildingObjects.has(object)) continue;
-      const built = this.objects.get(object);
-      if (built && this.objectParts.get(object) === partsKey(creatureParts(object))) {
-        built.setForceShield((object as GameObject & { forceShieldTexture?: string }).forceShieldTexture ?? '');
-        continue;
-      }
-      this.buildingObjects.add(object);
-      void this.buildObject(object).finally(() => this.buildingObjects.delete(object));
-    }
-    for (const [object, model] of this.objects) {
-      if (live.has(object)) continue;
-      this.scene.remove(model);
-      model.disposeEmitters();
-      this.objects.delete(object);
-      this.objectParts.delete(object);
-      this.weapons.delete(object);
-    }
-  }
-
-  private async buildObject(object: GameObject): Promise<void> {
-    const parts = creatureParts(object);
-    const weapons: { model: GpuOdysseyModel; slot: 'RIGHTHAND' | 'LEFTHAND' }[] = [];
-    const model = parts ? await this.buildCreature(parts, weapons) : await GpuOdysseyModel.create(object.model.sourceModel, this.textures, { ...this.lightingOptions(object), particles: this.particles });
-    if (!model || this.disposed || this.area !== GameState.module?.area) return;
-    model.matrixAutoUpdate = false;
-    model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
-    const previous = this.objects.get(object);
-    if (previous) {
-      this.scene.remove(previous);
-      previous.disposeEmitters();
-    }
-    this.scene.add(model);
-    this.objects.set(object, model);
-    void model.ready.then(() => this.readyModels.add(model));
-    this.objectParts.set(object, partsKey(parts));
-    this.weapons.set(object, weapons);
-  }
-
-  /** Body with its texture variation, the head under the headhook, weapons in the hands and the helmet on the head. */
-  private async buildCreature(parts: CreatureParts, weapons: { model: GpuOdysseyModel; slot: 'RIGHTHAND' | 'LEFTHAND' }[] = []): Promise<GpuOdysseyModel | null> {
-    const [bodyMdl, headMdl, rhandMdl, lhandMdl, helmMdl] = await Promise.all([
-      loadMdl(parts.body), loadMdl(parts.head), loadMdl(parts.rhand), loadMdl(parts.lhand), loadMdl(parts.helm),
-    ]);
-    if (!bodyMdl) return null;
-    const textures = this.textures;
-    const hologram = parts.hologram;
-    const item = (envMap: boolean | undefined): GpuOdysseyModelOptions => ({ lighting: true, castShadow: true, hologram, envMapOverride: envMap ? 'DEFAULT' : undefined, particles: this.particles });
-    const [body, head, rhand, lhand, helm] = await Promise.all([
-      GpuOdysseyModel.create(bodyMdl, textures, { textureVar: parts.bodyTexture, castShadow: true, hologram, envMapOverride: parts.bodyEnvMap, particles: this.particles }),
-      headMdl ? GpuOdysseyModel.create(headMdl, textures, { textureVar: parts.headTexture, castShadow: true, hologram, particles: this.particles }) : undefined,
-      rhandMdl ? GpuOdysseyModel.create(rhandMdl, textures, item(parts.rhandEnvMap)) : undefined,
-      lhandMdl ? GpuOdysseyModel.create(lhandMdl, textures, item(parts.lhandEnvMap)) : undefined,
-      helmMdl ? GpuOdysseyModel.create(helmMdl, textures, item(parts.helmEnvMap)) : undefined,
-    ]);
-    if (head) body.attachHead(head);
-    for (const [hook, weapon, slot] of [['rhand', rhand, 'RIGHTHAND'], ['lhand', lhand, 'LEFTHAND']] as const) {
-      if (weapon && body.attachToHook(hook, weapon)) {
-        weapon.playAnimation('off', true);
-        weapons.push({ model: weapon, slot });
+    const objects = this.objects;
+    objects.clear();
+    const roots = this.objectRoots;
+    roots.length = 0;
+    const lists = [area.placeables, area.doors, area.creatures, GameState.PartyManager?.party] as (readonly GameObject[] | undefined)[];
+    for (const list of lists) {
+      for (const object of list ?? []) {
+        const model = object?.model;
+        if (!(model instanceof GpuOdysseyModel) || !model.sourceModel || objects.has(object)) continue;
+        objects.set(object, model);
+        roots.push(object.container ?? model);
+        if (!this.adopted.has(model)) {
+          this.adopted.add(model);
+          model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
+          void model.ready.then(() => this.readyModels.add(model));
+        }
+        model.setForceShield((object as GameObject & { forceShieldTexture?: string }).forceShieldTexture ?? '');
       }
     }
-    if (helm) body.attachToHook('gogglehook', helm, head ?? body);
-    return body;
-  }
-
-  /**
-   * Placeables are always lit and cast shadows; doors follow their meshes'
-   * flags, are unlit when static and receive shadows; creatures cast them.
-   * Both honour the object's UseTweakColor.
-   */
-  private lightingOptions(object: GameObject): GpuOdysseyModelOptions {
-    const area = this.area;
-    const useTweakColor = !!object.useTweakColor;
-    if (area?.placeables?.includes(object as never)) return { lighting: true, castShadow: true, useTweakColor };
-    if (area?.doors?.includes(object as never)) return { castShadow: false, receiveShadow: true, static: !!(object as GameObject & { static?: boolean }).static, useTweakColor };
-    return { castShadow: true };
   }
 
   /**
@@ -971,69 +850,22 @@ export class GpuAreaView {
     stageShadows(maps, selected, this.focus, shadowAlpha, strengthScale);
   }
 
-  /** Place each model from its object and play the clip the game's animation state names. */
+  /**
+   * Bring each drawn model's pose to the frame: the game's tick animated it;
+   * world matrices, skin palettes, dangly sway, saber trails and emitters
+   * follow here, once per drawn frame.
+   */
   private updateObjects(): void {
     for (const [object, model] of this.objects) {
-      model.visible = object.model?.visible !== false;
-      model.animateFrame = this.shouldPose(object, model.visible);
-      _quaternion.setFromEuler(object.rotation);
-      // Only a moved object re-places its model; flagging every frame would
-      // recompose each idle model's whole graph.
-      _matrix.compose(object.position, _quaternion, _unit);
-      if (!_matrix.equals(model.matrix)) {
-        model.matrix.copy(_matrix);
-        model.matrixWorldNeedsUpdate = true;
-      }
-      // Start a clip when the game starts one (a new run), not whenever the
-      // names differ: a finished one-shot (open2close) must hold its last pose.
-      const manager = object.model?.animationManager;
-      const wanted = manager?.currentAnimation;
-      const name = wanted?.name?.toLowerCase();
-      const run = manager?.getActiveBaseRun?.() ?? wanted;
-      if (name && run && run !== this.mirroredRuns.get(model)) {
-        model.playAnimation(name, !!manager.currentAnimationState?.loop);
-        this.mirroredRuns.set(model, run);
-      }
-      this.syncOverlay(object, model);
-      model.lip = (object as GameObject & { lipObject?: GpuOdysseyModel['lip'] }).lipObject ?? null;
-      const look = object as GameObject & { headTrackingAngle?: number; headTrackingPitch?: number };
-      if (typeof look.headTrackingAngle === 'number') model.setHeadLook(look.headTrackingAngle, look.headTrackingPitch ?? 0);
-      const equipment = (object as GameObject & { equipment?: Record<string, EquipmentLike | undefined> }).equipment;
-      for (const weapon of this.weapons.get(object) ?? []) weapon.model.setPowered(!!equipment?.[weapon.slot]?.poweredDesired);
-      model.update(this.objectDelta(object));
+      if (!model.visible) continue;
+      model.prepareFrame(this.objectDelta(object));
     }
-  }
-
-  /**
-   * Pose what is drawn. Hidden creatures keep posing when the game keeps their
-   * engine model posing (party, cutscenes, dialog); hidden placeables and doors
-   * wait, since a pose is sampled from clip time and catches up when shown.
-   * The engine's distance / fog LOD is not applied to drawn models.
-   */
-  private shouldPose(object: GameObject, visible: boolean): boolean {
-    if (visible) return true;
-    const creature = (object as GameObject & { animationService?: unknown }).animationService !== undefined;
-    return creature && object.model?.animateFrame !== false;
   }
 
   /** An object's animation step: frozen while paused, unless Time Stop leaves it moving. */
   private objectDelta(object: GameObject): number {
     if (!this.worldPaused) return this.frameDelta;
     return GameState.timeStopActive && GameState.timeStopExclusions?.has(object.id) ? this.frameDelta : 0;
-  }
-
-  /** Follow the creature's overlay animation (gestures, talk) on its body and head. */
-  private syncOverlay(object: GameObject, model: GpuOdysseyModel): void {
-    const overlay = (object as GameObject & { overlayAnimationState?: { animationName?: string; animation?: { looping?: unknown }; started?: boolean; stopFlag?: number } }).overlayAnimationState;
-    if (!overlay) return;
-    const wanted = overlay.started ? overlay.animationName?.toLowerCase().trim() || '' : '';
-    const playing = this.overlays.get(model) ?? '';
-    if (wanted === playing) return;
-    if (playing) model.stopOverlay(overlay.stopFlag || undefined);
-    if (wanted) {
-      model.playOverlay(wanted, isAnimation2DAFlagSet(overlay.animation?.looping as never));
-    }
-    this.overlays.set(model, wanted);
   }
 
   private placeCanvas(): void {

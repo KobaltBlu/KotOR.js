@@ -1,9 +1,11 @@
 import { Node } from "@gpu/scene/Node";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObject } from "@engine/module/GameObject";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { GFFObject } from "@core/resource/GFFObject";
 import { Box3, Vector3 } from "@math";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
@@ -43,7 +45,7 @@ export class MiniGameEnemy extends GameObject {
   static readonly DEFAULT_TRACK_SPEED = 100;
 
   gunBanks: MiniGameGunBank[] = [];
-  models: OdysseyModel3D[] = [];
+  models: GpuOdysseyModel[] = [];
   track: Node;
   /** Sounds + SWMG sound properties. */
   trackFollowerSounds: MGTrackFollowerSounds = new MGTrackFollowerSounds();
@@ -156,7 +158,7 @@ export class MiniGameEnemy extends GameObject {
       this.unbindAnimPlayEvent(this.track);
       if(this.ownsTrack){
         this.track.parent?.remove(this.track);
-        (this.track as OdysseyModel3D).dispose?.();
+        (this.track as GpuOdysseyModel).dispose?.();
       }
     }
 
@@ -183,13 +185,13 @@ export class MiniGameEnemy extends GameObject {
   setFollowerSpeed(speed: number){
     this.speed = speed;
     this.trackAnimRate = Math.max(0, speed) * 0.01;
-    if(this.running && this.track instanceof OdysseyModel3D){
+    if(this.running && this.track instanceof GpuOdysseyModel){
       this.ensureTrackAnimation();
     }
   }
 
   ensureTrackAnimation(){
-    if(!(this.track instanceof OdysseyModel3D)){ return; }
+    if(!(this.track instanceof GpuOdysseyModel)){ return; }
     const want =
       this.track.odysseyAnimationMap?.get?.('track') ||
       this.track.odysseyAnimations?.[0];
@@ -234,7 +236,7 @@ export class MiniGameEnemy extends GameObject {
 
     for(let i = 0; i < this.models.length; i++){
       let child_model = this.models[i];
-      if(child_model instanceof OdysseyModel3D && child_model.bonesInitialized && child_model.visible){
+      if(child_model instanceof GpuOdysseyModel && child_model.bonesInitialized && child_model.visible){
 
         if(this.alive && this.hit_points > 0){
           if(!child_model.animationManager.currentAnimation || (child_model.animationManager.currentAnimation.name != 'Ready_01' && child_model.animationManager.currentAnimation.name != 'damage')){
@@ -250,7 +252,7 @@ export class MiniGameEnemy extends GameObject {
     if(!this.alive && this.died){
       for(let i = this.models.length - 1; i >= 0; i--){
         const child_model = this.models[i];
-        if(!(child_model instanceof OdysseyModel3D)){
+        if(!(child_model instanceof GpuOdysseyModel)){
           this.removeModelAt(i);
           continue;
         }
@@ -269,7 +271,7 @@ export class MiniGameEnemy extends GameObject {
       this.box.setFromObject(this.models[0]);
     }
 
-    if(this.track instanceof OdysseyModel3D){
+    if(this.track instanceof GpuOdysseyModel){
       if(this.alive && this.running){
         this.ensureTrackAnimation();
         // SetSpeed/Go: rate = speed*0.01 — never fall back to 1 when speed is 0.
@@ -375,10 +377,10 @@ export class MiniGameEnemy extends GameObject {
 
   removeAnimation(name = ''){
 
-    let model: OdysseyModel3D
+    let model: GpuOdysseyModel
     for(let i = 0; i < this.models.length; i++){
       model = this.models[i];
-      if(model instanceof OdysseyModel3D){
+      if(model instanceof GpuOdysseyModel){
         let anim = model.odysseyAnimationMap.get(name.toLowerCase().trim());
 
         if(anim){
@@ -414,7 +416,7 @@ export class MiniGameEnemy extends GameObject {
       const item = this.modelProps[i];
       const resref = item.model.replace(/\0[\s\S]*$/g,'').toLowerCase();
       const mdl = await MDLLoader.loader.load(resref);
-      const model = await OdysseyModel3D.FromMDL(mdl, {
+      const model = await GameModels.create(mdl, {
         context: this.context,
         castShadow: true,
         receiveShadow: true
@@ -452,7 +454,7 @@ export class MiniGameEnemy extends GameObject {
   }
 
   /**
-   * OnAnimKeyEvent stand-in via OdysseyModel3D playEvent.
+   * OnAnimKeyEvent stand-in via GpuOdysseyModel playEvent.
    */
   handleAnimPlayEvent(e: { event?: string; target?: { name?: string } }){
     const raw = String(e?.event ?? '');
@@ -528,7 +530,7 @@ export class MiniGameEnemy extends GameObject {
 
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
-      if(model instanceof OdysseyModel3D && model.bonesInitialized){
+      if(model instanceof GpuOdysseyModel && model.bonesInitialized){
         model.playAnimation('Ready_01', false);
       }
     }
@@ -570,7 +572,7 @@ export class MiniGameEnemy extends GameObject {
     // Play die on each model; RemoveModel immediately if die missing.
     for(let i = this.models.length - 1; i >= 0; i--){
       const model = this.models[i];
-      if(!(model instanceof OdysseyModel3D) || !model.bonesInitialized){
+      if(!(model instanceof GpuOdysseyModel) || !model.bonesInitialized){
         this.removeModelAt(i);
         continue;
       }
@@ -616,7 +618,7 @@ export class MiniGameEnemy extends GameObject {
    * PlayAnimation("track", 0, flags) then clear running + engine Stop.
    */
   stopTrack(){
-    if(this.track instanceof OdysseyModel3D && this.running){
+    if(this.track instanceof GpuOdysseyModel && this.running){
       const want =
         this.track.odysseyAnimationMap?.get?.('track') ||
         this.track.odysseyAnimations?.[0];
@@ -631,7 +633,7 @@ export class MiniGameEnemy extends GameObject {
 
   disposeFollower(){
     this.stopTrack();
-    if(this.track instanceof OdysseyModel3D){
+    if(this.track instanceof GpuOdysseyModel){
       this.track.stopAnimation?.();
     }
     this.alive = false;
@@ -659,7 +661,7 @@ export class MiniGameEnemy extends GameObject {
 
     if(this.ownsTrack && this.track){
       this.track.parent?.remove(this.track);
-      (this.track as OdysseyModel3D).dispose?.();
+      (this.track as GpuOdysseyModel).dispose?.();
       this.ownsTrack = false;
     }
     this.track = new Node();

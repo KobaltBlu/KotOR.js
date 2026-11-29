@@ -1,4 +1,5 @@
 import { GameMenu, LBL_3DView } from "@engine/gui";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUILabel } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
@@ -79,7 +80,7 @@ export class CharGenMain extends GameMenu {
   /** True while hosting in-game level-up (GUI). */
   levelUpMode: boolean = false;
   /** Portrait clone for level-up — never the live party model (uses a copy). */
-  portraitModel: OdysseyModel3D;
+  portraitModel: GpuOdysseyModel;
   portraitGen: number = 0;
 
   constructor(){
@@ -215,7 +216,7 @@ export class CharGenMain extends GameMenu {
     if(source.equipment?.ARMOR){
       clone.equipment.ARMOR = new GameState.Module.Area.Item(source.equipment.ARMOR.template);
     }
-    void clone.loadModel().then((model: OdysseyModel3D) => {
+    void clone.loadModel().then((model: GpuOdysseyModel) => {
       if(gen !== this.portraitGen || !this.levelUpMode){
         try{ model?.dispose?.(); }catch(e){}
         return;

@@ -8,6 +8,7 @@ import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Item } from "@engine/module/Item";
 import { OdysseyModel } from "@engine/odyssey";
 import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import type { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import {
   UpgradeCategory,
   UpgradeSessionSlot,
@@ -88,7 +89,7 @@ export class MenuUpgrade extends GameMenu {
   _3dView: LBL_3DView;
   _3dViewRoom: OdysseyModel3D;
   _3dViewLight: OdysseyModel3D;
-  _3dViewItem: OdysseyModel3D;
+  _3dViewItem: OdysseyModel3D | GpuOdysseyModel;
 
   constructor(){
     super();
@@ -287,7 +288,7 @@ export class MenuUpgrade extends GameMenu {
 
     try{
       this.workingItem.context = this._3dView as any;
-      let itemModel: OdysseyModel3D | undefined;
+      let itemModel: OdysseyModel3D | GpuOdysseyModel | undefined;
 
       if(this.category === UpgradeCategory.ARMOR){
         const armor = MenuUpgrade.getArmorModelAndTextureResRef(

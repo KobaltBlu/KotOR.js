@@ -1,8 +1,10 @@
 import { GameObject } from "@engine/module/GameObject";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
 import { Box3, Matrix4, Vector3 } from "@math";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
-import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
+import { OdysseyObject3D } from "@engine/render/three/odyssey";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameState } from "@engine/runtime/GameState";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
@@ -47,7 +49,7 @@ export class Trigger extends GameObject {
   lastObjectExited: GameObject;
   triggered: boolean;
 
-  trapModel: OdysseyModel3D;
+  trapModel: GpuOdysseyModel;
   trapAnimationState: ModuleDoorAnimState = ModuleDoorAnimState.DEFAULT;
   trapName: string = '';
 
@@ -113,7 +115,7 @@ export class Trigger extends GameObject {
     for(let i = 0; i < rooms.length; i++){
       let room = rooms[i];
       let model = room.model;
-      if(model instanceof OdysseyModel3D){
+      if(model){
         let pos = this.position.clone();
         if(this.boxContainsPoint(pos)){
           let roomCenter = model.box.getCenter(new Vector3()).clone();
@@ -161,12 +163,11 @@ export class Trigger extends GameObject {
   loadTrap(){
     if(this.type == 2 && this.trapModelResRef && this.trapModelResRef != '***'){
       MDLLoader.loader.load(this.trapModelResRef).then( (trapMDL) => {
-        OdysseyModel3D.FromMDL(trapMDL, {
+        GameModels.create(trapMDL, {
           context: this.context,
           castShadow: false,
           receiveShadow: false,
-          mergeStatic: false
-        }).then( (model: OdysseyModel3D) => {
+        }).then( (model: GpuOdysseyModel) => {
           this.trapModel = model;
           this.container.add(model);
           if(this.trapDetected){

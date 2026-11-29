@@ -150,6 +150,7 @@ export class GpuMiniGameVisuals {
         if (model.head) mirrorNodeVisibility(head?.nodes, model.head);
       }
       model.update(delta);
+      model.prepareFrame(delta);
     }
     for (const [source, entry] of this.entries) {
       if (entry.seen) continue;

@@ -1,4 +1,5 @@
 import { Vector3 } from "@math";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
@@ -21,7 +22,6 @@ import { EncounterSpawnEntry } from "@engine/module/encounter/EncounterSpawnEntr
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import type { Creature } from "@engine/module/Creature";
 import { findHiddenWalkLocation, findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
-import type { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { encounterSerializer } from "@engine/module/serialization/EncounterSerializer";
 import {
@@ -542,7 +542,7 @@ function spawnCreatureFromSpawnList(encounter: Encounter): Creature | undefined 
   encounter.spawnList.shift();
 
   area.attachObject(creature);
-  void creature.loadModel?.().then((model: OdysseyModel3D) => {
+  void creature.loadModel?.().then((model: GpuOdysseyModel) => {
     if(!model) return;
     model.userData.gameObject = creature;
     model.hasCollision = true;

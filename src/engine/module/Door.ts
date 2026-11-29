@@ -1,4 +1,5 @@
 import { GameObject } from "@engine/module/GameObject";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
@@ -10,12 +11,12 @@ import { NWScriptEvent } from "@engine/nwscript/events";
 import { ExcitedDurationRow } from "@engine/combat/combat-engagement";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { GFFObject } from "@core/resource/GFFObject";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 
 import { isSceneNode } from "@engine/render/sceneNode";
 import type { ModelPlayEvent } from "@engine/render/sceneNode";
-import type { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
+import type { GpuOdysseyNode } from "@engine/render/gpu/GpuOdysseyModel";
 import { Color, Frustum, Line3, Vector3 } from "@math";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { OdysseyModel, OdysseyWalkMesh } from "@engine/odyssey";
@@ -126,7 +127,7 @@ export class Door extends GameObject {
   useable: any;
   bodyBag: any;
 
-  trans: OdysseyObject3D;
+  trans: GpuOdysseyNode;
   transitionLineMin: Vector3 = new Vector3(-2.5, 0, 0);
   transitionLineMax: Vector3 = new Vector3(2.5, 0, 0);
   transitionLine: Line3;
@@ -754,7 +755,7 @@ export class Door extends GameObject {
   override onSpawn(runScript = true){
     super.onSpawn(runScript);
 
-    if(this.model instanceof OdysseyModel3D){
+    if(this.model instanceof GpuOdysseyModel){
       this.model.updateMatrix();
 
       this.model.computeWorldBounds(this.box);
@@ -871,7 +872,7 @@ export class Door extends GameObject {
       this.forceAlwaysUpdate ||
       this.isDead() ||
       !!(this.model?.visible);
-    if(this.model instanceof OdysseyModel3D && needsModelUpdate){
+    if(this.model instanceof GpuOdysseyModel && needsModelUpdate){
       this.model.update(delta);
       //this.box.setFromObject(this.model);
     }
@@ -904,7 +905,7 @@ export class Door extends GameObject {
   }
 
   updateAnimationState(delta: number = 0){
-    if(!(this.model instanceof OdysseyModel3D))
+    if(!(this.model instanceof GpuOdysseyModel))
       return;
 
     let currentAnimation = this.model.getAnimationName();
@@ -1151,24 +1152,19 @@ export class Door extends GameObject {
     }
   }
 
-  loadModel(): Promise<OdysseyModel3D> {
+  loadModel(): Promise<GpuOdysseyModel> {
     let modelName = this.getDoorAppearance().modelname.replace(/\0[\s\S]*$/g,'').toLowerCase();
-    return new Promise<OdysseyModel3D>( (resolve, reject) => {
+    return new Promise<GpuOdysseyModel>( (resolve, reject) => {
       MDLLoader.loader.load(modelName).then((mdl: OdysseyModel) => {
-        OdysseyModel3D.FromMDL(mdl, {
+        // Doors follow their meshes' lighting flags (unlit when static) and receive shadows.
+        GameModels.create(mdl, {
           context: this.context,
-          //lighting: false,
-          static: this.static,
-          useTweakColor: this.useTweakColor,
-          tweakColor: this.tweakColor,
+          static: !!this.static,
+          useTweakColor: !!this.useTweakColor,
           castShadow: false,
           receiveShadow: true,
-          shadowsEnabled: false,
-          // Door panels/dummies are almost all clip-driven; mergeStatic left little
-          // static geo and caused closed-pose leftovers. Rooms/placeables keep it.
-          mergeStatic: false,
-        }).then((door: OdysseyModel3D) => {
-          if(this.model instanceof OdysseyModel3D){
+        }).then((door: GpuOdysseyModel) => {
+          if(this.model instanceof GpuOdysseyModel){
             this.model.removeFromParent();
             try{ this.model.dispose(); }catch(e){}
           }

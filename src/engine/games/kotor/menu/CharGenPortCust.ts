@@ -1,4 +1,5 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
@@ -91,7 +92,7 @@ export class CharGenPortCust extends GameMenu {
         );
         creature.appearanceHead = this.appearanceHead;
         this.restoreCreatureContext();
-        creature.loadModel().then( (model: OdysseyModel3D) => {
+        creature.loadModel().then( (model: GpuOdysseyModel) => {
           if(model) model.rotation.z = -Math.PI/2;
           this.exiting = false;
           this.close();
@@ -224,7 +225,7 @@ export class CharGenPortCust extends GameMenu {
   }
 
   /** UpdatePortraitButton plays pause1 on body (0xff) and head (0xfe). */
-  playPauseAnimation(creature: { model?: OdysseyModel3D }) {
+  playPauseAnimation(creature: { model?: GpuOdysseyModel }) {
     try{
       creature?.model?.playAnimation?.('pause1', true);
       creature?.model?.update?.(1.0);

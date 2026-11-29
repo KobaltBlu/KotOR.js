@@ -1,4 +1,5 @@
 import { GFFObject } from "@core/resource/GFFObject";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { ModelPlayEvent } from "@engine/render/sceneNode";
 import { Vector3 } from "@math";
 import { GameObject } from "@engine/module/GameObject";
@@ -285,7 +286,7 @@ export class Creature extends GameObject {
   pm_IsDisguised: boolean; //polymorphIsDisguised
   pm_Appearance: number; //polymorphAppearance
   anim: any;
-  head: OdysseyModel3D;
+  head: GpuOdysseyModel;
   aiStyle: number;
   isCommandable: boolean;
   bodyBag: number;
@@ -1192,7 +1193,7 @@ export class Creature extends GameObject {
       this.animationService.updateAnimationState();
       this.equipmentService.updateItems(delta);
 
-      if(this.model instanceof OdysseyModel3D && this.model.bonesInitialized){
+      if(this.model instanceof GpuOdysseyModel && this.model.bonesInitialized){
         this.animationService.updateModelPlayback(delta);
         // After body bones are posed so saber trails sample current matrixWorld.
         this.equipmentService.updateWeaponModels(delta);
@@ -2307,12 +2308,12 @@ export class Creature extends GameObject {
     this.xOrientation = facing.x;
     this.yOrientation = facing.y;
 
-    if(this.model instanceof OdysseyModel3D)
+    if(this.model instanceof GpuOdysseyModel)
       this.model.quaternion.setFromAxisAngle(new Vector3(0,0,1), -Math.atan2(this.xOrientation, this.yOrientation));
   }
 
   getFacingVector(){
-    if((this.model instanceof OdysseyModel3D)){
+    if((this.model instanceof GpuOdysseyModel)){
       let facing = new Vector3(0, 1, 0);
       facing.applyQuaternion(this.model.quaternion);
       return facing;
@@ -4145,7 +4146,7 @@ export class Creature extends GameObject {
 
   }
 
-  async loadModel(): Promise<OdysseyModel3D> {
+  async loadModel(): Promise<GpuOdysseyModel> {
     return await this.modelService.loadModel();
   }
 
@@ -4178,7 +4179,7 @@ export class Creature extends GameObject {
     return this.modelService.playAppearanceDeathVFX();
   }
 
-  async loadHead(generation?: number): Promise<OdysseyModel3D> {
+  async loadHead(generation?: number): Promise<GpuOdysseyModel> {
     return await this.modelService.loadHead(generation);
   }
 
@@ -4497,7 +4498,7 @@ export class Creature extends GameObject {
 
   setOpacity(opacity: number){
     super.setOpacity(opacity);
-    if(this.head instanceof OdysseyModel3D){
+    if(this.head instanceof GpuOdysseyModel){
       this.head.setOpacity(opacity);
     }
   }

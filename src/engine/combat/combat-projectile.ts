@@ -96,7 +96,7 @@ export function getProjectileImpactPosition(
     return out;
   }
 
-  const model = (target as Creature).model as OdysseyModel3D | undefined;
+  const model = (target as Creature).model;
   if(tryModelNodeWorldPos(model, ['impact'], out)){
     return out;
   }
@@ -112,7 +112,7 @@ function getMuzzleHookPosition(
   out: Vector3
 ): Vector3 {
   const weapon = offHand ? creature.equipment?.LEFTHAND : creature.equipment?.RIGHTHAND;
-  const weaponModel = weapon?.model as OdysseyModel3D | undefined;
+  const weaponModel = weapon?.model;
 
   // : rbullet/lbullet on creature, else bullethook on equipped weapon
   if(offHand){

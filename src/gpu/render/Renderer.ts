@@ -383,8 +383,12 @@ export class Renderer {
       .addPass(this.createPresentPass());
   }
 
-  /** Render a frame. Synchronous: records and submits one command buffer. */
-  render(scene: Node, camera: GPUCamera, target?: Texture): void {
+  /**
+   * Render a frame. Synchronous: records and submits one command buffer.
+   * `roots` are more subtrees drawn with the scene (nodes that live in
+   * another scene graph, such as the game's object containers).
+   */
+  render(scene: Node, camera: GPUCamera, target?: Texture, roots?: readonly Node[]): void {
     const gpu = this.gpu;
     let width: number, height: number, output: GPUTextureView, outputFormat: GPUTextureFormat;
     if (target) {
@@ -404,11 +408,16 @@ export class Renderer {
     this.elapsed += delta;
     this.camera = camera;
     if (this.autoUpdateMatrices) {
-      if (this.visibleMatricesOnly) scene.updateVisibleMatrixWorld();
-      else scene.updateMatrixWorld();
+      if (this.visibleMatricesOnly) {
+        scene.updateVisibleMatrixWorld();
+        if (roots) for (const root of roots) root.updateVisibleMatrixWorld();
+      } else {
+        scene.updateMatrixWorld();
+        if (roots) for (const root of roots) root.updateMatrixWorld();
+      }
     }
 
-    this.collect(scene);
+    this.collect(scene, roots);
     this.prepareObjects(camera);
     this.writeFrameUniforms(camera, width, height, this.elapsed, delta);
     this.lights.upload();
@@ -561,22 +570,25 @@ export class Renderer {
 
   // --- frame preparation ---------------------------------------------------
 
-  private collect(scene: Node): void {
+  private collect(scene: Node, roots?: readonly Node[]): void {
     for (const list of this.staticLists.values()) list.length = 0;
     this.dynamic.length = 0;
-    scene.traverseVisible((node) => {
-      const mesh = node as Mesh;
-      if (!mesh.isMesh || !mesh.material.visible) return;
-      if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.instances && !mesh.material.transparent) {
-        let list = this.staticLists.get(mesh.bundleGroup);
-        if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
-        list.push(mesh);
-      } else {
-        this.dynamic.push(mesh);
-      }
-    });
+    scene.traverseVisible(this.collectNode);
+    if (roots) for (const root of roots) root.traverseVisible(this.collectNode);
     for (const [key, list] of this.staticLists) if (list.length === 0) this.staticLists.delete(key);
   }
+
+  private readonly collectNode = (node: Node): void => {
+    const mesh = node as Mesh;
+    if (!mesh.isMesh || !mesh.material.visible) return;
+    if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.instances && !mesh.material.transparent) {
+      let list = this.staticLists.get(mesh.bundleGroup);
+      if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
+      list.push(mesh);
+    } else {
+      this.dynamic.push(mesh);
+    }
+  };
 
   private prepareObjects(camera: GPUCamera): void {
     const stats = this.stats;

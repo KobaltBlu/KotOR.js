@@ -1,4 +1,5 @@
 import { GameObject } from "@engine/module/GameObject";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { Creature } from "@engine/module/Creature";
 import { BaseItem } from "@engine/items/BaseItem";
 import { EffectDisguise } from "@engine/effects/EffectDisguise";
@@ -15,7 +16,7 @@ import { CExoLocString } from "@core/resource/CExoLocString";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TalentSpell } from "@engine/talents";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { Dice } from "@core/utility/Dice";
@@ -731,7 +732,7 @@ export class Item extends GameObject {
   }
 
   update(delta = 0){
-    if(this.model instanceof OdysseyModel3D)
+    if(this.model instanceof GpuOdysseyModel)
       this.model.update(delta);
   }
 
@@ -1524,9 +1525,9 @@ export class Item extends GameObject {
     return defaultModel;
   }
 
-  async loadModel(): Promise<OdysseyModel3D> {
+  async loadModel(): Promise<GpuOdysseyModel> {
     if(!this.baseItem){ 
-      this.model = new OdysseyModel3D;
+      this.model = GameModels.empty();
       return this.model;
     }
 
@@ -1534,19 +1535,19 @@ export class Item extends GameObject {
 
     try{
       const mdl = await MDLLoader.loader.load(defaultModel);
-      const model = await OdysseyModel3D.FromMDL(mdl, {
+      const model = await GameModels.create(mdl, {
         context: this.context,
         lighting: true,
+        castShadow: true,
+        hologram: !!this.possessor?.isHologram,
         // envmap assign — baseitems.2da PartEnvMap flags item parts to receive the
         // area envmap ("DEFAULT" resolves to the area's DefaultEnvMap).
         envMapOverride: this.baseItem.partEnvMap ? 'DEFAULT' : undefined,
-        //castShadow: false,
-        //receiveShadow: false
       });
       this.model = model;
       return this.model;
     }catch(e){
-      this.model = new OdysseyModel3D;
+      this.model = GameModels.empty();
       return this.model;
     }
   }
@@ -1568,7 +1569,7 @@ export class Item extends GameObject {
    * @param powered - Whether the weapon should be powered
    */
   setPowered(powered: boolean){
-    if(!(this.model instanceof OdysseyModel3D)){ return; }
+    if(!(this.model instanceof GpuOdysseyModel)){ return; }
     this.poweredDesired = powered;
     const currentAnimL = this.model.animationManager.currentAnimation || this.model.odysseyAnimationMap.get('off');
     if(!currentAnimL){ return; }
@@ -1616,7 +1617,7 @@ export class Item extends GameObject {
    * Call each frame from creature updateItems while the model is ticking.
    */
   updatePoweredAnimation(){
-    if(!this.pendingPoweredAnim || !(this.model instanceof OdysseyModel3D)){ return; }
+    if(!this.pendingPoweredAnim || !(this.model instanceof GpuOdysseyModel)){ return; }
     const anim = this.model.animationManager.currentAnimation;
     const name = (anim?.name || '').toLowerCase();
     // powerup finished (cleared) or already past it
@@ -1633,7 +1634,7 @@ export class Item extends GameObject {
    * Used for weapon flourish while body drive continues on the creature model.
    */
   playWeaponGesture(clipName: string): boolean {
-    if(!(this.model instanceof OdysseyModel3D) || !clipName){ return false; }
+    if(!(this.model instanceof GpuOdysseyModel) || !clipName){ return false; }
     const name = clipName.toLowerCase().trim();
     if(!this.model.odysseyAnimationMap?.has(name)){ return false; }
     this.model.playAnimation(name, false);

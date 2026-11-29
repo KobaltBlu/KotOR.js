@@ -1,4 +1,5 @@
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { WeaponType } from '@core/enums/combat/WeaponType';
@@ -10,7 +11,6 @@ import { isGrenadeItemType } from '@engine/combat/item-cast-grenade';
 import { getForceResistanceBonus } from '@engine/effects/effect-bonuses';
 import { Item } from '@engine/module/Item';
 import { canCreatureEquipItem } from '@engine/menu/action-menu-usable';
-import { OdysseyModel3D } from '@engine/render/three/odyssey';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/Creature';
 import {
@@ -136,12 +136,14 @@ export class CreatureEquipmentService {
 
   }
 
+  /** Tick hand models the body does not carry (a weapon on its hook advances with the body's update). */
   updateWeaponModels(delta = 0){
-    if(this.host.equipment.RIGHTHAND?.model instanceof OdysseyModel3D){
-      this.host.equipment.RIGHTHAND.model.update(delta);
-    }
-    if(this.host.equipment.LEFTHAND?.model instanceof OdysseyModel3D){
-      this.host.equipment.LEFTHAND.model.update(delta);
+    const attachments = this.host.model?.attachments;
+    for(const item of [this.host.equipment.RIGHTHAND, this.host.equipment.LEFTHAND]){
+      const model = item?.model;
+      if(model instanceof GpuOdysseyModel && !attachments?.includes(model)){
+        model.update(delta);
+      }
     }
   }
 
@@ -150,8 +152,10 @@ export class CreatureEquipmentService {
    * Mid-frame gesture/hand powered work stays in updateItems().
    */
   updateWearableEquipment(delta = 0){
-    if(this.host.equipment.HEAD){
-      this.host.equipment.HEAD.update(delta);
+    // A helmet on the head's gogglehook advances with the body's update.
+    const helm = this.host.equipment.HEAD;
+    if(helm && !(helm.model && this.host.model?.attachments?.includes(helm.model))){
+      helm.update(delta);
     }
     if(this.host.equipment.ARMS){
       this.host.equipment.ARMS.update(delta);
@@ -322,14 +326,14 @@ export class CreatureEquipmentService {
       case ModuleCreatureArmorSlot.RIGHTHAND:
         this.host.equipment.RIGHTHAND = item;
         await item.loadModel();
-        if(item.model instanceof OdysseyModel3D)
-          this.host.model?.rhand?.add(item.model);
+        if(item.model instanceof GpuOdysseyModel)
+          this.host.model?.attachToHook('rhand', item.model);
         return;
       case ModuleCreatureArmorSlot.LEFTHAND:
         this.host.equipment.LEFTHAND = item;
         await item.loadModel();
-        if(item.model instanceof OdysseyModel3D)
-          this.host.model?.lhand?.add(item.model);
+        if(item.model instanceof GpuOdysseyModel)
+          this.host.model?.attachToHook('lhand', item.model);
         return;
       case ModuleCreatureArmorSlot.RIGHTHAND2:
         this.host.equipment.RIGHTHAND2 = item;
@@ -396,7 +400,7 @@ export class CreatureEquipmentService {
         case ModuleCreatureArmorSlot.HEAD:
           if(this.host.equipment.HEAD){
             const item = this.host.equipment.HEAD;
-            try{ item.model?.parent?.remove(item.model); }catch(e){}
+            try{ if(item.model) this.host.model?.detachFromHook(item.model); }catch(e){}
             this.host.equipment.HEAD = undefined;
             item.onUnEquip(this.host);
             if(reloadModel){
@@ -452,7 +456,7 @@ export class CreatureEquipmentService {
           try{
             if(this.host.equipment.RIGHTHAND){
               const item = this.host.equipment.RIGHTHAND;
-              try{ this.host.model?.rhand?.remove(item.model); }catch(e){}
+              try{ if(item.model) this.host.model?.detachFromHook(item.model); }catch(e){}
               this.host.equipment.RIGHTHAND = undefined;
               // Return to inventory — do not destroy (AI weapon switches).
               item.onUnEquip(this.host);
@@ -476,7 +480,7 @@ export class CreatureEquipmentService {
           try{
             if(this.host.equipment.BELT){
               const item = this.host.equipment.BELT;
-              try{ this.host.model?.rhand?.remove(item.model); }catch(e){}
+              try{ if(item.model) this.host.model?.detachFromHook(item.model); }catch(e){}
               this.host.equipment.BELT = undefined;
               item.onUnEquip(this.host);
             }
@@ -488,7 +492,7 @@ export class CreatureEquipmentService {
           try{
             if(this.host.equipment.LEFTHAND){
               const item = this.host.equipment.LEFTHAND;
-              try{ this.host.model?.lhand?.remove(item.model); }catch(e){}
+              try{ if(item.model) this.host.model?.detachFromHook(item.model); }catch(e){}
               this.host.equipment.LEFTHAND = undefined;
               item.onUnEquip(this.host);
             }

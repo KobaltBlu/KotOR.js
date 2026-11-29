@@ -123,17 +123,20 @@ describe("GpuOdysseyModel", () => {
     model.wind = () => ({ x: 0, y: 0, z: 0 });
     const dangly = model.danglies[0].dangly;
     model.update(0.016);
+    model.prepareFrame(0.016);
     dangly.mode = DanglyMode.Hold;
 
     model.animateFrame = false;
     model.position.set(3, 0, 0);
     model.update(0.016);
+    model.prepareFrame(0.016);
     expect(model.matrixWorld.elements[12]).toBe(0);
     expect(dangly.mode).toBe(DanglyMode.Hold);
     expect(weapon.animateFrame).toBe(false);
 
     model.animateFrame = true;
     model.update(0.016);
+    model.prepareFrame(0.016);
     expect(model.matrixWorld.elements[12]).toBe(3);
     expect(weapon.animateFrame).toBe(true);
   });
@@ -146,17 +149,21 @@ describe("GpuOdysseyModel", () => {
     model.wind = () => ({ x: 0, y: 0, z: 0 });
 
     model.update(0.016);
+
+    model.prepareFrame(0.016);
     expect(dangly.mode).toBe(DanglyMode.Reset);
 
     dangly.mode = DanglyMode.Hold;
     model.position.set(1, 0, 0);
     model.update(0.016);
+    model.prepareFrame(0.016);
     expect(dangly.mode).toBe(DanglyMode.Step);
     expect(dangly.dt).toBeCloseTo(0.016, 6);
     expect(dangly.parentDelta.distanceTo(new Vector3(-1, 0, 0))).toBeLessThan(1e-6);
 
     model.position.set(20, 0, 0);
     model.update(0.016);
+    model.prepareFrame(0.016);
     expect(dangly.mode).toBe(DanglyMode.Reset);
   });
 
@@ -182,10 +189,12 @@ describe("GpuOdysseyModel", () => {
     expect(body.hturn).toBe(hturn);
     body.setHeadLook(0.5, 0.2);
     body.update(0.016);
+    body.prepareFrame(0.016);
     expect(hturn.rotation.z).toBeCloseTo(0.5);
     expect(hturn.rotation.x).toBeCloseTo(0.2);
     // Re-applied each frame against the animated baseline, never accumulated.
     body.update(0.016);
+    body.prepareFrame(0.016);
     expect(hturn.rotation.x).toBeCloseTo(0.2);
     body.clearHeadLook();
     expect(hturn.rotation.x).toBeCloseTo(0);
@@ -226,6 +235,7 @@ describe("GpuOdysseyModel", () => {
     lip.elapsed = 0.5;
     body.lip = lip;
     body.update(0.016);
+    body.prepareFrame(0.016);
     expect(body.nodes.get("face")!.quaternion.angleTo(shut)).toBeLessThan(1e-5);
     expect(lip.elapsed).toBe(0.5);
   });
@@ -237,6 +247,7 @@ describe("GpuOdysseyModel", () => {
     expect(body.attachToHook("torso", weapon)).toBe(true);
     expect(body.attachToHook("missing", weapon)).toBe(false);
     body.update(0.016);
+    body.prepareFrame(0.016);
     expect(spy).toHaveBeenCalledWith(0.016);
     body.detachFromHook(weapon);
     expect(weapon.parent).toBeNull();
@@ -291,6 +302,7 @@ describe("GpuOdysseyModel", () => {
 
     // Rest pose: identity palette.
     model.update(0);
+    model.prepareFrame(0);
     const rest = new Matrix4().fromArray(skinMesh!.skin!.palette);
     expect(rest.equals(new Matrix4())).toBe(true);
 
@@ -299,6 +311,7 @@ describe("GpuOdysseyModel", () => {
     bone.updateMatrix();
     model.onNodesPosed();
     model.update(0);
+    model.prepareFrame(0);
     const palette = new Matrix4().fromArray(skinMesh!.skin!.palette);
     const moved = new Vector3(2, 0, 0).applyMatrix4(palette);
     expect(moved.distanceTo(new Vector3(1, 1, 0))).toBeLessThan(1e-5);

@@ -1,4 +1,5 @@
 import { MathUtils, Vector3 } from "@math";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { ActionType } from '@core/enums/actions/ActionType';
 import { AnimationPlaybackMode } from '@core/enums/animation/AnimationPlaybackMode';
 import { CombatMode } from '@core/enums/combat/CombatMode';
@@ -69,7 +70,7 @@ export class CreatureAnimationService {
 
   updateAnimationState(){
 
-    if(!(this.host.model instanceof OdysseyModel3D))
+    if(!(this.host.model instanceof GpuOdysseyModel))
       return;
 
     let currentAnimation = this.host.model.getAnimationName();
@@ -240,7 +241,7 @@ export class CreatureAnimationService {
   }
 
   primeAnimationPose(){
-    if(!(this.host.model instanceof OdysseyModel3D)){
+    if(!(this.host.model instanceof GpuOdysseyModel)){
       return;
     }
     if(!this.host.animationState.animation){
@@ -350,7 +351,7 @@ export class CreatureAnimationService {
    * Caller must only invoke when model bones are initialized.
    */
   updateModelPlayback(delta = 0){
-    if(!(this.host.model instanceof OdysseyModel3D) || !this.host.model.bonesInitialized){
+    if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.bonesInitialized){
       return;
     }
 
@@ -400,7 +401,7 @@ export class CreatureAnimationService {
       this.host.distanceToCamera > CreatureAnimationService.skeletalEvalLodDistance
     ){
       const stride = Math.max(2, CreatureAnimationService.skeletalEvalLodStride | 0);
-      const modelAny = this.host.model as OdysseyModel3D & { _skeletalLodTick?: number };
+      const modelAny = this.host.model as GpuOdysseyModel & { _skeletalLodTick?: number };
       modelAny._skeletalLodTick = ((modelAny._skeletalLodTick | 0) + 1) % stride;
       if(modelAny._skeletalLodTick !== 0){
         this.host.model.animateFrame = false;
@@ -582,20 +583,20 @@ export class CreatureAnimationService {
 
   applyOverlayToBodyAndHead(name: string, data: SWAnimation){
     const flags = resolveOverlayStartFlags(this.host.overlayAnimationState?.animationIndex || 0);
-    if(this.host.model instanceof OdysseyModel3D){
+    if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.playOverlayAnimation(name, data, flags);
     }
-    if(this.host.head instanceof OdysseyModel3D){
+    if(this.host.head instanceof GpuOdysseyModel){
       this.host.head.playOverlayAnimation(name, data, flags);
     }
   }
 
   stopOverlayAnimation(){
     const stopFlag = this.host.overlayAnimationState.stopFlag || 0x80;
-    if(this.host.model instanceof OdysseyModel3D){
+    if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.animationManager?.stopOverlayAnimation(stopFlag);
     }
-    if(this.host.head instanceof OdysseyModel3D){
+    if(this.host.head instanceof GpuOdysseyModel){
       this.host.head.animationManager?.stopOverlayAnimation(stopFlag);
     }
     this.host.resetOverlayAnimationState();
@@ -875,7 +876,7 @@ export class CreatureAnimationService {
   }
 
   private unwindHeadTrackingLook(){
-    if(!(this.host.model instanceof OdysseyModel3D) || !this.host.model.hturn_g) return;
+    if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.hturn_g) return;
     this.host.headTrackingAngle = 0;
     this.host.headTrackingPitch = 0;
     applyHeadTrackingToHturn(this.host.model.hturn_g, 0, 0);
@@ -895,7 +896,7 @@ export class CreatureAnimationService {
       this.unwindHeadTrackingLook();
       return;
     }
-    if(!(this.host.model instanceof OdysseyModel3D) || !this.host.model.hturn_g){
+    if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.hturn_g){
       return;
     }
     if(!this.host.headTrackingEnabled){
@@ -1001,7 +1002,7 @@ export class CreatureAnimationService {
   }
 
   setPlayOutOfPlaceActive(active: boolean){
-    if(this.host.model instanceof OdysseyModel3D){
+    if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.playOutOfPlaceActive = !!active;
     }
   }
@@ -1010,7 +1011,7 @@ export class CreatureAnimationService {
     if(this.host.animationHideEquippedItemsActive) return;
     this.host.animationHideEquippedItemsActive = true;
     const hide = (item: Item | undefined) => {
-      if(item?.model instanceof OdysseyModel3D){
+      if(item?.model instanceof GpuOdysseyModel){
         item.model.visible = false;
       }
     };
@@ -1022,7 +1023,7 @@ export class CreatureAnimationService {
     if(!this.host.animationHideEquippedItemsActive) return;
     this.host.animationHideEquippedItemsActive = false;
     const show = (item: Item | undefined) => {
-      if(item?.model instanceof OdysseyModel3D){
+      if(item?.model instanceof GpuOdysseyModel){
         item.model.visible = true;
       }
     };

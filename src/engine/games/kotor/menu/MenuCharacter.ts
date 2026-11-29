@@ -1,4 +1,5 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUISlider, GUIControl } from "@engine/gui";
@@ -87,7 +88,7 @@ export class MenuCharacter extends GameMenu {
   BTN_CHANGE2: GUIButton;
   _3dViewModel: OdysseyModel3D;
   _3dView: LBL_3DView;
-  char: OdysseyModel3D;
+  char: GpuOdysseyModel;
   /** Invalidate overlapping async portrait loads (prevents duplicate meshes). */
   portraitGen: number = 0;
   /** Yaw applied by BTN_3DCHAR rotate (RotateCharacter ±10°). */
@@ -373,7 +374,7 @@ export class MenuCharacter extends GameMenu {
       objectCreature.equipment.ARMOR = new GameState.Module.Area.Item(creature.equipment.ARMOR.template);
     }
 
-    void objectCreature.loadModel().then( (model: OdysseyModel3D) => {
+    void objectCreature.loadModel().then( (model: GpuOdysseyModel) => {
       if(gen !== this.portraitGen || !this.bVisible){
         try{ model?.dispose?.(); }catch(e){}
         return;

@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { MiniGameType } from "@engine/enums/engine/MiniGameType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -14,7 +15,7 @@ import { AudioLoader } from "@engine/audio/AudioLoader";
 import { AmbientAudioEmitter } from "@engine/audio/AmbientAudioEmitter";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
-import type { OdysseyModel3D } from "@engine/render/three/odyssey";
+
 import { Quaternion, Vector3 } from "@math";
 import { MotionBlurController } from '@engine/render/MotionBlurController';
 

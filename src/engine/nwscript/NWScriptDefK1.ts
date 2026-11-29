@@ -1,4 +1,5 @@
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { playVisualAreaEffect } from "@engine/effects/play-visual-area-effect";
 import { AttackResult } from "@core/enums/combat/AttackResult";
@@ -36,7 +37,6 @@ import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { Planetary } from "@engine/world/Planetary";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
-import type { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { Dice } from "@core/utility/Dice";
 import { Utility } from "@core/utility/Utility";
 import { EventActivateItem, EventConversation, EventSpellCastAt, EventUserDefined, NWScriptEvent } from "@engine/nwscript/events";
@@ -3573,7 +3573,7 @@ NWScriptDefK1.Actions = {
             creature.setFacing(args[2].getFacing(), true);
             args[2].area.attachObject(creature);
             
-            creature.loadModel().then( (model: OdysseyModel3D) => {
+            creature.loadModel().then( (model: GpuOdysseyModel) => {
               model.userData.gameObject = creature;
               model.hasCollision = true;
               model.name = creature.getTag();
@@ -3595,7 +3595,7 @@ NWScriptDefK1.Actions = {
             plc.position.copy(args[2].position);
             plc.rotation.set(0, 0, args[2].getFacing());
 
-            plc.loadModel().then( (model: OdysseyModel3D) => {
+            plc.loadModel().then( (model: GpuOdysseyModel) => {
               plc.loadWalkmesh(model.name).then((pwk: OdysseyWalkMesh) => {
                 plc.model.userData.gameObject = plc;
                 
@@ -9661,7 +9661,7 @@ NWScriptDefK1.Actions = {
       args[1].area.attachObject(partyMember);
       partyMember.load();
       partyMember.clearAllActions();
-      partyMember.loadModel().then( (model: OdysseyModel3D) => {
+      partyMember.loadModel().then( (model: GpuOdysseyModel) => {
         partyMember.model.userData.gameObject = partyMember;
         partyMember.setPosition(args[1].position);
         partyMember.setFacing(args[1].getFacing(), true);
@@ -10469,7 +10469,7 @@ NWScriptDefK1.Actions = {
         item.rotation.order = 'ZYX';
         item.rotation.set(args[1].getFacing(), Math.PI/2, 0);
         item.load();
-        item.loadModel().then( (model: OdysseyModel3D) => {
+        item.loadModel().then( (model: GpuOdysseyModel) => {
           item.model.userData.gameObject = item;
           
           model.name = item.getTag();

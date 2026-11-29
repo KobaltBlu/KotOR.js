@@ -1,4 +1,5 @@
 import type { GameObject } from '@engine/module/GameObject';
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { isCreature } from '@engine/module/guards/isCreature';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
 import { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';
@@ -67,7 +68,7 @@ export class GameObjectDestructionService {
     try{
       this.host.container.removeFromParent();
       this.host.removeShadowBlob();
-      if(this.host.model instanceof OdysseyModel3D){
+      if(this.host.model instanceof GpuOdysseyModel){
         this.host.model.removeFromParent();
         this.host.model.dispose();
         this.host.model = undefined;

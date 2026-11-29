@@ -1,4 +1,5 @@
 import { Box3, Color, Euler, Line3, Quaternion, Sphere, Triangle, Vector2, Vector3, isVector3 } from "@math";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
 import type { Action } from "@engine/actions/Action";
 import { ActionQueue } from "@engine/actions/ActionQueue";
@@ -26,7 +27,9 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { LIPObject } from "@core/resource/LIPObject";
-import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
+import { GameModels } from "@engine/render/gpu/GameModels";
+import type { Node } from "@gpu/scene/Node";
+import { OdysseyObject3D } from "@engine/render/three/odyssey";
 import { markWorldMatrixDirty } from "@engine/render/worldMatrix";
 import { Utility } from "@core/utility/Utility";
 import { ComputedPath } from "@engine/pathfinding";
@@ -195,7 +198,7 @@ export class GameObject {
   room: AreaRoom;
   rooms: AreaRoom[] = [];
   /** ApplyShadowBlob — Fx_Shadow_S/M/L model attached under the object. */
-  shadowBlobModel: OdysseyModel3D;
+  shadowBlobModel: GpuOdysseyModel;
   /** gob shadows flag — TurnOffShadows / HideShadowBlob when false. */
   shadowsEnabled = true;
   roomIds: number[] = [];
@@ -203,7 +206,7 @@ export class GameObject {
 
   inventory: Item[] = [];
 
-  model: OdysseyModel3D;
+  model: GpuOdysseyModel;
   xOrientation: number;
   yOrientation: number;
   zOrientation: number;
@@ -846,7 +849,7 @@ export class GameObject {
    * @returns The animation length in seconds, or 0 if not found
    */
   getAnimationLength(animationState: number): number {
-    if (!this.model || !(this.model instanceof OdysseyModel3D)) {
+    if (!this.model || !(this.model instanceof GpuOdysseyModel)) {
       return 0;
     }
 
@@ -873,7 +876,7 @@ export class GameObject {
    * @deprecated
    */
   getAnimationLengthByName(animationName: string): number {
-    if (!this.model || !(this.model instanceof OdysseyModel3D)) {
+    if (!this.model || !(this.model instanceof GpuOdysseyModel)) {
       return 0;
     }
 
@@ -893,7 +896,7 @@ export class GameObject {
    * @deprecated
    */
   getCurrentAnimationLength(): number {
-    if (!this.model || !(this.model instanceof OdysseyModel3D)) {
+    if (!this.model || !(this.model instanceof GpuOdysseyModel)) {
       return 0;
     }
 
@@ -1480,13 +1483,12 @@ export class GameObject {
    * @deprecated
    */
   applyVisualEffect(resref = 'v_light'){
-    if(this.model instanceof OdysseyModel3D){
+    if(this.model instanceof GpuOdysseyModel){
       MDLLoader.loader.load(resref).then( (mdl: OdysseyModel) => {
-        OdysseyModel3D.FromMDL(mdl, {
+        GameModels.create(mdl, {
           context: this.context,
-          // manageLighting: false
-        }).then( (effectMDL: OdysseyModel3D) => {
-          if(this.model instanceof OdysseyModel3D){
+        }).then( (effectMDL: GpuOdysseyModel) => {
+          if(this.model instanceof GpuOdysseyModel){
             this.model.effects.push(effectMDL);
             this.model.add(effectMDL);
             const anim = effectMDL.playAnimation(0, false);
@@ -1494,7 +1496,7 @@ export class GameObject {
               effectMDL.stopAnimation();
               this.model.remove(effectMDL);
               setTimeout( () => {
-                if(this.model instanceof OdysseyModel3D){
+                if(this.model instanceof GpuOdysseyModel){
                   let index = this.model.effects.indexOf(effectMDL);
                   effectMDL.dispose();
                   this.model.effects.splice(index, 1);
@@ -2072,7 +2074,7 @@ export class GameObject {
    * GetReticlePoint — prefer lookathook.
    * Creatures / corpse placeables override (head_g / rootdummy).
    */
-  getReticleNode(){
+  getReticleNode(): Node | undefined {
     return this.presentationService.getReticleNode();
   }
 

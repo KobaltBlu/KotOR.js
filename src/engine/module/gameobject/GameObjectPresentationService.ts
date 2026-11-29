@@ -1,11 +1,13 @@
 import { Frustum, Matrix3, Quaternion, Vector3 } from "@math";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import type { Node } from "@gpu/scene/Node";
 import { CutsceneMode } from '@core/enums/dialog/CutsceneMode';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import type { AreaRoom } from '@engine/module/area/AreaRoom';
 import type { GameObject } from '@engine/module/GameObject';
 import { MDLLoader } from '@engine/loaders';
-import { OdysseyModel3D } from '@engine/render/three/odyssey';
+import { GameModels } from '@engine/render/gpu/GameModels';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -30,7 +32,7 @@ export class GameObjectPresentationService {
 
   getModel(){
     if((this.host.model as { isObject3D?: boolean } | undefined)?.isObject3D) return this.host.model;
-    return this.host.model = new OdysseyModel3D();
+    return this.host.model = GameModels.empty();
   }
 
   isVisible(){
@@ -95,15 +97,14 @@ export class GameObjectPresentationService {
 
   async applyShadowBlob(resref: string): Promise<void> {
     this.host.removeShadowBlob();
-    if(!resref || !(this.host.model instanceof OdysseyModel3D)) return;
+    if(!resref || !(this.host.model instanceof GpuOdysseyModel)) return;
     try{
       const mdl = await MDLLoader.loader.load(resref);
-      if(!mdl || !(this.host.model instanceof OdysseyModel3D)) return;
-      const blob = await OdysseyModel3D.FromMDL(mdl, {
+      if(!mdl || !(this.host.model instanceof GpuOdysseyModel)) return;
+      const blob = await GameModels.create(mdl, {
         context: this.host.context,
         castShadow: false,
         receiveShadow: false,
-        manageLighting: true,
         static: true,
       });
       blob.traverse((object) => {
@@ -184,7 +185,7 @@ export class GameObjectPresentationService {
     return this.host.model?.camerahook ? this.host.model.camerahook.position.z : 1.5;
   }
 
-  getReticleNode(){
+  getReticleNode(): Node | undefined {
     const model = this.host.model;
     if(!model) return undefined;
     return model.lookathook || model.talkdummy || model.headhook ||
@@ -228,7 +229,7 @@ export class GameObjectPresentationService {
     }
     if(this.host.container) this.host.container.updateMatrixWorld(force);
     else if(this.host.model) this.host.model.updateMatrixWorld(force);
-    if(this.host.model instanceof OdysseyModel3D) this.host.model.computeWorldBounds(this.host.box);
+    if(this.host.model instanceof GpuOdysseyModel) this.host.model.computeWorldBounds(this.host.box);
     this.host.collisionBoundsDirty = false;
     this.host.collisionMatrixDirty = false;
     return this.host.box;
@@ -248,7 +249,7 @@ export class GameObjectPresentationService {
   }
 
   setOpacity(opacity: number){
-    if(this.host.model instanceof OdysseyModel3D) this.host.model.setOpacity(opacity);
+    if(this.host.model instanceof GpuOdysseyModel) this.host.model.setOpacity(opacity);
   }
 
   static shadowBlobResRefFromSizeCategory(sizeCategory: number): string {

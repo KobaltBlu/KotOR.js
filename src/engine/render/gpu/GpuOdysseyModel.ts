@@ -1,5 +1,8 @@
 import type { IOdysseyModelFlare } from "@core/interface/odyssey/IOdysseyModelFlare";
-import { Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
+import { Box3, Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
+import { TwoDAManager } from "@core/managers/TwoDAManager";
+import type { ModelNodeName, IModelHandle } from "@engine/interface/odyssey/IModelHandle";
+import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { Dangly, Geometry, Mesh, Node } from "@gpu";
 import { SaberTrailRibbon } from "@engine/odyssey/SaberTrailRibbon";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
@@ -218,6 +221,8 @@ interface SkinBinding {
  * point-to-point) simulate on the GPU when built with a particle system;
  * animation controllers drive them and 'detonate' events fire explosions.
  */
+const _poseScale = new Vector3();
+
 type SyncedAnimationNodes = Pick<OdysseyModelAnimation, 'nodes' | 'rootNode'>;
 
 /** Supermodel animations with node ids remapped onto a model, per source MDL and node layout. */
@@ -233,7 +238,7 @@ function superAnimSyncCache(model: OdysseyModel, nodes: Map<string, GpuOdysseyNo
   return byAnimation;
 }
 
-export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
+export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, IModelHandle {
   readonly nodes = new Map<string, GpuOdysseyNode>();
   nodesById: GpuOdysseyNode[] = [];
   names: string[] = [];
@@ -287,6 +292,57 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   /** The attached head model, if any. Its nodes now live in this model's tables. */
   head?: GpuOdysseyModel;
   private skinsDirty = true;
+  /** Posed by an update since the last prepareFrame (matrices and skins are behind). */
+  private posedSinceFrame = true;
+
+  // --- What game logic reads of an object's model ---------------------------
+  /** Bounds the game caches here (computeWorldBounds fills it on request). */
+  box = new Box3();
+  sphere = new Sphere();
+  /** Game context the model was loaded for (menus' 3D views, the module). */
+  context: unknown = undefined;
+  /** Whether game collision treats this model as solid. */
+  hasCollision = false;
+  /** Walkmesh the game attached (room / placeable / door). */
+  wok?: OdysseyWalkMesh;
+  /** Effect models riding on this one, advanced with it. */
+  readonly effects: { update(delta: number): void }[] = [];
+  /** Flips each update (fog LOD poses every other frame on it). */
+  oddFrame = false;
+  /** Fade the game asked for (stealth, death); stored for its readers. */
+  opacity = 1;
+  /** Loader options the game built the model with. */
+  options: Record<string, unknown> = {};
+  /** Hook fields the game reassigned. */
+  private hookOverrides?: Record<string, GpuOdysseyNode | undefined>;
+  declare talkdummy?: GpuOdysseyNode;
+  declare cutscenedummy?: GpuOdysseyNode;
+  declare headhook?: GpuOdysseyNode;
+  declare camerahook?: GpuOdysseyNode;
+  declare camerahookm?: GpuOdysseyNode;
+  declare camerahookf?: GpuOdysseyNode;
+  declare freelookhook?: GpuOdysseyNode;
+  declare lookathook?: GpuOdysseyNode;
+  declare lightsaberhook?: GpuOdysseyNode;
+  declare deflecthook?: GpuOdysseyNode;
+  declare maskhook?: GpuOdysseyNode;
+  declare gogglehook?: GpuOdysseyNode;
+  declare rhand?: GpuOdysseyNode;
+  declare lhand?: GpuOdysseyNode;
+  declare impact?: GpuOdysseyNode;
+  declare impact_bolt?: GpuOdysseyNode;
+  declare headconjure?: GpuOdysseyNode;
+  declare handconjure?: GpuOdysseyNode;
+  declare trans?: GpuOdysseyNode;
+  declare modelhook?: GpuOdysseyNode;
+  declare bullethook0?: GpuOdysseyNode;
+  declare bullethook1?: GpuOdysseyNode;
+  declare bullethook2?: GpuOdysseyNode;
+  declare bullethook3?: GpuOdysseyNode;
+  declare gunhook0?: GpuOdysseyNode;
+  declare gunhook1?: GpuOdysseyNode;
+  declare gunhook2?: GpuOdysseyNode;
+  declare gunhook3?: GpuOdysseyNode;
 
   private constructor(readonly sourceModel: OdysseyModel) {
     super();
@@ -313,6 +369,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     return instance;
   }
 
+  /** A model with no nodes or animations (stands in when an MDL is missing). */
+  static empty(): GpuOdysseyModel {
+    return new GpuOdysseyModel({
+      names: [], animations: [], geometryHeader: { modelName: '' }, modelHeader: { superModelName: 'NULL' },
+    } as unknown as OdysseyModel);
+  }
+
   /** Resolves when every mesh's textures are bound. */
   ready: Promise<void> = Promise.resolve();
 
@@ -335,15 +398,21 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     else if (name !== 'powerdown') this.playAnimation('off', true);
   }
 
-  /** Advance animation and refresh skin palettes. */
+  /**
+   * Advance animation: clips and their events, the head's clips, lip sync,
+   * head look and attachments. This is the game's tick; what a drawn frame
+   * needs from the pose (world matrices, skin palettes, dangly sway, saber
+   * trails, emitters) happens in prepareFrame.
+   */
   update(delta: number): void {
     this.posedThisFrame = false;
+    for (let i = 0; i < this.effects.length; i++) this.effects[i].update(delta);
     if (this.pendingPowered && (this.getAnimationName() ?? '').toLowerCase() !== 'powerup') {
       this.pendingPowered = false;
       if (this.powered) this.playAnimation('powered', true);
     }
-    // Without animateFrame (hidden and not kept posing), clips and particles
-    // still advance but nothing is posed, skinned or simulated until it shows.
+    // Without animateFrame (hidden and not kept posing), clips advance but
+    // nothing is posed until it shows.
     const posing = this.animateFrame;
     const hturn = posing && this.headLook ? this.hturn : undefined;
     // Animation must not blend from last frame's looked pose.
@@ -363,8 +432,26 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
         applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch);
         this.skinsDirty = true;
       }
+    }
+    if (this.posedThisFrame) this.posedSinceFrame = true;
+    for (const child of this.attachments) {
+      child.wind ??= this.wind;
+      child.animateFrame = posing;
+      child.update(delta);
+    }
+    this.oddFrame = !this.oddFrame;
+  }
+
+  /**
+   * Bring a drawn frame up to date with the pose: world matrices, skin
+   * palettes, dangly sway and saber trails (when posing, or posed since the
+   * last frame), and emitters, for this model and its attachments.
+   */
+  prepareFrame(delta: number): void {
+    if (this.animateFrame || this.posedSinceFrame) {
+      this.posedSinceFrame = false;
       this.updateMatrixWorld();
-      if (this.skinsDirty || this.posedThisFrame) this.updateSkins();
+      if (this.skinsDirty) this.updateSkins();
       if (this.danglies.length) this.updateDanglies(delta);
       if (this.saberTrails.length) this.updateSaberTrails(delta);
     }
@@ -381,11 +468,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
         emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null);
       }
     }
-    for (const child of this.attachments) {
-      child.wind ??= this.wind;
-      child.animateFrame = posing;
-      child.update(delta);
-    }
+    for (const child of this.attachments) child.prepareFrame(delta);
   }
 
   /**
@@ -484,6 +567,14 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     if (!clip) return undefined;
     const state = { loop, cFrame: 0, elapsed: 0, lastTime: 0, delta: 0, lastEvent: -1, events: [] as unknown[], speed: 1 };
     this.animationManager.playAnimation(clip, loop ? AuroraAnimationFlag.LOOPING : AuroraAnimationFlag.FIRE_FORGET, state as never);
+    // The game reads the clip's animations.2da row (flags, looping) off the state.
+    const current = this.animationManager.currentAnimation;
+    const rows = current ? TwoDAManager.datatables.get('animations')?.rows : undefined;
+    if (rows) {
+      for (let i = 0, len = rows.length; i < len; i++) {
+        if (rows[i].name === current!.name) { this.animationManager.currentAnimationState.animation = rows[i]; break; }
+      }
+    }
     return clip;
   }
 
@@ -523,9 +614,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     return this.animationManager.currentAnimation?.name;
   }
 
-  /** 'detonate' fires the index-th explosion emitter; other events belong to game logic. */
+  /** 'detonate' fires the index-th explosion emitter; other events go to game logic as 'playEvent'. */
   playEvent(name: string, index: number): void {
-    if (name !== 'detonate') return;
+    if (name !== 'detonate') {
+      this.dispatchEvent({ type: 'playEvent', event: name } as never);
+      return;
+    }
     let i = 0;
     for (const { emitter } of this.emitters) {
       if (emitter.control.updateMode !== 'Explosion') continue;
@@ -545,6 +639,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     for (const { emitter } of this.emitters) emitter.dispose();
     this.emitters.length = 0;
     for (const child of this.attachments) child.disposeEmitters();
+    this.head?.disposeEmitters();
   }
 
   /** Transforms everywhere; material controllers on meshes; light and emitter controllers where they exist. */
@@ -587,6 +682,117 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
 
   onNodesPosed(): void {
     this.skinsDirty = true;
+  }
+
+  get modelHeader(): OdysseyModel['modelHeader'] { return this.sourceModel.modelHeader; }
+  get geometryHeader(): OdysseyModel['geometryHeader'] { return this.sourceModel.geometryHeader; }
+  /** The game's names for animations / animationMap. */
+  get odysseyAnimations(): OdysseyModelAnimation[] { return this.animations; }
+  get odysseyAnimationMap(): Map<string, OdysseyModelAnimation> { return this.animationMap; }
+  get attachedHead(): GpuOdysseyModel | null { return this.head ?? null; }
+  /** The head-turn bone (the attached head's once there is one). */
+  get hturn_g(): GpuOdysseyNode | undefined { return this.hturn ?? this.nodes.get('hturn_g'); }
+  set hturn_g(node: GpuOdysseyNode | undefined) { this.hturn = node; }
+
+  setOpacity(opacity: number): void {
+    this.opacity = opacity;
+  }
+
+  /** Node matrices recompose only when their transform changes, so freezing is a no-op. */
+  disableMatrixUpdate(): void {}
+  enableMatrixUpdate(): void {}
+  /** Skins bind at load; kept for callers that rebind after reparenting. */
+  buildSkeleton(): void {}
+  ensureNodesById(): void {}
+
+  /**
+   * Resolve a node the way MDL hooks resolve: the engine hook field, then the
+   * lowercased node name, then the name as given. A list tries each in order.
+   */
+  findNode(name: ModelNodeName): GpuOdysseyNode | undefined {
+    if (typeof name !== 'string') {
+      for (const each of name) {
+        const node = this.findNode(each);
+        if (node) return node;
+      }
+      return undefined;
+    }
+    if (!name) return undefined;
+    const key = name.toLowerCase();
+    if (key === 'hturn_g') return this.hturn_g;
+    return this.hookOverrides?.[key] ?? this.nodes.get(key) ?? this.nodes.get(name);
+  }
+
+  hasNode(name: ModelNodeName): boolean {
+    return !!this.findNode(name);
+  }
+
+  getNodeWorldPosition(name: ModelNodeName, out: Vector3): boolean {
+    const node = this.findNode(name);
+    if (!node) return false;
+    node.updateWorldMatrix(true, false);
+    out.setFromMatrixPosition(node.matrixWorld);
+    return true;
+  }
+
+  getNodeWorldPose(name: ModelNodeName, outPosition: Vector3, outQuaternion: Quaternion): boolean {
+    const node = this.findNode(name);
+    if (!node) return false;
+    node.updateWorldMatrix(true, false);
+    node.matrixWorld.decompose(outPosition, outQuaternion, _poseScale);
+    return true;
+  }
+
+  getNodeWorldMatrix(name: ModelNodeName, out: Matrix4): boolean {
+    const node = this.findNode(name);
+    if (!node) return false;
+    node.updateWorldMatrix(true, false);
+    out.copy(node.matrixWorld);
+    return true;
+  }
+
+  /** World bounds of the model's meshes (skins at rest), written into `out`. */
+  computeWorldBounds(out: Box3): Box3 {
+    this.updateWorldMatrix(true, true);
+    return out.setFromObject(this as never);
+  }
+
+  /** The MDL root node. */
+  getRootOdysseyNode(): GpuOdysseyNode | undefined {
+    for (const child of this.children) if ((child as GpuOdysseyNode).odysseyModelNode) return child as GpuOdysseyNode;
+    return undefined;
+  }
+
+  /** traverse, skipping the subtree under the node named `ignoreName`. */
+  traverseIgnore(ignoreName: string, callback: (node: Node) => void): void {
+    const walk = (node: Node): void => {
+      if (node.name === ignoreName) return;
+      callback(node);
+      for (const child of node.children) walk(child);
+    };
+    walk(this);
+  }
+
+  /**
+   * Play an overlay clip carrying the game's animations.2da row (gestures,
+   * talk) on this model only.
+   */
+  playOverlayAnimation(animation: OdysseyModelAnimation | string | number, data?: { looping?: unknown }, flags?: number): void {
+    const clip = this.resolveAnimation(animation);
+    if (!clip) return;
+    const loop = !!data?.looping;
+    const state = { loop, cFrame: 0, elapsed: 0, lastTime: 0, delta: 0, lastEvent: -1, events: [] as unknown[], animation: data };
+    let f = typeof flags === 'number' ? flags : AuroraAnimationFlag.OVERLAY_SLOT;
+    if (!(f & AuroraAnimationFlag.OVERLAY_SLOT) && !(f & AuroraAnimationFlag.ADDITIVE_GESTURE)) f |= AuroraAnimationFlag.OVERLAY_SLOT;
+    if (loop) f |= AuroraAnimationFlag.LOOPING;
+    else if (!(f & AuroraAnimationFlag.FIRE_FORGET) && !(f & AuroraAnimationFlag.ADDITIVE_GESTURE)) f |= AuroraAnimationFlag.FIRE_FORGET;
+    this.animationManager.playOverlayAnimation(clip, f, state as never);
+  }
+
+  /** Stop drawing and simulating: emitters stop and the model leaves its parent. */
+  dispose(): void {
+    this.disposeEmitters();
+    this.removeFromParent();
   }
 
   resolveAnimation(animation: OdysseyModelAnimation | string | number): OdysseyModelAnimation | undefined {
@@ -807,4 +1013,15 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       sphere.radius = binding.restSphere.radius * 1.25 + reach;
     }
   }
+}
+
+/** Hook fields game logic reads (model.camerahook, model.rhand, ...), resolved from the node table. */
+for (const hook of ['talkdummy', 'cutscenedummy', 'headhook', 'camerahook', 'camerahookm', 'camerahookf', 'freelookhook', 'lookathook', 'lightsaberhook', 'deflecthook', 'maskhook', 'gogglehook', 'rhand', 'lhand', 'impact', 'impact_bolt', 'headconjure', 'handconjure', 'trans', 'modelhook', 'bullethook0', 'bullethook1', 'bullethook2', 'bullethook3', 'gunhook0', 'gunhook1', 'gunhook2', 'gunhook3']) {
+  Object.defineProperty(GpuOdysseyModel.prototype, hook, {
+    configurable: true,
+    get(this: GpuOdysseyModel) { return this.findNode(hook); },
+    set(this: GpuOdysseyModel, node: GpuOdysseyNode | undefined) {
+      ((this as unknown as { hookOverrides?: Record<string, GpuOdysseyNode | undefined> }).hookOverrides ??= {})[hook] = node;
+    },
+  });
 }
