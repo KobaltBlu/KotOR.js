@@ -275,8 +275,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #endif
   rgb = rgb * shadow_factor(input.worldPosition, n, flatLightmapped);
 #endif
+  // Models whose MDL header clears the fogged flag (skyboxes) ignore fog.
+#ifndef IGNORE_FOG
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   rgb = mix(rgb, frame.fogColor.rgb, fog_factor(frame, distance));
+#endif
 #ifdef USE_HOLOGRAM
   var holoUv = vec2<f32>(0.5);
 #ifdef USE_UV

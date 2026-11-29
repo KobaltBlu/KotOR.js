@@ -42,6 +42,13 @@ export interface OdysseyMaterialOptions {
    * textured or not, instead of white.
    */
   useTweakColor?: boolean;
+  /** The MDL header's fogged flag: false draws the meshes without area fog (skyboxes). Default true. */
+  fogged?: boolean;
+}
+
+/** Whether a model's meshes take area fog: its MDL header's fogged flag (on when the header doesn't say). */
+export function isModelFogged(model: Pick<OdysseyModel, 'modelHeader'>): boolean {
+  return model.modelHeader?.fogged !== false;
 }
 
 export interface GpuModelBuildOptions extends OdysseyMaterialOptions {
@@ -77,6 +84,7 @@ export async function buildGpuModel(model: OdysseyModel, options: GpuModelBuildO
   const root = new Group();
   root.name = model.geometryHeader?.modelName ?? '';
   const pending: Promise<void>[] = [];
+  options = { ...options, fogged: options.fogged ?? isModelFogged(model) };
   const visit = (source: OdysseyModelNode, parent: Node) => {
     const node = new Node();
     node.name = source.name ?? '';
@@ -251,6 +259,7 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     material.side = 'double';
   }
   if (options.receiveShadow) material.defines.USE_SHADOWS = true;
+  if (options.fogged === false) material.defines.IGNORE_FOG = true;
   const selfIllum = node.controllers?.get(OdysseyModelControllerType.SelfIllumColor)?.data?.[0];
   if (selfIllum) { material.params[3] = selfIllum.x; material.params[4] = selfIllum.y; material.params[5] = selfIllum.z; }
   if (node.nAnimateUV && (node.fUVDirectionX || node.fUVDirectionY || node.fUVJitter)) {

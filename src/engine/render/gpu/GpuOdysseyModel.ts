@@ -28,7 +28,7 @@ import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlaye
 import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { buildDynamicMesh, buildForceShieldMesh, buildSkinMesh, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
+import { buildDynamicMesh, buildForceShieldMesh, buildSkinMesh, isModelFogged, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 import { createGpuEmitter, supportsGpuEmitter, type GpuEmitterHandle, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import { buildAabbMesh, type AabbNodeFaces } from "@engine/render/gpu/GpuAabbMesh";
 import type { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
@@ -387,6 +387,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    */
   static async create(model: OdysseyModel, textures: GpuTextureCache, options: GpuOdysseyModelOptions = {}): Promise<GpuOdysseyModel> {
     const instance = new GpuOdysseyModel(model);
+    options = { ...options, fogged: options.fogged ?? isModelFogged(model) };
     instance.textures = textures;
     instance.buildOptions = options;
     const pending: Promise<void>[] = [];
@@ -791,6 +792,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
 
   get modelHeader(): OdysseyModel['modelHeader'] { return this.sourceModel.modelHeader; }
   get geometryHeader(): OdysseyModel['geometryHeader'] { return this.sourceModel.geometryHeader; }
+  /** The MDL header's fogged flag: false for models drawn without area fog (skyboxes). */
+  get affectedByFog(): boolean { return isModelFogged(this.sourceModel); }
   /** The game's names for animations / animationMap. */
   get odysseyAnimations(): OdysseyModelAnimation[] { return this.animations; }
   get odysseyAnimationMap(): Map<string, OdysseyModelAnimation> { return this.animationMap; }
