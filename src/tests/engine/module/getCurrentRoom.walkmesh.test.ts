@@ -26,7 +26,6 @@ jest.mock("@core/filesystem/ConfigClient", () => ({
 import "@engine/module/Trigger";
 import { Door } from "@engine/module/Door";
 import { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
-import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 import { makeGridWalkmesh } from "../odyssey/walkmesh-test-utils";
 
 /** Two rooms whose boxes both contain (5, 5); only the second has floor there. */
@@ -62,7 +61,7 @@ describe("getCurrentRoom walkmesh hit", () => {
 
   it("MiniGamePlayer attaches to the room whose walkmesh is under it", () => {
     const rooms = makeRooms().map((room) => {
-      const model: any = Object.create(OdysseyModel3D.prototype);
+      const model: any = {};
       model.box = room.box;
       return { ...room, model };
     });

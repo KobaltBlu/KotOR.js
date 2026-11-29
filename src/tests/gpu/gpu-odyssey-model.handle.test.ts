@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * OdysseyModel3D implements IModelHandle: game logic reads named-node poses
+ * GpuOdysseyModel implements IModelHandle: game logic reads named-node poses
  * and bounds through it instead of walking the scene graph.
  */
 import { describe, expect, it, jest } from "@jest/globals";
@@ -17,56 +17,69 @@ jest.mock("@core/filesystem/ConfigClient", () => ({
 }));
 
 import "@engine/module/Trigger";
-import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
-import { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
+import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 
-function makeModel(){
-  const model = new OdysseyModel3D();
-  model.position.set(10, 0, 0);
-  model.rotation.z = Math.PI / 2;
+const textures = {
+  load: async (): Promise<null> => null,
+  loadLightmap: async (): Promise<null> => null,
+  animate: (): void => undefined,
+  bindLightmap: (): void => undefined,
+} as unknown as GpuTextureCache;
 
-  const hand = new OdysseyObject3D();
-  hand.name = 'rhand';
-  hand.position.set(1, 0, 2);
-  model.add(hand);
-  model.rhand = hand;
-
-  const named = new OdysseyObject3D();
-  named.name = 'Gun_Barrel';
-  named.position.set(0, 3, 0);
-  model.add(named);
-  model.nodes.set('gun_barrel', named);
-
-  // A 2×2×2 mesh node: bounds come from its geometry's box.
-  const mesh = Object.assign(new OdysseyObject3D(), {
-    geometry: {
-      boundingBox: { min: new Vector3(-1, -1, -1), max: new Vector3(1, 1, 1) },
-      computeBoundingBox(){},
-      getAttribute(): undefined { return undefined; },
-    },
-  });
-  mesh.position.set(0, 0, 5);
-  model.add(mesh);
-  return { model, hand, named };
+function node(name: string, nameIndex: number, position: Vector3, extra: Record<string, unknown> = {}, children: unknown[] = []): any {
+  return {
+    name, nameIndex, nodeNumber: nameIndex, nodeType: OdysseyModelNodeType.Header,
+    position, quaternion: new Quaternion(), controllers: new Map(), children, ...extra,
+  };
 }
 
-describe("OdysseyModel3D model handle", () => {
-  it("resolves hook fields, lowercased node names, then lists in order", () => {
-    const { model, hand, named } = makeModel();
+/** A 2×2×2 cube's corners, for a mesh node whose bounds are known. */
+function cube(): Record<string, unknown> {
+  const vertices = [-1, -1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1, -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1];
+  return {
+    nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh, flagRender: true,
+    vertices, normals: vertices.map(() => 0), tvectors: [vertices.slice(0, 16).map(() => 0)],
+    indices: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7], textureMap1: "", diffuse: { r: 1, g: 1, b: 1 },
+  };
+}
+
+async function makeModel(){
+  const hand = node("rhand", 1, new Vector3(1, 0, 2));
+  const named = node("Gun_Barrel", 2, new Vector3(0, 3, 0));
+  const mesh = node("box", 3, new Vector3(0, 0, 5), cube());
+  const root = node("root", 0, new Vector3(), {}, [hand, named, mesh]);
+  const mdl = {
+    rootNode: root, names: ["root", "rhand", "Gun_Barrel", "box"], animations: [],
+    geometryHeader: { modelName: "handle" }, modelHeader: { superModelName: "NULL" },
+  } as unknown as OdysseyModel;
+  const model = await GpuOdysseyModel.create(mdl, textures);
+  model.position.set(10, 0, 0);
+  model.rotation.z = Math.PI / 2;
+  model.updateMatrixWorld(true);
+  return { model, hand: model.nodes.get("rhand")!, named: model.nodes.get("gun_barrel")! };
+}
+
+describe("GpuOdysseyModel model handle", () => {
+  it("resolves hook fields, lowercased node names, then lists in order", async () => {
+    const { model, hand, named } = await makeModel();
     expect(model.findNode('RHAND')).toBe(hand);
+    expect(model.rhand).toBe(hand);
     expect(model.findNode('Gun_Barrel')).toBe(named);
     expect(model.findNode(['handconjure', 'gun_barrel', 'rhand'])).toBe(named);
     expect(model.findNode(['nope', 'missing'])).toBeUndefined();
     expect(model.hasNode('lhand')).toBe(false);
   });
 
-  it("world position / pose / matrix match the node's own world transform", () => {
-    const { model, hand } = makeModel();
+  it("world position / pose / matrix match the node's own world transform", async () => {
+    const { model, hand } = await makeModel();
     const pos = new Vector3();
     expect(model.getNodeWorldPosition('rhand', pos)).toBe(true);
     const expected = hand.getWorldPosition(new Vector3());
-    expect(pos.distanceTo(new Vector3(expected.x, expected.y, expected.z))).toBeLessThan(1e-9);
+    expect(pos.distanceTo(expected)).toBeLessThan(1e-9);
     // 90° yaw maps local (1,0,2) to world (10, 1, 2).
     expect(pos.x).toBeCloseTo(10, 9);
     expect(pos.y).toBeCloseTo(1, 9);
@@ -87,10 +100,10 @@ describe("OdysseyModel3D model handle", () => {
     expect(untouched.toArray()).toEqual([7, 7, 7]);
   });
 
-  it("computeWorldBounds covers the mesh nodes' boxes in world space", () => {
-    const { model } = makeModel();
+  it("computeWorldBounds covers the mesh nodes' boxes in world space", async () => {
+    const { model } = await makeModel();
     const box = model.computeWorldBounds(new Box3());
-    // The box at local z 5 under a 90° yaw and a (10,0,0) offset.
+    // The cube at local z 5 under a 90° yaw and a (10,0,0) offset.
     const expected = [[9, -1, 4], [11, 1, 6]];
     box.min.toArray().forEach((v, i) => expect(v).toBeCloseTo(expected[0][i], 9));
     box.max.toArray().forEach((v, i) => expect(v).toBeCloseTo(expected[1][i], 9));

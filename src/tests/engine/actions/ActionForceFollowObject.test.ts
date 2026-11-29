@@ -13,10 +13,6 @@ jest.mock("@engine/render/three/odyssey", () => ({
   OdysseyLight3D: class {},
 }));
 
-jest.mock("@engine/render/three/odyssey/OdysseyModel3D", () => ({
-  OdysseyModel3D: class {},
-}));
-
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     module: { area: { id: 1, getNearestWalkablePoint: (p: Vector3) => p.clone() } },

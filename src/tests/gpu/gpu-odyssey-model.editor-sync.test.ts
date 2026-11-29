@@ -42,7 +42,7 @@ function editableModel() {
   const root = node("root", 0, {}, [plate]);
   const listeners = new Set<(event: OdysseyModelChangeEvent) => void>();
   const model = {
-    rootNode: root, names: ["root", "plate", "cap"], animations: [],
+    rootNode: root, names: ["root", "plate", "cap"], animations: [] as unknown[],
     geometryHeader: { modelName: "plate" }, modelHeader: { superModelName: "NULL" },
     addChangeListener(listener: (event: OdysseyModelChangeEvent) => void) { listeners.add(listener); return () => listeners.delete(listener); },
     emit(kind: OdysseyModelChangeEvent["kind"], nodeUUID?: string) { listeners.forEach((l) => l({ kind, model: model as any, nodeUUID })); },

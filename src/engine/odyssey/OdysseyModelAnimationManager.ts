@@ -47,7 +47,7 @@ import {
  *
  * External bone writers that must call markNodeTransformDirty (or equivalent):
  * LipSyncPlayer, applyHeadTrackingToHturn / CreatureAnimationService,
- * EffectVisualEffect node copy, OdysseyModel3DEditorSync.
+ * EffectVisualEffect node copy, GpuOdysseyModelEditorSync.
  *
  * @file OdysseyModelAnimationManager.ts
  */

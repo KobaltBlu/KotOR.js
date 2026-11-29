@@ -154,7 +154,7 @@ export class UI3DRenderer extends EventListenerModel {
   deltaTimeFixed: number = 0;
 
   /**
-   * Dangly mesh wind preview (0–2, matches ARE WindPower). Used when this renderer is OdysseyModel3D context (e.g. model viewer); overrides module.area wind when set.
+   * Dangly mesh wind preview (0–2, matches ARE WindPower). Used when this renderer is a model's context (e.g. model viewer); overrides module.area wind when set.
    */
   windowPower: number = 1;
 
@@ -228,7 +228,7 @@ export class UI3DRenderer extends EventListenerModel {
   queuedAnimationFrame: number;
 
   /** Every model in the scene, for the scene graph tree. */
-  odysseyModels: (KotOR.OdysseyModel3D | KotOR.GpuOdysseyModel)[] = [];
+  odysseyModels: KotOR.GpuOdysseyModel[] = [];
   selectionBox: SelectionBox = { visible: false, object: null, fallback: false, userData: {} };
   /** World bounds of the selection, refreshed with the box each frame. */
   private readonly selectionBounds = new Box3();
@@ -1175,7 +1175,7 @@ export class UI3DRenderer extends EventListenerModel {
       else this.unselectable.add(object);
 
       object.traverse( (node) => {
-        if(node instanceof KotOR.OdysseyModel3D || node instanceof KotOR.GpuOdysseyModel){
+        if(node instanceof KotOR.GpuOdysseyModel){
           if(this.odysseyModels.indexOf(node) == -1){
             this.odysseyModels.push(node);
           }
@@ -1190,7 +1190,7 @@ export class UI3DRenderer extends EventListenerModel {
     object.removeFromParent();
 
     object.traverse( (node) => {
-      if(node instanceof KotOR.OdysseyModel3D || node instanceof KotOR.GpuOdysseyModel){
+      if(node instanceof KotOR.GpuOdysseyModel){
         const index = this.odysseyModels.indexOf(node);
         if(index >= 0){
           this.odysseyModels.splice(index, 1);
@@ -1213,7 +1213,7 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   /** Swap a model a full rebuild replaced in the Forge registry. */
-  replaceOdysseyModelInRegistry(prev: KotOR.OdysseyModel3D | KotOR.GpuOdysseyModel, next: KotOR.OdysseyModel3D | KotOR.GpuOdysseyModel): void {
+  replaceOdysseyModelInRegistry(prev: KotOR.GpuOdysseyModel, next: KotOR.GpuOdysseyModel): void {
     const index = this.odysseyModels.indexOf(prev);
     if (index >= 0) {
       this.odysseyModels[index] = next;

@@ -43,10 +43,6 @@ jest.mock("@engine/render/three/odyssey", () => ({
   OdysseyLight3D: class {},
 }));
 
-jest.mock("@engine/render/three/odyssey/OdysseyModel3D", () => ({
-  OdysseyModel3D: class {},
-}));
-
 jest.mock("@engine/pathfinding/walk-line-clear", () => ({
   hasWalkLineClear: () => ({
     ok: true,

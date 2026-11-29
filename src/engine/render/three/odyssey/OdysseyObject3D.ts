@@ -3,7 +3,6 @@ import { Box3, Matrix4, Quaternion, Vector3 } from "@math";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
-import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
 
 /**
  * OdysseyObject3D class.
@@ -15,7 +14,7 @@ import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class OdysseyObject3D extends Node {
-  odysseyModel: OdysseyModel3D;
+  odysseyModel: Node;
   odysseyModelNode: OdysseyModelNode;
   sourceNodeUUID: string;
   NodeType: number;

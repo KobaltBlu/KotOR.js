@@ -12,7 +12,7 @@ export type ModelNodeName = string | readonly string[];
  * Positions and poses are in world space and always reflect the model's
  * current transform (the implementation brings world matrices up to date).
  *
- * Implemented by the render backend's model class (OdysseyModel3D today).
+ * Implemented by the render backend's model class (GpuOdysseyModel).
  */
 export interface IModelHandle {
   /** True when the model has a node for `name`. */

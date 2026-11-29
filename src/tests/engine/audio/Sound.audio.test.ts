@@ -68,10 +68,6 @@ jest.mock('@engine/module/GameObject', () => ({
   },
 }));
 
-jest.mock('@engine/render/three/odyssey/OdysseyModel3D', () => ({
-  OdysseyModel3D: class {},
-}));
-
 jest.mock('@engine/loaders', () => ({
   MDLLoader: {},
   ResourceLoader: {},
