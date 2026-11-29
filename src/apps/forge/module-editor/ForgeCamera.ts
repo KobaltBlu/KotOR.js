@@ -1,11 +1,15 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
-import { MathUtils, Quaternion, Vector3 } from "@math";
+import { MathUtils, Matrix4, Quaternion, Vector3 } from "@math";
 import {
   cameraOrientationFromYaw,
   setCameraOrientationFromYaw,
   yawFromCameraOrientation,
 } from "@apps/forge/helpers/cameraOrientation";
+
+/** The lens box: drawn and picked around the camera at its height. */
+const CAMERA_HELPER_SHAPE: KotOR.MarkerShape = { kind: 'box', x: 0.5, y: 0.5, z: 0.5 };
+const _lensLocal = new Matrix4();
 
 export class ForgeCamera extends ForgeGameObject {
   aspectRatio: number = 1;
@@ -91,6 +95,13 @@ export class ForgeCamera extends ForgeGameObject {
     this.setHelperBounds('camera-helper', [-0.25, -0.25, this.height - 0.25], [0.25, 0.25, this.height + 0.25]);
     this.context?.attachCamera?.(this.perspectiveCamera);
     this.updateBoundingBox();
+  }
+
+  /** A wireframe box around the lens (the frustum is drawn as editor lines); picking it selects the camera. */
+  gpuMarkers(): KotOR.ForgeMarker[] {
+    this.container.updateWorldMatrix(true, false);
+    const marker = this.helperMarker('camera-helper', CAMERA_HELPER_SHAPE, 0xffaa00, _lensLocal.makeTranslation(0, 0, this.height));
+    return marker ? [marker] : [];
   }
 
   getGITInstance(): KotOR.GFFStruct {

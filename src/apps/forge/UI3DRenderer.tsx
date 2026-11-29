@@ -864,9 +864,9 @@ export class UI3DRenderer extends EventListenerModel {
   private async pickWithGpu(view: KotOR.GpuForgeView, x: number, y: number): Promise<void> {
     const hit = await view.pick(x, y);
     if(this.transformControlsDragging) return;
-    // Nothing the GPU draws there: editor helpers it does not draw yet may still be.
+    // Every selectable thing is drawn (models, walkmeshes, markers): nothing there clears the selection.
     if(!hit){
-      this.pickWithRaycast();
+      this.selectObject(undefined);
       return;
     }
     if(hit.marker !== undefined){

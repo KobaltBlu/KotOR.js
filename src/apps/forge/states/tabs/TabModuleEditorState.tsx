@@ -547,7 +547,7 @@ export class TabModuleEditorState extends TabState {
     const markers: KotOR.ForgeMarker[] = [];
     const area = this.module?.area;
     if(area){
-      for(const list of [area.waypoints, area.items, area.stores, area.sounds, area.triggers, area.encounters]){
+      for(const list of [area.waypoints, area.items, area.stores, area.sounds, area.triggers, area.encounters, area.cameras]){
         for(const object of list as ForgeGameObject[]){
           for(const marker of object.gpuMarkers()) markers.push(marker);
         }

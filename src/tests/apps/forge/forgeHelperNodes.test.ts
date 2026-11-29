@@ -45,6 +45,7 @@ import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
 import { ForgeStore } from "@apps/forge/module-editor/ForgeStore";
 import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
+import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
 import { Vector3 } from "@math";
 
 describe("Forge editor helpers on native scene nodes", () => {
@@ -57,6 +58,27 @@ describe("Forge editor helpers on native scene nodes", () => {
     expect(wp.box.max.x).toBeCloseTo(10.2);
     expect(wp.box.max.z).toBeCloseTo(0.6);
     expect(wp.gpuMarkers()).toHaveLength(1);
+  });
+
+  test("camera draws a pickable lens box at its height", async () => {
+    const camera = new ForgeCamera();
+    camera.cameraID = 3;
+    camera.height = 2;
+    camera.container.position.set(5, 6, 0);
+    await camera.load();
+    const markers = camera.gpuMarkers();
+    expect(markers).toHaveLength(1);
+    expect(markers[0].key).toBe(camera);
+    expect(markers[0].pickable).not.toBe(false);
+    expect(markers[0].shape).toEqual({ kind: "box", x: 0.5, y: 0.5, z: 0.5 });
+    const m = Array.from(markers[0].matrix!);
+    // Centred on the authored camera, which rides the pitched container at its height.
+    const lens = camera.perspectiveCamera.getWorldPosition(new Vector3());
+    expect(m[12]).toBeCloseTo(lens.x);
+    expect(m[13]).toBeCloseTo(lens.y);
+    expect(m[14]).toBeCloseTo(lens.z);
+    camera.container.visible = false;
+    expect(camera.gpuMarkers()).toHaveLength(0);
   });
 
   test("store and sound helpers size their bounds", async () => {
