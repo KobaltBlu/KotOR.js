@@ -1525,10 +1525,15 @@ export class FollowerCamera {
     const sideX = -dirY * personalSpace;
     const sideY = dirX * personalSpace;
 
-    const offsets: [number, number][] = [
-      [0, 0],
-      [sideX, sideY],
-      [-sideX, -sideY],
+    // Centre, both sides and above / below by the camera's personal space. The
+    // vertical pair catches walls whose walkmesh stops just under the camera
+    // line, which a level ray at head height would pass over.
+    const offsets: [number, number, number][] = [
+      [0, 0, 0],
+      [sideX, sideY, 0],
+      [-sideX, -sideY, 0],
+      [0, 0, personalSpace],
+      [0, 0, -personalSpace],
     ];
 
     out.set(
@@ -1543,11 +1548,17 @@ export class FollowerCamera {
 
     const aabbFaces: { object: any; faces: any }[] = [];
 
-    if(followee.room && followee.room.collisionManager.walkmesh && followee.room.collisionManager.walkmesh.aabbNodes.length){
-      aabbFaces.push({
-        object: followee.room,
-        faces: followee.room.collisionManager.walkmesh.getAABBCollisionFaces(FollowerCamera.box)
-      });
+    // Every room walkmesh near the camera line, not only the followee's: the
+    // wall between the camera and the creature can belong to the next room.
+    const rooms = area.rooms || [];
+    for(let r = -1, rl = rooms.length; r < rl; r++){
+      const room = r < 0 ? followee.room : rooms[r];
+      if(!room || (r >= 0 && room === followee.room)) continue;
+      const walkmesh = room.collisionManager?.walkmesh;
+      if(!walkmesh || !walkmesh.aabbNodes.length) continue;
+      if(r >= 0 && walkmesh.box && !walkmesh.box.isEmpty() && !walkmesh.box.intersectsBox(FollowerCamera.box)) continue;
+      const faces = walkmesh.getAABBCollisionFaces(FollowerCamera.box);
+      if(faces.length) aabbFaces.push({ object: room, faces });
     }
 
     for(let j = 0, jl = area.doors.length; j < jl; j++){
@@ -1572,9 +1583,10 @@ export class FollowerCamera {
       for(let o = 0; o < offsets.length; o++){
         const ox = offsets[o][0];
         const oy = offsets[o][1];
+        const oz = offsets[o][2];
         FollowerCamera.raycaster.far = Math.max(maxDist + 1, 10);
         FollowerCamera.raycaster.ray.direction.set(dirX, dirY, 0).normalize();
-        FollowerCamera.raycaster.ray.origin.set(origin.x + ox, origin.y + oy, origin.z);
+        FollowerCamera.raycaster.ray.origin.set(origin.x + ox, origin.y + oy, origin.z + oz);
 
         for(let k = 0, kl = aabbFaces.length; k < kl; k++){
           const castableFaces = aabbFaces[k];
