@@ -3,7 +3,7 @@
  *
  * Workbench upgrade rules on K1 upgrade.2da / upcrystals.2da rows.
  */
-import { describe, expect, it, jest } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 
 function table(rows: Record<number, Record<string, unknown>>) {
   const withIndex: Record<number, Record<string, unknown>> = {};
@@ -23,18 +23,19 @@ const upcrystals = table({
 });
 
 const inventory: any[] = [];
+const game = { key: 'KOTOR' };
 const party: any[] = [];
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    GameKey: 'KOTOR',
+    get GameKey() { return game.key; },
     TwoDAManager: { datatables: new Map<string, unknown>([['upgrade', upgrade], ['upcrystals', upcrystals]]) },
     InventoryManager: { getInventory: () => inventory },
     PartyManager: {
       get party() { return party; },
       get Player() { return party[1]; },
     },
-    Module: undefined,
+    Module: undefined as unknown,
   },
 }));
 
@@ -97,5 +98,40 @@ describe('item upgrade rules', () => {
       [installed, 0, false],
       [red, 4, false],
     ]);
+  });
+
+  describe('TSL', () => {
+    afterEach(() => { game.key = 'KOTOR'; });
+
+    it('lists the colour crystals with no empty row, skipping the installed one', () => {
+      game.key = 'TSL';
+      const saber: any = { getTag: () => 'g_w_lghtsbr01', getName: () => 'Lightsaber', baseItemId: 8, upgradeLevel: 1 };
+      const installed: any = { getTag: () => 'g_w_sbrcrstl14', getName: () => 'Blue crystal' };
+      const blue: any = { getTag: () => 'g_w_sbrcrstl14', getName: () => 'Blue crystal' };
+      const red: any = { getTag: () => 'g_w_sbrcrstl18', getName: () => 'Red crystal' };
+      inventory.splice(0, inventory.length, blue, red);
+      const slots: any[] = [
+        { info: {}, upgradeRow: -1, templateTag: '' },
+        { info: { isCrystal: true }, upgradeRow: -1, templateTag: '', component: installed },
+      ];
+      const choices = listCompatibleComponents(saber, UpgradeCategory.LIGHTSABER, 1, slots);
+      expect(choices.map((c) => [c.item, c.isRemove])).toEqual([
+        [installed, false],
+        [red, false],
+      ]);
+    });
+
+    it('lists weapon components above the item level greyed instead of hiding them', () => {
+      game.key = 'TSL';
+      const rifle: any = { getTag: () => 'w_blstrrfl', getName: () => 'Rifle', upgradeLevel: 1 };
+      const scope: any = { getTag: () => 'g_i_upgrade001', getName: () => 'Scope', upgradeLevel: 3 };
+      inventory.splice(0, inventory.length, scope);
+      const slots: any[] = [{ info: {}, upgradeRow: -1, templateTag: '' }];
+      const choices = listCompatibleComponents(rifle, UpgradeCategory.RANGED, 0, slots);
+      expect(choices.map((c) => [c.item, c.isRemove, !!c.locked])).toEqual([
+        [undefined, true, false],
+        [scope, false, true],
+      ]);
+    });
   });
 });

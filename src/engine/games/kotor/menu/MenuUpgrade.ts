@@ -17,6 +17,7 @@ import {
   TLK_UPGRADES_LABEL,
   applyUpgradeBit,
   TLK_UPGRADE_CANT_EQUIP,
+  TLK_UPGRADE_LEVEL_TOO_LOW,
   buildSessionSlots,
   findInventoryItemByTag,
   findUpgradeRowForType,
@@ -565,6 +566,7 @@ export class MenuUpgrade extends GameMenu {
     const nodes: any[] = this.componentChoices.map((choice, idx) => {
       if(choice.item){
         (choice.item as any).__upgradeChoiceIndex = idx;
+        (choice.item as any).__upgradeLocked = !!choice.locked;
         return choice.item;
       }
       return {
@@ -722,6 +724,12 @@ export class MenuUpgrade extends GameMenu {
     const slot = this.slots[this.selectedSlotIndex];
     if(!slot) return;
 
+    // OnDisabledSelected: a component above the item's upgrade level only explains why.
+    if(choice.locked){
+      GameState.MenuManager.InGameConfirm.fromStringRef(TLK_UPGRADE_LEVEL_TOO_LOW);
+      return;
+    }
+
     // Picking what is already installed changes nothing.
     if(choice.item && choice.item === slot.component){
       this.closeItems();
@@ -839,6 +847,11 @@ export class MenuUpgrade extends GameMenu {
       }
     }
     this.close();
+    this.onUpgradeFinished(item);
+  }
+
+  /** The screen that opened this one picks the finished item up. */
+  onUpgradeFinished(item: Item) {
     GameState.MenuManager.MenuUpgradeItems?.onUpgradeFinished?.(item);
   }
 

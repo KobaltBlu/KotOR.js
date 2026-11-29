@@ -38,6 +38,8 @@ export interface UpgradeComponentChoice {
   rowIndex: number;
   isRemove: boolean;
   label: string;
+  /** TSL: the component's upgrade level is above the item's; listed greyed, picking it explains why. */
+  locked?: boolean;
 }
 
 export interface UpgradeSessionSlot {
@@ -112,6 +114,8 @@ const LIGHTSABER_BASE_ITEMS = [
 export const TLK_UPGRADES_LABEL = 0xa42a;
 /** TLK 0xa5f9 — CantEquip confirmation used when verifying upgrades. */
 export const TLK_UPGRADE_CANT_EQUIP = 0xa5f9;
+/** TSL: the component needs a higher item upgrade level. */
+export const TLK_UPGRADE_LEVEL_TOO_LOW = 0x1c7e9;
 
 export function categoryToKey(category: UpgradeCategory): UpgradeCategoryKey {
   switch(category){
@@ -511,8 +515,8 @@ export function listCompatibleComponents(
   if(!info) return [];
 
   const choices: UpgradeComponentChoice[] = [];
-  // Every list starts with the empty (remove) row, except K1's colour crystal list.
-  if(!info.isCrystal || GameState.GameKey === GameEngineType.TSL){
+  // Every list starts with the empty (remove) row, except the colour crystal list.
+  if(!info.isCrystal){
     choices.push({
       rowIndex: -1,
       isRemove: true,
@@ -524,13 +528,13 @@ export function listCompatibleComponents(
     const table = getUpcrystalsTable();
     if(!table) return choices;
     const currentRow = findCrystalRowForItem(item);
-    // The installed crystal's template (the saber's own tag on TSL).
+    const installed = sessionSlots[slotIndex]?.component;
+    // The installed crystal's tag (TSL keeps the crystal item in the saber).
     const currentTag = GameState.GameKey === GameEngineType.TSL
-      ? (item.getTag?.() || '').toLowerCase()
+      ? (installed?.getTag?.() || item.getTag?.() || '').toLowerCase()
       : getUpcrystalItemTemplate(currentRow);
     const keys = Object.keys(table.rows);
     // Currently installed crystal first (CreateItemEntry with current).
-    const installed = sessionSlots[slotIndex]?.component;
     choices.push({
       item: installed,
       rowIndex: currentRow,
@@ -581,15 +585,16 @@ export function listCompatibleComponents(
     if(!template) continue;
     const inv = findInventoryItemByTag(template);
     if(!inv) continue;
-    if(GameState.GameKey === GameEngineType.TSL){
-      const componentLevel = inv.upgradeLevel || 0;
-      if(componentLevel > (item.upgradeLevel || 0)) continue;
-    }
+    // TSL weapons and armour list higher-level components greyed; lightsaber lists have no level check.
+    const locked = GameState.GameKey === GameEngineType.TSL
+      && category !== UpgradeCategory.LIGHTSABER
+      && (inv.upgradeLevel || 0) > (item.upgradeLevel || 0);
     choices.push({
       item: inv,
       rowIndex,
       isRemove: false,
       label: inv.getName?.() || template,
+      locked,
     });
   }
 

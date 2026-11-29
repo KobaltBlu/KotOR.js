@@ -1,6 +1,8 @@
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { MenuUpgrade as K1_MenuUpgrade } from "@engine/games/kotor/menu/MenuUpgrade";
-import { UpgradeCategory, getSlotCount, getSlotInfos } from "@engine/games/item-upgrade-utils";
+import type { Item } from "@engine/module/Item";
+import { GameState } from "@engine/runtime/GameState";
+import { UpgradeCategory, getSlotCount, getSlotInfos, tlk } from "@engine/games/item-upgrade-utils";
 
 /**
  * MenuUpgrade class — TSL upgrade_p with six lightsaber slots.
@@ -118,6 +120,31 @@ export class MenuUpgrade extends K1_MenuUpgrade {
 
   uiIndexToSlotIndex(uiIndex: number): number {
     return uiIndex;
+  }
+
+  /**
+   * OnEnterSlot: a filled slot shows the component's name and its property
+   * lines; an empty one shows the slot name (and, off the lightsaber, what
+   * the slot's upgrade row adds).
+   */
+  showSlotInfo(slotIndex: number) {
+    if(slotIndex < 0 || slotIndex >= this.slots.length) return;
+    const slot = this.slots[slotIndex];
+    if(slot.component){
+      this.LBL_SLOTNAME?.setText(slot.component.getName?.() || tlk(slot.info.nameStrRef));
+      this.LBL_PROPERTY?.setText(slot.component.getPropertiesOnlyDescription?.() || '');
+      return;
+    }
+    this.LBL_SLOTNAME?.setText(tlk(slot.info.nameStrRef));
+    const keyed = this.category === UpgradeCategory.LIGHTSABER || slot.upgradeRow < 0
+      ? ''
+      : this.workingItem?.getKeyedPropertyString?.(slot.upgradeRow) || '';
+    this.LBL_PROPERTY?.setText(keyed);
+  }
+
+  /** FinishUpgrading hands back to the upgrade selector, not the K1 item list. */
+  onUpgradeFinished(item: Item) {
+    (GameState.MenuManager.MenuUpgradeSelect as { onUpgradeFinished?: (item: Item) => void } | undefined)?.onUpgradeFinished?.(item);
   }
 
   showItems(showList: boolean) {

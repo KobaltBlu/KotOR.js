@@ -84,6 +84,10 @@ export class GUIInventoryItem extends GUIProtoItem {
       this.children.push(this.buttonLabel);
 
       const _buttonWidget = this.buttonLabel.createControl();
+      // Workbench components the item can't take yet are listed greyed.
+      if(this.node?.__upgradeLocked){
+        this.buttonLabel.setTextColor(0.5, 0.5, 0.5);
+      }
       _buttonWidget.position.x = truncDiv(protoWidth - asExtentInt(this.buttonLabel.extent.width), 2);
       _buttonWidget.position.y = 0;
       _buttonWidget.position.z = this.zIndex + 1;

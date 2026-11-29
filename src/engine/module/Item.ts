@@ -637,6 +637,27 @@ function getItemPropertyDescription(item: ItemPropertyDescriptionHost): string {
   return parts.join('') + identified;
 }
 
+/**
+ * GetPropertiesOnlyDescription — up to five property lines, no description
+ * text: "Name: Subtype, Cost" (no colon after a name ending in "+").
+ */
+function getItemPropertiesOnlyDescription(item: ItemPropertyDescriptionHost): string {
+  let out = '';
+  let lines = 0;
+  for(const prop of usableProperties(item)){
+    if(lines > 4) break;
+    const { name, subtype, cost } = getPropertyStrings(prop.propertyName, prop.subType | 0, prop.costValue | 0, 0xff);
+    let line = name;
+    if(subtype) line += name ? (name.endsWith('+') ? subtype : `: ${subtype}`) : subtype;
+    if(cost) line += name ? (subtype ? `, ${cost}` : `: ${cost}`) : (subtype ? ` ${cost}` : cost);
+    if(!line) continue;
+    out += `${line}
+`;
+    lines++;
+  }
+  return out;
+}
+
 /** TLK: Attack (property 5 line). */
 const STR_ATTACK = 0x177;
 /** TLK: Properties (keyed property header). */
@@ -794,6 +815,11 @@ export class Item extends GameObject {
    */
   getPropertyDescription(): string {
     return getItemPropertyDescription(this);
+  }
+
+  /** GetPropertiesOnlyDescription — the property lines without the description text. */
+  getPropertiesOnlyDescription(): string {
+    return getItemPropertiesOnlyDescription(this);
   }
 
   /** GetKeyedPropertyString — the properties upgrade.2da row `upgradeRow` adds. */

@@ -6,11 +6,9 @@ import type { Item } from "@engine/module/Item";
 import { MenuUpgradeSelect as K1_MenuUpgradeSelect } from "@engine/games/kotor/menu/MenuUpgradeSelect";
 import {
   UpgradeCategory,
-  categoryToKey,
   collectUpgradableItems,
-  getCategoryAvailability,
-  getFirstAvailableCategory,
   getUpgradableType,
+  tlk,
   keyToCategory,
   type UpgradeCategoryKey,
   type UpgradeItemSource,
@@ -25,6 +23,9 @@ import {
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+/** GUI string shown when an item has no description. */
+const TLK_NO_DESCRIPTION = 0x7dac;
+
 export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
 
   declare BTN_RANGED: GUIButton;
@@ -57,8 +58,14 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     return new Promise<void>((resolve) => {
       this.LB_UPGRADELIST?.setProtoBuilder?.(GUIInventoryItem);
       if(this.LB_UPGRADELIST){
+        // OnItemEntered: the highlighted entry's description.
         this.LB_UPGRADELIST.onSelected = (item: Item) => {
-          this.onItemSelected(item);
+          this.onItemEntered(item);
+        };
+        // OnItemSelected: a click on an entry opens it at the workbench.
+        this.LB_UPGRADELIST.onClicked = (item: Item) => {
+          this.onItemEntered(item);
+          this.openSelectedItem();
         };
       }
 
@@ -111,21 +118,20 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     this.populateItemList();
   }
 
+  /** UpdateFilterButtons: every filter stays usable; only the picked one is highlighted. */
   updateFilterButtons() {
-    const availability = getCategoryAvailability();
-    this.setFilterEnabled(this.BTN_LIGHTSABER, availability[UpgradeCategory.LIGHTSABER]);
-    this.setFilterEnabled(this.BTN_RANGED, availability[UpgradeCategory.RANGED]);
-    this.setFilterEnabled(this.BTN_MELEE, availability[UpgradeCategory.MELEE]);
-    this.setFilterEnabled(this.BTN_ARMOR, availability[UpgradeCategory.ARMOR]);
-    if(this.BTN_ALL){
-      this.BTN_ALL.disableSelection = false;
-      this.BTN_ALL.selected = this.filterCategory === 'ALL';
-      this.BTN_ALL.hover = this.filterCategory === 'ALL';
+    const filters: [GUIButton, UpgradeCategoryKey | 'ALL'][] = [
+      [this.BTN_ALL, 'ALL'],
+      [this.BTN_LIGHTSABER, 'LIGHTSABER'],
+      [this.BTN_RANGED, 'RANGED'],
+      [this.BTN_MELEE, 'MELEE'],
+      [this.BTN_ARMOR, 'ARMOR'],
+    ];
+    for(const [btn, filter] of filters){
+      if(!btn) continue;
+      this.setFilterEnabled(btn, true);
+      btn.selected = this.filterCategory === filter;
     }
-    this.BTN_LIGHTSABER.selected = this.filterCategory === 'LIGHTSABER';
-    this.BTN_RANGED.selected = this.filterCategory === 'RANGED';
-    this.BTN_MELEE.selected = this.filterCategory === 'MELEE';
-    this.BTN_ARMOR.selected = this.filterCategory === 'ARMOR';
   }
 
   setFilterEnabled(btn: GUIButton, enabled: boolean) {
@@ -137,29 +143,54 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     const category = this.filterCategory === 'ALL'
       ? UpgradeCategory.NONE
       : keyToCategory(this.filterCategory);
-    this.sources = collectUpgradableItems(category);
-    this.LB_UPGRADELIST?.setItems?.(this.sources.map(s => s.item));
     this.selectedItem = undefined;
     this.LB_DESCRIPTION?.setItem?.(null);
-    this.BTN_UPGRADEITEMS.disableSelection = true;
+    this.sources = collectUpgradableItems(category);
+    this.LB_UPGRADELIST?.setItems?.(this.sources.map(s => s.item));
 
+    // Upgrade Items is only unavailable with nothing listed; otherwise the first entry is active.
+    this.BTN_UPGRADEITEMS.disableSelection = !this.sources.length;
     if(this.sources.length){
-      this.onItemSelected(this.sources[0].item);
+      this.LB_UPGRADELIST?.setSelectedIndex?.(0);
+      if(!this.selectedItem) this.onItemEntered(this.sources[0].item);
     }
   }
 
-  onItemSelected(item: Item) {
+  /** OnItemEntered: the item's property description, or the no-description text. */
+  onItemEntered(item: Item) {
+    if(!item) return;
     this.selectedItem = item;
-    this.LB_DESCRIPTION?.setItem?.(item ? item.getPropertyDescription() : null);
-    this.BTN_UPGRADEITEMS.disableSelection = !item;
+    const text = item.getPropertyDescription?.() || tlk(TLK_NO_DESCRIPTION);
+    this.LB_DESCRIPTION?.setItem?.(text);
+  }
+
+  /** Kept for callers that pick an entry directly. */
+  onItemSelected(item: Item) {
+    this.onItemEntered(item);
+  }
+
+  /**
+   * After the upgrade screen closes: a forced item closes the whole
+   * workbench, otherwise the list is rebuilt.
+   */
+  onUpgradeFinished(_item?: Item) {
+    if(!this.manager.activeMenus.includes(this)) return;
+    if(this.forcedItem){
+      this.close();
+      return;
+    }
+    this.populateItemList();
+  }
+
+  /** Where the item sits now: on a party member (equipped) or in the inventory. */
+  findSource(item: Item): UpgradeItemSource {
+    return collectUpgradableItems(UpgradeCategory.NONE).find(s => s.item === item)
+      || { item, equipped: false };
   }
 
   openSelectedItem() {
     if(!this.selectedItem) return;
-    const source = this.sources.find(s => s.item === this.selectedItem) || {
-      item: this.selectedItem,
-      equipped: false,
-    };
+    const source = this.sources.find(s => s.item === this.selectedItem) || this.findSource(this.selectedItem);
     const category = getUpgradableType(this.selectedItem);
     GameState.MenuManager.MenuUpgrade.openWithItem(source, category);
   }
@@ -198,11 +229,7 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
       }
       this.manager.Add(this);
       this.show();
-      const source = {
-        item: this.forcedItem,
-        equipped: false,
-      };
-      GameState.MenuManager.MenuUpgrade.openWithItem(source, category);
+      GameState.MenuManager.MenuUpgrade.openWithItem(this.findSource(this.forcedItem), category);
       return;
     }
 
@@ -222,9 +249,8 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
       }
     }
 
-    const availability = getCategoryAvailability();
-    const first = getFirstAvailableCategory(availability);
-    this.filterCategory = first !== UpgradeCategory.NONE ? categoryToKey(first) : 'ALL';
+    // The selector always opens on the ALL filter.
+    this.filterCategory = 'ALL';
     this.updateFilterButtons();
     this.populateItemList();
   }
