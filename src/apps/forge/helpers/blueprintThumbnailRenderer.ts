@@ -241,7 +241,7 @@ export async function requestBlueprintThumbnail(
       return null;
     }
     return URL.createObjectURL(blob);
-  }).catch((e) => {
+  }).catch((e): null => {
     inFlight.delete(dedupeKey);
     console.warn("requestBlueprintThumbnail", e);
     return null;

@@ -27,7 +27,10 @@ export class GpuSceneThumbnailer {
   static shared(): Promise<GpuSceneThumbnailer | null> {
     if (!GpuSceneThumbnailer.instance) {
       GpuSceneThumbnailer.instance = GPUContext.isSupported()
-        ? GPUContext.create(null).then((gpu): GpuSceneThumbnailer => new GpuSceneThumbnailer(new GpuGui3DView(gpu, new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC))))
+        ? GPUContext.create(null, {
+          // A lost device leaves the next capture to start a new one.
+          onDeviceLost: () => { GpuSceneThumbnailer.instance = null; },
+        }).then((gpu): GpuSceneThumbnailer => new GpuSceneThumbnailer(new GpuGui3DView(gpu, new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC))))
           .catch((error): null => { console.warn('GpuSceneThumbnailer: no WebGPU device', error); return null; })
         : Promise.resolve(null);
     }

@@ -350,12 +350,81 @@ export class GpuAreaView {
     style.pointerEvents = 'none';
     style.zIndex = '1';
     document.body.appendChild(canvas);
-    const gpu = await GPUContext.create(canvas, { alphaMode: 'opaque' });
+    const gpu = await GPUContext.create(canvas, {
+      alphaMode: 'opaque',
+      onDeviceLost: (info) => { void GpuAreaView.recoverFromDeviceLoss(info, options); },
+    });
     const view = new GpuAreaView(canvas, gpu);
     GpuAreaView.instance = view;
+    // Models built for an earlier view (disabled, or its device lost) move onto this one.
+    view.rebindGameModels();
     if (options.loop !== false) view.loop();
     return view;
   }
+
+  /** Recoveries in a row that failed to bring a device back; gives up past a few. */
+  private static failedRecoveries = 0;
+
+  /**
+   * The device was lost (a driver reset, the GPU process restarting): build
+   * the view again on a new device and rebuild every game model's meshes and
+   * emitters on it in place. Rooms, grass, GUI and effect passes are rebuilt by
+   * the new view; anything still holding the old device's textures is skipped
+   * until its owner rebuilds it.
+   */
+  static async recoverFromDeviceLoss(info: GPUDeviceLostInfo, options: { loop?: boolean }): Promise<void> {
+    if (info.reason === 'destroyed') return;
+    const lost = GpuAreaView.instance;
+    if (lost) {
+      try { lost.dispose(); } catch { /* the device is already gone */ }
+      if (GpuAreaView.instance === lost) GpuAreaView.instance = null;
+    }
+    if (GpuAreaView.failedRecoveries >= 3) {
+      console.error('GpuAreaView: WebGPU device lost again; giving up after repeated recoveries');
+      return;
+    }
+    try {
+      await GpuAreaView.enable(options);
+      GpuAreaView.failedRecoveries = 0;
+    } catch (error) {
+      GpuAreaView.failedRecoveries++;
+      console.error('GpuAreaView: could not recreate the WebGPU device', error);
+      return;
+    }
+    console.warn(`GpuAreaView: WebGPU device restored after loss (${info.reason || 'unknown'}: ${info.message})`);
+  }
+
+  /**
+   * Move every model the game holds onto this view's device: those in the
+   * scene groups (objects, their equipment and heads, effects) and every
+   * area object's and party member's, wherever it is parented.
+   */
+  rebindGameModels(): number {
+    const models = new Set<GpuOdysseyModel>();
+    const collect = (node: Node | null | undefined): void => {
+      node?.traverse((child) => { if (child instanceof GpuOdysseyModel) models.add(child); });
+    };
+    for (const group of Object.values(GameState.group ?? {})) collect(group as Node);
+    // Menu 3D views (character, party, store) draw models of their own.
+    for (const target of GUI_RENDER_TARGETS.values()) collect((target as { scene?: Node }).scene);
+    const area = GameState.module?.area;
+    for (const list of [area?.creatures, area?.placeables, area?.doors, area?.items, GameState.PartyManager?.party] as (readonly GameObject[] | undefined)[]) {
+      for (const object of list ?? []) collect(object?.container ?? (object?.model as Node | undefined));
+    }
+    let rebound = 0;
+    for (const model of models) {
+      if (model.usesTextures(this.textures)) continue;
+      try {
+        const particles = (model.context != null ? GameModels.particlesFor?.(model.context) : null) ?? this.particles;
+        model.rebindDevice(this.textures, particles);
+        rebound++;
+      } catch (error) {
+        console.warn('GpuAreaView: model rebuild after device loss failed', model.name, error);
+      }
+    }
+    return rebound;
+  }
+
 
   /** Draw the current frame (the game loop's present step). */
   static present(): void {

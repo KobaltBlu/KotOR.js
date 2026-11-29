@@ -114,7 +114,8 @@ export class GpuGui3DView {
    */
   static particlesFor(source: object, device: GPUDevice): GpuParticleSystem {
     let particles = viewParticles.get(source);
-    if (!particles) {
+    // One built on a device since lost is replaced.
+    if (!particles || particles.device !== device) {
       particles = new GpuParticleSystem(device, createShaderComposer());
       // GUI views have no area: no walkmesh collision, wind or ambient tint.
       viewParticles.set(source, particles);

@@ -265,6 +265,8 @@ export class Renderer {
   private readonly emptyGroup: GPUBindGroup;
   private readonly drawStates = new WeakMap<Mesh, DrawState>();
   private readonly textureGroups = new WeakMap<Material, TextureGroup>();
+  /** Whether each material's textures live on this renderer's device, by texture version. */
+  private readonly onDevice = new WeakMap<Material, { version: number; ok: boolean }>();
   private _anisotropy = 1;
   /** Bumped when material sampling changes, so texture groups and bundles rebuild. */
   private samplerRevision = 0;
@@ -593,7 +595,7 @@ export class Renderer {
 
   private readonly collectNode = (node: Node): void => {
     const mesh = node as Mesh;
-    if (!mesh.isMesh || !mesh.material.visible) return;
+    if (!mesh.isMesh || !mesh.material.visible || !this.texturesOnDevice(mesh.material)) return;
     if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.instances && !mesh.material.transparent) {
       let list = this.staticLists.get(mesh.bundleGroup);
       if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
@@ -602,6 +604,22 @@ export class Renderer {
       this.dynamic.push(mesh);
     }
   };
+
+  /**
+   * False for a material still holding textures from another device (one
+   * lost and replaced): it is skipped until its owner rebuilds it, rather
+   * than failing validation every frame.
+   */
+  private texturesOnDevice(material: Material): boolean {
+    const cached = this.onDevice.get(material);
+    if (cached && cached.version === material.textureVersion) return cached.ok;
+    let ok = true;
+    for (const { texture } of material.textures.values()) {
+      if (texture.device !== this.device) { ok = false; break; }
+    }
+    this.onDevice.set(material, { version: material.textureVersion, ok });
+    return ok;
+  }
 
   private prepareObjects(camera: GPUCamera): void {
     const stats = this.stats;

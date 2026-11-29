@@ -1124,6 +1124,52 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     return true;
   }
 
+  /**
+   * Move this model (and the models hung on it) onto a new device's texture
+   * cache and particle system after the old device was lost: every mesh and
+   * emitter node is rebuilt in place, so owners keep the same model, nodes
+   * and animation state.
+   */
+  /** Whether this model was built on (or already moved onto) `textures`. */
+  usesTextures(textures: GpuTextureCache): boolean {
+    return this.textures === textures;
+  }
+
+  rebindDevice(textures: GpuTextureCache, particles: GpuParticleSystem | undefined): void {
+    this.textures = textures;
+    this.buildOptions = { ...this.buildOptions, particles };
+    const owned: GpuOdysseyNode[] = [];
+    const visit = (node: Node): void => {
+      for (const child of node.children) {
+        // Hung models rebuild themselves below.
+        if (child instanceof GpuOdysseyModel) continue;
+        const gpuNode = child as GpuOdysseyNode;
+        if (gpuNode.odysseyModelNode && (gpuNode.mesh || gpuNode.emitter)) owned.push(gpuNode);
+        visit(child);
+      }
+    };
+    visit(this);
+    // The old particle system went with the device; drop its emitters without touching it.
+    for (const entry of this.emitters) entry.node.remove(entry.emitter.mesh);
+    this.emitters.length = 0;
+    for (const node of owned) {
+      node.emitter = undefined;
+      this.rebuildNode(node);
+    }
+    const shield = this.shieldTexture;
+    if (shield) { this.setForceShield(''); this.setForceShield(shield); }
+    this.forceSightSaved.clear();
+    this.forceSightDirty = true;
+    this.skinsDirty = true;
+    this.posedSinceFrame = true;
+    this.animationManager.invalidateBoundAnimations();
+    const hung = new Set<GpuOdysseyModel>([...this.attachments, ...this.riders]);
+    this.traverse((node) => { if (node !== this && node instanceof GpuOdysseyModel) hung.add(node); });
+    for (const model of hung) {
+      if (model.textures !== textures) model.rebindDevice(textures, particles);
+    }
+  }
+
   /** A fresh build of the same MDL with the textures and options this one was built with. */
   async rebuild(): Promise<GpuOdysseyModel | null> {
     if (!this.textures) return null;

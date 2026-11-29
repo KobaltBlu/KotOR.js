@@ -259,7 +259,7 @@ export class UI3DRenderer extends EventListenerModel {
   private gpuViewPending = false;
   private gpuViewSettled!: (view: KotOR.GpuForgeView | null) => void;
   /** Resolves with the WebGPU view once it is attached (null when WebGPU is unavailable). */
-  readonly gpuViewReady: Promise<KotOR.GpuForgeView | null> = new Promise((resolve) => { this.gpuViewSettled = resolve; });
+  gpuViewReady: Promise<KotOR.GpuForgeView | null> = new Promise((resolve) => { this.gpuViewSettled = resolve; });
   previewCamera: KotOR.Gpu.PerspectiveCamera | null = null;
   previewEnabled: boolean = false;
   previewSize: number = 400; // Size of preview in pixels
@@ -1402,16 +1402,29 @@ export class UI3DRenderer extends EventListenerModel {
       },
       ambient: { r: 0.5, g: 0.5, b: 0.5 },
       sun: { r: 0.35, g: 0.35, b: 0.35 },
+      onDeviceLost() { viewport.recoverGpuView(); },
     }).then((view) => {
       this.gpuViewPending = false;
       if(!this.canvas){ view?.dispose(); this.gpuViewSettled(null); return; }
       this.gpuView = view;
+      // After a device loss, the scene's models move onto the new device.
+      if(view) view.rebindModels(this.scene as unknown as Parameters<KotOR.GpuForgeView['rebindModels']>[0]);
       this.gpuViewSettled(view);
     }).catch((error) => {
       this.gpuViewPending = false;
       this.gpuViewSettled(null);
       console.warn('UI3DRenderer: WebGPU viewport unavailable', error);
     });
+  }
+
+  /** The WebGPU device was lost: drop the view and attach a new one, which rebuilds the scene's models on it. */
+  private recoverGpuView(): void {
+    const lost = this.gpuView;
+    this.gpuView = null;
+    try { lost?.dispose(); } catch(e){ /* the device is already gone */ }
+    this.gpuViewReady = new Promise((resolve) => { this.gpuViewSettled = resolve; });
+    console.warn('UI3DRenderer: WebGPU device lost; attaching a new viewport');
+    if(this.canvas) this.attachGpuView();
   }
 
   private readonly gizmoPosition = new Vector3();

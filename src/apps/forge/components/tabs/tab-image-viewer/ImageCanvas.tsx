@@ -40,12 +40,21 @@ function TexturePreview3D(props: { tab: TabImageViewerState; txi: string }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let disposed = false;
-    void KotOR.GpuTexturePreview.attach(canvas).then((preview) => {
-      if (!preview) return;
-      if (disposed) { preview.dispose(); return; }
-      previewRef.current = preview;
-      showRef.current();
-    });
+    const attach = (): void => {
+      // A lost device: drop the preview and draw the document again on a new one.
+      const recover = (): void => {
+        try { previewRef.current?.dispose(); } catch { /* the device is already gone */ }
+        previewRef.current = null;
+        if (!disposed) attach();
+      };
+      void KotOR.GpuTexturePreview.attach(canvas, recover).then((preview) => {
+        if (!preview) return;
+        if (disposed) { preview.dispose(); return; }
+        previewRef.current = preview;
+        showRef.current();
+      });
+    };
+    attach();
     return () => {
       disposed = true;
       previewRef.current?.dispose();

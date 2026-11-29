@@ -66,10 +66,16 @@ export class GpuTexturePreview {
     this.detach = this.listen();
   }
 
-  /** Start drawing a preview on a canvas (null without WebGPU). */
-  static async attach(canvas: HTMLCanvasElement): Promise<GpuTexturePreview | null> {
+  /**
+   * Start drawing a preview on a canvas (null without WebGPU). `onDeviceLost`
+   * runs if the device is lost: dispose this preview and attach a new one.
+   */
+  static async attach(canvas: HTMLCanvasElement, onDeviceLost?: () => void): Promise<GpuTexturePreview | null> {
     if (!GPUContext.isSupported()) return null;
-    const gpu = await GPUContext.create(canvas, { alphaMode: 'opaque' });
+    const gpu = await GPUContext.create(canvas, {
+      alphaMode: 'opaque',
+      onDeviceLost: (info) => { if (info.reason !== 'destroyed') onDeviceLost?.(); },
+    });
     const preview = new GpuTexturePreview(canvas, gpu);
     preview.loop();
     return preview;

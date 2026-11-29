@@ -82,6 +82,8 @@ export interface ForgeViewportSource {
   markers?: Iterable<ForgeMarker>;
   /** Objects outlined (the selection, and a faint rim on everything selectable). */
   highlights?: Iterable<ForgeHighlight>;
+  /** Called once if the device is lost: the viewport should dispose this view and attach a new one. */
+  onDeviceLost?(): void;
   /** The transform handle on the selection, with its size multiplier; none when nothing is attached. */
   transformGizmo?: (TransformGizmo & { size: number }) | null;
 }
@@ -144,7 +146,10 @@ export class GpuForgeView {
     canvas.style.pointerEvents = 'none';
     if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
     parent.insertBefore(canvas, target.nextSibling);
-    const gpu = await GPUContext.create(canvas, { alphaMode: 'opaque' });
+    const gpu = await GPUContext.create(canvas, {
+      alphaMode: 'opaque',
+      onDeviceLost: (info) => { if (info.reason !== 'destroyed') source.onDeviceLost?.(); },
+    });
     const view = new GpuForgeView(source, canvas, gpu);
     view.loop();
     return view;
@@ -203,6 +208,22 @@ export class GpuForgeView {
     model.animatedByOwner = !!animatedByOwner;
     model.options = { ...options };
     return model;
+  }
+
+  /**
+   * Move every model under `root` built on another device (one that was lost)
+   * onto this viewport's textures and particles, rebuilt in place.
+   */
+  rebindModels(root: { traverse(cb: (node: unknown) => void): void }): number {
+    const models = new Set<GpuOdysseyModel>();
+    root.traverse((node) => { if (node instanceof GpuOdysseyModel) models.add(node); });
+    let rebound = 0;
+    for (const model of models) {
+      if (model.usesTextures(this.textures)) continue;
+      model.rebindDevice(this.textures, this.view.particleSystem);
+      rebound++;
+    }
+    return rebound;
   }
 
   /**
