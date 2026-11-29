@@ -1,0 +1,51 @@
+/**
+ * In-game model visibility: VIS-hidden rooms hide their objects without a
+ * bounds refresh or frustum test.
+ * @jest-environment node
+ */
+import { describe, expect, it, jest } from '@jest/globals';
+
+jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
+jest.mock('@engine/loaders', () => ({ MDLLoader: { loader: { load: jest.fn() } } }));
+jest.mock('@engine/render/three/odyssey', () => ({ OdysseyModel3D: class {} }));
+
+import { EngineMode } from '@engine/enums/engine/EngineMode';
+import { GameObjectPresentationService } from '@engine/module/gameobject/GameObjectPresentationService';
+
+function setup(visActive: boolean | undefined, onScreen: boolean) {
+  const isOnScreen = jest.fn(() => onScreen);
+  const host: any = {
+    model: { visible: true },
+    room: visActive === undefined ? undefined : { model: { userData: { visActive } } },
+    isOnScreen,
+  };
+  const runtime: any = { getMode: () => EngineMode.INGAME };
+  const service = new GameObjectPresentationService(host, runtime);
+  service.updateModelVisibility();
+  return { host, isOnScreen };
+}
+
+describe('updateModelVisibility (in game)', () => {
+  it('hides objects in a VIS-hidden room without testing the frustum', () => {
+    const { host, isOnScreen } = setup(false, true);
+    expect(host.model.visible).toBe(false);
+    expect(isOnScreen).not.toHaveBeenCalled();
+  });
+
+  it('follows the frustum test in a visible room', () => {
+    expect(setup(true, true).host.model.visible).toBe(true);
+    expect(setup(true, false).host.model.visible).toBe(false);
+  });
+
+  it('follows the frustum test with no room', () => {
+    expect(setup(undefined, true).host.model.visible).toBe(true);
+    expect(setup(undefined, false).host.model.visible).toBe(false);
+  });
+
+  it('records whether the model was off screen before the update', () => {
+    const { host } = setup(false, true);
+    host.model.visible = false;
+    new GameObjectPresentationService(host, { getMode: () => EngineMode.INGAME } as any).updateModelVisibility();
+    expect(host.model.wasOffscreen).toBe(true);
+  });
+});

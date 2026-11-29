@@ -72,9 +72,13 @@ export class GameObjectPresentationService {
       }
     }
     if(mode == EngineMode.INGAME){
-      if(!this.host.room) model.visible = true;
-      else model.visible = !!this.host.room.model?.userData?.visActive;
-      if(!this.host.isOnScreen()) model.visible = false;
+      // A room the VIS pass hid hides its objects outright: no bounds refresh
+      // or frustum test (moving creatures would otherwise rebuild bounds every tick).
+      if(this.host.room && !this.host.room.model?.userData?.visActive){
+        model.visible = false;
+        return;
+      }
+      model.visible = this.host.isOnScreen();
       return;
     }
     if(mode == EngineMode.DIALOG || mode == EngineMode.MINIGAME){
