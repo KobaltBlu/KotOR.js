@@ -251,7 +251,7 @@ export class ActionMoveToPoint extends Action {
       // cadence. The walk tick already paused the creature; the move timeout
       // keeps counting so a jam still ends in the jump fallback.
       if((this.owner.pathBlockFailCount | 0) > 0 && this.blockedReplotCooldown > 0){
-        return this.tickMoveTimeout(this.owner, delta) ?? ActionStatus.IN_PROGRESS;
+        return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.FAILED : ActionStatus.IN_PROGRESS;
       }
       if((this.owner.pathBlockFailCount | 0) > 0){
         this.blockedReplotCooldown = BLOCKED_REPLOT_INTERVAL_S;
@@ -345,7 +345,7 @@ export class ActionMoveToPoint extends Action {
         }
       }
 
-      return this.tickMoveTimeout(this.owner, delta) ?? ActionStatus.IN_PROGRESS;
+      return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.FAILED : ActionStatus.IN_PROGRESS;
     }else{
       if(chaseLive){
         if(!isInUseRange(this.owner, this.target)){
@@ -435,13 +435,18 @@ export class ActionMoveToPoint extends Action {
    * creature jumps to the destination and this action fails (FAILED returned),
    * otherwise null.
    */
-  private tickMoveTimeout(owner: Creature, delta: number): ActionStatus | null {
+  /**
+   * Count the move's timeout down; true when it ran out, the walk stopped and
+   * a jump to the destination is queued ahead (the move must then end: it
+   * returns FAILED, which is `undefined`, so callers test this flag instead).
+   */
+  private tickMoveTimeout(owner: Creature, delta: number): boolean {
     const moveTimeout = this.getParameter<number>(8);
-    if(typeof moveTimeout !== 'number' || moveTimeout <= 0) return null;
+    if(typeof moveTimeout !== 'number' || moveTimeout <= 0) return false;
     const timeout = moveTimeout - delta;
     if(timeout > 0){
       this.setParameter(8, ActionParameterType.FLOAT, timeout);
-      return null;
+      return false;
     }
     this.stopMoving(owner);
     // Timeout expired — jump to the destination.
@@ -455,7 +460,7 @@ export class ActionMoveToPoint extends Action {
     fallback_action.setParameter(6, ActionParameterType.FLOAT, 0);
     fallback_action.setParameter(7, ActionParameterType.FLOAT, 0);
     owner.actionQueue.addFront(fallback_action);
-    return ActionStatus.FAILED;
+    return true;
   }
 
   private pauseWalkInPlace(owner: Creature): void {

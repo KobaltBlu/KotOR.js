@@ -106,6 +106,7 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { WalkPathCode } from "@engine/pathfinding/build-walk-path";
 import type { Creature } from "@engine/module/Creature";
+import { GameState } from "@engine/runtime/GameState";
 
 function makeMockPath(points: Vector3[]) {
   const path: any = {
@@ -1316,5 +1317,60 @@ describe("ActionMoveToPoint live-chase repath", () => {
     action.update(tick);
     action.update(tick);
     expect(plots()).toBeGreaterThanOrEqual(2);
+  });
+
+  it("ends the move when its timeout runs out, with the jump queued ahead", () => {
+    const queued: unknown[] = [];
+    (GameState.ActionFactory as unknown as Record<string, unknown>).ActionJumpToPoint = class {
+      parameters: unknown[] = [];
+      setParameter(i: number, _t: number, v: unknown){ this.parameters[i] = v; }
+    };
+    let ownerPath: unknown = undefined;
+    const owner = {
+      id: 1,
+      position: new Vector3(0, 0, 0),
+      rotation: { z: 0 },
+      area: { id: 1, getNearestWalkablePoint: (p: Vector3) => p.clone(), isPointWalkable: () => true },
+      walkSpeedFactor: 0,
+      locomotionScale: 1,
+      movementSpeed: 1,
+      helperColor: 0,
+      setComputedPath: jest.fn((p: unknown) => { ownerPath = p; }),
+      getComputedPath: jest.fn(() => ownerPath),
+      clearLocomotionState: jest.fn(),
+      setFacing: jest.fn(),
+      setAnimationState: jest.fn(),
+      getWalkSpeed: () => 1.7,
+      getRunSpeed: () => 5.4,
+      walk: false, force: 0, speed: 0, collisionTimer: 0, blockingTimer: 0,
+      pathBlockFailCount: 0,
+      pathFindApproachPersonalSpace: 0,
+      actionQueue: { addFront: (a: unknown) => { queued.unshift(a); } },
+    } as unknown as Creature;
+    mockWalkUpdate.mockImplementation(() => 1);
+    mockPlotPath.mockImplementation(() => ({
+      code: WalkPathCode.Ready,
+      path: {
+        points: [{ vector: new Vector3(5, 0, 0) }],
+        fixWalkEdges: () => {}, setColor: () => {}, realtime: false, timer: 20, pop: () => {},
+      },
+    }));
+
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    action.setParameter(0, ActionParameterType.FLOAT, 5);
+    action.setParameter(1, ActionParameterType.FLOAT, 0);
+    action.setParameter(2, ActionParameterType.FLOAT, 0);
+    action.setParameter(3, ActionParameterType.DWORD, 1);
+    action.setParameter(4, ActionParameterType.DWORD, 0x7f000000);
+    action.setParameter(5, ActionParameterType.INT, 0);
+    action.setParameter(6, ActionParameterType.FLOAT, 0.1);
+    action.setParameter(8, ActionParameterType.FLOAT, 0.02);
+
+    expect(action.update(0.01)).toBe(ActionStatus.IN_PROGRESS);
+    expect(queued.length).toBe(0);
+    // Out of time: the move ends (FAILED) and one jump goes ahead of it.
+    expect(action.update(0.015)).toBe(ActionStatus.FAILED);
+    expect(queued.length).toBe(1);
   });
 });
