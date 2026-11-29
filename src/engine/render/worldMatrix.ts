@@ -32,15 +32,17 @@ export function markWorldMatrixDirty(obj: Node | undefined | null): void {
 }
 
 /**
- * Recompute local matrix from position/quaternion/scale, refresh world matrix
- * immediately, and queue a descendant flush (animated leaves).
+ * Recompute local matrix from position/quaternion/scale, refresh the node's
+ * world matrix immediately, and queue a descendant flush for the next draw.
+ * Descendants are not recomposed here: ticks outpace drawn frames, and any
+ * reader of a child's world matrix updates it through its parents first.
  */
 export function commitWorldTransform(obj: Node | undefined | null): void {
   if(!obj) return;
   obj.updateMatrix();
-  // Immediate world compose so locomotion Z is visible before the next
+  // Immediate world compose so locomotion Z is current before the next
   // render-time flush (scene.matrixWorldAutoUpdate is false).
-  obj.updateWorldMatrix(true, true, true);
+  obj.updateWorldMatrix(true, false, true);
   markWorldMatrixDirty(obj);
 }
 

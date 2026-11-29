@@ -341,7 +341,7 @@ export class Placeable extends GameObject {
     super.update(delta);
 
     if(this.collisionManager.walkmesh){
-      if(!this.isStatic() || this.walkmeshMatrixDirty){
+      if(this.walkmeshMatrixDirty || (!this.isStatic() && this.movedSinceWalkmeshSync())){
         this.container?.updateMatrix();
         this.container?.updateMatrixWorld(!this.isStatic());
         this.syncWalkmeshMatrix();
@@ -858,9 +858,20 @@ export class Placeable extends GameObject {
   /**
    * PWK LocalToWorld: T(pos) * R * T(header.position). Verts stay file-local.
    */
+  /** Pose the walkmesh was last synced at; NaN until the first sync. */
+  private walkmeshSyncedAt = [NaN, NaN, NaN, NaN, NaN, NaN];
+
+  /** Whether position or rotation changed since the walkmesh was last synced. */
+  private movedSinceWalkmeshSync(): boolean {
+    const a = this.walkmeshSyncedAt, p = this.position, r = this.rotation;
+    return a[0] !== p.x || a[1] !== p.y || a[2] !== p.z || a[3] !== r.x || a[4] !== r.y || a[5] !== r.z;
+  }
+
   syncWalkmeshMatrix(): void {
     const wok = this.collisionManager?.walkmesh;
     if(!wok){ return; }
+    const a = this.walkmeshSyncedAt, p = this.position, r = this.rotation;
+    a[0] = p.x; a[1] = p.y; a[2] = p.z; a[3] = r.x; a[4] = r.y; a[5] = r.z;
     composeObjectWalkmeshLocalToWorld(
       wok.matrixWorld,
       this.position,
