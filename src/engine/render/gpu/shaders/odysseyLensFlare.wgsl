@@ -4,7 +4,7 @@
 struct Element {
   // xy centre (NDC), zw half size (NDC)
   rect: vec4<f32>,
-  // rgb colour
+  // rgb colour, w Force Sight desaturation (0 = off)
   color: vec4<f32>,
 };
 
@@ -16,6 +16,7 @@ struct VertexOut {
   @builtin(position) position: vec4<f32>,
   @location(0) uv: vec2<f32>,
   @location(1) @interpolate(flat) color: vec3<f32>,
+  @location(2) @interpolate(flat) desaturate: f32,
 };
 
 @vertex
@@ -28,11 +29,16 @@ fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance
   // Plane uvs: v runs up the quad, as the flare textures are laid out.
   out.uv = corner * 0.5 + 0.5;
   out.color = element.color.rgb;
+  out.desaturate = element.color.w;
   return out;
 }
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   let texel = textureSample(flareMap, flareSampler, in.uv);
-  return vec4<f32>(texel.rgb * in.color, 1.0);
+  let rgb = texel.rgb * in.color;
+  if (in.desaturate > 0.0) {
+    return vec4<f32>(vec3<f32>(dot(rgb, vec3<f32>(0.3, 0.59, 0.11)) * in.desaturate), 1.0);
+  }
+  return vec4<f32>(rgb, 1.0);
 }

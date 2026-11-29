@@ -18,6 +18,8 @@ describe('videoEffectStages', () => {
   it('full clairvoyance implies the dream warp', () => {
     expect(videoEffectStages({ enableClairVoyanceFull: true }, all)).toMatchObject({ dream: true, dreamFull: true });
     expect(videoEffectStages({ enableClairVoyance: true }, { ...all, distortion: false }).dream).toBe(false);
+    // Force Sight's desaturated scene skips the warp.
+    expect(videoEffectStages({ enableClairVoyance: true }, { ...all, desaturated: true }).dream).toBe(false);
   });
 
   it('fury needs its overlay texture', () => {

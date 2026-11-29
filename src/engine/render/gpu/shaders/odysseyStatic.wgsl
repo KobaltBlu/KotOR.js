@@ -29,7 +29,9 @@
 // Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
 // diffuse texture's alpha; params1 rgb self-illumination colour, w envmap
 // alpha; params2 xy animated UV offset, z jitter, w jitter phase; params3 x
-// bump scale, y water alpha, z 1 = worldspace dirt, w dirt world scale.
+// bump scale, y water alpha, z 1 = worldspace dirt, w dirt world scale;
+// params0 w Force Sight flags (1 glow, 2 blended at 0.75), params4 rgb glow
+// colour, a glow alpha.
 //
 // Bind group 2 holds the material's textures; the renderer passes each
 // slot's binding as <SLOT>_BINDING (texture) and <SLOT>_BINDING + 1
@@ -140,6 +142,9 @@ fn animate_uv(p: vec2<f32>, params: vec4<f32>) -> vec2<f32> {
   return base + (mix(a, b, fract(params.w)) * jitter - jitter * 0.5);
 }
 #endif
+
+// Force Sight greyscale weights.
+const LUMINANCE = vec3<f32>(0.3, 0.59, 0.11);
 
 struct VertexInput {
   @builtin(instance_index) instance: u32,
@@ -305,6 +310,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #endif
   return vec4<f32>(hologram(color.rgb, holoUv, frame.time.x), 0.5 * material.color.a);
 #else
+  // Force Sight: the scene draws as its luminance times the factor; glowing
+  // models draw their unlit diffuse luminance tinted by the glow colour plus
+  // the pulsing glow, at 0.8 of the diffuse alpha, premultiplied.
+  let desaturate = frame.fogParams.z;
+  if (desaturate > 0.0) {
+    let forceFlags = u32(material.params0.w + 0.5);
+    if ((forceFlags & 1u) != 0u) {
+      let glow = material.params4;
+      let glowAlpha = glow.a * frame.fogParams.w;
+      let grey = dot(color.rgb, LUMINANCE);
+      return vec4<f32>(grey * glow.rgb + glow.rgb * glowAlpha, color.a * 0.8);
+    }
+    var desaturatedAlpha = color.a;
+    if ((forceFlags & 2u) != 0u) { desaturatedAlpha = desaturatedAlpha * 0.75; }
+    return vec4<f32>(vec3<f32>(dot(rgb, LUMINANCE) * desaturate), desaturatedAlpha);
+  }
   return vec4<f32>(rgb, color.a);
 #endif
 }

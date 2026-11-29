@@ -151,6 +151,8 @@ export class GpuLensFlares implements PostEffect {
   private buffer: GPUBuffer | null = null;
   private bufferGroup: GPUBindGroup | null = null;
   private data = new Float32Array(0);
+  /** Force Sight: elements draw as their luminance times this (0 = off). */
+  desaturate = 0;
 
   constructor(private readonly device: GPUDevice) {
     this.elementLayout = device.createBindGroupLayout({
@@ -181,7 +183,7 @@ export class GpuLensFlares implements PostEffect {
       if (!texture) continue;
       const o = i * ELEMENT_FLOATS;
       d[o] = e.x; d[o + 1] = e.y; d[o + 2] = e.halfWidth; d[o + 3] = e.halfHeight;
-      d[o + 4] = e.r; d[o + 5] = e.g; d[o + 6] = e.b; d[o + 7] = 1;
+      d[o + 4] = e.r; d[o + 5] = e.g; d[o + 6] = e.b; d[o + 7] = this.desaturate;
       draws.push({ index: i, group: this.textureGroup(texture) });
     }
     if (!draws.length) return;

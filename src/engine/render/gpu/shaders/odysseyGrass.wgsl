@@ -241,5 +241,9 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location
 
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   color = mix(color, frame.fogColor.rgb, fog_factor(frame, distance));
+  // Force Sight: luminance times the desaturation factor.
+  if (frame.fogParams.z > 0.0) {
+    color = vec3<f32>(dot(color, vec3<f32>(0.3, 0.59, 0.11)) * frame.fogParams.z);
+  }
   return vec4<f32>(color, 1.0);
 }

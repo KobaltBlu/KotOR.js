@@ -59,6 +59,12 @@ export class RenderEnvironment {
   readonly ambientColor = new Color(0.2, 0.2, 0.2);
   readonly sun = { enabled: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
   readonly fog = { enabled: false, color: new Color(0, 0, 0), near: 0, far: 1000 };
+  /**
+   * Scene-wide desaturation (frame fogParams zw): surfaces draw as their
+   * luminance times `factor`, and glow-tinted materials pulse their glow
+   * alpha by `pulse`. `factor` 0 is off.
+   */
+  readonly desaturate = { factor: 0, pulse: 1 };
   exposure = 1;
   /**
    * Screen warp behind distortion-mask materials: `texture` is a tiling
@@ -739,7 +745,7 @@ export class Renderer {
     layout.write(data, 'ambientColor', [env.ambientColor.r, env.ambientColor.g, env.ambientColor.b, 1]);
     const fog = env.fog;
     layout.write(data, 'fogColor', [fog.color.r, fog.color.g, fog.color.b, fog.enabled ? 1 : 0]);
-    layout.write(data, 'fogParams', [fog.near, fog.far, 0, 0]);
+    layout.write(data, 'fogParams', [fog.near, fog.far, env.desaturate.factor, env.desaturate.pulse]);
     layout.write(data, 'viewport', [width, height, 1 / width, 1 / height]);
     const sets = env.sceneLights;
     const [g0, g1] = packObjectLights(sets.global);

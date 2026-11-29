@@ -29,8 +29,12 @@ export interface VideoEffectStages {
   fury: boolean;
 }
 
-/** The stages an effect runs, given which textures have loaded (noise and fury need theirs). */
-export function videoEffectStages(effect: VideoEffectState | null | undefined, has: { noise: boolean; fury: boolean; distortion: boolean }): VideoEffectStages {
+/**
+ * The stages an effect runs, given which textures have loaded (noise and fury
+ * need theirs). The dream warp is skipped while the scene draws desaturated
+ * (Force Sight).
+ */
+export function videoEffectStages(effect: VideoEffectState | null | undefined, has: { noise: boolean; fury: boolean; distortion: boolean; desaturated?: boolean }): VideoEffectStages {
   const noise = !!effect?.enableScanNoise && has.noise;
   const grade = !!effect?.enableSaturation;
   const dreamFull = !!effect?.enableClairVoyanceFull;
@@ -38,7 +42,7 @@ export function videoEffectStages(effect: VideoEffectState | null | undefined, h
     film: noise || grade,
     noise,
     grade,
-    dream: (!!effect?.enableClairVoyance || dreamFull) && has.distortion,
+    dream: (!!effect?.enableClairVoyance || dreamFull) && has.distortion && !has.desaturated,
     dreamFull,
     fury: !!effect?.enableFury && has.fury,
   };
@@ -57,6 +61,8 @@ export class GpuVideoEffects implements PostEffect {
   readonly stage = 'final' as const;
   enabled = false;
   effect: VideoEffectState | null = null;
+  /** The scene draws desaturated (Force Sight): no dream warp. */
+  desaturated = false;
   noiseTexture: Texture | null = null;
   furyTexture: Texture | null = null;
   distortionTexture: Texture | null = null;
@@ -99,13 +105,13 @@ export class GpuVideoEffects implements PostEffect {
   /** The stages this frame runs (also sets `enabled`). */
   update(delta: number): VideoEffectStages {
     this.time += delta;
-    const stages = videoEffectStages(this.effect, { noise: !!this.noiseTexture, fury: !!this.furyTexture, distortion: !!this.distortionTexture });
+    const stages = videoEffectStages(this.effect, { noise: !!this.noiseTexture, fury: !!this.furyTexture, distortion: !!this.distortionTexture, desaturated: this.desaturated });
     this.enabled = stages.film || stages.dream || stages.fury;
     return stages;
   }
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
-    const stages = videoEffectStages(this.effect, { noise: !!this.noiseTexture, fury: !!this.furyTexture, distortion: !!this.distortionTexture });
+    const stages = videoEffectStages(this.effect, { noise: !!this.noiseTexture, fury: !!this.furyTexture, distortion: !!this.distortionTexture, desaturated: this.desaturated });
     const effect = this.effect;
     const d = this.paramData;
     const modulation = effect?.modulation;

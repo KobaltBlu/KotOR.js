@@ -49,9 +49,8 @@ export class VideoEffectManager {
   }
 
   /**
-   * AurEnableForceSight / AurDisableForceSight.
-   * Cubemap / material path not yet ported — flag retained for callers.
-   * Does not drive OdysseyShader color grade (that was non-).
+   * AurEnableForceSight / AurDisableForceSight. While any is on, the GPU
+   * view draws the scene desaturated and creatures glow by alignment.
    */
   static SetForceSight(active: boolean){
     if(active){

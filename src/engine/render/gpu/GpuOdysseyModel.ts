@@ -326,6 +326,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private poseOwed = false;
   /** Time the world loops have to catch up on at the owed pose. */
   private owedLoopDelta = 0;
+  /** Force Sight is on this frame (the area view sets it before drawing). */
+  static forceSightActive = false;
+  /** Force Sight glow (creatures): colour, and whether it draws at all. */
+  private forceGlow = false;
+  private readonly forceGlowColor = new Float32Array(4);
+  /** Force Sight draws this model blended at 0.75 alpha (creatures, when not glowing). */
+  private nonForceBlending = false;
+  /** Force Sight state the meshes were last written with (null = never). */
+  private forceSightApplied: boolean | null = null;
+  private forceSightDirty = false;
+  /** Render state of meshes switched to the after-the-scene pass, to restore. */
+  private readonly forceSightSaved = new Map<Mesh, { transparent: boolean; blending: Mesh['material']['blending']; depthWrite: boolean }>();
 
   // --- What game logic reads of an object's model ---------------------------
   /** Bounds the game caches here (computeWorldBounds fills it on request). */
@@ -513,6 +525,66 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (this.posedThisFrame) this.posedSinceFrame = true;
   }
 
+  /**
+   * Force Sight glow for this model (a creature's body and head): drawn as
+   * its luminance tinted by the colour, pulsing, blended over the scene.
+   */
+  setForceGlow(enabled: boolean, r: number, g: number, b: number, a: number): void {
+    const c = this.forceGlowColor;
+    if (this.forceGlow === enabled && c[0] === r && c[1] === g && c[2] === b && c[3] === a) return;
+    this.forceGlow = enabled;
+    c[0] = r; c[1] = g; c[2] = b; c[3] = a;
+    this.forceSightDirty = true;
+  }
+
+  /** Force Sight draws this model blended at 0.75 alpha when it does not glow. */
+  setNonForceBlending(enabled: boolean): void {
+    if (this.nonForceBlending === enabled) return;
+    this.nonForceBlending = enabled;
+    this.forceSightDirty = true;
+  }
+
+  /**
+   * Write the Force Sight flags and glow into every mesh material, and while
+   * it is on move glowing / blended meshes into the pass drawn after the
+   * scene (premultiplied for the glow, normal blending otherwise).
+   */
+  private applyForceSight(): void {
+    const active = GpuOdysseyModel.forceSightActive;
+    this.forceSightApplied = active;
+    this.forceSightDirty = false;
+    const flags = (this.forceGlow ? 1 : 0) | (this.nonForceBlending ? 2 : 0);
+    const after = active && flags !== 0;
+    const blending = this.forceGlow ? 'premultiplied' : 'normal';
+    const c = this.forceGlowColor;
+    for (const mesh of this.meshes) {
+      const material = mesh.material;
+      const params = material.params;
+      if (params[2] !== flags || params[15] !== c[0] || params[16] !== c[1] || params[17] !== c[2] || params[18] !== c[3]) {
+        params[2] = flags;
+        params[15] = c[0]; params[16] = c[1]; params[17] = c[2]; params[18] = c[3];
+        material.markDataChanged();
+      }
+      const saved = this.forceSightSaved.get(mesh);
+      if (after) {
+        if (!saved) this.forceSightSaved.set(mesh, { transparent: material.transparent, blending: material.blending, depthWrite: material.depthWrite });
+        if (!material.transparent || material.blending !== blending) {
+          material.transparent = true;
+          material.blending = blending;
+          material.markStateChanged();
+        }
+      } else if (saved) {
+        this.forceSightSaved.delete(mesh);
+        // A fade begun while Force Sight was on keeps the mesh blended.
+        const fading = material.opacity < 1;
+        material.transparent = saved.transparent || fading;
+        material.blending = saved.blending;
+        material.depthWrite = fading ? false : saved.depthWrite;
+        material.markStateChanged();
+      }
+    }
+  }
+
   /** Pose every model whose updates deferred it, before a frame is drawn. */
   static flushPoses(): void {
     for (const model of GpuOdysseyModel.owed) model.flushPose();
@@ -525,6 +597,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * last frame), and emitters, for this model and its attachments.
    */
   prepareFrame(delta: number): void {
+    if (this.forceSightDirty || this.forceSightApplied !== GpuOdysseyModel.forceSightActive) this.applyForceSight();
     if (this.animateFrame || this.posedSinceFrame) {
       this.posedSinceFrame = false;
       this.updateMatrixWorld();
@@ -619,6 +692,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     for (const light of head.lights) this.lights.push(light);
     head.lights.length = 0;
     for (const mesh of head.meshes) this.meshes.push(mesh);
+    this.forceSightDirty = true;
     this.hturn = head.nodes.get('hturn_g') ?? this.hturn;
     this.head = head;
     this.ready = Promise.all([this.ready, head.ready]).then((): void => undefined);

@@ -13,7 +13,7 @@ struct FrameUniforms {
   ambientColor: vec4<f32>,
   // rgb fog colour, w = 1 when fog is on.
   fogColor: vec4<f32>,
-  // x near, y far.
+  // x near, y far, z desaturation factor (0 = off), w glow pulse.
   fogParams: vec4<f32>,
   // x width, y height, z 1/width, w 1/height (pixels).
   viewport: vec4<f32>,

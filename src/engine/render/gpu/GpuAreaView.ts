@@ -29,6 +29,9 @@ import { GpuVideoEffects, type VideoEffectState } from "@engine/render/gpu/GpuVi
 import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
 import { GpuOverbrighten } from "@engine/render/gpu/GpuOverbrighten";
 import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
+import { FORCE_SIGHT_DESATURATION, FORCE_SIGHT_NO_GLOW_RACE, forceGlowColor, forceSightGrey, forceSightPulse } from "@engine/render/gpu/GpuForceSight";
+import { GameObjectType } from "@core/enums/module/GameObjectType";
+import { BitWise } from "@core/utility/BitWise";
 import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
 import { GpuGui3DView } from "@engine/render/gpu/GpuGui3DView";
@@ -460,6 +463,7 @@ export class GpuAreaView {
     this.renderer.timeScale = this.worldPaused ? 0 : 1;
     this.syncSpeedBlur();
     this.syncVideoEffects();
+    this.syncForceSight(now);
     this.syncParticleEnvironment();
     this.updateObjects();
     this.syncMiniGame(area);
@@ -952,6 +956,34 @@ export class GpuAreaView {
    * world matrices, skin palettes, dangly sway, saber trails and emitters
    * follow here, once per drawn frame.
    */
+  /**
+   * Force Sight (TSL): the scene draws desaturated, fog turns grey, and
+   * every creature's body and head glow by alignment (droids excepted) and
+   * draw after the rest of the scene.
+   */
+  private syncForceSight(now: number): void {
+    const active = GameState.GameKey === GameEngineType.TSL && !!GameState.VideoEffectManager?.forceSightActive;
+    const env = this.renderer.environment;
+    env.desaturate.factor = active ? FORCE_SIGHT_DESATURATION : 0;
+    env.desaturate.pulse = forceSightPulse(now);
+    if (active) {
+      const fog = env.fog.color;
+      const grey = forceSightGrey(fog.r, fog.g, fog.b);
+      fog.setRGB(grey, grey, grey);
+    }
+    this.lensFlares.desaturate = env.desaturate.factor;
+    this.videoEffects.desaturated = active;
+    GpuOdysseyModel.forceSightActive = active;
+    if (!active) return;
+    for (const [object, model] of this.objects) {
+      if (!BitWise.InstanceOf(object.objectType, GameObjectType.Creature)) continue;
+      const creature = object as GameObject & { goodEvil?: number; getRace?(): number };
+      const glow = forceGlowColor(creature.goodEvil ?? 50);
+      model.setForceGlow(creature.getRace?.() !== FORCE_SIGHT_NO_GLOW_RACE, glow.r, glow.g, glow.b, glow.a);
+      model.setNonForceBlending(true);
+    }
+  }
+
   private updateObjects(): void {
     for (const [object, model] of this.objects) {
       if (!model.visible) continue;
