@@ -1,6 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
-import * as THREE from 'three';
+import { golden } from '../helpers/golden';
 import { ShapeUtils } from '@math';
+
+const G = golden('shapeutils');
 
 function area2(points: { x: number; y: number }[], tris: number[][]): number {
   let a = 0;
@@ -24,9 +26,8 @@ describe('ShapeUtils.triangulateShape', () => {
   for (const [name, coords] of Object.entries(shapes)) {
     it(`covers the ${name} polygon with the same area and winding as three`, () => {
       const ours = coords.map(([x, y]) => ({ x, y }));
-      const theirs = coords.map(([x, y]) => new THREE.Vector2(x, y));
       const a = ShapeUtils.triangulateShape(ours, []);
-      const b = THREE.ShapeUtils.triangulateShape(theirs, []);
+      const b = G<number[][]>();
       expect(a.length).toBe(b.length);
       expect(area2(ours, a)).toBeCloseTo(area2(ours, b), 9);
       expect(area2(ours, a)).toBeCloseTo(Math.abs(ShapeUtils.area(ours)), 9);
@@ -40,7 +41,7 @@ describe('ShapeUtils.triangulateShape', () => {
 
   it('matches three area and winding helpers', () => {
     const pts = shapes.concave.map(([x, y]) => ({ x, y }));
-    expect(ShapeUtils.area(pts)).toBeCloseTo(THREE.ShapeUtils.area(pts.map((p) => new THREE.Vector2(p.x, p.y))), 9);
+    expect(ShapeUtils.area(pts)).toBeCloseTo(G<number>(), 9);
     expect(ShapeUtils.isClockWise(shapes.clockwise.map(([x, y]) => ({ x, y })))).toBe(true);
   });
 });

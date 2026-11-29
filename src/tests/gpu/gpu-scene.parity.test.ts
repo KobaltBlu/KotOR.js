@@ -1,18 +1,20 @@
 /**
  * @jest-environment node
  *
- * Phase 3 renderer pieces that run without a GPU: the scene node's parity
- * with three's Object3D, geometry bounds, ObjectData/MaterialData packing,
+ * Phase 3 renderer pieces that run without a GPU: the scene node against
+ * transforms recorded from three.js r186's Object3D, geometry bounds, ObjectData/MaterialData packing,
  * static bundle bookkeeping and the basic shader's reflected inputs.
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
-import { Matrix3, Matrix4, Sphere, Vector3 } from "@math";
+import { Euler, Frustum, Matrix3, Matrix4, Quaternion, Sphere, Vector3, WebGPUCoordinateSystem } from "@math";
+import { golden } from "../helpers/golden";
 import {
   Node, Group, Mesh, Geometry, Material, ObjectDataBuffer, MaterialRegistry, StaticBundles,
   OBJECT_DATA_STRIDE, MATERIAL_DATA_STRIDE, writeNormalMatrix, createShaderComposer, shaderSources,
   reflectVertexInputs, type BundleRecorder,
 } from "@gpu";
+
+const G = golden("gpu-scene");
 
 /** Deterministic PRNG so failures reproduce. */
 function rng(seed: number): () => number {
@@ -41,66 +43,69 @@ function fakeDevice() {
 }
 
 describe("scene Node parity with THREE.Object3D", () => {
-  /** Build the same random hierarchy in both libraries. */
-  function buildPair(seed: number) {
+  /** A random 24-node hierarchy: each node's parent index, position, rotation and scale. */
+  function layout(seed: number) {
     const rand = rng(seed);
-    const ours: Node[] = [new Node()];
-    const theirs: THREE.Object3D[] = [new THREE.Object3D()];
+    const nodes: { parent: number; p: [number, number, number]; r: [number, number, number]; s: [number, number, number] }[] = [];
     for (let i = 1; i < 24; i++) {
       const parent = Math.floor(rand() * i);
-      const a = new Node();
-      const b = new THREE.Object3D();
-      const p = [rand() * 10 - 5, rand() * 10 - 5, rand() * 10 - 5] as const;
-      const r = [rand() * 6, rand() * 6, rand() * 6] as const;
-      const s = [0.5 + rand(), 0.5 + rand(), 0.5 + rand()] as const;
-      a.position.set(...p); b.position.set(...p);
-      a.rotation.set(...r); b.rotation.set(...r);
-      a.scale.set(...s); b.scale.set(...s);
-      ours[parent].add(a); theirs[parent].add(b);
-      ours.push(a); theirs.push(b);
+      const p: [number, number, number] = [rand() * 10 - 5, rand() * 10 - 5, rand() * 10 - 5];
+      const r: [number, number, number] = [rand() * 6, rand() * 6, rand() * 6];
+      const s: [number, number, number] = [0.5 + rand(), 0.5 + rand(), 0.5 + rand()];
+      nodes.push({ parent, p, r, s });
     }
-    return { ours, theirs };
+    return nodes;
+  }
+
+  function build<T extends { add(child: T): unknown; position: { set(x: number, y: number, z: number): unknown }; rotation: { set(x: number, y: number, z: number): unknown }; scale: { set(x: number, y: number, z: number): unknown } }>(seed: number, make: () => T): T[] {
+    const list: T[] = [make()];
+    for (const { parent, p, r, s } of layout(seed)) {
+      const node = make();
+      node.position.set(...p);
+      node.rotation.set(...r);
+      node.scale.set(...s);
+      list[parent].add(node);
+      list.push(node);
+    }
+    return list;
   }
 
   it("updateMatrixWorld matches over a random hierarchy", () => {
-    const { ours, theirs } = buildPair(7);
+    const ours = build(7, () => new Node());
     ours[0].updateMatrixWorld(true);
-    theirs[0].updateMatrixWorld(true);
-    for (let i = 0; i < ours.length; i++) expectMatrixClose(ours[i].matrixWorld.elements, theirs[i].matrixWorld.elements, 4);
+    const expected = G<any>() as number[][];
+    for (let i = 0; i < ours.length; i++) expectMatrixClose(ours[i].matrixWorld.elements, expected[i], 4);
   });
 
   it("updateWorldMatrix(parents, children) matches from a leaf", () => {
-    const { ours, theirs } = buildPair(11);
+    const ours = build(11, () => new Node());
     const leaf = ours.length - 1;
     ours[leaf].position.x += 1;
-    theirs[leaf].position.x += 1;
     ours[leaf].updateWorldMatrix(true, true);
-    theirs[leaf].updateWorldMatrix(true, true);
-    expectMatrixClose(ours[leaf].matrixWorld.elements, theirs[leaf].matrixWorld.elements, 4);
+    const expected = G<any>() as number[];
+    expectMatrixClose(ours[leaf].matrixWorld.elements, expected, 4);
   });
 
   it("attach keeps the world transform like three", () => {
-    const { ours, theirs } = buildPair(3);
+    const ours = build(3, () => new Node());
     ours[0].updateMatrixWorld(true);
-    theirs[0].updateMatrixWorld(true);
     ours[5].attach(ours[17]);
-    theirs[5].attach(theirs[17]);
     ours[0].updateMatrixWorld(true);
-    theirs[0].updateMatrixWorld(true);
-    expectMatrixClose(ours[17].position.toArray(), theirs[17].position.toArray(), 4);
-    expectMatrixClose(ours[17].quaternion.toArray(), theirs[17].quaternion.toArray(), 4);
-    expectMatrixClose(ours[17].matrixWorld.elements, theirs[17].matrixWorld.elements, 4);
+    const expected = G<any>() as { position: number[]; quaternion: number[]; world: number[] };
+    expectMatrixClose(ours[17].position.toArray(), expected.position, 4);
+    expectMatrixClose(ours[17].quaternion.toArray(), expected.quaternion, 4);
+    expectMatrixClose(ours[17].matrixWorld.elements, expected.world, 4);
   });
 
   it("lookAt, rotation/quaternion sync and localToWorld match", () => {
     const a = new Node();
-    const b = new THREE.Object3D();
-    a.position.set(1, 2, 3); b.position.set(1, 2, 3);
-    a.lookAt(new Vector3(-4, 5, 9)); b.lookAt(new THREE.Vector3(-4, 5, 9));
-    expectMatrixClose(a.quaternion.toArray(), b.quaternion.toArray());
-    expectMatrixClose([a.rotation.x, a.rotation.y, a.rotation.z], [b.rotation.x, b.rotation.y, b.rotation.z]);
-    a.updateMatrixWorld(); b.updateMatrixWorld();
-    expectMatrixClose(a.localToWorld(new Vector3(1, 1, 1)).toArray(), b.localToWorld(new THREE.Vector3(1, 1, 1)).toArray());
+    a.position.set(1, 2, 3);
+    a.lookAt(new Vector3(-4, 5, 9));
+    a.updateMatrixWorld();
+    const expected = G<any>() as { quaternion: number[]; rotation: number[]; local: number[] };
+    expectMatrixClose(a.quaternion.toArray(), expected.quaternion);
+    expectMatrixClose([a.rotation.x, a.rotation.y, a.rotation.z], expected.rotation);
+    expectMatrixClose(a.localToWorld(new Vector3(1, 1, 1)).toArray(), expected.local);
   });
 
   it("pivot rotates about the local point", () => {
@@ -156,7 +161,7 @@ describe("Geometry", () => {
 
 describe("ObjectData / MaterialData packing", () => {
   it("writeNormalMatrix equals Matrix3.getNormalMatrix padded to mat4", () => {
-    const m = new Matrix4().compose(new Vector3(3, -2, 1), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 1.1, -0.7)) as any, new Vector3(2, 0.5, 3));
+    const m = new Matrix4().compose(new Vector3(3, -2, 1), new Quaternion().setFromEuler(new Euler(0.3, 1.1, -0.7)), new Vector3(2, 0.5, 3));
     const expected = new Matrix3().getNormalMatrix(m).elements;
     const out = new Float32Array(16);
     writeNormalMatrix(m.elements, out, 0);
@@ -285,12 +290,13 @@ describe("StaticBundles", () => {
     const bundles = new StaticBundles();
     bundles.sync(new Map([["near", [mesh(0)]], ["far", [mesh(1000)]]]), recorder);
     bundles.record(recorder, []);
-    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-    camera.position.set(0, 0, 10);
-    camera.updateMatrixWorld();
-    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    expect(bundles.visible(frustum as any)).toHaveLength(1);
-    expect(bundles.visible(frustum as any, new Set(["far"]))).toHaveLength(0);
+    // A 60° camera at z = 10 looking down -z, 0.1..100.
+    const top = 0.1 * Math.tan(Math.PI / 6);
+    const projection = new Matrix4().makePerspective(-top, top, top, -top, 0.1, 100, WebGPUCoordinateSystem);
+    const view = new Matrix4().makeTranslation(0, 0, -10);
+    const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(projection, view), WebGPUCoordinateSystem);
+    expect(bundles.visible(frustum)).toHaveLength(1);
+    expect(bundles.visible(frustum, new Set(["far"]))).toHaveLength(0);
   });
 });
 
