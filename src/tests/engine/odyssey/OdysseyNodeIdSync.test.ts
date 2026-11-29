@@ -106,6 +106,35 @@ describe('OdysseyNodeIdSync / nodesById', () => {
     expect(animFoot.nodeNumber).toBe(12);
   });
 
+  test('synced nodes read the source keyframes and own only their remap', () => {
+    const pelvis = makeObj('pelvis_g', 68, 3);
+    const root = makeObj('p_body', 0, 0);
+    root.add(pelvis);
+    const nodesByName = new Map<string, OdysseyObject3D>([['p_body', root], ['pelvis_g', pelvis]]);
+    const nodesById: OdysseyObject3D[] = [];
+    nodesById[0] = root;
+    nodesById[68] = pelvis;
+
+    const animRoot = makeAnimNode('s_male02', 0, 0);
+    const animPelvis = makeAnimNode('pelvis_g', 5, 5);
+    const controllers = new Map([[8, { type: 8 }]]);
+    animPelvis.controllers = controllers;
+    animPelvis.modelNodeCache = { shared: true };
+    animRoot.children = [animPelvis];
+    const anim: any = { name: 'walk', rootNode: animRoot, nodes: [animRoot, animPelvis] };
+
+    synchronizeAnimationToModel(anim, nodesByName, nodesById);
+
+    const synced = anim.nodes[1];
+    expect(synced).not.toBe(animPelvis);
+    expect(synced.controllers).toBe(controllers);
+    expect(synced.name).toBe('pelvis_g');
+    expect(synced.nodeNumber).toBe(68);
+    // Per-model lookups are not shared with the supermodel's own node.
+    expect(synced.modelNodeCache).toEqual({});
+    expect(Object.keys(synced).sort()).toEqual(['children', 'modelNodeCache', 'nodeNumber']);
+  });
+
   test('nodesById wins over name Map impostor for anim resolve', () => {
     const bodyNeck = makeObj('neck_g', 44, 56);
     const headNeck = makeObj('neck_g', 999, 10);

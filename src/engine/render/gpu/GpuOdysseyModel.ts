@@ -218,6 +218,21 @@ interface SkinBinding {
  * point-to-point) simulate on the GPU when built with a particle system;
  * animation controllers drive them and 'detonate' events fire explosions.
  */
+type SyncedAnimationNodes = Pick<OdysseyModelAnimation, 'nodes' | 'rootNode'>;
+
+/** Supermodel animations with node ids remapped onto a model, per source MDL and node layout. */
+const superAnimSync = new WeakMap<OdysseyModel, Map<string, WeakMap<OdysseyModelAnimation, SyncedAnimationNodes>>>();
+
+function superAnimSyncCache(model: OdysseyModel, nodes: Map<string, GpuOdysseyNode>, idCount: number): WeakMap<OdysseyModelAnimation, SyncedAnimationNodes> {
+  let byLayout = superAnimSync.get(model);
+  if (!byLayout) superAnimSync.set(model, byLayout = new Map());
+  // Node names and id count pin the hierarchy, so an edited model resyncs.
+  const layout = `${idCount}|${[...nodes.keys()].join('|')}`;
+  let byAnimation = byLayout.get(layout);
+  if (!byAnimation) byLayout.set(layout, byAnimation = new WeakMap());
+  return byAnimation;
+}
+
 export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
   readonly nodes = new Map<string, GpuOdysseyNode>();
   nodesById: GpuOdysseyNode[] = [];
@@ -691,8 +706,20 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       const name = (source.name ?? '').toLowerCase();
       if (this.animationMap.has(name)) continue;
       const animation = OdysseyModelAnimation.From(source);
-      // Supermodel node ids are remapped onto this model's id space.
-      if (fromSuperModel) synchronizeAnimationToModel(animation, this.nodes, this.nodesById);
+      // Supermodel node ids are remapped onto this model's id space. The
+      // remapped nodes depend only on the MDL's hierarchy, so every instance
+      // of it shares one read-only set (per-instance lookups are keyed by uuid).
+      if (fromSuperModel) {
+        const cache = superAnimSyncCache(this.sourceModel, this.nodes, this.nodesById.length);
+        const synced = cache.get(source);
+        if (synced) {
+          animation.nodes = synced.nodes;
+          animation.rootNode = synced.rootNode;
+        } else {
+          synchronizeAnimationToModel(animation, this.nodes, this.nodesById);
+          cache.set(source, { nodes: animation.nodes, rootNode: animation.rootNode });
+        }
+      }
       this.animations.push(animation);
       this.animationMap.set(animation.name, animation);
     }
