@@ -12,6 +12,7 @@ import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import type { GuiSprite } from "@engine/gui/GuiDrawState";
 import {
   scrollBarDragValue,
+  scrollBarRegion,
   scrollBarThumbCenterY,
   scrollBarThumbSize,
 } from "@engine/gui/scrollBarThumb";
@@ -520,51 +521,24 @@ export class GUIScrollBar extends GUIControl{
       return ScrollBarHit.MISS;
     }
 
-    const arrow = asExtentInt(this.arrowSize);
-    const trackH = asExtentInt(this.extent.height);
-    const localX = x - bar.left;
-    const localY = y - bar.top;
-
-    // Up arrow = visual top (scroll up)
-    if (hitCheckMouseLocal({ left: 0, top: 0, width: bar.width, height: arrow }, localX, localY)) {
-      return ScrollBarHit.UP_ARROW;
+    // The track is drawn centred in the bar (the list's full height) with
+    // the arrows above and below it; hit the regions where they are drawn.
+    const region = scrollBarRegion({
+      barWidth: bar.width,
+      barHeight: bar.height,
+      trackHeight: this.extent.height,
+      thumbWidth: this.thumb ? this.thumb.scale.x : bar.width,
+      thumbHeight: this.thumb ? this.thumb.scale.y : 0,
+      thumbCenterY: this.thumb ? this.thumb.position.y : 0,
+      hasThumb: !!this.thumb,
+    }, x - bar.left, y - bar.top);
+    switch (region) {
+      case 'up': return ScrollBarHit.UP_ARROW;
+      case 'down': return ScrollBarHit.DOWN_ARROW;
+      case 'thumb': return ScrollBarHit.BAR;
+      case 'before': return ScrollBarHit.BEFORE_BAR;
+      case 'after': return ScrollBarHit.AFTER_BAR;
     }
-    // Down arrow = visual bottom (scroll down)
-    if (hitCheckMouseLocal(
-      { left: 0, top: bar.height - arrow, width: bar.width, height: arrow },
-      localX,
-      localY,
-    )) {
-      return ScrollBarHit.DOWN_ARROW;
-    }
-
-    const trackTop = arrow;
-    const thumbH = this.thumb ? Math.max(1, asExtentInt(this.thumb.scale.y)) : 0;
-    const thumbW = this.thumb ? Math.max(1, asExtentInt(this.thumb.scale.x)) : bar.width;
-    const thumbYThree = this.thumb ? asExtentInt(this.thumb.position.y) : 0;
-    // Three.js Y-up thumb center → track-local Y-down top
-    const thumbCenterFromTrackTop = truncDiv(trackH, 2) - thumbYThree;
-    const thumbTop = trackTop + thumbCenterFromTrackTop - truncDiv(thumbH, 2);
-    const thumbLeft = truncDiv(asExtentInt(bar.width) - thumbW, 2);
-
-    if (this.thumb && hitCheckMouseLocal(
-      { left: thumbLeft, top: thumbTop, width: thumbW, height: thumbH },
-      localX,
-      localY,
-    )) {
-      return ScrollBarHit.BAR;
-    }
-
-    // Track page regions (before = above thumb = page up; after = below = page down)
-    if (localY > trackTop && localY < trackTop + trackH && localX >= 0 && localX <= bar.width) {
-      if (localY < thumbTop) {
-        return ScrollBarHit.BEFORE_BAR;
-      }
-      if (localY > thumbTop + thumbH) {
-        return ScrollBarHit.AFTER_BAR;
-      }
-    }
-
     return ScrollBarHit.MISS;
   }
 

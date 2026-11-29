@@ -74,3 +74,39 @@ export function scrollBarThumbCenterY(travel: number, t: number): number {
   const tr = Math.max(0, asExtentInt(travel));
   return asExtentInt(truncDiv(tr, 2) - t * tr);
 }
+
+/** Which part of a scrollbar a bar-local point falls on. */
+export type ScrollBarRegion = 'miss' | 'up' | 'down' | 'thumb' | 'before' | 'after';
+
+/**
+ * Bar-local (Y-down, origin at the bar's top-left) hit region of a
+ * scrollbar drawn as it is laid out: the track (`trackHeight`) centred in
+ * the bar (`barHeight`, the list's full height), the arrows filling the
+ * space above and below it, and the thumb centred on the track at
+ * `thumbCenterY` (Y-up, from the track's centre).
+ */
+export function scrollBarRegion(params: {
+  barWidth: number;
+  barHeight: number;
+  trackHeight: number;
+  thumbWidth: number;
+  thumbHeight: number;
+  thumbCenterY: number;
+  hasThumb: boolean;
+}, x: number, y: number): ScrollBarRegion {
+  const barW = asExtentInt(params.barWidth);
+  const barH = asExtentInt(params.barHeight);
+  if (x < 0 || y < 0 || x > barW || y > barH) return 'miss';
+  const trackH = Math.min(barH, asExtentInt(params.trackHeight));
+  const trackTop = truncDiv(barH - trackH, 2);
+  const trackBottom = trackTop + trackH;
+  if (y < trackTop) return 'up';
+  if (y >= trackBottom) return 'down';
+  if (!params.hasThumb) return 'miss';
+  const thumbH = Math.max(1, asExtentInt(params.thumbHeight));
+  const thumbW = Math.max(1, asExtentInt(params.thumbWidth));
+  const thumbTop = trackTop + truncDiv(trackH, 2) - asExtentInt(params.thumbCenterY) - truncDiv(thumbH, 2);
+  const thumbLeft = truncDiv(barW - thumbW, 2);
+  if (y >= thumbTop && y <= thumbTop + thumbH && x >= thumbLeft && x <= thumbLeft + thumbW) return 'thumb';
+  return y < thumbTop ? 'before' : 'after';
+}

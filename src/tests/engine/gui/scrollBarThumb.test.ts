@@ -4,6 +4,7 @@
 import { describe, expect, it } from "@jest/globals";
 import {
   scrollBarDragValue,
+  scrollBarRegion,
   scrollBarThumbCenterY,
   scrollBarThumbSize,
 } from "@engine/gui/scrollBarThumb";
@@ -91,5 +92,34 @@ describe("scrollBarThumbCenterY", () => {
   it("places t=0 at positive Y (visual top)", () => {
     expect(scrollBarThumbCenterY(100, 0)).toBe(50);
     expect(scrollBarThumbCenterY(100, 1)).toBe(-50);
+  });
+});
+
+describe("scrollBarRegion", () => {
+  // A 200-tall list: 16px arrows plus a 4px border gap each side leave a
+  // 160px track (top at 20); a 40px thumb at the top of its 120px travel.
+  const layout = {
+    barWidth: 16, barHeight: 200, trackHeight: 160,
+    thumbWidth: 12, thumbHeight: 40, thumbCenterY: scrollBarThumbCenterY(120, 0), hasThumb: true,
+  };
+
+  it("hits the thumb where it is drawn, past the border gap", () => {
+    // Drawn thumb spans y 20..60 (track top 20, centre +60 from the track centre).
+    expect(scrollBarRegion(layout, 8, 21)).toBe("thumb");
+    expect(scrollBarRegion(layout, 8, 58)).toBe("thumb");
+    expect(scrollBarRegion(layout, 8, 64)).toBe("after");
+  });
+
+  it("follows the thumb along its travel", () => {
+    const bottom = { ...layout, thumbCenterY: scrollBarThumbCenterY(120, 1) };
+    expect(scrollBarRegion(bottom, 8, 150)).toBe("thumb");
+    expect(scrollBarRegion(bottom, 8, 100)).toBe("before");
+  });
+
+  it("gives the space above and below the track to the arrows", () => {
+    expect(scrollBarRegion(layout, 8, 2)).toBe("up");
+    expect(scrollBarRegion(layout, 8, 18)).toBe("up");
+    expect(scrollBarRegion(layout, 8, 185)).toBe("down");
+    expect(scrollBarRegion(layout, 8, 210)).toBe("miss");
   });
 });
