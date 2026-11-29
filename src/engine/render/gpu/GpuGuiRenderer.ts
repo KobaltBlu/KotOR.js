@@ -34,6 +34,9 @@ export class GpuGuiRenderer implements PostEffect {
   private readonly sampler: GPUSampler;
   private readonly blank: GPUTexture;
   private readonly blankView: GPUTextureView;
+  /** Transparent stand-in for a highlight map still loading, so it adds nothing until it arrives. */
+  private readonly pending: GPUTexture;
+  private readonly pendingView: GPUTextureView;
   private readonly pipelines = new Map<string, GPURenderPipeline>();
   private readonly groups = new Map<GPUTexture | Texture, Map<GPUTexture | Texture, GPUBindGroup>>();
   private readonly views = new WeakMap<object, GPUTextureView>();
@@ -54,6 +57,9 @@ export class GpuGuiRenderer implements PostEffect {
     this.blank = device.createTexture({ label: 'gui-blank', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: this.blank }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
     this.blankView = this.blank.createView();
+    this.pending = device.createTexture({ label: 'gui-pending', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    device.queue.writeTexture({ texture: this.pending }, new Uint8Array([0, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1]);
+    this.pendingView = this.pending.createView();
   }
 
   /** Build this frame's GUI from the scene tree and the GUI camera's projection × view. */
@@ -78,9 +84,11 @@ export class GpuGuiRenderer implements PostEffect {
     for (const batch of list.batches) {
       const border = batch.border ? this.textureFor(batch.border) : null;
       const highlight = batch.highlight ? this.textureFor(batch.highlight) : null;
-      // A map still loading: skip rather than draw it white.
+      // A map still loading: skip rather than draw it white; a highlight still
+      // loading over a ready border adds nothing until it arrives.
       if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
-      draws.push({ group: this.group(border, highlight), first: batch.first, count: batch.count, clip: batch.clip, additive: !!border && this.additiveFor(border) });
+      const highlightSlot = highlight ?? (batch.highlight ? this.pending : null);
+      draws.push({ group: this.group(border, highlightSlot), first: batch.first, count: batch.count, clip: batch.clip, additive: !!border && this.additiveFor(border) });
     }
     if (!draws.length) {
       clearOnly();
@@ -120,6 +128,7 @@ export class GpuGuiRenderer implements PostEffect {
     this.buffer?.destroy();
     this.buffer = null;
     this.blank.destroy();
+    this.pending.destroy();
     this.groups.clear();
   }
 
@@ -140,7 +149,7 @@ export class GpuGuiRenderer implements PostEffect {
     return view;
   }
 
-  private group(border: Texture | null, highlight: Texture | null): GPUBindGroup {
+  private group(border: Texture | null, highlight: Texture | GPUTexture | null): GPUBindGroup {
     const a = border ?? this.blank, b = highlight ?? this.blank;
     let inner = this.groups.get(a);
     if (!inner) this.groups.set(a, inner = new Map());
@@ -151,7 +160,7 @@ export class GpuGuiRenderer implements PostEffect {
         layout: this.layout,
         entries: [
           { binding: 0, resource: this.view(border) },
-          { binding: 1, resource: this.view(highlight) },
+          { binding: 1, resource: highlight === this.pending ? this.pendingView : this.view(highlight as Texture | null) },
           { binding: 2, resource: this.sampler },
         ],
       });
