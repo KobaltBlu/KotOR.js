@@ -3574,9 +3574,11 @@ NWScriptDefK1.Actions = {
             args[2].area.attachObject(creature);
             
             creature.loadModel().then( (model: GpuOdysseyModel) => {
-              model.userData.gameObject = creature;
-              model.hasCollision = true;
-              model.name = creature.getTag();
+              if(model){
+                model.userData.gameObject = creature;
+                model.hasCollision = true;
+                model.name = creature.getTag();
+              }
               GameState.group.creatures.add( creature.container );
               creature.getCurrentRoom();
               creature.onSpawn();
@@ -3596,6 +3598,12 @@ NWScriptDefK1.Actions = {
             plc.rotation.set(0, 0, args[2].getFacing());
 
             plc.loadModel().then( (model: GpuOdysseyModel) => {
+              if(!model){
+                args[2].area.attachObject(plc);
+                plc.getCurrentRoom();
+                plc.onSpawn();
+                return;
+              }
               plc.loadWalkmesh(model.name).then((pwk: OdysseyWalkMesh) => {
                 plc.model.userData.gameObject = plc;
                 

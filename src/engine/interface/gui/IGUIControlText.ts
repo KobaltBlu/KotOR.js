@@ -2,7 +2,7 @@ import type { GuiTextLayout } from "@engine/gui/GuiDrawState";
 import type { GuiMaterial } from "@engine/gui/GuiMaterial";
 import type { GuiMesh, GuiTextGeometry } from "@engine/gui/GuiNode";
 import type { Color } from "@math";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
 /**
  * IGUIControlText interface.

@@ -37,7 +37,7 @@ const mockGameState = {
 
 jest.mock("@engine/runtime/GameState", () => ({ GameState: mockGameState }));
 
-jest.mock("@engine/render/three/odyssey", () => ({
+jest.mock("@engine/render/odyssey", () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
   OdysseyLight3D: class {},

@@ -4,7 +4,7 @@ import type { GUIChromeMapSlot, IGUIControlChrome } from "@engine/interface/gui/
 import { GuiMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
 import { TextureLoader } from "@engine/loaders";
 import { asGuiSize } from "@engine/gui/GUICoord";
-import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GuiMesh } from "@engine/gui/GuiNode";
 export {
   GUI_CHROME_REGION_CORNER,

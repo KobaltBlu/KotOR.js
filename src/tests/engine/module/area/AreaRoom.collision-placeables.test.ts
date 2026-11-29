@@ -22,7 +22,7 @@ jest.mock("@engine/movement/CollisionContext", () => ({
   },
 }));
 
-jest.mock("@engine/render/three/odyssey", () => ({
+jest.mock("@engine/render/odyssey", () => ({
   OdysseyModel3D: class {},
   OdysseyFace3: class {},
   OdysseyObject3D: class {

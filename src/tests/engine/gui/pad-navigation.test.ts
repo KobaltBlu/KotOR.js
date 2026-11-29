@@ -29,7 +29,7 @@ jest.mock('@engine/gui/guiVoid', () => ({
   GUI_FOG_VOLUME: { periodSeconds: 64 },
 }));
 jest.mock('@core/resource/GFFObject', () => ({ GFFObject: class {} }));
-jest.mock('@engine/render/three/odyssey/OdysseyTexture', () => ({ OdysseyTexture: class {} }));
+jest.mock('@engine/render/odyssey/OdysseyTexture', () => ({ OdysseyTexture: class {} }));
 jest.mock('@core/resource/ResourceTypes', () => ({ ResourceTypes: {} }));
 jest.mock('@engine/gui/guiMatrix', () => ({
   freezeGuiTree: () => {},

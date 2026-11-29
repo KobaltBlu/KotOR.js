@@ -10,7 +10,7 @@ jest.mock("@engine/runtime/GameState", () => ({ GameState: {} }));
 import { findWalkableAttachmentAt } from "@engine/movement/area-movement-queries";
 import type { Area } from "@engine/module/Area";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 
 function pointInTri(
   pt: Vector3,

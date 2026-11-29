@@ -1,6 +1,6 @@
 import { GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiSprite, type GuiVoidSource } from "@engine/gui/GuiDrawState";
 import { GFFObject } from "@core/resource/GFFObject";
-import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";

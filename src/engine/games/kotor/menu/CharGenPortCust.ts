@@ -4,7 +4,7 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import type { OdysseyModel } from "@engine/odyssey";
 import { CharGenClasses } from "@engine/games/CharGenClasses";
 import {

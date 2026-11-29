@@ -7,7 +7,7 @@ import { Vector3 } from "@math";
 import { isStaticWalkClearOnAreaMesh } from "@engine/pathfinding/static-walk-blockers-mesh";
 import { createWalkHitInfo, WalkHitKind } from "@engine/pathfinding/walk-hit-info";
 import type { Area } from "@engine/module/Area";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 
 /** Same rule as player-control-policy.projectOntoTangent (avoid importing GameState). */

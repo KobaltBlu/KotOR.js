@@ -16,7 +16,7 @@ import {
 } from "@engine/gui/guiChrome";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
-import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
 /**
  * GUIProgressBar class.

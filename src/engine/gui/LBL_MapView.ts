@@ -1,6 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { AreaMap, Waypoint } from "@engine/module";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import type { GUIControl, GUILabel } from "@engine/gui";
 import { MapNorthAxis } from "@core/enums/engine/MapNorthAxis";
 import { MapMode } from "@core/enums/engine/MapMode";

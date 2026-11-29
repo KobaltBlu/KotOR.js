@@ -1,7 +1,7 @@
 import * as path from "path";
 import { GFFObject } from "@core/resource/GFFObject";
 import { TextureLoader } from "@engine/loaders";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import { GFFField } from "@core/resource/GFFField";
 import { GameState } from "@engine/runtime/GameState";

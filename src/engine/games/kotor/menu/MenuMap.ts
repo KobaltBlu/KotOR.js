@@ -4,7 +4,7 @@ import type { GUILabel, GUIButton } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { MapMode } from "@core/enums/engine/MapMode";
 import { Mouse } from "@engine/controls";
 import type { Waypoint } from "@engine/module/Waypoint";

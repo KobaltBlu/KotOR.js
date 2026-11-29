@@ -3,7 +3,7 @@ import { Box3 } from "@math";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { TXI } from "@core/resource/TXI";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { createQuadElements as createIndicies } from "@engine/render/QuadIndices";
 import { GuiTextGeometry } from "@engine/gui/GuiNode";
 

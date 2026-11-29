@@ -7,7 +7,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 jest.mock('@engine/loaders', () => ({ MDLLoader: { loader: { load: jest.fn() } } }));
-jest.mock('@engine/render/three/odyssey', () => ({ OdysseyModel3D: class {} }));
+jest.mock('@engine/render/odyssey', () => ({ OdysseyModel3D: class {} }));
 
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameObjectPresentationService } from '@engine/module/gameobject/GameObjectPresentationService';

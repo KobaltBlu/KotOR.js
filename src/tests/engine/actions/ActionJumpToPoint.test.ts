@@ -12,7 +12,7 @@ const isAreaLike = jest.fn((obj: unknown) => {
 });
 const jumpFacingFromOrientation = jest.fn((_ox: number, _oy: number) => 0.5);
 
-jest.mock('@engine/render/three/odyssey', () => ({
+jest.mock('@engine/render/odyssey', () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
   OdysseyLight3D: class {},

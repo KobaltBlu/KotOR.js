@@ -36,7 +36,7 @@ import { GameEngineType, GameEngineEnv } from "@core/enums/engine";
 import { EngineState, EngineMode, EngineDebugType } from "@engine/enums/engine";
 import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
 import { EngineContext } from "@engine/runtime/EngineContext";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GuiGroup, GuiScene } from "@engine/gui/GuiNode";
 
 // Preserve r149-like color appearance until a dedicated color-management pass.

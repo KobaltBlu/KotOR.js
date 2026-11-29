@@ -25,7 +25,7 @@ export * from "@engine/nwscript/NWScript";
 export * from "@engine/nwscript/NWScriptInstance";
 export * from "@engine/nwscript/NWScriptDefK1";
 export * from "@engine/nwscript/NWScriptDefK2";
-export * from "@engine/render/three/odyssey";
+export * from "@engine/render/odyssey";
 export * from "@engine/render/RenderPerfStats";
 export * from "@engine/render/odysseyLightingDebug";
 export * from "@engine/rules";

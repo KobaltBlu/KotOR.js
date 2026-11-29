@@ -3,7 +3,7 @@ import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { decodeTGA } from "@core/utility/TGADecoder";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TXI } from "@core/resource/TXI";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import type { TextureLoader } from "@engine/loaders/TextureLoader";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { TXIPROCEDURETYPE } from "@core/enums/graphics/txi/TXIPROCEDURETYPE";

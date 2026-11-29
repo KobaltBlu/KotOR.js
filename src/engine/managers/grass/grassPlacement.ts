@@ -1,6 +1,6 @@
 import { Matrix4, Triangle, Vector2, Vector3, Vector4 } from "@math";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 import {
   GRASS_BIN_CELL_SIZE,
   GRASS_DENSITY_SCALE,

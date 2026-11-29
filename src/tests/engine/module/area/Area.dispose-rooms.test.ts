@@ -23,7 +23,7 @@ jest.mock('@engine/audio/AudioEngine', () => ({
 }));
 jest.mock('@engine/managers', () => ({
 }));
-jest.mock('@engine/render/three/odyssey', () => ({ OdysseyFace3: class {}, OdysseyModel3D: class {}, OdysseyObject3D: class {} }));
+jest.mock('@engine/render/odyssey', () => ({ OdysseyFace3: class {}, OdysseyModel3D: class {}, OdysseyObject3D: class {} }));
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 jest.mock('@engine/nwscript/NWScriptInstance', () => ({ NWScriptInstance: class {} }));
 jest.mock('@engine/render/FollowerCamera', () => ({ FollowerCamera: {} }));

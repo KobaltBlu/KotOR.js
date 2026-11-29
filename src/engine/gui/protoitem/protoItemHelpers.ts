@@ -5,7 +5,7 @@ import type { GUIControl } from "@engine/gui/GUIControl";
 import type { GUIButton } from "@engine/gui/GUIButton";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { TextureLoader } from "@engine/loaders";
-import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { textureSize } from "@engine/loaders/textureSize";
 import { setGuiSpriteTexture, type GuiSpriteNode, type TintedGuiSprite } from "@engine/gui/guiSpriteNode";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";

@@ -21,7 +21,7 @@ jest.mock("@engine/odyssey", () => ({
   OdysseyWalkMesh: class {},
 }));
 
-jest.mock("@engine/render/three/odyssey", () => ({
+jest.mock("@engine/render/odyssey", () => ({
   OdysseyFace3: class {},
 }));
 

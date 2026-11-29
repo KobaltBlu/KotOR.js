@@ -4,7 +4,7 @@ import { GFFStruct } from "@core/resource/GFFStruct";
 import { Color, Vector2 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GameState } from "@engine/runtime/GameState";
 import { IGUIControlBorder } from "@engine/interface/gui/IGUIControlBorder";
 import type { GUIChromeMapSlot } from "@engine/interface/gui/IGUIControlChrome";

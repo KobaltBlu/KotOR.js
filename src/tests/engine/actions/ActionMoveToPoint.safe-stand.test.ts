@@ -12,7 +12,7 @@ const mockFindSafeLocation = jest.fn();
 const mockIsSafeWalkPoint = jest.fn();
 const mockEnsureSafeStanding = jest.fn(() => false);
 
-jest.mock("@engine/render/three/odyssey", () => ({
+jest.mock("@engine/render/odyssey", () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
   OdysseyLight3D: class {},

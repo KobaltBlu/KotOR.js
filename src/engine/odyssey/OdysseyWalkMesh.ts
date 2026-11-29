@@ -6,7 +6,7 @@ import { IOdysseyModelAABBNode } from "@engine/interface/odyssey/IOdysseyModelAA
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import type { GameObject } from "@engine/module/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
-import { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
+import { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { SurfaceMaterial } from "@engine/movement/SurfaceMaterial";
 import { TileColor } from "@engine/movement/TileColor";
 import { BinaryWriter } from "@core/binary/BinaryWriter";

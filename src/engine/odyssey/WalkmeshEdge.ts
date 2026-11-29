@@ -1,5 +1,5 @@
 import { Box3, Line3, Vector3 } from "@math";
-import { OdysseyFace3 } from "@engine/render/three/odyssey";
+import { OdysseyFace3 } from "@engine/render/odyssey";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { OdysseyWalkMeshType } from "@core/enums/odyssey/OdysseyWalkMeshType";
 

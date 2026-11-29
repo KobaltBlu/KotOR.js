@@ -2,7 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { AreaMap } from "@engine/module/area/AreaMap";
 import { TextureLoader } from "@engine/loaders";
 import { TPCObject } from "@core/resource/TPCObject";
-import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
 /** JSON-safe area map texture + calibration for Dev Tools Scene view. */
 export interface AreaMapOverlaySnapshot {

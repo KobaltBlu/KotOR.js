@@ -33,7 +33,7 @@ jest.mock('@engine/module/GameObject', () => ({
   },
 }));
 jest.mock('@core/resource/GFFObject', () => ({ GFFObject: class {} }));
-jest.mock('@engine/render/three/odyssey', () => ({
+jest.mock('@engine/render/odyssey', () => ({
   OdysseyObject3D: class {},
 }));
 jest.mock('@engine/render/gpu/GpuOdysseyModel', () => ({ GpuOdysseyModel: class {} }));

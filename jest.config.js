@@ -16,18 +16,10 @@ module.exports = {
     '^@apps/(.*)$': '<rootDir>/src/apps/$1',
     '^@assets/(.*)$': '<rootDir>/src/assets/$1',
     '^@/(.*)$': '<rootDir>/src/$1',
-    // three@0.186 three.cjs re-exports ESM; load the ESM entry and transform it.
-    '^three$': '<rootDir>/node_modules/three/build/three.module.js',
   },
-  transformIgnorePatterns: [
-    '/node_modules/(?!three/)',
-    '\\\\node_modules\\\\(?!three\\\\)',
-  ],
   transform: {
     // WGSL shader sources are imported as plain strings (webpack asset/source).
     '\\.wgsl$': '<rootDir>/jest-raw-transform.js',
-    // Match three build + examples/jsm ESM on Windows and POSIX paths.
-    'three[/\\\\](build|examples)[/\\\\].+\\.js$': '<rootDir>/jest-three-transform.js',
     '^.+\\.tsx?$': [
       'ts-jest',
       {

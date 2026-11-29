@@ -1,5 +1,5 @@
 import type { GUIControl } from "@engine/gui/GUIControl";
-import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
 /**
  * Applies shared PROTOITEM font/texture from the list template to a row control.

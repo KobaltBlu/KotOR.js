@@ -76,7 +76,7 @@ jest.mock('@engine/loaders', () => ({
   MDLLoader: { loader: { load: async () => undefined } },
   ResourceLoader: { loadCachedResource: () => undefined },
 }));
-jest.mock('@engine/render/three/odyssey', () => ({
+jest.mock('@engine/render/odyssey', () => ({
   OdysseyModel3D: { FromMDL: async () => undefined },
 }));
 jest.mock('@engine/module/GameObject', () => ({

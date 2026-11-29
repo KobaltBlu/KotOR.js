@@ -1,4 +1,4 @@
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
 /**
  * Textures for touch HUD pieces the game files have no art for: round

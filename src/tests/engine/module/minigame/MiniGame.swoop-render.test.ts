@@ -60,7 +60,7 @@ jest.mock('@engine/render/gpu/GameModels', () => {
   const { GpuOdysseyModel } = require('@engine/render/gpu/GpuOdysseyModel');
   return { GameModels: { create: jest.fn(async () => new GpuOdysseyModel()), empty: jest.fn(() => new GpuOdysseyModel()) } };
 });
-jest.mock('@engine/render/three/odyssey', () => {
+jest.mock('@engine/render/odyssey', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Gpu = require('@gpu');
   return { OdysseyObject3D: class extends Gpu.Node {} };

@@ -5,7 +5,7 @@ import { ITextureLoaderQueuedRef } from "@engine/interface/loaders/ITextureLoade
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { TPCLoader } from "@engine/loaders/TPCLoader";
 import { TGALoader } from "@engine/loaders/TGALoader";
-import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { GameEngineType } from "@core/enums/engine";
 import { isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";

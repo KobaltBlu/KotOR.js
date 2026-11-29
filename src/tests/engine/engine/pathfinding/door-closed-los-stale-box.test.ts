@@ -23,7 +23,7 @@ import { hasVisualLos } from "@engine/pathfinding/visual-los";
 import type { Area } from "@engine/module/Area";
 import type { Door } from "@engine/module/Door";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 
 /**
  * Closed leaf with a wall the corridor pierces in 2D (local X=0 plane).

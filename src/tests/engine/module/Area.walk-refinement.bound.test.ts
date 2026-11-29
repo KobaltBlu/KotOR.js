@@ -6,13 +6,13 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { Box3, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({ GameState: {} }));
-jest.mock("@engine/render/three/odyssey", () => ({ OdysseyFace3: class {}, OdysseyModel3D: class {}, OdysseyObject3D: class {} }));
+jest.mock("@engine/render/odyssey", () => ({ OdysseyFace3: class {}, OdysseyModel3D: class {}, OdysseyObject3D: class {} }));
 jest.mock("@engine/nwscript/NWScript", () => ({ NWScript: {} }));
 jest.mock("@engine/nwscript/NWScriptInstance", () => ({ NWScriptInstance: class {} }));
 jest.mock("@engine/render/FollowerCamera", () => ({ FollowerCamera: {} }));
 
 import { Area } from "@engine/module/Area";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
+import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 
 describe("blocked movement refinement AABB descent bound", () => {
   it("repeated nearby corridor probes share one face-tree descent per frame", () => {

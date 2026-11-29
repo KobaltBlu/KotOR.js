@@ -5,7 +5,7 @@ import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { GameMenu, LBL_MapView, GUIPanelCoordFlags, asExtentInt, truncDiv, commitGuiTransform } from "@engine/gui";
 import type { GUILabel, GUIButton, GUICheckBox, GUIProgressBar } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { Vector3 } from "@math";
 import type { GuiSprite } from "@engine/gui/GuiDrawState";
 import { Anchor } from "@core/enums/gui/Anchor";

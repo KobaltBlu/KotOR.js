@@ -4,7 +4,7 @@ import { OdysseyWalkMesh, WalkmeshEdge } from "@engine/odyssey";
 import { isSceneNode } from "@engine/render/sceneNode";
 import type { Node } from "@gpu/scene/Node";
 import { Box3, Matrix4, Vector3 } from "@math";
-import { OdysseyFace3 } from "@engine/render/three/odyssey";
+import { OdysseyFace3 } from "@engine/render/odyssey";
 import {
   findWalkableAttachmentAt,
 } from "@engine/movement/area-movement-queries";

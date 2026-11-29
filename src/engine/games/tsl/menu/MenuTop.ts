@@ -2,7 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { GUIControl, GUIButton, GUILabel, GUIProgressBar } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/Creature";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { MenuTop as K1_MenuTop } from "@engine/games/kotor/menu/MenuTop";
 
 /**

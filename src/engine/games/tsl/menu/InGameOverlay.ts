@@ -7,7 +7,7 @@ import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { TalentObject } from "@engine/talents";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
-import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GuiNode } from "@engine/gui/GuiNode";

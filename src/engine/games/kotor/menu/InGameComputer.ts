@@ -11,7 +11,7 @@ import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { TextureLoader } from "@engine/loaders";
-import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 
 /**

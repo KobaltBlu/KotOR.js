@@ -1,4 +1,4 @@
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
 /**
  * OdysseyCompressedTexture class.

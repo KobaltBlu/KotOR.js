@@ -10,7 +10,7 @@ const applyLocalJump = jest.fn();
 const applyAddToArea = jest.fn();
 const classifyJumpDestination = jest.fn(() => ({ kind: 'same' }));
 
-jest.mock('@engine/render/three/odyssey', () => ({
+jest.mock('@engine/render/odyssey', () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
   OdysseyLight3D: class {},

@@ -4,7 +4,7 @@ import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
+import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 
 /**

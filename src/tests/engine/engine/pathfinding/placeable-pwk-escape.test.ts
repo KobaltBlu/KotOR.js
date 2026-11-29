@@ -11,7 +11,7 @@ import { createWalkHitInfo, WalkHitKind } from "@engine/pathfinding/walk-hit-inf
 import type { Area } from "@engine/module/Area";
 import type { Placeable } from "@engine/module/Placeable";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 
 /** Same rule as player-control-policy.projectOntoTangent (avoid importing GameState). */
 function projectOntoTangent(

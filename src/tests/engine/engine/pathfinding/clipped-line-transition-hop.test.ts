@@ -7,7 +7,7 @@ import { Line3, Triangle, Vector3 } from "@math";
 import { clippedLineSegmentWalkable } from "@engine/pathfinding/clipped-line-segment";
 import type { Area } from "@engine/module/Area";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 
 function pointInTri(
   pt: Vector3,

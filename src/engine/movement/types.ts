@@ -1,7 +1,7 @@
 import type { Vector3 } from "@math";
 import type { GameObject } from "@engine/module/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 
 /**
  * Movement lifecycle types.

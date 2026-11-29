@@ -2,7 +2,7 @@ import { TXIPROCEDURETYPE } from "@core/enums/graphics/txi/TXIPROCEDURETYPE";
 import { PixelFormat } from "@core/enums/graphics/tpc/PixelFormat";
 import { TPCObject } from "@core/resource/TPCObject";
 import { PixelManager } from "@core/utility/PixelManager";
-import { OdysseyCompressedTexture } from "@engine/render/three/odyssey/OdysseyCompressedTexture";
+import { OdysseyCompressedTexture } from "@engine/render/odyssey/OdysseyCompressedTexture";
 
 const CUBEMAP_FACE_REMAP = [1, 0, 2, 3, 4, 5];
 const CUBEMAP_FACE_ROTATIONS = [3, 1, 0, 2, 2, 0];

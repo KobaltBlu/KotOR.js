@@ -8,7 +8,7 @@ import type { Sound } from "@engine/module/Sound";
 import type { Trigger } from "@engine/module/Trigger";
 import { Box3, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 import { Group } from "@gpu/scene/Node";
 import { AreaRoomModel } from "@engine/module/area/AreaRoomModel";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";

@@ -9,7 +9,7 @@ import { isStaticWalkClearDetailed } from "@engine/pathfinding/static-walk-block
 import type { Area } from "@engine/module/Area";
 import type { Door } from "@engine/module/Door";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 
 /** dor_lhr012-style open plane at local x=0 with jamb header.position. */
 function makeOpen2Wok(headerPosition: Vector3): OdysseyWalkMesh {

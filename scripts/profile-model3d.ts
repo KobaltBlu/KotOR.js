@@ -20,7 +20,7 @@ import { ResourceTypes } from '@core/resource/ResourceTypes';
 import { OdysseyModel } from '@engine/odyssey/OdysseyModel';
 import { MDLLoader } from '@engine/loaders/MDLLoader';
 import '@engine/managers/ShaderManager';
-import { OdysseyModel3D } from '@engine/render/three/odyssey/OdysseyModel3D';
+import { OdysseyModel3D } from '@engine/render/odyssey/OdysseyModel3D';
 
 const DEFAULT_K1_PATHS = [
   process.env.KOTOR_PATH,

@@ -1,5 +1,5 @@
 import { Vector2, Vector3 } from "@math";
-import { ODYSSEY_AREA_WIND_DIRECTION } from "@engine/render/three/odyssey/windPowerContext";
+import { ODYSSEY_AREA_WIND_DIRECTION } from "@engine/render/odyssey/windPowerContext";
 
 const WIND_GRID_SIZE = 16;
 const WIND_GRID_CELLS = WIND_GRID_SIZE * WIND_GRID_SIZE;

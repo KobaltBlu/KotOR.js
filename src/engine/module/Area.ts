@@ -3,7 +3,7 @@ import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { WindManager } from "@engine/managers/WindManager";
 import { GFFObject } from "@core/resource/GFFObject";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
+import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { AreaMap } from "@engine/module/area/AreaMap";
 import { AreaWeather } from "@engine/module/area/AreaWeather";
 import { Box3, Frustum, Matrix4, Vector3 } from "@math";

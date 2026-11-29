@@ -62,7 +62,7 @@ import {
   createGuiMesh,
 } from "@engine/gui/guiChrome";
 import { GuiMaterial, isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
-import { OdysseyTexture, isOdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GuiGroup, GuiMesh, GuiNode, GuiTextGeometry } from "@engine/gui/GuiNode";
 
 const itemSize = 2

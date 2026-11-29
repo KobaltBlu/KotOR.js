@@ -8,7 +8,7 @@ import { Vector3 } from "@math";
 const mockPlotPath = jest.fn();
 const mockWalkUpdate = jest.fn();
 
-jest.mock("@engine/render/three/odyssey", () => ({
+jest.mock("@engine/render/odyssey", () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
   OdysseyLight3D: class {},

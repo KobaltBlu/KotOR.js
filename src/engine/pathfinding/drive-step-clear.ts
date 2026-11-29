@@ -1,7 +1,7 @@
 import { Box3, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 import { clippedLineSegmentWalkable } from "@engine/pathfinding/clipped-line-segment";
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/static-walk-blockers";
 import {

@@ -1,5 +1,5 @@
 import { Color, Vector3, Vector4 } from "@math";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 

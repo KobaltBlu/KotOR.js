@@ -3,7 +3,7 @@ import { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { IOdysseyArrayDefinition } from "@core/interface/odyssey/IOdysseyArrayDefinition";
-import { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
+import { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";

@@ -6,7 +6,7 @@ import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GUISaveGameItem } from "@engine/games/tsl/gui/GUISaveGameItem";
 import { SaveGame } from "@engine/save/SaveGame";
 import { TextureLoader } from "@engine/loaders";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
 /** ShowGame play-time TLK (hours/minutes tokens). */
 const TLK_TIME_PLAYED = 0xbe73;

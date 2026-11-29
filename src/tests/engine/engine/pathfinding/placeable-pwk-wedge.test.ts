@@ -15,7 +15,7 @@ import { collectBlockingWalkEdgeNormals } from "@engine/movement/wall-slide";
 import type { Area } from "@engine/module/Area";
 import type { Placeable } from "@engine/module/Placeable";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 
 /** Retail plc_partpile-style diamond (flat Nonwalk, zero face normals). */
 function makePartpileWok(headerPosition: Vector3): OdysseyWalkMesh {

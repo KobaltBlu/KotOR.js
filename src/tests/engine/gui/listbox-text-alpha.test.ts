@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { applyProtoTemplateSkin } from "@engine/gui/listrow/applyProtoTemplateSkin";
 
 describe("applyProtoTemplateSkin font bind", () => {
@@ -64,7 +64,7 @@ describe("TextureLoader.enQueue cache-hit onLoad order", () => {
 
     const { TextureLoader } = await import("@engine/loaders/TextureLoader");
     const { TextureType } = await import("@core/enums/loaders/TextureType");
-    const { OdysseyTexture: Tex } = await import("@engine/render/three/odyssey/OdysseyTexture");
+    const { OdysseyTexture: Tex } = await import("@engine/render/odyssey/OdysseyTexture");
 
     const name = "fnt_test_dialog";
     const cached = new Tex() as any;
@@ -111,7 +111,7 @@ describe("TextureLoader.enQueue cache-hit onLoad order", () => {
 
     const { TextureLoader } = await import("@engine/loaders/TextureLoader");
     const { GuiMaterial } = await import("@engine/gui/GuiMaterial");
-    const { OdysseyTexture: Tex } = await import("@engine/render/three/odyssey/OdysseyTexture");
+    const { OdysseyTexture: Tex } = await import("@engine/render/odyssey/OdysseyTexture");
 
     const texture = new Tex();
     const material = new GuiMaterial();

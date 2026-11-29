@@ -4,7 +4,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { Box3, Matrix4, Triangle, Vector3 } from "@math";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
-import { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
+import { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 
 function makeFace(wok: OdysseyWalkMesh, a: number, b: number, c: number): OdysseyFace3 {

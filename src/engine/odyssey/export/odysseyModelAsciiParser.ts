@@ -30,7 +30,7 @@ import {
   populateMeshFaces,
   populateMeshVertexAttributes,
 } from "@engine/odyssey/domain/populateMeshFromDecoded";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
+import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import {
   asciiClassificationToEnum,
   asciiControllerBaseToType,
