@@ -43,40 +43,6 @@ jest.mock('@engine/runtime/EngineModeController', () => ({
 jest.mock('@engine/audio', () => ({}));
 jest.mock('@engine/pathfinding/static-walk-blockers', () => ({}));
 jest.mock('@engine/pathfinding/static-walk-blockers-mesh', () => ({}));
-jest.mock('three', () => {
-  class Vector3 {
-    x = 0; y = 0; z = 0;
-    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
-    set(x: number, y: number, z: number) { this.x = x; this.y = y; this.z = z; return this; }
-    copy() { return this; }
-    clone() { return new Vector3(this.x, this.y, this.z); }
-  }
-  class Matrix4 {
-    elements = new Array(16).fill(0);
-    identity() { return this; }
-    copy() { return this; }
-    clone() { return new Matrix4(); }
-  }
-  class Box3 {
-    min = new Vector3();
-    max = new Vector3();
-    setFromObject() { return this; }
-    makeEmpty() { return this; }
-    isEmpty() { return true; }
-  }
-  class Group {
-    children: any[] = [];
-    add() {}
-    remove() {}
-  }
-  return {
-    Vector3,
-    Matrix4,
-    Box3,
-    Group,
-    MathUtils: { clamp: (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)) },
-  };
-});
 
 import { GameMenu } from '@engine/gui/GameMenu';
 import { GUIControlTypeMask } from '@core/enums/gui/GUIControlTypeMask';

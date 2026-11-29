@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { describe, expect, test, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Node } from '@gpu';
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelAnimationManager } from '@engine/odyssey/OdysseyModelAnimationManager';
 import { OdysseyModelControllerType } from '@core/enums/odyssey/OdysseyModelControllerType';
@@ -70,7 +70,7 @@ function makeAnimation(nodeName: string, controllers: Map<number, any>): Odyssey
   } as OdysseyModelAnimation;
 }
 
-function makeModel(node: THREE.Object3D){
+function makeModel(node: Node){
   return {
     bonesInitialized: true,
     animateFrame: true,
@@ -108,7 +108,7 @@ describe('BoundController classification', () => {
   });
 
   test('bindAnimation caches constant transform tracks', () => {
-    const node = new THREE.Object3D() as any;
+    const node = new Node() as any;
     node.name = 'bone01';
     const controllers = new Map([
       [OdysseyModelControllerType.Position, makePosController(1, 2, 3)],
@@ -122,7 +122,7 @@ describe('BoundController classification', () => {
 
 describe('OdysseyModelAnimationManager dirty tracking', () => {
   test('full-weight Position/Orientation/Scale flush one matrix update', () => {
-    const node = new THREE.Object3D() as any;
+    const node = new Node() as any;
     node.name = 'bone01';
     node.controllers = new Map();
     node.controllerHelpers = {};
@@ -142,7 +142,7 @@ describe('OdysseyModelAnimationManager dirty tracking', () => {
   });
 
   test('unchanged looping pose does not updateMatrix again', () => {
-    const node = new THREE.Object3D() as any;
+    const node = new Node() as any;
     node.name = 'bone01';
     node.controllers = new Map();
     node.controllerHelpers = {};
@@ -163,7 +163,7 @@ describe('OdysseyModelAnimationManager dirty tracking', () => {
   });
 
   test('playOutOfPlaceActive skips root Position on legacy path', () => {
-    const node = new THREE.Object3D() as any;
+    const node = new Node() as any;
     node.name = 'rootdummy';
     node.controllers = new Map();
     node.controllerHelpers = {};
@@ -180,7 +180,7 @@ describe('OdysseyModelAnimationManager dirty tracking', () => {
   });
 
   test('paused speed 0 still contributes pose on stack', () => {
-    const node = new THREE.Object3D() as any;
+    const node = new Node() as any;
     node.name = 'bone01';
     node.controllers = new Map();
     node.controllerHelpers = {};
@@ -205,7 +205,7 @@ describe('OdysseyModelAnimationManager dirty tracking', () => {
 
 describe('ScaleController animate characterization', () => {
   test('animate lerps from current scale toward next (stateful)', () => {
-    const node = new THREE.Object3D() as any;
+    const node = new Node() as any;
     node.name = 'bone01';
     node.scale.setScalar(1);
     node.controllers = new Map();

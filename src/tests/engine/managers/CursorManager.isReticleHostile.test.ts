@@ -40,35 +40,6 @@ jest.mock('@engine/loaders', () => ({ TextureLoader: { enQueue: jest.fn() } }));
 jest.mock('@engine/controls/Mouse', () => ({ Mouse: {} }));
 jest.mock('@core/utility/ApplicationProfile', () => ({ ApplicationProfile: {} }));
 jest.mock('@engine/render/three/odyssey/OdysseyObject3D', () => ({ OdysseyObject3D: class {} }));
-jest.mock('three', () => {
-  class Vec {
-    x = 0; y = 0; z = 0;
-    set(){ return this; }
-    copy(){ return this; }
-    project(){ return this; }
-  }
-  return {
-    SpriteMaterial: class {},
-    Sprite: class {
-      position = new Vec();
-      scale = new Vec();
-      visible = false;
-      material = {};
-    },
-    Vector2: Vec,
-    Vector3: Vec,
-    Box3: class {
-      setFromObject(){ return this; }
-      getSize(out?: Vec){ return out ?? new Vec(); }
-      getCenter(out?: Vec){ return out ?? new Vec(); }
-    },
-    Raycaster: class {
-      setFromCamera(){ return this; }
-      intersectObjects(){ return []; }
-    },
-    Object3D: class {},
-  };
-});
 
 import { CursorManager } from '@engine/managers/CursorManager';
 import { GameState } from '@engine/runtime/GameState';

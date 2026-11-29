@@ -1,5 +1,0 @@
-{
-  "description": "Game-logic files still allowed to import three (logic-no-three in check-layer-boundaries.mjs). Shrink-only: remove an entry as soon as the file stops importing three.",
-  "files": [],
-  "reasons": {}
-}

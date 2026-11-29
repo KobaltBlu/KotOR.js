@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { LightManager } from '@engine/managers/LightManager';
 import { OdysseyShadowLightMode } from '@engine/render/odysseyLighting';
-import * as THREE from 'three';
+import { Node } from '@gpu';
 import { Color } from "@math";
 
 type MockShadowLight = {
@@ -153,7 +153,7 @@ describe('LightManager isPrioritizeEligible vs room frustum cull', () => {
     radius?: number;
     black?: boolean;
   }){
-    const model = new THREE.Object3D();
+    const model = new Node();
     model.visible = opts.visible ?? true;
     if(opts.visActive !== undefined){
       model.userData.visActive = opts.visActive;
@@ -189,7 +189,7 @@ describe('LightManager isPrioritizeEligible vs room frustum cull', () => {
 
   test('frustum-hidden VIS sun still passes prioritize candidate filter', () => {
     const lm = new LightManager();
-    const model = new THREE.Object3D();
+    const model = new Node();
     model.userData.visActive = true;
     model.visible = false;
     const sun = mockLight({

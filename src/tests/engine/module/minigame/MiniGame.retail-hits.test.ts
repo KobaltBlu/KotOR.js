@@ -11,7 +11,7 @@
  * Run: npx jest src/tests/engine/module/minigame/MiniGame.retail-hits.test.ts --coverage=false
  */
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
-import * as THREE from 'three';
+import { Node } from '@gpu';
 import { Line3, Quaternion, Vector3 } from "@math";
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
@@ -215,13 +215,13 @@ describe('Player acceleration — H2', () => {
 describe('DoFollowerHitCheck — H3', () => {
   function makeBumpPlayer(){
     const p = makePlayer();
-    const model = new THREE.Object3D();
+    const model = new Node();
     model.position.set(0, 0, 0);
     p.models = [model as any];
     p.sphere_radius = 1;
     p.bump_damage = 2;
     p.playerOffset = new Vector3();
-    (p as any).container = new THREE.Object3D();
+    (p as any).container = new Node();
     (p as any).hitModelSegFrom = new Vector3(0, -2, 0);
     (p as any).hitModelSegReady = true;
     (p as any).keepInTunnel = jest.fn();

@@ -2,7 +2,7 @@
  * @core — game-agnostic Odyssey toolkit.
  *
  * Binary IO, resource formats, archive managers, install filesystem access,
- * and the NWScript compile/decompile toolchain. No GameState, no WebGL/THREE,
+ * and the NWScript compile/decompile toolchain. No GameState, no WebGPU,
  * no app config schema.
  *
  * Runtime enums (combat/gui/minigames/…) remain importable via

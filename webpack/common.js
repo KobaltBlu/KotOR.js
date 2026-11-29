@@ -120,7 +120,6 @@ const commonResolve = {
     '@apps': path.resolve(srcPath, 'apps'),
     '@assets': path.resolve(srcPath, 'assets'),
     '@': srcPath,
-    three: path.resolve(ROOT, 'node_modules/three')
   },
   extensions: ['.tsx', '.ts', '.js'],
   fallback: {
@@ -263,43 +262,6 @@ function makeReactEsbuildOptions(baseOptions) {
   };
 }
 
-/**
- * three@0.186+ no longer ships three.min.js. Apps load THREE as a global
- * (webpack externals: three → THREE). Build a browser IIFE into the cache dir.
- * Skips rebuild when the output is newer than the three entry.
- */
-function ensureThreeGlobalBundle() {
-  const esbuild = require('esbuild');
-  const entry = path.resolve(ROOT, 'node_modules/three/build/three.module.js');
-  const outDir = path.resolve(ROOT, 'node_modules/.cache/three-global');
-  const outfile = path.join(outDir, isProd ? 'three.prod.min.js' : 'three.dev.js');
-
-  fs.mkdirSync(outDir, { recursive: true });
-
-  let needsBuild = true;
-  try {
-    const inStat = fs.statSync(entry);
-    const outStat = fs.statSync(outfile);
-    needsBuild = outStat.mtimeMs < inStat.mtimeMs;
-  } catch {
-    needsBuild = true;
-  }
-
-  if (needsBuild) {
-    esbuild.buildSync({
-      entryPoints: [entry],
-      bundle: true,
-      format: 'iife',
-      globalName: 'THREE',
-      outfile,
-      minify: isProd,
-      logLevel: 'silent',
-    });
-  }
-
-  return outfile;
-}
-
 module.exports = {
   ROOT,
   version,
@@ -322,5 +284,4 @@ module.exports = {
   makeHmrPlugins,
   makeDevOutput,
   makeReactEsbuildOptions,
-  ensureThreeGlobalBundle,
 };

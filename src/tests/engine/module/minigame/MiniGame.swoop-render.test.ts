@@ -5,11 +5,11 @@
  * Run: npx jest --config jest.audio-priority.config.js src/module/MiniGame.swoop-render.test.ts --coverage=false
  */
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
-import * as THREE from 'three';
+import { Group, Node, Scene } from '@gpu';
 import { Vector3 } from "@math";
 
-const creaturesGroup = new THREE.Group();
-const scene = new THREE.Scene();
+const creaturesGroup = new Group();
+const scene = new Scene();
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
@@ -21,10 +21,10 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 jest.mock('@engine/module/GameObject', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const THREE = require('three');
+  const Gpu = require('@gpu');
   return {
     GameObject: class {
-      container = new THREE.Group();
+      container = new Gpu.Group();
       position = this.container.position;
       context = {};
       scripts: Record<string, unknown> = {};
@@ -45,8 +45,8 @@ jest.mock('@engine/loaders', () => ({
 
 jest.mock('@engine/render/three/odyssey', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const THREE = require('three');
-  class FakeModel extends THREE.Object3D {
+  const Gpu = require('@gpu');
+  class FakeModel extends Gpu.Node {
     odysseyAnimationMap = new Map();
     playAnimation = jest.fn();
     addEventListener = jest.fn();
@@ -57,7 +57,7 @@ jest.mock('@engine/render/three/odyssey', () => {
     OdysseyModel3D: Object.assign(FakeModel, {
       FromMDL: jest.fn(async () => new FakeModel()),
     }),
-    OdysseyObject3D: class extends THREE.Object3D {},
+    OdysseyObject3D: class extends Gpu.Node {},
   };
 });
 
@@ -164,9 +164,9 @@ describe('swoop obstacle / enemy rendering attach', () => {
     const proto = {
       track: 'race_track_a',
       createFollowerModel: jest.fn(async () => {
-        const track = new THREE.Object3D();
+        const track = new Node();
         track.name = 'race_track_a';
-        const hook = new THREE.Object3D();
+        const hook = new Node();
         hook.name = 'modelhook';
         track.add(hook);
         return track as any;
@@ -196,8 +196,8 @@ describe('swoop obstacle / enemy rendering attach', () => {
       {
         track: 'good_track',
         createFollowerModel: jest.fn(async () => {
-          const track = new THREE.Object3D();
-          const hook = new THREE.Object3D();
+          const track = new Node();
+          const hook = new Node();
           hook.name = 'modelhook';
           track.add(hook);
           return track as any;

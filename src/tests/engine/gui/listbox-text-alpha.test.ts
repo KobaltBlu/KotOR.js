@@ -2,7 +2,6 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { applyProtoTemplateSkin } from "@engine/gui/listrow/applyProtoTemplateSkin";
 
@@ -19,13 +18,17 @@ describe("applyProtoTemplateSkin font bind", () => {
       },
     } as any;
 
-    const rowMat = new THREE.ShaderMaterial({
+    const rowMat = {
       uniforms: {
-        map: { value: null },
+        map: { value: null as unknown },
         alphaTest: { value: 1 },
       },
-      defines: { GUI_SORT: "" },
-    });
+      defines: { GUI_SORT: "" } as Record<string, string>,
+      needsUpdate: false,
+      uniformsNeedUpdate: false,
+      alphaTest: 1,
+      transparent: false,
+    };
     const row = {
       guiFont: undefined,
       text: {

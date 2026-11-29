@@ -2,7 +2,6 @@ import { Box3, Vector3 } from "@math";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 
-jest.mock("three/examples/jsm/utils/BufferGeometryUtils", () => ({}));
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -27,7 +26,7 @@ jest.mock("@engine/render/three/odyssey", () => ({
   OdysseyModel3D: class {},
   OdysseyFace3: class {},
   OdysseyObject3D: class {
-    position = new (require("three").Vector3)();
+    position = new (require("@math").Vector3)();
     userData: Record<string, unknown> = {};
     add(){ return this; }
     removeFromParent(){ return this; }

@@ -15,10 +15,7 @@ const {
   makeDevServer,
   makeHmrPlugins,
   makeDevOutput,
-  ensureThreeGlobalBundle,
 } = require('./common');
-
-const threeGlobalPath = ensureThreeGlobalBundle();
 
 module.exports = (barName, color) => ({
   name: 'kotor',
@@ -90,7 +87,6 @@ module.exports = (barName, color) => ({
       patterns: [
         { from: "src/assets/icons", to: "assets/icons" },
         { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
-        { from: threeGlobalPath, to: 'three.min.js' },
         { from: 'node_modules/@fortawesome/fontawesome-free/webfonts', to: 'webfonts' },
       ]
     }),
@@ -98,7 +94,6 @@ module.exports = (barName, color) => ({
   resolve: commonResolve,
   externals: {
     fs: 'window.fs',
-    three: 'THREE'
   },
   output: {
     library: 'KotOR',

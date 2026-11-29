@@ -24,7 +24,6 @@ jest.mock("@core/resource/GFFObject", () => ({ GFFObject: class {} }));
 jest.mock("@core/resource/ResourceTypes", () => ({ ResourceTypes: {} }));
 jest.mock("@engine/render/three/odyssey", () => ({ OdysseyFace3: class {}, OdysseyModel3D: class {}, OdysseyObject3D: class {} }));
 jest.mock("@engine/render/three/odyssey/OdysseyModel3D", () => ({ OdysseyModel3D: class {} }));
-jest.mock("three/examples/jsm/utils/BufferGeometryUtils", () => ({}));
 jest.mock("@engine/nwscript/NWScript", () => ({ NWScript: {} }));
 jest.mock("@engine/nwscript/NWScriptInstance", () => ({ NWScriptInstance: class {} }));
 jest.mock("@engine/module/encounter/EncounterCreatureEntry", () => ({

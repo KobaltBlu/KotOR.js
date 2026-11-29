@@ -244,7 +244,7 @@ export class TPCObject {
       this.header = this.readHeader();
 
   	if (!this.header.compressed) {
-      // Uncompressed — GPU path maps PixelFormat → THREE in tpcToCompressedTexture
+      // Uncompressed — GPU path maps PixelFormat to a GPU texture format
       switch(this.header.encoding){
         case ENCODING.GRAY:
           // 8bpp grayscale (expanded to RGBA in pixel decode)

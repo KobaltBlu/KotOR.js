@@ -125,8 +125,8 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
   }
 
   /**
-   * Lazy OdysseyFace3[] for ASCII export / AABB grass / THREE walkmesh display.
-   * Binary parse stores typed arrays only; color is left unset (THREE factory paints).
+   * Lazy OdysseyFace3[] for ASCII export / AABB grass / walkmesh debug display.
+   * Binary parse stores typed arrays only; color is left unset (the mesh builder paints it).
    */
   get faces(): OdysseyFace3[] {
     if (!this._faces) {

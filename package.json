@@ -92,6 +92,7 @@
     "scss-loader": "^0.0.1",
     "stream-browserify": "^3.0.0",
     "style-loader": "^4.0.0",
+    "three": "0.186.0",
     "ts-loader": "^9.5.4",
     "tsc-watch": "^7.2.0",
     "typedoc": "^0.28.20",
@@ -118,7 +119,6 @@
     "lip-sync-engine": "^1.0.3",
     "monaco-editor": "^0.52.0",
     "p-limit": "^7.3.0",
-    "three": "0.186.0",
     "ts-jest": "^29.4.15"
   },
   "overrides": {

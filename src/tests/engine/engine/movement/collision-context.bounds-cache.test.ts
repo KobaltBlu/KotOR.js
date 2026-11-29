@@ -3,12 +3,11 @@
  * @jest-environment node
  */
 import { describe, expect, test, jest, afterEach } from "@jest/globals";
-import * as THREE from "three";
+import { Node } from '@gpu';
 import { Box3, Raycaster, Sphere, Vector3 } from "@math";
 import { CollisionContext } from "@engine/movement/CollisionContext";
 
 jest.mock("@engine/runtime/GameState", () => {
-  const THREE = require("three");
   return {
     GameState: {
       raycaster: new Raycaster(),
@@ -39,11 +38,16 @@ afterEach(() => {
 });
 
 function makeCollisionObject(){
-  const container = new THREE.Object3D();
-  const model = new THREE.Mesh(
-    new THREE.BoxGeometry(2, 2, 2),
-    new THREE.MeshBasicMaterial()
-  );
+  const container = new Node();
+  // A 2x2x2 box mesh: bounds-only geometry is all the collision bounds read.
+  const model = Object.assign(new Node(), {
+    isMesh: true,
+    geometry: {
+      boundingBox: new Box3(new Vector3(-1, -1, -1), new Vector3(1, 1, 1)),
+      computeBoundingBox(): void {},
+      getAttribute(): undefined { return undefined; },
+    },
+  });
   container.add(model);
   container.position.set(1, 2, 3);
   container.updateMatrix();

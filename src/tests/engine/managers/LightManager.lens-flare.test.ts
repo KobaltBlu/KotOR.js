@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Node } from '@gpu';
 import { Color } from "@math";
 import { LightManager } from "@engine/managers/LightManager";
 import { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
@@ -16,7 +16,7 @@ function makeFlareLight(opts: {
     light.flarePositions.push(0);
   }
   if(opts.room){
-    const model = new THREE.Object3D() as any;
+    const model = new Node() as any;
     model.userData = { gameObject: opts.room };
     light.odysseyModel = model;
   }

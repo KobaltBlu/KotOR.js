@@ -46,15 +46,6 @@ jest.mock('@engine/audio/EAXPresets', () => ({
   EAXPresets: {},
 }));
 
-jest.mock('three', () => ({
-  Vector3: class {
-    x = 0; y = 0; z = 0;
-    set() { return this; }
-    copy() { return this; }
-  },
-  Quaternion: class {},
-  MathUtils: { clamp: (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)) },
-}));
 
 import {
   AudioEngine,

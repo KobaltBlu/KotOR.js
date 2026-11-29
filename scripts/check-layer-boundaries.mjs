@@ -7,11 +7,10 @@
  *   @apps/*   → @core/*, same-app @apps/<app>/*, and engine only via
  *               @apps/<app>/KotOR (value imports). `import type` from
  *               @engine/* is allowed.
- *   game logic (engine/{module,combat,actions,movement,pathfinding,effects,
- *               nwscript,dialog,rules} and the logic managers) must not import
- *               three, type-only imports included. Remaining exceptions are
- *               listed in scripts/three-logic-allowlist.json; the list can
- *               only shrink (a listed file that no longer imports three fails).
+ *   three     → nothing under src imports three (type-only included). The
+ *               only exception is *.parity.test.ts under src/tests, which use
+ *               three as a reference oracle for @math / @gpu behaviour; three
+ *               is a devDependency for those alone.
  *
  * Usage:
  *   node scripts/check-layer-boundaries.mjs           # fail on violations
@@ -146,20 +145,28 @@ function extractImports(source) {
 const violations = [];
 const files = walk(SRC);
 
-/** Game-logic files that must stay renderer-free (see logic-no-three). */
-const LOGIC_DIRS = ['module', 'combat', 'actions', 'movement', 'pathfinding', 'effects', 'nwscript', 'dialog', 'rules'];
-const LOGIC_MANAGERS = ['CursorManager.ts', 'CutsceneManager.ts', 'GameObjectManager.ts', 'PartyManager.ts'];
-function isLogicFile(relSrc) {
-  if (!relSrc.startsWith('engine/')) return false;
-  const rest = relSrc.slice('engine/'.length);
-  if (LOGIC_DIRS.some((d) => rest.startsWith(d + '/'))) return true;
-  return rest.startsWith('managers/') && LOGIC_MANAGERS.includes(rest.slice('managers/'.length));
+const isThreeSpec = (spec) => spec === 'three' || spec.startsWith('three/');
+/** Parity tests compare @math / @gpu against three; nothing else may load it. */
+const isThreeOracle = (relSrc) => relSrc.startsWith('tests/') && relSrc.endsWith('.parity.test.ts');
+
+// three is gone from the codebase: every layer, apps and tests alike.
+for (const file of files) {
+  const relSrc = path.relative(SRC, file).replace(/\\/g, '/');
+  if (isThreeOracle(relSrc)) continue;
+  const source = fs.readFileSync(file, 'utf8');
+  // Imports, plus require()/jest.mock() of three (mock factories, lazy loads).
+  const specs = extractImports(source).map(({ spec }) => spec);
+  for (const m of source.matchAll(/\b(?:require|jest\.mock|jest\.requireActual)\(\s*['"]([^'"]+)['"]/g)) specs.push(m[1]);
+  for (const spec of specs) {
+    if (isThreeSpec(spec)) {
+      violations.push({
+        file: path.relative(ROOT, file).replace(/\\/g, '/'),
+        rule: 'no-three',
+        message: `three is not used outside *.parity.test.ts oracles: ${spec}`,
+      });
+    }
+  }
 }
-const THREE_ALLOWLIST_PATH = path.join(ROOT, 'scripts', 'three-logic-allowlist.json');
-const threeAllowlist = new Set(
-  fs.existsSync(THREE_ALLOWLIST_PATH) ? JSON.parse(fs.readFileSync(THREE_ALLOWLIST_PATH, 'utf8')).files : [],
-);
-const threeAllowlistUsed = new Set();
 
 for (const file of files) {
   const fromLayer = layerOfFile(file);
@@ -171,8 +178,6 @@ for (const file of files) {
   const imports = extractImports(source);
   const fromApp = fromLayer === 'apps' ? appNameFromPath(file) : null;
   const relFile = path.relative(ROOT, file).replace(/\\/g, '/');
-  const relSrc = path.relative(SRC, file).replace(/\\/g, '/');
-  const logicFile = fromLayer === 'engine' && isLogicFile(relSrc);
 
   for (const { spec, isTypeOnly } of imports) {
     // Math is a leaf layer: it may only import other math modules.
@@ -200,31 +205,6 @@ for (const file of files) {
         });
       }
       continue;
-    }
-
-    // Game logic must not depend on three (renderer types stay render-side).
-    if (logicFile && (spec === 'three' || spec.startsWith('three/'))) {
-      if (threeAllowlist.has(relFile)) {
-        threeAllowlistUsed.add(relFile);
-      } else {
-        violations.push({
-          file: relFile,
-          rule: 'logic-no-three',
-          message: `game logic must not import three: ${spec}`,
-        });
-      }
-    }
-
-    // Core must not depend on three / WebGL (format parsers stay data-only).
-    if (fromLayer === 'core') {
-      const bare = spec.replace(/^three\/.*/, 'three');
-      if (bare === 'three' || spec === 'three' || spec.startsWith('three/')) {
-        violations.push({
-          file: relFile,
-          rule: 'core-no-three',
-          message: `core must not import three: ${spec}`,
-        });
-      }
     }
 
     const resolved = resolveSpecifier(spec, file);
@@ -305,17 +285,6 @@ for (const file of files) {
         // ok
       }
     }
-  }
-}
-
-// The allowlist only shrinks: drop entries once a file no longer needs three.
-for (const listed of threeAllowlist) {
-  if (!threeAllowlistUsed.has(listed)) {
-    violations.push({
-      file: listed,
-      rule: 'logic-no-three',
-      message: 'listed in scripts/three-logic-allowlist.json but no longer imports three; remove the entry',
-    });
   }
 }
 

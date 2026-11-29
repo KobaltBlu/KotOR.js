@@ -18,7 +18,7 @@ export interface IOdysseyControllerFrameGeneric {
   isLinearBezier?: boolean;
   /** When true, bezier mid control equals start (first keyframe). */
   bezierMidEqualsStart?: boolean;
-  /** Lazy THREE curve; created on first animation sample. */
+  /** Lazy curve; created on first animation sample. */
   bezier?: QuadraticBezierCurve3;
   time: number;
   x: number;

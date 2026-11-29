@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Node } from '@gpu';
 import { Box3, Sphere, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
@@ -48,7 +48,7 @@ describe("movement commit cull bounds", () => {
       new Vector3(-0.5, -0.5, -0.5),
       new Vector3(0.5, 0.5, 0.5)
     );
-    const container = new THREE.Object3D();
+    const container = new Node();
     container.position.set(0, 0, 0);
     const creature = {
       id: 1,

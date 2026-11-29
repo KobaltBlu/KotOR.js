@@ -29,7 +29,7 @@ jest.mock("@engine/pathfinding/walk-line-clear", () => ({
     code: 1,
     ok: true,
     clearT: 1,
-    clearPoint: new (require("three").Vector3)(0, 0, 0),
+    clearPoint: new (require("@math").Vector3)(0, 0, 0),
   }),
   WalkLineHitCode: { Ok: 1, Fail: 0, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
   getWalkHeightAt: () => 0,

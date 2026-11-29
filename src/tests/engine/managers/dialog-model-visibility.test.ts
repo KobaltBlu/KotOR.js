@@ -8,7 +8,6 @@ import { CutsceneMode } from '@core/enums/dialog/CutsceneMode';
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 jest.mock("@engine/render/three/odyssey", () => ({ OdysseyFace3: class {}, OdysseyModel3D: class {}, OdysseyObject3D: class {} }));
 jest.mock("@engine/render/three/odyssey/OdysseyModel3D", () => ({ OdysseyModel3D: class {} }));
-jest.mock("three/examples/jsm/utils/BufferGeometryUtils", () => ({}));
 jest.mock("@engine/nwscript/NWScript", () => ({ NWScript: {} }));
 jest.mock("@engine/nwscript/NWScriptInstance", () => ({ NWScriptInstance: class {} }));
 
