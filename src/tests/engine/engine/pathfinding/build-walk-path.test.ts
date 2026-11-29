@@ -254,4 +254,24 @@ describe("buildWalkPath return codes", () => {
     expect(r.code).toBe(WalkPathCode.Incomplete);
     expect(info.lastCode).toBe(WalkPathCode.Incomplete);
   });
+
+  it("does not replot a partial hop unsmoothed (it was never smoothed)", () => {
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(5, 0, 0);
+    const owner = { id: 7, position: origin.clone() } as any;
+    const partial = makePath([origin, new Vector3(2, 0, 0)]);
+    partial.partial = true;
+    const traverse = jest.fn((..._a: unknown[]) => partial);
+    const area = {
+      id: 1,
+      path: { traverseToPoint: traverse, hasPendingSmoothSession: () => false },
+    } as any;
+    mockPathHopsAreWalkClear.mockReturnValue(false);
+
+    const info: PathFindInfoLite = { ownerId: 7, origin: origin.clone(), dest: dest.clone() };
+    const r = buildWalkPath(area, owner, info);
+    // One search: a starved retry would report Incomplete and repeat it next tick.
+    expect(traverse).toHaveBeenCalledTimes(1);
+    expect(r.code).toBe(WalkPathCode.Fail);
+  });
 });

@@ -50,6 +50,11 @@ export class ComputedPath {
   incomplete: boolean = false;
   /** Populated on timeout for cross-frame TransTable reuse. */
   dfsResume: PathPointDfsResume | undefined;
+  /**
+   * A straight hop toward the farthest clear point after every search
+   * failed: never smoothed, so an unsmoothed replot would only repeat it.
+   */
+  partial = false;
 
   color = new Color().setRGB(1, 0.6470588235294118, 0);
   /** Debug lines: a vertical tick per point plus one segment per hop. */

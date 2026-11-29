@@ -172,4 +172,31 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     expect(action.update(0)).toBe(ActionStatus.COMPLETE);
     expect(queued.length).toBe(0);
   });
+
+  it('waits before retrying a move that found no path, then requeues', () => {
+    const owner = {
+      __creature: true,
+      id: 1,
+      position: new Vector3(0, 0, 0),
+      area: { id: 1 },
+      isDead: () => false,
+      isDebilitated: () => false,
+      actionQueue: { addFront: (a: unknown) => { queued.unshift(a); } },
+    };
+    const target = { __creature: true, id: 2, position: new Vector3(5, 0, 0), area: { id: 1 }, isDead: () => false };
+
+    const action = new ActionCheckMoveToObjectRadius();
+    (action as any).owner = owner;
+    action.setParameter(0, ActionParameterType.DWORD, target as any);
+    action.setParameter(2, ActionParameterType.FLOAT, 2.0);
+    action.precedingMove = { unreachable: true } as any;
+
+    expect(action.update(0.4)).toBe(ActionStatus.IN_PROGRESS);
+    expect(action.update(0.4)).toBe(ActionStatus.IN_PROGRESS);
+    expect(queued.length).toBe(0);
+    expect(action.update(0.3)).toBe(ActionStatus.COMPLETE);
+    expect(queued.length).toBe(2);
+    // The requeued check watches the move it queued.
+    expect((queued[1] as { precedingMove?: unknown }).precedingMove).toBe(queued[0]);
+  });
 });

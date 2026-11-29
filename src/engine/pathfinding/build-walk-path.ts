@@ -136,8 +136,12 @@ export function buildWalkPath(
   }
 
   // Smooth chords can cross blocking edges — rebuild unsmoothed once if hops fail.
+  // A partial hop was never smoothed: replotting it unsmoothed repeats the
+  // whole search (and, with the tick's budget spent, reports Incomplete, so
+  // the next tick repeats it again).
   if(
     wantSmooth &&
+    !path.partial &&
     !pathHopsAreWalkClear(area, info.origin, path, owner)
   ){
     const unsmooth = area.path.traverseToPoint(

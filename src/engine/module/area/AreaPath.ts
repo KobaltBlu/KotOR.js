@@ -791,12 +791,16 @@ export class AreaPath {
       const stay = PathPoint.FromVector3(origin);
       stay.setArea(this.area);
       stay.end = true;
-      return ComputedPath.FromPointsList([originPoint, stay]);
+      const stayPath = ComputedPath.FromPointsList([originPoint, stay]);
+      stayPath.partial = true;
+      return stayPath;
     }
     const clearPoint = PathPoint.FromVector3(clear);
     clearPoint.setArea(this.area);
     clearPoint.end = true;
-    return ComputedPath.FromPointsList([originPoint, clearPoint]);
+    const path = ComputedPath.FromPointsList([originPoint, clearPoint]);
+    path.partial = true;
+    return path;
   }
 
   reset(){

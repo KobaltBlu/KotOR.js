@@ -19,6 +19,10 @@ import { canPathToPoint } from "@engine/pathfinding/can-path-to";
 import { isInUseRange, getUseRange } from "@engine/actions/use-range";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import type { ActionMoveToPoint } from "@engine/actions/ActionMoveToPoint";
+
+/** Seconds a move-into-radius check waits before retrying a move that found no path. */
+export const UNREACHABLE_RETRY_S = 1.0;
 
 /**
  * ActionCheckPath — path-validation ActionTypes.
@@ -372,6 +376,10 @@ export class ActionCheckMoveToPoint extends ActionCheckPath {
 }
 
 export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
+  /** The move this check queued ahead of itself, if any. */
+  precedingMove?: ActionMoveToPoint;
+  private retryWait = -1;
+
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(ActionType.ActionCheckMoveToObjectRadius, actionId, groupId);
 
@@ -408,6 +416,14 @@ export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
       return ActionStatus.COMPLETE;
     }
 
+    // The last move found no path: retry at a walking pace rather than
+    // replotting the same unreachable target on every tick.
+    if(this.precedingMove?.unreachable){
+      if(this.retryWait < 0) this.retryWait = UNREACHABLE_RETRY_S;
+      this.retryWait -= delta;
+      if(this.retryWait > 0) return ActionStatus.IN_PROGRESS;
+    }
+
     // Still out of range: requeue check then move (front-queue → move runs first).
     // use.point is already walkable-gated — do not re-snap with owner personal space.
     const recheck = new GameState.ActionFactory.ActionCheckMoveToObjectRadius(undefined, this.groupId);
@@ -429,6 +445,7 @@ export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
     action.setParameter(6, ActionParameterType.FLOAT, range);
     action.setParameter(7, ActionParameterType.INT, 0);
     action.setParameter(8, ActionParameterType.FLOAT, 30.0);
+    recheck.precedingMove = action;
     this.owner.actionQueue.addFront(action);
     return ActionStatus.COMPLETE;
   }

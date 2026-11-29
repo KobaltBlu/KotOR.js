@@ -123,6 +123,8 @@ export class ActionMoveToPoint extends Action {
    * Throttles escapeWalkmeshJam so blocked creatures do not replot every tick.
    */
   jamRepathCooldown = 0;
+  /** Gave up because no path (nor detour) reaches the destination. */
+  unreachable = false;
 
   /** Seconds before a body-blocked creature may replot again (see BLOCKED_REPLOT_INTERVAL_S). */
   blockedReplotCooldown = 0;
@@ -293,6 +295,7 @@ export class ActionMoveToPoint extends Action {
       }else{
         this.stopMoving(this.owner);
         this.setComputedPath(undefined);
+        this.unreachable = true;
         return ActionStatus.FAILED;
       }
     }
