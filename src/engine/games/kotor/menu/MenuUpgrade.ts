@@ -3,6 +3,7 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
+import type { ItemProperty } from "@engine/items/ItemProperty";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
@@ -87,6 +88,8 @@ export class MenuUpgrade extends GameMenu {
   componentChoices: UpgradeComponentChoice[] = [];
   originalUpgrades: number = 0;
   originalSlots: number[] = [];
+  /** The item's property list when the screen opened; Cancel puts it back (TSL upgrades add properties). */
+  originalProperties: ItemProperty[] = [];
   originalTag: string = '';
   pendingCrystalTemplate: string = '';
 
@@ -278,11 +281,20 @@ export class MenuUpgrade extends GameMenu {
     }
 
     const room = this._3dViewRoom;
-    if(room){
+    // The camera / rotate hooks live in upgitem_light (gui3D_room is just the backdrop).
+    const hookModels = [this._3dViewLight, room].filter(Boolean);
+    const findHook = (name: string) => {
+      for(const model of hookModels){
+        const node = model.nodes?.get?.(name);
+        if(node) return { model, node };
+      }
+      return undefined;
+    };
+    if(hookModels.length){
       const camNode =
-        room.nodes?.get?.(camHook) ||
-        (camHook !== 'camerahook' ? room.nodes?.get?.('camerahook') : undefined) ||
-        room.camerahook;
+        findHook(camHook)?.node ||
+        (camHook !== 'camerahook' ? findHook('camerahook')?.node : undefined) ||
+        room?.camerahook;
       if(camNode){
         camNode.updateWorldMatrix?.(true, false);
         if(camNode.matrixWorld){
@@ -325,11 +337,11 @@ export class MenuUpgrade extends GameMenu {
       if(!itemModel){ return; }
       this._3dViewItem = itemModel;
 
-      const rotNode = room?.nodes?.get?.(rotHook);
-      if(rotNode){
-        rotNode.add(itemModel);
-        room.playAnimation?.('rotate', true);
-        room.update?.(1.0);
+      const rot = findHook(rotHook);
+      if(rot){
+        rot.node.add(itemModel);
+        rot.model.playAnimation?.('rotate', true);
+        rot.model.update?.(1.0);
       }else{
         this._3dView.addModel(itemModel);
       }
@@ -389,6 +401,7 @@ export class MenuUpgrade extends GameMenu {
     this.originalUpgrades = source.item.upgrades || 0;
     this.originalSlots = [];
     for(let i = 0; i < 6; i++) this.originalSlots.push(source.item.getUpgradeSlot(i));
+    this.originalProperties = [...(source.item.properties || [])];
     this.originalTag = source.item.getTag?.() || '';
     this.pendingCrystalTemplate = '';
     this.reservedComponents = [];
@@ -741,10 +754,16 @@ export class MenuUpgrade extends GameMenu {
       this.releaseComponent(slot.component);
     }
 
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
+    // RemoveUpgrade: the old component's properties leave the item with it.
+    if(isTSL && slot.component && !slot.info.isCrystal){
+      this.workingItem.removeUpgradeProperties(this.selectedSlotIndex);
+    }
+
     if(choice.isRemove){
       if(slot.upgradeRow >= 0 && !slot.info.isCrystal){
         applyUpgradeBit(this.workingItem, slot.upgradeRow, false);
-        if(GameState.GameKey === GameEngineType.TSL){
+        if(isTSL){
           this.workingItem.setUpgradeSlot(this.selectedSlotIndex, -1);
         }
       }
@@ -765,8 +784,10 @@ export class MenuUpgrade extends GameMenu {
         }
         slot.upgradeRow = choice.rowIndex;
         applyUpgradeBit(this.workingItem, choice.rowIndex, true);
-        if(GameState.GameKey === GameEngineType.TSL){
+        if(isTSL){
           this.workingItem.setUpgradeSlot(this.selectedSlotIndex, choice.rowIndex);
+          // AddUpgrade: the component's properties join the item's.
+          this.workingItem.addUpgradeProperties(slot.component, this.selectedSlotIndex);
         }
       }
     }
@@ -862,6 +883,7 @@ export class MenuUpgrade extends GameMenu {
       for(let i = 0; i < 6; i++){
         this.workingItem.setUpgradeSlot(i, this.originalSlots[i] ?? -1);
       }
+      if(this.originalProperties) this.workingItem.properties = [...this.originalProperties];
     }
 
     // Return reserved components.

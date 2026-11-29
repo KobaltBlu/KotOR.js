@@ -2,7 +2,7 @@ import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { MenuUpgrade as K1_MenuUpgrade } from "@engine/games/kotor/menu/MenuUpgrade";
 import type { Item } from "@engine/module/Item";
 import { GameState } from "@engine/runtime/GameState";
-import { UpgradeCategory, getSlotCount, getSlotInfos, tlk } from "@engine/games/item-upgrade-utils";
+import { UpgradeCategory, getSlotCount, getSlotInfos, listCompatibleComponents, tlk } from "@engine/games/item-upgrade-utils";
 
 /**
  * MenuUpgrade class — TSL upgrade_p with six lightsaber slots.
@@ -120,6 +120,43 @@ export class MenuUpgrade extends K1_MenuUpgrade {
 
   uiIndexToSlotIndex(uiIndex: number): number {
     return uiIndex;
+  }
+
+  /** OnPanelAdded: the item's name replaces the layout's placeholder; slot name and properties start empty. */
+  show() {
+    super.show();
+    this.LBL_TITLE?.setText(this.workingItem?.getName?.() || '');
+    this.LBL_SLOTNAME?.setText('');
+    this.LBL_PROPERTY?.setText('');
+  }
+
+  /**
+   * Slots draw faded unless filled, or the inventory holds a component the
+   * item is high enough level for (the first empty slot of a type takes it).
+   * The colour crystal slot always draws full.
+   */
+  updateSlotIcons() {
+    super.updateSlotIcons();
+    if(!this.workingItem) return;
+    const labels = this.getSlotLabels();
+    for(let ui = 0; ui < labels.length; ui++){
+      const slotIndex = this.uiIndexToSlotIndex(ui);
+      const lbl = labels[ui];
+      const slot = this.slots[slotIndex];
+      if(!lbl || !slot) continue;
+      lbl.borderAlpha = this.slotHasUpgradeOnHand(slotIndex) ? 1 : 0.25;
+    }
+  }
+
+  slotHasUpgradeOnHand(slotIndex: number): boolean {
+    const slot = this.slots[slotIndex];
+    if(slot.component || slot.info.isCrystal) return true;
+    for(let i = 0; i < slotIndex; i++){
+      const earlier = this.slots[i];
+      if(!earlier.component && earlier.info.upgradeType === slot.info.upgradeType) return false;
+    }
+    return listCompatibleComponents(this.workingItem, this.category, slotIndex, this.slots)
+      .some((choice) => choice.item && !choice.isRemove && !choice.locked);
   }
 
   /**

@@ -25,6 +25,8 @@ import {
  */
 /** GUI string shown when an item has no description. */
 const TLK_NO_DESCRIPTION = 0x7dac;
+/** COLOR_YELLOW for the picked filter. */
+const FILTER_COLOR_YELLOW = { r: 1, g: 1, b: 0 };
 
 export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
 
@@ -42,6 +44,8 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
   declare LBL_TITLE2: GUILabel;
 
   filterCategory: UpgradeCategoryKey | 'ALL' = 'ALL';
+  /** Each filter button's own text colour, restored when it is no longer picked. */
+  filterBaseColors = new Map<GUIButton, { r: number; g: number; b: number }>();
   sources: UpgradeItemSource[] = [];
   selectedItem: Item;
 
@@ -130,7 +134,15 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     for(const [btn, filter] of filters){
       if(!btn) continue;
       this.setFilterEnabled(btn, true);
-      btn.selected = this.filterCategory === filter;
+      const picked = this.filterCategory === filter;
+      btn.selected = picked;
+      // The picked filter's text is yellow; the rest keep the layout colour.
+      const base = (this.filterBaseColors.get(btn) || btn.defaultColor?.clone?.());
+      if(base && !this.filterBaseColors.has(btn)) this.filterBaseColors.set(btn, base);
+      const c = picked ? FILTER_COLOR_YELLOW : base;
+      if(!c) continue;
+      btn.defaultColor?.setRGB?.(c.r, c.g, c.b);
+      btn.setTextColor?.(c.r, c.g, c.b);
     }
   }
 
@@ -249,8 +261,7 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
       }
     }
 
-    // The selector always opens on the ALL filter.
-    this.filterCategory = 'ALL';
+    // The filter starts on ALL and keeps the last pick (it is never reset on reopening).
     this.updateFilterButtons();
     this.populateItemList();
   }

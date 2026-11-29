@@ -25,6 +25,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { itemSerializer } from "@engine/module/serialization/ItemSerializer";
+import { ItemPropertySerializer } from "@engine/module/serialization/ItemPropertySerializer";
 import { ItemInstanceOverlay } from "@engine/module/serialization/ItemInstanceOverlay";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ActionParameterType, ActionType, GameEffectDurationType, ModuleCreatureAnimState, SkillType } from "@core/enums";
@@ -644,7 +645,16 @@ function getItemPropertyDescription(item: ItemPropertyDescriptionHost): string {
 function getItemPropertiesOnlyDescription(item: ItemPropertyDescriptionHost): string {
   let out = '';
   let lines = 0;
-  for(const prop of usableProperties(item)){
+  // Passive properties: upgrade components carry theirs with Useable 0, so only
+  // the upgrade-row gate applies here.
+  const upgrades = (item as { upgrades?: number }).upgrades || 0;
+  const passive = (item.properties || []).filter((p) => {
+    if(!p) return false;
+    const row = p.upgradeType;
+    if(row == null || row < 0 || row === 255) return true;
+    return (upgrades & (1 << row)) !== 0;
+  });
+  for(const prop of passive){
     if(lines > 4) break;
     const { name, subtype, cost } = getPropertyStrings(prop.propertyName, prop.subType | 0, prop.costValue | 0, 0xff);
     let line = name;
@@ -788,10 +798,16 @@ export class Item extends GameObject {
   }
 
   clone(): Item {
-    const nItem = new Item(this.template);
+    // SplitItem: the copy gets its own template, and stays loaded so a later
+    // InventoryManager.addItem can't re-read stack size / upgrades from it.
+    const template = this.template instanceof GFFObject
+      ? new GFFObject(this.template.getExportBuffer())
+      : this.template;
+    const nItem = new Item(template);
     nItem.initProperties();
     nItem.stackSize = 1;
     nItem.copyUpgradeStateFrom(this);
+    nItem.loaded = this.loaded;
     return nItem;
   }
 
@@ -815,6 +831,22 @@ export class Item extends GameObject {
    */
   getPropertyDescription(): string {
     return getItemPropertyDescription(this);
+  }
+
+  /** AddUpgrade (TSL): the component's properties join this item's, tagged with the slot. */
+  addUpgradeProperties(component: Item, slot: number): void {
+    if(!component) return;
+    for(const prop of component.properties || []){
+      if(!prop) continue;
+      const copy = ItemPropertySerializer.deserialize(ItemPropertySerializer.serialize(prop), this);
+      copy.propUpgrade = slot + 1;
+      this.properties.push(copy);
+    }
+  }
+
+  /** RemoveUpgrade (TSL): drops the properties the slot's component added. */
+  removeUpgradeProperties(slot: number): void {
+    this.properties = (this.properties || []).filter((prop) => prop?.propUpgrade !== slot + 1);
   }
 
   /** GetPropertiesOnlyDescription — the property lines without the description text. */
