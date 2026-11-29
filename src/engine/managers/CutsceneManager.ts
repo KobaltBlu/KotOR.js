@@ -143,6 +143,12 @@ export class CutsceneManager {
   static keepStealthInDialog: boolean = false;
   static isListening: boolean;
   /**
+   * Computer conversations: the live-feed panel replaces the computer panel
+   * after an angle-6 entry or chosen reply; the next other entry brings the
+   * computer panel back.
+   */
+  static computerCameraPanel: boolean = false;
+  /**
    * Ignore PC reply clicks until the mouse button is released.
    * Prevents DialogSkip / entry-advance click-through from selecting the first
    * reply the moment SendDialogReplies shows the list (k_hcar E9 etc.).
@@ -943,6 +949,7 @@ export class CutsceneManager {
     }
 
     const isComputerCameraEntry = this.dialog.getConversationType() == DLGConversationType.COMPUTER && entry.cameraAngle == DLGCameraAngle.ANGLE_PLACEABLE_CAMERA;
+    this.computerCameraPanel = isComputerCameraEntry;
     this.state = ConversationState.LISTENING_TO_SPEAKER;
     if (GameState.Mode != EngineMode.DIALOG)
       return;
@@ -1257,13 +1264,14 @@ export class CutsceneManager {
     this.barkScreenY = -1;
     this.dialogNonDependantNames.clear();
     this.ended = true;
+    this.computerCameraPanel = false;
     this.lastDialogEntry = undefined;
     pushDialogSnapshotToDebugger();
     if(!wasBark){
       this.audioEmitter.stop();
       if(this.dialog?.getConversationType() == DLGConversationType.COMPUTER){
+        this.closeComputerCameraPanel();
         GameState.MenuManager.InGameComputer.close();
-        GameState.MenuManager.InGameComputerCam.hide();
       }else{
         GameState.MenuManager.InGameDialog.close();
       }
@@ -1742,6 +1750,7 @@ export class CutsceneManager {
     const isComputerCameraReply =
       this.dialog?.getConversationType() == DLGConversationType.COMPUTER
       && reply.cameraAngle == DLGCameraAngle.ANGLE_PLACEABLE_CAMERA;
+    if(isComputerCameraReply) this.computerCameraPanel = true;
     GameState.VideoEffectManager.SetVideoEffect(
       isComputerCameraReply
         ? this.resolveComputerCamVidEffect(reply)
@@ -2170,6 +2179,63 @@ export class CutsceneManager {
   }
 
   /**
+   * Computer panel vs live-feed panel, changed only when the wanted one is not
+   * already up (showing every tick would re-apply the engine mode).
+   */
+  static syncComputerPanels(isComputer: boolean): void {
+    if(isComputer){
+      if(this.computerCameraPanel){
+        // The live feed takes input (Enter / A skip the line or return to the interface).
+        if(!GameState.MenuManager.activeMenus?.includes(GameState.MenuManager.InGameComputerCam)){
+          GameState.MenuManager.InGameComputerCam.open();
+        }
+      }else{
+        this.closeComputerCameraPanel();
+        if(!GameState.MenuManager.InGameComputer.isVisible()){
+          GameState.MenuManager.InGameComputer.show();
+        }
+      }
+    }else{
+      this.closeComputerCameraPanel();
+    }
+  }
+
+  /** Take the live-feed panel down; the computer panel under it shows again. */
+  static closeComputerCameraPanel(): void {
+    const cam = GameState.MenuManager.InGameComputerCam;
+    if(!cam) return;
+    if(GameState.MenuManager.activeMenus?.includes(cam)){
+      cam.close();
+    }else if(cam.isVisible()){
+      cam.hide();
+    }
+  }
+
+  /**
+   * Enter / accept: skip the line being spoken; while the PC chooses, leave a
+   * computer live feed for the interface (its replies are there), else pick
+   * the highlighted reply (the first when none is highlighted).
+   */
+  static playerAccept(): void {
+    if(!this.active) return;
+    if(this.isListening){
+      this.playerSkipEntry(this.currentEntry);
+      return;
+    }
+    if(this.state != ConversationState.WAITING_FOR_PC_CHOICE) return;
+    if(this.dialog?.getConversationType() == DLGConversationType.COMPUTER){
+      if(this.computerCameraPanel){
+        this.computerCameraPanel = false;
+        this.syncComputerPanels(true);
+        return;
+      }
+      GameState.MenuManager.InGameComputer.acceptHighlightedReply();
+    }else{
+      GameState.MenuManager.InGameDialog.triggerControllerAPress();
+    }
+  }
+
+  /**
    * Update the camera
    * @param delta - The delta time
    */
@@ -2177,28 +2243,7 @@ export class CutsceneManager {
     if (!this.dialog || this.cutsceneMode == CutsceneMode.BARK) return;
 
     const isComputer = this.dialog.getConversationType() == DLGConversationType.COMPUTER;
-    // Computer panel vs placeable-cam overlay — toggle only on visibility change.
-    // (Previously show/hide every tick; InGameComputer defaulted engineMode GUI
-    // and spammed SetEngineMode 0↔3.)
-    if(isComputer){
-      if(this.cameraState.mode == CameraMode.PLACEABLE){
-        if(GameState.MenuManager.InGameComputer.isVisible()){
-          GameState.MenuManager.InGameComputer.hide();
-        }
-        if(!GameState.MenuManager.InGameComputerCam.isVisible()){
-          GameState.MenuManager.InGameComputerCam.show();
-        }
-      }else{
-        if(!GameState.MenuManager.InGameComputer.isVisible()){
-          GameState.MenuManager.InGameComputer.show();
-        }
-        if(GameState.MenuManager.InGameComputerCam.isVisible()){
-          GameState.MenuManager.InGameComputerCam.hide();
-        }
-      }
-    }else if(GameState.MenuManager.InGameComputerCam.isVisible()){
-      GameState.MenuManager.InGameComputerCam.hide();
-    }
+    this.syncComputerPanels(isComputer);
 
     if (this.cameraState.mode == CameraMode.ANIMATED) {
       this.updateAnimatedCamera(delta);

@@ -1080,12 +1080,11 @@ export class IngameControls {
     KeyMapper.Actions[KeyMapAction.DialogSkip].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed && !Mouse.leftClick) return;
 
-      if(GameState.CutsceneManager.active && GameState.CutsceneManager.isListening){
-        if(keymap.keyboardInput?.pressed || keymap.gamepadInput?.pressed){
-          GameState.CutsceneManager.playerSkipEntry(GameState.CutsceneManager.currentEntry);
-        }else if(Mouse.leftClick){
-          GameState.CutsceneManager.playerSkipEntry(GameState.CutsceneManager.currentEntry);
-        }
+      if(keymap.keyboardInput?.pressed || keymap.gamepadInput?.pressed){
+        // Enter skips the line, or picks the highlighted reply.
+        GameState.CutsceneManager.playerAccept();
+      }else if(GameState.CutsceneManager.active && GameState.CutsceneManager.isListening){
+        GameState.CutsceneManager.playerSkipEntry(GameState.CutsceneManager.currentEntry);
       }
     });
 

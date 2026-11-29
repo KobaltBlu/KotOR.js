@@ -272,3 +272,98 @@ describe('DLGObject ComputerType field', () => {
     expect(dlg.computerType).toBe(0);
   });
 });
+
+describe('computer live feed (CSWGuiDialogComputerCamera)', () => {
+  const MM = GameState.MenuManager as any;
+  let cam: any;
+  let computer: any;
+
+  beforeEach(() => {
+    MM.activeMenus = [];
+    computer = { visible: false, isVisible() { return this.visible; }, show: jest.fn(function(this: any){ this.visible = true; }) };
+    // Opening the live feed hides the menu under it; closing shows it again.
+    cam = {
+      visible: false,
+      isVisible() { return this.visible; },
+      open: jest.fn(function(this: any){ computer.visible = false; this.visible = true; MM.activeMenus.push(this); }),
+      close: jest.fn(function(this: any){ this.visible = false; MM.activeMenus.splice(MM.activeMenus.indexOf(this), 1); computer.visible = true; }),
+      hide: jest.fn(function(this: any){ this.visible = false; }),
+    };
+    MM.InGameComputer = computer;
+    MM.InGameComputerCam = cam;
+    CutsceneManager.computerCameraPanel = false;
+  });
+
+  test('an angle-6 node opens the live feed as an input menu in place of the computer panel', () => {
+    CutsceneManager.computerCameraPanel = true;
+    CutsceneManager.syncComputerPanels(true);
+    CutsceneManager.syncComputerPanels(true);
+    expect(cam.open).toHaveBeenCalledTimes(1);
+    expect(MM.activeMenus).toContain(cam);
+    expect(computer.visible).toBe(false);
+  });
+
+  test('the next other entry takes the live feed down and shows the computer panel', () => {
+    CutsceneManager.computerCameraPanel = true;
+    CutsceneManager.syncComputerPanels(true);
+    CutsceneManager.computerCameraPanel = false;
+    CutsceneManager.syncComputerPanels(true);
+    expect(cam.close).toHaveBeenCalledTimes(1);
+    expect(MM.activeMenus).not.toContain(cam);
+    expect(computer.visible).toBe(true);
+  });
+
+  test('Enter skips a line being spoken, and on the computer panel picks the highlighted reply', () => {
+    const skip = jest.spyOn(CutsceneManager, 'playerSkipEntry').mockImplementation(() => undefined);
+    const accept = jest.fn();
+    MM.InGameComputer = { acceptHighlightedReply: accept };
+    CutsceneManager.active = true;
+    CutsceneManager.dialog = { getConversationType: () => 1 } as any;
+
+    CutsceneManager.isListening = true;
+    CutsceneManager.playerAccept();
+    expect(skip).toHaveBeenCalledTimes(1);
+    expect(accept).not.toHaveBeenCalled();
+
+    CutsceneManager.isListening = false;
+    CutsceneManager.state = ConversationState.WAITING_FOR_PC_CHOICE;
+    CutsceneManager.playerAccept();
+    expect(accept).toHaveBeenCalledTimes(1);
+    skip.mockRestore();
+  });
+
+  test('Enter on the live feed while the PC chooses returns to the interface without picking a reply', () => {
+    const accept = jest.fn();
+    MM.InGameComputer = Object.assign(computer, { acceptHighlightedReply: accept });
+    CutsceneManager.active = true;
+    CutsceneManager.dialog = { getConversationType: () => 1 } as any;
+    CutsceneManager.isListening = false;
+    CutsceneManager.state = ConversationState.WAITING_FOR_PC_CHOICE;
+    CutsceneManager.computerCameraPanel = true;
+    CutsceneManager.syncComputerPanels(true);
+
+    CutsceneManager.playerAccept();
+    expect(CutsceneManager.computerCameraPanel).toBe(false);
+    expect(MM.activeMenus).not.toContain(cam);
+    expect(computer.visible).toBe(true);
+    expect(accept).not.toHaveBeenCalled();
+  });
+});
+
+describe('InGameComputer.acceptHighlightedReply', () => {
+  test('picks the highlighted row, else the first, by its original reply index', () => {
+    const select = jest.fn();
+    (GameState as any).CutsceneManager = { selectReplyAtIndex: select };
+    const menu = new InGameComputer();
+    const rows = [{}, {}];
+    menu.LB_REPLIES = { children: rows, selectedItem: undefined } as any;
+    menu.replyIndexMap = [0, 2];
+
+    menu.acceptHighlightedReply();
+    expect(select).toHaveBeenLastCalledWith(0);
+
+    (menu.LB_REPLIES as any).selectedItem = rows[1];
+    menu.acceptHighlightedReply();
+    expect(select).toHaveBeenLastCalledWith(2);
+  });
+});

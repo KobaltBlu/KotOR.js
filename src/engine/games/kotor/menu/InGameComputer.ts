@@ -297,6 +297,16 @@ export class InGameComputer extends GameMenu {
     this.triggerControllerAPress();
   }
 
+  /** Pick the highlighted reply, or the first when none is highlighted. */
+  acceptHighlightedReply() {
+    const rows = this.LB_REPLIES?.children ?? [];
+    const selected = this.LB_REPLIES?.selectedItem;
+    const row = selected ? Math.max(0, rows.indexOf(selected)) : 0;
+    const replyIndex = this.replyIndexMap[row];
+    if(replyIndex === undefined) return;
+    GameState.CutsceneManager.selectReplyAtIndex(replyIndex);
+  }
+
   triggerControllerDUpPress() {
     if(this.LB_REPLIES?.isVisible()) this.LB_REPLIES.directionalNavigate('up');
   }

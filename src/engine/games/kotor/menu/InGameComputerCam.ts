@@ -7,8 +7,9 @@ import { GameState } from "@engine/runtime/GameState";
  * InGameComputerCam class.
  *
  * — placeable-cam overlay during
- * computer ConversationType==1 + CameraAngle==6. LBL_RETURN skips the current
- * entry; SetLiveFeedMessageVisible toggles the live-feed label.
+ * computer ConversationType==1 + CameraAngle==6. Enter (and a click on
+ * LBL_RETURN) skips the line, then returns to the computer interface;
+ * SetLiveFeedMessageVisible toggles the live-feed label.
  *
  * @file InGameComputerCam.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
@@ -41,11 +42,17 @@ export class InGameComputerCam extends GameMenu {
   protected bindReturnClick() {
     if(!this.LBL_RETURN){ return; }
     this.LBL_RETURN.addEventListener('click', () => {
-      const entry = GameState.CutsceneManager?.currentEntry;
-      if(entry){
-        GameState.CutsceneManager.playerSkipEntry(entry);
-      }
+      GameState.CutsceneManager?.playerAccept();
     });
+  }
+
+  /** A / Start do what Enter does: skip the line, then return to the interface. */
+  triggerControllerAPress() {
+    GameState.CutsceneManager?.playerAccept();
+  }
+
+  triggerControllerStartPress() {
+    this.triggerControllerAPress();
   }
 
   protected resolveLiveFeedLabel() {
