@@ -650,8 +650,18 @@ export function hasClearWalkLine(
   dest: Vector3,
   owner?: GameObject
 ): boolean {
+  if(!area) return false;
+  // The line is clear only if it is both walkable and creature-clear. The
+  // creature test is far cheaper than the walk samples and fails most often
+  // during smoothing and grid snaps, so run it first.
+  const creSpace = owner
+    ? getCreaturePersonalSpace(owner as Creature)
+    : 0.5;
+  if(!isCreatureCapsuleClear(area, origin, dest, { owner, crePersonalSpace: creSpace }).clear){
+    return false;
+  }
   return hasWalkLineClear(area, origin, dest, {
     owner,
-    checkCreatures: true,
+    checkCreatures: false,
   }).ok;
 }

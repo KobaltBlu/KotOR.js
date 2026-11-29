@@ -216,13 +216,41 @@ export function densifyPathPointsRestartable(
 }
 
 /**
+ * Line-of-sight answers keyed by the two point objects. Valid only while
+ * nothing in the area moves, i.e. within one synchronous smoothing call.
+ */
+export type SmoothLosCache = Map<Vector3, Map<Vector3, boolean>>;
+
+function cachedClearWalkLine(
+  area: Area,
+  a: Vector3,
+  b: Vector3,
+  owner: GameObject | undefined,
+  cache: SmoothLosCache | undefined
+): boolean {
+  if(!cache) return hasClearWalkLine(area, a, b, owner);
+  let row = cache.get(a);
+  if(!row){
+    row = new Map();
+    cache.set(a, row);
+  }
+  let clear = row.get(b);
+  if(clear === undefined){
+    clear = hasClearWalkLine(area, a, b, owner);
+    row.set(b, clear);
+  }
+  return clear;
+}
+
+/**
  * Reduce a polyline by LOS string-pull. Returns a new array (may share Vector3 refs).
  */
 export function smoothSelectNodes(
   area: Area | undefined,
   points: Vector3[],
   owner?: GameObject,
-  shouldAbort?: () => boolean
+  shouldAbort?: () => boolean,
+  losCache?: SmoothLosCache
 ): Vector3[] {
   if(!area || points.length <= 2) return points;
 
@@ -233,7 +261,7 @@ export function smoothSelectNodes(
     let farthest = i + 1;
 
     for(let j = points.length - 1; j > i + 1; j--){
-      if(hasClearWalkLine(area, points[i], points[j], owner)){
+      if(cachedClearWalkLine(area, points[i], points[j], owner, losCache)){
         farthest = j;
         break;
       }
@@ -245,7 +273,7 @@ export function smoothSelectNodes(
       while(span >= 5){
         const mid = i + (span >> 1);
         if(mid <= i + 1) break;
-        if(hasClearWalkLine(area, points[i], points[mid], owner)){
+        if(cachedClearWalkLine(area, points[i], points[mid], owner, losCache)){
           farthest = mid;
           break;
         }
@@ -305,6 +333,9 @@ export function smoothSelectionRestartable(
   const timedOut = (): boolean =>
     budget != null && budget >= 0 && (performance.now() - t0) >= budget;
   const shouldAbort = budget != null ? timedOut : undefined;
+  // Stage 4 string-pulls stage 3's output, whose points are the same objects,
+  // so its tests repeat stage 3's: answer them from the same call's results.
+  const losCache: SmoothLosCache = new Map();
 
   let stage: SmoothSelectionStage = options.resume?.stage ?? 2;
   let working = options.resume?.working
@@ -368,7 +399,7 @@ export function smoothSelectionRestartable(
       };
     }
 
-    working = smoothSelectNodes(area, working, owner, shouldAbort);
+    working = smoothSelectNodes(area, working, owner, shouldAbort, losCache);
     if(timedOut()){
       return { points: working, timedOut: true, resume: { stage: 4, working } };
     }
@@ -376,7 +407,7 @@ export function smoothSelectionRestartable(
   }
 
   if(stage === 4){
-    working = smoothSelectNodes(area, working, owner, shouldAbort);
+    working = smoothSelectNodes(area, working, owner, shouldAbort, losCache);
     if(timedOut()){
       return { points: working, timedOut: true, resume: { stage: 4, working } };
     }

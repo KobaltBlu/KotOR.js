@@ -30,10 +30,11 @@ jest.mock("@engine/pathfinding/walk-line-clear", () => ({
     return true;
   },
   hasWalkLineClear: (
-    area: { isPointWalkable?: (p: Vector3) => boolean },
+    area: { isPointWalkable?: (p: Vector3) => boolean; stepCalls?: string[] },
     a: Vector3,
     b: Vector3
   ) => {
+    area.stepCalls?.push(`${a.x.toFixed(3)},${a.y.toFixed(3)}>${b.x.toFixed(3)},${b.y.toFixed(3)}`);
     const steps = 8;
     for(let i = 1; i <= steps; i++){
       const t = i / steps;
@@ -133,5 +134,19 @@ describe("buildGridPath GridDFS (G3)", () => {
         expect(area.isPointWalkable(p)).toBe(true);
       }
     }
+  });
+
+  it("tests each grid step once per plot, across every widening pass", () => {
+    // A wall the corridor cannot get round, so all three lateral passes run.
+    const stepCalls: string[] = [];
+    const area = {
+      stepCalls,
+      isPointWalkable: (p: Vector3) => !(p.x > 2.2 && p.x < 2.8),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
+    } as unknown as Area;
+    const path = buildGridPath(area, new Vector3(0, 0, 0), new Vector3(5, 0, 0), { personalSpace: 0.5 });
+    expect(path).toBeUndefined();
+    expect(stepCalls.length).toBeGreaterThan(0);
+    expect(new Set(stepCalls).size).toBe(stepCalls.length);
   });
 });
