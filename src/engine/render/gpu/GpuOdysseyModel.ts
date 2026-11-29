@@ -327,7 +327,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
       this.pendingPowered = false;
       if (this.powered) this.playAnimation('powered', true);
     }
-    const hturn = this.headLook ? this.hturn : undefined;
+    // Without animateFrame (hidden and not kept posing), clips and particles
+    // still advance but nothing is posed, skinned or simulated until it shows.
+    const posing = this.animateFrame;
+    const hturn = posing && this.headLook ? this.hturn : undefined;
     // Animation must not blend from last frame's looked pose.
     if (hturn) stripHeadTrackingFromHturn(hturn);
     this.animationManager.update(delta);
@@ -335,18 +338,21 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     const head = this.head;
     if (head) {
       head.posedThisFrame = false;
+      head.animateFrame = posing;
       head.animationManager.update(delta);
       if (head.posedThisFrame) this.skinsDirty = true;
     }
-    if (this.lip && LipSyncPlayer.pose(this.lip, this.lipSyncHost())) this.skinsDirty = true;
-    if (hturn) {
-      applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch);
-      this.skinsDirty = true;
+    if (posing) {
+      if (this.lip && LipSyncPlayer.pose(this.lip, this.lipSyncHost())) this.skinsDirty = true;
+      if (hturn) {
+        applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch);
+        this.skinsDirty = true;
+      }
+      this.updateMatrixWorld();
+      if (this.skinsDirty || this.posedThisFrame) this.updateSkins();
+      if (this.danglies.length) this.updateDanglies(delta);
+      if (this.saberTrails.length) this.updateSaberTrails(delta);
     }
-    this.updateMatrixWorld();
-    if (this.skinsDirty || this.posedThisFrame) this.updateSkins();
-    if (this.danglies.length) this.updateDanglies(delta);
-    if (this.saberTrails.length) this.updateSaberTrails(delta);
     if (this.emitters.length) {
       const rootZ = this.matrixWorld.elements[14];
       const distorting = this.isForceDistortionActive();
@@ -362,6 +368,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel {
     }
     for (const child of this.attachments) {
       child.wind ??= this.wind;
+      child.animateFrame = posing;
       child.update(delta);
     }
   }

@@ -116,6 +116,28 @@ function danglyModel() {
 }
 
 describe("GpuOdysseyModel", () => {
+  it("skips posing, matrices and dangly steps while animateFrame is off, then catches up", async () => {
+    const model = await GpuOdysseyModel.create(danglyModel(), textures);
+    const weapon = await GpuOdysseyModel.create(danglyModel(), textures);
+    model.attachments.push(weapon);
+    model.wind = () => ({ x: 0, y: 0, z: 0 });
+    const dangly = model.danglies[0].dangly;
+    model.update(0.016);
+    dangly.mode = DanglyMode.Hold;
+
+    model.animateFrame = false;
+    model.position.set(3, 0, 0);
+    model.update(0.016);
+    expect(model.matrixWorld.elements[12]).toBe(0);
+    expect(dangly.mode).toBe(DanglyMode.Hold);
+    expect(weapon.animateFrame).toBe(false);
+
+    model.animateFrame = true;
+    model.update(0.016);
+    expect(model.matrixWorld.elements[12]).toBe(3);
+    expect(weapon.animateFrame).toBe(true);
+  });
+
   it("feeds dangly meshes their local motion and resets on teleport", async () => {
     const model = await GpuOdysseyModel.create(danglyModel(), textures);
     expect(model.danglies).toHaveLength(1);

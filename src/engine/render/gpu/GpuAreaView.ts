@@ -974,6 +974,7 @@ export class GpuAreaView {
   private updateObjects(): void {
     for (const [object, model] of this.objects) {
       model.visible = object.model?.visible !== false;
+      model.animateFrame = this.shouldPose(object, model.visible);
       _quaternion.setFromEuler(object.rotation);
       model.matrix.compose(object.position, _quaternion, _unit);
       model.matrixWorldNeedsUpdate = true;
@@ -995,6 +996,18 @@ export class GpuAreaView {
       for (const weapon of this.weapons.get(object) ?? []) weapon.model.setPowered(!!equipment?.[weapon.slot]?.poweredDesired);
       model.update(this.objectDelta(object));
     }
+  }
+
+  /**
+   * Pose what is drawn. Hidden creatures keep posing when the game keeps their
+   * engine model posing (party, cutscenes, dialog); hidden placeables and doors
+   * wait, since a pose is sampled from clip time and catches up when shown.
+   * The engine's distance / fog LOD is not applied to drawn models.
+   */
+  private shouldPose(object: GameObject, visible: boolean): boolean {
+    if (visible) return true;
+    const creature = (object as GameObject & { animationService?: unknown }).animationService !== undefined;
+    return creature && object.model?.animateFrame !== false;
   }
 
   /** An object's animation step: frozen while paused, unless Time Stop leaves it moving. */
