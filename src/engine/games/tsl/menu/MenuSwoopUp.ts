@@ -1,4 +1,6 @@
 import { GameMenu, LBL_3DView } from "@engine/gui";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
@@ -10,7 +12,6 @@ import { OdysseyModel } from "@engine/odyssey";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import type { TwoDAObject } from "@core/resource/TwoDAObject";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 
 interface SwoopUpgradeChoice {
   rowIndex: number;
@@ -84,8 +85,8 @@ export class MenuSwoopUp extends GameMenu {
    * when g_bSWGuiSceneRenderEnabled (GUI).
    */
   _3dView: LBL_3DView;
-  _3dViewRoom: OdysseyModel3D;
-  _3dViewLight: OdysseyModel3D;
+  _3dViewRoom: GpuOdysseyModel;
+  _3dViewLight: GpuOdysseyModel;
 
   constructor(){
     super();
@@ -161,7 +162,7 @@ export class MenuSwoopUp extends GameMenu {
 
     try{
       const roomMdl: OdysseyModel = await MDLLoader.loader.load('gui3D_room');
-      this._3dViewRoom = await OdysseyModel3D.FromMDL(roomMdl, { context: this._3dView });
+      this._3dViewRoom = await GameModels.create(roomMdl, { context: this._3dView });
       if(this._3dViewRoom.camerahook){
         this._3dView.camera.position.copy(this._3dViewRoom.camerahook.position);
         this._3dView.camera.quaternion.copy(this._3dViewRoom.camerahook.quaternion);
@@ -173,7 +174,7 @@ export class MenuSwoopUp extends GameMenu {
 
     try{
       const lightMdl: OdysseyModel = await MDLLoader.loader.load('upgitem_light');
-      this._3dViewLight = await OdysseyModel3D.FromMDL(lightMdl, { context: this._3dView });
+      this._3dViewLight = await GameModels.create(lightMdl, { context: this._3dView });
       this._3dView.addModel(this._3dViewLight);
     }catch(e){
       console.warn('MenuSwoopUp: failed to load upgitem_light', e);

@@ -106,7 +106,7 @@ describe('CutsceneManager.trySetAnimatedCamera play flags', () => {
     playAnimation.mockClear();
     animMap.clear();
     CutsceneManager.dialog = {
-      animatedCamera: new GpuOdysseyModel(),
+      animatedCamera: new (GpuOdysseyModel as unknown as new () => GpuOdysseyModel)(),
     } as any;
     CutsceneManager.currentEntry = {
       checkList: { cameraAnimationComplete: true },

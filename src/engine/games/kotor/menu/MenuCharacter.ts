@@ -1,11 +1,11 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUISlider, GUIControl } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/Creature";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { Box3 } from "@math";
 import { OdysseyModel } from "@engine/odyssey";
 
@@ -86,7 +86,7 @@ export class MenuCharacter extends GameMenu {
   BTN_LEVELUP: GUIButton;
   BTN_CHANGE1: GUIButton;
   BTN_CHANGE2: GUIButton;
-  _3dViewModel: OdysseyModel3D;
+  _3dViewModel: GpuOdysseyModel;
   _3dView: LBL_3DView;
   char: GpuOdysseyModel;
   /** Invalidate overlapping async portrait loads (prevents duplicate meshes). */
@@ -194,10 +194,10 @@ export class MenuCharacter extends GameMenu {
         this.BTN_AUTO?.hide();
         this.BTN_LEVELUP?.hide();
 
-        OdysseyModel3D.FromMDL(mdl, {
+        GameModels.create(mdl, {
           // manageLighting: false,
           context: this._3dView
-        }).then((model: OdysseyModel3D) => {
+        }).then((model: GpuOdysseyModel) => {
           //console.log('Model Loaded', model);
           this._3dViewModel = model;
           this._3dView.addModel(this._3dViewModel);

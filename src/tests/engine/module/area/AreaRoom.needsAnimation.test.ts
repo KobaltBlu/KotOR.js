@@ -25,9 +25,9 @@ describe("AreaRoomModel", () => {
       position: new Vector3(1, 0, 0),
       quaternion: new Quaternion(),
       vertices: new Float32Array([0, 0, 0, 2, 3, 4]),
-      children: [],
+      children: [] as unknown[],
     };
-    const root = { position: new Vector3(), quaternion: new Quaternion(), children: [mesh] };
+    const root = { position: new Vector3(), quaternion: new Quaternion(), children: [mesh] as unknown[] };
     const box = new Box3();
     const model = new AreaRoomModel(source([], root), box);
     const container = new AreaRoomModel(source([]), new Box3());

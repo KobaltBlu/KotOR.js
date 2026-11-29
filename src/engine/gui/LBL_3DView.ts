@@ -4,7 +4,7 @@ import { Color, Frustum, Matrix4, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import type { LightManager } from "@engine/managers";
 import { updateViewMatrices } from "@engine/render/worldMatrix";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import { asExtentInt } from "@engine/gui/GUICoord";
 import { GUI_RENDER_TARGET_PREFIX, GUI_RENDER_TARGETS } from "@engine/gui/GuiDrawState";
@@ -194,12 +194,21 @@ export class LBL_3DView {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Update every OdysseyModel3D in the view (nested portraits under light rigs). */
-  private forEachOdysseyModel(fn: (model: OdysseyModel3D) => void){
+  /**
+   * Every model in the view nothing else animates: the view's own (light
+   * rigs, rooms, backdrops). Hosts animate their attachments and heads, and
+   * game objects' models (portrait creatures) are ticked by their owners.
+   */
+  private forEachViewModel(fn: (model: GpuOdysseyModel) => void){
     this.scene.traverse((obj) => {
-      if(obj instanceof OdysseyModel3D){
-        fn(obj);
+      if(!(obj instanceof GpuOdysseyModel) || obj.userData.gameObject) return;
+      for(let parent: Node | null = obj.parent; parent && parent !== this.scene; parent = parent.parent){
+        if(parent instanceof GpuOdysseyModel){
+          if(parent.attachments.includes(obj) || parent.head === obj) return;
+          break;
+        }
       }
+      fn(obj);
     });
   }
 
@@ -209,23 +218,7 @@ export class LBL_3DView {
       return;
 
     if(!options?.skipModelUpdate){
-      // Nested portraits (MenuCharacter under charrec_light) are NOT in
-      // parent.childModels — still need their own update(). Skip only models
-      // that a parent OdysseyModel3D already ticks via childModels.
-      this.forEachOdysseyModel((model) => {
-        let parent: Node | null = model.parent;
-        while(parent && parent !== this.scene){
-          if(parent instanceof OdysseyModel3D){
-            const kids = parent.childModels;
-            if(Array.isArray(kids) && kids.indexOf(model) >= 0){
-              return;
-            }
-            break;
-          }
-          parent = parent.parent;
-        }
-        model.update(delta);
-      });
+      this.forEachViewModel((model) => model.update(delta));
     }
 
     if(this.currentCamera){

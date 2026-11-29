@@ -1,11 +1,12 @@
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GameState } from "@engine/runtime/GameState";
 import { LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { MainMenu as K1_MainMenu } from "@engine/games/kotor/menu/MainMenu";
 
@@ -119,9 +120,9 @@ export class MainMenu extends K1_MainMenu {
 
       MDLLoader.loader.load('mainmenu01')
       .then((mdl: OdysseyModel) => {
-        OdysseyModel3D.FromMDL(mdl, {
+        GameModels.create(mdl, {
           context: this._3dView
-        }).then((model: OdysseyModel3D) => {
+        }).then((model: GpuOdysseyModel) => {
           this._3dViewModel = model;
 
           this._3dView.camera.position.copy(model.camerahook.position);

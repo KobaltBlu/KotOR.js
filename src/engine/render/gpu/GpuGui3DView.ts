@@ -1,5 +1,7 @@
 import { Matrix4, Vector3 } from "@math";
 import { GPUCamera, GPUContext, Renderer, Scene, Texture, TextureUsage } from "@gpu";
+import { createShaderComposer } from "@gpu/shaders";
+import type { Node } from "@gpu/scene/Node";
 import { GpuMiniGameVisuals, type MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { GpuParticleSystem, registerParticleShader } from "@engine/render/gpu/GpuParticles";
 import { registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
@@ -35,7 +37,40 @@ export interface Gui3DViewSource {
 
 const _matrix = new Matrix4();
 const _position = new Vector3();
-const NO_SKIP: ReadonlySet<unknown> = new Set();
+
+/** Each GUI view's particle system, kept with the view so its models' emitters outlive a dropped GPU view. */
+const viewParticles = new WeakMap<object, GpuParticleSystem>();
+
+/** The model whose frame prepares `model` (its host, for attachments, riders and heads), if any. */
+function preparedBy(model: GpuOdysseyModel): GpuOdysseyModel | null {
+  for (let parent = model.parent; parent; parent = parent.parent) {
+    if (!(parent instanceof GpuOdysseyModel)) continue;
+    return parent.attachments.includes(model) || parent.riders.includes(model) || parent.head === model ? parent : null;
+  }
+  return null;
+}
+
+/** Visible when it and every ancestor up to `root` are. */
+function shown(node: Node, root: Node): boolean {
+  for (let current: Node | null = node; current && current !== root; current = current.parent) if (!current.visible) return false;
+  return true;
+}
+
+/**
+ * The GPU models a GUI view's scene holds that nothing else prepares (the
+ * game builds and animates them; the view draws them), in `out`, each also
+ * added to `skip` so the legacy mirror passes them by.
+ */
+export function collectViewModels(root: Node, out: GpuOdysseyModel[], skip: Set<unknown>): void {
+  const visit = (node: Node): void => {
+    if (node instanceof GpuOdysseyModel) {
+      skip.add(node);
+      if (!preparedBy(node)) out.push(node);
+    }
+    for (const child of node.children) visit(child);
+  };
+  for (const child of root.children) visit(child);
+}
 
 /**
  * One GUI 3D view drawn natively: its models built from their MDL data,
@@ -54,12 +89,32 @@ export class GpuGui3DView {
   private readonly shadowSelector = new GpuShadowSelector();
   private readonly shadowLights: GpuOdysseyLight[] = [];
   private readonly shadowFocus = new Vector3();
+  /** Whether the particle system is this view's own (else it belongs to the game's view and outlives this). */
+  private readonly ownsParticles: boolean;
+  /** The game's GPU models in the source scene this frame (drawn directly). */
+  private readonly native: GpuOdysseyModel[] = [];
+  private readonly nativeSkip = new Set<unknown>();
 
-  constructor(gpu: GPUContext, textures: GpuTextureCache) {
+  /**
+   * The particle system for models built for a GUI view (`source`), shared
+   * by every GPU view drawing it.
+   */
+  static particlesFor(source: object, device: GPUDevice): GpuParticleSystem {
+    let particles = viewParticles.get(source);
+    if (!particles) {
+      particles = new GpuParticleSystem(device, createShaderComposer());
+      // GUI views have no area: no walkmesh collision, wind or ambient tint.
+      viewParticles.set(source, particles);
+    }
+    return particles;
+  }
+
+  constructor(gpu: GPUContext, textures: GpuTextureCache, particles?: GpuParticleSystem) {
     this.renderer = new Renderer(gpu, { autoResize: false });
     registerOdysseyShaders(this.renderer.shaders);
     registerParticleShader(this.renderer.shaders);
-    this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
+    this.ownsParticles = !particles;
+    this.particles = particles ?? new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
     this.renderer.computeJobs.add(this.particles);
     this.models = new GpuMiniGameVisuals(textures, this.particles, this.scene);
     const env = this.renderer.environment;
@@ -88,7 +143,7 @@ export class GpuGui3DView {
         usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC,
       });
     }
-    this.renderer.render(this.scene, this.camera, this.color);
+    this.renderer.render(this.scene, this.camera, this.color, this.native);
   }
 
   /**
@@ -109,13 +164,25 @@ export class GpuGui3DView {
     const canvas = this.renderer.gpu.canvas;
     if (!canvas || canvas.width < 1 || canvas.height < 1) return;
     if (!this.prepare(source, canvas.width / canvas.height, delta)) return;
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera, undefined, this.native);
   }
 
   /** Models, camera and lights for this frame; false without a camera. */
   private prepare(source: Gui3DViewSource, aspect: number, delta: number): boolean {
-    this.models.sync(source.scene, null, NO_SKIP, delta);
+    const native = this.native;
+    native.length = 0;
+    this.nativeSkip.clear();
+    const scene = source.scene as unknown as Node;
+    if (scene?.children) collectViewModels(scene, native, this.nativeSkip);
+    // Models from other sources (Forge's) are still built here from theirs.
+    this.models.sync(source.scene, null, this.nativeSkip, delta);
+    // The game animates its models; their frame (matrices, skins, emitters) is drawn here.
+    for (const model of native) {
+      model.visible = shown(model, scene);
+      if (model.visible) model.prepareFrame(delta);
+    }
     if (!this.syncCamera(source, aspect)) return false;
+    this.particles.environment.cameraPosition!.setFromMatrixPosition(this.camera.matrixWorld);
     this.updateLights();
     this.updateShadows(source.shadows, delta);
     return true;
@@ -123,7 +190,8 @@ export class GpuGui3DView {
 
   dispose(): void {
     this.models.clear();
-    this.particles.disposeAll();
+    if (this.ownsParticles) this.particles.disposeAll();
+    else this.renderer.computeJobs.delete(this.particles);
     this.renderer.dispose();
     this.color?.dispose();
     this.color = null;
@@ -178,6 +246,11 @@ export class GpuGui3DView {
         stageLights(buffer, node.lights, staged);
       }
     });
+    for (const model of this.native) {
+      if (!model.visible) continue;
+      lit.push(model);
+      stageLights(buffer, model.lights, staged);
+    }
     for (const model of lit) {
       const indices = selectObjectLights(staged, _position.setFromMatrixPosition(model.matrixWorld), []);
       model.setLights(indices.length ? indices : null);

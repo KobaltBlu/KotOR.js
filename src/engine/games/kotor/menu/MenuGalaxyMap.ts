@@ -1,11 +1,12 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { Planet, Planetary } from "@engine/world/Planetary";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 
 /**
@@ -44,10 +45,10 @@ export class MenuGalaxyMap extends GameMenu {
   LBL_Live05: GUIButton;
   script: NWScriptInstance;
   _3dView: LBL_3DView;
-  _3dViewModel: OdysseyModel3D;
+  _3dViewModel: GpuOdysseyModel;
 
   _3dViewPlanet: LBL_3DView;
-  _3dViewPlanetModel: OdysseyModel3D;
+  _3dViewPlanetModel: GpuOdysseyModel;
 
   /** DisplayPlanet current_planet — last model shown (-1 = none). */
   currentPlanet: number = -1;
@@ -101,7 +102,7 @@ export class MenuGalaxyMap extends GameMenu {
     this._3dView.setControl(this._3D_PlanetDisplay);
 
     GameState.PerformanceMonitor.start('MenuGalaxyMap.loadGalaxyModel.FromMDL');
-    const model = await OdysseyModel3D.FromMDL(mdl, {
+    const model = await GameModels.create(mdl, {
       context: this._3dView
     });
     GameState.PerformanceMonitor.stop('MenuGalaxyMap.loadGalaxyModel.FromMDL');
@@ -196,10 +197,12 @@ export class MenuGalaxyMap extends GameMenu {
 
     if(Planetary.models.has(planet.model)){
       this._3dViewPlanet.removeModel(this._3dViewPlanetModel);
+      this._3dViewPlanetModel?.dispose();
+      this._3dViewPlanetModel = undefined;
       const mdl = Planetary.models.get(planet.model);
-      OdysseyModel3D.FromMDL(mdl, {
+      GameModels.create(mdl, {
         context: this._3dViewPlanet
-      }).then((model: OdysseyModel3D) => {
+      }).then((model: GpuOdysseyModel) => {
         this._3dViewPlanetModel = model;
         this._3dViewPlanet.camera.position.copy(model.camerahook.position);
         this._3dViewPlanet.camera.quaternion.copy(model.camerahook.quaternion);
@@ -282,7 +285,7 @@ export class MenuGalaxyMap extends GameMenu {
 
   updateGalaxyMapView(delta: number = 0){
     try {
-      // LBL_3DView.render ticks OdysseyModel3D (emitters + anim). Do not
+      // LBL_3DView.render ticks the galaxy model (emitters + anim). Do not
       // call model.update here or particles age/birth twice per frame.
       this._3dView?.render(delta);
       this._3D_PlanetDisplay?.markChromeNeedsUpdate();

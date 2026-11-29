@@ -1,4 +1,5 @@
 import { TwoDAManager } from "@core/managers/TwoDAManager";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { GameEngineType } from "@core/enums/engine";
 import {
@@ -18,7 +19,6 @@ import { OdysseyModel } from "@engine/odyssey";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { LTRObject } from "@core/resource/LTRObject";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
@@ -90,7 +90,7 @@ export class CharGenManager {
   static hoveredClass: number = 0;
   static selectedTemplate: GFFObject;
   static selectedCreature: PlayerCharacter;
-  static models: Map<number, OdysseyModel3D> = new Map();
+  static models: Map<number, GpuOdysseyModel> = new Map();
   static templates: Map<number, GFFObject> = new Map();
   static creatures: Map<number, PlayerCharacter> = new Map();
   static lbl_3d_views: Map<number, LBL_3DView> = new Map();

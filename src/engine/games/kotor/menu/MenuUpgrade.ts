@@ -1,4 +1,6 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu, LBL_3DView } from "@engine/gui";
@@ -7,8 +9,6 @@ import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Item } from "@engine/module/Item";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
-import type { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import {
   UpgradeCategory,
   UpgradeSessionSlot,
@@ -87,9 +87,9 @@ export class MenuUpgrade extends GameMenu {
 
   /** on 3D_MODEL / 3D_MODEL_LS. */
   _3dView: LBL_3DView;
-  _3dViewRoom: OdysseyModel3D;
-  _3dViewLight: OdysseyModel3D;
-  _3dViewItem: OdysseyModel3D | GpuOdysseyModel;
+  _3dViewRoom: GpuOdysseyModel;
+  _3dViewLight: GpuOdysseyModel;
+  _3dViewItem: GpuOdysseyModel;
 
   constructor(){
     super();
@@ -161,7 +161,7 @@ export class MenuUpgrade extends GameMenu {
 
     try{
       const roomMdl: OdysseyModel = await MDLLoader.loader.load('gui3D_room');
-      this._3dViewRoom = await OdysseyModel3D.FromMDL(roomMdl, { context: this._3dView });
+      this._3dViewRoom = await GameModels.create(roomMdl, { context: this._3dView });
       this._3dView.addModel(this._3dViewRoom);
     }catch(e){
       console.warn('MenuUpgrade: failed to load gui3D_room', e);
@@ -169,7 +169,7 @@ export class MenuUpgrade extends GameMenu {
 
     try{
       const lightMdl: OdysseyModel = await MDLLoader.loader.load('upgitem_light');
-      this._3dViewLight = await OdysseyModel3D.FromMDL(lightMdl, { context: this._3dView });
+      this._3dViewLight = await GameModels.create(lightMdl, { context: this._3dView });
       this._3dView.addModel(this._3dViewLight);
     }catch(e){
       console.warn('MenuUpgrade: failed to load upgitem_light', e);
@@ -288,7 +288,7 @@ export class MenuUpgrade extends GameMenu {
 
     try{
       this.workingItem.context = this._3dView as any;
-      let itemModel: OdysseyModel3D | GpuOdysseyModel | undefined;
+      let itemModel: GpuOdysseyModel | undefined;
 
       if(this.category === UpgradeCategory.ARMOR){
         const armor = MenuUpgrade.getArmorModelAndTextureResRef(
@@ -298,7 +298,7 @@ export class MenuUpgrade extends GameMenu {
         if(armor.model){
           try{
             const mdl: OdysseyModel = await MDLLoader.loader.load(armor.model);
-            itemModel = await OdysseyModel3D.FromMDL(mdl, {
+            itemModel = await GameModels.create(mdl, {
               context: this._3dView,
               lighting: true,
               textureVar: armor.texture || '****',

@@ -36,6 +36,8 @@ const headlessTextures = {
 export class GameModels {
   private static textures: GpuTextureCache | null = null;
   private static particles: GpuParticleSystem | null = null;
+  /** The particle system for models built for a context of their own (a GUI 3D view), else the area's. */
+  static particlesFor: ((context: unknown) => GpuParticleSystem | null) | null = null;
 
   /** The renderer's texture cache and particle system (the area view binds them at startup). */
   static bind(textures: GpuTextureCache | null, particles: GpuParticleSystem | null): void {
@@ -46,7 +48,7 @@ export class GameModels {
   static async create(mdl: OdysseyModel, options: GameModelOptions = {}): Promise<GpuOdysseyModel> {
     const { context, animatedByOwner, ...build } = options;
     const model = await GpuOdysseyModel.create(mdl, GameModels.textures ?? headlessTextures, {
-      particles: GameModels.particles ?? undefined,
+      particles: (context != null ? GameModels.particlesFor?.(context) : null) ?? GameModels.particles ?? undefined,
       ...build,
     });
     model.context = context;

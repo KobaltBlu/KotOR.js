@@ -71,7 +71,7 @@ export class GpuGuiTargets {
         if (!entry) {
           const kind = source.guiTargetKind;
           const view: GuiView = kind === 'void' ? new GpuGuiVoid(this.gpu.device)
-            : kind === '2d' ? new GpuGui2DView(this.gpu.device) : new GpuGui3DView(this.gpu, this.textures);
+            : kind === '2d' ? new GpuGui2DView(this.gpu.device) : new GpuGui3DView(this.gpu, this.textures, GpuGui3DView.particlesFor(source, this.gpu.device));
           if (view instanceof GpuGui2DView) {
             view.gui.textureFor = (texture) => this.texture(texture);
             view.gui.additiveFor = (texture) => this.textures.isAdditive(texture);

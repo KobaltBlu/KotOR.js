@@ -28,6 +28,8 @@ import { GpuOverbrighten } from "@engine/render/gpu/GpuOverbrighten";
 import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
 import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
+import { GpuGui3DView } from "@engine/render/gpu/GpuGui3DView";
+import { GUI_RENDER_TARGETS } from "@engine/gui/GuiDrawState";
 import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
 import type { GuiSceneNode, GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
@@ -210,6 +212,13 @@ export class GpuAreaView {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     // Game objects load the models this view draws on its cache and particle system.
     GameModels.bind(this.textures, this.particles);
+    // Models built for a GUI 3D view simulate in that view's particle system.
+    GameModels.particlesFor = (context) => {
+      const name = (context as { textureName?: unknown } | null)?.textureName;
+      return typeof name === 'string' && GUI_RENDER_TARGETS.get(name) === context
+        ? GpuGui3DView.particlesFor(context as object, gpu.device)
+        : null;
+    };
     this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.screenTexture(name));
     this.debugLines = new GpuDebugLines(this.scene);
     this.debugSolids = new GpuMarkers(this.scene, (geometry) => this.renderer.geometries.delete(geometry));

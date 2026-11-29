@@ -1,9 +1,9 @@
 import { GameMenu, LBL_3DView } from "@engine/gui";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUILabel } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { CharGenClasses } from "@engine/games/CharGenClasses";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
@@ -75,7 +75,7 @@ export class CharGenMain extends GameMenu {
   LBL_LEVEL: GUILabel;
   LBL_CLASS: GUILabel;
   _3dView: LBL_3DView;
-  _3dViewModel: OdysseyModel3D;
+  _3dViewModel: GpuOdysseyModel;
 
   /** True while hosting in-game level-up (GUI). */
   levelUpMode: boolean = false;
@@ -127,8 +127,9 @@ export class CharGenMain extends GameMenu {
       return;
     }
     await new Promise<void>((resolve) => {
-      OdysseyModel3D.FromMDL(lightMdl, {
-        onComplete: (model: OdysseyModel3D) => {
+      GameModels.create(lightMdl, {
+        context: this._3dView
+      }).then((model: GpuOdysseyModel) => {
           if(!model){
             resolve();
             return;
@@ -140,9 +141,7 @@ export class CharGenMain extends GameMenu {
           this._3dViewModel.playAnimation?.('align10', true);
           this._3dViewModel.update?.(1.0);
           resolve();
-        },
-        context: this._3dView
-      });
+      }).catch(() => resolve());
     });
   }
 
