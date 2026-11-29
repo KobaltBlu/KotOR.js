@@ -43,6 +43,11 @@ export interface RendererOptions {
   pixelRatio?: number;
   /** Call scene.updateMatrixWorld() at the start of render (default true). */
   autoUpdateMatrices?: boolean;
+  /**
+   * With autoUpdateMatrices, walk only visible subtrees (default false). For
+   * scenes whose hidden content nobody reads world matrices from.
+   */
+  visibleMatricesOnly?: boolean;
   /** Shadow map resolution per layer (default 2048). */
   shadowMapSize?: number;
 }
@@ -237,6 +242,7 @@ export class Renderer {
   autoResize: boolean;
   pixelRatio: number;
   autoUpdateMatrices: boolean;
+  visibleMatricesOnly: boolean;
 
   private readonly frameLayout = createFrameUniformsLayout();
   private readonly frameData: ArrayBuffer;
@@ -296,6 +302,7 @@ export class Renderer {
     this.autoResize = options.autoResize ?? true;
     this.pixelRatio = options.pixelRatio ?? (globalThis.devicePixelRatio ?? 1);
     this.autoUpdateMatrices = options.autoUpdateMatrices ?? true;
+    this.visibleMatricesOnly = options.visibleMatricesOnly ?? false;
     this.shaders = new ShaderLibrary(device, gpu.logger);
     this.pipelines = new PipelineCache(device, gpu.logger);
     this.layouts = new BindGroupLayoutCache(device);
@@ -396,7 +403,10 @@ export class Renderer {
     this.lastTime = now;
     this.elapsed += delta;
     this.camera = camera;
-    if (this.autoUpdateMatrices) scene.updateMatrixWorld();
+    if (this.autoUpdateMatrices) {
+      if (this.visibleMatricesOnly) scene.updateVisibleMatrixWorld();
+      else scene.updateMatrixWorld();
+    }
 
     this.collect(scene);
     this.prepareObjects(camera);

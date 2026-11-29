@@ -231,7 +231,8 @@ export class GpuAreaView {
   private collisionWalkmeshes = 0;
 
   private constructor(readonly canvas: HTMLCanvasElement, readonly gpu: GPUContext) {
-    this.renderer = new Renderer(gpu, { autoResize: true });
+    // Hidden models (VIS-culled creatures) skip their matrix walk until shown.
+    this.renderer = new Renderer(gpu, { autoResize: true, visibleMatricesOnly: true });
     registerOdysseyShaders(this.renderer.shaders);
     registerGrassShader(this.renderer.shaders);
     registerParticleShader(this.renderer.shaders);
@@ -976,8 +977,13 @@ export class GpuAreaView {
       model.visible = object.model?.visible !== false;
       model.animateFrame = this.shouldPose(object, model.visible);
       _quaternion.setFromEuler(object.rotation);
-      model.matrix.compose(object.position, _quaternion, _unit);
-      model.matrixWorldNeedsUpdate = true;
+      // Only a moved object re-places its model; flagging every frame would
+      // recompose each idle model's whole graph.
+      _matrix.compose(object.position, _quaternion, _unit);
+      if (!_matrix.equals(model.matrix)) {
+        model.matrix.copy(_matrix);
+        model.matrixWorldNeedsUpdate = true;
+      }
       // Start a clip when the game starts one (a new run), not whenever the
       // names differ: a finished one-shot (open2close) must hold its last pose.
       const manager = object.model?.animationManager;

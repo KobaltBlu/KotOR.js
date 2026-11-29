@@ -51,6 +51,18 @@ export class Node {
   matrixWorldNeedsUpdate = false;
   /** Optional pivot (three r186): rotation/scale happen about this local point. */
   pivot: Vector3 | null = null;
+  /**
+   * Bumped whenever matrixWorld is recomputed. Children compare it with the
+   * value they last composed against, so a parent refreshed out of band
+   * (updateWorldMatrix(true, false)) still carries them along.
+   */
+  worldVersion = 0;
+  private _parentWorldVersion = -1;
+  private _parentWorldOf: Node | null = null;
+  // The TRS the local matrix was last composed from (NaN until the first compose).
+  private _px = NaN; private _py = NaN; private _pz = NaN;
+  private _qx = NaN; private _qy = NaN; private _qz = NaN; private _qw = NaN;
+  private _sx = NaN; private _sy = NaN; private _sz = NaN;
 
   layers = new Layers();
   visible = true;
@@ -274,7 +286,8 @@ export class Node {
   // --- matrices (three r186 semantics) -------------------------------------
 
   updateMatrix(): void {
-    this.matrix.compose(this.position, this.quaternion, this.scale);
+    const p = this.position, q = this.quaternion, sc = this.scale;
+    this.matrix.compose(p, q, sc);
     const pivot = this.pivot;
     if (pivot !== null) {
       const px = pivot.x, py = pivot.y, pz = pivot.z;
@@ -283,33 +296,80 @@ export class Node {
       te[13] += py - te[1] * px - te[5] * py - te[9] * pz;
       te[14] += pz - te[2] * px - te[6] * py - te[10] * pz;
     }
+    this._px = p.x; this._py = p.y; this._pz = p.z;
+    this._qx = q._x; this._qy = q._y; this._qz = q._z; this._qw = q._w;
+    this._sx = sc.x; this._sy = sc.y; this._sz = sc.z;
     this.matrixWorldNeedsUpdate = true;
   }
 
+  /**
+   * matrixAutoUpdate's compose, skipped when position, quaternion and scale
+   * are unchanged since the last one: the local matrix is already theirs.
+   * Unchanged nodes then skip their world multiply too, so a mostly static
+   * graph costs a walk rather than a recompose per node per frame.
+   */
+  private autoUpdateMatrix(): void {
+    const p = this.position, q = this.quaternion, sc = this.scale;
+    if (this.pivot !== null
+      || p.x !== this._px || p.y !== this._py || p.z !== this._pz
+      || q._x !== this._qx || q._y !== this._qy || q._z !== this._qz || q._w !== this._qw
+      || sc.x !== this._sx || sc.y !== this._sy || sc.z !== this._sz) this.updateMatrix();
+  }
+
+  /** Whether matrixWorld is stale: flagged, forced, or its parent moved since it was composed. */
+  private worldStale(force: boolean | undefined): boolean {
+    if (this.matrixWorldNeedsUpdate || force) return true;
+    const parent = this.parent;
+    if (parent !== this._parentWorldOf) return true;
+    if (parent === null) return false;
+    // A parent whose world is written by hand gives no version to follow.
+    return parent.matrixWorldAutoUpdate !== true || parent.worldVersion !== this._parentWorldVersion;
+  }
+
+  private composeWorld(): void {
+    if (this.matrixWorldAutoUpdate === true) {
+      const parent = this.parent;
+      if (parent === null) this.matrixWorld.copy(this.matrix);
+      else this.matrixWorld.multiplyMatrices(parent.matrixWorld, this.matrix);
+      this.worldVersion++;
+    }
+    this._parentWorldOf = this.parent;
+    this._parentWorldVersion = this.parent ? this.parent.worldVersion : -1;
+    this.matrixWorldNeedsUpdate = false;
+  }
+
   updateMatrixWorld(force?: boolean): void {
-    if (this.matrixAutoUpdate) this.updateMatrix();
-    if (this.matrixWorldNeedsUpdate || force) {
-      if (this.matrixWorldAutoUpdate === true) {
-        if (this.parent === null) this.matrixWorld.copy(this.matrix);
-        else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
-      }
-      this.matrixWorldNeedsUpdate = false;
+    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this.worldStale(force)) {
+      this.composeWorld();
       force = true;
     }
     const children = this.children;
     for (let i = 0, l = children.length; i < l; i++) children[i].updateMatrixWorld(force);
   }
 
+  /**
+   * updateMatrixWorld over visible subtrees only. A hidden subtree keeps its
+   * pending flags and parent versions, so it catches up when shown; nothing
+   * may read its world matrices meanwhile without updating them itself.
+   */
+  updateVisibleMatrixWorld(force?: boolean): void {
+    if (this.visible === false) return;
+    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this.worldStale(force)) {
+      this.composeWorld();
+      force = true;
+    }
+    const children = this.children;
+    for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorld(force);
+  }
+
   updateWorldMatrix(updateParents?: boolean, updateChildren?: boolean, force = false): void {
     const parent = this.parent;
     if (updateParents === true && parent !== null) parent.updateWorldMatrix(true, false);
-    if (this.matrixAutoUpdate) this.updateMatrix();
-    if (this.matrixWorldNeedsUpdate || force) {
-      if (this.matrixWorldAutoUpdate === true) {
-        if (this.parent === null) this.matrixWorld.copy(this.matrix);
-        else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
-      }
-      this.matrixWorldNeedsUpdate = false;
+    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this.worldStale(force)) {
+      this.composeWorld();
       force = true;
     }
     if (updateChildren === true) {
