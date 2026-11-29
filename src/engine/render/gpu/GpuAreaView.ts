@@ -824,11 +824,13 @@ export class GpuAreaView {
   /**
    * Placeables are always lit and cast shadows; doors follow their meshes'
    * flags, are unlit when static and receive shadows; creatures cast them.
+   * Both honour the object's UseTweakColor.
    */
   private lightingOptions(object: GameObject): GpuOdysseyModelOptions {
     const area = this.area;
-    if (area?.placeables?.includes(object as never)) return { lighting: true, castShadow: true };
-    if (area?.doors?.includes(object as never)) return { castShadow: false, receiveShadow: true, static: !!(object as GameObject & { static?: boolean }).static };
+    const useTweakColor = !!object.useTweakColor;
+    if (area?.placeables?.includes(object as never)) return { lighting: true, castShadow: true, useTweakColor };
+    if (area?.doors?.includes(object as never)) return { castShadow: false, receiveShadow: true, static: !!(object as GameObject & { static?: boolean }).static, useTweakColor };
     return { castShadow: true };
   }
 

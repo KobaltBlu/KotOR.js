@@ -37,6 +37,11 @@ export interface OdysseyMaterialOptions {
    * mask. "DEFAULT" is the area's DefaultEnvMap.
    */
   envMapOverride?: string;
+  /**
+   * Door / placeable UseTweakColor: every mesh takes its MDL diffuse colour,
+   * textured or not, instead of white.
+   */
+  useTweakColor?: boolean;
 }
 
 export interface GpuModelBuildOptions extends OdysseyMaterialOptions {
@@ -229,7 +234,7 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   const variation = textureVar && textureVar.indexOf('****') === -1 ? textureVar.toLowerCase() : '';
   const map = variation || mdlMap;
   const lightmap = node.hasLightmap ? (node.textureMap2 || '').toLowerCase() : '';
-  if (!isTextureName(map)) material.color.setRGB(node.diffuse.r, node.diffuse.g, node.diffuse.b);
+  if (options.useTweakColor || !isTextureName(map)) material.color.setRGB(node.diffuse.r, node.diffuse.g, node.diffuse.b);
 
   const alpha = node.controllers?.get(OdysseyModelControllerType.Alpha)?.data?.[0]?.value;
   if (typeof alpha === 'number') {

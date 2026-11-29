@@ -221,6 +221,14 @@ describe("holograms and object envmaps", () => {
   }) as any;
   const noTextures = { load: async (): Promise<null> => null, animate: (): void => undefined } as unknown as GpuTextureCache;
 
+  it("tints textured meshes with the MDL diffuse only under UseTweakColor", () => {
+    const node = meshNode({ textureMap1: "plc_crate", diffuse: { r: 0.25, g: 0.5, b: 0.75 } });
+    const plain = createOdysseyMaterial(node, noTextures, []);
+    expect([plain.color.r, plain.color.g, plain.color.b]).toEqual([1, 1, 1]);
+    const tweaked = createOdysseyMaterial(node, noTextures, [], { useTweakColor: true });
+    expect([tweaked.color.r, tweaked.color.g, tweaked.color.b]).toEqual([0.25, 0.5, 0.75]);
+  });
+
   it("marks hologram materials transparent and keeps hide-in-hologram parts hidden", async () => {
     const pending: Promise<void>[] = [];
     const shown = createOdysseyMaterial(meshNode(), noTextures, pending, { hologram: true });
