@@ -210,7 +210,8 @@ export class GameLoop {
       }
     }
 
-    GameState.stats.end();
+    // The stats panel counts drawn frames; ticks that skip the draw are not frames.
+    if(draw) GameState.stats.end();
     GameStateEvents.processEventListener('afterRender', [delta]);
     }, (workMs) => GameLoop.scheduleNextUpdate(workMs));
   }
