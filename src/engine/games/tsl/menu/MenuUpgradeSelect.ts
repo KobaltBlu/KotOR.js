@@ -225,10 +225,11 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     }
 
     if(this.disableUpgrade){
-      // Creation-only workshop — opens create panel; MenuComponent (itemcreate).
+      // Creation-only workshop: the create screen opens on its own and its button closes the workbench.
       GameState.MenuManager.MenuComponent?.open({
         character: this.skillCharacter,
         createItemString: this.createItemString,
+        closesWorkbench: true,
       });
       return;
     }

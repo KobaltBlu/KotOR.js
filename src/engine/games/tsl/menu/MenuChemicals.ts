@@ -8,9 +8,9 @@ import type { Item } from "@engine/module/Item";
 import {
   CHEMICAL_CREATE_GROUPS,
   SKILL_TREAT_INJURY,
-  chemicalBreakdownConfirmLimit,
-  chemicalBreakdownValue,
-  chemicalCreateConfirmLimit,
+  craftBreakdownConfirmLimit,
+  craftBreakdownValue,
+  craftCreateConfirmLimit,
   chemicalCreateCost,
   chemicalRecipeVisible,
   readChemicalCreateRows,
@@ -412,7 +412,7 @@ export class MenuChemicals extends GameMenu {
   onInvEntered(item: Item) {
     if(!item) return;
     this.selectedInv = item;
-    this.LBL_COST_VALUE?.setText?.(String(chemicalBreakdownValue(this.getSellValue(item), this.skillFactor)));
+    this.LBL_COST_VALUE?.setText?.(String(craftBreakdownValue(this.getSellValue(item), this.skillFactor)));
     if(item.infinite){
       this.LBL_STOCK_VALUE?.setText?.(tlk(TLK_INFINITE));
     }else{
@@ -452,7 +452,7 @@ export class MenuChemicals extends GameMenu {
       confirm?.fromStringRef?.(TLK_NOT_ENOUGH_CHEMICALS);
       return;
     }
-    const limit = chemicalCreateConfirmLimit(this.getCharacterLevel());
+    const limit = craftCreateConfirmLimit(this.getCharacterLevel());
     if(cost > limit){
       const message = tlk(TLK_CREATE_CONFIRM).replace(/<CUSTOM0>/g, String(limit));
       confirm?.showConfirmString?.(message, () => this.createItem(choice));
@@ -478,7 +478,7 @@ export class MenuChemicals extends GameMenu {
 
   tryBreakdown(item: Item | undefined) {
     if(!item) return;
-    const limit = chemicalBreakdownConfirmLimit(this.getCharacterLevel());
+    const limit = craftBreakdownConfirmLimit(this.getCharacterLevel());
     if(this.getSellValue(item) * this.skillFactor > limit){
       const message = tlk(TLK_BREAKDOWN_CONFIRM).replace(/<CUSTOM0>/g, String(limit));
       GameState.MenuManager.InGameConfirm?.showConfirmString?.(message, () => this.breakdownItem(item));
@@ -489,7 +489,7 @@ export class MenuChemicals extends GameMenu {
 
   /** One unit is broken down; the list is rebuilt keeping the selected row. */
   breakdownItem(item: Item) {
-    const refund = chemicalBreakdownValue(this.getSellValue(item), this.skillFactor);
+    const refund = craftBreakdownValue(this.getSellValue(item), this.skillFactor);
     GameState.PartyManager.ChemicalCount = (GameState.PartyManager.ChemicalCount | 0) + refund;
     const index = Math.max(0, this.invItems.indexOf(item));
     InventoryManager.removeItem(item, 1);
