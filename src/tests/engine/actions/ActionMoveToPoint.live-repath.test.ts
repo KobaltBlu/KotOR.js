@@ -1239,4 +1239,82 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(mockPlotPath).toHaveBeenCalled();
     expect(mockWalkUpdate).toHaveBeenCalled();
   });
+
+  it("replots a body-blocked creature at the retry cadence, not every tick, and keeps the timeout counting", () => {
+    let ownerPath: unknown = undefined;
+    const owner = {
+      id: 1,
+      position: new Vector3(0, 0, 0),
+      rotation: { z: 0 },
+      area: {
+        id: 1,
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
+        isPointWalkable: () => true,
+      },
+      walkSpeedFactor: 0,
+      locomotionScale: 1,
+      movementSpeed: 1,
+      helperColor: 0,
+      setComputedPath: jest.fn((p: unknown) => { ownerPath = p; }),
+      getComputedPath: jest.fn(() => ownerPath),
+      clearLocomotionState: jest.fn(),
+      setFacing: jest.fn(),
+      setAnimationState: jest.fn(),
+      getWalkSpeed: () => 1.7,
+      getRunSpeed: () => 5.4,
+      walk: false,
+      force: 0,
+      speed: 0,
+      collisionTimer: 0,
+      blockingTimer: 40,
+      pathBlockFailCount: 2,
+      pathFindApproachPersonalSpace: 0,
+    } as unknown as Creature;
+    // Each walk step is body-blocked: the walk tick drops the path again.
+    mockWalkUpdate.mockImplementation(() => { ownerPath = undefined; return 3; });
+    mockPlotPath.mockImplementation(() => ({
+      code: WalkPathCode.Ready,
+      path: {
+        points: [{ vector: new Vector3(5, 0, 0) }],
+        fixWalkEdges: () => {},
+        setColor: () => {},
+        realtime: false,
+        timer: 20,
+        pop: () => {},
+      },
+    }));
+
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    action.setParameter(0, ActionParameterType.FLOAT, 5);
+    action.setParameter(1, ActionParameterType.FLOAT, 0);
+    action.setParameter(2, ActionParameterType.FLOAT, 0);
+    action.setParameter(3, ActionParameterType.DWORD, 1);
+    action.setParameter(4, ActionParameterType.DWORD, 0x7f000000);
+    action.setParameter(5, ActionParameterType.INT, 0);
+    action.setParameter(6, ActionParameterType.FLOAT, 0.1);
+    action.setParameter(8, ActionParameterType.FLOAT, 10);
+
+    const tick = 1 / 120;
+    const plots = () => mockPlotPath.mock.calls.length;
+    expect(action.update(tick)).toBe(ActionStatus.IN_PROGRESS);
+    const afterFirst = plots();
+    expect(afterFirst).toBeGreaterThan(0);
+
+    // Ticks inside the cadence wait (no replot) while the timeout runs down.
+    for(let i = 0; i < 2; i++) expect(action.update(tick)).toBe(ActionStatus.IN_PROGRESS);
+    expect(plots()).toBe(afterFirst);
+    expect(action.getParameter<number>(8)).toBeCloseTo(10 - 3 * tick, 6);
+
+    // Once the cadence elapses it replots again.
+    for(let i = 0; i < 2; i++) action.update(tick);
+    expect(plots()).toBeGreaterThan(afterFirst);
+
+    // Not body-blocked: every tick may replot.
+    (owner as { pathBlockFailCount: number }).pathBlockFailCount = 0;
+    mockPlotPath.mockClear();
+    action.update(tick);
+    action.update(tick);
+    expect(plots()).toBeGreaterThanOrEqual(2);
+  });
 });

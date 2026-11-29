@@ -46,6 +46,13 @@ const _safeDest = new Vector3();
 
 /** Min seconds between jam repath+detour attempts on one ActionMoveToPoint. */
 const JAM_REPATH_COOLDOWN_S = 0.5;
+/**
+ * While a body-block keeps dropping the path, replot at most this often. The
+ * walk tick clears the path on every blocked step, so without a cadence a
+ * jammed creature replots on every update tick, which the uncapped loop runs
+ * several times per frame. Roughly one retry per 30 Hz frame.
+ */
+export const BLOCKED_REPLOT_INTERVAL_S = 1 / 30;
 
 /**
  * Live-chase dest snap: safe location around target (r=20, require LOS).
@@ -117,6 +124,9 @@ export class ActionMoveToPoint extends Action {
    */
   jamRepathCooldown = 0;
 
+  /** Seconds before a body-blocked creature may replot again (see BLOCKED_REPLOT_INTERVAL_S). */
+  blockedReplotCooldown = 0;
+
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(actionId, groupId);
     this.type = ActionType.ActionMoveToPoint;
@@ -143,6 +153,11 @@ export class ActionMoveToPoint extends Action {
 
     if(this.jamRepathCooldown > 0){
       this.jamRepathCooldown = Math.max(0, this.jamRepathCooldown - delta);
+    }
+    if(this.blockedReplotCooldown > 0){
+      const left = this.blockedReplotCooldown - delta;
+      // Snap float residue so the cadence expires on the tick it should.
+      this.blockedReplotCooldown = left > 1e-6 ? left : 0;
     }
 
 
@@ -230,6 +245,15 @@ export class ActionMoveToPoint extends Action {
     }
 
     if(!this.computedPath?.points?.length){
+      // Body-blocked (the walk tick dropped the path): wait for the retry
+      // cadence. The walk tick already paused the creature; the move timeout
+      // keeps counting so a jam still ends in the jump fallback.
+      if((this.owner.pathBlockFailCount | 0) > 0 && this.blockedReplotCooldown > 0){
+        return this.tickMoveTimeout(this.owner, delta) ?? ActionStatus.IN_PROGRESS;
+      }
+      if((this.owner.pathBlockFailCount | 0) > 0){
+        this.blockedReplotCooldown = BLOCKED_REPLOT_INTERVAL_S;
+      }
       const area = this.owner.area;
       // Fresh plot only — Incomplete resume must not re-snap endpoints every
       // frame (jitters dest and forces traverseToPoint to restart).
@@ -318,29 +342,7 @@ export class ActionMoveToPoint extends Action {
         }
       }
 
-      // Timeout 0 = no jump fallback; >0 = force-move countdown.
-      const moveTimeout = this.getParameter<number>(8);
-      if(typeof moveTimeout === 'number' && moveTimeout > 0){
-        const timeout = moveTimeout - delta;
-        if(timeout <= 0){
-          this.stopMoving(this.owner);
-          // Timeout expired — jump to the destination.
-          const fallback_action = new GameState.ActionFactory.ActionJumpToPoint(undefined, this.groupId);
-          fallback_action.setParameter(0, ActionParameterType.FLOAT, this.real_target_position.x);
-          fallback_action.setParameter(1, ActionParameterType.FLOAT, this.real_target_position.y);
-          fallback_action.setParameter(2, ActionParameterType.FLOAT, this.real_target_position.z);
-          fallback_action.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? 0);
-          fallback_action.setParameter(4, ActionParameterType.INT, 0);
-          fallback_action.setParameter(5, ActionParameterType.FLOAT, 20.0);
-          fallback_action.setParameter(6, ActionParameterType.FLOAT, 0);
-          fallback_action.setParameter(7, ActionParameterType.FLOAT, 0);
-          this.owner.actionQueue.addFront(fallback_action);
-          return ActionStatus.FAILED;
-        }
-        this.setParameter(8, ActionParameterType.FLOAT, timeout);
-      }
-
-      return ActionStatus.IN_PROGRESS;
+      return this.tickMoveTimeout(this.owner, delta) ?? ActionStatus.IN_PROGRESS;
     }else{
       if(chaseLive){
         if(!isInUseRange(this.owner, this.target)){
@@ -425,6 +427,34 @@ export class ActionMoveToPoint extends Action {
    * Hold still while pathfinding resumes — clear walk cycle / speed without
    * failing the action or running full stopMoving recovery.
    */
+  /**
+   * Count the move timeout (param 8) down; 0 disables it. When it runs out the
+   * creature jumps to the destination and this action fails (FAILED returned),
+   * otherwise null.
+   */
+  private tickMoveTimeout(owner: Creature, delta: number): ActionStatus | null {
+    const moveTimeout = this.getParameter<number>(8);
+    if(typeof moveTimeout !== 'number' || moveTimeout <= 0) return null;
+    const timeout = moveTimeout - delta;
+    if(timeout > 0){
+      this.setParameter(8, ActionParameterType.FLOAT, timeout);
+      return null;
+    }
+    this.stopMoving(owner);
+    // Timeout expired — jump to the destination.
+    const fallback_action = new GameState.ActionFactory.ActionJumpToPoint(undefined, this.groupId);
+    fallback_action.setParameter(0, ActionParameterType.FLOAT, this.real_target_position.x);
+    fallback_action.setParameter(1, ActionParameterType.FLOAT, this.real_target_position.y);
+    fallback_action.setParameter(2, ActionParameterType.FLOAT, this.real_target_position.z);
+    fallback_action.setParameter(3, ActionParameterType.DWORD, owner.area?.id ?? 0);
+    fallback_action.setParameter(4, ActionParameterType.INT, 0);
+    fallback_action.setParameter(5, ActionParameterType.FLOAT, 20.0);
+    fallback_action.setParameter(6, ActionParameterType.FLOAT, 0);
+    fallback_action.setParameter(7, ActionParameterType.FLOAT, 0);
+    owner.actionQueue.addFront(fallback_action);
+    return ActionStatus.FAILED;
+  }
+
   private pauseWalkInPlace(owner: Creature): void {
     owner.force = 0;
     owner.speed = 0;
