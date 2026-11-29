@@ -109,7 +109,7 @@ export class TabLIPEditorState extends TabState {
 
   scrubDuration: number|undefined;
 
-  head: KotOR.OdysseyModel3D;
+  head: KotOR.GpuOdysseyModel;
   head_hook: KotOR.Gpu.Node = new KotOR.Gpu.Node();
 
   ui3DRenderer: UI3DRenderer;
@@ -179,7 +179,7 @@ export class TabLIPEditorState extends TabState {
 
     // Ensure persisted preview head is present when tab is shown,
     // even if openFile has not completed yet.
-    if(!(this.head instanceof KotOR.OdysseyModel3D)){
+    if(!(this.head instanceof KotOR.GpuOdysseyModel)){
       this.loadHead(this.current_head);
     }
 
@@ -304,7 +304,7 @@ export class TabLIPEditorState extends TabState {
   loadHead(model_name = DEFAULT_HEAD){
     return new Promise<void>( (resolve, reject) => {
       const resolved = this.resolvePreviewHead(model_name || DEFAULT_HEAD);
-      if(this.current_head === resolved && this.head instanceof KotOR.OdysseyModel3D){
+      if(this.current_head === resolved && this.head instanceof KotOR.GpuOdysseyModel){
         forgeLipSettings.set({ head: this.current_head });
         this.processEventListener<TabLIPEditorStateEventListenerTypes>('onHeadChange', []);
         resolve();
@@ -321,16 +321,16 @@ export class TabLIPEditorState extends TabState {
       .then((mdl: KotOR.OdysseyModel) => {
         this.current_head = resolved;
         forgeLipSettings.set({ head: this.current_head });
-        KotOR.OdysseyModel3D.FromMDL(mdl, {
-          context: this.ui3DRenderer,
+        // The tab advances the head itself (playback rate, scrubbing).
+        this.ui3DRenderer.createModel(mdl, {
           castShadow: true,
           receiveShadow: true,
-          disableMatrixUpdate: false,
-          editorMode: true
-        }).then((model: KotOR.OdysseyModel3D) => {
+          animatedByOwner: true,
+        }).then((model: KotOR.GpuOdysseyModel) => {
 
-          if(this.head instanceof KotOR.OdysseyModel3D){
+          if(this.head instanceof KotOR.GpuOdysseyModel){
             this.head.parent?.remove(this.head);
+            this.head.dispose();
           }
 
           this.head = model;
@@ -581,7 +581,7 @@ export class TabLIPEditorState extends TabState {
       }
     }
 
-    if(this.lip instanceof KotOR.LIPObject && this.head instanceof KotOR.OdysseyModel3D){
+    if(this.lip instanceof KotOR.LIPObject && this.head instanceof KotOR.GpuOdysseyModel){
       const last_time = this.lip.elapsed;
 
       this.updateLip(0);
@@ -612,7 +612,9 @@ export class TabLIPEditorState extends TabState {
   }
 
   updateLip(delta = 0){
-    if(this.lip instanceof KotOR.LIPObject && this.head instanceof KotOR.OdysseyModel3D){
+    if(this.lip instanceof KotOR.LIPObject && this.head instanceof KotOR.GpuOdysseyModel){
+      // The head poses the mouth on each update (and re-skins); this advances the LIP.
+      this.head.lip = this.lip;
       KotOR.LipSyncPlayer.update(this.lip, delta, this.head);
     }
   }

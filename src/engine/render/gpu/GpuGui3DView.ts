@@ -94,6 +94,8 @@ export class GpuGui3DView {
   /** The game's GPU models in the source scene this frame (drawn directly). */
   private readonly native: GpuOdysseyModel[] = [];
   private readonly nativeSkip = new Set<unknown>();
+  /** Advances each visible GPU model in the source scene before its frame (an editor's view animating its own models); none leaves that to the game. */
+  animateNative: ((model: GpuOdysseyModel, delta: number) => void) | null = null;
 
   /**
    * The particle system for models built for a GUI view (`source`), shared
@@ -123,6 +125,11 @@ export class GpuGui3DView {
     // GUI views are lit by their models' own lights only.
     env.ambientColor.setRGB(0, 0, 0);
     env.sun.enabled = false;
+  }
+
+  /** The particle system this view's models emit into. */
+  get particleSystem(): GpuParticleSystem {
+    return this.particles;
   }
 
   /** The last rendered frame (null before the first). */
@@ -177,9 +184,14 @@ export class GpuGui3DView {
     // Models from other sources (Forge's) are still built here from theirs.
     this.models.sync(source.scene, null, this.nativeSkip, delta);
     // The game animates its models; their frame (matrices, skins, emitters) is drawn here.
+    const aim = this.models.emitterTarget;
     for (const model of native) {
+      // An editor's emitter aim (the model viewer's reference node) reaches its own models too.
+      if (aim) model.emitterTarget = aim;
       model.visible = shown(model, scene);
-      if (model.visible) model.prepareFrame(delta);
+      if (!model.visible) continue;
+      this.animateNative?.(model, delta);
+      model.prepareFrame(delta);
     }
     if (!this.syncCamera(source, aspect)) return false;
     this.particles.environment.cameraPosition!.setFromMatrixPosition(this.camera.matrixWorld);

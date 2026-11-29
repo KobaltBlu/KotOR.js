@@ -1,6 +1,7 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 import * as KotOR from "@apps/forge/KotOR";
+import { emptyForgeModel, loadForgeModel } from "@apps/forge/helpers/forgeModels";
 import { Matrix4 } from "@math";
 
 const ITEM_HELPER_LOCAL = new Matrix4().makeTranslation(0, 0, 0.175);
@@ -39,7 +40,7 @@ export class ForgeItem extends ForgeGameObject {
   upgradeLevel: number = 0;
 
   // Model data
-  model: KotOR.OdysseyModel3D;
+  model: KotOR.GpuOdysseyModel;
   modelLoading: boolean = false;
   kBaseItem: any = {};
 
@@ -218,8 +219,8 @@ export class ForgeItem extends ForgeGameObject {
       try{ this.model.dispose(); }catch(e){}
     }
 
-    if(!this.baseItem){ 
-      this.model = new KotOR.OdysseyModel3D();
+    if(!this.baseItem){
+      this.model = emptyForgeModel();
       return this.model;
     }
 
@@ -233,30 +234,21 @@ export class ForgeItem extends ForgeGameObject {
       }
     }
 
+    let model: KotOR.GpuOdysseyModel | null = null;
     try{
       this.modelLoading = true;
       this.processEventListener('onModelChange', [this]);
-      const mdl = await KotOR.MDLLoader.loader.load(defaultModel);
-      const model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-        context: this.context,
-        lighting: true,
-        disableMatrixUpdate: false,
-        editorMode: true
-      });
-      this.model = model;
-      if(this.context && this.context.scene){
-        this.context.scene.add(this.model);
-      }
-      this.modelLoading = false;
-      this.processEventListener('onModelChange', [this]);
-      return this.model;
+      model = await loadForgeModel(this.context, defaultModel, { lighting: true });
     }catch(e){
       console.error(e);
-      this.model = new KotOR.OdysseyModel3D();
-      this.modelLoading = false;
-      this.processEventListener('onModelChange', [this]);
-      return this.model;
     }
+    this.model = model ?? emptyForgeModel();
+    if(model && this.context && this.context.scene){
+      this.context.scene.add(this.model);
+    }
+    this.modelLoading = false;
+    this.processEventListener('onModelChange', [this]);
+    return this.model;
   }
 
   async load(){

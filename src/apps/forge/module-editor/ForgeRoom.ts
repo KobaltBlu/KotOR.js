@@ -3,6 +3,7 @@ import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { shouldBuildFromMdl } from "@apps/forge/helpers/keyModelLoad";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import * as KotOR from "@apps/forge/KotOR";
+import { createForgeModel } from "@apps/forge/helpers/forgeModels";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 
 export class ForgeRoom extends ForgeGameObject {
@@ -11,7 +12,7 @@ export class ForgeRoom extends ForgeGameObject {
   envAudio: number = 0;
   roomName: string;
 
-  model: KotOR.OdysseyModel3D | undefined;
+  model: KotOR.GpuOdysseyModel | undefined;
   walkmesh: KotOR.OdysseyWalkMesh | undefined;
 
   linkedRoomData: KotOR.IVISRoom[] = [];
@@ -108,13 +109,13 @@ export class ForgeRoom extends ForgeGameObject {
     });
   }
 
-  async loadModel(resRef = ''): Promise<KotOR.OdysseyModel3D | undefined> {
+  async loadModel(resRef = ''): Promise<KotOR.GpuOdysseyModel | undefined> {
     //Check if the room name is NULL
     if(KotOR.Utility.is2daNULL(this.roomName)){
       return this.model;
     }
 
-    if(this.model instanceof KotOR.OdysseyModel3D){
+    if(this.model){
       this.model.removeFromParent();
       try{ this.model.dispose(); }catch(e){}
       this.model = undefined;
@@ -129,30 +130,17 @@ export class ForgeRoom extends ForgeGameObject {
       if(!shouldBuildFromMdl(roomFile, ForgeState.hasGameData)){
         return undefined;
       }
-      const room: KotOR.OdysseyModel3D = await KotOR.OdysseyModel3D.FromMDL(roomFile, {
-        context: this.context,
-        castShadow: false,
+      const room = await createForgeModel(this.context, roomFile, {
+        static: true,
         receiveShadow: true,
-        mergeStatic: true,
-        disableMatrixUpdate: false,
-        editorMode: true,
-        attachMdlAabbMesh: true,
+        aabbMeshes: true,
       });
 
       this.model = room;
       this.model.userData.gameObject = this;
       this.container.add(this.model);
       this.box.setFromObject(this.container);
-
-      if(this.model.odysseyAnimations.length){
-        for(let animI = 0; animI < this.model.odysseyAnimations.length; animI++){
-          if(this.model.odysseyAnimations[animI].name.indexOf('animloop') >= 0){
-            this.model.animLoops.push(
-              this.model.odysseyAnimations[animI]
-            );
-          }
-        }
-      }
+      this.model.animLoops = this.model.odysseyAnimations.filter((clip) => (clip.name ?? '').toLowerCase().includes('animloop'));
       // Hide MDL AABB/makmesh until the Layers → Walkmesh toggle enables them.
       this.applyEditorWalkmeshVisibility(false);
       return this.model;

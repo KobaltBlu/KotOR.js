@@ -59,4 +59,5 @@ export type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
 export { LineBuilder, type LineSet } from "@engine/render/gpu/GpuDebugLines";
 export * from "@engine/render/gpu/GpuModelBuilder";
 export * from "@engine/render/gpu/GpuOdysseyModel";
+export * from "@engine/render/gpu/GameModels";
 export * from "@engine/render/gpu/GpuTextureCache";

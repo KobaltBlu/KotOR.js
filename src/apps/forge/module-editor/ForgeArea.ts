@@ -932,7 +932,7 @@ export class ForgeArea extends ForgeGameObject{
       }
       const model = room.model;
       
-      if(model instanceof KotOR.OdysseyModel3D){
+      if(model){
         model.name = room.roomName;
       }
       this.context?.addObjectToGroup(room.container, GroupType.ROOMS);

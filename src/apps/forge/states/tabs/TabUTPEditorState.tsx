@@ -116,8 +116,7 @@ export class TabUTPEditorState extends TabState {
     if(!this.placeable) return;
     const model = this.placeable.model;
     if(model){
-      model.update(delta);
-      //rotate the object in the viewport
+      // The viewport animates the model; turn it on the spot.
       model.rotation.z += delta;
       this.updateCameraFocus();
     }

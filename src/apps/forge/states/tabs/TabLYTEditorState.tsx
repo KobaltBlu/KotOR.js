@@ -27,7 +27,7 @@ import {
 
 export interface LYTRoomEntry {
   lytRoom: ILayoutRoom;
-  model?: KotOR.OdysseyModel3D;
+  model?: KotOR.GpuOdysseyModel;
 }
 
 export class TabLYTEditorState extends TabState {
@@ -191,13 +191,7 @@ export class TabLYTEditorState extends TabState {
       try {
         const mdl = await KotOR.MDLLoader.loader.load(room.name);
         if (mdl) {
-          const model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-            context: this.ui3DRenderer,
-            manageLighting: true,
-            mergeStatic: false,
-            disableMatrixUpdate: false,
-            editorMode: true
-          });
+          const model = await this.ui3DRenderer.createModel(mdl, { static: true, receiveShadow: true });
           if (model) {
             model.position.copy(room.position);
             model.userData.roomIndex = i;

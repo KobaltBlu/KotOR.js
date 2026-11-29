@@ -227,7 +227,8 @@ export class UI3DRenderer extends EventListenerModel {
 
   queuedAnimationFrame: number;
 
-  odysseyModels: KotOR.OdysseyModel3D[] = [];
+  /** Every model in the scene, for the scene graph tree. */
+  odysseyModels: (KotOR.OdysseyModel3D | KotOR.GpuOdysseyModel)[] = [];
   selectionBox: SelectionBox = { visible: false, object: null, fallback: false, userData: {} };
   /** World bounds of the selection, refreshed with the box each frame. */
   private readonly selectionBounds = new Box3();
@@ -257,6 +258,9 @@ export class UI3DRenderer extends EventListenerModel {
   /** The WebGPU drawing of this viewport. */
   gpuView: KotOR.GpuForgeView | null = null;
   private gpuViewPending = false;
+  private gpuViewSettled!: (view: KotOR.GpuForgeView | null) => void;
+  /** Resolves with the WebGPU view once it is attached (null when WebGPU is unavailable). */
+  readonly gpuViewReady: Promise<KotOR.GpuForgeView | null> = new Promise((resolve) => { this.gpuViewSettled = resolve; });
   previewCamera: KotOR.Gpu.PerspectiveCamera | null = null;
   previewEnabled: boolean = false;
   previewSize: number = 400; // Size of preview in pixels
@@ -1171,7 +1175,7 @@ export class UI3DRenderer extends EventListenerModel {
       else this.unselectable.add(object);
 
       object.traverse( (node) => {
-        if(node instanceof KotOR.OdysseyModel3D){
+        if(node instanceof KotOR.OdysseyModel3D || node instanceof KotOR.GpuOdysseyModel){
           if(this.odysseyModels.indexOf(node) == -1){
             this.odysseyModels.push(node);
           }
@@ -1186,7 +1190,7 @@ export class UI3DRenderer extends EventListenerModel {
     object.removeFromParent();
 
     object.traverse( (node) => {
-      if(node instanceof KotOR.OdysseyModel3D){
+      if(node instanceof KotOR.OdysseyModel3D || node instanceof KotOR.GpuOdysseyModel){
         const index = this.odysseyModels.indexOf(node);
         if(index >= 0){
           this.odysseyModels.splice(index, 1);
@@ -1195,6 +1199,17 @@ export class UI3DRenderer extends EventListenerModel {
     });
 
     this.sceneGraphManager.rebuild();
+  }
+
+  /**
+   * A model this viewport draws, built on its WebGPU textures once the view
+   * is attached (without WebGPU, a model with untextured meshes). The caller
+   * places it in the scene; the viewport animates it unless `animatedByOwner`.
+   */
+  async createModel(mdl: KotOR.OdysseyModel, options: KotOR.GameModelOptions = {}): Promise<KotOR.GpuOdysseyModel> {
+    const view = await this.gpuViewReady;
+    if(view) return view.createModel(mdl, { context: this, ...options });
+    return KotOR.GameModels.create(mdl, { context: this, ...options });
   }
 
   /** Swap a replaced OdysseyModel3D instance in the Forge registry (e.g. after rebuildFromSourceModel). */
@@ -1383,10 +1398,12 @@ export class UI3DRenderer extends EventListenerModel {
       sun: { r: 0.35, g: 0.35, b: 0.35 },
     }).then((view) => {
       this.gpuViewPending = false;
-      if(!this.canvas){ view?.dispose(); return; }
+      if(!this.canvas){ view?.dispose(); this.gpuViewSettled(null); return; }
       this.gpuView = view;
+      this.gpuViewSettled(view);
     }).catch((error) => {
       this.gpuViewPending = false;
+      this.gpuViewSettled(null);
       console.warn('UI3DRenderer: WebGPU viewport unavailable', error);
     });
   }

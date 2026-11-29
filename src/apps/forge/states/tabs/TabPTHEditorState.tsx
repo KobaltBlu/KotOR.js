@@ -41,7 +41,7 @@ export class TabPTHEditorState extends TabState {
   /** One node per path point: the viewport draws a sphere there, the gizmo moves it. */
   pointMeshes: HelperNode[] = [];
   layout: KotOR.LYTObject;
-  layoutModels: KotOR.OdysseyModel3D[] = [];
+  layoutModels: KotOR.GpuOdysseyModel[] = [];
   walkmeshes: KotOR.OdysseyWalkMesh[] = [];
   modelViewerLayerVisibility: ModelViewerLayerVisibility = { ...forgeViewportSettings.get().layers };
   roomsLoaded: boolean = false;
@@ -620,13 +620,7 @@ export class TabPTHEditorState extends TabState {
       try {
         const mdl = await KotOR.MDLLoader.loader.load(room.name);
         if(mdl){
-          const model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-            context: this.ui3DRenderer,
-            manageLighting: true,
-            mergeStatic: true,
-            disableMatrixUpdate: false,
-            editorMode: true
-          });
+          const model = await this.ui3DRenderer.createModel(mdl, { static: true, receiveShadow: true });
           if(model){
             model.position.copy(room.position);
 

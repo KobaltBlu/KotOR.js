@@ -1072,7 +1072,7 @@ export class TabModelViewerState extends TabState {
   }
 
   static applyModelViewerLayers(
-    model: KotOR.OdysseyModel3D | undefined,
+    model: KotOR.OdysseyModel3D | KotOR.GpuOdysseyModel | undefined,
     layers: ModelViewerLayerVisibility,
     sceneExtras?: { layoutGroup?: KotOR.Gpu.Node; groundMesh?: KotOR.Gpu.Node; lightHelpers?: KotOR.Gpu.Node },
   ): void {
@@ -1087,8 +1087,9 @@ export class TabModelViewerState extends TabState {
     }
     if (!model) return;
 
-    for (let i = 0; i < model.childModels.length; i++) {
-      model.childModels[i].visible = layers.childModels;
+    const childModels = (model as { childModels?: KotOR.Gpu.Node[] }).childModels ?? [];
+    for (let i = 0; i < childModels.length; i++) {
+      childModels[i].visible = layers.childModels;
     }
 
     model.traverse((obj) => {
@@ -1096,8 +1097,9 @@ export class TabModelViewerState extends TabState {
         obj.visible = layers.lights;
         return;
       }
-      if (obj instanceof KotOR.OdysseyObject3D && obj.odysseyModelNode) {
-        const nt = obj.odysseyModelNode.nodeType;
+      const odysseyNode = (obj as { odysseyModelNode?: KotOR.OdysseyModelNode }).odysseyModelNode;
+      if (odysseyNode) {
+        const nt = odysseyNode.nodeType;
         if ((nt & OdysseyModelNodeType.Emitter) === OdysseyModelNodeType.Emitter) {
           obj.visible = layers.emitters;
           return;
@@ -1105,9 +1107,14 @@ export class TabModelViewerState extends TabState {
         if ((nt & OdysseyModelNodeType.AABB) === OdysseyModelNodeType.AABB) {
           obj.visible = layers.walkmeshes;
         }
-        // The node's own mesh (drawn by the WebGPU view, which follows this flag).
+        // The node's own mesh: a GPU model's directly, a legacy model's through
+        // the flag the WebGPU view follows.
         const meshVisible = TabModelViewerState.meshLayerVisible(nt, layers);
-        if (meshVisible !== undefined) obj.userData.meshVisible = meshVisible;
+        if (meshVisible !== undefined) {
+          const ownMesh = (obj as { mesh?: KotOR.Gpu.Node }).mesh;
+          if (obj instanceof KotOR.GpuOdysseyNode && ownMesh) ownMesh.visible = meshVisible;
+          else obj.userData.meshVisible = meshVisible;
+        }
       }
     });
   }

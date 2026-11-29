@@ -16,6 +16,9 @@ import { GpuHighlights, type ForgeHighlight } from "@engine/render/gpu/GpuHighli
 import { transformGizmoUnit } from "@engine/render/gpu/TransformGizmoShapes";
 import { GpuWalkmeshes, type WalkmeshView } from "@engine/render/gpu/GpuWalkmeshes";
 import { GpuDebugLines, type LineBuilder, type TransformGizmo } from "@engine/render/gpu/GpuDebugLines";
+import { GpuOdysseyModel, type GpuOdysseyModelOptions } from "@engine/render/gpu/GpuOdysseyModel";
+import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import type { Node } from "@gpu/scene/Node";
 
 const GIZMO_DISTANCE = 1;
 /** Gizmo centre's inset from the corner, and its axis length, in pixels. */
@@ -107,6 +110,8 @@ export class GpuForgeView {
     this.view = new GpuGui3DView(gpu, this.textures);
     this.view.models.shadowOptions = true;
     this.view.models.mirrorVisibility = true;
+    // Models nothing else advances (rooms, placed objects) animate with the viewport.
+    this.view.animateNative = (model, delta) => { if (!model.animatedByOwner) model.update(delta); };
     this.lines = new GpuDebugLines(this.view.scene);
     this.walkmeshes = new GpuWalkmeshes(this.view.scene);
     this.markers = new GpuMarkers(this.view.scene, (geometry) => this.view.renderer.geometries.delete(geometry));
@@ -170,14 +175,50 @@ export class GpuForgeView {
     if (marker !== undefined) return { source: null, node: null, marker };
     const wok = this.walkmeshes.wokOf(mesh);
     if (wok) return { source: null, node: null, wok };
-    const source = this.view.models.sourceOf(mesh);
+    let source = this.view.models.sourceOf(mesh);
+    if (!source) {
+      // The viewport's own GPU models sit in the editor scene: the hit is the model the mesh hangs on.
+      for (let n: Node | null = mesh as unknown as Node; n; n = n.parent) {
+        if (n instanceof GpuOdysseyModel) { source = n as unknown as MiniGameSceneNode; break; }
+      }
+    }
     if (!source) return null;
     return { source, node: (mesh.userData.odysseyModelNode as OdysseyModelNode | undefined) ?? null };
   }
 
-  /** The material the viewport draws `modelNode` with, on the model mirrored from `root`. */
+  /**
+   * A model drawn by this viewport, built on its textures and emitting into
+   * its particles. Its owner places it in the editor scene; the viewport
+   * animates it unless `animatedByOwner` says the owner does.
+   */
+  async createModel(mdl: OdysseyModel, options: GpuOdysseyModelOptions & { context?: unknown; animatedByOwner?: boolean } = {}): Promise<GpuOdysseyModel> {
+    const { context, animatedByOwner, ...build } = options;
+    const model = await GpuOdysseyModel.create(mdl, this.textures, { particles: this.view.particleSystem, ...build });
+    model.context = context;
+    model.animatedByOwner = !!animatedByOwner;
+    model.options = { ...options };
+    return model;
+  }
+
+  /**
+   * The models drawn for `root` and everything under it: those mirrored from
+   * its legacy models, and its own GPU models (outermost only; a head or
+   * attachment draws with the model it hangs on).
+   */
+  *modelsUnder(root: unknown): Generator<GpuOdysseyModel> {
+    yield* this.view.models.modelsUnder(root);
+    const found: GpuOdysseyModel[] = [];
+    const visit = (node: Node): void => {
+      if (node instanceof GpuOdysseyModel) { found.push(node); return; }
+      for (const child of node.children) visit(child);
+    };
+    if (root && typeof (root as Node).traverse === 'function') visit(root as Node);
+    yield* found;
+  }
+
+  /** The material the viewport draws `modelNode` with, on a model drawn for `root`. */
   materialOf(root: unknown, modelNode: object): Material | null {
-    for (const model of this.view.models.modelsUnder(root)) {
+    for (const model of this.modelsUnder(root)) {
       for (const mesh of model.meshes) {
         if (mesh.userData.odysseyModelNode === modelNode) return mesh.material;
       }
@@ -235,7 +276,7 @@ export class GpuForgeView {
     source.drawLines?.(lines);
     this.drawShadowDebug(source, lines);
     this.lines.end();
-    this.highlights.sync(source.highlights ?? [], (root) => this.view.models.modelsUnder(root));
+    this.highlights.sync(source.highlights ?? [], (root) => this.modelsUnder(root));
     this.drawGizmo(source);
     const aim = source.emitterTarget;
     if (aim?.matrixWorld) this.emitterTarget.matrixWorld.fromArray(aim.matrixWorld.elements);

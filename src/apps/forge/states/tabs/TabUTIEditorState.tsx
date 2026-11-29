@@ -83,6 +83,8 @@ export class TabUTIEditorState extends TabState {
 
   async attachPreview(): Promise<void> {
     await attachUtxModelPreview(this.ui3DRenderer, this.item);
+    // The model builds once the viewport is up, after the tab first showed: frame it now.
+    this.updateCameraFocus();
   }
 
   box3: Box3 = new Box3();
@@ -108,8 +110,7 @@ export class TabUTIEditorState extends TabState {
 
   animate(delta: number){
     if(this.item.model){
-      this.item.model.update(delta);
-      //rotate the object in the viewport
+      // The viewport animates the model; turn it on the spot.
       this.item.model.rotation.z += delta;
     }
   }
