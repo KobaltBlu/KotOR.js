@@ -144,8 +144,14 @@ export class GameLoop {
       return;
     }
 
-
-    GameState.MenuManager.Update(delta);
+    // Decide up front whether this tick draws: menus, the HUD and cursor
+    // hover only feed the drawn frame, so they run at draw rate on the time
+    // that passed since they last ran (once per tick when V-Sync paces it).
+    GameLoop.pendingRenderDelta += delta;
+    const draw = GameState.updateLoop.shouldPresentFrame(GameLoop.isVSyncEnabled(), performance.now());
+    if(draw){
+      GameState.MenuManager.Update(GameLoop.pendingRenderDelta);
+    }
 
     if(!GameState.loadingTextures && TextureLoader.queue.length){
       GameState.loadingTextures = true;
@@ -189,8 +195,7 @@ export class GameLoop {
 
     AudioEngine.GetAudioEngine().update(delta, GameState.currentCamera.position, GameState.currentCamera.rotation, GameState.forwardVector);
 
-    GameLoop.pendingRenderDelta += delta;
-    if(GameState.updateLoop.shouldPresentFrame(GameLoop.isVSyncEnabled(), performance.now())){
+    if(draw){
       GameLoop.present();
       GameLoop.pendingRenderDelta = 0;
     }
