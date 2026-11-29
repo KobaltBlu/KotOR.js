@@ -23,6 +23,10 @@ import type { ActionMoveToPoint } from "@engine/actions/ActionMoveToPoint";
 
 /** Seconds a move-into-radius check waits before retrying a move that found no path. */
 export const UNREACHABLE_RETRY_S = 1.0;
+/** How long a radius-check chain may get nowhere before jumping to its target. */
+export const RADIUS_STUCK_TIMEOUT_S = 30.0;
+/** A move that left its owner within this of where it started made no progress. */
+const STALLED_MOVE_M = 0.05;
 
 /**
  * ActionCheckPath — path-validation ActionTypes.
@@ -378,6 +382,10 @@ export class ActionCheckMoveToPoint extends ActionCheckPath {
 export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
   /** The move this check queued ahead of itself, if any. */
   precedingMove?: ActionMoveToPoint;
+  /** Where the owner stood when the preceding move was queued. */
+  moveOrigin?: Vector3;
+  /** Time the chain may spend getting nowhere before it jumps to the target. */
+  stuckTimeLeft = RADIUS_STUCK_TIMEOUT_S;
   private retryWait = -1;
 
   constructor( actionId: number = -1, groupId: number = -1 ){
@@ -416,12 +424,24 @@ export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
       return ActionStatus.COMPLETE;
     }
 
-    // The last move found no path: retry at a walking pace rather than
-    // replotting the same unreachable target on every tick.
-    if(this.precedingMove?.unreachable){
-      if(this.retryWait < 0) this.retryWait = UNREACHABLE_RETRY_S;
-      this.retryWait -= delta;
-      if(this.retryWait > 0) return ActionStatus.IN_PROGRESS;
+    if(this.precedingMove){
+      // The last move found no path, or got nowhere (it ended at the closest
+      // walkable point it could reach): retry at a walking pace rather than
+      // replotting the same target on every tick. Time spent stuck counts
+      // across the chain (each requeued move restarts its own timeout), and
+      // once it runs out the owner jumps, as a move's own timeout does.
+      const stalled = !!this.moveOrigin &&
+        Math.hypot(this.owner.position.x - this.moveOrigin.x, this.owner.position.y - this.moveOrigin.y) < STALLED_MOVE_M;
+      if(this.precedingMove.unreachable || stalled){
+        this.stuckTimeLeft -= delta;
+        if(this.stuckTimeLeft <= 0){
+          this.queueJumpTo(target);
+          return ActionStatus.COMPLETE;
+        }
+        if(this.retryWait < 0) this.retryWait = UNREACHABLE_RETRY_S;
+        this.retryWait -= delta;
+        if(this.retryWait > 0) return ActionStatus.IN_PROGRESS;
+      }
     }
 
     // Still out of range: requeue check then move (front-queue → move runs first).
@@ -446,8 +466,24 @@ export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
     action.setParameter(7, ActionParameterType.INT, 0);
     action.setParameter(8, ActionParameterType.FLOAT, 30.0);
     recheck.precedingMove = action;
+    recheck.moveOrigin = this.owner.position.clone();
+    recheck.stuckTimeLeft = this.stuckTimeLeft;
     this.owner.actionQueue.addFront(action);
     return ActionStatus.COMPLETE;
+  }
+
+  /** Timed out: jump to the target, as a move's own timeout does. */
+  private queueJumpTo(target: GameObject): void {
+    const jump = new GameState.ActionFactory.ActionJumpToPoint(undefined, this.groupId);
+    jump.setParameter(0, ActionParameterType.FLOAT, target.position.x);
+    jump.setParameter(1, ActionParameterType.FLOAT, target.position.y);
+    jump.setParameter(2, ActionParameterType.FLOAT, target.position.z);
+    jump.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? 0);
+    jump.setParameter(4, ActionParameterType.INT, 0);
+    jump.setParameter(5, ActionParameterType.FLOAT, 20.0);
+    jump.setParameter(6, ActionParameterType.FLOAT, 0);
+    jump.setParameter(7, ActionParameterType.FLOAT, 0);
+    this.owner.actionQueue.addFront(jump);
   }
 }
 

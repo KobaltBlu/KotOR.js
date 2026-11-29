@@ -31,6 +31,13 @@ jest.mock("@engine/runtime/GameState", () => ({
             isDead: () => false,
           };
         }
+        if(id === 3){
+          return {
+            id: 3,
+            __waypoint: true,
+            position: { x: 1.174, y: 0, z: 0 },
+          };
+        }
         return undefined;
       },
     },
@@ -70,7 +77,11 @@ jest.mock("@engine/pathfinding/inter-area-path", () => ({
 
 jest.mock("@core/utility/BitWise", () => ({
   BitWise: {
-    InstanceOfObject: (value: unknown) => typeof value === "object" && value !== null,
+    // Objects are every type here except waypoints (a waypoint target is a
+    // place, not a use-range target), unless they say so.
+    InstanceOfObject: (value: unknown, mask: number) =>
+      typeof value === "object" && value !== null &&
+      (mask !== (1 << 18) /* GameObjectType.Waypoint */ || !!(value as { __waypoint?: boolean }).__waypoint),
     InstanceOf: () => true,
   },
 }));
@@ -472,6 +483,53 @@ describe("ActionMoveToPoint live-chase repath", () => {
 
     expect(action.update(1 / 60)).toBe(ActionStatus.COMPLETE);
     expect(owner.clearLocomotionState).toHaveBeenCalled();
+  });
+
+  it("does not end a move to a waypoint at use range (its own range decides)", () => {
+    // A walker asked for 0.45 m of a waypoint must not stop at use range and
+    // have its script ask again forever.
+    const owner = {
+      id: 1,
+      position: new Vector3(0, 0, 0),
+      rotation: { z: 0 },
+      area: {
+        id: 1,
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
+        isPointWalkable: () => true,
+      },
+      walkSpeedFactor: 1,
+      locomotionScale: 1,
+      movementSpeed: 1,
+      helperColor: 0,
+      setComputedPath: jest.fn(),
+      getComputedPath: jest.fn(),
+      clearLocomotionState: jest.fn(),
+      setFacing: jest.fn(),
+      setAnimationState: jest.fn(),
+      getWalkSpeed: () => 1.7,
+      getRunSpeed: () => 5.4,
+      openSpot: undefined,
+      force: 0,
+      speed: 0,
+      animState: 0,
+      collisionTimer: 0,
+      blockingTimer: 0,
+    } as unknown as Creature;
+
+    mockIsInUseRange.mockReturnValue(true);
+
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    action.setParameter(0, ActionParameterType.FLOAT, 1.174);
+    action.setParameter(1, ActionParameterType.FLOAT, 0);
+    action.setParameter(2, ActionParameterType.FLOAT, 0);
+    action.setParameter(3, ActionParameterType.DWORD, 1);
+    action.setParameter(4, ActionParameterType.DWORD, 3);
+    action.setParameter(5, ActionParameterType.INT, 1);
+    action.setParameter(6, ActionParameterType.FLOAT, 0.45);
+
+    expect(action.update(1 / 60)).not.toBe(ActionStatus.COMPLETE);
+    expect(owner.clearLocomotionState).not.toHaveBeenCalled();
   });
 
   it("on walkmesh BLOCKED with stale hop, replots from current position", () => {
@@ -1372,5 +1430,71 @@ describe("ActionMoveToPoint live-chase repath", () => {
     // Out of time: the move ends (FAILED) and one jump goes ahead of it.
     expect(action.update(0.015)).toBe(ActionStatus.FAILED);
     expect(queued.length).toBe(1);
+  });
+
+  const snappedShort = (timeout: number) => {
+    const queued: { parameters: unknown[] }[] = [];
+    (GameState.ActionFactory as unknown as Record<string, unknown>).ActionJumpToPoint = class {
+      parameters: unknown[] = [];
+      setParameter(i: number, _t: number, v: unknown){ this.parameters[i] = v; }
+    };
+    let ownerPath: unknown = undefined;
+    // The destination is off the walkmesh; the closest walkable point is where
+    // the owner already stands, 2 m short.
+    const owner = {
+      id: 1,
+      position: new Vector3(1, 0, 0),
+      rotation: { z: 0 },
+      area: { id: 1, getNearestWalkablePoint: () => new Vector3(1, 0, 0), isPointWalkable: () => false },
+      walkSpeedFactor: 0,
+      locomotionScale: 1,
+      movementSpeed: 1,
+      helperColor: 0,
+      setComputedPath: jest.fn((p: unknown) => { ownerPath = p; }),
+      getComputedPath: jest.fn(() => ownerPath),
+      clearLocomotionState: jest.fn(),
+      setFacing: jest.fn(),
+      setAnimationState: jest.fn(),
+      getWalkSpeed: () => 1.7,
+      getRunSpeed: () => 5.4,
+      walk: false, force: 0, speed: 0, collisionTimer: 0, blockingTimer: 0,
+      pathBlockFailCount: 0,
+      pathFindApproachPersonalSpace: 0,
+      actionQueue: { addFront: (a: { parameters: unknown[] }) => { queued.unshift(a); } },
+    } as unknown as Creature;
+    mockPlotPath.mockImplementation(() => ({
+      code: WalkPathCode.Ready,
+      path: {
+        points: [{ vector: new Vector3(1, 0, 0) }],
+        fixWalkEdges: () => {}, setColor: () => {}, realtime: false, timer: 20, pop: () => {},
+      },
+    }));
+
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    action.setParameter(0, ActionParameterType.FLOAT, 3);
+    action.setParameter(1, ActionParameterType.FLOAT, 0);
+    action.setParameter(2, ActionParameterType.FLOAT, 0);
+    action.setParameter(3, ActionParameterType.DWORD, 1);
+    action.setParameter(4, ActionParameterType.DWORD, 0x7f000000);
+    action.setParameter(5, ActionParameterType.INT, 0);
+    action.setParameter(6, ActionParameterType.FLOAT, 0.45);
+    action.setParameter(8, ActionParameterType.FLOAT, timeout);
+    return { action, queued };
+  };
+
+  it("a timed move that ends short of an off-walkmesh target waits out its timeout, then jumps", () => {
+    const { action, queued } = snappedShort(0.02);
+    expect(action.update(0.01)).toBe(ActionStatus.IN_PROGRESS);
+    expect(queued.length).toBe(0);
+    expect(action.update(0.015)).toBe(ActionStatus.FAILED);
+    expect(queued.length).toBe(1);
+    expect(queued[0].parameters.slice(0, 3)).toEqual([3, 0, 0]);
+  });
+
+  it("an untimed move that ends short of an off-walkmesh target completes there", () => {
+    const { action, queued } = snappedShort(0);
+    expect(action.update(0.01)).toBe(ActionStatus.COMPLETE);
+    expect(queued.length).toBe(0);
   });
 });

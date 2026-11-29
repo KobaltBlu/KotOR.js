@@ -41,6 +41,7 @@ import type { Creature } from "@engine/module/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { isWaypoint } from "@engine/module/guards/isWaypoint";
 
 const _safeDest = new Vector3();
 
@@ -53,6 +54,11 @@ const JAM_REPATH_COOLDOWN_S = 0.5;
  * several times per frame. Roughly one retry per 30 Hz frame.
  */
 export const BLOCKED_REPLOT_INTERVAL_S = 1 / 30;
+/**
+ * How far past its range a timed move may end from its real target (the
+ * walkable snap and capsule nudge move the destination a little).
+ */
+const SNAPPED_SHORT_SLACK_M = 1.0;
 
 /**
  * Live-chase dest snap: safe location around target (r=20, require LOS).
@@ -123,6 +129,8 @@ export class ActionMoveToPoint extends Action {
    * Throttles escapeWalkmeshJam so blocked creatures do not replot every tick.
    */
   jamRepathCooldown = 0;
+  /** The target ends the move once in its use range (not a waypoint). */
+  private useRangeTarget = false;
   /** Gave up because no path (nor detour) reaches the destination. */
   unreachable = false;
 
@@ -211,10 +219,15 @@ export class ActionMoveToPoint extends Action {
     // Walk-update use-range early-out stops locomotion once in range —
     // Move must complete then too, or OpenDoor/UseObject sit
     // behind a never-finishing Move (arrive + re-click to interact).
+    // A waypoint is a place, not something used: the move's own range decides
+    // arrival (a walker asked for 0.45 m must not stop at use range ~0.5 m and
+    // have its script ask again forever).
     const useRangeTarget = !!(
       this.target &&
-      isGameObject(this.target)
+      isGameObject(this.target) &&
+      !isWaypoint(this.target)
     );
+    this.useRangeTarget = useRangeTarget;
 
     if(useRangeTarget){
       if(chaseLive){
@@ -363,10 +376,26 @@ export class ActionMoveToPoint extends Action {
           }
         }
       }
+      // Reached the walkable point the target snapped to but still short of
+      // the target itself: a timed move (ForceMove) stands and lets its
+      // timeout end in the jump, rather than ending for its script to reissue.
+      if(
+        !chaseLive &&
+        this.hasMoveTimeout() &&
+        Utility.Distance2D(this.owner.position, this.real_target_position) > range + SNAPPED_SHORT_SLACK_M
+      ){
+        this.pauseWalkInPlace(this.owner);
+        return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.FAILED : ActionStatus.IN_PROGRESS;
+      }
       this.stopMoving(this.owner);
       this.setComputedPath(undefined);
       return ActionStatus.COMPLETE;
     }
+  }
+
+  private hasMoveTimeout(): boolean {
+    const moveTimeout = this.getParameter<number>(8);
+    return typeof moveTimeout === 'number' && moveTimeout > 0;
   }
 
   /**
@@ -422,18 +451,13 @@ export class ActionMoveToPoint extends Action {
     return tickCreatureWalk(owner, goal, run, delta, {
       remainingDistance: remaining,
       allowWalkBack,
-      useRangeTargetId: this.pathFindInfo?.targetObjectId,
+      useRangeTargetId: this.useRangeTarget ? this.pathFindInfo?.targetObjectId : undefined,
     });
   }
 
   /**
    * Hold still while pathfinding resumes — clear walk cycle / speed without
    * failing the action or running full stopMoving recovery.
-   */
-  /**
-   * Count the move timeout (param 8) down; 0 disables it. When it runs out the
-   * creature jumps to the destination and this action fails (FAILED returned),
-   * otherwise null.
    */
   /**
    * Count the move's timeout down; true when it ran out, the walk stopped and

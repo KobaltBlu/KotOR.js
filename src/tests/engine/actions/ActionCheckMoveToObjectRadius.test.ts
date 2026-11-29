@@ -33,6 +33,13 @@ jest.mock('@engine/runtime/GameState', () => ({
           this.parameters[i] = { type, value };
         }
       },
+      ActionJumpToPoint: class {
+        type = 0x4b;
+        parameters: { type: number; value: unknown }[] = [];
+        setParameter(i: number, type: number, value: unknown){
+          this.parameters[i] = { type, value };
+        }
+      },
       ActionMoveToPoint: class {
         type = 0x01;
         parameters: { type: number; value: unknown }[] = [];
@@ -198,5 +205,63 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     expect(queued.length).toBe(2);
     // The requeued check watches the move it queued.
     expect((queued[1] as { precedingMove?: unknown }).precedingMove).toBe(queued[0]);
+  });
+
+  const stuckOwner = () => ({
+    __creature: true,
+    id: 1,
+    position: new Vector3(0, 0, 0),
+    area: { id: 1 },
+    isDead: () => false,
+    isDebilitated: () => false,
+    actionQueue: { addFront: (a: unknown) => { queued.unshift(a); } },
+  });
+
+  it('waits after a move that left the owner where it started', () => {
+    const target = { __creature: true, id: 2, position: new Vector3(5, 0, 0), area: { id: 1 }, isDead: () => false };
+    const action = new ActionCheckMoveToObjectRadius();
+    (action as any).owner = stuckOwner();
+    action.setParameter(0, ActionParameterType.DWORD, target as any);
+    action.setParameter(2, ActionParameterType.FLOAT, 0.5);
+    action.precedingMove = {} as any;
+    action.moveOrigin = new Vector3(0.01, 0, 0);
+
+    expect(action.update(0.5)).toBe(ActionStatus.IN_PROGRESS);
+    expect(queued.length).toBe(0);
+    expect(action.update(0.6)).toBe(ActionStatus.COMPLETE);
+    expect(queued.length).toBe(2);
+    // The stuck time carries into the requeued check.
+    expect((queued[1] as ActionCheckMoveToObjectRadius).stuckTimeLeft).toBeCloseTo(30 - 1.1, 5);
+  });
+
+  it('does not wait after a move that made progress', () => {
+    const target = { __creature: true, id: 2, position: new Vector3(5, 0, 0), area: { id: 1 }, isDead: () => false };
+    const action = new ActionCheckMoveToObjectRadius();
+    (action as any).owner = stuckOwner();
+    action.setParameter(0, ActionParameterType.DWORD, target as any);
+    action.setParameter(2, ActionParameterType.FLOAT, 0.5);
+    action.precedingMove = {} as any;
+    action.moveOrigin = new Vector3(-2, 0, 0);
+
+    expect(action.update(0.01)).toBe(ActionStatus.COMPLETE);
+    expect(queued.length).toBe(2);
+    expect((queued[1] as ActionCheckMoveToObjectRadius).stuckTimeLeft).toBe(30);
+  });
+
+  it('jumps to a target it has been stuck short of for the whole timeout', () => {
+    const target = { __creature: true, id: 2, position: new Vector3(5, 1, 0.4), area: { id: 1 }, isDead: () => false };
+    const action = new ActionCheckMoveToObjectRadius();
+    (action as any).owner = stuckOwner();
+    action.setParameter(0, ActionParameterType.DWORD, target as any);
+    action.setParameter(2, ActionParameterType.FLOAT, 0.5);
+    action.precedingMove = {} as any;
+    action.moveOrigin = new Vector3(0, 0, 0);
+    action.stuckTimeLeft = 0.2;
+
+    expect(action.update(0.3)).toBe(ActionStatus.COMPLETE);
+    expect(queued.length).toBe(1);
+    const jump = queued[0] as { type: number; parameters: { value: unknown }[] };
+    expect(jump.type).toBe(0x4b);
+    expect(jump.parameters.slice(0, 3).map((p) => p.value)).toEqual([5, 1, 0.4]);
   });
 });
