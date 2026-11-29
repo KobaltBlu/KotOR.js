@@ -1,3 +1,4 @@
+import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import {
   createTextureFromSource, type Material, MipmapGenerator, TextureLayerPool,
   type TextureSource, type TextureSourceFormat, type UploadedTexture,
@@ -320,18 +321,23 @@ interface FoundTexture {
 }
 
 /** TGA (with optional .txi) first, then TPC, matching TextureLoader. */
+/** Whether a texture name is a file in the game folder (a save's Screen.tga) rather than a resref. */
+export function isLocalTexturePath(name: string): boolean {
+  return /[\\/]/.test(name) && /\.tga(#\d+)?$/i.test(name);
+}
+
 async function findTextureSource(name: string): Promise<FoundTexture | null> {
+  if (isLocalTexturePath(name)) {
+    // A trailing #n only makes the name unique (a rewritten save screenshot).
+    const local = await GameFileSystem.readFile(name.replace(/#\d+$/, '')).catch((): Uint8Array | undefined => undefined);
+    return local?.length ? tgaTextureSource(name, local, new TXI('')) : null;
+  }
   const tga = await ResourceLoader.loadResource(ResourceTypes.tga, name).catch((): Uint8Array | undefined => undefined);
   if (tga?.length) {
-    const decoded = decodeTGA(tga);
     let txi = new TXI('');
     const txiBuffer = await ResourceLoader.loadResource(ResourceTypes.txi, name).catch((): Uint8Array | undefined => undefined);
     if (txiBuffer?.length) txi = new TXI(txiBuffer);
-    const layers = decoded.faces
-      ? decoded.faces.map((data) => [{ data, width: decoded.width, height: decoded.width }])
-      : [[{ data: decoded.data, width: decoded.width, height: decoded.height }]];
-    const source: TextureSource = { label: name, format: 'rgba8', width: decoded.width, height: decoded.faces ? decoded.width : decoded.height, layers };
-    return { source, frames: decoded.faces ? undefined : sliceTGACycle(name, decoded.data, decoded.width, decoded.height, decoded.origin, txi), txi, hasAlpha: decoded.hasAlpha, kind: 'tga' };
+    return tgaTextureSource(name, tga, txi);
   }
 
   const found = await TextureLoader.tpcLoader.findTPC(name).catch((): null => null);
@@ -363,6 +369,16 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     hasAlpha: format !== 'bc1',
     kind: 'tpc',
   };
+}
+
+/** An uncompressed TGA (cubemaps and cycle sheets included) as an upload source. */
+function tgaTextureSource(name: string, tga: Uint8Array, txi: TXI): FoundTexture {
+  const decoded = decodeTGA(tga);
+  const layers = decoded.faces
+    ? decoded.faces.map((data) => [{ data, width: decoded.width, height: decoded.width }])
+    : [[{ data: decoded.data, width: decoded.width, height: decoded.height }]];
+  const source: TextureSource = { label: name, format: 'rgba8', width: decoded.width, height: decoded.faces ? decoded.width : decoded.height, layers };
+  return { source, frames: decoded.faces ? undefined : sliceTGACycle(name, decoded.data, decoded.width, decoded.height, decoded.origin, txi), txi, hasAlpha: decoded.hasAlpha, kind: 'tga' };
 }
 
 /**

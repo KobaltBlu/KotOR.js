@@ -824,11 +824,15 @@ export class SaveGame {
    * const thumbnail = await saveGame.getThumbnail;
    * // Use thumbnail in UI
    */
+  private static thumbnailSerial = 0;
+
   async getThumbnail(){
     if(this.thumbnail){ return this.thumbnail; }
     
     try{
       this.thumbnail = await TextureLoader.tgaLoader.fetchLocal(path.join(this.directory, 'Screen.tga'));
+      // An overwritten slot reuses the path: a fresh name keeps renderers from drawing the old image.
+      this.thumbnail.name = `${this.thumbnail.name}#${++SaveGame.thumbnailSerial}`;
     }catch(e){
       console.error(e);
       try{
