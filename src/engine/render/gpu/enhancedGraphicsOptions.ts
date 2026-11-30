@@ -33,6 +33,7 @@ export const INI_REFLECTION_PROBES = 'Graphics Options.Reflection Probes';
 export const INI_WATER_REFLECTIONS = 'Graphics Options.Water Reflections';
 export const INI_TONE_MAPPING = 'Graphics Options.Tone Mapping';
 export const INI_AUTO_EXPOSURE = 'Graphics Options.Auto Exposure';
+export const INI_TEMPORAL_AA = 'Graphics Options.Temporal Anti-Aliasing';
 
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
@@ -103,6 +104,14 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     key: INI_AUTO_EXPOSURE,
     label: 'Auto Exposure',
     description: 'The camera adjusts to the light like an eye: dark interiors brighten a little after you step in, and bright exteriors settle down, within limits so dark places stay dark.',
+    tab: 2,
+    values: OFF_ON,
+    defaultValue: 0,
+  },
+  {
+    key: INI_TEMPORAL_AA,
+    label: 'Temporal Anti-Aliasing',
+    description: 'Smooths jagged edges and shimmering detail by blending each frame with the ones before it. Fast motion can leave a faint trail.',
     tab: 2,
     values: OFF_ON,
     defaultValue: 0,

@@ -205,6 +205,8 @@ export interface ComputeJob {
 export interface PostEffectTarget {
   color: Texture;
   format: GPUTextureFormat;
+  /** The opaque scene depth, when it was copied out this frame (see Renderer.keepSceneDepth). */
+  depth?: Texture;
   /** Changes when the targets are reallocated (resize): rebuild bind groups. */
   generation: number;
 }
@@ -331,6 +333,18 @@ export class Renderer {
    * the rest leave it clear. Changing it rebuilds pipelines and room bundles.
    */
   sceneNormals = false;
+  /**
+   * Sub-pixel offset (in pixels) the next frame's projection is shifted by,
+   * for temporal anti-aliasing; null for none. Culling uses the unshifted
+   * frustum, and the camera is left unshifted after the frame.
+   */
+  jitter: readonly [number, number] | null = null;
+  /**
+   * Copy the opaque scene depth out every frame (splitting the forward pass)
+   * and hand it to the post effects as PostEffectTarget.depth.
+   */
+  keepSceneDepth = false;
+  private sceneDepthWritten = false;
   /** Shaders that write the scene normals (WRITE_NORMALS) when asked. */
   readonly normalShaders = new Set<string>();
   /** Effects on the opaque scene, in order (see OpaqueEffect). */
@@ -539,12 +553,27 @@ export class Renderer {
 
     this.collect(scene, roots);
     this.prepareObjects(camera);
+    const jitter = this.jitter;
+    const projection = camera.projectionMatrix.elements;
+    const unjittered = jitter ? [projection[8], projection[9]] : null;
+    if (jitter) {
+      // A projection's third column shifts clip x / y by (offset * -w): one pixel is 2 / size in NDC.
+      projection[8] -= (2 * jitter[0]) / width;
+      projection[9] += (2 * jitter[1]) / height;
+      camera.viewProjectionMatrix.multiplyMatrices(camera.projectionMatrix, camera.viewMatrix);
+    }
     this.writeFrameUniforms(camera, width, height, this.elapsed, delta);
     this.lights.upload();
     this.shadows.upload();
 
+    this.sceneDepthWritten = false;
     const encoder = this.device.createCommandEncoder({ label: `frame ${this.frame}` });
     this.graph.execute({ renderer: this, encoder, camera, width, height, output, outputFormat });
+    if (unjittered) {
+      projection[8] = unjittered[0];
+      projection[9] = unjittered[1];
+      camera.viewProjectionMatrix.multiplyMatrices(camera.projectionMatrix, camera.viewMatrix);
+    }
     this.timestamps?.resolve(encoder);
     gpu.submit(encoder.finish());
     this.timestamps?.readBack();
@@ -1394,7 +1423,7 @@ export class Renderer {
         // Transparents that read the opaque depth, and the opaque effects,
         // need the opaque scene copied out: the transparents then draw in a
         // second pass. Otherwise everything stays in one pass.
-        const split = opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
+        const split = this.keepSceneDepth || opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
         const colorView = multisampled ? this.sceneColorMS().createView() : color.createView();
         const resolveView = multisampled ? color.createView() : undefined;
         const normals = this.sceneNormals ? this.sceneNormalsTarget() : null;
@@ -1437,6 +1466,7 @@ export class Renderer {
           const sceneDepth = this.sceneDepthTarget();
           if (multisampled) this.resolveSceneDepth(encoder, depth, sceneDepth);
           else encoder.copyTextureToTexture({ texture: depth.handle }, { texture: sceneDepth.handle }, [depth.width, depth.height]);
+          this.sceneDepthWritten = true;
           if (opaqueEffects.length && normals) {
             const inputs: OpaqueEffectInputs = { color, depth: sceneDepth, normals, camera, width, height, generation: this.targets.generation };
             for (const effect of opaqueEffects) effect.encode(encoder, inputs);
@@ -1669,6 +1699,7 @@ export class Renderer {
             color: this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE }),
             format: this.sceneFormat,
             generation: this.targets.generation,
+            depth: this.sceneDepthWritten ? this.sceneDepthTarget() : undefined,
           };
           effect.encode(encoder, target);
         }

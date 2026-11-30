@@ -1,0 +1,176 @@
+import { Matrix4 } from "@math";
+import { Texture, TextureUsage, ShaderStage, type GPUCamera, type PostEffect, type PostEffectTarget, type Renderer } from "@gpu";
+import temporalSource from "@engine/render/gpu/shaders/odysseyTemporalAA.wgsl";
+
+/** The share of each new frame in the history (lower: smoother, slower to settle). */
+export const TAA_CURRENT_SHARE = 0.1;
+/** A camera that moves or turns further than this in one frame has cut: the history is dropped. */
+export const TAA_CUT_DISTANCE = 3;
+export const TAA_CUT_TURN = 0.9;
+
+/** Halton (2, 3) offsets in pixels within [-0.5, 0.5): the eight sub-pixel positions frames cycle through. */
+export const TAA_JITTER: readonly (readonly [number, number])[] = Array.from({ length: 8 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5] as const);
+
+function halton(index: number, base: number): number {
+  let result = 0, f = 1 / base, i = index;
+  while (i > 0) {
+    result += f * (i % base);
+    i = Math.floor(i / base);
+    f /= base;
+  }
+  return result;
+}
+
+/** Whether the camera jumped between frames (a cut), from its last and current world matrices. */
+export function isCameraCut(previous: Matrix4, current: Matrix4): boolean {
+  const a = previous.elements, b = current.elements;
+  const distance = Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]);
+  const facing = (a[8] * b[8] + a[9] * b[9] + a[10] * b[10]) / ((Math.hypot(a[8], a[9], a[10]) * Math.hypot(b[8], b[9], b[10])) || 1);
+  return distance > TAA_CUT_DISTANCE || facing < TAA_CUT_TURN;
+}
+
+/**
+ * Temporal anti-aliasing (Enhanced Graphics), the first scene post effect:
+ * the renderer shifts each frame's projection by a sub-pixel offset, and
+ * this blends the frame into a history reprojected through the opaque depth.
+ */
+export class GpuTemporalAA implements PostEffect {
+  readonly stage = 'scene' as const;
+  enabled = false;
+
+  private readonly groupLayout: GPUBindGroupLayout;
+  private readonly layout: GPUPipelineLayout;
+  private readonly module: GPUShaderModule;
+  private readonly sampler: GPUSampler;
+  private readonly uniforms: GPUBuffer;
+  private readonly data = new Float32Array(16 * 2 + 8);
+  private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
+  private current: Texture | null = null;
+  private histories: [Texture, Texture] | null = null;
+  private read = 0;
+  private hasHistory = false;
+  private frame = 0;
+  private readonly viewProjection = new Matrix4();
+  private readonly inverseViewProjection = new Matrix4();
+  private readonly previousViewProjection = new Matrix4();
+  private readonly previousCamera = new Matrix4();
+  private cut = true;
+
+  constructor(private readonly device: GPUDevice) {
+    this.groupLayout = device.createBindGroupLayout({
+      label: 'temporal-aa',
+      entries: [
+        { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
+        { binding: 1, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 2, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+        { binding: 3, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 4, visibility: ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      ],
+    });
+    this.layout = device.createPipelineLayout({ label: 'temporal-aa', bindGroupLayouts: [this.groupLayout] });
+    this.module = device.createShaderModule({ label: 'odyssey-temporal-aa', code: temporalSource });
+    this.sampler = device.createSampler({ label: 'temporal-aa', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    this.uniforms = device.createBuffer({ label: 'temporal-aa', size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  }
+
+  /**
+   * Before the frame: note the camera (unshifted) and hand the renderer this
+   * frame's sub-pixel offset and the depth copy; or take them back when off.
+   */
+  beginFrame(renderer: Renderer, camera: GPUCamera): void {
+    renderer.keepSceneDepth = this.enabled;
+    if (!this.enabled) {
+      renderer.jitter = null;
+      this.hasHistory = false;
+      this.cut = true;
+      return;
+    }
+    if (isCameraCut(this.previousCamera, camera.matrixWorld)) this.cut = true;
+    this.previousCamera.copy(camera.matrixWorld);
+    this.viewProjection.copy(camera.viewProjectionMatrix);
+    this.inverseViewProjection.copy(this.viewProjection).invert();
+    renderer.jitter = TAA_JITTER[this.frame++ % TAA_JITTER.length];
+  }
+
+  /** Drop the history (area change, camera cut). */
+  reset(): void {
+    this.cut = true;
+  }
+
+  encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
+    if (!target.depth) return;
+    const { width, height } = target.color;
+    this.ensureTargets(width, height, target.format);
+    const fresh = this.cut || !this.hasHistory;
+    const d = this.data;
+    d.set(this.inverseViewProjection.elements, 0);
+    d.set((fresh ? this.viewProjection : this.previousViewProjection).elements, 16);
+    d.set([width, height, 1 / width, 1 / height, TAA_CURRENT_SHARE, fresh ? 1 : 0, 0, 0], 32);
+    this.device.queue.writeBuffer(this.uniforms, 0, d);
+
+    encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.current!.handle }, [width, height]);
+    const [a, b] = this.histories!;
+    const history = this.read === 0 ? a : b;
+    const next = this.read === 0 ? b : a;
+    const group = this.device.createBindGroup({
+      label: 'temporal-aa',
+      layout: this.groupLayout,
+      entries: [
+        { binding: 0, resource: this.current!.createView() },
+        { binding: 1, resource: history.createView() },
+        { binding: 2, resource: target.depth.createView() },
+        { binding: 3, resource: this.sampler },
+        { binding: 4, resource: { buffer: this.uniforms } },
+      ],
+    });
+    const pass = encoder.beginRenderPass({
+      label: 'temporal-aa',
+      colorAttachments: [
+        { view: target.color.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
+        { view: next.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
+      ],
+    });
+    pass.setPipeline(this.pipeline(target.format));
+    pass.setBindGroup(0, group);
+    pass.draw(3);
+    pass.end();
+
+    this.read = 1 - this.read;
+    this.hasHistory = true;
+    this.cut = false;
+    this.previousViewProjection.copy(this.viewProjection);
+  }
+
+  dispose(): void {
+    this.current?.dispose();
+    this.histories?.[0].dispose();
+    this.histories?.[1].dispose();
+    this.uniforms.destroy();
+  }
+
+  private ensureTargets(width: number, height: number, format: GPUTextureFormat): void {
+    if (this.current && this.current.width === width && this.current.height === height && this.current.handle.format === format) return;
+    this.current?.dispose();
+    this.histories?.[0].dispose();
+    this.histories?.[1].dispose();
+    this.current = new Texture(this.device, { label: 'taa-current', size: [width, height], format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+    const history = (label: string) => new Texture(this.device, { label, size: [width, height], format: 'rgba16float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.RENDER_ATTACHMENT });
+    this.histories = [history('taa-history-a'), history('taa-history-b')];
+    this.hasHistory = false;
+  }
+
+  private pipeline(format: GPUTextureFormat): GPURenderPipeline {
+    let pipeline = this.pipelines.get(format);
+    if (!pipeline) {
+      pipeline = this.device.createRenderPipeline({
+        label: 'temporal-aa',
+        layout: this.layout,
+        vertex: { module: this.module, entryPoint: 'vs_main' },
+        fragment: { module: this.module, entryPoint: 'fs_main', targets: [{ format }, { format: 'rgba16float' }] },
+        primitive: { topology: 'triangle-list' },
+      });
+      this.pipelines.set(format, pipeline);
+    }
+    return pipeline;
+  }
+}

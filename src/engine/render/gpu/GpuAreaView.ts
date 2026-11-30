@@ -11,7 +11,8 @@ import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
 import { GpuReflectionProbes } from "@engine/render/gpu/GpuReflectionProbes";
 import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -182,6 +183,7 @@ export class GpuAreaView {
   /** Lens flares of the lights around the party leader (after the video effects). */
   private readonly lensFlares: GpuLensFlares;
   private readonly toneMapping: GpuToneMapping;
+  private readonly temporalAA: GpuTemporalAA;
   private readonly flareLights: FlareLight[] = [];
   private readonly flareRooms = new Set<AreaRoom>();
   /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
@@ -226,6 +228,9 @@ export class GpuAreaView {
     this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
     this.particles.environment.onBlast = (position, radius, length) => GameState.windManager?.addPointSourceWind(position, radius, length, 1.0);
     if (!gpuDebugFlag('noparticles')) this.renderer.computeJobs.add(this.particles);
+    // Temporal AA takes the scene first, before anything blurs or overlays it.
+    this.temporalAA = new GpuTemporalAA(gpu.device);
+    this.renderer.postEffects.push(this.temporalAA);
     this.speedBlur = new GpuSpeedBlur(gpu.device);
     this.renderer.postEffects.push(this.speedBlur);
     // The minigame camera HUD draws after speed blur, before bloom.
@@ -594,6 +599,7 @@ export class GpuAreaView {
     this.videoEffects.dispose();
     this.lensFlares.dispose();
     this.toneMapping.dispose();
+    this.temporalAA.dispose();
     this.aspectMask.dispose();
     this.gui.dispose();
     this.movie.dispose();
@@ -657,6 +663,7 @@ export class GpuAreaView {
     this.syncDebugLines();
     this.syncGui(true);
     this.planar.update(this.renderer, this.camera, this.renderer.visibleBundleGroups, this.canvas.width, this.canvas.height);
+    this.temporalAA.beginFrame(this.renderer, this.camera);
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
     if (!this.captureTarget) this.probes.update(this.renderer, this.building.size === 0);
   }
@@ -692,6 +699,9 @@ export class GpuAreaView {
     this.lensFlares.enabled = false;
     this.aspectMask.enabled = false;
     this.gui.enabled = false;
+    this.toneMapping.enabled = false;
+    this.temporalAA.enabled = false;
+    this.temporalAA.beginFrame(this.renderer, this.camera);
     this.lastFrameTime = 0;
     this.syncCamera();
     this.renderer.render(this.movieScene, this.camera);
@@ -711,6 +721,9 @@ export class GpuAreaView {
     const now = performance.now();
     this.frameDelta = this.lastFrameTime ? Math.min((now - this.lastFrameTime) / 1000, 0.1) : 0;
     this.lastFrameTime = now;
+    this.toneMapping.enabled = false;
+    this.temporalAA.enabled = false;
+    this.temporalAA.beginFrame(this.renderer, this.camera);
     this.syncCamera();
     this.syncGui();
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined);
@@ -744,6 +757,7 @@ export class GpuAreaView {
     this.probes.clear();
     this.planar.clear();
     this.toneMapping.reset();
+    this.temporalAA.reset();
     this.roomLights.clear();
     this.lightPool.clear();
     this.lightGizmos.clear();
@@ -1263,6 +1277,7 @@ export class GpuAreaView {
     this.planar.enabled = enhancedGraphicsValue(ini, INI_WATER_REFLECTIONS) > 0;
     this.toneMapping.apply(enhancedGraphicsValue(ini, INI_TONE_MAPPING), enhancedGraphicsValue(ini, INI_AUTO_EXPOSURE) > 0);
     this.toneMapping.delta = this.frameDelta;
+    this.temporalAA.enabled = enhancedGraphicsValue(ini, INI_TEMPORAL_AA) > 0 && !this.captureTarget;
   }
 }
 
