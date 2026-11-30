@@ -35,9 +35,9 @@ import { BitWise } from "@core/utility/BitWise";
 import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
 import { GpuGui3DView } from "@engine/render/gpu/GpuGui3DView";
-import { GUI_RENDER_TARGETS } from "@engine/gui/GuiDrawState";
+import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GuiDrawState";
 import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
-import type { GuiSceneNode, GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
+import { GpuGuiDrawList, type GuiSceneNode, type GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
@@ -174,6 +174,8 @@ export class GpuAreaView {
   private readonly videoEffects: GpuVideoEffects;
   /** Screen textures the video effects sample, by resref (null while loading or missing). */
   private readonly screenTextures = new Map<string, Texture | null>();
+  /** Screen textures still loading. */
+  private readonly screenTextureLoads = new Map<string, Promise<void>>();
   /** The install's distortiontex (the dream and fury warps skip without it, unlike force distortion's noise stand-in). */
   private distortionMap: Texture | null = null;
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
@@ -242,13 +244,19 @@ export class GpuAreaView {
     void this.loadDistortionTexture();
   }
 
+  /** The GUI camera's projection × view, or null before there is one. */
+  private guiViewProjection(): Matrix4 | null {
+    const camera = GameState.camera_gui;
+    if (!camera) return null;
+    camera.updateMatrixWorld();
+    return this.guiProjection.fromArray(camera.projectionMatrix.elements)
+      .multiply(this.guiView.fromArray(camera.matrixWorldInverse.elements));
+  }
+
   /** This frame's GUI from the game's GUI scene, seen through the GUI camera. */
   private syncGui(withWorldSprites = false): void {
-    const camera = GameState.camera_gui;
-    if (!camera) return;
-    camera.updateMatrixWorld();
-    const viewProjection = this.guiProjection.fromArray(camera.projectionMatrix.elements)
-      .multiply(this.guiView.fromArray(camera.matrixWorldInverse.elements));
+    const viewProjection = this.guiViewProjection();
+    if (!viewProjection) return;
     const cursor = GameState.CursorManager;
     let world: GuiWorldSprites | undefined;
     if (withWorldSprites) {
@@ -295,10 +303,39 @@ export class GpuAreaView {
   private screenTexture(name: string): Texture | null {
     if (this.screenTextures.has(name)) return this.screenTextures.get(name)!;
     this.screenTextures.set(name, null);
-    void this.textures.load(name).then((entry) => {
+    this.screenTextureLoads.set(name, this.textures.load(name).then((entry) => {
       if (!this.disposed && entry) this.screenTextures.set(name, entry.uploaded.texture);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => this.screenTextureLoads.delete(name)));
     return null;
+  }
+
+  /**
+   * Load every texture a GUI subtree draws with (as it stands now), so it can
+   * show whole on its first frame instead of popping in as each one uploads.
+   */
+  async preloadGui(root: GuiSceneNode): Promise<void> {
+    const viewProjection = this.guiViewProjection();
+    if (!viewProjection) return;
+    const list = new GpuGuiDrawList();
+    list.build(root, viewProjection.elements);
+    const names = new Set<string>();
+    for (const batch of list.batches) {
+      if (batch.border) names.add(batch.border);
+      if (batch.highlight) names.add(batch.highlight);
+    }
+    await Promise.all([this.preloadScreenTextures(names), this.guiTargets.warm(names)]);
+  }
+
+  /** Load screen (GUI, cursor) textures by name ahead of their first draw. */
+  async preloadScreenTextures(names: Iterable<string>): Promise<void> {
+    const loads: Promise<void>[] = [];
+    for (const name of names) {
+      if (name.startsWith(GUI_RENDER_TARGET_PREFIX) || name.startsWith(GUI_MASK_PREFIX)) continue;
+      this.screenTexture(name);
+      const load = this.screenTextureLoads.get(name);
+      if (load) loads.push(load);
+    }
+    await Promise.all(loads);
   }
 
   /** The game's screen distortion map (distortiontex), or tiling noise when the install has none. */

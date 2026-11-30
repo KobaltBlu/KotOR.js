@@ -178,6 +178,15 @@ export class GpuGui3DView {
     return this.color ? readTexturePixels(this.renderer.gpu.device, this.color) : null;
   }
 
+  /** Draw until everything in the view is ready, so its first shown frame is whole. */
+  async warm(source: Gui3DViewSource): Promise<void> {
+    this.render(source, 0);
+    await this.models.whenBuilt();
+    await Promise.all(this.native.map((model) => model.ready));
+    this.render(source, 0);
+    await this.renderer.whenPipelinesReady();
+  }
+
   /** Follow the view's scene and draw it to the context's canvas (sized by the caller). */
   present(source: Gui3DViewSource, delta: number): void {
     const canvas = this.renderer.gpu.canvas;

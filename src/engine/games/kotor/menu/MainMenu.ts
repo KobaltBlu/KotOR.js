@@ -12,6 +12,22 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 
+/** Resolves once no textures are queued or loading. */
+async function waitForTextureQueue(): Promise<void> {
+  while(TextureLoader.queue.length || GameState.loadingTextures){
+    if(!GameState.loadingTextures){
+      GameState.loadingTextures = true;
+      try{
+        await TextureLoader.LoadQueue();
+      }finally{
+        GameState.loadingTextures = false;
+      }
+    }else{
+      await new Promise((r) => setTimeout(r, 16));
+    }
+  }
+}
+
 /**
  * MainMenu class.
  *
@@ -156,21 +172,28 @@ export class MainMenu extends GameMenu {
     }
   }
 
-  Start(){
-    return new Promise<void>((resolve) => {
-      this.manager.ClearMenus();
-      AudioLoader.LoadMusic(this.bgMusicResRef).then((data: Uint8Array) => {
-        this.bgMusicBuffer = data.buffer as ArrayBuffer;
+  async Start(){
+    this.manager.ClearMenus();
+    const music = AudioLoader.LoadMusic(this.bgMusicResRef);
+    // Show the menu whole: its textures finish loading first, then everything
+    // appears on the same frame.
+    await waitForTextureQueue();
+    // Focus the button show() will, so its hover look is preloaded too.
+    this.selectNavButton((this.selectedControl as GUIButton) ?? this.BTN_NEWGAME);
+    // Bind the 3D view's fill to its render target so it warms up with the rest.
+    this._3dView?.render(0);
+    await this.preloadTextures().catch((e) => console.error(e));
+    this.open();
+    try{
+      const data: Uint8Array = await music;
+      this.bgMusicBuffer = data.buffer as ArrayBuffer;
+      if(this.isVisible()){
         AudioEngine.GetAudioEngine().setAudioBuffer('BACKGROUND_MUSIC_DAY', this.bgMusicBuffer, this.bgMusicResRef);
         AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play();
-        this.open();
-        resolve();
-      }, () => {
-        this.open();
-        console.error('Background Music not found', this.bgMusicResRef);
-        resolve();
-      });
-    });
+      }
+    }catch(e){
+      console.error('Background Music not found', this.bgMusicResRef);
+    }
   }
 
   update(delta = 0) {

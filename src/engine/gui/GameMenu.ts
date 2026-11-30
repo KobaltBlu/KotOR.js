@@ -32,6 +32,7 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
 import { GameEngineType } from "@core/enums/engine";
 import { getMenuViewportScale } from "@engine/gui/menuViewportScale";
+import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 
 /** The void renders at this fraction of the viewport and is upscaled. */
 const VOID_GUI_RENDER_SCALE = 0.5;
@@ -543,6 +544,21 @@ export class GameMenu {
     this.recalculatePosition();
     const child = this.childMenu;
     if(child instanceof GameMenu && child !== this) child.resize();
+  }
+
+  /**
+   * Load the textures this menu draws with, so opening it shows everything on
+   * the same frame rather than each piece popping in as it uploads.
+   */
+  async preloadTextures(): Promise<void> {
+    const view = GpuAreaView.instance;
+    if(!view) return;
+    // The cursor shows with the menu, so its looks load alongside.
+    const cursorTextures: Iterable<string> = GameState.CursorManager?.cursorTextures?.values?.() ?? [];
+    await Promise.all([
+      view.preloadGui(this.menuGroup as any),
+      view.preloadScreenTextures(cursorTextures),
+    ]);
   }
 
   shouldScaleToViewport(): boolean {
