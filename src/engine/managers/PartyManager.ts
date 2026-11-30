@@ -2571,6 +2571,24 @@ export class PartyManager {
   }
 
   /**
+   * Feats a class grants by the given level (granted list status, granted
+   * level 1..level), from feat.2da.
+   */
+  static getClassGrantedFeatIds(classData: CreatureClass, level: number): number[] {
+    const feats = GameState.SWRuleSet?.feats;
+    const ids: number[] = [];
+    if(!feats || !classData?.featstable) return ids;
+    for(let i = 0; i < feats.length; i++){
+      const feat = feats[i];
+      if(!feat || feat.constant == '****') continue;
+      if(classData.getFeatStatus(feat) !== 3) continue;
+      const granted = classData.getFeatGrantedLevel(feat);
+      if(granted >= 1 && granted <= level) ids.push(i);
+    }
+    return ids;
+  }
+
+  /**
    * Generate a complete combat-test player template (Jedi Guardian L20).
    * @returns GFFObject
    */
@@ -2646,8 +2664,7 @@ export class PartyManager {
     pTPL.RootNode.addField( new GFFField(GFFDataType.BYTE, 'PerceptionRange') ).setValue(12);
 
     let classList = pTPL.RootNode.addField( new GFFField(GFFDataType.LIST, 'ClassList') );
-    const playerClass = new CreatureClass();
-    playerClass.id = 3;
+    const playerClass = new CreatureClass(3);
     playerClass.level = 20;
     const seenSpellIds = new Set<number>();
     for(let i = 0; i < GENERATE_PLAYER_SPELL_LABELS.length; i++){
@@ -2659,9 +2676,15 @@ export class PartyManager {
     classList.addChildStruct(CreatureClassSerializer.serialize(playerClass));
 
     let featList = pTPL.RootNode.addField( new GFFField(GFFDataType.LIST, 'FeatList') );
-    for(let i = 0; i < GENERATE_PLAYER_FEATS.length; i++){
+    // The class's granted feats (proficiencies etc.) as character creation and
+    // level up would have given them, plus the test build's picks.
+    const featIds = new Set<number>([
+      ...PartyManager.getClassGrantedFeatIds(playerClass, playerClass.level),
+      ...GENERATE_PLAYER_FEATS,
+    ]);
+    for(const featId of featIds){
       featList.addChildStruct(
-        TalentFeatSerializer.serialize(new TalentFeat(GENERATE_PLAYER_FEATS[i]))
+        TalentFeatSerializer.serialize(new TalentFeat(featId))
       );
     }
 
