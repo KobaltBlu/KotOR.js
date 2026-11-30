@@ -7,6 +7,7 @@ import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GameLoop } from '@engine/runtime/GameLoop';
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { DEFAULT_VOLUMETRIC_FOG, INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
+import { ANTI_ALIAS_MODES, DEFAULT_ANTI_ALIAS, INI_ANTI_ALIASING, normalizeAntiAliasMode } from "@engine/render/gpu/antiAliasOption";
 import type { GFFObject } from "@core/resource/GFFObject";
 import {
   cloneGuiControl,
@@ -43,12 +44,9 @@ const TLK_ANISO_4X = 0xbfb9;
 const TLK_ANISO_8X = 0xbfba;
 const TLK_ANISO_16X = 0xbfbb;
 
-/** anti-aliasing mode ladder (AurQueryAntiAliasingMode samples). */
-const AA_MODES: ReadonlyArray<number> = [0, 2, 4, 6, 8];
 
 const INI_TEXTURE_QUALITY = 'Graphics Options.Texture Quality';
 const INI_ANISOTROPY = 'Graphics Options.Anisotropy';
-const INI_ANTI_ALIASING = 'Graphics Options.Anti Aliasing';
 const INI_FRAME_BUFFER = 'Graphics Options.Frame Buffer';
 const INI_VSYNC = 'Graphics Options.V-Sync';
 const INI_SOFT_SHADOWS = 'Graphics Options.Soft Shadows';
@@ -65,7 +63,6 @@ const DEFAULT_FRAME_BUFFER = 1;
 const DEFAULT_ANISOTROPY = 1;
 const DEFAULT_TEXTURE_QUALITY = 0;
 const DEFAULT_VSYNC = 1;
-const DEFAULT_ANTI_ALIAS = 0;
 const DEFAULT_SOFT_SHADOWS = 1;
 
 /**
@@ -472,9 +469,9 @@ export class MenuGraphicsAdvanced extends GameMenu {
   }
 
   private getAvailableAntiAliasModes(): number[] {
-    // WebGL contexts are created once; expose the full ladder for INI
-    // fidelity (gates each mode via AurQueryAntiAliasingMode).
-    return AA_MODES.slice();
+    // Only the modes the renderer can draw are offered, as retail asks the
+    // device which sample counts it supports.
+    return ANTI_ALIAS_MODES.slice();
   }
 
   private getMaxAntiAliasMode(): number {
@@ -503,11 +500,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
   }
 
   private normalizeAntiAlias(value: number): number {
-    const mode = Math.floor(Number(value) || 0);
-    if(AA_MODES.indexOf(mode) >= 0){
-      return mode;
-    }
-    return DEFAULT_ANTI_ALIAS;
+    return normalizeAntiAliasMode(value);
   }
 
   private readIniNumber(key: string, fallback: number): number {

@@ -32,6 +32,9 @@ import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetric
 import { LightBuffer, packObjectLights } from './LightBuffer';
 import { MAX_SHADOW_MAPS, SHADOW_MAP_FORMAT, ShadowMaps } from './ShadowMaps';
 
+/** Targets that exist only while MSAA is on. */
+const MULTISAMPLED_TARGETS = ['sceneColorMS', 'depthMS', 'distortionMaskMS'] as const;
+
 export interface RendererOptions {
   /** HDR scene colour format (default rgba16float). */
   sceneFormat?: GPUTextureFormat;
@@ -258,6 +261,8 @@ export class Renderer {
   readonly timestamps: TimestampQueryPool | null;
   readonly sceneFormat: GPUTextureFormat;
   readonly stats: RenderStats;
+  /** MSAA samples for the scene colour and depth: 1 (off) or 4. */
+  private _sampleCount: 1 | 4 = 1;
   /** Only these bundle groups are drawn when set (e.g. VIS-visible rooms). */
   visibleBundleGroups: ReadonlySet<string | number> | undefined;
   autoResize: boolean;
@@ -319,6 +324,20 @@ export class Renderer {
   timeScale = 1;
   private readonly loggedErrors = new Set<string>();
 
+  /**
+   * Multisampling of the forward pass (1 or 4; WebGPU allows no other
+   * counts). The scene colour is resolved before the post effects; overlay
+   * meshes draw over the resolved colour and stay single-sampled.
+   */
+  get sampleCount(): 1 | 4 { return this._sampleCount; }
+  set sampleCount(value: number) {
+    const count: 1 | 4 = value > 1 ? 4 : 1;
+    if (count === this._sampleCount) return;
+    this._sampleCount = count;
+    if (count === 1) for (const name of MULTISAMPLED_TARGETS) this.targets.release(name);
+    else this.targets.release('depth');
+  }
+
   constructor(readonly gpu: GPUContext, options: RendererOptions = {}) {
     const device = this.device = gpu.device;
     this.sceneFormat = options.sceneFormat ?? 'rgba16float';
@@ -373,6 +392,7 @@ export class Renderer {
       { binding: 1, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
     ]);
     this.layouts.get('present', [{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } }]);
+    this.layouts.get('depth-resolve', [{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth', multisampled: true } }]);
     this.layouts.get('distortion', [
       { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 1, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
@@ -735,12 +755,12 @@ export class Renderer {
     }
 
     this.ensureFrameBindGroup();
-    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this.geometries.generation, this.samplerRevision]);
+    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this._sampleCount, this.geometries.generation, this.samplerRevision]);
     stats.pendingDraws += this.bundles.pendingDraws;
   }
 
   private ensureFrameBindGroup(): void {
-    const sceneDepth = this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+    const sceneDepth = this.sceneDepthTarget();
     if (this.volumetricActive) this.volumetric.prepare();
     const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}|${this.shadows.generation}|${this.targets.generation}|${this.volumetric.generation}`;
     if (this.frameBindGroup && key === this.frameBindGroupKey) return;
@@ -811,7 +831,9 @@ export class Renderer {
   private drawState(mesh: Mesh): DrawState {
     const material = mesh.material;
     const geometry = mesh.geometry;
-    const formats = `${this.sceneFormat}|${DEPTH_FORMAT}|${this.camera?.depthCompare ?? 'greater'}`;
+    // Overlay meshes draw over the resolved scene colour, single-sampled.
+    const samples = mesh.overlay ? 1 : this._sampleCount;
+    const formats = `${this.sceneFormat}|${DEPTH_FORMAT}|${this.camera?.depthCompare ?? 'greater'}|${samples}`;
     const cached = this.drawStates.get(mesh);
     // Skinned and dangly meshes both draw position/normal from the deformed output.
     const skinned = !mesh.static && ((mesh.skin !== null && isSkinnable(geometry)) || (mesh.dangly !== null && mesh.dangly.vertexCount === geometry.vertexCount));
@@ -823,7 +845,7 @@ export class Renderer {
     }
     let state: DrawState;
     try {
-      state = this.createDrawState(mesh, formats, skinned);
+      state = this.createDrawState(mesh, formats, skinned, samples);
     } catch (error) {
       const message = `${material.shader}: ${(error as Error).message}`;
       if (!this.loggedErrors.has(message)) {
@@ -836,7 +858,7 @@ export class Renderer {
     return state;
   }
 
-  private createDrawState(mesh: Mesh, formats: string, skinned: boolean): DrawState {
+  private createDrawState(mesh: Mesh, formats: string, skinned: boolean, samples: number): DrawState {
     const material = mesh.material;
     const geometry = mesh.geometry;
     const defines = { ...material.defines };
@@ -890,6 +912,7 @@ export class Renderer {
         depthWriteEnabled: material.depthWrite && !mask,
         depthCompare: material.depthTest ? depthCompare : 'always',
       },
+      multisample: { count: samples },
     });
     return {
       pipelineKey,
@@ -1008,7 +1031,7 @@ export class Renderer {
       return state === FAILED ? 0 : state.pipelineId;
     },
     createEncoder: (label) => {
-      const encoder = this.device.createRenderBundleEncoder({ label, colorFormats: [this.sceneFormat], depthStencilFormat: DEPTH_FORMAT });
+      const encoder = this.device.createRenderBundleEncoder({ label, colorFormats: [this.sceneFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: this._sampleCount });
       encoder.setBindGroup(0, this.frameBindGroup!);
       return encoder;
     },
@@ -1216,17 +1239,20 @@ export class Renderer {
       writes: ['sceneColor', 'depth'],
       execute: ({ encoder, camera }) => {
         const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
-        const depth = this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
+        const depth = this.sceneDepthAttachment();
+        const multisampled = this._sampleCount > 1;
         const clear = this.environment.clearColor;
         // Transparents that read the opaque depth draw in a second pass after
         // it is copied out; otherwise everything stays in one pass.
         const split = this.transparent.some((item) => item.mesh.material.readsSceneDepth);
-        const colorView = color.createView();
+        const colorView = multisampled ? this.sceneColorMS().createView() : color.createView();
+        const resolveView = multisampled ? color.createView() : undefined;
         const depthView = depth.createView();
         const begin = (label: string, load: boolean): GPURenderPassEncoder => encoder.beginRenderPass({
           label,
           colorAttachments: [{
             view: colorView,
+            resolveTarget: resolveView,
             clearValue: { r: clear.r, g: clear.g, b: clear.b, a: this.environment.clearAlpha },
             loadOp: load ? 'load' : 'clear',
             storeOp: 'store',
@@ -1246,8 +1272,9 @@ export class Renderer {
         for (const item of this.opaque) this.drawItem(pass, item, args);
         if (split) {
           pass.end();
-          const sceneDepth = this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-          encoder.copyTextureToTexture({ texture: depth.handle }, { texture: sceneDepth.handle }, [depth.width, depth.height]);
+          const sceneDepth = this.sceneDepthTarget();
+          if (multisampled) this.resolveSceneDepth(encoder, depth, sceneDepth);
+          else encoder.copyTextureToTexture({ texture: depth.handle }, { texture: sceneDepth.handle }, [depth.width, depth.height]);
           pass = begin('forward-transparent', true);
           pass.setBindGroup(0, this.frameBindGroup!);
         }
@@ -1299,8 +1326,12 @@ export class Renderer {
         const map = this.environment.distortion.texture;
         if (!this.distortionMasks.length || !map) return;
         const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
-        const depth = this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
+        const depth = this.sceneDepthAttachment();
         const mask = this.targets.get('distortionMask', { format: DISTORTION_MASK_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
+        // The masks test against the multisampled depth, so they draw multisampled and resolve into the mask.
+        const maskMS = this._sampleCount > 1
+          ? this.targets.get('distortionMaskMS', { format: DISTORTION_MASK_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT, sampleCount: this._sampleCount })
+          : null;
         const copy = this.targets.get('sceneColorCopy', { format: this.sceneFormat, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
         // Overlay (HUD) pixels are neither warped nor sampled; clear their depth when no overlay drew this frame.
         const overlayDepth = this.overlayDepthTarget();
@@ -1314,7 +1345,13 @@ export class Renderer {
 
         const maskPass = encoder.beginRenderPass({
           label: 'distortion-mask',
-          colorAttachments: [{ view: mask.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }],
+          colorAttachments: [{
+            view: (maskMS ?? mask).createView(),
+            resolveTarget: maskMS ? mask.createView() : undefined,
+            clearValue: { r: 0, g: 0, b: 0, a: 0 },
+            loadOp: 'clear',
+            storeOp: maskMS ? 'discard' : 'store',
+          }],
           depthStencilAttachment: { view: depth.createView(), depthReadOnly: true },
         });
         maskPass.setBindGroup(0, this.frameBindGroup!);
@@ -1359,6 +1396,56 @@ export class Renderer {
         warp.end();
       },
     };
+  }
+
+  /** Depth the forward pass draws into: multisampled when MSAA is on. */
+  private sceneDepthAttachment(): Texture {
+    return this._sampleCount > 1
+      ? this.targets.get('depthMS', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING, sampleCount: this._sampleCount })
+      : this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
+  }
+
+  private sceneColorMS(): Texture {
+    return this.targets.get('sceneColorMS', { format: this.sceneFormat, usage: TextureUsage.RENDER_ATTACHMENT, sampleCount: this._sampleCount });
+  }
+
+  /** Single-sample copy of the opaque depth that transparents read (frame bind group). */
+  private sceneDepthTarget(): Texture {
+    return this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.RENDER_ATTACHMENT });
+  }
+
+  private depthResolveShader: Shader | null = null;
+  private depthResolveGroup: GPUBindGroup | null = null;
+  private depthResolveGeneration = -1;
+
+  /** Write sample 0 of the multisampled depth into the single-sample scene depth. */
+  private resolveSceneDepth(encoder: GPUCommandEncoder, source: Texture, target: Texture): void {
+    const shader = this.depthResolveShader ??= new Shader(this.device, this.shaders.composer.compose(shaderSources.depthResolve), 'depth-resolve');
+    const pipeline = this.pipelines.getRenderSync(`depth-resolve|${DEPTH_FORMAT}`, () => ({
+      label: 'depth-resolve',
+      layout: this.layouts.pipeline(['depth-resolve']),
+      vertex: { module: shader.module, entryPoint: 'vs_main' },
+      fragment: { module: shader.module, entryPoint: 'fs_main', targets: [] },
+      primitive: { topology: 'triangle-list' },
+      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'always' },
+    }));
+    if (!this.depthResolveGroup || this.depthResolveGeneration !== this.targets.generation) {
+      this.depthResolveGeneration = this.targets.generation;
+      this.depthResolveGroup = this.device.createBindGroup({
+        label: 'depth-resolve',
+        layout: this.layouts.get('depth-resolve', []),
+        entries: [{ binding: 0, resource: source.createView() }],
+      });
+    }
+    const pass = encoder.beginRenderPass({
+      label: 'depth-resolve',
+      colorAttachments: [],
+      depthStencilAttachment: { view: target.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+    });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, this.depthResolveGroup);
+    pass.draw(3);
+    pass.end();
   }
 
   /** Run the enabled post effects of one stage on the scene colour. */

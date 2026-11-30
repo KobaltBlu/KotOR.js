@@ -46,6 +46,7 @@ import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniG
 import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { volumetricFogEnabled } from "@engine/render/gpu/volumetricFogOption";
+import { antiAliasSampleCount } from "@engine/render/gpu/antiAliasOption";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
@@ -1145,6 +1146,8 @@ export class GpuAreaView {
     env.fog.near = settings.fog.near;
     env.fog.far = settings.fog.far;
     env.volumetricFog.enabled = volumetricFogEnabled(GameState.iniConfig);
+    // The Anti Aliasing graphics option; applies as soon as the menu saves it.
+    this.renderer.sampleCount = antiAliasSampleCount(GameState.iniConfig);
     this.textures.setBeamingAlpha(settings.beamingAlpha);
     const lighting = settings.lighting;
     env.ambientColor.setRGB(
