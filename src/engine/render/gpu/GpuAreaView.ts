@@ -50,7 +50,7 @@ import { antiAliasSampleCount } from "@engine/render/gpu/antiAliasOption";
 import { enhancedWaterEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { enhancedWaterActive, setEnhancedWater } from "@engine/render/gpu/GpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
-import { formatDeviceLossReport, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
+import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
@@ -478,6 +478,7 @@ export class GpuAreaView {
       emitters: view.particles.emitters.size,
       area: GameState.module?.filename ?? null,
       flags: [...gpuDebugFlags()],
+      recentPipelines: recentPipelineUses(renderer.pipelines.firstUses, performance.now()),
       stats: renderer.stats,
     };
   }

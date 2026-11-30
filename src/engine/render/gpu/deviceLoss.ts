@@ -21,6 +21,8 @@ export interface DeviceLossState {
   area?: string | null;
   /** `gpu=` debug flags the page was loaded with. */
   flags?: readonly string[];
+  /** Pipelines first drawn shortly before the loss, oldest first. */
+  recentPipelines?: readonly { key: string; msBeforeLoss: number }[];
   stats?: RenderStats | null;
 }
 
@@ -57,8 +59,29 @@ export function formatDeviceLossReport(state: DeviceLossState): string {
       lines.push(`gpu passes: ${[...stats.gpuTimes.entries()].map(([label, ms]) => `${label} ${ms.toFixed(2)} ms`).join(', ')}`);
     }
   }
+  if (state.recentPipelines?.length) {
+    lines.push('pipelines first drawn before the loss:');
+    for (const { key, msBeforeLoss } of state.recentPipelines) lines.push(`  ${Math.round(msBeforeLoss)} ms before: ${pipelineLabel(key)}`);
+  }
   lines.push(state.message.trim());
   return lines.join('\n');
+}
+
+/** How long before a loss a pipeline's first draw still counts as recent. */
+export const RECENT_PIPELINE_MS = 10000;
+
+/** A pipeline cache key shortened to its shader and defines. */
+export function pipelineLabel(key: string): string {
+  const [shader, defines] = key.split('|');
+  return defines ? `${shader} [${defines}]` : shader;
+}
+
+/** First uses within {@link RECENT_PIPELINE_MS} of `now`, newest last, as time before it. */
+export function recentPipelineUses(firstUses: readonly { key: string; time: number }[], now: number, limit = 8): { key: string; msBeforeLoss: number }[] {
+  return firstUses
+    .filter((use) => now - use.time <= RECENT_PIPELINE_MS)
+    .slice(-limit)
+    .map((use) => ({ key: use.key, msBeforeLoss: Math.max(0, now - use.time) }));
 }
 
 /**

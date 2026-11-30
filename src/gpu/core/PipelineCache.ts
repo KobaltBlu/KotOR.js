@@ -16,6 +16,13 @@ export class PipelineCache {
   private readonly compute = new Map<string, Entry<GPUComputePipeline>>();
   /** Pipelines still compiling. */
   pendingCount = 0;
+  /**
+   * The last pipelines handed out for the first time, oldest first, with when
+   * (performance.now()). A shader the driver chokes on hangs the GPU on its
+   * first draws, so a device-loss report lists these.
+   */
+  readonly firstUses: { key: string; time: number }[] = [];
+  private readonly used = new Set<string>();
 
   constructor(readonly device: GPUDevice, readonly logger?: GPULogger) {}
 
@@ -29,18 +36,18 @@ export class PipelineCache {
 
   getRenderSync(key: string, descriptor: () => GPURenderPipelineDescriptor): GPURenderPipeline {
     const entry = this.render.get(key);
-    if (entry?.state === 'ready') return entry.pipeline;
+    if (entry?.state === 'ready') return this.noteUse(key, entry.pipeline);
     const pipeline = this.device.createRenderPipeline(descriptor());
     this.render.set(key, { state: 'ready', pipeline });
-    return pipeline;
+    return this.noteUse(key, pipeline);
   }
 
   getComputeSync(key: string, descriptor: () => GPUComputePipelineDescriptor): GPUComputePipeline {
     const entry = this.compute.get(key);
-    if (entry?.state === 'ready') return entry.pipeline;
+    if (entry?.state === 'ready') return this.noteUse(key, entry.pipeline);
     const pipeline = this.device.createComputePipeline(descriptor());
     this.compute.set(key, { state: 'ready', pipeline });
-    return pipeline;
+    return this.noteUse(key, pipeline);
   }
 
   /** Resolves once every pipeline requested so far has finished compiling. */
@@ -60,11 +67,24 @@ export class PipelineCache {
   clear(): void {
     this.render.clear();
     this.compute.clear();
+    this.used.clear();
+    this.firstUses.length = 0;
   }
+
+  private noteUse<T>(key: string, pipeline: T): T {
+    if (this.used.has(key)) return pipeline;
+    this.used.add(key);
+    this.firstUses.push({ key, time: performance.now() });
+    if (this.firstUses.length > PipelineCache.FIRST_USES) this.firstUses.shift();
+    return pipeline;
+  }
+
+  /** How many first uses {@link firstUses} keeps. */
+  static readonly FIRST_USES = 32;
 
   private request<T>(map: Map<string, Entry<T>>, key: string, create: () => Promise<T>): T | undefined {
     const entry = map.get(key);
-    if (entry) return entry.state === 'ready' ? entry.pipeline : undefined;
+    if (entry) return entry.state === 'ready' ? this.noteUse(key, entry.pipeline) : undefined;
     map.set(key, { state: 'pending' });
     this.pendingCount++;
     create().then(
