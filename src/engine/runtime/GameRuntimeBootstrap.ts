@@ -175,7 +175,7 @@ export class GameRuntimeBootstrap {
     );
 
     GameState.clock = new Timer();
-    GameState.stats = new PerfStats(() => GpuAreaView.instance?.renderer.stats);
+    GameState.stats = new PerfStats();
     GameState.stats.showPanel(undefined);
 
     GameState.visible = true;
