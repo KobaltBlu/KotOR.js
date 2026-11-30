@@ -60,7 +60,7 @@ export class ShadowMaps {
   contactNormalZ = 0.5;
   /**
    * Soft shadows (the Soft Shadows graphics option): every light takes a
-   * weighted 5×5 PCF at the soft tap spacing with a widened depth compare.
+   * weighted 5×5 PCF at the soft tap spacing.
    * Off, local lamps take a 3×3 one texel apart and distant lights one tap.
    */
   soft = false;
@@ -68,10 +68,6 @@ export class ShadowMaps {
   texelSpreadLocal = 3;
   /** Soft: distant lights' PCF tap spacing in texels. */
   texelSpreadDistant = 0.65;
-  /** Soft: local lights' depth compare half-width (shadow NDC). */
-  depthWidthLocal = 0.012;
-  /** Soft: distant lights' depth compare half-width (shadow NDC). */
-  depthWidthDistant = 0.003;
   /** Darkest a full-strength shadow leaves a receiver (fraction of its light). */
   minDarkness = 0.25;
   private readonly data = new Float32Array(SHADOW_DATA_BYTES / 4);
@@ -123,7 +119,7 @@ export class ShadowMaps {
     d[0] = this.count; d[1] = 1 / this.size; d[2] = this.radialFadeStart; d[3] = this.edgeFade;
     d[4] = this.constantBias; d[5] = this.slopeBias; d[6] = this.floorBiasScale; d[7] = this.contactNormalZ;
     d[8] = this.texelSpreadLocal; d[9] = this.texelSpreadDistant; d[10] = this.minDarkness; d[11] = this.soft ? 1 : 0;
-    d[12] = this.depthWidthLocal; d[13] = this.depthWidthDistant; d[14] = 0; d[15] = 0;
+    d[12] = 0; d[13] = 0; d[14] = 0; d[15] = 0;
     this.device.queue.writeBuffer(this.uniforms.handle, 0, d.buffer, 0, (HEADER_FLOATS + Math.max(this.count, 1) * LIGHT_FLOATS) * 4);
   }
 

@@ -15,10 +15,6 @@ export interface IOdysseyLightingDebugValues {
   softTexelSpreadLocal: number;
   /** Soft shadows: distant lights' PCF tap spacing in texels. */
   softTexelSpreadDistant: number;
-  /** Soft shadows: local lights' depth compare half-width. */
-  softDepthWidthLocal: number;
-  /** Soft shadows: distant lights' depth compare half-width. */
-  softDepthWidthDistant: number;
   /** Hard shadows: radial fade start, as a fraction of the light's influence. */
   influenceFadeStart: number;
   /** Soft shadows: radial fade start (a gentler disk falloff). */
@@ -50,8 +46,6 @@ export const ODYSSEY_LIGHTING_DEBUG_DEFAULTS: Readonly<IOdysseyLightingDebugValu
   strengthScaleDistant: 1.35,
   softTexelSpreadLocal: 3.0,
   softTexelSpreadDistant: 0.65,
-  softDepthWidthLocal: 0.012,
-  softDepthWidthDistant: 0.003,
   influenceFadeStart: 0.65,
   influenceFadeStartSoft: 0.45,
   mapEdgeFade: 0.05,

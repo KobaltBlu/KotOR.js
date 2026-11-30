@@ -97,8 +97,6 @@ export function applyShadowTuning(maps: ShadowMaps, selector: GpuShadowSelector,
   maps.soft = soft;
   maps.radialFadeStart = soft ? knobs.influenceFadeStartSoft : knobs.influenceFadeStart;
   maps.edgeFade = soft ? knobs.mapEdgeFadeSoft : knobs.mapEdgeFade;
-  maps.depthWidthLocal = knobs.softDepthWidthLocal;
-  maps.depthWidthDistant = knobs.softDepthWidthDistant;
   maps.constantBias = knobs.constantBias;
   maps.slopeBias = knobs.slopeBias;
   maps.floorBiasScale = knobs.floorBiasScale;
