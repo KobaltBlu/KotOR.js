@@ -161,7 +161,11 @@ fn occlusion(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
 // distance (the gap a shadow map is too coarse for), 1 otherwise.
 fn contact_shadow(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
   let toLight = normalize(u.light.xyz);
-  if (dot(n, toLight) <= 0.0) { return 1.0; }
+  // Surfaces that face the light take the full shadow; those turned edge-on
+  // to it (walls under a light from above) take none: their march runs
+  // along the surface and into ledges just above it.
+  let facing = smoothstep(0.35, 0.75, dot(n, toLight));
+  if (facing <= 0.0) { return 1.0; }
   let reach = u.contact.x;
   let thickness = u.contact.y;
   let noise = pixel_noise(pixel, u.occlusion.w + 17.0);
@@ -178,7 +182,7 @@ fn contact_shadow(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
     if (!is_background(sceneDepth) && gap > 0.005 && gap < thickness) {
       // Fade toward the end of the march and the screen edges.
       let edge = min(min(projected.x, 1.0 - projected.x), min(projected.y, 1.0 - projected.y));
-      lit = mix(1.0, 0.0, (1.0 - f) * smoothstep(0.0, 0.05, edge));
+      lit = 1.0 - (1.0 - f) * smoothstep(0.0, 0.05, edge) * facing;
       break;
     }
   }
