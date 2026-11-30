@@ -263,6 +263,8 @@ interface DrawItem {
   renderOrder: number;
   pipelineId: number;
   materialId: number;
+  /** The material's textureVersion when the pipeline was chosen. */
+  textureVersion: number;
   depth: number;
   /** Index in the GPU culler's draw list, or -1 for a direct draw. */
   indirect: number;
@@ -333,6 +335,8 @@ export class Renderer {
    * the rest leave it clear. Changing it rebuilds pipelines and room bundles.
    */
   sceneNormals = false;
+  /** sceneNormals when the static bundles were last recorded. */
+  private bundleNormals = false;
   /**
    * Sub-pixel offset (in pixels) the next frame's projection is shifted by,
    * for temporal anti-aliasing; null for none. Culling uses the unshifted
@@ -601,6 +605,10 @@ export class Renderer {
     const samples = this._sampleCount;
     const scratch = this.staticScratch(width, height);
     this.writeFrameUniforms(camera, width, height, this.elapsed, 0);
+    // The pass matches the bundles as last recorded: sceneNormals may have
+    // changed since (an option toggled before this frame's render).
+    const sceneNormals = this.sceneNormals;
+    this.sceneNormals = this.bundleNormals;
     const encoder = this.device.createCommandEncoder({ label: 'static-view' });
     const colors: GPURenderPassColorAttachment[] = [{
       view: samples > 1 ? scratch.color!.createView() : target.createView(),
@@ -619,9 +627,15 @@ export class Renderer {
     if (bundles.length) pass.executeBundles(bundles);
     if (dynamic) {
       pass.setBindGroup(0, this.frameBindGroup);
-      for (const item of this.opaque) this.drawItem(pass, item, undefined);
+      for (const item of this.opaque) {
+        // Items are as the last frame prepared them: one whose textures have
+        // changed since may need another pipeline, so it waits for the next.
+        if (item.mesh.material.textureVersion !== item.textureVersion) continue;
+        this.drawItem(pass, item, undefined);
+      }
     }
     pass.end();
+    this.sceneNormals = sceneNormals;
     this.device.queue.submit([encoder.finish()]);
     this.writeFrameUniforms(this.camera, this.targets.width, this.targets.height, this.elapsed, 0);
   }
@@ -877,6 +891,7 @@ export class Renderer {
       item.renderOrder = mesh.renderOrder;
       item.pipelineId = state.pipelineId;
       item.materialId = mesh.material.id;
+      item.textureVersion = mesh.material.textureVersion;
       item.depth = mesh.sortCenter
         ? mesh.sortCenter.distanceTo(camera.position)
         : boundsSortDepth(world.center.distanceTo(camera.position), world.radius);
@@ -922,6 +937,7 @@ export class Renderer {
 
     this.ensureFrameBindGroup();
     this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this._sampleCount, this.shadowReceivers, this.sceneNormals, this.geometries.generation, this.samplerRevision]);
+    this.bundleNormals = this.sceneNormals;
     stats.pendingDraws += this.bundles.pendingDraws;
   }
 
