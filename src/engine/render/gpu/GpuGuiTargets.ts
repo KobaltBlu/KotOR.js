@@ -11,6 +11,8 @@ type GuiView = GpuGui3DView | GpuGui2DView | GpuGuiVoid;
 /** Frames a view stays alive after the GUI last showed it. */
 const UNSEEN_FRAMES = 600;
 
+type TargetSource = Gui3DViewSource & Gui2DViewSource & { guiTargetKind?: string };
+
 /**
  * The textures a GUI draw list samples besides loaded art: the views it shows
  * (the menu void, character and map views, nested 2D menus) rendered each
@@ -64,21 +66,10 @@ export class GpuGuiTargets {
           continue;
         }
         if (!name.startsWith(GUI_RENDER_TARGET_PREFIX)) continue;
-        let entry = this.views.get(name);
-        if (entry?.seen === frame) continue;
-        const source = GUI_RENDER_TARGETS.get(name) as (Gui3DViewSource & Gui2DViewSource & { guiTargetKind?: string }) | undefined;
+        if (this.views.get(name)?.seen === frame) continue;
+        const source = GUI_RENDER_TARGETS.get(name) as TargetSource | undefined;
         if (!source?.visible) continue;
-        if (!entry) {
-          const kind = source.guiTargetKind;
-          const view: GuiView = kind === 'void' ? new GpuGuiVoid(this.gpu.device)
-            : kind === '2d' ? new GpuGui2DView(this.gpu.device) : new GpuGui3DView(this.gpu, this.textures, GpuGui3DView.particlesFor(source, this.gpu.device));
-          if (view instanceof GpuGui2DView) {
-            view.gui.textureFor = (texture) => this.texture(texture);
-            view.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
-          }
-          entry = { view, seen: frame };
-          this.views.set(name, entry);
-        }
+        const entry = this.entryFor(name, source);
         entry.seen = frame;
         if (entry.view instanceof GpuGuiVoid) {
           entry.view.render(source as unknown as GuiVoidSource);
@@ -91,6 +82,38 @@ export class GpuGuiTargets {
         }
       }
     }
+  }
+
+  private entryFor(name: string, source: TargetSource): { view: GuiView; seen: number } {
+    let entry = this.views.get(name);
+    if (entry) return entry;
+    const kind = source.guiTargetKind;
+    const view: GuiView = kind === 'void' ? new GpuGuiVoid(this.gpu.device)
+      : kind === '2d' ? new GpuGui2DView(this.gpu.device) : new GpuGui3DView(this.gpu, this.textures, GpuGui3DView.particlesFor(source, this.gpu.device));
+    if (view instanceof GpuGui2DView) {
+      view.gui.textureFor = (texture) => this.texture(texture);
+      view.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
+    }
+    entry = { view, seen: this.frame };
+    this.views.set(name, entry);
+    return entry;
+  }
+
+  /**
+   * Get the named 3D views ready ahead of their first draw: models built,
+   * textures bound and pipelines compiled.
+   */
+  async warm(names: Iterable<string>): Promise<void> {
+    const warming: Promise<void>[] = [];
+    for (const name of names) {
+      if (!name.startsWith(GUI_RENDER_TARGET_PREFIX)) continue;
+      const source = GUI_RENDER_TARGETS.get(name) as TargetSource | undefined;
+      if (!source?.visible) continue;
+      const entry = this.entryFor(name, source);
+      entry.seen = this.frame;
+      if (entry.view instanceof GpuGui3DView) warming.push(entry.view.warm(source));
+    }
+    await Promise.all(warming);
   }
 
   /** Upload a mask the GUI uses when it is new or the game changed it. */

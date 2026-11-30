@@ -129,10 +129,22 @@ export class GameLoop {
     }
 
     GameState.controls.Update(delta);
+    // No cursor over movies, the legal screen, or a GUI frame with no menu up
+    // yet (the main menu opening after the intro).
     GameState.scene_cursor_holder.visible =
       GameState.Mode != EngineMode.MOVIE &&
       GameState.Mode != EngineMode.LEGAL &&
+      !(GameState.Mode == EngineMode.GUI && !GameState.MenuManager.hasOpenMenu()) &&
       !GameState.controls?.controllerHidesCursor;
+
+    // Keep loading queued textures under movies and the legal screen too, so
+    // menus built at boot are ready when they first show.
+    if(!GameState.loadingTextures && TextureLoader.queue.length){
+      GameState.loadingTextures = true;
+      TextureLoader.LoadQueue().then( () => {
+        GameState.loadingTextures = false;
+      });
+    }
     if(GameState.Mode == EngineMode.MOVIE || GameState.VideoManager.isMoviePlaying()){
       GameState.Mode = EngineMode.MOVIE;
       GameLoop.UpdateMovie(delta);
@@ -152,13 +164,6 @@ export class GameLoop {
     const draw = GameState.updateLoop.shouldPresentFrame(GameLoop.isVSyncEnabled(), performance.now());
     if(draw){
       GameState.MenuManager.Update(GameLoop.pendingRenderDelta);
-    }
-
-    if(!GameState.loadingTextures && TextureLoader.queue.length){
-      GameState.loadingTextures = true;
-      TextureLoader.LoadQueue().then( () => {
-        GameState.loadingTextures = false;
-      });
     }
 
     if(GameState.MenuManager.InGamePause)

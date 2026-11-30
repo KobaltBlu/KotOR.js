@@ -50,6 +50,7 @@ export class MenuGraphicsAdvanced extends K1_MenuGraphicsAdvanced {
   declare CB_VSYNC: GUICheckBox;
   declare CB_SOFTSHADOWS: GUICheckBox;
   declare CB_VOLUMETRICFOG?: GUICheckBox;
+  declare CB_ENHANCEDWATER?: GUICheckBox;
   declare LBL_BAR1: GUILabel;
   declare LBL_BAR2: GUILabel;
   declare LBL_BAR3: GUILabel;

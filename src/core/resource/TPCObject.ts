@@ -70,7 +70,7 @@ export class TPCObject {
       if(!(this.file instanceof Uint8Array) || this.file.length <= TPCHeaderLength){
         return '';
       }
-      const headerOffset = this.getDataLength() + TPCHeaderLength;
+      const headerOffset = this.getTxiOffset();
       const fromHeader = TPCObject.sanitizeTxiText(this.readTxiStringAt(headerOffset));
       const leftover = this.file.length - headerOffset;
       const fromTail = TPCObject.sanitizeTxiText(this.readTxiFromFileTail());
@@ -96,6 +96,29 @@ export class TPCObject {
       return '';
     }
 
+  }
+
+  /**
+   * Where the TXI starts: after the pixel payload. A compressed TPC's payload
+   * is the header's data size (the first mip, or for cycle textures every
+   * frame's full chain) plus the header's further mips, per face; computing
+   * it from the dimensions lands inside cycle textures whose header says one
+   * mip (tel_force_wall_2 read pixels as its TXI and lost its cycle).
+   */
+  getTxiOffset(): number {
+    if (!this.header.compressed || !(this.header.dataSize > 0)) {
+      return TPCHeaderLength + this.getDataLength();
+    }
+    const blockBytes = this.header.encoding == ENCODING.RGB ? 8 : 16;
+    let width = this.header.width;
+    let height = this.header.height;
+    let size = this.header.dataSize;
+    for (let i = 1; i < this.header.mipMapCount; i++) {
+      width >>= 1;
+      height >>= 1;
+      size += ((width + 3) >> 2) * ((height + 3) >> 2) * blockBytes;
+    }
+    return TPCHeaderLength + size * Math.max(1, this.header.faces || 1);
   }
 
   private readTxiStringAt(offset: number): string {

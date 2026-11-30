@@ -53,3 +53,13 @@ export function hashString(value: string): number {
   for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 16777619);
   return h >>> 0;
 }
+
+/**
+ * Sort distance for a draw whose bounds are a sphere. A mesh that surrounds
+ * the camera (a star dome around a cockpit) is seen from inside, so it sorts
+ * by its far side: it draws behind the ships, planets and windows it
+ * encloses instead of over them.
+ */
+export function boundsSortDepth(centerDistance: number, radius: number): number {
+  return centerDistance < radius ? centerDistance + radius : centerDistance;
+}

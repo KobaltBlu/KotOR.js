@@ -5,6 +5,8 @@ export type ShaderDefines = Readonly<Record<string, ShaderDefineValue>>;
  * Assembles WGSL from chunks.
  *
  * - `#include <name>` splices a registered chunk (recursively, cycle-checked).
+ *   Includes in a dropped `#ifdef` branch are skipped, so a feature's chunk
+ *   need only be registered where that feature is used.
  * - `#ifdef NAME` / `#ifndef NAME` / `#else` / `#endif` keep or drop lines by
  *   whether NAME is defined and truthy. Use these only for code that changes
  *   bindings or interfaces; prefer WGSL `override` constants otherwise.
@@ -31,19 +33,22 @@ export class ShaderComposer {
     const header = Object.entries(defines)
       .map(([name, value]) => `const ${name} = ${literal(value)};`)
       .join('\n');
-    const body = preprocess(this.expand(source, []), defines);
+    const body = this.expand(source, defines, []);
     return header ? `${header}\n${body}` : body;
   }
 
-  private expand(text: string, stack: string[]): string {
-    return text.replace(/^[ \t]*#include\s+[<"]([^>"]+)[>"][ \t]*$/gm, (_line, name: string) => {
+  /** Preprocess `text`, splicing in the chunks its kept lines include. */
+  private expand(text: string, defines: ShaderDefines, stack: string[]): string {
+    return preprocess(text, defines, (name) => {
       if (stack.includes(name)) throw new Error(`Circular shader include: ${[...stack, name].join(' -> ')}`);
       const chunk = this.chunks.get(name);
       if (chunk === undefined) throw new Error(`Unknown shader chunk: ${name}`);
-      return this.expand(chunk, [...stack, name]);
+      return this.expand(chunk, defines, [...stack, name]);
     });
   }
 }
+
+const INCLUDE = /^[ \t]*#include\s+[<"]([^>"]+)[>"]\s*$/;
 
 function literal(value: ShaderDefineValue): string {
   if (typeof value === 'boolean') return value ? 'true' : 'false';
@@ -55,7 +60,7 @@ function isDefined(defines: ShaderDefines, name: string): boolean {
   return value !== undefined && value !== false && value !== 0;
 }
 
-function preprocess(text: string, defines: ShaderDefines): string {
+function preprocess(text: string, defines: ShaderDefines, include: (name: string) => string): string {
   const out: string[] = [];
   // Each frame: [this branch active, parent active, else seen].
   const stack: Array<{ active: boolean; parent: boolean; sawElse: boolean }> = [];
@@ -65,7 +70,9 @@ function preprocess(text: string, defines: ShaderDefines): string {
     const directive = line.match(/^\s*#(ifdef|ifndef|else|endif)\b\s*(\w+)?/);
     const active = stack.length ? stack[stack.length - 1].active : true;
     if (!directive) {
-      if (active) out.push(line);
+      if (!active) continue;
+      const included = line.match(INCLUDE);
+      out.push(included ? include(included[1]) : line);
       continue;
     }
     const [, kind, name] = directive;

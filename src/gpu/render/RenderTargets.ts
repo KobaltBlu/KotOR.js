@@ -51,6 +51,15 @@ export class RenderTargets {
     return texture;
   }
 
+  /** Free a target that is no longer drawn (e.g. multisampled ones when MSAA is switched off). */
+  release(name: string): void {
+    const existing = this.targets.get(name);
+    if (!existing) return;
+    existing.texture.dispose();
+    this.targets.delete(name);
+    this.generation++;
+  }
+
   dispose(): void {
     for (const { texture } of this.targets.values()) texture.dispose();
     this.targets.clear();

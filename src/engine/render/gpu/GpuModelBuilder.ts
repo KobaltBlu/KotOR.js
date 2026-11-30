@@ -9,11 +9,16 @@ import type { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin"
 import type { GpuTextureCache, GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
 import { DIRT_WORLD_SCALE, dirtSlot } from "@engine/managers/dirt/proceduralDirt";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
+import odysseyWaterSource from "@engine/render/gpu/shaders/odysseyWater.wgsl";
+import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
+import { registerWaterMaterial } from "@engine/render/gpu/GpuWater";
 
 export const ODYSSEY_STATIC_SHADER = 'odysseyStatic';
 
 /** Register the engine's WebGPU shaders with a renderer's library. */
 export function registerOdysseyShaders(shaders: ShaderLibrary): void {
+  if (!shaders.composer.has('odyssey_soft_particles')) shaders.composer.register('odyssey_soft_particles', softParticlesSource);
+  if (!shaders.composer.has('odyssey_water')) shaders.composer.register('odyssey_water', odysseyWaterSource);
   if (!shaders.has(ODYSSEY_STATIC_SHADER)) shaders.register(ODYSSEY_STATIC_SHADER, odysseyStaticSource);
 }
 
@@ -366,7 +371,7 @@ const WATER_BUMP_SAMPLER: GPUSamplerDescriptor = {
 /**
  * Water (TXI wateralpha with a bump texture): height bumps only, at a tenth
  * of their scaling and without mips; the envmap is mixed in rather than
- * added; output is premultiplied by wateralpha and added to the scene.
+ * added; output is premultiplied by wateralpha and blended over the scene.
  */
 export function applyWater(material: Material, bump: GpuTextureEntry, waterAlpha: number): void {
   material.defines.USE_WATER = true;
@@ -380,9 +385,13 @@ export function applyWater(material: Material, bump: GpuTextureEntry, waterAlpha
     delete material.defines.USE_BUMPMAP;
   }
   material.params[12] = waterAlpha;
-  material.blending = 'additive';
+  // Alpha-blended over what is behind it (the shader premultiplies by
+  // wateralpha): an ocean at wateralpha 1 covers the skybox under it.
+  material.blending = 'premultiplied';
   material.transparent = true;
-  material.depthWrite = false;
+  material.depthWrite = true;
+  // The Enhanced Water option swaps this material's shading in place.
+  registerWaterMaterial(material);
 }
 
 /** True when an MDL texture name refers to a real texture. */

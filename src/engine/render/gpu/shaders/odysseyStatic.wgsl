@@ -12,7 +12,10 @@
 // perturb the normal used for lighting, reflection and shadows, with a
 // tangent frame from screen-space derivatives.
 // USE_WATER mixes the envmap in instead of adding it and premultiplies the
-// result by the water alpha (drawn additively).
+// fogged result by the water alpha (blended over the scene). With
+// USE_WATER_ENHANCED (the Enhanced Water option) the same water shades with
+// moving waves, Fresnel reflection, sun glints and depth-based clarity and
+// shore foam instead (odysseyWater.wgsl; reads the frame's scene depth).
 // USE_HOLOGRAM replaces the result with a blue-tinted, scanlined, flickering
 // grey of the diffuse at half opacity (creature Hologram flag).
 // USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
@@ -110,6 +113,11 @@ fn perturb_bump(position: vec3<f32>, n: vec3<f32>, height: f32, heightX: f32, he
   let grad = sign(det) * (dBx * r1 + dBy * r2);
   return normalize(abs(det) * n - grad);
 }
+#endif
+
+#ifdef USE_WATER_ENHANCED
+#include <odyssey_soft_particles>
+#include <odyssey_water>
 #endif
 
 #ifdef USE_HOLOGRAM
@@ -232,6 +240,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let heightY = textureSample(bumpTexture, bumpSampler, input.uv + dSTdy).x;
   n = perturb_bump(input.worldPosition, n, height, heightX, heightY, material.params3.x);
 #endif
+#ifdef USE_WATER_ENHANCED
+  // Moving waves replace the still bump.
+  let waterSurface = water_surface(input.worldPosition, normalize(input.normal), input.uv, frame.time.x);
+  n = waterSurface.normal;
+#endif
 #ifdef USE_ENVMAP
   let viewRay = normalize(input.worldPosition - frame.cameraPosition.xyz);
   let reflected = reflect(viewRay, n);
@@ -281,7 +294,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #endif
 #ifdef USE_ENVMAP
 #ifdef USE_WATER
+#ifndef USE_WATER_ENHANCED
   rgb = mix(rgb, env, 1.0 - textureAlpha);
+#endif
 #else
   rgb = rgb + env * (1.0 - textureAlpha);
   color.a = color.a * material.params1.w;
@@ -291,8 +306,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   rgb = mix(rgb, dirt.rgb, dirt.a);
 #endif
 #ifdef USE_WATER
+#ifdef USE_WATER_ENHANCED
+  var waterReflection = select(rgb * 1.3, frame.fogColor.rgb, frame.fogColor.w > 0.5);
+  var waterMask = 0.0;
+#ifdef USE_ENVMAP
+  waterReflection = env;
+  waterMask = 1.0 - textureAlpha;
+#endif
+  let water = water_shade(rgb, waterReflection, waterMask, input.worldPosition, n, input.position, material.params3.y * material.color.a, waterSurface.height);
+  rgb = water.rgb;
+  color.a = water.a;
+#else
   color.a = material.params3.y * material.color.a;
-  rgb = rgb * color.a;
+#endif
 #endif
 #ifdef USE_SHADOWS
   var flatLightmapped = false;
@@ -305,6 +331,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #ifndef IGNORE_FOG
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   rgb = apply_fog(rgb, input.position.xy, distance);
+#endif
+#ifdef USE_WATER
+  // Premultiplied after fog, so faint water fades into the fog as faintly.
+  rgb = rgb * color.a;
 #endif
 #ifdef USE_HOLOGRAM
   var holoUv = vec2<f32>(0.5);
