@@ -19,6 +19,8 @@ export interface DeviceLossState {
   grassPatches?: number;
   emitters?: number;
   area?: string | null;
+  /** `gpu=` debug flags the page was loaded with. */
+  flags?: readonly string[];
   stats?: RenderStats | null;
 }
 
@@ -47,6 +49,7 @@ export function formatDeviceLossReport(state: DeviceLossState): string {
   if (state.grassPatches !== undefined) settings.push(`grass patches ${state.grassPatches}`);
   if (state.emitters !== undefined) settings.push(`emitters ${state.emitters}`);
   if (settings.length) lines.push(settings.join(', '));
+  if (state.flags?.length) lines.push(`gpu flags: ${state.flags.join(', ')}`);
   const stats = state.stats;
   if (stats) {
     lines.push(`last frame ${stats.frame}: draws ${stats.drawCalls} + ${stats.bundleDraws} in bundles, objects ${stats.objects}, compiling ${stats.pendingPipelines}`);
