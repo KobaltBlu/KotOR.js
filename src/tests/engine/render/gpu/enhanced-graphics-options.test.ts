@@ -16,9 +16,11 @@ import {
   readEnhancedGraphicsValue,
   INI_TONE_MAPPING,
   findEnhancedGraphicsOption,
+  storedEnhancedGraphicsValue,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
+import { INI_TOUCH_HUD, TouchHudMode } from "@engine/games/mobile-hud/touch-hud-mode";
 
 function ini(values: Record<string, unknown>) {
   return { getProperty: (key: string) => values[key] };
@@ -39,7 +41,7 @@ describe("enhanced graphics options", () => {
     const keys = new Set(ENHANCED_GRAPHICS_OPTIONS.map((option) => option.key));
     expect(keys.size).toBe(ENHANCED_GRAPHICS_OPTIONS.length);
     for (const option of ENHANCED_GRAPHICS_OPTIONS) {
-      expect(option.key.startsWith("Graphics Options.")).toBe(true);
+      expect(/^(Graphics|Game) Options\./.test(option.key)).toBe(true);
       expect(option.tab).toBeGreaterThanOrEqual(0);
       expect(option.tab).toBeLessThan(ENHANCED_GRAPHICS_TABS.length);
       expect(option.values.length).toBeGreaterThanOrEqual(2);
@@ -81,5 +83,18 @@ describe("enhanced graphics options", () => {
     expect(toggleEnhancedGraphicsCheck(2, neutral, true)).toBe(1);
     expect(toggleEnhancedGraphicsCheck(1, neutral, false)).toBe(0);
     expect(toggleEnhancedGraphicsCheck(2, neutral, false)).toBe(2);
+  });
+
+  it("lists the touch HUD under Display, reading and writing the setting it already had", () => {
+    const touch = findEnhancedGraphicsOption(INI_TOUCH_HUD)!;
+    expect(enhancedGraphicsOptionsForTab(2)).toContain(touch);
+    expect(enhancedGraphicsChecks(touch).map((c) => c.label)).toEqual(["Touch HUD: Touch Screens", "Touch HUD: Always"]);
+    expect(readEnhancedGraphicsValue(ini({}), touch)).toBe(0);
+    expect(readEnhancedGraphicsValue(ini({ [INI_TOUCH_HUD]: TouchHudMode.Off }), touch)).toBe(0);
+    expect(readEnhancedGraphicsValue(ini({ [INI_TOUCH_HUD]: String(TouchHudMode.Auto) }), touch)).toBe(1);
+    expect(readEnhancedGraphicsValue(ini({ [INI_TOUCH_HUD]: TouchHudMode.On }), touch)).toBe(2);
+    expect(readEnhancedGraphicsValue(ini({ [INI_TOUCH_HUD]: 7 }), touch)).toBe(0);
+    expect([0, 1, 2].map((v) => storedEnhancedGraphicsValue(touch, v))).toEqual([TouchHudMode.Off, TouchHudMode.Auto, TouchHudMode.On]);
+    expect(storedEnhancedGraphicsValue(findEnhancedGraphicsOption(INI_TONE_MAPPING)!, 2)).toBe(2);
   });
 });

@@ -11,6 +11,7 @@ import {
   ENHANCED_GRAPHICS_TABS,
   enhancedGraphicsChecks,
   readEnhancedGraphicsValue,
+  storedEnhancedGraphicsValue,
   toggleEnhancedGraphicsCheck,
   type EnhancedGraphicsCheck,
   type EnhancedGraphicsOption,
@@ -51,7 +52,8 @@ function alignProtoTextLeft(proto: GFFStruct): void {
 /**
  * MenuEnhancedGraphics class.
  *
- * Code-only menu for the graphics features the original game does not have,
+ * Code-only menu for the graphics features the original game does not have
+ * (and the touch HUD),
  * built on the key mapper's layout: its filter tabs become the feature tabs,
  * and its event list holds a labelled checkbox per option, made from the
  * feedback options' checkbox rows. Changes apply on Accept.
@@ -226,7 +228,7 @@ export class MenuEnhancedGraphics extends GameMenu {
   acceptAndClose(){
     for(const row of this.rows){
       if(row.value === row.saved) continue;
-      GameState.iniConfig.setProperty(row.option.key, row.value);
+      GameState.iniConfig.setProperty(row.option.key, storedEnhancedGraphicsValue(row.option, row.value));
       row.saved = row.value;
     }
     void GameState.iniConfig.save();

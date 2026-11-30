@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { INI_TOUCH_HUD, TouchHudMode } from "@engine/games/mobile-hud/touch-hud-mode";
 
 /**
  * When the touch HUD is used. Stored in the INI so it survives reloads.
@@ -7,16 +8,7 @@ import { GameState } from "@engine/runtime/GameState";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-/** INI key: 0 = on for touch screens, 1 = always on, 2 = always off (the default). */
-export const INI_TOUCH_HUD = 'Game Options.Touch HUD';
-
-export enum TouchHudMode { Auto = 0, On = 1, Off = 2 }
-
-export const TOUCH_HUD_MODE_NAMES: Record<TouchHudMode, string> = {
-  [TouchHudMode.Auto]: 'auto',
-  [TouchHudMode.On]: 'on',
-  [TouchHudMode.Off]: 'off',
-};
+export { INI_TOUCH_HUD, TouchHudMode, TOUCH_HUD_MODE_NAMES } from "@engine/games/mobile-hud/touch-hud-mode";
 
 let coarsePointer: MediaQueryList | undefined;
 

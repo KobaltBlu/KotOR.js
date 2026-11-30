@@ -1,13 +1,15 @@
 import { DEFAULT_VOLUMETRIC_FOG, INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
+import { INI_TOUCH_HUD, TouchHudMode } from "@engine/games/mobile-hud/touch-hud-mode";
 
 /**
  * The graphics features the original game does not have, listed in the
- * Enhanced Graphics menu. Each is stored in the INI as the index of its
- * chosen value; every one defaults to the original look.
+ * Enhanced Graphics menu, plus the touch HUD. Each is stored in the INI as
+ * the index of its chosen value (or its `stored` entry); every one defaults
+ * to the original look.
  */
 export interface EnhancedGraphicsOption {
-  /** INI key, `Graphics Options.<name>`. */
+  /** INI key, `Graphics Options.<name>` or `Game Options.<name>`. */
   key: string;
   label: string;
   description: string;
@@ -16,13 +18,15 @@ export interface EnhancedGraphicsOption {
   /** Value labels; the stored value is the index. */
   values: readonly string[];
   defaultValue: number;
+  /** The INI value for each of `values`, when it is not the index. */
+  stored?: readonly number[];
 }
 
 export interface IniReader {
   getProperty(key: string): unknown;
 }
 
-export const ENHANCED_GRAPHICS_TABS = ['Lighting', 'Reflections', 'Camera'] as const;
+export const ENHANCED_GRAPHICS_TABS = ['Lighting', 'Reflections', 'Display'] as const;
 
 export const OFF_ON = ['Off', 'On'] as const;
 
@@ -116,6 +120,15 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     values: OFF_ON,
     defaultValue: 0,
   },
+  {
+    key: INI_TOUCH_HUD,
+    label: 'Touch HUD',
+    description: 'Large on-screen buttons for playing with a touch screen. Touch Screens shows them only on devices whose main pointer is a finger; Always shows them everywhere. When off, the original HUD is used.',
+    tab: 2,
+    values: ['Off', 'Touch Screens', 'Always'],
+    defaultValue: 0,
+    stored: [TouchHudMode.Off, TouchHudMode.Auto, TouchHudMode.On],
+  },
 ];
 
 export function findEnhancedGraphicsOption(key: string): EnhancedGraphicsOption | undefined {
@@ -126,11 +139,20 @@ export function findEnhancedGraphicsOption(key: string): EnhancedGraphicsOption 
 export function readEnhancedGraphicsValue(ini: IniReader | null | undefined, option: EnhancedGraphicsOption): number {
   const raw = ini?.getProperty(option.key);
   if (raw === undefined || raw === null || raw === '') return option.defaultValue;
+  if (option.stored) {
+    const index = option.stored.indexOf(Number(raw));
+    return index < 0 ? option.defaultValue : index;
+  }
   if (typeof raw === 'string' && raw.toLowerCase() === 'false') return 0;
   if (typeof raw === 'string' && raw.toLowerCase() === 'true') return Math.min(1, option.values.length - 1);
   const value = Math.floor(Number(raw));
   if (!Number.isFinite(value)) return option.defaultValue;
   return Math.max(0, Math.min(option.values.length - 1, value));
+}
+
+/** What to write to the INI for the option's value. */
+export function storedEnhancedGraphicsValue(option: EnhancedGraphicsOption, value: number): number {
+  return option.stored?.[value] ?? value;
 }
 
 /** The value of the option stored under `key` (0 for a key no option has). */
