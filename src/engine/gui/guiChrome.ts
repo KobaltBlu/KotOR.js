@@ -1,15 +1,16 @@
-import * as THREE from "three";
+import { Color } from "@math";
+import type { GuiChromeState } from "@engine/gui/GuiDrawState";
 import type { GUIChromeMapSlot, IGUIControlChrome } from "@engine/interface/gui/IGUIControlChrome";
-import { GameState } from "@engine/runtime/GameState";
+import { GuiMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
 import { TextureLoader } from "@engine/loaders";
-import { asGuiSize, asExtentInt, writeOrthoAlignedPlanePositions } from "@engine/gui/GUICoord";
+import { asGuiSize } from "@engine/gui/GUICoord";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
+import { GuiMesh } from "@engine/gui/GuiNode";
 export {
   GUI_CHROME_REGION_CORNER,
   GUI_CHROME_REGION_EDGE,
   GUI_CHROME_REGION_FILL,
-  buildChromeGeometryForControl,
-  buildChromeGeometryFromWorldQuads,
-  buildFillChromeGeometry,
+  fillChromeQuad,
   chromeFrameRings,
   chromeWorldQuadCorners,
   chromeWorldQuadsFromRings,
@@ -65,8 +66,8 @@ export function odysseyBorderDim(
 }
 
 /** GUI pixel size from a loaded chrome edge/corner map (image GetHeight). */
-export function chromeTextureGuiSize(texture: THREE.Texture | null | undefined): number {
-  if(!(texture instanceof THREE.Texture)){
+export function chromeTextureGuiSize(texture: OdysseyTexture | null | undefined): number {
+  if(!isOdysseyTexture(texture)){
     return 0;
   }
   const img: any = texture.image;
@@ -89,32 +90,22 @@ const HAS_UNIFORM: Record<GUIChromeMapSlot, string> = {
   highlightFillMap: 'hasHighlightFillMap',
 };
 
-/** Create the shared odyssey-gui chrome ShaderMaterial. */
+/** A GUI mesh node carrying the GUI material the renderer reads. */
+export function createGuiMesh(material: GuiMaterial): GuiMesh<GuiMaterial> {
+  return new GuiMesh(material);
+}
+
+/** Create a chrome material: border and highlight tints, everything else at its default. */
 export function createGuiChromeMaterial(
-  borderColor: THREE.Color,
-  highlightColor: THREE.Color,
-): THREE.ShaderMaterial {
-  const shader = GameState.ShaderManager.Shaders.get('odyssey-gui');
-  const material = new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([shader.getUniforms()]),
-    vertexShader: shader.getVertex(),
-    fragmentShader: shader.getFragment(),
-    side: THREE.FrontSide,
-    fog: false,
-    visible: true,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    defines: {
-      GUI_SORT: '',
-      GUI_CHROME: '',
-      // Three.js UV chunks only declare/pass vUv when USE_UV is set.
-      USE_UV: '',
-    },
-  });
+  borderColor: Color,
+  highlightColor: Color,
+): GuiMaterial {
+  const material = new GuiMaterial();
+  material.name = 'GUIChrome';
+  material.defines.GUI_CHROME = '';
   material.uniforms.diffuse.value = borderColor.clone();
   material.uniforms.highlightDiffuse.value = highlightColor.clone();
-  material.uniforms.fillDiffuse.value = new THREE.Color(1, 1, 1);
+  material.uniforms.fillDiffuse.value = new Color(1, 1, 1);
   material.uniforms.opacity.value = 1;
   material.uniforms.edgeOpacity.value = 1;
   material.uniforms.fillOpacity.value = 1;
@@ -127,61 +118,32 @@ export function createGuiChromeMaterial(
 }
 
 export function createGuiChrome(): IGUIControlChrome {
-  const geometry = new THREE.BufferGeometry();
   const material = createGuiChromeMaterial(
-    new THREE.Color(1, 1, 1),
-    new THREE.Color(1, 1, 0),
+    new Color(1, 1, 1),
+    new Color(1, 1, 0),
   );
-  const mesh = new THREE.Mesh(geometry, material);
+  const mesh = createGuiMesh(material);
   mesh.name = 'GUIChrome';
   mesh.frustumCulled = false;
-  return { geometry, material, mesh };
-}
-
-export function stampRegionAttribute(geometry: THREE.BufferGeometry, region: number): void {
-  const pos = geometry.getAttribute('position');
-  if(!pos) return;
-  // Non-finite region (e.g. missing export → undefined) becomes NaN in Float32Array
-  // and makes the chrome shader discard every fragment.
-  const id = Number.isFinite(region) ? region : 0;
-  const arr = new Float32Array(pos.count);
-  arr.fill(id);
-  geometry.setAttribute('region', new THREE.BufferAttribute(arr, 1));
-}
-
-export function layoutOrthoPlanePositions(
-  geometry: THREE.BufferGeometry,
-  width: number,
-  height: number,
-): void {
-  const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
-  if(!pos || pos.count < 4) return;
-  writeOrthoAlignedPlanePositions(
-    pos,
-    Math.max(0, asExtentInt(width)),
-    Math.max(0, asExtentInt(height)),
-  );
-  geometry.computeBoundingBox();
+  const chrome: IGUIControlChrome = { material, mesh, state: material.uniforms as unknown as GuiChromeState };
+  mesh.userData.guiChrome = chrome;
+  return chrome;
 }
 
 export function bindChromeTexture(
-  material: THREE.ShaderMaterial,
+  material: IUniformMaterial,
   slot: GUIChromeMapSlot,
-  texture: THREE.Texture | null,
+  texture: OdysseyTexture | null,
 ): void {
   TextureLoader.assignMaterialTexture(material, texture, slot);
   const hasKey = HAS_UNIFORM[slot];
   if(material.uniforms[hasKey]){
-    material.uniforms[hasKey].value = texture instanceof THREE.Texture ? 1 : 0;
-  }
-  if(texture instanceof THREE.Texture && material.uniforms.uvTransform && (texture as any).matrix){
-    material.uniforms.uvTransform.value = (texture as any).matrix;
-    texture.updateMatrix();
+    material.uniforms[hasKey].value = isOdysseyTexture(texture) ? 1 : 0;
   }
   material.uniformsNeedUpdate = true;
   material.needsUpdate = true;
 }
 
-export function clearChromeTexture(material: THREE.ShaderMaterial, slot: GUIChromeMapSlot): void {
+export function clearChromeTexture(material: IUniformMaterial, slot: GUIChromeMapSlot): void {
   bindChromeTexture(material, slot, null);
 }

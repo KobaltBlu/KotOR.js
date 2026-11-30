@@ -1,4 +1,6 @@
-import * as THREE from "three";
+import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
+import { Node } from "@gpu/scene/Node";
+import { Box3, Euler, MathUtils, Quaternion, Raycaster, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
@@ -90,8 +92,8 @@ export class FollowerCamera {
   static readonly DEFAULT_MIN_TURN_RATE_DEG = 150;
   static readonly DEFAULT_MAX_TURN_RATE_DEG = 1500;
 
-  static camera: THREE.PerspectiveCamera = new THREE.PerspectiveCamera( 55, ResolutionManager.getViewportWidth() / ResolutionManager.getViewportHeight(), 0.01, 15000 );
-  static box: THREE.Box3 = new THREE.Box3();
+  static camera: PerspectiveCamera = new PerspectiveCamera( 55, ResolutionManager.getViewportWidth() / ResolutionManager.getViewportHeight(), 0.01, 15000 );
+  static box: Box3 = new Box3();
 
   static turning: boolean = false;
 
@@ -151,10 +153,10 @@ export class FollowerCamera {
 
   /** Keyboard turn rate state — RK4 acceleration / Keyboard Camera DPS path */
   static speed: number = 0;
-  static maxSpeed: number = THREE.MathUtils.degToRad(FollowerCamera.DEFAULT_KEYBOARD_DPS);
+  static maxSpeed: number = MathUtils.degToRad(FollowerCamera.DEFAULT_KEYBOARD_DPS);
   static minSpeed: number = 0;
-  static accelRad: number = THREE.MathUtils.degToRad(FollowerCamera.DEFAULT_KEYBOARD_ACCEL);
-  static decelRad: number = THREE.MathUtils.degToRad(FollowerCamera.DEFAULT_KEYBOARD_DECEL);
+  static accelRad: number = MathUtils.degToRad(FollowerCamera.DEFAULT_KEYBOARD_ACCEL);
+  static decelRad: number = MathUtils.degToRad(FollowerCamera.DEFAULT_KEYBOARD_DECEL);
 
   static cameraStyle: any = {};
 
@@ -193,14 +195,14 @@ export class FollowerCamera {
   static readonly DEATH_LOG_DISTANCE = 0.5;
   static readonly DEATH_LOG_HEIGHT = 0.01;
 
-  static raycaster: THREE.Raycaster = new THREE.Raycaster();
-  static tmpOrigin: THREE.Vector3 = new THREE.Vector3();
-  static tmpDesiredCam: THREE.Vector3 = new THREE.Vector3();
-  static tmpSafeCam: THREE.Vector3 = new THREE.Vector3();
-  static tmpHookPos: THREE.Vector3 = new THREE.Vector3();
-  static tmpHookQuat: THREE.Quaternion = new THREE.Quaternion();
-  static tmpEuler: THREE.Euler = new THREE.Euler(0, 0, 0, 'YZX');
-  static tmpForward: THREE.Vector3 = new THREE.Vector3();
+  static raycaster: Raycaster = new Raycaster();
+  static tmpOrigin: Vector3 = new Vector3();
+  static tmpDesiredCam: Vector3 = new Vector3();
+  static tmpSafeCam: Vector3 = new Vector3();
+  static tmpHookPos: Vector3 = new Vector3();
+  static tmpHookQuat: Quaternion = new Quaternion();
+  static tmpEuler: Euler = new Euler(0, 0, 0, 'YZX');
+  static tmpForward: Vector3 = new Vector3();
 
   /**
    * Soft yaw catch-up rate — Control_AccelerateInterp.
@@ -272,7 +274,7 @@ export class FollowerCamera {
 
     FollowerCamera.distance = FollowerCamera.maxDistance = dist;
     FollowerCamera.styleSpeed = speed;
-    FollowerCamera.pitch = THREE.MathUtils.degToRad(pitchDeg);
+    FollowerCamera.pitch = MathUtils.degToRad(pitchDeg);
     FollowerCamera.stylePitch = FollowerCamera.pitch;
     FollowerCamera.height = height;
     FollowerCamera.tiltUp = tiltUp;
@@ -366,9 +368,9 @@ export class FollowerCamera {
       FollowerCamera.DEFAULT_KEYBOARD_DECEL
     );
 
-    FollowerCamera.maxSpeed = THREE.MathUtils.degToRad(Math.max(1, dps));
-    FollowerCamera.accelRad = THREE.MathUtils.degToRad(Math.max(1, accel));
-    FollowerCamera.decelRad = THREE.MathUtils.degToRad(Math.max(1, decel));
+    FollowerCamera.maxSpeed = MathUtils.degToRad(Math.max(1, dps));
+    FollowerCamera.accelRad = MathUtils.degToRad(Math.max(1, accel));
+    FollowerCamera.decelRad = MathUtils.degToRad(Math.max(1, decel));
   }
 
   static setCameraFOV(fov: number = 55){
@@ -394,13 +396,13 @@ export class FollowerCamera {
     if(FollowerCamera.chasePoseSaved){
       FollowerCamera.pitch = FollowerCamera.preChasePitch;
       FollowerCamera.facing = Utility.NormalizeRadian(
-        FollowerCamera.preChaseFacing + THREE.MathUtils.degToRad(carryYawDeg)
+        FollowerCamera.preChaseFacing + MathUtils.degToRad(carryYawDeg)
       );
     }else{
       FollowerCamera.pitch = FollowerCamera.stylePitch || FollowerCamera.pitch;
       if(carryYawDeg){
         FollowerCamera.facing = Utility.NormalizeRadian(
-          FollowerCamera.facing + THREE.MathUtils.degToRad(carryYawDeg)
+          FollowerCamera.facing + MathUtils.degToRad(carryYawDeg)
         );
       }
     }
@@ -539,7 +541,7 @@ export class FollowerCamera {
    */
   static mgCameraHookAttached = false;
 
-  static attachMinigameCamera(hook: THREE.Object3D){
+  static attachMinigameCamera(hook: Node){
     if(!hook){ return; }
     if(FollowerCamera.mgCameraHookAttached && FollowerCamera.camera.parent === hook){
       return;
@@ -598,14 +600,14 @@ export class FollowerCamera {
 
     // Default cameraHorizAxisFlip / cameraVertAxisFlip off → negate for natural look
     FollowerCamera.facing = Utility.NormalizeRadian(
-      FollowerCamera.facing + THREE.MathUtils.degToRad(-nx * sens)
+      FollowerCamera.facing + MathUtils.degToRad(-nx * sens)
     );
 
     const pitchMin = FollowerCamera.stylePitch
-      - THREE.MathUtils.degToRad(Math.max(0, FollowerCamera.tiltDown));
+      - MathUtils.degToRad(Math.max(0, FollowerCamera.tiltDown));
     const pitchMax = FollowerCamera.stylePitch
-      + THREE.MathUtils.degToRad(Math.max(0, FollowerCamera.tiltUp));
-    let nextPitch = FollowerCamera.pitch + THREE.MathUtils.degToRad(-ny * sens);
+      + MathUtils.degToRad(Math.max(0, FollowerCamera.tiltUp));
+    let nextPitch = FollowerCamera.pitch + MathUtils.degToRad(-ny * sens);
     if(nextPitch < pitchMin) nextPitch = pitchMin;
     if(nextPitch > pitchMax) nextPitch = pitchMax;
     // Keep within chase-safe band
@@ -739,8 +741,8 @@ export class FollowerCamera {
     // Hook yaw (YZX .z) + look yaw; pitch = lookPitch + 90° (YawPitchRoll)
     FollowerCamera.tmpEuler.setFromQuaternion(FollowerCamera.tmpHookQuat, 'YZX');
     const hookYaw = FollowerCamera.tmpEuler.z;
-    const yaw = hookYaw + THREE.MathUtils.degToRad(FollowerCamera.freeLookYawDeg);
-    const pitch = THREE.MathUtils.degToRad(FollowerCamera.freeLookPitchDeg + 90);
+    const yaw = hookYaw + MathUtils.degToRad(FollowerCamera.freeLookYawDeg);
+    const pitch = MathUtils.degToRad(FollowerCamera.freeLookPitchDeg + 90);
     FollowerCamera.camera.rotation.order = 'YZX';
     FollowerCamera.camera.rotation.set(pitch, 0, yaw);
 
@@ -753,8 +755,8 @@ export class FollowerCamera {
   static beginDeathCamera(target?: GameObject){
     FollowerCamera.deathCamActive = true;
     FollowerCamera.focusObject = target;
-    FollowerCamera.deathYaw = THREE.MathUtils.radToDeg(FollowerCamera.facing);
-    FollowerCamera.deathPitch = THREE.MathUtils.radToDeg(FollowerCamera.pitch);
+    FollowerCamera.deathYaw = MathUtils.radToDeg(FollowerCamera.facing);
+    FollowerCamera.deathPitch = MathUtils.radToDeg(FollowerCamera.pitch);
     FollowerCamera.deathDistance = Math.max(FollowerCamera.distance, 1.5);
     FollowerCamera.deathHeight = 0.75;
   }
@@ -793,10 +795,10 @@ export class FollowerCamera {
       typeof options.distance === 'number' && options.distance !== -1 && options.distance > 0;
 
     const targetFacing = applyFacing
-      ? THREE.MathUtils.degToRad(options.facingDeg as number)
+      ? MathUtils.degToRad(options.facingDeg as number)
       : FollowerCamera.facing;
     const targetPitch = applyPitch
-      ? THREE.MathUtils.degToRad(options.pitchDeg as number)
+      ? MathUtils.degToRad(options.pitchDeg as number)
       : FollowerCamera.pitch;
     const targetDistance = applyDistance
       ? (options.distance as number)
@@ -917,8 +919,8 @@ export class FollowerCamera {
     FollowerCamera.deathDistance =
       (FollowerCamera.DEATH_DESIRED_DISTANCE - curMag) * FollowerCamera.DEATH_LOG_DISTANCE + curMag;
 
-    const yawRad = THREE.MathUtils.degToRad(FollowerCamera.deathYaw);
-    const pitchRad = THREE.MathUtils.degToRad(FollowerCamera.deathPitch);
+    const yawRad = MathUtils.degToRad(FollowerCamera.deathYaw);
+    const pitchRad = MathUtils.degToRad(FollowerCamera.deathPitch);
     const distance = FollowerCamera.deathDistance;
     const camZ = targetPos.z + headZ + FollowerCamera.deathHeight;
 
@@ -1003,7 +1005,7 @@ export class FollowerCamera {
         Math.min(FollowerCamera.CHASE_MAX_DIST, FollowerCamera.maxDistance)
       );
       FollowerCamera.distance = Math.min(FollowerCamera.distance, FollowerCamera.maxDistance);
-      const pitchCap = THREE.MathUtils.degToRad(FollowerCamera.CHASE_MAX_PITCH_DEG);
+      const pitchCap = MathUtils.degToRad(FollowerCamera.CHASE_MAX_PITCH_DEG);
       if(FollowerCamera.pitch > pitchCap) FollowerCamera.pitch = pitchCap;
       if(mode === ClientCameraMode.TOP_DOWN){
         FollowerCamera.pitch = pitchCap;
@@ -1011,7 +1013,7 @@ export class FollowerCamera {
     }else if(mode === ClientCameraMode.STIFF_CHASE){
       FollowerCamera.maxDistance = FollowerCamera.STIFF_DIST;
       FollowerCamera.distance = FollowerCamera.STIFF_DIST;
-      const pitchCap = THREE.MathUtils.degToRad(FollowerCamera.STIFF_MAX_PITCH_DEG);
+      const pitchCap = MathUtils.degToRad(FollowerCamera.STIFF_MAX_PITCH_DEG);
       if(FollowerCamera.pitch > pitchCap) FollowerCamera.pitch = pitchCap;
     }else if(mode === ClientCameraMode.COMBAT){
       FollowerCamera.applyCombatStyleRow();
@@ -1143,7 +1145,7 @@ export class FollowerCamera {
       axisYaw + FollowerCamera.combatOrbitOffset
     );
     let diff = FollowerCamera.shortestAngleDiff(FollowerCamera.facing, desired);
-    if(Math.abs(diff) <= THREE.MathUtils.degToRad(1)){
+    if(Math.abs(diff) <= MathUtils.degToRad(1)){
       FollowerCamera.facing = desired;
       return;
     }
@@ -1164,7 +1166,7 @@ export class FollowerCamera {
   static getCombatDesiredDistance(
     area: Area,
     followee: GameObject,
-    origin: THREE.Vector3
+    origin: Vector3
   ): number {
     let distance = FollowerCamera.maxDistance * GameState.CameraDebugZoom;
     return FollowerCamera.hitCheckDistance(area, followee, origin, distance);
@@ -1353,7 +1355,7 @@ export class FollowerCamera {
         if(diff > HALF_PI) diff = HALF_PI;
         if(diff < -HALF_PI) diff = -HALF_PI;
       }
-      if(Math.abs(diff) <= THREE.MathUtils.degToRad(1)) return;
+      if(Math.abs(diff) <= MathUtils.degToRad(1)) return;
 
       const rate = mode === ClientCameraMode.STIFF_CHASE
         ? FollowerCamera.STIFF_YAW_MULT
@@ -1371,7 +1373,7 @@ export class FollowerCamera {
    * Creature forward in XY for HitCheckCamera post-hit nudge.
    * Model yaw uses rotation.z; behindFacing is yaw−π/2, so forward is yaw+π/2.
    */
-  static getCreatureForwardXY(followee: GameObject, out: THREE.Vector3): THREE.Vector3 {
+  static getCreatureForwardXY(followee: GameObject, out: Vector3): Vector3 {
     const yaw = typeof (followee as any).getFacing === 'function'
       ? (followee as any).getFacing()
       : (followee as any).rotation?.z ?? 0;
@@ -1388,8 +1390,8 @@ export class FollowerCamera {
    * Control_AccelerateInterp — bump soft rate from desired↔current sep².
    */
   static updatePositionInterpRate(
-    current: THREE.Vector3,
-    desired: THREE.Vector3,
+    current: Vector3,
+    desired: Vector3,
     delta: number
   ){
     const dx = desired.x - current.x;
@@ -1424,7 +1426,7 @@ export class FollowerCamera {
   static shrinkDistanceByCreatures(
     area: Area,
     followee: GameObject,
-    origin: THREE.Vector3,
+    origin: Vector3,
     maxDist: number
   ): number {
     if(!area?.creatures?.length || maxDist <= 0) return maxDist;
@@ -1503,10 +1505,10 @@ export class FollowerCamera {
   static hitCheckCamera(
     area: Area,
     followee: GameObject,
-    origin: THREE.Vector3,
-    desired: THREE.Vector3,
-    out: THREE.Vector3
-  ): THREE.Vector3 {
+    origin: Vector3,
+    desired: Vector3,
+    out: Vector3
+  ): Vector3 {
     out.copy(desired);
 
     const dx0 = out.x - origin.x;
@@ -1523,10 +1525,15 @@ export class FollowerCamera {
     const sideX = -dirY * personalSpace;
     const sideY = dirX * personalSpace;
 
-    const offsets: [number, number][] = [
-      [0, 0],
-      [sideX, sideY],
-      [-sideX, -sideY],
+    // Centre, both sides and above / below by the camera's personal space. The
+    // vertical pair catches walls whose walkmesh stops just under the camera
+    // line, which a level ray at head height would pass over.
+    const offsets: [number, number, number][] = [
+      [0, 0, 0],
+      [sideX, sideY, 0],
+      [-sideX, -sideY, 0],
+      [0, 0, personalSpace],
+      [0, 0, -personalSpace],
     ];
 
     out.set(
@@ -1541,11 +1548,17 @@ export class FollowerCamera {
 
     const aabbFaces: { object: any; faces: any }[] = [];
 
-    if(followee.room && followee.room.collisionManager.walkmesh && followee.room.collisionManager.walkmesh.aabbNodes.length){
-      aabbFaces.push({
-        object: followee.room,
-        faces: followee.room.collisionManager.walkmesh.getAABBCollisionFaces(FollowerCamera.box)
-      });
+    // Every room walkmesh near the camera line, not only the followee's: the
+    // wall between the camera and the creature can belong to the next room.
+    const rooms = area.rooms || [];
+    for(let r = -1, rl = rooms.length; r < rl; r++){
+      const room = r < 0 ? followee.room : rooms[r];
+      if(!room || (r >= 0 && room === followee.room)) continue;
+      const walkmesh = room.collisionManager?.walkmesh;
+      if(!walkmesh || !walkmesh.aabbNodes.length) continue;
+      if(r >= 0 && walkmesh.box && !walkmesh.box.isEmpty() && !walkmesh.box.intersectsBox(FollowerCamera.box)) continue;
+      const faces = walkmesh.getAABBCollisionFaces(FollowerCamera.box);
+      if(faces.length) aabbFaces.push({ object: room, faces });
     }
 
     for(let j = 0, jl = area.doors.length; j < jl; j++){
@@ -1570,9 +1583,10 @@ export class FollowerCamera {
       for(let o = 0; o < offsets.length; o++){
         const ox = offsets[o][0];
         const oy = offsets[o][1];
+        const oz = offsets[o][2];
         FollowerCamera.raycaster.far = Math.max(maxDist + 1, 10);
         FollowerCamera.raycaster.ray.direction.set(dirX, dirY, 0).normalize();
-        FollowerCamera.raycaster.ray.origin.set(origin.x + ox, origin.y + oy, origin.z);
+        FollowerCamera.raycaster.ray.origin.set(origin.x + ox, origin.y + oy, origin.z + oz);
 
         for(let k = 0, kl = aabbFaces.length; k < kl; k++){
           const castableFaces = aabbFaces[k];
@@ -1631,7 +1645,7 @@ export class FollowerCamera {
   static hitCheckDistance(
     area: Area,
     followee: GameObject,
-    origin: THREE.Vector3,
+    origin: Vector3,
     maxDist: number
   ): number {
     const dirX = Math.cos(FollowerCamera.facing);

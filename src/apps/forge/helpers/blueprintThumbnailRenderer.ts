@@ -6,7 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import * as KotOR from "@apps/forge/KotOR";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -76,29 +76,9 @@ function getSharedRenderer(): UI3DRenderer {
   if (!sharedRenderer) {
     sharedRenderer = new UI3DRenderer(sharedCanvas, THUMB_SIZE, THUMB_SIZE);
     sharedRenderer.enabled = true;
-    ensurePreserveDrawingBuffer(sharedRenderer);
     installBlueprintThumbnailGameDataHook();
   }
   return sharedRenderer;
-}
-
-function ensurePreserveDrawingBuffer(ui: UI3DRenderer): void {
-  if (!ui.canvas) {
-    return;
-  }
-  if (ui.renderer) {
-    ui.renderer.dispose();
-  }
-  ui.renderer = new THREE.WebGLRenderer({
-    canvas: ui.canvas,
-    antialias: true,
-    alpha: true,
-    depth: true,
-    preserveDrawingBuffer: true,
-  });
-  ui.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  ui.renderer.setClearColor(ui.clearColor);
-  ui.renderer.setSize(ui.width, ui.height);
 }
 
 function createPreviewObject(type: BlueprintType, buffer: Uint8Array, resref: string): UtxPreviewObject {
@@ -111,19 +91,19 @@ function createPreviewObject(type: BlueprintType, buffer: Uint8Array, resref: st
   return new ForgePlaceable(buffer, resref);
 }
 
-function getPreviewModel(object: UtxPreviewObject): THREE.Object3D | undefined {
+function getPreviewModel(object: UtxPreviewObject): KotOR.Gpu.Node | undefined {
   const anyObj = object as ForgeCreature | ForgeDoor | ForgePlaceable;
-  return anyObj.model ?? object.container;
+  return anyObj.model ? anyObj.model : object.container;
 }
 
-function frameModel(ui: UI3DRenderer, model: THREE.Object3D, type: BlueprintType): void {
+function frameModel(ui: UI3DRenderer, model: KotOR.Gpu.Node, type: BlueprintType): void {
   const oldRotZ = model.rotation.z;
   model.rotation.z = 0;
   model.position.set(0, 0, 0);
 
-  const box = new THREE.Box3().setFromObject(model);
-  const center = new THREE.Vector3();
-  const size = new THREE.Vector3();
+  const box = new Box3().setFromObject(model);
+  const center = new Vector3();
+  const size = new Vector3();
   box.getCenter(center);
   box.getSize(size);
 
@@ -139,36 +119,26 @@ function frameModel(ui: UI3DRenderer, model: THREE.Object3D, type: BlueprintType
   model.rotation.z = oldRotZ;
 }
 
-async function waitForTextures(): Promise<void> {
-  while (KotOR.TextureLoader.queue.length > 0) {
-    await KotOR.TextureLoader.LoadQueue((ref) => {
-      const material = ref.material as { map?: THREE.Texture };
-      if (material?.map) {
-        KotOR.GameState?.renderer?.initTexture?.(material.map);
-      }
-    });
+/** The framed scene drawn offscreen with WebGPU, encoded like the canvas path. */
+async function renderWithGpu(ui: UI3DRenderer): Promise<Blob | null> {
+  const thumbnailer = await KotOR.GpuSceneThumbnailer.shared();
+  if (!thumbnailer) {
+    return null;
   }
-}
-
-async function renderFrame(ui: UI3DRenderer): Promise<void> {
-  await waitForTextures();
-  if (!ui.renderer || !ui.currentCamera) {
-    return;
+  ui.camera.updateMatrixWorld();
+  const pixels = await thumbnailer.capture({
+    scene: ui.scene,
+    currentCamera: ui.camera,
+    clearColor: ui.clearColor,
+    ambient: { r: 0.5, g: 0.5, b: 0.5 },
+    sun: { r: 0.35, g: 0.35, b: 0.35 },
+  }, THUMB_SIZE, THUMB_SIZE);
+  if (!pixels) {
+    return null;
   }
-  ui.lightManager.update(0, ui.currentCamera);
-  ui.currentCamera.updateProjectionMatrix();
-  ui.renderer.clear();
-  ui.renderer.render(ui.scene, ui.currentCamera);
-}
-
-function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
-  return new Promise((resolve) => {
-    canvas.toBlob(
-      (blob) => resolve(blob),
-      "image/webp",
-      0.85
-    );
-  });
+  const canvas = new OffscreenCanvas(THUMB_SIZE, THUMB_SIZE);
+  canvas.getContext("2d")!.putImageData(new ImageData(pixels, THUMB_SIZE, THUMB_SIZE), 0, 0);
+  return canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
 }
 
 function disposePreviewObject(object: UtxPreviewObject, ui: UI3DRenderer): void {
@@ -207,17 +177,8 @@ async function renderBlueprintThumbnail(
 
     ui.attachObject(object.container, false);
     frameModel(ui, model, type);
-    await renderFrame(ui);
 
-    if (!ui.canvas) {
-      return null;
-    }
-    let blob = await canvasToBlob(ui.canvas);
-    if (!blob) {
-      blob = await new Promise<Blob | null>((resolve) => {
-        ui.canvas!.toBlob((b) => resolve(b), "image/png");
-      });
-    }
+    const blob = await renderWithGpu(ui);
     if (blob) {
       const key = blueprintThumbnailCacheKey(type, item.source, item.resref);
       await putBlueprintThumbnailInCache(key, {
@@ -280,7 +241,7 @@ export async function requestBlueprintThumbnail(
       return null;
     }
     return URL.createObjectURL(blob);
-  }).catch((e) => {
+  }).catch((e): null => {
     inFlight.delete(dedupeKey);
     console.warn("requestBlueprintThumbnail", e);
     return null;

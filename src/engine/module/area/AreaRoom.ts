@@ -6,9 +6,11 @@ import type { Encounter } from "@engine/module/Encounter";
 import type { Placeable } from "@engine/module/Placeable";
 import type { Sound } from "@engine/module/Sound";
 import type { Trigger } from "@engine/module/Trigger";
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
-import { OdysseyFace3, OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
+import { Group } from "@gpu/scene/Node";
+import { AreaRoomModel } from "@engine/module/area/AreaRoomModel";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 import { Utility } from "@core/utility/Utility";
 import { OdysseyWalkMesh } from "@engine/odyssey";
@@ -16,21 +18,19 @@ import { BinaryReader } from "@core/binary/BinaryReader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 import { BitWise } from "@core/utility/BitWise";
 import { VISObject } from "@core/resource/VISObject";
 import { IVISRoom } from "@core/interface";
-import type { GrassBin } from "@engine/managers/GrassManager";
 import { CollisionContext } from "@engine/movement/CollisionContext";
 
 type CollisionPlaceableBVHEntry = {
   placeable: Placeable;
-  box: THREE.Box3;
-  center: THREE.Vector3;
+  box: Box3;
+  center: Vector3;
 };
 
 type CollisionPlaceableBVHNode = {
-  box: THREE.Box3;
+  box: Box3;
   left?: CollisionPlaceableBVHNode;
   right?: CollisionPlaceableBVHNode;
   entries?: CollisionPlaceableBVHEntry[];
@@ -39,19 +39,19 @@ type CollisionPlaceableBVHNode = {
 class CollisionPlaceableBVH {
   private static readonly LEAF_SIZE = 8;
   private root?: CollisionPlaceableBVHNode;
-  private _size = new THREE.Vector3();
+  private _size = new Vector3();
 
   build(entries: CollisionPlaceableBVHEntry[]): void {
     this.root = entries.length ? this.buildNode(entries.slice()) : undefined;
   }
 
-  query(box: THREE.Box3, out: Placeable[]): Placeable[] {
+  query(box: Box3, out: Placeable[]): Placeable[] {
     this.queryNode(this.root, box, out);
     return out;
   }
 
   private buildNode(entries: CollisionPlaceableBVHEntry[]): CollisionPlaceableBVHNode {
-    const nodeBox = new THREE.Box3().makeEmpty();
+    const nodeBox = new Box3().makeEmpty();
     for(let i = 0, len = entries.length; i < len; i++){
       nodeBox.union(entries[i].box);
     }
@@ -75,7 +75,7 @@ class CollisionPlaceableBVH {
     };
   }
 
-  private queryNode(node: CollisionPlaceableBVHNode | undefined, box: THREE.Box3, out: Placeable[]): void {
+  private queryNode(node: CollisionPlaceableBVHNode | undefined, box: Box3, out: Placeable[]): void {
     if(!node || !node.box.intersectsBox(box)) return;
     if(node.entries){
       for(let i = 0, len = node.entries.length; i < len; i++){
@@ -108,14 +108,17 @@ export class AreaRoom {
   envAudio: number = 0;
   /** ARE Rooms.DisableWeather — suppress weather FX in this room. */
   disableWeather: boolean = false;
+  /** scriptloopNN clip PlayRoomAnimation last started (loops forever), or '' for none. */
+  scriptAnimation = '';
   roomName: string;
   visObject: VISObject;
-  box: THREE.Box3;
+  box: Box3;
   area: Area;
-  position: THREE.Vector3;
-  model: OdysseyModel3D;
+  position: Vector3;
+  /** The room's model as the game sees it (MDL, VIS state, bounds); the area view draws it. */
+  model: AreaRoomModel;
   objectType: number = GameObjectType.AreaRoom;
-  container: OdysseyObject3D;
+  container: Group;
   context: any;
   collisionContext: CollisionContext;
 
@@ -132,9 +135,6 @@ export class AreaRoom {
   encounters: Encounter[] = [];
   sounds: Sound[] = [];
   /** Parent group of grass bin meshes (owned by GrassManager). */
-  grass?: THREE.Group;
-  grassBins?: GrassBin[];
-
   linkedRoomData: IVISRoom[] = [];
   linkedRoomNames: string[] = [];
   linkedRooms: Map<string, AreaRoom> = new Map<string, AreaRoom>();
@@ -145,10 +145,10 @@ export class AreaRoom {
     this.area = area;
     this.context = GameState;
 
-    this.container = new OdysseyObject3D();
+    this.container = new Group();
     this.container.userData.gameObject = this;
     this.position = this.container.position;
-    this.box = new THREE.Box3();
+    this.box = new Box3();
     this.model = null;
     // Walkmesh ownership only — creature collision paths are unused on rooms.
     this.collisionContext = new CollisionContext(this as unknown as GameObject);
@@ -178,7 +178,7 @@ export class AreaRoom {
     return !!this.model?.visible;
   }
 
-  #boxSize: THREE.Vector3 = new THREE.Vector3();
+  #boxSize: Vector3 = new Vector3();
   detectChildObjects(){
     this.box.getSize(this.#boxSize);
     const box = this.box.clone().expandByVector(this.#boxSize);
@@ -303,7 +303,7 @@ export class AreaRoom {
         this.collisionPlaceableBVHEntries.push({
           placeable,
           box: placeable.box.clone(),
-          center: placeable.box.getCenter(new THREE.Vector3()),
+          center: placeable.box.getCenter(new Vector3()),
         });
       }else{
         this.collisionPlaceablesDynamic.push(placeable);
@@ -313,7 +313,7 @@ export class AreaRoom {
     this.collisionPlaceablesDirty = false;
   }
 
-  getCollisionPlaceablesForBox(box: THREE.Box3, out: Placeable[] = this.collisionPlaceablesScratch): Placeable[] {
+  getCollisionPlaceablesForBox(box: Box3, out: Placeable[] = this.collisionPlaceablesScratch): Placeable[] {
     out.length = 0;
     if(this.collisionPlaceablesDirty){
       this.rebuildCollisionPlaceables();
@@ -335,57 +335,27 @@ export class AreaRoom {
 
   getVisisbleNeighbors(){  }
 
-  update(delta: number = 0){
-    if(!(this.model instanceof OdysseyModel3D)){
-      return;
-    }
-    // Last-frame VIS/frustum flags (same-frame cull runs after object ticks).
-    if(!this.model.visible){
-      return;
-    }
-    // Skip pose/emitter/dangly work for drawn rooms with only static geometry.
-    if(!AreaRoom.roomModelNeedsAnimation(this.model)){
-      return;
-    }
-    this.model.animateFrame = true;
-    this.model.update(delta);
-  }
+  /** Rooms animate where they are drawn: the area view runs their loops, emitters and script clip. */
+  update(_delta: number = 0){}
 
   /**
    * PlayRoomAnimation: play `scriptloopNN` on the room model.
    * Retail plays it as an overlay with no fire-and-forget bit, so the clip
    * wraps forever and holds its pose (e.g. the Ebon Hawk window backdrop)
-   * alongside the room's animloops.
+   * alongside the room's animloops. The area view plays it from scriptAnimation.
    * @returns false when the room has no model or no such clip
    */
   playScriptAnimation(index: number): boolean {
-    if(!(this.model instanceof OdysseyModel3D)){
+    if(!this.model){
       return false;
     }
     const n = index & 0xffff;
     const name = 'scriptloop' + (n < 10 ? '0' + n : String(n));
-    const clip = this.model.odysseyAnimationMap?.get(name);
-    if(!clip){
+    if(!this.model.getAnimation(name)){
       return false;
     }
-    return !!this.model.animationManager.playAnimation(
-      clip,
-      AuroraAnimationFlag.OVERLAY_SLOT | AuroraAnimationFlag.LOOPING
-    );
-  }
-
-  /**
-   * True when the room MDL has anim loops, emitters, dangly, anim-dummy
-   * batches, or a script-started animation (PlayRoomAnimation) running.
-   */
-  static roomModelNeedsAnimation(model: OdysseyModel3D): boolean {
-    return (
-      (model.animationManager?.runs?.length ?? 0) > 0 ||
-      (model.animLoops?.length ?? 0) > 0 ||
-      (model.emitters?.length ?? 0) > 0 ||
-      (model.danglyMeshes?.length ?? 0) > 0 ||
-      (model.animDummyInstanceBatches?.length ?? 0) > 0
-    );
+    this.scriptAnimation = name;
+    return true;
   }
 
   show(showLinkedRooms = false){
@@ -394,26 +364,16 @@ export class AreaRoom {
       this.model.userData.visActive = true;
     }
 
-    GameState.grassManager?.setRoomVisible(this, true);
 
     if(showLinkedRooms){
       const linkedRooms = this.linkedRoomsArray;
       for(let i = 0, rLen = linkedRooms.length; i < rLen; i++){
         const room = linkedRooms[i];
-        GameState.grassManager?.setRoomVisible(room, true);
         if(typeof room.model === 'object'){
           room.model.visible = true;
           room.model.userData.visActive = true;
         }
       }
-    }
-
-    //Add the walkmesh back to the scene
-    if(this.collisionManager.walkmesh && !this.collisionManager.walkmesh.mesh.parent){
-      GameState.group.room_walkmeshes.add(this.collisionManager.walkmesh.mesh);
-    }else if(this.collisionManager.walkmesh && this.collisionManager.walkmesh.mesh.parent){
-      this.collisionManager.walkmesh.mesh.removeFromParent();
-      GameState.group.room_walkmeshes.add(this.collisionManager.walkmesh.mesh);
     }
 
     for(let i = 0, sLen = this.sounds.length; i < sLen; i++){
@@ -427,7 +387,6 @@ export class AreaRoom {
       this.model.userData.visActive = false;
     }
 
-    GameState.grassManager?.setRoomVisible(this, false);
 
     if(hideLinkedRooms){
       const linkedRooms = this.linkedRoomsArray;
@@ -438,11 +397,6 @@ export class AreaRoom {
         linkedRooms[i].model.visible = false;
         linkedRooms[i].model.userData.visActive = false;
       }
-    }
-
-    //Remove the walkmesh back to the scene
-    if(this.collisionManager.walkmesh && this.collisionManager.walkmesh.mesh.parent){
-      this.collisionManager.walkmesh.mesh.removeFromParent();
     }
 
     for(let i = 0, sLen = this.sounds.length; i < sLen; i++){
@@ -479,7 +433,7 @@ export class AreaRoom {
     }
   }
 
-  async loadModel(): Promise<OdysseyModel3D> {
+  async loadModel(): Promise<AreaRoomModel> {
     //Check if the room name is NULL
     if(Utility.is2daNULL(this.roomName)){
       return this.model;
@@ -487,35 +441,17 @@ export class AreaRoom {
 
     //Load the model
     const roomFile = await MDLLoader.loader.load(this.roomName);
-    const room: OdysseyModel3D = await OdysseyModel3D.FromMDL(roomFile, {
-      context: this.context,
-      castShadow: false,
-      receiveShadow: true,
-      //Merge Static Geometry
-      mergeStatic: !this.area.miniGame ? true : false
-    });
+    if(!roomFile){
+      return this.model;
+    }
 
     //Remove the old model
-    if(this.model instanceof OdysseyModel3D){
-      this.model.removeFromParent();
-      try{ this.model.dispose(); }catch(e){}
-    }
+    this.model?.removeFromParent();
 
-    this.model = room;
+    this.model = new AreaRoomModel(roomFile, this.box);
     this.model.userData.gameObject = this;
     this.container.add(this.model);
-    this.box.setFromObject(this.container);
-
-    //Load the animations
-    if(this.model.odysseyAnimations.length){
-      for(let animI = 0; animI < this.model.odysseyAnimations.length; animI++){
-        if(this.model.odysseyAnimations[animI].name.indexOf('animloop') >= 0){
-          this.model.animLoops.push(
-            this.model.odysseyAnimations[animI]
-          );
-        }
-      }
-    }
+    this.model.computeWorldBounds(this.box);
 
     //Load the walkmesh
     try{
@@ -523,7 +459,6 @@ export class AreaRoom {
         const wok = await this.loadWalkmesh(this.roomName);
         if(wok){
           this.collisionManager.setWalkmesh(wok);
-          wok.mesh.position.z += 0.001;
         }
       }
       this.seedBoxFromWalkmesh();
@@ -531,21 +466,9 @@ export class AreaRoom {
       console.error(e);
     }
 
-    // Nested OdysseyModel3D roots stay frozen; room container stays put after load.
-    this.model.disableMatrixUpdate();
-    if(this.model.mergedMesh){
-      this.model.mergedMesh.matrixAutoUpdate = false;
-    }
-    if(this.model.mergedDanglyMesh){
-      this.model.mergedDanglyMesh.matrixAutoUpdate = false;
-    }
+    // The room container stays put after load.
     freezeWorldContainer(this.container);
 
-    try{
-      await GameState.grassManager?.buildForRoom(this);
-    }catch(e){
-      console.error(e);
-    }
 
     return this.model;
   }
@@ -556,7 +479,7 @@ export class AreaRoom {
       const wok = new OdysseyWalkMesh(new BinaryReader(buffer));
       wok.name = resRef;
       wok.gameObject = this;
-      this.model.wok = wok;
+      if(this.model) this.model.wok = wok;
       return wok;
     }catch(e){
       console.error(e);
@@ -576,15 +499,12 @@ export class AreaRoom {
   }
 
   computeBoundingBox(force: boolean = false){
-    // Single root walk — Three.js updateMatrixWorld already propagates to descendants.
     if(this.container){
       this.container.updateMatrixWorld(force);
-    }else if(this.model){
-      this.model.updateMatrixWorld(force);
     }
 
-    if(this.model instanceof THREE.Object3D){
-      this.box.setFromObject(this.model);
+    if(this.model){
+      this.model.computeWorldBounds(this.box);
     }
 
     if(this.box?.isEmpty?.()){
@@ -641,30 +561,16 @@ export class AreaRoom {
       this.container?.removeFromParent();
     }catch(e){}
 
-    if(this.model instanceof OdysseyModel3D){
+    if(this.model){
       this.model.removeFromParent();
-      try{ this.model.dispose(); }catch(e){}
       this.model = undefined;
     }
 
     if(this.collisionManager?.walkmesh){
-      try{
-        const wmIdx = GameState.walkmeshList.indexOf(this.collisionManager.walkmesh.mesh);
-        if(wmIdx >= 0){
-          GameState.walkmeshList.splice(wmIdx, 1);
-        }
-      }catch(e){
-        console.error(e);
-      }
       this.collisionManager.walkmesh.dispose();
       this.collisionManager.setWalkmesh(undefined);
     }
 
-    try{
-      GameState.grassManager?.destroyForRoom(this);
-    }catch(e){
-      console.error(e);
-    }
 
     this.area = undefined;
   }

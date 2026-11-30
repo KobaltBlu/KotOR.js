@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Quaternion, Vector3 } from "@math";
 import { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
@@ -31,8 +31,8 @@ export class OdysseyModelAnimationNode extends OdysseyModelNode {
     super(undefined);
     this.animation = animation;
     this.isAnimationControllerNode = true;
-    this.position = new THREE.Vector3();
-    this.quaternion = new THREE.Quaternion();
+    this.position = new Vector3();
+    this.quaternion = new Quaternion();
     this.controllers = new Map();
     this.children = [];
     this.name = '';

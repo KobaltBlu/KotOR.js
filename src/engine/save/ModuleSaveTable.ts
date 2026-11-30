@@ -122,7 +122,7 @@ export class ModuleSaveTable {
 
   /**
    * UpdateAutoSaveTimer — accumulate wall time; mark due at ~15 min.
-   * @param deltaSeconds THREE.Clock delta in seconds
+   * @param deltaSeconds frame delta in seconds
    */
   static updateAutoSaveTimer(deltaSeconds: number): boolean {
     if(ModuleSaveTable.autoSaveDue) return true;

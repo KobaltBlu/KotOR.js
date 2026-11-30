@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const mockStaticDetailed = jest.fn(() => ({ clear: true as boolean, blockingObjectId: undefined as number | undefined }));
 const mockCapsule = jest.fn(() => ({ clear: true }));
@@ -59,8 +59,8 @@ describe("pth-edge-clear", () => {
 
   it("isPthStaticEdgeBlockedLive uses skipMesh static detailed", () => {
     const area = {} as any;
-    const a = new THREE.Vector3(0, 0, 0);
-    const b = new THREE.Vector3(1, 0, 0);
+    const a = new Vector3(0, 0, 0);
+    const b = new Vector3(1, 0, 0);
     expect(isPthStaticEdgeBlockedLive(area, a, b)).toBe(false);
     expect(mockStaticDetailed).toHaveBeenCalledWith(
       area,
@@ -75,13 +75,13 @@ describe("pth-edge-clear", () => {
     mockGetObjectById.mockReturnValue({ static: true });
     const area = {} as any;
     expect(
-      isPthStaticEdgeBlockedLive(area, new THREE.Vector3(), new THREE.Vector3(1, 0, 0))
+      isPthStaticEdgeBlockedLive(area, new Vector3(), new Vector3(1, 0, 0))
     ).toBe(true);
   });
 
   it("ensurePthStaticEdgeTable caches undirected edges and invalidates", () => {
-    const a = PathPoint.FromVector3(new THREE.Vector3(0, 0, 0));
-    const b = PathPoint.FromVector3(new THREE.Vector3(2, 0, 0));
+    const a = PathPoint.FromVector3(new Vector3(0, 0, 0));
+    const b = PathPoint.FromVector3(new Vector3(2, 0, 0));
     a.id = 0;
     b.id = 1;
     a.isTemp = false;
@@ -107,8 +107,8 @@ describe("pth-edge-clear", () => {
   });
 
   it("isPthStaticEdgeBlocked uses table for authored points", () => {
-    const a = PathPoint.FromVector3(new THREE.Vector3(0, 0, 0));
-    const b = PathPoint.FromVector3(new THREE.Vector3(2, 0, 0));
+    const a = PathPoint.FromVector3(new Vector3(0, 0, 0));
+    const b = PathPoint.FromVector3(new Vector3(2, 0, 0));
     a.id = 3;
     b.id = 4;
     a.isTemp = false;
@@ -128,7 +128,7 @@ describe("pth-edge-clear", () => {
     mockCapsule.mockReturnValue({ clear: false });
     const area = {} as any;
     expect(
-      isPthThinLineClear(area, new THREE.Vector3(), new THREE.Vector3(1, 0, 0))
+      isPthThinLineClear(area, new Vector3(), new Vector3(1, 0, 0))
     ).toBe(false);
   });
 });

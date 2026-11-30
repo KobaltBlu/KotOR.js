@@ -1,9 +1,11 @@
-import * as THREE from "three";
+import type { GuiTextLayout } from "@engine/gui/GuiDrawState";
+import { Box3 } from "@math";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { TXI } from "@core/resource/TXI";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { createQuadElements as createIndicies } from "@engine/render/QuadIndices";
+import { GuiTextGeometry } from "@engine/gui/GuiNode";
 
 /** Draw UV inset to reduce atlas bleeding. */
 const UV_BIAS = 0.0001;
@@ -12,44 +14,6 @@ interface Line {
   chars: GUIFontChar[];
   width: number;
   y: number;
-}
-
-/**
- * Axis-aligned bbox for GUI / TextSprite geometries that store positions as vec2.
- * Three r152+ `Box3.setFromBufferAttribute` reads `getZ()`, which is out-of-range
- * (NaN) when `itemSize === 2`, spamming computeBoundingBox errors.
- */
-export function computeBoundingBoxXY(
-  geometry: THREE.BufferGeometry,
-  positions?: ArrayLike<number>,
-): void {
-  if(geometry.boundingBox === null){
-    geometry.boundingBox = new THREE.Box3();
-  }
-  const bbox = geometry.boundingBox;
-  const arr = positions ?? geometry.attributes?.position?.array;
-  if(!arr || arr.length < 2){
-    bbox.makeEmpty();
-    return;
-  }
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for(let i = 0; i < arr.length; i += 2){
-    const x = arr[i];
-    const y = arr[i + 1];
-    if(x < minX) minX = x;
-    if(y < minY) minY = y;
-    if(x > maxX) maxX = x;
-    if(y > maxY) maxY = y;
-  }
-  if(!Number.isFinite(minX) || !Number.isFinite(minY)){
-    bbox.makeEmpty();
-    return;
-  }
-  bbox.min.set(minX, minY, 0);
-  bbox.max.set(maxX, maxY, 0);
 }
 
 export class GUIFont {
@@ -243,7 +207,7 @@ export class GUIFont {
       // Need to break
       if(lastBreak > lineStart || (lastBreak === lineStart && codes[lastBreak] === 0x20)){
         if(codes[lastBreak] === 0x20){
-          // Break at space; space itself is omitted from both lines 
+          // Break at space; space itself is omitted from both lines
           flushLine(lastBreak, lastBreak + 1);
         }else{
           // Soft hyphen: keep hyphen on current line
@@ -258,16 +222,17 @@ export class GUIFont {
     return lineY;
   }
 
-  buildGeometry(geometry: THREE.BufferGeometry, text: string, alignment: GUIControlAlignment, maxWidth: number = 0): void {
+  /**
+   * Lay out `text` as glyph quads (xy positions from the line origin, uvs,
+   * indices) and, when given, store them on `geometry` with their bounds. The returned layout
+   * is renderer-neutral: the WebGPU GUI draws it directly.
+   */
+  buildGeometry(geometry: GuiTextGeometry | null, text: string, alignment: GUIControlAlignment, maxWidth: number = 0): GuiTextLayout {
     if(!this.chars.length){
       this.builtLines = [];
-      if(geometry){
-        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 2));
-        geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(0), 2));
-        geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(0), 1));
-        computeBoundingBoxXY(geometry, []);
-      }
-      return;
+      const empty: GuiTextLayout = { positions: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint16Array(0) };
+      geometry?.setLayout(empty);
+      return empty;
     }
 
     const paragraphs: string[] = text.split('\n');
@@ -352,19 +317,9 @@ export class GUIFont {
       }
     }
 
-    if(geometry){
-      geometry.index = new THREE.BufferAttribute( indices, 1 ).setUsage( THREE.StaticDrawUsage );
-
-      const posAttribute = new THREE.BufferAttribute( positions, 2 ).setUsage( THREE.StaticDrawUsage );
-      const uvAttribute = new THREE.BufferAttribute( uvs, 2 ).setUsage( THREE.StaticDrawUsage );
-      geometry.setAttribute( 'position', posAttribute );
-      geometry.setAttribute( 'uv', uvAttribute );
-
-      geometry.index.needsUpdate = true;
-      geometry.attributes.position.needsUpdate = true;
-      geometry.attributes.uv.needsUpdate = true;
-      computeBoundingBoxXY(geometry, positions);
-    }
+    const layout: GuiTextLayout = { positions, uvs, indices };
+    geometry?.setLayout(layout);
+    return layout;
   }
 
 }

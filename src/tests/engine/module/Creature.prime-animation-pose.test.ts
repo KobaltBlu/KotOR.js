@@ -18,7 +18,7 @@ describe("Creature.primeAnimationPose", () => {
       srcPath("engine", "module", "creature", "CreatureModelService.ts"),
       "utf8"
     );
-    const loadStart = modelSrc.indexOf("  async loadModel (): Promise<OdysseyModel3D> {");
+    const loadStart = modelSrc.indexOf("  async loadModel (): Promise<GpuOdysseyModel> {");
     expect(loadStart).toBeGreaterThan(-1);
     const loadEnd = modelSrc.indexOf("  detachEquippedModelsFromBody", loadStart);
     const loadFn = modelSrc.slice(loadStart, loadEnd > loadStart ? loadEnd : loadStart + 2000);

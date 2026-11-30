@@ -1,4 +1,5 @@
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { ModulePlaceableAnimState } from "@core/enums/module/ModulePlaceableAnimState";
@@ -23,7 +24,7 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 import { SWPlaceableAppearance } from "@engine/rules/SWPlaceableAppearance";
 import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/door-walkmesh-matrix";
@@ -41,7 +42,6 @@ import type { NestedItemEntry } from "@engine/module/serialization/NestedItemLis
 import { Item } from "@engine/module/Item";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
-import { PlaceableLightmapBaker } from "@engine/managers/PlaceableLightmapBaker";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { ModulePlaceableObjectSound } from "@core/enums/module/ModulePlaceableObjectSound";
@@ -51,7 +51,7 @@ import { SWBodyBag } from "@engine/rules/SWBodyBag";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { getSavingThrowEffectBonus } from "@engine/effects/effect-bonuses";
@@ -341,14 +341,14 @@ export class Placeable extends GameObject {
     super.update(delta);
 
     if(this.collisionManager.walkmesh){
-      if(!this.isStatic() || this.walkmeshMatrixDirty){
+      if(this.walkmeshMatrixDirty || (!this.isStatic() && this.movedSinceWalkmeshSync())){
         this.container?.updateMatrix();
         this.container?.updateMatrixWorld(!this.isStatic());
         this.syncWalkmeshMatrix();
       }
     }
 
-    if(this.model instanceof OdysseyModel3D){
+    if(this.model instanceof GpuOdysseyModel){
       // Visibility comes from Area.syncObjectModelVisibility → updateModelVisibility
       // (VIS + frustum). Do not toggle model.visible from room visActive alone.
       if(this.model.visible && !this.static){
@@ -374,13 +374,12 @@ export class Placeable extends GameObject {
       this.setAnimationState(ModulePlaceableAnimState.CLOSE_OPEN);
     }
 
-    if(!(this.model instanceof OdysseyModel3D))
+    if(!(this.model instanceof GpuOdysseyModel))
       return;
 
     const transitioning = this.animStateInfo.currentAnimState === ModulePlaceableAnimState.OPEN_CLOSE
       || this.animStateInfo.currentAnimState === ModulePlaceableAnimState.CLOSE_OPEN;
     if(transitioning){
-      PlaceableLightmapBaker.noteActivity(this);
     }
 
     let currentAnimation = this.model.getAnimationName();
@@ -580,7 +579,7 @@ export class Placeable extends GameObject {
       const item = this.inventory.pop();
       const stackSize = item.getStackSize();
       for(let i = 0; i < stackSize; i++){
-        GameState.InventoryManager.addItem(item);
+        GameState.InventoryManager.acquireItem(item);
       }
     }
     const instance = this.scripts[ScriptHook.PlaceableOnInvDisturbed];
@@ -632,8 +631,6 @@ export class Placeable extends GameObject {
 
         this.scripts[ScriptHook.PlaceableOnOpen]?.run(this)
         // Settle pose: deferred static-chart rebake (animated parts stay nearest-lit).
-        PlaceableLightmapBaker.noteActivity(this);
-        PlaceableLightmapBaker.invalidate(this);
       break;
       case ModulePlaceableEvent.CLOSE_START:
         this.setOpenState(ModulePlaceableState.CLOSED);
@@ -641,8 +638,6 @@ export class Placeable extends GameObject {
       break;
       case ModulePlaceableEvent.CLOSE_END:
         this.scripts[ScriptHook.PlaceableOnClosed]?.run(this)
-        PlaceableLightmapBaker.noteActivity(this);
-        PlaceableLightmapBaker.invalidate(this);
       break;
     }
   }
@@ -771,26 +766,19 @@ export class Placeable extends GameObject {
     }
   }
 
-  async loadModel(): Promise<OdysseyModel3D> {
+  async loadModel(): Promise<GpuOdysseyModel> {
     const modelName = this.getAppearance().modelname.replace(/\0[\s\S]*$/g,'').toLowerCase();
     try {
       const mdl = await MDLLoader.loader.load(modelName);
-      const plc = await OdysseyModel3D.FromMDL(mdl, {
+      // Always lit (the runtime lightmap bake takes over once it applies) and casting shadows.
+      const plc = await GameModels.create(mdl, {
         context: this.context,
         castShadow: true,
-        receiveShadow: false,
-        // Keep lit until runtime lightmap bake applies USE_LIGHTMAP — options.static
-        // alone would stamp IGNORE_LIGHTING (flat albedo) on unusable placeables.
         lighting: true,
-        static: this.static,
-        // Merge non-anim-dummy leaves (exclusions match rooms). Animated / AABB /
-        // emitter nodes stay live so containers and scripted props keep working.
-        mergeStatic: true,
-        useTweakColor: this.useTweakColor,
-        tweakColor: this.tweakColor
+        useTweakColor: !!this.useTweakColor,
       });
 
-      if(this.model instanceof OdysseyModel3D){
+      if(this.model instanceof GpuOdysseyModel){
         this.model.removeFromParent();
         try{ this.model.dispose(); }catch(e){}
       }
@@ -811,8 +799,6 @@ export class Placeable extends GameObject {
       void this.applyShadowBlob(GameObject.shadowBlobResRefFromPlaceableShadowSize(shadowSize));
 
       // Queue bake for late spawns; area load finishes with bakeArea.
-      PlaceableLightmapBaker.noteActivity(this);
-      PlaceableLightmapBaker.invalidate(this);
     }catch(e){
       console.error(e);
     }
@@ -872,9 +858,20 @@ export class Placeable extends GameObject {
   /**
    * PWK LocalToWorld: T(pos) * R * T(header.position). Verts stay file-local.
    */
+  /** Pose the walkmesh was last synced at; NaN until the first sync. */
+  private walkmeshSyncedAt = [NaN, NaN, NaN, NaN, NaN, NaN];
+
+  /** Whether position or rotation changed since the walkmesh was last synced. */
+  private movedSinceWalkmeshSync(): boolean {
+    const a = this.walkmeshSyncedAt, p = this.position, r = this.rotation;
+    return a[0] !== p.x || a[1] !== p.y || a[2] !== p.z || a[3] !== r.x || a[4] !== r.y || a[5] !== r.z;
+  }
+
   syncWalkmeshMatrix(): void {
     const wok = this.collisionManager?.walkmesh;
     if(!wok){ return; }
+    const a = this.walkmeshSyncedAt, p = this.position, r = this.rotation;
+    a[0] = p.x; a[1] = p.y; a[2] = p.z; a[3] = r.x; a[4] = r.y; a[5] = r.z;
     composeObjectWalkmeshLocalToWorld(
       wok.matrixWorld,
       this.position,
@@ -882,11 +879,6 @@ export class Placeable extends GameObject {
       wok.header?.position,
     );
     wok.mat4.copy(wok.matrixWorld);
-    if(wok.mesh){
-      wok.mesh.matrixAutoUpdate = false;
-      wok.mesh.matrix.copy(wok.matrixWorld);
-      wok.mesh.matrixWorld.copy(wok.matrixWorld);
-    }
     this.walkmeshMatrixDirty = false;
   }
 
@@ -898,9 +890,6 @@ export class Placeable extends GameObject {
       walkmesh.gameObject = this;
       this.collisionManager.setWalkmesh(walkmesh);
       // Keep verts in BWM local space; syncWalkmeshMatrix applies pose + header.position.
-      if(this.model){
-        this.model.add(walkmesh.mesh);
-      }
       this.syncWalkmeshMatrix();
       this.markCollisionBoundsDirty('walkmesh');
 
@@ -967,21 +956,16 @@ export class Placeable extends GameObject {
    */
   setFacing(facing = 0, instant = false, speed?: number){
     super.setFacing(facing, instant, speed as any);
-    PlaceableLightmapBaker.noteActivity(this);
-    PlaceableLightmapBaker.invalidate(this);
   }
 
   /**
    * Set the position
    */
-  setPosition(x: THREE.Vector3|number = 0, y = 0, z = 0){
+  setPosition(x: Vector3|number = 0, y = 0, z = 0){
     super.setPosition(x as any, y, z);
-    PlaceableLightmapBaker.noteActivity(this);
-    PlaceableLightmapBaker.invalidate(this);
   }
 
   destroy(): void {
-    PlaceableLightmapBaker.dispose(this);
     // SpawnBodyBag accepts placeables with items when destroyable
     if(!this.isBodyBag && this.isDestroyable){
       this.spawnBodyBag();
@@ -1007,10 +991,6 @@ export class Placeable extends GameObject {
       this.inventory.splice(0, 1);
     }
 
-    try{
-      const wmIdx = GameState.walkmeshList.indexOf(this.collisionManager.walkmesh.mesh);
-      if(wmIdx >= 0) GameState.walkmeshList.splice(wmIdx, 1);
-    }catch(e){}
   }
 
   /**
@@ -1348,11 +1328,7 @@ export class Placeable extends GameObject {
 
     try{
       const pwk = await this.loadWalkmesh(model.name);
-      if(pwk?.mesh instanceof THREE.Object3D){
-        model.add(pwk.mesh);
-      }
       model.userData.walkmesh = pwk;
-      if(pwk?.mesh) GameState.walkmeshList.push(pwk.mesh);
     }catch(e){}
 
     this.getCurrentRoom();

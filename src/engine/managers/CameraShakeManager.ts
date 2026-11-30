@@ -1,5 +1,6 @@
 
-import * as THREE from "three";
+import { Camera } from "@gpu/scene/Camera";
+import { Quaternion, Vector3 } from "@math";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameState } from "@engine/runtime/GameState";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
@@ -20,12 +21,12 @@ interface RumbleSample {
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class CameraShakeManager {
-  static position: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  static quaternion: THREE.Quaternion =  new THREE.Quaternion(0, 0, 0, 1);
+  static position: Vector3 = new Vector3(0, 0, 0);
+  static quaternion: Quaternion =  new Quaternion(0, 0, 0, 1);
   static active: boolean = false;
   static cache: any = {
-    position: new THREE.Vector3(0, 0, 0),
-    quaternion: new THREE.Quaternion(0, 0, 0, 1),
+    position: new Vector3(0, 0, 0),
+    quaternion: new Quaternion(0, 0, 0, 1),
   };
   static lsamples: RumbleSample[] = [];
   static rsamples: RumbleSample[] = [];
@@ -49,24 +50,24 @@ export class CameraShakeManager {
 
       for(let i = 0; i < lsamples; i++){
         const time = parseFloat(rumble['ltime'+(i+1)]);
-        
+
         CameraShakeManager.lsamples.push({
           magnitude: parseFloat(rumble['lmagnitude'+(i+1)]),
           time: time,
           timeMax: time
         })
       }
-      
+
       for(let i = 0; i < rsamples; i++){
         const time = parseFloat(rumble['rtime'+(i+1)]);
-        
+
         CameraShakeManager.rsamples.push({
           magnitude: parseFloat(rumble['rmagnitude'+(i+1)]),
           time: time,
           timeMax: time
         })
       }
-      
+
       CameraShakeManager.active = (lsamples > 0 || rsamples > 0);
     }
   }
@@ -78,7 +79,7 @@ export class CameraShakeManager {
     CameraShakeManager.active = false;
   }
 
-  static update(delta: number = 0, camera: THREE.Camera) {
+  static update(delta: number = 0, camera: Camera) {
     if(
       GameState.Mode == EngineMode.INGAME ||
       GameState.Mode == EngineMode.DIALOG ||
@@ -103,7 +104,7 @@ export class CameraShakeManager {
         CameraShakeManager.position.x += (((Math.random() * 2 - 1) * sample.magnitude) * lPower) * .1;
         sample.time -= delta * 2;
       }
-      
+
 
       // Process right samples (Y-axis shake)
       for(let i = CameraShakeManager.rsamples.length - 1; i >= 0; i--){
@@ -126,7 +127,7 @@ export class CameraShakeManager {
         if(sample.time > 0){ continue; }
         CameraShakeManager.lsamples.splice(lLeft, 1);
       }
-      
+
       while(rRight--){
         let sample = CameraShakeManager.rsamples[rRight];
         if(!sample){ continue; }

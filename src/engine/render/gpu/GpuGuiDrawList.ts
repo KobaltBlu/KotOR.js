@@ -1,0 +1,392 @@
+import { GUI_CHROME_REGION_CORNER, GUI_CHROME_REGION_EDGE, chromeWorldQuadCorners, type ChromeWorldQuad } from "@engine/gui/chromeGeometry";
+import { GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GuiDrawState";
+import type { GuiChromeState, GuiRgb, GuiSolidQuad, GuiSprite, GuiTextLayout, GuiTextState, GuiTextureRef, GuiValue } from "@engine/gui/GuiDrawState";
+
+/** A node of the game's GUI scene tree (menus, controls, their chrome and text meshes). */
+export interface GuiSceneNode {
+  visible?: boolean;
+  renderOrder?: number;
+  matrixWorld?: { elements: ArrayLike<number> };
+  material?: { visible?: boolean };
+  children?: GuiSceneNode[];
+  /** Chrome, text and portal meshes carry their draw records. */
+  userData?: { guiChrome?: GuiChromeSource; guiText?: GuiTextSource; guiPortal?: GuiPortalSource; guiSolid?: GuiSolidQuad; guiSprite?: GuiSprite };
+}
+
+/** A chrome mesh's pieces and state. */
+export interface GuiChromeSource {
+  quads?: ChromeWorldQuad[];
+  state?: GuiChromeState;
+  /** Corner uvs (TL, TR, BL, BR) replacing a single piece's. */
+  uvs?: ArrayLike<number>;
+}
+
+/** A text mesh's glyph layout and material state. */
+export interface GuiTextSource {
+  layout?: GuiTextLayout;
+  material?: { visible?: boolean; uniforms?: GuiTextState };
+}
+
+/**
+ * A separately built GUI scene shown through a quad (list box contents):
+ * its nodes are drawn through the quad's transform, clipped to the quad's
+ * local rectangle, at the quad's place in the draw order.
+ */
+export interface GuiPortalSource {
+  root: GuiSceneNode;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/**
+ * Camera-facing sprites placed in the 3D world, drawn under the GUI: each
+ * node's world position seen through the world camera. Sprite nodes (target
+ * reticles) are sized by their world scale in world units; text nodes
+ * (floating combat text, object labels) keep a constant size on screen, their
+ * world scale giving clip units per glyph unit.
+ */
+export interface GuiWorldSprites {
+  nodes: readonly GuiSceneNode[];
+  /** World camera view matrix (column-major). */
+  view: ArrayLike<number>;
+  /** World camera projection (column-major). */
+  projection: ArrayLike<number>;
+}
+
+/**
+ * Vertex layout: clip xy, uv, border tint rgba, highlight tint rgba,
+ * mode (0 border, 1 highlight where it has alpha, 2 highlight over border), opacity.
+ */
+export const GUI_VERTEX_FLOATS = 14;
+
+/** A run of triangles sharing one texture pair and clip. */
+export interface GuiBatch {
+  border: string | null;
+  highlight: string | null;
+  first: number;
+  count: number;
+  /** Scissor rectangle in NDC (x0, y0, x1, y1), or null for the full target. */
+  clip: readonly number[] | null;
+}
+
+interface Item {
+  order: number;
+  z: number;
+  seq: number;
+  border: string | null;
+  highlight: string | null;
+  clip: readonly number[] | null;
+  /** Vertex floats (triangle list). */
+  vertices: number[];
+  /** A portal's own items, sorted, drawn in its place. */
+  children: Item[] | null;
+}
+
+/**
+ * Builds the GUI's frame: every visible control's chrome pieces and text
+ * glyphs as clip-space triangles, in the order the GUI draws them
+ * (render order, then back to front, then tree order), batched by texture.
+ */
+export class GpuGuiDrawList {
+  vertices = new Float32Array(0);
+  vertexCount = 0;
+  readonly batches: GuiBatch[] = [];
+  private readonly items: Item[] = [];
+  private readonly pool: Item[] = [];
+  private readonly mvp = new Float64Array(16);
+  private out: Item[] = this.items;
+  private clip: readonly number[] | null = null;
+  private seq = 0;
+
+  /**
+   * @param root the GUI scene
+   * @param viewProjection the GUI camera's projection × view (column-major)
+   * @param world sprites in the 3D world, drawn beneath the GUI
+   */
+  build(root: GuiSceneNode | undefined, viewProjection: ArrayLike<number>, world?: GuiWorldSprites): void {
+    this.release(this.items);
+    this.items.length = 0;
+    this.batches.length = 0;
+    this.vertexCount = 0;
+    this.out = this.items;
+    this.clip = null;
+    this.seq = 0;
+    if (world) this.collectWorld(world);
+    if (root && root.visible !== false) this.collect(root, viewProjection);
+    if (!this.items.length) return;
+    let floats = 0;
+    const count = (items: Item[]): void => {
+      for (const item of items) {
+        floats += item.vertices.length;
+        if (item.children) count(item.children);
+      }
+    };
+    count(this.items);
+    if (this.vertices.length < floats) this.vertices = new Float32Array(Math.max(floats, this.vertices.length * 2, 1024));
+    let offset = 0;
+    let batch: GuiBatch | null = null;
+    const flatten = (items: Item[]): void => {
+      for (const item of items) {
+        if (item.children) {
+          flatten(item.children);
+          continue;
+        }
+        this.vertices.set(item.vertices, offset);
+        const first = offset / GUI_VERTEX_FLOATS;
+        const n = item.vertices.length / GUI_VERTEX_FLOATS;
+        offset += item.vertices.length;
+        if (batch && batch.border === item.border && batch.highlight === item.highlight && batch.clip === item.clip) {
+          batch.count += n;
+        } else {
+          batch = { border: item.border, highlight: item.highlight, first, count: n, clip: item.clip };
+          this.batches.push(batch);
+        }
+      }
+    };
+    flatten(this.items);
+    this.vertexCount = offset / GUI_VERTEX_FLOATS;
+  }
+
+  /** Gather a visible subtree's items into the current output, sorted. */
+  private collect(root: GuiSceneNode, viewProjection: ArrayLike<number>): void {
+    const visit = (node: GuiSceneNode): void => {
+      if (node.visible === false) return;
+      const data = node.userData;
+      if (data?.guiChrome) this.emitChrome(node, data.guiChrome, viewProjection, this.seq++);
+      else if (data?.guiText) this.emitText(node, data.guiText, viewProjection, this.seq++);
+      else if (data?.guiPortal) this.emitPortal(node, data.guiPortal, viewProjection, this.seq++);
+      else if (data?.guiSolid) this.emitSolid(node, data.guiSolid, viewProjection, this.seq++);
+      else if (data?.guiSprite) this.emitSprite(node, data.guiSprite, viewProjection, this.seq++);
+      for (const child of node.children ?? []) visit(child);
+    };
+    visit(root);
+    this.out.sort((a, b) => a.order - b.order || a.z - b.z || a.seq - b.seq);
+  }
+
+  /** World sprites as billboards: view-space quads around each node's position. */
+  private collectWorld(world: GuiWorldSprites): void {
+    const v = world.view, p = world.projection, m = this.mvp;
+    for (const node of world.nodes) {
+      const sprite = node.userData?.guiSprite, text = node.userData?.guiText, w = node.matrixWorld?.elements;
+      if ((!sprite?.texture && !text) || !w || node.visible === false || node.material?.visible === false) continue;
+      let sx = Math.hypot(w[0], w[1], w[2]), sy = Math.hypot(w[4], w[5], w[6]);
+      // Centre in view space, then the projection; the quad spans the view's x and y.
+      const cx = v[0] * w[12] + v[4] * w[13] + v[8] * w[14] + v[12];
+      const cy = v[1] * w[12] + v[5] * w[13] + v[9] * w[14] + v[13];
+      const cz = v[2] * w[12] + v[6] * w[13] + v[10] * w[14] + v[14];
+      if (text && p[15] === 0) {
+        // Constant screen size under perspective: grow with view depth.
+        sx *= -cz;
+        sy *= -cz;
+      }
+      m.fill(0);
+      for (let r = 0; r < 4; r++) {
+        m[r] = p[r] * sx;
+        m[4 + r] = p[4 + r] * sy;
+        m[12 + r] = p[r] * cx + p[4 + r] * cy + p[8 + r] * cz + p[12 + r];
+      }
+      if (m[15] <= 1e-6) continue; // behind the camera
+      if (text) {
+        this.textItem(text, -Infinity, 0, this.seq++);
+        continue;
+      }
+      const item = this.item(-Infinity, 0, this.seq++, sprite.texture.toLowerCase(), null);
+      const xs = [sprite.minX, sprite.maxX, sprite.minX, sprite.maxX], ys = [sprite.maxY, sprite.maxY, sprite.minY, sprite.minY];
+      const us = [0, 1, 0, 1], vs = [1, 1, 0, 0];
+      for (const q of QUAD_ORDER) this.vertex(item, xs[q], ys[q], us[q], vs[q], sprite.color, sprite.opacity, sprite.color, 0, 0, 1);
+      this.items.push(item);
+    }
+  }
+
+  private emitPortal(node: GuiSceneNode, portal: GuiPortalSource, viewProjection: ArrayLike<number>, seq: number): void {
+    if (node.material?.visible === false || !portal.root || portal.root.visible === false) return;
+    if (!this.prepare(node, viewProjection)) return;
+    const m = Float64Array.from(this.mvp);
+    // The portal's rectangle on screen, inside any enclosing clip.
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const x of [portal.left, portal.right]) {
+      for (const y of [portal.bottom, portal.top]) {
+        const w = m[3] * x + m[7] * y + m[15] || 1;
+        const cx = (m[0] * x + m[4] * y + m[12]) / w, cy = (m[1] * x + m[5] * y + m[13]) / w;
+        x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); y0 = Math.min(y0, cy); y1 = Math.max(y1, cy);
+      }
+    }
+    const outer = this.clip;
+    if (outer) {
+      x0 = Math.max(x0, outer[0]); y0 = Math.max(y0, outer[1]); x1 = Math.min(x1, outer[2]); y1 = Math.min(y1, outer[3]);
+    }
+    if (x1 <= x0 || y1 <= y0) return;
+    const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, null, null);
+    const children: Item[] = [];
+    const savedOut = this.out, savedClip = this.clip;
+    this.out = children;
+    this.clip = [x0, y0, x1, y1];
+    this.collect(portal.root, m);
+    this.out = savedOut;
+    this.clip = savedClip;
+    item.children = children;
+    this.out.push(item);
+  }
+
+  private release(items: Item[]): void {
+    for (const item of items) {
+      if (item.children) this.release(item.children);
+      item.children = null;
+      this.pool.push(item);
+    }
+  }
+
+  private item(order: number, z: number, seq: number, border: string | null, highlight: string | null): Item {
+    const item = this.pool.pop() ?? { order: 0, z: 0, seq: 0, border: null, highlight: null, clip: null, vertices: [], children: null };
+    item.order = order; item.z = z; item.seq = seq; item.border = border; item.highlight = highlight;
+    item.clip = this.clip;
+    item.children = null;
+    item.vertices.length = 0;
+    return item;
+  }
+
+  /** mvp = viewProjection × the mesh's world matrix; false when the mesh has none. */
+  private prepare(node: GuiSceneNode, viewProjection: ArrayLike<number>): boolean {
+    const w = node.matrixWorld?.elements;
+    if (!w) return false;
+    const p = viewProjection, m = this.mvp;
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        m[c * 4 + r] = p[r] * w[c * 4] + p[4 + r] * w[c * 4 + 1] + p[8 + r] * w[c * 4 + 2] + p[12 + r] * w[c * 4 + 3];
+      }
+    }
+    return true;
+  }
+
+  private emitChrome(node: GuiSceneNode, chrome: GuiChromeSource, viewProjection: ArrayLike<number>, seq: number): void {
+    const s = chrome.state, quads = chrome.quads;
+    if (!s || !quads?.length || node.material?.visible === false) return;
+    if (!this.prepare(node, viewProjection)) return;
+    const order = node.renderOrder ?? 0, z = node.matrixWorld!.elements[14];
+    const mode = s.hovered.value < 0.5 ? 0 : s.hoverMode.value < 0.5 ? 1 : 2;
+    const opacity = s.opacity.value;
+    for (const quad of quads) {
+      const region = Number.isFinite(quad.region) ? quad.region : GUI_CHROME_REGION_EDGE;
+      const frame = region < 1.5;
+      if (frame ? s.enableFrame.value < 0.5 : s.enableFill.value < 0.5) continue;
+      const maps = chromeMaps(s, region);
+      const border = maps.has.value > 0.5 ? textureName(maps.map) : null;
+      const highlight = mode !== 0 && maps.hasHighlight.value > 0.5 ? textureName(maps.highlightMap) : null;
+      if (!border && !highlight) continue;
+      const alpha = frame ? s.edgeOpacity.value : s.fillOpacity.value;
+      const tint = frame ? s.diffuse.value : s.fillDiffuse.value;
+      const highlightTint = frame ? s.highlightDiffuse.value : s.fillDiffuse.value;
+      const item = this.item(order, z, seq, border, highlight);
+      const corners = chromeWorldQuadCorners(quad);
+      const positions = corners.positions;
+      const uvs = quads.length === 1 && chrome.uvs ? chrome.uvs : corners.uvs;
+      // A renderer-drawn texture is top-down: flip it as well.
+      const flip = (!frame && s.fillFlipY.value > 0.5) !== !!border?.startsWith(GUI_RENDER_TARGET_PREFIX);
+      // Corners 0 TL, 1 TR, 2 BL, 3 BR: triangles (0,2,1) (2,3,1) as the chrome mesh.
+      for (const v of QUAD_ORDER) {
+        this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], flip ? 1 - uvs[v * 2 + 1] : uvs[v * 2 + 1],
+          tint, border ? alpha : 0, highlightTint, highlight ? alpha : 0, mode, opacity);
+      }
+      this.out.push(item);
+    }
+  }
+
+  private emitSolid(node: GuiSceneNode, solid: GuiSolidQuad, viewProjection: ArrayLike<number>, seq: number): void {
+    if (node.material?.visible === false || !this.prepare(node, viewProjection)) return;
+    const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, null, null);
+    const quad = (x0: number, x1: number, y0: number, y1: number): void => {
+      const xs = [x0, x1, x0, x1], ys = [y1, y1, y0, y0];
+      for (const v of QUAD_ORDER) this.vertex(item, xs[v], ys[v], 0, 0, solid.color, solid.opacity, solid.color, 0, 0, 1);
+    };
+    const { minX, maxX, minY, maxY, outline } = solid;
+    if (outline && outline > 0) {
+      // Thickness in GUI units: undo the node's own scale.
+      const m = node.matrixWorld!.elements;
+      const tx = Math.min(outline / (Math.hypot(m[0], m[1], m[2]) || 1), (maxX - minX) / 2);
+      const ty = Math.min(outline / (Math.hypot(m[4], m[5], m[6]) || 1), (maxY - minY) / 2);
+      quad(minX, maxX, maxY - ty, maxY);
+      quad(minX, maxX, minY, minY + ty);
+      quad(minX, minX + tx, minY + ty, maxY - ty);
+      quad(maxX - tx, maxX, minY + ty, maxY - ty);
+    } else {
+      quad(minX, maxX, minY, maxY);
+    }
+    this.out.push(item);
+  }
+
+  private emitSprite(node: GuiSceneNode, sprite: GuiSprite, viewProjection: ArrayLike<number>, seq: number): void {
+    if (node.material?.visible === false || !this.prepare(node, viewProjection)) return;
+    const texture = sprite.texture ? sprite.texture.toLowerCase() : null;
+    const mask = sprite.mask ?? null;
+    if (mask && !texture) return;
+    const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, texture, mask ? mask.name : null);
+    const xs = [sprite.minX, sprite.maxX, sprite.minX, sprite.maxX], ys = [sprite.maxY, sprite.maxY, sprite.minY, sprite.minY];
+    const us = [0, 1, 0, 1], vs = [1, 1, 0, 0];
+    const flip = !!texture?.startsWith(GUI_RENDER_TARGET_PREFIX);
+    const tileX = sprite.tileX ?? 1, tileY = sprite.tileY ?? 1;
+    for (const v of QUAD_ORDER) {
+      if (mask) {
+        // Mask rows run bottom-up; the GPU texture's v runs top-down.
+        const maskUv = { r: us[v], g: 1 - vs[v], b: 0 };
+        this.vertex(item, xs[v], ys[v], us[v] * tileX, vs[v] * tileY, sprite.color, 1, maskUv, 0, 3, sprite.opacity);
+      } else if (sprite.edgeFade) {
+        const across = { r: us[v], g: vs[v], b: sprite.time ?? 0 };
+        this.vertex(item, xs[v], ys[v], us[v], flip ? 1 - vs[v] : vs[v], sprite.color, 1, across, 0, 4, sprite.opacity);
+      } else {
+        this.vertex(item, xs[v], ys[v], us[v], flip ? 1 - vs[v] : vs[v], sprite.color, sprite.opacity, sprite.color, 0, 0, 1);
+      }
+    }
+    this.out.push(item);
+  }
+
+  private emitText(node: GuiSceneNode, text: GuiTextSource, viewProjection: ArrayLike<number>, seq: number): void {
+    const layout = text.layout, uniforms = text.material?.uniforms;
+    if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
+    const font = textureName(uniforms.map);
+    if (!font || !this.prepare(node, viewProjection)) return;
+    this.textItem(text, node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq);
+  }
+
+  /** A text mesh's glyphs through the current mvp. */
+  private textItem(text: GuiTextSource, order: number, z: number, seq: number): void {
+    const layout = text.layout, uniforms = text.material?.uniforms;
+    if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
+    const font = textureName(uniforms.map);
+    if (!font) return;
+    const item = this.item(order, z, seq, font, null);
+    const { positions, uvs, indices } = layout;
+    const tint = uniforms.diffuse.value, alpha = uniforms.opacity.value;
+    for (let i = 0; i < indices.length; i++) {
+      const v = indices[i];
+      this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], uvs[v * 2 + 1], tint, alpha, tint, 0, 0, 1);
+    }
+    this.out.push(item);
+  }
+
+  private vertex(item: Item, x: number, y: number, u: number, v: number, tint: GuiRgb, alpha: number, highlightTint: GuiRgb, highlightAlpha: number, mode: number, opacity: number): void {
+    const m = this.mvp;
+    const cw = m[3] * x + m[7] * y + m[15] || 1;
+    item.vertices.push(
+      (m[0] * x + m[4] * y + m[12]) / cw, (m[1] * x + m[5] * y + m[13]) / cw,
+      u, v,
+      tint.r, tint.g, tint.b, alpha,
+      highlightTint.r, highlightTint.g, highlightTint.b, highlightAlpha,
+      mode, opacity,
+    );
+  }
+}
+
+const QUAD_ORDER = [0, 2, 1, 2, 3, 1] as const;
+
+function textureName(ref: GuiValue<GuiTextureRef | null> | undefined): string | null {
+  const name = ref?.value?.name;
+  return name ? name.toLowerCase() : null;
+}
+
+function chromeMaps(s: GuiChromeState, region: number) {
+  if (region < 0.5 || region === GUI_CHROME_REGION_EDGE) return { map: s.edgeMap, has: s.hasEdgeMap, highlightMap: s.highlightEdgeMap, hasHighlight: s.hasHighlightEdgeMap };
+  if (region < 1.5 || region === GUI_CHROME_REGION_CORNER) return { map: s.cornerMap, has: s.hasCornerMap, highlightMap: s.highlightCornerMap, hasHighlight: s.hasHighlightCornerMap };
+  return { map: s.fillMap, has: s.hasFillMap, highlightMap: s.highlightFillMap, hasHighlight: s.hasHighlightFillMap };
+}

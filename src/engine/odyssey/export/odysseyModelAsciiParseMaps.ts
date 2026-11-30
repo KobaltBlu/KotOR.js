@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Quaternion } from "@math";
 import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -28,15 +28,15 @@ export function asciiClassificationToEnum(word: string): OdysseyModelClass {
   }
 }
 
-export function axisAngleToQuaternion(ax: number, ay: number, az: number, angle: number): THREE.Quaternion {
+export function axisAngleToQuaternion(ax: number, ay: number, az: number, angle: number): Quaternion {
   const len = Math.hypot(ax, ay, az);
-  if (len < 1e-8) return new THREE.Quaternion(0, 0, 0, 1);
+  if (len < 1e-8) return new Quaternion(0, 0, 0, 1);
   const nx = ax / len;
   const ny = ay / len;
   const nz = az / len;
   const half = angle * 0.5;
   const s = Math.sin(half);
-  return new THREE.Quaternion(nx * s, ny * s, nz * s, Math.cos(half)).normalize();
+  return new Quaternion(nx * s, ny * s, nz * s, Math.cos(half)).normalize();
 }
 
 export interface ParsedControllerKeySpec {

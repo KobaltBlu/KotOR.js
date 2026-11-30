@@ -5,12 +5,18 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { GameState } from "@engine/runtime/GameState";
 import { TalentSpell } from "@engine/talents";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { MDLLoader } from "@engine/loaders";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { playSpellProjectileTravelAnimation } from "@engine/combat/combat-projectile";
 import { resolveSpellProjectileModelResRef } from "@engine/combat/spell-projectile-model";
-import { sampleSpellProjectilePosition } from "@engine/combat/spell-projectile-motion";
+import {
+  planGrenadeFlight,
+  sampleSpellProjectilePosition,
+  spellProjectileFacesFlight,
+} from "@engine/combat/spell-projectile-motion";
+import { areaGrenadeGroundProbe } from "@engine/combat/grenade-ground-probe";
 import { resolveSpellProjectilePathType } from "@engine/combat/spell-projectile-time";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
 import type { Item } from "@engine/module/Item";
@@ -33,8 +39,8 @@ export class EventBroadcastSafeProjectile extends GameEvent {
   projectilePath: number = 6;
   /** Optional item id for grenade projmodel fallback. */
   itemId: number = 0;
-  origin: THREE.Vector3 = new THREE.Vector3();
-  destination: THREE.Vector3 = new THREE.Vector3();
+  origin: Vector3 = new Vector3();
+  destination: Vector3 = new Vector3();
   /** When SpellCastInstance already owns the projectile, skip spawn. */
   alreadySpawned: boolean = false;
 
@@ -91,14 +97,14 @@ export class EventBroadcastSafeProjectile extends GameEvent {
   private async broadcastSafeProjectileSpell(opts: {
     caster: GameObject;
     target?: GameObject;
-    origin: THREE.Vector3;
-    destination: THREE.Vector3;
+    origin: Vector3;
+    destination: Vector3;
     spell: TalentSpell | undefined;
     item?: Item;
     flightMs: number;
     projectilePath?: number;
     alreadySpawned?: boolean;
-  }): Promise<OdysseyModel3D | undefined> {
+  }): Promise<GpuOdysseyModel | undefined> {
     if(opts.alreadySpawned) return undefined;
     const projmodel = resolveSpellProjectileModelResRef(opts.spell, opts.item);
     if(!projmodel) return undefined;
@@ -106,7 +112,7 @@ export class EventBroadcastSafeProjectile extends GameEvent {
     try{
       const mdl = await MDLLoader.loader.load(projmodel.toLowerCase());
       if(!mdl) return undefined;
-      const model = await OdysseyModel3D.FromMDL(mdl, {
+      const model = await GameModels.create(mdl, {
         context: opts.caster.context || GameState,
       });
       if(!model) return undefined;
@@ -124,24 +130,31 @@ export class EventBroadcastSafeProjectile extends GameEvent {
         resolveSpellProjectilePathType(opts.spell?.projtype) ||
         ProjectilePath.GRENADE;
       const spiralSign = Math.random() < 0.5 ? -1 : 1;
-      const lookAhead = new THREE.Vector3();
+      const lookAhead = new Vector3();
+      const grenadeWaypoints = pathType === ProjectilePath.GRENADE
+        ? planGrenadeFlight(from, to, flight, areaGrenadeGroundProbe(GameState.module?.area))
+        : undefined;
+      const facesFlight = spellProjectileFacesFlight(opts.spell?.projorientation);
 
       const tick = () => {
         const progress = Math.min(1, (performance.now() - start) / flight);
         sampleSpellProjectilePosition(pathType, from, to, progress, model.position, {
           totalMs: flight,
           spiralSign,
+          grenadeWaypoints,
         });
-        sampleSpellProjectilePosition(
-          pathType,
-          from,
-          to,
-          Math.min(1, progress + 0.05),
-          lookAhead,
-          { totalMs: flight, spiralSign }
-        );
-        if(lookAhead.distanceToSquared(model.position) > 0.0001){
-          model.lookAt(lookAhead);
+        if(facesFlight){
+          sampleSpellProjectilePosition(
+            pathType,
+            from,
+            to,
+            Math.min(1, progress + 0.05),
+            lookAhead,
+            { totalMs: flight, spiralSign, grenadeWaypoints }
+          );
+          if(lookAhead.distanceToSquared(model.position) > 0.0001){
+            model.lookAt(lookAhead);
+          }
         }
         if(progress < 1){
           requestAnimationFrame(tick);

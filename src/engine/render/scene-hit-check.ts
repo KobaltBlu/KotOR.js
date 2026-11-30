@@ -1,12 +1,12 @@
-import * as THREE from "three";
+import { Raycaster, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Door } from "@engine/module/Door";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
+import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameState } from "@engine/runtime/GameState";
 
-const _dir = new THREE.Vector3();
+const _dir = new Vector3();
 /** Scratch list of LOS-blocking walkmesh faces (reused per cast). */
 const _losFaces: OdysseyFace3[] = [];
 
@@ -40,9 +40,9 @@ function collectLosBlockingFaces(faces: OdysseyFace3[] | undefined): OdysseyFace
  */
 export function sceneHitCheckSegment(
   area: Area | undefined | null,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
-  raycaster: THREE.Raycaster = GameState.raycaster,
+  from: Vector3,
+  to: Vector3,
+  raycaster: Raycaster = GameState.raycaster,
 ): boolean {
   if(!area){
     return false;

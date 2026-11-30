@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const clippedMock = jest.fn();
 const staticDetailedMock = jest.fn();
@@ -54,7 +54,7 @@ describe("probeDriveStepClear", () => {
     clippedMock.mockReturnValue({
       ok: true,
       clearT: 1,
-      clearPoint: new THREE.Vector3(1, 0, 0),
+      clearPoint: new Vector3(1, 0, 0),
       minZ: 0,
       maxZ: 0,
     });
@@ -62,8 +62,8 @@ describe("probeDriveStepClear", () => {
   });
 
   it("returns clear without calling refine when clip + static pass", () => {
-    const from = new THREE.Vector3(0, 0, 0);
-    const to = new THREE.Vector3(2, 0, 0);
+    const from = new Vector3(0, 0, 0);
+    const to = new Vector3(2, 0, 0);
     const hit = probeDriveStepClear(area, from, to, { personalSpace: 0.5 });
     expect(hit.clear).toBe(true);
     expect(hit.clearT).toBe(1);
@@ -81,8 +81,8 @@ describe("probeDriveStepClear", () => {
     });
     probeDriveStepClear(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(1, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(1, 0, 0),
       { personalSpace: 0.4 }
     );
     expect(area.getWalkCandidatesForBox).toHaveBeenCalledTimes(1);
@@ -95,9 +95,9 @@ describe("probeDriveStepClear", () => {
   it("derives clearT from stadium hitPoint without refine", () => {
     staticDetailedMock.mockImplementation((
       _a: unknown,
-      from: THREE.Vector3,
-      to: THREE.Vector3,
-      options: { hit?: { kind: number; hitPoint: THREE.Vector3; normal: THREE.Vector3 } }
+      from: Vector3,
+      to: Vector3,
+      options: { hit?: { kind: number; hitPoint: Vector3; normal: Vector3 } }
     ) => {
       if(options.hit){
         options.hit.kind = 1;
@@ -113,8 +113,8 @@ describe("probeDriveStepClear", () => {
 
     const hit = probeDriveStepClear(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(10, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(10, 0, 0),
       { personalSpace: 0.5 }
     );
     expect(hit.clear).toBe(false);
@@ -128,14 +128,14 @@ describe("probeDriveStepClear", () => {
     clippedMock.mockReturnValue({
       ok: false,
       clearT: 0.3,
-      clearPoint: new THREE.Vector3(3, 0, 0),
+      clearPoint: new Vector3(3, 0, 0),
       minZ: 0,
       maxZ: 0,
     });
     const hit = probeDriveStepClear(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(10, 0, 0)
+      new Vector3(0, 0, 0),
+      new Vector3(10, 0, 0)
     );
     expect(hit.clear).toBe(false);
     expect(hit.clearT).toBeCloseTo(0.3, 5);

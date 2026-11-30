@@ -1,8 +1,10 @@
 import type { GameObject } from "@engine/module/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { OdysseyWalkMesh, WalkmeshEdge } from "@engine/odyssey";
-import * as THREE from "three";
-import { OdysseyFace3 } from "@engine/render/three/odyssey";
+import { isSceneNode } from "@engine/render/sceneNode";
+import type { Node } from "@gpu/scene/Node";
+import { Box3, Matrix4, Vector3 } from "@math";
+import { OdysseyFace3 } from "@engine/render/odyssey";
 import {
   findWalkableAttachmentAt,
 } from "@engine/movement/area-movement-queries";
@@ -26,16 +28,16 @@ export class CollisionContext {
   surfaceId: number;
   groundFace: OdysseyFace3;
   lastGroundFace: OdysseyFace3;
-  wm_c_point: THREE.Vector3 = new THREE.Vector3();
+  wm_c_point: Vector3 = new Vector3();
   lastRoom: AreaRoom;
 
-  box = new THREE.Box3();
+  box = new Box3();
   edges: WalkmeshEdge[] = [];
 
-  private cachedLocalBounds = new THREE.Box3();
-  private cachedBoundsSource?: THREE.Object3D;
-  private cachedBoundsScale = new THREE.Vector3(NaN, NaN, NaN);
-  private cachedBoundsInverse = new THREE.Matrix4();
+  private cachedLocalBounds = new Box3();
+  private cachedBoundsSource?: Node;
+  private cachedBoundsScale = new Vector3(NaN, NaN, NaN);
+  private cachedBoundsInverse = new Matrix4();
 
   /** @deprecated Transitional — throttles unroomed attachment recovery. */
   roomCheckTimer: number = 0;
@@ -54,16 +56,19 @@ export class CollisionContext {
    * Refresh collision / path-query world AABB from the object's model/container.
    * Not for generic render frustum culling ownership.
    */
-  refreshObjectBounds(forceLocal: boolean = false, sweptForce?: THREE.Vector3): void {
-    const source = this.object.model instanceof THREE.Object3D
+  refreshObjectBounds(forceLocal: boolean = false, sweptForce?: Vector3): void {
+    const source = isSceneNode(this.object.model)
       ? this.object.model
       : this.object.container;
     const transformRoot = this.object.container || source;
     if(!source || !transformRoot || !this.object.box) return;
 
     if(forceLocal || this.object.collisionMatrixDirty || transformRoot.matrixWorldNeedsUpdate){
+      // Only the root's world matrix is needed here: descendants recompose
+      // lazily when read (their parent version moved), so a moving creature
+      // does not recompose its whole skeleton for its bounds.
       transformRoot.updateMatrix();
-      transformRoot.updateMatrixWorld(forceLocal);
+      transformRoot.updateWorldMatrix(true, false, forceLocal);
       this.object.collisionMatrixDirty = false;
     }
 
@@ -75,20 +80,10 @@ export class CollisionContext {
       forceLocal ||
       this.object.collisionBoundsDirty
     ){
-      // transformRoot.updateMatrixWorld already walked descendants; only refresh
-      // source when it is an independent graph (not the root or under it).
-      if(source !== transformRoot && source.parent !== transformRoot){
-        let underRoot = false;
-        let p = source.parent;
-        while(p){
-          if(p === transformRoot){ underRoot = true; break; }
-          p = p.parent;
-        }
-        if(!underRoot){
-          source.updateMatrixWorld(forceLocal);
-        }
-      }
-      // Mesh-derived local AABB only — MDL header OdysseyModel3D.box is often
+      // The mesh bounds read every descendant's world matrix: bring the
+      // source's subtree current (only when the local bounds are rebuilt).
+      source.updateWorldMatrix(true, true, forceLocal);
+      // Mesh-derived local AABB only — MDL header model box is often
       // the Aurora default (±5 / 10m) and inflates mouse-pick / collision boxes.
       this.cachedLocalBounds.setFromObject(source);
       this.cachedBoundsInverse.copy(transformRoot.matrixWorld).invert();

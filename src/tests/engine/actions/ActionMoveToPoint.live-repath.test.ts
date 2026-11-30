@@ -3,24 +3,15 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const mockPlotPath = jest.fn();
 const mockWalkUpdate = jest.fn();
 
-jest.mock("@engine/render/three/odyssey", () => ({
+jest.mock("@engine/render/odyssey", () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
-  OdysseyEmitter3D: class {},
   OdysseyLight3D: class {},
-}));
-
-jest.mock("@engine/render/three/odyssey/OdysseyModel3D", () => ({
-  OdysseyModel3D: class {},
-}));
-
-jest.mock("@engine/render/OdysseyRenderPipeline", () => ({
-  OdysseyRenderPipeline: {},
 }));
 
 jest.mock("@engine/runtime/GameState", () => ({
@@ -34,6 +25,13 @@ jest.mock("@engine/runtime/GameState", () => ({
             id: 2,
             position: { x: 1.174, y: 0, z: 0 },
             isDead: () => false,
+          };
+        }
+        if(id === 3){
+          return {
+            id: 3,
+            __waypoint: true,
+            position: { x: 1.174, y: 0, z: 0 },
           };
         }
         return undefined;
@@ -75,9 +73,18 @@ jest.mock("@engine/pathfinding/inter-area-path", () => ({
 
 jest.mock("@core/utility/BitWise", () => ({
   BitWise: {
-    InstanceOfObject: (value: unknown) => typeof value === "object" && value !== null,
+    // Objects are every type here except waypoints (a waypoint target is a
+    // place, not a use-range target), unless they say so.
+    InstanceOfObject: (value: unknown, mask: number) =>
+      typeof value === "object" && value !== null &&
+      (mask !== (1 << 18) /* GameObjectType.Waypoint */ || !!(value as { __waypoint?: boolean }).__waypoint),
     InstanceOf: () => true,
   },
+}));
+
+const mockTeleport = jest.fn();
+jest.mock("@engine/movement/teleport", () => ({
+  teleportObject: (...args: unknown[]) => mockTeleport(...args),
 }));
 
 jest.mock("@engine/combat/attack-range", () => ({
@@ -111,8 +118,9 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { WalkPathCode } from "@engine/pathfinding/build-walk-path";
 import type { Creature } from "@engine/module/Creature";
+import { GameState } from "@engine/runtime/GameState";
 
-function makeMockPath(points: THREE.Vector3[]) {
+function makeMockPath(points: Vector3[]) {
   const path: any = {
     points: points.map((v) => ({ vector: v.clone() })),
     fixWalkEdges: jest.fn(),
@@ -123,9 +131,9 @@ function makeMockPath(points: THREE.Vector3[]) {
       return this.points.shift();
     },
     clone() {
-      return makeMockPath(this.points.map((p: { vector: THREE.Vector3 }) => p.vector));
+      return makeMockPath(this.points.map((p: { vector: Vector3 }) => p.vector));
     },
-    merge(other: { points: Array<{ vector: THREE.Vector3 }> }) {
+    merge(other: { points: Array<{ vector: Vector3 }> }) {
       const end = this.points[this.points.length - 1];
       const start = other.points[0];
       let rest = other.points;
@@ -162,7 +170,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
     mockEnsureSafeStanding.mockReset();
     mockEnsureSafeStanding.mockReturnValue(false);
     mockFindSafeLocation.mockReset();
-    mockFindSafeLocation.mockImplementation((_area: unknown, center: THREE.Vector3, out: THREE.Vector3) => {
+    mockFindSafeLocation.mockImplementation((_area: unknown, center: Vector3, out: Vector3) => {
       out.copy(center);
       return true;
     });
@@ -170,7 +178,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
     mockPlotPath.mockReturnValue({
       code: WalkPathCode.Ready,
       path: {
-        points: [{ vector: new THREE.Vector3(5, 0, 0) }],
+        points: [{ vector: new Vector3(5, 0, 0) }],
         fixWalkEdges: () => {},
         setColor: () => {},
         realtime: true,
@@ -183,10 +191,10 @@ describe("ActionMoveToPoint live-chase repath", () => {
   it("repathToLiveTargetInPlace does not zero walkSpeedFactor", () => {
     const owner = {
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 0.85,
@@ -197,7 +205,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
 
     const target = {
       id: 2,
-      position: new THREE.Vector3(8, 0, 0),
+      position: new Vector3(8, 0, 0),
       area: { id: 1 },
       isDead: () => false,
     };
@@ -229,16 +237,16 @@ describe("ActionMoveToPoint live-chase repath", () => {
   });
 
   it("repathToLiveTargetInPlace falls back to live target when open/safe walk location fails", () => {
-    mockFindSafeLocation.mockImplementation((_area: unknown, center: THREE.Vector3, out: THREE.Vector3) => {
+    mockFindSafeLocation.mockImplementation((_area: unknown, center: Vector3, out: Vector3) => {
       out.set(-1, -1, -1);
       return false;
     });
     const owner = {
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone().set(99, 99, 0),
+        getNearestWalkablePoint: (p: Vector3) => p.clone().set(99, 99, 0),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 0.85,
@@ -249,7 +257,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
 
     const target = {
       id: 2,
-      position: new THREE.Vector3(8, 0, 0),
+      position: new Vector3(8, 0, 0),
       area: { id: 1 },
       isDead: () => false,
     };
@@ -276,12 +284,12 @@ describe("ActionMoveToPoint live-chase repath", () => {
   it("calculatePath plots in the owner area, not the module singleton area", () => {
     const ownerArea = {
       id: 99,
-      getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
       isPointWalkable: () => true,
     };
     const owner = {
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       rotation: { z: 0 },
       area: ownerArea,
       walkSpeedFactor: 0.85,
@@ -320,7 +328,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
   it("syncs cleared owner path after tickCreatureWalk / walk tick blocks", () => {
     let ownerPath: any;
     const path = {
-      points: [{ vector: new THREE.Vector3(5, 0, 0) }],
+      points: [{ vector: new Vector3(5, 0, 0) }],
       fixWalkEdges: () => {},
       setColor: () => {},
       realtime: true,
@@ -329,11 +337,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
     };
     const owner = {
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 0.85,
@@ -388,11 +396,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
     // MoveToPoint used only param-6 — hung PauseConversation forever.
     const owner = {
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 1,
@@ -435,11 +443,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
     // UseObject never run after walking into range (must re-click).
     const owner = {
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 1,
@@ -478,10 +486,57 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(owner.clearLocomotionState).toHaveBeenCalled();
   });
 
+  it("does not end a move to a waypoint at use range (its own range decides)", () => {
+    // A walker asked for 0.45 m of a waypoint must not stop at use range and
+    // have its script ask again forever.
+    const owner = {
+      id: 1,
+      position: new Vector3(0, 0, 0),
+      rotation: { z: 0 },
+      area: {
+        id: 1,
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
+        isPointWalkable: () => true,
+      },
+      walkSpeedFactor: 1,
+      locomotionScale: 1,
+      movementSpeed: 1,
+      helperColor: 0,
+      setComputedPath: jest.fn(),
+      getComputedPath: jest.fn(),
+      clearLocomotionState: jest.fn(),
+      setFacing: jest.fn(),
+      setAnimationState: jest.fn(),
+      getWalkSpeed: () => 1.7,
+      getRunSpeed: () => 5.4,
+      openSpot: undefined,
+      force: 0,
+      speed: 0,
+      animState: 0,
+      collisionTimer: 0,
+      blockingTimer: 0,
+    } as unknown as Creature;
+
+    mockIsInUseRange.mockReturnValue(true);
+
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    action.setParameter(0, ActionParameterType.FLOAT, 1.174);
+    action.setParameter(1, ActionParameterType.FLOAT, 0);
+    action.setParameter(2, ActionParameterType.FLOAT, 0);
+    action.setParameter(3, ActionParameterType.DWORD, 1);
+    action.setParameter(4, ActionParameterType.DWORD, 3);
+    action.setParameter(5, ActionParameterType.INT, 1);
+    action.setParameter(6, ActionParameterType.FLOAT, 0.45);
+
+    expect(action.update(1 / 60)).not.toBe(ActionStatus.COMPLETE);
+    expect(owner.clearLocomotionState).not.toHaveBeenCalled();
+  });
+
   it("on walkmesh BLOCKED with stale hop, replots from current position", () => {
     const pathPoints = [
-      { vector: new THREE.Vector3(79.16, 74.6, 0) },
-      { vector: new THREE.Vector3(80.32, 73.0, 0) },
+      { vector: new Vector3(79.16, 74.6, 0) },
+      { vector: new Vector3(80.32, 73.0, 0) },
     ];
     const path = {
       points: pathPoints,
@@ -496,11 +551,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
     let ownerPath: unknown = path;
     const owner = {
       id: 1,
-      position: new THREE.Vector3(79.62, 72.31, 0),
+      position: new Vector3(79.62, 72.31, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 1,
@@ -536,7 +591,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
     mockPlotPath.mockReturnValue({
       code: WalkPathCode.Ready,
       path: {
-        points: [{ vector: new THREE.Vector3(80.32, 73.0, 0) }],
+        points: [{ vector: new Vector3(80.32, 73.0, 0) }],
         fixWalkEdges: () => {},
         setColor: () => {},
         realtime: false,
@@ -578,7 +633,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
 
   it("throttles jam repath+detour to at most once per 500ms", () => {
     const makePath = () => {
-      const pathPoints = [{ vector: new THREE.Vector3(79.16, 74.6, 0) }];
+      const pathPoints = [{ vector: new Vector3(79.16, 74.6, 0) }];
       return {
         points: pathPoints,
         fixWalkEdges: () => {},
@@ -591,11 +646,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
     let ownerPath: unknown = makePath();
     const owner = {
       id: 1,
-      position: new THREE.Vector3(79.62, 72.31, 0),
+      position: new Vector3(79.62, 72.31, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 1,
@@ -634,7 +689,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
     mockPlotPath.mockReturnValue({
       code: WalkPathCode.Ready,
       path: {
-        points: [{ vector: new THREE.Vector3(80.32, 73.0, 0) }],
+        points: [{ vector: new Vector3(80.32, 73.0, 0) }],
         fixWalkEdges: () => {},
         setColor: () => {},
         realtime: false,
@@ -688,7 +743,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
 
   it("on walkmesh BLOCKED when replot stays blocked, uses walk-clear detour", () => {
     const path = {
-      points: [{ vector: new THREE.Vector3(79.16, 75.05, 0) }],
+      points: [{ vector: new Vector3(79.16, 75.05, 0) }],
       fixWalkEdges: () => {},
       setColor: () => {},
       realtime: false,
@@ -698,11 +753,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
     let ownerPath: unknown = path;
     const owner = {
       id: 1,
-      position: new THREE.Vector3(78.95, 76.02, 0),
+      position: new Vector3(78.95, 76.02, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 1,
@@ -724,8 +779,8 @@ describe("ActionMoveToPoint live-chase repath", () => {
       pathFindApproachPersonalSpace: 0,
     } as unknown as Creature;
 
-    const detour = new THREE.Vector3(79.5, 76.02, 0);
-    const realDest = new THREE.Vector3(80.32, 73.0, 0);
+    const detour = new Vector3(79.5, 76.02, 0);
+    const realDest = new Vector3(80.32, 73.0, 0);
     mockWalkUpdate.mockReturnValue(3);
     mockIsWalkmeshHopBlocked
       .mockReturnValueOnce(true) // enter recovery
@@ -763,7 +818,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(action.getParameter<number>(0)).toBeCloseTo(realDest.x, 3);
     expect(action.getParameter<number>(1)).toBeCloseTo(realDest.y, 3);
     // Merged path installed: first hop toward detour, not immediate complete.
-    const installed = (action as { computedPath?: { points: Array<{ vector: THREE.Vector3 }> } }).computedPath;
+    const installed = (action as { computedPath?: { points: Array<{ vector: Vector3 }> } }).computedPath;
     expect(installed?.points?.length).toBeGreaterThan(1);
     expect(installed!.points[0].vector.x).toBeCloseTo(detour.x, 2);
     expect(mockWalkUpdate).toHaveBeenCalled();
@@ -771,7 +826,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
 
   it("off-walkmesh BLOCKED escape installs synthetic hop without mutating dest", () => {
     const path = {
-      points: [{ vector: new THREE.Vector3(79.16, 75.05, 0) }],
+      points: [{ vector: new Vector3(79.16, 75.05, 0) }],
       fixWalkEdges: () => {},
       setColor: () => {},
       realtime: false,
@@ -781,13 +836,13 @@ describe("ActionMoveToPoint live-chase repath", () => {
     let ownerPath: unknown = path;
     const owner = {
       id: 1,
-      position: new THREE.Vector3(78.95, 76.02, 0),
+      position: new Vector3(78.95, 76.02, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) =>
-          new THREE.Vector3(79.4, 76.02, p.z),
-        isPointWalkable: (p: THREE.Vector3) => p.x > 79.2,
+        getNearestWalkablePoint: (p: Vector3) =>
+          new Vector3(79.4, 76.02, p.z),
+        isPointWalkable: (p: Vector3) => p.x > 79.2,
       },
       walkSpeedFactor: 1,
       locomotionScale: 1,
@@ -808,8 +863,8 @@ describe("ActionMoveToPoint live-chase repath", () => {
       pathFindApproachPersonalSpace: 0,
     } as unknown as Creature;
 
-    const detour = new THREE.Vector3(79.4, 76.02, 0);
-    const realDest = new THREE.Vector3(80.32, 73.0, 0);
+    const detour = new Vector3(79.4, 76.02, 0);
+    const realDest = new Vector3(80.32, 73.0, 0);
     mockWalkUpdate.mockReturnValue(3);
     mockIsWalkmeshHopBlocked
       .mockReturnValueOnce(true) // enter recovery
@@ -842,7 +897,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(action.update(1 / 60)).toBe(ActionStatus.IN_PROGRESS);
     expect(action.target_position.x).toBeCloseTo(realDest.x, 3);
     expect(action.getParameter<number>(0)).toBeCloseTo(realDest.x, 3);
-    const installed = (action as { computedPath?: { points: Array<{ vector: THREE.Vector3 }> } }).computedPath;
+    const installed = (action as { computedPath?: { points: Array<{ vector: Vector3 }> } }).computedPath;
     expect(installed?.points?.length).toBeGreaterThan(0);
     expect(installed!.points[0].vector.x).toBeCloseTo(detour.x, 2);
   });
@@ -851,11 +906,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
     let ownerPath: unknown;
     const owner = {
       id: 1,
-      position: new THREE.Vector3(76.74, 83.28, 0),
+      position: new Vector3(76.74, 83.28, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 1,
@@ -878,8 +933,8 @@ describe("ActionMoveToPoint live-chase repath", () => {
       pathFindDrivePersonalSpace: -1,
     } as unknown as Creature;
 
-    const detour = new THREE.Vector3(77.89, 80.51, 0);
-    const realDest = new THREE.Vector3(80.32, 73.0, 0);
+    const detour = new Vector3(77.89, 80.51, 0);
+    const realDest = new Vector3(80.32, 73.0, 0);
     mockFindWalkClearDetour.mockReturnValue(detour);
     mockIsWalkmeshEdgeWalkClear.mockReturnValue(true);
     mockPathHopsAreWalkClear.mockReturnValue(true);
@@ -917,7 +972,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(mockIsWalkmeshEdgeWalkClear).toHaveBeenCalled();
     expect(action.target_position.x).toBeCloseTo(realDest.x, 3);
     expect(action.getParameter<number>(0)).toBeCloseTo(realDest.x, 3);
-    const installed = (action as { computedPath?: { points: Array<{ vector: THREE.Vector3 }> } }).computedPath;
+    const installed = (action as { computedPath?: { points: Array<{ vector: Vector3 }> } }).computedPath;
     expect(installed?.points?.length).toBeGreaterThan(1);
     const last = installed!.points[installed!.points.length - 1].vector;
     expect(last.x).toBeCloseTo(realDest.x, 2);
@@ -927,7 +982,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
 
   it("on walkmesh BLOCKED when replot and detour fail, returns FAILED", () => {
     const path = {
-      points: [{ vector: new THREE.Vector3(79.16, 75.05, 0) }],
+      points: [{ vector: new Vector3(79.16, 75.05, 0) }],
       fixWalkEdges: () => {},
       setColor: () => {},
       realtime: false,
@@ -937,11 +992,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
     let ownerPath: unknown = path;
     const owner = {
       id: 1,
-      position: new THREE.Vector3(78.95, 76.02, 0),
+      position: new Vector3(78.95, 76.02, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 1,
@@ -991,8 +1046,8 @@ describe("ActionMoveToPoint live-chase repath", () => {
     // Walkmesh BLOCKED must still complete once within arrive range.
     const path = {
       points: [
-        { vector: new THREE.Vector3(0.8, 0, 0) },
-        { vector: new THREE.Vector3(1.0, 0, 0) },
+        { vector: new Vector3(0.8, 0, 0) },
+        { vector: new Vector3(1.0, 0, 0) },
       ],
       fixWalkEdges: () => {},
       setColor: () => {},
@@ -1003,11 +1058,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
     let ownerPath: unknown = path;
     const owner = {
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 1,
@@ -1051,10 +1106,10 @@ describe("ActionMoveToPoint live-chase repath", () => {
   it("stopMoving on COMPLETE recovers via ensureSafeStandingPosition", () => {
     const owner = {
       id: 1,
-      position: new THREE.Vector3(1.0, 0, 0),
+      position: new Vector3(1.0, 0, 0),
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       rotation: { z: 0 },
@@ -1084,7 +1139,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
     action.setParameter(6, ActionParameterType.FLOAT, 0.5);
     action.target_position.set(1.0, 0, 0);
     (action as { computedPath?: unknown }).computedPath = makeMockPath([
-      new THREE.Vector3(1.0, 0, 0),
+      new Vector3(1.0, 0, 0),
     ]);
 
     expect(action.update(1 / 60)).toBe(ActionStatus.COMPLETE);
@@ -1095,11 +1150,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
   it("Incomplete mid-smooth path with points is driven (not discarded)", () => {
     const owner = {
       id: 1,
-      position: new THREE.Vector3(103.15, 99.27, 0),
+      position: new Vector3(103.15, 99.27, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 1,
@@ -1123,8 +1178,8 @@ describe("ActionMoveToPoint live-chase repath", () => {
 
     const midSmoothPath = {
       points: [
-        { vector: new THREE.Vector3(104, 99, 0) },
-        { vector: new THREE.Vector3(120, 95, 0) },
+        { vector: new Vector3(104, 99, 0) },
+        { vector: new Vector3(120, 95, 0) },
       ],
       smoothResume: { cursor: 1 },
       realtime: true,
@@ -1160,11 +1215,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
   it("Incomplete empty computedPath replots and pauses walk-in-place", () => {
     const owner = {
       id: 1,
-      position: new THREE.Vector3(112.1, 91.5, 0),
+      position: new Vector3(112.1, 91.5, 0),
       rotation: { z: 0 },
       area: {
         id: 1,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
         isPointWalkable: () => true,
       },
       walkSpeedFactor: 1,
@@ -1209,11 +1264,11 @@ describe("ActionMoveToPoint live-chase repath", () => {
       timer: -1,
       pop: () => {},
     };
-    (action as { pathFindInfo?: { lastCode: number; ownerId: number; origin: THREE.Vector3; dest: THREE.Vector3 } }).pathFindInfo = {
+    (action as { pathFindInfo?: { lastCode: number; ownerId: number; origin: Vector3; dest: Vector3 } }).pathFindInfo = {
       lastCode: WalkPathCode.Incomplete,
       ownerId: 1,
       origin: owner.position.clone(),
-      dest: new THREE.Vector3(178.8, 92.7, 0),
+      dest: new Vector3(178.8, 92.7, 0),
     };
     mockPlotPath.mockClear();
 
@@ -1228,7 +1283,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
     mockPlotPath.mockReturnValue({
       code: WalkPathCode.Ready,
       path: {
-        points: [{ vector: new THREE.Vector3(120, 91.5, 0) }],
+        points: [{ vector: new Vector3(120, 91.5, 0) }],
         fixWalkEdges: () => {},
         setColor: () => {},
         realtime: false,
@@ -1243,5 +1298,203 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(action.update(1 / 60)).toBe(ActionStatus.IN_PROGRESS);
     expect(mockPlotPath).toHaveBeenCalled();
     expect(mockWalkUpdate).toHaveBeenCalled();
+  });
+
+  it("replots a body-blocked creature at the retry cadence, not every tick, and keeps the timeout counting", () => {
+    let ownerPath: unknown = undefined;
+    const owner = {
+      id: 1,
+      position: new Vector3(0, 0, 0),
+      rotation: { z: 0 },
+      area: {
+        id: 1,
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
+        isPointWalkable: () => true,
+      },
+      walkSpeedFactor: 0,
+      locomotionScale: 1,
+      movementSpeed: 1,
+      helperColor: 0,
+      setComputedPath: jest.fn((p: unknown) => { ownerPath = p; }),
+      getComputedPath: jest.fn(() => ownerPath),
+      clearLocomotionState: jest.fn(),
+      setFacing: jest.fn(),
+      setAnimationState: jest.fn(),
+      getWalkSpeed: () => 1.7,
+      getRunSpeed: () => 5.4,
+      walk: false,
+      force: 0,
+      speed: 0,
+      collisionTimer: 0,
+      blockingTimer: 40,
+      pathBlockFailCount: 2,
+      pathFindApproachPersonalSpace: 0,
+    } as unknown as Creature;
+    // Each walk step is body-blocked: the walk tick drops the path again.
+    mockWalkUpdate.mockImplementation(() => { ownerPath = undefined; return 3; });
+    mockPlotPath.mockImplementation(() => ({
+      code: WalkPathCode.Ready,
+      path: {
+        points: [{ vector: new Vector3(5, 0, 0) }],
+        fixWalkEdges: () => {},
+        setColor: () => {},
+        realtime: false,
+        timer: 20,
+        pop: () => {},
+      },
+    }));
+
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    action.setParameter(0, ActionParameterType.FLOAT, 5);
+    action.setParameter(1, ActionParameterType.FLOAT, 0);
+    action.setParameter(2, ActionParameterType.FLOAT, 0);
+    action.setParameter(3, ActionParameterType.DWORD, 1);
+    action.setParameter(4, ActionParameterType.DWORD, 0x7f000000);
+    action.setParameter(5, ActionParameterType.INT, 0);
+    action.setParameter(6, ActionParameterType.FLOAT, 0.1);
+    action.setParameter(8, ActionParameterType.FLOAT, 10);
+
+    const tick = 1 / 120;
+    const plots = () => mockPlotPath.mock.calls.length;
+    expect(action.update(tick)).toBe(ActionStatus.IN_PROGRESS);
+    const afterFirst = plots();
+    expect(afterFirst).toBeGreaterThan(0);
+
+    // Ticks inside the cadence wait (no replot) while the timeout runs down.
+    for(let i = 0; i < 2; i++) expect(action.update(tick)).toBe(ActionStatus.IN_PROGRESS);
+    expect(plots()).toBe(afterFirst);
+    expect(action.getParameter<number>(8)).toBeCloseTo(10 - 3 * tick, 6);
+
+    // Once the cadence elapses it replots again.
+    for(let i = 0; i < 2; i++) action.update(tick);
+    expect(plots()).toBeGreaterThan(afterFirst);
+
+    // Not body-blocked: every tick may replot.
+    (owner as { pathBlockFailCount: number }).pathBlockFailCount = 0;
+    mockPlotPath.mockClear();
+    action.update(tick);
+    action.update(tick);
+    expect(plots()).toBeGreaterThanOrEqual(2);
+  });
+
+  it("ends the move when its timeout runs out, with the jump queued ahead", () => {
+    const queued: unknown[] = [];
+    (GameState.ActionFactory as unknown as Record<string, unknown>).ActionJumpToPoint = class {
+      parameters: unknown[] = [];
+      setParameter(i: number, _t: number, v: unknown){ this.parameters[i] = v; }
+    };
+    let ownerPath: unknown = undefined;
+    const owner = {
+      id: 1,
+      position: new Vector3(0, 0, 0),
+      rotation: { z: 0 },
+      area: { id: 1, getNearestWalkablePoint: (p: Vector3) => p.clone(), isPointWalkable: () => true },
+      walkSpeedFactor: 0,
+      locomotionScale: 1,
+      movementSpeed: 1,
+      helperColor: 0,
+      setComputedPath: jest.fn((p: unknown) => { ownerPath = p; }),
+      getComputedPath: jest.fn(() => ownerPath),
+      clearLocomotionState: jest.fn(),
+      setFacing: jest.fn(),
+      setAnimationState: jest.fn(),
+      getWalkSpeed: () => 1.7,
+      getRunSpeed: () => 5.4,
+      walk: false, force: 0, speed: 0, collisionTimer: 0, blockingTimer: 0,
+      pathBlockFailCount: 0,
+      pathFindApproachPersonalSpace: 0,
+      actionQueue: { addFront: (a: unknown) => { queued.unshift(a); } },
+    } as unknown as Creature;
+    mockWalkUpdate.mockImplementation(() => 1);
+    mockPlotPath.mockImplementation(() => ({
+      code: WalkPathCode.Ready,
+      path: {
+        points: [{ vector: new Vector3(5, 0, 0) }],
+        fixWalkEdges: () => {}, setColor: () => {}, realtime: false, timer: 20, pop: () => {},
+      },
+    }));
+
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    action.setParameter(0, ActionParameterType.FLOAT, 5);
+    action.setParameter(1, ActionParameterType.FLOAT, 0);
+    action.setParameter(2, ActionParameterType.FLOAT, 0);
+    action.setParameter(3, ActionParameterType.DWORD, 1);
+    action.setParameter(4, ActionParameterType.DWORD, 0x7f000000);
+    action.setParameter(5, ActionParameterType.INT, 0);
+    action.setParameter(6, ActionParameterType.FLOAT, 0.1);
+    action.setParameter(8, ActionParameterType.FLOAT, 0.02);
+
+    expect(action.update(0.01)).toBe(ActionStatus.IN_PROGRESS);
+    expect(queued.length).toBe(0);
+    // Out of time: the move ends (FAILED) and one jump goes ahead of it.
+    expect(action.update(0.015)).toBe(ActionStatus.FAILED);
+    expect(queued.length).toBe(1);
+  });
+
+  const unplannable = (timeout: number) => {
+    const queued: { parameters: unknown[] }[] = [];
+    (GameState.ActionFactory as unknown as Record<string, unknown>).ActionWait = class {
+      parameters: unknown[] = [];
+      setParameter(i: number, _t: number, v: unknown){ this.parameters[i] = v; }
+    };
+    let ownerPath: unknown = undefined;
+    const owner = {
+      id: 1,
+      position: new Vector3(0, 0, 0),
+      rotation: { z: 0 },
+      area: { id: 1, getNearestWalkablePoint: (p: Vector3) => p.clone(), isPointWalkable: () => true },
+      walkSpeedFactor: 0,
+      locomotionScale: 1,
+      movementSpeed: 1,
+      helperColor: 0,
+      setComputedPath: jest.fn((p: unknown) => { ownerPath = p; }),
+      getComputedPath: jest.fn(() => ownerPath),
+      clearLocomotionState: jest.fn(),
+      setFacing: jest.fn(),
+      setAnimationState: jest.fn(),
+      getWalkSpeed: () => 1.7,
+      getRunSpeed: () => 5.4,
+      walk: false, force: 0, speed: 0, collisionTimer: 0, blockingTimer: 0,
+      pathBlockFailCount: 0,
+      pathFindApproachPersonalSpace: 0,
+      actionQueue: { addFront: (a: { parameters: unknown[] }) => { queued.unshift(a); } },
+    } as unknown as Creature;
+    // No path, and no detour around the first hop either.
+    mockPlotPath.mockImplementation(() => ({ code: WalkPathCode.Fail, path: undefined }));
+    mockFindWalkClearDetour.mockImplementation(() => undefined);
+
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    action.setParameter(0, ActionParameterType.FLOAT, 3);
+    action.setParameter(1, ActionParameterType.FLOAT, 0);
+    action.setParameter(2, ActionParameterType.FLOAT, 0.4);
+    action.setParameter(3, ActionParameterType.DWORD, 1);
+    action.setParameter(4, ActionParameterType.DWORD, 0x7f000000);
+    action.setParameter(5, ActionParameterType.INT, 0);
+    action.setParameter(6, ActionParameterType.FLOAT, 0.45);
+    action.setParameter(8, ActionParameterType.FLOAT, timeout);
+    return { action, queued };
+  };
+
+  it("a timed move with no path waits 2-4 s and is placed on its goal", () => {
+    const { action, queued } = unplannable(30);
+    mockTeleport.mockClear();
+    expect(action.update(0.01)).toBe(ActionStatus.COMPLETE);
+    expect(queued.length).toBe(1);
+    const wait = queued[0].parameters[0] as number;
+    expect(wait).toBeGreaterThanOrEqual(2);
+    expect(wait).toBeLessThan(4);
+    expect(mockTeleport).toHaveBeenCalledTimes(1);
+    expect(mockTeleport.mock.calls[0].slice(1, 4)).toEqual([3, 0, 0.4]);
+  });
+
+  it("an untimed move with no path waits 2-4 s and fails", () => {
+    const { action, queued } = unplannable(0);
+    mockTeleport.mockClear();
+    expect(action.update(0.01)).toBe(ActionStatus.FAILED);
+    expect(queued.length).toBe(1);
+    expect(mockTeleport).not.toHaveBeenCalled();
   });
 });

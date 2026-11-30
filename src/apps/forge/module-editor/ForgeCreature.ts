@@ -1,4 +1,5 @@
 import * as KotOR from "@apps/forge/KotOR";
+import { emptyForgeModel, loadForgeModel } from "@apps/forge/helpers/forgeModels";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 
@@ -60,12 +61,12 @@ export interface CreatureClassEntry {
 }
 
 export class ForgeCreature extends ForgeGameObject {
-  model: KotOR.OdysseyModel3D;
+  model: KotOR.GpuOdysseyModel;
 
   //GIT Instance Properties
   templateResRef: string = '';
   templateResType: typeof KotOR.ResourceTypes = KotOR.ResourceTypes.utc;
-  
+
   //Blueprint Properties
   appearanceType: number = 0;
   bodyBag: number = 0;
@@ -406,11 +407,11 @@ export class ForgeCreature extends ForgeGameObject {
       await this.loadHead();
     }catch(e){
       console.error(e);
-    } 
+    }
     this.modelLoading = false;
   }
 
-  async loadBody(): Promise<KotOR.OdysseyModel3D> {
+  async loadBody(): Promise<KotOR.GpuOdysseyModel> {
 
     if(this.model){
       this.model.removeFromParent();
@@ -419,7 +420,7 @@ export class ForgeCreature extends ForgeGameObject {
 
     const appearance = this.creatureAppearance;
     if(!appearance?.getBodyModelInfo){
-      this.model = new KotOR.OdysseyModel3D();
+      this.model = emptyForgeModel();
       this.container.add(this.model);
       return this.model;
     }
@@ -437,20 +438,17 @@ export class ForgeCreature extends ForgeGameObject {
       hasBodyVariation,
     );
 
+    let model: KotOR.GpuOdysseyModel | null = null;
     try{
-      const mdl = await KotOR.MDLLoader.loader.load(bodyModel);
-      this.model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
+      model = await loadForgeModel(this.context, bodyModel, {
         castShadow: true,
         receiveShadow: true,
         textureVar: bodyTexture,
-        isHologram: false,
-        context: this.context,
-        disableMatrixUpdate: false,
-        editorMode: true
       });
     }catch(e){
-      this.model = new KotOR.OdysseyModel3D();
+      console.error(e);
     }
+    this.model = model ?? emptyForgeModel();
     this.container.add(this.model);
 
     // this.updateCameraFocus;
@@ -476,16 +474,12 @@ export class ForgeCreature extends ForgeGameObject {
     try
     {
       const headTexture = headDetails.getTextureGoodEvil(this.goodEvil);
-      const mdl = await KotOR.MDLLoader.loader.load(headDetails.head);
-      const head = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-        context: this.context,
+      const head = await loadForgeModel(this.context, headDetails.head, {
         castShadow: true,
         receiveShadow: true,
-        isHologram: false,
         textureVar: headTexture,
-        disableMatrixUpdate: false,
-        editorMode: true
       });
+      if(!head) return;
       this.model.attachHead(head);
 
       // this.updateCameraFocus;
@@ -505,7 +499,7 @@ export class ForgeCreature extends ForgeGameObject {
     if(!this.blueprint) return;
     const root = this.blueprint.RootNode;
     if(!root) return;
-    
+
     if(root.hasField('Appearance_Type')){
       this.appearanceType = root.getFieldByLabel('Appearance_Type').getValue() || 0;
     }
@@ -813,7 +807,7 @@ export class ForgeCreature extends ForgeGameObject {
     this.blueprint.RootNode.type = -1;
     const root = this.blueprint.RootNode;
     if(!root) return this.blueprint;
-    
+
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Appearance_Type', this.appearanceType) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'BodyBag', this.bodyBag) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'BodyVariation', this.bodyVariation) );

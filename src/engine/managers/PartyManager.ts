@@ -1,12 +1,12 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import * as path from "path";
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import { Creature, createDefaultPartyFollowInfo } from "@engine/module/Creature";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
@@ -1637,11 +1637,11 @@ export class PartyManager {
     partyMember.load();
     const pos = location?.position?.clone?.() || location?.position || partyMember.position;
     const facing = location?.getFacing?.() ?? partyMember.getFacing?.() ?? 0;
-    partyMember.loadModel().then( (model: OdysseyModel3D) => {
+    partyMember.loadModel().then( (model: GpuOdysseyModel) => {
       partyMember.model.userData.gameObject = partyMember;
       if(pos) partyMember.setPosition(pos);
       partyMember.setFacing(facing, true);
-      partyMember.box = new THREE.Box3().setFromObject(partyMember.container);
+      partyMember.box = new Box3().setFromObject(partyMember.container);
       model.hasCollision = true;
       GameState.group.creatures.add( partyMember.container );
       partyMember.getCurrentRoom();
@@ -1849,7 +1849,7 @@ export class PartyManager {
       partyMember.position.copy(spawn);
       partyMember.quaternion.copy(quaternion);
       partyMember.loadScripts();
-      partyMember.loadModel().then( (model: OdysseyModel3D) => {
+      partyMember.loadModel().then( (model: GpuOdysseyModel) => {
         PartyManager.party[0] = partyMember;
         
         model.userData.gameObject = partyMember;
@@ -2160,7 +2160,7 @@ export class PartyManager {
       partyMember.partyFollowInfo = createDefaultPartyFollowInfo();
     }
     partyMember.clearAllActions();
-    partyMember.loadModel().then( (model: OdysseyModel3D) => {
+    partyMember.loadModel().then( (model: GpuOdysseyModel) => {
       model.userData.gameObject = partyMember;
       partyMember.onSpawn();
       if(typeof onLoad === 'function')
@@ -2248,8 +2248,8 @@ export class PartyManager {
   }
 
   /** Scratch vectors for GetSpawnLocation / PositionParty safe snap. */
-  static #spawnPos = new THREE.Vector3();
-  static #spawnSafe = new THREE.Vector3();
+  static #spawnPos = new Vector3();
+  static #spawnSafe = new Vector3();
 
   /**
    * Get the spawn location of the creature when entering a module.
@@ -2319,8 +2319,8 @@ export class PartyManager {
     );
   }
 
-  static #tmpFollowPositionTarget = new THREE.Vector3();
-  static #tmpFollowPosition = new THREE.Vector3();
+  static #tmpFollowPositionTarget = new Vector3();
+  static #tmpFollowPosition = new Vector3();
   /**
    * Record leader trail for party follow (ProcessPoint).
    * Call when the controlled party leader moves.
@@ -2345,7 +2345,7 @@ export class PartyManager {
   /**
    * Get the follow position of the creature
    * @param creature - The creature to get the follow position of
-   * @returns THREE.Vector3
+   * @returns Vector3
    */
   static GetFollowPosition(creature: Creature){
     return this.GetFollowPositionAtIndex(PartyManager.party.indexOf(creature));
@@ -2362,10 +2362,10 @@ export class PartyManager {
     const creature = PartyManager.party[idx];
 
     if(!creature)
-      return new THREE.Vector3();
+      return new Vector3();
 
     const area = creature.area ?? GameState.module?.area;
-    const snapWalkable = (point: THREE.Vector3) => {
+    const snapWalkable = (point: Vector3) => {
       if(!area || typeof area.isPointWalkable !== 'function'){
         return point;
       }
@@ -2411,7 +2411,7 @@ export class PartyManager {
   /**
    * TeleportForward — advance along the follow ring to a safe offset.
    */
-  static teleportFollowForward(creature: Creature, out: THREE.Vector3): boolean {
+  static teleportFollowForward(creature: Creature, out: Vector3): boolean {
     const idx = PartyManager.party.indexOf(creature);
     if(idx < 1) return false;
     return partyFollowPath.teleportForward(idx, creature.area, out);
@@ -2571,6 +2571,24 @@ export class PartyManager {
   }
 
   /**
+   * Feats a class grants by the given level (granted list status, granted
+   * level 1..level), from feat.2da.
+   */
+  static getClassGrantedFeatIds(classData: CreatureClass, level: number): number[] {
+    const feats = GameState.SWRuleSet?.feats;
+    const ids: number[] = [];
+    if(!feats || !classData?.featstable) return ids;
+    for(let i = 0; i < feats.length; i++){
+      const feat = feats[i];
+      if(!feat || feat.constant == '****') continue;
+      if(classData.getFeatStatus(feat) !== 3) continue;
+      const granted = classData.getFeatGrantedLevel(feat);
+      if(granted >= 1 && granted <= level) ids.push(i);
+    }
+    return ids;
+  }
+
+  /**
    * Generate a complete combat-test player template (Jedi Guardian L20).
    * @returns GFFObject
    */
@@ -2646,8 +2664,7 @@ export class PartyManager {
     pTPL.RootNode.addField( new GFFField(GFFDataType.BYTE, 'PerceptionRange') ).setValue(12);
 
     let classList = pTPL.RootNode.addField( new GFFField(GFFDataType.LIST, 'ClassList') );
-    const playerClass = new CreatureClass();
-    playerClass.id = 3;
+    const playerClass = new CreatureClass(3);
     playerClass.level = 20;
     const seenSpellIds = new Set<number>();
     for(let i = 0; i < GENERATE_PLAYER_SPELL_LABELS.length; i++){
@@ -2659,9 +2676,15 @@ export class PartyManager {
     classList.addChildStruct(CreatureClassSerializer.serialize(playerClass));
 
     let featList = pTPL.RootNode.addField( new GFFField(GFFDataType.LIST, 'FeatList') );
-    for(let i = 0; i < GENERATE_PLAYER_FEATS.length; i++){
+    // The class's granted feats (proficiencies etc.) as character creation and
+    // level up would have given them, plus the test build's picks.
+    const featIds = new Set<number>([
+      ...PartyManager.getClassGrantedFeatIds(playerClass, playerClass.level),
+      ...GENERATE_PLAYER_FEATS,
+    ]);
+    for(const featId of featIds){
       featList.addChildStruct(
-        TalentFeatSerializer.serialize(new TalentFeat(GENERATE_PLAYER_FEATS[i]))
+        TalentFeatSerializer.serialize(new TalentFeat(featId))
       );
     }
 

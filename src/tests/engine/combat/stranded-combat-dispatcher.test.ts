@@ -93,14 +93,6 @@ jest.mock('@engine/combat/attack-range', () => ({
   maxCleaveRange: () => 10,
 }));
 
-jest.mock('three', () => {
-  class Vector3 {
-    x: number; y: number; z: number;
-    constructor(x = 0, y = 0, z = 0){ this.x = x; this.y = y; this.z = z; }
-    clone(){ return new Vector3(this.x, this.y, this.z); }
-  }
-  return { Vector3, MathUtils: { randInt: () => 0 }, __esModule: true };
-});
 
 import { CombatRound } from '@engine/combat/CombatRound';
 import { CombatRoundAction } from '@engine/combat/CombatRoundAction';

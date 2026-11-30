@@ -3,7 +3,6 @@ import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
 import type { TalentSkill } from "@engine/talents/TalentSkill";
 import type { TalentFeat } from "@engine/talents/TalentFeat";
 import {
@@ -11,6 +10,8 @@ import {
   applyProtoSelectVisuals,
   enqueueProtoIconLoad,
 } from "@engine/gui/protoitem/protoItemHelpers";
+import { createGuiSpriteNode, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
+import { GuiGroup } from "@engine/gui/GuiNode";
 
 /** Duck type for SetSkill payloads (skill / feat / power). */
 export type SkillEntryNode = {
@@ -34,8 +35,8 @@ export class GUICreatureSkill extends GUIProtoItem {
 
   buttonLabel: GUIButton;
   buttonIcon: GUIButton;
-  hexMaterial: THREE.SpriteMaterial;
-  iconMaterial: THREE.SpriteMaterial;
+  hexSprite: GuiSpriteNode;
+  iconSprite: GuiSpriteNode;
 
   private _iconLoadStarted = false;
 
@@ -121,34 +122,32 @@ export class GUICreatureSkill extends GUIProtoItem {
       commitGuiTransform(_buttonIconWidget);
       this.widget.add(_buttonIconWidget);
 
-      this.iconMaterial = new THREE.SpriteMaterial({ map: null, color: 0xffffff });
-      this.iconMaterial.transparent = true;
-      const iconSprite = new THREE.Sprite(this.iconMaterial);
-      iconSprite.scale.x = asExtentInt(iconWidth * 0.5);
-      iconSprite.scale.y = asExtentInt(iconHeight * 0.5);
-      iconSprite.position.z = 2;
-      commitGuiTransform(iconSprite);
+      this.iconSprite = createGuiSpriteNode();
+      const iconNode = this.iconSprite.node;
+      iconNode.scale.x = asExtentInt(iconWidth * 0.5);
+      iconNode.scale.y = asExtentInt(iconHeight * 0.5);
+      iconNode.position.z = 2;
+      commitGuiTransform(iconNode);
 
-      this.hexMaterial = new THREE.SpriteMaterial({ map: null, color: 0xffffff });
-      this.hexMaterial.transparent = true;
-      const hexSprite = new THREE.Sprite(this.hexMaterial);
-      hexSprite.scale.x = iconWidth;
-      hexSprite.scale.y = iconWidth;
-      hexSprite.position.z = 1;
-      commitGuiTransform(hexSprite);
+      this.hexSprite = createGuiSpriteNode();
+      const hexNode = this.hexSprite.node;
+      hexNode.scale.x = iconWidth;
+      hexNode.scale.y = iconWidth;
+      hexNode.position.z = 1;
+      commitGuiTransform(hexNode);
 
-      applyProtoItemHexMap(this.hexMaterial, 1);
+      applyProtoItemHexMap(this.hexSprite, 1);
 
-      const spriteGroup = new THREE.Group();
-      spriteGroup.add(hexSprite);
-      spriteGroup.add(iconSprite);
+      const spriteGroup = new GuiGroup();
+      spriteGroup.add(hexNode);
+      spriteGroup.add(iconNode);
       _buttonIconWidget.add(spriteGroup);
 
       this.onSelect = () => {
         applyProtoSelectVisuals(this, !!this.selected, {
           buttonLabel: this.buttonLabel,
           buttonIcon: this.buttonIcon,
-          hexMaterial: this.hexMaterial,
+          hexSprite: this.hexSprite.sprite,
         });
       };
       this.onSelect.call(this);
@@ -166,14 +165,14 @@ export class GUICreatureSkill extends GUIProtoItem {
   }
 
   private _loadIcon(): void {
-    if(!this.node || !this.iconMaterial){
+    if(!this.node || !this.iconSprite){
       return;
     }
     const flag = { value: this._iconLoadStarted };
     enqueueProtoIconLoad(
       this as any,
       this.resolveIcon(),
-      this.iconMaterial,
+      this.iconSprite,
       flag,
     );
     this._iconLoadStarted = flag.value;

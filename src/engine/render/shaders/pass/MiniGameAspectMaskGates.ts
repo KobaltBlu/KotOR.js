@@ -7,6 +7,9 @@ import { MiniGameType } from '@engine/enums/engine/MiniGameType';
  *
  * @file MiniGameAspectMaskGates.ts
  */
+/** Design aspect matching GUI / MG HUD framing. */
+export const MINIGAME_SAFE_ASPECT = 4 / 3;
+
 export interface MiniGameAspectMaskEnableInput {
   engineMode: EngineMode;
   /** Area has a loaded MiniGame. */

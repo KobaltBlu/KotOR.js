@@ -1,9 +1,11 @@
+import { borderInnerOrigin } from "@engine/gui/borderInnerExtent";
+import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
 import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
 import type { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
+import { Color, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
@@ -25,7 +27,6 @@ import {
   hitCheckMouseLocal,
   hitCheckMouseWorldBox,
   listLocalFromWorldBox,
-  orthoAlignedUnitPlanePositions,
   orthoFrustumInt,
   truncDiv,
 } from "@engine/gui/GUICoord";
@@ -89,18 +90,16 @@ export class GUIListBox extends GUIControl {
   protoItem: GUIControl;
   hasScrollBar: boolean;
   _scrollbar: GFFStruct;
-  itemGroup: THREE.Group;
-  scene: THREE.Scene;
+  itemGroup: GuiGroup;
+  /** The items' draw tree, shown through {@link targetMesh}'s portal. */
+  scene: GuiNode;
   scrollbar: GUIScrollBar;
-  scrollWrapper: THREE.Group;
+  scrollWrapper: GuiGroup;
   width: number;
   height: number;
-  camera: THREE.OrthographicCamera;
-  texture: THREE.WebGLRenderTarget;
-  clearColor: THREE.Color;
-  targetMaterial: THREE.MeshBasicMaterial;
-  targetGeometry: THREE.PlaneGeometry;
-  targetMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  clearColor: Color;
+  /** The content viewport: a node carrying the portal that clips the item tree to it. */
+  targetMesh: GuiNode;
   selectedItem: GUIControl | undefined;
 
   /** bit flags / organize state */
@@ -118,7 +117,7 @@ export class GUIListBox extends GUIControl {
   scrollPosition: number = 1;
   /** Viewport height / font height when in oversized mode. */
   pageCount: number = 1;
-  listColor: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  listColor: Vector3 = new Vector3(0, 0, 0);
   /** Explicit override; when unset, heights are compared during organize. */
   forceVariableItemHeight: boolean | undefined;
 
@@ -145,8 +144,8 @@ export class GUIListBox extends GUIControl {
     this.objectType |= GUIControlTypeMask.GUIListBox;
 
     this.listItems = [];
-    this.offset = new THREE.Vector2(0, 0);
-    this.scene = new THREE.Scene();
+    this.offset = new Vector2(0, 0);
+    this.scene = new GuiNode();
     freezeGuiObject(this.scene);
     this.scene.matrixWorldAutoUpdate = false;
     this.bitFlags = createDefaultListBoxBitFlags();
@@ -184,13 +183,13 @@ export class GUIListBox extends GUIControl {
     if(this.hasScrollBar){
       this.scrollbar = new this.menu.factory.GUIScrollBar(this.menu, this._scrollbar, this, this.scale);
       // Draw: scrollbar is outside AurGUISetupViewport — parent beside border, not inside RTT
-      this.scrollWrapper = new THREE.Group();
+      this.scrollWrapper = new GuiGroup();
       this.scrollWrapper.add(this.scrollbar.createControl());
       this.widget.add(this.scrollWrapper);
       this.scrollbar.setList(this);
     }
 
-    this.itemGroup = new THREE.Group();
+    this.itemGroup = new GuiGroup();
     this.itemGroup.name = 'ListItems';
     this.itemGroup.position.set(0, 0, 0);
     commitGuiTransform(this.itemGroup);
@@ -199,36 +198,21 @@ export class GUIListBox extends GUIControl {
     this.syncRttSizeFromViewport();
 
     const rttFrustum = orthoFrustumInt(this.width, this.height);
-    this.camera = new THREE.OrthographicCamera(
-      rttFrustum.left, rttFrustum.right,
-      rttFrustum.top, rttFrustum.bottom,
-      1, 500
-    );
-    this.camera.position.z = 100;
+    this.clearColor = new Color(0x000000);
 
-    // Mag nearest matches LBL_3DView / LBL_MapView — Linear mag softens 1–3px row borders
-    // against alpha-0 clear when the RTT is blitted to the GUI scene.
-    this.texture = new THREE.WebGLRenderTarget(Math.max(1, this.width), Math.max(1, this.height), {
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.NearestFilter,
-      format: THREE.RGBAFormat,
-      type: THREE.UnsignedByteType,
-    });
-    this.clearColor = new THREE.Color(0x000000);
-
-    this.targetMaterial = new THREE.MeshBasicMaterial();
-    this.targetMaterial.blending = THREE.NormalBlending;
-    this.targetMaterial.transparent = true;
-    this.targetMaterial.depthWrite = false;
-    this.targetMaterial.depthTest = true;
-
-    this.targetGeometry = new THREE.PlaneGeometry(1, 1, 1, 1);
-    this.targetMesh = new THREE.Mesh(this.targetGeometry, this.targetMaterial);
-    this.targetMaterial.map = this.texture.texture;
+    this.targetMesh = new GuiNode();
     this.targetMesh.position.z = 4;
     this.targetMesh.renderOrder = this.getRenderOrder(5);
     this.layoutRttQuad();
     this.widget.add(this.targetMesh);
+    // The item tree drawn through the viewport, clipped to it.
+    this.targetMesh.userData.guiPortal = {
+      root: this.scene,
+      left: rttFrustum.left,
+      right: rttFrustum.right,
+      top: rttFrustum.top,
+      bottom: rttFrustum.bottom,
+    };
 
     this.scene.add(this.itemGroup);
     this.syncScrollBarExtent();
@@ -244,17 +228,9 @@ export class GUIListBox extends GUIControl {
     this.height = Math.max(1, asExtentInt(this.getViewportInnerHeight()));
   }
 
-  /** Position the RTT quad over the content area (shifted away from the scrollbar). */
+  /** Position the viewport over the content area (shifted away from the scrollbar). */
   private layoutRttQuad(): void {
-    if (!this.targetMesh || !this.targetGeometry) return;
-    // Integer TL-centered edges matching the RTT camera (not unit plane × float ±w/2).
-    const corners = orthoAlignedUnitPlanePositions(this.width, this.height);
-    const pos = this.targetGeometry.getAttribute("position") as THREE.BufferAttribute;
-    for (let i = 0; i < 4; i++) {
-      pos.setXYZ(i, corners[i][0], corners[i][1], 0);
-    }
-    pos.needsUpdate = true;
-    this.targetGeometry.computeBoundingSphere();
+    if (!this.targetMesh) return;
     this.targetMesh.scale.set(1, 1, 1);
     const shrink = asExtentInt(this.getShrinkWidth());
     // Content is centered with -truncDiv(shrink, 2) offset (see getBorderExtent); match that.
@@ -276,7 +252,6 @@ export class GUIListBox extends GUIControl {
   resizeControl(): void {
     super.resizeControl();
     this.syncRttSizeFromViewport();
-    this.texture.setSize(Math.max(1, this.width), Math.max(1, this.height));
     this.layoutRttQuad();
     this.updateCamera();
     this.syncScrollBarExtent();
@@ -462,22 +437,9 @@ export class GUIListBox extends GUIControl {
     this.markListRttDirty();
   }
 
+  /** The WebGPU GUI draws the list's nodes clipped to its quad; only their matrices need to be current. */
   render(){
-    const oldClearColor = new THREE.Color();
-    this.menu.context.renderer.getClearColor(oldClearColor);
-    const oldClearAlpha =
-      typeof (this.menu.context.renderer as any).getClearAlpha === 'function'
-        ? (this.menu.context.renderer as any).getClearAlpha()
-        : 1;
-    this.menu.context.renderer.setClearColor(this.clearColor, 0);
-    this.menu.context.renderer.setRenderTarget(this.texture);
-    this.menu.context.renderer.clear(true, true, true);
     flushGuiMatrices();
-    this.menu.context.renderer.render(this.scene, this.camera);
-    (this.texture as any).needsUpdate = true;
-    this.menu.context.renderer.setRenderTarget(null);
-    this.targetMaterial.needsUpdate = true;
-    this.menu.context.renderer.setClearColor(oldClearColor, oldClearAlpha);
   }
 
   calculatePosition(){
@@ -628,7 +590,7 @@ export class GUIListBox extends GUIControl {
 
       ctrl.highlight.color = ctrl.defaultHighlightColor.clone();
       ctrl.border.color = ctrl.defaultColor.clone();
-      
+
       const widget = ctrl.createControl();
       ctrl.setList(this);
 
@@ -638,7 +600,7 @@ export class GUIListBox extends GUIControl {
       if (this.bitFlags.noSelectMode) {
         ctrl.disableHover = true;
       }
-          
+
       if (!ctrl.disableSelection && !this.bitFlags.noSelectMode) {
         if (this.bitFlags.selectOnLeftClick || this.protoClickSelects) {
           ctrl.addEventListener('mouseDown', (e) => {
@@ -794,6 +756,26 @@ export class GUIListBox extends GUIControl {
     return this.getInnerSize().height;
   }
 
+  /**
+   * Top-left of the row viewport in list-local space: the border's inner
+   * extent (DIMENSION less INNEROFFSET/Y), moved past a left scrollbar.
+   * Rows are drawn and hit-tested from here.
+   */
+  getViewportOrigin(): { x: number; y: number } {
+    const inner = borderInnerOrigin({
+      width: asExtentInt(this.extent.width),
+      height: asExtentInt(this.extent.height),
+      dimension: this.getBorderSize(),
+      innerOffset: asExtentInt(this.border.inneroffset || 0),
+      innerOffsetY: asExtentInt(this.border.inneroffsety ?? this.border.inneroffset ?? 0),
+    });
+    const shrink = asExtentInt(this.getShrinkWidth());
+    return {
+      x: this.isScrollBarLeft() ? inner.left + shrink : inner.left,
+      y: inner.top,
+    };
+  }
+
   getViewportWidth(): number {
     // viewport_width = GetInnerExtent width after scrollbar shrink
     return Math.max(0, this.getInnerSize().width - asExtentInt(this.getShrinkWidth()));
@@ -840,7 +822,7 @@ export class GUIListBox extends GUIControl {
   }
 
   /**
-   * Place a row using top-down extents converted to Three.js Y-up center coords.
+   * Place a row using top-down extents converted to Y-up center coords.
    * Origin top=0 is the top of the border-inner viewport (AurGUISetupViewport).
    * SetExtent: left = padding, width = viewport - 2*padding (center X = 0 in RTT).
    */
@@ -1293,7 +1275,7 @@ export class GUIListBox extends GUIControl {
 
     if (node.text.geometry) {
       node.text.geometry.computeBoundingBox();
-      const tSize = new THREE.Vector3();
+      const tSize = new Vector3();
       node.text.geometry.boundingBox.getSize(tSize);
       if (tSize.y > cHeight) {
         cHeight = tSize.y;
@@ -1480,13 +1462,10 @@ export class GUIListBox extends GUIControl {
     let hoveredRow: GUIControl | undefined;
 
     const listLocal = this.getListLocalMouseFromBox();
-    const borderSize = asExtentInt(this.getBorderSize());
-    const shrink = asExtentInt(this.getShrinkWidth());
-    const viewportX = this.isScrollBarLeft() ? borderSize + shrink : borderSize;
-    const viewportY = borderSize;
+    const origin = this.getViewportOrigin();
     // HitCheckMouseLocal — viewport-local mouse for rows
-    const vx = listLocal.x - viewportX;
-    const vy = listLocal.y - viewportY;
+    const vx = listLocal.x - origin.x;
+    const vy = listLocal.y - origin.y;
 
     // HitCheckMouseLocal — scrollbar is tested before rows and wins if hit.
     if(this.scrollbar && this.scrollWrapper?.visible){
@@ -1617,13 +1596,13 @@ export class GUIListBox extends GUIControl {
 
   private getItemHeight(node: GUIControl): number {
     const nodeIndex = this.children.indexOf(node);
-    
+
     if (!this.cacheDirty && this.itemHeightCache.has(nodeIndex)) {
       return this.itemHeightCache.get(nodeIndex) ?? 0;
     }
-    
+
     const height = measureListRowHeight(this, node);
-    
+
     this.itemHeightCache.set(nodeIndex, height);
     return height;
   }
@@ -1663,11 +1642,13 @@ export class GUIListBox extends GUIControl {
 
   private updateCamera() {
     const frustum = orthoFrustumInt(this.width, this.height);
-    this.camera.left = frustum.left;
-    this.camera.right = frustum.right;
-    this.camera.top = frustum.top;
-    this.camera.bottom = frustum.bottom;
-    this.camera.updateProjectionMatrix();
+    const portal = this.targetMesh?.userData.guiPortal;
+    if (portal) {
+      portal.left = frustum.left;
+      portal.right = frustum.right;
+      portal.top = frustum.top;
+      portal.bottom = frustum.bottom;
+    }
   }
 
 }

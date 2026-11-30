@@ -1,0 +1,334 @@
+// Odyssey geometry: diffuse texture times baked lightmap (area rooms), or,
+// with USE_LIGHTING, times the irradiance of the area ambient, the sun and
+// the object's selected point lights, plus self-illumination (OpenGL FFP
+// style: (direct + indirect) * albedo + selfIllum * albedo). Unlit diffuse
+// otherwise. With USE_SHADOWS (rooms, doors) the result is darkened by the
+// frame's shadow maps.
+//
+// USE_ENVMAP adds a cube map reflection (world-space reflect of the view
+// ray) masked by the diffuse texture's alpha: rgb += env * (1 - texAlpha).
+// USE_ANIMATED_UV scrolls UVs by the MDL animated-UV offset and jitter.
+// USE_NORMALMAP (tangent-space normal map) / USE_BUMPMAP (height map)
+// perturb the normal used for lighting, reflection and shadows, with a
+// tangent frame from screen-space derivatives.
+// USE_WATER mixes the envmap in instead of adding it and premultiplies the
+// result by the water alpha (drawn additively).
+// USE_HOLOGRAM replaces the result with a blue-tinted, scanlined, flickering
+// grey of the diffuse at half opacity (creature Hologram flag).
+// USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
+// bumped-out force shield shell drawn over a skinned mesh).
+// USE_LIGHTMAP_LIGHTING (with USE_LIGHTMAP and USE_LIGHTING: runtime-baked
+// placeables) adds the object's point lights and self-illumination to the
+// baked irradiance. Otherwise lightmapped surfaces add the frame's
+// lightmap light set (faded dynamic-only lights) to the bake.
+// USE_ROOM_LIGHTS (lit static geometry) shades with the frame's global light
+// set instead of the object's; USE_BUMPMAP surfaces with the bump set.
+// USE_DIRT (TSL) blends the area dirt texture over the lit colour by its
+// alpha, at world xy * scale or the mesh UVs.
+//
+// Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
+// diffuse texture's alpha; params1 rgb self-illumination colour, w envmap
+// alpha; params2 xy animated UV offset, z jitter, w jitter phase; params3 x
+// bump scale, y water alpha, z 1 = worldspace dirt, w dirt world scale;
+// params0 w Force Sight flags (1 glow, 2 blended at 0.75), params4 rgb glow
+// colour, a glow alpha.
+//
+// Bind group 2 holds the material's textures; the renderer passes each
+// slot's binding as <SLOT>_BINDING (texture) and <SLOT>_BINDING + 1
+// (sampler): 'bumpMap', 'dirtMap', 'envMap' (cube), 'lightmap' (2d array),
+// 'map'.
+#include <common>
+#ifndef IGNORE_FOG
+#include <fog>
+#endif
+#include <objects>
+#ifdef USE_LIGHTING
+#include <lights>
+#else
+#ifdef USE_LIGHTMAP
+#include <lights>
+#endif
+#endif
+#ifdef USE_SHADOWS
+#include <shadows>
+#endif
+
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+
+#ifdef USE_MAP
+@group(2) @binding(MAP_BINDING) var mapTexture: texture_2d<f32>;
+@group(2) @binding(MAP_BINDING + 1) var mapSampler: sampler;
+#endif
+#ifdef USE_LIGHTMAP
+@group(2) @binding(LIGHTMAP_BINDING) var lightmapTexture: texture_2d_array<f32>;
+@group(2) @binding(LIGHTMAP_BINDING + 1) var lightmapSampler: sampler;
+#endif
+#ifdef USE_ENVMAP
+@group(2) @binding(ENVMAP_BINDING) var envTexture: texture_cube<f32>;
+@group(2) @binding(ENVMAP_BINDING + 1) var envSampler: sampler;
+#endif
+#ifdef USE_DIRT
+@group(2) @binding(DIRTMAP_BINDING) var dirtTexture: texture_2d<f32>;
+@group(2) @binding(DIRTMAP_BINDING + 1) var dirtSampler: sampler;
+#endif
+#ifdef USE_NORMALMAP
+@group(2) @binding(BUMPMAP_BINDING) var bumpTexture: texture_2d<f32>;
+@group(2) @binding(BUMPMAP_BINDING + 1) var bumpSampler: sampler;
+#endif
+#ifdef USE_BUMPMAP
+@group(2) @binding(BUMPMAP_BINDING) var bumpTexture: texture_2d<f32>;
+@group(2) @binding(BUMPMAP_BINDING + 1) var bumpSampler: sampler;
+#endif
+
+#ifdef USE_NORMALMAP
+// Tangent-space normal map with a derivative tangent frame.
+fn perturb_normal_map(position: vec3<f32>, n: vec3<f32>, uv: vec2<f32>, mapN: vec3<f32>) -> vec3<f32> {
+  let q0 = dpdx(position);
+  let q1 = dpdy(position);
+  let st0 = dpdx(uv);
+  let st1 = dpdy(uv);
+  let q1perp = cross(q1, n);
+  let q0perp = cross(n, q0);
+  let t = q1perp * st0.x + q0perp * st1.x;
+  let b = q1perp * st0.y + q0perp * st1.y;
+  let det = max(dot(t, t), dot(b, b));
+  let scale = select(inverseSqrt(det), 0.0, det == 0.0);
+  return normalize(t * (mapN.x * scale) + b * (mapN.y * scale) + n * mapN.z);
+}
+#endif
+
+#ifdef USE_BUMPMAP
+// Height-map bump: slope of the scaled height along the screen derivatives.
+fn perturb_bump(position: vec3<f32>, n: vec3<f32>, height: f32, heightX: f32, heightY: f32, scale: f32) -> vec3<f32> {
+  let dBx = scale * (heightX - height);
+  let dBy = scale * (heightY - height);
+  let sigmaX = dpdx(position);
+  let sigmaY = dpdy(position);
+  let r1 = cross(sigmaY, n);
+  let r2 = cross(n, sigmaX);
+  let det = dot(sigmaX, r1);
+  let grad = sign(det) * (dBx * r1 + dBy * r2);
+  return normalize(abs(det) * n - grad);
+}
+#endif
+
+#ifdef USE_HOLOGRAM
+fn holo_rand(co: vec2<f32>) -> f32 {
+  return fract(sin(dot(co, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+}
+
+fn hologram(albedo: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {
+  let gray = dot(albedo, vec3<f32>(0.299, 0.587, 0.114));
+  var col = vec3<f32>(gray * 0.33, gray * 0.75, clamp(gray * 1.5, 0.0, 1.0));
+  col = clamp(col * 0.5 + 0.5 * col * col * 1.2, vec3<f32>(0.0), vec3<f32>(1.0));
+  col = col * (0.6 + 0.4 * 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y));
+  col = col * vec3<f32>(0.9, 1.0, 0.7);
+  col = col * (0.8 + 0.2 * sin(10.0 * time + uv.y * 900.0));
+  return col * (1.0 - 0.07 * holo_rand(vec2<f32>(time, tan(time))));
+}
+#endif
+
+#ifdef USE_ANIMATED_UV
+fn uv_rand(co: vec2<f32>) -> f32 {
+  return fract(sin(dot(co, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+}
+
+// MDL animated UVs: scroll by the accumulated offset, plus a jitter that
+// eases between random offsets per whole phase step.
+fn animate_uv(p: vec2<f32>, params: vec4<f32>) -> vec2<f32> {
+  let base = p + params.xy;
+  let jitter = params.z;
+  if (jitter == 0.0) { return base; }
+  let step = floor(params.w);
+  let a = vec2<f32>(uv_rand(p + step), uv_rand(p.yx + step));
+  let b = vec2<f32>(uv_rand(p + step + 1.0), uv_rand(p.yx + step + 1.0));
+  return base + (mix(a, b, fract(params.w)) * jitter - jitter * 0.5);
+}
+#endif
+
+// Force Sight greyscale weights.
+const LUMINANCE = vec3<f32>(0.3, 0.59, 0.11);
+
+struct VertexInput {
+  @builtin(instance_index) instance: u32,
+  @location(0) position: vec3<f32>,
+#ifdef USE_NORMAL
+  @location(1) normal: vec3<f32>,
+#endif
+#ifdef USE_UV
+  @location(2) uv: vec2<f32>,
+#endif
+#ifdef USE_LIGHTMAP
+  @location(3) uv1: vec2<f32>,
+#endif
+};
+
+struct VertexOutput {
+  @builtin(position) position: vec4<f32>,
+  @location(0) worldPosition: vec3<f32>,
+  @location(1) uv: vec2<f32>,
+  @location(2) uv1: vec2<f32>,
+  @location(3) @interpolate(flat) materialIndex: u32,
+  @location(4) normal: vec3<f32>,
+  @location(5) @interpolate(flat) instance: u32,
+};
+
+@vertex
+fn vs_main(input: VertexInput) -> VertexOutput {
+  let object = objects[input.instance];
+  var position = input.position;
+#ifdef USE_FORCE_SHIELD
+#ifdef USE_NORMAL
+  position = position + input.normal * 0.02;
+#endif
+#endif
+  let world = object.model * vec4<f32>(position, 1.0);
+  var out: VertexOutput;
+  out.position = frame.viewProjection * world;
+  out.worldPosition = world.xyz;
+  out.uv = vec2<f32>(0.0);
+  out.uv1 = vec2<f32>(0.0);
+  out.materialIndex = object.materialIndex;
+  out.instance = input.instance;
+  out.normal = vec3<f32>(0.0, 0.0, 1.0);
+#ifdef USE_NORMAL
+  out.normal = (object.normal * vec4<f32>(input.normal, 0.0)).xyz;
+#endif
+#ifdef USE_UV
+  out.uv = input.uv;
+#ifdef USE_ANIMATED_UV
+  out.uv = animate_uv(input.uv, materials[object.materialIndex].params2);
+#endif
+#endif
+#ifdef USE_LIGHTMAP
+  out.uv1 = input.uv1;
+#endif
+  return out;
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+  let material = materials[input.materialIndex];
+  var color = material.color;
+  // Sample everything before any discard (derivatives need uniform control flow).
+  // Diffuse alpha before it is ignored or multiplied: the envmap mask.
+  var textureAlpha = 1.0;
+#ifdef USE_MAP
+  var texel = textureSample(mapTexture, mapSampler, input.uv);
+  textureAlpha = texel.a;
+  if (material.params0.z > 0.5) { texel.a = 1.0; }
+  color = color * texel;
+#endif
+  var n = normalize(input.normal);
+#ifdef USE_NORMALMAP
+  let mapN = textureSample(bumpTexture, bumpSampler, input.uv).xyz * 2.0 - 1.0;
+  n = perturb_normal_map(input.worldPosition, n, input.uv, mapN);
+#endif
+#ifdef USE_BUMPMAP
+  let dSTdx = dpdx(input.uv);
+  let dSTdy = dpdy(input.uv);
+  let height = textureSample(bumpTexture, bumpSampler, input.uv).x;
+  let heightX = textureSample(bumpTexture, bumpSampler, input.uv + dSTdx).x;
+  let heightY = textureSample(bumpTexture, bumpSampler, input.uv + dSTdy).x;
+  n = perturb_bump(input.worldPosition, n, height, heightX, heightY, material.params3.x);
+#endif
+#ifdef USE_ENVMAP
+  let viewRay = normalize(input.worldPosition - frame.cameraPosition.xyz);
+  let reflected = reflect(viewRay, n);
+  let env = textureSample(envTexture, envSampler, reflected).rgb;
+#endif
+#ifdef USE_LIGHTMAP
+  let layer = i32(material.params0.y + 0.5);
+  let irradiance = textureSample(lightmapTexture, lightmapSampler, input.uv1, layer).rgb;
+#endif
+#ifdef USE_DIRT
+  let dirtUv = select(input.uv, input.worldPosition.xy * material.params3.w, material.params3.z > 0.5);
+  let dirt = textureSample(dirtTexture, dirtSampler, dirtUv);
+#endif
+  if (material.params0.x > 0.0 && color.a < material.params0.x) { discard; }
+
+  var rgb = color.rgb;
+#ifdef USE_LIGHTMAP
+#ifdef USE_LIGHTMAP_LIGHTING
+  // Runtime-baked placeable: baked ambient, sun and static lights, plus the
+  // object's nearest dynamic lights and self-illumination.
+  let bakedObject = objects[input.instance];
+  rgb = rgb * (irradiance + object_light_irradiance(bakedObject, input.worldPosition, n) + material.params1.rgb);
+#else
+  // Baked light plus the scene's faded dynamic-only lights around the focus.
+  rgb = rgb * (irradiance + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, n));
+#endif
+#else
+#ifdef USE_LIGHTING
+  let object = objects[input.instance];
+  var light = frame.ambientColor.rgb;
+  if (frame.sunDirection.w > 0.5) {
+    light += frame.sunColor.rgb * max(dot(n, normalize(frame.sunDirection.xyz)), 0.0);
+  }
+#ifdef USE_BUMPMAP
+  // Height-bumped surfaces shade with the scene's bump light.
+  light += light_set_irradiance(frame.bumpLights.x, frame.bumpLights.y, input.worldPosition, n);
+#else
+#ifdef USE_ROOM_LIGHTS
+  // Lit static geometry shades with the scene's prioritized lights.
+  light += light_set_irradiance(frame.sceneLights.x, frame.sceneLights.y, input.worldPosition, n);
+#else
+  light += object_light_irradiance(object, input.worldPosition, n);
+#endif
+#endif
+  rgb = rgb * (light + material.params1.rgb);
+#endif
+#endif
+#ifdef USE_ENVMAP
+#ifdef USE_WATER
+  rgb = mix(rgb, env, 1.0 - textureAlpha);
+#else
+  rgb = rgb + env * (1.0 - textureAlpha);
+  color.a = color.a * material.params1.w;
+#endif
+#endif
+#ifdef USE_DIRT
+  rgb = mix(rgb, dirt.rgb, dirt.a);
+#endif
+#ifdef USE_WATER
+  color.a = material.params3.y * material.color.a;
+  rgb = rgb * color.a;
+#endif
+#ifdef USE_SHADOWS
+  var flatLightmapped = false;
+#ifdef USE_LIGHTMAP
+  flatLightmapped = true;
+#endif
+  rgb = rgb * shadow_factor(input.worldPosition, n, flatLightmapped);
+#endif
+  // Models whose MDL header clears the fogged flag (skyboxes) ignore fog.
+#ifndef IGNORE_FOG
+  let distance = length(input.worldPosition - frame.cameraPosition.xyz);
+  rgb = apply_fog(rgb, input.position.xy, distance);
+#endif
+#ifdef USE_HOLOGRAM
+  var holoUv = vec2<f32>(0.5);
+#ifdef USE_UV
+  holoUv = input.uv;
+#endif
+  return vec4<f32>(hologram(color.rgb, holoUv, frame.time.x), 0.5 * material.color.a);
+#else
+  // Force Sight: the scene draws as its luminance times the factor; glowing
+  // models draw their unlit diffuse luminance tinted by the glow colour plus
+  // the pulsing glow, at 0.8 of the diffuse alpha, premultiplied.
+  let desaturate = frame.fogParams.z;
+  if (desaturate > 0.0) {
+    let forceFlags = u32(material.params0.w + 0.5);
+    if ((forceFlags & 1u) != 0u) {
+      let glow = material.params4;
+      let glowAlpha = glow.a * frame.fogParams.w;
+      let grey = dot(color.rgb, LUMINANCE);
+      return vec4<f32>(grey * glow.rgb + glow.rgb * glowAlpha, color.a * 0.8);
+    }
+    var desaturatedAlpha = color.a;
+    if ((forceFlags & 2u) != 0u) { desaturatedAlpha = desaturatedAlpha * 0.75; }
+    return vec4<f32>(vec3<f32>(dot(rgb, LUMINANCE) * desaturate), desaturatedAlpha);
+  }
+  return vec4<f32>(rgb, color.a);
+#endif
+}

@@ -3,25 +3,20 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 const queued: unknown[] = [];
 const mockIsInUseRange = jest.fn(() => false);
 const mockGetUseRange = jest.fn(() => ({
   ok: true,
-  point: new THREE.Vector3(5, 0, 0),
+  point: new Vector3(5, 0, 0),
   range: 1.1,
 }));
 
-jest.mock('@engine/render/three/odyssey', () => ({
+jest.mock('@engine/render/odyssey', () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
-  OdysseyEmitter3D: class {},
   OdysseyLight3D: class {},
-}));
-
-jest.mock('@engine/render/three/odyssey/OdysseyModel3D', () => ({
-  OdysseyModel3D: class {},
 }));
 
 jest.mock('@engine/runtime/GameState', () => ({
@@ -30,6 +25,13 @@ jest.mock('@engine/runtime/GameState', () => ({
       ActionCheckMoveToObjectRadius: class {
         parameters: { type: number; value: unknown }[] = [];
         groupId = -1;
+        setParameter(i: number, type: number, value: unknown){
+          this.parameters[i] = { type, value };
+        }
+      },
+      ActionWait: class {
+        type = 0x0d;
+        parameters: { type: number; value: unknown }[] = [];
         setParameter(i: number, type: number, value: unknown){
           this.parameters[i] = { type, value };
         }
@@ -77,7 +79,7 @@ jest.mock('@engine/pathfinding/inter-area-path', () => ({
 }));
 
 jest.mock('@engine/pathfinding/find-away-vector', () => ({
-  findAwayVector: () => new THREE.Vector3(),
+  findAwayVector: () => new Vector3(),
 }));
 
 jest.mock('@engine/pathfinding/can-path-to', () => ({
@@ -109,7 +111,7 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     const owner = {
       __creature: true,
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area: { id: 1 },
       isDead: () => false,
       isDebilitated: () => false,
@@ -118,7 +120,7 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     const target = {
       __creature: true,
       id: 2,
-      position: new THREE.Vector3(5, 0, 0),
+      position: new Vector3(5, 0, 0),
       area: { id: 1 },
       isDead: () => false,
     };
@@ -138,9 +140,9 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     // extra = max(0, arrive − use.range) = 15 − 1.1
     expect(extra).toBeCloseTo(13.9, 5);
 
-    expect(queued.length).toBe(2);
-    expect((queued[0] as { type?: number }).type).toBe(ActionType.ActionMoveToPoint);
-    const move = queued[0] as { parameters: { value: unknown }[] };
+    expect(queued.length).toBe(3);
+    expect((queued[1] as { type?: number }).type).toBe(ActionType.ActionMoveToPoint);
+    const move = queued[1] as { parameters: { value: unknown }[] };
     expect(move.parameters[5].value).toBe(1); // bRun
     expect(move.parameters[6].value).toBe(15.0); // arrive from param2, not param1
   });
@@ -150,7 +152,7 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     const owner = {
       __creature: true,
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area: { id: 1 },
       isDead: () => false,
       isDebilitated: () => false,
@@ -159,7 +161,7 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     const target = {
       __creature: true,
       id: 2,
-      position: new THREE.Vector3(1, 0, 0),
+      position: new Vector3(1, 0, 0),
       area: { id: 1 },
       isDead: () => false,
     };
@@ -172,5 +174,33 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
 
     expect(action.update(0)).toBe(ActionStatus.COMPLETE);
     expect(queued.length).toBe(0);
+  });
+
+  it('requeues as a zero wait, an untimed move to the use point, then itself', () => {
+    const owner = {
+      __creature: true,
+      id: 1,
+      position: new Vector3(0, 0, 0),
+      area: { id: 1 },
+      isDead: () => false,
+      isDebilitated: () => false,
+      actionQueue: { addFront: (a: unknown) => { queued.unshift(a); } },
+    };
+    const target = { __creature: true, id: 2, position: new Vector3(5, 0, 0), area: { id: 1 }, isDead: () => false };
+
+    const action = new ActionCheckMoveToObjectRadius();
+    (action as any).owner = owner;
+    action.setParameter(0, ActionParameterType.DWORD, target as any);
+    action.setParameter(2, ActionParameterType.FLOAT, 2.0);
+
+    expect(action.update(0)).toBe(ActionStatus.COMPLETE);
+    expect(queued.length).toBe(3);
+    const [wait, move, recheck] = queued as { type: number; parameters: { value: unknown }[] }[];
+    expect(wait.type).toBe(0x0d);
+    expect(wait.parameters[0].value).toBe(0);
+    expect(move.type).toBe(ActionType.ActionMoveToPoint);
+    expect(move.parameters.slice(0, 3).map((p) => p.value)).toEqual([5, 0, 0]);
+    expect(move.parameters[8].value).toBe(0); // untimed
+    expect(recheck.parameters[0].value).toBe(target);
   });
 });

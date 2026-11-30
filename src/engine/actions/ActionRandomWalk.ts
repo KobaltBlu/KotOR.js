@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionParameterType, ActionStatus, ActionType } from "@core/enums";
 import { Action } from "@engine/actions/Action";
@@ -39,7 +39,7 @@ export class ActionRandomWalk extends Action {
 
     let run = false;
     let maxDistance = 1.5;
-    let position = new THREE.Vector3();
+    let position = new Vector3();
 
     const faces = this.owner.room.collisionManager.walkmesh.walkableFaces;
     const face = faces[Math.floor(Math.random()*faces.length)];

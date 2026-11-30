@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
@@ -26,7 +26,7 @@ export type SmoothCornerResume = {
   /** Next interior vertex index in the source polyline (1..n-2). */
   cornerIndex: number;
   /** Partial output built so far (cloned PathPoint vectors). */
-  working: THREE.Vector3[];
+  working: Vector3[];
 };
 
 export type SmoothCornerResult = {
@@ -71,7 +71,7 @@ export function smoothCornerOptimizeRestartable(
 
   const source = points;
   let cornerIndex = options.resume?.cornerIndex ?? 1;
-  const workingVecs: THREE.Vector3[] = options.resume?.working?.length
+  const workingVecs: Vector3[] = options.resume?.working?.length
     ? options.resume.working.map((v) => v.clone())
     : [source[0].vector.clone()];
 
@@ -121,8 +121,8 @@ export function smoothCornerOptimizeRestartable(
   return { points: vectorsToPathPoints(pruned, true), timedOut: false };
 }
 
-function dedupeVectors(vecs: THREE.Vector3[]): THREE.Vector3[] {
-  const pruned: THREE.Vector3[] = [vecs[0]];
+function dedupeVectors(vecs: Vector3[]): Vector3[] {
+  const pruned: Vector3[] = [vecs[0]];
   for(let i = 1; i < vecs.length; i++){
     if(pruned[pruned.length - 1].distanceToSquared(vecs[i]) > 0.0001){
       pruned.push(vecs[i]);
@@ -131,7 +131,7 @@ function dedupeVectors(vecs: THREE.Vector3[]): THREE.Vector3[] {
   return pruned;
 }
 
-function vectorsToPathPoints(vecs: THREE.Vector3[], markEnd: boolean): PathPoint[] {
+function vectorsToPathPoints(vecs: Vector3[], markEnd: boolean): PathPoint[] {
   const out = vecs.map((v) => PathPoint.FromVector3(v));
   if(markEnd && out.length >= 1){
     out[out.length - 1].end = true;
@@ -139,16 +139,16 @@ function vectorsToPathPoints(vecs: THREE.Vector3[], markEnd: boolean): PathPoint
   return out;
 }
 
-type CornerChord = { p0: THREE.Vector3; p1: THREE.Vector3 };
+type CornerChord = { p0: Vector3; p1: Vector3 };
 
 /**
  * find best corner chord: chord across corner B of polyline A-B-C.
  */
 export function findBestCornerChord(
   area: Area,
-  a: THREE.Vector3,
-  b: THREE.Vector3,
-  c: THREE.Vector3,
+  a: Vector3,
+  b: Vector3,
+  c: Vector3,
   owner?: GameObject
 ): CornerChord | undefined {
   const lenAB = Math.hypot(b.x - a.x, b.y - a.y);
@@ -167,18 +167,18 @@ export function findBestCornerChord(
   let t = 0.5;
   let step = 0.25;
   let found = false;
-  const best0 = new THREE.Vector3();
-  const best1 = new THREE.Vector3();
+  const best0 = new Vector3();
+  const best1 = new Vector3();
   let first = true;
 
   while(first || step * minLen > 0.1){
     const dist = t * minLen;
-    const p0 = new THREE.Vector3(
+    const p0 = new Vector3(
       b.x + (a.x - b.x) * (dist / lenAB),
       b.y + (a.y - b.y) * (dist / lenAB),
       b.z
     );
-    const p1 = new THREE.Vector3(
+    const p1 = new Vector3(
       b.x + (c.x - b.x) * (dist / lenBC),
       b.y + (c.y - b.y) * (dist / lenBC),
       b.z

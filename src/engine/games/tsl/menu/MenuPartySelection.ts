@@ -1,10 +1,11 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUICheckBox, GUIButton } from "@engine/gui";
 import { MDLLoader } from "@engine/loaders";
 import { Creature } from "@engine/module/Creature";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { MenuPartySelection as K1_MenuPartySelection } from "@engine/games/kotor/menu/MenuPartySelection";
 
 const TLK_AVAILABLE = 0x61c;
@@ -121,13 +122,13 @@ export class MenuPartySelection extends K1_MenuPartySelection {
       .then((mdl: OdysseyModel) => {
         this.charrec_light = mdl;
 
-        OdysseyModel3D.FromMDL(this.charrec_light, {
+        GameModels.create(this.charrec_light, {
           context: this.LBL_3D_VIEW
-        }).then((model: OdysseyModel3D) => {
+        }).then((model: GpuOdysseyModel) => {
           this.LBL_3D_VIEW.model = model;
           this.LBL_3D_VIEW.addModel(this.LBL_3D_VIEW.model);
 
-          this.LBL_3D_VIEW.camerahook = this.LBL_3D_VIEW.model.getObjectByName('camerahook');
+          this.LBL_3D_VIEW.camerahook = this.LBL_3D_VIEW.model.findNode('camerahook');
 
           if(this.LBL_3D_VIEW.camerahook){
             this.LBL_3D_VIEW.camera.position.copy(
@@ -172,9 +173,6 @@ export class MenuPartySelection extends K1_MenuPartySelection {
 
     if(this.char instanceof Creature){
       this.char.update(delta);
-      if(this.char.model instanceof OdysseyModel3D && this.char.model.bonesInitialized){
-        this.char.model.update(delta);
-      }
       try {
         this.LBL_3D_VIEW.render(delta);
       }catch(e: any){}

@@ -1,9 +1,6 @@
 import type { GFFStruct } from "@core/resource/GFFStruct";
 
-import * as THREE from "three";
-import { TextureLoader } from "@engine/loaders";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
-import { TextureType } from "@core/enums/loaders/TextureType";
+import { Box2, Vector2, Vector3 } from "@math";
 import { Mouse } from "@engine/controls/Mouse";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIControl } from "@engine/gui/GUIControl";
@@ -12,12 +9,15 @@ import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import { asExtentInt, hitCheckMouseLocal, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
+import type { GuiSprite } from "@engine/gui/GuiDrawState";
 import {
   scrollBarDragValue,
+  scrollBarRegion,
   scrollBarThumbCenterY,
   scrollBarThumbSize,
 } from "@engine/gui/scrollBarThumb";
 import type { IGUIControlExtent } from "@engine/interface/gui/IGUIControlExtent";
+import { GuiNode } from "@engine/gui/GuiNode";
 
 /** GUI */
 export enum ScrollBarHit {
@@ -35,21 +35,17 @@ export enum ScrollBarHit {
  */
 export class GUIScrollBar extends GUIControl{
   _dir: GFFStruct | undefined;
-  arrowTex: THREE.Texture;
-  upArrowGeometry: THREE.PlaneGeometry;
-  upArrowMaterial: THREE.MeshBasicMaterial;
   /** @deprecated prefer currentValue / maxValue — kept as 0..1 thumb fraction */
   scrollPos: number;
   scrollMax: number;
   mouseOffset: { x: number; y: number; };
-  upArrow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  downArrowGeometry: THREE.PlaneGeometry;
-  downArrowMaterial: THREE.MeshBasicMaterial;
-  downArrow: THREE.Mesh<any, any>;
+  /** The DIR arrows and the THUMB: plain nodes carrying {@link GuiSprite} records. */
+  upArrow: GuiNode;
+  downArrow: GuiNode;
   _thumb: GFFStruct;
-  geometry: THREE.PlaneGeometry;
-  thumbMaterial: THREE.MeshBasicMaterial;
-  thumb: THREE.Mesh<any, any>;
+  thumb: GuiNode;
+  /** Alpha of both arrows (the shared pulse). */
+  private readonly arrowOpacity = { value: 1 };
   inner_box: any;
 
   arrowSize: number = 16;
@@ -93,8 +89,6 @@ export class GUIScrollBar extends GUIControl{
 
     this.setExtentHeight(asExtentInt(this.extent.height) - (asExtentInt(this.arrowSize) + asExtentInt(this.border.dimension)) * 2);
 
-    this.arrowTex = undefined;
-
     // Load — optional GFF seed values (list organize overrides later)
     if (this.control.hasField('MAXVALUE')) {
       this.setMaxValue(this.control.getFieldByLabel('MAXVALUE').getValue() | 0, false);
@@ -112,13 +106,10 @@ export class GUIScrollBar extends GUIControl{
     if(this.control.hasField('DIR')){
       this._dir = this.control.getFieldByLabel('DIR')?.getChildStructs()[0];
       if(this._dir?.hasField('IMAGE')){
-        TextureLoader.tpcLoader.fetch(this._dir.getFieldByLabel('IMAGE')?.getValue()).then((texture: OdysseyTexture) => {
-          this.arrowTex = texture;
-          
+        const arrowImage: string = this._dir.getFieldByLabel('IMAGE')?.getValue() || '';
+        {
           //Up Arrow
-          this.upArrowGeometry = new THREE.PlaneGeometry( 1, 1, 1 );
-          this.upArrowMaterial = new THREE.MeshBasicMaterial( {color: new THREE.Color(0xFFFFFF), map: this.arrowTex, side: THREE.DoubleSide} );
-          this.upArrow = new THREE.Mesh( this.upArrowGeometry, this.upArrowMaterial );
+          this.upArrow = new GuiNode();
 
           this.widget.add(this.upArrow);
           this.upArrow.name = 'SCROLLBAR up arrow';
@@ -128,29 +119,23 @@ export class GUIScrollBar extends GUIControl{
           this.upArrow.renderOrder = this.getRenderOrder(5);
 
           this.upArrow.position.y = truncDiv(asExtentInt(this.extent.height), 2) + truncDiv(asExtentInt(this.arrowSize), 2);
-          this.upArrow.userData.worldPosition = new THREE.Vector3();
+          this.upArrow.userData.worldPosition = new Vector3();
+          this.upArrow.userData.guiSprite = arrowSprite(arrowImage, this.arrowOpacity);
           commitGuiTransform(this.upArrow);
-
-          this.upArrowMaterial.depthTest = false;
-          this.upArrowMaterial.depthWrite = false;
-          this.upArrowMaterial.transparent = true;
-          this.upArrowMaterial.needsUpdate = true;
 
           this.upArrow.userData.updateBox = () => {
             this.upArrow.getWorldPosition(this.upArrow.userData.worldPosition);
             const half = truncDiv(asExtentInt(this.extent.width), 2);
-            this.upArrow.userData.box = new THREE.Box2(
-              new THREE.Vector2(-half, -half),
-              new THREE.Vector2(half, half)
+            this.upArrow.userData.box = new Box2(
+              new Vector2(-half, -half),
+              new Vector2(half, half)
             );
             this.upArrow.userData.box.translate(this.upArrow.userData.worldPosition);
           };
           this.upArrow.userData.updateBox();
 
           //Down Arrow
-          this.downArrowGeometry = new THREE.PlaneGeometry( 1, 1, 1 );
-          this.downArrowMaterial = new THREE.MeshBasicMaterial( {color: new THREE.Color(0xFFFFFF), map: this.arrowTex, side: THREE.DoubleSide} );
-          this.downArrow = new THREE.Mesh( this.downArrowGeometry, this.downArrowMaterial );
+          this.downArrow = new GuiNode();
 
           this.widget.add(this.downArrow);
           this.downArrow.name = 'SCROLLBAR down arrow';
@@ -160,38 +145,29 @@ export class GUIScrollBar extends GUIControl{
           this.downArrow.renderOrder = this.getRenderOrder(5);
           this.downArrow.position.y = -(truncDiv(asExtentInt(this.extent.height), 2) + truncDiv(asExtentInt(this.arrowSize), 2));
           this.downArrow.rotation.z = Math.PI;
-          this.downArrow.userData.worldPosition = new THREE.Vector3();
+          this.downArrow.userData.worldPosition = new Vector3();
+          this.downArrow.userData.guiSprite = arrowSprite(arrowImage, this.arrowOpacity);
           commitGuiTransform(this.downArrow);
-
-          this.downArrowMaterial.depthTest = false;
-          this.downArrowMaterial.depthWrite = false;
-          this.downArrowMaterial.transparent = true;
-          this.downArrowMaterial.needsUpdate = true;
 
           this.downArrow.userData.updateBox = () => {
             this.downArrow.getWorldPosition(this.downArrow.userData.worldPosition);
             const half = truncDiv(asExtentInt(this.extent.width), 2);
-            this.downArrow.userData.box = new THREE.Box2(
-              new THREE.Vector2(-half, -half),
-              new THREE.Vector2(half, half)
+            this.downArrow.userData.box = new Box2(
+              new Vector2(-half, -half),
+              new Vector2(half, half)
             );
             this.downArrow.userData.box.translate(this.downArrow.userData.worldPosition)
           };
           this.downArrow.userData.updateBox();
           // Arrow input is owned by mouseDown / hold-repeat (avoid double scroll via onClick)
-        });
+        }
       }
     }
 
     if(this.control.hasField('THUMB')){
       this._thumb = this.control.getFieldByLabel('THUMB').getChildStructs()[0];
 
-      this.geometry = new THREE.PlaneGeometry( 1, 1, 1 );
-      this.thumbMaterial = new THREE.MeshBasicMaterial( {color: new THREE.Color(0xFFFFFF), side: THREE.DoubleSide} );
-      this.thumbMaterial.depthTest = false;
-      this.thumbMaterial.depthWrite = false;
-      this.thumbMaterial.transparent = true;
-      this.thumb = new THREE.Mesh( this.geometry, this.thumbMaterial );
+      this.thumb = new GuiNode();
 
       this.widget.add(this.thumb);
       this.thumb.name = 'SCROLLBAR thumb';
@@ -200,18 +176,20 @@ export class GUIScrollBar extends GUIControl{
       this.thumb.scale.y = Math.max(1, asExtentInt(this.extent.height));
       this.thumb.position.z = 5;
       this.thumb.renderOrder = this.getRenderOrder(5);
+      const thumbImage: string = this._thumb.hasField('IMAGE') ? this._thumb.getFieldByLabel('IMAGE').getValue() || '' : '';
+      this.thumb.userData.guiSprite = arrowSprite(thumbImage, { value: 1 });
       commitGuiTransform(this.thumb);
 
       let parentPos = this.worldPosition;
       const halfW = truncDiv(asExtentInt(this.extent.width), 2);
       const halfH = truncDiv(asExtentInt(this.extent.height), 2);
 
-      this.thumb.userData.box = new THREE.Box2(
-        new THREE.Vector2(
+      this.thumb.userData.box = new Box2(
+        new Vector2(
           asExtentInt(parentPos.x) - halfW,
           asExtentInt(parentPos.y) - halfH
         ),
-        new THREE.Vector2(
+        new Vector2(
           asExtentInt(parentPos.x) + halfW,
           asExtentInt(parentPos.y) + halfH
         )
@@ -232,7 +210,7 @@ export class GUIScrollBar extends GUIControl{
       this.thumb.userData.onMouseUp = (e: any) => {
         this.processEventListener('mouseUp', [e]);
       };
-      
+
       this.thumb.userData.onHover = (e: any) => {
         this.processEventListener('hover', [e]);
       };
@@ -240,11 +218,6 @@ export class GUIScrollBar extends GUIControl{
       this.thumb.userData.getControl = (_e: any) => {
         return this;
       };
-
-      if(this._thumb.hasField('IMAGE')){
-        TextureLoader.enQueue(this._thumb.getFieldByLabel('IMAGE').getValue(), this.thumbMaterial, TextureType.TEXTURE);
-        TextureLoader.LoadQueue();
-      }
     }
 
     this.addEventListener('mouseMove', () => {
@@ -424,8 +397,7 @@ export class GUIScrollBar extends GUIControl{
   }
 
   /**
-   * UpdateArrowPulsing — write alpha into arrow MeshBasicMaterial.
-   * Keeps modern Three.js materials; does not use legacy GL immediate mode.
+   * UpdateArrowPulsing — the shared arrow alpha both arrow sprites read.
    */
   updateArrowPulse(delta: number): void {
     if (!this.list?.bitFlags?.animateScrollArrows) return;
@@ -440,17 +412,7 @@ export class GUIScrollBar extends GUIControl{
     GUIScrollBar.arrowAlpha =
       (from - to) * (0.75 - GUIScrollBar.arrowPulseTime) * (1.3333334) + to;
 
-    const a = GUIScrollBar.arrowAlpha;
-    if (this.upArrowMaterial) {
-      this.upArrowMaterial.opacity = a;
-      this.upArrowMaterial.transparent = true;
-      this.upArrowMaterial.needsUpdate = true;
-    }
-    if (this.downArrowMaterial) {
-      this.downArrowMaterial.opacity = a;
-      this.downArrowMaterial.transparent = true;
-      this.downArrowMaterial.needsUpdate = true;
-    }
+    this.arrowOpacity.value = GUIScrollBar.arrowAlpha;
   }
 
   /** Begin hold-repeat for arrow/page (mouse capture path). */
@@ -508,7 +470,7 @@ export class GUIScrollBar extends GUIControl{
         break;
     }
   }
-  
+
   scrollUp() {
     this.list?.scrollUp();
   }
@@ -559,51 +521,24 @@ export class GUIScrollBar extends GUIControl{
       return ScrollBarHit.MISS;
     }
 
-    const arrow = asExtentInt(this.arrowSize);
-    const trackH = asExtentInt(this.extent.height);
-    const localX = x - bar.left;
-    const localY = y - bar.top;
-
-    // Up arrow = visual top (scroll up)
-    if (hitCheckMouseLocal({ left: 0, top: 0, width: bar.width, height: arrow }, localX, localY)) {
-      return ScrollBarHit.UP_ARROW;
+    // The track is drawn centred in the bar (the list's full height) with
+    // the arrows above and below it; hit the regions where they are drawn.
+    const region = scrollBarRegion({
+      barWidth: bar.width,
+      barHeight: bar.height,
+      trackHeight: this.extent.height,
+      thumbWidth: this.thumb ? this.thumb.scale.x : bar.width,
+      thumbHeight: this.thumb ? this.thumb.scale.y : 0,
+      thumbCenterY: this.thumb ? this.thumb.position.y : 0,
+      hasThumb: !!this.thumb,
+    }, x - bar.left, y - bar.top);
+    switch (region) {
+      case 'up': return ScrollBarHit.UP_ARROW;
+      case 'down': return ScrollBarHit.DOWN_ARROW;
+      case 'thumb': return ScrollBarHit.BAR;
+      case 'before': return ScrollBarHit.BEFORE_BAR;
+      case 'after': return ScrollBarHit.AFTER_BAR;
     }
-    // Down arrow = visual bottom (scroll down)
-    if (hitCheckMouseLocal(
-      { left: 0, top: bar.height - arrow, width: bar.width, height: arrow },
-      localX,
-      localY,
-    )) {
-      return ScrollBarHit.DOWN_ARROW;
-    }
-
-    const trackTop = arrow;
-    const thumbH = this.thumb ? Math.max(1, asExtentInt(this.thumb.scale.y)) : 0;
-    const thumbW = this.thumb ? Math.max(1, asExtentInt(this.thumb.scale.x)) : bar.width;
-    const thumbYThree = this.thumb ? asExtentInt(this.thumb.position.y) : 0;
-    // Three.js Y-up thumb center → track-local Y-down top
-    const thumbCenterFromTrackTop = truncDiv(trackH, 2) - thumbYThree;
-    const thumbTop = trackTop + thumbCenterFromTrackTop - truncDiv(thumbH, 2);
-    const thumbLeft = truncDiv(asExtentInt(bar.width) - thumbW, 2);
-
-    if (this.thumb && hitCheckMouseLocal(
-      { left: thumbLeft, top: thumbTop, width: thumbW, height: thumbH },
-      localX,
-      localY,
-    )) {
-      return ScrollBarHit.BAR;
-    }
-
-    // Track page regions (before = above thumb = page up; after = below = page down)
-    if (localY > trackTop && localY < trackTop + trackH && localX >= 0 && localX <= bar.width) {
-      if (localY < thumbTop) {
-        return ScrollBarHit.BEFORE_BAR;
-      }
-      if (localY > thumbTop + thumbH) {
-        return ScrollBarHit.AFTER_BAR;
-      }
-    }
-
     return ScrollBarHit.MISS;
   }
 
@@ -671,7 +606,7 @@ export class GUIScrollBar extends GUIControl{
           truncDiv(asExtentInt(this.list.extent.width), 2) - truncDiv(asExtentInt(this.extent.width), 2),
           0,
         );
-      }      
+      }
     }else{
       this.anchorOffset.set(0, 0);
     }
@@ -680,7 +615,7 @@ export class GUIScrollBar extends GUIControl{
     this.widget.position.y = asExtentInt(this.anchorOffset.y);
     commitGuiTransform(this.widget);
 
-    let worldPosition = new THREE.Vector3();
+    let worldPosition = new Vector3();
     try{
       worldPosition = this.parent.widget.position.clone();
     }catch(e){
@@ -697,23 +632,23 @@ export class GUIScrollBar extends GUIControl{
     const wx = asExtentInt(worldPosition.x);
     const wy = asExtentInt(worldPosition.y);
 
-    this.box = new THREE.Box2(
-      new THREE.Vector2(ax - halfW + wx, ay - halfFullH + wy),
-      new THREE.Vector2(ax + halfW + wx, ay + halfFullH + wy)
+    this.box = new Box2(
+      new Vector2(ax - halfW + wx, ay - halfFullH + wy),
+      new Vector2(ax + halfW + wx, ay + halfFullH + wy)
     );
 
-    this.inner_box = new THREE.Box2(
-      new THREE.Vector2(ax - halfW + wx, ay - halfTrackH + wy),
-      new THREE.Vector2(ax + halfW + wx, ay + halfTrackH + wy)
+    this.inner_box = new Box2(
+      new Vector2(ax - halfW + wx, ay - halfTrackH + wy),
+      new Vector2(ax + halfW + wx, ay + halfTrackH + wy)
     );
     if(this.thumb){
       const halfThumbW = truncDiv(asExtentInt(this.thumb.scale.x), 2);
       const halfThumbH = truncDiv(asExtentInt(this.thumb.scale.y), 2);
       const px = asExtentInt(parentPos.x);
       const py = asExtentInt(parentPos.y) + asExtentInt(this.thumb.position.y);
-      this.thumb.userData.box = new THREE.Box2(
-        new THREE.Vector2(px - halfThumbW, py - halfThumbH),
-        new THREE.Vector2(px + halfThumbW, py + halfThumbH)
+      this.thumb.userData.box = new Box2(
+        new Vector2(px - halfThumbW, py - halfThumbH),
+        new Vector2(px + halfThumbW, py + halfThumbH)
       );
     }
 
@@ -733,4 +668,13 @@ export class GUIScrollBar extends GUIControl{
     }
   }
 
+}
+
+/** Draw data for a scrollbar arrow or thumb: a unit quad in its node's space, reading a shared alpha. */
+function arrowSprite(image: string, opacity: { value: number }): GuiSprite {
+  return {
+    texture: image || null, color: { r: 1, g: 1, b: 1 },
+    get opacity() { return opacity.value; },
+    minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+  };
 }

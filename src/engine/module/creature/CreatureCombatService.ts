@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { MathUtils } from "@math";
 import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
 import { ActionType } from '@core/enums/actions/ActionType';
 import { AttackResult } from '@core/enums/combat/AttackResult';
@@ -76,7 +76,7 @@ export class CreatureCombatService {
       if(this.host.damageList[i].delay <= 0){
         this.host.subtractHP(this.host.damageList[i].amount);
 
-        let painsound = THREE.MathUtils.randInt(0, 1);
+        let painsound = MathUtils.randInt(0, 1);
         switch(painsound){
           case 1:
             this.host.playSoundSet(SSFType.PAIN_2);

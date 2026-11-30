@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Line3, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({ GameState: {} }));
 
@@ -20,11 +20,11 @@ type Wall = { a: [number, number]; b: [number, number]; n: [number, number] };
 function edgesOf(walls: Wall[]): WalkmeshEdge[] {
   return walls.map((w) => ({
     transition: -1,
-    line: new THREE.Line3(
-      new THREE.Vector3(w.a[0], w.a[1], 0),
-      new THREE.Vector3(w.b[0], w.b[1], 0)
+    line: new Line3(
+      new Vector3(w.a[0], w.a[1], 0),
+      new Vector3(w.b[0], w.b[1], 0)
     ),
-    normal: new THREE.Vector3(w.n[0], w.n[1], 0),
+    normal: new Vector3(w.n[0], w.n[1], 0),
   }) as unknown as WalkmeshEdge);
 }
 
@@ -33,7 +33,7 @@ function edgesOf(walls: Wall[]): WalkmeshEdge[] {
  * wall from its front side. Reports the real edge normal unless `synthetic`.
  */
 function wallProbe(walls: Wall[], synthetic = false){
-  return (from: THREE.Vector3, to: THREE.Vector3): CollideAndSlideProbe => {
+  return (from: Vector3, to: Vector3): CollideAndSlideProbe => {
     let bestT = Infinity;
     let bestN: [number, number] | undefined;
     const dx = to.x - from.x;
@@ -79,8 +79,8 @@ function solve(
     walkEdges: opts.gatherEdges === false ? [] : edgesOf(walls),
   } as unknown as Area;
   return solveCollideAndSlide(
-    new THREE.Vector3(origin[0], origin[1], 0),
-    new THREE.Vector3(desired[0], desired[1], 0),
+    new Vector3(origin[0], origin[1], 0),
+    new Vector3(desired[0], desired[1], 0),
     {
       area,
       radius: 0.4,
@@ -145,8 +145,8 @@ describe("solveCollideAndSlide", () => {
     // Probe rejects any leg longer than 0.3 with clearT 0 and no normal.
     const area = { walkEdges: [] } as unknown as Area;
     const r = solveCollideAndSlide(
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(1, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(1, 0, 0),
       {
         area,
         radius: 0.4,
@@ -162,8 +162,8 @@ describe("solveCollideAndSlide", () => {
   it("stops a leg when validateLeg rejects it", () => {
     const area = { walkEdges: [] } as unknown as Area;
     const r = solveCollideAndSlide(
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(1, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(1, 0, 0),
       {
         area,
         radius: 0.4,
@@ -183,8 +183,8 @@ describe("solveCollideAndSlide when already pressed against a wall", () => {
     const WALL: Wall = { a: [1, -50], b: [1, 50], n: [-1, 0] };
     const area = { walkEdges: edgesOf([WALL]) } as unknown as Area;
     const r = solveCollideAndSlide(
-      new THREE.Vector3(0.5995, 0, 0),
-      new THREE.Vector3(0.03, -0.1, 0),
+      new Vector3(0.5995, 0, 0),
+      new Vector3(0.03, -0.1, 0),
       {
         area,
         radius: 0.4,
@@ -214,8 +214,8 @@ describe("solveCollideAndSlide with unreliable clearT hints", () => {
     // centre must stay at x <= 0.6 with radius 0.4).
     const area = { walkEdges: [] } as unknown as Area;
     const r = solveCollideAndSlide(
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(1, 0.3, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(1, 0.3, 0),
       {
         area,
         radius: 0.4,

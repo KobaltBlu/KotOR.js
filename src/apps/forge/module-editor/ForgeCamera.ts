@@ -1,11 +1,15 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from "three";
+import { MathUtils, Matrix4, Quaternion, Vector3 } from "@math";
 import {
   cameraOrientationFromYaw,
   setCameraOrientationFromYaw,
   yawFromCameraOrientation,
 } from "@apps/forge/helpers/cameraOrientation";
+
+/** The lens box: drawn and picked around the camera at its height. */
+const CAMERA_HELPER_SHAPE: KotOR.MarkerShape = { kind: 'box', x: 0.5, y: 0.5, z: 0.5 };
+const _lensLocal = new Matrix4();
 
 export class ForgeCamera extends ForgeGameObject {
   aspectRatio: number = 1;
@@ -16,10 +20,10 @@ export class ForgeCamera extends ForgeGameObject {
   pitch: number = 90;
 
   /** GIT Orientation (yaw-only). Not the container display quaternion. */
-  orientation: THREE.Quaternion = cameraOrientationFromYaw(0);
+  orientation: Quaternion = cameraOrientationFromYaw(0);
 
-  perspectiveCamera: THREE.PerspectiveCamera;
-  cameraHelper: THREE.CameraHelper;
+  /** The authored camera; the viewport draws its frustum (see UI3DRenderer.attachCamera). */
+  perspectiveCamera: KotOR.Gpu.PerspectiveCamera;
 
   constructor(){
     super();
@@ -37,7 +41,7 @@ export class ForgeCamera extends ForgeGameObject {
    */
   applyEditorPose(): void {
     this.rotation.reorder('YZX');
-    this.rotation.x = THREE.MathUtils.degToRad(this.pitch);
+    this.rotation.x = MathUtils.degToRad(this.pitch);
     this.rotation.y = 0;
     this.rotation.z = yawFromCameraOrientation(this.orientation);
     // Object3D keeps quaternion in sync from Euler; do not setFromEuler back
@@ -47,7 +51,6 @@ export class ForgeCamera extends ForgeGameObject {
       this.perspectiveCamera.position.set(0, 0, this.height);
       this.perspectiveCamera.rotation.set(0, 0, 0);
       this.perspectiveCamera.updateMatrix();
-      this.cameraHelper?.update();
     }
     this.updateBoundingBox();
   }
@@ -57,7 +60,7 @@ export class ForgeCamera extends ForgeGameObject {
    */
   syncAuthoredFieldsFromDisplayPose(): void {
     this.rotation.reorder('YZX');
-    this.pitch = THREE.MathUtils.radToDeg(this.rotation.x);
+    this.pitch = MathUtils.radToDeg(this.rotation.x);
     setCameraOrientationFromYaw(this.orientation, this.rotation.z);
     this.applyEditorPose();
   }
@@ -73,25 +76,32 @@ export class ForgeCamera extends ForgeGameObject {
       this.cameraID = this.area.getNextCameraId();
     }
 
-    this.perspectiveCamera?.removeFromParent();
-    this.cameraHelper?.removeFromParent();
+    if(this.perspectiveCamera){
+      this.perspectiveCamera.removeFromParent();
+      this.context?.detachCamera?.(this.perspectiveCamera);
+    }
 
     this.applyEditorPose();
 
     // Child camera stays local so gizmo moves on the container are not doubled.
-    this.perspectiveCamera = new THREE.PerspectiveCamera(this.fov, this.aspectRatio, 0.1, 100);
+    this.perspectiveCamera = new KotOR.Gpu.PerspectiveCamera(this.fov, this.aspectRatio, 0.1, 100);
     this.perspectiveCamera.position.set(0, 0, this.height);
     this.perspectiveCamera.rotation.set(0, 0, 0);
     this.perspectiveCamera.updateMatrix();
-
-    this.cameraHelper = new THREE.CameraHelper(this.perspectiveCamera);
-    // CameraHelper defaults to camera.matrixWorld (scene-root assumption).
-    // Under container, bind local matrix so parent.matrixWorld is applied once.
-    this.cameraHelper.matrix = this.perspectiveCamera.matrix;
+    this.perspectiveCamera.userData.forgeGameObject = this;
 
     this.container.add(this.perspectiveCamera);
-    this.container.add(this.cameraHelper);
+    // Selection framing and picking use a small box around the lens.
+    this.setHelperBounds('camera-helper', [-0.25, -0.25, this.height - 0.25], [0.25, 0.25, this.height + 0.25]);
+    this.context?.attachCamera?.(this.perspectiveCamera);
     this.updateBoundingBox();
+  }
+
+  /** A wireframe box around the lens (the frustum is drawn as editor lines); picking it selects the camera. */
+  gpuMarkers(): KotOR.ForgeMarker[] {
+    this.container.updateWorldMatrix(true, false);
+    const marker = this.helperMarker('camera-helper', CAMERA_HELPER_SHAPE, 0xffaa00, _lensLocal.makeTranslation(0, 0, this.height));
+    return marker ? [marker] : [];
   }
 
   getGITInstance(): KotOR.GFFStruct {
@@ -111,19 +121,19 @@ export class ForgeCamera extends ForgeGameObject {
     this.fov = strt.getFieldByLabel('FieldOfView').getValue() as number;
     this.height = strt.getFieldByLabel('Height').getValue() as number;
     this.micRange = strt.getFieldByLabel('MicRange').getValue() as number;
-    this.orientation.copy(strt.getFieldByLabel('Orientation').getOrientation() as THREE.Quaternion);
+    this.orientation.copy(strt.getFieldByLabel('Orientation').getOrientation() as Quaternion);
     this.pitch = strt.getFieldByLabel('Pitch').getValue() as number;
-    this.position.copy(strt.getFieldByLabel('Position').getVector() as THREE.Vector3);
+    this.position.copy(strt.getFieldByLabel('Position').getVector() as Vector3);
     this.applyEditorPose();
   }
 
   /** Sidebar helper: facing yaw in degrees from authored Orientation. */
   getFacingYawDegrees(): number {
-    return THREE.MathUtils.radToDeg(yawFromCameraOrientation(this.orientation));
+    return MathUtils.radToDeg(yawFromCameraOrientation(this.orientation));
   }
 
   setFacingYawDegrees(degrees: number): void {
-    setCameraOrientationFromYaw(this.orientation, THREE.MathUtils.degToRad(degrees));
+    setCameraOrientationFromYaw(this.orientation, MathUtils.degToRad(degrees));
     this.applyEditorPose();
   }
 

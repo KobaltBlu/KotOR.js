@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -22,10 +22,10 @@ import {
 } from "@engine/pathfinding/smooth-select-nodes";
 
 describe("densifyPathPointsRestartable", () => {
-  function longPolyline(n: number, spacing = 3): THREE.Vector3[] {
-    const pts: THREE.Vector3[] = [];
+  function longPolyline(n: number, spacing = 3): Vector3[] {
+    const pts: Vector3[] = [];
     for(let i = 0; i < n; i++){
-      pts.push(new THREE.Vector3(i * spacing, 0, 0));
+      pts.push(new Vector3(i * spacing, 0, 0));
     }
     return pts;
   }
@@ -72,9 +72,9 @@ describe("densifyPathPointsRestartable", () => {
 
 describe("smoothSelectionRestartable densify resume", () => {
   it("zero-budget abort then full budget completes same endpoint count", () => {
-    const pts: THREE.Vector3[] = [];
+    const pts: Vector3[] = [];
     for(let i = 0; i < 8; i++){
-      pts.push(new THREE.Vector3(i * 6, 0, 0));
+      pts.push(new Vector3(i * 6, 0, 0));
     }
     const area = {} as any;
 

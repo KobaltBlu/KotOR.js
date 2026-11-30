@@ -1,11 +1,12 @@
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GameState } from "@engine/runtime/GameState";
 import { LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { MainMenu as K1_MainMenu } from "@engine/games/kotor/menu/MainMenu";
 
@@ -114,14 +115,14 @@ export class MainMenu extends K1_MainMenu {
       this._3dView = new LBL_3DView();
       this._3dView.visible = true;
       this._3dView.setControl(this.LBL_3DVIEW);
-      this.LBL_3DVIEW.setFillTexture(this._3dView.texture.texture);
+      this.LBL_3DVIEW.setFillTarget(this._3dView.textureName);
       this.LBL_3DVIEW.setFillOpaque(true);
 
       MDLLoader.loader.load('mainmenu01')
       .then((mdl: OdysseyModel) => {
-        OdysseyModel3D.FromMDL(mdl, {
+        GameModels.create(mdl, {
           context: this._3dView
-        }).then((model: OdysseyModel3D) => {
+        }).then((model: GpuOdysseyModel) => {
           this._3dViewModel = model;
 
           this._3dView.camera.position.copy(model.camerahook.position);

@@ -1,12 +1,13 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { AttackResult } from "@core/enums/combat/AttackResult";
 import { GameState } from "@engine/runtime/GameState";
-import { MDLLoader, TextureLoader } from "@engine/loaders";
+import { MDLLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 
 /**
@@ -46,7 +47,7 @@ function getRangedImpactVfxId(weapon: GameObject | undefined): number {
  */
 export function spawnWorldImpactVfx(
   vfxId: number,
-  position: THREE.Vector3,
+  position: Vector3,
   context: any = GameState
 ): void {
   const table = GameState.TwoDAManager?.datatables?.get('visualeffects');
@@ -55,10 +56,9 @@ export function spawnWorldImpactVfx(
   if(!resRef || resRef === '****') return;
 
   MDLLoader.loader.load(String(resRef)).then((mdl: OdysseyModel) => {
-    OdysseyModel3D.FromMDL(mdl, { context }).then((model: OdysseyModel3D) => {
+    GameModels.create(mdl, { context }).then((model: GpuOdysseyModel) => {
       model.position.copy(position);
-      GameState.scene.add(model);
-      TextureLoader.LoadQueue();
+      (GameState.group?.effects ?? GameState.scene).add(model);
       try{
         model.playAnimation('impact');
       }catch(_e){ /* some impacts have no named anim */ }
@@ -106,7 +106,7 @@ export function signalRangedImpactVfx(
   }
 
   if(attack.attackResult === AttackResult.MISS){
-    const pos = new THREE.Vector3(
+    const pos = new Vector3(
       attack.rangedTargetX,
       attack.rangedTargetY,
       attack.rangedTargetZ

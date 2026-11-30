@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
 import { ActionType } from '@core/enums/actions/ActionType';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
@@ -197,7 +197,7 @@ export class GameObjectActionService {
     this.host.collisionManager.lastGroundFace = undefined;
   }
 
-  FacePoint(point = new THREE.Vector3()){
+  FacePoint(point = new Vector3()){
     const tangent = point.clone().sub(this.host.position);
     this.host.setFacing(Math.atan2(-tangent.y, -tangent.x) + Math.PI / 2, true);
   }

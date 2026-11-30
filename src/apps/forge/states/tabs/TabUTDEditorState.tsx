@@ -4,7 +4,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import * as KotOR from "@apps/forge/KotOR";
 import { snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
 import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/UTxEditorHelpers";
-import * as THREE from 'three';
+import { Box3, Vector3 } from "@math";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabUTDEditor } from "@apps/forge/components/tabs/tab-utd-editor/TabUTDEditor";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
@@ -69,12 +69,14 @@ export class TabUTDEditorState extends TabState {
 
   async attachPreview(): Promise<void> {
     await attachUtxModelPreview(this.ui3DRenderer, this.door);
+    // The model builds once the viewport is up, after the tab first showed: frame it now.
+    this.updateCameraFocus();
   }
 
-  box3: THREE.Box3 = new THREE.Box3();
-  center: THREE.Vector3 = new THREE.Vector3();
-  size: THREE.Vector3 = new THREE.Vector3();
-  origin: THREE.Vector3 = new THREE.Vector3();
+  box3: Box3 = new Box3();
+  center: Vector3 = new Vector3();
+  size: Vector3 = new Vector3();
+  origin: Vector3 = new Vector3();
 
   updateCameraFocus(){
     if(!this.door.model) return;
@@ -108,8 +110,7 @@ export class TabUTDEditorState extends TabState {
 
   animate(delta: number = 0){
     if(this.door.model){
-      this.door.model.update(delta);
-      //rotate the object in the viewport
+      // The viewport animates the model; turn it on the spot.
       this.door.model.rotation.z += delta;
     }
   }

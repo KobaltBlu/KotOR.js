@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
-import * as THREE from "three";
+import { Box3, Matrix4, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -31,10 +31,10 @@ function makeDoor(opts: {
   faces?: number;
   id?: number;
 }): Door {
-  const position = new THREE.Vector3(0, 0, 0);
-  const box = new THREE.Box3(
-    new THREE.Vector3(-1, -0.2, 0),
-    new THREE.Vector3(1, 0.2, 2),
+  const position = new Vector3(0, 0, 0);
+  const box = new Box3(
+    new Vector3(-1, -0.2, 0),
+    new Vector3(1, 0.2, 2),
   );
   const faces = opts.faces
     ? Array.from({ length: opts.faces }, () => ({}))
@@ -66,18 +66,18 @@ function makePlaceable(opts: {
   return {
     id: opts.id,
     isStatic: () => true,
-    position: new THREE.Vector3(opts.x, opts.y, 0),
-    box: new THREE.Box3(
-      new THREE.Vector3(opts.x - half, opts.y - half, 0),
-      new THREE.Vector3(opts.x + half, opts.y + half, 1),
+    position: new Vector3(opts.x, opts.y, 0),
+    box: new Box3(
+      new Vector3(opts.x - half, opts.y - half, 0),
+      new Vector3(opts.x + half, opts.y + half, 1),
     ),
     collisionMatrixDirty: false,
     syncWalkmeshMatrix: jest.fn(),
     collisionManager: {
       walkmesh: {
         faces,
-        matrixWorld: new THREE.Matrix4(),
-        mat4: new THREE.Matrix4(),
+        matrixWorld: new Matrix4(),
+        mat4: new Matrix4(),
       },
     },
   };
@@ -98,8 +98,8 @@ describe("isStaticWalkClearDetailed door open mesh", () => {
       placeables: [],
       staticBlockerGridDirty: true,
     } as unknown as Area;
-    const from = new THREE.Vector3(0, -2, 0);
-    const to = new THREE.Vector3(0, 2, 0);
+    const from = new Vector3(0, -2, 0);
+    const to = new Vector3(0, 2, 0);
     const result = isStaticWalkClearDetailed(area, from, to, { skipMesh: true });
     expect(result.clear).toBe(true);
   });
@@ -112,8 +112,8 @@ describe("isStaticWalkClearDetailed door open mesh", () => {
       staticBlockerGridDirty: true,
     } as unknown as Area;
     // Facing 0 → normal along +X; cross from −X to +X through the door box
-    const from = new THREE.Vector3(-2, 0, 0);
-    const to = new THREE.Vector3(2, 0, 0);
+    const from = new Vector3(-2, 0, 0);
+    const to = new Vector3(2, 0, 0);
     const result = isStaticWalkClearDetailed(area, from, to, { skipMesh: true });
     expect(result.clear).toBe(false);
     expect(result.blockingObjectId).toBe(door.id);
@@ -132,11 +132,11 @@ describe("isStaticWalkClearDetailed static placeables", () => {
     const plc = {
       id: 301,
       isStatic: () => true,
-      box: new THREE.Box3(
-        new THREE.Vector3(-0.5, -0.5, 0),
-        new THREE.Vector3(0.5, 0.5, 1),
+      box: new Box3(
+        new Vector3(-0.5, -0.5, 0),
+        new Vector3(0.5, 0.5, 1),
       ),
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       collisionManager: { walkmesh: undefined },
     };
     const area = {
@@ -144,8 +144,8 @@ describe("isStaticWalkClearDetailed static placeables", () => {
       placeables: [plc],
       staticBlockerGridDirty: true,
     } as unknown as Area;
-    const from = new THREE.Vector3(-2, 0, 0);
-    const to = new THREE.Vector3(2, 0, 0);
+    const from = new Vector3(-2, 0, 0);
+    const to = new Vector3(2, 0, 0);
     const result = isStaticWalkClearDetailed(area, from, to, { skipMesh: true });
     expect(result.clear).toBe(true);
   });
@@ -158,8 +158,8 @@ describe("isStaticWalkClearDetailed static placeables", () => {
       placeables: [near, far],
       staticBlockerGridDirty: true,
     } as unknown as Area;
-    const from = new THREE.Vector3(-2, 0, 0);
-    const to = new THREE.Vector3(2, 0, 0);
+    const from = new Vector3(-2, 0, 0);
+    const to = new Vector3(2, 0, 0);
     isStaticWalkClearDetailed(area, from, to, { skipMesh: true });
     // Only the near placeable's wok should be mesh-tested.
     expect(isStaticWalkClearOnWalkMeshMock).toHaveBeenCalledTimes(1);
@@ -176,8 +176,8 @@ describe("isStaticWalkClearDetailed static placeables", () => {
       placeables: [near, other],
       staticBlockerGridDirty: true,
     } as unknown as Area;
-    const from = new THREE.Vector3(-2, 0, 0);
-    const to = new THREE.Vector3(2, 0, 0);
+    const from = new Vector3(-2, 0, 0);
+    const to = new Vector3(2, 0, 0);
     isStaticWalkClearDetailed(area, from, to, {
       skipMesh: true,
       onlyObjectId: 10,
@@ -198,8 +198,8 @@ describe("isStaticWalkClearDetailed static placeables", () => {
     } as unknown as Area;
     isStaticWalkClearDetailed(
       area,
-      new THREE.Vector3(-2, 0, 0),
-      new THREE.Vector3(2, 0, 0),
+      new Vector3(-2, 0, 0),
+      new Vector3(2, 0, 0),
       { skipMesh: true }
     );
     expect(plc.syncWalkmeshMatrix).not.toHaveBeenCalled();

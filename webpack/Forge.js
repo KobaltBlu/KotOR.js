@@ -84,7 +84,6 @@ module.exports = (barName, color) => ({
   resolve: commonResolve,
   externals: {
     fs: 'window.fs',
-    three: 'THREE',
     '@apps/forge/KotOR': 'KotOR',
     '@/apps/forge/KotOR': 'KotOR',
     '@/KotOR': 'KotOR',

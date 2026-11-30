@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModel } from "@engine/odyssey/OdysseyModel";
@@ -28,8 +28,8 @@ export class OdysseyModelNode {
   controllers: Map<OdysseyModelControllerType, OdysseyController> = new Map();
 
   roomStatic: boolean = true;
-  position: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  quaternion: THREE.Quaternion = new THREE.Quaternion(0, 0, 0, 1);
+  position: Vector3 = new Vector3(0, 0, 0);
+  quaternion: Quaternion = new Quaternion(0, 0, 0, 1);
   nodeNumber: number;
   nameIndex: number;
   nodePosition: number;

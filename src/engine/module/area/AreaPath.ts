@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Line3, Vector3 } from "@math";
 import { ResourceLoader } from "@engine/loaders";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -16,6 +16,7 @@ import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 import type { GameObject } from "@engine/module/GameObject";
 import { EngineDebugType } from "@engine/enums/engine";
 import { EngineDebugController } from "@engine/runtime/EngineDebugController";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { hasClearWalkLine, farthestClearPoint } from "@engine/pathfinding/walk-line-clear";
 import { buildGridPath } from "@engine/pathfinding/build-grid-path";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
@@ -40,8 +41,8 @@ const DFS_RESUME_ENDPOINT_EPS = 0.01;
 
 function dfsResumeMatches(
   resume: PathPointDfsResume,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3
+  origin: Vector3,
+  dest: Vector3
 ): boolean {
   return (
     Math.hypot(origin.x - resume.startX, origin.y - resume.startY) < DFS_RESUME_ENDPOINT_EPS &&
@@ -52,9 +53,9 @@ function dfsResumeMatches(
 type SmoothSessionStage = "selection" | "corner";
 
 type SmoothSession = {
-  origin: THREE.Vector3;
-  dest: THREE.Vector3;
-  points: THREE.Vector3[];
+  origin: Vector3;
+  dest: Vector3;
+  points: Vector3[];
   stage: SmoothSessionStage;
   cornerResume?: SmoothCornerResume;
 };
@@ -71,9 +72,17 @@ type SmoothSession = {
 * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
 * @memberof KotOR
 */
+/** Write vertex `i` (xyz or rgb) into a flat 3-component array. */
+function setVertex(array: Float32Array, i: number, x: number, y: number, z: number){
+  const o = i * 3;
+  array[o] = x;
+  array[o + 1] = y;
+  array[o + 2] = z;
+}
+
 export class AreaPath {
   area: Area;
-  _tmpVector: THREE.Vector3;
+  _tmpVector: Vector3;
   points: PathPoint[];
   template: GFFObject;
   name: string;
@@ -98,17 +107,13 @@ export class AreaPath {
   private smoothCornerResumeByOwner = new Map<number, SmoothCornerResume>();
   private smoothSessionByOwner = new Map<number, SmoothSession>();
 
-  helperColors: THREE.Float32BufferAttribute;
-  helperPositions: THREE.Float32BufferAttribute;
-  helperGeometry = new THREE.BufferGeometry();
-  helperMaterial = new THREE.LineBasicMaterial({
-    color: 0xFFFFFF,
-    vertexColors: true
-  });
-  helperMesh: THREE.LineSegments;
+  /** Debug lines: a vertical tick per point plus one segment per connection. */
+  helperColors: Float32Array;
+  helperPositions: Float32Array;
+  readonly debugDrawId = DebugDraw.newId('areapath');
 
   constructor(area: Area){
-    this._tmpVector = new THREE.Vector3(0, 0, 0);
+    this._tmpVector = new Vector3(0, 0, 0);
     this.points = [];
     this.template = new GFFObject();
     this.area = area;
@@ -197,12 +202,12 @@ export class AreaPath {
     const pointDataStart = 0;
     let connectionIndexStart = (numPoints * 2);
 
-    if(!this.helperColors){
-      this.helperColors = new THREE.Float32BufferAttribute( (new Array(bufferSize)).fill(0), 3 );
+    if(!this.helperColors || this.helperColors.length !== bufferSize){
+      this.helperColors = new Float32Array(bufferSize);
     }
 
-    if(!this.helperPositions){
-      this.helperPositions = new THREE.Float32BufferAttribute( (new Array(bufferSize)).fill(0), 3 );
+    if(!this.helperPositions || this.helperPositions.length !== bufferSize){
+      this.helperPositions = new Float32Array(bufferSize);
     }
 
     for(let i = 0; i < this.points.length; i++){
@@ -211,57 +216,33 @@ export class AreaPath {
       const idx = i * 2;
       const idx2 = idx + 1;
 
-      this.helperPositions.setX(idx, point.vector.x);
-      this.helperPositions.setY(idx, point.vector.y);
-      this.helperPositions.setZ(idx, point.nearestWalkableVector.z);
+      setVertex(this.helperPositions, idx, point.vector.x, point.vector.y, point.nearestWalkableVector.z);
       
-      this.helperPositions.setX(idx2, point.vector.x);
-      this.helperPositions.setY(idx2, point.vector.y);
-      this.helperPositions.setZ(idx2, point.nearestWalkableVector.z + 0.5);
-      this.helperPositions.needsUpdate = true;
+      setVertex(this.helperPositions, idx2, point.vector.x, point.vector.y, point.nearestWalkableVector.z + 0.5);
 
-      this.helperColors.setX(idx, 1);
-      this.helperColors.setY(idx, 0);
-      this.helperColors.setZ(idx, 1);
+      setVertex(this.helperColors, idx, 1, 0, 1);
 
-      this.helperColors.setX(idx2, 0);
-      this.helperColors.setY(idx2, 0);
-      this.helperColors.setZ(idx2, 1);
-      this.helperColors.needsUpdate = true;
+      setVertex(this.helperColors, idx2, 0, 0, 1);
 
       for(let j = 0; j < point.connections.length; j++){
         const cPoint = point.connections[j];
         const idx3 = connectionIndexStart;
         const idx4 = idx3 + 1;
 
-        this.helperPositions.setX(idx3, point.vector.x);
-        this.helperPositions.setY(idx3, point.vector.y);
-        this.helperPositions.setZ(idx3, point.nearestWalkableVector.z + 0.5);
+        setVertex(this.helperPositions, idx3, point.vector.x, point.vector.y, point.nearestWalkableVector.z + 0.5);
         
-        this.helperPositions.setX(idx4, cPoint.vector.x);
-        this.helperPositions.setY(idx4, cPoint.vector.y);
-        this.helperPositions.setZ(idx4, cPoint.nearestWalkableVector.z + 0.5);
-        this.helperPositions.needsUpdate = true;
+        setVertex(this.helperPositions, idx4, cPoint.vector.x, cPoint.vector.y, cPoint.nearestWalkableVector.z + 0.5);
   
-        this.helperColors.setX(idx3, 0);
-        this.helperColors.setY(idx3, 0);
-        this.helperColors.setZ(idx3, 1);
+        setVertex(this.helperColors, idx3, 0, 0, 1);
   
-        this.helperColors.setX(idx4, 0);
-        this.helperColors.setY(idx4, 0);
-        this.helperColors.setZ(idx4, 1);
-        this.helperColors.needsUpdate = true;
+        setVertex(this.helperColors, idx4, 0, 0, 1);
         connectionIndexStart += 2;
       }
     }
 
-    if(!this.helperMesh){
-      this.helperGeometry.setAttribute( 'position', this.helperPositions );
-      this.helperGeometry.setAttribute( 'color', this.helperColors );
-      
-      this.helperMesh = new THREE.LineSegments( this.helperGeometry, this.helperMaterial );
-      GameState.scene.add( this.helperMesh );
-    }
+    DebugDraw.lines(this.debugDrawId, DebugDrawChannel.PATHS, this.helperPositions, this.helperColors, 0xFFFFFF, {
+      visible: DebugDraw.has(this.debugDrawId) ? DebugDraw.isVisible(this.debugDrawId) : true,
+    });
   }
 
   updateTimer: number = 0;
@@ -272,7 +253,7 @@ export class AreaPath {
     }
     this.updateTimer = 1;
 
-    if(!this.area || !this.helperMesh?.visible)
+    if(!this.area || !this.helperColors || !DebugDraw.isVisible(this.debugDrawId))
       return;
 
     const player = this.area.context.PartyManager.getCurrentPlayer();
@@ -284,60 +265,39 @@ export class AreaPath {
       const idx = i * 2;
       const idx2 = idx + 1;
 
-      this.helperPositions.setX(idx, point.vector.x);
-      this.helperPositions.setY(idx, point.vector.y);
-      this.helperPositions.setZ(idx, point.nearestWalkableVector.z);
+      setVertex(this.helperPositions, idx, point.vector.x, point.vector.y, point.nearestWalkableVector.z);
       
-      this.helperPositions.setX(idx2, point.vector.x);
-      this.helperPositions.setY(idx2, point.vector.y);
-      this.helperPositions.setZ(idx2, point.nearestWalkableVector.z + 0.5);
-      this.helperPositions.needsUpdate = true;
+      setVertex(this.helperPositions, idx2, point.vector.x, point.vector.y, point.nearestWalkableVector.z + 0.5);
 
       if(this.checkLOSP2P(player.position, point.vector)){
-        this.helperColors.setX(idx, 0);
-        this.helperColors.setY(idx, 1);
-        this.helperColors.setZ(idx, 0);
+        setVertex(this.helperColors, idx, 0, 1, 0);
       }else{
-        this.helperColors.setX(idx, 1);
-        this.helperColors.setY(idx, 0);
-        this.helperColors.setZ(idx, 1);
+        setVertex(this.helperColors, idx, 1, 0, 1);
       }
 
-      this.helperColors.setX(idx2, 0);
-      this.helperColors.setY(idx2, 0);
-      this.helperColors.setZ(idx2, 1);
-      this.helperColors.needsUpdate = true;
+      setVertex(this.helperColors, idx2, 0, 0, 1);
 
       for(let j = 0; j < point.connections.length; j++){
         const cPoint = point.connections[j];
         const idx3 = connectionIndexStart;
         const idx4 = idx3 + 1;
 
-        this.helperPositions.setX(idx3, point.vector.x);
-        this.helperPositions.setY(idx3, point.vector.y);
-        this.helperPositions.setZ(idx3, point.nearestWalkableVector.z + 0.5);
+        setVertex(this.helperPositions, idx3, point.vector.x, point.vector.y, point.nearestWalkableVector.z + 0.5);
         
-        this.helperPositions.setX(idx4, cPoint.vector.x);
-        this.helperPositions.setY(idx4, cPoint.vector.y);
-        this.helperPositions.setZ(idx4, cPoint.nearestWalkableVector.z + 0.5);
-        this.helperPositions.needsUpdate = true;
+        setVertex(this.helperPositions, idx4, cPoint.vector.x, cPoint.vector.y, cPoint.nearestWalkableVector.z + 0.5);
   
-        this.helperColors.setX(idx3, 0);
-        this.helperColors.setY(idx3, 0);
-        this.helperColors.setZ(idx3, 1);
+        setVertex(this.helperColors, idx3, 0, 0, 1);
   
-        this.helperColors.setX(idx4, 0);
-        this.helperColors.setY(idx4, 0);
-        this.helperColors.setZ(idx4, 1);
-        this.helperColors.needsUpdate = true;
+        setVertex(this.helperColors, idx4, 0, 0, 1);
         connectionIndexStart += 2;
       }
     }
 
+    DebugDraw.touch(this.debugDrawId);
   }
 
-  #tmpLine = new THREE.Line3();
-  checkLOSP2P(origin: THREE.Vector3, target: THREE.Vector3): boolean {
+  #tmpLine = new Line3();
+  checkLOSP2P(origin: Vector3, target: Vector3): boolean {
     let has_los = true;
 
     if(!this.area)
@@ -361,20 +321,13 @@ export class AreaPath {
   }
 
   dispose(){
-    this.helperGeometry.dispose();
-    this.helperMaterial.dispose();
-    this.helperMesh.removeFromParent();
-
+    DebugDraw.remove(this.debugDrawId);
     this.helperPositions = undefined;
     this.helperColors = undefined;
-    this.helperMesh = undefined;
-    this.helperGeometry = undefined;
-    this.helperMaterial = undefined;
   }
 
   setPathHelpersVisibility(state = false){
-    if(!this.helperMesh) return;
-    this.helperMesh.visible = state;
+    DebugDraw.setVisible(this.debugDrawId, state);
   }
 
   cleanupConnections(){
@@ -396,17 +349,17 @@ export class AreaPath {
     }
   }
 
-  getClosestPathPointData(target = new THREE.Vector3): IClosestPathPointData {
-    const targetPoint = new THREE.Vector3().copy(target);
+  getClosestPathPointData(target = new Vector3): IClosestPathPointData {
+    const targetPoint = new Vector3().copy(target);
     targetPoint.z = 0;
-    const line3 = new THREE.Line3();
-    const closest_position_on_line = new THREE.Vector3(0, 0, 0);
+    const line3 = new Line3();
+    const closest_position_on_line = new Vector3(0, 0, 0);
     let point_a: PathPoint;
     let point_b: PathPoint;
     let distance = Infinity;
     let pDistance = 0;
 
-    const _tempPoint = new THREE.Vector3(0, 0, 0);
+    const _tempPoint = new Vector3(0, 0, 0);
     for(let i = 0; i < this.points.length; i++){
       const point = this.points[i];
       for(let j = 0; j < point.num_connections; j++){
@@ -438,7 +391,7 @@ export class AreaPath {
    * Returns undefined when no tested point is reachable (retail → plot fails).
    */
   getClosestReachablePathPoint(
-    point: THREE.Vector3,
+    point: Vector3,
     owner?: GameObject
   ): PathPoint | undefined {
     if(!this.points.length) return undefined;
@@ -459,7 +412,7 @@ export class AreaPath {
     return undefined;
   }
 
-  getClosestPathPoint(origin: THREE.Vector3): PathPoint{
+  getClosestPathPoint(origin: Vector3): PathPoint{
     let point: PathPoint;
     let distance = Infinity;
     for(let i = 0; i < this.points.length; i++){
@@ -481,7 +434,7 @@ export class AreaPath {
    * 4. Else farthestClearPoint partial (no blind through-wall fallback)
    * Empty path = unreachable (caller should ERROR).
    */
-  traverseToPoint(owner: GameObject, origin: THREE.Vector3, dest: THREE.Vector3, smooth: boolean = true): ComputedPath {
+  traverseToPoint(owner: GameObject, origin: Vector3, dest: Vector3, smooth: boolean = true): ComputedPath {
     this.reset();
 
     const originPoint = PathPoint.FromVector3(origin);
@@ -630,8 +583,8 @@ export class AreaPath {
   }
 
   private endpointsMatch(
-    a: THREE.Vector3,
-    b: THREE.Vector3,
+    a: Vector3,
+    b: Vector3,
     epsSq: number = 0.01
   ): boolean {
     return a.distanceToSquared(b) <= epsSq;
@@ -666,8 +619,8 @@ export class AreaPath {
    */
   private tryResumeSmoothOnly(
     owner: GameObject,
-    origin: THREE.Vector3,
-    dest: THREE.Vector3,
+    origin: Vector3,
+    dest: Vector3,
     smooth: boolean
   ): ComputedPath | undefined {
     const ownerId = owner?.id;
@@ -711,8 +664,8 @@ export class AreaPath {
   private finishWithSmoothSelection(
     path: ComputedPath,
     owner: GameObject,
-    origin: THREE.Vector3,
-    dest: THREE.Vector3,
+    origin: Vector3,
+    dest: Vector3,
     smooth: boolean,
     resume?: SmoothSelectionResume
   ): ComputedPath {
@@ -754,8 +707,8 @@ export class AreaPath {
   private finishWithCornerPass(
     path: ComputedPath,
     owner: GameObject,
-    origin: THREE.Vector3,
-    dest: THREE.Vector3,
+    origin: Vector3,
+    dest: Vector3,
     _smooth: boolean,
     resume?: SmoothCornerResume
   ): ComputedPath {
@@ -789,8 +742,8 @@ export class AreaPath {
    */
   private gridPathToComputed(
     owner: GameObject,
-    origin: THREE.Vector3,
-    dest: THREE.Vector3,
+    origin: Vector3,
+    dest: Vector3,
     originPoint: PathPoint
   ): ComputedPath | undefined {
     const perspace = getPathPersonalSpace(owner as Creature);
@@ -824,8 +777,8 @@ export class AreaPath {
    */
   private partialClearPath(
     owner: GameObject,
-    origin: THREE.Vector3,
-    dest: THREE.Vector3,
+    origin: Vector3,
+    dest: Vector3,
     originPoint: PathPoint
   ): ComputedPath {
     const clear = farthestClearPoint(this.area, origin, dest, {
@@ -838,12 +791,16 @@ export class AreaPath {
       const stay = PathPoint.FromVector3(origin);
       stay.setArea(this.area);
       stay.end = true;
-      return ComputedPath.FromPointsList([originPoint, stay]);
+      const stayPath = ComputedPath.FromPointsList([originPoint, stay]);
+      stayPath.partial = true;
+      return stayPath;
     }
     const clearPoint = PathPoint.FromVector3(clear);
     clearPoint.setArea(this.area);
     clearPoint.end = true;
-    return ComputedPath.FromPointsList([originPoint, clearPoint]);
+    const path = ComputedPath.FromPointsList([originPoint, clearPoint]);
+    path.partial = true;
+    return path;
   }
 
   reset(){

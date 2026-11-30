@@ -1,8 +1,7 @@
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 
-jest.mock("three/examples/jsm/utils/BufferGeometryUtils", () => ({}));
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -23,11 +22,11 @@ jest.mock("@engine/movement/CollisionContext", () => ({
   },
 }));
 
-jest.mock("@engine/render/three/odyssey", () => ({
+jest.mock("@engine/render/odyssey", () => ({
   OdysseyModel3D: class {},
   OdysseyFace3: class {},
   OdysseyObject3D: class {
-    position = new (require("three").Vector3)();
+    position = new (require("@math").Vector3)();
     userData: Record<string, unknown> = {};
     add(){ return this; }
     removeFromParent(){ return this; }
@@ -42,7 +41,7 @@ jest.mock("@engine/odyssey", () => ({
   OdysseyWalkMesh: class {},
 }));
 
-function makePlaceable(bounds: THREE.Box3, options: { visible?: boolean; edges?: any[]; isStatic?: boolean } = {}) {
+function makePlaceable(bounds: Box3, options: { visible?: boolean; edges?: any[]; isStatic?: boolean } = {}) {
   return {
     objectType: GameObjectType.Placeable,
     model: { visible: options.visible ?? true },
@@ -62,25 +61,25 @@ function makePlaceable(bounds: THREE.Box3, options: { visible?: boolean; edges?:
 describe("AreaRoom collision placeable broadphase", () => {
   it("returns only visible collision placeables intersecting the query box", () => {
     const room = new AreaRoom("room", {} as any);
-    const near = makePlaceable(new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 1, 1)));
-    const far = makePlaceable(new THREE.Box3(new THREE.Vector3(5, 5, 0), new THREE.Vector3(6, 6, 1)));
-    const hidden = makePlaceable(new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 1, 1)), { visible: false });
-    const noEdges = makePlaceable(new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 1, 1)), { edges: [] });
+    const near = makePlaceable(new Box3(new Vector3(0, 0, 0), new Vector3(1, 1, 1)));
+    const far = makePlaceable(new Box3(new Vector3(5, 5, 0), new Vector3(6, 6, 1)));
+    const hidden = makePlaceable(new Box3(new Vector3(0, 0, 0), new Vector3(1, 1, 1)), { visible: false });
+    const noEdges = makePlaceable(new Box3(new Vector3(0, 0, 0), new Vector3(1, 1, 1)), { edges: [] });
 
     room.attachChildObject(near);
     room.attachChildObject(far);
     room.attachChildObject(hidden);
     room.attachChildObject(noEdges);
 
-    const query = new THREE.Box3(new THREE.Vector3(-0.25, -0.25, -0.25), new THREE.Vector3(1.25, 1.25, 1.25));
+    const query = new Box3(new Vector3(-0.25, -0.25, -0.25), new Vector3(1.25, 1.25, 1.25));
 
     expect(room.getCollisionPlaceablesForBox(query)).toEqual([near]);
   });
 
   it("invalidates when placeables detach and recomputes dirty bounds", () => {
     const room = new AreaRoom("room", {} as any);
-    const placeable = makePlaceable(new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 1, 1)));
-    const query = new THREE.Box3(new THREE.Vector3(-0.25, -0.25, -0.25), new THREE.Vector3(1.25, 1.25, 1.25));
+    const placeable = makePlaceable(new Box3(new Vector3(0, 0, 0), new Vector3(1, 1, 1)));
+    const query = new Box3(new Vector3(-0.25, -0.25, -0.25), new Vector3(1.25, 1.25, 1.25));
 
     room.attachChildObject(placeable);
     expect(room.getCollisionPlaceablesForBox(query)).toEqual([placeable]);
@@ -97,31 +96,31 @@ describe("AreaRoom collision placeable broadphase", () => {
   it("queries dynamic placeables through the overflow list", () => {
     const room = new AreaRoom("room", {} as any);
     const dynamic = makePlaceable(
-      new THREE.Box3(new THREE.Vector3(5, 5, 0), new THREE.Vector3(6, 6, 1)),
+      new Box3(new Vector3(5, 5, 0), new Vector3(6, 6, 1)),
       { isStatic: false }
     );
-    const query = new THREE.Box3(new THREE.Vector3(-0.25, -0.25, -0.25), new THREE.Vector3(1.25, 1.25, 1.25));
+    const query = new Box3(new Vector3(-0.25, -0.25, -0.25), new Vector3(1.25, 1.25, 1.25));
 
     room.attachChildObject(dynamic);
     expect(room.getCollisionPlaceablesForBox(query)).toEqual([]);
 
-    dynamic.box.set(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 1, 1));
+    dynamic.box.set(new Vector3(0, 0, 0), new Vector3(1, 1, 1));
     expect(room.getCollisionPlaceablesForBox(query)).toEqual([dynamic]);
     expect(dynamic.computeBoundingBox).toHaveBeenCalled();
   });
   it("splits static placeables through the BVH and filters by query box", () => {
     const room = new AreaRoom("room", {} as any);
     const placeables = Array.from({ length: 12 }, (_, index) => makePlaceable(
-      new THREE.Box3(
-        new THREE.Vector3(index * 4, 0, 0),
-        new THREE.Vector3(index * 4 + 1, 1, 1),
+      new Box3(
+        new Vector3(index * 4, 0, 0),
+        new Vector3(index * 4 + 1, 1, 1),
       )
     ));
     for(const placeable of placeables){
       room.attachChildObject(placeable);
     }
 
-    const query = new THREE.Box3(new THREE.Vector3(31.5, -0.25, -0.25), new THREE.Vector3(33.25, 1.25, 1.25));
+    const query = new Box3(new Vector3(31.5, -0.25, -0.25), new Vector3(33.25, 1.25, 1.25));
 
     expect(room.getCollisionPlaceablesForBox(query)).toEqual([placeables[8]]);
   });

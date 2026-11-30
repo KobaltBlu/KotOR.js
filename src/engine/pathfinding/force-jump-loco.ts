@@ -4,7 +4,7 @@
  * @file force-jump-loco.ts
  */
 
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import { getWalkHeightAt } from "@engine/pathfinding/walk-line-clear";
@@ -14,14 +14,14 @@ import {
 } from "@engine/pathfinding/creature-loco";
 import { tickForcePushLoco } from "@engine/pathfinding/force-push-loco";
 
-const _dir = new THREE.Vector3();
-const _dest = new THREE.Vector3();
-const _origin = new THREE.Vector3();
-const _end = new THREE.Vector3();
+const _dir = new Vector3();
+const _dest = new Vector3();
+const _origin = new Vector3();
+const _end = new Vector3();
 
 export type ForceJumpDestination = {
-  dest: THREE.Vector3;
-  dir: THREE.Vector3;
+  dest: Vector3;
+  dir: Vector3;
   ok: boolean;
 };
 
@@ -30,8 +30,8 @@ export type ForceJumpDestination = {
  * dir = normalize(target − jumper) (outward from jumper toward target).
  */
 export function computeForceJumpDestination(
-  jumperPos: THREE.Vector3,
-  targetPos: THREE.Vector3,
+  jumperPos: Vector3,
+  targetPos: Vector3,
   desiredRange: number
 ): ForceJumpDestination {
   _dir.set(
@@ -43,7 +43,7 @@ export function computeForceJumpDestination(
   if(len < 1e-6){
     return {
       dest: targetPos.clone(),
-      dir: new THREE.Vector3(0, 1, 0),
+      dir: new Vector3(0, 1, 0),
       ok: false,
     };
   }
@@ -64,11 +64,11 @@ export function computeForceJumpDestination(
  * Target shove end = target.pos + dir × desiredRange (outward along jump dir).
  */
 export function computeForceJumpTargetShoveDestination(
-  targetPos: THREE.Vector3,
-  dir: THREE.Vector3,
+  targetPos: Vector3,
+  dir: Vector3,
   desiredRange: number
-): THREE.Vector3 {
-  return new THREE.Vector3(
+): Vector3 {
+  return new Vector3(
     targetPos.x + dir.x * desiredRange,
     targetPos.y + dir.y * desiredRange,
     targetPos.z + dir.z * desiredRange
@@ -81,8 +81,8 @@ export function computeForceJumpTargetShoveDestination(
  */
 export function installForceJumpPath(
   creature: Creature,
-  start: THREE.Vector3,
-  end: THREE.Vector3,
+  start: Vector3,
+  end: Vector3,
   loco: CreatureLocoState.ForceJump | CreatureLocoState.ForceJumpTarget
 ): void {
   _origin.copy(start);

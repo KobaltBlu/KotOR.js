@@ -1,3 +1,4 @@
+import type { QuadraticBezierCurve3 } from "@math";
 /**
  * IOdysseyControllerFrameGeneric interface.
  * 
@@ -9,7 +10,7 @@
  * @interface
  */
 export interface IOdysseyControllerFrameGeneric {
-  /** Bezier control A (plain xyz at parse; may become THREE.Vector3 lazily). */
+  /** Bezier control A (plain xyz at parse; may become Vector3 lazily). */
   a?: { x: number; y: number; z: number };
   b?: { x: number; y: number; z: number };
   c?: { x: number; y: number; z: number };
@@ -17,8 +18,8 @@ export interface IOdysseyControllerFrameGeneric {
   isLinearBezier?: boolean;
   /** When true, bezier mid control equals start (first keyframe). */
   bezierMidEqualsStart?: boolean;
-  /** Lazy THREE curve; created on first animation sample. */
-  bezier?: THREE.QuadraticBezierCurve3;
+  /** Lazy curve; created on first animation sample. */
+  bezier?: QuadraticBezierCurve3;
   time: number;
   x: number;
   y: number;

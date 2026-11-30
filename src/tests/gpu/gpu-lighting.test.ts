@@ -1,0 +1,167 @@
+/**
+ * @jest-environment node
+ *
+ * Dynamic lighting on the WebGPU path: the frame light buffer, per-object
+ * light indices, which MDL meshes are lit, MDL light nodes and the
+ * nearest-light selection for dynamic objects.
+ */
+import { describe, expect, it } from "@jest/globals";
+import { Quaternion, Vector3 } from "@math";
+import { LIGHT_FLOATS, LightBuffer, createShaderComposer, packObjectLights, reflectBindings, reflectVertexInputs } from "@gpu";
+import { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
+import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
+import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
+import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { createOdysseyMaterial, isOdysseyMeshLit } from "@engine/render/gpu/GpuModelBuilder";
+import { GpuOdysseyLight, GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { collectStaticModelLights, selectObjectLights, stageLights } from "@engine/render/gpu/GpuSceneLights";
+import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { odysseyQuadraticAttenuation } from "@engine/render/odysseyLighting";
+import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
+
+const textures = {
+  load: async (): Promise<null> => null,
+  loadLightmap: async (): Promise<null> => null,
+  animate: (): void => undefined,
+  bindLightmap: (): void => undefined,
+} as unknown as GpuTextureCache;
+
+function fakeDevice() {
+  const writes: { size: number }[] = [];
+  const device = {
+    createBuffer: (d: { size: number }) => ({ size: d.size, destroy: (): void => undefined }),
+    queue: { writeBuffer: (_b: unknown, _o: number, _d: unknown, _do: number, size: number) => writes.push({ size }) },
+  } as unknown as GPUDevice;
+  return { device, writes };
+}
+
+function lightNode(name: string, extra: Record<string, unknown> = {}) {
+  return {
+    name, nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Light,
+    position: new Vector3(), quaternion: new Quaternion(), controllers: new Map(), children: [],
+    color: { r: 1, g: 0.5, b: 0.25 }, radius: 4, multiplier: 1,
+    lightPriority: 3, ambientFlag: 0, dynamicFlag: 1, affectDynamicFlag: 1, fadingLightFlag: 0,
+    ...extra,
+  } as any;
+}
+
+function meshNode(extra: Record<string, unknown> = {}) {
+  return {
+    name: "m", nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh, flagRender: true,
+    vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1], tvectors: [[0, 0, 1, 0, 0, 1]],
+    indices: [0, 1, 2], textureMap1: "", diffuse: { r: 1, g: 1, b: 1 }, controllers: new Map(),
+    MDXDataBitmap: 0, flagShadow: false, backgroundGeometry: false,
+    position: new Vector3(), quaternion: new Quaternion(), children: [],
+    ...extra,
+  } as any;
+}
+
+describe("LightBuffer", () => {
+  it("stages lights in order and uploads only the used range", () => {
+    const { device, writes } = fakeDevice();
+    const lights = new LightBuffer(device, 1);
+    lights.begin();
+    expect(lights.push(1, 2, 3, 0.5, 1, 0.5, 0.25)).toBe(0);
+    expect(lights.push(4, 5, 6, 0, 0, 0, 1, true)).toBe(1);
+    expect(lights.read(0)).toEqual([1, 2, 3, 0.5, 1, 0.5, 0.25, 0]);
+    expect(lights.read(1)).toEqual([4, 5, 6, 0, 0, 0, 1, 1]);
+    const generation = lights.generation;
+    for (let i = 0; i < 70; i++) lights.push(0, 0, 0, 0, 0, 0, 0);
+    expect(lights.generation).toBeGreaterThan(generation);
+    expect(lights.read(1)).toEqual([4, 5, 6, 0, 0, 0, 1, 1]);
+    lights.upload();
+    expect(writes.at(-1)!.size).toBe(72 * LIGHT_FLOATS * 4);
+  });
+
+  it("packs up to three indices with the count", () => {
+    expect(packObjectLights(null)).toEqual([0, 0]);
+    expect(packObjectLights([7])).toEqual([7, 1 << 16]);
+    expect(packObjectLights([1, 2, 3, 4])).toEqual([1 | (2 << 16), 3 | (3 << 16)]);
+  });
+});
+
+describe("odysseyStatic lighting", () => {
+  it("reads normals and binds the light buffer only when lit", () => {
+    const composer = createShaderComposer();
+    const lit = composer.compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_LIGHTING: true });
+    expect(reflectVertexInputs(lit).map((i) => i.name)).toEqual(["position", "normal", "uv"]);
+    expect(reflectBindings(lit).find((b) => b.group === 0 && b.binding === 3)?.name).toBe("lights");
+    const unlit = composer.compose(odysseyStaticSource, { USE_UV: true, USE_MAP: true });
+    expect(reflectVertexInputs(unlit).map((i) => i.name)).toEqual(["position", "uv"]);
+    expect(reflectBindings(unlit).some((b) => b.group === 0 && b.binding === 3)).toBe(false);
+  });
+});
+
+describe("lit MDL meshes", () => {
+  it("follows tangents, the shadow flag, castShadow, static and background geometry", () => {
+    expect(isOdysseyMeshLit(meshNode())).toBe(false);
+    expect(isOdysseyMeshLit(meshNode({ MDXDataBitmap: OdysseyModelMDXFlag.TANGENT1 }))).toBe(true);
+    expect(isOdysseyMeshLit(meshNode({ flagShadow: true }))).toBe(true);
+    expect(isOdysseyMeshLit(meshNode(), { castShadow: true })).toBe(true);
+    expect(isOdysseyMeshLit(meshNode({ flagShadow: true }), { static: true })).toBe(false);
+    expect(isOdysseyMeshLit(meshNode({ flagShadow: true, backgroundGeometry: true }))).toBe(false);
+    expect(isOdysseyMeshLit(meshNode({ backgroundGeometry: true }), { lighting: true, static: true })).toBe(true);
+  });
+
+  it("sets USE_LIGHTING and the authored self-illumination", () => {
+    const controllers = new Map([[OdysseyModelControllerType.SelfIllumColor, { data: [{ x: 0.1, y: 0.2, z: 0.3 }] }]]);
+    const material = createOdysseyMaterial(meshNode({ controllers }), textures, [], { castShadow: true });
+    expect(material.defines.USE_LIGHTING).toBe(true);
+    expect(Array.from(material.params.slice(3, 6)).map((v) => +v.toFixed(5))).toEqual([0.1, 0.2, 0.3]);
+    expect(createOdysseyMaterial(meshNode(), textures, []).defines.USE_LIGHTING).toBeUndefined();
+  });
+});
+
+describe("MDL lights", () => {
+  it("reads flags and constant controllers from the light node", () => {
+    const controllers = new Map<number, unknown>([
+      [OdysseyModelControllerType.Color, { data: [{ x: 0, y: 1, z: 0 }] }],
+      [OdysseyModelControllerType.Radius, { data: [{ value: 6 }] }],
+    ]);
+    const light = new GpuOdysseyLight({ getWorldPosition: (out) => out.set(1, 2, 3) }, lightNode("l", { controllers }));
+    expect([light.color.r, light.color.g, light.color.b]).toEqual([0, 1, 0]);
+    expect(light.radius).toBe(6);
+    expect(light.priority).toBe(3);
+    expect(light.isDynamic).toBe(true);
+    expect(light.affectsDynamicObjects).toBe(true);
+    expect(new GpuOdysseyLight({ getWorldPosition: (o) => o }, lightNode("s", { dynamicFlag: 0, affectDynamicFlag: 0 })).affectsDynamicObjects).toBe(false);
+    expect(new GpuOdysseyLight({ getWorldPosition: (o) => o }, lightNode("r", { radius: 0 })).affectsDynamicObjects).toBe(false);
+  });
+
+  it("collects a model's lights and lets light controllers drive them", async () => {
+    const light = lightNode("lamp", { position: new Vector3(0, 0, 2) });
+    const root = { ...meshNode(), name: "root", nodeType: OdysseyModelNodeType.Header, position: new Vector3(1, 0, 0), children: [light] };
+    const model = { rootNode: root, names: ["root", "lamp"], animations: [], geometryHeader: { modelName: "t" }, modelHeader: { superModelName: "NULL" } } as unknown as OdysseyModel;
+
+    const rooms = collectStaticModelLights(model, new Vector3(10, 0, 0));
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0].getWorldPosition(new Vector3()).toArray()).toEqual([11, 0, 2]);
+
+    const gpu = await GpuOdysseyModel.create(model, textures);
+    expect(gpu.lights).toHaveLength(1);
+    const lamp = gpu.getObjectByName("lamp") as any;
+    expect(lamp.light).toBe(gpu.lights[0]);
+    expect(gpu.appliesControllerKind(BoundControllerKind.Light, lamp)).toBe(true);
+    expect(gpu.appliesControllerKind(BoundControllerKind.Light, gpu.getObjectByName("root") as any)).toBe(false);
+  });
+});
+
+describe("nearest-light selection", () => {
+  it("takes the first three lights whose reach covers the object, in staging order", () => {
+    const { device } = fakeDevice();
+    const buffer = new LightBuffer(device);
+    buffer.begin();
+    const at = (x: number, extra: Record<string, unknown> = {}) => {
+      const p = new Vector3(x, 0, 0);
+      return new GpuOdysseyLight({ getWorldPosition: (out) => out.copy(p) }, lightNode(`l${x}`, extra));
+    };
+    // Radius 4 + object light radius 2 = reach 6.
+    const lights = [at(20), at(5), at(-5, { dynamicFlag: 0, affectDynamicFlag: 0 }), at(1), at(-3), at(2)];
+    const staged = stageLights(buffer, lights);
+    expect(staged.map((s) => s.index)).toEqual([0, 1, 2, 3, 4]);
+    expect(buffer.read(1)).toEqual([5, 0, 0, odysseyQuadraticAttenuation(4), 1, 0.5, 0.25, 0]);
+    expect(selectObjectLights(staged, new Vector3())).toEqual([1, 2, 3]);
+    expect(selectObjectLights(staged, new Vector3(30, 0, 0))).toEqual([]);
+  });
+});

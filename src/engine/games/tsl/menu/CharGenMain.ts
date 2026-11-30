@@ -1,6 +1,5 @@
 import { LBL_3DView, type GUILabel } from "@engine/gui";
 import { CharGenMain as K1_CharGenMain } from "@engine/games/kotor/menu/CharGenMain";
-import * as THREE from "three";
 
 /**
  * CharGenMain class.
@@ -72,5 +71,5 @@ export class CharGenMain extends K1_CharGenMain {
       });
     });
   }
-  
+
 }

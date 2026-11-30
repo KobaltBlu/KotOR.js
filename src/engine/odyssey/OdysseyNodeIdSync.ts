@@ -1,4 +1,4 @@
-import type { OdysseyObject3D } from "@engine/render/three/odyssey/OdysseyObject3D";
+import type { IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 
 /**
  * Tree node shape used by SynchronizeNodes (name + id + children).
@@ -65,8 +65,8 @@ export function synchronizeNodeIds(
  * Max id among a reference name→nodeNumber map (geometry nodesById / nodes Map).
  */
 export function getMaxNodeIdFromMap(
-  nodesById: (OdysseyObject3D | undefined)[],
-  nodesByName?: Map<string, OdysseyObject3D>,
+  nodesById: (IAnimatedNode | undefined)[],
+  nodesByName?: Map<string, IAnimatedNode>,
 ): number {
   let maxId = -1;
   for(let i = 0; i < nodesById.length; i++){
@@ -89,10 +89,10 @@ export function getMaxNodeIdFromMap(
 
 /**
  * Build a name→sync-node tree from a runtime model's nodes Map + nodesById.
- * Uses parent links on OdysseyObject3D when available; falls back to a flat list.
+ * Uses parent links on IAnimatedNode when available; falls back to a flat list.
  */
 export function buildReferenceSyncForest(
-  nodesByName: Map<string, OdysseyObject3D>,
+  nodesByName: Map<string, IAnimatedNode>,
 ): IOdysseySyncNode[] {
   const syncByName = new Map<string, IOdysseySyncNode>();
   const roots: IOdysseySyncNode[] = [];
@@ -111,7 +111,7 @@ export function buildReferenceSyncForest(
 
   syncByName.forEach((syncNode, name) => {
     const obj = nodesByName.get(name);
-    const parent = obj?.parent as OdysseyObject3D | undefined;
+    const parent = obj?.parent as IAnimatedNode | undefined;
     const parentName = parent?.name?.toLowerCase();
     const parentSync = parentName ? syncByName.get(parentName) : undefined;
     if(parentSync && parentSync !== syncNode){
@@ -125,14 +125,14 @@ export function buildReferenceSyncForest(
 }
 
 /**
- * Clone anim nodes (so supermodel cache is not mutated) and remap nodeNumber
+ * Overlay anim nodes (so supermodel cache is not mutated) and remap nodeNumber
  * onto the geometry model's id space by name — SynchronizeNodes direction
  * for LoadAddInAnimations / supermodel anim merge.
  */
 export function synchronizeAnimationToModel(
   anim: IOdysseyAnimForSync,
-  nodesByName: Map<string, OdysseyObject3D>,
-  nodesById: (OdysseyObject3D | undefined)[],
+  nodesByName: Map<string, IAnimatedNode>,
+  nodesById: (IAnimatedNode | undefined)[],
 ): void {
   if(!anim?.nodes?.length){
     return;
@@ -143,11 +143,14 @@ export function synchronizeAnimationToModel(
   const cloneOf = new Map<AnimNode, AnimNode>();
   for(let i = 0; i < anim.nodes.length; i++){
     const src = anim.nodes[i] as AnimNode;
-    const clone = Object.assign(
-      Object.create(Object.getPrototypeOf(src)),
-      src,
-    ) as AnimNode;
+    // A thin overlay on the source node: it reads the source's keyframes and
+    // controllers through the prototype chain and owns only what sync and
+    // per-model lookups write. A full field copy costs ~800 B per node, and
+    // supermodel chains hold hundreds of thousands of them.
+    const clone = Object.create(src) as AnimNode & { modelNodeCache?: unknown };
+    clone.nodeNumber = src.nodeNumber;
     clone.children = [];
+    if('modelNodeCache' in src) clone.modelNodeCache = {};
     clones[i] = clone;
     cloneOf.set(src, clone);
   }

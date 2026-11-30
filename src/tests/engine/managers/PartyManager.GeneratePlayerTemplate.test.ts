@@ -11,12 +11,23 @@ jest.mock('@engine/runtime/GameState', () => {
   const appearances: any[] = [];
   appearances[177] = { normalhead: 5 };
   appearances[134] = { normalhead: 5 };
+  // feat.2da rows: melee proficiency granted at 1, a granted feat past level
+  // 20, and a feat only on the selectable list.
+  const feats: any[] = [];
+  feats[44] = { constant: 'FEAT_WEAPON_PROFICIENCY_MELEE_WEAPONS', jgd_list: '3', jgd_granted: '1' };
+  feats[300] = { constant: 'FEAT_LATE', jgd_list: '3', jgd_granted: '25' };
+  feats[301] = { constant: 'FEAT_PICK', jgd_list: '1', jgd_granted: '1' };
   return {
     GameState: {
       GameKey: 'KOTOR',
       GameObjectManager: { GetNextPlayerId: () => 0x7fffffff },
       SWRuleSet: {
         creatureAppearances: appearances,
+        feats,
+        classes: { 3: <any>{
+          id: 3, label: 'JediGuardian', featstable: 'JGD',
+          savingThrows: [] as any[], attackBonuses: [] as any[], featGainPoints: [] as any[], featGainBonuses: [] as any[], spellGainPoints: [] as any[], acbonuses: [] as any[],
+        } },
         spells: [
           { id: 4, label: 'FORCE_PUSH' },
           { id: 9, label: 'FORCE_LIGHTNING' },
@@ -88,6 +99,11 @@ describe('PartyManager.GeneratePlayerTemplate', () => {
     expect(featIds).toContain(CombatFeatType.WEAPON_PROF_LIGHTSABER);
     expect(featIds).toContain(CombatFeatType.MASTER_FLURRY);
     expect(featIds).toContain(CombatFeatType.FORCE_JUMP_MASTERY);
+    // Class-granted feats come along (the short sword needs melee proficiency).
+    expect(featIds).toContain(44);
+    expect(featIds).not.toContain(300);
+    expect(featIds).not.toContain(301);
+    expect(new Set(featIds).size).toBe(featIds.length);
 
     const skills = root.getFieldByLabel('SkillList').getChildStructs();
     expect(skills).toHaveLength(8);

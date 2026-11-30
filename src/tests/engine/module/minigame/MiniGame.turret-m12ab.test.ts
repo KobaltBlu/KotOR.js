@@ -7,7 +7,7 @@
  * CameraRotate=1 attach under container; Escape pause stays overlay.
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
 
 jest.mock('@engine/runtime/GameState', () => ({
@@ -59,10 +59,10 @@ import { MiniGame } from '@engine/module/minigame/MiniGame';
 
 /** Mirror MiniGamePlayer.keepInTunnel clamp/wrap (type 2). */
 function keepInTunnel(
-  offset: THREE.Vector3,
-  origin: THREE.Vector3,
-  tunnel: { pos: THREE.Vector3; neg: THREE.Vector3 },
-  tunnelInfinite: THREE.Vector3,
+  offset: Vector3,
+  origin: Vector3,
+  tunnel: { pos: Vector3; neg: Vector3 },
+  tunnelInfinite: Vector3,
 ){
   const clampAxis = (
     value: number,
@@ -90,12 +90,12 @@ function keepInTunnel(
 
 describe('m12ab turret tunnels + mouse', () => {
   // ARE: Start_Offset=(7,0,0), TunnelXPos=45, TunnelXNeg=2, Y locked, Z infinite.
-  const origin = new THREE.Vector3(7, 0, 0);
+  const origin = new Vector3(7, 0, 0);
   const tunnel = {
-    pos: new THREE.Vector3(45, 0, 9999),
-    neg: new THREE.Vector3(2, 0, -9999),
+    pos: new Vector3(45, 0, 9999),
+    neg: new Vector3(2, 0, -9999),
   };
-  const tunnelInfinite = new THREE.Vector3(0, 0, 1);
+  const tunnelInfinite = new Vector3(0, 0, 1);
 
   function makeTurret(): MiniGame {
     const mg = Object.create(MiniGame.prototype) as MiniGame;
@@ -106,38 +106,38 @@ describe('m12ab turret tunnels + mouse', () => {
     mg.axisX = 3;
     mg.axisY = 1;
     mg.physicsPrev = {
-      acceleration: new THREE.Vector3(),
-      velocity: new THREE.Vector3(),
+      acceleration: new Vector3(),
+      velocity: new Vector3(),
     };
     mg.physicsNext = {
-      acceleration: new THREE.Vector3(),
-      velocity: new THREE.Vector3(),
+      acceleration: new Vector3(),
+      velocity: new Vector3(),
     };
-    mg.lastAxisInput = new THREE.Vector3();
-    mg.axisVelocity = new THREE.Vector3();
+    mg.lastAxisInput = new Vector3();
+    mg.axisVelocity = new Vector3();
     mg.player = {
-      playerOffset: new THREE.Vector3(7, 0, 0),
-      keepInTunnel: (o: THREE.Vector3) => keepInTunnel(o, origin, tunnel, tunnelInfinite),
+      playerOffset: new Vector3(7, 0, 0),
+      keepInTunnel: (o: Vector3) => keepInTunnel(o, origin, tunnel, tunnelInfinite),
       applyTurretOffsetRotation: () => {},
     } as any;
     return mg;
   }
 
   it('clamps Start_Offset X into origin+tunnel range [9, 52]', () => {
-    const offset = new THREE.Vector3(7, 0, 0);
+    const offset = new Vector3(7, 0, 0);
     keepInTunnel(offset, origin, tunnel, tunnelInfinite);
     expect(offset.x).toBe(9);
     expect(offset.y).toBe(0);
   });
 
   it('clamps aim X to tunnel max origin+45', () => {
-    const offset = new THREE.Vector3(100, 0, 0);
+    const offset = new Vector3(100, 0, 0);
     keepInTunnel(offset, origin, tunnel, tunnelInfinite);
     expect(offset.x).toBe(52);
   });
 
   it('wraps infinite Z degrees for turret', () => {
-    const offset = new THREE.Vector3(20, 0, -10);
+    const offset = new Vector3(20, 0, -10);
     keepInTunnel(offset, origin, tunnel, tunnelInfinite);
     expect(offset.z).toBe(350);
     offset.z = 370;
@@ -146,7 +146,7 @@ describe('m12ab turret tunnels + mouse', () => {
   });
 
   it('locks Y when tunnel Y pos/neg are 0', () => {
-    const offset = new THREE.Vector3(20, 5, 0);
+    const offset = new Vector3(20, 5, 0);
     keepInTunnel(offset, origin, tunnel, tunnelInfinite);
     expect(offset.y).toBe(0);
   });

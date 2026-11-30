@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Color } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIButton, GUILabel } from "@engine/gui";
@@ -36,8 +36,8 @@ export class MenuUpgradeSelect extends GameMenu {
   BTN_BACK: GUIButton;
 
   selected: UpgradeCategoryKey = 'NONE';
-  btnNormalColor: THREE.Color;
-  btnSelectedColor: THREE.Color;
+  btnNormalColor: Color;
+  btnSelectedColor: Color;
   forcedItem: Item;
   disableItemCreation: boolean = false;
   disableUpgrade: boolean = false;
@@ -48,7 +48,7 @@ export class MenuUpgradeSelect extends GameMenu {
     super();
     this.gui_resref = 'upgradesel';
     this.background = '1600x1200back';
-    this.voidFill = false;
+    this.voidFill = true;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -57,28 +57,25 @@ export class MenuUpgradeSelect extends GameMenu {
     return new Promise<void>((resolve) => {
       this.btnSelectedColor = this.BTN_LIGHTSABER.border.color.clone();
       this.btnNormalColor = this.BTN_MELEE.border.color.clone();
-      this.BTN_RANGED.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.select('RANGED');
-      });
-      this.BTN_LIGHTSABER.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.select('LIGHTSABER');
-      });
-      this.BTN_MELEE.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.select('MELEE');
-      });
-      this.BTN_ARMOR.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.select('ARMOR');
-      });
+      // OnTypeSelected: a category opens its item list; hovering one makes it
+      // the target of Upgrade Items (OnEnter).
+      const categories: [GUIButton, UpgradeCategoryKey][] = [
+        [this.BTN_LIGHTSABER, 'LIGHTSABER'],
+        [this.BTN_RANGED, 'RANGED'],
+        [this.BTN_MELEE, 'MELEE'],
+        [this.BTN_ARMOR, 'ARMOR'],
+      ];
+      for(const [btn, type] of categories){
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.select(type);
+          this.openCategory(type);
+        });
+        btn.addEventListener('hover', () => this.select(type));
+      }
       this.BTN_UPGRADEITEMS.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(this.selected === 'NONE') return;
-        GameState.MenuManager.MenuUpgradeItems.itemType = this.selected;
-        GameState.MenuManager.MenuUpgradeItems.forcedItem = undefined;
-        GameState.MenuManager.MenuUpgradeItems.open();
+        this.openCategory(this.selected);
       });
       this.BTN_BACK.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -108,6 +105,15 @@ export class MenuUpgradeSelect extends GameMenu {
     this.BTN_ARMOR.border.color.copy( this.selected == 'ARMOR' ? this.btnSelectedColor : this.btnNormalColor);
 
     this.BTN_UPGRADEITEMS.disableSelection = this.selected === 'NONE';
+  }
+
+  /** Open the item list for an available category. */
+  openCategory(type: UpgradeCategoryKey) {
+    if(type === 'NONE') return;
+    if(this.buttonForCategory(type)?.disableSelection) return;
+    GameState.MenuManager.MenuUpgradeItems.itemType = type;
+    GameState.MenuManager.MenuUpgradeItems.forcedItem = undefined;
+    GameState.MenuManager.MenuUpgradeItems.open();
   }
 
   buttonForCategory(type: UpgradeCategoryKey): GUIButton {

@@ -7,7 +7,7 @@ import { GameState } from "@engine/runtime/GameState";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-/** INI key: 0 = on for touch screens, 1 = always on, 2 = always off. */
+/** INI key: 0 = on for touch screens, 1 = always on, 2 = always off (the default). */
 export const INI_TOUCH_HUD = 'Game Options.Touch HUD';
 
 export enum TouchHudMode { Auto = 0, On = 1, Off = 2 }
@@ -20,9 +20,12 @@ export const TOUCH_HUD_MODE_NAMES: Record<TouchHudMode, string> = {
 
 let coarsePointer: MediaQueryList | undefined;
 
+/** Off unless the INI says otherwise. */
 export function getTouchHudMode(): TouchHudMode {
-  const v = Number(GameState.iniConfig?.getProperty?.(INI_TOUCH_HUD));
-  return v === TouchHudMode.On || v === TouchHudMode.Off ? v : TouchHudMode.Auto;
+  const raw = GameState.iniConfig?.getProperty?.(INI_TOUCH_HUD);
+  if(raw === undefined || raw === null || raw === '') return TouchHudMode.Off;
+  const v = Number(raw);
+  return v === TouchHudMode.Auto || v === TouchHudMode.On || v === TouchHudMode.Off ? v : TouchHudMode.Off;
 }
 
 export function setTouchHudMode(mode: TouchHudMode){

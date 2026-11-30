@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 /**
  * engine-aligned CWalkHitInfo helpers (creature capsule clear / static walk blockers).
@@ -17,12 +17,12 @@ export enum WalkHitKind {
 export type WalkHitInfo = {
   kind: WalkHitKind;
   /** Closest hit along the query. */
-  hitPoint: THREE.Vector3;
+  hitPoint: Vector3;
   /** Outward / contact normal. */
-  normal: THREE.Vector3;
+  normal: Vector3;
   /** Optional edge endpoints when kind=Edge. */
-  edgeA?: THREE.Vector3;
-  edgeB?: THREE.Vector3;
+  edgeA?: Vector3;
+  edgeB?: Vector3;
   /** Blocking object id (creature / door / placeable). */
   objectId?: number;
 };
@@ -30,8 +30,8 @@ export type WalkHitInfo = {
 export function createWalkHitInfo(): WalkHitInfo {
   return {
     kind: WalkHitKind.None,
-    hitPoint: new THREE.Vector3(),
-    normal: new THREE.Vector3(0, 0, 1),
+    hitPoint: new Vector3(),
+    normal: new Vector3(0, 0, 1),
   };
 }
 
@@ -40,10 +40,10 @@ export function createWalkHitInfo(): WalkHitInfo {
  * Fills hit from circle(creature) ∩ segment intersection (nearest to line start).
  */
 export function setHitInfoForCreature(
-  creaturePos: THREE.Vector3,
+  creaturePos: Vector3,
   radius: number,
-  lineStart: THREE.Vector3,
-  lineEnd: THREE.Vector3,
+  lineStart: Vector3,
+  lineEnd: Vector3,
   hit: WalkHitInfo
 ): boolean {
   const ax = lineStart.x;
@@ -90,8 +90,8 @@ export function setHitInfoForCreature(
   );
   hit.normal.set(nx, ny, 0);
   // Tangent edge for Initialize-style payload
-  hit.edgeA = new THREE.Vector3(hit.hitPoint.x - ny, hit.hitPoint.y + nx, hit.hitPoint.z);
-  hit.edgeB = new THREE.Vector3(hit.hitPoint.x + ny, hit.hitPoint.y - nx, hit.hitPoint.z);
+  hit.edgeA = new Vector3(hit.hitPoint.x - ny, hit.hitPoint.y + nx, hit.hitPoint.z);
+  hit.edgeB = new Vector3(hit.hitPoint.x + ny, hit.hitPoint.y - nx, hit.hitPoint.z);
   return true;
 }
 
@@ -100,9 +100,9 @@ export function setHitInfoForCreature(
  * Approximate CWalkHitInfo Initialize type 1 (edge) with box-face contact.
  */
 export function setHitInfoForAabb(
-  box: { min: THREE.Vector3; max: THREE.Vector3 },
-  lineStart: THREE.Vector3,
-  lineEnd: THREE.Vector3,
+  box: { min: Vector3; max: Vector3 },
+  lineStart: Vector3,
+  lineEnd: Vector3,
   hit: WalkHitInfo,
   objectId?: number
 ): boolean {
@@ -157,7 +157,7 @@ export function setHitInfoForAabb(
   hit.hitPoint.set(hx, hy, lineStart.z);
   hit.normal.set(nx, ny, 0);
   hit.objectId = objectId;
-  hit.edgeA = new THREE.Vector3(hx - ny, hy + nx, lineStart.z);
-  hit.edgeB = new THREE.Vector3(hx + ny, hy - nx, lineStart.z);
+  hit.edgeA = new Vector3(hx - ny, hy + nx, lineStart.z);
+  hit.edgeB = new Vector3(hx + ny, hy - nx, lineStart.z);
   return true;
 }

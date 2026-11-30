@@ -9,7 +9,7 @@ import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controll
  * Header columnCount can be bogus (e.g. 19 on m05ab_11a animloop ColorMid);
  * never use it as the bezier row stride.
  *
- * Bezier frames store plain xyz; THREE curves are built lazily on first sample.
+ * Bezier frames store plain xyz; curves are built lazily on first sample.
  */
 export function parseEmitterColorFrames(
   frameCount: number,

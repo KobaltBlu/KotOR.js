@@ -1,13 +1,13 @@
 import { GameMenu, LBL_3DView } from "@engine/gui";
+import { GameModels } from "@engine/render/gpu/GameModels";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUILabel } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { CharGenClasses } from "@engine/games/CharGenClasses";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
-import * as THREE from "three";
 
 /** MAIN_TITLE_LBL SetStrRef */
 const TLK_LEVEL_UP_TITLE = 0x42f; // 1071
@@ -75,12 +75,12 @@ export class CharGenMain extends GameMenu {
   LBL_LEVEL: GUILabel;
   LBL_CLASS: GUILabel;
   _3dView: LBL_3DView;
-  _3dViewModel: OdysseyModel3D;
+  _3dViewModel: GpuOdysseyModel;
 
   /** True while hosting in-game level-up (GUI). */
   levelUpMode: boolean = false;
   /** Portrait clone for level-up — never the live party model (uses a copy). */
-  portraitModel: OdysseyModel3D;
+  portraitModel: GpuOdysseyModel;
   portraitGen: number = 0;
 
   constructor(){
@@ -127,8 +127,9 @@ export class CharGenMain extends GameMenu {
       return;
     }
     await new Promise<void>((resolve) => {
-      OdysseyModel3D.FromMDL(lightMdl, {
-        onComplete: (model: OdysseyModel3D) => {
+      GameModels.create(lightMdl, {
+        context: this._3dView
+      }).then((model: GpuOdysseyModel) => {
           if(!model){
             resolve();
             return;
@@ -140,9 +141,7 @@ export class CharGenMain extends GameMenu {
           this._3dViewModel.playAnimation?.('align10', true);
           this._3dViewModel.update?.(1.0);
           resolve();
-        },
-        context: this._3dView
-      });
+      }).catch(() => resolve());
     });
   }
 
@@ -216,7 +215,7 @@ export class CharGenMain extends GameMenu {
     if(source.equipment?.ARMOR){
       clone.equipment.ARMOR = new GameState.Module.Area.Item(source.equipment.ARMOR.template);
     }
-    void clone.loadModel().then((model: OdysseyModel3D) => {
+    void clone.loadModel().then((model: GpuOdysseyModel) => {
       if(gen !== this.portraitGen || !this.levelUpMode){
         try{ model?.dispose?.(); }catch(e){}
         return;
@@ -336,5 +335,5 @@ export class CharGenMain extends GameMenu {
       }
     }
   }
-  
+
 }

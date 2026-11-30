@@ -1,29 +1,70 @@
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from 'three';
+import { Box3, Color, Euler, LinearSRGBColorSpace, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import {
+  VERTEX_HANDLE_FILL,
+  VERTEX_HANDLE_FILL_SELECTED,
+  VERTEX_HANDLE_OUTLINE,
+  VERTEX_HANDLE_OUTLINE_SCALE,
+} from "@apps/forge/module-editor/vertexHandleVisuals";
 
 /** TabState.tsx is not type-checkable under Jest (`JSX` types). */
 interface BlueprintEditorTab {
   updateFile(): void;
 }
 
+const _helperMatrix = new Matrix4();
+const HANDLE_FILL_SHAPE: KotOR.MarkerShape = { kind: 'box', x: 1, y: 1, z: 1 };
+const HANDLE_OUTLINE_SHAPE: KotOR.MarkerShape = { kind: 'box', x: VERTEX_HANDLE_OUTLINE_SCALE, y: VERTEX_HANDLE_OUTLINE_SCALE, z: VERTEX_HANDLE_OUTLINE_SCALE };
+
+/** A three hex colour (sRGB) as the linear hex GPU markers take. */
+function linearHex(hex: number): number {
+  return new Color(hex).getHex(LinearSRGBColorSpace);
+}
+
+/** Bounds-only geometry an editor helper node carries for framing and selection. */
+export interface HelperBoundsGeometry {
+  boundingBox: Box3;
+  computeBoundingBox(): void;
+  getAttribute(name: string): undefined;
+}
+
+export function helperBoundsGeometry(boundingBox: Box3 = new Box3()): HelperBoundsGeometry {
+  return {
+    boundingBox,
+    computeBoundingBox(): void {},
+    getAttribute(): undefined { return undefined; },
+  };
+}
+
+/** A scene node standing in for an editor helper (its bounds, its owner). */
+export type HelperNode = KotOR.Gpu.Node & { geometry: HelperBoundsGeometry };
+
+export function createHelperNode(name: string, owner: unknown, boundingBox?: Box3): HelperNode {
+  const helper = new KotOR.Gpu.Node() as HelperNode;
+  helper.name = name;
+  helper.userData.forgeGameObject = owner;
+  helper.geometry = helperBoundsGeometry(boundingBox);
+  return helper;
+}
+
 type FieldChangeEvent = { target: { value: string; checked?: boolean } };
 
 export class ForgeGameObject extends EventListenerModel {
   context: any;
-  container: THREE.Object3D = new THREE.Object3D();
+  container: KotOR.Gpu.Node = new KotOR.Gpu.Node();
   blueprint: KotOR.GFFObject = new KotOR.GFFObject();
   uuid: string = crypto.randomUUID();
 
   area: any;
 
-  position: THREE.Vector3 = new THREE.Vector3();
-  rotation: THREE.Euler = new THREE.Euler();
-  scale: THREE.Vector3 = new THREE.Vector3(1, 1, 1);
-  quaternion: THREE.Quaternion = new THREE.Quaternion();
-  box: THREE.Box3 = new THREE.Box3();
-  sphere: THREE.Sphere = new THREE.Sphere();
+  position: Vector3 = new Vector3();
+  rotation: Euler = new Euler();
+  scale: Vector3 = new Vector3(1, 1, 1);
+  quaternion: Quaternion = new Quaternion();
+  box: Box3 = new Box3();
+  sphere: Sphere = new Sphere();
 
   templateResRef: string = '';
   templateResType: typeof KotOR.ResourceTypes = KotOR.ResourceTypes.NA;
@@ -35,9 +76,10 @@ export class ForgeGameObject extends EventListenerModel {
   constructor(){
     super();
     this.position = this.container.position;
-    this.rotation = this.container.rotation;
+    // The container's Euler/Quaternion share the runtime layout.
+    this.rotation = this.container.rotation as unknown as Euler;
     this.scale = this.container.scale;
-    this.quaternion = this.container.quaternion;
+    this.quaternion = this.container.quaternion as unknown as Quaternion;
     this.container.userData.forgeGameObject = this;
   }
 
@@ -176,6 +218,75 @@ export class ForgeGameObject extends EventListenerModel {
 
   update(delta: number = 0){
     // Stub method to be overridden by child classes
+  }
+
+  /** Editor markers this object shows in the WebGPU viewport (helpers for objects drawn without a model). */
+  gpuMarkers(): KotOR.ForgeMarker[] {
+    return [];
+  }
+
+  /**
+   * A wireframe helper marker placed by `local` (relative to the object),
+   * shown while the named helper exists and the object is visible. Picking it
+   * selects this object.
+   */
+  protected helperMarker(helperName: string, shape: KotOR.MarkerShape, color: number, local: Matrix4 | null, opacity = 1): KotOR.ForgeMarker | null {
+    if(!this.container.getObjectByName(helperName) || !this.shownInScene()) return null;
+    const matrix = local ? _helperMatrix.multiplyMatrices(this.container.matrixWorld, local) : this.container.matrixWorld;
+    return { key: this, shape, matrix: matrix.elements.slice(), color, opacity, wireframe: true };
+  }
+
+  /** Whether this object and every ancestor are visible. */
+  protected shownInScene(): boolean {
+    for(let node: KotOR.Gpu.Node | null = this.container; node; node = node.parent){
+      if(!node.visible) return false;
+    }
+    return true;
+  }
+
+  /**
+   * A flat polygon (a trigger or encounter area) in object space, plus its
+   * vertex handles while they are shown: drawn over everything, the
+   * selected one highlighted. Picking a handle hands back its handle object.
+   */
+  protected polygonMarkers(
+    polygon: { positions: ArrayLike<number>; index: ArrayLike<number>; revision: number },
+    color: number,
+    handles: { group: KotOR.Gpu.Node; list: readonly KotOR.Gpu.Node[]; selected: number },
+  ): KotOR.ForgeMarker[] {
+    if(!this.shownInScene() || polygon.index.length < 3) return [];
+    this.container.updateWorldMatrix(true, false);
+    const markers: KotOR.ForgeMarker[] = [{
+      key: this,
+      shape: { kind: 'mesh', id: `${this.uuid}:${polygon.revision}`, positions: polygon.positions, index: polygon.index },
+      matrix: this.container.matrixWorld.elements.slice(),
+      color: linearHex(color),
+      doubleSided: true,
+    }];
+    if(!handles.group.visible) return markers;
+    handles.group.updateMatrixWorld(true);
+    for(let i = 0; i < handles.list.length; i++){
+      const handle = handles.list[i];
+      const matrix = handle.matrixWorld.elements.slice();
+      markers.push(
+        { key: handle, id: `${this.uuid}:outline:${i}`, shape: HANDLE_OUTLINE_SHAPE, matrix, color: linearHex(VERTEX_HANDLE_OUTLINE), onTop: true, renderOrder: 998 },
+        { key: handle, id: `${this.uuid}:fill:${i}`, shape: HANDLE_FILL_SHAPE, matrix,
+          color: linearHex(i === handles.selected ? VERTEX_HANDLE_FILL_SELECTED : VERTEX_HANDLE_FILL), onTop: true, renderOrder: 999 },
+      );
+    }
+    return markers;
+  }
+
+  /**
+   * Add (or replace) a named helper node spanning `min`..`max` in object
+   * space. The viewport draws it as a marker (see gpuMarkers); its bounds
+   * feed selection framing, and picking it resolves to this object.
+   */
+  protected setHelperBounds(helperName: string, min: [number, number, number], max: [number, number, number]): KotOR.Gpu.Node {
+    this.container.getObjectByName(helperName)?.removeFromParent();
+    const helper = createHelperNode(helperName, this, new Box3(new Vector3(...min), new Vector3(...max)));
+    this.container.add(helper);
+    return helper;
   }
 
   updateBoundingBox(){

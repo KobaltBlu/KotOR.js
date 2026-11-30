@@ -7,21 +7,19 @@ module.exports = {
     '\\.(css|scss|sass)$': '<rootDir>/src/tests/styleMock.js',
     '^@core$': '<rootDir>/src/core/index.ts',
     '^@core/(.*)$': '<rootDir>/src/core/$1',
+    '^@math$': '<rootDir>/src/math/index.ts',
+    '^@math/(.*)$': '<rootDir>/src/math/$1',
+    '^@gpu$': '<rootDir>/src/gpu/index.ts',
+    '^@gpu/(.*)$': '<rootDir>/src/gpu/$1',
     '^@engine$': '<rootDir>/src/engine/index.ts',
     '^@engine/(.*)$': '<rootDir>/src/engine/$1',
     '^@apps/(.*)$': '<rootDir>/src/apps/$1',
     '^@assets/(.*)$': '<rootDir>/src/assets/$1',
     '^@/(.*)$': '<rootDir>/src/$1',
-    // three@0.186 three.cjs re-exports ESM; load the ESM entry and transform it.
-    '^three$': '<rootDir>/node_modules/three/build/three.module.js',
   },
-  transformIgnorePatterns: [
-    '/node_modules/(?!three/)',
-    '\\\\node_modules\\\\(?!three\\\\)',
-  ],
   transform: {
-    // Match three build + examples/jsm ESM on Windows and POSIX paths.
-    'three[/\\\\](build|examples)[/\\\\].+\\.js$': '<rootDir>/jest-three-transform.js',
+    // WGSL shader sources are imported as plain strings (webpack asset/source).
+    '\\.wgsl$': '<rootDir>/jest-raw-transform.js',
     '^.+\\.tsx?$': [
       'ts-jest',
       {
@@ -41,6 +39,8 @@ module.exports = {
           paths: {
             '@core': ['./src/core/index.ts'],
             '@core/*': ['./src/core/*'],
+            '@math': ['./src/math/index.ts'],
+            '@math/*': ['./src/math/*'],
             '@engine': ['./src/engine/index.ts'],
             '@engine/*': ['./src/engine/*'],
             '@apps/*': ['./src/apps/*'],

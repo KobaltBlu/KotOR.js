@@ -1,12 +1,11 @@
-import * as THREE from "three";
+import { GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiSprite, type GuiVoidSource } from "@engine/gui/GuiDrawState";
 import { GFFObject } from "@core/resource/GFFObject";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import type { MenuManager } from "@engine/managers/MenuManager";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
-import { ShaderManager } from "@engine/managers/ShaderManager"
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
 import { GUIControl } from "@engine/gui/GUIControl";
 import { GUIControlFactory } from "@engine/gui/GUIControlFactory";
@@ -27,165 +26,27 @@ import {
   type PadDirection,
   type PadRect,
 } from "@engine/gui/padNavigation";
-import { getGodRayTexture } from "@engine/render/shaders/datatextures/godray.datatexture";
-import {
-  createGUIFogVolumeTexture,
-  GUI_FOG_VOLUME
-} from "@engine/render/shaders/datatextures/fog.datatexture";
+import { getGodRayPixels, GUI_FOG_VOLUME } from "@engine/gui/guiVoid";
+import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
+import { GameEngineType } from "@core/enums/engine";
+import { getMenuViewportScale } from "@engine/gui/menuViewportScale";
 
-/**
- * Render the heavy void-gui shader at this fraction of the viewport,
- * then upscale with LinearFilter.
- */
+/** The void renders at this fraction of the viewport and is upscaled. */
 const VOID_GUI_RENDER_SCALE = 0.5;
 
-let fogVolumeTexture: THREE.Data3DTexture = undefined;
+/** God ray map size for the void. */
+const VOID_GOD_RAY_SIZE = 1024;
 
-let voidOffscreenTarget: THREE.WebGLRenderTarget = undefined;
-let voidOffscreenScene: THREE.Scene = undefined;
-let voidOffscreenCamera: THREE.Camera = undefined;
-let voidOffscreenMesh: THREE.Mesh = undefined;
-
-function ensureVoidOffscreenTarget(
-  viewportWidth: number,
-  viewportHeight: number
-): THREE.WebGLRenderTarget {
-
-  const width =
-    Math.max(
-      1,
-      Math.ceil(
-        viewportWidth *
-        VOID_GUI_RENDER_SCALE
-      )
-    );
-
-  const height =
-    Math.max(
-      1,
-      Math.ceil(
-        viewportHeight *
-        VOID_GUI_RENDER_SCALE
-      )
-    );
-
-  if(!voidOffscreenTarget){
-    voidOffscreenTarget =
-      new THREE.WebGLRenderTarget(
-        width,
-        height,
-        {
-          minFilter:
-            THREE.LinearFilter,
-
-          magFilter:
-            THREE.LinearFilter,
-
-          format:
-            THREE.RGBAFormat,
-
-          type:
-            THREE.UnsignedByteType,
-
-          depthBuffer:
-            false,
-
-          stencilBuffer:
-            false,
-
-          generateMipmaps:
-            false
-        }
-      );
-
-    voidOffscreenTarget.texture.generateMipmaps =
-      false;
-  }else if(
-    voidOffscreenTarget.width !== width ||
-    voidOffscreenTarget.height !== height
-  ){
-    voidOffscreenTarget.setSize(
-      width,
-      height
-    );
-  }
-
-  return voidOffscreenTarget;
-}
-
-function renderVoidOffscreen(
-  renderer: THREE.WebGLRenderer,
-  material: THREE.ShaderMaterial
-){
-  if(!voidOffscreenTarget){
-    return;
-  }
-
-  if(!voidOffscreenScene){
-    voidOffscreenCamera =
-      new THREE.Camera();
-
-    voidOffscreenScene =
-      new THREE.Scene();
-
-    voidOffscreenMesh =
-      new THREE.Mesh(
-        new THREE.PlaneGeometry(
-          2,
-          2
-        ),
-        material
-      );
-
-    voidOffscreenMesh.frustumCulled =
-      false;
-
-    voidOffscreenScene.add(
-      voidOffscreenMesh
-    );
-  }else{
-    voidOffscreenMesh.material =
-      material;
-  }
-
-  const oldRenderTarget =
-    renderer.getRenderTarget();
-
-  const oldAutoClear =
-    renderer.autoClear;
-
-  renderer.autoClear =
-    true;
-
-  renderer.setRenderTarget(
-    voidOffscreenTarget
-  );
-
-  renderer.clear(
-    true,
-    false,
-    false
-  );
-
-  renderer.render(
-    voidOffscreenScene,
-    voidOffscreenCamera
-  );
-
-  renderer.setRenderTarget(
-    oldRenderTarget
-  );
-
-  renderer.autoClear =
-    oldAutoClear;
-}
+/** Names each menu's void target uniquely. */
+let voidTargetCount = 0;
 
 /**
  * GameMenu class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file GameMenu.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -217,6 +78,12 @@ export class GameMenu {
 
   bVisible: boolean = false;
   scale: number = 1;
+  /**
+   * Grow the panel to the viewport height. Null follows the game: TSL menus
+   * have no full-screen art around the panel, so they scale; K1 menus don't.
+   * Screen-anchored overlays (HUD, dialog bars, barks, tooltips) set false.
+   */
+  scaleToViewport: boolean | null = null;
   enablePositionScaling: boolean = false;
   isOverlayGUI: boolean = false;
   /**
@@ -231,28 +98,35 @@ export class GameMenu {
   height: number = 480;
   /**
    * GUI panel bit_flags for GetLocalMouseCoords.
-   * UseExtentOffset|CenterInViewport matches our centered Three.js panel projection
+   * UseExtentOffset|CenterInViewport matches our centered panel projection
    * (clear UseExtentOffset for 640×480 mouse letterbox).
    */
   panelCoordFlags: number = GUIPanelCoordFlags.UseExtentOffset | GUIPanelCoordFlags.CenterInViewport;
 
+  /** Background art (a texture name), shown edge-faded over the void when there is one. */
   background: string;
-  backgroundSprite: THREE.Mesh;
-  backgroundMaterial: THREE.ShaderMaterial;
+  backgroundSprite: GuiNode;
 
   voidFill: boolean = false;
-  backgroundVoidSprite: THREE.Mesh;
-  /** Heavy void-gui shader — rendered into the shared half-res target. */
-  backgroundVoidMaterial: THREE.ShaderMaterial;
-  /** Upscale blit of the half-res void target into scene_gui. */
-  backgroundVoidBlitMaterial: THREE.MeshBasicMaterial;
+  /** Full-screen quad showing the menu void's render target. */
+  backgroundVoidSprite: GuiNode;
+  /** The void's look: fog loop position, tint, strengths and god ray turn. */
+  readonly voidState = {
+    fogTime: 0,
+    heightOverWidth: 0.75,
+    // Cool steel grey with a blue-metal hint (matches KotOR GUI panel metal).
+    color: new Color(0.42, 0.50, 0.60),
+    colorIntensity: 0.42,
+    intensity: 0.38,
+    godRayRotation: new Vector2(1, 0),
+  };
 
   engineMode: EngineMode = EngineMode.GUI;
 
   eventListenters: Map<String, Function[]> = new Map<String, Function[]>();
   context: any = GameState;
 
-  menuGroup: THREE.Group = new THREE.Group();
+  menuGroup: GuiGroup = new GuiGroup();
 
   constructor(){
     this._button_a = undefined;
@@ -298,7 +172,7 @@ export class GameMenu {
     GameState.PerformanceMonitor.start(this.constructor.name+'.buildMenu');
     this.tGuiPanel = new GUIControl(this, gff.RootNode, undefined, this.enablePositionScaling);
     this.tGuiPanel.allowClick = false;
-    
+
     const extent = this.tGuiPanel.extent;
     this.width = Math.trunc(extent.width) | 0;
     this.height = Math.trunc(extent.height) | 0;
@@ -314,14 +188,14 @@ export class GameMenu {
     }
 
     this.menuGroup.add(panelControl);
-    
+
     panelControl.position.x = 0;
     panelControl.position.y = 0;
     commitGuiTransform(panelControl);
 
     //This auto assigns references for the controls to the menu object.
     //It is no longer required to use this.getControlByName('CONTROL_NAME') when initializing a menu
-    //You can just use this.CONTROL_NAME 
+    //You can just use this.CONTROL_NAME
     this.assignChildControlsToMenu(this.tGuiPanel);
 
     // StopLoadFromLayout — MOVETO IDs → control pointers
@@ -415,103 +289,53 @@ export class GameMenu {
     }
   }
 
-  async loadBackground(renderer?: THREE.WebGLRenderer){
-    /**
-     * Background black void to fill the screen behind the menu
-     */
+  /**
+   * Build the void and background quads. The WebGPU GUI draws both: the void
+   * from {@link voidState} into its own target, the background art by name.
+   */
+  async loadBackground(){
+    const menu = this;
     if(this.voidFill){
-      const bakeRenderer = renderer ?? GameState.renderer;
-      // Forge (and other hosts) may not have GameState.renderer yet — bake later via ensureVoidFogVolume.
-      if(!fogVolumeTexture && bakeRenderer){
-        fogVolumeTexture = createGUIFogVolumeTexture(bakeRenderer);
-      }
-
-      const viewportWidth =
-        ResolutionManager.getViewportWidth();
-
-      const viewportHeight =
-        ResolutionManager.getViewportHeight();
-
-      const offscreen =
-        ensureVoidOffscreenTarget(
-          viewportWidth,
-          viewportHeight
-        );
-
-      this.backgroundVoidMaterial = new THREE.ShaderMaterial({
-        uniforms: THREE.UniformsUtils.merge([
-          ShaderManager.Shaders.get('void-gui').getUniforms(),
-          {
-            u_heightOverWidth: {
-              value: viewportHeight / Math.max(viewportWidth, 1)
-            },
-            u_godRayMap: {
-              value: getGodRayTexture(1024)
-            },
-            u_fogVolume: {
-              value: fogVolumeTexture || null
-            }
-          }
-        ]),
-        vertexShader: ShaderManager.Shaders.get('void-gui').getVertex(),
-        fragmentShader: ShaderManager.Shaders.get('void-gui').getFragment(),
-        glslVersion: THREE.GLSL3,
-        defines: {
-          GUI_SORT: ''
-        },
-        depthTest: false,
-        depthWrite: false,
-        transparent: false,
-        toneMapped: false
-      });
-
-      // Cool steel grey with a blue-metal hint (matches KotOR GUI panel metal).
-      this.backgroundVoidMaterial.uniforms.u_color.value.setRGB(0.42, 0.50, 0.60);
-
-      this.backgroundVoidBlitMaterial = new THREE.MeshBasicMaterial({
-        map: offscreen.texture,
-        transparent: true,
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false
-      });
-
-      const geometry = new THREE.PlaneGeometry( 1, 1, 1 );
-      this.backgroundVoidSprite = new THREE.Mesh( geometry, this.backgroundVoidBlitMaterial );
+      this.backgroundVoidSprite = new GuiNode();
       this.backgroundVoidSprite.position.z = -6;
       this.backgroundVoidSprite.renderOrder = this.renderOrderBias - 6;
       commitGuiTransform(this.backgroundVoidSprite);
+
+      const voidName = `${GUI_RENDER_TARGET_PREFIX}void_${voidTargetCount++}`;
+      const state = this.voidState;
+      const voidSource: GuiVoidSource = {
+        guiTargetKind: 'void',
+        get visible() { return menu.bVisible; },
+        get width() { return Math.ceil(ResolutionManager.getViewportWidth() * VOID_GUI_RENDER_SCALE); },
+        get height() { return Math.ceil(ResolutionManager.getViewportHeight() * VOID_GUI_RENDER_SCALE); },
+        get fogTime() { return state.fogTime; },
+        get heightOverWidth() { return state.heightOverWidth; },
+        get color() { return state.color; },
+        get colorIntensity() { return state.colorIntensity; },
+        get intensity() { return state.intensity; },
+        get godRayRotation() { return state.godRayRotation; },
+        godRays: { get data() { return getGodRayPixels(VOID_GOD_RAY_SIZE); }, size: VOID_GOD_RAY_SIZE },
+        fogVolume: GUI_FOG_VOLUME,
+      };
+      GUI_RENDER_TARGETS.set(voidName, voidSource);
+      this.backgroundVoidSprite.userData.guiSprite = {
+        texture: voidName, color: { r: 1, g: 1, b: 1 }, opacity: 1,
+        minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+      } satisfies GuiSprite;
     }
 
-    /**
-     * Background texture of the menu
-     */
     if(this.background){
-      const texture: OdysseyTexture = await TextureLoader.tpcLoader.fetch(this.background);
-      const geometry = new THREE.PlaneGeometry( 1600, 1200, 1 );
-      this.backgroundMaterial = new THREE.ShaderMaterial({
-        uniforms: THREE.UniformsUtils.merge([
-          ShaderManager.Shaders.get('background-gui').getUniforms(),
-          {
-            u_voidFill: {
-              value: this.voidFill ? 1.0 : 0.0
-            }
-          }
-        ]),
-        vertexShader: ShaderManager.Shaders.get('background-gui').getVertex(),
-        fragmentShader: ShaderManager.Shaders.get('background-gui').getFragment(),
-        defines: {
-          GUI_SORT: ''
-        }
-      });
-      this.backgroundMaterial.transparent = true;
-      this.backgroundMaterial.depthTest = false;
-      this.backgroundMaterial.depthWrite = false;
-      this.backgroundSprite = new THREE.Mesh( geometry, this.backgroundMaterial );
+      this.backgroundSprite = new GuiNode();
+      // The background art, faded at the edges over the void; follows `background` when it changes.
+      this.backgroundSprite.userData.guiSprite = {
+        get texture() { return menu.background; },
+        color: { r: 1, g: 1, b: 1 }, opacity: 1,
+        minX: -800, maxX: 800, minY: -600, maxY: 600, edgeFade: !!this.voidFill,
+        get time() { return menu.context.deltaTimeFixed; },
+      } satisfies GuiSprite;
       this.backgroundSprite.position.z = -5;
       this.backgroundSprite.renderOrder = this.renderOrderBias - 5;
       commitGuiTransform(this.backgroundSprite);
-      this.backgroundMaterial.uniforms.map.value = texture;
     }
   }
 
@@ -562,10 +386,11 @@ export class GameMenu {
   }
 
   show(){
+    if(this.applyViewportScale()) this.recalculatePosition();
     // this.Hide;
     if(!this.isOverlayGUI && GameState.Mode !== EngineMode.MOVIE)
       EngineModeController.SetEngineMode(this.engineMode);
-      
+
     this.bVisible = true;
     GameState.scene_gui.add(this.menuGroup);
 
@@ -598,124 +423,28 @@ export class GameMenu {
     return this.bVisible;
   }
 
-  /**
-   * Bake/bind the void-gui fog volume once a WebGLRenderer is available.
-   * Safe to call repeatedly (Forge attaches its canvas after the menu may already exist).
-   */
-  ensureVoidFogVolume(renderer?: THREE.WebGLRenderer){
-    if(!this.backgroundVoidMaterial){
-      return;
-    }
-    const bakeRenderer = renderer ?? GameState.renderer;
-    if(!fogVolumeTexture && bakeRenderer){
-      fogVolumeTexture = createGUIFogVolumeTexture(bakeRenderer);
-    }
-    if(fogVolumeTexture){
-      this.backgroundVoidMaterial.uniforms.u_fogVolume.value = fogVolumeTexture;
-    }
-  }
-
   update(delta: number = 0){
     //Only update if the Menu is visible
     if(!this.bVisible)
       return;
 
-    if(this.voidFill && this.backgroundVoidMaterial && this.backgroundVoidSprite){
-      const viewportWidth =
-        ResolutionManager.getViewportWidth();
-
-      const viewportHeight =
-        ResolutionManager.getViewportHeight();
-
-      const offscreen =
-        ensureVoidOffscreenTarget(
-          viewportWidth,
-          viewportHeight
-        );
-
-      if(
-        this.backgroundVoidBlitMaterial &&
-        this.backgroundVoidBlitMaterial.map !== offscreen.texture
-      ){
-        this.backgroundVoidBlitMaterial.map =
-          offscreen.texture;
-
-        this.backgroundVoidBlitMaterial.needsUpdate =
-          true;
-      }
-
-      const t =
-        this.context.deltaTimeFixed;
-
-      const period =
-        GUI_FOG_VOLUME.periodSeconds;
-
-      /**
-       * Temporal volume coordinate — once per frame, not per fragment.
-       */
-      this.backgroundVoidMaterial.uniforms.u_fogTime.value =
-        (
-          (
-            (
-              t %
-              period
-            ) +
-            period
-          ) %
-          period
-        ) /
-        period;
-
-      this.backgroundVoidMaterial.uniforms.u_heightOverWidth.value =
-        viewportHeight /
-        Math.max(
-          viewportWidth,
-          1
-        );
-
-      /*
-       * The shader receives precomputed cos/sin.
-       *
-       * This means rotation is only:
-       *
-       * mul
-       * add
-       *
-       * per fragment.
-      */
+    if(this.voidFill && this.backgroundVoidSprite){
+      const viewportWidth = ResolutionManager.getViewportWidth();
+      const viewportHeight = ResolutionManager.getViewportHeight();
+      const t = this.context.deltaTimeFixed;
+      const period = GUI_FOG_VOLUME.periodSeconds;
+      const state = this.voidState;
+      // Position in the fog volume's loop, once per frame.
+      state.fogTime = (((t % period) + period) % period) / period;
+      state.heightOverWidth = viewportHeight / Math.max(viewportWidth, 1);
       const rayAngle = t * 0.025;
+      state.godRayRotation.set(Math.cos(rayAngle), Math.sin(rayAngle));
 
-      this.backgroundVoidMaterial.uniforms.u_godRayRotation.value.set(
-        Math.cos(rayAngle),
-        Math.sin(rayAngle)
-      );
-
-      const renderer =
-        this.context.renderer ??
-        GameState.renderer;
-
-      if(renderer){
-        renderVoidOffscreen(
-          renderer,
-          this.backgroundVoidMaterial
-        );
+      const sprite = this.backgroundVoidSprite;
+      if(sprite.scale.x !== viewportWidth || sprite.scale.y !== viewportHeight){
+        sprite.scale.set(viewportWidth, viewportHeight, 1);
+        commitGuiTransform(sprite);
       }
-
-      const voidScaleX = this.backgroundVoidSprite.scale.x;
-      const voidScaleY = this.backgroundVoidSprite.scale.y;
-      if(voidScaleX !== viewportWidth || voidScaleY !== viewportHeight){
-        this.backgroundVoidSprite.scale.set(
-          viewportWidth,
-          viewportHeight,
-          1
-        );
-        commitGuiTransform(this.backgroundVoidSprite);
-      }
-    }
-
-    if(this.background && this.backgroundMaterial){
-      this.backgroundMaterial.uniforms.u_time.value = this.context.deltaTimeFixed;
-      this.backgroundMaterial.uniforms.u_resolution.value.set(1600, 1200);
     }
 
     if(this.activeControls.length){
@@ -810,7 +539,25 @@ export class GameMenu {
   }
 
   resize(){
+    this.applyViewportScale();
     this.recalculatePosition();
+    const child = this.childMenu;
+    if(child instanceof GameMenu && child !== this) child.resize();
+  }
+
+  shouldScaleToViewport(): boolean {
+    return this.scaleToViewport ?? GameState.GameKey == GameEngineType.TSL;
+  }
+
+  /** Set the panel's viewport scale; true when it changed. */
+  applyViewportScale(): boolean {
+    if(!this.tGuiPanel?.widget || !this.shouldScaleToViewport()) return false;
+    const scale = getMenuViewportScale(ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight());
+    if(scale === this.scale) return false;
+    this.scale = scale;
+    this.tGuiPanel.widget.scale.set(scale, scale, 1.0);
+    commitGuiTransform(this.tGuiPanel.widget);
+    return true;
   }
 
   /**

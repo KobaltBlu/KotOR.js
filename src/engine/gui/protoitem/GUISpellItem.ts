@@ -2,7 +2,6 @@ import { GUIProtoItem, GUIButton, commitGuiTransform } from "@engine/gui";
 import type { GUIControl, GameMenu } from "@engine/gui";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
-import * as THREE from "three";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
@@ -14,7 +13,9 @@ import {
   enqueueProtoTexture,
   getAbilityArrowTextureName,
   getAbilityBackTextureName,
+  showProtoIconAtTextureSize,
 } from "@engine/gui/protoitem/protoItemHelpers";
+import { createGuiSpriteNode } from "@engine/gui/guiSpriteNode";
 
 const UNKNOWN_SPELLS: number[] = [176, 177, 178, 179, 180, 181, 182];
 
@@ -110,9 +111,8 @@ export class GUISpellItem extends GUIProtoItem {
           }
         });
 
-        const iconMaterial = new THREE.SpriteMaterial({ map: null, color: 0xffffff });
-        iconMaterial.transparent = true;
-        const iconSprite = new THREE.Sprite(iconMaterial);
+        const icon = createGuiSpriteNode();
+        const iconSprite = icon.node;
         iconSprite.scale.x = 32;
         iconSprite.scale.y = 32;
         iconSprite.position.z = 5;
@@ -122,18 +122,10 @@ export class GUISpellItem extends GUIProtoItem {
         const iconName = (isUnknown && !hasSpell)
           ? 'ip_secret'
           : String(spell.iconresref || '').toLowerCase();
-        if(iconName && iconName !== '****'){
-          enqueueProtoTexture(this as any, iconName, iconMaterial, (texture) => {
-            if(!texture) return;
-            if(texture.image?.width) iconSprite.scale.x = texture.image.width;
-            if(texture.image?.height) iconSprite.scale.y = texture.image.height;
-            commitGuiTransform(iconSprite);
-            if(locked && !isUnknown){
-              iconMaterial.opacity = ABILITY_LOCKED_ICON_ALPHA;
-            }
-            iconMaterial.needsUpdate = true;
-          });
+        if(locked && !isUnknown){
+          icon.sprite.opacity = ABILITY_LOCKED_ICON_ALPHA;
         }
+        showProtoIconAtTextureSize(this as any, iconName, icon);
 
         _buttonIconWidget.add(iconSprite);
 

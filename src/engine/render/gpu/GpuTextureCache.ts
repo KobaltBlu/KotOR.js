@@ -1,0 +1,457 @@
+import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import {
+  createTextureFromSource, type Material, MipmapGenerator, TextureLayerPool,
+  type TextureSource, type TextureSourceFormat, type UploadedTexture,
+} from "@gpu";
+import { PixelFormat } from "@core/enums/graphics/tpc/PixelFormat";
+import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
+import { TXIPROCEDURETYPE } from "@core/enums/graphics/txi/TXIPROCEDURETYPE";
+import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { TPCObject } from "@core/resource/TPCObject";
+import { TXI } from "@core/resource/TXI";
+import { decodeTGA } from "@core/utility/TGADecoder";
+import { ResourceLoader } from "@core/loaders/ResourceLoader";
+import { TextureLoader } from "@engine/loaders/TextureLoader";
+import type { IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
+import { DIRT_TEXTURE_NAMES, generateDirtPixels } from "@engine/managers/dirt/proceduralDirt";
+
+/** How a texture should affect the material that samples it (TextureLoader's TPC header + TXI rules). */
+export interface GpuTextureAlpha {
+  /** Draw with blending. */
+  transparent: boolean;
+  /** Cut out below this alpha (0 = off). */
+  alphaTest: number;
+  /** Ignore the texture's alpha channel (DXT1, or alpha used as an envmap mask). */
+  ignoreAlpha: boolean;
+  additive: boolean;
+  /** TXI decal: double sided, no depth write. */
+  decal: boolean;
+}
+
+export interface GpuTextureEntry {
+  name: string;
+  /** Frame 0 for cycle textures. */
+  uploaded: UploadedTexture;
+  /** Cycle-texture frames (frame 0 is `uploaded`); a single entry otherwise. */
+  frames: UploadedTexture[];
+  /** Cycle rate in frames per second. */
+  fps: number;
+  txi: TXI;
+  alpha: GpuTextureAlpha;
+  /** Where it came from: TGA sources are height maps when used as bumps, TPC normal maps. */
+  kind: 'tga' | 'tpc';
+}
+
+/** A lightmap packed into a shared texture array. */
+export interface GpuLightmapEntry {
+  name: string;
+  pool: TextureLayerPool;
+  layer: number;
+}
+
+/**
+ * Loads game textures (TGA, then TPC, as TextureLoader does) straight to the
+ * GPU: DXT data stays BC-compressed when the device allows it, everything
+ * else is uploaded as RGBA8 with generated mips. Lightmaps are packed into
+ * texture arrays by size so lightmapped rooms share bind groups.
+ */
+export class GpuTextureCache {
+  private readonly textures = new Map<string, Promise<GpuTextureEntry | null>>();
+  private readonly lightmaps = new Map<string, Promise<GpuLightmapEntry | null>>();
+  private readonly pools = new Map<string, TextureLayerPool>();
+  /** Cycle textures playing on materials (one clock per texture, as the game keeps). */
+  private readonly animations = new Map<GpuTextureEntry, { index: number; accumulator: number; materials: Map<Material, string> }>();
+  /** MDL beaming meshes: their opacity follows the area's beaming projection alpha. */
+  private readonly beaming = new Set<Material>();
+  private beamingAlpha = 1;
+  /** MDL animated UVs: offsets advance by the node's direction once per rendered frame. */
+  private readonly uvAnimations = new Map<Material, { dx: number; dy: number; jitter: number; speed: number; x: number; y: number; phase: number }>();
+  /** The area's three dirt textures (TSL), or none. */
+  private dirt: Promise<UploadedTexture | null>[] = [];
+  /** The area's DefaultEnvMap, which TXI envmaps named "DEFAULT" resolve to. */
+  defaultEnvMap = '';
+  /** Materials sampling each pool, with the pool generation they were bound at. */
+  private readonly lightmapUsers = new Map<TextureLayerPool, Map<Material, number>>();
+  readonly mipmaps: MipmapGenerator;
+
+  /** Uploaded textures whose TXI asks for additive blending. */
+  private readonly additiveTextures = new WeakSet<object>();
+
+  constructor(readonly device: GPUDevice, readonly bc: boolean) {
+    this.mipmaps = new MipmapGenerator(device);
+  }
+
+  load(name: string): Promise<GpuTextureEntry | null> {
+    const key = name.toLowerCase();
+    let entry = this.textures.get(key);
+    if (!entry) {
+      entry = this.loadTexture(key).catch((error): null => {
+        console.warn(`GpuTextureCache: failed to load ${key}`, error);
+        return null;
+      });
+      this.textures.set(key, entry);
+    }
+    return entry;
+  }
+
+  /**
+   * Put an in-memory image under a name, replacing whatever was loaded there:
+   * top-down RGBA pixels with their TXI, treated like a TGA (cycle sheets are
+   * sliced, the TXI's alpha rules apply). Later loads of the name return it.
+   */
+  define(name: string, pixels: Uint8Array | Uint8ClampedArray, width: number, height: number, txi: TXI): Promise<GpuTextureEntry | null> {
+    const key = name.toLowerCase();
+    const previous = this.textures.get(key);
+    const data = flipRows(pixels, width, height);
+    const source: TextureSource = { label: key, format: 'rgba8', width, height, layers: [[{ data, width, height }]] };
+    const found: FoundTexture = { source, frames: sliceTGACycle(key, data, width, height, 2, txi), txi, hasAlpha: true, kind: 'tga' };
+    const entry = Promise.resolve(this.upload(key, found));
+    this.textures.set(key, entry);
+    void previous?.then((old) => {
+      if (!old) return;
+      this.animations.delete(old);
+      for (const frame of old.frames) frame.texture.dispose();
+    });
+    return entry;
+  }
+
+  loadLightmap(name: string): Promise<GpuLightmapEntry | null> {
+    const key = name.toLowerCase();
+    let entry = this.lightmaps.get(key);
+    if (!entry) {
+      entry = this.loadLightmapLayer(key).catch((error): null => {
+        console.warn(`GpuTextureCache: failed to load lightmap ${key}`, error);
+        return null;
+      });
+      this.lightmaps.set(key, entry);
+    }
+    return entry;
+  }
+
+  /** Play a cycle texture on one of a material's slots ('map' by default, 'bumpMap' for water). */
+  animate(material: Material, entry: GpuTextureEntry, slot = 'map'): void {
+    if (entry.frames.length < 2) return;
+    let animation = this.animations.get(entry);
+    if (!animation) this.animations.set(entry, animation = { index: 0, accumulator: 0, materials: new Map() });
+    animation.materials.set(material, slot);
+  }
+
+  /** Make a material a beaming projection: additive, its opacity the area's beaming alpha. */
+  addBeaming(material: Material): void {
+    this.beaming.add(material);
+    material.opacity = this.beamingAlpha;
+  }
+
+  /** The area's beaming projection alpha (0 hides beaming meshes). */
+  setBeamingAlpha(alpha: number): void {
+    if (alpha === this.beamingAlpha) return;
+    this.beamingAlpha = alpha;
+    for (const material of this.beaming) {
+      material.opacity = alpha;
+      material.markDataChanged();
+    }
+  }
+
+  /**
+   * Scroll a material's UVs like an MDL animated-UV mesh: the offset grows by
+   * (dirX, dirY) and the jitter phase by jitterSpeed every rendered frame.
+   * Written to material params[7..10] (MaterialData.params2: offset xy,
+   * jitter, phase).
+   */
+  animateUV(material: Material, dirX: number, dirY: number, jitter: number, jitterSpeed: number): void {
+    this.uvAnimations.set(material, { dx: dirX, dy: dirY, jitter, speed: jitterSpeed, x: 0, y: 0, phase: 0 });
+    material.params[9] = jitter;
+  }
+
+  /** Stop every UV animation (area change: every model is rebuilt). */
+  clearUVAnimations(): void {
+    this.uvAnimations.clear();
+    this.beaming.clear();
+  }
+
+  /** Stop scrolling a material's UVs (it is no longer drawn). */
+  stopUVAnimation(material: Material): void {
+    this.uvAnimations.delete(material);
+  }
+
+  /**
+   * Advance animated UVs by one frame, and cycle textures: after 1/fps
+   * seconds a texture steps to its next frame (the accumulator resets rather
+   * than carrying over, as the game's cycle controller does).
+   */
+  updateAnimations(delta: number): void {
+    for (const [material, uv] of this.uvAnimations) {
+      // Wrap the offset so it never loses float precision.
+      uv.x = (uv.x + uv.dx) % 1;
+      uv.y = (uv.y + uv.dy) % 1;
+      uv.phase += uv.speed;
+      const params = material.params;
+      params[7] = uv.x; params[8] = uv.y; params[9] = uv.jitter; params[10] = uv.phase;
+      material.markDataChanged();
+    }
+    if (delta <= 0) return;
+    for (const [entry, animation] of this.animations) {
+      animation.accumulator += delta;
+      if (animation.accumulator <= 1 / entry.fps) continue;
+      animation.accumulator = 0;
+      animation.index = (animation.index + 1) % entry.frames.length;
+      const frame = entry.frames[animation.index];
+      for (const [material, slot] of animation.materials) {
+        const current = material.textures.get(slot);
+        material.setTexture(slot, { ...current, texture: frame.texture, dimension: '2d' });
+      }
+    }
+  }
+
+  /**
+   * Load the area's dirt textures (dirtytex, dirtytex2, dirtytex3); a TXI
+   * dirty procedure regenerates a slot from the ARE dirt layer. Null clears
+   * them (areas without dirt).
+   */
+  setDirt(dirt: IAreaDirtProperties | null): void {
+    const previous = this.dirt;
+    this.dirt = dirt ? DIRT_TEXTURE_NAMES.map((name, slot) => this.loadDirtTexture(name, dirt.layers?.[slot]).catch((error): null => {
+      console.warn(`GpuTextureCache: failed to load dirt ${name}`, error);
+      return null;
+    })) : [];
+    for (const old of previous) void old.then((t) => t?.texture.dispose());
+  }
+
+  /** An area dirt texture by slot (0..2), or null. */
+  dirtTexture(slot: number): Promise<UploadedTexture | null> {
+    return this.dirt[slot] ?? Promise.resolve(null);
+  }
+
+  private async loadDirtTexture(name: string, layer: IAreaDirtProperties['layers'][number] | undefined): Promise<UploadedTexture | null> {
+    const found = await findTextureSource(name);
+    if (!found) return null;
+    const procedure = found.txi.procedureType;
+    const dirty = procedure === TXIPROCEDURETYPE.DIRTY || procedure === TXIPROCEDURETYPE.DIRTY2 || procedure === TXIPROCEDURETYPE.DIRTY3;
+    const pixels = dirty && layer ? generateDirtPixels(layer) : null;
+    const source: TextureSource = pixels
+      ? { label: name, format: 'rgba8', width: pixels.size, height: pixels.size, layers: [[{ data: pixels.data, width: pixels.size, height: pixels.size }]] }
+      : found.source;
+    return createTextureFromSource(this.device, source, { bc: this.bc, mipmaps: this.mipmaps });
+  }
+
+  /** Bind a lightmap's array to a material's 'lightmap' slot; kept current if the pool grows. */
+  bindLightmap(material: Material, entry: GpuLightmapEntry): void {
+    material.setTexture('lightmap', { texture: entry.pool.texture, dimension: '2d-array' });
+    let users = this.lightmapUsers.get(entry.pool);
+    if (!users) this.lightmapUsers.set(entry.pool, users = new Map());
+    users.set(material, entry.pool.generation);
+  }
+
+  /** Re-point materials at pools that grew since they were bound. Call once per frame. */
+  refreshLightmapBindings(): void {
+    for (const [pool, users] of this.lightmapUsers) {
+      for (const [material, generation] of users) {
+        if (generation === pool.generation) continue;
+        material.setTexture('lightmap', { texture: pool.texture, dimension: '2d-array' });
+        users.set(material, pool.generation);
+      }
+    }
+  }
+
+  /** Lightmap array pools (for stats and bind-group invalidation). */
+  get lightmapPools(): readonly TextureLayerPool[] {
+    return [...this.pools.values()];
+  }
+
+  dispose(): void {
+    this.setDirt(null);
+    for (const pool of this.pools.values()) pool.dispose();
+    this.pools.clear();
+    for (const entry of this.textures.values()) void entry.then((e) => e?.uploaded.texture.dispose());
+    this.textures.clear();
+    this.lightmaps.clear();
+  }
+
+  private async loadTexture(name: string): Promise<GpuTextureEntry | null> {
+    const found = await findTextureSource(name);
+    return found ? this.upload(name, found) : null;
+  }
+
+  private upload(name: string, found: FoundTexture): GpuTextureEntry {
+    const options = { bc: this.bc, mipmaps: this.mipmaps };
+    const frames = (found.frames ?? [found.source]).map((source) => createTextureFromSource(this.device, source, options));
+    const fps = found.txi.fps > 0 ? found.txi.fps : 1;
+    const alpha = resolveAlpha(found);
+    if (alpha.additive) for (const frame of frames) this.additiveTextures.add(frame.texture);
+    return { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha, kind: found.kind };
+  }
+
+  /** Whether a texture loaded here is drawn additively (TXI `blending additive`). */
+  isAdditive(texture: object | null | undefined): boolean {
+    return !!texture && this.additiveTextures.has(texture);
+  }
+
+  private async loadLightmapLayer(name: string): Promise<GpuLightmapEntry | null> {
+    const found = await findTextureSource(name);
+    if (!found) return null;
+    const source = { ...found.source, layers: [found.source.layers[0]] };
+    const key = TextureLayerPool.keyFor(source, this.bc);
+    let pool = this.pools.get(key);
+    if (!pool) {
+      const compressed = key.startsWith('bc');
+      pool = new TextureLayerPool(this.device, {
+        label: `lightmaps:${key}`,
+        width: source.width,
+        height: source.height,
+        format: compressed ? bcGpuFormat(source.format) : 'rgba8unorm',
+        mipLevelCount: compressed ? Math.max(1, source.layers[0].length) : undefined,
+        initialLayers: 16,
+      }, compressed ? undefined : this.mipmaps);
+      this.pools.set(key, pool);
+    }
+    return { name, pool, layer: pool.add(source) };
+  }
+}
+
+interface FoundTexture {
+  source: TextureSource;
+  /** Cycle-texture frames, frame 0 first. */
+  frames?: TextureSource[];
+  txi: TXI;
+  /** TPC header alphaTest (1 = opaque); undefined for TGA. */
+  headerAlphaTest?: number;
+  pixelFormat?: PixelFormat;
+  hasAlpha: boolean;
+  kind: 'tga' | 'tpc';
+}
+
+/** TGA (with optional .txi) first, then TPC, matching TextureLoader. */
+/** Whether a texture name is a file in the game folder (a save's Screen.tga) rather than a resref. */
+export function isLocalTexturePath(name: string): boolean {
+  return /[\\/]/.test(name) && /\.tga(#\d+)?$/i.test(name);
+}
+
+async function findTextureSource(name: string): Promise<FoundTexture | null> {
+  if (isLocalTexturePath(name)) {
+    // A trailing #n only makes the name unique (a rewritten save screenshot).
+    const local = await GameFileSystem.readFile(name.replace(/#\d+$/, '')).catch((): Uint8Array | undefined => undefined);
+    return local?.length ? tgaTextureSource(name, local, new TXI('')) : null;
+  }
+  const tga = await ResourceLoader.loadResource(ResourceTypes.tga, name).catch((): Uint8Array | undefined => undefined);
+  if (tga?.length) {
+    let txi = new TXI('');
+    const txiBuffer = await ResourceLoader.loadResource(ResourceTypes.txi, name).catch((): Uint8Array | undefined => undefined);
+    if (txiBuffer?.length) txi = new TXI(txiBuffer);
+    return tgaTextureSource(name, tga, txi);
+  }
+
+  const found = await TextureLoader.tpcLoader.findTPC(name).catch((): null => null);
+  if (!found?.buffer) return null;
+  const tpc = new TPCObject({ filename: name, file: found.buffer, pack: found.pack });
+  const dds = tpc.getDDS(true);
+  const format = tpcFormat(dds.format);
+  const mipCount = Math.max(1, dds.mipmapCount | 0);
+  const faceCount = dds.isCubemap ? Math.max(1, Math.floor(dds.mipmaps.length / mipCount)) : 1;
+  const frameCount = Math.max(1, dds.frameCount | 0);
+  if (tpc.txi.procedureType === TXIPROCEDURETYPE.CYCLE && frameCount > 1) {
+    // Each frame is its own mip chain, frame after frame.
+    const frames: TextureSource[] = [];
+    for (let f = 0; f < frameCount; f++) {
+      const levels = dds.mipmaps.slice(f * mipCount, f * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height }));
+      frames.push({ label: `${name}#${f}`, format, width: dds.width, height: dds.height, layers: [levels] });
+    }
+    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1', kind: 'tpc' };
+  }
+  const layers = [];
+  for (let face = 0; face < faceCount; face++) {
+    layers.push(dds.mipmaps.slice(face * mipCount, face * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height })));
+  }
+  return {
+    source: { label: name, format, width: dds.width, height: dds.height, layers, dimension: dds.isCubemap ? 'cube' : '2d' },
+    txi: tpc.txi,
+    headerAlphaTest: tpc.header.alphaTest,
+    pixelFormat: dds.format,
+    hasAlpha: format !== 'bc1',
+    kind: 'tpc',
+  };
+}
+
+/** An uncompressed TGA (cubemaps and cycle sheets included) as an upload source. */
+function tgaTextureSource(name: string, tga: Uint8Array, txi: TXI): FoundTexture {
+  const decoded = decodeTGA(tga);
+  const layers = decoded.faces
+    ? decoded.faces.map((data) => [{ data, width: decoded.width, height: decoded.width }])
+    : [[{ data: decoded.data, width: decoded.width, height: decoded.height }]];
+  const source: TextureSource = { label: name, format: 'rgba8', width: decoded.width, height: decoded.faces ? decoded.width : decoded.height, layers };
+  return { source, frames: decoded.faces ? undefined : sliceTGACycle(name, decoded.data, decoded.width, decoded.height, decoded.origin, txi), txi, hasAlpha: decoded.hasAlpha, kind: 'tga' };
+}
+
+/**
+ * Cut an uncompressed cycle contact sheet into frames: frame i is cell
+ * (i % numx, i / numx), counted from the bottom row for bottom-origin files
+ * and from the top row otherwise (rows here are bottom-up).
+ */
+export function sliceTGACycle(name: string, data: Uint8Array, width: number, height: number, origin: number, txi: TXI): TextureSource[] | undefined {
+  if (txi.procedureType !== TXIPROCEDURETYPE.CYCLE) return undefined;
+  const numx = txi.numx | 0, numy = txi.numy | 0;
+  if (numx < 1 || numy < 1 || numx * numy < 2) return undefined;
+  const frameW = Math.floor(width / numx), frameH = Math.floor(height / numy);
+  if (frameW < 1 || frameH < 1) return undefined;
+  const bottomOrigin = origin === 0 || origin === 1;
+  const frames: TextureSource[] = [];
+  for (let i = 0; i < numx * numy; i++) {
+    const col = i % numx;
+    const rowFromIndex = Math.floor(i / numx);
+    const cellRow = bottomOrigin ? rowFromIndex : numy - 1 - rowFromIndex;
+    const out = new Uint8Array(frameW * frameH * 4);
+    for (let y = 0; y < frameH; y++) {
+      const src = ((cellRow * frameH + y) * width + col * frameW) * 4;
+      out.set(data.subarray(src, src + frameW * 4), y * frameW * 4);
+    }
+    frames.push({ label: `${name}#${i}`, format: 'rgba8', width: frameW, height: frameH, layers: [[{ data: out, width: frameW, height: frameH }]] });
+  }
+  return frames;
+}
+
+/** Top-down rows to the bottom-up order decoded TGAs use. */
+function flipRows(pixels: Uint8Array | Uint8ClampedArray, width: number, height: number): Uint8Array {
+  const row = width * 4;
+  const out = new Uint8Array(row * height);
+  for (let y = 0; y < height; y++) out.set(pixels.subarray((height - 1 - y) * row, (height - y) * row), y * row);
+  return out;
+}
+
+function tpcFormat(format: PixelFormat): TextureSourceFormat {
+  switch (format) {
+    case PixelFormat.DXT1: return 'bc1';
+    case PixelFormat.DXT3: return 'bc2';
+    case PixelFormat.DXT5: return 'bc3';
+    case PixelFormat.B8G8R8A8: return 'bgra8';
+    default: return 'rgba8';
+  }
+}
+
+function bcGpuFormat(format: TextureSourceFormat): GPUTextureFormat {
+  return format === 'bc1' ? 'bc1-rgba-unorm' : format === 'bc2' ? 'bc2-rgba-unorm' : 'bc3-rgba-unorm';
+}
+
+/**
+ * The alpha rules TextureLoader applies when a texture binds to a material:
+ * a TPC header alphaTest below 1 makes the material transparent unless the
+ * TXI says punchthrough (or the alpha is an envmap mask); punchthrough and
+ * non-DXT5 alpha-tested textures cut out instead of blending.
+ */
+function resolveAlpha(found: FoundTexture): GpuTextureAlpha {
+  const txi = found.txi;
+  const additive = txi.blending === TXIBlending.ADDITIVE;
+  const punchthrough = txi.blending === TXIBlending.PUNCHTHROUGH;
+  const envMask = txi.envMapTexture != null;
+  const alpha: GpuTextureAlpha = { transparent: false, alphaTest: 0, ignoreAlpha: !found.hasAlpha || envMask, additive, decal: !!txi.decal };
+  const headerAlpha = found.headerAlphaTest;
+  if (headerAlpha !== undefined && headerAlpha !== 1 && !envMask) {
+    if (!punchthrough) alpha.transparent = true;
+    if ((headerAlpha && found.pixelFormat !== PixelFormat.DXT5) || punchthrough) {
+      alpha.alphaTest = headerAlpha || 0.5;
+      alpha.transparent = false;
+    }
+  } else if (punchthrough) {
+    alpha.alphaTest = 0.5;
+  }
+  if (alpha.decal) alpha.transparent = true;
+  return alpha;
+}

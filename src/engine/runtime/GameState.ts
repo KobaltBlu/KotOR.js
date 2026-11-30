@@ -1,8 +1,10 @@
-import * as THREE from "three";
+import { Camera, OrthographicCamera, PerspectiveCamera } from "@gpu/scene/Camera";
+import { Group, Node, Scene } from "@gpu/scene/Node";
+import { Color, ColorManagement, Frustum, Matrix4, Raycaster, Timer, Vector2, Vector3 } from "@math";
 import {
   AppearanceManager, AutoPauseManager, TLKManager, CharGenManager, LevelUpManager, CheatConsoleManager, CameraShakeManager, CursorManager, DialogMessageManager,
-  FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, LightManager, OdysseyShadowManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
-  ResolutionManager, ShaderManager, TwoDAManager, FactionManager,
+  FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
+  ResolutionManager, TwoDAManager, FactionManager,
   VideoEffectManager, VideoManager, PazaakManager, UINotificationManager, GuiTimingBarManager, GameOverManager, CutsceneManager, LegalScreenManager, TutorialManager
 } from "@engine/managers";
 
@@ -17,7 +19,7 @@ import type { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import type { ActionFactory } from "@engine/actions/ActionFactory";
 import type { IngameControls } from "@engine/controls/IngameControls";
 import type { AudioEmitter } from "@engine/audio";
-import type Stats from 'three/examples/jsm/libs/stats.module';
+import type { PerfStats } from "@engine/debug/PerfStats";
 
 import { INIConfig } from "@engine/runtime/INIConfig";
 import { UpdateLoopArm } from "@engine/runtime/updateLoopSchedule";
@@ -34,9 +36,11 @@ import { GameEngineType, GameEngineEnv } from "@core/enums/engine";
 import { EngineState, EngineMode, EngineDebugType } from "@engine/enums/engine";
 import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
 import { EngineContext } from "@engine/runtime/EngineContext";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
+import { GuiGroup, GuiScene } from "@engine/gui/GuiNode";
 
 // Preserve r149-like color appearance until a dedicated color-management pass.
-THREE.ColorManagement.enabled = false;
+ColorManagement.enabled = false;
 
 export interface GameStateInitializeOptions {
   Game: GameEngineType,
@@ -63,14 +67,12 @@ export class GameState implements EngineContext {
   static GlobalVariableManager: typeof GlobalVariableManager;
   static InventoryManager: typeof InventoryManager;
   static JournalManager: typeof JournalManager;
-  static LightManager: typeof LightManager;
   static WindManager: typeof WindManager;
   static GrassManager: typeof GrassManager;
   static MenuManager: typeof MenuManager;
   static GameObjectManager: typeof GameObjectManager;
   static PartyManager: typeof PartyManager;
   static ResolutionManager: typeof ResolutionManager;
-  static ShaderManager: typeof ShaderManager;
   static TLKManager: typeof TLKManager;
   static TwoDAManager: typeof TwoDAManager;
   static PazaakManager: typeof PazaakManager;
@@ -110,18 +112,18 @@ export class GameState implements EngineContext {
 
   /** Pending Update callback arm (at most one RAF or timeout). */
   static updateLoop = new UpdateLoopArm();
-  
+
   static Ready = false;
   /** When true, Init skips MainMenu/legal and stays ready for Forge module preview. */
   static forgePreviewHost = false;
-  
+
   static CameraDebugZoom = 1;
-  
-  static raycaster = new THREE.Raycaster();
-  static mouse = new THREE.Vector2();
-  static mouseUI = new THREE.Vector2();
-  static screenCenter = new THREE.Vector3();
-  
+
+  static raycaster = new Raycaster();
+  static mouse = new Vector2();
+  static mouseUI = new Vector2();
+  static screenCenter = new Vector3();
+
   static SOLOMODE = false;
   static isLoadingSave = false;
 
@@ -160,7 +162,7 @@ export class GameState implements EngineContext {
   static enableRain = false;
   /** TSL EnableRendering — when false, skip rendering. */
   static enableRendering = true;
-  
+
   static Flags = {
     EnableAreaVIS: false,
     LogScripts: false,
@@ -185,14 +187,14 @@ export class GameState implements EngineContext {
     SHADOW_LIGHTS: false,
     MOVEMENT_OWNERSHIP: false,
   };
-  
+
   static IsPaused = false;
 
   /** TimeStop effect: world paused with exclusion list (pause bit 1). */
   static timeStopActive = false;
   static timeStopPausedByEffect = false;
   static timeStopExclusions: Set<number> = new Set();
-  
+
   static Mode: EngineMode = EngineMode.GUI;
   /** camera_mode — default 3 (OnAStick); SetCameraMode / drive gate */
   static clientCameraMode: number = 3;
@@ -224,7 +226,7 @@ export class GameState implements EngineContext {
   static delta: number = 0;
 
   static SaveGame: SaveGame;
-  
+
   static currentGamepad: Gamepad;
   static videoEffect: number = -1;
   static onScreenShot?: Function;
@@ -236,73 +238,64 @@ export class GameState implements EngineContext {
 
   /** DOM placeholder — events, focus, CSS scale/contrast, Forge reparent. */
   static canvas: HTMLCanvasElement;
-  /**
-   * GPU surface when `transferControlToOffscreen` succeeded; null keeps
-   * WebGL on the HTML canvas (fallback).
-   */
-  static offscreenCanvas: OffscreenCanvas | null = null;
-  static context: WebGL2RenderingContext;
   static rendererUpscaleFactor: number;
-  static renderer: THREE.WebGLRenderer;
-  static depthTarget: THREE.WebGLRenderTarget;
-  /**
-   * Set by DEPTH_TEXTURE emitters during tick.
-   * When true, Render runs a scene depth prepass into depthTarget.
-   */
+  /** Set by DEPTH_TEXTURE emitters during tick; the WebGPU view reads scene depth itself. */
   static softDepthNeeded: boolean = false;
   /**
    * Set by force-distortion emitters (TILE / Gob.distortion) during tick when
-   * the area has rooms. Enables ForceDistortionPass for that frame
+   * the area has rooms. The WebGPU view draws the warp for that frame
    * (forcePushBucket nonempty → FrameBufferModifications bit 0x20).
    */
   static forceDistortionNeeded: boolean = false;
   /** Global "distortiontex" from Scene ctor — heat-warp lookup. */
-  static forceDistortionTexture: THREE.Texture | null = null;
-  static clock: THREE.Timer;
-  static stats: Stats;
+  static forceDistortionTexture: OdysseyTexture | null = null;
+  static clock: Timer;
+  static stats: PerfStats;
 
-  static lightManager: LightManager;
-  static odysseyShadowManager: OdysseyShadowManager;
+  /**
+   * Where scene lighting is prioritized around: the controlled player in
+   * play, minigames and free look; the dialog camera in conversations.
+   */
+  static lightFocus = new Vector3();
   static windManager: WindManager;
   static grassManager: GrassManager;
 
-  /** IGameContext wind accessor — used by OdysseyModel3D.update dangly wind. */
+  /** IGameContext wind accessor — used by model dangly wind. */
   static getWindManager(): WindManager | undefined {
     return GameState.windManager;
   }
 
   static visible: boolean;
 
-  static scene: THREE.Scene;
-  static scene_gui: THREE.Scene;
-  static scene_movie: THREE.Scene;
+  static scene: Scene;
+  static scene_gui: GuiScene;
 
   //Camera properties
-  static frustumMat4: THREE.Matrix4;
-  static camera: THREE.PerspectiveCamera;
-  static currentCamera: THREE.Camera;
-  static followerCamera: THREE.PerspectiveCamera;
-  static camera_dialog: THREE.PerspectiveCamera;
-  static camera_animated: THREE.PerspectiveCamera;
-  static camera_gui: THREE.OrthographicCamera;
-  static currentCameraPosition: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  static staticCameras: THREE.PerspectiveCamera[];
+  static frustumMat4: Matrix4;
+  static camera: PerspectiveCamera;
+  static currentCamera: Camera;
+  static followerCamera: PerspectiveCamera;
+  static camera_dialog: PerspectiveCamera;
+  static camera_animated: PerspectiveCamera;
+  static camera_gui: OrthographicCamera;
+  static currentCameraPosition: Vector3 = new Vector3(0, 0, 0);
+  static staticCameras: PerspectiveCamera[];
   static staticCameraIndex: number;
   static animatedCameraIndex: number;
-  static viewportFrustum: THREE.Frustum;
-  static viewportProjectionMatrix: THREE.Matrix4;
+  static viewportFrustum: Frustum;
+  static viewportProjectionMatrix: Matrix4;
 
   // Scene light-model ambient = ARE DynAmbientColor (SetAmbient during LoadArea).
   // Sun/moon ambient = directional light ambient channel; diffuse = gidy_sun_diff.
-  static ambientColor = new THREE.Color(0xFFFFFF);
-  static sunAmbientColor = new THREE.Color(0x000000);
-  static sunColor = new THREE.Color(0xFFFFFF);
+  static ambientColor = new Color(0xFFFFFF);
+  static sunAmbientColor = new Color(0x000000);
+  static sunColor = new Color(0xFFFFFF);
   /** Direction toward gidy_sun at (4000, 4500, 7000) — LoadArea. */
-  static sunDirection = new THREE.Vector3(4000, 4500, 7000).normalize();
+  static sunDirection = new Vector3(4000, 4500, 7000).normalize();
   /** @deprecated Use ambientColor — kept for rare debug callers. */
-  static globalLight: { color: THREE.Color; intensity: number } | undefined;
+  static globalLight: { color: Color; intensity: number } | undefined;
   /** @deprecated Use sunColor — kept for rare debug callers. */
-  static sunLight: { color: THREE.Color; intensity: number; position: THREE.Vector3 } | undefined;
+  static sunLight: { color: Color; intensity: number; position: Vector3 } | undefined;
   /** global `shadowAlpha` (0–1) from day/night cycle — stencil shadow darkness. */
   static shadowAlpha = 0;
   /**
@@ -319,42 +312,37 @@ export class GameState implements EngineContext {
   static areShadowsEnabled(): boolean {
     return GameState.userShadowsEnabled && GameState.shadowAlpha > 0;
   }
-  /** Set by updateShadowSystems; Render skips a second selection pass when true. */
-  static shadowSystemsUpdatedThisFrame = false;
   static currentLeader: Creature;
-  static playerFeetOffset: THREE.Vector3;
+  static playerFeetOffset: Vector3;
   static collisionList: any[];
-  static walkmeshList: any[];
 
   static group: IGameStateGroups = {
-    creatures: new THREE.Group,
-    doors: new THREE.Group,
-    placeables: new THREE.Group,
-    rooms: new THREE.Group,
-    grass: new THREE.Group,
-    sounds: new THREE.Group,
-    triggers: new THREE.Group,
-    waypoints: new THREE.Group,
-    party: new THREE.Group,
-    lights: new THREE.Group,
-    light_helpers: new THREE.Group,
-    shadow_lights: new THREE.Group,
-    path_helpers: new THREE.Group,
-    emitters: new THREE.Group,
-    effects: new THREE.Group,
-    stunt: new THREE.Group,
-    weather_effects: new THREE.Group,
-    room_walkmeshes: new THREE.Group,
-    spell_instances: new THREE.Group,
-    debug: new THREE.Group,
-    collision_helpers: new THREE.Group,
+    creatures: new Group,
+    doors: new Group,
+    placeables: new Group,
+    rooms: new Group,
+    grass: new Group,
+    sounds: new Group,
+    triggers: new Group,
+    waypoints: new Group,
+    party: new Group,
+    lights: new Group,
+    path_helpers: new Group,
+    emitters: new Group,
+    effects: new Group,
+    stunt: new Group,
+    weather_effects: new Group,
+    room_walkmeshes: new Group,
+    spell_instances: new Group,
+    debug: new Group,
+    collision_helpers: new Group,
   };
-  
+
   static interactableObjects: any[];
 
-  static scene_cursor_holder: THREE.Group;
+  static scene_cursor_holder: GuiGroup;
   static controls: IngameControls;
-  
+
   static module: Module;
   static loadingModule: boolean = false;
   static TutorialWindowTracker: number[];
@@ -363,7 +351,7 @@ export class GameState implements EngineContext {
   static State: EngineState;
   static inMenu: boolean;
   static OnReadyCalled: boolean;
-  
+
   static loadingTextures: boolean;
 
   static preloadTextures: string[] = ['fx_tex_01', 'fx_tex_02', 'fx_tex_03', 'fx_tex_04', 'fx_tex_05', 'fx_tex_06', 'fx_tex_07', 'fx_tex_08',
@@ -388,12 +376,9 @@ export class GameState implements EngineContext {
     GameStateEvents.processEventListener('init');
 
     GameRuntimeBootstrap.createRuntime();
+    await GameRuntimeBootstrap.initGpuBackend();
 
     try{
-      PerformanceMonitor.start('ShaderManager.Init');
-      GameState.ShaderManager.Init();
-      PerformanceMonitor.stop('ShaderManager.Init');
-
       GameState.TutorialWindowTracker = [];
 
       GameRuntimeBootstrap.initAudioEmitters();
@@ -417,6 +402,6 @@ export class GameState implements EngineContext {
     }
   }
 
-  static forwardVector = new THREE.Vector3(0, 0, );
+  static forwardVector = new Vector3(0, 0, );
 
 }

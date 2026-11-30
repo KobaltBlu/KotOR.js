@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Euler, type EulerLike, Vector3 } from "@math";
 import type { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { AudioEngineMode } from "@core/enums/audio/AudioEngineMode";
 import { IAreaAudioProperties } from "@core/interface/area/IAreaAudioProperties";
@@ -745,7 +745,7 @@ export class AudioEngine {
     // multiply by the K2 duck scale (only streaming music/ambient paths do).
   }
 
-  update ( delta: number, position = new THREE.Vector3(), _rotation = new THREE.Euler(), forward = new THREE.Vector3() ) {
+  update ( delta: number, position = new Vector3(), _rotation: EulerLike = new Euler(), forward = new Vector3() ) {
     this.listenerPosition.x = position.x;
     this.listenerPosition.y = position.y;
     this.listenerPosition.z = position.z;

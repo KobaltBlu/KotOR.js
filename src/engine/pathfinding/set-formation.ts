@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
@@ -51,7 +51,7 @@ export function setCreatureFormation(
   const theta = yaw + angleDeg * DEG2RAD;
 
   // Rotate (distance, 0, 0) by yaw+angle around Z (Quaternion * Vector).
-  const target = new THREE.Vector3(
+  const target = new Vector3(
     anchor.position.x + distance * Math.cos(theta),
     anchor.position.y + distance * Math.sin(theta),
     anchor.position.z

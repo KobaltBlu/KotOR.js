@@ -2,7 +2,7 @@ import type { Area } from "@engine/module/Area";
 import type { Door } from "@engine/module/Door";
 import type { Placeable } from "@engine/module/Placeable";
 import type { GameObject } from "@engine/module/GameObject";
-import * as THREE from "three";
+import { Euler, Matrix4 } from "@math";
 import {
   composeDoorWalkmeshLocalToWorld,
   walkmeshWorldAabbXY,
@@ -106,12 +106,12 @@ function doorCollisionAabbXY(
       : undefined) ?? door.collisionManager?.walkmesh;
   if(wok?.vertices?.length){
     if(!wok.matrixWorld){
-      wok.matrixWorld = new THREE.Matrix4();
+      wok.matrixWorld = new Matrix4();
     }
     composeDoorWalkmeshLocalToWorld(
       wok.matrixWorld,
       door.position,
-      door.rotation ?? new THREE.Euler(0, 0, door.facing || 0),
+      door.rotation ?? new Euler(0, 0, door.facing || 0),
       wok.header?.position,
     );
     const aabb = walkmeshWorldAabbXY(wok.vertices, wok.matrixWorld);

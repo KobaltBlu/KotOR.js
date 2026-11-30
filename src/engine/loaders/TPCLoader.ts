@@ -4,7 +4,7 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ERFManager } from "@core/managers/ERFManager";
 import { KEYManager } from "@core/managers/KEYManager";
-import { OdysseyCompressedTexture } from "@engine/render/three/odyssey";
+import { OdysseyCompressedTexture } from "@engine/render/odyssey";
 import { IFindTPCResult } from "@core/interface/graphics/IFindTPCResult";
 import { TextureLoaderState } from "@engine/loaders/TextureLoaderState";
 import { tpcToCompressedTexture } from "@engine/loaders/tpcToCompressedTexture";

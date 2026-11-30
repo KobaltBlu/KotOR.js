@@ -5,6 +5,10 @@ import { SWItemPropsDef } from "@engine/rules/SWItemPropsDef";
 import { SWCostTable } from "@engine/rules/SWCostTable";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { ItemPropertySerializer } from "@engine/module/serialization/ItemPropertySerializer";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+
+/** Property types TSL keeps in the active (activatable) list; every other type is passive. */
+const TSL_ACTIVE_PROPERTY_TYPES = new Set([10, 37, 46, 53]);
 
 class SWSubTypeBase {
   id: number;
@@ -37,6 +41,8 @@ export class ItemProperty {
   chanceAppear: number;
   usesPerDay: number;
   useable: number;
+  /** TSL PropUpgrade: slot + 1 of the upgrade component that added this property, or -1. */
+  propUpgrade: number = -1;
 
   propertyDefinition: SWItemPropsDef;
   subTypeDefinition: SWSubTypeBase;
@@ -113,7 +119,10 @@ export class ItemProperty {
   // GFF BYTE 255 = "none" (same sentinel as UpgradeSlot* / save path -1↔255).
   // usable==0 (DecrementUses) also blocks.
   isUseable(){
-    if(this.useable === 0){
+    // TSL only reads Useable on activatable properties; passive ones (upgrade
+    // components carry theirs with Useable 0) always apply.
+    const passiveTSL = GameState.GameKey === GameEngineType.TSL && !TSL_ACTIVE_PROPERTY_TYPES.has(this.propertyName);
+    if(this.useable === 0 && !passiveTSL){
       return false;
     }
     const upgradeType = this.upgradeType;
@@ -242,6 +251,11 @@ export class ItemProperty {
       this.upgradeType = (v === 255 ? -1 : v);
     }else if(typeof this.upgradeType !== 'number'){
       this.upgradeType = -1;
+    }
+
+    if(this.template.RootNode.hasField('PropUpgrade')){
+      const v = this.template.RootNode.getFieldByLabel('PropUpgrade').getValue();
+      this.propUpgrade = (v === 255 || v === 0xffff ? -1 : v);
     }
   }
 

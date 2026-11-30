@@ -3,7 +3,7 @@
  *
  * Both games use the same TLK string ids.
  *
- * Pure state machine — no GameState / Three.js imports (Jest-safe).
+ * Pure state machine — no GameState / renderer imports (Jest-safe).
  */
 
 /** Help shown when the side deck setup screen opens. */

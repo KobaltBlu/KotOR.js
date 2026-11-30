@@ -35,7 +35,7 @@ export class AreaResourceBootstrap {
     await this.loadVis(area);
     await this.loadLayout(area);
     await this.loadScripts(area, context);
-    context.setSceneFog(area.fog);
+    context.applyAreaRenderSettings(area);
   }
 
   static async loadVis(area: Area): Promise<void> {

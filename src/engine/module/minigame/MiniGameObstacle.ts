@@ -1,4 +1,6 @@
 import { GameObjectType } from "@core/enums/module/GameObjectType";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { miniGameObstacleSerializer } from "@engine/module/serialization/MiniGameObstacleSerializer";
 import { ILayoutObstacle } from "@core/interface/resource/ILayoutObstacle";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -8,11 +10,10 @@ import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
 import { GameObject } from "@engine/module/GameObject";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
 import { MDLLoader } from "@engine/loaders";
-import type { OdysseyObject3D } from "@engine/render/three/odyssey";
-import * as THREE from "three";
+import { Group, Node } from "@gpu/scene/Node";
 import {
   createBulletHitInfo,
   playMG3DOneShot,
@@ -45,13 +46,13 @@ export class MiniGameObstacle extends GameObject {
   /** OnAnimKeyEvent custom_* suffix / model — SWMG_GetLastEvent(ModelName). */
   mgLastEvent: string = '';
   mgLastEventModelName: string = '';
-  models: OdysseyModel3D[] = [];
+  models: GpuOdysseyModel[] = [];
   animationManagers: OdysseyModelAnimationManager[] = [];
   /** OnAnimKeyEvent custom_* → OnAnimEvent (obstacles have no track loop). */
   private animPlayEventHandler = (e: { event?: string; target?: { name?: string } }) => {
     this.handleAnimPlayEvent(e);
   };
-  private animPlayEventTargets: Array<{ target: THREE.Object3D; handler: typeof this.animPlayEventHandler }> = [];
+  private animPlayEventTargets: Array<{ target: Node; handler: typeof this.animPlayEventHandler }> = [];
 
   constructor(template: GFFObject, layout: ILayoutObstacle){
     super(template);
@@ -135,12 +136,12 @@ export class MiniGameObstacle extends GameObject {
    * Named collision part on loaded Gob (`hitbullet` / `hitbump`).
    * GetPart on obstacle aurora object.
    */
-  getHitPart(partName: string): OdysseyObject3D | THREE.Object3D | undefined {
+  getHitPart(partName: string): Node | undefined {
     const key = partName.toLowerCase();
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
       if(!model){ continue; }
-      const node = model.nodes?.get?.(key) || model.getObjectByName?.(partName);
+      const node = model.nodes?.get?.(key) || (model.getObjectByName?.(partName) as Node | undefined);
       if(node){ return node; }
     }
     return undefined;
@@ -161,7 +162,8 @@ export class MiniGameObstacle extends GameObject {
       const mdl: OdysseyModel = await MDLLoader.loader.load(resref);
       // Same lit path as placeables / MG player & enemies — nearest light selection via
       // collectLightingModels. Authored flagShadow still selects casters.
-      const model = await OdysseyModel3D.FromMDL(mdl, {
+      const model = await GameModels.create(mdl, {
+        animatedByOwner: true,
         context: this.context,
         castShadow: true,
         receiveShadow: true,
@@ -199,7 +201,7 @@ export class MiniGameObstacle extends GameObject {
     this.onAnimEvent();
   }
 
-  bindAnimPlayEvent(target: THREE.Object3D | undefined | null){
+  bindAnimPlayEvent(target: Node | undefined | null){
     if(!target || typeof (target as any).addEventListener !== 'function'){ return; }
     for(let i = 0; i < this.animPlayEventTargets.length; i++){
       if(this.animPlayEventTargets[i].target === target){ return; }

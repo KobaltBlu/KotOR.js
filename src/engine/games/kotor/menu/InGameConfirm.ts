@@ -162,6 +162,24 @@ export class InGameConfirm extends GameMenu {
     this.open();
   }
 
+  /** OK/Cancel box around already-built text (custom tokens filled in). */
+  showConfirmString(message: string, onOk?: () => void, onCancel?: () => void) {
+    this.LB_MESSAGE.extent.top = 0;
+    this.LB_MESSAGE.setItem(message);
+    const node = this.LB_MESSAGE.children[0];
+    this.messageBoxHeight = node.textSize.y;
+    this.LB_MESSAGE.extent.height = this.LB_MESSAGE.height = node.textSize.y;
+    this.LB_MESSAGE.resizeControl();
+
+    this.showCancel = true;
+    this.onCancel = typeof onCancel === 'function' ? onCancel : (() => {});
+    this.showOk = true;
+    this.onOk = typeof onOk === 'function' ? onOk : (() => {});
+
+    this.resizeModal();
+    this.open();
+  }
+
   fromStringRef(strRef: number){
     const tlkString = GameState.TLKManager.GetStringById(strRef);
     if(!tlkString){ return; }

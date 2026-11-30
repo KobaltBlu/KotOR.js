@@ -1,5 +1,5 @@
 /**
- * Guard OdysseyModel3D.FromMDL: the loader rejects when the MDL is missing.
+ * Guard building a model from an MDL: the loader rejects when the MDL is missing.
  *
  * @file keyModelLoad.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>

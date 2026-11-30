@@ -3,14 +3,14 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 jest.mock('@engine/pathfinding/walk-line-clear', () => ({
   WalkLineHitCode: { Fail: 0, Ok: 1, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
   hasWalkLineClear: jest.fn(() => ({
     ok: true,
     code: 1,
-    clearPoint: new THREE.Vector3(),
+    clearPoint: new Vector3(),
     clearT: 1,
   })),
 }));
@@ -32,8 +32,8 @@ import { hasWalkLineClear } from '@engine/pathfinding/walk-line-clear';
 
 describe('getMeleeBackoffIdeal', () => {
   it('places the ideal on the attacker side of the target at DesiredAttackRange', () => {
-    const attacker = { position: new THREE.Vector3(0, 0, 0) } as any;
-    const target = { position: new THREE.Vector3(10, 0, 0) } as any;
+    const attacker = { position: new Vector3(0, 0, 0) } as any;
+    const target = { position: new Vector3(10, 0, 0) } as any;
     const ideal = ActionPhysicalAttacks.getMeleeBackoffIdeal(attacker, target, 2);
     // target − towardTarget*desired = (10,0) − (1,0)*2 = (8,0)
     expect(ideal.x).toBeCloseTo(8, 5);
@@ -41,8 +41,8 @@ describe('getMeleeBackoffIdeal', () => {
   });
 
   it('keeps the attacker on their side when already beyond desired', () => {
-    const attacker = { position: new THREE.Vector3(0, 0, 0) } as any;
-    const target = { position: new THREE.Vector3(3, 0, 0) } as any;
+    const attacker = { position: new Vector3(0, 0, 0) } as any;
+    const target = { position: new Vector3(3, 0, 0) } as any;
     const ideal = ActionPhysicalAttacks.getMeleeBackoffIdeal(attacker, target, 2);
     expect(ideal.x).toBeCloseTo(1, 5);
   });
@@ -50,12 +50,12 @@ describe('getMeleeBackoffIdeal', () => {
 
 describe('resolveMeleeBackoff', () => {
   const attacker = {
-    position: new THREE.Vector3(0, 0, 0),
+    position: new Vector3(0, 0, 0),
     id: 1,
     area: undefined,
   } as any;
   const target = {
-    position: new THREE.Vector3(10, 0, 0),
+    position: new Vector3(10, 0, 0),
     id: 2,
   } as any;
 
@@ -67,7 +67,7 @@ describe('resolveMeleeBackoff', () => {
   });
 
   it('uses the walk-hit clear point when walk-line clear / hasWalkLineClear is blocked', () => {
-    const clearPoint = new THREE.Vector3(6, 0, 0);
+    const clearPoint = new Vector3(6, 0, 0);
     (hasWalkLineClear as jest.Mock).mockReturnValueOnce({
       ok: false,
       code: -1,
@@ -75,7 +75,7 @@ describe('resolveMeleeBackoff', () => {
       clearT: 0.5,
     });
     attacker.area = {
-      getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
     };
     const r = ActionPhysicalAttacks.resolveMeleeBackoff(attacker, target, 2);
     expect(r.clear).toBe(false);

@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -29,7 +29,7 @@ jest.mock("@engine/pathfinding/walk-line-clear", () => ({
     code: 1,
     ok: true,
     clearT: 1,
-    clearPoint: new (require("three").Vector3)(0, 0, 0),
+    clearPoint: new (require("@math").Vector3)(0, 0, 0),
   }),
   WalkLineHitCode: { Ok: 1, Fail: 0, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
   getWalkHeightAt: () => 0,
@@ -74,12 +74,12 @@ function mockCreature(id = 1): Creature {
   const c = {
     id,
     objectType: GameObjectType.Creature,
-    position: new THREE.Vector3(0, 0, 0),
+    position: new Vector3(0, 0, 0),
     force: 0,
     speed: 0,
     blockingTimer: 0,
     collisionTimer: 0,
-    forceVector: new THREE.Vector3(),
+    forceVector: new Vector3(),
     collisionManager: {
       blockingObject: undefined,
       groundFace: undefined,
@@ -88,7 +88,7 @@ function mockCreature(id = 1): Creature {
     },
     area: {
       creatures: [],
-      getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
     } as unknown as Area,
     markCollisionMatrixDirty: jest.fn(),
     onBlocked: jest.fn(),
@@ -103,13 +103,13 @@ function movingResult(
   source = MovementSource.Drive
 ): MovementResult {
   const origin = creature.position.clone();
-  const finalPosition = new THREE.Vector3(origin.x + dx, origin.y + dy, origin.z);
+  const finalPosition = new Vector3(origin.x + dx, origin.y + dy, origin.z);
   return {
     source,
     status: MovementStatus.Moving,
     origin,
     finalPosition,
-    acceptedDisplacement: new THREE.Vector3(dx, dy, 0),
+    acceptedDisplacement: new Vector3(dx, dy, 0),
     actualDistance: Math.hypot(dx, dy),
   };
 }
@@ -118,8 +118,8 @@ describe("movement contract types", () => {
   it("MovementIntent is request-only (no mutation fields beyond request data)", () => {
     const intent: MovementIntent = {
       source: MovementSource.Walk,
-      origin: new THREE.Vector3(),
-      desiredDisplacement: new THREE.Vector3(1, 0, 0),
+      origin: new Vector3(),
+      desiredDisplacement: new Vector3(1, 0, 0),
       actorRadius: 0.5,
       actorHeight: 2,
       policy: MovementPolicy.Walk,
@@ -222,14 +222,14 @@ describe("AreaMovementQueries purity", () => {
 
     testStaticMovement(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(1, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(1, 0, 0),
       { owner: creature }
     );
     testCreatureMovement(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(1, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(1, 0, 0),
       { owner: creature }
     );
 

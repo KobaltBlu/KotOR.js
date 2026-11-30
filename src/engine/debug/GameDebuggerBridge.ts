@@ -22,7 +22,8 @@ import { snapshotDialog } from "@engine/debug/inspect/dialogSnapshot";
 import { snapshotAreaMapOverlay } from "@engine/debug/inspect/areaMapOverlay";
 import { clearWorldMarkers, syncWorldMarkers } from "@engine/debug/inspect/worldMarkers";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
-import { OdysseyRenderPipeline } from '@engine/render/OdysseyRenderPipeline';
+import { GpuAreaView } from '@engine/render/gpu/GpuAreaView';
+import { flushWorldMatrices } from '@engine/render/worldMatrix';
 
 /**
  * Script debugger IPC bridge: snapshots, breakpoints, resume-on-tick, live script dump.
@@ -189,7 +190,8 @@ export class GameDebuggerBridge {
       GameState.currentCamera.rotation,
       GameState.forwardVector
     );
-    OdysseyRenderPipeline.renderFrame(delta);
+    flushWorldMatrices();
+    GpuAreaView.present();
     GameState.stats.end();
     GameStateEvents.processEventListener('afterRender', [delta]);
     return true;

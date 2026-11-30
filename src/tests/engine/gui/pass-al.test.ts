@@ -14,13 +14,13 @@ jest.mock("@engine/managers/ResolutionManager", () => ({ ResolutionManager: { ad
 jest.mock("@engine/pathfinding/visual-los", () => ({ hasVisualLos: () => true }));
 
 
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameObjectManager, type NearestCandidate } from "@engine/managers/GameObjectManager";
 
 /** Mirror of nearest insert by squared world distance. */
 function nearestObjectToLocation(
-  objects: { position: THREE.Vector3 }[],
-  origin: THREE.Vector3,
+  objects: { position: Vector3 }[],
+  origin: Vector3,
   iNum = 0,
 ) {
   const candidates: NearestCandidate[] = [];
@@ -35,9 +35,9 @@ function nearestObjectToLocation(
 
 describe("Pass AL GetNearestObjectToLocation sort", () => {
   it("returns nearer object first by location XYZ distSq", () => {
-    const near = { position: new THREE.Vector3(1, 0, 0) };
-    const far = { position: new THREE.Vector3(10, 0, 0) };
-    const origin = new THREE.Vector3(0, 0, 0);
+    const near = { position: new Vector3(1, 0, 0) };
+    const far = { position: new Vector3(10, 0, 0) };
+    const origin = new Vector3(0, 0, 0);
     expect(nearestObjectToLocation([far, near], origin, 0)).toBe(near);
     expect(nearestObjectToLocation([far, near], origin, 1)).toBe(far);
   });
@@ -45,11 +45,11 @@ describe("Pass AL GetNearestObjectToLocation sort", () => {
 
 describe("Pass AL GetNearestCreatureToLocation IS_ALIVE sort", () => {
   it("sorts alive creatures by location distSq", () => {
-    const near = { position: new THREE.Vector3(2, 0, 0), isDead: () => false };
-    const far = { position: new THREE.Vector3(20, 0, 0), isDead: () => false };
-    const dead = { position: new THREE.Vector3(0.5, 0, 0), isDead: () => true };
+    const near = { position: new Vector3(2, 0, 0), isDead: () => false };
+    const far = { position: new Vector3(20, 0, 0), isDead: () => false };
+    const dead = { position: new Vector3(0.5, 0, 0), isDead: () => true };
     const alive = [far, near, dead].filter((c) => !c.isDead());
-    const origin = new THREE.Vector3(0, 0, 0);
+    const origin = new Vector3(0, 0, 0);
     const candidates: NearestCandidate[] = [];
     for(const c of alive){
       const dx = c.position.x - origin.x;

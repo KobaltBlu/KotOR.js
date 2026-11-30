@@ -2,7 +2,8 @@
  * @jest-environment node
  */
 import { describe, expect, test } from '@jest/globals';
-import * as THREE from 'three';
+import { Node } from '@gpu';
+import { Quaternion, Vector3 } from "@math";
 import { AuroraAnimationFlag } from '@core/enums/animation/AuroraAnimationFlag';
 import { OdysseyModelControllerType } from '@core/enums/odyssey/OdysseyModelControllerType';
 import {
@@ -51,14 +52,14 @@ function fakeAnimWithController(
     transition: 0,
     nodes: [node],
     events: [],
-    _position: new THREE.Vector3(),
-    _quaternion: new THREE.Quaternion(),
+    _position: new Vector3(),
+    _quaternion: new Quaternion(),
   } as OdysseyModelAnimation;
   return { anim, controller };
 }
 
 function makePoseManager() {
-  const bone: any = new THREE.Object3D();
+  const bone: any = new Node();
   bone.name = 'bone';
   const model: any = {
     bonesInitialized: true,

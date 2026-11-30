@@ -1,3 +1,6 @@
+import { Node } from "@gpu/scene/Node";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObject } from "@engine/module/GameObject";
 import { miniGameGunBankSerializer } from "@engine/module/serialization/MiniGameGunBankSerializer";
 import { GameState } from "@engine/runtime/GameState";
@@ -6,10 +9,10 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { MDLLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
 import { GFFObject } from "@core/resource/GFFObject";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+
 import { MiniGameGunBullet } from "@engine/module/minigame/MiniGameGunBullet";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
-import * as THREE from "three";
+import { MathUtils, Quaternion, Vector3 } from "@math";
 import { playMG3DOneShot } from "@engine/module/minigame/MGBulletHit";
 
 /**
@@ -48,9 +51,9 @@ export class MiniGameGunBank extends GameObject {
   /**
    * gun Gob list (AddGun →). Each entry is one Gun_Model on an attach part.
    */
-  guns: OdysseyModel3D[] = [];
+  guns: GpuOdysseyModel[] = [];
   /** Parallel bullet hooks for each gun Gob. */
-  gunHooks: (THREE.Object3D | undefined)[] = [];
+  gunHooks: (Node | undefined)[] = [];
   /** Indices still playing die after Die. */
   private dyingGunFlags: boolean[] = [];
   /** BehaviorFire — per-gun fire cooldown. */
@@ -60,17 +63,17 @@ export class MiniGameGunBank extends GameObject {
   /** True if last BehaviorFire started a fire anim that had no fire* events (fallback spawn). */
   private pendingFallbackFire: boolean[] = [];
 
-  private static readonly _aimScratch = new THREE.Vector3();
-  private static readonly _jitterScratch = new THREE.Vector3();
-  private static readonly _aimDirScratch = new THREE.Vector3();
-  private static readonly _toTargetScratch = new THREE.Vector3();
-  private static readonly _rightScratch = new THREE.Vector3();
-  private static readonly _upScratch = new THREE.Vector3();
-  private static readonly _parentFwdScratch = new THREE.Vector3();
-  private static readonly _targetAimScratch = new THREE.Vector3();
-  private static readonly _worldQScratch = new THREE.Quaternion();
-  private static readonly _parentQScratch = new THREE.Quaternion();
-  private static readonly _yForward = new THREE.Vector3(0, 1, 0);
+  private static readonly _aimScratch = new Vector3();
+  private static readonly _jitterScratch = new Vector3();
+  private static readonly _aimDirScratch = new Vector3();
+  private static readonly _toTargetScratch = new Vector3();
+  private static readonly _rightScratch = new Vector3();
+  private static readonly _upScratch = new Vector3();
+  private static readonly _parentFwdScratch = new Vector3();
+  private static readonly _targetAimScratch = new Vector3();
+  private static readonly _worldQScratch = new Quaternion();
+  private static readonly _parentQScratch = new Quaternion();
+  private static readonly _yForward = new Vector3(0, 1, 0);
   private static readonly _gunBankNameRe = /^gunbank(\d+)(?:-|$)/i;
   private static readonly _fireEventRe = /^fire(\d*)$/i;
 
@@ -83,7 +86,7 @@ export class MiniGameGunBank extends GameObject {
     this.isPlayer = isPlayer;
 
     this.proto_bullet = undefined;
-    
+
   }
 
   /** IsGunBankTargetting — Sensing_Radius > 0. */
@@ -94,8 +97,8 @@ export class MiniGameGunBank extends GameObject {
   /**
    * AttachGuns / EnumGunAttachPoints — parts named `gunbank{id}` or `gunbank{id}-*`.
    */
-  static findGunAttachPoints(root: THREE.Object3D, bankID: number): THREE.Object3D[] {
-    const out: THREE.Object3D[] = [];
+  static findGunAttachPoints(root: Node, bankID: number): Node[] {
+    const out: Node[] = [];
     if(!root){ return out; }
     const id = Number(bankID);
     root.traverse((obj) => {
@@ -163,11 +166,11 @@ export class MiniGameGunBank extends GameObject {
           const localZ = toTarget.dot(trueUp);
           if(localY <= 0){ return false; }
           if(hSpread > 0){
-            const horizDeg = THREE.MathUtils.radToDeg(Math.atan2(localX, localY));
+            const horizDeg = MathUtils.radToDeg(Math.atan2(localX, localY));
             if(Math.abs(horizDeg) > hSpread){ return false; }
           }
           if(vSpread > 0){
-            const vertDeg = THREE.MathUtils.radToDeg(Math.atan2(localZ, localY));
+            const vertDeg = MathUtils.radToDeg(Math.atan2(localZ, localY));
             if(Math.abs(vertDeg) > vSpread){ return false; }
           }
         }
@@ -192,7 +195,7 @@ export class MiniGameGunBank extends GameObject {
     for(let i = 0; i < this.guns.length; i++){
       this.guns[i]?.update?.(delta);
     }
-    if(this.model && this.guns.indexOf(this.model as OdysseyModel3D) < 0){
+    if(this.model && this.guns.indexOf(this.model as GpuOdysseyModel) < 0){
       this.model.update?.(delta);
     }
 
@@ -216,7 +219,7 @@ export class MiniGameGunBank extends GameObject {
     for(let i = this.guns.length - 1; i >= 0; i--){
       if(!this.dyingGunFlags[i]){ continue; }
       const gun = this.guns[i];
-      if(!(gun instanceof OdysseyModel3D)){
+      if(!(gun instanceof GpuOdysseyModel)){
         this.removeGunAt(i);
         continue;
       }
@@ -241,7 +244,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   updatePaused(delta: number = 0){
-    
+
   }
 
   /**
@@ -252,7 +255,7 @@ export class MiniGameGunBank extends GameObject {
     this.disabled = true;
     for(let i = this.guns.length - 1; i >= 0; i--){
       const gun = this.guns[i];
-      if(!(gun instanceof OdysseyModel3D) || !gun.bonesInitialized){
+      if(!(gun instanceof GpuOdysseyModel) || !gun.bonesInitialized){
         this.removeGunAt(i);
         continue;
       }
@@ -275,7 +278,7 @@ export class MiniGameGunBank extends GameObject {
   hit(){
     for(let i = 0; i < this.guns.length; i++){
       const gun = this.guns[i];
-      if(!(gun instanceof OdysseyModel3D) || this.dyingGunFlags[i]){ continue; }
+      if(!(gun instanceof GpuOdysseyModel) || this.dyingGunFlags[i]){ continue; }
       const damage = gun.odysseyAnimationMap?.get?.('damage');
       if(damage){
         gun.playAnimation(damage, false);
@@ -306,7 +309,7 @@ export class MiniGameGunBank extends GameObject {
     while(this.guns.length){
       this.removeGunAt(this.guns.length - 1);
     }
-    if(this.model && this.guns.indexOf(this.model as OdysseyModel3D) < 0){
+    if(this.model && this.guns.indexOf(this.model as GpuOdysseyModel) < 0){
       this.model.parent?.remove(this.model);
       this.model.dispose?.();
     }
@@ -326,7 +329,7 @@ export class MiniGameGunBank extends GameObject {
     const sfx = this.fire_sound || this.fireSound;
     const gunModels = this.guns.length
       ? this.guns
-      : (this.model instanceof OdysseyModel3D ? [this.model] : []);
+      : (this.model instanceof GpuOdysseyModel ? [this.model] : []);
 
     if(!gunModels.length){
       // No gun Gob yet — legacy immediate spawn from bank hook. There is no
@@ -345,7 +348,7 @@ export class MiniGameGunBank extends GameObject {
       if(this.gunFireTimers[i] > 0){ continue; }
       this.gunFireTimers[i] = rate;
       const gun = gunModels[i];
-      if(gun instanceof OdysseyModel3D){
+      if(gun instanceof GpuOdysseyModel){
         const fireAnim = gun.odysseyAnimationMap?.get?.('fire');
         const hasFireEvents = !!(fireAnim?.events?.some?.(
           (ev: any) => MiniGameGunBank._fireEventRe.test(String(ev?.name ?? ''))
@@ -379,13 +382,13 @@ export class MiniGameGunBank extends GameObject {
     }
   }
 
-  private static readonly _fireSoundPos = new THREE.Vector3();
+  private static readonly _fireSoundPos = new Vector3();
 
   /**
    * Fire SFX: player banks play a 2D one-shot (CSWMGBehaviorFire::Fire, 0x17);
    * enemy TrackAndFire banks play a 3D one-shot at the gun (0x18).
    */
-  playFireSound(sfx: string, source?: THREE.Object3D){
+  playFireSound(sfx: string, source?: Node){
     if(this.isPlayer || !source){
       GameState.guiAudioEmitter?.playSoundFireAndForget?.(sfx);
       return;
@@ -432,7 +435,7 @@ export class MiniGameGunBank extends GameObject {
 
   spawnBulletFromGun(gunIndex: number, hookIndex: number = 0){
     const gun = this.guns[gunIndex];
-    let hook: THREE.Object3D | undefined;
+    let hook: Node | undefined;
     if(gun){
       hook =
         gun.getObjectByName?.(`bullethook${hookIndex}`) ||
@@ -448,7 +451,7 @@ export class MiniGameGunBank extends GameObject {
     this.spawnBulletFromHook(hook);
   }
 
-  spawnBulletFromHook(hook: THREE.Object3D){
+  spawnBulletFromHook(hook: Node){
     if(!this.bulletTemplate){
       console.warn('MiniGameGunBank: cannot spawn — no Bullet template', this.bankID);
       return;
@@ -471,7 +474,7 @@ export class MiniGameGunBank extends GameObject {
 
       // : PlayAnimation("ready") → AttachToScene → SetPosition/Orientation.
       // Sync mesh before the next bank update or the bolt sits at world origin for a frame.
-      const model = bullet.model as OdysseyModel3D;
+      const model = bullet.model as GpuOdysseyModel;
       model.position.copy(bullet.position);
       model.quaternion.copy(bullet.quaternion);
       model.updateMatrixWorld(true);
@@ -548,10 +551,10 @@ export class MiniGameGunBank extends GameObject {
           }
           right.normalize();
           const up = MiniGameGunBank._upScratch.crossVectors(right, forward).normalize();
-          let yaw = THREE.MathUtils.radToDeg(
+          let yaw = MathUtils.radToDeg(
             Math.atan2(desired.dot(right), desired.dot(forward))
           );
-          let pitch = THREE.MathUtils.radToDeg(
+          let pitch = MathUtils.radToDeg(
             Math.atan2(desired.dot(up), desired.dot(forward))
           );
           if(hSpread > 0 && Math.abs(yaw) > hSpread){
@@ -561,8 +564,8 @@ export class MiniGameGunBank extends GameObject {
             pitch = Math.sign(pitch) * vSpread;
           }
           desired.copy(forward)
-            .addScaledVector(right, Math.tan(THREE.MathUtils.degToRad(yaw)))
-            .addScaledVector(up, Math.tan(THREE.MathUtils.degToRad(pitch)))
+            .addScaledVector(right, Math.tan(MathUtils.degToRad(yaw)))
+            .addScaledVector(up, Math.tan(MathUtils.degToRad(pitch)))
             .normalize();
         }
       }
@@ -642,7 +645,7 @@ export class MiniGameGunBank extends GameObject {
    * AttachGuns + AddGun
    * place Gun_Model on each `gunbank{id}` / `gunbank{id}-*` part under follower models.
    */
-  async attachGuns(followerRoot: THREE.Object3D): Promise<number> {
+  async attachGuns(followerRoot: Node): Promise<number> {
     if(!followerRoot || this.bankID === undefined || this.bankID === null){ return 0; }
     const points = MiniGameGunBank.findGunAttachPoints(followerRoot, Number(this.bankID));
     let added = 0;
@@ -662,13 +665,14 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /** AddGun — NewCAurObject(Gun_Model), attach to part, BehaviorFire + FireGunCallback. */
-  async addGun(attachPoint: THREE.Object3D): Promise<boolean> {
+  async addGun(attachPoint: Node): Promise<boolean> {
     if(!attachPoint || !this.gunModel){ return false; }
     const resref = String(this.gunModel).replace(/\0[\s\S]*$/g,'').toLowerCase();
     if(!resref){ return false; }
     try{
       const mdl = await MDLLoader.loader.load(resref);
-      const model = await OdysseyModel3D.FromMDL(mdl, {
+      const model = await GameModels.create(mdl, {
+        animatedByOwner: true,
         context: this.context,
         castShadow: true,
         receiveShadow: true
@@ -722,8 +726,12 @@ export class MiniGameGunBank extends GameObject {
         return;
       }
       MDLLoader.loader.load(resref).then( (mdl: OdysseyModel) => {
-        OdysseyModel3D.FromMDL(mdl, {
-          onComplete: (model: OdysseyModel3D) => {
+        GameModels.create(mdl, {
+        animatedByOwner: true,
+          context: this.context,
+          castShadow: true,
+          receiveShadow: true
+        }).then((model: GpuOdysseyModel) => {
             const handler = (e: any) => {
               const name = e?.event ?? e?.name ?? '';
               this.onGunAnimEvent(0, String(name));
@@ -739,10 +747,6 @@ export class MiniGameGunBank extends GameObject {
             this.pendingFallbackFire = [false];
             this.syncPrimaryGun();
             resolve();
-          },
-          context: this.context,
-          castShadow: true,
-          receiveShadow: true
         });
       }).catch(reject);
     });

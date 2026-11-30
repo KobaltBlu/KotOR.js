@@ -7,7 +7,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import { hasImmunityType } from "@engine/effects/haste-slow";
 import { IMMUNITY_KNOCKDOWN } from "@engine/effects/set-state";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
@@ -59,7 +59,7 @@ export class EffectKnockdown extends GameEffect {
       toSelf.z = 0;
       if(toSelf.lengthSq() > 0.0001){
         toSelf.normalize();
-        const facing = creature.getFacingVector?.() || new THREE.Vector3(
+        const facing = creature.getFacingVector?.() || new Vector3(
           Math.cos(creature.facing + Math.PI / 2),
           Math.sin(creature.facing + Math.PI / 2),
           0

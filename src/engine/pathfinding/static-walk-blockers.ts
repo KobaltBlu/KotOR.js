@@ -1,8 +1,8 @@
-import * as THREE from "three";
+import { Box3, Euler, Matrix4, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Door } from "@engine/module/Door";
 import type { Placeable } from "@engine/module/Placeable";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 import {
   isStaticWalkClearOnAreaMesh,
   isStaticWalkClearOnWalkMesh,
@@ -37,13 +37,13 @@ export type NoNonWalkPolysResult = {
 /** Half-extent used when facing-plane falls back to door.position (no model box). */
 const FACING_PLANE_HALF = 1.5;
 
-const _from = new THREE.Vector3();
-const _to = new THREE.Vector3();
-const _mid = new THREE.Vector3();
+const _from = new Vector3();
+const _to = new Vector3();
+const _mid = new Vector3();
 const _meshAabb: WalkmeshWorldAabbXY = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
-const _facingBox = new THREE.Box3();
+const _facingBox = new Box3();
 
-function segmentHitsBox(a: THREE.Vector3, b: THREE.Vector3, box: THREE.Box3): boolean {
+function segmentHitsBox(a: Vector3, b: Vector3, box: Box3): boolean {
   for(let i = 0; i <= 10; i++){
     const t = i / 10;
     _mid.set(
@@ -57,8 +57,8 @@ function segmentHitsBox(a: THREE.Vector3, b: THREE.Vector3, box: THREE.Box3): bo
 }
 
 function segmentOverlapsAabbXY(
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   expand: number,
   aabb: WalkmeshWorldAabbXY
 ): boolean {
@@ -75,7 +75,7 @@ function segmentOverlapsAabbXY(
  * Facing-plane cull volume: union of door.position slab and model box when
  * present so a stale open-pose model AABB cannot false-clear a closed door.
  */
-function facingPlaneCullBox(door: Door): THREE.Box3 | undefined {
+function facingPlaneCullBox(door: Door): Box3 | undefined {
   const pos = door.position;
   if(!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)){
     return door.box ?? undefined;
@@ -103,8 +103,8 @@ function facingPlaneCullBox(door: Door): THREE.Box3 | undefined {
  */
 function closedDoorBlocksLine(
   door: Door,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   expand: number,
   hit?: WalkHitInfo,
   softClearStartOverlap = false,
@@ -123,9 +123,9 @@ function closedDoorBlocksLine(
   }else{
     // Refresh LocalToWorld on the mesh under test (door pose + BWM header.position)
     composeDoorWalkmeshLocalToWorld(
-      wok.matrixWorld ?? (wok.matrixWorld = new THREE.Matrix4()),
+      wok.matrixWorld ?? (wok.matrixWorld = new Matrix4()),
       door.position,
-      door.rotation ?? new THREE.Euler(0, 0, door.facing || 0),
+      door.rotation ?? new Euler(0, 0, door.facing || 0),
       wok.header?.position,
     );
     if(wok.mat4){
@@ -201,8 +201,8 @@ function findPlaceableById(area: Area, id: number): Placeable | undefined {
 
 function testPlaceableBlocks(
   plc: Placeable,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   expand: number,
   hit: WalkHitInfo | undefined,
   softStart: boolean,
@@ -234,8 +234,8 @@ function testPlaceableBlocks(
  */
 export function isStaticWalkClearDetailed(
   area: Area | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   options: {
     personalSpace?: number;
     hit?: WalkHitInfo;

@@ -4,9 +4,9 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { MDLLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import type { GameObject } from "@engine/module/GameObject";
-import type * as THREE from "three";
 
 /**
  * EffectBeam class.
@@ -19,7 +19,7 @@ import type * as THREE from "three";
  */
 export class EffectBeam extends GameEffect {
   modelName: string;
-  model: OdysseyModel3D;
+  model: GpuOdysseyModel;
   visualEffect: any;
 
   constructor(){
@@ -44,7 +44,8 @@ export class EffectBeam extends GameEffect {
 
     super.initialize();
 
-    switch(this.visualEffect.progfx_duration){
+    // 2DA cells are strings.
+    switch(Number(this.visualEffect?.progfx_duration)){
       case 616:
         this.modelName = 'v_coldray_dur';
       break;
@@ -98,12 +99,15 @@ export class EffectBeam extends GameEffect {
     return new Promise<void>( ( resolve ) => {
       MDLLoader.loader.load(this.modelName)
       .then((mdl: OdysseyModel) => {
-        OdysseyModel3D.FromMDL(mdl, {
+        GameModels.create(mdl, {
           context: this.object.context,
-          onComplete: (model: OdysseyModel3D) => {
-            this.model = model;
-            resolve();
-          }
+        }).then((model: GpuOdysseyModel) => {
+          this.model = model;
+          // The effect is applied without waiting for its model.
+          if(this.applied) this.attachBeam();
+          resolve();
+        }).catch(() => {
+          resolve();
         });
       }).catch(() => {
         resolve();
@@ -116,24 +120,29 @@ export class EffectBeam extends GameEffect {
       return;
 
     super.onApply();
+    this.attachBeam();
+  }
 
-    if(!(this.model instanceof OdysseyModel3D))
+  /** Hang the beam on the caster's body node, aimed at the target (once applied and loaded). */
+  private attachBeam(){
+    if(!(this.model instanceof GpuOdysseyModel) || this.model.parent)
       return;
 
     const caster = this.getCaster();
-    if(!(caster?.model instanceof OdysseyModel3D))
+    if(!(caster?.model instanceof GpuOdysseyModel))
       return;
 
     // nwscript: nBodyPart is the origin on oEffector (BODY_NODE_HAND → handconjure).
-    const origin = this.resolveBodyNode(caster, this.getInt(1)) || caster.model;
-    origin.add(this.model);
-
-    // Beam end = ApplyEffectToObject target. MDL omenref (v_coldray_dur omenref01)
-    // is the default preview hook; EffectBeam retargets Lightning via setReferenceNode.
-    const targetModel = this.object?.model;
-    if(targetModel){
-      this.model.setEmitterTarget(targetModel);
+    // The caster animates the beam with its own model.
+    const origin = this.resolveBodyNode(caster, this.getInt(1));
+    if(!origin || !caster.model.attachToHook(origin, this.model)){
+      caster.model.add(this.model);
+      caster.model.attachments.push(this.model);
+      this.model.mountedOn = caster.model;
     }
+    // Lightning and point-to-point emitters end on the target's impact node.
+    const target = this.object?.model;
+    this.model.emitterTarget = target instanceof GpuOdysseyModel ? (target.findNode('impact') ?? target) : null;
   }
 
   /**
@@ -143,14 +152,11 @@ export class EffectBeam extends GameEffect {
   private resolveBodyNode(
     obj: GameObject,
     bodyNode: number
-  ): OdysseyObject3D | THREE.Object3D | undefined {
+  ): string | undefined {
     const model = obj?.model;
-    if(!(model instanceof OdysseyModel3D)) return undefined;
+    if(!(model instanceof GpuOdysseyModel)) return undefined;
 
-    const byName = (name: string) =>
-      (obj as GameObject).getModelNodeByName?.(name) ||
-      (model as any)[name] ||
-      model.nodes?.get(name);
+    const byName = (name: string) => model.hasNode(name) ? name : undefined;
 
     switch(bodyNode | 0){
       case 0: // BODY_NODE_HAND
@@ -165,6 +171,14 @@ export class EffectBeam extends GameEffect {
         return byName('rhand');
       default:
         return undefined;
+    }
+  }
+
+  onRemove(){
+    super.onRemove();
+    if(this.model instanceof GpuOdysseyModel){
+      this.model.dispose();
+      this.model = undefined;
     }
   }
 

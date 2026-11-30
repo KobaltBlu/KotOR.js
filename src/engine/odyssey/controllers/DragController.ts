@@ -25,8 +25,6 @@ export class DragController extends OdysseyController {
     if(manager.modelNode.emitter){
       const em = manager.modelNode.emitter;
       em.drag = data.value;
-      em.material.uniforms.drag.value = em.drag;
-      em.material.uniformsNeedUpdate = true;
     }
   }
 
@@ -34,8 +32,6 @@ export class DragController extends OdysseyController {
     if(manager.modelNode.emitter){
       const em = manager.modelNode.emitter;
       em.drag = OdysseyController.lerp1(last, next, fl);
-      em.material.uniforms.drag.value = em.drag;
-      em.material.uniformsNeedUpdate = true;
     }
   }
 

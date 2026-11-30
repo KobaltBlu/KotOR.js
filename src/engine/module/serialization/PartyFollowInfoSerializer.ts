@@ -3,13 +3,13 @@ import { GFFField } from '@core/resource/GFFField';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import type { GffRoot } from '@engine/module/serialization/types';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 export interface PartyFollowInfoDto {
   followObject: number;
-  followLocation: THREE.Vector3;
-  lastLeaderPos: THREE.Vector3;
-  lastFollowerPos: THREE.Vector3;
+  followLocation: Vector3;
+  lastLeaderPos: Vector3;
+  lastFollowerPos: Vector3;
   maxSpeed: number;
   stickToPos: number;
   result: number;
@@ -20,9 +20,9 @@ export interface PartyFollowInfoDto {
 export function createDefaultPartyFollowInfoDto(): PartyFollowInfoDto {
   return {
     followObject: GameObjectConstant.OBJECT_INVALID,
-    followLocation: new THREE.Vector3(0, 0, 0),
-    lastLeaderPos: new THREE.Vector3(0, 0, 0),
-    lastFollowerPos: new THREE.Vector3(0, 0, 0),
+    followLocation: new Vector3(0, 0, 0),
+    lastLeaderPos: new Vector3(0, 0, 0),
+    lastFollowerPos: new Vector3(0, 0, 0),
     maxSpeed: 0,
     stickToPos: 0,
     result: 2,
@@ -46,17 +46,17 @@ export class PartyFollowInfoSerializer {
     }
     if (followStruct.hasField('FollowLocation')) {
       info.followLocation.copy(
-        followStruct.getFieldByLabel('FollowLocation').getVector?.() as THREE.Vector3,
+        followStruct.getFieldByLabel('FollowLocation').getVector?.() as Vector3,
       );
     }
     if (followStruct.hasField('LastLeaderPos')) {
       info.lastLeaderPos.copy(
-        followStruct.getFieldByLabel('LastLeaderPos').getVector?.() as THREE.Vector3,
+        followStruct.getFieldByLabel('LastLeaderPos').getVector?.() as Vector3,
       );
     }
     if (followStruct.hasField('LastFollowerPos')) {
       info.lastFollowerPos.copy(
-        followStruct.getFieldByLabel('LastFollowerPos').getVector?.() as THREE.Vector3,
+        followStruct.getFieldByLabel('LastFollowerPos').getVector?.() as Vector3,
       );
     }
     if (followStruct.hasField('MaxSpeed')) {

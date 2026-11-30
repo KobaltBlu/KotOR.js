@@ -177,12 +177,12 @@ describe('touch HUD action list', () => {
 describe('touch HUD setting', () => {
   it('reads, writes and parses the mode', () => {
     delete ini[INI_TOUCH_HUD];
-    expect(getTouchHudMode()).toBe(TouchHudMode.Auto);
-    setTouchHudMode(TouchHudMode.Off);
-    expect(ini[INI_TOUCH_HUD]).toBe(TouchHudMode.Off);
     expect(getTouchHudMode()).toBe(TouchHudMode.Off);
-    ini[INI_TOUCH_HUD] = 7;
+    setTouchHudMode(TouchHudMode.Auto);
+    expect(ini[INI_TOUCH_HUD]).toBe(TouchHudMode.Auto);
     expect(getTouchHudMode()).toBe(TouchHudMode.Auto);
+    ini[INI_TOUCH_HUD] = 7;
+    expect(getTouchHudMode()).toBe(TouchHudMode.Off);
     expect(parseTouchHudMode('ON')).toBe(TouchHudMode.On);
     expect(parseTouchHudMode('2')).toBe(TouchHudMode.Off);
     expect(parseTouchHudMode('maybe')).toBeUndefined();

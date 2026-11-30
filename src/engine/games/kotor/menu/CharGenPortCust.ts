@@ -1,16 +1,16 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import { GameModels } from "@engine/render/gpu/GameModels";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import type { OdysseyModel } from "@engine/odyssey";
 import { CharGenClasses } from "@engine/games/CharGenClasses";
 import {
   buildCharGenPortraitList,
   type CharGenPortraitEntry,
 } from "@engine/rules/chargen-appearance";
-import * as THREE from "three";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -47,9 +47,9 @@ export class CharGenPortCust extends GameMenu {
   appearanceHead: number;
 
   _3dView: LBL_3DView;
-  sceneModel3D: OdysseyModel3D;
+  sceneModel3D: GpuOdysseyModel;
   /** gui3D_room spawned before cghead_light (portrait cust ctor). */
-  _3dViewRoom: OdysseyModel3D;
+  _3dViewRoom: GpuOdysseyModel;
 
   isCharLoading: boolean = false;
   /** GetPortraitsList parallel arrays (portrait id + appearance id). */
@@ -92,7 +92,7 @@ export class CharGenPortCust extends GameMenu {
         );
         creature.appearanceHead = this.appearanceHead;
         this.restoreCreatureContext();
-        creature.loadModel().then( (model: OdysseyModel3D) => {
+        creature.loadModel().then( (model: GpuOdysseyModel) => {
           if(model) model.rotation.z = -Math.PI/2;
           this.exiting = false;
           this.close();
@@ -173,7 +173,7 @@ export class CharGenPortCust extends GameMenu {
     this.portraitListIndex = idx >= 0 ? idx : 0;
   }
 
-  /** Point selectedCreature at this view's LightManager while previewing. */
+  /** Point selectedCreature at this view's scene context while previewing. */
   protected bindCreatureContext(){
     const creature = GameState.CharGenManager.selectedCreature;
     if(!creature) return;
@@ -225,7 +225,7 @@ export class CharGenPortCust extends GameMenu {
   }
 
   /** UpdatePortraitButton plays pause1 on body (0xff) and head (0xfe). */
-  playPauseAnimation(creature: { model?: OdysseyModel3D }) {
+  playPauseAnimation(creature: { model?: GpuOdysseyModel }) {
     try{
       creature?.model?.playAnimation?.('pause1', true);
       creature?.model?.update?.(1.0);
@@ -241,7 +241,7 @@ export class CharGenPortCust extends GameMenu {
       creature.model.removeFromParent();
     }
     void this.init3DScene();
-    control.setFillTexture(this._3dView.texture.texture);
+    control.setFillTarget(this._3dView.textureName);
     control.setFillOpaque(true);
     control.setChromeBlending(1);
   }
@@ -252,7 +252,7 @@ export class CharGenPortCust extends GameMenu {
   private async init3DScene(){
     try{
       const roomMdl: OdysseyModel = await MDLLoader.loader.load('gui3D_room');
-      this._3dViewRoom = await OdysseyModel3D.FromMDL(roomMdl, { context: this._3dView });
+      this._3dViewRoom = await GameModels.create(roomMdl, { context: this._3dView });
       this._3dView.addModel(this._3dViewRoom);
     }catch(e){
       console.warn('CharGenPortCust: failed to load gui3D_room', e);
@@ -261,7 +261,7 @@ export class CharGenPortCust extends GameMenu {
     try{
       const lightMdl = GameState.CharGenManager.cghead_light
         ?? await MDLLoader.loader.load('cghead_light');
-      this.sceneModel3D = await OdysseyModel3D.FromMDL(lightMdl, { context: this._3dView });
+      this.sceneModel3D = await GameModels.create(lightMdl, { context: this._3dView });
       this._3dView.addModel(this.sceneModel3D);
       this.sceneModel3D.playAnimation('default', true);
       this.sceneModel3D.update(1.0);

@@ -1,6 +1,9 @@
 import { GameState } from "@engine/runtime/GameState";
 import type { GUILabel, GUISlider, GUIListBox, GUIButton, GUICheckBox } from "@engine/gui";
 import { MenuGraphics as K1_MenuGraphics, GUI_OPTIONS_DESC } from "@engine/games/kotor/menu/MenuGraphics";
+import type { GFFObject } from "@core/resource/GFFObject";
+import type { GFFStruct } from "@core/resource/GFFStruct";
+import { findGuiControl, getGuiControlExtent, setGuiControlExtent } from "@engine/gui/guiLayoutEdit";
 
 /**
  * graphics options description TLKs (ctor custom_value / OnEnterSlot).
@@ -10,6 +13,8 @@ const TLK_DESC_RESOLUTION = 0xbe43;
 const TLK_DESC_SHADOWS = 0xbe44;
 const TLK_DESC_GRASS = 0xbe45;
 const TLK_DESC_ADVANCED = 0xbe46;
+/** Gap between the GUI Options button and the bottom of the settings box. */
+const GUI_OPTIONS_BOX_INSET = 12;
 
 /**
  * MenuGraphics class.
@@ -43,6 +48,26 @@ export class MenuGraphics extends K1_MenuGraphics {
     this.gui_resref = 'optgraphics_p';
     this.background = 'blackfill';
     this.voidFill = true;
+  }
+
+  /**
+   * TSL stacks Screen Resolution directly above Advanced Options, so the
+   * button goes at the bottom of the settings box, in the checkbox column.
+   */
+  protected placeGuiOptionsButton(gff: GFFObject, button: GFFStruct, advanced: GFFStruct): GFFStruct {
+    const box = findGuiControl(gff, 'LBL_BAR4');
+    const column = findGuiControl(gff, 'CB_GRASS');
+    const resolution = findGuiControl(gff, 'BTN_RESOLUTION');
+    if(!box || !column || !resolution) return super.placeGuiOptionsButton(gff, button, advanced);
+    const boxExtent = getGuiControlExtent(box);
+    const columnExtent = getGuiControlExtent(column);
+    const height = getGuiControlExtent(advanced).height;
+    setGuiControlExtent(button, {
+      left: columnExtent.left,
+      width: columnExtent.width,
+      top: boxExtent.top + boxExtent.height - height - GUI_OPTIONS_BOX_INSET,
+    });
+    return resolution;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {

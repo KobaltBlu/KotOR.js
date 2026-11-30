@@ -6,8 +6,9 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import * as KotOR from "@apps/forge/KotOR";
+import { createForgeModel } from "@apps/forge/helpers/forgeModels";
 import { GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { sanitizeResRef } from "@apps/forge/helpers/UTxEditorHelpers";
@@ -97,7 +98,7 @@ const EXT_BY_TYPE: Partial<Record<GameObjectType, string>> = {
 export async function estimateBlueprintGhostSize(
   gameObjectType: GameObjectType,
   resref: string
-): Promise<THREE.Vector3 | undefined> {
+): Promise<Vector3 | undefined> {
   const cleaned = sanitizeResRef(resref);
   if (!cleaned) {
     return undefined;
@@ -108,14 +109,9 @@ export async function estimateBlueprintGhostSize(
       if (!mdl) {
         return undefined;
       }
-      const model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-        context: KotOR.GameState,
-        castShadow: false,
-        receiveShadow: false,
-        manageLighting: false,
-      });
-      const box = new THREE.Box3().setFromObject(model);
-      const size = new THREE.Vector3();
+      const model = await createForgeModel(null, mdl);
+      const box = new Box3().setFromObject(model);
+      const size = new Vector3();
       box.getSize(size);
       try {
         model.dispose();
@@ -154,14 +150,9 @@ export async function estimateBlueprintGhostSize(
     if (!mdl) {
       return undefined;
     }
-    const model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-      context: KotOR.GameState,
-      castShadow: false,
-      receiveShadow: false,
-      manageLighting: false,
-    });
-    const box = new THREE.Box3().setFromObject(model);
-    const size = new THREE.Vector3();
+    const model = await createForgeModel(null, mdl);
+    const box = new Box3().setFromObject(model);
+    const size = new Vector3();
     box.getSize(size);
     try {
       model.dispose();

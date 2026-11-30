@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { Action } from "@engine/actions/Action";
@@ -41,11 +41,23 @@ import type { Creature } from "@engine/module/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { isWaypoint } from "@engine/module/guards/isWaypoint";
+import { teleportObject } from "@engine/movement/teleport";
 
-const _safeDest = new THREE.Vector3();
+const _safeDest = new Vector3();
 
 /** Min seconds between jam repath+detour attempts on one ActionMoveToPoint. */
 const JAM_REPATH_COOLDOWN_S = 0.5;
+/**
+ * While a body-block keeps dropping the path, replot at most this often. The
+ * walk tick clears the path on every blocked step, so without a cadence a
+ * jammed creature replots on every update tick, which the uncapped loop runs
+ * several times per frame. Roughly one retry per 30 Hz frame.
+ */
+export const BLOCKED_REPLOT_INTERVAL_S = 1 / 30;
+/** A failed plan waits this long, plus up to the jitter, before moving on. */
+const PLAN_FAILED_WAIT_S = 2.0;
+const PLAN_FAILED_WAIT_JITTER_S = 2.0;
 
 /**
  * Live-chase dest snap: safe location around target (r=20, require LOS).
@@ -53,8 +65,8 @@ const JAM_REPATH_COOLDOWN_S = 0.5;
  */
 function snapLiveChaseDest(
   owner: Creature,
-  live: THREE.Vector3
-): THREE.Vector3 {
+  live: Vector3
+): Vector3 {
   const area = owner.area;
   _safeDest.copy(live);
   if(!area){
@@ -78,7 +90,7 @@ function snapLiveChaseDest(
  */
 function snapCapsuleSafeDest(
   owner: Creature,
-  dest: THREE.Vector3
+  dest: Vector3
 ): void {
   const area = owner.area;
   if(!area) return;
@@ -96,6 +108,15 @@ function snapCapsuleSafeDest(
 }
 
 /**
+ * Where a creature's last move resolved its raw goal (walkable + capsule-safe).
+ * A radius check re-sends the same goal every few ticks while short of it;
+ * resolving it again each time re-runs the open-spot ring search for nothing.
+ */
+type ResolvedGoal = { raw: Vector3; dest: Vector3; areaId: number; time: number };
+const resolvedGoals = new WeakMap<Creature, ResolvedGoal>();
+const RESOLVED_GOAL_TTL_S = 1.0;
+
+/**
  * ActionMoveToPoint class.
  *
  * Move-to-point — path + creature walk update trapezoid stepping
@@ -105,8 +126,8 @@ function snapCapsuleSafeDest(
  */
 export class ActionMoveToPoint extends Action {
 
-  target_position: THREE.Vector3 = new THREE.Vector3();
-  real_target_position: THREE.Vector3 = new THREE.Vector3();
+  target_position: Vector3 = new Vector3();
+  real_target_position: Vector3 = new Vector3();
 
   /** Lite pathfind info — lastCode / endpoints for early-out. */
   pathFindInfo: PathFindInfoLite | undefined;
@@ -116,6 +137,11 @@ export class ActionMoveToPoint extends Action {
    * Throttles escapeWalkmeshJam so blocked creatures do not replot every tick.
    */
   jamRepathCooldown = 0;
+  /** The target ends the move once in its use range (not a waypoint). */
+  private useRangeTarget = false;
+
+  /** Seconds before a body-blocked creature may replot again (see BLOCKED_REPLOT_INTERVAL_S). */
+  blockedReplotCooldown = 0;
 
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(actionId, groupId);
@@ -143,6 +169,11 @@ export class ActionMoveToPoint extends Action {
 
     if(this.jamRepathCooldown > 0){
       this.jamRepathCooldown = Math.max(0, this.jamRepathCooldown - delta);
+    }
+    if(this.blockedReplotCooldown > 0){
+      const left = this.blockedReplotCooldown - delta;
+      // Snap float residue so the cadence expires on the tick it should.
+      this.blockedReplotCooldown = left > 1e-6 ? left : 0;
     }
 
 
@@ -194,10 +225,15 @@ export class ActionMoveToPoint extends Action {
     // Walk-update use-range early-out stops locomotion once in range —
     // Move must complete then too, or OpenDoor/UseObject sit
     // behind a never-finishing Move (arrive + re-click to interact).
+    // A waypoint is a place, not something used: the move's own range decides
+    // arrival (a walker asked for 0.45 m must not stop at use range ~0.5 m and
+    // have its script ask again forever).
     const useRangeTarget = !!(
       this.target &&
-      isGameObject(this.target)
+      isGameObject(this.target) &&
+      !isWaypoint(this.target)
     );
+    this.useRangeTarget = useRangeTarget;
 
     if(useRangeTarget){
       if(chaseLive){
@@ -230,16 +266,28 @@ export class ActionMoveToPoint extends Action {
     }
 
     if(!this.computedPath?.points?.length){
+      // Body-blocked (the walk tick dropped the path): wait for the retry
+      // cadence. The walk tick already paused the creature; the move timeout
+      // keeps counting so a jam still ends in the jump fallback.
+      if((this.owner.pathBlockFailCount | 0) > 0 && this.blockedReplotCooldown > 0){
+        return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.FAILED : ActionStatus.IN_PROGRESS;
+      }
+      if((this.owner.pathBlockFailCount | 0) > 0){
+        this.blockedReplotCooldown = BLOCKED_REPLOT_INTERVAL_S;
+      }
       const area = this.owner.area;
       // Fresh plot only — Incomplete resume must not re-snap endpoints every
       // frame (jitters dest and forces traverseToPoint to restart).
-      if(this.pathFindInfo?.lastCode !== WalkPathCode.Incomplete){
+      if(this.pathFindInfo?.lastCode !== WalkPathCode.Incomplete && !this.reuseResolvedGoal(this.owner, chaseLive)){
         if(area && typeof area.isPointWalkable === 'function' && !area.isPointWalkable(this.target_position)){
+          // A goal off the walkmesh plans to the closest point that can be
+          // reached (the game's grid search returns its closest result).
           this.target_position.copy(area.getNearestWalkablePoint(this.target_position, 0.05));
         }else if(area && typeof area.getNearestWalkablePoint === 'function' && typeof area.isPointWalkable !== 'function'){
           this.target_position.copy(area.getNearestWalkablePoint(this.target_position, 0.05));
         }
         snapCapsuleSafeDest(this.owner, this.target_position);
+        if(!chaseLive) this.rememberResolvedGoal(this.owner);
       }
       this.calculatePath();
     }
@@ -267,9 +315,7 @@ export class ActionMoveToPoint extends Action {
       if(this.tryWalkClearDetour(this.owner) && this.computedPath?.points?.length){
         // Fall through to walk the detour path this frame.
       }else{
-        this.stopMoving(this.owner);
-        this.setComputedPath(undefined);
-        return ActionStatus.FAILED;
+        return this.failPlan(this.owner);
       }
     }
 
@@ -318,29 +364,7 @@ export class ActionMoveToPoint extends Action {
         }
       }
 
-      // Timeout 0 = no jump fallback; >0 = force-move countdown.
-      const moveTimeout = this.getParameter<number>(8);
-      if(typeof moveTimeout === 'number' && moveTimeout > 0){
-        const timeout = moveTimeout - delta;
-        if(timeout <= 0){
-          this.stopMoving(this.owner);
-          // Timeout expired — jump to the destination.
-          const fallback_action = new GameState.ActionFactory.ActionJumpToPoint(undefined, this.groupId);
-          fallback_action.setParameter(0, ActionParameterType.FLOAT, this.real_target_position.x);
-          fallback_action.setParameter(1, ActionParameterType.FLOAT, this.real_target_position.y);
-          fallback_action.setParameter(2, ActionParameterType.FLOAT, this.real_target_position.z);
-          fallback_action.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? 0);
-          fallback_action.setParameter(4, ActionParameterType.INT, 0);
-          fallback_action.setParameter(5, ActionParameterType.FLOAT, 20.0);
-          fallback_action.setParameter(6, ActionParameterType.FLOAT, 0);
-          fallback_action.setParameter(7, ActionParameterType.FLOAT, 0);
-          this.owner.actionQueue.addFront(fallback_action);
-          return ActionStatus.FAILED;
-        }
-        this.setParameter(8, ActionParameterType.FLOAT, timeout);
-      }
-
-      return ActionStatus.IN_PROGRESS;
+      return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.FAILED : ActionStatus.IN_PROGRESS;
     }else{
       if(chaseLive){
         if(!isInUseRange(this.owner, this.target)){
@@ -364,12 +388,63 @@ export class ActionMoveToPoint extends Action {
     }
   }
 
+  /** Use where this creature's last move resolved the same raw goal, if recent. */
+  private reuseResolvedGoal(owner: Creature, chaseLive: boolean): boolean {
+    if(chaseLive) return false;
+    const hit = resolvedGoals.get(owner);
+    if(
+      !hit ||
+      hit.areaId !== owner.area?.id ||
+      !(GameState.time - hit.time <= RESOLVED_GOAL_TTL_S) ||
+      hit.raw.distanceToSquared(this.real_target_position) > 1e-8
+    ) return false;
+    this.target_position.copy(hit.dest);
+    return true;
+  }
+
+  private rememberResolvedGoal(owner: Creature): void {
+    const areaId = owner.area?.id;
+    if(typeof areaId !== 'number') return;
+    let entry = resolvedGoals.get(owner);
+    if(!entry){
+      entry = { raw: new Vector3(), dest: new Vector3(), areaId, time: 0 };
+      resolvedGoals.set(owner, entry);
+    }
+    entry.raw.copy(this.real_target_position);
+    entry.dest.copy(this.target_position);
+    entry.areaId = areaId;
+    entry.time = GameState.time;
+  }
+
+  /**
+   * No path to the goal: wait 2–4 s before anything else runs. A timed move
+   * (ForceMove) is then placed on its goal as given and completes; any other
+   * move fails.
+   */
+  private failPlan(owner: Creature): ActionStatus {
+    this.stopMoving(owner);
+    this.setComputedPath(undefined);
+    const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
+    wait.setParameter(0, ActionParameterType.FLOAT, PLAN_FAILED_WAIT_S + Math.random() * PLAN_FAILED_WAIT_JITTER_S);
+    owner.actionQueue.addFront(wait);
+    if(!this.hasMoveTimeout()) return ActionStatus.FAILED;
+    teleportObject(owner, this.getParameter<number>(0), this.getParameter<number>(1), this.getParameter<number>(2), {
+      caller: 'ActionMoveToPoint.failPlan',
+    });
+    return ActionStatus.COMPLETE;
+  }
+
+  private hasMoveTimeout(): boolean {
+    const moveTimeout = this.getParameter<number>(8);
+    return typeof moveTimeout === 'number' && moveTimeout > 0;
+  }
+
   /**
    * creature walk update step toward the next waypoint.
    */
   private stepWalkUpdate(
     owner: Creature,
-    goal: THREE.Vector3,
+    goal: Vector3,
     run: boolean,
     delta: number
   ): CreatureWalkResult {
@@ -417,7 +492,7 @@ export class ActionMoveToPoint extends Action {
     return tickCreatureWalk(owner, goal, run, delta, {
       remainingDistance: remaining,
       allowWalkBack,
-      useRangeTargetId: this.pathFindInfo?.targetObjectId,
+      useRangeTargetId: this.useRangeTarget ? this.pathFindInfo?.targetObjectId : undefined,
     });
   }
 
@@ -425,6 +500,34 @@ export class ActionMoveToPoint extends Action {
    * Hold still while pathfinding resumes — clear walk cycle / speed without
    * failing the action or running full stopMoving recovery.
    */
+  /**
+   * Count the move's timeout down; true when it ran out, the walk stopped and
+   * a jump to the destination is queued ahead (the move must then end: it
+   * returns FAILED, which is `undefined`, so callers test this flag instead).
+   */
+  private tickMoveTimeout(owner: Creature, delta: number): boolean {
+    const moveTimeout = this.getParameter<number>(8);
+    if(typeof moveTimeout !== 'number' || moveTimeout <= 0) return false;
+    const timeout = moveTimeout - delta;
+    if(timeout > 0){
+      this.setParameter(8, ActionParameterType.FLOAT, timeout);
+      return false;
+    }
+    this.stopMoving(owner);
+    // Timeout expired — jump to the destination.
+    const fallback_action = new GameState.ActionFactory.ActionJumpToPoint(undefined, this.groupId);
+    fallback_action.setParameter(0, ActionParameterType.FLOAT, this.real_target_position.x);
+    fallback_action.setParameter(1, ActionParameterType.FLOAT, this.real_target_position.y);
+    fallback_action.setParameter(2, ActionParameterType.FLOAT, this.real_target_position.z);
+    fallback_action.setParameter(3, ActionParameterType.DWORD, owner.area?.id ?? 0);
+    fallback_action.setParameter(4, ActionParameterType.INT, 0);
+    fallback_action.setParameter(5, ActionParameterType.FLOAT, 20.0);
+    fallback_action.setParameter(6, ActionParameterType.FLOAT, 0);
+    fallback_action.setParameter(7, ActionParameterType.FLOAT, 0);
+    owner.actionQueue.addFront(fallback_action);
+    return true;
+  }
+
   private pauseWalkInPlace(owner: Creature): void {
     owner.force = 0;
     owner.speed = 0;

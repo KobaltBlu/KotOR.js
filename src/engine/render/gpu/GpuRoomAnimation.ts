@@ -1,0 +1,56 @@
+import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
+
+/** Room clips that play on their own (animloopNN) or from PlayRoomAnimation (scriptloopNN). */
+export function isRoomLoopClip(name: string | undefined): boolean {
+  const n = (name ?? '').toLowerCase();
+  return n.includes('animloop') || n.includes('scriptloop');
+}
+
+interface ClipNode {
+  name?: string;
+  controllers?: Map<unknown, { frameCount?: number; data?: ArrayLike<unknown> }>;
+  children?: ClipNode[];
+}
+
+function keyframed(node: ClipNode): boolean {
+  for (const controller of node.controllers?.values() ?? []) {
+    if ((controller.frameCount ?? controller.data?.length ?? 0) > 1) return true;
+  }
+  return false;
+}
+
+/**
+ * Lowercased names of a room's nodes that move or change: those a loop clip
+ * keyframes (more than one key), everything under them, and dangly meshes.
+ * Their meshes can't sit in the room's static bundle.
+ */
+export function animatedRoomNodes(model: Pick<OdysseyModel, 'rootNode' | 'animations'>): Set<string> {
+  const driven = new Set<string>();
+  for (const clip of model.animations ?? []) {
+    if (!isRoomLoopClip(clip.name)) continue;
+    const visit = (node: ClipNode): void => {
+      if (node.name && keyframed(node)) driven.add(node.name.toLowerCase());
+      for (const child of node.children ?? []) visit(child);
+    };
+    if (clip.rootNode) visit(clip.rootNode as ClipNode);
+    for (const node of clip.nodes ?? []) if (node.name && keyframed(node as ClipNode)) driven.add(node.name.toLowerCase());
+  }
+  const animated = new Set<string>();
+  const walk = (node: OdysseyModelNode, inherited: boolean): void => {
+    const name = (node.name ?? '').toLowerCase();
+    const moving = inherited || driven.has(name) || (node.nodeType & OdysseyModelNodeType.Dangly) !== 0;
+    if (moving && name) animated.add(name);
+    for (const child of node.children ?? []) walk(child, moving);
+  };
+  if (model.rootNode) walk(model.rootNode, false);
+  return animated;
+}
+
+/** Whether a room model has emitters (they simulate on a live room model). */
+export function roomHasEmitters(model: Pick<OdysseyModel, 'rootNode'>): boolean {
+  const visit = (node: OdysseyModelNode): boolean =>
+    (node.nodeType & OdysseyModelNodeType.Emitter) !== 0 || (node.children ?? []).some(visit);
+  return !!model.rootNode && visit(model.rootNode);
+}

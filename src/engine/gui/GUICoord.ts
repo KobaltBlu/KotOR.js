@@ -98,7 +98,7 @@ export function orthoFrustumInt(width: number, height: number): {
 }
 
 /**
- * XY corners for Three.js `PlaneGeometry(1, 1, 1, 1)` so edges match {@link orthoFrustumInt}.
+ * XY corners for a unit quad so edges match {@link orthoFrustumInt}.
  * Vertex order matches Three's grid (top row then bottom). Prefer this over
  * `mesh.scale.set(w, h)` which spans float ±w/2 and thins odd-size RTT blits.
  */
@@ -224,7 +224,7 @@ export function panelLocalFromCenteredUI(
 
 /**
  * Apply panel widget offset to letterbox-path panel-local mouse (Y-down).
- * offset is Y-up (Three.js widget.position); invert Y when translating.
+ * offset is Y-up (widget.position); invert Y when translating.
  */
 export function applyPanelOffsetToLetterboxLocal(
   local: IGUILocalMouse,
@@ -330,7 +330,7 @@ export function skillFlowSlotExtentLeft(slotIndex: number, protoWidth: number, s
   }
 }
 
-/** Centered Three.js X within the row from a parent-local extent.left. */
+/** Centered X within the row from a parent-local extent.left. */
 export function skillFlowCenteredXFromExtentLeft(extentLeft: number, slotWidth: number, protoWidth: number): number {
   return asExtentInt(extentLeft) + truncDiv(asExtentInt(slotWidth), 2) - truncDiv(asExtentInt(protoWidth), 2);
 }
@@ -389,7 +389,7 @@ export function hitCheckMouseWorldBox(
 }
 
 /**
- * Convert TL Y-down extent to centered Y-up widget center (Three.js ortho).
+ * Convert TL Y-down extent to centered Y-up widget center (GUI ortho).
  * Uses truncating integer math so widget XY stay on the pixel grid.
  */
 export function extentToCenteredPosition(

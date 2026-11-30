@@ -1,10 +1,16 @@
 /**
  * Enforces KotOR.js layer import rules:
- *   @core/*   → only @core/* and npm packages
- *   @engine/* → @core/* and @engine/* (never @apps/*)
+ *   @math/*   → only @math/* (no npm packages, no renderer)
+ *   @gpu/*    → only @gpu/*, @math/* and .wgsl sources (WebGPU, no three)
+ *   @core/*   → @core/*, @math/* and npm packages (never @gpu)
+ *   @engine/* → @core/*, @math/*, @gpu/* and @engine/* (never @apps/*)
  *   @apps/*   → @core/*, same-app @apps/<app>/*, and engine only via
  *               @apps/<app>/KotOR (value imports). `import type` from
  *               @engine/* is allowed.
+ *   three     → nothing under src imports three (type-only included). The
+ *               only exception is *.parity.test.ts under src/tests, which use
+ *               three as a reference oracle for @math / @gpu behaviour; three
+ *               is a devDependency for those alone.
  *
  * Usage:
  *   node scripts/check-layer-boundaries.mjs           # fail on violations
@@ -22,9 +28,11 @@ const REPORT_ONLY = process.argv.includes('--report');
 const IMPORT_RE =
   /(?:import|export)(?:\s+type)?[\s\w{},*]*(?:\s+from\s+)?['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
 
-/** @returns {'core'|'engine'|'apps'|'root'|'other'|null} */
+/** @returns {'math'|'core'|'engine'|'apps'|'root'|'other'|null} */
 function layerOfFile(absPath) {
   const rel = path.relative(SRC, absPath).replace(/\\/g, '/');
+  if (rel.startsWith('math/') || rel === 'math') return 'math';
+  if (rel.startsWith('gpu/') || rel === 'gpu') return 'gpu';
   if (rel.startsWith('core/') || rel === 'core') return 'core';
   if (rel.startsWith('engine/') || rel === 'engine') return 'engine';
   if (rel.startsWith('apps/') || rel === 'apps') return 'apps';
@@ -35,6 +43,12 @@ function layerOfFile(absPath) {
 
 /** @returns {{ layer: string, spec: string } | null} */
 function resolveSpecifier(spec, fromFile) {
+  if (spec === '@math' || spec.startsWith('@math/')) {
+    return { layer: 'math', spec };
+  }
+  if (spec === '@gpu' || spec.startsWith('@gpu/')) {
+    return { layer: 'gpu', spec };
+  }
   if (spec.startsWith('@core/')) {
     return { layer: 'core', spec };
   }
@@ -50,6 +64,7 @@ function resolveSpecifier(spec, fromFile) {
   // Legacy @/ — treat as unresolved during migration (report as other).
   if (spec.startsWith('@/')) {
     const rest = spec.slice(2);
+    if (rest.startsWith('math/')) return { layer: 'math', spec };
     if (rest.startsWith('core/')) return { layer: 'core', spec };
     if (rest.startsWith('engine/')) return { layer: 'engine', spec };
     if (rest.startsWith('apps/')) return { layer: 'apps', spec };
@@ -73,6 +88,7 @@ function resolveSpecifier(spec, fromFile) {
     }
     // Directory may exist without us finding the file — classify by path.
     const rel = path.relative(SRC, resolved).replace(/\\/g, '/');
+    if (rel.startsWith('math/')) return { layer: 'math', spec };
     if (rel.startsWith('core/')) return { layer: 'core', spec };
     if (rel.startsWith('engine/')) return { layer: 'engine', spec };
     if (rel.startsWith('apps/')) return { layer: 'apps', spec };
@@ -129,6 +145,29 @@ function extractImports(source) {
 const violations = [];
 const files = walk(SRC);
 
+const isThreeSpec = (spec) => spec === 'three' || spec.startsWith('three/');
+/** Parity tests compare @math / @gpu against three; nothing else may load it. */
+const isThreeOracle = (relSrc) => relSrc.startsWith('tests/') && relSrc.endsWith('.parity.test.ts');
+
+// three is gone from the codebase: every layer, apps and tests alike.
+for (const file of files) {
+  const relSrc = path.relative(SRC, file).replace(/\\/g, '/');
+  if (isThreeOracle(relSrc)) continue;
+  const source = fs.readFileSync(file, 'utf8');
+  // Imports, plus require()/jest.mock() of three (mock factories, lazy loads).
+  const specs = extractImports(source).map(({ spec }) => spec);
+  for (const m of source.matchAll(/\b(?:require|jest\.mock|jest\.requireActual)\(\s*['"]([^'"]+)['"]/g)) specs.push(m[1]);
+  for (const spec of specs) {
+    if (isThreeSpec(spec)) {
+      violations.push({
+        file: path.relative(ROOT, file).replace(/\\/g, '/'),
+        rule: 'no-three',
+        message: `three is not used outside *.parity.test.ts oracles: ${spec}`,
+      });
+    }
+  }
+}
+
 for (const file of files) {
   const fromLayer = layerOfFile(file);
   if (!fromLayer || fromLayer === 'other') continue;
@@ -141,16 +180,31 @@ for (const file of files) {
   const relFile = path.relative(ROOT, file).replace(/\\/g, '/');
 
   for (const { spec, isTypeOnly } of imports) {
-    // Core must not depend on three / WebGL (format parsers stay data-only).
-    if (fromLayer === 'core') {
-      const bare = spec.replace(/^three\/.*/, 'three');
-      if (bare === 'three' || spec === 'three' || spec.startsWith('three/')) {
+    // Math is a leaf layer: it may only import other math modules.
+    if (fromLayer === 'math') {
+      const resolvedMath = resolveSpecifier(spec, file);
+      if (!resolvedMath || resolvedMath.layer !== 'math') {
         violations.push({
           file: relFile,
-          rule: 'core-no-three',
-          message: `core must not import three: ${spec}`,
+          rule: 'math-isolation',
+          message: `math must only import math: ${spec}`,
         });
       }
+      continue;
+    }
+
+    // GPU layer: WebGPU + @math only (no three, no engine/core/apps).
+    if (fromLayer === 'gpu') {
+      const resolvedGpu = resolveSpecifier(spec, file);
+      const isWgsl = spec.endsWith('.wgsl');
+      if (!isWgsl && (!resolvedGpu || (resolvedGpu.layer !== 'gpu' && resolvedGpu.layer !== 'math'))) {
+        violations.push({
+          file: relFile,
+          rule: 'gpu-isolation',
+          message: `gpu must only import gpu or math: ${spec}`,
+        });
+      }
+      continue;
     }
 
     const resolved = resolveSpecifier(spec, file);
@@ -158,7 +212,7 @@ for (const file of files) {
     const to = resolved.layer;
 
     if (fromLayer === 'core') {
-      if (to === 'engine' || to === 'apps' || to === 'legacy') {
+      if (to === 'engine' || to === 'apps' || to === 'legacy' || to === 'gpu') {
         violations.push({
           file: relFile,
           rule: 'core-isolation',
@@ -181,7 +235,7 @@ for (const file of files) {
         });
       }
     } else if (fromLayer === 'apps') {
-      if (to === 'engine' && !isTypeOnly) {
+      if ((to === 'engine' || to === 'gpu') && !isTypeOnly) {
         violations.push({
           file: relFile,
           rule: 'apps-engine-via-shim',

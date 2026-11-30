@@ -1,9 +1,9 @@
-import * as THREE from "three";
+import { Color, Vector3 } from "@math";
 import { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { IOdysseyArrayDefinition } from "@core/interface/odyssey/IOdysseyArrayDefinition";
-import { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
+import { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
@@ -56,11 +56,11 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
   indices: Uint32Array | number[];
   functionPointer0: number;
   functionPointer1: number;
-  boundingBox: { min: THREE.Vector3; max: THREE.Vector3; };
+  boundingBox: { min: Vector3; max: Vector3; };
   radius: number;
-  average: THREE.Vector3;
-  diffuse: THREE.Color;
-  ambient: THREE.Color;
+  average: Vector3;
+  diffuse: Color;
+  ambient: Color;
   transparencyHint: boolean;
   textureMap1: string;
   textureMap2: string;
@@ -125,8 +125,8 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
   }
 
   /**
-   * Lazy OdysseyFace3[] for ASCII export / AABB grass / THREE walkmesh display.
-   * Binary parse stores typed arrays only; color is left unset (THREE factory paints).
+   * Lazy OdysseyFace3[] for ASCII export / AABB grass / walkmesh debug display.
+   * Binary parse stores typed arrays only; color is left unset (the mesh builder paints it).
    */
   get faces(): OdysseyFace3[] {
     if (!this._faces) {
@@ -184,15 +184,15 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
     this.faceArrayDefinition = OdysseyModelUtility.ReadArrayDefinition(this.odysseyModel.mdlReader);
 
     this.boundingBox = {
-      min: new THREE.Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle()),
-      max: new THREE.Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle())
+      min: new Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle()),
+      max: new Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle())
     };
 
     this.radius = this.odysseyModel.mdlReader.readSingle();
 
-    this.average = new THREE.Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
-    this.diffuse = new THREE.Color(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
-    this.ambient = new THREE.Color(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
+    this.average = new Vector3(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
+    this.diffuse = new Color(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
+    this.ambient = new Color(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
 
     this.transparencyHint = this.odysseyModel.mdlReader.readUInt32() ? true : false;
 
@@ -403,13 +403,13 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
   }
 
   computeTangent(tangentObject: any, index: number){
-    let n = new THREE.Vector3().fromArray(tangentObject.normals, index * 3);
+    let n = new Vector3().fromArray(tangentObject.normals, index * 3);
     let n2 = n.clone();
 
-    let t = new THREE.Vector3().fromArray(tangentObject.tangents, index * 3);
-    let t2 = new THREE.Vector3().fromArray(tangentObject.bitangents, index * 3);
-    let tmp = new THREE.Vector3();
-    let tmp2 = new THREE.Vector3();
+    let t = new Vector3().fromArray(tangentObject.tangents, index * 3);
+    let t2 = new Vector3().fromArray(tangentObject.bitangents, index * 3);
+    let tmp = new Vector3();
+    let tmp2 = new Vector3();
 
     // Gram-Schmidt orthogonalize
 

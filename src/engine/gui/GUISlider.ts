@@ -1,16 +1,15 @@
 import { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
-import { TextureLoader } from "@engine/loaders";
-import { TextureType } from "@core/enums/loaders/TextureType";
+import { Box2, Vector2, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUISliderDirection } from "@core/enums/gui/GUISliderDirection";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { GUIControl } from "@engine/gui/GUIControl";
 import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import { asExtentInt, hitCheckMouseLocal, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
+import { createGuiSpriteNode, setGuiSpriteTexture, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
+import { textureSize } from "@engine/loaders/textureSize";
 
 /** HitCheckSlider result codes. */
 export enum SliderHit {
@@ -38,7 +37,7 @@ export class GUISlider extends GUIControl{
   scrollMax: number;
   mouseOffset: { x: number; y: number; };
   value: number;
-  thumb: { texture: string; material: THREE.SpriteMaterial; mesh: THREE.Sprite; geometry: THREE.BufferGeometry; width: number; height: number; };
+  thumb: { texture: string; sprite: GuiSpriteNode; mesh: GuiSpriteNode['node']; width: number; height: number; };
   direction: GUISliderDirection = GUISliderDirection.Horizontal;
 
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){
@@ -53,21 +52,15 @@ export class GUISlider extends GUIControl{
 
     this.thumb = {
       texture: '',
-      material: undefined,
+      sprite: undefined,
       mesh: undefined,
-      geometry: undefined,
       width: 8,
       height: 32,
     };
 
-    this.thumb.material = new THREE.SpriteMaterial( { map: null, color: new THREE.Color(0xFFFFFF) } );
-    this.thumb.material.transparent = true;
-    this.thumb.mesh = new THREE.Sprite( this.thumb.material );
+    this.thumb.sprite = createGuiSpriteNode();
+    this.thumb.mesh = this.thumb.sprite.node;
     this.widget.add(this.thumb.mesh);
-
-    this.thumb.mesh.addEventListener('click', () => {
-      this.mouseInside();
-    });
 
     if(this.control.hasField('THUMB')){
       this.thumbStruct = this.control.getFieldByLabel('THUMB').getChildStructs()[0];
@@ -79,37 +72,34 @@ export class GUISlider extends GUIControl{
       this.thumb.mesh.renderOrder = this.getRenderOrder(5);
       commitGuiTransform(this.thumb.mesh);
 
-      let parentPos = this.widget.getWorldPosition(new THREE.Vector3());
+      let parentPos = this.widget.getWorldPosition(new Vector3());
       const halfW = truncDiv(asExtentInt(this.extent.width), 2);
       const halfH = truncDiv(asExtentInt(this.extent.height), 2);
 
-      this.thumb.mesh.userData.box = new THREE.Box2(
-        new THREE.Vector2(
+      this.thumb.mesh.userData.box = new Box2(
+        new Vector2(
           asExtentInt(parentPos.x) - halfW,
           asExtentInt(parentPos.y) - halfH
         ),
-        new THREE.Vector2(
+        new Vector2(
           asExtentInt(parentPos.x) + halfW,
           asExtentInt(parentPos.y) + halfH
         )
       )
 
       if(this.thumbStruct.hasField('IMAGE')){
-        TextureLoader.enQueue(this.thumbStruct.getFieldByLabel('IMAGE').getValue(), this.thumb.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
-          this.thumb.material.alphaTest = 0.5;
-          this.thumb.material.needsUpdate = true;
-          this.thumb.material.depthTest = false;
-          this.thumb.material.depthWrite = false;
-          this.thumb.material.transparent = true;
-          if(texture.header){
-            this.thumb.width = asExtentInt(texture.header.width);
-            this.thumb.height = asExtentInt(texture.header.height);
+        const image: string = this.thumbStruct.getFieldByLabel('IMAGE').getValue() || '';
+        setGuiSpriteTexture(this.thumb.sprite, image);
+        if(this.thumb.sprite.sprite.texture){
+          void textureSize(this.thumb.sprite.sprite.texture).then((size) => {
+            if(!size) return;
+            this.thumb.width = asExtentInt(size.width);
+            this.thumb.height = asExtentInt(size.height);
             this.thumb.mesh.scale.set(this.thumb.width, this.thumb.height, 1);
             commitGuiTransform(this.thumb.mesh);
             this.setValue(this.value);
-          }
-        });
-        TextureLoader.LoadQueue();
+          });
+        }
       }
     }
 

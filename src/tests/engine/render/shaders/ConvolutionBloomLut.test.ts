@@ -1,9 +1,9 @@
 import { describe, expect, test } from '@jest/globals';
 import {
+  ODYSSEY_BLOOM_FILTER_MULTIPLIER,
   odysseyBrightExtractChannel,
   odysseyBrightExtractRgb,
-} from '@engine/render/shaders/pass/ConvolutionBloomShader';
-import { ODYSSEY_BLOOM_FILTER_MULTIPLIER } from '@engine/render/shaders/pass/FrameBufferEffectGates';
+} from '@engine/render/shaders/pass/FrameBufferEffectGates';
 
 /** GOG K1 __ftol2 reference for a channel ramp. */
 function ftol2Extract(i: number, cutoff: number, invSpan: number): number {

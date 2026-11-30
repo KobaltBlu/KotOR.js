@@ -5,10 +5,10 @@ import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controll
 import { IOdysseyControllerGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerGeneric";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
-import type { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
+import type { IAnimatedLight } from "@engine/odyssey/IAnimationTarget";
 
 /**
- * MultiplierController — updates OdysseyLight3D.multiplier (light node intensity).
+ * MultiplierController — updates the animated light's multiplier (light node intensity).
  * Authored zero is preserved (lights can fully extinguish).
  */
 export class MultiplierController extends OdysseyController {
@@ -22,7 +22,7 @@ export class MultiplierController extends OdysseyController {
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
     if ((manager.modelNode.odysseyModelNode.nodeType & OdysseyModelNodeType.Light) == OdysseyModelNodeType.Light) {
       if (manager.modelNode.light?.type == 'OdysseyLight'){
-        (manager.modelNode.light as OdysseyLight3D).multiplier = data.value ?? 0;
+        (manager.modelNode.light as IAnimatedLight).multiplier = data.value ?? 0;
       }
     }
   }
@@ -30,7 +30,7 @@ export class MultiplierController extends OdysseyController {
   animate(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, last: IOdysseyControllerFrameGeneric, next: IOdysseyControllerFrameGeneric, fl: number = 0){
     if ((manager.modelNode.odysseyModelNode.nodeType & OdysseyModelNodeType.Light) == OdysseyModelNodeType.Light) {
       if (manager.modelNode.light?.type == 'OdysseyLight'){
-        (manager.modelNode.light as OdysseyLight3D).multiplier = ((next.value - last.value) * fl + last.value);
+        (manager.modelNode.light as IAnimatedLight).multiplier = ((next.value - last.value) * fl + last.value);
       }
     }
   }

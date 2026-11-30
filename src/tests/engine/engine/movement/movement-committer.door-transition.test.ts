@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const transitNPCMock = jest.fn();
 const addEventMock = jest.fn();
@@ -49,7 +49,7 @@ jest.mock("@engine/movement/creature-movement-state", () => ({
     authority: 0,
     lastCommitFrame: -1,
     lastCommitSource: undefined,
-    actualVelocity: new THREE.Vector3(),
+    actualVelocity: new Vector3(),
   }),
   getMovementFrameId: () => 1,
 }));
@@ -79,7 +79,7 @@ describe("commitMovement door transition", () => {
 
     const creature = {
       id: 1,
-      position: new THREE.Vector3(10, 20, 0),
+      position: new Vector3(10, 20, 0),
       speed: 1,
       force: 1,
       blockingTimer: 0,
@@ -91,8 +91,8 @@ describe("commitMovement door transition", () => {
       source: MovementSource.PlayerControl,
       status: MovementStatus.Blocked,
       origin: creature.position.clone(),
-      finalPosition: new THREE.Vector3(11, 20, 0),
-      acceptedDisplacement: new THREE.Vector3(),
+      finalPosition: new Vector3(11, 20, 0),
+      acceptedDisplacement: new Vector3(),
       actualDistance: 0,
       blockAfterDoorSignal: true,
       crossedTransition: door,
@@ -117,7 +117,7 @@ describe("commitMovement door transition", () => {
 
     const creature = {
       id: 1,
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       speed: 0,
       force: 0,
       blockingTimer: 0,
@@ -129,7 +129,7 @@ describe("commitMovement door transition", () => {
       status: MovementStatus.Blocked,
       origin: creature.position.clone(),
       finalPosition: creature.position.clone(),
-      acceptedDisplacement: new THREE.Vector3(),
+      acceptedDisplacement: new Vector3(),
       actualDistance: 0,
       blockAfterDoorSignal: true,
       crossedTransition: door,

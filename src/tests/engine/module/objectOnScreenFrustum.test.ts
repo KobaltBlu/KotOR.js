@@ -4,12 +4,13 @@
  * @jest-environment node
  */
 import { describe, expect, test } from '@jest/globals';
-import * as THREE from 'three';
+import { PerspectiveCamera, type Camera } from '@gpu';
+import { Frustum, Matrix4, Sphere, Vector3 } from "@math";
 
 /** Mirrors GameLoop.updateViewportFrustum frustum rebuild. */
-function rebuildViewportFrustum(camera: THREE.Camera, out: THREE.Frustum, mat = new THREE.Matrix4()): THREE.Frustum {
+function rebuildViewportFrustum(camera: Camera, out: Frustum, mat = new Matrix4()): Frustum {
   camera.updateMatrixWorld(true);
-  const persp = camera as THREE.PerspectiveCamera;
+  const persp = camera as PerspectiveCamera;
   if(typeof persp.updateProjectionMatrix === 'function'){
     persp.updateProjectionMatrix();
   }
@@ -18,23 +19,23 @@ function rebuildViewportFrustum(camera: THREE.Camera, out: THREE.Frustum, mat = 
   return out;
 }
 
-function sphereOnScreen(frustum: THREE.Frustum, center: THREE.Vector3, radius = 0.5): boolean {
-  return frustum.intersectsSphere(new THREE.Sphere(center, radius));
+function sphereOnScreen(frustum: Frustum, center: Vector3, radius = 0.5): boolean {
+  return frustum.intersectsSphere(new Sphere(center, radius));
 }
 
 describe('object on-screen cull from current camera frustum', () => {
   test('stale prior-frame frustum hides a creature that the snapped chase pose would show', () => {
-    const frustum = new THREE.Frustum();
-    const mat = new THREE.Matrix4();
+    const frustum = new Frustum();
+    const mat = new Matrix4();
 
     // Prior-frame / pre-load camera at origin
-    const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+    const cam = new PerspectiveCamera(50, 1, 0.1, 200);
     cam.position.set(0, 0, 0);
     cam.lookAt(0, 1, 0);
     rebuildViewportFrustum(cam, frustum, mat);
 
-    const creatureNearPlayer = new THREE.Vector3(50, 0, 0);
-    const creatureFarAway = new THREE.Vector3(500, 0, 0);
+    const creatureNearPlayer = new Vector3(50, 0, 0);
+    const creatureFarAway = new Vector3(500, 0, 0);
 
     expect(sphereOnScreen(frustum, creatureNearPlayer)).toBe(false);
     expect(sphereOnScreen(frustum, creatureFarAway)).toBe(false);

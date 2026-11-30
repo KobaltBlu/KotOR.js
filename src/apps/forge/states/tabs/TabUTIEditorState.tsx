@@ -7,7 +7,7 @@ import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/UTxE
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabUTIEditor } from "@apps/forge/components/tabs/tab-uti-editor/TabUTIEditor";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import { ForgeItem, ItemPropertyEntry } from "@apps/forge/module-editor/ForgeItem";
 import {
   attachUtxModelPreview,
@@ -83,12 +83,14 @@ export class TabUTIEditorState extends TabState {
 
   async attachPreview(): Promise<void> {
     await attachUtxModelPreview(this.ui3DRenderer, this.item);
+    // The model builds once the viewport is up, after the tab first showed: frame it now.
+    this.updateCameraFocus();
   }
 
-  box3: THREE.Box3 = new THREE.Box3();
-  center: THREE.Vector3 = new THREE.Vector3();
-  size: THREE.Vector3 = new THREE.Vector3();
-  origin: THREE.Vector3 = new THREE.Vector3();
+  box3: Box3 = new Box3();
+  center: Vector3 = new Vector3();
+  size: Vector3 = new Vector3();
+  origin: Vector3 = new Vector3();
 
   updateCameraFocus(){
     if(!this.item.model) return;
@@ -108,8 +110,7 @@ export class TabUTIEditorState extends TabState {
 
   animate(delta: number){
     if(this.item.model){
-      this.item.model.update(delta);
-      //rotate the object in the viewport
+      // The viewport animates the model; turn it on the spot.
       this.item.model.rotation.z += delta;
     }
   }

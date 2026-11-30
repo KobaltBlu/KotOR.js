@@ -5,7 +5,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const probeMock = jest.fn();
 
@@ -41,9 +41,9 @@ import type { Creature } from "@engine/module/Creature";
 const FACE_X = 1;
 const RADIUS = 0.35;
 
-function placeableProbe(_area: unknown, from: THREE.Vector3, to: THREE.Vector3){
+function placeableProbe(_area: unknown, from: Vector3, to: Vector3){
   if(to.x <= FACE_X - RADIUS){
-    return { clear: true, clearT: 1, clearPoint: to.clone(), code: 1, normal: new THREE.Vector3(0, 0, 1) };
+    return { clear: true, clearT: 1, clearPoint: to.clone(), code: 1, normal: new Vector3(0, 0, 1) };
   }
   // DetailedBlock: clearT is the (wrong) projected midpoint hint ≈ 1.
   return {
@@ -51,7 +51,7 @@ function placeableProbe(_area: unknown, from: THREE.Vector3, to: THREE.Vector3){
     clearT: 1,
     clearPoint: to.clone(),
     code: -2,
-    normal: new THREE.Vector3(-1, 0, 0),
+    normal: new Vector3(-1, 0, 0),
     normalSynthetic: false,
     blockingObjectId: 77,
   };
@@ -62,7 +62,7 @@ function makeCreature(x: number, y: number){
   return {
     id: 1,
     area,
-    position: new THREE.Vector3(x, y, 0),
+    position: new Vector3(x, y, 0),
     movementSpeed: 1,
     locomotionScale: 1,
     getWalkSpeed: () => 1.7,
@@ -79,7 +79,7 @@ describe("resolveDriveStep static collide-and-slide", () => {
   it("never steps into a placeable even when its probe reports clearT = 1", () => {
     const c = makeCreature(0, 0);
     for(let i = 0; i < 20; i++){
-      const r = resolveDriveStep(c, new THREE.Vector3(3, 0, 0), true, 1 / 30);
+      const r = resolveDriveStep(c, new Vector3(3, 0, 0), true, 1 / 30);
       c.position.copy(r.finalPosition);
     }
     expect(c.position.x).toBeLessThanOrEqual(FACE_X - RADIUS + 1e-6);
@@ -88,14 +88,14 @@ describe("resolveDriveStep static collide-and-slide", () => {
 
   it("reports Blocked (not sub-mm Moving creep) when pressed head-on", () => {
     const c = makeCreature(FACE_X - RADIUS - 0.0005, 0);
-    const r = resolveDriveStep(c, new THREE.Vector3(3, 0, 0), true, 1 / 30);
+    const r = resolveDriveStep(c, new Vector3(3, 0, 0), true, 1 / 30);
     expect(r.status).toBe(MovementStatus.Blocked);
     expect(r.incrementBlockingTimer).toBe(true);
   });
 
   it("slides along the face when approaching diagonally", () => {
     const c = makeCreature(FACE_X - RADIUS - 0.01, 0);
-    const r = resolveDriveStep(c, new THREE.Vector3(3, 3, 0), true, 1 / 30);
+    const r = resolveDriveStep(c, new Vector3(3, 3, 0), true, 1 / 30);
     expect(r.finalPosition.x).toBeLessThanOrEqual(FACE_X - RADIUS + 1e-6);
     expect(r.finalPosition.y).toBeGreaterThan(0.05);
   });
@@ -112,7 +112,7 @@ describe("drivePrepareDestination static collide-and-slide", () => {
     const out = drivePrepareDestination(
       c.area as Area,
       c.position,
-      new THREE.Vector3(3, 0, 0),
+      new Vector3(3, 0, 0),
       c
     ).clone();
     expect(out.x).toBeLessThanOrEqual(FACE_X - RADIUS + 1e-6);

@@ -4,7 +4,6 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import * as KotOR from "@apps/forge/KotOR";
 import { snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
 import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/UTxEditorHelpers";
-import * as THREE from 'three';
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabUTSEditor } from "@apps/forge/components/tabs/tab-uts-editor/TabUTSEditor";
 import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";

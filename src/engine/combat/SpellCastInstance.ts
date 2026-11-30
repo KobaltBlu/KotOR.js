@@ -1,10 +1,13 @@
 import type { GameObject } from "@engine/module/GameObject";
 import type { Creature } from "@engine/module/Creature";
 import type { TalentSpell } from "@engine/talents";
-import * as THREE from "three";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { Group } from "@gpu/scene/Node";
+import { Vector3 } from "@math";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameState } from "@engine/runtime/GameState";
-import { MDLLoader, TextureLoader } from "@engine/loaders";
+import { GameEngineType } from "@core/enums/engine";
+import { MDLLoader } from "@engine/loaders";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { Utility } from "@core/utility/Utility";
 import { getCounterSpellRange } from "@engine/combat/spell-range";
@@ -14,9 +17,15 @@ import {
   shouldDelaySpellImpactToLanding,
 } from "@engine/combat/spell-projectile-time";
 import { resolveSpellProjectileModelCandidates } from "@engine/combat/spell-projectile-model";
-import { sampleSpellProjectilePosition } from "@engine/combat/spell-projectile-motion";
+import {
+  planGrenadeFlight,
+  sampleGrenadeFlight,
+  sampleSpellProjectilePosition,
+  spellProjectileFacesFlight,
+  type GrenadeWaypoint,
+} from "@engine/combat/spell-projectile-motion";
+import { areaGrenadeGroundProbe } from "@engine/combat/grenade-ground-probe";
 import { playSpellProjectileTravelAnimation } from "@engine/combat/combat-projectile";
-import { isGrenadeItemType } from "@engine/combat/item-cast-grenade";
 import type { Item } from "@engine/module/Item";
 import { EventBroadcastSafeProjectile } from "@engine/events/EventBroadcastSafeProjectile";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
@@ -25,7 +34,7 @@ import { SWGrenadeSound } from "@engine/rules/SWGrenadeSound";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
-const _projLookAhead = new THREE.Vector3();
+const _projLookAhead = new Vector3();
 
 /** Debug prefix — filter console on `[SpellCast]`. */
 const LOG = (...args: unknown[]) => console.log('[SpellCast]', ...args);
@@ -39,14 +48,22 @@ const LOG = (...args: unknown[]) => console.log('[SpellCast]', ...args);
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+// The head fallback names the head hook node (`headhook`, or a node called
+// `head`); it used to read a `head` model field that does not exist.
+const PROJECTILE_HOOKS_HAND = ['handconjure', 'rhand'] as const;
+const PROJECTILE_HOOKS_HEAD = ['headconjure', 'headhook', 'head', 'rhand'] as const;
+const PROJECTILE_HOOKS_RHAND = ['rhand', 'handconjure'] as const;
+const PROJECTILE_HOOKS_LHAND = ['lhand', 'rhand'] as const;
+const PROJECTILE_HOOKS_DEFAULT = ['rhand', 'handconjure'] as const;
+
 export class SpellCastInstance {
 
   context: GameState;
   spell: TalentSpell;
   owner: GameObject;
   target: GameObject;
-  targetLocation: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  container: THREE.Object3D = new THREE.Object3D();
+  targetLocation: Vector3 = new Vector3(0, 0, 0);
+  container: Group = new Group();
 
   conjtime: string;
   casttime: string;
@@ -54,17 +71,19 @@ export class SpellCastInstance {
   conjanim: string;
   hostilesetting: number;
   iconresref: any;
-  projectileHook: any;
-  projectileOrigin: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  projectileTarget: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  projectileCurve: THREE.QuadraticBezierCurve3;
+  /** Caster model node the projectile is held on until it flies (names tried in order). */
+  projectileHook: readonly string[] | undefined;
+  projectileOrigin: Vector3 = new Vector3(0, 0, 0);
+  projectileTarget: Vector3 = new Vector3(0, 0, 0);
+  /** Flight path end points (v0 = hook/launch, v2 = target). */
+  projectileCurve: { v0: Vector3; v1: Vector3; v2: Vector3 };
 
-  projectile: OdysseyModel3D;
+  projectile: GpuOdysseyModel;
   castTimeProgress: number = 0;
-  projectileDistance: THREE.Vector3;
-  casthandmodel: OdysseyModel3D;
-  castheadmodel: OdysseyModel3D;
-  castgrndmodel: OdysseyModel3D;
+  projectileDistance: Vector3;
+  casthandmodel: GpuOdysseyModel;
+  castheadmodel: GpuOdysseyModel;
+  castgrndmodel: GpuOdysseyModel;
   impactscript: string;
   casthandvisual: string;
   castheadvisual: string;
@@ -89,6 +108,10 @@ export class SpellCastInstance {
   holdOnHand: boolean = false;
   /** Initial flight duration when impactAtProjectileLanding (for progress 1→0). */
   private flightDurationMs = 0;
+  /** Planned touchdowns for a path 11 throw, set when flight starts. */
+  private grenadeWaypoints: GrenadeWaypoint[] | undefined;
+  /** Leg of the grenade flight reached so far (bounce sounds fire on entry). */
+  private grenadeLeg = 0;
   /** Optional path override from ActionCastSpell param 9. */
   projectilePathOverride: number = -1;
   /** Item used for cast (grenade model fallback when projmodel empty). */
@@ -139,8 +162,7 @@ export class SpellCastInstance {
   releaseFromHandHold(flightMs: number){
     this.holdOnHand = false;
     this.conjureTime = 0;
-    if(this.projectile && this.projectileHook){
-      this.projectileHook.getWorldPosition(this.projectile.position);
+    if(this.projectile && this.getProjectileHookPosition(this.projectile.position)){
       this.projectileOrigin.copy(this.projectile.position);
       this.projectileCurve.v0.copy(this.projectileOrigin);
     }else if(this.projectile){
@@ -230,7 +252,7 @@ export class SpellCastInstance {
     return undefined;
   }
 
-  static resolveSurfaceIdAtPosition(position: THREE.Vector3): number {
+  static resolveSurfaceIdAtPosition(position: Vector3): number {
     const rooms = GameState.module?.area?.rooms;
     if(!rooms?.length || !position) return -1;
     for(let i = 0; i < rooms.length; i++){
@@ -248,7 +270,7 @@ export class SpellCastInstance {
 
   static playGrenadeBounceSoundAt(
     surfaceId: number,
-    position: THREE.Vector3,
+    position: Vector3,
     emitterOwner?: GameObject
   ): void {
     const resref = SpellCastInstance.getGrenadeSoundBySurfaceId(surfaceId)?.getSoundResRef();
@@ -269,7 +291,7 @@ export class SpellCastInstance {
   }
 
   static playGrenadeBounceAtPosition(
-    position: THREE.Vector3,
+    position: Vector3,
     emitterOwner?: GameObject
   ): void {
     const surfaceId = SpellCastInstance.resolveSurfaceIdAtPosition(position);
@@ -319,9 +341,8 @@ export class SpellCastInstance {
       this.castItem?.id ??
       (this.owner as Creature)?.spellCastItem?.id ??
       0;
-    const hookPos = new THREE.Vector3();
-    if(this.projectileHook?.getWorldPosition){
-      this.projectileHook.getWorldPosition(hookPos);
+    const hookPos = new Vector3();
+    if(this.getProjectileHookPosition(hookPos)){
       evt.origin.copy(hookPos);
     }else{
       evt.origin.copy(this.owner.position);
@@ -350,7 +371,11 @@ export class SpellCastInstance {
    * HandleServerToPlayerSafeProjectileSpell projspwnpoint byte:
    * 1/hand → handconjure, 2/head → headconjure, 3/rhand → rhand, else root.
    */
-  private resolveProjectileHook(): any {
+  /**
+   * Hook names for spells.2da projspwnpoint, most specific first. Only the
+   * first one the caster model has is used.
+   */
+  private resolveProjectileHook(): readonly string[] | undefined {
     const spawn = String(this.spell?.projspwnpoint ?? '').toLowerCase().trim();
     const model = this.owner?.model;
     if(!model) return undefined;
@@ -358,30 +383,35 @@ export class SpellCastInstance {
     const kind = Number.isFinite(asNum) && String(asNum) === spawn
       ? asNum
       : spawn;
+    let names: readonly string[];
     if(kind === 1 || kind === 'hand' || kind === 'handconjure' || kind === 'throw' || !spawn || spawn === '****'){
-      return model.handconjure || model.rhand || undefined;
+      names = PROJECTILE_HOOKS_HAND;
+    }else if(kind === 2 || kind === 'head' || kind === 'headconjure'){
+      names = PROJECTILE_HOOKS_HEAD;
+    }else if(kind === 3 || kind === 'rhand' || kind === 'right'){
+      names = PROJECTILE_HOOKS_RHAND;
+    }else if(kind === 'lhand' || kind === 'left'){
+      names = PROJECTILE_HOOKS_LHAND;
+    }else{
+      names = PROJECTILE_HOOKS_DEFAULT;
     }
-    if(kind === 2 || kind === 'head' || kind === 'headconjure'){
-      return model.headconjure || model.head || model.rhand || undefined;
-    }
-    if(kind === 3 || kind === 'rhand' || kind === 'right'){
-      return model.rhand || model.handconjure || undefined;
-    }
-    if(kind === 'lhand' || kind === 'left'){
-      return model.lhand || model.rhand || undefined;
-    }
-    return model.rhand || model.handconjure || undefined;
+    return model.hasNode(names) ? names : undefined;
+  }
+
+  /** World position of the projectile hook; false when there is no hook or model. */
+  private getProjectileHookPosition(out: Vector3): boolean {
+    return !!this.projectileHook && !!this.owner?.model?.getNodeWorldPosition(this.projectileHook, out);
   }
 
   init(){
     this.projectileHook = undefined;
-    this.projectileOrigin = new THREE.Vector3();
-    this.projectileTarget = new THREE.Vector3();
-    this.projectileCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3( 0, 0, 0 ),
-      new THREE.Vector3( 0, 0, 0 ),
-      new THREE.Vector3( 0, 0, 0 )
-    );
+    this.projectileOrigin = new Vector3();
+    this.projectileTarget = new Vector3();
+    this.projectileCurve = {
+      v0: new Vector3( 0, 0, 0 ),
+      v1: new Vector3( 0, 0, 0 ),
+      v2: new Vector3( 0, 0, 0 ),
+    };
 
     if(this.target){
       this.projectileTarget.copy(this.target.position);
@@ -407,12 +437,13 @@ export class SpellCastInstance {
       const origin = this.owner.position;
       const dest = this.projectileTarget || this.targetLocation;
       const distance = origin.distanceTo(dest);
-      // Delay uses spell path field (+2500 only when path==6); do not force 6
-      const pathType =
-        this.projectilePathOverride >= 0
-          ? this.projectilePathOverride
-          : resolveSpellProjectilePathType(this.spell?.projtype);
-      const flightMs = calculateLastSpellProjectileTimeMs(distance, pathType);
+      // Speed follows the override; the +2500 hang follows the spell's own path.
+      const spellPath = resolveSpellProjectilePathType(this.spell?.projtype);
+      const pathType = this.projectilePathOverride > 0 ? this.projectilePathOverride : spellPath;
+      const flightMs = calculateLastSpellProjectileTimeMs(distance, pathType, {
+        spellPath,
+        round: GameState.GameKey === GameEngineType.TSL,
+      });
       this.castTime = Math.max(this.castTime || 0, flightMs);
     }else if(typeof this.spell?.proj === 'number' && (this.spell.proj | 0) === 0){
       this.impactAtProjectileLanding = false;
@@ -495,7 +526,7 @@ export class SpellCastInstance {
           });
           continue;
         }
-        const model = await OdysseyModel3D.FromMDL(mdl, {
+        const model = await GameModels.create(mdl, {
           context: this.owner.context,
           lighting: true,
         });
@@ -516,8 +547,9 @@ export class SpellCastInstance {
           continue;
         }
         this.projectile = model;
+        // This cast flies and animates it.
+        model.animatedByOwner = true;
         group.add(model);
-        TextureLoader.LoadQueue?.();
         this.attachProjectileToHook(model);
         playSpellProjectileTravelAnimation(model);
         this.playProjectileLaunchSound();
@@ -546,11 +578,11 @@ export class SpellCastInstance {
     }
   }
 
-  private attachProjectileToHook(model: OdysseyModel3D){
+  private attachProjectileToHook(model: GpuOdysseyModel){
     const hook = this.owner.model ? this.resolveProjectileHook() : undefined;
     if(hook){
       this.projectileHook = hook;
-      hook.getWorldPosition(model.position);
+      this.getProjectileHookPosition(model.position);
       this.projectileOrigin.copy(model.position);
       this.projectileCurve.v0.copy(this.projectileOrigin);
     }else{
@@ -613,28 +645,28 @@ export class SpellCastInstance {
 
     const specs: {
       resRef: string;
-      hook: any;
-      assign: (m: OdysseyModel3D) => void;
+      hook: string;
+      assign: (m: GpuOdysseyModel) => void;
     }[] = [];
 
     if(!SpellCastInstance.isEmptyVisualResRef(this.castheadvisual)){
       specs.push({
         resRef: String(this.castheadvisual).trim().toLowerCase(),
-        hook: model.headconjure || model.head || undefined,
+        hook: ['headconjure', 'head', 'headhook'].find((name) => model.hasNode(name)) ?? '',
         assign: (m) => { this.castheadmodel = m; },
       });
     }
     if(!SpellCastInstance.isEmptyVisualResRef(this.casthandvisual)){
       specs.push({
         resRef: String(this.casthandvisual).trim().toLowerCase(),
-        hook: model.handconjure || model.rhand || model.lhand || undefined,
+        hook: ['handconjure', 'rhand', 'lhand'].find((name) => model.hasNode(name)) ?? '',
         assign: (m) => { this.casthandmodel = m; },
       });
     }
     if(!SpellCastInstance.isEmptyVisualResRef(this.castgrndvisual)){
       specs.push({
         resRef: String(this.castgrndvisual).trim().toLowerCase(),
-        hook: model.root || model || undefined,
+        hook: model.getRootOdysseyNode()?.name ?? '',
         assign: (m) => { this.castgrndmodel = m; },
       });
     }
@@ -644,22 +676,15 @@ export class SpellCastInstance {
       try{
         const mdl = await MDLLoader.loader.load(spec.resRef);
         if(!mdl || this.completed || this.interrupted) continue;
-        const visual = await OdysseyModel3D.FromMDL(mdl, {
+        const visual = await GameModels.create(mdl, {
           context: this.owner.context,
         });
         if(!visual || this.completed || this.interrupted){
           visual?.dispose?.();
           continue;
         }
-        if(spec.hook?.add){
-          spec.hook.add(visual);
-        }else if(model.add){
-          model.add(visual);
-        }else{
-          visual.dispose();
-          continue;
-        }
-        TextureLoader.LoadQueue?.();
+        // Rides on the caster's node; this cast animates it.
+        model.mount(spec.hook, visual);
         // PlayAnimation("cast01", loop=1)
         visual.playAnimation('cast01', true);
         spec.assign(visual);
@@ -669,7 +694,29 @@ export class SpellCastInstance {
     }
   }
 
-  private syncProjectileOrientation(from: THREE.Vector3, to: THREE.Vector3){
+  /**
+   * Each time the grenade touches down and starts its next hop, play the
+   * grenadesnd row for the surface it is hopping onto. Nothing plays at the
+   * throw or at the final landing.
+   */
+  private playGrenadeTouchdowns(leg: number){
+    const waypoints = this.grenadeWaypoints;
+    if(!waypoints) return;
+    const last = Math.min(leg, waypoints.length - 1);
+    while(this.grenadeLeg < last){
+      this.grenadeLeg++;
+      const next = waypoints[this.grenadeLeg];
+      if(next.surfaceId >= 0){
+        SpellCastInstance.playGrenadeBounceSoundAt(
+          next.surfaceId,
+          waypoints[this.grenadeLeg - 1].position,
+          this.owner
+        );
+      }
+    }
+  }
+
+  private syncProjectileOrientation(from: Vector3, to: Vector3){
     if(!this.projectile) return;
     if(to.distanceToSquared(from) > 0.0001){
       this.projectile.lookAt(to);
@@ -768,8 +815,7 @@ export class SpellCastInstance {
 
     // Grenade throw wind-up: mesh stays on handconjure/rhand until release.
     if(this.holdOnHand){
-      if(this.projectile && this.projectileHook){
-        this.projectileHook.getWorldPosition(this.projectile.position);
+      if(this.projectile && this.getProjectileHookPosition(this.projectile.position)){
         this.projectileOrigin.copy(this.projectile.position);
         this.projectileCurve.v0.copy(this.projectileOrigin);
       }
@@ -802,8 +848,7 @@ export class SpellCastInstance {
 
       this.conjureTime -= (1000 * delta);
 
-      if(this.projectile && this.projectileHook){
-        this.projectileHook.getWorldPosition(this.projectile.position);
+      if(this.projectile && this.getProjectileHookPosition(this.projectile.position)){
         this.projectileOrigin.copy(this.projectile.position);
         this.projectileCurve.v0.copy(this.projectileOrigin);
       }
@@ -812,8 +857,7 @@ export class SpellCastInstance {
       this.beginCastPhase();
 
       // Item casts skip conjure — keep mesh on handconjure until flight starts
-      if(this.projectile && this.projectileHook && !this.projectileDistance){
-        this.projectileHook.getWorldPosition(this.projectile.position);
+      if(this.projectile && !this.projectileDistance && this.getProjectileHookPosition(this.projectile.position)){
         this.projectileOrigin.copy(this.projectile.position);
         this.projectileCurve.v0.copy(this.projectileOrigin);
       }
@@ -843,6 +887,16 @@ export class SpellCastInstance {
 
       if(this.projectile && !this.projectileDistance){
         this.projectileDistance = this.projectileTarget.clone().sub(this.projectileOrigin);
+        this.grenadeWaypoints = undefined;
+        this.grenadeLeg = 0;
+        if(this.resolveProjectilePathType() === ProjectilePath.GRENADE){
+          this.grenadeWaypoints = planGrenadeFlight(
+            this.projectileOrigin,
+            this.projectileTarget,
+            this.flightDurationMs || this.castTime,
+            areaGrenadeGroundProbe(GameState.module?.area)
+          );
+        }
       }
 
       // Instant non-projectile spells impact once at cast-start; throws / L on land
@@ -854,23 +908,35 @@ export class SpellCastInstance {
         const t = 1 - this.castTimeProgress;
         const pathType = this.resolveProjectilePathType();
         const flightMs = this.flightDurationMs || this.castTime;
-        sampleSpellProjectilePosition(
-          pathType,
-          this.projectileOrigin,
-          this.projectileTarget,
-          t,
-          this.projectile.position,
-          { totalMs: flightMs, spiralSign: this.spiralSign }
-        );
-        sampleSpellProjectilePosition(
-          pathType,
-          this.projectileOrigin,
-          this.projectileTarget,
-          Math.min(1, t + 0.05),
-          _projLookAhead,
-          { totalMs: flightMs, spiralSign: this.spiralSign }
-        );
-        this.syncProjectileOrientation(this.projectile.position, _projLookAhead);
+        if(pathType === ProjectilePath.GRENADE && this.grenadeWaypoints){
+          const leg = sampleGrenadeFlight(
+            this.projectileOrigin,
+            this.grenadeWaypoints,
+            t * flightMs,
+            this.projectile.position
+          );
+          this.playGrenadeTouchdowns(leg);
+        }else{
+          sampleSpellProjectilePosition(
+            pathType,
+            this.projectileOrigin,
+            this.projectileTarget,
+            t,
+            this.projectile.position,
+            { totalMs: flightMs, spiralSign: this.spiralSign }
+          );
+        }
+        if(spellProjectileFacesFlight(this.spell?.projorientation)){
+          sampleSpellProjectilePosition(
+            pathType,
+            this.projectileOrigin,
+            this.projectileTarget,
+            Math.min(1, t + 0.05),
+            _projLookAhead,
+            { totalMs: flightMs, spiralSign: this.spiralSign, grenadeWaypoints: this.grenadeWaypoints }
+          );
+          this.syncProjectileOrientation(this.projectile.position, _projLookAhead);
+        }
       }
 
       this.castTime -= (1000 * delta);
@@ -928,17 +994,6 @@ export class SpellCastInstance {
       },
       talentTargetId: this.spell?.oTarget?.id,
     });
-
-    // GrenadeSND bounce at impact point for grenade item casts
-    const castItem =
-      this.castItem ||
-      (this.owner as Creature)?.spellCastItem as Item | undefined;
-    if(isGrenadeItemType(castItem?.baseItem?.itemType)){
-      SpellCastInstance.playGrenadeBounceAtPosition(
-        this.projectileTarget || this.targetLocation,
-        this.owner
-      );
-    }
 
     // EventSpellImpact (0x08) runs the impactscript after flight.
     // SpellCastInstance.castTime is that delay in-process — run it here.

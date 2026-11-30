@@ -128,20 +128,6 @@ jest.mock('@engine/combat/damage-mitigation', () => ({
   scaleDamageChannels: (c: unknown) => c,
 }));
 
-jest.mock('three', () => {
-  class Vector3 {
-    x: number; y: number; z: number;
-    constructor(x = 0, y = 0, z = 0){ this.x = x; this.y = y; this.z = z; }
-    clone(){ return new Vector3(this.x, this.y, this.z); }
-    distanceTo(other: Vector3){
-      const dx = this.x - other.x;
-      const dy = this.y - other.y;
-      const dz = this.z - other.z;
-      return Math.sqrt(dx * dx + dy * dy + dz * dz);
-    }
-  }
-  return { Vector3, __esModule: true };
-});
 
 import { CombatRound } from '@engine/combat/CombatRound';
 import { CombatRoundAction } from '@engine/combat/CombatRoundAction';
@@ -151,7 +137,7 @@ import { DamageType } from '@core/enums/combat/DamageType';
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { mitigateDamageAmount } from '@engine/combat/damage-mitigation';
-import * as THREE from 'three';
+import { Vector3 as MathVector3 } from '@math';
 
 function makeCreature(opts: { ranged?: boolean; damageFlags?: number } = {}) {
   const weapon = {
@@ -161,7 +147,7 @@ function makeCreature(opts: { ranged?: boolean; damageFlags?: number } = {}) {
   return {
     objectType: GameObjectType.Creature,
     equipment: { RIGHTHAND: weapon, LEFTHAND: undefined },
-    position: new THREE.Vector3(0, 0, 0),
+    position: new MathVector3(0, 0, 0),
     effects: [],
     hasEffect: () => false,
     isSimpleCreature: () => false,
@@ -183,7 +169,7 @@ function makeCreature(opts: { ranged?: boolean; damageFlags?: number } = {}) {
 function makeTarget() {
   return {
     objectType: GameObjectType.Creature,
-    position: new THREE.Vector3(5, 0, 0),
+    position: new MathVector3(5, 0, 0),
     combatData: { lastAttacker: undefined },
     onAttacked: jest.fn(),
     getAC: () => 10,

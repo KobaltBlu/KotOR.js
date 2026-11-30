@@ -1,9 +1,10 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUISlider } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { MenuCharacter as K1_MenuCharacter } from "@engine/games/kotor/menu/MenuCharacter";
 
 /**
@@ -148,9 +149,9 @@ export class MenuCharacter extends K1_MenuCharacter {
         this._3dView.visible = true;
         this.LBL_3DCHAR.setFillOpaque(true);
 
-        OdysseyModel3D.FromMDL(mdl, {
+        GameModels.create(mdl, {
           context: this._3dView,
-        }).then((model: OdysseyModel3D) => {
+        }).then((model: GpuOdysseyModel) => {
           try{
             this._3dViewModel = model;
             this._3dView.addModel(this._3dViewModel);

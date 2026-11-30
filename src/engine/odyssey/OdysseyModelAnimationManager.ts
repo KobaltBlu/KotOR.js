@@ -1,9 +1,5 @@
-import * as THREE from "three";
-import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
-import {
-  markOdysseySkeletonDirty,
-  markOdysseySkeletonsDirtyUnder,
-} from "@engine/render/three/odyssey/OdysseySkeletonBind";
+import { Quaternion, type QuaternionLike, Vector3 } from "@math";
+import type { IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { RenderPerfStats } from "@engine/render/RenderPerfStats";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
@@ -32,11 +28,6 @@ import {
   type BoundController,
 } from "@engine/odyssey/BoundAnimation";
 import {
-  buildAnimationTransformBinding,
-  collectAffectedSkeletons,
-  type AnimationTransformBinding,
-} from "@engine/odyssey/AnimationTransformBinding";
-import {
   binarySearchFrameCursor,
   isPlaybackDiscontinuity,
   resolveFrameCursor,
@@ -50,17 +41,18 @@ import {
  * - During pose batches, controller dirty marks are deferred; the manager
  *   compares final TRS and marks nodes once when values actually change.
  * - flushTouchedNodeMatrices updateMatrix + selective skeleton dirty.
- * - OdysseySkeletonBind fingerprints gate boneTexture GPU uploads.
+ * - After a flush the model's onNodesPosed hook gets the touched nodes
+ *   (renderers refresh only the skins those bones drive).
  * - animateFrame gates pose/animLoops sampling; stack timing still advances.
  *
  * External bone writers that must call markNodeTransformDirty (or equivalent):
  * LipSyncPlayer, applyHeadTrackingToHturn / CreatureAnimationService,
- * EffectVisualEffect node copy, OdysseyModel3DEditorSync.
+ * EffectVisualEffect node copy, GpuOdysseyModelEditorSync.
  *
  * @file OdysseyModelAnimationManager.ts
  */
 export class OdysseyModelAnimationManager {
-  model: OdysseyModel3D;
+  model: IAnimatedModel;
 
   /** AnimRun stack — oldest first, newest last. */
   runs: AnimRun[] = [];
@@ -73,10 +65,10 @@ export class OdysseyModelAnimationManager {
   lastAnimationState: OdysseyModelAnimationManagerState;
   trans: boolean;
   lastFrame: number;
-  modelNode: OdysseyObject3D;
+  modelNode: IAnimatedNode;
 
-  headModel: OdysseyModel3D;
-  headModelNode: OdysseyObject3D;
+  headModel: IAnimatedModel;
+  headModelNode: IAnimatedNode;
 
   /** @deprecated Weight ramp replaces transtime dual-clip path. */
   transElapsed: number = 0;
@@ -84,29 +76,26 @@ export class OdysseyModelAnimationManager {
   /** Contiguous per-animLoop playback states (index == animLoops index). */
   animLoopStates: OdysseyModelAnimationManagerState[] = [];
 
-  _vec3: THREE.Vector3 = new THREE.Vector3();
-  _quat: THREE.Quaternion = new THREE.Quaternion();
-  _animPosition: THREE.Vector3 = new THREE.Vector3();
-  _animQuaternion: THREE.Quaternion = new THREE.Quaternion();
-  _animPosition2: THREE.Vector3 = new THREE.Vector3();
-  _animQuaternion2: THREE.Quaternion = new THREE.Quaternion();
-  _prevPosition: THREE.Vector3 = new THREE.Vector3();
-  _prevQuaternion: THREE.Quaternion = new THREE.Quaternion();
-  _prevScale: THREE.Vector3 = new THREE.Vector3();
+  _vec3: Vector3 = new Vector3();
+  _quat: Quaternion = new Quaternion();
+  _animPosition: Vector3 = new Vector3();
+  _animQuaternion: Quaternion = new Quaternion();
+  _animPosition2: Vector3 = new Vector3();
+  _animQuaternion2: Quaternion = new Quaternion();
+  _prevPosition: Vector3 = new Vector3();
+  _prevQuaternion: Quaternion = new Quaternion();
+  _prevScale: Vector3 = new Vector3();
 
   private _emptyState: OdysseyModelAnimationManagerState;
   private _matrixBatchDepth = 0;
   /** When true, controller markNodeTransformDirty is a no-op (manager compares). */
   private _deferControllerDirty = false;
-  private _touchedTransformNodes: OdysseyObject3D[] = [];
-  private _touchedTransformNodeSet = new Set<OdysseyObject3D>();
-  private _affectedSkeletons: THREE.Skeleton[] = [];
+  private _touchedTransformNodes: IAnimatedNode[] = [];
+  private _touchedTransformNodeSet = new Set<IAnimatedNode>();
   /** Model-local bound animation cache (targets are instance-specific). */
   private _boundAnimations = new WeakMap<OdysseyModelAnimation, BoundAnimation>();
-  private _transformBinding: AnimationTransformBinding | undefined;
-  private _transformBindingBuilt = false;
 
-  constructor(model: OdysseyModel3D){
+  constructor(model: IAnimatedModel){
     this.model = model;
     this._emptyState = this.createAnimationState();
     this.lastAnimation = undefined;
@@ -119,7 +108,7 @@ export class OdysseyModelAnimationManager {
    * Notify that a node's local TRS changed. Safe for animation controllers and
    * external writers (lip sync, head look, VFX, Forge).
    */
-  markNodeTransformDirty(node: OdysseyObject3D = this.modelNode): void {
+  markNodeTransformDirty(node: IAnimatedNode = this.modelNode): void {
     if(!node) return;
     if(this._deferControllerDirty){
       return;
@@ -127,9 +116,9 @@ export class OdysseyModelAnimationManager {
     if(this._matrixBatchDepth === 0){
       node.updateMatrix();
       node.matrixWorldNeedsUpdate = true;
-      this.invalidateSkeletonsForNodes([node]);
       if(this.model){
-        (this.model as OdysseyModel3D & { posedThisFrame?: boolean }).posedThisFrame = true;
+        this.model.onNodesPosed?.([node]);
+        this.model.posedThisFrame = true;
       }
       return;
     }
@@ -150,54 +139,6 @@ export class OdysseyModelAnimationManager {
     }
   }
 
-  private ensureTransformBinding(): AnimationTransformBinding | undefined {
-    if(!this._transformBindingBuilt){
-      this._transformBindingBuilt = true;
-      this._transformBinding = buildAnimationTransformBinding(this.model);
-    }
-    return this._transformBinding;
-  }
-
-  /** Rebuild node→skeleton map after skins/head merge change. */
-  invalidateTransformBinding(): void {
-    this._transformBindingBuilt = false;
-    this._transformBinding = undefined;
-  }
-
-  private invalidateSkeletonsForNodes(nodes: Array<OdysseyObject3D | THREE.Object3D>): void {
-    const binding = this.ensureTransformBinding();
-    if(!binding || !nodes.length){
-      markOdysseySkeletonsDirtyUnder(this.model);
-      if(RenderPerfStats.enabled){
-        RenderPerfStats.animSkeletonInvalidations++;
-      }
-      return;
-    }
-    let missing = false;
-    for(let i = 0; i < nodes.length; i++){
-      const node = nodes[i];
-      if(node && !binding.nodeSkeletons.has(node.uuid)){
-        missing = true;
-        break;
-      }
-    }
-    const n = collectAffectedSkeletons(binding, nodes, this._affectedSkeletons);
-    if(!missing && n > 0){
-      for(let i = 0; i < n; i++){
-        markOdysseySkeletonDirty(this._affectedSkeletons[i]);
-      }
-      if(RenderPerfStats.enabled){
-        RenderPerfStats.animSkeletonInvalidations += n;
-      }
-      return;
-    }
-    // Unknown dependency — fall back to whole-model dirty.
-    markOdysseySkeletonsDirtyUnder(this.model);
-    if(RenderPerfStats.enabled){
-      RenderPerfStats.animSkeletonInvalidations++;
-    }
-  }
-
   private flushTouchedNodeMatrices(): void {
     const perf = RenderPerfStats.enabled;
     const t0 = perf && typeof performance !== "undefined" ? performance.now() : 0;
@@ -211,11 +152,9 @@ export class OdysseyModelAnimationManager {
       RenderPerfStats.animDirtyNodes += len;
       RenderPerfStats.animLocalMatrixUpdates += len;
     }
-    if(len > 0){
-      this.invalidateSkeletonsForNodes(this._touchedTransformNodes);
-      if(this.model){
-        (this.model as OdysseyModel3D & { posedThisFrame?: boolean }).posedThisFrame = true;
-      }
+    if(len > 0 && this.model){
+      this.model.onNodesPosed?.(this._touchedTransformNodes);
+      this.model.posedThisFrame = true;
     }
     this._touchedTransformNodes.length = 0;
     this._touchedTransformNodeSet.clear();
@@ -621,25 +560,39 @@ export class OdysseyModelAnimationManager {
       }
     }
 
+    if(this.model.bonesInitialized && this.model.animateFrame) this.pose(delta);
+
+    this.syncLegacyLastAnimation();
+    if(perf){
+      RenderPerfStats.animCpuMs += performance.now() - t0;
+    }
+  }
+
+  /**
+   * Pose the stack at its current time (blended oldest to newest), then
+   * sample the world loops and step them by `loopDelta`. update() calls it
+   * while animateFrame is set; a model posing once per drawn frame calls it
+   * then, with the time its loops are owed.
+   */
+  pose(loopDelta = 0){
+    if(!this.model?.bonesInitialized) return;
+    const perf = RenderPerfStats.enabled;
     this.beginMatrixBatch();
     try{
       // Pose: oldest -> newest, blend by weight (skip queued / zero contribution)
       // Paused (speed 0) still contributes frozen pose via run.weight.
-      if(this.model.bonesInitialized && this.model.animateFrame){
-        let activeRuns = 0;
-        for(let i = 0; i < this.runs.length; i++){
-          const run = this.runs[i];
-          if(!run.animation || isQueuedRun(run)) continue;
-          if(run.weight <= 1e-4) continue;
-          activeRuns++;
-          this.applyRunPose(run, run.weight);
-        }
-        if(perf) RenderPerfStats.animActiveRuns += activeRuns;
+      let activeRuns = 0;
+      for(let i = 0; i < this.runs.length; i++){
+        const run = this.runs[i];
+        if(!run.animation || isQueuedRun(run)) continue;
+        if(run.weight <= 1e-4) continue;
+        activeRuns++;
+        this.applyRunPose(run, run.weight);
       }
+      if(perf) RenderPerfStats.animActiveRuns += activeRuns;
 
       // World Model Animation Loops — BoundAnimation + typed cursors.
-      // Same animateFrame gate as applyRunPose — off-screen rooms/creatures skip.
-      if(this.model.bonesInitialized && this.model.animateFrame && this.model.animLoops.length){
+      if(this.model.animLoops.length){
         for(let i = 0, len = this.model.animLoops.length; i < len; i++){
           if(!this.animLoopStates[i]){
             this.animLoopStates[i] = {
@@ -654,16 +607,11 @@ export class OdysseyModelAnimationManager {
               frameCursors: new Map(),
             };
           }
-          this.updateAnimation(this.model.animLoops[i], this.animLoopStates[i], delta);
+          this.updateAnimation(this.model.animLoops[i], this.animLoopStates[i], loopDelta);
         }
       }
     }finally{
       this.endMatrixBatch();
-    }
-
-    this.syncLegacyLastAnimation();
-    if(perf){
-      RenderPerfStats.animCpuMs += performance.now() - t0;
     }
   }
 
@@ -774,6 +722,11 @@ export class OdysseyModelAnimationManager {
         run.weight = 1;
       }
     }
+  }
+
+  /** Rebind clips against the model's node tables (after a head or attachment changes them). */
+  invalidateBoundAnimations(): void {
+    this._boundAnimations = new WeakMap();
   }
 
   private getBoundAnimation(anim: OdysseyModelAnimation): BoundAnimation {
@@ -1151,14 +1104,14 @@ export class OdysseyModelAnimationManager {
   }
 
   /** Exact equality with q/-q equivalence. */
-  private quaternionsEqual(a: THREE.Quaternion, b: THREE.Quaternion): boolean {
+  private quaternionsEqual(a: QuaternionLike, b: QuaternionLike): boolean {
     return (
       (a.x === b.x && a.y === b.y && a.z === b.z && a.w === b.w) ||
       (a.x === -b.x && a.y === -b.y && a.z === -b.z && a.w === -b.w)
     );
   }
 
-  private isPlayOutOfPlaceRootNode(node: OdysseyObject3D | undefined): boolean {
+  private isPlayOutOfPlaceRootNode(node: IAnimatedNode | undefined): boolean {
     if(!node || !this.model) return false;
     return node === this.model || node === this.model.rootdummy;
   }
@@ -1283,7 +1236,8 @@ export class OdysseyModelAnimationManager {
         controller.animate(this, anim, useLast, useNext, fl);
       }
       this._animPosition2.copy(this.modelNode.position);
-      this.modelNode.position.copy(this._animPosition).lerp(this._animPosition2, w);
+      this.modelNode.position.copy(this._animPosition);
+      this.modelNode.position.lerp(this._animPosition2, w);
       return true;
     }
 
@@ -1302,7 +1256,8 @@ export class OdysseyModelAnimationManager {
           this._animQuaternion.copy(this.modelNode.quaternion);
           controller.animate(this, anim, useLast, useNext, fl);
           this._animQuaternion2.copy(this.modelNode.quaternion);
-          this.modelNode.quaternion.copy(this._animQuaternion).slerp(this._animQuaternion2, w);
+          this.modelNode.quaternion.copy(this._animQuaternion);
+          this.modelNode.quaternion.slerp(this._animQuaternion2, w);
           return true;
         }
         this.modelNode.quaternion.slerp(this._animQuaternion2, w);
@@ -1315,7 +1270,8 @@ export class OdysseyModelAnimationManager {
         controller.animate(this, anim, useLast, useNext, fl);
       }
       this._animQuaternion2.copy(this.modelNode.quaternion);
-      this.modelNode.quaternion.copy(this._animQuaternion).slerp(this._animQuaternion2, w);
+      this.modelNode.quaternion.copy(this._animQuaternion);
+      this.modelNode.quaternion.slerp(this._animQuaternion2, w);
       return true;
     }
 

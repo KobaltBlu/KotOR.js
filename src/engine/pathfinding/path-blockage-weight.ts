@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import { GameState } from "@engine/runtime/GameState";
 import { isLineOfSightBlockingFace } from "@engine/pathfinding/walk-check-material-mask";
@@ -38,11 +38,11 @@ export const OBSTRUCTION_CALL_BUDGET_MS = 100;
 
 export type AudioObstructionHitKind = "wall" | "door" | "placeable";
 
-const _from = new THREE.Vector3();
-const _to = new THREE.Vector3();
-const _dir = new THREE.Vector3();
-const _hit = new THREE.Vector3();
-const _cursor = new THREE.Vector3();
+const _from = new Vector3();
+const _to = new Vector3();
+const _dir = new Vector3();
+const _hit = new Vector3();
+const _cursor = new Vector3();
 
 function obstructionForObjectId(objectId: number | undefined): number {
   if(objectId == null || objectId === 0x7f000000){
@@ -67,10 +67,10 @@ function obstructionForObjectId(objectId: number | undefined): number {
  */
 function probeObstructionHit(
   area: Area,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   ignoreObjectIds: number[] | undefined,
-  hitPoint: THREE.Vector3
+  hitPoint: Vector3
 ): { blocked: boolean; objectId?: number } {
   const dist = from.distanceTo(to);
   if(dist < 0.05){

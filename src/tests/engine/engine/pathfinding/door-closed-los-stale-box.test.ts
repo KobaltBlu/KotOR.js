@@ -6,11 +6,11 @@
  * stale model box, or attacks pass through closed doors.
  */
 import { describe, expect, it } from "@jest/globals";
-import * as THREE from "three";
+import { Box3, Euler, Matrix4, Raycaster, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    raycaster: new THREE.Raycaster(),
+    raycaster: new Raycaster(),
     GameObjectManager: { GetObjectById: () => undefined },
     module: undefined,
   },
@@ -23,7 +23,7 @@ import { hasVisualLos } from "@engine/pathfinding/visual-los";
 import type { Area } from "@engine/module/Area";
 import type { Door } from "@engine/module/Door";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 
 /**
  * Closed leaf with a wall the corridor pierces in 2D (local X=0 plane).
@@ -32,13 +32,13 @@ import type { OdysseyFace3 } from "@engine/render/three/odyssey";
  */
 function makeClosedPiercingWok(): OdysseyWalkMesh {
   const vertices = [
-    new THREE.Vector3(0, -0.5, 0),
-    new THREE.Vector3(0, 0.5, 0),
-    new THREE.Vector3(0, -0.5, 3.13),
-    new THREE.Vector3(0, 0.5, 3.13),
+    new Vector3(0, -0.5, 0),
+    new Vector3(0, 0.5, 0),
+    new Vector3(0, -0.5, 3.13),
+    new Vector3(0, 0.5, 3.13),
     // Extra verts so world AABB still spans the doorway width
-    new THREE.Vector3(-2.785, -0.37, 0),
-    new THREE.Vector3(2.778, 0.48, 0),
+    new Vector3(-2.785, -0.37, 0),
+    new Vector3(2.778, 0.48, 0),
   ];
   const surfacemat = { walk: false, walkCheck: true, label: "Nonwalk" };
   const face = {
@@ -48,31 +48,31 @@ function makeClosedPiercingWok(): OdysseyWalkMesh {
     walkCheck: true,
     materialIndex: 7,
     walkIndex: 7,
-    normal: new THREE.Vector3(-1, 0, 0),
+    normal: new Vector3(-1, 0, 0),
   } as unknown as OdysseyFace3;
   const wok = {
-    header: { position: new THREE.Vector3(0, 0, 0) },
+    header: { position: new Vector3(0, 0, 0) },
     vertices,
     faces: [face],
     walkableFaces: [],
-    matrixWorld: new THREE.Matrix4(),
-    mat4: new THREE.Matrix4(),
+    matrixWorld: new Matrix4(),
+    mat4: new Matrix4(),
   } as unknown as OdysseyWalkMesh;
   face.walkmesh = wok;
   return wok;
 }
 
 /** Open jamb leaf AABB — does not cover the closed doorway corridor. */
-function makeStaleOpenPoseBox(doorPos: THREE.Vector3): THREE.Box3 {
-  return new THREE.Box3(
-    new THREE.Vector3(doorPos.x + 1.5, doorPos.y - 0.3, doorPos.z - 0.5),
-    new THREE.Vector3(doorPos.x + 3.0, doorPos.y + 0.3, doorPos.z + 3.0),
+function makeStaleOpenPoseBox(doorPos: Vector3): Box3 {
+  return new Box3(
+    new Vector3(doorPos.x + 1.5, doorPos.y - 0.3, doorPos.z - 0.5),
+    new Vector3(doorPos.x + 3.0, doorPos.y + 0.3, doorPos.z + 3.0),
   );
 }
 
 describe("closed door LOS with stale open-pose model box", () => {
-  const doorPos = new THREE.Vector3(21.12, 20.713, -1.32);
-  const doorRot = new THREE.Euler(0, 0, Math.PI / 2);
+  const doorPos = new Vector3(21.12, 20.713, -1.32);
+  const doorRot = new Euler(0, 0, Math.PI / 2);
 
   function makeClosedDoor(): Door {
     const wok = makeClosedPiercingWok();
@@ -103,8 +103,8 @@ describe("closed door LOS with stale open-pose model box", () => {
       staticBlockerGridDirty: true,
     } as unknown as Area;
     // World Y crossing → local X crossing through wall at local x=0 (R_z π/2)
-    const from = new THREE.Vector3(doorPos.x, doorPos.y + 1.0, doorPos.z);
-    const to = new THREE.Vector3(doorPos.x, doorPos.y - 1.0, doorPos.z);
+    const from = new Vector3(doorPos.x, doorPos.y + 1.0, doorPos.z);
+    const to = new Vector3(doorPos.x, doorPos.y - 1.0, doorPos.z);
 
     const wok = door.getWalkmeshForOpenState!();
     expect(
@@ -130,21 +130,21 @@ describe("closed door LOS with stale open-pose model box", () => {
       rooms: [],
       staticBlockerGridDirty: true,
     } as unknown as Area;
-    const from = new THREE.Vector3(doorPos.x, doorPos.y + 1.0, doorPos.z);
-    const to = new THREE.Vector3(doorPos.x, doorPos.y - 1.0, doorPos.z);
+    const from = new Vector3(doorPos.x, doorPos.y + 1.0, doorPos.z);
+    const to = new Vector3(doorPos.x, doorPos.y - 1.0, doorPos.z);
     expect(hasVisualLos(area, from, to, { eyeHeight: 1.5 })).toBe(false);
   });
 });
 
 describe("open door jamb still clears doorway", () => {
   it("OPEN2 with header.position does not block doorway corridor", () => {
-    const doorPos = new THREE.Vector3(21.12, 20.713, -1.32);
-    const headerPos = new THREE.Vector3(-2.78502, 0.0522412, 0);
+    const doorPos = new Vector3(21.12, 20.713, -1.32);
+    const headerPos = new Vector3(-2.78502, 0.0522412, 0);
     const vertices = [
-      new THREE.Vector3(0, -0.42373, 0),
-      new THREE.Vector3(0, 0.42373, 0),
-      new THREE.Vector3(0, -0.42373, 3.1269),
-      new THREE.Vector3(0, 0.42373, 3.1269),
+      new Vector3(0, -0.42373, 0),
+      new Vector3(0, 0.42373, 0),
+      new Vector3(0, -0.42373, 3.1269),
+      new Vector3(0, 0.42373, 3.1269),
     ];
     const surfacemat = { walk: false, walkCheck: true, label: "Nonwalk" };
     const face0 = {
@@ -154,7 +154,7 @@ describe("open door jamb still clears doorway", () => {
       walkCheck: true,
       materialIndex: 7,
       walkIndex: 7,
-      normal: new THREE.Vector3(-1, 0, 0),
+      normal: new Vector3(-1, 0, 0),
     } as unknown as OdysseyFace3;
     const face1 = {
       a: 2, b: 3, c: 1,
@@ -163,15 +163,15 @@ describe("open door jamb still clears doorway", () => {
       walkCheck: true,
       materialIndex: 7,
       walkIndex: 7,
-      normal: new THREE.Vector3(-1, 0, 0),
+      normal: new Vector3(-1, 0, 0),
     } as unknown as OdysseyFace3;
     const wok = {
       header: { position: headerPos.clone() },
       vertices,
       faces: [face0, face1],
       walkableFaces: [],
-      matrixWorld: new THREE.Matrix4(),
-      mat4: new THREE.Matrix4(),
+      matrixWorld: new Matrix4(),
+      mat4: new Matrix4(),
     } as unknown as OdysseyWalkMesh;
     face0.walkmesh = wok;
     face1.walkmesh = wok;
@@ -179,11 +179,11 @@ describe("open door jamb still clears doorway", () => {
     const door = {
       id: 71,
       position: doorPos,
-      rotation: new THREE.Euler(0, 0, Math.PI / 2),
+      rotation: new Euler(0, 0, Math.PI / 2),
       facing: Math.PI / 2,
-      box: new THREE.Box3(
-        new THREE.Vector3(20.99, 17.64, -1.4),
-        new THREE.Vector3(21.25, 23.8, 1.7),
+      box: new Box3(
+        new Vector3(20.99, 17.64, -1.4),
+        new Vector3(21.25, 23.8, 1.7),
       ),
       isOpen: () => true,
       getWalkmeshForOpenState: () => wok,
@@ -195,8 +195,8 @@ describe("open door jamb still clears doorway", () => {
       placeables: [],
       staticBlockerGridDirty: true,
     } as unknown as Area;
-    const from = new THREE.Vector3(doorPos.x - 0.25, doorPos.y + 0.4, doorPos.z);
-    const to = new THREE.Vector3(doorPos.x - 0.25, doorPos.y - 0.4, doorPos.z);
+    const from = new Vector3(doorPos.x - 0.25, doorPos.y + 0.4, doorPos.z);
+    const to = new Vector3(doorPos.x - 0.25, doorPos.y - 0.4, doorPos.z);
     const result = isStaticWalkClearDetailed(area, from, to, {
       personalSpace: 0.4,
       skipMesh: true,

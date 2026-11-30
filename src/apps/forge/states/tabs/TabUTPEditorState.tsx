@@ -4,7 +4,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import * as KotOR from "@apps/forge/KotOR";
 import { snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
 import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/UTxEditorHelpers";
-import * as THREE from 'three';
+import { Box3, Vector3 } from "@math";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabUTPEditor } from "@apps/forge/components/tabs/tab-utp-editor/TabUTPEditor";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
@@ -73,10 +73,10 @@ export class TabUTPEditorState extends TabState {
     await attachUtxModelPreview(this.ui3DRenderer, this.placeable);
   }
 
-  box: THREE.Box3 = new THREE.Box3();
-  center: THREE.Vector3 = new THREE.Vector3();
-  size: THREE.Vector3 = new THREE.Vector3();
-  origin: THREE.Vector3 = new THREE.Vector3();
+  box: Box3 = new Box3();
+  center: Vector3 = new Vector3();
+  size: Vector3 = new Vector3();
+  origin: Vector3 = new Vector3();
   
   updateCameraFocus(){
     const model = this.placeable.model;
@@ -116,8 +116,7 @@ export class TabUTPEditorState extends TabState {
     if(!this.placeable) return;
     const model = this.placeable.model;
     if(model){
-      model.update(delta);
-      //rotate the object in the viewport
+      // The viewport animates the model; turn it on the spot.
       model.rotation.z += delta;
       this.updateCameraFocus();
     }

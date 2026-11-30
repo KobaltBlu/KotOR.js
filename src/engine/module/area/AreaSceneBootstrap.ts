@@ -1,6 +1,5 @@
 import { AILevel } from "@core/enums/module/AILevel";
 import { Utility } from "@core/utility/Utility";
-import { DirtyTextureManager } from "@engine/managers/DirtyTextureManager";
 import type { Area } from "@engine/module/Area";
 import { AreaObjectSceneLoader } from "@engine/module/area/AreaObjectSceneLoader";
 import { AreaPartyBootstrap } from "@engine/module/area/AreaPartyBootstrap";
@@ -24,9 +23,6 @@ export class AreaSceneBootstrap {
       }catch(e){
         console.error(e);
       }
-
-      // Scene ctor loads dirtytex* before room models bind dirt overlays.
-      try { await DirtyTextureManager.loadForArea(area); } catch(e){ console.error(e); }
 
       // LoadArea: rooms → GIT load objects → LoadPathPoints
       try { await AreaObjectSceneLoader.loadRooms(area, context); } catch(e){ console.error(e); }

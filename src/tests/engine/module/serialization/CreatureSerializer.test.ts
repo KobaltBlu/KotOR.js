@@ -8,7 +8,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: { PartyManager: { ControlledNPC: -1 } },
 }));
 
-import * as THREE from 'three';
+import { Euler, Vector3 } from "@math";
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
@@ -25,8 +25,8 @@ function makeTarget(): any {
   return {
     initialized: false,
     scriptResRefs: {},
-    position: new THREE.Vector3(),
-    rotation: new THREE.Euler(),
+    position: new Vector3(),
+    rotation: new Euler(),
     listeningPatterns: [],
     levelStats: [],
     skills: [],
@@ -108,8 +108,8 @@ describe('CreatureSerializer', () => {
     }));
     const values: Record<string, any> = {
       id: 1,
-      position: new THREE.Vector3(),
-      rotation: new THREE.Euler(),
+      position: new Vector3(),
+      rotation: new Euler(),
       animationState: { index: 10000 },
       classes: [],
       feats: [],

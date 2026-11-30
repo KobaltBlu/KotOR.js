@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attack-range";
 import { getNearestActionPoint } from "@engine/combat/nearest-action-point";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -24,7 +24,7 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
 
 export type UseRangeResult = {
   ok: boolean;
-  point: THREE.Vector3;
+  point: Vector3;
   range: number;
 };
 
@@ -39,7 +39,7 @@ export function getUseRange(
     range = getCreaturePersonalSpace(owner) + getCreaturePersonalSpace(target) + 0.3;
     return {
       ok: true,
-      point: new THREE.Vector3(target.position.x, target.position.y, target.position.z),
+      point: new Vector3(target.position.x, target.position.y, target.position.z),
       range,
     };
   }
@@ -48,7 +48,7 @@ export function getUseRange(
     range = range + 0.5;
     return {
       ok: true,
-      point: new THREE.Vector3(target.position.x, target.position.y, target.position.z),
+      point: new Vector3(target.position.x, target.position.y, target.position.z),
       range,
     };
   }
@@ -77,7 +77,7 @@ export function getUseRange(
   // Item / default: personal space only at object position
   return {
     ok: true,
-    point: new THREE.Vector3(target.position.x, target.position.y, target.position.z),
+    point: new Vector3(target.position.x, target.position.y, target.position.z),
     range,
   };
 }
@@ -111,7 +111,7 @@ export function isInUseRange(
   }
 
   // Already on / at the use point — no meaningful LOS segment (still calls
-  // visual LOS / hasVisualLos, but a zero-length ray is undefined in three.js).
+  // visual LOS / hasVisualLos, but a zero-length ray has no direction).
   if(dist < 0.05){
     return true;
   }

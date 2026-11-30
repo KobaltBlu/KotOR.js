@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+import { MathUtils, Vector3 } from "@math";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { ActionType } from '@core/enums/actions/ActionType';
 import { AnimationPlaybackMode } from '@core/enums/animation/AnimationPlaybackMode';
 import { CombatMode } from '@core/enums/combat/CombatMode';
@@ -40,7 +41,6 @@ import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movement-rate';
 import { finishForcePushSequence, isForcePushRecovering } from '@engine/pathfinding/force-push-loco';
-import { OdysseyModel3D } from '@engine/render/three/odyssey';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameState } from '@engine/runtime/GameState';
@@ -69,7 +69,7 @@ export class CreatureAnimationService {
 
   updateAnimationState(){
 
-    if(!(this.host.model instanceof OdysseyModel3D))
+    if(!(this.host.model instanceof GpuOdysseyModel))
       return;
 
     let currentAnimation = this.host.model.getAnimationName();
@@ -240,7 +240,7 @@ export class CreatureAnimationService {
   }
 
   primeAnimationPose(){
-    if(!(this.host.model instanceof OdysseyModel3D)){
+    if(!(this.host.model instanceof GpuOdysseyModel)){
       return;
     }
     if(!this.host.animationState.animation){
@@ -257,6 +257,7 @@ export class CreatureAnimationService {
     if(this.host.model.bonesInitialized){
       this.host.model.animateFrame = true;
       this.host.model.update(0.0000000000000000000001);
+      this.host.model.flushPose();
     }
   }
 
@@ -350,7 +351,7 @@ export class CreatureAnimationService {
    * Caller must only invoke when model bones are initialized.
    */
   updateModelPlayback(delta = 0){
-    if(!(this.host.model instanceof OdysseyModel3D) || !this.host.model.bonesInitialized){
+    if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.bonesInitialized){
       return;
     }
 
@@ -378,11 +379,12 @@ export class CreatureAnimationService {
 
     if(this.host.model.animateFrame){
       //If we can animate and there is fog, make sure the distance isn't greater than the far point of the fog effect
-      if(!inParty && this.host.context.scene.fog){
-        if(this.host.distanceToCamera >= this.host.context.scene.fog.far){
+      const fog = this.host.area?.renderSettings.fog;
+      if(!inParty && fog?.enabled){
+        if(this.host.distanceToCamera >= fog.far){
           this.host.model.animateFrame = false;
           //If the object is past the near point, and the near point is greater than zero, animate every other frame
-        }else if(this.host.context.scene.fog.near && this.host.distanceToCamera >= this.host.context.scene.fog.near){
+        }else if(fog.near && this.host.distanceToCamera >= fog.near){
           this.host.model.animateFrame = this.host.model.oddFrame;
         }
       }
@@ -399,7 +401,7 @@ export class CreatureAnimationService {
       this.host.distanceToCamera > CreatureAnimationService.skeletalEvalLodDistance
     ){
       const stride = Math.max(2, CreatureAnimationService.skeletalEvalLodStride | 0);
-      const modelAny = this.host.model as OdysseyModel3D & { _skeletalLodTick?: number };
+      const modelAny = this.host.model as GpuOdysseyModel & { _skeletalLodTick?: number };
       modelAny._skeletalLodTick = ((modelAny._skeletalLodTick | 0) + 1) % stride;
       if(modelAny._skeletalLodTick !== 0){
         this.host.model.animateFrame = false;
@@ -412,6 +414,11 @@ export class CreatureAnimationService {
       stripHeadTrackingFromHturn(this.host.model.hturn_g);
     }
 
+    // The model poses the talk shapes from its head's 'talk' clip after the
+    // body's clips; the creature owns the LIP clock.
+    const lip = this.host.lipObject instanceof LIPObject ? this.host.lipObject : null;
+    this.host.model.lip = lip;
+
     if(runtime.getMode() != EngineMode.DIALOG){
       const locomoting =
         this.host.animationState.index == ModuleCreatureAnimState.RUNNING ||
@@ -422,19 +429,11 @@ export class CreatureAnimationService {
         (locomoting ? this.host.animSpeed : this.host.movementSpeed) *
         (this.host.animationState.index == ModuleCreatureAnimState.WALKING_BACK ? -1 : 1);
       this.host.model.update(playback * delta);
-      if(this.host.lipObject instanceof LIPObject){
-        LipSyncPlayer.update(this.host.lipObject, delta, this.host.model);
-      }
     }else{
       this.host.model.update( delta );
-      if(this.host.lipObject instanceof LIPObject){
-        LipSyncPlayer.update(this.host.lipObject, delta, this.host.model);
-      }
-      if(this.host.cutsceneMode && this.host.model){
-        for(let i = 0, len = this.host.model.skins.length; i < len; i++){
-          this.host.model.skins[i].frustumCulled = false;
-        }
-      }
+    }
+    if(lip){
+      LipSyncPlayer.advance(lip, delta, this.host);
     }
 
     this.host.updateHeadTracking(delta);
@@ -586,20 +585,20 @@ export class CreatureAnimationService {
 
   applyOverlayToBodyAndHead(name: string, data: SWAnimation){
     const flags = resolveOverlayStartFlags(this.host.overlayAnimationState?.animationIndex || 0);
-    if(this.host.model instanceof OdysseyModel3D){
+    if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.playOverlayAnimation(name, data, flags);
     }
-    if(this.host.head instanceof OdysseyModel3D){
+    if(this.host.head instanceof GpuOdysseyModel){
       this.host.head.playOverlayAnimation(name, data, flags);
     }
   }
 
   stopOverlayAnimation(){
     const stopFlag = this.host.overlayAnimationState.stopFlag || 0x80;
-    if(this.host.model instanceof OdysseyModel3D){
+    if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.animationManager?.stopOverlayAnimation(stopFlag);
     }
-    if(this.host.head instanceof OdysseyModel3D){
+    if(this.host.head instanceof GpuOdysseyModel){
       this.host.head.animationManager?.stopOverlayAnimation(stopFlag);
     }
     this.host.resetOverlayAnimationState();
@@ -879,14 +878,23 @@ export class CreatureAnimationService {
   }
 
   private unwindHeadTrackingLook(){
-    if(!(this.host.model instanceof OdysseyModel3D) || !this.host.model.hturn_g) return;
+    if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.hturn_g) return;
     this.host.headTrackingAngle = 0;
     this.host.headTrackingPitch = 0;
-    applyHeadTrackingToHturn(this.host.model.hturn_g, 0, 0);
-    if(this.host.model.animationManager){
-      this.host.model.animationManager.markNodeTransformDirty(this.host.model.hturn_g as any);
-      this.host.model.posedThisFrame = true;
-    }
+    this.applyHeadLook();
+  }
+
+  /**
+   * The look composes onto hturn after each pose (the model owns that, since
+   * it may pose later, once per drawn frame); applied now as well so this
+   * tick's readers see it.
+   */
+  private applyHeadLook(){
+    const model = this.host.model as GpuOdysseyModel;
+    model.setHeadLook(this.host.headTrackingAngle, this.host.headTrackingPitch);
+    applyHeadTrackingToHturn(model.hturn_g, this.host.headTrackingAngle, this.host.headTrackingPitch);
+    model.onNodesPosed();
+    model.posedThisFrame = true;
   }
 
   updateHeadTracking(delta: number){
@@ -899,7 +907,7 @@ export class CreatureAnimationService {
       this.unwindHeadTrackingLook();
       return;
     }
-    if(!(this.host.model instanceof OdysseyModel3D) || !this.host.model.hturn_g){
+    if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.hturn_g){
       return;
     }
     if(!this.host.headTrackingEnabled){
@@ -932,7 +940,7 @@ export class CreatureAnimationService {
 
     if(Math.abs(relativeYaw) <= this.host.headMaxHorizontalAngle){
       targetYaw = relativeYaw;
-      targetPitch = THREE.MathUtils.clamp(relativePitch, -this.host.headMaxVerticalAngle, this.host.headMaxVerticalAngle);
+      targetPitch = MathUtils.clamp(relativePitch, -this.host.headMaxVerticalAngle, this.host.headMaxVerticalAngle);
     }
 
     const CreatureClass = this.host.constructor as any;
@@ -955,16 +963,7 @@ export class CreatureAnimationService {
 
     // Do not force idle axes to 0 - that wipes female neck/hturn bind cancel
     // (+/-0.1745) after anim and makes Model B heads look down (p_bastilah).
-    applyHeadTrackingToHturn(
-      this.host.model.hturn_g,
-      this.host.headTrackingAngle,
-      this.host.headTrackingPitch,
-    );
-    const hturn = this.host.model.hturn_g as { updateMatrix?: () => void } | undefined;
-    if(hturn && this.host.model.animationManager){
-      this.host.model.animationManager.markNodeTransformDirty(hturn as any);
-      this.host.model.posedThisFrame = true;
-    }
+    this.applyHeadLook();
   }
 
   clearLocomotionAnimation(){
@@ -1005,7 +1004,7 @@ export class CreatureAnimationService {
   }
 
   setPlayOutOfPlaceActive(active: boolean){
-    if(this.host.model instanceof OdysseyModel3D){
+    if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.playOutOfPlaceActive = !!active;
     }
   }
@@ -1014,7 +1013,7 @@ export class CreatureAnimationService {
     if(this.host.animationHideEquippedItemsActive) return;
     this.host.animationHideEquippedItemsActive = true;
     const hide = (item: Item | undefined) => {
-      if(item?.model instanceof OdysseyModel3D){
+      if(item?.model instanceof GpuOdysseyModel){
         item.model.visible = false;
       }
     };
@@ -1026,7 +1025,7 @@ export class CreatureAnimationService {
     if(!this.host.animationHideEquippedItemsActive) return;
     this.host.animationHideEquippedItemsActive = false;
     const show = (item: Item | undefined) => {
-      if(item?.model instanceof OdysseyModel3D){
+      if(item?.model instanceof GpuOdysseyModel){
         item.model.visible = true;
       }
     };
@@ -1047,11 +1046,8 @@ export class CreatureAnimationService {
   }
 
   showLightSaberContactVisual(): void {
-    const position = new THREE.Vector3();
-    const hook = this.host.model?.lightsaberhook;
-    if(hook){
-      hook.getWorldPosition(position);
-    }else{
+    const position = new Vector3();
+    if(!this.host.model?.getNodeWorldPosition('lightsaberhook', position)){
       position.copy(this.host.position);
     }
     spawnWorldImpactVfx(0xfab, position, this.host.context);

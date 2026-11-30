@@ -1,5 +1,4 @@
 import { GameState } from "@engine/runtime/GameState";
-import { OdysseyRenderPipeline } from "@engine/render/OdysseyRenderPipeline";
 import { asExtentInt, orthoFrustumInt } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 
@@ -12,8 +11,6 @@ export class ViewportController {
     GameState.ResolutionManager.recalculate();
     let width = asExtentInt(GameState.ResolutionManager.getViewportWidth());
     let height = asExtentInt(GameState.ResolutionManager.getViewportHeight());
-
-    OdysseyRenderPipeline.resizeComposerTargets(width, height);
 
     GameState.FadeOverlayManager.plane.scale.set(width, height, 1);
     commitGuiTransform(GameState.FadeOverlayManager.plane);
@@ -78,32 +75,10 @@ export class ViewportController {
     GameState.canvas.style.removeProperty('transform');
   }
 
-  /**
-   * Resize the WebGL drawing buffer. When rendering to an OffscreenCanvas,
-   * Three must not touch `.style` (Offscreen has none); CSS size stays on
-   * the HTML placeholder instead.
-   */
+  /** Size the play canvas; the WebGPU view lays itself over its box. */
   static setRendererSize(width: number, height: number): void {
-    const updateStyle = !GameState.offscreenCanvas;
-    GameState.renderer.setSize(width, height, updateStyle);
-    if(GameState.offscreenCanvas){
-      GameState.canvas.style.width = `${width}px`;
-      GameState.canvas.style.height = `${height}px`;
-    }
-  }
-
-  /** Keep DepthTexture.image size in sync after WebGLRenderTarget.setSize. */
-  static syncDepthTargetTextureSize(): void {
-    const rt = GameState.depthTarget;
-    const dt = rt?.depthTexture;
-    if(!rt || !dt) return;
-    if(!dt.image){
-      dt.image = { width: rt.width, height: rt.height } as any;
-    }else{
-      dt.image.width = rt.width;
-      dt.image.height = rt.height;
-    }
-    dt.needsUpdate = true;
+    GameState.canvas.style.width = `${width}px`;
+    GameState.canvas.style.height = `${height}px`;
   }
 
 }

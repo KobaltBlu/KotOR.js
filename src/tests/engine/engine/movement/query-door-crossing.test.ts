@@ -4,7 +4,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Box3, Line3, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -28,14 +28,14 @@ import type { Door } from "@engine/module/Door";
  * (plane normal E/W). Walking east crosses the doorway.
  */
 function makeDoorwayAxisDoor(): Door {
-  const position = new THREE.Vector3(47.417, 120.126, 0);
-  const transitionLine = new THREE.Line3(
-    new THREE.Vector3(47.417, 125.126, 0),
-    new THREE.Vector3(47.417, 115.126, 0)
+  const position = new Vector3(47.417, 120.126, 0);
+  const transitionLine = new Line3(
+    new Vector3(47.417, 125.126, 0),
+    new Vector3(47.417, 115.126, 0)
   );
-  const box = new THREE.Box3(
-    new THREE.Vector3(47.295, 117.039, -1),
-    new THREE.Vector3(47.54, 123.199, 2)
+  const box = new Box3(
+    new Vector3(47.295, 117.039, -1),
+    new Vector3(47.54, 123.199, 2)
   );
 
   const door = {
@@ -78,8 +78,8 @@ describe("queryDoorCrossing transition-line plane", () => {
   it("detects east walkthrough when facing is N/S (Endar Spire-style)", () => {
     const door = makeDoorwayAxisDoor();
     const area = { doors: [door] } as unknown as Area;
-    const from = new THREE.Vector3(46.92, 120.09, 0);
-    const to = new THREE.Vector3(47.92, 120.09, 0);
+    const from = new Vector3(46.92, 120.09, 0);
+    const to = new Vector3(47.92, 120.09, 0);
 
     // Facing-based check would NOT flip (both sides same Dot with (0,-1)).
     const fx = Math.cos(door.facing);
@@ -100,8 +100,8 @@ describe("queryDoorCrossing transition-line plane", () => {
     const door = makeDoorwayAxisDoor();
     const area = { doors: [door] } as unknown as Area;
     // Stay west of the plane; move north/south along the wall
-    const from = new THREE.Vector3(46.92, 120.09, 0);
-    const to = new THREE.Vector3(46.92, 121.09, 0);
+    const from = new Vector3(46.92, 120.09, 0);
+    const to = new Vector3(46.92, 121.09, 0);
 
     const hit = queryDoorCrossing(area, from, to);
     expect(hit).toBeUndefined();
@@ -111,8 +111,8 @@ describe("queryDoorCrossing transition-line plane", () => {
     const door = makeDoorwayAxisDoor();
     (door as { isOpen: () => boolean }).isOpen = () => false;
     const area = { doors: [door] } as unknown as Area;
-    const from = new THREE.Vector3(46.92, 120.09, 0);
-    const to = new THREE.Vector3(47.92, 120.09, 0);
+    const from = new Vector3(46.92, 120.09, 0);
+    const to = new Vector3(47.92, 120.09, 0);
 
     const hit = queryDoorCrossing(area, from, to);
     expect(hit).toBeDefined();

@@ -1,5 +1,6 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
+import { emptyForgeModel, loadForgeModel } from "@apps/forge/helpers/forgeModels";
 
 export class ForgeDoor extends ForgeGameObject {
   linkedTo: string = '';
@@ -22,7 +23,7 @@ export class ForgeDoor extends ForgeGameObject {
    */
   walkmeshOpen2: KotOR.OdysseyWalkMesh;
 
-  model: KotOR.OdysseyModel3D;
+  model: KotOR.GpuOdysseyModel;
   modelLoading: boolean = false;
 
   //GIT Instance Properties
@@ -290,7 +291,7 @@ export class ForgeDoor extends ForgeGameObject {
     this.blueprint.RootNode.type = -1;
     const root = this.blueprint.RootNode;
     if(!root) return this.blueprint;
-    
+
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'AnimationState', this.animationState || 0) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.DWORD, 'Appearance', this.appearance) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'AutoRemoveKey', this.autoRemoveKey ? 1 : 0) );
@@ -375,39 +376,18 @@ export class ForgeDoor extends ForgeGameObject {
       this.loadAppearance();
     }
 
-    if(!this.blueprint){
-      this.model = new KotOR.OdysseyModel3D();
-      this.modelLoading = false;
-      this.processEventListener('onModelChange', [this]);
-      this.container.add(this.model);
-      return this.model;
+    const modelName = this.blueprint ? this.stringCleaner(this.kDoorAppearance?.modelname) : '';
+    let model: KotOR.GpuOdysseyModel | null = null;
+    if(modelName){
+      try{
+        this.modelLoading = true;
+        this.processEventListener('onModelChange', [this]);
+        model = await loadForgeModel(this.context, modelName, { lighting: true, receiveShadow: true });
+      }catch(e){
+        console.error(e);
+      }
     }
-
-    const modelName = this.stringCleaner(this.kDoorAppearance?.modelname);
-
-    if(!modelName){
-      this.model = new KotOR.OdysseyModel3D();
-      this.modelLoading = false;
-      this.processEventListener('onModelChange', [this]);
-      this.container.add(this.model);
-      return this.model;
-    }
-
-    try{
-      this.modelLoading = true;
-      this.processEventListener('onModelChange', [this]);
-      const mdl = await KotOR.MDLLoader.loader.load(modelName);
-      const model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-        context: this.context,
-        lighting: true,
-        disableMatrixUpdate: false,
-        editorMode: true
-      });
-      this.model = model;
-    }catch(e){
-      console.error(e);
-      this.model = new KotOR.OdysseyModel3D();
-    }
+    this.model = model ?? emptyForgeModel();
     this.modelLoading = false;
     this.processEventListener('onModelChange', [this]);
     this.container.add(this.model);

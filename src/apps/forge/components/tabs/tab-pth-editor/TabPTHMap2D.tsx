@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { TabPTHEditorControlMode, TabPTHEditorState } from "@apps/forge/states/tabs/TabPTHEditorState";
 import {
   boundsFromPoints,
@@ -171,7 +171,7 @@ export function TabPTHMap2D(props: { tab: TabPTHEditorState }) {
     if (tab.controlMode === TabPTHEditorControlMode.ADD_POINT) {
       if (index < 0) {
         const world = worldAt(local.x, local.y);
-        tab.addPathPoint(new THREE.Vector3(world.x, world.y, 0));
+        tab.addPathPoint(new Vector3(world.x, world.y, 0));
       }
       return;
     }

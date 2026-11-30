@@ -1,7 +1,9 @@
+import { Matrix4, type Intersection, type Raycaster } from "@math";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { shouldBuildFromMdl } from "@apps/forge/helpers/keyModelLoad";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import * as KotOR from "@apps/forge/KotOR";
+import { createForgeModel } from "@apps/forge/helpers/forgeModels";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 
 export class ForgeRoom extends ForgeGameObject {
@@ -10,12 +12,19 @@ export class ForgeRoom extends ForgeGameObject {
   envAudio: number = 0;
   roomName: string;
 
-  model: KotOR.OdysseyModel3D | undefined;
+  model: KotOR.GpuOdysseyModel | undefined;
   walkmesh: KotOR.OdysseyWalkMesh | undefined;
 
   linkedRoomData: KotOR.IVISRoom[] = [];
   linkedRoomNames: string[] = [];
   linkedRooms: Map<string, ForgeRoom> = new Map<string, ForgeRoom>();
+
+  /** Whether the Layers → Walkmesh toggle wants this room's .wok drawn. */
+  private walkmeshShown = false;
+  private readonly walkmeshMatrix = new Matrix4();
+  private static readonly walkmeshLift = new Matrix4().makeTranslation(0, 0, 0.001);
+  private static nextWalkmeshKey = 0;
+  private readonly walkmeshKey = `room:${ForgeRoom.nextWalkmeshKey++}`;
 
   constructor(roomName: string){
     super();
@@ -83,9 +92,7 @@ export class ForgeRoom extends ForgeGameObject {
    * - MDL AABB / makmesh nodes inside the room model
    */
   applyEditorWalkmeshVisibility(visible = this.editorWalkmeshVisible()): void {
-    if (this.walkmesh?.material) {
-      this.walkmesh.material.visible = visible;
-    }
+    this.walkmeshShown = visible;
     if (!this.model) {
       return;
     }
@@ -102,13 +109,13 @@ export class ForgeRoom extends ForgeGameObject {
     });
   }
 
-  async loadModel(resRef = ''): Promise<KotOR.OdysseyModel3D | undefined> {
+  async loadModel(resRef = ''): Promise<KotOR.GpuOdysseyModel | undefined> {
     //Check if the room name is NULL
     if(KotOR.Utility.is2daNULL(this.roomName)){
       return this.model;
     }
 
-    if(this.model instanceof KotOR.OdysseyModel3D){
+    if(this.model){
       this.model.removeFromParent();
       try{ this.model.dispose(); }catch(e){}
       this.model = undefined;
@@ -123,30 +130,17 @@ export class ForgeRoom extends ForgeGameObject {
       if(!shouldBuildFromMdl(roomFile, ForgeState.hasGameData)){
         return undefined;
       }
-      const room: KotOR.OdysseyModel3D = await KotOR.OdysseyModel3D.FromMDL(roomFile, {
-        context: this.context,
-        castShadow: false,
+      const room = await createForgeModel(this.context, roomFile, {
+        static: true,
         receiveShadow: true,
-        mergeStatic: true,
-        disableMatrixUpdate: false,
-        editorMode: true,
-        attachMdlAabbMesh: true,
+        aabbMeshes: true,
       });
 
       this.model = room;
       this.model.userData.gameObject = this;
       this.container.add(this.model);
       this.box.setFromObject(this.container);
-
-      if(this.model.odysseyAnimations.length){
-        for(let animI = 0; animI < this.model.odysseyAnimations.length; animI++){
-          if(this.model.odysseyAnimations[animI].name.indexOf('animloop') >= 0){
-            this.model.animLoops.push(
-              this.model.odysseyAnimations[animI]
-            );
-          }
-        }
-      }
+      this.model.animLoops = this.model.odysseyAnimations.filter((clip) => (clip.name ?? '').toLowerCase().includes('animloop'));
       // Hide MDL AABB/makmesh until the Layers → Walkmesh toggle enables them.
       this.applyEditorWalkmeshVisibility(false);
       return this.model;
@@ -167,23 +161,58 @@ export class ForgeRoom extends ForgeGameObject {
       if(this.model){
         this.model.wok = this.walkmesh;
       }
-      const mesh = this.walkmesh.mesh;
-      if(mesh){
-        mesh.position.z += 0.001;
-        // Prefer parenting under the room model so it follows room transforms.
-        if(this.model){
-          this.model.add(mesh);
-        }else{
-          this.container.add(mesh);
-        }
-        this.walkmesh.material.visible = this.editorWalkmeshVisible();
-        mesh.visible = true;
-      }
+      this.walkmeshShown = this.editorWalkmeshVisible();
+      this.registerWalkmeshView();
       return this.walkmesh;
     }catch(e){
       console.error(e);
     }
     return undefined;
+  }
+
+  /**
+   * Draw the .wok in the viewport while the walkmesh layer is on: in the room
+   * model's frame (the container's when there is no model), lifted a hair
+   * off the floor so it doesn't z-fight it.
+   */
+  private registerWalkmeshView(): void {
+    const room = this;
+    const views: Map<string, KotOR.WalkmeshView> | undefined = this.context?.gpuWalkmeshes;
+    if(!views) return;
+    views.set(this.walkmeshKey, {
+      get wok() { return room.walkmesh!; },
+      get matrix() { return room.walkmeshWorldMatrix(); },
+      opacity: 1,
+      get visible() { return !!room.walkmesh && room.walkmeshShown && room.inViewportScene(); },
+    });
+  }
+
+  /** Where the walkmesh sits in the world: the room model's frame, lifted off the floor. */
+  walkmeshWorldMatrix(): Matrix4 {
+    const frame = (this.model ?? this.container) as unknown as KotOR.Gpu.Node;
+    frame.updateWorldMatrix(true, false);
+    return this.walkmeshMatrix.multiplyMatrices(frame.matrixWorld, ForgeRoom.walkmeshLift);
+  }
+
+  /** The nearest walkmesh face `raycaster` hits, while the room is in the scene. */
+  raycastWalkmesh(raycaster: Raycaster): Intersection<KotOR.OdysseyWalkMesh> | null {
+    if(!this.walkmesh || !this.inViewportScene()) return null;
+    this.walkmesh.matrixWorld.copy(this.walkmeshWorldMatrix());
+    const hits = this.walkmesh.raycast(raycaster);
+    let nearest: Intersection<KotOR.OdysseyWalkMesh> | null = null;
+    for(const hit of hits){
+      if(!nearest || hit.distance < nearest.distance) nearest = hit;
+    }
+    return nearest;
+  }
+
+  /** Whether this room's container is still in the viewport's scene (not removed from the area). */
+  private inViewportScene(): boolean {
+    const scene = this.context?.scene;
+    for(let n: { parent?: unknown } | null = this.container as unknown as { parent?: unknown }; n; n = (n.parent as typeof n) ?? null){
+      if(n === scene) return true;
+    }
+    return false;
   }
 
 }

@@ -53,12 +53,6 @@ jest.mock('@engine/debug/GameDebuggerBridge', () => ({
   },
 }));
 
-jest.mock('@engine/render/OdysseyRenderPipeline', () => ({
-  OdysseyRenderPipeline: {
-    renderFrame: jest.fn(),
-  },
-}));
-
 
 
 jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: {} }));
@@ -84,9 +78,9 @@ jest.mock('@engine/managers/ResolutionManager', () => ({
 jest.mock('@engine/render/aurora-camera-orientation', () => ({
   auroraCameraLookOrientation: jest.fn(),
 }));
-jest.mock('@engine/render/three/odyssey/OdysseyModel3D', () => {
+jest.mock('@engine/render/gpu/GpuOdysseyModel', () => {
   return {
-    OdysseyModel3D: class OdysseyModel3D {
+    GpuOdysseyModel: class GpuOdysseyModel {
       odysseyAnimationMap = animMap;
       animationManager = { playAnimation };
     },
@@ -104,7 +98,7 @@ jest.mock('@engine/dialog/DLGNode', () => ({
 }));
 
 import { CutsceneManager } from '@engine/managers/CutsceneManager';
-import { OdysseyModel3D } from '@engine/render/three/odyssey/OdysseyModel3D';
+import { GpuOdysseyModel } from '@engine/render/gpu/GpuOdysseyModel';
 import { GameState } from '@engine/runtime/GameState';
 
 describe('CutsceneManager.trySetAnimatedCamera play flags', () => {
@@ -112,7 +106,7 @@ describe('CutsceneManager.trySetAnimatedCamera play flags', () => {
     playAnimation.mockClear();
     animMap.clear();
     CutsceneManager.dialog = {
-      animatedCamera: new OdysseyModel3D(),
+      animatedCamera: new (GpuOdysseyModel as unknown as new () => GpuOdysseyModel)(),
     } as any;
     CutsceneManager.currentEntry = {
       checkList: { cameraAnimationComplete: true },

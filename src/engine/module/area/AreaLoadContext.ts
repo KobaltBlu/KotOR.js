@@ -1,22 +1,23 @@
-import type * as THREE from "three";
+import { Camera } from "@gpu/scene/Camera";
+import { Group, Node, Scene } from "@gpu/scene/Node";
+import type { Area } from "@engine/module/Area";
 import { AudioEngine } from "@engine/audio";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { GameState } from "@engine/runtime/GameState";
-import { OdysseyMaterialBuilder } from "@engine/render/three/odyssey/OdysseyMaterialBuilder";
 
 /**
  * Scene graph groups used while realizing area room/object models.
  */
 export interface AreaSceneGroups {
-  rooms: THREE.Group;
-  room_walkmeshes: THREE.Group;
-  creatures: THREE.Group;
-  party: THREE.Group;
-  doors: THREE.Group;
-  placeables: THREE.Group;
-  waypoints: THREE.Group;
-  effects: THREE.Group;
-  grass?: THREE.Object3D;
+  rooms: Group;
+  room_walkmeshes: Group;
+  creatures: Group;
+  party: Group;
+  doors: Group;
+  placeables: Group;
+  waypoints: Group;
+  effects: Group;
+  grass?: Node;
 }
 
 /**
@@ -25,23 +26,22 @@ export interface AreaSceneGroups {
  */
 export interface AreaLoadContext {
   setAlphaTest(value: number): void;
-  setSceneFog(fog: THREE.Fog | undefined): void;
+  /** Push the area's fog / clear color to the renderer. */
+  applyAreaRenderSettings(area: Area): void;
   setDesiredEnvironment(environmentAudio: number): void;
   applyDesiredEnvironment(): void;
   setAreaAudioProperties(audio: any): void;
   setCameraStyle(style: any): void;
   setCameraFOV(fov: number): void;
   getDefaultCameraFOV(): number;
-  setDefaultEnvMap(resRef: string): void;
   getAudioEngine(): AudioEngine;
   loadNWScript(resRef: string): any | undefined;
 
   /** Load-screen progress while scene assets realize. */
   setLoadProgress(progress: number): void;
   getSceneGroups(): AreaSceneGroups;
-  getWalkmeshList(): THREE.Object3D[];
   getCollisionList(): any[];
-  getStaticCameras(): THREE.Camera[];
+  getStaticCameras(): Camera[];
 
   getPartyManager(): typeof GameState.PartyManager;
   isLoadingSave(): boolean;
@@ -61,7 +61,6 @@ export interface AreaLoadContext {
     setAILevel(object: any, level: any): void;
   };
   isGrassEnabled(): boolean;
-  getLightManager(): typeof GameState.lightManager;
   getObjectById(id: number): any;
 }
 
@@ -74,8 +73,8 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
     setAlphaTest(value: number): void {
       GameState.AlphaTest = value;
     },
-    setSceneFog(fog: THREE.Fog | undefined): void {
-      GameState.scene.fog = fog;
+    applyAreaRenderSettings(area: Area): void {
+      area.applyRenderSettings();
     },
     setDesiredEnvironment(environmentAudio: number): void {
       AudioEngine.GetAudioEngine().setDesiredEnvironment(environmentAudio);
@@ -95,9 +94,6 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
     getDefaultCameraFOV(): number {
       return FollowerCamera.DEFAULT_FOV;
     },
-    setDefaultEnvMap(resRef: string): void {
-      OdysseyMaterialBuilder.defaultEnvMap = resRef;
-    },
     getAudioEngine(): AudioEngine {
       return AudioEngine.GetAudioEngine();
     },
@@ -111,13 +107,10 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
     getSceneGroups(): AreaSceneGroups {
       return GameState.group as AreaSceneGroups;
     },
-    getWalkmeshList(): THREE.Object3D[] {
-      return GameState.walkmeshList;
-    },
     getCollisionList(): any[] {
       return GameState.collisionList;
     },
-    getStaticCameras(): THREE.Camera[] {
+    getStaticCameras(): Camera[] {
       return GameState.staticCameras;
     },
 
@@ -145,9 +138,6 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
     },
     isGrassEnabled(): boolean {
       return !!GameState.iniConfig.getProperty('Graphics Options.Grass');
-    },
-    getLightManager(): typeof GameState.lightManager {
-      return GameState.lightManager;
     },
     getObjectById(id: number): any {
       return GameState.GameObjectManager.GetObjectById(id);

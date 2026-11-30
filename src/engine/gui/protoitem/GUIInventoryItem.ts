@@ -6,13 +6,15 @@ import { GameEngineType } from "@core/enums/engine";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import {
   applyProtoItemHexMap,
   applyProtoSelectVisuals,
   enqueueProtoIconLoad,
 } from "@engine/gui/protoitem/protoItemHelpers";
+import { createGuiSpriteNode, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
+import { GuiGroup } from "@engine/gui/GuiNode";
+import { getItemRowChrome, getItemRowList, type ItemRowChrome } from "@engine/gui/protoitem/itemRowChrome";
 
 /**
  * GUIInventoryItem — shared K1/TSL inventory / equip / container list row.
@@ -26,13 +28,13 @@ export class GUIInventoryItem extends GUIProtoItem {
   buttonLabel: GUIButton;
   buttonIcon: GUIButton;
 
-  spriteGroup: THREE.Group;
-  hexMaterial: THREE.SpriteMaterial;
-  hexSprite: THREE.Sprite;
-  iconMaterial: THREE.SpriteMaterial;
-  iconSprite: THREE.Sprite;
+  spriteGroup: GuiGroup;
+  hexSprite: GuiSpriteNode;
+  iconSprite: GuiSpriteNode;
 
   private _iconLoadStarted = false;
+  /** Red (can't equip) / purple (new item) row colours; null keeps the defaults. */
+  rowChrome: ItemRowChrome | null = null;
 
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){
     super(menu, control, parent, scale);
@@ -85,6 +87,15 @@ export class GUIInventoryItem extends GUIProtoItem {
       this.children.push(this.buttonLabel);
 
       const _buttonWidget = this.buttonLabel.createControl();
+      // Entries that can't be used yet (workbench components, lab recipes) are listed greyed.
+      if(this.node?.__upgradeLocked || this.node?.__unusable){
+        // Hover and deselect put the row's default colour back, so grey that
+        // too; the selected colour stays the highlight.
+        this.defaultColor?.setRGB?.(0.5, 0.5, 0.5);
+        this.buttonLabel.defaultColor?.setRGB?.(0.5, 0.5, 0.5);
+        this.buttonLabel.setBorderColor?.(0.5, 0.5, 0.5);
+        this.buttonLabel.setTextColor(0.5, 0.5, 0.5);
+      }
       _buttonWidget.position.x = truncDiv(protoWidth - asExtentInt(this.buttonLabel.extent.width), 2);
       _buttonWidget.position.y = 0;
       _buttonWidget.position.z = this.zIndex + 1;
@@ -113,36 +124,36 @@ export class GUIInventoryItem extends GUIProtoItem {
       commitGuiTransform(_buttonIconWidget);
       this.widget.add(_buttonIconWidget);
 
-      this.iconMaterial = new THREE.SpriteMaterial({ map: null, color: 0xffffff });
-      this.iconMaterial.transparent = true;
-      this.iconMaterial.visible = false;
-      this.iconSprite = new THREE.Sprite(this.iconMaterial);
+      this.iconSprite = createGuiSpriteNode();
+      this.spriteGroup = new GuiGroup();
+      this.iconSprite.node.scale.x = asExtentInt(iconWidth * 0.9);
+      this.iconSprite.node.scale.y = asExtentInt(iconHeight * 0.9);
+      this.iconSprite.node.position.z = 2;
+      commitGuiTransform(this.iconSprite.node);
 
-      this.spriteGroup = new THREE.Group();
-      this.iconSprite.scale.x = asExtentInt(iconWidth * 0.9);
-      this.iconSprite.scale.y = asExtentInt(iconHeight * 0.9);
-      this.iconSprite.position.z = 2;
-      commitGuiTransform(this.iconSprite);
+      this.hexSprite = createGuiSpriteNode();
+      this.hexSprite.node.scale.x = iconWidth;
+      this.hexSprite.node.scale.y = iconWidth;
+      this.hexSprite.node.position.z = 1;
+      commitGuiTransform(this.hexSprite.node);
 
-      this.hexMaterial = new THREE.SpriteMaterial({ map: null, color: 0xffffff });
-      this.hexMaterial.transparent = true;
-      this.hexSprite = new THREE.Sprite(this.hexMaterial);
-      this.hexSprite.scale.x = iconWidth;
-      this.hexSprite.scale.y = iconWidth;
-      this.hexSprite.position.z = 1;
-      commitGuiTransform(this.hexSprite);
+      this.spriteGroup.add(this.hexSprite.node);
+      this.spriteGroup.add(this.iconSprite.node);
 
-      this.spriteGroup.add(this.hexSprite);
-      this.spriteGroup.add(this.iconSprite);
+      applyProtoItemHexMap(this.hexSprite, this.node?.getStackSize?.() ?? 1);
 
-      applyProtoItemHexMap(this.hexMaterial, this.node?.getStackSize?.() ?? 1);
-
+      this.rowChrome = getItemRowChrome(this.node, getItemRowList(this.menu.gui_resref));
       this.onSelect = () => {
         applyProtoSelectVisuals(this, !!this.selected, {
           buttonLabel: this.buttonLabel,
           buttonIcon: this.buttonIcon,
-          hexMaterial: this.hexMaterial,
+          hexSprite: this.hexSprite.sprite,
+          chrome: this.rowChrome,
         });
+        // A new item's border is half alpha; its highlight is not.
+        if(this.buttonLabel){
+          this.buttonLabel.borderAlpha = !this.selected && this.rowChrome ? this.rowChrome.borderAlpha : 1;
+        }
       };
       this.onSelect.call(this);
 
@@ -159,19 +170,20 @@ export class GUIInventoryItem extends GUIProtoItem {
   update(delta: number){
     const isDirty = this.needsUpdate;
     super.update(delta);
-    if(!this.hexMaterial){
+    if(!this.hexSprite){
       this.needsUpdate = false;
       return;
     }
-    const opacity = this.disableSelection ? 0.5 : 1;
-    this.hexMaterial.opacity = this.pulsing
+    const edgeAlpha = !this.selected && this.rowChrome ? this.rowChrome.borderAlpha : 1;
+    const opacity = (this.disableSelection ? 0.5 : 1) * edgeAlpha;
+    this.hexSprite.sprite.opacity = this.pulsing
       ? GameState.MenuManager.pulseOpacity * opacity
       : opacity;
 
     if(isDirty){
       const stackSize = this.node?.getStackSize?.() ?? 1;
       this.buttonIcon?.setText(stackSize > 1 ? stackSize.toString() : '');
-      applyProtoItemHexMap(this.hexMaterial, stackSize);
+      applyProtoItemHexMap(this.hexSprite, stackSize);
     }
     this.needsUpdate = false;
   }
@@ -181,14 +193,14 @@ export class GUIInventoryItem extends GUIProtoItem {
   }
 
   private _loadIcon(): void {
-    if(!this.node || !this.iconMaterial){
+    if(!this.node || !this.iconSprite){
       return;
     }
     const flag = { value: this._iconLoadStarted };
     enqueueProtoIconLoad(
       this as any,
       this.node.getIcon?.(),
-      this.iconMaterial,
+      this.iconSprite,
       flag,
     );
     this._iconLoadStarted = flag.value;

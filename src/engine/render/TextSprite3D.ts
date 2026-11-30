@@ -1,17 +1,20 @@
+import { Node } from "@gpu/scene/Node";
 import { commitWorldTransform } from "@engine/render/worldMatrix";
-import * as THREE from "three";
+import { Box3, Color, Sphere, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { IGUIControlText } from "@engine/interface/gui/IGUIControlText";
-import { ShaderManager } from "@engine/managers/ShaderManager";
+import { GuiMaterial } from "@engine/gui/GuiMaterial";
+import { createGuiMesh } from "@engine/gui/guiChrome";
 // import { createQuadElements as createIndicies } from "@engine/render/QuadIndices";
 import { TLKManager } from "@core/managers/TLKManager";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { TextSprite3DType } from "@engine/enums/engine/TextSprite3DType";
-import { GUIFont, computeBoundingBoxXY } from "@engine/gui/GUIFont";
+import { GUIFont } from "@engine/gui/GUIFont";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
+import { GuiMesh, GuiTextGeometry } from "@engine/gui/GuiNode";
 
 const itemSize = 2
 const box = { min: [0, 0], max: [0, 0] }
@@ -29,7 +32,29 @@ export class TextSprite3D {
 
   static HEIGHT: number = 0.1;
 
-  container: THREE.Object3D = new THREE.Object3D();
+  /** Text sprites not yet disposed (floating text and object labels), for the renderer. */
+  static readonly live = new Set<TextSprite3D>();
+
+  /**
+   * Text meshes of live sprites that are shown: in the `root` scene with
+   * every ancestor visible, built and not expired.
+   */
+  static visibleTextMeshes(root: Node | null | undefined, out: Node[] = []): Node[] {
+    if(!root) return out;
+    for(const sprite of TextSprite3D.live){
+      if(!sprite.ready || sprite.expired) continue;
+      let node: Node | null = sprite.text.mesh;
+      let shown = true;
+      while(node && node !== root){
+        if(!node.visible){ shown = false; break; }
+        node = node.parent;
+      }
+      if(shown && node === root) out.push(sprite.text.mesh);
+    }
+    return out;
+  }
+
+  container: Node = new Node();
   area: Area;
   owner: GameObject;
   target: GameObject;
@@ -37,9 +62,9 @@ export class TextSprite3D {
   guiFont: GUIFont;
 
   text: IGUIControlText;
-  color: THREE.Color = new THREE.Color(1, 1, 1);
+  color: Color = new Color(1, 1, 1);
 
-  force: THREE.Vector3 = new THREE.Vector3(0, 0, 1);
+  force: Vector3 = new Vector3(0, 0, 1);
   speed: number = 1;
   scale: number = 0.001;
   textScale: number = 1;
@@ -51,7 +76,7 @@ export class TextSprite3D {
   ready: boolean = false;
   expired: boolean = false;
   disposed: boolean = false;
-  position: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  position: Vector3 = new Vector3(0, 0, 0);
 
   constructor( text: string = '', type: TextSprite3DType = TextSprite3DType.NEUTRAL ){
 
@@ -77,45 +102,22 @@ export class TextSprite3D {
       text: text,
       alignment: GUIControlAlignment.HorizontalCenter | GUIControlAlignment.VerticalCenter, //9 //18 //17
       pulsing: 0,
-      geometry: {} as THREE.BufferGeometry,
-      mesh: {} as THREE.Mesh,
-      material: {} as THREE.ShaderMaterial,
+      geometry: new GuiTextGeometry(),
+      mesh: undefined as unknown as GuiMesh<GuiMaterial>,
+      material: undefined as unknown as GuiMaterial,
       texture: {} as OdysseyTexture,
     };
 
-    this.text.geometry = new THREE.BufferGeometry();
-    this.text.geometry.index = new THREE.BufferAttribute( new Uint16Array(), 1 ).setUsage( THREE.StaticDrawUsage );
-
-    let posAttribute = new THREE.BufferAttribute( new Float32Array(), 2 ).setUsage( THREE.StaticDrawUsage );
-    let uvAttribute = new THREE.BufferAttribute( new Float32Array(), 2 ).setUsage( THREE.StaticDrawUsage );
-    this.text.geometry.setAttribute( 'position', posAttribute );
-    this.text.geometry.setAttribute( 'uv', uvAttribute );
-
-    this.text.geometry.index.needsUpdate = true;
-    this.text.geometry.attributes.position.needsUpdate = true;
-    this.text.geometry.attributes.uv.needsUpdate = true;
-
-    this.text.material = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.merge([
-        ShaderManager.Shaders.get('odyssey-gui')?.getUniforms()
-      ]),
-      vertexShader: ShaderManager.Shaders.get('odyssey-gui')?.getVertex(),
-      fragmentShader: ShaderManager.Shaders.get('odyssey-gui')?.getFragment(),
-      side: THREE.DoubleSide,
-      transparent: true,
-      fog: false,
-      visible: true
-    });
-    
-    this.text.material.defines.BILLBOARD = '';
-    // this.text.material.defines.USE_SIZEATTENUATION = '';
+    this.text.material = new GuiMaterial();
+    this.text.material.name = 'TextSprite3D';
+    this.text.material.defines = { BILLBOARD: '' };
     this.text.material.uniforms.diffuse.value = this.text.color;
-    this.text.material.depthTest = false;
-    this.text.material.transparent = true;
-    this.text.mesh = new THREE.Mesh( this.text.geometry, this.text.material );
+    this.text.mesh = createGuiMesh( this.text.material );
     this.text.mesh.frustumCulled = false;
 
     this.text.mesh.scale.setScalar(this.scale);
+    this.text.mesh.userData.guiText = this.text;
+    TextSprite3D.live.add(this);
 
     TextureLoader.enQueue('fnt_console', this.text.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
       this.guiFont = new GUIFont(texture);
@@ -128,11 +130,11 @@ export class TextSprite3D {
       commitWorldTransform(this.container);
       this.ready = true;
     });
-    
+
     this.container.add(this.text.mesh);
   }
 
-  setColor(color: THREE.Color){
+  setColor(color: Color){
     this.color.copy(color);
   }
 
@@ -147,7 +149,7 @@ export class TextSprite3D {
     }
 
     if(!this.ready) return;
-    
+
     if(this.currentTimer <= 0){
       this.currentTimer = 0;
       this.expired = true;
@@ -176,57 +178,30 @@ export class TextSprite3D {
       this.text.mesh.parent.remove(this.text.mesh);
 
     this.container.add(this.text.mesh);
-    
+
     let texture = this.text.texture;
 
     texture.flipY = false;
-    texture.anisotropy = 1;
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
 
     if(this.text.text != '' || (this.text.strref != 0 && typeof TLKManager.TLKStrings[this.text.strref] != 'undefined'))
       this.updateTextGeometry(this.text.text != '' ? this.text.text : TLKManager.TLKStrings[this.text.strref].Value);
-    
-    this.text.geometry.computeBoundingSphere = function () {
-      if (this.boundingSphere === null) {
-        this.boundingSphere = new THREE.Sphere()
-      }
-    
-      let positions = this.attributes.position.array
-      let itemSize = this.attributes.position.itemSize
-      if (!positions || !itemSize || positions.length < 2) {
-        this.boundingSphere.radius = 0
-        this.boundingSphere.center.set(0, 0, 0)
-        return
-      }
-      // this.computeSphere(positions, this.boundingSphere)
-      if (isNaN(this.boundingSphere.radius)) {
-        console.error('THREE.BufferGeometry.computeBoundingSphere(): ' +
-          'Computed radius is NaN. The ' +
-          '"position" attribute is likely to have NaN values.')
-      }
-    }
-    
-    this.text.geometry.computeBoundingBox = function () {
-      computeBoundingBoxXY(this);
-    }
 
     // this.text.geometry.computeBoundingBox;
     // this.text.geometry.computeBoundingSphere;
-    // const tSize = new THREE.Vector3;
+    // const tSize = new Vector3;
     // this.text.geometry.boundingBox.getSize(tSize);
     // this.text.mesh.position.x = -tSize.x/2;
   }
 
   updateTextGeometry(text: string){
-    if(!(this.text.texture instanceof THREE.Texture))
+    if(!isOdysseyTexture(this.text.texture))
       return;
 
     if(!this.guiFont)
       return;
-    
-    this.guiFont.buildGeometry(this.text.geometry, text, this.text.alignment);
+
+    this.text.layout = this.guiFont.buildGeometry(this.text.geometry, text, this.text.alignment);
   }
 
   bounds(positions: number[] = []) {
@@ -246,19 +221,19 @@ export class TextSprite3D {
     }
   }
 
-  computeBox(positions: number[] = [], output: THREE.Box3) {
+  computeBox(positions: number[] = [], output: Box3) {
     this.bounds(positions)
     output.min.set(box.min[0], box.min[1], 0)
     output.max.set(box.max[0], box.max[1], 0)
   }
-  
+
 
   dispose(){
     if(this.disposed) return;
     this.disposed = true;
+    TextSprite3D.live.delete(this);
 
     this.text.geometry.dispose();
-    this.text.material.dispose();
     if(this.text.mesh) this.text.mesh.removeFromParent();
     this.container.removeFromParent();
   }
@@ -282,7 +257,7 @@ export class TextSprite3D {
 
   }
 
-  setInitialPosition(position: THREE.Vector3) {
+  setInitialPosition(position: Vector3) {
     this.position.copy(position);
   }
 

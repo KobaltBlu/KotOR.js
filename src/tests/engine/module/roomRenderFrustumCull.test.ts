@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
-import * as THREE from 'three';
+import { Node, PerspectiveCamera, type Camera } from '@gpu';
+import { Box3, Frustum, Matrix4, Vector3 } from "@math";
 
 /**
  * Minimal stand-in for Area.applyRoomRenderFrustumCull:
@@ -9,25 +10,25 @@ import * as THREE from 'three';
  */
 function applyRoomRenderFrustumCull(opts: {
   rooms: Array<{
-    model: THREE.Object3D & { userData: { visActive?: boolean } };
+    model: Node & { userData: { visActive?: boolean } };
     grass?: { visible: boolean } | null;
-    box: THREE.Box3;
-    walkmeshBox?: THREE.Box3;
+    box: Box3;
+    walkmeshBox?: Box3;
   }>;
   playerRoomIndex: number;
-  camera: THREE.Camera;
+  camera: Camera;
   pad?: number;
 }): void {
   const { rooms, playerRoomIndex, camera } = opts;
   const pad = opts.pad ?? 4;
-  const persp = camera as THREE.PerspectiveCamera;
+  const persp = camera as PerspectiveCamera;
   if(typeof persp.updateProjectionMatrix === 'function'){
     persp.updateProjectionMatrix();
   }
-  const frustum = new THREE.Frustum();
-  const proj = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const frustum = new Frustum();
+  const proj = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   frustum.setFromProjectionMatrix(proj);
-  const scratch = new THREE.Box3();
+  const scratch = new Box3();
 
   for(let i = 0; i < rooms.length; i++){
     const room = rooms[i];
@@ -67,30 +68,30 @@ function applyRoomRenderFrustumCull(opts: {
 
 describe('room render frustum cull', () => {
   test('keeps player room and hides off-screen VIS-linked rooms', () => {
-    const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+    const cam = new PerspectiveCamera(50, 1, 0.1, 100);
     cam.position.set(0, 0, 10);
     cam.lookAt(0, 0, 0);
     cam.updateMatrixWorld(true);
 
     const player = {
-      model: Object.assign(new THREE.Object3D(), { userData: { visActive: true } }),
+      model: Object.assign(new Node(), { userData: { visActive: true } }),
       grass: { visible: true },
-      box: new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1)),
+      box: new Box3(new Vector3(-1, -1, -1), new Vector3(1, 1, 1)),
     };
     const linkedOnScreen = {
-      model: Object.assign(new THREE.Object3D(), { userData: { visActive: true } }),
+      model: Object.assign(new Node(), { userData: { visActive: true } }),
       grass: { visible: true },
-      box: new THREE.Box3(new THREE.Vector3(-2, -2, -2), new THREE.Vector3(2, 2, 2)),
+      box: new Box3(new Vector3(-2, -2, -2), new Vector3(2, 2, 2)),
     };
     const linkedOffScreen = {
-      model: Object.assign(new THREE.Object3D(), { userData: { visActive: true } }),
+      model: Object.assign(new Node(), { userData: { visActive: true } }),
       grass: { visible: true },
-      box: new THREE.Box3(new THREE.Vector3(500, 0, 0), new THREE.Vector3(510, 10, 10)),
+      box: new Box3(new Vector3(500, 0, 0), new Vector3(510, 10, 10)),
     };
     const hiddenVis = {
-      model: Object.assign(new THREE.Object3D(), { userData: { visActive: false } }),
+      model: Object.assign(new Node(), { userData: { visActive: false } }),
       grass: { visible: false },
-      box: new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1)),
+      box: new Box3(new Vector3(-1, -1, -1), new Vector3(1, 1, 1)),
     };
 
     applyRoomRenderFrustumCull({
@@ -107,32 +108,32 @@ describe('room render frustum cull', () => {
   });
 
   test('empty room.box falls back to on-screen walkmesh.box', () => {
-    const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+    const cam = new PerspectiveCamera(50, 1, 0.1, 100);
     cam.position.set(0, 0, 10);
     cam.lookAt(0, 0, 0);
     cam.updateMatrixWorld(true);
 
     const player = {
-      model: Object.assign(new THREE.Object3D(), { userData: { visActive: true } }),
+      model: Object.assign(new Node(), { userData: { visActive: true } }),
       grass: { visible: true },
-      box: new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1)),
+      box: new Box3(new Vector3(-1, -1, -1), new Vector3(1, 1, 1)),
     };
     const emptyBoxWalkmeshOnScreen = {
-      model: Object.assign(new THREE.Object3D(), { userData: { visActive: true } }),
+      model: Object.assign(new Node(), { userData: { visActive: true } }),
       grass: { visible: true },
-      box: new THREE.Box3().makeEmpty(),
-      walkmeshBox: new THREE.Box3(new THREE.Vector3(-2, -2, -2), new THREE.Vector3(2, 2, 2)),
+      box: new Box3().makeEmpty(),
+      walkmeshBox: new Box3(new Vector3(-2, -2, -2), new Vector3(2, 2, 2)),
     };
     const emptyBoxWalkmeshOffScreen = {
-      model: Object.assign(new THREE.Object3D(), { userData: { visActive: true } }),
+      model: Object.assign(new Node(), { userData: { visActive: true } }),
       grass: { visible: true },
-      box: new THREE.Box3().makeEmpty(),
-      walkmeshBox: new THREE.Box3(new THREE.Vector3(500, 0, 0), new THREE.Vector3(510, 10, 10)),
+      box: new Box3().makeEmpty(),
+      walkmeshBox: new Box3(new Vector3(500, 0, 0), new Vector3(510, 10, 10)),
     };
     const emptyNoWalkmesh = {
-      model: Object.assign(new THREE.Object3D(), { userData: { visActive: true } }),
+      model: Object.assign(new Node(), { userData: { visActive: true } }),
       grass: { visible: true },
-      box: new THREE.Box3().makeEmpty(),
+      box: new Box3().makeEmpty(),
     };
 
     applyRoomRenderFrustumCull({
@@ -150,20 +151,20 @@ describe('room render frustum cull', () => {
 
   test('cull after chase snap reveals VIS neighbors that a stale camera pose hid', () => {
     // Pre-load / pre-update camera at origin misses a room that is on-screen from chase.
-    const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+    const cam = new PerspectiveCamera(50, 1, 0.1, 200);
     cam.position.set(0, 0, 0);
     cam.lookAt(0, 1, 0);
     cam.updateMatrixWorld(true);
 
     const player = {
-      model: Object.assign(new THREE.Object3D(), { userData: { visActive: true } }),
+      model: Object.assign(new Node(), { userData: { visActive: true } }),
       grass: { visible: true },
-      box: new THREE.Box3(new THREE.Vector3(48, -2, -2), new THREE.Vector3(52, 2, 2)),
+      box: new Box3(new Vector3(48, -2, -2), new Vector3(52, 2, 2)),
     };
     const linkedNearPlayer = {
-      model: Object.assign(new THREE.Object3D(), { userData: { visActive: true } }),
+      model: Object.assign(new Node(), { userData: { visActive: true } }),
       grass: { visible: true },
-      box: new THREE.Box3(new THREE.Vector3(40, -2, -2), new THREE.Vector3(46, 2, 2)),
+      box: new Box3(new Vector3(40, -2, -2), new Vector3(46, 2, 2)),
     };
 
     applyRoomRenderFrustumCull({

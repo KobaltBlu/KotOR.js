@@ -29,7 +29,9 @@ jest.mock("@apps/forge/KotOR", () => {
   const { GameEngineType } = jest.requireActual("@core/enums/engine/GameEngineType") as typeof import("@core/enums/engine/GameEngineType");
   const { ModuleCreatureArmorSlot } = jest.requireActual("@core/enums/module/ModuleCreatureArmorSlot") as typeof import("@core/enums/module/ModuleCreatureArmorSlot");
   const { ResourceTypes } = jest.requireActual("@core/resource/ResourceTypes") as typeof import("@core/resource/ResourceTypes");
+  const Gpu = jest.requireActual("@gpu");
   return {
+    Gpu,
     GFFObject,
     GFFField,
     GFFStruct,

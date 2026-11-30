@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
 import {
@@ -19,7 +19,7 @@ import {
  */
 export function canPathToPoint(
   creature: Creature,
-  dest: THREE.Vector3
+  dest: Vector3
 ): boolean {
   const area = creature.area;
   if(!area) return false;

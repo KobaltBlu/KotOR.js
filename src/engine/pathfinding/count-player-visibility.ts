@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import { GameState } from "@engine/runtime/GameState";
@@ -21,8 +21,8 @@ export const COUNT_VISIBLE_RANGE_SQ = 900.0;
 /** eye-height offset applied to both endpoints before visual LOS / hasVisualLos. */
 export const COUNT_VISIBLE_EYE_Z = 1.5;
 
-const _from = new THREE.Vector3();
-const _to = new THREE.Vector3();
+const _from = new Vector3();
+const _to = new Vector3();
 
 /**
  * Collect living player-controlled creatures for visibility (party + area PCs).
@@ -63,7 +63,7 @@ function collectPlayerCreatures(area: Area): Creature[] {
  */
 export function countPlayerVisibility(
   area: Area | undefined,
-  point: THREE.Vector3,
+  point: Vector3,
   maxCount: number = 0x60
 ): number {
   if(!area || !point || maxCount <= 0) return 0;

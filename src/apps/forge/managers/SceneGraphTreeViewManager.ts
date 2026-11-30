@@ -1,5 +1,13 @@
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
-import { OdysseyModelNode, OdysseyModelNodeType, OdysseyObject3D } from "@apps/forge/KotOR";
+import { OdysseyModelNode, OdysseyModelNodeType } from "@apps/forge/KotOR";
+import type * as KotOR from "@apps/forge/KotOR";
+
+/** A scene node built from an MDL node (a legacy model node or a GPU model node). */
+type OdysseySceneNode = KotOR.Gpu.Node & { odysseyModelNode?: OdysseyModelNode };
+
+function isOdysseySceneNode(node: unknown): node is OdysseySceneNode {
+  return !!node && !!(node as OdysseySceneNode).odysseyModelNode;
+}
 import { SceneGraphNode } from "@apps/forge/SceneGraphNode";
 import { GroupType, type UI3DRenderer } from "@apps/forge/UI3DRenderer";
 import { ForgeEncounter } from "@apps/forge/module-editor/ForgeEncounter";
@@ -110,7 +118,7 @@ export class SceneGraphTreeViewManager extends EventListenerModel {
     if (!object) return undefined;
     let current = object;
     while (current) {
-      if (current instanceof OdysseyObject3D && current.odysseyModelNode) {
+      if (isOdysseySceneNode(current)) {
         return current;
       }
       current = current.parent;
@@ -341,7 +349,7 @@ export class SceneGraphTreeViewManager extends EventListenerModel {
     for(let i = 0; i < this.context.odysseyModels.length; i++){
       const model = this.context.odysseyModels[i];
 
-      const processNode = (node: OdysseyObject3D, parentNode: SceneGraphNode) => {
+      const processNode = (node: OdysseySceneNode, parentNode: SceneGraphNode) => {
 
         let icon = '';
 
@@ -398,7 +406,7 @@ export class SceneGraphTreeViewManager extends EventListenerModel {
         if(node.children){
           for(let i = 0; i < node.children.length; i++){
             const child = node.children[i];
-            if(child instanceof OdysseyObject3D){
+            if(isOdysseySceneNode(child)){
               processNode(child, nodeNode);
             }
           }

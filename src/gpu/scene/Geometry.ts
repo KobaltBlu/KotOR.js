@@ -1,0 +1,123 @@
+import { Box3, Sphere, Vector3 } from '@math';
+import type { VertexAttributeSource } from '../render/VertexLayout';
+
+export type VertexArray = Float32Array | Uint32Array | Int32Array | Uint16Array | Int16Array | Uint8Array | Int8Array;
+export type IndexArray = Uint16Array | Uint32Array;
+
+/**
+ * A vertex stream. Interleaved streams share one `array` and set
+ * `stride`/`offset` in bytes; the array is uploaded once.
+ */
+export interface GeometryAttribute extends VertexAttributeSource {
+  array: VertexArray;
+}
+
+const _v = new Vector3();
+const _box = new Box3();
+
+/**
+ * Vertex/index data for the WebGPU renderer.
+ *
+ * - `revision` changes when the layout changes (attributes added/removed,
+ *   arrays replaced, index set): GPU buffers and pipelines are rebuilt.
+ * - `version` changes when array contents change in place: buffers are
+ *   re-uploaded, pipelines are kept.
+ */
+export class Geometry {
+  readonly isGeometry = true;
+  readonly attributes = new Map<string, GeometryAttribute>();
+  index: IndexArray | null = null;
+  /** Range of indices (indexed) or vertices (non-indexed) to draw. */
+  drawRange = { start: 0, count: Infinity };
+  boundingSphere: Sphere | null = null;
+  boundingBox: Box3 | null = null;
+  revision = 0;
+  version = 0;
+  name = '';
+
+  setAttribute(name: string, array: VertexArray, itemSize: number, options: Partial<Omit<GeometryAttribute, 'array' | 'itemSize'>> = {}): this {
+    this.attributes.set(name, { array, itemSize, ...options });
+    this.revision++;
+    this.boundingSphere = null;
+    this.boundingBox = null;
+    return this;
+  }
+
+  getAttribute(name: string): GeometryAttribute | undefined {
+    return this.attributes.get(name);
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.attributes.has(name);
+  }
+
+  deleteAttribute(name: string): this {
+    if (this.attributes.delete(name)) this.revision++;
+    return this;
+  }
+
+  setIndex(index: IndexArray | number[] | null): this {
+    if (Array.isArray(index)) {
+      const max = index.reduce((m, v) => Math.max(m, v), 0);
+      index = max > 0xffff ? new Uint32Array(index) : new Uint16Array(index);
+    }
+    this.index = index;
+    this.revision++;
+    return this;
+  }
+
+  /** Call after editing attribute or index arrays in place. */
+  markDataChanged(): void {
+    this.version++;
+    this.boundingSphere = null;
+    this.boundingBox = null;
+  }
+
+  get vertexCount(): number {
+    const position = this.attributes.get('position');
+    if (!position) return 0;
+    const stride = position.stride ? position.stride / position.array.BYTES_PER_ELEMENT : position.itemSize;
+    return Math.floor(position.array.length / stride);
+  }
+
+  /** Number of indices (indexed) or vertices (non-indexed) a draw covers. */
+  get drawCount(): number {
+    const total = this.index ? this.index.length : this.vertexCount;
+    const start = Math.min(this.drawRange.start, total);
+    return Math.max(0, Math.min(total - start, this.drawRange.count));
+  }
+
+  /** Visit each vertex position (float32 positions only). */
+  forEachPosition(callback: (v: Vector3) => void): void {
+    const position = this.attributes.get('position');
+    if (!position || !(position.array instanceof Float32Array)) return;
+    const array = position.array;
+    const step = position.stride ? position.stride / 4 : position.itemSize;
+    const offset = (position.offset ?? 0) / 4;
+    for (let i = offset; i + 2 < array.length; i += step) callback(_v.set(array[i], array[i + 1], array[i + 2]));
+  }
+
+  computeBoundingBox(): Box3 {
+    const box = this.boundingBox ??= new Box3();
+    box.makeEmpty();
+    this.forEachPosition((v) => { box.expandByPoint(v); });
+    return box;
+  }
+
+  /** Sphere centred on the box centre with the tightest radius over all vertices. */
+  computeBoundingSphere(): Sphere {
+    const sphere = this.boundingSphere ??= new Sphere();
+    _box.makeEmpty();
+    this.forEachPosition((v) => { _box.expandByPoint(v); });
+    if (_box.isEmpty()) {
+      sphere.center.set(0, 0, 0);
+      sphere.radius = -1;
+      return sphere;
+    }
+    _box.getCenter(sphere.center);
+    let maxSq = 0;
+    this.forEachPosition((v) => { maxSq = Math.max(maxSq, sphere.center.distanceToSquared(v)); });
+    sphere.radius = Math.sqrt(maxSq);
+    return sphere;
+  }
+}

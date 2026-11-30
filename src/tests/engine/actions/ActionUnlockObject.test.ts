@@ -9,15 +9,10 @@ const stopFor = jest.fn();
 const addFront = jest.fn();
 const playAnimInstances: Array<{ params: Record<number, unknown> }> = [];
 
-jest.mock('@engine/render/three/odyssey', () => ({
+jest.mock('@engine/render/odyssey', () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
-  OdysseyEmitter3D: class {},
   OdysseyLight3D: class {},
-}));
-
-jest.mock('@engine/render/OdysseyRenderPipeline', () => ({
-  OdysseyRenderPipeline: {},
 }));
 
 jest.mock('@engine/runtime/GameState', () => ({

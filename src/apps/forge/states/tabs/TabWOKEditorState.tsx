@@ -2,7 +2,7 @@ import React from "react";
 import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from 'three';
+import { Box3, Color, Line3, Raycaster, Vector2, Vector3 } from "@math";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import { TabWOKEditor } from "@apps/forge/components/tabs/tab-wok-editor/TabWOKEditor";
@@ -17,8 +17,8 @@ export enum TabWOKEditorControlMode {
 
 /**
  * Get the complementary color of a given hex color
- * @param hexColor 
- * @returns 
+ * @param hexColor
+ * @returns
  */
 const getComplementaryColor = (hexColor: number) => {
   // Extract RGB components from 0xRRGGBB
@@ -42,28 +42,25 @@ export class TabWOKEditorState extends TabState {
 
   ui3DRenderer: UI3DRenderer;
   wok: KotOR.OdysseyWalkMesh;
-  groundColor: THREE.Color;
-  groundGeometry: THREE.WireframeGeometry<THREE.PlaneGeometry>;
-  groundMaterial: THREE.LineBasicMaterial;
-  groundMesh: THREE.LineSegments<THREE.WireframeGeometry<THREE.PlaneGeometry>, THREE.LineBasicMaterial>;
-  faceHelperMesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
-  faceHelperGeometry: THREE.BufferGeometry;
-  faceHelperMaterial: THREE.MeshBasicMaterial;
-  wireMaterial: THREE.MeshBasicMaterial;
-  wireframe: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  selectColor = new THREE.Color(0x607D8B);
+  selectColor = new Color(0x607D8B);
+  /** Drawn opacity of the walkmesh faces (both sides). */
+  readonly wokOpacity = 0.75;
 
-  vertexHelperGeometry = new THREE.BoxGeometry(1, 1, 1, 1, 1);
-  vertexHelpersGroup: THREE.Group = new THREE.Group();
-  vertexHelpers: THREE.Mesh[] = [];
+  /**
+   * Stands in for the walkmesh among the selectable objects: the viewport
+   * resolves a walkmesh pick to the selectable node carrying its `wok`.
+   */
+  readonly wokPick: KotOR.Gpu.Node & { wok?: KotOR.OdysseyWalkMesh } = new KotOR.Gpu.Node();
+
+  /** Vertex handles (boxes); each carries its draw colour in `userData.color`. */
+  vertexHelpersGroup: KotOR.Gpu.Group = new KotOR.Gpu.Group();
+  vertexHelpers: KotOR.Gpu.Node[] = [];
   vertexHelperSize: number = 0.125;
 
-  edgeHelperGeometry = new THREE.CylinderGeometry(0.15, 0.15, 1, 6);
-  edgeHelpersGroup: THREE.Group = new THREE.Group();
-  edgeHelpers: THREE.Mesh[] = [];
-  edgeIndexByHelper: Map<THREE.Mesh, number> = new Map();
-  edgeNormalHelpersGroup: THREE.Group = new THREE.Group();
-  faceNormalHelpersGroup: THREE.Group = new THREE.Group();
+  /** Edge handles (cylinders along each edge); colour in `userData.color`. */
+  edgeHelpersGroup: KotOR.Gpu.Group = new KotOR.Gpu.Group();
+  edgeHelpers: KotOR.Gpu.Node[] = [];
+  edgeIndexByHelper: Map<KotOR.Gpu.Node, number> = new Map();
 
   controlMode: TabWOKEditorControlMode = TabWOKEditorControlMode.FACE;
 
@@ -71,62 +68,30 @@ export class TabWOKEditorState extends TabState {
   wireframeVisible: boolean = forgeViewportSettings.get().wokWireframe;
   edgeNormalHelpersVisible: boolean = true;
   faceNormalHelpersVisible: boolean = false;
-  gridGroup: THREE.Group = new THREE.Group();
+  gridVisible: boolean = forgeViewportSettings.get().wokGrid;
 
   selectedFaceIndex: number = -1;
   selectedVertexIndex: number = -1;
   selectedEdgeIndex: number = -1;
 
-  box3: THREE.Box3 = new THREE.Box3();
-  /** World offset applied to mesh/wireframe for AABB walkmeshes on load; helpers use file-space vertex minus this. */
-  walkmeshRootOffset: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  private readonly _vertexSyncScratch = new THREE.Vector3();
-  private readonly _orbitFocusScratch = new THREE.Vector3();
-  private readonly _wokCrossTmp1 = new THREE.Vector3();
-  private readonly _wokCrossTmp2 = new THREE.Vector3();
-  private readonly _arrowHelperPos = new THREE.Vector3();
+  box3: Box3 = new Box3();
+  /** World offset subtracted from the walkmesh for AABB walkmeshes on load (drawn and handled at file-space vertex minus this). */
+  walkmeshRootOffset: Vector3 = new Vector3(0, 0, 0);
+  private readonly _vertexSyncScratch = new Vector3();
+  private readonly _orbitFocusScratch = new Vector3();
+  private readonly _wokCrossTmp1 = new Vector3();
+  private readonly _wokCrossTmp2 = new Vector3();
+  private readonly _pickRaycaster = new Raycaster();
 
   private _isDragging: boolean = false;
   private _paintStrokeActive: boolean = false;
 
   constructor(options: BaseTabStateOptions = {}){
     super(options);
-    
-    this.groundColor = new THREE.Color(0.5, 0.5, 0.5);
-    this.groundGeometry = new THREE.WireframeGeometry(new THREE.PlaneGeometry( 2500, 2500, 100, 100 ));
-    this.groundMaterial = new THREE.LineBasicMaterial( { color: this.groundColor, linewidth: 2 } );
-    this.groundMesh = new THREE.LineSegments( this.groundGeometry, this.groundMaterial );
-
-    const grid1 = new THREE.GridHelper( 250, 26, 0x00FF00 );
-    grid1.rotation.x = -Math.PI / 2;
-
-    // center line
-    const grid2 = new THREE.GridHelper( 250, 2, 0xFF0000 );
-    grid2.rotation.x = -Math.PI / 2;
-    // (grid2.material as THREE.Material).depthFunc = THREE.AlwaysDepth;
-
-    (grid2.material as THREE.Material).onBeforeCompile = function ( shader ) {
-      // Emulate GL_POLYGON_OFFSET_LINE
-      shader.vertexShader = shader.vertexShader.replace( '<worldpos_vertex>', '<worldpos_vertex>\ngl_Position.z -= 0.0001;' );
-    };
-    
-
-    this.faceHelperGeometry = new THREE.BufferGeometry();
-    this.faceHelperGeometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
-
-    this.faceHelperMaterial = new THREE.MeshBasicMaterial();
-    this.faceHelperMaterial.wireframe = true;
-    this.faceHelperMaterial.visible = false;
-    this.faceHelperMesh = new THREE.Mesh(this.faceHelperGeometry, this.faceHelperMaterial)
-
-    this.gridGroup.add(grid1);
-    this.gridGroup.add(grid2);
-    this.gridGroup.visible = forgeViewportSettings.get().wokGrid;
 
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.addEventListener('onBeforeRender', this.animate.bind(this));
-    this.ui3DRenderer.scene.add(this.gridGroup);
-    this.ui3DRenderer.scene.add(this.faceHelperMesh);
+    this.registerGpuViews();
     this.ui3DRenderer.group.light_helpers.visible = false;
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onSelect', this.onSelect.bind(this));
@@ -170,7 +135,7 @@ export class TabWOKEditorState extends TabState {
     ];
 
     this.addEventListener('onKeyUp', (e: KeyboardEvent) => {
-      
+
     });
   }
 
@@ -184,22 +149,93 @@ export class TabWOKEditorState extends TabState {
     }
   }
 
+  /** The walkmesh, its wireframe, normals, handles and the grid for the WebGPU viewport. */
+  private registerGpuViews(): void {
+    const tab = this;
+    const offset = { x: 0, y: 0, z: 0 };
+    this.ui3DRenderer.gpuWalkmeshes.set('wok', {
+      get wok() { return tab.wok; },
+      get position() {
+        offset.x = -tab.walkmeshRootOffset.x; offset.y = -tab.walkmeshRootOffset.y; offset.z = -tab.walkmeshRootOffset.z;
+        return offset;
+      },
+      get opacity() { return tab.wokOpacity; },
+      get visible() { return !!tab.wok; },
+      get highlightFace() { return tab.selectedFaceIndex; },
+      get highlightColor() { return tab.selectColor; },
+    });
+    this.ui3DRenderer.gpuLines.set('wok', (lines) => {
+      if(this.gridVisible){
+        lines.grid(250, 26, 0x888888, null, 0x00ff00);
+        lines.grid(250, 2, 0x888888, null, 0xff0000);
+      }
+      const wok = this.wok;
+      if(!wok) return;
+      const o = this.walkmeshRootOffset;
+      const at = { x: 0, y: 0, z: 0 };
+      if(this.edgeNormalHelpersVisible){
+        for(const edge of wok.edges.values()){
+          at.x = edge.center_point.x - o.x; at.y = edge.center_point.y - o.y; at.z = edge.center_point.z - o.z;
+          lines.arrow(at, edge.normal, 0.5, getComplementaryColor(edge.face.color.getHex()));
+        }
+      }
+      if(this.faceNormalHelpersVisible){
+        for(const face of wok.faces){
+          at.x = face.centroid.x - o.x; at.y = face.centroid.y - o.y; at.z = face.centroid.z - o.z;
+          lines.arrow(at, face.normal, 0.5, getComplementaryColor(face.color.getHex()));
+        }
+      }
+    });
+    // Vertex and edge handles: picking one hands back its helper node.
+    const vertexShape: KotOR.MarkerShape = { kind: 'box', x: 1, y: 1, z: 1 };
+    const edgeShape: KotOR.MarkerShape = { kind: 'cylinder', radius: 0.15, height: 1, segments: 6 };
+    const handleMarkers = function*(group: KotOR.Gpu.Group, helpers: readonly KotOR.Gpu.Node[], shape: KotOR.MarkerShape): Generator<KotOR.ForgeMarker> {
+      if(!group.visible || !group.parent) return;
+      group.updateMatrixWorld(true);
+      for(const helper of helpers){
+        yield { key: helper, shape, matrix: helper.matrixWorld.elements, color: helper.userData.color ?? 0x000000 };
+      }
+    };
+    this.ui3DRenderer.gpuMarkers.set('wok', function*(){
+      yield* handleMarkers(tab.vertexHelpersGroup, tab.vertexHelpers, vertexShape);
+      yield* handleMarkers(tab.edgeHelpersGroup, tab.edgeHelpers, edgeShape);
+    });
+    this.ui3DRenderer.gpuOverlayLines.set('wok', (lines) => {
+      const wok = this.wok;
+      if(!wok || !this.wireframeVisible) return;
+      const o = this.walkmeshRootOffset, v = wok.vertices;
+      for(const face of wok.faces){
+        const corners = [v[face.a], v[face.b], v[face.c]];
+        for(let k = 0; k < 3; k++){
+          const a = corners[k], b = corners[(k + 1) % 3];
+          if(a && b) lines.segment(a.x - o.x, a.y - o.y, a.z - o.z, b.x - o.x, b.y - o.y, b.z - o.z, 0x000000);
+        }
+      }
+    });
+  }
+
   /**
-   * `OdysseyWalkMesh.toExportBuffer` calls `rebuild`, which allocates a new
-   * `BufferGeometry` and disposes the previous one. The editor wireframe still
-   * referenced the old geometry, so it stopped updating when vertices moved.
+   * The walkmesh face under the cursor (`ndc`, -1..1), with the hit point in
+   * the drawn frame (file space minus the root offset).
    */
-  private syncWireframeGeometry(): void {
-    if (this.wireframe && this.wok) {
-      this.wireframe.geometry = this.wok.geometry;
-    }
+  private raycastWok(ndc: { x: number; y: number }): { faceIndex: number; point: Vector3 } | null {
+    if (!this.wok) return null;
+    const raycaster = this._pickRaycaster;
+    raycaster.setFromCamera(new Vector2(ndc.x, ndc.y), this.ui3DRenderer.camera);
+    raycaster.ray.origin.add(this.walkmeshRootOffset);
+    const hit = this.wok.raycast(raycaster)[0];
+    if (!hit || hit.faceIndex == null || hit.faceIndex < 0) return null;
+    return { faceIndex: hit.faceIndex, point: hit.point.clone().sub(this.walkmeshRootOffset) };
+  }
+
+  /** Point the pick proxy at the current walkmesh. */
+  private bindWokPick(): void {
+    this.wokPick.wok = this.wok;
   }
 
   protected override captureUndoState(): Uint8Array | undefined {
     if (!this.wok) return undefined;
-    const buffer = this.wok.toExportBuffer();
-    this.syncWireframeGeometry();
-    return buffer;
+    return this.wok.toExportBuffer();
   }
 
   protected override applyUndoState(buffer: Uint8Array): void {
@@ -212,30 +248,12 @@ export class TabWOKEditorState extends TabState {
   }
 
   private rebuildFromBuffer(buffer: Uint8Array): void {
-    this.ui3DRenderer.selectable.remove(this.wok.mesh);
-    this.ui3DRenderer.transformControls.detach();
+    this.ui3DRenderer.transformControls?.detach();
 
     this.wok = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));
-    this.wok.material.visible = true;
-    this.wok.material.side = THREE.DoubleSide;
-    this.wok.material.opacity = 0.75;
-    this.wok.material.transparent = true;
+    this.bindWokPick();
+    this.updateRootOffset();
 
-    this.ui3DRenderer.selectable.add(this.wok.mesh);
-    this.wireframe.geometry = this.wok.geometry;
-
-    this.walkmeshRootOffset.set(0, 0, 0);
-    if (this.wok.header.walkMeshType == KotOR.OdysseyWalkMeshType.AABB) {
-      this.wok.box.getCenter(this.walkmeshRootOffset);
-      this.walkmeshRootOffset.z = this.wok.getMinZ();
-      this.wok.mesh.position.sub(this.walkmeshRootOffset);
-      this.wireframe.position.copy(this.wok.mesh.position);
-    } else {
-      this.wok.mesh.position.set(0, 0, 0);
-      this.wireframe.position.set(0, 0, 0);
-    }
-
-    this.rebuildNormalHelpers();
     this.buildVertexHelpers();
     this.buildEdgeHelpers();
     this.selectFace(undefined);
@@ -244,28 +262,13 @@ export class TabWOKEditorState extends TabState {
     this.setControlMode(this.controlMode);
   }
 
-  private rebuildNormalHelpers(): void {
-    const arrowPosition = new THREE.Vector3();
-    while (this.edgeNormalHelpersGroup.children.length) {
-      this.edgeNormalHelpersGroup.remove(this.edgeNormalHelpersGroup.children[0]);
+  /** AABB (room) walkmeshes are centred on their footprint, floor at z 0; others draw in file space. */
+  private updateRootOffset(): void {
+    this.walkmeshRootOffset.set(0, 0, 0);
+    if (this.wok.header.walkMeshType == KotOR.OdysseyWalkMeshType.AABB) {
+      this.wok.box.getCenter(this.walkmeshRootOffset);
+      this.walkmeshRootOffset.z = this.wok.getMinZ();
     }
-    this.wok.edges.forEach((edge) => {
-      arrowPosition.copy(edge.center_point).sub(this.walkmeshRootOffset);
-      const arrowHelper = new THREE.ArrowHelper(edge.normal, arrowPosition, 0.5, getComplementaryColor(edge.face.color.getHex()));
-      arrowHelper.layers.set(2);
-      this.edgeNormalHelpersGroup.add(arrowHelper);
-    });
-
-    const faceArrowPosition = new THREE.Vector3();
-    while (this.faceNormalHelpersGroup.children.length) {
-      this.faceNormalHelpersGroup.remove(this.faceNormalHelpersGroup.children[0]);
-    }
-    this.wok.faces.forEach((face) => {
-      faceArrowPosition.copy(face.centroid).sub(this.walkmeshRootOffset);
-      const arrowHelper = new THREE.ArrowHelper(face.normal, faceArrowPosition, 0.5, getComplementaryColor(face.color.getHex()));
-      arrowHelper.layers.set(2);
-      this.faceNormalHelpersGroup.add(arrowHelper);
-    });
   }
 
   /** Recompute face normals/centroids from vertex positions (matches OdysseyWalkMesh.rebuild face pass). */
@@ -285,34 +288,13 @@ export class TabWOKEditorState extends TabState {
     }
   }
 
-  private syncNormalArrowHelperTransforms(): void {
-    if (!this.wok) return;
-    let ei = 0;
-    this.wok.edges.forEach((edge) => {
-      const arrow = this.edgeNormalHelpersGroup.children[ei++] as THREE.Object3D;
-      if (!(arrow instanceof THREE.ArrowHelper)) return;
-      this._arrowHelperPos.copy(edge.center_point).sub(this.walkmeshRootOffset);
-      arrow.position.copy(this._arrowHelperPos);
-      arrow.setDirection(edge.normal);
-    });
-    for (let fi = 0; fi < this.wok.faces.length; fi++) {
-      const face = this.wok.faces[fi];
-      const arrow = this.faceNormalHelpersGroup.children[fi];
-      if (!(arrow instanceof THREE.ArrowHelper)) continue;
-      this._arrowHelperPos.copy(face.centroid).sub(this.walkmeshRootOffset);
-      arrow.position.copy(this._arrowHelperPos);
-      arrow.setDirection(face.normal);
-    }
-  }
-
-  /** Keep edge/face normal arrows aligned while vertices move (no group rebuild). */
+  /** Keep face and edge normals (drawn as arrows) current while vertices move, without a full rebuild. */
   private syncNormalHelperArrowsFromWalkmesh(): void {
     if (!this.wok) return;
     this.recomputeAllFaceNormalsAndCentroids();
     for (const edge of this.wok.edges.values()) {
       edge.update();
     }
-    this.syncNormalArrowHelperTransforms();
   }
 
   public openFile(file?: EditorFile){
@@ -320,51 +302,21 @@ export class TabWOKEditorState extends TabState {
       if(!file && this.file instanceof EditorFile){
         file = this.file;
       }
-  
+
       if(file instanceof EditorFile){
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
-  
+
         file.readFile().then( (response) => {
-          console.log(response.buffer);
           const reader = response.buffer instanceof Uint8Array && response.buffer.length
             ? new KotOR.BinaryReader(response.buffer)
             : undefined;
           this.wok = new KotOR.OdysseyWalkMesh(reader);
-          this.wok.material.visible = true;
-          this.wok.material.side = THREE.DoubleSide;
-          this.wok.material.opacity = 0.75;
-          this.wok.material.transparent = true;
-          this.ui3DRenderer.selectable.add(this.wok.mesh);
-
-          
-
-          this.wireMaterial = new THREE.MeshBasicMaterial( { color: 0x000000, wireframe: true, transparent: true, wireframeLinewidth: 1, depthTest: false } );
-          this.wireframe = new THREE.Mesh(this.wok.geometry, this.wireMaterial);
-          this.wireframe.visible = this.wireframeVisible;
-          this.ui3DRenderer.unselectable.add(this.wireframe);
-          this.ui3DRenderer.selectable.add(this.vertexHelpersGroup);
-          this.ui3DRenderer.selectable.add(this.edgeHelpersGroup);
-
-          /**
-           * Center the mesh and wireframe if the walkmesh type is AABB
-           */
-          if(this.wok.header.walkMeshType == KotOR.OdysseyWalkMeshType.AABB){
-            this.wok.box.getCenter(this.walkmeshRootOffset);
-            this.walkmeshRootOffset.z = this.wok.getMinZ();
-            this.wok.mesh.position.sub(this.walkmeshRootOffset);
-            this.wireframe.position.sub(this.walkmeshRootOffset);
-          } else {
-            this.walkmeshRootOffset.set(0, 0, 0);
-            this.wok.mesh.position.set(0, 0, 0);
-            this.wireframe.position.set(0, 0, 0);
-          }
-
-          this.rebuildNormalHelpers();
-          this.edgeNormalHelpersGroup.visible = this.edgeNormalHelpersVisible;
-          this.ui3DRenderer.unselectable.add(this.edgeNormalHelpersGroup);
-          this.faceNormalHelpersGroup.visible = this.faceNormalHelpersVisible;
-          this.ui3DRenderer.unselectable.add(this.faceNormalHelpersGroup);
+          this.bindWokPick();
+          this.ui3DRenderer.selectable.add(this.wokPick as never);
+          this.ui3DRenderer.selectable.add(this.vertexHelpersGroup as never);
+          this.ui3DRenderer.selectable.add(this.edgeHelpersGroup as never);
+          this.updateRootOffset();
 
           this.buildVertexHelpers();
           this.buildEdgeHelpers();
@@ -379,22 +331,18 @@ export class TabWOKEditorState extends TabState {
     });
   }
 
-  onSelect(object: THREE.Object3D | undefined){
+  onSelect(object: unknown){
     this.ui3DRenderer.selectionBox.visible = false;
 
     if(!this.wok) return;
 
     switch(this.controlMode){
       case TabWOKEditorControlMode.FACE:
-        if(object === this.wok.mesh){
-          // UI3DRenderer passes the object, not the intersection. Perform raycast to get face.
-          this.ui3DRenderer.raycaster.setFromCamera(KotOR.Mouse.Vector, this.ui3DRenderer.camera);
-          const intersects = this.ui3DRenderer.raycaster.intersectObject(this.wok.mesh);
-          if(intersects.length && intersects[0].face){
-            const face = intersects[0].face;
-            const f_idx = Math.floor(face.a / 3);
-            const odysseyFace: KotOR.OdysseyFace3 = this.wok.faces[f_idx];
-            this.selectFace(odysseyFace);
+        if(object === this.wokPick){
+          // The viewport hands back the object; find the face under the cursor.
+          const hit = this.raycastWok(KotOR.Mouse.Vector);
+          if(hit){
+            this.selectFace(this.wok.faces[hit.faceIndex]);
           }else{
             this.selectFace(undefined);
           }
@@ -403,29 +351,25 @@ export class TabWOKEditorState extends TabState {
         }
       break;
       case TabWOKEditorControlMode.VERTEX:
-        if(object && object !== this.wok.mesh){
-          const helperIndex = this.vertexHelpersGroup.children.indexOf(object);
+        if(object && object !== this.wokPick){
+          const helperIndex = this.vertexHelpersGroup.children.indexOf(object as KotOR.Gpu.Node);
           if(helperIndex >= 0) this.selectVertex(helperIndex);
         }else{
           this.selectVertex(-1);
         }
       break;
       case TabWOKEditorControlMode.EDGE:
-        if(object === this.wok.mesh){
-          this.ui3DRenderer.raycaster.setFromCamera(KotOR.Mouse.Vector, this.ui3DRenderer.camera);
-          const intersects = this.ui3DRenderer.raycaster.intersectObject(this.wok.mesh);
-          if(intersects.length && intersects[0].point){
-            const point = intersects[0].point;
-            const face = intersects[0].face;
-            const f_idx = Math.floor(face!.a / 3);
-            const closestEdgeIndex = this.findClosestEdgeToPoint(point, f_idx);
+        if(object === this.wokPick){
+          const hit = this.raycastWok(KotOR.Mouse.Vector);
+          if(hit){
+            const closestEdgeIndex = this.findClosestEdgeToPoint(hit.point, hit.faceIndex);
             if(closestEdgeIndex >= 0) this.selectEdge(closestEdgeIndex);
             else this.selectEdge(-1);
           }else{
             this.selectEdge(-1);
           }
-        }else if(object && this.edgeIndexByHelper.has(object as THREE.Mesh)){
-          const edgeIndex = this.edgeIndexByHelper.get(object as THREE.Mesh)!;
+        }else if(object && this.edgeIndexByHelper.has(object as KotOR.Gpu.Node)){
+          const edgeIndex = this.edgeIndexByHelper.get(object as KotOR.Gpu.Node)!;
           this.selectEdge(edgeIndex);
         }else{
           this.selectEdge(-1);
@@ -444,12 +388,12 @@ export class TabWOKEditorState extends TabState {
       this.ui3DRenderer.orbitControls.enabled = mode !== TabWOKEditorControlMode.PAINT;
     }
     if (this.wok) {
-      const sel = this.ui3DRenderer.selectable;
+      const sel = this.ui3DRenderer.selectable as unknown as KotOR.Gpu.Node;
       const needsMesh = mode === TabWOKEditorControlMode.FACE || mode === TabWOKEditorControlMode.EDGE || mode === TabWOKEditorControlMode.PAINT;
       const needsVertexHelpers = mode === TabWOKEditorControlMode.VERTEX;
       const needsEdgeHelpers = mode === TabWOKEditorControlMode.EDGE;
-      if (needsMesh && !sel.children.includes(this.wok.mesh)) sel.add(this.wok.mesh);
-      if (!needsMesh && sel.children.includes(this.wok.mesh)) sel.remove(this.wok.mesh);
+      if (needsMesh && !sel.children.includes(this.wokPick)) sel.add(this.wokPick);
+      if (!needsMesh && sel.children.includes(this.wokPick)) sel.remove(this.wokPick);
       if (needsVertexHelpers && !sel.children.includes(this.vertexHelpersGroup)) sel.add(this.vertexHelpersGroup);
       if (!needsVertexHelpers && sel.children.includes(this.vertexHelpersGroup)) sel.remove(this.vertexHelpersGroup);
       if (needsEdgeHelpers && !sel.children.includes(this.edgeHelpersGroup)) sel.add(this.edgeHelpersGroup);
@@ -471,7 +415,6 @@ export class TabWOKEditorState extends TabState {
 
   setWireframeVisible(visible: boolean) {
     this.wireframeVisible = visible;
-    if (this.wireframe) this.wireframe.visible = visible;
     this.processEventListener('onWireframeVisibilityChange', [visible]);
   }
 
@@ -481,7 +424,6 @@ export class TabWOKEditorState extends TabState {
 
   setEdgeNormalHelpersVisible(visible: boolean) {
     this.edgeNormalHelpersVisible = visible;
-    this.edgeNormalHelpersGroup.visible = visible;
     this.processEventListener('onEdgeNormalHelpersVisibilityChange', [visible]);
   }
 
@@ -491,7 +433,6 @@ export class TabWOKEditorState extends TabState {
 
   setFaceNormalHelpersVisible(visible: boolean) {
     this.faceNormalHelpersVisible = visible;
-    this.faceNormalHelpersGroup.visible = visible;
     this.processEventListener('onFaceNormalHelpersVisibilityChange', [visible]);
   }
 
@@ -499,9 +440,9 @@ export class TabWOKEditorState extends TabState {
     this.setFaceNormalHelpersVisible(!this.faceNormalHelpersVisible);
   }
 
-  private findClosestEdgeToPoint(point: THREE.Vector3, faceIndex: number): number {
-    const tmpLine = new THREE.Line3();
-    const tmpPoint = new THREE.Vector3();
+  private findClosestEdgeToPoint(point: Vector3, faceIndex: number): number {
+    const tmpLine = new Line3();
+    const tmpPoint = new Vector3();
     let bestIndex = -1;
     let bestDist = Infinity;
     for (let side = 0; side < 3; side++) {
@@ -536,32 +477,11 @@ export class TabWOKEditorState extends TabState {
     if (!this.wok || this.controlMode !== TabWOKEditorControlMode.PAINT) return;
     const ndc = this.getMouseNDC(event);
     if (!ndc) return;
-    this.ui3DRenderer.raycaster.setFromCamera(
-      new THREE.Vector2(ndc.x, ndc.y),
-      this.ui3DRenderer.camera
-    );
-    const intersects = this.ui3DRenderer.raycaster.intersectObject(this.wok.mesh);
-    if (intersects.length && intersects[0].face) {
-      const face = intersects[0].face;
-      const f_idx = Math.floor(face.a / 3);
-      this.wok.setFaceWalkIndex(f_idx, this.paintWalkIndex);
-      if (this.selectedFaceIndex === f_idx) {
-        this.resetFaceColors();
-        const selFace = this.wok.faces[this.selectedFaceIndex];
-        const color = this.wok.geometry.attributes.color as THREE.BufferAttribute;
-        const index = this.selectedFaceIndex * 3;
-        color.setX(index, this.selectColor.r);
-        color.setY(index, this.selectColor.g);
-        color.setZ(index, this.selectColor.b);
-        color.setX(index + 1, this.selectColor.r);
-        color.setY(index + 1, this.selectColor.g);
-        color.setZ(index + 1, this.selectColor.b);
-        color.setX(index + 2, this.selectColor.r);
-        color.setY(index + 2, this.selectColor.g);
-        color.setZ(index + 2, this.selectColor.b);
-        color.needsUpdate = true;
-      }
-      this.processEventListener('onFacePainted', [this.wok.faces[f_idx]]);
+    const hit = this.raycastWok(ndc);
+    if (hit) {
+      // Recolours the face in the view; a selected face keeps its highlight.
+      this.wok.setFaceWalkIndex(hit.faceIndex, this.paintWalkIndex);
+      this.processEventListener('onFacePainted', [this.wok.faces[hit.faceIndex]]);
     }
   }
 
@@ -592,11 +512,12 @@ export class TabWOKEditorState extends TabState {
   }
 
   private updateCameraFocus(): void {
-    this.box3 = new THREE.Box3();
+    this.box3 = new Box3();
     if(!this.wok) return;
-    this.box3.setFromObject(this.wok.mesh);
+    this.box3.setFromPoints(this.wok.vertices);
+    this.box3.translate(this._orbitFocusScratch.copy(this.walkmeshRootOffset).negate());
     this.box3.getCenter(this._orbitFocusScratch);
-    this.ui3DRenderer.orbitControls.target.copy(this._orbitFocusScratch);
+    this.ui3DRenderer.orbitControls?.target.copy(this._orbitFocusScratch);
   }
 
   show(): void {
@@ -622,7 +543,6 @@ export class TabWOKEditorState extends TabState {
     this.edgeHelpersGroup.visible = false;
     const tcHelper = this.ui3DRenderer.transformControls?.getHelper();
     if(tcHelper) tcHelper.visible = false;
-    this.faceHelperMesh.visible = false;
 
     switch(this.controlMode){
       case TabWOKEditorControlMode.FACE:
@@ -635,7 +555,7 @@ export class TabWOKEditorState extends TabState {
         this.vertexHelpersGroup.visible = true;
 
         if(tcHelper){
-          tcHelper.visible = !!this.ui3DRenderer.transformControls.object;
+          tcHelper.visible = !!this.ui3DRenderer.transformControls?.object;
         }
 
         const selectedVertex = this.wok.vertices[this.selectedVertexIndex];
@@ -644,30 +564,10 @@ export class TabWOKEditorState extends TabState {
           const expectedLocal = this._vertexSyncScratch.copy(selectedVertex).sub(this.walkmeshRootOffset);
           const vertexNeedsUpdate = selectedVertexHelper.position.distanceToSquared(expectedLocal) > 1e-10;
           if(vertexNeedsUpdate){
-            const position = this.wok.geometry.attributes.position as THREE.BufferAttribute;
             selectedVertex.copy(selectedVertexHelper.position).add(this.walkmeshRootOffset);
-            for(let i = 0; i < this.wok.faces.length; i++){
-              const face = this.wok.faces[i];
-              if(face.a == this.selectedVertexIndex){
-                position.setX( (i * 3) + 0, selectedVertex.x);
-                position.setY( (i * 3) + 0, selectedVertex.y);
-                position.setZ( (i * 3) + 0, selectedVertex.z);
-              }
-
-              if(face.b == this.selectedVertexIndex){
-                position.setX( (i * 3) + 1, selectedVertex.x);
-                position.setY( (i * 3) + 1, selectedVertex.y);
-                position.setZ( (i * 3) + 1, selectedVertex.z);
-              }
-
-              if(face.c == this.selectedVertexIndex){
-                position.setX( (i * 3) + 2, selectedVertex.x);
-                position.setY( (i * 3) + 2, selectedVertex.y);
-                position.setZ( (i * 3) + 2, selectedVertex.z);
-              }
-            }
-            position.needsUpdate = true;
             this.syncNormalHelperArrowsFromWalkmesh();
+            // The view redraws the faces, wireframe and normals from the moved vertex.
+            this.wok.renderRevision++;
           }
 
         }
@@ -682,7 +582,7 @@ export class TabWOKEditorState extends TabState {
         this.selectVertex(-1);
       break;
     }
-    
+
   }
 
   buildVertexHelpers(){
@@ -691,7 +591,8 @@ export class TabWOKEditorState extends TabState {
       helper.removeFromParent();
     }
     for(let i = 0; i < this.wok.vertices.length; i++){
-      const helper = new THREE.Mesh(this.vertexHelperGeometry, new THREE.MeshBasicMaterial({color: 0x000000}));
+      const helper = new KotOR.Gpu.Node();
+      helper.userData.color = 0x000000;
       this.vertexHelpers.push(helper);
       this.vertexHelpersGroup.add(helper);
     }
@@ -713,16 +614,14 @@ export class TabWOKEditorState extends TabState {
       const helper = this.edgeHelpers.pop()!;
       helper.removeFromParent();
     }
-    const dir = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
+    const dir = new Vector3();
+    const up = new Vector3(0, 1, 0);
     this.wok.edges.forEach((edge, edgeIndex) => {
       const length = edge.line.distance();
       if(length < 0.001) return;
       dir.copy(edge.line.end).sub(edge.line.start).normalize();
-      const helper = new THREE.Mesh(
-        this.edgeHelperGeometry,
-        new THREE.MeshBasicMaterial({ color: 0x000000 })
-      );
+      const helper = new KotOR.Gpu.Node();
+      helper.userData.color = 0x000000;
       helper.scale.set(1, length, 1);
       helper.position.copy(edge.center_point).sub(this.walkmeshRootOffset);
       helper.quaternion.setFromUnitVectors(up, dir);
@@ -737,9 +636,8 @@ export class TabWOKEditorState extends TabState {
     this.selectedEdgeIndex = index;
     for(let i = 0; i < this.edgeHelpers.length; i++){
       const helper = this.edgeHelpers[i];
-      const material = helper.material as THREE.MeshBasicMaterial;
       const edgeIdx = this.edgeIndexByHelper.get(helper);
-      material.color.setHex(edgeIdx === index ? 0xFFFFFF : 0x000000);
+      helper.userData.color = edgeIdx === index ? 0xFFFFFF : 0x000000;
     }
     this.processEventListener('onEdgeSelected', [index >= 0 ? this.wok.edges.get(index) : undefined]);
   }
@@ -753,64 +651,12 @@ export class TabWOKEditorState extends TabState {
     }
   }
 
-  resetFaceColors(){
-    const color = this.wok.geometry.attributes.color as THREE.BufferAttribute;
-    for(let i = 0; i < this.wok.faces.length; i++){
-      const face = this.wok.faces[i];
-      const index = i * 3;
-      color.setX(index, face.color.r);
-      color.setY(index, face.color.g);
-      color.setZ(index, face.color.b);
-      
-      color.setX(index + 1, face.color.r);
-      color.setY(index + 1, face.color.g);
-      color.setZ(index + 1, face.color.b);
-      
-      color.setX(index + 2, face.color.r);
-      color.setY(index + 2, face.color.g);
-      color.setZ(index + 2, face.color.b);
-    }
-    color.needsUpdate = true;
-  }
-
+  /** The selected face draws in `selectColor` (the view's highlight face). */
   selectFace(face?: KotOR.OdysseyFace3){
-    this.resetFaceColors();
     this.selectedFaceIndex = -1;
     if(face){
-      const position = this.wok.geometry.attributes.position as THREE.BufferAttribute;
-      const h_position = this.faceHelperGeometry.attributes.position as THREE.BufferAttribute;
-      const color = this.wok.geometry.attributes.color as THREE.BufferAttribute;
       this.selectedFaceIndex = this.wok.faces.indexOf(face);
-      const index = this.selectedFaceIndex * 3;
-      color.setX(index, this.selectColor.r);
-      color.setY(index, this.selectColor.g);
-      color.setZ(index, this.selectColor.b);
-      
-      color.setX(index + 1, this.selectColor.r);
-      color.setY(index + 1, this.selectColor.g);
-      color.setZ(index + 1, this.selectColor.b);
-      
-      color.setX(index + 2, this.selectColor.r);
-      color.setY(index + 2, this.selectColor.g);
-      color.setZ(index + 2, this.selectColor.b);
-
-      h_position.setX(0, position.getX(index) );
-      h_position.setY(0, position.getY(index) );
-      h_position.setZ(0, position.getZ(index) );
-
-      h_position.setX(1, position.getX(index + 1) );
-      h_position.setY(1, position.getY(index + 1) );
-      h_position.setZ(1, position.getZ(index + 1) );
-
-      h_position.setX(2, position.getX(index + 2) );
-      h_position.setY(2, position.getY(index + 2) );
-      h_position.setZ(2, position.getZ(index + 2) );
-
-      h_position.needsUpdate = true;
-      this.faceHelperGeometry.computeBoundingSphere();
-      this.faceHelperMaterial.visible = false;
-      color.needsUpdate = true;
-      this.ui3DRenderer.transformControls.detach();
+      this.ui3DRenderer.transformControls?.detach();
     }
     this.processEventListener('onFaceSelected', [face]);
   }
@@ -832,11 +678,9 @@ export class TabWOKEditorState extends TabState {
     face.c = t;
 
     this.wok.rebuild();
-    this.syncWireframeGeometry();
 
     this.buildVertexHelpers();
     this.buildEdgeHelpers();
-    this.rebuildNormalHelpers();
 
     const selIdx = this.selectedFaceIndex;
     this.selectFace(this.wok.faces[selIdx]);
@@ -849,24 +693,24 @@ export class TabWOKEditorState extends TabState {
 
   selectVertex(index: number = -1){
     this.selectedVertexIndex = index;
-    this.ui3DRenderer.transformControls.detach();
-    for(let i = 0; i < this.vertexHelpersGroup.children.length; i++){
-      const helper = this.vertexHelpersGroup.children[i] as THREE.Mesh;
-      const material = helper.material as THREE.MeshBasicMaterial;
+    this.ui3DRenderer.transformControls?.detach();
+    for(let i = 0; i < this.vertexHelpers.length; i++){
+      const helper = this.vertexHelpers[i];
       if(i == index){
-        material.color.setHex(0xFFFFFF);
-        this.ui3DRenderer.transformControls.attach(helper);
-        this.ui3DRenderer.transformControls.size = 0.5;
+        helper.userData.color = 0xFFFFFF;
+        const controls = this.ui3DRenderer.transformControls;
+        if(controls){
+          controls.attach(helper);
+          controls.size = 0.5;
+        }
       }else{
-        material.color.setHex(0x000000);
+        helper.userData.color = 0x000000;
       }
     }
   }
 
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
-    const buffer = this.wok.toExportBuffer();
-    this.syncWireframeGeometry();
-    return buffer;
+    return this.wok.toExportBuffer();
   }
 
 }

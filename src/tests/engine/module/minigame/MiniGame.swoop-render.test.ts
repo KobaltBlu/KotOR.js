@@ -5,10 +5,11 @@
  * Run: npx jest --config jest.audio-priority.config.js src/module/MiniGame.swoop-render.test.ts --coverage=false
  */
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
-import * as THREE from 'three';
+import { Group, Node, Scene } from '@gpu';
+import { Vector3 } from "@math";
 
-const creaturesGroup = new THREE.Group();
-const scene = new THREE.Scene();
+const creaturesGroup = new Group();
+const scene = new Scene();
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
@@ -20,10 +21,10 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 jest.mock('@engine/module/GameObject', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const THREE = require('three');
+  const Gpu = require('@gpu');
   return {
     GameObject: class {
-      container = new THREE.Group();
+      container = new Gpu.Group();
       position = this.container.position;
       context = {};
       scripts: Record<string, unknown> = {};
@@ -42,22 +43,27 @@ jest.mock('@engine/loaders', () => ({
   },
 }));
 
-jest.mock('@engine/render/three/odyssey', () => {
+jest.mock('@engine/render/gpu/GpuOdysseyModel', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const THREE = require('three');
-  class FakeModel extends THREE.Object3D {
+  const Gpu = require('@gpu');
+  class FakeModel extends Gpu.Node {
     odysseyAnimationMap = new Map();
     playAnimation = jest.fn();
     addEventListener = jest.fn();
     removeEventListener = jest.fn();
     dispose = jest.fn();
   }
-  return {
-    OdysseyModel3D: Object.assign(FakeModel, {
-      FromMDL: jest.fn(async () => new FakeModel()),
-    }),
-    OdysseyObject3D: class extends THREE.Object3D {},
-  };
+  return { GpuOdysseyModel: FakeModel };
+});
+jest.mock('@engine/render/gpu/GameModels', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { GpuOdysseyModel } = require('@engine/render/gpu/GpuOdysseyModel');
+  return { GameModels: { create: jest.fn(async () => new GpuOdysseyModel()), empty: jest.fn(() => new GpuOdysseyModel()) } };
+});
+jest.mock('@engine/render/odyssey', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Gpu = require('@gpu');
+  return { OdysseyObject3D: class extends Gpu.Node {} };
 });
 
 jest.mock('@engine/odyssey', () => ({
@@ -101,7 +107,7 @@ describe('swoop obstacle / enemy rendering attach', () => {
   });
 
   it('obstacle loadModel sets container to LYT pos once (model local origin)', async () => {
-    const layoutPos = new THREE.Vector3(40, 80, 5);
+    const layoutPos = new Vector3(40, 80, 5);
     const obstacle = new MiniGameObstacle(undefined as any, {
       name: 'mg_testpad',
       position: layoutPos.clone(),
@@ -119,7 +125,7 @@ describe('swoop obstacle / enemy rendering attach', () => {
     expect(obstacle.position.z).toBe(5);
     // World = container only (not 2×).
     obstacle.container.updateMatrixWorld(true);
-    const world = new THREE.Vector3();
+    const world = new Vector3();
     model.getWorldPosition(world);
     expect(world.x).toBeCloseTo(40);
     expect(world.y).toBeCloseTo(80);
@@ -127,8 +133,8 @@ describe('swoop obstacle / enemy rendering attach', () => {
     expect(obstacle.container.parent).toBe(GameState.scene);
 
     // Lit path matches placeables / MG player & enemies.
-    const { OdysseyModel3D } = await import('@engine/render/three/odyssey');
-    expect(OdysseyModel3D.FromMDL).toHaveBeenCalledWith(
+    const { GameModels } = await import('@engine/render/gpu/GameModels');
+    expect(GameModels.create).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ castShadow: true, receiveShadow: true })
     );
@@ -138,34 +144,9 @@ describe('swoop obstacle / enemy rendering attach', () => {
     const template = { RootNode: { hasField: () => false } } as any;
     const obstacle = new MiniGameObstacle(template, {
       name: 'm03mg_mgo01',
-      position: new THREE.Vector3(1, 2, 3),
+      position: new Vector3(1, 2, 3),
     });
     expect(obstacle.template).toBe(template);
-  });
-
-  it('collectLightingModels omits tunnel-local position (binder uses model world pose)', () => {
-    const mg = Object.create(MiniGame.prototype) as MiniGame;
-    const worldModel = { materials: [{}], name: 'bike' } as any;
-    mg.player = {
-      position: new THREE.Vector3(0, 0, 2), // tunnel-local — must not be used for lights
-      models: [worldModel],
-      gunBanks: [],
-      camera: { materials: [{}], name: 'hud_cam' },
-    } as any;
-    mg.enemies = [];
-    mg.obstacles = [
-      {
-        position: new THREE.Vector3(100, 20, 2),
-        models: [{ materials: [{}], name: 'buoy' }],
-      } as any,
-    ];
-
-    const out: Array<{ model?: unknown; position?: THREE.Vector3 }> = [];
-    mg.collectLightingModels(out);
-
-    expect(out.length).toBe(2);
-    expect(out.every((e) => e.position === undefined)).toBe(true);
-    expect(out.map((e) => (e.model as any).name).sort()).toEqual(['bike', 'buoy']);
   });
 
   it('bindFollowerTrack returns false and leaves creatures empty when Track missing', async () => {
@@ -188,9 +169,9 @@ describe('swoop obstacle / enemy rendering attach', () => {
     const proto = {
       track: 'race_track_a',
       createFollowerModel: jest.fn(async () => {
-        const track = new THREE.Object3D();
+        const track = new Node();
         track.name = 'race_track_a';
-        const hook = new THREE.Object3D();
+        const hook = new Node();
         hook.name = 'modelhook';
         track.add(hook);
         return track as any;
@@ -220,8 +201,8 @@ describe('swoop obstacle / enemy rendering attach', () => {
       {
         track: 'good_track',
         createFollowerModel: jest.fn(async () => {
-          const track = new THREE.Object3D();
-          const hook = new THREE.Object3D();
+          const track = new Node();
+          const hook = new Node();
           hook.name = 'modelhook';
           track.add(hook);
           return track as any;

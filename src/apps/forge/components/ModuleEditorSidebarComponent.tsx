@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { TabModuleEditorState } from "@apps/forge/states/tabs";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
-import * as THREE from 'three';
+import { Euler, Quaternion, Vector3 } from "@math";
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import { openBlueprintBrowser, openScriptBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
@@ -850,7 +850,7 @@ const PropertyEditor = function(props: {
               type="number"
               value={currentValue?.x || 0}
               onChange={(e) => {
-                const rot = currentValue || new THREE.Euler();
+                const rot = currentValue || new Euler();
                 rot.x = parseFloat(e.target.value) || 0;
                 updateValue(rot);
               }}
@@ -865,7 +865,7 @@ const PropertyEditor = function(props: {
               type="number"
               value={currentValue?.y || 0}
               onChange={(e) => {
-                const rot = currentValue || new THREE.Euler();
+                const rot = currentValue || new Euler();
                 rot.y = parseFloat(e.target.value) || 0;
                 updateValue(rot);
               }}
@@ -880,7 +880,7 @@ const PropertyEditor = function(props: {
               type="number"
               value={currentValue?.z || 0}
               onChange={(e) => {
-                const rot = currentValue || new THREE.Euler();
+                const rot = currentValue || new Euler();
                 rot.z = parseFloat(e.target.value) || 0;
                 updateValue(rot);
               }}
@@ -901,7 +901,7 @@ const PropertyEditor = function(props: {
               type="number"
               value={currentValue?.x || 0}
               onChange={(e) => {
-                const quat = currentValue || new THREE.Quaternion();
+                const quat = currentValue || new Quaternion();
                 quat.x = parseFloat(e.target.value) || 0;
                 updateValue(quat);
               }}
@@ -916,7 +916,7 @@ const PropertyEditor = function(props: {
               type="number"
               value={currentValue?.y || 0}
               onChange={(e) => {
-                const quat = currentValue || new THREE.Quaternion();
+                const quat = currentValue || new Quaternion();
                 quat.y = parseFloat(e.target.value) || 0;
                 updateValue(quat);
               }}
@@ -931,7 +931,7 @@ const PropertyEditor = function(props: {
               type="number"
               value={currentValue?.z || 0}
               onChange={(e) => {
-                const quat = currentValue || new THREE.Quaternion();
+                const quat = currentValue || new Quaternion();
                 quat.z = parseFloat(e.target.value) || 0;
                 updateValue(quat);
               }}
@@ -946,7 +946,7 @@ const PropertyEditor = function(props: {
               type="number"
               value={currentValue?.w || 0}
               onChange={(e) => {
-                const quat = currentValue || new THREE.Quaternion();
+                const quat = currentValue || new Quaternion();
                 quat.w = parseFloat(e.target.value) || 0;
                 updateValue(quat);
               }}
@@ -967,7 +967,7 @@ const PropertyEditor = function(props: {
               type="number"
               value={currentValue?.x || 0}
               onChange={(e) => {
-                const vec = currentValue || new THREE.Vector3();
+                const vec = currentValue || new Vector3();
                 vec.x = parseFloat(e.target.value) || 0;
                 updateValue(vec);
               }}
@@ -982,7 +982,7 @@ const PropertyEditor = function(props: {
               type="number"
               value={currentValue?.y || 0}
               onChange={(e) => {
-                const vec = currentValue || new THREE.Vector3();
+                const vec = currentValue || new Vector3();
                 vec.y = parseFloat(e.target.value) || 0;
                 updateValue(vec);
               }}
@@ -997,7 +997,7 @@ const PropertyEditor = function(props: {
               type="number"
               value={currentValue?.z || 0}
               onChange={(e) => {
-                const vec = currentValue || new THREE.Vector3();
+                const vec = currentValue || new Vector3();
                 vec.z = parseFloat(e.target.value) || 0;
                 updateValue(vec);
               }}

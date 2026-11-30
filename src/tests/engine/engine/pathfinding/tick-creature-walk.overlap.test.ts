@@ -4,7 +4,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 
 jest.mock("@engine/runtime/GameState", () => ({
@@ -55,7 +55,7 @@ function makeCreature(
   return {
     id,
     objectType: GameObjectType.Creature,
-    position: new THREE.Vector3(x, y, 0),
+    position: new Vector3(x, y, 0),
     rotation: { z: 0 },
     isDead: () => false,
     getAppearance: () => ({ creperspace: 0.4, perspace: 0.35 }),
@@ -90,7 +90,7 @@ describe("tickCreatureWalk start-overlap (real capsule)", () => {
       area: {
         creatures: [] as Creature[],
         isPointWalkable: () => true,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
       },
     });
     (owner.area as { creatures: Creature[] }).creatures = [owner, blocker];
@@ -98,7 +98,7 @@ describe("tickCreatureWalk start-overlap (real capsule)", () => {
     const before = owner.position.clone();
     const result = tickCreatureWalk(
       owner,
-      new THREE.Vector3(5, 0, 0),
+      new Vector3(5, 0, 0),
       false,
       0.05
     );
@@ -121,14 +121,14 @@ describe("tickCreatureWalk start-overlap (real capsule)", () => {
       area: {
         creatures: [] as Creature[],
         isPointWalkable: () => true,
-        getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
       },
     });
     (owner.area as { creatures: Creature[] }).creatures = [owner, blocker];
 
     const result = tickCreatureWalk(
       owner,
-      new THREE.Vector3(5, 0, 0),
+      new Vector3(5, 0, 0),
       false,
       0.05,
       { useRangeTargetId: 9 }

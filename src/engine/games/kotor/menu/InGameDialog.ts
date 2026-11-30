@@ -1,13 +1,15 @@
 import { GameState } from "@engine/runtime/GameState";
+import type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
 import type { GUIListBox, GUILabel } from "@engine/gui";
-import * as THREE from "three";
+import { Box2, Vector2 } from "@math";
 import { CutsceneMode } from "@core/enums/dialog/CutsceneMode";
 import { DLGNode } from "@engine/dialog/DLGNode";
 import { ConversationState } from "@core/enums/dialog/ConversationState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { GuiNode } from "@engine/gui/GuiNode";
 
 const LETTERBOX_HEIGHT = 100;
 
@@ -20,6 +22,10 @@ const LETTERBOX_HEIGHT = 100;
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+
+/** The letterbox bars as plain draw data. */
+const LETTERBOX_SOLID: GuiSolidQuad = { color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+
 export class InGameDialog extends GameMenu {
 
   LBL_MESSAGE: GUILabel;
@@ -28,14 +34,16 @@ export class InGameDialog extends GameMenu {
   //letterbox
   canLetterbox: boolean;
   letterBoxed: boolean;
-  topBar: THREE.Mesh;
-  bottomBar: THREE.Mesh;
+  topBar: GuiNode;
+  bottomBar: GuiNode;
 
   // GameMenu.show applies this.engineMode — must be DIALOG, not GUI default
   engineMode: EngineMode = EngineMode.DIALOG;
 
   constructor(){
     super();
+    // Laid out against the screen edges, not a centred 800x600 panel.
+    this.scaleToViewport = false;
     this.gui_resref = 'dialog';
     this.background = '';
     this.voidFill = false;
@@ -57,10 +65,11 @@ export class InGameDialog extends GameMenu {
         GameState.CutsceneManager.selectReplyAtIndex(index);
       }
 
-      const geometry = new THREE.PlaneGeometry( 1, 1, 1 );
-      const material = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.FrontSide });
-      this.topBar = new THREE.Mesh( geometry, material );
-      this.bottomBar = new THREE.Mesh( geometry, material );
+      this.topBar = new GuiNode();
+      this.bottomBar = new GuiNode();
+
+      // Renderer-neutral: a solid black unit quad (scaled to the bar).
+      this.topBar.userData.guiSolid = this.bottomBar.userData.guiSolid = LETTERBOX_SOLID;
 
       this.resetLetterBox();
 
@@ -113,7 +122,7 @@ export class InGameDialog extends GameMenu {
       this.LBL_MESSAGE.show();
       return;
     }
-    
+
     if (this.bottomBar.position.y < -(GameState.ResolutionManager.getViewportHeight() / 2) + LETTERBOX_HEIGHT / 2) {
       this.bottomBar.position.y += 5;
       this.topBar.position.y -= 5;
@@ -142,7 +151,7 @@ export class InGameDialog extends GameMenu {
         this.LBL_MESSAGE.widget.position.y = GameState.ResolutionManager.getViewportHeight() / 2 - 50;
       }
       commitGuiTransform(this.LBL_MESSAGE.widget);
-      this.LBL_MESSAGE.box = new THREE.Box2(new THREE.Vector2(this.LBL_MESSAGE.widget.position.x - width / 2, this.LBL_MESSAGE.widget.position.y - height / 2), new THREE.Vector2(this.LBL_MESSAGE.widget.position.x + width / 2, this.LBL_MESSAGE.widget.position.y + height / 2));
+      this.LBL_MESSAGE.box = new Box2(new Vector2(this.LBL_MESSAGE.widget.position.x - width / 2, this.LBL_MESSAGE.widget.position.y - height / 2), new Vector2(this.LBL_MESSAGE.widget.position.x + width / 2, this.LBL_MESSAGE.widget.position.y + height / 2));
     }
   }
 
@@ -206,5 +215,5 @@ export class InGameDialog extends GameMenu {
     if(!this.LB_REPLIES.isVisible()) return;
     this.LB_REPLIES.directionalNavigate('down');
   }
-  
+
 }

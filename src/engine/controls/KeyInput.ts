@@ -97,9 +97,12 @@ export class KeyInput {
     if(!this.pressed) this.pressed = true;
   }
 
+  /**
+   * A press made and released between two frames still counts for the next
+   * frame; Keyboard.onFrameEnd clears `pressed`.
+   */
   keyUp(){
     this.down = false;
-    this.pressed = false;
   }
 
 }

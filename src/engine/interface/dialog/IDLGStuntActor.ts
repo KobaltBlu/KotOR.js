@@ -1,6 +1,6 @@
 import type { GameObject } from "@engine/module/GameObject";
 import { OdysseyModelAnimation } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import type { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 
 /**
  * IDLGStuntActor interface.
@@ -15,7 +15,7 @@ import { OdysseyModel3D } from "@engine/render/three/odyssey";
 export interface IDLGStuntActor {
   participant: string;
   resref: string;
-  model?: OdysseyModel3D;
+  model?: GpuOdysseyModel;
   gameObject?: GameObject;
   animations?: OdysseyModelAnimation[];
 }

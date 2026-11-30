@@ -8,7 +8,7 @@
  * (no clearAxisPhysics on clamp).
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
 
 jest.mock('@engine/runtime/GameState', () => ({
@@ -53,7 +53,7 @@ import { MiniGame } from '@engine/module/minigame/MiniGame';
 describe('MiniGame swoop lateral steer', () => {
   function makeSwoop(): {
     mg: MiniGame;
-    keepInTunnel: (offset: THREE.Vector3) => void;
+    keepInTunnel: (offset: Vector3) => void;
   } {
     const mg = Object.create(MiniGame.prototype) as MiniGame;
     mg.type = MiniGameType.SWOOPRACE;
@@ -62,28 +62,28 @@ describe('MiniGame swoop lateral steer', () => {
     mg.axisMode = 1;
     mg.useInertia = 1;
     mg.physicsPrev = {
-      acceleration: new THREE.Vector3(),
-      velocity: new THREE.Vector3(),
+      acceleration: new Vector3(),
+      velocity: new Vector3(),
     };
     mg.physicsNext = {
-      acceleration: new THREE.Vector3(),
-      velocity: new THREE.Vector3(),
+      acceleration: new Vector3(),
+      velocity: new Vector3(),
     };
-    mg.lastAxisInput = new THREE.Vector3();
-    mg.axisVelocity = new THREE.Vector3();
+    mg.lastAxisInput = new Vector3();
+    mg.axisVelocity = new Vector3();
     mg.player = {
-      playerOffset: new THREE.Vector3(),
+      playerOffset: new Vector3(),
       lateralForce: 0,
       tunnel: {
-        pos: new THREE.Vector3(20, 0, 0),
-        neg: new THREE.Vector3(-20, 0, 0),
+        pos: new Vector3(20, 0, 0),
+        neg: new Vector3(-20, 0, 0),
       },
-      tunnelInfinite: new THREE.Vector3(0, 0, 0),
-      origin: new THREE.Vector3(0, 0, 0),
+      tunnelInfinite: new Vector3(0, 0, 0),
+      origin: new Vector3(0, 0, 0),
       rotate: () => {},
     } as any;
 
-    const keepInTunnel = (offset: THREE.Vector3) => {
+    const keepInTunnel = (offset: Vector3) => {
       const clampAxis = (
         value: number,
         infinite: number,
@@ -173,16 +173,16 @@ describe('MiniGame swoop lateral steer', () => {
     mg.movementPerSec = 90;
     mg.axisMode = 1;
     mg.physicsPrev = {
-      acceleration: new THREE.Vector3(),
-      velocity: new THREE.Vector3(),
+      acceleration: new Vector3(),
+      velocity: new Vector3(),
     };
     mg.physicsNext = {
-      acceleration: new THREE.Vector3(),
-      velocity: new THREE.Vector3(),
+      acceleration: new Vector3(),
+      velocity: new Vector3(),
     };
-    mg.lastAxisInput = new THREE.Vector3();
-    mg.axisVelocity = new THREE.Vector3();
-    mg.player = { playerOffset: new THREE.Vector3(), rotate: () => {} } as any;
+    mg.lastAxisInput = new Vector3();
+    mg.axisVelocity = new Vector3();
+    mg.player = { playerOffset: new Vector3(), rotate: () => {} } as any;
 
     const dt = 1 / 30;
     // remap (x,0,z) → (-z, 0, -x)
@@ -243,13 +243,13 @@ describe('MiniGame swoop lateral steer', () => {
     const z = stack.pop();
     const y = stack.pop();
     const x = stack.pop();
-    const v = new THREE.Vector3(x, y, z);
+    const v = new Vector3(x, y, z);
     expect(v.x).toBe(20);
     expect(v.y).toBe(0);
     expect(v.z).toBe(0);
     // Pre-fix bug: first pop into.x swapped X/Z → TunnelX stayed 0.
     const wrongStack = [20, 0, 0];
-    const wrong = new THREE.Vector3(wrongStack.pop(), wrongStack.pop(), wrongStack.pop());
+    const wrong = new Vector3(wrongStack.pop(), wrongStack.pop(), wrongStack.pop());
     expect(wrong.x).toBe(0);
     expect(wrong.z).toBe(20);
   });

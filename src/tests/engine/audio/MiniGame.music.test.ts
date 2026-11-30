@@ -79,13 +79,6 @@ jest.mock('@engine/module/minigame/MiniGameTrack', () => ({
   },
 }));
 
-jest.mock('three', () => ({
-  Vector3: class {
-    x = 0; y = 0; z = 0;
-    set() { return this; }
-    copy() { return this; }
-  },
-}));
 
 import { MiniGame } from '@engine/module/minigame/MiniGame';
 

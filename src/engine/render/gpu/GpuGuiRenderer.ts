@@ -1,0 +1,214 @@
+import { BufferUsage, ShaderStage, type PostEffect, type PostEffectTarget, type Texture } from "@gpu";
+import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiSceneNode, type GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
+import guiSource from "@engine/render/gpu/shaders/odysseyGui.wgsl";
+import noiseSource from "@engine/render/gpu/shaders/simplexNoise.wgsl";
+
+/**
+ * The game GUI as the last final-stage post effect: menus, the HUD, dialog
+ * and their text drawn over the finished frame from the GUI draw list, in
+ * texture runs with alpha blending.
+ */
+/** Pixel scissor (x, y, w, h) for an NDC clip rectangle; full target for none, null when empty. */
+export function scissorRect(clip: readonly number[] | null, width: number, height: number): [number, number, number, number] | null {
+  if (!clip) return [0, 0, width, height];
+  const x0 = Math.max(0, Math.floor((clip[0] + 1) * 0.5 * width));
+  const x1 = Math.min(width, Math.ceil((clip[2] + 1) * 0.5 * width));
+  const y0 = Math.max(0, Math.floor((1 - clip[3]) * 0.5 * height));
+  const y1 = Math.min(height, Math.ceil((1 - clip[1]) * 0.5 * height));
+  return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
+}
+
+export class GpuGuiRenderer implements PostEffect {
+  readonly stage = 'final' as const;
+  enabled = true;
+  /** Clear the target to this colour first (offscreen GUI scenes); null draws over it. */
+  clearColor: GPUColor | null = null;
+  readonly list = new GpuGuiDrawList();
+  /** Resolves a GUI texture by resref (null until loaded). */
+  textureFor: (name: string) => Texture | null = () => null;
+  /** Whether a texture draws additively (TXI `blending additive`: black adds nothing). */
+  additiveFor: (texture: Texture) => boolean = () => false;
+  private readonly layout: GPUBindGroupLayout;
+  private readonly pipelineLayout: GPUPipelineLayout;
+  private readonly module: GPUShaderModule;
+  private readonly sampler: GPUSampler;
+  private readonly blank: GPUTexture;
+  private readonly blankView: GPUTextureView;
+  /** Transparent stand-in for a highlight map still loading, so it adds nothing until it arrives. */
+  private readonly pending: GPUTexture;
+  private readonly pendingView: GPUTextureView;
+  private readonly pipelines = new Map<string, GPURenderPipeline>();
+  private readonly groups = new Map<GPUTexture | Texture, Map<GPUTexture | Texture, GPUBindGroup>>();
+  private readonly views = new WeakMap<object, GPUTextureView>();
+  private buffer: GPUBuffer | null = null;
+
+  constructor(private readonly device: GPUDevice) {
+    this.layout = device.createBindGroupLayout({
+      label: 'gui',
+      entries: [
+        { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 1, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 2, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      ],
+    });
+    this.pipelineLayout = device.createPipelineLayout({ label: 'gui', bindGroupLayouts: [this.layout] });
+    this.module = device.createShaderModule({ label: 'odyssey-gui', code: noiseSource + guiSource });
+    this.sampler = device.createSampler({ label: 'gui', minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    this.blank = device.createTexture({ label: 'gui-blank', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    device.queue.writeTexture({ texture: this.blank }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
+    this.blankView = this.blank.createView();
+    this.pending = device.createTexture({ label: 'gui-pending', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    device.queue.writeTexture({ texture: this.pending }, new Uint8Array([0, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1]);
+    this.pendingView = this.pending.createView();
+  }
+
+  /** Build this frame's GUI from the scene tree and the GUI camera's projection × view. */
+  update(root: GuiSceneNode | undefined, viewProjection: ArrayLike<number>, world?: GuiWorldSprites): void {
+    this.list.build(root, viewProjection, world);
+  }
+
+  encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
+    const list = this.list;
+    const clearOnly = (): void => {
+      if (!this.clearColor) return;
+      encoder.beginRenderPass({
+        label: 'gui-clear',
+        colorAttachments: [{ view: target.color.createView(), loadOp: 'clear', clearValue: this.clearColor, storeOp: 'store' }],
+      }).end();
+    };
+    if (!list.vertexCount) {
+      clearOnly();
+      return;
+    }
+    const draws: { group: GPUBindGroup; first: number; count: number; clip: readonly number[] | null; additive: boolean }[] = [];
+    for (const batch of list.batches) {
+      const border = batch.border ? this.textureFor(batch.border) : null;
+      const highlight = batch.highlight ? this.textureFor(batch.highlight) : null;
+      // A map still loading: skip rather than draw it white; a highlight still
+      // loading over a ready border adds nothing until it arrives.
+      if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
+      const highlightSlot = highlight ?? (batch.highlight ? this.pending : null);
+      draws.push({ group: this.group(border, highlightSlot), first: batch.first, count: batch.count, clip: batch.clip, additive: !!border && this.additiveFor(border) });
+    }
+    if (!draws.length) {
+      clearOnly();
+      return;
+    }
+    const bytes = list.vertexCount * GUI_VERTEX_FLOATS * 4;
+    this.ensureBuffer(bytes);
+    this.device.queue.writeBuffer(this.buffer!, 0, list.vertices.buffer, list.vertices.byteOffset, bytes);
+    const pass = encoder.beginRenderPass({
+      label: 'gui',
+      colorAttachments: [this.clearColor
+        ? { view: target.color.createView(), loadOp: 'clear', clearValue: this.clearColor, storeOp: 'store' }
+        : { view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
+    });
+    pass.setVertexBuffer(0, this.buffer!);
+    let additive: boolean | null = null;
+    const width = target.color.width, height = target.color.height;
+    let clip: readonly number[] | null = null;
+    for (const draw of draws) {
+      if (draw.clip !== clip) {
+        clip = draw.clip;
+        const rect = scissorRect(clip, width, height);
+        if (!rect) { clip = null; pass.setScissorRect(0, 0, width, height); continue; }
+        pass.setScissorRect(rect[0], rect[1], rect[2], rect[3]);
+      }
+      if (draw.additive !== additive) {
+        additive = draw.additive;
+        pass.setPipeline(this.pipeline(target.format, additive));
+      }
+      pass.setBindGroup(0, draw.group);
+      pass.draw(draw.count, 1, draw.first);
+    }
+    pass.end();
+  }
+
+  dispose(): void {
+    this.buffer?.destroy();
+    this.buffer = null;
+    this.blank.destroy();
+    this.pending.destroy();
+    this.groups.clear();
+  }
+
+  private ensureBuffer(bytes: number): void {
+    if (this.buffer && this.buffer.size >= bytes) return;
+    this.buffer?.destroy();
+    const size = Math.max(64 * 1024, 1 << Math.ceil(Math.log2(bytes)));
+    this.buffer = this.device.createBuffer({ label: 'gui-vertices', size, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST });
+  }
+
+  private view(texture: Texture | null): GPUTextureView {
+    if (!texture) return this.blankView;
+    let view = this.views.get(texture);
+    if (!view) {
+      view = texture.createView({ dimension: '2d' });
+      this.views.set(texture, view);
+    }
+    return view;
+  }
+
+  private group(border: Texture | null, highlight: Texture | GPUTexture | null): GPUBindGroup {
+    const a = border ?? this.blank, b = highlight ?? this.blank;
+    let inner = this.groups.get(a);
+    if (!inner) this.groups.set(a, inner = new Map());
+    let group = inner.get(b);
+    if (!group) {
+      group = this.device.createBindGroup({
+        label: 'gui',
+        layout: this.layout,
+        entries: [
+          { binding: 0, resource: this.view(border) },
+          { binding: 1, resource: highlight === this.pending ? this.pendingView : this.view(highlight as Texture | null) },
+          { binding: 2, resource: this.sampler },
+        ],
+      });
+      inner.set(b, group);
+    }
+    return group;
+  }
+
+  private pipeline(format: GPUTextureFormat, additive: boolean): GPURenderPipeline {
+    const key = additive ? `${format}+add` : format;
+    let pipeline = this.pipelines.get(key);
+    if (!pipeline) {
+      const stride = GUI_VERTEX_FLOATS * 4;
+      pipeline = this.device.createRenderPipeline({
+        label: 'gui',
+        layout: this.pipelineLayout,
+        vertex: {
+          module: this.module,
+          entryPoint: 'vs_main',
+          buffers: [{
+            arrayStride: stride,
+            attributes: [
+              { shaderLocation: 0, offset: 0, format: 'float32x2' },
+              { shaderLocation: 1, offset: 8, format: 'float32x2' },
+              { shaderLocation: 2, offset: 16, format: 'float32x4' },
+              { shaderLocation: 3, offset: 32, format: 'float32x4' },
+              { shaderLocation: 4, offset: 48, format: 'float32x2' },
+            ],
+          }],
+        },
+        fragment: {
+          module: this.module,
+          entryPoint: 'fs_main',
+          targets: [{
+            format,
+            blend: additive ? {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
+              alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+            } : {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            },
+          }],
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+      this.pipelines.set(key, pipeline);
+    }
+    return pipeline;
+  }
+}

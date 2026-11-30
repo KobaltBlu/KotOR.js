@@ -1,4 +1,6 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
@@ -9,7 +11,6 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
-import { OdysseyFace3 } from "@engine/render/three/odyssey";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { ResourceLoader } from "@engine/loaders";
 // import { GameObjectManager, PartyManager, FactionManager } from "@engine/managers";
@@ -21,7 +22,6 @@ import { EncounterSpawnEntry } from "@engine/module/encounter/EncounterSpawnEntr
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import type { Creature } from "@engine/module/Creature";
 import { findHiddenWalkLocation, findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
-import type { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { encounterSerializer } from "@engine/module/serialization/EncounterSerializer";
 import {
@@ -426,7 +426,7 @@ const NONVISIBLE_SENTINEL = -1;
  */
 function pickSpawnPosition(
   encounter: Encounter
-): { pos: THREE.Vector3; facing: number } | undefined {
+): { pos: Vector3; facing: number } | undefined {
   const area = encounter.area || GameState.module?.area;
   const last = encounter.lastEntered as Creature | undefined;
   const result = {
@@ -461,7 +461,7 @@ function pickSpawnPosition(
     usedSpawnPoint = true;
   }
 
-  const scratch = new THREE.Vector3();
+  const scratch = new Vector3();
   if(area && usedSpawnPoint){
     // : find safe location(spawnPoint, 20) — on success use it; on fail fall through
     if(findOpenWalkLocation(area, result.pos, scratch, { radius: 20 })){
@@ -542,7 +542,7 @@ function spawnCreatureFromSpawnList(encounter: Encounter): Creature | undefined 
   encounter.spawnList.shift();
 
   area.attachObject(creature);
-  void creature.loadModel?.().then((model: OdysseyModel3D) => {
+  void creature.loadModel?.().then((model: GpuOdysseyModel) => {
     if(!model) return;
     model.userData.gameObject = creature;
     model.hasCollision = true;
@@ -726,7 +726,7 @@ export class Encounter extends GameObject {
       spawnCreatureFromSpawnList(this);
     }
 
-    this.mesh.visible = ConfigClient.get('Game.debug.trigger_geometry_show') ? true : false;
+    DebugDraw.setVisible(this.debugDrawId, !!ConfigClient.get('Game.debug.trigger_geometry_show'));
 
   }
 
@@ -870,47 +870,31 @@ export class Encounter extends GameObject {
     }
   }
 
+  /** Id of this encounter's polygon in {@link DebugDraw}. */
+  readonly debugDrawId = DebugDraw.newId('encounter');
+
+  /** Encounter polygons are in world space; the box spans ±100 in z. */
   buildGeometry(){
-    let trigGeom = this.getGeometry();
-
-    let material = new THREE.MeshBasicMaterial({
-      color: new THREE.Color( 0xFFFFFF ),
-      side: THREE.DoubleSide
-    });
-
-    this.mesh = new THREE.Mesh( trigGeom, material );
-    this.box.setFromObject(this.mesh);
+    this.box.setFromPoints(this.vertices);
     this.box.min.z -= 100;
     this.box.max.z += 100;
 
-    this.mesh.userData.gameObject = this;
-    this.mesh.visible = false;
-    GameState.group.triggers.add(this.mesh);
+    DebugDraw.polygon(this.debugDrawId, DebugDrawChannel.TRIGGERS, this.vertices, 0xFFFFFF, 1, { visible: false });
   }
 
-  getGeometry(){
-    let trigGeom = new THREE.BufferGeometry();
-    let vertices = this.vertices.slice();
-    let faces: any[] = [];
-
-    try{
-      let holes: any = [];
-      let triangles = THREE.ShapeUtils.triangulateShape ( vertices, holes );
-      for( let i = 0; i < triangles.length; i++ ){
-        faces.push( new OdysseyFace3( triangles[i][0], triangles[i][1], triangles[i][2] ));
-      }
-    }catch(e){
-      console.error('Trigger', 'Failed to generate faces', {
-        trigger: this,
-        error: e
-      })
+  /**
+   * Encounter bounds come from the polygon, not from a model under the
+   * container, so the generic mesh-based refresh would leave the box empty.
+   */
+  computeBoundingBox(force: boolean = false){
+    if(force || this.collisionBoundsDirty || this.collisionMatrixDirty){
+      this.box.setFromPoints(this.vertices);
+      this.box.min.z -= 100;
+      this.box.max.z += 100;
+      this.collisionBoundsDirty = false;
+      this.collisionMatrixDirty = false;
     }
-
-    // trigGeom.computeFaceNormals;
-    trigGeom.computeVertexNormals();
-    trigGeom.computeBoundingSphere();
-
-    return trigGeom;
+    return this.box;
   }
 
   loadScripts(){
@@ -939,6 +923,7 @@ export class Encounter extends GameObject {
 
   destroy(): void {
     super.destroy();
+    DebugDraw.remove(this.debugDrawId);
   }
 
   save(){

@@ -19,7 +19,7 @@ import type { IGFFFieldJSON } from "@core/interface/resource/IGFFFieldJSON";
  * const nameField = new GFFField(GFFDataType.CExoString, 'Name', 'PlayerName');
  * 
  * // Create a vector field
- * const positionField = new GFFField(GFFDataType.VECTOR, 'Position', new THREE.Vector3(1, 2, 3));
+ * const positionField = new GFFField(GFFDataType.VECTOR, 'Position', new Vector3(1, 2, 3));
  * 
  * // Create a nested structure field
  * const structField = new GFFField(GFFDataType.STRUCT, 'CreatureData');
@@ -99,7 +99,7 @@ export class GFFField {
    * const nameField = new GFFField(GFFDataType.CExoString, 'Name', 'PlayerName');
    * 
    * // Create a vector field with initial position
-   * const posField = new GFFField(GFFDataType.VECTOR, 'Position', new THREE.Vector3(1, 2, 3));
+   * const posField = new GFFField(GFFDataType.VECTOR, 'Position', new Vector3(1, 2, 3));
    * 
    * // Create a localized string field
    * const locField = new GFFField(GFFDataType.CEXOLOCSTRING, 'Description');
@@ -217,7 +217,7 @@ export class GFFField {
    * const intField = new GFFField(GFFDataType.INT, 'Level', 5);
    * console.log(intField.getValue); // 5
    * 
-   * const vectorField = new GFFField(GFFDataType.VECTOR, 'Position', new THREE.Vector3(1, 2, 3));
+   * const vectorField = new GFFField(GFFDataType.VECTOR, 'Position', new Vector3(1, 2, 3));
    * console.log(vectorField.getValue); // Vector3 {x: 1, y: 2, z: 3}
    * ```
    */
@@ -235,11 +235,11 @@ export class GFFField {
   /**
    * Gets the 3D vector value for VECTOR type fields.
    * 
-   * @returns {THREE.Vector3} The 3D vector value
+   * @returns {Vector3} The 3D vector value
    * 
    * @example
    * ```typescript
-   * const vectorField = new GFFField(GFFDataType.VECTOR, 'Position', new THREE.Vector3(1, 2, 3));
+   * const vectorField = new GFFField(GFFDataType.VECTOR, 'Position', new Vector3(1, 2, 3));
    * const position = vectorField.getVector;
    * console.log(position.x, position.y, position.z); // 1, 2, 3
    * ```
@@ -359,11 +359,11 @@ export class GFFField {
   /**
    * Gets the 3D orientation value for ORIENTATION type fields.
    * 
-   * @returns {THREE.Quaternion} The 3D orientation quaternion
+   * @returns {Quaternion} The 3D orientation quaternion
    * 
    * @example
    * ```typescript
-   * const orientField = new GFFField(GFFDataType.ORIENTATION, 'Rotation', new THREE.Quaternion(0, 0, 0, 1));
+   * const orientField = new GFFField(GFFDataType.ORIENTATION, 'Rotation', new Quaternion(0, 0, 0, 1));
    * const rotation = orientField.getOrientation;
    * console.log(rotation.x, rotation.y, rotation.z, rotation.w); // 0, 0, 0, 1
    * ```
@@ -418,7 +418,7 @@ export class GFFField {
    * 
    * // Vector field
    * const posField = new GFFField(GFFDataType.VECTOR, 'Position');
-   * posField.setValue(new THREE.Vector3(1, 2, 3));
+   * posField.setValue(new Vector3(1, 2, 3));
    * 
    * // Localized string field
    * const descField = new GFFField(GFFDataType.CEXOLOCSTRING, 'Description');
@@ -620,13 +620,13 @@ export class GFFField {
   /**
    * Sets the 3D vector value for VECTOR type fields.
    * 
-   * @param {THREE.Vector3} v - The 3D vector to set
+   * @param {Vector3} v - The 3D vector to set
    * @returns {this} This field instance for method chaining
    * 
    * @example
    * ```typescript
    * const vectorField = new GFFField(GFFDataType.VECTOR, 'Position');
-   * vectorField.setVector(new THREE.Vector3(1, 2, 3));
+   * vectorField.setVector(new Vector3(1, 2, 3));
    * ```
    */
   setVector(v: {x: number, y: number, z: number}): this {
@@ -637,13 +637,13 @@ export class GFFField {
   /**
    * Sets the 3D orientation value for ORIENTATION type fields.
    * 
-   * @param {THREE.Quaternion} v - The 3D orientation quaternion to set
+   * @param {Quaternion} v - The 3D orientation quaternion to set
    * @returns {this} This field instance for method chaining
    * 
    * @example
    * ```typescript
    * const orientField = new GFFField(GFFDataType.ORIENTATION, 'Rotation');
-   * orientField.setOrientation(new THREE.Quaternion(0, 0, 0, 1));
+   * orientField.setOrientation(new Quaternion(0, 0, 0, 1));
    * ```
    */
   setOrientation(v: {x: number, y: number, z: number, w: number}): this {

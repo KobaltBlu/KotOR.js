@@ -4,13 +4,9 @@
 import { describe, expect, it, jest } from "@jest/globals";
 
 jest.mock("@engine/runtime/GameState", () => ({ GameState: {} }));
-jest.mock("@engine/render/three/odyssey", () => ({
+jest.mock("@engine/render/odyssey", () => ({
   OdysseyModel3D: class {},
   OdysseyObject3D: class {},
-}));
-jest.mock("@engine/render/three/odyssey/OdysseySkeletonBind", () => ({
-  markOdysseySkeletonsDirtyUnder: () => {},
-  markOdysseySkeletonDirty: () => {},
 }));
 
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";

@@ -36,12 +36,6 @@ jest.mock('@engine/debug/GameDebuggerBridge', () => ({
   },
 }));
 
-jest.mock('@engine/render/OdysseyRenderPipeline', () => ({
-  OdysseyRenderPipeline: {
-    renderFrame: jest.fn(),
-  },
-}));
-
 
 
 jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: {} }));
@@ -85,7 +79,6 @@ jest.mock('@engine/managers/cutscene/dialog-alien-vo', () => ({
 jest.mock('@engine/render/aurora-camera-orientation', () => ({
   auroraCameraLookOrientation: jest.fn(),
 }));
-jest.mock('@engine/render/three/odyssey/OdysseyModel3D', () => ({ OdysseyModel3D: class {} }));
 jest.mock('@engine/dialog/DLGObject', () => ({ DLGObject: class {} }));
 jest.mock('@engine/dialog/DLGNode', () => {
   class DLGNode {

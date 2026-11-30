@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
@@ -19,7 +19,7 @@ export type CreatureEdgeDetour = {
   /** Edge traversal cost (detour length). */
   cost: number;
   /** Waypoint to splice between A and B when walking the edge. */
-  detour: THREE.Vector3;
+  detour: Vector3;
   blockerId: number;
 };
 
@@ -28,8 +28,8 @@ export type CreatureEdgeDetour = {
  */
 export function computeCreatureEdgeDetour(
   area: Area | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   blocker: GameObject,
   owner?: GameObject
 ): CreatureEdgeDetour | undefined {
@@ -50,12 +50,12 @@ export function computeCreatureEdgeDetour(
   const py = dx / len;
 
   const sides = [
-    new THREE.Vector3(
+    new Vector3(
       blocker.position.x + px * radius,
       blocker.position.y + py * radius,
       from.z
     ),
-    new THREE.Vector3(
+    new Vector3(
       blocker.position.x - px * radius,
       blocker.position.y - py * radius,
       from.z

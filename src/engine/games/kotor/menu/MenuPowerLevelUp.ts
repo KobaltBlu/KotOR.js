@@ -1,11 +1,26 @@
+import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
+import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
 import { GameState } from "@engine/runtime/GameState";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
-import { addSpellToDraft } from "@engine/rules/level-up";
+import { addSpellToDraft, removeSpellFromDraft } from "@engine/rules/level-up";
+import {
+  buildForcePowerChart,
+  canChooseForcePower,
+  recommendedForcePowers,
+  type ForcePowerChooser,
+} from "@engine/rules/force-power-chart";
+import type { TalentSpell } from "@engine/talents/TalentSpell";
+import { SkillFlowStatus, SKILL_FLOW_COLOR_YELLOW } from "@engine/gui/protoitem/protoItemHelpers";
+
+/** Enabled Select button text colour. */
+const COLOR_SELECT_ENABLED = { r: 0, g: 0.658824, b: 0.980392 };
 
 /**
- * MenuPowerLevelUp — (pwrlvlup).
+ * MenuPowerLevelUp — (pwrlvlup) the level-up force power chart: each row a
+ * power chain (up to three tiers with arrows), as the feat chart. Picks go
+ * into the level-up draft; Back restores the picks the step opened with.
  */
 export class MenuPowerLevelUp extends GameMenu {
 
@@ -22,14 +37,16 @@ export class MenuPowerLevelUp extends GameMenu {
   ACCEPT_BTN: GUIButton;
   BACK_BTN: GUIButton;
 
-  selectedSpellId: number = -1;
-  chosenSpells: number[] = [];
+  /** The highlighted power (the chart rows read it as `selectedFeat`). */
+  selectedFeat: TalentSpell | null = null;
+  /** The draft's picks and remaining count when the step opened (restored by Back). */
+  private openedWith: { spells: number[]; remaining: number } | null = null;
 
   constructor(){
     super();
     this.gui_resref = 'pwrlvlup';
-    this.background = '';
-    this.voidFill = false;
+    this.background = '1600x1200back';
+    this.voidFill = true;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -38,17 +55,17 @@ export class MenuPowerLevelUp extends GameMenu {
     return new Promise<void>((resolve) => {
       this.BACK_BTN?.addEventListener('click', (e) => {
         e.stopPropagation();
+        this.restoreOpenedPicks();
         this.close();
-        // Return to MAINCG host + LEVELUPPNL child
         GameState.MenuManager.CharGenMain?.show?.();
       });
 
       this.ACCEPT_BTN?.addEventListener('click', (e) => {
         e.stopPropagation();
         const draft = LevelUpManager.draft;
-        if(!draft) return;
-        if(draft.powerPicksRemaining > 0) return;
+        if(!draft || draft.powerPicksRemaining > 0) return;
         LevelUpManager.powersStepDone = true;
+        this.openedWith = null;
         this.close();
         GameState.MenuManager.MenuLevelUp?.applyStepVisibility?.();
         GameState.MenuManager.CharGenMain?.show?.();
@@ -56,7 +73,7 @@ export class MenuPowerLevelUp extends GameMenu {
 
       this.SELECT_BTN?.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.pickSelected();
+        this.onSelectButton();
       });
 
       this.RECOMMENDED_BTN?.addEventListener('click', (e) => {
@@ -64,20 +81,40 @@ export class MenuPowerLevelUp extends GameMenu {
         this.applyRecommended();
       });
 
-      this.LB_POWERS?.addEventListener?.('click', () => {
-        // ListBox item selection handled via onSelect if available
-      });
-
       resolve();
     });
   }
 
   openForLevelUp() {
-    this.chosenSpells = [];
-    this.selectedSpellId = -1;
+    const draft = LevelUpManager.draft;
+    this.openedWith = draft ? { spells: draft.spellsAdded.slice(), remaining: draft.powerPicksRemaining } : null;
+    this.selectedFeat = null;
+    this.open();
+  }
+
+  show() {
+    super.show();
+    this.LB_POWERS?.setProtoBuilder?.(GUIFeatItem);
     this.buildPowerList();
     this.updateRemaining();
-    this.open();
+  }
+
+  private get spells(): TalentSpell[] {
+    return (GameState.SWRuleSet?.spells || []) as TalentSpell[];
+  }
+
+  /** The level-up as the chart rules see it. */
+  private chooser(): ForcePowerChooser | null {
+    const draft = LevelUpManager.draft;
+    const creature = LevelUpManager.creature;
+    if(!draft || !creature) return null;
+    return {
+      classId: draft.classId,
+      totalLevel: draft.newTotalLevel,
+      picksRemaining: draft.powerPicksRemaining | 0,
+      owns: (id) => !!creature.getHasSpell?.(id),
+      chosen: (id) => draft.spellsAdded.indexOf(id) >= 0,
+    };
   }
 
   private updateRemaining() {
@@ -86,88 +123,153 @@ export class MenuPowerLevelUp extends GameMenu {
     this.SELECTIONS_REMAINING_LBL?.setText?.(String(left));
   }
 
-  private buildPowerList() {
-    const creature = LevelUpManager.creature;
-    const draft = LevelUpManager.draft;
-    const cls = creature?.getMainClass?.();
-    const spells = GameState.SWRuleSet?.spells || [];
-    const list: any[] = [];
-    for(let i = 0; i < spells.length; i++){
-      const spell = spells[i];
-      if(!spell || spell.label == '****') continue;
-      const id = typeof spell.id === 'number' ? spell.id : i;
-      if(creature?.getHasSpell?.(id)) continue;
-      if(draft?.spellsAdded.indexOf(id) >= 0) continue;
-      // Prefer force powers usable by class when helper exists
-      if(typeof (spell as any).getForceHostile === 'undefined' && !(cls as any)?.spellcaster) continue;
-      list.push(spell);
-    }
-    this.LB_POWERS?.setItems?.(list);
-    if(list.length && typeof (this.LB_POWERS as any)?.onItemClick === 'undefined'){
-      // Select first by default for keyboard-less UX
-      this.selectSpell(list[0]);
-    }
-    // Hook item click if list box supports setProtoBuilder / onSelect
-    if(this.LB_POWERS && !(this.LB_POWERS as any)._levelUpBound){
-      (this.LB_POWERS as any)._levelUpBound = true;
-      const lb: any = this.LB_POWERS;
-      const orig = lb.onItemClick || lb.select;
-      lb.addEventListener?.('click', () => {
-        const item = lb.selectedItem || lb.getSelectedItem?.();
-        if(item) this.selectSpell(item);
-      });
-      void orig;
+  buildPowerList() {
+    const rows = buildForcePowerChart(this.spells);
+    this.LB_POWERS?.setItems?.(rows);
+    if(this.selectedFeat){
+      this.refreshSlotVisuals();
+      this.updateSelectButtonState();
+    }else if(rows[0]?.[0]){
+      this.selectFeat(rows[0][0]);
     }
   }
 
-  selectSpell(spell: any) {
-    const id = typeof spell?.id === 'number' ? spell.id : (spell?.__index | 0);
-    this.selectedSpellId = id;
-    const name = spell?.name != null
-      ? (GameState.TLKManager.GetStringById?.(spell.name)?.Value
-        ?? GameState.TLKManager.TLKStrings?.[spell.name]?.Value
-        ?? '')
-      : '';
-    const desc = spell?.description != null
-      ? (GameState.TLKManager.GetStringById?.(spell.description)?.Value
-        ?? GameState.TLKManager.TLKStrings?.[spell.description]?.Value
-        ?? '')
-      : '';
-    this.LBL_POWER?.setText?.(name);
-    this.LB_DESC?.setItem?.(desc);
+  /** Chosen this level → Chosen; known → Owned; learnable now → Available; else Locked. */
+  getFeatSlotStatus(spell: TalentSpell): SkillFlowStatus {
+    const chooser = this.chooser();
+    if(!spell || !chooser) return SkillFlowStatus.Locked;
+    if(chooser.chosen(spell.id)) return SkillFlowStatus.Chosen;
+    if(chooser.owns(spell.id)) return SkillFlowStatus.Owned;
+    if(canChooseForcePower(spell, chooser)) return SkillFlowStatus.Available;
+    return SkillFlowStatus.Locked;
   }
 
-  pickSelected() {
+  /** Highlight a power: its name and description, and the Select button's state. */
+  selectFeat(spell: TalentSpell) {
+    this.selectedFeat = spell;
+    this.LBL_POWER?.setText?.(this.tlk(spell?.name));
+    this.LB_DESC?.setItem?.(this.tlk(spell?.spelldesc ?? (spell as any)?.description));
+    this.updateSelectButtonState();
+    this.refreshSlotVisuals();
+  }
+
+  /** @deprecated use selectFeat */
+  selectSpell(spell: TalentSpell) {
+    this.selectFeat(spell);
+  }
+
+  private tlk(strref: number | undefined): string {
+    if(strref == null || strref < 0) return '';
+    return GameState.TLKManager.GetStringById?.(strref)?.Value
+      ?? GameState.TLKManager.TLKStrings?.[strref]?.Value
+      ?? '';
+  }
+
+  updateSelectButtonState() {
+    const btn = this.SELECT_BTN;
+    if(!btn) return;
+    const status = this.getFeatSlotStatus(this.selectedFeat as TalentSpell);
+    const enabled = status === SkillFlowStatus.Available || status === SkillFlowStatus.Chosen;
+    btn.disableSelection = !enabled;
+    if(enabled){
+      btn.setBorderColor?.(SKILL_FLOW_COLOR_YELLOW.r, SKILL_FLOW_COLOR_YELLOW.g, SKILL_FLOW_COLOR_YELLOW.b);
+      btn.setTextColor?.(COLOR_SELECT_ENABLED.r, COLOR_SELECT_ENABLED.g, COLOR_SELECT_ENABLED.b);
+    }else{
+      btn.setTextColor?.(0.5, 0.5, 0.5);
+    }
+  }
+
+  refreshSlotVisuals() {
+    const rows = this.LB_POWERS?.children;
+    if(!rows) return;
+    for(let i = 0; i < rows.length; i++){
+      (rows[i] as any).refreshSlotVisuals?.();
+    }
+  }
+
+  /** Add the highlighted power, or take back one chosen this level (and the tiers built on it). */
+  onSelectButton() {
     const draft = LevelUpManager.draft;
-    if(!draft || this.selectedSpellId < 0) return;
-    if(!addSpellToDraft(draft, this.selectedSpellId)) return;
-    this.chosenSpells.push(this.selectedSpellId);
+    const spell = this.selectedFeat;
+    if(!draft || !spell) return;
+    const status = this.getFeatSlotStatus(spell);
+    if(status === SkillFlowStatus.Chosen){
+      this.removeChosen(spell.id);
+    }else if(status === SkillFlowStatus.Available){
+      addSpellToDraft(draft, spell.id);
+    }else{
+      return;
+    }
     this.updateRemaining();
     this.buildPowerList();
   }
 
-  applyRecommended() {
+  /** @deprecated use onSelectButton */
+  pickSelected() {
+    this.onSelectButton();
+  }
+
+  /** Drop a chosen power and any chosen power that no longer has its prerequisites. */
+  private removeChosen(spellId: number) {
     const draft = LevelUpManager.draft;
-    const creature = LevelUpManager.creature;
-    const cls = creature?.getMainClass?.();
-    if(!draft || !cls) return;
-    const spells = GameState.SWRuleSet?.spells || [];
-    for(let recom = 1; recom <= 40 && draft.powerPicksRemaining > 0; recom++){
-      for(let i = 0; i < spells.length && draft.powerPicksRemaining > 0; i++){
-        const spell = spells[i];
-        if(!spell || spell.label == '****') continue;
-        const id = typeof spell.id === 'number' ? spell.id : i;
-        if(creature.getHasSpell(id) || draft.spellsAdded.indexOf(id) >= 0) continue;
-        if(typeof (spell as any).getRecom === 'function'){
-          if((spell as any).getRecom(cls) != recom) continue;
-        }else if(recom > 1){
-          continue;
+    const chooser = this.chooser();
+    if(!draft || !chooser) return;
+    removeSpellFromDraft(draft, spellId);
+    let changed = true;
+    while(changed){
+      changed = false;
+      for(const id of draft.spellsAdded.slice()){
+        const spell = this.spells[id];
+        const met = (spell?.prerequisites ?? []).every((p) => chooser.owns(p) || chooser.chosen(p));
+        if(!met){
+          removeSpellFromDraft(draft, id);
+          changed = true;
         }
-        addSpellToDraft(draft, id);
-        this.chosenSpells.push(id);
       }
     }
+  }
+
+  /** Take the recommended powers for the creature's alignment with the picks left. */
+  applyRecommended() {
+    const draft = LevelUpManager.draft;
+    const chooser = this.chooser();
+    const creature = LevelUpManager.creature as { goodEvil?: number } | null;
+    if(!draft || !chooser) return;
+    for(const spell of recommendedForcePowers(this.spells, chooser, creature?.goodEvil ?? 50)){
+      addSpellToDraft(draft, spell.id);
+    }
     this.updateRemaining();
     this.buildPowerList();
+  }
+
+  private restoreOpenedPicks() {
+    const draft = LevelUpManager.draft;
+    if(!draft || !this.openedWith) return;
+    draft.spellsAdded = this.openedWith.spells.slice();
+    draft.powerPicksRemaining = this.openedWith.remaining;
+    this.openedWith = null;
+  }
+
+  /** Y takes the recommended picks. */
+  triggerControllerYPress() {
+    this.RECOMMENDED_BTN?.click();
+  }
+
+  /** Start accepts, like A on the accept button. */
+  triggerControllerStartPress() {
+    this.ACCEPT_BTN?.click();
+  }
+
+  /** X picks the highlighted power. */
+  triggerControllerXPress() {
+    this.SELECT_BTN?.click();
+  }
+
+  getPadButtonGlyphs(): PadControlGlyph[] {
+    const glyphs = super.getPadButtonGlyphs();
+    this.addPadGlyph(glyphs, 'x', this.SELECT_BTN);
+    this.addPadGlyph(glyphs, 'y', this.RECOMMENDED_BTN);
+    this.addPadGlyph(glyphs, 'start', this.ACCEPT_BTN);
+    return glyphs;
   }
 }

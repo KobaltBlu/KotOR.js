@@ -2,12 +2,12 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { applyProtoTemplateSkin } from "@engine/gui/listrow/applyProtoTemplateSkin";
 
 describe("applyProtoTemplateSkin font bind", () => {
   it("sets uniforms.map and USE_MAP so glyph alpha is available immediately", () => {
-    const font = new THREE.Texture();
+    const font = new OdysseyTexture();
     const template = {
       guiFont: { name: "fnt_dialog16x16" },
       text: {
@@ -18,13 +18,17 @@ describe("applyProtoTemplateSkin font bind", () => {
       },
     } as any;
 
-    const rowMat = new THREE.ShaderMaterial({
+    const rowMat = {
       uniforms: {
-        map: { value: null },
+        map: { value: null as unknown },
         alphaTest: { value: 1 },
       },
-      defines: { GUI_SORT: "" },
-    });
+      defines: { GUI_SORT: "" } as Record<string, string>,
+      needsUpdate: false,
+      uniformsNeedUpdate: false,
+      alphaTest: 1,
+      transparent: false,
+    };
     const row = {
       guiFont: undefined,
       text: {
@@ -47,13 +51,7 @@ describe("applyProtoTemplateSkin font bind", () => {
 
 describe("TextureLoader.enQueue cache-hit onLoad order", () => {
   it("does not invoke onLoad until uniforms.map is assigned", async () => {
-    // Load TextureLoader + three in one module graph so instanceof ShaderMaterial matches.
     jest.resetModules();
-    jest.doMock("@engine/render/three/odyssey/OdysseyMaterialBuilder", () => ({
-      OdysseyMaterialBuilder: {
-        applyTXIToMaterial: jest.fn(() => Promise.resolve()),
-      },
-    }));
     jest.doMock("@engine/loaders/TPCLoader", () => ({
       TPCLoader: jest.fn().mockImplementation(() => ({ fetch: jest.fn() })),
     }));
@@ -64,23 +62,19 @@ describe("TextureLoader.enQueue cache-hit onLoad order", () => {
       })),
     }));
 
-    const THREE2 = await import("three");
     const { TextureLoader } = await import("@engine/loaders/TextureLoader");
     const { TextureType } = await import("@core/enums/loaders/TextureType");
+    const { OdysseyTexture: Tex } = await import("@engine/render/odyssey/OdysseyTexture");
 
     const name = "fnt_test_dialog";
-    const cached = new THREE2.Texture() as any;
+    const cached = new Tex() as any;
     TextureLoader.guiTextures.set(name, cached);
 
-    const material = new THREE2.ShaderMaterial({
-      uniforms: {
-        map: { value: null },
-      },
-      defines: { GUI_SORT: "" },
-    });
+    const { GuiMaterial } = await import("@engine/gui/GuiMaterial");
+    const material = new GuiMaterial();
 
     let onLoadCalls = 0;
-    let mapAtOnLoad: THREE.Texture | null | undefined;
+    let mapAtOnLoad: unknown;
 
     TextureLoader.enQueue(name, material, TextureType.TEXTURE, () => {
       onLoadCalls++;
@@ -103,13 +97,8 @@ describe("TextureLoader.enQueue cache-hit onLoad order", () => {
     TextureLoader.guiTextures.delete(name);
   });
 
-  it("assignMaterialTexture binds map on SpriteMaterial", async () => {
+  it("assignMaterialTexture binds a uniform slot and its has-flag", async () => {
     jest.resetModules();
-    jest.doMock("@engine/render/three/odyssey/OdysseyMaterialBuilder", () => ({
-      OdysseyMaterialBuilder: {
-        applyTXIToMaterial: jest.fn(() => Promise.resolve()),
-      },
-    }));
     jest.doMock("@engine/loaders/TPCLoader", () => ({
       TPCLoader: jest.fn().mockImplementation(() => ({ fetch: jest.fn() })),
     }));
@@ -120,12 +109,14 @@ describe("TextureLoader.enQueue cache-hit onLoad order", () => {
       })),
     }));
 
-    const THREE2 = await import("three");
     const { TextureLoader } = await import("@engine/loaders/TextureLoader");
+    const { GuiMaterial } = await import("@engine/gui/GuiMaterial");
+    const { OdysseyTexture: Tex } = await import("@engine/render/odyssey/OdysseyTexture");
 
-    const texture = new THREE2.Texture();
-    const material = new THREE2.SpriteMaterial();
-    TextureLoader.assignMaterialTexture(material, texture);
-    expect(material.map).toBe(texture);
+    const texture = new Tex();
+    const material = new GuiMaterial();
+    TextureLoader.assignMaterialTexture(material, texture, 'fillMap');
+    expect(material.uniforms.fillMap.value).toBe(texture);
+    expect(material.uniforms.hasFillMap.value).toBe(1);
   });
 });

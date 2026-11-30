@@ -2,30 +2,22 @@ import React, { useState } from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { TextureCanvas } from "@apps/forge/components/TextureCanvas/TextureCanvas";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from "three";
 import { TabModelViewerState } from "@apps/forge/states/tabs";
 
 export interface MaterialTextureSectionProps {
-  node: KotOR.OdysseyObject3D;
+  node: KotOR.GpuOdysseyNode;
   modelNode: KotOR.OdysseyModelNodeMesh;
   tab: TabModelViewerState;
 }
 
-function getShaderDefines(material: THREE.ShaderMaterial): string[] {
-  if (!material.defines) return [];
-  return Object.keys(material.defines);
+/** Defines the material is drawn with (feature switches), beside its shader. */
+function getShaderDefines(material: KotOR.Gpu.Material): string[] {
+  return Object.entries(material.defines).filter(([, value]) => value !== false).map(([name]) => name);
 }
 
-function getMaterial(node: KotOR.OdysseyObject3D): THREE.ShaderMaterial | undefined {
-  for (const child of node.children) {
-    if ((child as THREE.Mesh).isMesh && (child as THREE.Mesh).material) {
-      const mat = (child as THREE.Mesh).material;
-      if (mat instanceof THREE.ShaderMaterial) return mat;
-    }
-  }
-  const nodeMat = (node as any).material;
-  if (nodeMat instanceof THREE.ShaderMaterial) return nodeMat;
-  return undefined;
+/** The material the viewport draws this node's mesh with, once built. */
+function getMaterial(tab: TabModelViewerState, modelNode: KotOR.OdysseyModelNodeMesh): KotOR.Gpu.Material | undefined {
+  return tab.ui3DRenderer?.gpuView?.materialOf(tab.model, modelNode) ?? undefined;
 }
 
 function colorHex(c: { r: number; g: number; b: number }): string {
@@ -36,7 +28,7 @@ function colorHex(c: { r: number; g: number; b: number }): string {
 export const MaterialTextureSection: React.FC<MaterialTextureSectionProps> = ({ node, modelNode, tab }) => {
   const [swapTexture, setSwapTexture] = useState<string>('');
   const [swapping, setSwapping] = useState<boolean>(false);
-  const material = getMaterial(node);
+  const material = getMaterial(tab, modelNode);
 
   const tex1 = modelNode.textureMap1 || '';
   const tex2 = modelNode.textureMap2 || '';
@@ -45,9 +37,10 @@ export const MaterialTextureSection: React.FC<MaterialTextureSectionProps> = ({ 
 
   const defines = material ? getShaderDefines(material) : [];
 
-  const selfIllum = material?.uniforms?.selfIllumColor?.value;
-  const tweakColor = material?.uniforms?.tweakColor?.value;
-  const shininess = material?.uniforms?.shininess?.value;
+  const params = material?.params;
+  const selfIllum = params && (params[3] || params[4] || params[5]) ? { r: params[3], g: params[4], b: params[5] } : undefined;
+  const diffuseColor = material ? material.color : undefined;
+  const opacity = material ? material.opacity : undefined;
 
   const handleSwapTexture = async () => {
     if (!swapTexture.trim() || swapping) return;
@@ -125,25 +118,25 @@ export const MaterialTextureSection: React.FC<MaterialTextureSectionProps> = ({ 
           </span>
         </div>
       )}
-      {tweakColor && (
+      {diffuseColor && (
         <div className="property-editor-row">
-          <span className="property-editor-label">Tweak Color</span>
+          <span className="property-editor-label">Diffuse Color</span>
           <span className="property-editor-value">
-            <span className="mvp-color-swatch" style={{ backgroundColor: colorHex(tweakColor) }} />
-            {colorHex(tweakColor)}
+            <span className="mvp-color-swatch" style={{ backgroundColor: colorHex(diffuseColor) }} />
+            {colorHex(diffuseColor)}
           </span>
         </div>
       )}
-      {shininess !== undefined && (
+      {opacity !== undefined && (
         <div className="property-editor-row">
-          <span className="property-editor-label">Shininess</span>
-          <span className="property-editor-value">{Number(shininess).toFixed(2)}</span>
+          <span className="property-editor-label">Opacity</span>
+          <span className="property-editor-value">{Number(opacity).toFixed(2)}</span>
         </div>
       )}
       {defines.length > 0 && (
         <div className="property-editor-row">
           <span className="property-editor-label">Defines</span>
-          <span className="property-editor-value mvp-defines">{defines.join(', ')}</span>
+          <span className="property-editor-value mvp-defines">{[material?.shader, ...defines].filter(Boolean).join(', ')}</span>
         </div>
       )}
     </SectionContainer>

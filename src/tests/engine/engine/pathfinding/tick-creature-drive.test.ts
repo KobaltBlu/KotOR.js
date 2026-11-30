@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const noCreaturesMock = jest.fn();
 const nudgeFriendlyCreaturesMock = jest.fn();
@@ -46,10 +46,10 @@ jest.mock("@engine/movement/wall-slide", () => ({
     _area: unknown,
     _origin: unknown,
     _r: unknown,
-    out: THREE.Vector3[]
+    out: Vector3[]
   ) => {
     out.length = 0;
-    out.push(new THREE.Vector3(-1, 0, 0));
+    out.push(new Vector3(-1, 0, 0));
   },
   projectDesiredOntoNormals: () => undefined,
 }));
@@ -59,13 +59,13 @@ import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 
 describe("driveResolveMoveTarget creature bump gate", () => {
-  const blocker = { id: 9, position: new THREE.Vector3(1, 0, 0) };
+  const blocker = { id: 9, position: new Vector3(1, 0, 0) };
   const area = {
     creatures: [blocker],
   } as unknown as Area;
   const owner = {
     id: 1,
-    position: new THREE.Vector3(0, 0, 0),
+    position: new Vector3(0, 0, 0),
     area,
   } as unknown as Creature;
 
@@ -76,7 +76,7 @@ describe("driveResolveMoveTarget creature bump gate", () => {
     probeDriveStepClearMock.mockReturnValue({
       clear: true,
       clearT: 1,
-      clearPoint: new THREE.Vector3(5, 0, 0),
+      clearPoint: new Vector3(5, 0, 0),
       code: 1,
     });
   });
@@ -85,8 +85,8 @@ describe("driveResolveMoveTarget creature bump gate", () => {
     noCreaturesMock.mockReturnValue({ clear: false, blockingCreatureId: 9 });
     nudgeFriendlyCreaturesMock.mockReturnValue(false);
 
-    const origin = new THREE.Vector3(0, 0, 0);
-    const ideal = new THREE.Vector3(5, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const ideal = new Vector3(5, 0, 0);
     const resolved = driveResolveMoveTarget(area, origin, ideal, owner);
 
     expect(resolved).toEqual(origin);
@@ -98,8 +98,8 @@ describe("driveResolveMoveTarget creature bump gate", () => {
     noCreaturesMock.mockReturnValue({ clear: false, blockingCreatureId: 9 });
     nudgeFriendlyCreaturesMock.mockReturnValue(true);
 
-    const origin = new THREE.Vector3(0, 0, 0);
-    const ideal = new THREE.Vector3(5, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const ideal = new Vector3(5, 0, 0);
     const resolved = driveResolveMoveTarget(area, origin, ideal, owner);
 
     expect(resolved).toEqual(ideal);
@@ -110,11 +110,11 @@ describe("driveResolveMoveTarget creature bump gate", () => {
 describe("drivePrepareDestination thin probe budget", () => {
   const area = {
     creatures: [],
-    getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+    getNearestWalkablePoint: (p: Vector3) => p.clone(),
   } as unknown as Area;
   const owner = {
     id: 1,
-    position: new THREE.Vector3(0, 0, 0),
+    position: new Vector3(0, 0, 0),
     area,
     locomotionScale: 1,
   } as unknown as Creature;
@@ -132,19 +132,19 @@ describe("drivePrepareDestination thin probe budget", () => {
       .mockReturnValueOnce({
         clear: false,
         clearT: 0.2,
-        clearPoint: new THREE.Vector3(1, 0, 0),
+        clearPoint: new Vector3(1, 0, 0),
         code: -2,
-        normal: new THREE.Vector3(-1, 0, 0),
+        normal: new Vector3(-1, 0, 0),
       })
       .mockReturnValue({
         clear: true,
         clearT: 1,
-        clearPoint: new THREE.Vector3(0, 5, 0),
+        clearPoint: new Vector3(0, 5, 0),
         code: 1,
       });
 
-    const origin = new THREE.Vector3(0, 0, 0);
-    const ideal = new THREE.Vector3(5, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const ideal = new Vector3(5, 0, 0);
     const resolved = driveResolveMoveTarget(area, origin, ideal, owner);
 
     expect(probeDriveStepClearMock.mock.calls.length).toBeLessThanOrEqual(3);

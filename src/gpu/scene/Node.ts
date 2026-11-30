@@ -1,0 +1,392 @@
+import { Euler, Layers, Matrix3, Matrix4, Quaternion, Vector3, MathUtils } from '@math';
+
+const _m1 = new Matrix4();
+const _q1 = new Quaternion();
+const _v1 = new Vector3();
+const _target = new Vector3();
+const _position = new Vector3();
+const _scale = new Vector3();
+const _quaternion = new Quaternion();
+const _xAxis = new Vector3(1, 0, 0);
+const _yAxis = new Vector3(0, 1, 0);
+const _zAxis = new Vector3(0, 0, 1);
+
+export interface NodeEvent { type: string; target?: Node; child?: Node; [key: string]: unknown }
+type Listener = (event: NodeEvent) => void;
+
+let _nodeId = 0;
+
+/**
+ * Scene graph node for the WebGPU renderer. Field names and matrix semantics
+ * match three's Object3D (r186), including the manual dirty-flag flow
+ * (`matrixAutoUpdate`, `matrixWorldNeedsUpdate`, `updateWorldMatrix(parents,
+ * children, force)`), so engine classes can move from Object3D to Node by
+ * changing their base class.
+ */
+export class Node {
+  static DEFAULT_UP = new Vector3(0, 1, 0);
+  static DEFAULT_MATRIX_AUTO_UPDATE = true;
+  static DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
+
+  readonly isObject3D = true;
+  readonly isNode = true;
+  readonly id = _nodeId++;
+  uuid = MathUtils.generateUUID();
+  name = '';
+  type = 'Node';
+  parent: Node | null = null;
+  children: Node[] = [];
+  up = Node.DEFAULT_UP.clone();
+
+  readonly position = new Vector3();
+  readonly rotation = new Euler();
+  readonly quaternion = new Quaternion();
+  readonly scale = new Vector3(1, 1, 1);
+  readonly normalMatrix = new Matrix3();
+
+  matrix = new Matrix4();
+  matrixWorld = new Matrix4();
+  matrixAutoUpdate = Node.DEFAULT_MATRIX_AUTO_UPDATE;
+  matrixWorldAutoUpdate = Node.DEFAULT_MATRIX_WORLD_AUTO_UPDATE;
+  matrixWorldNeedsUpdate = false;
+  /** Optional pivot (three r186): rotation/scale happen about this local point. */
+  pivot: Vector3 | null = null;
+  /**
+   * Bumped whenever matrixWorld is recomputed. Children compare it with the
+   * value they last composed against, so a parent refreshed out of band
+   * (updateWorldMatrix(true, false)) still carries them along.
+   */
+  worldVersion = 0;
+  private _parentWorldVersion = -1;
+  private _parentWorldOf: Node | null = null;
+  // The TRS the local matrix was last composed from (NaN until the first compose).
+  private _px = NaN; private _py = NaN; private _pz = NaN;
+  private _qx = NaN; private _qy = NaN; private _qz = NaN; private _qw = NaN;
+  private _sx = NaN; private _sy = NaN; private _sz = NaN;
+
+  layers = new Layers();
+  visible = true;
+  castShadow = false;
+  receiveShadow = false;
+  frustumCulled = true;
+  renderOrder = 0;
+  /** Static nodes may be recorded into render bundles; mark them dirty when they change. */
+  static = false;
+  userData: Record<string, any> = {};
+
+  private _listeners: Map<string, Listener[]> | undefined;
+
+  constructor() {
+    const rotation = this.rotation;
+    const quaternion = this.quaternion;
+    rotation._onChange(() => { quaternion.setFromEuler(rotation, false); });
+    quaternion._onChange(() => { rotation.setFromQuaternion(quaternion, undefined, false); });
+  }
+
+  // --- events (three EventDispatcher compatible) -------------------------
+
+  addEventListener(type: string, listener: Listener): void {
+    const map = this._listeners ??= new Map();
+    const list = map.get(type);
+    if (!list) map.set(type, [listener]);
+    else if (!list.includes(listener)) list.push(listener);
+  }
+
+  hasEventListener(type: string, listener: Listener): boolean {
+    return this._listeners?.get(type)?.includes(listener) ?? false;
+  }
+
+  removeEventListener(type: string, listener: Listener): void {
+    const list = this._listeners?.get(type);
+    if (!list) return;
+    const i = list.indexOf(listener);
+    if (i !== -1) list.splice(i, 1);
+  }
+
+  dispatchEvent(event: NodeEvent): void {
+    const list = this._listeners?.get(event.type);
+    if (!list) return;
+    event.target = this;
+    for (const listener of list.slice()) listener.call(this, event);
+    event.target = undefined;
+  }
+
+  // --- transform helpers ---------------------------------------------------
+
+  applyMatrix4(matrix: Matrix4): void {
+    if (this.matrixAutoUpdate) this.updateMatrix();
+    this.matrix.premultiply(matrix);
+    this.matrix.decompose(this.position, this.quaternion, this.scale);
+  }
+
+  applyQuaternion(q: Quaternion): this { this.quaternion.premultiply(q); return this; }
+  setRotationFromAxisAngle(axis: Vector3, angle: number): void { this.quaternion.setFromAxisAngle(axis, angle); }
+  setRotationFromEuler(euler: Euler): void { this.quaternion.setFromEuler(euler, true); }
+  setRotationFromMatrix(m: Matrix4): void { this.quaternion.setFromRotationMatrix(m); }
+  setRotationFromQuaternion(q: Quaternion): void { this.quaternion.copy(q); }
+
+  rotateOnAxis(axis: Vector3, angle: number): this { _q1.setFromAxisAngle(axis, angle); this.quaternion.multiply(_q1); return this; }
+  rotateOnWorldAxis(axis: Vector3, angle: number): this { _q1.setFromAxisAngle(axis, angle); this.quaternion.premultiply(_q1); return this; }
+  rotateX(angle: number): this { return this.rotateOnAxis(_xAxis, angle); }
+  rotateY(angle: number): this { return this.rotateOnAxis(_yAxis, angle); }
+  rotateZ(angle: number): this { return this.rotateOnAxis(_zAxis, angle); }
+
+  translateOnAxis(axis: Vector3, distance: number): this {
+    _v1.copy(axis).applyQuaternion(this.quaternion);
+    this.position.add(_v1.multiplyScalar(distance));
+    return this;
+  }
+  translateX(distance: number): this { return this.translateOnAxis(_xAxis, distance); }
+  translateY(distance: number): this { return this.translateOnAxis(_yAxis, distance); }
+  translateZ(distance: number): this { return this.translateOnAxis(_zAxis, distance); }
+
+  localToWorld(vector: Vector3): Vector3 {
+    this.updateWorldMatrix(true, false);
+    return vector.applyMatrix4(this.matrixWorld);
+  }
+
+  worldToLocal(vector: Vector3): Vector3 {
+    this.updateWorldMatrix(true, false);
+    return vector.applyMatrix4(_m1.copy(this.matrixWorld).invert());
+  }
+
+  /** Rotate so +Z faces the target (cameras/lights face it with -Z). */
+  lookAt(x: Vector3 | number, y?: number, z?: number): void {
+    if (typeof x === 'number') _target.set(x, y!, z!);
+    else _target.copy(x);
+    const parent = this.parent;
+    this.updateWorldMatrix(true, false);
+    _position.setFromMatrixPosition(this.matrixWorld);
+    if ((this as { isCamera?: boolean }).isCamera || (this as { isLight?: boolean }).isLight) _m1.lookAt(_position, _target, this.up);
+    else _m1.lookAt(_target, _position, this.up);
+    this.quaternion.setFromRotationMatrix(_m1);
+    if (parent) {
+      _m1.extractRotation(parent.matrixWorld);
+      _q1.setFromRotationMatrix(_m1);
+      this.quaternion.premultiply(_q1.invert());
+    }
+  }
+
+  // --- hierarchy -------------------------------------------------------------
+
+  add(...objects: Node[]): this {
+    for (const object of objects) {
+      if (object === this) { console.error('Node.add: object can\'t be added as a child of itself.', object); continue; }
+      if (!object?.isObject3D) { console.error('Node.add: object is not a Node.', object); continue; }
+      object.removeFromParent();
+      object.parent = this;
+      this.children.push(object);
+      object.dispatchEvent({ type: 'added' });
+      this.dispatchEvent({ type: 'childadded', child: object });
+    }
+    return this;
+  }
+
+  remove(...objects: Node[]): this {
+    for (const object of objects) {
+      const index = this.children.indexOf(object);
+      if (index === -1) continue;
+      object.parent = null;
+      this.children.splice(index, 1);
+      object.dispatchEvent({ type: 'removed' });
+      this.dispatchEvent({ type: 'childremoved', child: object });
+    }
+    return this;
+  }
+
+  removeFromParent(): this {
+    this.parent?.remove(this);
+    return this;
+  }
+
+  clear(): this {
+    return this.remove(...this.children);
+  }
+
+  /** Re-parent while keeping the world transform. */
+  attach(object: Node): this {
+    this.updateWorldMatrix(true, false);
+    _m1.copy(this.matrixWorld).invert();
+    if (object.parent !== null) {
+      object.parent.updateWorldMatrix(true, false);
+      _m1.multiply(object.parent.matrixWorld);
+    }
+    object.applyMatrix4(_m1);
+    object.removeFromParent();
+    object.parent = this;
+    this.children.push(object);
+    object.updateWorldMatrix(false, true);
+    object.dispatchEvent({ type: 'added' });
+    this.dispatchEvent({ type: 'childadded', child: object });
+    return this;
+  }
+
+  getObjectById(id: number): Node | undefined { return this.getObjectByProperty('id', id); }
+  getObjectByName(name: string): Node | undefined { return this.getObjectByProperty('name', name); }
+
+  getObjectByProperty(name: string, value: unknown): Node | undefined {
+    if ((this as Record<string, unknown>)[name] === value) return this;
+    for (const child of this.children) {
+      const object = child.getObjectByProperty(name, value);
+      if (object !== undefined) return object;
+    }
+    return undefined;
+  }
+
+  getObjectsByProperty(name: string, value: unknown, result: Node[] = []): Node[] {
+    if ((this as Record<string, unknown>)[name] === value) result.push(this);
+    for (const child of this.children) child.getObjectsByProperty(name, value, result);
+    return result;
+  }
+
+  getWorldPosition(target: Vector3): Vector3 {
+    this.updateWorldMatrix(true, false);
+    return target.setFromMatrixPosition(this.matrixWorld);
+  }
+
+  getWorldQuaternion(target: Quaternion): Quaternion {
+    this.updateWorldMatrix(true, false);
+    this.matrixWorld.decompose(_position, target, _scale);
+    return target;
+  }
+
+  getWorldScale(target: Vector3): Vector3 {
+    this.updateWorldMatrix(true, false);
+    this.matrixWorld.decompose(_position, _quaternion, target);
+    return target;
+  }
+
+  getWorldDirection(target: Vector3): Vector3 {
+    this.updateWorldMatrix(true, false);
+    const e = this.matrixWorld.elements;
+    return target.set(e[8], e[9], e[10]).normalize();
+  }
+
+  traverse(callback: (node: Node) => void): void {
+    callback(this);
+    const children = this.children;
+    for (let i = 0, l = children.length; i < l; i++) children[i].traverse(callback);
+  }
+
+  traverseVisible(callback: (node: Node) => void): void {
+    if (this.visible === false) return;
+    callback(this);
+    const children = this.children;
+    for (let i = 0, l = children.length; i < l; i++) children[i].traverseVisible(callback);
+  }
+
+  traverseAncestors(callback: (node: Node) => void): void {
+    const parent = this.parent;
+    if (parent !== null) {
+      callback(parent);
+      parent.traverseAncestors(callback);
+    }
+  }
+
+  // --- matrices (three r186 semantics) -------------------------------------
+
+  updateMatrix(): void {
+    const p = this.position, q = this.quaternion, sc = this.scale;
+    this.matrix.compose(p, q, sc);
+    const pivot = this.pivot;
+    if (pivot !== null) {
+      const px = pivot.x, py = pivot.y, pz = pivot.z;
+      const te = this.matrix.elements;
+      te[12] += px - te[0] * px - te[4] * py - te[8] * pz;
+      te[13] += py - te[1] * px - te[5] * py - te[9] * pz;
+      te[14] += pz - te[2] * px - te[6] * py - te[10] * pz;
+    }
+    this._px = p.x; this._py = p.y; this._pz = p.z;
+    this._qx = q._x; this._qy = q._y; this._qz = q._z; this._qw = q._w;
+    this._sx = sc.x; this._sy = sc.y; this._sz = sc.z;
+    this.matrixWorldNeedsUpdate = true;
+  }
+
+  /**
+   * matrixAutoUpdate's compose, skipped when position, quaternion and scale
+   * are unchanged since the last one: the local matrix is already theirs.
+   * Unchanged nodes then skip their world multiply too, so a mostly static
+   * graph costs a walk rather than a recompose per node per frame.
+   */
+  private autoUpdateMatrix(): void {
+    const p = this.position, q = this.quaternion, sc = this.scale;
+    if (this.pivot !== null
+      || p.x !== this._px || p.y !== this._py || p.z !== this._pz
+      || q._x !== this._qx || q._y !== this._qy || q._z !== this._qz || q._w !== this._qw
+      || sc.x !== this._sx || sc.y !== this._sy || sc.z !== this._sz) this.updateMatrix();
+  }
+
+  /** Whether matrixWorld is stale: flagged, forced, or its parent moved since it was composed. */
+  private worldStale(force: boolean | undefined): boolean {
+    if (this.matrixWorldNeedsUpdate || force) return true;
+    const parent = this.parent;
+    if (parent !== this._parentWorldOf) return true;
+    if (parent === null) return false;
+    // A parent whose world is written by hand gives no version to follow.
+    return parent.matrixWorldAutoUpdate !== true || parent.worldVersion !== this._parentWorldVersion;
+  }
+
+  private composeWorld(): void {
+    if (this.matrixWorldAutoUpdate === true) {
+      const parent = this.parent;
+      if (parent === null) this.matrixWorld.copy(this.matrix);
+      else this.matrixWorld.multiplyMatrices(parent.matrixWorld, this.matrix);
+      this.worldVersion++;
+    }
+    this._parentWorldOf = this.parent;
+    this._parentWorldVersion = this.parent ? this.parent.worldVersion : -1;
+    this.matrixWorldNeedsUpdate = false;
+  }
+
+  updateMatrixWorld(force?: boolean): void {
+    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this.worldStale(force)) {
+      this.composeWorld();
+      force = true;
+    }
+    const children = this.children;
+    for (let i = 0, l = children.length; i < l; i++) children[i].updateMatrixWorld(force);
+  }
+
+  /**
+   * updateMatrixWorld over visible subtrees only. A hidden subtree keeps its
+   * pending flags and parent versions, so it catches up when shown; nothing
+   * may read its world matrices meanwhile without updating them itself.
+   */
+  updateVisibleMatrixWorld(force?: boolean): void {
+    if (this.visible === false) return;
+    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this.worldStale(force)) {
+      this.composeWorld();
+      force = true;
+    }
+    const children = this.children;
+    for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorld(force);
+  }
+
+  updateWorldMatrix(updateParents?: boolean, updateChildren?: boolean, force = false): void {
+    const parent = this.parent;
+    if (updateParents === true && parent !== null) parent.updateWorldMatrix(true, false);
+    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this.worldStale(force)) {
+      this.composeWorld();
+      force = true;
+    }
+    if (updateChildren === true) {
+      const children = this.children;
+      for (let i = 0, l = children.length; i < l; i++) children[i].updateWorldMatrix(false, true, force);
+    }
+  }
+}
+
+/** A grouping node with no geometry. */
+export class Group extends Node {
+  readonly isGroup = true;
+  type = 'Group';
+}
+
+/** Root of a renderable graph. */
+export class Scene extends Node {
+  readonly isScene = true;
+  type = 'Scene';
+}
