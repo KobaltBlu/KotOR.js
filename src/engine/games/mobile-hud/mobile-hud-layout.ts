@@ -207,10 +207,14 @@ export type LeftBlock = {
 /** The desktop toggle art leaves wide transparent margins, so it is drawn this much larger than its ring. */
 export const HUD_TOGGLE_ART_GROW = 1.35;
 
-/** Pause button over the party and stealth toggles, bottom-left. */
-export function leftBlock(vpH: number, S: number): LeftBlock {
-  const m = 6 * S;
-  const backing = rect(m, vpH - m - HUD_LEFT_BLOCK.height * S, HUD_LEFT_BLOCK.width * S, HUD_LEFT_BLOCK.height * S);
+/**
+ * Pause button over the party and stealth toggles, centred on `centerX`
+ * with its bottom edge at `bottom` (just above the player's portrait).
+ */
+export function leftBlock(S: number, centerX: number, bottom: number): LeftBlock {
+  const w = HUD_LEFT_BLOCK.width * S;
+  const h = HUD_LEFT_BLOCK.height * S;
+  const backing = rect(Math.max(6 * S, centerX - w / 2), bottom - h, w, h);
   const pause = rect(backing.left + 10 * S, backing.top + 6 * S, 84 * S, 84 * S);
   const solo = rect(backing.left + 5 * S, backing.top + 96 * S, 46 * S, 46 * S);
   const stealth = rect(backing.left + 53 * S, backing.top + 96 * S, 46 * S, 46 * S);
@@ -218,9 +222,63 @@ export function leftBlock(vpH: number, S: number): LeftBlock {
   return { backing, pause, solo, stealth, pauseIcon: grow(pause), soloIcon: grow(solo), stealthIcon: grow(stealth) };
 }
 
-/** Left edge and bottom of the party portraits, right of the left block. */
-export function partyAnchor(vpH: number, S: number): { left: number; bottom: number } {
-  return { left: (6 + HUD_LEFT_BLOCK.width + 8) * S, bottom: vpH - 6 * S };
+/** Gap between the player's portrait and the block above it, and between portraits. */
+export const HUD_PARTY_GAP = 6;
+
+/** Name prefixes of a portrait's frame: the picture and its health and Force bars. */
+export const HUD_PORTRAIT_FRAME = ['LBL_BACK', 'LBL_CHAR', 'PB_VIT', 'PB_FORCE'];
+
+export type PartyLayout = {
+  /** Every placed control by name. */
+  rects: Record<string, HudRect>;
+  /** The player's portrait frame, or undefined when the layout has none. */
+  leader?: HudRect;
+};
+
+/**
+ * Party portraits along the bottom-left: the player's in the corner and the
+ * others in a row to its right, bottom-aligned, nearest first as the layout
+ * file has them. `members[i]` holds member
+ * i+1's controls by name (frame, bars and status markers), each kept in its
+ * layout-file arrangement around its frame and grown by `grow * S`.
+ */
+export function partyRow(members: Record<string, HudRect | undefined>[], grow: number, S: number, left: number, bottom: number): PartyLayout {
+  const k = grow * S;
+  const rects: Record<string, HudRect> = {};
+  let leader: HudRect | undefined;
+  let cursor = left;
+  const frameOf = (member: Record<string, HudRect | undefined>) =>
+    boundsOf(Object.entries(member).filter(([name]) => HUD_PORTRAIT_FRAME.some((p) => name.startsWith(p))).map(([, r]) => r));
+  const frames = members.map(frameOf);
+  // The others go in the order they sit away from the player's portrait in the layout file.
+  const home = frames[0];
+  const centre = (r: HudRect) => [r.left + r.width / 2, r.top + r.height / 2];
+  const away = (r: HudRect | undefined) => {
+    if(!r || !home) return 0;
+    const [ax, ay] = centre(r), [bx, by] = centre(home);
+    return Math.hypot(ax - bx, ay - by);
+  };
+  const order = members.map((_, i) => i).sort((a, b) => (a === 0 ? -1 : b === 0 ? 1 : away(frames[a]) - away(frames[b])));
+  for(const index of order){
+    const member = members[index];
+    const frame = frames[index];
+    if(!frame) continue;
+    const top = bottom - frame.height * k;
+    for(const [name, o] of Object.entries(member)){
+      if(!o) continue;
+      rects[name] = rect(cursor + (o.left - frame.left) * k, top + (o.top - frame.top) * k, o.width * k, o.height * k);
+    }
+    const placed = rect(cursor, top, frame.width * k, frame.height * k);
+    if(index === 0) leader = placed;
+    cursor += placed.width + HUD_PARTY_GAP * S;
+  }
+  return { rects, leader };
+}
+
+/** Round button left of the personal slots, centred on them (TSL weapon swap). */
+export function slotSideButton(self: SlotStrip, S: number): HudRect {
+  const size = HUD_ROUND_BUTTON * S;
+  return rect(self.span.left - HUD_MARGIN * S - size, self.span.top + (self.span.height - size) / 2, size, size);
 }
 
 export type TopRight = { gear: HudRect; help: HudRect; save: HudRect };

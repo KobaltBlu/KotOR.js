@@ -15,8 +15,9 @@ import {
   combatCluster,
   hudScale,
   leftBlock,
-  partyAnchor,
+  partyRow,
   placeCluster,
+  slotSideButton,
   popupLayout,
   popupRowText,
   selfSlotStrip,
@@ -25,6 +26,9 @@ import {
   HUD_MAP_GROW,
   HUD_PARTY_GROW,
   HUD_MARGIN,
+  HUD_PARTY_GAP,
+  HUD_LEFT_BLOCK,
+  centerIn,
   type HudRect,
 } from "@engine/games/mobile-hud/mobile-hud-layout";
 import { touchHudWanted } from "@engine/games/mobile-hud/touch-hud-setting";
@@ -291,7 +295,8 @@ export class MobileHud {
     this.leftBacking = this.makeControl('MHUD_LEFTBACK', this.#nextId++);
     this.setArt(this.leftBacking, 'backing');
     this.leftBacking.disableHover = true;
-    for(let i = 0; i < 3; i++){
+    // Pause, party, stealth, and weapon swap where the game has one.
+    for(let i = 0; i < 4; i++){
       const ring = this.makeControl('MHUD_RING' + i, this.#nextId++);
       this.setArt(ring, 'ring');
       ring.disableHover = true;
@@ -475,8 +480,23 @@ export class MobileHud {
     this.#layoutKey = key;
     const S = hudScale(vpW, vpH);
 
-    // Bottom-left: pause over party mode and stealth.
-    const left = leftBlock(vpH, S);
+    // Party portraits, grown: the player's in the bottom-left corner, the others to its right.
+    const members: Record<string, HudRect | undefined>[] = [];
+    for(let n = 1; n <= 3; n++){
+      const member: Record<string, HudRect | undefined> = {};
+      for(const p of PARTY_PREFIXES) member[p + n] = this.originalRect(p + n);
+      members.push(member);
+    }
+    const party = partyRow(members, HUD_PARTY_GROW, S, 6 * S, vpH - 6 * S);
+    for(const [name, r] of Object.entries(party.rects)) this.place(this.ctl(name), r);
+
+    // Pause over party mode and stealth, locked above the player's portrait.
+    const portrait = party.rects['LBL_BACK1'] ?? party.leader;
+    const left = leftBlock(
+      S,
+      portrait ? portrait.left + portrait.width / 2 : (6 + HUD_LEFT_BLOCK.width / 2) * S,
+      (party.leader?.top ?? vpH) - HUD_PARTY_GAP * S,
+    );
     this.place(this.leftBacking, left.backing);
     this.leftBacking.show();
     this.ctl('LBL_MOULDING1')?.hide();
@@ -487,15 +507,6 @@ export class MobileHud {
       this.place(this.rings[i], r);
       this.rings[i].show();
     });
-
-    // Party portraits, grown, to the right of that block.
-    const party: Record<string, HudRect | undefined> = {};
-    for(let n = 1; n <= 3; n++){
-      for(const p of PARTY_PREFIXES) party[p + n] = this.originalRect(p + n);
-    }
-    const anchor = partyAnchor(vpH, S);
-    const partyRects = placeCluster(party, HUD_PARTY_GROW, S, { left: anchor.left, bottom: anchor.bottom });
-    for(const [name, r] of Object.entries(partyRects)) this.place(this.ctl(name), r);
 
     // Top-left: minimap, with the notification icons beside it.
     const map: Record<string, HudRect | undefined> = {};
@@ -533,6 +544,17 @@ export class MobileHud {
       this.place(this.selfTabs[i], self.tabs[i]);
       this.place(this.selfTabs[i]?.companion, self.arrows[i]);
     }
+    // TSL's weapon swap: a round button left of the slots.
+    const swap = this.ctl('BTN_SWAPWEAPONS');
+    if(swap){
+      const ring = slotSideButton(self, S);
+      this.place(this.rings[3], ring);
+      this.rings[3].show();
+      this.place(swap, centerIn(ring, ring.width * 0.8, ring.height * 0.8));
+    }else{
+      this.rings[3]?.hide();
+    }
+
     const tabTop = self.tabs[0]?.top ?? self.span.top;
     const desc = { left: self.span.left, top: tabTop - 30 * S, width: self.span.width, height: 26 * S };
     this.place(this.ctl('LBL_ACTIONDESCBG'), desc);
@@ -564,7 +586,7 @@ export class MobileHud {
   /** Remember the layout-file rect of every control the HUD may move. */
   captureOriginals(){
     const names = [
-      'TB_PAUSE', 'TB_SOLO', 'TB_STEALTH', 'LBL_MOULDING1', 'BTN_EQU',
+      'TB_PAUSE', 'TB_SOLO', 'TB_STEALTH', 'LBL_MOULDING1', 'BTN_EQU', 'BTN_SWAPWEAPONS',
       ...MAP_NAMES, ...NOTICE_NAMES,
       'LBL_ACTIONDESC', 'LBL_ACTIONDESCBG', 'LBL_NAME', 'LBL_NAMEBG', 'PB_HEALTH', 'LBL_HEALTHBG',
       ...COMBAT_NAMES,

@@ -1,4 +1,5 @@
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
+import { GUI_IMAGES } from "@engine/gui/GuiDrawState";
 
 /**
  * Textures for touch HUD pieces the game files have no art for: round
@@ -196,6 +197,8 @@ export function hudArt(kind: HudArtKind, tint: HudTint, lit = false): OdysseyTex
   const tex = new OdysseyTexture(canvas);
   tex.name = `hudart_${key}`;
   tex.needsUpdate = true;
+  // The GPU GUI resolves textures by name, so it reads the painted pixels from here.
+  GUI_IMAGES.set(tex.name.toLowerCase(), { pixels: ctx.getImageData(0, 0, w, h).data, width: w, height: h });
   cache.set(key, tex);
   return tex;
 }

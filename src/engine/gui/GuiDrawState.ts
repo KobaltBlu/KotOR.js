@@ -15,6 +15,19 @@ export const GUI_RENDER_TARGET_PREFIX = '__gui_rt_';
 /** The views behind {@link GUI_RENDER_TARGET_PREFIX} textures, by texture name. */
 export const GUI_RENDER_TARGETS = new Map<string, object>();
 
+/** An image the game paints itself rather than loads: top-down RGBA pixels. */
+export interface GuiImage {
+  pixels: Uint8Array | Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+
+/**
+ * Painted images by lowercased texture name. A renderer resolving a GUI
+ * texture looks here before the game's resources.
+ */
+export const GUI_IMAGES = new Map<string, GuiImage>();
+
 /** A texture the GUI bound, identified by its resref. */
 export interface GuiTextureRef {
   name?: string;

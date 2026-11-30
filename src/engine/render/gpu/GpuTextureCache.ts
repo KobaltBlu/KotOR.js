@@ -14,6 +14,7 @@ import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import type { IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
 import { DIRT_TEXTURE_NAMES, generateDirtPixels } from "@engine/managers/dirt/proceduralDirt";
+import { GUI_IMAGES } from "@engine/gui/GuiDrawState";
 
 /** How a texture should affect the material that samples it (TextureLoader's TPC header + TXI rules). */
 export interface GpuTextureAlpha {
@@ -102,10 +103,7 @@ export class GpuTextureCache {
   define(name: string, pixels: Uint8Array | Uint8ClampedArray, width: number, height: number, txi: TXI): Promise<GpuTextureEntry | null> {
     const key = name.toLowerCase();
     const previous = this.textures.get(key);
-    const data = flipRows(pixels, width, height);
-    const source: TextureSource = { label: key, format: 'rgba8', width, height, layers: [[{ data, width, height }]] };
-    const found: FoundTexture = { source, frames: sliceTGACycle(key, data, width, height, 2, txi), txi, hasAlpha: true, kind: 'tga' };
-    const entry = Promise.resolve(this.upload(key, found));
+    const entry = Promise.resolve(this.upload(key, imageTextureSource(key, pixels, width, height, txi)));
     this.textures.set(key, entry);
     void previous?.then((old) => {
       if (!old) return;
@@ -326,7 +324,16 @@ export function isLocalTexturePath(name: string): boolean {
   return /[\\/]/.test(name) && /\.tga(#\d+)?$/i.test(name);
 }
 
+/** Top-down RGBA pixels as a texture, treated like a TGA. */
+function imageTextureSource(key: string, pixels: Uint8Array | Uint8ClampedArray, width: number, height: number, txi: TXI): FoundTexture {
+  const data = flipRows(pixels, width, height);
+  const source: TextureSource = { label: key, format: 'rgba8', width, height, layers: [[{ data, width, height }]] };
+  return { source, frames: sliceTGACycle(key, data, width, height, 2, txi), txi, hasAlpha: true, kind: 'tga' };
+}
+
 async function findTextureSource(name: string): Promise<FoundTexture | null> {
+  const painted = GUI_IMAGES.get(name);
+  if (painted) return imageTextureSource(name, painted.pixels, painted.width, painted.height, new TXI(''));
   if (isLocalTexturePath(name)) {
     // A trailing #n only makes the name unique (a rewritten save screenshot).
     const local = await GameFileSystem.readFile(name.replace(/#\d+$/, '')).catch((): Uint8Array | undefined => undefined);
