@@ -1392,7 +1392,7 @@ export class Renderer {
   }
 
   private drawShadowItem(pass: GPURenderPassEncoder, item: DrawItem): void {
-    const count = item.mesh.drawCount;
+    const count = item.mesh.shadowDrawCount;
     if (count === 0) return;
     const state = this.shadowState(item);
     if (!state) return;
