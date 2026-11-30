@@ -277,7 +277,9 @@ export class CreatureAnimationService {
             if(!_animIsPlaying && !this.host.dialogAnimation.started){
               let _newAnim = this.host.dialogAnimation.animation;
               if(_newAnim instanceof OdysseyModelAnimation){
-                this.host.model.playAnimation( _newAnim, this.host.dialogAnimation.data.looping );
+                // The 2DA flag is '0' / '1' (or a boolean): '0' must play once,
+                // or a fire-forget clip never ends and WAIT_ANIM never clears.
+                this.host.model.playAnimation( _newAnim, isAnimation2DAFlagSet(this.host.dialogAnimation.data.looping) );
                 this.host.dialogAnimation.started = true;
               }else{
                 //Kill the dialogAnimation if the animation isn't valid
