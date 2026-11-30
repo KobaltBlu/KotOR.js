@@ -9,9 +9,13 @@ import { describe, expect, it } from "@jest/globals";
 import {
   ENHANCED_GRAPHICS_OPTIONS,
   ENHANCED_GRAPHICS_TABS,
+  enhancedGraphicsChecks,
   enhancedGraphicsOptionsForTab,
+  toggleEnhancedGraphicsCheck,
   enhancedGraphicsValue,
   readEnhancedGraphicsValue,
+  INI_TONE_MAPPING,
+  findEnhancedGraphicsOption,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
@@ -61,5 +65,21 @@ describe("enhanced graphics options", () => {
 
   it("reads 0 for a key no option has", () => {
     expect(enhancedGraphicsValue(ini({ "Graphics Options.Nothing": 1 }), "Graphics Options.Nothing")).toBe(0);
+  });
+
+  it("shows an On/Off option as one checkbox and a mode option as a box per mode", () => {
+    for (const option of ENHANCED_GRAPHICS_OPTIONS.filter((o) => o.values.length === 2)) {
+      expect(enhancedGraphicsChecks(option)).toEqual([{ option, value: 1, label: option.label }]);
+    }
+    const tone = findEnhancedGraphicsOption(INI_TONE_MAPPING)!;
+    expect(enhancedGraphicsChecks(tone).map((c) => [c.label, c.value])).toEqual([["Tone Mapping: Neutral", 1], ["Tone Mapping: Filmic", 2]]);
+  });
+
+  it("ticks one mode at a time and unticking the ticked mode turns the option off", () => {
+    const [neutral, filmic] = enhancedGraphicsChecks(findEnhancedGraphicsOption(INI_TONE_MAPPING)!);
+    expect(toggleEnhancedGraphicsCheck(0, filmic, true)).toBe(2);
+    expect(toggleEnhancedGraphicsCheck(2, neutral, true)).toBe(1);
+    expect(toggleEnhancedGraphicsCheck(1, neutral, false)).toBe(0);
+    expect(toggleEnhancedGraphicsCheck(2, neutral, false)).toBe(2);
   });
 });

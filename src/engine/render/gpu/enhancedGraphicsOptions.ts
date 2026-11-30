@@ -142,3 +142,26 @@ export function enhancedGraphicsValue(ini: IniReader | null | undefined, key: st
 export function enhancedGraphicsOptionsForTab(tab: number): EnhancedGraphicsOption[] {
   return ENHANCED_GRAPHICS_OPTIONS.filter((option) => option.tab === tab);
 }
+
+/**
+ * One checkbox of the Enhanced Graphics menu: an On/Off option is one box;
+ * an option with more modes gets a box per mode past Off, ticking one of
+ * which unticks the others.
+ */
+export interface EnhancedGraphicsCheck {
+  option: EnhancedGraphicsOption;
+  /** The option value this box stands for. */
+  value: number;
+  label: string;
+}
+
+export function enhancedGraphicsChecks(option: EnhancedGraphicsOption): EnhancedGraphicsCheck[] {
+  if (option.values.length <= 2) return [{ option, value: 1, label: option.label }];
+  return option.values.slice(1).map((name, i) => ({ option, value: i + 1, label: `${option.label}: ${name}` }));
+}
+
+/** The option's value after its box `check` is ticked or unticked. */
+export function toggleEnhancedGraphicsCheck(current: number, check: EnhancedGraphicsCheck, on: boolean): number {
+  if (on) return check.value;
+  return current === check.value ? 0 : current;
+}
