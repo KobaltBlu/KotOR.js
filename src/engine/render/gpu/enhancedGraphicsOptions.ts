@@ -30,6 +30,7 @@ export const INI_AMBIENT_OCCLUSION = 'Graphics Options.Ambient Occlusion';
 export const INI_CONTACT_SHADOWS = 'Graphics Options.Contact Shadows';
 export const INI_SCREEN_SPACE_REFLECTIONS = 'Graphics Options.Screen Space Reflections';
 export const INI_REFLECTION_PROBES = 'Graphics Options.Reflection Probes';
+export const INI_WATER_REFLECTIONS = 'Graphics Options.Water Reflections';
 
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
@@ -68,6 +69,14 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     key: INI_REFLECTION_PROBES,
     label: 'Room Reflections',
     description: 'Shiny surfaces reflect the room they are in, captured once when the room loads, instead of a generic reflection. With Screen Space Reflections on, this fills in what the screen cannot show.',
+    tab: 1,
+    values: OFF_ON,
+    defaultValue: 0,
+  },
+  {
+    key: INI_WATER_REFLECTIONS,
+    label: 'Water Reflections',
+    description: 'Water mirrors the scene above it, characters included, rippling with the waves, instead of a generic reflection.',
     tab: 1,
     values: OFF_ON,
     defaultValue: 0,

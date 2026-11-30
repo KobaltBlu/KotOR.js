@@ -559,12 +559,14 @@ export class Renderer {
   /**
    * Draw the static bundles of `groups` that `camera` sees into `target`
    * (a single-sample texture in the scene format with RENDER_ATTACHMENT),
-   * lit, shadowed and fogged as the last frame was. Dynamic objects and
-   * transparents are left out. For captures such as reflection probes; call
-   * it after render(). The frame uniforms are put back for the frame's
-   * camera afterwards.
+   * lit, shadowed and fogged as the last frame was. Transparents are left
+   * out, and so are dynamic objects unless `dynamic` (then the last frame's
+   * opaque objects draw too, wherever that frame's culling kept them). For
+   * captures such as reflection probes and planar reflections; call it
+   * between frames. The frame uniforms are put back for the frame's camera
+   * afterwards.
    */
-  renderStatic(camera: GPUCamera, target: Texture, groups: ReadonlySet<string | number>): void {
+  renderStatic(camera: GPUCamera, target: Texture, groups: ReadonlySet<string | number>, dynamic = false): void {
     if (!this.frameBindGroup || !this.camera) return;
     const width = target.width, height = target.height;
     const samples = this._sampleCount;
@@ -586,6 +588,10 @@ export class Renderer {
     });
     const bundles = this.bundles.visible(camera.frustum, groups);
     if (bundles.length) pass.executeBundles(bundles);
+    if (dynamic) {
+      pass.setBindGroup(0, this.frameBindGroup);
+      for (const item of this.opaque) this.drawItem(pass, item, undefined);
+    }
     pass.end();
     this.device.queue.submit([encoder.finish()]);
     this.writeFrameUniforms(this.camera, this.targets.width, this.targets.height, this.elapsed, 0);

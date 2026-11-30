@@ -9,7 +9,8 @@ import type { GameObject } from "@engine/module/GameObject";
 import { ODYSSEY_STATIC_SHADER, buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
 import { GpuReflectionProbes } from "@engine/render/gpu/GpuReflectionProbes";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -154,6 +155,7 @@ export class GpuAreaView {
   private readonly bloom: GpuBloom;
   private readonly screenSpace: GpuScreenSpace;
   private readonly probes: GpuReflectionProbes;
+  private readonly planar: GpuPlanarReflections;
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
   private readonly speedBlur: GpuSpeedBlur;
   private readonly overbrighten: GpuOverbrighten;
@@ -215,6 +217,7 @@ export class GpuAreaView {
     this.screenSpace = new GpuScreenSpace(gpu.device);
     this.renderer.opaqueEffects.push(this.screenSpace);
     this.probes = new GpuReflectionProbes(gpu.device);
+    this.planar = new GpuPlanarReflections(gpu.device);
     registerGrassShader(this.renderer.shaders);
     registerParticleShader(this.renderer.shaders);
     this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
@@ -581,6 +584,7 @@ export class GpuAreaView {
     this.overbrighten.dispose();
     this.screenSpace.dispose();
     this.probes.dispose();
+    this.planar.dispose();
     this.bloom.dispose();
     this.videoEffects.dispose();
     this.lensFlares.dispose();
@@ -646,6 +650,7 @@ export class GpuAreaView {
     this.textures.refreshLightmapBindings();
     this.syncDebugLines();
     this.syncGui(true);
+    this.planar.update(this.renderer, this.camera, this.renderer.visibleBundleGroups, this.canvas.width, this.canvas.height);
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
     if (!this.captureTarget) this.probes.update(this.renderer, this.building.size === 0);
   }
@@ -731,6 +736,7 @@ export class GpuAreaView {
     this.grass.clear();
     this.rooms.clear();
     this.probes.clear();
+    this.planar.clear();
     this.roomLights.clear();
     this.lightPool.clear();
     this.lightGizmos.clear();
@@ -786,6 +792,7 @@ export class GpuAreaView {
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
     this.probes.addRoom(name, group, room.linkedRoomNames, roomFloor(room));
+    this.planar.addRoom(name, group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
     await this.buildRoomAnimator(room, name, source, animated);
     await this.buildGrass(room, name);
@@ -1246,6 +1253,7 @@ export class GpuAreaView {
     else screenSpace.lightDirection.set(0, 0, 1);
     this.renderer.sceneNormals = screenSpace.enabled;
     this.probes.enabled = enhancedGraphicsValue(ini, INI_REFLECTION_PROBES) > 0;
+    this.planar.enabled = enhancedGraphicsValue(ini, INI_WATER_REFLECTIONS) > 0;
   }
 }
 
