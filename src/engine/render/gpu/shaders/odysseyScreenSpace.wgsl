@@ -118,8 +118,19 @@ fn hash(n: f32) -> f32 {
   return fract(sin(n * 12.9898) * 43758.5453);
 }
 
+// How much occlusion a surface takes from how many pixels the radius covers
+// there (OCCLUSION_FADE_PIXELS): under a pixel the taps only find the depth
+// next door, and the per-frame noise makes far scenery shimmer.
+fn occlusion_distance_fade(radius: f32, p: vec3<f32>) -> f32 {
+  let distance = max(-p.z, 1e-4);
+  let pixels = radius * u.projection[1][1] * 0.5 * u.viewport.y / distance;
+  return smoothstep(1.0, 4.0, pixels);
+}
+
 fn occlusion(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
   let radius = u.occlusion.x;
+  let fade = occlusion_distance_fade(radius, p);
+  if (fade <= 0.0) { return 1.0; }
   let noise = pixel_noise(pixel, u.occlusion.w);
   // A tangent frame around the normal, turned by the noise.
   let helper = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(n.x) > 0.9);
@@ -153,7 +164,7 @@ fn occlusion(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
       }
     }
   }
-  let ao = 1.0 - occluded / f32(OCCLUSION_SAMPLES);
+  let ao = 1.0 - occluded / f32(OCCLUSION_SAMPLES) * fade;
   return pow(clamp(ao, 0.0, 1.0), u.occlusion.y);
 }
 

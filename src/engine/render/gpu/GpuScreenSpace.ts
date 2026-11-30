@@ -19,6 +19,27 @@ export interface ScreenSpaceSettings {
 export const OCCLUSION_RADIUS = 0.5;
 /** Exponent on the occlusion term: higher darkens creases more. */
 export const OCCLUSION_STRENGTH = 1.0;
+/**
+ * On-screen size (pixels) of the occlusion radius below which occlusion
+ * fades out, and above which it is at full strength. Farther away the
+ * hemisphere covers less than a pixel: its taps land on whatever depth is
+ * next door, and the noise that turns them each frame makes far scenery
+ * (skies, distant cityscapes) shimmer instead of darkening its creases.
+ */
+export const OCCLUSION_FADE_PIXELS = { start: 1, end: 4 };
+
+/**
+ * How much occlusion a surface at view depth `viewZ` (negative, in front of
+ * the camera) takes, from how many pixels the radius covers there.
+ * `projectionYY` is the projection's [1][1] term, `height` the target height.
+ */
+export function occlusionDistanceFade(radius: number, projectionYY: number, height: number, viewZ: number): number {
+  const distance = Math.max(-viewZ, 1e-4);
+  const pixels = radius * projectionYY * 0.5 * height / distance;
+  const { start, end } = OCCLUSION_FADE_PIXELS;
+  const t = Math.min(Math.max((pixels - start) / (end - start), 0), 1);
+  return t * t * (3 - 2 * t);
+}
 /** How far contact shadows march toward the light, and how thick an occluder is assumed. */
 export const CONTACT_LENGTH = 0.35;
 export const CONTACT_THICKNESS = 0.25;

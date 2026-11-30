@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import { createShaderComposer, writesSceneNormals } from "@gpu";
+import { OCCLUSION_FADE_PIXELS, OCCLUSION_RADIUS, occlusionDistanceFade } from "@engine/render/gpu/GpuScreenSpace";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgsl";
 
@@ -43,6 +44,13 @@ describe("screen-space shader", () => {
     }
   });
 
+  it("fades occlusion out where its radius covers too few pixels", () => {
+    const start = screenSpaceSource.indexOf("fn occlusion(");
+    const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
+    expect(body).toContain("occlusion_distance_fade(");
+    expect(screenSpaceSource).toContain(`smoothstep(${OCCLUSION_FADE_PIXELS.start.toFixed(1)}, ${OCCLUSION_FADE_PIXELS.end.toFixed(1)}, pixels)`);
+  });
+
   it("keeps its loops free of continue", () => {
     expect(screenSpaceSource).not.toMatch(/\bcontinue\b/);
   });
@@ -52,6 +60,28 @@ describe("screen-space shader", () => {
     const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
     expect(start).toBeGreaterThan(-1);
     expect(body).not.toContain("normalsTexture");
+  });
+});
+
+describe("occlusion distance fade", () => {
+  // A 60 degree vertical field of view on a 900 pixel tall target.
+  const yy = 1 / Math.tan(Math.PI / 6);
+  const height = 900;
+
+  it("keeps full occlusion on nearby surfaces", () => {
+    expect(occlusionDistanceFade(OCCLUSION_RADIUS, yy, height, -5)).toBe(1);
+    expect(occlusionDistanceFade(OCCLUSION_RADIUS, yy, height, -40)).toBe(1);
+  });
+
+  it("drops it on far scenery such as a sky dome hundreds of metres out", () => {
+    expect(occlusionDistanceFade(OCCLUSION_RADIUS, yy, height, -600)).toBe(0);
+  });
+
+  it("fades between the two without a step", () => {
+    const mid = occlusionDistanceFade(OCCLUSION_RADIUS, yy, height, -170);
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(1);
+    expect(occlusionDistanceFade(OCCLUSION_RADIUS, yy, height, -120)).toBeGreaterThan(mid);
   });
 });
 
