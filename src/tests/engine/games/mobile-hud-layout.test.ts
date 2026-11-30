@@ -20,7 +20,9 @@ import {
   combatCluster,
   hudScale,
   leftBlock,
+  partyRow,
   placeCluster,
+  slotSideButton,
   popupLayout,
   popupRowText,
   selfSlotStrip,
@@ -61,6 +63,18 @@ const desktopCombat = {
   BTN_CLEARONE2: { left: 410, top: 511, width: 51, height: 53 },
 };
 
+/** Party portrait frames from the K1 and TSL layout files. */
+const k1Party = [
+  { LBL_BACK1: { left: 4, top: 534, width: 75, height: 61 }, PB_VIT1: { left: 65, top: 535, width: 5, height: 60 }, PB_FORCE1: { left: 72, top: 535, width: 5, height: 60 } },
+  { LBL_BACK2: { left: 127, top: 560, width: 48, height: 35 }, PB_VIT2: { left: 161, top: 561, width: 5, height: 34 } },
+  { LBL_BACK3: { left: 79, top: 560, width: 48, height: 35 }, PB_VIT3: { left: 113, top: 561, width: 5, height: 34 } },
+];
+const tslParty = [
+  { LBL_BACK1: { left: 704, top: 520, width: 78, height: 78 }, PB_VIT1: { left: 677, top: 520, width: 39, height: 78 }, PB_FORCE1: { left: 771, top: 520, width: 39, height: 78 } },
+  { LBL_BACK2: { left: 750, top: 482, width: 36, height: 36 }, PB_VIT2: { left: 737, top: 482, width: 18, height: 36 }, LBL_LEVELUP2: { left: 752, top: 484, width: 20, height: 20 } },
+  { LBL_BACK3: { left: 750, top: 443, width: 36, height: 36 }, PB_VIT3: { left: 737, top: 443, width: 18, height: 36 } },
+];
+
 describe('touch HUD layout', () => {
   const sizes: [number, number][] = [[844, 390], [1920, 897], [1024, 768], [2532, 1170]];
 
@@ -69,10 +83,12 @@ describe('touch HUD layout', () => {
       const S = hudScale(w, h);
       const self = selfSlotStrip(w, h, S, 4);
       const target = targetStrip(w, S, 3);
-      const left = leftBlock(h, S);
+      const party = partyRow(k1Party, 1.6, S, 6 * S, h - 6 * S);
+      const left = leftBlock(S, party.leader!.left + party.leader!.width / 2, party.leader!.top - 6 * S);
       const tr = topRightButtons(w, S);
       const combat = Object.values(combatCluster(desktopCombat, w, h, S));
-      for(const r of [...self.slots, ...self.tabs, ...target.slots, target.name, target.health, left.backing, left.pause, tr.gear, tr.help, tr.save, ...combat]){
+      const swap = slotSideButton(selfSlotStrip(w, h, S, 6), S);
+      for(const r of [...self.slots, ...self.tabs, ...target.slots, target.name, target.health, left.backing, left.pause, tr.gear, tr.help, tr.save, ...combat, ...Object.values(party.rects), swap]){
         expect(inside(r, w, h)).toBe(true);
       }
     }
@@ -178,9 +194,12 @@ describe('touch HUD setting', () => {
   it('reads, writes and parses the mode', () => {
     delete ini[INI_TOUCH_HUD];
     expect(getTouchHudMode()).toBe(TouchHudMode.Off);
-    setTouchHudMode(TouchHudMode.Auto);
-    expect(ini[INI_TOUCH_HUD]).toBe(TouchHudMode.Auto);
-    expect(getTouchHudMode()).toBe(TouchHudMode.Auto);
+    setTouchHudMode(TouchHudMode.On);
+    expect(ini[INI_TOUCH_HUD]).toBe(TouchHudMode.On);
+    expect(getTouchHudMode()).toBe(TouchHudMode.On);
+    ini[INI_TOUCH_HUD] = TouchHudMode.Auto;
+    expect(getTouchHudMode()).toBe(TouchHudMode.Off);
+    expect(parseTouchHudMode('auto')).toBeUndefined();
     ini[INI_TOUCH_HUD] = 7;
     expect(getTouchHudMode()).toBe(TouchHudMode.Off);
     expect(parseTouchHudMode('ON')).toBe(TouchHudMode.On);
@@ -193,5 +212,48 @@ describe('touch HUD setting', () => {
     expect(touchHudWanted(TouchHudMode.Auto, false)).toBe(false);
     expect(touchHudWanted(TouchHudMode.On, false)).toBe(true);
     expect(touchHudWanted(TouchHudMode.Off, true)).toBe(false);
+  });
+});
+
+describe('touch HUD party', () => {
+  it('puts the player in the corner and the others in a row to the right, bottom-aligned', () => {
+    for(const party of [k1Party, tslParty]){
+      const S = hudScale(1920, 897);
+      const row = partyRow(party, 1.6, S, 8, 891);
+      const leader = row.leader!;
+      expect(leader.left).toBe(8);
+      expect(leader.top + leader.height).toBe(891);
+      // K1 has member 3 beside the player, TSL member 2: the nearer one comes first.
+      const [near, far] = party === k1Party ? [row.rects.LBL_BACK3, row.rects.LBL_BACK2] : [row.rects.LBL_BACK2, row.rects.LBL_BACK3];
+      expect(near.left).toBeGreaterThanOrEqual(leader.left + leader.width);
+      expect(far.left).toBeGreaterThan(near.left + near.width);
+      expect(Math.abs(row.rects.PB_VIT3.top + row.rects.PB_VIT3.height - 891)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("keeps a member's markers where they sat on its frame", () => {
+    const S = 1;
+    const row = partyRow(tslParty, 2, S, 0, 600);
+    const back = row.rects.LBL_BACK2, mark = row.rects.LBL_LEVELUP2, vit = row.rects.PB_VIT2;
+    expect(mark.left - vit.left).toBe((752 - 737) * 2);
+    expect(mark.top - back.top).toBe((484 - 482) * 2);
+  });
+
+  it('locks the pause block above the player portrait', () => {
+    const S = hudScale(1920, 897);
+    const row = partyRow(tslParty, 1.6, S, 6 * S, 897 - 6 * S);
+    const back = row.rects.LBL_BACK1;
+    const left = leftBlock(S, back.left + back.width / 2, row.leader!.top - 6 * S);
+    expect(left.backing.top + left.backing.height).toBeLessThanOrEqual(row.leader!.top);
+    expect(Math.abs(left.backing.left + left.backing.width / 2 - (back.left + back.width / 2))).toBeLessThanOrEqual(1);
+    expect(left.pause.top).toBeGreaterThanOrEqual(left.backing.top);
+  });
+
+  it('puts the weapon swap button left of the personal slots', () => {
+    const S = hudScale(1920, 897);
+    const self = selfSlotStrip(1920, 897, S, 6);
+    const swap = slotSideButton(self, S);
+    expect(swap.left + swap.width).toBeLessThan(self.span.left);
+    expect(Math.abs(swap.top + swap.height / 2 - (self.span.top + self.span.height / 2))).toBeLessThanOrEqual(1);
   });
 });

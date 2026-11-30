@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
 
 const CHOICES: { value: KotOR.TouchHudMode; label: string; title: string }[] = [
-  { value: KotOR.TouchHudMode.Auto, label: 'Auto', title: 'Touch HUD on touch screens only' },
   { value: KotOR.TouchHudMode.On, label: 'On', title: 'Always use the touch HUD' },
   { value: KotOR.TouchHudMode.Off, label: 'Off', title: 'Always use the desktop HUD' },
 ];
@@ -49,7 +48,6 @@ export const TouchHudDebugSection: React.FC = () => {
       </div>
       <div className="console-pad-meta">
         {showing ? 'Showing the touch HUD' : 'Showing the desktop HUD'}
-        {mode === KotOR.TouchHudMode.Auto ? (KotOR.isTouchScreen() ? ' (touch screen found)' : ' (no touch screen)') : ''}
       </div>
     </>
   );

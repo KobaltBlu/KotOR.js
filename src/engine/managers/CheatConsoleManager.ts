@@ -455,12 +455,12 @@ export class CheatConsoleManager {
     CheatConsoleManager.printLines([`padsim: ${value ?? 'off'}`]);
   }
 
-  /** touchhud [auto|on|off] — show or set when the touch HUD is used. */
+  /** touchhud [on|off] — show or set when the touch HUD is used. */
   static touchHud(raw: string | undefined){
     if(raw !== undefined){
       const mode = parseTouchHudMode(raw);
       if(mode === undefined){
-        CheatConsoleManager.printLines(['touchhud: usage touchhud <auto|on|off>']);
+        CheatConsoleManager.printLines(['touchhud: usage touchhud <on|off>']);
         return;
       }
       setTouchHudMode(mode);
