@@ -34,7 +34,13 @@ import { LightBuffer, packObjectLights } from './LightBuffer';
 import { MAX_SHADOW_MAPS, SHADOW_MAP_FORMAT, ShadowMaps } from './ShadowMaps';
 
 /** Targets that exist only while MSAA is on. */
-const MULTISAMPLED_TARGETS = ['sceneColorMS', 'depthMS', 'distortionMaskMS'] as const;
+const MULTISAMPLED_TARGETS = ['sceneColorMS', 'depthMS', 'distortionMaskMS', 'sceneNormalsMS'] as const;
+
+/**
+ * Scene normals target: world-space surface normal in rgb (zero where nothing
+ * opaque wrote one) and how reflective the surface is in a.
+ */
+export const SCENE_NORMALS_FORMAT: GPUTextureFormat = 'rgba16float';
 
 export interface RendererOptions {
   /** HDR scene colour format (default rgba16float). */
@@ -150,6 +156,43 @@ interface DrawState {
   skinned: boolean;
   /** Group 1 holds the mesh's instance data. */
   instanced: boolean;
+}
+
+/** What the opaque effects read: the opaque scene, resolved and single-sampled. */
+export interface OpaqueEffectInputs {
+  /** Scene colour holding only the opaque draws. */
+  color: Texture;
+  /** Opaque depth (camera.depthCompare decides which way is near). */
+  depth: Texture;
+  /** World normals and reflectivity (SCENE_NORMALS_FORMAT). */
+  normals: Texture;
+  camera: GPUCamera;
+  width: number;
+  height: number;
+  /** Changes when the targets are reallocated (resize): rebuild bind groups. */
+  generation: number;
+}
+
+/** The forward pass an opaque effect's composite draws into. */
+export interface OpaqueCompositeTarget {
+  colorFormat: GPUTextureFormat;
+  normalsFormat: GPUTextureFormat;
+  depthFormat: GPUTextureFormat;
+  sampleCount: number;
+}
+
+/**
+ * Screen-space work on the opaque scene (ambient occlusion, reflections),
+ * while Renderer.sceneNormals is on: `encode` runs once the opaque draws are
+ * done, reading them; `composite` then draws into the forward pass, at its
+ * sample count, before the transparent draws, so these never touch water,
+ * glass or particles. A composite pipeline must declare both colour targets
+ * (normals with writeMask 0) and the depth format, with depth writes off.
+ */
+export interface OpaqueEffect {
+  enabled: boolean;
+  encode(encoder: GPUCommandEncoder, inputs: OpaqueEffectInputs): void;
+  composite?(pass: GPURenderPassEncoder, target: OpaqueCompositeTarget): void;
 }
 
 /** Compute work the renderer encodes once per frame (see Renderer.computeJobs). */
@@ -281,6 +324,17 @@ export class Renderer {
    * drawn; changing it rebuilds the affected pipelines and room bundles.
    */
   shadowReceivers = true;
+  /**
+   * Whether the forward pass also writes the scene normals target, and runs
+   * the opaque effects between the opaque and transparent draws. Opaque
+   * surfaces whose shader is in {@link normalShaders} write their normal;
+   * the rest leave it clear. Changing it rebuilds pipelines and room bundles.
+   */
+  sceneNormals = false;
+  /** Shaders that write the scene normals (WRITE_NORMALS) when asked. */
+  readonly normalShaders = new Set<string>();
+  /** Effects on the opaque scene, in order (see OpaqueEffect). */
+  readonly opaqueEffects: OpaqueEffect[] = [];
   /** Only these bundle groups are drawn when set (e.g. VIS-visible rooms). */
   visibleBundleGroups: ReadonlySet<string | number> | undefined;
   autoResize: boolean;
@@ -775,7 +829,7 @@ export class Renderer {
     }
 
     this.ensureFrameBindGroup();
-    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this._sampleCount, this.shadowReceivers, this.geometries.generation, this.samplerRevision]);
+    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this._sampleCount, this.shadowReceivers, this.sceneNormals, this.geometries.generation, this.samplerRevision]);
     stats.pendingDraws += this.bundles.pendingDraws;
   }
 
@@ -853,7 +907,8 @@ export class Renderer {
     const geometry = mesh.geometry;
     // Overlay meshes draw over the resolved scene colour, single-sampled.
     const samples = mesh.overlay ? 1 : this._sampleCount;
-    const formats = `${this.sceneFormat}|${DEPTH_FORMAT}|${this.camera?.depthCompare ?? 'greater'}|${samples}|${this.shadowReceivers ? 'shadows' : 'noshadows'}`;
+    const normals = this.sceneNormals && !mesh.overlay && !material.distortionMask;
+    const formats = `${this.sceneFormat}|${DEPTH_FORMAT}|${this.camera?.depthCompare ?? 'greater'}|${samples}|${this.shadowReceivers ? 'shadows' : 'noshadows'}|${normals ? 'normals' : '-'}`;
     const cached = this.drawStates.get(mesh);
     // Skinned and dangly meshes both draw position/normal from the deformed output.
     const skinned = !mesh.static && ((mesh.skin !== null && isSkinnable(geometry)) || (mesh.dangly !== null && mesh.dangly.vertexCount === geometry.vertexCount));
@@ -865,7 +920,7 @@ export class Renderer {
     }
     let state: DrawState;
     try {
-      state = this.createDrawState(mesh, formats, skinned, samples);
+      state = this.createDrawState(mesh, formats, skinned, samples, normals);
     } catch (error) {
       const message = `${material.shader}: ${(error as Error).message}`;
       if (!this.loggedErrors.has(message)) {
@@ -878,12 +933,14 @@ export class Renderer {
     return state;
   }
 
-  private createDrawState(mesh: Mesh, formats: string, skinned: boolean, samples: number): DrawState {
+  private createDrawState(mesh: Mesh, formats: string, skinned: boolean, samples: number, normals: boolean): DrawState {
     const material = mesh.material;
     const geometry = mesh.geometry;
     const defines = drawDefines(material.defines, this.shadowReceivers);
     const mask = material.distortionMask;
     if (mask) defines.DISTORTION_MASK = true;
+    const writesNormals = normals && writesSceneNormals(material, this.normalShaders);
+    if (writesNormals) defines.WRITE_NORMALS = true;
     if (geometry.hasAttribute('normal')) defines.USE_NORMAL ??= true;
     if (geometry.hasAttribute('uv')) defines.USE_UV ??= true;
     if (geometry.hasAttribute('color')) defines.USE_COLOR ??= true;
@@ -919,7 +976,12 @@ export class Renderer {
         constants,
         targets: mask
           ? [{ format: DISTORTION_MASK_FORMAT }]
-          : [{ format: this.sceneFormat, blend: blendState(material.blending, material.transparent), writeMask: material.colorWrite ? 0xf : 0 }],
+          : normals
+            ? [
+              { format: this.sceneFormat, blend: blendState(material.blending, material.transparent), writeMask: material.colorWrite ? 0xf : 0 },
+              { format: SCENE_NORMALS_FORMAT, writeMask: writesNormals ? 0xf : 0 },
+            ]
+            : [{ format: this.sceneFormat, blend: blendState(material.blending, material.transparent), writeMask: material.colorWrite ? 0xf : 0 }],
       },
       primitive: {
         topology: mesh.topology,
@@ -1051,7 +1113,8 @@ export class Renderer {
       return state === FAILED ? 0 : state.pipelineId;
     },
     createEncoder: (label) => {
-      const encoder = this.device.createRenderBundleEncoder({ label, colorFormats: [this.sceneFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: this._sampleCount });
+      const colorFormats = this.sceneNormals ? [this.sceneFormat, SCENE_NORMALS_FORMAT] : [this.sceneFormat];
+      const encoder = this.device.createRenderBundleEncoder({ label, colorFormats, depthStencilFormat: DEPTH_FORMAT, sampleCount: this._sampleCount });
       encoder.setBindGroup(0, this.frameBindGroup!);
       return encoder;
     },
@@ -1259,26 +1322,40 @@ export class Renderer {
       enabled: true,
       reads: ['drawArgs', 'skinnedVertices'],
       writes: ['sceneColor', 'depth'],
-      execute: ({ encoder, camera }) => {
+      execute: ({ encoder, camera, width, height }) => {
         const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
         const depth = this.sceneDepthAttachment();
         const multisampled = this._sampleCount > 1;
         const clear = this.environment.clearColor;
-        // Transparents that read the opaque depth draw in a second pass after
-        // it is copied out; otherwise everything stays in one pass.
-        const split = this.transparent.some((item) => item.mesh.material.readsSceneDepth);
+        const opaqueEffects = this.sceneNormals ? this.opaqueEffects.filter((effect) => effect.enabled) : [];
+        // Transparents that read the opaque depth, and the opaque effects,
+        // need the opaque scene copied out: the transparents then draw in a
+        // second pass. Otherwise everything stays in one pass.
+        const split = opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
         const colorView = multisampled ? this.sceneColorMS().createView() : color.createView();
         const resolveView = multisampled ? color.createView() : undefined;
+        const normals = this.sceneNormals ? this.sceneNormalsTarget() : null;
+        const normalsView = normals ? (multisampled ? this.sceneNormalsMS() : normals).createView() : null;
+        const normalsResolveView = normals && multisampled ? normals.createView() : undefined;
         const depthView = depth.createView();
+        const colorAttachment = (load: boolean): GPURenderPassColorAttachment => ({
+          view: colorView,
+          resolveTarget: resolveView,
+          clearValue: { r: clear.r, g: clear.g, b: clear.b, a: this.environment.clearAlpha },
+          loadOp: load ? 'load' : 'clear',
+          storeOp: 'store',
+        });
         const begin = (label: string, load: boolean): GPURenderPassEncoder => encoder.beginRenderPass({
           label,
-          colorAttachments: [{
-            view: colorView,
-            resolveTarget: resolveView,
-            clearValue: { r: clear.r, g: clear.g, b: clear.b, a: this.environment.clearAlpha },
-            loadOp: load ? 'load' : 'clear',
-            storeOp: 'store',
-          }],
+          colorAttachments: normalsView
+            ? [colorAttachment(load), {
+              view: normalsView,
+              resolveTarget: normalsResolveView,
+              clearValue: { r: 0, g: 0, b: 0, a: 0 },
+              loadOp: load ? 'load' : 'clear',
+              storeOp: 'store',
+            }]
+            : [colorAttachment(load)],
           depthStencilAttachment: { view: depthView, depthClearValue: camera.depthClearValue, depthLoadOp: load ? 'load' : 'clear', depthStoreOp: 'store' },
           timestampWrites: load ? undefined : this.timestamps?.timestampWrites('forward'),
         });
@@ -1297,7 +1374,15 @@ export class Renderer {
           const sceneDepth = this.sceneDepthTarget();
           if (multisampled) this.resolveSceneDepth(encoder, depth, sceneDepth);
           else encoder.copyTextureToTexture({ texture: depth.handle }, { texture: sceneDepth.handle }, [depth.width, depth.height]);
+          if (opaqueEffects.length && normals) {
+            const inputs: OpaqueEffectInputs = { color, depth: sceneDepth, normals, camera, width, height, generation: this.targets.generation };
+            for (const effect of opaqueEffects) effect.encode(encoder, inputs);
+          }
           pass = begin('forward-transparent', true);
+          if (opaqueEffects.length) {
+            const target: OpaqueCompositeTarget = { colorFormat: this.sceneFormat, normalsFormat: SCENE_NORMALS_FORMAT, depthFormat: DEPTH_FORMAT, sampleCount: this._sampleCount };
+            for (const effect of opaqueEffects) effect.composite?.(pass, target);
+          }
           pass.setBindGroup(0, this.frameBindGroup!);
         }
         for (const item of this.transparent) this.drawItem(pass, item, args);
@@ -1425,6 +1510,15 @@ export class Renderer {
     return this._sampleCount > 1
       ? this.targets.get('depthMS', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING, sampleCount: this._sampleCount })
       : this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
+  }
+
+  /** Single-sample scene normals (the resolve target while MSAA is on). */
+  private sceneNormalsTarget(): Texture {
+    return this.targets.get('sceneNormals', { format: SCENE_NORMALS_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
+  }
+
+  private sceneNormalsMS(): Texture {
+    return this.targets.get('sceneNormalsMS', { format: SCENE_NORMALS_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT, sampleCount: this._sampleCount });
   }
 
   private sceneColorMS(): Texture {
@@ -1595,6 +1689,14 @@ const DEFAULT_SAMPLER: GPUSamplerDescriptor = {
   addressModeU: 'repeat',
   addressModeV: 'repeat',
 };
+
+/**
+ * Whether a material writes the scene normals: an opaque, depth-writing,
+ * colour-writing surface drawn by a shader that supports it.
+ */
+export function writesSceneNormals(material: Pick<Material, 'shader' | 'transparent' | 'depthWrite' | 'colorWrite' | 'distortionMask'>, normalShaders: ReadonlySet<string>): boolean {
+  return normalShaders.has(material.shader) && !material.transparent && material.depthWrite && material.colorWrite && !material.distortionMask;
+}
 
 function blendState(blending: MaterialBlending, transparent: boolean): GPUBlendState | undefined {
   switch (blending) {

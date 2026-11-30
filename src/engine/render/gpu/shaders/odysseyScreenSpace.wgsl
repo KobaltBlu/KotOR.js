@@ -1,0 +1,302 @@
+// Screen-space lighting on the opaque scene, between the opaque and the
+// transparent draws (Enhanced Graphics):
+//
+// - fs_occlusion: ambient occlusion (a normal-oriented hemisphere of depth
+//   taps) times contact shadows (a short march toward the light), into r8.
+// - fs_reflection: screen-space reflections of the opaque scene for
+//   reflective surfaces (the envmap mask in the scene normals' alpha), a ray
+//   marched through the depth buffer; rgb the reflected colour, a how sure
+//   times how reflective the surface is.
+// - fs_composite: drawn into the forward pass with blending
+//   src * 1 + dst * src.a: rgb adds the reflection, alpha scales what is
+//   there by the occlusion and by the share the reflection replaces.
+//
+// Everything works in view space (camera looks down -z), from the opaque
+// depth through the inverse projection.
+
+struct ScreenUniforms {
+  projection: mat4x4<f32>,
+  inverseProjection: mat4x4<f32>,
+  view: mat4x4<f32>,
+  // width, height, 1 / width, 1 / height of the full-size targets.
+  viewport: vec4<f32>,
+  // radius, strength, enabled, frame.
+  occlusion: vec4<f32>,
+  // length, thickness, enabled, 0.
+  contact: vec4<f32>,
+  // View-space direction toward the light.
+  light: vec4<f32>,
+  // enabled, strength, max distance, thickness.
+  reflection: vec4<f32>,
+  // depth clear value, 0, 0, 0.
+  depth: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> u: ScreenUniforms;
+@group(0) @binding(1) var depthTexture: texture_depth_2d;
+@group(0) @binding(2) var normalsTexture: texture_2d<f32>;
+@group(0) @binding(3) var colorTexture: texture_2d<f32>;
+@group(0) @binding(4) var occlusionTexture: texture_2d<f32>;
+@group(0) @binding(5) var reflectionTexture: texture_2d<f32>;
+@group(0) @binding(6) var linearSampler: sampler;
+
+const OCCLUSION_SAMPLES = 12u;
+const CONTACT_STEPS = 12u;
+const REFLECTION_STEPS = 40u;
+const REFINE_STEPS = 5u;
+
+@vertex
+fn vs_main(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
+  let uv = vec2<f32>(f32((vertex << 1u) & 2u), f32(vertex & 2u));
+  return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+}
+
+fn depth_size() -> vec2<i32> {
+  return vec2<i32>(textureDimensions(depthTexture));
+}
+
+fn load_depth(pixel: vec2<i32>) -> f32 {
+  let size = depth_size();
+  return textureLoad(depthTexture, clamp(pixel, vec2<i32>(0), size - 1), 0);
+}
+
+fn is_background(depth: f32) -> bool {
+  return abs(depth - u.depth.x) < 1e-7;
+}
+
+// View-space position of a point at uv (0..1, top-left origin) and depth.
+fn view_position_at(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+  let ndc = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+  let p = u.inverseProjection * ndc;
+  return p.xyz / p.w;
+}
+
+fn pixel_uv(pixel: vec2<i32>) -> vec2<f32> {
+  return (vec2<f32>(pixel) + 0.5) / vec2<f32>(depth_size());
+}
+
+fn view_position(pixel: vec2<i32>) -> vec3<f32> {
+  return view_position_at(pixel_uv(pixel), load_depth(pixel));
+}
+
+// uv of a view-space point; z of the result is its clip w (behind the camera when <= 0).
+fn project(p: vec3<f32>) -> vec3<f32> {
+  let clip = u.projection * vec4<f32>(p, 1.0);
+  let ndc = clip.xy / clip.w;
+  return vec3<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, clip.w);
+}
+
+fn uv_pixel(uv: vec2<f32>) -> vec2<i32> {
+  return vec2<i32>(floor(uv * vec2<f32>(depth_size())));
+}
+
+// The stored world normal in view space, or one from the depth around the
+// pixel where nothing wrote a normal (grass, debug shapes).
+fn view_normal(pixel: vec2<i32>, p: vec3<f32>) -> vec3<f32> {
+  let stored = textureLoad(normalsTexture, pixel, 0);
+  if (dot(stored.xyz, stored.xyz) > 0.01) {
+    return normalize((u.view * vec4<f32>(stored.xyz, 0.0)).xyz);
+  }
+  let px = view_position(pixel + vec2<i32>(1, 0)) - p;
+  let nx = p - view_position(pixel - vec2<i32>(1, 0));
+  let py = view_position(pixel + vec2<i32>(0, 1)) - p;
+  let ny = p - view_position(pixel - vec2<i32>(0, 1));
+  let dx = select(nx, px, abs(px.z) < abs(nx.z));
+  let dy = select(ny, py, abs(py.z) < abs(ny.z));
+  var n = normalize(cross(dy, dx));
+  if (dot(n, -p) < 0.0) { n = -n; }
+  return n;
+}
+
+// Interleaved gradient noise: a per-pixel rotation that changes each frame.
+fn pixel_noise(pixel: vec2<i32>, frame: f32) -> f32 {
+  let p = vec2<f32>(pixel) + frame * vec2<f32>(5.588238, 5.588238);
+  return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+fn hash(n: f32) -> f32 {
+  return fract(sin(n * 12.9898) * 43758.5453);
+}
+
+fn occlusion(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
+  let radius = u.occlusion.x;
+  let noise = pixel_noise(pixel, u.occlusion.w);
+  // A tangent frame around the normal, turned by the noise.
+  let helper = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(n.x) > 0.9);
+  let t0 = normalize(cross(helper, n));
+  let b0 = cross(n, t0);
+  let angle = noise * 6.2831853;
+  let t = t0 * cos(angle) + b0 * sin(angle);
+  let b = cross(n, t);
+  var occluded = 0.0;
+  for (var i = 0u; i < OCCLUSION_SAMPLES; i++) {
+    let fi = f32(i);
+    // A cosine-weighted hemisphere direction, nearer samples weighted in.
+    let r1 = fract(hash(fi + 1.0) + noise);
+    let r2 = hash(fi * 7.0 + 3.0);
+    let phi = r2 * 6.2831853;
+    let s = sqrt(r1);
+    let dir = t * (cos(phi) * s) + b * (sin(phi) * s) + n * sqrt(max(0.0, 1.0 - r1));
+    var scale = (fi + 1.0) / f32(OCCLUSION_SAMPLES);
+    scale = mix(0.1, 1.0, scale * scale);
+    let q = p + dir * radius * scale;
+    let projected = project(q);
+    let onScreen = projected.z > 0.0 && all(projected.xy >= vec2<f32>(0.0)) && all(projected.xy <= vec2<f32>(1.0));
+    if (onScreen) {
+      let sceneDepth = load_depth(uv_pixel(projected.xy));
+      if (!is_background(sceneDepth)) {
+        let scene = view_position_at(projected.xy, sceneDepth);
+        // In front of the sample (nearer the camera) and within the radius.
+        let blocking = select(0.0, 1.0, scene.z >= q.z + 0.02 * radius);
+        let range = smoothstep(0.0, 1.0, radius / max(abs(p.z - scene.z), 1e-4));
+        occluded += blocking * range;
+      }
+    }
+  }
+  let ao = 1.0 - occluded / f32(OCCLUSION_SAMPLES);
+  return pow(clamp(ao, 0.0, 1.0), u.occlusion.y);
+}
+
+// 0 where something lies between the surface and the light within a short
+// distance (the gap a shadow map is too coarse for), 1 otherwise.
+fn contact_shadow(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
+  let toLight = normalize(u.light.xyz);
+  if (dot(n, toLight) <= 0.0) { return 1.0; }
+  let reach = u.contact.x;
+  let thickness = u.contact.y;
+  let noise = pixel_noise(pixel, u.occlusion.w + 17.0);
+  let start = p + n * 0.01;
+  var lit = 1.0;
+  for (var i = 0u; i < CONTACT_STEPS; i++) {
+    let f = (f32(i) + noise) / f32(CONTACT_STEPS);
+    let q = start + toLight * reach * f;
+    let projected = project(q);
+    if (projected.z <= 0.0 || any(projected.xy < vec2<f32>(0.0)) || any(projected.xy > vec2<f32>(1.0))) { break; }
+    let sceneDepth = load_depth(uv_pixel(projected.xy));
+    let scene = view_position_at(projected.xy, sceneDepth);
+    let gap = scene.z - q.z;
+    if (!is_background(sceneDepth) && gap > 0.005 && gap < thickness) {
+      // Fade toward the end of the march and the screen edges.
+      let edge = min(min(projected.x, 1.0 - projected.x), min(projected.y, 1.0 - projected.y));
+      lit = mix(1.0, 0.0, (1.0 - f) * smoothstep(0.0, 0.05, edge));
+      break;
+    }
+  }
+  return lit;
+}
+
+@fragment
+fn fs_occlusion(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  let pixel = vec2<i32>(position.xy);
+  let depth = load_depth(pixel);
+  if (is_background(depth)) { return vec4<f32>(1.0); }
+  // Only surfaces that wrote a normal (the game's models): grass blades and
+  // the like are too thin and noisy to shade from their depth.
+  let stored = textureLoad(normalsTexture, pixel, 0);
+  if (dot(stored.xyz, stored.xyz) < 0.01) { return vec4<f32>(1.0); }
+  let p = view_position_at(pixel_uv(pixel), depth);
+  let n = normalize((u.view * vec4<f32>(stored.xyz, 0.0)).xyz);
+  var factor = 1.0;
+  if (u.occlusion.z > 0.5) { factor = occlusion(pixel, p, n); }
+  if (u.contact.z > 0.5) { factor = factor * contact_shadow(pixel, p, n); }
+  return vec4<f32>(factor, factor, factor, 1.0);
+}
+
+@fragment
+fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  // The reflection target is half size: work at the matching full-size pixel.
+  let pixel = vec2<i32>(position.xy * 2.0);
+  let stored = textureLoad(normalsTexture, clamp(pixel, vec2<i32>(0), depth_size() - 1), 0);
+  if (stored.a < 0.01) { return vec4<f32>(0.0); }
+  let depth = load_depth(pixel);
+  if (is_background(depth)) { return vec4<f32>(0.0); }
+  let p = view_position_at(pixel_uv(pixel), depth);
+  let n = view_normal(pixel, p);
+  let v = normalize(p);
+  let r = reflect(v, n);
+  // Rays back toward the camera find nothing on screen.
+  let facing = 1.0 - smoothstep(0.2, 0.7, r.z);
+  if (facing <= 0.0) { return vec4<f32>(0.0); }
+  let maxDistance = u.reflection.z;
+  let thickness = u.reflection.w;
+  let noise = pixel_noise(pixel, u.occlusion.w);
+  let start = p + n * 0.02;
+  var step = maxDistance / f32(REFLECTION_STEPS);
+  var previous = 0.0;
+  var hitAt = -1.0;
+  for (var i = 1u; i <= REFLECTION_STEPS; i++) {
+    // Steps grow with distance: fine near the surface, coarse far away.
+    let f = (f32(i) - 1.0 + noise) / f32(REFLECTION_STEPS);
+    let travelled = maxDistance * f * f;
+    let q = start + r * travelled;
+    let projected = project(q);
+    if (projected.z <= 0.0 || any(projected.xy < vec2<f32>(0.0)) || any(projected.xy > vec2<f32>(1.0))) { break; }
+    let sceneDepth = load_depth(uv_pixel(projected.xy));
+    if (!is_background(sceneDepth)) {
+      let scene = view_position_at(projected.xy, sceneDepth);
+      let gap = scene.z - q.z;
+      if (gap > 0.0 && gap < thickness + travelled * 0.05) {
+        hitAt = travelled;
+        break;
+      }
+    }
+    previous = travelled;
+  }
+  if (hitAt < 0.0) { return vec4<f32>(0.0); }
+  // Narrow the hit down between the last miss and the hit.
+  var lo = previous;
+  var hi = hitAt;
+  for (var i = 0u; i < REFINE_STEPS; i++) {
+    let mid = 0.5 * (lo + hi);
+    let q = start + r * mid;
+    let projected = project(q);
+    let scene = view_position_at(projected.xy, load_depth(uv_pixel(projected.xy)));
+    if (scene.z - q.z > 0.0) { hi = mid; } else { lo = mid; }
+  }
+  let hit = project(start + r * hi);
+  let hitPixel = uv_pixel(hit.xy);
+  // A hit on a back face or the sky shows nothing true.
+  let hitNormal = view_normal(hitPixel, view_position(hitPixel));
+  let backFace = select(1.0, 0.0, dot(hitNormal, r) > 0.3);
+  let color = textureLoad(colorTexture, clamp(hitPixel, vec2<i32>(0), vec2<i32>(textureDimensions(colorTexture)) - 1), 0).rgb;
+  let edge = min(min(hit.x, 1.0 - hit.x), min(hit.y, 1.0 - hit.y));
+  let confidence = facing * backFace * smoothstep(0.0, 0.08, edge) * (1.0 - smoothstep(0.6, 1.0, hi / maxDistance));
+  return vec4<f32>(color, confidence * stored.a);
+}
+
+// Occlusion averaged over a 3x3 block of the pixels at a similar depth.
+fn blurred_occlusion(pixel: vec2<i32>, depth: f32) -> f32 {
+  let p = view_position_at(pixel_uv(pixel), depth);
+  var sum = 0.0;
+  var weight = 0.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let q = clamp(pixel + vec2<i32>(x, y) * 2, vec2<i32>(0), depth_size() - 1);
+      let qz = view_position(q).z;
+      let w = 1.0 / (1.0 + abs(qz - p.z) * 8.0);
+      sum += textureLoad(occlusionTexture, q, 0).r * w;
+      weight += w;
+    }
+  }
+  return sum / max(weight, 1e-4);
+}
+
+@fragment
+fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  let pixel = vec2<i32>(position.xy);
+  let depth = load_depth(pixel);
+  if (is_background(depth)) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+  var keep = 1.0;
+  if (u.occlusion.z > 0.5 || u.contact.z > 0.5) { keep = blurred_occlusion(pixel, depth); }
+  var add = vec3<f32>(0.0);
+  // The normals target is being drawn into here, so the reflection carries
+  // the surface's reflectivity in its alpha.
+  if (u.reflection.x > 0.5) {
+    let uv = (vec2<f32>(pixel) + 0.5) * u.viewport.zw;
+    let reflection = textureSampleLevel(reflectionTexture, linearSampler, uv, 0.0);
+    let share = clamp(reflection.a * u.reflection.y, 0.0, 1.0);
+    add = reflection.rgb * share;
+    keep = keep * (1.0 - share);
+  }
+  return vec4<f32>(add, keep);
+}

@@ -26,7 +26,27 @@ export const ENHANCED_GRAPHICS_TABS = ['Lighting', 'Reflections', 'Camera'] as c
 
 export const OFF_ON = ['Off', 'On'] as const;
 
+export const INI_AMBIENT_OCCLUSION = 'Graphics Options.Ambient Occlusion';
+export const INI_CONTACT_SHADOWS = 'Graphics Options.Contact Shadows';
+export const INI_SCREEN_SPACE_REFLECTIONS = 'Graphics Options.Screen Space Reflections';
+
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
+  {
+    key: INI_AMBIENT_OCCLUSION,
+    label: 'Ambient Occlusion',
+    description: 'Soft shading where surfaces meet: corners, creases, under furniture and around the feet of characters. When off, only the original lighting shades the scene.',
+    tab: 0,
+    values: OFF_ON,
+    defaultValue: 0,
+  },
+  {
+    key: INI_CONTACT_SHADOWS,
+    label: 'Contact Shadows',
+    description: 'Short, sharp shadows where objects touch the ground or each other, cast toward the sun outdoors and from above indoors, filling in detail the shadow maps are too coarse for.',
+    tab: 0,
+    values: OFF_ON,
+    defaultValue: 0,
+  },
   {
     key: INI_VOLUMETRIC_FOG,
     label: 'Volumetric Fog',
@@ -34,6 +54,14 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     tab: 0,
     values: OFF_ON,
     defaultValue: DEFAULT_VOLUMETRIC_FOG,
+  },
+  {
+    key: INI_SCREEN_SPACE_REFLECTIONS,
+    label: 'Screen Space Reflections',
+    description: 'Shiny floors and metal reflect what is actually around them, wherever it is on screen. Where it is not, they fall back to their original reflection.',
+    tab: 1,
+    values: OFF_ON,
+    defaultValue: 0,
   },
   {
     key: INI_ENHANCED_WATER,

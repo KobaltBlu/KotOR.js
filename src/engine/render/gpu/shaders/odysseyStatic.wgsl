@@ -214,8 +214,12 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   return out;
 }
 
-@fragment
-fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+// The surface normal and reflectivity shade_fragment settles on, for the
+// scene normals target (WRITE_NORMALS).
+var<private> surfaceNormal: vec3<f32>;
+var<private> surfaceReflectivity: f32;
+
+fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   let material = materials[input.materialIndex];
   var color = material.color;
   // Sample everything before any discard (derivatives need uniform control flow).
@@ -245,7 +249,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let waterSurface = water_surface(input.worldPosition, normalize(input.normal), input.uv, frame.time.x);
   n = waterSurface.normal;
 #endif
+  surfaceNormal = n;
+  surfaceReflectivity = 0.0;
 #ifdef USE_ENVMAP
+  // The envmap mask: how much of the surface is a reflection.
+  surfaceReflectivity = 1.0 - textureAlpha;
   let viewRay = normalize(input.worldPosition - frame.cameraPosition.xyz);
   let reflected = reflect(viewRay, n);
   let env = textureSample(envTexture, envSampler, reflected).rgb;
@@ -362,3 +370,24 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   return vec4<f32>(rgb, color.a);
 #endif
 }
+
+#ifdef WRITE_NORMALS
+struct FragmentOutput {
+  @location(0) color: vec4<f32>,
+  // World normal, reflectivity (the opaque effects read these).
+  @location(1) normals: vec4<f32>,
+};
+
+@fragment
+fn fs_main(input: VertexOutput) -> FragmentOutput {
+  var out: FragmentOutput;
+  out.color = shade_fragment(input);
+  out.normals = vec4<f32>(surfaceNormal, surfaceReflectivity);
+  return out;
+}
+#else
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+  return shade_fragment(input);
+}
+#endif

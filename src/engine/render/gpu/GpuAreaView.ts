@@ -6,7 +6,9 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Area } from "@engine/module/Area";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { GameObject } from "@engine/module/GameObject";
-import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
+import { ODYSSEY_STATIC_SHADER, buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
+import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -149,6 +151,7 @@ export class GpuAreaView {
   private readonly particles: GpuParticleSystem;
   /** Odyssey convolution bloom over the scene. */
   private readonly bloom: GpuBloom;
+  private readonly screenSpace: GpuScreenSpace;
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
   private readonly speedBlur: GpuSpeedBlur;
   private readonly overbrighten: GpuOverbrighten;
@@ -206,6 +209,9 @@ export class GpuAreaView {
       timestamps: !gpuDebugFlag('notimestamps'),
     });
     registerOdysseyShaders(this.renderer.shaders);
+    this.renderer.normalShaders.add(ODYSSEY_STATIC_SHADER);
+    this.screenSpace = new GpuScreenSpace(gpu.device);
+    this.renderer.opaqueEffects.push(this.screenSpace);
     registerGrassShader(this.renderer.shaders);
     registerParticleShader(this.renderer.shaders);
     this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
@@ -570,6 +576,7 @@ export class GpuAreaView {
     this.grassGusts?.dispose();
     this.speedBlur.dispose();
     this.overbrighten.dispose();
+    this.screenSpace.dispose();
     this.bloom.dispose();
     this.videoEffects.dispose();
     this.lensFlares.dispose();
@@ -1214,5 +1221,22 @@ export class GpuAreaView {
     env.sun.enabled = sun.r > 0 || sun.g > 0 || sun.b > 0;
     env.sun.color.copy(sun);
     env.sun.direction.copy(lighting.sunDirection);
+    this.syncScreenSpace();
+  }
+
+  /** Ambient occlusion, contact shadows and reflections from the Enhanced Graphics options. */
+  private syncScreenSpace(): void {
+    const ini = GameState.iniConfig;
+    const screenSpace = this.screenSpace;
+    screenSpace.apply({
+      ambientOcclusion: enhancedGraphicsValue(ini, INI_AMBIENT_OCCLUSION) > 0,
+      contactShadows: enhancedGraphicsValue(ini, INI_CONTACT_SHADOWS) > 0,
+      reflections: enhancedGraphicsValue(ini, INI_SCREEN_SPACE_REFLECTIONS) > 0,
+    });
+    // Contact shadows reach toward the sun, or straight up indoors.
+    const sun = this.renderer.environment.sun;
+    if (sun.enabled) screenSpace.lightDirection.copy(sun.direction);
+    else screenSpace.lightDirection.set(0, 0, 1);
+    this.renderer.sceneNormals = screenSpace.enabled;
   }
 }
