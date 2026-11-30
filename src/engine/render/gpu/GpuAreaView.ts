@@ -48,7 +48,8 @@ import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpe
 import { volumetricFogEnabled } from "@engine/render/gpu/volumetricFogOption";
 import { antiAliasSampleCount } from "@engine/render/gpu/antiAliasOption";
 import { enhancedWaterEnabled } from "@engine/render/gpu/enhancedWaterOption";
-import { setEnhancedWater } from "@engine/render/gpu/GpuWater";
+import { enhancedWaterActive, setEnhancedWater } from "@engine/render/gpu/GpuWater";
+import { formatDeviceLossReport, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
@@ -391,10 +392,17 @@ export class GpuAreaView {
     style.pointerEvents = 'none';
     style.zIndex = '1';
     document.body.appendChild(canvas);
-    const gpu = await GPUContext.create(canvas, {
-      alphaMode: 'opaque',
-      onDeviceLost: (info) => { void GpuAreaView.recoverFromDeviceLoss(info, options); },
-    });
+    let gpu: GPUContext;
+    try {
+      gpu = await GPUContext.create(canvas, {
+        alphaMode: 'opaque',
+        onDeviceLost: (info) => { void GpuAreaView.recoverFromDeviceLoss(info, options); },
+      });
+    } catch (error) {
+      // No device (yet): don't leave a dead canvas behind for each retry.
+      canvas.remove();
+      throw error;
+    }
     const view = new GpuAreaView(canvas, gpu);
     GpuAreaView.instance = view;
     // Models built for an earlier view (disabled, or its device lost) move onto this one.
@@ -405,17 +413,24 @@ export class GpuAreaView {
 
   /** Recoveries in a row that failed to bring a device back; gives up past a few. */
   private static failedRecoveries = 0;
+  /** The report logged at the last device loss (for the debug console and bug reports). */
+  static lastDeviceLossReport: string | null = null;
 
   /**
-   * The device was lost (a driver reset, the GPU process restarting): build
-   * the view again on a new device and rebuild every game model's meshes and
-   * emitters on it in place. Rooms, grass, GUI and effect passes are rebuilt by
-   * the new view; anything still holding the old device's textures is skipped
-   * until its owner rebuilds it.
+   * The device was lost (a driver reset, the GPU process restarting): log what
+   * the renderer was doing, then build the view again on a new device and
+   * rebuild every game model's meshes and emitters on it in place. After a
+   * reset the GPU stays removed until the browser restarts its GPU process, so
+   * the new device is asked for with backoff. Rooms, grass, GUI and effect
+   * passes are rebuilt by the new view; anything still holding the old
+   * device's textures is skipped until its owner rebuilds it.
    */
   static async recoverFromDeviceLoss(info: GPUDeviceLostInfo, options: { loop?: boolean }): Promise<void> {
     if (info.reason === 'destroyed') return;
     const lost = GpuAreaView.instance;
+    const report = formatDeviceLossReport(GpuAreaView.deviceLossState(lost, info));
+    GpuAreaView.lastDeviceLossReport = report;
+    console.error(report);
     if (lost) {
       try { lost.dispose(); } catch { /* the device is already gone */ }
       if (GpuAreaView.instance === lost) GpuAreaView.instance = null;
@@ -425,14 +440,39 @@ export class GpuAreaView {
       return;
     }
     try {
-      await GpuAreaView.enable(options);
+      // Another recovery (or a manual enable) may have brought a view back meanwhile.
+      await retryWithBackoff(() => GpuAreaView.enable(options), undefined, undefined, () => !!GpuAreaView.instance);
       GpuAreaView.failedRecoveries = 0;
     } catch (error) {
       GpuAreaView.failedRecoveries++;
       console.error('GpuAreaView: could not recreate the WebGPU device', error);
       return;
     }
-    console.warn(`GpuAreaView: WebGPU device restored after loss (${info.reason || 'unknown'}: ${info.message})`);
+    console.warn(`GpuAreaView: WebGPU device restored after loss (${info.reason || 'unknown'})`);
+  }
+
+  /** What the lost view was drawing, for the device-loss report. */
+  private static deviceLossState(view: GpuAreaView | null, info: GPUDeviceLostInfo): DeviceLossState {
+    const state: DeviceLossState = { reason: info.reason, message: info.message };
+    if (!view) return state;
+    const renderer = view.renderer;
+    const adapter = renderer.gpu.adapter as GPUAdapter & { info?: GPUAdapterInfo };
+    const canvas = renderer.gpu.canvas;
+    return {
+      ...state,
+      adapter: adapter.info ? { vendor: adapter.info.vendor, architecture: adapter.info.architecture, description: adapter.info.description, device: adapter.info.device } : null,
+      canvas: canvas ? { width: canvas.width, height: canvas.height } : null,
+      pixelRatio: renderer.pixelRatio,
+      sampleCount: renderer.sampleCount,
+      volumetricFog: renderer.volumetricActive,
+      enhancedWater: enhancedWaterActive(),
+      shadowMaps: renderer.shadows.count,
+      shadowMapSize: renderer.shadows.size,
+      grassPatches: view.grass.size,
+      emitters: view.particles.emitters.size,
+      area: GameState.module?.filename ?? null,
+      stats: renderer.stats,
+    };
   }
 
   /**
