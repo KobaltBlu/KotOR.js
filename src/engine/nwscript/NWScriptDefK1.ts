@@ -572,7 +572,7 @@ NWScriptDefK1.Actions = {
         item.initProperties();
         item.setStackSize(args[2]);
         if(GameState.PartyManager.party.indexOf(args[1] as any) > -1){
-          GameState.InventoryManager.addItem(item);
+          GameState.InventoryManager.acquireItem(item);
         }else{
           args[1].addItem(item);
         }
@@ -4004,7 +4004,7 @@ NWScriptDefK1.Actions = {
       }
 
       if(GameState.PartyManager.party.indexOf(args[1] as any) >= 0){
-        GameState.InventoryManager.addItem(args[0] as Item);
+        GameState.InventoryManager.acquireItem(args[0] as Item);
       }else{
         args[1].addItem(args[0] as Item);
       }

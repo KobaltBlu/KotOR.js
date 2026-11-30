@@ -14,6 +14,7 @@ import {
 } from "@engine/gui/protoitem/protoItemHelpers";
 import { createGuiSpriteNode, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
 import { GuiGroup } from "@engine/gui/GuiNode";
+import { getItemRowChrome, getItemRowList, type ItemRowChrome } from "@engine/gui/protoitem/itemRowChrome";
 
 /**
  * GUIInventoryItem — shared K1/TSL inventory / equip / container list row.
@@ -32,6 +33,8 @@ export class GUIInventoryItem extends GUIProtoItem {
   iconSprite: GuiSpriteNode;
 
   private _iconLoadStarted = false;
+  /** Red (can't equip) / purple (new item) row colours; null keeps the defaults. */
+  rowChrome: ItemRowChrome | null = null;
 
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){
     super(menu, control, parent, scale);
@@ -139,12 +142,18 @@ export class GUIInventoryItem extends GUIProtoItem {
 
       applyProtoItemHexMap(this.hexSprite, this.node?.getStackSize?.() ?? 1);
 
+      this.rowChrome = getItemRowChrome(this.node, getItemRowList(this.menu.gui_resref));
       this.onSelect = () => {
         applyProtoSelectVisuals(this, !!this.selected, {
           buttonLabel: this.buttonLabel,
           buttonIcon: this.buttonIcon,
           hexSprite: this.hexSprite.sprite,
+          chrome: this.rowChrome,
         });
+        // A new item's border is half alpha; its highlight is not.
+        if(this.buttonLabel){
+          this.buttonLabel.borderAlpha = !this.selected && this.rowChrome ? this.rowChrome.borderAlpha : 1;
+        }
       };
       this.onSelect.call(this);
 
@@ -165,7 +174,8 @@ export class GUIInventoryItem extends GUIProtoItem {
       this.needsUpdate = false;
       return;
     }
-    const opacity = this.disableSelection ? 0.5 : 1;
+    const edgeAlpha = !this.selected && this.rowChrome ? this.rowChrome.borderAlpha : 1;
+    const opacity = (this.disableSelection ? 0.5 : 1) * edgeAlpha;
     this.hexSprite.sprite.opacity = this.pulsing
       ? GameState.MenuManager.pulseOpacity * opacity
       : opacity;

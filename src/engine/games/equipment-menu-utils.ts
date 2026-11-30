@@ -26,8 +26,8 @@ export const STR_BACK = 1582;
 export const STR_CANCEL = 1581;
 /** TLK: Equip */
 export const STR_EQUIP = 31387;
-/** TLK: You cannot equip this item. (canUse == 2) */
-export const STR_CANT_EQUIP = 39986;
+/** TLK: You cannot equip this item (missing prerequisites, canUse == 2). */
+export const STR_CANT_EQUIP = 38450;
 /** TLK: Weapon style conflict (canUse == 3). */
 export const STR_WEAPON_CONFLICT = 42271;
 /** TLK: Offhand blocked by large weapon (0xa568). */

@@ -579,7 +579,7 @@ export class Placeable extends GameObject {
       const item = this.inventory.pop();
       const stackSize = item.getStackSize();
       for(let i = 0; i < stackSize; i++){
-        GameState.InventoryManager.addItem(item);
+        GameState.InventoryManager.acquireItem(item);
       }
     }
     const instance = this.scripts[ScriptHook.PlaceableOnInvDisturbed];

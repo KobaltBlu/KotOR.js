@@ -42,10 +42,14 @@ export function applyProtoSelectVisuals(
     buttonLabel?: GUIButton;
     buttonIcon?: GUIButton;
     hexSprite?: TintedGuiSprite;
+    /** Row border / highlight colours (text keeps the defaults). */
+    chrome?: { border: { r: number; g: number; b: number }; highlight: { r: number; g: number; b: number } } | null;
   },
 ): void {
   const hi = ctrl.defaultHighlightColor;
   const lo = ctrl.defaultColor;
+  const edgeHi = opts?.chrome?.highlight ?? hi;
+  const edgeLo = opts?.chrome?.border ?? lo;
 
   if(selected){
     ctrl.showHighlight();
@@ -61,7 +65,7 @@ export function applyProtoSelectVisuals(
     if(opts?.buttonLabel){
       opts.buttonLabel.showHighlight();
       opts.buttonLabel.hideBorder();
-      opts.buttonLabel.setHighlightColor(hi.r, hi.g, hi.b);
+      opts.buttonLabel.setHighlightColor(edgeHi.r, edgeHi.g, edgeHi.b);
       opts.buttonLabel.setPulsingAlpha(true, true, false);
       opts.buttonLabel.text.color.copy(hi);
       if(opts.buttonLabel.text.material?.uniforms?.diffuse){
@@ -73,7 +77,7 @@ export function applyProtoSelectVisuals(
       opts.buttonIcon.setPulsingAlpha(true, true, false);
     }
     if(opts?.hexSprite){
-      opts.hexSprite.color.copy(hi);
+      opts.hexSprite.color.setRGB(edgeHi.r, edgeHi.g, edgeHi.b);
     }
   }else{
     ctrl.hideHighlight();
@@ -88,7 +92,7 @@ export function applyProtoSelectVisuals(
     if(opts?.buttonLabel){
       opts.buttonLabel.hideHighlight();
       opts.buttonLabel.showBorder();
-      opts.buttonLabel.setBorderColor(lo.r, lo.g, lo.b);
+      opts.buttonLabel.setBorderColor(edgeLo.r, edgeLo.g, edgeLo.b);
       opts.buttonLabel.setPulsingAlpha(false);
       opts.buttonLabel.text.color.copy(lo);
       if(opts.buttonLabel.text.material?.uniforms?.diffuse){
@@ -100,7 +104,7 @@ export function applyProtoSelectVisuals(
       opts.buttonIcon.setPulsingAlpha(false);
     }
     if(opts?.hexSprite){
-      opts.hexSprite.color.copy(lo);
+      opts.hexSprite.color.setRGB(edgeLo.r, edgeLo.g, edgeLo.b);
     }
   }
 }

@@ -156,7 +156,7 @@ export function acquireItem(
   }
 
   if (isPartyCreature(target)) {
-    GameState.InventoryManager.addItem(item);
+    GameState.InventoryManager.acquireItem(item);
   } else if (
     isCreature(target) ||
     isPlaceable(target) ||

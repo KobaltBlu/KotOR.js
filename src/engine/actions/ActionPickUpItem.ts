@@ -57,7 +57,7 @@ export class ActionPickUpItem extends Action {
     }
 
     if(GameState.PartyManager.party.indexOf(this.owner) >= 0){
-      GameState.InventoryManager.addItem(oItem);
+      GameState.InventoryManager.acquireItem(oItem);
     }else{
       this.owner.addItem(oItem);
     }
