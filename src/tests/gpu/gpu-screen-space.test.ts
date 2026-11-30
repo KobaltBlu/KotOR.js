@@ -51,6 +51,15 @@ describe("screen-space shader", () => {
     expect(screenSpaceSource).toContain(`smoothstep(${OCCLUSION_FADE_PIXELS.start.toFixed(1)}, ${OCCLUSION_FADE_PIXELS.end.toFixed(1)}, pixels)`);
   });
 
+  it("scales the occlusion depth bias and blur tolerance with the pixel footprint", () => {
+    const occlusion = screenSpaceSource.slice(screenSpaceSource.indexOf("fn occlusion("));
+    expect(occlusion.slice(0, occlusion.indexOf("\n}\n"))).toContain("scene.z >= q.z + bias");
+    const bias = screenSpaceSource.slice(screenSpaceSource.indexOf("fn occlusion_bias("));
+    expect(bias.slice(0, bias.indexOf("\n}\n"))).toContain("pixel_footprint(p)");
+    const blur = screenSpaceSource.slice(screenSpaceSource.indexOf("fn blurred_occlusion("));
+    expect(blur.slice(0, blur.indexOf("\n}\n"))).toContain("pixel_footprint(p)");
+  });
+
   it("keeps its loops free of continue", () => {
     expect(screenSpaceSource).not.toMatch(/\bcontinue\b/);
   });

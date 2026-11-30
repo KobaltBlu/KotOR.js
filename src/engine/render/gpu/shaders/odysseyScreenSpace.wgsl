@@ -127,10 +127,27 @@ fn occlusion_distance_fade(radius: f32, p: vec3<f32>) -> f32 {
   return smoothstep(1.0, 4.0, pixels);
 }
 
+// View-space size of one pixel at the depth of p.
+fn pixel_footprint(p: vec3<f32>) -> f32 {
+  return 2.0 * max(-p.z, 1e-4) / (u.projection[1][1] * u.viewport.y);
+}
+
+// How far in front of a sample the depth buffer must be to count as
+// blocking it. Taps land on whole pixels, so on a surface turned away from
+// the camera the depth they read is off by up to a pixel's width times the
+// slope: far away that is centimetres to metres, and without this margin a
+// distant wall occludes itself in a pattern the noise reshuffles each frame.
+fn occlusion_bias(radius: f32, p: vec3<f32>, n: vec3<f32>) -> f32 {
+  let facing = max(abs(dot(n, normalize(-p))), 0.2);
+  let slope = sqrt(max(0.0, 1.0 - facing * facing)) / facing;
+  return 0.02 * radius + pixel_footprint(p) * (1.0 + slope);
+}
+
 fn occlusion(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
   let radius = u.occlusion.x;
   let fade = occlusion_distance_fade(radius, p);
   if (fade <= 0.0) { return 1.0; }
+  let bias = occlusion_bias(radius, p, n);
   let noise = pixel_noise(pixel, u.occlusion.w);
   // A tangent frame around the normal, turned by the noise.
   let helper = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(n.x) > 0.9);
@@ -158,7 +175,7 @@ fn occlusion(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
       if (!is_background(sceneDepth)) {
         let scene = view_position_at(projected.xy, sceneDepth);
         // In front of the sample (nearer the camera) and within the radius.
-        let blocking = select(0.0, 1.0, scene.z >= q.z + 0.02 * radius);
+        let blocking = select(0.0, 1.0, scene.z >= q.z + bias);
         let range = smoothstep(0.0, 1.0, radius / max(abs(p.z - scene.z), 1e-4));
         occluded += blocking * range;
       }
@@ -288,7 +305,10 @@ fn blurred_occlusion(pixel: vec2<i32>, depth: f32) -> f32 {
     for (var x = -1; x <= 1; x++) {
       let q = clamp(pixel + vec2<i32>(x, y) * 2, vec2<i32>(0), depth_size() - 1);
       let qz = view_position(q).z;
-      let w = 1.0 / (1.0 + abs(qz - p.z) * 8.0);
+      // Depth gaps against how far apart neighbours on one surface can be
+      // there: a fixed gap in metres stops a distant wall blurring at all.
+      let tolerance = 0.125 + pixel_footprint(p) * 4.0;
+      let w = 1.0 / (1.0 + abs(qz - p.z) / tolerance);
       sum += textureLoad(occlusionTexture, q, 0).r * w;
       weight += w;
     }
