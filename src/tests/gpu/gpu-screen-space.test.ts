@@ -53,3 +53,13 @@ describe("screen-space shader", () => {
     expect(body).not.toContain("normalsTexture");
   });
 });
+
+describe("tone mapping shader", () => {
+  it("has the exposure compute and tone mapping entry points, with no continue", async () => {
+    const source = (await import("@engine/render/gpu/shaders/odysseyToneMapping.wgsl")).default as string;
+    for (const entry of ["cs_exposure", "vs_main", "fs_tonemap"]) expect(source).toContain(`fn ${entry}(`);
+    expect(source).not.toMatch(/\bcontinue\b/);
+    // Exposure only applies once it has been measured.
+    expect(source).toContain("if (params.settings.y > 0.5 && state.exposure > 0.0)");
+  });
+});

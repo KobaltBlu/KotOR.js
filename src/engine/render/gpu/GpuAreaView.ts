@@ -10,7 +10,8 @@ import { ODYSSEY_STATIC_SHADER, buildGpuModel, registerOdysseyShaders } from "@e
 import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
 import { GpuReflectionProbes } from "@engine/render/gpu/GpuReflectionProbes";
 import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -180,6 +181,7 @@ export class GpuAreaView {
   private readonly guiView = new Matrix4();
   /** Lens flares of the lights around the party leader (after the video effects). */
   private readonly lensFlares: GpuLensFlares;
+  private readonly toneMapping: GpuToneMapping;
   private readonly flareLights: FlareLight[] = [];
   private readonly flareRooms = new Set<AreaRoom>();
   /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
@@ -238,6 +240,9 @@ export class GpuAreaView {
     this.lensFlares = new GpuLensFlares(gpu.device);
     this.lensFlares.textureFor = (name) => this.screenTexture(name);
     this.renderer.postEffects.push(this.lensFlares);
+    // Tone mapping and auto exposure take the finished scene (bloom and flares included).
+    this.toneMapping = new GpuToneMapping(gpu.device);
+    this.renderer.postEffects.push(this.toneMapping);
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
     this.gui = new GpuGuiRenderer(gpu.device);
@@ -588,6 +593,7 @@ export class GpuAreaView {
     this.bloom.dispose();
     this.videoEffects.dispose();
     this.lensFlares.dispose();
+    this.toneMapping.dispose();
     this.aspectMask.dispose();
     this.gui.dispose();
     this.movie.dispose();
@@ -737,6 +743,7 @@ export class GpuAreaView {
     this.rooms.clear();
     this.probes.clear();
     this.planar.clear();
+    this.toneMapping.reset();
     this.roomLights.clear();
     this.lightPool.clear();
     this.lightGizmos.clear();
@@ -1254,6 +1261,8 @@ export class GpuAreaView {
     this.renderer.sceneNormals = screenSpace.enabled;
     this.probes.enabled = enhancedGraphicsValue(ini, INI_REFLECTION_PROBES) > 0;
     this.planar.enabled = enhancedGraphicsValue(ini, INI_WATER_REFLECTIONS) > 0;
+    this.toneMapping.apply(enhancedGraphicsValue(ini, INI_TONE_MAPPING), enhancedGraphicsValue(ini, INI_AUTO_EXPOSURE) > 0);
+    this.toneMapping.delta = this.frameDelta;
   }
 }
 

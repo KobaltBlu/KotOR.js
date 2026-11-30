@@ -31,6 +31,8 @@ export const INI_CONTACT_SHADOWS = 'Graphics Options.Contact Shadows';
 export const INI_SCREEN_SPACE_REFLECTIONS = 'Graphics Options.Screen Space Reflections';
 export const INI_REFLECTION_PROBES = 'Graphics Options.Reflection Probes';
 export const INI_WATER_REFLECTIONS = 'Graphics Options.Water Reflections';
+export const INI_TONE_MAPPING = 'Graphics Options.Tone Mapping';
+export const INI_AUTO_EXPOSURE = 'Graphics Options.Auto Exposure';
 
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
@@ -88,6 +90,22 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     tab: 1,
     values: OFF_ON,
     defaultValue: DEFAULT_ENHANCED_WATER,
+  },
+  {
+    key: INI_TONE_MAPPING,
+    label: 'Tone Mapping',
+    description: 'How over-bright light (bloom, explosions, glowing effects) is brought back to the screen. Neutral only softens the brightest highlights; Filmic gives a cinematic curve with richer contrast. Off clips them as the original game does.',
+    tab: 2,
+    values: ['Off', 'Neutral', 'Filmic'],
+    defaultValue: 0,
+  },
+  {
+    key: INI_AUTO_EXPOSURE,
+    label: 'Auto Exposure',
+    description: 'The camera adjusts to the light like an eye: dark interiors brighten a little after you step in, and bright exteriors settle down, within limits so dark places stay dark.',
+    tab: 2,
+    values: OFF_ON,
+    defaultValue: 0,
   },
 ];
 

@@ -27,6 +27,10 @@ describe("enhanced graphics options", () => {
     }
   });
 
+  it("fill every tab", () => {
+    ENHANCED_GRAPHICS_TABS.forEach((_, tab) => expect(enhancedGraphicsOptionsForTab(tab).length).toBeGreaterThan(0));
+  });
+
   it("have unique keys, a tab and at least two values", () => {
     const keys = new Set(ENHANCED_GRAPHICS_OPTIONS.map((option) => option.key));
     expect(keys.size).toBe(ENHANCED_GRAPHICS_OPTIONS.length);
