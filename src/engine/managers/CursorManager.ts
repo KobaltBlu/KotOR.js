@@ -332,6 +332,9 @@ export class CursorManager {
 		CursorManager.reticle2.renderOrder = 1;
 		CursorManager.arrow.scale.set( 32.0, 32.0, 1.0 );
 		CursorManager.arrow.name = 'arrow';
+		// Hidden until something points it at a target; updateCursor doesn't run
+		// under the boot movies, where it showed at the centre of the screen.
+		CursorManager.arrow.visible = false;
 		commitGuiTransform(CursorManager.arrow);
 	}
 

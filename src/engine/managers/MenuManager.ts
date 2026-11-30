@@ -257,6 +257,11 @@ export class MenuManager {
     return undefined;
   }
 
+  /** A menu or modal is open. */
+  static hasOpenMenu(): boolean {
+    return MenuManager.activeMenus.length > 0 || MenuManager.activeModals.length > 0;
+  }
+
   static Resize(){
     for(let i = 0, len = MenuManager.activeMenus.length; i < len; i++){
       MenuManager.activeMenus[i].resize();
