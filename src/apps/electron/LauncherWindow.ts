@@ -1,6 +1,6 @@
-import { BrowserWindow, shell } from "electron";
+import { BrowserWindow } from "electron";
 import * as path from "path";
-import Main from "./Main";
+import { PRELOAD_PATH, RENDERER_ROOT, isTrustedAppUrl, openExternalSafely } from "./security";
 
 export class LauncherWindow {
 
@@ -12,11 +12,11 @@ export class LauncherWindow {
       this.browserWindow.focus();
       return;
     }
-    
+
     // Create the browser window.
     this.browserWindow = new BrowserWindow({
-      width: 1200, 
-      height: 600, 
+      width: 1200,
+      height: 600,
       minHeight: 600,
       minWidth: 1000,
       frame: false,
@@ -24,64 +24,36 @@ export class LauncherWindow {
       transparent: true,
       backgroundColor: '#00FFFFFF',
       webPreferences: {
-        preload: path.join(Main.ApplicationPath, 'dist/electron/preload.js'),
+        preload: PRELOAD_PATH,
         webviewTag: false,
-        nodeIntegration: true,
-        // enableRemoteModule: false,
-        //worldSafeExecuteJavaScript: true,
+        // The launcher reaches Node only through the preload bridge.
+        nodeIntegration: false,
         contextIsolation: true,
+        // The preload needs Node's fs to give the app's pages file access.
         sandbox: false,
       }
     });
     // and load the index.html of the app.
-    this.browserWindow.loadFile(path.join(Main.ApplicationPath, 'dist', 'launcher', 'index.html'));
-    //this.browserWindow.openDevTools;
-    this.browserWindow.on('ready-to-show', () => {
-      // this.browserWindow.webcontents.openDevTools;
-      if(!this.browserWindow) { return; }
-      this.browserWindow.webContents.setWindowOpenHandler((details) => {
-        console.log(details);
-        if(details.frameName == '_new' || details.url.indexOf('https://') >= 0){
-          shell.openExternal(details.url);
-          return { action: 'deny' };
-        }
+    this.browserWindow.loadFile(path.join(RENDERER_ROOT, 'launcher', 'index.html'));
+
+    // Links the launcher opens in a new window go to the user's browser;
+    // only the app's own pages may open as windows.
+    this.browserWindow.webContents.setWindowOpenHandler((details) => {
+      if(details.frameName !== '_new' && isTrustedAppUrl(details.url)){
         return { action: 'allow' };
-      })
-    })
-  
-    // Emitted when the window is closed.
-    this.browserWindow.on('closed', () => {
-      // Dereference the window object, usually you would store windows
-      // in an array if your app supports multi windows, this is the time
-      // when you should delete the corresponding element.
-      // this.browserWindow = undefined;
+      }
+      openExternalSafely(details.url);
+      return { action: 'deny' };
     });
-  
+
     this.browserWindow.on('minimize',() => {
       if(this.browserWindow) this.browserWindow.hide();
-    });
-  
-    this.browserWindow.on('close', () => {
-      /*if(!app.isQuiting){
-        event.preventDefault();
-        winLauncher.hide();
-      }
-  
-      return false;*/
-    });
-    
-    this.browserWindow.on('show', () => {
-      //tray.setHighlightMode('always');
-    });
-  
-    this.browserWindow.on('hide', () => {
-      //tray.setHighlightMode('never');
     });
   }
 
   toggleWindow(){
     if(this.browserWindow)
-      this.browserWindow.isVisible() ? 
+      this.browserWindow.isVisible() ?
         this.browserWindow.hide() : this.browserWindow.show();
   }
 

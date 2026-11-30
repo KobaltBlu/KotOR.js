@@ -1,9 +1,24 @@
 import { BrowserWindow, dialog } from "electron";
 import { ApplicationWindow } from "./ApplicationWindow";
 import { LauncherWindow } from "./LauncherWindow";
+import { RENDERER_ROOT, isTrustedSender, openExternalSafely } from "./security";
+import { resolveAppPage } from "./urlPolicy";
+import * as fs from "fs";
 import * as path from "path";
-//exec & execFile are used for launching the original games from the launcher
-import { execFile, exec } from "child_process";
+//execFile is used for launching the original games from the launcher
+import { execFile } from "child_process";
+
+type IpcEvent = Electron.IpcMainEvent | Electron.IpcMainInvokeEvent;
+
+/** The first argument a preload wrapper forwarded, which may arrive wrapped in an array. */
+function firstArg<T>(data: unknown): T | undefined {
+  return (Array.isArray(data) ? data[0] : data) as T | undefined;
+}
+
+/** The window a request came from, so dialogs open on top of it. */
+function senderWindow(event: IpcEvent): BrowserWindow | null {
+  return BrowserWindow.fromWebContents(event.sender);
+}
 
 export class WindowManager {
 
@@ -53,8 +68,31 @@ export class WindowManager {
     }
   }
 
+  /**
+   * Every channel only answers the app's own pages, so an embedded frame or
+   * a page the app was tricked into loading can't open dialogs, windows or
+   * programs.
+   */
   static initIPC(ipcMain: Electron.IpcMain) {
-    ipcMain.on('config-changed', (event, data) => {
+    const on = (channel: string, listener: (event: Electron.IpcMainEvent, ...args: any[]) => void) => {
+      ipcMain.on(channel, (event, ...args) => {
+        if(!isTrustedSender(event)){
+          console.warn(`IPC "${channel}" refused from`, event.senderFrame?.url);
+          return;
+        }
+        listener(event, ...args);
+      });
+    };
+    const handle = (channel: string, listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => any) => {
+      ipcMain.handle(channel, (event, ...args) => {
+        if(!isTrustedSender(event)){
+          throw new Error(`IPC "${channel}" refused`);
+        }
+        return listener(event, ...args);
+      });
+    };
+
+    on('config-changed', (event, data) => {
       for(let i = 0, len = WindowManager.windows.length; i < len; i++){
         WindowManager.windows[i].send('config-changed', data);
       }
@@ -62,111 +100,103 @@ export class WindowManager {
         WindowManager.launcherWindow.send('config-changed', data);
       }
     });
-    
-    ipcMain.handle('win-minimize', (event, data) => {
-      let win = BrowserWindow.getFocusedWindow();
-      if(win){
-        win.minimize();
-        return true;
-      }
-      return false;
-    });
-    
-    ipcMain.handle('win-maximize', (event, data) => {
-      let win = BrowserWindow.getFocusedWindow();
-      if(win){
-        console.log(win.isMaximized());
-        if(win.isMaximized()){
-          win.unmaximize();
-          return true;
-        }else{
-          win.maximize();
-          return true;
-        } 
-      }
-      return false;
-    });
-    
-    ipcMain.handle('win-close', (event, data) => {
-      let win = BrowserWindow.getFocusedWindow() || BrowserWindow.fromWebContents(event.sender);
-      if(win){
-        win.close();
-        return true;
-      }
-      return false;
+
+    handle('win-minimize', (event) => {
+      const win = senderWindow(event);
+      if(!win) return false;
+      win.minimize();
+      return true;
     });
 
-    ipcMain.handle('locate-game-directory', (event, data) => {
-      return new Promise( (resolve, reject) => {
-        dialog.showOpenDialog({title: 'KotOR Game Install Folder', properties: ['openDirectory', 'createDirectory']}).then(result => {
-          if(result.filePaths.length && !result.canceled){
-            resolve(result.filePaths[0]);
-          }
-        }).catch(err => {
-          reject(err)
-        });
-      });
+    handle('win-maximize', (event) => {
+      const win = senderWindow(event);
+      if(!win) return false;
+      if(win.isMaximized()){
+        win.unmaximize();
+      }else{
+        win.maximize();
+      }
+      return true;
     });
-    
-    ipcMain.handle('open-file-dialog', (event, data: Electron.OpenDialogOptions) => {
-      return new Promise( (resolve, reject) => {
-        dialog.showOpenDialog(data).then(result => {
-          resolve(result);
-        }).catch(err => {
-          reject(err)
-        });
-      });
+
+    handle('win-close', (event) => {
+      const win = senderWindow(event);
+      if(!win) return false;
+      win.close();
+      return true;
     });
-    
-    ipcMain.handle('save-file-dialog', (event, data: Electron.SaveDialogOptions) => {
-      return new Promise( (resolve, reject) => {
-        console.log('save-file-dialog2', event, data[0]);
-        dialog.showSaveDialog(data[0]).then(result => {
-          resolve(result);
-        }).catch(err => {
-          reject(err)
-        });
-      });
+
+    /** The chosen folder, or undefined when the dialog is cancelled. */
+    handle('locate-game-directory', async (event) => {
+      const options: Electron.OpenDialogOptions = {
+        title: 'KotOR Game Install Folder',
+        properties: ['openDirectory', 'createDirectory'],
+      };
+      const win = senderWindow(event);
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+      return !result.canceled && result.filePaths.length ? result.filePaths[0] : undefined;
     });
-    
-    ipcMain.on('launch_profile', (event, profile) => {
+
+    handle('open-file-dialog', (event, data) => {
+      const options = firstArg<Electron.OpenDialogOptions>(data) ?? {};
+      const win = senderWindow(event);
+      return win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options);
+    });
+
+    handle('save-file-dialog', (event, data) => {
+      const options = firstArg<Electron.SaveDialogOptions>(data) ?? {};
+      const win = senderWindow(event);
+      return win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options);
+    });
+
+    handle('open-external', (event, url: unknown) => {
+      return typeof url === 'string' && openExternalSafely(url);
+    });
+
+    on('launch_profile', (event, profile) => {
+      if(!resolveAppPage(RENDERER_ROOT, profile?.launch?.path)){
+        console.error('launch_profile: refusing to load', profile?.launch?.path);
+        return;
+      }
       const window = new ApplicationWindow(profile);
       WindowManager.addWindow(window);
       WindowManager.hideLauncher();
     });
-    
-    ipcMain.on('launch_executable', (event, exe_path) => {
+
+    /**
+     * Run an installed copy of the original game. The path goes to the
+     * program directly (through wine on Linux), never through a shell, so a
+     * path can't smuggle in other commands.
+     */
+    on('launch_executable', (event, exe_path: unknown) => {
+      if(typeof exe_path !== 'string' || !path.isAbsolute(exe_path) || !fs.existsSync(exe_path)){
+        console.warn('launch_executable: not an existing absolute path', exe_path);
+        return;
+      }
       WindowManager.hideLauncher();
-      let cwd = path.parse(exe_path);
+      const cwd = path.dirname(exe_path);
+      const done = (error: Error | null, stdout: string, stderr: string) => {
+        if(error) console.error(error);
+        if(stdout) console.log(stdout);
+        if(stderr) console.error(stderr);
+        WindowManager.showLauncher();
+      };
       if(process.platform == 'linux'){
-        //Attempt to find wine so we can run the exe
-        exec(`which wine`, (error) => {
-          if(error){
+        //Attempt to launch with wine
+        execFile('wine', [exe_path], { cwd }, (error, stdout, stderr) => {
+          if(error && (error as NodeJS.ErrnoException).code === 'ENOENT'){
             dialog.showMessageBoxSync({
               type: 'error',
               title: 'Error',
               message: 'Wine not found!',
               buttons: ['Ok']
             });
-            WindowManager.showLauncher();
-          }else{
-            //Attempt to launch with wine
-            exec(`cd ${cwd.dir} && wine ./${cwd.base}`, (error, stdout, stderr) => {
-              console.error(error);
-              console.error(stdout);
-              console.error(stderr);
-              WindowManager.showLauncher();
-            });
           }
+          done(error, stdout, stderr);
         });
       }else{
-        console.log('Launching', exe_path, 'in', cwd.dir);
-        execFile(exe_path, [], {cwd:cwd.dir}, (error, stdout, stderr) => {
-          console.error(error);
-          console.error(stdout);
-          console.error(stderr);
-          WindowManager.showLauncher();
-        });
+        console.log('Launching', exe_path, 'in', cwd);
+        execFile(exe_path, [], { cwd }, done);
       }
     });
   }
