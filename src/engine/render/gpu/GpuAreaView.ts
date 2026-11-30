@@ -278,7 +278,7 @@ export class GpuAreaView {
     const legal = GameState.LegalScreenManager;
     const root = legal?.active ? legal.scene : GameState.scene_gui;
     this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
-    this.guiTargets.render(this.gui, this.frameDelta);
+    this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
   }
 
   /** The swoop / turret 4:3 mask while a minigame runs. */

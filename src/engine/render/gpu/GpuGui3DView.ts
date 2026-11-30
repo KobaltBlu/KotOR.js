@@ -149,9 +149,12 @@ export class GpuGui3DView {
     return this.color;
   }
 
-  /** Follow the view's scene and draw it at the view's size. */
-  render(source: Gui3DViewSource, delta: number): void {
-    const width = Math.max(1, Math.floor(source.width)), height = Math.max(1, Math.floor(source.height));
+  /**
+   * Follow the view's scene and draw it at the view's size, times `scale`
+   * when it shows larger on screen (a scaled menu, a high-DPI canvas).
+   */
+  render(source: Gui3DViewSource, delta: number, scale = 1): void {
+    const width = Math.max(1, Math.floor(source.width * scale)), height = Math.max(1, Math.floor(source.height * scale));
     if (!this.prepare(source, width / height, delta)) return;
     if (!this.color || this.color.width !== width || this.color.height !== height) {
       this.color?.dispose();
