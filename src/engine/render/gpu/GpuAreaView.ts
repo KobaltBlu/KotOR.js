@@ -1267,6 +1267,7 @@ export class GpuAreaView {
       ambientOcclusion: enhancedGraphicsValue(ini, INI_AMBIENT_OCCLUSION) > 0,
       contactShadows: enhancedGraphicsValue(ini, INI_CONTACT_SHADOWS) > 0,
       reflections: enhancedGraphicsValue(ini, INI_SCREEN_SPACE_REFLECTIONS) > 0,
+      temporalNoise: enhancedGraphicsValue(ini, INI_TEMPORAL_AA) > 0 && !this.captureTarget,
     });
     // Contact shadows reach toward the sun, or straight up indoors.
     const sun = this.renderer.environment.sun;

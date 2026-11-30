@@ -21,6 +21,18 @@ function halton(index: number, base: number): number {
   return result;
 }
 
+/**
+ * How much the neighbour `offset` pixels away counts toward this pixel's
+ * colour when the frame was drawn shifted by `jitter` pixels. The neighbour
+ * holds the scene at offset - jitter from the pixel centre: weighting by that
+ * distance (a Gaussian fit of Blackman-Harris) rebuilds the colour at the
+ * centre, the same each frame, instead of wherever the jitter put the sample.
+ */
+export function taaReconstructionWeight(offset: readonly [number, number], jitter: readonly [number, number]): number {
+  const dx = offset[0] - jitter[0], dy = offset[1] - jitter[1];
+  return Math.exp(-2.29 * (dx * dx + dy * dy));
+}
+
 /** Whether the camera jumped between frames (a cut), from its last and current world matrices. */
 export function isCameraCut(previous: Matrix4, current: Matrix4): boolean {
   const a = previous.elements, b = current.elements;
@@ -43,7 +55,7 @@ export class GpuTemporalAA implements PostEffect {
   private readonly module: GPUShaderModule;
   private readonly sampler: GPUSampler;
   private readonly uniforms: GPUBuffer;
-  private readonly data = new Float32Array(16 * 2 + 8);
+  private readonly data = new Float32Array(16 * 2 + 12);
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
   private current: Texture | null = null;
   private histories: [Texture, Texture] | null = null;
@@ -55,6 +67,7 @@ export class GpuTemporalAA implements PostEffect {
   private readonly previousViewProjection = new Matrix4();
   private readonly previousCamera = new Matrix4();
   private cut = true;
+  private jitter: readonly [number, number] = [0, 0];
 
   constructor(private readonly device: GPUDevice) {
     this.groupLayout = device.createBindGroupLayout({
@@ -89,7 +102,8 @@ export class GpuTemporalAA implements PostEffect {
     this.previousCamera.copy(camera.matrixWorld);
     this.viewProjection.copy(camera.viewProjectionMatrix);
     this.inverseViewProjection.copy(this.viewProjection).invert();
-    renderer.jitter = TAA_JITTER[this.frame++ % TAA_JITTER.length];
+    this.jitter = TAA_JITTER[this.frame++ % TAA_JITTER.length];
+    renderer.jitter = this.jitter;
   }
 
   /** Drop the history (area change, camera cut). */
@@ -105,7 +119,7 @@ export class GpuTemporalAA implements PostEffect {
     const d = this.data;
     d.set(this.inverseViewProjection.elements, 0);
     d.set((fresh ? this.viewProjection : this.previousViewProjection).elements, 16);
-    d.set([width, height, 1 / width, 1 / height, TAA_CURRENT_SHARE, fresh ? 1 : 0, 0, 0], 32);
+    d.set([width, height, 1 / width, 1 / height, TAA_CURRENT_SHARE, fresh ? 1 : 0, 0, 0, this.jitter[0], this.jitter[1], 0, 0], 32);
     this.device.queue.writeBuffer(this.uniforms, 0, d);
 
     encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.current!.handle }, [width, height]);

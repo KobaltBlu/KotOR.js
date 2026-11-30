@@ -3,6 +3,11 @@
 //
 // - fs_occlusion: ambient occlusion (a normal-oriented hemisphere of depth
 //   taps) times contact shadows (a short march toward the light), into r8.
+// - fs_occlusion_resolve: blends that into its own history, reprojected
+//   with the camera and kept only where the surface is the same distance
+//   away (rg16: occlusion, view distance). Each frame's answer moves with
+//   the temporal AA offset and the noise; the history settles on their
+//   average, so the shading holds still on a still scene.
 // - fs_reflection: screen-space reflections of the opaque scene for
 //   reflective surfaces (the envmap mask in the scene normals' alpha), a ray
 //   marched through the depth buffer; rgb the reflected colour, a how sure
@@ -30,6 +35,12 @@ struct ScreenUniforms {
   reflection: vec4<f32>,
   // depth clear value, 0, 0, 0.
   depth: vec4<f32>,
+  // This frame's view-projection, inverted (as drawn, offset included).
+  inverseViewProjection: mat4x4<f32>,
+  // Last frame's view-projection.
+  previousViewProjection: mat4x4<f32>,
+  // x share of this frame in the occlusion history, y 1 = no usable history.
+  temporal: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: ScreenUniforms;
@@ -39,6 +50,7 @@ struct ScreenUniforms {
 @group(0) @binding(4) var occlusionTexture: texture_2d<f32>;
 @group(0) @binding(5) var reflectionTexture: texture_2d<f32>;
 @group(0) @binding(6) var linearSampler: sampler;
+@group(0) @binding(7) var historyTexture: texture_2d<f32>;
 
 const OCCLUSION_SAMPLES = 12u;
 const CONTACT_STEPS = 12u;
@@ -196,7 +208,10 @@ fn contact_shadow(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
   if (facing <= 0.0) { return 1.0; }
   let reach = u.contact.x;
   let thickness = u.contact.y;
-  let noise = pixel_noise(pixel, u.occlusion.w + 17.0);
+  // A fixed pattern, never turned per frame: the march's answer is all or
+  // nothing, so a moving offset flips edge pixels between lit and shadowed
+  // and temporal AA cannot settle them. The blur smooths the pattern.
+  let noise = pixel_noise(pixel, 17.0);
   let start = p + n * 0.01;
   var lit = 1.0;
   for (var i = 0u; i < CONTACT_STEPS; i++) {
@@ -232,6 +247,35 @@ fn fs_occlusion(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
   if (u.occlusion.z > 0.5) { factor = occlusion(pixel, p, n); }
   if (u.contact.z > 0.5) { factor = factor * contact_shadow(pixel, p, n); }
   return vec4<f32>(factor, factor, factor, 1.0);
+}
+
+@fragment
+fn fs_occlusion_resolve(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  let pixel = vec2<i32>(position.xy);
+  let depth = load_depth(pixel);
+  let current = textureLoad(occlusionTexture, pixel, 0).r;
+  let uv = pixel_uv(pixel);
+  // Where this surface was last frame, and how far from the camera.
+  let world = u.inverseViewProjection * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+  let previous = u.previousViewProjection * vec4<f32>(world.xyz / world.w, 1.0);
+  let previousUv = vec2<f32>(previous.x / previous.w * 0.5 + 0.5, 0.5 - previous.y / previous.w * 0.5);
+  // Sampled before any branch (uniform control flow).
+  let history = textureSampleLevel(historyTexture, linearSampler, previousUv, 0.0);
+  if (is_background(depth)) { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }
+  let p = view_position_at(uv, depth);
+  let distance = -p.z;
+  // The same surface: as far away as it was, give or take the slope across
+  // a pixel or two. Anything else (uncovered, moved) starts over.
+  let tolerance = 0.02 * previous.w + pixel_footprint(p) * 4.0;
+  let onScreen = all(previousUv >= vec2<f32>(0.0)) && all(previousUv <= vec2<f32>(1.0));
+  let same = history.g > 0.0 && abs(history.g - previous.w) < tolerance;
+  if (u.temporal.y > 0.5 || !onScreen || !same) {
+    return vec4<f32>(current, distance, 0.0, 1.0);
+  }
+  // Moving surfaces lean on the current frame (less lag).
+  let motion = length((previousUv - uv) * u.viewport.xy);
+  let share = clamp(u.temporal.x + motion * 0.02, u.temporal.x, 0.5);
+  return vec4<f32>(mix(history.r, current, share), distance, 0.0, 1.0);
 }
 
 @fragment

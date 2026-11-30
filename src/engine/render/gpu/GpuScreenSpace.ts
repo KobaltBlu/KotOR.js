@@ -7,12 +7,24 @@ import {
   type OpaqueEffectInputs,
 } from "@gpu";
 import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgsl";
+import { isCameraCut } from "@engine/render/gpu/GpuTemporalAA";
 
 /** Settings the game view sets each frame from the Enhanced Graphics options. */
 export interface ScreenSpaceSettings {
   ambientOcclusion: boolean;
   contactShadows: boolean;
   reflections: boolean;
+  /**
+   * Whether temporal anti-aliasing accumulates the frames. Only then may the
+   * sampling noise change each frame (it averages out); without it the
+   * pattern stays put, or every noisy pixel would flicker.
+   */
+  temporalNoise?: boolean;
+}
+
+/** The noise frame the effects sample with: cycling under TAA, fixed without it. */
+export function screenSpaceNoiseFrame(frame: number, temporal: boolean): number {
+  return temporal ? frame % 64 : 0;
 }
 
 /** World units (metres) the occlusion hemisphere reaches. */
@@ -49,8 +61,20 @@ export const REFLECTION_THICKNESS = 0.6;
 /** The share of a fully reflective, fully confident pixel the reflection replaces. */
 export const REFLECTION_STRENGTH = 0.85;
 
-/** Uniform floats: 3 matrices + 6 vec4. */
-const UNIFORM_FLOATS = 16 * 3 + 4 * 6;
+/**
+ * The share of each new frame in the occlusion history while temporal AA
+ * runs (it settles over about as many frames as the AA does). Without it
+ * there is no offset or moving noise to average, so each frame stands alone.
+ */
+export const OCCLUSION_HISTORY_SHARE = 0.1;
+
+/** This frame's share in the occlusion history. */
+export function occlusionHistoryShare(temporal: boolean): number {
+  return temporal ? OCCLUSION_HISTORY_SHARE : 1;
+}
+
+/** Uniform floats: 3 matrices + 6 vec4, then 2 matrices + 1 vec4. */
+const UNIFORM_FLOATS = 16 * 3 + 4 * 6 + 16 * 2 + 4;
 
 /**
  * Ambient occlusion, contact shadows and screen-space reflections on the
@@ -70,11 +94,20 @@ export class GpuScreenSpace implements OpaqueEffect {
   private readonly data = new Float32Array(UNIFORM_FLOATS);
   private readonly sampler: GPUSampler;
   private occlusion: Texture | null = null;
+  /** The settled occlusion (r) and view distance (g), and last frame's copy of it. */
+  private resolved: Texture | null = null;
+  private history: Texture | null = null;
+  private hasHistory = false;
+  private resolvePipeline: GPURenderPipeline | null = null;
+  private readonly previousViewProjection = new Matrix4();
+  private readonly previousCamera = new Matrix4();
+  private readonly _inverseProjection = new Matrix4();
+  private readonly _inverseViewProjection = new Matrix4();
   private reflection: Texture | null = null;
   private occlusionPipeline: GPURenderPipeline | null = null;
   private reflectionPipeline: GPURenderPipeline | null = null;
   private readonly compositePipelines = new Map<string, GPURenderPipeline>();
-  private groups: { key: string; occlusion: GPUBindGroup; reflection: GPUBindGroup; composite: Map<GPURenderPipeline, GPUBindGroup> } | null = null;
+  private groups: { key: string; occlusion: GPUBindGroup; resolve: GPUBindGroup; reflection: GPUBindGroup; composite: Map<GPURenderPipeline, GPUBindGroup> } | null = null;
   private inputs: OpaqueEffectInputs | null = null;
   private frame = 0;
   private readonly _view = new Vector3();
@@ -109,7 +142,20 @@ export class GpuScreenSpace implements OpaqueEffect {
       pass.setBindGroup(0, this.groups!.occlusion);
       pass.draw(3);
       pass.end();
+      const resolve = encoder.beginRenderPass({
+        label: 'screen-space-occlusion-resolve',
+        colorAttachments: [{ view: this.resolved!.createView(), loadOp: 'clear', clearValue: { r: 1, g: 0, b: 0, a: 1 }, storeOp: 'store' }],
+      });
+      resolve.setPipeline(this.resolvePipeline!);
+      resolve.setBindGroup(0, this.groups!.resolve);
+      resolve.draw(3);
+      resolve.end();
+      encoder.copyTextureToTexture({ texture: this.resolved!.handle }, { texture: this.history!.handle }, [width, height]);
+      this.hasHistory = true;
+    } else {
+      this.hasHistory = false;
     }
+    this.previousViewProjection.copy(inputs.camera.viewProjectionMatrix);
     if (reflectionOn) {
       const pass = encoder.beginRenderPass({
         label: 'screen-space-reflection',
@@ -133,7 +179,7 @@ export class GpuScreenSpace implements OpaqueEffect {
         entries: [
           { binding: 0, resource: { buffer: this.uniforms } },
           { binding: 1, resource: this.inputs.depth.createView() },
-          { binding: 4, resource: this.occlusion!.createView() },
+          { binding: 4, resource: this.resolved!.createView() },
           { binding: 5, resource: this.reflection!.createView() },
           { binding: 6, resource: this.sampler },
         ],
@@ -147,6 +193,8 @@ export class GpuScreenSpace implements OpaqueEffect {
 
   dispose(): void {
     this.occlusion?.dispose();
+    this.resolved?.dispose();
+    this.history?.dispose();
     this.reflection?.dispose();
     this.uniforms.destroy();
   }
@@ -154,11 +202,22 @@ export class GpuScreenSpace implements OpaqueEffect {
   private ensureTargets(width: number, height: number): void {
     if (this.occlusion && this.occlusion.width === width && this.occlusion.height === height) return;
     this.occlusion?.dispose();
+    this.resolved?.dispose();
+    this.history?.dispose();
     this.reflection?.dispose();
     this.occlusion = new Texture(this.device, {
       label: 'screen-space-occlusion', size: [width, height], format: 'r8unorm',
       usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING,
     });
+    this.resolved = new Texture(this.device, {
+      label: 'screen-space-occlusion-resolved', size: [width, height], format: 'rg16float',
+      usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC,
+    });
+    this.history = new Texture(this.device, {
+      label: 'screen-space-occlusion-history', size: [width, height], format: 'rg16float',
+      usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST,
+    });
+    this.hasHistory = false;
     // Reflections at half size: they are soft, and the march is the costly part.
     this.reflection = new Texture(this.device, {
       label: 'screen-space-reflection', size: [Math.max(1, width >> 1), Math.max(1, height >> 1)], format: 'rgba16float',
@@ -170,6 +229,13 @@ export class GpuScreenSpace implements OpaqueEffect {
       layout: 'auto',
       vertex: { module: this.module, entryPoint: 'vs_main' },
       fragment: { module: this.module, entryPoint: 'fs_occlusion', targets: [{ format: 'r8unorm' }] },
+      primitive: { topology: 'triangle-list' },
+    });
+    this.resolvePipeline ??= this.device.createRenderPipeline({
+      label: 'screen-space-occlusion-resolve',
+      layout: 'auto',
+      vertex: { module: this.module, entryPoint: 'vs_main' },
+      fragment: { module: this.module, entryPoint: 'fs_occlusion_resolve', targets: [{ format: 'rg16float' }] },
       primitive: { topology: 'triangle-list' },
     });
     this.reflectionPipeline ??= this.device.createRenderPipeline({
@@ -195,6 +261,17 @@ export class GpuScreenSpace implements OpaqueEffect {
           { binding: 0, resource: { buffer: this.uniforms } },
           { binding: 1, resource: depth },
           { binding: 2, resource: normals },
+        ],
+      }),
+      resolve: this.device.createBindGroup({
+        label: 'screen-space-occlusion-resolve',
+        layout: this.resolvePipeline!.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.uniforms } },
+          { binding: 1, resource: depth },
+          { binding: 4, resource: this.occlusion!.createView() },
+          { binding: 6, resource: this.sampler },
+          { binding: 7, resource: this.history!.createView() },
         ],
       }),
       reflection: this.device.createBindGroup({
@@ -246,17 +323,27 @@ export class GpuScreenSpace implements OpaqueEffect {
   private writeUniforms(inputs: OpaqueEffectInputs): void {
     const camera = inputs.camera;
     const data = this.data;
+    // The projection as drawn this frame (temporal AA shifts it), and its own
+    // inverse: positions rebuilt from the depth must project back to the
+    // pixel they came from, or the effects change with the shift.
     data.set(camera.projectionMatrix.elements, 0);
-    data.set(camera.projectionMatrixInverse.elements, 16);
+    data.set(this._inverseProjection.copy(camera.projectionMatrix).invert().elements, 16);
     data.set(camera.viewMatrix.elements, 32);
     let o = 48;
     data.set([inputs.width, inputs.height, 1 / inputs.width, 1 / inputs.height], o); o += 4;
-    data.set([OCCLUSION_RADIUS, OCCLUSION_STRENGTH, this.settings.ambientOcclusion ? 1 : 0, this.frame++ % 64], o); o += 4;
+    data.set([OCCLUSION_RADIUS, OCCLUSION_STRENGTH, this.settings.ambientOcclusion ? 1 : 0, screenSpaceNoiseFrame(this.frame++, !!this.settings.temporalNoise)], o); o += 4;
     data.set([CONTACT_LENGTH, CONTACT_THICKNESS, this.settings.contactShadows ? 1 : 0, 0], o); o += 4;
     const light = this._view.copy(this.lightDirection).normalize().transformDirection(this._matrix.copy(camera.viewMatrix));
     data.set([light.x, light.y, light.z, 0], o); o += 4;
     data.set([this.settings.reflections ? 1 : 0, REFLECTION_STRENGTH, REFLECTION_DISTANCE, REFLECTION_THICKNESS], o); o += 4;
-    data.set([camera.depthClearValue, 0, 0, 0], o);
+    data.set([camera.depthClearValue, 0, 0, 0], o); o += 4;
+    const temporal = !!this.settings.temporalNoise;
+    const cut = isCameraCut(this.previousCamera, camera.matrixWorld);
+    this.previousCamera.copy(camera.matrixWorld);
+    const fresh = !this.hasHistory || cut;
+    data.set(this._inverseViewProjection.copy(camera.viewProjectionMatrix).invert().elements, o); o += 16;
+    data.set((fresh ? camera.viewProjectionMatrix : this.previousViewProjection).elements, o); o += 16;
+    data.set([occlusionHistoryShare(temporal), fresh ? 1 : 0, 0, 0], o);
     this.device.queue.writeBuffer(this.uniforms, 0, data);
   }
 }

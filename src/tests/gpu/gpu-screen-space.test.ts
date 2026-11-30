@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import { createShaderComposer, writesSceneNormals } from "@gpu";
-import { OCCLUSION_FADE_PIXELS, OCCLUSION_RADIUS, occlusionDistanceFade } from "@engine/render/gpu/GpuScreenSpace";
+import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgsl";
 
@@ -39,7 +39,7 @@ describe("scene normals", () => {
 
 describe("screen-space shader", () => {
   it("has every entry point the effect pipelines use", () => {
-    for (const entry of ["vs_main", "fs_occlusion", "fs_reflection", "fs_composite"]) {
+    for (const entry of ["vs_main", "fs_occlusion", "fs_occlusion_resolve", "fs_reflection", "fs_composite"]) {
       expect(screenSpaceSource).toContain(`fn ${entry}(`);
     }
   });
@@ -69,6 +69,34 @@ describe("screen-space shader", () => {
     const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
     expect(start).toBeGreaterThan(-1);
     expect(body).not.toContain("normalsTexture");
+  });
+});
+
+describe("screen-space noise", () => {
+  it("keeps contact shadows on a fixed pattern (their march is all or nothing)", () => {
+    const start = screenSpaceSource.indexOf("fn contact_shadow(");
+    const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\nfn ", start + 1));
+    expect(body).toContain("pixel_noise(pixel, 17.0)");
+    expect(body).not.toContain("u.occlusion.w");
+  });
+
+  it("settles occlusion over frames under TAA, and takes each frame whole without", () => {
+    expect(occlusionHistoryShare(true)).toBe(OCCLUSION_HISTORY_SHARE);
+    expect(OCCLUSION_HISTORY_SHARE).toBeLessThan(0.5);
+    expect(occlusionHistoryShare(false)).toBe(1);
+  });
+
+  it("keeps occlusion history only for the same surface, by distance", () => {
+    const start = screenSpaceSource.indexOf("fn fs_occlusion_resolve(");
+    const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("@fragment", start + 1));
+    expect(body).toContain("u.previousViewProjection");
+    expect(body).toContain("abs(history.g - previous.w) < tolerance");
+    expect(body).toContain("mix(history.r, current, share)");
+  });
+
+  it("cycles each frame only while TAA averages it, and holds still without", () => {
+    expect(new Set([0, 1, 2, 3].map((f) => screenSpaceNoiseFrame(f, true))).size).toBe(4);
+    expect(new Set([0, 1, 2, 3].map((f) => screenSpaceNoiseFrame(f, false)))).toEqual(new Set([0]));
   });
 });
 
