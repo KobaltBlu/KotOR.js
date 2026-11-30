@@ -11,6 +11,7 @@ import type { GUIControl, GameMenu } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
 import { SaveGame } from "@engine/save/SaveGame";
 import { hudArt, type HudArtKind, type HudTint } from "@engine/games/mobile-hud/mobile-hud-art";
+import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import {
   combatCluster,
   hudScale,
@@ -47,8 +48,6 @@ const COMBAT_NAMES = [
   'LBL_COMBATBG1', 'LBL_COMBATBG2', 'LBL_COMBATBG3', 'LBL_QUEUE0', 'LBL_QUEUE1', 'LBL_QUEUE2', 'LBL_QUEUE3',
   'BTN_CLEARALL', 'BTN_CLEARONE', 'BTN_CLEARONE2',
 ];
-/** Desktop scroll slot: a box with arrow bands at the top and bottom. */
-const SLOT_ART = 'lbl_miscroll_f';
 /** Desktop scroll arrow (points up) and its hover look. */
 const ARROW_ART = 'lbl_miarr_1';
 const ARROW_ART_LIT = 'lbl_miarr_2';
@@ -90,6 +89,8 @@ type Host = GameMenu & { [name: string]: any };
 class HudControl extends GUIButton {
   /** Drawn-only control that shows and hides with this one. */
   companion?: GUIControl;
+  /** The companion's painted fill and its hover look. */
+  companionArt?: { base: OdysseyTexture; lit: OdysseyTexture };
 
   textOrder(){ return (this.id | 0) + 1; }
 
@@ -105,12 +106,14 @@ class HudControl extends GUIButton {
 
   onHoverIn(){
     super.onHoverIn();
-    if(this.companion) void this.companion.setFillTextureName(ARROW_ART_LIT, false);
+    if(this.companionArt) this.companion?.setFillTexture(this.companionArt.lit);
+    else if(this.companion) void this.companion.setFillTextureName(ARROW_ART_LIT, false);
   }
 
   onHoverOut(){
     super.onHoverOut();
-    if(this.companion) void this.companion.setFillTextureName(ARROW_ART, false);
+    if(this.companionArt) this.companion?.setFillTexture(this.companionArt.base);
+    else if(this.companion) void this.companion.setFillTextureName(ARROW_ART, false);
   }
 
   refreshRenderOrder(){
@@ -366,22 +369,22 @@ export class MobileHud {
   makeTab(tag: string, pointsUp: boolean): HudControl {
     const arrow = this.makeControl(tag + '_ARROW', this.#nextId++);
     arrow.disableHover = true;
-    void arrow.setFillTextureName(ARROW_ART, false);
+    const base = hudArt('arrow', this.tint, false);
+    const lit = hudArt('arrow', this.tint, true);
+    if(base && lit) this.setArt(arrow, 'arrow');
+    else void arrow.setFillTextureName(ARROW_ART, false);
     if(!pointsUp) arrow.flipY(true);
     const tab = this.makeControl(tag, this.#nextId++);
     tab.companion = arrow;
+    if(base && lit) tab.companionArt = { base, lit };
     return tab;
   }
 
-  /** Swap a moved control's fill to desktop art by name. */
-  setGameArt(control: GUIControl | undefined, fill: string, lit: string){
+  /** A moved action slot takes the painted slot frame. */
+  setSlotArt(control: GUIControl | undefined){
     if(!control) return;
     this.rememberFill(control);
-    if(control.getFillTextureName() !== fill) void control.setFillTextureName(fill, false);
-    if(control.highlight.fill.texture !== lit){
-      control.highlight.fill.texture = lit;
-      void TextureLoader.Load(lit).then((tex) => { if(tex) control.setHighlightFillTexture(tex); });
-    }
+    if(control.getFillTextureName() !== 'mobilehud_slot') this.setArt(control, 'slot');
   }
 
   /** One more list row (row button + icon), made the first time a list needs it. */
@@ -538,7 +541,7 @@ export class MobileHud {
     const self = selfSlotStrip(vpW, vpH, S, this.selfCount);
     for(let i = 0; i < this.selfCount; i++){
       const frame = this.ctl('BTN_ACTION' + i);
-      this.setGameArt(frame, SLOT_ART, SLOT_ART);
+      this.setSlotArt(frame);
       this.place(frame, self.slots[i]);
       this.place(this.ctl('LBL_ACTION' + i), self.icons[i]);
       this.place(this.selfTabs[i], self.tabs[i]);
@@ -568,7 +571,7 @@ export class MobileHud {
     this.place(this.ctl('LBL_HEALTHBG'), target.health);
     for(let i = 0; i < this.targetCount; i++){
       const frame = this.ctl('BTN_TARGET' + i);
-      this.setGameArt(frame, SLOT_ART, SLOT_ART);
+      this.setSlotArt(frame);
       this.place(frame, target.slots[i]);
       this.place(this.ctl('LBL_TARGET' + i), target.icons[i]);
       this.place(this.targetTabs[i], target.tabs[i]);

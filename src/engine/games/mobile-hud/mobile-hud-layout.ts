@@ -346,7 +346,7 @@ export function popupLayout(vpW: number, vpH: number, S: number, count: number):
     const row = rect(panel.left + pad, top + i * spacing, w - pad * 2, height);
     rows.push(row);
     icons.push(rect(row.left + row.width - icon - 4 * S, row.top + (row.height - icon) / 2, icon, icon));
-    labels.push(rect(row.left + 10 * S, row.top, row.width - icon - 20 * S, row.height));
+    labels.push(rect(row.left + 18 * S, row.top, row.width - icon - 28 * S, row.height));
   }
   return { blocker: rect(0, 0, vpW, vpH), panel, rows, icons, labels, close };
 }

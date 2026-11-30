@@ -182,3 +182,20 @@ describe('ActionMenuManager combat feat selection', () => {
     expect(mockAttackCreature).toHaveBeenCalledWith(enemy, undefined);
   });
 });
+
+describe('ActionMenuManager talent names', () => {
+  it('looks spell and feat names up in the talk table, falling back to the label', () => {
+    const tlk = GameState.TLKManager as any;
+    const original = tlk.GetStringById;
+    tlk.GetStringById = (id: number) => (id === 287 ? { Value: 'Heal' } : undefined);
+    try{
+      expect(ActionMenuManager.talentName({ name: 287, label: 'FORCE_POWER_HEAL' })).toBe('Heal');
+      expect(ActionMenuManager.talentName({ name: 999, label: 'FORCE_POWER_X' })).toBe('FORCE_POWER_X');
+      expect(ActionMenuManager.talentName({ name: -1, label: 'NoName' })).toBe('NoName');
+      expect(ActionMenuManager.talentName({ name: 'Already Text' })).toBe('Already Text');
+      expect(ActionMenuManager.talentName(undefined)).toBe('');
+    }finally{
+      tlk.GetStringById = original;
+    }
+  });
+});

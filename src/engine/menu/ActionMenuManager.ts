@@ -206,6 +206,14 @@ export class ActionMenuManager {
     return GameState.TLKManager?.GetStringById?.(strRef)?.Value || fallback;
   }
 
+  /** A spell's or feat's menu name: its name string reference, else its 2DA label. */
+  static talentName(talent: { name?: number | string; label?: string } | null | undefined): string {
+    if(!talent) return '';
+    const label = String(talent.label || '');
+    if(typeof talent.name === 'string') return talent.name || label;
+    return typeof talent.name === 'number' && talent.name >= 0 ? ActionMenuManager.tlkName(talent.name, label) : label;
+  }
+
   /**
    * GetCombatFeatsSkills → CheckFeat: one highest-owned feat per chain,
    * in the fixed menu order used by K1.
@@ -433,7 +441,7 @@ export class ActionMenuManager {
         enabled: disabledReason === ActionMenuDisabledReason.NONE,
         disabledReason,
         id: (spell.id | 0) | ENTRY_ID_SPELL,
-        name: spell.name || spell.label || '',
+        name: ActionMenuManager.talentName(spell),
       }));
     }
   }
@@ -473,7 +481,7 @@ export class ActionMenuManager {
       talent: spell,
       target: pc,
       icon: feat?.icon || spell.iconresref || '',
-      name: feat?.name || spell.name || '',
+      name: ActionMenuManager.talentName(feat) || ActionMenuManager.talentName(spell),
       id: rage.spell | ENTRY_ID_SPELL,
     }));
   }
@@ -527,7 +535,7 @@ export class ActionMenuManager {
         target: ActionMenuManager.oTarget,
         icon: spell.iconresref || entry.item?.getIcon?.() || '',
         enabled,
-        name: spell.name || spell.label || '',
+        name: ActionMenuManager.talentName(spell),
       }));
     }
   }
@@ -739,7 +747,7 @@ export class ActionMenuManager {
       target: ActionMenuManager.oTarget,
       icon: spell.iconresref,
       enabled,
-      name: spell.name || spell.label || '',
+      name: ActionMenuManager.talentName(spell),
     }));
   }
 
@@ -825,7 +833,7 @@ export class ActionMenuManager {
         icon: spell.iconresref,
         enabled: disabledReason === ActionMenuDisabledReason.NONE,
         disabledReason,
-        name: spell.name || spell.label || '',
+        name: ActionMenuManager.talentName(spell),
         formId: id,
         id,
         isState: true,
@@ -1017,7 +1025,7 @@ export class ActionMenuManager {
               talent: feat,
               target: ActionMenuManager.oTarget,
               icon: feat.icon,
-              name: feat.name || feat.label || '',
+              name: ActionMenuManager.talentName(feat),
             }));
           }
 
