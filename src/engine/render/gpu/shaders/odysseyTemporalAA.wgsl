@@ -1,10 +1,23 @@
 // Temporal anti-aliasing (Enhanced Graphics). Each frame is rendered with a
 // different sub-pixel offset; this pass blends it with the accumulated
 // history, reprojected through the opaque depth and last frame's camera.
-// History is clamped to the colours around the pixel this frame (in YCoCg),
-// so what moved or was uncovered does not ghost.
+//
+// Kept steady on a still scene by construction:
+// - The frame's colour is rebuilt at the pixel centre from the 3x3 around
+//   it, weighted by where the offset put each sample, so fine detail (cracks,
+//   shadow edges, distant geometry) does not change with the offset.
+// - History is clipped toward that colour, into the spread of the colours
+//   around the pixel (mean +- deviation, in YCoCg), so what moved or was
+//   uncovered does not ghost but a steady pixel is left alone.
+// - The blend of the two is weighted by 1 / (1 + luma), so one bright frame
+//   does not swing the HDR average.
 //
 // Writes the result to the scene (location 0) and the next history (1).
+
+// How many deviations around the mean the history may sit before it is
+// clipped. Wide enough that a line a pixel thin, which the offset sometimes
+// misses in the 3x3, keeps its history; min / max still bound it.
+const TAA_CLIP_DEVIATIONS = 2.5;
 
 struct Uniforms {
   inverseViewProjection: mat4x4<f32>,
@@ -13,6 +26,8 @@ struct Uniforms {
   viewport: vec4<f32>,
   // x share of the current frame, y 1 = no usable history, z depth clear value.
   params: vec4<f32>,
+  // xy this frame's offset in pixels (the scene moved by it, y down).
+  jitter: vec4<f32>,
 };
 
 @group(0) @binding(0) var currentTexture: texture_2d<f32>;
@@ -44,6 +59,28 @@ fn from_ycocg(c: vec3<f32>) -> vec3<f32> {
   return vec3<f32>(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
 }
 
+fn luma(c: vec3<f32>) -> f32 {
+  return dot(c, vec3<f32>(0.25, 0.5, 0.25));
+}
+
+// Moves `history` toward `anchor` until it lies in the box [lo, hi].
+fn clip_to_box(history: vec3<f32>, anchor: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> vec3<f32> {
+  let center = 0.5 * (hi + lo);
+  let extent = max(0.5 * (hi - lo), vec3<f32>(1e-5));
+  let toHistory = history - clamp(anchor, lo, hi);
+  let start = clamp(anchor, lo, hi) - center;
+  // The furthest the ray from the anchor toward the history stays inside.
+  var t = 1.0;
+  for (var i = 0; i < 3; i++) {
+    let d = toHistory[i];
+    if (abs(d) > 1e-6) {
+      let bound = select(-extent[i], extent[i], d > 0.0);
+      t = min(t, max((bound - start[i]) / d, 0.0));
+    }
+  }
+  return clamp(anchor, lo, hi) + toHistory * t;
+}
+
 // Where this pixel's surface was on screen last frame (uv), from its depth.
 fn previous_uv(pixel: vec2<i32>, uv: vec2<f32>) -> vec2<f32> {
   let depth = textureLoad(depthTexture, pixel, 0);
@@ -66,14 +103,31 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
 
   var lo = vec3<f32>(1e9);
   var hi = vec3<f32>(-1e9);
+  var m1 = vec3<f32>(0.0);
+  var m2 = vec3<f32>(0.0);
+  var sum = vec3<f32>(0.0);
+  var weight = 0.0;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let p = clamp(pixel + vec2<i32>(x, y), vec2<i32>(0), size - vec2<i32>(1));
-      let c = to_ycocg(textureLoad(currentTexture, p, 0).rgb);
+      let rgb = textureLoad(currentTexture, p, 0).rgb;
+      let c = to_ycocg(rgb);
       lo = min(lo, c);
       hi = max(hi, c);
+      m1 += c;
+      m2 += c * c;
+      // This neighbour holds the scene at (x, y) - jitter from the centre.
+      let d = vec2<f32>(f32(x), f32(y)) - u.jitter.xy;
+      let w = exp(-2.29 * dot(d, d));
+      sum += rgb * w;
+      weight += w;
     }
   }
+  let filtered = sum / max(weight, 1e-6);
+  let mean = m1 / 9.0;
+  let deviation = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));
+  let boxLo = max(lo, mean - deviation * TAA_CLIP_DEVIATIONS);
+  let boxHi = min(hi, mean + deviation * TAA_CLIP_DEVIATIONS);
 
   let offscreen = any(previousUv < vec2<f32>(0.0)) || any(previousUv > vec2<f32>(1.0));
   var out: FragmentOutput;
@@ -82,11 +136,13 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
     out.history = vec4<f32>(current.rgb, 1.0);
     return out;
   }
-  let clamped = from_ycocg(clamp(to_ycocg(history), lo, hi));
+  let clipped = from_ycocg(clip_to_box(to_ycocg(history), to_ycocg(filtered), boxLo, boxHi));
   // Moving surfaces lean on the current frame (less smear).
   let motion = length((previousUv - uv) * u.viewport.xy);
   let share = clamp(u.params.x + motion * 0.02, u.params.x, 0.5);
-  let rgb = mix(clamped, current.rgb, share);
+  let wc = share / (1.0 + luma(filtered));
+  let wh = (1.0 - share) / (1.0 + luma(clipped));
+  let rgb = (filtered * wc + clipped * wh) / max(wc + wh, 1e-6);
   out.color = vec4<f32>(rgb, current.a);
   out.history = vec4<f32>(rgb, 1.0);
   return out;

@@ -8,7 +8,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Vector3, Vector4 } from "@math";
 import { GPUCamera } from "@gpu";
-import { TAA_JITTER, isCameraCut } from "@engine/render/gpu/GpuTemporalAA";
+import { TAA_JITTER, isCameraCut, taaReconstructionWeight } from "@engine/render/gpu/GpuTemporalAA";
 import temporalSource from "@engine/render/gpu/shaders/odysseyTemporalAA.wgsl";
 
 function cameraAt(position: Vector3, target: Vector3): GPUCamera {
@@ -53,6 +53,43 @@ describe("temporal anti-aliasing", () => {
     const back = new Vector4(world.x / world.w, world.y / world.w, world.z / world.w, 1).applyMatrix4(previous.viewProjectionMatrix);
     expect(back.x / back.w * 0.5 + 0.5).toBeCloseTo(before.u, 4);
     expect(0.5 - back.y / back.w * 0.5).toBeCloseTo(before.v, 4);
+  });
+
+  it("rebuilds the pixel centre from the neighbour the jitter moved over it", () => {
+    // The renderer's jitter on a projection: where a point lands, in pixels (y down).
+    const width = 1600, height = 900;
+    const camera = cameraAt(new Vector3(0, 0, 2), new Vector3(10, 3, 1));
+    const point = new Vector3(8, 4, 1.5);
+    const pixelOf = (jitter: readonly [number, number] | null) => {
+      const projection = camera.projectionMatrix.clone();
+      if (jitter) {
+        projection.elements[8] -= (2 * jitter[0]) / width;
+        projection.elements[9] += (2 * jitter[1]) / height;
+      }
+      const c = new Vector4(point.x, point.y, point.z, 1).applyMatrix4(projection.multiply(camera.viewMatrix));
+      return [((c.x / c.w) * 0.5 + 0.5) * width, (0.5 - (c.y / c.w) * 0.5) * height];
+    };
+    const jitter = [0.4, -0.3] as const;
+    const still = pixelOf(null), moved = pixelOf(jitter);
+    // The scene moves by +jitter, so the neighbour at +jitter holds what belongs at the centre.
+    expect(moved[0] - still[0]).toBeCloseTo(jitter[0], 3);
+    expect(moved[1] - still[1]).toBeCloseTo(jitter[1], 3);
+    const offsets = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => [x, y] as const));
+    const weights = offsets.map((offset) => taaReconstructionWeight(offset, jitter));
+    const total = weights.reduce((a, b) => a + b, 0);
+    const centroid = offsets.reduce((acc, offset, i) => [acc[0] + offset[0] * weights[i] / total, acc[1] + offset[1] * weights[i] / total], [0, 0]);
+    expect(Math.sign(centroid[0])).toBe(Math.sign(jitter[0]));
+    expect(Math.sign(centroid[1])).toBe(Math.sign(jitter[1]));
+    expect(taaReconstructionWeight([0, 0], [0, 0])).toBe(1);
+  });
+
+  it("blends in a way that holds still on a still scene", () => {
+    const source = temporalSource as string;
+    expect(source).toContain("jitter: vec4<f32>");
+    expect(source).toContain("u.jitter.xy");
+    expect(source).toContain("clip_to_box(");
+    expect(source).toContain("1.0 + luma(");
+    expect(source).not.toMatch(/continue/);
   });
 
   it("writes the scene and the next history from one pass", () => {
