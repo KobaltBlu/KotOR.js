@@ -278,7 +278,7 @@ export class GpuAreaView {
     const legal = GameState.LegalScreenManager;
     const root = legal?.active ? legal.scene : GameState.scene_gui;
     this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
-    this.guiTargets.render(this.gui, this.frameDelta);
+    this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
   }
 
   /** The swoop / turret 4:3 mask while a minigame runs. */
@@ -1098,6 +1098,8 @@ export class GpuAreaView {
     this.focus.copy(GameState.lightFocus);
     const enabled = GameState.userShadowsEnabled !== false;
     const shadowAlpha = enabled ? (area as Area & { shadowAlpha?: number }).shadowAlpha ?? 0 : 0;
+    // With no shadows wanted, surfaces draw without the shadow-receiving code at all.
+    this.renderer.shadowReceivers = shadowAlpha > 0;
     // The lighting debug knobs (lightset / the debug panel) and the graphics options.
     const maps = this.renderer.shadows;
     const strengthScale = applyShadowTuning(maps, this.shadowSelector, {

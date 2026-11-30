@@ -14,6 +14,7 @@ import type { Mesh } from '../scene/Mesh';
 import type { Instances } from '../scene/Instances';
 import type { Node } from '../scene/Node';
 import { shaderSources } from '../shaders';
+import type { ShaderDefineValue } from '../shaders/ShaderComposer';
 import { worldBoundingSphere } from './Culling';
 import { GeometryPool, type GeometryRecord } from './GeometryPool';
 import type { GPUCamera } from './GPUCamera';
@@ -54,6 +55,16 @@ export interface RendererOptions {
   visibleMatricesOnly?: boolean;
   /** Shadow map resolution per layer (default 2048). */
   shadowMapSize?: number;
+}
+
+/**
+ * A material's defines as the renderer compiles them: USE_SHADOWS is dropped
+ * while shadow receivers are off, so no shadow-sampling code is built.
+ */
+export function drawDefines(defines: Readonly<Record<string, ShaderDefineValue>>, shadowReceivers: boolean): Record<string, ShaderDefineValue> {
+  const out = { ...defines };
+  if (!shadowReceivers) delete out.USE_SHADOWS;
+  return out;
 }
 
 /** Scene-wide lighting, fog and clear settings, packed into frame uniforms. */
@@ -264,6 +275,12 @@ export class Renderer {
   readonly stats: RenderStats;
   /** MSAA samples for the scene colour and depth: 1 (off) or 4. */
   private _sampleCount: 1 | 4 = 1;
+  /**
+   * Whether materials asking for USE_SHADOWS get the shadow-receiving shader.
+   * Off while no shadows are wanted, so those variants are neither built nor
+   * drawn; changing it rebuilds the affected pipelines and room bundles.
+   */
+  shadowReceivers = true;
   /** Only these bundle groups are drawn when set (e.g. VIS-visible rooms). */
   visibleBundleGroups: ReadonlySet<string | number> | undefined;
   autoResize: boolean;
@@ -758,7 +775,7 @@ export class Renderer {
     }
 
     this.ensureFrameBindGroup();
-    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this._sampleCount, this.geometries.generation, this.samplerRevision]);
+    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this._sampleCount, this.shadowReceivers, this.geometries.generation, this.samplerRevision]);
     stats.pendingDraws += this.bundles.pendingDraws;
   }
 
@@ -836,7 +853,7 @@ export class Renderer {
     const geometry = mesh.geometry;
     // Overlay meshes draw over the resolved scene colour, single-sampled.
     const samples = mesh.overlay ? 1 : this._sampleCount;
-    const formats = `${this.sceneFormat}|${DEPTH_FORMAT}|${this.camera?.depthCompare ?? 'greater'}|${samples}`;
+    const formats = `${this.sceneFormat}|${DEPTH_FORMAT}|${this.camera?.depthCompare ?? 'greater'}|${samples}|${this.shadowReceivers ? 'shadows' : 'noshadows'}`;
     const cached = this.drawStates.get(mesh);
     // Skinned and dangly meshes both draw position/normal from the deformed output.
     const skinned = !mesh.static && ((mesh.skin !== null && isSkinnable(geometry)) || (mesh.dangly !== null && mesh.dangly.vertexCount === geometry.vertexCount));
@@ -864,7 +881,7 @@ export class Renderer {
   private createDrawState(mesh: Mesh, formats: string, skinned: boolean, samples: number): DrawState {
     const material = mesh.material;
     const geometry = mesh.geometry;
-    const defines = { ...material.defines };
+    const defines = drawDefines(material.defines, this.shadowReceivers);
     const mask = material.distortionMask;
     if (mask) defines.DISTORTION_MASK = true;
     if (geometry.hasAttribute('normal')) defines.USE_NORMAL ??= true;

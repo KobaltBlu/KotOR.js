@@ -1,6 +1,7 @@
 import { GPUContext, Texture, TextureUsage } from "@gpu";
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask, type GuiVoidSource } from "@engine/gui/GuiDrawState";
 import type { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
+import { GUI_VERTEX_FLOATS, type GuiBatch } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuGui2DView, type Gui2DViewSource } from "@engine/render/gpu/GpuGui2DView";
 import { GpuGuiVoid } from "@engine/render/gpu/GpuGuiVoid";
@@ -12,6 +13,44 @@ type GuiView = GpuGui3DView | GpuGui2DView | GpuGuiVoid;
 const UNSEEN_FRAMES = 600;
 
 type TargetSource = Gui3DViewSource & Gui2DViewSource & { guiTargetKind?: string };
+
+/** Render-scale steps, so a view drawn at a fractional size keeps one texture. */
+const RENDER_SCALE_STEP = 0.25;
+/** Most a view is supersampled over its control size. */
+const MAX_RENDER_SCALE = 4;
+
+/** Width and height in pixels a batch covers on a target of `targetWidth` x `targetHeight`. */
+export function batchPixelSize(
+  vertices: ArrayLike<number>, batch: Pick<GuiBatch, 'first' | 'count'>, targetWidth: number, targetHeight: number,
+): { width: number; height: number } {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (let v = batch.first; v < batch.first + batch.count; v++) {
+    const x = vertices[v * GUI_VERTEX_FLOATS], y = vertices[v * GUI_VERTEX_FLOATS + 1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  if (!(maxX > minX) || !(maxY > minY)) return { width: 0, height: 0 };
+  return { width: (maxX - minX) * 0.5 * targetWidth, height: (maxY - minY) * 0.5 * targetHeight };
+}
+
+/**
+ * How much larger than its control a GUI view renders so it is not stretched
+ * on screen: the larger of the on-screen to control size ratios, never below
+ * 1, rounded up to a step, and kept within the device's texture size.
+ */
+export function guiViewRenderScale(
+  screenWidth: number, screenHeight: number, controlWidth: number, controlHeight: number, maxTextureSize: number,
+): number {
+  if (!(controlWidth > 0) || !(controlHeight > 0)) return 1;
+  const ratio = Math.max(screenWidth / controlWidth, screenHeight / controlHeight);
+  if (!(ratio > 1)) return 1;
+  let scale = Math.min(MAX_RENDER_SCALE, Math.ceil(ratio / RENDER_SCALE_STEP - 1e-6) * RENDER_SCALE_STEP);
+  const fit = maxTextureSize / Math.max(controlWidth, controlHeight);
+  if (scale > fit) scale = Math.max(1, Math.floor(fit / RENDER_SCALE_STEP) * RENDER_SCALE_STEP);
+  return scale;
+}
 
 /**
  * The textures a GUI draw list samples besides loaded art: the views it shows
@@ -37,10 +76,14 @@ export class GpuGuiTargets {
     return this.loadTexture(name);
   }
 
-  /** Render what `gui`'s draw list samples this frame and drop views unseen for a while. */
-  render(gui: GpuGuiRenderer, delta: number): void {
+  /**
+   * Render what `gui`'s draw list samples this frame and drop views unseen for
+   * a while. `width` x `height` is the target the GUI draws into, which sizes
+   * 3D views to the pixels they cover.
+   */
+  render(gui: GpuGuiRenderer, delta: number, width: number, height: number): void {
     const frame = ++this.frame;
-    this.renderFor(gui, frame, delta);
+    this.renderFor(gui, frame, delta, width, height);
     for (const [name, entry] of this.views) {
       if (frame - entry.seen < UNSEEN_FRAMES) continue;
       entry.view.dispose();
@@ -56,7 +99,7 @@ export class GpuGuiTargets {
   }
 
   /** Views first, so a nested 2D view's own targets are ready before it draws. */
-  private renderFor(gui: GpuGuiRenderer, frame: number, delta: number): void {
+  private renderFor(gui: GpuGuiRenderer, frame: number, delta: number, width: number, height: number): void {
     for (const batch of gui.list.batches) {
       for (const name of [batch.border, batch.highlight]) {
         if (!name) continue;
@@ -75,10 +118,13 @@ export class GpuGuiTargets {
           entry.view.render(source as unknown as GuiVoidSource);
         } else if (entry.view instanceof GpuGui2DView) {
           if (!entry.view.prepare(source)) continue;
-          this.renderFor(entry.view.gui, frame, delta);
+          const texture = entry.view.texture;
+          this.renderFor(entry.view.gui, frame, delta, texture?.width ?? source.width, texture?.height ?? source.height);
           entry.view.draw();
         } else {
-          entry.view.render(source, delta);
+          const screen = batchPixelSize(gui.list.vertices, batch, width, height);
+          const scale = guiViewRenderScale(screen.width, screen.height, source.width, source.height, this.gpu.capabilities.maxTextureDimension2D);
+          entry.view.render(source, delta, scale);
         }
       }
     }
