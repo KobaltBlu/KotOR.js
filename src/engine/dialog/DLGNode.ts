@@ -406,7 +406,7 @@ export class DLGNode {
   }
 
   async loadLIP(resrefOverride?: string): Promise<boolean> {
-    const resref = resrefOverride || this.getVoiceResRef();
+    const resref = resrefOverride || this.getSoundResRef();
     if(resref){
       const lip = await LIPObject.Load(resref);
       if (isCreature(this.speaker)) {
@@ -424,28 +424,37 @@ export class DLGNode {
     }
   }
 
+  /**
+   * The entry's sound plays (with lip sync) whenever Sound or VO_ResRef names
+   * one. SoundExists only decides whether the line is timed by that voice;
+   * without it the line keeps its spoken-time estimate while the voice plays.
+   */
   async playVoiceOver(audioEmitter: AudioEmitter): Promise<boolean> {
-    const resref = this.getVoiceResRef();
-    if(resref){
-      await this.loadLIP();
-      try{
-        const audioNode = await audioEmitter.playStreamWave(resref);
-        if(audioNode){
-          audioNode.onended = () => {
-            this.checkList.voiceOverComplete = true;
-          }
-          return true;
-        }
-        this.onVoiceOverFailed();
-        return false;
-      }catch(e){
-        this.onVoiceOverFailed();
-        return false;
-      }
-    }else{
+    const resref = this.getSoundResRef();
+    if(!resref){
       this.checkList.voiceOverError = true;
       return false;
     }
+    const timed = !!this.getVoiceResRef();
+    if(!timed){
+      this.checkList.voiceOverError = true;
+    }
+    await this.loadLIP(resref);
+    try{
+      const audioNode = await audioEmitter.playStreamWave(resref);
+      if(audioNode){
+        if(timed){
+          audioNode.onended = () => {
+            this.checkList.voiceOverComplete = true;
+          }
+        }
+        return true;
+      }
+    }catch(e){ }
+    if(timed){
+      this.onVoiceOverFailed();
+    }
+    return false;
   }
 
   /**
@@ -468,6 +477,12 @@ export class DLGNode {
     this.setNodeDelay(delaySec * 1000);
   }
 
+  /** The sound to play for this line: Sound, else VO_ResRef (regardless of SoundExists). */
+  getSoundResRef(): string {
+    return this.sound || this.vo_resref || '';
+  }
+
+  /** The sound that times this line (none when SoundExists is 0). */
   getVoiceResRef(): string {
     // SoundExists: 0 → no VO playback (even if Sound/VO_ResRef strings present).
     // Default when field absent is 0x80; alien VO success sets bits via | 3.
