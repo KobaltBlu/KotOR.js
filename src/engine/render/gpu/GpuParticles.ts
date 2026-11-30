@@ -54,7 +54,11 @@ export function chunkResRef(node: OdysseyModelNodeEmitter): string {
 export interface GpuEmitterHandle {
   readonly control: OdysseyParticleEmitter;
   readonly mesh: Mesh;
-  /** Tick at the node's world matrix; `target` is the reference node's world matrix (lightning and point-to-point end). */
+  /**
+   * Tick at the node's world matrix; `target` is the reference node's world
+   * matrix (lightning and point-to-point end). A `delta` of 0 (the game
+   * paused) holds every particle as it is once the emitter has ticked.
+   */
   update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null): void;
   dispose(): void;
 }
@@ -269,6 +273,7 @@ export class GpuEmitter implements GpuEmitterHandle {
   private readonly header = new Float32Array(EMITTER_HEADER_FLOATS);
   private readonly simData = new Float32Array(SIM_FLOATS);
   private pendingCount = 0;
+  private ticked = false;
 
   constructor(private readonly system: GpuParticleSystem, node: OdysseyModelNodeEmitter, textures: GpuTextureCache, pending: Promise<void>[]) {
     const device = system.device;
@@ -308,6 +313,9 @@ export class GpuEmitter implements GpuEmitterHandle {
   /** Tick the emitter at its node's world matrix and queue its records and step. */
   update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null): void {
     (this.mesh.sortCenter ??= new Vector3()).setFromMatrixPosition(matrixWorld);
+    // Paused: no births, no ageing and no simulation step; the records stand.
+    if (delta <= 0 && this.ticked) return;
+    this.ticked = true;
     const control = this.control;
     control.target = target ?? null;
     const env = this.system.environment;
@@ -384,6 +392,7 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
   private buffer: GPUBuffer;
   private capacity: number;
   private readonly header = new Float32Array(EMITTER_HEADER_FLOATS);
+  private ticked = false;
 
   constructor(private readonly system: GpuParticleSystem, node: OdysseyModelNodeEmitter, textures: GpuTextureCache, pending: Promise<void>[]) {
     this.control = new OdysseyRibbonEmitter(node);
@@ -404,6 +413,9 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
 
   update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null): void {
     (this.mesh.sortCenter ??= new Vector3()).setFromMatrixPosition(matrixWorld);
+    // Paused: the trail or bolt holds its shape (lightning re-randomises every tick).
+    if (delta <= 0 && this.ticked) return;
+    this.ticked = true;
     const control = this.control;
     control.lightningTarget = target ? (control.lightningTarget ?? new Vector3()).setFromMatrixPosition(target) : null;
     control.tick(delta, matrixWorld, { rootZ });
