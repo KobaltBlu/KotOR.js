@@ -21,7 +21,7 @@ import { GpuCuller, INDIRECT_ARGS_BYTES } from './GpuCuller';
 import { MaterialRegistry } from './MaterialRegistry';
 import { ObjectDataBuffer } from './ObjectDataBuffer';
 import { RenderGraph, type RenderPassNode } from './RenderGraph';
-import { compareOpaque, compareTransparent, hashString } from './RenderList';
+import { boundsSortDepth, compareOpaque, compareTransparent, hashString } from './RenderList';
 import { RenderTargets } from './RenderTargets';
 import { ShaderLibrary } from './ShaderLibrary';
 import { StaticBundles, type BundleRecorder } from './StaticBundles';
@@ -713,7 +713,9 @@ export class Renderer {
       item.renderOrder = mesh.renderOrder;
       item.pipelineId = state.pipelineId;
       item.materialId = mesh.material.id;
-      item.depth = (mesh.sortCenter ?? world.center).distanceTo(camera.position);
+      item.depth = mesh.sortCenter
+        ? mesh.sortCenter.distanceTo(camera.position)
+        : boundsSortDepth(world.center.distanceTo(camera.position), world.radius);
       item.indirect = -1;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
       if (mesh.material.distortionMask) {
