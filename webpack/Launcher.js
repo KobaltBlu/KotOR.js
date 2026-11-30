@@ -14,6 +14,8 @@ const {
   makeProdOptimization,
   makeDevtool,
   makeDefinePlugin,
+  makeTargetHtmlPlugins,
+  outputPath,
   makeWebpackBar,
   makeHmrPlugins,
   makeDevOutput,
@@ -57,6 +59,7 @@ module.exports = (barName, color) => ({
       filename: 'index.html',
       template: 'src/apps/launcher/index.html'
     }),
+    ...makeTargetHtmlPlugins(),
     new CopyPlugin({
       patterns: [
         { from: "src/assets/launcher", to: "" },
@@ -73,7 +76,7 @@ module.exports = (barName, color) => ({
   },
   output: {
     filename: '[name].js',
-    path: path.resolve(ROOT, 'dist/launcher'),
+    path: outputPath('launcher'),
     ...makeDevOutput('/launcher/', 'kotor-launcher'),
   },
 });

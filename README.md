@@ -147,7 +147,7 @@ Then open:
 Notes:
 
 - The Docker image uses a multi-stage build (`node:alpine` -> `nginx:alpine`).
-- It runs the same production build as local web output: `npm run webpack:prod`.
+- It runs the same production build as the hosted site: `npm run build:web`.
 
 ---
 
@@ -158,7 +158,10 @@ Notes:
 | `npm run dev` | HMR dev server on http://localhost:8080 |
 | `npm run webpack:dev` | One-shot development build (no watch) |
 | `npm run webpack:dev-watch` | Watch-mode development build (no dev server) |
-| `npm run webpack:prod` | Production build (minified, no source maps) |
+| `npm run build:web` | Hosted-site production build into `dist/` (also `npm run webpack:prod`) |
+| `npm run build:electron` | Desktop-app production build into `dist-electron/` |
+| `npm run electron:preview` | Desktop build, then run it unpackaged |
+| `npm run electron:build` | Desktop build, then package it into `release/<version>/` |
 | `npm run electron:compile` | Compile only the Electron main process TypeScript |
 | `npm run test` | Run the full Jest suite under `src/tests/` |
 | `npm run test:pathing` | Pathfinding / follow-leader suite |

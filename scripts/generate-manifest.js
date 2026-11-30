@@ -16,7 +16,7 @@ function walkDir(dir, base, files = {}) {
     const rel  = path.relative(base, full).replace(/\\/g, '/');
     if (entry.isDirectory()) {
       walkDir(full, base, files);
-    } else if (rel !== 'manifest.json') {
+    } else if (rel !== 'manifest.json' && rel !== 'web-manifest.json') {
       files[rel] = { hash: hashFile(full), size: fs.statSync(full).size };
     }
   }

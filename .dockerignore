@@ -12,3 +12,12 @@ yarn-error.log*
 pnpm-debug.log*
 
 docker-compose*.yml
+dist-electron
+release
+research
+scratch
+projects
+exports
+.vscode
+.claude
+/settings.json

@@ -12,6 +12,7 @@ Saves/
 /tests/
 # src/**/*.js
 dist/
+dist-electron/
 debug.log
 docs/
 coverage/

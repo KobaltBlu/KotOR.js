@@ -16,6 +16,20 @@ const isServe = process.argv.includes('serve');
 const isDevServe = !isProd && isServe;
 const isVerbose = process.env.WEBPACK_VERBOSE === '1';
 
+/**
+ * Which release the build is for. `web` is the hosted site (and the dev
+ * server); `electron` is the desktop app, built into its own folder so neither
+ * ships the other's files.
+ */
+const buildTarget = process.env.BUILD_TARGET?.trim() === 'electron' ? 'electron' : 'web';
+const isElectronBuild = buildTarget === 'electron';
+const OUTPUT_ROOT = path.resolve(ROOT, isElectronBuild ? 'dist-electron' : 'dist');
+
+/** An app's output folder under the target's root. */
+function outputPath(subdir = '') {
+  return path.resolve(OUTPUT_ROOT, subdir);
+}
+
 const srcPath = path.resolve(ROOT, 'src');
 
 const scssRule = {
@@ -132,7 +146,7 @@ function makeCache(name, configPath) {
   const mode = isProd ? 'prod' : (isDevServe ? 'serve' : 'dev');
   return {
     type: 'filesystem',
-    name: `kotor-${name}-${mode}`,
+    name: `kotor-${name}-${mode}-${buildTarget}`,
     buildDependencies: {
       config: [
         __filename,
@@ -169,7 +183,60 @@ function makeDefinePlugin() {
   return new webpack.DefinePlugin({
     'process.env.VERSION': JSON.stringify(version),
     'VERSION': JSON.stringify(version),
+    'process.env.BUILD_TARGET': JSON.stringify(buildTarget),
   });
+}
+
+/**
+ * Content security policy for the desktop app's pages. Scripts may only come
+ * from the app itself, so a remote page or injected markup can't run code
+ * with the app's file-system access. Remote images, media, frames (store and
+ * video embeds) and API requests stay allowed.
+ */
+const ELECTRON_CSP = [
+  "default-src 'self' file:",
+  "script-src 'self' file: blob: 'wasm-unsafe-eval'",
+  "worker-src 'self' file: blob:",
+  "style-src 'self' file: 'unsafe-inline'",
+  "img-src 'self' file: data: blob: https:",
+  "media-src 'self' file: data: blob: https:",
+  "font-src 'self' file: data:",
+  "connect-src 'self' file: data: blob: https: wss:",
+  "frame-src https:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+const WEB_ONLY_BLOCK = /[ \t]*<!--\s*web-only:start\s*-->[\s\S]*?<!--\s*web-only:end\s*-->[ \t]*\r?\n?/g;
+
+/**
+ * Shapes an app's HTML for the build target. The hosted site keeps its
+ * search and social markup (wrapped in `<!-- web-only:start/end -->`); the
+ * desktop app drops it and gets a content security policy instead.
+ */
+class TargetHtmlPlugin {
+  apply(compiler) {
+    const HtmlWebpackPlugin = require('html-webpack-plugin');
+    compiler.hooks.compilation.tap('TargetHtmlPlugin', (compilation) => {
+      HtmlWebpackPlugin.getHooks(compilation).afterTemplateExecution.tap('TargetHtmlPlugin', (data) => {
+        data.html = transformHtmlForTarget(data.html, buildTarget);
+        return data;
+      });
+    });
+  }
+}
+
+function transformHtmlForTarget(html, target) {
+  if (target !== 'electron') return html;
+  const stripped = html.replace(WEB_ONLY_BLOCK, '');
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${ELECTRON_CSP}">`;
+  return stripped.replace(/<head([^>]*)>/i, (m) => `${m}
+    ${meta}`);
+}
+
+function makeTargetHtmlPlugins() {
+  return [new TargetHtmlPlugin()];
 }
 
 function makeWebpackBar(name, color) {
@@ -187,7 +254,7 @@ function makeDevServer() {
     liveReload: false,
     compress: true,
     static: {
-      directory: path.resolve(ROOT, 'dist'),
+      directory: OUTPUT_ROOT,
       watch: false,
     },
     devMiddleware: {
@@ -217,10 +284,10 @@ function makeDevServer() {
       },
     },
     watchFiles: [
-      path.resolve(ROOT, 'dist/KotOR.js'),
-      path.resolve(ROOT, 'dist/bink-worker.js'),
-      path.resolve(ROOT, 'dist/worker-tex.js'),
-      path.resolve(ROOT, 'dist/server.js'),
+      outputPath('KotOR.js'),
+      outputPath('bink-worker.js'),
+      outputPath('worker-tex.js'),
+      outputPath('server.js'),
     ],
   };
 }
@@ -264,6 +331,13 @@ function makeReactEsbuildOptions(baseOptions) {
 
 module.exports = {
   ROOT,
+  OUTPUT_ROOT,
+  buildTarget,
+  isElectronBuild,
+  outputPath,
+  ELECTRON_CSP,
+  transformHtmlForTarget,
+  makeTargetHtmlPlugins,
   version,
   isProd,
   isServe,

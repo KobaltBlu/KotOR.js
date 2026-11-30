@@ -15,6 +15,8 @@ const {
   makeProdOptimization,
   makeDevtool,
   makeDefinePlugin,
+  makeTargetHtmlPlugins,
+  outputPath,
   makeWebpackBar,
   makeHmrPlugins,
   makeDevOutput,
@@ -58,6 +60,7 @@ module.exports = (barName, color) => ({
       filename: 'index.html',
       template: 'src/apps/forge/index.html'
     }),
+    ...makeTargetHtmlPlugins(),
     new CopyPlugin({
       patterns: [
         { from: "src/assets/forge", to: "" },
@@ -90,7 +93,7 @@ module.exports = (barName, color) => ({
   },
   output: {
     filename: '[name].js',
-    path: path.resolve(ROOT, 'dist/forge'),
+    path: outputPath('forge'),
     globalObject: 'this',
     ...makeDevOutput('/forge/', 'kotor-forge'),
     assetModuleFilename: (pathData) => {

@@ -1,0 +1,67 @@
+name: Electron - Desktop Release
+
+# Pushing a version tag (v3.1.0) builds the desktop app for every platform
+# and attaches it to a draft GitHub release for review before publishing.
+# Running it by hand builds the same packages as workflow artifacts only.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 26.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26.x
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # The desktop app's own guards; the full suite needs local game exports.
+      - name: Test
+        run: npx jest --coverage=false src/tests/apps/electron
+
+      - name: Build
+        run: npm run build:electron
+
+      # Signing happens automatically when the CSC_LINK / CSC_KEY_PASSWORD
+      # (and, for macOS, APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID)
+      # secrets are set; without them the packages are built unsigned.
+      - name: Package
+        shell: bash
+        run: |
+          if [ -z "$CSC_LINK" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
+          npx electron-builder build --publish ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'never' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotor-js-${{ matrix.os }}
+          path: |
+            release/*/*.exe
+            release/*/*.dmg
+            release/*/*.AppImage
+          if-no-files-found: error

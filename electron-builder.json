@@ -1,41 +1,69 @@
 {
-    "asar": true,
-    "directories": {
-      "output": "release/"
-    },
-    "appId": "com.kotor.js",
-    "files": [
-      "**/*",
-      "!**/*.ts",
-      "!*.map",
-      "!package.json",
-      "!package-lock.json",
-      {
-        "from": "../dist",
-        "filter": ["**/*"]
-      }
-    ],
-    "win": {
-      "icon": "dist/assets/icons",
-      "target": [
-        "portable"
-      ]
-    },
-    "portable": {
-      "splashImage": "dist/assets/icons/splash.bmp"
-    },
-    "mac": {
-      "icon": "dist/assets/icons",
-      "category": "public.app-category.games",
-      "target": [
-        "dmg"
-      ]
-    },
-    "linux": {
-      "icon": "dist/assets/icons",
-      "target": [
-        "AppImage"
-      ]
+  "appId": "com.kotor.js",
+  "asar": true,
+  "directories": {
+    "output": "release/${version}",
+    "buildResources": "src/assets/icons"
+  },
+  "extraMetadata": {
+    "main": "dist-electron/electron/index.js"
+  },
+  "files": [
+    "package.json",
+    "dist-electron/**/*",
+    "!**/*.map",
+    "!**/*.LICENSE.txt",
+    "!node_modules{,/**/*}"
+  ],
+  "extraFiles": [
+    {
+      "from": "LICENSE.md",
+      "to": "LICENSE.md"
     }
+  ],
+  "electronFuses": {
+    "runAsNode": false,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false,
+    "enableCookieEncryption": true,
+    "enableEmbeddedAsarIntegrityValidation": true,
+    "onlyLoadAppFromAsar": true,
+    "grantFileProtocolExtraPrivileges": true
+  },
+  "publish": {
+    "provider": "github",
+    "owner": "KobaltBlu",
+    "repo": "KotOR.js",
+    "releaseType": "draft"
+  },
+  "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
+  "win": {
+    "icon": "src/assets/icons/icons/win/icon.ico",
+    "target": [
+      "portable"
+    ]
+  },
+  "portable": {
+    "splashImage": "src/assets/icons/splash.bmp"
+  },
+  "mac": {
+    "icon": "src/assets/icons/icons/mac/icon.icns",
+    "category": "public.app-category.games",
+    "target": [
+      {
+        "target": "dmg",
+        "arch": [
+          "x64",
+          "arm64"
+        ]
+      }
+    ]
+  },
+  "linux": {
+    "icon": "src/assets/icons/icons/png",
+    "category": "Game",
+    "target": [
+      "AppImage"
+    ]
   }
-  
+}

@@ -15,6 +15,8 @@ const {
   makeDevServer,
   makeHmrPlugins,
   makeDevOutput,
+  isElectronBuild,
+  outputPath,
 } = require('./common');
 
 module.exports = (barName, color) => ({
@@ -65,7 +67,9 @@ module.exports = (barName, color) => ({
     makeWebpackBar(barName, color),
     makeDefinePlugin(),
     ...makeHmrPlugins(false),
-    new HtmlWebpackPlugin({
+    // The site root only redirects to the launcher; the desktop app opens
+    // the launcher itself, so its build has no root page.
+    ...(isElectronBuild ? [] : [new HtmlWebpackPlugin({
       filename: 'index.html',
       inject: false,
       templateContent: ({ htmlWebpackPlugin }) => `<!DOCTYPE html>
@@ -82,7 +86,7 @@ module.exports = (barName, color) => ({
   <p>If you are not redirected automatically, <a href="/launcher/">click here</a>.</p>
 </body>
 </html>`
-    }),
+    })]),
     new CopyPlugin({
       patterns: [
         { from: "src/assets/icons", to: "assets/icons" },
@@ -98,7 +102,7 @@ module.exports = (barName, color) => ({
   output: {
     library: 'KotOR',
     filename: '[name].js',
-    path: path.resolve(ROOT, 'dist'),
+    path: outputPath(),
     pathinfo: false,
     ...makeDevOutput('/', 'kotor-lib'),
   },
