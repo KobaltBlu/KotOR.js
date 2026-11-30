@@ -17,8 +17,8 @@ struct ShadowData {
   bias: vec4<f32>,
   // x soft local tap spacing (texels), y soft distant tap spacing, z darkness floor, w soft (0 / 1).
   sampling: vec4<f32>,
-  // x soft local depth compare half-width, y soft distant.
-  softness: vec4<f32>,
+  // Unused, keeps the header at four vec4s.
+  reserved: vec4<f32>,
   lights: array<ShadowLight, 4>,
 };
 
@@ -65,13 +65,14 @@ fn shadow_light_factor(i: u32, position: vec3<f32>, normal: vec3<f32>, flatLight
   let scale = select(1.0, bias.z, flatLightmapped && normal.z > bias.w);
   let compare = ndc.z - (bias.x + bias.y * min(tanTheta, 20.0)) * scale;
 
-  // Soft: a 5x5 PCF over every tap at the soft spacing, each compare
-  // widened by the depth half-width. Hard: local lamps a 3x3 one texel
-  // apart, distant lights the centre tap (blended by how distant).
+  // Soft: a 5x5 PCF over every tap at the soft spacing. Hard: local lamps a
+  // 3x3 one texel apart, distant lights the centre tap (blended by how
+  // distant). Every tap is a plain depth test: a caster blocks the light
+  // fully however close it stands to the receiver (an opaque crate's
+  // floor just above the ground shadows as much as its lid).
   let distant = light.params.y;
   let soft = shadowData.sampling.w;
   let spread = mix(1.0, mix(shadowData.sampling.x, shadowData.sampling.y, distant), soft);
-  let width = mix(shadowData.softness.x, shadowData.softness.y, distant);
   var lit = 0.0;
   var weights = 0.0;
   for (var y = -2; y <= 2; y++) {
@@ -81,17 +82,7 @@ fn shadow_light_factor(i: u32, position: vec3<f32>, normal: vec3<f32>, flatLight
       let weight = mix(mix(local3, centre, distant), 1.0, soft);
       if (weight > 0.0) {
         let tap = uv + vec2<f32>(f32(x), f32(y)) * texel * spread;
-        var tapLit: f32;
-        if (soft > 0.5) {
-          // The far half of the window stops at the cleared depth: near the
-          // far plane (where perspective depth crowds toward 1) it would
-          // otherwise pass 1.0 and shade receivers with nothing in front.
-          tapLit = 0.5 * (textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, compare - width)
-            + textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, min(compare + width, 1.0)));
-        } else {
-          tapLit = textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, compare);
-        }
-        lit += tapLit * weight;
+        lit += textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, compare) * weight;
         weights += weight;
       }
     }

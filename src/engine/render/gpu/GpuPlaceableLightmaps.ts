@@ -354,7 +354,8 @@ export class GpuPlaceableLightmaps {
       geometry.setIndex(null);
     }
     const vertices = geometry.getAttribute('position')!.array as Float32Array;
-    const count = Math.floor(vertices.length / FLOATS);
+    // The shadow caps stay at the end, unbaked (no surface shows them).
+    const count = Math.floor(vertices.length / FLOATS) - geometry.shadowCapCount;
     const triangles = Math.floor(count / 3);
     if (!triangles) return null;
     const resolution = bakeResolution(extent, triangles);

@@ -29,6 +29,12 @@ export class Geometry {
   index: IndexArray | null = null;
   /** Range of indices (indexed) or vertices (non-indexed) to draw. */
   drawRange = { start: 0, count: Infinity };
+  /**
+   * Indices (indexed) or vertices (non-indexed) at the end that only the
+   * shadow pass draws: caps over openings the eye never sees (an open-bottomed
+   * crate) that would otherwise let light through a solid object.
+   */
+  shadowCapCount = 0;
   boundingSphere: Sphere | null = null;
   boundingBox: Box3 | null = null;
   revision = 0;
@@ -82,9 +88,22 @@ export class Geometry {
 
   /** Number of indices (indexed) or vertices (non-indexed) a draw covers. */
   get drawCount(): number {
-    const total = this.index ? this.index.length : this.vertexCount;
+    const total = this.drawableCount;
     const start = Math.min(this.drawRange.start, total);
     return Math.max(0, Math.min(total - start, this.drawRange.count));
+  }
+
+  /** Indices or vertices the colour passes may draw: all but the shadow caps. */
+  get drawableCount(): number {
+    const total = this.index ? this.index.length : this.vertexCount;
+    return Math.max(0, total - this.shadowCapCount);
+  }
+
+  /** What the shadow pass draws: the draw range, plus the caps when it reaches the end. */
+  get shadowDrawCount(): number {
+    const count = this.drawCount;
+    const start = Math.min(this.drawRange.start, this.drawableCount);
+    return start + count >= this.drawableCount ? count + this.shadowCapCount : count;
   }
 
   /** Visit each vertex position (float32 positions only). */

@@ -66,11 +66,11 @@ describe("ShadowMaps", () => {
     Object.assign(maps, {
       radialFadeStart: 0.5, edgeFade: 0.25, constantBias: 0.002, slopeBias: 0.004,
       floorBiasScale: 0.3, contactNormalZ: 0.6, texelSpreadLocal: 2, texelSpreadDistant: 1, minDarkness: 0.1,
-      soft: true, depthWidthLocal: 0.02, depthWidthDistant: 0.005,
+      soft: true,
     });
     maps.upload();
     const header = Array.from(data.at(-1)!.subarray(0, 16));
-    const expected = [0, 1 / 1024, 0.5, 0.25, 0.002, 0.004, 0.3, 0.6, 2, 1, 0.1, 1, 0.02, 0.005, 0, 0];
+    const expected = [0, 1 / 1024, 0.5, 0.25, 0.002, 0.004, 0.3, 0.6, 2, 1, 0.1, 1, 0, 0, 0, 0];
     header.forEach((v, i) => expect(v).toBeCloseTo(expected[i], 6));
   });
 });
@@ -81,6 +81,15 @@ describe("shadow shaders", () => {
     expect(reflectVertexInputs(source).map((i) => i.name)).toEqual(["position"]);
     const groups = reflectBindings(source).map((b) => `${b.group}:${b.binding}:${b.name}`);
     expect(groups).toEqual(expect.arrayContaining(["0:1:objects", "0:4:shadowData", "1:0:shadowPass"]));
+  });
+
+  it("test every tap at the receiver's depth, so casters near it still shadow fully", () => {
+    const source = createShaderComposer().compose(odysseyStaticSource, { USE_NORMAL: true, USE_LIGHTMAP: true, USE_UV: true, USE_SHADOWS: true });
+    const start = source.indexOf("fn shadow_light_factor(");
+    const body = source.slice(start, source.indexOf("\nfn ", start + 1));
+    const taps = body.match(/textureSampleCompareLevel\([^;]*;/g) ?? [];
+    expect(taps).toHaveLength(1);
+    expect(taps[0]).toContain("i, compare)");
   });
 
   it("receivers bind the shadow maps only with USE_SHADOWS", () => {

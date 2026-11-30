@@ -59,10 +59,14 @@ export class Mesh extends Node {
   get drawCount(): number {
     const range = this.drawRange;
     if (!range) return this.geometry.drawCount;
-    const geometry = this.geometry;
-    const total = geometry.index ? geometry.index.length : geometry.vertexCount;
+    const total = this.geometry.drawableCount;
     const start = Math.min(range.start, total);
     return Math.max(0, Math.min(total - start, range.count));
+  }
+
+  /** Number of indices or vertices the shadow pass draws: the geometry's shadow caps ride along with a full draw. */
+  get shadowDrawCount(): number {
+    return this.drawRange ? this.drawCount : this.geometry.shadowDrawCount;
   }
 
   markStaticChanged(): void {

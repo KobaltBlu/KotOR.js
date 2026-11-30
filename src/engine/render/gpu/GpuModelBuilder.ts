@@ -142,7 +142,7 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   geometry.setAttribute('normal', vertices, 3, { stride: STRIDE, offset: 12 });
   geometry.setAttribute('uv', vertices, 2, { stride: STRIDE, offset: 24 });
   geometry.setAttribute('uv1', vertices, 2, { stride: STRIDE, offset: 32 });
-  setOdysseyIndex(geometry, node, vertices.length / FLOATS_PER_VERTEX);
+  setOdysseyIndex(geometry, node, vertices.length / FLOATS_PER_VERTEX, !!options.castShadow);
   const mesh = new Mesh(geometry, createOdysseyMaterial(node, options.textures, pending, options));
   mesh.name = node.name ?? '';
   mesh.static = !!options.static;
@@ -228,9 +228,81 @@ export function buildDynamicMesh(node: OdysseyModelNodeMesh, textures: GpuTextur
   return buildStaticMesh(node, { ...options, textures, static: false }, pending);
 }
 
-function setOdysseyIndex(geometry: Geometry, node: OdysseyModelNodeMesh, vertexCount: number): void {
-  const indices = node.indices;
-  geometry.setIndex(vertexCount <= 0xffff ? Uint16Array.from(indices as ArrayLike<number>) : Uint32Array.from(indices as ArrayLike<number>));
+function setOdysseyIndex(geometry: Geometry, node: OdysseyModelNodeMesh, vertexCount: number, castShadow = false): void {
+  const indices = node.indices as ArrayLike<number>;
+  const caps = castShadow ? shadowCapIndices(node.vertices, indices) : [];
+  const total = indices.length + caps.length;
+  const index = vertexCount <= 0xffff ? new Uint16Array(total) : new Uint32Array(total);
+  index.set(indices as ArrayLike<number>);
+  index.set(caps, indices.length);
+  geometry.setIndex(index);
+  geometry.shadowCapCount = caps.length;
+}
+
+/**
+ * Triangles that close a mesh's open bottom, for the shadow pass only.
+ * Containers and props are often modelled without the face nobody sees
+ * underneath; once a lid opens, light then passes in at the top and out at
+ * the bottom, punching a hole in the shadow of what should be solid. Each
+ * loop of open edges lying flat at the mesh's lowest point is filled with a
+ * fan over its own vertices (shadows draw both sides, so winding is moot).
+ */
+export function shadowCapIndices(positions: ArrayLike<number>, indices: ArrayLike<number>): number[] {
+  const vertexCount = Math.floor(positions.length / 3);
+  if (vertexCount < 3 || indices.length < 3) return [];
+  // Weld split vertices (UV seams) by position, keeping the first index of each.
+  const weld = new Int32Array(vertexCount);
+  const keys = new Map<string, number>();
+  let minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < vertexCount; i++) {
+    const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+    const key = `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`;
+    let id = keys.get(key);
+    if (id === undefined) { id = i; keys.set(key, i); }
+    weld[i] = id;
+  }
+  // Edges used by one triangle only are open; keep their direction.
+  const uses = new Map<string, number>();
+  const directed: [number, number][] = [];
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    const tri = [weld[indices[t]], weld[indices[t + 1]], weld[indices[t + 2]]];
+    if (tri[0] === tri[1] || tri[1] === tri[2] || tri[0] === tri[2]) continue;
+    for (let e = 0; e < 3; e++) {
+      const a = tri[e], b = tri[(e + 1) % 3];
+      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+      uses.set(key, (uses.get(key) ?? 0) + 1);
+      directed.push([a, b]);
+    }
+  }
+  const next = new Map<number, number>();
+  const ambiguous = new Set<number>();
+  for (const [a, b] of directed) {
+    if (uses.get(a < b ? `${a}|${b}` : `${b}|${a}`) !== 1) continue;
+    if (next.has(a)) ambiguous.add(a);
+    next.set(a, b);
+  }
+  // Only the very bottom: loops flat at the lowest height of the mesh.
+  const tolerance = Math.max(0.005, (maxZ - minZ) * 0.02);
+  const atBottom = (v: number) => positions[v * 3 + 2] - minZ <= tolerance;
+  const caps: number[] = [];
+  const visited = new Set<number>();
+  for (const start of next.keys()) {
+    if (visited.has(start)) continue;
+    const loop: number[] = [];
+    let v: number | undefined = start;
+    let closed = false;
+    while (v !== undefined && !visited.has(v)) {
+      visited.add(v);
+      loop.push(v);
+      v = next.get(v);
+      if (v === start) { closed = true; break; }
+    }
+    if (!closed || loop.length < 3) continue;
+    if (loop.some((i) => ambiguous.has(i) || !atBottom(i))) continue;
+    for (let i = 1; i + 1 < loop.length; i++) caps.push(loop[0], loop[i], loop[i + 1]);
+  }
+  return caps;
 }
 
 /**
