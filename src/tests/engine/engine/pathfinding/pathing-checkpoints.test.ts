@@ -10,7 +10,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const mockParty: unknown[] = [];
 const mockGameState = {
@@ -22,8 +22,8 @@ const mockGameState = {
       { x: 1.5, y: -0.7 },
       { x: -1.5, y: 0.8 },
     ],
-    GetFollowPosition: (o: { position: THREE.Vector3 }) =>
-      new THREE.Vector3(o.position.x - 1.5, o.position.y - 0.7, o.position.z),
+    GetFollowPosition: (o: { position: Vector3 }) =>
+      new Vector3(o.position.x - 1.5, o.position.y - 0.7, o.position.z),
   },
   SWRuleSet: {
     ranges: {
@@ -41,7 +41,7 @@ jest.mock("@engine/runtime/GameState", () => ({ GameState: mockGameState }));
 const mockTestDirectLine = jest.fn(() => ({
   ok: true,
   code: 1,
-  clearPoint: new THREE.Vector3(),
+  clearPoint: new Vector3(),
   clearT: 1,
 }));
 
@@ -55,14 +55,14 @@ jest.mock("@engine/pathfinding/walk-line-clear", () => ({
     Creature: -3,
   },
   hasClearWalkLine: (
-    area: { isPointWalkable?: (p: THREE.Vector3) => boolean },
-    a: THREE.Vector3,
-    b: THREE.Vector3
+    area: { isPointWalkable?: (p: Vector3) => boolean },
+    a: Vector3,
+    b: Vector3
   ) => {
     const steps = 10;
     for(let i = 1; i <= steps; i++){
       const t = i / steps;
-      const p = new THREE.Vector3(
+      const p = new Vector3(
         a.x + (b.x - a.x) * t,
         a.y + (b.y - a.y) * t,
         0
@@ -77,7 +77,7 @@ jest.mock("@engine/pathfinding/walk-line-clear", () => ({
 const mockProbeDrive = jest.fn(() => ({
   clear: true,
   clearT: 1,
-  clearPoint: new THREE.Vector3(),
+  clearPoint: new Vector3(),
   code: 1,
 }));
 const mockCreatureCapsule = jest.fn(() => ({ clear: true }));
@@ -100,8 +100,8 @@ jest.mock("@engine/pathfinding/safe-walk-point", () => ({
 
 /** tickCreatureWalk / walk tick mock that advances toward dest (Moving* over-time tests). */
 const mockWalkUpdate = jest.fn((
-  creature: { position: THREE.Vector3; walkSpeedFactor: number; force: number; speed: number },
-  dest: THREE.Vector3,
+  creature: { position: Vector3; walkSpeedFactor: number; force: number; speed: number },
+  dest: Vector3,
   run: boolean,
   delta: number
 ) => {
@@ -131,7 +131,7 @@ jest.mock("@engine/combat/attack-range", () => ({
 }));
 
 jest.mock("@engine/pathfinding/smooth-select-nodes", () => ({
-  smoothSelection: (_a: unknown, world: THREE.Vector3[]) => world,
+  smoothSelection: (_a: unknown, world: Vector3[]) => world,
 }));
 
 jest.mock("@engine/pathfinding/path-point-creature-detour", () => ({
@@ -179,7 +179,7 @@ describe("Pathing checkpoints — Plot / Grid / Check", () => {
     mockTestDirectLine.mockImplementation(() => ({
       ok: true,
       code: 1,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
       clearT: 1,
     }));
     mockWalkUpdate.mockClear();
@@ -192,8 +192,8 @@ describe("Pathing checkpoints — Plot / Grid / Check", () => {
     });
     const path = buildGridPath(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(5, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(5, 0, 0),
       { personalSpace: 0.5, maxLateral: 16 }
     );
     expect(path).toBeDefined();
@@ -204,12 +204,12 @@ describe("Pathing checkpoints — Plot / Grid / Check", () => {
 
   it("CP-GRID: unreachable dest returns undefined", () => {
     const area = makeOpenArea();
-    (area as { isPointWalkable: (p: THREE.Vector3) => boolean }).isPointWalkable =
+    (area as { isPointWalkable: (p: Vector3) => boolean }).isPointWalkable =
       (p) => Math.hypot(p.x, p.y) < 0.2;
     const path = buildGridPath(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(10, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(10, 0, 0),
       { personalSpace: 0.5, maxLateral: 4 }
     );
     expect(path).toBeUndefined();
@@ -218,11 +218,11 @@ describe("Pathing checkpoints — Plot / Grid / Check", () => {
   it("CP-CHECK: canPathTo treats Incomplete and Ready as traversable", () => {
     const creature = makeCreature(0, 0, 0, { area: makeOpenArea() });
     buildWalkPathMock.mockReturnValue({ code: WalkPathCode.Incomplete });
-    expect(canPathToPoint(creature, new THREE.Vector3(5, 0, 0))).toBe(true);
+    expect(canPathToPoint(creature, new Vector3(5, 0, 0))).toBe(true);
     buildWalkPathMock.mockReturnValue({ code: WalkPathCode.Ready });
-    expect(canPathToPoint(creature, new THREE.Vector3(5, 0, 0))).toBe(true);
+    expect(canPathToPoint(creature, new Vector3(5, 0, 0))).toBe(true);
     buildWalkPathMock.mockReturnValue({ code: WalkPathCode.Fail });
-    expect(canPathToPoint(creature, new THREE.Vector3(5, 0, 0))).toBe(false);
+    expect(canPathToPoint(creature, new Vector3(5, 0, 0))).toBe(false);
   });
 });
 
@@ -235,14 +235,14 @@ describe("Pathing checkpoints — FollowLeader SM gates", () => {
     mockTestDirectLine.mockImplementation(() => ({
       ok: true,
       code: 1,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
       clearT: 1,
     }));
     mockProbeDrive.mockReset();
     mockProbeDrive.mockImplementation(() => ({
       clear: true,
       clearT: 1,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
       code: 1,
     }));
     mockCreatureCapsule.mockReset();
@@ -262,7 +262,7 @@ describe("Pathing checkpoints — FollowLeader SM gates", () => {
     runtime.lastSampleY = companion.position.y;
     runtime.lastSampleZ = companion.position.z;
 
-    const offset = new THREE.Vector3(1.5, 0, 0);
+    const offset = new Vector3(1.5, 0, 0);
     stepPartyFollowState(runtime, companion, leader, offset, DT);
     expect(runtime.state).toBe(PartyFollowState.WaitingForPath);
   });
@@ -291,7 +291,7 @@ describe("Pathing checkpoints — FollowLeader SM gates", () => {
     }
 
     stepPartyFollowState(
-      runtime, companion, leader, new THREE.Vector3(runtime.goalX, 0, 0), DT
+      runtime, companion, leader, new Vector3(runtime.goalX, 0, 0), DT
     );
     expect(runtime.state).toBe(PartyFollowState.MovingToPath);
   });
@@ -303,7 +303,7 @@ describe("Pathing checkpoints — FollowLeader SM gates", () => {
       ringCount: 20,
     });
     mockParty.push(leader, companion);
-    mockTestDirectLine.mockImplementation((_a: unknown, from: THREE.Vector3) => {
+    mockTestDirectLine.mockImplementation((_a: unknown, from: Vector3) => {
       const fromFeet =
         Math.hypot(from.x - companion.position.x, from.y - companion.position.y) < 0.6;
       return {
@@ -338,7 +338,7 @@ describe("Pathing checkpoints — FollowLeader SM gates", () => {
     });
     mockParty.push(leader, companion);
     runtime.state = PartyFollowState.Offset;
-    const far = new THREE.Vector3(5, 0, 0);
+    const far = new Vector3(5, 0, 0);
     stepPartyFollowState(runtime, companion, leader, far, DT);
     expect(runtime.state).not.toBe(PartyFollowState.Offset);
     expect([
@@ -373,7 +373,7 @@ describe("Pathing checkpoints — FollowLeader SM gates", () => {
     runtime.state = PartyFollowState.MovingToPath;
     const beforeBlocker = blocker.position.clone();
     const beforeCompanion = companion.position.clone();
-    stepPartyFollowState(runtime, companion, leader, new THREE.Vector3(0, 0, 0), DT);
+    stepPartyFollowState(runtime, companion, leader, new Vector3(0, 0, 0), DT);
 
     expect(runtime.state).toBe(PartyFollowState.Teleport);
     expect(blocker.position).toEqual(beforeBlocker);
@@ -390,14 +390,14 @@ describe("Pathing over time — multi-frame regressions", () => {
     mockTestDirectLine.mockImplementation(() => ({
       ok: true,
       code: 1,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
       clearT: 1,
     }));
     mockProbeDrive.mockReset();
     mockProbeDrive.mockImplementation(() => ({
       clear: true,
       clearT: 1,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
       code: 1,
     }));
     mockCreatureCapsule.mockReset();
@@ -421,7 +421,7 @@ describe("Pathing over time — multi-frame regressions", () => {
     runtime.pathPointZ = companion.position.z;
 
     const getOffset = () =>
-      new THREE.Vector3(
+      new Vector3(
         leader.position.x + 1.5,
         leader.position.y - 0.7,
         leader.position.z
@@ -458,7 +458,7 @@ describe("Pathing over time — multi-frame regressions", () => {
     mockParty.push(leader, companion);
 
     // First LOS from stale sample fails; subsequent from feet/new sample ok
-    mockTestDirectLine.mockImplementation((_a: unknown, from: THREE.Vector3) => {
+    mockTestDirectLine.mockImplementation((_a: unknown, from: Vector3) => {
       const stale = from.x < -1;
       return {
         ok: !stale,
@@ -477,7 +477,7 @@ describe("Pathing over time — multi-frame regressions", () => {
     runtime.pathPointZ = companion.position.z;
 
     const getOffset = () =>
-      new THREE.Vector3(leader.position.x + 1.5, leader.position.y, 0);
+      new Vector3(leader.position.x + 1.5, leader.position.y, 0);
 
     const trace = simulateFollowFrames({
       frames: 120,
@@ -508,7 +508,7 @@ describe("Pathing over time — multi-frame regressions", () => {
     runtime.lastSampleY = companion.position.y;
     runtime.lastSampleZ = companion.position.z;
 
-    const getOffset = () => new THREE.Vector3(1.5, -0.7, 0);
+    const getOffset = () => new Vector3(1.5, -0.7, 0);
     const start = companion.position.clone();
 
     const trace = simulateFollowFrames({
@@ -553,7 +553,7 @@ describe("Pathing over time — multi-frame regressions", () => {
         L.position.x += 2.5 * dt; // ~walk pace
       },
       getOffset: () =>
-        new THREE.Vector3(
+        new Vector3(
           leader.position.x - 1.5,
           leader.position.y - 0.7,
           0
@@ -586,7 +586,7 @@ describe("Pathing over time — multi-frame regressions", () => {
     runtime.pathPointY = 0;
     runtime.pathPointZ = 0;
 
-    const getOffset = () => new THREE.Vector3(-1.5, 0, 0);
+    const getOffset = () => new Vector3(-1.5, 0, 0);
     const trace = simulateFollowFrames({
       frames: 60,
       runtime,
@@ -629,7 +629,7 @@ describe("Pathing over time — multi-frame regressions", () => {
     runtime.pathPointZ = companion.position.z;
 
     const getOffset = () =>
-      new THREE.Vector3(
+      new Vector3(
         companion.position.x + 0.2,
         companion.position.y,
         0

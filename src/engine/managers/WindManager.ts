@@ -1,7 +1,5 @@
-import * as THREE from "three";
-import { ODYSSEY_AREA_WIND_DIRECTION } from "@engine/render/three/odyssey/windPowerContext";
-import type { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
-import { OdysseyUniformBuffers } from "@engine/render/three/odyssey/OdysseyUniformBuffers";
+import { Vector2, Vector3 } from "@math";
+import { ODYSSEY_AREA_WIND_DIRECTION } from "@engine/render/odyssey/windPowerContext";
 
 const WIND_GRID_SIZE = 16;
 const WIND_GRID_CELLS = WIND_GRID_SIZE * WIND_GRID_SIZE;
@@ -10,7 +8,7 @@ const NOISE_PERIOD = 2.0;
 const DEG2RAD = Math.PI / 180;
 
 export interface PointSourceWind {
-  position: THREE.Vector3;
+  position: Vector3;
   radius: number;
   time: number;
   strength: number;
@@ -18,7 +16,8 @@ export interface PointSourceWind {
 
 /**
  * Per-scene Odyssey wind simulation: global vector, 16×16 turbulence grids,
- * and point-source gusts. Feeds dangly/grass shaders via DataTexture + uniform arrays.
+ * and point-source gusts. The WebGPU renderer samples it for dangly meshes,
+ * grass and particles.
  */
 export class WindManager {
   static MAX_POINT_SOURCES = MAX_POINT_SOURCES;
@@ -27,9 +26,9 @@ export class WindManager {
   context: any;
 
   windLevel = 0;
-  globalWind = new THREE.Vector3();
-  windDelta = new THREE.Vector3();
-  windMaxDeviation = new THREE.Vector2();
+  globalWind = new Vector3();
+  windDelta = new Vector3();
+  windMaxDeviation = new Vector2();
 
   noiseField0 = new Float32Array(WIND_GRID_CELLS);
   noiseField1 = new Float32Array(WIND_GRID_CELLS);
@@ -42,52 +41,16 @@ export class WindManager {
 
   pointSourceWinds: PointSourceWind[] = [];
 
-  windNoiseMap: THREE.DataTexture;
-  private noiseTextureData: Float32Array;
-
-  windPointSources: THREE.Vector4[] = [];
-  windPointStrengths: THREE.Vector2[] = [];
-
-  /** Shared uniform value objects — materials hold references to these. */
-  readonly uniformValues = {
-    windNoiseAlpha: { value: 0 },
-    windPointSourceCount: { value: 0 },
-    windGrassDt: { value: 0 },
-    windDanglyElapsed: { value: 0.025 },
-    danglyWindLevel: { value: 0 },
-  };
-
-  windCacheID = 0;
-
-  private _scratchPos = new THREE.Vector3();
-  private _scratchWind = new THREE.Vector3();
+  private _scratchPos = new Vector3();
+  private _scratchWind = new Vector3();
 
   constructor() {
     this.currentNoiseField = this.noiseField0;
     this.nextNoiseField = this.noiseField1;
 
-    this.noiseTextureData = new Float32Array(WIND_GRID_CELLS * 4);
-    this.windNoiseMap = new THREE.DataTexture(
-      this.noiseTextureData as unknown as BufferSource,
-      WIND_GRID_SIZE,
-      WIND_GRID_SIZE,
-      THREE.RGBAFormat,
-      THREE.FloatType
-    );
-    this.windNoiseMap.magFilter = THREE.LinearFilter;
-    this.windNoiseMap.minFilter = THREE.LinearFilter;
-    this.windNoiseMap.wrapS = THREE.ClampToEdgeWrapping;
-    this.windNoiseMap.wrapT = THREE.ClampToEdgeWrapping;
-    this.windNoiseMap.needsUpdate = true;
-
-    for (let i = 0; i < MAX_POINT_SOURCES; i++) {
-      this.windPointSources.push(new THREE.Vector4());
-      this.windPointStrengths.push(new THREE.Vector2());
-    }
 
     this.fillNoiseField(this.noiseField0);
     this.fillNoiseField(this.noiseField1);
-    this.uploadNoiseTexture();
   }
 
   init(context: any): void {
@@ -103,14 +66,8 @@ export class WindManager {
     this.noiseTimer = 0;
     this.noiseAlpha = 0;
     this.pointSourceWinds.length = 0;
-    this.uniformValues.windPointSourceCount.value = 0;
-    this.uniformValues.windGrassDt.value = 0;
-    this.uniformValues.windNoiseAlpha.value = 0;
-    this.uniformValues.danglyWindLevel.value = 0;
     this.fillNoiseField(this.noiseField0);
     this.fillNoiseField(this.noiseField1);
-    this.uploadNoiseTexture();
-    this.windCacheID++;
   }
 
   /** Nested block refinement on a 16×16 turbulence grid. */
@@ -163,12 +120,10 @@ export class WindManager {
     this.windLevel = level;
     this.globalWind.copy(dir).multiplyScalar(scale);
     this.windMaxDeviation.set(freqDeg * DEG2RAD, magDeg * DEG2RAD);
-    this.uniformValues.danglyWindLevel.value = level;
-    this.windCacheID++;
   }
 
   addPointSourceWind(
-    position: THREE.Vector3,
+    position: Vector3,
     radius: number,
     time: number,
     strength: number
@@ -185,23 +140,6 @@ export class WindManager {
 
   update(delta: number): void {
     this.updateTimer(delta);
-    this.packPointSources();
-    this.uploadNoiseTexture();
-    this.packWindUbo();
-  }
-
-  private packWindUbo(): void {
-    const renderer = (this.context as { renderer?: THREE.WebGLRenderer } | null)?.renderer;
-    if(!OdysseyUniformBuffers.isEnabled(renderer ?? null)) return;
-    OdysseyUniformBuffers.packWind({
-      global: this.globalWind,
-      delta: this.windDelta,
-      maxDeviation: this.windMaxDeviation,
-      noiseAlpha: this.noiseAlpha,
-      pointCount: this.uniformValues.windPointSourceCount.value,
-      sources: this.windPointSources,
-      strengths: this.windPointStrengths,
-    });
   }
 
   private updateTimer(elapsed: number): void {
@@ -212,14 +150,9 @@ export class WindManager {
       this.nextNoiseField = tmp;
       this.fillNoiseField(this.nextNoiseField);
       this.noiseTimer = 0;
-      this.windCacheID++;
-    }
+      }
 
     this.noiseAlpha = this.noiseTimer / this.noisePeriod;
-    this.uniformValues.windNoiseAlpha.value = this.noiseAlpha;
-    this.uniformValues.windGrassDt.value = Math.min(elapsed, 0.1);
-    const danglyElapsed = Math.max(0.0125, Math.min(elapsed, 0.035));
-    this.uniformValues.windDanglyElapsed.value = danglyElapsed;
 
     this.windDelta.x = elapsed * this.globalWind.x;
     this.windDelta.y = elapsed * this.globalWind.y;
@@ -229,39 +162,6 @@ export class WindManager {
       this.pointSourceWinds[i].time -= elapsed;
       if (this.pointSourceWinds[i].time < 0) {
         this.pointSourceWinds.splice(i, 1);
-      }
-    }
-  }
-
-  private uploadNoiseTexture(): void {
-    const data = this.noiseTextureData;
-    for (let i = 0; i < WIND_GRID_CELLS; i++) {
-      const offset = i * 4;
-      data[offset] = this.currentNoiseField[i];
-      data[offset + 1] = this.nextNoiseField[i];
-      data[offset + 2] = 0;
-      data[offset + 3] = 0;
-    }
-    this.windNoiseMap.needsUpdate = true;
-  }
-
-  private packPointSources(): void {
-    const count = Math.min(this.pointSourceWinds.length, MAX_POINT_SOURCES);
-    this.uniformValues.windPointSourceCount.value = count;
-
-    for (let i = 0; i < MAX_POINT_SOURCES; i++) {
-      if (i < count) {
-        const src = this.pointSourceWinds[i];
-        this.windPointSources[i].set(
-          src.position.x,
-          src.position.y,
-          src.position.z,
-          src.radius
-        );
-        this.windPointStrengths[i].set(src.strength, 1.0);
-      } else {
-        this.windPointSources[i].set(0, 0, 0, 0);
-        this.windPointStrengths[i].set(0, 0);
       }
     }
   }
@@ -280,7 +180,7 @@ export class WindManager {
     return current + (next - current) * this.noiseAlpha;
   }
 
-  private applyDeviation(base: THREE.Vector3, worldX: number, worldY: number, noise: number): THREE.Vector3 {
+  private applyDeviation(base: Vector3, worldX: number, worldY: number, noise: number): Vector3 {
     let horizontalDev = 0;
     if (this.windMaxDeviation.x !== 0) {
       horizontalDev = ((noise * 2) * this.windMaxDeviation.x - this.windMaxDeviation.x) * 0.5;
@@ -295,7 +195,7 @@ export class WindManager {
     return this.rotateVectorByTrigLookup(base, horizontalDev, verticalDev);
   }
 
-  private rotateVectorByTrigLookup(v: THREE.Vector3, horizontalDev: number, verticalDev: number): THREE.Vector3 {
+  private rotateVectorByTrigLookup(v: Vector3, horizontalDev: number, verticalDev: number): Vector3 {
     const step = Math.PI / 16;
     const hIdx = Math.round(horizontalDev / step) & 31;
     const vIdx = Math.round(verticalDev / step) & 31;
@@ -309,18 +209,18 @@ export class WindManager {
     const qy = vs * hc;
     const qz = -vs * hs;
 
-    const u = new THREE.Vector3(qx, qy, qz);
-    const result = new THREE.Vector3();
+    const u = new Vector3(qx, qy, qz);
+    const result = new Vector3();
     const dotUV = u.dot(v);
     const dotUU = u.dot(u);
     result.copy(u).multiplyScalar(2 * dotUV);
     result.addScaledVector(v, qw * qw - dotUU);
-    result.add(new THREE.Vector3().crossVectors(u, v).multiplyScalar(2 * qw));
+    result.add(new Vector3().crossVectors(u, v).multiplyScalar(2 * qw));
     return result;
   }
 
-  pointSourceWindVector(position: THREE.Vector3): THREE.Vector3 {
-    const result = new THREE.Vector3();
+  pointSourceWindVector(position: Vector3): Vector3 {
+    const result = new Vector3();
     for (const src of this.pointSourceWinds) {
       const delta = this._scratchPos.copy(position).sub(src.position);
       const d = Math.max(Math.abs(delta.x), Math.abs(delta.y), Math.abs(delta.z));
@@ -335,9 +235,9 @@ export class WindManager {
     return result;
   }
 
-  getGlobalWindNoPoint(position: THREE.Vector3, scale: number): THREE.Vector3 {
+  getGlobalWindNoPoint(position: Vector3, scale: number): Vector3 {
     if (this.globalWind.lengthSq() < 1e-12) {
-      return new THREE.Vector3();
+      return new Vector3();
     }
 
     const noise = this.sampleBlendedNoise(position.x, position.y);
@@ -351,83 +251,20 @@ export class WindManager {
     return mag > 5.0 ? 5.0 / mag : 1.0;
   }
 
-  getGlobalWind(position: THREE.Vector3, scale: number): THREE.Vector3 {
+  getGlobalWind(position: Vector3, scale: number): Vector3 {
     const noise = this.sampleBlendedNoise(position.x, position.y);
     this._scratchWind.copy(this.globalWind).multiplyScalar(scale * noise);
     this._scratchWind.add(this.pointSourceWindVector(position));
 
     if (this._scratchWind.lengthSq() < 1e-12 && this.globalWind.lengthSq() < 1e-12) {
-      return new THREE.Vector3();
+      return new Vector3();
     }
 
     return this.applyDeviation(this._scratchWind, position.x, position.y, noise);
   }
 
-  getGlobalPointWind(position: THREE.Vector3, _scale?: number): THREE.Vector3 {
+  getGlobalPointWind(position: Vector3, _scale?: number): Vector3 {
     return this.pointSourceWindVector(position);
-  }
-
-  /** Bind shared wind uniform value objects onto a dangly or grass material. */
-  static bindWindUniforms(uniforms: Record<string, THREE.IUniform>, material?: THREE.ShaderMaterial): void {
-    const wm = WindManager._instance;
-    if (!wm || !uniforms) return;
-
-    const renderer = (wm.context as { renderer?: THREE.WebGLRenderer } | null)?.renderer;
-    const useUbo = OdysseyUniformBuffers.isEnabled(renderer ?? null);
-    if (useUbo && material) {
-      OdysseyUniformBuffers.applyWebGL2Defines(material, { wind: true });
-      OdysseyUniformBuffers.ensureMaterialHooks(material);
-    }
-
-    uniforms.windNoiseMap = { value: wm.windNoiseMap };
-    // Time / level knobs stay as shared uniform refs (declared outside wind UBO).
-    uniforms.windGrassDt = wm.uniformValues.windGrassDt;
-    uniforms.windDanglyElapsed = wm.uniformValues.windDanglyElapsed;
-    uniforms.danglyWindLevel = wm.uniformValues.danglyWindLevel;
-
-    if (useUbo) {
-      // Block members are not registered on the material — GPU reads the UBO.
-      return;
-    }
-
-    uniforms.windNoiseAlpha = wm.uniformValues.windNoiseAlpha;
-    uniforms.windGlobal = { value: wm.globalWind };
-    uniforms.windMaxDeviation = { value: wm.windMaxDeviation };
-    uniforms.windDelta = { value: wm.windDelta };
-    uniforms.windPointSourceCount = wm.uniformValues.windPointSourceCount;
-    uniforms.windPointSources = { value: wm.windPointSources };
-    uniforms.windPointStrengths = { value: wm.windPointStrengths };
-  }
-
-  /** Bind wind uniforms on all dangly materials on a model if not yet cached. */
-  static bindModelWindUniforms(model: OdysseyModel3D, cacheID: number): void {
-    for (let j = 0, jl = model.materials.length; j < jl; j++) {
-      const material = model.materials[j];
-      if (!(material instanceof THREE.ShaderMaterial)) continue;
-      if (!material.defines?.DANGLY) continue;
-      if (material.userData.windCacheID === cacheID) continue;
-      WindManager.bindWindUniforms(material.uniforms, material);
-      material.userData.windCacheID = cacheID;
-      material.uniformsNeedUpdate = true;
-    }
-
-    if (model.mergedDanglyMesh) {
-      const mm = model.mergedDanglyMesh.material;
-      const materials = Array.isArray(mm) ? mm : [mm];
-      for (let m = 0; m < materials.length; m++) {
-        const material = materials[m];
-        if (!(material instanceof THREE.ShaderMaterial)) continue;
-        if (material.userData.windCacheID === cacheID) continue;
-        WindManager.bindWindUniforms(material.uniforms, material);
-        material.userData.windCacheID = cacheID;
-        material.uniformsNeedUpdate = true;
-        if (!material.defines?.DANGLY) {
-          material.defines = material.defines || {};
-          material.defines.DANGLY = '';
-          material.needsUpdate = true;
-        }
-      }
-    }
   }
 
   private static _instance: WindManager | null = null;

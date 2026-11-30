@@ -286,6 +286,14 @@ export function addSpellToDraft(draft: LevelUpDraft, spellId: number): boolean {
   return true;
 }
 
+export function removeSpellFromDraft(draft: LevelUpDraft, spellId: number): boolean {
+  const index = draft.spellsAdded.indexOf(spellId);
+  if(index < 0) return false;
+  draft.spellsAdded.splice(index, 1);
+  draft.powerPicksRemaining++;
+  return true;
+}
+
 export function validateLevelUpDraft(draft: LevelUpDraft): boolean {
   if(draft.classId < 0) return false;
   if(draft.hasAbilityStep && draft.attributeIndex < 0) return false;

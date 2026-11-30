@@ -46,7 +46,7 @@ import {
   setVectorFieldRgb,
   type GuiOutlineNode,
 } from "@apps/forge/gui/guiOutline";
-import * as THREE from "three";
+import { Vector2, Vector3 } from "@math";
 
 export type TabGUIEditorStateEventListenerTypes =
   TabStateEventListenerTypes &
@@ -80,8 +80,7 @@ export class TabGUIEditorState extends TabState {
   inspectorSubPath: string | null = null;
   canvasScale: number = 1;
   /** Editor-only outline drawn around the selected control in the preview. */
-  private selectionRect: THREE.LineLoop | undefined;
-  private selectionRectMaterial: THREE.LineBasicMaterial | undefined;
+  private selectionRect: KotOR.GuiNode | undefined;
 
   constructor(options: BaseTabStateOptions = {}) {
     super(options);
@@ -94,8 +93,6 @@ export class TabGUIEditorState extends TabState {
       if (this.ui3DRenderer.orbitControls) {
         this.ui3DRenderer.orbitControls.enabled = false;
       }
-      // openFile/rebuildMenu often runs before the canvas/WebGLRenderer exists.
-      this.menu?.ensureVoidFogVolume?.(this.ui3DRenderer.renderer);
     });
 
     this.openFile();
@@ -194,11 +191,11 @@ export class TabGUIEditorState extends TabState {
       return undefined;
     }
     const ui = canvasToGuiUiPoint(mouseX, mouseY, canvas.width, canvas.height);
-    const point = new THREE.Vector2(ui.x, ui.y);
+    const point = new Vector2(ui.x, ui.y);
     return this.pickControlAtUiPoint(point);
   }
 
-  pickControlAtUiPoint(point: THREE.Vector2): KotOR.GUIControl | undefined {
+  pickControlAtUiPoint(point: Vector2): KotOR.GUIControl | undefined {
     const root = this.menu?.tGuiPanel;
     if (!root) {
       return undefined;
@@ -290,28 +287,18 @@ export class TabGUIEditorState extends TabState {
     this.updateSelectionRect();
   }
 
-  private ensureSelectionRect(): THREE.LineLoop {
+  private ensureSelectionRect(): KotOR.GuiNode {
     if (this.selectionRect) {
       return this.selectionRect;
     }
-    const geometry = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(-0.5, -0.5, 0),
-      new THREE.Vector3(0.5, -0.5, 0),
-      new THREE.Vector3(0.5, 0.5, 0),
-      new THREE.Vector3(-0.5, 0.5, 0),
-    ]);
-    this.selectionRectMaterial = new THREE.LineBasicMaterial({
-      color: 0x4fc3f7,
-      depthTest: false,
-      depthWrite: false,
-      transparent: true,
-      opacity: 0.95,
-    });
-    this.selectionRect = new THREE.LineLoop(geometry, this.selectionRectMaterial);
+    this.selectionRect = new KotOR.GuiNode();
     this.selectionRect.name = "GUIEditorSelectionRect";
     this.selectionRect.renderOrder = 9999;
-    this.selectionRect.frustumCulled = false;
     this.selectionRect.visible = false;
+    this.selectionRect.userData.guiSolid = {
+      color: { r: 0x4f / 255, g: 0xc3 / 255, b: 0xf7 / 255 }, opacity: 0.95,
+      minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5, outline: 1,
+    } satisfies KotOR.GuiSolidQuad;
     this.ui3DRenderer.scene.add(this.selectionRect);
     return this.selectionRect;
   }
@@ -325,12 +312,7 @@ export class TabGUIEditorState extends TabState {
   private disposeSelectionRect(): void {
     if (this.selectionRect) {
       this.selectionRect.removeFromParent();
-      this.selectionRect.geometry.dispose();
       this.selectionRect = undefined;
-    }
-    if (this.selectionRectMaterial) {
-      this.selectionRectMaterial.dispose();
-      this.selectionRectMaterial = undefined;
     }
   }
 
@@ -679,8 +661,7 @@ export class TabGUIEditorState extends TabState {
     this.menu.voidFill = true;
     this.menu.bVisible = true;
     this.menu.context = this.ui3DRenderer;
-    await this.menu.loadBackground(this.ui3DRenderer.renderer);
-    this.menu.ensureVoidFogVolume(this.ui3DRenderer.renderer);
+    await this.menu.loadBackground();
     await this.menu.buildMenu(this.gff);
     // menuGroup includes void/background sprites + the root panel widget
     this.ui3DRenderer.scene.add(this.menu.menuGroup);

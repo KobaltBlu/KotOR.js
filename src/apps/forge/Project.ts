@@ -645,7 +645,7 @@ export class Project {
   }
 
   /**
-   * Creates a new THREE.js Engine and initialize the scene
+   * Creates a new GPU engine and initializes the scene
    */
   async initEditor() {
     if(!(this.moduleEditor instanceof TabModuleEditorState)){

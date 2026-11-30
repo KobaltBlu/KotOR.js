@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -29,7 +29,7 @@ describe("smoothCornerOptimizeRestartable", () => {
       [10, 10],
       [15, 10],
     ];
-    return coords.map(([x, y]) => PathPoint.FromVector3(new THREE.Vector3(x, y, 0)));
+    return coords.map(([x, y]) => PathPoint.FromVector3(new Vector3(x, y, 0)));
   }
 
   it("zero-budget abort then resume completes", () => {

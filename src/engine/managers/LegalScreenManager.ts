@@ -1,12 +1,11 @@
-import * as THREE from "three";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { GameState } from "@engine/runtime/GameState";
-import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { textureSize } from "@engine/loaders/textureSize";
+import type { GuiSolidQuad, GuiSprite } from "@engine/gui/GuiDrawState";
 
 /**
  * LegalScreenManager — TSL legal screen.
@@ -27,15 +26,30 @@ enum LegalPhase {
   DONE = 3,
 }
 
+/** A screen-space GUI draw node: a quad scaled by its world matrix. */
+export interface LegalScreenNode {
+  visible: boolean;
+  renderOrder: number;
+  matrixWorld: { elements: number[] };
+  userData: { guiSolid?: GuiSolidQuad; guiSprite?: GuiSprite };
+}
+
+function scaleMatrix(sx: number, sy: number, z: number): number[] {
+  return [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, 0, 0, z, 1];
+}
+
 export class LegalScreenManager {
 
-  static plane: THREE.Mesh;
-  static backPlane: THREE.Mesh;
-  static scene: THREE.Scene;
-  static geometry: THREE.PlaneGeometry;
-  static material: THREE.MeshBasicMaterial;
-  static backMaterial: THREE.MeshBasicMaterial;
-  static texture: OdysseyTexture;
+  /** The GUI scene drawn while the legal screen shows: black backdrop, then the fading texture. */
+  static readonly scene: { visible: boolean; children: LegalScreenNode[] } = { visible: true, children: [] };
+  static readonly backPlane: LegalScreenNode = {
+    visible: false, renderOrder: 0, matrixWorld: { elements: scaleMatrix(1, 1, -1) },
+    userData: { guiSolid: { color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 } },
+  };
+  static readonly plane: LegalScreenNode = {
+    visible: false, renderOrder: 1, matrixWorld: { elements: scaleMatrix(1, 1, 0) },
+    userData: { guiSprite: { texture: 'legal', color: { r: 1, g: 1, b: 1 }, opacity: 0, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 } },
+  };
 
   static timer: number = 0;
   static phase: LegalPhase = LegalPhase.FADE_IN;
@@ -44,22 +58,21 @@ export class LegalScreenManager {
   static aspectRatio: number = 4 / 3;
   static active: boolean = false;
 
+  static get opacity(): number {
+    return this.plane.userData.guiSprite!.opacity;
+  }
+
+  static set opacity(value: number) {
+    this.plane.userData.guiSprite!.opacity = value;
+  }
+
   static async Initialize(){
-    this.scene = new THREE.Scene();
-    this.geometry = new THREE.PlaneGeometry(1, 1, 1, 1);
-    this.backMaterial = new THREE.MeshBasicMaterial({ color: 0x000000, depthTest: false, depthWrite: false });
-    this.material = new THREE.MeshBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
-    this.backPlane = new THREE.Mesh(this.geometry, this.backMaterial);
-    this.plane = new THREE.Mesh(this.geometry, this.material);
-    this.backPlane.position.z = -1;
-    this.scene.add(this.backPlane);
-    this.scene.add(this.plane);
-    const texture = await TextureLoader.Load('legal');
-    this.texture = texture;
-    this.material.map = texture;
-    this.material.needsUpdate = true;
-    this.width = texture.image.width;
-    this.height = texture.image.height;
+    this.scene.children = [this.backPlane, this.plane];
+    const size = await textureSize('legal');
+    if (size?.width && size.height) {
+      this.width = size.width;
+      this.height = size.height;
+    }
     this.aspectRatio = this.width / this.height;
   }
 
@@ -70,7 +83,7 @@ export class LegalScreenManager {
     this.timer = 0;
     this.phase = LegalPhase.FADE_IN;
     this.active = true;
-    this.material.opacity = 0;
+    this.opacity = 0;
     this.plane.visible = true;
     this.backPlane.visible = true;
     EngineModeController.SetEngineMode(EngineMode.LEGAL);
@@ -84,32 +97,32 @@ export class LegalScreenManager {
 
     const width = GameState.ResolutionManager.getViewportWidth();
     const height = GameState.ResolutionManager.getViewportHeight();
-    this.backPlane.scale.set(width, height, 1);
+    this.backPlane.matrixWorld.elements = scaleMatrix(width, height, -1);
     const scale = Math.min(width / this.width, height / this.height);
-    this.plane.scale.set(this.width * scale, this.height * scale, 1);
+    this.plane.matrixWorld.elements = scaleMatrix(this.width * scale, this.height * scale, 0);
 
     this.timer += delta;
 
     switch(this.phase){
       case LegalPhase.FADE_IN:
-        this.material.opacity = Math.min(1, this.timer / FADE_SEC);
+        this.opacity = Math.min(1, this.timer / FADE_SEC);
         if(this.timer >= FADE_SEC){
-          this.material.opacity = 1;
+          this.opacity = 1;
           this.timer = 0;
           this.phase = LegalPhase.HOLD;
         }
         break;
       case LegalPhase.HOLD:
-        this.material.opacity = 1;
+        this.opacity = 1;
         if(this.timer >= HOLD_SEC){
           this.timer = 0;
           this.phase = LegalPhase.FADE_OUT;
         }
         break;
       case LegalPhase.FADE_OUT:
-        this.material.opacity = Math.max(0, 1 - this.timer / FADE_SEC);
+        this.opacity = Math.max(0, 1 - this.timer / FADE_SEC);
         if(this.timer >= FADE_SEC){
-          this.material.opacity = 0;
+          this.opacity = 0;
           this.finish();
         }
         break;
@@ -130,9 +143,6 @@ export class LegalScreenManager {
   }
 
   static Dispose(){
-    this.geometry?.dispose();
-    this.material?.dispose();
-    this.backMaterial?.dispose();
-    this.texture?.dispose();
+    this.scene.children = [];
   }
 }

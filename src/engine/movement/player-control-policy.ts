@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import {
@@ -35,11 +35,11 @@ import { GameState } from "@engine/runtime/GameState";
  * creperspace wall radius (matches old CollisionManager.getHitDistance).
  */
 
-const _ideal = new THREE.Vector3();
-const _probe = new THREE.Vector3();
-const _slide = new THREE.Vector3();
-const _desired = new THREE.Vector3();
-const _edgeNormals: THREE.Vector3[] = [];
+const _ideal = new Vector3();
+const _probe = new Vector3();
+const _slide = new Vector3();
+const _desired = new Vector3();
+const _edgeNormals: Vector3[] = [];
 
 /** Hard creature options for WASD / direct control. */
 const PLAYER_CREATURE_OPTS = {
@@ -56,8 +56,8 @@ export function projectOntoTangent(
   desiredY: number,
   normalX: number,
   normalY: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   const nLen = Math.hypot(normalX, normalY);
   if(nLen < 1e-8){
     return out.set(desiredX, desiredY, 0);
@@ -87,8 +87,8 @@ function playerStaticOpts(creature: Creature, collectHitInfo = false){
 function segmentClear(
   area: Area,
   creature: Creature,
-  from: THREE.Vector3,
-  to: THREE.Vector3
+  from: Vector3,
+  to: Vector3
 ): boolean {
   const st = testDriveStepClear(area, from, to, playerStaticOpts(creature));
   if(!st.clear || st.code !== WalkLineHitCode.Ok) return false;
@@ -116,10 +116,10 @@ function resolveBlocker(
  */
 export function resolvePlayerControlStep(
   creature: Creature,
-  desiredDisplacement: THREE.Vector3
+  desiredDisplacement: Vector3
 ): MovementResult {
   const origin = creature.position.clone();
-  const empty = new THREE.Vector3();
+  const empty = new Vector3();
   if(!creature.area || desiredDisplacement.lengthSq() < 1e-12){
     return {
       source: MovementSource.PlayerControl,
@@ -243,8 +243,8 @@ export function resolvePlayerControlStep(
 function startOverlapsStatic(
   area: Area,
   creature: Creature,
-  origin: THREE.Vector3,
-  desired: THREE.Vector3
+  origin: Vector3,
+  desired: Vector3
 ): boolean {
   const len = Math.hypot(desired.x, desired.y);
   if(len < 1e-8) return false;
@@ -265,11 +265,11 @@ function startOverlapsStatic(
 function hardClearFrom(
   area: Area,
   creature: Creature,
-  at: THREE.Vector3,
+  at: Vector3,
   ux: number,
   uy: number
 ): boolean {
-  const to = new THREE.Vector3(at.x + ux * 0.02, at.y + uy * 0.02, at.z);
+  const to = new Vector3(at.x + ux * 0.02, at.y + uy * 0.02, at.z);
   const r = testDriveStepClear(area, at, to, {
     ...playerStaticOpts(creature),
     softClearStartOverlap: false,
@@ -285,8 +285,8 @@ function hardClearFrom(
 function tryPlaceableDepenetrate(
   area: Area,
   creature: Creature,
-  origin: THREE.Vector3,
-  desired: THREE.Vector3,
+  origin: Vector3,
+  desired: Vector3,
   hit: MovementResult["hit"]
 ): MovementResult | undefined {
   const creperspace = getCreaturePersonalSpace(creature);
@@ -341,8 +341,8 @@ function tryPlaceableDepenetrate(
   const dxn = desired.x;
   const dyn = desired.y;
   const dLen = Math.hypot(dxn, dyn);
-  let best: THREE.Vector3 | undefined;
-  let fallback: THREE.Vector3 | undefined;
+  let best: Vector3 | undefined;
+  let fallback: Vector3 | undefined;
   let fallbackScore = -Infinity;
 
   for(let li = 0; li < lengths.length && !best; li++){
@@ -387,8 +387,8 @@ function tryPlaceableDepenetrate(
 function tryCreatureResponse(
   area: Area,
   creature: Creature,
-  origin: THREE.Vector3,
-  desired: THREE.Vector3,
+  origin: Vector3,
+  desired: Vector3,
   blocker: Creature | undefined,
   hit: MovementHit | undefined
 ): MovementResult | undefined {
@@ -413,8 +413,8 @@ function tryCreatureResponse(
 function tryCreatureDepenetrate(
   area: Area,
   creature: Creature,
-  origin: THREE.Vector3,
-  desired: THREE.Vector3,
+  origin: Vector3,
+  desired: Vector3,
   blocker: Creature,
   hit: MovementHit | undefined
 ): MovementResult | undefined {
@@ -480,8 +480,8 @@ function tryCreatureDepenetrate(
 function destinationSeparates(
   area: Area,
   creature: Creature,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   blocker: Creature,
   minDist: number
 ): boolean {
@@ -518,8 +518,8 @@ function destinationSeparates(
 function tryCreatureSlide(
   area: Area,
   creature: Creature,
-  origin: THREE.Vector3,
-  desired: THREE.Vector3,
+  origin: Vector3,
+  desired: Vector3,
   blocker: Creature | undefined,
   hit: MovementHit | undefined
 ): MovementResult | undefined {
@@ -569,7 +569,7 @@ function tryCreatureSlide(
     }
   }
 
-  let best: THREE.Vector3 | undefined;
+  let best: Vector3 | undefined;
   let bestDot = -1;
   const dxn = desired.x / len;
   const dyn = desired.y / len;
@@ -607,11 +607,11 @@ function tryCreatureSlide(
 
 function finishPlayerResult(
   creature: Creature,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   hit: MovementResult["hit"]
 ): MovementResult {
-  const empty = new THREE.Vector3();
+  const empty = new Vector3();
   // Linked open door plane cross — reject XY and let committer warp (same as Drive).
   const crossed = queryDoorCrossing(creature.area, origin, dest);
   if(crossed?.linkedOpen){
@@ -643,7 +643,7 @@ function finishPlayerResult(
     status: moved < 1e-8 ? MovementStatus.Blocked : MovementStatus.Moving,
     origin,
     finalPosition: finalPos,
-    acceptedDisplacement: new THREE.Vector3(
+    acceptedDisplacement: new Vector3(
       finalPos.x - origin.x,
       finalPos.y - origin.y,
       finalPos.z - origin.z

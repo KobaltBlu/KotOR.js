@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import { getCreaturePersonalSpace } from "@engine/combat/attack-range";
 import { isCreatureNudgeable } from "@engine/pathfinding/is-creature-nudgeable";
@@ -15,18 +15,18 @@ import { MovementAuthority } from "@engine/movement/types";
  * @file nudge-friendlies.ts
  */
 
-const _proj = new THREE.Vector3();
-const _push = new THREE.Vector3();
-const _dest = new THREE.Vector3();
+const _proj = new Vector3();
+const _push = new Vector3();
+const _dest = new Vector3();
 
 /**
  * Project point P onto segment AB (2D), write into out.
  */
 function lineProject2D(
-  a: THREE.Vector3,
-  b: THREE.Vector3,
-  p: THREE.Vector3,
-  out: THREE.Vector3
+  a: Vector3,
+  b: Vector3,
+  p: Vector3,
+  out: Vector3
 ): void {
   const abx = b.x - a.x;
   const aby = b.y - a.y;
@@ -50,8 +50,8 @@ function lineProject2D(
 export function nudgeFriendlyCreatures(
   self: Creature,
   other: Creature,
-  to: THREE.Vector3,
-  from?: THREE.Vector3
+  to: Vector3,
+  from?: Vector3
 ): boolean {
   if(!self || !other) return false;
   if(!isCreatureNudgeable(self, other)) return false;

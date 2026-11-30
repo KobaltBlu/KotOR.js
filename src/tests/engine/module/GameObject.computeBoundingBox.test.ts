@@ -6,20 +6,21 @@
  * updateMatrixWorld(true) on every descendant.
  */
 import { describe, expect, test, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Node } from '@gpu';
+import { Box3, Vector3 } from "@math";
 
 function computeBoundingBoxMatrices(
-  container: THREE.Object3D | undefined,
-  model: THREE.Object3D | undefined,
+  container: Node | undefined,
+  model: Node | undefined,
   force: boolean,
-  box: THREE.Box3
-): THREE.Box3 {
+  box: Box3
+): Box3 {
   if(container){
     container.updateMatrixWorld(force);
   }else if(model){
     model.updateMatrixWorld(force);
   }
-  if(model instanceof THREE.Object3D){
+  if(model instanceof Node){
     box.setFromObject(model);
   }
   return box;
@@ -27,16 +28,23 @@ function computeBoundingBoxMatrices(
 
 describe('computeBoundingBox matrix contract', () => {
   test('force path updates matrixWorld once at the container root without nested traverse', () => {
-    const child = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
-    const model = new THREE.Object3D();
+    // A unit box mesh: bounds-only geometry is all Box3.setFromObject reads.
+    const child = Object.assign(new Node(), {
+      geometry: {
+        boundingBox: new Box3(new Vector3(-0.5, -0.5, -0.5), new Vector3(0.5, 0.5, 0.5)),
+        computeBoundingBox(): void {},
+        getAttribute(): undefined { return undefined; },
+      },
+    });
+    const model = new Node();
     model.add(child);
-    const container = new THREE.Object3D();
+    const container = new Node();
     container.add(model);
 
     const traverseSpy = jest.spyOn(container, 'traverse');
     const containerUpdateSpy = jest.spyOn(container, 'updateMatrixWorld');
 
-    const box = computeBoundingBoxMatrices(container, model, true, new THREE.Box3());
+    const box = computeBoundingBoxMatrices(container, model, true, new Box3());
 
     expect(containerUpdateSpy).toHaveBeenCalledTimes(1);
     expect(containerUpdateSpy).toHaveBeenCalledWith(true);

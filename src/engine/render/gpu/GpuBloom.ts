@@ -1,0 +1,152 @@
+import { BufferUsage, ShaderStage, Texture, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
+import { ODYSSEY_BLOOM_FILTER_MULTIPLIER, ODYSSEY_BLOOM_KERNEL_5X5 } from "@engine/render/shaders/pass/FrameBufferEffectGates";
+import bloomSource from "@engine/render/gpu/shaders/odysseyBloom.wgsl";
+import bloomCompositeSource from "@engine/render/gpu/shaders/odysseyBloomComposite.wgsl";
+
+/** Bright-extract target size (the 512² pbuffer). */
+export const BLOOM_EXTRACT_SIZE = 512;
+/** Filtered size the kernel spreads over (the 256² mip). */
+export const BLOOM_SIZE = 256;
+
+/** The bloom compute source with the 5×5 kernel written in. */
+export function bloomShaderSource(kernel: readonly number[] = ODYSSEY_BLOOM_KERNEL_5X5): string {
+  if (kernel.length !== 25) throw new Error(`bloom kernel needs 25 weights, got ${kernel.length}`);
+  return bloomSource.replace('BLOOM_KERNEL', kernel.map((w) => w.toFixed(6)).join(', '));
+}
+
+/**
+ * Odyssey convolution bloom as a scene-stage post effect: compute passes
+ * bright-extract the scene into 512², filter it to 256² and spread it with
+ * the 5×5 bloom kernel; a full-screen draw adds it back over the scene at
+ * the bloom filter multiplier (0.35). Runs before force distortion.
+ */
+export class GpuBloom implements PostEffect {
+  readonly stage = 'scene' as const;
+  enabled = true;
+  private readonly extractTexture: Texture;
+  private readonly filteredTexture: Texture;
+  private readonly bloomTexture: Texture;
+  private readonly sampler: GPUSampler;
+  /** Shared by the compute steps: source texture, linear sampler, storage destination. */
+  private readonly computeLayout: GPUBindGroupLayout;
+  private readonly extractPipeline: GPUComputePipeline;
+  private readonly downsamplePipeline: GPUComputePipeline;
+  private readonly spreadPipeline: GPUComputePipeline;
+  private readonly compositeModule: GPUShaderModule;
+  private readonly viewport: GPUBuffer;
+  private readonly downsampleGroup: GPUBindGroup;
+  private readonly spreadGroup: GPUBindGroup;
+  private compositePipeline: GPURenderPipeline | null = null;
+  private compositeFormat: GPUTextureFormat | null = null;
+  private compositeGroup: GPUBindGroup | null = null;
+  private extractGroup: GPUBindGroup | null = null;
+  private generation = -1;
+
+  constructor(private readonly device: GPUDevice) {
+    const storage = TextureUsage.STORAGE_BINDING | TextureUsage.TEXTURE_BINDING;
+    const target = (label: string, size: number) => new Texture(device, { label, size: [size, size], format: 'rgba8unorm', usage: storage });
+    this.extractTexture = target('bloom-extract', BLOOM_EXTRACT_SIZE);
+    this.filteredTexture = target('bloom-filtered', BLOOM_SIZE);
+    this.bloomTexture = target('bloom', BLOOM_SIZE);
+    this.sampler = device.createSampler({ label: 'bloom', minFilter: 'linear', magFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    this.computeLayout = device.createBindGroupLayout({
+      label: 'bloom',
+      entries: [
+        { binding: 0, visibility: ShaderStage.COMPUTE, texture: { sampleType: 'float' } },
+        { binding: 1, visibility: ShaderStage.COMPUTE, sampler: { type: 'filtering' } },
+        { binding: 2, visibility: ShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'rgba8unorm' } },
+      ],
+    });
+    const layout = device.createPipelineLayout({ label: 'bloom', bindGroupLayouts: [this.computeLayout] });
+    const module = device.createShaderModule({ label: 'odyssey-bloom', code: bloomShaderSource() });
+    const compute = (entryPoint: string) => device.createComputePipeline({ label: `bloom-${entryPoint}`, layout, compute: { module, entryPoint } });
+    this.extractPipeline = compute('extract');
+    this.downsamplePipeline = compute('downsample');
+    this.spreadPipeline = compute('spread');
+    this.compositeModule = device.createShaderModule({ label: 'odyssey-bloom-composite', code: bloomCompositeSource });
+    this.viewport = device.createBuffer({ label: 'bloom-viewport', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+    this.downsampleGroup = this.computeGroup(this.extractTexture, this.filteredTexture);
+    this.spreadGroup = this.computeGroup(this.filteredTexture, this.bloomTexture);
+  }
+
+  encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
+    const pipeline = this.ensureComposite(target.format);
+    if (this.generation !== target.generation || !this.extractGroup) {
+      this.generation = target.generation;
+      this.extractGroup = this.computeGroup(target.color, this.extractTexture);
+      this.device.queue.writeBuffer(this.viewport, 0, new Float32Array([target.color.width, target.color.height, 0, 0]));
+    }
+
+    const pass = encoder.beginComputePass({ label: 'bloom' });
+    const dispatch = (pipeline: GPUComputePipeline, group: GPUBindGroup, size: number) => {
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(size / 8));
+    };
+    dispatch(this.extractPipeline, this.extractGroup, BLOOM_EXTRACT_SIZE);
+    dispatch(this.downsamplePipeline, this.downsampleGroup, BLOOM_SIZE);
+    dispatch(this.spreadPipeline, this.spreadGroup, BLOOM_SIZE);
+    pass.end();
+
+    const composite = encoder.beginRenderPass({
+      label: 'bloom-composite',
+      colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
+    });
+    composite.setPipeline(pipeline);
+    composite.setBindGroup(0, this.compositeGroup!);
+    composite.draw(3);
+    composite.end();
+  }
+
+  dispose(): void {
+    this.extractTexture.dispose();
+    this.filteredTexture.dispose();
+    this.bloomTexture.dispose();
+    this.viewport.destroy();
+  }
+
+  private computeGroup(src: Texture, dst: Texture): GPUBindGroup {
+    return this.device.createBindGroup({
+      label: 'bloom',
+      layout: this.computeLayout,
+      entries: [
+        { binding: 0, resource: src.createView() },
+        { binding: 1, resource: this.sampler },
+        { binding: 2, resource: dst.createView() },
+      ],
+    });
+  }
+
+  private ensureComposite(format: GPUTextureFormat): GPURenderPipeline {
+    if (this.compositePipeline && this.compositeFormat === format) return this.compositePipeline;
+    this.compositeFormat = format;
+    this.compositePipeline = this.device.createRenderPipeline({
+      label: 'bloom-composite',
+      layout: 'auto',
+      vertex: { module: this.compositeModule, entryPoint: 'vs_main' },
+      fragment: {
+        module: this.compositeModule,
+        entryPoint: 'fs_main',
+        constants: { STRENGTH: ODYSSEY_BLOOM_FILTER_MULTIPLIER },
+        targets: [{
+          format,
+          blend: {
+            color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+            alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+          },
+        }],
+      },
+      primitive: { topology: 'triangle-list' },
+    });
+    this.compositeGroup = this.device.createBindGroup({
+      label: 'bloom-composite',
+      layout: this.compositePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.bloomTexture.createView() },
+        { binding: 1, resource: this.sampler },
+        { binding: 2, resource: { buffer: this.viewport } },
+      ],
+    });
+    return this.compositePipeline;
+  }
+}

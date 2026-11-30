@@ -1,5 +1,5 @@
 import { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
-import { OdysseyFace3 } from "@engine/render/three/odyssey";
+import { OdysseyFace3 } from "@engine/render/odyssey";
 
 export interface IAdjacentWalkableFaces {
 	a: OdysseyFace3|WalkmeshEdge;

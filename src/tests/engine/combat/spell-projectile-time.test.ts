@@ -31,6 +31,12 @@ describe('calculateLastSpellProjectileTimeMs', () => {
     );
   });
 
+  it('truncates in K1 and rounds in TSL', () => {
+    // 9 m: speed ln(9)*3+2 = 8.5917, 1047.52 ms
+    expect(calculateLastSpellProjectileTimeMs(9, 2)).toBe(1047);
+    expect(calculateLastSpellProjectileTimeMs(9, 2, { round: true })).toBe(1048);
+  });
+
   it('returns fixed 2000 for path type 3', () => {
     expect(calculateLastSpellProjectileTimeMs(100, 3)).toBe(2000);
   });
@@ -54,10 +60,20 @@ describe('calculateSpellProjectileImpactDelayMs', () => {
       .toBe(calculateLastSpellProjectileTimeMs(distance, 6));
   });
 
-  it('honors path override over spell projtype', () => {
+  it('takes speed from a path override but the 2500 ms hang only from the spell path', () => {
     const distance = 10;
+    // Override 6 on a path 1 spell: default speed, no hang.
     expect(calculateSpellProjectileImpactDelayMs({ proj: 1, projtype: '1' }, distance, 6))
-      .toBe(calculateLastSpellProjectileTimeMs(distance, 6));
+      .toBe(calculateLastSpellProjectileTimeMs(distance, 2));
+    // Override 2 on a path 6 spell keeps the hang.
+    expect(calculateSpellProjectileImpactDelayMs({ proj: 1, projtype: '6' }, distance, 2))
+      .toBe(calculateLastSpellProjectileTimeMs(distance, 2) + SPELL_PROJECTILE_PATH6_EXTRA_MS);
+  });
+
+  it('treats an override of 0 as the spell path', () => {
+    const distance = 10;
+    expect(calculateSpellProjectileImpactDelayMs({ proj: 1, projtype: '1' }, distance, 0))
+      .toBe(calculateLastSpellProjectileTimeMs(distance, 1));
   });
 });
 

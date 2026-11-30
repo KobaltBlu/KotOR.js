@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3, isVector3 } from "@math";
 import type { GameObject } from "@engine/module/GameObject";
 import type { Creature } from "@engine/module/Creature";
 import { recordMovementWrite } from "@engine/movement/instrumentation";
@@ -30,12 +30,12 @@ export type TeleportOptions = {
  */
 export function teleportObject(
   object: GameObject,
-  x: number | THREE.Vector3,
+  x: number | Vector3,
   y = 0,
   z = 0,
   options: TeleportOptions = {}
 ): void {
-  if(x instanceof THREE.Vector3){
+  if(isVector3(x)){
     z = x.z;
     y = x.y;
     x = x.x;

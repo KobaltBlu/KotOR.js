@@ -1,4 +1,5 @@
 import { GameObject } from "@engine/module/GameObject";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { Creature } from "@engine/module/Creature";
 import { BaseItem } from "@engine/items/BaseItem";
 import { EffectDisguise } from "@engine/effects/EffectDisguise";
@@ -15,7 +16,7 @@ import { CExoLocString } from "@core/resource/CExoLocString";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TalentSpell } from "@engine/talents";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { Dice } from "@core/utility/Dice";
@@ -24,6 +25,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { itemSerializer } from "@engine/module/serialization/ItemSerializer";
+import { ItemPropertySerializer } from "@engine/module/serialization/ItemPropertySerializer";
 import { ItemInstanceOverlay } from "@engine/module/serialization/ItemInstanceOverlay";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ActionParameterType, ActionType, GameEffectDurationType, ModuleCreatureAnimState, SkillType } from "@core/enums";
@@ -52,6 +54,8 @@ interface ItemPropertyDescriptionProperty {
   subType: number;
   costValue: number;
   param1Value: number;
+  /** upgrade.2da row the property belongs to (255 / -1 = always on). */
+  upgradeType?: number;
   isUseable?: () => boolean;
   getValue?: () => number;
 }
@@ -634,6 +638,77 @@ function getItemPropertyDescription(item: ItemPropertyDescriptionHost): string {
   return parts.join('') + identified;
 }
 
+/**
+ * GetPropertiesOnlyDescription — up to five property lines, no description
+ * text: "Name: Subtype, Cost" (no colon after a name ending in "+").
+ */
+function getItemPropertiesOnlyDescription(item: ItemPropertyDescriptionHost): string {
+  let out = '';
+  let lines = 0;
+  // Passive properties: upgrade components carry theirs with Useable 0, so only
+  // the upgrade-row gate applies here.
+  const upgrades = (item as { upgrades?: number }).upgrades || 0;
+  const passive = (item.properties || []).filter((p) => {
+    if(!p) return false;
+    const row = p.upgradeType;
+    if(row == null || row < 0 || row === 255) return true;
+    return (upgrades & (1 << row)) !== 0;
+  });
+  for(const prop of passive){
+    if(lines > 4) break;
+    const { name, subtype, cost } = getPropertyStrings(prop.propertyName, prop.subType | 0, prop.costValue | 0, 0xff);
+    let line = name;
+    if(subtype) line += name ? (name.endsWith('+') ? subtype : `: ${subtype}`) : subtype;
+    if(cost) line += name ? (subtype ? `, ${cost}` : `: ${cost}`) : (subtype ? ` ${cost}` : cost);
+    if(!line) continue;
+    out += `${line}
+`;
+    lines++;
+  }
+  return out;
+}
+
+/** TLK: Attack (property 5 line). */
+const STR_ATTACK = 0x177;
+/** TLK: Properties (keyed property header). */
+const STR_PROPERTIES = 0x609;
+
+/** AddProperty — "Name: Subtype, Cost, Param" for one property. */
+function keyedPropertyLine(prop: ItemPropertyDescriptionProperty): string {
+  const id = prop.propertyName;
+  const strings = getPropertyStrings(
+    id,
+    prop.subType | 0,
+    prop.costValue | 0,
+    prop.param1Value !== undefined ? (prop.param1Value | 0) : 0xff,
+  );
+  // Attack bonus 1-2 subtypes read as the generic "Attack" label.
+  const subtype = id === 0xb && (prop.subType | 0) <= 2 ? tlk(0x9698) : strings.subtype;
+  const details = [subtype, strings.cost, strings.param1].filter(Boolean);
+  return details.length ? `${strings.name}: ${details.join(', ')}` : strings.name;
+}
+
+/**
+ * GetKeyedPropertyString — the properties an upgrade row adds to the item,
+ * whether or not the upgrade is installed: a "Properties:" header, then the
+ * lines in ascending order. Empty when the row adds nothing.
+ */
+function getItemKeyedPropertyString(item: ItemPropertyDescriptionHost, upgradeRow: number): string {
+  const lines: string[] = [];
+  for(const prop of item?.properties || []){
+    if(!prop || (prop.upgradeType ?? -1) !== upgradeRow) continue;
+    if(prop.propertyName === 5){
+      const value = prop.costValue | 0;
+      lines.push(value ? `${tlk(STR_ATTACK)} +${value}, ${tlk(STR_DAMAGE)} +${value}` : '');
+    }else{
+      lines.push(keyedPropertyLine(prop));
+    }
+  }
+  if(!lines.length) return '';
+  lines.sort();
+  return `${tlk(STR_PROPERTIES)}:\n` + lines.map((line) => `${line}\n`).join('');
+}
+
 /** InstantUseItem combat lockout (= 3000). */
 export const INSTANT_ITEM_USE_COOLDOWN_MS = 3000;
 /** TLK: one item per combat round (inventory InstantUseItem gate). */
@@ -723,15 +798,21 @@ export class Item extends GameObject {
   }
 
   clone(): Item {
-    const nItem = new Item(this.template);
+    // SplitItem: the copy gets its own template, and stays loaded so a later
+    // InventoryManager.addItem can't re-read stack size / upgrades from it.
+    const template = this.template instanceof GFFObject
+      ? new GFFObject(this.template.getExportBuffer())
+      : this.template;
+    const nItem = new Item(template);
     nItem.initProperties();
     nItem.stackSize = 1;
     nItem.copyUpgradeStateFrom(this);
+    nItem.loaded = this.loaded;
     return nItem;
   }
 
   update(delta = 0){
-    if(this.model instanceof OdysseyModel3D)
+    if(this.model instanceof GpuOdysseyModel)
       this.model.update(delta);
   }
 
@@ -750,6 +831,32 @@ export class Item extends GameObject {
    */
   getPropertyDescription(): string {
     return getItemPropertyDescription(this);
+  }
+
+  /** AddUpgrade (TSL): the component's properties join this item's, tagged with the slot. */
+  addUpgradeProperties(component: Item, slot: number): void {
+    if(!component) return;
+    for(const prop of component.properties || []){
+      if(!prop) continue;
+      const copy = ItemPropertySerializer.deserialize(ItemPropertySerializer.serialize(prop), this);
+      copy.propUpgrade = slot + 1;
+      this.properties.push(copy);
+    }
+  }
+
+  /** RemoveUpgrade (TSL): drops the properties the slot's component added. */
+  removeUpgradeProperties(slot: number): void {
+    this.properties = (this.properties || []).filter((prop) => prop?.propUpgrade !== slot + 1);
+  }
+
+  /** GetPropertiesOnlyDescription — the property lines without the description text. */
+  getPropertiesOnlyDescription(): string {
+    return getItemPropertiesOnlyDescription(this);
+  }
+
+  /** GetKeyedPropertyString — the properties upgrade.2da row `upgradeRow` adds. */
+  getKeyedPropertyString(upgradeRow: number): string {
+    return getItemKeyedPropertyString(this, upgradeRow);
   }
 
   getBaseItemId(): number {
@@ -1507,12 +1614,9 @@ export class Item extends GameObject {
     }
   }
 
-  async loadModel(): Promise<OdysseyModel3D> {
-    if(!this.baseItem){ 
-      this.model = new OdysseyModel3D;
-      return this.model;
-    }
-
+  /** The item's model resref: the base item's default model with this item's model variation. */
+  getModelResRef(): string {
+    if(!this.baseItem) return '';
     let itemclass = this.baseItem.itemClass;
     let defaultModel = this.baseItem.defaultModel;
     itemclass = itemclass.replace(/\0[\s\S]*$/g,'').trim().toLowerCase();
@@ -1524,22 +1628,32 @@ export class Item extends GameObject {
         defaultModel = itemclass+'_'+(('000'+this.getModelVariation()).substr(-3));
       }
     }
+    return defaultModel;
+  }
+
+  async loadModel(): Promise<GpuOdysseyModel> {
+    if(!this.baseItem){ 
+      this.model = GameModels.empty();
+      return this.model;
+    }
+
+    const defaultModel = this.getModelResRef();
 
     try{
       const mdl = await MDLLoader.loader.load(defaultModel);
-      const model = await OdysseyModel3D.FromMDL(mdl, {
+      const model = await GameModels.create(mdl, {
         context: this.context,
         lighting: true,
+        castShadow: true,
+        hologram: !!this.possessor?.isHologram,
         // envmap assign — baseitems.2da PartEnvMap flags item parts to receive the
         // area envmap ("DEFAULT" resolves to the area's DefaultEnvMap).
         envMapOverride: this.baseItem.partEnvMap ? 'DEFAULT' : undefined,
-        //castShadow: false,
-        //receiveShadow: false
       });
       this.model = model;
       return this.model;
     }catch(e){
-      this.model = new OdysseyModel3D;
+      this.model = GameModels.empty();
       return this.model;
     }
   }
@@ -1561,7 +1675,7 @@ export class Item extends GameObject {
    * @param powered - Whether the weapon should be powered
    */
   setPowered(powered: boolean){
-    if(!(this.model instanceof OdysseyModel3D)){ return; }
+    if(!(this.model instanceof GpuOdysseyModel)){ return; }
     this.poweredDesired = powered;
     const currentAnimL = this.model.animationManager.currentAnimation || this.model.odysseyAnimationMap.get('off');
     if(!currentAnimL){ return; }
@@ -1609,7 +1723,7 @@ export class Item extends GameObject {
    * Call each frame from creature updateItems while the model is ticking.
    */
   updatePoweredAnimation(){
-    if(!this.pendingPoweredAnim || !(this.model instanceof OdysseyModel3D)){ return; }
+    if(!this.pendingPoweredAnim || !(this.model instanceof GpuOdysseyModel)){ return; }
     const anim = this.model.animationManager.currentAnimation;
     const name = (anim?.name || '').toLowerCase();
     // powerup finished (cleared) or already past it
@@ -1626,7 +1740,7 @@ export class Item extends GameObject {
    * Used for weapon flourish while body drive continues on the creature model.
    */
   playWeaponGesture(clipName: string): boolean {
-    if(!(this.model instanceof OdysseyModel3D) || !clipName){ return false; }
+    if(!(this.model instanceof GpuOdysseyModel) || !clipName){ return false; }
     const name = clipName.toLowerCase().trim();
     if(!this.model.odysseyAnimationMap?.has(name)){ return false; }
     this.model.playAnimation(name, false);

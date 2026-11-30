@@ -1,10 +1,13 @@
+import { Group, Node } from "@gpu/scene/Node";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObject } from "@engine/module/GameObject";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { miniGamePlayerSerializer } from "@engine/module/serialization/MiniGamePlayerSerializer";
 import { GFFObject } from "@core/resource/GFFObject";
-import * as THREE from "three";
+import { MathUtils, Matrix4, Quaternion, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
-import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
 import { Utility } from "@core/utility/Utility";
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
@@ -41,8 +44,8 @@ import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 /** SWMGKeyInfo (0x24) appended by OnReportKey. */
 export interface SWMGKeyInfo {
   time: number;
-  position: THREE.Vector3;
-  orientation: THREE.Quaternion;
+  position: Vector3;
+  orientation: Quaternion;
   hasPosition: boolean;
   hasOrientation: boolean;
 }
@@ -61,12 +64,12 @@ export interface SWMGKeyInfo {
 */
 export class MiniGamePlayer extends GameObject {
 
-  camera: OdysseyModel3D;
-  models: OdysseyModel3D[] = [];
-  track: OdysseyObject3D;
+  camera: GpuOdysseyModel;
+  models: GpuOdysseyModel[] = [];
+  track: Node;
   animationManagers: OdysseyModelAnimationManager[];
   lastRoom: AreaRoom;
-  gun_hook: THREE.Object3D;
+  gun_hook: Node;
 
   gunBanks: MiniGameGunBank[] = [];
   bullets: MiniGameGunBullet[] = [];
@@ -77,10 +80,11 @@ export class MiniGamePlayer extends GameObject {
   trackFollowerAudio: MGTrackFollowerAudio = new MGTrackFollowerAudio(this.trackFollowerSounds, true);
 
   //debug sphere
-  sphere_geom: THREE.Mesh;
+  /** Id of the collision sphere in {@link DebugDraw} (drawn with the collision helpers). */
+  readonly debugDrawId = DebugDraw.newId('MiniGamePlayer');
 
   modelProps: IModelListItem[] = [];
-  no_rotate: THREE.Group;
+  no_rotate: Group;
   speed_min: number;
   speed_max: number;
   /**
@@ -129,12 +133,12 @@ export class MiniGamePlayer extends GameObject {
    * Target_Offset_X/Y/Z from Load —
    * local-space aim point for BehaviorTrack / FireGunCallback targeting.
    */
-  targetOffset: THREE.Vector3 = new THREE.Vector3();
+  targetOffset: Vector3 = new Vector3();
   /**
    * offset — tunnel-local translation (swoop) or aim (turret uses rotation).
    * Applied to container local position for type 1.
    */
-  playerOffset: THREE.Vector3;
+  playerOffset: Vector3;
   hit_points: any;
   max_hps: any;
   onCreateRun: boolean;
@@ -158,7 +162,7 @@ export class MiniGamePlayer extends GameObject {
    * DoInertia — previous modelhook velocity
    * for bump-plane projection when UseInertia.
    */
-  inertiaVelocity: THREE.Vector3 = new THREE.Vector3();
+  inertiaVelocity: Vector3 = new Vector3();
   /**
    * OnReportKey → follower.trigger (Pos keys, flag≠0)
    * and MiniPlayer (Ori keys, flag==0).
@@ -167,21 +171,21 @@ export class MiniGamePlayer extends GameObject {
   inertiaKeysReport: SWMGKeyInfo[] = [];
   /** Anim time before track.update this frame (for key-crossing emit). */
   private inertiaAnimT0: number = 0;
-  private inertiaHookPrev: THREE.Vector3 = new THREE.Vector3();
-  private inertiaHookCurr: THREE.Vector3 = new THREE.Vector3();
-  private inertiaHookQuat: THREE.Quaternion = new THREE.Quaternion();
-  private inertiaScratch: THREE.Vector3 = new THREE.Vector3();
-  private inertiaPlane: THREE.Vector3 = new THREE.Vector3();
-  private inertiaOut: THREE.Vector3 = new THREE.Vector3();
+  private inertiaHookPrev: Vector3 = new Vector3();
+  private inertiaHookCurr: Vector3 = new Vector3();
+  private inertiaHookQuat: Quaternion = new Quaternion();
+  private inertiaScratch: Vector3 = new Vector3();
+  private inertiaPlane: Vector3 = new Vector3();
+  private inertiaOut: Vector3 = new Vector3();
   private inertiaReady: boolean = false;
-  private inertiaSegPrev: THREE.Vector3 = new THREE.Vector3();
-  private inertiaSegCurr: THREE.Vector3 = new THREE.Vector3();
-  private inertiaSegQuat: THREE.Quaternion = new THREE.Quaternion();
-  private inertiaLocalMat: THREE.Matrix4 = new THREE.Matrix4();
-  private inertiaWorldMat: THREE.Matrix4 = new THREE.Matrix4();
+  private inertiaSegPrev: Vector3 = new Vector3();
+  private inertiaSegCurr: Vector3 = new Vector3();
+  private inertiaSegQuat: Quaternion = new Quaternion();
+  private inertiaLocalMat: Matrix4 = new Matrix4();
+  private inertiaWorldMat: Matrix4 = new Matrix4();
   private static readonly _mergeOrder: SWMGKeyInfo[] = [];
-  private static readonly _aimOffScratch = new THREE.Vector3();
-  private static readonly _aimQuatScratch = new THREE.Quaternion();
+  private static readonly _aimOffScratch = new Vector3();
+  private static readonly _aimQuatScratch = new Quaternion();
 
   cameraName: string = '';
   trackName: string = '';
@@ -203,20 +207,20 @@ export class MiniGamePlayer extends GameObject {
    * Model world position at start of update — DoObstacleHitCheck segment start
    * (follower GetPreviousPosition → GetPosition).
    */
-  hitModelSegFrom: THREE.Vector3 = new THREE.Vector3();
+  hitModelSegFrom: Vector3 = new Vector3();
   private hitModelSegReady: boolean = false;
-  private static _tmpHitBump = new THREE.Vector3();
-  private static _tmpHitModel = new THREE.Vector3();
+  private static _tmpHitBump = new Vector3();
+  private static _tmpHitModel = new Vector3();
   /** World pose for sphere / audio — container.position holds swoop tunnel offset. */
-  private static _worldPos = new THREE.Vector3();
+  private static _worldPos = new Vector3();
   /**
    * OnAnimKeyEvent — bound playEvent listeners on track + models.
    * Detached in disposeFollower.
    */
-  private animPlayEventHandler = (e: { event?: string; target?: { name?: string } }) => {
+  private animPlayEventHandler: (e: { event?: string; target?: { name?: string } }) => void = (e) => {
     this.handleAnimPlayEvent(e);
   };
-  private animPlayEventTargets: Array<{ target: THREE.Object3D; handler: typeof this.animPlayEventHandler }> = [];
+  private animPlayEventTargets: Array<{ target: Node; handler: (e: { event?: string; target?: { name?: string } }) => void }> = [];
 
   constructor(template: GFFObject){
     super();
@@ -227,12 +231,12 @@ export class MiniGamePlayer extends GameObject {
     this.camera = null;
     this.gunBanks = [];
     this.modelProps = [];
-    this.track = new OdysseyObject3D();
+    this.track = new Group();
     this.model = this.container as any;
 
     this.bullets = [];
 
-    this.no_rotate = new THREE.Group();
+    this.no_rotate = new Group();
 
     this.animationManagers = [];
 
@@ -261,15 +265,10 @@ export class MiniGamePlayer extends GameObject {
     };
     this.tunnelInfinite = { x: 0, y: 0, z: 0 };
     this.origin = { x: 0, y: 0, z: 0 };
-    this.playerOffset = new THREE.Vector3(0, 0, 0);
+    this.playerOffset = new Vector3(0, 0, 0);
 
     this.setTrack(this.track);
 
-    const geometry = new THREE.SphereGeometry( 1, 16, 16 );
-    const material = new THREE.MeshBasicMaterial( { color: 0x0000FF } );
-    material.transparent = true;
-    material.opacity = 0.15;
-    this.sphere_geom = new THREE.Mesh( geometry, material );
 
     // →.
     MiniGameObjectArray.register(this);
@@ -287,13 +286,13 @@ export class MiniGamePlayer extends GameObject {
     return this.max_hps;
   }
 
-  setTrack(model: THREE.Object3D = new OdysseyObject3D(), ownsTrack: boolean = false, attachType: number = 0){
+  setTrack(model: Node = new Group(), ownsTrack: boolean = false, attachType: number = 0){
     // ForceSetTrack: destroy previous track Gob if replacing.
     if(this.track && this.track !== model){
       this.unbindAnimPlayEvent(this.track);
       if(this.ownsTrack){
         this.track.parent?.remove(this.track);
-        (this.track as OdysseyModel3D).dispose?.();
+        (this.track as GpuOdysseyModel).dispose?.();
       }
     }
 
@@ -353,7 +352,7 @@ export class MiniGamePlayer extends GameObject {
   setFollowerSpeed(speed: number){
     this.speed = speed;
     this.trackAnimRate = Math.max(0, speed) * 0.01;
-    if(this.running && this.track instanceof OdysseyModel3D){
+    if(this.running && this.track instanceof GpuOdysseyModel){
       this.ensureTrackAnimation();
     }
   }
@@ -365,7 +364,7 @@ export class MiniGamePlayer extends GameObject {
    * OnReportKey is synthesized from modelhook key crossings (no Aurora CB).
    */
   ensureTrackAnimation(){
-    if(!(this.track instanceof OdysseyModel3D)){ return; }
+    if(!(this.track instanceof GpuOdysseyModel)){ return; }
     const mgr = this.track.animationManager;
     const cur = mgr?.currentAnimation;
     const want =
@@ -381,16 +380,16 @@ export class MiniGamePlayer extends GameObject {
    * Target_Offset aim point — model world position + local offset rotated
    * by model world orientation (BehaviorTrack / FireGunCallback).
    */
-  getTargetAimPoint(out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  getTargetAimPoint(out: Vector3 = new Vector3()): Vector3 {
     const model =
       this.models?.[0] ||
-      (this.container as THREE.Object3D) ||
+      (this.container as Node) ||
       undefined;
     if(model && typeof (model as any).getWorldPosition === 'function'){
-      (model as THREE.Object3D).getWorldPosition(out);
+      (model as Node).getWorldPosition(out);
       if(this.targetOffset.lengthSq() > 0){
         const q = MiniGamePlayer._aimQuatScratch;
-        (model as THREE.Object3D).getWorldQuaternion(q);
+        (model as Node).getWorldQuaternion(q);
         MiniGamePlayer._aimOffScratch
           .copy(this.targetOffset)
           .applyQuaternion(q);
@@ -436,12 +435,11 @@ export class MiniGamePlayer extends GameObject {
     this.sphere.radius = this.sphere_radius;
     // Sphere/audio use world pose; container.position is KeepInTunnel local offset.
     this.syncWorldSphereAndAudio();
-    this.sphere_geom.scale.setScalar(this.sphere_radius);
 
     for(let i = 0; i < this.animationManagers.length; i++){
       const aManager = this.animationManagers[i];
       if(
-        aManager.currentAnimationState.loop || 
+        aManager.currentAnimationState.loop ||
         ( !aManager.currentAnimationState.loop && !aManager.currentAnimationState.elapsedCount )
       ){
         aManager.updateAnimation(aManager.currentAnimation, aManager.currentAnimationState, delta);
@@ -449,7 +447,7 @@ export class MiniGamePlayer extends GameObject {
     }
 
     for(let i = 0; i < this.container.children.length; i++){
-      const model = this.container.children[i] as OdysseyModel3D;
+      const model = this.container.children[i] as GpuOdysseyModel;
       if(!model){
         continue;
       }
@@ -462,8 +460,8 @@ export class MiniGamePlayer extends GameObject {
     if(!this.alive){
       for(let i = this.models.length - 1; i >= 0; i--){
         const model = this.models[i];
-        if(!(model instanceof OdysseyModel3D)){
-          model?.parent?.remove?.(model);
+        if(!(model instanceof GpuOdysseyModel)){
+          (model as Node | undefined)?.parent?.remove?.(model as Node);
           (model as any)?.dispose?.();
           this.models.splice(i, 1);
           continue;
@@ -505,7 +503,7 @@ export class MiniGamePlayer extends GameObject {
         // Control order: advance track → OnReportKey → DoInertia
         // into.acceleration → offset += velocity delta → KeepInTunnel.
         // Track Gob motion is Aurora "track" anim only — never translate the mesh.
-        if(this.track instanceof OdysseyModel3D){
+        if(this.track instanceof GpuOdysseyModel){
           const rate = this.running ? this.trackAnimRate : 0;
           const animState = this.track.animationManager?.currentAnimationState;
           this.inertiaAnimT0 = typeof animState?.lastTime === 'number'
@@ -546,7 +544,7 @@ export class MiniGamePlayer extends GameObject {
       case MiniGameType.TURRET: {
         const miniGame = getDefaultRuntimeContext().getModule()?.area?.miniGame;
         // : Aurora advances the track Gob; we must tick it (same rate as Go/SetSpeed).
-        if(this.track instanceof OdysseyModel3D){
+        if(this.track instanceof GpuOdysseyModel){
           if(this.running){
             this.ensureTrackAnimation();
           }
@@ -560,7 +558,7 @@ export class MiniGamePlayer extends GameObject {
         break;
       }
     }
-        
+
     for(let i = 0; i < this.gunBanks.length; i++){
       this.gunBanks[i].update(delta);
     }
@@ -568,7 +566,7 @@ export class MiniGamePlayer extends GameObject {
     // After track/physics — refresh world sphere for bumps / audio.
     this.syncWorldSphereAndAudio();
 
-    if(this.camera instanceof OdysseyModel3D && this.camera.bonesInitialized && this.camera.visible){
+    if(this.camera instanceof GpuOdysseyModel && this.camera.bonesInitialized && this.camera.visible){
       this.camera.update(delta);
       // Re-apply after anim — Control writes offset controllers after model tick.
       if(getDefaultRuntimeContext().getModule()?.area?.miniGame?.type === MiniGameType.SWOOPRACE){
@@ -583,10 +581,10 @@ export class MiniGamePlayer extends GameObject {
           this.container.getObjectByName('camerahook') ||
           this.track?.getObjectByName?.('camerahook');
         if(camerahook)
-          this.camera = camerahook.parent.parent as OdysseyModel3D;
+          this.camera = camerahook.parent.parent as GpuOdysseyModel;
       }
     }
-    
+
   }
 
   /**
@@ -647,7 +645,7 @@ export class MiniGamePlayer extends GameObject {
 
     for(let i = this.models.length - 1; i >= 0; i--){
       const model = this.models[i];
-      if(!(model instanceof OdysseyModel3D) || !model.bonesInitialized){
+      if(!(model instanceof GpuOdysseyModel) || !model.bonesInitialized){
         model?.parent?.remove(model);
         model?.dispose?.();
         this.models.splice(i, 1);
@@ -685,7 +683,7 @@ export class MiniGamePlayer extends GameObject {
 
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
-      if(model instanceof OdysseyModel3D && model.bonesInitialized){
+      if(model instanceof GpuOdysseyModel && model.bonesInitialized){
         model.playAnimation('Ready_01', false);
       }
     }
@@ -708,7 +706,7 @@ export class MiniGamePlayer extends GameObject {
    * (Not a hard stopAnimation — disposeFollower hard-stops after this.)
    */
   stopTrack(){
-    if(this.track instanceof OdysseyModel3D && this.running){
+    if(this.track instanceof GpuOdysseyModel && this.running){
       const want =
         this.track.odysseyAnimationMap?.get?.('track') ||
         this.track.odysseyAnimations?.[0];
@@ -734,7 +732,7 @@ export class MiniGamePlayer extends GameObject {
         FollowerCamera.detachMinigameCamera();
       }
     }
-    if(this.track instanceof OdysseyModel3D){
+    if(this.track instanceof GpuOdysseyModel){
       this.track.stopAnimation?.();
     }
     this.alive = false;
@@ -760,14 +758,14 @@ export class MiniGamePlayer extends GameObject {
 
     this.container?.removeFromParent?.();
     this.no_rotate?.removeFromParent?.();
-    this.sphere_geom?.parent?.remove(this.sphere_geom);
+    DebugDraw.remove(this.debugDrawId);
 
     if(this.ownsTrack && this.track){
       this.track.parent?.remove(this.track);
-      (this.track as OdysseyModel3D).dispose?.();
+      (this.track as GpuOdysseyModel).dispose?.();
       this.ownsTrack = false;
     }
-    this.track = new OdysseyObject3D();
+    this.track = new Group();
     MiniGameObjectArray.unregister(this);
   }
 
@@ -952,7 +950,7 @@ export class MiniGamePlayer extends GameObject {
    * World-bakes Aurora local key values for DoInertia (expects world pos/quat).
    */
   emitInertiaKeysFromTrackAnim(){
-    const trackModel = this.track as OdysseyModel3D;
+    const trackModel = this.track as GpuOdysseyModel;
     const animMgr = trackModel?.animationManager;
     const anim = animMgr?.currentAnimation;
     const state = animMgr?.currentAnimationState;
@@ -983,8 +981,8 @@ export class MiniGamePlayer extends GameObject {
         if(typeof t !== 'number' || !(t > t0 && t <= t1)){ continue; }
         const key: SWMGKeyInfo = {
           time: t,
-          position: new THREE.Vector3(),
-          orientation: new THREE.Quaternion(),
+          position: new Vector3(),
+          orientation: new Quaternion(),
           hasPosition: true,
           hasOrientation: false,
         };
@@ -1001,8 +999,8 @@ export class MiniGamePlayer extends GameObject {
         if(posFrames?.some((f) => f?.time === t)){ continue; }
         const key: SWMGKeyInfo = {
           time: t,
-          position: new THREE.Vector3(),
-          orientation: new THREE.Quaternion(),
+          position: new Vector3(),
+          orientation: new Quaternion(),
           hasPosition: false,
           hasOrientation: true,
         };
@@ -1072,7 +1070,7 @@ export class MiniGamePlayer extends GameObject {
 
     // Frame remainder → live modelhook (final DoInertia with leftover dt).
     const t1 = this.inertiaAnimT0 + delta;
-    const trackModel = this.track as OdysseyModel3D;
+    const trackModel = this.track as GpuOdysseyModel;
     const elapsed = trackModel?.animationManager?.currentAnimationState?.elapsed;
     const tEnd = typeof elapsed === 'number' && elapsed > this.inertiaAnimT0 ? elapsed : t1;
     const rem = tEnd - tCursor;
@@ -1121,9 +1119,9 @@ export class MiniGamePlayer extends GameObject {
     posFrames: IOdysseyControllerFrameGeneric[],
     oriFrames: IOdysseyControllerFrameGeneric[] | undefined,
     time: number,
-    parentWorld: THREE.Matrix4,
-    outPos: THREE.Vector3,
-    outQuat: THREE.Quaternion
+    parentWorld: Matrix4,
+    outPos: Vector3,
+    outQuat: Quaternion
   ){
     if(posFrames?.length){
       const pos = this.sampleVec3Frame(posFrames, time);
@@ -1210,12 +1208,12 @@ export class MiniGamePlayer extends GameObject {
    * return Inverse(quat) * tangential (scale 1.0).
    */
   doInertia(
-    prevPos: THREE.Vector3,
-    currPos: THREE.Vector3,
-    quat: THREE.Quaternion,
+    prevPos: Vector3,
+    currPos: Vector3,
+    quat: Quaternion,
     dt: number,
-    out: THREE.Vector3 = new THREE.Vector3()
-  ): THREE.Vector3 {
+    out: Vector3 = new Vector3()
+  ): Vector3 {
     const miniGame = getDefaultRuntimeContext().getModule()?.area?.miniGame;
     if(!miniGame || dt <= 0){
       return out.set(0, 0, 0);
@@ -1239,7 +1237,7 @@ export class MiniGamePlayer extends GameObject {
    * KeepInTunnel / TSL.
    * Type 1: clamp offset to origin±tunnel. Type 2 infinite: wrap degrees 0–360.
    */
-  keepInTunnel(offset: THREE.Vector3){
+  keepInTunnel(offset: Vector3){
     const type = getDefaultRuntimeContext().getModule()?.area?.miniGame?.type;
 
     const clampAxis = (
@@ -1276,9 +1274,6 @@ export class MiniGamePlayer extends GameObject {
     this.container.updateMatrixWorld?.(true);
     this.container.getWorldPosition(MiniGamePlayer._worldPos);
     this.sphere.center.copy(MiniGamePlayer._worldPos);
-    if(this.sphere_geom){
-      this.sphere_geom.position.copy(MiniGamePlayer._worldPos);
-    }
     this.trackFollowerAudio?.updatePosition?.(
       MiniGamePlayer._worldPos.x,
       MiniGamePlayer._worldPos.y,
@@ -1289,7 +1284,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * World position of primary follower model (or container) for HitCheckPart segments.
    */
-  getHitModelWorld(out: THREE.Vector3): THREE.Vector3 {
+  getHitModelWorld(out: Vector3): Vector3 {
     const model = this.models?.[0];
     if(model){
       model.updateMatrixWorld?.(true);
@@ -1302,7 +1297,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * Named collision part on loaded follower Gobs (`hitbullet`).
    */
-  getHitPart(partName: string): THREE.Object3D | undefined {
+  getHitPart(partName: string): Node | undefined {
     const key = partName.toLowerCase();
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
@@ -1373,9 +1368,9 @@ export class MiniGamePlayer extends GameObject {
    */
   applyTurretOffsetRotation(){
     this.rotation.set(
-      THREE.MathUtils.degToRad(this.playerOffset.x),
-      THREE.MathUtils.degToRad(this.playerOffset.y),
-      THREE.MathUtils.degToRad(this.playerOffset.z)
+      MathUtils.degToRad(this.playerOffset.x),
+      MathUtils.degToRad(this.playerOffset.y),
+      MathUtils.degToRad(this.playerOffset.z)
     );
   }
 
@@ -1392,7 +1387,7 @@ export class MiniGamePlayer extends GameObject {
       this.playerOffset.z
     );
     const camera = this.camera;
-    if(camera instanceof OdysseyModel3D && camera.parent !== this.container){
+    if(camera instanceof GpuOdysseyModel && camera.parent !== this.container){
       camera.position.set(
         this.playerOffset.x,
         this.playerOffset.y,
@@ -1403,7 +1398,7 @@ export class MiniGamePlayer extends GameObject {
 
   rotate(axis = 'x', amount = 0){
     // Turret tunnels are degrees in GFF; rotation is stored in radians.
-    const toRadLimit = (deg: number) => THREE.MathUtils.degToRad(deg);
+    const toRadLimit = (deg: number) => MathUtils.degToRad(deg);
     const type = getDefaultRuntimeContext().getModule()?.area?.miniGame?.type;
     const useDeg = type === MiniGameType.TURRET;
 
@@ -1493,7 +1488,7 @@ export class MiniGamePlayer extends GameObject {
     const hitdist = this.sphere_radius;
     const hitdist_half = hitdist/2;
 
-    this.box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
+    this.box.set(new Vector3(-1, -1, -1), new Vector3(1, 1, 1));
     this.box.translate(this.position);
     this.box.translate(_axisFront);
 
@@ -1501,7 +1496,7 @@ export class MiniGamePlayer extends GameObject {
 
     //START Gravity
     GameState.raycaster.far = 10;
-    let scratchVec3 = new THREE.Vector3(0, 0, 2);
+    let scratchVec3 = new Vector3(0, 0, 2);
     let playerFeetRay = this.position.clone().add( ( scratchVec3 ) );
     GameState.raycaster.ray.origin.set(playerFeetRay.x,playerFeetRay.y,playerFeetRay.z);
     GameState.raycaster.ray.direction.set(0, 0,-1);
@@ -1518,7 +1513,7 @@ export class MiniGamePlayer extends GameObject {
       let face;
       let edge;
       let line;
-      let closestPoint = new THREE.Vector3(0, 0, 0);
+      let closestPoint = new Vector3(0, 0, 0);
       let distance;
       let plcCollision = false;
       /*for(let j = 0, jl = this.room.placeables.length; j < jl; j++){
@@ -1547,7 +1542,7 @@ export class MiniGamePlayer extends GameObject {
       }*/
 
       //END: PLACEABLE COLLISION
-      
+
       //START: ROOM COLLISION
       if(!this.collisionManager.groundFace){
         this.findWalkableFace();
@@ -1573,15 +1568,15 @@ export class MiniGamePlayer extends GameObject {
         }
       }
 
-      
-        
+
+
       if(!(plcCollision && roomCollision)){
         if(plcEdgeLines.length){
           plcEdgeLines.sort((a, b) => (a.distance > b.distance) ? -1 : 1)
-          let average = new THREE.Vector3();
+          let average = new Vector3();
           let edgeLine = undefined;
           let distanceOffset = 0;
-          let force: THREE.Vector3;
+          let force: Vector3;
           for(let i = 0, len = plcEdgeLines.length; i < len; i++){
             edgeLine = plcEdgeLines[i];
             distanceOffset = edgeLine.maxDistance - edgeLine.distance;
@@ -1614,7 +1609,7 @@ export class MiniGamePlayer extends GameObject {
             }
           }
         }
-      
+
         //DETECT: ROOM TRANSITION
         for (const [index, edge] of this.room.collisionManager.walkmesh.edges) {
           if(edge && edge.transition >= 0){
@@ -1663,7 +1658,7 @@ export class MiniGamePlayer extends GameObject {
     GameState.raycaster.far = Infinity;
     this.track.updateMatrixWorld();
 
-    this.box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
+    this.box.set(new Vector3(-1, -1, -1), new Vector3(1, 1, 1));
     this.box.translate(this.position);
     this.box.translate(this.forceVector);
 
@@ -1677,10 +1672,11 @@ export class MiniGamePlayer extends GameObject {
       const box = this.box.clone();
 
       this.rooms = [];
+      this.roomIds = [];
       for(let i = 0; i < GameState.module.area.rooms.length; i++){
         let room = GameState.module.area.rooms[i];
         let model = room.model;
-        if(model instanceof OdysseyModel3D){
+        if(model){
           if(model.box.containsPoint(this.position)){
             this.roomIds.push(i);
           }
@@ -1688,31 +1684,29 @@ export class MiniGamePlayer extends GameObject {
       }
 
       if(box){
-        for(let j = 0, jl = this.rooms.length; j < jl; j++){
+        for(let j = 0, jl = this.roomIds.length; j < jl; j++){
           let room = GameState.module.area.rooms[this.roomIds[j]];
           if(room && room.collisionManager.walkmesh && room.collisionManager.walkmesh.aabbNodes.length){
             aabbFaces.push({
-              object: room, 
+              object: room,
               faces: room.collisionManager.walkmesh.getAABBCollisionFaces(box)
             });
           }
         }
       }
-      
-      let scratchVec3 = new THREE.Vector3(0, 0, 2);
+
+      let scratchVec3 = new Vector3(0, 0, 2);
       let playerFeetRay = this.position.clone().add(scratchVec3);
       GameState.raycaster.ray.origin.set(playerFeetRay.x,playerFeetRay.y,playerFeetRay.z);
       GameState.raycaster.ray.direction.set(0, 0,-1);
-      
+
       for(let j = 0, jl = aabbFaces.length; j < jl; j++){
         let castableFaces = aabbFaces[j];
         intersects = castableFaces.object.collisionManager.walkmesh.raycast(GameState.raycaster, castableFaces.faces) || [];
-        
+
         if(intersects.length){
-          if(intersects[0].object.userData.gameObject){
-            this.attachToRoom(intersects[0].object.userData.gameObject);
-            return;
-          }
+          this.attachToRoom(castableFaces.object);
+          return;
         }
       }
       if(this.roomIds.length){
@@ -1748,7 +1742,7 @@ export class MiniGamePlayer extends GameObject {
   load(){
     this.initProperties();
     this.loadScripts();
-    GameState.scene.add(this.sphere_geom);
+    DebugDraw.sphere(this.debugDrawId, DebugDrawChannel.COLLISION, this.sphere, 0x0000FF, 0.15);
     void this.trackFollowerAudio.load();
   }
 
@@ -1766,8 +1760,13 @@ export class MiniGamePlayer extends GameObject {
       const resref = this.cameraName.replace(/\0[\s\S]*$/g,'').toLowerCase();
       MDLLoader.loader.load(resref).then(
         (mdl: OdysseyModel) => {
-          OdysseyModel3D.FromMDL(mdl, {
-            onComplete: (camera: OdysseyModel3D) => {
+          GameModels.create(mdl, {
+        animatedByOwner: true,
+            context: this.context,
+            // Camera HUD meshes are authored shadow 0 — do not force lit-via-castShadow.
+            castShadow: false,
+            receiveShadow: false
+          }).then((camera: GpuOdysseyModel) => {
               try{
                 this.camera = camera;
                 camera.name = this.cameraName;
@@ -1778,11 +1777,6 @@ export class MiniGamePlayer extends GameObject {
                 console.error(e);
                 resolve(false);
               }
-            },
-            context: this.context,
-            // Camera HUD meshes are authored shadow 0 — do not force lit-via-castShadow.
-            castShadow: false,
-            receiveShadow: false
           });
         }
       ).catch((e) => {
@@ -1796,13 +1790,13 @@ export class MiniGamePlayer extends GameObject {
    * Prefer Camera ResRef gob; else first Models-list Gob that owns a camerahook
    * (tar_m03mg: empty Camera field, m17mg_camera in Models).
    */
-  resolveCameraModel(): OdysseyModel3D | undefined {
-    if(this.camera instanceof OdysseyModel3D){
+  resolveCameraModel(): GpuOdysseyModel | undefined {
+    if(this.camera instanceof GpuOdysseyModel){
       return this.camera;
     }
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
-      if(model instanceof OdysseyModel3D && model.camerahook){
+      if(model instanceof GpuOdysseyModel && model.camerahook){
         this.camera = model;
         // Match loadCamera — HUD after AccumulationBlurPass so speed blur does not smear it.
         model.traverse((o) => { o.layers.set(RenderLayer.MG_CAMERA_HUD); });
@@ -1820,7 +1814,7 @@ export class MiniGamePlayer extends GameObject {
    */
   setCameraHook(cameraRotateFlag: number = 0){
     const camera = this.resolveCameraModel();
-    if(!(camera instanceof OdysseyModel3D)){ return; }
+    if(!(camera instanceof GpuOdysseyModel)){ return; }
 
     camera.removeFromParent();
     const hook = this.track?.getObjectByName?.('modelhook') || this.track;
@@ -1856,7 +1850,8 @@ export class MiniGamePlayer extends GameObject {
         const item = this.modelProps[i];
         const resref = item.model.replace(/\0[\s\S]*$/g,'').toLowerCase();
         const mdl = await MDLLoader.loader.load(resref);
-        const model = await OdysseyModel3D.FromMDL(mdl, {
+        const model = await GameModels.create(mdl, {
+        animatedByOwner: true,
           context: this.context,
           castShadow: true,
           receiveShadow: true
@@ -1879,10 +1874,10 @@ export class MiniGamePlayer extends GameObject {
     }
   }
 
-  getGunHook(bankID: number): THREE.Object3D | undefined {
+  getGunHook(bankID: number): Node | undefined {
     const points = MiniGameGunBank.findGunAttachPoints(this.container, bankID);
     if(points.length){ return points[0]; }
-    return this.container.getObjectByName('gunbank'+bankID) as THREE.Object3D;
+    return this.container.getObjectByName('gunbank'+bankID) as Node;
   }
 
   /**
@@ -1908,7 +1903,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * OnAnimKeyEvent stand-in via OdysseyModel3D playEvent.
+   * OnAnimKeyEvent stand-in via GpuOdysseyModel playEvent.
    * custom_* → lastEvent = suffix + OnAnimEvent script; loop → Num_Loops + OnTrackLoop.
    */
   handleAnimPlayEvent(e: { event?: string; target?: { name?: string } }){
@@ -1934,7 +1929,7 @@ export class MiniGamePlayer extends GameObject {
     }
   }
 
-  bindAnimPlayEvent(target: THREE.Object3D | undefined | null){
+  bindAnimPlayEvent(target: Node | undefined | null){
     if(!target || typeof (target as any).addEventListener !== 'function'){ return; }
     // Avoid double-bind on the same object.
     for(let i = 0; i < this.animPlayEventTargets.length; i++){
@@ -1944,7 +1939,7 @@ export class MiniGamePlayer extends GameObject {
     this.animPlayEventTargets.push({ target, handler: this.animPlayEventHandler });
   }
 
-  unbindAnimPlayEvent(target: THREE.Object3D | undefined | null){
+  unbindAnimPlayEvent(target: Node | undefined | null){
     if(!target){ return; }
     for(let i = this.animPlayEventTargets.length - 1; i >= 0; i--){
       const entry = this.animPlayEventTargets[i];
@@ -2045,31 +2040,31 @@ export class MiniGamePlayer extends GameObject {
   /**
    * Previous-frame world position of the primary model (GetPreviousPosition).
    */
-  getPreviousHitModelWorld(out: THREE.Vector3): THREE.Vector3 {
+  getPreviousHitModelWorld(out: Vector3): Vector3 {
     if(this.hitModelSegReady){ return out.copy(this.hitModelSegFrom); }
     return this.getHitModelWorld(out);
   }
 
-  private static _bumpPlayerCur = new THREE.Vector3();
-  private static _bumpPlayerPrev = new THREE.Vector3();
-  private static _bumpEnemyCur = new THREE.Vector3();
-  private static _bumpEnemyPrev = new THREE.Vector3();
-  private static _bumpRelPrev = new THREE.Vector3();
-  private static _bumpRelCur = new THREE.Vector3();
-  private static _bumpNormal = new THREE.Vector3();
-  private static _bumpQuat = new THREE.Quaternion();
-  private static _bumpProj = new THREE.Vector3();
-  private static _bumpDir = new THREE.Vector3();
-  private static _bumpPush = new THREE.Vector3();
-  private static _bumpSum = new THREE.Vector3();
-  private static _bumpOffset = new THREE.Vector3();
-  private static _bumpParentQuat = new THREE.Quaternion();
+  private static _bumpPlayerCur = new Vector3();
+  private static _bumpPlayerPrev = new Vector3();
+  private static _bumpEnemyCur = new Vector3();
+  private static _bumpEnemyPrev = new Vector3();
+  private static _bumpRelPrev = new Vector3();
+  private static _bumpRelCur = new Vector3();
+  private static _bumpNormal = new Vector3();
+  private static _bumpQuat = new Quaternion();
+  private static _bumpProj = new Vector3();
+  private static _bumpDir = new Vector3();
+  private static _bumpPush = new Vector3();
+  private static _bumpSum = new Vector3();
+  private static _bumpOffset = new Vector3();
+  private static _bumpParentQuat = new Quaternion();
 
   /**
    * SphereIntersect (0x004abdd0) — closest point on segment a→b to the origin
    * is closer than r. A zero-length segment (< 1e-9) never hits.
    */
-  static sphereIntersectSegment(a: THREE.Vector3, b: THREE.Vector3, r: number): boolean {
+  static sphereIntersectSegment(a: Vector3, b: Vector3, r: number): boolean {
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const len2 = dx * dx + dy * dy + dz * dz;
     if(len2 < 1e-9){ return false; }

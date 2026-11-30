@@ -46,7 +46,7 @@ import {
   lookupCombatObjectById,
   normalizeCombatObjectId,
 } from "@engine/combat/resolve-combat-object-id";
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAttackAnimation, isParryAnimation } from "@engine/module/animation/animation2daFlag";
@@ -418,8 +418,8 @@ export class CombatRound {
 
   /** ResolveRangedHit / Miss: reaxn_delay = |Δpos| * 23.809525 */
   static getProjectileTravelDelayMs(
-    from: THREE.Vector3,
-    to: THREE.Vector3
+    from: Vector3,
+    to: Vector3
   ): number {
     const dist = from.distanceTo(to);
     return Math.max(0, Math.floor(dist * PROJECTILE_TRAVEL_MS_PER_UNIT));
@@ -434,7 +434,7 @@ export class CombatRound {
     attacker: GameObject,
     target: GameObject,
     attackResult?: number
-  ): THREE.Vector3 {
+  ): Vector3 {
     if(!target){
       return attacker.position.clone();
     }
@@ -455,21 +455,21 @@ export class CombatRound {
     }
 
     // Direction target → attacker, then cross(up) for a side miss
-    const toAttacker = new THREE.Vector3().subVectors(attacker.position, target.position);
+    const toAttacker = new Vector3().subVectors(attacker.position, target.position);
     const distSq = toAttacker.lengthSq();
     if(distSq > 1e-8){
       toAttacker.normalize();
     }else{
       toAttacker.set(1, 0, 0);
     }
-    const perp = new THREE.Vector3().crossVectors(toAttacker, new THREE.Vector3(0, 0, 1));
+    const perp = new Vector3().crossVectors(toAttacker, new Vector3(0, 0, 1));
     // : flip when (rand & 1) != 0
     if((Math.floor(Math.random() * 2) & 1) !== 0){
       perp.negate();
     }
     perp.multiplyScalar(scatterMul);
 
-    const missBeside = new THREE.Vector3(
+    const missBeside = new Vector3(
       target.position.x + perp.x * lateralScale,
       target.position.y + perp.y * lateralScale,
       target.position.z + perp.z * lateralScale
@@ -477,12 +477,12 @@ export class CombatRound {
 
     // Z variance from distance² * 0.015
     const zRange = distSq * 0.015;
-    const eye = new THREE.Vector3(
+    const eye = new Vector3(
       attacker.position.x,
       attacker.position.y,
       attacker.position.z + 1.5
     );
-    const dir = new THREE.Vector3(
+    const dir = new Vector3(
       missBeside.x - eye.x,
       missBeside.y - eye.y,
       ((1.5 - zRange * (2 / 3)) + Math.random() * zRange * 0.75 + missBeside.z) - eye.z
@@ -494,7 +494,7 @@ export class CombatRound {
     }
     const far = eye.clone().addScaledVector(dir, 1000);
 
-    const hitPoint = new THREE.Vector3();
+    const hitPoint = new Vector3();
     const area = attacker.area;
     if(area && typeof hasVisualLos === 'function'){
       const clear = hasVisualLos(area, eye, far, {
@@ -589,7 +589,7 @@ export class CombatRound {
 
     // Ranged miss ground splat (ResolveProjectileMissImpact)
     if(ranged && attack.attackResult === AttackResult.MISS){
-      const pos = new THREE.Vector3(
+      const pos = new Vector3(
         attack.rangedTargetX,
         attack.rangedTargetY,
         attack.rangedTargetZ
@@ -667,7 +667,7 @@ export class CombatRound {
   action: CombatRoundAction;
 
   /** Last position while PhysicalAttacks held on blocked LOS. */
-  losStuckPosition: THREE.Vector3 | undefined;
+  losStuckPosition: Vector3 | undefined;
 
   constructor(owner: GameObject){
     this.owner = owner;
@@ -1905,7 +1905,7 @@ export class CombatRound {
         attack.attackResult === AttackResult.DEFLECTED ||
         attack.attackResult === AttackResult.PARRIED;
 
-      let impactPos: THREE.Vector3;
+      let impactPos: Vector3;
       if(hit){
         // ResolveRangedHit — impact node or body z+1.25 (projectile)
         impactPos = getProjectileImpactPosition(combatAction.target);
@@ -2289,8 +2289,8 @@ export class CombatRound {
    * Whether two creatures are oriented toward each other (facing-dot ≤ 0).
    */
   areFacingEachOther(attacker: Creature, target: Creature): boolean {
-    const aFace = attacker.getFacingVector?.() || new THREE.Vector3(0, 1, 0);
-    const tFace = target.getFacingVector?.() || new THREE.Vector3(0, 1, 0);
+    const aFace = attacker.getFacingVector?.() || new Vector3(0, 1, 0);
+    const tFace = target.getFacingVector?.() || new Vector3(0, 1, 0);
     return aFace.dot(tFace) <= 0;
   }
 
@@ -2536,7 +2536,7 @@ export class CombatRound {
     const toAttacker = attacker.position.clone().sub(target.position);
     if(toAttacker.lengthSq() > 0){
       toAttacker.normalize();
-      const targetFacing = target.getFacingVector?.() || new THREE.Vector3(0, 1, 0);
+      const targetFacing = target.getFacingVector?.() || new Vector3(0, 1, 0);
       if(toAttacker.dot(targetFacing) >= 0.707){
         return false;
       }

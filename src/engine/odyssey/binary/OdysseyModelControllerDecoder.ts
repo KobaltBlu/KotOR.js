@@ -21,7 +21,7 @@ type Vec3Like = { x: number; y: number; z: number };
 
 /**
  * Decodes binary controller arrays into {@link OdysseyController} maps.
- * Bezier control points are stored as plain floats; THREE curve objects are
+ * Bezier control points are stored as plain floats; curve objects are
  * allocated lazily via {@link ensureControllerFrameBezier}.
  */
 export class OdysseyModelControllerDecoder {

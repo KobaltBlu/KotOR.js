@@ -31,7 +31,7 @@ export class MenuUpgradeItems extends K1_MenuUpgradeItems {
     super();
     this.gui_resref = 'upgradeitems_p';
     this.background = '1600x1200back';
-    this.voidFill = false;
+    this.voidFill = true;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {

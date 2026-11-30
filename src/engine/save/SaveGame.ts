@@ -1,7 +1,7 @@
 import * as path from "path";
 import { GFFObject } from "@core/resource/GFFObject";
 import { TextureLoader } from "@engine/loaders";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import { GFFField } from "@core/resource/GFFField";
 import { GameState } from "@engine/runtime/GameState";
@@ -824,11 +824,15 @@ export class SaveGame {
    * const thumbnail = await saveGame.getThumbnail;
    * // Use thumbnail in UI
    */
+  private static thumbnailSerial = 0;
+
   async getThumbnail(){
     if(this.thumbnail){ return this.thumbnail; }
     
     try{
       this.thumbnail = await TextureLoader.tgaLoader.fetchLocal(path.join(this.directory, 'Screen.tga'));
+      // An overwritten slot reuses the path: a fresh name keeps renderers from drawing the old image.
+      this.thumbnail.name = `${this.thumbnail.name}#${++SaveGame.thumbnailSerial}`;
     }catch(e){
       console.error(e);
       try{

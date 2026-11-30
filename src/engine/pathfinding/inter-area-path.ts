@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { NWModuleObjectType } from "@core/enums/nwscript/NWModuleObjectType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -31,7 +31,7 @@ export type InterAreaWaypoint = {
   /** Door or transition trigger to approach. */
   object: GameObject;
   /** Goal position (nearest action point / trigger center). */
-  goal: THREE.Vector3;
+  goal: Vector3;
   /** Personal-space-adjusted range for MoveTo. */
   range: number;
   /** Dest area id after this hop (0 if cross-module). */

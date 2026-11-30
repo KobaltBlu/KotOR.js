@@ -3,7 +3,7 @@ import type { GameObject } from "@engine/module/GameObject";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 import { isPthThinLineClear } from "@engine/pathfinding/pth-edge-clear";
-import * as THREE from 'three';
+import { Line3, Vector3 } from "@math";
 import { IPathPointOptions } from "@engine/interface/engine/pathfinding/IPathPointOptions";
 
 /**
@@ -20,8 +20,8 @@ export class PathPoint {
   connections: PathPoint[];
   first_connection: number;
   num_connections: number;
-  vector: THREE.Vector3;
-  nearestWalkableVector: THREE.Vector3;
+  vector: Vector3;
+  nearestWalkableVector: Vector3;
   isTemp: boolean = false;
   area: Area
 
@@ -41,7 +41,7 @@ export class PathPoint {
       connections: [],
       first_connection: 0,
       num_connections: 0,
-      vector: new THREE.Vector3,
+      vector: new Vector3,
       area: undefined
     }, options);
 
@@ -100,14 +100,14 @@ export class PathPoint {
     }
   }
 
-  closestPointFromLine(point_b: PathPoint, target: THREE.Vector3): PathPoint {
-    const _tempPoint= new THREE.Vector3();
-    const line3 = new THREE.Line3(this.vector, point_b.vector)
+  closestPointFromLine(point_b: PathPoint, target: Vector3): PathPoint {
+    const _tempPoint= new Vector3();
+    const line3 = new Line3(this.vector, point_b.vector)
     line3.closestPointToPoint(target, true, _tempPoint);
     return PathPoint.FromVector3(target);
   }
 
-  static FromVector3(vector: THREE.Vector3): PathPoint {
+  static FromVector3(vector: Vector3): PathPoint {
     const p = new PathPoint({
       id: -1,
       connections: [],
@@ -125,7 +125,7 @@ export class PathPoint {
       connections: [],
       first_connection: struct.getFieldByLabel('First_Conection').getValue(),
       num_connections: struct.getFieldByLabel('Conections').getValue(),
-      vector: new THREE.Vector3(
+      vector: new Vector3(
         struct.getFieldByLabel('X').getValue(), 
         struct.getFieldByLabel('Y').getValue(), 
         0

@@ -1,11 +1,11 @@
-import * as THREE from 'three';
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
 import { MDLLoader } from '@engine/loaders';
 import type { Item } from '@engine/module/Item';
 import { OdysseyModel } from '@engine/odyssey';
-import { OdysseyModel3D, OdysseyObject3D } from '@engine/render/three/odyssey';
+import { GameModels } from '@engine/render/gpu/GameModels';
 import {
   APPEARANCE_EVIL_BODY_ALIGN_MAX,
   SWCreatureAppearance,
@@ -24,12 +24,12 @@ export class CreatureModelService {
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ) {}
 
-  async loadModel (): Promise<OdysseyModel3D> {
+  async loadModel (): Promise<GpuOdysseyModel> {
     const generation = ++this.host.modelLoadGeneration;
     this.host.isReady = false;
     // Hide while rebuilding so bind/rest pose cannot flash if the container
     // is already in the scene (player path, equip / appearance reload).
-    if(this.host.model instanceof OdysseyModel3D){
+    if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.visible = false;
     }
     await this.host.loadEquipmentModels();
@@ -40,7 +40,7 @@ export class CreatureModelService {
     if(generation !== this.host.modelLoadGeneration){
       return this.host.model;
     }
-    if(this.host.model instanceof OdysseyModel3D){
+    if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.visible = false;
     }
     await this.host.loadHead(generation);
@@ -53,50 +53,27 @@ export class CreatureModelService {
     this.host.update(0.0000000000000000000001);
     // updateModelVisibility is Mode-gated (INGAME); force visible after prime so a
     // stale room from the prior module cannot leave the mesh hidden under LOADING.
-    if(this.host.model instanceof OdysseyModel3D){
+    if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.visible = true;
     }
     return this.host.model;
   }
 
   private detachEquippedModelsFromBody(){
-    try{
-      const rh = this.host.equipment.RIGHTHAND?.model;
-      if(rh instanceof OdysseyModel3D){
-        OdysseyModel3D.restoreAttachedEquipmentShadowCasting(rh);
-      }
-      if(rh?.parent) rh.parent.remove(rh);
-    }catch(e){}
-    try{
-      const lh = this.host.equipment.LEFTHAND?.model;
-      if(lh instanceof OdysseyModel3D){
-        OdysseyModel3D.restoreAttachedEquipmentShadowCasting(lh);
-      }
-      if(lh?.parent) lh.parent.remove(lh);
-    }catch(e){}
-    try{
-      const helm = this.host.equipment.HEAD?.model;
-      if(helm instanceof OdysseyModel3D){
-        OdysseyModel3D.restoreAttachedEquipmentShadowCasting(helm);
-      }
-      if(helm?.parent) helm.parent.remove(helm);
-    }catch(e){}
+    const body = this.host.model;
+    for(const item of [this.host.equipment.RIGHTHAND, this.host.equipment.LEFTHAND, this.host.equipment.HEAD]){
+      try{
+        const model = item?.model;
+        if(!model) continue;
+        if(body instanceof GpuOdysseyModel) body.detachFromHook(model);
+        else model.removeFromParent();
+      }catch(e){}
+    }
     try{
       if(this.host.head?.parent) this.host.head.parent.remove(this.host.head);
     }catch(e){}
   }
 
-  private syncCreatureShadowCasters(){
-    if(!this.host.shadowsEnabled){ return; }
-    const mark = (model?: OdysseyModel3D) => {
-      if(model instanceof OdysseyModel3D){
-        OdysseyModel3D.markAttachedEquipmentShadowCasting(model, true);
-      }
-    };
-    mark(this.host.equipment.RIGHTHAND?.model as OdysseyModel3D);
-    mark(this.host.equipment.LEFTHAND?.model as OdysseyModel3D);
-    mark(this.host.equipment.HEAD?.model as OdysseyModel3D);
-  }
 
   async loadBody(generation?: number) {
     let appearance = this.host.creatureAppearance;
@@ -125,7 +102,7 @@ export class CreatureModelService {
         this.host.model.removeFromParent();
         try{ this.host.model.dispose(); }catch(e){}
       }
-      this.host.model = new OdysseyModel3D();
+      this.host.model = GameModels.empty();
       return this.host.model;
     }
     
@@ -134,12 +111,10 @@ export class CreatureModelService {
       // CreateSimple / CreateBTypeBody — appearance.2da ENVMAP
       // is applied to all body parts via envmap assign, falling back to "DEFAULT" when blank.
       const envMapOverride = appearance.envmap?.length ? appearance.envmap : 'DEFAULT';
-      const model = await OdysseyModel3D.FromMDL(mdl, {
+      const model = await GameModels.create(mdl, {
         castShadow: true,
-        receiveShadow: false,
-        shadowsEnabled: this.host.shadowsEnabled,
         textureVar: this.host.bodyTexture,
-        isHologram: this.host.isHologram,
+        hologram: !!this.host.isHologram,
         envMapOverride: envMapOverride,
         context: this.host.context,
       });
@@ -163,27 +138,15 @@ export class CreatureModelService {
       this.host.markCollisionBoundsDirty('model');
       this.host.computeBoundingBox();
 
-      try{
-        if(this.host.model.lhand instanceof OdysseyObject3D){
-          if(this.host.equipment.LEFTHAND && this.host.equipment.LEFTHAND.model instanceof OdysseyModel3D){
-            this.host.model.lhand.add(this.host.equipment.LEFTHAND.model);
+      for(const [hook, item] of [['lhand', this.host.equipment.LEFTHAND], ['rhand', this.host.equipment.RIGHTHAND]] as const){
+        try{
+          if(item?.model instanceof GpuOdysseyModel){
+            this.host.model.attachToHook(hook, item.model);
           }
+        }catch(e){
+          console.error('Creature.LoadBody', e);
         }
-      }catch(e){
-        console.error('Creature.LoadBody', e);
       }
-
-      try{
-        if(this.host.model.rhand instanceof OdysseyObject3D){
-          if(this.host.equipment.RIGHTHAND && this.host.equipment.RIGHTHAND.model instanceof OdysseyModel3D){
-            this.host.model.rhand.add(this.host.equipment.RIGHTHAND.model);
-          }
-        }
-      }catch(e){
-        console.error('Creature.LoadBody', e);
-      }
-
-      this.syncCreatureShadowCasters();
 
       this.host.model.disableMatrixUpdate();
       const sizeCat = appearance.sizecategory ?? 3;
@@ -191,7 +154,7 @@ export class CreatureModelService {
       return this.host.model;
     }catch(e){
       console.error(e);
-      this.host.model = new OdysseyModel3D();
+      this.host.model = GameModels.empty();
       return this.host.model;
     }
   }
@@ -221,10 +184,11 @@ export class CreatureModelService {
     this.host.addEffect(vfx);
   }
 
-  async loadHead(generation?: number): Promise<OdysseyModel3D> {
+  async loadHead(generation?: number): Promise<GpuOdysseyModel> {
     let appearance = this.host.creatureAppearance;
     let headId = this.host.resolveAppearanceHeadId();
     this.host.headModel = undefined;
+    this.host.headTexture = undefined;
     if(!( headId >= 0 && appearance.modeltype == 'B' )){
       return;
     }
@@ -236,14 +200,13 @@ export class CreatureModelService {
 
     const headTexture = headDetails.getTextureGoodEvil(this.host.getGoodEvil());
     this.host.headModel = headDetails.head;
+    this.host.headTexture = headTexture;
     const mdl = await MDLLoader.loader.load(this.host.headModel);
  
-    const head = await OdysseyModel3D.FromMDL(mdl, {
+    const head = await GameModels.create(mdl, {
       context: this.host.context,
       castShadow: true,
-      receiveShadow: false,
-      shadowsEnabled: this.host.shadowsEnabled,
-      isHologram: this.host.isHologram,
+      hologram: !!this.host.isHologram,
       textureVar: headTexture,
     });
 
@@ -256,10 +219,10 @@ export class CreatureModelService {
 
       try{
         const helm = this.host.equipment.HEAD?.model;
-        if(helm?.parent) helm.parent.remove(helm);
+        if(helm) this.host.model.detachFromHook(helm);
       }catch(e){}
 
-      if(this.host.head instanceof OdysseyModel3D){
+      if(this.host.head instanceof GpuOdysseyModel){
         try{ this.host.head.parent?.remove(this.host.head); }catch(e){}
         try{ this.host.head.dispose(); }catch(e){}
       }
@@ -269,16 +232,13 @@ export class CreatureModelService {
       this.host.model.attachHead(head);
 
       try{
-        if(this.host.head.gogglehook instanceof THREE.Object3D){
-          if(this.host.equipment.HEAD && this.host.equipment.HEAD.model instanceof OdysseyModel3D){
-            this.host.head.gogglehook.add(this.host.equipment.HEAD.model);
-          }
+        if(this.host.equipment.HEAD && this.host.equipment.HEAD.model instanceof GpuOdysseyModel){
+          this.host.model.attachToHook('gogglehook', this.host.equipment.HEAD.model, head);
         }
       }catch(e){
         console.error('Creature', e);
       }
 
-      this.syncCreatureShadowCasters();
       
       this.host.head.disableMatrixUpdate();
       return this.host.head;

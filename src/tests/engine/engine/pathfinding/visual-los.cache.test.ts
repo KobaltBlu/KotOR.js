@@ -1,9 +1,9 @@
-import * as THREE from "three";
+import { Raycaster, Vector3 } from "@math";
 import { hasVisualLos } from "@engine/pathfinding/visual-los";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    raycaster: new THREE.Raycaster(),
+    raycaster: new Raycaster(),
   },
 }));
 
@@ -30,8 +30,8 @@ describe("hasVisualLos spatial filtering and memo", () => {
       ],
     } as any;
 
-    const from = new THREE.Vector3(0, 0, 0);
-    const to = new THREE.Vector3(2, 0, 0);
+    const from = new Vector3(0, 0, 0);
+    const to = new Vector3(2, 0, 0);
 
     expect(hasVisualLos(area, from, to, { eyeHeight: 1, ignoreSource: { id: 1 } as any })).toBe(true);
     expect(hasVisualLos(area, from, to, { eyeHeight: 1, ignoreSource: { id: 1 } as any })).toBe(true);
@@ -61,9 +61,9 @@ describe("hasVisualLos spatial filtering and memo", () => {
       ],
     } as any;
 
-    hasVisualLos(area, new THREE.Vector3(0, 0, 0), new THREE.Vector3(2, 0, 0), { eyeHeight: 1 });
+    hasVisualLos(area, new Vector3(0, 0, 0), new Vector3(2, 0, 0), { eyeHeight: 1 });
     area.frameLosCache.clear();
-    hasVisualLos(area, new THREE.Vector3(0, 0, 0), new THREE.Vector3(2, 0, 0), { eyeHeight: 1 });
+    hasVisualLos(area, new Vector3(0, 0, 0), new Vector3(2, 0, 0), { eyeHeight: 1 });
 
     expect(raycast).toHaveBeenCalledTimes(2);
   });

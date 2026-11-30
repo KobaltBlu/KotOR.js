@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { MathUtils, Vector2 } from "@math";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
@@ -23,7 +23,7 @@ export interface AreaMapPixelResult {
 * in-game mini-map and area map.
 *
 * World→pixel uses NorthAxis transform + MapPt affine. Display UV Y-flips
-* because map pixels are top-origin while the Three.js map scene is Y-up.
+* because map pixels are top-origin while the map scene is Y-up.
 *
 * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
 *
@@ -50,9 +50,10 @@ export class AreaMap {
   dataSize: number;
 
   fogAlphaPixelData: Uint8Array;
-  fogAlphaTexture: THREE.DataTexture;
+  /** Bumped whenever fogAlphaPixelData changes (renderers re-upload their copy). */
+  fogAlphaRevision = 0;
 
-  _mapCoordinates: THREE.Vector2 = new THREE.Vector2(0, 0);
+  _mapCoordinates: Vector2 = new Vector2(0, 0);
   _mapPixels: AreaMapPixelResult = { x: -1, y: -1, valid: false };
 
   mapNotes: Waypoint[] = [];
@@ -142,14 +143,7 @@ export class AreaMap {
     const resX = this.mapResX+1;
     const resY = this.mapResY+1;
     this.fogAlphaPixelData = new Uint8Array(resX * resY);
-    // WebGL2 texStorage2D rejects unsized AlphaFormat; R8 matches fog mask (1 bpp).
-    this.fogAlphaTexture = new THREE.DataTexture(
-      this.fogAlphaPixelData as any, resX, resY, THREE.RedFormat, THREE.UnsignedByteType
-    );
-    this.fogAlphaTexture.minFilter = THREE.LinearFilter;
-    this.fogAlphaTexture.magFilter = THREE.LinearFilter;
-    this.fogAlphaTexture.flipY = true;
-    this.fogAlphaTexture.needsUpdate = true;
+    this.fogAlphaRevision++;
 
     const stride = resX;
     const totalBits = stride * resY;
@@ -243,9 +237,9 @@ export class AreaMap {
    * World XY → map UV for LBL_MapView.
    * X matches logical map-pixel width.
    * Y is flipped: map pixels are top-origin (Y-down), while the
-   * Three.js map scene is bottom-origin (Y-up).
+   * The map scene is bottom-origin (Y-up).
    */
-  toMapCoordinates(x: number = 0, y: number = 0): THREE.Vector2 {
+  toMapCoordinates(x: number = 0, y: number = 0): Vector2 {
     const { width, height } = AreaMap.getLogicalMapSize();
     const pix = this.toMapPixels(x, y);
     this._mapCoordinates.x = pix.x / width;
@@ -286,8 +280,8 @@ export class AreaMap {
     const grid = this.toGridPixels(pix.x, pix.y);
     if(!grid.valid) return false;
 
-    const gridX = THREE.MathUtils.clamp(grid.x, 0, resX - 1);
-    const gridY = THREE.MathUtils.clamp(grid.y, 0, resY - 1);
+    const gridX = MathUtils.clamp(grid.x, 0, resX - 1);
+    const gridY = MathUtils.clamp(grid.y, 0, resY - 1);
     if(this.fogAlphaPixelData[(resX * gridY) + gridX] == 0){
       return true;
     }
@@ -332,7 +326,7 @@ export class AreaMap {
       }
     }
 
-    if(needsUpdate) this.fogAlphaTexture.needsUpdate = true;
+    if(needsUpdate) this.fogAlphaRevision++;
   }
 
   revealFogAtArrayIndex(index: number = 0){
@@ -354,7 +348,7 @@ export class AreaMap {
   revealEntireMap(){
     this.data.fill(0xFF);
     this.fogAlphaPixelData.fill(0);
-    this.fogAlphaTexture.needsUpdate = true;
+    this.fogAlphaRevision++;
   }
 
   dispose(){

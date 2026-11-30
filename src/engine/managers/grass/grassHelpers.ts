@@ -1,5 +1,5 @@
-import * as THREE from "three";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import { Color, Vector3, Vector4 } from "@math";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 
@@ -84,7 +84,7 @@ export function computeFaceGrassCount(
  * Low-discrepancy point i of n on a triangle as barycentric (wa, wb, wc).
  * R2 sequence folded into the triangle — even coverage, no clumps or holes.
  */
-export function triangleR2Barycentric(i: number, offsetU: number, offsetV: number, out: THREE.Vector3): THREE.Vector3 {
+export function triangleR2Barycentric(i: number, offsetU: number, offsetV: number, out: Vector3): Vector3 {
   const g = 1.32471795724474602596;
   let u = (offsetU + (i + 1) / g) % 1;
   let v = (offsetV + (i + 1) / (g * g)) % 1;
@@ -153,11 +153,11 @@ export function shuffleInPlace<T>(list: T[], random: () => number = Math.random)
   return list;
 }
 
-function vertexKey(v: THREE.Vector3): string {
+function vertexKey(v: Vector3): string {
   return `${Math.round(v.x * 100)},${Math.round(v.y * 100)},${Math.round(v.z * 100)}`;
 }
 
-function edgeKey(a: THREE.Vector3, b: THREE.Vector3): string {
+function edgeKey(a: Vector3, b: Vector3): string {
   const ka = vertexKey(a);
   const kb = vertexKey(b);
   return ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
@@ -174,9 +174,9 @@ export function computeGrassBoundaryEdges(
   aabbVertices: number[] | undefined,
   walkmesh: OdysseyWalkMesh | undefined
 ): Uint8Array {
-  const A = new THREE.Vector3();
-  const B = new THREE.Vector3();
-  const C = new THREE.Vector3();
+  const A = new Vector3();
+  const B = new Vector3();
+  const C = new Vector3();
   const counts = new Map<string, number>();
   const keys: string[] = new Array(faces.length * 3);
   for(let i = 0; i < faces.length; i++){
@@ -204,7 +204,7 @@ export function computeGrassBoundaryEdges(
  * Supports both [0..1] and percentage-style [0..100] probability values.
  * Mutates and returns the vector.
  */
-export function normalizeGrassProbability(probability: THREE.Vector4): THREE.Vector4 {
+export function normalizeGrassProbability(probability: Vector4): Vector4 {
   probability.x = Math.max(0, probability.x);
   probability.y = Math.max(0, probability.y);
   probability.z = Math.max(0, probability.z);
@@ -221,7 +221,7 @@ export function normalizeGrassProbability(probability: THREE.Vector4): THREE.Vec
 }
 
 /** Weighted random pick from a 2×2 grass texture atlas (LL, LR, UL, UR). */
-export function pickGrassTextureQuad(probability: THREE.Vector4, random: () => number = Math.random): number {
+export function pickGrassTextureQuad(probability: Vector4, random: () => number = Math.random): number {
   const r = random();
   const t0 = probability.x;
   const t1 = t0 + probability.y;
@@ -232,10 +232,10 @@ export function pickGrassTextureQuad(probability: THREE.Vector4, random: () => n
   return 3;
 }
 
-/** Pack ARE DWORD color (0xAARRGGBB or 0x00RRGGBB) into a THREE.Color. */
-export function colorFromAreDword(value: number): THREE.Color {
+/** Pack ARE DWORD color (0xAARRGGBB or 0x00RRGGBB) into a Color. */
+export function colorFromAreDword(value: number): Color {
   const rgb = (value >>> 0) & 0xffffff;
-  return new THREE.Color().setHex(rgb);
+  return new Color().setHex(rgb);
 }
 
 export function faceVertexPositions(
@@ -243,9 +243,9 @@ export function faceVertexPositions(
   source: GrassFaceSource,
   aabbVertices: number[] | undefined,
   walkmesh: OdysseyWalkMesh | undefined,
-  outA: THREE.Vector3,
-  outB: THREE.Vector3,
-  outC: THREE.Vector3
+  outA: Vector3,
+  outB: Vector3,
+  outC: Vector3
 ): void {
   if(source === "wok" && walkmesh){
     outA.copy(walkmesh.vertices[face.a]);
@@ -276,10 +276,10 @@ export function binCellKey(x: number, y: number, cellSize: number = GRASS_BIN_CE
  */
 export function grassMeshOffset(
   source: GrassFaceSource,
-  roomPosition: THREE.Vector3,
-  aabbPosition?: THREE.Vector3 | null
-): THREE.Vector3 {
-  const offset = new THREE.Vector3();
+  roomPosition: Vector3,
+  aabbPosition?: Vector3 | null
+): Vector3 {
+  const offset = new Vector3();
   if(source === "aabb"){
     offset.copy(roomPosition);
     if(aabbPosition){

@@ -1,3 +1,4 @@
+import type { Color } from "@math";
 import type { IGUIControlBorderFill } from "@engine/interface/gui/IGUIControlBorderFill";
 
 /**
@@ -13,7 +14,7 @@ import type { IGUIControlBorderFill } from "@engine/interface/gui/IGUIControlBor
  * @interface
  */
 export interface IGUIControlBorder {
-  color: THREE.Color;
+  color: Color;
   corner: string;
   edge: string;
   fill: IGUIControlBorderFill;

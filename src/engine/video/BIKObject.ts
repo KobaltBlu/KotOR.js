@@ -17,7 +17,7 @@ type DecodedAudioPacket = {
 
 /**
  * BIKObject class.
- * Decodes and streams BIK video/audio. Does not own any Three.js state;
+ * Decodes and streams BIK video/audio. Does not own any renderer state;
  * VideoManager owns planes and textures and pulls current frame via getCurrentFrame.
  *
  * @file BIKObject.ts

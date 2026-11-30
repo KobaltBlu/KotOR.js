@@ -20,6 +20,10 @@
     "paths": {
       "@core": ["./src/core/index.ts"],
       "@core/*": ["./src/core/*"],
+      "@math": ["./src/math/index.ts"],
+      "@math/*": ["./src/math/*"],
+      "@gpu": ["./src/gpu/index.ts"],
+      "@gpu/*": ["./src/gpu/*"],
       "@engine": ["./src/engine/index.ts"],
       "@engine/*": ["./src/engine/*"],
       "@apps/*": ["./src/apps/*"],
@@ -31,6 +35,7 @@
       "user-agent-data-types",
       "node",
       "offscreencanvas",
+      "@webgpu/types",
     ],
     "lib": [
       "ESNext",

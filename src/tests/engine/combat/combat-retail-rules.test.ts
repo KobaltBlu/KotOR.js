@@ -66,7 +66,7 @@ jest.mock('@engine/combat/damage-mitigation', () => ({
   sumDamageChannels: () => 0,
 }));
 
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import { CombatRound } from '@engine/combat/CombatRound';
 import { CombatAttackData } from '@engine/combat/CombatAttackData';
 import { CombatFeatType } from '@core/enums/combat/CombatFeatType';
@@ -112,8 +112,8 @@ function makeCreature(opts: {
   right?: any;
   left?: any;
   size?: number;
-  position?: THREE.Vector3;
-  facing?: THREE.Vector3;
+  position?: Vector3;
+  facing?: Vector3;
   seen?: boolean;
   debilitated?: boolean;
 } = {}): any {
@@ -121,7 +121,7 @@ function makeCreature(opts: {
   return {
     objectType: GameObjectType.Creature,
     equipment: { RIGHTHAND: opts.right, LEFTHAND: opts.left },
-    position: opts.position ?? new THREE.Vector3(0, 0, 0),
+    position: opts.position ?? new Vector3(0, 0, 0),
     effects: [],
     combatMode: 0,
     hasEffect: () => false,
@@ -129,7 +129,7 @@ function makeCreature(opts: {
     isDebilitated: () => !!opts.debilitated,
     getDeadTemp: () => false,
     hasSeenObject: () => opts.seen ?? true,
-    getFacingVector: () => opts.facing ?? new THREE.Vector3(0, 1, 0),
+    getFacingVector: () => opts.facing ?? new Vector3(0, 1, 0),
     getSTR: () => opts.str ?? 10,
     getDEX: () => opts.dex ?? 10,
     getBaseAttackBonus: () => 0,
@@ -152,7 +152,7 @@ describe('combat retail rules', () => {
 
   describe('to-hit modifiers', () => {
     it('applies dueling with a blaster pistol but not a stun baton', () => {
-      const target = makeCreature({ position: new THREE.Vector3(20, 0, 0) });
+      const target = makeCreature({ position: new Vector3(20, 0, 0) });
       const pistol = makeWeapon({ wield: WeaponWield.BLASTER_PISTOL, ranged: true });
       const shooter = makeCreature({ right: pistol, feats: [CombatFeatType.ADVANCED_DUELING] });
       const round = new CombatRound(shooter);
@@ -167,8 +167,8 @@ describe('combat retail rules', () => {
       const rifle = makeWeapon({ wield: WeaponWield.BLASTER_RIFLE, ranged: true });
       const shooter = makeCreature({ right: rifle });
       const round = new CombatRound(shooter);
-      const near = makeCreature({ position: new THREE.Vector3(4, 3, 0) });
-      const far = makeCreature({ position: new THREE.Vector3(4, 3.1, 0) });
+      const near = makeCreature({ position: new Vector3(4, 3, 0) });
+      const far = makeCreature({ position: new Vector3(4, 3.1, 0) });
       expect(round.getAttackModifierVersus(shooter, rifle, ModuleCreatureArmorSlot.RIGHTHAND, makeAction(near))).toBe(10);
       expect(round.getAttackModifierVersus(shooter, rifle, ModuleCreatureArmorSlot.RIGHTHAND, makeAction(far))).toBe(0);
     });
@@ -256,12 +256,12 @@ describe('combat retail rules', () => {
 
   describe('sneak attack', () => {
     function sneaker(){
-      return makeCreature({ feats: [CombatFeatType.SNEAK_ATTACK_2D6], position: new THREE.Vector3(0, 1, 0) });
+      return makeCreature({ feats: [CombatFeatType.SNEAK_ATTACK_2D6], position: new Vector3(0, 1, 0) });
     }
 
     it('sneak attacks a target that has not seen the attacker, even from the front', () => {
       const attacker = sneaker();
-      const target = makeCreature({ seen: false, facing: new THREE.Vector3(0, 1, 0) });
+      const target = makeCreature({ seen: false, facing: new Vector3(0, 1, 0) });
       const round = new CombatRound(attacker);
       const attack = new CombatAttackData();
       expect(round.resolveSneakAttack(attacker, target, attack)).toBe(true);
@@ -270,7 +270,7 @@ describe('combat retail rules', () => {
 
     it('does not sneak attack a target that sees the attacker and faces it', () => {
       const attacker = sneaker();
-      const target = makeCreature({ seen: true, facing: new THREE.Vector3(0, 1, 0) });
+      const target = makeCreature({ seen: true, facing: new Vector3(0, 1, 0) });
       const round = new CombatRound(attacker);
       expect(round.resolveSneakAttack(attacker, target, new CombatAttackData())).toBe(false);
     });

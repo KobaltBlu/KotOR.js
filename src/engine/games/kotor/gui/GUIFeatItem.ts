@@ -2,7 +2,6 @@ import { GUIProtoItem, GUIButton, commitGuiTransform } from "@engine/gui";
 import type { GUIControl, GameMenu } from "@engine/gui";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
-import * as THREE from "three";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
@@ -17,12 +16,14 @@ import {
   getAbilityBackTextureName,
   getFeatId,
   isUnsetFeatPrereq,
+  showProtoIconAtTextureSize,
 } from "@engine/gui/protoitem/protoItemHelpers";
+import { createGuiSpriteNode, type TintedGuiSprite } from "@engine/gui/guiSpriteNode";
 
 type FeatSlot = {
   feat: any;
   button: GUIButton;
-  iconMaterial: THREE.SpriteMaterial;
+  iconSprite: TintedGuiSprite;
   arrowButton?: GUIButton;
   slotIndex: number;
 };
@@ -135,23 +136,15 @@ export class GUIFeatItem extends GUIProtoItem {
           }
         });
 
-        const iconMaterial = new THREE.SpriteMaterial({ map: null, color: 0xffffff });
-        iconMaterial.transparent = true;
-        const iconSprite = new THREE.Sprite(iconMaterial);
+        const icon = createGuiSpriteNode();
+        const iconSprite = icon.node;
         iconSprite.scale.x = 32;
         iconSprite.scale.y = 32;
         iconSprite.position.z = 5;
         commitGuiTransform(iconSprite);
         iconSprite.renderOrder = this.getRenderOrder(5);
 
-        enqueueProtoTexture(this as any, feat.icon, iconMaterial, (texture) => {
-          if(!texture) return;
-          if(texture.image?.width) iconSprite.scale.x = texture.image.width;
-          if(texture.image?.height) iconSprite.scale.y = texture.image.height;
-          commitGuiTransform(iconSprite);
-          iconMaterial.needsUpdate = true;
-          this.refreshSlotVisuals();
-        });
+        showProtoIconAtTextureSize(this as any, feat.icon ?? feat.iconresref, icon, () => this.refreshSlotVisuals());
 
         _buttonIconWidget.add(iconSprite);
 
@@ -191,7 +184,7 @@ export class GUIFeatItem extends GUIProtoItem {
         this.featSlots.push({
           feat,
           button: buttonIcon,
-          iconMaterial,
+          iconSprite: icon.sprite,
           arrowButton: arrowIcon,
           slotIndex: i,
         });
@@ -235,7 +228,7 @@ export class GUIFeatItem extends GUIProtoItem {
         button: slot.button,
         status,
         selected: selectedId >= 0 && featId === selectedId,
-        iconMaterial: slot.iconMaterial,
+        iconSprite: slot.iconSprite,
         arrowButton: slot.arrowButton,
         hasArrow: slot.slotIndex > 0,
       }, { alphasOnly });

@@ -21,7 +21,7 @@ import { MDL_FN_PTR_K1_PC } from "@engine/odyssey/binary/OdysseyModelBinaryLayou
  * OdysseyModel class.
  * 
  * The OdysseyModel class takes an MDL & MDX file and decode the values to later be passed to a 
- * OdysseyModel3D class to be converted into an object that can be added to the scene graph.
+ * GpuOdysseyModel class to be converted into an object that can be added to the scene graph.
  * 
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  * 

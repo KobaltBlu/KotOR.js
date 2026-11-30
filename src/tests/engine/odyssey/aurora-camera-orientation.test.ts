@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import * as THREE from "three";
+import { Euler, MathUtils, Quaternion, Vector3 } from "@math";
 import {
   auroraCameraLookOrientation,
   auroraPitchFromQuaternion,
@@ -9,14 +9,14 @@ import {
 } from "@engine/render/aurora-camera-orientation";
 
 describe("aurora-camera-orientation", () => {
-  const lookDir = new THREE.Vector3();
+  const lookDir = new Vector3();
 
-  function cameraLook(q: THREE.Quaternion): THREE.Vector3 {
+  function cameraLook(q: Quaternion): Vector3 {
     return lookDir.set(0, 0, -1).applyQuaternion(q).normalize();
   }
 
   it("identity Orientation + Pitch 90 looks along +Y (horizontal)", () => {
-    const q = placeableCameraOrientation(new THREE.Quaternion(), 90);
+    const q = placeableCameraOrientation(new Quaternion(), 90);
     const d = cameraLook(q);
     expect(d.x).toBeCloseTo(0, 5);
     expect(d.y).toBeCloseTo(1, 5);
@@ -45,7 +45,7 @@ describe("aurora-camera-orientation", () => {
 
   it("rebuilds end_m01aa CameraID 2 facing from engine WXYZ Orientation", () => {
     // Raw GIT floats are W,X,Y,Z — pure Z-yaw ≈ 78.75°, Pitch 90 → horizontal.
-    const orient = new THREE.Quaternion(0, 0, 0.6343932151794434, 0.7730104327201843);
+    const orient = new Quaternion(0, 0, 0.6343932151794434, 0.7730104327201843);
     const q = placeableCameraOrientation(orient, 90);
     const d = cameraLook(q);
     expect(d.z).toBeCloseTo(0, 4);
@@ -61,20 +61,20 @@ describe("aurora-camera-orientation", () => {
       { w: 2.808638832618726e-08, z: -0.9999999403953552, pitch: 90 },
     ];
     for(const s of samples){
-      const correct = new THREE.Quaternion(0, 0, s.z, s.w);
+      const correct = new Quaternion(0, 0, s.z, s.w);
       const odysseyQ = placeableCameraOrientation(correct, s.pitch);
       const odysseyLook = cameraLook(odysseyQ).clone();
 
       // Legacy mis-read: first float → x, fourth → w
       const misX = s.w;
       const misW = s.z;
-      const euler = new THREE.Euler(
-        THREE.MathUtils.degToRad(s.pitch),
+      const euler = new Euler(
+        MathUtils.degToRad(s.pitch),
         0,
         -Math.atan2(misW, -misX) * 2,
         'YZX'
       );
-      const legacyQ = new THREE.Quaternion().setFromEuler(euler);
+      const legacyQ = new Quaternion().setFromEuler(euler);
       const legacyLook = cameraLook(legacyQ);
 
       expect(legacyLook.x).toBeCloseTo(odysseyLook.x, 4);
@@ -85,7 +85,7 @@ describe("aurora-camera-orientation", () => {
 
   describe("auroraCameraLookOrientation", () => {
     it("aims THREE -Z along +Y (horizontal)", () => {
-      const q = auroraCameraLookOrientation(new THREE.Vector3(0, 1, 0));
+      const q = auroraCameraLookOrientation(new Vector3(0, 1, 0));
       const d = cameraLook(q);
       expect(d.x).toBeCloseTo(0, 5);
       expect(d.y).toBeCloseTo(1, 5);
@@ -93,13 +93,13 @@ describe("aurora-camera-orientation", () => {
     });
 
     it("aims along ±X horizontally", () => {
-      const qPos = auroraCameraLookOrientation(new THREE.Vector3(1, 0, 0));
+      const qPos = auroraCameraLookOrientation(new Vector3(1, 0, 0));
       const dPos = cameraLook(qPos);
       expect(dPos.x).toBeCloseTo(1, 5);
       expect(dPos.y).toBeCloseTo(0, 5);
       expect(dPos.z).toBeCloseTo(0, 5);
 
-      const qNeg = auroraCameraLookOrientation(new THREE.Vector3(-1, 0, 0));
+      const qNeg = auroraCameraLookOrientation(new Vector3(-1, 0, 0));
       const dNeg = cameraLook(qNeg);
       expect(dNeg.x).toBeCloseTo(-1, 5);
       expect(dNeg.y).toBeCloseTo(0, 5);
@@ -107,13 +107,13 @@ describe("aurora-camera-orientation", () => {
     });
 
     it("aims straight down and up", () => {
-      const qDown = auroraCameraLookOrientation(new THREE.Vector3(0, 0, -1));
+      const qDown = auroraCameraLookOrientation(new Vector3(0, 0, -1));
       const dDown = cameraLook(qDown);
       expect(dDown.x).toBeCloseTo(0, 5);
       expect(dDown.y).toBeCloseTo(0, 5);
       expect(dDown.z).toBeCloseTo(-1, 5);
 
-      const qUp = auroraCameraLookOrientation(new THREE.Vector3(0, 0, 1));
+      const qUp = auroraCameraLookOrientation(new Vector3(0, 0, 1));
       const dUp = cameraLook(qUp);
       expect(dUp.x).toBeCloseTo(0, 5);
       expect(dUp.y).toBeCloseTo(0, 5);

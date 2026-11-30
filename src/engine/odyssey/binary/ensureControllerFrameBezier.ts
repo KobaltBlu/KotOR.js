@@ -1,10 +1,10 @@
-import * as THREE from "three";
+import { QuadraticBezierCurve3, Vector3 } from "@math";
 import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 
 type Vec3Like = { x: number; y: number; z: number };
 
 /**
- * Lazily allocate THREE Vector3 / QuadraticBezierCurve3 for a bezier keyframe.
+ * Lazily allocate Vector3 / QuadraticBezierCurve3 for a bezier keyframe.
  * Binary parse stores plain `{x,y,z}` control points; animation consumers call this first.
  */
 export function ensureControllerFrameBezier(frame: IOdysseyControllerFrameGeneric): void {
@@ -30,14 +30,14 @@ export function ensureControllerFrameBezier(frame: IOdysseyControllerFrameGeneri
   const cz = c.z || 0;
 
   // Keep a/b/c as Vector3 for ASCII export / callers that expect .x/.y/.z on Vector3.
-  frame.a = new THREE.Vector3(ax, ay, az);
-  frame.b = new THREE.Vector3(bx, by, bz);
-  frame.c = new THREE.Vector3(cx, cy, cz);
+  frame.a = new Vector3(ax, ay, az);
+  frame.b = new Vector3(bx, by, bz);
+  frame.c = new Vector3(cx, cy, cz);
 
-  const v0 = new THREE.Vector3(ax, ay, az);
+  const v0 = new Vector3(ax, ay, az);
   const v1 = frame.bezierMidEqualsStart
     ? v0.clone()
-    : new THREE.Vector3(ax + bx, ay + by, az + bz);
-  const v2 = new THREE.Vector3(ax + cx, ay + cy, az + cz);
-  frame.bezier = new THREE.QuadraticBezierCurve3(v0, v1, v2);
+    : new Vector3(ax + bx, ay + by, az + bz);
+  const v2 = new Vector3(ax + cx, ay + cy, az + cz);
+  frame.bezier = new QuadraticBezierCurve3(v0, v1, v2);
 }

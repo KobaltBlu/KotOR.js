@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { MiniGameType } from "@engine/enums/engine/MiniGameType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -14,14 +15,14 @@ import { AudioLoader } from "@engine/audio/AudioLoader";
 import { AmbientAudioEmitter } from "@engine/audio/AmbientAudioEmitter";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
-import type { OdysseyModel3D } from "@engine/render/three/odyssey";
-import * as THREE from "three";
+
+import { Quaternion, Vector3 } from "@math";
 import { MotionBlurController } from '@engine/render/MotionBlurController';
 
 /** MiniGame physics state (24 bytes: accel + vel). */
 export interface MGMPhysicsState {
-  acceleration: THREE.Vector3;
-  velocity: THREE.Vector3;
+  acceleration: Vector3;
+  velocity: Vector3;
 }
 
 /**
@@ -79,18 +80,18 @@ export class MiniGame {
 
   /** previous physics state. */
   physicsPrev: MGMPhysicsState = {
-    acceleration: new THREE.Vector3(),
-    velocity: new THREE.Vector3(),
+    acceleration: new Vector3(),
+    velocity: new Vector3(),
   };
   /** next physics state (written by AxisAcceleration). */
   physicsNext: MGMPhysicsState = {
-    acceleration: new THREE.Vector3(),
-    velocity: new THREE.Vector3(),
+    acceleration: new Vector3(),
+    velocity: new Vector3(),
   };
   /**..46 — last axis input for Accel midpoint. */
-  lastAxisInput: THREE.Vector3 = new THREE.Vector3();
+  lastAxisInput: Vector3 = new Vector3();
   /** axis_velocity @ — mouse accum / Velocity-mode output. */
-  axisVelocity: THREE.Vector3 = new THREE.Vector3();
+  axisVelocity: Vector3 = new Vector3();
 
   /**
    * TSL MiniGame jump velocity (offset). Set by SWMG_SetJumpSpeed / PlayerApplyForce.
@@ -284,7 +285,7 @@ export class MiniGame {
    * BumpPlane
    * bump_plane 1/2/3 → quat x/y/z direction; else zero.
    */
-  bumpPlaneNormal(quat: THREE.Quaternion, out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  bumpPlaneNormal(quat: Quaternion, out: Vector3 = new Vector3()): Vector3 {
     switch(this.bumpPlane){
       case 1:
         return out.set(1, 0, 0).applyQuaternion(quat);
@@ -514,7 +515,7 @@ export class MiniGame {
   updateAxis(x: number, y: number, z: number = 0, delta: number = 0){
     if(!this.player || delta <= 0){ return; }
 
-    const v = new THREE.Vector3(x, y, z);
+    const v = new Vector3(x, y, z);
     if(this.type === MiniGameType.SWOOPRACE){
       v.y *= -1;
       v.z *= -1;
@@ -538,7 +539,7 @@ export class MiniGame {
    * GetAcceleration
    * A_lat * axis - (A_lat / MovementPerSec) * state.acceleration
    */
-  getAcceleration(axis: THREE.Vector3, state: MGMPhysicsState, out: THREE.Vector3): THREE.Vector3 {
+  getAcceleration(axis: Vector3, state: MGMPhysicsState, out: Vector3): Vector3 {
     const move = this.movementPerSec || 1e-6;
     const damp = this.lateralAccel / move;
     out.x = this.lateralAccel * axis.x - damp * state.acceleration.x;
@@ -551,7 +552,7 @@ export class MiniGame {
    * AxisVelocity
    *.velocity =.velocity + MovementPerSec * axis * dt
    */
-  axisVelocityIntegrate(axis: THREE.Vector3, dt: number){
+  axisVelocityIntegrate(axis: Vector3, dt: number){
     const m = this.movementPerSec * dt;
     this.physicsNext.acceleration.copy(this.physicsPrev.acceleration);
     this.physicsNext.velocity.set(
@@ -566,7 +567,7 @@ export class MiniGame {
    * AxisAcceleration — RK4 on.
    * Derivative: { GetAcceleration(axis, state), state.acceleration }.
    */
-  axisAcceleration(axis: THREE.Vector3, dt: number){
+  axisAcceleration(axis: Vector3, dt: number){
     const mid = MiniGame._tmpAxisMid
       .copy(this.lastAxisInput)
       .add(axis)
@@ -637,27 +638,27 @@ export class MiniGame {
     );
   }
 
-  private static _tmpAxisMid = new THREE.Vector3();
-  private static _tmpDerivA = new THREE.Vector3();
+  private static _tmpAxisMid = new Vector3();
+  private static _tmpDerivA = new Vector3();
   private static _tmpPhysState: MGMPhysicsState = {
-    acceleration: new THREE.Vector3(),
-    velocity: new THREE.Vector3(),
+    acceleration: new Vector3(),
+    velocity: new Vector3(),
   };
   private static _tmpK1: MGMPhysicsState = {
-    acceleration: new THREE.Vector3(),
-    velocity: new THREE.Vector3(),
+    acceleration: new Vector3(),
+    velocity: new Vector3(),
   };
   private static _tmpK2: MGMPhysicsState = {
-    acceleration: new THREE.Vector3(),
-    velocity: new THREE.Vector3(),
+    acceleration: new Vector3(),
+    velocity: new Vector3(),
   };
   private static _tmpK3: MGMPhysicsState = {
-    acceleration: new THREE.Vector3(),
-    velocity: new THREE.Vector3(),
+    acceleration: new Vector3(),
+    velocity: new Vector3(),
   };
   private static _tmpK4: MGMPhysicsState = {
-    acceleration: new THREE.Vector3(),
-    velocity: new THREE.Vector3(),
+    acceleration: new Vector3(),
+    velocity: new Vector3(),
   };
 
   /**
@@ -985,53 +986,6 @@ export class MiniGame {
   runMiniGameScripts(){
     // Enemy/obstacle/player OnCreate already ran in initMiniGameObjects.
     // Go follows OnCreate; keep this hook for restart / late script bind.
-  }
-
-  /**
-   * Push MG OdysseyModel3Ds into the area lighting dynamics list.
-   * ModuleMG* `.model` / `.position` is the container (tunnel-local for followers)
-   * omit position so OdysseyLightingBinder uses each child model's world pose
-   * (same nearest light selection query point as scene AttachToObject gobs).
-   * Camera HUD stays unlit (IGNORE_LIGHTING / MG_CAMERA_HUD) — do not bind it.
-   */
-  collectLightingModels(
-    out: Array<{ model?: unknown; position?: THREE.Vector3 }>
-  ): void {
-    const pushModels = (models: OdysseyModel3D[] | undefined) => {
-      if(!models){ return; }
-      for(let i = 0; i < models.length; i++){
-        const model = models[i];
-        if(model?.materials){
-          out.push({ model });
-        }
-      }
-    };
-
-    const pushGunBanks = (gunBanks: { guns?: OdysseyModel3D[] }[] | undefined) => {
-      if(!gunBanks){ return; }
-      for(let i = 0; i < gunBanks.length; i++){
-        pushModels(gunBanks[i]?.guns);
-      }
-    };
-
-    const player = this.player;
-    if(player){
-      pushModels(player.models);
-      pushGunBanks(player.gunBanks);
-    }
-
-    for(let i = 0; i < this.enemies.length; i++){
-      const enemy = this.enemies[i];
-      if(!enemy){ continue; }
-      pushModels(enemy.models);
-      pushGunBanks(enemy.gunBanks);
-    }
-
-    for(let i = 0; i < this.obstacles.length; i++){
-      const obstacle = this.obstacles[i];
-      if(!obstacle){ continue; }
-      pushModels(obstacle.models);
-    }
   }
 
 }

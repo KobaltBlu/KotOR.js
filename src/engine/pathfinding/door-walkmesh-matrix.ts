@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Euler, Matrix4, Vector3 } from "@math";
 
 /**
  * Object-surface DWK/PWK LocalToWorld:
@@ -10,9 +10,9 @@ import * as THREE from "three";
  * @file door-walkmesh-matrix.ts
  */
 
-const _rot = new THREE.Matrix4();
-const _meshT = new THREE.Matrix4();
-const _worldVert = new THREE.Vector3();
+const _rot = new Matrix4();
+const _meshT = new Matrix4();
+const _worldVert = new Vector3();
 
 export type WalkmeshWorldAabbXY = {
   minX: number;
@@ -22,21 +22,21 @@ export type WalkmeshWorldAabbXY = {
 };
 
 export function composeDoorWalkmeshLocalToWorld(
-  out: THREE.Matrix4,
+  out: Matrix4,
   doorPosition: { x: number; y: number; z: number },
-  doorRotation: THREE.Euler,
+  doorRotation: Euler,
   meshPosition?: { x: number; y: number; z: number } | null,
-): THREE.Matrix4 {
+): Matrix4 {
   return composeObjectWalkmeshLocalToWorld(out, doorPosition, doorRotation, meshPosition);
 }
 
 /** Same LocalToWorld for doors (DWK) and placeables (PWK). */
 export function composeObjectWalkmeshLocalToWorld(
-  out: THREE.Matrix4,
+  out: Matrix4,
   objectPosition: { x: number; y: number; z: number },
-  objectRotation: THREE.Euler,
+  objectRotation: Euler,
   meshPosition?: { x: number; y: number; z: number } | null,
-): THREE.Matrix4 {
+): Matrix4 {
   const mx = meshPosition?.x ?? 0;
   const my = meshPosition?.y ?? 0;
   const mz = meshPosition?.z ?? 0;
@@ -54,7 +54,7 @@ export function composeObjectWalkmeshLocalToWorld(
  */
 export function walkmeshWorldAabbXY(
   vertices: ArrayLike<{ x: number; y: number; z: number }> | undefined,
-  matrixWorld: THREE.Matrix4 | undefined,
+  matrixWorld: Matrix4 | undefined,
   out?: WalkmeshWorldAabbXY,
 ): WalkmeshWorldAabbXY | undefined {
   if(!vertices?.length || !matrixWorld) return undefined;

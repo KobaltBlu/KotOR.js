@@ -1,4 +1,5 @@
 import { GameEventType } from "@core/enums/events/GameEventType";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEvent } from "@engine/events/GameEvent";
@@ -6,8 +7,7 @@ import type { Creature } from "@engine/module/Creature";
 import type { Area } from "@engine/module/Area";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
-import type { OdysseyModel3D } from "@engine/render/three/odyssey";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
@@ -20,7 +20,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 export class EventSummonCreature extends GameEvent {
 
   summonId = 0;
-  position = new THREE.Vector3();
+  position = new Vector3();
 
   constructor(){
     super();
@@ -49,7 +49,7 @@ export class EventSummonCreature extends GameEvent {
     if(!area) return;
 
     area.attachObject(creature);
-    void creature.loadModel?.().then((model: OdysseyModel3D) => {
+    void creature.loadModel?.().then((model: GpuOdysseyModel) => {
       if(!model) return;
       model.userData.gameObject = creature;
       model.hasCollision = true;

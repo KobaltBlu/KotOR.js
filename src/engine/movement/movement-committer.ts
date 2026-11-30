@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import { GameState } from "@engine/runtime/GameState";
@@ -32,7 +32,7 @@ export type CommitContext = {
   skipContact?: boolean;
 };
 
-const _disp = new THREE.Vector3();
+const _disp = new Vector3();
 
 export function commitMovement(
   creature: Creature,

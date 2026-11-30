@@ -1,7 +1,8 @@
+import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { GameState } from "@engine/runtime/GameState";
 import { GFFObject } from "@core/resource/GFFObject";
 import { placeableCameraOrientation } from "@engine/render/aurora-camera-orientation";
-import * as THREE from "three";
+import { Quaternion, Vector3 } from "@math";
 import { areaCameraSerializer } from "@engine/module/serialization/AreaCameraSerializer";
 
 /**
@@ -25,8 +26,8 @@ import { areaCameraSerializer } from "@engine/module/serialization/AreaCameraSer
  * console.log(camera.fov); // Field of view
  * console.log(camera.position); // Camera position
  *
- * // Get the Three.js camera object
- * const threeCamera = camera.perspectiveCamera;
+ * // Get the scene camera
+ * const sceneCamera = camera.perspectiveCamera;
  * ```
  *
  * @file AreaCamera.ts
@@ -37,31 +38,31 @@ import { areaCameraSerializer } from "@engine/module/serialization/AreaCameraSer
 export class AreaCamera {
   /** Unique identifier for this camera */
   cameraID: number;
-  
+
   /** Field of view angle in degrees */
   fov: number;
-  
+
   /** Camera height offset */
   height: number;
-  
+
   /** Microphone range for audio detection */
   micRange: number;
-  
+
   /** Camera orientation as a quaternion */
-  orientation: THREE.Quaternion = new THREE.Quaternion(0, 0, 0, 1);
-  
+  orientation: Quaternion = new Quaternion(0, 0, 0, 1);
+
   /** Camera pitch angle in degrees */
   pitch: number;
-  
-  /** The Three.js PerspectiveCamera instance */
-  perspectiveCamera: THREE.PerspectiveCamera;
-  
+
+  /** The scene PerspectiveCamera */
+  perspectiveCamera: PerspectiveCamera;
+
   /** Camera position in 3D space */
-  position: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-  
+  position: Vector3 = new Vector3(0, 0, 0);
+
   /** GFF template containing camera data */
   template: GFFObject;
-  
+
   /** Whether the camera has been initialized */
   initialized: boolean = false;
 
@@ -85,15 +86,15 @@ export class AreaCamera {
   }
 
   /**
-   * Loads camera data from the GFF template and builds the Three.js camera.
+   * Loads camera data from the GFF template and builds the scene camera.
    *
    * This method initializes all camera properties from the GFF data and creates
-   * the corresponding Three.js PerspectiveCamera instance.
+   * the corresponding scene PerspectiveCamera.
    *
    * @example
    * ```typescript
    * const camera = new AreaCamera(cameraGFF);
-   * camera.load; // Loads data and builds Three.js camera
+   * camera.load; // Loads data and builds the scene camera
    * ```
    */
   load(){
@@ -102,7 +103,7 @@ export class AreaCamera {
   }
 
   /**
-   * Builds the Three.js PerspectiveCamera instance from the camera properties.
+   * Builds the scene PerspectiveCamera from the camera properties.
    *
    * This method creates a new PerspectiveCamera with the configured field of view,
    * position, orientation, and other properties. It also applies a clipping hack
@@ -113,7 +114,7 @@ export class AreaCamera {
    * const camera = new AreaCamera;
    * camera.fov = 75;
    * camera.position.set(10, 5, 10);
-   * camera.buildCamera; // Creates the Three.js camera
+   * camera.buildCamera; // Creates the scene camera
    * ```
    */
   buildCamera(){
@@ -126,16 +127,16 @@ export class AreaCamera {
     // position.z += Height; FOV default 55;
     // orientation = YawPitchRoll(Yaw(q), Pitch(q)+Pitch, Roll(q)).
     // GFF Orientation is WXYZ (ReadFieldQuaternion).
-    // Aurora Camera and Three.js both look along local −Z.
+    // Aurora cameras and scene cameras both look along local −Z.
     // No near-plane pad — SetShot uses the rebuilt pose as-is.
     const fov = (typeof this.fov === 'number' && this.fov > 0) ? this.fov : 55;
-    this.perspectiveCamera = new THREE.PerspectiveCamera(
+    this.perspectiveCamera = new PerspectiveCamera(
       fov,
       GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(),
       0.1,
       1500
     );
-    this.perspectiveCamera.up = new THREE.Vector3(0, 0, 1);
+    this.perspectiveCamera.up = new Vector3(0, 0, 1);
 
     const height = typeof this.height === 'number' ? this.height : 0;
     this.perspectiveCamera.position.set(
@@ -145,7 +146,7 @@ export class AreaCamera {
     );
 
     const pitchDeg = typeof this.pitch === 'number' ? this.pitch : 0;
-    placeableCameraOrientation(this.orientation, pitchDeg, this.perspectiveCamera.quaternion);
+    placeableCameraOrientation(this.orientation, pitchDeg, this.perspectiveCamera.quaternion as unknown as Quaternion);
     this.perspectiveCamera.rotation.setFromQuaternion(this.perspectiveCamera.quaternion, 'YZX');
     this.perspectiveCamera.updateMatrixWorld(true);
 

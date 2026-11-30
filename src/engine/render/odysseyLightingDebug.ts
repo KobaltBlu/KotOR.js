@@ -1,54 +1,46 @@
 /**
- * Mutable runtime lighting / shadow knobs for cheat-console experimentation.
- * Defaults match the production constants in OdysseyShadow / OdysseyShadowManager.
- * (Numeric literals are duplicated here to avoid a circular import with OdysseyShadow.)
+ * Mutable runtime shadow knobs for cheat-console and debug-panel tuning
+ * (lightget / lightset / lightreset). Defaults are the production values the
+ * WebGPU shadow path uses; the game view applies them every frame.
  */
 
-import {
-  ODYSSEY_SHADOW_MAP_DEPTH_BIAS,
-  ODYSSEY_SHADOW_MAP_LIGHT_BIAS,
-} from '@engine/render/odysseyShadowMap';
 import { ODYSSEY_SHADOW_MIN_VERTEX_COLOR } from '@engine/render/odysseyLighting';
 
 export interface IOdysseyLightingDebugValues {
-  /** Multiplier on opacity for local lamps. */
+  /** Shadow strength multiplier for local lamps. */
   strengthScaleLocal: number;
-  /** Multiplier on opacity for area/sun lights. */
+  /** Shadow strength multiplier for area/sun lights. */
   strengthScaleDistant: number;
-  /** Soft ON: local UV tap spacing (texels). */
+  /** Soft shadows: local lights' PCF tap spacing in texels. */
   softTexelSpreadLocal: number;
-  /** Soft ON: distant UV tap spacing (texels). */
+  /** Soft shadows: distant lights' PCF tap spacing in texels. */
   softTexelSpreadDistant: number;
-  /** Soft ON: local depth compare half-width. */
+  /** Soft shadows: local lights' depth compare half-width. */
   softDepthWidthLocal: number;
-  /** Soft ON: distant depth compare half-width. */
+  /** Soft shadows: distant lights' depth compare half-width. */
   softDepthWidthDistant: number;
-  /** Hard/soft radial fade start fraction of influence. */
+  /** Hard shadows: radial fade start, as a fraction of the light's influence. */
   influenceFadeStart: number;
-  /** Soft mode radial fade start fraction. */
+  /** Soft shadows: radial fade start (a gentler disk falloff). */
   influenceFadeStartSoft: number;
-  /** Hard map UV border fade width. */
+  /** Hard shadows: shadow map UV border fade width. */
   mapEdgeFade: number;
-  /** Soft map UV border fade width. */
+  /** Soft shadows: shadow map UV border fade width. */
   mapEdgeFadeSoft: number;
-  /** Floor-receiver bias scale under lightmaps. */
+  /** Receiver bias scale on lightmapped floors. */
   floorBiasScale: number;
-  /** Min worldNormal.z for floor bias path. */
+  /** Min receiver normal z for the floor bias path. */
   contactNormalZ: number;
-  /** Packed NDC constant bias (shader compare). */
+  /** Constant receiver bias (shadow NDC). */
   constantBias: number;
-  /** Slope-scale bias coefficient. */
+  /** Slope-scaled receiver bias coefficient. */
   slopeBias: number;
-  /** Three.js LightShadow.bias for depth pass. */
-  lightBias: number;
-  /** ProjectDynamicShadow darkness floor (0.25). */
+  /** Darkness floor of a full-strength shadow (ProjectDynamicShadow 0.25). */
   minVertexColor: number;
-  /** Soft sticky: challenger hold time (seconds). */
-  softStickyHoldSec: number;
-  /** Soft sticky: score margin to start hold. */
+  /** Seconds a shadow light takes to fade in (out is twice as fast). */
+  shadowFadeSec: number;
+  /** Score margin a challenger needs to take a shadow from its holder. */
   softStickyScoreMargin: number;
-  /** Soft sticky: score margin for instant swap. */
-  softStickyInstantMargin: number;
 }
 
 export type OdysseyLightingDebugKey = keyof IOdysseyLightingDebugValues;
@@ -66,42 +58,22 @@ export const ODYSSEY_LIGHTING_DEBUG_DEFAULTS: Readonly<IOdysseyLightingDebugValu
   mapEdgeFadeSoft: 0.12,
   floorBiasScale: 0.15,
   contactNormalZ: 0.5,
-  constantBias: ODYSSEY_SHADOW_MAP_DEPTH_BIAS,
+  constantBias: 0.001,
   slopeBias: 0.001,
-  lightBias: ODYSSEY_SHADOW_MAP_LIGHT_BIAS,
   minVertexColor: ODYSSEY_SHADOW_MIN_VERTEX_COLOR,
-  softStickyHoldSec: 0.3,
+  shadowFadeSec: 0.3,
   softStickyScoreMargin: 0.08,
-  softStickyInstantMargin: 0.25,
 });
 
 /** Keys shown in the cheat console Lighting panel (stable order). */
-export const ODYSSEY_LIGHTING_DEBUG_KEYS: readonly OdysseyLightingDebugKey[] = Object.freeze([
-  'strengthScaleLocal',
-  'strengthScaleDistant',
-  'softTexelSpreadLocal',
-  'softTexelSpreadDistant',
-  'softDepthWidthLocal',
-  'softDepthWidthDistant',
-  'influenceFadeStart',
-  'influenceFadeStartSoft',
-  'mapEdgeFade',
-  'mapEdgeFadeSoft',
-  'floorBiasScale',
-  'contactNormalZ',
-  'constantBias',
-  'slopeBias',
-  'lightBias',
-  'minVertexColor',
-  'softStickyHoldSec',
-  'softStickyScoreMargin',
-  'softStickyInstantMargin',
-]);
+export const ODYSSEY_LIGHTING_DEBUG_KEYS: readonly OdysseyLightingDebugKey[] = Object.freeze(
+  Object.keys(ODYSSEY_LIGHTING_DEBUG_DEFAULTS) as OdysseyLightingDebugKey[],
+);
 
 class OdysseyLightingDebugClass {
   readonly values: IOdysseyLightingDebugValues = { ...ODYSSEY_LIGHTING_DEBUG_DEFAULTS };
 
-  /** Bumped on every mutation — binder uses this to invalidate early-outs. */
+  /** Bumped on every mutation. */
   revision = 0;
 
   get(key: OdysseyLightingDebugKey): number {
@@ -129,8 +101,7 @@ class OdysseyLightingDebugClass {
   /** Snapshot for dump / lightget with no args. */
   dump(): Record<string, number> {
     const out: Record<string, number> = {};
-    for(let i = 0; i < ODYSSEY_LIGHTING_DEBUG_KEYS.length; i++){
-      const k = ODYSSEY_LIGHTING_DEBUG_KEYS[i];
+    for(const k of ODYSSEY_LIGHTING_DEBUG_KEYS){
       out[k] = this.values[k];
     }
     return out;
@@ -140,15 +111,12 @@ class OdysseyLightingDebugClass {
     return Object.prototype.hasOwnProperty.call(this.values, raw);
   }
 
-  /**
-   * Resolve a key case-insensitively (cheat console lowercases the whole command).
-   */
+  /** Resolve a key case-insensitively (the cheat console lowercases the whole command). */
   resolveKey(raw: string | undefined): OdysseyLightingDebugKey | null {
     if(raw == null || raw === ''){ return null; }
     if(this.isKey(raw)){ return raw; }
     const lower = raw.toLowerCase();
-    for(let i = 0; i < ODYSSEY_LIGHTING_DEBUG_KEYS.length; i++){
-      const k = ODYSSEY_LIGHTING_DEBUG_KEYS[i];
+    for(const k of ODYSSEY_LIGHTING_DEBUG_KEYS){
       if(k.toLowerCase() === lower){ return k; }
     }
     return null;

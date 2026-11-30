@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
@@ -284,7 +284,7 @@ export class CreaturePerceptionService {
     toTarget.z = 0;
     if(toTarget.lengthSq() > 0.0001){
       toTarget.normalize();
-      const facing = this.host.getFacingVector?.() || new THREE.Vector3(0, 1, 0);
+      const facing = this.host.getFacingVector?.() || new Vector3(0, 1, 0);
       facing.z = 0;
       if(facing.lengthSq() > 0.0001){
         facing.normalize();

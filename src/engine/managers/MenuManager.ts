@@ -274,8 +274,6 @@ export class MenuManager {
 
   static Update(delta = 0){
     GameState.CursorManager.updateCursor();
-    GameState.CursorManager.cursor.material.depthTest = false;
-    GameState.CursorManager.cursor.material.depthWrite = false;
     GameState.CursorManager.cursor.renderOrder = 9999999;
 
     // UpdatePulsing — triangle wave between 0.4 and 1.0 over 0.75s half-cycles.

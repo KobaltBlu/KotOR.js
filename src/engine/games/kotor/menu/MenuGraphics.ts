@@ -2,6 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUISlider, GUICheckBox } from "@engine/gui";
 import type { GFFObject } from "@core/resource/GFFObject";
+import type { GFFStruct } from "@core/resource/GFFStruct";
 import {
   cloneGuiControl, findGuiControl, getGuiControlExtent, getGuiControlsField, getMaxGuiControlId,
   insertGuiMoveToAbove, setGuiControlExtent, setGuiControlId, setGuiControlTag, setGuiControlText,
@@ -52,20 +53,29 @@ export class MenuGraphics extends GameMenu {
     this.voidFill = true;
   }
 
-  /** Add BTN_GUIOPTIONS, styled like BTN_ADVANCED, one row above it. */
+  /** Add BTN_GUIOPTIONS, styled like BTN_ADVANCED. */
   protected onMenuGFFLoaded(gff: GFFObject): void {
     const advanced = findGuiControl(gff, 'BTN_ADVANCED');
     const controls = getGuiControlsField(gff);
     if(!advanced || !controls) return;
 
     const button = cloneGuiControl(advanced);
-    const extent = getGuiControlExtent(advanced);
     setGuiControlTag(button, 'BTN_GUIOPTIONS');
     setGuiControlId(button, getMaxGuiControlId(gff) + 1);
-    setGuiControlExtent(button, { top: extent.top - extent.height - GUI_OPTIONS_BUTTON_GAP });
     setGuiControlText(button, GUI_OPTIONS_BUTTON_TEXT);
+    const below = this.placeGuiOptionsButton(gff, button, advanced);
     controls.addChildStruct(button);
-    insertGuiMoveToAbove(gff, button, advanced);
+    insertGuiMoveToAbove(gff, button, below);
+  }
+
+  /**
+   * Position BTN_GUIOPTIONS; returns the control it sits above in the pad
+   * order. K1: one row above Advanced Options.
+   */
+  protected placeGuiOptionsButton(_gff: GFFObject, button: GFFStruct, advanced: GFFStruct): GFFStruct {
+    const extent = getGuiControlExtent(advanced);
+    setGuiControlExtent(button, { top: extent.top - extent.height - GUI_OPTIONS_BUTTON_GAP });
+    return advanced;
   }
 
   protected setDescriptionText(text: string) {

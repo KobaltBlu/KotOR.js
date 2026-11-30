@@ -1,11 +1,13 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
+import type { IModelHandle } from "@engine/interface/odyssey/IModelHandle";
 import { GameState } from "@engine/runtime/GameState";
-import { MDLLoader, TextureLoader } from "@engine/loaders";
+import { MDLLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 
@@ -34,9 +36,9 @@ export type AmmunitionTypeRow = {
 /** ResolveRangedHit fallback when impact node missing. */
 export const PROJECTILE_IMPACT_Z_OFFSET = 1.25;
 
-const _tmpOrigin = new THREE.Vector3();
-const _tmpTarget = new THREE.Vector3();
-const _tmpDir = new THREE.Vector3();
+const _tmpOrigin = new Vector3();
+const _tmpTarget = new Vector3();
+const _tmpDir = new Vector3();
 
 function pickResRef(...candidates: (string | undefined | null)[]): string {
   for(let i = 0; i < candidates.length; i++){
@@ -59,19 +61,11 @@ function pickRowResRef(row: Record<string, any> | undefined, ...keys: string[]):
 }
 
 function tryModelNodeWorldPos(
-  model: OdysseyModel3D | undefined,
-  names: string[],
-  out: THREE.Vector3
+  model: IModelHandle | undefined,
+  names: readonly string[],
+  out: Vector3
 ): boolean {
-  if(!model?.nodes) return false;
-  for(let i = 0; i < names.length; i++){
-    const node = model.nodes.get(names[i]) || (model as any)[names[i]];
-    if(node && typeof node.getWorldPosition === 'function'){
-      node.getWorldPosition(out);
-      return true;
-    }
-  }
-  return false;
+  return !!model?.getNodeWorldPosition?.(names, out);
 }
 
 /**
@@ -96,14 +90,14 @@ export function getAmmunitionTypeRow(weapon: Item | undefined): AmmunitionTypeRo
  */
 export function getProjectileImpactPosition(
   target: GameObject | undefined,
-  out: THREE.Vector3 = new THREE.Vector3()
-): THREE.Vector3 {
+  out: Vector3 = new Vector3()
+): Vector3 {
   if(!target){
     out.set(0, 0, 0);
     return out;
   }
 
-  const model = (target as Creature).model as OdysseyModel3D | undefined;
+  const model = (target as Creature).model;
   if(tryModelNodeWorldPos(model, ['impact'], out)){
     return out;
   }
@@ -116,11 +110,10 @@ export function getProjectileImpactPosition(
 function getMuzzleHookPosition(
   creature: Creature,
   offHand: boolean,
-  out: THREE.Vector3
-): THREE.Vector3 {
-  const hand = offHand ? creature.model?.lhand : creature.model?.rhand;
+  out: Vector3
+): Vector3 {
   const weapon = offHand ? creature.equipment?.LEFTHAND : creature.equipment?.RIGHTHAND;
-  const weaponModel = weapon?.model as OdysseyModel3D | undefined;
+  const weaponModel = weapon?.model;
 
   // : rbullet/lbullet on creature, else bullethook on equipped weapon
   if(offHand){
@@ -135,8 +128,7 @@ function getMuzzleHookPosition(
     return out;
   }
 
-  if(hand && typeof hand.getWorldPosition === 'function'){
-    hand.getWorldPosition(out);
+  if(tryModelNodeWorldPos(creature.model, [offHand ? 'lhand' : 'rhand'], out)){
     return out;
   }
 
@@ -145,7 +137,7 @@ function getMuzzleHookPosition(
   return out;
 }
 
-function playShotSound(resRef: string, position: THREE.Vector3, creature: Creature){
+function playShotSound(resRef: string, position: Vector3, creature: Creature){
   if(!resRef) return;
   const emitter = creature.audioEmitter;
   if(!emitter) return;
@@ -155,7 +147,7 @@ function playShotSound(resRef: string, position: THREE.Vector3, creature: Creatu
 }
 
 /** projectile SetAnimation case 1 → travel01. */
-export function playSpellProjectileTravelAnimation(model: OdysseyModel3D){
+export function playSpellProjectileTravelAnimation(model: GpuOdysseyModel){
   if(model.playAnimation('travel01', true)){
     // Apply t=0 controllers immediately (travel01 length is often 0) so birthRate is live
     // before the first emitter tick.
@@ -170,7 +162,7 @@ export function playSpellProjectileTravelAnimation(model: OdysseyModel3D){
 }
 
 /** projectile SetAnimation case 2 → impact01 (non-looping). */
-function playImpactAnimation(model: OdysseyModel3D){
+function playImpactAnimation(model: GpuOdysseyModel){
   if(model.playAnimation('impact01', false)){
     model.animationManager?.update?.(0);
     return;
@@ -182,7 +174,7 @@ function playImpactAnimation(model: OdysseyModel3D){
 }
 
 /** CreateMuzzleFlash plays "impact". */
-function playMuzzleFlashAnimation(model: OdysseyModel3D){
+function playMuzzleFlashAnimation(model: GpuOdysseyModel){
   if(model.playAnimation('impact', true)){
     model.animationManager?.update?.(0);
     return;
@@ -191,7 +183,7 @@ function playMuzzleFlashAnimation(model: OdysseyModel3D){
 }
 
 /** @deprecated Use {@link playSpellProjectileTravelAnimation}. */
-function playTravelAnimation(model: OdysseyModel3D){
+function playTravelAnimation(model: GpuOdysseyModel){
   playSpellProjectileTravelAnimation(model);
 }
 
@@ -200,9 +192,9 @@ function playTravelAnimation(model: OdysseyModel3D){
  */
 export class CombatProjectile {
   owner: Creature;
-  model: OdysseyModel3D | undefined;
-  origin: THREE.Vector3 = new THREE.Vector3();
-  target: THREE.Vector3 = new THREE.Vector3();
+  model: GpuOdysseyModel | undefined;
+  origin: Vector3 = new Vector3();
+  target: Vector3 = new Vector3();
   durationMs: number = 1;
   elapsedMs: number = 0;
   completed: boolean = false;
@@ -234,9 +226,11 @@ export class CombatProjectile {
     }
   }
 
-  attachModel(model: OdysseyModel3D){
+  attachModel(model: GpuOdysseyModel){
     this.modelPending = false;
     this.model = model;
+    // This bolt flies and animates it.
+    model.animatedByOwner = true;
     const t = this.flightT();
     this.syncModelTransform(t);
     // Matrix must be current before any emitter tick (Inherit/trail world samples).
@@ -385,14 +379,14 @@ export function spawnCombatProjectile(
         projectile.modelPending = false;
         return;
       }
-      OdysseyModel3D.FromMDL(mdl, { context: owner.context || GameState }).then(async (model: OdysseyModel3D) => {
+      GameModels.create(mdl, { context: owner.context || GameState }).then(async (model: GpuOdysseyModel) => {
         if(projectile.disposed){
           projectile.modelPending = false;
           try{ model.dispose(); }catch(_e){ /* ignore */ }
           return;
         }
-        // Emitters enqueue Fx_laser_* during FromMDL — wait so additive samples aren't black/empty.
-        try{ await TextureLoader.LoadQueue(); }catch(_e){ /* ignore */ }
+        // Wait for its textures so the first additive samples aren't black / empty.
+        try{ await model.ready; }catch(_e){ /* ignore */ }
         if(projectile.disposed){
           projectile.modelPending = false;
           try{ model.dispose(); }catch(_e){ /* ignore */ }
@@ -412,8 +406,8 @@ export function spawnCombatProjectile(
   if(muzzle){
     const flashOrigin = _tmpOrigin.clone();
     MDLLoader.loader.load(muzzle).then((mdl: OdysseyModel) => {
-      OdysseyModel3D.FromMDL(mdl, { context: owner.context || GameState }).then(async (flash: OdysseyModel3D) => {
-        try{ await TextureLoader.LoadQueue(); }catch(_e){ /* ignore */ }
+      GameModels.create(mdl, { context: owner.context || GameState }).then(async (flash: GpuOdysseyModel) => {
+        try{ await flash.ready; }catch(_e){ /* ignore */ }
         flash.position.copy(flashOrigin);
         GameState.group.effects.add(flash);
         playMuzzleFlashAnimation(flash);

@@ -1,8 +1,9 @@
 import { GameMenu } from "@engine/gui";
+import { GameModels } from "@engine/render/gpu/GameModels";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUIControl, GUILabel, GUIButton } from "@engine/gui";
 import { truncDiv } from "@engine/gui/GUICoord";
 import { TextureLoader } from "@engine/loaders";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { CharGenClasses } from "@engine/games/CharGenClasses";
 import { GameState } from "@engine/runtime/GameState";
 
@@ -155,8 +156,9 @@ export class CharGenClass extends GameMenu {
 
       if(_3dViewModel) _3dViewModel.removeFromParent();
 
-      OdysseyModel3D.FromMDL(GameState.CharGenManager.cgbody_light, {
-        onComplete: (background_model: OdysseyModel3D) => {
+      GameModels.create(GameState.CharGenManager.cgbody_light, {
+        context: _3dView
+      }).then((background_model: GpuOdysseyModel) => {
           GameState.CharGenManager.models.set(nth, background_model);
           _3dViewModel = background_model;
           _3dView.addModel(_3dViewModel);
@@ -166,7 +168,7 @@ export class CharGenClass extends GameMenu {
           _3dView.setViewAngle();
           creature.load();
           creature.setContext(_3dView);
-          creature.loadModel().then((creature_model: OdysseyModel3D) => {
+          creature.loadModel().then((creature_model: GpuOdysseyModel) => {
             creature.model.position.set(0, 0, 0);
             creature.model.rotation.z = -Math.PI / 2;
             _3dView.addModel(creature.model);
@@ -182,11 +184,7 @@ export class CharGenClass extends GameMenu {
               resolve();
             });
           });
-        },
-        // Preview context owns its LightManager; keep manager registration on.
-        manageLighting: true,
-        context: _3dView
-      });
+      }).catch(() => resolve());
     });
   }
 

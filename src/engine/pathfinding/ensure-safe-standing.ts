@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
 import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
@@ -13,7 +13,7 @@ import { teleportObject } from "@engine/movement/teleport";
  * @returns true if the creature was teleported to a safe stand.
  */
 
-const _safeStand = new THREE.Vector3();
+const _safeStand = new Vector3();
 
 export function ensureSafeStandingPosition(creature: Creature): boolean {
   const area = creature?.area;

@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import { probeDriveStepClear } from "@engine/pathfinding/drive-step-clear";
@@ -61,7 +61,7 @@ export class PartyFollowPath {
   /** Valid point count capped at 100. */
   count = 0;
   /** Last clear LOS sample when a wall break inserts an intermediate point. */
-  private lastClear = new THREE.Vector3();
+  private lastClear = new Vector3();
   private hasLastClear = false;
 
   /** Per party-slot ring cursor for teleport catch-up. */
@@ -69,14 +69,14 @@ export class PartyFollowPath {
   /** Cached goal index from recalculateFollowPoints. */
   memberGoalIndex: number[] = [0, 0, 0];
   private memberGoal = [
-    new THREE.Vector3(),
-    new THREE.Vector3(),
-    new THREE.Vector3(),
+    new Vector3(),
+    new Vector3(),
+    new Vector3(),
   ];
-  private readonly _tmp = new THREE.Vector3();
-  private readonly _tmp2 = new THREE.Vector3();
+  private readonly _tmp = new Vector3();
+  private readonly _tmp2 = new Vector3();
 
-  reset(leaderPos?: THREE.Vector3, bearing: number = 0){
+  reset(leaderPos?: Vector3, bearing: number = 0){
     this.writeHead = 0;
     this.count = 0;
     this.hasLastClear = false;
@@ -243,7 +243,7 @@ export class PartyFollowPath {
    */
   getPointBackFromStart(
     distance: number,
-    out: THREE.Vector3,
+    out: Vector3,
     outIndex: { value: number },
     stopAtCursor?: number
   ): boolean {
@@ -321,7 +321,7 @@ export class PartyFollowPath {
    * Goal for party member at party index (1 or 2). Falls back if ring cold.
    * Recalc/teleport use center trail points.
    */
-  getFollowGoal(partyIndex: number, out: THREE.Vector3): boolean {
+  getFollowGoal(partyIndex: number, out: Vector3): boolean {
     if(partyIndex < 1 || partyIndex > 2) return false;
     if(this.count < 3) return false;
     out.copy(this.memberGoal[partyIndex]);
@@ -336,8 +336,8 @@ export class PartyFollowPath {
   advancePointOnPath(
     budget: number,
     partyIndex: number,
-    from: THREE.Vector3,
-    outAdvanced: THREE.Vector3,
+    from: Vector3,
+    outAdvanced: Vector3,
     outIndex: { value: number }
   ): number {
     outAdvanced.copy(from);
@@ -434,7 +434,7 @@ export class PartyFollowPath {
     centerY: number,
     centerZ: number,
     bearing: number,
-    out: THREE.Vector3
+    out: Vector3
   ): void {
     const cos = Math.cos(bearing);
     const sin = Math.sin(bearing);
@@ -456,7 +456,7 @@ export class PartyFollowPath {
    * Waiting / Offset approach goal — recalculated center + formation lateral
    * rotated by trail bearing.
    */
-  getApproachGoal(partyIndex: number, out: THREE.Vector3): boolean {
+  getApproachGoal(partyIndex: number, out: Vector3): boolean {
     if(!this.getFollowGoal(partyIndex, out)) return false;
     const goalIdx = this.memberGoalIndex[partyIndex] ?? 0;
     const bearing = this.points[goalIdx]?.bearing ?? 0;
@@ -468,7 +468,7 @@ export class PartyFollowPath {
    * Pick a waiting-state trail back-point into member goals.
    * @returns false if ring too cold or trail back-walk fails.
    */
-  pickWaitingForPathGoal(partyIndex: number, outCenter: THREE.Vector3): boolean {
+  pickWaitingForPathGoal(partyIndex: number, outCenter: Vector3): boolean {
     if(partyIndex < 1 || partyIndex > 2) return false;
     if(this.count <= 4) return false;
     const idxBox = { value: 0 };
@@ -609,7 +609,7 @@ export class PartyFollowPath {
   teleportForward(
     partyIndex: number,
     area: Area | undefined,
-    out: THREE.Vector3
+    out: Vector3
   ): boolean {
     if(partyIndex < 1 || partyIndex > 2 || this.count < 3) return false;
 
@@ -650,8 +650,8 @@ export const partyFollowPath = new PartyFollowPath();
 function followTrailLineClear(
   area: Area,
   leader: Creature,
-  from: THREE.Vector3,
-  to: THREE.Vector3
+  from: Vector3,
+  to: Vector3
 ): boolean {
   const perspace = getPathPersonalSpace(leader);
   const probe = probeDriveStepClear(area, from, to, {

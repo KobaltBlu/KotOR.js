@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const mockParty: unknown[] = [];
 const mockGameState = {
@@ -32,7 +32,7 @@ jest.mock("@engine/runtime/GameState", () => ({
 const mockTestDirectLine = jest.fn(() => ({
   ok: true,
   code: 1,
-  clearPoint: new THREE.Vector3(),
+  clearPoint: new Vector3(),
   clearT: 1,
 }));
 
@@ -46,7 +46,7 @@ jest.mock("@engine/pathfinding/drive-step-clear", () => ({
   probeDriveStepClear: () => ({
     clear: true,
     clearT: 1,
-    clearPoint: new THREE.Vector3(),
+    clearPoint: new Vector3(),
     code: 1,
   }),
   getDriveProbeCount: () => 0,
@@ -101,7 +101,7 @@ import type { Creature } from "@engine/module/Creature";
 
 function makeCreature(x: number, y: number, z = 0): Creature {
   const creature = {
-    position: new THREE.Vector3(x, y, z),
+    position: new Vector3(x, y, z),
     rotation: { z: 0 },
     area: undefined,
     partyFollowInfo: { inSafetyRange: 0 },
@@ -109,7 +109,7 @@ function makeCreature(x: number, y: number, z = 0): Creature {
     setComputedPath: () => {},
     setAnimationState: () => {},
     setFacing: () => {},
-    setPosition(v: THREE.Vector3 | number, yy = 0, zz = 0){
+    setPosition(v: Vector3 | number, yy = 0, zz = 0){
       if(typeof v === 'object'){
         creature.position.copy(v);
       }else{
@@ -166,7 +166,7 @@ describe("WaitingForPath cold-ring hold", () => {
     mockTestDirectLine.mockImplementation(() => ({
       ok: true,
       code: 1,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
       clearT: 1,
     }));
   });
@@ -186,7 +186,7 @@ describe("WaitingForPath cold-ring hold", () => {
     runtime.lastSampleY = companion.position.y;
     runtime.lastSampleZ = companion.position.z;
     // Phantom close lateral beside leader — old bug chased this
-    const coldLateral = new THREE.Vector3(1.5, 0, 0);
+    const coldLateral = new Vector3(1.5, 0, 0);
 
     const step = stepPartyFollowState(
       runtime, companion, leader, coldLateral, 0.016
@@ -221,7 +221,7 @@ describe("WaitingForPath cold-ring hold", () => {
     (companion as { area: object }).area = {
       path: { traverseToPoint: () => undefined },
     };
-    const offset = new THREE.Vector3(companion.position.x, companion.position.y, 0);
+    const offset = new Vector3(companion.position.x, companion.position.y, 0);
 
     stepPartyFollowState(runtime, companion, leader, offset, 0.016);
 
@@ -334,7 +334,7 @@ describe("Offset direct trail stepping", () => {
 
     (companion as { area: object }).area = {
       path: {
-        traverseToPoint: (_o: unknown, _from: THREE.Vector3, to: THREE.Vector3) => ({
+        traverseToPoint: (_o: unknown, _from: Vector3, to: Vector3) => ({
           points: [{ vector: to.clone() }],
           fixWalkEdges: () => {},
           setColor: () => {},
@@ -343,12 +343,12 @@ describe("Offset direct trail stepping", () => {
           pop: () => {},
         }),
       },
-      getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
       isPointWalkable: () => true,
     };
 
     // Mid-band offset: dist ≈ 2.3 (between COMFORT 2.0 and REPATH 3.5)
-    const offset = new THREE.Vector3(companion.position.x - 2.3, -0.7, 0);
+    const offset = new Vector3(companion.position.x - 2.3, -0.7, 0);
 
     const runtime = createFollowRuntime();
     runtime.state = PartyFollowState.Offset;
@@ -394,7 +394,7 @@ describe("Offset direct trail stepping", () => {
       runtime.pathPointY = companion.position.y;
       runtime.pathPointZ = companion.position.z;
 
-      const offset = new THREE.Vector3(1.5, -0.7, 0);
+      const offset = new Vector3(1.5, -0.7, 0);
       stepPartyFollowState(runtime, companion, leader, offset, 0.1);
       return Math.hypot(companion.position.x - 2.5, companion.position.y + 0.5);
     };
@@ -413,7 +413,7 @@ describe("Offset direct trail stepping", () => {
 
     const runtime = createFollowRuntime();
     runtime.state = PartyFollowState.Offset;
-    const farOffset = new THREE.Vector3(5, 0, 0); // dist 5 ≥ 3.5
+    const farOffset = new Vector3(5, 0, 0); // dist 5 ≥ 3.5
 
     stepPartyFollowState(runtime, companion, leader, farOffset, 0.016);
     expect(runtime.state).not.toBe(PartyFollowState.Offset);
@@ -456,7 +456,7 @@ describe("Moving direct follow rate scaling", () => {
       const companion = makeCreature(0, 0, 0) as Creature & { movementSpeed: number };
       companion.movementSpeed = movementSpeed;
       (companion as { getWalkSpeed: () => number }).getWalkSpeed = () => 2.0;
-      driveTowardOffset(companion, new THREE.Vector3(10, 0, 0), 1.0, false);
+      driveTowardOffset(companion, new Vector3(10, 0, 0), 1.0, false);
       return companion.position.x;
     };
 
@@ -477,7 +477,7 @@ describe("Offset stale field17 LOS (Carth stuck walk)", () => {
     mockTestDirectLine.mockReturnValue({
       ok: true,
       code: 1,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
       clearT: 1,
     });
     mockIsPthThinLineClear.mockReset();
@@ -493,14 +493,14 @@ describe("Offset stale field17 LOS (Carth stuck walk)", () => {
 
     mockIsPthThinLineClear.mockImplementation((
       _area: unknown,
-      from: THREE.Vector3
+      from: Vector3
     ) => {
       return Math.hypot(from.x - companion.position.x, from.y - companion.position.y) < 0.6;
     });
 
     (companion as { area: object }).area = {
       path: {
-        traverseToPoint: (_o: unknown, _from: THREE.Vector3, to: THREE.Vector3) => ({
+        traverseToPoint: (_o: unknown, _from: Vector3, to: Vector3) => ({
           points: [{ vector: to.clone() }],
           fixWalkEdges: () => {},
           setColor: () => {},
@@ -509,7 +509,7 @@ describe("Offset stale field17 LOS (Carth stuck walk)", () => {
           pop: () => {},
         }),
       },
-      getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
       isPointWalkable: () => true,
     };
 
@@ -553,7 +553,7 @@ describe("Offset stale field17 LOS (Carth stuck walk)", () => {
           setColor: () => {},
         }),
       },
-      getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
       isPointWalkable: () => true,
     };
 
@@ -571,7 +571,7 @@ describe("Offset stale field17 LOS (Carth stuck walk)", () => {
     runtime.pathPointZ = companion.position.z;
 
     // Within comfort (~1.5)
-    const offset = new THREE.Vector3(0, 0, 0);
+    const offset = new Vector3(0, 0, 0);
     const first = stepPartyFollowState(runtime, companion, leader, offset, 0.05);
     expect(runtime.state).toBe(PartyFollowState.Offset);
     expect(first.continueInner).toBe(false);

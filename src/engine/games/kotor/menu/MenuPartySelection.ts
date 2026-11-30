@@ -8,7 +8,6 @@ import { Creature } from "@engine/module/Creature";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
-import * as THREE from "three";
 
 const TLK_REMOVE = 38456;
 const TLK_ADD = 38455;

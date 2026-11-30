@@ -1,6 +1,8 @@
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { MenuUpgrade as K1_MenuUpgrade } from "@engine/games/kotor/menu/MenuUpgrade";
-import { UpgradeCategory, getSlotCount, getSlotInfos } from "@engine/games/item-upgrade-utils";
+import type { Item } from "@engine/module/Item";
+import { GameState } from "@engine/runtime/GameState";
+import { UpgradeCategory, getSlotCount, getSlotInfos, listCompatibleComponents, tlk } from "@engine/games/item-upgrade-utils";
 
 /**
  * MenuUpgrade class — TSL upgrade_p with six lightsaber slots.
@@ -118,6 +120,68 @@ export class MenuUpgrade extends K1_MenuUpgrade {
 
   uiIndexToSlotIndex(uiIndex: number): number {
     return uiIndex;
+  }
+
+  /** OnPanelAdded: the item's name replaces the layout's placeholder; slot name and properties start empty. */
+  show() {
+    super.show();
+    this.LBL_TITLE?.setText(this.workingItem?.getName?.() || '');
+    this.LBL_SLOTNAME?.setText('');
+    this.LBL_PROPERTY?.setText('');
+  }
+
+  /**
+   * Slots draw faded unless filled, or the inventory holds a component the
+   * item is high enough level for (the first empty slot of a type takes it).
+   * The colour crystal slot always draws full.
+   */
+  updateSlotIcons() {
+    super.updateSlotIcons();
+    if(!this.workingItem) return;
+    const labels = this.getSlotLabels();
+    for(let ui = 0; ui < labels.length; ui++){
+      const slotIndex = this.uiIndexToSlotIndex(ui);
+      const lbl = labels[ui];
+      const slot = this.slots[slotIndex];
+      if(!lbl || !slot) continue;
+      lbl.borderAlpha = this.slotHasUpgradeOnHand(slotIndex) ? 1 : 0.25;
+    }
+  }
+
+  slotHasUpgradeOnHand(slotIndex: number): boolean {
+    const slot = this.slots[slotIndex];
+    if(slot.component || slot.info.isCrystal) return true;
+    for(let i = 0; i < slotIndex; i++){
+      const earlier = this.slots[i];
+      if(!earlier.component && earlier.info.upgradeType === slot.info.upgradeType) return false;
+    }
+    return listCompatibleComponents(this.workingItem, this.category, slotIndex, this.slots)
+      .some((choice) => choice.item && !choice.isRemove && !choice.locked);
+  }
+
+  /**
+   * OnEnterSlot: a filled slot shows the component's name and its property
+   * lines; an empty one shows the slot name (and, off the lightsaber, what
+   * the slot's upgrade row adds).
+   */
+  showSlotInfo(slotIndex: number) {
+    if(slotIndex < 0 || slotIndex >= this.slots.length) return;
+    const slot = this.slots[slotIndex];
+    if(slot.component){
+      this.LBL_SLOTNAME?.setText(slot.component.getName?.() || tlk(slot.info.nameStrRef));
+      this.LBL_PROPERTY?.setText(slot.component.getPropertiesOnlyDescription?.() || '');
+      return;
+    }
+    this.LBL_SLOTNAME?.setText(tlk(slot.info.nameStrRef));
+    const keyed = this.category === UpgradeCategory.LIGHTSABER || slot.upgradeRow < 0
+      ? ''
+      : this.workingItem?.getKeyedPropertyString?.(slot.upgradeRow) || '';
+    this.LBL_PROPERTY?.setText(keyed);
+  }
+
+  /** FinishUpgrading hands back to the upgrade selector, not the K1 item list. */
+  onUpgradeFinished(item: Item) {
+    (GameState.MenuManager.MenuUpgradeSelect as { onUpgradeFinished?: (item: Item) => void } | undefined)?.onUpgradeFinished?.(item);
   }
 
   showItems(showList: boolean) {

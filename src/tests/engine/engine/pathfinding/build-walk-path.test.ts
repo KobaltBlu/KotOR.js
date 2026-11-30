@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const mockPathHopsAreWalkClear = jest.fn(() => true);
 
@@ -27,7 +27,7 @@ import {
   type PathFindInfoLite,
 } from "@engine/pathfinding/build-walk-path";
 
-function makePath(points: THREE.Vector3[], opts: {
+function makePath(points: Vector3[], opts: {
   incomplete?: boolean;
   realtime?: boolean;
   smoothResume?: boolean;
@@ -53,8 +53,8 @@ describe("buildWalkPath return codes", () => {
   });
 
   it("returns Ready for a finished polyline", () => {
-    const origin = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(5, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(5, 0, 0);
     const owner = { id: 7, position: origin.clone(), area: undefined } as any;
     const path = makePath([origin, dest]);
     const area = {
@@ -77,8 +77,8 @@ describe("buildWalkPath return codes", () => {
   });
 
   it("early-outs Ready when lastCode Ready and endpoints unchanged", () => {
-    const origin = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(5, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(5, 0, 0);
     const owner = { id: 7, position: origin.clone() } as any;
     let calls = 0;
     const area = {
@@ -107,8 +107,8 @@ describe("buildWalkPath return codes", () => {
   });
 
   it("returns Incomplete when path is mid-smooth", () => {
-    const origin = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(5, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(5, 0, 0);
     const owner = { id: 7, position: origin.clone() } as any;
     const path = makePath([origin, dest], { smoothResume: true, realtime: true });
     const area = {
@@ -129,8 +129,8 @@ describe("buildWalkPath return codes", () => {
   });
 
   it("returns Incomplete for empty budget-exhausted stub (not Fail stay-put)", () => {
-    const origin = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(10, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(10, 0, 0);
     const owner = { id: 7, position: origin.clone() } as any;
     const path = makePath([], { incomplete: true });
     const area = {
@@ -153,8 +153,8 @@ describe("buildWalkPath return codes", () => {
   });
 
   it("returns Fail for stay-put when dest is far", () => {
-    const origin = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(10, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(10, 0, 0);
     const owner = { id: 7, position: origin.clone() } as any;
     const path = makePath([origin.clone(), origin.clone()]);
     const area = {
@@ -175,13 +175,13 @@ describe("buildWalkPath return codes", () => {
   });
 
   it("rebuilds unsmoothed when smooth hops fail walk-line clear", () => {
-    const origin = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(5, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(5, 0, 0);
     const owner = { id: 7, position: origin.clone() } as any;
     const smoothPath = makePath([origin, dest]);
     const unsmoothPath = makePath([
       origin,
-      new THREE.Vector3(2, 1, 0),
+      new Vector3(2, 1, 0),
       dest,
     ]);
     const calls: boolean[] = [];
@@ -210,8 +210,8 @@ describe("buildWalkPath return codes", () => {
   });
 
   it("returns Fail when smooth and unsmooth hops both fail walk-line clear", () => {
-    const origin = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(5, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(5, 0, 0);
     const owner = { id: 7, position: origin.clone() } as any;
     const poison = makePath([origin, dest]);
     const area = {
@@ -235,10 +235,10 @@ describe("buildWalkPath return codes", () => {
   });
 
   it("returns Incomplete when the unsmoothed retry is starved by the tick budget", () => {
-    const origin = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(5, 0, 0);
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(5, 0, 0);
     const owner = { id: 7, position: origin.clone() } as any;
-    const smoothed = makePath([origin, new THREE.Vector3(2, 1, 0), dest]);
+    const smoothed = makePath([origin, new Vector3(2, 1, 0), dest]);
     const stub = makePath([], { incomplete: true });
     const traverse = jest.fn((..._a: unknown[]) => smoothed);
     traverse.mockReturnValueOnce(smoothed).mockReturnValueOnce(stub);
@@ -253,5 +253,25 @@ describe("buildWalkPath return codes", () => {
     expect(traverse).toHaveBeenCalledTimes(2);
     expect(r.code).toBe(WalkPathCode.Incomplete);
     expect(info.lastCode).toBe(WalkPathCode.Incomplete);
+  });
+
+  it("does not replot a partial hop unsmoothed (it was never smoothed)", () => {
+    const origin = new Vector3(0, 0, 0);
+    const dest = new Vector3(5, 0, 0);
+    const owner = { id: 7, position: origin.clone() } as any;
+    const partial = makePath([origin, new Vector3(2, 0, 0)]);
+    partial.partial = true;
+    const traverse = jest.fn((..._a: unknown[]) => partial);
+    const area = {
+      id: 1,
+      path: { traverseToPoint: traverse, hasPendingSmoothSession: () => false },
+    } as any;
+    mockPathHopsAreWalkClear.mockReturnValue(false);
+
+    const info: PathFindInfoLite = { ownerId: 7, origin: origin.clone(), dest: dest.clone() };
+    const r = buildWalkPath(area, owner, info);
+    // One search: a starved retry would report Incomplete and repeat it next tick.
+    expect(traverse).toHaveBeenCalledTimes(1);
+    expect(r.code).toBe(WalkPathCode.Fail);
   });
 });

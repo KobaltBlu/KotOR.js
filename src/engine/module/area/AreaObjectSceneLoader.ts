@@ -1,10 +1,10 @@
-import * as THREE from "three";
+import { Node } from "@gpu/scene/Node";
+import { Vector3 } from "@math";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
-import { PlaceableLightmapBaker } from "@engine/managers/PlaceableLightmapBaker";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
 import type { Area } from "@engine/module/Area";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
-import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { Utility } from "@core/utility/Utility";
@@ -30,8 +30,6 @@ export class AreaObjectSceneLoader {
     area.walkFaces = [];
 
     const groups = context.getSceneGroups();
-    const walkmeshList = context.getWalkmeshList();
-    const collisionList = context.getCollisionList();
 
     // Start every room MDL/MDX read up front so the I/O overlaps; the build loop
     // below stays sequential and joins each in-flight load.
@@ -44,16 +42,7 @@ export class AreaObjectSceneLoader {
     for(let i = 0; i < area.rooms.length; i++){
       const room = area.rooms[i];
       const model = await room.loadModel();
-      if(model instanceof OdysseyModel3D){
-        if(room.collisionManager.walkmesh instanceof OdysseyWalkMesh){
-          walkmeshList.push( room.collisionManager.walkmesh.mesh );
-          groups.room_walkmeshes.add( room.collisionManager.walkmesh.mesh );
-        }
-
-        if(typeof model.walkmesh != 'undefined'){
-          collisionList.push(model.walkmesh);
-        }
-
+      if(model){
         if(typeof model.wok != 'undefined'){
           area.walkEdges = [...area.walkEdges, ...model.wok.edges.values()];
           area.walkFaces = [...area.walkFaces, ...model.wok.walkableFaces];
@@ -63,12 +52,6 @@ export class AreaObjectSceneLoader {
         groups.rooms.add(room.container);
 
         room.computeBoundingBox();
-        room.model.updateMatrix();
-        if(room.collisionManager.walkmesh?.mesh){
-          room.collisionManager.walkmesh.mesh.matrixAutoUpdate = false;
-          room.collisionManager.walkmesh.mesh.updateMatrix();
-          room.collisionManager.walkmesh.mesh.updateMatrixWorld(true);
-        }
       }
     }
 
@@ -127,8 +110,8 @@ export class AreaObjectSceneLoader {
           console.error('Failed to add dwk', model.name, dwk, e);
         }
 
-        if(door.model instanceof OdysseyModel3D){
-          door.box.setFromObject(door.model);
+        if(door.model instanceof GpuOdysseyModel){
+          door.model.computeWorldBounds(door.box);
         }
 
         if(door.openState){
@@ -152,7 +135,6 @@ export class AreaObjectSceneLoader {
   ): Promise<void> {
     console.log('Loading Placeables');
     const groups = context.getSceneGroups();
-    const walkmeshList = context.getWalkmeshList();
     for(let i = 0; i < area.placeables.length; i++){
       const plc = area.placeables[i];
       plc.load();
@@ -161,13 +143,11 @@ export class AreaObjectSceneLoader {
       const model = await plc.loadModel();
       groups.placeables.add( plc.container );
       const pwk = await plc.loadWalkmesh(model.name);
-      walkmeshList.push( pwk.mesh );
       plc.computeBoundingBox();
 
-      if(pwk.mesh instanceof THREE.Object3D){
+      if(pwk){
         // Verts stay local; LocalToWorld is matrixWorld (pose + BWM header.position).
         plc.syncWalkmeshMatrix();
-        groups.room_walkmeshes.add( pwk.mesh );
       }
 
       plc.getCurrentRoom();
@@ -179,12 +159,6 @@ export class AreaObjectSceneLoader {
     // Any query during load built the blocker grid from unposed objects
     // (position 0,0 / empty boxes) — rebuild now that placeables are placed.
     invalidateStaticBlockerGrid(area);
-    // Bake placeable lightmaps after all models are posed (rooms already registered lights).
-    try{
-      PlaceableLightmapBaker.bakeArea(area, context.getLightManager());
-    }catch(e){
-      console.error(e);
-    }
   }
 
   /**
@@ -199,19 +173,19 @@ export class AreaObjectSceneLoader {
     for(let i = 0; i < area.waypoints.length; i++){
       const waypnt = area.waypoints[i];
       waypnt.load();
-      const wpObj = new THREE.Object3D();
+      const wpObj = new Node();
       wpObj.name = waypnt.getTag();
       wpObj.position.copy(waypnt.position);
-      wpObj.quaternion.setFromAxisAngle(new THREE.Vector3(0,0,1), Math.atan2(-waypnt.getYOrientation(), -waypnt.getXOrientation()));
+      wpObj.quaternion.setFromAxisAngle(new Vector3(0,0,1), Math.atan2(-waypnt.getYOrientation(), -waypnt.getXOrientation()));
       waypnt.rotation.z = Math.atan2(-waypnt.getYOrientation(), -waypnt.getXOrientation()) + Math.PI/2;
       groups.waypoints.add(wpObj);
 
       let _distance = 1000000000;
       let _currentRoom = null;
-      let roomCenter = new THREE.Vector3();
-      for(let i = 0; i < groups.rooms.children.length; i++){
-        let room = groups.rooms.children[i];
-        if(room instanceof OdysseyModel3D){
+      let roomCenter = new Vector3();
+      for(let i = 0; i < area.rooms.length; i++){
+        let room = area.rooms[i];
+        if(room?.model){
           if(room.box.containsPoint(wpObj.position)){
             room.box.getCenter(roomCenter);
             let distance = wpObj.position.distanceTo(roomCenter);
@@ -240,23 +214,6 @@ export class AreaObjectSceneLoader {
       const encounter = area.encounters[i];
       try{
         encounter.load();
-        let _distance = 1000000000;
-        let _currentRoom = null;
-        let roomCenter = new THREE.Vector3();
-        for(let i = 0; i < groups.rooms.children.length; i++){
-          let room = groups.rooms.children[i];
-          if(room instanceof OdysseyModel3D){
-            if(room.box.containsPoint(encounter.mesh.position)){
-              room.box.getCenter(roomCenter);
-              let distance = encounter.mesh.position.distanceTo(roomCenter);
-              if(distance < _distance){
-                _distance = distance;
-                _currentRoom = room;
-              }
-            }
-          }
-        }
-        encounter.mesh.userData.area = _currentRoom;
       }catch(e){
         console.error(e);
       }
@@ -305,23 +262,6 @@ export class AreaObjectSceneLoader {
       try{
         const trig = area.triggers[i];
         trig.load();
-        let _distance = 1000000000;
-        let _currentRoom = null;
-        let roomCenter = new THREE.Vector3();
-        for(let i = 0; i < groups.rooms.children.length; i++){
-          let room = groups.rooms.children[i];
-          if(room instanceof OdysseyModel3D){
-            if(room.box.containsPoint(trig.mesh.position)){
-              room.box.getCenter(roomCenter);
-              let distance = trig.mesh.position.distanceTo(roomCenter);
-              if(distance < _distance){
-                _distance = distance;
-                _currentRoom = room;
-              }
-            }
-          }
-        }
-        trig.mesh.userData.area = _currentRoom;
       }catch(e){
         console.error(e);
       }

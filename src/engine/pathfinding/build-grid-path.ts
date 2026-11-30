@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
@@ -23,26 +23,28 @@ const MAX_LATERAL = 36;
 const MAX_DFS_DEPTH = 64;
 const MAX_NODES = 12000;
 
-type GridKey = string;
-
 type GridCell = {
   along: number;
   lateral: number;
   parent?: GridCell;
 };
 
-/** Integer-key TransTable for grid DFS (along, lateral). */
+/** TransTable for grid DFS, keyed by gridCellKey. */
 class GridDfsTransTable {
-  private readonly g = new Map<GridKey, number>();
-  private readonly rem = new Map<GridKey, number>();
+  private readonly g = new Map<number, number>();
+  private readonly rem = new Map<number, number>();
 
   reset(){
     this.g.clear();
     this.rem.clear();
   }
 
+  has(along: number, lateral: number): boolean {
+    return this.g.has(gridCellKey(along, lateral));
+  }
+
   shouldPrune(along: number, lateral: number, gCost: number, remaining: number): boolean {
-    const k = `${along},${lateral}`;
+    const k = gridCellKey(along, lateral);
     const prevG = this.g.get(k);
     if(prevG === undefined) return false;
     const prevRem = this.rem.get(k) ?? 0;
@@ -50,21 +52,28 @@ class GridDfsTransTable {
   }
 
   put(along: number, lateral: number, gCost: number, remaining: number){
-    const k = `${along},${lateral}`;
+    const k = gridCellKey(along, lateral);
     this.g.set(k, gCost);
     this.rem.set(k, remaining);
   }
 }
 
+/** Cell ids: along in [0, MAX_ALONG], lateral in [-MAX_LATERAL, MAX_LATERAL]. */
+const GRID_KEY_SPAN = (MAX_ALONG + 1) * (2 * MAX_LATERAL + 1);
+
+function gridCellKey(along: number, lateral: number): number {
+  return along * (2 * MAX_LATERAL + 1) + lateral + MAX_LATERAL;
+}
+
 function cellPosition(
-  origin: THREE.Vector3,
-  forward: THREE.Vector3,
-  right: THREE.Vector3,
+  origin: Vector3,
+  forward: Vector3,
+  right: Vector3,
   cell: number,
   along: number,
   lateral: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   return out.set(
     origin.x + forward.x * cell * along + right.x * cell * lateral,
     origin.y + forward.y * cell * along + right.y * cell * lateral,
@@ -78,15 +87,15 @@ function cellPosition(
  */
 export function buildGridPath(
   area: Area | undefined,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   options: {
     owner?: GameObject;
     personalSpace?: number;
     checkCreatures?: boolean;
     maxLateral?: number;
   } = {}
-): THREE.Vector3[] | undefined {
+): Vector3[] | undefined {
   if(!area) return undefined;
 
   const dx = dest.x - origin.x;
@@ -112,12 +121,28 @@ export function buildGridPath(
     options.maxLateral ?? Math.min(MAX_LATERAL, alongCount + 36)
   );
 
-  const forward = new THREE.Vector3(dx / dist, dy / dist, 0);
-  const right = new THREE.Vector3(-forward.y, forward.x, 0);
-  const tmpA = new THREE.Vector3();
-  const tmpB = new THREE.Vector3();
+  const forward = new Vector3(dx / dist, dy / dist, 0);
+  const right = new Vector3(-forward.y, forward.x, 0);
+  const tmpA = new Vector3();
+  const tmpB = new Vector3();
+
+  // Results are fixed for one plot: every lateral pass re-asks the same
+  // cells and steps, so each geometry query runs once per plot.
+  const cellMemo = new Map<number, boolean>();
+  const stepMemo = new Map<number, boolean>();
+  const snapMemo = new Map<number, boolean>();
 
   const isWalkableCell = (along: number, lateral: number): boolean => {
+    const key = gridCellKey(along, lateral);
+    let ok = cellMemo.get(key);
+    if(ok === undefined){
+      ok = testWalkableCell(along, lateral);
+      cellMemo.set(key, ok);
+    }
+    return ok;
+  };
+
+  const testWalkableCell = (along: number, lateral: number): boolean => {
     cellPosition(origin, forward, right, cell, along, lateral, tmpA);
     if(along >= alongCount){
       tmpA.copy(dest);
@@ -129,6 +154,26 @@ export function buildGridPath(
   };
 
   const canStep = (a0: number, l0: number, a1: number, l1: number): boolean => {
+    const key = gridCellKey(a0, l0) * GRID_KEY_SPAN + gridCellKey(a1, l1);
+    let ok = stepMemo.get(key);
+    if(ok === undefined){
+      ok = testStep(a0, l0, a1, l1);
+      stepMemo.set(key, ok);
+    }
+    return ok;
+  };
+
+  const canSnap = (along: number, lateral: number, from: Vector3): boolean => {
+    const key = gridCellKey(along, lateral);
+    let ok = snapMemo.get(key);
+    if(ok === undefined){
+      ok = hasClearWalkLine(area, from, dest, options.owner);
+      snapMemo.set(key, ok);
+    }
+    return ok;
+  };
+
+  const testStep = (a0: number, l0: number, a1: number, l1: number): boolean => {
     cellPosition(origin, forward, right, cell, a0, l0, tmpA);
     if(a0 === 0 && l0 === 0) tmpA.copy(origin);
     cellPosition(origin, forward, right, cell, a1, l1, tmpB);
@@ -168,6 +213,7 @@ export function buildGridPath(
       maxLateral,
       isWalkableCell,
       canStep,
+      canSnap,
       area,
       options.owner,
       perspace,
@@ -180,20 +226,21 @@ export function buildGridPath(
 }
 
 function searchGridDfs(
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
-  forward: THREE.Vector3,
-  right: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
+  forward: Vector3,
+  right: Vector3,
   cell: number,
   alongCount: number,
   maxLateral: number,
   isWalkableCell: (along: number, lateral: number) => boolean,
   canStep: (a0: number, l0: number, a1: number, l1: number) => boolean,
+  canSnap: (along: number, lateral: number, from: Vector3) => boolean,
   area: Area,
   owner: GameObject | undefined,
   perspace: number,
-  tmpA: THREE.Vector3
-): THREE.Vector3[] | undefined {
+  tmpA: Vector3
+): Vector3[] | undefined {
   const table = new GridDfsTransTable();
   table.reset();
 
@@ -265,7 +312,7 @@ function searchGridDfs(
       along >= alongCount - 1 ||
       depth % 6 === 4 ||
       along >= Math.floor(alongCount * 0.75);
-    if(trySnap && hasClearWalkLine(area, tmpA, dest, owner)){
+    if(trySnap && canSnap(along, lateral, tmpA)){
       bestGoal = { along: alongCount, lateral: 0, parent: cellNode };
       return true;
     }
@@ -278,6 +325,9 @@ function searchGridDfs(
       const nl = lateral + dl;
       if(na < 0 || na > alongCount) continue;
       if(Math.abs(nl) > maxLateral) continue;
+      // The remaining budget depends only on the cell, so a visited cell is
+      // always pruned on re-entry: skip its walk tests.
+      if(table.has(na, nl)) continue;
       if(na < alongCount && !isWalkableCell(na, nl)) continue;
       if(!canStep(along, lateral, na, nl)) continue;
 
@@ -304,7 +354,7 @@ function searchGridDfs(
   }
   cells.reverse();
 
-  const world: THREE.Vector3[] = [origin.clone()];
+  const world: Vector3[] = [origin.clone()];
   for(let i = 1; i < cells.length; i++){
     const c = cells[i];
     if(c.along >= alongCount){

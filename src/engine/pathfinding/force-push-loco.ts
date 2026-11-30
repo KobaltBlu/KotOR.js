@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import {
@@ -42,10 +42,10 @@ export const FORCE_PUSH_DEFAULT_DISTANCE = 5.0;
 export const FORCE_PUSH_ANIM_LAND = 1.0666699409484863;
 export const FORCE_PUSH_ANIM_GETUP = 1.466670036315918;
 
-const _origin = new THREE.Vector3();
-const _dest = new THREE.Vector3();
-const _dir = new THREE.Vector3();
-const _face = new THREE.Vector3();
+const _origin = new Vector3();
+const _dest = new Vector3();
+const _dir = new Vector3();
+const _face = new Vector3();
 
 export type ForcePushApplyIntsFloats = {
   getInt(index: number): number;
@@ -53,7 +53,7 @@ export type ForcePushApplyIntsFloats = {
 };
 
 export type ForcePushOrigin = {
-  origin: THREE.Vector3;
+  origin: Vector3;
   ignoreWalkLineClear: boolean;
 };
 
@@ -63,7 +63,7 @@ export type ForcePushOrigin = {
  */
 export function resolveForcePushOrigin(
   effect: ForcePushApplyIntsFloats,
-  creatorPos: THREE.Vector3 | undefined
+  creatorPos: Vector3 | undefined
 ): ForcePushOrigin | undefined {
   const targeted = (effect.getInt(0) | 0) !== 0;
   if(!targeted){
@@ -74,7 +74,7 @@ export function resolveForcePushOrigin(
     };
   }
   return {
-    origin: new THREE.Vector3(
+    origin: new Vector3(
       effect.getFloat(0),
       effect.getFloat(1),
       effect.getFloat(2)
@@ -94,10 +94,10 @@ export function resolveForcePushDistance(effect: ForcePushApplyIntsFloats): numb
  * faceDir = −pushDir (face toward origin).
  */
 export function computeForcePushDestination(
-  position: THREE.Vector3,
-  origin: THREE.Vector3,
+  position: Vector3,
+  origin: Vector3,
   distance: number
-): { dest: THREE.Vector3; dir: THREE.Vector3; faceDir: THREE.Vector3; ok: boolean } {
+): { dest: Vector3; dir: Vector3; faceDir: Vector3; ok: boolean } {
   _dir.set(
     position.x - origin.x,
     position.y - origin.y,
@@ -107,8 +107,8 @@ export function computeForcePushDestination(
   if(len < 1e-6){
     return {
       dest: position.clone(),
-      dir: new THREE.Vector3(0, 0, 0),
-      faceDir: new THREE.Vector3(0, 1, 0),
+      dir: new Vector3(0, 0, 0),
+      faceDir: new Vector3(0, 1, 0),
       ok: false,
     };
   }
@@ -140,9 +140,9 @@ export function facingFromDirection(dirX: number, dirY: number): number {
  */
 export function clipForcePushDestination(
   creature: Creature,
-  dest: THREE.Vector3,
+  dest: Vector3,
   ignoreWalkLineClear: boolean
-): THREE.Vector3 {
+): Vector3 {
   if(ignoreWalkLineClear || !creature.area){
     return dest.clone();
   }
@@ -184,8 +184,8 @@ export function clipForcePushDestination(
  */
 export function installForcePushPath(
   creature: Creature,
-  start: THREE.Vector3,
-  end: THREE.Vector3
+  start: Vector3,
+  end: Vector3
 ): void {
   _origin.copy(start);
   _dest.copy(end);

@@ -1,7 +1,9 @@
-import * as THREE from "three";
+import type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
 import { GameState } from "@engine/runtime/GameState";
 import { FadeOverlayState } from "@engine/enums/engine/FadeOverlayState";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
+import { GuiNode } from "@engine/gui/GuiNode";
+import { Color } from "@math";
 
 /**
  * FadeOverlayManager — / StartGlobalFade.
@@ -20,14 +22,14 @@ import { commitGuiTransform } from "@engine/gui/guiMatrix";
  */
 export class FadeOverlayManager {
 
-  static geometry = new THREE.PlaneGeometry( 1, 1, 1 );
   /**
-   * No depth write / test: the plane sits at z=499 and draws before modal
-   * panels, so writing depth would hide depth-tested GUI quads drawn after it
-   * (e.g. list box render targets inside the death message box).
+   * The fade colour and alpha. No depth write / test: the plane sits at z=499
+   * and draws before modal panels, so it must not hide depth-tested GUI quads
+   * drawn after it (e.g. list box contents inside the death message box).
    */
-  static material = new THREE.MeshBasicMaterial( {color: 0x000000, side: THREE.FrontSide, transparent: true, opacity: 0, depthWrite: false, depthTest: false} );
-  static plane = new THREE.Mesh( FadeOverlayManager.geometry, FadeOverlayManager.material );
+  static material = { color: new Color(0, 0, 0), opacity: 0, visible: false, transparent: true, depthWrite: false, depthTest: false };
+  /** A unit quad scaled to the viewport, drawn as a solid. */
+  static plane: GuiNode & { material: typeof FadeOverlayManager.material } = Object.assign(new GuiNode(), { material: FadeOverlayManager.material });
 
   /** Fade length (seconds) — SetFade. */
   static duration = 0;
@@ -120,6 +122,13 @@ export class FadeOverlayManager {
     FadeOverlayManager.plane.renderOrder = FadeOverlayManager.FADE_RENDER_ORDER;
     commitGuiTransform(FadeOverlayManager.plane);
     FadeOverlayManager.material.visible = false;
+    // Renderer-neutral: the fade as a solid quad (hidden with the material).
+    const material = FadeOverlayManager.material;
+    FadeOverlayManager.plane.userData.guiSolid = {
+      get color() { return material.color; },
+      get opacity() { return material.opacity; },
+      minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+    } satisfies GuiSolidQuad;
     GameState.scene_gui.add( FadeOverlayManager.plane );
   }
 

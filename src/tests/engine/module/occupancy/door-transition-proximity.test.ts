@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const transitionMenu = {
   setTransitionObject: jest.fn(),
@@ -19,7 +19,7 @@ import { DoorTransitionProximity } from "@engine/module/occupancy/DoorTransition
 
 function makeDoor(transitionDistance: number, linkedOpen: boolean): any {
   return {
-    position: new THREE.Vector3(),
+    position: new Vector3(),
     transitionDistance,
     testTransitionLine: jest.fn(),
     getLinkedToModule: jest.fn(() => linkedOpen ? "module" : ""),
@@ -37,7 +37,7 @@ describe("DoorTransitionProximity", () => {
   });
 
   it("uses the 5m range for an open linked door", () => {
-    const leader: any = { position: new THREE.Vector3(1, 0, 0) };
+    const leader: any = { position: new Vector3(1, 0, 0) };
     const door = makeDoor(4.9, true);
     door.onEnter = jest.fn(() => { leader.lastDoorEntered = door; });
     gameState.PartyManager.party = [leader];
@@ -49,7 +49,7 @@ describe("DoorTransitionProximity", () => {
   });
 
   it("uses the strict 0.5m range for other doors", () => {
-    const leader: any = { position: new THREE.Vector3(1, 0, 0) };
+    const leader: any = { position: new Vector3(1, 0, 0) };
     const door = makeDoor(0.5, false);
     leader.lastDoorEntered = door;
     door.onExit = jest.fn(() => { leader.lastDoorEntered = undefined; });
@@ -63,7 +63,7 @@ describe("DoorTransitionProximity", () => {
   });
 
   it("checks only the party leader", () => {
-    const follower = { position: new THREE.Vector3() };
+    const follower = { position: new Vector3() };
     const door = makeDoor(0, true);
     gameState.PartyManager.party = [undefined, follower];
 

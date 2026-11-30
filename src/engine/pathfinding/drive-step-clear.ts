@@ -1,7 +1,7 @@
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 import { clippedLineSegmentWalkable } from "@engine/pathfinding/clipped-line-segment";
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/static-walk-blockers";
 import {
@@ -34,9 +34,9 @@ export type DriveStepClearOptions = {
 export type DriveStepClearResult = {
   clear: boolean;
   clearT: number;
-  clearPoint: THREE.Vector3;
+  clearPoint: Vector3;
   code: WalkLineHitCode;
-  normal: THREE.Vector3;
+  normal: Vector3;
   /**
    * True when `normal` is a stand-in (-direction) rather than real geometry.
    * Slide code should gather nearby edge normals instead of trusting it.
@@ -46,17 +46,17 @@ export type DriveStepClearResult = {
   walkHit?: WalkHitInfo;
 };
 
-const _queryBox = new THREE.Box3();
-const _queryMin = new THREE.Vector3();
-const _queryMax = new THREE.Vector3();
+const _queryBox = new Box3();
+const _queryMin = new Vector3();
+const _queryMax = new Vector3();
 const _faceScratch: OdysseyFace3[] = [];
 const _hitScratch = createWalkHitInfo();
 const _result: DriveStepClearResult = {
   clear: true,
   clearT: 1,
-  clearPoint: new THREE.Vector3(),
+  clearPoint: new Vector3(),
   code: WalkLineHitCode.Ok,
-  normal: new THREE.Vector3(0, 0, 1),
+  normal: new Vector3(0, 0, 1),
   blockingObjectId: undefined,
   walkHit: undefined,
 };
@@ -73,9 +73,9 @@ export function resetDriveProbeCount(): void {
 }
 
 function projectClearT(
-  from: THREE.Vector3,
-  to: THREE.Vector3,
-  hitPoint: THREE.Vector3
+  from: Vector3,
+  to: Vector3,
+  hitPoint: Vector3
 ): number {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -87,8 +87,8 @@ function projectClearT(
 
 function gatherCandidateFaces(
   area: Area,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   personalSpace: number
 ): OdysseyFace3[] | undefined {
   if(typeof area.getWalkCandidatesForBox !== "function" || !area.rooms?.length){
@@ -121,8 +121,8 @@ function gatherCandidateFaces(
  */
 export function probeDriveStepClear(
   area: Area | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   options: DriveStepClearOptions = {}
 ): DriveStepClearResult {
   _driveProbeCount++;

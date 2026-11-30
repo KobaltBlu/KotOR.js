@@ -1,5 +1,7 @@
 import { GFFObject } from "@core/resource/GFFObject";
-import * as THREE from "three";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import type { ModelPlayEvent } from "@engine/render/sceneNode";
+import { Vector3 } from "@math";
 import { GameObject } from "@engine/module/GameObject";
 import type { Item } from "@engine/module/Item";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
@@ -28,7 +30,6 @@ import { TalentObject } from "@engine/talents/TalentObject";
 import { TalentSkill } from "@engine/talents/TalentSkill";
 import { TalentSpell } from "@engine/talents/TalentSpell";
 import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
-import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
 import { CreaturePerceptionService } from "@engine/module/creature/CreaturePerceptionService";
 import { CreatureStatsService } from "@engine/module/creature/CreatureStatsService";
 import { CreatureCombatService } from "@engine/module/creature/CreatureCombatService";
@@ -284,7 +285,7 @@ export class Creature extends GameObject {
   pm_IsDisguised: boolean; //polymorphIsDisguised
   pm_Appearance: number; //polymorphAppearance
   anim: any;
-  head: OdysseyModel3D;
+  head: GpuOdysseyModel;
   aiStyle: number;
   isCommandable: boolean;
   bodyBag: number;
@@ -440,6 +441,8 @@ export class Creature extends GameObject {
   deity: string;
   disarmable: number;
   isHologram: boolean;
+  /** Texture of the active bumped-out force shield shell (ProgFX 1400-1499), '' when none. */
+  forceShieldTexture = '';
   experience: number;
   feats: TalentFeat[];
   firstName: CExoLocString;
@@ -540,8 +543,8 @@ export class Creature extends GameObject {
    * Used for direct WASD / stick; ActionDrive remains the discrete server path.
    */
   playerControl: PlayerCamRelativeState;
-  groundTilt: THREE.Vector3;
-  up: THREE.Vector3;
+  groundTilt: Vector3;
+  up: Vector3;
   declare lipObject: LIPObject;
   walk: boolean;
   targetPositions: any[];
@@ -553,6 +556,8 @@ export class Creature extends GameObject {
   bodyModel: any;
   bodyTexture: any;
   headModel: any;
+  /** Head texture variation (good / evil) the head model was loaded with. */
+  headTexture: string | undefined;
   ssf: SSFObject;
   joiningXP: any;
   skillPoints: any;
@@ -887,8 +892,8 @@ export class Creature extends GameObject {
     this.forcePushAnimPhase = -1;
 
     // this.groundFace = undefined;
-    this.groundTilt = new THREE.Vector3();
-    this.up = new THREE.Vector3(0, 0, 1);
+    this.groundTilt = new Vector3();
+    this.up = new Vector3(0, 0, 1);
 
     this.lockDialogOrientation = false;
     this.lipObject = undefined;
@@ -912,7 +917,7 @@ export class Creature extends GameObject {
         cos:          Math.cos(angle),
         sin:          Math.sin(angle),
         owner:        this,
-        targetVector: new THREE.Vector3()
+        targetVector: new Vector3()
       });
     }
 
@@ -1187,7 +1192,7 @@ export class Creature extends GameObject {
       this.animationService.updateAnimationState();
       this.equipmentService.updateItems(delta);
 
-      if(this.model instanceof OdysseyModel3D && this.model.bonesInitialized){
+      if(this.model instanceof GpuOdysseyModel && this.model.bonesInitialized){
         this.animationService.updateModelPlayback(delta);
         // After body bones are posed so saber trails sample current matrixWorld.
         this.equipmentService.updateWeaponModels(delta);
@@ -1597,9 +1602,11 @@ export class Creature extends GameObject {
   }
 
   /**
-   * Enqueue MoveToPoint. AddMoveToPointAction: timeout 0 = no
-   * Jump fallback (ActionMoveTo*); timeout > 0 = ForceMove jump-on-expiry.
-   * Arrive range: max(script fRange, GetUseRange) — ExecuteCommandMoveToObject.
+   * Enqueue MoveToPoint to the target's position, then a radius check that
+   * keeps moving until in range. Timeout 0 = no jump fallback
+   * (ActionMoveTo*); timeout > 0 = ForceMove (jump on expiry, placed on the
+   * goal when no path can be planned).
+   * Arrive range: max(script fRange, GetUseRange).
    */
   moveToObject(target: GameObject, bRun = true, distance = 1.0, timeout = 0){
 
@@ -1619,6 +1626,17 @@ export class Creature extends GameObject {
       action.setParameter(7, ActionParameterType.INT, 0);
       action.setParameter(8, ActionParameterType.FLOAT, timeout > 0 ? timeout : 0);
       this.actionQueue.add(action);
+
+      // Behind the move, a check that keeps moving until in range of the
+      // target (the move alone may end short, e.g. after a failed plan).
+      const range = Math.max(use.range, distance);
+      const check = getDefaultRuntimeContext().createAction('ActionCheckMoveToObjectRadius');
+      check.setParameter(0, ActionParameterType.DWORD, target.id);
+      check.setParameter(1, ActionParameterType.INT, bRun ? 1 : 0);
+      check.setParameter(2, ActionParameterType.FLOAT, range);
+      check.setParameter(3, ActionParameterType.FLOAT, range);
+      check.setParameter(4, ActionParameterType.INT, 1);
+      this.actionQueue.add(check);
     }
 
   }
@@ -1636,7 +1654,7 @@ export class Creature extends GameObject {
     if(this.room && this.room.collisionManager.walkmesh){
       let run = false;
       let maxDistance = 1.5
-      let position = new THREE.Vector3();
+      let position = new Vector3();
 
       const faces = this.room.collisionManager.walkmesh.walkableFaces;
       const face = faces[Math.floor(Math.random()*faces.length)];
@@ -2107,7 +2125,7 @@ export class Creature extends GameObject {
     return rh?.weaponSound || lh?.weaponSound;
   }
 
-  playEvent(event: THREE.Event){
+  playEvent(event: ModelPlayEvent){
     this.audioEmitter.setPosition(this.position.x, this.position.y, this.position.z);
     this.footstepEmitter.setPosition(this.position.x, this.position.y, this.position.z);
     this.footstepEmitter.setPriorityGroupId(this.getFootstepPriorityGroup());
@@ -2298,21 +2316,21 @@ export class Creature extends GameObject {
     }
   }
 
-  setFacingVector( facing = new THREE.Vector3() ){
+  setFacingVector( facing = new Vector3() ){
     this.xOrientation = facing.x;
     this.yOrientation = facing.y;
 
-    if(this.model instanceof OdysseyModel3D)
-      this.model.quaternion.setFromAxisAngle(new THREE.Vector3(0,0,1), -Math.atan2(this.xOrientation, this.yOrientation));
+    if(this.model instanceof GpuOdysseyModel)
+      this.model.quaternion.setFromAxisAngle(new Vector3(0,0,1), -Math.atan2(this.xOrientation, this.yOrientation));
   }
 
   getFacingVector(){
-    if((this.model instanceof OdysseyModel3D)){
-      let facing = new THREE.Vector3(0, 1, 0);
+    if((this.model instanceof GpuOdysseyModel)){
+      let facing = new Vector3(0, 1, 0);
       facing.applyQuaternion(this.model.quaternion);
       return facing;
     }
-    return new THREE.Vector3(0, 0, 0);
+    return new Vector3(0, 0, 0);
   }
 
   getFacing(){
@@ -2360,7 +2378,7 @@ export class Creature extends GameObject {
 
   static readonly HEAD_TRACKING_H_SPEED = Math.PI * 2;
   static readonly HEAD_TRACKING_V_SPEED = Math.PI * 0.25;
-  lookAtPosition: THREE.Vector3 = new THREE.Vector3();
+  lookAtPosition: Vector3 = new Vector3();
 
   /** Unwind look compose on hturn when tracking has no valid target. */
 
@@ -2768,7 +2786,7 @@ export class Creature extends GameObject {
 
   retrieveInventory(){
     while(this.inventory.length){
-      GameState.InventoryManager.addItem(this.inventory.pop())
+      GameState.InventoryManager.acquireItem(this.inventory.pop())
     }
   }
 
@@ -4140,7 +4158,7 @@ export class Creature extends GameObject {
 
   }
 
-  async loadModel(): Promise<OdysseyModel3D> {
+  async loadModel(): Promise<GpuOdysseyModel> {
     return await this.modelService.loadModel();
   }
 
@@ -4173,7 +4191,7 @@ export class Creature extends GameObject {
     return this.modelService.playAppearanceDeathVFX();
   }
 
-  async loadHead(generation?: number): Promise<OdysseyModel3D> {
+  async loadHead(generation?: number): Promise<GpuOdysseyModel> {
     return await this.modelService.loadHead(generation);
   }
 
@@ -4492,7 +4510,7 @@ export class Creature extends GameObject {
 
   setOpacity(opacity: number){
     super.setOpacity(opacity);
-    if(this.head instanceof OdysseyModel3D){
+    if(this.head instanceof GpuOdysseyModel){
       this.head.setOpacity(opacity);
     }
   }

@@ -1,7 +1,11 @@
+import { Node } from "@gpu/scene/Node";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObject } from "@engine/module/GameObject";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { GFFObject } from "@core/resource/GFFObject";
-import * as THREE from "three";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { Box3, Vector3 } from "@math";
+
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
@@ -41,14 +45,14 @@ export class MiniGameEnemy extends GameObject {
   static readonly DEFAULT_TRACK_SPEED = 100;
 
   gunBanks: MiniGameGunBank[] = [];
-  models: OdysseyModel3D[] = [];
-  track: THREE.Object3D;
+  models: GpuOdysseyModel[] = [];
+  track: Node;
   /** Sounds + SWMG sound properties. */
   trackFollowerSounds: MGTrackFollowerSounds = new MGTrackFollowerSounds();
   /** Engine loop + death oneshot (Go / Stop / OnDeath). */
   trackFollowerAudio: MGTrackFollowerAudio = new MGTrackFollowerAudio(this.trackFollowerSounds, false);
   animationManagers: OdysseyModelAnimationManager[] = [];
-  gun_hook: THREE.Object3D;
+  gun_hook: Node;
 
   modelProps: IModelListItem[] = [];
 
@@ -60,7 +64,8 @@ export class MiniGameEnemy extends GameObject {
   alive: boolean;
   /** Trigger byte @ — SWMG_IsTrigger / IsObstacle fallthrough. */
   isTrigger: boolean = false;
-  sphere_geom: THREE.Mesh;
+  /** Id of the collision sphere in {@link DebugDraw} (drawn with the collision helpers). */
+  readonly debugDrawId = DebugDraw.newId('MiniGameEnemy');
   sphere_radius: number;
   hit_points: number;
   died: any;
@@ -96,7 +101,7 @@ export class MiniGameEnemy extends GameObject {
   private animPlayEventHandler = (e: { event?: string; target?: { name?: string } }) => {
     this.handleAnimPlayEvent(e);
   };
-  private animPlayEventTargets: Array<{ target: THREE.Object3D; handler: typeof this.animPlayEventHandler }> = [];
+  private animPlayEventTargets: Array<{ target: Node; handler: typeof this.animPlayEventHandler }> = [];
 
   /**
    * Dead bit (follower flags & 2) — set before OnDeath runs so a scripted
@@ -113,12 +118,12 @@ export class MiniGameEnemy extends GameObject {
   mgLastEvent: string = '';
   mgLastEventModelName: string = '';
   /** Primary model world position at the start of this frame (GetPreviousPosition). */
-  prevHitModelWorld: THREE.Vector3 = new THREE.Vector3();
+  prevHitModelWorld: Vector3 = new Vector3();
   private prevHitModelReady: boolean = false;
   /** Last HP delta for SWMG_GetLastHPChange / OnDamage. */
   lastHPChange: number = 0;
   /** World pose for sphere / audio — container.position is local under modelhook. */
-  private static _worldPos = new THREE.Vector3();
+  private static _worldPos = new Vector3();
 
   constructor(template: GFFObject){
     super();
@@ -126,7 +131,7 @@ export class MiniGameEnemy extends GameObject {
     this.template = template;
 
     this.gunBanks = [];
-    this.track = new THREE.Object3D();
+    this.track = new Node();
 
     this.setTrack(this.track);
 
@@ -136,30 +141,24 @@ export class MiniGameEnemy extends GameObject {
     this.boostVelocity = 0;
     this.invince = 0;
 
-    this.box = new THREE.Box3();
+    this.box = new Box3();
     this.model = this.container as any;
 
     this.alive = true;
 
     //this.model.children[2].rotation.y =.1
 
-    const geometry = new THREE.SphereGeometry( 1, 16, 16 );
-    const material = new THREE.MeshBasicMaterial( { color: 0xFF0000 } );
-    material.transparent = true;
-    material.opacity = 0.15;
-    this.sphere_geom = new THREE.Mesh( geometry, material );
-    this.sphere_geom.visible = false;
 
     // →.
     MiniGameObjectArray.register(this);
   }
 
-  setTrack(model: THREE.Object3D = new THREE.Object3D(), ownsTrack: boolean = false, attachType: number = 0){
+  setTrack(model: Node = new Node(), ownsTrack: boolean = false, attachType: number = 0){
     if(this.track && this.track !== model){
       this.unbindAnimPlayEvent(this.track);
       if(this.ownsTrack){
         this.track.parent?.remove(this.track);
-        (this.track as OdysseyModel3D).dispose?.();
+        (this.track as GpuOdysseyModel).dispose?.();
       }
     }
 
@@ -186,13 +185,13 @@ export class MiniGameEnemy extends GameObject {
   setFollowerSpeed(speed: number){
     this.speed = speed;
     this.trackAnimRate = Math.max(0, speed) * 0.01;
-    if(this.running && this.track instanceof OdysseyModel3D){
+    if(this.running && this.track instanceof GpuOdysseyModel){
       this.ensureTrackAnimation();
     }
   }
 
   ensureTrackAnimation(){
-    if(!(this.track instanceof OdysseyModel3D)){ return; }
+    if(!(this.track instanceof GpuOdysseyModel)){ return; }
     const want =
       this.track.odysseyAnimationMap?.get?.('track') ||
       this.track.odysseyAnimations?.[0];
@@ -211,9 +210,6 @@ export class MiniGameEnemy extends GameObject {
     this.container.updateMatrixWorld?.(true);
     this.container.getWorldPosition(MiniGameEnemy._worldPos);
     this.sphere.center.copy(MiniGameEnemy._worldPos);
-    if(this.sphere_geom){
-      this.sphere_geom.position.copy(MiniGameEnemy._worldPos);
-    }
     this.trackFollowerAudio.updatePosition(
       MiniGameEnemy._worldPos.x,
       MiniGameEnemy._worldPos.y,
@@ -232,7 +228,6 @@ export class MiniGameEnemy extends GameObject {
 
     this.sphere.radius = this.sphere_radius;
     this.syncWorldSphereAndAudio();
-    this.sphere_geom.scale.setScalar(this.sphere_radius);
 
     for(let i = 0; i < this.animationManagers.length; i++){
       const aManager = this.animationManagers[i];
@@ -241,7 +236,7 @@ export class MiniGameEnemy extends GameObject {
 
     for(let i = 0; i < this.models.length; i++){
       let child_model = this.models[i];
-      if(child_model instanceof OdysseyModel3D && child_model.bonesInitialized && child_model.visible){
+      if(child_model instanceof GpuOdysseyModel && child_model.bonesInitialized && child_model.visible){
 
         if(this.alive && this.hit_points > 0){
           if(!child_model.animationManager.currentAnimation || (child_model.animationManager.currentAnimation.name != 'Ready_01' && child_model.animationManager.currentAnimation.name != 'damage')){
@@ -257,7 +252,7 @@ export class MiniGameEnemy extends GameObject {
     if(!this.alive && this.died){
       for(let i = this.models.length - 1; i >= 0; i--){
         const child_model = this.models[i];
-        if(!(child_model instanceof OdysseyModel3D)){
+        if(!(child_model instanceof GpuOdysseyModel)){
           this.removeModelAt(i);
           continue;
         }
@@ -276,7 +271,7 @@ export class MiniGameEnemy extends GameObject {
       this.box.setFromObject(this.models[0]);
     }
 
-    if(this.track instanceof OdysseyModel3D){
+    if(this.track instanceof GpuOdysseyModel){
       if(this.alive && this.running){
         this.ensureTrackAnimation();
         // SetSpeed/Go: rate = speed*0.01 — never fall back to 1 when speed is 0.
@@ -289,7 +284,7 @@ export class MiniGameEnemy extends GameObject {
         this.track.update(delta);
       }
     }
-        
+
     for(let i = 0; i < this.gunBanks.length; i++){
       const bank = this.gunBanks[i];
       bank.update(delta);
@@ -313,7 +308,7 @@ export class MiniGameEnemy extends GameObject {
   }
 
   updatePaused(delta: number = 0){
-    
+
   }
 
   damage(damage = 0){
@@ -382,10 +377,10 @@ export class MiniGameEnemy extends GameObject {
 
   removeAnimation(name = ''){
 
-    let model: OdysseyModel3D
+    let model: GpuOdysseyModel
     for(let i = 0; i < this.models.length; i++){
       model = this.models[i];
-      if(model instanceof OdysseyModel3D){
+      if(model instanceof GpuOdysseyModel){
         let anim = model.odysseyAnimationMap.get(name.toLowerCase().trim());
 
         if(anim){
@@ -411,7 +406,7 @@ export class MiniGameEnemy extends GameObject {
   async load(){
     this.initProperties();
     this.loadScripts();
-    GameState.scene.add(this.sphere_geom);
+    DebugDraw.sphere(this.debugDrawId, DebugDrawChannel.COLLISION, this.sphere, 0xFF0000, 0.15);
     void this.trackFollowerAudio.load();
     return this.template;
   }
@@ -421,14 +416,15 @@ export class MiniGameEnemy extends GameObject {
       const item = this.modelProps[i];
       const resref = item.model.replace(/\0[\s\S]*$/g,'').toLowerCase();
       const mdl = await MDLLoader.loader.load(resref);
-      const model = await OdysseyModel3D.FromMDL(mdl, {
+      const model = await GameModels.create(mdl, {
+        animatedByOwner: true,
         context: this.context,
         castShadow: true,
         receiveShadow: true
       });
       try{
         this.models.push(model);
-        this.container.add(model);  
+        this.container.add(model);
         model.name = item.model;
         this.bindAnimPlayEvent(model);
       }catch(e){
@@ -452,14 +448,14 @@ export class MiniGameEnemy extends GameObject {
     }
   }
 
-  getGunHook(bankID: number): THREE.Object3D | undefined {
+  getGunHook(bankID: number): Node | undefined {
     const points = MiniGameGunBank.findGunAttachPoints(this.container, bankID);
     if(points.length){ return points[0]; }
-    return this.container.getObjectByName('gunbank'+bankID) as THREE.Object3D;
+    return this.container.getObjectByName('gunbank'+bankID) as Node;
   }
 
   /**
-   * OnAnimKeyEvent stand-in via OdysseyModel3D playEvent.
+   * OnAnimKeyEvent stand-in via GpuOdysseyModel playEvent.
    */
   handleAnimPlayEvent(e: { event?: string; target?: { name?: string } }){
     const raw = String(e?.event ?? '');
@@ -482,7 +478,7 @@ export class MiniGameEnemy extends GameObject {
     }
   }
 
-  bindAnimPlayEvent(target: THREE.Object3D | undefined | null){
+  bindAnimPlayEvent(target: Node | undefined | null){
     if(!target || typeof (target as any).addEventListener !== 'function'){ return; }
     for(let i = 0; i < this.animPlayEventTargets.length; i++){
       if(this.animPlayEventTargets[i].target === target){ return; }
@@ -491,7 +487,7 @@ export class MiniGameEnemy extends GameObject {
     this.animPlayEventTargets.push({ target, handler: this.animPlayEventHandler });
   }
 
-  unbindAnimPlayEvent(target: THREE.Object3D | undefined | null){
+  unbindAnimPlayEvent(target: Node | undefined | null){
     if(!target){ return; }
     for(let i = this.animPlayEventTargets.length - 1; i >= 0; i--){
       const entry = this.animPlayEventTargets[i];
@@ -535,7 +531,7 @@ export class MiniGameEnemy extends GameObject {
 
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
-      if(model instanceof OdysseyModel3D && model.bonesInitialized){
+      if(model instanceof GpuOdysseyModel && model.bonesInitialized){
         model.playAnimation('Ready_01', false);
       }
     }
@@ -577,7 +573,7 @@ export class MiniGameEnemy extends GameObject {
     // Play die on each model; RemoveModel immediately if die missing.
     for(let i = this.models.length - 1; i >= 0; i--){
       const model = this.models[i];
-      if(!(model instanceof OdysseyModel3D) || !model.bonesInitialized){
+      if(!(model instanceof GpuOdysseyModel) || !model.bonesInitialized){
         this.removeModelAt(i);
         continue;
       }
@@ -623,7 +619,7 @@ export class MiniGameEnemy extends GameObject {
    * PlayAnimation("track", 0, flags) then clear running + engine Stop.
    */
   stopTrack(){
-    if(this.track instanceof OdysseyModel3D && this.running){
+    if(this.track instanceof GpuOdysseyModel && this.running){
       const want =
         this.track.odysseyAnimationMap?.get?.('track') ||
         this.track.odysseyAnimations?.[0];
@@ -638,7 +634,7 @@ export class MiniGameEnemy extends GameObject {
 
   disposeFollower(){
     this.stopTrack();
-    if(this.track instanceof OdysseyModel3D){
+    if(this.track instanceof GpuOdysseyModel){
       this.track.stopAnimation?.();
     }
     this.alive = false;
@@ -662,14 +658,14 @@ export class MiniGameEnemy extends GameObject {
     }
     this.models.length = 0;
     this.container?.removeFromParent?.();
-    this.sphere_geom?.parent?.remove(this.sphere_geom);
+    DebugDraw.remove(this.debugDrawId);
 
     if(this.ownsTrack && this.track){
       this.track.parent?.remove(this.track);
-      (this.track as OdysseyModel3D).dispose?.();
+      (this.track as GpuOdysseyModel).dispose?.();
       this.ownsTrack = false;
     }
-    this.track = new THREE.Object3D();
+    this.track = new Node();
     MiniGameObjectArray.unregister(this);
   }
 
@@ -741,7 +737,7 @@ export class MiniGameEnemy extends GameObject {
   }
 
   /** World position of the primary follower model (or container). */
-  getHitModelWorld(out: THREE.Vector3): THREE.Vector3 {
+  getHitModelWorld(out: Vector3): Vector3 {
     const model = this.models?.[0];
     if(model){
       model.updateMatrixWorld?.(true);
@@ -752,7 +748,7 @@ export class MiniGameEnemy extends GameObject {
   }
 
   /** GetPreviousPosition — model world position captured at the start of update. */
-  getPreviousHitModelWorld(out: THREE.Vector3): THREE.Vector3 {
+  getPreviousHitModelWorld(out: Vector3): Vector3 {
     if(this.prevHitModelReady){ return out.copy(this.prevHitModelWorld); }
     return this.getHitModelWorld(out);
   }

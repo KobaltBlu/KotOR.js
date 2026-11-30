@@ -87,6 +87,7 @@ export class TabImageViewerState extends TabState {
   brushOpacity = 1;
   fillTolerance = 32;
   canvasScale = 1;
+  /** Show the image on a turning quad with its TXI applied (WebGPU) instead of the 2D editor. */
   preview3D = false;
   eastPane: ImageEastPane = "layers";
   viewChannel: ImageViewChannel = "rgba";

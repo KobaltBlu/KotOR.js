@@ -1,5 +1,5 @@
 import { describe, expect, test, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector2, Vector3, Vector4 } from "@math";
 import {
   GRASS_LOD_FAR_DIST,
   GRASS_LOD_FULL_DIST,
@@ -20,31 +20,11 @@ import {
 } from '@engine/managers/grass/grassHelpers';
 
 jest.mock('@engine/runtime/GameState', () => ({
-  GameState: {
-    ShaderManager: {
-      Shaders: new Map([
-        ['grass', {
-          getVertex: () => 'void main(){}',
-          getFragment: () => 'void main(){}',
-        }],
-      ]),
-    },
-  },
+  GameState: {},
 }));
 
 import { GrassManager } from '@engine/managers/GrassManager';
 import { GrassTrampleField } from '@engine/managers/grass/GrassTrampleField';
-
-describe('GrassManager material depth', () => {
-  test('grass is transparent with depthWrite for terrain draw order and saber occlusion', () => {
-    const mgr = new GrassManager();
-    const material = (mgr as any).createMaterial({ grass: {} }, 1) as THREE.ShaderMaterial;
-    expect(material.transparent).toBe(true);
-    expect(material.depthWrite).toBe(true);
-    expect(material.side).toBe(THREE.DoubleSide);
-    expect(material.blending).toBe(THREE.NormalBlending);
-  });
-});
 
 describe('grassHelpers', () => {
   test('computeFaceGrassCount scales and stochastically rounds', () => {
@@ -63,7 +43,7 @@ describe('grassHelpers', () => {
   });
 
   test('triangleR2Barycentric stays inside the triangle', () => {
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     for(let i = 0; i < 200; i++){
       triangleR2Barycentric(i, 0.3, 0.7, out);
       expect(out.x).toBeGreaterThanOrEqual(-1e-9);
@@ -83,18 +63,18 @@ describe('grassHelpers', () => {
   });
 
   test('normalizeGrassProbability handles percentages and zeros', () => {
-    const pct = normalizeGrassProbability(new THREE.Vector4(25, 25, 25, 25));
+    const pct = normalizeGrassProbability(new Vector4(25, 25, 25, 25));
     expect(pct.x + pct.y + pct.z + pct.w).toBeCloseTo(1);
     expect(pct.x).toBeCloseTo(0.25);
 
-    const zero = normalizeGrassProbability(new THREE.Vector4(0, 0, 0, 0));
+    const zero = normalizeGrassProbability(new Vector4(0, 0, 0, 0));
     expect(zero.x).toBeCloseTo(0.25);
   });
 
   test('pickGrassTextureQuad respects weights', () => {
-    const prob = new THREE.Vector4(1, 0, 0, 0);
+    const prob = new Vector4(1, 0, 0, 0);
     expect(pickGrassTextureQuad(prob, () => 0.1)).toBe(0);
-    const prob2 = new THREE.Vector4(0, 0, 0, 1);
+    const prob2 = new Vector4(0, 0, 0, 1);
     expect(pickGrassTextureQuad(prob2, () => 0.9)).toBe(3);
   });
 
@@ -139,8 +119,8 @@ describe('grassHelpers', () => {
   });
 
   test('grassMeshOffset is zero for WOK world verts', () => {
-    const room = new THREE.Vector3(348, 140, 59);
-    const aabb = new THREE.Vector3(97, -6, -3);
+    const room = new Vector3(348, 140, 59);
+    const aabb = new Vector3(97, -6, -3);
     expect(grassMeshOffset('wok', room, aabb).lengthSq()).toBe(0);
     const aabbOff = grassMeshOffset('aabb', room, aabb);
     expect(aabbOff.x).toBeCloseTo(445);
@@ -154,7 +134,7 @@ describe('GrassTrampleField', () => {
     const field = new GrassTrampleField(64, 0.25);
     field.setFocus(0, 0);
     for(let i = 0; i < 10; i++) field.stamp(0, 0, 1, 0, 0, 1, 1 / 60);
-    const bend = field.sample(0.6, 0, new THREE.Vector2());
+    const bend = field.sample(0.6, 0, new Vector2());
     expect(bend.x).toBeGreaterThan(0.3);
     expect(Math.abs(bend.y)).toBeLessThan(bend.x * 0.35);
     expect(field.activeCount).toBeGreaterThan(0);
@@ -190,20 +170,16 @@ describe('GrassTrampleField', () => {
 });
 
 describe('GrassManager pause', () => {
-  test('a zero-delta (paused) update freezes trample recovery and the grass clock', () => {
+  test('a zero-delta (paused) update freezes trample recovery', () => {
     const mgr = new GrassManager();
-    (mgr as any).rooms.set({}, []);
     mgr.trample.setFocus(0, 0);
     for(let i = 0; i < 10; i++) mgr.trample.stamp(0, 0, 1, 0, 0, 1, 1 / 60);
     const before = mgr.trample.sample(0.6, 0).x;
-    const clock = (mgr as any).timeUniform.value;
 
     for(let i = 0; i < 300; i++) mgr.update(0);
     expect(mgr.trample.sample(0.6, 0).x).toBe(before);
-    expect((mgr as any).timeUniform.value).toBe(clock);
 
     for(let i = 0; i < 600; i++) mgr.update(1 / 60);
     expect(mgr.trample.sample(0.6, 0).length()).toBeLessThan(0.01);
-    expect((mgr as any).timeUniform.value).toBeGreaterThan(clock);
   });
 });

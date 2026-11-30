@@ -1,10 +1,11 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
+import { emptyForgeModel, loadForgeModel } from "@apps/forge/helpers/forgeModels";
 
 export class ForgePlaceable extends ForgeGameObject {
 
   walkmesh: KotOR.OdysseyWalkMesh;
-  model: KotOR.OdysseyModel3D;
+  model: KotOR.GpuOdysseyModel;
 
   //GIT Instance Properties
   templateResType: typeof KotOR.ResourceTypes = KotOR.ResourceTypes.utp;
@@ -290,7 +291,7 @@ export class ForgePlaceable extends ForgeGameObject {
     this.blueprint.RootNode.type = -1;
     const root = this.blueprint.RootNode;
     if(!root) return this.blueprint;
-    
+
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'AnimationState', this.animationState || 0) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.DWORD, 'Appearance', this.appearance) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'AutoRemoveKey', this.autoRemoveKey ? 1 : 0) );
@@ -392,35 +393,18 @@ export class ForgePlaceable extends ForgeGameObject {
       this.loadAppearance();
     }
 
-    if(!this.templateResRef){
-      this.model = new KotOR.OdysseyModel3D();
-      this.container.add(this.model);
-      return this.model;
+    const modelName = this.templateResRef ? this.stringCleaner(this.kPlaceableAppearance?.modelname) : '';
+    let model: KotOR.GpuOdysseyModel | null = null;
+    if(modelName){
+      try{
+        model = await loadForgeModel(this.context, modelName);
+      }catch(e){
+        console.warn('ForgePlaceable: model failed to load', modelName, e);
+      }
     }
-
-    const modelName = this.stringCleaner(this.kPlaceableAppearance?.modelname);
-    if(!modelName){
-      this.model = new KotOR.OdysseyModel3D();
-      this.container.add(this.model);
-      return this.model;
-    }
-
-    try{
-      const mdl = await KotOR.MDLLoader.loader.load(modelName);
-      const model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-        context: this.context,
-        lighting: true,
-        disableMatrixUpdate: false,
-        editorMode: true
-      });
-      this.model = model;
-      this.container.add(this.model);
-      return this.model;
-    }catch(e){
-      this.model = new KotOR.OdysseyModel3D();
-      this.container.add(this.model);
-      return this.model;
-    }
+    this.model = model ?? emptyForgeModel();
+    this.container.add(this.model);
+    return this.model;
   }
 
   async load(){

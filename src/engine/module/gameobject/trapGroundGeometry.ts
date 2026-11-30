@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import type { Trigger } from '@engine/module/Trigger';
 
 export const TRAP_GROUND_HALF_EXTENT = 2.0;
@@ -10,10 +10,10 @@ export function applyTrapGroundGeometry(
   if(!trigger) return;
   const h = Math.max(0.1, Number(halfExtent) || TRAP_GROUND_HALF_EXTENT);
   trigger.vertices = [
-    new THREE.Vector3(-h,  h, 0),
-    new THREE.Vector3(-h, -h, 0),
-    new THREE.Vector3( h,  h, 0),
-    new THREE.Vector3( h, -h, 0),
+    new Vector3(-h,  h, 0),
+    new Vector3(-h, -h, 0),
+    new Vector3( h,  h, 0),
+    new Vector3( h, -h, 0),
   ];
 }
 

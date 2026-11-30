@@ -570,6 +570,8 @@ export class KeyMapper {
     bindMgDefault(KeyMapAction.MGActionRight, keyboard.action.KeyD);
     bindMgDefault(KeyMapAction.MGshoot, keyboard.action.Space);
     bindMgDefault(KeyMapAction.PauseMinigame, keyboard.action.Escape);
+    // Dialog: Enter skips the line or picks the highlighted reply.
+    bindMgDefault(KeyMapAction.DialogSkip, keyboard.action.Enter);
 
     //Movement
     /*KeyMapper.Actions[KeyMapAction.ActionUp].keyboardInput = keyboard.action.KeyW;

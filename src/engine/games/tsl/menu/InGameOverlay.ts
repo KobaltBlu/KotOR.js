@@ -7,10 +7,10 @@ import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { TalentObject } from "@engine/talents";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
-import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
-import * as THREE from "three";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { GuiNode } from "@engine/gui/GuiNode";
 
 const preloadTextures = ['enemy_bar', 'hostilearrow', 'friend_bar', 'friendlyarrow'];
 const preloadTexturesMap = new Map<string, OdysseyTexture>();
@@ -385,10 +385,8 @@ export class InGameOverlay extends K1_InGameOverlay {
         preloadTexturesMap.set(texture, tex);
       }
 
-      const arrowGeometry = new THREE.PlaneGeometry( 1, 1, 1 );
-      const arrowMaterial = new THREE.MeshBasicMaterial( { color: 0xffffff, transparent: false, blending: THREE.AdditiveBlending } );
-      arrowMaterial.map = preloadTexturesMap.get('friendlyarrow');
-      this.namePlateArrow = new THREE.Mesh( arrowGeometry, arrowMaterial );
+      this.namePlateArrow = new GuiNode();
+      this.namePlateArrow.userData.guiSprite = this.namePlateArrowSprite;
       this.namePlateArrow.scale.x = 32;
       this.namePlateArrow.scale.y = 32;
       this.namePlateArrow.renderOrder = 5;
@@ -417,5 +415,5 @@ export class InGameOverlay extends K1_InGameOverlay {
   resize() {
     super.resize();
   }
-  
+
 }

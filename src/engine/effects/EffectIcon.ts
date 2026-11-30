@@ -5,7 +5,7 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { IEffectIconListItem } from "@engine/interface/module/IEffectIconListItem";
 import { TextureLoader } from "@engine/loaders";
 // import { TwoDAManager } from "@engine/managers";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { BitWise } from "@core/utility/BitWise";
 
 /**

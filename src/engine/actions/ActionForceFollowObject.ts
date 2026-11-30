@@ -8,11 +8,11 @@ import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
-const _followGoal = new THREE.Vector3();
+const _followGoal = new Vector3();
 
 /** Wait duration (0.25s). */
 const FORCE_FOLLOW_WAIT = 0.25;
@@ -90,7 +90,7 @@ export class ActionForceFollowObject extends Action {
   private enqueueCatchUp(
     owner: Creature,
     followTarget: Creature,
-    goal: THREE.Vector3,
+    goal: Vector3,
     arriveRange: number
   ){
     const area = owner.area;
@@ -144,8 +144,8 @@ export class ActionForceFollowObject extends Action {
     owner: Creature,
     followTarget: Creature,
     followDistance: number,
-    out: THREE.Vector3
-  ): THREE.Vector3 {
+    out: Vector3
+  ): Vector3 {
     const party = GameState.PartyManager?.party;
     if(party?.[0] === followTarget && typeof GameState.PartyManager?.GetFollowPosition === 'function'){
       out.copy(GameState.PartyManager.GetFollowPosition(owner));

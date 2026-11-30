@@ -1,5 +1,5 @@
 import type { GameObject } from "@engine/module/GameObject";
-import type * as THREE from "three";
+import type { Vector3 } from "@math";
 
 /**
  * ICameraParticipant interface.
@@ -13,6 +13,6 @@ import type * as THREE from "three";
  */
 export interface ICameraParticipant {
   participant: GameObject;
-  position: THREE.Vector3;
-  rotation: THREE.Vector3;
+  position: Vector3;
+  rotation: Vector3;
 }

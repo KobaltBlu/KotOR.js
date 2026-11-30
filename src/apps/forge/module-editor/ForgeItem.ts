@@ -1,7 +1,10 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from "three";
+import { emptyForgeModel, loadForgeModel } from "@apps/forge/helpers/forgeModels";
+import { Matrix4 } from "@math";
+
+const ITEM_HELPER_LOCAL = new Matrix4().makeTranslation(0, 0, 0.175);
 
 export interface ItemPropertyEntry {
   chanceAppear: number;
@@ -37,7 +40,7 @@ export class ForgeItem extends ForgeGameObject {
   upgradeLevel: number = 0;
 
   // Model data
-  model: KotOR.OdysseyModel3D;
+  model: KotOR.GpuOdysseyModel;
   modelLoading: boolean = false;
   kBaseItem: any = {};
 
@@ -216,8 +219,8 @@ export class ForgeItem extends ForgeGameObject {
       try{ this.model.dispose(); }catch(e){}
     }
 
-    if(!this.baseItem){ 
-      this.model = new KotOR.OdysseyModel3D();
+    if(!this.baseItem){
+      this.model = emptyForgeModel();
       return this.model;
     }
 
@@ -231,46 +234,35 @@ export class ForgeItem extends ForgeGameObject {
       }
     }
 
+    let model: KotOR.GpuOdysseyModel | null = null;
     try{
       this.modelLoading = true;
       this.processEventListener('onModelChange', [this]);
-      const mdl = await KotOR.MDLLoader.loader.load(defaultModel);
-      const model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-        context: this.context,
-        lighting: true,
-        disableMatrixUpdate: false,
-        editorMode: true
-      });
-      this.model = model;
-      if(this.context && this.context.scene){
-        this.context.scene.add(this.model);
-      }
-      this.modelLoading = false;
-      this.processEventListener('onModelChange', [this]);
-      return this.model;
+      model = await loadForgeModel(this.context, defaultModel, { lighting: true });
     }catch(e){
       console.error(e);
-      this.model = new KotOR.OdysseyModel3D();
-      this.modelLoading = false;
-      this.processEventListener('onModelChange', [this]);
-      return this.model;
     }
+    this.model = model ?? emptyForgeModel();
+    if(model && this.context && this.context.scene){
+      this.context.scene.add(this.model);
+    }
+    this.modelLoading = false;
+    this.processEventListener('onModelChange', [this]);
+    return this.model;
   }
 
   async load(){
     this.loadBaseItem();
     await this.loadModel();
     if((!this.model || this.model.children.length === 0) && !this.container.getObjectByName('item-helper')){
-      const helper = new THREE.Mesh(
-        new THREE.BoxGeometry(0.35, 0.35, 0.35),
-        new THREE.MeshBasicMaterial({ color: 0x66ddff, wireframe: true })
-      );
-      helper.name = 'item-helper';
-      helper.position.z = 0.175;
-      helper.userData.forgeGameObject = this;
-      this.container.add(helper);
+      this.setHelperBounds('item-helper', [-0.175, -0.175, 0], [0.175, 0.175, 0.35]);
     }
     this.updateBoundingBox();
+  }
+
+  gpuMarkers(): KotOR.ForgeMarker[] {
+    const marker = this.helperMarker('item-helper', { kind: 'box', x: 0.35, y: 0.35, z: 0.35 }, 0x66ddff, ITEM_HELPER_LOCAL);
+    return marker ? [marker] : [];
   }
 
   getGITInstance(): KotOR.GFFStruct {

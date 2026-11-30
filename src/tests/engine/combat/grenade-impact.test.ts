@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 jest.mock('@engine/managers/PartyManager', () => ({
   PartyManager: { party: [], Player: undefined },
@@ -96,45 +96,45 @@ describe('grenade item-cast face + landing', () => {
 });
 
 describe('objects-in-shape geometry', () => {
-  const origin = new THREE.Vector3(0, 0, 0);
-  const ahead = new THREE.Vector3(10, 0, 0);
+  const origin = new Vector3(0, 0, 0);
+  const ahead = new Vector3(10, 0, 0);
 
   it('sphere includes points within radius', () => {
-    expect(GameObjectManager.isInSphere(new THREE.Vector3(3, 0, 0), origin, 5)).toBe(true);
-    expect(GameObjectManager.isInSphere(new THREE.Vector3(6, 0, 0), origin, 5)).toBe(false);
+    expect(GameObjectManager.isInSphere(new Vector3(3, 0, 0), origin, 5)).toBe(true);
+    expect(GameObjectManager.isInSphere(new Vector3(6, 0, 0), origin, 5)).toBe(false);
   });
 
   it('cube uses AABB half-extent', () => {
-    expect(GameObjectManager.isInCube(new THREE.Vector3(1, 1, 1), origin, 2)).toBe(true);
-    expect(GameObjectManager.isInCube(new THREE.Vector3(3, 0, 0), origin, 2)).toBe(false);
+    expect(GameObjectManager.isInCube(new Vector3(1, 1, 1), origin, 2)).toBe(true);
+    expect(GameObjectManager.isInCube(new Vector3(3, 0, 0), origin, 2)).toBe(false);
   });
 
   it('spell cylinder keeps a 1.5m corridor along the axis', () => {
-    expect(GameObjectManager.isInSpellCylinder(new THREE.Vector3(5, 0, 0), origin, ahead, 10)).toBe(true);
-    expect(GameObjectManager.isInSpellCylinder(new THREE.Vector3(5, 2, 0), origin, ahead, 10)).toBe(false);
-    expect(GameObjectManager.isInSpellCylinder(new THREE.Vector3(-1, 0, 0), origin, ahead, 10)).toBe(false);
+    expect(GameObjectManager.isInSpellCylinder(new Vector3(5, 0, 0), origin, ahead, 10)).toBe(true);
+    expect(GameObjectManager.isInSpellCylinder(new Vector3(5, 2, 0), origin, ahead, 10)).toBe(false);
+    expect(GameObjectManager.isInSpellCylinder(new Vector3(-1, 0, 0), origin, ahead, 10)).toBe(false);
   });
 
   it('cone widens toward the end', () => {
-    expect(GameObjectManager.isInCone(new THREE.Vector3(9, 0.5, 0), origin, ahead, 4)).toBe(true);
-    expect(GameObjectManager.isInCone(new THREE.Vector3(2, 3, 0), origin, ahead, 4)).toBe(false);
+    expect(GameObjectManager.isInCone(new Vector3(9, 0.5, 0), origin, ahead, 4)).toBe(true);
+    expect(GameObjectManager.isInCone(new Vector3(2, 3, 0), origin, ahead, 4)).toBe(false);
   });
 
   it('spell cone requires forward alignment', () => {
-    expect(GameObjectManager.isInSpellCone(new THREE.Vector3(5, 0, 0), origin, ahead, 10)).toBe(true);
-    expect(GameObjectManager.isInSpellCone(new THREE.Vector3(0, 5, 0), origin, ahead, 10)).toBe(false);
+    expect(GameObjectManager.isInSpellCone(new Vector3(5, 0, 0), origin, ahead, 10)).toBe(true);
+    expect(GameObjectManager.isInSpellCone(new Vector3(0, 5, 0), origin, ahead, 10)).toBe(false);
   });
 
   it('isPointInShape dispatches engine shape ids', () => {
     expect(GameObjectManager.isPointInShape(
       ShapeType.SPHERE,
-      new THREE.Vector3(1, 0, 0),
+      new Vector3(1, 0, 0),
       origin,
       2
     )).toBe(true);
     expect(GameObjectManager.isPointInShape(
       ShapeType.CUBE,
-      new THREE.Vector3(0.5, 0.5, 0.5),
+      new Vector3(0.5, 0.5, 0.5),
       origin,
       1
     )).toBe(true);

@@ -1,0 +1,1505 @@
+import { Color, Sphere, Vector3 } from '@math';
+import { BindGroupLayoutCache } from '../core/BindGroupLayoutCache';
+import { Buffer } from '../core/Buffer';
+import { BufferUsage, DEPTH_FORMAT, ShaderStage, TextureUsage } from '../core/constants';
+import type { GPUContext } from '../core/GPUContext';
+import { PipelineCache } from '../core/PipelineCache';
+import { TimestampQueryPool } from '../core/QueryPool';
+import { SamplerCache } from '../core/SamplerCache';
+import { Shader } from '../core/Shader';
+import type { Texture } from '../core/Texture';
+import type { Geometry } from '../scene/Geometry';
+import type { Material, MaterialBlending } from '../scene/Material';
+import type { Mesh } from '../scene/Mesh';
+import type { Instances } from '../scene/Instances';
+import type { Node } from '../scene/Node';
+import { shaderSources } from '../shaders';
+import { worldBoundingSphere } from './Culling';
+import { GeometryPool, type GeometryRecord } from './GeometryPool';
+import type { GPUCamera } from './GPUCamera';
+import { GpuCuller, INDIRECT_ARGS_BYTES } from './GpuCuller';
+import { MaterialRegistry } from './MaterialRegistry';
+import { ObjectDataBuffer } from './ObjectDataBuffer';
+import { RenderGraph, type RenderPassNode } from './RenderGraph';
+import { compareOpaque, compareTransparent, hashString } from './RenderList';
+import { RenderTargets } from './RenderTargets';
+import { ShaderLibrary } from './ShaderLibrary';
+import { StaticBundles, type BundleRecorder } from './StaticBundles';
+import { createFrameUniformsLayout } from './StandardLayouts';
+import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
+import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
+import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';
+import { LightBuffer, packObjectLights } from './LightBuffer';
+import { MAX_SHADOW_MAPS, SHADOW_MAP_FORMAT, ShadowMaps } from './ShadowMaps';
+
+export interface RendererOptions {
+  /** HDR scene colour format (default rgba16float). */
+  sceneFormat?: GPUTextureFormat;
+  /** Frustum-cull dynamic opaque draws in a compute pass (needs indirect-first-instance). Default on when supported. */
+  gpuCulling?: boolean;
+  /** GPU pass timings through timestamp queries. Default on when supported. */
+  timestamps?: boolean;
+  /** Resize the canvas to its display size each frame (default true). */
+  autoResize?: boolean;
+  pixelRatio?: number;
+  /** Call scene.updateMatrixWorld() at the start of render (default true). */
+  autoUpdateMatrices?: boolean;
+  /**
+   * With autoUpdateMatrices, walk only visible subtrees (default false). For
+   * scenes whose hidden content nobody reads world matrices from.
+   */
+  visibleMatricesOnly?: boolean;
+  /** Shadow map resolution per layer (default 2048). */
+  shadowMapSize?: number;
+}
+
+/** Scene-wide lighting, fog and clear settings, packed into frame uniforms. */
+export class RenderEnvironment {
+  readonly clearColor = new Color(0, 0, 0);
+  clearAlpha = 1;
+  readonly ambientColor = new Color(0.2, 0.2, 0.2);
+  readonly sun = { enabled: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
+  readonly fog = { enabled: false, color: new Color(0, 0, 0), near: 0, far: 1000 };
+  /**
+   * Volumetric fog in place of the linear fog while `fog` is on: the same
+   * colour and range, with sun shafts through the shadow maps, light glow
+   * and drifting density. Off by default.
+   */
+  readonly volumetricFog = createVolumetricFogSettings();
+  /**
+   * Scene-wide desaturation (frame fogParams zw): surfaces draw as their
+   * luminance times `factor`, and glow-tinted materials pulse their glow
+   * alpha by `pulse`. `factor` 0 is off.
+   */
+  readonly desaturate = { factor: 0, pulse: 1 };
+  exposure = 1;
+  /**
+   * Screen warp behind distortion-mask materials: `texture` is a tiling
+   * offset map (rg, 0.5 = none) laid over the screen; `scale` is the largest
+   * offset in UV units. No texture, no warp.
+   */
+  readonly distortion: { texture: Texture | null; scale: number } = { texture: null, scale: 0.1 };
+  /**
+   * Scene-wide light sets (indices into the frame's LightBuffer, up to three
+   * each) for surfaces that don't take their own lights: `global` for lit
+   * static (room) surfaces, `lightmap` added over lightmapped surfaces, and
+   * `bump` for height-bumped surfaces.
+   */
+  readonly sceneLights: { global: number[]; lightmap: number[]; bump: number[] } = { global: [], lightmap: [], bump: [] };
+}
+
+export interface RenderStats {
+  frame: number;
+  /** Draws issued directly or indirectly this frame (excludes bundle contents). */
+  drawCalls: number;
+  bundles: number;
+  /** Draws inside the executed bundles. */
+  bundleDraws: number;
+  /** Draws dropped by CPU frustum culling. */
+  culled: number;
+  /** Draws submitted to GPU culling. */
+  gpuCulled: number;
+  /** Draws skipped because their pipeline is still compiling. */
+  pendingDraws: number;
+  pendingPipelines: number;
+  objects: number;
+  materials: number;
+  /** GPU pass times in ms (a few frames old). */
+  gpuTimes: ReadonlyMap<string, number>;
+}
+
+/** What render-graph passes receive each frame. */
+export interface FrameContext {
+  readonly renderer: Renderer;
+  readonly encoder: GPUCommandEncoder;
+  readonly camera: GPUCamera;
+  readonly width: number;
+  readonly height: number;
+  readonly output: GPUTextureView;
+  readonly outputFormat: GPUTextureFormat;
+}
+
+interface DrawState {
+  pipelineKey: string;
+  pipelineId: number;
+  descriptor: () => GPURenderPipelineDescriptor;
+  slots: readonly string[];
+  textured: boolean;
+  material: Material;
+  materialState: number;
+  textureVersion: number;
+  geometry: Geometry;
+  geometryRevision: number;
+  topology: Mesh['topology'];
+  formats: string;
+  /** Position/normal come from the skinning pass's output. */
+  skinned: boolean;
+  /** Group 1 holds the mesh's instance data. */
+  instanced: boolean;
+}
+
+/** Compute work the renderer encodes once per frame (see Renderer.computeJobs). */
+export interface ComputeJob {
+  encode(encoder: GPUCommandEncoder): void;
+}
+
+/** Where post effects work: the scene colour (rgba16float by default), read and drawn into in place. */
+export interface PostEffectTarget {
+  color: Texture;
+  format: GPUTextureFormat;
+  /** Changes when the targets are reallocated (resize): rebuild bind groups. */
+  generation: number;
+}
+
+/**
+ * Full-screen work on the scene colour after the forward pass (see
+ * Renderer.postEffects): 'scene' effects run before force distortion,
+ * 'final' ones after it, each in list order.
+ */
+export interface PostEffect {
+  stage: 'scene' | 'final';
+  /** Skip this frame. */
+  enabled: boolean;
+  encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void;
+}
+
+/** GPU side of an Instances: storage data plus the object-index uniform, bound at group 1. */
+interface InstanceResources {
+  /** Our upload of `data`; null when the Instances brings its own GPU buffer. */
+  storage: Buffer | null;
+  /** The GPU buffer the group binds. */
+  bound: GPUBuffer;
+  uniform: Buffer;
+  group: GPUBindGroup;
+  capacityBytes: number;
+  version: number;
+  objectIndex: number;
+  count: number;
+}
+
+/** Depth-only pipeline for a shadow caster. */
+interface ShadowDrawState {
+  pipelineKey: string;
+  descriptor: () => GPURenderPipelineDescriptor;
+  slots: readonly string[];
+  geometryRevision: number;
+  skinned: boolean;
+}
+
+const SHADOW_SAMPLER: GPUSamplerDescriptor = {
+  compare: 'less-equal',
+  magFilter: 'linear',
+  minFilter: 'linear',
+  addressModeU: 'clamp-to-edge',
+  addressModeV: 'clamp-to-edge',
+};
+
+interface DrawItem {
+  mesh: Mesh;
+  state: DrawState;
+  pipeline: GPURenderPipeline;
+  record: GeometryRecord;
+  objectIndex: number;
+  renderOrder: number;
+  pipelineId: number;
+  materialId: number;
+  depth: number;
+  /** Index in the GPU culler's draw list, or -1 for a direct draw. */
+  indirect: number;
+  /** First vertex in the skinned output, or -1 when not skinned. */
+  skinBase: number;
+}
+
+const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
+  position: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
+  normal: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
+};
+
+interface TextureGroup { version: number; samplerRevision: number; group: GPUBindGroup }
+
+const FAILED = Object.freeze({}) as DrawState;
+const _sphere = new Sphere();
+
+/**
+ * WebGPU forward renderer.
+ *
+ * - Per-object data (matrices, bounds, material index) lives in one storage
+ *   buffer indexed by `instance_index`; materials in another. Bind group 0 is
+ *   shared by every draw, group 1 is per pass, group 2 holds a material's
+ *   textures.
+ * - Static opaque meshes are recorded into render bundles per bundle group.
+ * - Dynamic opaque draws are frustum-culled on the GPU (indirect draws) when
+ *   supported, else on the CPU. Transparent draws are CPU-culled and sorted.
+ * - Pipelines compile asynchronously; a draw whose pipeline isn't ready is
+ *   skipped for that frame.
+ * - The scene renders into an HDR target; a present pass copies it to the
+ *   canvas (or a given texture).
+ */
+export class Renderer {
+  readonly device: GPUDevice;
+  readonly environment = new RenderEnvironment();
+  readonly graph = new RenderGraph<FrameContext>();
+  readonly shaders: ShaderLibrary;
+  readonly pipelines: PipelineCache;
+  readonly layouts: BindGroupLayoutCache;
+  readonly samplers: SamplerCache;
+  readonly geometries: GeometryPool;
+  readonly materials: MaterialRegistry;
+  readonly objects: ObjectDataBuffer;
+  /** The frame's point lights; refill each frame (begin / push) and point meshes at them. */
+  readonly lights: LightBuffer;
+  /** The frame's shadow-casting lights; refill each frame (begin / add). */
+  readonly shadows: ShadowMaps;
+  readonly targets: RenderTargets;
+  readonly bundles = new StaticBundles();
+  readonly culler: GpuCuller | null;
+  readonly skinner: GpuSkinner;
+  readonly volumetric: VolumetricFog;
+  readonly timestamps: TimestampQueryPool | null;
+  readonly sceneFormat: GPUTextureFormat;
+  readonly stats: RenderStats;
+  /** Only these bundle groups are drawn when set (e.g. VIS-visible rooms). */
+  visibleBundleGroups: ReadonlySet<string | number> | undefined;
+  autoResize: boolean;
+  pixelRatio: number;
+  autoUpdateMatrices: boolean;
+  visibleMatricesOnly: boolean;
+
+  private readonly frameLayout = createFrameUniformsLayout();
+  private readonly frameData: ArrayBuffer;
+  private readonly frameBuffer: Buffer;
+  private frameBindGroup: GPUBindGroup | null = null;
+  private frameBindGroupKey = '';
+  private readonly emptyGroup: GPUBindGroup;
+  private readonly drawStates = new WeakMap<Mesh, DrawState>();
+  private readonly textureGroups = new WeakMap<Material, TextureGroup>();
+  /** Whether each material's textures live on this renderer's device, by texture version. */
+  private readonly onDevice = new WeakMap<Material, { version: number; ok: boolean }>();
+  private _anisotropy = 1;
+  /** Bumped when material sampling changes, so texture groups and bundles rebuild. */
+  private samplerRevision = 0;
+  private readonly instanceResources = new WeakMap<Instances, InstanceResources>();
+  /**
+   * Compute work encoded every frame before culling, shadows and the forward
+   * pass (particle simulation): add a job once, remove it when done.
+   */
+  readonly computeJobs = new Set<ComputeJob>();
+  /** Full-screen effects on the scene colour (bloom, film effects), in order. */
+  readonly postEffects: PostEffect[] = [];
+  /**
+   * Draws the overlay meshes (Mesh.overlay) over the scene colour with a
+   * cleared depth of their own; place it in postEffects where they belong.
+   * Enabled while any overlay mesh is drawn.
+   */
+  readonly overlay: PostEffect;
+  private readonly staticLists = new Map<string | number, Mesh[]>();
+  private readonly dynamic: Mesh[] = [];
+  private readonly opaque: DrawItem[] = [];
+  private readonly transparent: DrawItem[] = [];
+  private readonly distortionMasks: DrawItem[] = [];
+  private readonly casters: DrawItem[] = [];
+  private readonly overlayItems: DrawItem[] = [];
+  /** Frame the overlay depth was last drawn (distortion clears it otherwise). */
+  private overlayFrame = -1;
+  private readonly shadowStates = new WeakMap<Mesh, ShadowDrawState>();
+  private readonly shadowLayerGroups: GPUBindGroup[] = [];
+  private shadowFrameGroup: GPUBindGroup | null = null;
+  private shadowFrameKey = -1;
+  private readonly itemPool: DrawItem[] = [];
+  private presentGroup: GPUBindGroup | null = null;
+  private distortionGroup: GPUBindGroup | null = null;
+  private distortionGroupKey = '';
+  private presentGroupGeneration = -1;
+  private camera: GPUCamera | null = null;
+  private frame = 0;
+  private lastTime = performance.now();
+  /** Shader time in seconds: advances by wall time × {@link timeScale}. */
+  private elapsed = 0;
+  /** Scales how fast shader time runs (0 freezes grass sway, holograms and the like). */
+  timeScale = 1;
+  private readonly loggedErrors = new Set<string>();
+
+  constructor(readonly gpu: GPUContext, options: RendererOptions = {}) {
+    const device = this.device = gpu.device;
+    this.sceneFormat = options.sceneFormat ?? 'rgba16float';
+    this.autoResize = options.autoResize ?? true;
+    this.pixelRatio = options.pixelRatio ?? (globalThis.devicePixelRatio ?? 1);
+    this.autoUpdateMatrices = options.autoUpdateMatrices ?? true;
+    this.visibleMatricesOnly = options.visibleMatricesOnly ?? false;
+    this.shaders = new ShaderLibrary(device, gpu.logger);
+    this.pipelines = new PipelineCache(device, gpu.logger);
+    this.layouts = new BindGroupLayoutCache(device);
+    this.samplers = new SamplerCache(device);
+    this.geometries = new GeometryPool(device);
+    this.materials = new MaterialRegistry(device);
+    this.objects = new ObjectDataBuffer(device);
+    this.lights = new LightBuffer(device);
+    this.shadows = new ShadowMaps(device, options.shadowMapSize ?? 2048);
+    this.targets = new RenderTargets(device);
+
+    this.frameData = this.frameLayout.createArrayBuffer();
+    this.frameBuffer = new Buffer(device, { label: 'frame-uniforms', size: this.frameLayout.bufferSize, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+    const visible = ShaderStage.VERTEX | ShaderStage.FRAGMENT | ShaderStage.COMPUTE;
+    this.layouts.get('frame', [
+      { binding: 0, visibility: visible, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: visible, buffer: { type: 'read-only-storage' } },
+      { binding: 2, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 3, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 4, visibility: ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 5, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
+      { binding: 6, visibility: ShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+      // Opaque scene depth, for transparents that read it (soft particles).
+      { binding: 7, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+      // Integrated volumetric fog (fog chunk) and its sampler.
+      { binding: 8, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
+      { binding: 9, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+    ]);
+    // The shadow pass cannot bind the shadow texture it renders into, so it has its own group 0.
+    this.layouts.get('shadow-frame', [
+      { binding: 1, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      { binding: 4, visibility: ShaderStage.VERTEX, buffer: { type: 'uniform' } },
+    ]);
+    const layerLayout = this.layouts.get('shadow-layer', [{ binding: 0, visibility: ShaderStage.VERTEX, buffer: { type: 'uniform' } }]);
+    for (let layer = 0; layer < MAX_SHADOW_MAPS; layer++) {
+      const buffer = new Buffer(device, { label: `shadow-layer ${layer}`, size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+      device.queue.writeBuffer(buffer.handle, 0, new Uint32Array([layer, 0, 0, 0]));
+      this.shadowLayerGroups.push(device.createBindGroup({ label: `shadow-layer ${layer}`, layout: layerLayout, entries: [{ binding: 0, resource: { buffer: buffer.handle } }] }));
+    }
+    this.shaders.register('gpu:shadow', shaderSources.shadow);
+    this.shaders.register('gpu:pick', shaderSources.pick);
+    this.emptyGroup = device.createBindGroup({ label: 'empty', layout: this.layouts.get('empty', []), entries: [] });
+    this.layouts.get('instances', [
+      { binding: 0, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+    ]);
+    this.layouts.get('present', [{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } }]);
+    this.layouts.get('distortion', [
+      { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 1, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
+      { binding: 2, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 3, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 4, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 5, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+    ]);
+
+    const caps = gpu.capabilities;
+    this.culler = (options.gpuCulling ?? true) && caps.indirectFirstInstance
+      ? new GpuCuller(device, this.shaders.composer, this.layouts.get('frame', []), gpu.logger)
+      : null;
+    this.skinner = new GpuSkinner(device, this.shaders.composer, gpu.logger);
+    this.volumetric = new VolumetricFog(device, this.shaders.composer, gpu.logger);
+    this.timestamps = (options.timestamps ?? true) && caps.timestampQuery ? new TimestampQueryPool(device, 16) : null;
+
+    this.stats = {
+      frame: 0, drawCalls: 0, bundles: 0, bundleDraws: 0, culled: 0, gpuCulled: 0,
+      pendingDraws: 0, pendingPipelines: 0, objects: 0, materials: 0,
+      gpuTimes: this.timestamps?.durations ?? new Map(),
+    };
+
+    this.overlay = this.createOverlayEffect();
+
+    this.graph
+      .addPass(this.createSkinPass())
+      .addPass(this.createComputePass())
+      .addPass(this.createCullPass())
+      .addPass(this.createShadowPass())
+      .addPass(this.createVolumetricPass())
+      .addPass(this.createForwardPass())
+      .addPass(this.createPostPass('scene'))
+      .addPass(this.createDistortionPass())
+      .addPass(this.createPostPass('final'))
+      .addPass(this.createPresentPass());
+  }
+
+  /**
+   * Render a frame. Synchronous: records and submits one command buffer.
+   * `roots` are more subtrees drawn with the scene (nodes that live in
+   * another scene graph, such as the game's object containers).
+   */
+  render(scene: Node, camera: GPUCamera, target?: Texture, roots?: readonly Node[]): void {
+    const gpu = this.gpu;
+    let width: number, height: number, output: GPUTextureView, outputFormat: GPUTextureFormat;
+    if (target) {
+      width = target.width; height = target.height;
+      output = target.createView(); outputFormat = target.format;
+    } else {
+      if (!gpu.canvasContext || !gpu.canvas) throw new Error('Renderer.render needs a target texture on a headless context');
+      if (this.autoResize) gpu.resizeToDisplaySize(this.pixelRatio);
+      width = gpu.canvas.width; height = gpu.canvas.height;
+      output = gpu.getCurrentTexture().createView(); outputFormat = gpu.format;
+    }
+    if (this.targets.resize(width, height)) this.graph.resize(width, height);
+
+    const now = performance.now();
+    const delta = ((now - this.lastTime) / 1000) * this.timeScale;
+    this.lastTime = now;
+    this.elapsed += delta;
+    this.camera = camera;
+    if (this.autoUpdateMatrices) {
+      if (this.visibleMatricesOnly) {
+        scene.updateVisibleMatrixWorld();
+        if (roots) for (const root of roots) root.updateVisibleMatrixWorld();
+      } else {
+        scene.updateMatrixWorld();
+        if (roots) for (const root of roots) root.updateMatrixWorld();
+      }
+    }
+
+    this.collect(scene, roots);
+    this.prepareObjects(camera);
+    this.writeFrameUniforms(camera, width, height, this.elapsed, delta);
+    this.lights.upload();
+    this.shadows.upload();
+
+    const encoder = this.device.createCommandEncoder({ label: `frame ${this.frame}` });
+    this.graph.execute({ renderer: this, encoder, camera, width, height, output, outputFormat });
+    this.timestamps?.resolve(encoder);
+    gpu.submit(encoder.finish());
+    this.timestamps?.readBack();
+
+    const stats = this.stats;
+    stats.frame = this.frame++;
+    stats.pendingPipelines = this.pipelines.pendingCount;
+    stats.objects = this.bundles.staticCount + this.dynamic.length;
+    stats.materials = this.materials.size;
+  }
+
+  /**
+   * The mesh drawn at pixel (x, y) of the last frame (top-left origin, in
+   * render pixels), or null. Redraws that frame's opaque and transparent
+   * meshes into an object-ID target scissored to the pixel and reads it back;
+   * call it after render() and before the next one. Static bundles,
+   * instanced meshes, overlays and lines are not pickable.
+   */
+  async pick(x: number, y: number): Promise<Mesh | null> {
+    const camera = this.camera;
+    const width = this.targets.width, height = this.targets.height;
+    x = Math.floor(x); y = Math.floor(y);
+    if (!camera || !this.frameBindGroup || x < 0 || y < 0 || x >= width || y >= height) return null;
+    const items = [...this.opaque, ...this.transparent].filter((item) => item.mesh.pickable && !item.mesh.instances && item.mesh.topology.startsWith('triangle'));
+    const meshes = new Map<number, Mesh>();
+    for (const item of items) meshes.set(item.objectIndex, item.mesh);
+
+    const device = this.device;
+    const ids = device.createTexture({ label: 'pick-ids', size: [width, height], format: 'r32uint', usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
+    const depth = device.createTexture({ label: 'pick-depth', size: [width, height], format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT });
+    const readback = device.createBuffer({ label: 'pick-readback', size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = device.createCommandEncoder({ label: 'pick' });
+    const pass = encoder.beginRenderPass({
+      label: 'pick',
+      colorAttachments: [{ view: ids.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' }],
+      depthStencilAttachment: { view: depth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+    });
+    pass.setScissorRect(x, y, 1, 1);
+    pass.setBindGroup(0, this.frameBindGroup);
+    for (const item of items) this.drawPickItem(pass, item, camera.depthCompare);
+    pass.end();
+    encoder.copyTextureToBuffer({ texture: ids, origin: [x, y, 0] }, { buffer: readback, bytesPerRow: 256 }, [1, 1, 1]);
+    device.queue.submit([encoder.finish()]);
+    try {
+      await readback.mapAsync(GPUMapMode.READ);
+      const id = new Uint32Array(readback.getMappedRange(0, 4))[0];
+      readback.unmap();
+      return id ? meshes.get(id - 1) ?? null : null;
+    } finally {
+      readback.destroy();
+      ids.destroy();
+      depth.destroy();
+    }
+  }
+
+  private drawPickItem(pass: GPURenderPassEncoder, item: DrawItem, depthCompare: GPUCompareFunction): void {
+    const mesh = item.mesh, geometry = mesh.geometry;
+    const count = mesh.drawCount;
+    if (count === 0 || !geometry.hasAttribute('position')) return;
+    const skinned = item.skinBase >= 0;
+    const program = this.shaders.get('gpu:pick', {});
+    const attributes = skinned ? new Map<string, VertexAttributeSource>([['position', SKINNED_ATTRIBUTES.position]]) : geometry.attributes;
+    const vertex = resolveVertexLayout(program.vertexInputs, attributes);
+    const strip = mesh.topology === 'triangle-strip';
+    const indexFormat: GPUIndexFormat = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
+    // Cull as the colour pass does, so a back face hidden on screen cannot win the pick.
+    const side = mesh.material.side;
+    const cullMode: GPUCullMode = side === 'double' ? 'none' : side === 'back' ? 'front' : 'back';
+    const key = `pick|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}|${depthCompare}|${cullMode}`;
+    const pipeline = this.pipelines.getRenderSync(key, () => ({
+      label: key,
+      layout: this.layouts.pipeline(['frame']),
+      vertex: { module: program.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers },
+      fragment: { module: program.shader.module, entryPoint: 'fs_main', targets: [{ format: 'r32uint' }] },
+      primitive: { topology: mesh.topology, cullMode, stripIndexFormat: strip && geometry.index ? indexFormat : undefined },
+      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare },
+    }));
+    const record = item.record;
+    pass.setPipeline(pipeline);
+    for (let slot = 0; slot < vertex.slots.length; slot++) {
+      const name = vertex.slots[slot];
+      if (skinned && name === 'position') pass.setVertexBuffer(slot, this.skinner.output.handle, item.skinBase * SKINNED_VERTEX_STRIDE);
+      else if (skinned) {
+        const pooled = record.attributeBuffers.get(name)!;
+        pass.setVertexBuffer(slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
+      } else pass.setVertexBuffer(slot, record.attributeBuffers.get(name)!.buffer.handle);
+    }
+    const baseVertex = skinned ? 0 : record.baseVertex;
+    if (record.index) {
+      pass.setIndexBuffer(record.index.buffer.handle, record.indexFormat!);
+      pass.drawIndexed(count, 1, record.firstIndex + mesh.drawStart, baseVertex, item.objectIndex);
+    } else {
+      pass.draw(count, 1, baseVertex + mesh.drawStart, item.objectIndex);
+    }
+  }
+
+  /** Resolves when every pipeline requested so far has compiled. */
+  whenPipelinesReady(): Promise<void> {
+    return this.pipelines.whenIdle();
+  }
+
+  /**
+   * Max anisotropic filtering (1-16) for material textures sampled with
+   * linear min, mag and mip filters; others keep their own sampler.
+   */
+  get anisotropy(): number {
+    return this._anisotropy;
+  }
+
+  set anisotropy(value: number) {
+    const level = Math.min(16, Math.max(1, Math.floor(Number(value) || 1)));
+    if (level === this._anisotropy) return;
+    this._anisotropy = level;
+    this.samplerRevision++;
+  }
+
+  /** A material texture's sampler with the renderer's anisotropy where it can filter anisotropically. */
+  private materialSampler(descriptor: GPUSamplerDescriptor): GPUSampler {
+    const anisotropic = this._anisotropy > 1 && descriptor.magFilter === 'linear' && descriptor.minFilter === 'linear' && descriptor.mipmapFilter === 'linear';
+    return this.samplers.get(anisotropic ? { ...descriptor, maxAnisotropy: this._anisotropy } : descriptor);
+  }
+
+  /** Free a material's storage slot (call when it will not be drawn again). */
+  releaseMaterial(material: Material): void {
+    this.materials.release(material);
+    this.textureGroups.delete(material);
+  }
+
+  dispose(): void {
+    this.graph.dispose();
+    this.culler?.dispose();
+    this.skinner.dispose();
+    this.volumetric.dispose();
+    this.timestamps?.dispose();
+    this.frameBuffer.dispose();
+    this.objects.dispose();
+    this.lights.dispose();
+    this.shadows.dispose();
+    this.materials.dispose();
+    this.geometries.dispose();
+    this.targets.dispose();
+    this.pipelines.clear();
+  }
+
+  // --- frame preparation ---------------------------------------------------
+
+  private collect(scene: Node, roots?: readonly Node[]): void {
+    for (const list of this.staticLists.values()) list.length = 0;
+    this.dynamic.length = 0;
+    scene.traverseVisible(this.collectNode);
+    if (roots) for (const root of roots) root.traverseVisible(this.collectNode);
+    for (const [key, list] of this.staticLists) if (list.length === 0) this.staticLists.delete(key);
+  }
+
+  private readonly collectNode = (node: Node): void => {
+    const mesh = node as Mesh;
+    if (!mesh.isMesh || !mesh.material.visible || !this.texturesOnDevice(mesh.material)) return;
+    if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.instances && !mesh.material.transparent) {
+      let list = this.staticLists.get(mesh.bundleGroup);
+      if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
+      list.push(mesh);
+    } else {
+      this.dynamic.push(mesh);
+    }
+  };
+
+  /**
+   * False for a material still holding textures from another device (one
+   * lost and replaced): it is skipped until its owner rebuilds it, rather
+   * than failing validation every frame.
+   */
+  private texturesOnDevice(material: Material): boolean {
+    const cached = this.onDevice.get(material);
+    if (cached && cached.version === material.textureVersion) return cached.ok;
+    let ok = true;
+    for (const { texture } of material.textures.values()) {
+      if (texture.device !== this.device) { ok = false; break; }
+    }
+    this.onDevice.set(material, { version: material.textureVersion, ok });
+    return ok;
+  }
+
+  private prepareObjects(camera: GPUCamera): void {
+    const stats = this.stats;
+    stats.drawCalls = 0;
+    stats.culled = 0;
+    stats.gpuCulled = 0;
+    stats.pendingDraws = 0;
+
+    // Static prefix first: it may reassign indices and grow the buffer.
+    let staticTotal = 0;
+    for (const list of this.staticLists.values()) staticTotal += list.length;
+    const objects = this.objects;
+    const grewForStatic = objects.ensureCapacity(staticTotal + this.dynamic.length);
+    const reassigned = this.bundles.sync(this.staticLists, this.recorder);
+    // Allocate every static geometry now: growing the pool later in the frame
+    // (while recording bundles) would leave earlier bundles and skin jobs
+    // pointing at the retired buffers.
+    for (const list of this.staticLists.values()) for (const mesh of list) this.geometries.get(mesh.geometry);
+    for (const mesh of this.dynamic) this.geometries.get(mesh.geometry);
+    if (reassigned || grewForStatic) objects.upload(0, this.bundles.staticCount);
+
+    // Dynamic objects follow the prefix.
+    const base = this.bundles.staticCount;
+    if (objects.ensureCapacity(base + this.dynamic.length)) objects.upload(0, base);
+    this.opaque.length = 0;
+    this.transparent.length = 0;
+    this.distortionMasks.length = 0;
+    this.casters.length = 0;
+    this.overlayItems.length = 0;
+    this.culler?.reset();
+    this.skinner.reset();
+    const frustum = camera.frustum;
+    let pooled = 0;
+    for (let i = 0; i < this.dynamic.length; i++) {
+      const mesh = this.dynamic[i];
+      const index = base + i;
+      const materialIndex = this.materials.acquire(mesh.material);
+      const world = worldBoundingSphere(this.localSphere(mesh), mesh.matrixWorld, _sphere);
+      const [lights0, lights1] = packObjectLights(mesh.lights);
+      objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lights0, lights1);
+      if (world.radius < 0) continue;
+      const transparent = mesh.material.transparent;
+      const gpuCull = !transparent && !mesh.overlay && this.culler !== null && !mesh.instances;
+      if (!gpuCull && !frustum.intersectsSphere(world)) { stats.culled++; continue; }
+      const state = this.drawState(mesh);
+      if (state === FAILED) continue;
+      const pipeline = this.pipelines.requestRender(state.pipelineKey, state.descriptor);
+      if (!pipeline) { stats.pendingDraws++; continue; }
+      const record = this.geometries.get(mesh.geometry);
+      const item = this.itemPool[pooled] ??= {} as DrawItem;
+      pooled++;
+      item.mesh = mesh;
+      item.state = state;
+      item.pipeline = pipeline;
+      item.record = record;
+      item.objectIndex = index;
+      item.renderOrder = mesh.renderOrder;
+      item.pipelineId = state.pipelineId;
+      item.materialId = mesh.material.id;
+      item.depth = (mesh.sortCenter ?? world.center).distanceTo(camera.position);
+      item.indirect = -1;
+      item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
+      if (mesh.material.distortionMask) {
+        this.distortionMasks.push(item);
+        if (mesh.instances) this.syncInstances(mesh.instances, index);
+        continue;
+      }
+      if (mesh.overlay) {
+        this.overlayItems.push(item);
+        if (mesh.instances) this.syncInstances(mesh.instances, index);
+        continue;
+      }
+      (transparent ? this.transparent : this.opaque).push(item);
+      if (mesh.instances) this.syncInstances(mesh.instances, index);
+      else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
+    }
+    objects.upload(base, this.dynamic.length);
+    this.materials.flush();
+
+    this.opaque.sort(compareOpaque);
+    this.transparent.sort(compareTransparent);
+    // Opaque overlay first, then transparent back to front.
+    this.overlayItems.sort((a, b) => {
+      const at = a.mesh.material.transparent ? 1 : 0, bt = b.mesh.material.transparent ? 1 : 0;
+      return at !== bt ? at - bt : at ? compareTransparent(a, b) : compareOpaque(a, b);
+    });
+    this.overlay.enabled = this.overlayItems.length > 0;
+    if (this.culler) {
+      let culled = 0;
+      for (const item of this.opaque) {
+        if (item.mesh.instances) continue;
+        culled++;
+        const indexed = item.record.index !== null;
+        const baseVertex = item.skinBase >= 0 ? 0 : item.record.baseVertex;
+        const first = (indexed ? item.record.firstIndex : baseVertex) + item.mesh.drawStart;
+        item.indirect = this.culler.add(item.objectIndex, indexed, item.mesh.drawCount, first, baseVertex);
+      }
+      stats.gpuCulled = culled;
+    }
+
+    this.ensureFrameBindGroup();
+    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this.geometries.generation, this.samplerRevision]);
+    stats.pendingDraws += this.bundles.pendingDraws;
+  }
+
+  private ensureFrameBindGroup(): void {
+    const sceneDepth = this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+    if (this.volumetricActive) this.volumetric.prepare();
+    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}|${this.shadows.generation}|${this.targets.generation}|${this.volumetric.generation}`;
+    if (this.frameBindGroup && key === this.frameBindGroupKey) return;
+    this.frameBindGroupKey = key;
+    this.frameBindGroup = this.device.createBindGroup({
+      label: 'frame',
+      layout: this.layouts.get('frame', []),
+      entries: [
+        { binding: 0, resource: { buffer: this.frameBuffer.handle } },
+        { binding: 1, resource: { buffer: this.objects.buffer.handle } },
+        { binding: 2, resource: { buffer: this.materials.buffer.handle } },
+        { binding: 3, resource: { buffer: this.lights.buffer.handle } },
+        { binding: 4, resource: { buffer: this.shadows.uniforms.handle } },
+        { binding: 5, resource: this.shadows.arrayView() },
+        { binding: 6, resource: this.samplers.get(SHADOW_SAMPLER) },
+        { binding: 7, resource: sceneDepth.createView() },
+        { binding: 8, resource: this.volumetric.view() },
+        { binding: 9, resource: this.samplers.get(CLAMP_SAMPLER_3D) },
+      ],
+    });
+  }
+
+  private writeFrameUniforms(camera: GPUCamera, width: number, height: number, time: number, delta: number): void {
+    const layout = this.frameLayout;
+    const data = this.frameData;
+    const env = this.environment;
+    layout.write(data, 'viewProjection', camera.viewProjectionMatrix.elements);
+    layout.write(data, 'view', camera.viewMatrix.elements);
+    layout.write(data, 'projection', camera.projectionMatrix.elements);
+    const p = camera.position;
+    layout.write(data, 'cameraPosition', [p.x, p.y, p.z, 1]);
+    layout.write(data, 'time', [time, delta, this.frame, 0]);
+    const sun = env.sun;
+    const d = sun.direction;
+    layout.write(data, 'sunDirection', [d.x, d.y, d.z, sun.enabled ? 1 : 0]);
+    layout.write(data, 'sunColor', [sun.color.r, sun.color.g, sun.color.b, 1]);
+    layout.write(data, 'ambientColor', [env.ambientColor.r, env.ambientColor.g, env.ambientColor.b, 1]);
+    const fog = env.fog;
+    layout.write(data, 'fogColor', [fog.color.r, fog.color.g, fog.color.b, fog.enabled ? 1 : 0]);
+    layout.write(data, 'fogParams', [fog.near, fog.far, env.desaturate.factor, env.desaturate.pulse]);
+    layout.write(data, 'viewport', [width, height, 1 / width, 1 / height]);
+    const sets = env.sceneLights;
+    const [g0, g1] = packObjectLights(sets.global);
+    const [l0, l1] = packObjectLights(sets.lightmap);
+    const [b0, b1] = packObjectLights(sets.bump);
+    layout.write(data, 'sceneLights', [g0, g1, l0, l1]);
+    layout.write(data, 'bumpLights', [b0, b1, 0, 0]);
+    const planes = camera.frustum.planes;
+    for (let i = 0; i < 6; i++) {
+      const plane = planes[i];
+      layout.write(data, 'frustumPlanes', [plane.normal.x, plane.normal.y, plane.normal.z, plane.constant], i);
+    }
+    const [near, , logRange] = volumetricRange(fog.far);
+    layout.write(data, 'volumetric', [this.volumetricActive ? 1 : 0, near, VOLUMETRIC_SLICES, logRange]);
+    this.device.queue.writeBuffer(this.frameBuffer.handle, 0, data);
+  }
+
+  // --- per-mesh state ------------------------------------------------------
+
+  private localSphere(mesh: Mesh): Sphere {
+    if (mesh.instances?.boundingSphere) return mesh.instances.boundingSphere;
+    if (mesh.skin?.boundingSphere) return mesh.skin.boundingSphere;
+    if (mesh.dangly?.boundingSphere) return mesh.dangly.boundingSphere;
+    return mesh.geometry.boundingSphere ?? mesh.geometry.computeBoundingSphere();
+  }
+
+  /** Pipeline description for a mesh, cached until its material, geometry layout or topology changes. */
+  private drawState(mesh: Mesh): DrawState {
+    const material = mesh.material;
+    const geometry = mesh.geometry;
+    const formats = `${this.sceneFormat}|${DEPTH_FORMAT}|${this.camera?.depthCompare ?? 'greater'}`;
+    const cached = this.drawStates.get(mesh);
+    // Skinned and dangly meshes both draw position/normal from the deformed output.
+    const skinned = !mesh.static && ((mesh.skin !== null && isSkinnable(geometry)) || (mesh.dangly !== null && mesh.dangly.vertexCount === geometry.vertexCount));
+    if (cached && (cached === FAILED
+      ? false
+      : cached.skinned === skinned && cached.instanced === !!mesh.instances && cached.material === material && cached.materialState === material.stateVersion && cached.textureVersion === material.textureVersion
+        && cached.geometry === geometry && cached.geometryRevision === geometry.revision && cached.topology === mesh.topology && cached.formats === formats)) {
+      return cached;
+    }
+    let state: DrawState;
+    try {
+      state = this.createDrawState(mesh, formats, skinned);
+    } catch (error) {
+      const message = `${material.shader}: ${(error as Error).message}`;
+      if (!this.loggedErrors.has(message)) {
+        this.loggedErrors.add(message);
+        this.gpu.logger.error(`cannot draw mesh '${mesh.name}'`, error);
+      }
+      state = FAILED;
+    }
+    this.drawStates.set(mesh, state);
+    return state;
+  }
+
+  private createDrawState(mesh: Mesh, formats: string, skinned: boolean): DrawState {
+    const material = mesh.material;
+    const geometry = mesh.geometry;
+    const defines = { ...material.defines };
+    const mask = material.distortionMask;
+    if (mask) defines.DISTORTION_MASK = true;
+    if (geometry.hasAttribute('normal')) defines.USE_NORMAL ??= true;
+    if (geometry.hasAttribute('uv')) defines.USE_UV ??= true;
+    if (geometry.hasAttribute('color')) defines.USE_COLOR ??= true;
+    if (material.textures.has('map')) defines.USE_MAP ??= true;
+    // Texture slot i (sorted by name) binds at 2i / 2i + 1: tell the shader as <SLOT>_BINDING.
+    const slots = [...material.textures.keys()].sort();
+    slots.forEach((slot, i) => { defines[`${slot.toUpperCase()}_BINDING`] ??= i * 2; });
+    const program = this.shaders.get(material.shader, defines);
+    let attributes: ReadonlyMap<string, VertexAttributeSource> = geometry.attributes;
+    if (skinned) {
+      const overridden = new Map<string, VertexAttributeSource>(geometry.attributes);
+      for (const name of Object.keys(SKINNED_ATTRIBUTES)) if (overridden.has(name)) overridden.set(name, SKINNED_ATTRIBUTES[name]);
+      attributes = overridden;
+    }
+    const vertex = resolveVertexLayout(program.vertexInputs, attributes);
+    const textured = slots.length > 0;
+    const textureLayoutKey = textured ? this.textureLayout(material, slots) : null;
+    const instanced = !!mesh.instances;
+    const group1 = instanced ? 'instances' : 'empty';
+    const layoutKeys = textureLayoutKey ? ['frame', group1, textureLayoutKey] : instanced ? ['frame', group1] : ['frame'];
+    const depthCompare = (this.camera?.depthCompare ?? 'greater') as GPUCompareFunction;
+    const pipelineKey = `${program.key}|${vertex.key}|${material.pipelineStateKey()}|${mesh.topology}|${geometry.index ? (geometry.index instanceof Uint32Array ? 'u32' : 'u16') : '-'}|${formats}`;
+    const indexFormat: GPUIndexFormat | undefined = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
+    const strip = mesh.topology === 'triangle-strip' || mesh.topology === 'line-strip';
+    const constants = Object.keys(material.constants).length ? (material.constants as Record<string, number>) : undefined;
+    const descriptor = (): GPURenderPipelineDescriptor => ({
+      label: pipelineKey,
+      layout: this.layouts.pipeline(layoutKeys),
+      vertex: { module: program.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers, constants },
+      fragment: {
+        module: program.shader.module,
+        entryPoint: 'fs_main',
+        constants,
+        targets: mask
+          ? [{ format: DISTORTION_MASK_FORMAT }]
+          : [{ format: this.sceneFormat, blend: blendState(material.blending, material.transparent), writeMask: material.colorWrite ? 0xf : 0 }],
+      },
+      primitive: {
+        topology: mesh.topology,
+        cullMode: material.side === 'double' ? 'none' : material.side === 'back' ? 'front' : 'back',
+        frontFace: 'ccw',
+        stripIndexFormat: strip && geometry.index ? indexFormat : undefined,
+      },
+      depthStencil: {
+        format: DEPTH_FORMAT,
+        depthWriteEnabled: material.depthWrite && !mask,
+        depthCompare: material.depthTest ? depthCompare : 'always',
+      },
+    });
+    return {
+      pipelineKey,
+      pipelineId: hashString(pipelineKey),
+      descriptor,
+      slots: vertex.slots,
+      textured,
+      material,
+      materialState: material.stateVersion,
+      textureVersion: material.textureVersion,
+      geometry,
+      geometryRevision: geometry.revision,
+      topology: mesh.topology,
+      formats,
+      skinned,
+      instanced,
+    };
+  }
+
+  /** Upload an instanced mesh's data when it changed and point its uniform at this frame's object index. */
+  private syncInstances(instances: Instances, objectIndex: number): void {
+    const external = instances.buffer;
+    const bytes = Math.max(16, instances.data.byteLength);
+    let resources = this.instanceResources.get(instances);
+    const stale = !resources || (external ? resources.bound !== external : !resources.storage || resources.capacityBytes < bytes);
+    if (stale) {
+      resources?.storage?.dispose();
+      const storage = external ? null : new Buffer(this.device, { label: 'instances', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
+      const bound = external ?? storage!.handle;
+      const uniform = resources?.uniform ?? new Buffer(this.device, { label: 'instance-params', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+      const group = this.device.createBindGroup({
+        label: 'instances',
+        layout: this.layouts.get('instances', []),
+        entries: [
+          { binding: 0, resource: { buffer: uniform.handle } },
+          { binding: 1, resource: { buffer: bound } },
+        ],
+      });
+      resources = { storage, bound, uniform, group, capacityBytes: bytes, version: -1, objectIndex: -1, count: -1 };
+      this.instanceResources.set(instances, resources);
+    }
+    resources = resources!;
+    if (resources.storage && resources.version !== instances.version) {
+      resources.version = instances.version;
+      this.device.queue.writeBuffer(resources.storage.handle, 0, instances.data);
+    }
+    if (resources.objectIndex !== objectIndex || resources.count !== instances.count) {
+      resources.objectIndex = objectIndex;
+      resources.count = instances.count;
+      this.device.queue.writeBuffer(resources.uniform.handle, 0, new Uint32Array([objectIndex, instances.count, 0, 0]));
+    }
+  }
+
+  /** Bind group layout for a material's texture slots: slot i uses bindings 2i (texture) and 2i+1 (sampler). */
+  private textureLayout(material: Material, slots: readonly string[]): string {
+    const dims = slots.map((slot) => material.textures.get(slot)!.dimension ?? '2d');
+    const key = `textures:${dims.join(',')}`;
+    this.layouts.get(key, dims.flatMap((viewDimension, i): GPUBindGroupLayoutEntry[] => [
+      { binding: i * 2, visibility: ShaderStage.FRAGMENT | ShaderStage.VERTEX, texture: { sampleType: 'float', viewDimension } },
+      { binding: i * 2 + 1, visibility: ShaderStage.FRAGMENT | ShaderStage.VERTEX, sampler: { type: 'filtering' } },
+    ]));
+    return key;
+  }
+
+  private textureGroup(material: Material): GPUBindGroup {
+    const cached = this.textureGroups.get(material);
+    if (cached && cached.version === material.textureVersion && cached.samplerRevision === this.samplerRevision) return cached.group;
+    const slots = [...material.textures.keys()].sort();
+    const layoutKey = this.textureLayout(material, slots);
+    const entries: GPUBindGroupEntry[] = [];
+    slots.forEach((slot, i) => {
+      const t = material.textures.get(slot)!;
+      entries.push({ binding: i * 2, resource: t.texture.createView(t.dimension ? { dimension: t.dimension } : {}) });
+      entries.push({ binding: i * 2 + 1, resource: this.materialSampler(t.sampler ?? DEFAULT_SAMPLER) });
+    });
+    const group = this.device.createBindGroup({ label: `textures:${material.name || material.id}`, layout: this.layouts.get(layoutKey, []), entries });
+    this.textureGroups.set(material, { version: material.textureVersion, samplerRevision: this.samplerRevision, group });
+    return group;
+  }
+
+  /** Shared draw recording for passes and bundles. */
+  private bindDraw(encoder: GPURenderPassEncoder | GPURenderBundleEncoder, mesh: Mesh, state: DrawState, pipeline: GPURenderPipeline, record: GeometryRecord, skinBase = -1): void {
+    encoder.setPipeline(pipeline);
+    if (state.instanced) encoder.setBindGroup(1, this.instanceResources.get(mesh.instances!)!.group);
+    else if (state.textured) encoder.setBindGroup(1, this.emptyGroup);
+    if (state.textured) encoder.setBindGroup(2, this.textureGroup(mesh.material));
+    if (skinBase >= 0) {
+      // Skinned draws use baseVertex 0: every stream is bound at this mesh's first vertex.
+      const output = this.skinner.output.handle;
+      for (let slot = 0; slot < state.slots.length; slot++) {
+        const name = state.slots[slot];
+        if (name in SKINNED_ATTRIBUTES) {
+          encoder.setVertexBuffer(slot, output, skinBase * SKINNED_VERTEX_STRIDE);
+        } else {
+          const pooled = record.attributeBuffers.get(name)!;
+          encoder.setVertexBuffer(slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
+        }
+      }
+    } else {
+      for (let slot = 0; slot < state.slots.length; slot++) encoder.setVertexBuffer(slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
+    }
+    if (record.index) encoder.setIndexBuffer(record.index.buffer.handle, record.indexFormat!);
+  }
+
+  private readonly recorder: BundleRecorder = {
+    drawToken: (mesh) => {
+      const state = this.drawState(mesh);
+      return state === FAILED ? null : state;
+    },
+    materialIndex: (mesh) => this.materials.acquire(mesh.material),
+    touchGeometry: (mesh) => { this.geometries.get(mesh.geometry); },
+    localSphere: (mesh) => this.localSphere(mesh),
+    writeObject: (index, mesh, world, materialIndex) => this.objects.write(index, mesh.matrixWorld, world, materialIndex),
+    sortKey: (mesh) => {
+      const state = this.drawState(mesh);
+      return state === FAILED ? 0 : state.pipelineId;
+    },
+    createEncoder: (label) => {
+      const encoder = this.device.createRenderBundleEncoder({ label, colorFormats: [this.sceneFormat], depthStencilFormat: DEPTH_FORMAT });
+      encoder.setBindGroup(0, this.frameBindGroup!);
+      return encoder;
+    },
+    recordDraw: (encoder, mesh, objectIndex) => {
+      const state = this.drawState(mesh);
+      if (state === FAILED) return 'skipped';
+      const pipeline = this.pipelines.requestRender(state.pipelineKey, state.descriptor);
+      if (!pipeline) return this.pipelines.status(state.pipelineKey) === 'pending' ? 'pending' : 'skipped';
+      const geometry = mesh.geometry;
+      const count = mesh.drawCount;
+      if (count === 0) return 'skipped';
+      const record = this.geometries.get(geometry);
+      this.bindDraw(encoder, mesh, state, pipeline, record);
+      if (record.index) encoder.drawIndexed(count, 1, record.firstIndex + mesh.drawStart, record.baseVertex, objectIndex);
+      else encoder.draw(count, 1, record.baseVertex + mesh.drawStart, objectIndex);
+      return 'drawn';
+    },
+  };
+
+  // --- passes ----------------------------------------------------------------
+
+  private createSkinPass(): RenderPassNode<FrameContext> {
+    return {
+      name: 'skin',
+      enabled: true,
+      writes: ['skinnedVertices'],
+      execute: ({ encoder }) => {
+        if (this.skinner.jobCount === 0) return;
+        this.skinner.encode(encoder, this.timestamps?.timestampWrites('skin'));
+      },
+    };
+  }
+
+  /** Volumetric fog is drawn this frame: switched on, over a scene with fog. */
+  get volumetricActive(): boolean {
+    return this.environment.volumetricFog.enabled && this.environment.fog.enabled;
+  }
+
+  /** Fills and integrates the volumetric fog grid, after the shadow maps it reads. */
+  private createVolumetricPass(): RenderPassNode<FrameContext> {
+    return {
+      name: 'volumetric',
+      enabled: true,
+      reads: ['shadowMaps'],
+      writes: ['fogVolume'],
+      execute: ({ encoder, camera }) => {
+        if (!this.volumetricActive) return;
+        const shadows = this.shadows;
+        this.volumetric.encode(encoder, camera, this.environment.volumetricFog, this.lights.count, {
+          key: `${this.lights.generation}|${shadows.generation}`,
+          frame: this.frameBuffer.handle,
+          lights: this.lights.buffer.handle,
+          shadowData: shadows.uniforms.handle,
+          shadowMaps: shadows.arrayView(),
+          shadowSampler: this.samplers.get(SHADOW_SAMPLER),
+        });
+      },
+    };
+  }
+
+  private createComputePass(): RenderPassNode<FrameContext> {
+    return {
+      name: 'compute',
+      enabled: true,
+      writes: ['computed'],
+      execute: ({ encoder }) => {
+        for (const job of this.computeJobs) job.encode(encoder);
+      },
+    };
+  }
+
+  private createCullPass(): RenderPassNode<FrameContext> {
+    return {
+      name: 'cull',
+      enabled: true,
+      writes: ['drawArgs'],
+      execute: ({ encoder }) => {
+        if (!this.culler || this.culler.count === 0) return;
+        this.culler.encode(encoder, this.frameBindGroup!, this.timestamps?.timestampWrites('cull'));
+      },
+    };
+  }
+
+  /** Depth-only draws of every shadow caster into each shadow layer. */
+  private createShadowPass(): RenderPassNode<FrameContext> {
+    return {
+      name: 'shadow',
+      enabled: true,
+      reads: ['skinnedVertices'],
+      writes: ['shadowMaps'],
+      execute: ({ encoder }) => {
+        const shadows = this.shadows;
+        if (shadows.count === 0) return;
+        const group = this.ensureShadowFrameGroup();
+        for (let layer = 0; layer < shadows.count; layer++) {
+          const pass = encoder.beginRenderPass({
+            label: `shadow ${layer}`,
+            colorAttachments: [],
+            depthStencilAttachment: { view: shadows.layerView(layer), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
+          });
+          pass.setBindGroup(0, group);
+          pass.setBindGroup(1, this.shadowLayerGroups[layer]);
+          for (const item of this.casters) this.drawShadowItem(pass, item);
+          pass.end();
+        }
+      },
+    };
+  }
+
+  private ensureShadowFrameGroup(): GPUBindGroup {
+    if (this.shadowFrameGroup && this.shadowFrameKey === this.objects.generation) return this.shadowFrameGroup;
+    this.shadowFrameKey = this.objects.generation;
+    this.shadowFrameGroup = this.device.createBindGroup({
+      label: 'shadow-frame',
+      layout: this.layouts.get('shadow-frame', []),
+      entries: [
+        { binding: 1, resource: { buffer: this.objects.buffer.handle } },
+        { binding: 4, resource: { buffer: this.shadows.uniforms.handle } },
+      ],
+    });
+    return this.shadowFrameGroup;
+  }
+
+  private shadowState(item: DrawItem): ShadowDrawState | null {
+    const mesh = item.mesh;
+    const geometry = mesh.geometry;
+    const skinned = item.skinBase >= 0;
+    const cached = this.shadowStates.get(mesh);
+    if (cached && cached.geometryRevision === geometry.revision && cached.skinned === skinned) return cached;
+    try {
+      const program = this.shaders.get('gpu:shadow', {});
+      let attributes: ReadonlyMap<string, VertexAttributeSource> = geometry.attributes;
+      if (skinned) {
+        const overridden = new Map<string, VertexAttributeSource>(geometry.attributes);
+        for (const name of Object.keys(SKINNED_ATTRIBUTES)) if (overridden.has(name)) overridden.set(name, SKINNED_ATTRIBUTES[name]);
+        attributes = overridden;
+      }
+      const vertex = resolveVertexLayout(program.vertexInputs, attributes);
+      const strip = mesh.topology === 'triangle-strip' || mesh.topology === 'line-strip';
+      const indexFormat: GPUIndexFormat = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
+      const pipelineKey = `shadow|${program.key}|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}`;
+      const state: ShadowDrawState = {
+        pipelineKey,
+        slots: vertex.slots,
+        geometryRevision: geometry.revision,
+        skinned,
+        descriptor: () => ({
+          label: pipelineKey,
+          layout: this.layouts.pipeline(['shadow-frame', 'shadow-layer']),
+          vertex: { module: program.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers },
+          primitive: { topology: mesh.topology, cullMode: 'none', stripIndexFormat: strip && geometry.index ? indexFormat : undefined },
+          depthStencil: { format: SHADOW_MAP_FORMAT, depthWriteEnabled: true, depthCompare: 'less', depthBiasSlopeScale: 1.5 },
+        }),
+      };
+      this.shadowStates.set(mesh, state);
+      return state;
+    } catch (error) {
+      const message = `cannot draw shadow for '${mesh.name}'`;
+      if (!this.loggedErrors.has(message)) {
+        this.loggedErrors.add(message);
+        this.gpu.logger.error(message, error);
+      }
+      return null;
+    }
+  }
+
+  private drawShadowItem(pass: GPURenderPassEncoder, item: DrawItem): void {
+    const count = item.mesh.drawCount;
+    if (count === 0) return;
+    const state = this.shadowState(item);
+    if (!state) return;
+    const pipeline = this.pipelines.requestRender(state.pipelineKey, state.descriptor);
+    if (!pipeline) return;
+    const record = item.record;
+    pass.setPipeline(pipeline);
+    if (item.skinBase >= 0) {
+      const output = this.skinner.output.handle;
+      for (let slot = 0; slot < state.slots.length; slot++) {
+        const name = state.slots[slot];
+        if (name in SKINNED_ATTRIBUTES) {
+          pass.setVertexBuffer(slot, output, item.skinBase * SKINNED_VERTEX_STRIDE);
+        } else {
+          const pooled = record.attributeBuffers.get(name)!;
+          pass.setVertexBuffer(slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
+        }
+      }
+    } else {
+      for (let slot = 0; slot < state.slots.length; slot++) pass.setVertexBuffer(slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
+    }
+    const baseVertex = item.skinBase >= 0 ? 0 : record.baseVertex;
+    if (record.index) {
+      pass.setIndexBuffer(record.index.buffer.handle, record.indexFormat!);
+      pass.drawIndexed(count, 1, record.firstIndex + item.mesh.drawStart, baseVertex, item.objectIndex);
+    } else {
+      pass.draw(count, 1, baseVertex + item.mesh.drawStart, item.objectIndex);
+    }
+    this.stats.drawCalls++;
+  }
+
+  private createForwardPass(): RenderPassNode<FrameContext> {
+    return {
+      name: 'forward',
+      enabled: true,
+      reads: ['drawArgs', 'skinnedVertices'],
+      writes: ['sceneColor', 'depth'],
+      execute: ({ encoder, camera }) => {
+        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        const depth = this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
+        const clear = this.environment.clearColor;
+        // Transparents that read the opaque depth draw in a second pass after
+        // it is copied out; otherwise everything stays in one pass.
+        const split = this.transparent.some((item) => item.mesh.material.readsSceneDepth);
+        const colorView = color.createView();
+        const depthView = depth.createView();
+        const begin = (label: string, load: boolean): GPURenderPassEncoder => encoder.beginRenderPass({
+          label,
+          colorAttachments: [{
+            view: colorView,
+            clearValue: { r: clear.r, g: clear.g, b: clear.b, a: this.environment.clearAlpha },
+            loadOp: load ? 'load' : 'clear',
+            storeOp: 'store',
+          }],
+          depthStencilAttachment: { view: depthView, depthClearValue: camera.depthClearValue, depthLoadOp: load ? 'load' : 'clear', depthStoreOp: 'store' },
+          timestampWrites: load ? undefined : this.timestamps?.timestampWrites('forward'),
+        });
+        let pass = begin('forward', false);
+        const stats = this.stats;
+        const bundles = this.bundles.visible(camera.frustum, this.visibleBundleGroups);
+        if (bundles.length) pass.executeBundles(bundles);
+        stats.bundles = this.bundles.executedBundles;
+        stats.bundleDraws = this.bundles.executedDraws;
+
+        pass.setBindGroup(0, this.frameBindGroup!);
+        const args = this.culler?.argsBuffer.handle;
+        for (const item of this.opaque) this.drawItem(pass, item, args);
+        if (split) {
+          pass.end();
+          const sceneDepth = this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+          encoder.copyTextureToTexture({ texture: depth.handle }, { texture: sceneDepth.handle }, [depth.width, depth.height]);
+          pass = begin('forward-transparent', true);
+          pass.setBindGroup(0, this.frameBindGroup!);
+        }
+        for (const item of this.transparent) this.drawItem(pass, item, args);
+        pass.end();
+      },
+    };
+  }
+
+  private drawItem(pass: GPURenderPassEncoder, item: DrawItem, args: GPUBuffer | undefined): void {
+    const count = item.mesh.drawCount;
+    if (count === 0) return;
+    const instances = item.mesh.instances;
+    if (instances && instances.count <= 0) return;
+    this.bindDraw(pass, item.mesh, item.state, item.pipeline, item.record, item.skinBase);
+    if (instances) {
+      const drawn = Math.min(instances.count, instances.capacity);
+      if (item.record.index) pass.drawIndexed(count, drawn, item.record.firstIndex + item.mesh.drawStart, item.record.baseVertex, 0);
+      else pass.draw(count, drawn, item.record.baseVertex + item.mesh.drawStart, 0);
+      this.stats.drawCalls++;
+      return;
+    }
+    const baseVertex = item.skinBase >= 0 ? 0 : item.record.baseVertex;
+    if (item.indirect >= 0 && args) {
+      if (item.record.index) pass.drawIndexedIndirect(args, item.indirect * INDIRECT_ARGS_BYTES);
+      else pass.drawIndirect(args, item.indirect * INDIRECT_ARGS_BYTES);
+    } else if (item.record.index) {
+      pass.drawIndexed(count, 1, item.record.firstIndex + item.mesh.drawStart, baseVertex, item.objectIndex);
+    } else {
+      pass.draw(count, 1, baseVertex + item.mesh.drawStart, item.objectIndex);
+    }
+    this.stats.drawCalls++;
+  }
+
+  /**
+   * Distortion masks draw into an r8 mask against the scene depth (read
+   * only); then the scene colour is copied and warped back where the mask is
+   * set. Skipped when nothing draws a mask or there is no distortion texture.
+   */
+  private createDistortionPass(): RenderPassNode<FrameContext> {
+    const shader = new Shader(this.device, this.shaders.composer.compose(shaderSources.distortion), 'distortion');
+    void shader.check(this.gpu.logger);
+    return {
+      name: 'distortion',
+      enabled: true,
+      reads: ['sceneColor', 'depth', 'drawArgs', 'skinnedVertices'],
+      writes: ['sceneColor'],
+      execute: ({ encoder, camera }) => {
+        const map = this.environment.distortion.texture;
+        if (!this.distortionMasks.length || !map) return;
+        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        const depth = this.targets.get('depth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
+        const mask = this.targets.get('distortionMask', { format: DISTORTION_MASK_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
+        const copy = this.targets.get('sceneColorCopy', { format: this.sceneFormat, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+        // Overlay (HUD) pixels are neither warped nor sampled; clear their depth when no overlay drew this frame.
+        const overlayDepth = this.overlayDepthTarget();
+        if (this.overlayFrame !== this.frame) {
+          encoder.beginRenderPass({
+            label: 'overlay-depth-clear',
+            colorAttachments: [],
+            depthStencilAttachment: { view: overlayDepth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'store' },
+          }).end();
+        }
+
+        const maskPass = encoder.beginRenderPass({
+          label: 'distortion-mask',
+          colorAttachments: [{ view: mask.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }],
+          depthStencilAttachment: { view: depth.createView(), depthReadOnly: true },
+        });
+        maskPass.setBindGroup(0, this.frameBindGroup!);
+        const args = this.culler?.argsBuffer.handle;
+        for (const item of this.distortionMasks) this.drawItem(maskPass, item, args);
+        maskPass.end();
+
+        encoder.copyTextureToTexture({ texture: color.handle }, { texture: copy.handle }, [color.width, color.height]);
+
+        const scale = this.environment.distortion.scale;
+        const overlayClear = camera.depthClearValue;
+        const pipeline = this.pipelines.getRenderSync(`distortion|${this.sceneFormat}|${scale}|${overlayClear}`, () => ({
+          label: 'distortion',
+          layout: this.layouts.pipeline(['distortion']),
+          vertex: { module: shader.module, entryPoint: 'vs_main' },
+          fragment: { module: shader.module, entryPoint: 'fs_main', targets: [{ format: this.sceneFormat }], constants: { SCALE: scale, OVERLAY_CLEAR: overlayClear } },
+          primitive: { topology: 'triangle-list' },
+        }));
+        const key = `${this.targets.generation}|${distortionTextureId(map)}`;
+        if (!this.distortionGroup || this.distortionGroupKey !== key) {
+          this.distortionGroupKey = key;
+          this.distortionGroup = this.device.createBindGroup({
+            label: 'distortion',
+            layout: this.layouts.get('distortion', []),
+            entries: [
+              { binding: 0, resource: copy.createView() },
+              { binding: 1, resource: mask.createView() },
+              { binding: 2, resource: map.createView({ dimension: '2d' }) },
+              { binding: 3, resource: this.samplers.get(DEFAULT_SAMPLER) },
+              { binding: 4, resource: this.samplers.get(CLAMP_SAMPLER) },
+              { binding: 5, resource: overlayDepth.createView() },
+            ],
+          });
+        }
+        const warp = encoder.beginRenderPass({
+          label: 'distortion',
+          colorAttachments: [{ view: color.createView(), loadOp: 'load', storeOp: 'store' }],
+        });
+        warp.setPipeline(pipeline);
+        warp.setBindGroup(0, this.distortionGroup);
+        warp.draw(3);
+        warp.end();
+      },
+    };
+  }
+
+  /** Run the enabled post effects of one stage on the scene colour. */
+  private overlayDepthTarget(): Texture {
+    return this.targets.get('overlayDepth', { format: DEPTH_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
+  }
+
+  private createOverlayEffect(): PostEffect {
+    const effect: PostEffect = {
+      stage: 'scene',
+      enabled: false,
+      encode: (encoder, target) => {
+        const camera = this.camera;
+        if (!camera || !this.overlayItems.length) return;
+        const depth = this.overlayDepthTarget();
+        const pass = encoder.beginRenderPass({
+          label: 'overlay',
+          colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
+          // Kept for the distortion pass, which leaves overlay pixels alone.
+          depthStencilAttachment: { view: depth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'store' },
+        });
+        this.overlayFrame = this.frame;
+        pass.setBindGroup(0, this.frameBindGroup!);
+        for (const item of this.overlayItems) this.drawItem(pass, item, undefined);
+        pass.end();
+      },
+    };
+    return effect;
+  }
+
+  private createPostPass(stage: PostEffect['stage']): RenderPassNode<FrameContext> {
+    return {
+      name: `post-${stage}`,
+      enabled: true,
+      reads: ['sceneColor'],
+      writes: ['sceneColor'],
+      execute: ({ encoder }) => {
+        let target: PostEffectTarget | null = null;
+        for (const effect of this.postEffects) {
+          if (effect.stage !== stage || !effect.enabled) continue;
+          target ??= {
+            color: this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE }),
+            format: this.sceneFormat,
+            generation: this.targets.generation,
+          };
+          effect.encode(encoder, target);
+        }
+      },
+    };
+  }
+
+  private createPresentPass(): RenderPassNode<FrameContext> {
+    const shader = new Shader(this.device, this.shaders.composer.compose(shaderSources.present), 'present');
+    void shader.check(this.gpu.logger);
+    return {
+      name: 'present',
+      enabled: true,
+      reads: ['sceneColor'],
+      writes: ['output'],
+      execute: ({ encoder, output, outputFormat }) => {
+        const exposure = this.environment.exposure;
+        const pipeline = this.pipelines.getRenderSync(`present|${outputFormat}|${exposure}`, () => ({
+          label: 'present',
+          layout: this.layouts.pipeline(['present']),
+          vertex: { module: shader.module, entryPoint: 'vs_main' },
+          fragment: { module: shader.module, entryPoint: 'fs_main', targets: [{ format: outputFormat }], constants: { EXPOSURE: exposure } },
+          primitive: { topology: 'triangle-list' },
+        }));
+        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        if (!this.presentGroup || this.presentGroupGeneration !== this.targets.generation) {
+          this.presentGroupGeneration = this.targets.generation;
+          this.presentGroup = this.device.createBindGroup({
+            label: 'present',
+            layout: this.layouts.get('present', []),
+            entries: [{ binding: 0, resource: color.createView() }],
+          });
+        }
+        const pass = encoder.beginRenderPass({
+          label: 'present',
+          colorAttachments: [{ view: output, clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store' }],
+          timestampWrites: this.timestamps?.timestampWrites('present'),
+        });
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, this.presentGroup);
+        pass.draw(3);
+        pass.end();
+      },
+    };
+  }
+}
+
+/** Scene colour is rendered into, sampled by present, and copied for the distortion warp. */
+const SCENE_COLOR_USAGE = TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC;
+const DISTORTION_MASK_FORMAT: GPUTextureFormat = 'r8unorm';
+
+const distortionTextureIds = new WeakMap<Texture, number>();
+let nextDistortionTextureId = 0;
+function distortionTextureId(texture: Texture): number {
+  let id = distortionTextureIds.get(texture);
+  if (id === undefined) distortionTextureIds.set(texture, id = nextDistortionTextureId++);
+  return id;
+}
+
+const VOLUMETRIC_SLICES = VOLUMETRIC_GRID.slices;
+
+const CLAMP_SAMPLER_3D: GPUSamplerDescriptor = {
+  magFilter: 'linear',
+  minFilter: 'linear',
+  addressModeU: 'clamp-to-edge',
+  addressModeV: 'clamp-to-edge',
+  addressModeW: 'clamp-to-edge',
+};
+
+const CLAMP_SAMPLER: GPUSamplerDescriptor = {
+  magFilter: 'linear',
+  minFilter: 'linear',
+  addressModeU: 'clamp-to-edge',
+  addressModeV: 'clamp-to-edge',
+};
+
+const DEFAULT_SAMPLER: GPUSamplerDescriptor = {
+  magFilter: 'linear',
+  minFilter: 'linear',
+  mipmapFilter: 'linear',
+  addressModeU: 'repeat',
+  addressModeV: 'repeat',
+};
+
+function blendState(blending: MaterialBlending, transparent: boolean): GPUBlendState | undefined {
+  switch (blending) {
+    case 'none':
+      return undefined;
+    case 'normal':
+      return transparent
+        ? { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }
+        : undefined;
+    case 'additive':
+      return { color: { srcFactor: 'src-alpha', dstFactor: 'one' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } };
+    case 'premultiplied':
+      return { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } };
+    case 'multiply':
+      return { color: { srcFactor: 'dst', dstFactor: 'zero' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } };
+  }
+}

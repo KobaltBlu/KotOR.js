@@ -6,6 +6,7 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
 import {
@@ -20,7 +21,7 @@ import { ExcitedDurationRow } from "@engine/combat/combat-engagement";
 import { isWithinSpellCastRange } from "@engine/combat/spell-range";
 import { shouldFailItemCastForNoUses } from "@engine/combat/item-property-uses";
 import { isGrenadeItemType } from "@engine/combat/item-cast-grenade";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
@@ -176,7 +177,7 @@ export class ActionItemCastSpell extends Action {
   }
 
   /**
-   * Release a hand-held grenade into path-6 flight and burn charges.
+   * Release a hand-held grenade into its path 11 flight and burn charges.
    * @returns true when an existing hand-hold instance was released
    */
   private releaseGrenadeIntoFlight(
@@ -196,7 +197,8 @@ export class ActionItemCastSpell extends Action {
     const flightMs = calculateSpellProjectileImpactDelayMs(
       this.spell,
       distance,
-      pathOverride
+      pathOverride,
+      GameState.GameKey === GameEngineType.TSL
     );
 
     if(this.spell){
@@ -264,7 +266,8 @@ export class ActionItemCastSpell extends Action {
       flightMs = calculateSpellProjectileImpactDelayMs(
         this.spell,
         distance,
-        pathOverride
+        pathOverride,
+        GameState.GameKey === GameEngineType.TSL
       );
       if(flightMs <= 0){
         spellCastInstance.castTime = 0;
@@ -330,7 +333,7 @@ export class ActionItemCastSpell extends Action {
   /**
    * item-cast action switch on baseitems ItemType.
    */
-  private resolveItemCastTiming(oItem: Item, targetPosition: THREE.Vector3): ItemCastTiming {
+  private resolveItemCastTiming(oItem: Item, targetPosition: Vector3): ItemCastTiming {
     const modeltype = isCreature(this.owner)
       ? (this.owner.creatureAppearance?.modeltype ?? this.owner.getAppearance?.()?.modeltype)
       : undefined;
@@ -445,7 +448,7 @@ export class ActionItemCastSpell extends Action {
 
     const targetPosition = this.target
       ? this.target.position
-      : new THREE.Vector3(
+      : new Vector3(
           this.getParameter<number>(2) || 0,
           this.getParameter<number>(3) || 0,
           this.getParameter<number>(4) || 0

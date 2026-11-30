@@ -2,16 +2,11 @@ import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { WindManager } from "@engine/managers/WindManager";
-import { DirtyTextureManager } from "@engine/managers/DirtyTextureManager";
-import { TextureAnimationManager } from "@engine/managers/TextureAnimationManager";
-import { PlaceableLightmapBaker } from "@engine/managers/PlaceableLightmapBaker";
 import { GFFObject } from "@core/resource/GFFObject";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey/OdysseyFace3";
-import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
-import { OdysseyLightingBinder } from "@engine/render/three/odyssey/OdysseyLightingBinder";
+import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { AreaMap } from "@engine/module/area/AreaMap";
 import { AreaWeather } from "@engine/module/area/AreaWeather";
-import * as THREE from "three";
+import { Box3, Frustum, Matrix4, Vector3 } from "@math";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFStruct } from "@core/resource/GFFStruct";
@@ -29,8 +24,9 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { VISObject } from "@core/resource/VISObject";
 import { ITextureLoaderQueuedRef } from "@engine/interface/loaders/ITextureLoaderQueuedRef";
-import { FollowerCamera } from "@engine/render/FollowerCamera";
-import { flushWorldMatrices, commitWorldTransform } from "@engine/render/worldMatrix";
+import { commitWorldTransform } from "@engine/render/worldMatrix";
+import { AreaRenderSettings } from "@engine/module/area/AreaRenderSettings";
+import type { IAreaPresentation } from "@engine/interface/module/IAreaPresentation";
 // import { MenuManager, TwoDAManager, PartyManager, GameObjectManager } from "@engine/managers";
 import { TextureLoader } from "@engine/loaders";
 import { IAreaAudioProperties } from "@core/interface/area/IAreaAudioProperties";
@@ -152,6 +148,9 @@ export type OdysseyInitAreaObjectStep = (typeof ODYSSEY_INIT_AREA_OBJECT_ORDER)[
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class Area extends GameObject {
+  /** Render backend hooks; installed by GameRuntimeBootstrap. */
+  static presentation: IAreaPresentation | undefined;
+
 
   /** GIT load object sequence. */
   static readonly LOAD_GIT_OBJECT_ORDER = ODYSSEY_LOAD_GIT_OBJECT_ORDER;
@@ -186,7 +185,8 @@ export class Area extends GameObject {
   git: GFFObject;
   transWP: string|GFFObject;
   weather: AreaWeather = new AreaWeather(this);
-  fog: THREE.Fog;
+  /** Fog / clear color / beaming alpha this area asks the renderer to use. */
+  readonly renderSettings = new AreaRenderSettings();
   path: AreaPath;
   visObject: VISObject;
   layout: LYTObject;
@@ -273,11 +273,6 @@ export class Area extends GameObject {
   gameObjectsDirty: boolean = true;
   miniGame: MiniGame;
   walkmesh_rooms: AreaRoom[] = [];
-  /** Reused list for updateRoomAnimatedLights (creatures/placeables/doors/…). */
-  private _lightingDynamicsScratch: Array<{ model?: unknown; position?: THREE.Vector3 }> = [];
-  /** Accrue delta; bindArea runs at ~30Hz. Seeded so the first call binds immediately. */
-  private _lightingBindAccum = 1 / 30;
-  private static readonly LIGHTING_BIND_INTERVAL = 1 / 30;
   private _walkCandidateFaceScratch: OdysseyFace3[] = [];
   private _walkCandidateEdgeScratch: WalkmeshEdge[] = [];
 
@@ -610,8 +605,6 @@ export class Area extends GameObject {
     }
 
     this.weather.destroy();
-    DirtyTextureManager.dispose();
-    TextureAnimationManager.dispose();
   }
 
   /**
@@ -740,13 +733,8 @@ export class Area extends GameObject {
       }
     }
 
-    // Camera before room VIS/frustum so cull uses this frame's chase pose
-    // (avoids one-frame neighbor pop-in after load / turns).
-    FollowerCamera.update(delta, this);
-    // Rebuild viewportFrustum before object isOnScreen (same pose as room cull).
-    GameLoop.updateViewportFrustum();
-    // Scene matrixWorldAutoUpdate is off — flush dirty roots before isOnScreen.
-    flushWorldMatrices();
+    // Camera, view frustum and world matrices before room VIS / object cull.
+    Area.presentation?.beginFrame(this, delta);
     this.updateRoomVisibility(delta);
     this.applyRoomRenderFrustumCull();
     // Same-frame object cull after room VIS (avoids one-frame blank props/doors)
@@ -816,9 +804,7 @@ export class Area extends GameObject {
       this.miniGame.tickPaused(delta);
     }
 
-    FollowerCamera.update(delta, this);
-    GameLoop.updateViewportFrustum();
-    flushWorldMatrices();
+    Area.presentation?.beginFrame(this, delta);
     this.updateRoomVisibility(delta);
     this.applyRoomRenderFrustumCull();
     this.syncObjectModelVisibility();
@@ -1067,7 +1053,7 @@ export class Area extends GameObject {
   /**
    * Apply sun/moon directional ambient + diffuse (+ fog/clear).
    * Scene light-model ambient stays ARE DynAmbientColor (see applyDynAmbient).
-   * sunAmbient → directional ambient channel; diffuse → OdysseyLightingBinder sunColor.
+   * sunAmbient → directional ambient channel; diffuse → sun color.
    * Colors are applied directly — no invented intensity curves (UpdateDayNightCycle).
    * shadowAlpha / beamingProjectionAlpha remain on GameState for stencil shadows / beaming meshes.
    */
@@ -1097,40 +1083,29 @@ export class Area extends GameObject {
     const sag = ((sunAmbientColor >> 8) & 0xFF) / 255;
     const sab = ((sunAmbientColor >> 16) & 0xFF) / 255;
     GameState.sunAmbientColor.setRGB(sar, sag, sab);
-    OdysseyLightingBinder.setAreaSunAmbient(GameState.sunAmbientColor);
+    this.renderSettings.lighting.sunAmbient.setRGB(sar, sag, sab);
 
     const dr = (diffuseColor & 0xFF) / 255;
     const dg = ((diffuseColor >> 8) & 0xFF) / 255;
     const db = ((diffuseColor >> 16) & 0xFF) / 255;
     GameState.sunColor.setRGB(dr, dg, db);
-    OdysseyLightingBinder.setAreaSun(GameState.sunColor);
-    OdysseyLightingBinder.setAreaSunDirection(GameState.sunDirection.x, GameState.sunDirection.y, GameState.sunDirection.z);
+    this.renderSettings.lighting.sunColor.setRGB(dr, dg, db);
+    this.renderSettings.lighting.sunDirection.set(GameState.sunDirection.x, GameState.sunDirection.y, GameState.sunDirection.z);
     if(GameState.sunLight){
       GameState.sunLight.color.copy(GameState.sunColor);
       GameState.sunLight.intensity = 1;
     }
-    // Sun/ambient are baked into placeable lightmaps — rebake when they change.
-    // PlaceableLightmapBaker.invalidateArea(this);
 
-    if(fogOn){
-      if(!this.fog){
-        this.fog = new THREE.Fog(fogColor, fogNear, fogFar);
-      }else{
-        this.fog.color.setHex(fogColor);
-        this.fog.near = fogNear;
-        this.fog.far = fogFar;
-      }
-      GameState.scene.fog = this.fog;
-    }else{
-      this.fog = undefined;
-      GameState.scene.fog = undefined;
-    }
+    this.renderSettings.fog.set(fogOn, fogColor, fogNear, fogFar);
+    this.renderSettings.clearColor.setHex(fogColor);
+    this.renderSettings.beamingAlpha = this.beamingProjectionAlpha;
+    this.applyRenderSettings();
+  }
 
-    if(GameState.renderer){
-      GameState.renderer.setClearColor(new THREE.Color(fogColor));
-    }
-
-    this.updateBeamingMaterials();
+  /** Push {@link renderSettings} to the renderer (no-op without a presentation). */
+  applyRenderSettings(){
+    this.renderSettings.markChanged();
+    Area.presentation?.applyRenderSettings(this);
   }
 
   /**
@@ -1143,7 +1118,7 @@ export class Area extends GameObject {
     const ag = ((c >> 8) & 0xFF) / 255;
     const ab = ((c >> 16) & 0xFF) / 255;
     GameState.ambientColor.setRGB(ar, ag, ab);
-    OdysseyLightingBinder.setAreaAmbient(GameState.ambientColor);
+    this.renderSettings.lighting.ambient.setRGB(ar, ag, ab);
     if(GameState.globalLight){
       GameState.globalLight.color.copy(GameState.ambientColor);
       GameState.globalLight.intensity = 1;
@@ -1184,42 +1159,8 @@ export class Area extends GameObject {
    * (additive blend color alpha during dawn/dusk).
    */
   updateBeamingMaterials(){
-    const alpha = this.beamingProjectionAlpha;
-    const applyBeaming = (materials: THREE.Material[]) => {
-      for(let j = 0, jl = materials.length; j < jl; j++){
-        const material = materials[j];
-        if(!material?.userData?.beaming){ continue; }
-        if(material instanceof THREE.ShaderMaterial && material.uniforms?.opacity){
-          material.uniforms.opacity.value = alpha;
-        }else{
-          material.opacity = alpha;
-        }
-        material.visible = alpha > 0;
-        material.transparent = true;
-      }
-    };
-    const rooms = this.rooms;
-    for(let i = 0, il = rooms.length; i < il; i++){
-      const room = rooms[i];
-      if(!room.model || !(room.model instanceof OdysseyModel3D)){ continue; }
-      applyBeaming(room.model.materials);
-    }
-    const objectLists = [
-      this.creatures,
-      this.placeables,
-      this.doors,
-      GameState.PartyManager?.party,
-    ];
-    for(let oi = 0; oi < objectLists.length; oi++){
-      const list = objectLists[oi];
-      if(!list?.length){ continue; }
-      for(let gi = 0; gi < list.length; gi++){
-        const obj = list[gi];
-        if(obj?.model instanceof OdysseyModel3D){
-          applyBeaming(obj.model.materials);
-        }
-      }
-    }
+    this.renderSettings.beamingAlpha = this.beamingProjectionAlpha;
+    this.applyRenderSettings();
   }
 
   lerpScalar(from: number, to: number, t: number){
@@ -1276,75 +1217,6 @@ export class Area extends GameObject {
     if (GameState.windManager) {
       GameState.windManager.applyWindLevel(effectiveWind);
     }
-  }
-
-  /**
-   * Push wind grid uniforms to grass and dangly materials that are not yet bound.
-   */
-  updateRoomWindUniforms(): void {
-    const wm = GameState.windManager;
-    if (!wm) return;
-
-    const rooms = this.rooms;
-    for (let i = 0, il = rooms.length; i < il; i++) {
-      const room = rooms[i];
-      if (!room.isVisible() || !room.model) continue;
-      if (!(room.model instanceof OdysseyModel3D)) continue;
-      WindManager.bindModelWindUniforms(room.model, wm.windCacheID);
-    }
-
-    const bindCreatureModel = (obj: { model?: unknown }) => {
-      if (obj?.model instanceof OdysseyModel3D) {
-        WindManager.bindModelWindUniforms(obj.model, wm.windCacheID);
-      }
-    };
-    for (let i = 0; i < this.creatures.length; i++) bindCreatureModel(this.creatures[i]);
-    for (let i = 0; i < this.placeables.length; i++) bindCreatureModel(this.placeables[i]);
-    for (let i = 0; i < this.doors.length; i++) bindCreatureModel(this.doors[i]);
-    for (let i = 0; i < this.items.length; i++) bindCreatureModel(this.items[i]);
-  }
-
-  /**
-   * Push packed Odyssey light + area ambient/sun uniforms to room and dynamic materials.
-   * Lightmap baker runs every frame; material bindArea is throttled to ~30Hz.
-   */
-  updateRoomAnimatedLights(delta: number = 0){
-    PlaceableLightmapBaker.tickIdle(delta, GameState.lightManager);
-    PlaceableLightmapBaker.flushDirty(GameState.lightManager);
-
-    this._lightingBindAccum += delta > 0 ? delta : 0;
-    if(this._lightingBindAccum < Area.LIGHTING_BIND_INTERVAL){
-      return;
-    }
-    this._lightingBindAccum -= Area.LIGHTING_BIND_INTERVAL;
-    // After a hitch, do not catch up with a bind storm.
-    if(this._lightingBindAccum > Area.LIGHTING_BIND_INTERVAL){
-      this._lightingBindAccum = 0;
-    }
-
-    const lm = GameState.lightManager;
-    const camera = GameState.currentCamera;
-    // RenderOnlyGobs walks Scene.objects — creatures, placeables, doors, items,
-    // party members, and other model-bearing gobs that receive nearest light selection.
-    const dynamics = this._lightingDynamicsScratch;
-    dynamics.length = 0;
-    for(let i = 0; i < this.creatures.length; i++) dynamics.push(this.creatures[i]);
-    for(let i = 0; i < this.placeables.length; i++) dynamics.push(this.placeables[i]);
-    for(let i = 0; i < this.doors.length; i++) dynamics.push(this.doors[i]);
-    for(let i = 0; i < this.items.length; i++) dynamics.push(this.items[i]);
-    for(let i = 0; i < this.areaOfEffects.length; i++) dynamics.push(this.areaOfEffects[i]);
-    const party = GameState.PartyManager?.party;
-    if(party){
-      for(let i = 0; i < party.length; i++) dynamics.push(party[i]);
-    }
-    if(GameState.player){
-      dynamics.push(GameState.player);
-    }
-    // MG followers use container as `.model` (no materials) — bind child OdysseyModel3Ds.
-    if(this.miniGame){
-      this.miniGame.collectLightingModels(dynamics);
-    }
-    OdysseyLightingBinder.bindArea(lm, this.rooms, dynamics, camera);
   }
 
   updateMusic(delta: number = 0){
@@ -1584,7 +1456,7 @@ export class Area extends GameObject {
    * Prefers walkmesh AABB when present (CheckAABBWalkable); else room.box.
    * Dialog cameras often sit above the walkmesh.
    */
-  getRoomAtPosition(pos: THREE.Vector3): AreaRoom | undefined {
+  getRoomAtPosition(pos: Vector3): AreaRoom | undefined {
     if(!pos){ return undefined; }
     const zMin = pos.z - Area.ROOM_PROBE_HALF_HEIGHT;
     const zMax = pos.z + Area.ROOM_PROBE_HALF_HEIGHT;
@@ -1698,7 +1570,7 @@ export class Area extends GameObject {
 
     // Caller (Area.update / prime) runs GameLoop.updateViewportFrustum()
     // immediately before this — camera matrixWorld is already current.
-    const persp = cam as THREE.PerspectiveCamera;
+    const persp = cam as { updateProjectionMatrix?: () => void };
     if(typeof persp.updateProjectionMatrix === 'function'){
       persp.updateProjectionMatrix();
     }
@@ -1715,12 +1587,10 @@ export class Area extends GameObject {
       if(!model){ continue; }
       if(!model.userData.visActive){
         model.visible = false;
-        GameState.grassManager?.setRoomVisible(room, false);
         continue;
       }
       if(room === playerRoom){
         model.visible = true;
-        GameState.grassManager?.setRoomVisible(room, true);
         continue;
       }
 
@@ -1732,7 +1602,6 @@ export class Area extends GameObject {
         : undefined;
       if(!box){
         model.visible = true;
-        GameState.grassManager?.setRoomVisible(room, true);
         continue;
       }
 
@@ -1746,13 +1615,12 @@ export class Area extends GameObject {
 
       const onScreen = Area._viewFrustum.intersectsBox(Area._frustumBox);
       model.visible = onScreen;
-      GameState.grassManager?.setRoomVisible(room, onScreen);
     }
   }
 
-  private static readonly _viewFrustum = new THREE.Frustum();
-  private static readonly _frustumProj = new THREE.Matrix4();
-  private static readonly _frustumBox = new THREE.Box3();
+  private static readonly _viewFrustum = new Frustum();
+  private static readonly _frustumProj = new Matrix4();
+  private static readonly _frustumBox = new Box3();
 
   /**
    * Snap chase camera + apply room VIS/frustum before the load UI hides so the
@@ -2391,7 +2259,7 @@ export class Area extends GameObject {
 
   /** Collect room walkmesh faces and edges whose local AABBs overlap `box`. */
   getWalkCandidatesForBox(
-    box: THREE.Box3,
+    box: Box3,
     out: { faces?: OdysseyFace3[]; edges?: WalkmeshEdge[]; rooms?: AreaRoom[] } = {},
     opts: { edges?: boolean; walkFacesOnly?: boolean } = {}
   ): { faces: OdysseyFace3[]; edges: WalkmeshEdge[]; rooms: AreaRoom[] } {
@@ -2497,9 +2365,9 @@ export class Area extends GameObject {
    * @param point point to examine
    * @returns
    */
-  scorePointEdgeDistance(point: THREE.Vector3){
+  scorePointEdgeDistance(point: Vector3){
     let distance = Infinity;
-    const tmpTarget = new THREE.Vector3();
+    const tmpTarget = new Vector3();
     for(let i = 0, len = this.walkEdges.length; i < len; i++){
       const edge = this.walkEdges[i];
       edge.line.closestPointToPoint(point, true, tmpTarget);
@@ -2510,21 +2378,21 @@ export class Area extends GameObject {
   }
 
   /** First walk face (array order) containing the point in 2D, via the spatial grid. */
-  findWalkFaceAt(point: THREE.Vector3): OdysseyFace3 | undefined {
+  findWalkFaceAt(point: Vector3): OdysseyFace3 | undefined {
     if(!this.walkFaces.length) return undefined;
     return getWalkFaceGrid(this, this.walkFaces).findFace(point) as OdysseyFace3 | undefined;
   }
 
-  isPointWalkable(point: THREE.Vector3){
+  isPointWalkable(point: Vector3){
     return this.findWalkFaceAt(point) !== undefined;
   }
 
-  getNearestWalkablePoint(point: THREE.Vector3, safeDistance = 1.5){
+  getNearestWalkablePoint(point: Vector3, safeDistance = 1.5){
     // PositionWalkable keep — do not re-snap XY when already on a walk face.
     // Re-snapping XY allowed NaN-poisoned degenerate faces to yank the point
     // across the room ("walk away then speak/use"). Still project Z onto the
     // containing face so findGround / locomotion do not keep a floating height.
-    const tmpPoint = new THREE.Vector3();
+    const tmpPoint = new Vector3();
     const containing = this.findWalkFaceAt(point);
     if(containing){
       const onFace = point.clone();
@@ -2537,11 +2405,11 @@ export class Area extends GameObject {
 
     let nearest = Infinity;
     let nearest_point = point.clone();
-    const tmp1 = new THREE.Vector3();
-    const tmp2 = new THREE.Vector3();
-    const tmpN = new THREE.Vector3();
-    const inwardDirection = new THREE.Vector3();
-    const edgeScratch = new THREE.Vector3();
+    const tmp1 = new Vector3();
+    const tmp2 = new Vector3();
+    const tmpN = new Vector3();
+    const inwardDirection = new Vector3();
+    const edgeScratch = new Vector3();
 
     for(let i = 0, len = this.walkFaces.length; i < len; i++){
       const f = this.walkFaces[i];
@@ -2563,7 +2431,7 @@ export class Area extends GameObject {
       if(normalLenSq > 1e-12){
         normal.multiplyScalar(1 / Math.sqrt(normalLenSq));
         inwardDirection.set(0, 0, 0);
-        let padEdge: THREE.Vector3 | undefined;
+        let padEdge: Vector3 | undefined;
         if(f.adjacent[0] == -1 && f.pointIsOnEdge(tmpPoint, 'a')){
           padEdge = edge1;
         }else if(f.adjacent[1] == -1 && f.pointIsOnEdge(tmpPoint, 'b')){

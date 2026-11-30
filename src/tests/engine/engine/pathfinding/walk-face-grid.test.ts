@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import {
   WalkFaceGrid,
   getWalkFaceGrid,
@@ -19,7 +19,7 @@ class Mesh {
 
 class Face {
   constructor(public walkmesh: Mesh, public a: number, public b: number, public c: number) {}
-  pointInFace2d(pt: THREE.Vector3): boolean {
+  pointInFace2d(pt: Vector3): boolean {
     const v1 = this.walkmesh.vertices[this.a];
     const v2 = this.walkmesh.vertices[this.b];
     const v3 = this.walkmesh.vertices[this.c];
@@ -43,20 +43,20 @@ function rng(seed: number): () => number {
   };
 }
 
-function linearFirst(faces: Face[], p: THREE.Vector3): number {
+function linearFirst(faces: Face[], p: Vector3): number {
   for (let i = 0; i < faces.length; i++) {
     if (faces[i]?.pointInFace2d(p)) return i;
   }
   return -1;
 }
 
-function linearAll(faces: Face[], p: THREE.Vector3): number[] {
+function linearAll(faces: Face[], p: Vector3): number[] {
   const out: number[] = [];
   for (let i = 0; i < faces.length; i++) if (faces[i]?.pointInFace2d(p)) out.push(i);
   return out;
 }
 
-function gridAll(grid: WalkFaceGrid, p: THREE.Vector3): number[] {
+function gridAll(grid: WalkFaceGrid, p: Vector3): number[] {
   const out: number[] = [];
   for (let i = grid.nextFaceIndexAt(p); i >= 0; i = grid.nextFaceIndexAt(p, i)) out.push(i);
   return out;
@@ -86,7 +86,7 @@ describe('WalkFaceGrid', () => {
     const faces = randomFaces(7, 400);
     const grid = new WalkFaceGrid(faces);
     const r = rng(99);
-    const p = new THREE.Vector3();
+    const p = new Vector3();
     for (let n = 0; n < 5000; n++) {
       p.set(r() * 80 - 40, r() * 80 - 40, 0);
       expect(grid.nextFaceIndexAt(p)).toBe(linearFirst(faces, p));
@@ -97,7 +97,7 @@ describe('WalkFaceGrid', () => {
   it('matches points exactly on vertices and cell boundaries', () => {
     const faces = randomFaces(3, 200);
     const grid = new WalkFaceGrid(faces);
-    const p = new THREE.Vector3();
+    const p = new Vector3();
     for (const f of faces) {
       for (const v of [f.walkmesh.vertices[f.a], f.walkmesh.vertices[f.b], f.walkmesh.vertices[f.c]]) {
         p.set(v.x, v.y, 0);
@@ -117,7 +117,7 @@ describe('WalkFaceGrid', () => {
     const poisoned = new Face(new Mesh([{ x: NaN, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }]), 0, 1, 2);
     faces.splice(20, 0, poisoned);
     const grid = new WalkFaceGrid(faces);
-    const p = new THREE.Vector3(1000, -1000, 0); // far outside every real face
+    const p = new Vector3(1000, -1000, 0); // far outside every real face
     expect(linearFirst(faces, p)).toBe(20);
     expect(grid.nextFaceIndexAt(p)).toBe(20);
     const r = rng(5);
@@ -130,7 +130,7 @@ describe('WalkFaceGrid', () => {
   it('treats a NaN query point like the linear scan', () => {
     const faces = randomFaces(13, 30);
     const grid = new WalkFaceGrid(faces);
-    const p = new THREE.Vector3(NaN, 2, 0);
+    const p = new Vector3(NaN, 2, 0);
     expect(grid.nextFaceIndexAt(p)).toBe(linearFirst(faces, p));
   });
 
@@ -139,7 +139,7 @@ describe('WalkFaceGrid', () => {
     faces[4] = undefined;
     const grid = new WalkFaceGrid(faces as Face[]);
     const r = rng(1);
-    const p = new THREE.Vector3();
+    const p = new Vector3();
     for (let n = 0; n < 500; n++) {
       p.set(r() * 80 - 40, r() * 80 - 40, 0);
       expect(gridAll(grid, p)).toEqual(linearAll(faces as Face[], p));
@@ -148,7 +148,7 @@ describe('WalkFaceGrid', () => {
 
   it('returns nothing for an empty list', () => {
     const grid = new WalkFaceGrid([]);
-    expect(grid.findFace(new THREE.Vector3(0, 0, 0))).toBeUndefined();
+    expect(grid.findFace(new Vector3(0, 0, 0))).toBeUndefined();
   });
 
   describe('getWalkFaceGrid cache', () => {
@@ -183,7 +183,7 @@ describe('WalkFaceGrid', () => {
       const owner = {};
       const mesh = new Mesh([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }]);
       const faces = [new Face(mesh, 0, 1, 2)];
-      const p = new THREE.Vector3(10.2, 10.2, 0);
+      const p = new Vector3(10.2, 10.2, 0);
       expect(getWalkFaceGrid(owner, faces).findFace(p)).toBeUndefined();
       mesh.vertices = [{ x: 10, y: 10 }, { x: 11, y: 10 }, { x: 10, y: 11 }];
       mesh.geometryVersion++;

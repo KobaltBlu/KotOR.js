@@ -16,10 +16,8 @@ export interface IOdysseyModelLoaderOptions {
   /** When false, TurnOffShadows — skip hull/volume projection for this model. */
   shadowsEnabled?: boolean,
   /**
-   * true (default): register light nodes with context.lightManager.
-   * false: keep OdysseyLight3D model-local (no LightManager registration).
-   * Preview contexts that need lighting should leave this true/omitted and
-   * provide their own context.lightManager.
+   * true (default): the model's light nodes light the scene it is drawn in.
+   * false: its lights stay model-local.
    */
   manageLighting?: boolean,
   // context: Game,

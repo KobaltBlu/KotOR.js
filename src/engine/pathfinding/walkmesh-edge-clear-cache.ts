@@ -1,5 +1,5 @@
 import type { Area } from "@engine/module/Area";
-import type { Vector3 } from "three";
+import type { Vector3 } from "@math";
 
 /**
  * Per-area cache for static walkmesh-edge clear results

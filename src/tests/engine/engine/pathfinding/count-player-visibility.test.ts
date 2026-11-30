@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const clearLosMock = jest.fn(() => true);
 
@@ -27,7 +27,7 @@ import type { Creature } from "@engine/module/Creature";
 
 function makePlayer(x: number, y: number, z = 0): Creature {
   return {
-    position: new THREE.Vector3(x, y, z),
+    position: new Vector3(x, y, z),
     isDead: () => false,
     isPC: 1,
     isPartyMember: () => true,
@@ -46,7 +46,7 @@ describe("countPlayerVisibility", () => {
     const near = makePlayer(0, 0, 0);
     const far = makePlayer(40, 0, 0); // 40² = 1600 > 900
     const area = { creatures: [near, far] } as unknown as Area;
-    const point = new THREE.Vector3(0, 0, 0);
+    const point = new Vector3(0, 0, 0);
 
     const n = countPlayerVisibility(area, point, 0x60);
     expect(n).toBe(1);
@@ -57,12 +57,12 @@ describe("countPlayerVisibility", () => {
   it("raises both endpoints by eye Z +1.5 for visual LOS / hasVisualLos", () => {
     const player = makePlayer(1, 2, 3);
     const area = { creatures: [player] } as unknown as Area;
-    const point = new THREE.Vector3(4, 5, 6);
+    const point = new Vector3(4, 5, 6);
 
     countPlayerVisibility(area, point, 0x60);
     expect(clearLosMock).toHaveBeenCalledTimes(1);
-    const from = clearLosMock.mock.calls[0][1] as THREE.Vector3;
-    const to = clearLosMock.mock.calls[0][2] as THREE.Vector3;
+    const from = clearLosMock.mock.calls[0][1] as Vector3;
+    const to = clearLosMock.mock.calls[0][2] as Vector3;
     expect(from.z).toBeCloseTo(3 + COUNT_VISIBLE_EYE_Z);
     expect(to.z).toBeCloseTo(6 + COUNT_VISIBLE_EYE_Z);
   });
@@ -70,6 +70,6 @@ describe("countPlayerVisibility", () => {
   it("counts area PCs even when not in party list", () => {
     const pc = makePlayer(0, 0, 0);
     const area = { creatures: [pc] } as unknown as Area;
-    expect(countPlayerVisibility(area, new THREE.Vector3(0, 0, 0))).toBe(1);
+    expect(countPlayerVisibility(area, new Vector3(0, 0, 0))).toBe(1);
   });
 });

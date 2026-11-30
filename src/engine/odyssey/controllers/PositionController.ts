@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
 import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
@@ -134,7 +134,7 @@ export class PositionController extends OdysseyController {
     last: IOdysseyControllerFrameGeneric,
     next: IOdysseyControllerFrameGeneric,
     fl: number,
-    out: THREE.Vector3
+    out: Vector3
   ): void {
     if(manager.modelNode.controllerHelpers.hasPosition === undefined){
       const _controller = manager.modelNode.controllers.get(OdysseyModelControllerType.Position);
@@ -187,7 +187,7 @@ export class PositionController extends OdysseyController {
     manager: OdysseyModelAnimationManager,
     anim: OdysseyModelAnimation,
     data: IOdysseyControllerFrameGeneric,
-    out: THREE.Vector3
+    out: Vector3
   ): void {
     anim._position.set(0, 0, 0);
     if(typeof manager.modelNode.controllers.get(OdysseyModelControllerType.Position) != 'undefined'){

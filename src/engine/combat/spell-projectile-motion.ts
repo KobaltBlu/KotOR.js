@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
 import { SPELL_PROJECTILE_PATH6_EXTRA_MS } from "@engine/combat/spell-projectile-time";
 
@@ -6,7 +6,7 @@ import { SPELL_PROJECTILE_PATH6_EXTRA_MS } from "@engine/combat/spell-projectile
  * Client spell-projectile motion samples for the paths SpellCastInstance uses.
  *
  * Path 6 (spiral): approach then 2500ms collapsing orbit near dest.
- * Path 11 (grenade): multi-segment ground ballistic along the throw chord.
+ * Path 11 (grenade): a lob to 80% of the chord, then three hops along the ground.
  * Path 2 / 8: ballistic with gravity-style arc.
  * Path 3: high ballistic (+30 mid peak).
  * Path 1 / default: linear lerp (homing / bolt).
@@ -14,7 +14,7 @@ import { SPELL_PROJECTILE_PATH6_EXTRA_MS } from "@engine/combat/spell-projectile
  * @file spell-projectile-motion.ts
  */
 
-const _tmp = new THREE.Vector3();
+const _tmp = new Vector3();
 
 /**
  * Sample world position along a spell projectile path.
@@ -23,12 +23,12 @@ const _tmp = new THREE.Vector3();
  */
 export function sampleSpellProjectilePosition(
   pathType: number,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   t: number,
-  out: THREE.Vector3 = new THREE.Vector3(),
-  opts: { totalMs?: number; spiralSign?: number } = {}
-): THREE.Vector3 {
+  out: Vector3 = new Vector3(),
+  opts: { totalMs?: number; spiralSign?: number; grenadeWaypoints?: readonly GrenadeWaypoint[] } = {}
+): Vector3 {
   const u = Math.min(1, Math.max(0, t));
   const path = pathType | 0;
   const totalMs = Math.max(1, opts.totalMs | 0);
@@ -39,8 +39,11 @@ export function sampleSpellProjectilePosition(
     case 6:
       return sampleSpiral(origin, dest, u, totalMs, sign, out);
     case ProjectilePath.GRENADE:
-    case 11:
-      return sampleGrenadeGroundBallistic(origin, dest, u, out);
+    case 11: {
+      const waypoints = opts.grenadeWaypoints || planGrenadeFlight(origin, dest, totalMs);
+      sampleGrenadeFlight(origin, waypoints, u * totalMs, out);
+      return out;
+    }
     case ProjectilePath.BOUNCE:
     case 8:
     case ProjectilePath.BALLISTIC:
@@ -61,13 +64,13 @@ export function sampleSpellProjectilePosition(
  * Lateral offset magnitude ~2 matches observed spiral behavior.
  */
 function sampleSpiral(
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   t: number,
   totalMs: number,
   sign: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   const hangMs = Math.min(SPELL_PROJECTILE_PATH6_EXTRA_MS, totalMs);
   const hangT = hangMs / totalMs;
   const travelT = Math.max(0.05, 1 - hangT);
@@ -111,48 +114,103 @@ function sampleSpiral(
 }
 
 /**
- * Path 11 grenade throw: multi-segment skim along the chord toward dest.
- * Waypoints at ~80/90/95/100% of travel; time ~60% / 12% / 10% / remainder.
- * Z lerps toward dest.z (flat-ground stand-in for ground probes).
+ * Whether a projectile turns to face its direction of travel. Only spells
+ * whose projorientation is "target" or "path" do; the rest (grenades among
+ * them) keep the facing they were spawned with.
  */
-function sampleGrenadeGroundBallistic(
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
-  t: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
-  // Cumulative time keys and chord fractions
-  const timeKeys = [0, 0.6, 0.72, 0.82, 1.0];
-  const chordKeys = [0, 0.8, 0.9, 0.95, 1.0];
+export function spellProjectileFacesFlight(projorientation: unknown): boolean {
+  const value = String(projorientation ?? '').trim().toLowerCase();
+  return value === 'target' || value === 'path';
+}
 
-  let seg = 0;
-  while(seg < timeKeys.length - 2 && t > timeKeys[seg + 1]){
-    seg++;
-  }
-  const t0 = timeKeys[seg];
-  const t1 = timeKeys[seg + 1];
-  const local = (t - t0) / Math.max(1e-6, t1 - t0);
-  const c0 = chordKeys[seg];
-  const c1 = chordKeys[seg + 1];
-  const chord = c0 + (c1 - c0) * local;
+/** Where the grenade touches down, as fractions of the throw chord. */
+export const GRENADE_WAYPOINT_CHORD = [0.8, 0.9, 0.95, 1.0] as const;
+/** Share of the flight time spent on each leg (lob, then three hops). */
+export const GRENADE_LEG_TIME = [0.6, 0.2, 0.1, 0.1] as const;
+/** Downward acceleration on every leg, in metres per second squared. */
+export const GRENADE_GRAVITY = 9.81;
 
-  out.lerpVectors(origin, dest, chord);
-  // Modest lob on the first leg only — later legs skim toward dest.z
-  if(seg === 0){
-    const dist = origin.distanceTo(dest);
-    out.z += Math.sin(local * Math.PI) * Math.min(2.0, dist * 0.1);
+export interface GrenadeWaypoint {
+  position: Vector3;
+  durationMs: number;
+  /** Walkmesh surface under the waypoint (grenadesnd row), -1 when none. */
+  surfaceId: number;
+}
+
+/** Ground height and surface under an x/y point, or undefined off the walkmesh. */
+export type GrenadeGroundProbe = (x: number, y: number) => { z: number; surfaceId: number } | undefined;
+
+/**
+ * Plan a path 11 throw: a long lob to 80% of the chord, then hops to 90%,
+ * 95% and the target, each waypoint dropped onto the ground under it.
+ * If any waypoint has no ground (or there is no probe), the grenade flies
+ * one arc straight to the target instead.
+ */
+export function planGrenadeFlight(
+  origin: Vector3,
+  dest: Vector3,
+  totalMs: number,
+  probe?: GrenadeGroundProbe
+): GrenadeWaypoint[] {
+  const total = Math.max(1, totalMs | 0);
+  if(probe){
+    const waypoints: GrenadeWaypoint[] = [];
+    for(let i = 0; i < GRENADE_WAYPOINT_CHORD.length; i++){
+      const point = new Vector3().lerpVectors(origin, dest, GRENADE_WAYPOINT_CHORD[i]);
+      const ground = probe(point.x, point.y);
+      if(!ground){
+        waypoints.length = 0;
+        break;
+      }
+      point.z = ground.z;
+      waypoints.push({
+        position: point,
+        durationMs: Math.trunc(total * GRENADE_LEG_TIME[i]),
+        surfaceId: ground.surfaceId,
+      });
+    }
+    if(waypoints.length) return waypoints;
   }
-  return out;
+  return [{ position: dest.clone(), durationMs: total, surfaceId: -1 }];
+}
+
+/**
+ * Position along a planned grenade flight. Each leg is a gravity arc between
+ * its end points. Returns the leg index, or waypoints.length once landed.
+ */
+export function sampleGrenadeFlight(
+  origin: Vector3,
+  waypoints: readonly GrenadeWaypoint[],
+  elapsedMs: number,
+  out: Vector3
+): number {
+  let from = origin;
+  let remaining = Math.max(0, elapsedMs);
+  for(let i = 0; i < waypoints.length; i++){
+    const leg = waypoints[i];
+    const legMs = Math.max(0, leg.durationMs);
+    if(remaining < legMs){
+      const d = legMs / 1000;
+      const s = remaining / 1000;
+      out.lerpVectors(from, leg.position, s / d);
+      out.z += 0.5 * GRENADE_GRAVITY * s * (d - s);
+      return i;
+    }
+    remaining -= legMs;
+    from = leg.position;
+  }
+  out.copy(waypoints.length ? waypoints[waypoints.length - 1].position : origin);
+  return waypoints.length;
 }
 
 /** Path 2 ballistic — gravity-style arc (accel −9.81 in VelAndAccel). */
 function sampleBallistic(
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   t: number,
-  out: THREE.Vector3,
+  out: Vector3,
   peakScale: number
-): THREE.Vector3 {
+): Vector3 {
   out.lerpVectors(origin, dest, t);
   const dist = origin.distanceTo(dest);
   out.z += Math.sin(t * Math.PI) * Math.min(peakScale, dist * 0.2);
@@ -163,11 +221,11 @@ function sampleBallistic(
  * Path 3 high ballistic — raises mid waypoint +30 on first half.
  */
 function sampleHighBallistic(
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   t: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   if(t <= 0.5){
     const u = t * 2;
     _tmp.set(dest.x, dest.y, dest.z + 30);
@@ -183,10 +241,10 @@ function sampleHighBallistic(
 /** Build mid control point for legacy QuadraticBezier callers (broadcast helper). */
 export function spellProjectileBezierMid(
   pathType: number,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
-  out: THREE.Vector3 = new THREE.Vector3()
-): THREE.Vector3 {
+  origin: Vector3,
+  dest: Vector3,
+  out: Vector3 = new Vector3()
+): Vector3 {
   out.lerpVectors(origin, dest, 0.5);
   const path = pathType | 0;
   if(path === ProjectilePath.HIGH_BALLISTIC || path === 3){

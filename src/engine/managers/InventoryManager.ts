@@ -157,6 +157,18 @@ export class InventoryManager {
 
   }
 
+  /**
+   * Add an item the party acquired (picked up, looted, given, created on it):
+   * the item, or the stack it merges into, is flagged new for the inventory.
+   */
+  static acquireItem(template: GFFObject|Item = new GFFObject(), limitOne = false): Item {
+    const item = InventoryManager.addItem(template, limitOne);
+    if(item && InventoryManager.inventory.includes(item)){
+      item.newItem = 1;
+    }
+    return item;
+  }
+
   static removeItemByResRef(resRef = '', nCount = 1){
     let item = InventoryManager.getItemByTag(resRef);
     if(item){

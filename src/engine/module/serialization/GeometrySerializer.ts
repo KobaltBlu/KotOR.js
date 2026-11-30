@@ -1,14 +1,14 @@
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFStruct } from '@core/resource/GFFStruct';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import type { GffRoot } from '@engine/module/serialization/types';
 
 export type GeometryVertexLabels = 'PointXYZ' | 'XYZ';
 
 export interface GeometryHost {
   geometry?: GFFStruct[];
-  vertices: THREE.Vector3[];
+  vertices: Vector3[];
 }
 
 /**
@@ -25,7 +25,7 @@ export class GeometrySerializer {
     const zLabel = labels === 'PointXYZ' ? 'PointZ' : 'Z';
     for (let i = 0; i < structs.length; i++) {
       const tgv = structs[i];
-      target.vertices[i] = new THREE.Vector3(
+      target.vertices[i] = new Vector3(
         tgv.hasField(xLabel) ? tgv.getFieldByLabel(xLabel).getValue() : 0,
         tgv.hasField(yLabel) ? tgv.getFieldByLabel(yLabel).getValue() : 0,
         tgv.hasField(zLabel) ? tgv.getFieldByLabel(zLabel).getValue() : 0,

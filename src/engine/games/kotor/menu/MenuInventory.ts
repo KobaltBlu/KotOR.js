@@ -201,9 +201,10 @@ export class MenuInventory extends GameMenu {
     if(!pc || !item) return;
 
     if(!this.canUseSelectedItem()){
+      // CantEquip / NotUseable / FullHealth …: an OK-only message box.
       const strRef = this.selected.inventoryDenyStrRef | 0;
       if(strRef){
-        GameState.FeedbackMessageManager?.AddStrRef?.(strRef);
+        GameState.MenuManager.InGameConfirm.fromStringRef(strRef);
       }
       return;
     }
@@ -224,7 +225,8 @@ export class MenuInventory extends GameMenu {
     const item = unwrapInventoryListNode(this.selected);
     if(item instanceof Item){
       this.LB_DESCRIPTION?.setItem(item.getPropertyDescription());
-      clearInventoryItemNewFlag(item);
+      // Seen while open; the new flag clears when the inventory closes.
+      if(item.newItem) this.seenNewItems.add(item);
     }else{
       this.LB_DESCRIPTION?.setItem('');
     }
@@ -266,6 +268,15 @@ export class MenuInventory extends GameMenu {
         btn_change.setFillTextureName(portraitResRef);
       }
     }
+  }
+
+  /** New items hovered this visit; their flag clears when the panel closes. */
+  seenNewItems = new Set<Item>();
+
+  hide() {
+    super.hide();
+    for(const item of this.seenNewItems) clearInventoryItemNewFlag(item);
+    this.seenNewItems.clear();
   }
 
   show() {

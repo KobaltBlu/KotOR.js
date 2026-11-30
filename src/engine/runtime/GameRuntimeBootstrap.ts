@@ -1,20 +1,22 @@
-import * as THREE from "three";
-import Stats from 'three/examples/jsm/libs/stats.module';
+import { Camera, OrthographicCamera, PerspectiveCamera } from "@gpu/scene/Camera";
+import { Group, Scene } from "@gpu/scene/Node";
+import { Frustum, Matrix4, Timer, Vector3 } from "@math";
+import { PerfStats } from "@engine/debug/PerfStats";
+import { Area } from "@engine/module/Area";
+import { AreaPresentation } from "@engine/render/AreaPresentation";
+import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 
 import { GameState } from "@engine/runtime/GameState";
+import { GPUContext } from "@gpu";
+import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { IngameControls } from "@engine/controls/IngameControls";
 import { TouchControls } from "@engine/controls/TouchControls";
-import { OdysseyRenderPipeline } from "@engine/render/OdysseyRenderPipeline";
-import { createDepthStencilTexture } from "@engine/render/odysseyDepthPrepass";
 import { ViewportController } from "@engine/runtime/ViewportController";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { EngineDebugType } from "@engine/enums/engine";
 import { freezeGuiObject } from "@engine/gui/guiMatrix";
 import { orthoFrustumInt } from "@engine/gui/GUICoord";
-import { odysseyOpaqueRenderSort } from "@engine/render/odysseyOpaqueRenderSort";
-import { OdysseyLightingBinder } from "@engine/render/three/odyssey/OdysseyLightingBinder";
 import {
-  OdysseyLightmapBaker, PlaceableLightmapBaker, OdysseyShadowManager,
   WindManager, GrassManager,
 } from "@engine/managers";
 import { AudioEngine, AudioEmitter } from "@engine/audio";
@@ -26,9 +28,10 @@ import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
 import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { GameEngineType } from "@core/enums/engine";
+import { GuiGroup, GuiScene } from "@engine/gui/GuiNode";
 
-const namedGroup = (name: string = 'na'): THREE.Group => {
-  const group = new THREE.Group();
+const namedGroup = (name: string = 'na'): Group => {
+  const group = new Group();
   group.name = name;
   // Groups are never translated; freeze so scene.updateMatrixWorld does not
   // force-recompute every child when the group root recomposes each frame.
@@ -38,17 +41,12 @@ const namedGroup = (name: string = 'na'): THREE.Group => {
 };
 
 /**
- * THREE.js renderer, scenes, cameras, scene groups, composer hookup, and input/fade wiring.
+ * WebGPU renderer, scenes, cameras, scene groups, composer hookup, and input/fade wiring.
  */
 export class GameRuntimeBootstrap {
 
   /** Construct light/shadow/wind/grass managers and bind their providers. */
   static createWorldManagers(): void {
-    GameState.lightManager = new GameState.LightManager();
-    OdysseyLightingBinder.setActiveManager(GameState.lightManager);
-    PlaceableLightmapBaker.setLightManagerProvider(() => GameState.lightManager);
-    OdysseyLightmapBaker.setLightManagerProvider(() => GameState.lightManager);
-    GameState.odysseyShadowManager = new OdysseyShadowManager();
     GameState.windManager = new GameState.WindManager();
     WindManager.setInstance(GameState.windManager);
     GameState.grassManager = new GameState.GrassManager();
@@ -85,12 +83,12 @@ export class GameRuntimeBootstrap {
 
   /** Call init on world managers after the scene graph exists. */
   static initWorldManagers(): void {
-    GameState.lightManager.init(GameState);
-    GameState.odysseyShadowManager.init(GameState.lightManager, GameState.scene);
-    GameState.odysseyShadowManager.syncQualityFromLightManager();
+    Area.presentation = new AreaPresentation();
+    OdysseyLightSettings.reset();
+    OdysseyLightSettings.applyVideoQualityLimits(GameState);
     GameState.windManager.init(GameState);
     GameState.grassManager?.init(GameState);
-    GameState.lightManager.setLightHelpersVisible(ConfigClient.get('GameState.debug.light_helpers') ? true : false);
+    GameState.debug[EngineDebugType.LIGHT_HELPERS] = !!ConfigClient.get('GameState.debug.light_helpers');
   }
 
   static async initCursor(): Promise<void> {
@@ -100,6 +98,7 @@ export class GameRuntimeBootstrap {
     await GameState.CursorManager.init();
 
     GameState.scene_cursor_holder.add( GameState.CursorManager.cursor );
+    // World sprites: drawn by the GUI pass from their world transform.
     GameState.scene.add( GameState.CursorManager.reticle );
     GameState.scene.add( GameState.CursorManager.reticle2 );
     GameState.scene_gui.add( GameState.CursorManager.arrow );
@@ -129,7 +128,6 @@ export class GameRuntimeBootstrap {
       undefined,
       TextureType.TEXTURE
     );
-    void OdysseyRenderPipeline.ensureForceDistortionTexture();
 
     // BeginIntro: K1 queues leclogo/biologo/legal BIKs; TSL queues
     // leclogo/obsidianent then legal screen texture, not a Legal movie.
@@ -143,6 +141,17 @@ export class GameRuntimeBootstrap {
     }
   }
 
+  /**
+   * Start the WebGPU renderer that draws every frame. WebGPU is required: with
+   * no adapter the game cannot draw, so this throws.
+   */
+  static async initGpuBackend(): Promise<void> {
+    if (!GPUContext.isSupported()) {
+      throw new Error('KotOR.js needs WebGPU, which this browser does not provide.');
+    }
+    await GpuAreaView.enable({ loop: false });
+  }
+
   static createRuntime(): void {
     GameState.VideoEffectManager.SetVideoEffect(-1);
     GameState.onScreenShot = undefined;
@@ -152,7 +161,6 @@ export class GameRuntimeBootstrap {
     GameState.deltaTimeFixed = 0;
 
     GameState.canvas = document.createElement( 'canvas' );
-    //GameState.canvas = GameState.renderer.domElement;
 
     GameState.canvas.classList.add('noselect');
     GameState.canvas.setAttribute('tabindex', '1');
@@ -160,87 +168,14 @@ export class GameRuntimeBootstrap {
       GameState.domElement.appendChild(GameState.canvas);
     }
 
-    // Transfer before any getContext. HTML canvas stays the DOM/input
-    // placeholder; OffscreenCanvas owns WebGL. Falls back to HTML GL when
-    // transfer is unavailable.
-    GameState.offscreenCanvas = null;
-    if(typeof GameState.canvas.transferControlToOffscreen === 'function'){
-      try{
-        GameState.offscreenCanvas = GameState.canvas.transferControlToOffscreen();
-        console.log('GameState: WebGL on OffscreenCanvas (transferControlToOffscreen)');
-      }catch(e){
-        GameState.offscreenCanvas = null;
-        console.warn('GameState: transferControlToOffscreen failed; using HTML canvas', e);
-      }
-    }else{
-      console.log('GameState: WebGL on HTMLCanvasElement (no transferControlToOffscreen)');
-    }
-
-    GameState.canvas.style.setProperty('width', '0');
-    GameState.canvas.style.setProperty('height', '0');
-
     GameState.rendererUpscaleFactor = 1;
-    // WebGL2 required (Three r163+). Stencil must be requested on the
-    // first getContext call (shadow disks / force-distortion masks).
-    const glAttrs: WebGLContextAttributes = {
-      antialias: false,
-      alpha: true,
-      depth: true,
-      stencil: true,
-      preserveDrawingBuffer: false,
-    };
-    const glTarget: HTMLCanvasElement | OffscreenCanvas =
-      GameState.offscreenCanvas ?? GameState.canvas;
-    GameState.context = glTarget.getContext('webgl2', glAttrs) as WebGL2RenderingContext | null;
-    if(!GameState.context){
-      throw new Error('KotOR.js requires WebGL 2. This browser or GPU does not provide a WebGL2 context.');
-    }
-    GameState.renderer = new THREE.WebGLRenderer({
-      antialias: false,
-      canvas: glTarget,
-      context: GameState.context,
-      logarithmicDepthBuffer: true,
-      alpha: true,
-      preserveDrawingBuffer: false,
-      stencil: true,
-    }) as THREE.WebGLRenderer;
-
-    GameState.renderer.autoClear = false;
-    GameState.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-    GameState.renderer.shadowMap.enabled = true;
-    GameState.renderer.shadowMap.autoUpdate = false;
-    GameState.renderer.shadowMap.type = THREE.PCFShadowMap;
-    GameState.renderer.setOpaqueSort(odysseyOpaqueRenderSort);
     ViewportController.setRendererSize(
       GameState.ResolutionManager.getViewportWidth(),
       GameState.ResolutionManager.getViewportHeight(),
     );
-    GameState.renderer.setClearColor(0x000000);
 
-    // Soft particles sample depthTexture only; color exists for MeshDepthMaterial
-    // fallback prepass. No stencil — depth sample target is never stencil-tested.
-    const depthPars = {
-      minFilter: THREE.NearestFilter,
-      magFilter: THREE.NearestFilter,
-      format: THREE.RGBAFormat,
-      depthBuffer: true,
-      stencilBuffer: false,
-    };
-    GameState.depthTarget = new THREE.WebGLRenderTarget(
-      GameState.ResolutionManager.getViewportWidth(),
-      GameState.ResolutionManager.getViewportHeight(),
-      depthPars
-    );
-    GameState.depthTarget.texture.generateMipmaps = false;
-    // Must match composer renderTarget2 (DEPTH24_STENCIL8) for the soft-depth blit.
-    GameState.depthTarget.depthTexture = createDepthStencilTexture(
-      GameState.ResolutionManager.getViewportWidth(),
-      GameState.ResolutionManager.getViewportHeight()
-    );
-    ViewportController.syncDepthTargetTextureSize();
-
-    GameState.clock = new THREE.Timer();
-    GameState.stats = new Stats();
+    GameState.clock = new Timer();
+    GameState.stats = new PerfStats();
     GameState.stats.showPanel(undefined);
 
     GameState.visible = true;
@@ -249,51 +184,46 @@ export class GameRuntimeBootstrap {
      * Initialize the scene graph
      */
 
-    GameState.scene = new THREE.Scene();
-    GameState.scene_gui = new THREE.Scene();
-    GameState.scene_movie = new THREE.Scene();
+    GameState.scene = new Scene();
+    GameState.scene_gui = new GuiScene();
     // Scene roots never move; freezing avoids a force-flagged walk of every
     // object when Object3D.updateMatrix unconditionally dirties matrixWorld.
     GameState.scene.matrixAutoUpdate = false;
     GameState.scene.updateMatrix();
-    // Disable the renderer's per-frame world walk; dirty roots flush via
-    // flushWorldMatrices (same pattern as GUI / movie scenes).
-    GameState.scene.matrixWorldAutoUpdate = false;
+    // Dirty roots flush via flushWorldMatrices; the scene root's own world
+    // stays identity, so object containers follow it by version and only
+    // moved ones recompose when the GPU view draws them.
     // GUI scenes: freeze locals and disable the renderer's per-frame world walk.
     // Children are frozen via childadded; world matrices flush explicitly.
     freezeGuiObject(GameState.scene_gui);
     GameState.scene_gui.matrixWorldAutoUpdate = false;
-    freezeGuiObject(GameState.scene_movie);
-    GameState.scene_movie.matrixWorldAutoUpdate = false;
-    GameState.frustumMat4 = new THREE.Matrix4();
+    GameState.frustumMat4 = new Matrix4();
     GameState.camera = FollowerCamera.camera;
 
-    GameState.camera_dialog = new THREE.PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.01, 15000 );
-    GameState.camera_dialog.up = new THREE.Vector3( 0, 0, 1 );
+    GameState.camera_dialog = new PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.01, 15000 );
+    GameState.camera_dialog.up = new Vector3( 0, 0, 1 );
     // Animated clip defaults match SetAnimatedCamera (0.1, 10000)
-    GameState.camera_animated = new THREE.PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.1, 10000 );
+    GameState.camera_animated = new PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.1, 10000 );
     // Match dialog / follower cameras — Aurora world is Z-up.
-    GameState.camera_animated.up = new THREE.Vector3( 0, 0, 1 );
-    GameState.camera.up = new THREE.Vector3( 0, 0, 1 );
+    GameState.camera_animated.up = new Vector3( 0, 0, 1 );
+    GameState.camera.up = new Vector3( 0, 0, 1 );
     GameState.camera.position.set( .1, 5, 1 );              // offset the camera a bit
-    GameState.camera.lookAt(new THREE.Vector3( 0, 0, 0 ));
-    
+    GameState.camera.lookAt(new Vector3( 0, 0, 0 ));
+
     const guiFrustum = orthoFrustumInt(
       GameState.ResolutionManager.getViewportWidth(),
       GameState.ResolutionManager.getViewportHeight(),
     );
-    GameState.camera_gui = new THREE.OrthographicCamera(
+    GameState.camera_gui = new OrthographicCamera(
       guiFrustum.left,
       guiFrustum.right,
       guiFrustum.top,
       guiFrustum.bottom,
       1, 1000
     );
-    GameState.camera_gui.up = new THREE.Vector3( 0, 0, 1 );
+    GameState.camera_gui.up = new Vector3( 0, 0, 1 );
     GameState.camera_gui.position.z = 500;
     GameState.camera_gui.updateProjectionMatrix();
-    GameState.scene_gui.add(new THREE.AmbientLight(0x60534A));
-    GameState.scene_movie.add(new THREE.AmbientLight(0x60534A));
 
     FollowerCamera.facing = Math.PI/2;
     FollowerCamera.speed = 0;
@@ -305,26 +235,21 @@ export class GameRuntimeBootstrap {
     GameState.animatedCameraIndex = 0;
     GameState.currentCamera = GameState.camera;
 
-    GameState.viewportFrustum = new THREE.Frustum();
-    GameState.viewportProjectionMatrix = new THREE.Matrix4();
+    GameState.viewportFrustum = new Frustum();
+    GameState.viewportProjectionMatrix = new Matrix4();
 
-    // DynAmbient + sun ambient/diffuse — OdysseyLightingBinder (no THREE lights)
+    // DynAmbient + sun ambient/diffuse.
     GameState.ambientColor.setRGB(1, 1, 1);
     GameState.sunAmbientColor.setRGB(0, 0, 0);
     GameState.sunColor.setRGB(1, 1, 1);
     GameState.sunDirection.set(4000, 4500, 7000).normalize();
     GameState.globalLight = { color: GameState.ambientColor, intensity: 1 };
     GameState.sunLight = { color: GameState.sunColor, intensity: 1, position: GameState.sunDirection };
-    OdysseyLightingBinder.setAreaAmbient(GameState.ambientColor);
-    OdysseyLightingBinder.setAreaSunAmbient(GameState.sunAmbientColor);
-    OdysseyLightingBinder.setAreaSun(GameState.sunColor);
-    OdysseyLightingBinder.setAreaSunDirection(GameState.sunDirection.x, GameState.sunDirection.y, GameState.sunDirection.z);
 
     GameState.currentLeader = undefined;
-    GameState.playerFeetOffset = new THREE.Vector3(0,0,1);
+    GameState.playerFeetOffset = new Vector3(0,0,1);
 
     GameState.collisionList = [];
-    GameState.walkmeshList = [];
     GameState.group = {
       creatures: namedGroup('creatures'),
       doors: namedGroup('doors'),
@@ -336,8 +261,6 @@ export class GameRuntimeBootstrap {
       waypoints: namedGroup('waypoints'),
       party: namedGroup('party'),
       lights: namedGroup('lights'),
-      light_helpers: namedGroup('light_helpers'),
-      shadow_lights: namedGroup('shadow_lights'),
       path_helpers: namedGroup('path_helpers'),
       emitters: namedGroup('emitters'),
       effects: namedGroup('effects'),
@@ -368,30 +291,24 @@ export class GameRuntimeBootstrap {
     GameState.scene.add(GameState.group.spell_instances);
     GameState.scene.add(GameState.group.debug);
     GameState.group.debug.add(GameState.group.room_walkmeshes);
-    GameState.group.debug.add(GameState.group.light_helpers);
-    GameState.group.debug.add(GameState.group.shadow_lights);
     GameState.group.debug.add(GameState.group.path_helpers);
     GameState.group.debug.add(GameState.group.collision_helpers);
     GameState.group.room_walkmeshes.visible = GameState.debug[EngineDebugType.ROOM_WALKMESH] || GameState.debug[EngineDebugType.DOOR_WALKMESH] || GameState.debug[EngineDebugType.PLACEABLE_WALKMESH];
-    GameState.group.light_helpers.visible = GameState.debug[EngineDebugType.LIGHT_HELPERS];
-    GameState.group.shadow_lights.visible = GameState.debug[EngineDebugType.SHADOW_LIGHTS];
     GameState.group.path_helpers.visible = GameState.debug[EngineDebugType.PATH_FINDING];
     GameState.group.collision_helpers.visible = GameState.debug[EngineDebugType.COLLISION_HELPERS];
 
     GameState.interactableObjects = [
-      GameState.group.placeables, 
-      GameState.group.doors, 
-      GameState.group.creatures, 
+      GameState.group.placeables,
+      GameState.group.doors,
+      GameState.group.creatures,
       GameState.group.party,
       //GameState.group.rooms
       GameState.group.room_walkmeshes
     ];
 
-    GameState.scene_cursor_holder = new THREE.Group();
+    GameState.scene_cursor_holder = new GuiGroup();
     freezeGuiObject(GameState.scene_cursor_holder);
     GameState.scene_gui.add(GameState.scene_cursor_holder);
-
-    OdysseyRenderPipeline.initComposer();
 
     /**
      * Initialize the game controls

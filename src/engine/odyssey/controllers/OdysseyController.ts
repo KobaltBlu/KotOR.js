@@ -1,6 +1,6 @@
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
-import * as THREE from "three";
+import { Quaternion, Vector3 } from "@math";
 import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import { IOdysseyControllerGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerGeneric";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
@@ -29,8 +29,8 @@ export class OdysseyController {
   constructor( controller: IOdysseyControllerGeneric ){
     Object.assign(this, controller);
     this.supermodelLink = controller.supermodelLink;
-    this.vec3 = new THREE.Vector3(0, 0, 0);
-    this.quaternion = new THREE.Quaternion(0, 0, 0, 1);
+    this.vec3 = new Vector3(0, 0, 0);
+    this.quaternion = new Quaternion(0, 0, 0, 1);
   }
 
   /** Interpolate single-float keyframes (`value` only). */
@@ -46,8 +46,8 @@ export class OdysseyController {
     last: IOdysseyControllerFrameGeneric,
     next: IOdysseyControllerFrameGeneric,
     fl: number,
-    out: THREE.Vector3
-  ): THREE.Vector3 {
+    out: Vector3
+  ): Vector3 {
     if(last.isBezier){
       ensureControllerFrameBezier(last);
       if(next.isBezier) ensureControllerFrameBezier(next);
@@ -85,7 +85,7 @@ export class OdysseyController {
     return out;
   }
 
-  private static _bezierScratch = new THREE.Vector3();
+  private static _bezierScratch = new Vector3();
 
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
     

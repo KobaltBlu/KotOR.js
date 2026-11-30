@@ -1,4 +1,4 @@
-import type * as THREE from "three";
+import type { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import { WalkLineHitCode } from "@engine/pathfinding/walk-line-clear";
@@ -16,7 +16,7 @@ import type { CollideAndSlideProbe } from "@engine/movement/collide-and-slide";
  * True when a probe hit normal is usable for horizontal wall slide.
  * Near-Z / tiny-XY normals (flat Nonwalk skirts) are rejected.
  */
-export function isUsableWallNormalXY(n: THREE.Vector3 | undefined): boolean {
+export function isUsableWallNormalXY(n: Vector3 | undefined): boolean {
   if(!n) return false;
   const xy = Math.hypot(n.x, n.y);
   if(xy < 1e-3) return false;
@@ -47,7 +47,7 @@ export type StaticSlideProbeOptions = {
 export function makeStaticSlideProbe(
   area: Area,
   options: StaticSlideProbeOptions
-): (from: THREE.Vector3, to: THREE.Vector3) => CollideAndSlideProbe {
+): (from: Vector3, to: Vector3) => CollideAndSlideProbe {
   const opts = {
     owner: options.owner,
     personalSpace: options.personalSpace,

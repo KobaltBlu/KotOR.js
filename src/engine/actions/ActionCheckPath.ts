@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { Action } from "@engine/actions/Action";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -19,6 +19,9 @@ import { canPathToPoint } from "@engine/pathfinding/can-path-to";
 import { isInUseRange, getUseRange } from "@engine/actions/use-range";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+
+/** Seconds a move-into-radius check waits before retrying a move that found no path. */
+
 
 /**
  * ActionCheckPath — path-validation ActionTypes.
@@ -46,8 +49,8 @@ export class ActionCheckPath extends Action {
     return true;
   }
 
-  protected clampWalkable(x: number, y: number, z: number): THREE.Vector3 {
-    const point = new THREE.Vector3(x, y, z);
+  protected clampWalkable(x: number, y: number, z: number): Vector3 {
+    const point = new Vector3(x, y, z);
     const area = this.owner?.area;
     if(!area?.getNearestWalkablePoint){
       return point;
@@ -408,8 +411,10 @@ export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
       return ActionStatus.COMPLETE;
     }
 
-    // Still out of range: requeue check then move (front-queue → move runs first).
-    // use.point is already walkable-gated — do not re-snap with owner personal space.
+    // Still out of range: requeue the check, then an untimed move to the use
+    // point, with a zero-length wait ahead of it (front-queued, so the wait
+    // runs first, then the move, then the check). A move that cannot plan
+    // waits 2–4 s itself, which paces an unreachable target's retries.
     const recheck = new GameState.ActionFactory.ActionCheckMoveToObjectRadius(undefined, this.groupId);
     for(let i = 0; i <= 6; i++){
       const p = this.parameters[i];
@@ -428,8 +433,12 @@ export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
     action.setParameter(5, ActionParameterType.INT, run);
     action.setParameter(6, ActionParameterType.FLOAT, range);
     action.setParameter(7, ActionParameterType.INT, 0);
-    action.setParameter(8, ActionParameterType.FLOAT, 30.0);
+    action.setParameter(8, ActionParameterType.FLOAT, 0);
     this.owner.actionQueue.addFront(action);
+
+    const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
+    wait.setParameter(0, ActionParameterType.FLOAT, 0);
+    this.owner.actionQueue.addFront(wait);
     return ActionStatus.COMPLETE;
   }
 }
@@ -503,7 +512,7 @@ export class ActionCheckMoveAwayFromLocation extends ActionCheckPath {
     const range = this.getParameter<number>(3) || 10.0;
     const bRun = this.getParameter<number>(4) ? 1 : 0;
     const threatZ = typeof z === 'number' ? z : this.owner.position.z;
-    const threat = new THREE.Vector3(x, y, threatZ);
+    const threat = new Vector3(x, y, threatZ);
 
     const dx = this.owner.position.x - x;
     const dy = this.owner.position.y - y;

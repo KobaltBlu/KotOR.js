@@ -25,8 +25,6 @@ export class SizeMidController extends OdysseyController {
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
     if(manager.modelNode.emitter){
       manager.modelNode.emitter.sizes[1] = data.value;
-      manager.modelNode.emitter.material.uniforms.scale.value.y = data.value;
-      manager.modelNode.emitter.material.uniformsNeedUpdate = true;
     }
   }
 
@@ -34,8 +32,6 @@ export class SizeMidController extends OdysseyController {
     if(manager.modelNode.emitter){
       const v = ((next.value - last.value) * fl + last.value);
       manager.modelNode.emitter.sizes[1] = v;
-      manager.modelNode.emitter.material.uniforms.scale.value.y = v;
-      manager.modelNode.emitter.material.uniformsNeedUpdate = true;
     }
   }
 

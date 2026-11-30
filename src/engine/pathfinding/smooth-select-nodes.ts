@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
 import { hasClearWalkLine } from "@engine/pathfinding/walk-line-clear";
@@ -37,32 +37,32 @@ export type SmoothSelectionStage = 2 | 3 | 4;
  */
 export type SmoothSelectionResume = {
   stage: SmoothSelectionStage;
-  working: THREE.Vector3[];
+  working: Vector3[];
   /** Input polyline for the current densify pass. */
-  source?: THREE.Vector3[];
+  source?: Vector3[];
   /** state — next source index to consume (1..source.length). */
   srcIndex?: number;
   /** state — remaining inserts along the current edge. */
-  densifyStack?: THREE.Vector3[];
+  densifyStack?: Vector3[];
   /** state — densify stack depth; -1 = idle. */
   densifyStackDepth?: number;
 };
 
 export type SmoothSelectionResult = {
-  points: THREE.Vector3[];
+  points: Vector3[];
   timedOut: boolean;
   resume?: SmoothSelectionResume;
 };
 
 export type DensifyRestartableResult = {
-  points: THREE.Vector3[];
+  points: Vector3[];
   timedOut: boolean;
   srcIndex: number;
-  densifyStack: THREE.Vector3[];
+  densifyStack: Vector3[];
   densifyStackDepth: number;
 };
 
-function cloneVecList(points: THREE.Vector3[]): THREE.Vector3[] {
+function cloneVecList(points: Vector3[]): Vector3[] {
   return points.map((p) => p.clone());
 }
 
@@ -70,19 +70,19 @@ function cloneVecList(points: THREE.Vector3[]): THREE.Vector3[] {
  * Build insert points along segment a→b when length ≥ minLength (densify).
  */
 function buildEdgeInserts(
-  a: THREE.Vector3,
-  b: THREE.Vector3,
+  a: Vector3,
+  b: Vector3,
   step: number,
   minLength: number
-): THREE.Vector3[] {
+): Vector3[] {
   const dist = Math.hypot(b.x - a.x, b.y - a.y);
   if(dist < minLength) return [];
-  const inserts: THREE.Vector3[] = [];
+  const inserts: Vector3[] = [];
   let remaining = dist;
   while(remaining > step){
     const t = 1 - (remaining - step) / dist;
     if(t >= 0.999) break;
-    inserts.push(new THREE.Vector3(
+    inserts.push(new Vector3(
       a.x + (b.x - a.x) * t,
       a.y + (b.y - a.y) * t,
       a.z + (b.z - a.z) * t
@@ -97,10 +97,10 @@ function buildEdgeInserts(
  * Sync convenience — no time slice.
  */
 export function densifyPathPoints(
-  points: THREE.Vector3[],
+  points: Vector3[],
   step: number = DENSIFY_STEP,
   minLength: number = DENSIFY_MIN_FINE
-): THREE.Vector3[] {
+): Vector3[] {
   return densifyPathPointsRestartable(points, step, minLength).points;
 }
 
@@ -109,14 +109,14 @@ export function densifyPathPoints(
  * On abort: densifyStackDepth ≥ 0 and srcIndex points at the unfinished source vertex.
  */
 export function densifyPathPointsRestartable(
-  points: THREE.Vector3[],
+  points: Vector3[],
   step: number = DENSIFY_STEP,
   minLength: number = DENSIFY_MIN_FINE,
   options: {
     shouldAbort?: () => boolean;
-    working?: THREE.Vector3[];
+    working?: Vector3[];
     srcIndex?: number;
-    densifyStack?: THREE.Vector3[];
+    densifyStack?: Vector3[];
     densifyStackDepth?: number;
   } = {}
 ): DensifyRestartableResult {
@@ -131,7 +131,7 @@ export function densifyPathPointsRestartable(
   }
 
   const shouldAbort = options.shouldAbort;
-  const out: THREE.Vector3[] = options.working?.length
+  const out: Vector3[] = options.working?.length
     ? cloneVecList(options.working)
     : [points[0].clone()];
 
@@ -216,24 +216,52 @@ export function densifyPathPointsRestartable(
 }
 
 /**
+ * Line-of-sight answers keyed by the two point objects. Valid only while
+ * nothing in the area moves, i.e. within one synchronous smoothing call.
+ */
+export type SmoothLosCache = Map<Vector3, Map<Vector3, boolean>>;
+
+function cachedClearWalkLine(
+  area: Area,
+  a: Vector3,
+  b: Vector3,
+  owner: GameObject | undefined,
+  cache: SmoothLosCache | undefined
+): boolean {
+  if(!cache) return hasClearWalkLine(area, a, b, owner);
+  let row = cache.get(a);
+  if(!row){
+    row = new Map();
+    cache.set(a, row);
+  }
+  let clear = row.get(b);
+  if(clear === undefined){
+    clear = hasClearWalkLine(area, a, b, owner);
+    row.set(b, clear);
+  }
+  return clear;
+}
+
+/**
  * Reduce a polyline by LOS string-pull. Returns a new array (may share Vector3 refs).
  */
 export function smoothSelectNodes(
   area: Area | undefined,
-  points: THREE.Vector3[],
+  points: Vector3[],
   owner?: GameObject,
-  shouldAbort?: () => boolean
-): THREE.Vector3[] {
+  shouldAbort?: () => boolean,
+  losCache?: SmoothLosCache
+): Vector3[] {
   if(!area || points.length <= 2) return points;
 
-  const out: THREE.Vector3[] = [points[0]];
+  const out: Vector3[] = [points[0]];
   let i = 0;
   while(i < points.length - 1){
     if(shouldAbort?.()) break;
     let farthest = i + 1;
 
     for(let j = points.length - 1; j > i + 1; j--){
-      if(hasClearWalkLine(area, points[i], points[j], owner)){
+      if(cachedClearWalkLine(area, points[i], points[j], owner, losCache)){
         farthest = j;
         break;
       }
@@ -245,7 +273,7 @@ export function smoothSelectNodes(
       while(span >= 5){
         const mid = i + (span >> 1);
         if(mid <= i + 1) break;
-        if(hasClearWalkLine(area, points[i], points[mid], owner)){
+        if(cachedClearWalkLine(area, points[i], points[mid], owner, losCache)){
           farthest = mid;
           break;
         }
@@ -274,7 +302,7 @@ export type SmoothSelectionOptions = {
 function makeDensifyResume(
   stage: SmoothSelectionStage,
   densify: DensifyRestartableResult,
-  source: THREE.Vector3[]
+  source: Vector3[]
 ): SmoothSelectionResume {
   return {
     stage,
@@ -292,7 +320,7 @@ function makeDensifyResume(
  */
 export function smoothSelectionRestartable(
   area: Area | undefined,
-  points: THREE.Vector3[],
+  points: Vector3[],
   owner?: GameObject,
   options: SmoothSelectionOptions = {}
 ): SmoothSelectionResult {
@@ -305,6 +333,9 @@ export function smoothSelectionRestartable(
   const timedOut = (): boolean =>
     budget != null && budget >= 0 && (performance.now() - t0) >= budget;
   const shouldAbort = budget != null ? timedOut : undefined;
+  // Stage 4 string-pulls stage 3's output, whose points are the same objects,
+  // so its tests repeat stage 3's: answer them from the same call's results.
+  const losCache: SmoothLosCache = new Map();
 
   let stage: SmoothSelectionStage = options.resume?.stage ?? 2;
   let working = options.resume?.working
@@ -368,7 +399,7 @@ export function smoothSelectionRestartable(
       };
     }
 
-    working = smoothSelectNodes(area, working, owner, shouldAbort);
+    working = smoothSelectNodes(area, working, owner, shouldAbort, losCache);
     if(timedOut()){
       return { points: working, timedOut: true, resume: { stage: 4, working } };
     }
@@ -376,7 +407,7 @@ export function smoothSelectionRestartable(
   }
 
   if(stage === 4){
-    working = smoothSelectNodes(area, working, owner, shouldAbort);
+    working = smoothSelectNodes(area, working, owner, shouldAbort, losCache);
     if(timedOut()){
       return { points: working, timedOut: true, resume: { stage: 4, working } };
     }
@@ -390,9 +421,9 @@ export function smoothSelectionRestartable(
  */
 export function smoothSelection(
   area: Area | undefined,
-  points: THREE.Vector3[],
+  points: Vector3[],
   owner?: GameObject,
   options?: SmoothSelectionOptions
-): THREE.Vector3[] {
+): Vector3[] {
   return smoothSelectionRestartable(area, points, owner, options).points;
 }

@@ -5,7 +5,7 @@ import { GameEvent } from "@engine/events/GameEvent";
 import type { Placeable } from "@engine/module/Placeable";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { isArea } from "@engine/module/guards/isArea";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -24,7 +24,7 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 export class EventSpawnBodyBag extends GameEvent {
 
   bodyBagId = 0;
-  position = new THREE.Vector3();
+  position = new Vector3();
 
   constructor(){
     super();

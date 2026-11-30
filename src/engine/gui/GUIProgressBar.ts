@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Color } from "@math";
 import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
 import { TextureType } from "@core/enums/loaders/TextureType";
@@ -6,24 +6,25 @@ import { IGUIControlBorder } from "@engine/interface/gui/IGUIControlBorder";
 import type { IGUIControlChrome } from "@engine/interface/gui/IGUIControlChrome";
 import { TextureLoader } from "@engine/loaders";
 import type { GFFStruct } from "@core/resource/GFFStruct";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import {
   bindChromeTexture,
-  buildFillChromeGeometry,
+  chromeWorldQuadCorners,
+  fillChromeQuad,
   createGuiChrome,
 } from "@engine/gui/guiChrome";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
+import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
 /**
  * GUIProgressBar class.
- * 
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * Progress overlay uses a second chrome mesh (independent width animation).
- * 
+ *
  * @file GUIProgressBar.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -47,7 +48,7 @@ export class GUIProgressBar extends GUIControl {
     this.maxValue = ( control.hasField('MAXVALUE') ? control.getFieldByLabel('MAXVALUE')?.getValue() : 0 );
 
     this.progress = {
-      color: new THREE.Color(0, 0.658824, 0.980392),
+      color: new Color(0, 0.658824, 0.980392),
       corner: '',
       edge: '',
       fill: { texture: '' },
@@ -69,7 +70,7 @@ export class GUIProgressBar extends GUIControl {
     this.widget.add(this.progressChrome.mesh);
 
     if(this.control){
-      
+
       //Progress
       this.hasProgress = control.hasField('PROGRESS');
       if(this.hasProgress){
@@ -83,7 +84,7 @@ export class GUIProgressBar extends GUIControl {
           }
 
           if(typeof this.progress.color === 'undefined'){
-            this.progress.color = new THREE.Color(1, 1, 1);
+            this.progress.color = new Color(1, 1, 1);
           }
 
           this.progress.dimension = progress.getFieldByLabel('DIMENSION')?.getValue() || 0;
@@ -117,8 +118,6 @@ export class GUIProgressBar extends GUIControl {
           }
           return;
         }
-        texture.wrapS = THREE.ClampToEdgeWrapping;
-        texture.wrapT = THREE.ClampToEdgeWrapping;
         bindChromeTexture(this.progressChrome.material, slot, texture);
       }, undefined, slot);
     };
@@ -146,11 +145,8 @@ export class GUIProgressBar extends GUIControl {
     // Animated overlay is fill-only; frame tiles (if any) stay full-size on a sibling mesh.
     const fillExtent = this.getFillExtent();
 
-    if(this.progressChrome.geometry instanceof THREE.BufferGeometry){
-      this.progressChrome.geometry.dispose();
-    }
-    this.progressChrome.geometry = buildFillChromeGeometry(fillExtent.width, fillExtent.height);
-    this.progressChrome.mesh.geometry = this.progressChrome.geometry;
+    this.progressChrome.quads = [fillChromeQuad(fillExtent.width, fillExtent.height)];
+    this.progressChrome.uvs = undefined;
     this.progressChrome.mesh.position.z = this.zOffset + 1;
     commitGuiTransform(this.progressChrome.mesh);
     this.progressChrome.material.uniforms.enableFrame.value = 0;
@@ -161,7 +157,7 @@ export class GUIProgressBar extends GUIControl {
 
     this.curValue = val < 0 ? 0 : asExtentInt(val);
     this.curValue = !this.curValue ? 0.000000000000001 : this.curValue;
-    
+
     const maxV = asExtentInt(this.maxValue) || 1;
     let value = Math.min(this.curValue / maxV, 1);
 
@@ -192,12 +188,13 @@ export class GUIProgressBar extends GUIControl {
     commitGuiTransform(mesh);
 
     // Match prior UV crop on the growing axis
-    const uv = this.progressChrome.geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
-    if(uv && uv.count >= 4){
-      // PlaneGeometry UV layout: update vMax for vertical growth; keep u for horizontal scale via mesh.scale
-      if(fillW <= fillH){
-        uv.setY(1, value);
-        uv.needsUpdate = true;
+    // Vertical growth crops the fill's top v; horizontal growth is the mesh scale alone.
+    if(fillW <= fillH){
+      const quad = this.progressChrome.quads?.[0];
+      if(quad){
+        const corners = chromeWorldQuadCorners(quad).uvs;
+        corners[3] = value;
+        this.progressChrome.uvs = corners;
       }
     }
 
@@ -220,11 +217,11 @@ export class GUIProgressBar extends GUIControl {
     })
   }
 
-  setFillTexture(map: THREE.Texture){
-    if(!(map instanceof THREE.Texture)){
+  setFillTexture(map: OdysseyTexture){
+    if(!isOdysseyTexture(map)){
       map = TextureLoader.textures.get('fx_static');
     }
-    bindChromeTexture(this.progressChrome.material, 'fillMap', map instanceof THREE.Texture ? map : null);
+    bindChromeTexture(this.progressChrome.material, 'fillMap', isOdysseyTexture(map) ? map : null);
   }
 
   _onCreate(){

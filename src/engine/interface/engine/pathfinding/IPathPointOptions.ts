@@ -1,3 +1,4 @@
+import type { Vector3 } from "@math";
 import type { PathPoint } from "@engine/pathfinding/PathPoint";
 import type { Area } from "@engine/module/Area";
 
@@ -16,6 +17,6 @@ export interface IPathPointOptions {
   connections: PathPoint[];
   first_connection: number;
   num_connections: number;
-  vector: THREE.Vector3;
+  vector: Vector3;
   area?: Area
 }

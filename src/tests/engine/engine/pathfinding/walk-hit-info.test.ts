@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import {
   createWalkHitInfo,
   setHitInfoForAabb,
@@ -13,14 +13,14 @@ import {
 describe("setHitInfoForAabb (G11)", () => {
   it("fills Edge hit with objectId when segment crosses box", () => {
     const box = {
-      min: new THREE.Vector3(1, -1, 0),
-      max: new THREE.Vector3(2, 1, 2),
+      min: new Vector3(1, -1, 0),
+      max: new Vector3(2, 1, 2),
     };
     const hit = createWalkHitInfo();
     const ok = setHitInfoForAabb(
       box,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(3, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(3, 0, 0),
       hit,
       42
     );

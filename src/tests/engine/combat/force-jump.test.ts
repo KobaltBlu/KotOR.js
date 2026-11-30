@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 const addEffect = jest.fn();
 
@@ -26,7 +26,7 @@ jest.mock('@engine/pathfinding/walk-line-clear', () => ({
   hasWalkLineClear: jest.fn(() => ({
     ok: true,
     code: 1,
-    clearPoint: new THREE.Vector3(),
+    clearPoint: new Vector3(),
     clearT: 1,
   })),
 }));
@@ -41,7 +41,7 @@ jest.mock('@engine/module/guards/isCreature', () => ({
 
 jest.mock('@engine/pathfinding/ComputedPath', () => ({
   ComputedPath: {
-    FromVector3List: (points: THREE.Vector3[]) => ({
+    FromVector3List: (points: Vector3[]) => ({
       points: points.map((v) => ({ vector: v.clone() })),
       dispose: jest.fn(),
     }),
@@ -77,7 +77,7 @@ function makeAttacker(overrides: Record<string, unknown> = {}) {
   return {
     __creature: true,
     id: 1,
-    position: new THREE.Vector3(0, 0, 0),
+    position: new Vector3(0, 0, 0),
     area: { id: 1 },
     pathFindIgnoreObjectId: 0,
     feats: new Set([CombatFeatType.FORCE_JUMP]),
@@ -92,7 +92,7 @@ function makeAttacker(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function makeTarget(pos = new THREE.Vector3(15, 0, 0)) {
+function makeTarget(pos = new Vector3(15, 0, 0)) {
   return {
     __creature: true,
     id: 2,
@@ -107,7 +107,7 @@ describe('tryForceJumpApproach', () => {
     (hasWalkLineClear as jest.Mock).mockReturnValue({
       ok: true,
       code: 1,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
       clearT: 1,
     });
   });
@@ -137,7 +137,7 @@ describe('tryForceJumpApproach', () => {
 
   it('fails when closer than 10 units', () => {
     const out = { featId: 0 };
-    const target = makeTarget(new THREE.Vector3(5, 0, 0));
+    const target = makeTarget(new Vector3(5, 0, 0));
     expect(tryForceJumpApproach(makeAttacker() as any, target as any, out)).toBe(false);
     expect(FORCE_JUMP_MIN_DIST_SQ).toBe(100);
   });
@@ -146,7 +146,7 @@ describe('tryForceJumpApproach', () => {
     (hasWalkLineClear as jest.Mock).mockReturnValue({
       ok: false,
       code: 0,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
       clearT: 0,
     });
     const out = { featId: 0 };
@@ -188,8 +188,8 @@ describe('tryForceJumpApproach', () => {
 
 describe('computeForceJumpDestination', () => {
   it('places dest at desired range along jumper→target', () => {
-    const jumper = new THREE.Vector3(0, 0, 0);
-    const target = new THREE.Vector3(20, 0, 0);
+    const jumper = new Vector3(0, 0, 0);
+    const target = new Vector3(20, 0, 0);
     const r = computeForceJumpDestination(jumper, target, 2);
     expect(r.ok).toBe(true);
     expect(r.dest.x).toBeCloseTo(18);
@@ -199,8 +199,8 @@ describe('computeForceJumpDestination', () => {
 
   it('shove dest is target + dir × range', () => {
     const shove = computeForceJumpTargetShoveDestination(
-      new THREE.Vector3(20, 0, 0),
-      new THREE.Vector3(1, 0, 0),
+      new Vector3(20, 0, 0),
+      new Vector3(1, 0, 0),
       2
     );
     expect(shove.x).toBeCloseTo(22);
@@ -210,7 +210,7 @@ describe('computeForceJumpDestination', () => {
 describe('installForceJumpPath', () => {
   it('sets ForceJump loco 5 on jumper', () => {
     const creature: any = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area: undefined,
       creatureLocoState: 0,
       forcePushDistanceTraveled: 0,
@@ -221,8 +221,8 @@ describe('installForceJumpPath', () => {
     };
     installForceJumpPath(
       creature,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(10, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(10, 0, 0),
       CreatureLocoState.ForceJump
     );
     expect(getCreatureLocoState(creature)).toBe(CreatureLocoState.ForceJump);
@@ -231,7 +231,7 @@ describe('installForceJumpPath', () => {
 
   it('sets ForceJumpTarget loco 6 on shove', () => {
     const creature: any = {
-      position: new THREE.Vector3(20, 0, 0),
+      position: new Vector3(20, 0, 0),
       area: undefined,
       creatureLocoState: 0,
       forcePushDistanceTraveled: 0,
@@ -242,8 +242,8 @@ describe('installForceJumpPath', () => {
     };
     installForceJumpPath(
       creature,
-      new THREE.Vector3(20, 0, 0),
-      new THREE.Vector3(22, 0, 0),
+      new Vector3(20, 0, 0),
+      new Vector3(22, 0, 0),
       CreatureLocoState.ForceJumpTarget
     );
     expect(getCreatureLocoState(creature)).toBe(CreatureLocoState.ForceJumpTarget);

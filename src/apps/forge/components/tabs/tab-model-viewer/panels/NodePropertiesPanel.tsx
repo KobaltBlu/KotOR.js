@@ -11,7 +11,7 @@ import { DanglySection } from "./DanglySection";
 import { AnimationControllersSection } from "./AnimationControllersSection";
 
 export interface NodePropertiesPanelProps {
-  node: KotOR.OdysseyObject3D;
+  node: KotOR.GpuOdysseyNode;
   modelNode: KotOR.OdysseyModelNode;
   tab: TabModelViewerState;
 }

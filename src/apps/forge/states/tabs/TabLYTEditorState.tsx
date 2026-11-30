@@ -4,7 +4,6 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import * as KotOR from "@apps/forge/KotOR";
-import * as THREE from 'three';
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import { TabLYTEditor } from "@apps/forge/components/tabs/tab-lyt-editor/TabLYTEditor";
 import { ILayoutRoom } from "@core/interface/resource/ILayoutRoom";
@@ -28,7 +27,7 @@ import {
 
 export interface LYTRoomEntry {
   lytRoom: ILayoutRoom;
-  model?: KotOR.OdysseyModel3D;
+  model?: KotOR.GpuOdysseyModel;
 }
 
 export class TabLYTEditorState extends TabState {
@@ -40,7 +39,8 @@ export class TabLYTEditorState extends TabState {
   roomEntries: LYTRoomEntry[] = [];
   selectedRoomIndex: number = -1;
   modelViewerLayerVisibility: ModelViewerLayerVisibility = { ...forgeViewportSettings.get().layers };
-  groundGridGroup: THREE.Group = new THREE.Group();
+  /** The ground grids, drawn as editor lines while visible. */
+  groundGridGroup: KotOR.Gpu.Group = new KotOR.Gpu.Group();
 
   editor: monacoEditor.editor.IStandaloneCodeEditor;
   monaco: typeof monacoEditor;
@@ -56,19 +56,19 @@ export class TabLYTEditorState extends TabState {
   constructor(options: BaseTabStateOptions = {}) {
     super(options);
 
-    const grid1 = new THREE.GridHelper(250, 26, 0x00FF00);
-    grid1.rotation.x = -Math.PI / 2;
-
-    const grid2 = new THREE.GridHelper(250, 2, 0xFF0000);
-    grid2.rotation.x = -Math.PI / 2;
-
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.windowPower = forgeViewportSettings.get().windPower;
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
     this.ui3DRenderer.addEventListener('onBeforeRender', this.animate.bind(this));
-    this.groundGridGroup.add(grid1);
-    this.groundGridGroup.add(grid2);
+    this.groundGridGroup.name = 'lyt-ground-grid';
+    this.groundGridGroup.userData.excludeFromCameraFocus = true;
     this.ui3DRenderer.scene.add(this.groundGridGroup);
+    // The ground grids: 26 green divisions with red centre lines.
+    this.ui3DRenderer.gpuLines.set('lyt', (lines) => {
+      if (!this.groundGridGroup.visible) return;
+      lines.grid(250, 26, 0x888888, null, 0x00ff00);
+      lines.grid(250, 2, 0x888888, null, 0xff0000);
+    });
     this.ui3DRenderer.group.light_helpers.visible = false;
 
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onSelect', this.onSelect.bind(this));
@@ -191,13 +191,7 @@ export class TabLYTEditorState extends TabState {
       try {
         const mdl = await KotOR.MDLLoader.loader.load(room.name);
         if (mdl) {
-          const model = await KotOR.OdysseyModel3D.FromMDL(mdl, {
-            context: this.ui3DRenderer,
-            manageLighting: true,
-            mergeStatic: false,
-            disableMatrixUpdate: false,
-            editorMode: true
-          });
+          const model = await this.ui3DRenderer.createModel(mdl, { static: true, receiveShadow: true });
           if (model) {
             model.position.copy(room.position);
             model.userData.roomIndex = i;
@@ -216,10 +210,6 @@ export class TabLYTEditorState extends TabState {
       await KotOR.TextureLoader.LoadQueue();
     } catch (e) {
       console.warn('TabLYTEditorState: texture queue failed', e);
-    }
-
-    if (this.ui3DRenderer.renderer) {
-      this.ui3DRenderer.renderer.compile(this.ui3DRenderer.scene, this.ui3DRenderer.currentCamera);
     }
 
     this.refreshModelViewerLayers();
@@ -270,8 +260,8 @@ export class TabLYTEditorState extends TabState {
     this.selectRoom(-1);
   }
 
-  private findRoomIndexFromObject(object: THREE.Object3D): number {
-    let current: THREE.Object3D | null = object;
+  private findRoomIndexFromObject(object: KotOR.Gpu.Node): number {
+    let current: KotOR.Gpu.Node | null = object;
     while (current) {
       if (current.userData.roomIndex !== undefined) {
         return current.userData.roomIndex as number;
@@ -281,7 +271,7 @@ export class TabLYTEditorState extends TabState {
     return -1;
   }
 
-  private onSelect(object: THREE.Object3D | undefined): void {
+  private onSelect(object: KotOR.Gpu.Node | undefined): void {
     this.ui3DRenderer.selectionBox.visible = false;
     if (object) {
       const roomIndex = this.findRoomIndexFromObject(object);
@@ -310,7 +300,7 @@ export class TabLYTEditorState extends TabState {
     const entry = this.roomEntries[this.selectedRoomIndex];
     if (!entry?.model) return;
 
-    entry.lytRoom.position.copy(entry.model.position);
+    setLytPosition(entry.lytRoom.position, entry.model.position);
 
     this.rebuildCodeFromLYT();
 
@@ -361,7 +351,7 @@ export class TabLYTEditorState extends TabState {
       for (let i = 0; i < newLyt.rooms.length && i < this.roomEntries.length; i++) {
         const entry = this.roomEntries[i];
         const newRoom = newLyt.rooms[i];
-        entry.lytRoom.position.copy(newRoom.position);
+        setLytPosition(entry.lytRoom.position, newRoom.position);
         if (entry.model) {
           entry.model.position.copy(newRoom.position);
         }
@@ -411,7 +401,7 @@ export class TabLYTEditorState extends TabState {
       this._sidebarUndoStopPushed = true;
     }
 
-    entry.lytRoom.position.set(x, y, z);
+    setLytPosition(entry.lytRoom.position, { x, y, z });
     if (entry.model) {
       entry.model.position.set(x, y, z);
     }
@@ -435,8 +425,9 @@ export class TabLYTEditorState extends TabState {
     if (this.selectedRoomIndex >= 0) {
       const entry = this.roomEntries[this.selectedRoomIndex];
       if (entry?.model && this.ui3DRenderer.transformControls.object === entry.model) {
-        if (!entry.model.position.equals(entry.lytRoom.position)) {
-          entry.lytRoom.position.copy(entry.model.position);
+        const p = entry.lytRoom.position, m = entry.model.position;
+        if (p.x !== m.x || p.y !== m.y || p.z !== m.z) {
+          setLytPosition(p, m);
         }
       }
     }
@@ -519,4 +510,11 @@ export class TabLYTEditorState extends TabState {
       failedFiles,
     }, progress);
   }
+}
+
+/** LYT positions are plain {x, y, z} records: copy the fields across. */
+function setLytPosition(target: { x: number; y: number; z: number }, source: { x: number; y: number; z: number }): void {
+  target.x = source.x;
+  target.y = source.y;
+  target.z = source.z;
 }

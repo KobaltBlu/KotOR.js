@@ -2,39 +2,12 @@
  * @jest-environment node
  */
 import { describe, expect, it } from "@jest/globals";
-import * as THREE from "three";
 
 const GUI_CHROME_REGION_EDGE = 0;
 const GUI_CHROME_REGION_CORNER = 1;
 const GUI_CHROME_REGION_FILL = 2;
 
-function stampRegionAttribute(geometry: THREE.BufferGeometry, region: number): void {
-  const pos = geometry.getAttribute('position');
-  if(!pos) return;
-  const arr = new Float32Array(pos.count);
-  arr.fill(region);
-  geometry.setAttribute('region', new THREE.BufferAttribute(arr, 1));
-}
-
-describe("gui chrome region attribute", () => {
-  it("stamps edge/corner/fill region ids on quads", () => {
-    const edge = new THREE.PlaneGeometry(10, 2, 1, 1);
-    stampRegionAttribute(edge, GUI_CHROME_REGION_EDGE);
-    const corner = new THREE.PlaneGeometry(2, 2, 1, 1);
-    stampRegionAttribute(corner, GUI_CHROME_REGION_CORNER);
-    const fill = new THREE.PlaneGeometry(8, 8, 1, 1);
-    stampRegionAttribute(fill, GUI_CHROME_REGION_FILL);
-
-    expect((edge.getAttribute('region') as THREE.BufferAttribute).getX(0)).toBe(GUI_CHROME_REGION_EDGE);
-    expect((corner.getAttribute('region') as THREE.BufferAttribute).getX(0)).toBe(GUI_CHROME_REGION_CORNER);
-    expect((fill.getAttribute('region') as THREE.BufferAttribute).getX(0)).toBe(GUI_CHROME_REGION_FILL);
-    expect((fill.getAttribute('region') as THREE.BufferAttribute).count).toBe(4);
-
-    edge.dispose();
-    corner.dispose();
-    fill.dispose();
-  });
-
+describe("gui chrome region ids", () => {
   it("Float32Array.fill(undefined) is NaN — region ids must be finite exports", () => {
     // Regression: GUI_CHROME_REGION_* were imported but not exported from guiChrome,
     // so stamp wrote NaN and the shader discarded every frame fragment.
@@ -48,7 +21,7 @@ describe("gui chrome region attribute", () => {
 });
 
 describe("gui chrome hover mode constants", () => {
-  it("matches ShaderAuroraGUI hoverMode swap/overlay values", () => {
+  it("matches the GUI hoverMode swap/overlay values", () => {
     // Keep in sync with guiChrome.ts exports (avoid importing BufferGeometryUtils ESM here).
     const GUI_HOVER_MODE_SWAP = 0;
     const GUI_HOVER_MODE_OVERLAY = 1;
@@ -124,18 +97,17 @@ describe("chromeFrameDimension", () => {
   });
 });
 
-describe("ShaderAuroraGUI chrome uniforms", () => {
+describe("GuiMaterial chrome uniforms", () => {
   it("exposes chrome map and hover uniforms by default", async () => {
-    const { ShaderAuroraGUI } = await import("@engine/render/shaders/ShaderAuroraGUI");
-    const shader = new ShaderAuroraGUI();
-    const uniforms = shader.getUniforms() as any;
+    const { GuiMaterial } = await import("@engine/gui/GuiMaterial");
+    const material = new GuiMaterial();
+    const uniforms = material.uniforms;
     expect(uniforms.edgeMap).toBeDefined();
     expect(uniforms.highlightFillMap).toBeDefined();
     expect(uniforms.hovered).toBeDefined();
     expect(uniforms.hoverMode).toBeDefined();
     expect(uniforms.hasEdgeMap).toBeDefined();
     expect(uniforms.enableFrame).toBeDefined();
-    expect(shader.getFragment()).toContain('GUI_CHROME');
-    expect(shader.getVertex()).toContain('vRegion');
+    expect(material.defines.GUI_SORT).toBe('');
   });
 });

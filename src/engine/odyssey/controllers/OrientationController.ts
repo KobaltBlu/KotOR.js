@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Quaternion } from "@math";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
 import { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
@@ -103,7 +103,7 @@ export class OrientationController extends OdysseyController {
     last: IOdysseyControllerFrameGeneric,
     next: IOdysseyControllerFrameGeneric,
     fl: number,
-    out: THREE.Quaternion
+    out: Quaternion
   ): boolean {
     if(manager.modelNode.emitter){
       return false;
@@ -122,7 +122,7 @@ export class OrientationController extends OdysseyController {
     manager: OdysseyModelAnimationManager,
     anim: OdysseyModelAnimation,
     data: IOdysseyControllerFrameGeneric,
-    out: THREE.Quaternion
+    out: Quaternion
   ): void {
     if(manager.modelNode.controllerHelpers.hasOrientation === undefined){
       const _controller = manager.modelNode.controllers.get(OdysseyModelControllerType.Orientation);

@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 jest.mock('@engine/pathfinding/walk-line-clear', () => ({
   WalkLineHitCode: { Fail: 0, Ok: 1, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
@@ -11,14 +11,14 @@ jest.mock('@engine/pathfinding/walk-line-clear', () => ({
   hasWalkLineClear: jest.fn(() => ({
     ok: true,
     code: 1,
-    clearPoint: new THREE.Vector3(),
+    clearPoint: new Vector3(),
     clearT: 1,
   })),
 }));
 
 jest.mock('@engine/pathfinding/ComputedPath', () => ({
   ComputedPath: {
-    FromVector3List: (points: THREE.Vector3[]) => ({
+    FromVector3List: (points: Vector3[]) => ({
       points: points.map((v) => ({ vector: v.clone() })),
       dispose: jest.fn(),
       owner: undefined,
@@ -29,7 +29,7 @@ jest.mock('@engine/pathfinding/ComputedPath', () => ({
 
 jest.mock('@engine/pathfinding/tick-creature-drive', () => ({
   DriveUpdateResult: { OK: 0, ARRIVED: 1, BLOCKED: 2 },
-  tickCreatureDrive: jest.fn((creature: any, dest: THREE.Vector3, _run: boolean, delta: number, rate?: number) => {
+  tickCreatureDrive: jest.fn((creature: any, dest: Vector3, _run: boolean, delta: number, rate?: number) => {
     const speed = rate && rate > 0 ? rate : 1.7;
     const step = speed * Math.max(0, delta);
     const dx = dest.x - creature.position.x;
@@ -86,7 +86,7 @@ describe('resolveForcePushOrigin', () => {
   it('uses creator position when untargeted', () => {
     const r = resolveForcePushOrigin(
       mockEffect([0], []),
-      new THREE.Vector3(1, 2, 3)
+      new Vector3(1, 2, 3)
     );
     expect(r).toBeDefined();
     expect(r!.origin.x).toBeCloseTo(1);
@@ -101,7 +101,7 @@ describe('resolveForcePushOrigin', () => {
   it('uses float location and ignore flag when targeted', () => {
     const r = resolveForcePushOrigin(
       mockEffect([1, 1], [10, 20, 30]),
-      new THREE.Vector3(0, 0, 0)
+      new Vector3(0, 0, 0)
     );
     expect(r!.origin.x).toBeCloseTo(10);
     expect(r!.origin.y).toBeCloseTo(20);
@@ -122,8 +122,8 @@ describe('resolveForcePushDistance', () => {
 
 describe('computeForcePushDestination', () => {
   it('pushes away from origin along creator→target', () => {
-    const pos = new THREE.Vector3(5, 0, 0);
-    const origin = new THREE.Vector3(0, 0, 0);
+    const pos = new Vector3(5, 0, 0);
+    const origin = new Vector3(0, 0, 0);
     const r = computeForcePushDestination(pos, origin, 5);
     expect(r.ok).toBe(true);
     expect(r.dest.x).toBeCloseTo(10, 5);
@@ -132,7 +132,7 @@ describe('computeForcePushDestination', () => {
   });
 
   it('returns ok=false when origin coincides with position', () => {
-    const p = new THREE.Vector3(1, 1, 0);
+    const p = new Vector3(1, 1, 0);
     const r = computeForcePushDestination(p, p.clone(), 5);
     expect(r.ok).toBe(false);
     expect(r.dest.x).toBeCloseTo(1);
@@ -147,14 +147,14 @@ describe('facingFromDirection', () => {
 
 describe('clipForcePushDestination', () => {
   const creature = {
-    position: new THREE.Vector3(0, 0, 0),
+    position: new Vector3(0, 0, 0),
     id: 1,
     area: undefined as any,
     getAppearance: () => ({ height: 1.8 }),
   } as any;
 
   it('keeps dest when ignoreWalkLineClear is set', () => {
-    const dest = new THREE.Vector3(5, 0, 0);
+    const dest = new Vector3(5, 0, 0);
     const r = clipForcePushDestination(creature, dest, true);
     expect(r.x).toBeCloseTo(5);
   });
@@ -164,10 +164,10 @@ describe('clipForcePushDestination', () => {
     (hasWalkLineClear as jest.Mock).mockReturnValueOnce({
       ok: false,
       code: 0,
-      clearPoint: new THREE.Vector3(2, 0, 0),
+      clearPoint: new Vector3(2, 0, 0),
       clearT: 0,
     });
-    const r = clipForcePushDestination(creature, new THREE.Vector3(5, 0, 0), false);
+    const r = clipForcePushDestination(creature, new Vector3(5, 0, 0), false);
     expect(r.x).toBeCloseTo(0);
     expect(r.y).toBeCloseTo(0);
     creature.area = undefined;
@@ -175,15 +175,15 @@ describe('clipForcePushDestination', () => {
 
   it('uses clear point on non-fail block', () => {
     creature.area = {
-      getNearestWalkablePoint: (p: THREE.Vector3) => p.clone(),
+      getNearestWalkablePoint: (p: Vector3) => p.clone(),
     };
     (hasWalkLineClear as jest.Mock).mockReturnValueOnce({
       ok: false,
       code: -1,
-      clearPoint: new THREE.Vector3(3, 0, 0),
+      clearPoint: new Vector3(3, 0, 0),
       clearT: 0.6,
     });
-    const r = clipForcePushDestination(creature, new THREE.Vector3(5, 0, 0), false);
+    const r = clipForcePushDestination(creature, new Vector3(5, 0, 0), false);
     expect(r.x).toBeCloseTo(3);
     expect((hasWalkLineClear as jest.Mock).mock.calls.at(-1)?.[3]?.maxHeightDelta).toBeCloseTo(2.5);
     creature.area = undefined;
@@ -195,10 +195,10 @@ describe('clipForcePushDestination', () => {
     (hasWalkLineClear as jest.Mock).mockReturnValueOnce({
       ok: true,
       code: 1,
-      clearPoint: new THREE.Vector3(5, 0, 0),
+      clearPoint: new Vector3(5, 0, 0),
       clearT: 1,
     });
-    clipForcePushDestination(creature, new THREE.Vector3(5, 0, 0), false);
+    clipForcePushDestination(creature, new Vector3(5, 0, 0), false);
     expect((hasWalkLineClear as jest.Mock).mock.calls.at(-1)?.[3]?.maxHeightDelta).toBeCloseTo(3.5);
     creature.area = undefined;
     creature.getAppearance = () => ({ height: 1.8 });
@@ -208,7 +208,7 @@ describe('clipForcePushDestination', () => {
 describe('tickForcePushLoco', () => {
   it('slides ~5m in ~0.2s at 25 u/s and stops', () => {
     const creature: any = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       creatureLocoState: 0,
       forcePushDistanceTraveled: 0,
       forcePushArrived: false,
@@ -224,8 +224,8 @@ describe('tickForcePushLoco', () => {
 
     installForcePushPath(
       creature,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(5, 0, 0)
+      new Vector3(0, 0, 0),
+      new Vector3(5, 0, 0)
     );
     expect(creature.creatureLocoState).toBe(FORCE_PUSH_LOCO_STATE);
     expect(creature.forcePushArrived).toBe(false);
@@ -243,7 +243,7 @@ describe('tickForcePushLoco', () => {
 
   it('moves partially across smaller deltas', () => {
     const creature: any = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       creatureLocoState: FORCE_PUSH_LOCO_STATE,
       forcePushDistanceTraveled: 0,
       forcePushArrived: false,
@@ -251,8 +251,8 @@ describe('tickForcePushLoco', () => {
       area: undefined,
       _path: {
         points: [
-          { vector: new THREE.Vector3(0, 0, 0) },
-          { vector: new THREE.Vector3(5, 0, 0) },
+          { vector: new Vector3(0, 0, 0) },
+          { vector: new Vector3(5, 0, 0) },
         ],
       },
       getComputedPath() {
@@ -311,7 +311,7 @@ describe('stampForcePushAttackSummary', () => {
 describe('Force Push recovery sequence', () => {
   function pushedCreature(overrides: any = {}){
     const creature: any = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new Vector3(0, 0, 0),
       area: undefined,
       creatureLocoState: 0,
       ambientAnimState: 0,
@@ -329,7 +329,7 @@ describe('Force Push recovery sequence', () => {
 
   it('stays recovering through slide, land and get-up, then releases', () => {
     const creature = pushedCreature();
-    installForcePushPath(creature, new THREE.Vector3(0, 0, 0), new THREE.Vector3(5, 0, 0));
+    installForcePushPath(creature, new Vector3(0, 0, 0), new Vector3(5, 0, 0));
     startForcePushSequence(creature);
     // The zero-delta seed tick must not end the slide.
     expect(creature.creatureLocoState).toBe(FORCE_PUSH_LOCO_STATE);
@@ -352,7 +352,7 @@ describe('Force Push recovery sequence', () => {
 
   it('leaves the pose alone while the FORCEPUSH state is still applied', () => {
     const creature = pushedCreature({ hasSetState: jest.fn(() => true) });
-    installForcePushPath(creature, new THREE.Vector3(0, 0, 0), new THREE.Vector3(5, 0, 0));
+    installForcePushPath(creature, new Vector3(0, 0, 0), new Vector3(5, 0, 0));
     startForcePushSequence(creature);
     tickForcePushLoco(creature, 0.5);
     tickForcePushSequence(creature, FORCE_PUSH_ANIM_LAND + FORCE_PUSH_ANIM_GETUP);

@@ -5,7 +5,7 @@ import { GUISaveGameItem } from "@engine/games/kotor/gui/GUISaveGameItem";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
 import { Module } from "@engine/module/Module";
-import { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { SaveGame } from "@engine/save/SaveGame";
 
 /**

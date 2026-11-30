@@ -1,7 +1,7 @@
 type HturnBone = {
   rotation: { x: number; z: number };
   userData?: Record<string, unknown>;
-  /** Optional THREE.Object3D / OdysseyObject3D dirty hook target. */
+  /** Optional scene node / OdysseyObject3D dirty hook target. */
   updateMatrix?: () => void;
   matrixWorldNeedsUpdate?: boolean;
 };

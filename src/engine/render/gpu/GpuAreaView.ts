@@ -1,0 +1,1123 @@
+import { PerspectiveCamera } from "@gpu/scene/Camera";
+import { Matrix4, Quaternion, Vector3 } from "@math";
+import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type Node, type RenderStats } from "@gpu";
+import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import type { Area } from "@engine/module/Area";
+import type { AreaRoom } from "@engine/module/area/AreaRoom";
+import type { GameObject } from "@engine/module/GameObject";
+import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
+import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { GameModels } from "@engine/render/gpu/GameModels";
+import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
+import { applyShadowTuning, GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
+import { collectStaticModelLights, selectObjectLights, stageLights, stagePooledLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
+import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
+import { GpuLightGizmos } from "@engine/render/gpu/GpuLightGizmos";
+import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
+import { MDLLoader } from "@engine/loaders/MDLLoader";
+import { GpuGrass, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
+import { GpuParticleSystem, registerParticleShader, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
+import { GpuWeather } from "@engine/render/gpu/GpuWeather";
+import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
+import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
+import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
+import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { GpuBloom } from "@engine/render/gpu/GpuBloom";
+import { GpuVideoEffects, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
+import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
+import { GpuOverbrighten } from "@engine/render/gpu/GpuOverbrighten";
+import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
+import { FORCE_SIGHT_DESATURATION, FORCE_SIGHT_NO_GLOW_RACE, forceGlowColor, forceSightGrey, forceSightPulse } from "@engine/render/gpu/GpuForceSight";
+import { GameObjectType } from "@core/enums/module/GameObjectType";
+import { BitWise } from "@core/utility/BitWise";
+import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
+import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
+import { GpuGui3DView } from "@engine/render/gpu/GpuGui3DView";
+import { GUI_RENDER_TARGETS } from "@engine/gui/GuiDrawState";
+import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
+import type { GuiSceneNode, GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
+import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
+import { GpuMovie } from "@engine/render/gpu/GpuMovie";
+import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
+import { createNoiseDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
+import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
+import { MotionBlurController } from "@engine/render/MotionBlurController";
+import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
+import { volumetricFogEnabled } from "@engine/render/gpu/volumetricFogOption";
+import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
+import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
+import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
+import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/GpuDebugSolids";
+import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
+import { WalkmeshDebugView } from "@engine/debug/WalkmeshDebugView";
+import { TextSprite3D } from "@engine/render/TextSprite3D";
+import { TextureLoader } from "@engine/loaders/TextureLoader";
+import { OdysseyLightingDebug } from "@engine/render/odysseyLightingDebug";
+import { GpuPlaceableLightmaps, staticBakeLights, type BakeLight, type BakePlaceable } from "@engine/render/gpu/GpuPlaceableLightmaps";
+import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
+import { EngineDebugType, EngineState } from "@engine/enums/engine";
+
+const _matrix = new Matrix4();
+
+/** The room model's AABB (walkmesh) node, which grass falls back to and takes lightmap UVs from. */
+function findAabbNode(node: OdysseyModelNode | undefined): OdysseyModelNodeAABB | undefined {
+  if (!node) return undefined;
+  if ((node.nodeType & OdysseyModelNodeType.AABB) === OdysseyModelNodeType.AABB) return node as OdysseyModelNodeAABB;
+  for (const child of node.children ?? []) {
+    const found = findAabbNode(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+async function loadMdl(resref: string | undefined): Promise<OdysseyModel | undefined> {
+  if (!resref) return undefined;
+  return MDLLoader.loader.load(resref).catch((): undefined => undefined);
+}
+
+/**
+ * Debug view of the WebGPU backend, drawn with the game camera into a canvas
+ * laid over the game's: the area's rooms (static bundles, lightmaps, fog, VIS)
+ * and its placeables, doors and creatures as native GpuOdysseyModels (built
+ * from MDL data, animated by their own animation manager, GPU skinned).
+ *
+ * Until game objects own their render models, each object's model plays the
+ * clip the game's animation state names, placed from the object's position
+ * and rotation.
+ *
+ * Toggle from devtools: `KotOR.GpuAreaView.enable()` / `.disable()`;
+ * `view.opacity` fades the canvas.
+ */
+export class GpuAreaView {
+  static instance: GpuAreaView | null = null;
+  /** While capturing: draw into this instead of the canvas. */
+  private captureTarget: Texture | null = null;
+  private captureWithoutGui = false;
+
+  readonly scene = new Scene();
+  /** Drawn instead of the area while a movie shows. */
+  private readonly movieScene = new Scene();
+  private readonly movie: GpuMovie;
+  readonly camera = new GPUCamera(55, 1, 0.1, 1000, true);
+  readonly renderer: Renderer;
+  readonly textures: GpuTextureCache;
+  /** Rain / snow / lightning from the area's weather state. */
+  private readonly weather: GpuWeather;
+  private readonly debugLines: GpuDebugLines;
+  /** DebugDraw's filled trigger / encounter polygons and collision spheres. */
+  private readonly debugSolids: GpuMarkers;
+  /** Room, door and placeable walkmeshes, while a walkmesh debug toggle is on. */
+  private readonly debugWalkmeshes: GpuWalkmeshes;
+  private readonly rooms = new Map<string, Group>();
+  /** Each built room's MDL lights, fixed in world space. */
+  private readonly roomLights = new Map<string, GpuOdysseyLight[]>();
+  /** Runtime lightmaps baked into placeables (ambient, sun, static lights). */
+  private readonly placeableLightmaps: GpuPlaceableLightmaps;
+  /** Models whose textures are bound (a bake must see their final materials). */
+  private readonly readyModels = new WeakSet<GpuOdysseyModel>();
+  /** Each room's grass (ARE grass over its grass faces). */
+  private readonly grass = new Map<string, GpuGrass>();
+  private trample: GpuGrassTrample | null = null;
+  private grassGusts: GpuGrassGusts | null = null;
+  private staged: StagedLight[] = [];
+  private readonly shadowSelector = new GpuShadowSelector();
+  private readonly sceneLights: GpuOdysseyLight[] = [];
+  /** The prioritized, faded lights around the light focus (room, lightmap and bump sets). */
+  private readonly lightPool = new GpuLightPool();
+  /** Lights the pool considers: VIS-active rooms' and visible objects' lights. */
+  private readonly poolLights: GpuOdysseyLight[] = [];
+  private readonly lightGizmos = new GpuLightGizmos();
+  private shadowLights: { light: GpuOdysseyLight; fade: number }[] = [];
+  private readonly focus = new Vector3();
+  private readonly lightProbe = new Vector3();
+  private readonly building = new Set<string>();
+  /** Placeables, doors and creatures with the models they own (drawn where the game places them). */
+  private readonly objects = new Map<GameObject, GpuOdysseyModel>();
+  /** The objects' containers in the game's scene, drawn with this view's scene. */
+  private readonly objectRoots: Node[] = [];
+  /** Models this view has set up (wind, ready tracking). */
+  private readonly adopted = new WeakSet<GpuOdysseyModel>();
+  /** Particle simulation every emitter joins (a renderer compute job). */
+  private readonly particles: GpuParticleSystem;
+  /** Odyssey convolution bloom over the scene. */
+  private readonly bloom: GpuBloom;
+  /** Force Speed / swoop accumulation blur (runs first, before bloom). */
+  private readonly speedBlur: GpuSpeedBlur;
+  private readonly overbrighten: GpuOverbrighten;
+  /**
+   * Free-standing models drawn with the objects: effects in the world
+   * (projectiles, muzzle flashes, location impacts) and, while a swoop /
+   * turret game runs, its tracks, racers, guns, obstacles and camera HUD.
+   */
+  private readonly looseModels: GpuOdysseyModel[] = [];
+  /** Loose models drawn in the overlay pass (the minigame camera HUD). */
+  private readonly overlaid = new WeakSet<GpuOdysseyModel>();
+  /** The objects' containers (the minigame walk skips them). */
+  private readonly objectContainers = new Set<unknown>();
+  /** Swoop / turret 4:3 bars (last before the GUI). */
+  private readonly aspectMask: GpuAspectMask;
+  /** The game GUI, drawn last over the frame. */
+  private readonly gui: GpuGuiRenderer;
+  private readonly guiTargets: GpuGuiTargets;
+  /** GUI 3D views drawn natively, by texture name, with the frame each was last shown. */
+  /** GUI alpha masks (map fog) uploaded as r8 textures, with the revision uploaded. */
+  private readonly guiProjection = new Matrix4();
+  private readonly guiView = new Matrix4();
+  /** Lens flares of the lights around the party leader (after the video effects). */
+  private readonly lensFlares: GpuLensFlares;
+  private readonly flareLights: FlareLight[] = [];
+  private readonly flareRooms = new Set<AreaRoom>();
+  /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
+  private readonly videoEffects: GpuVideoEffects;
+  /** Screen textures the video effects sample, by resref (null while loading or missing). */
+  private readonly screenTextures = new Map<string, Texture | null>();
+  /** The install's distortiontex (the dream and fury warps skip without it, unlike force distortion's noise stand-in). */
+  private distortionMap: Texture | null = null;
+  private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
+  /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
+  private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
+  private frameDelta = 0;
+  /** Seconds the world advanced this frame: the frame's time, or 0 while the game is paused. */
+  private worldDelta = 0;
+  private worldPaused = false;
+  private area: Area | null = null;
+  private frameHandle = 0;
+  private lastFrameTime = 0;
+  private disposed = false;
+  /** Room walkmeshes in the particle collision world (rebuilt when more load). */
+  private collisionWalkmeshes = 0;
+
+  private constructor(readonly canvas: HTMLCanvasElement, readonly gpu: GPUContext) {
+    // Hidden models (VIS-culled creatures) skip their matrix walk until shown.
+    this.renderer = new Renderer(gpu, { autoResize: true, visibleMatricesOnly: true });
+    registerOdysseyShaders(this.renderer.shaders);
+    registerGrassShader(this.renderer.shaders);
+    registerParticleShader(this.renderer.shaders);
+    this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
+    this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
+    this.particles.environment.onBlast = (position, radius, length) => GameState.windManager?.addPointSourceWind(position, radius, length, 1.0);
+    this.renderer.computeJobs.add(this.particles);
+    this.speedBlur = new GpuSpeedBlur(gpu.device);
+    this.renderer.postEffects.push(this.speedBlur);
+    // The minigame camera HUD draws after speed blur, before bloom.
+    this.renderer.postEffects.push(this.renderer.overlay);
+    // Overbrighten (debug visualisation) sits between the HUD and bloom.
+    this.overbrighten = new GpuOverbrighten(gpu.device);
+    this.renderer.postEffects.push(this.overbrighten);
+    this.bloom = new GpuBloom(gpu.device);
+    this.renderer.postEffects.push(this.bloom);
+    this.videoEffects = new GpuVideoEffects(gpu.device);
+    this.renderer.postEffects.push(this.videoEffects);
+    this.lensFlares = new GpuLensFlares(gpu.device);
+    this.lensFlares.textureFor = (name) => this.screenTexture(name);
+    this.renderer.postEffects.push(this.lensFlares);
+    this.aspectMask = new GpuAspectMask(gpu.device);
+    this.renderer.postEffects.push(this.aspectMask);
+    this.gui = new GpuGuiRenderer(gpu.device);
+    this.gui.textureFor = (name) => this.guiTargets.texture(name);
+    this.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
+    this.renderer.postEffects.push(this.gui);
+    this.movie = new GpuMovie(gpu.device);
+    this.renderer.postEffects.push(this.movie);
+    this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
+    // Game objects load the models this view draws on its cache and particle system.
+    GameModels.bind(this.textures, this.particles);
+    // Models built for a GUI 3D view simulate in that view's particle system.
+    GameModels.particlesFor = (context) => {
+      const name = (context as { textureName?: unknown } | null)?.textureName;
+      return typeof name === 'string' && GUI_RENDER_TARGETS.get(name) === context
+        ? GpuGui3DView.particlesFor(context as object, gpu.device)
+        : null;
+    };
+    this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.screenTexture(name));
+    this.debugLines = new GpuDebugLines(this.scene);
+    this.debugSolids = new GpuMarkers(this.scene, (geometry) => this.renderer.geometries.delete(geometry));
+    this.debugWalkmeshes = new GpuWalkmeshes(this.scene);
+    this.placeableLightmaps = new GpuPlaceableLightmaps(gpu.device);
+    this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
+    this.renderer.visibleBundleGroups = new Set();
+    void this.loadDistortionTexture();
+  }
+
+  /** This frame's GUI from the game's GUI scene, seen through the GUI camera. */
+  private syncGui(withWorldSprites = false): void {
+    const camera = GameState.camera_gui;
+    if (!camera) return;
+    camera.updateMatrixWorld();
+    const viewProjection = this.guiProjection.fromArray(camera.projectionMatrix.elements)
+      .multiply(this.guiView.fromArray(camera.matrixWorldInverse.elements));
+    const cursor = GameState.CursorManager;
+    let world: GuiWorldSprites | undefined;
+    if (withWorldSprites) {
+      // Floating combat text and object labels, then the target reticles over them.
+      const nodes = TextSprite3D.visibleTextMeshes(GameState.scene) as unknown as GuiSceneNode[];
+      if (cursor?.reticle) nodes.push(cursor.reticle as unknown as GuiSceneNode, cursor.reticle2 as unknown as GuiSceneNode);
+      if (nodes.length) world = { nodes, view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements };
+    }
+    const legal = GameState.LegalScreenManager;
+    const root = legal?.active ? legal.scene : GameState.scene_gui;
+    this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
+    this.guiTargets.render(this.gui, this.frameDelta);
+  }
+
+  /** The swoop / turret 4:3 mask while a minigame runs. */
+  private syncMiniGame(area: Area): void {
+    const game = area.miniGame;
+    this.aspectMask.enabled = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type });
+  }
+
+  /** Speed blur follows SWMG_SetSpeedBlurEffect / Force Speed, its ratio the runner's speed. */
+  private syncSpeedBlur(): void {
+    MotionBlurController.syncMotionBlurRatio();
+    this.speedBlur.ratio = MotionBlurController.speedBlurRatio;
+    this.speedBlur.enabled = resolveSpeedBlurPass({
+      frameBufferIniEnabled: frameBufferEffectsEnabled(GameState.iniConfig),
+      enableSpeedBlur: MotionBlurController.speedBlurEnabled,
+    });
+  }
+
+  /** The active video effect, with the noise / fury textures it samples (loaded on first use). */
+  private syncVideoEffects(): void {
+    const manager = GameState.VideoEffectManager;
+    const effect = frameBufferEffectsEnabled(GameState.iniConfig) ? (manager?.videoEffect as unknown as VideoEffectState & { furyLevel?: number } | undefined) : undefined;
+    const fx = this.videoEffects;
+    fx.effect = effect ?? null;
+    fx.noiseTexture = effect?.enableScanNoise ? this.screenTexture('filmnoisetex') : null;
+    const level = Math.max(1, Math.min(3, (manager?.furyLevel || effect?.furyLevel || 1) | 0));
+    fx.furyTexture = effect?.enableFury ? this.screenTexture(`fx_fury0${level}`) : null;
+    fx.distortionTexture = this.distortionMap;
+    fx.update(this.frameDelta);
+  }
+
+  private screenTexture(name: string): Texture | null {
+    if (this.screenTextures.has(name)) return this.screenTextures.get(name)!;
+    this.screenTextures.set(name, null);
+    void this.textures.load(name).then((entry) => {
+      if (!this.disposed && entry) this.screenTextures.set(name, entry.uploaded.texture);
+    }).catch(() => {});
+    return null;
+  }
+
+  /** The game's screen distortion map (distortiontex), or tiling noise when the install has none. */
+  private async loadDistortionTexture(): Promise<void> {
+    const entry = await this.textures.load('distortiontex').catch((): null => null);
+    if (this.disposed) return;
+    this.distortionMap = entry?.uploaded.texture ?? null;
+    this.renderer.environment.distortion.texture = this.distortionMap ?? createNoiseDistortionTexture(this.gpu.device);
+  }
+
+  /**
+   * Draw a frame now at the given size and read it back: RGBA rows top-down,
+   * alpha forced opaque. Without the GUI it is the bare scene (save thumbnails).
+   */
+  async capture(width: number, height: number, withGui: boolean): Promise<Uint8ClampedArray<ArrayBuffer>> {
+    const device = this.gpu.device;
+    width = Math.max(1, Math.floor(width));
+    height = Math.max(1, Math.floor(height));
+    const target = new Texture(device, {
+      label: 'capture',
+      size: [width, height],
+      format: 'rgba8unorm',
+      usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC,
+    });
+    this.captureTarget = target;
+    this.captureWithoutGui = !withGui;
+    try {
+      this.frame();
+    } finally {
+      this.captureTarget = null;
+      this.captureWithoutGui = false;
+    }
+    try {
+      return await readTexturePixels(device, target, true);
+    } finally {
+      target.dispose();
+    }
+  }
+
+  /**
+   * Create the view over the page. With `loop: false` the game loop draws it
+   * through {@link GpuAreaView.present}; otherwise it draws every animation frame.
+   */
+  static async enable(options: { loop?: boolean } = {}): Promise<GpuAreaView> {
+    if (GpuAreaView.instance) return GpuAreaView.instance;
+    const canvas = document.createElement('canvas');
+    canvas.dataset.gpuAreaView = '';
+    const style = canvas.style;
+    style.position = 'fixed';
+    style.pointerEvents = 'none';
+    style.zIndex = '1';
+    document.body.appendChild(canvas);
+    const gpu = await GPUContext.create(canvas, {
+      alphaMode: 'opaque',
+      onDeviceLost: (info) => { void GpuAreaView.recoverFromDeviceLoss(info, options); },
+    });
+    const view = new GpuAreaView(canvas, gpu);
+    GpuAreaView.instance = view;
+    // Models built for an earlier view (disabled, or its device lost) move onto this one.
+    view.rebindGameModels();
+    if (options.loop !== false) view.loop();
+    return view;
+  }
+
+  /** Recoveries in a row that failed to bring a device back; gives up past a few. */
+  private static failedRecoveries = 0;
+
+  /**
+   * The device was lost (a driver reset, the GPU process restarting): build
+   * the view again on a new device and rebuild every game model's meshes and
+   * emitters on it in place. Rooms, grass, GUI and effect passes are rebuilt by
+   * the new view; anything still holding the old device's textures is skipped
+   * until its owner rebuilds it.
+   */
+  static async recoverFromDeviceLoss(info: GPUDeviceLostInfo, options: { loop?: boolean }): Promise<void> {
+    if (info.reason === 'destroyed') return;
+    const lost = GpuAreaView.instance;
+    if (lost) {
+      try { lost.dispose(); } catch { /* the device is already gone */ }
+      if (GpuAreaView.instance === lost) GpuAreaView.instance = null;
+    }
+    if (GpuAreaView.failedRecoveries >= 3) {
+      console.error('GpuAreaView: WebGPU device lost again; giving up after repeated recoveries');
+      return;
+    }
+    try {
+      await GpuAreaView.enable(options);
+      GpuAreaView.failedRecoveries = 0;
+    } catch (error) {
+      GpuAreaView.failedRecoveries++;
+      console.error('GpuAreaView: could not recreate the WebGPU device', error);
+      return;
+    }
+    console.warn(`GpuAreaView: WebGPU device restored after loss (${info.reason || 'unknown'}: ${info.message})`);
+  }
+
+  /**
+   * Move every model the game holds onto this view's device: those in the
+   * scene groups (objects, their equipment and heads, effects) and every
+   * area object's and party member's, wherever it is parented.
+   */
+  rebindGameModels(): number {
+    const models = new Set<GpuOdysseyModel>();
+    const collect = (node: Node | null | undefined): void => {
+      node?.traverse((child) => { if (child instanceof GpuOdysseyModel) models.add(child); });
+    };
+    for (const group of Object.values(GameState.group ?? {})) collect(group as Node);
+    // Menu 3D views (character, party, store) draw models of their own.
+    for (const target of GUI_RENDER_TARGETS.values()) collect((target as { scene?: Node }).scene);
+    const area = GameState.module?.area;
+    for (const list of [area?.creatures, area?.placeables, area?.doors, area?.items, GameState.PartyManager?.party] as (readonly GameObject[] | undefined)[]) {
+      for (const object of list ?? []) collect(object?.container ?? (object?.model as Node | undefined));
+    }
+    let rebound = 0;
+    for (const model of models) {
+      if (model.usesTextures(this.textures)) continue;
+      try {
+        const particles = (model.context != null ? GameModels.particlesFor?.(model.context) : null) ?? this.particles;
+        model.rebindDevice(this.textures, particles);
+        rebound++;
+      } catch (error) {
+        console.warn('GpuAreaView: model rebuild after device loss failed', model.name, error);
+      }
+    }
+    return rebound;
+  }
+
+
+  /** Draw the current frame (the game loop's present step). */
+  static present(): void {
+    const view = GpuAreaView.instance;
+    if (!view || view.disposed) return;
+    try {
+      view.frame();
+    } catch (error) {
+      console.error('GpuAreaView: frame failed', error);
+    }
+  }
+
+  static disable(): void {
+    GpuAreaView.instance?.dispose();
+    GpuAreaView.instance = null;
+  }
+
+  get opacity(): number {
+    return Number(this.canvas.style.opacity || 1);
+  }
+
+  set opacity(value: number) {
+    this.canvas.style.opacity = String(value);
+  }
+
+  get stats(): RenderStats {
+    return this.renderer.stats;
+  }
+
+  /** Rooms mirrored so far. */
+  get roomCount(): number {
+    return this.rooms.size;
+  }
+
+  /** Placeables, doors and creatures built so far. */
+  get objectCount(): number {
+    return this.objects.size;
+  }
+
+  /** Resolves once every room requested so far is built and its pipelines compiled. */
+  async whenReady(): Promise<void> {
+    while (this.building.size) await new Promise((r) => setTimeout(r, 50));
+    await Promise.all([...this.objects.values()].map((model) => model.ready));
+    await this.renderer.whenPipelinesReady();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameHandle);
+    this.particles.collision.dispose();
+    this.particles.pointWind.dispose();
+    this.renderer.dispose();
+    this.trample?.dispose();
+    this.grassGusts?.dispose();
+    this.speedBlur.dispose();
+    this.overbrighten.dispose();
+    this.bloom.dispose();
+    this.videoEffects.dispose();
+    this.lensFlares.dispose();
+    this.aspectMask.dispose();
+    this.gui.dispose();
+    this.movie.dispose();
+    this.guiTargets.dispose();
+    this.textures.dispose();
+    this.gpu.dispose();
+    this.canvas.remove();
+  }
+
+  /** Draw one frame now (also driven by requestAnimationFrame). */
+  frame(): void {
+    // The graphics options' anisotropy, on world and lightmap textures.
+    this.renderer.anisotropy = TextureLoader.Anisotropy;
+    if (this.movie.sync(GameState.VideoManager?.movieFrame)) {
+      this.frameMovie();
+      return;
+    }
+    this.gui.enabled = !this.captureWithoutGui;
+    const area = GameState.module?.area ?? null;
+    if (area !== this.area) this.switchArea(area);
+    if (!area) {
+      this.frameWithoutArea();
+      return;
+    }
+    this.syncRooms(area);
+    this.syncCollision(area);
+    this.syncObjects(area);
+    this.placeCanvas();
+    if (!this.syncCamera()) return;
+    this.syncEnvironment(area);
+    // Convolution bloom is always on in rooms while frame buffer effects are; overbrighten only while visualised.
+    const passes = resolveAlwaysOnFrameBufferPasses({
+      frameBufferIniEnabled: frameBufferEffectsEnabled(GameState.iniConfig),
+      roomedArea: (area.rooms?.length ?? 0) > 0,
+      visualizeOverbrighten: !!GameState.VideoEffectManager?.debugVisualizeOverbrighten,
+      visualizeConvolution: true,
+    });
+    this.bloom.enabled = passes.convolution;
+    this.overbrighten.enabled = passes.overbrighten;
+    const now = performance.now();
+    this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
+    this.lastFrameTime = now;
+    // Paused (or under a modal) the world holds still, as the module's paused tick does.
+    this.worldPaused = GameState.State === EngineState.PAUSED || (GameState.MenuManager?.activeModals?.length ?? 0) > 0;
+    this.worldDelta = this.worldPaused ? 0 : this.frameDelta;
+    this.renderer.timeScale = this.worldPaused ? 0 : 1;
+    this.syncSpeedBlur();
+    this.syncVideoEffects();
+    this.syncForceSight(now);
+    this.syncParticleEnvironment();
+    this.updateObjects();
+    this.syncMiniGame(area);
+    this.updateRoomAnimators(area);
+    this.weather.update(area.weather?.visual, this.worldDelta);
+    this.updateLights(area);
+    this.updatePlaceableLightmaps(area);
+    this.updateLensFlares(area);
+    this.updateGrass(area);
+    this.textures.updateAnimations(this.worldDelta);
+    this.textures.refreshLightmapBindings();
+    this.syncDebugLines();
+    this.syncGui(true);
+    this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
+  }
+
+  /** DebugDraw's triggers, paths, collision shapes and light gizmos, on the channels the debug toggles show. */
+  private syncDebugLines(): void {
+    const debug = GameState.debug;
+    this.debugLines.begin();
+    const shown = (channel: DebugDrawChannel): boolean =>
+      channel === DebugDrawChannel.PATHS ? !!debug[EngineDebugType.PATH_FINDING]
+        : channel === DebugDrawChannel.COLLISION ? !!debug[EngineDebugType.COLLISION_HELPERS]
+          : true;
+    const entries = Array.from(DebugDraw.all());
+    // Polygons and spheres are filled solids; lines and boxes stay lines.
+    this.debugLines.addDebugDraw(entries.filter((entry) => !isDebugSolid(entry)), shown);
+    this.debugSolids.sync(debugSolidMarkers(entries, shown));
+    // Light and shadow-light gizmos, while their debug toggles are on.
+    for (const set of this.lightGizmos.lineSets()) this.debugLines.builder.lines(set);
+    // Walkmeshes coloured by surface, with their edge normals.
+    const walkmeshes = WalkmeshDebugView.anyEnabled() ? WalkmeshDebugView.entries() : [];
+    this.debugWalkmeshes.sync(walkmeshes.map((entry) => ({ wok: entry.wok, matrix: entry.matrix, opacity: 1, visible: true })));
+    for (const arrow of WalkmeshDebugView.edgeArrows(walkmeshes)) this.debugLines.builder.arrow(arrow.origin, arrow.dir, arrow.length, arrow.color);
+    this.debugLines.end();
+  }
+
+  /** A movie alone: no area, no GUI. */
+  private frameMovie(): void {
+    this.placeCanvas();
+    this.bloom.enabled = false;
+    this.overbrighten.enabled = false;
+    this.speedBlur.enabled = false;
+    this.videoEffects.enabled = false;
+    this.lensFlares.enabled = false;
+    this.aspectMask.enabled = false;
+    this.gui.enabled = false;
+    this.lastFrameTime = 0;
+    this.syncCamera();
+    this.renderer.render(this.movieScene, this.camera);
+  }
+
+  /** Menus and loading screens with no area: just the GUI over black. */
+  private frameWithoutArea(): void {
+    this.placeCanvas();
+    this.renderer.environment.clearColor.setRGB(0, 0, 0);
+    this.renderer.environment.fog.enabled = false;
+    this.bloom.enabled = false;
+    this.overbrighten.enabled = false;
+    this.speedBlur.enabled = false;
+    this.videoEffects.enabled = false;
+    this.lensFlares.enabled = false;
+    this.aspectMask.enabled = false;
+    const now = performance.now();
+    this.frameDelta = this.lastFrameTime ? Math.min((now - this.lastFrameTime) / 1000, 0.1) : 0;
+    this.lastFrameTime = now;
+    this.syncCamera();
+    this.syncGui();
+    this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined);
+  }
+
+  private loop(): void {
+    if (this.disposed) return;
+    try {
+      this.frame();
+    } catch (error) {
+      console.error('GpuAreaView: frame failed', error);
+    }
+    this.frameHandle = requestAnimationFrame(() => this.loop());
+  }
+
+  private switchArea(area: Area | null): void {
+    for (const group of this.rooms.values()) this.scene.remove(group);
+    this.weather.clear();
+    // Game objects, effects and minigames own their models' emitters (disposed
+    // with them); the view's own emitters go with the weather and room animators.
+    this.particles.collision.clear();
+    this.collisionWalkmeshes = 0;
+    for (const model of this.roomAnimators.values()) {
+      this.scene.remove(model);
+      model.disposeEmitters();
+    }
+    this.roomAnimators.clear();
+    for (const grass of this.grass.values()) this.scene.remove(grass.group);
+    this.grass.clear();
+    this.rooms.clear();
+    this.roomLights.clear();
+    this.lightPool.clear();
+    this.lightGizmos.clear();
+    this.shadowLights = [];
+    this.placeableLightmaps.clear();
+    this.shadowSelector.clear();
+    this.textures.clearUVAnimations();
+    this.textures.defaultEnvMap = area?.defaultEnvMap ?? '';
+    // Dirt overlays are a TSL feature; KotOR has no dirt textures.
+    this.textures.setDirt(area && GameState.GameKey === GameEngineType.TSL ? area.dirt : null);
+    this.objects.clear();
+    this.objectRoots.length = 0;
+    this.looseModels.length = 0;
+    this.area = area;
+  }
+
+  /** Put the area's room walkmeshes (floors and walls) on the GPU for bouncing particles. */
+  private syncCollision(area: Area): void {
+    const walkmeshes = [];
+    for (const room of area.rooms ?? []) {
+      const wok = room.collisionManager?.walkmesh;
+      if (wok?.faces?.length) walkmeshes.push(wok);
+    }
+    if (walkmeshes.length === this.collisionWalkmeshes) return;
+    this.collisionWalkmeshes = walkmeshes.length;
+    this.particles.collision.setWalkmeshes(walkmeshes);
+  }
+
+  private syncRooms(area: Area): void {
+    const visible = this.renderer.visibleBundleGroups as Set<string | number>;
+    visible.clear();
+    for (const room of area.rooms ?? []) {
+      const name = room.roomName;
+      if (!name) continue;
+      if (room.model?.visible) visible.add(name);
+      if (this.rooms.has(name) || this.building.has(name)) continue;
+      const source = room.model?.sourceModel;
+      if (!source) continue;
+      this.building.add(name);
+      void this.buildRoom(room, name).finally(() => this.building.delete(name));
+    }
+  }
+
+  private async buildRoom(room: AreaRoom, name: string): Promise<void> {
+    const source = room.model.sourceModel;
+    const animated = animatedRoomNodes(source);
+    const exclude = (node: OdysseyModelNode): boolean => animated.has((node.name ?? '').toLowerCase());
+    const group = await buildGpuModel(source, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true, exclude });
+    if (this.disposed || this.area !== GameState.module?.area) return;
+    group.name = name;
+    group.position.copy(room.position);
+    this.scene.add(group);
+    group.updateMatrixWorld(true);
+    this.rooms.set(name, group);
+    this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
+    await this.buildRoomAnimator(room, name, source, animated);
+    await this.buildGrass(room, name);
+  }
+
+  /** A chunk emitter's model, built once per resref: its first textured mesh. */
+  private loadParticleChunk(resref: string): Promise<ParticleChunk | null> {
+    let chunk = this.particleChunks.get(resref);
+    if (!chunk) {
+      chunk = loadMdl(resref).then(async (mdl): Promise<ParticleChunk | null> => {
+        if (!mdl) return null;
+        const model = await GpuOdysseyModel.create(mdl, this.textures);
+        await model.ready;
+        const mesh = model.meshes.find((m) => m.material.textures.has('map'));
+        return mesh ? { geometry: mesh.geometry, texture: mesh.material.textures.get('map')! } : null;
+      });
+      this.particleChunks.set(resref, chunk);
+    }
+    return chunk;
+  }
+
+  /**
+   * A room's moving parts on a live model: meshes its loop clips keyframe
+   * (and dangly ones), with every emitter. The static bundle has the rest;
+   * the live model's copies of those stay hidden.
+   */
+  private async buildRoomAnimator(room: AreaRoom, name: string, source: OdysseyModel, animated: ReadonlySet<string>): Promise<void> {
+    if (!animated.size && !roomHasEmitters(source)) return;
+    const model = await GpuOdysseyModel.create(source, this.textures, { static: true, receiveShadow: true, particles: this.particles });
+    if (this.disposed || this.area !== GameState.module?.area) {
+      model.disposeEmitters();
+      return;
+    }
+    for (const mesh of model.meshes) {
+      const node = mesh.userData.odysseyModelNode as OdysseyModelNode | undefined;
+      if (!animated.has((node?.name ?? '').toLowerCase())) mesh.visible = false;
+    }
+    model.animLoops = model.animations.filter((clip) => (clip.name ?? '').toLowerCase().includes('animloop'));
+    model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
+    model.name = name;
+    model.position.copy(room.position);
+    this.scene.add(model);
+    this.roomAnimators.set(name, model);
+  }
+
+  /** Animate rooms VIS shows (hidden rooms pause), with any PlayRoomAnimation loop. */
+  private updateRoomAnimators(area: Area): void {
+    if (!this.roomAnimators.size) return;
+    for (const room of area.rooms ?? []) {
+      const model = room.roomName ? this.roomAnimators.get(room.roomName) : undefined;
+      if (!model) continue;
+      model.visible = !!room.model?.visible;
+      if (!model.visible) continue;
+      const script = room.scriptAnimation;
+      if (script && model.getOverlayName()?.toLowerCase() !== script) model.playOverlay(script, true);
+      model.update(this.worldDelta);
+      model.prepareFrame(this.worldDelta);
+    }
+  }
+
+  private syncParticleEnvironment(): void {
+    const env = this.particles.environment;
+    env.cameraPosition!.copy(this.camera.position);
+    env.windLevel = GameState.windManager?.windLevel ?? 0;
+    this.particles.setPointWinds(GameState.windManager?.pointSourceWinds ?? []);
+    const ambient = GameState.ambientColor;
+    env.ambient = ambient ? { r: ambient.r, g: ambient.g, b: ambient.b } : { r: 1, g: 1, b: 1 };
+  }
+
+  /** Grow the area's ARE grass over the room's grass faces. */
+  private async buildGrass(room: AreaRoom, name: string): Promise<void> {
+    const area = room.area;
+    const look = area?.grass;
+    if (!look) return;
+    const layout = layoutRoomGrass(room, look, findAabbNode(room.model.sourceModel.rootNode));
+    if (!layout) return;
+    const field = GameState.grassManager?.trample;
+    if (field && !this.trample) this.trample = new GpuGrassTrample(this.gpu.device, field.size);
+    this.grassGusts ??= new GpuGrassGusts(this.gpu.device);
+    const grass = await GpuGrass.create(layout, look, this.textures, this.trample, this.grassGusts);
+    if (!grass || this.disposed || this.area !== GameState.module?.area) return;
+    grass.group.name = `grass_${name}`;
+    this.scene.add(grass.group);
+    grass.group.updateMatrixWorld(true);
+    this.grass.set(name, grass);
+  }
+
+  /** Grass LOD, wind and trample for the rooms VIS shows. */
+  private updateGrass(area: Area): void {
+    if (!this.grass.size) return;
+    const field = GameState.grassManager?.trample;
+    if (field && this.trample) this.trample.sync(field.pixels, field.version);
+    this.grassGusts?.update(GameState.windManager?.pointSourceWinds ?? [], this.camera.position);
+    const wind = GameState.windManager?.globalWind ?? { x: 0, y: 0, z: 0 };
+    const camera = this.camera.position;
+    for (const room of area.rooms ?? []) {
+      const grass = room.roomName ? this.grass.get(room.roomName) : undefined;
+      if (!grass) continue;
+      grass.group.visible = !!room.model?.visible;
+      if (grass.group.visible) grass.update(camera, wind, field && this.trample ? field.window : null);
+    }
+  }
+
+  /** Draw each placeable's, door's and creature's own model, where the game placed it. */
+  private syncObjects(area: Area): void {
+    const objects = this.objects;
+    objects.clear();
+    const roots = this.objectRoots;
+    roots.length = 0;
+    const lists = [area.placeables, area.doors, area.creatures, GameState.PartyManager?.party] as (readonly GameObject[] | undefined)[];
+    for (const list of lists) {
+      for (const object of list ?? []) {
+        const model = object?.model;
+        if (!(model instanceof GpuOdysseyModel) || !model.sourceModel || objects.has(object)) continue;
+        objects.set(object, model);
+        roots.push(object.container ?? model);
+        if (!this.adopted.has(model)) {
+          this.adopted.add(model);
+          model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
+          void model.ready.then(() => this.readyModels.add(model));
+        }
+        model.setForceShield((object as GameObject & { forceShieldTexture?: string }).forceShieldTexture ?? '');
+      }
+    }
+    this.syncLooseModels(area);
+  }
+
+  /**
+   * World effect models (and placeholders holding them) in the game's effects
+   * group, and the minigame's tree under the creature group (objects aside),
+   * drawn as extra roots; their models are collected for the frame.
+   */
+  private syncLooseModels(area: Area): void {
+    const roots = this.objectRoots;
+    const loose = this.looseModels;
+    loose.length = 0;
+    for (const child of GameState.group?.effects?.children ?? []) {
+      if (child instanceof GpuOdysseyModel || child.children.some((inner) => inner instanceof GpuOdysseyModel)) {
+        roots.push(child);
+        this.collectLoose(child, false);
+      }
+    }
+    const game = area.miniGame;
+    if (!game) return;
+    const containers = this.objectContainers;
+    containers.clear();
+    for (const object of this.objects.keys()) containers.add(object.container ?? object.model);
+    this.hud = (game.player as { camera?: unknown } | undefined)?.camera ?? null;
+    for (const child of GameState.group?.creatures?.children ?? []) {
+      if (containers.has(child)) continue;
+      roots.push(child);
+      this.collectLoose(child, false);
+    }
+  }
+
+  private hud: unknown = null;
+
+  /** Models under `node` that nothing else prepares (not riding on, or attached to, another model). */
+  private collectLoose(node: Node, overlay: boolean): void {
+    const isHud = overlay || node === this.hud;
+    if (node instanceof GpuOdysseyModel && !node.mountedOn) {
+      if (isHud !== this.overlaid.has(node)) {
+        setOverlay(node, isHud);
+        if (isHud) this.overlaid.add(node);
+        else this.overlaid.delete(node);
+      }
+      if (!this.adopted.has(node)) {
+        this.adopted.add(node);
+        node.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
+        void node.ready.then(() => this.readyModels.add(node));
+      }
+      this.looseModels.push(node);
+    }
+    for (const child of node.children) this.collectLoose(child, isHud);
+  }
+
+  /**
+   * Stage room lights, then object lights, into the frame's light buffer and
+   * give each object the first three that reach it; then pick the shadow
+   * lights around the party leader.
+   */
+  private updateLights(area: Area): void {
+    const buffer = this.renderer.lights;
+    buffer.begin();
+    const staged = this.staged;
+    staged.length = 0;
+    for (const room of area.rooms ?? []) {
+      const lights = room.roomName ? this.roomLights.get(room.roomName) : undefined;
+      if (lights) stageLights(buffer, lights, staged);
+    }
+    for (const model of this.objects.values()) {
+      if (!model.visible) continue;
+      stageLights(buffer, model.lights, staged);
+      for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
+    }
+    // Free-standing models (effects, minigame parts) light from their own pose; the HUD stays unlit.
+    for (const model of this.looseModels) {
+      if (!model.visible) continue;
+      stageLights(buffer, model.lights, staged);
+      for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
+    }
+    for (const [object, model] of this.objects) {
+      const indices = selectObjectLights(staged, object.position, []);
+      model.setLights(indices.length ? indices : null);
+    }
+    const at = this.lightProbe;
+    for (const model of this.looseModels) {
+      if (this.overlaid.has(model)) continue;
+      at.setFromMatrixPosition(model.matrixWorld);
+      const indices = selectObjectLights(staged, at, []);
+      model.setLights(indices.length ? indices : null);
+    }
+    this.updateScenePool(area);
+    this.updateShadows(area);
+    const debug = GameState.debug;
+    this.lightGizmos.update(this.sceneLights, this.lightPool, this.shadowLights, this.focus, {
+      lights: !!debug[EngineDebugType.LIGHT_HELPERS],
+      boundOnly: !!debug[EngineDebugType.LIGHT_HELPERS_BOUND_ONLY],
+      shadows: !!debug[EngineDebugType.SHADOW_LIGHTS],
+    });
+  }
+
+  /**
+   * Prioritize the lights of VIS-active rooms and visible objects around the
+   * light focus, fade them, and stage the room, lightmap and bump sets the
+   * static geometry shades with.
+   */
+  private updateScenePool(area: Area): void {
+    const lights = this.poolLights;
+    lights.length = 0;
+    for (const room of area.rooms ?? []) {
+      const model = room.model as { visible?: boolean; userData?: { visActive?: boolean } } | undefined;
+      const active = model?.userData?.visActive ?? model?.visible;
+      if (!active) continue;
+      const roomLights = room.roomName ? this.roomLights.get(room.roomName) : undefined;
+      if (roomLights) for (const light of roomLights) lights.push(light);
+    }
+    for (const model of this.objects.values()) {
+      if (!model.visible) continue;
+      for (const light of model.lights) lights.push(light);
+      for (const attachment of model.attachments) for (const light of attachment.lights) lights.push(light);
+    }
+    const pool = this.lightPool;
+    pool.update(lights, GameState.lightFocus, this.worldDelta);
+    const buffer = this.renderer.lights;
+    const sets = this.renderer.environment.sceneLights;
+    stagePooledLights(buffer, pool.room, sets.global);
+    stagePooledLights(buffer, pool.lightmap, sets.lightmap);
+    stagePooledLights(buffer, pool.bump, sets.bump);
+  }
+
+  /** Bake (and keep current) the placeables' runtime lightmaps once their models are placed and textured. */
+  private updatePlaceableLightmaps(area: Area): void {
+    const placeables: [BakePlaceable, GpuOdysseyModel][] = [];
+    for (const placeable of area.placeables ?? []) {
+      const model = this.objects.get(placeable as unknown as GameObject);
+      if (model && this.readyModels.has(model)) placeables.push([placeable as unknown as BakePlaceable, model]);
+    }
+    const lighting = area.renderSettings.lighting;
+    const env = {
+      ambient: {
+        r: lighting.ambient.r + lighting.sunAmbient.r,
+        g: lighting.ambient.g + lighting.sunAmbient.g,
+        b: lighting.ambient.b + lighting.sunAmbient.b,
+      },
+      sunColor: lighting.sunColor,
+      sunDirection: lighting.sunDirection,
+    };
+    this.placeableLightmaps.update(placeables, env, () => {
+      const lights: BakeLight[] = [];
+      for (const room of area.rooms ?? []) staticBakeLights((room.roomName ? this.roomLights.get(room.roomName) : undefined) ?? [], lights);
+      for (const model of this.objects.values()) {
+        staticBakeLights(model.lights, lights);
+        for (const attachment of model.attachments) staticBakeLights(attachment.lights, lights);
+      }
+      return lights;
+    }, this.worldDelta);
+  }
+
+  /**
+   * Flare lights in the party leader's room and the rooms linked to it (every
+   * room when the leader has none), faded by line of sight to the camera.
+   */
+  private updateLensFlares(area: Area): void {
+    const rooms = this.flareRooms;
+    rooms.clear();
+    const leader = (GameState.PartyManager?.getCurrentPlayer?.() ?? GameState.PartyManager?.party?.[0]) as (GameObject & { room?: AreaRoom }) | undefined;
+    const current = leader?.room;
+    if (current) {
+      rooms.add(current);
+      for (const linked of (current as AreaRoom & { linkedRoomsArray?: AreaRoom[] }).linkedRoomsArray ?? []) rooms.add(linked);
+    }
+    const inScope = (room: AreaRoom | undefined) => !rooms.size || (!!room && rooms.has(room));
+    const lights = this.flareLights;
+    lights.length = 0;
+    for (const room of area.rooms ?? []) {
+      if (!inScope(room)) continue;
+      for (const light of (room.roomName ? this.roomLights.get(room.roomName) : undefined) ?? []) if (light.flare) lights.push(light);
+    }
+    for (const [object, model] of this.objects) {
+      if (!model.visible || !inScope((object as GameObject & { room?: AreaRoom }).room)) continue;
+      for (const light of model.lights) if (light.flare) lights.push(light);
+    }
+    computeFlareElements(lights, this.camera, {
+      delta: this.frameDelta,
+      occluded: (from, to) => sceneHitCheckSegment(area, from, to),
+    }, this.lensFlares.elements);
+    this.lensFlares.enabled = this.lensFlares.elements.length > 0;
+  }
+
+  private updateShadows(area: Area): void {
+    const all = this.sceneLights;
+    all.length = 0;
+    for (const room of area.rooms ?? []) {
+      const lights = room.roomName ? this.roomLights.get(room.roomName) : undefined;
+      if (lights) for (const light of lights) all.push(light);
+    }
+    for (const model of this.objects.values()) {
+      if (!model.visible) continue;
+      for (const light of model.lights) all.push(light);
+      for (const attachment of model.attachments) for (const light of attachment.lights) all.push(light);
+    }
+    this.focus.copy(GameState.lightFocus);
+    const enabled = GameState.userShadowsEnabled !== false;
+    const shadowAlpha = enabled ? (area as Area & { shadowAlpha?: number }).shadowAlpha ?? 0 : 0;
+    // The lighting debug knobs (lightset / the debug panel) and the graphics options.
+    const maps = this.renderer.shadows;
+    const strengthScale = applyShadowTuning(maps, this.shadowSelector, {
+      knobs: OdysseyLightingDebug.values,
+      soft: OdysseyLightSettings.softShadows,
+      maxShadowLights: OdysseyLightSettings.maxShadowLights,
+    });
+    const selected = shadowAlpha > 0 ? this.shadowSelector.update(all, this.focus, this.frameDelta) : [];
+    this.shadowLights = selected;
+    stageShadows(maps, selected, this.focus, shadowAlpha, strengthScale);
+  }
+
+  /**
+   * Bring each drawn model's pose to the frame: the game's tick animated it;
+   * world matrices, skin palettes, dangly sway, saber trails and emitters
+   * follow here, once per drawn frame.
+   */
+  /**
+   * Force Sight (TSL): the scene draws desaturated, fog turns grey, and
+   * every creature's body and head glow by alignment (droids excepted) and
+   * draw after the rest of the scene.
+   */
+  private syncForceSight(now: number): void {
+    const active = GameState.GameKey === GameEngineType.TSL && !!GameState.VideoEffectManager?.forceSightActive;
+    const env = this.renderer.environment;
+    env.desaturate.factor = active ? FORCE_SIGHT_DESATURATION : 0;
+    env.desaturate.pulse = forceSightPulse(now);
+    if (active) {
+      const fog = env.fog.color;
+      const grey = forceSightGrey(fog.r, fog.g, fog.b);
+      fog.setRGB(grey, grey, grey);
+    }
+    this.lensFlares.desaturate = env.desaturate.factor;
+    this.videoEffects.desaturated = active;
+    GpuOdysseyModel.forceSightActive = active;
+    if (!active) return;
+    for (const [object, model] of this.objects) {
+      if (!BitWise.InstanceOf(object.objectType, GameObjectType.Creature)) continue;
+      const creature = object as GameObject & { goodEvil?: number; getRace?(): number };
+      const glow = forceGlowColor(creature.goodEvil ?? 50);
+      model.setForceGlow(creature.getRace?.() !== FORCE_SIGHT_NO_GLOW_RACE, glow.r, glow.g, glow.b, glow.a);
+      model.setNonForceBlending(true);
+    }
+  }
+
+  private updateObjects(): void {
+    for (const [object, model] of this.objects) {
+      if (!model.visible) continue;
+      model.prepareFrame(this.objectDelta(object));
+    }
+    // Free-standing models: their owners animate most (bolts, minigame parts); the rest animate here.
+    for (const model of this.looseModels) {
+      if (!model.animatedByOwner) model.update(this.worldDelta);
+      if (model.visible) model.prepareFrame(this.worldDelta);
+    }
+  }
+
+  /** An object's animation step: frozen while paused, unless Time Stop leaves it moving. */
+  private objectDelta(object: GameObject): number {
+    if (!this.worldPaused) return this.frameDelta;
+    return GameState.timeStopActive && GameState.timeStopExclusions?.has(object.id) ? this.frameDelta : 0;
+  }
+
+  private placeCanvas(): void {
+    const target = GameState.canvas;
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    const style = this.canvas.style;
+    style.left = `${rect.left}px`;
+    style.top = `${rect.top}px`;
+    style.width = `${rect.width}px`;
+    style.height = `${rect.height}px`;
+  }
+
+  private syncCamera(): boolean {
+    const source = GameState.currentCamera as PerspectiveCamera | undefined;
+    if (!source || !(source as PerspectiveCamera).isPerspectiveCamera) return false;
+    const camera = this.camera;
+    const aspect = this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight);
+    if (camera.fov !== source.fov || camera.near !== source.near || camera.far !== source.far || camera.aspect !== aspect) {
+      camera.fov = source.fov;
+      camera.near = source.near;
+      camera.far = source.far;
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+    }
+    camera.setWorldMatrix(_matrix.fromArray(source.matrixWorld.elements));
+    return true;
+  }
+
+  private syncEnvironment(area: Area): void {
+    const settings = area.renderSettings;
+    const env = this.renderer.environment;
+    env.clearColor.copy(settings.clearColor);
+    env.fog.enabled = settings.fog.enabled;
+    env.fog.color.copy(settings.fog.color);
+    env.fog.near = settings.fog.near;
+    env.fog.far = settings.fog.far;
+    env.volumetricFog.enabled = volumetricFogEnabled(GameState.iniConfig);
+    this.textures.setBeamingAlpha(settings.beamingAlpha);
+    const lighting = settings.lighting;
+    env.ambientColor.setRGB(
+      lighting.ambient.r + lighting.sunAmbient.r,
+      lighting.ambient.g + lighting.sunAmbient.g,
+      lighting.ambient.b + lighting.sunAmbient.b,
+    );
+    const sun = lighting.sunColor;
+    env.sun.enabled = sun.r > 0 || sun.g > 0 || sun.b > 0;
+    env.sun.color.copy(sun);
+    env.sun.direction.copy(lighting.sunDirection);
+  }
+}

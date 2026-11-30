@@ -7,7 +7,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const budget = {
   exhausted: false,
@@ -29,7 +29,7 @@ jest.mock("@engine/pathfinding/path-plan-budget", () => ({
 }));
 jest.mock("@engine/pathfinding/walk-line-clear", () => ({
   hasClearWalkLine: (...args: unknown[]) => hasClearWalkLine(...args),
-  farthestClearPoint: (_area: unknown, from: THREE.Vector3) => from.clone(),
+  farthestClearPoint: (_area: unknown, from: Vector3) => from.clone(),
 }));
 jest.mock("@engine/pathfinding/build-grid-path", () => ({ buildGridPath: (): undefined => undefined }));
 jest.mock("@engine/pathfinding/pth-edge-clear", () => ({
@@ -66,10 +66,10 @@ import { PathPoint } from "@engine/pathfinding/PathPoint";
 function makeAreaPath(): AreaPath {
   const ap = new AreaPath({
     name: "test",
-    getNearestWalkablePoint: (v: THREE.Vector3) => v.clone(),
+    getNearestWalkablePoint: (v: Vector3) => v.clone(),
   } as any);
-  const a = PathPoint.FromVector3(new THREE.Vector3(1, 0, 0));
-  const b = PathPoint.FromVector3(new THREE.Vector3(9, 0, 0));
+  const a = PathPoint.FromVector3(new Vector3(1, 0, 0));
+  const b = PathPoint.FromVector3(new Vector3(9, 0, 0));
   a.addConnection(b);
   ap.points = [a, b];
   return ap;
@@ -80,8 +80,8 @@ function linkCounts(ap: AreaPath){
 }
 
 const owner = { id: 42 } as any;
-const origin = new THREE.Vector3(0, 0, 0);
-const dest = new THREE.Vector3(10, 0, 0);
+const origin = new Vector3(0, 0, 0);
+const dest = new Vector3(10, 0, 0);
 
 describe("AreaPath.traverseToPoint plan state", () => {
   beforeEach(() => {
@@ -143,7 +143,7 @@ describe("AreaPath.traverseToPoint plan state", () => {
     ap.traverseToPoint(owner, origin, dest);
     hasClearWalkLine.mockClear();
     hasClearWalkLine.mockReturnValue(true);
-    const other = new THREE.Vector3(10, 0.5, 0);
+    const other = new Vector3(10, 0.5, 0);
     const r = ap.traverseToPoint(owner, origin, other);
     expect(hasClearWalkLine).toHaveBeenCalledTimes(1);
     expect(r.points.length).toBe(2);

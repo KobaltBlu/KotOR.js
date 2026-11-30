@@ -23,15 +23,13 @@ export class FrameStartController extends OdysseyController {
 
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
     if(manager.modelNode.emitter){
-      manager.modelNode.emitter.material.uniforms.frameRange.value.x = data.value;
-      manager.modelNode.emitter.material.uniformsNeedUpdate = true;
+      manager.modelNode.emitter.frameStart = data.value;
     }
   }
 
   animate(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, last: IOdysseyControllerFrameGeneric, next: IOdysseyControllerFrameGeneric, fl: number = 0){
     if(manager.modelNode.emitter){
-      manager.modelNode.emitter.material.uniforms.frameRange.value.x = OdysseyController.lerp1(last, next, fl);
-      manager.modelNode.emitter.material.uniformsNeedUpdate = true;
+      manager.modelNode.emitter.frameStart = OdysseyController.lerp1(last, next, fl);
     }
   }
 

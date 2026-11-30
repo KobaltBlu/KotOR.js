@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import { getCreaturePersonalSpace } from "@engine/combat/attack-range";
 import {
@@ -24,18 +24,18 @@ import { MovementAuthority } from "@engine/movement/types";
  * Reuses AreaMovementQueries + wall-slide + MovementCommitter.
  */
 
-const _desired = new THREE.Vector3();
-const _ideal = new THREE.Vector3();
+const _desired = new Vector3();
+const _ideal = new Vector3();
 
 /**
  * Resolve an impulse displacement without mutating the creature.
  */
 export function resolveExternalForceStep(
   creature: Creature,
-  desiredDisplacement: THREE.Vector3
+  desiredDisplacement: Vector3
 ): MovementResult {
   const origin = creature.position.clone();
-  const empty = new THREE.Vector3();
+  const empty = new Vector3();
   if(!creature.area || desiredDisplacement.lengthSq() < 1e-12){
     return {
       source: MovementSource.ExternalForce,
@@ -125,8 +125,8 @@ export function resolveExternalForceStep(
 
 function finishExternal(
   creature: Creature,
-  origin: THREE.Vector3,
-  dest: THREE.Vector3,
+  origin: Vector3,
+  dest: Vector3,
   hit: MovementResult["hit"]
 ): MovementResult {
   const attach = findWalkableAttachmentAt(creature.area, dest, creature.room);
@@ -138,7 +138,7 @@ function finishExternal(
     status: moved < 1e-8 ? MovementStatus.Blocked : MovementStatus.Moving,
     origin,
     finalPosition: finalPos,
-    acceptedDisplacement: new THREE.Vector3(
+    acceptedDisplacement: new Vector3(
       finalPos.x - origin.x,
       finalPos.y - origin.y,
       finalPos.z - origin.z
@@ -155,7 +155,7 @@ function finishExternal(
  */
 export function tickExternalForceStep(
   creature: Creature,
-  desiredDisplacement: THREE.Vector3,
+  desiredDisplacement: Vector3,
   delta = 0
 ): MovementResult {
   setMovementAuthority(creature, MovementAuthority.ExternalForce);

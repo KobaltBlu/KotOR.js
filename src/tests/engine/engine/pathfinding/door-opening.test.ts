@@ -5,7 +5,7 @@
  * @jest-environment node
  */
 import { describe, expect, it } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { findOpeningDoorOnLine, isDoorAboutToOpen } from "@engine/pathfinding/door-opening";
@@ -18,7 +18,7 @@ function door(opts: {
   y?: number;
 } = {}): any {
   const self: any = {
-    position: new THREE.Vector3(opts.x ?? 21.12, opts.y ?? 20.71, 0),
+    position: new Vector3(opts.x ?? 21.12, opts.y ?? 20.71, 0),
     alsoOpenState: opts.also ?? ModuleDoorOpenState.CLOSED,
     isOpen: () => !!opts.open,
     actionQueue: [] as any[],
@@ -29,8 +29,8 @@ function door(opts: {
   return self;
 }
 
-const from = new THREE.Vector3(22.88, 20.61, 0);
-const to = new THREE.Vector3(15.42, 20.12, 0);
+const from = new Vector3(22.88, 20.61, 0);
+const to = new Vector3(15.42, 20.12, 0);
 
 describe("door-opening", () => {
   it("a closed door with its own open queued is about to open", () => {

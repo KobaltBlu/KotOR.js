@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 const mockHasWalkLineClear = jest.fn();
 
@@ -43,13 +43,13 @@ describe("path-hops-clear", () => {
       ok: false,
       code: WalkLineHitCode.NonWalk,
       clearT: 0.4,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
     });
     expect(
       isWalkmeshEdgeWalkClear(
         {} as any,
-        new THREE.Vector3(),
-        new THREE.Vector3(2, 0, 0)
+        new Vector3(),
+        new Vector3(2, 0, 0)
       )
     ).toBe(false);
   });
@@ -59,13 +59,13 @@ describe("path-hops-clear", () => {
       ok: false,
       code: WalkLineHitCode.DetailedBlock,
       clearT: 0,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
     });
     expect(
       isWalkmeshEdgeWalkClear(
         {} as any,
-        new THREE.Vector3(),
-        new THREE.Vector3(2, 0, 0)
+        new Vector3(),
+        new Vector3(2, 0, 0)
       )
     ).toBe(false);
   });
@@ -75,13 +75,13 @@ describe("path-hops-clear", () => {
       ok: true,
       code: WalkLineHitCode.Ok,
       clearT: 1,
-      clearPoint: new THREE.Vector3(2, 0, 0),
+      clearPoint: new Vector3(2, 0, 0),
     });
     expect(
       isWalkmeshEdgeWalkClear(
         {} as any,
-        new THREE.Vector3(),
-        new THREE.Vector3(2, 0, 0)
+        new Vector3(),
+        new Vector3(2, 0, 0)
       )
     ).toBe(true);
   });
@@ -91,13 +91,13 @@ describe("path-hops-clear", () => {
       ok: false,
       code: WalkLineHitCode.NonWalk,
       clearT: 0.5,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
     });
     expect(
       isWalkmeshHopBlocked(
         {} as any,
-        new THREE.Vector3(),
-        new THREE.Vector3(1, 0, 0)
+        new Vector3(),
+        new Vector3(1, 0, 0)
       )
     ).toBe(true);
   });
@@ -107,13 +107,13 @@ describe("path-hops-clear", () => {
       ok: false,
       code: WalkLineHitCode.Creature,
       clearT: 0,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
     });
     expect(
       isWalkmeshHopBlocked(
         {} as any,
-        new THREE.Vector3(),
-        new THREE.Vector3(1, 0, 0)
+        new Vector3(),
+        new Vector3(1, 0, 0)
       )
     ).toBe(false);
   });
@@ -123,10 +123,10 @@ describe("path-hops-clear", () => {
       ok: false,
       code: WalkLineHitCode.DetailedBlock,
       clearT: 0.3,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
     });
-    const from = new THREE.Vector3();
-    const to = new THREE.Vector3(1, 0, 0);
+    const from = new Vector3();
+    const to = new Vector3(1, 0, 0);
     expect(isWalkmeshHopBlocked({} as any, from, to, undefined, 0)).toBe(false);
     expect(
       isWalkmeshHopBlocked(
@@ -141,12 +141,12 @@ describe("path-hops-clear", () => {
 
   it("pathHopsAreWalkClear skips when area has no walkFaces", () => {
     const path = {
-      points: [{ vector: new THREE.Vector3(1, 0, 0) }],
+      points: [{ vector: new Vector3(1, 0, 0) }],
     } as ComputedPath;
     expect(
       pathHopsAreWalkClear(
         { walkFaces: [] } as any,
-        new THREE.Vector3(),
+        new Vector3(),
         path
       )
     ).toBe(true);
@@ -154,7 +154,7 @@ describe("path-hops-clear", () => {
   });
 
   it("pathHopsAreWalkClear skips zero-length duplicated origin hop", () => {
-    const origin = new THREE.Vector3(78.945, 76.022, 0);
+    const origin = new Vector3(78.945, 76.022, 0);
     mockHasWalkLineClear.mockReturnValue({
       ok: true,
       code: WalkLineHitCode.Ok,
@@ -164,7 +164,7 @@ describe("path-hops-clear", () => {
     const path = {
       points: [
         { vector: origin.clone() },
-        { vector: new THREE.Vector3(80, 73, 0) },
+        { vector: new Vector3(80, 73, 0) },
       ],
     } as ComputedPath;
     expect(
@@ -183,27 +183,27 @@ describe("path-hops-clear", () => {
       ok: false,
       code: WalkLineHitCode.NonWalk,
       clearT: 0,
-      clearPoint: new THREE.Vector3(),
+      clearPoint: new Vector3(),
     });
     const path = {
-      points: [{ vector: new THREE.Vector3(1, 0, 0) }],
+      points: [{ vector: new Vector3(1, 0, 0) }],
     } as ComputedPath;
     expect(
       pathHopsAreWalkClear(
         { walkFaces: [{}] } as any,
-        new THREE.Vector3(),
+        new Vector3(),
         path
       )
     ).toBe(false);
   });
 
   it("findWalkClearDetour prefers a candidate clear to dest", () => {
-    const from = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(5, 0, 0);
+    const from = new Vector3(0, 0, 0);
+    const dest = new Vector3(5, 0, 0);
     mockHasWalkLineClear.mockImplementation((
       _area: unknown,
-      a: THREE.Vector3,
-      b: THREE.Vector3
+      a: Vector3,
+      b: Vector3
     ) => {
       // Clear from origin to eastern ring points; clear from those to dest
       const fromOrigin = a.x === 0 && a.y === 0;
@@ -222,12 +222,12 @@ describe("path-hops-clear", () => {
   });
 
   it("findWalkClearDetour picks the clear-to-dest candidate closest to dest within the first successful ring", () => {
-    const from = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(10, 0, 0);
+    const from = new Vector3(0, 0, 0);
+    const dest = new Vector3(10, 0, 0);
     mockHasWalkLineClear.mockImplementation((
       _area: unknown,
-      a: THREE.Vector3,
-      b: THREE.Vector3
+      a: Vector3,
+      b: Vector3
     ) => {
       const fromOrigin = Math.hypot(a.x, a.y) < 1e-6;
       if(fromOrigin){
@@ -251,13 +251,13 @@ describe("path-hops-clear", () => {
   });
 
   it("findWalkClearDetour does not search outer rings once an inner clear-to-dest exists", () => {
-    const from = new THREE.Vector3(0, 0, 0);
-    const dest = new THREE.Vector3(10, 0, 0);
+    const from = new Vector3(0, 0, 0);
+    const dest = new Vector3(10, 0, 0);
     let maxProbeRadius = 0;
     mockHasWalkLineClear.mockImplementation((
       _area: unknown,
-      a: THREE.Vector3,
-      b: THREE.Vector3
+      a: Vector3,
+      b: Vector3
     ) => {
       const fromOrigin = Math.hypot(a.x, a.y) < 1e-6;
       if(fromOrigin){
@@ -282,13 +282,13 @@ describe("path-hops-clear", () => {
   });
 
   it("findWalkClearDetour rebases off-walkmesh origins to nearest walkable", () => {
-    const from = new THREE.Vector3(0, 0, 0);
-    const safe = new THREE.Vector3(0.4, 0, 0);
-    const dest = new THREE.Vector3(5, 0, 0);
+    const from = new Vector3(0, 0, 0);
+    const safe = new Vector3(0.4, 0, 0);
+    const dest = new Vector3(5, 0, 0);
     mockHasWalkLineClear.mockImplementation((
       _area: unknown,
-      a: THREE.Vector3,
-      b: THREE.Vector3
+      a: Vector3,
+      b: Vector3
     ) => {
       const fromSafe = Math.hypot(a.x - 0.4, a.y) < 1e-6;
       const toDest = Math.abs(b.x - 5) < 0.01 && Math.abs(b.y) < 0.01;
@@ -306,7 +306,7 @@ describe("path-hops-clear", () => {
       return { ok: true, code: WalkLineHitCode.Ok, clearT: 1, clearPoint: b.clone() };
     });
     const area = {
-      isPointWalkable: (p: THREE.Vector3) => Math.hypot(p.x, p.y) > 0.2,
+      isPointWalkable: (p: Vector3) => Math.hypot(p.x, p.y) > 0.2,
       getNearestWalkablePoint: () => safe.clone(),
     } as any;
     const detour = findWalkClearDetour(area, from, dest);
@@ -321,17 +321,17 @@ describe("path-hops-clear", () => {
         ok: false,
         code: WalkLineHitCode.NonWalk,
         clearT: 0,
-        clearPoint: new THREE.Vector3(),
+        clearPoint: new Vector3(),
       })
       .mockReturnValueOnce({
         ok: true,
         code: WalkLineHitCode.Ok,
         clearT: 1,
-        clearPoint: new THREE.Vector3(),
+        clearPoint: new Vector3(),
       });
     const points = [
-      { vector: new THREE.Vector3(1, 0, 0) },
-      { vector: new THREE.Vector3(2, 0, 0) },
+      { vector: new Vector3(1, 0, 0) },
+      { vector: new Vector3(2, 0, 0) },
     ];
     const path = {
       points,
@@ -339,7 +339,7 @@ describe("path-hops-clear", () => {
     } as unknown as ComputedPath;
     const dropped = dropWalkmeshBlockedPathPrefix(
       {} as any,
-      new THREE.Vector3(),
+      new Vector3(),
       path
     );
     expect(dropped).toBe(1);

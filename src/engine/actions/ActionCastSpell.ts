@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { canUseForcePowersByAIState } from "@engine/module/creature/ai-state";
 import { Action } from "@engine/actions/Action";
 import { SpellCastInstance } from "@engine/combat";
@@ -45,7 +45,7 @@ const INSTANT_CAST_FLAG = 0x40000000;
 export class ActionCastSpell extends Action {
 
   spell: any = {}
-  targetPosition: THREE.Vector3 = new THREE.Vector3();
+  targetPosition: Vector3 = new Vector3();
   spellCastInstance: SpellCastInstance | undefined;
   private castStarted = false;
   /** True once force points for this cast have been spent. */

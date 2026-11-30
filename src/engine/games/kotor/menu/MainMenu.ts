@@ -1,4 +1,6 @@
 import { AudioLoader } from "@engine/audio/AudioLoader";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GameState } from "@engine/runtime/GameState";
@@ -6,7 +8,6 @@ import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
@@ -37,7 +38,7 @@ export class MainMenu extends GameMenu {
   LBL_NEWCONTENT: GUILabel;
   BTN_WARP: GUIButton;
   BTN_EXIT: GUIButton;
-  _3dViewModel: OdysseyModel3D;
+  _3dViewModel: GpuOdysseyModel;
   _3dView: LBL_3DView;
   bgMusicBuffer: ArrayBuffer;
   bgMusicResRef: string = 'mus_theme_cult';
@@ -121,12 +122,12 @@ export class MainMenu extends GameMenu {
         this._3dView = new LBL_3DView();
         this._3dView.setControl(this.LBL_3DVIEW);
         this._3dView.visible = true;
-        this.LBL_3DVIEW.setFillTexture(this._3dView.texture.texture);
+        this.LBL_3DVIEW.setFillTarget(this._3dView.textureName);
         this.LBL_3DVIEW.setFillOpaque(true);
 
-        OdysseyModel3D.FromMDL(mdl, {
+        GameModels.create(mdl, {
           context: this._3dView
-        }).then((model: OdysseyModel3D) => {
+        }).then((model: GpuOdysseyModel) => {
           this._3dViewModel = model;
 
           this._3dView.camera.position.copy(model.camerahook.position);

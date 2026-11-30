@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Color } from "@math";
 import { IOdysseyModelFlare } from "@core/interface/odyssey/IOdysseyModelFlare";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { IOdysseyArrayDefinition } from "@core/interface/odyssey/IOdysseyArrayDefinition";
@@ -30,11 +30,10 @@ export class OdysseyModelNodeLight extends OdysseyModelNode {
     colorShifts: [],
     textures: []
   };
-  color: THREE.Color;
+  color: Color;
   radius: number = 1;
   intensity: number = 1;
   multiplier: number = 1;
-  // light: THREE.Light;
 
   flareSizesArrayDefinition: IOdysseyArrayDefinition;
   flarePositionsArrayDefinition: IOdysseyArrayDefinition;

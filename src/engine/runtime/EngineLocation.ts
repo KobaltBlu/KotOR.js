@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 
 /**
@@ -11,14 +11,14 @@ import type { Area } from "@engine/module/Area";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export default class EngineLocation {
-  position: THREE.Vector3;
-  rotation: THREE.Vector3;
+  position: Vector3;
+  rotation: Vector3;
   area?: Area;
   facing: number;
 
   constructor(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, area?: Area){
-    this.position = new THREE.Vector3(x, y, z);
-    this.rotation = new THREE.Vector3(rx, ry, rz);
+    this.position = new Vector3(x, y, z);
+    this.rotation = new Vector3(rx, ry, rz);
     this.area = area;
     this.updateFacing();
   }

@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it } from "@jest/globals";
-import * as THREE from "three";
+import { Box3, Euler, Matrix4, Vector3 } from "@math";
 import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/door-walkmesh-matrix";
 import { isStaticWalkClearOnWalkMesh } from "@engine/pathfinding/static-walk-blockers-mesh";
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/static-walk-blockers";
@@ -11,7 +11,7 @@ import { createWalkHitInfo, WalkHitKind } from "@engine/pathfinding/walk-hit-inf
 import type { Area } from "@engine/module/Area";
 import type { Placeable } from "@engine/module/Placeable";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
-import type { OdysseyFace3 } from "@engine/render/three/odyssey";
+import type { OdysseyFace3 } from "@engine/render/odyssey";
 
 /** Same rule as player-control-policy.projectOntoTangent (avoid importing GameState). */
 function projectOntoTangent(
@@ -19,8 +19,8 @@ function projectOntoTangent(
   desiredY: number,
   normalX: number,
   normalY: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
+  out: Vector3
+): Vector3 {
   const nLen = Math.hypot(normalX, normalY);
   if(nLen < 1e-8){
     return out.set(desiredX, desiredY, 0);
@@ -37,16 +37,16 @@ function projectOntoTangent(
 }
 
 /** plc_desk1-style flat Nonwalk rectangle (local verts + header.position). */
-function makeDesk1Wok(headerPosition: THREE.Vector3): OdysseyWalkMesh {
+function makeDesk1Wok(headerPosition: Vector3): OdysseyWalkMesh {
   const vertices = [
-    new THREE.Vector3(1.60433, 0.415739, 0),
-    new THREE.Vector3(-1.59906, 0.415739, 0),
-    new THREE.Vector3(-1.59906, -0.421907, 0),
-    new THREE.Vector3(1.60433, -0.421907, 0),
+    new Vector3(1.60433, 0.415739, 0),
+    new Vector3(-1.59906, 0.415739, 0),
+    new Vector3(-1.59906, -0.421907, 0),
+    new Vector3(1.60433, -0.421907, 0),
   ];
   const surfacemat = { walk: false, walkCheck: true, label: "Nonwalk" };
   // Retail plc_desk1 stores zero face normals — Edge hits must derive XY from edges.
-  const zeroN = () => new THREE.Vector3(0, 0, 0);
+  const zeroN = () => new Vector3(0, 0, 0);
   const face0 = {
     a: 2, b: 3, c: 0,
     surfacemat,
@@ -55,12 +55,12 @@ function makeDesk1Wok(headerPosition: THREE.Vector3): OdysseyWalkMesh {
     materialIndex: 7,
     walkIndex: 7,
     normal: zeroN(),
-    pointInFace2d(pt: THREE.Vector3){
+    pointInFace2d(pt: Vector3){
       const wm = (this as OdysseyFace3).walkmesh!;
       const v1 = wm.vertices[this.a];
       const v2 = wm.vertices[this.b];
       const v3 = wm.vertices[this.c];
-      const sign = (p1: THREE.Vector3, p2: THREE.Vector3, p3: THREE.Vector3) =>
+      const sign = (p1: Vector3, p2: Vector3, p3: Vector3) =>
         (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y);
       const d1 = sign(pt, v1, v2);
       const d2 = sign(pt, v2, v3);
@@ -85,8 +85,8 @@ function makeDesk1Wok(headerPosition: THREE.Vector3): OdysseyWalkMesh {
     vertices,
     faces: [face0, face1],
     walkableFaces: [],
-    matrixWorld: new THREE.Matrix4(),
-    mat4: new THREE.Matrix4(),
+    matrixWorld: new Matrix4(),
+    mat4: new Matrix4(),
   } as unknown as OdysseyWalkMesh;
   face0.walkmesh = wok;
   face1.walkmesh = wok;
@@ -95,30 +95,30 @@ function makeDesk1Wok(headerPosition: THREE.Vector3): OdysseyWalkMesh {
 
 describe("composeObjectWalkmeshLocalToWorld placeable header.position", () => {
   it("applies BWM header.position offset like door DWK", () => {
-    const out = new THREE.Matrix4();
-    const plcPos = new THREE.Vector3(67.5, 66.0, 0);
-    const plcRot = new THREE.Euler(0, 0, 0);
-    const headerPos = new THREE.Vector3(0, 0.04, 0);
+    const out = new Matrix4();
+    const plcPos = new Vector3(67.5, 66.0, 0);
+    const plcRot = new Euler(0, 0, 0);
+    const headerPos = new Vector3(0, 0.04, 0);
     composeObjectWalkmeshLocalToWorld(out, plcPos, plcRot, headerPos);
 
-    const worldOrigin = new THREE.Vector3(0, 0, 0).applyMatrix4(out);
+    const worldOrigin = new Vector3(0, 0, 0).applyMatrix4(out);
     expect(worldOrigin.x).toBeCloseTo(plcPos.x, 5);
     expect(worldOrigin.y).toBeCloseTo(plcPos.y + 0.04, 5);
   });
 });
 
 describe("placeable desk footprint start-overlap escape", () => {
-  const plcPos = new THREE.Vector3(67.5, 66.0, 0);
-  const headerPos = new THREE.Vector3(0, 0.04, 0);
+  const plcPos = new Vector3(67.5, 66.0, 0);
+  const headerPos = new Vector3(0, 0.04, 0);
 
   it("blocks entering the desk footprint from outside", () => {
     const wok = makeDesk1Wok(headerPos);
     composeObjectWalkmeshLocalToWorld(
-      wok.matrixWorld, plcPos, new THREE.Euler(0, 0, 0), headerPos
+      wok.matrixWorld, plcPos, new Euler(0, 0, 0), headerPos
     );
     // Approach from −Y into the desk
-    const from = new THREE.Vector3(plcPos.x, plcPos.y - 1.2, 0.5);
-    const to = new THREE.Vector3(plcPos.x, plcPos.y, 0.5);
+    const from = new Vector3(plcPos.x, plcPos.y - 1.2, 0.5);
+    const to = new Vector3(plcPos.x, plcPos.y, 0.5);
     const result = isStaticWalkClearOnWalkMesh(wok, from, to, {
       personalSpace: 0.4,
     });
@@ -128,11 +128,11 @@ describe("placeable desk footprint start-overlap escape", () => {
   it("softClearStartOverlap allows stepping off an overlapping origin", () => {
     const wok = makeDesk1Wok(headerPos);
     composeObjectWalkmeshLocalToWorld(
-      wok.matrixWorld, plcPos, new THREE.Euler(0, 0, 0), headerPos
+      wok.matrixWorld, plcPos, new Euler(0, 0, 0), headerPos
     );
     // Origin on desk footprint (header shifts Y by +0.04)
-    const from = new THREE.Vector3(plcPos.x, plcPos.y + 0.04, 0.5);
-    const to = new THREE.Vector3(plcPos.x, plcPos.y - 1.2, 0.5);
+    const from = new Vector3(plcPos.x, plcPos.y + 0.04, 0.5);
+    const to = new Vector3(plcPos.x, plcPos.y - 1.2, 0.5);
     const hard = isStaticWalkClearOnWalkMesh(wok, from, to, {
       personalSpace: 0.4,
       softClearStartOverlap: false,
@@ -149,12 +149,12 @@ describe("placeable desk footprint start-overlap escape", () => {
   it("softClearStartOverlap still blocks edge-graze into the desk (collide/slide)", () => {
     const wok = makeDesk1Wok(headerPos);
     composeObjectWalkmeshLocalToWorld(
-      wok.matrixWorld, plcPos, new THREE.Euler(0, 0, 0), headerPos
+      wok.matrixWorld, plcPos, new Euler(0, 0, 0), headerPos
     );
     // Outside footprint but personal-space touches the −Y edge
     const edgeY = plcPos.y + 0.04 - 0.421907;
-    const from = new THREE.Vector3(plcPos.x, edgeY - 0.35, 0.5);
-    const to = new THREE.Vector3(plcPos.x, edgeY + 0.1, 0.5);
+    const from = new Vector3(plcPos.x, edgeY - 0.35, 0.5);
+    const to = new Vector3(plcPos.x, edgeY + 0.1, 0.5);
     const soft = isStaticWalkClearOnWalkMesh(wok, from, to, {
       personalSpace: 0.4,
       softClearStartOverlap: true,
@@ -165,12 +165,12 @@ describe("placeable desk footprint start-overlap escape", () => {
   it("softClearStartOverlap allows leaving when start-circle already touches an edge", () => {
     const wok = makeDesk1Wok(headerPos);
     composeObjectWalkmeshLocalToWorld(
-      wok.matrixWorld, plcPos, new THREE.Euler(0, 0, 0), headerPos
+      wok.matrixWorld, plcPos, new Euler(0, 0, 0), headerPos
     );
     const edgeY = plcPos.y + 0.04 - 0.421907;
     // Start grazes −Y edge; dest steps further away (clear of inflated footprint)
-    const from = new THREE.Vector3(plcPos.x, edgeY - 0.35, 0.5);
-    const to = new THREE.Vector3(plcPos.x, edgeY - 1.2, 0.5);
+    const from = new Vector3(plcPos.x, edgeY - 0.35, 0.5);
+    const to = new Vector3(plcPos.x, edgeY - 1.2, 0.5);
     const hard = isStaticWalkClearOnWalkMesh(wok, from, to, {
       personalSpace: 0.4,
       softClearStartOverlap: false,
@@ -186,10 +186,10 @@ describe("placeable desk footprint start-overlap escape", () => {
   it("softClearStartOverlap still blocks a dest that stays on the desk", () => {
     const wok = makeDesk1Wok(headerPos);
     composeObjectWalkmeshLocalToWorld(
-      wok.matrixWorld, plcPos, new THREE.Euler(0, 0, 0), headerPos
+      wok.matrixWorld, plcPos, new Euler(0, 0, 0), headerPos
     );
-    const from = new THREE.Vector3(plcPos.x - 0.5, plcPos.y + 0.04, 0.5);
-    const to = new THREE.Vector3(plcPos.x + 0.5, plcPos.y + 0.04, 0.5);
+    const from = new Vector3(plcPos.x - 0.5, plcPos.y + 0.04, 0.5);
+    const to = new Vector3(plcPos.x + 0.5, plcPos.y + 0.04, 0.5);
     const soft = isStaticWalkClearOnWalkMesh(wok, from, to, {
       personalSpace: 0.4,
       softClearStartOverlap: true,
@@ -202,10 +202,10 @@ describe("placeable desk footprint start-overlap escape", () => {
     const plc = {
       id: 151,
       position: plcPos,
-      rotation: new THREE.Euler(0, 0, 0),
-      box: new THREE.Box3(
-        new THREE.Vector3(plcPos.x - 2, plcPos.y - 1, -1),
-        new THREE.Vector3(plcPos.x + 2, plcPos.y + 1, 2),
+      rotation: new Euler(0, 0, 0),
+      box: new Box3(
+        new Vector3(plcPos.x - 2, plcPos.y - 1, -1),
+        new Vector3(plcPos.x + 2, plcPos.y + 1, 2),
       ),
       syncWalkmeshMatrix(){
         composeObjectWalkmeshLocalToWorld(
@@ -216,8 +216,8 @@ describe("placeable desk footprint start-overlap escape", () => {
     } as unknown as Placeable;
 
     const area = { doors: [], placeables: [plc] } as unknown as Area;
-    const from = new THREE.Vector3(plcPos.x, plcPos.y + 0.04, 0);
-    const to = new THREE.Vector3(plcPos.x, plcPos.y - 1.2, 0);
+    const from = new Vector3(plcPos.x, plcPos.y + 0.04, 0);
+    const to = new Vector3(plcPos.x, plcPos.y - 1.2, 0);
 
     const hard = isStaticWalkClearDetailed(area, from, to, {
       personalSpace: 0.4,
@@ -238,17 +238,17 @@ describe("placeable desk footprint start-overlap escape", () => {
 
 describe("placeable desk Edge hit XY normals (angled slide)", () => {
   // Identity rotation: local +X is world +X (east edge at local x = +1.604).
-  const plcPos = new THREE.Vector3(66.5, 67.4, 0);
-  const headerPos = new THREE.Vector3(0, 0.04, 0);
+  const plcPos = new Vector3(66.5, 67.4, 0);
+  const headerPos = new Vector3(0, 0.04, 0);
 
   it("zero face normals still yield outward XY Edge normal on east approach", () => {
     const wok = makeDesk1Wok(headerPos);
     composeObjectWalkmeshLocalToWorld(
-      wok.matrixWorld, plcPos, new THREE.Euler(0, 0, 0), headerPos
+      wok.matrixWorld, plcPos, new Euler(0, 0, 0), headerPos
     );
     const eastX = plcPos.x + 1.60433;
-    const from = new THREE.Vector3(eastX + 0.4, plcPos.y + 0.04, 0.5);
-    const to = new THREE.Vector3(eastX - 0.05, plcPos.y + 0.04, 0.5);
+    const from = new Vector3(eastX + 0.4, plcPos.y + 0.04, 0.5);
+    const to = new Vector3(eastX - 0.05, plcPos.y + 0.04, 0.5);
     const hit = createWalkHitInfo();
     const result = isStaticWalkClearOnWalkMesh(wok, from, to, {
       personalSpace: 0.35,
@@ -266,12 +266,12 @@ describe("placeable desk Edge hit XY normals (angled slide)", () => {
   it("angled desired against Edge normal keeps along-edge slide component", () => {
     const wok = makeDesk1Wok(headerPos);
     composeObjectWalkmeshLocalToWorld(
-      wok.matrixWorld, plcPos, new THREE.Euler(0, 0, 0), headerPos
+      wok.matrixWorld, plcPos, new Euler(0, 0, 0), headerPos
     );
     const eastX = plcPos.x + 1.60433;
-    const from = new THREE.Vector3(eastX + 0.4, plcPos.y + 0.04, 0.5);
+    const from = new Vector3(eastX + 0.4, plcPos.y + 0.04, 0.5);
     // Angled into desk (−X) with +Y slide component (live Carth-style)
-    const to = new THREE.Vector3(eastX - 0.1, plcPos.y + 0.04 + 0.25, 0.5);
+    const to = new Vector3(eastX - 0.1, plcPos.y + 0.04 + 0.25, 0.5);
     const hit = createWalkHitInfo();
     const result = isStaticWalkClearOnWalkMesh(wok, from, to, {
       personalSpace: 0.35,
@@ -281,8 +281,8 @@ describe("placeable desk Edge hit XY normals (angled slide)", () => {
     expect(result.clear).toBe(false);
     expect(hit.kind).toBe(WalkHitKind.Edge);
 
-    const desired = new THREE.Vector3(to.x - from.x, to.y - from.y, 0);
-    const slide = new THREE.Vector3();
+    const desired = new Vector3(to.x - from.x, to.y - from.y, 0);
+    const slide = new Vector3();
     projectOntoTangent(desired.x, desired.y, hit.normal.x, hit.normal.y, slide);
     // −desired fallback would zero this; edge normal must keep +Y
     expect(Math.hypot(slide.x, slide.y)).toBeGreaterThan(0.15);

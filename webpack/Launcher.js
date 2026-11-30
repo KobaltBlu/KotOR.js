@@ -70,7 +70,6 @@ module.exports = (barName, color) => ({
   resolve: commonResolve,
   externals: {
     fs: 'window.fs',
-    three: 'THREE'
   },
   output: {
     filename: '[name].js',

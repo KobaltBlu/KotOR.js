@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
@@ -20,7 +20,7 @@ import { countPlayerVisibility } from "@engine/pathfinding/count-player-visibili
  * failure writes (−1,−1,−1) and returns false (spawn aborts / retries).
  */
 
-const _probe = new THREE.Vector3();
+const _probe = new Vector3();
 
 /** Sentinel before any candidate has scored for player visibility. */
 const NO_VISIBLE_CANDIDATE = 0x60;
@@ -46,7 +46,7 @@ export type OpenWalkLocationOptions = {
  */
 export function computeHeightAtPoint(
   area: Area | undefined,
-  point: THREE.Vector3
+  point: Vector3
 ): number {
   if(!area || !point) return point?.z ?? 0;
   const h = getWalkHeightAt(area, point);
@@ -60,11 +60,11 @@ export function computeHeightAtPoint(
 
 function tryCandidate(
   area: Area,
-  center: THREE.Vector3,
+  center: Vector3,
   x: number,
   y: number,
   options: OpenWalkLocationOptions,
-  out: THREE.Vector3
+  out: Vector3
 ): boolean {
   _probe.set(x, y, center.z);
   _probe.z = computeHeightAtPoint(area, _probe);
@@ -93,11 +93,11 @@ function tryCandidate(
 
 function searchRing(
   area: Area,
-  center: THREE.Vector3,
+  center: Vector3,
   r: number,
   step: number,
   options: OpenWalkLocationOptions,
-  out: THREE.Vector3
+  out: Vector3
 ): boolean {
   const minX = center.x - r;
   const maxX = center.x + r;
@@ -121,8 +121,8 @@ function searchRing(
  */
 export function findOpenWalkLocation(
   area: Area | undefined,
-  center: THREE.Vector3,
-  out: THREE.Vector3,
+  center: Vector3,
+  out: Vector3,
   options: OpenWalkLocationOptions = {}
 ): boolean {
   if(!area || !center || !out) return false;
@@ -153,8 +153,8 @@ export function findOpenWalkLocation(
  */
 export function findHiddenWalkLocation(
   area: Area | undefined,
-  center: THREE.Vector3,
-  out: THREE.Vector3,
+  center: Vector3,
+  out: Vector3,
   options: OpenWalkLocationOptions = {}
 ): boolean {
   if(!area || !center || !out) return false;
@@ -165,7 +165,7 @@ export function findHiddenWalkLocation(
   const LOS_RANGE = 30.0;
 
   let bestScore = NO_VISIBLE_CANDIDATE;
-  const candidate = new THREE.Vector3();
+  const candidate = new Vector3();
 
   const consider = (x: number, y: number, requireCenterLos: boolean): boolean => {
     _probe.set(x, y, center.z);

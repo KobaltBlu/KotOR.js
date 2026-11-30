@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine, AudioEmitter } from "@engine/audio";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
@@ -14,18 +13,9 @@ import { planPostLoadRevealFade } from "@engine/runtime/post-load-reveal-fade";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { ModulePlayEntrySequence } from "@engine/runtime/ModulePlayEntrySequence";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
-import { ITextureLoaderQueuedRef } from "@engine/interface/loaders/ITextureLoaderQueuedRef";
-import { collapseAreaRoomLightmaps } from "@engine/render/three/odyssey/OdysseyLightmapAtlas";
-import {
-  warmRoomGpuResources,
-  warmModuleGpu,
-  collectModuleGpuTextureTargets,
-  ModuleGpuWarmLog,
-} from "@engine/render/three/odyssey/warmRoomGpuResources";
-import { OdysseyUniformBuffers } from "@engine/render/three/odyssey/OdysseyUniformBuffers";
-import { OdysseyLightingBinder } from "@engine/render/three/odyssey/OdysseyLightingBinder";
+import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
+import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameLoop } from '@engine/runtime/GameLoop';
-import { OdysseyRenderPipeline } from '@engine/render/OdysseyRenderPipeline';
 
 /**
  * Module load/unload, area-transition fades, and post-load GPU warm-up.
@@ -168,23 +158,7 @@ export class ModuleLoadCoordinator {
       console.log('Module.loadScene');
       await module.loadScene();
 
-      await TextureLoader.LoadQueue( (ref: ITextureLoaderQueuedRef) => {
-        const material = ref.material as any;
-        if(material?.map){
-          GameState.renderer.initTexture(material.map);
-        }
-      });
-
-      try {
-        collapseAreaRoomLightmaps(module.area?.rooms || []);
-      }catch(e){
-        console.warn('Lightmap atlas collapse failed', e);
-      }
-
-      // Full GPU warm-up under LoadScreen: maps/lightmaps/env/bump/grass + programs.
-      // Moves first-visible stalls off gameplay VIS / frustum reveals.
-      const rooms = module.area?.rooms || [];
-      warmRoomGpuResources(rooms, GameState.renderer);
+      await TextureLoader.LoadQueue();
 
       module.initEventQueue();
 
@@ -202,7 +176,6 @@ export class ModuleLoadCoordinator {
         prepare: async () => {
           ModuleLoadCoordinator.ResetModuleAudio();
 
-          GameState.renderer.setClearColor( new THREE.Color(GameState.module.area.sun.fogColor) );
 
           console.log('Area.initAreaObjects');
           // minigame areas: no party InGame HUD (swoop/turret).
@@ -262,7 +235,6 @@ export class ModuleLoadCoordinator {
     GameState.scene.visible = false;
     EngineModeController.SetEngineMode(EngineMode.LOADING);
     GameState.GameObjectManager.Reset();
-    GameState.renderer.setClearColor(new THREE.Color(0, 0, 0));
     GameState.AlphaTest = 0;
     GameState.holdWorldFadeInForDialog = false;
     GameState.areaTransitionPending = false;
@@ -273,7 +245,6 @@ export class ModuleLoadCoordinator {
     const audioEngine = AudioEngine.GetAudioEngine();
     audioEngine.reset();
 
-    GameState.lightManager.clearLights();
     GameState.windManager.clear();
     GameState.grassManager?.clear();
 
@@ -323,42 +294,19 @@ export class ModuleLoadCoordinator {
   }
 
   /**
-   * Upload textures, compile shaders, and draw all module geometry once while
-   * the load screen is up (after camera / VIS frustum are primed).
+   * Build the area's rooms and objects on the GPU and compile their pipelines
+   * while the load screen is up (after camera / VIS are primed), so the first
+   * revealed frames don't stall.
    */
   static async warmModuleGpuForArea(): Promise<void> {
-    const area = GameState.module?.area;
-    const renderer = GameState.renderer;
-    const camera = GameState.currentCamera;
-    const scene = GameState.scene;
-    if(!area || !renderer || !camera){
+    const view = GpuAreaView.instance;
+    if(!view || !GameState.module?.area){
       return;
     }
-
-    const skipRoots = new Set<THREE.Object3D>();
-    if(GameState.group?.debug){
-      skipRoots.add(GameState.group.debug);
-    }
-
     GameLoop.updateViewportFrustum();
-    GameLoop.updateShadowSystems(0, GameState.PartyManager.getCurrentPlayer()?.position ?? GameState.currentCameraPosition);
-
-    await warmModuleGpu({
-      renderer,
-      scene,
-      camera,
-      textureTargets: collectModuleGpuTextureTargets(area, GameState.PartyManager.party),
-      skipRoots,
-      colorTargetTemplate: OdysseyRenderPipeline.composer?.readBuffer ?? null,
-      beforeRender: () => {
-        OdysseyUniformBuffers.beginFrame(renderer);
-        OdysseyLightingBinder.packShadowUbo(GameState.odysseyShadowManager);
-        if(GameState.areShadowsEnabled()){
-          GameState.odysseyShadowManager?.markShadowMapForRender(renderer);
-        }
-      },
-    });
-
-    ModuleGpuWarmLog.startPostRevealFrameWatch(120);
+    flushWorldMatrices();
+    GpuAreaView.present();
+    await view.whenReady();
   }
+
 }

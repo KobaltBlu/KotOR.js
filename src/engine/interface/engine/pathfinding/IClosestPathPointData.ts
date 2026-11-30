@@ -1,3 +1,4 @@
+import type { Vector3 } from "@math";
 import type { PathPoint } from "@engine/pathfinding/PathPoint";
 
 /**
@@ -13,5 +14,5 @@ import type { PathPoint } from "@engine/pathfinding/PathPoint";
 export interface IClosestPathPointData {
   point_a: PathPoint, 
   point_b: PathPoint, 
-  closest_position_on_line: THREE.Vector3
+  closest_position_on_line: Vector3
 }

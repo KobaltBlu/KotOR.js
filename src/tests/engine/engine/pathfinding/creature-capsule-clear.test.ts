@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 
 const mockParty: unknown[] = [];
@@ -25,7 +25,7 @@ function creature(id: number, x: number, y: number): Creature {
   return {
     id,
     objectType: GameObjectType.Creature,
-    position: new THREE.Vector3(x, y, 0),
+    position: new Vector3(x, y, 0),
     isDead: () => false,
     isPartyMember: () => mockParty.includes(id),
     getAppearance: () => ({ creperspace: 0.4 }),
@@ -44,8 +44,8 @@ describe("isCreatureCapsuleClear", () => {
 
     const result = isCreatureCapsuleClear(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(5, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(5, 0, 0),
       { owner }
     );
 
@@ -60,8 +60,8 @@ describe("isCreatureCapsuleClear", () => {
 
     const result = isCreatureCapsuleClear(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(5, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(5, 0, 0),
       { owner, allowPartyCreatures: true }
     );
 
@@ -76,8 +76,8 @@ describe("isCreatureCapsuleClear", () => {
 
     const result = isCreatureCapsuleClear(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(-1, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(-1, 0, 0),
       { owner }
     );
 
@@ -92,8 +92,8 @@ describe("isCreatureCapsuleClear", () => {
 
     const result = isCreatureCapsuleClear(
       area,
-      new THREE.Vector3(0.7, 0, 0),
-      new THREE.Vector3(0.85, 0, 0),
+      new Vector3(0.7, 0, 0),
+      new Vector3(0.85, 0, 0),
       { owner }
     );
 
@@ -108,8 +108,8 @@ describe("isCreatureCapsuleClear", () => {
 
     const result = isCreatureCapsuleClear(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(5, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(5, 0, 0),
       { owner }
     );
 
@@ -123,8 +123,8 @@ describe("isCreatureCapsuleClear", () => {
 
     const result = isCreatureCapsuleClear(
       area,
-      new THREE.Vector3(0.7, 0, 0),
-      new THREE.Vector3(0.7, 0.25, 0),
+      new Vector3(0.7, 0, 0),
+      new Vector3(0.7, 0.25, 0),
       { owner }
     );
 
@@ -138,8 +138,8 @@ describe("isCreatureCapsuleClear", () => {
 
     const result = isCreatureCapsuleClear(
       area,
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(5, 0, 0),
+      new Vector3(0, 0, 0),
+      new Vector3(5, 0, 0),
       { owner, softClearStartOverlap: false }
     );
 

@@ -5,7 +5,7 @@
  *   KOTOR_PERF=1 npx jest src/tests/odyssey/OdysseyWalkMesh.edge-query.perf.test.ts
  */
 import { describe, expect, it } from "@jest/globals";
-import * as THREE from "three";
+import { Box3, Vector3 } from "@math";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 
@@ -14,8 +14,8 @@ const RUN_PERF = process.env.KOTOR_PERF === "1";
 function makeEdge(
   wok: OdysseyWalkMesh,
   index: number,
-  start: THREE.Vector3,
-  end: THREE.Vector3
+  start: Vector3,
+  end: Vector3
 ): WalkmeshEdge {
   const edge = new WalkmeshEdge(-1);
   edge.setWalkmesh(wok);
@@ -42,8 +42,8 @@ function buildSyntheticWalkmesh(edgeCount = 2048): OdysseyWalkMesh {
       makeEdge(
         wok,
         n++,
-        new THREE.Vector3(ox, oy, 0),
-        new THREE.Vector3(ox + 0.8, oy, 0)
+        new Vector3(ox, oy, 0),
+        new Vector3(ox + 0.8, oy, 0)
       );
     }
   }
@@ -52,7 +52,7 @@ function buildSyntheticWalkmesh(edgeCount = 2048): OdysseyWalkMesh {
 }
 
 function timeQueries(wok: OdysseyWalkMesh, iterations: number, warm: boolean): number {
-  const query = new THREE.Box3();
+  const query = new Box3();
   const out: WalkmeshEdge[] = [];
   if(warm){
     // Touch a few sectors so the LRU is hot before the timed loop.
@@ -60,8 +60,8 @@ function timeQueries(wok: OdysseyWalkMesh, iterations: number, warm: boolean): n
       const cx = (i % 8) * 6 + 0.5;
       const cy = Math.floor(i / 8) * 6 + 0.5;
       query.set(
-        new THREE.Vector3(cx - 0.5, cy - 0.5, -0.5),
-        new THREE.Vector3(cx + 0.5, cy + 0.5, 0.5)
+        new Vector3(cx - 0.5, cy - 0.5, -0.5),
+        new Vector3(cx + 0.5, cy + 0.5, 0.5)
       );
       wok.getEdgesInBox(query, out);
     }

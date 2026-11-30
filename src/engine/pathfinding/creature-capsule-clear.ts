@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
@@ -63,8 +63,8 @@ function isPartyCreature(creature: GameObject): boolean {
  */
 export function isCreatureCapsuleClear(
   area: Area | undefined,
-  from: THREE.Vector3,
-  to: THREE.Vector3,
+  from: Vector3,
+  to: Vector3,
   options: {
     owner?: GameObject;
     /** Self personal space before the +0.01 inflate. */

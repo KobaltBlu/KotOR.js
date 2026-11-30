@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
 import {
@@ -20,8 +20,8 @@ const ANGLE_STEP = Math.PI / 4; // 0.7853982
 /** multipliers: index 4 (180°) best, then ±135°, etc. */
 const ANGLE_WEIGHT = [1, 4, 16, 64, 256, 64, 16, 4];
 
-const _toward = new THREE.Vector3();
-const _candidate = new THREE.Vector3();
+const _toward = new Vector3();
+const _candidate = new Vector3();
 
 /**
  * Clip destination along origin→ideal via walk-line clear / hasWalkLineClear.
@@ -29,9 +29,9 @@ const _candidate = new THREE.Vector3();
 function clipDirectLine(
   area: NonNullable<Creature["area"]>,
   owner: Creature,
-  origin: THREE.Vector3,
-  ideal: THREE.Vector3
-): THREE.Vector3 {
+  origin: Vector3,
+  ideal: Vector3
+): Vector3 {
   const perspace = getPathPersonalSpace(owner);
   const hit = hasWalkLineClear(area, origin, ideal, {
     owner,
@@ -52,9 +52,9 @@ function clipDirectLine(
  */
 export function findAwayVector(
   creature: Creature,
-  threat: THREE.Vector3,
+  threat: Vector3,
   range: number
-): THREE.Vector3 {
+): Vector3 {
   const origin = creature.position;
   const area = creature.area;
   const out = origin.clone();

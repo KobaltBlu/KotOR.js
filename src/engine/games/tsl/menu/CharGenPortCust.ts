@@ -1,7 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { CharGenPortCust as K1_CharGenPortCust } from "@engine/games/kotor/menu/CharGenPortCust";
-import * as THREE from "three";
 
 /**
  * CharGenPortCust class.

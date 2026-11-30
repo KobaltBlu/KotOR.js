@@ -1,7 +1,7 @@
 import type { Creature } from "@engine/module/Creature";
 import { GameState } from "@engine/runtime/GameState";
 import { getCreaturePersonalSpace } from "@engine/combat/attack-range";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { teleportObject } from "@engine/movement/teleport";
 import {
   setMovementAuthority,
@@ -17,7 +17,7 @@ import { MovementAuthority } from "@engine/movement/types";
  * @file party-soft-separate.ts
  */
 
-const _tmp = new THREE.Vector3();
+const _tmp = new Vector3();
 
 /**
  * Separate `creature` from other party members if personal spaces overlap.

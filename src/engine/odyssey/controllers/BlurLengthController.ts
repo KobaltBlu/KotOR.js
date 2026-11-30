@@ -25,8 +25,6 @@ export class BlurLengthController extends OdysseyController {
     if(manager.modelNode.emitter){
       const em = manager.modelNode.emitter;
       em.blurLength = data.value;
-      em.material.uniforms.blurLength.value = data.value;
-      em.material.uniformsNeedUpdate = true;
     }
   }
 
@@ -35,8 +33,6 @@ export class BlurLengthController extends OdysseyController {
       const em = manager.modelNode.emitter;
       const v = OdysseyController.lerp1(last, next, fl);
       em.blurLength = v;
-      em.material.uniforms.blurLength.value = v;
-      em.material.uniformsNeedUpdate = true;
     }
   }
 

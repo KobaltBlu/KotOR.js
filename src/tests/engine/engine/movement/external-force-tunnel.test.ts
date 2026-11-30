@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -38,7 +38,7 @@ jest.mock("@engine/movement/creature-movement-state", () => ({
     blockingObject: undefined,
     lastBlockingObject: undefined,
     collisionTime: 0,
-    actualVelocity: new THREE.Vector3(),
+    actualVelocity: new Vector3(),
   }),
 }));
 
@@ -57,19 +57,19 @@ jest.mock("@engine/movement/area-movement-queries", () => ({
 jest.mock("@engine/movement/wall-slide", () => ({
   collectBlockingWalkEdgeNormals: (
     _area: unknown,
-    _pt: THREE.Vector3,
+    _pt: Vector3,
     _r: number,
-    out: THREE.Vector3[]
+    out: Vector3[]
   ) => {
     out.length = 0;
-    out.push(new THREE.Vector3(0, 1, 0));
+    out.push(new Vector3(0, 1, 0));
     return out;
   },
   projectDesiredOntoNormals: (
     dx: number,
     dy: number,
-    normals: THREE.Vector3[],
-    out: THREE.Vector3
+    normals: Vector3[],
+    out: Vector3
   ) => {
     out.set(dx, dy, 0);
     for(const n of normals){
@@ -105,13 +105,13 @@ describe("ExternalForce wall tunnel guard", () => {
         code: -1,
         ok: false,
         clearT: 0,
-        clearPoint: new THREE.Vector3(0, 1.5, 0),
-        walkHit: { normal: new THREE.Vector3(0, 1, 0) },
+        clearPoint: new Vector3(0, 1.5, 0),
+        walkHit: { normal: new Vector3(0, 1, 0) },
       },
     });
 
     const creature = {
-      position: new THREE.Vector3(0, 1.5, 0),
+      position: new Vector3(0, 1.5, 0),
       area: {} as Area,
       room: undefined,
     } as unknown as Creature;
@@ -119,7 +119,7 @@ describe("ExternalForce wall tunnel guard", () => {
     // Desired into wall (−Y); wall normal +Y → projected slide ≈ 0
     const result = resolveExternalForceStep(
       creature,
-      new THREE.Vector3(0, -5, 0)
+      new Vector3(0, -5, 0)
     );
     expect(result.status).toBe(MovementStatus.Blocked);
     expect(result.finalPosition.y).toBeCloseTo(1.5);
@@ -127,7 +127,7 @@ describe("ExternalForce wall tunnel guard", () => {
 
   it("commits along-wall residual after projecting into-wall component away", () => {
     testStaticMovementMock.mockImplementation(
-      (_a: unknown, from: THREE.Vector3, to: THREE.Vector3) => {
+      (_a: unknown, from: Vector3, to: Vector3) => {
         if(Math.abs(to.y - from.y) > 0.01){
           return {
             clear: false,
@@ -136,7 +136,7 @@ describe("ExternalForce wall tunnel guard", () => {
               ok: false,
               clearT: 0,
               clearPoint: from.clone(),
-              walkHit: { normal: new THREE.Vector3(0, 1, 0) },
+              walkHit: { normal: new Vector3(0, 1, 0) },
             },
           };
         }
@@ -148,7 +148,7 @@ describe("ExternalForce wall tunnel guard", () => {
     );
 
     const creature = {
-      position: new THREE.Vector3(0, 1.0, 0),
+      position: new Vector3(0, 1.0, 0),
       area: {} as Area,
       room: undefined,
       attachToRoom: jest.fn(),
@@ -157,7 +157,7 @@ describe("ExternalForce wall tunnel guard", () => {
 
     const result = tickExternalForceStep(
       creature,
-      new THREE.Vector3(0.5, -0.2, 0),
+      new Vector3(0.5, -0.2, 0),
       0.016
     );
     expect(result.status).toBe(MovementStatus.Moving);

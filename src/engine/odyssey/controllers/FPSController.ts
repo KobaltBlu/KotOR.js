@@ -26,13 +26,6 @@ export class FPSController extends OdysseyController {
       const em = manager.modelNode.emitter;
       const fps = data.value;
       em.fps = fps;
-      em.material.uniforms.fps.value = fps;
-      if(fps > 0){
-        em.material.defines.FPS = '';
-      }else{
-        delete em.material.defines.FPS;
-      }
-      em.material.needsUpdate = true;
     }
   }
 
@@ -41,13 +34,6 @@ export class FPSController extends OdysseyController {
       const em = manager.modelNode.emitter;
       const fps = OdysseyController.lerp1(last, next, fl);
       em.fps = fps;
-      em.material.uniforms.fps.value = fps;
-      if(fps > 0){
-        em.material.defines.FPS = '';
-      }else{
-        delete em.material.defines.FPS;
-      }
-      em.material.needsUpdate = true;
     }
   }
 

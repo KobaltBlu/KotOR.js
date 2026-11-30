@@ -1,7 +1,10 @@
 import { GameObject } from "@engine/module/GameObject";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
-import * as THREE from "three";
-import { OdysseyModel3D, OdysseyObject3D } from "@engine/render/three/odyssey";
+import { Box3, Matrix4, Vector3 } from "@math";
+import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
+import { Node } from "@gpu/scene/Node";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameState } from "@engine/runtime/GameState";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
@@ -46,11 +49,11 @@ export class Trigger extends GameObject {
   lastObjectExited: GameObject;
   triggered: boolean;
 
-  trapModel: OdysseyModel3D;
+  trapModel: GpuOdysseyModel;
   trapAnimationState: ModuleDoorAnimState = ModuleDoorAnimState.DEFAULT;
   trapName: string = '';
 
-  reticleNode: OdysseyObject3D = new OdysseyObject3D();
+  reticleNode: Node = new Node();
   trapModelResRef: string;
   trapExplosionSound: string;
   trapTriggered: boolean;
@@ -73,7 +76,7 @@ export class Trigger extends GameObject {
 
     this.tag = '';
     this.vertices = [];
-    this.box = new THREE.Box3();
+    this.box = new Box3();
 
     this.triggered = false;
     this.highlightHeight = 0.10000000149011612;
@@ -112,10 +115,10 @@ export class Trigger extends GameObject {
     for(let i = 0; i < rooms.length; i++){
       let room = rooms[i];
       let model = room.model;
-      if(model instanceof OdysseyModel3D){
+      if(model){
         let pos = this.position.clone();
         if(this.boxContainsPoint(pos)){
-          let roomCenter = model.box.getCenter(new THREE.Vector3()).clone();
+          let roomCenter = model.box.getCenter(new Vector3()).clone();
           let distance = pos.distanceTo(roomCenter);
           if(distance < _distance){
             _distance = distance;
@@ -124,29 +127,6 @@ export class Trigger extends GameObject {
         }
       }
     }
-  }
-
-  getGeometry(){
-    const trigGeom = new THREE.BufferGeometry();
-
-    try{
-      const vertices = this.vertices.slice();
-      const holes: THREE.Vector2[][] = [];
-      const triangles = THREE.ShapeUtils.triangulateShape ( vertices, holes );
-      trigGeom.setIndex(triangles.flat());
-      trigGeom.setAttribute( 'position', new THREE.Float32BufferAttribute( vertices.map( (v: THREE.Vector3) => v.toArray() ).flat(), 3 ) );
-    }catch(e){
-      console.error('Trigger', 'Failed to generate faces', {
-        trigger: this,
-        error: e
-      })
-    }
-
-    // trigGeom.computeFaceNormals;
-    trigGeom.computeVertexNormals();
-    trigGeom.computeBoundingSphere();
-
-    return trigGeom;
   }
 
   load( onLoad?: Function ){
@@ -183,12 +163,11 @@ export class Trigger extends GameObject {
   loadTrap(){
     if(this.type == 2 && this.trapModelResRef && this.trapModelResRef != '***'){
       MDLLoader.loader.load(this.trapModelResRef).then( (trapMDL) => {
-        OdysseyModel3D.FromMDL(trapMDL, {
+        GameModels.create(trapMDL, {
           context: this.context,
           castShadow: false,
           receiveShadow: false,
-          mergeStatic: false
-        }).then( (model: OdysseyModel3D) => {
+        }).then( (model: GpuOdysseyModel) => {
           this.trapModel = model;
           this.container.add(model);
           if(this.trapDetected){
@@ -201,40 +180,61 @@ export class Trigger extends GameObject {
     }
   }
 
+  /** Id of this trigger's polygon in {@link DebugDraw}. */
+  readonly debugDrawId = DebugDraw.newId('trigger');
+
+  /**
+   * Vertices are local to the trigger. The box is their bounds under the
+   * container's current world matrix, stretched vertically so creatures on
+   * any floor height inside the footprint count.
+   */
+  private computePolygonBounds(){
+    this.box.setFromPoints(this.vertices);
+    if(!this.box.isEmpty()){
+      this.container.updateMatrixWorld();
+      this.box.applyMatrix4(this.container.matrixWorld as unknown as Matrix4);
+    }
+    this.box.min.z -= 100;
+    this.box.max.z += 100;
+  }
+
+  /**
+   * Trigger bounds come from the polygon, not from a model under the
+   * container, so the generic mesh-based refresh would leave the box empty.
+   */
+  computeBoundingBox(force: boolean = false){
+    if(force || this.collisionBoundsDirty || this.collisionMatrixDirty){
+      this.computePolygonBounds();
+      this.collisionBoundsDirty = false;
+      this.collisionMatrixDirty = false;
+    }
+    return this.box;
+  }
+
   buildGeometry(){
-    let trigGeom = this.getGeometry();
-
-    let material = new THREE.MeshBasicMaterial({
-      color: new THREE.Color( 0xFFFFFF ),
-      side: THREE.DoubleSide
-    });
-
+    let color = 0xFFFFFF;
     switch(this.getType()){
       case ModuleTriggerType.GENERIC:
-        material.color.setHex(0xFF0000)
+        color = 0xFF0000;
       break;
       case ModuleTriggerType.TRANSITION:
-        material.color.setHex(0x00FF00)
+        color = 0x00FF00;
       break;
       case ModuleTriggerType.TRAP:
-        material.color.setHex(0xFFEB00)
+        color = 0xFFEB00;
       break;
     }
 
-    this.mesh = new THREE.Mesh( trigGeom, material );
-    this.box.setFromObject(this.mesh);
-    this.box.min.z -= 100;
-    this.box.max.z += 100;
-    //this.box = this.mesh.box;
+    this.computePolygonBounds();
 
     /*
      * Orientation values are wrong in savegames. If rotation is not set they are always placed correctly
-     * // this.mesh.rotation.set(this.getXOrientation, this.getYOrientation, this.getZOrientation);
      */
 
-    this.mesh.userData.gameObject = this;
-    this.mesh.visible = false;
-    this.container.add(this.mesh);
+    DebugDraw.polygon(this.debugDrawId, DebugDrawChannel.TRIGGERS, this.vertices, color, 1, {
+      visible: false,
+      matrix: this.container.matrixWorld as unknown as Matrix4,
+    });
     GameState.group.triggers.add(this.container);
   }
 
@@ -356,9 +356,7 @@ export class Trigger extends GameObject {
     //Call the function to update the objectsInside array
     //this.autoUpdateObjectsInside;
 
-    if(this.mesh){
-      this.mesh.visible = ConfigClient.get('Game.debug.trigger_geometry_show') ? true : false;
-    }
+    DebugDraw.setVisible(this.debugDrawId, !!ConfigClient.get('Game.debug.trigger_geometry_show'));
   }
 
   /**
@@ -519,6 +517,7 @@ export class Trigger extends GameObject {
 
   destroy(): void {
     super.destroy();
+    DebugDraw.remove(this.debugDrawId);
 
     if(this.trapModel){
       this.trapModel.removeFromParent();

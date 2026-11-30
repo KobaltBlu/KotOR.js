@@ -126,3 +126,24 @@ export function insertGuiMoveToAbove(gff: GFFObject, control: GFFStruct, below: 
   setGuiMoveTo(control, 'DOWN', belowId);
   setGuiMoveTo(below, 'UP', controlId);
 }
+
+/**
+ * Insert `control` directly below `above` in the pad MOVETO chain: `above`
+ * now moves DOWN to `control`, and `control` moves DOWN to where `above` did.
+ */
+export function insertGuiMoveToBelow(gff: GFFObject, control: GFFStruct, above: GFFStruct): void {
+  const controlId = control.getFieldByLabel('ID')?.getValue();
+  const aboveId = above.getFieldByLabel('ID')?.getValue();
+  if(typeof controlId !== 'number' || typeof aboveId !== 'number') return;
+
+  const nextId = getGuiMoveTo(above, 'DOWN');
+  for(const other of getGuiControlsField(gff)?.getChildStructs() ?? []){
+    if(other === control) continue;
+    if(other.getFieldByLabel('ID')?.getValue() === nextId && getGuiMoveTo(other, 'UP') === aboveId){
+      setGuiMoveTo(other, 'UP', controlId);
+    }
+  }
+  setGuiMoveTo(control, 'UP', aboveId);
+  setGuiMoveTo(control, 'DOWN', nextId);
+  setGuiMoveTo(above, 'DOWN', controlId);
+}

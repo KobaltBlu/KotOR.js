@@ -7,20 +7,20 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
-const walkClear = jest.fn<(area: unknown, from: THREE.Vector3, to: THREE.Vector3) => boolean>();
+const walkClear = jest.fn<(area: unknown, from: Vector3, to: Vector3) => boolean>();
 
 jest.mock("@engine/runtime/GameState", () => ({ GameState: {} }));
 jest.mock("@engine/pathfinding/path-hops-clear", () => ({
-  isWalkmeshEdgeWalkClear: (area: unknown, from: THREE.Vector3, to: THREE.Vector3) =>
+  isWalkmeshEdgeWalkClear: (area: unknown, from: Vector3, to: Vector3) =>
     walkClear(area, from, to),
 }));
 
 import { AreaPath } from "@engine/module/area/AreaPath";
 
 function node(x: number, y: number){
-  return { vector: new THREE.Vector3(x, y, 0) };
+  return { vector: new Vector3(x, y, 0) };
 }
 
 describe("AreaPath.getClosestReachablePathPoint", () => {
@@ -34,7 +34,7 @@ describe("AreaPath.getClosestReachablePathPoint", () => {
     walkClear.mockImplementation((_a, _f, to) => to === reachable.vector);
     const got = AreaPath.prototype.getClosestReachablePathPoint.call(
       ctx,
-      new THREE.Vector3(79.52, 74.92, 0)
+      new Vector3(79.52, 74.92, 0)
     );
     expect(got).toBe(reachable);
     // Nearest-first: tested 2.51 then 3.30, stopped before the 4.04 node.
@@ -46,7 +46,7 @@ describe("AreaPath.getClosestReachablePathPoint", () => {
     const ctx = { points: [node(5, 0), near], area: {} };
     walkClear.mockReturnValue(true);
     expect(
-      AreaPath.prototype.getClosestReachablePathPoint.call(ctx, new THREE.Vector3())
+      AreaPath.prototype.getClosestReachablePathPoint.call(ctx, new Vector3())
     ).toBe(near);
   });
 
@@ -54,7 +54,7 @@ describe("AreaPath.getClosestReachablePathPoint", () => {
     const ctx = { points: [node(1, 0), node(2, 0)], area: {} };
     walkClear.mockReturnValue(false);
     expect(
-      AreaPath.prototype.getClosestReachablePathPoint.call(ctx, new THREE.Vector3())
+      AreaPath.prototype.getClosestReachablePathPoint.call(ctx, new Vector3())
     ).toBeUndefined();
   });
 });

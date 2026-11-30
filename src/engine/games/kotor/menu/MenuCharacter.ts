@@ -1,11 +1,12 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import { GameModels } from "@engine/render/gpu/GameModels";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUISlider, GUIControl } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/Creature";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
-import * as THREE from "three";
+import { Box3 } from "@math";
 import { OdysseyModel } from "@engine/odyssey";
 
 /**
@@ -85,9 +86,9 @@ export class MenuCharacter extends GameMenu {
   BTN_LEVELUP: GUIButton;
   BTN_CHANGE1: GUIButton;
   BTN_CHANGE2: GUIButton;
-  _3dViewModel: OdysseyModel3D;
+  _3dViewModel: GpuOdysseyModel;
   _3dView: LBL_3DView;
-  char: OdysseyModel3D;
+  char: GpuOdysseyModel;
   /** Invalidate overlapping async portrait loads (prevents duplicate meshes). */
   portraitGen: number = 0;
   /** Yaw applied by BTN_3DCHAR rotate (RotateCharacter ±10°). */
@@ -193,17 +194,16 @@ export class MenuCharacter extends GameMenu {
         this.BTN_AUTO?.hide();
         this.BTN_LEVELUP?.hide();
 
-        OdysseyModel3D.FromMDL(mdl, {
+        GameModels.create(mdl, {
           // manageLighting: false,
           context: this._3dView
-        }).then((model: OdysseyModel3D) => {
+        }).then((model: GpuOdysseyModel) => {
           //console.log('Model Loaded', model);
           this._3dViewModel = model;
           this._3dView.addModel(this._3dViewModel);
           this.attachPortraitCamera();
 
           TextureLoader.LoadQueue().then(() => {
-            this.LBL_3DCHAR.setFillTexture(this.LBL_3DCHAR.getFillTexture());
             this._3dViewModel.playAnimation(0, true);
             this._3dViewModel.update(1.0);
             resolve();
@@ -374,7 +374,7 @@ export class MenuCharacter extends GameMenu {
       objectCreature.equipment.ARMOR = new GameState.Module.Area.Item(creature.equipment.ARMOR.template);
     }
 
-    void objectCreature.loadModel().then( (model: OdysseyModel3D) => {
+    void objectCreature.loadModel().then( (model: GpuOdysseyModel) => {
       if(gen !== this.portraitGen || !this.bVisible){
         try{ model?.dispose?.(); }catch(e){}
         return;
@@ -382,11 +382,10 @@ export class MenuCharacter extends GameMenu {
       model.position.set(0, 0, 0);
       // Facing offset for charrec_light camerahook space (+ optional BTN_3DCHAR yaw)
       model.rotation.set(0, 0, -Math.PI / 2 + this.portraitYaw);
-      model.box = new THREE.Box3().setFromObject(model);
+      model.box = new Box3().setFromObject(model);
       this.char = model;
       const portraitAttachRoot = this._3dViewModel?.getRootOdysseyNode?.() || this._3dViewModel;
       portraitAttachRoot?.add(this.char);
-      this._3dView.bindModelLights(model);
       void TextureLoader.LoadQueue().then(() => {
         if(gen !== this.portraitGen || !this.char) return;
         this.char.playAnimation(this.getPortraitIdleAnim(goodEvil), true);

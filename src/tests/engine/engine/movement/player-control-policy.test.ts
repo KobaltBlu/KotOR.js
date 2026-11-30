@@ -3,7 +3,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import * as THREE from "three";
+import { Line3, Vector3 } from "@math";
 
 const testCreatureMovementMock = jest.fn();
 const testStaticMovementMock = jest.fn();
@@ -51,8 +51,8 @@ jest.mock("@engine/movement/area-movement-queries", () => ({
   // Thin drive probe — adapt legacy static-mock shape used by this suite.
   testDriveStepClear: (
     area: unknown,
-    from: THREE.Vector3,
-    to: THREE.Vector3,
+    from: Vector3,
+    to: Vector3,
     opts?: unknown
   ) => {
     const r = testStaticMovementMock(area, from, to, opts) as {
@@ -61,8 +61,8 @@ jest.mock("@engine/movement/area-movement-queries", () => ({
       walkHit?: {
         code?: number;
         clearT?: number;
-        clearPoint?: THREE.Vector3;
-        walkHit?: { normal?: THREE.Vector3 };
+        clearPoint?: Vector3;
+        walkHit?: { normal?: Vector3 };
       };
     };
     const wh = r?.walkHit ?? {};
@@ -100,14 +100,14 @@ function mockCreature(
   return {
     id,
     objectType: GameObjectType.Creature,
-    position: new THREE.Vector3(x, y, 0),
+    position: new Vector3(x, y, 0),
     area,
   } as unknown as Creature;
 }
 
 describe("projectOntoTangent", () => {
   it("removes the into-wall component of desired motion", () => {
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     // Outward wall normal faces player (−X); desired into +X wall
     projectOntoTangent(1, 1, -1, 0, out);
     expect(out.x).toBeCloseTo(0);
@@ -115,7 +115,7 @@ describe("projectOntoTangent", () => {
   });
 
   it("keeps escape motion along the normal", () => {
-    const out = new THREE.Vector3();
+    const out = new Vector3();
     projectOntoTangent(-1, 0, -1, 0, out);
     expect(out.x).toBeCloseTo(-1);
     expect(out.y).toBeCloseTo(0);
@@ -158,13 +158,13 @@ describe("resolvePlayerControlStep", () => {
         code: 0,
         ok: false,
         clearT: 0,
-        clearPoint: new THREE.Vector3(0, 0, 0),
+        clearPoint: new Vector3(0, 0, 0),
       },
     });
 
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(1, 0, 0)
+      new Vector3(1, 0, 0)
     );
     expect(result.status).toBe(MovementStatus.Blocked);
     expect(testCreatureMovementMock).toHaveBeenCalled();
@@ -191,13 +191,13 @@ describe("resolvePlayerControlStep", () => {
         code: 1,
         ok: true,
         clearT: 1,
-        clearPoint: new THREE.Vector3(1, 0, 0),
+        clearPoint: new Vector3(1, 0, 0),
       },
     });
 
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(1, 0, 0)
+      new Vector3(1, 0, 0)
     );
     // Ideal (+1,0) must not be accepted as clear walk-through
     expect(result.finalPosition.x).toBeLessThan(0.99);
@@ -226,11 +226,11 @@ describe("resolvePlayerControlStep", () => {
         code: 0,
         ok: false,
         clearT: 0,
-        clearPoint: new THREE.Vector3(0, 0, 0),
+        clearPoint: new Vector3(0, 0, 0),
       },
     });
 
-    resolvePlayerControlStep(player, new THREE.Vector3(1, 0, 0));
+    resolvePlayerControlStep(player, new Vector3(1, 0, 0));
     for(const call of testCreatureMovementMock.mock.calls){
       const opts = call[3] as { allowPartyCreatures?: boolean };
       expect(opts.allowPartyCreatures).toBe(false);
@@ -241,7 +241,7 @@ describe("resolvePlayerControlStep", () => {
     testCreatureMovementMock.mockReturnValue({ clear: true, raw: { clear: true } });
     let staticCalls = 0;
     testStaticMovementMock.mockImplementation(
-      (_area: unknown, from: THREE.Vector3, to: THREE.Vector3) => {
+      (_area: unknown, from: Vector3, to: Vector3) => {
         staticCalls += 1;
         // Ideal step from origin into the wall (first resolve static test)
         if(from.x === 0 && from.y === 0 && to.x > 0.5){
@@ -252,8 +252,8 @@ describe("resolvePlayerControlStep", () => {
               code: -1,
               ok: false,
               clearT: 0.2,
-              clearPoint: new THREE.Vector3(0.2, 0, 0),
-              walkHit: { normal: new THREE.Vector3(-1, 0, 0) },
+              clearPoint: new Vector3(0.2, 0, 0),
+              walkHit: { normal: new Vector3(-1, 0, 0) },
             },
           };
         }
@@ -272,7 +272,7 @@ describe("resolvePlayerControlStep", () => {
 
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(1, 0.5, 0)
+      new Vector3(1, 0.5, 0)
     );
     expect(result.status).toBe(MovementStatus.Moving);
     // Projected tangent is (0, 0.5) — not renormalized to |desired|
@@ -286,7 +286,7 @@ describe("resolvePlayerControlStep", () => {
     // (thin probe path; no lateral fan of creature checks).
     testCreatureMovementMock.mockReturnValue({ clear: true, raw: { clear: true } });
     testStaticMovementMock.mockImplementation(
-      (_a: unknown, from: THREE.Vector3, to: THREE.Vector3) => {
+      (_a: unknown, from: Vector3, to: Vector3) => {
         const dx = to.x - from.x;
         if(dx > 0){
           return {
@@ -297,7 +297,7 @@ describe("resolvePlayerControlStep", () => {
               ok: false,
               clearT: 0,
               clearPoint: from.clone(),
-              walkHit: { normal: new THREE.Vector3(-1, 0, 0) },
+              walkHit: { normal: new Vector3(-1, 0, 0) },
             },
           };
         }
@@ -315,7 +315,7 @@ describe("resolvePlayerControlStep", () => {
 
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(1, 0, 0)
+      new Vector3(1, 0, 0)
     );
     expect(result.status).toBe(MovementStatus.Blocked);
     expect(result.actualDistance).toBeLessThan(1e-6);
@@ -324,7 +324,7 @@ describe("resolvePlayerControlStep", () => {
   it("allows escape away from the wall (desired · outwardNormal >= 0)", () => {
     testCreatureMovementMock.mockReturnValue({ clear: true, raw: { clear: true } });
     testStaticMovementMock.mockImplementation(
-      (_area: unknown, from: THREE.Vector3, to: THREE.Vector3) => {
+      (_area: unknown, from: Vector3, to: Vector3) => {
         // Ideal escape (−X) still reported blocked by start overlap with edge,
         // but a short outward / projected escape probe is clear.
         if(from.x === 0 && from.y === 0 && to.x < -0.5){
@@ -336,7 +336,7 @@ describe("resolvePlayerControlStep", () => {
               ok: false,
               clearT: 0,
               clearPoint: from.clone(),
-              walkHit: { normal: new THREE.Vector3(-1, 0, 0) },
+              walkHit: { normal: new Vector3(-1, 0, 0) },
             },
           };
         }
@@ -354,7 +354,7 @@ describe("resolvePlayerControlStep", () => {
 
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(-1, 0, 0)
+      new Vector3(-1, 0, 0)
     );
     expect(result.status).toBe(MovementStatus.Moving);
     expect(result.acceptedDisplacement.x).toBeLessThan(-1e-4);
@@ -365,7 +365,7 @@ describe("resolvePlayerControlStep", () => {
   it("keeps slide speed at projected magnitude, not full desired length", () => {
     testCreatureMovementMock.mockReturnValue({ clear: true, raw: { clear: true } });
     testStaticMovementMock.mockImplementation(
-      (_area: unknown, from: THREE.Vector3, to: THREE.Vector3) => {
+      (_area: unknown, from: Vector3, to: Vector3) => {
         if(from.x === 0 && from.y === 0 && to.x > 0.5){
           return {
             clear: false,
@@ -375,7 +375,7 @@ describe("resolvePlayerControlStep", () => {
               ok: false,
               clearT: 0,
               clearPoint: from.clone(),
-              walkHit: { normal: new THREE.Vector3(-1, 0, 0) },
+              walkHit: { normal: new Vector3(-1, 0, 0) },
             },
           };
         }
@@ -394,7 +394,7 @@ describe("resolvePlayerControlStep", () => {
     // desired (1, 0.2) → projected (0, 0.2); must not renorm to ~1.02
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(1, 0.2, 0)
+      new Vector3(1, 0.2, 0)
     );
     expect(result.status).toBe(MovementStatus.Moving);
     expect(result.actualDistance).toBeCloseTo(0.2, 2);
@@ -406,7 +406,7 @@ describe("resolvePlayerControlStep", () => {
     // PC at origin overlapping NPC at (0.2, 0) with creperspace 0.4+0.4+0.01
     npc.position.set(0.2, 0, 0);
     testCreatureMovementMock.mockImplementation(
-      (_a: unknown, from: THREE.Vector3, to: THREE.Vector3, opts?: { softClearStartOverlap?: boolean }) => {
+      (_a: unknown, from: Vector3, to: Vector3, opts?: { softClearStartOverlap?: boolean }) => {
         const soft = opts?.softClearStartOverlap === true;
         // Hard tests: always blocked while start overlaps
         if(!soft){
@@ -435,13 +435,13 @@ describe("resolvePlayerControlStep", () => {
         code: 1,
         ok: true,
         clearT: 1,
-        clearPoint: new THREE.Vector3(0, 0, 0),
+        clearPoint: new Vector3(0, 0, 0),
       },
     });
 
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(0.1, 0, 0) // still pushing into NPC
+      new Vector3(0.1, 0, 0) // still pushing into NPC
     );
     expect(result.status).toBe(MovementStatus.Moving);
     const after = Math.hypot(
@@ -469,13 +469,13 @@ describe("resolvePlayerControlStep", () => {
         code: 1,
         ok: true,
         clearT: 1,
-        clearPoint: new THREE.Vector3(1, 0, 0),
+        clearPoint: new Vector3(1, 0, 0),
       },
     });
 
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(1, 0, 0)
+      new Vector3(1, 0, 0)
     );
     expect(result.status).toBe(MovementStatus.Moving);
     expect(result.room).toBe(room);
@@ -488,26 +488,26 @@ describe("resolvePlayerControlStep", () => {
     // Live m02ac_02c: two walls meet at 111.7; mesh would report ±X.
     const west = {
       transition: -1,
-      line: new THREE.Line3(
-        new THREE.Vector3(104.25, 99.75, 0),
-        new THREE.Vector3(111.7, 99.75, 0)
+      line: new Line3(
+        new Vector3(104.25, 99.75, 0),
+        new Vector3(111.7, 99.75, 0)
       ),
-      normal: new THREE.Vector3(0, 1, 0),
+      normal: new Vector3(0, 1, 0),
     };
     const east = {
       transition: -1,
-      line: new THREE.Line3(
-        new THREE.Vector3(111.7, 99.75, 0),
-        new THREE.Vector3(120.75, 99.75, 0)
+      line: new Line3(
+        new Vector3(111.7, 99.75, 0),
+        new Vector3(120.75, 99.75, 0)
       ),
-      normal: new THREE.Vector3(0, 1, 0),
+      normal: new Vector3(0, 1, 0),
     };
     (area as { walkEdges: unknown[] }).walkEdges = [west, east];
     player.position.set(111.7, 100.16, 0);
 
     testCreatureMovementMock.mockReturnValue({ clear: true, raw: { clear: true } });
     testStaticMovementMock.mockImplementation(
-      (_a: unknown, from: THREE.Vector3, to: THREE.Vector3) => {
+      (_a: unknown, from: Vector3, to: Vector3) => {
         const dy = to.y - from.y;
         // Into-wall (south) blocked with corner normal; along-wall clear
         if(dy < -0.05){
@@ -519,7 +519,7 @@ describe("resolvePlayerControlStep", () => {
               ok: false,
               clearT: 0,
               clearPoint: from.clone(),
-              walkHit: { normal: new THREE.Vector3(-1, 0.008, 0) },
+              walkHit: { normal: new Vector3(-1, 0.008, 0) },
             },
           };
         }
@@ -537,7 +537,7 @@ describe("resolvePlayerControlStep", () => {
 
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(0.35, -0.2, 0)
+      new Vector3(0.35, -0.2, 0)
     );
     expect(result.status).toBe(MovementStatus.Moving);
     expect(result.finalPosition.x).toBeGreaterThan(player.position.x + 0.2);
@@ -548,11 +548,11 @@ describe("resolvePlayerControlStep", () => {
     // Live m36aa: flat Nonwalk skirt shares walk edge; probe normal ≈ (0,0,1).
     const edge = {
       transition: -1,
-      line: new THREE.Line3(
-        new THREE.Vector3(92.999, 185.02, 0),
-        new THREE.Vector3(97.993, 189.302, 0)
+      line: new Line3(
+        new Vector3(92.999, 185.02, 0),
+        new Vector3(97.993, 189.302, 0)
       ),
-      normal: new THREE.Vector3(-0.6509, 0.7591, 0),
+      normal: new Vector3(-0.6509, 0.7591, 0),
     };
     (area as { walkEdges: unknown[] }).walkEdges = [edge];
     player.position.set(94.2019, 186.484, 0);
@@ -561,7 +561,7 @@ describe("resolvePlayerControlStep", () => {
 
     testCreatureMovementMock.mockReturnValue({ clear: true, raw: { clear: true } });
     testStaticMovementMock.mockImplementation(
-      (_a: unknown, from: THREE.Vector3, to: THREE.Vector3) => {
+      (_a: unknown, from: Vector3, to: Vector3) => {
         const mx = to.x - from.x;
         const my = to.y - from.y;
         // Into Nonwalk (against outward walk-edge normal) blocked with near-Z normal
@@ -574,7 +574,7 @@ describe("resolvePlayerControlStep", () => {
               ok: false,
               clearT: 0,
               clearPoint: from.clone(),
-              walkHit: { normal: new THREE.Vector3(-0.00079, 0.0004, 1) },
+              walkHit: { normal: new Vector3(-0.00079, 0.0004, 1) },
             },
           };
         }
@@ -593,7 +593,7 @@ describe("resolvePlayerControlStep", () => {
     // Live-style into-wall + along-edge desired (vel before pause)
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(0.198, 0.027, 0)
+      new Vector3(0.198, 0.027, 0)
     );
     expect(result.status).toBe(MovementStatus.Moving);
     expect(result.actualDistance).toBeGreaterThan(0.05);
@@ -612,14 +612,14 @@ describe("resolvePlayerControlStep", () => {
         code: 1,
         ok: true,
         clearT: 1,
-        clearPoint: new THREE.Vector3(1, 0, 0),
+        clearPoint: new Vector3(1, 0, 0),
       },
     });
     queryDoorCrossingMock.mockReturnValue({ door, linkedOpen: true });
 
     const result = resolvePlayerControlStep(
       player,
-      new THREE.Vector3(1, 0, 0)
+      new Vector3(1, 0, 0)
     );
     expect(result.status).toBe(MovementStatus.Blocked);
     expect(result.blockAfterDoorSignal).toBe(true);

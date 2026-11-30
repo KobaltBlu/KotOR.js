@@ -13,6 +13,7 @@ import {
 import { CharGenAttribute } from "@core/enums/chargen/CharGenAttribute";
 import { TalentFeat } from "@engine/talents/TalentFeat";
 import { TalentSpell } from "@engine/talents/TalentSpell";
+import { recommendedForcePowers } from "@engine/rules/force-power-chart";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 
 /**
@@ -285,31 +286,18 @@ export class LevelUpManager {
       draft.featPicksRemaining = 0;
     }
 
-    // Recommended powers
-    let powerLeft = draft.powerPicksRemaining;
-    if(powerLeft > 0 && cls.spellcaster){
+    // Recommended powers (light / dark recommendation for the creature's alignment)
+    if(draft.powerPicksRemaining > 0 && cls.spellcaster){
       const spells = GameState.SWRuleSet?.spells;
       if(spells){
-        const goodEvil = (creature as any).goodEvil ?? (creature as any).alignment ?? 50;
-        for(let recom = 1; recom <= 40 && powerLeft > 0; recom++){
-          // Walk spell list; prefer alignment-appropriate recommendations when columns exist
-          for(let i = 0; i < spells.length && powerLeft > 0; i++){
-            const spell = spells[i];
-            if(!spell || spell.label == '****') continue;
-            const id = typeof spell.id === 'number' ? spell.id : i;
-            if(creature.getHasSpell(id) || draft.spellsAdded.indexOf(id) >= 0) continue;
-            // Minimal gate: spell must be listed for this class if helper exists
-            if(typeof (spell as any).getRecom === 'function'){
-              const r = (spell as any).getRecom(cls, goodEvil);
-              if(r != recom) continue;
-            }else if(recom > 1){
-              continue;
-            }
-            if(addSpellToDraft(draft, id)){
-              powerLeft = draft.powerPicksRemaining;
-            }
-          }
-        }
+        const picks = recommendedForcePowers(spells, {
+          classId: draft.classId,
+          totalLevel: draft.newTotalLevel,
+          picksRemaining: draft.powerPicksRemaining,
+          owns: (id) => !!creature.getHasSpell(id),
+          chosen: (id) => draft.spellsAdded.indexOf(id) >= 0,
+        }, (creature as { goodEvil?: number }).goodEvil ?? 50);
+        for(const spell of picks) addSpellToDraft(draft, spell.id);
       }
       if(draft.powerPicksRemaining > 0){
         draft.powerPicksRemaining = 0;

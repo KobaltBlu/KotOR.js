@@ -5,10 +5,10 @@ import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
 import { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
-import type { OdysseyLight3D } from "@engine/render/three/odyssey/OdysseyLight3D";
+import type { IAnimatedLight } from "@engine/odyssey/IAnimationTarget";
 
 /**
- * RadiusController — updates OdysseyLight3D.radius.
+ * RadiusController — updates the animated light's radius.
  * Authored zero is preserved.
  */
 export class RadiusController extends OdysseyController {
@@ -22,7 +22,7 @@ export class RadiusController extends OdysseyController {
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
     if ((manager.modelNode.odysseyModelNode.nodeType & OdysseyModelNodeType.Light) == OdysseyModelNodeType.Light) {
       if (manager.modelNode.light?.type == 'OdysseyLight'){
-        (manager.modelNode.light as OdysseyLight3D).radius = data.value ?? 0;
+        (manager.modelNode.light as IAnimatedLight).radius = data.value ?? 0;
       }
     }
   }
@@ -30,7 +30,7 @@ export class RadiusController extends OdysseyController {
   animate(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, last: IOdysseyControllerFrameGeneric, next: IOdysseyControllerFrameGeneric, fl: number = 0){
     if ((manager.modelNode.odysseyModelNode.nodeType & OdysseyModelNodeType.Light) == OdysseyModelNodeType.Light) {
       if (manager.modelNode.light?.type == 'OdysseyLight'){
-        (manager.modelNode.light as OdysseyLight3D).radius = ((next.value - last.value) * fl + last.value);
+        (manager.modelNode.light as IAnimatedLight).radius = ((next.value - last.value) * fl + last.value);
       }
     }
   }

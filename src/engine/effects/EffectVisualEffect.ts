@@ -3,11 +3,12 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameState } from "@engine/runtime/GameState";
-import { MDLLoader, TextureLoader } from "@engine/loaders";
+import { MDLLoader } from "@engine/loaders";
 // import { TwoDAManager } from "@engine/managers";
 import type { Creature } from "@engine/module/Creature";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { BitWise } from "@core/utility/BitWise";
 import { Utility } from "@core/utility/Utility";
 import { GameEffect } from "@engine/effects/GameEffect";
@@ -28,10 +29,10 @@ import { MotionBlurController } from '@engine/render/MotionBlurController';
  */
 export class EffectVisualEffect extends GameEffect {
   visualEffect: any;
-  model: OdysseyModel3D;
-  impact_model: OdysseyModel3D;
-  impact_root_model: OdysseyModel3D;
-  impact_head_model: OdysseyModel3D;
+  model: GpuOdysseyModel;
+  impact_model: GpuOdysseyModel;
+  impact_root_model: GpuOdysseyModel;
+  impact_head_model: GpuOdysseyModel;
   impactTimer: number;
   impactRootTimer: number;
   impactHeadTimer: number;
@@ -155,6 +156,8 @@ export class EffectVisualEffect extends GameEffect {
       this.model.animationManager.currentAnimation = undefined;
 
       if(this.object.model && this.model){
+        // Copy this tick's pose, not the last drawn frame's.
+        this.object.model.flushPose?.();
         const vfxMgr = this.model.animationManager;
         for(let node of this.object.model.nodes){
           let c_node = this.model.nodes.get(node[0]);
@@ -185,7 +188,7 @@ export class EffectVisualEffect extends GameEffect {
 
   private disposeImpactModel(key: 'impact_model' | 'impact_root_model' | 'impact_head_model'){
     const model = this[key];
-    if(model instanceof OdysseyModel3D){
+    if(model instanceof GpuOdysseyModel){
       try{ model.dispose(); }catch(_e){ /* ignore */ }
     }
     this[key] = undefined;
@@ -287,10 +290,11 @@ export class EffectVisualEffect extends GameEffect {
             this.endImpactLoad();
             return;
           }
-          OdysseyModel3D.FromMDL(mdl, {
+          GameModels.create(mdl, {
+            animatedByOwner: true,
             context: this.object.context
           }).then(
-            (model: OdysseyModel3D) => {
+            (model: GpuOdysseyModel) => {
               this.endImpactLoad();
               if(this.disposed){
                 model.dispose();
@@ -299,20 +303,7 @@ export class EffectVisualEffect extends GameEffect {
               this.impact_model = model;
               if(this.object.model){
                 const attachNodeName = (this.getString(0) || 'impact').toLowerCase();
-                const namedNode =
-                  (this.object.model as any)[attachNodeName] ||
-                  this.object.model.nodes?.get?.(attachNodeName) ||
-                  this.object.getModelNodeByName?.(attachNodeName);
-                if(namedNode?.add){
-                  namedNode.add(this.impact_model);
-                  TextureLoader.LoadQueue();
-                }else if(this.object.model.impact){
-                  this.object.model.impact.add(this.impact_model);
-                  TextureLoader.LoadQueue();
-                }else{
-                  this.object.model.add(this.impact_model);
-                  TextureLoader.LoadQueue();
-                }
+                this.mountOn(model, this.object.model.hasNode?.(attachNodeName) ? attachNodeName : 'impact');
               }else{
                 this.impact_model.dispose();
                 this.impact_model = undefined;
@@ -342,9 +333,10 @@ export class EffectVisualEffect extends GameEffect {
           this.endImpactLoad();
           return;
         }
-        OdysseyModel3D.FromMDL(mdl, {
+        GameModels.create(mdl, {
+            animatedByOwner: true,
           context: this.object.context,
-        }).then((model: OdysseyModel3D) => {
+        }).then((model: GpuOdysseyModel) => {
           this.endImpactLoad();
           if(this.disposed){
             model.dispose();
@@ -352,8 +344,7 @@ export class EffectVisualEffect extends GameEffect {
           }
           this.impact_root_model = model;
           if(this.object.model){
-            this.object.model.add(this.impact_root_model);
-            TextureLoader.LoadQueue();
+            this.mountOn(model, '');
           }else{
             this.impact_root_model.dispose();
             this.impact_root_model = undefined;
@@ -372,21 +363,20 @@ export class EffectVisualEffect extends GameEffect {
             this.endImpactLoad();
             return;
           }
-          OdysseyModel3D.FromMDL(mdl, {
+          GameModels.create(mdl, {
+            animatedByOwner: true,
             context: this.object.context,
-          }).then((model: OdysseyModel3D) => {
+          }).then((model: GpuOdysseyModel) => {
             this.endImpactLoad();
             if(this.disposed){
               model.dispose();
               return;
             }
             this.impact_head_model = model;
-            if(this.object.model.headconjure){
-              this.object.model.headconjure.add(this.impact_head_model);
-              TextureLoader.LoadQueue();
-            }else if(this.object.model.headhook){
-              this.object.model.headhook.add(this.impact_head_model);
-              TextureLoader.LoadQueue();
+            const host = this.object.model;
+            const hook = host?.hasNode?.('headconjure') ? 'headconjure' : host?.hasNode?.('headhook') ? 'headhook' : '';
+            if(hook){
+              this.mountOn(model, hook);
             }else{
               this.impact_head_model.dispose();
               this.impact_head_model = undefined;
@@ -394,6 +384,20 @@ export class EffectVisualEffect extends GameEffect {
           }).catch(() => { this.endImpactLoad(); });
         }
       ).catch(() => { this.endImpactLoad(); });
+    }
+  }
+
+  /**
+   * Hang an impact model on a node of the object's model (its root for '' or
+   * a node it lacks). It rides there and this effect animates it; a location
+   * effect's placeholder simply holds it.
+   */
+  private mountOn(model: GpuOdysseyModel, node: string){
+    const host = this.object.model;
+    if(host instanceof GpuOdysseyModel){
+      host.mount(node, model);
+    }else{
+      (host as unknown as { add(child: GpuOdysseyModel): void }).add(model);
     }
   }
 
@@ -426,18 +430,10 @@ export class EffectVisualEffect extends GameEffect {
       return;
 
     const creature = this.object as Creature;
-    if(!(creature.model instanceof OdysseyModel3D))
-      return;
-
     const fx_tex = this.getProgFXTexture(id);
-    creature.model.generateForceShieldGeometry(fx_tex);
-    // also EnableBumpedOutShell on equipped Head item
-    const headItem = creature.equipment?.HEAD;
-    if(headItem?.model instanceof OdysseyModel3D){
-      headItem.model.generateForceShieldGeometry(fx_tex);
-    }
+    creature.forceShieldTexture = fx_tex;
+    // The WebGPU view draws the shell from forceShieldTexture.
     this.bumpedOutShell = true;
-    TextureLoader.LoadQueue();
   }
 
   /** RemoveBumpedOutShell */
@@ -447,13 +443,7 @@ export class EffectVisualEffect extends GameEffect {
     if(!BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature))
       return;
     const creature = this.object as Creature;
-    if(creature.model instanceof OdysseyModel3D){
-      creature.model.disposeForceShieldGeometry();
-    }
-    const headItem = creature.equipment?.HEAD;
-    if(headItem?.model instanceof OdysseyModel3D){
-      headItem.model.disposeForceShieldGeometry();
-    }
+    creature.forceShieldTexture = '';
   }
 
   progFX_Impact(){
@@ -508,22 +498,22 @@ export class EffectVisualEffect extends GameEffect {
     this.removeBumpedOutShell();
     this.removeMotionBlurProgFX();
 
-    if(this.model instanceof OdysseyModel3D){
+    if(this.model instanceof GpuOdysseyModel){
       this.model.dispose();
       this.model = undefined;
     }
 
-    if(this.impact_model instanceof OdysseyModel3D){
+    if(this.impact_model instanceof GpuOdysseyModel){
       this.impact_model.dispose();
       this.impact_model = undefined;
     }
 
-    if(this.impact_root_model instanceof OdysseyModel3D){
+    if(this.impact_root_model instanceof GpuOdysseyModel){
       this.impact_root_model.dispose();
       this.impact_root_model = undefined;
     }
 
-    if(this.impact_head_model instanceof OdysseyModel3D){
+    if(this.impact_head_model instanceof GpuOdysseyModel){
       this.impact_head_model.dispose();
       this.impact_head_model = undefined;
     }

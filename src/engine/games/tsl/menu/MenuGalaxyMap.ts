@@ -1,4 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { MenuGalaxyMap as K1_MenuGalaxyMap } from "@engine/games/kotor/menu/MenuGalaxyMap";
@@ -6,7 +8,6 @@ import { Planetary } from "@engine/world/Planetary";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { OdysseyModel } from "@engine/odyssey";
-import { OdysseyModel3D } from "@engine/render/three/odyssey";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 
 const STR_ALREADY_AT_THAT_LOCATION = 125629;
@@ -85,9 +86,9 @@ export class MenuGalaxyMap extends K1_MenuGalaxyMap {
         this._3dView.setControl(this._3D_PlanetDisplay);
         this._3D_PlanetDisplay.setText('');
 
-        OdysseyModel3D.FromMDL(mdl, {
+        GameModels.create(mdl, {
           context: this._3dView
-        }).then((model: OdysseyModel3D) => {
+        }).then((model: GpuOdysseyModel) => {
           this._3dViewModel = model;
 
           this._3dView.camera.position.copy(model.camerahook.position);

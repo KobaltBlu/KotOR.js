@@ -136,7 +136,7 @@ export class AudioEmitter {
     y = isNaN(y) ? this.position.y : y;
     z = isNaN(z) ? this.position.z : z;
 
-    // We need to cache the values below because setPosition stores the floats in a higher precision than THREE.Vector3
+    // We need to cache the values below because setPosition stores the floats in a higher precision than Vector3
     // which could keep them from matching when compared
     if(this.position.x != x || this.position.y != y || this.position.z != z){
       this.position.x = x;
@@ -144,19 +144,32 @@ export class AudioEmitter {
       this.position.z = z + this.elevation;
     }
 
-    if(this.mainNode instanceof PannerNode && (
-      this.mainNode.positionX.value != this.position.x ||
-      this.mainNode.positionY.value != this.position.y ||
-      this.mainNode.positionZ.value != this.position.z + this.elevation
-    )){
-      this.mainNode.positionX.value = this.position.x;
-      this.mainNode.positionY.value = this.position.y;
-      this.mainNode.positionZ.value = this.position.z + this.elevation;
+    // Compare with what was last written, not the AudioParams: reading
+    // .value crosses into the audio engine, and it holds float32s that never
+    // equal the double position, so every emitter rewrote every tick.
+    if(this.mainNode instanceof PannerNode){
+      const px = this.position.x, py = this.position.y, pz = this.position.z + this.elevation;
+      const written = this.pannerWritten;
+      if(written.node !== this.mainNode || written.x !== px || written.y !== py || written.z !== pz){
+        this.writePannerPosition(px, py, pz);
+      }
     }
 
     if(this.currentVoiceId != null){
       this.engine?.priorityManager?.updateDistance(this.currentVoiceId, this.getListenerDistanceSq());
     }
+  }
+
+  /** The panner position last written, so setPosition need not read the AudioParams back. */
+  private pannerWritten: { node: AudioNode | null; x: number; y: number; z: number } = { node: null, x: NaN, y: NaN, z: NaN };
+
+  private writePannerPosition(x: number, y: number, z: number): void {
+    const panner = this.mainNode as PannerNode;
+    panner.positionX.value = x;
+    panner.positionY.value = y;
+    panner.positionZ.value = z;
+    const written = this.pannerWritten;
+    written.node = panner; written.x = x; written.y = y; written.z = z;
   }
 
   setDisabled(disabled: boolean): void {
@@ -889,13 +902,12 @@ export class AudioEmitter {
     this.gainNode.gain.value = this.getVolume();
 
     if(this.type == AudioEmitterType.POSITIONAL && (this.mainNode instanceof PannerNode)){
-      this.mainNode.positionX.value = this.position.x;
-      this.mainNode.positionY.value = this.position.y;
-      this.mainNode.positionZ.value = this.position.z + this.elevation;
+      let px = this.position.x, py = this.position.y;
       if(this.isRandomPosition){
-        this.mainNode.positionX.value += this.getRandomVariation(this.randomX);
-        this.mainNode.positionY.value += this.getRandomVariation(this.randomY);
+        px += this.getRandomVariation(this.randomX);
+        py += this.getRandomVariation(this.randomY);
       }
+      this.writePannerPosition(px, py, this.position.z + this.elevation);
     }
 
     const canExecuteCallback = !this.currentSound?.loop;

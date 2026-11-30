@@ -25,6 +25,9 @@ export class ItemPropertySerializer {
     propStruct.addField(new GFFField(GFFDataType.BYTE, 'UsesPerDay')).setValue(sentinel(source.usesPerDay));
     propStruct.addField(new GFFField(GFFDataType.BYTE, 'Useable')).setValue(sentinel(source.useable));
     propStruct.addField(new GFFField(GFFDataType.BYTE, 'UpgradeType')).setValue(sentinel(source.upgradeType));
+    if(typeof source.propUpgrade === 'number' && source.propUpgrade >= 0){
+      propStruct.addField(new GFFField(GFFDataType.WORD, 'PropUpgrade')).setValue(source.propUpgrade);
+    }
 
     return propStruct;
   }

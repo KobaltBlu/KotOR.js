@@ -10,7 +10,7 @@ import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
-import { OdysseyModel3D } from "@engine/render/three/odyssey/OdysseyModel3D";
+import { GameModels } from "@engine/render/gpu/GameModels";
 import { AudioGeneratedType } from "@core/enums/audio/AudioGeneratedType";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { ModuleDayPhase } from "@core/enums/module/ModuleDayPhase";
@@ -181,9 +181,7 @@ export class Sound extends GameObject {
   async loadModel ( ) {
     const modelName = this.getPreviewModelResRef();
     const mdl = await MDLLoader.loader.load(modelName);
-    const model = await OdysseyModel3D.FromMDL(mdl, {
-      context: GameState.context
-    });
+    const model = await GameModels.create(mdl);
     this.model = model;
     return model;
   }

@@ -1,11 +1,13 @@
-import * as THREE from 'three';
+import { Frustum, Matrix3, Quaternion, Vector3 } from "@math";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import type { Node } from "@gpu/scene/Node";
 import { CutsceneMode } from '@core/enums/dialog/CutsceneMode';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import type { AreaRoom } from '@engine/module/area/AreaRoom';
 import type { GameObject } from '@engine/module/GameObject';
 import { MDLLoader } from '@engine/loaders';
-import { OdysseyModel3D } from '@engine/render/three/odyssey';
+import { GameModels } from '@engine/render/gpu/GameModels';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -13,11 +15,11 @@ import {
 import { resolveDialogModelVisibility } from './dialogModelVisibility';
 
 export class GameObjectPresentationService {
-  private readonly cameraHookPosition = new THREE.Vector3();
-  private readonly shadowBlobUp = new THREE.Vector3(0, 0, 1);
-  private readonly shadowBlobNormal = new THREE.Vector3();
-  private readonly shadowBlobNormalMatrix = new THREE.Matrix3();
-  private readonly shadowBlobQuaternion = new THREE.Quaternion();
+  private readonly cameraHookPosition = new Vector3();
+  private readonly shadowBlobUp = new Vector3(0, 0, 1);
+  private readonly shadowBlobNormal = new Vector3();
+  private readonly shadowBlobNormalMatrix = new Matrix3();
+  private readonly shadowBlobQuaternion = new Quaternion();
 
   constructor(
     private readonly host: GameObject,
@@ -26,14 +28,11 @@ export class GameObjectPresentationService {
 
   setContext(ctx: any){
     this.host.context = ctx;
-    if(this.host.model instanceof OdysseyModel3D){
-      this.host.model.emitters.forEach((emitter) => emitter.context = ctx);
-    }
   }
 
   getModel(){
-    if(this.host.model instanceof THREE.Object3D) return this.host.model;
-    return this.host.model = new OdysseyModel3D();
+    if((this.host.model as { isObject3D?: boolean } | undefined)?.isObject3D) return this.host.model;
+    return this.host.model = GameModels.empty();
   }
 
   isVisible(){
@@ -41,6 +40,8 @@ export class GameObjectPresentationService {
   }
 
   attachToRoom(room: AreaRoom){
+    // Walking re-attaches every tick; staying in the same room changes nothing.
+    if(room && room === this.host.room) return;
     this.host.detachFromRoom(this.host.room);
     this.host.room = room;
     this.host.room.attachChildObject(this.host);
@@ -75,9 +76,13 @@ export class GameObjectPresentationService {
       }
     }
     if(mode == EngineMode.INGAME){
-      if(!this.host.room) model.visible = true;
-      else model.visible = !!this.host.room.model?.userData?.visActive;
-      if(!this.host.isOnScreen()) model.visible = false;
+      // A room the VIS pass hid hides its objects outright: no bounds refresh
+      // or frustum test (moving creatures would otherwise rebuild bounds every tick).
+      if(this.host.room && !this.host.room.model?.userData?.visActive){
+        model.visible = false;
+        return;
+      }
+      model.visible = this.host.isOnScreen();
       return;
     }
     if(mode == EngineMode.DIALOG || mode == EngineMode.MINIGAME){
@@ -94,19 +99,18 @@ export class GameObjectPresentationService {
 
   async applyShadowBlob(resref: string): Promise<void> {
     this.host.removeShadowBlob();
-    if(!resref || !(this.host.model instanceof OdysseyModel3D)) return;
+    if(!resref || !(this.host.model instanceof GpuOdysseyModel)) return;
     try{
       const mdl = await MDLLoader.loader.load(resref);
-      if(!mdl || !(this.host.model instanceof OdysseyModel3D)) return;
-      const blob = await OdysseyModel3D.FromMDL(mdl, {
+      if(!mdl || !(this.host.model instanceof GpuOdysseyModel)) return;
+      const blob = await GameModels.create(mdl, {
         context: this.host.context,
         castShadow: false,
         receiveShadow: false,
-        manageLighting: true,
         static: true,
       });
       blob.traverse((object) => {
-        const mesh = object as THREE.Mesh;
+        const mesh = object as { isMesh?: boolean; castShadow: boolean; receiveShadow: boolean };
         if(mesh.isMesh){
           mesh.castShadow = false;
           mesh.receiveShadow = false;
@@ -140,7 +144,7 @@ export class GameObjectPresentationService {
     this.host.shadowBlobModel.quaternion.copy(this.shadowBlobQuaternion);
   }
 
-  getGroundNormalForShadowBlob(): THREE.Vector3 {
+  getGroundNormalForShadowBlob(): Vector3 {
     const face = this.host.collisionManager.groundFace;
     if(face?.normal){
       this.shadowBlobNormal.copy(face.normal);
@@ -167,9 +171,7 @@ export class GameObjectPresentationService {
   }
 
   getCameraHookPosition(){
-    if(this.host.model?.camerahook){
-      this.host.model.updateMatrixWorld(true);
-      this.host.model.camerahook.getWorldPosition(this.cameraHookPosition);
+    if(this.host.model?.getNodeWorldPosition('camerahook', this.cameraHookPosition)){
       if(this.cameraHookPosition.lengthSq() < 1e-6 && this.host.position.lengthSq() > 1e-4){
         this.cameraHookPosition.copy(this.host.position);
         this.cameraHookPosition.z += 1.5;
@@ -185,7 +187,7 @@ export class GameObjectPresentationService {
     return this.host.model?.camerahook ? this.host.model.camerahook.position.z : 1.5;
   }
 
-  getReticleNode(){
+  getReticleNode(): Node | undefined {
     const model = this.host.model;
     if(!model) return undefined;
     return model.lookathook || model.talkdummy || model.headhook ||
@@ -193,10 +195,7 @@ export class GameObjectPresentationService {
   }
 
   getModelNodeByName(name: string){
-    if(!this.host.model || !name) return undefined;
-    const key = name.toLowerCase();
-    if((this.host.model as any)[key]) return (this.host.model as any)[key];
-    return this.host.model.nodes?.get(key) || this.host.model.nodes?.get(name);
+    return this.host.model?.findNode?.(name);
   }
 
   dialogPlayAnimation(anim: SWAnimation = {} as SWAnimation){
@@ -232,18 +231,18 @@ export class GameObjectPresentationService {
     }
     if(this.host.container) this.host.container.updateMatrixWorld(force);
     else if(this.host.model) this.host.model.updateMatrixWorld(force);
-    if(this.host.model instanceof THREE.Object3D) this.host.box.setFromObject(this.host.model);
+    if(this.host.model instanceof GpuOdysseyModel) this.host.model.computeWorldBounds(this.host.box);
     this.host.collisionBoundsDirty = false;
     this.host.collisionMatrixDirty = false;
     return this.host.box;
   }
 
-  isOnScreen(frustum: THREE.Frustum){
+  isOnScreen(frustum: Frustum){
     const cameraPosition = this.runtime.getCurrentCameraPosition?.();
     if(cameraPosition){
       this.host.distanceToCamera = this.host.position.distanceTo(cameraPosition);
     }
-    if(this.host.area?.fog && this.host.distanceToCamera >= this.host.area.fog.far) return false;
+    if(this.host.area?.renderSettings.fog.isBeyondFar(this.host.distanceToCamera)) return false;
     if(this.host.collisionMatrixDirty || this.host.collisionBoundsDirty){
       this.host.computeBoundingBox();
     }
@@ -252,7 +251,7 @@ export class GameObjectPresentationService {
   }
 
   setOpacity(opacity: number){
-    if(this.host.model instanceof OdysseyModel3D) this.host.model.setOpacity(opacity);
+    if(this.host.model instanceof GpuOdysseyModel) this.host.model.setOpacity(opacity);
   }
 
   static shadowBlobResRefFromSizeCategory(sizeCategory: number): string {

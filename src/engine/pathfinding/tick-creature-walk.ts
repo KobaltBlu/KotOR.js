@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
 import {
   DriveUpdateResult,
@@ -32,8 +32,8 @@ import { isCreature } from "@engine/module/guards/isCreature";
 
 export { DriveUpdateResult as CreatureWalkResult };
 
-const _dest = new THREE.Vector3();
-const _probe = new THREE.Vector3();
+const _dest = new Vector3();
+const _probe = new Vector3();
 
 export interface CreatureWalkOptions {
   /** Remaining path length in world units (total walk distance). */
@@ -51,7 +51,7 @@ export interface CreatureWalkOptions {
  */
 export function tickCreatureWalk(
   creature: Creature,
-  dest: THREE.Vector3,
+  dest: Vector3,
   running: boolean,
   delta: number,
   options: CreatureWalkOptions = {}

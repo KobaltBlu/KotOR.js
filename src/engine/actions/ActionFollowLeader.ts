@@ -22,7 +22,7 @@ import {
 } from "@engine/pathfinding/creature-loco";
 import type { Creature } from "@engine/module/Creature";
 import { Action } from "@engine/actions/Action";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -30,7 +30,7 @@ import { teleportObject } from "@engine/movement/teleport";
 import { setMovementAuthority } from "@engine/movement/creature-movement-state";
 import { MovementAuthority } from "@engine/movement/types";
 
-const _followOffset = new THREE.Vector3();
+const _followOffset = new Vector3();
 
 /**
  * ActionFollowLeader class.
@@ -201,9 +201,9 @@ export class ActionFollowLeader extends Action {
   private softTeleportForward(
     owner: Creature,
     leader: Creature,
-    offset: THREE.Vector3
+    offset: Vector3
   ){
-    const dest = new THREE.Vector3();
+    const dest = new Vector3();
     this.followRuntime.stuckTimer = 0;
     this.followRuntime.stuckCounter = 0;
 
@@ -243,9 +243,9 @@ export class ActionFollowLeader extends Action {
   /**
    * Last-resort JumpToPoint when TeleportForward cannot place a ring slot.
    */
-  private jumpToFollowOffset(owner: Creature, offset: THREE.Vector3){
+  private jumpToFollowOffset(owner: Creature, offset: Vector3){
     const area = owner.area;
-    const dest = new THREE.Vector3();
+    const dest = new Vector3();
     dest.copy(offset);
     if(area?.getNearestWalkablePoint){
       dest.copy(area.getNearestWalkablePoint(offset, 0.5));

@@ -1,6 +1,6 @@
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import {
   MovementAuthority,
   MovementSource,
@@ -33,7 +33,7 @@ export function createCreatureMovementState(): CreatureMovementState {
     lastBlockingObject: undefined,
     collisionTime: 0,
     lastCommitFrame: 0,
-    actualVelocity: new THREE.Vector3(),
+    actualVelocity: new Vector3(),
     lastCommitSource: undefined,
   };
 }

@@ -3,7 +3,7 @@ import type { OdysseyModelAnimation, OdysseyModelAnimationManager } from "@engin
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import { IOdysseyControllerGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerGeneric";
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 /**
  * ColorEndController class.
@@ -18,7 +18,7 @@ export class ColorEndController extends OdysseyController {
 
   type: OdysseyModelControllerType = OdysseyModelControllerType.ColorEnd;
 
-  private static _rgb = new THREE.Vector3();
+  private static _rgb = new Vector3();
 
   constructor( controller: IOdysseyControllerGeneric){
     super(controller);
@@ -27,8 +27,6 @@ export class ColorEndController extends OdysseyController {
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
     if(manager.modelNode.emitter){
       manager.modelNode.emitter.colorEnd.setRGB( data.x, data.y, data.z );
-      manager.modelNode.emitter.material.uniforms.colorEnd.value.copy(manager.modelNode.emitter.colorEnd);
-      manager.modelNode.emitter.material.uniformsNeedUpdate = true;
     }
   }
 
@@ -36,8 +34,6 @@ export class ColorEndController extends OdysseyController {
     if(manager.modelNode.emitter){
       const rgb = OdysseyController.sampleVec3(last, next, fl, ColorEndController._rgb);
       manager.modelNode.emitter.colorEnd.setRGB(rgb.x, rgb.y, rgb.z);
-      manager.modelNode.emitter.material.uniforms.colorEnd.value.copy(manager.modelNode.emitter.colorEnd);
-      manager.modelNode.emitter.material.uniformsNeedUpdate = true;
     }
   }
 

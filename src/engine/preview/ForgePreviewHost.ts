@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine } from "@engine/audio";
 import { EngineMode } from "@engine/enums/engine";
@@ -8,9 +7,6 @@ import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { ModuleLoadCoordinator } from "@engine/runtime/ModuleLoadCoordinator";
 import { ModulePlayEntrySequence } from "@engine/runtime/ModulePlayEntrySequence";
 import { ViewportController } from "@engine/runtime/ViewportController";
-import { ITextureLoaderQueuedRef } from "@engine/interface/loaders/ITextureLoaderQueuedRef";
-import { collapseAreaRoomLightmaps } from "@engine/render/three/odyssey/OdysseyLightmapAtlas";
-import { warmRoomGpuResources } from "@engine/render/three/odyssey/warmRoomGpuResources";
 import { GUIListBox } from "@engine/gui/GUIListBox";
 
 /**
@@ -163,21 +159,7 @@ export class ForgePreviewHost {
 
       await module.loadScene();
 
-      await TextureLoader.LoadQueue( (ref: ITextureLoaderQueuedRef) => {
-        const material = ref.material as any;
-        if(material?.map){
-          GameState.renderer.initTexture(material.map);
-        }
-      });
-
-      try {
-        collapseAreaRoomLightmaps(module.area?.rooms || []);
-      }catch(e){
-        console.warn('Lightmap atlas collapse failed', e);
-      }
-
-      const rooms = module.area?.rooms || [];
-      warmRoomGpuResources(rooms, GameState.renderer);
+      await TextureLoader.LoadQueue();
 
       module.initEventQueue();
       await module.initScripts();
@@ -200,7 +182,6 @@ export class ForgePreviewHost {
             console.warn('LoadModuleFromArchives: overlay', e);
           }
 
-          GameState.renderer.setClearColor( new THREE.Color(GameState.module.area.sun.fogColor) );
 
           EngineModeController.SetEngineMode(GameState.module.area.miniGame ? EngineMode.MINIGAME : EngineMode.INGAME);
         },

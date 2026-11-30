@@ -3,20 +3,20 @@
  * @jest-environment node
  */
 import { describe, expect, it } from '@jest/globals';
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 
 /**
  * Pure core of ResolveProjectileMissLocation
  * (without visual LOS / hasVisualLos) for unit testing.
  */
 function missBesideTarget(opts: {
-  attacker: THREE.Vector3;
-  target: THREE.Vector3;
+  attacker: Vector3;
+  target: Vector3;
   personalSpace: number;
   attackResult?: number;
   flipPerp?: boolean;
   rand01?: number;
-}): THREE.Vector3 {
+}): Vector3 {
   let lateralScale = 0.40002003;
   let scatterMul = 1.0;
   if(opts.personalSpace > 0){
@@ -32,11 +32,11 @@ function missBesideTarget(opts: {
   if(distSq > 1e-8) toAttacker.normalize();
   else toAttacker.set(1, 0, 0);
 
-  const perp = new THREE.Vector3().crossVectors(toAttacker, new THREE.Vector3(0, 0, 1));
+  const perp = new Vector3().crossVectors(toAttacker, new Vector3(0, 0, 1));
   if(opts.flipPerp) perp.negate();
   perp.multiplyScalar(scatterMul);
 
-  return new THREE.Vector3(
+  return new Vector3(
     opts.target.x + perp.x * lateralScale,
     opts.target.y + perp.y * lateralScale,
     opts.target.z + perp.z * lateralScale
@@ -46,8 +46,8 @@ function missBesideTarget(opts: {
 describe('ResolveProjectileMissLocation core', () => {
   it('offsets beside the target by ~2/3 personal space', () => {
     const miss = missBesideTarget({
-      attacker: new THREE.Vector3(0, 0, 0),
-      target: new THREE.Vector3(10, 0, 0),
+      attacker: new Vector3(0, 0, 0),
+      target: new Vector3(10, 0, 0),
       personalSpace: 0.9,
       flipPerp: false,
     });
@@ -60,15 +60,15 @@ describe('ResolveProjectileMissLocation core', () => {
 
   it('widens scatter when attack_result == 10', () => {
     const narrow = missBesideTarget({
-      attacker: new THREE.Vector3(0, 0, 0),
-      target: new THREE.Vector3(10, 0, 0),
+      attacker: new Vector3(0, 0, 0),
+      target: new Vector3(10, 0, 0),
       personalSpace: 0.9,
       attackResult: 4,
       flipPerp: false,
     });
     const wide = missBesideTarget({
-      attacker: new THREE.Vector3(0, 0, 0),
-      target: new THREE.Vector3(10, 0, 0),
+      attacker: new Vector3(0, 0, 0),
+      target: new Vector3(10, 0, 0),
       personalSpace: 0.9,
       attackResult: 10,
       flipPerp: false,

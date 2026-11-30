@@ -11,7 +11,7 @@ import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { TextureLoader } from "@engine/loaders";
-import type { OdysseyTexture } from "@engine/render/three/odyssey/OdysseyTexture";
+import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 
 /**
@@ -126,20 +126,8 @@ export class InGameComputer extends GameMenu {
     if(!bg){
       return;
     }
+    // The background quad follows `background`; the GUI loads the texture by name.
     this.background = bg;
-    void this.refreshBackgroundTexture(bg);
-  }
-
-  private async refreshBackgroundTexture(resRef: string) {
-    try {
-      const texture: OdysseyTexture = await TextureLoader.tpcLoader.fetch(resRef);
-      if(!texture){ return; }
-      if(this.backgroundMaterial?.uniforms?.map){
-        this.backgroundMaterial.uniforms.map.value = texture;
-      }
-    } catch (e) {
-      console.warn('InGameComputer.setType: failed to load background', resRef, e);
-    }
   }
 
   /**
@@ -307,6 +295,16 @@ export class InGameComputer extends GameMenu {
 
   triggerControllerStartPress() {
     this.triggerControllerAPress();
+  }
+
+  /** Pick the highlighted reply, or the first when none is highlighted. */
+  acceptHighlightedReply() {
+    const rows = this.LB_REPLIES?.children ?? [];
+    const selected = this.LB_REPLIES?.selectedItem;
+    const row = selected ? Math.max(0, rows.indexOf(selected)) : 0;
+    const replyIndex = this.replyIndexMap[row];
+    if(replyIndex === undefined) return;
+    GameState.CutsceneManager.selectReplyAtIndex(replyIndex);
   }
 
   triggerControllerDUpPress() {

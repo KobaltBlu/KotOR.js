@@ -15,14 +15,14 @@ jest.mock("@engine/managers/ResolutionManager", () => ({ ResolutionManager: { ad
 jest.mock("@engine/pathfinding/visual-los", () => ({ hasVisualLos: () => true }));
 
 
-import * as THREE from "three";
+import { Vector3 } from "@math";
 import { GameObjectManager, type NearestCandidate } from "@engine/managers/GameObjectManager";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
 
 type FakeObj = {
   id: number;
-  position: THREE.Vector3;
+  position: Vector3;
   tag?: string;
   getTag?: () => string;
 };
@@ -66,9 +66,9 @@ describe("insertByDistSq", () => {
 
 describe("findNearestInArea", () => {
   it("returns nearer object by world distSq (nth=0)", () => {
-    const near = { id: 2, position: new THREE.Vector3(1, 0, 0) };
-    const far = { id: 3, position: new THREE.Vector3(10, 0, 0) };
-    const source = { id: 1, position: new THREE.Vector3(0, 0, 0) };
+    const near = { id: 2, position: new Vector3(1, 0, 0) };
+    const far = { id: 3, position: new Vector3(10, 0, 0) };
+    const source = { id: 1, position: new Vector3(0, 0, 0) };
     const area = makeArea([source, near, far]);
     const result = GameObjectManager.findNearestInArea({
       area,
@@ -81,8 +81,8 @@ describe("findNearestInArea", () => {
   });
 
   it("never returns the source object for nth=0", () => {
-    const source = { id: 1, position: new THREE.Vector3(0, 0, 0) };
-    const other = { id: 2, position: new THREE.Vector3(1, 0, 0) };
+    const source = { id: 1, position: new Vector3(0, 0, 0) };
+    const other = { id: 2, position: new Vector3(1, 0, 0) };
     const area = makeArea([source, other]);
     const result = GameObjectManager.findNearestInArea({
       area,
@@ -96,10 +96,10 @@ describe("findNearestInArea", () => {
   });
 
   it("returns nth-nearest by distSq", () => {
-    const source = { id: 1, position: new THREE.Vector3(0, 0, 0) };
-    const a = { id: 2, position: new THREE.Vector3(1, 0, 0) };
-    const b = { id: 3, position: new THREE.Vector3(2, 0, 0) };
-    const c = { id: 4, position: new THREE.Vector3(3, 0, 0) };
+    const source = { id: 1, position: new Vector3(0, 0, 0) };
+    const a = { id: 2, position: new Vector3(1, 0, 0) };
+    const b = { id: 3, position: new Vector3(2, 0, 0) };
+    const c = { id: 4, position: new Vector3(3, 0, 0) };
     const area = makeArea([source, a, b, c]);
     expect(GameObjectManager.findNearestInArea({
       area, origin: source.position, nth: 0, excludeId: 1, matches: () => true,
@@ -113,9 +113,9 @@ describe("findNearestInArea", () => {
   });
 
   it("applies tag predicate", () => {
-    const source = { id: 1, position: new THREE.Vector3(0, 0, 0), tag: "src" };
-    const taggedFar = { id: 2, position: new THREE.Vector3(5, 0, 0), tag: "foo", getTag: () => "foo" };
-    const taggedNear = { id: 3, position: new THREE.Vector3(1, 0, 0), tag: "bar", getTag: () => "bar" };
+    const source = { id: 1, position: new Vector3(0, 0, 0), tag: "src" };
+    const taggedFar = { id: 2, position: new Vector3(5, 0, 0), tag: "foo", getTag: () => "foo" };
+    const taggedNear = { id: 3, position: new Vector3(1, 0, 0), tag: "bar", getTag: () => "bar" };
     const area = makeArea([source, taggedNear, taggedFar]);
     const result = GameObjectManager.findNearestInArea({
       area,
@@ -128,11 +128,11 @@ describe("findNearestInArea", () => {
   });
 
   it("early-aborts farther-X objects once nth distSq is locked", () => {
-    const source = { id: 1, position: new THREE.Vector3(0, 0, 0) };
-    const near = { id: 2, position: new THREE.Vector3(1, 0, 0) };
+    const source = { id: 1, position: new Vector3(0, 0, 0) };
+    const near = { id: 2, position: new Vector3(1, 0, 0) };
     // Same Y/Z but large |dx|; after near fills nth=0, |dx|²=100 > near distSq=1 → abort +X.
-    const farX = { id: 3, position: new THREE.Vector3(10, 0, 0) };
-    const fartherX = { id: 4, position: new THREE.Vector3(20, 0, 0) };
+    const farX = { id: 3, position: new Vector3(10, 0, 0) };
+    const fartherX = { id: 4, position: new Vector3(20, 0, 0) };
     const area = makeArea([source, near, farX, fartherX]);
     const considered: number[] = [];
     const result = GameObjectManager.findNearestInArea({
@@ -153,10 +153,10 @@ describe("findNearestInArea", () => {
 
   it("location query finds nearest without excludeId", () => {
     // spiral skips the lower_bound slot; place two objects so +1/-1 can hit them.
-    const left = { id: 1, position: new THREE.Vector3(-2, 0, 0) };
-    const rightNear = { id: 2, position: new THREE.Vector3(1, 0, 0) };
-    const rightFar = { id: 3, position: new THREE.Vector3(5, 0, 0) };
-    const origin = new THREE.Vector3(0, 0, 0);
+    const left = { id: 1, position: new Vector3(-2, 0, 0) };
+    const rightNear = { id: 2, position: new Vector3(1, 0, 0) };
+    const rightFar = { id: 3, position: new Vector3(5, 0, 0) };
+    const origin = new Vector3(0, 0, 0);
     // lower_bound of 0 is index of rightNear (x=1). Spiral: +1=rightFar, -1=left.
     const area = makeArea([left, rightNear, rightFar]);
     const result = GameObjectManager.findNearestInArea({

@@ -3,9 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 jest.mock("@engine/runtime/GameState", () => ({ GameState: {} }));
-jest.mock("@engine/render/three/odyssey", () => ({ OdysseyFace3: class {}, OdysseyModel3D: class {}, OdysseyObject3D: class {} }));
-jest.mock("@engine/render/three/odyssey/OdysseyModel3D", () => ({ OdysseyModel3D: class {} }));
-jest.mock("three/examples/jsm/utils/BufferGeometryUtils", () => ({}));
+jest.mock("@engine/render/odyssey", () => ({ OdysseyFace3: class {}, OdysseyModel3D: class {}, OdysseyObject3D: class {} }));
 jest.mock("@engine/nwscript/NWScript", () => ({ NWScript: {} }));
 jest.mock("@engine/nwscript/NWScriptInstance", () => ({ NWScriptInstance: class {} }));
 jest.mock("@engine/render/FollowerCamera", () => ({ FollowerCamera: {} }));
@@ -179,7 +177,7 @@ describe("area load order (engine GIT load)", () => {
       "await this.loadVis(",
       "await this.loadLayout(",
       "await this.loadScripts(",
-      "setSceneFog(",
+      "applyAreaRenderSettings(",
     ]);
   });
 

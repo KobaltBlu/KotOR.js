@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "@math";
 
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine } from "@engine/audio";
@@ -9,9 +9,11 @@ import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { GpuFrameFence, isVSyncEnabledRaw, runUpdateTick } from "@engine/runtime/updateLoopSchedule";
 import { GameDebuggerBridge } from "@engine/debug/GameDebuggerBridge";
-import { OdysseyRenderPipeline } from "@engine/render/OdysseyRenderPipeline";
+import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
+import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
-import { AutoPauseManager, TextureAnimationManager } from "@engine/managers";
+import { AutoPauseManager } from "@engine/managers";
 import { flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 
@@ -23,6 +25,9 @@ export class GameLoop {
   /** Sim time since the last world draw (uncapped ticks may skip drawing). */
   static pendingRenderDelta = 0;
 
+  /** This tick submitted a frame to the GPU. */
+  private static drewThisTick = false;
+
   static updateTime(delta: number = 0){
     GameState.time += delta;
 
@@ -31,6 +36,8 @@ export class GameLoop {
   }
 
   static Start(): void {
+    // Ticks outpace presented frames: models pose once per frame drawn.
+    GpuOdysseyModel.deferPoses = true;
     if(GameState.Ready && !GameState.OnReadyCalled){
       GameState.OnReadyCalled = true;
       GameStateEvents.processEventListener('ready');
@@ -74,7 +81,8 @@ export class GameLoop {
 
   static scheduleNextUpdate(workMs = 0): void {
     const vsync = GameLoop.isVSyncEnabled();
-    if(!vsync) GameLoop.fenceGpuFrame();
+    if(!vsync) GameLoop.fenceGpuFrame(GameLoop.drewThisTick);
+    GameLoop.drewThisTick = false;
     GameState.updateLoop.schedule(
       vsync,
       workMs,
@@ -83,16 +91,17 @@ export class GameLoop {
   }
 
   /**
-   * Uncapped only: mark the end of this tick's GPU work so the next tick waits
-   * when the GPU is more than a frame behind (RAF already provides this).
+   * Uncapped only: mark the end of a drawn frame's GPU work so later ticks skip
+   * drawing while the GPU is more than a frame behind (RAF already provides this).
+   * Ticks that only simulate add nothing for the GPU to finish, so they are not fenced.
    */
-  private static fenceGpuFrame(): void {
-    const gl = GameState.renderer?.getContext();
-    if(!(typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)) return;
+  private static fenceGpuFrame(drew: boolean): void {
+    const queue = GpuAreaView.instance?.gpu.device.queue;
+    if(!queue) return;
     const loop = GameState.updateLoop;
     if(!loop.gpuFence) loop.gpuFence = new GpuFrameFence();
-    loop.gpuFence.attach(gl);
-    loop.gpuFence.insert();
+    loop.gpuFence.attach(queue);
+    if(drew) loop.gpuFence.insert();
   }
 
   static applyVSyncOption(): void {
@@ -107,7 +116,6 @@ export class GameLoop {
     GameState.stats.begin();
 
     GameState.forwardVector.set(0, 0, -1);
-    GameState.shadowSystemsUpdatedThisFrame = false;
 
     GameState.clock.update();
     const delta = GameState.clock.getDelta();
@@ -136,10 +144,15 @@ export class GameLoop {
       return;
     }
 
-    GameState.VideoEffectManager.Update(delta);
-    TextureAnimationManager.update(delta);
-
-    GameState.MenuManager.Update(delta);
+    // Decide up front whether this tick draws (every tick, unless V-Sync is
+    // off and the GPU is still two frames behind). Menus, the HUD and cursor
+    // hover only feed the drawn frame, so they run on drawn ticks with the
+    // time that passed since they last ran.
+    GameLoop.pendingRenderDelta += delta;
+    const draw = GameState.updateLoop.shouldPresentFrame(GameLoop.isVSyncEnabled(), performance.now());
+    if(draw){
+      GameState.MenuManager.Update(GameLoop.pendingRenderDelta);
+    }
 
     if(!GameState.loadingTextures && TextureLoader.queue.length){
       GameState.loadingTextures = true;
@@ -183,9 +196,8 @@ export class GameLoop {
 
     AudioEngine.GetAudioEngine().update(delta, GameState.currentCamera.position, GameState.currentCamera.rotation, GameState.forwardVector);
 
-    GameLoop.pendingRenderDelta += delta;
-    if(GameState.updateLoop.shouldPresentFrame(GameLoop.isVSyncEnabled(), performance.now())){
-      OdysseyRenderPipeline.renderFrame(GameLoop.pendingRenderDelta);
+    if(draw){
+      GameLoop.present();
       GameLoop.pendingRenderDelta = 0;
     }
 
@@ -198,7 +210,8 @@ export class GameLoop {
       }
     }
 
-    GameState.stats.end();
+    // The stats panel counts drawn frames; ticks that skip the draw are not frames.
+    if(draw) GameState.stats.end();
     GameStateEvents.processEventListener('afterRender', [delta]);
     }, (workMs) => GameLoop.scheduleNextUpdate(workMs));
   }
@@ -206,9 +219,24 @@ export class GameLoop {
   static UpdateMovie(delta: number = 0): void {
     GameState.VideoManager.update(delta);
     flushGuiMatrices();
-    GameState.renderer.render(GameState.scene_movie, GameState.camera_gui);
+    GameLoop.present();
     GameState.stats.end();
     GameStateEvents.processEventListener('afterRender', [delta]);
+  }
+
+  /** Draw the frame: settle the scene's world matrices, then the WebGPU view. */
+  static present(): void {
+    GameLoop.drewThisTick = true;
+    GpuOdysseyModel.flushPoses();
+    // Models the view advances while drawing pose at once.
+    GpuOdysseyModel.deferPoses = false;
+    try{
+      // The scene's matrixWorldAutoUpdate is off: flush the dirty roots only.
+      flushWorldMatrices();
+      GpuAreaView.present();
+    }finally{
+      GpuOdysseyModel.deferPoses = true;
+    }
   }
 
   static UpdateGUI(_delta: number = 0): void {
@@ -225,16 +253,6 @@ export class GameLoop {
     GameState.viewportFrustum.setFromProjectionMatrix(GameState.frustumMat4);
     GameState.currentCameraPosition.set(0, 0, 0);
     GameState.currentCameraPosition.applyMatrix4(GameState.currentCamera.matrixWorld);
-  }
-
-  static updateShadowSystems(_delta: number, focus?: THREE.Vector3): void {
-    if(!GameState.areShadowsEnabled()){ return; }
-    GameState.odysseyShadowManager?.update(
-      GameState.currentCamera ?? undefined,
-      focus ?? GameState.lightManager?.focusPosition,
-      _delta
-    );
-    GameState.shadowSystemsUpdatedThisFrame = true;
   }
 
   static UpdateIngame(delta: number = 0): void {
@@ -288,11 +306,8 @@ export class GameLoop {
     }
 
     GameLoop.updateViewportFrustum();
-    GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
-    GameLoop.updateShadowSystems(delta, GameState.PartyManager.getCurrentPlayer()?.position ?? GameState.currentCameraPosition);
+    GameLoop.updateLightFocus(GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateEnvironmentSim(delta, GameState.State == EngineState.PAUSED || modalPauses);
-    GameState.module.area.updateRoomAnimatedLights(delta);
-    GameState.module.area.updateRoomWindUniforms();
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
     AutoPauseManager.syncPauseOverlay({ requireInGameOverlay: true });
@@ -316,11 +331,8 @@ export class GameLoop {
       GameState.MenuManager.InGameBark.update(delta);
     }
     GameLoop.updateViewportFrustum();
-    GameState.lightManager.update(delta, GameState.currentCamera);
-    GameLoop.updateShadowSystems(delta, GameState.currentCamera?.position ?? GameState.currentCameraPosition);
+    GameLoop.updateLightFocus(GameState.currentCamera);
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
-    GameState.module.area.updateRoomAnimatedLights(delta);
-    GameState.module.area.updateRoomWindUniforms();
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
     AutoPauseManager.syncPauseOverlay({ requireInGameOverlay: true });
@@ -340,11 +352,8 @@ export class GameLoop {
     }
 
     GameLoop.updateViewportFrustum();
-    GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
-    GameLoop.updateShadowSystems(delta, GameState.PartyManager.getCurrentPlayer()?.position ?? GameState.currentCameraPosition);
+    GameLoop.updateLightFocus(GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
-    GameState.module.area.updateRoomAnimatedLights(delta);
-    GameState.module.area.updateRoomWindUniforms();
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
     AutoPauseManager.syncPauseOverlay({ requireInGameOverlay: false });
@@ -379,14 +388,15 @@ export class GameLoop {
     }
 
     GameLoop.updateViewportFrustum();
-    GameState.lightManager.update(delta, GameState.PartyManager.getCurrentPlayer());
-    GameLoop.updateShadowSystems(delta, GameState.PartyManager.getCurrentPlayer()?.position ?? GameState.currentCameraPosition);
+    GameLoop.updateLightFocus(GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
-    if(GameState.module?.area){
-      GameState.module.area.updateRoomAnimatedLights(delta);
-      GameState.module.area.updateRoomWindUniforms();
-    }
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
+  }
+
+  /** Prioritize scene lights around `target` (kept where it was when there is none). */
+  static updateLightFocus(target: { position?: { x: number; y: number; z: number } } | null | undefined): void {
+    const p = target?.position;
+    if (p) GameState.lightFocus.set(p.x, p.y, p.z);
   }
 
   /** Paused state used by the non-ingame loops (matches their module tickPaused gate). */
@@ -406,7 +416,7 @@ export class GameLoop {
 
   static UpdateLegal(delta: number = 0): void {
     GameState.LegalScreenManager.Update(delta);
-    GameState.renderer.render(GameState.LegalScreenManager.scene, GameState.camera_gui);
+    GameLoop.present();
     GameState.stats.end();
     GameStateEvents.processEventListener('afterRender', [delta]);
   }

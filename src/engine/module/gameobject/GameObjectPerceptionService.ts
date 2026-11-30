@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { Vector3 } from "@math";
 import { ScriptHook } from '@core/enums';
 import { getSpeakStringNotifyPlan, listenerHearsSpeaker } from '@engine/combat/speak-string-broadcast';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
@@ -15,8 +15,8 @@ import {
 } from '@engine/runtime/context';
 
 export class GameObjectPerceptionService {
-  private readonly tmpPositionA = new THREE.Vector3();
-  private readonly tmpPositionB = new THREE.Vector3();
+  private readonly tmpPositionA = new Vector3();
+  private readonly tmpPositionB = new Vector3();
 
   constructor(
     private readonly host: GameObject,
@@ -253,7 +253,7 @@ export class GameObjectPerceptionService {
       /** visual LOS / hasVisualLos excludes source + target object ids from hits. */
       ignoreObject?: GameObject;
       /** End point override (GetIsInUseRange → nearest action point). */
-      toPosition?: THREE.Vector3;
+      toPosition?: Vector3;
       /**
        * Skip room walkmesh face tests. Use-range visual LOS / hasVisualLos is
        * static walk blockers (detailed), not a full walkable-face raycast — room meshes

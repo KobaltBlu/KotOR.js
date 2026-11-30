@@ -33,7 +33,8 @@ jest.mock('@engine/runtime/GameState', () => ({
       HOLD_WORLD_FADE_IN_LENGTH: 1.0,
       HOLD_WORLD_FADE_IN_WAIT: 0,
     },
-    CutsceneManager: {},
+    CutsceneManager: {},
+
     Mode: 0,
     holdWorldFadeInForDialog: false,
     Flags: { EnableOverride: false },
@@ -64,12 +65,6 @@ jest.mock('@engine/debug/GameDebuggerBridge', () => ({
   GameDebuggerBridge: {
     sendInspectorSnapshot: jest.fn(),
     attach: jest.fn(),
-  },
-}));
-
-jest.mock('@engine/render/OdysseyRenderPipeline', () => ({
-  OdysseyRenderPipeline: {
-    renderFrame: jest.fn(),
   },
 }));
 
@@ -127,7 +122,6 @@ jest.mock('@engine/managers/cutscene/dialog-alien-vo', () => ({
 jest.mock('@engine/render/aurora-camera-orientation', () => ({
   auroraCameraLookOrientation: jest.fn(),
 }));
-jest.mock('@engine/render/three/odyssey/OdysseyModel3D', () => ({ OdysseyModel3D: class {} }));
 jest.mock('@engine/dialog/DLGObject', () => ({
   DLGObject: class {
     conversationType = 0;
