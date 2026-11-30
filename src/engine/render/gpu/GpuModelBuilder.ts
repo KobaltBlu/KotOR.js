@@ -266,7 +266,10 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   if (options.receiveShadow) material.defines.USE_SHADOWS = true;
   // Static (room) geometry that is lit shades with the scene's prioritized lights.
   if (options.static) material.defines.USE_ROOM_LIGHTS = true;
-  if (options.fogged === false) material.defines.IGNORE_FOG = true;
+  if (options.fogged === false) {
+    material.defines.IGNORE_FOG = true;
+    material.backdrop = true;
+  }
   const selfIllum = node.controllers?.get(OdysseyModelControllerType.SelfIllumColor)?.data?.[0];
   if (selfIllum) { material.params[3] = selfIllum.x; material.params[4] = selfIllum.y; material.params[5] = selfIllum.z; }
   if (node.nAnimateUV && (node.fUVDirectionX || node.fUVDirectionY || node.fUVJitter)) {

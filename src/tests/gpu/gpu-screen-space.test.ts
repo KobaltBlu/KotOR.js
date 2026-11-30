@@ -11,7 +11,7 @@ import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgs
 
 const defines = { USE_NORMAL: true, USE_UV: true, USE_MAP: true, MAP_BINDING: 0, USE_LIGHTING: true };
 const shaders = new Set(["odysseyStatic"]);
-const opaque = { shader: "odysseyStatic", transparent: false, depthWrite: true, colorWrite: true, distortionMask: false };
+const opaque = { shader: "odysseyStatic", transparent: false, depthWrite: true, colorWrite: true, distortionMask: false, backdrop: false };
 
 describe("scene normals", () => {
   it("are written by opaque surfaces of a supporting shader only", () => {
@@ -21,6 +21,7 @@ describe("scene normals", () => {
     expect(writesSceneNormals({ ...opaque, depthWrite: false }, shaders)).toBe(false);
     expect(writesSceneNormals({ ...opaque, colorWrite: false }, shaders)).toBe(false);
     expect(writesSceneNormals({ ...opaque, distortionMask: true }, shaders)).toBe(false);
+    expect(writesSceneNormals({ ...opaque, backdrop: true }, shaders)).toBe(false);
   });
 
   it("add a second output to the surface shader only with WRITE_NORMALS", () => {

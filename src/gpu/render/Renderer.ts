@@ -1802,10 +1802,11 @@ const DEFAULT_SAMPLER: GPUSamplerDescriptor = {
 
 /**
  * Whether a material writes the scene normals: an opaque, depth-writing,
- * colour-writing surface drawn by a shader that supports it.
+ * colour-writing surface drawn by a shader that supports it, and not a
+ * backdrop (skybox).
  */
-export function writesSceneNormals(material: Pick<Material, 'shader' | 'transparent' | 'depthWrite' | 'colorWrite' | 'distortionMask'>, normalShaders: ReadonlySet<string>): boolean {
-  return normalShaders.has(material.shader) && !material.transparent && material.depthWrite && material.colorWrite && !material.distortionMask;
+export function writesSceneNormals(material: Pick<Material, 'shader' | 'transparent' | 'depthWrite' | 'colorWrite' | 'distortionMask' | 'backdrop'>, normalShaders: ReadonlySet<string>): boolean {
+  return normalShaders.has(material.shader) && !material.transparent && material.depthWrite && material.colorWrite && !material.distortionMask && !material.backdrop;
 }
 
 function blendState(blending: MaterialBlending, transparent: boolean): GPUBlendState | undefined {
