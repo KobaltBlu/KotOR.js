@@ -366,7 +366,7 @@ const WATER_BUMP_SAMPLER: GPUSamplerDescriptor = {
 /**
  * Water (TXI wateralpha with a bump texture): height bumps only, at a tenth
  * of their scaling and without mips; the envmap is mixed in rather than
- * added; output is premultiplied by wateralpha and added to the scene.
+ * added; output is premultiplied by wateralpha and blended over the scene.
  */
 export function applyWater(material: Material, bump: GpuTextureEntry, waterAlpha: number): void {
   material.defines.USE_WATER = true;
@@ -380,9 +380,11 @@ export function applyWater(material: Material, bump: GpuTextureEntry, waterAlpha
     delete material.defines.USE_BUMPMAP;
   }
   material.params[12] = waterAlpha;
-  material.blending = 'additive';
+  // Alpha-blended over what is behind it (the shader premultiplies by
+  // wateralpha): an ocean at wateralpha 1 covers the skybox under it.
+  material.blending = 'premultiplied';
   material.transparent = true;
-  material.depthWrite = false;
+  material.depthWrite = true;
 }
 
 /** True when an MDL texture name refers to a real texture. */

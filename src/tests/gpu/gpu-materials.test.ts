@@ -165,7 +165,7 @@ describe("water and beaming", () => {
     return entry("water_b", "2d", txi, kind) as any;
   };
 
-  it("turns a height-bumped surface into additive, premultiplied water", () => {
+  it("turns a height-bumped surface into premultiplied water blended over the scene", () => {
     const material = new Material();
     material.setTexture("bumpMap", { texture: {} as never, dimension: "2d" });
     material.defines.USE_BUMPMAP = true;
@@ -173,8 +173,10 @@ describe("water and beaming", () => {
     expect(material.defines.USE_WATER).toBe(true);
     expect(material.params[11]).toBeCloseTo(0.2, 6);
     expect(material.params[12]).toBeCloseTo(0.6, 6);
-    expect(material.blending).toBe("additive");
-    expect(material.depthWrite).toBe(false);
+    // Blended over the scene, not added: Manaan's ocean (wateralpha 1) hides the skybox under it.
+    expect(material.blending).toBe("premultiplied");
+    expect(material.transparent).toBe(true);
+    expect(material.depthWrite).toBe(true);
     expect(material.textures.get("bumpMap")?.sampler?.lodMaxClamp).toBe(0);
   });
 
@@ -194,6 +196,8 @@ describe("water and beaming", () => {
     expect(source).toContain("rgb = mix(rgb, env, 1.0 - textureAlpha);");
     expect(source).toContain("color.a = material.params3.y * material.color.a;");
     expect(source).not.toContain("rgb = rgb + env * (1.0 - textureAlpha);");
+    // Fog first, then the premultiply, so water fades into fog at its own alpha.
+    expect(source.indexOf("rgb = rgb * color.a;")).toBeGreaterThan(source.indexOf("rgb = apply_fog("));
   });
 
   it("fades beaming meshes with the area's beaming alpha", () => {

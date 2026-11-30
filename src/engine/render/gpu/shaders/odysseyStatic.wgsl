@@ -12,7 +12,7 @@
 // perturb the normal used for lighting, reflection and shadows, with a
 // tangent frame from screen-space derivatives.
 // USE_WATER mixes the envmap in instead of adding it and premultiplies the
-// result by the water alpha (drawn additively).
+// fogged result by the water alpha (blended over the scene).
 // USE_HOLOGRAM replaces the result with a blue-tinted, scanlined, flickering
 // grey of the diffuse at half opacity (creature Hologram flag).
 // USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
@@ -292,7 +292,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #endif
 #ifdef USE_WATER
   color.a = material.params3.y * material.color.a;
-  rgb = rgb * color.a;
 #endif
 #ifdef USE_SHADOWS
   var flatLightmapped = false;
@@ -305,6 +304,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #ifndef IGNORE_FOG
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   rgb = apply_fog(rgb, input.position.xy, distance);
+#endif
+#ifdef USE_WATER
+  // Premultiplied after fog, so faint water fades into the fog as faintly.
+  rgb = rgb * color.a;
 #endif
 #ifdef USE_HOLOGRAM
   var holoUv = vec2<f32>(0.5);
