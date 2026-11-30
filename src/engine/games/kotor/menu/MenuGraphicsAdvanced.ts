@@ -7,6 +7,7 @@ import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GameLoop } from '@engine/runtime/GameLoop';
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { DEFAULT_VOLUMETRIC_FOG, INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
+import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
 import { ANTI_ALIAS_MODES, DEFAULT_ANTI_ALIAS, INI_ANTI_ALIASING, normalizeAntiAliasMode } from "@engine/render/gpu/antiAliasOption";
 import type { GFFObject } from "@core/resource/GFFObject";
 import {
@@ -56,6 +57,15 @@ const INI_SHADOWS = 'Graphics Options.Shadows';
 export const VOLUMETRIC_FOG_TEXT = 'Volumetric Fog';
 export const VOLUMETRIC_FOG_DESC = 'Fog that catches the light: sun shafts through shadows, glow around lights and slowly drifting density. When off, areas use the standard fog.';
 const VOLUMETRIC_FOG_TAG = 'CB_VOLUMETRICFOG';
+/** Code-only Enhanced Water checkbox. */
+export const ENHANCED_WATER_TEXT = 'Enhanced Water';
+export const ENHANCED_WATER_DESC = 'Water with rolling waves, sun glints, reflections that strengthen at low angles, clearer shallows and foam along the shore. When off, water looks as it does in the original game.';
+const ENHANCED_WATER_TAG = 'CB_ENHANCEDWATER';
+/** Checkboxes added below the stock ones, in order. */
+const ADDED_CHECKBOXES = [
+  { tag: VOLUMETRIC_FOG_TAG, text: VOLUMETRIC_FOG_TEXT },
+  { tag: ENHANCED_WATER_TAG, text: ENHANCED_WATER_TEXT },
+];
 const OPTION_CHECKBOXES = ['CB_FRAMEBUFF', 'CB_SOFTSHADOWS', 'CB_VSYNC'];
 
 /** SetDefaultAdvancedGraphicsOptions. */
@@ -96,6 +106,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
   CB_VSYNC: GUICheckBox;
   CB_SOFTSHADOWS: GUICheckBox;
   CB_VOLUMETRICFOG?: GUICheckBox;
+  CB_ENHANCEDWATER?: GUICheckBox;
 
   /** Draft values edited in-panel; applied on Back (SetNewOptions). */
   private draftTextureQuality = DEFAULT_TEXTURE_QUALITY;
@@ -105,6 +116,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
   private draftVSync = DEFAULT_VSYNC;
   private draftSoftShadows = DEFAULT_SOFT_SHADOWS;
   private draftVolumetricFog = DEFAULT_VOLUMETRIC_FOG;
+  private draftEnhancedWater = DEFAULT_ENHANCED_WATER;
   /** When true, Back/close skips SetNewOptions (OnDiscardChanges). */
   private discardChanges = false;
 
@@ -116,8 +128,9 @@ export class MenuGraphicsAdvanced extends GameMenu {
   }
 
   /**
-   * Add the Volumetric Fog checkbox: a copy of the option checkboxes, one
-   * row below the lowest of them and next after it in the pad order.
+   * Add the Volumetric Fog and Enhanced Water checkboxes: copies of the
+   * option checkboxes, each one row below the lowest and next after it in
+   * the pad order.
    */
   protected onMenuGFFLoaded(gff: GFFObject): void {
     const controls = getGuiControlsField(gff);
@@ -125,20 +138,28 @@ export class MenuGraphicsAdvanced extends GameMenu {
       .map((tag) => findGuiControl(gff, tag))
       .filter((control) => !!control)
       .sort((a, b) => getGuiControlExtent(a).top - getGuiControlExtent(b).top);
-    if(!controls || !rows.length || findGuiControl(gff, VOLUMETRIC_FOG_TAG)) return;
+    if(!controls || !rows.length) return;
 
-    const last = rows[rows.length - 1];
+    let last = rows[rows.length - 1];
     const lastExtent = getGuiControlExtent(last);
     const pitch = rows.length > 1
       ? lastExtent.top - getGuiControlExtent(rows[rows.length - 2]).top
       : lastExtent.height + 4;
-    const checkbox = cloneGuiControl(last);
-    setGuiControlTag(checkbox, VOLUMETRIC_FOG_TAG);
-    setGuiControlId(checkbox, getMaxGuiControlId(gff) + 1);
-    setGuiControlText(checkbox, VOLUMETRIC_FOG_TEXT);
-    setGuiControlExtent(checkbox, { top: lastExtent.top + pitch });
-    controls.addChildStruct(checkbox);
-    insertGuiMoveToBelow(gff, checkbox, last);
+    for(const added of ADDED_CHECKBOXES){
+      const existing = findGuiControl(gff, added.tag);
+      if(existing){
+        last = existing;
+        continue;
+      }
+      const checkbox = cloneGuiControl(last);
+      setGuiControlTag(checkbox, added.tag);
+      setGuiControlId(checkbox, getMaxGuiControlId(gff) + 1);
+      setGuiControlText(checkbox, added.text);
+      setGuiControlExtent(checkbox, { top: getGuiControlExtent(last).top + pitch });
+      controls.addChildStruct(checkbox);
+      insertGuiMoveToBelow(gff, checkbox, last);
+      last = checkbox;
+    }
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -231,6 +252,12 @@ export class MenuGraphicsAdvanced extends GameMenu {
         };
         this.CB_VOLUMETRICFOG.addEventListener('hover', () => this.setDescriptionText(VOLUMETRIC_FOG_DESC));
       }
+      if(this.CB_ENHANCEDWATER){
+        this.CB_ENHANCEDWATER.onValueChanged = (value: any) => {
+          this.draftEnhancedWater = Number(value) ? 1 : 0;
+        };
+        this.CB_ENHANCEDWATER.addEventListener('hover', () => this.setDescriptionText(ENHANCED_WATER_DESC));
+      }
 
       this.BTN_ANTIALIAS.addEventListener('hover', () => this.setDescription(this.getDescAntiAlias()));
       this.BTN_ANTIALIASLEFT.addEventListener('hover', () => this.setDescription(this.getDescAntiAlias()));
@@ -277,11 +304,13 @@ export class MenuGraphicsAdvanced extends GameMenu {
     this.draftVSync = this.readIniNumber(INI_VSYNC, DEFAULT_VSYNC) ? 1 : 0;
     this.draftSoftShadows = this.readIniNumber(INI_SOFT_SHADOWS, DEFAULT_SOFT_SHADOWS) ? 1 : 0;
     this.draftVolumetricFog = this.readIniNumber(INI_VOLUMETRIC_FOG, DEFAULT_VOLUMETRIC_FOG) ? 1 : 0;
+    this.draftEnhancedWater = this.readIniNumber(INI_ENHANCED_WATER, DEFAULT_ENHANCED_WATER) ? 1 : 0;
 
     this.CB_FRAMEBUFF.setValue(!!this.draftFrameBuffer);
     this.CB_VSYNC.setValue(!!this.draftVSync);
     this.CB_SOFTSHADOWS.setValue(!!this.draftSoftShadows);
     this.CB_VOLUMETRICFOG?.setValue(!!this.draftVolumetricFog);
+    this.CB_ENHANCEDWATER?.setValue(!!this.draftEnhancedWater);
 
     this.updateTextureQualityLabel();
     this.updateAntiAliasLabel();
@@ -297,11 +326,13 @@ export class MenuGraphicsAdvanced extends GameMenu {
     this.draftAntiAlias = DEFAULT_ANTI_ALIAS;
     this.draftSoftShadows = DEFAULT_SOFT_SHADOWS;
     this.draftVolumetricFog = DEFAULT_VOLUMETRIC_FOG;
+    this.draftEnhancedWater = DEFAULT_ENHANCED_WATER;
 
     this.CB_FRAMEBUFF.setValue(!!this.draftFrameBuffer);
     this.CB_VSYNC.setValue(!!this.draftVSync);
     this.CB_SOFTSHADOWS.setValue(!!this.draftSoftShadows);
     this.CB_VOLUMETRICFOG?.setValue(!!this.draftVolumetricFog);
+    this.CB_ENHANCEDWATER?.setValue(!!this.draftEnhancedWater);
 
     this.updateTextureQualityLabel();
     this.updateAntiAliasLabel();
@@ -322,6 +353,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
     GameState.iniConfig.setProperty(INI_VSYNC, this.draftVSync);
     GameState.iniConfig.setProperty(INI_SOFT_SHADOWS, this.draftSoftShadows);
     GameState.iniConfig.setProperty(INI_VOLUMETRIC_FOG, this.draftVolumetricFog);
+    GameState.iniConfig.setProperty(INI_ENHANCED_WATER, this.draftEnhancedWater);
     // SetNewOptions forces Shadows on when Soft Shadows is enabled.
     if(this.draftSoftShadows){
       GameState.iniConfig.setProperty(INI_SHADOWS, 1);
