@@ -13,7 +13,6 @@ import {
   isFlippablePazaakCard,
   isPazaakSideDeckComplete,
   pazaakSetResultMessage,
-  pazaakTurnButtons,
   pazaakWinnings,
 } from '@engine/minigames/pazaak-rules';
 import { pazaakSetOrMatchSfx } from '@engine/minigames/pazaak-sfx';
@@ -91,15 +90,5 @@ describe('Pazaak flip cards', () => {
     expect(isFlippablePazaakCard(PazaakCards.PLUS_MINUS_1_OR_2, true)).toBe(true);
     expect(isFlippablePazaakCard(PazaakCards.DOUBLE, true)).toBe(false);
     expect(isFlippablePazaakCard(PazaakCards.FLIP_2_AND_4, true)).toBe(false);
-  });
-});
-
-describe('Pazaak turn buttons', () => {
-  it('K1 continues on X and stands on Y', () => {
-    expect(pazaakTurnButtons(false)).toEqual({ endTurn: 'BTN_XTEXT', stand: 'BTN_YTEXT' });
-  });
-
-  it('TSL stands on X and continues on Y', () => {
-    expect(pazaakTurnButtons(true)).toEqual({ endTurn: 'BTN_YTEXT', stand: 'BTN_XTEXT' });
   });
 });

@@ -5,7 +5,7 @@ import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
 import { PazaakTutorial } from "@engine/minigames/pazaak-tutorial";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
-import { isFlippablePazaakCard, pazaakTurnButtons } from "@engine/minigames/pazaak-rules";
+import { isFlippablePazaakCard } from "@engine/minigames/pazaak-rules";
 
 /** Turn lights: the side whose turn it is is lit. */
 const TEX_TURN_ON = 'pz_playerliteon';
@@ -146,14 +146,7 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
 
   roundOffTexture = 'pz_rounds_off';
 
-  /** TSL: X is Stand and Y is Continue (end turn). */
-  getEndTurnButton(): GUIButton | undefined {
-    return this[pazaakTurnButtons(true).endTurn];
-  }
-
-  getStandButton(): GUIButton | undefined {
-    return this[pazaakTurnButtons(true).stand];
-  }
+  cardBackTexture = 'pcards_back_p';
 
   /** Plus/minus cards, the Tie Breaker and the ±1/±2 card can all flip. */
   isFlippableHandCard(cardId: number): boolean {
@@ -226,7 +219,8 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
       const flipped = !!table.flipCards.get(j);
       const swapped = !!table.swapValueCards.get(j);
       if(handCardLabel){
-        handCardLabel.setText(
+        this.setCardLabelText(
+          handCardLabel,
           GameState.PazaakManager.getHandCardLabelText(slot, flipped, swapped)
         );
       }

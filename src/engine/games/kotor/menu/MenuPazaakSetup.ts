@@ -144,10 +144,11 @@ export class MenuPazaakSetup extends GameMenu {
       /**
        * Add card to the side deck
        */
-      this.BTN_YTEXT.addEventListener('click', () => {
+      // TSL's layout has no Y button.
+      this.BTN_YTEXT?.addEventListener('click', () => {
         console.log('BTN_YTEXT');
       });
-      this.BTN_YTEXT.hide();
+      this.BTN_YTEXT?.hide();
 
       /**
        * Available cards
@@ -266,8 +267,8 @@ export class MenuPazaakSetup extends GameMenu {
     const columnIndex = cardIndex % 6;
     const labelTag = `LBL_AVAILNUM${rowIndex}${columnIndex}`;
     const label = (this as any)[labelTag] as GUIControl;
+    // K1's layout only has slots for its own cards; TSL-only cards have no count label.
     if(!label){
-      console.error(`Label ${labelTag} - ${cardIndex} not found`);
       return;
     }
     label.setText(count.toString());

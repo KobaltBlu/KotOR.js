@@ -69,13 +69,3 @@ export function isFlippablePazaakCard(cardId: number, isTSL: boolean): boolean {
   }
   return isTSL && (cardId === PazaakCards.TIE_BREAKER || cardId === PazaakCards.PLUS_MINUS_1_OR_2);
 }
-
-/**
- * Which game screen button ends the turn and which stands. K1 puts Continue on
- * X and Stand on Y; TSL swaps them.
- */
-export function pazaakTurnButtons(isTSL: boolean): { endTurn: 'BTN_XTEXT' | 'BTN_YTEXT'; stand: 'BTN_XTEXT' | 'BTN_YTEXT' } {
-  return isTSL
-    ? { endTurn: 'BTN_YTEXT', stand: 'BTN_XTEXT' }
-    : { endTurn: 'BTN_XTEXT', stand: 'BTN_YTEXT' };
-}

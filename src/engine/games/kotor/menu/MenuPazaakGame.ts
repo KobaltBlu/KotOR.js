@@ -7,7 +7,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { PazaakTurnState } from "@core/enums/minigames/PazaakTurnState";
-import { isFlippablePazaakCard, pazaakTurnButtons } from "@engine/minigames/pazaak-rules";
+import { isFlippablePazaakCard } from "@engine/minigames/pazaak-rules";
 
 /** "Forfeit the game?" confirmation. */
 export const TLK_FORFEIT_PAZAAK_CONFIRM = 0xa5b9;
@@ -213,13 +213,16 @@ export class MenuPazaakGame extends GameMenu {
     });
   }
 
-  /** K1: X is Continue (end turn) and Y is Stand. */
+  /** Texture for the opponent's face-down hand cards. */
+  cardBackTexture = 'lbl_cardback';
+
+  /** X ends the turn and Y stands, in both games. */
   getEndTurnButton(): GUIButton | undefined {
-    return this[pazaakTurnButtons(false).endTurn];
+    return this.BTN_XTEXT;
   }
 
   getStandButton(): GUIButton | undefined {
-    return this[pazaakTurnButtons(false).stand];
+    return this.BTN_YTEXT;
   }
 
   /**
@@ -383,13 +386,27 @@ export class MenuPazaakGame extends GameMenu {
   }
 
   /**
+   * Card value labels sit on top of their card buttons, which come earlier in
+   * the layout but would otherwise draw over the text. Draw the text at the
+   * label's own layer so the value stays readable on the card.
+   */
+  setCardLabelText(label: GUIControl, text: string){
+    if(!label){
+      return;
+    }
+    label.setText(text, label.id);
+  }
+
+  /**
    * Rebuild the menu
    */
   rebuild(){
     this.setTurnIndicator(GameState.PazaakManager.TurnMode);
 
-    if(GameState.PartyManager.Player){
-      this.LBL_PLRNAME.setText(GameState.PartyManager.Player.name);
+    // Keep the layout's own text when the player has no name to show.
+    const playerName = GameState.PartyManager.Player?.getName?.() || GameState.PartyManager.Player?.name;
+    if(playerName){
+      this.LBL_PLRNAME?.setText(playerName);
     }
     const opponent = GameState.PazaakManager.Opponent;
     this.LBL_NPCNAME?.setText(opponent ? (opponent.getName() || '') : '');
@@ -431,7 +448,7 @@ export class MenuPazaakGame extends GameMenu {
         tableCardButton.setFillTextureName(slot.textures[!slot.flipped ? 0 : 1]);
 
         tableCardLabel.show();
-        tableCardLabel.setText(slot.modifierLabel);
+        this.setCardLabelText(tableCardLabel, slot.modifierLabel);
       }
 
       /**
@@ -459,10 +476,10 @@ export class MenuPazaakGame extends GameMenu {
           handCardButton.setFillTextureName(card.textures[!flipped ? 0 : 1], false);
           handCardLabel.show();
           // Plus/minus cards read +N or -N depending on which way they are flipped.
-          handCardLabel.setText(GameState.PazaakManager.getHandCardLabelText(slot, !!flipped, !!swapped));
+          this.setCardLabelText(handCardLabel, GameState.PazaakManager.getHandCardLabelText(slot, !!flipped, !!swapped));
           handCardButton.disableSelection = this.noClicks() || table.handCardPlayed;
         }else{
-          handCardButton.setFillTextureName('lbl_cardback', false);
+          handCardButton.setFillTextureName(this.cardBackTexture, false);
           handCardLabel.hide();
           handCardLabel.setText('');
           handCardButton.disableSelection = true;
