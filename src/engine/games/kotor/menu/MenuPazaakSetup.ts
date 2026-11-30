@@ -125,9 +125,20 @@ export class MenuPazaakSetup extends GameMenu {
        * Begin the game
        */
       this.BTN_ATEXT.addEventListener('click', () => {
-        console.log('PazaakSetup: Begin Game');
-        this.close();
-        GameState.MenuManager.MenuPazaakGame.open();
+        // The match can only start with all ten side deck slots filled, and
+        // the player confirms the side deck first.
+        if(!GameState.PazaakManager.IsSideDeckComplete()){
+          return;
+        }
+        GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+        GameState.MenuManager.InGameConfirm.showConfirmDialog(
+          MSG_CONFIRM_SIDE_DECK,
+          () => {
+            this.close();
+            GameState.MenuManager.MenuPazaakGame.open();
+          },
+          () => {}
+        );
       });
 
       /**
@@ -263,6 +274,9 @@ export class MenuPazaakSetup extends GameMenu {
   }
 
   rebuild(){
+    if(this.BTN_ATEXT){
+      this.BTN_ATEXT.disableSelection = !GameState.PazaakManager.IsSideDeckComplete();
+    }
     for(let i = 0; i < PazaakCards.MAX_CARDS; i++){
       const card = GameState.PazaakManager.Cards.get(i);
       if(card){

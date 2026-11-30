@@ -5,8 +5,12 @@ import { PazaakTableSlots } from "@core/enums/minigames/PazaakTableSlots";
 import { PazaakTutorial } from "@engine/minigames/pazaak-tutorial";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
-import type { GUILabel, GUIButton } from "@engine/gui";
+import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { PazaakTurnState } from "@core/enums/minigames/PazaakTurnState";
+import { isFlippablePazaakCard, pazaakTurnButtons } from "@engine/minigames/pazaak-rules";
+
+/** "Forfeit the game?" confirmation. */
+export const TLK_FORFEIT_PAZAAK_CONFIRM = 0xa5b9;
 
 /**
  * MenuPazaakGame class.
@@ -177,9 +181,9 @@ export class MenuPazaakGame extends GameMenu {
       this.BTN_NPCSIDE3.swapBorderAndHighlightOnHover = false;
       
       /**
-       * End turn
+       * End turn (Continue) and Stand
        */
-      this.BTN_XTEXT.addEventListener('click', () => {
+      this.getEndTurnButton()?.addEventListener('click', () => {
         if(this.noClicks()){
           return;
         }
@@ -192,10 +196,7 @@ export class MenuPazaakGame extends GameMenu {
         GameState.PazaakManager.AddEndTurnAction(PazaakTurnMode.PLAYER);
       });
 
-      /**
-       * Stand
-       */
-      this.BTN_YTEXT.addEventListener('click', () => {
+      this.getStandButton()?.addEventListener('click', () => {
         if(this.noClicks()){
           return;
         }
@@ -210,6 +211,34 @@ export class MenuPazaakGame extends GameMenu {
 
       resolve();
     });
+  }
+
+  /** K1: X is Continue (end turn) and Y is Stand. */
+  getEndTurnButton(): GUIButton | undefined {
+    return this[pazaakTurnButtons(false).endTurn];
+  }
+
+  getStandButton(): GUIButton | undefined {
+    return this[pazaakTurnButtons(false).stand];
+  }
+
+  /**
+   * Ask to forfeit; confirming ends the match as a loss of the wager.
+   */
+  confirmForfeit(){
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+    GameState.MenuManager.InGameConfirm.showConfirmDialog(
+      TLK_FORFEIT_PAZAAK_CONFIRM,
+      () => { GameState.PazaakManager.AddForfeitAction(); },
+      () => {}
+    );
+  }
+
+  /**
+   * Whether the hand card can be flipped between + and -.
+   */
+  isFlippableHandCard(cardId: number): boolean {
+    return isFlippablePazaakCard(cardId, false);
   }
 
   /**
@@ -312,12 +341,12 @@ export class MenuPazaakGame extends GameMenu {
     if(tableIndex == PazaakTurnMode.PLAYER){
       this.LBL_PLRTOTAL.setText(score.toString());
       for(let i = 0; i < 3; i++){
-        this.getControlByName(`LBL_PLRSCORE${i}`)?.setFillTextureName(i >= winCount ? 'lbl_winmark01' : 'lbl_winmark02'); 
+        this.setFillIfChanged(this.getControlByName(`LBL_PLRSCORE${i}`), i >= winCount ? 'lbl_winmark01' : 'lbl_winmark02');
       }
     }else{
       this.LBL_NPCTOTAL.setText(score.toString());
       for(let i = 0; i < 3; i++){
-        this.getControlByName(`LBL_NPCSCORE${i}`)?.setFillTextureName(i >= winCount ? 'lbl_winmark01' : 'lbl_winmark02');
+        this.setFillIfChanged(this.getControlByName(`LBL_NPCSCORE${i}`), i >= winCount ? 'lbl_winmark01' : 'lbl_winmark02');
       }
     }
   }
@@ -362,38 +391,23 @@ export class MenuPazaakGame extends GameMenu {
     if(GameState.PartyManager.Player){
       this.LBL_PLRNAME.setText(GameState.PartyManager.Player.name);
     }
-    // this.LBL_NPCNAME.setText(GameState.PazaakManager.Opponent.name);
+    const opponent = GameState.PazaakManager.Opponent;
+    this.LBL_NPCNAME?.setText(opponent ? (opponent.getName() || '') : '');
 
-    this.BTN_XTEXT.pulsing = (GameState.PazaakManager.TurnState == PazaakTurnState.END_TURN);
-    this.BTN_XTEXT.disableSelection = this.noClicks();
-    this.BTN_YTEXT.pulsing = (GameState.PazaakManager.TurnState == PazaakTurnState.STAND);
-    this.BTN_YTEXT.disableSelection = this.noClicks();
+    this.updateTurnButton(this.getEndTurnButton(), GameState.PazaakManager.TurnState == PazaakTurnState.END_TURN);
+    this.updateTurnButton(this.getStandButton(), GameState.PazaakManager.TurnState == PazaakTurnState.STAND);
 
-    if(this.BTN_XTEXT.pulsing){
-      if(GameState.PazaakManager.TurnMode != PazaakTurnMode.PLAYER){
-        this.BTN_XTEXT.defaultColor.setRGB(0, 0.658824, 0.980392);
-        this.BTN_XTEXT.defaultHighlightColor.setRGB(0, 0.658824, 0.980392);
-      }else{
-        this.BTN_XTEXT.defaultColor.setRGB(1, 0, 0);
-        this.BTN_XTEXT.defaultHighlightColor.setRGB(1, 0, 0);
+    // The flip legend only shows while the hand holds a card that can flip.
+    let hasFlippable = false;
+    const playerTable = GameState.PazaakManager.Tables[PazaakTurnMode.PLAYER];
+    for(let j = 0; j < PazaakHandSlots.MAX_SLOTS; j++){
+      const cardId = playerTable.handCards.get(j);
+      if(cardId != undefined && cardId >= 0 && this.isFlippableHandCard(cardId)){
+        hasFlippable = true;
       }
-    }else{
-      this.BTN_XTEXT.defaultColor.setRGB(0, 0.658824, 0.980392);
-      this.BTN_XTEXT.defaultHighlightColor.setRGB(1, 1, 0);
     }
-
-    if(this.BTN_YTEXT.pulsing){
-      if(GameState.PazaakManager.TurnMode != PazaakTurnMode.PLAYER){
-        this.BTN_XTEXT.defaultColor.setRGB(0, 0.658824, 0.980392);
-        this.BTN_YTEXT.defaultHighlightColor.setRGB(0, 0.658824, 0.980392);
-      }else{
-        this.BTN_XTEXT.defaultColor.setRGB(1, 0, 0);
-        this.BTN_YTEXT.defaultHighlightColor.setRGB(1, 0, 0);
-      }
-    }else{
-      this.BTN_YTEXT.defaultColor.setRGB(0, 0.658824, 0.980392);
-      this.BTN_YTEXT.defaultHighlightColor.setRGB(1, 1, 0);
-    }
+    this.setControlShown(this.LBL_FLIPICON, hasFlippable);
+    this.setControlShown(this.LBL_FLIPLEGEND, hasFlippable);
 
     for(let i = 0; i < 2; i++){
       const table = GameState.PazaakManager.Tables[i];
@@ -444,7 +458,8 @@ export class MenuPazaakGame extends GameMenu {
         if(i == PazaakTurnMode.PLAYER){
           handCardButton.setFillTextureName(card.textures[!flipped ? 0 : 1], false);
           handCardLabel.show();
-          handCardLabel.setText(card.modifierLabel);
+          // Plus/minus cards read +N or -N depending on which way they are flipped.
+          handCardLabel.setText(GameState.PazaakManager.getHandCardLabelText(slot, !!flipped, !!swapped));
           handCardButton.disableSelection = this.noClicks() || table.handCardPlayed;
         }else{
           handCardButton.setFillTextureName('lbl_cardback', false);
@@ -455,7 +470,7 @@ export class MenuPazaakGame extends GameMenu {
         handCardButton.show();
         
         if(handCardFlipButton){
-          if(card.reversible){
+          if(this.isFlippableHandCard(slot)){
             handCardFlipButton.show();
             handCardFlipButton.disableSelection = this.noClicks() || table.handCardPlayed;
           }else{
@@ -477,9 +492,40 @@ export class MenuPazaakGame extends GameMenu {
     this.BTN_YTEXT?.click();
   }
 
-  /** B and Back offer to forfeit where the game has a forfeit button. */
+  /** B, Back and Escape offer to forfeit the match. */
   triggerControllerBPress() {
-    (this as any).BTN_FORFEITGAME?.click();
+    this.confirmForfeit();
+  }
+
+  /**
+   * Pulse the button whose action the player just took, red on their own turn.
+   */
+  updateTurnButton(button: GUIButton | undefined, pulsing: boolean){
+    if(!button){ return; }
+    button.pulsing = pulsing;
+    button.disableSelection = this.noClicks();
+    if(pulsing && GameState.PazaakManager.TurnMode == PazaakTurnMode.PLAYER){
+      button.defaultColor.setRGB(1, 0, 0);
+      button.defaultHighlightColor.setRGB(1, 0, 0);
+    }else if(pulsing){
+      button.defaultColor.setRGB(0, 0.658824, 0.980392);
+      button.defaultHighlightColor.setRGB(0, 0.658824, 0.980392);
+    }else{
+      button.defaultColor.setRGB(0, 0.658824, 0.980392);
+      button.defaultHighlightColor.setRGB(1, 1, 0);
+    }
+  }
+
+  /** Swap a fill texture only when it differs, so rebuild() can run every frame. */
+  setFillIfChanged(control: GUIControl | undefined, texture: string){
+    if(control && control.getFillTextureName() !== texture){
+      control.setFillTextureName(texture);
+    }
+  }
+
+  setControlShown(control: GUILabel | GUIButton | undefined, shown: boolean){
+    if(!control){ return; }
+    shown ? control.show() : control.hide();
   }
 
 

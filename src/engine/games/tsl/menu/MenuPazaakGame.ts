@@ -4,9 +4,14 @@ import { GameState } from "@engine/runtime/GameState";
 import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
 import { PazaakTutorial } from "@engine/minigames/pazaak-tutorial";
+import { PazaakCards } from "@core/enums/minigames/PazaakCards";
+import { isFlippablePazaakCard, pazaakTurnButtons } from "@engine/minigames/pazaak-rules";
 
-/** Forfeit confirmation message. */
-const TLK_FORFEIT_PAZAAK_CONFIRM = 0xa5b9;
+/** Turn lights: the side whose turn it is is lit. */
+const TEX_TURN_ON = 'pz_playerliteon';
+const TEX_TURN_OFF = 'pz_playerliteoff';
+/** Set win marks. */
+const TEX_ROUND_WON = 'pz_rounds_on';
 
 /**
  * MenuPazaakGame class (TSL).
@@ -129,20 +134,46 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
       }
 
       this.BTN_FORFEITGAME?.addEventListener('click', () => {
-        if(this.noClicks()){
-          return;
-        }
-        GameState.MenuManager.InGameConfirm.showConfirmDialog(
-          TLK_FORFEIT_PAZAAK_CONFIRM,
-          () => {
-            GameState.PazaakManager.AddForfeitAction();
-          },
-          () => { /* cancel */ }
-        );
+        this.confirmForfeit();
       });
+
+      // Remember the layout's unlit win mark so it can be restored each match.
+      this.roundOffTexture = this.LBL_PLRSCORE0?.getFillTextureName?.() || this.roundOffTexture;
 
       resolve();
     });
+  }
+
+  roundOffTexture = 'pz_rounds_off';
+
+  /** TSL: X is Stand and Y is Continue (end turn). */
+  getEndTurnButton(): GUIButton | undefined {
+    return this[pazaakTurnButtons(true).endTurn];
+  }
+
+  getStandButton(): GUIButton | undefined {
+    return this[pazaakTurnButtons(true).stand];
+  }
+
+  /** Plus/minus cards, the Tie Breaker and the ±1/±2 card can all flip. */
+  isFlippableHandCard(cardId: number): boolean {
+    return isFlippablePazaakCard(cardId, true);
+  }
+
+  /** Both turn lights stay visible; the active side's is lit. */
+  setTurnIndicator(turn: number){
+    this.LBL_PLRTURN?.show();
+    this.LBL_NPCTURN?.show();
+    this.setFillIfChanged(this.LBL_PLRTURN, turn == PazaakTurnMode.PLAYER ? TEX_TURN_ON : TEX_TURN_OFF);
+    this.setFillIfChanged(this.LBL_NPCTURN, turn == PazaakTurnMode.PLAYER ? TEX_TURN_OFF : TEX_TURN_ON);
+  }
+
+  setTableWinCounter(tableIndex: number, winCount: number, score: number = 0){
+    const prefix = tableIndex == PazaakTurnMode.PLAYER ? 'PLR' : 'NPC';
+    (tableIndex == PazaakTurnMode.PLAYER ? this.LBL_PLRTOTAL : this.LBL_NPCTOTAL)?.setText(score.toString());
+    for(let i = 0; i < 3; i++){
+      this.setFillIfChanged(this.getControlByName(`LBL_${prefix}SCORE${i}`), i >= winCount ? this.roundOffTexture : TEX_ROUND_WON);
+    }
   }
 
   /**
@@ -176,6 +207,9 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
   rebuild(){
     super.rebuild();
 
+    // The change legend only shows while the hand holds the ±1/±2 card.
+    let hasChangeCard = false;
+
     for(let j = 0; j < PazaakHandSlots.MAX_SLOTS; j++){
       const table = GameState.PazaakManager.Tables[PazaakTurnMode.PLAYER];
       const slot = table.handCards.get(j);
@@ -184,6 +218,9 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
       if(slot == undefined || slot == -1){
         changeBtn?.hide();
         continue;
+      }
+      if(slot === PazaakCards.PLUS_MINUS_1_OR_2){
+        hasChangeCard = true;
       }
       const card = GameState.PazaakManager.Config.data.sideDeckCards[slot];
       const flipped = !!table.flipCards.get(j);
@@ -195,7 +232,7 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
       }
       if(changeBtn){
         // Only the ±1/±2 card (negateModifier in config) can CHANGE.
-        if(card?.negateModifier || card?.type === 0x16){
+        if(slot === PazaakCards.PLUS_MINUS_1_OR_2){
           changeBtn.show();
           changeBtn.disableSelection = this.noClicks() || table.handCardPlayed;
         }else{
@@ -203,6 +240,8 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
         }
       }
     }
+    this.setControlShown(this.LBL_CHANGEICON, hasChangeCard);
+    this.setControlShown(this.LBL_CHANGELEGEND, hasChangeCard);
   }
 
   hide(): void {

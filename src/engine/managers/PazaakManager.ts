@@ -24,13 +24,15 @@ import {
   sideCardDisplayLabel,
 } from "@engine/minigames/pazaak-side-card";
 import {
+  clampPazaakMaxWager,
+  isPazaakSideDeckComplete,
+  pazaakSetResultMessage,
+  pazaakWinnings,
+} from "@engine/minigames/pazaak-rules";
+import {
   PazaakTutorial,
   PazaakTutorialAction,
 } from "@engine/minigames/pazaak-tutorial";
-
-const MSG_YOU_WIN = 32334;
-const MSG_TIED = 32338;
-const MSG_YOU_LOSE = 32335;
 
 /** Sentinel score for a busted total. */
 const BUST = -1000000;
@@ -336,6 +338,12 @@ export class PazaakManager {
     }else{
       PazaakManager.Config = PazaakConfig_TSL;
     }
+    // The wager can never exceed the player's credits; with no credits there is
+    // nothing to wager, so the wager screen is skipped.
+    if(this.MaxWager > 0){
+      this.MaxWager = clampPazaakMaxWager(this.MaxWager, this.getPlayerGold());
+      this.Wager = this.MaxWager;
+    }
     // A MaxWager of zero or less disables credits and the wager screen.
     if(this.MaxWager <= 0){
       this.MaxWager = 0;
@@ -485,6 +493,13 @@ export class PazaakManager {
   }
 
   /**
+   * True once all ten player side deck slots hold a card.
+   */
+  static IsSideDeckComplete(): boolean {
+    return isPazaakSideDeckComplete(this.PlayerSideDeck);
+  }
+
+  /**
    * Increase the wager
    * @param amount - The amount to increase the wager by
    */
@@ -515,6 +530,26 @@ export class PazaakManager {
     }
     if(GameState.MenuManager?.MenuPazaakSetup?.bVisible){
       GameState.MenuManager.MenuPazaakSetup.close();
+    }
+    // Quitting before the match starts counts as a loss with nothing wagered,
+    // and still reports back through the end script.
+    this.Won = false;
+    this.runEndScript();
+  }
+
+  /** Player character's credits (0 when there is no player). */
+  static getPlayerGold(): number {
+    const player = GameState.PartyManager?.Player;
+    return player ? Math.max(player.getGold() | 0, 0) : 0;
+  }
+
+  /**
+   * Run the PlayPazaak end script. It runs with no caller (OBJECT_SELF is
+   * invalid), as in the original game; GetLastPazaakResult reports the result.
+   */
+  static runEndScript(){
+    if(this.EndScriptInstance){
+      this.EndScriptInstance.run(undefined);
     }
   }
 
@@ -646,28 +681,23 @@ export class PazaakManager {
       // -1 tied, 0 player wins, 1 opponent wins
       const result = this.determineSetWinner();
 
-      // Result message first, then the set/match sound once the score is bumped.
-      if(result == -1){
-        this.AddAction(this.TurnMode, PazaakActionType.SHOW_MESSAGE, [MSG_TIED]);
-      }else if(result == PazaakTurnMode.PLAYER){
-        this.AddAction(this.TurnMode, PazaakActionType.SHOW_MESSAGE, [MSG_YOU_WIN]);
-      }else{
-        this.AddAction(this.TurnMode, PazaakActionType.SHOW_MESSAGE, [MSG_YOU_LOSE]);
-      }
-
-      this.AddAction(this.TurnMode, PazaakActionType.WAIT, [1, 0]);
-
+      // Bump the score, then play the set/match sound as the result box opens.
+      // The match-deciding set says "match" rather than "set"; a tie has no sound.
+      let winCountAfter = 0;
       if(result == PazaakTurnMode.PLAYER){
-        this.Tables[PazaakTurnMode.PLAYER].winCount++;
+        winCountAfter = ++this.Tables[PazaakTurnMode.PLAYER].winCount;
         this.AddAction(this.TurnMode, PazaakActionType.PLAY_GUI_SOUND, [
-          pazaakSetOrMatchSfx('player', this.Tables[PazaakTurnMode.PLAYER].winCount, this.TargetWins)
+          pazaakSetOrMatchSfx('player', winCountAfter, this.TargetWins)
         ]);
       }else if(result == PazaakTurnMode.OPPONENT){
-        this.Tables[PazaakTurnMode.OPPONENT].winCount++;
+        winCountAfter = ++this.Tables[PazaakTurnMode.OPPONENT].winCount;
         this.AddAction(this.TurnMode, PazaakActionType.PLAY_GUI_SOUND, [
-          pazaakSetOrMatchSfx('opponent', this.Tables[PazaakTurnMode.OPPONENT].winCount, this.TargetWins)
+          pazaakSetOrMatchSfx('opponent', winCountAfter, this.TargetWins)
         ]);
       }
+      this.AddAction(this.TurnMode, PazaakActionType.SHOW_MESSAGE, [
+        pazaakSetResultMessage(result, winCountAfter, this.TargetWins)
+      ]);
 
       if(this.Tables[PazaakTurnMode.PLAYER].winCount >= this.TargetWins){
         if(PazaakTutorial.enabled){
@@ -698,7 +728,7 @@ export class PazaakManager {
         // Winning pays the wager; losing costs it, but never below zero credits.
         const player = GameState.PartyManager.Player;
         const gold = player ? player.getGold() : 0;
-        const winnings = this.Won ? this.Wager : -Math.min(this.Wager, Math.max(gold, 0));
+        const winnings = pazaakWinnings(this.Won, this.Wager, gold);
         if(player && winnings !== 0){
           player.addGold(winnings);
         }
@@ -707,9 +737,7 @@ export class PazaakManager {
         console.log(`PazaakManager: End game ${winner == PazaakTurnMode.PLAYER ? 'Player' : 'Opponent'} wins! | credits muted (MaxWager<=0)`);
       }
       GameState.MenuManager.MenuPazaakGame.close();
-      if(this.EndScriptInstance){
-        this.EndScriptInstance.run(this.Opponent);
-      }
+      this.runEndScript();
       actionStatus = ActionStatus.COMPLETE;
     }
     /**
