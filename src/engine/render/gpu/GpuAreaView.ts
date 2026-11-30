@@ -8,7 +8,8 @@ import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { GameObject } from "@engine/module/GameObject";
 import { ODYSSEY_STATIC_SHADER, buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { GpuReflectionProbes } from "@engine/render/gpu/GpuReflectionProbes";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -152,6 +153,7 @@ export class GpuAreaView {
   /** Odyssey convolution bloom over the scene. */
   private readonly bloom: GpuBloom;
   private readonly screenSpace: GpuScreenSpace;
+  private readonly probes: GpuReflectionProbes;
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
   private readonly speedBlur: GpuSpeedBlur;
   private readonly overbrighten: GpuOverbrighten;
@@ -212,6 +214,7 @@ export class GpuAreaView {
     this.renderer.normalShaders.add(ODYSSEY_STATIC_SHADER);
     this.screenSpace = new GpuScreenSpace(gpu.device);
     this.renderer.opaqueEffects.push(this.screenSpace);
+    this.probes = new GpuReflectionProbes(gpu.device);
     registerGrassShader(this.renderer.shaders);
     registerParticleShader(this.renderer.shaders);
     this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
@@ -577,6 +580,7 @@ export class GpuAreaView {
     this.speedBlur.dispose();
     this.overbrighten.dispose();
     this.screenSpace.dispose();
+    this.probes.dispose();
     this.bloom.dispose();
     this.videoEffects.dispose();
     this.lensFlares.dispose();
@@ -643,6 +647,7 @@ export class GpuAreaView {
     this.syncDebugLines();
     this.syncGui(true);
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
+    if (!this.captureTarget) this.probes.update(this.renderer, this.building.size === 0);
   }
 
   /** DebugDraw's triggers, paths, collision shapes and light gizmos, on the channels the debug toggles show. */
@@ -725,6 +730,7 @@ export class GpuAreaView {
     for (const grass of this.grass.values()) this.scene.remove(grass.group);
     this.grass.clear();
     this.rooms.clear();
+    this.probes.clear();
     this.roomLights.clear();
     this.lightPool.clear();
     this.lightGizmos.clear();
@@ -779,6 +785,7 @@ export class GpuAreaView {
     this.scene.add(group);
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
+    this.probes.addRoom(name, group, room.linkedRoomNames, roomFloor(room));
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
     await this.buildRoomAnimator(room, name, source, animated);
     await this.buildGrass(room, name);
@@ -1238,5 +1245,14 @@ export class GpuAreaView {
     if (sun.enabled) screenSpace.lightDirection.copy(sun.direction);
     else screenSpace.lightDirection.set(0, 0, 1);
     this.renderer.sceneNormals = screenSpace.enabled;
+    this.probes.enabled = enhancedGraphicsValue(ini, INI_REFLECTION_PROBES) > 0;
   }
+}
+
+/** A room's walkable face centres in world space (where reflection probes stand). */
+function roomFloor(room: AreaRoom): Vector3[] {
+  const wok = room.collisionManager?.walkmesh;
+  if (!wok?.walkableFaces?.length) return [];
+  const matrix = wok.matrixWorld;
+  return wok.walkableFaces.filter((face) => face.centroid).map((face) => face.centroid.clone().applyMatrix4(matrix));
 }

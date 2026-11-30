@@ -24,6 +24,9 @@ struct MaterialData {
   params2: vec4<f32>,
   params3: vec4<f32>,
   params4: vec4<f32>,
+  params5: vec4<f32>,
+  params6: vec4<f32>,
+  params7: vec4<f32>,
 };
 
 @group(0) @binding(1) var<storage, read> objects: array<ObjectData>;

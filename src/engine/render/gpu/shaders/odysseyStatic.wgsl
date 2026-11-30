@@ -69,6 +69,20 @@
 #ifdef USE_ENVMAP
 @group(2) @binding(ENVMAP_BINDING) var envTexture: texture_cube<f32>;
 @group(2) @binding(ENVMAP_BINDING + 1) var envSampler: sampler;
+
+// A room reflection probe in place of the envmap (Enhanced Graphics):
+// params5 xyz box min; params6 xyz box max; params7 xyz where the probe was
+// captured, w 1 = probe. The reflection ray is followed to the room box and
+// looked up from the capture point, so nearby walls reflect in the right
+// place.
+fn probe_direction(p: vec3<f32>, r: vec3<f32>, lo: vec4<f32>, hi: vec4<f32>, origin: vec4<f32>) -> vec3<f32> {
+  if (origin.w < 0.5) { return r; }
+  let tiny = vec3<f32>(1e-5);
+  let ray = select(r, select(-tiny, tiny, r >= vec3<f32>(0.0)), abs(r) < tiny);
+  let far = max((hi.xyz - p) / ray, (lo.xyz - p) / ray);
+  let t = max(min(min(far.x, far.y), far.z), 0.0);
+  return p + r * t - origin.xyz;
+}
 #endif
 #ifdef USE_DIRT
 @group(2) @binding(DIRTMAP_BINDING) var dirtTexture: texture_2d<f32>;
@@ -255,7 +269,7 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   // The envmap mask: how much of the surface is a reflection.
   surfaceReflectivity = 1.0 - textureAlpha;
   let viewRay = normalize(input.worldPosition - frame.cameraPosition.xyz);
-  let reflected = reflect(viewRay, n);
+  let reflected = probe_direction(input.worldPosition, reflect(viewRay, n), material.params5, material.params6, material.params7);
   let env = textureSample(envTexture, envSampler, reflected).rgb;
 #endif
 #ifdef USE_LIGHTMAP

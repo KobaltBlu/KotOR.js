@@ -29,6 +29,7 @@ export const OFF_ON = ['Off', 'On'] as const;
 export const INI_AMBIENT_OCCLUSION = 'Graphics Options.Ambient Occlusion';
 export const INI_CONTACT_SHADOWS = 'Graphics Options.Contact Shadows';
 export const INI_SCREEN_SPACE_REFLECTIONS = 'Graphics Options.Screen Space Reflections';
+export const INI_REFLECTION_PROBES = 'Graphics Options.Reflection Probes';
 
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
@@ -59,6 +60,14 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     key: INI_SCREEN_SPACE_REFLECTIONS,
     label: 'Screen Space Reflections',
     description: 'Shiny floors and metal reflect what is actually around them, wherever it is on screen. Where it is not, they fall back to their original reflection.',
+    tab: 1,
+    values: OFF_ON,
+    defaultValue: 0,
+  },
+  {
+    key: INI_REFLECTION_PROBES,
+    label: 'Room Reflections',
+    description: 'Shiny surfaces reflect the room they are in, captured once when the room loads, instead of a generic reflection. With Screen Space Reflections on, this fills in what the screen cannot show.',
     tab: 1,
     values: OFF_ON,
     defaultValue: 0,

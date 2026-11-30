@@ -557,6 +557,60 @@ export class Renderer {
   }
 
   /**
+   * Draw the static bundles of `groups` that `camera` sees into `target`
+   * (a single-sample texture in the scene format with RENDER_ATTACHMENT),
+   * lit, shadowed and fogged as the last frame was. Dynamic objects and
+   * transparents are left out. For captures such as reflection probes; call
+   * it after render(). The frame uniforms are put back for the frame's
+   * camera afterwards.
+   */
+  renderStatic(camera: GPUCamera, target: Texture, groups: ReadonlySet<string | number>): void {
+    if (!this.frameBindGroup || !this.camera) return;
+    const width = target.width, height = target.height;
+    const samples = this._sampleCount;
+    const scratch = this.staticScratch(width, height);
+    this.writeFrameUniforms(camera, width, height, this.elapsed, 0);
+    const encoder = this.device.createCommandEncoder({ label: 'static-view' });
+    const colors: GPURenderPassColorAttachment[] = [{
+      view: samples > 1 ? scratch.color!.createView() : target.createView(),
+      resolveTarget: samples > 1 ? target.createView() : undefined,
+      clearValue: { r: this.environment.clearColor.r, g: this.environment.clearColor.g, b: this.environment.clearColor.b, a: 1 },
+      loadOp: 'clear',
+      storeOp: samples > 1 ? 'discard' : 'store',
+    }];
+    if (this.sceneNormals) colors.push({ view: scratch.normals.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'discard' });
+    const pass = encoder.beginRenderPass({
+      label: 'static-view',
+      colorAttachments: colors,
+      depthStencilAttachment: { view: scratch.depth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+    });
+    const bundles = this.bundles.visible(camera.frustum, groups);
+    if (bundles.length) pass.executeBundles(bundles);
+    pass.end();
+    this.device.queue.submit([encoder.finish()]);
+    this.writeFrameUniforms(this.camera, this.targets.width, this.targets.height, this.elapsed, 0);
+  }
+
+  private staticScratchTargets: { key: string; color: GPUTexture | null; normals: GPUTexture; depth: GPUTexture } | null = null;
+
+  private staticScratch(width: number, height: number): { color: GPUTexture | null; normals: GPUTexture; depth: GPUTexture } {
+    const samples = this._sampleCount;
+    const key = `${width}x${height}x${samples}|${this.sceneFormat}`;
+    if (this.staticScratchTargets?.key === key) return this.staticScratchTargets;
+    const old = this.staticScratchTargets;
+    old?.color?.destroy(); old?.normals.destroy(); old?.depth.destroy();
+    const device = this.device;
+    const size = [width, height];
+    this.staticScratchTargets = {
+      key,
+      color: samples > 1 ? device.createTexture({ label: 'static-view-color', size, format: this.sceneFormat, sampleCount: samples, usage: TextureUsage.RENDER_ATTACHMENT }) : null,
+      normals: device.createTexture({ label: 'static-view-normals', size, format: SCENE_NORMALS_FORMAT, sampleCount: samples, usage: TextureUsage.RENDER_ATTACHMENT }),
+      depth: device.createTexture({ label: 'static-view-depth', size, format: DEPTH_FORMAT, sampleCount: samples, usage: TextureUsage.RENDER_ATTACHMENT }),
+    };
+    return this.staticScratchTargets;
+  }
+
+  /**
    * The mesh drawn at pixel (x, y) of the last frame (top-left origin, in
    * render pixels), or null. Redraws that frame's opaque and transparent
    * meshes into an object-ID target scissored to the pixel and reads it back;
@@ -686,6 +740,9 @@ export class Renderer {
     this.materials.dispose();
     this.geometries.dispose();
     this.targets.dispose();
+    const scratch = this.staticScratchTargets;
+    scratch?.color?.destroy(); scratch?.normals.destroy(); scratch?.depth.destroy();
+    this.staticScratchTargets = null;
     this.pipelines.clear();
   }
 

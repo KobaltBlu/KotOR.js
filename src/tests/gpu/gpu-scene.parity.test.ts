@@ -171,7 +171,7 @@ describe("ObjectData / MaterialData packing", () => {
 
   it("strides match the WGSL structs", () => {
     expect(OBJECT_DATA_STRIDE).toBe(160);
-    expect(MATERIAL_DATA_STRIDE).toBe(96);
+    expect(MATERIAL_DATA_STRIDE).toBe(144);
   });
 
   it("ObjectDataBuffer stages fields at their offsets and bumps generation on growth", () => {
