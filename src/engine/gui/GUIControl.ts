@@ -41,6 +41,7 @@ import {
   hitCheckMouseLocal,
   hitCheckMouseWorldBox,
   listLocalFromWorldBox,
+  unscaleCenteredUI,
   panelLocalFromCenteredUI,
   applyPanelOffsetToLetterboxLocal,
   selectTopmostHitChildIndex,
@@ -1474,6 +1475,17 @@ export class GUIControl {
   }
 
   /**
+   * Centered UI mouse in the menu panel's unscaled space, where `box` lives.
+   * List boxes and rows are tested against this so a scaled menu (TSL menus
+   * grow to fill the viewport) still picks the row under the cursor.
+   */
+  getPanelSpaceUIMouseInt(): { x: number; y: number } {
+    const ui = this.getCenteredUIMouseInt();
+    const root = this.menu?.tGuiPanel?.widget?.position;
+    return unscaleCenteredUI(ui.x, ui.y, root?.x ?? 0, root?.y ?? 0, this.menu?.scale ?? 1);
+  }
+
+  /**
    * Panel-local mouse (top-left Y-down ints) for this control's menu root panel.
    *
    * Matches our GUI projection: panel design rect is centered in the viewport
@@ -1540,7 +1552,7 @@ export class GUIControl {
   hitCheckMouse(localX: number, localY: number): boolean {
     if (this.list) {
       const list = this.list;
-      const ui = this.getCenteredUIMouseInt();
+      const ui = this.getPanelSpaceUIMouseInt();
       const listLocal = listLocalFromWorldBox(
         ui.x,
         ui.y,

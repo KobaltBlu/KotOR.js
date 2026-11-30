@@ -1415,7 +1415,7 @@ export class GUIListBox extends GUIControl {
    * Keeps row picking correct when the list is viewport-docked (dialog replies).
    */
   getListLocalMouseFromBox(): { x: number; y: number } {
-    const ui = this.getCenteredUIMouseInt();
+    const ui = this.getPanelSpaceUIMouseInt();
     return listLocalFromWorldBox(
       ui.x,
       ui.y,
@@ -1433,7 +1433,7 @@ export class GUIListBox extends GUIControl {
     if (!this.widget.visible) {
       return false;
     }
-    const ui = this.getCenteredUIMouseInt();
+    const ui = this.getPanelSpaceUIMouseInt();
     return hitCheckMouseWorldBox(
       ui.x,
       ui.y,

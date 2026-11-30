@@ -371,6 +371,27 @@ export function listLocalFromWorldBox(
   };
 }
 
+/**
+ * Centered UI mouse in the root panel's unscaled space, the space control boxes
+ * are built in. A scaled panel draws its children at root + scale * local, so
+ * the mouse is brought back with root + (mouse - root) / scale.
+ */
+export function unscaleCenteredUI(
+  uiX: number,
+  uiY: number,
+  rootX: number,
+  rootY: number,
+  scale: number,
+): IGUILocalMouse {
+  if (!(scale > 0) || scale === 1) {
+    return { x: asExtentInt(uiX), y: asExtentInt(uiY) };
+  }
+  return {
+    x: asExtentInt(rootX + (uiX - rootX) / scale),
+    y: asExtentInt(rootY + (uiY - rootY) / scale),
+  };
+}
+
 /** Inclusive UI-space AABB test (anchored HUD / viewport-docked list). */
 export function hitCheckMouseWorldBox(
   uiX: number,
