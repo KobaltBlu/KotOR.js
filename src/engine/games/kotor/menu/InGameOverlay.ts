@@ -232,6 +232,8 @@ export class InGameOverlay extends GameMenu {
 
   constructor(){
     super();
+    // Laid out against the screen edges, not a centred 800x600 panel.
+    this.scaleToViewport = false;
     this.#menuPointScratch.reticlePosition = this.reticlePosition;
     this.#menuPointScratch.reticleScreenPosition = this.reticleScreenPosition;
     this.mobileHud = new MobileHud(this);

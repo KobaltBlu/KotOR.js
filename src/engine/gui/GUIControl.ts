@@ -1700,8 +1700,11 @@ export class GUIControl {
       break;
     }
 
-    this.widget.position.x = asExtentInt(this.anchorOffset.x + this.offset.x);
-    this.widget.position.y = asExtentInt(this.anchorOffset.y + this.offset.y);
+    // The menu panel's own position is in screen space, outside its scale, while
+    // its offset and extent are design units (mouse picking divides them back out).
+    const rootScale = this.menu?.tGuiPanel === this ? menuScale : 1;
+    this.widget.position.x = asExtentInt((this.anchorOffset.x + this.offset.x) * rootScale);
+    this.widget.position.y = asExtentInt((this.anchorOffset.y + this.offset.y) * rootScale);
     commitGuiTransform(this.widget);
 
     this.updateBounds();

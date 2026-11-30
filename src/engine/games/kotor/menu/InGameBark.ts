@@ -34,6 +34,8 @@ export class InGameBark extends GameMenu {
 
   constructor(){
     super();
+    // Laid out against the screen edges, not a centred 800x600 panel.
+    this.scaleToViewport = false;
     this.gui_resref = 'barkbubble';
     this.background = '';
     this.voidFill = false;

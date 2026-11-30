@@ -30,6 +30,8 @@ import { getGodRayPixels, GUI_FOG_VOLUME } from "@engine/gui/guiVoid";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
+import { GameEngineType } from "@core/enums/engine";
+import { getMenuViewportScale } from "@engine/gui/menuViewportScale";
 
 /** The void renders at this fraction of the viewport and is upscaled. */
 const VOID_GUI_RENDER_SCALE = 0.5;
@@ -76,6 +78,12 @@ export class GameMenu {
 
   bVisible: boolean = false;
   scale: number = 1;
+  /**
+   * Grow the panel to the viewport height. Null follows the game: TSL menus
+   * have no full-screen art around the panel, so they scale; K1 menus don't.
+   * Screen-anchored overlays (HUD, dialog bars, barks, tooltips) set false.
+   */
+  scaleToViewport: boolean | null = null;
   enablePositionScaling: boolean = false;
   isOverlayGUI: boolean = false;
   /**
@@ -378,6 +386,7 @@ export class GameMenu {
   }
 
   show(){
+    if(this.applyViewportScale()) this.recalculatePosition();
     // this.Hide;
     if(!this.isOverlayGUI && GameState.Mode !== EngineMode.MOVIE)
       EngineModeController.SetEngineMode(this.engineMode);
@@ -530,7 +539,25 @@ export class GameMenu {
   }
 
   resize(){
+    this.applyViewportScale();
     this.recalculatePosition();
+    const child = this.childMenu;
+    if(child instanceof GameMenu && child !== this) child.resize();
+  }
+
+  shouldScaleToViewport(): boolean {
+    return this.scaleToViewport ?? GameState.GameKey == GameEngineType.TSL;
+  }
+
+  /** Set the panel's viewport scale; true when it changed. */
+  applyViewportScale(): boolean {
+    if(!this.tGuiPanel?.widget || !this.shouldScaleToViewport()) return false;
+    const scale = getMenuViewportScale(ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight());
+    if(scale === this.scale) return false;
+    this.scale = scale;
+    this.tGuiPanel.widget.scale.set(scale, scale, 1.0);
+    commitGuiTransform(this.tGuiPanel.widget);
+    return true;
   }
 
   /**
