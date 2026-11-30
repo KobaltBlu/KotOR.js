@@ -228,13 +228,13 @@ export class GpuParticleSystem implements ComputeJob {
     for (const ribbon of [...this.ribbons]) ribbon.dispose();
   }
 
-  encode(encoder: GPUCommandEncoder): void {
+  encode(encoder: GPUCommandEncoder, timestampWrites?: (label: string) => GPUComputePassTimestampWrites | undefined): void {
     let pass: GPUComputePassEncoder | null = null;
     for (const emitter of this.emitters) {
       const count = emitter.takeStep();
       if (count <= 0) continue;
       if (!pass) {
-        pass = encoder.beginComputePass({ label: 'odyssey-particles' });
+        pass = encoder.beginComputePass({ label: 'odyssey-particles', timestampWrites: timestampWrites?.('particles') });
         pass.setPipeline(this.pipeline);
         pass.setBindGroup(1, this.collision.group);
         pass.setBindGroup(2, this.pointWind.group);

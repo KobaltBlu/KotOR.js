@@ -143,7 +143,8 @@ interface DrawState {
 
 /** Compute work the renderer encodes once per frame (see Renderer.computeJobs). */
 export interface ComputeJob {
-  encode(encoder: GPUCommandEncoder): void;
+  /** `timestampWrites` reserves a GPU timing for a pass under a label (undefined without timestamp queries). */
+  encode(encoder: GPUCommandEncoder, timestampWrites?: (label: string) => GPUComputePassTimestampWrites | undefined): void;
 }
 
 /** Where post effects work: the scene colour (rgba16float by default), read and drawn into in place. */
@@ -1100,7 +1101,9 @@ export class Renderer {
       enabled: true,
       writes: ['computed'],
       execute: ({ encoder }) => {
-        for (const job of this.computeJobs) job.encode(encoder);
+        const timestamps = this.timestamps;
+        const timestampWrites = timestamps ? (label: string) => timestamps.timestampWrites(label) : undefined;
+        for (const job of this.computeJobs) job.encode(encoder, timestampWrites);
       },
     };
   }

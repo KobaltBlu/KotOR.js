@@ -49,7 +49,8 @@ import { volumetricFogEnabled } from "@engine/render/gpu/volumetricFogOption";
 import { antiAliasSampleCount } from "@engine/render/gpu/antiAliasOption";
 import { enhancedWaterEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { enhancedWaterActive, setEnhancedWater } from "@engine/render/gpu/GpuWater";
-import { formatDeviceLossReport, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
+import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
+import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
 import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
@@ -198,14 +199,19 @@ export class GpuAreaView {
 
   private constructor(readonly canvas: HTMLCanvasElement, readonly gpu: GPUContext) {
     // Hidden models (VIS-culled creatures) skip their matrix walk until shown.
-    this.renderer = new Renderer(gpu, { autoResize: true, visibleMatricesOnly: true });
+    this.renderer = new Renderer(gpu, {
+      autoResize: true,
+      visibleMatricesOnly: true,
+      gpuCulling: !gpuDebugFlag('nocull'),
+      timestamps: !gpuDebugFlag('notimestamps'),
+    });
     registerOdysseyShaders(this.renderer.shaders);
     registerGrassShader(this.renderer.shaders);
     registerParticleShader(this.renderer.shaders);
     this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
     this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
     this.particles.environment.onBlast = (position, radius, length) => GameState.windManager?.addPointSourceWind(position, radius, length, 1.0);
-    this.renderer.computeJobs.add(this.particles);
+    if (!gpuDebugFlag('noparticles')) this.renderer.computeJobs.add(this.particles);
     this.speedBlur = new GpuSpeedBlur(gpu.device);
     this.renderer.postEffects.push(this.speedBlur);
     // The minigame camera HUD draws after speed blur, before bloom.
@@ -471,6 +477,8 @@ export class GpuAreaView {
       grassPatches: view.grass.size,
       emitters: view.particles.emitters.size,
       area: GameState.module?.filename ?? null,
+      flags: [...gpuDebugFlags()],
+      recentPipelines: recentPipelineUses(renderer.pipelines.firstUses, performance.now()),
       stats: renderer.stats,
     };
   }
@@ -733,7 +741,7 @@ export class GpuAreaView {
       const wok = room.collisionManager?.walkmesh;
       if (wok?.faces?.length) walkmeshes.push(wok);
     }
-    if (walkmeshes.length === this.collisionWalkmeshes) return;
+    if (walkmeshes.length === this.collisionWalkmeshes || gpuDebugFlag('nocollision')) return;
     this.collisionWalkmeshes = walkmeshes.length;
     this.particles.collision.setWalkmeshes(walkmeshes);
   }
@@ -835,6 +843,7 @@ export class GpuAreaView {
 
   /** Grow the area's ARE grass over the room's grass faces. */
   private async buildGrass(room: AreaRoom, name: string): Promise<void> {
+    if (gpuDebugFlag('nograss')) return;
     const area = room.area;
     const look = area?.grass;
     if (!look) return;

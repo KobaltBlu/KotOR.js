@@ -9,7 +9,8 @@
  */
 import { describe, expect, it, jest } from "@jest/globals";
 import type { RenderStats } from "@gpu";
-import { formatDeviceLossReport, isGpuHang, retryWithBackoff } from "@engine/render/gpu/deviceLoss";
+import { formatDeviceLossReport, isGpuHang, pipelineLabel, recentPipelineUses, retryWithBackoff } from "@engine/render/gpu/deviceLoss";
+import { PipelineCache } from "@gpu/core/PipelineCache";
 
 const HUNG = "ID3D12Device::GetDeviceRemovedReason failed with DXGI_ERROR_DEVICE_HUNG (0x887A0006)";
 
@@ -82,5 +83,55 @@ describe("device loss report", () => {
 
   it("still reports the message with no view to describe", () => {
     expect(formatDeviceLossReport({ reason: "", message: "lost" })).toBe("WebGPU device lost (unknown)\nlost");
+  });
+});
+
+describe("pipelines first drawn before a loss", () => {
+  const key = "odysseyStatic|MAP_BINDING=0,USE_MAP=true,USE_SHADOWS=true|0:float32x3:40:0|odysseyStatic|||map:2d";
+
+  it("shortens a cache key to its shader and defines", () => {
+    expect(pipelineLabel(key)).toBe("odysseyStatic [MAP_BINDING=0,USE_MAP=true,USE_SHADOWS=true]");
+    expect(pipelineLabel("present")).toBe("present");
+  });
+
+  it("keeps the last few first uses inside the window, newest last", () => {
+    const uses = [
+      { key: "old|A=1", time: 0 },
+      { key: "a|B=1", time: 15000 },
+      { key: "b|C=1", time: 19000 },
+      { key: "c|D=1", time: 19900 },
+    ];
+    expect(recentPipelineUses(uses, 20000, 2)).toEqual([
+      { key: "b|C=1", msBeforeLoss: 1000 },
+      { key: "c|D=1", msBeforeLoss: 100 },
+    ]);
+    expect(recentPipelineUses(uses, 20000).map((use) => use.key)).toEqual(["a|B=1", "b|C=1", "c|D=1"]);
+  });
+
+  it("lists them in the report", () => {
+    const report = formatDeviceLossReport({ reason: "unknown", message: "hung", recentPipelines: [{ key, msBeforeLoss: 41.6 }] });
+    expect(report).toBe(
+      "WebGPU device lost (unknown)\npipelines first drawn before the loss:\n"
+      + "  42 ms before: odysseyStatic [MAP_BINDING=0,USE_MAP=true,USE_SHADOWS=true]\nhung",
+    );
+  });
+});
+
+describe("PipelineCache first uses", () => {
+  it("records each pipeline the first time a draw gets it, in order", () => {
+    const device = {
+      createRenderPipeline: () => ({}),
+      createComputePipeline: () => ({}),
+    } as unknown as GPUDevice;
+    const cache = new PipelineCache(device);
+    cache.getRenderSync("a|X=1", () => ({}) as GPURenderPipelineDescriptor);
+    cache.getRenderSync("a|X=1", () => ({}) as GPURenderPipelineDescriptor);
+    cache.getComputeSync("b|Y=1", () => ({}) as GPUComputePipelineDescriptor);
+    expect(cache.firstUses.map((use) => use.key)).toEqual(["a|X=1", "b|Y=1"]);
+    for (let i = 0; i < PipelineCache.FIRST_USES + 5; i++) cache.getRenderSync(`k${i}`, () => ({}) as GPURenderPipelineDescriptor);
+    expect(cache.firstUses.length).toBe(PipelineCache.FIRST_USES);
+    expect(cache.firstUses[cache.firstUses.length - 1].key).toBe(`k${PipelineCache.FIRST_USES + 4}`);
+    cache.clear();
+    expect(cache.firstUses.length).toBe(0);
   });
 });
