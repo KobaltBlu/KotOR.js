@@ -73,6 +73,18 @@ describe("LipSyncPlayer", () => {
     expect(gameObject.lipObject).toBeUndefined();
   });
 
+  it("advance moves the clock without posing and clears the owner's lip at the end", () => {
+    const l = lip();
+    const owner: { lipObject?: LIPObject } = { lipObject: l };
+    LipSyncPlayer.advance(l, 0.6, owner);
+    expect(l.elapsed).toBeCloseTo(0.6);
+    expect(l.anim).toBeFalsy();
+    LipSyncPlayer.advance(l, 0.6, owner);
+    expect(owner.lipObject).toBe(l);
+    LipSyncPlayer.advance(l, 0.6, owner);
+    expect(owner.lipObject).toBeUndefined();
+  });
+
   it("does nothing without keyframes or a talk clip", () => {
     const l = lip();
     expect(LipSyncPlayer.pose(l, { nodes: new Map() })).toBe(false);

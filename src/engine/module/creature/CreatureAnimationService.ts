@@ -414,6 +414,11 @@ export class CreatureAnimationService {
       stripHeadTrackingFromHturn(this.host.model.hturn_g);
     }
 
+    // The model poses the talk shapes from its head's 'talk' clip after the
+    // body's clips; the creature owns the LIP clock.
+    const lip = this.host.lipObject instanceof LIPObject ? this.host.lipObject : null;
+    this.host.model.lip = lip;
+
     if(runtime.getMode() != EngineMode.DIALOG){
       const locomoting =
         this.host.animationState.index == ModuleCreatureAnimState.RUNNING ||
@@ -424,14 +429,11 @@ export class CreatureAnimationService {
         (locomoting ? this.host.animSpeed : this.host.movementSpeed) *
         (this.host.animationState.index == ModuleCreatureAnimState.WALKING_BACK ? -1 : 1);
       this.host.model.update(playback * delta);
-      if(this.host.lipObject instanceof LIPObject){
-        LipSyncPlayer.update(this.host.lipObject, delta, this.host.model);
-      }
     }else{
       this.host.model.update( delta );
-      if(this.host.lipObject instanceof LIPObject){
-        LipSyncPlayer.update(this.host.lipObject, delta, this.host.model);
-      }
+    }
+    if(lip){
+      LipSyncPlayer.advance(lip, delta, this.host);
     }
 
     this.host.updateHeadTracking(delta);

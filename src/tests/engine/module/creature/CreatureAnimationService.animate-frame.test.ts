@@ -22,8 +22,9 @@ import { CreatureAnimationService } from "@engine/module/creature/CreatureAnimat
 import { setDefaultRuntimeContext } from "@engine/runtime/context/defaultRuntimeContext";
 import { createTestRuntimeContext } from "@engine/runtime/context/createTestRuntimeContext";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { LIPObject } from "@core/resource/LIPObject";
 
-type Opts = { visible?: boolean; inParty?: boolean; cutscene?: boolean; dialog?: boolean; forceAlwaysUpdate?: boolean; distance?: number; oddFrame?: boolean };
+type Opts = { lip?: LIPObject; visible?: boolean; inParty?: boolean; cutscene?: boolean; dialog?: boolean; forceAlwaysUpdate?: boolean; distance?: number; oddFrame?: boolean };
 
 function playback(opts: Opts){
   const model = Object.assign(Object.create(GpuOdysseyModel.prototype), {
@@ -34,15 +35,17 @@ function playback(opts: Opts){
   const host: any = {
     model, forceAlwaysUpdate: !!opts.forceAlwaysUpdate, cutsceneMode: !!opts.cutscene,
     distanceToCamera: opts.distance ?? 5, area: undefined,
-    animationState: { index: -1 }, animSpeed: 1, movementSpeed: 1, lipObject: undefined,
+    animationState: { index: -1 }, animSpeed: 1, movementSpeed: 1, lipObject: opts.lip,
     updateHeadTracking: jest.fn(),
   };
   setDefaultRuntimeContext(createTestRuntimeContext({
     getParty: () => (opts.inParty ? [host] : []),
     getMode: () => (opts.dialog ? EngineMode.DIALOG : EngineMode.INGAME),
   } as any));
+  let lipDuringUpdate: unknown = "unset";
+  model.update.mockImplementation(() => { lipDuringUpdate = model.lip; });
   new CreatureAnimationService(host).updateModelPlayback(0.016);
-  return model;
+  return Object.assign(model, { host, lipDuringUpdate });
 }
 
 describe("CreatureAnimationService animateFrame gate", () => {
@@ -65,5 +68,15 @@ describe("CreatureAnimationService animateFrame gate", () => {
     expect(playback({ distance: 60, oddFrame: false }).animateFrame).toBe(false);
     expect(playback({ distance: 60, oddFrame: true }).animateFrame).toBe(true);
     expect(playback({ distance: 40, oddFrame: false }).animateFrame).toBe(true);
+  });
+
+  it("hands the creature's LIP to its model before posing and advances the clock", () => {
+    const lip = new LIPObject(null as unknown as Uint8Array);
+    lip.duration = 1;
+    lip.keyframes = [{ uuid: "a", time: 0, shape: 0 }];
+    const model = playback({ lip, dialog: true });
+    expect(model.lipDuringUpdate).toBe(lip);
+    expect(lip.elapsed).toBeCloseTo(0.016);
+    expect(playback({}).lip).toBeNull();
   });
 });

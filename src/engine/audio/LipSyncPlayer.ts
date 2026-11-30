@@ -45,6 +45,21 @@ export class LipSyncPlayer {
   }
 
   /**
+   * Advance the LIP clock only (the model poses it itself, e.g.
+   * GpuOdysseyModel.lip). Once it has played out, the owner's lipObject is
+   * cleared.
+   */
+  static advance(lip: LIPObject, delta: number, owner?: { lipObject?: LIPObject | undefined } | null): void {
+    if (!lip) return;
+    if (lip.elapsed >= lip.duration) {
+      if (owner && owner.lipObject === lip) owner.lipObject = undefined;
+    } else {
+      lip.elapsed += delta;
+    }
+    lip.lastTime = lip.elapsed;
+  }
+
+  /**
    * Pose a model's talk nodes for the LIP's current time, blending between
    * the surrounding keyframes' mouth shapes. Returns whether any node moved.
    */
