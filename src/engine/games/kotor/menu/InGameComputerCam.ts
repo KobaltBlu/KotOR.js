@@ -2,6 +2,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel } from "@engine/gui";
 import { GameState } from "@engine/runtime/GameState";
+import { Anchor } from "@core/enums/gui/Anchor";
 
 /**
  * InGameComputerCam class.
@@ -37,8 +38,20 @@ export class InGameComputerCam extends GameMenu {
     return new Promise<void>((resolve) => {
       this.bindReturnClick();
       this.resolveLiveFeedLabel();
+      this.anchorMessageLabels();
       resolve();
     });
+  }
+
+  /**
+   * The camera feed fills the screen, so the message sits at the bottom
+   * centre of the viewport (keeping its layout gap from the bottom edge)
+   * rather than inside a centred 640x480 panel.
+   */
+  protected anchorMessageLabels() {
+    for(const label of [this.LBL_RETURN, this.LBL_LIVEFEED]){
+      if(label) label.anchor = Anchor.BottomCenter;
+    }
   }
 
   protected bindReturnClick() {

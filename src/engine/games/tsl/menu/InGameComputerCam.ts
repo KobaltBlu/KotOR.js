@@ -27,6 +27,7 @@ export class InGameComputerCam extends K1_InGameComputerCam {
     return new Promise<void>((resolve) => {
       this.bindReturnClick();
       this.resolveLiveFeedLabel();
+      this.anchorMessageLabels();
       resolve();
     });
   }
