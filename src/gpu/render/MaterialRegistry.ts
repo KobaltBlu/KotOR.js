@@ -85,7 +85,7 @@ export class MaterialRegistry {
     f[base + 3] = material.opacity;
     f[base + 4] = material.alphaTest;
     f.set(material.params.subarray(0, 3), base + 5);
-    f.set(material.params.subarray(3, 19), base + 8);
+    f.set(material.params.subarray(3, 31), base + 8);
     this.dirtyMin = Math.min(this.dirtyMin, index);
     this.dirtyMax = Math.max(this.dirtyMax, index);
   }

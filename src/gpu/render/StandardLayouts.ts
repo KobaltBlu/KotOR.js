@@ -47,5 +47,8 @@ export function createMaterialDataLayout(): UniformBufferLayout {
     .add('params1', 'vec4f')
     .add('params2', 'vec4f')
     .add('params3', 'vec4f')
-    .add('params4', 'vec4f');
+    .add('params4', 'vec4f')
+    .add('params5', 'vec4f')
+    .add('params6', 'vec4f')
+    .add('params7', 'vec4f');
 }

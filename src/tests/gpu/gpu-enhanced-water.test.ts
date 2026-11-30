@@ -85,7 +85,7 @@ describe("enhanced water swap", () => {
     expect(source).toContain("n = waterSurface.normal;");
     expect(source).not.toContain("rgb = mix(rgb, env, 1.0 - textureAlpha);");
     // The waves feed the reflection, and the premultiply still follows the fog.
-    expect(source.indexOf("n = waterSurface.normal;")).toBeLessThan(source.indexOf("let reflected = reflect(viewRay, n);"));
+    expect(source.indexOf("n = waterSurface.normal;")).toBeLessThan(source.indexOf("let reflected = probe_direction(input.worldPosition, reflect(viewRay, n)"));
     expect(source.indexOf("let water = water_shade(")).toBeLessThan(source.indexOf("rgb = apply_fog("));
     expect(source.indexOf("rgb = rgb * color.a;")).toBeGreaterThan(source.indexOf("rgb = apply_fog("));
   });

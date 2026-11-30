@@ -56,6 +56,8 @@ describe("MDL fogged flag", () => {
 
   it("marks materials of unfogged models to skip fog", () => {
     expect(createOdysseyMaterial(triangle(), textures, [], { fogged: false }).defines.IGNORE_FOG).toBe(true);
+    expect(createOdysseyMaterial(triangle(), textures, [], { fogged: false }).backdrop).toBe(true);
+    expect(createOdysseyMaterial(triangle(), textures, [], { fogged: true }).backdrop).toBe(false);
     expect(createOdysseyMaterial(triangle(), textures, [], { fogged: true }).defines.IGNORE_FOG).toBeUndefined();
     expect(createOdysseyMaterial(triangle(), textures, []).defines.IGNORE_FOG).toBeUndefined();
   });

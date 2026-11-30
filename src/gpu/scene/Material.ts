@@ -57,11 +57,16 @@ export class Material {
    * warped by the distortion pass (see RenderEnvironment.distortion).
    */
   distortionMask = false;
+  /**
+   * Far scenery (skyboxes): it writes no scene normals, so the screen-space
+   * effects leave it alone like the cleared background.
+   */
+  backdrop = false;
 
   readonly color = new Color(1, 1, 1);
   opacity = 1;
-  /** Shader-specific values, packed after color/opacity and alphaTest (MaterialData params0.yzw, params1-4). */
-  readonly params = new Float32Array(19);
+  /** Shader-specific values, packed after color/opacity and alphaTest (MaterialData params0.yzw, params1-7). */
+  readonly params = new Float32Array(31);
   readonly textures = new Map<string, MaterialTexture>();
 
   /** Bumped by markDataChanged(); the renderer re-uploads material data. */
@@ -92,6 +97,6 @@ export class Material {
     const defines = Object.keys(this.defines).sort().map((k) => `${k}=${this.defines[k]}`).join(',');
     const constants = Object.keys(this.constants).sort().map((k) => `${k}=${this.constants[k]}`).join(',');
     const textures = [...this.textures.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([slot, t]) => `${slot}:${t.dimension ?? '2d'}`).join(',');
-    return `${this.shader}|${defines}|${constants}|${textures}|${this.transparent ? 1 : 0}${this.blending}|${this.depthTest ? 1 : 0}${this.depthWrite ? 1 : 0}|${this.side}|${this.distortionMask ? 'mask' : ''}${this.colorWrite ? '' : '|nocolor'}`;
+    return `${this.shader}|${defines}|${constants}|${textures}|${this.transparent ? 1 : 0}${this.blending}|${this.depthTest ? 1 : 0}${this.depthWrite ? 1 : 0}|${this.side}|${this.distortionMask ? 'mask' : ''}${this.colorWrite ? '' : '|nocolor'}${this.backdrop ? '|backdrop' : ''}`;
   }
 }

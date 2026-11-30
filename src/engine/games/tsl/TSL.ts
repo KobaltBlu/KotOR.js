@@ -43,6 +43,7 @@ export { MenuInventory } from "@engine/games/tsl/menu/MenuInventory";
 export { MenuJournal } from "@engine/games/tsl/menu/MenuJournal";
 export { MenuKeyboardEntry } from "@engine/games/tsl/menu/MenuKeyboardEntry";
 export { MenuKeyboardMapping } from "@engine/games/tsl/menu/MenuKeyboardMapping";
+export { MenuEnhancedGraphics } from "@engine/games/tsl/menu/MenuEnhancedGraphics";
 export { MenuLevelUp } from "@engine/games/tsl/menu/MenuLevelUp";
 export { MenuMap } from "@engine/games/tsl/menu/MenuMap";
 export { MenuMessages } from "@engine/games/tsl/menu/MenuMessages";

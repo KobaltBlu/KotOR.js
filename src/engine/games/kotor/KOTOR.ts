@@ -38,6 +38,7 @@ export * from "@engine/games/kotor/menu/MenuInventory";
 export * from "@engine/games/kotor/menu/MenuJournal";
 export * from "@engine/games/kotor/menu/MenuKeyboardEntry";
 export * from "@engine/games/kotor/menu/MenuKeyboardMapping";
+export * from "@engine/games/kotor/menu/MenuEnhancedGraphics";
 export * from "@engine/games/kotor/menu/MenuLevelUp";
 export * from "@engine/games/kotor/menu/MenuMap";
 export * from "@engine/games/kotor/menu/MenuMessages";

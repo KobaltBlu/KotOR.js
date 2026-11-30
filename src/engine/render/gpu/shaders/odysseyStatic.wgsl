@@ -16,6 +16,11 @@
 // USE_WATER_ENHANCED (the Enhanced Water option) the same water shades with
 // moving waves, Fresnel reflection, sun glints and depth-based clarity and
 // shore foam instead (odysseyWater.wgsl; reads the frame's scene depth).
+// USE_PLANAR_REFLECTION (water, the Water Reflections option) takes the
+// reflection from 'reflectionMap', the scene rendered from the camera
+// mirrored in the water plane (params5: normal xyz, constant w), at this
+// pixel mirrored left to right and rippled by the water normal, in place of
+// the envmap, where the water lies in that plane.
 // USE_HOLOGRAM replaces the result with a blue-tinted, scanlined, flickering
 // grey of the diffuse at half opacity (creature Hologram flag).
 // USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
@@ -39,7 +44,7 @@
 // Bind group 2 holds the material's textures; the renderer passes each
 // slot's binding as <SLOT>_BINDING (texture) and <SLOT>_BINDING + 1
 // (sampler): 'bumpMap', 'dirtMap', 'envMap' (cube), 'lightmap' (2d array),
-// 'map'.
+// 'map', 'reflectionMap'.
 #include <common>
 #ifndef IGNORE_FOG
 #include <fog>
@@ -69,6 +74,40 @@
 #ifdef USE_ENVMAP
 @group(2) @binding(ENVMAP_BINDING) var envTexture: texture_cube<f32>;
 @group(2) @binding(ENVMAP_BINDING + 1) var envSampler: sampler;
+
+// A room reflection probe in place of the envmap (Enhanced Graphics):
+// params5 xyz box min; params6 xyz box max; params7 xyz where the probe was
+// captured, w 1 = probe. The reflection ray is followed to the room box and
+// looked up from the capture point, so nearby walls reflect in the right
+// place.
+fn probe_direction(p: vec3<f32>, r: vec3<f32>, lo: vec4<f32>, hi: vec4<f32>, origin: vec4<f32>) -> vec3<f32> {
+  if (origin.w < 0.5) { return r; }
+  let tiny = vec3<f32>(1e-5);
+  let ray = select(r, select(-tiny, tiny, r >= vec3<f32>(0.0)), abs(r) < tiny);
+  let far = max((hi.xyz - p) / ray, (lo.xyz - p) / ray);
+  let t = max(min(min(far.x, far.y), far.z), 0.0);
+  return p + r * t - origin.xyz;
+}
+#endif
+#ifdef USE_PLANAR_REFLECTION
+@group(2) @binding(REFLECTIONMAP_BINDING) var reflectionTexture: texture_2d<f32>;
+@group(2) @binding(REFLECTIONMAP_BINDING + 1) var reflectionSampler: sampler;
+
+// The mirrored camera is a standard one, so its image is the reflection
+// flipped left to right on screen.
+fn planar_reflection(fragment: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
+  let screen = fragment * frame.viewport.zw;
+  let uv = clamp(vec2<f32>(1.0 - screen.x, screen.y) + n.xy * 0.04, vec2<f32>(0.0), vec2<f32>(1.0));
+  return textureSample(reflectionTexture, reflectionSampler, uv).rgb;
+}
+
+// How much of the planar reflection applies: none on water turned away from
+// the reflected plane or off it (banks and other levels share the material).
+fn planar_weight(position: vec3<f32>, surface: vec3<f32>, plane: vec4<f32>) -> f32 {
+  let facing = smoothstep(0.9, 0.98, dot(surface, plane.xyz));
+  let onPlane = 1.0 - smoothstep(0.1, 0.3, abs(dot(plane.xyz, position) + plane.w));
+  return facing * onPlane;
+}
 #endif
 #ifdef USE_DIRT
 @group(2) @binding(DIRTMAP_BINDING) var dirtTexture: texture_2d<f32>;
@@ -214,8 +253,12 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   return out;
 }
 
-@fragment
-fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+// The surface normal and reflectivity shade_fragment settles on, for the
+// scene normals target (WRITE_NORMALS).
+var<private> surfaceNormal: vec3<f32>;
+var<private> surfaceReflectivity: f32;
+
+fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   let material = materials[input.materialIndex];
   var color = material.color;
   // Sample everything before any discard (derivatives need uniform control flow).
@@ -245,10 +288,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let waterSurface = water_surface(input.worldPosition, normalize(input.normal), input.uv, frame.time.x);
   n = waterSurface.normal;
 #endif
+  surfaceNormal = n;
+  surfaceReflectivity = 0.0;
 #ifdef USE_ENVMAP
+  // The envmap mask: how much of the surface is a reflection.
+  surfaceReflectivity = 1.0 - textureAlpha;
   let viewRay = normalize(input.worldPosition - frame.cameraPosition.xyz);
-  let reflected = reflect(viewRay, n);
-  let env = textureSample(envTexture, envSampler, reflected).rgb;
+  let reflected = probe_direction(input.worldPosition, reflect(viewRay, n), material.params5, material.params6, material.params7);
+  var env = textureSample(envTexture, envSampler, reflected).rgb;
+#ifdef USE_PLANAR_REFLECTION
+  let planar = planar_reflection(input.position.xy, n);
+  env = mix(env, planar, planar_weight(input.worldPosition, normalize(input.normal), material.params5));
+#endif
 #endif
 #ifdef USE_LIGHTMAP
   let layer = i32(material.params0.y + 0.5);
@@ -362,3 +413,24 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   return vec4<f32>(rgb, color.a);
 #endif
 }
+
+#ifdef WRITE_NORMALS
+struct FragmentOutput {
+  @location(0) color: vec4<f32>,
+  // World normal, reflectivity (the opaque effects read these).
+  @location(1) normals: vec4<f32>,
+};
+
+@fragment
+fn fs_main(input: VertexOutput) -> FragmentOutput {
+  var out: FragmentOutput;
+  out.color = shade_fragment(input);
+  out.normals = vec4<f32>(surfaceNormal, surfaceReflectivity);
+  return out;
+}
+#else
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+  return shade_fragment(input);
+}
+#endif

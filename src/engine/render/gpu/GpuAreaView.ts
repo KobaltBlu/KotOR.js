@@ -6,7 +6,13 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Area } from "@engine/module/Area";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { GameObject } from "@engine/module/GameObject";
-import { buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
+import { ODYSSEY_STATIC_SHADER, buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
+import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
+import { GpuReflectionProbes } from "@engine/render/gpu/GpuReflectionProbes";
+import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
+import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
+import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -149,6 +155,9 @@ export class GpuAreaView {
   private readonly particles: GpuParticleSystem;
   /** Odyssey convolution bloom over the scene. */
   private readonly bloom: GpuBloom;
+  private readonly screenSpace: GpuScreenSpace;
+  private readonly probes: GpuReflectionProbes;
+  private readonly planar: GpuPlanarReflections;
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
   private readonly speedBlur: GpuSpeedBlur;
   private readonly overbrighten: GpuOverbrighten;
@@ -173,6 +182,8 @@ export class GpuAreaView {
   private readonly guiView = new Matrix4();
   /** Lens flares of the lights around the party leader (after the video effects). */
   private readonly lensFlares: GpuLensFlares;
+  private readonly toneMapping: GpuToneMapping;
+  private readonly temporalAA: GpuTemporalAA;
   private readonly flareLights: FlareLight[] = [];
   private readonly flareRooms = new Set<AreaRoom>();
   /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
@@ -206,12 +217,20 @@ export class GpuAreaView {
       timestamps: !gpuDebugFlag('notimestamps'),
     });
     registerOdysseyShaders(this.renderer.shaders);
+    this.renderer.normalShaders.add(ODYSSEY_STATIC_SHADER);
+    this.screenSpace = new GpuScreenSpace(gpu.device);
+    this.renderer.opaqueEffects.push(this.screenSpace);
+    this.probes = new GpuReflectionProbes(gpu.device);
+    this.planar = new GpuPlanarReflections(gpu.device);
     registerGrassShader(this.renderer.shaders);
     registerParticleShader(this.renderer.shaders);
     this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
     this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
     this.particles.environment.onBlast = (position, radius, length) => GameState.windManager?.addPointSourceWind(position, radius, length, 1.0);
     if (!gpuDebugFlag('noparticles')) this.renderer.computeJobs.add(this.particles);
+    // Temporal AA takes the scene first, before anything blurs or overlays it.
+    this.temporalAA = new GpuTemporalAA(gpu.device);
+    this.renderer.postEffects.push(this.temporalAA);
     this.speedBlur = new GpuSpeedBlur(gpu.device);
     this.renderer.postEffects.push(this.speedBlur);
     // The minigame camera HUD draws after speed blur, before bloom.
@@ -226,6 +245,9 @@ export class GpuAreaView {
     this.lensFlares = new GpuLensFlares(gpu.device);
     this.lensFlares.textureFor = (name) => this.screenTexture(name);
     this.renderer.postEffects.push(this.lensFlares);
+    // Tone mapping and auto exposure take the finished scene (bloom and flares included).
+    this.toneMapping = new GpuToneMapping(gpu.device);
+    this.renderer.postEffects.push(this.toneMapping);
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
     this.gui = new GpuGuiRenderer(gpu.device);
@@ -570,9 +592,14 @@ export class GpuAreaView {
     this.grassGusts?.dispose();
     this.speedBlur.dispose();
     this.overbrighten.dispose();
+    this.screenSpace.dispose();
+    this.probes.dispose();
+    this.planar.dispose();
     this.bloom.dispose();
     this.videoEffects.dispose();
     this.lensFlares.dispose();
+    this.toneMapping.dispose();
+    this.temporalAA.dispose();
     this.aspectMask.dispose();
     this.gui.dispose();
     this.movie.dispose();
@@ -635,7 +662,10 @@ export class GpuAreaView {
     this.textures.refreshLightmapBindings();
     this.syncDebugLines();
     this.syncGui(true);
+    this.planar.update(this.renderer, this.camera, this.renderer.visibleBundleGroups, this.canvas.width, this.canvas.height);
+    this.temporalAA.beginFrame(this.renderer, this.camera);
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
+    if (!this.captureTarget) this.probes.update(this.renderer, this.building.size === 0);
   }
 
   /** DebugDraw's triggers, paths, collision shapes and light gizmos, on the channels the debug toggles show. */
@@ -669,6 +699,9 @@ export class GpuAreaView {
     this.lensFlares.enabled = false;
     this.aspectMask.enabled = false;
     this.gui.enabled = false;
+    this.toneMapping.enabled = false;
+    this.temporalAA.enabled = false;
+    this.temporalAA.beginFrame(this.renderer, this.camera);
     this.lastFrameTime = 0;
     this.syncCamera();
     this.renderer.render(this.movieScene, this.camera);
@@ -688,6 +721,9 @@ export class GpuAreaView {
     const now = performance.now();
     this.frameDelta = this.lastFrameTime ? Math.min((now - this.lastFrameTime) / 1000, 0.1) : 0;
     this.lastFrameTime = now;
+    this.toneMapping.enabled = false;
+    this.temporalAA.enabled = false;
+    this.temporalAA.beginFrame(this.renderer, this.camera);
     this.syncCamera();
     this.syncGui();
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined);
@@ -718,6 +754,10 @@ export class GpuAreaView {
     for (const grass of this.grass.values()) this.scene.remove(grass.group);
     this.grass.clear();
     this.rooms.clear();
+    this.probes.clear();
+    this.planar.clear();
+    this.toneMapping.reset();
+    this.temporalAA.reset();
     this.roomLights.clear();
     this.lightPool.clear();
     this.lightGizmos.clear();
@@ -772,6 +812,8 @@ export class GpuAreaView {
     this.scene.add(group);
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
+    this.probes.addRoom(name, group, room.linkedRoomNames, roomFloor(room));
+    this.planar.addRoom(name, group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
     await this.buildRoomAnimator(room, name, source, animated);
     await this.buildGrass(room, name);
@@ -1214,5 +1256,35 @@ export class GpuAreaView {
     env.sun.enabled = sun.r > 0 || sun.g > 0 || sun.b > 0;
     env.sun.color.copy(sun);
     env.sun.direction.copy(lighting.sunDirection);
+    this.syncScreenSpace();
   }
+
+  /** Ambient occlusion, contact shadows and reflections from the Enhanced Graphics options. */
+  private syncScreenSpace(): void {
+    const ini = GameState.iniConfig;
+    const screenSpace = this.screenSpace;
+    screenSpace.apply({
+      ambientOcclusion: enhancedGraphicsValue(ini, INI_AMBIENT_OCCLUSION) > 0,
+      contactShadows: enhancedGraphicsValue(ini, INI_CONTACT_SHADOWS) > 0,
+      reflections: enhancedGraphicsValue(ini, INI_SCREEN_SPACE_REFLECTIONS) > 0,
+    });
+    // Contact shadows reach toward the sun, or straight up indoors.
+    const sun = this.renderer.environment.sun;
+    if (sun.enabled) screenSpace.lightDirection.copy(sun.direction);
+    else screenSpace.lightDirection.set(0, 0, 1);
+    this.renderer.sceneNormals = screenSpace.enabled;
+    this.probes.enabled = enhancedGraphicsValue(ini, INI_REFLECTION_PROBES) > 0;
+    this.planar.enabled = enhancedGraphicsValue(ini, INI_WATER_REFLECTIONS) > 0;
+    this.toneMapping.apply(enhancedGraphicsValue(ini, INI_TONE_MAPPING), enhancedGraphicsValue(ini, INI_AUTO_EXPOSURE) > 0);
+    this.toneMapping.delta = this.frameDelta;
+    this.temporalAA.enabled = enhancedGraphicsValue(ini, INI_TEMPORAL_AA) > 0 && !this.captureTarget;
+  }
+}
+
+/** A room's walkable face centres in world space (where reflection probes stand). */
+function roomFloor(room: AreaRoom): Vector3[] {
+  const wok = room.collisionManager?.walkmesh;
+  if (!wok?.walkableFaces?.length) return [];
+  const matrix = wok.matrixWorld;
+  return wok.walkableFaces.filter((face) => face.centroid).map((face) => face.centroid.clone().applyMatrix4(matrix));
 }
