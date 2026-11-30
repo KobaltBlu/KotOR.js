@@ -3,6 +3,7 @@ import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import { GameState } from "@engine/runtime/GameState";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
+import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import type { Keymap } from "@engine/controls";
 
@@ -75,6 +76,7 @@ export class GUIKeyMapItem extends GUIProtoItem {
       _buttonWidget.position.x = -truncDiv(protoWidth - asExtentInt(this.buttonLabel.extent.width), 2);
       _buttonWidget.position.y = 0;
       _buttonWidget.position.z = this.zIndex + 1;
+      commitGuiTransform(_buttonWidget);
       this.widget.add(_buttonWidget);
 
       this.buttonKey = new GUIButton(this.menu, this.control, this, this.scale);
@@ -92,6 +94,7 @@ export class GUIKeyMapItem extends GUIProtoItem {
       _buttonKeyWidget.position.x = truncDiv(protoWidth - iconWidth, 2);
       _buttonKeyWidget.position.y = 0;
       _buttonKeyWidget.position.z = this.zIndex + 1;
+      commitGuiTransform(_buttonKeyWidget);
       this.widget.add(_buttonKeyWidget);
 
       const onClick = (e: any) => {

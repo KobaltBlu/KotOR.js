@@ -1,0 +1,71 @@
+import { DEFAULT_VOLUMETRIC_FOG, INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
+import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
+
+/**
+ * The graphics features the original game does not have, listed in the
+ * Enhanced Graphics menu. Each is stored in the INI as the index of its
+ * chosen value; every one defaults to the original look.
+ */
+export interface EnhancedGraphicsOption {
+  /** INI key, `Graphics Options.<name>`. */
+  key: string;
+  label: string;
+  description: string;
+  /** Index into ENHANCED_GRAPHICS_TABS. */
+  tab: number;
+  /** Value labels; the stored value is the index. */
+  values: readonly string[];
+  defaultValue: number;
+}
+
+export interface IniReader {
+  getProperty(key: string): unknown;
+}
+
+export const ENHANCED_GRAPHICS_TABS = ['Lighting', 'Reflections', 'Camera'] as const;
+
+export const OFF_ON = ['Off', 'On'] as const;
+
+export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
+  {
+    key: INI_VOLUMETRIC_FOG,
+    label: 'Volumetric Fog',
+    description: 'Fog that catches the light: sun shafts through shadows, glow around lights and slowly drifting density. When off, areas use the standard fog.',
+    tab: 0,
+    values: OFF_ON,
+    defaultValue: DEFAULT_VOLUMETRIC_FOG,
+  },
+  {
+    key: INI_ENHANCED_WATER,
+    label: 'Enhanced Water',
+    description: 'Water with rolling waves, sun glints, reflections that strengthen at low angles, clearer shallows and foam along the shore. When off, water looks as it does in the original game.',
+    tab: 1,
+    values: OFF_ON,
+    defaultValue: DEFAULT_ENHANCED_WATER,
+  },
+];
+
+export function findEnhancedGraphicsOption(key: string): EnhancedGraphicsOption | undefined {
+  return ENHANCED_GRAPHICS_OPTIONS.find((option) => option.key === key);
+}
+
+/** The option's stored value, clamped to its values; the default when unset or unreadable. */
+export function readEnhancedGraphicsValue(ini: IniReader | null | undefined, option: EnhancedGraphicsOption): number {
+  const raw = ini?.getProperty(option.key);
+  if (raw === undefined || raw === null || raw === '') return option.defaultValue;
+  if (typeof raw === 'string' && raw.toLowerCase() === 'false') return 0;
+  if (typeof raw === 'string' && raw.toLowerCase() === 'true') return Math.min(1, option.values.length - 1);
+  const value = Math.floor(Number(raw));
+  if (!Number.isFinite(value)) return option.defaultValue;
+  return Math.max(0, Math.min(option.values.length - 1, value));
+}
+
+/** The value of the option stored under `key` (0 for a key no option has). */
+export function enhancedGraphicsValue(ini: IniReader | null | undefined, key: string): number {
+  const option = findEnhancedGraphicsOption(key);
+  return option ? readEnhancedGraphicsValue(ini, option) : 0;
+}
+
+export function enhancedGraphicsOptionsForTab(tab: number): EnhancedGraphicsOption[] {
+  return ENHANCED_GRAPHICS_OPTIONS.filter((option) => option.tab === tab);
+}

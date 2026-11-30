@@ -103,6 +103,7 @@ export class MenuManager {
   static MenuToolTip: KOTOR.MenuToolTip;
   static MenuMouse: KOTOR.MenuMouse;
   static MenuKeyboardMapping: KOTOR.MenuKeyboardMapping;
+  static MenuEnhancedGraphics: KOTOR.MenuEnhancedGraphics;
   static MenuKeyboardEntry: KOTOR.MenuKeyboardEntry;
   static MenuQuestItem: KOTOR.MenuQuestItem;
   static MenuScriptSelect: KOTOR.MenuScriptSelect;
@@ -353,6 +354,7 @@ export class MenuManager {
           MenuManager.MenuFeedback,
           MenuManager.MenuMouse,
           MenuManager.MenuKeyboardMapping,
+          MenuManager.MenuEnhancedGraphics,
           MenuManager.MenuKeyboardEntry,
           MenuManager.InGameConfirm,
         ] = await Promise.all([
@@ -375,6 +377,7 @@ export class MenuManager {
           MenuManager.GameMenuLoader(KOTOR.MenuFeedback),
           MenuManager.GameMenuLoader(KOTOR.MenuMouse),
           MenuManager.GameMenuLoader(KOTOR.MenuKeyboardMapping),
+          MenuManager.GameMenuLoader(KOTOR.MenuEnhancedGraphics),
           MenuManager.GameMenuLoader(KOTOR.MenuKeyboardEntry),
           MenuManager.GameMenuLoader(KOTOR.InGameConfirm),
         ]) as [
@@ -382,7 +385,7 @@ export class MenuManager {
           KOTOR.MenuResolutions, KOTOR.MenuSaveLoad, KOTOR.MenuSaveName, KOTOR.MenuGameplay,
           KOTOR.MenuGraphics, KOTOR.MenuGraphicsAdvanced, KOTOR.GUIOptions, KOTOR.MenuAutoPause, KOTOR.MenuToolTip,
           KOTOR.MenuSound, KOTOR.MenuSoundAdvanced, KOTOR.MenuFeedback, KOTOR.MenuMouse,
-          KOTOR.MenuKeyboardMapping, KOTOR.MenuKeyboardEntry, KOTOR.InGameConfirm,
+          KOTOR.MenuKeyboardMapping, KOTOR.MenuEnhancedGraphics, KOTOR.MenuKeyboardEntry, KOTOR.InGameConfirm,
         ];
       }else if(GameState.GameKey == GameEngineType.TSL){
         [
@@ -406,6 +409,7 @@ export class MenuManager {
           MenuManager.MenuFeedback,
           MenuManager.MenuMouse,
           MenuManager.MenuKeyboardMapping,
+          MenuManager.MenuEnhancedGraphics,
           MenuManager.MenuKeyboardEntry,
           MenuManager.InGameConfirm,
         ] = await Promise.all([
@@ -429,6 +433,7 @@ export class MenuManager {
           MenuManager.GameMenuLoader(TSL.MenuFeedback),
           MenuManager.GameMenuLoader(TSL.MenuMouse),
           MenuManager.GameMenuLoader(TSL.MenuKeyboardMapping),
+          MenuManager.GameMenuLoader(TSL.MenuEnhancedGraphics),
           MenuManager.GameMenuLoader(TSL.MenuKeyboardEntry),
           MenuManager.GameMenuLoader(TSL.InGameConfirm),
         ]) as [
@@ -436,7 +441,7 @@ export class MenuManager {
           KOTOR.MenuResolutions, KOTOR.MenuSaveLoad, KOTOR.MenuSaveName, KOTOR.MenuGameplay,
           KOTOR.MenuGraphics, KOTOR.MenuGraphicsAdvanced, KOTOR.GUIOptions, KOTOR.MenuAutoPause, KOTOR.MenuToolTip,
           KOTOR.MenuSound, KOTOR.MenuSoundAdvanced, KOTOR.MenuFeedback, KOTOR.MenuMouse,
-          KOTOR.MenuKeyboardMapping, KOTOR.MenuKeyboardEntry, KOTOR.InGameConfirm,
+          KOTOR.MenuKeyboardMapping, KOTOR.MenuEnhancedGraphics, KOTOR.MenuKeyboardEntry, KOTOR.InGameConfirm,
         ];
       }
     }catch(e){

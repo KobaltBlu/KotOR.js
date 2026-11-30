@@ -1,0 +1,61 @@
+/**
+ * @jest-environment node
+ *
+ * The Enhanced Graphics menu lists every graphics feature the original game
+ * does not have, each stored in the INI as the index of its value and off
+ * (the original look) by default.
+ */
+import { describe, expect, it } from "@jest/globals";
+import {
+  ENHANCED_GRAPHICS_OPTIONS,
+  ENHANCED_GRAPHICS_TABS,
+  enhancedGraphicsOptionsForTab,
+  enhancedGraphicsValue,
+  readEnhancedGraphicsValue,
+} from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
+import { INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
+
+function ini(values: Record<string, unknown>) {
+  return { getProperty: (key: string) => values[key] };
+}
+
+describe("enhanced graphics options", () => {
+  it("default to the original look", () => {
+    for (const option of ENHANCED_GRAPHICS_OPTIONS) {
+      expect(readEnhancedGraphicsValue(ini({}), option)).toBe(0);
+    }
+  });
+
+  it("have unique keys, a tab and at least two values", () => {
+    const keys = new Set(ENHANCED_GRAPHICS_OPTIONS.map((option) => option.key));
+    expect(keys.size).toBe(ENHANCED_GRAPHICS_OPTIONS.length);
+    for (const option of ENHANCED_GRAPHICS_OPTIONS) {
+      expect(option.key.startsWith("Graphics Options.")).toBe(true);
+      expect(option.tab).toBeGreaterThanOrEqual(0);
+      expect(option.tab).toBeLessThan(ENHANCED_GRAPHICS_TABS.length);
+      expect(option.values.length).toBeGreaterThanOrEqual(2);
+      expect(option.description.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("keep the existing volumetric fog and water settings", () => {
+    expect(enhancedGraphicsValue(ini({ [INI_VOLUMETRIC_FOG]: "1" }), INI_VOLUMETRIC_FOG)).toBe(1);
+    expect(enhancedGraphicsValue(ini({ [INI_ENHANCED_WATER]: 1 }), INI_ENHANCED_WATER)).toBe(1);
+    expect(enhancedGraphicsOptionsForTab(0).map((o) => o.key)).toContain(INI_VOLUMETRIC_FOG);
+    expect(enhancedGraphicsOptionsForTab(1).map((o) => o.key)).toContain(INI_ENHANCED_WATER);
+  });
+
+  it("read booleans, clamp out-of-range values and ignore junk", () => {
+    const option = ENHANCED_GRAPHICS_OPTIONS[0];
+    expect(readEnhancedGraphicsValue(ini({ [option.key]: "true" }), option)).toBe(1);
+    expect(readEnhancedGraphicsValue(ini({ [option.key]: "false" }), option)).toBe(0);
+    expect(readEnhancedGraphicsValue(ini({ [option.key]: 9 }), option)).toBe(option.values.length - 1);
+    expect(readEnhancedGraphicsValue(ini({ [option.key]: -3 }), option)).toBe(0);
+    expect(readEnhancedGraphicsValue(ini({ [option.key]: "abc" }), option)).toBe(option.defaultValue);
+  });
+
+  it("reads 0 for a key no option has", () => {
+    expect(enhancedGraphicsValue(ini({ "Graphics Options.Nothing": 1 }), "Graphics Options.Nothing")).toBe(0);
+  });
+});
