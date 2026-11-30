@@ -123,11 +123,11 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
     key: INI_TOUCH_HUD,
     label: 'Touch HUD',
-    description: 'Large on-screen buttons for playing with a touch screen. Touch Screens shows them only on devices whose main pointer is a finger; Always shows them everywhere. When off, the original HUD is used.',
+    description: 'Large on-screen buttons for playing with a touch screen. When off, the original HUD is used.',
     tab: 2,
-    values: ['Off', 'Touch Screens', 'Always'],
+    values: OFF_ON,
     defaultValue: 0,
-    stored: [TouchHudMode.Off, TouchHudMode.Auto, TouchHudMode.On],
+    stored: [TouchHudMode.Off, TouchHudMode.On],
   },
 ];
 

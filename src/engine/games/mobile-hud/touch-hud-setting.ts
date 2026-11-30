@@ -12,12 +12,19 @@ export { INI_TOUCH_HUD, TouchHudMode, TOUCH_HUD_MODE_NAMES } from "@engine/games
 
 let coarsePointer: MediaQueryList | undefined;
 
+/**
+ * Whether Auto can be chosen. Touch screen detection misses too many
+ * devices, so until it is reliable a stored Auto reads as Off.
+ */
+export const TOUCH_HUD_AUTO_ENABLED = false;
+
 /** Off unless the INI says otherwise. */
 export function getTouchHudMode(): TouchHudMode {
   const raw = GameState.iniConfig?.getProperty?.(INI_TOUCH_HUD);
   if(raw === undefined || raw === null || raw === '') return TouchHudMode.Off;
   const v = Number(raw);
-  return v === TouchHudMode.Auto || v === TouchHudMode.On || v === TouchHudMode.Off ? v : TouchHudMode.Off;
+  if(v === TouchHudMode.Auto) return TOUCH_HUD_AUTO_ENABLED ? v : TouchHudMode.Off;
+  return v === TouchHudMode.On || v === TouchHudMode.Off ? v : TouchHudMode.Off;
 }
 
 export function setTouchHudMode(mode: TouchHudMode){
@@ -25,10 +32,10 @@ export function setTouchHudMode(mode: TouchHudMode){
   GameState.iniConfig?.save?.();
 }
 
-/** Reads "auto", "on", "off" or 0-2; undefined when it is none of those. */
+/** Reads "on", "off" or 1-2 (and "auto" or 0 once Auto is enabled); undefined when it is none of those. */
 export function parseTouchHudMode(raw: string | undefined): TouchHudMode | undefined {
   switch((raw ?? '').trim().toLowerCase()){
-    case 'auto': case '0': return TouchHudMode.Auto;
+    case 'auto': case '0': return TOUCH_HUD_AUTO_ENABLED ? TouchHudMode.Auto : undefined;
     case 'on': case '1': return TouchHudMode.On;
     case 'off': case '2': return TouchHudMode.Off;
     default: return undefined;

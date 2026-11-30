@@ -88,13 +88,13 @@ describe("enhanced graphics options", () => {
   it("lists the touch HUD under Display, reading and writing the setting it already had", () => {
     const touch = findEnhancedGraphicsOption(INI_TOUCH_HUD)!;
     expect(enhancedGraphicsOptionsForTab(2)).toContain(touch);
-    expect(enhancedGraphicsChecks(touch).map((c) => c.label)).toEqual(["Touch HUD: Touch Screens", "Touch HUD: Always"]);
+    expect(enhancedGraphicsChecks(touch).map((c) => c.label)).toEqual(["Touch HUD"]);
     expect(readEnhancedGraphicsValue(ini({}), touch)).toBe(0);
     expect(readEnhancedGraphicsValue(ini({ [INI_TOUCH_HUD]: TouchHudMode.Off }), touch)).toBe(0);
-    expect(readEnhancedGraphicsValue(ini({ [INI_TOUCH_HUD]: String(TouchHudMode.Auto) }), touch)).toBe(1);
-    expect(readEnhancedGraphicsValue(ini({ [INI_TOUCH_HUD]: TouchHudMode.On }), touch)).toBe(2);
+    expect(readEnhancedGraphicsValue(ini({ [INI_TOUCH_HUD]: String(TouchHudMode.On) }), touch)).toBe(1);
+    expect(readEnhancedGraphicsValue(ini({ [INI_TOUCH_HUD]: TouchHudMode.Auto }), touch)).toBe(0);
     expect(readEnhancedGraphicsValue(ini({ [INI_TOUCH_HUD]: 7 }), touch)).toBe(0);
-    expect([0, 1, 2].map((v) => storedEnhancedGraphicsValue(touch, v))).toEqual([TouchHudMode.Off, TouchHudMode.Auto, TouchHudMode.On]);
+    expect([0, 1].map((v) => storedEnhancedGraphicsValue(touch, v))).toEqual([TouchHudMode.Off, TouchHudMode.On]);
     expect(storedEnhancedGraphicsValue(findEnhancedGraphicsOption(INI_TONE_MAPPING)!, 2)).toBe(2);
   });
 });
