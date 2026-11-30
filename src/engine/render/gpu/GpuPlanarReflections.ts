@@ -152,6 +152,24 @@ interface WaterSurface {
 }
 
 /**
+ * The plane of the water nearest the camera among what it can see: in a
+ * visible room, inside its view, and with the eye above it. Water behind the
+ * camera (a pool at its back) never takes the reflection from the sea in front.
+ */
+export function pickWaterPlane(surfaces: readonly Pick<WaterSurface, 'room' | 'box' | 'plane'>[], camera: GPUCamera, visible?: ReadonlySet<string | number>): WaterPlane | null {
+  let best: WaterPlane | null = null, bestDistance = Infinity;
+  const eye = camera.position;
+  for (const surface of surfaces) {
+    if (visible && !visible.has(surface.room)) continue;
+    if (surface.plane.normal.dot(eye) + surface.plane.constant <= 0) continue;
+    if (!camera.frustum.intersectsBox(surface.box)) continue;
+    const distance = surface.box.distanceToPoint(eye);
+    if (distance < bestDistance) { best = surface.plane; bestDistance = distance; }
+  }
+  return best;
+}
+
+/**
  * Planar water reflections (Enhanced Graphics): each frame the scene is
  * drawn from the camera mirrored in the nearest visible water's plane, and
  * water in that plane reflects it in place of its envmap.
@@ -201,7 +219,7 @@ export class GpuPlanarReflections {
    * reflection, and point the water in that plane to it.
    */
   update(renderer: Renderer, camera: GPUCamera, visible: ReadonlySet<string | number> | undefined, width: number, height: number): void {
-    const plane = this.enabled ? this.pickPlane(camera, visible) : null;
+    const plane = this.enabled ? pickWaterPlane(this.surfaces, camera, visible) : null;
     this.plane = plane;
     const want = new Set<Mesh['material']>();
     if (plane) {
@@ -223,19 +241,6 @@ export class GpuPlanarReflections {
     this.clear();
     this.target?.dispose();
     this.target = null;
-  }
-
-  /** The visible water plane nearest the camera that the camera is above. */
-  private pickPlane(camera: GPUCamera, visible: ReadonlySet<string | number> | undefined): WaterPlane | null {
-    let best: WaterPlane | null = null, bestDistance = Infinity;
-    const eye = camera.position;
-    for (const surface of this.surfaces) {
-      if (visible && !visible.has(surface.room)) continue;
-      if (surface.plane.normal.dot(eye) + surface.plane.constant <= 0) continue;
-      const distance = surface.box.distanceToPoint(eye);
-      if (distance < bestDistance) { best = surface.plane; bestDistance = distance; }
-    }
-    return best;
   }
 
   private render(renderer: Renderer, main: GPUCamera, plane: WaterPlane, target: Texture, visible: ReadonlySet<string | number> | undefined): void {

@@ -7,9 +7,9 @@
  * its own pixel mirrored left to right.
  */
 import { describe, expect, it } from "@jest/globals";
-import { Matrix4, Vector3, Vector4 } from "@math";
+import { Box3, Matrix4, Vector3, Vector4 } from "@math";
 import { GPUCamera, createShaderComposer } from "@gpu";
-import { horizontalPlane, mirroredCameraMatrix, obliqueProjection, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
+import { horizontalPlane, mirroredCameraMatrix, obliqueProjection, pickWaterPlane, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
 function project(camera: GPUCamera, p: Vector3, matrix = camera.viewProjectionMatrix): Vector3 {
@@ -105,5 +105,15 @@ describe("planar reflections", () => {
     expect(planar).toContain("var reflectionTexture: texture_2d<f32>;");
     expect(planar).toContain("let planar = planar_reflection(input.position.xy, n);");
     expect(planar).toContain("env = mix(env, planar, planar_weight(input.worldPosition, normalize(input.normal), material.params5));");
+  });
+  it("reflect the nearest water in view, not a nearer pool behind the camera", () => {
+    const flat = (x0: number, y0: number, x1: number, y1: number, z: number) => new Box3(new Vector3(x0, y0, z), new Vector3(x1, y1, z));
+    const pool = { room: "plaza", box: flat(-6, -6, -2, -2, 4), plane: horizontalPlane(4) };
+    const sea = { room: "sea", box: flat(5, 5, 60, 60, water), plane: horizontalPlane(water) };
+    expect(pickWaterPlane([pool, sea], main)).toBe(sea.plane);
+    const ahead = { ...pool, box: flat(3, 4, 6, 7, 4) };
+    expect(pickWaterPlane([ahead, sea], main)).toBe(ahead.plane);
+    expect(pickWaterPlane([ahead, sea], main, new Set(["sea"]))).toBe(sea.plane);
+    expect(pickWaterPlane([pool], main)).toBeNull();
   });
 });
