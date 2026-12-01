@@ -46,6 +46,14 @@ The recent transition to TypeScript has brought many improvements to the codebas
 [Demo Link]: https://play.swkotor.net/ 'Online Playable Demo'
 [Demo Icon]: https://img.shields.io/badge/Online_Playable_Demo-37a779?style=for-the-badge&logoColor=white&logo=google-chrome
 
+## Desktop App
+
+Desktop builds for Windows, macOS and Linux are attached to the [GitHub releases](https://github.com/KobaltBlu/KotOR.js/releases). They are not code-signed, so each system asks for confirmation the first time:
+
+- **Windows:** if SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**.
+- **macOS:** open the app once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**. If macOS says the app "is damaged", run `xattr -dr com.apple.quarantine /Applications/kotor-js.app` and open it again.
+- **Linux:** make the AppImage executable (`chmod +x kotor-js-*.AppImage`) and run it. Some distributions need `libfuse2` installed first.
+
 ## Getting Started (Developer)
 
 ### Prerequisites

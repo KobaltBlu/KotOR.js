@@ -40,21 +40,13 @@ jobs:
       - name: Build
         run: npm run build:electron
 
-      # Signing happens automatically when the CSC_LINK / CSC_KEY_PASSWORD
-      # (and, for macOS, APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID)
-      # secrets are set; without them the packages are built unsigned.
+      # Packages are unsigned. macOS builds get an ad-hoc signature so they
+      # still launch on Apple Silicon.
       - name: Package
-        shell: bash
-        run: |
-          if [ -z "$CSC_LINK" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
-          npx electron-builder build --publish ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'never' }}
+        run: npx electron-builder build --publish ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'never' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
       - name: Upload packages
         uses: actions/upload-artifact@v4

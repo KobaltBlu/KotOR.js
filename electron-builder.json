@@ -49,6 +49,8 @@
   "mac": {
     "icon": "src/assets/icons/icons/mac/icon.icns",
     "category": "public.app-category.games",
+    "identity": "-",
+    "hardenedRuntime": false,
     "target": [
       {
         "target": "dmg",
