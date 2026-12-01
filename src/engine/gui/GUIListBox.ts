@@ -1032,6 +1032,12 @@ export class GUIListBox extends GUIControl {
       }
     }
 
+    // A scroll set before the list shrank (e.g. a new inventory filter) can
+    // point past the last page: keep the window inside the list.
+    const maxTopIndex = Math.max(0, count - Math.max(1, this.itemsPerPage));
+    if (this.topVisibleIndex > maxTopIndex) this.topVisibleIndex = maxTopIndex;
+    if (this.topVisibleIndex < 0) this.topVisibleIndex = 0;
+
     if (this.scrollbar) {
       this.scrollbar.setCurValue(this.topVisibleIndex);
     }
