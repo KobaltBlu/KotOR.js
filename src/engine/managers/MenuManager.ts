@@ -99,7 +99,6 @@ export class MenuManager {
   static MenuSoundAdvanced: KOTOR.MenuSoundAdvanced;
   static MenuStatusSummary: KOTOR.MenuStatusSummary;
   static MenuStore: KOTOR.MenuStore;
-  static MenuSwoopUp: TSL.MenuSwoopUp;
   static MenuTop: KOTOR.MenuTop;
   static MenuToolTip: KOTOR.MenuToolTip;
   static MenuMouse: KOTOR.MenuMouse;
@@ -666,7 +665,6 @@ export class MenuManager {
           MenuManager.MenuGalaxyMap,
           MenuManager.MenuInventory,
           MenuManager.MenuJournal,
-          MenuManager.MenuQuestItem,
           MenuManager.MenuScriptSelect,
           MenuManager.MenuLevelUp,
           MenuManager.MenuMap,
@@ -682,7 +680,6 @@ export class MenuManager {
           MenuManager.MenuPazaakGame,
           MenuManager.MenuPazaakSetup,
           MenuManager.MenuGameOver,
-          MenuManager.MenuSwoopUp,
         ] = await Promise.all([
           MenuManager.GameMenuLoader(TSL.InGameAreaTransition),
           MenuManager.GameMenuLoader(TSL.InGameBark),
@@ -701,7 +698,6 @@ export class MenuManager {
           MenuManager.GameMenuLoader(TSL.MenuGalaxyMap),
           MenuManager.GameMenuLoader(TSL.MenuInventory),
           MenuManager.GameMenuLoader(TSL.MenuJournal),
-          MenuManager.GameMenuLoader(TSL.MenuQuestItem),
           MenuManager.GameMenuLoader(TSL.MenuScriptSelect),
           MenuManager.GameMenuLoader(TSL.MenuLevelUp),
           MenuManager.GameMenuLoader(TSL.MenuMap),
@@ -717,17 +713,16 @@ export class MenuManager {
           MenuManager.GameMenuLoader(TSL.MenuPazaakGame),
           MenuManager.GameMenuLoader(TSL.MenuPazaakSetup),
           MenuManager.GameMenuLoader(TSL.MenuGameOver),
-          MenuManager.GameMenuLoader(TSL.MenuSwoopUp),
         ]) as [
           KOTOR.InGameAreaTransition, KOTOR.InGameBark, KOTOR.InGameComputer, KOTOR.InGameComputerCam,
           KOTOR.InGameDialog, KOTOR.InGameOverlay, KOTOR.InGamePause, KOTOR.MenuAbilities,
           KOTOR.MenuCharacter, TSL.MenuChemicals, TSL.MenuComponent, TSL.MenuDatapad, KOTOR.MenuContainer, KOTOR.MenuEquipment,
-          KOTOR.MenuGalaxyMap, KOTOR.MenuInventory, KOTOR.MenuJournal, KOTOR.MenuQuestItem, KOTOR.MenuScriptSelect,
+          KOTOR.MenuGalaxyMap, KOTOR.MenuInventory, KOTOR.MenuJournal, KOTOR.MenuScriptSelect,
           KOTOR.MenuLevelUp,
           KOTOR.MenuMap, KOTOR.MenuMessages, KOTOR.MenuOptions,
           KOTOR.MenuPartySelection, KOTOR.MenuStore, KOTOR.MenuTop, KOTOR.MenuUpgrade,
           KOTOR.MenuUpgradeItems, KOTOR.MenuUpgradeSelect, KOTOR.MenuPazaakWager,
-          KOTOR.MenuPazaakGame, KOTOR.MenuPazaakSetup, TSL.MenuGameOver, TSL.MenuSwoopUp,
+          KOTOR.MenuPazaakGame, KOTOR.MenuPazaakSetup, TSL.MenuGameOver,
         ];
       }
 

@@ -54,7 +54,6 @@ export { MenuPazaakGame } from "@engine/games/tsl/menu/MenuPazaakGame";
 export { MenuPazaakSetup } from "@engine/games/tsl/menu/MenuPazaakSetup";
 export { MenuPazaakWager } from "@engine/games/tsl/menu/MenuPazaakWager";
 export { MenuPowerLevelUp } from "@engine/games/tsl/menu/MenuPowerLevelUp";
-export { MenuQuestItem } from "@engine/games/tsl/menu/MenuQuestItem";
 export { MenuResolutions } from "@engine/games/tsl/menu/MenuResolutions";
 export { MenuSaveLoad } from "@engine/games/tsl/menu/MenuSaveLoad";
 export { MenuSaveName } from "@engine/games/tsl/menu/MenuSaveName";
@@ -69,7 +68,6 @@ export { MenuTop } from "@engine/games/tsl/menu/MenuTop";
 export { MenuUpgrade } from "@engine/games/tsl/menu/MenuUpgrade";
 export { MenuUpgradeItems } from "@engine/games/tsl/menu/MenuUpgradeItems";
 export { MenuUpgradeSelect } from "@engine/games/tsl/menu/MenuUpgradeSelect";
-export { MenuSwoopUp } from "@engine/games/tsl/menu/MenuSwoopUp";
 export * from "@engine/games/tsl/minigames/mg-pazaak-config";
 
 // export as namespace TSL;

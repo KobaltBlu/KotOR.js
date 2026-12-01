@@ -272,38 +272,6 @@ export class PartyManager {
   static SwoopUpgrade1: number = -1;
   static SwoopUpgrade2: number = -1;
   static SwoopUpgrade3: number = -1;
-  /**
-   * Extra runtime slots from OnAssemble (6 total).
-   * partytable only persists PT_SWOOP1..3 — slots 4–6 are session-only.
-   */
-  static SwoopUpgrade4: number = -1;
-  static SwoopUpgrade5: number = -1;
-  static SwoopUpgrade6: number = -1;
-
-  /** OnAssemble writes swoopupgrade.2da row ids into slots 0..5. */
-  static setSwoopUpgradeSlot(slot: number, rowIndex: number){
-    const v = (typeof rowIndex === 'number' && Number.isFinite(rowIndex)) ? rowIndex : -1;
-    switch(slot){
-      case 0: PartyManager.SwoopUpgrade1 = v; break;
-      case 1: PartyManager.SwoopUpgrade2 = v; break;
-      case 2: PartyManager.SwoopUpgrade3 = v; break;
-      case 3: PartyManager.SwoopUpgrade4 = v; break;
-      case 4: PartyManager.SwoopUpgrade5 = v; break;
-      case 5: PartyManager.SwoopUpgrade6 = v; break;
-    }
-  }
-
-  static getSwoopUpgradeSlot(slot: number): number {
-    switch(slot){
-      case 0: return PartyManager.SwoopUpgrade1;
-      case 1: return PartyManager.SwoopUpgrade2;
-      case 2: return PartyManager.SwoopUpgrade3;
-      case 3: return PartyManager.SwoopUpgrade4;
-      case 4: return PartyManager.SwoopUpgrade5;
-      case 5: return PartyManager.SwoopUpgrade6;
-      default: return -1;
-    }
-  }
 
   /**
    * True when creature is a living party PC (isPlayer / npcId < 0).
@@ -610,9 +578,6 @@ export class PartyManager {
     GameState.PartyManager.SwoopUpgrade1 = -1;
     GameState.PartyManager.SwoopUpgrade2 = -1;
     GameState.PartyManager.SwoopUpgrade3 = -1;
-    GameState.PartyManager.SwoopUpgrade4 = -1;
-    GameState.PartyManager.SwoopUpgrade5 = -1;
-    GameState.PartyManager.SwoopUpgrade6 = -1;
   }
 
   /**
