@@ -10,6 +10,7 @@ import {
   cloneGuiControl, findGuiControl, getGuiControlExtent, getGuiControlsField, getMaxGuiControlId,
   setGuiControlExtent, setGuiControlId, setGuiControlTag,
 } from "@engine/gui/guiLayoutEdit";
+import { GUIEnhancedGraphicsSlider, type EnhancedGraphicsSliderNode } from "@engine/games/kotor/gui/GUIEnhancedGraphicsSlider";
 import {
   ENHANCED_GRAPHICS_OPTIONS,
   ENHANCED_GRAPHICS_TABS,
@@ -36,6 +37,8 @@ const TAB_TAGS = ['BTN_Filter_Move', 'BTN_Filter_Game', 'BTN_Filter_Mini'] as co
 export const TAB_LEFT_TAG = 'BTN_TabLeft';
 export const TAB_RIGHT_TAG = 'BTN_TabRight';
 const ARROW_SOURCE_TAGS = { left: 'BTN_TEXQUALLEFT', right: 'BTN_TEXQUALRIGHT' } as const;
+/** The graphics options' gamma slider, copied for options with levels. */
+const SLIDER_SOURCE_TAG = 'SLI_GAMMA';
 /** Gap between an arrow and the tab beside it. */
 const ARROW_GAP = 2;
 
@@ -95,6 +98,8 @@ export class MenuEnhancedGraphics extends GameMenu {
   checkboxGui = 'optfeedback';
   /** The GUI whose arrow buttons step through the tabs. */
   arrowGui = 'optgraphicsadv';
+  /** The GUI whose slider the level options use. */
+  sliderGui = 'optgraphics';
   /** Index into ENHANCED_GRAPHICS_TABS. */
   tab = 0;
   /** The tab shown in the first slot. */
@@ -104,6 +109,8 @@ export class MenuEnhancedGraphics extends GameMenu {
   rows: EnhancedGraphicsRow[] = [];
   /** The open tab's boxes, with what each stands for. */
   private checks: { check: EnhancedGraphicsCheck; box: GUICheckBox }[] = [];
+  /** The open tab's sliders, with the option each sets. */
+  private sliders: { row: EnhancedGraphicsRow; item: GUIEnhancedGraphicsSlider }[] = [];
   private checkboxProto: GFFStruct | null = null;
   private syncing = false;
 
@@ -155,6 +162,12 @@ export class MenuEnhancedGraphics extends GameMenu {
       const buffer = await ResourceLoader.loadResource(ResourceTypes.gui, this.checkboxGui);
       this.checkboxProto = findListProtoItem(new GFFObject(buffer), 'LB_OPTIONS');
       if(this.checkboxProto) alignProtoTextLeft(this.checkboxProto);
+    }catch(e){
+      console.error(e);
+    }
+    try{
+      const sliders = new GFFObject(await ResourceLoader.loadResource(ResourceTypes.gui, this.sliderGui));
+      GUIEnhancedGraphicsSlider.sliderProto = findGuiControl(sliders, SLIDER_SOURCE_TAG) ?? null;
     }catch(e){
       console.error(e);
     }
@@ -267,11 +280,30 @@ export class MenuEnhancedGraphics extends GameMenu {
   updateList(){
     const list = this.LST_EventList;
     this.checks = [];
+    this.sliders = [];
     list.clearSelection();
     list.mutate((tx) => {
       tx.clear();
       for(const row of this.rows){
         if(row.option.tab !== this.tab) continue;
+        if(row.option.slider){
+          const node: EnhancedGraphicsSliderNode = {
+            label: row.option.label,
+            values: row.option.values,
+            description: row.option.description,
+            value: row.value,
+            onChange: (value) => { row.value = value; },
+          };
+          // Rows take the list's row class as they are added: this one alone is a slider.
+          list.GUIProtoItemClass = GUIEnhancedGraphicsSlider;
+          try{
+            const item = tx.add(node) as GUIEnhancedGraphicsSlider;
+            if(item) this.sliders.push({ row, item });
+          }finally{
+            list.GUIProtoItemClass = undefined;
+          }
+          continue;
+        }
         for(const check of enhancedGraphicsChecks(row.option)){
           const box = tx.add(check.label) as GUICheckBox;
           if(!box) continue;
@@ -288,13 +320,16 @@ export class MenuEnhancedGraphics extends GameMenu {
     this.syncChecks();
   }
 
-  /** Tick each box whose option holds its value. */
+  /** Tick each box whose option holds its value, and move each slider to its option's. */
   syncChecks(){
     this.syncing = true;
     try{
       for(const { check, box } of this.checks){
         const on = this.rowFor(check.option)?.value === check.value;
         if(!!box.value !== on) box.setValue(on);
+      }
+      for(const { row, item } of this.sliders){
+        if(item.node.value !== row.value) item.setLevel(row.value);
       }
     }finally{
       this.syncing = false;

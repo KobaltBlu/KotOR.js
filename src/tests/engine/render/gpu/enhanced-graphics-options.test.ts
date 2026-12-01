@@ -32,6 +32,8 @@ import {
   INI_VISION_WARP,
   INI_GRASS_QUALITY,
   INI_GRASS_DISTANCE,
+  sliderLevel,
+  sliderPosition,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GRASS_DETAIL_HIGH, grassDetail } from "@engine/render/gpu/grassDetail";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
@@ -159,19 +161,24 @@ describe("enhanced graphics options", () => {
     expect(toggleEnhancedGraphicsCheck(2, neutral, false)).toBe(2);
   });
 
-  it("shows grass quality and draw distance as Low / Medium / High boxes, one always ticked", () => {
+  it("shows grass quality and draw distance as Low / Medium / High sliders, not boxes", () => {
     for (const key of [INI_GRASS_QUALITY, INI_GRASS_DISTANCE]) {
       const option = findEnhancedGraphicsOption(key)!;
       expect(enhancedGraphicsOptionsForTab(2)).toContain(option);
-      const [low, medium, high] = enhancedGraphicsChecks(option);
-      expect([low, medium, high].map((c) => [c.label.split(": ")[1], c.value])).toEqual([["Low", 0], ["Medium", 1], ["High", 2]]);
-      expect(toggleEnhancedGraphicsCheck(2, low, true)).toBe(0);
-      expect(toggleEnhancedGraphicsCheck(0, medium, true)).toBe(1);
-      // Unticking the ticked level keeps it.
-      expect(toggleEnhancedGraphicsCheck(1, medium, false)).toBe(1);
+      expect(option.slider).toBe(true);
+      expect(option.values).toEqual(["Low", "Medium", "High"]);
+      expect(enhancedGraphicsChecks(option)).toEqual([]);
       expect(readEnhancedGraphicsValue(ini({ [key]: "0" }), option)).toBe(0);
       expect(readEnhancedGraphicsValue(ini({ [key]: 9 }), option)).toBe(2);
     }
+  });
+
+  it("snaps a slider's thumb to the nearest stop and places each stop", () => {
+    expect([0, 0.2, 0.26, 0.5, 0.74, 0.8, 1].map((p) => sliderLevel(p, 3))).toEqual([0, 0, 1, 1, 1, 2, 2]);
+    expect([-1, 2, Number.NaN].map((p) => sliderLevel(p, 3))).toEqual([0, 2, 0]);
+    expect([0, 1, 2].map((l) => sliderPosition(l, 3))).toEqual([0, 0.5, 1]);
+    for (let l = 0; l < 3; l++) expect(sliderLevel(sliderPosition(l, 3), 3)).toBe(l);
+    expect(sliderLevel(0.7, 1)).toBe(0);
   });
 
   it("lists the touch HUD under Display, reading and writing the setting it already had", () => {

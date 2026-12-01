@@ -21,11 +21,8 @@ export interface EnhancedGraphicsOption {
   defaultValue: number;
   /** The INI value for each of `values`, when it is not the index. */
   stored?: readonly number[];
-  /**
-   * A box for every value, one always ticked (a level such as Low / Medium /
-   * High); otherwise the first value (Off) has no box.
-   */
-  boxEveryValue?: boolean;
+  /** Shown as a slider with a stop per value (a level such as Low / Medium / High) instead of checkboxes. */
+  slider?: boolean;
   /**
    * The videoeffects.2da columns the option switches: it is listed only when
    * the game has a video effect that sets one of them (K1 has no fury, nor
@@ -169,7 +166,7 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     tab: 2,
     values: LOW_MEDIUM_HIGH,
     defaultValue: 2,
-    boxEveryValue: true,
+    slider: true,
   },
   {
     key: INI_GRASS_DISTANCE,
@@ -178,7 +175,7 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     tab: 2,
     values: LOW_MEDIUM_HIGH,
     defaultValue: 2,
-    boxEveryValue: true,
+    slider: true,
   },
   {
     key: INI_TOUCH_HUD,
@@ -360,17 +357,25 @@ export interface EnhancedGraphicsCheck {
 }
 
 export function enhancedGraphicsChecks(option: EnhancedGraphicsOption): EnhancedGraphicsCheck[] {
-  if (option.boxEveryValue) return option.values.map((name, i) => ({ option, value: i, label: `${option.label}: ${name}` }));
+  if (option.slider) return [];
   if (option.values.length <= 2) return [{ option, value: 1, label: option.label }];
   return option.values.slice(1).map((name, i) => ({ option, value: i + 1, label: `${option.label}: ${name}` }));
 }
 
-/**
- * The option's value after its box `check` is ticked or unticked: unticking
- * goes back to Off, except where every value has a box (the ticked one stays).
- */
+/** The option's value after its box `check` is ticked or unticked. */
 export function toggleEnhancedGraphicsCheck(current: number, check: EnhancedGraphicsCheck, on: boolean): number {
   if (on) return check.value;
-  if (check.option.boxEveryValue) return current;
   return current === check.value ? 0 : current;
+}
+
+/** The value of a slider with `count` stops at a thumb position (0..1): the nearest stop. */
+export function sliderLevel(position: number, count: number): number {
+  if (count <= 1) return 0;
+  const p = Number.isFinite(position) ? Math.min(1, Math.max(0, position)) : 0;
+  return Math.round(p * (count - 1));
+}
+
+/** The thumb position (0..1) of a slider stop. */
+export function sliderPosition(level: number, count: number): number {
+  return count > 1 ? Math.min(1, Math.max(0, level / (count - 1))) : 0;
 }
