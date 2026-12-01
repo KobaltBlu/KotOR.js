@@ -7,6 +7,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { PazaakTurnState } from "@core/enums/minigames/PazaakTurnState";
+import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { isFlippablePazaakCard } from "@engine/minigames/pazaak-rules";
 import { guiTextPalette, K1_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
 
@@ -261,6 +262,11 @@ export class MenuPazaakGame extends GameMenu {
    * @param cardIndex - The index of the card
    */
   playHandCard(tableIndex: number, cardIndex: number){
+    // A slot whose card was played in an earlier set is empty: nothing to play.
+    const handCard = GameState.PazaakManager.Tables[tableIndex].handCards.get(cardIndex);
+    if(handCard == undefined || handCard == PazaakCards.INVALID){
+      return;
+    }
     const flipped = GameState.PazaakManager.Tables[tableIndex].flipCards.get(cardIndex);
     // Tutorial: warn if tutorial + total < 13.
     if(tableIndex === PazaakTurnMode.PLAYER && PazaakTutorial.enabled){
