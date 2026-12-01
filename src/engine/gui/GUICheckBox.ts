@@ -243,6 +243,12 @@ export class GUICheckBox extends GUIControl{
     return super.getInnerSize();
   }
 
+  /** Options-style rows place their text beside the box, without re-measuring. */
+  placeText(){
+    if(this.isOptionsStyleLayout()) this.alignText();
+    else super.placeText();
+  }
+
   alignText(){
     if(!this.isOptionsStyleLayout()){
       super.alignText();

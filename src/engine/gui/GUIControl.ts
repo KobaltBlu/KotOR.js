@@ -2119,6 +2119,25 @@ export class GUIControl {
   textSize: Vector3 = new Vector3(0, 0, 0);
 
   alignText(){
+    this.placeText();
+
+    // ProtoItem rows (e.g. Messages dialog list) wrap text like Labels; without this, extent.height stays at
+    // the single-line template height and list rows overlap after buildGeometry.
+    if(
+      this.listRowAlignExtentToWrappedText &&
+      BitWise.InstanceOfObject(this.parent, GUIControlTypeMask.GUIListBox) &&
+      this.list &&
+      (this.type == GUIControlType.Label || this.type == GUIControlType.ProtoItem)
+    ){
+      this.extent.height = asExtentInt(this.textSize.y);
+      this.resizeControl();
+      this.list.relayoutAfterRowHeightChange();
+    }
+
+  }
+
+  /** Position the laid-out text in the control's inner box by its alignment (no re-measure). */
+  placeText(){
     if(this.text.geometry && this.text.geometry.boundingBox){
       this.text.geometry.boundingBox.getSize(this.textSize);
     }
@@ -2145,20 +2164,6 @@ export class GUIControl {
       break;
     }
     commitGuiTransform(this.text.mesh);
-
-    // ProtoItem rows (e.g. Messages dialog list) wrap text like Labels; without this, extent.height stays at
-    // the single-line template height and list rows overlap after buildGeometry.
-    if(
-      this.listRowAlignExtentToWrappedText &&
-      BitWise.InstanceOfObject(this.parent, GUIControlTypeMask.GUIListBox) &&
-      this.list &&
-      (this.type == GUIControlType.Label || this.type == GUIControlType.ProtoItem)
-    ){
-      this.extent.height = asExtentInt(this.textSize.y);
-      this.resizeControl();
-      this.list.relayoutAfterRowHeightChange();
-    }
-
   }
 
   disableBorder(){
