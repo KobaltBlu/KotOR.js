@@ -16,6 +16,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 }));
 
 import {
+  belowTopRightButtons,
   boundsOf,
   combatCluster,
   hudScale,
@@ -91,6 +92,15 @@ describe('touch HUD layout', () => {
       for(const r of [...self.slots, ...self.tabs, ...target.slots, target.name, target.health, left.backing, left.pause, tr.gear, tr.help, tr.save, ...combat, ...Object.values(party.rects), swap]){
         expect(inside(r, w, h)).toBe(true);
       }
+    }
+  });
+
+  it('starts the pause banner below the top-right buttons', () => {
+    for(const [w, h] of sizes){
+      const tr = topRightButtons(w, hudScale(w, h));
+      const top = belowTopRightButtons(w, h);
+      for(const r of [tr.gear, tr.help, tr.save]) expect(top).toBeGreaterThan(r.top + r.height);
+      expect(top).toBeLessThan(h / 3);
     }
   });
 

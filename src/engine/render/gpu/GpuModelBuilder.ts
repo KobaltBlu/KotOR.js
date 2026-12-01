@@ -334,6 +334,8 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     material.transparent = true;
     material.depthWrite = false;
     material.side = 'double';
+    // Shiny floors reflect the blade (screen-space reflections).
+    material.reflectedGlow = true;
   }
   if (options.receiveShadow) material.defines.USE_SHADOWS = true;
   // Static (room) geometry that is lit shades with the scene's prioritized lights.

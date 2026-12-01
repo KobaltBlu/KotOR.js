@@ -1,5 +1,6 @@
 import { Matrix4, Vector3 } from "@math";
 import {
+  GLOW_LAYER_FORMAT,
   Texture,
   TextureUsage,
   type OpaqueCompositeTarget,
@@ -55,9 +56,22 @@ export function occlusionDistanceFade(radius: number, projectionYY: number, heig
 /** How far contact shadows march toward the light, and how thick an occluder is assumed. */
 export const CONTACT_LENGTH = 0.35;
 export const CONTACT_THICKNESS = 0.25;
-/** How far reflection rays travel, and how thick a surface they hit is assumed. */
+/**
+ * How far reflection rays travel, and how thick a surface they hit is
+ * assumed beyond the depth a march step covers (thin, or the hit smears).
+ */
 export const REFLECTION_DISTANCE = 18;
-export const REFLECTION_THICKNESS = 0.6;
+export const REFLECTION_THICKNESS = 0.1;
+/**
+ * How many screen pixels across one reflection pixel covers. Under temporal
+ * AA the reflections trace at half size, their noise averaged over frames;
+ * without it they trace every pixel and are smoothed across neighbours
+ * instead, or they come out blocky and grainy.
+ */
+export function reflectionScale(temporal: boolean): number {
+  return temporal ? 2 : 1;
+}
+
 /** The share of a fully reflective, fully confident pixel the reflection replaces. */
 export const REFLECTION_STRENGTH = 0.85;
 
@@ -85,6 +99,8 @@ const UNIFORM_FLOATS = 16 * 3 + 4 * 6 + 16 * 2 + 4;
  */
 export class GpuScreenSpace implements OpaqueEffect {
   enabled = false;
+  /** Reflections march through the glow layer (lightsaber blades). */
+  readsGlow = false;
   readonly settings: ScreenSpaceSettings = { ambientOcclusion: false, contactShadows: false, reflections: false };
   /** World direction toward the light contact shadows march to (the sun, or straight up). */
   readonly lightDirection = new Vector3(0, 0, 1);
@@ -107,6 +123,7 @@ export class GpuScreenSpace implements OpaqueEffect {
   private occlusionPipeline: GPURenderPipeline | null = null;
   private reflectionPipeline: GPURenderPipeline | null = null;
   private readonly compositePipelines = new Map<string, GPURenderPipeline>();
+  private glowFallback: Texture | null = null;
   private groups: { key: string; occlusion: GPUBindGroup; resolve: GPUBindGroup; reflection: GPUBindGroup; composite: Map<GPURenderPipeline, GPUBindGroup> } | null = null;
   private inputs: OpaqueEffectInputs | null = null;
   private frame = 0;
@@ -123,6 +140,7 @@ export class GpuScreenSpace implements OpaqueEffect {
   apply(settings: ScreenSpaceSettings): void {
     Object.assign(this.settings, settings);
     this.enabled = settings.ambientOcclusion || settings.contactShadows || settings.reflections;
+    this.readsGlow = settings.reflections;
   }
 
   encode(encoder: GPUCommandEncoder, inputs: OpaqueEffectInputs): void {
@@ -130,7 +148,7 @@ export class GpuScreenSpace implements OpaqueEffect {
     const { width, height } = inputs;
     const occlusionOn = this.settings.ambientOcclusion || this.settings.contactShadows;
     const reflectionOn = this.settings.reflections;
-    this.ensureTargets(width, height);
+    this.ensureTargets(width, height, reflectionScale(!!this.settings.temporalNoise));
     this.writeUniforms(inputs);
     this.ensureGroups(inputs);
     if (occlusionOn) {
@@ -196,11 +214,29 @@ export class GpuScreenSpace implements OpaqueEffect {
     this.resolved?.dispose();
     this.history?.dispose();
     this.reflection?.dispose();
+    this.glowFallback?.dispose();
     this.uniforms.destroy();
   }
 
-  private ensureTargets(width: number, height: number): void {
-    if (this.occlusion && this.occlusion.width === width && this.occlusion.height === height) return;
+  private groupsGlow: Texture | null = null;
+
+  /** A 1x1 glow layer with no light in it, for frames the renderer drew none. */
+  private emptyGlow(): Texture {
+    if (!this.glowFallback) {
+      this.glowFallback = new Texture(this.device, {
+        label: 'screen-space-glow-empty', size: [1, 1], format: GLOW_LAYER_FORMAT,
+        usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST,
+      });
+      this.device.queue.writeTexture({ texture: this.glowFallback.handle }, new Uint16Array(4), { bytesPerRow: 8 }, [1, 1]);
+    }
+    return this.glowFallback;
+  }
+
+  private reflectionScale = 2;
+
+  private ensureTargets(width: number, height: number, scale: number): void {
+    if (this.occlusion && this.occlusion.width === width && this.occlusion.height === height && this.reflectionScale === scale) return;
+    this.reflectionScale = scale;
     this.occlusion?.dispose();
     this.resolved?.dispose();
     this.history?.dispose();
@@ -218,9 +254,9 @@ export class GpuScreenSpace implements OpaqueEffect {
       usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST,
     });
     this.hasHistory = false;
-    // Reflections at half size: they are soft, and the march is the costly part.
+    // Reflections at half size under temporal AA: the march is the costly part.
     this.reflection = new Texture(this.device, {
-      label: 'screen-space-reflection', size: [Math.max(1, width >> 1), Math.max(1, height >> 1)], format: 'rgba16float',
+      label: 'screen-space-reflection', size: [Math.max(1, Math.floor(width / scale)), Math.max(1, Math.floor(height / scale))], format: 'rgba16float',
       usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING,
     });
     this.groups = null;
@@ -248,8 +284,10 @@ export class GpuScreenSpace implements OpaqueEffect {
   }
 
   private ensureGroups(inputs: OpaqueEffectInputs): void {
+    const glow = inputs.glow ?? this.emptyGlow();
     const key = `${inputs.generation}|${inputs.depth.width}x${inputs.depth.height}`;
-    if (this.groups?.key === key) return;
+    if (this.groups?.key === key && this.groupsGlow === glow) return;
+    this.groupsGlow = glow;
     const depth = inputs.depth.createView();
     const normals = inputs.normals.createView();
     this.groups = {
@@ -282,6 +320,7 @@ export class GpuScreenSpace implements OpaqueEffect {
           { binding: 1, resource: depth },
           { binding: 2, resource: normals },
           { binding: 3, resource: inputs.color.createView() },
+          { binding: 8, resource: glow.createView() },
         ],
       }),
       composite: new Map(),
@@ -336,7 +375,8 @@ export class GpuScreenSpace implements OpaqueEffect {
     const light = this._view.copy(this.lightDirection).normalize().transformDirection(this._matrix.copy(camera.viewMatrix));
     data.set([light.x, light.y, light.z, 0], o); o += 4;
     data.set([this.settings.reflections ? 1 : 0, REFLECTION_STRENGTH, REFLECTION_DISTANCE, REFLECTION_THICKNESS], o); o += 4;
-    data.set([camera.depthClearValue, 0, 0, 0], o); o += 4;
+    const scale = reflectionScale(!!this.settings.temporalNoise);
+    data.set([camera.depthClearValue, inputs.glow ? 1 : 0, scale, this.settings.temporalNoise ? 0 : 1], o); o += 4;
     const temporal = !!this.settings.temporalNoise;
     const cut = isCameraCut(this.previousCamera, camera.matrixWorld);
     this.previousCamera.copy(camera.matrixWorld);

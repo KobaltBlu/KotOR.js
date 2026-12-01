@@ -414,6 +414,16 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #endif
 }
 
+#ifdef GLOW_LAYER
+// The glow layer (additive light sources for screen-space reflections): rgb
+// the light this fragment adds, a its depth, blended to the sum of the light
+// and the nearest depth.
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+  let color = shade_fragment(input);
+  return vec4<f32>(color.rgb * color.a, input.position.z);
+}
+#else
 #ifdef WRITE_NORMALS
 struct FragmentOutput {
   @location(0) color: vec4<f32>,
@@ -433,4 +443,5 @@ fn fs_main(input: VertexOutput) -> FragmentOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   return shade_fragment(input);
 }
+#endif
 #endif

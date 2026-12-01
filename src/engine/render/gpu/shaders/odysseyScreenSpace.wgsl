@@ -10,11 +10,14 @@
 //   average, so the shading holds still on a still scene.
 // - fs_reflection: screen-space reflections of the opaque scene for
 //   reflective surfaces (the envmap mask in the scene normals' alpha), a ray
-//   marched through the depth buffer; rgb the reflected colour, a how sure
-//   times how reflective the surface is.
+//   marched through the depth buffer, picking up the glow layer (lightsaber
+//   blades and other additive light, which write no depth) on the way; rgb
+//   the light to add, already scaled, a the share of the surface the
+//   reflection replaces.
 // - fs_composite: drawn into the forward pass with blending
 //   src * 1 + dst * src.a: rgb adds the reflection, alpha scales what is
-//   there by the occlusion and by the share the reflection replaces.
+//   there by the occlusion and by the share the reflection replaces (glow
+//   only adds).
 //
 // Everything works in view space (camera looks down -z), from the opaque
 // depth through the inverse projection.
@@ -33,7 +36,8 @@ struct ScreenUniforms {
   light: vec4<f32>,
   // enabled, strength, max distance, thickness.
   reflection: vec4<f32>,
-  // depth clear value, 0, 0, 0.
+  // depth clear value, 1 when the glow layer holds anything, screen pixels
+  // per reflection pixel, 1 to smooth the reflection across neighbours.
   depth: vec4<f32>,
   // This frame's view-projection, inverted (as drawn, offset included).
   inverseViewProjection: mat4x4<f32>,
@@ -51,11 +55,18 @@ struct ScreenUniforms {
 @group(0) @binding(5) var reflectionTexture: texture_2d<f32>;
 @group(0) @binding(6) var linearSampler: sampler;
 @group(0) @binding(7) var historyTexture: texture_2d<f32>;
+// rgb additive light, a the nearest one's depth (the clear value where none).
+@group(0) @binding(8) var glowTexture: texture_2d<f32>;
 
 const OCCLUSION_SAMPLES = 12u;
 const CONTACT_STEPS = 12u;
 const REFLECTION_STEPS = 40u;
 const REFINE_STEPS = 5u;
+// Glow is thin (a blade is a few centimetres across): it is looked for at
+// this many points along each march step, not just at its end.
+const GLOW_SUBSTEPS = 4u;
+// How near (metres) a ray must pass a glowing sheet it does not cross to see it.
+const GLOW_THICKNESS = 0.02;
 
 @vertex
 fn vs_main(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
@@ -280,8 +291,8 @@ fn fs_occlusion_resolve(@builtin(position) position: vec4<f32>) -> @location(0) 
 
 @fragment
 fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-  // The reflection target is half size: work at the matching full-size pixel.
-  let pixel = vec2<i32>(position.xy * 2.0);
+  // The reflection target may be smaller: work at the matching full-size pixel.
+  let pixel = vec2<i32>(position.xy * u.depth.z);
   let stored = textureLoad(normalsTexture, clamp(pixel, vec2<i32>(0), depth_size() - 1), 0);
   if (stored.a < 0.01) { return vec4<f32>(0.0); }
   let depth = load_depth(pixel);
@@ -300,6 +311,8 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
   var step = maxDistance / f32(REFLECTION_STEPS);
   var previous = 0.0;
   var hitAt = -1.0;
+  var glow = vec3<f32>(0.0);
+  let glowSize = vec2<i32>(textureDimensions(glowTexture));
   for (var i = 1u; i <= REFLECTION_STEPS; i++) {
     // Steps grow with distance: fine near the surface, coarse far away.
     let f = (f32(i) - 1.0 + noise) / f32(REFLECTION_STEPS);
@@ -307,18 +320,41 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
     let q = start + r * travelled;
     let projected = project(q);
     if (projected.z <= 0.0 || any(projected.xy < vec2<f32>(0.0)) || any(projected.xy > vec2<f32>(1.0))) { break; }
+    // Depth the ray covers in this step: a surface counts as hit only when
+    // the ray got behind it within the step, not when it was behind it all
+    // along (passing behind a leg would smear it down the reflection).
+    let span = abs(r.z) * (travelled - previous);
+    for (var k = 1u; k <= GLOW_SUBSTEPS && u.depth.y > 0.5; k++) {
+      let t0 = mix(previous, travelled, f32(k - 1u) / f32(GLOW_SUBSTEPS));
+      let t = mix(previous, travelled, f32(k) / f32(GLOW_SUBSTEPS));
+      let g = start + r * t;
+      let gp = project(g);
+      let light = textureLoad(glowTexture, clamp(vec2<i32>(floor(gp.xy * vec2<f32>(glowSize))), vec2<i32>(0), glowSize - 1), 0);
+      if (!is_background(light.a)) {
+        // Glow is a sheet with no depth of its own: it is seen only where
+        // the ray passes through it, between this sample and the last.
+        let z = view_position_at(gp.xy, light.a).z;
+        let before = z - (start.z + r.z * t0);
+        let after = z - g.z;
+        if (before * after <= 0.0 || abs(after) < GLOW_THICKNESS) {
+          glow = max(glow, light.rgb);
+        }
+      }
+    }
     let sceneDepth = load_depth(uv_pixel(projected.xy));
     if (!is_background(sceneDepth)) {
       let scene = view_position_at(projected.xy, sceneDepth);
       let gap = scene.z - q.z;
-      if (gap > 0.0 && gap < thickness + travelled * 0.05) {
+      if (gap > 0.0 && gap < thickness + span) {
         hitAt = travelled;
         break;
       }
     }
     previous = travelled;
   }
-  if (hitAt < 0.0) { return vec4<f32>(0.0); }
+  // Glow is seen directly (it has no back faces or sky to doubt).
+  let glowAdd = glow * facing * stored.a * u.reflection.y;
+  if (hitAt < 0.0) { return vec4<f32>(glowAdd, 0.0); }
   // Narrow the hit down between the last miss and the hit.
   var lo = previous;
   var hi = hitAt;
@@ -337,7 +373,8 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
   let color = textureLoad(colorTexture, clamp(hitPixel, vec2<i32>(0), vec2<i32>(textureDimensions(colorTexture)) - 1), 0).rgb;
   let edge = min(min(hit.x, 1.0 - hit.x), min(hit.y, 1.0 - hit.y));
   let confidence = facing * backFace * smoothstep(0.0, 0.08, edge) * (1.0 - smoothstep(0.6, 1.0, hi / maxDistance));
-  return vec4<f32>(color, confidence * stored.a);
+  let share = clamp(confidence * stored.a * u.reflection.y, 0.0, 1.0);
+  return vec4<f32>(color * share + glowAdd, share);
 }
 
 // Occlusion averaged over a 3x3 block of the pixels at a similar depth.
@@ -360,6 +397,27 @@ fn blurred_occlusion(pixel: vec2<i32>, depth: f32) -> f32 {
   return sum / max(weight, 1e-4);
 }
 
+// Without temporal AA the march noise is never averaged over frames: average
+// it over the neighbours at a similar depth instead (a 5x5 block),
+// so it neither shows as grain nor bleeds across edges.
+fn smoothed_reflection(pixel: vec2<i32>, depth: f32) -> vec4<f32> {
+  let size = vec2<i32>(textureDimensions(reflectionTexture));
+  let p = view_position_at(pixel_uv(pixel), depth);
+  let tolerance = 0.05 + pixel_footprint(p) * 4.0;
+  var sum = vec4<f32>(0.0);
+  var weight = 0.0;
+  for (var y = -2; y <= 2; y++) {
+    for (var x = -2; x <= 2; x++) {
+      let q = clamp(pixel + vec2<i32>(x, y), vec2<i32>(0), min(size, depth_size()) - 1);
+      let qz = view_position(q).z;
+      let w = 1.0 / (1.0 + abs(qz - p.z) / tolerance);
+      sum += textureLoad(reflectionTexture, q, 0) * w;
+      weight += w;
+    }
+  }
+  return sum / max(weight, 1e-4);
+}
+
 @fragment
 fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   let pixel = vec2<i32>(position.xy);
@@ -371,11 +429,15 @@ fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
   // The normals target is being drawn into here, so the reflection carries
   // the surface's reflectivity in its alpha.
   if (u.reflection.x > 0.5) {
-    let uv = (vec2<f32>(pixel) + 0.5) * u.viewport.zw;
-    let reflection = textureSampleLevel(reflectionTexture, linearSampler, uv, 0.0);
-    let share = clamp(reflection.a * u.reflection.y, 0.0, 1.0);
-    add = reflection.rgb * share;
-    keep = keep * (1.0 - share);
+    var reflection: vec4<f32>;
+    if (u.depth.w > 0.5) {
+      reflection = smoothed_reflection(pixel, depth);
+    } else {
+      let uv = (vec2<f32>(pixel) + 0.5) * u.viewport.zw;
+      reflection = textureSampleLevel(reflectionTexture, linearSampler, uv, 0.0);
+    }
+    add = reflection.rgb;
+    keep = keep * (1.0 - clamp(reflection.a, 0.0, 1.0));
   }
   return vec4<f32>(add, keep);
 }

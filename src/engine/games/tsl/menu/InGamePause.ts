@@ -74,7 +74,7 @@ export class InGamePause extends K1_InGamePause {
     this.tGuiPanel.extent.left =
       (GameState.ResolutionManager.getViewportWidth() / 2) - (this.tGuiPanel.extent.width / 2) - 5;
     this.tGuiPanel.extent.top =
-      (-GameState.ResolutionManager.getViewportHeight() / 2) + (this.tGuiPanel.extent.height / 2) + 45;
+      (-GameState.ResolutionManager.getViewportHeight() / 2) + (this.tGuiPanel.extent.height / 2) + this.bannerTop(45);
     this.tGuiPanel.recalculate();
   }
 

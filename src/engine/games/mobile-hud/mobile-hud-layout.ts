@@ -294,6 +294,17 @@ export function topRightButtons(vpW: number, S: number): TopRight {
   return { gear, help, save };
 }
 
+/**
+ * Top edge (viewport pixels) for anything pinned to the top right while the
+ * touch HUD is on, such as the pause banner: below the save, help and gear
+ * buttons, which sit in that corner.
+ */
+export function belowTopRightButtons(vpW: number, vpH: number): number {
+  const S = hudScale(vpW, vpH);
+  const { gear } = topRightButtons(vpW, S);
+  return gear.top + gear.height + HUD_MARGIN * S;
+}
+
 /** The desktop action queue and Disengage block grows by this much. */
 export const HUD_COMBAT_GROW = 1.7;
 

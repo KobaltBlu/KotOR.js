@@ -389,6 +389,8 @@ describe("lightsabers", () => {
     expect(blade.material.blending).toBe("additive");
     expect(blade.material.side).toBe("double");
     expect(blade.material.depthWrite).toBe(false);
+    // Screen-space reflections pick the blade up from the glow layer.
+    expect(blade.material.reflectedGlow).toBe(true);
   });
 
   it("powers up into a looping 'powered' and down into 'off'", async () => {
