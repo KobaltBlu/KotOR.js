@@ -3,6 +3,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton } from "@engine/gui";
+import { belowTopRightButtons } from "@engine/games/mobile-hud/mobile-hud-layout";
 
 /** SetPauseReason TLK ids (K1). */
 const TLK_PAUSE_GENERIC = 0x5e4;
@@ -156,6 +157,17 @@ export class InGamePause extends GameMenu {
   }
 
   /**
+   * How far below the top of the viewport the banner sits: `offset` as the
+   * layout has it, or under the touch HUD's top-right buttons while it is on.
+   */
+  protected bannerTop(offset: number): number {
+    if(!GameState.MenuManager?.InGameOverlay?.mobileHud?.active) return offset;
+    const width = GameState.ResolutionManager.getViewportWidth();
+    const height = GameState.ResolutionManager.getViewportHeight();
+    return Math.max(offset, belowTopRightButtons(width, height));
+  }
+
+  /**
    * Top-right of the viewport. Root panel position is extent.left / -extent.top
    * when parent size equals panel size (GameMenu centers the widget at 0,0).
    */
@@ -164,7 +176,7 @@ export class InGamePause extends GameMenu {
     this.tGuiPanel.extent.left =
       (GameState.ResolutionManager.getViewportWidth() / 2) - (this.tGuiPanel.extent.width / 2);
     this.tGuiPanel.extent.top =
-      (-GameState.ResolutionManager.getViewportHeight() / 2) + (this.tGuiPanel.extent.height / 2) + 36;
+      (-GameState.ResolutionManager.getViewportHeight() / 2) + (this.tGuiPanel.extent.height / 2) + this.bannerTop(36);
     this.tGuiPanel.recalculate();
   }
 
