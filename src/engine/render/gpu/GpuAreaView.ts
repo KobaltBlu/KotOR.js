@@ -12,7 +12,7 @@ import { GpuReflectionProbes } from "@engine/render/gpu/GpuReflectionProbes";
 import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, enhancedGraphicsValue } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, enhancedGraphicsValue, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -31,7 +31,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuBloom } from "@engine/render/gpu/GpuBloom";
-import { GpuVideoEffects, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
+import { GpuVideoEffects, allowedVideoEffect, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
 import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
 import { GpuOverbrighten } from "@engine/render/gpu/GpuOverbrighten";
 import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
@@ -194,6 +194,8 @@ export class GpuAreaView {
   private readonly screenTextureLoads = new Map<string, Promise<void>>();
   /** The install's distortiontex (the dream and fury warps skip without it, unlike force distortion's noise stand-in). */
   private distortionMap: Texture | null = null;
+  /** Which of the original screen effects the player has on, read each frame. */
+  private screenEffects: ScreenEffectSwitches = screenEffectSwitches(null, true);
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
   /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
   private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
@@ -316,13 +318,15 @@ export class GpuAreaView {
     this.speedBlur.enabled = resolveSpeedBlurPass({
       frameBufferIniEnabled: frameBufferEffectsEnabled(GameState.iniConfig),
       enableSpeedBlur: MotionBlurController.speedBlurEnabled,
+      visualizeSpeedBlur: this.screenEffects.speedBlur,
     });
   }
 
   /** The active video effect, with the noise / fury textures it samples (loaded on first use). */
   private syncVideoEffects(): void {
     const manager = GameState.VideoEffectManager;
-    const effect = frameBufferEffectsEnabled(GameState.iniConfig) ? (manager?.videoEffect as unknown as VideoEffectState & { furyLevel?: number } | undefined) : undefined;
+    const active = frameBufferEffectsEnabled(GameState.iniConfig) ? (manager?.videoEffect as unknown as VideoEffectState & { furyLevel?: number } | undefined) : undefined;
+    const effect = active ? allowedVideoEffect(active, this.screenEffects) : undefined;
     const fx = this.videoEffects;
     fx.effect = effect ?? null;
     fx.noiseTexture = effect?.enableScanNoise ? this.screenTexture('filmnoisetex') : null;
@@ -630,12 +634,15 @@ export class GpuAreaView {
     this.placeCanvas();
     if (!this.syncCamera()) return;
     this.syncEnvironment(area);
-    // Convolution bloom is always on in rooms while frame buffer effects are; overbrighten only while visualised.
+    const frameBuffer = frameBufferEffectsEnabled(GameState.iniConfig);
+    const effects = this.screenEffects = screenEffectSwitches(GameState.iniConfig, frameBuffer);
+    this.renderer.environment.distortion.enabled = effects.forceDistortion;
+    // Convolution bloom is on in rooms while frame buffer effects and Bloom are; overbrighten only while visualised.
     const passes = resolveAlwaysOnFrameBufferPasses({
-      frameBufferIniEnabled: frameBufferEffectsEnabled(GameState.iniConfig),
+      frameBufferIniEnabled: frameBuffer,
       roomedArea: (area.rooms?.length ?? 0) > 0,
       visualizeOverbrighten: !!GameState.VideoEffectManager?.debugVisualizeOverbrighten,
-      visualizeConvolution: true,
+      visualizeConvolution: effects.bloom,
     });
     this.bloom.enabled = passes.convolution;
     this.overbrighten.enabled = passes.overbrighten;
@@ -910,10 +917,12 @@ export class GpuAreaView {
     this.grassGusts?.update(GameState.windManager?.pointSourceWinds ?? [], this.camera.position);
     const wind = GameState.windManager?.globalWind ?? { x: 0, y: 0, z: 0 };
     const camera = this.camera.position;
+    // The graphics options' Grass box, as it is now (it writes the INI as it changes).
+    const wanted = iniSwitch(GameState.iniConfig, INI_GRASS);
     for (const room of area.rooms ?? []) {
       const grass = room.roomName ? this.grass.get(room.roomName) : undefined;
       if (!grass) continue;
-      grass.group.visible = !!room.model?.visible;
+      grass.group.visible = wanted && !!room.model?.visible;
       if (grass.group.visible) grass.update(camera, wind, field && this.trample ? field.window : null);
     }
   }
@@ -1122,7 +1131,7 @@ export class GpuAreaView {
       delta: this.frameDelta,
       occluded: (from, to) => sceneHitCheckSegment(area, from, to),
     }, this.lensFlares.elements);
-    this.lensFlares.enabled = this.lensFlares.elements.length > 0;
+    this.lensFlares.enabled = this.screenEffects.lensFlares && this.lensFlares.elements.length > 0;
   }
 
   private updateShadows(area: Area): void {

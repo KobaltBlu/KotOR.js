@@ -48,6 +48,35 @@ export function videoEffectStages(effect: VideoEffectState | null | undefined, h
   };
 }
 
+/** The video effect stages the player allows (the Effects tab of the graphics options). */
+export interface VideoEffectSwitches {
+  filmGrain: boolean;
+  colorTint: boolean;
+  visionWarp: boolean;
+  furyOverlay: boolean;
+}
+
+/**
+ * `effect` without the stages the player has switched off: scan noise (Film
+ * Grain), the saturation grade (Color Tint), the clairvoyance warp (Vision
+ * Warp) and fury (Fury Overlay). The effect itself when nothing is dropped.
+ */
+export function allowedVideoEffect<T extends VideoEffectState>(effect: T, allow: VideoEffectSwitches): T {
+  const drop = (!allow.filmGrain && effect.enableScanNoise)
+    || (!allow.colorTint && effect.enableSaturation)
+    || (!allow.visionWarp && (effect.enableClairVoyance || effect.enableClairVoyanceFull))
+    || (!allow.furyOverlay && effect.enableFury);
+  if (!drop) return effect;
+  return {
+    ...effect,
+    enableScanNoise: !!effect.enableScanNoise && allow.filmGrain,
+    enableSaturation: !!effect.enableSaturation && allow.colorTint,
+    enableClairVoyance: !!effect.enableClairVoyance && allow.visionWarp,
+    enableClairVoyanceFull: !!effect.enableClairVoyanceFull && allow.visionWarp,
+    enableFury: !!effect.enableFury && allow.furyOverlay,
+  };
+}
+
 type Stage = 'film' | 'dream' | 'fury';
 
 /**

@@ -3,7 +3,8 @@
  *
  * The Enhanced Graphics menu lists every graphics feature the original game
  * does not have, each stored in the INI as the index of its value and off
- * (the original look) by default.
+ * (the original look) by default, and a switch for each of the original's
+ * screen effects, on by default.
  */
 import { describe, expect, it } from "@jest/globals";
 import {
@@ -17,6 +18,18 @@ import {
   INI_TONE_MAPPING,
   findEnhancedGraphicsOption,
   storedEnhancedGraphicsValue,
+  EFFECTS_TAB,
+  INI_BLOOM,
+  INI_FILM_GRAIN,
+  INI_GRASS,
+  INI_LENS_FLARES,
+  iniSwitch,
+  screenEffectSwitches,
+  tabWindowOffset,
+  enhancedGraphicsOptionAvailable,
+  INI_COLOR_TINT,
+  INI_FURY_OVERLAY,
+  INI_VISION_WARP,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
@@ -27,10 +40,65 @@ function ini(values: Record<string, unknown>) {
 }
 
 describe("enhanced graphics options", () => {
-  it("default to the original look", () => {
+  it("default to the original look: new features off, the original's screen effects on", () => {
     for (const option of ENHANCED_GRAPHICS_OPTIONS) {
-      expect(readEnhancedGraphicsValue(ini({}), option)).toBe(0);
+      expect(readEnhancedGraphicsValue(ini({}), option)).toBe(option.tab === EFFECTS_TAB ? 1 : 0);
     }
+  });
+
+  it("switch each original screen effect on its own, all under Frame Buffer Effects", () => {
+    const all = screenEffectSwitches(ini({}), true);
+    expect(Object.values(all).every(Boolean)).toBe(true);
+    const some = screenEffectSwitches(ini({ [INI_BLOOM]: 0, [INI_FILM_GRAIN]: "0" }), true);
+    expect(some.bloom).toBe(false);
+    expect(some.filmGrain).toBe(false);
+    expect(some.speedBlur).toBe(true);
+    const none = screenEffectSwitches(ini({}), false);
+    expect(none.bloom || none.speedBlur || none.forceDistortion || none.filmGrain || none.colorTint || none.visionWarp || none.furyOverlay).toBe(false);
+    // Lens flares are not a frame buffer effect.
+    expect(none.lensFlares).toBe(true);
+    expect(screenEffectSwitches(ini({ [INI_LENS_FLARES]: 0 }), true).lensFlares).toBe(false);
+  });
+
+  it("read the original game's on/off switches as on unless set to 0", () => {
+    expect(iniSwitch(ini({}), INI_GRASS)).toBe(true);
+    expect(iniSwitch(ini({ [INI_GRASS]: 1 }), INI_GRASS)).toBe(true);
+    expect(iniSwitch(ini({ [INI_GRASS]: 0 }), INI_GRASS)).toBe(false);
+    expect(iniSwitch(ini({ [INI_GRASS]: "0" }), INI_GRASS)).toBe(false);
+    expect(iniSwitch(ini({ [INI_GRASS]: "false" }), INI_GRASS)).toBe(false);
+    expect(iniSwitch(null, INI_GRASS)).toBe(true);
+  });
+
+  it("list only the video effect switches the game's videoeffects.2da uses", () => {
+    // K1: security camera and droid freelook views, grain and tint only.
+    const k1 = [
+      { label: "VIDEO_EFFECT_SECURITY_CAMERA", enablesaturation: "1", enablescannoise: "1" },
+      { label: "VIDEO_EFFECT_FREELOOK_T3M4", enablesaturation: "1", enablescannoise: "0" },
+    ];
+    const listed = (rows: Record<string, unknown>[]) => ENHANCED_GRAPHICS_OPTIONS.filter((o) => enhancedGraphicsOptionAvailable(o, rows)).map((o) => o.key);
+    expect(listed(k1)).toContain(INI_FILM_GRAIN);
+    expect(listed(k1)).toContain(INI_COLOR_TINT);
+    expect(listed(k1)).not.toContain(INI_VISION_WARP);
+    expect(listed(k1)).not.toContain(INI_FURY_OVERLAY);
+    const tsl = [...k1, { enableclairvoyancefull: "1" }, { enablefury: "2" }];
+    expect(listed(tsl)).toEqual(expect.arrayContaining([INI_VISION_WARP, INI_FURY_OVERLAY]));
+    // Everything that is not a video effect stays listed.
+    expect(listed([])).toEqual(expect.arrayContaining([INI_BLOOM, INI_LENS_FLARES]));
+    expect(listed([])).not.toContain(INI_FILM_GRAIN);
+  });
+
+  it("scroll the menu's three tab slots just far enough to show the open tab", () => {
+    const count = ENHANCED_GRAPHICS_TABS.length;
+    expect(count).toBeGreaterThan(3);
+    expect(tabWindowOffset(0, 0, count, 3)).toBe(0);
+    expect(tabWindowOffset(2, 0, count, 3)).toBe(0);
+    expect(tabWindowOffset(3, 0, count, 3)).toBe(1);
+    // Back one stays put while the tab is still in view, and wraps to the start.
+    expect(tabWindowOffset(2, 1, count, 3)).toBe(1);
+    expect(tabWindowOffset(0, 1, count, 3)).toBe(0);
+    // Never scrolled past the last tab, nor at all when every tab fits.
+    expect(tabWindowOffset(3, 5, count, 3)).toBe(count - 3);
+    expect(tabWindowOffset(2, 1, 3, 3)).toBe(0);
   });
 
   it("fill every tab", () => {

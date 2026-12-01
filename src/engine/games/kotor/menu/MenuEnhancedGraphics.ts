@@ -7,9 +7,15 @@ import { GFFObject } from "@core/resource/GFFObject";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import {
+  cloneGuiControl, findGuiControl, getGuiControlExtent, getGuiControlsField, getMaxGuiControlId,
+  setGuiControlExtent, setGuiControlId, setGuiControlTag,
+} from "@engine/gui/guiLayoutEdit";
+import {
   ENHANCED_GRAPHICS_OPTIONS,
   ENHANCED_GRAPHICS_TABS,
   enhancedGraphicsChecks,
+  enhancedGraphicsOptionAvailable,
+  tabWindowOffset,
   readEnhancedGraphicsValue,
   storedEnhancedGraphicsValue,
   toggleEnhancedGraphicsCheck,
@@ -23,6 +29,15 @@ const TAB_YELLOW = { r: 0.980392, g: 1, b: 0 };
 const TAB_BLUE = { r: 0, g: 0.658824, b: 0.980392 };
 
 export const ENHANCED_GRAPHICS_TITLE = 'Enhanced Graphics';
+
+/** The key mapper's filter tabs: the slots the menu's tabs scroll through. */
+const TAB_TAGS = ['BTN_Filter_Move', 'BTN_Filter_Game', 'BTN_Filter_Mini'] as const;
+/** The arrows beside the tabs, copied from the advanced graphics options' texture quality arrows. */
+export const TAB_LEFT_TAG = 'BTN_TabLeft';
+export const TAB_RIGHT_TAG = 'BTN_TabRight';
+const ARROW_SOURCE_TAGS = { left: 'BTN_TEXQUALLEFT', right: 'BTN_TEXQUALRIGHT' } as const;
+/** Gap between an arrow and the tab beside it. */
+const ARROW_GAP = 2;
 
 /** One option's state while the menu is open. */
 export interface EnhancedGraphicsRow {
@@ -54,9 +69,11 @@ function alignProtoTextLeft(proto: GFFStruct): void {
  *
  * Code-only menu for the graphics features the original game does not have
  * (and the touch HUD),
- * built on the key mapper's layout: its filter tabs become the feature tabs,
- * and its event list holds a labelled checkbox per option, made from the
- * feedback options' checkbox rows. Changes apply on Accept.
+ * built on the key mapper's layout: its three filter tabs show three of the
+ * feature tabs at a time, with arrows either side (the advanced graphics
+ * options' arrows) to step through them all, and its event list holds a
+ * labelled checkbox per option, made from the feedback options' checkbox
+ * rows. Changes apply on Accept.
  *
  * @file MenuEnhancedGraphics.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -71,11 +88,18 @@ export class MenuEnhancedGraphics extends GameMenu {
   BTN_Filter_Move: GUIButton;
   BTN_Filter_Game: GUIButton;
   BTN_Filter_Mini: GUIButton;
+  BTN_TabLeft: GUIButton;
+  BTN_TabRight: GUIButton;
 
   /** The GUI whose options list supplies the checkbox rows. */
   checkboxGui = 'optfeedback';
+  /** The GUI whose arrow buttons step through the tabs. */
+  arrowGui = 'optgraphicsadv';
   /** Index into ENHANCED_GRAPHICS_TABS. */
   tab = 0;
+  /** The tab shown in the first slot. */
+  tabOffset = 0;
+  private arrowProtos: { left: GFFStruct | null; right: GFFStruct | null } = { left: null, right: null };
   /** Every option's draft, kept across tab switches. */
   rows: EnhancedGraphicsRow[] = [];
   /** The open tab's boxes, with what each stands for. */
@@ -90,8 +114,40 @@ export class MenuEnhancedGraphics extends GameMenu {
     this.voidFill = true;
   }
 
+  /** The three tab slots. */
   get tabButtons(): GUIButton[] {
     return [this.BTN_Filter_Move, this.BTN_Filter_Game, this.BTN_Filter_Mini];
+  }
+
+  /** Put an arrow either side of the tab slots, vertically centred on them. */
+  protected onMenuGFFLoaded(gff: GFFObject): void {
+    const tabs = TAB_TAGS.map((tag) => findGuiControl(gff, tag));
+    const controls = getGuiControlsField(gff);
+    const { left, right } = this.arrowProtos;
+    if(tabs.some((tab) => !tab) || !controls || !left || !right || findGuiControl(gff, TAB_LEFT_TAG)) return;
+    const first = getGuiControlExtent(tabs[0]!);
+    const last = getGuiControlExtent(tabs[tabs.length - 1]!);
+    const place = (proto: GFFStruct, tag: string, side: 'left' | 'right') => {
+      const arrow = cloneGuiControl(proto);
+      setGuiControlTag(arrow, tag);
+      setGuiControlId(arrow, getMaxGuiControlId(gff) + 1);
+      // In its own GUI the arrow hangs off the texture quality button; here it sits on the panel, as the tabs do.
+      for(const label of ['Obj_Parent', 'Obj_ParentID']){
+        arrow.getFieldByLabel(label)?.setValue(tabs[0]!.getFieldByLabel(label)?.getValue());
+      }
+      // The left arrows carry a 32px border that would inset their art to nothing (the advanced options clear it too).
+      for(const label of ['BORDER', 'HILIGHT']){
+        arrow.getFieldByLabel(label)?.getChildStructs()[0]?.getFieldByLabel('DIMENSION')?.setValue(0);
+      }
+      const size = getGuiControlExtent(arrow);
+      setGuiControlExtent(arrow, {
+        left: side === 'left' ? first.left - ARROW_GAP - size.width : last.left + last.width + ARROW_GAP,
+        top: Math.round(first.top + (first.height - size.height) / 2),
+      });
+      controls.addChildStruct(arrow);
+    };
+    place(left, TAB_LEFT_TAG, 'left');
+    place(right, TAB_RIGHT_TAG, 'right');
   }
 
   async loadMenu(): Promise<GameMenu> {
@@ -99,6 +155,15 @@ export class MenuEnhancedGraphics extends GameMenu {
       const buffer = await ResourceLoader.loadResource(ResourceTypes.gui, this.checkboxGui);
       this.checkboxProto = findListProtoItem(new GFFObject(buffer), 'LB_OPTIONS');
       if(this.checkboxProto) alignProtoTextLeft(this.checkboxProto);
+    }catch(e){
+      console.error(e);
+    }
+    try{
+      const arrows = new GFFObject(await ResourceLoader.loadResource(ResourceTypes.gui, this.arrowGui));
+      this.arrowProtos = {
+        left: findGuiControl(arrows, ARROW_SOURCE_TAGS.left) ?? null,
+        right: findGuiControl(arrows, ARROW_SOURCE_TAGS.right) ?? null,
+      };
     }catch(e){
       console.error(e);
     }
@@ -126,19 +191,21 @@ export class MenuEnhancedGraphics extends GameMenu {
       this.resetToDefaults();
     });
 
-    this.tabButtons.forEach((button, index) => {
+    this.tabButtons.forEach((button, slot) => {
       if(!button) return;
-      const name = ENHANCED_GRAPHICS_TABS[index];
-      if(!name){
-        button.hide();
-        return;
-      }
-      button.setText(name);
       button.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.setTab(index);
+        const tab = this.tabOffset + slot;
+        if(tab < ENHANCED_GRAPHICS_TABS.length) this.setTab(tab);
       });
     });
+    const step = (by: number) => {
+      const count = ENHANCED_GRAPHICS_TABS.length;
+      this.setTab((this.tab + by + count) % count);
+      GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
+    };
+    this.BTN_TabLeft?.addEventListener('click', (e) => { e.stopPropagation(); step(-1); });
+    this.BTN_TabRight?.addEventListener('click', (e) => { e.stopPropagation(); step(1); });
 
     const list = this.LST_EventList;
     if(this.checkboxProto){
@@ -154,25 +221,40 @@ export class MenuEnhancedGraphics extends GameMenu {
 
   show(): void {
     super.show();
-    this.rows = ENHANCED_GRAPHICS_OPTIONS.map((option) => {
+    // Only what the current game has (K1 has no fury, nor the clairvoyance warp).
+    const table = GameState.TwoDAManager?.datatables?.get('videoeffects');
+    const videoEffects = Object.values(table?.rows ?? {}) as Record<string, unknown>[];
+    this.rows = ENHANCED_GRAPHICS_OPTIONS.filter((option) => enhancedGraphicsOptionAvailable(option, videoEffects)).map((option) => {
       const saved = readEnhancedGraphicsValue(GameState.iniConfig, option);
       return { option, value: saved, saved };
     });
     this.tab = 0;
+    this.tabOffset = 0;
     this.applyTabColors();
     this.updateList();
   }
 
   setTab(tab: number){
     this.tab = tab;
+    this.tabOffset = tabWindowOffset(tab, this.tabOffset, ENHANCED_GRAPHICS_TABS.length, this.tabButtons.length);
     this.applyTabColors();
     this.updateList();
   }
 
+  /** Name each slot after the tab it shows, the open one in yellow. */
   applyTabColors(){
-    this.tabButtons.forEach((button, index) => {
-      if(!button?.setTextColor) return;
-      const c = index === this.tab ? TAB_YELLOW : TAB_BLUE;
+    this.tabButtons.forEach((button, slot) => {
+      if(!button) return;
+      const tab = this.tabOffset + slot;
+      const name = ENHANCED_GRAPHICS_TABS[tab];
+      if(!name){
+        button.hide();
+        return;
+      }
+      button.show();
+      button.setText(name);
+      if(!button.setTextColor) return;
+      const c = tab === this.tab ? TAB_YELLOW : TAB_BLUE;
       button.setTextColor(c.r, c.g, c.b);
       button.defaultColor?.setRGB(c.r, c.g, c.b);
     });

@@ -4,9 +4,10 @@ import { INI_TOUCH_HUD, TouchHudMode } from "@engine/games/mobile-hud/touch-hud-
 
 /**
  * The graphics features the original game does not have, listed in the
- * Enhanced Graphics menu, plus the touch HUD. Each is stored in the INI as
- * the index of its chosen value (or its `stored` entry); every one defaults
- * to the original look.
+ * Enhanced Graphics menu, plus the touch HUD and a switch for each of the
+ * original's screen effects. Each is stored in the INI as the index of its
+ * chosen value (or its `stored` entry); every one defaults to the original
+ * look.
  */
 export interface EnhancedGraphicsOption {
   /** INI key, `Graphics Options.<name>` or `Game Options.<name>`. */
@@ -20,13 +21,34 @@ export interface EnhancedGraphicsOption {
   defaultValue: number;
   /** The INI value for each of `values`, when it is not the index. */
   stored?: readonly number[];
+  /**
+   * The videoeffects.2da columns the option switches: it is listed only when
+   * the game has a video effect that sets one of them (K1 has no fury, nor
+   * the clairvoyance warp).
+   */
+  videoEffectColumns?: readonly string[];
 }
 
 export interface IniReader {
   getProperty(key: string): unknown;
 }
 
-export const ENHANCED_GRAPHICS_TABS = ['Lighting', 'Reflections', 'Display'] as const;
+export const ENHANCED_GRAPHICS_TABS = ['Lighting', 'Reflections', 'Display', 'Effects'] as const;
+
+/** The tab of the original game's screen effects. */
+export const EFFECTS_TAB = 3;
+
+/**
+ * Which tab the first of `slots` tab buttons shows, so that `selected` is in
+ * view: the window moves only as far as it must, and never past the last tab.
+ */
+export function tabWindowOffset(selected: number, offset: number, count: number, slots: number): number {
+  const last = Math.max(0, count - slots);
+  let next = Math.min(Math.max(offset, 0), last);
+  if (selected < next) next = selected;
+  else if (selected >= next + slots) next = selected - slots + 1;
+  return Math.min(Math.max(next, 0), last);
+}
 
 export const OFF_ON = ['Off', 'On'] as const;
 
@@ -38,6 +60,17 @@ export const INI_WATER_REFLECTIONS = 'Graphics Options.Water Reflections';
 export const INI_TONE_MAPPING = 'Graphics Options.Tone Mapping';
 export const INI_AUTO_EXPOSURE = 'Graphics Options.Auto Exposure';
 export const INI_TEMPORAL_AA = 'Graphics Options.Temporal Anti-Aliasing';
+/** The original game's screen effects, each on by default; all still need Frame Buffer Effects. */
+export const INI_BLOOM = 'Graphics Options.Bloom';
+export const INI_SPEED_BLUR = 'Graphics Options.Speed Blur';
+export const INI_FORCE_DISTORTION = 'Graphics Options.Force Distortion';
+export const INI_FILM_GRAIN = 'Graphics Options.Film Grain';
+export const INI_COLOR_TINT = 'Graphics Options.Color Tint';
+export const INI_VISION_WARP = 'Graphics Options.Vision Warp';
+export const INI_FURY_OVERLAY = 'Graphics Options.Fury Overlay';
+export const INI_LENS_FLARES = 'Graphics Options.Lens Flares';
+/** The graphics options' Grass box (the original game's). */
+export const INI_GRASS = 'Graphics Options.Grass';
 
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
@@ -129,7 +162,129 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     defaultValue: 0,
     stored: [TouchHudMode.Off, TouchHudMode.On],
   },
+  {
+    key: INI_BLOOM,
+    label: 'Bloom',
+    description: 'The soft glow that bright lights, lightsabers and shiny surfaces spill onto what is around them.',
+    tab: EFFECTS_TAB,
+    values: OFF_ON,
+    defaultValue: 1,
+  },
+  {
+    key: INI_SPEED_BLUR,
+    label: 'Speed Blur',
+    description: 'The blur and streaking while Force Speed is active and during swoop races.',
+    tab: EFFECTS_TAB,
+    values: OFF_ON,
+    defaultValue: 1,
+  },
+  {
+    key: INI_FORCE_DISTORTION,
+    label: 'Force Distortion',
+    description: 'The rippling of the air around Force powers such as Force Push and Force Wave.',
+    tab: EFFECTS_TAB,
+    values: OFF_ON,
+    defaultValue: 1,
+  },
+  {
+    key: INI_FILM_GRAIN,
+    label: 'Film Grain',
+    description: 'The scrolling noise over the screen in some cutscenes and while viewing through security cameras.',
+    tab: EFFECTS_TAB,
+    values: OFF_ON,
+    defaultValue: 1,
+    videoEffectColumns: ['enablescannoise'],
+  },
+  {
+    key: INI_COLOR_TINT,
+    label: 'Color Tint',
+    description: 'The colour wash and desaturation some cutscenes, visions and camera views put over the screen.',
+    tab: EFFECTS_TAB,
+    values: OFF_ON,
+    defaultValue: 1,
+    videoEffectColumns: ['enablesaturation'],
+  },
+  {
+    key: INI_VISION_WARP,
+    label: 'Vision Warp',
+    description: 'The wavering of the screen during Force visions and dreams.',
+    tab: EFFECTS_TAB,
+    values: OFF_ON,
+    defaultValue: 1,
+    videoEffectColumns: ['enableclairvoyance', 'enableclairvoyancefull'],
+  },
+  {
+    key: INI_FURY_OVERLAY,
+    label: 'Fury Overlay',
+    description: 'The red, pulsing overlay while Fury is active.',
+    tab: EFFECTS_TAB,
+    values: OFF_ON,
+    defaultValue: 1,
+    videoEffectColumns: ['enablefury'],
+  },
+  {
+    key: INI_LENS_FLARES,
+    label: 'Lens Flares',
+    description: 'The flares across the screen when looking toward the sun and other bright lights outdoors.',
+    tab: EFFECTS_TAB,
+    values: OFF_ON,
+    defaultValue: 1,
+  },
 ];
+
+/**
+ * An original-game on/off INI switch: on unless it is set to 0 or false
+ * (unset is on, as the game ships).
+ */
+export function iniSwitch(ini: IniReader | null | undefined, key: string): boolean {
+  const raw = ini?.getProperty(key);
+  if (raw === undefined || raw === null || raw === '') return true;
+  const text = String(raw).toLowerCase();
+  return text !== '0' && text !== 'false';
+}
+
+/**
+ * Which of the original game's screen effects draw: each needs Frame Buffer
+ * Effects (`frameBuffer`, the advanced options' switch) and its own box.
+ */
+export interface ScreenEffectSwitches {
+  bloom: boolean;
+  speedBlur: boolean;
+  forceDistortion: boolean;
+  filmGrain: boolean;
+  colorTint: boolean;
+  visionWarp: boolean;
+  furyOverlay: boolean;
+  lensFlares: boolean;
+}
+
+export function screenEffectSwitches(ini: IniReader | null | undefined, frameBuffer: boolean): ScreenEffectSwitches {
+  const on = (key: string) => frameBuffer && enhancedGraphicsValue(ini, key) > 0;
+  return {
+    bloom: on(INI_BLOOM),
+    speedBlur: on(INI_SPEED_BLUR),
+    forceDistortion: on(INI_FORCE_DISTORTION),
+    filmGrain: on(INI_FILM_GRAIN),
+    colorTint: on(INI_COLOR_TINT),
+    visionWarp: on(INI_VISION_WARP),
+    furyOverlay: on(INI_FURY_OVERLAY),
+    // Lens flares draw with or without frame buffer effects.
+    lensFlares: enhancedGraphicsValue(ini, INI_LENS_FLARES) > 0,
+  };
+}
+
+/** A videoeffects.2da row, by column (values as the 2DA holds them). */
+export type VideoEffectRow = Readonly<Record<string, unknown>>;
+
+/**
+ * Whether the option does anything in the current game: one that switches
+ * video effect stages needs a videoeffects.2da row setting one of them.
+ */
+export function enhancedGraphicsOptionAvailable(option: EnhancedGraphicsOption, videoEffects: readonly VideoEffectRow[]): boolean {
+  const columns = option.videoEffectColumns;
+  if (!columns?.length) return true;
+  return videoEffects.some((row) => columns.some((column) => !!parseFloat(String(row[column] ?? ''))));
+}
 
 export function findEnhancedGraphicsOption(key: string): EnhancedGraphicsOption | undefined {
   return ENHANCED_GRAPHICS_OPTIONS.find((option) => option.key === key);

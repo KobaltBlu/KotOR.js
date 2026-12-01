@@ -119,15 +119,11 @@ export class MenuGraphics extends GameMenu {
         this.manager.MenuResolutions.open();
       });
 
-      this.CB_GRASS.onValueChanged = (value: any) => {
-        if(GameState.group.grass){
-          GameState.group.grass.visible = !!value;
-        }
-      };
+      // The box writes the INI as it changes; the area view reads it every frame.
       this.CB_GRASS.attachINIProperty('Graphics Options.Grass');
 
-      this.CB_SHADOWS.onValueChanged = () => {
-        //Toggle Shadows
+      this.CB_SHADOWS.onValueChanged = (value: any) => {
+        GameState.userShadowsEnabled = !!Number(value);
       };
       this.CB_SHADOWS.attachINIProperty('Graphics Options.Shadows');
 

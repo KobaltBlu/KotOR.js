@@ -96,9 +96,9 @@ export class RenderEnvironment {
   /**
    * Screen warp behind distortion-mask materials: `texture` is a tiling
    * offset map (rg, 0.5 = none) laid over the screen; `scale` is the largest
-   * offset in UV units. No texture, no warp.
+   * offset in UV units. No texture, or not `enabled`, no warp.
    */
-  readonly distortion: { texture: Texture | null; scale: number } = { texture: null, scale: 0.1 };
+  readonly distortion: { texture: Texture | null; scale: number; enabled: boolean } = { texture: null, scale: 0.1, enabled: true };
   /**
    * Scene-wide light sets (indices into the frame's LightBuffer, up to three
    * each) for surfaces that don't take their own lights: `global` for lit
@@ -1615,7 +1615,7 @@ export class Renderer {
       writes: ['sceneColor'],
       execute: ({ encoder, camera }) => {
         const map = this.environment.distortion.texture;
-        if (!this.distortionMasks.length || !map) return;
+        if (!this.environment.distortion.enabled || !this.distortionMasks.length || !map) return;
         const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
         const depth = this.sceneDepthAttachment();
         const mask = this.targets.get('distortionMask', { format: DISTORTION_MASK_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
