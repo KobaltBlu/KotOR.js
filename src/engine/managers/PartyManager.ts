@@ -42,6 +42,7 @@ import { TalentSkillSerializer } from "@engine/module/serialization/TalentSkillS
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
+import { availableCatchUp, experienceMultiplier, FEAT_MENTOR, GENERAL_XP_ROW_TAG, mentorBonusRate, readPercentXP, scaledExperience, spawnCatchUp } from "@engine/rules/partyExperience";
 
 /** Force-power labels resolved against spells.2da for the combat-test PC. */
 const GENERATE_PLAYER_SPELL_LABELS: readonly string[] = [
@@ -1523,9 +1524,11 @@ export class PartyManager {
       //Load template and merge fields
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['utc'], template);
       if(buffer){
+        const wasAvailable = !!PartyManager.NPCS[npcId].available;
         PartyManager.NPCS[npcId].available = true;
         PartyManager.NPCS[npcId].canSelect = true;
         PartyManager.NPCS[npcId].template = new GFFObject(buffer);
+        if(!wasAvailable) PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template);
         return true;
       }else{
         console.error('Failed to load character template');
@@ -1546,9 +1549,11 @@ export class PartyManager {
     if(!isCreature(object)){
       return false;
     }
+    const wasAvailable = !!PartyManager.NPCS[npcId].available;
     PartyManager.NPCS[npcId].available = true;
     PartyManager.NPCS[npcId].canSelect = true;
     PartyManager.NPCS[npcId].template = object.save();
+    if(!wasAvailable) PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template);
     return true;
   }
 
@@ -2096,6 +2101,7 @@ export class PartyManager {
         }*/
         PartyManager.AddPortraitToOrder( partyMember.getPortraitResRef() );
         PartyManager.party[ PartyManager.GetCreatureStartingPartyIndex(partyMember) ] = partyMember;
+        PartyManager.ApplySpawnCatchUp(partyMember, memberID);
         const area = GameState.module?.area;
         if(area){
           area.assignArea(partyMember);
@@ -2418,6 +2424,89 @@ export class PartyManager {
     return partyFollowPath.teleportForward(idx, creature.area, out);
   }
 
+  /** npc.2da PercentXP for a party slot (undefined when the row has none). */
+  static NPCPercentXP(npcId: number): number | undefined {
+    if(!(npcId >= 0)) return undefined;
+    return readPercentXP(GameState.TwoDAManager.datatables.get('npc')?.rows?.[npcId]);
+  }
+
+  /** npc.2da PercentXP of the general row that scales all experience. */
+  static GeneralPercentXP(): number | undefined {
+    const rows = GameState.TwoDAManager.datatables.get('npc')?.rows;
+    if(!rows) return undefined;
+    for(const key of Object.keys(rows)){
+      const row = rows[key];
+      if(String(row?.tag ?? '').toLowerCase() === GENERAL_XP_ROW_TAG.toLowerCase()){
+        return readPercentXP(row);
+      }
+    }
+    return undefined;
+  }
+
+  /** The party slot of a spawned party NPC, else -1. */
+  static GetSpawnedNPCId(creature: Creature): number {
+    if(!creature || creature === PartyManager.Player) return -1;
+    if(!PartyManager.party.includes(creature)) return -1;
+    return typeof creature.npcId === 'number' && creature.npcId >= 0 ? creature.npcId : -1;
+  }
+
+  /**
+   * Award experience scaled by the creature's party share (npc.2da PercentXP)
+   * and the general rate; the player character's level goes to G_PC_LEVEL.
+   */
+  static ReceiveExperience(creature: Creature, amount: number, spawnedNpcId?: number){
+    if(!creature) return;
+    const npcId = spawnedNpcId ?? PartyManager.GetSpawnedNPCId(creature);
+    const multiplier = experienceMultiplier(
+      creature.getTag?.() ?? creature.tag,
+      npcId >= 0 ? (PartyManager.NPCPercentXP(npcId) ?? 100) : undefined,
+      PartyManager.GeneralPercentXP()
+    );
+    const gained = scaledExperience(amount, multiplier);
+    if(gained > 0){
+      if(typeof creature.addXP === 'function'){
+        creature.addXP(gained);
+      }else{
+        creature.experience = (creature.experience | 0) + gained;
+      }
+    }
+    if(creature === PartyManager.Player){
+      GameState.GlobalVariableManager.SetGlobalNumber('G_PC_LEVEL', creature.getEffectiveLevel());
+    }
+  }
+
+  /** An NPC newly made available catches up on the party's experience (its template). */
+  static ApplyAvailableCatchUp(npcId: number, template: GFFObject){
+    if(!template?.RootNode) return;
+    let level = 0;
+    if(template.RootNode.hasField('ClassList')){
+      for(const entry of template.getFieldByLabel('ClassList').getChildStructs?.() || []){
+        if(entry.hasField('ClassLevel')) level += Number(entry.getFieldByLabel('ClassLevel').getValue()) | 0;
+      }
+    }
+    const award = availableCatchUp(PartyManager.XPPool | 0, PartyManager.NPCPercentXP(npcId), level);
+    // Not yet a spawned party member: only the general rate applies.
+    const tag = template.RootNode.hasField('Tag') ? String(template.getFieldByLabel('Tag').getValue()) : '';
+    const gained = scaledExperience(award, experienceMultiplier(tag, undefined, PartyManager.GeneralPercentXP()));
+    if(gained <= 0) return;
+    const current = template.RootNode.hasField('Experience') ? Number(template.getFieldByLabel('Experience').getValue()) | 0 : 0;
+    if(template.RootNode.hasField('Experience')){
+      template.getFieldByLabel('Experience').setValue(current + gained);
+    }else{
+      template.RootNode.addField(new GFFField(GFFDataType.DWORD, 'Experience')).setValue(current + gained);
+    }
+  }
+
+  /** A party NPC spawning in catches up to its share of the party's experience. */
+  static ApplySpawnCatchUp(creature: Creature, npcId: number){
+    const award = spawnCatchUp(PartyManager.XPPool | 0, PartyManager.NPCPercentXP(npcId), creature.getXP());
+    if(award <= 0) return;
+    PartyManager.ReceiveExperience(creature, award, npcId);
+    if(isAutoLevelUpNPCs(GameState.iniConfig) && creature.canLevelUp()){
+      GameState.LevelUpManager.autoLevelUp(creature);
+    }
+  }
+
   /**
    * Auto Level Up NPCs: level every party member but the player character who
    * has the experience for it (on XP, and when the option is turned on).
@@ -2441,26 +2530,28 @@ export class PartyManager {
 
     PartyManager.XPPool = (PartyManager.XPPool | 0) + amount;
 
+    // The first companion with the Mentor feat raises the award by their level.
+    let award = amount;
+    for(const member of PartyManager.party){
+      if(!member || member === PartyManager.Player) continue;
+      if(member.getHasFeat?.(FEAT_MENTOR)){
+        award += Math.ceil(amount * mentorBonusRate(member.getTotalClassLevel()));
+        break;
+      }
+    }
+
+    const autoLevel = isAutoLevelUpNPCs(GameState.iniConfig);
     const awarded = new Set<Creature>();
-    for(let i = 0; i < PartyManager.party.length; i++){
-      const member = PartyManager.party[i];
+    for(const member of PartyManager.party){
       if(!member || awarded.has(member)) continue;
       awarded.add(member);
-      if(typeof member.addXP === 'function'){
-        member.addXP(amount);
-      }else if(typeof member.experience === 'number'){
-        member.experience += amount;
+      PartyManager.ReceiveExperience(member, award);
+      if(autoLevel && member !== PartyManager.Player && member.canLevelUp?.()){
+        GameState.LevelUpManager.autoLevelUp(member);
       }
     }
     if(PartyManager.Player && !awarded.has(PartyManager.Player as Creature)){
-      if(typeof PartyManager.Player.addXP === 'function'){
-        PartyManager.Player.addXP(amount);
-      }else{
-        PartyManager.Player.experience += amount;
-      }
-    }
-    if(isAutoLevelUpNPCs(GameState.iniConfig)){
-      PartyManager.AutoLevelUpNPCs();
+      PartyManager.ReceiveExperience(PartyManager.Player, award);
     }
 
     GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.PLOT_XP_RECEIVED);

@@ -26,4 +26,20 @@ describe('CreatureStatsService', () => {
     expect(service.getSTR(false)).toBe(18);
     expect(service.getDEX(false)).toBe(8);
   });
+
+  it('getEffectiveLevel reads the level from experience, ignoring the unreachable last row', () => {
+    const host = { xp: 0, getXP(){ return this.xp; } };
+    const expList = [0, 1000, 3000, 6000, 10000, 15000, 21000, 28000, 36000, 4294967295];
+    const service = new CreatureStatsService(host as any, createTestRuntimeContext({
+      getSWRuleSet: () => ({ expTable: { expList } }),
+    }));
+
+    expect(service.getEffectiveLevel()).toBe(1);
+    host.xp = 999;
+    expect(service.getEffectiveLevel()).toBe(1);
+    host.xp = 1000;
+    expect(service.getEffectiveLevel()).toBe(2);
+    host.xp = 35135;
+    expect(service.getEffectiveLevel()).toBe(8);
+  });
 });

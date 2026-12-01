@@ -9668,6 +9668,8 @@ NWScriptDefK1.Actions = {
       const partyMember = new GameState.Module.Area.Creature(template);
       args[1].area.attachObject(partyMember);
       partyMember.load();
+      partyMember.npcId = args[0];
+      GameState.PartyManager.ApplySpawnCatchUp(partyMember, args[0]);
       partyMember.clearAllActions();
       partyMember.loadModel().then( (model: GpuOdysseyModel) => {
         partyMember.model.userData.gameObject = partyMember;
