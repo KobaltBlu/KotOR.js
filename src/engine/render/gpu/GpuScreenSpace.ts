@@ -62,6 +62,16 @@ export const CONTACT_THICKNESS = 0.25;
  */
 export const REFLECTION_DISTANCE = 18;
 export const REFLECTION_THICKNESS = 0.1;
+/**
+ * How many screen pixels across one reflection pixel covers. Under temporal
+ * AA the reflections trace at half size, their noise averaged over frames;
+ * without it they trace every pixel and are smoothed across neighbours
+ * instead, or they come out blocky and grainy.
+ */
+export function reflectionScale(temporal: boolean): number {
+  return temporal ? 2 : 1;
+}
+
 /** The share of a fully reflective, fully confident pixel the reflection replaces. */
 export const REFLECTION_STRENGTH = 0.85;
 
@@ -138,7 +148,7 @@ export class GpuScreenSpace implements OpaqueEffect {
     const { width, height } = inputs;
     const occlusionOn = this.settings.ambientOcclusion || this.settings.contactShadows;
     const reflectionOn = this.settings.reflections;
-    this.ensureTargets(width, height);
+    this.ensureTargets(width, height, reflectionScale(!!this.settings.temporalNoise));
     this.writeUniforms(inputs);
     this.ensureGroups(inputs);
     if (occlusionOn) {
@@ -222,8 +232,11 @@ export class GpuScreenSpace implements OpaqueEffect {
     return this.glowFallback;
   }
 
-  private ensureTargets(width: number, height: number): void {
-    if (this.occlusion && this.occlusion.width === width && this.occlusion.height === height) return;
+  private reflectionScale = 2;
+
+  private ensureTargets(width: number, height: number, scale: number): void {
+    if (this.occlusion && this.occlusion.width === width && this.occlusion.height === height && this.reflectionScale === scale) return;
+    this.reflectionScale = scale;
     this.occlusion?.dispose();
     this.resolved?.dispose();
     this.history?.dispose();
@@ -241,9 +254,9 @@ export class GpuScreenSpace implements OpaqueEffect {
       usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST,
     });
     this.hasHistory = false;
-    // Reflections at half size: they are soft, and the march is the costly part.
+    // Reflections at half size under temporal AA: the march is the costly part.
     this.reflection = new Texture(this.device, {
-      label: 'screen-space-reflection', size: [Math.max(1, width >> 1), Math.max(1, height >> 1)], format: 'rgba16float',
+      label: 'screen-space-reflection', size: [Math.max(1, Math.floor(width / scale)), Math.max(1, Math.floor(height / scale))], format: 'rgba16float',
       usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING,
     });
     this.groups = null;
@@ -362,7 +375,8 @@ export class GpuScreenSpace implements OpaqueEffect {
     const light = this._view.copy(this.lightDirection).normalize().transformDirection(this._matrix.copy(camera.viewMatrix));
     data.set([light.x, light.y, light.z, 0], o); o += 4;
     data.set([this.settings.reflections ? 1 : 0, REFLECTION_STRENGTH, REFLECTION_DISTANCE, REFLECTION_THICKNESS], o); o += 4;
-    data.set([camera.depthClearValue, inputs.glow ? 1 : 0, 0, 0], o); o += 4;
+    const scale = reflectionScale(!!this.settings.temporalNoise);
+    data.set([camera.depthClearValue, inputs.glow ? 1 : 0, scale, this.settings.temporalNoise ? 0 : 1], o); o += 4;
     const temporal = !!this.settings.temporalNoise;
     const cut = isCameraCut(this.previousCamera, camera.matrixWorld);
     this.previousCamera.copy(camera.matrixWorld);

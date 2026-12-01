@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import { createShaderComposer, glowBlend, writesSceneNormals } from "@gpu";
-import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
+import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, reflectionScale, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgsl";
 
@@ -69,6 +69,21 @@ describe("screen-space shader", () => {
     const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
     expect(start).toBeGreaterThan(-1);
     expect(body).not.toContain("normalsTexture");
+  });
+});
+
+describe("reflection resolution", () => {
+  it("traces at half size under temporal AA and every pixel without", () => {
+    expect(reflectionScale(true)).toBe(2);
+    expect(reflectionScale(false)).toBe(1);
+  });
+
+  it("smooths the reflection over neighbours at a similar depth when asked", () => {
+    const start = screenSpaceSource.indexOf("fn fs_composite(");
+    const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
+    expect(body).toContain("if (u.depth.w > 0.5)");
+    expect(body).toContain("smoothed_reflection(pixel, depth)");
+    expect(screenSpaceSource).toContain("let pixel = vec2<i32>(position.xy * u.depth.z);");
   });
 });
 

@@ -36,7 +36,8 @@ struct ScreenUniforms {
   light: vec4<f32>,
   // enabled, strength, max distance, thickness.
   reflection: vec4<f32>,
-  // depth clear value, 1 when the glow layer holds anything, 0, 0.
+  // depth clear value, 1 when the glow layer holds anything, screen pixels
+  // per reflection pixel, 1 to smooth the reflection across neighbours.
   depth: vec4<f32>,
   // This frame's view-projection, inverted (as drawn, offset included).
   inverseViewProjection: mat4x4<f32>,
@@ -290,8 +291,8 @@ fn fs_occlusion_resolve(@builtin(position) position: vec4<f32>) -> @location(0) 
 
 @fragment
 fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-  // The reflection target is half size: work at the matching full-size pixel.
-  let pixel = vec2<i32>(position.xy * 2.0);
+  // The reflection target may be smaller: work at the matching full-size pixel.
+  let pixel = vec2<i32>(position.xy * u.depth.z);
   let stored = textureLoad(normalsTexture, clamp(pixel, vec2<i32>(0), depth_size() - 1), 0);
   if (stored.a < 0.01) { return vec4<f32>(0.0); }
   let depth = load_depth(pixel);
@@ -396,6 +397,27 @@ fn blurred_occlusion(pixel: vec2<i32>, depth: f32) -> f32 {
   return sum / max(weight, 1e-4);
 }
 
+// Without temporal AA the march noise is never averaged over frames: average
+// it over the neighbours at a similar depth instead (a 5x5 block),
+// so it neither shows as grain nor bleeds across edges.
+fn smoothed_reflection(pixel: vec2<i32>, depth: f32) -> vec4<f32> {
+  let size = vec2<i32>(textureDimensions(reflectionTexture));
+  let p = view_position_at(pixel_uv(pixel), depth);
+  let tolerance = 0.05 + pixel_footprint(p) * 4.0;
+  var sum = vec4<f32>(0.0);
+  var weight = 0.0;
+  for (var y = -2; y <= 2; y++) {
+    for (var x = -2; x <= 2; x++) {
+      let q = clamp(pixel + vec2<i32>(x, y), vec2<i32>(0), min(size, depth_size()) - 1);
+      let qz = view_position(q).z;
+      let w = 1.0 / (1.0 + abs(qz - p.z) / tolerance);
+      sum += textureLoad(reflectionTexture, q, 0) * w;
+      weight += w;
+    }
+  }
+  return sum / max(weight, 1e-4);
+}
+
 @fragment
 fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   let pixel = vec2<i32>(position.xy);
@@ -407,8 +429,13 @@ fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
   // The normals target is being drawn into here, so the reflection carries
   // the surface's reflectivity in its alpha.
   if (u.reflection.x > 0.5) {
-    let uv = (vec2<f32>(pixel) + 0.5) * u.viewport.zw;
-    let reflection = textureSampleLevel(reflectionTexture, linearSampler, uv, 0.0);
+    var reflection: vec4<f32>;
+    if (u.depth.w > 0.5) {
+      reflection = smoothed_reflection(pixel, depth);
+    } else {
+      let uv = (vec2<f32>(pixel) + 0.5) * u.viewport.zw;
+      reflection = textureSampleLevel(reflectionTexture, linearSampler, uv, 0.0);
+    }
     add = reflection.rgb;
     keep = keep * (1.0 - clamp(reflection.a, 0.0, 1.0));
   }
