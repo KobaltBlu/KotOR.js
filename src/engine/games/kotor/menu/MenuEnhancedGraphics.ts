@@ -17,6 +17,7 @@ import {
   enhancedGraphicsChecks,
   enhancedGraphicsOptionAvailable,
   tabWindowOffset,
+  stepTab,
   readEnhancedGraphicsValue,
   storedEnhancedGraphicsValue,
   toggleEnhancedGraphicsCheck,
@@ -209,8 +210,9 @@ export class MenuEnhancedGraphics extends GameMenu {
       });
     });
     const step = (by: number) => {
-      const count = ENHANCED_GRAPHICS_TABS.length;
-      this.setTab((this.tab + by + count) % count);
+      const next = stepTab(this.tab, by, ENHANCED_GRAPHICS_TABS.length);
+      if(next === this.tab) return;
+      this.setTab(next);
       GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
     };
     this.BTN_TabLeft?.addEventListener('click', (e) => { e.stopPropagation(); step(-1); });
@@ -267,6 +269,22 @@ export class MenuEnhancedGraphics extends GameMenu {
       button.setTextColor(c.r, c.g, c.b);
       button.defaultColor?.setRGB(c.r, c.g, c.b);
     });
+    this.applyTabArrows();
+  }
+
+  /** Hide the left arrow on the first tab and the right arrow on the last: the tabs don't wrap. */
+  applyTabArrows(){
+    const last = ENHANCED_GRAPHICS_TABS.length - 1;
+    const arrows: [GUIButton | undefined, boolean][] = [
+      [this.BTN_TabLeft, this.tab > 0],
+      [this.BTN_TabRight, this.tab < last],
+    ];
+    for(const [arrow, usable] of arrows){
+      if(!arrow) continue;
+      arrow.disableSelection = !usable;
+      if(usable) arrow.show();
+      else arrow.hide();
+    }
   }
 
   rowFor(option: EnhancedGraphicsOption): EnhancedGraphicsRow | undefined {

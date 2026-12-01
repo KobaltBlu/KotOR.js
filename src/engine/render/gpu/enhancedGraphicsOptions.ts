@@ -52,6 +52,11 @@ export function tabWindowOffset(selected: number, offset: number, count: number,
   return Math.min(Math.max(next, 0), last);
 }
 
+/** The tab `by` steps from `tab`, stopping at the first and last (no wrap). */
+export function stepTab(tab: number, by: number, count: number): number {
+  return Math.min(Math.max(tab + by, 0), Math.max(0, count - 1));
+}
+
 export const OFF_ON = ['Off', 'On'] as const;
 
 export const INI_AMBIENT_OCCLUSION = 'Graphics Options.Ambient Occlusion';

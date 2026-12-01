@@ -26,6 +26,7 @@ import {
   iniSwitch,
   screenEffectSwitches,
   tabWindowOffset,
+  stepTab,
   enhancedGraphicsOptionAvailable,
   INI_COLOR_TINT,
   INI_FURY_OVERLAY,
@@ -101,12 +102,21 @@ describe("enhanced graphics options", () => {
     expect(tabWindowOffset(0, 0, count, 3)).toBe(0);
     expect(tabWindowOffset(2, 0, count, 3)).toBe(0);
     expect(tabWindowOffset(3, 0, count, 3)).toBe(1);
-    // Back one stays put while the tab is still in view, and wraps to the start.
+    // Back one stays put while the tab is still in view.
     expect(tabWindowOffset(2, 1, count, 3)).toBe(1);
     expect(tabWindowOffset(0, 1, count, 3)).toBe(0);
     // Never scrolled past the last tab, nor at all when every tab fits.
     expect(tabWindowOffset(3, 5, count, 3)).toBe(count - 3);
     expect(tabWindowOffset(2, 1, 3, 3)).toBe(0);
+  });
+
+  it("steps through the tabs without wrapping past the first or last", () => {
+    const count = ENHANCED_GRAPHICS_TABS.length;
+    expect(stepTab(0, 1, count)).toBe(1);
+    expect(stepTab(1, -1, count)).toBe(0);
+    expect(stepTab(0, -1, count)).toBe(0);
+    expect(stepTab(count - 1, 1, count)).toBe(count - 1);
+    expect(stepTab(0, 1, 1)).toBe(0);
   });
 
   it("fill every tab", () => {
