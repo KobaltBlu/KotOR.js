@@ -138,10 +138,11 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
     key: INI_TONE_MAPPING,
     label: 'Tone Mapping',
-    description: 'How over-bright light (bloom, explosions, glowing effects) is brought back to the screen. Neutral only softens the brightest highlights; Filmic gives a cinematic curve with richer contrast. Off clips them as the original game does.',
+    description: 'How over-bright light (bloom, explosions, glowing effects) is brought back to the screen. Neutral only softens the brightest highlights; Filmic gives a cinematic curve with richer contrast. None clips them as the original game does.',
     tab: 2,
-    values: ['Off', 'Neutral', 'Filmic'],
+    values: ['None', 'Neutral', 'Filmic'],
     defaultValue: 0,
+    slider: true,
   },
   {
     key: INI_AUTO_EXPOSURE,

@@ -149,16 +149,27 @@ describe("enhanced graphics options", () => {
     for (const option of ENHANCED_GRAPHICS_OPTIONS.filter((o) => o.values.length === 2)) {
       expect(enhancedGraphicsChecks(option)).toEqual([{ option, value: 1, label: option.label }]);
     }
-    const tone = findEnhancedGraphicsOption(INI_TONE_MAPPING)!;
-    expect(enhancedGraphicsChecks(tone).map((c) => [c.label, c.value])).toEqual([["Tone Mapping: Neutral", 1], ["Tone Mapping: Filmic", 2]]);
+    const modes = { key: "Graphics Options.Test", label: "Test", description: "", tab: 0, values: ["Off", "A", "B"], defaultValue: 0 };
+    expect(enhancedGraphicsChecks(modes).map((c) => [c.label, c.value])).toEqual([["Test: A", 1], ["Test: B", 2]]);
   });
 
   it("ticks one mode at a time and unticking the ticked mode turns the option off", () => {
-    const [neutral, filmic] = enhancedGraphicsChecks(findEnhancedGraphicsOption(INI_TONE_MAPPING)!);
-    expect(toggleEnhancedGraphicsCheck(0, filmic, true)).toBe(2);
-    expect(toggleEnhancedGraphicsCheck(2, neutral, true)).toBe(1);
-    expect(toggleEnhancedGraphicsCheck(1, neutral, false)).toBe(0);
-    expect(toggleEnhancedGraphicsCheck(2, neutral, false)).toBe(2);
+    const modes = { key: "Graphics Options.Test", label: "Test", description: "", tab: 0, values: ["Off", "A", "B"], defaultValue: 0 };
+    const [a, b] = enhancedGraphicsChecks(modes);
+    expect(toggleEnhancedGraphicsCheck(0, b, true)).toBe(2);
+    expect(toggleEnhancedGraphicsCheck(2, a, true)).toBe(1);
+    expect(toggleEnhancedGraphicsCheck(1, a, false)).toBe(0);
+    expect(toggleEnhancedGraphicsCheck(2, a, false)).toBe(2);
+  });
+
+  it("shows tone mapping as a None / Neutral / Filmic slider, stored as before", () => {
+    const tone = findEnhancedGraphicsOption(INI_TONE_MAPPING)!;
+    expect(tone.slider).toBe(true);
+    expect(tone.values).toEqual(["None", "Neutral", "Filmic"]);
+    expect(enhancedGraphicsChecks(tone)).toEqual([]);
+    expect(readEnhancedGraphicsValue(ini({}), tone)).toBe(0);
+    expect(readEnhancedGraphicsValue(ini({ [INI_TONE_MAPPING]: 2 }), tone)).toBe(2);
+    expect(storedEnhancedGraphicsValue(tone, 1)).toBe(1);
   });
 
   it("shows grass quality and draw distance as Low / Medium / High sliders, not boxes", () => {
