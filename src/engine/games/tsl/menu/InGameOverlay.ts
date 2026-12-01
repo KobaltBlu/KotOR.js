@@ -11,6 +11,22 @@ import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GuiNode } from "@engine/gui/GuiNode";
+import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
+
+const TLK_HELP_EQUIP = 31387;
+const TLK_HELP_INVENTORY = 48621;
+const TLK_HELP_CHARACTER = 48782;
+const TLK_HELP_ABILITIES = 48623;
+const TLK_HELP_PARTY_SELECTION = 124289;
+const TLK_HELP_JOURNAL = 48627;
+const TLK_HELP_MAP = 32181;
+const TLK_HELP_OPTIONS = 1584;
+const TLK_HELP_PAUSE = 48798;
+const TLK_HELP_SOLO = 48799;
+const TLK_HELP_STEALTH = 247;
+const TLK_HELP_CLEAR_ACTION = 48800;
+const TLK_HELP_CANCEL_COMBAT = 109864;
+const TLK_HELP_SWITCH_WEAPONS = 49127;
 
 const preloadTextures = ['enemy_bar', 'hostilearrow', 'friend_bar', 'friendlyarrow'];
 const preloadTexturesMap = new Map<string, OdysseyTexture>();
@@ -264,7 +280,7 @@ export class InGameOverlay extends K1_InGameOverlay {
         this.manager.MenuEquipment.open();
       });
 
-      // OnPauseButtonPressed — SetPausedByCombat toggle reason 4, clear auto-pause
+      // Toggle the manual pause and clear any auto-pause.
       this.TB_PAUSE.addEventListener('click', (e) => {
         e.stopPropagation();
         GameState.AutoPauseManager.ToggleManualPause();
@@ -286,6 +302,34 @@ export class InGameOverlay extends K1_InGameOverlay {
         const pc = GameState.PartyManager.getCurrentPlayer();
         if(pc) GameState.ActionFactory.AddSwitchWeaponsAction(pc);
       });
+
+      this.BTN_MINIMAP?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.manager.MenuMap.open();
+      });
+
+      // Hover help for the HUD buttons, with their hotkey.
+      const help: Array<[GUIButton | GUICheckBox | undefined, KeyMapAction, number]> = [
+        [this.BTN_EQU, KeyMapAction.Equip, TLK_HELP_EQUIP],
+        [this.BTN_INV, KeyMapAction.Inventory, TLK_HELP_INVENTORY],
+        [this.BTN_CHAR, KeyMapAction.Character, TLK_HELP_CHARACTER],
+        [this.BTN_ABI, KeyMapAction.SkillsAndFeats, TLK_HELP_ABILITIES],
+        [this.BTN_MSG, KeyMapAction.Messages, TLK_HELP_PARTY_SELECTION],
+        [this.BTN_JOU, KeyMapAction.Quests, TLK_HELP_JOURNAL],
+        [this.BTN_MAP, KeyMapAction.Map, TLK_HELP_MAP],
+        [this.BTN_MINIMAP, KeyMapAction.Map, TLK_HELP_MAP],
+        [this.BTN_OPT, KeyMapAction.Options, TLK_HELP_OPTIONS],
+        [this.TB_PAUSE, KeyMapAction.Pause, TLK_HELP_PAUSE],
+        [this.TB_SOLO, KeyMapAction.PartyActive, TLK_HELP_SOLO],
+        [this.TB_STEALTH, KeyMapAction.STEALTH, TLK_HELP_STEALTH],
+        [this.BTN_CLEARONE, KeyMapAction.ClearOneAction, TLK_HELP_CLEAR_ACTION],
+        [this.BTN_CLEARONE2, KeyMapAction.ClearOneAction, TLK_HELP_CLEAR_ACTION],
+        [this.BTN_CLEARALL, KeyMapAction.CancleCombat, TLK_HELP_CANCEL_COMBAT],
+        [this.BTN_SWAPWEAPONS, KeyMapAction.SwitchWeaps, TLK_HELP_SWITCH_WEAPONS],
+      ];
+      for(const [control, action, strref] of help){
+        control?.setKeymapAction(action).setTooltipText(GameState.TLKManager.GetStringById(strref).Value);
+      }
 
       this.BTN_CHAR1.addEventListener('click', (e) => {
         this.manager.MenuEquipment.open()

@@ -106,7 +106,7 @@ export class MenuCharacter extends K1_MenuCharacter {
         GameState.LevelUpManager?.showLevelUpGUI?.(GameState.PartyManager.getCurrentPlayer());
       });
 
-      // HandleInputEvent 0x29 — TSL skips K1 init, so re-wire here.
+      // TSL skips K1 init, so re-wire the scripts button here.
       this.BTN_SCRIPTS?.addEventListener('click', (e) => {
         e.stopPropagation();
         const creature = GameState.PartyManager?.party?.[0];
@@ -133,6 +133,12 @@ export class MenuCharacter extends K1_MenuCharacter {
           this.updateCharacterStats(GameState.PartyManager.party[0]);
           this.updatePartyMemberPortraitButtons();
         }
+      });
+
+      // Clicking the model turns it, as in the first game.
+      this.BTN_3DCHAR?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.rotatePortrait(10);
       });
 
       GameState.PartyManager.AddEventListener('change', () => {
