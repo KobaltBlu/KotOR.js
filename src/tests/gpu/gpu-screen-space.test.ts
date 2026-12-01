@@ -5,7 +5,7 @@
  * scene normals target the opaque surfaces write alongside their colour.
  */
 import { describe, expect, it } from "@jest/globals";
-import { createShaderComposer, writesSceneNormals } from "@gpu";
+import { createShaderComposer, glowBlend, writesSceneNormals } from "@gpu";
 import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgsl";
@@ -69,6 +69,36 @@ describe("screen-space shader", () => {
     const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
     expect(start).toBeGreaterThan(-1);
     expect(body).not.toContain("normalsTexture");
+  });
+});
+
+describe("glow layer", () => {
+  it("sums the light and keeps the nearest depth either way depth runs", () => {
+    const reversed = glowBlend("greater");
+    expect(reversed.color).toEqual({ srcFactor: "one", dstFactor: "one", operation: "add" });
+    expect(reversed.alpha.operation).toBe("max");
+    expect(glowBlend("greater-equal").alpha.operation).toBe("max");
+    expect(glowBlend("less").alpha.operation).toBe("min");
+  });
+
+  it("gives the surface shader a glow output with GLOW_LAYER, in place of the normals", () => {
+    const glow = createShaderComposer().compose(odysseyStaticSource, { ...defines, GLOW_LAYER: true, WRITE_NORMALS: true });
+    expect(glow).toContain("return vec4<f32>(color.rgb * color.a, input.position.z);");
+    expect(glow).not.toContain("FragmentOutput");
+    expect(glow.match(/@fragment/g)?.length).toBe(1);
+  });
+
+  it("is looked for along the reflection march, where the ray crosses it, only when it holds anything", () => {
+    const start = screenSpaceSource.indexOf("fn fs_reflection(");
+    const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
+    expect(body).toContain("textureLoad(glowTexture");
+    expect(body).toContain("u.depth.y > 0.5");
+    // Glow counts only where the ray passes through it between two samples.
+    expect(body).toContain("before * after <= 0.0");
+    // A surface counts only when the ray got behind it within the step (no smearing).
+    expect(body).toContain("gap < thickness + span");
+    // Glow found with no surface hit still shows, without darkening what is there.
+    expect(body).toContain("return vec4<f32>(glowAdd, 0.0);");
   });
 });
 

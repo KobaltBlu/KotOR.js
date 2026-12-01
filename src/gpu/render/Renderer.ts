@@ -156,6 +156,26 @@ interface DrawState {
   skinned: boolean;
   /** Group 1 holds the mesh's instance data. */
   instanced: boolean;
+  /** The glow layer pipeline (materials with reflectedGlow), else null. */
+  glowKey: string | null;
+  glowDescriptor: (() => GPURenderPipelineDescriptor) | null;
+}
+
+/**
+ * The glow layer: additive light sources the screen-space reflections march
+ * through. rgb sums their light, a keeps the nearest one's depth as the depth
+ * buffer holds it (cleared to the camera's depth clear value where there is
+ * none). Half floats hold reversed depth well: near depths are small.
+ */
+export const GLOW_LAYER_FORMAT: GPUTextureFormat = 'rgba16float';
+
+/** Sum the light; keep the nearer depth (the larger one under reversed depth). */
+export function glowBlend(depthCompare: GPUCompareFunction): GPUBlendState {
+  const nearer = depthCompare === 'greater' || depthCompare === 'greater-equal';
+  return {
+    color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+    alpha: { srcFactor: 'one', dstFactor: 'one', operation: nearer ? 'max' : 'min' },
+  };
 }
 
 /** What the opaque effects read: the opaque scene, resolved and single-sampled. */
@@ -171,6 +191,8 @@ export interface OpaqueEffectInputs {
   height: number;
   /** Changes when the targets are reallocated (resize): rebuild bind groups. */
   generation: number;
+  /** The glow layer (GLOW_LAYER_FORMAT), when an effect asked for it and anything glows this frame. */
+  glow: Texture | null;
 }
 
 /** The forward pass an opaque effect's composite draws into. */
@@ -191,6 +213,8 @@ export interface OpaqueCompositeTarget {
  */
 export interface OpaqueEffect {
   enabled: boolean;
+  /** Wants the glow layer drawn (see OpaqueEffectInputs.glow). */
+  readsGlow?: boolean;
   encode(encoder: GPUCommandEncoder, inputs: OpaqueEffectInputs): void;
   composite?(pass: GPURenderPassEncoder, target: OpaqueCompositeTarget): void;
 }
@@ -392,6 +416,7 @@ export class Renderer {
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
   private readonly distortionMasks: DrawItem[] = [];
+  private readonly glowItems: DrawItem[] = [];
   private readonly casters: DrawItem[] = [];
   private readonly overlayItems: DrawItem[] = [];
   /** Frame the overlay depth was last drawn (distortion clears it otherwise). */
@@ -859,6 +884,7 @@ export class Renderer {
     this.opaque.length = 0;
     this.transparent.length = 0;
     this.distortionMasks.length = 0;
+    this.glowItems.length = 0;
     this.casters.length = 0;
     this.overlayItems.length = 0;
     this.culler?.reset();
@@ -908,6 +934,7 @@ export class Renderer {
         continue;
       }
       (transparent ? this.transparent : this.opaque).push(item);
+      if (transparent && state.glowKey) this.glowItems.push(item);
       if (mesh.instances) this.syncInstances(mesh.instances, index);
       else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
     }
@@ -1104,10 +1131,34 @@ export class Renderer {
       },
       multisample: { count: samples },
     });
+    const glow = material.reflectedGlow && material.transparent && !mask && !mesh.overlay;
+    const glowKey = glow ? `${pipelineKey}|glow` : null;
+    const glowDescriptor = glow ? (): GPURenderPipelineDescriptor => {
+      const glowDefines: Record<string, ShaderDefineValue> = { ...defines, GLOW_LAYER: true };
+      delete glowDefines.WRITE_NORMALS;
+      const glowProgram = this.shaders.get(material.shader, glowDefines);
+      return {
+        label: glowKey!,
+        layout: this.layouts.pipeline(layoutKeys),
+        vertex: { module: glowProgram.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers, constants },
+        fragment: { module: glowProgram.shader.module, entryPoint: 'fs_main', constants, targets: [{ format: GLOW_LAYER_FORMAT, blend: glowBlend(depthCompare) }] },
+        primitive: {
+          topology: mesh.topology,
+          cullMode: material.side === 'double' ? 'none' : material.side === 'back' ? 'front' : 'back',
+          frontFace: 'ccw',
+          stripIndexFormat: strip && geometry.index ? indexFormat : undefined,
+        },
+        // Tested against the resolved opaque depth, single-sampled.
+        depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: material.depthTest ? depthCompare : 'always' },
+        multisample: { count: 1 },
+      };
+    } : null;
     return {
       pipelineKey,
       pipelineId: hashString(pipelineKey),
       descriptor,
+      glowKey,
+      glowDescriptor,
       slots: vertex.slots,
       textured,
       material,
@@ -1484,7 +1535,8 @@ export class Renderer {
           else encoder.copyTextureToTexture({ texture: depth.handle }, { texture: sceneDepth.handle }, [depth.width, depth.height]);
           this.sceneDepthWritten = true;
           if (opaqueEffects.length && normals) {
-            const inputs: OpaqueEffectInputs = { color, depth: sceneDepth, normals, camera, width, height, generation: this.targets.generation };
+            const glow = this.glowItems.length && opaqueEffects.some((effect) => effect.readsGlow) ? this.drawGlowLayer(encoder, sceneDepth, camera) : null;
+            const inputs: OpaqueEffectInputs = { color, depth: sceneDepth, normals, camera, width, height, generation: this.targets.generation, glow };
             for (const effect of opaqueEffects) effect.encode(encoder, inputs);
           }
           pass = begin('forward-transparent', true);
@@ -1498,6 +1550,29 @@ export class Renderer {
         pass.end();
       },
     };
+  }
+
+  /** Draw the glow layer: this frame's reflectedGlow transparents, tested against the opaque depth. */
+  private drawGlowLayer(encoder: GPUCommandEncoder, sceneDepth: Texture, camera: GPUCamera): Texture {
+    const glow = this.targets.get('glowLayer', { format: GLOW_LAYER_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
+    const pass = encoder.beginRenderPass({
+      label: 'glow-layer',
+      colorAttachments: [{ view: glow.createView(), clearValue: { r: 0, g: 0, b: 0, a: camera.depthClearValue }, loadOp: 'clear', storeOp: 'store' }],
+      depthStencilAttachment: { view: sceneDepth.createView(), depthReadOnly: true },
+    });
+    pass.setBindGroup(0, this.frameBindGroup!);
+    const args = this.culler?.argsBuffer.handle;
+    for (const item of this.glowItems) {
+      const { glowKey, glowDescriptor } = item.state;
+      const pipeline = glowKey && glowDescriptor ? this.pipelines.requestRender(glowKey, glowDescriptor) : null;
+      if (!pipeline) continue;
+      const base = item.pipeline;
+      item.pipeline = pipeline;
+      this.drawItem(pass, item, args);
+      item.pipeline = base;
+    }
+    pass.end();
+    return glow;
   }
 
   private drawItem(pass: GPURenderPassEncoder, item: DrawItem, args: GPUBuffer | undefined): void {

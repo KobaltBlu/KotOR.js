@@ -58,6 +58,12 @@ export class Material {
    */
   distortionMask = false;
   /**
+   * A light source drawn additively (lightsaber blades): besides the scene,
+   * it draws into the glow layer that screen-space reflections march
+   * through, so shiny surfaces reflect it although it writes no depth.
+   */
+  reflectedGlow = false;
+  /**
    * Far scenery (skyboxes): it writes no scene normals, so the screen-space
    * effects leave it alone like the cleared background.
    */
