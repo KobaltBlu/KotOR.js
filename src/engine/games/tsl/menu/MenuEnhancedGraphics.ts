@@ -13,6 +13,7 @@ export class MenuEnhancedGraphics extends K1_MenuEnhancedGraphics {
     this.gui_resref = 'optkeymapping_p';
     this.checkboxGui = 'optfeedback_p';
     this.arrowGui = 'optgraphicadv_p';
+    this.sliderGui = 'optgraphics_p';
     this.background = '';
     this.voidFill = false;
   }
