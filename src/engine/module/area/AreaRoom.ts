@@ -446,9 +446,17 @@ export class AreaRoom {
     }
 
     //Remove the old model
-    this.model?.removeFromParent();
+    const previous = this.model;
+    previous?.removeFromParent();
 
     this.model = new AreaRoomModel(roomFile, this.box);
+    // A reload (e.g. a texture quality change) keeps the room's VIS state: VIS
+    // only runs again when the player changes room, and the frustum cull hides
+    // rooms VIS hasn't marked active.
+    if(previous){
+      this.model.visible = previous.visible;
+      this.model.userData.visActive = previous.userData.visActive;
+    }
     this.model.userData.gameObject = this;
     this.container.add(this.model);
     this.model.computeWorldBounds(this.box);
