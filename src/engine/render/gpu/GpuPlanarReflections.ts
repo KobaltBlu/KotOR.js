@@ -18,6 +18,8 @@ const SAME_NORMAL = 0.999;
 const PARAM_PLANE = 19;
 /** Oblique depth scale: keeps everything above the water inside [0, 1] depth. */
 const OBLIQUE_SCALE = 0.5;
+/** At most this many water planes reflect at once (each is a scene pass). */
+export const MAX_WATER_PLANES = 3;
 
 const REFLECTION_SAMPLER: GPUSamplerDescriptor = { magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' };
 
@@ -152,27 +154,35 @@ interface WaterSurface {
 }
 
 /**
- * The plane of the water nearest the camera among what it can see: in a
- * visible room, inside its view, and with the eye above it. Water behind the
- * camera (a pool at its back) never takes the reflection from the sea in front.
+ * The planes of the water the camera can see (in a visible room, inside its
+ * view, and with the eye above it), nearest first, one per plane and at most
+ * `max`. Water behind the camera (a pool at its back) takes no reflection.
  */
-export function pickWaterPlane(surfaces: readonly Pick<WaterSurface, 'room' | 'box' | 'plane'>[], camera: GPUCamera, visible?: ReadonlySet<string | number>): WaterPlane | null {
-  let best: WaterPlane | null = null, bestDistance = Infinity;
+export function pickWaterPlanes(surfaces: readonly Pick<WaterSurface, 'room' | 'box' | 'plane'>[], camera: GPUCamera, visible?: ReadonlySet<string | number>, max = MAX_WATER_PLANES): WaterPlane[] {
+  const seen: { plane: WaterPlane; distance: number }[] = [];
   const eye = camera.position;
   for (const surface of surfaces) {
     if (visible && !visible.has(surface.room)) continue;
     if (surface.plane.normal.dot(eye) + surface.plane.constant <= 0) continue;
     if (!camera.frustum.intersectsBox(surface.box)) continue;
     const distance = surface.box.distanceToPoint(eye);
-    if (distance < bestDistance) { best = surface.plane; bestDistance = distance; }
+    const same = seen.find((s) => samePlane(s.plane, surface.plane));
+    if (!same) seen.push({ plane: surface.plane, distance });
+    else if (distance < same.distance) same.distance = distance;
   }
-  return best;
+  return seen.sort((a, b) => a.distance - b.distance).slice(0, max).map((s) => s.plane);
+}
+
+/** The plane of the nearest water the camera can see, or null. */
+export function pickWaterPlane(surfaces: readonly Pick<WaterSurface, 'room' | 'box' | 'plane'>[], camera: GPUCamera, visible?: ReadonlySet<string | number>): WaterPlane | null {
+  return pickWaterPlanes(surfaces, camera, visible, 1)[0] ?? null;
 }
 
 /**
  * Planar water reflections (Enhanced Graphics): each frame the scene is
- * drawn from the camera mirrored in the nearest visible water's plane, and
- * water in that plane reflects it in place of its envmap.
+ * drawn from the camera mirrored in each visible water plane (the sea and a
+ * pool above it each get their own), and water in that plane reflects it in
+ * place of its envmap.
  */
 export class GpuPlanarReflections {
   enabled = false;
@@ -180,10 +190,10 @@ export class GpuPlanarReflections {
   private readonly camera = new GPUCamera(55, 1, 0.1, 1000, true);
   private readonly matrix = new Matrix4();
   private readonly projection = new Matrix4();
-  private target: Texture | null = null;
+  private readonly targets: Texture[] = [];
   private readonly active = new Set<Mesh['material']>();
-  /** The water plane reflected last frame, or null. */
-  plane: WaterPlane | null = null;
+  /** The water planes reflected last frame, nearest first. */
+  planes: WaterPlane[] = [];
 
   constructor(private readonly device: GPUDevice) {}
 
@@ -206,10 +216,10 @@ export class GpuPlanarReflections {
   }
 
   clear(): void {
-    for (const material of this.active) this.setReflection(material, false);
+    for (const material of this.active) this.setReflection(material, null, null);
     this.active.clear();
     this.surfaces.length = 0;
-    this.plane = null;
+    this.planes = [];
   }
 
   get surfaceCount(): number { return this.surfaces.length; }
@@ -219,28 +229,30 @@ export class GpuPlanarReflections {
    * reflection, and point the water in that plane to it.
    */
   update(renderer: Renderer, camera: GPUCamera, visible: ReadonlySet<string | number> | undefined, width: number, height: number): void {
-    const plane = this.enabled ? pickWaterPlane(this.surfaces, camera, visible) : null;
-    this.plane = plane;
-    const want = new Set<Mesh['material']>();
-    if (plane) {
+    const planes = this.enabled ? pickWaterPlanes(this.surfaces, camera, visible) : [];
+    this.planes = planes;
+    const want = new Map<Mesh['material'], { plane: WaterPlane; target: Texture }>();
+    planes.forEach((plane, index) => {
+      const materials: Mesh['material'][] = [];
       for (const surface of this.surfaces) {
-        if (samePlane(surface.plane, plane) && (!visible || visible.has(surface.room))) want.add(surface.material);
+        if (want.has(surface.material) || !samePlane(surface.plane, plane)) continue;
+        if (!visible || visible.has(surface.room)) materials.push(surface.material);
       }
-    }
-    if (plane && want.size) {
-      const target = this.ensureTarget(renderer, width, height);
+      if (!materials.length) return;
+      const target = this.ensureTarget(index, renderer, width, height);
       this.render(renderer, camera, plane, target, visible);
-    }
-    for (const material of this.active) if (!want.has(material)) this.setReflection(material, false);
-    for (const material of want) this.setReflection(material, true);
+      for (const material of materials) want.set(material, { plane, target });
+    });
+    for (const material of this.active) if (!want.has(material)) this.setReflection(material, null, null);
+    for (const [material, { plane, target }] of want) this.setReflection(material, plane, target);
     this.active.clear();
-    for (const material of want) this.active.add(material);
+    for (const material of want.keys()) this.active.add(material);
   }
 
   dispose(): void {
     this.clear();
-    this.target?.dispose();
-    this.target = null;
+    for (const target of this.targets) target.dispose();
+    this.targets.length = 0;
   }
 
   private render(renderer: Renderer, main: GPUCamera, plane: WaterPlane, target: Texture, visible: ReadonlySet<string | number> | undefined): void {
@@ -256,23 +268,22 @@ export class GpuPlanarReflections {
     renderer.renderStatic(camera, target, visible ?? new Set(), true);
   }
 
-  private ensureTarget(renderer: Renderer, width: number, height: number): Texture {
+  private ensureTarget(index: number, renderer: Renderer, width: number, height: number): Texture {
     const w = Math.max(1, Math.round(width * PLANAR_REFLECTION_SCALE));
     const h = Math.max(1, Math.round(height * PLANAR_REFLECTION_SCALE));
-    if (this.target && this.target.width === w && this.target.height === h && this.target.format === renderer.sceneFormat) return this.target;
-    this.target?.dispose();
-    this.target = new Texture(this.device, {
+    const current = this.targets[index];
+    if (current && current.width === w && current.height === h && current.format === renderer.sceneFormat) return current;
+    current?.dispose();
+    return this.targets[index] = new Texture(this.device, {
       label: 'planar-reflection', size: [w, h], format: renderer.sceneFormat,
       usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING,
     });
-    return this.target;
   }
 
-  private setReflection(material: Mesh['material'], on: boolean): void {
-    const plane = this.plane;
-    if (on && this.target && plane) {
-      if (material.textures.get('reflectionMap')?.texture !== this.target) {
-        material.setTexture('reflectionMap', { texture: this.target, sampler: REFLECTION_SAMPLER });
+  private setReflection(material: Mesh['material'], plane: WaterPlane | null, target: Texture | null): void {
+    if (plane && target) {
+      if (material.textures.get('reflectionMap')?.texture !== target) {
+        material.setTexture('reflectionMap', { texture: target, sampler: REFLECTION_SAMPLER });
       }
       const params = material.params;
       const { normal, constant } = plane;
