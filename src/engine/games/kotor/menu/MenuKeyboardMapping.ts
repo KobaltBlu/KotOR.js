@@ -4,11 +4,7 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIKeyMapItem } from "@engine/games/kotor/gui/GUIKeyMapItem";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
-
-/** colorYellow — active filter tab. */
-const FILTER_YELLOW = { r: 0.980392, g: 1, b: 0 };
-/** colorStandardBlue — inactive filter tab. */
-const FILTER_BLUE = { r: 0, g: 0.658824, b: 0.980392 };
+import { guiTextPalette } from "@engine/gui/guiTextPalette";
 
 /**
  * MenuKeyboardMapping class.
@@ -112,7 +108,7 @@ export class MenuKeyboardMapping extends GameMenu {
   applyFilterColors(){
     const set = (btn: GUIButton, active: boolean) => {
       if(!btn?.setTextColor) return;
-      const c = active ? FILTER_YELLOW : FILTER_BLUE;
+      const c = active ? guiTextPalette().highlight : guiTextPalette().standard;
       btn.setTextColor(c.r, c.g, c.b);
       if(btn.defaultColor){
         btn.defaultColor.setRGB(c.r, c.g, c.b);

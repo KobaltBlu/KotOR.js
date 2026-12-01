@@ -8,6 +8,7 @@ import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { PazaakTurnState } from "@core/enums/minigames/PazaakTurnState";
 import { isFlippablePazaakCard } from "@engine/minigames/pazaak-rules";
+import { guiTextPalette, K1_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
 
 /** "Forfeit the game?" confirmation. */
 export const TLK_FORFEIT_PAZAAK_CONFIRM = 0xa5b9;
@@ -521,15 +522,16 @@ export class MenuPazaakGame extends GameMenu {
     if(!button){ return; }
     button.pulsing = pulsing;
     button.disableSelection = this.noClicks();
+    const palette = guiTextPalette();
     if(pulsing && GameState.PazaakManager.TurnMode == PazaakTurnMode.PLAYER){
       button.defaultColor.setRGB(1, 0, 0);
       button.defaultHighlightColor.setRGB(1, 0, 0);
     }else if(pulsing){
-      button.defaultColor.setRGB(0, 0.658824, 0.980392);
-      button.defaultHighlightColor.setRGB(0, 0.658824, 0.980392);
+      button.defaultColor.setRGB(...rgbArgs(palette.standard));
+      button.defaultHighlightColor.setRGB(...rgbArgs(palette.standard));
     }else{
-      button.defaultColor.setRGB(0, 0.658824, 0.980392);
-      button.defaultHighlightColor.setRGB(1, 1, 0);
+      button.defaultColor.setRGB(...rgbArgs(palette.standard));
+      button.defaultHighlightColor.setRGB(...rgbArgs(palette === K1_TEXT_PALETTE ? { r: 1, g: 1, b: 0 } : palette.highlight));
     }
   }
 

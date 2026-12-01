@@ -25,6 +25,7 @@ import {
   type SkillFlowCreature,
   type SpellSubRadialFields,
 } from "@engine/games/abilities-menu-utils";
+import { guiTextPalette, K1_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
 
 export type { SkillFlowCreature, SpellSubRadialFields };
 
@@ -46,7 +47,6 @@ const STRREF_COST = 0xbb10;
 
 const COLOR_GREEN = { r: 0, g: 1, b: 0 };
 const COLOR_RED = { r: 1, g: 0, b: 0 };
-const COLOR_BLUE = { r: 0, g: 0.658824, b: 0.980392 };
 
 /**
  * MenuAbilities class.
@@ -280,7 +280,7 @@ export class MenuAbilities extends GameMenu {
     }else if(bonus < 0){
       this.LBL_BONUSVAL?.setTextColor?.(COLOR_RED.r, COLOR_RED.g, COLOR_RED.b);
     }else{
-      this.LBL_BONUSVAL?.setTextColor?.(COLOR_BLUE.r, COLOR_BLUE.g, COLOR_BLUE.b);
+      this.LBL_BONUSVAL?.setTextColor?.(...rgbArgs(guiTextPalette().standard));
     }
     this.LBL_BONUSVAL?.setText(bonusText);
     this.setLabelStrRef(this.LBL_BONUS, STRREF_BONUS);
@@ -334,7 +334,7 @@ export class MenuAbilities extends GameMenu {
       this.LBL_BONUSVAL?.setTextColor?.(COLOR_RED.r, COLOR_RED.g, COLOR_RED.b);
     }else{
       bonusText = '0';
-      this.LBL_BONUSVAL?.setTextColor?.(COLOR_BLUE.r, COLOR_BLUE.g, COLOR_BLUE.b);
+      this.LBL_BONUSVAL?.setTextColor?.(...rgbArgs(guiTextPalette().standard));
     }
     this.LBL_BONUSVAL?.setText(bonusText);
     this.LBL_RANKVAL?.setText(String(base));
@@ -424,12 +424,12 @@ export class MenuAbilities extends GameMenu {
     this.LB_DESC_FEATS?.setItem?.(null);
     const items = this.getFilteredItems();
 
-    // UpdateView: selected tab yellow, others blue.
-    const yellow = { r: 1, g: 1, b: 0 };
-    const blue = COLOR_BLUE;
+    // Selected tab in the highlight colour (KotOR's pure yellow), the others in the standard colour.
+    const palette = guiTextPalette();
+    const selectedColor = palette === K1_TEXT_PALETTE ? { r: 1, g: 1, b: 0 } : palette.highlight;
     const paintTab = (btn: GUIButton | undefined, selected: boolean) => {
       if(!btn?.setTextColor) return;
-      const c = selected ? yellow : blue;
+      const c = selected ? selectedColor : palette.standard;
       btn.setTextColor(c.r, c.g, c.b);
     };
     paintTab(this.BTN_SKILLS, this.filter === AbilityFilter.SKILLS);

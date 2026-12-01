@@ -10,32 +10,37 @@ import {
   cloneGuiControl, findGuiControl, getGuiControlExtent, getGuiControlsField, getMaxGuiControlId,
   setGuiControlExtent, setGuiControlId, setGuiControlTag,
 } from "@engine/gui/guiLayoutEdit";
+import { GUIEnhancedGraphicsSlider, type EnhancedGraphicsSliderNode } from "@engine/games/kotor/gui/GUIEnhancedGraphicsSlider";
 import {
   ENHANCED_GRAPHICS_OPTIONS,
   ENHANCED_GRAPHICS_TABS,
   enhancedGraphicsChecks,
   enhancedGraphicsOptionAvailable,
   tabWindowOffset,
+  stepTab,
   readEnhancedGraphicsValue,
   storedEnhancedGraphicsValue,
   toggleEnhancedGraphicsCheck,
   type EnhancedGraphicsCheck,
   type EnhancedGraphicsOption,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
-
-/** colorYellow — the open tab. */
-const TAB_YELLOW = { r: 0.980392, g: 1, b: 0 };
-/** colorStandardBlue — the other tabs. */
-const TAB_BLUE = { r: 0, g: 0.658824, b: 0.980392 };
+import { guiTextPalette } from "@engine/gui/guiTextPalette";
 
 export const ENHANCED_GRAPHICS_TITLE = 'Enhanced Graphics';
 
+/** The key mapper's event list, which becomes the options list. */
+const LIST_TAG = 'LST_EventList';
+/** The feedback options' two columns: options on the left, the pointed-at option's description on the right. */
+const OPTIONS_SOURCE_TAG = 'LB_OPTIONS';
+export const DESC_TAG = 'LB_DESC';
 /** The key mapper's filter tabs: the slots the menu's tabs scroll through. */
 const TAB_TAGS = ['BTN_Filter_Move', 'BTN_Filter_Game', 'BTN_Filter_Mini'] as const;
 /** The arrows beside the tabs, copied from the advanced graphics options' texture quality arrows. */
 export const TAB_LEFT_TAG = 'BTN_TabLeft';
 export const TAB_RIGHT_TAG = 'BTN_TabRight';
 const ARROW_SOURCE_TAGS = { left: 'BTN_TEXQUALLEFT', right: 'BTN_TEXQUALRIGHT' } as const;
+/** The graphics options' gamma slider, copied for options with levels. */
+const SLIDER_SOURCE_TAG = 'SLI_GAMMA';
 /** Gap between an arrow and the tab beside it. */
 const ARROW_GAP = 2;
 
@@ -48,14 +53,33 @@ export interface EnhancedGraphicsRow {
   saved: number;
 }
 
-/** The checkbox row template of a GUI's options list (the feedback options' LB_OPTIONS). */
-function findListProtoItem(gff: GFFObject, listTag: string): GFFStruct | null {
-  const controls = gff.RootNode.getFieldByLabel('CONTROLS')?.getChildStructs() ?? [];
-  for (const control of controls) {
-    if (control.getFieldByLabel('TAG')?.getValue() !== listTag) continue;
-    return control.getFieldByLabel('PROTOITEM')?.getChildStructs()[0] ?? null;
+/** The checkbox row template of a list control (the feedback options' LB_OPTIONS). */
+function listProtoItem(list: GFFStruct | undefined): GFFStruct | null {
+  return list?.getFieldByLabel('PROTOITEM')?.getChildStructs()[0] ?? null;
+}
+
+/** The list's scrollbar struct, if it has one. */
+function listScrollbar(list: GFFStruct): GFFStruct | undefined {
+  return list.getFieldByLabel('SCROLLBAR')?.getChildStructs()[0];
+}
+
+/**
+ * Copy of the feedback column `source`, placed across the span the key
+ * mapper's list fills: its own left and width, the list's top and height
+ * (the key mapper's tabs sit lower than the feedback title in some layouts).
+ */
+function placeColumn(source: GFFStruct, span: GFFStruct, tag: string, id: number, parent: GFFStruct): GFFStruct {
+  const column = cloneGuiControl(source);
+  setGuiControlTag(column, tag);
+  setGuiControlId(column, id);
+  for(const label of ['Obj_Parent', 'Obj_ParentID']){
+    column.getFieldByLabel(label)?.setValue(parent.getFieldByLabel(label)?.getValue());
   }
-  return null;
+  const { top, height } = getGuiControlExtent(span);
+  setGuiControlExtent(column, { top, height });
+  const bar = listScrollbar(column);
+  if(bar) setGuiControlExtent(bar, { top, height });
+  return column;
 }
 
 /** Labels sit beside their box: the rows are wider than the options list's, so centred text would drift away from it. */
@@ -71,9 +95,11 @@ function alignProtoTextLeft(proto: GFFStruct): void {
  * (and the touch HUD),
  * built on the key mapper's layout: its three filter tabs show three of the
  * feature tabs at a time, with arrows either side (the advanced graphics
- * options' arrows) to step through them all, and its event list holds a
- * labelled checkbox per option, made from the feedback options' checkbox
- * rows. Changes apply on Accept.
+ * options' arrows) to step through them all. Below them sit the feedback
+ * options' two columns: on the left a labelled checkbox per option (made
+ * from the feedback options' checkbox rows) or a slider for options with
+ * levels, and on the right the description of the option pointed at.
+ * Changes apply on Accept.
  *
  * @file MenuEnhancedGraphics.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -90,20 +116,27 @@ export class MenuEnhancedGraphics extends GameMenu {
   BTN_Filter_Mini: GUIButton;
   BTN_TabLeft: GUIButton;
   BTN_TabRight: GUIButton;
+  LB_DESC: GUIListBox;
 
   /** The GUI whose options list supplies the checkbox rows. */
   checkboxGui = 'optfeedback';
   /** The GUI whose arrow buttons step through the tabs. */
   arrowGui = 'optgraphicsadv';
+  /** The GUI whose slider the level options use. */
+  sliderGui = 'optgraphics';
   /** Index into ENHANCED_GRAPHICS_TABS. */
   tab = 0;
   /** The tab shown in the first slot. */
   tabOffset = 0;
   private arrowProtos: { left: GFFStruct | null; right: GFFStruct | null } = { left: null, right: null };
+  /** The feedback options' two columns, copied over the key mapper's list. */
+  private columnProtos: { options: GFFStruct | null; desc: GFFStruct | null } = { options: null, desc: null };
   /** Every option's draft, kept across tab switches. */
   rows: EnhancedGraphicsRow[] = [];
   /** The open tab's boxes, with what each stands for. */
   private checks: { check: EnhancedGraphicsCheck; box: GUICheckBox }[] = [];
+  /** The open tab's sliders, with the option each sets. */
+  private sliders: { row: EnhancedGraphicsRow; item: GUIEnhancedGraphicsSlider }[] = [];
   private checkboxProto: GFFStruct | null = null;
   private syncing = false;
 
@@ -119,8 +152,31 @@ export class MenuEnhancedGraphics extends GameMenu {
     return [this.BTN_Filter_Move, this.BTN_Filter_Game, this.BTN_Filter_Mini];
   }
 
-  /** Put an arrow either side of the tab slots, vertically centred on them. */
   protected onMenuGFFLoaded(gff: GFFObject): void {
+    this.splitList(gff);
+    this.placeTabArrows(gff);
+  }
+
+  /**
+   * Swap the key mapper's full-width list for the feedback options' two
+   * columns: the options on the left, and on the right the description of
+   * the option being pointed at.
+   */
+  private splitList(gff: GFFObject): void {
+    const controls = getGuiControlsField(gff);
+    const list = findGuiControl(gff, LIST_TAG);
+    const { options, desc } = this.columnProtos;
+    if(!controls || !list || !options || !desc || findGuiControl(gff, DESC_TAG)) return;
+    const id = list.getFieldByLabel('ID')?.getValue() ?? getMaxGuiControlId(gff) + 1;
+    const left = placeColumn(options, list, LIST_TAG, id, list);
+    const right = placeColumn(desc, list, DESC_TAG, getMaxGuiControlId(gff) + 1, list);
+    const structs = controls.getChildStructs();
+    structs[structs.indexOf(list)] = left;
+    controls.addChildStruct(right);
+  }
+
+  /** Put an arrow either side of the tab slots, vertically centred on them. */
+  private placeTabArrows(gff: GFFObject): void {
     const tabs = TAB_TAGS.map((tag) => findGuiControl(gff, tag));
     const controls = getGuiControlsField(gff);
     const { left, right } = this.arrowProtos;
@@ -152,9 +208,17 @@ export class MenuEnhancedGraphics extends GameMenu {
 
   async loadMenu(): Promise<GameMenu> {
     try{
-      const buffer = await ResourceLoader.loadResource(ResourceTypes.gui, this.checkboxGui);
-      this.checkboxProto = findListProtoItem(new GFFObject(buffer), 'LB_OPTIONS');
+      const feedback = new GFFObject(await ResourceLoader.loadResource(ResourceTypes.gui, this.checkboxGui));
+      const options = findGuiControl(feedback, OPTIONS_SOURCE_TAG) ?? null;
+      this.columnProtos = { options, desc: findGuiControl(feedback, DESC_TAG) ?? null };
+      this.checkboxProto = listProtoItem(options ?? undefined);
       if(this.checkboxProto) alignProtoTextLeft(this.checkboxProto);
+    }catch(e){
+      console.error(e);
+    }
+    try{
+      const sliders = new GFFObject(await ResourceLoader.loadResource(ResourceTypes.gui, this.sliderGui));
+      GUIEnhancedGraphicsSlider.sliderProto = findGuiControl(sliders, SLIDER_SOURCE_TAG) ?? null;
     }catch(e){
       console.error(e);
     }
@@ -200,8 +264,9 @@ export class MenuEnhancedGraphics extends GameMenu {
       });
     });
     const step = (by: number) => {
-      const count = ENHANCED_GRAPHICS_TABS.length;
-      this.setTab((this.tab + by + count) % count);
+      const next = stepTab(this.tab, by, ENHANCED_GRAPHICS_TABS.length);
+      if(next === this.tab) return;
+      this.setTab(next);
       GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
     };
     this.BTN_TabLeft?.addEventListener('click', (e) => { e.stopPropagation(); step(-1); });
@@ -215,7 +280,8 @@ export class MenuEnhancedGraphics extends GameMenu {
       list.protoItem = proto;
     }
     list.GUIProtoItemClass = undefined;
-    list.setVariableItemHeight(false);
+    // Slider rows are taller than checkbox rows.
+    list.setVariableItemHeight(true);
     list.setLooping(false);
   }
 
@@ -254,10 +320,26 @@ export class MenuEnhancedGraphics extends GameMenu {
       button.show();
       button.setText(name);
       if(!button.setTextColor) return;
-      const c = tab === this.tab ? TAB_YELLOW : TAB_BLUE;
+      const c = tab === this.tab ? guiTextPalette().highlight : guiTextPalette().standard;
       button.setTextColor(c.r, c.g, c.b);
       button.defaultColor?.setRGB(c.r, c.g, c.b);
     });
+    this.applyTabArrows();
+  }
+
+  /** Hide the left arrow on the first tab and the right arrow on the last: the tabs don't wrap. */
+  applyTabArrows(){
+    const last = ENHANCED_GRAPHICS_TABS.length - 1;
+    const arrows: [GUIButton | undefined, boolean][] = [
+      [this.BTN_TabLeft, this.tab > 0],
+      [this.BTN_TabRight, this.tab < last],
+    ];
+    for(const [arrow, usable] of arrows){
+      if(!arrow) continue;
+      arrow.disableSelection = !usable;
+      if(usable) arrow.show();
+      else arrow.hide();
+    }
   }
 
   rowFor(option: EnhancedGraphicsOption): EnhancedGraphicsRow | undefined {
@@ -267,15 +349,35 @@ export class MenuEnhancedGraphics extends GameMenu {
   updateList(){
     const list = this.LST_EventList;
     this.checks = [];
+    this.sliders = [];
     list.clearSelection();
     list.mutate((tx) => {
       tx.clear();
       for(const row of this.rows){
         if(row.option.tab !== this.tab) continue;
+        if(row.option.slider){
+          const node: EnhancedGraphicsSliderNode = {
+            label: row.option.label,
+            values: row.option.values,
+            description: row.option.description,
+            value: row.value,
+            onChange: (value) => { row.value = value; },
+            onHover: () => this.describe(row.option),
+          };
+          // Rows take the list's row class as they are added: this one alone is a slider.
+          list.GUIProtoItemClass = GUIEnhancedGraphicsSlider;
+          try{
+            const item = tx.add(node) as GUIEnhancedGraphicsSlider;
+            if(item) this.sliders.push({ row, item });
+          }finally{
+            list.GUIProtoItemClass = undefined;
+          }
+          continue;
+        }
         for(const check of enhancedGraphicsChecks(row.option)){
           const box = tx.add(check.label) as GUICheckBox;
           if(!box) continue;
-          box.setTooltipText(row.option.description);
+          box.addEventListener('hover', () => this.describe(row.option));
           box.onValueChanged = (value: number) => {
             if(this.syncing) return;
             row.value = toggleEnhancedGraphicsCheck(row.value, check, !!value);
@@ -286,15 +388,25 @@ export class MenuEnhancedGraphics extends GameMenu {
       }
     });
     this.syncChecks();
+    const first = this.rows.find((row) => row.option.tab === this.tab);
+    this.describe(first?.option);
   }
 
-  /** Tick each box whose option holds its value. */
+  /** Show what an option does in the description column. */
+  describe(option: EnhancedGraphicsOption | undefined){
+    this.LB_DESC?.setItem(option?.description ?? '');
+  }
+
+  /** Tick each box whose option holds its value, and move each slider to its option's. */
   syncChecks(){
     this.syncing = true;
     try{
       for(const { check, box } of this.checks){
         const on = this.rowFor(check.option)?.value === check.value;
         if(!!box.value !== on) box.setValue(on);
+      }
+      for(const { row, item } of this.sliders){
+        if(item.node.value !== row.value) item.setLevel(row.value);
       }
     }finally{
       this.syncing = false;

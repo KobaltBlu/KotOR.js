@@ -839,9 +839,10 @@ export class GUIListBox extends GUIControl {
     }
     // Leftover stretch can change height after createControl — rebuild chrome to match.
     ctrl.resizeControl();
-    // Re-center text for stretched slots; skip wrap→extent path (would re-enter organize).
-    if (ctrl.hasText && !ctrl.listRowAlignExtentToWrappedText) {
-      ctrl.alignText();
+    // Re-place text for stretched slots; wrapped rows skip the wrap→extent path (would re-enter organize).
+    if (ctrl.hasText) {
+      if (ctrl.listRowAlignExtentToWrappedText) ctrl.placeText();
+      else ctrl.alignText();
     }
     ctrl.widget.position.x = 0;
     ctrl.widget.position.y = asExtentInt(visibleTop - topI - truncDiv(heightI, 2));

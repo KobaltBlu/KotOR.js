@@ -1,6 +1,6 @@
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import {
-  createTextureFromSource, type Material, MipmapGenerator, TextureLayerPool,
+  createTextureFromSource, decodeBC, type Material, MipmapGenerator, TextureLayerPool,
   type TextureSource, type TextureSourceFormat, type UploadedTexture,
 } from "@gpu";
 import { PixelFormat } from "@core/enums/graphics/tpc/PixelFormat";
@@ -74,6 +74,9 @@ export class GpuTextureCache {
   /** Materials sampling each pool, with the pool generation they were bound at. */
   private readonly lightmapUsers = new Map<TextureLayerPool, Map<Material, number>>();
   readonly mipmaps: MipmapGenerator;
+
+  /** Level 0 alpha of textures read back on the CPU (see alpha()). */
+  private readonly alphas = new Map<string, Promise<GpuTextureAlphaChannel | null>>();
 
   /** Uploaded textures whose TXI asks for additive blending. */
   private readonly additiveTextures = new WeakSet<object>();
@@ -279,6 +282,21 @@ export class GpuTextureCache {
     return { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha, kind: found.kind };
   }
 
+  /**
+   * A texture's level 0 alpha on the CPU (rows as uploaded, so row y is
+   * v = (y + 0.5) / height), or null when it has none. Read from the source
+   * again rather than kept from the upload.
+   */
+  alpha(name: string): Promise<GpuTextureAlphaChannel | null> {
+    const key = name.toLowerCase();
+    let entry = this.alphas.get(key);
+    if (!entry) {
+      entry = findTextureSource(key).then((found) => found ? alphaChannel(found) : null).catch((): null => null);
+      this.alphas.set(key, entry);
+    }
+    return entry;
+  }
+
   /** Whether a texture loaded here is drawn additively (TXI `blending additive`). */
   isAdditive(texture: object | null | undefined): boolean {
     return !!texture && this.additiveTextures.has(texture);
@@ -304,6 +322,24 @@ export class GpuTextureCache {
     }
     return { name, pool, layer: pool.add(source) };
   }
+}
+
+/** One texture level's alpha, a byte per texel. */
+export interface GpuTextureAlphaChannel {
+  width: number;
+  height: number;
+  alpha: Uint8Array;
+}
+
+function alphaChannel(found: FoundTexture): GpuTextureAlphaChannel | null {
+  const source = found.source;
+  const level = source.layers[0]?.[0];
+  if (!found.hasAlpha || !level || source.format === 'bc1') return null;
+  const { width, height } = level;
+  const rgba = source.format === 'rgba8' || source.format === 'bgra8' ? level.data : decodeBC(source.format, level.data, width, height);
+  const alpha = new Uint8Array(width * height);
+  for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3];
+  return { width, height, alpha };
 }
 
 interface FoundTexture {

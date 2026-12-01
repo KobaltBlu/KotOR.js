@@ -8,6 +8,7 @@ import { Creature } from "@engine/module/Creature";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
 const TLK_REMOVE = 38456;
 const TLK_ADD = 38455;
@@ -21,8 +22,6 @@ const TLK_DENY_FORCED = 0xa5a6;
 
 /** colorGreen / colorYellow / colorBlue for party-selection chrome + Add/Remove. */
 const COLOR_GREEN = { r: 0, g: 1, b: 0 };
-const COLOR_YELLOW = { r: 0.980392, g: 1, b: 0 };
-const COLOR_BLUE = { r: 0, g: 0.658824, b: 0.980392 };
 const COLOR_DISABLED = { r: 0.5, g: 0.5, b: 0.5 };
 const COLOR_ICON_ENABLED = { r: 1, g: 1, b: 1 };
 
@@ -485,7 +484,7 @@ export class MenuPartySelection extends GameMenu {
   /** accept button blue vs disabled gray text/border. */
   protected applyAddRemoveColors(enabled: boolean){
     if(enabled){
-      this.BTN_ACCEPT.setTextColor(COLOR_BLUE.r, COLOR_BLUE.g, COLOR_BLUE.b);
+      this.BTN_ACCEPT.setTextColor(...rgbArgs(guiTextPalette().standard));
       this.BTN_ACCEPT.setBorderColor(COLOR_ICON_ENABLED.r, COLOR_ICON_ENABLED.g, COLOR_ICON_ENABLED.b);
     }else{
       this.BTN_ACCEPT.setTextColor(COLOR_DISABLED.r, COLOR_DISABLED.g, COLOR_DISABLED.b);
@@ -515,7 +514,7 @@ export class MenuPartySelection extends GameMenu {
         btn.setHighlightColor(COLOR_GREEN.r, COLOR_GREEN.g, COLOR_GREEN.b);
       }else{
         btn.hideBorder();
-        btn.setHighlightColor(COLOR_YELLOW.r, COLOR_YELLOW.g, COLOR_YELLOW.b);
+        btn.setHighlightColor(...rgbArgs(guiTextPalette().highlight));
       }
       btn.enableHighlight();
       // SetPulsingAlpha(1, 1, 0): edges only (portrait fill stays solid)

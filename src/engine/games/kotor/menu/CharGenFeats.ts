@@ -8,13 +8,10 @@ import { GameState } from "@engine/runtime/GameState";
 import { getFeatPicksForLevel } from "@engine/rules/level-up";
 import {
   SkillFlowStatus,
-  SKILL_FLOW_COLOR_YELLOW,
   getFeatId as resolveFeatId,
   isUnsetFeatPrereq,
 } from "@engine/gui/protoitem/protoItemHelpers";
-
-/** colorBlue for enabled Select button text. */
-const COLOR_SELECT_ENABLED = { r: 0, g: 0.658824, b: 0.980392 };
+import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
 /**
  * CharGenFeats class.
@@ -252,12 +249,8 @@ export class CharGenFeats extends GameMenu {
       ?? 'Feat';
     btn.setText?.(`${verb} ${noun}`);
     if(enabled){
-      btn.setBorderColor?.(
-        SKILL_FLOW_COLOR_YELLOW.r,
-        SKILL_FLOW_COLOR_YELLOW.g,
-        SKILL_FLOW_COLOR_YELLOW.b,
-      );
-      btn.setTextColor?.(COLOR_SELECT_ENABLED.r, COLOR_SELECT_ENABLED.g, COLOR_SELECT_ENABLED.b);
+      btn.setBorderColor?.(...rgbArgs(guiTextPalette().selectBorder));
+      btn.setTextColor?.(...rgbArgs(guiTextPalette().standard));
     }else{
       btn.setTextColor?.(0.5, 0.5, 0.5);
     }

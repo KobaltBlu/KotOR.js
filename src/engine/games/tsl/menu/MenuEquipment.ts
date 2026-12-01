@@ -6,7 +6,7 @@ import { MenuEquipment as K1_MenuEquipment } from "@engine/games/kotor/menu/Menu
 import { GameState } from "@engine/runtime/GameState";
 import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
 import {
-  EQUIP_COLOR_BLUE,
+  equipStandardColor,
   formatAttackBonus,
   formatDamageRange,
   getEmptySlotIcon,
@@ -14,6 +14,7 @@ import {
   getEquipScreenDamageRange,
   isTwoHandedWeapon,
 } from "@engine/games/equipment-menu-utils";
+import { rgbArgs } from "@engine/gui/guiTextPalette";
 
 const STR_SLOT_DISABLED = 125554; // You cannot equip or remove an item from this slot.
 
@@ -300,7 +301,7 @@ export class MenuEquipment extends K1_MenuEquipment {
     }else{
       this.LBL_CANTEQUIP?.hide();
       this.BTN_EQUIP.disableSelection = false;
-      this.BTN_EQUIP?.setTextColor(EQUIP_COLOR_BLUE.r, EQUIP_COLOR_BLUE.g, EQUIP_COLOR_BLUE.b);
+      this.BTN_EQUIP?.setTextColor(...rgbArgs(equipStandardColor()));
       if(!this.equipmentSelectionActive){
         for(const lbl of combatLabels){
           lbl?.show();

@@ -21,6 +21,8 @@ export interface EnhancedGraphicsOption {
   defaultValue: number;
   /** The INI value for each of `values`, when it is not the index. */
   stored?: readonly number[];
+  /** Shown as a slider with a stop per value (a level such as Low / Medium / High) instead of checkboxes. */
+  slider?: boolean;
   /**
    * The videoeffects.2da columns the option switches: it is listed only when
    * the game has a video effect that sets one of them (K1 has no fury, nor
@@ -50,6 +52,11 @@ export function tabWindowOffset(selected: number, offset: number, count: number,
   return Math.min(Math.max(next, 0), last);
 }
 
+/** The tab `by` steps from `tab`, stopping at the first and last (no wrap). */
+export function stepTab(tab: number, by: number, count: number): number {
+  return Math.min(Math.max(tab + by, 0), Math.max(0, count - 1));
+}
+
 export const OFF_ON = ['Off', 'On'] as const;
 
 export const INI_AMBIENT_OCCLUSION = 'Graphics Options.Ambient Occlusion';
@@ -71,6 +78,10 @@ export const INI_FURY_OVERLAY = 'Graphics Options.Fury Overlay';
 export const INI_LENS_FLARES = 'Graphics Options.Lens Flares';
 /** The graphics options' Grass box (the original game's). */
 export const INI_GRASS = 'Graphics Options.Grass';
+/** Grass detail levels for weaker GPUs (see grassDetail.ts). */
+export const INI_GRASS_QUALITY = 'Graphics Options.Grass Quality';
+export const INI_GRASS_DISTANCE = 'Graphics Options.Grass Draw Distance';
+export const LOW_MEDIUM_HIGH = ['Low', 'Medium', 'High'] as const;
 
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
@@ -132,10 +143,11 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
     key: INI_TONE_MAPPING,
     label: 'Tone Mapping',
-    description: 'How over-bright light (bloom, explosions, glowing effects) is brought back to the screen. Neutral only softens the brightest highlights; Filmic gives a cinematic curve with richer contrast. Off clips them as the original game does.',
+    description: 'How over-bright light (bloom, explosions, glowing effects) is brought back to the screen. Neutral only softens the brightest highlights; Filmic gives a cinematic curve with richer contrast. None clips them as the original game does.',
     tab: 2,
-    values: ['Off', 'Neutral', 'Filmic'],
+    values: ['None', 'Neutral', 'Filmic'],
     defaultValue: 0,
+    slider: true,
   },
   {
     key: INI_AUTO_EXPOSURE,
@@ -152,6 +164,24 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     tab: 2,
     values: OFF_ON,
     defaultValue: 0,
+  },
+  {
+    key: INI_GRASS_QUALITY,
+    label: 'Grass Quality',
+    description: 'How much grass grows and how it is drawn. High is the full look. Medium and Low thin the clumps out and draw each blade card only where it has grass, for smoother play on weaker graphics cards.',
+    tab: 2,
+    values: LOW_MEDIUM_HIGH,
+    defaultValue: 2,
+    slider: true,
+  },
+  {
+    key: INI_GRASS_DISTANCE,
+    label: 'Grass Draw Distance',
+    description: 'How far away grass is drawn. Lower settings thin grass out and end it closer to you, for smoother play on weaker graphics cards in open areas.',
+    tab: 2,
+    values: LOW_MEDIUM_HIGH,
+    defaultValue: 2,
+    slider: true,
   },
   {
     key: INI_TOUCH_HUD,
@@ -333,6 +363,7 @@ export interface EnhancedGraphicsCheck {
 }
 
 export function enhancedGraphicsChecks(option: EnhancedGraphicsOption): EnhancedGraphicsCheck[] {
+  if (option.slider) return [];
   if (option.values.length <= 2) return [{ option, value: 1, label: option.label }];
   return option.values.slice(1).map((name, i) => ({ option, value: i + 1, label: `${option.label}: ${name}` }));
 }
@@ -341,4 +372,16 @@ export function enhancedGraphicsChecks(option: EnhancedGraphicsOption): Enhanced
 export function toggleEnhancedGraphicsCheck(current: number, check: EnhancedGraphicsCheck, on: boolean): number {
   if (on) return check.value;
   return current === check.value ? 0 : current;
+}
+
+/** The value of a slider with `count` stops at a thumb position (0..1): the nearest stop. */
+export function sliderLevel(position: number, count: number): number {
+  if (count <= 1) return 0;
+  const p = Number.isFinite(position) ? Math.min(1, Math.max(0, position)) : 0;
+  return Math.round(p * (count - 1));
+}
+
+/** The thumb position (0..1) of a slider stop. */
+export function sliderPosition(level: number, count: number): number {
+  return count > 1 ? Math.min(1, Math.max(0, level / (count - 1))) : 0;
 }

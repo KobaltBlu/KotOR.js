@@ -11,9 +11,11 @@
 //
 // Group 1: binding 0 x = this mesh's ObjectData index, binding 1 the
 // clumps (GrassInstance). Material: color rgb tint; params0 x alphaTest,
-// y quad size, z stiffness; params1 xyz area wind; params2 trample window
-// (xy min corner, z size, w 1 when on).
-// Group 2 (renderer slot bindings): 'lightmap', 'map', 'trampleMap'.
+// y quad size, z stiffness, w 1 to trim cards; params1 xyz area wind;
+// params2 trample window (xy min corner, z size, w 1 when on); params4 x
+// density (keep fraction scale), y 1 / draw distance scale.
+// Group 2 (renderer slot bindings): 'lightmap', 'map', 'trampleMap',
+// 'gustMap', 'trimMap'.
 #include <common>
 #include <fog>
 #include <objects>
@@ -51,6 +53,10 @@ struct GrassInstance {
 #ifdef USE_GUSTS
 @group(2) @binding(GUSTMAP_BINDING) var gustTexture: texture_2d<f32>;
 #endif
+#ifdef USE_TRIM
+// Per atlas cell (row) and card row (column): r..g the cell's u span cards keep.
+@group(2) @binding(TRIMMAP_BINDING) var trimTexture: texture_2d<f32>;
+#endif
 #ifdef USE_LIGHTMAP
 @group(2) @binding(LIGHTMAP_BINDING) var lightmapTexture: texture_2d<f32>;
 @group(2) @binding(LIGHTMAP_BINDING + 1) var lightmapSampler: sampler;
@@ -61,6 +67,9 @@ const LOD_MID = 55.0;
 const LOD_FAR = 110.0;
 const LOD_MID_FRACTION = 0.3;
 const LOD_TRANSITION = 0.12;
+// Cards per clump and rows per card (GRASS_CLUMP_CARDS, GRASS_BLADE_SEGMENTS + 1).
+const GRASS_CARDS = 3;
+const GRASS_ROWS = 5;
 
 fn grass_lod_fraction(d: f32) -> f32 {
   if (d <= LOD_FULL) { return 1.0; }
@@ -146,12 +155,36 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   let offset = rightAxis * input.position.x + upAxis * input.position.y + forwardAxis * input.position.z;
   var h = dot(offset, up);
   var across = offset - up * h;
+  var cardU = input.uv.x;
 
-  // Distance LOD.
+#ifdef USE_TRIM
+  // Trimmed cards: slide each edge vertex along its row to the span of the
+  // atlas cell that can draw (a row with nothing collapses to the middle).
+  if (material.params0.w > 0.5) {
+    let span = textureLoad(trimTexture, vec2<i32>(i32(round(t * f32(GRASS_ROWS - 1))), i32(cell)), 0).xy;
+    // The cell u this vertex samples (0 or 1) and the u it should.
+    let cellU = 1.0 - mix(input.uv.x, 1.0 - input.uv.x, mirror);
+    var edgeU = select(span.x, span.y, cellU > 0.5);
+    if (span.x > span.y) { edgeU = 0.5; }
+    let side = mix(1.0 - edgeU, edgeU, mirror);
+    // Along the card's own line (see createGrassClumpGeometry).
+    let cardAngle = input.quadIdx * (3.14159265 / f32(GRASS_CARDS));
+    let halfWidth = material.params0.y * 0.5 * (1.0 - 0.12 * t);
+    let shift = halfWidth * 2.0 * (side - input.uv.x);
+    let moved = (rightAxis * cos(cardAngle) + forwardAxis * sin(cardAngle)) * shift;
+    let lift = dot(moved, up);
+    h = h + lift;
+    across = across + moved - up * lift;
+    cardU = side;
+  }
+#endif
+
+  // Distance LOD (draw distance scales its thresholds), thinned by density.
   let dist = distance(frame.cameraPosition.xyz, root);
-  let keep = grass_lod_fraction(dist);
+  let lod = grass_lod_fraction(dist * material.params4.y);
+  let keep = lod * material.params4.x;
   let vis = clamp((keep - clump.quads.w) / LOD_TRANSITION, 0.0, 1.0);
-  let widen = clamp(inverseSqrt(max(keep, 0.08)), 1.0, 1.7);
+  let widen = clamp(inverseSqrt(max(lod, 0.08)), 1.0, 1.7);
   across = across * widen * vis;
   h = h * vis;
 
@@ -202,7 +235,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   var out: VertexOutput;
   out.position = frame.viewProjection * vec4<f32>(world, 1.0);
   out.worldPosition = world;
-  out.grassUv = vec2<f32>(mix(input.uv.x, 1.0 - input.uv.x, mirror), t);
+  out.grassUv = vec2<f32>(mix(cardU, 1.0 - cardU, mirror), t);
   out.sprite = vec4<f32>(column * 0.5, row * 0.5, 0.5, 0.5);
   out.lightmapUv = clump.lightmapUv.xy;
   out.shade = vec4<f32>(t, flatAmt, clump.look.y, clump.look.z);

@@ -1,17 +1,26 @@
-import { Box3, Sphere, Vector3 } from "@math";
-import { Geometry, Group, Instances, Material, Mesh, Texture, TextureUsage, type ShaderLibrary } from "@gpu";
+import { Box3, Sphere, Vector3, type Frustum } from "@math";
+import { Buffer, BufferUsage, Geometry, Group, Instances, Material, Mesh, ShaderStage, Texture, TextureUsage, type ComputeJob, type ShaderLibrary } from "@gpu";
 import {
   GRASS_ALPHA_TEST_DEFAULT,
   GRASS_BLADE_SEGMENTS,
   GRASS_CLUMP_CARDS,
   colorFromAreDword,
-  computeGrassLodFraction,
   grassInstanceRank,
-  grassVisibleInstanceCount,
 } from "@engine/managers/grass/grassHelpers";
 import type { GrassBladePlacement, GrassRoomLayout } from "@engine/managers/grass/grassPlacement";
+import {
+  GRASS_CULL_JITTER_SLACK,
+  GRASS_CULL_KEEP_SLACK,
+  GRASS_CULL_RANGE_U32S,
+  GRASS_CULL_REACH,
+  collectGrassCullRanges,
+  type GrassCullBin,
+  type GrassCullRanges,
+} from "@engine/render/gpu/grassCulling";
+import { GRASS_DETAIL_HIGH, GRASS_TRIM_CELLS, GRASS_TRIM_ROWS, computeGrassTrim, type GrassDetail } from "@engine/render/gpu/grassDetail";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import odysseyGrassSource from "@engine/render/gpu/shaders/odysseyGrass.wgsl";
+import odysseyGrassCullSource from "@engine/render/gpu/shaders/odysseyGrassCull.wgsl";
 
 export const ODYSSEY_GRASS_SHADER = 'odysseyGrass';
 
@@ -223,29 +232,101 @@ export function toHalf(value: number): number {
   return (sign | (exp << 10) | (mantissa >>> 13)) + ((mantissa >>> 12) & 1);
 }
 
-interface GrassBin {
-  mesh: Mesh;
-  instances: Instances;
-  /** World-space bounds of the clump roots (nearest-distance LOD). */
-  box: Box3;
-  total: number;
-}
-
-const _closest = new Vector3();
+/** Bytes of a GrassInstance record. */
+const GRASS_INSTANCE_BYTES = GRASS_INSTANCE_FLOATS * 4;
+/** Floats in the cull pass's CullParams uniform (see odysseyGrassCull.wgsl). */
+const GRASS_CULL_PARAM_FLOATS = 44;
+const GRASS_CULL_WORKGROUP = 64;
 
 /**
- * A room's grass: one instanced mesh per spatial bin, sharing the clump
- * geometry and the room's grass material. Each frame `update` draws the
- * prefix of each bin its distance keeps (bins are shuffled, so a prefix is
- * an even thinning) and feeds the wind and trample window.
+ * The compute job that culls every room's grass on the GPU (see
+ * grassCulling.ts): rooms schedule themselves from `update` each frame, and
+ * `begin` forgets last frame's.
+ */
+export class GpuGrassCuller implements ComputeJob {
+  readonly layout: GPUBindGroupLayout;
+  private readonly pipeline: GPUComputePipeline;
+  private readonly scheduled = new Set<GpuGrass>();
+
+  constructor(readonly device: GPUDevice) {
+    const module = device.createShaderModule({ label: 'odyssey-grass-cull', code: odysseyGrassCullSource });
+    this.layout = device.createBindGroupLayout({
+      label: 'odyssey-grass-cull',
+      entries: [
+        { binding: 0, visibility: ShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: ShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: ShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 3, visibility: ShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 4, visibility: ShaderStage.COMPUTE, buffer: { type: 'storage' } },
+      ],
+    });
+    this.pipeline = device.createComputePipeline({
+      label: 'odyssey-grass-cull',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout] }),
+      compute: { module, entryPoint: 'cs_main' },
+    });
+  }
+
+  /** A new frame: no room is culled until it updates. */
+  begin(): void {
+    this.scheduled.clear();
+  }
+
+  schedule(grass: GpuGrass): void {
+    this.scheduled.add(grass);
+  }
+
+  unschedule(grass: GpuGrass): void {
+    this.scheduled.delete(grass);
+  }
+
+  encode(encoder: GPUCommandEncoder, timestampWrites?: (label: string) => GPUComputePassTimestampWrites | undefined): void {
+    let pass: GPUComputePassEncoder | null = null;
+    for (const grass of this.scheduled) {
+      const work = grass.cullWork;
+      if (!work) continue;
+      if (!pass) {
+        pass = encoder.beginComputePass({ label: 'odyssey-grass-cull', timestampWrites: timestampWrites?.('grass') });
+        pass.setPipeline(this.pipeline);
+      }
+      pass.setBindGroup(0, work.group);
+      pass.dispatchWorkgroups(Math.ceil(work.widest / GRASS_CULL_WORKGROUP), work.ranges);
+    }
+    pass?.end();
+  }
+}
+
+/**
+ * A room's grass: every clump in one storage buffer, drawn as one instanced
+ * mesh whose instances the GPU culls and packs each frame. `update` picks
+ * the LOD prefix of each bin in view and feeds the wind and trample window;
+ * the cull pass keeps the clumps that can still draw a pixel.
  */
 export class GpuGrass {
   readonly group = new Group();
   readonly material = new Material();
-  private readonly bins: GrassBin[] = [];
+  private readonly mesh: Mesh;
+  private readonly instances: Instances;
+  private readonly bins: GrassCullBin[] = [];
+  private readonly total: number;
   private gusts: GpuGrassGusts | null = null;
+  private readonly source: Buffer;
+  private readonly packed: Buffer;
+  private readonly args: Buffer;
+  private readonly params: Buffer;
+  private readonly rangeBuffer: Buffer;
+  private readonly cullGroup: GPUBindGroup;
+  private readonly rangeData: Uint32Array;
+  private readonly paramData = new Float32Array(GRASS_CULL_PARAM_FLOATS);
+  private readonly zero = new Uint32Array(1);
+  private quadSize = 0;
+  private detail: GrassDetail = GRASS_DETAIL_HIGH;
+  /** The atlas's trim table (see computeGrassTrim), when it has alpha. */
+  private trimTexture: Texture | null = null;
+  private ranges: GrassCullRanges = { ranges: 0, candidates: 0, widest: 0 };
+  private disposed = false;
 
-  private constructor(geometry: Geometry, layout: GrassRoomLayout) {
+  private constructor(geometry: Geometry, layout: GrassRoomLayout, private readonly culler: GpuGrassCuller) {
     this.group.name = 'grass';
     this.group.position.copy(layout.offset);
     const material = this.material;
@@ -253,40 +334,92 @@ export class GpuGrass {
     material.shader = ODYSSEY_GRASS_SHADER;
     material.side = 'double';
     material.visible = false;
+
+    // Each bin's clumps (already shuffled) back to back.
+    this.total = layout.bins.reduce((sum, clumps) => sum + clumps.length, 0);
+    const data = new Float32Array(this.total * GRASS_INSTANCE_FLOATS);
+    // Roots plus the tallest (widened, bent) blade.
+    const reach = geometryHeight(geometry) * 2.4;
+    const roomBox = new Box3();
+    let start = 0;
     for (const clumps of layout.bins) {
       const box = new Box3();
-      const instances = new Instances(packGrassInstances(clumps, box), GRASS_INSTANCE_FLOATS);
-      // Roots plus the tallest (widened, bent) blade.
-      const sphere = new Sphere();
-      box.getBoundingSphere(sphere);
-      sphere.radius += geometryHeight(geometry) * 2.4;
-      instances.boundingSphere = sphere;
-      const mesh = new Mesh(geometry, material);
-      mesh.name = 'grass-bin';
-      mesh.instances = instances;
-      this.group.add(mesh);
-      this.bins.push({ mesh, instances, box: box.clone().translate(layout.offset), total: clumps.length });
+      data.set(packGrassInstances(clumps, box), start * GRASS_INSTANCE_FLOATS);
+      roomBox.union(box);
+      const sphere = box.getBoundingSphere(new Sphere());
+      sphere.radius += reach;
+      sphere.center.add(layout.offset);
+      this.bins.push({ start, total: clumps.length, box: box.clone().translate(layout.offset), sphere });
+      start += clumps.length;
     }
+
+    const device = culler.device;
+    const bytes = Math.max(GRASS_INSTANCE_BYTES, this.total * GRASS_INSTANCE_BYTES);
+    this.source = new Buffer(device, { label: 'grass-clumps', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
+    this.source.write(data);
+    this.packed = new Buffer(device, { label: 'grass-visible', size: bytes, usage: BufferUsage.STORAGE });
+    this.args = new Buffer(device, { label: 'grass-draw', size: 20, usage: BufferUsage.INDIRECT | BufferUsage.STORAGE | BufferUsage.COPY_DST });
+    this.params = new Buffer(device, { label: 'grass-cull', size: GRASS_CULL_PARAM_FLOATS * 4, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+    this.rangeData = new Uint32Array(Math.max(1, this.bins.length) * GRASS_CULL_RANGE_U32S);
+    this.rangeBuffer = new Buffer(device, { label: 'grass-ranges', size: this.rangeData.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
+    this.cullGroup = device.createBindGroup({
+      label: 'grass-cull',
+      layout: culler.layout,
+      entries: [
+        { binding: 0, resource: { buffer: this.params.handle } },
+        { binding: 1, resource: { buffer: this.rangeBuffer.handle } },
+        { binding: 2, resource: { buffer: this.source.handle } },
+        { binding: 3, resource: { buffer: this.packed.handle } },
+        { binding: 4, resource: { buffer: this.args.handle } },
+      ],
+    });
+
+    const instances = this.instances = Instances.fromBuffer(this.packed.handle, this.total, GRASS_INSTANCE_FLOATS);
+    instances.indirect = this.args.handle;
+    const sphere = roomBox.getBoundingSphere(new Sphere());
+    sphere.radius += reach;
+    instances.boundingSphere = sphere;
+    const mesh = this.mesh = new Mesh(geometry, material);
+    mesh.name = 'grass-clumps';
+    mesh.instances = instances;
+    this.group.add(mesh);
   }
 
   /** Grass for a room layout: the atlas, the AABB lightmap (when the clumps have UVs) and the trample field. */
-  static async create(layout: GrassRoomLayout, look: GrassLook, textures: GpuTextureCache, trample: GpuGrassTrample | null, gusts: GpuGrassGusts | null = null): Promise<GpuGrass | null> {
+  static async create(layout: GrassRoomLayout, look: GrassLook, textures: GpuTextureCache, culler: GpuGrassCuller, trample: GpuGrassTrample | null, gusts: GpuGrassGusts | null = null): Promise<GpuGrass | null> {
     const quadSize = look.quadSize ?? 0;
     if (!(quadSize > 0) || !layout.bins.length) return null;
-    const grass = new GpuGrass(createGrassClumpGeometry(quadSize), layout);
+    const name = (look.textureName || '').trim().toLowerCase() || 'grass';
+    const lightmapName = (layout.lightmap ?? '').toLowerCase();
+    const [atlas, lightmap, alpha] = await Promise.all([
+      textures.load(name),
+      lightmapName && lightmapName !== 'null' ? textures.load(lightmapName) : Promise.resolve(null),
+      typeof textures.alpha === 'function' ? textures.alpha(name) : Promise.resolve(null),
+    ]);
+    if (!atlas || atlas.uploaded.dimension === 'cube') return null;
+    const grass = new GpuGrass(createGrassClumpGeometry(quadSize), layout, culler);
+    grass.quadSize = quadSize;
     const material = grass.material;
     const [r, g, b] = grassTint(look);
     material.color.setRGB(r, g, b);
     material.alphaTest = GRASS_ALPHA_TEST_DEFAULT;
     material.params[0] = quadSize;
     material.params[1] = 1;
-    const name = (look.textureName || '').trim().toLowerCase() || 'grass';
-    const lightmapName = (layout.lightmap ?? '').toLowerCase();
-    const [atlas, lightmap] = await Promise.all([
-      textures.load(name),
-      lightmapName && lightmapName !== 'null' ? textures.load(lightmapName) : Promise.resolve(null),
-    ]);
-    if (!atlas || atlas.uploaded.dimension === 'cube') return null;
+    // Full density and draw distance until update() says otherwise.
+    material.params[15] = 1;
+    material.params[16] = 1;
+    if (alpha) {
+      const trim = computeGrassTrim(alpha.alpha, alpha.width, alpha.height, GRASS_ALPHA_TEST_DEFAULT);
+      const texture = grass.trimTexture = new Texture(culler.device, {
+        label: 'grass-trim',
+        size: [GRASS_TRIM_ROWS, GRASS_TRIM_CELLS],
+        format: 'rgba8unorm',
+        usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST,
+      });
+      culler.device.queue.writeTexture({ texture: texture.handle }, trim as Uint8Array<ArrayBuffer>, { bytesPerRow: GRASS_TRIM_ROWS * 4 }, [GRASS_TRIM_ROWS, GRASS_TRIM_CELLS]);
+      material.setTexture('trimMap', { texture, dimension: '2d' });
+      material.defines.USE_TRIM = true;
+    }
     material.setTexture('map', { texture: atlas.uploaded.texture, dimension: '2d', sampler: GRASS_SAMPLER });
     if (lightmap && lightmap.uploaded.dimension !== 'cube') {
       material.setTexture('lightmap', { texture: lightmap.uploaded.texture, dimension: '2d', sampler: { magFilter: 'linear', minFilter: 'linear' } });
@@ -309,26 +442,42 @@ export class GpuGrass {
 
   /** Clumps across every bin. */
   get clumpCount(): number {
-    return this.bins.reduce((sum, bin) => sum + bin.total, 0);
+    return this.total;
   }
 
-  /** Clumps drawn after the last update. */
+  /** Clumps handed to the cull pass after the last update (the most that draw). */
   get drawnCount(): number {
-    return this.bins.reduce((sum, bin) => sum + (bin.mesh.visible ? bin.instances.count : 0), 0);
+    return this.mesh.visible ? this.ranges.candidates : 0;
+  }
+
+  /** This frame's cull dispatch, or null when no clump is a candidate. */
+  get cullWork(): { group: GPUBindGroup; ranges: number; widest: number } | null {
+    const { ranges, widest } = this.ranges;
+    return ranges > 0 && !this.disposed ? { group: this.cullGroup, ranges, widest } : null;
   }
 
   /**
-   * Per-frame LOD from the camera, the area wind and the trample window
-   * (xy min corner, z size, w 1 when on).
+   * Per-frame LOD and culling from the camera, the area wind, the trample
+   * window (xy min corner, z size, w 1 when on) and the detail level.
+   * Without a frustum every bin the LOD keeps is a candidate.
    */
-  update(camera: Vector3, wind: { x: number; y: number; z: number }, trampleWindow: { x: number; y: number; z: number; w: number } | null): void {
-    for (const bin of this.bins) {
-      bin.box.clampPoint(camera, _closest);
-      const keep = computeGrassLodFraction(_closest.distanceTo(camera));
-      bin.instances.count = grassVisibleInstanceCount(bin.total, keep);
-      bin.mesh.visible = bin.instances.count > 0;
+  update(camera: Vector3, frustum: Frustum | null, wind: { x: number; y: number; z: number }, trampleWindow: { x: number; y: number; z: number; w: number } | null, detail: GrassDetail = GRASS_DETAIL_HIGH): void {
+    this.detail = detail;
+    const ranges = this.ranges = collectGrassCullRanges(this.bins, camera, frustum, this.rangeData, detail);
+    this.mesh.visible = ranges.ranges > 0;
+    if (this.mesh.visible && !this.disposed) {
+      this.instances.count = ranges.candidates;
+      this.rangeBuffer.write(this.rangeData.subarray(0, ranges.ranges * GRASS_CULL_RANGE_U32S));
+      this.writeCullParams(camera, frustum);
+      // The renderer zeroes the count too when it draws the room; a room it
+      // culls still runs the pass, so start from zero either way.
+      this.args.write(this.zero, 4);
+      this.culler.schedule(this);
     }
     const params = this.material.params;
+    params[2] = detail.trim && this.trimTexture ? 1 : 0;
+    params[15] = detail.density;
+    params[16] = 1 / detail.distanceScale;
     params[3] = wind.x; params[4] = wind.y; params[5] = wind.z;
     if (trampleWindow) {
       params[7] = trampleWindow.x; params[8] = trampleWindow.y; params[9] = trampleWindow.z; params[10] = trampleWindow.w;
@@ -339,6 +488,37 @@ export class GpuGrass {
     params[11] = gusts?.count ?? 0;
     if (gusts) { params[12] = gusts.origin.x; params[13] = gusts.origin.y; params[14] = gusts.origin.z; }
     this.material.markDataChanged();
+  }
+
+  private writeCullParams(camera: Vector3, frustum: Frustum | null): void {
+    const p = this.paramData;
+    this.group.updateMatrixWorld();
+    p.set(this.group.matrixWorld.elements, 0);
+    p[16] = camera.x; p[17] = camera.y; p[18] = camera.z; p[19] = this.quadSize;
+    for (let i = 0; i < 4; i++) {
+      const o = 20 + i * 4;
+      const plane = frustum?.planes[i];
+      // No frustum: planes every point is far inside.
+      if (plane) { p[o] = plane.normal.x; p[o + 1] = plane.normal.y; p[o + 2] = plane.normal.z; p[o + 3] = plane.constant; }
+      else { p[o] = 0; p[o + 1] = 0; p[o + 2] = 0; p[o + 3] = 1; }
+    }
+    p[36] = GRASS_CULL_REACH; p[37] = GRASS_CULL_JITTER_SLACK; p[38] = GRASS_CULL_KEEP_SLACK; p[39] = 0;
+    p[40] = this.detail.density; p[41] = 1 / this.detail.distanceScale; p[42] = 0; p[43] = 0;
+    this.params.write(p);
+  }
+
+  /** Free the room's buffers and stop culling it. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.culler.unschedule(this);
+    this.mesh.visible = false;
+    this.source.dispose();
+    this.packed.dispose();
+    this.args.dispose();
+    this.params.dispose();
+    this.rangeBuffer.dispose();
+    this.trimTexture?.dispose();
   }
 }
 

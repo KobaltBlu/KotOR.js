@@ -26,11 +26,17 @@ import {
   iniSwitch,
   screenEffectSwitches,
   tabWindowOffset,
+  stepTab,
   enhancedGraphicsOptionAvailable,
   INI_COLOR_TINT,
   INI_FURY_OVERLAY,
   INI_VISION_WARP,
+  INI_GRASS_QUALITY,
+  INI_GRASS_DISTANCE,
+  sliderLevel,
+  sliderPosition,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { GRASS_DETAIL_HIGH, grassDetail } from "@engine/render/gpu/grassDetail";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
 import { INI_TOUCH_HUD, TouchHudMode } from "@engine/games/mobile-hud/touch-hud-mode";
@@ -40,10 +46,13 @@ function ini(values: Record<string, unknown>) {
 }
 
 describe("enhanced graphics options", () => {
-  it("default to the original look: new features off, the original's screen effects on", () => {
+  it("default to the original look: new features off, the original's screen effects on, grass at High", () => {
+    const grassLevels = [INI_GRASS_QUALITY, INI_GRASS_DISTANCE];
     for (const option of ENHANCED_GRAPHICS_OPTIONS) {
-      expect(readEnhancedGraphicsValue(ini({}), option)).toBe(option.tab === EFFECTS_TAB ? 1 : 0);
+      const original = grassLevels.includes(option.key) ? 2 : option.tab === EFFECTS_TAB ? 1 : 0;
+      expect(readEnhancedGraphicsValue(ini({}), option)).toBe(original);
     }
+    expect(grassDetail(enhancedGraphicsValue(ini({}), INI_GRASS_QUALITY), enhancedGraphicsValue(ini({}), INI_GRASS_DISTANCE))).toEqual(GRASS_DETAIL_HIGH);
   });
 
   it("switch each original screen effect on its own, all under Frame Buffer Effects", () => {
@@ -93,12 +102,21 @@ describe("enhanced graphics options", () => {
     expect(tabWindowOffset(0, 0, count, 3)).toBe(0);
     expect(tabWindowOffset(2, 0, count, 3)).toBe(0);
     expect(tabWindowOffset(3, 0, count, 3)).toBe(1);
-    // Back one stays put while the tab is still in view, and wraps to the start.
+    // Back one stays put while the tab is still in view.
     expect(tabWindowOffset(2, 1, count, 3)).toBe(1);
     expect(tabWindowOffset(0, 1, count, 3)).toBe(0);
     // Never scrolled past the last tab, nor at all when every tab fits.
     expect(tabWindowOffset(3, 5, count, 3)).toBe(count - 3);
     expect(tabWindowOffset(2, 1, 3, 3)).toBe(0);
+  });
+
+  it("steps through the tabs without wrapping past the first or last", () => {
+    const count = ENHANCED_GRAPHICS_TABS.length;
+    expect(stepTab(0, 1, count)).toBe(1);
+    expect(stepTab(1, -1, count)).toBe(0);
+    expect(stepTab(0, -1, count)).toBe(0);
+    expect(stepTab(count - 1, 1, count)).toBe(count - 1);
+    expect(stepTab(0, 1, 1)).toBe(0);
   });
 
   it("fill every tab", () => {
@@ -141,16 +159,47 @@ describe("enhanced graphics options", () => {
     for (const option of ENHANCED_GRAPHICS_OPTIONS.filter((o) => o.values.length === 2)) {
       expect(enhancedGraphicsChecks(option)).toEqual([{ option, value: 1, label: option.label }]);
     }
-    const tone = findEnhancedGraphicsOption(INI_TONE_MAPPING)!;
-    expect(enhancedGraphicsChecks(tone).map((c) => [c.label, c.value])).toEqual([["Tone Mapping: Neutral", 1], ["Tone Mapping: Filmic", 2]]);
+    const modes = { key: "Graphics Options.Test", label: "Test", description: "", tab: 0, values: ["Off", "A", "B"], defaultValue: 0 };
+    expect(enhancedGraphicsChecks(modes).map((c) => [c.label, c.value])).toEqual([["Test: A", 1], ["Test: B", 2]]);
   });
 
   it("ticks one mode at a time and unticking the ticked mode turns the option off", () => {
-    const [neutral, filmic] = enhancedGraphicsChecks(findEnhancedGraphicsOption(INI_TONE_MAPPING)!);
-    expect(toggleEnhancedGraphicsCheck(0, filmic, true)).toBe(2);
-    expect(toggleEnhancedGraphicsCheck(2, neutral, true)).toBe(1);
-    expect(toggleEnhancedGraphicsCheck(1, neutral, false)).toBe(0);
-    expect(toggleEnhancedGraphicsCheck(2, neutral, false)).toBe(2);
+    const modes = { key: "Graphics Options.Test", label: "Test", description: "", tab: 0, values: ["Off", "A", "B"], defaultValue: 0 };
+    const [a, b] = enhancedGraphicsChecks(modes);
+    expect(toggleEnhancedGraphicsCheck(0, b, true)).toBe(2);
+    expect(toggleEnhancedGraphicsCheck(2, a, true)).toBe(1);
+    expect(toggleEnhancedGraphicsCheck(1, a, false)).toBe(0);
+    expect(toggleEnhancedGraphicsCheck(2, a, false)).toBe(2);
+  });
+
+  it("shows tone mapping as a None / Neutral / Filmic slider, stored as before", () => {
+    const tone = findEnhancedGraphicsOption(INI_TONE_MAPPING)!;
+    expect(tone.slider).toBe(true);
+    expect(tone.values).toEqual(["None", "Neutral", "Filmic"]);
+    expect(enhancedGraphicsChecks(tone)).toEqual([]);
+    expect(readEnhancedGraphicsValue(ini({}), tone)).toBe(0);
+    expect(readEnhancedGraphicsValue(ini({ [INI_TONE_MAPPING]: 2 }), tone)).toBe(2);
+    expect(storedEnhancedGraphicsValue(tone, 1)).toBe(1);
+  });
+
+  it("shows grass quality and draw distance as Low / Medium / High sliders, not boxes", () => {
+    for (const key of [INI_GRASS_QUALITY, INI_GRASS_DISTANCE]) {
+      const option = findEnhancedGraphicsOption(key)!;
+      expect(enhancedGraphicsOptionsForTab(2)).toContain(option);
+      expect(option.slider).toBe(true);
+      expect(option.values).toEqual(["Low", "Medium", "High"]);
+      expect(enhancedGraphicsChecks(option)).toEqual([]);
+      expect(readEnhancedGraphicsValue(ini({ [key]: "0" }), option)).toBe(0);
+      expect(readEnhancedGraphicsValue(ini({ [key]: 9 }), option)).toBe(2);
+    }
+  });
+
+  it("snaps a slider's thumb to the nearest stop and places each stop", () => {
+    expect([0, 0.2, 0.26, 0.5, 0.74, 0.8, 1].map((p) => sliderLevel(p, 3))).toEqual([0, 0, 1, 1, 1, 2, 2]);
+    expect([-1, 2, Number.NaN].map((p) => sliderLevel(p, 3))).toEqual([0, 2, 0]);
+    expect([0, 1, 2].map((l) => sliderPosition(l, 3))).toEqual([0, 0.5, 1]);
+    for (let l = 0; l < 3; l++) expect(sliderLevel(sliderPosition(l, 3), 3)).toBe(l);
+    expect(sliderLevel(0.7, 1)).toBe(0);
   });
 
   it("lists the touch HUD under Display, reading and writing the setting it already had", () => {
