@@ -1,4 +1,4 @@
-import { MathUtils, Vector3 } from "@math";
+import { Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { ActionType } from '@core/enums/actions/ActionType';
 import { AnimationPlaybackMode } from '@core/enums/animation/AnimationPlaybackMode';
@@ -36,7 +36,7 @@ import {
   resolveOverlayStopFlags,
   resolveOverlayStartFlags,
 } from '@engine/module/animation/resolvePlaybackMode';
-import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
+import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
 import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movement-rate';
@@ -879,6 +879,9 @@ export class CreatureAnimationService {
     this.host.lookAtObject = oObject;
   }
 
+  /** Where the head looks from (its hturn bone, in the world). */
+  private readonly headOrigin = new Vector3();
+
   private unwindHeadTrackingLook(){
     if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.hturn_g) return;
     this.host.headTrackingAngle = 0;
@@ -920,29 +923,35 @@ export class CreatureAnimationService {
     let targetYaw = 0;
     let targetPitch = 0;
 
-    const reticle = this.host.lookAtObject.getReticleNode();
+    // A creature is looked at in the eyes (its camerahook), anything else at its reticle.
+    const target = this.host.lookAtObject;
+    const eyes = target.model instanceof GpuOdysseyModel ? target.model.findNode('camerahook') : undefined;
+    const reticle = eyes ?? target.getReticleNode();
     if(reticle){
       this.host.lookAtPosition.copy(reticle.getWorldPosition(this.host.lookAtPosition));
-    }else if(this.host.lookAtObject.position){
-      this.host.lookAtPosition.copy(this.host.lookAtObject.position);
+    }else if(target.position){
+      this.host.lookAtPosition.copy(target.position);
     }else{
       this.host.lookAtObject = undefined;
       this.unwindHeadTrackingLook();
       return;
     }
-    const dx = this.host.lookAtPosition.x - this.host.position.x;
-    const dy = this.host.lookAtPosition.y - this.host.position.y;
-    const dz = this.host.lookAtPosition.z - (this.host.position.z + this.host.getCameraHeight());
+    // Measured from the head itself, as posed.
+    const hturn = this.host.model.hturn_g;
+    const origin = hturn.getWorldPosition(this.headOrigin);
+    const dx = this.host.lookAtPosition.x - origin.x;
+    const dy = this.host.lookAtPosition.y - origin.y;
+    const dz = this.host.lookAtPosition.z - origin.z;
     const horizontalDist = Math.sqrt(dx * dx + dy * dy);
 
     const worldAngleToTarget = Math.atan2(dy, dx);
     const bodyFacing = this.host.rotation.z + Math.PI / 2;
     const relativeYaw = Utility.NormalizeRadian(worldAngleToTarget - bodyFacing);
-    const relativePitch = Math.atan2(dz, horizontalDist);
+    const elevation = Math.atan2(dz, horizontalDist);
 
     if(Math.abs(relativeYaw) <= this.host.headMaxHorizontalAngle){
       targetYaw = relativeYaw;
-      targetPitch = MathUtils.clamp(relativePitch, -this.host.headMaxVerticalAngle, this.host.headMaxVerticalAngle);
+      targetPitch = headLookPitch(elevation, headWorldPitch(hturn.matrixWorld), appliedHeadLookPitch(hturn), this.host.headMaxVerticalAngle);
     }
 
     const CreatureClass = this.host.constructor as any;

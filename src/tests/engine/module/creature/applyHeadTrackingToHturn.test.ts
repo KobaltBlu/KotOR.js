@@ -5,7 +5,7 @@
  * @jest-environment node
  */
 import { describe, expect, test } from '@jest/globals';
-import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
+import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
 
 function makeHturn(x: number, z = 0) {
   return { rotation: { x, z }, userData: {} as Record<string, unknown> };
@@ -111,5 +111,33 @@ describe('applyHeadTrackingToHturn', () => {
     applyHeadTrackingToHturn(hturn, 0, -0.2618);
     expect(hturn.userData._hturnAnimX).toBeCloseTo(0);
     expect(hturn.rotation.x).toBeCloseTo(-0.2618);
+  });
+});
+
+describe('headLookPitch', () => {
+  const limit = Math.PI / 3;
+
+  test('takes the animation bow out, so the head ends level with a level target', () => {
+    // Listen bows the neck 0.227 down; last frame's look put 0.095 more on top.
+    const pitch = headLookPitch(0, -0.322, -0.095, limit);
+    expect(pitch).toBeCloseTo(0.227);
+    // The head then points where the target is: posed bow plus look.
+    expect(-0.227 + pitch).toBeCloseTo(0);
+  });
+
+  test('aims up and down with the target, within the limit', () => {
+    expect(headLookPitch(0.2, 0, 0, limit)).toBeCloseTo(0.2);
+    expect(headLookPitch(-0.3, 0, 0, limit)).toBeCloseTo(-0.3);
+    expect(headLookPitch(2, 0, 0, limit)).toBeCloseTo(limit);
+  });
+
+  test('reads the head world pitch from its forward axis and the look already applied', () => {
+    const down = -0.3;
+    const elements = [1, 0, 0, 0, 0, Math.cos(down), Math.sin(down), 0, 0, -Math.sin(down), Math.cos(down), 0, 0, 0, 0, 1];
+    expect(headWorldPitch({ elements })).toBeCloseTo(down);
+    const hturn = makeHturn(0.1745);
+    expect(appliedHeadLookPitch(hturn)).toBe(0);
+    applyHeadTrackingToHturn(hturn, 0.2, -0.1);
+    expect(appliedHeadLookPitch(hturn)).toBeCloseTo(-0.1);
   });
 });
