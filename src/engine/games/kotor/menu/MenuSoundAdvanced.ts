@@ -2,6 +2,7 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUICheckBox } from "@engine/gui";
+import { isForceSoftware } from "@engine/runtime/iniStartupOptions";
 
 /** sound advanced options description TLKs (K1). */
 const TLK_DESC_FORCESOFTWARE = 0xbdc1;
@@ -49,11 +50,8 @@ export class MenuSoundAdvanced extends GameMenu {
     return new Promise<void>((resolve, reject) => {
       this.CB_FORCESOFTWARE.attachINIProperty('Sound Options.Force Software');
       this.CB_FORCESOFTWARE.onValueChanged = () => {
-        if(GameState.iniConfig.getProperty('Sound Options.Force Software') == 1){
-          AudioEngine.GetAudioEngine().setReverbState(false);
-        }else{
-          AudioEngine.GetAudioEngine().setReverbState(true);
-        }
+        AudioEngine.ForceSoftware = isForceSoftware(GameState.iniConfig);
+        AudioEngine.GetAudioEngine().applyForceSoftware();
       };
 
       this.BTN_BACK.addEventListener('click', (e) => {

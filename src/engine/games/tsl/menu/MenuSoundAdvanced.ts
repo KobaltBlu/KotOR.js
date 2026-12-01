@@ -2,6 +2,7 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { GameState } from "@engine/runtime/GameState";
 import type { GUILabel, GUIListBox, GUICheckBox, GUIButton } from "@engine/gui";
 import { MenuSoundAdvanced as K1_MenuSoundAdvanced } from "@engine/games/kotor/menu/MenuSoundAdvanced";
+import { isForceSoftware } from "@engine/runtime/iniStartupOptions";
 
 /** sound advanced options description TLKs (TSL). */
 const TLK_DESC_FORCESOFTWARE = 0xbe4e;
@@ -45,11 +46,8 @@ export class MenuSoundAdvanced extends K1_MenuSoundAdvanced {
     return new Promise<void>((resolve, reject) => {
       this.CB_FORCESOFTWARE.attachINIProperty('Sound Options.Force Software');
       this.CB_FORCESOFTWARE.onValueChanged = () => {
-        if(GameState.iniConfig.getProperty('Sound Options.Force Software') == 1){
-          AudioEngine.GetAudioEngine().setReverbState(false);
-        }else{
-          AudioEngine.GetAudioEngine().setReverbState(true);
-        }
+        AudioEngine.ForceSoftware = isForceSoftware(GameState.iniConfig);
+        AudioEngine.GetAudioEngine().applyForceSoftware();
       };
 
       this.BTN_CANCEL.addEventListener('click', (e) => {

@@ -225,6 +225,7 @@ export class GameInitializer {
       KotOR.GameState.iniConfig = new KotOR.INIConfig('swkotor.ini', KotOR.INIConfig.defaultConfigs.swKotOR);
     }
     await KotOR.GameState.iniConfig.load();
+    KotOR.applyIniStartupOptions(KotOR.GameState.iniConfig);
     KotOR.GameState.SWRuleSet.setIniConfig(KotOR.GameState.iniConfig);
     KotOR.GameState.AutoPauseManager.INIConfig = KotOR.GameState.iniConfig;
 

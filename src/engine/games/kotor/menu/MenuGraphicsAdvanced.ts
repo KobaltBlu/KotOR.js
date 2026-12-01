@@ -20,6 +20,7 @@ import {
   setGuiControlTag,
   setGuiControlText,
 } from "@engine/gui/guiLayoutEdit";
+import { normalizeAnisotropy } from "@engine/runtime/iniStartupOptions";
 
 /** graphics advanced options description TLKs (K1). */
 const TLK_SOFT_SHADOWS = 0xbb51;
@@ -487,13 +488,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
   }
 
   private normalizeAnisotropy(value: number): number {
-    let level = Math.max(1, Math.floor(Number(value) || DEFAULT_ANISOTROPY));
-    // Snap down to the nearest power of two (anisotropy ladder).
-    let pow = 1;
-    while(pow * 2 <= level && pow < 16){
-      pow *= 2;
-    }
-    return Math.min(pow, this.getMaxAnisotropy());
+    return normalizeAnisotropy(value, this.getMaxAnisotropy());
   }
 
   private normalizeAntiAlias(value: number): number {

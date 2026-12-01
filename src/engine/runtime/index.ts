@@ -13,4 +13,5 @@ export * from "@engine/runtime/post-load-reveal-fade";
 export * from "@engine/runtime/ModuleLoadCoordinator";
 export * from "@engine/runtime/ModulePlayEntrySequence";
 export * from "@engine/runtime/INIConfig";
+export * from "@engine/runtime/iniStartupOptions";
 export * from "@engine/runtime/EngineLocation";
