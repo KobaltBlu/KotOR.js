@@ -8,13 +8,10 @@ import { chromeFrameDimension } from "@engine/gui/guiChrome";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import type { GFFStruct } from "@core/resource/GFFStruct";
+import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
 /** colorRed — feedback ATTACK rows. */
 const COLOR_RED = { r: 1, g: 0, b: 0 };
-/** colorBlue — feedback INFO rows. */
-const COLOR_BLUE = { r: 0, g: 0.658824, b: 0.980392 };
-/** colorYellow — LabelHilight selection. */
-const COLOR_YELLOW = { r: 0.980392, g: 1, b: 0 };
 
 /**
  * GUIMessageItem class.
@@ -36,7 +33,7 @@ export class GUIMessageItem extends GUIProtoItem {
     super(menu, control, parent, scale);
     // Height is set explicitly after wrap measure (ideal + 2*borderDim).
     this.listRowAlignExtentToWrappedText = false;
-    this.defaultHighlightColor.setRGB(COLOR_YELLOW.r, COLOR_YELLOW.g, COLOR_YELLOW.b);
+    this.defaultHighlightColor.setRGB(...rgbArgs(guiTextPalette().highlight));
   }
 
   /**
@@ -74,7 +71,7 @@ export class GUIMessageItem extends GUIProtoItem {
       if(entry.color === FeebackMessageColor.ATTACK){
         this.defaultColor.setRGB(COLOR_RED.r, COLOR_RED.g, COLOR_RED.b);
       }else{
-        this.defaultColor.setRGB(COLOR_BLUE.r, COLOR_BLUE.g, COLOR_BLUE.b);
+        this.defaultColor.setRGB(...rgbArgs(guiTextPalette().standard));
       }
       this.setTextColor(this.defaultColor.r, this.defaultColor.g, this.defaultColor.b);
       this.text.color.copy(this.defaultColor);

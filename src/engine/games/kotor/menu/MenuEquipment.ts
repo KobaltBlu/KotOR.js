@@ -9,7 +9,7 @@ import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorS
 import { Item } from "@engine/module/Item";
 import type { Creature } from "@engine/module/Creature";
 import {
-  EQUIP_COLOR_BLUE,
+  equipStandardColor,
   EQUIP_COLOR_GREEN,
   STR_BACK,
   STR_CANCEL,
@@ -34,6 +34,7 @@ import {
   isOffHandSlot,
   isTwoHandedWeapon,
 } from "@engine/games/equipment-menu-utils";
+import { rgbArgs } from "@engine/gui/guiTextPalette";
 
 type EquipListNode = Item | GUIItemEquipped | GUIItemNone;
 
@@ -403,7 +404,7 @@ export class MenuEquipment extends GameMenu {
     }else{
       this.LBL_CANTEQUIP?.hide();
       this.BTN_EQUIP.disableSelection = false;
-      this.BTN_EQUIP?.setTextColor(EQUIP_COLOR_BLUE.r, EQUIP_COLOR_BLUE.g, EQUIP_COLOR_BLUE.b);
+      this.BTN_EQUIP?.setTextColor(...rgbArgs(equipStandardColor()));
       if(!this.equipmentSelectionActive){
         for(const lbl of combatLabels){
           lbl?.show();
@@ -621,7 +622,7 @@ export class MenuEquipment extends GameMenu {
   protected setStatLabel(label: GUILabel | undefined, text: string, better: boolean) {
     if(!label) return;
     label.setText(text);
-    const c = better ? EQUIP_COLOR_GREEN : EQUIP_COLOR_BLUE;
+    const c = better ? EQUIP_COLOR_GREEN : equipStandardColor();
     label.setTextColor(c.r, c.g, c.b);
   }
 

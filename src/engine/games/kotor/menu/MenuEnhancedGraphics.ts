@@ -23,11 +23,7 @@ import {
   type EnhancedGraphicsCheck,
   type EnhancedGraphicsOption,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
-
-/** colorYellow — the open tab. */
-const TAB_YELLOW = { r: 0.980392, g: 1, b: 0 };
-/** colorStandardBlue — the other tabs. */
-const TAB_BLUE = { r: 0, g: 0.658824, b: 0.980392 };
+import { guiTextPalette } from "@engine/gui/guiTextPalette";
 
 export const ENHANCED_GRAPHICS_TITLE = 'Enhanced Graphics';
 
@@ -267,7 +263,7 @@ export class MenuEnhancedGraphics extends GameMenu {
       button.show();
       button.setText(name);
       if(!button.setTextColor) return;
-      const c = tab === this.tab ? TAB_YELLOW : TAB_BLUE;
+      const c = tab === this.tab ? guiTextPalette().highlight : guiTextPalette().standard;
       button.setTextColor(c.r, c.g, c.b);
       button.defaultColor?.setRGB(c.r, c.g, c.b);
     });

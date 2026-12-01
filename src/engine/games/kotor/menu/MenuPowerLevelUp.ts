@@ -12,10 +12,8 @@ import {
   type ForcePowerChooser,
 } from "@engine/rules/force-power-chart";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
-import { SkillFlowStatus, SKILL_FLOW_COLOR_YELLOW } from "@engine/gui/protoitem/protoItemHelpers";
-
-/** Enabled Select button text colour. */
-const COLOR_SELECT_ENABLED = { r: 0, g: 0.658824, b: 0.980392 };
+import { SkillFlowStatus } from "@engine/gui/protoitem/protoItemHelpers";
+import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
 /**
  * MenuPowerLevelUp — (pwrlvlup) the level-up force power chart: each row a
@@ -172,8 +170,8 @@ export class MenuPowerLevelUp extends GameMenu {
     const enabled = status === SkillFlowStatus.Available || status === SkillFlowStatus.Chosen;
     btn.disableSelection = !enabled;
     if(enabled){
-      btn.setBorderColor?.(SKILL_FLOW_COLOR_YELLOW.r, SKILL_FLOW_COLOR_YELLOW.g, SKILL_FLOW_COLOR_YELLOW.b);
-      btn.setTextColor?.(COLOR_SELECT_ENABLED.r, COLOR_SELECT_ENABLED.g, COLOR_SELECT_ENABLED.b);
+      btn.setBorderColor?.(...rgbArgs(guiTextPalette().selectBorder));
+      btn.setTextColor?.(...rgbArgs(guiTextPalette().standard));
     }else{
       btn.setTextColor?.(0.5, 0.5, 0.5);
     }

@@ -6,11 +6,8 @@ import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import type { Keymap } from "@engine/controls";
+import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
-/** colorYellow (active filter / capture border). */
-const COLOR_YELLOW = { r: 0.980392, g: 1, b: 0 };
-/** colorStandardBlue (idle binding border). */
-const COLOR_BLUE = { r: 0, g: 0.658824, b: 0.980392 };
 /** colorPurple (dirty / pending remap border). */
 const COLOR_PURPLE = { r: 0.95, g: 0, b: 0.85 };
 /** TLK 0xBC10 — unassigned key display. */
@@ -134,7 +131,7 @@ export class GUIKeyMapItem extends GUIProtoItem {
     this.capturing = capturing;
     if(!this.buttonKey) return;
     if(capturing){
-      this.buttonKey.setBorderColor(COLOR_YELLOW.r, COLOR_YELLOW.g, COLOR_YELLOW.b);
+      this.buttonKey.setBorderColor(...rgbArgs(guiTextPalette().highlight));
       // SetCaptureEvent — SetPulsingAlpha(1, 1, 1) edges + fill
       this.buttonKey.setPulsingAlpha(true, true, true);
     }else{
@@ -145,7 +142,7 @@ export class GUIKeyMapItem extends GUIProtoItem {
 
   applyBindingColors(){
     if(!this.buttonLabel || !this.buttonKey) return;
-    const c = this.node.editDirty ? COLOR_PURPLE : COLOR_BLUE;
+    const c = this.node.editDirty ? COLOR_PURPLE : guiTextPalette().standard;
     this.buttonLabel.setBorderColor(c.r, c.g, c.b);
     this.buttonKey.setBorderColor(c.r, c.g, c.b);
     if(!this.node.remappable){
