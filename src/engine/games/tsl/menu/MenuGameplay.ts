@@ -2,6 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { SWDifficulty } from "@engine/rules/SWDifficulty";
 import type { GUILabel, GUICheckBox, GUIButton, GUIListBox } from "@engine/gui";
 import { MenuGameplay as K1_MenuGameplay } from "@engine/games/kotor/menu/MenuGameplay";
+import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
 
 /**
  * gameplay options description TLKs (ctor custom_value / OnEnterSlot).
@@ -103,6 +104,10 @@ export class MenuGameplay extends K1_MenuGameplay {
       });
 
       this.CB_LEVELUP.attachINIProperty('Game Options.Auto Level Up NPCs');
+      // Turning it on levels the party members who are ready now.
+      this.CB_LEVELUP.onValueChanged = () => {
+        if(isAutoLevelUpNPCs(GameState.iniConfig)) GameState.PartyManager.AutoLevelUpNPCs();
+      };
       this.CB_INVERTCAM.attachINIProperty('Game Options.Mouse Look');
       this.CB_AUTOSAVE.attachINIProperty('Game Options.AutoSave');
       this.CB_REVERSE_INGAME.attachINIProperty('Game Options.Reverse Ingame YAxis');

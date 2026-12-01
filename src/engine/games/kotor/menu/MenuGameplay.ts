@@ -2,6 +2,7 @@ import type { SWDifficulty } from "@engine/rules/SWDifficulty";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUICheckBox } from "@engine/gui";
+import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
 
 /**
  * gameplay options description TLKs (ctor custom_value / OnEnterSlot).
@@ -90,6 +91,10 @@ export class MenuGameplay extends GameMenu {
       });
 
       this.CB_LEVELUP.attachINIProperty('Game Options.Auto Level Up NPCs');
+      // Turning it on levels the party members who are ready now.
+      this.CB_LEVELUP.onValueChanged = () => {
+        if(isAutoLevelUpNPCs(GameState.iniConfig)) GameState.PartyManager.AutoLevelUpNPCs();
+      };
       this.CB_INVERTCAM.attachINIProperty('Game Options.Mouse Look');
       this.CB_AUTOSAVE.attachINIProperty('Game Options.AutoSave');
       this.CB_REVERSE.attachINIProperty('Game Options.Reverse Minigame YAxis');

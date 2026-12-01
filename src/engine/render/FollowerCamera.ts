@@ -12,6 +12,7 @@ import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { Mouse } from "@engine/controls/Mouse";
+import { ingameMouseLookY } from "@engine/controls/gameplayOptions";
 
 const HALF_PI = Math.PI / 2;
 const EASE_THRESHOLD = Math.PI / 2;
@@ -706,7 +707,7 @@ export class FollowerCamera {
 
     // Mouse look — GetMouseSenSetting scale; yaw direct, pitch via RK4 when no axis
     const mx = Mouse.MouseX - Mouse.OldMouseX;
-    const my = Mouse.MouseY - Mouse.OldMouseY;
+    const my = ingameMouseLookY(Mouse.MouseY - Mouse.OldMouseY, GameState.iniConfig);
     if(mx || my){
       const sens = Mouse.getSensitivityDegrees();
       const norm = FollowerCamera.MOUSE_DELTA_NORMALIZE_PX;

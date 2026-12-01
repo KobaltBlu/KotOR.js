@@ -41,6 +41,7 @@ import { TalentFeatSerializer } from "@engine/module/serialization/TalentFeatSer
 import { TalentSkillSerializer } from "@engine/module/serialization/TalentSkillSerializer";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
 
 /** Force-power labels resolved against spells.2da for the combat-test PC. */
 const GENERATE_PLAYER_SPELL_LABELS: readonly string[] = [
@@ -2418,6 +2419,19 @@ export class PartyManager {
   }
 
   /**
+   * Auto Level Up NPCs: level every party member but the player character who
+   * has the experience for it (on XP, and when the option is turned on).
+   */
+  static AutoLevelUpNPCs(){
+    for(const member of PartyManager.party){
+      if(!member || member === PartyManager.Player) continue;
+      if(member.canLevelUp?.()){
+        GameState.LevelUpManager.autoLevelUp(member);
+      }
+    }
+  }
+
+  /**
    * Give XP to the party (DistributeExperience).
    * Adds to PT_XP_POOL and awards the full amount to each active party member + player.
    */
@@ -2444,6 +2458,9 @@ export class PartyManager {
       }else{
         PartyManager.Player.experience += amount;
       }
+    }
+    if(isAutoLevelUpNPCs(GameState.iniConfig)){
+      PartyManager.AutoLevelUpNPCs();
     }
 
     GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.PLOT_XP_RECEIVED);
