@@ -7,6 +7,7 @@ import {
   cloneGuiControl, findGuiControl, getGuiControlExtent, getGuiControlsField, getMaxGuiControlId,
   insertGuiMoveToAbove, setGuiControlExtent, setGuiControlId, setGuiControlTag, setGuiControlText,
 } from "@engine/gui/guiLayoutEdit";
+import { INI_BRIGHTNESS, brightnessToSlider, readBrightness, sliderToBrightness } from "@engine/render/gpu/brightnessOption";
 
 /**
  * graphics options description TLKs (ctor custom_value / OnEnterSlot).
@@ -110,9 +111,9 @@ export class MenuGraphics extends GameMenu {
         this.manager.GUIOptions.open();
       });
 
-      this.SLI_GAMMA.onValueChanged = (value: any) => {
-        let contrast = (50 * ((value*2) - 1) )*-1;
-        GameState.canvas.style.filter = 'contrast('+(100 + contrast)+'%)';
+      // The renderer reads the brightness from the INI every frame.
+      this.SLI_GAMMA.onValueChanged = (value: number) => {
+        GameState.iniConfig.setProperty(INI_BRIGHTNESS, sliderToBrightness(Number(value)));
       };
 
       this.BTN_RESOLUTION.addEventListener('click', (e) => {
@@ -141,6 +142,7 @@ export class MenuGraphics extends GameMenu {
 
   show() {
     super.show();
+    this.SLI_GAMMA?.setValue(brightnessToSlider(readBrightness(GameState.iniConfig)));
     this.setDescription(TLK_DESC_GAMMA);
   }
 

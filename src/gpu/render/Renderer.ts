@@ -429,6 +429,15 @@ export class Renderer {
   private shadowFrameKey = -1;
   private readonly itemPool: DrawItem[] = [];
   private presentGroup: GPUBindGroup | null = null;
+  /** The present pass's parameters: x the display gamma. */
+  private presentParams: Buffer | null = null;
+  private presentGamma = Number.NaN;
+  /**
+   * Display gamma, applied to the whole frame as it reaches the screen
+   * (output = input ^ gamma, after exposure). 1 leaves it as drawn; below 1
+   * brightens, above 1 darkens.
+   */
+  displayGamma = 1;
   private distortionGroup: GPUBindGroup | null = null;
   private distortionGroupKey = '';
   private presentGroupGeneration = -1;
@@ -508,7 +517,10 @@ export class Renderer {
       { binding: 0, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
       { binding: 1, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
     ]);
-    this.layouts.get('present', [{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } }]);
+    this.layouts.get('present', [
+      { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
+      { binding: 1, visibility: ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+    ]);
     this.layouts.get('depth-resolve', [{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth', multisampled: true } }]);
     this.layouts.get('distortion', [
       { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
@@ -805,6 +817,7 @@ export class Renderer {
 
   dispose(): void {
     this.graph.dispose();
+    this.presentParams?.dispose();
     this.culler?.dispose();
     this.skinner.dispose();
     this.volumetric.dispose();
@@ -1841,12 +1854,21 @@ export class Renderer {
           primitive: { topology: 'triangle-list' },
         }));
         const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        const params = this.presentParams ??= new Buffer(this.device, { label: 'present-params', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+        const gamma = Number.isFinite(this.displayGamma) && this.displayGamma > 0 ? this.displayGamma : 1;
+        if (gamma !== this.presentGamma) {
+          this.presentGamma = gamma;
+          params.write(new Float32Array([gamma, 0, 0, 0]));
+        }
         if (!this.presentGroup || this.presentGroupGeneration !== this.targets.generation) {
           this.presentGroupGeneration = this.targets.generation;
           this.presentGroup = this.device.createBindGroup({
             label: 'present',
             layout: this.layouts.get('present', []),
-            entries: [{ binding: 0, resource: color.createView() }],
+            entries: [
+              { binding: 0, resource: color.createView() },
+              { binding: 1, resource: { buffer: params.handle } },
+            ],
           });
         }
         const pass = encoder.beginRenderPass({
