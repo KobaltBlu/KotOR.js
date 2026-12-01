@@ -93,6 +93,10 @@ export class MenuStatusSummary extends GameMenu {
       }),
     };
 
+    // The summary sits in the middle of the screen, whatever offset the layout gives it.
+    this.tGuiPanel.extent.top = 0;
+    this.tGuiPanel.extent.left = 0;
+
     this.BTN_OK.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
