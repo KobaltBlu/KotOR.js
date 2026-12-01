@@ -8,7 +8,9 @@ import type { Sphere } from '@math';
  *
  * Instanced meshes are drawn dynamically: never bundled, GPU culled or
  * drawn into shadow maps. `count` may be lowered every frame to draw a prefix
- * (distance LOD); call markChanged() after editing `data`.
+ * (distance LOD); call markChanged() after editing `data`. With `indirect`
+ * set, the instance count comes from the GPU instead (`count` > 0 just
+ * keeps the mesh drawn).
  *
  * `Instances.fromBuffer` wraps storage the GPU itself writes (a compute
  * simulation): the renderer binds that buffer as is and never uploads.
@@ -22,6 +24,14 @@ export class Instances {
   boundingSphere: Sphere | null = null;
   /** GPU-owned storage bound instead of `data` (null: upload `data`). */
   buffer: GPUBuffer | null = null;
+  /**
+   * Indirect draw arguments the GPU fills with the instance count (a compute
+   * pass culling into `buffer`); null draws `count` directly. Each frame the
+   * mesh is drawn, the renderer writes the arguments' other fields (index
+   * count, first index, base vertex) and an instance count of 0 before any
+   * compute job runs. The buffer needs INDIRECT and COPY_DST usage.
+   */
+  indirect: GPUBuffer | null = null;
   private externalCapacity = -1;
 
   /** Instances read from a GPU buffer holding `capacity` records of `stride` floats. */

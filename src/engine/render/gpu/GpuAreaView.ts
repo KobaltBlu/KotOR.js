@@ -22,7 +22,7 @@ import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
 import { GpuLightGizmos } from "@engine/render/gpu/GpuLightGizmos";
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
-import { GpuGrass, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
+import { GpuGrass, GpuGrassCuller, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
 import { GpuParticleSystem, registerParticleShader, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
 import { GpuWeather } from "@engine/render/gpu/GpuWeather";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
@@ -133,6 +133,8 @@ export class GpuAreaView {
   private readonly grass = new Map<string, GpuGrass>();
   private trample: GpuGrassTrample | null = null;
   private grassGusts: GpuGrassGusts | null = null;
+  /** Culls each room's grass on the GPU (a renderer compute job). */
+  private readonly grassCuller: GpuGrassCuller;
   private staged: StagedLight[] = [];
   private readonly shadowSelector = new GpuShadowSelector();
   private readonly sceneLights: GpuOdysseyLight[] = [];
@@ -225,6 +227,8 @@ export class GpuAreaView {
     this.probes = new GpuReflectionProbes(gpu.device);
     this.planar = new GpuPlanarReflections(gpu.device);
     registerGrassShader(this.renderer.shaders);
+    this.grassCuller = new GpuGrassCuller(gpu.device);
+    this.renderer.computeJobs.add(this.grassCuller);
     registerParticleShader(this.renderer.shaders);
     this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
     this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
@@ -617,6 +621,8 @@ export class GpuAreaView {
   frame(): void {
     // The graphics options' anisotropy, on world and lightmap textures.
     this.renderer.anisotropy = TextureLoader.Anisotropy;
+    // Grass rooms schedule their culling again as they update.
+    this.grassCuller.begin();
     if (this.movie.sync(GameState.VideoManager?.movieFrame)) {
       this.frameMovie();
       return;
@@ -758,7 +764,10 @@ export class GpuAreaView {
       model.disposeEmitters();
     }
     this.roomAnimators.clear();
-    for (const grass of this.grass.values()) this.scene.remove(grass.group);
+    for (const grass of this.grass.values()) {
+      this.scene.remove(grass.group);
+      grass.dispose();
+    }
     this.grass.clear();
     this.rooms.clear();
     this.probes.clear();
@@ -901,8 +910,12 @@ export class GpuAreaView {
     const field = GameState.grassManager?.trample;
     if (field && !this.trample) this.trample = new GpuGrassTrample(this.gpu.device, field.size);
     this.grassGusts ??= new GpuGrassGusts(this.gpu.device);
-    const grass = await GpuGrass.create(layout, look, this.textures, this.trample, this.grassGusts);
-    if (!grass || this.disposed || this.area !== GameState.module?.area) return;
+    const grass = await GpuGrass.create(layout, look, this.textures, this.grassCuller, this.trample, this.grassGusts);
+    if (!grass) return;
+    if (this.disposed || this.area !== GameState.module?.area) {
+      grass.dispose();
+      return;
+    }
     grass.group.name = `grass_${name}`;
     this.scene.add(grass.group);
     grass.group.updateMatrixWorld(true);
@@ -923,7 +936,7 @@ export class GpuAreaView {
       const grass = room.roomName ? this.grass.get(room.roomName) : undefined;
       if (!grass) continue;
       grass.group.visible = wanted && !!room.model?.visible;
-      if (grass.group.visible) grass.update(camera, wind, field && this.trample ? field.window : null);
+      if (grass.group.visible) grass.update(camera, this.camera.frustum, wind, field && this.trample ? field.window : null);
     }
   }
 

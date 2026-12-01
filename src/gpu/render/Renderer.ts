@@ -398,6 +398,8 @@ export class Renderer {
   /** Bumped when material sampling changes, so texture groups and bundles rebuild. */
   private samplerRevision = 0;
   private readonly instanceResources = new WeakMap<Instances, InstanceResources>();
+  /** Scratch for an instanced mesh's indirect arguments (baseVertex is read as i32; it is never negative here). */
+  private readonly instanceArgs = new Uint32Array(5);
   /**
    * Compute work encoded every frame before culling, shadows and the forward
    * pass (particle simulation): add a job once, remove it when done.
@@ -925,17 +927,17 @@ export class Renderer {
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
       if (mesh.material.distortionMask) {
         this.distortionMasks.push(item);
-        if (mesh.instances) this.syncInstances(mesh.instances, index);
+        if (mesh.instances) this.syncInstances(mesh.instances, index, item);
         continue;
       }
       if (mesh.overlay) {
         this.overlayItems.push(item);
-        if (mesh.instances) this.syncInstances(mesh.instances, index);
+        if (mesh.instances) this.syncInstances(mesh.instances, index, item);
         continue;
       }
       (transparent ? this.transparent : this.opaque).push(item);
       if (transparent && state.glowKey) this.glowItems.push(item);
-      if (mesh.instances) this.syncInstances(mesh.instances, index);
+      if (mesh.instances) this.syncInstances(mesh.instances, index, item);
       else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
     }
     objects.upload(base, this.dynamic.length);
@@ -1174,7 +1176,8 @@ export class Renderer {
   }
 
   /** Upload an instanced mesh's data when it changed and point its uniform at this frame's object index. */
-  private syncInstances(instances: Instances, objectIndex: number): void {
+  private syncInstances(instances: Instances, objectIndex: number, item: DrawItem): void {
+    if (instances.indirect) this.resetInstanceArgs(instances.indirect, item);
     const external = instances.buffer;
     const bytes = Math.max(16, instances.data.byteLength);
     let resources = this.instanceResources.get(instances);
@@ -1204,6 +1207,22 @@ export class Renderer {
       resources.objectIndex = objectIndex;
       resources.count = instances.count;
       this.device.queue.writeBuffer(resources.uniform.handle, 0, new Uint32Array([objectIndex, instances.count, 0, 0]));
+    }
+  }
+
+  /**
+   * Point an instanced mesh's indirect arguments at its geometry with an
+   * instance count of 0, for this frame's compute jobs to count into.
+   */
+  private resetInstanceArgs(buffer: GPUBuffer, item: DrawItem): void {
+    const args = this.instanceArgs;
+    const start = item.mesh.drawStart;
+    if (item.record.index) {
+      args[0] = item.mesh.drawCount; args[1] = 0; args[2] = item.record.firstIndex + start; args[3] = item.record.baseVertex; args[4] = 0;
+      this.device.queue.writeBuffer(buffer, 0, args, 0, 5);
+    } else {
+      args[0] = item.mesh.drawCount; args[1] = 0; args[2] = item.record.baseVertex + start; args[3] = 0;
+      this.device.queue.writeBuffer(buffer, 0, args, 0, 4);
     }
   }
 
@@ -1581,6 +1600,12 @@ export class Renderer {
     const instances = item.mesh.instances;
     if (instances && instances.count <= 0) return;
     this.bindDraw(pass, item.mesh, item.state, item.pipeline, item.record, item.skinBase);
+    if (instances?.indirect) {
+      if (item.record.index) pass.drawIndexedIndirect(instances.indirect, 0);
+      else pass.drawIndirect(instances.indirect, 0);
+      this.stats.drawCalls++;
+      return;
+    }
     if (instances) {
       const drawn = Math.min(instances.count, instances.capacity);
       if (item.record.index) pass.drawIndexed(count, drawn, item.record.firstIndex + item.mesh.drawStart, item.record.baseVertex, 0);
