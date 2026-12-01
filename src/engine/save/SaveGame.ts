@@ -309,7 +309,7 @@ export class SaveGame {
   async loadPC(){
     try{
       const buffer = await this.SAVEGAME.getResourceBufferByResRef('pc', ResourceTypes.utc);
-      if(!buffer){ return; }
+      if(!buffer?.length){ return; }
       this.pc = new GFFObject(buffer);
     }catch(e){
       console.error(e);
