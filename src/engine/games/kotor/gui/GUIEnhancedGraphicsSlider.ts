@@ -26,7 +26,7 @@ export interface EnhancedGraphicsSliderNode {
 const LABEL_LINE = 24;
 /** Gap below the slider. */
 const SLIDER_BOTTOM_GAP = 6;
-/** Room for the level name (Low, Medium, Filmic) right of the slider. */
+/** Room for the level name (Low, Medium, Filmic) right of the slider, centred in it. */
 const VALUE_WIDTH = 64;
 /** Gap between the slider and the level name. */
 const VALUE_GAP = 6;
@@ -142,7 +142,7 @@ export class GUIEnhancedGraphicsSlider extends GUIProtoItem {
     label.setExtentLeft(left);
     label.setExtentTop(LABEL_LINE);
     label.autoCalculatePosition = false;
-    label.setTextAlignment(GUIControlAlignment.HorizontalRight | GUIControlAlignment.VerticalCenter);
+    label.setTextAlignment(GUIControlAlignment.HorizontalCenter | GUIControlAlignment.VerticalCenter);
     this.children.push(label);
     const widget = label.createControl();
     widget.position.x = left + truncDiv(VALUE_WIDTH, 2) - truncDiv(rowWidth, 2);
