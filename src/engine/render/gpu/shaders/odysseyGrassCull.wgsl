@@ -25,6 +25,8 @@ struct CullParams {
   // x reach per unit of unbent extent, y extra reach per unit distance
   // (sub-pixel jitter), z keep-fraction slack.
   slack: vec4<f32>,
+  // x density (keep fraction scale), y 1 / draw distance scale.
+  lod: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params: CullParams;
@@ -58,7 +60,7 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) 
   // Sunk by the distance LOD (rank past the keep fraction), with slack so a
   // clump the vertex shader would still grow is never dropped.
   let dist = distance(params.camera.xyz, root);
-  if (grass_lod_fraction(dist) - clump.quads.w < -params.slack.z) { return; }
+  if (grass_lod_fraction(dist * params.lod.y) * params.lod.x - clump.quads.w < -params.slack.z) { return; }
 
   // Wholly outside a side plane.
   let rightAxis = (model * vec4<f32>(clump.right.xyz, 0.0)).xyz;

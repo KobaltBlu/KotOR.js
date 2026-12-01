@@ -30,7 +30,10 @@ import {
   INI_COLOR_TINT,
   INI_FURY_OVERLAY,
   INI_VISION_WARP,
+  INI_GRASS_QUALITY,
+  INI_GRASS_DISTANCE,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { GRASS_DETAIL_HIGH, grassDetail } from "@engine/render/gpu/grassDetail";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
 import { INI_TOUCH_HUD, TouchHudMode } from "@engine/games/mobile-hud/touch-hud-mode";
@@ -40,10 +43,13 @@ function ini(values: Record<string, unknown>) {
 }
 
 describe("enhanced graphics options", () => {
-  it("default to the original look: new features off, the original's screen effects on", () => {
+  it("default to the original look: new features off, the original's screen effects on, grass at High", () => {
+    const grassLevels = [INI_GRASS_QUALITY, INI_GRASS_DISTANCE];
     for (const option of ENHANCED_GRAPHICS_OPTIONS) {
-      expect(readEnhancedGraphicsValue(ini({}), option)).toBe(option.tab === EFFECTS_TAB ? 1 : 0);
+      const original = grassLevels.includes(option.key) ? 2 : option.tab === EFFECTS_TAB ? 1 : 0;
+      expect(readEnhancedGraphicsValue(ini({}), option)).toBe(original);
     }
+    expect(grassDetail(enhancedGraphicsValue(ini({}), INI_GRASS_QUALITY), enhancedGraphicsValue(ini({}), INI_GRASS_DISTANCE))).toEqual(GRASS_DETAIL_HIGH);
   });
 
   it("switch each original screen effect on its own, all under Frame Buffer Effects", () => {
@@ -151,6 +157,21 @@ describe("enhanced graphics options", () => {
     expect(toggleEnhancedGraphicsCheck(2, neutral, true)).toBe(1);
     expect(toggleEnhancedGraphicsCheck(1, neutral, false)).toBe(0);
     expect(toggleEnhancedGraphicsCheck(2, neutral, false)).toBe(2);
+  });
+
+  it("shows grass quality and draw distance as Low / Medium / High boxes, one always ticked", () => {
+    for (const key of [INI_GRASS_QUALITY, INI_GRASS_DISTANCE]) {
+      const option = findEnhancedGraphicsOption(key)!;
+      expect(enhancedGraphicsOptionsForTab(2)).toContain(option);
+      const [low, medium, high] = enhancedGraphicsChecks(option);
+      expect([low, medium, high].map((c) => [c.label.split(": ")[1], c.value])).toEqual([["Low", 0], ["Medium", 1], ["High", 2]]);
+      expect(toggleEnhancedGraphicsCheck(2, low, true)).toBe(0);
+      expect(toggleEnhancedGraphicsCheck(0, medium, true)).toBe(1);
+      // Unticking the ticked level keeps it.
+      expect(toggleEnhancedGraphicsCheck(1, medium, false)).toBe(1);
+      expect(readEnhancedGraphicsValue(ini({ [key]: "0" }), option)).toBe(0);
+      expect(readEnhancedGraphicsValue(ini({ [key]: 9 }), option)).toBe(2);
+    }
   });
 
   it("lists the touch HUD under Display, reading and writing the setting it already had", () => {

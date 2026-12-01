@@ -12,7 +12,7 @@ import { GpuReflectionProbes } from "@engine/render/gpu/GpuReflectionProbes";
 import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, enhancedGraphicsValue, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, enhancedGraphicsValue, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -26,6 +26,7 @@ import { GpuGrass, GpuGrassCuller, GpuGrassGusts, GpuGrassTrample, registerGrass
 import { GpuParticleSystem, registerParticleShader, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
 import { GpuWeather } from "@engine/render/gpu/GpuWeather";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
+import { grassDetail, type GrassDetail } from "@engine/render/gpu/grassDetail";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
@@ -133,6 +134,8 @@ export class GpuAreaView {
   private readonly grass = new Map<string, GpuGrass>();
   private trample: GpuGrassTrample | null = null;
   private grassGusts: GpuGrassGusts | null = null;
+  /** The menu's grass detail, rebuilt only when its levels change. */
+  private grassDetail: { quality: number; distance: number; detail: GrassDetail } | null = null;
   /** Culls each room's grass on the GPU (a renderer compute job). */
   private readonly grassCuller: GpuGrassCuller;
   private staged: StagedLight[] = [];
@@ -932,12 +935,24 @@ export class GpuAreaView {
     const camera = this.camera.position;
     // The graphics options' Grass box, as it is now (it writes the INI as it changes).
     const wanted = iniSwitch(GameState.iniConfig, INI_GRASS);
+    const detail = this.currentGrassDetail();
     for (const room of area.rooms ?? []) {
       const grass = room.roomName ? this.grass.get(room.roomName) : undefined;
       if (!grass) continue;
       grass.group.visible = wanted && !!room.model?.visible;
-      if (grass.group.visible) grass.update(camera, this.camera.frustum, wind, field && this.trample ? field.window : null);
+      if (grass.group.visible) grass.update(camera, this.camera.frustum, wind, field && this.trample ? field.window : null, detail);
     }
+  }
+
+  /** The Enhanced Graphics menu's Grass Quality and Draw Distance, as they are now. */
+  private currentGrassDetail(): GrassDetail {
+    const quality = enhancedGraphicsValue(GameState.iniConfig, INI_GRASS_QUALITY);
+    const distance = enhancedGraphicsValue(GameState.iniConfig, INI_GRASS_DISTANCE);
+    let cached = this.grassDetail;
+    if (!cached || cached.quality !== quality || cached.distance !== distance) {
+      cached = this.grassDetail = { quality, distance, detail: grassDetail(quality, distance) };
+    }
+    return cached.detail;
   }
 
   /** Draw each placeable's, door's and creature's own model, where the game placed it. */

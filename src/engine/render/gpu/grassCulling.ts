@@ -1,5 +1,6 @@
 import { Box3, Sphere, Vector3, type Frustum } from "@math";
 import { computeGrassLodFraction, grassVisibleInstanceCount } from "@engine/managers/grass/grassHelpers";
+import { GRASS_DETAIL_HIGH, type GrassDetail } from "@engine/render/gpu/grassDetail";
 
 /**
  * Grass culling on the GPU: each frame the CPU picks, per spatial bin, the
@@ -53,18 +54,23 @@ export interface GrassCullRanges {
 
 const _closest = new Vector3();
 
+/** Keep fraction at a distance for a detail level (the shaders mirror this). */
+export function grassKeepFraction(distance: number, detail: GrassDetail): number {
+  return computeGrassLodFraction(distance / detail.distanceScale) * detail.density;
+}
+
 /**
  * Fill `out` with each bin's LOD prefix (from its nearest root to the
  * camera) when the bin is in view. Bins are skipped when nothing survives
  * the LOD or when `frustum` is given and misses their sphere.
  */
-export function collectGrassCullRanges(bins: readonly GrassCullBin[], camera: Vector3, frustum: Frustum | null, out: Uint32Array): GrassCullRanges {
+export function collectGrassCullRanges(bins: readonly GrassCullBin[], camera: Vector3, frustum: Frustum | null, out: Uint32Array, detail: GrassDetail = GRASS_DETAIL_HIGH): GrassCullRanges {
   let ranges = 0;
   let candidates = 0;
   let widest = 0;
   for (const bin of bins) {
     bin.box.clampPoint(camera, _closest);
-    const count = grassVisibleInstanceCount(bin.total, computeGrassLodFraction(_closest.distanceTo(camera)));
+    const count = grassVisibleInstanceCount(bin.total, grassKeepFraction(_closest.distanceTo(camera), detail));
     if (count <= 0) continue;
     if (frustum && !frustum.intersectsSphere(bin.sphere)) continue;
     const o = ranges * GRASS_CULL_RANGE_U32S;

@@ -22,6 +22,11 @@ export interface EnhancedGraphicsOption {
   /** The INI value for each of `values`, when it is not the index. */
   stored?: readonly number[];
   /**
+   * A box for every value, one always ticked (a level such as Low / Medium /
+   * High); otherwise the first value (Off) has no box.
+   */
+  boxEveryValue?: boolean;
+  /**
    * The videoeffects.2da columns the option switches: it is listed only when
    * the game has a video effect that sets one of them (K1 has no fury, nor
    * the clairvoyance warp).
@@ -71,6 +76,10 @@ export const INI_FURY_OVERLAY = 'Graphics Options.Fury Overlay';
 export const INI_LENS_FLARES = 'Graphics Options.Lens Flares';
 /** The graphics options' Grass box (the original game's). */
 export const INI_GRASS = 'Graphics Options.Grass';
+/** Grass detail levels for weaker GPUs (see grassDetail.ts). */
+export const INI_GRASS_QUALITY = 'Graphics Options.Grass Quality';
+export const INI_GRASS_DISTANCE = 'Graphics Options.Grass Draw Distance';
+export const LOW_MEDIUM_HIGH = ['Low', 'Medium', 'High'] as const;
 
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
@@ -152,6 +161,24 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     tab: 2,
     values: OFF_ON,
     defaultValue: 0,
+  },
+  {
+    key: INI_GRASS_QUALITY,
+    label: 'Grass Quality',
+    description: 'How much grass grows and how it is drawn. High is the full look. Medium and Low thin the clumps out and draw each blade card only where it has grass, for smoother play on weaker graphics cards.',
+    tab: 2,
+    values: LOW_MEDIUM_HIGH,
+    defaultValue: 2,
+    boxEveryValue: true,
+  },
+  {
+    key: INI_GRASS_DISTANCE,
+    label: 'Grass Draw Distance',
+    description: 'How far away grass is drawn. Lower settings thin grass out and end it closer to you, for smoother play on weaker graphics cards in open areas.',
+    tab: 2,
+    values: LOW_MEDIUM_HIGH,
+    defaultValue: 2,
+    boxEveryValue: true,
   },
   {
     key: INI_TOUCH_HUD,
@@ -333,12 +360,17 @@ export interface EnhancedGraphicsCheck {
 }
 
 export function enhancedGraphicsChecks(option: EnhancedGraphicsOption): EnhancedGraphicsCheck[] {
+  if (option.boxEveryValue) return option.values.map((name, i) => ({ option, value: i, label: `${option.label}: ${name}` }));
   if (option.values.length <= 2) return [{ option, value: 1, label: option.label }];
   return option.values.slice(1).map((name, i) => ({ option, value: i + 1, label: `${option.label}: ${name}` }));
 }
 
-/** The option's value after its box `check` is ticked or unticked. */
+/**
+ * The option's value after its box `check` is ticked or unticked: unticking
+ * goes back to Off, except where every value has a box (the ticked one stays).
+ */
 export function toggleEnhancedGraphicsCheck(current: number, check: EnhancedGraphicsCheck, on: boolean): number {
   if (on) return check.value;
+  if (check.option.boxEveryValue) return current;
   return current === check.value ? 0 : current;
 }
