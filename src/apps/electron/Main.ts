@@ -1,6 +1,8 @@
 
 import {  Menu, Tray, globalShortcut, ipcMain } from 'electron';
+import * as path from "path";
 import { WindowManager } from "./WindowManager";
+import { RENDERER_ROOT, installSecurityGuards } from "./security";
 
 export default class Main {
 
@@ -8,11 +10,11 @@ export default class Main {
   static tray: Electron.Tray;
   static WindowManager: typeof WindowManager;
   static ApplicationPath: string;
-  
+
   static setApplicationPath(path: string){
     Main.ApplicationPath = path;
   }
-  
+
   private static onWindowAllClosed() {
     // On OS X it is common for applications and their menu bar
     // to stay active until the user quits explicitly with Cmd + Q
@@ -23,10 +25,10 @@ export default class Main {
 
   private static onReady() {
     try{
-      Main.tray = new Tray('dist/assets/icons/icon.png');
+      Main.tray = new Tray(path.join(RENDERER_ROOT, 'assets', 'icons', 'icon.png'));
       const contextMenu = Menu.buildFromTemplate([{
-        label: 'Exit', 
-        type: 'normal', 
+        label: 'Exit',
+        type: 'normal',
         click: (menuItem, browserWindow, event) => {
           Main.application.quit();
         }
@@ -55,12 +57,24 @@ export default class Main {
   }
 
   static main(app: Electron.App) {
-    // we pass the Electron.App object and the 
-    // Electron.BrowserWindow into this function 
-    // so this class has no dependencies. This 
-    // makes the code easier to write tests for 
+    // we pass the Electron.App object and the
+    // Electron.BrowserWindow into this function
+    // so this class has no dependencies. This
+    // makes the code easier to write tests for
     Main.WindowManager = WindowManager;
     Main.application = app;
+
+    // A second launch brings the running app's launcher forward instead of
+    // starting another copy.
+    if (!Main.application.requestSingleInstanceLock()) {
+      Main.application.quit();
+      return;
+    }
+    Main.application.on('second-instance', () => {
+      WindowManager.showLauncher();
+    });
+
+    installSecurityGuards();
 
     // This method will be called when Electron has finished
     // initialization and is ready to create browser windows.
@@ -72,6 +86,10 @@ export default class Main {
     Main.application.on('window-all-closed', Main.onWindowAllClosed);
 
     Main.application.on('activate', Main.onActivate);
+
+    Main.application.on('will-quit', () => {
+      globalShortcut.unregisterAll();
+    });
     Main.WindowManager.initIPC(ipcMain);
   }
 

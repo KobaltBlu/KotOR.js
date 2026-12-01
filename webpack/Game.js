@@ -14,6 +14,8 @@ const {
   makeProdOptimization,
   makeDevtool,
   makeDefinePlugin,
+  makeTargetHtmlPlugins,
+  outputPath,
   makeWebpackBar,
   makeHmrPlugins,
   makeDevOutput,
@@ -57,6 +59,7 @@ module.exports = (barName, color) => ({
       filename: 'index.html',
       template: 'src/apps/game/index.html'
     }),
+    ...makeTargetHtmlPlugins(),
     new CopyPlugin({
       patterns: [
         { from: "src/assets/game", to: "" },
@@ -75,7 +78,7 @@ module.exports = (barName, color) => ({
   },
   output: {
     filename: '[name].js',
-    path: path.resolve(ROOT, 'dist/game'),
+    path: outputPath('game'),
     globalObject: 'this',
     ...makeDevOutput('/game/', 'kotor-game'),
     assetModuleFilename: (pathData) => {

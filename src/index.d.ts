@@ -16,13 +16,16 @@ interface ElectronContextBridge {
   minimize: (profile?: any) => Promise<any>;
   maximize: (profile?: any) => Promise<any>;
   close: () => Promise<any>;
-  locate_game_directory: (profile: any) => Promise<string>;
+  /** The chosen folder, or undefined when the dialog is cancelled. */
+  locate_game_directory: (profile: any) => Promise<string | undefined>;
   launchProfile: (profile: any) => Promise<any>;
-  openExternal: (src: string, options?: any) => void;
+  /** Opens web and mail links in the user's default app; resolves false for other links. */
+  openExternal: (src: string, options?: any) => Promise<boolean>;
 }
 
 interface DialogContextBridge extends Electron.Dialog {
-  locateDirectoryDialog: (profile?: any) => Promise<string>
+  /** The chosen folder, or undefined when the dialog is cancelled. */
+  locateDirectoryDialog: (profile?: any) => Promise<string | undefined>
 }
 
 declare global {

@@ -46,6 +46,14 @@ The recent transition to TypeScript has brought many improvements to the codebas
 [Demo Link]: https://play.swkotor.net/ 'Online Playable Demo'
 [Demo Icon]: https://img.shields.io/badge/Online_Playable_Demo-37a779?style=for-the-badge&logoColor=white&logo=google-chrome
 
+## Desktop App
+
+Desktop builds for Windows, macOS and Linux are attached to the [GitHub releases](https://github.com/KobaltBlu/KotOR.js/releases). They are not code-signed, so each system asks for confirmation the first time:
+
+- **Windows:** if SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**.
+- **macOS:** open the app once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**. If macOS says the app "is damaged", run `xattr -dr com.apple.quarantine /Applications/kotor-js.app` and open it again.
+- **Linux:** make the AppImage executable (`chmod +x kotor-js-*.AppImage`) and run it. Some distributions need `libfuse2` installed first.
+
 ## Getting Started (Developer)
 
 ### Prerequisites
@@ -147,7 +155,7 @@ Then open:
 Notes:
 
 - The Docker image uses a multi-stage build (`node:alpine` -> `nginx:alpine`).
-- It runs the same production build as local web output: `npm run webpack:prod`.
+- It runs the same production build as the hosted site: `npm run build:web`.
 
 ---
 
@@ -158,7 +166,10 @@ Notes:
 | `npm run dev` | HMR dev server on http://localhost:8080 |
 | `npm run webpack:dev` | One-shot development build (no watch) |
 | `npm run webpack:dev-watch` | Watch-mode development build (no dev server) |
-| `npm run webpack:prod` | Production build (minified, no source maps) |
+| `npm run build:web` | Hosted-site production build into `dist/` (also `npm run webpack:prod`) |
+| `npm run build:electron` | Desktop-app production build into `dist-electron/` |
+| `npm run electron:preview` | Desktop build, then run it unpackaged |
+| `npm run electron:build` | Desktop build, then package it into `release/<version>/` |
 | `npm run electron:compile` | Compile only the Electron main process TypeScript |
 | `npm run test` | Run the full Jest suite under `src/tests/` |
 | `npm run test:pathing` | Pathfinding / follow-leader suite |

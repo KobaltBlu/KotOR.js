@@ -24,8 +24,8 @@ jobs:
 
       - name: Build
         run: |
-          npm install
-          npm run webpack:prod
+          npm ci
+          npm run build:web
 
       - name: Generate Manifest
         run: npm run generate-manifest
@@ -37,9 +37,11 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_REGION }}
 
+      # File names carry no content hash, so browsers must revalidate each
+      # file (a cheap 304 when unchanged) to pick up a new deploy.
       - name: Upload To S3 Bucket
         run: |
-          aws s3 sync dist s3://${{ secrets.AWS_BUCKET }} --delete --acl public-read
+          aws s3 sync dist s3://${{ secrets.AWS_BUCKET }} --delete --acl public-read --cache-control "no-cache"
 
       - name: Invalidate CloudFront Cache
         run: |

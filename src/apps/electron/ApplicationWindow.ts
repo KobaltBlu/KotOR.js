@@ -1,7 +1,7 @@
-import { BrowserWindow, shell } from "electron";
-import * as path from "path";
+import { BrowserWindow } from "electron";
 import { WindowManager } from "./WindowManager";
-import Main from "./Main";
+import { PRELOAD_PATH, RENDERER_ROOT, isTrustedAppUrl, openExternalSafely } from "./security";
+import { resolveAppPage } from "./urlPolicy";
 
 export class ApplicationWindow {
 
@@ -9,55 +9,48 @@ export class ApplicationWindow {
   profile: any;
 
   constructor(profile: any = {}){
+    const launch = profile.launch ?? {};
+    const fullscreen = profile.settings?.fullscreen;
     // Create the browser window.
     this.browserWindow = new BrowserWindow({
-      width: profile.width ? profile.width : 1200, 
+      width: profile.width ? profile.width : 1200,
       height: profile.height ? profile.height : 600,
-      fullscreen: profile.settings?.fullscreen.value != undefined ? profile.settings?.fullscreen.value : profile.settings?.fullscreen.defaultValue,
-      frame: !profile.launch.frameless,
+      fullscreen: !!(fullscreen?.value ?? fullscreen?.defaultValue),
+      frame: !launch.frameless,
       title: profile.name,
-      backgroundColor: profile.launch.backgroundColor,
+      backgroundColor: launch.backgroundColor,
       autoHideMenuBar: false,
       webPreferences: {
-        preload: path.join(Main.ApplicationPath, 'dist/electron/preload.js'),
+        preload: PRELOAD_PATH,
         webviewTag: false,
         nodeIntegration: false,
-        // enableRemoteModule: false,
-        //worldSafeExecuteJavaScript: true,
         contextIsolation: true,
+        // The preload needs Node's fs to give the app's pages file access.
         sandbox: false,
-        experimentalFeatures: true,
       }
     });
 
-    // Enable SharedArrayBuffer
-    // this.browserWindow.webContents.session.webRequest.onHeadersReceived(
-    // (details, callback) => {
-    // if(!details.responseHeaders) details.responseHeaders = {};
-    // details.responseHeaders['Cross-Origin-Opener-Policy'] = ['same-origin'];
-    // details.responseHeaders['Cross-Origin-Embedder-Policy'] = ['require-corp'];
-    // callback({ responseHeaders: details.responseHeaders });
-    // }
-    //);
-    
     this.profile = profile;
 
     let queryString = new URLSearchParams();
-    if(typeof profile.launch.args === 'object'){
+    if(launch.args && typeof launch.args === 'object'){
       queryString = new URLSearchParams(
-        Object.keys(profile.launch.args)
-        .map( key => key + '=' + profile.launch.args[key] )
+        Object.keys(launch.args)
+        .map( key => key + '=' + launch.args[key] )
         .join('&')
       );
     }
 
     queryString.set('key', profile.key);
 
-    // and load the index.html of the app.
-    this.browserWindow.loadFile(
-      path.join(Main.ApplicationPath, 'dist', profile.launch.path),
-      { query: Object.fromEntries(queryString.entries()) }
-    );
+    // and load the index.html of the app. A profile can only name one of
+    // the app's own pages.
+    const page = resolveAppPage(RENDERER_ROOT, launch.path);
+    if(page){
+      this.browserWindow.loadFile(page, { query: Object.fromEntries(queryString.entries()) });
+    }else{
+      console.error('ApplicationWindow: refusing to load', launch.path);
+    }
     this.browserWindow.setMenuBarVisibility(false);
 
     // Emitted when the window is closed.
@@ -68,13 +61,12 @@ export class ApplicationWindow {
 
     this.browserWindow.webContents.on("did-create-window", (window, details) => {
       if(details.url.indexOf(`debugger/index.html`) !== -1){
-        // window.webContents.once("dom-ready",  => window.webContents.openDevTools);
         console.log('Debugger: Launched!');
       }
     });
 
     this.browserWindow.webContents.setWindowOpenHandler(({ url }) => {
-      if (url.indexOf(`debugger/index.html`) !== -1) {
+      if (isTrustedAppUrl(url) && url.indexOf(`debugger/index.html`) !== -1) {
         console.log('Debugger: Launching...');
         return {
           action: 'allow',
@@ -83,22 +75,23 @@ export class ApplicationWindow {
             fullscreenable: false,
             backgroundColor: 'black',
             webPreferences: {
-              preload: path.join(Main.ApplicationPath, 'dist/electron/preload.js'),
+              preload: PRELOAD_PATH,
+              nodeIntegration: false,
+              contextIsolation: true,
+              sandbox: false,
               devTools: true,
             }
           }
         }
       }
-      if (url.startsWith("https://") || url.startsWith("http://")) {
-        void shell.openExternal(url);
-      }
+      openExternalSafely(url);
       return { action: "deny" };
     })
 
     WindowManager.hideLauncher();
     WindowManager.addWindow(this);
   }
-  
+
   send(event: string, data: any) {
     if(this.browserWindow)
       this.browserWindow.webContents.send(event, data);

@@ -14,6 +14,8 @@ const {
   makeProdOptimization,
   makeDevtool,
   makeDefinePlugin,
+  makeTargetHtmlPlugins,
+  outputPath,
   makeWebpackBar,
   makeHmrPlugins,
   makeDevOutput,
@@ -57,6 +59,7 @@ module.exports = (barName, color) => ({
       filename: 'index.html',
       template: 'src/apps/debugger/index.html'
     }),
+    ...makeTargetHtmlPlugins(),
     new CopyPlugin({
       patterns: [
         { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
@@ -74,7 +77,7 @@ module.exports = (barName, color) => ({
   },
   output: {
     filename: '[name].js',
-    path: path.resolve(ROOT, 'dist/debugger'),
+    path: outputPath('debugger'),
     globalObject: 'this',
     ...makeDevOutput('/debugger/', 'kotor-debugger'),
     assetModuleFilename: (pathData) => {

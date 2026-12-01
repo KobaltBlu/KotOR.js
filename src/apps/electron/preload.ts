@@ -1,181 +1,135 @@
-import { contextBridge, ipcRenderer, shell } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
 import * as fs from "fs";
 
-const query = new URLSearchParams(window.location.search);
+/**
+ * The bridge between the app's pages and the desktop. Like any installed
+ * program, the app reads and writes wherever the user points it (game
+ * installs, saves, mod projects), so the file-system API is broad. What keeps
+ * it from outside code is who gets it: only the app's own bundled pages
+ * (`file:` URLs, which the content security policy and the main process's
+ * navigation guard keep to local app code) see these APIs. Embedded web
+ * frames never run this preload, and a remote page gets nothing.
+ */
+const isAppPage = window.location.protocol === "file:";
 
-contextBridge.exposeInMainWorld(
-  'dialog', 
-  {
-    locateDirectoryDialog: (profile: any) => {
-      return new Promise((resolve, reject) => {
-        ipcRenderer.invoke('locate-game-directory', profile).then((response) => {
-          resolve(response);
-        });
-      })
-    },
-    showOpenDialog: (...args: any[]) => {
-      return new Promise((resolve, reject) => {
-        ipcRenderer.invoke('open-file-dialog', args).then((response) => {
-          resolve(response);
-        }).catch((e) => {
-          reject(e);
-        })
-      });
-    },
-    showSaveDialog: (...args: any[]) => {
-      return new Promise((resolve, reject) => {
-        console.log('save-file-dialog', args);
-        ipcRenderer.invoke('save-file-dialog', args).then((response) => {
-          resolve(response);
-        }).catch((e) => {
-          reject(e);
-        })
-      });
-    }
-  }
-)
+/** Plain-object copy of fs.Stats; class instances lose their methods crossing the bridge. */
+function serializeStats(stats: fs.Stats) {
+  return {
+    dev: stats.dev, ino: stats.ino, mode: stats.mode,
+    nlink: stats.nlink, uid: stats.uid, gid: stats.gid,
+    size: stats.size, blksize: stats.blksize, blocks: stats.blocks,
+    atimeMs: stats.atimeMs, mtimeMs: stats.mtimeMs,
+    ctimeMs: stats.ctimeMs, birthtimeMs: stats.birthtimeMs,
+    atime: stats.atime, mtime: stats.mtime,
+    ctime: stats.ctime, birthtime: stats.birthtime,
+    // methods re-exposed as new closures
+    isDirectory: () => stats.isDirectory(),
+    isFile: () => stats.isFile(),
+    isSymbolicLink: () => stats.isSymbolicLink(),
+    isBlockDevice: () => stats.isBlockDevice(),
+    isCharacterDevice: () => stats.isCharacterDevice(),
+    isFIFO: () => stats.isFIFO(),
+    isSocket: () => stats.isSocket(),
+  };
+}
 
-contextBridge.exposeInMainWorld(
-  'fs', 
-  {
-    open: (...args: any[]) => {
-      return (fs as any).open(...args);
+/** Plain-object copy of a directory entry (withFileTypes); plain names pass through. */
+function serializeDirent(file: string | fs.Dirent) {
+  if (typeof file === "string") return file;
+  return {
+    name: file.name,
+    isDirectory: () => file.isDirectory(),
+    isFile: () => file.isFile(),
+    isSymbolicLink: () => file.isSymbolicLink(),
+    isBlockDevice: () => file.isBlockDevice(),
+    isCharacterDevice: () => file.isCharacterDevice(),
+    isFIFO: () => file.isFIFO(),
+    isSocket: () => file.isSocket(),
+  };
+}
+
+const anyFs = fs as any;
+
+const fileSystem = {
+  open: (...args: any[]) => anyFs.open(...args),
+  close: (...args: any[]) => anyFs.close(...args),
+  read: (...args: any[]) => anyFs.read(...args),
+  readFile: (...args: any[]) => anyFs.readFile(...args),
+  readFileSync: (...args: any[]) => anyFs.readFileSync(...args),
+  writeFile: (...args: any[]) => anyFs.writeFile(...args),
+  writeFileSync: (...args: any[]) => anyFs.writeFileSync(...args),
+  createReadStream: (...args: any[]) => anyFs.createReadStream(...args),
+  createWriteStream: (...args: any[]) => anyFs.createWriteStream(...args),
+  readdir: (path: string, options: any, callback?: Function) => {
+    const cb = typeof options === "function" ? options : callback;
+    const opts = typeof options === "function" ? {} : options;
+    anyFs.readdir(path, opts, (err: any, files: any[]) => {
+      if (err) { cb(err, null); return; }
+      cb(null, files.map(serializeDirent));
+    });
+  },
+  mkdir: (...args: any[]) => anyFs.mkdir(...args),
+  mkdirSync: (...args: any[]) => anyFs.mkdirSync(...args),
+  rmdir: (...args: any[]) => anyFs.rmdir(...args),
+  rmdirSync: (...args: any[]) => anyFs.rmdirSync(...args),
+  rm: (...args: any[]) => anyFs.rm(...args),
+  unlink: (...args: any[]) => anyFs.unlink(...args),
+  rename: (...args: any[]) => anyFs.rename(...args),
+  copyFile: (...args: any[]) => anyFs.copyFile(...args),
+  access: (...args: any[]) => anyFs.access(...args),
+  stat: (path: string, callback: Function) => {
+    fs.stat(path, (err, stats) => {
+      if (err) { callback(err, null); return; }
+      callback(null, serializeStats(stats));
+    });
+  },
+  statSync: (path: string) => serializeStats(fs.statSync(path)),
+  exists: (...args: any[]) => anyFs.exists(...args),
+  existsSync: (path: string) => fs.existsSync(path),
+  constants: fs.constants,
+  promises: {
+    readFile: (...args: any[]) => (fs.promises.readFile as any)(...args),
+    writeFile: (...args: any[]) => (fs.promises.writeFile as any)(...args),
+    mkdir: (...args: any[]) => (fs.promises.mkdir as any)(...args),
+    readdir: async (path: string, options?: any) => {
+      const files = await fs.promises.readdir(path, options);
+      return (files as (string | fs.Dirent)[]).map(serializeDirent);
     },
-    close: (...args: any[]) => {
-      return (fs as any).close(...args);
-    },
-    read: (...args: any[]) => {
-      return (fs as any).read(...args);
-    },
-    readFile: (...args: any[]) => {
-      return (fs as any).readFile(...args);
-    },
-    writeFile: (...args: any[]) => {
-      return (fs as any).writeFile(...args);
-    },
-    createReadStream: (...args: any[]) => {
-      return (fs as any).createReadStream(...args);
-    },
-    createWriteStream: (...args: any[]) => {
-      return (fs as any).createWriteStream(...args);
-    },
-    readdir: (path: string, options: any, callback?: Function) => {
-      const cb = typeof options === 'function' ? options : callback;
-      const opts = typeof options === 'function' ? {} : options;
-      (fs as any).readdir(path, opts, (err: any, files: any[]) => {
-        if (err) { cb(err, null); return; }
-        const serialized = files.map((file: any) => {
-          // withFileTypes returns Dirent objects; plain strings need no wrapping
-          if (typeof file === 'string') return file;
-          return {
-            name: file.name,
-            isDirectory: () => file.isDirectory(),
-            isFile: () => file.isFile(),
-            isSymbolicLink: () => file.isSymbolicLink(),
-            isBlockDevice: () => file.isBlockDevice(),
-            isCharacterDevice: () => file.isCharacterDevice(),
-            isFIFO: () => file.isFIFO(),
-            isSocket: () => file.isSocket(),
-          };
-        });
-        cb(null, serialized);
-      });
-    },
-    mkdir: (...args: any[]) => {
-      return (fs as any).mkdir(...args);
-    },
-    mkdirSync: (...args: any[]) => {
-      return (fs as any).mkdirSync(...args);
-    },
-    rmdir: (...args: any[]) => {
-      return (fs as any).rmdir(...args);
-    },
-    rmdirSync: (...args: any[]) => {
-      return (fs as any).rmdirSync(...args);
-    },
-    stat: (path: string, callback: Function) => {
-      (fs as any).stat(path, (err: any, stats: any) => {
-        if (err) { callback(err, null); return; }
-        callback(null, {
-          // plain properties
-          dev: stats.dev, ino: stats.ino, mode: stats.mode,
-          nlink: stats.nlink, uid: stats.uid, gid: stats.gid,
-          size: stats.size, blksize: stats.blksize, blocks: stats.blocks,
-          atimeMs: stats.atimeMs, mtimeMs: stats.mtimeMs,
-          ctimeMs: stats.ctimeMs, birthtimeMs: stats.birthtimeMs,
-          atime: stats.atime, mtime: stats.mtime,
-          ctime: stats.ctime, birthtime: stats.birthtime,
-          // methods re-exposed as new closures
-          isDirectory: () => stats.isDirectory(),
-          isFile: () => stats.isFile(),
-          isSymbolicLink: () => stats.isSymbolicLink(),
-          isBlockDevice: () => stats.isBlockDevice(),
-          isCharacterDevice: () => stats.isCharacterDevice(),
-          isFIFO: () => stats.isFIFO(),
-          isSocket: () => stats.isSocket(),
-        });
-      });
-    },
-    statSync: (path: string) => {
-      const stats = (fs as any).statSync(path);
-      return {
-        dev: stats.dev, ino: stats.ino, mode: stats.mode,
-        nlink: stats.nlink, uid: stats.uid, gid: stats.gid,
-        size: stats.size, blksize: stats.blksize, blocks: stats.blocks,
-        atimeMs: stats.atimeMs, mtimeMs: stats.mtimeMs,
-        ctimeMs: stats.ctimeMs, birthtimeMs: stats.birthtimeMs,
-        atime: stats.atime, mtime: stats.mtime,
-        ctime: stats.ctime, birthtime: stats.birthtime,
-        isDirectory: () => stats.isDirectory(),
-        isFile: () => stats.isFile(),
-        isSymbolicLink: () => stats.isSymbolicLink(),
-        isBlockDevice: () => stats.isBlockDevice(),
-        isCharacterDevice: () => stats.isCharacterDevice(),
-        isFIFO: () => stats.isFIFO(),
-        isSocket: () => stats.isSocket(),
-      };
-    },
-    exists: (...args: any[]) => {
-      return (fs as any).exists(...args);
-    },
-    constants: fs.constants
-  }
-);
-contextBridge.exposeInMainWorld(
-  'electron',
-  {
-    isMac: () => {
-      return process.platform === 'darwin';
-    },
-    minimize: (profile: any) => {
-      return new Promise((resolve, reject) => {
-        ipcRenderer.invoke('win-minimize', profile).then((response) => {
-          resolve(response);
-        });
-      })
-    },
-    maximize: (profile: any) => {
-      return new Promise((resolve, reject) => {
-        ipcRenderer.invoke('win-maximize', profile).then((response) => {
-          resolve(response);
-        });
-      })
-    },
-    close: () => {
-      return ipcRenderer.invoke('win-close');
-    },
-    locate_game_directory: (profile: any) => {
-      return new Promise((resolve, reject) => {
-        ipcRenderer.invoke('locate-game-directory', profile).then((response) => {
-          resolve(response);
-        });
-      })
-    },
-    launchProfile: (profile: any) => {
-      ipcRenderer.send('launch_profile', profile);
-    },
-    openExternal: (src: string, options: any) => {
-      shell.openExternal(src, options);
-    },
-  }
-);
+    stat: async (path: string) => serializeStats(await fs.promises.stat(path)),
+    rm: (...args: any[]) => (fs.promises.rm as any)(...args),
+    rmdir: (...args: any[]) => (fs.promises.rmdir as any)(...args),
+    unlink: (...args: any[]) => (fs.promises.unlink as any)(...args),
+    rename: (...args: any[]) => (fs.promises.rename as any)(...args),
+    copyFile: (...args: any[]) => (fs.promises.copyFile as any)(...args),
+    access: (...args: any[]) => (fs.promises.access as any)(...args),
+  },
+};
+
+const dialogs = {
+  /** The chosen folder, or undefined when the dialog is cancelled. */
+  locateDirectoryDialog: (profile: any) => ipcRenderer.invoke('locate-game-directory', profile),
+  showOpenDialog: (...args: any[]) => ipcRenderer.invoke('open-file-dialog', args),
+  showSaveDialog: (...args: any[]) => ipcRenderer.invoke('save-file-dialog', args),
+};
+
+const desktop = {
+  isMac: () => process.platform === 'darwin',
+  minimize: (profile: any) => ipcRenderer.invoke('win-minimize', profile),
+  maximize: (profile: any) => ipcRenderer.invoke('win-maximize', profile),
+  close: () => ipcRenderer.invoke('win-close'),
+  /** The chosen folder, or undefined when the dialog is cancelled. */
+  locate_game_directory: (profile: any) => ipcRenderer.invoke('locate-game-directory', profile),
+  launchProfile: (profile: any) => {
+    ipcRenderer.send('launch_profile', profile);
+  },
+  /** Opens web and mail links in the user's default app; other links are refused. */
+  openExternal: (src: string) => ipcRenderer.invoke('open-external', src),
+};
+
+if (isAppPage) {
+  contextBridge.exposeInMainWorld('dialog', dialogs);
+  contextBridge.exposeInMainWorld('fs', fileSystem);
+  contextBridge.exposeInMainWorld('electron', desktop);
+} else {
+  console.warn('KotOR.js desktop bridge withheld from', window.location.href);
+}
