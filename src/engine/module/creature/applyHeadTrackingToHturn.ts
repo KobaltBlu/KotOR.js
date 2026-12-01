@@ -14,6 +14,31 @@ type HturnLookUserData = {
 };
 
 /**
+ * The pitch to compose onto hturn so the head ends up aimed at `elevation`
+ * (radians above level, from the head to the target, clamped to `limit`).
+ * `headPitch` is where the head points now and `appliedPitch` the look
+ * already on it: what is left, the animation's own bow of the neck and head,
+ * is taken out, so a bowed pose does not drag the gaze down further.
+ */
+export function headLookPitch(elevation: number, headPitch: number, appliedPitch: number, limit: number): number {
+  const posed = headPitch - appliedPitch;
+  const wanted = Math.max(-limit, Math.min(limit, elevation));
+  return Math.max(-limit, Math.min(limit, wanted - posed));
+}
+
+/** The world pitch (radians above level) of a head bone's forward (+Y) axis, from its world matrix. */
+export function headWorldPitch(matrixWorld: { elements: ArrayLike<number> }): number {
+  const e = matrixWorld.elements;
+  return Math.atan2(e[6], Math.hypot(e[4], e[5]));
+}
+
+/** The look pitch composed onto hturn now (0 before any look). */
+export function appliedHeadLookPitch(hturn: HturnBone): number {
+  const ud = hturn.userData as HturnLookUserData | undefined;
+  return typeof ud?._hturnAnimX === 'number' ? hturn.rotation.x - ud._hturnAnimX : 0;
+}
+
+/**
  * Restore post-anim hturn baselines before the next model.update.
  * Look must not remain on the bone overnight - anim blend from a looked pose
  * leaves remnants that applyHeadTrackingToHturn can bake into _hturnAnimX/Z.
