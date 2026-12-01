@@ -42,6 +42,7 @@ import { TalentSkillSerializer } from "@engine/module/serialization/TalentSkillS
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
+import { StatusUpdate } from "@engine/rules/statusSummary";
 import { availableCatchUp, experienceMultiplier, FEAT_MENTOR, GENERAL_XP_ROW_TAG, mentorBonusRate, readPercentXP, scaledExperience, spawnCatchUp } from "@engine/rules/partyExperience";
 
 /** Force-power labels resolved against spells.2da for the combat-test PC. */
@@ -511,6 +512,9 @@ export class PartyManager {
       PartyManager.influenceLostMask |= bit;
     }
     PartyManager.influenceStatusPending = true;
+    GameState.StatusSummaryManager?.UpdateStatus(
+      gained ? StatusUpdate.INFLUENCE_GAINED : StatusUpdate.INFLUENCE_LOST, npcId | 0,
+    );
 
     const cre =
       PartyManager.GetPartyMemberByNPCId(npcId) ||
@@ -583,6 +587,7 @@ export class PartyManager {
     PartyManager.influenceGainedMask = 0;
     PartyManager.influenceLostMask = 0;
     PartyManager.influenceStatusPending = false;
+    GameState.StatusSummaryManager?.Reset();
 
     for(let i = 0; i < PartyManager.MaxPuppetCount; i++){
       GameState.PartyManager.Puppets[i] = {
@@ -637,6 +642,7 @@ export class PartyManager {
     PartyManager.influenceGainedMask = 0;
     PartyManager.influenceLostMask = 0;
     PartyManager.influenceStatusPending = false;
+    GameState.StatusSummaryManager?.Reset();
 
     for(let i = 0; i < PartyManager.MaxPuppetCount; i++){
       GameState.PartyManager.Puppets[i] = {

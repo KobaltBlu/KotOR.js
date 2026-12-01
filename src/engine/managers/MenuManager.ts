@@ -97,6 +97,7 @@ export class MenuManager {
   static MenuSaveName: KOTOR.MenuSaveName;
   static MenuSound: KOTOR.MenuSound;
   static MenuSoundAdvanced: KOTOR.MenuSoundAdvanced;
+  static MenuStatusSummary: KOTOR.MenuStatusSummary;
   static MenuStore: KOTOR.MenuStore;
   static MenuSwoopUp: TSL.MenuSwoopUp;
   static MenuTop: KOTOR.MenuTop;
@@ -729,6 +730,10 @@ export class MenuManager {
           KOTOR.MenuPazaakGame, KOTOR.MenuPazaakSetup, TSL.MenuGameOver, TSL.MenuSwoopUp,
         ];
       }
+
+      MenuManager.MenuStatusSummary = await MenuManager.GameMenuLoader(
+        GameState.GameKey == GameEngineType.TSL ? TSL.MenuStatusSummary : KOTOR.MenuStatusSummary
+      ) as KOTOR.MenuStatusSummary;
 
       MenuManager.MenuJournal.childMenu = GameState.MenuManager.MenuTop;
       MenuManager.MenuInventory.childMenu = GameState.MenuManager.MenuTop;

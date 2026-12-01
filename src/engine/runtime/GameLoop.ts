@@ -316,6 +316,7 @@ export class GameLoop {
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
     AutoPauseManager.syncPauseOverlay({ requireInGameOverlay: true });
+    GameState.StatusSummaryManager?.Update(delta);
   }
 
   static UpdateDialog(delta: number = 0): void {

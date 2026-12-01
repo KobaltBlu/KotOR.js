@@ -100,6 +100,7 @@ import { isWaypoint } from "@engine/module/guards/isWaypoint";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { MotionBlurController } from '@engine/render/MotionBlurController';
+import { StatusUpdate } from '@engine/rules/statusSummary';
 
 /**
  * Resolve a gun bank on a MG player/enemy by index (SWMG gun-bank ops).
@@ -565,7 +566,7 @@ NWScriptDefK1.Actions = {
     name: "CreateItemOnObject",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
-    action: async function(this: NWScriptInstance, args: [string, GameObject, number]){
+    action: async function(this: NWScriptInstance, args: [string, GameObject, number, number?]){
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], args[0]);
       if(buffer){
         const item = new GameState.Module.Area.Item(new GFFObject(buffer));
@@ -573,6 +574,10 @@ NWScriptDefK1.Actions = {
         item.setStackSize(args[2]);
         if(GameState.PartyManager.party.indexOf(args[1] as any) > -1){
           GameState.InventoryManager.acquireItem(item);
+          // TSL's bHideMessage keeps the item off the Status Summary.
+          if(!args[3]){
+            GameState.StatusSummaryManager?.AddItemReceived(item.getName?.() ?? '');
+          }
         }else{
           args[1].addItem(item);
         }
@@ -2971,7 +2976,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [Creature, number, number]){
       if(isCreature(args[0])){
+        const before = args[0].getGoodEvil();
         args[0].adjustAlignment(args[2], args[1]);
+        GameState.StatusSummaryManager?.AlignmentShifted(args[0], args[0].getGoodEvil() - before);
       }
     }
   },
@@ -4705,6 +4712,9 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         args[0].addGold(args[1] || 0);
+        if(args[0].isPartyMember()){
+          GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, args[1] | 0);
+        }
       }
     }
   },
@@ -5756,6 +5766,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [Creature, number]){
       args[0].addXP(args[1], ExperienceType.PLOT);
+      if(isCreature(args[0]) && args[0].isPartyMember()){
+        GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.XP, args[1] | 0);
+      }
     }
   },
   394:{
@@ -6454,6 +6467,9 @@ NWScriptDefK1.Actions = {
 
         //Remove nGold from the target
         args[1].removeGold(args[0]);
+        if(args[1].isPartyMember()){
+          GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, -(args[0] | 0));
+        }
 
         //If the gold is returned to the caller
         if(!args[2] && isCreature(this.caller)){
@@ -6927,6 +6943,7 @@ NWScriptDefK1.Actions = {
       if(!area || !area.stealthXPEnabled || !area.stealthXP) return;
       if(!isCreature(args[0])) return;
       (args[0] as Creature).addXP(area.stealthXP, ExperienceType.STEALTH);
+      GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.STEALTH_XP, area.stealthXP | 0);
       area.stealthXP = 0;
       area.setStealthXPEnabled(false);
     }
