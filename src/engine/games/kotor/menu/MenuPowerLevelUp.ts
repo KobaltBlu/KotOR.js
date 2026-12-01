@@ -55,18 +55,16 @@ export class MenuPowerLevelUp extends GameMenu {
         e.stopPropagation();
         this.restoreOpenedPicks();
         this.close();
-        GameState.MenuManager.CharGenMain?.show?.();
+        GameState.MenuManager.MenuLevelUp?.stepCancelled?.();
       });
 
       this.ACCEPT_BTN?.addEventListener('click', (e) => {
         e.stopPropagation();
         const draft = LevelUpManager.draft;
         if(!draft || draft.powerPicksRemaining > 0) return;
-        LevelUpManager.powersStepDone = true;
         this.openedWith = null;
         this.close();
-        GameState.MenuManager.MenuLevelUp?.applyStepVisibility?.();
-        GameState.MenuManager.CharGenMain?.show?.();
+        GameState.MenuManager.MenuLevelUp?.powersStepDone?.();
       });
 
       this.SELECT_BTN?.addEventListener('click', (e) => {
@@ -110,7 +108,7 @@ export class MenuPowerLevelUp extends GameMenu {
       classId: draft.classId,
       totalLevel: draft.newTotalLevel,
       picksRemaining: draft.powerPicksRemaining | 0,
-      owns: (id) => !!creature.getHasSpell?.(id),
+      owns: (id) => !!creature.getHasSpell?.(id) || (draft.grantedSpells || []).indexOf(id) >= 0,
       chosen: (id) => draft.spellsAdded.indexOf(id) >= 0,
     };
   }

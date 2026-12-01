@@ -5,13 +5,20 @@ import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
 import type { Creature } from "@engine/module/Creature";
 import { TalentFeat } from "@engine/talents";
 import { GameState } from "@engine/runtime/GameState";
-import { getFeatPicksForLevel } from "@engine/rules/level-up";
+import { getBonusFeatPicksForLevel, getFeatPicksForLevel } from "@engine/rules/level-up";
+import {
+  type FeatChooser,
+  featPickSlots,
+  featPicksFit,
+  featRequirementsMet,
+  hasFeatPrereqs,
+} from "@engine/rules/feat-choice";
 import {
   SkillFlowStatus,
   getFeatId as resolveFeatId,
-  isUnsetFeatPrereq,
 } from "@engine/gui/protoitem/protoItemHelpers";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
+import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
 
 /**
  * CharGenFeats class.
@@ -40,6 +47,8 @@ export class CharGenFeats extends GameMenu {
   creature: Creature;
   selectedFeat: any = null;
   chosenFeats: number[] = [];
+  /** Feats granted for the level being taken, shown as owned until the level-up is accepted. */
+  grantedFeats: number[] = [];
   selectionsRemaining: number = 1;
   levelUpMode: boolean = false;
   levelUpAcceptCallback?: () => void;
@@ -58,6 +67,13 @@ export class CharGenFeats extends GameMenu {
       this.BTN_BACK?.addEventListener('click', (e) => {
         e.stopPropagation();
         this.revertChosenFeats();
+        if(this.levelUpMode){
+          this.levelUpMode = false;
+          this.levelUpAcceptCallback = undefined;
+          this.close();
+          this.manager.MenuLevelUp?.stepCancelled?.();
+          return;
+        }
         this.close();
       });
 
@@ -91,6 +107,7 @@ export class CharGenFeats extends GameMenu {
 
   show() {
     super.show();
+    applyLevelUpTitle(this.MAIN_TITLE_LBL, this.levelUpMode);
     if(this.levelUpMode){
       this.creature = GameState.LevelUpManager?.creature || this.creature;
     }else if(!this.creature){
@@ -99,27 +116,25 @@ export class CharGenFeats extends GameMenu {
     this.chosenFeats = [];
     // InitiateFeats
     const grantedIds = this.collectAndAddGrantedFeats();
-    if(this.levelUpMode && GameState.LevelUpManager?.draft){
-      this.selectionsRemaining = GameState.LevelUpManager.draft.featPicksRemaining | 0;
-    }else{
-      const classData = this.creature?.getMainClass?.() || this.creature?.classes?.[0];
-      const picks = classData ? getFeatPicksForLevel(classData as any, 1) : 0;
-      this.selectionsRemaining = picks > 0 ? picks : 0;
-    }
+    const budget = this.pickBudget();
+    this.selectionsRemaining = budget.normal + budget.bonus;
     this.LB_FEATS.setProtoBuilder(this.getFeatItemClass());
     this.buildFeatList();
     this.updateSelectionsLabel();
 
     const finishIfNoPicks = () => {
       // : if no picks remain, auto OnAcceptButton
-      if(this.selectionsRemaining <= 0 && !this.levelUpMode){
-        this.manager.CharGenCustomPanel?.featCreationCompleted?.();
-        this.close();
+      if(this.selectionsRemaining > 0) return;
+      if(this.levelUpMode){
+        this.BTN_ACCEPT?.click();
+        return;
       }
+      this.manager.CharGenCustomPanel?.featCreationCompleted?.();
+      this.close();
     };
 
     const showGrantedThenFinish = () => {
-      if(grantedIds.length && !this.levelUpMode){
+      if(grantedIds.length){
         void this.showGrantedFeats(grantedIds).then(finishIfNoPicks);
       }else{
         finishIfNoPicks();
@@ -129,7 +144,7 @@ export class CharGenFeats extends GameMenu {
     // OnPanelAdded:
     // if granted flag: ShowTutorialWindow(0x12); if shown, SetCallback(ShowGranted);
     // else AddPanel(skill_info_box) immediately.
-    if(grantedIds.length && !this.levelUpMode){
+    if(grantedIds.length){
       const tutorialShown = GameState.TutorialManager?.showWindow?.(0x12) === true;
       if(tutorialShown){
         const confirm = GameState.MenuManager.InGameConfirm;
@@ -152,6 +167,13 @@ export class CharGenFeats extends GameMenu {
   collectAndAddGrantedFeats(): number[] {
     const granted: number[] = [];
     if(!this.creature) return granted;
+    if(this.levelUpMode){
+      // The level-up adds these when it is accepted; until then they only show as owned.
+      const draft = GameState.LevelUpManager?.draft;
+      this.grantedFeats = draft ? GameState.LevelUpManager.draftGrantedFeats(this.creature, draft) : [];
+      return this.grantedFeats.slice();
+    }
+    this.grantedFeats = [];
     const featCount = GameState.SWRuleSet.featCount;
     for (let i = 0; i < featCount; i++) {
       const feat = GameState.SWRuleSet.feats[i];
@@ -161,7 +183,7 @@ export class CharGenFeats extends GameMenu {
       const status = mainClass.getFeatStatus(feat);
       if (status == 3 && this.creature.getTotalClassLevel() >= mainClass.getFeatGrantedLevel(feat)) {
         if (!this.creature.getHasFeat(i)) {
-          this.creature.addFeat(TalentFeat.From2DA(feat));
+          this.creature.addFeat(new TalentFeat(i));
           granted.push(i);
         }
       }
@@ -222,7 +244,7 @@ export class CharGenFeats extends GameMenu {
     if(!feat || !this.creature) return SkillFlowStatus.Locked;
     const featId = this.getFeatId(feat);
     if(this.chosenFeats.indexOf(featId) >= 0) return SkillFlowStatus.Chosen;
-    if(this.creature.getHasFeat(featId)) return SkillFlowStatus.Owned;
+    if(this.creature.getHasFeat(featId) || this.grantedFeats.indexOf(featId) >= 0) return SkillFlowStatus.Owned;
     if(this.canChooseFeat(feat)) return SkillFlowStatus.Available;
     return SkillFlowStatus.Locked;
   }
@@ -339,11 +361,7 @@ export class CharGenFeats extends GameMenu {
         const id = this.chosenFeats[i];
         const feat = GameState.SWRuleSet.feats[id];
         if(!feat) continue;
-        const p1 = feat.prereqFeat1 ?? feat.prereqfeat1;
-        const p2 = feat.prereqFeat2 ?? feat.prereqfeat2;
-        const hasP1 = isUnsetFeatPrereq(p1) || this.hasFeatOrChosen(p1 | 0);
-        const hasP2 = isUnsetFeatPrereq(p2) || this.hasFeatOrChosen(p2 | 0);
-        if(!hasP1 || !hasP2){
+        if(!hasFeatPrereqs(feat, this.chooser())){
           removeOne(id);
           changed = true;
         }
@@ -356,51 +374,89 @@ export class CharGenFeats extends GameMenu {
     if(feat) this.selectFeat(feat);
   }
 
-  /** Owned on creature or picked this session (FeatAcquired +). */
+  /** The class whose feat list the chart shows. */
+  private featClass(): any {
+    const draft = this.levelUpMode ? GameState.LevelUpManager?.draft : null;
+    if(draft && this.creature){
+      const cls = GameState.LevelUpManager.draftClass(this.creature, draft);
+      if(cls) return cls;
+    }
+    return this.creature?.getMainClass?.() || this.creature?.classes?.[0];
+  }
+
+  /** Normal and bonus feat picks this screen hands out. */
+  private pickBudget(): { normal: number; bonus: number } {
+    const draft = this.levelUpMode ? GameState.LevelUpManager?.draft : null;
+    if(draft){
+      return { normal: draft.normalFeatPicks | 0, bonus: draft.bonusFeatPicks | 0 };
+    }
+    const cls = this.featClass();
+    return {
+      normal: cls ? getFeatPicksForLevel(cls, 1) : 0,
+      bonus: cls ? getBonusFeatPicksForLevel(cls, 1) : 0,
+    };
+  }
+
+  /** The character the requirements are checked against (after this level, when levelling up). */
+  private chooser(): FeatChooser {
+    const draft = this.levelUpMode ? GameState.LevelUpManager?.draft ?? null : null;
+    const chooser = GameState.LevelUpManager.featChooser(this.creature, draft, this.chosenFeats);
+    const granted = this.grantedFeats;
+    const hasFeat = chooser.hasFeat;
+    chooser.hasFeat = (id) => hasFeat(id) || granted.indexOf(id) >= 0;
+    return chooser;
+  }
+
+  /** Owned on creature, granted this level or picked this session (FeatAcquired +). */
   private hasFeatOrChosen(featId: number): boolean {
     if(this.chosenFeats.indexOf(featId) >= 0) return true;
+    if(this.grantedFeats.indexOf(featId) >= 0) return true;
     return !!this.creature?.getHasFeat(featId);
   }
 
   /**
-   * HasFeatPrereq + class list gate before adding a pick.
-   * Tier-3 feats stay locked until tier-2 (prereq) is owned or chosen this session.
+   * A feat can be picked when it is on the class list as a normal or bonus feat, not owned or
+   * picked, requirements met (level, attack bonus, abilities, prerequisite
+   * feats, skill), and a pick of the right kind left.
    */
   canChooseFeat(feat: any): boolean {
     if(!this.creature || !feat) return false;
-    const mainClass = this.creature.getMainClass?.() || this.creature.classes?.[0];
-    if(!mainClass) return false;
-    if(mainClass.isFeatAvailable && !mainClass.isFeatAvailable(feat)) return false;
-    const status = mainClass.getFeatStatus?.(feat);
-    if(status === 4 || status === false) return false;
+    const cls = this.featClass();
+    if(!cls) return false;
+    if(cls.isFeatAvailable && !cls.isFeatAvailable(feat)) return false;
     const featId = this.getFeatId(feat);
     if(this.hasFeatOrChosen(featId)) return false;
     if(this.selectionsRemaining <= 0) return false;
-    const p1 = feat.prereqFeat1 ?? feat.prereqfeat1;
-    const p2 = feat.prereqFeat2 ?? feat.prereqfeat2;
-    if(!isUnsetFeatPrereq(p1) && !this.hasFeatOrChosen(p1 | 0)) return false;
-    if(!isUnsetFeatPrereq(p2) && !this.hasFeatOrChosen(p2 | 0)) return false;
-    return true;
+    if(!featRequirementsMet(feat, this.chooser())) return false;
+    const feats = GameState.SWRuleSet.feats;
+    const slots = [...this.chosenFeats, featId].map((id) => featPickSlots(cls.getFeatStatus?.(feats[id])));
+    const budget = this.pickBudget();
+    return featPicksFit(slots, budget.normal, budget.bonus);
   }
 
+  /** Take the class's recommended feats, in recommended order, with the picks left. */
   applyRecommendedFeats() {
     if(!this.creature) return;
-    const classData = this.creature.getMainClass?.() || this.creature.classes?.[0];
-    if(!classData) return;
+    const cls = this.featClass();
+    if(!cls) return;
 
     this.revertChosenFeats();
-    const before = new Set((this.creature.feats || []).map((f: any) => f.id));
-    GameState.CharGenManager.applyDefaultPackageFeats(
-      this.creature as any,
-      classData,
-      this.selectionsRemaining
-    );
-    for(const feat of this.creature.feats || []){
-      if(!before.has(feat.id)){
-        this.chosenFeats.push(feat.id);
-      }
+    const feats = GameState.SWRuleSet.feats;
+    const ranked: { id: number; recom: number }[] = [];
+    for(let i = 0; i < feats.length; i++){
+      const feat = feats[i];
+      if(!feat || feat.constant == '****') continue;
+      const recom = feat.getRecom?.(cls) | 0;
+      if(recom > 0) ranked.push({ id: i, recom });
     }
-    this.selectionsRemaining = 0;
+    ranked.sort((a, b) => a.recom - b.recom);
+    for(const { id } of ranked){
+      if(this.selectionsRemaining <= 0) break;
+      if(!this.canChooseFeat(feats[id])) continue;
+      this.creature.addFeat(new TalentFeat(id));
+      this.chosenFeats.push(id);
+      this.selectionsRemaining--;
+    }
     this.updateSelectionsLabel();
     this.buildFeatList();
   }
@@ -414,11 +470,8 @@ export class CharGenFeats extends GameMenu {
       }
     }
     this.chosenFeats = [];
-    const classData = this.creature?.getMainClass?.() || this.creature?.classes?.[0];
-    const picks = classData ? getFeatPicksForLevel(classData as any, 1) : 0;
-    this.selectionsRemaining = this.levelUpMode && GameState.LevelUpManager?.draft
-      ? (GameState.LevelUpManager.draft.featPicksRemaining | 0)
-      : (picks > 0 ? picks : 0);
+    const budget = this.pickBudget();
+    this.selectionsRemaining = budget.normal + budget.bonus;
   }
 
   updateSelectionsLabel() {
@@ -436,14 +489,14 @@ export class CharGenFeats extends GameMenu {
     const featCount = GameState.SWRuleSet.featCount;
     const list = [];
     if(this.creature){
-      const mainClass = this.creature.getMainClass();
+      const mainClass = this.featClass();
       if(mainClass){
         for (let i = 0; i < featCount; i++) {
           const feat = feats[i];
           if (!feat || feat.constant == '****') continue;
           if (!mainClass.isFeatAvailable(feat)) continue;
           const status = mainClass.getFeatStatus(feat);
-          if (this.creature.getHasFeat(i) || status == 0 || status == 1) {
+          if (this.hasFeatOrChosen(i) || status == 0 || status == 1 || status == 2) {
             list.push(feat);
           }
         }

@@ -41,6 +41,14 @@ export interface LevelUpDraft {
   spellsRemoved: number[];
   featPicksRemaining: number;
   powerPicksRemaining: number;
+  /** Feat picks this level from the class's regular column (normal-list feats). */
+  normalFeatPicks: number;
+  /** Feat picks this level from the class's bonus column (bonus-list feats). */
+  bonusFeatPicks: number;
+  /** Ability the draft starts with; the abilities step resets to it. */
+  defaultAttributeIndex: LevelUpAbilityIndex;
+  /** Force powers the class hands out at this level without a pick (TSL). */
+  grantedSpells: number[];
   hasAbilityStep: boolean;
   hasSkillsStep: boolean;
   hasFeatsStep: boolean;
@@ -102,9 +110,9 @@ export function primaryAbilityToIndex(primary: string): LevelUpAbilityIndex {
   }
 }
 
-/** : ability bump when (newClassLevel & 3) == 0 → levels 4/8/12/16/20. */
-export function shouldOfferAbilityBump(newClassLevel: number): boolean {
-  return ((newClassLevel | 0) & 3) === 0;
+/** Ability bump every fourth character level (4/8/12/16/20), counted across all classes. */
+export function shouldOfferAbilityBump(newTotalLevel: number): boolean {
+  return ((newTotalLevel | 0) & 3) === 0;
 }
 
 export function getFeatPicksForLevel(classData: CreatureClass, newClassLevel: number): number {
@@ -150,6 +158,10 @@ export function createEmptyDraft(): LevelUpDraft {
     spellsRemoved: [],
     featPicksRemaining: 0,
     powerPicksRemaining: 0,
+    normalFeatPicks: 0,
+    bonusFeatPicks: 0,
+    defaultAttributeIndex: LevelUpAbilityIndex.NONE,
+    grantedSpells: [],
     hasAbilityStep: false,
     hasSkillsStep: false,
     hasFeatsStep: false,
@@ -189,25 +201,32 @@ export function beginLevelUpDraft(
   const skillBudget = leftover + computeSkillPointsGained(
     parseInt(String(cls.skillpointbase), 10) || 0,
     getCreatureIntelligence(creature as any),
-    newClassLevel === 1 ? 1 : newClassLevel,
+    newTotalLevel,
     gameKey
   );
 
   const featPicks = getTotalFeatPicksForLevel(cls, newClassLevel);
   const powerPicks = getPowerPicksForLevel(cls, newClassLevel);
-  const hasAbility = shouldOfferAbilityBump(newClassLevel);
+  const hasAbility = shouldOfferAbilityBump(newTotalLevel);
 
   const draft = createEmptyDraft();
   draft.classId = cls.id;
   draft.newClassLevel = newClassLevel;
   draft.newTotalLevel = newTotalLevel;
   draft.attributeIndex = hasAbility ? primaryAbilityToIndex(cls.primaryabil) : LevelUpAbilityIndex.NONE;
+  draft.defaultAttributeIndex = draft.attributeIndex;
   draft.hpChange = cls.hitdie | 0;
   draft.fpChange = cls.forcedie | 0;
   draft.skillPointsBudget = skillBudget;
   draft.skillPointsRemaining = skillBudget;
   draft.featPicksRemaining = featPicks;
+  draft.normalFeatPicks = getFeatPicksForLevel(cls, newClassLevel);
+  draft.bonusFeatPicks = getBonusFeatPicksForLevel(cls, newClassLevel);
   draft.powerPicksRemaining = powerPicks;
+  if(gameKey === GameEngineType.TSL){
+    const levels = creature.classes.map((c) => ({ id: c.id, level: c === cls ? newClassLevel : (c.level | 0) }));
+    draft.grantedSpells = grantedForcePowers(levels);
+  }
   draft.hasAbilityStep = hasAbility;
   draft.hasSkillsStep = skillBudget > 0;
   draft.hasFeatsStep = featPicks > 0;
@@ -225,7 +244,7 @@ export function autoSpendSkillPoints(
   getRecommendedSkill: (recom: number) => number
 ): void {
   let points = draft.skillPointsRemaining | 0;
-  const classLevel = draft.newClassLevel | 0;
+  const level = draft.newTotalLevel | 0;
   for(let recom = 1; recom <= SkillType.MAX_SKILLS && points > 0; recom++){
     const skillId = getRecommendedSkill(recom);
     if(skillId < 0 || skillId >= SkillType.MAX_SKILLS) continue;
@@ -235,7 +254,7 @@ export function autoSpendSkillPoints(
     if(cost <= 0) continue;
 
     const isCross = cost === 2;
-    let maxRank = classLevel + 3;
+    let maxRank = level + 3;
     if(isCross) maxRank = maxRank >> 1;
 
     const baseline = creature.skills?.[skillId]?.rank | 0;
@@ -301,4 +320,77 @@ export function validateLevelUpDraft(draft: LevelUpDraft): boolean {
   if(draft.hasPowersStep && draft.powerPicksRemaining > 0) return false;
   // Skills may leave leftover points (stores skill_points_remaining).
   return true;
+}
+
+/** The level-up steps that can be cleared and redone. */
+export enum LevelUpStep {
+  ABILITIES = 0,
+  SKILLS = 1,
+  FEATS = 2,
+  POWERS = 3,
+}
+
+/** Undo one step's choices, as stepping back onto it does. */
+export function clearLevelUpStep(draft: LevelUpDraft, step: LevelUpStep): void {
+  switch(step){
+    case LevelUpStep.ABILITIES:
+      draft.attributeIndex = draft.defaultAttributeIndex;
+      break;
+    case LevelUpStep.SKILLS:
+      draft.skillRankChanges = new Array(SkillType.MAX_SKILLS).fill(0);
+      draft.skillPointsRemaining = draft.skillPointsBudget;
+      break;
+    case LevelUpStep.FEATS:
+      draft.feats = [];
+      draft.featPicksRemaining = (draft.normalFeatPicks | 0) + (draft.bonusFeatPicks | 0);
+      break;
+    case LevelUpStep.POWERS:
+      draft.powerPicksRemaining += draft.spellsAdded.length;
+      draft.spellsAdded = [];
+      draft.spellsRemoved = [];
+      break;
+  }
+}
+
+/** TSL's Jedi classes: the three base classes and the six prestige classes. */
+export function isTSLJediClass(classId: number): boolean {
+  return (classId >= 3 && classId <= 5) || (classId >= 11 && classId <= 16);
+}
+
+/** TSL lightsaber forms each base Jedi class learns at Jedi levels 11 to 14. */
+const TSL_JEDI_FORMS: Record<number, number[]> = {
+  3: [258, 259, 260, 265],
+  4: [258, 265, 259, 260],
+  5: [258, 260, 265, 259],
+};
+
+/** TSL prestige class powers, by the prestige class level that grants them. */
+const TSL_PRESTIGE_POWERS: Record<number, Record<number, number>> = {
+  12: { 1: 167, 5: 168, 9: 169, 13: 170, 17: 171 },
+  13: { 1: 156, 7: 157, 13: 158 },
+  14: { 1: 164, 5: 165, 9: 166 },
+  15: { 1: 144, 5: 145, 9: 146, 13: 147, 17: 148 },
+  16: { 1: 156, 7: 157, 13: 158 },
+};
+
+/**
+ * Force powers TSL hands out with a level, with no pick: a lightsaber form at
+ * Jedi levels 11 to 14, and the prestige class powers at the level of the
+ * last class taken. `classes` holds every class at its level after the level-up.
+ */
+export function grantedForcePowers(classes: { id: number; level: number }[]): number[] {
+  const lastLevel = classes[classes.length - 1]?.level | 0;
+  const jediLevel = classes.reduce((sum, c) => sum + (isTSLJediClass(c.id) ? (c.level | 0) : 0), 0);
+  const out: number[] = [];
+  for(const c of classes){
+    const forms = TSL_JEDI_FORMS[c.id];
+    if(forms){
+      const form = forms[jediLevel - 11];
+      if(form != null) out.push(form);
+      continue;
+    }
+    const power = TSL_PRESTIGE_POWERS[c.id]?.[lastLevel];
+    if(power != null) out.push(power);
+  }
+  return out;
 }

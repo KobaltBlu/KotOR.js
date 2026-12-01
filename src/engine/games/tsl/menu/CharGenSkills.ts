@@ -1,5 +1,14 @@
-import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
+import type { GUILabel, GUIButton, GUIListBox, GUIControl } from "@engine/gui";
 import { CharGenSkills as K1_CharGenSkills } from "@engine/games/kotor/menu/CharGenSkills";
+import { GameState } from "@engine/runtime/GameState";
+import { SkillType } from "@core/enums/nwscript/SkillType";
+import { getSkillPointCost, isSkillBlockedForCreature } from "@engine/rules/skill-points";
+import { TSL_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
+
+/** Class skills (one point a rank) are picked out in orange. */
+const CLASS_SKILL_COLOR: [number, number, number] = [0.95, 0.66, 0.3];
+/** Skills the character cannot train (a droid's Stealth, Persuade, Treat Injury). */
+const BLOCKED_SKILL_COLOR: [number, number, number] = [0.4, 0.4, 0.3];
 
 /**
  * CharGenSkills class.
@@ -69,5 +78,35 @@ export class CharGenSkills extends K1_CharGenSkills {
     // Attach K1 handlers — skchrgen_p shares the same control names.
     await super.menuControlInitializer(skipInit);
   }
-  
+
+  /** Colour each skill's name and rank: class skills orange, others teal, untrainable ones dimmed. */
+  updateButtonStates() {
+    super.updateButtonStates();
+    const creature = this.levelUpMode && GameState.LevelUpManager?.creature
+      ? GameState.LevelUpManager.creature
+      : GameState.CharGenManager.selectedCreature;
+    if(!creature) return;
+    const rows: [GUIControl | undefined, GUIControl | undefined][] = [
+      [this.COMPUTER_USE_LBL, this.COMPUTER_USE_POINTS_BTN],
+      [this.DEMOLITIONS_LBL, this.DEMOLITIONS_POINTS_BTN],
+      [this.STEALTH_LBL, this.STEALTH_POINTS_BTN],
+      [this.AWARENESS_LBL, this.AWARENESS_POINTS_BTN],
+      [this.PERSUADE_LBL, this.PERSUADE_POINTS_BTN],
+      [this.REPAIR_LBL, this.REPAIR_POINTS_BTN],
+      [this.SECURITY_LBL, this.SECURITY_POINTS_BTN],
+      [this.TREAT_INJURY_LBL, this.TREAT_INJURY_POINTS_BTN],
+    ];
+    for(let i = 0; i < SkillType.MAX_SKILLS; i++){
+      const color = isSkillBlockedForCreature(creature, i)
+        ? BLOCKED_SKILL_COLOR
+        : getSkillPointCost(creature, i, true) === 1
+          ? CLASS_SKILL_COLOR
+          : rgbArgs(TSL_TEXT_PALETTE.standard);
+      for(const control of rows[i]){
+        control?.defaultColor?.setRGB(...color);
+        control?.setTextColor?.(...color);
+      }
+    }
+  }
+
 }

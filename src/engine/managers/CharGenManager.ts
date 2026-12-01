@@ -284,7 +284,7 @@ export class CharGenManager {
       }else if(classData.isFeatAvailable?.(feat)){
         const status = classData.getFeatStatus(feat);
         if(status == 3 && (creature.getTotalClassLevel?.() || 1) >= classData.getFeatGrantedLevel(feat)){
-          creature.addFeat(TalentFeat.From2DA(feat));
+          creature.addFeat(new TalentFeat(i));
         }
       }
     }

@@ -103,7 +103,8 @@ export class MenuCharacter extends K1_MenuCharacter {
 
       this.BTN_LEVELUP?.addEventListener('click', (e) => {
         e.stopPropagation();
-        GameState.LevelUpManager?.showLevelUpGUI?.(GameState.PartyManager.getCurrentPlayer());
+        // From the character screen the level-up can be cancelled.
+        GameState.LevelUpManager?.showLevelUpGUI?.(GameState.PartyManager.getCurrentPlayer(), true);
       });
 
       // TSL skips K1 init, so re-wire the scripts button here.

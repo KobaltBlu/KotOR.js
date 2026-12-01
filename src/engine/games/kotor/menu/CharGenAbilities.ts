@@ -5,6 +5,7 @@ import { CharGenAttribute } from "@core/enums/chargen/CharGenAttribute";
 import { costToDecreaseAbility, costToIncreaseAbility } from "@engine/rules/ability-points";
 import { GameMenu } from "@engine/gui";
 import { GameState } from "@engine/runtime/GameState";
+import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
 
 /**
  * CharGenAbilities class.
@@ -148,6 +149,13 @@ export class CharGenAbilities extends GameMenu {
     return new Promise<void>((resolve) => {
       this.BTN_BACK.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.levelUpMode){
+          this.levelUpMode = false;
+          this.levelUpAcceptCallback = undefined;
+          this.close();
+          this.manager.MenuLevelUp?.stepCancelled?.();
+          return;
+        }
         this.close();
       });
 
@@ -243,6 +251,7 @@ export class CharGenAbilities extends GameMenu {
 
   show(){
     super.show();
+    applyLevelUpTitle(this.MAIN_TITLE_LBL, this.levelUpMode);
     if(!this.creature){
       this.creature = GameState.CharGenManager.selectedCreature;
     }

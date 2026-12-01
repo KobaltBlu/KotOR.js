@@ -12,6 +12,7 @@ import {
   STRREF_CROSS_CLASS_SKILL,
 } from "@engine/rules/skill-points";
 import { SkillType } from "@core/enums/nwscript/SkillType";
+import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
 
 /**
  * CharGenSkills class.
@@ -87,6 +88,13 @@ export class CharGenSkills extends GameMenu {
       
       this.BTN_BACK.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.levelUpMode){
+          this.levelUpMode = false;
+          this.levelUpAcceptCallback = undefined;
+          this.close();
+          this.manager.MenuLevelUp?.stepCancelled?.();
+          return;
+        }
         this.close();
       });
 
@@ -168,6 +176,12 @@ export class CharGenSkills extends GameMenu {
     }
   }
 
+  /** Skill ranks are capped by the character level being taken when levelling up. */
+  protected skillLevel(): number | undefined {
+    if(!this.levelUpMode) return undefined;
+    return GameState.LevelUpManager?.draft?.newTotalLevel;
+  }
+
   private getCreature() {
     if(this.levelUpMode && GameState.LevelUpManager?.creature){
       return GameState.LevelUpManager.creature;
@@ -181,7 +195,7 @@ export class CharGenSkills extends GameMenu {
 
     const mgr = GameState.CharGenManager;
     const rank = mgr.getTempSkillRank(skillId);
-    if(!canIncreaseSkillRank(creature, skillId, rank, mgr.availSkillPoints)){
+    if(!canIncreaseSkillRank(creature, skillId, rank, mgr.availSkillPoints, this.skillLevel())){
       return;
     }
 
@@ -242,7 +256,7 @@ export class CharGenSkills extends GameMenu {
         if(isSkillBlockedForCreature(creature, skillIndex)) continue;
 
         const rank = mgr.getTempSkillRank(skillIndex);
-        if(!canIncreaseSkillRank(creature, skillIndex, rank, mgr.availSkillPoints)){
+        if(!canIncreaseSkillRank(creature, skillIndex, rank, mgr.availSkillPoints, this.skillLevel())){
           continue;
         }
         const cost = getSkillPointCost(creature, skillIndex, true);
@@ -278,6 +292,7 @@ export class CharGenSkills extends GameMenu {
     super.show();
     const mgr = GameState.CharGenManager;
     const creature = this.getCreature();
+    applyLevelUpTitle(this.MAIN_TITLE_LBL, this.levelUpMode);
 
     if(this.levelUpMode){
       // MenuLevelUp.openSkillsStep seeds baseline, temps, and point budget.
@@ -342,7 +357,7 @@ export class CharGenSkills extends GameMenu {
     for(let i = 0; i < SkillType.MAX_SKILLS; i++){
       const rank = mgr.getTempSkillRank(i);
       const baseline = mgr.skillRankBaseline[i] | 0;
-      const canPlus = canIncreaseSkillRank(creature, i, rank, mgr.availSkillPoints);
+      const canPlus = canIncreaseSkillRank(creature, i, rank, mgr.availSkillPoints, this.skillLevel());
       const canMinus = canDecreaseSkillRank(rank, baseline);
 
       if(plusButtons[i]){

@@ -1,13 +1,29 @@
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
 import type { Creature } from "@engine/module/Creature";
-import { LevelUpAbilityIndex } from "@engine/rules/level-up";
+import { LevelUpAbilityIndex, LevelUpStep, clearLevelUpStep } from "@engine/rules/level-up";
+import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
+
+/** "You have been granted the following feats:" */
+const TLK_GRANTED_FEATS = 42258;
+/** "You have been granted the following Force powers:" */
+const TLK_GRANTED_POWERS = 111635;
+
+/** The accept step, after abilities / skills / feats / powers. */
+const STEP_ACCEPT = 4;
+const STEP_COUNT = 5;
 
 /**
  * MenuLevelUp — (LEVELUPPNL).
- * Steps: Abilities / Skills / Feats / Powers / Accept (conditionally enabled).
+ *
+ * Steps: Abilities / Skills / Feats / Powers / Accept, each shown only when
+ * this level has one. They are taken in order: only the current step can be
+ * opened, finishing it moves to the next, and Back returns to the previous
+ * step and clears it. On the first step Back (and Cancel) leaves the level-up
+ * only when it may be cancelled (TSL, opened from the character screen).
  */
 export class MenuLevelUp extends GameMenu {
 
@@ -30,6 +46,13 @@ export class MenuLevelUp extends GameMenu {
   BTN_STEPNAME5: GUIButton;
   BTN_CANCEL: GUIButton;
 
+  /** The step being taken (0 abilities … 4 accept); -1 before the first. */
+  currentStep = -1;
+  /** The first step this level has; Back cannot go before it. */
+  firstStep = -1;
+  /** The granted feats / powers notice still to show once the panel is up. */
+  private grantedNoticePending = false;
+
   constructor(){
     super();
     this.gui_resref = 'leveluppnl';
@@ -43,11 +66,14 @@ export class MenuLevelUp extends GameMenu {
     return new Promise<void>((resolve) => {
       this.BTN_BACK?.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.cancelLevelUp();
+        this.changeState(true);
       });
+      this._button_b = this.BTN_BACK;
       this.BTN_CANCEL?.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.cancelLevelUp();
+        if(LevelUpManager.canCancel){
+          this.cancelLevelUp();
+        }
       });
 
       this.BTN_STEPNAME1?.addEventListener('click', (e) => {
@@ -71,6 +97,9 @@ export class MenuLevelUp extends GameMenu {
         this.acceptLevelUp();
       });
 
+      for(let i = 0; i < STEP_COUNT; i++){
+        this.stepSlot(i).lbl?.setPulsingAlpha?.(true, false, true);
+      }
 
       this.tGuiPanel.offset.x = -180;
       this.tGuiPanel.offset.y = 100;
@@ -87,7 +116,10 @@ export class MenuLevelUp extends GameMenu {
     if(!LevelUpManager.active || LevelUpManager.creature !== creature){
       if(!LevelUpManager.begin(creature)) return;
     }
-    this.applyStepVisibility();
+    this.currentStep = -1;
+    this.changeState(false);
+    this.firstStep = this.currentStep;
+    this.grantedNoticePending = true;
   }
 
   /** @deprecated Prefer CharGenMain.openForLevelUp → prepareFor as childMenu. */
@@ -96,8 +128,89 @@ export class MenuLevelUp extends GameMenu {
     this.manager.CharGenMain?.openForLevelUp?.(creature);
   }
 
+  /** Whether this level has step `i`. */
+  stepEnabled(i: number): boolean {
+    const d = LevelUpManager.draft;
+    if(!d) return false;
+    switch(i){
+      case LevelUpStep.ABILITIES: return d.hasAbilityStep;
+      case LevelUpStep.SKILLS: return d.hasSkillsStep;
+      case LevelUpStep.FEATS: return d.hasFeatsStep;
+      case LevelUpStep.POWERS: return d.hasPowersStep;
+      case STEP_ACCEPT: return true;
+      default: return false;
+    }
+  }
+
+  /**
+   * Move to the next step this level has, or (back) to the previous one,
+   * clearing what was chosen on the step moved to. Back on the first step
+   * cancels the level-up when that is allowed and does nothing otherwise.
+   */
+  changeState(back: boolean) {
+    const d = LevelUpManager.draft;
+    if(!d) return;
+    let i: number;
+    if(back){
+      if(this.currentStep === this.firstStep){
+        if(LevelUpManager.canCancel){
+          this.cancelLevelUp();
+        }
+        return;
+      }
+      i = this.currentStep - 1;
+    }else{
+      i = this.currentStep + 1;
+    }
+    while(i >= 0 && i < STEP_COUNT && !this.stepEnabled(i)){
+      i += back ? -1 : 1;
+    }
+    if(i >= 0 && i < STEP_COUNT){
+      this.clearStep(i);
+      this.currentStep = i;
+    }
+    this.applyStepVisibility();
+  }
+
+  /** Undo the choices on step `i` so it is taken again. */
+  private clearStep(i: number) {
+    const d = LevelUpManager.draft;
+    if(!d || i >= STEP_ACCEPT) return;
+    clearLevelUpStep(d, i as LevelUpStep);
+    switch(i){
+      case LevelUpStep.ABILITIES: LevelUpManager.abilityStepDone = !d.hasAbilityStep; break;
+      case LevelUpStep.SKILLS: LevelUpManager.skillsStepDone = !d.hasSkillsStep; break;
+      case LevelUpStep.FEATS: LevelUpManager.featsStepDone = !d.hasFeatsStep; break;
+      case LevelUpStep.POWERS: LevelUpManager.powersStepDone = !d.hasPowersStep; break;
+    }
+  }
+
+  /** A step's screen was accepted: move on to the next step. */
+  private stepDone() {
+    this.changeState(false);
+    this.manager.CharGenMain?.show?.();
+  }
+
+  /** A step's screen was backed out of: the same step is taken again from the start. */
+  stepCancelled() {
+    if(this.currentStep >= 0){
+      this.clearStep(this.currentStep);
+    }
+    this.applyStepVisibility();
+    this.manager.CharGenMain?.show?.();
+  }
+
+  /** The powers step was accepted. */
+  powersStepDone() {
+    LevelUpManager.powersStepDone = true;
+    this.stepDone();
+  }
+
   cancelLevelUp() {
     LevelUpManager.clear();
+    this.currentStep = -1;
+    this.firstStep = -1;
+    this.grantedNoticePending = false;
     if(this.manager.CharGenMain?.levelUpMode){
       this.manager.CharGenMain.closeLevelUp();
     }
@@ -105,9 +218,12 @@ export class MenuLevelUp extends GameMenu {
   }
 
   acceptLevelUp() {
+    if(this.currentStep !== STEP_ACCEPT) return;
     if(!LevelUpManager.canAccept()) return;
     const creature = LevelUpManager.creature;
     const ok = LevelUpManager.commit();
+    this.currentStep = -1;
+    this.firstStep = -1;
     if(this.manager.CharGenMain?.levelUpMode){
       this.manager.CharGenMain.closeLevelUp();
     }
@@ -119,7 +235,7 @@ export class MenuLevelUp extends GameMenu {
 
   openAbilitiesStep() {
     const draft = LevelUpManager.draft;
-    if(!draft?.hasAbilityStep) return;
+    if(!draft?.hasAbilityStep || this.currentStep !== LevelUpStep.ABILITIES) return;
     const menu = this.manager.CharGenAbilities;
     if(!menu) return;
     menu.levelUpMode = true;
@@ -131,9 +247,7 @@ export class MenuLevelUp extends GameMenu {
       draft.attributeIndex = LevelUpManager.charGenAttrToLevelUpIndex(menu.selectedAttribute);
       LevelUpManager.abilityStepDone = true;
       menu.levelUpMode = false;
-      this.applyStepVisibility();
-      // Reshow MAINCG host (and this child panel)
-      this.manager.CharGenMain?.show?.();
+      this.stepDone();
     };
     menu.open();
   }
@@ -141,7 +255,7 @@ export class MenuLevelUp extends GameMenu {
   openSkillsStep() {
     const draft = LevelUpManager.draft;
     const creature = LevelUpManager.creature;
-    if(!draft?.hasSkillsStep || !creature) return;
+    if(!draft?.hasSkillsStep || !creature || this.currentStep !== LevelUpStep.SKILLS) return;
     const menu = this.manager.CharGenSkills;
     if(!menu) return;
     menu.levelUpMode = true;
@@ -161,8 +275,7 @@ export class MenuLevelUp extends GameMenu {
       draft.skillPointsRemaining = GameState.CharGenManager.availSkillPoints | 0;
       LevelUpManager.skillsStepDone = true;
       menu.levelUpMode = false;
-      this.applyStepVisibility();
-      this.manager.CharGenMain?.show?.();
+      this.stepDone();
     };
     menu.open();
   }
@@ -170,7 +283,7 @@ export class MenuLevelUp extends GameMenu {
   openFeatsStep() {
     const draft = LevelUpManager.draft;
     const creature = LevelUpManager.creature;
-    if(!draft?.hasFeatsStep || !creature) return;
+    if(!draft?.hasFeatsStep || !creature || this.currentStep !== LevelUpStep.FEATS) return;
     const menu = this.manager.CharGenFeats;
     if(!menu) return;
     menu.levelUpMode = true;
@@ -183,15 +296,14 @@ export class MenuLevelUp extends GameMenu {
       draft.featPicksRemaining = 0;
       LevelUpManager.featsStepDone = true;
       menu.levelUpMode = false;
-      this.applyStepVisibility();
-      this.manager.CharGenMain?.show?.();
+      this.stepDone();
     };
     menu.open();
   }
 
   openPowersStep() {
     const draft = LevelUpManager.draft;
-    if(!draft?.hasPowersStep) return;
+    if(!draft?.hasPowersStep || this.currentStep !== LevelUpStep.POWERS) return;
     const menu = this.manager.MenuPowerLevelUp;
     if(!menu) return;
     menu.openForLevelUp?.();
@@ -208,38 +320,96 @@ export class MenuLevelUp extends GameMenu {
     }
   }
 
+  /**
+   * Show the steps this level has, numbered in order. The current step is the
+   * only one that can be clicked: its circle pulses and its name and number
+   * are highlighted.
+   */
   applyStepVisibility() {
     const d = LevelUpManager.draft;
     if(!d) return;
 
-    const enabled = [
-      d.hasAbilityStep,
-      d.hasSkillsStep,
-      d.hasFeatsStep,
-      d.hasPowersStep,
-      true, // accept always
-    ];
+    const palette = guiTextPalette();
     let num = 0;
-    for(let i = 0; i < 5; i++){
+    for(let i = 0; i < STEP_COUNT; i++){
       const { btn, lbl, num: numLbl } = this.stepSlot(i);
-      if(enabled[i]){
-        num++;
-        btn?.show();
-        lbl?.show();
-        numLbl?.show();
-        numLbl?.setText?.(String(num));
-        if(btn) btn.disableSelection = false;
-      }else{
+      if(!this.stepEnabled(i)){
         btn?.hide();
         lbl?.hide();
         numLbl?.hide();
         if(btn) btn.disableSelection = true;
+        continue;
       }
+      num++;
+      btn?.show();
+      lbl?.show();
+      numLbl?.show();
+      numLbl?.setText?.(String(num));
+      const current = i === this.currentStep;
+      if(btn) btn.disableSelection = !current;
+      const color = rgbArgs(current ? palette.highlight : palette.standard);
+      btn?.defaultColor?.setRGB(...color);
+      btn?.setTextColor?.(...color);
+      numLbl?.setTextColor?.(...color);
+      if(current){
+        lbl?.showHighlight?.();
+        lbl?.setPulsingAlpha?.(true, false, true);
+      }else{
+        lbl?.hideHighlight?.();
+        lbl?.setPulsingAlpha?.(false);
+      }
+    }
+
+    const canGoBack = this.currentStep !== this.firstStep || LevelUpManager.canCancel;
+    if(this.BTN_BACK){
+      this.BTN_BACK.disableSelection = !canGoBack;
+      this.BTN_BACK.setTextColor?.(...rgbArgs(palette.standard));
+    }
+    if(this.BTN_CANCEL){
+      if(LevelUpManager.canCancel) this.BTN_CANCEL.show();
+      else this.BTN_CANCEL.hide();
     }
   }
 
   show() {
     super.show();
     this.applyStepVisibility();
+    if(this.grantedNoticePending){
+      this.grantedNoticePending = false;
+      void this.showGrantedNotice();
+    }
+  }
+
+  /**
+   * With no feat step, list the feats this level grants; in TSL, with no power
+   * step, then list the Force powers it grants.
+   */
+  private async showGrantedNotice() {
+    const d = LevelUpManager.draft;
+    const creature = LevelUpManager.creature;
+    if(!d || !creature) return;
+    await GameState.MenuManager.EnsureSkillInfoMenu?.();
+    const info = GameState.MenuManager.MenuSkillInfo;
+    if(!info?.openWithContent) return;
+    const tlk = (strref: number) => GameState.TLKManager.GetStringById(strref)?.Value ?? '';
+
+    if(!d.hasFeatsStep){
+      const feats = LevelUpManager.draftGrantedFeats(creature, d)
+        .map((id) => GameState.SWRuleSet.feats[id])
+        .filter((f) => !!f);
+      if(feats.length){
+        await new Promise<void>((resolve) => info.openWithContent(tlk(TLK_GRANTED_FEATS), feats, resolve));
+      }
+    }
+    if(GameState.GameKey === GameEngineType.TSL && !d.hasPowersStep && LevelUpManager.draft === d){
+      const powers = (d.grantedSpells || [])
+        .filter((id) => !creature.getHasSpell?.(id))
+        .map((id) => GameState.SWRuleSet.spells[id])
+        .filter((s) => !!s)
+        .map((s) => ({ getName: () => tlk(s.name), getIcon: () => s.iconresref }));
+      if(powers.length){
+        await new Promise<void>((resolve) => info.openWithContent(tlk(TLK_GRANTED_POWERS), powers, resolve));
+      }
+    }
   }
 }
