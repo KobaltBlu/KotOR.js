@@ -96,6 +96,11 @@ export class MenuGraphics extends K1_MenuGraphics {
         GameState.iniConfig.setProperty(INI_BRIGHTNESS, sliderToBrightness(Number(value)));
       };
 
+      this.BTN_DEFAULT.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.resetToDefaults();
+      });
+
       this.BTN_RESOLUTION.addEventListener('click', (e) => {
         this.manager.MenuResolutions.open();
       });

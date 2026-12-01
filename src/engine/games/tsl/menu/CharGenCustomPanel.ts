@@ -1,4 +1,5 @@
 import { CharGenCustomStep } from "@engine/managers/CharGenManager";
+import { cancelCharacter } from "@engine/games/kotor/menu/charGenCancel";
 import { GameState } from "@engine/runtime/GameState";
 import type { GUIControl, GUILabel, GUIButton } from "@engine/gui";
 import { CharGenCustomPanel as K1_CharGenCustomPanel } from "@engine/games/kotor/menu/CharGenCustomPanel";
@@ -35,6 +36,9 @@ export class CharGenCustomPanel extends K1_CharGenCustomPanel {
   declare BTN_BACK: GUIButton;
   declare BTN_CANCEL: GUIButton;
 
+  /** "All settings for this character will be lost. Proceed?" */
+  protected cancelWarning: number | undefined = 0x1ad27;
+
   constructor(){
     super();
     this.gui_resref = 'custpnl_p';
@@ -51,6 +55,11 @@ export class CharGenCustomPanel extends K1_CharGenCustomPanel {
         this.manager.CharGenMain.close();
         this.manager.CharGenMain.childMenu = this.manager.CharGenQuickOrCustom;
         this.manager.CharGenMain.open();
+      });
+
+      this.BTN_CANCEL?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cancelCharacter(GameState.CharGenManager.customStep > CharGenCustomStep.PORTRAIT, this.cancelWarning);
       });
 
       this.BTN_STEPNAME1.addEventListener('click', (e) => {

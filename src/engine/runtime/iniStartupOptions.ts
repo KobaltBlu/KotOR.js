@@ -12,6 +12,11 @@ import { FeedbackMessageManager } from "@engine/managers/FeedbackMessageManager"
 export const INI_TEXTURE_QUALITY = 'Graphics Options.Texture Quality';
 export const INI_ANISOTROPY = 'Graphics Options.Anisotropy';
 export const INI_FORCE_SOFTWARE = 'Sound Options.Force Software';
+export const INI_EAX = 'Sound Options.EAX';
+
+/** The highest EAX level (the browser's reverb supports them all). */
+export const MAX_EAX_LEVEL = 3;
+export const DEFAULT_EAX_LEVEL = MAX_EAX_LEVEL;
 
 export const DEFAULT_ANISOTROPY = 1;
 export const MAX_ANISOTROPY = 16;
@@ -42,11 +47,25 @@ export function isForceSoftware(ini: Pick<INIConfig, 'getProperty'> | null | und
   return Number(ini?.getProperty(INI_FORCE_SOFTWARE)) === 1;
 }
 
+/** An EAX level in 0..MAX_EAX_LEVEL (the default when missing or unreadable). 0 turns the environment reverb off. */
+export function normalizeEaxLevel(value: unknown): number {
+  if(value === undefined || value === null || value === '') return DEFAULT_EAX_LEVEL;
+  const n = Math.floor(Number(value));
+  if(!Number.isFinite(n)) return DEFAULT_EAX_LEVEL;
+  return Math.min(MAX_EAX_LEVEL, Math.max(0, n));
+}
+
+/** The INI's EAX level. */
+export function readEaxLevel(ini: Pick<INIConfig, 'getProperty'> | null | undefined): number {
+  return normalizeEaxLevel(ini?.getProperty(INI_EAX));
+}
+
 /** Set the engine's copies of the saved options; call once the INI has loaded, before textures load. */
 export function applyIniStartupOptions(ini: INIConfig): void {
   TextureLoaderState.TextureQuality = normalizeTextureQuality(ini.getProperty(INI_TEXTURE_QUALITY));
   TextureLoader.Anisotropy = normalizeAnisotropy(ini.getProperty(INI_ANISOTROPY));
   AudioEngine.ForceSoftware = isForceSoftware(ini);
+  AudioEngine.EAXLevel = readEaxLevel(ini);
   FeedbackMessageManager.INIConfig = ini;
   FeedbackMessageManager.Init();
 }

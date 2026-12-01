@@ -56,6 +56,16 @@ export class MenuMap extends K1_MenuMap {
       });
       this.BTN_RETURN.hide();
 
+      // Up and down step to the previous and next map note.
+      this.BTN_UP?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cycleMapNote(-1);
+      });
+      this.BTN_DOWN?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cycleMapNote(1);
+      });
+
       this.BTN_EXIT.addEventListener('click', (e) => {
         e.stopPropagation();
         this.close();

@@ -73,6 +73,16 @@ export class MenuMap extends GameMenu {
         }
       });
 
+      // Up and down step to the previous and next map note.
+      this.BTN_UP?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cycleMapNote(-1);
+      });
+      this.BTN_DOWN?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cycleMapNote(1);
+      });
+
       this.BTN_EXIT.addEventListener('click', (e) => {
         e.stopPropagation();
         this.close();
@@ -137,8 +147,8 @@ export class MenuMap extends GameMenu {
       this.LBL_MapNote.setText(this.miniMap.mapNoteSelected.mapNote.getValue());
     }
 
-    this.BTN_PRTYSLCT.disableSelection = (GameState.module.area.unescapable);
-    this.BTN_RETURN.disableSelection = (GameState.module.area.unescapable);
+    if(this.BTN_PRTYSLCT) this.BTN_PRTYSLCT.disableSelection = (GameState.module.area.unescapable);
+    if(this.BTN_RETURN) this.BTN_RETURN.disableSelection = (GameState.module.area.unescapable);
   }
 
   triggerControllerBumperLPress() {

@@ -123,6 +123,11 @@ export class MenuGameplay extends K1_MenuGameplay {
       });
       this._button_b = this.BTN_BACK;
 
+      this.BTN_DEFAULT.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.resetToDefaults();
+      });
+
       this.BTN_KEYMAP.addEventListener('click', (e) => {
         e.stopPropagation();
         this.manager.MenuKeyboardMapping.open();
@@ -169,6 +174,11 @@ export class MenuGameplay extends K1_MenuGameplay {
     super.show();
     this.updateSelectedDifficulty();
     this.setDescription(TLK_DESC_DIFFICULTY);
+  }
+
+  resetToDefaults(){
+    super.resetToDefaults();
+    this.CB_REVERSE_INGAME.setValue(0);
   }
 
   updateSelectedDifficulty(){

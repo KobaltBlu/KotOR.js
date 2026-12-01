@@ -8,7 +8,7 @@ export default {
     "Number 2D Voices": "24",
     "2D3D Bias": "1.00",
     "Force Software": "0",
-    "EAX": "0",
+    "EAX": "3",
     "Sound Init": "0",
     "Disable Sound": "0"
   },

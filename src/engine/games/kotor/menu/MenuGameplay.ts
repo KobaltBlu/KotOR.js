@@ -109,6 +109,11 @@ export class MenuGameplay extends GameMenu {
       });
       this._button_b = this.BTN_BACK;
 
+      this.BTN_DEFAULT.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.resetToDefaults();
+      });
+
       this.BTN_KEYMAP.addEventListener('click', (e) => {
         e.stopPropagation();
         this.manager.MenuKeyboardMapping.open();
@@ -175,6 +180,17 @@ export class MenuGameplay extends GameMenu {
     }
     this.updateSelectedDifficulty();
     this.setDescription(TLK_DESC_DIFFICULTY);
+  }
+
+  /** OnDefault: Normal difficulty, Autosave and Combat Movement on, the rest off. */
+  resetToDefaults(){
+    this.selectedDifficulty = this.difficultyList[1] ?? this.difficultyList[0];
+    this.updateSelectedDifficulty();
+    this.CB_LEVELUP.setValue(0);
+    this.CB_INVERTCAM.setValue(0);
+    this.CB_AUTOSAVE.setValue(1);
+    this.CB_REVERSE.setValue(0);
+    this.CB_DISABLEMOVE.setValue(1);
   }
 
   update(delta: number){

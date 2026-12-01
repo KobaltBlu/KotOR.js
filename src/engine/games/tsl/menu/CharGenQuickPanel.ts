@@ -1,4 +1,5 @@
 import { CharGenQuickStep } from "@engine/managers/CharGenManager";
+import { cancelCharacter } from "@engine/games/kotor/menu/charGenCancel";
 import { GameState } from "@engine/runtime/GameState";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { CharGenQuickPanel as K1_CharGenQuickPanel } from "@engine/games/kotor/menu/CharGenQuickPanel";
@@ -25,6 +26,9 @@ export class CharGenQuickPanel extends K1_CharGenQuickPanel {
   declare LBL_NUM2: GUILabel;
   declare BTN_STEPNAME3: GUIButton;
   declare LBL_NUM3: GUILabel;
+
+  /** "All settings for this character will be lost. Proceed?" */
+  protected cancelWarning: number | undefined = 0x1ad27;
 
   constructor(){
     super();
@@ -59,6 +63,11 @@ export class CharGenQuickPanel extends K1_CharGenQuickPanel {
         this.manager.CharGenMain.close();
         this.manager.CharGenMain.childMenu = this.manager.CharGenQuickOrCustom;
         this.manager.CharGenMain.open();
+      });
+
+      this.BTN_CANCEL?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cancelCharacter(GameState.CharGenManager.quickStep > CharGenQuickStep.PORTRAIT, this.cancelWarning);
       });
 
       this.BTN_BACK.reattach(this.tGuiPanel);

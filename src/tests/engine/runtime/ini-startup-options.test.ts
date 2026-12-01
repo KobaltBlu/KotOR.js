@@ -6,7 +6,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 const textureLoader = { Anisotropy: 8 };
 const textureLoaderState = { TextureQuality: 2 };
-const audioEngine = { ForceSoftware: false };
+const audioEngine = { ForceSoftware: false, EAXLevel: 3 };
 const feedback = { INIConfig: undefined as unknown, Init: jest.fn() };
 jest.mock('@engine/loaders/TextureLoader', () => ({ TextureLoader: textureLoader }));
 jest.mock('@engine/loaders/TextureLoaderState', () => ({ TextureLoaderState: textureLoaderState }));
@@ -16,10 +16,12 @@ jest.mock('@engine/managers/FeedbackMessageManager', () => ({ FeedbackMessageMan
 import {
   applyIniStartupOptions,
   INI_ANISOTROPY,
+  INI_EAX,
   INI_FORCE_SOFTWARE,
   INI_TEXTURE_QUALITY,
   isForceSoftware,
   normalizeAnisotropy,
+  normalizeEaxLevel,
   normalizeTextureQuality,
 } from '@engine/runtime/iniStartupOptions';
 
@@ -49,12 +51,21 @@ describe('iniStartupOptions', () => {
     expect(isForceSoftware(null)).toBe(false);
   });
 
+  it('keeps the EAX level to 0..3, the highest by default', () => {
+    expect(normalizeEaxLevel(undefined)).toBe(3);
+    expect(normalizeEaxLevel('0')).toBe(0);
+    expect(normalizeEaxLevel(2)).toBe(2);
+    expect(normalizeEaxLevel(9)).toBe(3);
+    expect(normalizeEaxLevel(-1)).toBe(0);
+  });
+
   it('applies the saved options to the engine at startup', () => {
-    const ini = iniOf({ [INI_ANISOTROPY]: 16, [INI_TEXTURE_QUALITY]: 1, [INI_FORCE_SOFTWARE]: 1 });
+    const ini = iniOf({ [INI_ANISOTROPY]: 16, [INI_TEXTURE_QUALITY]: 1, [INI_FORCE_SOFTWARE]: 1, [INI_EAX]: 1 });
     applyIniStartupOptions(ini);
     expect(textureLoader.Anisotropy).toBe(16);
     expect(textureLoaderState.TextureQuality).toBe(1);
     expect(audioEngine.ForceSoftware).toBe(true);
+    expect(audioEngine.EAXLevel).toBe(1);
     expect(feedback.INIConfig).toBe(ini);
     expect(feedback.Init).toHaveBeenCalledTimes(1);
   });

@@ -280,6 +280,13 @@ export class InGameOverlay extends K1_InGameOverlay {
         this.onStealthToggle();
       });
 
+      // Swap to the other weapon set, as the Switch Weapons key does.
+      this.BTN_SWAPWEAPONS?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const pc = GameState.PartyManager.getCurrentPlayer();
+        if(pc) GameState.ActionFactory.AddSwitchWeaponsAction(pc);
+      });
+
       this.BTN_CHAR1.addEventListener('click', (e) => {
         this.manager.MenuEquipment.open()
       });

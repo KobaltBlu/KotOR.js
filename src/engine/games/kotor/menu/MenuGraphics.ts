@@ -7,7 +7,7 @@ import {
   cloneGuiControl, findGuiControl, getGuiControlExtent, getGuiControlsField, getMaxGuiControlId,
   insertGuiMoveToAbove, setGuiControlExtent, setGuiControlId, setGuiControlTag, setGuiControlText,
 } from "@engine/gui/guiLayoutEdit";
-import { INI_BRIGHTNESS, brightnessToSlider, readBrightness, sliderToBrightness } from "@engine/render/gpu/brightnessOption";
+import { DEFAULT_BRIGHTNESS, INI_BRIGHTNESS, brightnessToSlider, readBrightness, sliderToBrightness } from "@engine/render/gpu/brightnessOption";
 
 /**
  * graphics options description TLKs (ctor custom_value / OnEnterSlot).
@@ -116,6 +116,11 @@ export class MenuGraphics extends GameMenu {
         GameState.iniConfig.setProperty(INI_BRIGHTNESS, sliderToBrightness(Number(value)));
       };
 
+      this.BTN_DEFAULT.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.resetToDefaults();
+      });
+
       this.BTN_RESOLUTION.addEventListener('click', (e) => {
         this.manager.MenuResolutions.open();
       });
@@ -144,6 +149,13 @@ export class MenuGraphics extends GameMenu {
     super.show();
     this.SLI_GAMMA?.setValue(brightnessToSlider(readBrightness(GameState.iniConfig)));
     this.setDescription(TLK_DESC_GAMMA);
+  }
+
+  /** OnDefault: the default brightness with shadows and grass on. */
+  resetToDefaults(){
+    this.SLI_GAMMA.setValue(brightnessToSlider(DEFAULT_BRIGHTNESS));
+    this.CB_SHADOWS.setValue(1);
+    this.CB_GRASS.setValue(1);
   }
 
   close(){
