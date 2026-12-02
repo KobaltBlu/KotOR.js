@@ -1,5 +1,10 @@
 import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import { MenuMessages as K1_MenuMessages } from "@engine/games/kotor/menu/MenuMessages";
+import { GameState } from "@engine/runtime/GameState";
+import { TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
+import { FeedbackMessageEntry } from "@engine/world/FeedbackMessageEntry";
+import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
+import type { IEffectIconListItem } from "@engine/interface/module/IEffectIconListItem";
 
 enum MessageType {
   DIALOG = 1,
@@ -87,7 +92,58 @@ export class MenuMessages extends K1_MenuMessages {
     });
   }
 
+  show() {
+    super.show();
+    this.fillCombatList();
+    this.fillEffectLists();
+    this.updateListVisibility();
+  }
+
+  /** The party leader's combat log, newest selected. */
+  protected fillCombatList(){
+    const entries = GameState.PartyManager.CombatMessages.map((cm) => {
+      const entry = new FeedbackMessageEntry();
+      entry.message = cm.msg;
+      entry.color = cm.color;
+      entry.type = cm.type;
+      return entry;
+    });
+    this.LB_COMBAT.setItems(entries);
+    if(entries.length) this.LB_COMBAT.setSelectedControl(entries.length - 1, false);
+  }
+
+  /** The names of the effects on the character in control, helpful and harmful apart. */
+  protected fillEffectLists(){
+    const good: FeedbackMessageEntry[] = [];
+    const bad: FeedbackMessageEntry[] = [];
+    const creature = GameState.PartyManager.party[0];
+    const featIcons = GameState.TwoDAManager.datatables.get('featicon');
+    for(const icon of (creature?.effectIconList ?? []) as IEffectIconListItem[]){
+      const strref = parseInt(featIcons?.rows?.[icon.id]?.strref);
+      if(isNaN(strref) || strref <= 0) continue;
+      const entry = new FeedbackMessageEntry();
+      entry.message = GameState.TLKManager.GetStringById(strref)?.Value ?? '';
+      entry.color = FeebackMessageColor.INFO;
+      (icon.good ? good : bad).push(entry);
+    }
+    this.LB_EFFECTS_GOOD.setItems(good);
+    this.LB_EFFECTS_BAD.setItems(bad);
+    if(good.length) this.LB_EFFECTS_GOOD.setSelectedControl(0, false);
+    if(bad.length) this.LB_EFFECTS_BAD.setSelectedControl(0, false);
+  }
+
+  /** The filter in use is lit; the others stay teal. */
+  protected colourFilterButtons(){
+    const p = TSL_TEXT_PALETTE;
+    const buttons = [this.BTN_DIALOG, this.BTN_FEEDBACK, this.BTN_COMBAT, this.BTN_EFFECTS];
+    buttons.forEach((btn, i) => {
+      const c = i === this.messageType - MessageType.DIALOG ? p.highlight : p.standard;
+      btn?.setTextColor(c.r, c.g, c.b);
+    });
+  }
+
   updateListVisibility(){
+    this.colourFilterButtons();
     this.LBL_EFFECTS_BAD.hide();
     this.LB_EFFECTS_BAD.hide();
     this.LBL_EFFECTS_GOOD.hide();

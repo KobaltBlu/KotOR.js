@@ -12,7 +12,7 @@ import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 /**
  * MenuGalaxyMap class.
  *
- * engine-aligned K1.
+ * The galaxy map: pick a planet the party can travel to, see it spin, and go.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -50,16 +50,16 @@ export class MenuGalaxyMap extends GameMenu {
   _3dViewPlanet: LBL_3DView;
   _3dViewPlanetModel: GpuOdysseyModel;
 
-  /** DisplayPlanet current_planet — last model shown (-1 = none). */
+  /** The planet whose model is on show (-1 = none). */
   currentPlanet: number = -1;
 
   /**
-   * TSL OnPanelAdded snapshots the selected planet at open for the
-   * already-at-location Accept check. K1 ignores this.
+   * The planet selected when the map opened. TSL uses it to tell the player
+   * they're already there; KotOR doesn't.
    */
   planetAtOpen: number = -1;
 
-  /** Selected planet button held in highlight (Draw SetActive(1)). */
+  /** The selected planet's button, held lit. */
   private activePlanetControl: GUIControl | undefined;
 
   constructor(){
@@ -111,7 +111,7 @@ export class MenuGalaxyMap extends GameMenu {
     this._3dView.camera.position.copy(model.camerahook.position);
     this._3dView.camera.quaternion.copy(model.camerahook.quaternion);
     this._3dView.addModel(this._3dViewModel);
-    // PlayAnimation("default", 1.0, 0) — keep spinning for visual parity
+    // The galaxy keeps turning.
     this._3dViewModel.playAnimation('default', true);
     this._3dViewModel.update(1.0);
 
@@ -124,8 +124,8 @@ export class MenuGalaxyMap extends GameMenu {
   }
 
   /**
-   * ctor: InitControl from planetary.2da GUITag, Icon fill on both
-   * borders, custom_value = row, AButton → OnPlanetClicked.
+   * Each planet's button is the control named by planetary.2da's GUITag, filled
+   * with the planet's icon; clicking it selects the planet.
    */
   protected bindPlanetButtons(){
     const planets = Planetary.planets;
@@ -152,8 +152,8 @@ export class MenuGalaxyMap extends GameMenu {
   }
 
   /**
-   * K1 Accept: PlayGuiSound + RunScript(k_sup_galaxymap, OBJECT_INVALID) + hide.
-   * TSL overrides for already-at / LockedOutReason.
+   * Accept plays the click, runs k_sup_galaxymap and closes the map. TSL first
+   * checks whether the party is already there or locked out.
    */
   onAccept(){
     if(this.script instanceof NWScriptInstance){
@@ -162,9 +162,7 @@ export class MenuGalaxyMap extends GameMenu {
     this.close();
   }
 
-  /**
-   * OnPlanetClicked — SetSelectedPlanet then DisplayPlanet(…, animate).
-   */
+  /** Select the clicked planet and show it. */
   onPlanetClicked(planet: Planet){
     if(!planet){ return; }
     if(planet.id === Planetary.selectedIndex){ return; }
@@ -172,7 +170,7 @@ export class MenuGalaxyMap extends GameMenu {
     const previous = Planetary.selectedIndex;
     Planetary.SetSelectedPlanet(planet.id);
     if(Planetary.selectedIndex === previous){
-      // Not available+selectable — SetSelectedPlanet no-ops
+      // The planet can't be picked, so the selection didn't change.
       return;
     }
 
@@ -181,9 +179,7 @@ export class MenuGalaxyMap extends GameMenu {
     this.displayPlanet(Planetary.selectedIndex, true);
   }
 
-  /**
-   * DisplayPlanet — name/desc TLK, replace 3D model, zoomin + queued rotate.
-   */
+  /** Show a planet's name, description and model; a new pick zooms in, then rotates. */
   displayPlanet(planetIndex: number, animate: boolean){
     if(planetIndex === -1 || planetIndex === this.currentPlanet){
       return;
@@ -209,9 +205,7 @@ export class MenuGalaxyMap extends GameMenu {
         this._3dViewPlanet.addModel(this._3dViewPlanetModel);
 
         if(animate){
-          // DisplayPlanet: PlayAnimation("zoomin", FIRE_FORGET) then
-          // PlayAnimation("rotate", QUEUE|LOOPING) — manager promotes rotate
-          // when zoomin finishes (QUEUE flag 0x20).
+          // Zoom in once, then keep rotating once the zoom finishes.
           const zoomin = model.odysseyAnimationMap.get('zoomin');
           const rotate = model.odysseyAnimationMap.get('rotate');
           if(zoomin){
@@ -243,9 +237,7 @@ export class MenuGalaxyMap extends GameMenu {
     this.currentPlanet = planetIndex;
   }
 
-  /**
-   * Draw SetActive on the selected planet button (highlight).
-   */
+  /** Light or unlight a planet's button. */
   setPlanetButtonActive(planetIndex: number, active: boolean){
     if(planetIndex < 0){ return; }
     const planet = Planetary.GetPlanetByIndex(planetIndex);
@@ -275,7 +267,7 @@ export class MenuGalaxyMap extends GameMenu {
 
   update(delta = 0) {
     super.update(delta);
-    // Draw: keep selected planet SetActive(1)
+    // The selected planet's button stays lit.
     if(Planetary.selectedIndex !== -1){
       this.setPlanetButtonActive(Planetary.selectedIndex, true);
     }
@@ -314,9 +306,7 @@ export class MenuGalaxyMap extends GameMenu {
     }
   }
 
-  /**
-   * NextPlanet — wrap 0..15, only available+selectable.
-   */
+  /** Step to the next planet that can be picked, wrapping round. */
   nextPlanet(){
     const start = Planetary.selectedIndex;
     if(start === -1){ return; }
@@ -337,9 +327,7 @@ export class MenuGalaxyMap extends GameMenu {
     this.displayPlanet(Planetary.selectedIndex, true);
   }
 
-  /**
-   * PrevPlanet — wrap 0..15, only available+selectable.
-   */
+  /** Step to the previous planet that can be picked, wrapping round. */
   prevPlanet(){
     const start = Planetary.selectedIndex;
     if(start === -1){ return; }
@@ -360,13 +348,11 @@ export class MenuGalaxyMap extends GameMenu {
     this.displayPlanet(Planetary.selectedIndex, true);
   }
 
-  /**
-   * OnPanelAdded — default selection, visibility from available, DisplayPlanet.
-   */
+  /** Show the planets the party knows of and the selected one. */
   show() {
     super.show();
 
-    // Snapshot for TSL already-at Accept check
+    // TSL compares against this on Accept.
     this.planetAtOpen = Planetary.selectedIndex;
 
     if(Planetary.selectedIndex === -1){
@@ -386,7 +372,7 @@ export class MenuGalaxyMap extends GameMenu {
       const control = this.getControlByName(planet.guitag);
       if(!control){ continue; }
 
-      // : bit_flags visibility from GetPlanetAvailable only
+      // A planet shows once it's available, whether or not it can be picked.
       if(planet.enabled){
         control.show();
       }else{
@@ -401,7 +387,7 @@ export class MenuGalaxyMap extends GameMenu {
   }
 
   hide() {
-    // OnPanelRemoved — clear active highlights, reset current_planet
+    // Unlight the buttons and forget the model on show.
     for(let i = 0; i < 16; i++){
       this.setPlanetButtonActive(i, false);
     }

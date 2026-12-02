@@ -37,6 +37,8 @@ export class JournalManager {
   /** world notices (script-visible; MenuJournal UI not wired yet). */
   static WorldEntries: JournalWorldEntry[] = [];
   static SortOrder: number = 0;
+  /** A quest was added or updated: the journal opens in received order next time. */
+  static ResetSortOnOpen: boolean = false;
   static gff: GFFObject;
 
   static AddEntry(entry: JournalEntry){
@@ -116,6 +118,8 @@ export class JournalManager {
 
   /** The Status Summary reports the update, with the new or completed quest sound. */
   static journalUpdated(entry: JournalEntry){
+    if(entry) entry.isNew = true;
+    JournalManager.ResetSortOnOpen = true;
     const summary = GameState.StatusSummaryManager;
     if(!summary) return;
     summary.UpdateStatus(StatusUpdate.JOURNAL);

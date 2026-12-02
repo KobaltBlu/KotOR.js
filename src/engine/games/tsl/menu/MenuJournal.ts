@@ -3,6 +3,7 @@ import { MenuJournal as K1_MenuJournal } from "@engine/games/kotor/menu/MenuJour
 import { GUIJournalItem } from "@engine/games/tsl/gui/GUIJournalItem";
 import { GameState } from "@engine/runtime/GameState";
 import type { JournalEntry } from "@engine/world/JournalEntry";
+import type { GuiRGB } from "@engine/gui/guiTextPalette";
 
 enum JournalQuestMode {
   ACTIVE = 0,
@@ -14,6 +15,9 @@ const STRREF_COMPLETED_QUESTS_BY = 49146;
 
 /** Text colour of the sort button in use. */
 const SORT_COLOR_SELECTED = { r: 1, g: 1, b: 0 };
+
+/** TSL marks quests added or updated since the player last looked in orange. */
+const NEW_QUEST_COLOUR: GuiRGB = { r: 0.95, g: 0.66, b: 0.3 };
 
 enum JournalSort {
   RECIEVED = 0,
@@ -76,13 +80,14 @@ export class MenuJournal extends K1_MenuJournal {
       this.LB_ITEMS.setProtoBuilder(GUIJournalItem);
       this.LB_ITEMS.onSelected = (item: JournalEntry) => {
         this.selected = item;
+        if(!this.fillingList) this.noteSeen(item);
         this.UpdateSelected();
       };
 
       // The button names the list being shown; clicking it swaps to the other one.
       this.BTN_SWAPTEXT.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.mode = this.mode === JournalQuestMode.ACTIVE ? JournalQuestMode.COMPLETED : JournalQuestMode.ACTIVE;
+        this.swapQuestList();
         this.updateList();
         this.UpdateLabels();
       });
@@ -117,8 +122,8 @@ export class MenuJournal extends K1_MenuJournal {
     }
   }
 
-  show() {
-    super.show();
+  protected newQuestColour(): GuiRGB {
+    return NEW_QUEST_COLOUR;
   }
 
 

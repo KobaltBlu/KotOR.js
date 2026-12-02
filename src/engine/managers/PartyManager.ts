@@ -265,8 +265,23 @@ export class PartyManager {
   static StoryHints: number[] = [0,0,0,0,0,0,0,0,0,0];
   /** PT_LAST_GUI_PNL */
   static LastGuiPanel: number = 0;
-  /** TSL PT_COM_MSG_LIST entries */
+  /** TSL's combat log (PT_COM_MSG_LIST), shown in the Messages screen's Combat list. */
   static CombatMessages: { msg: string; type: number; color: number }[] = [];
+  /** Whether the map offers to return to the Ebon Hawk (SetReturnStrref), its button text and its question. */
+  static ShowReturnToEbonHawk: boolean = true;
+  static ReturnStrRef: number = 32179;
+  static ReturnQueryStrRef: number = 42120;
+  /** The combat log keeps the newest 64 lines. */
+  static readonly MAX_COMBAT_MESSAGES = 64;
+
+  static AddCombatMessage(msg: string, color: number = 0, type: number = 0){
+    if(!msg) return;
+    const log = GameState.PartyManager.CombatMessages;
+    log.push({ msg, type, color });
+    if(log.length > PartyManager.MAX_COMBAT_MESSAGES){
+      log.splice(0, log.length - PartyManager.MAX_COMBAT_MESSAGES);
+    }
+  }
 
   /** TSL partytable PT_SWOOP1..3 (SaveTableInfo / LoadTableInfo). */
   static SwoopUpgrade1: number = -1;
@@ -620,6 +635,9 @@ export class PartyManager {
     GameState.PartyManager.XPPool = 0;
     GameState.PartyManager.ControlledNPC = -1;
     GameState.PartyManager.CheatUsed = false;
+    GameState.PartyManager.ShowReturnToEbonHawk = true;
+    GameState.PartyManager.ReturnStrRef = 32179;
+    GameState.PartyManager.ReturnQueryStrRef = 42120;
     GameState.turboEnabled = false;
     GameState.cheatInvulnerable = false;
     GameState.infiniteUses = false;
@@ -846,13 +864,6 @@ export class PartyManager {
           type: s.hasField('PT_COM_MSG_TYPE') ? (s.getFieldByLabel('PT_COM_MSG_TYPE').getValue() | 0) : 0,
           color: s.hasField('PT_COM_MSG_COOR') ? (s.getFieldByLabel('PT_COM_MSG_COOR').getValue() | 0) : 0,
         });
-      }
-      // Pass AE: restore combat log into Feedback/Messages UI
-      for(let i = 0; i < GameState.PartyManager.CombatMessages.length; i++){
-        const cm = GameState.PartyManager.CombatMessages[i];
-        if(cm.msg){
-          GameState.FeedbackMessageManager?.AddMessage?.(cm.msg, cm.color);
-        }
       }
     }
 
