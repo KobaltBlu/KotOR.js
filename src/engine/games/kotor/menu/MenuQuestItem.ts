@@ -11,11 +11,11 @@ import {
 } from "@engine/games/inventory-menu-utils";
 
 /**
- * MenuQuestItem — (`questitem`).
+ * MenuQuestItem class.
  *
- * Journal BTN_QUESTITEMS → AddPanel + PushModalPanel @ HandleInputEvent case 0x29
- * (flags=3). Overlay so the journal panel stays drawn underneath.
- * PopulateItemListBox: player bag items with plot flag.
+ * K1's quest items, opened from the journal's Quest Items button (X on a pad).
+ * It sits over the journal, which stays drawn underneath, and lists the plot
+ * items in the player's bag.
  *
  * @file MenuQuestItem.ts
  */
@@ -33,7 +33,7 @@ export class MenuQuestItem extends GameMenu {
     this.gui_resref = 'questitem';
     this.background = '';
     this.voidFill = false;
-    // AddPanel(flags=3) → PushModalPanel; journal remains in the panel list.
+    // Drawn over the journal.
     this.isOverlayGUI = true;
   }
 
@@ -60,8 +60,8 @@ export class MenuQuestItem extends GameMenu {
   }
 
   /**
-   * PopulateItemListBox — bag items where plot != 0.
-   * Equipped plot items are omitted (repository type 1 only).
+   * List the plot items in the bag, selecting the first.
+   * Equipped plot items are left out.
    */
   populateItemListBox(){
     const pc = GameState.PartyManager?.party?.[0];
@@ -87,7 +87,7 @@ export class MenuQuestItem extends GameMenu {
     }
   }
 
-  /** OnControlEntered — item property description. */
+  /** Describe the selected item. */
   UpdateSelected(){
     const item = unwrapInventoryListNode(this.selected);
     if(item instanceof Item){
@@ -100,5 +100,14 @@ export class MenuQuestItem extends GameMenu {
   show(){
     super.show();
     this.populateItemListBox();
+  }
+
+  /** The right stick scrolls the description. */
+  triggerControllerRStickYPress(positive = false) {
+    if (positive) {
+      this.LB_ITEM_DESCRIPTION?.scrollUp();
+    } else {
+      this.LB_ITEM_DESCRIPTION?.scrollDown();
+    }
   }
 }
