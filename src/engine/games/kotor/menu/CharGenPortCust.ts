@@ -6,7 +6,7 @@ import type { GUILabel, GUIButton } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import type { OdysseyModel } from "@engine/odyssey";
-import { CharGenClasses } from "@engine/games/CharGenClasses";
+import { charGenClasses } from "@engine/games/CharGenClasses";
 import {
   buildCharGenPortraitList,
   type CharGenPortraitEntry,
@@ -118,8 +118,13 @@ export class CharGenPortCust extends GameMenu {
         creature.template.getFieldByLabel('PortraitId')?.setValue(creature.portraitId);
         creature.template.getFieldByLabel('Appearance_Head')?.setValue(creature.appearanceHead);
       }
-      this.manager.CharGenQuickPanel?.portraitCreationCompleted?.();
-      this.manager.CharGenCustomPanel?.portraitCreationCompleted?.();
+      // Only the panel the portrait was opened from moves on.
+      const panel = this.manager.CharGenMain?.childMenu;
+      if(panel === this.manager.CharGenQuickPanel){
+        this.manager.CharGenQuickPanel.portraitCreationCompleted();
+      }else if(panel === this.manager.CharGenCustomPanel){
+        this.manager.CharGenCustomPanel.portraitCreationCompleted();
+      }
       this.manager.CharGenMain?.updateAttributes?.();
 
       this.restoreCreatureContext();
@@ -136,7 +141,7 @@ export class CharGenPortCust extends GameMenu {
 
   protected rebuildPortraitList() {
     const slot = GameState.CharGenManager.selectedClass;
-    const classId = CharGenClasses[slot]?.id ?? 0;
+    const classId = charGenClasses()[slot]?.id ?? 0;
     const gender = GameState.CharGenManager.selectedCreature?.getGender?.() ?? (slot < 3 ? 0 : 1);
     this.portraitList = buildCharGenPortraitList(
       GameState.SWRuleSet.portraits || [],
@@ -144,8 +149,8 @@ export class CharGenPortCust extends GameMenu {
       gender
     );
     if(!this.portraitList.length){
-      // Fallback to hardcoded CharGenClasses appearances
-      const apps = CharGenClasses[slot]?.appearances || [];
+      // Fall back to the class choice's own list of looks.
+      const apps = charGenClasses()[slot]?.appearances || [];
       this.portraitList = apps.map((appearanceId) => {
         let portraitId = 0;
         const portraits = GameState.SWRuleSet.portraits || [];

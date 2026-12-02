@@ -1,7 +1,10 @@
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameState } from "@engine/runtime/GameState";
+
 
 export interface CharGenClassInterface {
   id: number;
-  /** CHAR_TYPE.soundset from classSelection. */
+  /** The sound set the character starts with. */
   soundset: number;
   strings: {
     name: number,
@@ -12,7 +15,7 @@ export interface CharGenClassInterface {
   appearances: number[]
 }
 
-/** staticInitClassSelection + classSelection CHAR_TYPE[6]. */
+/** KotOR's six class choices: Scoundrel, Scout and Soldier, men then women. */
 export const CharGenClasses: {[key: number]: CharGenClassInterface} = {
   0: {
     id: 2,
@@ -75,3 +78,20 @@ export const CharGenClasses: {[key: number]: CharGenClassInterface} = {
     appearances: [91, 94, 97, 100, 103, 106, 109, 112, 115, 118, 121, 124, 127, 130, 133]
   }
 };
+/**
+ * TSL's six class choices: Consular, Sentinel and Guardian, men then women.
+ * Each one's look is a random player portrait of that sex.
+ */
+export const TSLCharGenClasses: {[key: number]: CharGenClassInterface} = {
+  0: { id: 4, soundset: 85, strings: { name: 354, gender: 358, description: 48031 }, appearances: [] },
+  1: { id: 5, soundset: 85, strings: { name: 355, gender: 358, description: 48032 }, appearances: [] },
+  2: { id: 3, soundset: 85, strings: { name: 353, gender: 358, description: 48033 }, appearances: [] },
+  3: { id: 3, soundset: 83, strings: { name: 353, gender: 359, description: 48033 }, appearances: [] },
+  4: { id: 5, soundset: 83, strings: { name: 355, gender: 359, description: 48032 }, appearances: [] },
+  5: { id: 4, soundset: 83, strings: { name: 354, gender: 359, description: 48031 }, appearances: [] },
+};
+
+/** The class choices of `gameKey` (the running game by default). */
+export function charGenClasses(gameKey: unknown = GameState.GameKey): {[key: number]: CharGenClassInterface} {
+  return gameKey === GameEngineType.TSL ? TSLCharGenClasses : CharGenClasses;
+}

@@ -4,7 +4,7 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUIControl, GUILabel, GUIButton } from "@engine/gui";
 import { truncDiv } from "@engine/gui/GUICoord";
 import { TextureLoader } from "@engine/loaders";
-import { CharGenClasses } from "@engine/games/CharGenClasses";
+import { charGenClasses } from "@engine/games/CharGenClasses";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -344,8 +344,8 @@ export class CharGenClass extends GameMenu {
         modelControl.markChromeNeedsUpdate();
       }
       if (this.textNeedsUpdate) {
-        this.LBL_DESC.setText(GameState.TLKManager.TLKStrings[CharGenClasses[GameState.CharGenManager.hoveredClass].strings.description].Value);
-        this.LBL_CLASS.setText(GameState.TLKManager.TLKStrings[CharGenClasses[GameState.CharGenManager.hoveredClass].strings.gender].Value + ' ' + GameState.TLKManager.TLKStrings[CharGenClasses[GameState.CharGenManager.hoveredClass].strings.name].Value);
+        this.LBL_DESC.setText(GameState.TLKManager.TLKStrings[charGenClasses()[GameState.CharGenManager.hoveredClass].strings.description].Value);
+        this.LBL_CLASS.setText(GameState.TLKManager.TLKStrings[charGenClasses()[GameState.CharGenManager.hoveredClass].strings.gender].Value + ' ' + GameState.TLKManager.TLKStrings[charGenClasses()[GameState.CharGenManager.hoveredClass].strings.name].Value);
         this.textNeedsUpdate = false;
       }
     } catch (e: any) {
