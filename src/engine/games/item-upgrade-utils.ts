@@ -110,9 +110,9 @@ const LIGHTSABER_BASE_ITEMS = [
   BaseItemType.SHORT_LIGHTSABER,
 ];
 
-/** TLK 0xa42a — "Upgrades" label used by OnEnterSlot. */
+/** TLK 42026: the "Upgrades" label shown when pointing at a slot. */
 export const TLK_UPGRADES_LABEL = 0xa42a;
-/** TLK 0xa5f9 — CantEquip confirmation used when verifying upgrades. */
+/** TLK 42489: the confirmation shown when an upgrade leaves the item unequippable. */
 export const TLK_UPGRADE_CANT_EQUIP = 0xa5f9;
 /** TSL: the component needs a higher item upgrade level. */
 export const TLK_UPGRADE_LEVEL_TOO_LOW = 0x1c7e9;
@@ -155,7 +155,7 @@ export function getSlotCount(category: UpgradeCategory): number {
 }
 
 /**
- * GetUpgradableType.
+ * Which workbench category an item upgrades under.
  * K1 maps item-property UpgradeType rows through upgrade.2da.
  * K2 uses baseitems.itemtype plus UpgradeLevel > 0.
  */
@@ -351,7 +351,7 @@ export function findInventoryItemByTag(tag: string): Item | undefined {
 }
 
 /**
- * Split one unit from a stacked inventory item (SplitItem).
+ * Split one unit from a stacked inventory item.
  * Returns the reserved unit; mutates/removes the source stack.
  */
 export function reserveInventoryUnit(item: Item): Item | undefined {
@@ -534,7 +534,7 @@ export function listCompatibleComponents(
       ? (installed?.getTag?.() || item.getTag?.() || '').toLowerCase()
       : getUpcrystalItemTemplate(currentRow);
     const keys = Object.keys(table.rows);
-    // Currently installed crystal first (CreateItemEntry with current).
+    // The currently installed crystal comes first.
     choices.push({
       item: installed,
       rowIndex: currentRow,

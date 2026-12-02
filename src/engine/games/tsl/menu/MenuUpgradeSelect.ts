@@ -62,11 +62,11 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     return new Promise<void>((resolve) => {
       this.LB_UPGRADELIST?.setProtoBuilder?.(GUIInventoryItem);
       if(this.LB_UPGRADELIST){
-        // OnItemEntered: the highlighted entry's description.
+        // The highlighted entry's description.
         this.LB_UPGRADELIST.onSelected = (item: Item) => {
           this.onItemEntered(item);
         };
-        // OnItemSelected: a click on an entry opens it at the workbench.
+        // A click on an entry opens it at the workbench.
         this.LB_UPGRADELIST.onClicked = (item: Item) => {
           this.onItemEntered(item);
           this.openSelectedItem();
@@ -168,7 +168,7 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     }
   }
 
-  /** OnItemEntered: the item's property description, or the no-description text. */
+  /** The item's property description, or the no-description text. */
   onItemEntered(item: Item) {
     if(!item) return;
     this.selectedItem = item;
