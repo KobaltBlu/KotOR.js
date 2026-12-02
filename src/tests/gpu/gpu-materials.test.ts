@@ -9,6 +9,7 @@ import { Quaternion, Vector3 } from "@math";
 import { Geometry, Material, Mesh, Skin, createShaderComposer, reflectBindings } from "@gpu";
 import { TXI } from "@core/resource/TXI";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { applyBumpMap, applyOdysseyTextures, applyWater, buildForceShieldMesh, createOdysseyMaterial, resolveEnvMapName } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
@@ -231,6 +232,21 @@ describe("holograms and object envmaps", () => {
     expect([plain.color.r, plain.color.g, plain.color.b]).toEqual([1, 1, 1]);
     const tweaked = createOdysseyMaterial(node, noTextures, [], { useTweakColor: true });
     expect([tweaked.color.r, tweaked.color.g, tweaked.color.b]).toEqual([0.25, 0.5, 0.75]);
+  });
+
+  it("keeps transparency-hinted meshes (head skins, eyes, hair) opaque and depth-writing", async () => {
+    const pending: Promise<void>[] = [];
+    const face = createOdysseyMaterial(meshNode({ name: "head_geo", transparencyHint: true }), noTextures, pending);
+    await Promise.all(pending);
+    expect(face.transparent).toBe(false);
+    expect(face.depthWrite).toBe(true);
+    // An alpha controller below one still blends.
+    const faded = createOdysseyMaterial(meshNode({
+      transparencyHint: true,
+      controllers: new Map([[OdysseyModelControllerType.Alpha, { data: [{ value: 0.5 }] }]]),
+    }), noTextures, []);
+    expect(faded.transparent).toBe(true);
+    expect(faded.depthWrite).toBe(false);
   });
 
   it("marks hologram materials transparent and keeps hide-in-hologram parts hidden", async () => {
