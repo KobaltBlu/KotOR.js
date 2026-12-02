@@ -6,17 +6,21 @@ import type { GUILabel, GUICheckBox, GUIButton } from "@engine/gui";
 import { MDLLoader } from "@engine/loaders";
 import { Creature } from "@engine/module/Creature";
 import { OdysseyModel } from "@engine/odyssey";
-import { MenuPartySelection as K1_MenuPartySelection } from "@engine/games/kotor/menu/MenuPartySelection";
+import { MenuPartySelection as K1_MenuPartySelection, type PartySelectionColours } from "@engine/games/kotor/menu/MenuPartySelection";
+import { TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
 
-const TLK_AVAILABLE = 0x61c;
+const TLK_AVAILABLE = 1564;
+
+/** TSL's dull khaki for a picked portrait's border and the greyed-out Add button's border. */
+const KHAKI = { r: 0.4, g: 0.4, b: 0.3 };
 
 /**
  * MenuPartySelection class.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
- * (partyselect_p): extends K1 pending-toggle flow
- * with 12 slots, charrec_light 3D preview, and nAllowCancel.
+ * TSL's party screen (partyselect_p): KotOR's flow with 12 slots, a 3D
+ * preview of the focused member, and an optional Back for scripts.
  *
  * @file MenuPartySelection.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
@@ -88,6 +92,7 @@ export class MenuPartySelection extends K1_MenuPartySelection {
     this.gui_resref = 'partyselect_p';
     this.background = 'blackfill';
     this.voidFill = true;
+    this.readOnlyWhenUnescapable = true;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -179,6 +184,21 @@ export class MenuPartySelection extends K1_MenuPartySelection {
     }
   }
 
+  /** Khaki for picked portraits, teal otherwise; dark teal when Add is off. */
+  protected partyColours(): PartySelectionColours {
+    const p = TSL_TEXT_PALETTE;
+    return {
+      selectedBorder: KHAKI,
+      selectedHighlight: p.highlight,
+      unselectedBorder: p.selectBorder,
+      unselectedHighlight: p.standard,
+      acceptText: p.standard,
+      acceptBorder: p.selectBorder,
+      disabledText: p.selectBorder,
+      disabledBorder: KHAKI,
+    };
+  }
+
   updateCount() {
     const remaining = GameState.PartyManager.MaxNPCCount - this.selectedCount;
     const available = GameState.TLKManager.GetStringById(TLK_AVAILABLE)?.Value ?? '';
@@ -196,7 +216,7 @@ export class MenuPartySelection extends K1_MenuPartySelection {
   }
 
   /**
-   * TSL: load creature into LBL_3D scene (charrec_light + Setup3DScene).
+   * Show the focused member as a 3D model in LBL_3D.
    */
   protected async updatePreview(npcId: number, _creature: Creature){
     if(this.previewNpcId == npcId && this.char instanceof Creature){

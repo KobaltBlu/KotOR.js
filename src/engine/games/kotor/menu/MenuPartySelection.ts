@@ -8,22 +8,37 @@ import { Creature } from "@engine/module/Creature";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
-import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
+import { guiTextPalette, type GuiRGB } from "@engine/gui/guiTextPalette";
 
 const TLK_REMOVE = 38456;
 const TLK_ADD = 38455;
-const TLK_LEVEL = 0x7d9a;
-const TLK_CONFIRM_PARTY = 0x95b8;
-const TLK_CONFIRM_PARTY_SINGLE = 0x95b9;
-const TLK_DENY_MODIFY = 0x1a78a;
-const TLK_DENY_SELECT = 0xa588;
-const TLK_DENY_REMOVE = 0x1a789;
-const TLK_DENY_FORCED = 0xa5a6;
+const TLK_LEVEL = 32154;
+const TLK_CONFIRM_PARTY = 38328;
+const TLK_CONFIRM_PARTY_SINGLE = 38329;
+const TLK_DENY_MODIFY = 108426;
+const TLK_DENY_SELECT = 42376;
+const TLK_DENY_REMOVE = 108425;
+const TLK_DENY_FORCED = 42406;
 
-/** colorGreen / colorYellow / colorBlue for party-selection chrome + Add/Remove. */
-const COLOR_GREEN = { r: 0, g: 1, b: 0 };
-const COLOR_DISABLED = { r: 0.5, g: 0.5, b: 0.5 };
-const COLOR_ICON_ENABLED = { r: 1, g: 1, b: 1 };
+/** The colours of the portrait slots and the Add / Remove button. */
+export interface PartySelectionColours {
+  /** Border and highlight of a portrait picked for the party. */
+  selectedBorder: GuiRGB;
+  selectedHighlight: GuiRGB;
+  /** Border and highlight of a portrait not picked. */
+  unselectedBorder: GuiRGB;
+  unselectedHighlight: GuiRGB;
+  /** Add / Remove when it can be pressed. */
+  acceptText: GuiRGB;
+  acceptBorder: GuiRGB;
+  /** Add when the party is already full or the slot can't change. */
+  disabledText: GuiRGB;
+  disabledBorder: GuiRGB;
+}
+
+const GREEN: GuiRGB = { r: 0, g: 1, b: 0 };
+const GREY: GuiRGB = { r: 0.5, g: 0.5, b: 0.5 };
+const WHITE: GuiRGB = { r: 1, g: 1, b: 1 };
 
 interface PartySlotState {
   pendingSelected: boolean;
@@ -39,8 +54,8 @@ interface PartySlotState {
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
- * (partyselection): pending portrait toggles,
- * commit on Done, hover name/level + LBL_3D portrait fill.
+ * Picking the party (partyselection): portraits toggle in and out, Done
+ * commits the choice, and the focused member's name, level and portrait show.
  *
  * @file MenuPartySelection.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
@@ -98,10 +113,31 @@ export class MenuPartySelection extends GameMenu {
   selectedCount = 0;
   canModify = true;
   denyModifyStrRef = TLK_DENY_MODIFY;
+  /**
+   * TSL opens the screen read-only in an area the party can't leave, and names
+   * removals in its refusals. KotOR instead won't open the screen there, and
+   * any refusal is the "can't join" message.
+   */
+  protected readOnlyWhenUnescapable = false;
   scriptName: string;
   onCloseScript: NWScriptInstance;
 
   slotState: PartySlotState[] = [];
+
+  /** KotOR: green for picked portraits, yellow highlight otherwise, grey when Add is off. */
+  protected partyColours(): PartySelectionColours {
+    const palette = guiTextPalette();
+    return {
+      selectedBorder: GREEN,
+      selectedHighlight: GREEN,
+      unselectedBorder: palette.highlight,
+      unselectedHighlight: palette.highlight,
+      acceptText: palette.standard,
+      acceptBorder: WHITE,
+      disabledText: GREY,
+      disabledBorder: GREY,
+    };
+  }
 
   constructor(){
     super();
@@ -139,7 +175,7 @@ export class MenuPartySelection extends GameMenu {
   protected wireNpcButton(npcId: number){
     const btn = this.getControlByName('BTN_NPC' + npcId);
     if(!(btn instanceof GUIControl)) return;
-    // Click selects (OnEnter). Hover is chrome-only via GUIControl — do not steal selection.
+    // A click focuses the slot; hovering only lights it up and never moves the focus.
     // Add/Remove (BTN_ACCEPT) toggles pending membership.
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -167,6 +203,7 @@ export class MenuPartySelection extends GameMenu {
    * @param requireAccept - script-open flag (Done commit / confirm rules).
    */
   open(scriptName = '', forceNPC1 = -1, forceNPC2 = -1, allowCancel = 0, requireAccept = false) {
+    if(!this.canOpen(!!requireAccept)) return;
     this.scriptName = scriptName;
     this.forceNPC1 = forceNPC1;
     this.forceNPC2 = forceNPC2;
@@ -241,7 +278,23 @@ export class MenuPartySelection extends GameMenu {
     }
   }
 
+  /**
+   * The party can't be picked while the player controls a single NPC. A script
+   * can always open the screen; otherwise KotOR keeps it shut in an area the
+   * party can't leave.
+   */
+  protected canOpen(requireAccept: boolean): boolean {
+    if(!requireAccept && this.readOnlyWhenUnescapable) return true;
+    if(GameState.PartyManager.ControlledNPC !== -1) return false;
+    if(requireAccept) return true;
+    return !GameState.module?.area?.unescapable;
+  }
+
   protected updateCanModify(){
+    if(!this.readOnlyWhenUnescapable){
+      this.canModify = true;
+      return;
+    }
     const unescapable = !!GameState.module?.area?.unescapable;
     this.canModify = !unescapable || this.ignoreUnescapable || this.requireAccept;
     this.denyModifyStrRef = TLK_DENY_MODIFY;
@@ -311,10 +364,9 @@ export class MenuPartySelection extends GameMenu {
     const inParty = GameState.PartyManager.GetPartyMemberByNPCId(npcId);
     const creature = this.getNPCCreatureForInfo(npcId);
     if(!creature){
-      this.LBL_NPC_NAME.setText('I am broken');
-      this.LBL_NPC_LEVEL.setText('So very very broken');
-      this.LBL_NPC_NAME.show();
-      this.LBL_NPC_LEVEL.show();
+      // No template to read: show nothing rather than stale details.
+      this.LBL_NPC_NAME.hide();
+      this.LBL_NPC_LEVEL.hide();
       this.LBL_3D.hide();
       this.setAddRemoveLabel(true);
       this.applyAddRemoveColors(false);
@@ -322,7 +374,7 @@ export class MenuPartySelection extends GameMenu {
     }
 
     this.LBL_NPC_NAME.setText(creature.getName());
-    // : TLK Level + GetLevel(stats, 0) + last class string (getMainClass).
+    // "Level", the total level, then the newest class.
     const lastClass = creature.getMainClass();
     const className = lastClass ? lastClass.getName() : '';
     const levelLabel = GameState.TLKManager.GetStringById(TLK_LEVEL)?.Value ?? 'Level';
@@ -428,7 +480,7 @@ export class MenuPartySelection extends GameMenu {
       }else if(!slot.pendingSelected){
         this.showDenyMessage(TLK_DENY_SELECT);
       }else{
-        this.showDenyMessage(TLK_DENY_REMOVE);
+        this.showDenyMessage(this.readOnlyWhenUnescapable ? TLK_DENY_REMOVE : TLK_DENY_SELECT);
       }
       return;
     }
@@ -462,8 +514,7 @@ export class MenuPartySelection extends GameMenu {
   protected setAddRemoveLabel(showAdd: boolean){
     const slot = this.selectedNPC >= 0 ? this.slotState[this.selectedNPC] : undefined;
     const selectable = !!slot?.canToggle;
-    // SetAddRemoveLabel: Add uses disabled colors when selectedCount > 1 (at MaxNPCCount).
-    // OnEnter also uses disabled text when the focused slot is not selectable.
+    // Add is greyed out when the party is full or the focused slot can't change.
     const addEnabled = this.selectedCount < GameState.PartyManager.MaxNPCCount && selectable;
 
     if(showAdd){
@@ -481,15 +532,13 @@ export class MenuPartySelection extends GameMenu {
     }
   }
 
-  /** accept button blue vs disabled gray text/border. */
+  /** The Add / Remove button in its normal or greyed-out colours. */
   protected applyAddRemoveColors(enabled: boolean){
-    if(enabled){
-      this.BTN_ACCEPT.setTextColor(...rgbArgs(guiTextPalette().standard));
-      this.BTN_ACCEPT.setBorderColor(COLOR_ICON_ENABLED.r, COLOR_ICON_ENABLED.g, COLOR_ICON_ENABLED.b);
-    }else{
-      this.BTN_ACCEPT.setTextColor(COLOR_DISABLED.r, COLOR_DISABLED.g, COLOR_DISABLED.b);
-      this.BTN_ACCEPT.setBorderColor(COLOR_DISABLED.r, COLOR_DISABLED.g, COLOR_DISABLED.b);
-    }
+    const c = this.partyColours();
+    const text = enabled ? c.acceptText : c.disabledText;
+    const border = enabled ? c.acceptBorder : c.disabledBorder;
+    this.BTN_ACCEPT.setTextColor(text.r, text.g, text.b);
+    this.BTN_ACCEPT.setBorderColor(border.r, border.g, border.b);
   }
 
   updateSelectionHighlight() {
@@ -506,18 +555,19 @@ export class MenuPartySelection extends GameMenu {
         continue;
       }
 
-      // — per-slot chrome.
+      const colours = this.partyColours();
       if(slot?.pendingSelected){
         btn.showBorder();
         btn.enableBorder();
-        btn.setBorderColor(COLOR_GREEN.r, COLOR_GREEN.g, COLOR_GREEN.b);
-        btn.setHighlightColor(COLOR_GREEN.r, COLOR_GREEN.g, COLOR_GREEN.b);
+        btn.setBorderColor(colours.selectedBorder.r, colours.selectedBorder.g, colours.selectedBorder.b);
+        btn.setHighlightColor(colours.selectedHighlight.r, colours.selectedHighlight.g, colours.selectedHighlight.b);
       }else{
         btn.hideBorder();
-        btn.setHighlightColor(...rgbArgs(guiTextPalette().highlight));
+        btn.setBorderColor(colours.unselectedBorder.r, colours.unselectedBorder.g, colours.unselectedBorder.b);
+        btn.setHighlightColor(colours.unselectedHighlight.r, colours.unselectedHighlight.g, colours.unselectedHighlight.b);
       }
       btn.enableHighlight();
-      // SetPulsingAlpha(1, 1, 0): edges only (portrait fill stays solid)
+      // Only the edges pulse; the portrait stays solid.
       btn.setPulsingAlpha(true, true, false);
     }
   }
@@ -587,7 +637,7 @@ export class MenuPartySelection extends GameMenu {
       const script = this.onCloseScript;
       this.onCloseScript = undefined;
       this.close();
-      // GetRunScriptVar FALSE = cancelled
+      // The script reads FALSE: the player cancelled.
       script.run(undefined, 0);
       return;
     }
@@ -595,7 +645,7 @@ export class MenuPartySelection extends GameMenu {
   }
 
   /**
-   * Commit pending selection to the live party (AcceptParty).
+   * Commit the picked members to the live party.
    * @param completed - true when Done (not cancel); sets exit scriptVar for K2.
    */
   async acceptParty(completed: boolean = true){
@@ -634,7 +684,7 @@ export class MenuPartySelection extends GameMenu {
     this.close();
 
     if(script instanceof NWScriptInstance){
-      // Script-opened success → TRUE; map/other → 0 (AcceptParty param)
+      // A script that opened the screen reads TRUE when the player finished it.
       const scriptVar = (wasRequireAccept && completed) ? 1 : 0;
       script.run(undefined, scriptVar);
     }
@@ -687,7 +737,7 @@ export class MenuPartySelection extends GameMenu {
   }
 
   /**
-   * panel MOVETO between BTN_NPC slots; skip unavailable NPCs.
+   * Move between the BTN_NPC slots by the GUI file's neighbours, skipping unavailable members.
    */
   protected navigateNpcSlot(direction: 'up' | 'down' | 'left' | 'right'){
     const current = this.getControlByName('BTN_NPC' + this.selectedNPC);
@@ -705,7 +755,7 @@ export class MenuPartySelection extends GameMenu {
       }
     }
 
-    // Fallback: walk available slots in a fixed 3-column grid when MOVETO is missing.
+    // Fallback: walk available slots in a fixed 3-column grid when the GUI file gives no neighbours.
     const max = GameState.PartyManager.MaxPartyCount;
     const cols = 3;
     if(this.selectedNPC < 0 || this.selectedNPC >= max) return;
