@@ -8,13 +8,14 @@ import { SaveGame } from "@engine/save/SaveGame";
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
-/** ShowGame play-time TLK (hours/minutes tokens). */
-const TLK_TIME_PLAYED = 0xbe73;
+/** "Time played", with the hours and minutes filled in. */
+const TLK_TIME_PLAYED = 48755;
 
 /**
  * MenuSaveLoad class.
  *
- * (saveload_p) — TSL filter, PC name, play time, save order.
+ * TSL's save and load screen (saveload_p): KotOR's, plus a filter by
+ * character, the character's name and time played, and newest saves first.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -117,7 +118,7 @@ export class MenuSaveLoad extends K1_MenuSaveLoad {
       this.LBL_PCNAME.setText('');
       this.LBL_TIMEPLAYED.setText('');
       this.LB_GAMES.setProtoBuilder(GUISaveGameItem);
-      // AddControls(..., varyItemHeights=0) @ PopulateGameLB
+      // Every row is the same height.
       this.LB_GAMES.setVariableItemHeight(false);
       this.LB_GAMES.onSelected = (save: SaveGame) => {
         this.selected = save;
@@ -135,7 +136,7 @@ export class MenuSaveLoad extends K1_MenuSaveLoad {
       saves = SaveGame.saves.slice().filter(save => {
         return !save.getIsQuickSave() && !save.getIsAutoSave();
       });
-      // SortGamesByTimeStamp — newest first for manual slots.
+      // Newest saves first.
       saves = saves.sort((a, b) => {
         const ta = a.TIMESTAMP instanceof Date ? a.TIMESTAMP.getTime() : 0;
         const tb = b.TIMESTAMP instanceof Date ? b.TIMESTAMP.getTime() : 0;
@@ -183,43 +184,13 @@ export class MenuSaveLoad extends K1_MenuSaveLoad {
   }
 
   UpdateSelected() {
-    this.LBL_SCREENSHOT.setFillTexture(undefined);
-    this.LBL_PM1.setFillTexture(undefined);
-    this.LBL_PM2.setFillTexture(undefined);
-    this.LBL_PM3.setFillTexture(undefined);
-    this.LBL_PLANETNAME.setText('');
-    this.LBL_AREANAME.setText('');
     this.LBL_PCNAME.setText('');
     this.LBL_TIMEPLAYED.setText('');
+    super.UpdateSelected();
 
-    if (this.selected instanceof SaveGame) {
-      this.LB_GAMES.selectItem(this.selected);
-
-      if (!(this.selected instanceof NewSaveItem)) {
-        this.selected.getThumbnail().then((t: OdysseyTexture) => {
-          this.LBL_SCREENSHOT.setFillTexture(t);
-        });
-        this.selected.getPortrait(0).then(t => this.LBL_PM1.setFillTexture(t));
-        this.selected.getPortrait(1).then(t => this.LBL_PM2.setFillTexture(t));
-        this.selected.getPortrait(2).then(t => this.LBL_PM3.setFillTexture(t));
-
-        const area = this.selected.getAreaName().split(' - ');
-        this.LBL_PLANETNAME.setText(area.length === 2 ? area[0] : '');
-        this.LBL_AREANAME.setText(area.length === 2 ? area[1] : area[0]);
-        this.LBL_PCNAME.setText(this.selected.PCNAME || '');
-        this.LBL_TIMEPLAYED.setText(this.formatTimePlayed(this.selected));
-      }
-
-      this.BTN_SAVELOAD.show();
-
-      if (this.selected instanceof NewSaveItem) {
-        this.BTN_DELETE.hide();
-      } else {
-        this.BTN_DELETE.show();
-      }
-    } else {
-      this.BTN_SAVELOAD.hide();
-      this.BTN_DELETE.hide();
+    if (this.selected instanceof SaveGame && !(this.selected instanceof NewSaveItem)) {
+      this.LBL_PCNAME.setText(this.selected.PCNAME || '');
+      this.LBL_TIMEPLAYED.setText(this.formatTimePlayed(this.selected));
     }
 
     if(this.BTN_FILTER){

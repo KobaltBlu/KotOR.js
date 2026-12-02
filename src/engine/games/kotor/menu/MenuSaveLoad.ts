@@ -7,11 +7,16 @@ import { TextureLoader } from "@engine/loaders";
 import { Module } from "@engine/module/Module";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { SaveGame } from "@engine/save/SaveGame";
+import { guiTextPalette } from "@engine/gui/guiTextPalette";
+
+const GREY = { r: 0.5, g: 0.5, b: 0.5 };
+const WHITE = { r: 1, g: 1, b: 1 };
 
 /**
  * MenuSaveLoad class.
  *
- * — list, load/save/overwrite/delete, selection details.
+ * The save and load screen: pick a save to load, overwrite or delete, or a
+ * new slot to save into, with the save's picture, place and party.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -36,14 +41,20 @@ export class MenuSaveLoad extends GameMenu {
   mode: MenuSaveLoadMode;
   selected: SaveGame;
 
-  // TLK
-  // 1592: "Are you sure you want to delete the save game?"
-  // 1591: "Are you sure you want to overwrite the save game?"
   protected static readonly STRREF_CONFIRM_DELETE = 1592;
   protected static readonly STRREF_CONFIRM_OVERWRITE = 1591;
   protected static readonly STRREF_SAVE = 1587;
   protected static readonly STRREF_LOAD = 1589;
-  protected static readonly STRREF_NEW_SAVE = 1586;
+  /** "New Slot": the row to save into, and the picture's caption while it's picked. */
+  protected static readonly STRREF_NEW_SLOT = 1590;
+  protected static readonly STRREF_TITLE_SAVE = 1588;
+  protected static readonly STRREF_TITLE_LOAD = 1585;
+  /** "The current game will not be saved. Continue with load?" */
+  protected static readonly STRREF_CONFIRM_LOAD = 32155;
+  protected static readonly STRREF_TOO_MANY_SAVES = 42490;
+  protected static readonly STRREF_NO_SAVES = 42491;
+  /** Save numbers run up to 999. */
+  protected static readonly MAX_SAVE_NUMBER = 999;
 
   constructor(){
     super();
@@ -68,6 +79,19 @@ export class MenuSaveLoad extends GameMenu {
     this.reloadSaves();
   }
 
+  /** In a game, loading asks first, since the current game is lost; from the main menu it just loads. */
+  protected verifyLoadSelected(){
+    const savegame = this.selected;
+    if(!(savegame instanceof SaveGame) || savegame instanceof NewSaveItem) return;
+    if(!(GameState.module instanceof Module)){
+      void this.loadSelectedSave();
+      return;
+    }
+    this.manager.InGameConfirm.showConfirmDialog(MenuSaveLoad.STRREF_CONFIRM_LOAD, () => {
+      void this.loadSelectedSave();
+    }, () => {});
+  }
+
   protected async loadSelectedSave(): Promise<void> {
     const savegame = this.selected;
     if(!(savegame instanceof SaveGame) || savegame instanceof NewSaveItem) return;
@@ -81,14 +105,27 @@ export class MenuSaveLoad extends GameMenu {
     await savegame.load();
   }
 
-  protected promptNewSaveName() {
-    this.manager.MenuSaveName.open();
-    this.manager.MenuSaveName.onSave = async (name = "") => {
+  /**
+   * Ask for the save's name, filled in with the old name when overwriting, then
+   * save and leave the screen. The name may be left blank.
+   */
+  protected promptSaveName(replace?: SaveGame) {
+    if(!replace && SaveGame.NEXT_SAVE_ID > MenuSaveLoad.MAX_SAVE_NUMBER){
+      this.manager.InGameConfirm.fromStringRef(MenuSaveLoad.STRREF_TOO_MANY_SAVES);
+      return;
+    }
+    const saveName = this.manager.MenuSaveName;
+    saveName.open();
+    saveName.EDITBOX?.setText?.(replace?.getSaveName?.() ?? '');
+    saveName.onSave = async (name = "") => {
       const trimmed = String(name ?? "").trim();
-      if(!trimmed) return;
-      await SaveGame.SaveCurrentGame(trimmed);
-      this.reloadSaves();
+      await SaveGame.SaveCurrentGame(trimmed, replace ? replace.getSaveNumber() : -1);
+      this.close();
     };
+  }
+
+  protected promptNewSaveName() {
+    this.promptSaveName();
   }
 
   protected confirmOverwriteSelected() {
@@ -97,10 +134,7 @@ export class MenuSaveLoad extends GameMenu {
 
     this.manager.InGameConfirm.showConfirmDialog(
       MenuSaveLoad.STRREF_CONFIRM_OVERWRITE,
-      async () => {
-        await SaveGame.OverwriteSave(savegame);
-        this.reloadSaves();
-      },
+      () => this.promptSaveName(savegame),
       () => {}
     );
   }
@@ -109,7 +143,7 @@ export class MenuSaveLoad extends GameMenu {
     const savegame = this.selected;
 
     if (this.mode === MenuSaveLoadMode.LOADGAME) {
-      void this.loadSelectedSave();
+      this.verifyLoadSelected();
       return;
     }
 
@@ -158,7 +192,7 @@ export class MenuSaveLoad extends GameMenu {
       this._button_b = this.BTN_BACK;
 
       this.LB_GAMES.setProtoBuilder(GUISaveGameItem);
-      // AddControls(..., varyItemHeights=0) @ PopulateGameList
+      // Every row is the same height.
       this.LB_GAMES.setVariableItemHeight(false);
       this.LB_GAMES.onSelected = (save: SaveGame) => {
         this.selected = save;
@@ -174,16 +208,19 @@ export class MenuSaveLoad extends GameMenu {
     this.selectedControl = this.LB_GAMES;
     this.reloadSaves();
 
+    const tlk = GameState.TLKManager;
     if (this.mode === MenuSaveLoadMode.SAVEGAME) {
-      this.BTN_SAVELOAD.setText(GameState.TLKManager.TLKStrings[MenuSaveLoad.STRREF_SAVE].Value);
-      this.LBL_PANELNAME?.setText?.(GameState.TLKManager.TLKStrings[0x634]?.Value
-        || GameState.TLKManager.GetStringById(0x634)?.Value
-        || '');
+      this.BTN_SAVELOAD.setText(tlk.GetStringById(MenuSaveLoad.STRREF_SAVE)?.Value ?? '');
+      this.LBL_PANELNAME?.setText?.(tlk.GetStringById(MenuSaveLoad.STRREF_TITLE_SAVE)?.Value ?? '');
     } else {
-      this.BTN_SAVELOAD.setText(GameState.TLKManager.TLKStrings[MenuSaveLoad.STRREF_LOAD].Value);
-      this.LBL_PANELNAME?.setText?.(GameState.TLKManager.TLKStrings[0x631]?.Value
-        || GameState.TLKManager.GetStringById(0x631)?.Value
-        || '');
+      this.BTN_SAVELOAD.setText(tlk.GetStringById(MenuSaveLoad.STRREF_LOAD)?.Value ?? '');
+      this.LBL_PANELNAME?.setText?.(tlk.GetStringById(MenuSaveLoad.STRREF_TITLE_LOAD)?.Value ?? '');
+      // Nothing to load: back out and say so.
+      if(!this.getSaveGames().length){
+        this.close();
+        this.manager.InGameConfirm.fromStringRef(MenuSaveLoad.STRREF_NO_SAVES);
+        return;
+      }
     }
 
     TextureLoader.LoadQueue();
@@ -209,8 +246,26 @@ export class MenuSaveLoad extends GameMenu {
     this.UpdateSelected();
   }
 
+  /** "Planet - Area" splits at the dash; a name without one is all planet. */
+  protected splitAreaName(name: string): [string, string] {
+    const dash = name.indexOf('-');
+    if(dash < 0) return [name, ''];
+    return [name.slice(0, Math.max(0, dash - 1)), name.slice(dash + 2)];
+  }
+
+  /** Delete in its usable or greyed-out colours. */
+  protected colourDeleteButton(enabled: boolean){
+    const text = enabled ? guiTextPalette().standard : GREY;
+    const border = enabled ? WHITE : GREY;
+    this.BTN_DELETE.setTextColor(text.r, text.g, text.b);
+    this.BTN_DELETE.setBorderColor(border.r, border.g, border.b);
+  }
+
   UpdateSelected() {
     this.LBL_SCREENSHOT.setFillTexture(undefined);
+    this.LBL_SCREENSHOT.setText("");
+    const standard = guiTextPalette().standard;
+    this.LBL_SCREENSHOT.setTextColor(standard.r, standard.g, standard.b);
     this.LBL_PM1.setFillTexture(undefined);
     this.LBL_PM2.setFillTexture(undefined);
     this.LBL_PM3.setFillTexture(undefined);
@@ -220,7 +275,9 @@ export class MenuSaveLoad extends GameMenu {
     if (this.selected instanceof SaveGame) {
       this.LB_GAMES.selectItem(this.selected);
 
-      if (!(this.selected instanceof NewSaveItem)) {
+      if (this.selected instanceof NewSaveItem) {
+        this.LBL_SCREENSHOT.setText(GameState.TLKManager.GetStringById(MenuSaveLoad.STRREF_NEW_SLOT)?.Value ?? '');
+      } else {
         this.selected.getThumbnail().then((t: OdysseyTexture) => {
           this.LBL_SCREENSHOT.setFillTexture(t);
         });
@@ -228,18 +285,21 @@ export class MenuSaveLoad extends GameMenu {
         this.selected.getPortrait(1).then(t => this.LBL_PM2.setFillTexture(t));
         this.selected.getPortrait(2).then(t => this.LBL_PM3.setFillTexture(t));
 
-        const area = this.selected.getAreaName().split(" - ");
-        this.LBL_PLANETNAME.setText(area.length === 2 ? area[0] : "");
-        this.LBL_AREANAME.setText(area.length === 2 ? area[1] : area[0]);
+        const [planet, area] = this.splitAreaName(this.selected.getAreaName() || '');
+        this.LBL_PLANETNAME.setText(planet);
+        this.LBL_AREANAME.setText(area);
+
+        // A save made with cheats on says so over its picture.
+        if(this.selected.CHEATUSED){
+          const yellow = guiTextPalette().highlight;
+          this.LBL_SCREENSHOT.setText('Cheat Used');
+          this.LBL_SCREENSHOT.setTextColor(yellow.r, yellow.g, yellow.b);
+        }
       }
 
       this.BTN_SAVELOAD.show();
-
-      if (this.selected instanceof NewSaveItem) {
-        this.BTN_DELETE.hide();
-      } else {
-        this.BTN_DELETE.show();
-      }
+      this.BTN_DELETE.show();
+      this.colourDeleteButton(this.canDeleteSelected());
     } else {
       this.BTN_SAVELOAD.hide();
       this.BTN_DELETE.hide();
@@ -262,7 +322,7 @@ export class NewSaveItem extends SaveGame {
   }
 
   getFullName(){
-    return GameState.TLKManager.TLKStrings[1586].Value;
+    return GameState.TLKManager.GetStringById(1590)?.Value ?? '';
   }
 
   async load(): Promise<void> {}
