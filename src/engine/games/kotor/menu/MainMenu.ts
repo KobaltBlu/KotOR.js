@@ -31,7 +31,7 @@ async function waitForTextureQueue(): Promise<void> {
 /**
  * MainMenu class.
  *
- * — title screen buttons, 3D backdrop, theme music.
+ * The title screen: its buttons, the 3D backdrop and the theme music.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *

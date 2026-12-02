@@ -2,20 +2,17 @@ import { GameState } from "@engine/runtime/GameState";
 import type { GUIButton, GUILabel, GUIListBox } from "@engine/gui";
 import { MainOptions as K1_MainOptions } from "@engine/games/kotor/menu/MainOptions";
 
-/**
- * main options button description TLKs (ctor custom_value / OnEnterSlot).
- * Gameplay 0xa521, Feedback 0x2147a, Autopause 0xa523, Graphics 0xbe2f, Sound 0xbe30.
- */
-const TLK_DESC_GAMEPLAY = 0xa521;
-const TLK_DESC_FEEDBACK = 0x2147a;
-const TLK_DESC_AUTOPAUSE = 0xa523;
-const TLK_DESC_GRAPHICS = 0xbe2f;
-const TLK_DESC_SOUND = 0xbe30;
+/** The description shown for each options button. */
+const TLK_DESC_GAMEPLAY = 42273;
+const TLK_DESC_FEEDBACK = 136314;
+const TLK_DESC_AUTOPAUSE = 42275;
+const TLK_DESC_GRAPHICS = 48687;
+const TLK_DESC_SOUND = 48688;
 
 /**
  * MainOptions class.
  *
- * (optionsmain_p).
+ * TSL's title screen options.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -103,6 +100,10 @@ export class MainOptions extends K1_MainOptions {
 
       resolve();
     });
+  }
+
+  protected gameplayDescription(): number {
+    return TLK_DESC_GAMEPLAY;
   }
 
 }

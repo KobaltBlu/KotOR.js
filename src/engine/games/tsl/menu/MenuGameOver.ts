@@ -5,7 +5,9 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameOverManager } from "@engine/managers/GameOverManager";
 
 /**
- * MenuGameOver class — TSL GUI (gameover_p).
+ * MenuGameOver class.
+ *
+ * TSL's game over box: Last Save, Load Game and Quit.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -20,7 +22,7 @@ export class MenuGameOver extends GameMenu {
   declare BTN_QUIT: GUIButton;
   declare LBL_MESSAGE: GUILabel;
 
-  /** button input lock (0.5s after open). */
+  /** The buttons ignore presses for half a second after the box opens. */
   buttonEnableDelay = 0;
 
   constructor(){
@@ -40,6 +42,8 @@ export class MenuGameOver extends GameMenu {
       this.BTN_LASTSAVE?.addEventListener('click', (e) => {
         e.stopPropagation();
         if(this.buttonEnableDelay > 0) return;
+        // With no saves the button does nothing.
+        if(!GameOverManager.HasSaves()) return;
         const pc = GameState.PartyManager.party[0];
         if(pc) GameState.module?.notifyRespawnButtonPresser?.(pc);
         GameOverManager.LoadMostRecentSave();
@@ -48,6 +52,8 @@ export class MenuGameOver extends GameMenu {
       this.BTN_LOADGAME?.addEventListener('click', (e) => {
         e.stopPropagation();
         if(this.buttonEnableDelay > 0) return;
+        // With no saves the button does nothing.
+        if(!GameOverManager.HasSaves()) return;
         const pc = GameState.PartyManager.party[0];
         if(pc) GameState.module?.notifyRespawnButtonPresser?.(pc);
         GameOverManager.OpenLoadGameFromDeath();
@@ -66,7 +72,7 @@ export class MenuGameOver extends GameMenu {
     });
   }
 
-  /** DisplayDeathMessage path — show panel and reset button lock. */
+  /** Show the box and lock its buttons briefly. */
   openDeath(options?: {
     respawnEnabled?: boolean;
     waitForHelpEnabled?: boolean;
@@ -74,7 +80,7 @@ export class MenuGameOver extends GameMenu {
   }){
     this.buttonEnableDelay = GameOverManager.BUTTON_ENABLE_DELAY;
 
-    // NWN Respawn/WaitForHelp → TSL Last Save / Load Game chrome
+    // A script can hide Last Save and Load Game.
     void options?.waitForHelpEnabled;
     const respawn = options?.respawnEnabled !== false;
     if(this.BTN_LASTSAVE){
@@ -124,11 +130,11 @@ export class MenuGameOver extends GameMenu {
   }
 
 
-  /** Pad button symbols drawn on this menu's controls. */
+  /** Pad button symbols: A Last Save, X Load Game, B Quit. */
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
+    this.addPadGlyph(glyphs, 'a', this.BTN_LASTSAVE);
     this.addPadGlyph(glyphs, 'x', this.BTN_LOADGAME);
-    this.addPadGlyph(glyphs, 'start', this.BTN_LASTSAVE);
     return glyphs;
   }
 

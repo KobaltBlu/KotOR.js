@@ -2,20 +2,17 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 
-/**
- * main options button description TLKs (ctor custom_value / OnEnterSlot).
- * Gameplay 0xbb86, Feedback 0xbd99, Autopause 0xbdbc, Graphics 0xbb8a, Sound 0xbb8c.
- */
-const TLK_DESC_GAMEPLAY = 0xbb86;
-const TLK_DESC_FEEDBACK = 0xbd99;
-const TLK_DESC_AUTOPAUSE = 0xbdbc;
-const TLK_DESC_GRAPHICS = 0xbb8a;
-const TLK_DESC_SOUND = 0xbb8c;
+/** The description shown for each options button. */
+const TLK_DESC_GAMEPLAY = 48006;
+const TLK_DESC_FEEDBACK = 48537;
+const TLK_DESC_AUTOPAUSE = 48572;
+const TLK_DESC_GRAPHICS = 48010;
+const TLK_DESC_SOUND = 48012;
 
 /**
  * MainOptions class.
  *
- * — title/options hub to gameplay/autopause/graphics/sound/feedback.
+ * The title screen's options, leading to gameplay, auto-pause, graphics, sound and feedback.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -105,10 +102,15 @@ export class MainOptions extends GameMenu {
     });
   }
 
+  /** The description of Gameplay, the button focused when the screen opens. */
+  protected gameplayDescription(): number {
+    return TLK_DESC_GAMEPLAY;
+  }
+
   show() {
     super.show();
     this.selectedControl = this.BTN_GAMEPLAY;
-    this.setDescription(TLK_DESC_GAMEPLAY);
+    this.setDescription(this.gameplayDescription());
   }
 
 }

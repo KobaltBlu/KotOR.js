@@ -2,12 +2,13 @@ import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { GameMenu } from "@engine/gui/GameMenu";
+import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import type { GUILabel, GUIButton, GUIListBox, GUISlider } from "@engine/gui";
 import { GUIMusicItem } from "@engine/games/tsl/gui/GUIMusicItem";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 
-/** TLK 0xBDAC — LBL_TRACKNUM default strref (GUI ctor). */
-const TLK_TRACKNUM_DEFAULT = 0xBDAC;
+/** The caption of the unlocked-songs label. */
+const TLK_UNLOCKED = 48556;
 
 interface MusicItem {
   filename: string;
@@ -20,8 +21,8 @@ interface MusicItem {
 /**
  * MainMusic class.
  *
- * (titlemusic_p) — UnlockedPlanetSongs bitmask,
- * PopulateSongList / OnSongPicked / OnPlayPicked / OnLoopPicked / OnNextPicked / OnStopPicked.
+ * TSL's music player: the songs of each planet the player has unlocked,
+ * with Play, Loop, Stop, Next and a volume slider.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -70,13 +71,13 @@ export class MainMusic extends GameMenu {
       this.populateSongList();
 
       this.LBL_TRACKNAME.setText('');
-      this.LBL_TRACKNUM.setText(GameState.TLKManager.GetStringById(TLK_TRACKNUM_DEFAULT).Value || '');
+      this.LBL_UNLOCKED?.setText(GameState.TLKManager.GetStringById(TLK_UNLOCKED).Value || '');
 
       this.LB_MUSIC.onSelected = (node: MusicItem) => {
         this.onSongPicked(node);
       };
 
-      // list item A-button → OnPlayPicked
+      // Picking a song plays it.
       this.LB_MUSIC.onClicked = (node: MusicItem) => {
         this.onSongPicked(node);
         this.onPlayPicked();
@@ -109,7 +110,7 @@ export class MainMusic extends GameMenu {
         this.onLoopPicked();
       });
 
-      // options = Sound Options.Music Volume (0–100)
+      // The slider sets the music volume (0 to 100).
       this.SLI_VOLUME.attachINIProperty('Sound Options.Music Volume');
       this.SLI_VOLUME.onValueChanged = (value: number) => {
         value = Math.min(1, Math.max(0, value));
@@ -122,7 +123,7 @@ export class MainMusic extends GameMenu {
   }
 
   /**
-   * Ctor: read UnlockedPlanetSongs bitmask; force planet 0 unlocked.
+   * Read which planets' songs are unlocked; the first planet's always are.
    */
   loadUnlockedPlanets(): void {
     const raw = GameState.iniConfig.getProperty('Game Options.UnlockedPlanetSongs');
@@ -135,7 +136,7 @@ export class MainMusic extends GameMenu {
   }
 
   /**
-   * PopulateSongList — musictable rows with UnlockPlanet in 0..10 and unlocked.
+   * List each musictable.2da song whose planet is unlocked.
    */
   populateSongList(): void {
     this.musicList = [];
@@ -164,7 +165,7 @@ export class MainMusic extends GameMenu {
   }
 
   /**
-   * OnSongPicked — update selection + LBL_TRACKNUM as "%d/%d".
+   * Select a song and show its name and "number/total".
    */
   onSongPicked(node: MusicItem): void {
     if(!node) return;
@@ -176,7 +177,7 @@ export class MainMusic extends GameMenu {
   }
 
   /**
-   * OnPlayPicked
+   * Play the selected song, fading out whatever is playing.
    */
   async onPlayPicked(): Promise<void> {
     if(!this.musicList.length || !this.selected) return;
@@ -195,7 +196,7 @@ export class MainMusic extends GameMenu {
   }
 
   /**
-   * OnLoopPicked — toggle loop + BTN_LOOP border pulsing.
+   * Toggle looping; Loop pulses while it is on.
    */
   onLoopPicked(): void {
     this.loop = !this.loop;
@@ -207,7 +208,7 @@ export class MainMusic extends GameMenu {
   }
 
   /**
-   * OnStopPicked / StopMusic — FadeAndStop(500ms), clear track name.
+   * Fade the song out over half a second and clear its name.
    */
   async onStopPicked(): Promise<void> {
     const emitter = AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter;
@@ -226,7 +227,7 @@ export class MainMusic extends GameMenu {
   }
 
   /**
-   * OnNextPicked — advance selection, OnSongPicked, then play.
+   * Select the next song (wrapping round) and play it.
    */
   async onNextPicked(): Promise<void> {
     if(!this.musicList.length) return;
@@ -248,11 +249,36 @@ export class MainMusic extends GameMenu {
     super.show();
     this.loadUnlockedPlanets();
     this.populateSongList();
+    // The list opens on its first song, which fills in the track number.
+    const first = this.musicList[0];
+    if(first){
+      this.LB_MUSIC.selectItem(first);
+      this.onSongPicked(first);
+    }
   }
 
   close(){
     void this.stopMusic();
     super.close();
+  }
+
+  /** X toggles Loop. */
+  triggerControllerXPress() {
+    this.BTN_LOOP?.click();
+  }
+
+  /** Y stops the song. */
+  triggerControllerYPress() {
+    this.BTN_STOP?.click();
+  }
+
+  /** Pad button symbols: A Play, B Back, X Loop, Y Stop. */
+  getPadButtonGlyphs(): PadControlGlyph[] {
+    const glyphs = super.getPadButtonGlyphs();
+    this.addPadGlyph(glyphs, 'a', this.BTN_PLAY);
+    this.addPadGlyph(glyphs, 'x', this.BTN_LOOP);
+    this.addPadGlyph(glyphs, 'y', this.BTN_STOP);
+    return glyphs;
   }
 
 }

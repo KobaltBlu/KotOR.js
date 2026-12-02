@@ -20,53 +20,53 @@ import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 /**
  * GameOverManager — party wipe / death sequence.
  *
- * Mirrors TempDeathUpdate, RunDeathSequence,
- * and UpdateDeathSequence (K1 GoG + TSL Aspyr).
+ * Watches for the party dying, runs the slow-motion death fade and the
+ * game over box, and revives fallen members once a fight is over.
  *
  * @file GameOverManager.ts
  */
 export class GameOverManager {
 
-  /** game_over_state */
+  /** Whether the game is over. */
   static gameOver = false;
 
-  /** Set when death fade finishes / user quits — MainLoop drains to main menu. */
+  /** Set when the death fade ends or the player quits: return to the main menu. */
   static endGamePending = false;
 
   /**
-   * After Load Game from death, keep TempDeathUpdate from immediately re-firing
-   * while the save/load UI is up (AddPanel save/load as modal).
+   * After Load Game from the game over box, stop the death check firing
+   * again while the load screen is up.
    */
   static suspendTempDeath = false;
 
-  /** Accumulated seconds since RunDeathSequence (UpdateDeathSequence). */
+  /** Seconds since the death sequence began. */
   static deathElapsed = 0;
 
-  /** Speed-curve baseline recomputed on the first Update after SetGameOver. */
+  /** Baseline of the slow-motion curve, worked out on the first update after the game ends. */
   static deathSpeedBaseline = 0;
 
-  /** — recompute speed baseline next UpdateDeathSequence. */
+  /** Work the baseline out again on the next update. */
   static deathSpeedDirty = false;
 
-  /** Milliseconds accumulator for hostile-scan throttle (, threshold 1000). */
+  /** Milliseconds since the last scan for enemies (scans once a second). */
   static hostileScanMs = 0;
 
   /** Milliseconds with at least one dead party member and no visible hostiles. */
   static combatClearMs = 0;
 
-  /** last_party_member_temp_killed — focus target for. */
+  /** The party member who fell last, for the death camera to look at. */
   static lastPartyMemberKilled: GameObject | undefined;
 
   /** Auto-resurrect dead party after this many ms of combat clear (5000). */
   static readonly COMBAT_CLEAR_RESURRECT_MS = 5000;
 
-  /** Button enable delay on TSL gameover_p (0.5f at). */
+  /** TSL's game over buttons ignore presses for this long after it opens. */
   static readonly BUTTON_ENABLE_DELAY = 0.5;
 
-  /** TLK shown on K1 death message box (DisplayDeathMessage → 0xA56F). */
+  /** K1's death message. */
   static readonly STRREF_DEATH_MESSAGE = 42351;
 
-  /** TLK when LaunchMostRecentSave finds no valid save (0xA5FB). */
+  /** Shown when the most recent save fails to load. */
   static readonly STRREF_NO_SAVE = 42491;
 
   static Reset(){
@@ -100,8 +100,8 @@ export class GameOverManager {
   }
 
   /**
-   * TempDeathUpdate — called each client frame while in-module.
-   * Party wipe → RunDeathSequence; partial wipe + 5s combat clear → resurrect.
+   * Run each frame in a module. If the whole party is down the game is over;
+   * if only some are, they get up after 5 seconds with no enemy in sight.
    */
   static TempDeathUpdate(delta: number = 0){
     if(this.gameOver) return;
@@ -156,7 +156,7 @@ export class GameOverManager {
   }
 
   /**
-   * : hostile (GetReputation < 0xB) that IsPartyVisible
+   * Whether an enemy (reputation 10 or less) can see a party member:
    * creature perception has a party member with SEEN bit.
    */
   static hasVisibleHostileToParty(): boolean {
@@ -176,7 +176,7 @@ export class GameOverManager {
     return false;
   }
 
-  /** IsPartyVisible — SEEN perception entry against a party member. */
+  /** Whether this creature has seen a party member. */
   static isPartyVisibleTo(creature: Creature): boolean {
     const list = creature.perceptionList;
     if(!list?.length){
@@ -257,7 +257,7 @@ export class GameOverManager {
   }
 
   /**
-   * RunDeathSequence — hide panels, show death UI, death fade, mark game over.
+   * The party has fallen: close menus, show the death message or box, and fade out.
    */
   static RunDeathSequence(){
     if(this.gameOver) return;
@@ -275,7 +275,7 @@ export class GameOverManager {
       GameState.PartyManager.party[0];
     FollowerCamera.beginDeathCamera(camTarget);
 
-    // Atmosphere: StartGlobalFade(0, wait=12, length=1) @ RunDeathSequence
+    // Fade to black after a long wait.
     GameState.FadeOverlayManager.FadeOut(
       GameState.FadeOverlayManager.DEATH_FADE_LENGTH,
       0, 0, 0,
@@ -289,7 +289,7 @@ export class GameOverManager {
     }
   }
 
-  /** K1 DisplayDeathMessage — confirm modal with TLK 42351 → SetEndGamePending. */
+  /** K1's death message (42351); OK returns to the main menu. */
   static showK1DeathMessage(){
     const confirm = GameState.MenuManager.InGameConfirm;
     if(!confirm) return;
@@ -301,8 +301,8 @@ export class GameOverManager {
   }
 
   /**
-   * UpdateDeathSequence — slow world time while fading; when fade ends,
-   * K1 drains to main menu (endGamePending). TSL keeps MenuGameOver until the player acts.
+   * Slow the world while the screen fades. When the fade ends K1 returns to the
+   * main menu; TSL keeps the game over box up until the player picks.
    */
   static UpdateDeathSequence(delta: number = 0){
     if(this.endGamePending && !this.gameOver){
@@ -333,7 +333,7 @@ export class GameOverManager {
 
     const fading = GameState.FadeOverlayManager.isFading();
 
-    // K1: when global fade completes, Clear game over + SetEndGamePending → main menu
+    // K1: once the fade completes, return to the main menu.
     if(
       GameState.GameKey == GameEngineType.KOTOR &&
       !fading &&
@@ -359,8 +359,7 @@ export class GameOverManager {
   }
 
   /**
-   * HurryDeathSequence — called from HandleInputEvent while game_over_state != 0.
-   * Collapses remaining fade to StartGlobalFade(0, wait=0, length=0.5).
+   * Any input while the game is over hurries the fade: half a second, no wait.
    */
   static HurryDeathSequence(){
     if(!this.gameOver) return;
@@ -378,8 +377,8 @@ export class GameOverManager {
   }
 
   /**
-   * ExecuteCommandEndGame → SetEndGamePending(1, fade, showGui).
-   * showGui also SetGameOver(1). processEndGamePending waits until !gameOver.
+   * The EndGame script command: return to the main menu, after the death
+   * sequence when it is asked for.
    */
   static EndGame(showDeathGui: boolean = false){
     if(showDeathGui){
@@ -392,8 +391,7 @@ export class GameOverManager {
   }
 
   /**
-   * PopUpGUIPanel — only GUI_PANEL_PLAYER_DEATH (0) is meaningful in KotOR
-   * (SendServerToPlayerPopUpGUIPanel).
+   * The PopUpGUIPanel script command: only the death panel (0) does anything.
    */
   static PopUpGUIPanel(oPC: GameObject | undefined, guiPanel: number){
     GameState.PartyManager.LastGuiPanel = guiPanel | 0;
@@ -402,8 +400,8 @@ export class GameOverManager {
   }
 
   /**
-   * PopUpDeathGUIPanel / death POP_UP_GUI_PANEL message.
-   * KotOR SP maps NWN Respawn/WaitForHelp onto TSL load/last-save chrome;
+   * The PopUpDeathGUIPanel script command. Its respawn flag shows or hides
+   * TSL's Last Save and Load Game;
    * K1 uses the death confirm modal (optional help text overrides TLK).
    */
   static PopUpDeathGUIPanel(
@@ -413,7 +411,7 @@ export class GameOverManager {
     helpStringRef: number = 0,
     helpString: string = '',
   ){
-    void waitForHelpButtonEnabled; // NWN MP-only; KotOR SP has no Wait For Help
+    void waitForHelpButtonEnabled; // there is no Wait For Help button
     if(!oPC) return;
     if(BitWise.InstanceOf(oPC.objectType, GameObjectType.Creature)){
       if(!(oPC as Creature).getIsPC() && GameState.PartyManager.party.indexOf(oPC as Creature) < 0){
@@ -453,7 +451,7 @@ export class GameOverManager {
       return;
     }
 
-    // K1 — DisplayDeathMessage-style confirm; custom string if provided
+    // K1: the death message, or the script's own text.
     const confirm = GameState.MenuManager.InGameConfirm;
     if(!confirm) return;
     if(message){
@@ -474,7 +472,7 @@ export class GameOverManager {
     }
   }
 
-  /** Input while dead — ProcessInput path that calls HurryDeathSequence. */
+  /** Input while the game is over hurries the fade. */
   static OnDeathSequenceInput(){
     if(!this.gameOver) return;
     this.HurryDeathSequence();
@@ -488,7 +486,7 @@ export class GameOverManager {
   }
 
   /**
-   * Unload module and return to main menu (SetEndGamePending drain / OnQuitPressed).
+   * Unload the module and return to the main menu.
    */
   static QuitToMainMenu(){
     this.Reset();
@@ -507,15 +505,15 @@ export class GameOverManager {
     GameState.MenuManager.MainMenu.Start();
   }
 
-  /** Load most recent save (TSL OnLastSavePressed / LaunchMostRecentSave). */
+  /** Whether there is any save to load. */
+  static HasSaves(): boolean {
+    return !!SaveGame.GetMostRecentSave();
+  }
+
+  /** Load the most recent save; if it fails, say so. */
   static LoadMostRecentSave(): boolean {
     const save = SaveGame.GetMostRecentSave();
-    if(!save){
-      const confirm = GameState.MenuManager.InGameConfirm;
-      confirm?.fromStringRef(this.STRREF_NO_SAVE);
-      return false;
-    }
-
+    if(!save) return false;
     this.Reset();
     GameState.FadeOverlayManager.Stop();
     GameState.MenuManager.ClearMenus();
@@ -523,11 +521,14 @@ export class GameOverManager {
       GameState.module.dispose();
       GameState.module = undefined;
     }
-    save.load();
+    Promise.resolve(save.load()).catch((e) => {
+      console.error('GameOverManager: the most recent save failed to load', e);
+      GameState.MenuManager.InGameConfirm?.fromStringRef(this.STRREF_NO_SAVE);
+    });
     return true;
   }
 
-  /** Open load-game screen from death UI (OnLoadGamePressed). */
+  /** Open the load screen from the game over box. */
   static OpenLoadGameFromDeath(){
     this.gameOver = false;
     this.suspendTempDeath = true;

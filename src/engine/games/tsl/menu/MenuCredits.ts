@@ -4,7 +4,7 @@ import { MenuCredits as K1_MenuCredits } from "@engine/games/kotor/menu/MenuCred
 /**
  * MenuCredits class.
  *
- * (credits_p).
+ * TSL's credits, on its own layout.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
