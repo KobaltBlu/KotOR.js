@@ -2,10 +2,26 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import type { Creature } from "@engine/module/Creature";
 import { CharGenAttribute } from "@core/enums/chargen/CharGenAttribute";
-import { costToDecreaseAbility, costToIncreaseAbility } from "@engine/rules/ability-points";
+import { costToDecreaseAbility, costToIncreaseAbility, formatAbilityModifier } from "@engine/rules/ability-points";
 import { GameMenu } from "@engine/gui";
 import { GameState } from "@engine/runtime/GameState";
 import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
+
+/** Ability points a new character starts with. */
+const CHARGEN_ABILITY_POINTS = 30;
+const ABILITY_MIN = 8;
+const ABILITY_MAX = 18;
+
+/** "You must spend all of your points." */
+const TLK_SPEND_ALL_POINTS_K1 = 48217;
+const TLK_SPEND_ALL_POINTS_TSL = 48729;
+
+const ATTRIBUTES: CharGenAttribute[] = [
+  CharGenAttribute.STR, CharGenAttribute.DEX, CharGenAttribute.CON,
+  CharGenAttribute.WIS, CharGenAttribute.INT, CharGenAttribute.CHA,
+];
 
 /**
  * CharGenAbilities class.
@@ -63,14 +79,14 @@ export class CharGenAbilities extends GameMenu {
   levelUpMode: boolean = false;
   levelUpAcceptCallback?: () => void;
 
-  /** KotOR dialog.tlk ability descriptions (STR…CHA). */
+  /** The ability descriptions in dialog.tlk. */
   private static readonly ABILITY_DESC_STRREF: Record<number, number> = {
-    [CharGenAttribute.STR]: 132,
-    [CharGenAttribute.DEX]: 133,
-    [CharGenAttribute.CON]: 134,
-    [CharGenAttribute.WIS]: 136,
-    [CharGenAttribute.INT]: 135,
-    [CharGenAttribute.CHA]: 137,
+    [CharGenAttribute.STR]: 222,
+    [CharGenAttribute.DEX]: 223,
+    [CharGenAttribute.CON]: 224,
+    [CharGenAttribute.WIS]: 225,
+    [CharGenAttribute.INT]: 226,
+    [CharGenAttribute.CHA]: 227,
   };
 
   constructor(){
@@ -128,7 +144,7 @@ export class CharGenAbilities extends GameMenu {
     const score = this.getScore(attr);
     const cost = costToIncreaseAbility(score);
     if(cost > GameState.CharGenManager.availPoints) return;
-    if(score >= 18) return;
+    if(score >= ABILITY_MAX) return;
     this.setScore(attr, score + 1);
     GameState.CharGenManager.availPoints -= cost;
   }
@@ -137,7 +153,7 @@ export class CharGenAbilities extends GameMenu {
     if(this.levelUpMode) return;
     if(!this.creature) return;
     const score = this.getScore(attr);
-    if(score <= 8 || score <= this.getCreatureBase(attr)) return;
+    if(score <= ABILITY_MIN) return;
     const refund = costToDecreaseAbility(score);
     this.setScore(attr, score - 1);
     GameState.CharGenManager.availPoints += refund;
@@ -156,6 +172,7 @@ export class CharGenAbilities extends GameMenu {
           this.manager.MenuLevelUp?.stepCancelled?.();
           return;
         }
+        this.discardChanges();
         this.close();
       });
 
@@ -167,6 +184,14 @@ export class CharGenAbilities extends GameMenu {
           this.levelUpAcceptCallback = undefined;
           this.levelUpMode = false;
           this.close();
+          return;
+        }
+
+        if(GameState.CharGenManager.availPoints > 0){
+          const strRef = GameState.GameKey === GameEngineType.TSL
+            ? TLK_SPEND_ALL_POINTS_TSL
+            : TLK_SPEND_ALL_POINTS_K1;
+          this.manager.InGameConfirm.fromStringRef(strRef);
           return;
         }
 
@@ -213,6 +238,14 @@ export class CharGenAbilities extends GameMenu {
       bindSelect(this.WIS_POINTS_BTN, CharGenAttribute.WIS);
       bindSelect(this.INT_POINTS_BTN, CharGenAttribute.INT);
       bindSelect(this.CHA_POINTS_BTN, CharGenAttribute.CHA);
+
+      // Pointing at a score picks that ability.
+      this.pointButtons().forEach((btn, attr) => {
+        btn?.addEventListener('hover', () => {
+          this.selectedAttribute = attr;
+          this.updateFocusedAbilityLabels();
+        });
+      });
 
       const bindMinus = (btn: GUIButton, attr: CharGenAttribute) => {
         btn.addEventListener('click', (e) => {
@@ -262,42 +295,53 @@ export class CharGenAbilities extends GameMenu {
     this.creature = creature;
   }
 
+  private pointButtons(): (GUIButton | undefined)[] {
+    return [this.STR_POINTS_BTN, this.DEX_POINTS_BTN, this.CON_POINTS_BTN,
+      this.WIS_POINTS_BTN, this.INT_POINTS_BTN, this.CHA_POINTS_BTN];
+  }
+
+  private nameLabels(): (GUILabel | undefined)[] {
+    return [this.STR_LBL, this.DEX_LBL, this.CON_LBL, this.WIS_LBL, this.INT_LBL, this.CHA_LBL];
+  }
+
+  private minusButtons(): (GUIButton | undefined)[] {
+    return [this.STR_MINUS_BTN, this.DEX_MINUS_BTN, this.CON_MINUS_BTN,
+      this.WIS_MINUS_BTN, this.INT_MINUS_BTN, this.CHA_MINUS_BTN];
+  }
+
+  private plusButtons(): (GUIButton | undefined)[] {
+    return [this.STR_PLUS_BTN, this.DEX_PLUS_BTN, this.CON_PLUS_BTN,
+      this.WIS_PLUS_BTN, this.INT_PLUS_BTN, this.CHA_PLUS_BTN];
+  }
+
+  /** Each row's modifier label, where the layout has one. */
+  protected bonusLabels(): (GUILabel | undefined)[] {
+    return [];
+  }
+
   updateButtonStates(){
     const mgr = GameState.CharGenManager;
-    this.STR_POINTS_BTN.setText(mgr.str);
-    this.DEX_POINTS_BTN.setText(mgr.dex);
-    this.CON_POINTS_BTN.setText(mgr.con);
-    this.WIS_POINTS_BTN.setText(mgr.wis);
-    this.INT_POINTS_BTN.setText(mgr.int);
-    this.CHA_POINTS_BTN.setText(mgr.cha);
+    const points = this.pointButtons();
+    const minus = this.minusButtons();
+    const plus = this.plusButtons();
+    const bonus = this.bonusLabels();
 
-    this.STR_MINUS_BTN.show();
-    this.DEX_MINUS_BTN.show();
-    this.CON_MINUS_BTN.show();
-    this.WIS_MINUS_BTN.show();
-    this.INT_MINUS_BTN.show();
-    this.CHA_MINUS_BTN.show();
-
-    this.STR_PLUS_BTN.show();
-    this.DEX_PLUS_BTN.show();
-    this.CON_PLUS_BTN.show();
-    this.WIS_PLUS_BTN.show();
-    this.INT_PLUS_BTN.show();
-    this.CHA_PLUS_BTN.show();
-
-    if(mgr.str <= 8 || this.creature?.str == mgr.str) this.STR_MINUS_BTN.hide();
-    if(mgr.dex <= 8 || this.creature?.dex == mgr.dex) this.DEX_MINUS_BTN.hide();
-    if(mgr.con <= 8 || this.creature?.con == mgr.con) this.CON_MINUS_BTN.hide();
-    if(mgr.wis <= 8 || this.creature?.wis == mgr.wis) this.WIS_MINUS_BTN.hide();
-    if(mgr.int <= 8 || this.creature?.int == mgr.int) this.INT_MINUS_BTN.hide();
-    if(mgr.cha <= 8 || this.creature?.cha == mgr.cha) this.CHA_MINUS_BTN.hide();
-
-    if(costToIncreaseAbility(mgr.str) > mgr.availPoints || mgr.str >= 18) this.STR_PLUS_BTN.hide();
-    if(costToIncreaseAbility(mgr.dex) > mgr.availPoints || mgr.dex >= 18) this.DEX_PLUS_BTN.hide();
-    if(costToIncreaseAbility(mgr.con) > mgr.availPoints || mgr.con >= 18) this.CON_PLUS_BTN.hide();
-    if(costToIncreaseAbility(mgr.wis) > mgr.availPoints || mgr.wis >= 18) this.WIS_PLUS_BTN.hide();
-    if(costToIncreaseAbility(mgr.int) > mgr.availPoints || mgr.int >= 18) this.INT_PLUS_BTN.hide();
-    if(costToIncreaseAbility(mgr.cha) > mgr.availPoints || mgr.cha >= 18) this.CHA_PLUS_BTN.hide();
+    for(const attr of ATTRIBUTES){
+      const score = this.getScore(attr);
+      points[attr]?.setText(score);
+      bonus[attr]?.setText(formatAbilityModifier(Math.floor((score - 10) / 2)));
+      minus[attr]?.show();
+      plus[attr]?.show();
+      if(this.levelUpMode){
+        if(score <= ABILITY_MIN || this.getCreatureBase(attr) == score) minus[attr]?.hide();
+        if(costToIncreaseAbility(score) > mgr.availPoints || score >= ABILITY_MAX) plus[attr]?.hide();
+      }else{
+        // Minus works above 8 and plus below 18; plus does nothing when the
+        // points left cannot pay for the next step.
+        if(minus[attr]) minus[attr].disableSelection = score <= ABILITY_MIN;
+        if(plus[attr]) plus[attr].disableSelection = score >= ABILITY_MAX;
+      }
+    }
 
     this.REMAINING_SELECTIONS_LBL.setText(mgr.availPoints);
     this.updateFocusedAbilityLabels();
@@ -305,17 +349,35 @@ export class CharGenAbilities extends GameMenu {
 
   updateFocusedAbilityLabels() {
     const score = this.getScore(this.selectedAttribute);
-    const cost = costToIncreaseAbility(score);
+    const cost = this.levelUpMode ? 1 : costToIncreaseAbility(score);
     const mod = Math.floor((score - 10) / 2);
     this.COST_POINTS_LBL?.setText?.(String(cost));
-    this.LBL_ABILITY_MOD?.setText?.(mod >= 0 ? `+${mod}` : String(mod));
+    this.LBL_ABILITY_MOD?.setText?.(formatAbilityModifier(mod));
     const strRef = CharGenAbilities.ABILITY_DESC_STRREF[this.selectedAttribute];
     const desc = strRef != null
-      ? (GameState.TLKManager.GetStringById?.(strRef)?.Value
-        ?? GameState.TLKManager.TLKStrings?.[strRef]?.Value
-        ?? '')
+      ? (GameState.TLKManager.GetStringById?.(strRef)?.Value ?? '')
       : '';
     this.LB_DESC?.setItem?.(desc || null);
+
+    // The picked ability's name and score are highlighted.
+    const palette = guiTextPalette();
+    const points = this.pointButtons();
+    const names = this.nameLabels();
+    for(const attr of ATTRIBUTES){
+      const rgb = rgbArgs(attr === this.selectedAttribute ? palette.highlight : palette.standard);
+      for(const control of [points[attr], names[attr]]){
+        control?.defaultColor?.setRGB(...rgb);
+        control?.setTextColor?.(...rgb);
+      }
+    }
+  }
+
+  /** Back drops the changes: the scores return to the character's and the points to 30. */
+  discardChanges() {
+    for(const attr of ATTRIBUTES){
+      this.setScore(attr, this.getCreatureBase(attr));
+    }
+    GameState.CharGenManager.availPoints = CHARGEN_ABILITY_POINTS;
   }
 
   getAttributeCost(index = 0){
@@ -323,7 +385,7 @@ export class CharGenAbilities extends GameMenu {
   }
 
   reset(){
-    GameState.CharGenManager.availPoints = 30;
+    GameState.CharGenManager.availPoints = CHARGEN_ABILITY_POINTS;
     GameState.CharGenManager.str = 8;
     GameState.CharGenManager.dex = 8;
     GameState.CharGenManager.con = 8;

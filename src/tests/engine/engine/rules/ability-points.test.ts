@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@jest/globals";
-import { costToDecreaseAbility, costToIncreaseAbility } from "@engine/rules/ability-points";
+import { costToDecreaseAbility, costToIncreaseAbility, formatAbilityModifier } from "@engine/rules/ability-points";
 
 describe("ability-points engine costs", () => {
-  it("matches DetermineCostToIncreaseScore thresholds", () => {
+  it("charges more to raise high scores", () => {
     expect(costToIncreaseAbility(8)).toBe(1);
     expect(costToIncreaseAbility(13)).toBe(1);
     expect(costToIncreaseAbility(14)).toBe(2);
@@ -11,7 +11,7 @@ describe("ability-points engine costs", () => {
     expect(costToIncreaseAbility(18)).toBe(3);
   });
 
-  it("matches DetermineCostToDecreaseScore refunds", () => {
+  it("refunds what the last raise cost", () => {
     expect(costToDecreaseAbility(8)).toBe(0);
     expect(costToDecreaseAbility(9)).toBe(1);
     expect(costToDecreaseAbility(14)).toBe(1);
@@ -48,5 +48,11 @@ describe("ability-points engine costs", () => {
     points += refund;
     expect(score).toBe(14);
     expect(refund).toBe(paid);
+  });
+
+  it("shows modifiers with a sign and a dash for none", () => {
+    expect(formatAbilityModifier(-1)).toBe("-1");
+    expect(formatAbilityModifier(0)).toBe("-");
+    expect(formatAbilityModifier(2)).toBe("+2");
   });
 });
