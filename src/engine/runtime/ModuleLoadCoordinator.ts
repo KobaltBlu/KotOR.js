@@ -22,6 +22,9 @@ import { GameLoop } from '@engine/runtime/GameLoop';
  * GameState keeps thin static wrappers for the public API.
  */
 export class ModuleLoadCoordinator {
+  /** When set, the next module loads skip the autosave on entering (tools that move the party, such as machinima). */
+  static skipAutoSave = false;
+
   static ResetModuleAudio(){
     GameState.CutsceneManager.audioEmitter =
     GameState.audioEmitter = new AudioEmitter(AudioEngine.GetAudioEngine(), AudioEngineChannel.VO);
@@ -129,7 +132,7 @@ export class ModuleLoadCoordinator {
           // StartNewModule: DoModuleEnterSaveCleanup then AutoSaveOnEnteringModule → DoPCAutosave
           try{
             await ModuleSaveTable.doModuleEnterSaveCleanup(name);
-            if(ModuleSaveTable.shouldAutoSaveOnEnteringModule(name)){
+            if(!ModuleLoadCoordinator.skipAutoSave && ModuleSaveTable.shouldAutoSaveOnEnteringModule(name)){
               await SaveGame.AutoSaveOnModuleEnter(name);
             }
           }catch(e){

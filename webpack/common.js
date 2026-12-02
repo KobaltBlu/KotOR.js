@@ -182,7 +182,8 @@ function makeWebpackBar(name, color) {
 
 function makeDevServer() {
   return {
-    port: 8080,
+    // PORT lets a second checkout (a worktree) serve beside the main one.
+    port: Number(process.env.PORT) || 8080,
     hot: true,
     liveReload: false,
     compress: true,

@@ -49,7 +49,7 @@ import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { createNoiseDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
-import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
+import { MINIGAME_SAFE_ASPECT, resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { volumetricFogEnabled } from "@engine/render/gpu/volumetricFogOption";
@@ -106,6 +106,10 @@ async function loadMdl(resref: string | undefined): Promise<OdysseyModel | undef
  */
 export class GpuAreaView {
   static instance: GpuAreaView | null = null;
+  /** Machinima takes: draw no HUD, menus, cursor or floating text (fades still draw). */
+  static hideHud = false;
+  /** Machinima letterbox: the frame's aspect (e.g. 2.39) with black bars outside it, or null for none. */
+  static letterboxAspect: number | null = null;
   /** While capturing: draw into this instead of the canvas. */
   private captureTarget: Texture | null = null;
   private captureWithoutGui = false;
@@ -300,6 +304,13 @@ export class GpuAreaView {
     const viewProjection = this.guiViewProjection();
     if (!viewProjection) return;
     const cursor = GameState.CursorManager;
+    const legal = GameState.LegalScreenManager;
+    if (GpuAreaView.hideHud && !legal?.active) {
+      // Machinima takes: no menus, HUD, cursor or floating text; screen fades still show.
+      this.gui.update(GameState.FadeOverlayManager?.plane as unknown as GuiSceneNode | undefined, viewProjection.elements);
+      this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
+      return;
+    }
     let world: GuiWorldSprites | undefined;
     if (withWorldSprites) {
       // Floating combat text and object labels, then the target reticles over them.
@@ -307,16 +318,18 @@ export class GpuAreaView {
       if (cursor?.reticle) nodes.push(cursor.reticle as unknown as GuiSceneNode, cursor.reticle2 as unknown as GuiSceneNode);
       if (nodes.length) world = { nodes, view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements };
     }
-    const legal = GameState.LegalScreenManager;
     const root = legal?.active ? legal.scene : GameState.scene_gui;
     this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
     this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
   }
 
-  /** The swoop / turret 4:3 mask while a minigame runs. */
+  /** The swoop / turret 4:3 mask while a minigame runs, else a machinima letterbox when one is set. */
   private syncMiniGame(area: Area): void {
     const game = area.miniGame;
-    this.aspectMask.enabled = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type });
+    const miniGameMask = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type });
+    const letterbox = GpuAreaView.letterboxAspect;
+    this.aspectMask.enabled = miniGameMask || (letterbox != null && letterbox > 0);
+    this.aspectMask.safeAspect = miniGameMask || letterbox == null ? MINIGAME_SAFE_ASPECT : letterbox;
   }
 
   /** Speed blur follows SWMG_SetSpeedBlurEffect / Force Speed, its ratio the runner's speed. */

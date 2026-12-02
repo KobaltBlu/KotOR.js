@@ -1,5 +1,7 @@
 /**
- * Game lifecycle / render-frame event bus (init, start, ready, beforeRender, afterRender).
+ * Game lifecycle / render-frame event bus (init, start, ready, beforeRender,
+ * afterUpdate, afterRender). afterUpdate runs once the mode's tick has placed
+ * the camera and before the frame is drawn, so a listener may take the camera.
  */
 export class GameStateEvents {
 
@@ -8,6 +10,7 @@ export class GameStateEvents {
     "start": [],
     "ready": [],
     "beforeRender": [],
+    "afterUpdate": [],
     "afterRender": [],
   };
 
@@ -18,6 +21,13 @@ export class GameStateEvents {
         callbacks.push(callback);
       }
     }
+  }
+
+  static removeEventListener(event: string, callback: Function){
+    const callbacks = GameStateEvents.eventListeners[event];
+    if(!callbacks) return;
+    const index = callbacks.indexOf(callback);
+    if(index >= 0) callbacks.splice(index, 1);
   }
 
   static processEventListener(event: string, args: any[] = []){

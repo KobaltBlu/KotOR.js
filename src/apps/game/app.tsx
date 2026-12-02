@@ -5,6 +5,7 @@ import { ModalGrantAccess } from "@apps/game/components/modal-grant-access/modal
 import { ModalClickToBegin } from "@apps/game/components/modal-click-to-begin/modalClickToBegin";
 import { CheatConsole } from "@apps/game/components/cheat-console/cheatConsole";
 import { ModuleInspectorHost } from "@apps/game/components/module-inspector/ModuleInspectorHost";
+import { MachinimaPanel } from "@apps/game/components/machinima/MachinimaPanel";
 import { LoadingScreen } from "@apps/common/components/loadingScreen/LoadingScreen";
 import * as KotOR from "@apps/game/KotOR";
 
@@ -54,6 +55,9 @@ export const GameApp = () => {
       )}
       {gameLoaded && showCheatConsole && (
         <CheatConsole />
+      )}
+      {gameLoaded && (
+        <MachinimaPanel />
       )}
       <LoadingScreen active={showLoadingScreen} message={loadingScreenMessage} backgroundURL={loadingScreenBackgroundURL} logoURL={loadingScreenLogoURL} />
     </>

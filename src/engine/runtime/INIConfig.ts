@@ -155,6 +155,17 @@ export class INIConfig {
     o[parts[parts.length - 1]] = value;
   }
 
+  /** Remove a key, so it reads as unset again. */
+  deleteProperty(key: string): void {
+    const parts = key.split('.');
+    let o: any = this.options;
+    for (let i = 0; i < parts.length - 1; i++) {
+      o = o?.[parts[i]];
+      if (!o || typeof o !== 'object') return;
+    }
+    delete o[parts[parts.length - 1]];
+  }
+
   toString(options: any = this.options): string {
     const parts: string[] = [];
     for (const key of Object.keys(options)) {

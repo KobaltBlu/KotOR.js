@@ -47,6 +47,8 @@ export * from "@engine/debug/inspect/areaMapOverlay";
 export * from "@engine/debug/inspect/worldMarkers";
 export * from "@engine/debug/server";
 export * as Gpu from "@gpu";
+export * as Maths from "@math";
+export * from "@engine/machinima";
 export * from "@engine/render/gpu/GpuAreaView";
 export * from "@engine/render/gpu/GpuForgeView";
 export * from "@engine/render/gpu/GpuTexturePreview";

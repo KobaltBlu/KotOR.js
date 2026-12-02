@@ -1,0 +1,210 @@
+// Machinima panel: same look as the debug tools panel, docked left so the
+// cheat console's panel (right) can stay open beside it.
+
+$accent: #d4a03d;
+$text: #e6b35c;
+$dim: #a89060;
+$rec: #e0413a;
+
+.machinima-panel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  bottom: 12px;
+  width: min(400px, 42vw);
+  z-index: 47;
+  display: flex;
+  flex-direction: column;
+  background: #0e0e0ef2;
+  border: 2px solid $accent;
+  border-radius: 6px;
+  box-shadow: 0 0 12px #000;
+  color: $text;
+  font-family: "Lucida Sans Unicode", "Lucida Grande", sans-serif;
+  font-size: 0.8rem;
+  pointer-events: auto;
+
+  &.collapsed {
+    bottom: auto;
+    width: auto;
+    min-width: 260px;
+    opacity: 0.85;
+  }
+}
+
+.machinima-chrome {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba($accent, 0.4);
+}
+
+.machinima-title {
+  flex: 1;
+  font-weight: bold;
+  font-size: 0.95rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.machinima-state {
+  font-weight: normal;
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid rgba($accent, 0.5);
+  color: $dim;
+  text-transform: uppercase;
+
+  &.state-countdown { color: #fff; border-color: #fff; }
+  &.state-playing { color: $rec; border-color: $rec; }
+  &.state-preview, &.state-scrub { color: #7cc4ff; border-color: #7cc4ff; }
+}
+
+.machinima-clock {
+  font-family: Consolas, "Lucida Console", monospace;
+  color: $dim;
+}
+
+.machinima-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 10px 10px;
+
+  section {
+    padding: 6px 0 8px;
+    border-bottom: 1px solid rgba($accent, 0.25);
+    &:last-of-type { border-bottom: none; }
+  }
+
+  h4 {
+    margin: 2px 0 6px;
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    .mdim { text-transform: none; letter-spacing: 0; font-weight: normal; margin-left: 6px; }
+  }
+}
+
+.machinima-message {
+  margin: 6px 0;
+  padding: 4px 8px;
+  border: 1px solid rgba($accent, 0.5);
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: pre-wrap;
+
+  &.error { border-color: $rec; color: #ff9b94; }
+}
+
+.mrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  flex-wrap: wrap;
+
+  .grow { flex: 1; min-width: 0; }
+}
+
+.mdim { color: $dim; font-size: 0.72rem; }
+.mfoot { padding-top: 6px; text-align: center; }
+.mnote { line-height: 1.35; margin-top: 2px; }
+
+.minput {
+  background: #000a;
+  border: 1px solid rgba($accent, 0.5);
+  color: $text;
+  border-radius: 3px;
+  padding: 3px 5px;
+  font: inherit;
+
+  &.num { width: 4.2em; }
+  &:focus { outline: 1px solid $accent; }
+}
+
+.mbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: #0e0e0ebd;
+  border: 1px solid $accent;
+  color: $text;
+  padding: 3px 9px;
+  border-radius: 3px;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover:not(:disabled) { background: #1c2c38; }
+  &:disabled { opacity: 0.4; cursor: default; }
+  &.small { padding: 1px 6px; }
+  &.rec { border-color: $rec; color: #fff; background: rgba($rec, 0.25); font-weight: bold; }
+  &.danger { border-color: $rec; color: #ffb3ae; }
+}
+
+.mcheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.mtable {
+  width: 100%;
+  border-collapse: collapse;
+
+  th { text-align: left; color: $dim; font-weight: normal; font-size: 0.7rem; }
+  td { padding: 2px 3px; vertical-align: middle; }
+  tr:nth-child(even) td { background: #ffffff08; }
+  .mactions { text-align: right; white-space: nowrap; }
+  select.minput { padding: 2px; }
+}
+
+.machinima-json textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 220px;
+  font-family: Consolas, "Lucida Console", monospace;
+  font-size: 0.72rem;
+}
+
+// Countdown over the game. HTML outside the canvas, so never in a built-in recording.
+.machinima-countdown {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: #fff;
+  text-shadow: 0 0 18px #000, 0 0 4px #000;
+  font-family: "Lucida Sans Unicode", "Lucida Grande", sans-serif;
+}
+
+.machinima-countdown-number {
+  font-size: 22vh;
+  font-weight: bold;
+  line-height: 1;
+  animation: machinima-pulse 1s ease-out infinite;
+}
+
+.machinima-countdown-hint {
+  margin-top: 1rem;
+  font-size: 2.4vh;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+@keyframes machinima-pulse {
+  from { transform: scale(1.15); opacity: 1; }
+  to { transform: scale(0.9); opacity: 0.6; }
+}

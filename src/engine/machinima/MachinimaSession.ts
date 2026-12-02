@@ -1,0 +1,141 @@
+import type { MachinimaCue, MachinimaTrack } from "@engine/machinima/MachinimaTrack";
+import { trackDuration } from "@engine/machinima/MachinimaTrack";
+import { cuesDue } from "@engine/machinima/trackEval";
+
+/**
+ * One run of a track: an optional countdown, the take itself, then a short
+ * tail. Driven by real-time ticks; it calls back as it goes and knows nothing
+ * of the game, so the timing is testable on its own.
+ *
+ * @file MachinimaSession.ts
+ * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
+ */
+
+export type SessionPhase = 'idle' | 'countdown' | 'playing' | 'tail' | 'done' | 'aborted';
+
+export interface SessionHandlers {
+  /** Each whole second of the countdown (5, 4, 3, 2, 1). */
+  onCountdown?(secondsLeft: number): void;
+  /** The take starts now (time 0). */
+  onGo?(): void;
+  /** Each tick of the take with its time (clamped to the duration during the tail). */
+  onFrame?(t: number): void;
+  onCue?(cue: MachinimaCue, index: number): void;
+  /** Finished (after the tail) or aborted. */
+  onEnd?(aborted: boolean): void;
+}
+
+export interface SessionOptions {
+  countdown?: number;
+  tail?: number;
+  /** Fire cues (off for silent previews from a scrubbed time). */
+  cues?: boolean;
+  /** Start part-way in (preview from the scrubber). */
+  startAt?: number;
+}
+
+/** Longest step a single tick may take, so a hitch does not skip a chunk of the move. */
+export const MAX_TICK = 0.25;
+
+export class MachinimaSession {
+  phase: SessionPhase = 'idle';
+  /** Seconds into the take. */
+  t = 0;
+  countdownLeft = 0;
+  readonly duration: number;
+  readonly tail: number;
+  private lastWhole = 0;
+  private lastCueT = -Infinity;
+  private tailLeft = 0;
+  private readonly fireCues: boolean;
+
+  constructor(readonly track: MachinimaTrack, private readonly handlers: SessionHandlers = {}, private readonly options: SessionOptions = {}) {
+    this.duration = trackDuration(track);
+    this.tail = Math.max(0, options.tail ?? 0);
+    this.fireCues = options.cues !== false;
+  }
+
+  get active(): boolean {
+    return this.phase === 'countdown' || this.phase === 'playing' || this.phase === 'tail';
+  }
+
+  start(): void {
+    if (this.phase !== 'idle') return;
+    const countdown = Math.max(0, this.options.countdown ?? 0);
+    if (countdown > 0) {
+      this.phase = 'countdown';
+      this.countdownLeft = countdown;
+      this.lastWhole = Math.ceil(countdown);
+      this.handlers.onCountdown?.(this.lastWhole);
+    } else {
+      this.go();
+    }
+  }
+
+  private go(): void {
+    this.phase = 'playing';
+    this.t = Math.max(0, Math.min(this.options.startAt ?? 0, this.duration));
+    // Cues before the start point were "already" fired; one exactly at 0 fires on the first frame.
+    this.lastCueT = this.t > 0 ? this.t : -Infinity;
+    this.handlers.onGo?.();
+    this.frame();
+  }
+
+  private frame(): void {
+    if (this.fireCues) {
+      const cues = this.track.cues;
+      for (const i of cuesDue(cues, this.lastCueT, this.t)) this.handlers.onCue?.(cues![i], i);
+      this.lastCueT = this.t;
+    }
+    this.handlers.onFrame?.(Math.min(this.t, this.duration));
+  }
+
+  tick(dt: number): void {
+    if (!this.active) return;
+    let step = Math.max(0, Math.min(dt, MAX_TICK));
+    if (this.phase === 'countdown') {
+      this.countdownLeft -= step;
+      if (this.countdownLeft > 0) {
+        const whole = Math.ceil(this.countdownLeft);
+        if (whole < this.lastWhole) {
+          this.lastWhole = whole;
+          this.handlers.onCountdown?.(whole);
+        }
+        return;
+      }
+      // The take starts on the tick the countdown ends; carry the remainder in.
+      step = -this.countdownLeft;
+      this.countdownLeft = 0;
+      this.go();
+      if (step <= 0) return;
+    }
+    if (this.phase === 'playing') {
+      this.t += step;
+      if (this.t >= this.duration) {
+        this.t = this.duration;
+        this.frame();
+        this.phase = 'tail';
+        this.tailLeft = this.tail;
+        if (this.tailLeft <= 0) this.finish(false);
+        return;
+      }
+      this.frame();
+      return;
+    }
+    if (this.phase === 'tail') {
+      this.tailLeft -= step;
+      this.handlers.onFrame?.(this.duration);
+      if (this.tailLeft <= 0) this.finish(false);
+    }
+  }
+
+  abort(): void {
+    if (!this.active && this.phase !== 'idle') return;
+    this.finish(true);
+  }
+
+  private finish(aborted: boolean): void {
+    this.phase = aborted ? 'aborted' : 'done';
+    this.handlers.onEnd?.(aborted);
+  }
+}
