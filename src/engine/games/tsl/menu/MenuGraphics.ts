@@ -7,13 +7,13 @@ import { findGuiControl, getGuiControlExtent, setGuiControlExtent } from "@engin
 import { INI_BRIGHTNESS, sliderToBrightness } from "@engine/render/gpu/brightnessOption";
 
 /**
- * graphics options description TLKs (ctor custom_value / OnEnterSlot).
+ * The description shown for each graphics option.
  */
-const TLK_DESC_GAMMA = 0xa546;
-const TLK_DESC_RESOLUTION = 0xbe43;
-const TLK_DESC_SHADOWS = 0xbe44;
-const TLK_DESC_GRASS = 0xbe45;
-const TLK_DESC_ADVANCED = 0xbe46;
+const TLK_DESC_GAMMA = 42310;
+const TLK_DESC_RESOLUTION = 48707;
+const TLK_DESC_SHADOWS = 48708;
+const TLK_DESC_GRASS = 48709;
+const TLK_DESC_ADVANCED = 48710;
 /** Gap between the GUI Options button and the bottom of the settings box. */
 const GUI_OPTIONS_BOX_INSET = 12;
 

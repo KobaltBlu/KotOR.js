@@ -2,9 +2,9 @@ import { GameState } from "@engine/runtime/GameState";
 import type { GUILabel, GUIListBox, GUISlider, GUICheckBox, GUIButton } from "@engine/gui";
 import { MenuMouse as K1_MenuMouse } from "@engine/games/kotor/menu/MenuMouse";
 
-/** mouse options custom_value (TSL). */
-const TLK_MOUSE_SENSITIVITY = 0xbe51;
-const TLK_REVERSE_BUTTONS = 0xbe52;
+/** The description shown for each mouse option. */
+const TLK_MOUSE_SENSITIVITY = 48721;
+const TLK_REVERSE_BUTTONS = 48722;
 
 /**
  * MenuMouse class.

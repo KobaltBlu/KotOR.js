@@ -219,7 +219,7 @@ export class MenuKeyboardMapping extends GameMenu {
     }
   }
 
-  /** OnDefaultClick / ResetToDefault — Language0 from keymap.2da. */
+  /** Default: every key back to keymap.2da's first layout (Language0). */
   resetToDefaults(){
     this.clearCapture();
     for(const action of KeyMapper.ACTIONS_ALL){

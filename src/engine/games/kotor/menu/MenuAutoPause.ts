@@ -3,13 +3,13 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUICheckBox } from "@engine/gui";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 
-/** auto-pause menu description TLKs (ctor custom_value). */
-const TLK_DESC_ENDROUND = 0xa5cd;
-const TLK_DESC_ENEMYSIGHTED = 0xa5ce;
-const TLK_DESC_MINESIGHTED = 0xbfdd;
-const TLK_DESC_PARTYKILLED = 0xa5cf;
-const TLK_DESC_ACTIONMENU = 0xbd20;
-const TLK_DESC_TRIGGERS = 0xbc56;
+/** The description shown for each auto-pause option. */
+const TLK_DESC_ENDROUND = 42445;
+const TLK_DESC_ENEMYSIGHTED = 42446;
+const TLK_DESC_MINESIGHTED = 49117;
+const TLK_DESC_PARTYKILLED = 42447;
+const TLK_DESC_ACTIONMENU = 48416;
+const TLK_DESC_TRIGGERS = 48214;
 
 type AutoPauseOption = {
   control: keyof MenuAutoPause;

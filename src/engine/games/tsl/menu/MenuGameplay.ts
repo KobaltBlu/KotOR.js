@@ -5,17 +5,17 @@ import { MenuGameplay as K1_MenuGameplay } from "@engine/games/kotor/menu/MenuGa
 import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
 
 /**
- * gameplay options description TLKs (ctor custom_value / OnEnterSlot).
+ * The description shown for each gameplay option.
  */
-const TLK_DESC_DIFFICULTY = 0xa519;
-const TLK_DESC_LEVELUP = 0xa51a;
-const TLK_DESC_INVERTCAM = 0xbe39;
-const TLK_DESC_AUTOSAVE = 0x9496;
-const TLK_DESC_REVERSE = 0xbe3b;
-const TLK_DESC_REVERSE_INGAME = 0x19ffa;
-const TLK_DESC_DISABLEMOVE = 0xa5f4;
-const TLK_DESC_MOUSE = 0xbe50;
-const TLK_DESC_KEYMAP = 0xbe53;
+const TLK_DESC_DIFFICULTY = 42265;
+const TLK_DESC_LEVELUP = 42266;
+const TLK_DESC_INVERTCAM = 48697;
+const TLK_DESC_AUTOSAVE = 38038;
+const TLK_DESC_REVERSE = 48699;
+const TLK_DESC_REVERSE_INGAME = 106490;
+const TLK_DESC_DISABLEMOVE = 42484;
+const TLK_DESC_MOUSE = 48720;
+const TLK_DESC_KEYMAP = 48723;
 
 /**
  * MenuGameplay class.

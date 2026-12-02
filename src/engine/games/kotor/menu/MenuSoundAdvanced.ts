@@ -7,10 +7,10 @@ import {
 } from "@engine/runtime/iniStartupOptions";
 
 /** sound advanced options description TLKs (K1). */
-const TLK_DESC_FORCESOFTWARE = 0xbdc1;
-const TLK_DESC_EAX = 0xbdc2;
+const TLK_DESC_FORCESOFTWARE = 48577;
+const TLK_DESC_EAX = 48578;
 /** EAX level names: Disabled, EAX, EAX 2, EAX 3 (K1). */
-const TLK_EAX_LEVELS = [0xbdbd, 0xbdbe, 0xbdbf, 0xbdc0];
+const TLK_EAX_LEVELS = [48573, 48574, 48575, 48576];
 
 /**
  * MenuSoundAdvanced class.
@@ -111,7 +111,7 @@ export class MenuSoundAdvanced extends GameMenu {
     this.applyOptions();
   }
 
-  /** OnDefault: the highest EAX level and hardware sound. */
+  /** Default: the highest EAX level and hardware sound. */
   resetToDefaults(){
     GameState.iniConfig.setProperty(INI_EAX, MAX_EAX_LEVEL);
     this.CB_FORCESOFTWARE.setValue(0);

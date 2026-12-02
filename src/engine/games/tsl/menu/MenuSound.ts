@@ -6,10 +6,10 @@ import { MenuSound as K1_MenuSound } from "@engine/games/kotor/menu/MenuSound";
 const DEFAULT_GAIN = 0.75;
 
 /** sound options description TLKs (TSL). */
-const TLK_DESC_MUSIC = 0xa547;
-const TLK_DESC_VO = 0xa548;
-const TLK_DESC_FX = 0xa549;
-const TLK_DESC_MOVIE = 0xbb31;
+const TLK_DESC_MUSIC = 42311;
+const TLK_DESC_VO = 42312;
+const TLK_DESC_FX = 42313;
+const TLK_DESC_MOVIE = 47921;
 
 /**
  * MenuSound class.

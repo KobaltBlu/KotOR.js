@@ -4,7 +4,7 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUICheckBox } from "@engine/gui";
 
 /**
- * PopulateOptionsListbox strrefs / custom_value (K1).
+ * KotOR's feedback options: each row's label, description, setting and default.
  * Label TLK + description TLK + INI key + FeedbackOption + default.
  */
 const FEEDBACK_OPTIONS: ReadonlyArray<{
@@ -14,15 +14,15 @@ const FEEDBACK_OPTIONS: ReadonlyArray<{
   option: FeedbackOption;
   defaultOn: boolean;
 }> = [
-  { label: 0xa527, desc: 0xa52e, ini: 'Game Options.Hide Unequippable', option: FeedbackOption.HideUnequippable, defaultOn: false },
-  { label: 0xa528, desc: 0xa52f, ini: 'Game Options.Tutorial Popups', option: FeedbackOption.TutorialPopups, defaultOn: true },
-  { label: 0xa529, desc: 0xa530, ini: 'Game Options.Subtitles', option: FeedbackOption.Subtitles, defaultOn: true },
-  { label: 0xa52b, desc: 0xa531, ini: 'Game Options.Mini Map', option: FeedbackOption.MiniMap, defaultOn: true },
-  { label: 0xa52d, desc: 0xa533, ini: 'Game Options.Floating Numbers', option: FeedbackOption.FloatingNumbers, defaultOn: true },
-  { label: 0xa5d2, desc: 0xa5d3, ini: 'Game Options.Status Summary', option: FeedbackOption.StatusSummary, defaultOn: true },
-  { label: 0xbfa5, desc: 0xbfa9, ini: 'Game Options.Hide InGame GUI', option: FeedbackOption.HideQuickMenuButtons, defaultOn: false },
-  { label: 0xbfa6, desc: 0xbfaa, ini: 'Game Options.Use Small Fonts', option: FeedbackOption.UseSmallFonts, defaultOn: false },
-  { label: 0xbfdb, desc: 0xbfda, ini: 'Game Options.Enable Tooltips', option: FeedbackOption.EnableToolTips, defaultOn: true },
+  { label: 42279, desc: 42286, ini: 'Game Options.Hide Unequippable', option: FeedbackOption.HideUnequippable, defaultOn: false },
+  { label: 42280, desc: 42287, ini: 'Game Options.Tutorial Popups', option: FeedbackOption.TutorialPopups, defaultOn: true },
+  { label: 42281, desc: 42288, ini: 'Game Options.Subtitles', option: FeedbackOption.Subtitles, defaultOn: true },
+  { label: 42283, desc: 42289, ini: 'Game Options.Mini Map', option: FeedbackOption.MiniMap, defaultOn: true },
+  { label: 42285, desc: 42291, ini: 'Game Options.Floating Numbers', option: FeedbackOption.FloatingNumbers, defaultOn: true },
+  { label: 42450, desc: 42451, ini: 'Game Options.Status Summary', option: FeedbackOption.StatusSummary, defaultOn: true },
+  { label: 49061, desc: 49065, ini: 'Game Options.Hide InGame GUI', option: FeedbackOption.HideQuickMenuButtons, defaultOn: false },
+  { label: 49062, desc: 49066, ini: 'Game Options.Use Small Fonts', option: FeedbackOption.UseSmallFonts, defaultOn: false },
+  { label: 49115, desc: 49114, ini: 'Game Options.Enable Tooltips', option: FeedbackOption.EnableToolTips, defaultOn: true },
 ];
 
 /**
@@ -80,7 +80,7 @@ export class MenuFeedback extends GameMenu {
   }
 
   /**
-   * PopulateOptionsListbox — GUI rows from getFeedbackOptions.
+   * Build a row for each feedback option.
    * AddControls(..., suppressCleanUp=1, restoreExtents=1, varyItemHeights=0).
    */
   populateOptionsListbox(){
@@ -118,7 +118,7 @@ export class MenuFeedback extends GameMenu {
     }
   }
 
-  /** SetUpOptions — sync checkbox state from INI / client options. */
+  /** Tick each box to match the saved setting. */
   setupOptions(){
     const options = this.getFeedbackOptions();
     for(let i = 0; i < options.length; i++){
@@ -131,7 +131,7 @@ export class MenuFeedback extends GameMenu {
     }
   }
 
-  /** OnDefault / SetDefaultFeedbackOptions (bit_flags_2 defaults). */
+  /** Default: put every feedback option back to its default. */
   resetToDefaults(){
     const options = this.getFeedbackOptions();
     for(let i = 0; i < options.length; i++){

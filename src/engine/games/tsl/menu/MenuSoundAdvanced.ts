@@ -2,10 +2,10 @@ import type { GUILabel, GUIListBox, GUICheckBox, GUIButton } from "@engine/gui";
 import { MenuSoundAdvanced as K1_MenuSoundAdvanced } from "@engine/games/kotor/menu/MenuSoundAdvanced";
 
 /** sound advanced options description TLKs (TSL). */
-const TLK_DESC_FORCESOFTWARE = 0xbe4e;
-const TLK_DESC_EAX = 0xbe4f;
+const TLK_DESC_FORCESOFTWARE = 48718;
+const TLK_DESC_EAX = 48719;
 /** EAX level names: Disabled, EAX, EAX 2, EAX 3 (TSL). */
-const TLK_EAX_LEVELS = [0xbe6a, 0xbe6b, 0xbe6c, 0xbe6d];
+const TLK_EAX_LEVELS = [48746, 48747, 48748, 48749];
 
 /**
  * MenuSoundAdvanced class.

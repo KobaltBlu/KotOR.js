@@ -10,13 +10,13 @@ import {
 import { DEFAULT_BRIGHTNESS, INI_BRIGHTNESS, brightnessToSlider, readBrightness, sliderToBrightness } from "@engine/render/gpu/brightnessOption";
 
 /**
- * graphics options description TLKs (ctor custom_value / OnEnterSlot).
+ * The description shown for each graphics option.
  */
-const TLK_DESC_GAMMA = 0xa546;
-const TLK_DESC_RESOLUTION = 0xbb5f;
-const TLK_DESC_SHADOWS = 0xbb4f;
-const TLK_DESC_GRASS = 0xbb53;
-const TLK_DESC_ADVANCED = 0xbfae;
+const TLK_DESC_GAMMA = 42310;
+const TLK_DESC_RESOLUTION = 47967;
+const TLK_DESC_SHADOWS = 47951;
+const TLK_DESC_GRASS = 47955;
+const TLK_DESC_ADVANCED = 49070;
 
 /** Code-only button (not in the .gui) that opens the GUI Options menu. */
 export const GUI_OPTIONS_BUTTON_TEXT = 'GUI Options';
@@ -151,7 +151,7 @@ export class MenuGraphics extends GameMenu {
     this.setDescription(TLK_DESC_GAMMA);
   }
 
-  /** OnDefault: the default brightness with shadows and grass on. */
+  /** Default: the default brightness with shadows and grass on. */
   resetToDefaults(){
     this.SLI_GAMMA.setValue(brightnessToSlider(DEFAULT_BRIGHTNESS));
     this.CB_SHADOWS.setValue(1);
