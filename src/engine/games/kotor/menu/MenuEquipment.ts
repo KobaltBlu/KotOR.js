@@ -13,12 +13,15 @@ import {
   EQUIP_COLOR_GREEN,
   STR_BACK,
   STR_CANCEL,
+  STR_ARMOR_IN_COMBAT,
   STR_CANT_EQUIP,
   STR_EQUIP,
+  STR_EQUIP_RESTRICTED,
   STR_NOTHING_AVAILABLE,
   STR_OFFHAND_BLOCKED,
   STR_SELECT_TITLE,
   STR_WEAPON_CONFLICT,
+  TUTORIAL_EQUIP_SLOT,
   formatAttackBonus,
   formatDamageRange,
   getEmptySlotIcon,
@@ -202,12 +205,23 @@ export class MenuEquipment extends GameMenu {
     });
   }
 
-  /**
-   * OnSelectSlot — enter item-selection mode for a slot.
-   */
+  /** Areas that restrict equipment (an enviro-suit) refuse any change. */
+  protected refuseInRestrictedArea(): boolean {
+    if(!this.getActiveCreature()?.area?.restrictMode) return false;
+    GameState.MenuManager.InGameConfirm.fromStringRef(STR_EQUIP_RESTRICTED);
+    return true;
+  }
+
+  /** Enter item-selection mode for a slot. */
   onSelectSlot(slot: ModuleCreatureArmorSlot) {
     const currentPC = this.getActiveCreature();
     if(!currentPC) return;
+    if(this.refuseInRestrictedArea()) return;
+
+    if(slot === ModuleCreatureArmorSlot.ARMOR && currentPC.isHostileCombatEngaged?.()){
+      GameState.MenuManager.InGameConfirm.fromStringRef(STR_ARMOR_IN_COMBAT);
+      return;
+    }
 
     if(isOffHandSlot(slot)){
       const mainSlot = slot === ModuleCreatureArmorSlot.LEFTHAND2
@@ -228,7 +242,7 @@ export class MenuEquipment extends GameMenu {
     this.previouslyEquippedOffHandSlot = null;
     this.updateList();
 
-    // : if only the "None" row exists, show nothing-available message.
+    // Only the "None" row: nothing can go in this slot.
     if(this.LB_ITEMS.children.length <= 1){
       GameState.MenuManager.InGameConfirm.fromStringRef(STR_NOTHING_AVAILABLE);
       this.slot = null;
@@ -239,11 +253,10 @@ export class MenuEquipment extends GameMenu {
     }
 
     this.LBL_SELECTTITLE?.setText(GameState.TLKManager.GetStringById(STR_SELECT_TITLE).Value);
+    GameState.TutorialManager?.showWindow?.(TUTORIAL_EQUIP_SLOT);
   }
 
-  /**
-   * OnOKPressed — commit preview (clear revert snapshot) and leave selection mode.
-   */
+  /** Keep the previewed item and leave selection mode. */
   commitEquipmentSelection() {
     if(!this.equipmentSelectionActive) return;
     this.clearPreviewSnapshot();
@@ -299,9 +312,7 @@ export class MenuEquipment extends GameMenu {
     }
   }
 
-  /**
-   * OnItemSelected — preview-equip on list selection.
-   */
+  /** Picking an entry in the list puts it on to preview it. */
   async previewEquipSelection(item: EquipListNode) {
     if(this._suppressPreview || !this.equipmentSelectionActive || !this.slot) return;
 
@@ -381,9 +392,7 @@ export class MenuEquipment extends GameMenu {
     this.updateInventoryDisplay();
   }
 
-  /**
-   * ShowCantEquipMessage.
-   */
+  /** Show or hide the can't-equip message in place of the attack figures. */
   showCantEquipMessage(show: boolean, strRef: number = 0) {
     const combatLabels = [
       this.LBL_ATKL, this.LBL_ATKR, this.LBL_TOHITL, this.LBL_TOHITR,
@@ -511,7 +520,7 @@ export class MenuEquipment extends GameMenu {
   }
 
   /**
-   * Build LB_ITEMS for a slot (None, Equipped, inventory) — OnEnterSlot.
+   * Build LB_ITEMS for a slot (None, Equipped, inventory).
    */
   protected populateItemList(slot: ModuleCreatureArmorSlot, selectDefault: boolean) {
     const currentPC = this.getActiveCreature();
@@ -538,7 +547,7 @@ export class MenuEquipment extends GameMenu {
     });
 
     if(selectDefault){
-      // OnSelectSlot: SetSelectedControl(1) only when the slot is occupied.
+      // The equipped entry starts selected only when the slot is filled.
       // Empty slots leave selection cleared — user must click a row to preview-equip.
       const kids = this.LB_ITEMS.children;
       if(equipped && kids.length > 1){
