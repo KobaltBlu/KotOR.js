@@ -6,6 +6,9 @@ import type { GUILabel, GUIButton, GUISlider } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
 import { MenuCharacter as K1_MenuCharacter } from "@engine/games/kotor/menu/MenuCharacter";
+import type { Creature } from "@engine/module/Creature";
+import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { forceMasteryStrRef } from "@engine/games/character-menu-utils";
 
 /**
  * MenuCharacter class.
@@ -183,6 +186,32 @@ export class MenuCharacter extends K1_MenuCharacter {
         resolve();
       });
     });
+  }
+
+  updateCharacterStats(character: Creature) {
+    super.updateCharacterStats(character);
+    this.updateForceMastery(character);
+  }
+
+  /**
+   * A Jedi at the height of the light or dark side shows the bonus their class
+   * gets for it; everyone else shows nothing.
+   */
+  protected updateForceMastery(character: Creature) {
+    const label = this.LBL_FORCEMASTERY;
+    if(!label || !character) return;
+    const effects = character.effects || [];
+    const light = effects.some((e) => e?.type === GameEffectType.EffectPureGoodPowers);
+    const dark = !light && effects.some((e) => e?.type === GameEffectType.EfffectPureEvilPowers);
+    const classes = character.classes.filter(Boolean);
+    const classId = classes[classes.length - 1]?.id ?? -1;
+    const strRef = light || dark ? forceMasteryStrRef(classId, dark) : undefined;
+    if(strRef === undefined){
+      label.hide();
+      return;
+    }
+    label.setText(GameState.TLKManager.GetStringById(strRef).Value);
+    label.show();
   }
 
   show() {

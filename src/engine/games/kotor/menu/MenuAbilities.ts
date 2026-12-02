@@ -25,7 +25,8 @@ import {
   type SkillFlowCreature,
   type SpellSubRadialFields,
 } from "@engine/games/abilities-menu-utils";
-import { guiTextPalette, K1_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
+import { guiTextPalette, K1_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
+import { statBonusColour } from "@engine/games/character-menu-utils";
 
 export type { SkillFlowCreature, SpellSubRadialFields };
 
@@ -35,7 +36,7 @@ enum AbilityFilter {
   FEATS = 3
 }
 
-/** TLK label strrefs — UpdateView / OnEnterPower / OnEnterSkill. */
+/** TLK strrefs for the detail labels of the skill and power views. */
 const STRREF_SKILL_RANK = 0x62b;
 const STRREF_BONUS = 0x7d81;
 const STRREF_TOTAL = 0xa3b0;
@@ -45,8 +46,10 @@ const STRREF_ALIGN_LIGHT = 0xa3a2;
 const STRREF_ALIGN_DARK = 0xa3a3;
 const STRREF_COST = 0xbb10;
 
-const COLOR_GREEN = { r: 0, g: 1, b: 0 };
-const COLOR_RED = { r: 1, g: 0, b: 0 };
+/** Tutorial windows shown on entering each view. */
+const TUTORIAL_SKILLS = 36;
+const TUTORIAL_FEATS = 37;
+const TUTORIAL_POWERS = 38;
 
 /**
  * MenuAbilities class.
@@ -90,7 +93,9 @@ export class MenuAbilities extends GameMenu {
   BTN_CHANGE2: GUIButton;
 
   filter: AbilityFilter = AbilityFilter.SKILLS;
-  /** Currently focused feat in the skill-flow chart (SetSelectedSkill). */
+  /** KotOR names the alignment a power favours in its cost label; TSL just says "Cost". */
+  protected powerCostShowsAlignment = true;
+  /** The feat focused in the feat chart. */
   selectedFeat: TalentFeat | any = null;
 
   constructor(){
@@ -211,7 +216,7 @@ export class MenuAbilities extends GameMenu {
   }
 
   /**
-   * CreateFeatChart (in-game SetCharacter).
+   * The feat chart for the character.
    */
   buildFeatList(creature: Creature): any[][] {
     const feats = GameState.SWRuleSet?.feats ?? SWRuleSet.feats ?? [];
@@ -219,7 +224,7 @@ export class MenuAbilities extends GameMenu {
   }
 
   /**
-   * CreatePowerChart (CreatePowerList arg2=0).
+   * The Force power chart for the character.
    */
   buildSpellsList(creature: Creature): any[][] {
     const spells = GameState.SWRuleSet?.spells ?? SWRuleSet.spells ?? [];
@@ -255,7 +260,7 @@ export class MenuAbilities extends GameMenu {
   }
 
   /**
-   * OnEnterSkill — populate rank / bonus / total / desc.
+   * Show a skill's rank, bonus, total and description.
    */
   selectSkill(skill: TalentSkill) {
     const creature = GameState.PartyManager.party[0];
@@ -273,16 +278,9 @@ export class MenuAbilities extends GameMenu {
     this.LBL_TOTALVAL?.setText(String(total));
     this.LBL_NAME?.setText(skill.getName?.() || '');
 
-    let bonusText = String(bonus);
-    if(bonus > 0){
-      bonusText = '+' + bonus;
-      this.LBL_BONUSVAL?.setTextColor?.(COLOR_GREEN.r, COLOR_GREEN.g, COLOR_GREEN.b);
-    }else if(bonus < 0){
-      this.LBL_BONUSVAL?.setTextColor?.(COLOR_RED.r, COLOR_RED.g, COLOR_RED.b);
-    }else{
-      this.LBL_BONUSVAL?.setTextColor?.(...rgbArgs(guiTextPalette().standard));
-    }
-    this.LBL_BONUSVAL?.setText(bonusText);
+    const colour = statBonusColour(bonus);
+    this.LBL_BONUSVAL?.setTextColor?.(colour.r, colour.g, colour.b);
+    this.LBL_BONUSVAL?.setText(bonus > 0 ? '+' + bonus : String(bonus));
     this.setLabelStrRef(this.LBL_BONUS, STRREF_BONUS);
 
     const description = skill.getDescription?.() || '';
@@ -290,7 +288,7 @@ export class MenuAbilities extends GameMenu {
   }
 
   /**
-   * OnEnterPower — force cost with alignment adjust.
+   * Show a power's Force point cost, adjusted for the character's alignment.
    */
   selectPower(spell: any) {
     if(!spell){
@@ -310,11 +308,13 @@ export class MenuAbilities extends GameMenu {
       if(row){
         const mult = goodEvil === 'G' ? row.goodcost : row.evilcost;
         if(isFinite(mult) && mult > 0){
-          // OnEnterPower: ftol(base * mult + 0.5) - base
+          // The adjusted cost rounds to the nearest point.
           delta = Math.floor(base * mult + 0.5) - base;
         }
       }
-      if(band < 5){
+      if(!this.powerCostShowsAlignment){
+        alignPrefix = '';
+      }else if(band < 5){
         alignPrefix = this.tlk(STRREF_ALIGN_LIGHT);
       }else if(band > 5){
         alignPrefix = this.tlk(STRREF_ALIGN_DARK);
@@ -325,18 +325,10 @@ export class MenuAbilities extends GameMenu {
     const bonusLabel = alignPrefix ? `${alignPrefix} ${costWord}` : costWord;
     this.LBL_BONUS?.setText(bonusLabel);
 
-    let bonusText: string;
-    if(delta < 0){
-      bonusText = String(delta);
-      this.LBL_BONUSVAL?.setTextColor?.(COLOR_GREEN.r, COLOR_GREEN.g, COLOR_GREEN.b);
-    }else if(delta > 0){
-      bonusText = '+' + delta;
-      this.LBL_BONUSVAL?.setTextColor?.(COLOR_RED.r, COLOR_RED.g, COLOR_RED.b);
-    }else{
-      bonusText = '0';
-      this.LBL_BONUSVAL?.setTextColor?.(...rgbArgs(guiTextPalette().standard));
-    }
-    this.LBL_BONUSVAL?.setText(bonusText);
+    // A cheaper power is a bonus, a dearer one a penalty.
+    const colour = statBonusColour(-delta);
+    this.LBL_BONUSVAL?.setTextColor?.(colour.r, colour.g, colour.b);
+    this.LBL_BONUSVAL?.setText(delta > 0 ? '+' + delta : String(delta));
     this.LBL_RANKVAL?.setText(String(base));
     this.LBL_TOTALVAL?.setText(String(base + delta));
 
@@ -349,16 +341,15 @@ export class MenuAbilities extends GameMenu {
   }
 
   /**
-   * in-game feat slots are always SetSkillStatus(6).
-   * Selection chrome is the yellow pulsing border (SetSelectedSkill).
+   * Feats on this screen always draw in the in-game style; the focused one
+   * gets the yellow pulsing border.
    */
   getFeatSlotStatus(_feat: TalentFeat | any): SkillFlowStatus {
     return SkillFlowStatus.InGame;
   }
 
   /**
-   * OnEnterFeat — name + description only.
-   * Also mirrors SetSelectedSkill selection visuals on feat proto items.
+   * Show a feat's name and description, and mark it focused in the chart.
    */
   selectFeat(feat: TalentFeat | any) {
     this.selectedFeat = feat || null;
@@ -380,7 +371,7 @@ export class MenuAbilities extends GameMenu {
     this.featDescriptionList()?.setItem?.(description || null);
   }
 
-  /** Refresh SetSkillStatus selection chrome on visible GUIFeatItem rows. */
+  /** Redraw the focus border on the visible feat rows. */
   refreshFeatSlotVisuals(){
     const children = this.LB_ABILITY?.children;
     if(!children) return;
@@ -439,7 +430,7 @@ export class MenuAbilities extends GameMenu {
     switch(this.filter){
       case AbilityFilter.SKILLS:
         this.LB_ABILITY.setProtoBuilder(GUICreatureSkill);
-        // GFF LB_ABILITY PADDING=0 — do not override (inventory Pass AN lesson).
+        // Keep LB_ABILITY's padding from the GUI file.
         this.LB_DESC?.show();
         this.LBL_BONUS?.show();
         this.LBL_BONUSVAL?.show();
@@ -455,6 +446,7 @@ export class MenuAbilities extends GameMenu {
           this.selectSkill(skill);
         };
         this.LB_ABILITY.setItems(items.length ? items : [], items.length ? { selectIndex: 0 } : undefined);
+        GameState.TutorialManager?.showWindow?.(TUTORIAL_SKILLS);
       break;
       case AbilityFilter.POWERS:
         this.LB_ABILITY.setProtoBuilder(GUISpellItem);
@@ -478,6 +470,7 @@ export class MenuAbilities extends GameMenu {
           if(first) this.selectPower(first);
           else this.clearDetailPanel();
         }
+        GameState.TutorialManager?.showWindow?.(TUTORIAL_POWERS);
       break;
       case AbilityFilter.FEATS:
         this.LB_ABILITY.setProtoBuilder(GUIFeatItem);
@@ -500,6 +493,7 @@ export class MenuAbilities extends GameMenu {
           if(first) this.selectFeat(first);
           else this.clearDetailPanel();
         }
+        GameState.TutorialManager?.showWindow?.(TUTORIAL_FEATS);
       break;
     }
   }
