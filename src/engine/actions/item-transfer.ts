@@ -2,6 +2,7 @@ import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameState } from "@engine/runtime/GameState";
+import { StatusUpdate } from "@engine/rules/statusSummary";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
 
@@ -108,7 +109,12 @@ export function removePazaakCardFromParty(): void {
   }
 }
 
-export function showGiveTakeStatus(updateStatusId: number): void {
+export function showGiveTakeStatus(updateStatusId: number, itemName?: string): void {
+  if (updateStatusId === UPDATE_STATUS_ITEM_GIVEN && itemName) {
+    GameState.StatusSummaryManager?.AddItemReceived(itemName);
+  } else {
+    GameState.StatusSummaryManager?.UpdateStatus(updateStatusId);
+  }
   const mgr = GameState.UINotificationManager;
   if (!mgr?.EnableUINotificationIconType) {
     return;
@@ -146,7 +152,7 @@ export function acquireItem(
     const amount = item.getStackSize?.() ?? 1;
     addGoldToOwner(target, amount);
     if (options.displayStatus && isPartyCreature(target)) {
-      showGiveTakeStatus(options.statusId ?? UPDATE_STATUS_ITEM_GIVEN);
+      GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, amount);
       GameState.UINotificationManager?.EnableUINotificationIconType?.(
         UIIconTimerType.CREDITS_RECEIVED,
       );
@@ -173,7 +179,7 @@ export function acquireItem(
   }
 
   if (options.displayStatus && isPartyCreature(target)) {
-    showGiveTakeStatus(options.statusId ?? UPDATE_STATUS_ITEM_GIVEN);
+    showGiveTakeStatus(options.statusId ?? UPDATE_STATUS_ITEM_GIVEN, item.getName?.() ?? '');
   }
   notifyModuleItemAcquired(item, from);
   return true;

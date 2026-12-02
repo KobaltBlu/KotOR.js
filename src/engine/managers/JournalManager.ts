@@ -7,6 +7,7 @@ import { JournalCategory } from "@engine/world/JournalCategory";
 import { JournalEntry } from "@engine/world/JournalEntry";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameState } from "@engine/runtime/GameState";
+import { StatusUpdate } from "@engine/rules/statusSummary";
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
 
 /** module world-notice entry (AddJournalWorldEntry*). */
@@ -36,6 +37,8 @@ export class JournalManager {
   /** world notices (script-visible; MenuJournal UI not wired yet). */
   static WorldEntries: JournalWorldEntry[] = [];
   static SortOrder: number = 0;
+  /** A quest was added or updated: the journal opens in received order next time. */
+  static ResetSortOnOpen: boolean = false;
   static gff: GFFObject;
 
   static AddEntry(entry: JournalEntry){
@@ -98,6 +101,7 @@ export class JournalManager {
         entry.state = state;
         JournalManager.stampEntryTime(entry);
         entry.load();
+        JournalManager.journalUpdated(entry);
       }
       return true;
     }
@@ -108,7 +112,18 @@ export class JournalManager {
     JournalManager.stampEntryTime(entry);
     entry.load();
     JournalManager.AddEntry(entry);
+    JournalManager.journalUpdated(entry);
     return true;
+  }
+
+  /** The Status Summary reports the update, with the new or completed quest sound. */
+  static journalUpdated(entry: JournalEntry){
+    if(entry) entry.isNew = true;
+    JournalManager.ResetSortOnOpen = true;
+    const summary = GameState.StatusSummaryManager;
+    if(!summary) return;
+    summary.UpdateStatus(StatusUpdate.JOURNAL);
+    summary.UpdateStatus(entry?.isComplete?.() ? StatusUpdate.QUEST_COMPLETE_SOUND : StatusUpdate.NEW_QUEST_SOUND);
   }
 
   static RemoveJournalQuestEntry(szPlotID: string = ''): boolean {

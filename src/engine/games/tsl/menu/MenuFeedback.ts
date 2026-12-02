@@ -3,7 +3,7 @@ import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { MenuFeedback as K1_MenuFeedback } from "@engine/games/kotor/menu/MenuFeedback";
 
 /**
- * PopulateOptionsListbox strrefs / custom_value (TSL).
+ * TSL's feedback options: each row's label, description, setting and default.
  * Eight rows — no Use Small Fonts (K1-only).
  */
 const FEEDBACK_OPTIONS: ReadonlyArray<{
@@ -13,14 +13,14 @@ const FEEDBACK_OPTIONS: ReadonlyArray<{
   option: FeedbackOption;
   defaultOn: boolean;
 }> = [
-  { label: 0xa527, desc: 0xa52e, ini: 'Game Options.Hide Unequippable', option: FeedbackOption.HideUnequippable, defaultOn: false },
-  { label: 0xa528, desc: 0xa52f, ini: 'Game Options.Tutorial Popups', option: FeedbackOption.TutorialPopups, defaultOn: true },
-  { label: 0xa529, desc: 0xa530, ini: 'Game Options.Subtitles', option: FeedbackOption.Subtitles, defaultOn: true },
-  { label: 0xa52b, desc: 0xa531, ini: 'Game Options.Mini Map', option: FeedbackOption.MiniMap, defaultOn: true },
-  { label: 0xa52d, desc: 0xa533, ini: 'Game Options.Floating Numbers', option: FeedbackOption.FloatingNumbers, defaultOn: true },
-  { label: 0xa5d2, desc: 0xa5d3, ini: 'Game Options.Status Summary', option: FeedbackOption.StatusSummary, defaultOn: true },
-  { label: 0xbe35, desc: 0xbe3c, ini: 'Game Options.Hide InGame GUI', option: FeedbackOption.HideQuickMenuButtons, defaultOn: false },
-  { label: 0xbe38, desc: 0xbe3f, ini: 'Game Options.Enable Tooltips', option: FeedbackOption.EnableToolTips, defaultOn: true },
+  { label: 42279, desc: 42286, ini: 'Game Options.Hide Unequippable', option: FeedbackOption.HideUnequippable, defaultOn: false },
+  { label: 42280, desc: 42287, ini: 'Game Options.Tutorial Popups', option: FeedbackOption.TutorialPopups, defaultOn: true },
+  { label: 42281, desc: 42288, ini: 'Game Options.Subtitles', option: FeedbackOption.Subtitles, defaultOn: true },
+  { label: 42283, desc: 42289, ini: 'Game Options.Mini Map', option: FeedbackOption.MiniMap, defaultOn: true },
+  { label: 42285, desc: 42291, ini: 'Game Options.Floating Numbers', option: FeedbackOption.FloatingNumbers, defaultOn: true },
+  { label: 42450, desc: 42451, ini: 'Game Options.Status Summary', option: FeedbackOption.StatusSummary, defaultOn: true },
+  { label: 48693, desc: 48700, ini: 'Game Options.Hide InGame GUI', option: FeedbackOption.HideQuickMenuButtons, defaultOn: false },
+  { label: 48696, desc: 48703, ini: 'Game Options.Enable Tooltips', option: FeedbackOption.EnableToolTips, defaultOn: true },
 ];
 
 /**

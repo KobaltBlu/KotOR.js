@@ -41,6 +41,9 @@ import { TalentFeatSerializer } from "@engine/module/serialization/TalentFeatSer
 import { TalentSkillSerializer } from "@engine/module/serialization/TalentSkillSerializer";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
+import { StatusUpdate } from "@engine/rules/statusSummary";
+import { availableCatchUp, experienceMultiplier, FEAT_MENTOR, GENERAL_XP_ROW_TAG, mentorBonusRate, readPercentXP, scaledExperience, spawnCatchUp } from "@engine/rules/partyExperience";
 
 /** Force-power labels resolved against spells.2da for the combat-test PC. */
 const GENERATE_PLAYER_SPELL_LABELS: readonly string[] = [
@@ -262,45 +265,28 @@ export class PartyManager {
   static StoryHints: number[] = [0,0,0,0,0,0,0,0,0,0];
   /** PT_LAST_GUI_PNL */
   static LastGuiPanel: number = 0;
-  /** TSL PT_COM_MSG_LIST entries */
+  /** TSL's combat log (PT_COM_MSG_LIST), shown in the Messages screen's Combat list. */
   static CombatMessages: { msg: string; type: number; color: number }[] = [];
+  /** Whether the map offers to return to the Ebon Hawk (SetReturnStrref), its button text and its question. */
+  static ShowReturnToEbonHawk: boolean = true;
+  static ReturnStrRef: number = 32179;
+  static ReturnQueryStrRef: number = 42120;
+  /** The combat log keeps the newest 64 lines. */
+  static readonly MAX_COMBAT_MESSAGES = 64;
+
+  static AddCombatMessage(msg: string, color: number = 0, type: number = 0){
+    if(!msg) return;
+    const log = GameState.PartyManager.CombatMessages;
+    log.push({ msg, type, color });
+    if(log.length > PartyManager.MAX_COMBAT_MESSAGES){
+      log.splice(0, log.length - PartyManager.MAX_COMBAT_MESSAGES);
+    }
+  }
 
   /** TSL partytable PT_SWOOP1..3 (SaveTableInfo / LoadTableInfo). */
   static SwoopUpgrade1: number = -1;
   static SwoopUpgrade2: number = -1;
   static SwoopUpgrade3: number = -1;
-  /**
-   * Extra runtime slots from OnAssemble (6 total).
-   * partytable only persists PT_SWOOP1..3 — slots 4–6 are session-only.
-   */
-  static SwoopUpgrade4: number = -1;
-  static SwoopUpgrade5: number = -1;
-  static SwoopUpgrade6: number = -1;
-
-  /** OnAssemble writes swoopupgrade.2da row ids into slots 0..5. */
-  static setSwoopUpgradeSlot(slot: number, rowIndex: number){
-    const v = (typeof rowIndex === 'number' && Number.isFinite(rowIndex)) ? rowIndex : -1;
-    switch(slot){
-      case 0: PartyManager.SwoopUpgrade1 = v; break;
-      case 1: PartyManager.SwoopUpgrade2 = v; break;
-      case 2: PartyManager.SwoopUpgrade3 = v; break;
-      case 3: PartyManager.SwoopUpgrade4 = v; break;
-      case 4: PartyManager.SwoopUpgrade5 = v; break;
-      case 5: PartyManager.SwoopUpgrade6 = v; break;
-    }
-  }
-
-  static getSwoopUpgradeSlot(slot: number): number {
-    switch(slot){
-      case 0: return PartyManager.SwoopUpgrade1;
-      case 1: return PartyManager.SwoopUpgrade2;
-      case 2: return PartyManager.SwoopUpgrade3;
-      case 3: return PartyManager.SwoopUpgrade4;
-      case 4: return PartyManager.SwoopUpgrade5;
-      case 5: return PartyManager.SwoopUpgrade6;
-      default: return -1;
-    }
-  }
 
   /**
    * True when creature is a living party PC (isPlayer / npcId < 0).
@@ -509,6 +495,9 @@ export class PartyManager {
       PartyManager.influenceLostMask |= bit;
     }
     PartyManager.influenceStatusPending = true;
+    GameState.StatusSummaryManager?.UpdateStatus(
+      gained ? StatusUpdate.INFLUENCE_GAINED : StatusUpdate.INFLUENCE_LOST, npcId | 0,
+    );
 
     const cre =
       PartyManager.GetPartyMemberByNPCId(npcId) ||
@@ -581,6 +570,7 @@ export class PartyManager {
     PartyManager.influenceGainedMask = 0;
     PartyManager.influenceLostMask = 0;
     PartyManager.influenceStatusPending = false;
+    GameState.StatusSummaryManager?.Reset();
 
     for(let i = 0; i < PartyManager.MaxPuppetCount; i++){
       GameState.PartyManager.Puppets[i] = {
@@ -603,9 +593,6 @@ export class PartyManager {
     GameState.PartyManager.SwoopUpgrade1 = -1;
     GameState.PartyManager.SwoopUpgrade2 = -1;
     GameState.PartyManager.SwoopUpgrade3 = -1;
-    GameState.PartyManager.SwoopUpgrade4 = -1;
-    GameState.PartyManager.SwoopUpgrade5 = -1;
-    GameState.PartyManager.SwoopUpgrade6 = -1;
   }
 
   /**
@@ -635,6 +622,7 @@ export class PartyManager {
     PartyManager.influenceGainedMask = 0;
     PartyManager.influenceLostMask = 0;
     PartyManager.influenceStatusPending = false;
+    GameState.StatusSummaryManager?.Reset();
 
     for(let i = 0; i < PartyManager.MaxPuppetCount; i++){
       GameState.PartyManager.Puppets[i] = {
@@ -647,6 +635,9 @@ export class PartyManager {
     GameState.PartyManager.XPPool = 0;
     GameState.PartyManager.ControlledNPC = -1;
     GameState.PartyManager.CheatUsed = false;
+    GameState.PartyManager.ShowReturnToEbonHawk = true;
+    GameState.PartyManager.ReturnStrRef = 32179;
+    GameState.PartyManager.ReturnQueryStrRef = 42120;
     GameState.turboEnabled = false;
     GameState.cheatInvulnerable = false;
     GameState.infiniteUses = false;
@@ -873,13 +864,6 @@ export class PartyManager {
           type: s.hasField('PT_COM_MSG_TYPE') ? (s.getFieldByLabel('PT_COM_MSG_TYPE').getValue() | 0) : 0,
           color: s.hasField('PT_COM_MSG_COOR') ? (s.getFieldByLabel('PT_COM_MSG_COOR').getValue() | 0) : 0,
         });
-      }
-      // Pass AE: restore combat log into Feedback/Messages UI
-      for(let i = 0; i < GameState.PartyManager.CombatMessages.length; i++){
-        const cm = GameState.PartyManager.CombatMessages[i];
-        if(cm.msg){
-          GameState.FeedbackMessageManager?.AddMessage?.(cm.msg, cm.color);
-        }
       }
     }
 
@@ -1522,9 +1506,11 @@ export class PartyManager {
       //Load template and merge fields
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['utc'], template);
       if(buffer){
+        const wasAvailable = !!PartyManager.NPCS[npcId].available;
         PartyManager.NPCS[npcId].available = true;
         PartyManager.NPCS[npcId].canSelect = true;
         PartyManager.NPCS[npcId].template = new GFFObject(buffer);
+        if(!wasAvailable) PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template);
         return true;
       }else{
         console.error('Failed to load character template');
@@ -1545,9 +1531,11 @@ export class PartyManager {
     if(!isCreature(object)){
       return false;
     }
+    const wasAvailable = !!PartyManager.NPCS[npcId].available;
     PartyManager.NPCS[npcId].available = true;
     PartyManager.NPCS[npcId].canSelect = true;
     PartyManager.NPCS[npcId].template = object.save();
+    if(!wasAvailable) PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template);
     return true;
   }
 
@@ -2095,6 +2083,7 @@ export class PartyManager {
         }*/
         PartyManager.AddPortraitToOrder( partyMember.getPortraitResRef() );
         PartyManager.party[ PartyManager.GetCreatureStartingPartyIndex(partyMember) ] = partyMember;
+        PartyManager.ApplySpawnCatchUp(partyMember, memberID);
         const area = GameState.module?.area;
         if(area){
           area.assignArea(partyMember);
@@ -2417,6 +2406,102 @@ export class PartyManager {
     return partyFollowPath.teleportForward(idx, creature.area, out);
   }
 
+  /** npc.2da PercentXP for a party slot (undefined when the row has none). */
+  static NPCPercentXP(npcId: number): number | undefined {
+    if(!(npcId >= 0)) return undefined;
+    return readPercentXP(GameState.TwoDAManager.datatables.get('npc')?.rows?.[npcId]);
+  }
+
+  /** npc.2da PercentXP of the general row that scales all experience. */
+  static GeneralPercentXP(): number | undefined {
+    const rows = GameState.TwoDAManager.datatables.get('npc')?.rows;
+    if(!rows) return undefined;
+    for(const key of Object.keys(rows)){
+      const row = rows[key];
+      if(String(row?.tag ?? '').toLowerCase() === GENERAL_XP_ROW_TAG.toLowerCase()){
+        return readPercentXP(row);
+      }
+    }
+    return undefined;
+  }
+
+  /** The party slot of a spawned party NPC, else -1. */
+  static GetSpawnedNPCId(creature: Creature): number {
+    if(!creature || creature === PartyManager.Player) return -1;
+    if(!PartyManager.party.includes(creature)) return -1;
+    return typeof creature.npcId === 'number' && creature.npcId >= 0 ? creature.npcId : -1;
+  }
+
+  /**
+   * Award experience scaled by the creature's party share (npc.2da PercentXP)
+   * and the general rate; the player character's level goes to G_PC_LEVEL.
+   */
+  static ReceiveExperience(creature: Creature, amount: number, spawnedNpcId?: number){
+    if(!creature) return;
+    const npcId = spawnedNpcId ?? PartyManager.GetSpawnedNPCId(creature);
+    const multiplier = experienceMultiplier(
+      creature.getTag?.() ?? creature.tag,
+      npcId >= 0 ? (PartyManager.NPCPercentXP(npcId) ?? 100) : undefined,
+      PartyManager.GeneralPercentXP()
+    );
+    const gained = scaledExperience(amount, multiplier);
+    if(gained > 0){
+      if(typeof creature.addXP === 'function'){
+        creature.addXP(gained);
+      }else{
+        creature.experience = (creature.experience | 0) + gained;
+      }
+    }
+    if(creature === PartyManager.Player){
+      GameState.GlobalVariableManager.SetGlobalNumber('G_PC_LEVEL', creature.getEffectiveLevel());
+    }
+  }
+
+  /** An NPC newly made available catches up on the party's experience (its template). */
+  static ApplyAvailableCatchUp(npcId: number, template: GFFObject){
+    if(!template?.RootNode) return;
+    let level = 0;
+    if(template.RootNode.hasField('ClassList')){
+      for(const entry of template.getFieldByLabel('ClassList').getChildStructs?.() || []){
+        if(entry.hasField('ClassLevel')) level += Number(entry.getFieldByLabel('ClassLevel').getValue()) | 0;
+      }
+    }
+    const award = availableCatchUp(PartyManager.XPPool | 0, PartyManager.NPCPercentXP(npcId), level);
+    // Not yet a spawned party member: only the general rate applies.
+    const tag = template.RootNode.hasField('Tag') ? String(template.getFieldByLabel('Tag').getValue()) : '';
+    const gained = scaledExperience(award, experienceMultiplier(tag, undefined, PartyManager.GeneralPercentXP()));
+    if(gained <= 0) return;
+    const current = template.RootNode.hasField('Experience') ? Number(template.getFieldByLabel('Experience').getValue()) | 0 : 0;
+    if(template.RootNode.hasField('Experience')){
+      template.getFieldByLabel('Experience').setValue(current + gained);
+    }else{
+      template.RootNode.addField(new GFFField(GFFDataType.DWORD, 'Experience')).setValue(current + gained);
+    }
+  }
+
+  /** A party NPC spawning in catches up to its share of the party's experience. */
+  static ApplySpawnCatchUp(creature: Creature, npcId: number){
+    const award = spawnCatchUp(PartyManager.XPPool | 0, PartyManager.NPCPercentXP(npcId), creature.getXP());
+    if(award <= 0) return;
+    PartyManager.ReceiveExperience(creature, award, npcId);
+    if(isAutoLevelUpNPCs(GameState.iniConfig) && creature.canLevelUp()){
+      GameState.LevelUpManager.autoLevelUp(creature);
+    }
+  }
+
+  /**
+   * Auto Level Up NPCs: level every party member but the player character who
+   * has the experience for it (on XP, and when the option is turned on).
+   */
+  static AutoLevelUpNPCs(){
+    for(const member of PartyManager.party){
+      if(!member || member === PartyManager.Player) continue;
+      if(member.canLevelUp?.()){
+        GameState.LevelUpManager.autoLevelUp(member);
+      }
+    }
+  }
+
   /**
    * Give XP to the party (DistributeExperience).
    * Adds to PT_XP_POOL and awards the full amount to each active party member + player.
@@ -2427,23 +2512,28 @@ export class PartyManager {
 
     PartyManager.XPPool = (PartyManager.XPPool | 0) + amount;
 
+    // The first companion with the Mentor feat raises the award by their level.
+    let award = amount;
+    for(const member of PartyManager.party){
+      if(!member || member === PartyManager.Player) continue;
+      if(member.getHasFeat?.(FEAT_MENTOR)){
+        award += Math.ceil(amount * mentorBonusRate(member.getTotalClassLevel()));
+        break;
+      }
+    }
+
+    const autoLevel = isAutoLevelUpNPCs(GameState.iniConfig);
     const awarded = new Set<Creature>();
-    for(let i = 0; i < PartyManager.party.length; i++){
-      const member = PartyManager.party[i];
+    for(const member of PartyManager.party){
       if(!member || awarded.has(member)) continue;
       awarded.add(member);
-      if(typeof member.addXP === 'function'){
-        member.addXP(amount);
-      }else if(typeof member.experience === 'number'){
-        member.experience += amount;
+      PartyManager.ReceiveExperience(member, award);
+      if(autoLevel && member !== PartyManager.Player && member.canLevelUp?.()){
+        GameState.LevelUpManager.autoLevelUp(member);
       }
     }
     if(PartyManager.Player && !awarded.has(PartyManager.Player as Creature)){
-      if(typeof PartyManager.Player.addXP === 'function'){
-        PartyManager.Player.addXP(amount);
-      }else{
-        PartyManager.Player.experience += amount;
-      }
+      PartyManager.ReceiveExperience(PartyManager.Player, award);
     }
 
     GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.PLOT_XP_RECEIVED);

@@ -11,7 +11,7 @@ import {
 } from "@engine/rules/skill-points";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
-import { CharGenClasses, type CharGenClassInterface } from "@engine/games/CharGenClasses";
+import { charGenClasses, type CharGenClassInterface } from "@engine/games/CharGenClasses";
 import { GameState } from "@engine/runtime/GameState";
 import { LBL_3DView } from "@engine/gui";
 import type { PlayerCharacter } from "@engine/module/PlayerCharacter";
@@ -33,6 +33,7 @@ import {
   LevelUpAbilityIndex,
 } from "@engine/rules/level-up";
 import {
+  buildCharGenPortraitList,
   getCharGenSlotSoundSet,
   resolveCharGenAppearanceHead,
 } from "@engine/rules/chargen-appearance";
@@ -111,7 +112,7 @@ export class CharGenManager {
   static ltrLastName: LTRObject;
 
   static getSelectedClassSlot(): CharGenClassInterface {
-    return CharGenClasses[CharGenManager.selectedClass];
+    return charGenClasses()[CharGenManager.selectedClass];
   }
 
   static getSelectedClassId(): number {
@@ -284,7 +285,7 @@ export class CharGenManager {
       }else if(classData.isFeatAvailable?.(feat)){
         const status = classData.getFeatStatus(feat);
         if(status == 3 && (creature.getTotalClassLevel?.() || 1) >= classData.getFeatGrantedLevel(feat)){
-          creature.addFeat(TalentFeat.From2DA(feat));
+          creature.addFeat(new TalentFeat(i));
         }
       }
     }
@@ -396,7 +397,11 @@ export class CharGenManager {
     CharGenManager.charrec_light = mdl;
   }
 
+  /** Portraits already given to a class choice, so no two choices look alike. */
+  private static usedPortraits: Set<number> = new Set();
+
   static InitializeCreatureTemplate(){
+    CharGenManager.usedPortraits.clear();
     for(let i = 0; i < 6; i++){
       CharGenManager.lbl_3d_views.set(i, new LBL_3DView());
       let template = CharGenManager.GetPlayerTemplate(i);
@@ -410,11 +415,24 @@ export class CharGenManager {
   static GetPlayerTemplate(nth = 0) {
     let template = new GFFObject();
     let idx = Math.floor(Math.random() * 15);
-    const classId = CharGenClasses[nth]?.id ?? 0;
+    const classId = charGenClasses()[nth]?.id ?? 0;
     let portraitId = 0;
-    let appearanceIdx = CharGenClasses[nth].appearances[idx];
+    let appearanceIdx = charGenClasses()[nth].appearances[idx];
     const portraits2DA = GameState.SWRuleSet.portraits;
-    if(portraits2DA){
+    const gender = nth < 3 ? 0 : 1;
+    if(appearanceIdx === undefined){
+      // A random player portrait of this sex that no other choice has, in the class's build.
+      const options = buildCharGenPortraitList(portraits2DA || [], classId, gender)
+        .filter((e) => !CharGenManager.usedPortraits.has(e.portraitId));
+      const pick = options[Math.floor(Math.random() * options.length)];
+      if(pick){
+        CharGenManager.usedPortraits.add(pick.portraitId);
+        portraitId = pick.portraitId;
+        appearanceIdx = pick.appearanceId;
+      }else{
+        appearanceIdx = 0;
+      }
+    }else if(portraits2DA){
       for (let i = 0; i < portraits2DA.length; i++) {
         let port = portraits2DA[i];
         if (port.appearancenumber == appearanceIdx) {
@@ -429,12 +447,11 @@ export class CharGenManager {
         }
       }
     }
-    const gender = nth < 3 ? 0 : 1;
     const appearanceHead = resolveCharGenAppearanceHead(
       GameState.SWRuleSet.appearances,
       appearanceIdx
     );
-    const soundSet = CharGenClasses[nth]?.soundset ?? getCharGenSlotSoundSet(nth);
+    const soundSet = charGenClasses()[nth]?.soundset ?? getCharGenSlotSoundSet(nth);
     template.RootNode.addField(new GFFField(GFFDataType.INT, 'AIState')).setValue(0);
     template.RootNode.addField(new GFFField(GFFDataType.LIST, 'ActionList'));
     template.RootNode.addField(new GFFField(GFFDataType.INT, 'Age')).setValue(0);

@@ -122,7 +122,7 @@ export class MenuUpgrade extends K1_MenuUpgrade {
     return uiIndex;
   }
 
-  /** OnPanelAdded: the item's name replaces the layout's placeholder; slot name and properties start empty. */
+  /** On opening, the item's name replaces the layout's placeholder; slot name and properties start empty. */
   show() {
     super.show();
     this.LBL_TITLE?.setText(this.workingItem?.getName?.() || '');
@@ -160,7 +160,7 @@ export class MenuUpgrade extends K1_MenuUpgrade {
   }
 
   /**
-   * OnEnterSlot: a filled slot shows the component's name and its property
+   * Pointing at a filled slot shows the component's name and its property
    * lines; an empty one shows the slot name (and, off the lightsaber, what
    * the slot's upgrade row adds).
    */

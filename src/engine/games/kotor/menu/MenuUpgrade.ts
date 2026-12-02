@@ -737,7 +737,7 @@ export class MenuUpgrade extends GameMenu {
     const slot = this.slots[this.selectedSlotIndex];
     if(!slot) return;
 
-    // OnDisabledSelected: a component above the item's upgrade level only explains why.
+    // A component above the item's upgrade level only explains why it cannot go in.
     if(choice.locked){
       GameState.MenuManager.InGameConfirm.fromStringRef(TLK_UPGRADE_LEVEL_TOO_LOW);
       return;

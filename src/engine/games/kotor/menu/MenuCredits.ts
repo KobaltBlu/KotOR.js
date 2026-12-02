@@ -5,7 +5,7 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox } from "@engine/gui";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 
-/** fade-in duration (UpdateFading). */
+/** How long each section takes to fade in. */
 const FADE_IN_SEC = 1.0;
 /** Visible hold ends at 3s from fade-cycle start when fading up. */
 const FADE_HOLD_END_SEC = 3.0;
@@ -22,7 +22,7 @@ enum CreditsMode {
 /**
  * MenuCredits class.
  *
- * — loads credits.2da Name strrefs, fades then scrolls.
+ * The credits: each credits.2da section fades in and out, then the last one scrolls.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -36,17 +36,17 @@ export class MenuCredits extends GameMenu {
 
   /** Strrefs from credits.2da Name column. */
   sectionStrRefs: number[] = [];
-  /** Current section index (m_nCurrentText). */
+  /** The section showing now. */
   currentIndex: number = 0;
-  /** Fade vs scroll mode (m_nMode). */
+  /** Fading sections, or scrolling the last one. */
   mode: CreditsMode = CreditsMode.Fade;
-  /** m_bFadingUp. */
+  /** Whether the section is fading in rather than out. */
   fadingUp: boolean = true;
   /** Fade / scroll accumulators. */
   fadeTimer: number = 0;
   scrollTimer: number = 0;
   scrollInterval: number = 0.5;
-  /** Music resref passed to StartCreditSequence (usually "credits"). */
+  /** The music played over the credits. */
   musicResRef: string = 'credits';
   private musicBuffer: ArrayBuffer | undefined;
   private musicPlaying: boolean = false;
@@ -78,7 +78,7 @@ export class MenuCredits extends GameMenu {
   }
 
   /**
-   * C2DA("credits") GetINTEntry(..., "Name").
+   * Read each section's string from credits.2da's Name column.
    */
   protected loadCreditSections() {
     this.sectionStrRefs = [];
@@ -143,7 +143,7 @@ export class MenuCredits extends GameMenu {
   }
 
   /**
-   * SetNextText — advance section; last entry switches to scroll mode.
+   * Show the next section; the last one scrolls instead of fading.
    */
   protected setNextText() {
     const count = this.sectionStrRefs.length;
@@ -215,7 +215,7 @@ export class MenuCredits extends GameMenu {
     }
   }
 
-  /** UpdateFading. */
+  /** Fade the section in, hold it, fade it out, then show the next. */
   protected updateFading(delta: number) {
     this.fadeTimer += delta;
     if(this.fadeTimer >= FADE_IN_SEC){
@@ -242,7 +242,7 @@ export class MenuCredits extends GameMenu {
     }
   }
 
-  /** UpdateScrolling. */
+  /** Scroll the last section, then close once the music ends. */
   protected updateScrolling(delta: number) {
     const lb = this.LB_CREDITS;
     if(!lb) return;

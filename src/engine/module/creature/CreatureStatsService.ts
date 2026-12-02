@@ -788,13 +788,16 @@ export class CreatureStatsService {
     return false;
   }
 
+  /** The level the creature's experience is worth (exptable row i is the experience for level i + 1). */
   getEffectiveLevel(){
     let level = 0;
     const expList = this.runtime.getSWRuleSet?.()?.expTable?.expList;
     if(expList?.length){
+      const xp = this.host.getXP();
       for(let i = 0; i < expList.length; i++){
-        if(this.host.getXP() >= (expList[i] | 0)){
-          level = i;
+        // The last row is an unreachable 0xFFFFFFFF: compare unsigned.
+        if(xp >= (Number(expList[i]) >>> 0)){
+          level = i + 1;
         }
       }
     }

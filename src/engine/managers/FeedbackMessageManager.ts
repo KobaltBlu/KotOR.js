@@ -35,12 +35,6 @@ export class FeedbackMessageManager {
 
   static Entries: FeedbackMessageEntry[] = [];
 
-  /**
-   * SuppressStatusSummaryEntry — next N AddEntry calls are dropped.
-   * Replace (not accumulate); 0 clears.
-   */
-  static suppressStatusSummaryCount: number = 0;
-
   static Init(){
     console.log('FeedbackMessageManager.Init');
     this.FeedbackOptions.HideUnequippable = this.INIConfig.getProperty('Game Options.Hide Unequippable') == 1;
@@ -55,10 +49,6 @@ export class FeedbackMessageManager {
   }
 
   static AddEntry(entry: FeedbackMessageEntry, opts?: { bypassStatusSummary?: boolean }){
-    if(this.suppressStatusSummaryCount > 0){
-      this.suppressStatusSummaryCount--;
-      return;
-    }
     if(!opts?.bypassStatusSummary && !this.GetFeedbackTypeEnabled(FeedbackOption.StatusSummary)){
       return;
     }
@@ -216,7 +206,7 @@ export class FeedbackMessageManager {
 
   /** SuppressStatusSummaryEntry — replace, do not accumulate. */
   static SuppressStatusSummaryEntry(count: number){
-    this.suppressStatusSummaryCount = Math.max(0, count | 0);
+    GameState.StatusSummaryManager?.Suppress(count);
   }
 
   static ClearEntries(){

@@ -154,8 +154,8 @@ export function getSkillPointCost(
   return increasing ? cost : -cost;
 }
 
-export function getMaxSkillRank(creature: SkillPointCreature, skillId: number): number {
-  const level = getCreatureLevel(creature);
+/** Rank cap: character level + 3, halved for cross-class skills. `level` overrides the creature's level (level-up passes the new level). */
+export function getMaxSkillRank(creature: SkillPointCreature, skillId: number, level: number = getCreatureLevel(creature)): number {
   const cap = (level & 0xff) + 3;
   if(isClassSkill(creature, skillId)){
     return cap;
@@ -193,13 +193,14 @@ export function canIncreaseSkillRank(
   creature: SkillPointCreature,
   skillId: number,
   currentRank: number,
-  availablePoints: number
+  availablePoints: number,
+  level?: number
 ): boolean {
   if(isSkillBlockedForCreature(creature, skillId)) return false;
   const cost = getSkillPointCost(creature, skillId, true);
   if(cost <= 0) return false;
   if(availablePoints < cost) return false;
-  return (currentRank | 0) < getMaxSkillRank(creature, skillId);
+  return (currentRank | 0) < getMaxSkillRank(creature, skillId, level);
 }
 
 export function canDecreaseSkillRank(

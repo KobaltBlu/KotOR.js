@@ -5,16 +5,15 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 
-/** TLK 0x61b — "Journal" title prefix. */
-const TLK_JOURNAL = 0x61b;
-/** TLK 0x173 — Dialog mode suffix. */
-const TLK_DIALOG = 0x173;
-/** TLK 0xa4b7 — Feedback mode suffix. */
-const TLK_FEEDBACK = 0xa4b7;
-/** BTN_SHOW Show Dialog (0xa49e). */
-const TLK_SHOW_DIALOG = 0xa49e;
-/** BTN_SHOW Show Feedback (0xa49f). */
-const TLK_SHOW_FEEDBACK = 0xa49f;
+/** The title reads "Journal - Dialog" or "Journal - Feedback". */
+const TLK_JOURNAL = 1563;
+const TLK_DIALOG = 371;
+const TLK_FEEDBACK = 42167;
+/** BTN_SHOW's text in each mode. */
+const TLK_SHOW_DIALOG = 42142;
+const TLK_SHOW_FEEDBACK = 42143;
+/** The Messages tutorial, shown when the screen opens. */
+const TUTORIAL_MESSAGES = 12;
 
 /**
  * MenuMessages class.
@@ -35,10 +34,7 @@ export class MenuMessages extends GameMenu {
 
   mode: number = 0;
 
-  /**
-   * HandleInputEvent
-   * key sequence)/') → "Punch it, Chewie!" + hsMode=1.
-   */
+  /** A hidden key sequence that posts "Punch it, Chewie!" and switches the camera's hyperspace mode on. */
   static readonly HS_MODE_CHEAT_KEYS = [')', '/', "'", ')'] as const;
   hsModeCheatIdx = 0;
 
@@ -51,7 +47,7 @@ export class MenuMessages extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
-    // LabelHilight rows — run for K1 and TSL (TSL passes skipInit=true).
+    // Message rows light up under the cursor; set up for both games.
     if(this.LB_DIALOG && this.LB_MESSAGES){
       this.LB_DIALOG.setProtoBuilder(GUIMessageItem);
       this.LB_MESSAGES.setProtoBuilder(GUIMessageItem);
@@ -59,7 +55,7 @@ export class MenuMessages extends GameMenu {
       this.LB_MESSAGES.bitFlags.clipPartiallyVisibleItems = true;
       this.LB_DIALOG.setVariableItemHeight(true);
       this.LB_MESSAGES.setVariableItemHeight(true);
-      // Messages lists hover-select like list ctor (not inventory click-select).
+      // Hovering a message selects it; clicking doesn't.
       this.LB_DIALOG.protoClickSelects = false;
       this.LB_MESSAGES.protoClickSelects = false;
     }
@@ -88,10 +84,7 @@ export class MenuMessages extends GameMenu {
     });
   }
 
-  /**
-   * HandleInputEvent sequence)/') decrypts "Pvpfh!kw,!Ekexkh!" →
-   * "Punch it, Chewie!", AppendToMsgBuffer type 0x80, hsMode=1.
-   */
+  /** Track the hidden key sequence and fire it when it completes. */
   handleHsModeCheatKey(e: KeyboardEvent){
     const key = e.key;
     const seq = MenuMessages.HS_MODE_CHEAT_KEYS;
@@ -103,16 +96,16 @@ export class MenuMessages extends GameMenu {
     if(this.hsModeCheatIdx < seq.length) return;
 
     this.hsModeCheatIdx = 0;
-    // Encrypted bytes: each char -= (i & 3)
+    // The message is stored scrambled: each character is shifted up by (i & 3).
     const encrypted = 'Pvpfh!kw,!Ekexkh!';
     let decoded = '';
-    for(let i = 0; i < 0x11; i++){
+    for(let i = 0; i < encrypted.length; i++){
       decoded += String.fromCharCode(encrypted.charCodeAt(i) - (i & 3));
     }
     GameState.FeedbackMessageManager.AddMessage(
       decoded,
       FeebackMessageColor.INFO,
-      0x80,
+      128,
       { bypassStatusSummary: true }
     );
     GameState.cameraHsMode = 1;
@@ -123,7 +116,7 @@ export class MenuMessages extends GameMenu {
     super.show();
     this.manager.MenuTop.LBLH_MSG.onHoverIn();
 
-    // buffer order: chronological oldest→newest; select last (newest).
+    // Oldest first, with the newest message selected.
     const dlg_entries = GameState.DialogMessageManager.Entries.slice(0);
     this.LB_DIALOG.setItems(dlg_entries);
     if(dlg_entries.length > 0){
@@ -137,6 +130,7 @@ export class MenuMessages extends GameMenu {
     }
 
     this.updateListVisibility();
+    GameState.TutorialManager?.showWindow?.(TUTORIAL_MESSAGES);
   }
 
   updateListVisibility(){
@@ -153,10 +147,7 @@ export class MenuMessages extends GameMenu {
     }
   }
 
-  /**
-   * ShowDialogMessages / ShowFeedbackMessages —
-   * LBL_MESSAGES = TLK(0x61b) + " - " + TLK(dialog|feedback).
-   */
+  /** "Journal - " and the list on show. */
   private setMessagesTitle(suffixStrRef: number){
     const journal = GameState.TLKManager.GetStringById(TLK_JOURNAL)?.Value || '';
     const suffix = GameState.TLKManager.GetStringById(suffixStrRef)?.Value || '';

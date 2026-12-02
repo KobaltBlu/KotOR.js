@@ -1,6 +1,11 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
+import { GameState } from "@engine/runtime/GameState";
 import { MenuStore as K1_MenuStore, StoreFilter } from "@engine/games/kotor/menu/MenuStore";
+
+/** The accept button has its own strings here; 32130/32132 only title the list. */
+const TLK_BUY_ITEM = 125552;
+const TLK_SELL_ITEM = 125553;
 
 /**
  * MenuStore class — TSL store_p; buy/sell handlers inherited from K1.
@@ -89,6 +94,9 @@ export class MenuStore extends K1_MenuStore {
   show(){
     this.updateFilterButtons();
     super.show();
+    if(this.bVisible){
+      this.BTN_Accept?.setText(GameState.TLKManager.GetStringById(this.sellMode ? TLK_SELL_ITEM : TLK_BUY_ITEM).Value);
+    }
   }
 
   private padFilterButtons(): GUIButton[] {

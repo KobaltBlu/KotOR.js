@@ -362,7 +362,13 @@ export class Module {
       const playerList = ifo.getFieldByLabel('Mod_PlayerList').getChildStructs();
       if(playerList.length){
         GameState.PartyManager.PlayerTemplate = GFFObject.FromStruct(playerList[0]);
-        GameState.PartyManager.ActualPlayerTemplate = GameState.SaveGame.pc || GameState.PartyManager.PlayerTemplate;
+        // pc.utc holds the real player while an NPC leads the party. Saves
+        // without one leave an empty template, which would turn the player's
+        // name tokens into "undefined".
+        const savedPC = GameState.SaveGame.pc;
+        GameState.PartyManager.ActualPlayerTemplate = savedPC?.RootNode?.hasField('FirstName')
+          ? savedPC
+          : GameState.PartyManager.PlayerTemplate;
         // if(GameState.PartyManager.PlayerTemplate.getFieldByLabel('IsPC').getValue){
         // GameState.PartyManager.ActualPlayerTemplate = GameState.PartyManager.PlayerTemplate;
         // }else{
@@ -645,8 +651,11 @@ export class Module {
     }
   }
 
+  /** Turn the map's return-to-Ebon-Hawk button on or off and set its text and question. */
   setReturnStrRef(enabled = false, str1 = -1, str2 = -1){
-    GameState.MenuManager.MenuMap.BTN_RETURN.setText(GameState.TLKManager.GetStringById(str1).Value);
+    GameState.PartyManager.ShowReturnToEbonHawk = !!enabled;
+    GameState.PartyManager.ReturnStrRef = str1;
+    GameState.PartyManager.ReturnQueryStrRef = str2;
   }
 
   async loadScene(){

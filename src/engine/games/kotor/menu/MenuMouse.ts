@@ -2,12 +2,12 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUISlider, GUICheckBox } from "@engine/gui";
 
-/** mouse options custom_value (K1). */
-const TLK_MOUSE_SENSITIVITY = 0xbb8d;
-const TLK_REVERSE_BUTTONS = 0xbd42;
-/** SetDefaultMouseOptions mouse_sensitivity (0x2C). */
-const DEFAULT_MOUSE_SENSITIVITY = 0x2c;
-/** SetDefaultMouseOptions reverse_mouse_buttons. */
+/** The description shown for each mouse option. */
+const TLK_MOUSE_SENSITIVITY = 48013;
+const TLK_REVERSE_BUTTONS = 48450;
+/** Default mouse sensitivity (44). */
+const DEFAULT_MOUSE_SENSITIVITY = 44;
+/** Mouse buttons are not swapped by default. */
 const DEFAULT_REVERSE_BUTTONS = 0;
 
 const INI_MOUSE_SENSITIVITY = 'Game Options.Mouse Sensitivity';
@@ -80,7 +80,7 @@ export class MenuMouse extends GameMenu {
     this.setDescription(TLK_MOUSE_SENSITIVITY);
   }
 
-  /** SetUpOptions — load current values into controls. */
+  /** Load the saved settings into the controls. */
   setupOptions(){
     const sensitivity = Number(GameState.iniConfig.getProperty(INI_MOUSE_SENSITIVITY));
     const reverse = Number(GameState.iniConfig.getProperty(INI_REVERSE_BUTTONS));
@@ -88,7 +88,7 @@ export class MenuMouse extends GameMenu {
     this.CB_REVBUTTONS.setValue(!!reverse);
   }
 
-  /** OnDefault / SetDefaultMouseOptions. */
+  /** Default: put the mouse settings back to their defaults. */
   resetToDefaults(){
     this.SLI_MOUSESEN.setValue(DEFAULT_MOUSE_SENSITIVITY * 0.01);
     this.CB_REVBUTTONS.setValue(!!DEFAULT_REVERSE_BUTTONS);

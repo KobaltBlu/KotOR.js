@@ -2,26 +2,26 @@ import type { GUILabel, GUIListBox, GUIButton, GUICheckBox } from "@engine/gui";
 import { MenuGraphicsAdvanced as K1_MenuGraphicsAdvanced } from "@engine/games/kotor/menu/MenuGraphicsAdvanced";
 
 /** graphics advanced options description TLKs (TSL). */
-const TLK_SOFT_SHADOWS = 0xbe47;
-const TLK_FRAME_BUFFER = 0xbe4a;
-const TLK_ANISOTROPY = 0xbe4b;
-const TLK_VSYNC = 0xbe4c;
-const TLK_ANTI_ALIAS = 0xbe49;
-const TLK_TEX_QUAL = 0xbe48;
+const TLK_SOFT_SHADOWS = 48711;
+const TLK_FRAME_BUFFER = 48714;
+const TLK_ANISOTROPY = 48715;
+const TLK_VSYNC = 48716;
+const TLK_ANTI_ALIAS = 48713;
+const TLK_TEX_QUAL = 48712;
 
 /** SetAntiAliasText display TLKs keyed by sample count (TSL). */
-const TLK_AA_OFF = 0xbe62;
-const TLK_AA_2X = 0xbe63;
-const TLK_AA_4X = 0xbe65;
-const TLK_AA_6X = 0xbe68;
-const TLK_AA_8X = 0xbe69;
+const TLK_AA_OFF = 48738;
+const TLK_AA_2X = 48739;
+const TLK_AA_4X = 48741;
+const TLK_AA_6X = 48744;
+const TLK_AA_8X = 48745;
 
 /** SetAnisotropyText display TLKs keyed by anisotropy level (TSL). */
-const TLK_ANISO_1X = 0xbf6a;
-const TLK_ANISO_2X = 0xbf6b;
-const TLK_ANISO_4X = 0xbf6c;
-const TLK_ANISO_8X = 0xbf6d;
-const TLK_ANISO_16X = 0xbf6e;
+const TLK_ANISO_1X = 49002;
+const TLK_ANISO_2X = 49003;
+const TLK_ANISO_4X = 49004;
+const TLK_ANISO_8X = 49005;
+const TLK_ANISO_16X = 49006;
 
 /**
  * MenuGraphicsAdvanced class.

@@ -8,6 +8,13 @@ import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/Creature";
 import { Box3 } from "@math";
 import { OdysseyModel } from "@engine/odyssey";
+import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { getEffectBonusSum, getSavingThrowEffectBonus } from "@engine/effects/effect-bonuses";
+import {
+  CHARACTER_EFFECT_ICON_SLOTS,
+  formatCharacterModifier,
+  statBonusColour,
+} from "@engine/games/character-menu-utils";
 
 /**
  * MenuCharacter class.
@@ -91,7 +98,7 @@ export class MenuCharacter extends GameMenu {
   char: GpuOdysseyModel;
   /** Invalidate overlapping async portrait loads (prevents duplicate meshes). */
   portraitGen: number = 0;
-  /** Yaw applied by BTN_3DCHAR rotate (RotateCharacter ±10°). */
+  /** How far BTN_3DCHAR and the right stick have turned the model. */
   portraitYaw: number = 0;
 
   constructor(){
@@ -130,7 +137,7 @@ export class MenuCharacter extends GameMenu {
       });
       this._button_x = this.BTN_LEVELUP;
 
-      // HandleInputEvent 0x29 → ScriptSelect.
+      // The scripts button opens the AI script picker.
       this.BTN_SCRIPTS?.addEventListener('click', (e) => {
         e.stopPropagation();
         const creature = GameState.PartyManager?.party?.[0];
@@ -158,8 +165,7 @@ export class MenuCharacter extends GameMenu {
         }
       });
 
-      // RotateCharacterLeft/Right — ±10° yaw while held.
-      // Approximate with click nudges until hold-axis input is wired.
+      // Clicking the model turns it 10 degrees.
       this.BTN_3DCHAR?.addEventListener('click', (e) => {
         e.stopPropagation();
         this.rotatePortrait(10);
@@ -178,18 +184,6 @@ export class MenuCharacter extends GameMenu {
         this._3dView.setControl(this.LBL_3DCHAR);
         this._3dView.setViewAngle();
         this._3dView.visible = true;
-
-        this.LBL_GOOD1?.hide();
-        this.LBL_GOOD2?.hide();
-        this.LBL_GOOD3?.hide();
-        this.LBL_GOOD4?.hide();
-        this.LBL_GOOD5?.hide();
-        this.LBL_GOOD6?.hide();
-        this.LBL_GOOD7?.hide();
-        this.LBL_GOOD8?.hide();
-        this.LBL_GOOD9?.hide();
-        this.LBL_GOOD10?.hide();
-        this.LBL_MORE?.hide();
 
         this.BTN_AUTO?.hide();
         this.BTN_LEVELUP?.hide();
@@ -218,9 +212,7 @@ export class MenuCharacter extends GameMenu {
     });
   }
 
-  /**
-   * AttachModel — camerahook + world Z = getCameraHeight.
-   */
+  /** Hang the view camera from the model's camera hook at the character's head height. */
   attachPortraitCamera(creature?: Creature) {
     if(!this._3dView || !this._3dViewModel?.camerahook) return;
     const headHeight = creature?.getCameraHeight?.() ?? 1.5;
@@ -231,7 +223,7 @@ export class MenuCharacter extends GameMenu {
     );
   }
 
-  /** RotateCharacter — yaw degrees about upright axis. */
+  /** Turn the character model about its upright axis. */
   rotatePortrait(yawDeg: number) {
     if(!this.char) return;
     this.portraitYaw += (yawDeg * Math.PI) / 180;
@@ -261,46 +253,52 @@ export class MenuCharacter extends GameMenu {
 
   updateCharacterStats(character: Creature) {
     if(!character) return;
-    this.LBL_CLASS1?.hide();
-    this.LBL_LEVEL1?.hide();
-    this.LBL_CLASS2?.hide();
-    this.LBL_LEVEL2?.hide();
-    if (character.classes[0]) {
-      this.LBL_LEVEL1?.setText(character.classes[0].level);
-      this.LBL_LEVEL1?.show();
-      if(this.LBL_CLASS1){
-        this.LBL_CLASS1.setText(character.classes[0].getName());
-        this.LBL_CLASS1.show();
-        this.LBL_CLASS1.extent.top = 98;
-        this.LBL_CLASS1.recalculate();
-      }
-    }
-    if (character.classes[1]) {
-      this.LBL_CLASS2?.setText(character.classes[1].getName());
-      this.LBL_LEVEL2?.setText(character.classes[1].level);
-      this.LBL_CLASS2?.show();
-      this.LBL_LEVEL2?.show();
-    }
+    this.LBL_NAME?.setText(character.getName?.() ?? '');
+    this.updateClassLabels(character);
+
     this.LBL_VITALITY_STAT?.setText(character.getHP() + '/' + character.getMaxHP());
-    this.LBL_FORCE_STAT?.setText(character.getFP() + '/' + character.getMaxFP());
     this.LBL_DEFENSE_STAT?.setText(character.getAC());
-    this.LBL_STR?.setText(character.getSTR());
-    this.LBL_DEX?.setText(character.getDEX());
-    this.LBL_CON?.setText(character.getCON());
-    this.LBL_INT?.setText(character.getINT());
-    this.LBL_WIS?.setText(character.getWIS());
-    this.LBL_CHA?.setText(character.getCHA());
-    this.LBL_STR_MOD?.setText(Math.floor((character.getSTR() - 10) / 2));
-    this.LBL_DEX_MOD?.setText(Math.floor((character.getDEX() - 10) / 2));
-    this.LBL_CON_MOD?.setText(Math.floor((character.getCON() - 10) / 2));
-    this.LBL_INT_MOD?.setText(Math.floor((character.getINT() - 10) / 2));
-    this.LBL_WIS_MOD?.setText(Math.floor((character.getWIS() - 10) / 2));
-    this.LBL_CHA_MOD?.setText(Math.floor((character.getCHA() - 10) / 2));
-    this.LBL_EXPERIENCE_STAT?.setText(character.experience.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','));
+    this.colourStat(this.LBL_DEFENSE_STAT, getEffectBonusSum(character, GameEffectType.EffectACIncrease, GameEffectType.EffectACDecrease, 1));
+
+    // Only Jedi have Force points to show.
+    const jedi = character.classes.some((c) => c?.isJedi?.());
+    if(jedi){
+      this.LBL_FORCE?.show();
+      this.LBL_FORCE_STAT?.show();
+      this.LBL_FORCE_STAT?.setText(character.getFP() + '/' + character.getMaxFP());
+      this.colourStat(this.LBL_FORCE_STAT, character.temporaryForce || 0);
+    }else{
+      this.LBL_FORCE?.hide();
+      this.LBL_FORCE_STAT?.hide();
+    }
+
+    this.updateAbility(this.LBL_STR, this.LBL_STR_MOD, character.getSTR(), character.getSTR(false));
+    this.updateAbility(this.LBL_DEX, this.LBL_DEX_MOD, character.getDEX(), character.getDEX(false), this.armourDexCap(character));
+    this.updateAbility(this.LBL_CON, this.LBL_CON_MOD, character.getCON(), character.getCON(false));
+    this.updateAbility(this.LBL_INT, this.LBL_INT_MOD, character.getINT(), character.getINT(false));
+    this.updateAbility(this.LBL_WIS, this.LBL_WIS_MOD, character.getWIS(), character.getWIS(false));
+    this.updateAbility(this.LBL_CHA, this.LBL_CHA_MOD, character.getCHA(), character.getCHA(false));
+
+    this.LBL_FORTITUDE_STAT?.setText(character.getFortitudeSave());
+    this.colourStat(this.LBL_FORTITUDE_STAT, getSavingThrowEffectBonus(character, 1));
+    this.LBL_REFLEX_STAT?.setText(character.getReflexSave());
+    this.colourStat(this.LBL_REFLEX_STAT, getSavingThrowEffectBonus(character, 2));
+    this.LBL_WILL_STAT?.setText(character.getWillSave());
+    this.colourStat(this.LBL_WILL_STAT, getSavingThrowEffectBonus(character, 3));
+
+    this.LBL_EXPERIENCE_STAT?.setText(String(character.experience | 0));
+    // At the level cap there is no next level to show.
     const neededXp = GameState.SWRuleSet?.expTable?.expList?.[character.getTotalClassLevel()];
-    this.LBL_NEEDED_XP?.setText(
-      (neededXp != null ? String(neededXp) : '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-    );
+    const hasNextLevel = typeof neededXp === 'number' && neededXp >= 0;
+    this.LBL_NEEDED_XP?.setText(hasNextLevel ? String(neededXp) : '');
+    if(hasNextLevel){
+      this.LBL_NEEDED_XP?.show();
+      this.LBL_NEXT_LEVEL?.show();
+    }else{
+      this.LBL_NEEDED_XP?.hide();
+      this.LBL_NEXT_LEVEL?.hide();
+    }
+
     if (character.canLevelUp()) {
       this.BTN_AUTO?.show();
       this.BTN_LEVELUP?.show();
@@ -308,6 +306,71 @@ export class MenuCharacter extends GameMenu {
       this.BTN_AUTO?.hide();
       this.BTN_LEVELUP?.hide();
     }
+
+    this.updateEffectIcons(character);
+  }
+
+  /** The newest class goes on the first line, the starting class under it. */
+  protected updateClassLabels(character: Creature) {
+    const classes = character.classes.filter(Boolean);
+    const first = classes.length > 1 ? classes[1] : classes[0];
+    const second = classes.length > 1 ? classes[0] : undefined;
+    this.LBL_CLASS1?.setText(first ? first.getName() : '');
+    this.LBL_LEVEL1?.setText(first ? String(first.level) : '');
+    this.LBL_CLASS2?.setText(second ? second.getName() : '');
+    this.LBL_LEVEL2?.setText(second ? String(second.level) : '');
+    for(const label of [this.LBL_CLASS1, this.LBL_LEVEL1]) first ? label?.show() : label?.hide();
+    for(const label of [this.LBL_CLASS2, this.LBL_LEVEL2]) second ? label?.show() : label?.hide();
+    if(this.LBL_CLASS1 && first){
+      this.LBL_CLASS1.extent.top = 98;
+      this.LBL_CLASS1.recalculate();
+    }
+  }
+
+  /** Colour a stat green (or orange) for a bonus and red for a penalty. */
+  protected colourStat(label: GUIControl | undefined, delta: number) {
+    if(!label) return;
+    const c = statBonusColour(delta);
+    label.setTextColor(c.r, c.g, c.b);
+  }
+
+  /** The most DEX bonus the worn armour allows, if it limits it. */
+  protected armourDexCap(character: Creature): number | undefined {
+    const maxDex = character.equipment?.ARMOR?.baseItem?.dexBonus;
+    return typeof maxDex === 'number' && maxDex >= 0 ? maxDex : undefined;
+  }
+
+  /**
+   * An ability score and its modifier, coloured by how far effects and items move
+   * the score from its base. When only the armour limits the modifier, the modifier
+   * shows as a penalty.
+   */
+  protected updateAbility(label: GUIControl | undefined, modLabel: GUIControl | undefined, score: number, base: number, modCap?: number) {
+    const fullMod = Math.floor((score - 10) / 2);
+    const mod = modCap !== undefined ? Math.min(fullMod, modCap) : fullMod;
+    label?.setText(String(score));
+    modLabel?.setText(formatCharacterModifier(mod));
+    const delta = score - base;
+    this.colourStat(label, delta);
+    this.colourStat(modLabel, delta !== 0 ? delta : mod - fullMod);
+  }
+
+  /** Show the character's effect icons in LBL_GOOD1–10; LBL_MORE when there are more. */
+  protected updateEffectIcons(character: Creature) {
+    const icons = character.effectIconList || [];
+    for(let i = 0; i < CHARACTER_EFFECT_ICON_SLOTS; i++){
+      const slot = this.getControlByName('LBL_GOOD' + (i + 1));
+      if(!slot) continue;
+      const icon = icons[i];
+      if(icon){
+        if(slot.getFillTextureName() !== icon.resref) slot.setFillTextureName(icon.resref);
+        slot.show();
+      }else{
+        slot.hide();
+      }
+    }
+    if(icons.length > CHARACTER_EFFECT_ICON_SLOTS) this.LBL_MORE?.show();
+    else this.LBL_MORE?.hide();
   }
 
   /**
@@ -351,13 +414,13 @@ export class MenuCharacter extends GameMenu {
   }
 
   /**
-   * SetStats 3D path — copy appearance onto a dedicated
-   * client creature, identity pose + Setup3DScene (never the live party model).
+   * Show the character in the 3D view: a separate copy of its appearance in a
+   * neutral pose, never the live party model.
    */
   updateCharacterPortrait( creature: Creature ){
     if(!creature || !this._3dView) return;
 
-    // SetCurValue(sld_align, 100 - goodEvil)
+    // Light side at the top of the slider.
     const goodEvil = creature.getGoodEvil?.() ?? creature.goodEvil | 0;
     this.SLD_ALIGN?.setValue(goodEvil / 100);
 
@@ -394,7 +457,7 @@ export class MenuCharacter extends GameMenu {
     });
   }
 
-  /** Setup3DScene light-room anim from alignment. */
+  /** The light-room animation for the character's alignment. */
   playCharRecAlignmentAnim(goodEvil: number) {
     if(!this._3dViewModel) return;
     let anim = 'align10';
@@ -422,7 +485,7 @@ export class MenuCharacter extends GameMenu {
     this._3dViewModel.update(1.0);
   }
 
-  /** Setup3DScene creature idle: good / neutral / evil thresholds. */
+  /** The character's idle pose: good, neutral or evil. */
   getPortraitIdleAnim(goodEvil: number): string {
     if (goodEvil >= 60) return 'good';
     if (goodEvil >= 40) return 'neutral';

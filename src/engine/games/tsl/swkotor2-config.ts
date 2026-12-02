@@ -11,7 +11,7 @@ export default {
     "Anisotropy": "1",
     "Frame Buffer": "1",
     "Anti Aliasing": "0",
-    "Texture Quality": "0",
+    "Texture Quality": "2",
     "Grass": "1",
     "Soft Shadows": "1",
     "Shadows": "1",

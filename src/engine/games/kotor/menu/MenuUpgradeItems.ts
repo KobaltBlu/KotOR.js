@@ -97,7 +97,7 @@ export class MenuUpgradeItems extends GameMenu {
     this.refreshList();
   }
 
-  /** BuildUpgradeList: the category's upgradable items; selects `select` when listed, else the first. */
+  /** List the category's upgradable items; selects `select` when listed, else the first. */
   refreshList(select?: Item) {
     this.LB_DESCRIPTION.setItem(null);
     this.selected = undefined;

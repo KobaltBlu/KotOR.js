@@ -4,8 +4,8 @@ import { MainMovies as K1_MainMovies, GUIMovieItem } from "@engine/games/kotor/m
 /**
  * MainMovies class (TSL).
  *
- * (titlemovie_p) — no hardcoded credits row;
- * LBL_UNLOCKED_VALUE = unlocked / movies.2da RowCount.
+ * TSL's movie list: no Credits row, and a count of the movies unlocked
+ * out of every row in movies.2da.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -31,7 +31,7 @@ export class MainMovies extends K1_MainMovies {
     this.voidFill = true;
   }
 
-  /** TSL PopulateMovies does not prepend the K1 credits button. */
+  /** TSL's list has no Credits row. */
   protected includeHardcodedCredits(): boolean {
     return false;
   }
@@ -40,7 +40,7 @@ export class MainMovies extends K1_MainMovies {
     await super.menuControlInitializer(true);
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
-      this.LB_MOVIES.protoItem.extent.height = 64; // provisional until movies.gui PROTOITEM extent confirmed
+      this.LB_MOVIES.protoItem.extent.height = 64;
       this.LB_MOVIES.setTextColor(this.LB_MOVIES.defaultColor.r, this.LB_MOVIES.defaultColor.g, this.LB_MOVIES.defaultColor.b);
       this.LB_MOVIES.protoItem.setTextColor(this.LB_MOVIES.defaultColor.r, this.LB_MOVIES.defaultColor.g, this.LB_MOVIES.defaultColor.b);
       this.LB_MOVIES.onClicked = (movie: GUIMovieItem) => {
@@ -58,7 +58,7 @@ export class MainMovies extends K1_MainMovies {
   }
 
   protected onMovieListUpdated(): void {
-    // Format("%d / %d", unlockedCount, movies.2da.RowCount)
+    // "unlocked / total"
     const unlocked = this.movieList.length;
     const total = this.moviesTableRowCount;
     this.LBL_UNLOCKED_VALUE?.setText(`${unlocked} / ${total}`);

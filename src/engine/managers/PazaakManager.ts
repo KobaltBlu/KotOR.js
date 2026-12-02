@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { StatusUpdate } from "@engine/rules/statusSummary";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
 import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
@@ -731,6 +732,7 @@ export class PazaakManager {
         const winnings = pazaakWinnings(this.Won, this.Wager, gold);
         if(player && winnings !== 0){
           player.addGold(winnings);
+          GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, winnings);
         }
         console.log(`PazaakManager: End game ${winner == PazaakTurnMode.PLAYER ? 'Player' : 'Opponent'} wins! | ${winnings} gold`);
       }else{

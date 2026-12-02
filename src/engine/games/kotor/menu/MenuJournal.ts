@@ -2,7 +2,8 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
 import { JournalEntry } from "@engine/world/JournalEntry";
 import { GameMenu } from "@engine/gui";
-import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
+import type { GUIListBox, GUILabel, GUIButton, GUIControl } from "@engine/gui";
+import type { GuiRGB } from "@engine/gui/guiTextPalette";
 
 enum JournalSort {
   RECIEVED = 0,
@@ -16,15 +17,18 @@ enum JournalQuestMode {
   COMPLETED = 1,
 }
 
-const STRREF_TITLE = 32178;
-
 const STRREF_BY_RECIEVED  = 32173;
 const STRREF_BY_NAME      = 32174;
 const STRREF_BY_PRIORITY  = 32175;
 const STRREF_BY_PLANET    = 32176;
 
-const STRREF_MODE_ACTIVE    = 32177;
-const STRREF_MODE_COMPLETED = 32178;
+const STRREF_MODE_ACTIVE    = 32178;
+const STRREF_MODE_COMPLETED = 32177;
+const STRREF_SORT           = 42566;
+
+/** KotOR marks quests added or updated since the player last looked in purple. */
+const NEW_QUEST_COLOUR: GuiRGB = { r: 0.95, g: 0, b: 0.85 };
+const NEW_QUEST_BORDER_ALPHA = 0.5;
 
 /**
  * MenuJournal class.
@@ -46,8 +50,22 @@ export class MenuJournal extends GameMenu {
   BTN_EXIT: GUIButton;
 
   selected: JournalEntry;
-  sort: JournalSort = JournalSort.RECIEVED;
   mode: JournalQuestMode = JournalQuestMode.ACTIVE;
+  /** Active and completed quests each keep their own sort. */
+  private listSorts: JournalSort[] = [JournalSort.RECIEVED, JournalSort.RECIEVED];
+  /** New quests the player has looked at; they stop being new on swap or close. */
+  private seenNew = new Set<JournalEntry>();
+  protected fillingList = false;
+
+  /** The sort of the list on show. Changing it is remembered in the save. */
+  get sort(): JournalSort {
+    return this.listSorts[this.mode] ?? JournalSort.RECIEVED;
+  }
+
+  set sort(value: JournalSort) {
+    this.listSorts[this.mode] = value;
+    GameState.JournalManager.SortOrder = value;
+  }
 
   constructor(){
     super();
@@ -69,6 +87,7 @@ export class MenuJournal extends GameMenu {
 
       this.LB_ITEMS.onSelected = (item: JournalEntry) => {
         this.selected = item;
+        if(!this.fillingList) this.noteSeen(item);
         this.UpdateSelected();
       }
 
@@ -97,20 +116,12 @@ export class MenuJournal extends GameMenu {
 
       this.BTN_SWAPTEXT.addEventListener('click', (e) => {
         e.stopPropagation();
-        // HandleInputEvent 0x2a — toggle active/done then PopulateItemListBox.
-        switch(this.mode){
-          case JournalQuestMode.ACTIVE:
-            this.mode = JournalQuestMode.COMPLETED;
-          break;
-          case JournalQuestMode.COMPLETED:
-            this.mode = JournalQuestMode.ACTIVE;
-          break;
-        }
+        this.swapQuestList();
         this.updateList();
         this.UpdateLabels();
       });
 
-      // HandleInputEvent 0x29 → AddPanel + PushModalPanel (flags=3).
+      // Quest items open over the journal.
       this.BTN_QUESTITEMS?.addEventListener('click', (e) => {
         e.stopPropagation();
         GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
@@ -122,16 +133,49 @@ export class MenuJournal extends GameMenu {
     });
   }
 
-  /** Pop quest-item modal when journal leaves the screen (panel ownership). */
+  /** Closing the journal closes the quest items over it, and new quests looked at stop being new. */
   hide(){
     if(this.manager?.MenuQuestItem?.isVisible?.()){
       this.manager.MenuQuestItem.close();
     }
+    this.clearSeenNew();
     super.hide();
   }
 
+  /** Switch between active and completed quests; the other list's sort becomes the saved one. */
+  protected swapQuestList(){
+    this.clearSeenNew();
+    this.mode = this.mode === JournalQuestMode.ACTIVE ? JournalQuestMode.COMPLETED : JournalQuestMode.ACTIVE;
+    GameState.JournalManager.SortOrder = this.sort;
+  }
+
+  protected noteSeen(entry: JournalEntry){
+    if(entry?.isNew) this.seenNew.add(entry);
+  }
+
+  protected clearSeenNew(){
+    this.seenNew.forEach((entry) => entry.isNew = false);
+    this.seenNew.clear();
+  }
+
+  /** Border and highlight of a quest added or updated since the player last looked. */
+  protected newQuestColour(): GuiRGB {
+    return NEW_QUEST_COLOUR;
+  }
+
+  /** A quest's text, after its planet's name when the quest belongs to one. */
+  getEntryDescription(entry: JournalEntry): string {
+    const text = entry.getEntryText();
+    const planetId = (entry.category?.planet_id ?? -1) | 0;
+    if(planetId < 0) return text;
+    const strref = parseInt(GameState.TwoDAManager.datatables.get('planetary')?.rows?.[planetId]?.name);
+    if(isNaN(strref) || strref < 0) return text;
+    const planet = GameState.TLKManager.GetStringById(strref)?.Value ?? '';
+    return `${planet}:\n${text}`;
+  }
+
   UpdateSelected(){
-    this.LBL_ITEM_DESCRIPTION.setItem(this.selected ? this.selected.getEntryText() : null);
+    this.LBL_ITEM_DESCRIPTION.setItem(this.selected ? this.getEntryDescription(this.selected) : null);
   }
 
   GetQuestModeBTNLabel(): string {
@@ -143,18 +187,17 @@ export class MenuJournal extends GameMenu {
     }
   }
 
+  /** "Sort" and the order the button changes to. */
   GetSortModeBTNLabel(): string {
+    let next = STRREF_BY_RECIEVED;
     switch(this.sort){
-      case JournalSort.RECIEVED:
-        return GameState.TLKManager.GetStringById(STRREF_BY_NAME).Value;
-      case JournalSort.NAME:
-        return GameState.TLKManager.GetStringById(STRREF_BY_PRIORITY).Value;
-      case JournalSort.PRIORITY:
-        return GameState.TLKManager.GetStringById(STRREF_BY_PLANET).Value;
-      case JournalSort.PLANET:
-        return GameState.TLKManager.GetStringById(STRREF_BY_RECIEVED).Value;
-      break;
+      case JournalSort.RECIEVED: next = STRREF_BY_NAME; break;
+      case JournalSort.NAME: next = STRREF_BY_PRIORITY; break;
+      case JournalSort.PRIORITY: next = STRREF_BY_PLANET; break;
+      case JournalSort.PLANET: next = STRREF_BY_RECIEVED; break;
     }
+    const tlk = GameState.TLKManager;
+    return `${tlk.GetStringById(STRREF_SORT).Value} ${tlk.GetStringById(next).Value}`;
   }
 
   GetMenuTitle(): string {
@@ -182,6 +225,14 @@ export class MenuJournal extends GameMenu {
     super.show();
     this.manager.MenuTop.LBLH_JOU.onHoverIn();
 
+    // A quest added or updated since the last look puts the list back in received order.
+    const journal = GameState.JournalManager;
+    if(journal.ResetSortOnOpen){
+      journal.SortOrder = JournalSort.RECIEVED;
+      journal.ResetSortOnOpen = false;
+    }
+    this.sort = journal.SortOrder as JournalSort;
+
     this.updateList();
     this.UpdateLabels();
   }
@@ -189,9 +240,15 @@ export class MenuJournal extends GameMenu {
   updateList(){
     const entries = this.getFilteredEntries();
     this.selected = undefined;
-    this.LB_ITEMS.setItems(entries, {
-      selectIndex: entries.length ? 0 : -1,
-    });
+    this.fillingList = true;
+    try{
+      this.LB_ITEMS.setItems(entries, {
+        selectIndex: entries.length ? 0 : -1,
+      });
+    }finally{
+      this.fillingList = false;
+    }
+    this.markNewQuests();
     if(entries.length){
       this.selected = entries[0];
       this.UpdateSelected();
@@ -200,8 +257,22 @@ export class MenuJournal extends GameMenu {
     }
   }
 
+  /** Rows of quests added or updated since the player last looked stand out. */
+  protected markNewQuests(){
+    const c = this.newQuestColour();
+    for(const row of this.LB_ITEMS.children as GUIControl[]){
+      const entry = row?.node as JournalEntry;
+      if(!entry?.isNew) continue;
+      row.showBorder();
+      row.enableBorder();
+      row.setBorderColor(c.r, c.g, c.b);
+      row.setHighlightColor(c.r, c.g, c.b);
+      row.borderAlpha = NEW_QUEST_BORDER_ALPHA;
+    }
+  }
+
   getFilteredEntries(){
-    // PopulateItemListBox walks active or done lists (End bit on category entry).
+    // A quest whose current step ends it is on the completed list.
     const entries = GameState.JournalManager.Entries.slice().filter((entry) => {
       const complete = entry.isComplete();
       return this.mode === JournalQuestMode.COMPLETED ? complete : !complete;

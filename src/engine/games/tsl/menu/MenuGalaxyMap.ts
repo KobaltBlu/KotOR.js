@@ -15,8 +15,8 @@ const STR_ALREADY_AT_THAT_LOCATION = 125629;
 /**
  * MenuGalaxyMap class.
  *
- * TSL GUI — Accept checks already-at (strref 125629) and
- * planetary.2da LockedOutReason before running k_sup_galaxymap.
+ * TSL's galaxy map. Accept says so if the party is already there (TLK 125629)
+ * or locked out (planetary.2da LockedOutReason) before running k_sup_galaxymap.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -108,9 +108,7 @@ export class MenuGalaxyMap extends K1_MenuGalaxyMap {
     });
   }
 
-  /**
-   * TSL HandleInputEvent Accept — already-at message, LockedOutReason, else script.
-   */
+  /** Accept: say the party is already there or locked out, otherwise travel. */
   onAccept(){
     const selected = Planetary.selectedIndex;
 

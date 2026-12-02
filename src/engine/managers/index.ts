@@ -23,6 +23,7 @@ export * from "@engine/managers/PartyManager";
 export * from "@core/managers/RIMManager";
 export * from "@core/managers/TLKManager";
 export * from "@engine/managers/TutorialManager";
+export * from "@engine/managers/StatusSummaryManager";
 export * from "@core/managers/TwoDAManager";
 export * from "@engine/managers/ResolutionManager";
 export * from "@engine/managers/VideoEffectManager";

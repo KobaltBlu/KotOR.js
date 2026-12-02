@@ -1,0 +1,57 @@
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameState } from "@engine/runtime/GameState";
+import { guiTextPalette, type GuiRGB } from "@engine/gui/guiTextPalette";
+
+/**
+ * Character screen helpers.
+ *
+ * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
+ *
+ * @file character-menu-utils.ts
+ * @author KobaltBlu <https://github.com/KobaltBlu>
+ * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
+ */
+
+/** KotOR: a stat raised above its base is green, one lowered is red. */
+const K1_BONUS: GuiRGB = Object.freeze({ r: 0, g: 1, b: 0 });
+const K1_PENALTY: GuiRGB = Object.freeze({ r: 1, g: 0, b: 0 });
+/** TSL: raised stats are orange, lowered ones dark red. */
+const TSL_BONUS: GuiRGB = Object.freeze({ r: 0.95, g: 0.66, b: 0.3 });
+const TSL_PENALTY: GuiRGB = Object.freeze({ r: 0.74, g: 0.11, b: 0 });
+
+/** Effect icons the KotOR character screen has room for (LBL_GOOD1–10); LBL_MORE marks the rest. */
+export const CHARACTER_EFFECT_ICON_SLOTS = 10;
+
+/** TLK: the Light Side mastery bonus of each Jedi class, by classes.2da row. */
+const LIGHT_MASTERY_STRREF: Record<number, number> = {
+  3: 114161, 4: 114163, 5: 114162,
+  11: 114161, 12: 114163, 13: 114162,
+  14: 114161, 15: 114163, 16: 114162,
+};
+/** TLK: the Dark Side mastery bonus of each Jedi class, by classes.2da row. */
+const DARK_MASTERY_STRREF: Record<number, number> = {
+  3: 114164, 4: 114166, 5: 114165,
+  11: 114164, 12: 114166, 13: 114165,
+  14: 114164, 15: 114166, 16: 114165,
+};
+
+/**
+ * The colour of a stat by how far a bonus or penalty moves it:
+ * above zero is a bonus, below a penalty, zero the screen's normal text colour.
+ */
+export function statBonusColour(delta: number, gameKey: unknown = GameState.GameKey): GuiRGB {
+  const tsl = gameKey === GameEngineType.TSL || gameKey === "TSL";
+  if(delta > 0) return tsl ? TSL_BONUS : K1_BONUS;
+  if(delta < 0) return tsl ? TSL_PENALTY : K1_PENALTY;
+  return guiTextPalette(gameKey).standard;
+}
+
+/** An ability modifier as the character screen writes it: "+2", "0", "-1". */
+export function formatCharacterModifier(mod: number): string {
+  return mod > 0 ? `+${mod}` : String(mod);
+}
+
+/** The TLK entry for a Jedi class's mastery bonus, or undefined for other classes. */
+export function forceMasteryStrRef(classId: number, dark: boolean): number | undefined {
+  return (dark ? DARK_MASTERY_STRREF : LIGHT_MASTERY_STRREF)[classId];
+}

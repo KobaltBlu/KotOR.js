@@ -14,7 +14,7 @@ import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
 
 /**
- * CheckFilter / SetNextFilter filter indices.
+ * Inventory filters.
  * K1 cycles 0–5 via BTN_QUESTITEMS. K2 category buttons set 0 / 6–11.
  */
 export enum InventoryFilter {
@@ -48,32 +48,29 @@ export const ITEM_FILTER_STR_REFS: readonly number[] = [
   41820, // Useable
 ];
 
-/** TLK 0x7dab — "Inventory" title prefix for LBL_INV. */
+/** TLK 32171: the "Inventory" title prefix for LBL_INV. */
 export const STR_INVENTORY_TITLE = 0x7dab;
-/** TLK 0xa577 — next-filter button prefix for BTN_QUESTITEMS. */
+/** TLK 42359: the next-filter button prefix for BTN_QUESTITEMS. */
 export const STR_FILTER_NEXT_PREFIX = 0xa577;
-/** TLK 0xa5f5 — CantEquip */
+/** TLK 42485: the character cannot equip the item. */
 export const STR_INV_CANT_EQUIP = 0xa5f5;
-/** TLK 0xa5f6 — NotUseable */
+/** TLK 42486: the item cannot be used. */
 export const STR_INV_NOT_USEABLE = 0xa5f6;
-/** TLK 0xa603 — FullHealth */
+/** TLK 42499: the character is already at full health. */
 export const STR_INV_FULL_HEALTH = 0xa603;
-/** TLK 0xbd6e — SquadFullHealth */
+/** TLK 48494: the whole party is already at full health. */
 export const STR_INV_SQUAD_FULL_HEALTH = 0xbd6e;
 
-/** datapad itemtype (CheckFilter case 6). */
+/** The datapad item type (the Datapads filter). */
 export const ITEM_TYPE_DATAPAD = 0x18;
 
 /** Hand slots for K2 weapons filter (equipableSlots & 0x30). */
 export const INV_WEAPON_HAND_SLOTS =
   ModuleCreatureArmorSlot.RIGHTHAND | ModuleCreatureArmorSlot.LEFTHAND;
-/** Armband slots (equipableSlots & 0x180). */
+/** Armband slots. */
 export const INV_ARMBAND_SLOTS =
   ModuleCreatureArmorSlot.LEFTARMBAND | ModuleCreatureArmorSlot.RIGHTARMBAND;
-/**
- * armor filter mask 0x78b:
- * HEAD|ARMOR|ARMS|LEFTARMBAND|RIGHTARMBAND|IMPLANT|BELT
- */
+/** Slots the Armor filter covers: head, body, arms, armbands, implant and belt. */
 export const INV_ARMOR_SLOTS =
   ModuleCreatureArmorSlot.HEAD |
   ModuleCreatureArmorSlot.ARMOR |
@@ -87,9 +84,9 @@ export const INV_ARMOR_SLOTS =
 export const INV_K2_USEABLE_BASEITEM_MIN = BaseItemType.ADRENALINE;
 export const INV_K2_USEABLE_BASEITEM_MAX = BaseItemType.DROID_REPAIR_EQUIPMENT;
 
-/** Slots walked by K1 PopulateItemListBox (i = 0..13 → 1<<i). */
+/** Equipment slots listed in KotOR's inventory (the first 14). */
 export const INV_K1_EQUIP_SLOT_BITS = 14;
-/** Slots walked by K2 PopulateItemListBox (i = 0..19), skipping creature slots. */
+/** Equipment slots listed in TSL's inventory (the first 20), skipping creature slots. */
 export const INV_K2_EQUIP_SLOT_BITS = 20;
 
 const CREATURE_SLOTS_SKIP =
@@ -164,7 +161,7 @@ function getEquipableSlots(item: Item): number {
 function isWristWeaponItem(item: Item): boolean {
   const slots = getEquipableSlots(item);
   if((slots & INV_ARMBAND_SLOTS) === 0) return false;
-  // CheckFilter: baseitem field @ == 2 (weaponWield ONE_HANDED_SWORD).
+  // Wrist weapons are armband items that wield like a one-handed sword.
   return (item.baseItem?.weaponWield | 0) === WeaponWield.ONE_HANDED_SWORD;
 }
 
@@ -174,7 +171,7 @@ function isK2UseableBaseItem(item: Item): boolean {
 }
 
 /**
- * CheckFilter.
+ * Whether an item passes the inventory filter.
  * @param fromEquipmentSlot armband/belt equipped-item usable-mask path
  */
 export function checkInventoryFilter(
@@ -228,8 +225,8 @@ export function checkInventoryFilter(
 }
 
 /**
- * CreateItemEntry canUse / deny message selection.
- * Returns canUse 1 when Accept/Use Item should InstantUseItem.
+ * Whether Use Item works on this entry, and the message when it doesn't.
+ * Returns canUse 1 when Use Item uses it at once.
  */
 export function getInventoryItemCanUse(
   creature: Creature,
@@ -301,7 +298,7 @@ function shouldSkipEquipSlot(slot: number, isK2: boolean): boolean {
 }
 
 /**
- * PopulateItemListBox item order: equipped slots first, then bag.
+ * Inventory list order: equipped slots first, then the bag.
  */
 export function collectInventoryListNodes(
   creature: Creature,

@@ -31,10 +31,16 @@ export const STR_EQUIP = 31387;
 export const STR_CANT_EQUIP = 38450;
 /** TLK: Weapon style conflict (canUse == 3). */
 export const STR_WEAPON_CONFLICT = 42271;
-/** TLK: Offhand blocked by large weapon (0xa568). */
+/** TLK: Offhand blocked by large weapon. */
 export const STR_OFFHAND_BLOCKED = 42344;
-/** TLK: Nothing available for this slot (0xa569). */
+/** TLK: Nothing available for this slot. */
 export const STR_NOTHING_AVAILABLE = 42345;
+/** TLK: no equipping while wearing an enviro-suit (areas with restricted equipment). */
+export const STR_EQUIP_RESTRICTED = 42346;
+/** TLK: armour cannot be changed during combat. */
+export const STR_ARMOR_IN_COMBAT = 1506;
+/** Tutorial window shown when picking a slot to fill. */
+export const TUTORIAL_EQUIP_SLOT = 11;
 
 /**
  * slotInfo table, keyed by EquipmentSlots bitmask.
@@ -101,8 +107,8 @@ export function isLargeWeapon(item?: Item): boolean {
 export function getEquipScreenAttackBonus(creature: Creature, weapon: Item | undefined, offHand: boolean): number {
   const ranged = !!weapon?.isRangedWeapon?.();
   const ability = Math.floor(((ranged ? creature.getDEX() : creature.getSTR()) - 10) / 2);
-  // Off-hand does not get full STR contribution in dual wield; GetMeleeAttackBonus
-  // with offHand=1 still includes ability — keep ability for both hands here.
+  // The off hand keeps the full ability bonus here, as the melee attack bonus
+  // does for an off-hand attack.
   void offHand;
   return creature.getBaseAttackBonus() + ability + (weapon?.getAttackBonus?.() || 0) + getAttackEffectBonus(creature);
 }

@@ -181,6 +181,7 @@ export class MenuEquipment extends K1_MenuEquipment {
   private bindLockedSlotButton(btn: GUIButton, slot: ModuleCreatureArmorSlot) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if(this.refuseInRestrictedArea()) return;
       if(this.isSlotLocked(slot)){
         GameState.MenuManager.InGameConfirm.fromStringRef(STR_SLOT_DISABLED);
         return;
@@ -192,7 +193,7 @@ export class MenuEquipment extends K1_MenuEquipment {
   }
 
   /**
-   * PerformToggleEquip / BTN_SWAPWEAPONS — swap config 1 ↔ 2 without destroying items.
+   * BTN_SWAPWEAPONS: swap weapon sets 1 and 2 without destroying items.
    */
   private async swapWeaponConfigs() {
     const currentPC = this.getActiveCreature();
@@ -439,7 +440,7 @@ export class MenuEquipment extends K1_MenuEquipment {
     let locked = npc.creatureAppearance?.equipslotslocked ?? 0;
     if(locked === -1) return false;
 
-    // UpdateSlotLocks: locking primary hand also locks secondary config.
+    // Locking a hand also locks the same hand in the second weapon set.
     if(slot === ModuleCreatureArmorSlot.LEFTHAND2 && (locked & ModuleCreatureArmorSlot.LEFTHAND)){
       return true;
     }

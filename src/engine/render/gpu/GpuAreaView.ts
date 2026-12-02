@@ -54,6 +54,7 @@ import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { volumetricFogEnabled } from "@engine/render/gpu/volumetricFogOption";
 import { antiAliasSampleCount } from "@engine/render/gpu/antiAliasOption";
+import { brightnessGamma, readBrightness } from "@engine/render/gpu/brightnessOption";
 import { enhancedWaterEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { enhancedWaterActive, setEnhancedWater } from "@engine/render/gpu/GpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
@@ -624,6 +625,8 @@ export class GpuAreaView {
   frame(): void {
     // The graphics options' anisotropy, on world and lightmap textures.
     this.renderer.anisotropy = TextureLoader.Anisotropy;
+    // The Brightness option on everything shown (scene, GUI, movies), not on captures.
+    this.renderer.displayGamma = this.captureTarget ? 1 : brightnessGamma(readBrightness(GameState.iniConfig));
     // Grass rooms schedule their culling again as they update.
     this.grassCuller.begin();
     if (this.movie.sync(GameState.VideoManager?.movieFrame)) {

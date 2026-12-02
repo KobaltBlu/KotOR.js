@@ -46,15 +46,22 @@ export class MenuMap extends K1_MenuMap {
         e.stopPropagation();
         const mapNote: Waypoint = this.miniMap.onClick();
         if(mapNote && mapNote.mapNote instanceof CExoLocString){
-          this.LBL_MapNote.setText(mapNote.mapNote.getValue())
+          this.setMapNote(mapNote.mapNote.getValue());
         }
       });
 
-      this.BTN_RETURN.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.close();
-      });
+      // TSL's map has no way back to the Ebon Hawk.
       this.BTN_RETURN.hide();
+
+      // Up and down step to the previous and next map note.
+      this.BTN_UP?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cycleMapNote(-1);
+      });
+      this.BTN_DOWN?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cycleMapNote(1);
+      });
 
       this.BTN_EXIT.addEventListener('click', (e) => {
         e.stopPropagation();

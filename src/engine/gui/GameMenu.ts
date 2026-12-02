@@ -1034,8 +1034,9 @@ export class GameMenu {
       text = text.replace(keymap.tokenRegEx, keymap.character);
     });
 
+    // Menus load before any module exists; an unset token reads as empty.
     text = text.replace(/<CUSTOM(\d+)>/gm, function(match, p1, offset, string){
-      return GameState.module.getCustomToken(parseInt(p1));
+      return GameState.module?.getCustomToken(parseInt(p1)) ?? '';
     });
 
     return text;

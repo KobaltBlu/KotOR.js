@@ -1,11 +1,11 @@
-import { AudioEngine } from "@engine/audio/AudioEngine";
-import { GameState } from "@engine/runtime/GameState";
 import type { GUILabel, GUIListBox, GUICheckBox, GUIButton } from "@engine/gui";
 import { MenuSoundAdvanced as K1_MenuSoundAdvanced } from "@engine/games/kotor/menu/MenuSoundAdvanced";
 
 /** sound advanced options description TLKs (TSL). */
-const TLK_DESC_FORCESOFTWARE = 0xbe4e;
-const TLK_DESC_EAX = 0xbe4f;
+const TLK_DESC_FORCESOFTWARE = 48718;
+const TLK_DESC_EAX = 48719;
+/** EAX level names: Disabled, EAX, EAX 2, EAX 3 (TSL). */
+const TLK_EAX_LEVELS = [48746, 48747, 48748, 48749];
 
 /**
  * MenuSoundAdvanced class.
@@ -39,44 +39,14 @@ export class MenuSoundAdvanced extends K1_MenuSoundAdvanced {
     this.voidFill = true;
   }
 
+  protected descForceSoftware = TLK_DESC_FORCESOFTWARE;
+  protected descEax = TLK_DESC_EAX;
+  protected eaxLevelNames = TLK_EAX_LEVELS;
+
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
     if(skipInit) return;
-    return new Promise<void>((resolve, reject) => {
-      this.CB_FORCESOFTWARE.attachINIProperty('Sound Options.Force Software');
-      this.CB_FORCESOFTWARE.onValueChanged = () => {
-        if(GameState.iniConfig.getProperty('Sound Options.Force Software') == 1){
-          AudioEngine.GetAudioEngine().setReverbState(false);
-        }else{
-          AudioEngine.GetAudioEngine().setReverbState(true);
-        }
-      };
-
-      this.BTN_CANCEL.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.close();
-      });
-      this._button_a = this.BTN_CANCEL;
-
-      this.BTN_BACK.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.close();
-      });
-      this._button_b = this.BTN_BACK;
-      this.selectedControl = this.LB_DESC;
-
-      this.CB_FORCESOFTWARE.addEventListener('hover', () => this.setDescription(TLK_DESC_FORCESOFTWARE));
-      this.BTN_EAX?.addEventListener('hover', () => this.setDescription(TLK_DESC_EAX));
-      this.BTN_EAXLEFT?.addEventListener('hover', () => this.setDescription(TLK_DESC_EAX));
-      this.BTN_EAXRIGHT?.addEventListener('hover', () => this.setDescription(TLK_DESC_EAX));
-
-      resolve();
-    });
+    this.wireControls();
   }
 
-  show() {
-    super.show();
-    this.setDescription(TLK_DESC_FORCESOFTWARE);
-  }
-  
 }

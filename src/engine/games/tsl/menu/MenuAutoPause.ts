@@ -2,13 +2,13 @@ import type { GUILabel, GUICheckBox, GUIListBox, GUIButton } from "@engine/gui";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { MenuAutoPause as K1_MenuAutoPause } from "@engine/games/kotor/menu/MenuAutoPause";
 
-/** auto-pause menu description TLKs (ctor custom_value). */
-const TLK_DESC_ENDROUND = 0xa5cd;
-const TLK_DESC_ENEMYSIGHTED = 0xa5ce;
-const TLK_DESC_MINESIGHTED = 0xbe40;
-const TLK_DESC_PARTYKILLED = 0xa5cf;
-const TLK_DESC_ACTIONMENU = 0xbe41;
-const TLK_DESC_TRIGGERS = 0xbe42;
+/** The description shown for each auto-pause option. */
+const TLK_DESC_ENDROUND = 42445;
+const TLK_DESC_ENEMYSIGHTED = 42446;
+const TLK_DESC_MINESIGHTED = 48704;
+const TLK_DESC_PARTYKILLED = 42447;
+const TLK_DESC_ACTIONMENU = 48705;
+const TLK_DESC_TRIGGERS = 48706;
 
 /**
  * MenuAutoPause class.

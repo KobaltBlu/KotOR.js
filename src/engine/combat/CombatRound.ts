@@ -3374,6 +3374,11 @@ export class CombatRound {
       automaticMiss: false,
     });
 
+    // TSL keeps attack results in its own combat log rather than the feedback list.
+    if(GameState.GameKey === GameEngineType.TSL){
+      GameState.PartyManager.AddCombatMessage(message, color);
+      return;
+    }
     FeedbackMessageManager.AddMessage(message, color);
   }
 

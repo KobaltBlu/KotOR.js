@@ -119,7 +119,7 @@ export class MenuInventory extends K1_MenuInventory {
     });
   }
 
-  /** SetNextFilter(int) — set category and highlight active button yellow. */
+  /** Set the category and highlight its button. */
   setFilter(filter: InventoryFilter){
     setCurrentInventoryFilter(filter);
     this.updateFilterButton();
@@ -155,14 +155,15 @@ export class MenuInventory extends K1_MenuInventory {
   }
 
   show() {
-    // Skip K1 portrait / party-change / filter-cycle labels (inventory_p).
-    // OnPanelAdded keeps global filter and only PopulateItemListBox.
+    // inventory_p has no portrait, party-change or filter-cycle controls; the
+    // filter stays as it was last set.
     GameMenu.prototype.show.call(this);
     this.manager.MenuTop.LBLH_INV.onHoverIn();
     this.selectedControl = this.LB_ITEMS;
     this.updateFilterButton();
     this.populateItemListBox();
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold));
+    GameState.TutorialManager?.showWindow?.(20);
   }
   
 

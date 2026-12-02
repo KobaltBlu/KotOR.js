@@ -4,7 +4,7 @@ import type { GUILabel, GUIButton, GUIEditBox } from "@engine/gui";
 /**
  * MenuSaveName class.
  *
- * — overlay edit box for new save names.
+ * The box that asks for a save's name, over the save screen.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -33,7 +33,7 @@ export class MenuSaveName extends GameMenu {
     await super.menuControlInitializer();
     if(skipInit) return;
     return new Promise<void>((resolve) => {
-      // save edit max length 0x10 (GUIEditBox default)
+      // Names are up to 16 characters (the edit box's default).
 
       this.BTN_OK.addEventListener('click', () => {
         this.acceptSaveName();
@@ -57,19 +57,18 @@ export class MenuSaveName extends GameMenu {
     });
   }
 
-  /** OK / Enter — trim, close, then invoke onSave when non-empty. */
+  /** OK or Enter saves under the name typed, even a blank one. */
   private acceptSaveName(): void {
     const name = String(this.EDITBOX.getValue?.() ?? '').trim();
     const cb = this.onSave;
     this.onSave = undefined;
     this.close();
-    if(typeof cb === 'function' && name){
+    if(typeof cb === 'function'){
       cb(name);
     }
   }
 
   show() {
-    this.EDITBOX.setText('');
     super.show();
     this.manager.activeGUIElement = this.EDITBOX;
     this.selectedControl = this.EDITBOX;

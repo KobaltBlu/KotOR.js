@@ -39,6 +39,10 @@ export class MenuLevelUp extends K1_MenuLevelUp {
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(skipInit);
     if(skipInit) return;
+    // leveluppnl_p is laid out on the full screen already, beside the model under the stats.
+    this.tGuiPanel.offset.x = 0;
+    this.tGuiPanel.offset.y = 0;
+    this.recalculatePosition();
   }
   
 }

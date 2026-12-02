@@ -4,8 +4,8 @@ import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 
-/** TLK 0xBB2E — hardcoded credits list entry label (K1 PopulateMovies). */
-const TLK_CREDITS_ENTRY = 0xBB2E;
+/** The label of the Credits row at the top of K1's movie list. */
+const TLK_CREDITS_ENTRY = 47918;
 
 export interface MovieItem {
   name: string;
@@ -23,7 +23,7 @@ export interface MovieItem {
    * The order of the movie in the list
    */
   order: number;
-  /** credits row: custom_value == 0 → StartCreditSequence. */
+  /** The Credits row, which runs the credits instead of a movie. */
   isCredits?: boolean;
 }
 
@@ -55,7 +55,7 @@ export class GUIMovieItem implements MovieItem {
 /**
  * MainMovies class.
  *
- * — PopulateMovies / OnMoviePicked / GetMovieShown.
+ * The movie list: every movie that is always shown or has been seen.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -100,8 +100,8 @@ export class MainMovies extends GameMenu {
   }
 
   /**
-   * GetMovieShown — bitfield from movies.2da row index.
-   * Empty resref returns true (CompareNoCase empty → shown).
+   * Whether a movie has been seen: one bit per movies.2da row, kept in the INI.
+   * A blank name counts as seen.
    */
   static getMovieShown(resRef: string): boolean {
     if(!resRef) return true;
@@ -117,7 +117,7 @@ export class MainMovies extends GameMenu {
   }
 
   /**
-   * SetMovieShown — set bit and SaveOptions.
+   * Mark a movie seen (or not) and save the INI.
    */
   static setMovieShown(resRef: string, shown: boolean = true): void {
     if(!resRef) return;
@@ -146,7 +146,7 @@ export class MainMovies extends GameMenu {
   }
 
   /**
-   * GetDirectoryList on MOVIES: / alias movies folders (0x80F filter).
+   * The movies found in the movies folder.
    */
   protected async listMovieResrefsFromDisk(): Promise<string[]> {
     try{
@@ -171,7 +171,8 @@ export class MainMovies extends GameMenu {
   }
 
   /**
-   * PopulateMovies
+   * Build the list: Credits first in K1, then every movie that is always
+   * shown or has been seen, in movies.2da order.
    */
   async populateMovies(): Promise<void> {
     const moviesTable = GameState.TwoDAManager.datatables.get('movies');
@@ -206,7 +207,6 @@ export class MainMovies extends GameMenu {
         ? TwoDAObject.normalizeValue(row.alwaysshow ?? row.AlwaysShow, 'number', 0) === 1
         : false;
       const played = MainMovies.getMovieShown(name);
-      // AlwaysShow == 1 OR GetMovieShown
       if(!alwaysshow && !played) continue;
 
       this.movieList.push({
@@ -241,7 +241,7 @@ export class MainMovies extends GameMenu {
         this.close();
       });
       this._button_b = this.BTN_BACK;
-      this.LB_MOVIES.protoItem.extent.height = 64; // provisional until movies.gui PROTOITEM extent confirmed
+      this.LB_MOVIES.protoItem.extent.height = 64;
       this.LB_MOVIES.setTextColor(this.LB_MOVIES.defaultColor.r, this.LB_MOVIES.defaultColor.g, this.LB_MOVIES.defaultColor.b);
       this.LB_MOVIES.onClicked = (movie: GUIMovieItem, control: any, index: number) => {
         this.onMoviePicked(movie);
@@ -251,16 +251,14 @@ export class MainMovies extends GameMenu {
   }
 
   /**
-   * OnMoviePicked — custom_value == 0 → credits; else PlayMovie.
+   * Run the credits, or play the movie picked (playing it marks it seen).
    */
   onMoviePicked(movie: MovieItem): void {
     if(!movie) return;
     if(movie.isCredits || !movie.name){
-      // StartCreditSequence("credits") → GUI
       this.manager.MenuCredits.open();
       return;
     }
-    MainMovies.setMovieShown(movie.name, true);
     GameState.VideoManager.playMovie(movie.name, true);
   }
 

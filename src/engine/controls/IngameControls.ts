@@ -40,6 +40,7 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
+import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 
 function ensurePlayerControl(creature: { playerControl?: ReturnType<typeof createPlayerCamRelativeState> }){
   if(!creature.playerControl){
@@ -856,6 +857,9 @@ export class IngameControls {
         setPlayerAxes(ctrl, 0, ctrl.axisRight || 0, walking);
         return;
       }
+      // Combat Movement off: the key is held but does nothing while in combat mode.
+      setPlayerAxes(ctrl, forward, ctrl.axisRight || 0, walking);
+      if(isCombatMovementBlocked(followee, GameState.iniConfig)) return;
 
       followee.cancelLocomotionActions();
       setPlayerAxes(ctrl, forward, ctrl.axisRight || 0, walking);
@@ -1678,10 +1682,13 @@ export class IngameControls {
                 this.gamePadMovement = true;
               }else{
                 // Preserve float stick magnitude for cam-relative RK4
-                followee.cancelLocomotionActions();
                 const lx = this.gamePad.stick_l_x.value;
                 const ly = this.gamePad.stick_l_y.value;
                 const ctrl = ensurePlayerControl(followee);
+                // Combat Movement off: the stick does nothing while in combat mode.
+                if(!isCombatMovementBlocked(followee, GameState.iniConfig)){
+                  followee.cancelLocomotionActions();
+                }
                 // stick: -y forward, x right (left_right / up_down)
                 setPlayerAxes(ctrl, -ly, lx, !!followee.walk);
                 followee.controlled = true;
@@ -1718,7 +1725,7 @@ export class IngameControls {
     // Mouse look while camera hold is desired (RMB or Mouse Look)
     if(Mouse.isCameraHoldDesired() && GameState.Mode == EngineMode.INGAME){
       const dx = Mouse.MouseX - Mouse.OldMouseX;
-      const dy = Mouse.MouseY - Mouse.OldMouseY;
+      const dy = ingameMouseLookY(Mouse.MouseY - Mouse.OldMouseY, GameState.iniConfig);
       if(dx || dy){
         if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE){
           // Fly-cam look — feed Message turn/tilt from mouse

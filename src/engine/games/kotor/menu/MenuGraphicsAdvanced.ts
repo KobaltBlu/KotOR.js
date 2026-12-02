@@ -20,28 +20,29 @@ import {
   setGuiControlTag,
   setGuiControlText,
 } from "@engine/gui/guiLayoutEdit";
+import { normalizeAnisotropy } from "@engine/runtime/iniStartupOptions";
 
 /** graphics advanced options description TLKs (K1). */
-const TLK_SOFT_SHADOWS = 0xbb51;
-const TLK_FRAME_BUFFER = 0xbb55;
-const TLK_ANISOTROPY = 0xbb59;
-const TLK_VSYNC = 0xbb61;
-const TLK_ANTI_ALIAS = 0xbb63;
-const TLK_TEX_QUAL = 0xbb5d;
+const TLK_SOFT_SHADOWS = 47953;
+const TLK_FRAME_BUFFER = 47957;
+const TLK_ANISOTROPY = 47961;
+const TLK_VSYNC = 47969;
+const TLK_ANTI_ALIAS = 47971;
+const TLK_TEX_QUAL = 47965;
 
 /** SetAntiAliasText display TLKs keyed by sample count (K1). */
-const TLK_AA_OFF = 0xbb7c;
-const TLK_AA_2X = 0xbb7d;
-const TLK_AA_4X = 0xbb7f;
-const TLK_AA_6X = 0xbfe4;
-const TLK_AA_8X = 0xbfe5;
+const TLK_AA_OFF = 47996;
+const TLK_AA_2X = 47997;
+const TLK_AA_4X = 47999;
+const TLK_AA_6X = 49124;
+const TLK_AA_8X = 49125;
 
 /** SetAnisotropyText display TLKs keyed by anisotropy level (K1). */
-const TLK_ANISO_1X = 0xbfb7;
-const TLK_ANISO_2X = 0xbfb8;
-const TLK_ANISO_4X = 0xbfb9;
-const TLK_ANISO_8X = 0xbfba;
-const TLK_ANISO_16X = 0xbfbb;
+const TLK_ANISO_1X = 49079;
+const TLK_ANISO_2X = 49080;
+const TLK_ANISO_4X = 49081;
+const TLK_ANISO_8X = 49082;
+const TLK_ANISO_16X = 49083;
 
 
 const INI_TEXTURE_QUALITY = 'Graphics Options.Texture Quality';
@@ -57,7 +58,7 @@ export const ENHANCED_GRAPHICS_DESC = 'Graphics features the original game does 
 const ENHANCED_GRAPHICS_TAG = 'BTN_ENHANCED';
 const OPTION_CHECKBOXES = ['CB_FRAMEBUFF', 'CB_SOFTSHADOWS', 'CB_VSYNC'];
 
-/** SetDefaultAdvancedGraphicsOptions. */
+/** The advanced graphics defaults. */
 const DEFAULT_FRAME_BUFFER = 1;
 const DEFAULT_ANISOTROPY = 1;
 const DEFAULT_TEXTURE_QUALITY = 0;
@@ -266,7 +267,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
     super.close();
   }
 
-  /** SetUpOptions — load current client options into draft controls. */
+  /** Load the saved settings into the controls, to edit before applying. */
   setupOptions(){
     this.draftTextureQuality = this.readIniNumber(INI_TEXTURE_QUALITY, DEFAULT_TEXTURE_QUALITY);
     this.draftAnisotropy = this.normalizeAnisotropy(
@@ -288,7 +289,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
     this.updateAnisotropyLabel();
   }
 
-  /** OnDefault / SetDefaultAdvancedGraphicsOptions. */
+  /** Default: put the advanced graphics settings back to their defaults. */
   resetToDefaults(){
     this.draftFrameBuffer = DEFAULT_FRAME_BUFFER;
     this.draftAnisotropy = DEFAULT_ANISOTROPY;
@@ -339,7 +340,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
     OdysseyLightSettings.applyVideoQualityLimits(GameState);
     void GameState.iniConfig.save();
 
-    // HandleInputEvent → SetUpOptions after pop.
+    // Reload the controls once the box over this screen closes.
     const parent = this.manager?.MenuGraphics;
     if(parent?.CB_SHADOWS){
       parent.CB_SHADOWS.setValue(GameState.iniConfig.getProperty(INI_SHADOWS) == 1);
@@ -487,13 +488,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
   }
 
   private normalizeAnisotropy(value: number): number {
-    let level = Math.max(1, Math.floor(Number(value) || DEFAULT_ANISOTROPY));
-    // Snap down to the nearest power of two (anisotropy ladder).
-    let pow = 1;
-    while(pow * 2 <= level && pow < 16){
-      pow *= 2;
-    }
-    return Math.min(pow, this.getMaxAnisotropy());
+    return normalizeAnisotropy(value, this.getMaxAnisotropy());
   }
 
   private normalizeAntiAlias(value: number): number {

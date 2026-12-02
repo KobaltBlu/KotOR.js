@@ -43,10 +43,11 @@ export class MenuAbilities extends K1_MenuAbilities {
     this.gui_resref = 'abilities_p';
     this.background = 'blackfill';
     this.voidFill = true;
+    this.powerCostShowsAlignment = false;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
-    // Reuse K1 Skills/Powers/Feats handlers — abilities_p shares control names.
+    // abilities_p shares KotOR's control names, so the KotOR handlers work as they are.
     await super.menuControlInitializer(skipInit);
   }
 

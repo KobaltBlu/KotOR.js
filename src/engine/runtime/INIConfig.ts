@@ -18,6 +18,11 @@ export class INIConfig {
   ini_path: string;
   defaults: any;
   options: any = {};
+  /**
+   * Browser: the defaults with the game folder's INI over them. The folder can
+   * be read but not written, so saves keep only what differs from this.
+   */
+  private base: any = {};
 
   static defaultConfigs: any = {
     swKotOR: swKotOR.default,
@@ -91,14 +96,39 @@ export class INIConfig {
       }
     }
 
-    // Browser: defaultConfigs on first run, then INI text from localStorage if available
+    // Browser: the defaults, then the game folder's INI (read only), then the
+    // changes saved in localStorage.
+    let fromFile: any = {};
+    try {
+      const buffer = await GameFileSystem.readFile(this.ini_path);
+      fromFile = this.parseIniText(new TextDecoder('utf-8').decode(buffer));
+    } catch {
+      // No INI in the game folder: the defaults stand.
+    }
+    this.base = DeepObject.Merge({}, this.defaults, fromFile);
     try {
       const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(this.storageKey) : null;
-      this.applyDefaults(stored ? this.parseIniText(stored) : {});
+      this.options = DeepObject.Merge({}, this.base, stored ? this.parseIniText(stored) : {});
     } catch (e) {
       console.error(e);
-      this.applyDefaults({});
+      this.options = DeepObject.Merge({}, this.base);
     }
+  }
+
+  /** The options that differ from {@link base}, as nested sections. */
+  private changedOptions(options: any = this.options, base: any = this.base): any {
+    const out: any = {};
+    for (const key of Object.keys(options)) {
+      const value = options[key];
+      const was = base?.[key];
+      if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+        const changed = this.changedOptions(value, typeof was === 'object' && was !== null ? was : {});
+        if (Object.keys(changed).length) out[key] = changed;
+      } else if (String(value) !== String(was)) {
+        out[key] = value;
+      }
+    }
+    return out;
   }
 
   // Code copied from linked Stack Overflow question
@@ -125,10 +155,10 @@ export class INIConfig {
     o[parts[parts.length - 1]] = value;
   }
 
-  toString(): string {
+  toString(options: any = this.options): string {
     const parts: string[] = [];
-    for (const key of Object.keys(this.options)) {
-      parts.push(this.toStringNodeWalker(key, this.options[key]));
+    for (const key of Object.keys(options)) {
+      parts.push(this.toStringNodeWalker(key, options[key]));
     }
     return '\r\n' + parts.join('');
   }
@@ -155,7 +185,7 @@ export class INIConfig {
     }
     try {
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(this.storageKey, this.toString());
+        localStorage.setItem(this.storageKey, this.toString(this.changedOptions()));
       }
     } catch (e) {
       console.error(e);

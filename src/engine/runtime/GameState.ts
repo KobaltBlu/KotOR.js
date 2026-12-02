@@ -5,7 +5,7 @@ import {
   AppearanceManager, AutoPauseManager, TLKManager, CharGenManager, LevelUpManager, CheatConsoleManager, CameraShakeManager, CursorManager, DialogMessageManager,
   FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
   ResolutionManager, TwoDAManager, FactionManager,
-  VideoEffectManager, VideoManager, PazaakManager, UINotificationManager, GuiTimingBarManager, GameOverManager, CutsceneManager, LegalScreenManager, TutorialManager
+  VideoEffectManager, VideoManager, PazaakManager, UINotificationManager, GuiTimingBarManager, GameOverManager, CutsceneManager, LegalScreenManager, TutorialManager, StatusSummaryManager
 } from "@engine/managers";
 
 import type { SWRuleSet } from "@engine/rules/SWRuleSet";
@@ -78,6 +78,7 @@ export class GameState implements EngineContext {
   static PazaakManager: typeof PazaakManager;
   static TutorialManager: typeof TutorialManager;
   static UINotificationManager: typeof UINotificationManager;
+  static StatusSummaryManager: typeof StatusSummaryManager;
   static GuiTimingBarManager: typeof GuiTimingBarManager;
   static GameOverManager: typeof GameOverManager;
   static CutsceneManager: typeof CutsceneManager;

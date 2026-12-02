@@ -128,6 +128,7 @@ export class GameInitializer {
     KotOR.GameState.PazaakManager = KotOR.PazaakManager;
     KotOR.GameState.TutorialManager = KotOR.TutorialManager;
     KotOR.GameState.UINotificationManager = KotOR.UINotificationManager;
+    KotOR.GameState.StatusSummaryManager = KotOR.StatusSummaryManager;
     KotOR.GameState.GuiTimingBarManager = KotOR.GuiTimingBarManager;
     KotOR.GameState.GameOverManager = KotOR.GameOverManager;
     KotOR.GameState.CutsceneManager = KotOR.CutsceneManager;
@@ -225,6 +226,7 @@ export class GameInitializer {
       KotOR.GameState.iniConfig = new KotOR.INIConfig('swkotor.ini', KotOR.INIConfig.defaultConfigs.swKotOR);
     }
     await KotOR.GameState.iniConfig.load();
+    KotOR.applyIniStartupOptions(KotOR.GameState.iniConfig);
     KotOR.GameState.SWRuleSet.setIniConfig(KotOR.GameState.iniConfig);
     KotOR.GameState.AutoPauseManager.INIConfig = KotOR.GameState.iniConfig;
 

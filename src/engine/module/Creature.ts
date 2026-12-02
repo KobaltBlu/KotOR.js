@@ -218,6 +218,7 @@ import { isDoor } from "@engine/module/guards/isDoor";
 import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 
 
 /**
@@ -3628,22 +3629,27 @@ export class Creature extends GameObject {
     const driveMax = coalesceDriveMaxSpeed(appearance?.drivemaxspeed ?? 0);
     const vmax = limits.maxSpeed * (this.movementSpeed > 0 ? this.movementSpeed : 1);
 
+    // Combat Movement off: the movement input counts as zero while in combat mode.
+    const inputBlocked = isCombatMovementBlocked(this, GameState.iniConfig);
+    const axisForward = inputBlocked ? 0 : ctrl.axisForward;
+    const axisRight = inputBlocked ? 0 : ctrl.axisRight;
+
     // cameraRelativeDesired applies walk ×0.5 on the stick vector only
     const desired = cameraRelativeDesired(
-      ctrl.axisForward,
-      ctrl.axisRight,
+      axisForward,
+      axisRight,
       FollowerCamera.facing,
       walking
     );
     playerKillReleasedAxisVelocity(
       ctrl,
-      ctrl.axisForward,
-      ctrl.axisRight,
+      axisForward,
+      axisRight,
       FollowerCamera.facing
     );
 
     const stickZero =
-      Math.abs(ctrl.axisForward) < 1e-4 && Math.abs(ctrl.axisRight) < 1e-4;
+      Math.abs(axisForward) < 1e-4 && Math.abs(axisRight) < 1e-4;
     const prevAnimSpeed = ctrl.lastAnimMoveSpeed;
 
     const step = playerIntegrateRk4(ctrl, desired.x, desired.y, driveAccl, vmax, delta);

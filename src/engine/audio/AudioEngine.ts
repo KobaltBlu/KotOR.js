@@ -525,7 +525,19 @@ export class AudioEngine {
     }
   }
 
+  /** The Force Software sound option: the EAX environment (reverb) stays off. */
+  static ForceSoftware = false;
+
+  /** The EAX sound option: 0 keeps the EAX environment (reverb) off. */
+  static EAXLevel = 3;
+
+  /** Re-apply the reverb after Force Software or EAX changes (on while a room environment is set). */
+  applyForceSoftware(){
+    this.setReverbState(this.currentEnvironment >= 0);
+  }
+
   setReverbState(eaxEnabled = false){
+    eaxEnabled = eaxEnabled && !AudioEngine.ForceSoftware && AudioEngine.EAXLevel > 0;
     if(eaxEnabled === this.reverbEnabled) return;
     this.reverbEnabled = eaxEnabled;
 

@@ -13,8 +13,10 @@ import {
 import { CharGenAttribute } from "@core/enums/chargen/CharGenAttribute";
 import { TalentFeat } from "@engine/talents/TalentFeat";
 import { TalentSpell } from "@engine/talents/TalentSpell";
+import type { CreatureClass } from "@engine/combat/CreatureClass";
 import { recommendedForcePowers } from "@engine/rules/force-power-chart";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { type FeatChooser, featPickSlots, featPicksFit, featRequirementsMet } from "@engine/rules/feat-choice";
 
 /**
  * Session state for the in-game level-up wizard (GUI).
@@ -27,6 +29,8 @@ export class LevelUpManager {
   static skillsStepDone = false;
   static featsStepDone = false;
   static powersStepDone = false;
+  /** Opened from the character screen in TSL: the first step's Back, and Cancel, leave without levelling. */
+  static canCancel = false;
 
   static clear() {
     LevelUpManager.creature = null;
@@ -36,6 +40,7 @@ export class LevelUpManager {
     LevelUpManager.skillsStepDone = false;
     LevelUpManager.featsStepDone = false;
     LevelUpManager.powersStepDone = false;
+    LevelUpManager.canCancel = false;
   }
 
   static begin(creature: Creature): boolean {
@@ -101,11 +106,12 @@ export class LevelUpManager {
    * ShowLevelUpGUI → ShowLevelUpGUI
    * creates GUI (MAINCG / CharGenMain) hosting LEVELUPPNL.
    */
-  static async showLevelUpGUIAsync(creature?: Creature): Promise<boolean> {
+  static async showLevelUpGUIAsync(creature?: Creature, canCancel: boolean = false): Promise<boolean> {
     const target = creature || GameState.PartyManager.getCurrentPlayer?.() || GameState.PartyManager?.party?.[0];
     if(!target || !target.canLevelUp()) return false;
     await GameState.MenuManager.EnsureLevelUpMenus();
     if(!LevelUpManager.begin(target)) return false;
+    LevelUpManager.canCancel = canCancel;
     const main = GameState.MenuManager?.CharGenMain;
     const panel = GameState.MenuManager?.MenuLevelUp;
     if(!main || !panel){
@@ -117,11 +123,11 @@ export class LevelUpManager {
     return true;
   }
 
-  static showLevelUpGUI(creature?: Creature): boolean {
+  static showLevelUpGUI(creature?: Creature, canCancel: boolean = false): boolean {
     const target = creature || GameState.PartyManager.getCurrentPlayer?.() || GameState.PartyManager?.party?.[0];
     if(!target || !target.canLevelUp()) return false;
     // Fire-and-forget ensure + open; NWScript gets optimistic TRUE if canLevelUp
-    void LevelUpManager.showLevelUpGUIAsync(target);
+    void LevelUpManager.showLevelUpGUIAsync(target, canCancel);
     return true;
   }
 
@@ -169,18 +175,9 @@ export class LevelUpManager {
     }
     creature.skillPoints = draft.skillPointsRemaining | 0;
 
-    // Granted feats at this class level
-    const feats = GameState.SWRuleSet?.feats;
-    if(feats){
-      for(let i = 0; i < feats.length; i++){
-        const feat = feats[i];
-        if(!feat || feat.constant == '****') continue;
-        if(!cls.isFeatAvailable?.(feat)) continue;
-        const status = cls.getFeatStatus(feat);
-        if(status == 3 && cls.getFeatGrantedLevel(feat) === draft.newClassLevel){
-          creature.addFeat(TalentFeat.From2DA(feat));
-        }
-      }
+    // Feats the class grants by this level (the class level is already raised).
+    for(const featId of LevelUpManager.grantedFeatIds(creature, cls, cls.level)){
+      creature.addFeat(new TalentFeat(featId));
     }
 
     for(let i = 0; i < draft.feats.length; i++){
@@ -202,6 +199,11 @@ export class LevelUpManager {
         cls.addSpell(new TalentSpell(id));
       }
     }
+    for(const id of draft.grantedSpells || []){
+      if(!creature.getHasSpell(id)){
+        cls.addSpell(new TalentSpell(id));
+      }
+    }
 
     // : set current HP to max after level-up
     try{
@@ -217,6 +219,75 @@ export class LevelUpManager {
     LevelUpManager.fireOnPlayerLevelUp(creature);
     creature.levelStats.push(levelStatRecordFromDraft(draft));
     return true;
+  }
+
+  /** Feats `cls` grants by `classLevel` that the creature does not have yet. */
+  static grantedFeatIds(creature: Creature, cls: CreatureClass, classLevel: number): number[] {
+    const out: number[] = [];
+    const feats = GameState.SWRuleSet?.feats;
+    if(!feats || !cls) return out;
+    for(let i = 0; i < feats.length; i++){
+      const feat = feats[i];
+      if(!feat || feat.constant == '****') continue;
+      if(!cls.isFeatAvailable?.(feat)) continue;
+      if(cls.getFeatStatus(feat) != 3) continue;
+      const granted = cls.getFeatGrantedLevel(feat);
+      if(granted < 0 || granted > classLevel) continue;
+      if(creature.getHasFeat(i)) continue;
+      out.push(i);
+    }
+    return out;
+  }
+
+  /** Whether feat `featId` can join the draft's picks: requirements met and a pick of the right kind left. */
+  static canPickFeat(creature: Creature, draft: LevelUpDraft, cls: CreatureClass, featId: number): boolean {
+    const feat = GameState.SWRuleSet?.feats?.[featId];
+    if(!feat) return false;
+    const chooser = LevelUpManager.featChooser(creature, draft);
+    if(chooser.hasFeat(featId)) return false;
+    if(!featRequirementsMet(feat, chooser)) return false;
+    const slots = [...draft.feats, featId].map((id) => featPickSlots(cls.getFeatStatus(GameState.SWRuleSet.feats[id])));
+    return featPicksFit(slots, draft.normalFeatPicks | 0, draft.bonusFeatPicks | 0);
+  }
+
+  /** The class a draft levels. */
+  static draftClass(creature: Creature, draft: LevelUpDraft): CreatureClass | undefined {
+    return creature.classes.find((c) => c.id === draft.classId);
+  }
+
+  /** Feats this level-up grants without a pick. */
+  static draftGrantedFeats(creature: Creature, draft: LevelUpDraft): number[] {
+    const cls = LevelUpManager.draftClass(creature, draft);
+    return cls ? LevelUpManager.grantedFeatIds(creature, cls, draft.newClassLevel) : [];
+  }
+
+  /**
+   * The character as the feat chart judges it: after this level-up when a
+   * draft is given (new level, attack bonus and ability bump, the skills and
+   * feats taken this level), as it stands otherwise.
+   */
+  static featChooser(creature: Creature, draft: LevelUpDraft | null, chosen: number[] = []): FeatChooser {
+    let bab = creature.getBaseAttackBonus?.() | 0;
+    let granted: number[] = [];
+    if(draft){
+      const cls = LevelUpManager.draftClass(creature, draft);
+      if(cls){
+        bab += (cls.attackBonuses?.[draft.newClassLevel - 1]?.bab ?? 0) - cls.getBaseAttackBonus();
+      }
+      granted = LevelUpManager.draftGrantedFeats(creature, draft);
+    }
+    const bump = (index: LevelUpAbilityIndex) => (draft && draft.attributeIndex === index ? 1 : 0);
+    return {
+      level: draft ? draft.newTotalLevel : Math.max(1, creature.getTotalClassLevel?.() | 0),
+      baseAttackBonus: bab,
+      str: (creature.str | 0) + bump(LevelUpAbilityIndex.STR),
+      dex: (creature.dex | 0) + bump(LevelUpAbilityIndex.DEX),
+      int: (creature.int | 0) + bump(LevelUpAbilityIndex.INT),
+      wis: (creature.wis | 0) + bump(LevelUpAbilityIndex.WIS),
+      hasFeat: (id) => !!creature.getHasFeat(id) || chosen.indexOf(id) >= 0 || granted.indexOf(id) >= 0
+        || (!!draft && draft.feats.indexOf(id) >= 0),
+      canUseSkill: (id) => ((draft?.skillRankChanges?.[id] | 0) > 0) || !!creature.getCanUseSkill?.(id),
+    };
   }
 
   /** Mod_OnPlrLvlUp after successful LevelUp. */
@@ -274,6 +345,7 @@ export class LevelUpManager {
           if(feat.getRecom?.(cls) != recom) continue;
           if(creature.getHasFeat(i) || draft.feats.indexOf(i) >= 0) continue;
           if(cls.isFeatAvailable && !cls.isFeatAvailable(feat)) continue;
+          if(!LevelUpManager.canPickFeat(creature, draft, cls, i)) continue;
           if(addFeatToDraft(draft, i)){
             remaining = draft.featPicksRemaining;
           }

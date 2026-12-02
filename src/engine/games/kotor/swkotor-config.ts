@@ -8,7 +8,7 @@ export default {
     "Number 2D Voices": "24",
     "2D3D Bias": "1.00",
     "Force Software": "0",
-    "EAX": "0",
+    "EAX": "3",
     "Sound Init": "0",
     "Disable Sound": "0"
   },
@@ -17,7 +17,7 @@ export default {
     "Anisotropy": "1",
     "Frame Buffer": "1",
     "Anti Aliasing": "0",
-    "Texture Quality": "0",
+    "Texture Quality": "2",
     "Grass": "1",
     "Soft Shadows": "1",
     "Shadows": "1",

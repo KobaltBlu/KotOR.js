@@ -57,8 +57,8 @@ export class MenuUpgradeSelect extends GameMenu {
     return new Promise<void>((resolve) => {
       this.btnSelectedColor = this.BTN_LIGHTSABER.border.color.clone();
       this.btnNormalColor = this.BTN_MELEE.border.color.clone();
-      // OnTypeSelected: a category opens its item list; hovering one makes it
-      // the target of Upgrade Items (OnEnter).
+      // A category opens its item list; hovering one makes it the target of
+      // Upgrade Items.
       const categories: [GUIButton, UpgradeCategoryKey][] = [
         [this.BTN_LIGHTSABER, 'LIGHTSABER'],
         [this.BTN_RANGED, 'RANGED'],

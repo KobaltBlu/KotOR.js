@@ -1,6 +1,23 @@
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { MenuJournal as K1_MenuJournal } from "@engine/games/kotor/menu/MenuJournal";
 import { GUIJournalItem } from "@engine/games/tsl/gui/GUIJournalItem";
+import { GameState } from "@engine/runtime/GameState";
+import type { JournalEntry } from "@engine/world/JournalEntry";
+import type { GuiRGB } from "@engine/gui/guiTextPalette";
+
+enum JournalQuestMode {
+  ACTIVE = 0,
+  COMPLETED = 1,
+}
+
+const STRREF_ACTIVE_QUESTS_BY = 49145;
+const STRREF_COMPLETED_QUESTS_BY = 49146;
+
+/** Text colour of the sort button in use. */
+const SORT_COLOR_SELECTED = { r: 1, g: 1, b: 0 };
+
+/** TSL marks quests added or updated since the player last looked in orange. */
+const NEW_QUEST_COLOUR: GuiRGB = { r: 0.95, g: 0.66, b: 0.3 };
 
 enum JournalSort {
   RECIEVED = 0,
@@ -48,58 +65,73 @@ export class MenuJournal extends K1_MenuJournal {
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
 
-      this.BTN_MESSAGES = this.getControlByName('BTN_MESSAGES');
+      this.BTN_EXIT.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.close();
+      });
+      this._button_b = this.BTN_EXIT;
 
       this.BTN_MESSAGES.addEventListener('click', (e) => {
         e.stopPropagation();
         this.close()
         this.manager.MenuMessages.open();
       });
-      
+
       this.LB_ITEMS.setProtoBuilder(GUIJournalItem);
-      this.LB_ITEMS.onSelect = (node: any) => {
-        console.log(node);
+      this.LB_ITEMS.onSelected = (item: JournalEntry) => {
+        this.selected = item;
+        if(!this.fillingList) this.noteSeen(item);
+        this.UpdateSelected();
       };
 
-      this.BTN_FILTER_TIME.addEventListener('click', (e) => {
+      // The button names the list being shown; clicking it swaps to the other one.
+      this.BTN_SWAPTEXT.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.sort = JournalSort.RECIEVED;
+        this.swapQuestList();
         this.updateList();
+        this.UpdateLabels();
       });
 
-      this.BTN_FILTER_NAME.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.sort = JournalSort.NAME;
-        this.updateList();
-      });
+      // The layout carries a priority button, but this game only sorts by
+      // time, name and planet.
+      this.BTN_FILTER_PRIORITY?.hide();
 
-      this.BTN_FILTER_PRIORITY.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.sort = JournalSort.PRIORITY;
-        this.updateList();
-      });
-
-      this.BTN_FILTER_PLANET.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.sort = JournalSort.PLANET;
-        this.updateList();
-      });
+      for(const [sort, btn] of this.padSortOrder()){
+        this.filterDefaultColors.set(btn, btn.text.color.clone());
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.sort = sort;
+          this.updateList();
+          this.UpdateLabels();
+        });
+      }
 
       resolve();
     });
   }
 
-  show() {
-    super.show();
+  private filterDefaultColors = new Map<GUIButton, { r: number, g: number, b: number }>();
+
+  UpdateLabels(){
+    this.BTN_SWAPTEXT.setText(GameState.TLKManager.GetStringById(
+      this.mode === JournalQuestMode.ACTIVE ? STRREF_ACTIVE_QUESTS_BY : STRREF_COMPLETED_QUESTS_BY
+    ).Value);
+    for(const [sort, btn] of this.padSortOrder()){
+      const c = sort === this.sort ? SORT_COLOR_SELECTED : (this.filterDefaultColors.get(btn) ?? SORT_COLOR_SELECTED);
+      btn.setTextColor(c.r, c.g, c.b);
+    }
   }
-  
+
+  protected newQuestColour(): GuiRGB {
+    return NEW_QUEST_COLOUR;
+  }
+
 
   /** Sort buttons in the order the d-pad steps through them. */
   protected padSortOrder(): [JournalSort, GUIButton][] {
     return [
       [JournalSort.RECIEVED, this.BTN_FILTER_TIME],
       [JournalSort.NAME, this.BTN_FILTER_NAME],
-      [JournalSort.PRIORITY, this.BTN_FILTER_PRIORITY],
       [JournalSort.PLANET, this.BTN_FILTER_PLANET],
     ];
   }

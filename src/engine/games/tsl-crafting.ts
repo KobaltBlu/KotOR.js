@@ -91,7 +91,7 @@ export function parseItemCreateRow(row: any, rowIndex: number): CraftRecipeRow |
   };
 }
 
-/** SetItemList gate: skillLevel <= GetSkillRank(base_skill) + 8 && group match. */
+/** A recipe is listed when skillLevel <= GetSkillRank(base_skill) + 8 && group match. */
 export function chemicalRecipeVisible(
   recipe: CraftRecipeRow,
   group: number,

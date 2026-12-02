@@ -1,8 +1,13 @@
 import type { SWPortrait } from "@engine/rules/SWPortrait";
 import type { SWCreatureAppearance } from "@engine/rules/SWCreatureAppearance";
 
-/** classSelection soundset (CHAR_TYPE). */
+/** The sound set of each class choice: male voices, then female. */
 export const CHARGEN_SLOT_SOUNDSET: readonly number[] = [85, 85, 85, 83, 83, 83];
+
+const CLASS_SOLDIER = 0;
+const CLASS_SCOUNDREL = 2;
+const CLASS_JEDI_GUARDIAN = 3;
+const CLASS_JEDI_CONSULAR = 4;
 
 export interface CharGenPortraitEntry {
   portraitId: number;
@@ -10,9 +15,10 @@ export interface CharGenPortraitEntry {
 }
 
 /**
- * GetPortraitsList — portraits.2da rows with
- * Sex match + ForPC == 1; appearance column by class:
- * Soldier(0)→Appearance_L, Scout(1)→AppearanceNumber, Scoundrel(2)→Appearance_S.
+ * The portraits.2da rows a new character can pick: the player's sex and
+ * ForPC 1. The body comes from the column for the class's build: large for
+ * Soldier and Jedi Guardian, small for Scoundrel and Jedi Consular, and the
+ * standard one otherwise.
  */
 export function buildCharGenPortraitList(
   portraits: readonly SWPortrait[],
@@ -28,11 +34,9 @@ export function buildCharGenPortraitList(
     if(port.sex != gender) continue;
 
     let appearanceId = -1;
-    if(classId == 0){
+    if(classId == CLASS_SOLDIER || classId == CLASS_JEDI_GUARDIAN){
       appearanceId = port.appearance_l | 0;
-    }else if(classId == 1){
-      appearanceId = port.appearancenumber | 0;
-    }else if(classId == 2){
+    }else if(classId == CLASS_SCOUNDREL || classId == CLASS_JEDI_CONSULAR){
       appearanceId = port.appearance_s | 0;
     }else{
       appearanceId = port.appearancenumber | 0;

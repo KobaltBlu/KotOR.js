@@ -65,5 +65,11 @@ export class CharGenAbilities extends K1_CharGenAbilities {
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(skipInit);
   }
+
+  /** TSL shows every ability's modifier beside its score. */
+  protected bonusLabels(): (GUILabel | undefined)[] {
+    return [this.LBL_BONUS_STR, this.LBL_BONUS_DEX, this.LBL_BONUS_CON,
+      this.LBL_BONUS_WIS, this.LBL_BONUS_INT, this.LBL_BONUS_CHA];
+  }
   
 }

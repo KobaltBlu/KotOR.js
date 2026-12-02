@@ -21,6 +21,8 @@ export class JournalEntry {
   plot_id: string = '';
   state: number = 0;
   time: number = 0;
+  /** Added or updated since the player last looked at it in the journal. */
+  isNew: boolean = false;
 
   category: JournalCategory;
   entry: JournalCategoryEntry;

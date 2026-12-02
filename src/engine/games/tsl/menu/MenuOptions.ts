@@ -7,17 +7,15 @@ import { NWScript } from "@engine/nwscript/NWScript";
 import { MenuOptions as K1_MenuOptions } from "@engine/games/kotor/menu/MenuOptions";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 
-/**
- * description TLKs (TSL).
- */
-const TLK_DESC_LOADGAME = 0xa53c;
-const TLK_DESC_SAVEGAME = 0xa53d;
-const TLK_DESC_GAMEPLAY = 0xa521;
-const TLK_DESC_FEEDBACK = 0x2147a;
-const TLK_DESC_AUTOPAUSE = 0xa523;
-const TLK_DESC_GRAPHICS = 0xbe2f;
-const TLK_DESC_SOUND = 0xbe30;
-const TLK_DESC_QUIT = 0xa53e;
+/** The description shown for each options button. */
+const TLK_DESC_LOADGAME = 42300;
+const TLK_DESC_SAVEGAME = 42301;
+const TLK_DESC_GAMEPLAY = 42273;
+const TLK_DESC_FEEDBACK = 136314;
+const TLK_DESC_AUTOPAUSE = 42275;
+const TLK_DESC_GRAPHICS = 48687;
+const TLK_DESC_SOUND = 48688;
+const TLK_DESC_QUIT = 42302;
 
 /**
  * MenuOptions class.
@@ -149,9 +147,23 @@ export class MenuOptions extends K1_MenuOptions {
     });
   }
 
+  protected buttonDescriptions(): [GUIButton, number][] {
+    return [
+      [this.BTN_LOADGAME, TLK_DESC_LOADGAME],
+      [this.BTN_SAVEGAME, TLK_DESC_SAVEGAME],
+      [this.BTN_GAMEPLAY, TLK_DESC_GAMEPLAY],
+      [this.BTN_FEEDBACK, TLK_DESC_FEEDBACK],
+      [this.BTN_AUTOPAUSE, TLK_DESC_AUTOPAUSE],
+      [this.BTN_GRAPHICS, TLK_DESC_GRAPHICS],
+      [this.BTN_SOUND, TLK_DESC_SOUND],
+      [this.BTN_QUIT, TLK_DESC_QUIT],
+    ];
+  }
+
   show() {
     super.show();
-    this.setDescription(TLK_DESC_LOADGAME);
+    const focused = this.buttonDescriptions().find(([btn]) => btn && btn === this.selectedControl);
+    this.setDescription(focused ? focused[1] : TLK_DESC_LOADGAME);
   }
   
 }

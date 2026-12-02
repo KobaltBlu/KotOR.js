@@ -4,15 +4,16 @@ import { MenuGraphics as K1_MenuGraphics, GUI_OPTIONS_DESC } from "@engine/games
 import type { GFFObject } from "@core/resource/GFFObject";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { findGuiControl, getGuiControlExtent, setGuiControlExtent } from "@engine/gui/guiLayoutEdit";
+import { INI_BRIGHTNESS, sliderToBrightness } from "@engine/render/gpu/brightnessOption";
 
 /**
- * graphics options description TLKs (ctor custom_value / OnEnterSlot).
+ * The description shown for each graphics option.
  */
-const TLK_DESC_GAMMA = 0xa546;
-const TLK_DESC_RESOLUTION = 0xbe43;
-const TLK_DESC_SHADOWS = 0xbe44;
-const TLK_DESC_GRASS = 0xbe45;
-const TLK_DESC_ADVANCED = 0xbe46;
+const TLK_DESC_GAMMA = 42310;
+const TLK_DESC_RESOLUTION = 48707;
+const TLK_DESC_SHADOWS = 48708;
+const TLK_DESC_GRASS = 48709;
+const TLK_DESC_ADVANCED = 48710;
 /** Gap between the GUI Options button and the bottom of the settings box. */
 const GUI_OPTIONS_BOX_INSET = 12;
 
@@ -90,10 +91,15 @@ export class MenuGraphics extends K1_MenuGraphics {
         this.manager.GUIOptions.open();
       });
 
-      this.SLI_GAMMA.onValueChanged = (value: any) => {
-        let contrast = (50 * ((value*2) - 1) )*-1;
-        GameState.canvas.style.filter = 'contrast('+(100 + contrast)+'%)';
+      // The renderer reads the brightness from the INI every frame.
+      this.SLI_GAMMA.onValueChanged = (value: number) => {
+        GameState.iniConfig.setProperty(INI_BRIGHTNESS, sliderToBrightness(Number(value)));
       };
+
+      this.BTN_DEFAULT.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.resetToDefaults();
+      });
 
       this.BTN_RESOLUTION.addEventListener('click', (e) => {
         this.manager.MenuResolutions.open();

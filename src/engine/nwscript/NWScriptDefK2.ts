@@ -5911,12 +5911,6 @@ NWScriptDefK2.Actions = {
           return GameState.PartyManager.SwoopUpgrade2;
         case 2:
           return GameState.PartyManager.SwoopUpgrade3;
-        case 3:
-          return GameState.PartyManager.SwoopUpgrade4;
-        case 4:
-          return GameState.PartyManager.SwoopUpgrade5;
-        case 5:
-          return GameState.PartyManager.SwoopUpgrade6;
       }
       return -1;
     }	
@@ -5950,10 +5944,7 @@ NWScriptDefK2.Actions = {
     name: 'ShowSwoopUpgradeScreen',
     type: NWScriptDataType.VOID,
     args: [],
-    action: function(this: NWScriptInstance, args: []){
-      // TSL — ShowSwoopUpgradeScreen opens swoopup_p.
-      GameState.MenuManager.MenuSwoopUp?.open();
-    }
+    action: function(this: NWScriptInstance, args: []){ }
   },
   786: {
     comment: 'DJS-OEI 1/13/2004\n786: Grants the target a feat without regard for prerequisites.',

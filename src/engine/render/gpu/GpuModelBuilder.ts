@@ -357,7 +357,10 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     material.depthWrite = false;
     textures.addBeaming(material);
   }
-  if (node.transparencyHint) material.transparent = true;
+  // The MDL transparency hint alone never blends a mesh: heads flag their face
+  // skin, eyes and hair with it, and drawing those without depth writes lets
+  // the mouth and the inside of the head show through the face. Real
+  // transparency comes from the texture's alpha rules and alpha controllers.
   if (options.hologram) {
     material.defines.USE_HOLOGRAM = true;
     material.transparent = true;

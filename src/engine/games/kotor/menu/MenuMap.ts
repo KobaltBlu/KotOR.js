@@ -9,6 +9,25 @@ import { MapMode } from "@core/enums/engine/MapMode";
 import { Mouse } from "@engine/controls";
 import type { Waypoint } from "@engine/module/Waypoint";
 import { CExoLocString } from "@core/resource/CExoLocString";
+import { guiTextPalette } from "@engine/gui/guiTextPalette";
+import type { Creature } from "@engine/module/Creature";
+
+/** "Map Note", put before the selected note's text. */
+const TLK_MAP_NOTE = 349;
+/** Why the party can't leave: the area won't let it, it's split up, or enemies have seen it. */
+const TLK_CANT_LEAVE_AREA = 38451;
+const TLK_PARTY_APART = 38452;
+const TLK_ENEMIES_NEAR = 38462;
+/** The party counts as together within 30m of the character in control. */
+const PARTY_TOGETHER_RANGE = 30;
+/** Tutorials: the map, and the Return button. */
+const TUTORIAL_MAP = 13;
+const TUTORIAL_RETURN = 39;
+/** A creature this hostile or worse (reputation 0-10) is an enemy. */
+const HOSTILE_REPUTATION = 10;
+
+const GREY = { r: 0.5, g: 0.5, b: 0.5 };
+const WHITE = { r: 1, g: 1, b: 1 };
 
 /**
  * MenuMap class.
@@ -37,6 +56,12 @@ export class MenuMap extends GameMenu {
   onTransitScript: NWScriptInstance;
   transitScript: string;
   miniMap: LBL_MapView;
+  /** The party can leave from here: party selection and Return work. */
+  canLeave = true;
+  /** Return to the Ebon Hawk is on offer. */
+  canReturn = false;
+  /** What to tell the player when they can't leave. */
+  cantLeaveStrRef = 0;
 
   constructor(){
     super();
@@ -55,22 +80,33 @@ export class MenuMap extends GameMenu {
         e.stopPropagation();
         const mapNote: Waypoint = this.miniMap.onClick();
         if(mapNote && mapNote.mapNote instanceof CExoLocString){
-          this.LBL_MapNote.setText(mapNote.mapNote.getValue())
+          this.setMapNote(mapNote.mapNote.getValue());
         }
       });
 
       this.BTN_PRTYSLCT.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(!this.canLeave){
+          this.showCantLeave();
+          return;
+        }
         this.manager.MenuPartySelection.open();
       });
 
       this.BTN_RETURN.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.close();
-        if(!GameState.module.area.unescapable){
-          if(this.onTransitScript instanceof NWScriptInstance)
-            this.onTransitScript.run();
-        }
+        if(GameState.TutorialManager?.showWindow?.(TUTORIAL_RETURN)) return;
+        this.askReturnToEbonHawk();
+      });
+
+      // Up and down step to the previous and next map note.
+      this.BTN_UP?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cycleMapNote(-1);
+      });
+      this.BTN_DOWN?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cycleMapNote(1);
       });
 
       this.BTN_EXIT.addEventListener('click', (e) => {
@@ -96,6 +132,77 @@ export class MenuMap extends GameMenu {
     });
   }
 
+  /** "Map Note: " and the note, or nothing. */
+  setMapNote(note: string = ''){
+    if(!note){
+      this.LBL_MapNote.setText('');
+      return;
+    }
+    const prefix = GameState.TLKManager.GetStringById(TLK_MAP_NOTE)?.Value ?? '';
+    this.LBL_MapNote.setText(`${prefix}: ${note}`);
+  }
+
+  protected showCantLeave(){
+    GameState.MenuManager.InGameConfirm.fromStringRef(this.cantLeaveStrRef || TLK_CANT_LEAVE_AREA);
+  }
+
+  /** Ask before returning to the Ebon Hawk; on yes, leave the menus and run the return script. */
+  protected askReturnToEbonHawk(){
+    if(!this.canReturn){
+      this.showCantLeave();
+      return;
+    }
+    GameState.MenuManager.InGameConfirm.showConfirmDialog(GameState.PartyManager.ReturnQueryStrRef, () => {
+      this.close();
+      if(this.onTransitScript instanceof NWScriptInstance) this.onTransitScript.run();
+    });
+  }
+
+  /**
+   * Whether the party can leave from here. It can't in an area that forbids it,
+   * when anyone is more than 30m from the character in control, or while an
+   * enemy has eyes on a party member.
+   */
+  protected updateLeaveState(){
+    const party = GameState.PartyManager.party.filter((c) => !!c);
+    const leader = GameState.PartyManager.getCurrentPlayer?.() ?? party[0];
+    this.cantLeaveStrRef = 0;
+    if(GameState.module?.area?.unescapable){
+      this.cantLeaveStrRef = TLK_CANT_LEAVE_AREA;
+    }else if(leader && party.some((c) => c.position.distanceTo(leader.position) > PARTY_TOGETHER_RANGE)){
+      this.cantLeaveStrRef = TLK_PARTY_APART;
+    }else if(this.enemyHasSeenParty(party)){
+      this.cantLeaveStrRef = TLK_ENEMIES_NEAR;
+    }
+    this.canLeave = this.cantLeaveStrRef === 0;
+    this.canReturn = this.canLeave && GameState.PartyManager.ShowReturnToEbonHawk;
+  }
+
+  protected enemyHasSeenParty(party: Creature[]): boolean {
+    const creatures = (GameState.module?.area?.creatures ?? []) as Creature[];
+    return creatures.some((other) => {
+      if(!other || party.includes(other) || other.isDead?.()) return false;
+      return party.some((member) =>
+        GameState.FactionManager.GetReputation(member, other) <= HOSTILE_REPUTATION &&
+        other.hasSeenObject?.(member)
+      );
+    });
+  }
+
+  /** Party selection and Return in their usable or greyed-out colours. */
+  protected colourLeaveButtons(){
+    const standard = guiTextPalette().standard;
+    const paint = (btn: GUIButton, on: boolean) => {
+      if(!btn) return;
+      const text = on ? standard : GREY;
+      const border = on ? WHITE : GREY;
+      btn.setTextColor(text.r, text.g, text.b);
+      btn.setBorderColor(border.r, border.g, border.b);
+    };
+    paint(this.BTN_PRTYSLCT, this.canLeave);
+    paint(this.BTN_RETURN, this.canReturn);
+  }
+
   update(delta = 0) {
     super.update(delta);
     if (!this.bVisible)
@@ -104,7 +211,7 @@ export class MenuMap extends GameMenu {
     if (!GameState.module.area.miniGame) {
       const oPC = GameState.PartyManager.getCurrentPlayer();
 
-      // update minimap — full map uses creature yaw (SetPartyMemberWorldOrientation)
+      // Centre the map on the character in control, turned to the way the camera faces.
       this.miniMap.setPosition(oPC.position.x, oPC.position.y);
       this.miniMap.setRotation(GameState.FollowerCamera.facing - Math.PI / 2);
       this.miniMap.updateMousePosition(
@@ -131,14 +238,14 @@ export class MenuMap extends GameMenu {
     if (this.onOpenScript instanceof NWScriptInstance)
       this.onOpenScript.run();
 
-    this.LBL_MapNote.setText('');
+    this.LBL_Area?.setText(GameState.module?.area?.areaName?.getValue?.() ?? '');
     this.miniMap.mapNoteSelected = this.miniMap.areaMap.getRevealedMapNotes()[0];
-    if(this.miniMap.mapNoteSelected){
-      this.LBL_MapNote.setText(this.miniMap.mapNoteSelected.mapNote.getValue());
-    }
+    this.setMapNote(this.miniMap.mapNoteSelected?.mapNote?.getValue?.() ?? '');
 
-    this.BTN_PRTYSLCT.disableSelection = (GameState.module.area.unescapable);
-    this.BTN_RETURN.disableSelection = (GameState.module.area.unescapable);
+    this.updateLeaveState();
+    this.BTN_RETURN?.setText(GameState.TLKManager.GetStringById(GameState.PartyManager.ReturnStrRef)?.Value ?? '');
+    this.colourLeaveButtons();
+    GameState.TutorialManager?.showWindow?.(TUTORIAL_MAP);
   }
 
   triggerControllerBumperLPress() {
@@ -160,7 +267,7 @@ export class MenuMap extends GameMenu {
       : (at + step + notes.length) % notes.length;
     const note = notes[index];
     this.miniMap.mapNoteSelected = note;
-    this.LBL_MapNote.setText(note?.mapNote?.getValue?.() ?? '');
+    this.setMapNote(note?.mapNote?.getValue?.() ?? '');
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
   }
 

@@ -13,7 +13,7 @@ import { MainMenu as K1_MainMenu } from "@engine/games/kotor/menu/MainMenu";
 /**
  * MainMenu class.
  *
- * (mainmenu8x6_p) — TSL adds Music between Movies and Options.
+ * TSL's title screen, which adds Music between Movies and Options.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *

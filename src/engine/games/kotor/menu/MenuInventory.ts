@@ -15,6 +15,10 @@ import {
   type InventoryListNode,
   unwrapInventoryListNode,
 } from "@engine/games/inventory-menu-utils";
+import { TLK_ITEM_USE_COMBAT_ROUND } from "@engine/module/Item";
+
+/** Tutorial window shown when the inventory opens. */
+const TUTORIAL_INVENTORY = 20;
 
 /**
  * MenuInventory class.
@@ -44,7 +48,7 @@ export class MenuInventory extends GameMenu {
   BTN_EXIT: GUIButton;
 
   selected: InventoryListNode | undefined;
-  /** activating_item_id — refresh selection after InstantUseItem. */
+  /** The item just used, so the list keeps it selected after refreshing. */
   protected activatingItem: Item | undefined;
   protected activatedScroll: number = 0;
   protected activatedIndex: number = -1;
@@ -98,7 +102,7 @@ export class MenuInventory extends GameMenu {
         this.useSelectedItem();
       });
 
-      // BTN_QUESTITEMS → SetNextFilter (X button cycles K1 filters 0–5).
+      // The filter button (X) steps through KotOR's six filters.
       this.BTN_QUESTITEMS?.addEventListener('click', (e) => {
         e.stopPropagation();
         cycleK1InventoryFilter();
@@ -130,9 +134,7 @@ export class MenuInventory extends GameMenu {
     this.BTN_QUESTITEMS?.setText(formatQuestItemsButtonText(filter));
   }
 
-  /**
-   * PopulateItemListBox — equipped slots then bag, CheckFilter applied.
-   */
+  /** Equipped items, then the bag, through the current filter. */
   populateItemListBox(preserveSelection: boolean = false){
     const pc = this.getActiveCreature();
     if(!pc){
@@ -200,8 +202,14 @@ export class MenuInventory extends GameMenu {
     const item = unwrapInventoryListNode(this.selected);
     if(!pc || !item) return;
 
+    // In combat each character uses one item a round.
+    if(pc.isHostileCombatEngaged?.() && (pc.instantItemCooldownMs || 0) > 0){
+      GameState.MenuManager.InGameConfirm.fromStringRef(TLK_ITEM_USE_COMBAT_ROUND);
+      return;
+    }
+
     if(!this.canUseSelectedItem()){
-      // CantEquip / NotUseable / FullHealth …: an OK-only message box.
+      // Why it can't be used (can't equip, not usable, already at full health…).
       const strRef = this.selected.inventoryDenyStrRef | 0;
       if(strRef){
         GameState.MenuManager.InGameConfirm.fromStringRef(strRef);
@@ -209,7 +217,7 @@ export class MenuInventory extends GameMenu {
       return;
     }
 
-    // OnControlSelected: InstantUseItem, keep panel open, dirty-refresh list.
+    // Use it at once, keep the panel open and refresh the list.
     this.activatingItem = item;
     this.activatedScroll = this.LB_ITEMS.scroll | 0;
     this.activatedIndex = this.LB_ITEMS.listItems?.indexOf(this.selected) ?? -1;
@@ -287,6 +295,7 @@ export class MenuInventory extends GameMenu {
     this.populateItemListBox();
     this.updateCharacterStats();
     this.updatePartyMemberButtons();
+    GameState.TutorialManager?.showWindow?.(TUTORIAL_INVENTORY);
   }
 
   triggerControllerBumperLPress() {

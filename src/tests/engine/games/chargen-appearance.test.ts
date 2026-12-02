@@ -61,6 +61,11 @@ describe("chargen-appearance helpers", () => {
     expect(scoundrelFemale).toEqual([
       { portraitId: 1, appearanceId: 31 },
     ]);
+
+    // TSL Jedi: Guardian is large, Consular small, Sentinel standard.
+    expect(buildCharGenPortraitList(portraits, 3, 1)).toEqual([{ portraitId: 1, appearanceId: 11 }]);
+    expect(buildCharGenPortraitList(portraits, 4, 1)).toEqual([{ portraitId: 1, appearanceId: 31 }]);
+    expect(buildCharGenPortraitList(portraits, 5, 1)).toEqual([{ portraitId: 1, appearanceId: 21 }]);
   });
 
   it("resolves Appearance_Head from appearance.2da normalhead", () => {
