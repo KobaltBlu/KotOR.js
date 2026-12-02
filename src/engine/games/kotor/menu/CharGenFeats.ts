@@ -110,8 +110,10 @@ export class CharGenFeats extends GameMenu {
     applyLevelUpTitle(this.MAIN_TITLE_LBL, this.levelUpMode);
     if(this.levelUpMode){
       this.creature = GameState.LevelUpManager?.creature || this.creature;
-    }else if(!this.creature){
-      this.creature = GameState.CharGenManager.selectedCreature;
+    }else{
+      // Taking the step again starts over: last time's picks come off.
+      this.revertChosenFeats();
+      this.creature = GameState.CharGenManager.selectedCreature || this.creature;
     }
     this.chosenFeats = [];
     // InitiateFeats

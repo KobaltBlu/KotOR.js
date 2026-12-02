@@ -1,6 +1,3 @@
-import { CharGenCustomStep } from "@engine/managers/CharGenManager";
-import { cancelCharacter } from "@engine/games/kotor/menu/charGenCancel";
-import { GameState } from "@engine/runtime/GameState";
 import type { GUIControl, GUILabel, GUIButton } from "@engine/gui";
 import { CharGenCustomPanel as K1_CharGenCustomPanel } from "@engine/games/kotor/menu/CharGenCustomPanel";
 
@@ -47,61 +44,12 @@ export class CharGenCustomPanel extends K1_CharGenCustomPanel {
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
-    await super.menuControlInitializer(true);
+    await super.menuControlInitializer(skipInit);
     if(skipInit) return;
-    return new Promise<void>((resolve) => {
-      this.BTN_BACK.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.manager.CharGenMain.close();
-        this.manager.CharGenMain.childMenu = this.manager.CharGenQuickOrCustom;
-        this.manager.CharGenMain.open();
-      });
-
-      this.BTN_CANCEL?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        cancelCharacter(GameState.CharGenManager.customStep > CharGenCustomStep.PORTRAIT, this.cancelWarning);
-      });
-
-      this.BTN_STEPNAME1.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.manager.CharGenPortCust.open();
-      });
-
-      this.BTN_STEPNAME2.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if(GameState.CharGenManager.customStep < CharGenCustomStep.ABILITIES) return;
-        this.manager.CharGenAbilities.setCreature(GameState.CharGenManager.selectedCreature);
-        this.manager.CharGenAbilities.open();
-      });
-
-      this.BTN_STEPNAME3.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if(GameState.CharGenManager.customStep < CharGenCustomStep.SKILLS) return;
-        this.manager.CharGenSkills.open();
-      });
-
-      this.BTN_STEPNAME4.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if(GameState.CharGenManager.customStep < CharGenCustomStep.FEATS) return;
-        this.manager.CharGenFeats.setCreature(GameState.CharGenManager.selectedCreature);
-        this.manager.CharGenFeats.open();
-      });
-
-      this.BTN_STEPNAME5.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if(GameState.CharGenManager.customStep < CharGenCustomStep.NAME) return;
-        this.manager.CharGenName.open();
-      });
-
-      this.BTN_STEPNAME6.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if(GameState.CharGenManager.customStep < CharGenCustomStep.PLAY) return;
-        GameState.CharGenManager.finalizeAndStartGame();
-      });
-
-      this.recalculatePosition();
-      resolve();
-    });
+    // The TSL panel is laid out in place already.
+    this.tGuiPanel.offset.x = 0;
+    this.tGuiPanel.offset.y = 0;
+    this.recalculatePosition();
   }
-  
+
 }

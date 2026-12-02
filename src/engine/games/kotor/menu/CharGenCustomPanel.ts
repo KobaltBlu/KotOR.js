@@ -1,5 +1,7 @@
 import { CharGenCustomStep } from "@engine/managers/CharGenManager";
-import { cancelCharacter } from "@engine/games/kotor/menu/charGenCancel";
+import { cancelCharacter, clearCharacterAbilities, clearCharacterFeats } from "@engine/games/kotor/menu/charGenCancel";
+import { styleCharGenBack, styleCharGenSteps, type CharGenStepSlot } from "@engine/games/kotor/menu/charGenSteps";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIControl, GUILabel, GUIButton } from "@engine/gui";
@@ -37,8 +39,8 @@ export class CharGenCustomPanel extends GameMenu {
   BTN_BACK: GUIButton;
   BTN_CANCEL: GUIButton;
 
-  /** The "settings will be lost" warning Cancel asks first (none in K1). */
-  protected cancelWarning: number | undefined = undefined;
+  /** The "your settings will be lost" warning Cancel asks once a step is done. */
+  protected cancelWarning: number | undefined = 48541;
 
   constructor(){
     super();
@@ -53,9 +55,7 @@ export class CharGenCustomPanel extends GameMenu {
     return new Promise<void>((resolve) => {
       this.BTN_BACK.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.manager.CharGenMain.close();
-        this.manager.CharGenMain.childMenu = this.manager.CharGenQuickOrCustom;
-        this.manager.CharGenMain.open();
+        this.stepBack();
       });
 
       this.BTN_CANCEL?.addEventListener('click', (e) => {
@@ -65,38 +65,39 @@ export class CharGenCustomPanel extends GameMenu {
 
       this.BTN_STEPNAME1.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(GameState.CharGenManager.customStep !== CharGenCustomStep.PORTRAIT) return;
         this.manager.CharGenPortCust.open();
       });
 
       this.BTN_STEPNAME2.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.CharGenManager.customStep < CharGenCustomStep.ABILITIES) return;
+        if(GameState.CharGenManager.customStep !== CharGenCustomStep.ABILITIES) return;
         this.manager.CharGenAbilities.setCreature(GameState.CharGenManager.selectedCreature);
         this.manager.CharGenAbilities.open();
       });
 
       this.BTN_STEPNAME3.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.CharGenManager.customStep < CharGenCustomStep.SKILLS) return;
+        if(GameState.CharGenManager.customStep !== CharGenCustomStep.SKILLS) return;
         this.manager.CharGenSkills.open();
       });
 
       this.BTN_STEPNAME4.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.CharGenManager.customStep < CharGenCustomStep.FEATS) return;
+        if(GameState.CharGenManager.customStep !== CharGenCustomStep.FEATS) return;
         this.manager.CharGenFeats.setCreature(GameState.CharGenManager.selectedCreature);
         this.manager.CharGenFeats.open();
       });
 
       this.BTN_STEPNAME5.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.CharGenManager.customStep < CharGenCustomStep.NAME) return;
+        if(GameState.CharGenManager.customStep !== CharGenCustomStep.NAME) return;
         this.manager.CharGenName.open();
       });
 
       this.BTN_STEPNAME6.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.CharGenManager.customStep < CharGenCustomStep.PLAY) return;
+        if(GameState.CharGenManager.customStep !== CharGenCustomStep.PLAY) return;
         GameState.CharGenManager.finalizeAndStartGame();
       });
 
@@ -107,7 +108,7 @@ export class CharGenCustomPanel extends GameMenu {
     });
   }
 
-  /** SetState */
+  /** Make `step` the current step. */
   setState(step: number) {
     GameState.CharGenManager.customStep = step;
     this.applyStepVisibility();
@@ -138,34 +139,51 @@ export class CharGenCustomPanel extends GameMenu {
     this.applyStepVisibility();
   }
 
-  private stepControls(index: number): { btn?: GUIButton; lbl?: GUIControl; num?: GUILabel } {
-    switch(index){
-      case 0: return { btn: this.BTN_STEPNAME1, lbl: this.LBL_1, num: this.LBL_NUM1 };
-      case 1: return { btn: this.BTN_STEPNAME2, lbl: this.LBL_2, num: this.LBL_NUM2 };
-      case 2: return { btn: this.BTN_STEPNAME3, lbl: this.LBL_3, num: this.LBL_NUM3 };
-      case 3: return { btn: this.BTN_STEPNAME4, lbl: this.LBL_4, num: this.LBL_NUM4 };
-      case 4: return { btn: this.BTN_STEPNAME5, lbl: this.LBL_5, num: this.LBL_NUM5 };
-      case 5: return { btn: this.BTN_STEPNAME6, lbl: this.LBL_6, num: this.LBL_NUM6 };
-      default: return {};
+  /**
+   * Back: return to the step before, undoing what it leads into. Back to
+   * abilities clears the abilities and everything after them; in TSL back to
+   * skills also clears the feats. From the first step it returns to the Quick
+   * or Custom choice.
+   */
+  stepBack() {
+    const mgr = GameState.CharGenManager;
+    if(mgr.customStep <= CharGenCustomStep.PORTRAIT){
+      clearCharacterAbilities();
+      this.manager.CharGenMain.close();
+      this.manager.CharGenMain.childMenu = this.manager.CharGenQuickOrCustom;
+      this.manager.CharGenMain.open();
+      return;
     }
+    mgr.customStep--;
+    if(mgr.customStep === CharGenCustomStep.ABILITIES){
+      clearCharacterAbilities();
+    }else if(mgr.customStep === CharGenCustomStep.SKILLS && GameState.GameKey === GameEngineType.TSL){
+      clearCharacterFeats();
+    }
+    this.manager.CharGenMain?.updateAttributes?.();
+    this.applyStepVisibility();
+  }
+
+  private stepSlots(): CharGenStepSlot[] {
+    return [
+      { btn: this.BTN_STEPNAME1, lbl: this.LBL_1, num: this.LBL_NUM1 },
+      { btn: this.BTN_STEPNAME2, lbl: this.LBL_2, num: this.LBL_NUM2 },
+      { btn: this.BTN_STEPNAME3, lbl: this.LBL_3, num: this.LBL_NUM3 },
+      { btn: this.BTN_STEPNAME4, lbl: this.LBL_4, num: this.LBL_NUM4 },
+      { btn: this.BTN_STEPNAME5, lbl: this.LBL_5, num: this.LBL_NUM5 },
+      { btn: this.BTN_STEPNAME6, lbl: this.LBL_6, num: this.LBL_NUM6 },
+    ];
   }
 
   applyStepVisibility() {
-    const unlocked = GameState.CharGenManager.customStep;
-    for(let i = 0; i < 6; i++){
-      const { btn, lbl, num } = this.stepControls(i);
-      if(i <= unlocked){
-        btn?.show();
-        lbl?.show();
-        num?.show();
-        if(btn) btn.disableSelection = false;
-      }else{
-        btn?.hide();
-        lbl?.hide();
-        num?.hide();
-        if(btn) btn.disableSelection = true;
-      }
-    }
+    const step = GameState.CharGenManager.customStep;
+    styleCharGenSteps(this.stepSlots(), step);
+    styleCharGenBack(this.BTN_BACK, step, true);
+  }
+
+  /** B steps back, like the Back button. */
+  triggerControllerBPress() {
+    this.stepBack();
   }
 
   show() {

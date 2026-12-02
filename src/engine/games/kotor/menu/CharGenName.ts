@@ -3,6 +3,9 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIEditBox } from "@engine/gui";
 
+/** "You must specify a name." */
+const TLK_NAME_REQUIRED = 42360;
+
 /**
  * CharGenName class.
  *
@@ -32,7 +35,7 @@ export class CharGenName extends GameMenu {
     await super.menuControlInitializer();
     if(skipInit) return;
     return new Promise<void>((resolve) => {
-      // max length 0x12
+      // Names are at most 18 characters.
       this.NAME_BOX_EDIT.setMaxLength(18);
 
       this.BTN_BACK.addEventListener('click', (e) => {
@@ -42,11 +45,14 @@ export class CharGenName extends GameMenu {
 
       this.END_BTN.addEventListener('click', (e) => {
         e.stopPropagation();
-        GameState.CharGenManager.setCreatureName(this.NAME_BOX_EDIT.getValue());
-        this.manager.CharGenQuickPanel?.nameCreationCompleted?.();
-        this.manager.CharGenCustomPanel?.nameCreationCompleted?.();
-        this.manager.CharGenMain?.updateAttributes?.();
-        this.close();
+        this.acceptName();
+      });
+
+      // Enter in the name box is the same as Done.
+      this.addEventListener('keydown', (e: KeyboardEvent) => {
+        if(e.key !== 'Enter') return;
+        e.preventDefault?.();
+        this.acceptName();
       });
 
       this.BTN_RANDOM.addEventListener('click', (e) => {
@@ -55,6 +61,26 @@ export class CharGenName extends GameMenu {
       });
       resolve();
     });
+  }
+
+  /** Done: an empty name is refused with a notice; trailing spaces are dropped. */
+  acceptName() {
+    const name = String(this.NAME_BOX_EDIT.getValue() ?? '').replace(/ +$/, '');
+    if(!String(this.NAME_BOX_EDIT.getValue() ?? '').length){
+      this.manager.InGameConfirm.fromStringRef(TLK_NAME_REQUIRED);
+      this.manager.InGameConfirm.open();
+      return;
+    }
+    GameState.CharGenManager.setCreatureName(name);
+    // Only the panel this name was opened from moves on.
+    const panel = this.manager.CharGenMain?.childMenu;
+    if(panel === this.manager.CharGenQuickPanel){
+      this.manager.CharGenQuickPanel.nameCreationCompleted();
+    }else if(panel === this.manager.CharGenCustomPanel){
+      this.manager.CharGenCustomPanel.nameCreationCompleted();
+    }
+    this.manager.CharGenMain?.updateAttributes?.();
+    this.close();
   }
 
   show() {

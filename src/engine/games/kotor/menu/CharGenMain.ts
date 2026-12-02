@@ -257,8 +257,19 @@ export class CharGenMain extends GameMenu {
     super.hide();
   }
 
+  /** The before/after save, vitality and defense labels are in the layout but never used. */
+  private hideUnusedLabels() {
+    for(const lbl of [
+      this.OLD_FORT_LBL, this.OLD_REFL_LBL, this.OLD_WILL_LBL, this.OLD_VIT_LBL, this.OLD_DEF_LBL,
+      this.FORT_ARROW_LBL, this.REFL_ARROW_LBL, this.WILL_ARROW_LBL, this.VIT_ARROW_LBL, this.DEF_ARROW_LBL,
+    ]){
+      lbl?.hide();
+    }
+  }
+
   show() {
     super.show();
+    this.hideUnusedLabels();
     if(this.levelUpMode){
       this.LBL_LEVEL?.show();
       this.LBL_LEVEL_VAL?.show();

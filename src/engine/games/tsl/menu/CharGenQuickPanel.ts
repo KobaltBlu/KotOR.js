@@ -1,6 +1,3 @@
-import { CharGenQuickStep } from "@engine/managers/CharGenManager";
-import { cancelCharacter } from "@engine/games/kotor/menu/charGenCancel";
-import { GameState } from "@engine/runtime/GameState";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { CharGenQuickPanel as K1_CharGenQuickPanel } from "@engine/games/kotor/menu/CharGenQuickPanel";
 
@@ -38,42 +35,12 @@ export class CharGenQuickPanel extends K1_CharGenQuickPanel {
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
-    await super.menuControlInitializer(true);
+    await super.menuControlInitializer(skipInit);
     if(skipInit) return;
-    return new Promise<void>((resolve) => {
-      this.BTN_STEPNAME1.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.manager.CharGenPortCust.open();
-      });
-
-      this.BTN_STEPNAME2.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if(GameState.CharGenManager.quickStep < CharGenQuickStep.NAME) return;
-        this.manager.CharGenName.open();
-      });
-
-      this.BTN_STEPNAME3.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if(GameState.CharGenManager.quickStep < CharGenQuickStep.PLAY) return;
-        GameState.CharGenManager.finalizeAndStartGame();
-      });
-
-      this.BTN_BACK.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.manager.CharGenMain.close();
-        this.manager.CharGenMain.childMenu = this.manager.CharGenQuickOrCustom;
-        this.manager.CharGenMain.open();
-      });
-
-      this.BTN_CANCEL?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        cancelCharacter(GameState.CharGenManager.quickStep > CharGenQuickStep.PORTRAIT, this.cancelWarning);
-      });
-
-      this.BTN_BACK.reattach(this.tGuiPanel);
-      this.recalculatePosition();
-      resolve();
-    });
+    // The TSL panel is laid out in place already.
+    this.tGuiPanel.offset.x = 0;
+    this.tGuiPanel.offset.y = 0;
+    this.recalculatePosition();
   }
-  
+
 }
