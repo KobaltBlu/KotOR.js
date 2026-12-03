@@ -29,6 +29,8 @@ import { MathUtils, Vector3 } from "@math";
 import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import {
   hasWalkLineClear,
   WalkLineHitCode,
@@ -218,7 +220,13 @@ export class ActionPhysicalAttacks extends Action {
     const choreographed = duel.choreographed;
     const desired = desiredAttackRange(this.owner, this.target, choreographed);
     const max = maxAttackRange(this.owner, this.target, choreographed);
-    const dist = Utility.Distance2D(this.owner.position, this.target.position);
+    // Doors and placeables are measured (and sighted) to their use point (the
+    // nearest action point), creatures to their origin. Measuring a placeable's origin
+    // left a melee attacker parked at the use point, out of range, forever.
+    const rangePoint = (isDoor(this.target) || isPlaceable(this.target))
+      ? getNearestActionPoint(this.target, this.owner.position, this.owner)
+      : this.target.position;
+    const dist = Utility.Distance2D(this.owner.position, rangePoint);
     const distSq = dist * dist;
     const maxSq = max * max;
     const desiredSq = desired * desired;
@@ -237,7 +245,7 @@ export class ActionPhysicalAttacks extends Action {
       tooClose = latch.tooClose;
       this.meleeBackoffActive = latch.active;
     }
-    const hasLos = hasCombatLineOfSight(this.owner, this.target, max);
+    const hasLos = hasCombatLineOfSight(this.owner, this.target, max, rangePoint);
     const needCloseOrBack =
       tooFar ||
       (tooClose && !isPartyMember && !this.owner.isRangedEquipped()) ||
@@ -267,7 +275,7 @@ export class ActionPhysicalAttacks extends Action {
       const jumpLos = hasLos || (
         tooFar &&
         !!this.owner.getHasFeat?.(CombatFeatType.FORCE_JUMP) &&
-        hasCombatLineOfSight(this.owner, this.target, dist + 1)
+        hasCombatLineOfSight(this.owner, this.target, dist + 1, rangePoint)
       );
       if(!isBackoff && jumpLos){
         const featOut = { featId: this.getParameter<number>(6) | 0 };
