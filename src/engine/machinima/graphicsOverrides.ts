@@ -56,6 +56,29 @@ export const ALL_ENHANCED: Readonly<GraphicsOverrides> = Object.freeze({
   grassDistance: 2,
 });
 
+/**
+ * The original game's look, for the "before" half of a before/after: every
+ * enhanced feature off, while the original's own effects (bloom, lens flares,
+ * grass) stay as the original game draws them.
+ */
+export const ORIGINAL_GRAPHICS: Readonly<GraphicsOverrides> = Object.freeze({
+  ambientOcclusion: 0,
+  contactShadows: 0,
+  volumetricFog: 0,
+  screenSpaceReflections: 0,
+  roomReflections: 0,
+  waterReflections: 0,
+  enhancedWater: 0,
+  toneMapping: 0,
+  autoExposure: 0,
+  temporalAA: 0,
+  bloom: 1,
+  lensFlares: 1,
+  grass: 1,
+  grassQuality: 2,
+  grassDistance: 2,
+});
+
 export function isGraphicsName(name: string): name is GraphicsName {
   return Object.prototype.hasOwnProperty.call(GRAPHICS_KEYS, name);
 }

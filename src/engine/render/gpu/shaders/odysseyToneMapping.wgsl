@@ -9,7 +9,7 @@
 // partly adapting, so dark places stay darker than bright ones.
 // fs_tonemap applies the exposure and the curve: 1 neutral (only highlights
 // above 0.76 roll off), 2 filmic (ACES fit, pre-scaled so mid grey stays
-// put); 0 exposure only.
+// put, shadows below it left as authored); 0 exposure only.
 
 struct Params {
   // x mode (0 none, 1 neutral, 2 filmic), y auto exposure on, z frame seconds, w key.
@@ -34,6 +34,11 @@ struct ExposureState {
 const GRID: u32 = 64u;
 const GAMMA: f32 = 2.2;
 const FILMIC_PRESCALE: f32 = 0.72;
+// Linear values below FILMIC_TOE_END keep their authored value; from there to
+// mid grey (FILMIC_PIVOT, where the ACES fit gives back what it is given)
+// they ease onto the curve.
+const FILMIC_TOE_END: f32 = 0.02;
+const FILMIC_PIVOT: f32 = 0.18;
 
 // Luminance below this is black, not dark: it does not count.
 const BLACK: f32 = 0.002;
@@ -118,9 +123,21 @@ fn neutral(color: vec3<f32>) -> vec3<f32> {
 }
 
 // ACES filmic fit (Narkowicz).
-fn filmic(color: vec3<f32>) -> vec3<f32> {
+fn aces(color: vec3<f32>) -> vec3<f32> {
   let x = color * FILMIC_PRESCALE;
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// The ACES curve above mid grey (its contrast and highlight shoulder), the
+// scene as authored below it. ACES's own toe takes shadows to about a sixth
+// of their linear value, and the game's dark areas (Kashyyyk's Shadowlands,
+// the Ebon Hawk at night) are lit almost entirely in that range: they would
+// go black. The blend runs from FILMIC_TOE_END up to mid grey, where the
+// curve passes through unchanged, and keeps it monotone.
+fn filmic(color: vec3<f32>) -> vec3<f32> {
+  let curve = aces(color);
+  let t = smoothstep(vec3<f32>(FILMIC_TOE_END), vec3<f32>(FILMIC_PIVOT), color);
+  return mix(color, curve, t);
 }
 
 @fragment

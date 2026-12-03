@@ -61,6 +61,26 @@ describe('validateTrack', () => {
     expect(errors.some((e) => e.startsWith('cues[1].type'))).toBe(true);
   });
 
+  it('takes props in hand on the mark and a flourish cue', () => {
+    const good = validateTrack(track({
+      mark: { pos: [0, 0, 0], facing: 0, equip: { rightHand: 'g_w_lghtsbr01', leftHand: null } },
+      cues: [{ t: 1, type: 'flourish', tag: 'pc', hold: 4 }],
+    }));
+    expect(good.errors).toEqual([]);
+    expect(good.track!.mark!.equip).toEqual({ rightHand: 'g_w_lghtsbr01', leftHand: null });
+
+    const bad = validateTrack(track({
+      mark: { pos: [0, 0, 0], facing: 0, equip: { tail: 'x', rightHand: '' } as never },
+      cues: [{ t: 1, type: 'flourish', hold: -1 } as never],
+    }));
+    expect(bad.errors).toEqual(expect.arrayContaining([
+      'mark.equip.tail is not a hand (rightHand or leftHand)',
+      'mark.equip.rightHand must be an item template or null',
+      'cues[0].tag must be a string',
+      'cues[0].hold must be a number ≥ 0',
+    ]));
+  });
+
   it('needs at least one key', () => {
     expect(validateTrack({ name: 'x', cameraKeys: [] }).errors).toContain('cameraKeys must have at least one key');
   });
@@ -75,6 +95,79 @@ describe('validateTrack', () => {
     expect(trackDuration(track())).toBe(4);
     expect(trackDuration(track({ cues: [{ t: 6, type: 'fade', dir: 'out' }] }))).toBe(6);
     expect(trackDuration(track({ duration: 9 }))).toBe(9);
+  });
+
+  it('accepts script and cast cues and checks their fields', () => {
+    const good = validateTrack(track({
+      cues: [
+        { t: 1, type: 'script', tag: 'end_comp02', script: 'k_pend_comp09' },
+        { t: 2, type: 'cast', tag: 'pc', spell: 25, target: 'end_sith04' },
+        { t: 3, type: 'cast', tag: 'pc', spell: 26, target: [1, 2, 0], instant: true },
+      ],
+    }));
+    expect(good.errors).toEqual([]);
+    const bad = validateTrack(track({
+      cues: [
+        { t: 1, type: 'script', tag: 'x', script: ' ' },
+        { t: 2, type: 'cast', tag: 'pc', spell: 2.5, target: 7 },
+      ] as unknown as MachinimaCue[],
+    }));
+    expect(bad.errors).toEqual([
+      'cues[0].script must be a script name',
+      'cues[1].spell must be a spells.2da row',
+      'cues[1].target must be a tag or [x, y, z]',
+    ]);
+  });
+
+  it('checks skipConversations is a boolean', () => {
+    expect(validateTrack(track({ options: { skipConversations: true } })).errors).toEqual([]);
+    expect(validateTrack(track({ options: { skipConversations: 'yes' } as never })).errors)
+      .toContain('options.skipConversations must be true or false');
+  });
+
+  it('checks the output resolution is null or a whole-pixel [width, height]', () => {
+    expect(validateTrack(track({ options: { resolution: [3840, 2160] } })).errors).toEqual([]);
+    expect(validateTrack(track({ options: { resolution: null } })).errors).toEqual([]);
+    const message = 'options.resolution must be [width, height] in whole pixels from 16 to 8192, or null';
+    for (const resolution of [[1920], [1920.5, 1080], [8, 8], [9000, 1080], '1080p', [1920, '1080']]) {
+      expect(validateTrack(track({ options: { resolution } as never })).errors).toContain(message);
+    }
+  });
+
+  it('films a game-camera track without keys, for as long as its duration', () => {
+    const { track: t, errors } = validateTrack({ name: 'played', camera: 'game', duration: 12, options: { hideHud: false } });
+    expect(errors).toEqual([]);
+    expect(t!.cameraKeys).toEqual([]);
+    expect(trackDuration(t!)).toBe(12);
+    expect(validateTrack({ name: 'played', camera: 'game' }).errors).toContain('a camera: "game" track needs a duration');
+    expect(validateTrack({ name: 'x', camera: 'chase', cameraKeys: [] }).errors).toEqual(expect.arrayContaining([
+      'camera must be "track" or "game"',
+      'cameraKeys must have at least one key',
+    ]));
+  });
+
+  it('accepts attack, use and conversation cues and checks their fields', () => {
+    const good = validateTrack(track({
+      cues: [
+        { t: 0.3, type: 'use', tag: 'pc', target: 'end_door05' },
+        { t: 1, type: 'attack', tag: 'pc', target: 'end_sith2' },
+        { t: 2, type: 'conversation', tag: 'DarthMalak', dialog: 'm40ab_c01' },
+        { t: 3, type: 'conversation', tag: 'carth', listener: 'pc' },
+      ],
+    }));
+    expect(good.errors).toEqual([]);
+    const bad = validateTrack(track({
+      cues: [
+        { t: 1, type: 'use', tag: 'pc' },
+        { t: 2, type: 'attack', tag: 'pc', target: ' ' },
+        { t: 3, type: 'conversation', tag: 'x', dialog: '' },
+      ] as unknown as MachinimaCue[],
+    }));
+    expect(bad.errors).toEqual([
+      'cues[0].target must be a tag',
+      'cues[1].target must be a tag',
+      'cues[2].dialog must be a .dlg resref',
+    ]);
   });
 });
 

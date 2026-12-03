@@ -39,6 +39,12 @@ export const GameApp = () => {
     };
   }, []);
 
+  // The debug console and module inspector need the browser's cursor.
+  useEffect(() => {
+    KotOR.Mouse.holdPointerLock('cheat-console', !!showCheatConsole);
+    KotOR.Mouse.holdPointerLock('module-inspector', showModuleInspector);
+  }, [showCheatConsole, showModuleInspector]);
+
   return (
     <>
       {showEULAModal && (

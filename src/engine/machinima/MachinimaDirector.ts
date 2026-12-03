@@ -4,20 +4,30 @@ import { PerspectiveCamera } from "@gpu/scene/Camera";
 import { GameState } from "@engine/runtime/GameState";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { EngineState } from "@engine/enums/engine/EngineState";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
+import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { resolveScriptAnimationConstant } from "@engine/module/animation/resolveScriptAnimationConstant";
 import {
   DEFAULT_FOV, newTrack, trackDuration, trackOptions, validateTrack,
-  type CameraKey, type MachinimaCue, type MachinimaTrack, type Vec3Tuple,
+  type CameraKey, type MachinimaCue, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
 } from "@engine/machinima/MachinimaTrack";
+import { resolveBeginConversationDialog } from "@engine/actions/dialog-start";
 import { evaluateCamera, type CameraPose, type LookOverride } from "@engine/machinima/trackEval";
 import { MachinimaSession } from "@engine/machinima/MachinimaSession";
 import { MachinimaRecorder, saveTake, type MachinimaTake } from "@engine/machinima/MachinimaRecorder";
-import { applyGraphics, restoreGraphics, type GraphicsSnapshot } from "@engine/machinima/graphicsOverrides";
-import { MACHINIMA_PRESETS } from "@engine/machinima/presets";
+import { applyGraphics, restoreGraphics, type GraphicsOverrides, type GraphicsSnapshot } from "@engine/machinima/graphicsOverrides";
+import { MACHINIMA_PRESETS, type MachinimaPreset } from "@engine/machinima/presets";
 import { ModuleLoadCoordinator } from "@engine/runtime/ModuleLoadCoordinator";
+import { GameLoop } from "@engine/runtime/GameLoop";
+import { AreaPresentation } from "@engine/render/AreaPresentation";
+import type { Area } from "@engine/module/Area";
+import { GFFObject } from "@core/resource/GFFObject";
+import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { ResourceLoader } from "@engine/loaders";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 
 /**
  * Machinima: scripted camera tracks played over the live game, with a
@@ -42,6 +52,8 @@ export interface PlayOptions {
   placeOnMark?: boolean;
   /** Record game audio too. Default true. */
   audio?: boolean;
+  /** Graphics for this take instead of the track's, e.g. ORIGINAL_GRAPHICS for a before/after A pass. */
+  graphics?: GraphicsOverrides;
 }
 
 export interface PreviewOptions {
@@ -50,6 +62,8 @@ export interface PreviewOptions {
   /** Run the cues (creature moves, fades, slow motion...). Default true. */
   cues?: boolean;
   hideHud?: boolean;
+  /** Graphics for this preview instead of the track's. */
+  graphics?: GraphicsOverrides;
 }
 
 export interface DirectorStatus {
@@ -100,9 +114,13 @@ export class MachinimaDirector {
   private static timeScaleRamp: Ramp | null = null;
   private static letterboxRamp: (Ramp & { clearAtEnd: boolean }) | null = null;
   private static saved: { timeScale: number; hideHud: boolean; letterbox: number | null } | null = null;
-  private static cameraRoom: unknown = null;
+  /** The output size in place before a take changed it. */
+  private static outputSaved: { size: { width: number; height: number } | null } | null = null;
+  /** The area placed the camera (and culled for it) this tick. */
+  private static placedThisTick = false;
   private static fadedOut = false;
   private static graphicsSnapshot: GraphicsSnapshot | null = null;
+  private static graphicsApplied: GraphicsOverrides | null = null;
   private static beepCtx: AudioContext | null = null;
   private static notifyTimer = 0;
 
@@ -185,15 +203,53 @@ export class MachinimaDirector {
     pc.setFacing(mark.facing, true);
     FollowerCamera.facing = mark.cameraFacing ?? FollowerCamera.behindFacing(pc);
     FollowerCamera.snapToChasePosition();
+    if (mark.equip) void MachinimaDirector.equipMark(pc, mark.equip);
     return true;
+  }
+
+  /**
+   * Put the mark's items in the character's hands. They are props: made from
+   * their templates and handed over without the usual feat checks, so any
+   * character can hold a lightsaber. A hand already holding the item is left
+   * alone, so going back to the mark does not restart the weapon.
+   */
+  static async equipMark(creature: any, equip: MarkEquipment): Promise<void> {
+    const hands: [keyof MarkEquipment, number, 'RIGHTHAND' | 'LEFTHAND'][] = [
+      ['rightHand', ModuleCreatureArmorSlot.RIGHTHAND, 'RIGHTHAND'],
+      ['leftHand', ModuleCreatureArmorSlot.LEFTHAND, 'LEFTHAND'],
+    ];
+    for (const [hand, slot, key] of hands) {
+      if (!(hand in equip)) continue;
+      const resref = (equip[hand] ?? '').trim().toLowerCase();
+      const held = creature.equipment?.[key];
+      try {
+        if (!resref) {
+          if (held) creature.unequipSlot(slot);
+          continue;
+        }
+        if ((held?.getTemplateResRef?.() ?? '').toLowerCase() === resref) continue;
+        const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], resref);
+        if (!buffer) { console.warn(`Machinima: no item template "${resref}" for the mark's ${hand}`); continue; }
+        const item = new GameState.Module.Area.Item(new GFFObject(buffer));
+        item.initProperties();
+        await creature.equipItem(slot, item);
+      } catch (error) {
+        console.warn(`Machinima: could not put "${resref}" in the ${hand}`, error);
+      }
+    }
   }
 
   // --- presets and locations ------------------------------------------------
 
   /** The built-in tracks (camera moves made to show off the renderer), for the current game. */
   static presets(): MachinimaTrack[] {
+    return MachinimaDirector.presetCatalog().map((p) => p.track);
+  }
+
+  /** The current game's presets with their library details (location, feature tags). */
+  static presetCatalog(): MachinimaPreset[] {
     const game = String(GameState.GameKey ?? '').toLowerCase() || 'kotor';
-    return MACHINIMA_PRESETS.filter((p) => p.game === game).map((p) => p.track);
+    return MACHINIMA_PRESETS.filter((p) => p.game === game);
   }
 
   /** Load a built-in track by name. With `travel`, also go to its module and put the character on its mark. */
@@ -220,16 +276,12 @@ export class MachinimaDirector {
     if (module && MachinimaDirector.currentModule() !== module) {
       if (!GameState.PartyManager?.getCurrentPlayer?.()) throw new Error('Machinima: load a save first, so there is a character to take there');
       MachinimaDirector.stop();
-      // A trip for filming is not progress: leave the player's Auto Save slot alone.
+      // A trip for filming is not progress: leave the player's Auto Save slot
+      // alone, here and wherever a cutscene or door goes next, until a save is loaded.
       ModuleLoadCoordinator.skipAutoSave = true;
-      let loaded = false;
-      try {
-        void ModuleLoadCoordinator.LoadModule(module);
-        loaded = await waitFor(() => !GameState.loadingModule && MachinimaDirector.currentModule() === module
-          && (GameState.Mode === EngineMode.INGAME || GameState.Mode === EngineMode.DIALOG), 180);
-      } finally {
-        ModuleLoadCoordinator.skipAutoSave = false;
-      }
+      void ModuleLoadCoordinator.LoadModule(module);
+      const loaded = await waitFor(() => !GameState.loadingModule && MachinimaDirector.currentModule() === module
+        && (GameState.Mode === EngineMode.INGAME || GameState.Mode === EngineMode.DIALOG), 180);
       if (!loaded) throw new Error(`Machinima: ${module} did not finish loading`);
       // Let the first frames run (rooms, lights and reflections settle; entry scripts start their conversations).
       await waitFor(() => false, 1.5);
@@ -301,7 +353,8 @@ export class MachinimaDirector {
     if (record && !MachinimaRecorder.canRecord()) throw new Error('Machinima: this browser cannot record the canvas');
     if (options.placeOnMark !== false && track.mark) MachinimaDirector.placeOnMark();
     // The track's graphics go on before the countdown, so exposure and TAA have settled by "go".
-    MachinimaDirector.enterGraphics(track);
+    MachinimaDirector.enterGraphics(track, options.graphics);
+    MachinimaDirector.enterOutput(opts.resolution);
     MachinimaDirector.mode = mode;
     MachinimaDirector.lastError = null;
 
@@ -358,7 +411,8 @@ export class MachinimaDirector {
     const track = MachinimaDirector.requireTrack();
     MachinimaDirector.stop();
     const opts = trackOptions(track);
-    MachinimaDirector.enterGraphics(track);
+    MachinimaDirector.enterGraphics(track, options.graphics);
+    MachinimaDirector.enterOutput(opts.resolution);
     return new Promise((resolve) => {
       const session: MachinimaSession = new MachinimaSession(track, {
         onGo: () => {
@@ -385,11 +439,12 @@ export class MachinimaDirector {
   }
 
   /** Hold the camera at a time on the track (no cues); `release()` hands the camera back. */
-  static scrub(t: number): void {
+  static scrub(t: number, graphics?: GraphicsOverrides): void {
     const track = MachinimaDirector.requireTrack();
     if (MachinimaDirector.session) MachinimaDirector.stop();
     MachinimaDirector.hook();
-    MachinimaDirector.enterGraphics(track);
+    MachinimaDirector.enterGraphics(track, graphics);
+    MachinimaDirector.enterOutput(trackOptions(track).resolution);
     MachinimaDirector.state = 'scrub';
     MachinimaDirector.t = Math.max(0, Math.min(t, trackDuration(track)));
     MachinimaDirector.notify();
@@ -400,6 +455,7 @@ export class MachinimaDirector {
       MachinimaDirector.state = 'idle';
       MachinimaDirector.restoreCamera();
       MachinimaDirector.leaveGraphics();
+      MachinimaDirector.leaveOutput();
       MachinimaDirector.notify();
     }
   }
@@ -433,7 +489,7 @@ export class MachinimaDirector {
       state: MachinimaDirector.state,
       trackName: track?.name ?? null,
       t: MachinimaDirector.t,
-      duration: track && track.cameraKeys.length ? trackDuration(track) : 0,
+      duration: track && (track.cameraKeys.length || track.camera === 'game') ? trackDuration(track) : 0,
       countdown: MachinimaDirector.countdown,
       recording: MachinimaDirector.recorder.recording,
       mode: MachinimaDirector.mode,
@@ -454,15 +510,25 @@ export class MachinimaDirector {
     if (MachinimaDirector.hooked) return;
     MachinimaDirector.hooked = true;
     GameStateEvents.addEventListener('afterUpdate', MachinimaDirector.update);
+    AreaPresentation.cameraOverride = MachinimaDirector.beforeAreaCull;
   }
 
   /** Runs every tick after the mode has placed its camera, before audio and the draw. */
   static update = (delta: number): void => {
     const real = Math.max(0, delta || 0);
+    MachinimaDirector.keepWorldRunning();
     MachinimaDirector.session?.tick(real);
     MachinimaDirector.updateRamps(real);
+    if (MachinimaDirector.drivesCamera()) {
+      if (MachinimaDirector.placedThisTick) {
+        // The area culled against this camera already; keep it for the draw.
+        GameState.currentCamera = MachinimaDirector.camera;
+      } else {
+        MachinimaDirector.applyCamera();
+      }
+    }
+    MachinimaDirector.placedThisTick = false;
     const state = MachinimaDirector.state;
-    if (state === 'playing' || state === 'preview' || state === 'scrub') MachinimaDirector.applyCamera();
     // Keep the panel's clock moving without re-rendering it every frame.
     if (state !== 'idle') {
       MachinimaDirector.notifyTimer += real;
@@ -470,11 +536,62 @@ export class MachinimaDirector {
     }
   };
 
+  /**
+   * A take runs with the world moving: an auto-pause (enemy or mine sighted,
+   * a combat round ending) would freeze the cast mid-shot while the camera
+   * carried on, and a pause left over from play would freeze it from the
+   * start. Scrubbing holds the world still on purpose and is left alone.
+   */
+  private static keepWorldRunning(): void {
+    const state = MachinimaDirector.state;
+    if (state !== 'countdown' && state !== 'playing' && state !== 'preview') return;
+    if (GameState.Mode === EngineMode.DIALOG && MachinimaDirector.track && trackOptions(MachinimaDirector.track).skipConversations) {
+      GameState.CutsceneManager?.endConversation?.(true);
+    }
+    if (GameState.State !== EngineState.PAUSED) return;
+    GameState.AutoPauseManager?.Unpause?.();
+    if (GameState.State === EngineState.PAUSED) GameState.State = EngineState.RUNNING;
+  }
+
+  private static drivesCamera(): boolean {
+    const state = MachinimaDirector.state;
+    if (MachinimaDirector.track?.camera === 'game') return false;
+    return state === 'playing' || state === 'preview' || state === 'scrub';
+  }
+
+  /**
+   * Called by the area at the start of its frame, after the chase camera
+   * moved and before room VIS, the room frustum cull and the object cull, so
+   * doors and placeables are tested against the shot camera, not the hidden
+   * chase camera behind the player.
+   */
+  private static readonly beforeAreaCull = (area: Area): void => {
+    if (!MachinimaDirector.drivesCamera()) {
+      if (area.showAllRooms) area.showAllRooms = false;
+      return;
+    }
+    if (MachinimaDirector.placeCamera()) {
+      area.showAllRooms = true;
+      MachinimaDirector.placedThisTick = true;
+    }
+  };
+
+  /** When the area didn't run this tick (or for a scrub): place and cull here. */
   private static applyCamera(): void {
+    const area = GameState.module?.area;
+    if (!area || !MachinimaDirector.placeCamera()) return;
+    area.showAllRooms = true;
+    area.updateRoomVisibility(0);
+    area.applyRoomRenderFrustumCull();
+    area.syncObjectModelVisibility?.();
+  }
+
+  /** Put the director's camera at the track's pose for `t` and make it the current camera. */
+  private static placeCamera(): boolean {
     const track = MachinimaDirector.track;
     const area = GameState.module?.area;
-    if (!track || !track.cameraKeys.length || !area) return;
-    if (GameState.Mode !== EngineMode.INGAME && GameState.Mode !== EngineMode.FREELOOK) return;
+    if (!track || !track.cameraKeys.length || !area) return false;
+    if (GameState.Mode !== EngineMode.INGAME && GameState.Mode !== EngineMode.FREELOOK) return false;
 
     const lo = MachinimaDirector.lookOverride;
     let override: LookOverride | undefined;
@@ -505,28 +622,20 @@ export class MachinimaDirector {
     GameState.frustumMat4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     GameState.viewportFrustum.setFromProjectionMatrix(GameState.frustumMat4);
     GameState.currentCameraPosition.copy(camera.position);
-
-    // Rooms: the player's VIS set plus whatever the camera's room can see, culled to this view.
-    const room = area.getRoomAtPosition(camera.position);
-    if (room && room !== MachinimaDirector.cameraRoom) {
-      MachinimaDirector.cameraRoom = room;
-      area.lastRoom = undefined;
-      area.updateRoomVisibility(0);
-      if (room !== GameState.PartyManager?.getCurrentPlayer()?.room) room.show(true);
-      area.syncObjectModelVisibility?.();
-    }
-    area.applyRoomRenderFrustumCull();
+    return true;
   }
 
   private static restoreCamera(): void {
     GameState.currentCamera = GameState.camera;
+    MachinimaDirector.placedThisTick = false;
     const area = GameState.module?.area;
-    if (area && MachinimaDirector.cameraRoom) {
-      area.lastRoom = undefined;
+    if (area?.showAllRooms) {
+      area.showAllRooms = false;
+      GameLoop.updateViewportFrustum();
       area.updateRoomVisibility(0);
+      area.applyRoomRenderFrustumCull();
       area.syncObjectModelVisibility?.();
     }
-    MachinimaDirector.cameraRoom = null;
   }
 
   private static beginTake(hideHud: boolean): void {
@@ -554,18 +663,44 @@ export class MachinimaDirector {
     MachinimaDirector.fadedOut = false;
     MachinimaDirector.restoreCamera();
     MachinimaDirector.leaveGraphics();
+    MachinimaDirector.leaveOutput();
   }
 
-  /** Switch on the track's graphics settings (once; `leaveGraphics` puts the player's back). */
-  private static enterGraphics(track: MachinimaTrack): void {
+  /** Render at the track's output size until `leaveOutput` (null leaves the window's size). */
+  private static enterOutput(resolution: [number, number] | null | undefined): void {
+    if (!resolution) { MachinimaDirector.leaveOutput(); return; }
+    if (!MachinimaDirector.outputSaved) MachinimaDirector.outputSaved = { size: GpuAreaView.outputSize };
+    GpuAreaView.setOutputSize({ width: resolution[0], height: resolution[1] });
+  }
+
+  private static leaveOutput(): void {
+    const saved = MachinimaDirector.outputSaved;
+    if (!saved) return;
+    MachinimaDirector.outputSaved = null;
+    GpuAreaView.setOutputSize(saved.size);
+  }
+
+  /**
+   * Switch on the take's graphics settings: `override` (an A/B pass) or else
+   * the track's. `leaveGraphics` puts the player's back.
+   */
+  private static enterGraphics(track: MachinimaTrack, override?: GraphicsOverrides): void {
     const ini = GameState.iniConfig;
-    if (MachinimaDirector.graphicsSnapshot || !ini || !track.graphics) return;
-    MachinimaDirector.graphicsSnapshot = applyGraphics(ini, track.graphics);
+    const graphics = override ?? track.graphics;
+    if (!ini || !graphics) return;
+    // A different pass replaces the one already applied, from the player's settings.
+    if (MachinimaDirector.graphicsSnapshot) {
+      if (MachinimaDirector.graphicsApplied === graphics) return;
+      MachinimaDirector.leaveGraphics();
+    }
+    MachinimaDirector.graphicsSnapshot = applyGraphics(ini, graphics);
+    MachinimaDirector.graphicsApplied = graphics;
   }
 
   private static leaveGraphics(): void {
     const snapshot = MachinimaDirector.graphicsSnapshot;
     MachinimaDirector.graphicsSnapshot = null;
+    MachinimaDirector.graphicsApplied = null;
     if (snapshot && GameState.iniConfig) restoreGraphics(GameState.iniConfig, snapshot);
   }
 
@@ -631,6 +766,14 @@ export class MachinimaDirector {
           object.actionQueue.addFront(action);
           return;
         }
+        case 'flourish': {
+          const creature = MachinimaDirector.findObject(cue.tag);
+          if (!creature || typeof creature.playDrawAnimation !== 'function') return warnMissing(cue);
+          creature.playDrawAnimation();
+          // The draw starts the combat stance timer; holding it keeps the blade lit.
+          if (cue.hold !== undefined) creature.combatStateTimer = Math.max(creature.combatStateTimer ?? 0, cue.hold * 1000);
+          return;
+        }
         case 'face': {
           const object = MachinimaDirector.findObject(cue.tag);
           if (!object) return warnMissing(cue);
@@ -665,6 +808,67 @@ export class MachinimaDirector {
           MachinimaDirector.letterboxRamp = { from: current, to: target, time: 0, length, clearAtEnd: cue.aspect === null };
           return;
         }
+        case 'script': {
+          const object = MachinimaDirector.findObject(cue.tag);
+          if (!object) return warnMissing(cue);
+          const instance = GameState.NWScript?.Load?.(cue.script);
+          if (!instance) { console.warn('Machinima: no script', cue.script); return; }
+          instance.run(object, 0);
+          return;
+        }
+        case 'cast': {
+          const caster = MachinimaDirector.findObject(cue.tag);
+          if (!caster || typeof caster.actionQueue?.add !== 'function') return warnMissing(cue);
+          const target = typeof cue.target === 'string' ? MachinimaDirector.findObject(cue.target) : undefined;
+          if (typeof cue.target === 'string' && !target) return warnMissing(cue);
+          const point = target?.position ?? new Vector3(...(cue.target as Vec3Tuple));
+          const action = new GameState.ActionFactory.ActionCastSpell();
+          action.setParameter(0, ActionParameterType.INT, cue.spell);
+          // Class index -1 with the cheat flag: any creature can use any power, for free.
+          action.setParameter(1, ActionParameterType.INT, -1);
+          action.setParameter(2, ActionParameterType.INT, 0);
+          action.setParameter(3, ActionParameterType.INT, 0);
+          action.setParameter(4, ActionParameterType.INT, 1);
+          action.setParameter(5, ActionParameterType.DWORD, target ? target.id : GameObjectConstant.OBJECT_INVALID);
+          action.setParameter(6, ActionParameterType.FLOAT, point.x);
+          action.setParameter(7, ActionParameterType.FLOAT, point.y);
+          action.setParameter(8, ActionParameterType.FLOAT, point.z);
+          action.setParameter(9, ActionParameterType.INT, cue.instant ? 0x40000000 : 0);
+          action.setParameter(10, ActionParameterType.INT, -1);
+          action.setParameter(11, ActionParameterType.INT, -1);
+          action.setParameter(12, ActionParameterType.INT, 0);
+          caster.clearAllActions?.(true);
+          caster.actionQueue.add(action);
+          return;
+        }
+        case 'attack': {
+          const attacker = MachinimaDirector.findObject(cue.tag);
+          const target = MachinimaDirector.findObject(cue.target);
+          if (!attacker || !target || typeof attacker.attackCreature !== 'function') return warnMissing(cue);
+          attacker.clearAllActions?.(true);
+          attacker.attackCreature(target);
+          return;
+        }
+        case 'use': {
+          const user = MachinimaDirector.findObject(cue.tag);
+          const target = MachinimaDirector.findObject(cue.target);
+          if (!user || !target || typeof user.actionQueue?.add !== 'function') return warnMissing(cue);
+          const door = typeof target.openDoor === 'function';
+          const action = door ? new GameState.ActionFactory.ActionOpenDoor() : new GameState.ActionFactory.ActionUseObject();
+          action.setParameter(0, ActionParameterType.DWORD, target.id);
+          if (door) action.setParameter(1, ActionParameterType.INT, 0);
+          user.actionQueue.add(action);
+          return;
+        }
+        case 'conversation': {
+          const owner = MachinimaDirector.findObject(cue.tag);
+          if (!owner) return warnMissing(cue);
+          const listener = cue.listener ? MachinimaDirector.findObject(cue.listener) : GameState.PartyManager?.getCurrentPlayer?.();
+          const dialog = resolveBeginConversationDialog(cue.dialog ?? '', undefined, owner);
+          if (!dialog) { console.warn('Machinima: no conversation', cue.dialog ?? `on ${cue.tag}`); return; }
+          GameState.CutsceneManager.startConversation(dialog, owner, listener);
+          return;
+        }
         case 'lookAtTag': {
           const length = cue.blend ?? 0.75;
           const prev = MachinimaDirector.lookOverride;
@@ -689,6 +893,18 @@ export class MachinimaDirector {
   static findObject(tag: string): any {
     const key = (tag ?? '').trim().toLowerCase();
     if (key === 'pc' || key === 'player' || key === '') return GameState.PartyManager?.getCurrentPlayer();
+    // "party1", "party2": the companions in the party, whoever they are in this
+    // save, so a shot can move them out of frame.
+    const member = /^party(\d)$/.exec(key);
+    if (member) {
+      const pc = GameState.PartyManager?.getCurrentPlayer();
+      const others = (GameState.PartyManager?.party ?? []).filter((c: any) => c && c !== pc);
+      return others[Number(member[1]) - 1];
+    }
+    // "tag#n" picks the nth object (from 0) that shares a tag, e.g. the second
+    // of a pair of patrolling guards.
+    const ordinal = /^(.+)#(\d+)$/.exec(tag.trim());
+    if (ordinal) return GameState.GameObjectManager?.GetObjectByTag?.(ordinal[1], Number(ordinal[2]));
     return GameState.GameObjectManager?.GetObjectByTag?.(tag);
   }
 
@@ -701,6 +917,8 @@ export class MachinimaDirector {
   };
 
   private static screenAspect(): number {
+    const output = GpuAreaView.outputSize;
+    if (output) return output.width / output.height;
     const width = GameState.ResolutionManager?.getViewportWidth?.() || 16;
     const height = GameState.ResolutionManager?.getViewportHeight?.() || 9;
     return width / height;

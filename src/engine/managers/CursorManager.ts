@@ -514,9 +514,9 @@ export class CursorManager {
 		let guiHoverCaptured = false;
 
 		// ProcessInput / HideMouse while rightClickHeld — skip hover picking.
-		// Pointer lock also hides the OS cursor; skip world hover while locked.
-		// Mouse Look keeps LMB picking active while camera tracks movement (unlocked).
-		if(Mouse.pointerLock || (Mouse.cameraHoldActive && !Mouse.isMouseLookEnabled())){
+		// Mouse Look keeps LMB picking active while camera tracks movement; game-wide
+		// pointer lock keeps the cursor and picking (only a drag's lock hides them).
+		if(Mouse.lockedForLook() || (Mouse.cameraHoldActive && !Mouse.isMouseLookEnabled())){
 			CursorManager.setCursor('default');
 			CursorManager.hoveredObject = undefined;
 			CursorManager.hovered = undefined;

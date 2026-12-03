@@ -15,16 +15,27 @@ class MemoryIni implements IniStore {
 }
 
 describe('presets', () => {
-  it('are all valid tracks with a module, a mark and graphics', () => {
+  it('are all valid tracks with a module and graphics', () => {
     expect(MACHINIMA_PRESETS.length).toBeGreaterThan(0);
     for (const { track } of MACHINIMA_PRESETS) {
       const result = validateTrack(track);
       expect({ name: track.name, errors: result.errors }).toEqual({ name: track.name, errors: [] });
       expect(track.module).toBeTruthy();
-      expect(track.mark).toBeTruthy();
       expect(track.description).toBeTruthy();
       expect(track.graphics).toEqual(ALL_ENHANCED);
+      if (track.camera === 'game') continue;
+      expect(track.mark).toBeTruthy();
       expect(track.duration).toBeCloseTo(track.cameraKeys[track.cameraKeys.length - 1].t, 6);
+    }
+  });
+
+  it('films the played shots with the game camera and the HUD up', () => {
+    const played = MACHINIMA_PRESETS.filter((p) => p.track.camera === 'game');
+    expect(played.map((p) => p.track.name)).toEqual(['Endar Spire firefight', 'Taris upper city run', 'Leviathan bridge cutscene']);
+    for (const { track } of played) {
+      expect(track.cameraKeys).toEqual([]);
+      expect(track.options?.hideHud).toBe(false);
+      expect(track.duration).toBeGreaterThan(0);
     }
   });
 

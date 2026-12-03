@@ -48,6 +48,12 @@ export interface MoveCue extends CueBase { type: 'move'; tag: string; pos: Vec3T
 export interface AnimCue extends CueBase { type: 'anim'; tag: string; anim: number; speed?: number; duration?: number }
 /** Turn an object to a yaw (radians), or toward a point or another tag. */
 export interface FaceCue extends CueBase { type: 'face'; tag: string; facing?: number; toward?: Vec3Tuple | string; instant?: boolean }
+/**
+ * Draw the creature's weapons with their flourish (a lightsaber ignites), and
+ * keep them drawn for `hold` seconds after (default: the game's own short
+ * combat stance before it powers down).
+ */
+export interface FlourishCue extends CueBase { type: 'flourish'; tag: string; hold?: number }
 /** Set the world's speed (1 = normal, 0.25 = slow motion), ramped over `ramp` seconds. */
 export interface TimeScaleCue extends CueBase { type: 'timeScale'; value: number; ramp?: number }
 /** Fade the screen out to a colour (0-1 RGB) or back in. */
@@ -56,10 +62,32 @@ export interface FadeCue extends CueBase { type: 'fade'; dir: 'in' | 'out'; dura
 export interface LetterboxCue extends CueBase { type: 'letterbox'; aspect: number | null; duration?: number }
 /** From now on, aim at a tag regardless of the keys (null hands aim back to the keys), blending over `blend` seconds. */
 export interface LookAtTagCue extends CueBase { type: 'lookAtTag'; tag: string | null; offset?: Vec3Tuple; blend?: number }
+/**
+ * Run one of the game's scripts with an object as its caller (OBJECT_SELF),
+ * e.g. the Endar Spire security computer's power conduit overload.
+ */
+export interface ScriptCue extends CueBase { type: 'script'; tag: string; script: string }
+/**
+ * A creature uses a Force power (a spells.2da row) on a target tag or a point,
+ * without needing to know it or spend Force points. `instant` skips the
+ * casting animation's wind-up.
+ */
+export interface CastCue extends CueBase { type: 'cast'; tag: string; spell: number; target: string | Vec3Tuple; instant?: boolean }
 
-export type MachinimaCue = WalkToCue | MoveCue | AnimCue | FaceCue | TimeScaleCue | FadeCue | LetterboxCue | LookAtTagCue;
+/** A creature walks to a door and opens it, or to a placeable and uses it, as a click on it does. */
+export interface UseCue extends CueBase { type: 'use'; tag: string; target: string }
+/** A creature attacks another with what it holds, as the player's attack order does; combat carries on from there. */
+export interface AttackCue extends CueBase { type: 'attack'; tag: string; target: string }
+/**
+ * Start a conversation or cutscene: `dialog` (a .dlg resref, default the
+ * owner's own conversation) spoken by the object `tag`, to `listener` (default
+ * the player). A cutscene's own camera and letterbox play with a `camera: 'game'` track.
+ */
+export interface ConversationCue extends CueBase { type: 'conversation'; tag: string; dialog?: string; listener?: string }
+
+export type MachinimaCue = WalkToCue | MoveCue | AnimCue | FlourishCue | FaceCue | TimeScaleCue | FadeCue | LetterboxCue | LookAtTagCue | ScriptCue | CastCue | AttackCue | UseCue | ConversationCue;
 export type MachinimaCueType = MachinimaCue['type'];
-export const CUE_TYPES: readonly MachinimaCueType[] = ['walkTo', 'move', 'anim', 'face', 'timeScale', 'fade', 'letterbox', 'lookAtTag'];
+export const CUE_TYPES: readonly MachinimaCueType[] = ['walkTo', 'move', 'anim', 'flourish', 'face', 'timeScale', 'fade', 'letterbox', 'lookAtTag', 'script', 'cast', 'attack', 'use', 'conversation'];
 
 /** Where the controlled character stands (and the chase camera looks) when a take starts. */
 export interface MachinimaMark {
@@ -68,6 +96,17 @@ export interface MachinimaMark {
   facing: number;
   /** The chase camera's yaw, so controls line up the same way every take. */
   cameraFacing?: number;
+  /**
+   * What the character holds for the take, by item template (e.g.
+   * `g_w_lghtsbr01`, a blue lightsaber); null empties the hand. Put in hand
+   * when the character goes to the mark; hands left out keep what they hold.
+   */
+  equip?: MarkEquipment;
+}
+
+export interface MarkEquipment {
+  rightHand?: string | null;
+  leftHand?: string | null;
 }
 
 export interface MachinimaOptions {
@@ -79,7 +118,21 @@ export interface MachinimaOptions {
   fps: number;
   /** Seconds kept rolling after the last key. */
   tail: number;
+  /**
+   * Close conversations that a take sets off (a companion who speaks up once
+   * the enemies in a room are dead), so the shot's camera keeps running.
+   */
+  skipConversations: boolean;
+  /**
+   * Size the game renders at for previews and takes, `[width, height]` in
+   * pixels (e.g. `[3840, 2160]`), fitted into the window with black bars;
+   * null renders at the window's own size.
+   */
+  resolution: [number, number] | null;
 }
+
+/** Largest output side: WebGPU's guaranteed texture size. */
+export const MAX_OUTPUT_SIDE = 8192;
 
 export interface MachinimaTrack {
   version: 1;
@@ -90,6 +143,13 @@ export interface MachinimaTrack {
   module?: string;
   /** Graphics settings switched on for the take and put back after (see graphicsOverrides.ts). */
   graphics?: GraphicsOverrides;
+  /**
+   * Whose camera films the take: the track's keys (the default), or the
+   * game's own (the chase camera in play, a cutscene's camera in one), for
+   * shots that look like playing, HUD and all. A `game` track needs no keys
+   * but needs a duration.
+   */
+  camera?: 'track' | 'game';
   /** Length of the take in seconds; defaults to the last key's time. */
   duration?: number;
   /** Path through the key positions. */
@@ -103,7 +163,7 @@ export interface MachinimaTrack {
 }
 
 export const DEFAULT_FOV = 55;
-export const DEFAULT_OPTIONS: MachinimaOptions = { hideHud: true, countdown: 5, fps: 60, tail: 0.5 };
+export const DEFAULT_OPTIONS: MachinimaOptions = { hideHud: true, countdown: 5, fps: 60, tail: 0.5, skipConversations: false, resolution: null };
 
 export interface TrackValidation {
   /** The track with keys and cues sorted by time, present only when there are no errors. */
@@ -151,6 +211,9 @@ function checkCue(cue: unknown, where: string, errors: string[]): void {
       needTag();
       if (!isNum(c.anim)) errors.push(`${where}.anim must be an animation number`);
       break;
+    case 'flourish':
+      needTag();
+      break;
     case 'face':
       needTag();
       if (c.facing === undefined && c.toward === undefined) errors.push(`${where} needs facing or toward`);
@@ -171,10 +234,29 @@ function checkCue(cue: unknown, where: string, errors: string[]): void {
       if (c.tag !== null && typeof c.tag !== 'string') errors.push(`${where}.tag must be a string or null`);
       if (c.offset !== undefined && !isVec3(c.offset)) errors.push(`${where}.offset must be [x, y, z]`);
       break;
+    case 'script':
+      needTag();
+      if (typeof c.script !== 'string' || !c.script.trim()) errors.push(`${where}.script must be a script name`);
+      break;
+    case 'cast':
+      needTag();
+      if (!isNum(c.spell) || c.spell < 0 || !Number.isInteger(c.spell)) errors.push(`${where}.spell must be a spells.2da row`);
+      if (!isVec3(c.target) && typeof c.target !== 'string') errors.push(`${where}.target must be a tag or [x, y, z]`);
+      break;
+    case 'attack':
+    case 'use':
+      needTag();
+      if (typeof c.target !== 'string' || !c.target.trim()) errors.push(`${where}.target must be a tag`);
+      break;
+    case 'conversation':
+      needTag();
+      if (c.dialog !== undefined && (typeof c.dialog !== 'string' || !c.dialog.trim())) errors.push(`${where}.dialog must be a .dlg resref`);
+      if (c.listener !== undefined && typeof c.listener !== 'string') errors.push(`${where}.listener must be a tag`);
+      break;
     default:
       errors.push(`${where}.type must be one of ${CUE_TYPES.join(', ')}`);
   }
-  for (const k of ['duration', 'ramp', 'blend', 'speed'] as const) {
+  for (const k of ['duration', 'ramp', 'blend', 'speed', 'hold'] as const) {
     if (c[k] !== undefined && (!isNum(c[k]) || (c[k] as number) < 0)) errors.push(`${where}.${k} must be a number ≥ 0`);
   }
 }
@@ -192,8 +274,11 @@ export function validateTrack(input: unknown): TrackValidation {
     if (raw[k] !== undefined && (!isNum(raw[k]) || (raw[k] as number) <= 0)) errors.push(`${k} must be > 0`);
   }
 
-  const keys = raw.cameraKeys;
-  if (!Array.isArray(keys) || keys.length === 0) {
+  if (raw.camera !== undefined && raw.camera !== 'track' && raw.camera !== 'game') errors.push('camera must be "track" or "game"');
+  const gameCamera = raw.camera === 'game';
+  if (gameCamera && raw.duration === undefined) errors.push('a camera: "game" track needs a duration');
+  const keys = raw.cameraKeys ?? (gameCamera ? [] : undefined);
+  if (!Array.isArray(keys) || (keys.length === 0 && !gameCamera)) {
     errors.push('cameraKeys must have at least one key');
   } else {
     keys.forEach((key, i) => {
@@ -218,6 +303,14 @@ export function validateTrack(input: unknown): TrackValidation {
     const m = raw.mark as Record<string, unknown> | null;
     if (!m || !isVec3(m.pos) || !isNum(m.facing)) errors.push('mark must be {pos: [x, y, z], facing}');
     else if (m.cameraFacing !== undefined && !isNum(m.cameraFacing)) errors.push('mark.cameraFacing must be radians');
+    if (m && m.equip !== undefined) {
+      const e = m.equip as Record<string, unknown> | null;
+      if (!e || typeof e !== 'object' || Array.isArray(e)) errors.push('mark.equip must be {rightHand, leftHand}');
+      else for (const [hand, item] of Object.entries(e)) {
+        if (hand !== 'rightHand' && hand !== 'leftHand') errors.push(`mark.equip.${hand} is not a hand (rightHand or leftHand)`);
+        else if (item !== null && (typeof item !== 'string' || !item.trim())) errors.push(`mark.equip.${hand} must be an item template or null`);
+      }
+    }
   }
 
   if (raw.options !== undefined) {
@@ -228,6 +321,12 @@ export function validateTrack(input: unknown): TrackValidation {
       if (o.countdown !== undefined && (!isNum(o.countdown) || o.countdown < 0)) errors.push('options.countdown must be ≥ 0');
       if (o.fps !== undefined && (!isNum(o.fps) || o.fps < 1 || o.fps > 240)) errors.push('options.fps must be from 1 to 240');
       if (o.tail !== undefined && (!isNum(o.tail) || o.tail < 0)) errors.push('options.tail must be ≥ 0');
+      if (o.skipConversations !== undefined && typeof o.skipConversations !== 'boolean') errors.push('options.skipConversations must be true or false');
+      if (o.resolution !== undefined && o.resolution !== null) {
+        const r = o.resolution;
+        const side = (v: unknown) => Number.isInteger(v) && (v as number) >= 16 && (v as number) <= MAX_OUTPUT_SIDE;
+        if (!Array.isArray(r) || r.length !== 2 || !side(r[0]) || !side(r[1])) errors.push(`options.resolution must be [width, height] in whole pixels from 16 to ${MAX_OUTPUT_SIDE}, or null`);
+      }
     }
   }
 
@@ -246,6 +345,7 @@ export function validateTrack(input: unknown): TrackValidation {
 
   const clone = JSON.parse(JSON.stringify(raw)) as MachinimaTrack;
   clone.version = 1;
+  clone.cameraKeys ??= [];
   clone.name = clone.name.trim();
   // Stable sorts keep equal-time keys in the order given (a cut is two keys at one time).
   clone.cameraKeys = clone.cameraKeys.map((k, i) => ({ k, i })).sort((a, b) => a.k.t - b.k.t || a.i - b.i).map((e) => e.k);

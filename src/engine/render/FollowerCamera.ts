@@ -13,6 +13,7 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { Mouse } from "@engine/controls/Mouse";
 import { ingameMouseLookY } from "@engine/controls/gameplayOptions";
+import { FLY_DEFAULT_SPEED, FLY_PAN_SPEED, FLY_TILT_SPEED, clampFlyPitch, flyEase, flyLook, flySpeedAfterWheel, flyStep, flyTurnScale } from "@engine/render/FlyCamera";
 
 const HALF_PI = Math.PI / 2;
 const EASE_THRESHOLD = Math.PI / 2;
@@ -248,6 +249,17 @@ export class FollowerCamera {
   /** Fly-cam orientation — isolated from chase FollowerCamera.pitch/facing. */
   static navigateYaw = 0;
   static navigatePitch = 0;
+  /** Mouse movement (pixels) since the last navigate frame. */
+  static navigateLookX = 0;
+  static navigateLookY = 0;
+  /** Fly-cam base speed (world units/s); the mouse wheel changes it, and it carries over between flights. */
+  static navigateBaseSpeed = FLY_DEFAULT_SPEED;
+  static readonly navigateVelocity = new Vector3();
+  /** Arrow-key pan and tilt rates (rad/s), eased like the velocity. */
+  static navigateTurnRate = 0;
+  static navigateTiltRate = 0;
+  /** Physical keys held (KeyboardEvent.code), modifiers included, for the fly camera. */
+  static readonly navigateKeys = new Set<string>();
 
   private static parseStyleFloat(value: any, fallback: number): number {
     if(value === undefined || value === null || value === '****') return fallback;
@@ -1200,6 +1212,28 @@ export class FollowerCamera {
     FollowerCamera.navigateRaise = 0;
     FollowerCamera.navigateRoll = 0;
     FollowerCamera.navigateLastRoll = 0;
+    FollowerCamera.navigateLookX = 0;
+    FollowerCamera.navigateLookY = 0;
+    FollowerCamera.navigateVelocity.set(0, 0, 0);
+    FollowerCamera.navigateTurnRate = 0;
+    FollowerCamera.navigateTiltRate = 0;
+  }
+
+  /** Feed fly-cam look from mouse movement (pixels, after the invert-Y option). */
+  static addNavigateLook(dx: number, dy: number){
+    FollowerCamera.navigateLookX += dx;
+    FollowerCamera.navigateLookY += dy;
+  }
+
+  /** Mouse wheel while flying: positive notches speed the fly camera up. */
+  static adjustNavigateSpeed(notches: number){
+    FollowerCamera.navigateBaseSpeed = flySpeedAfterWheel(FollowerCamera.navigateBaseSpeed, notches);
+  }
+
+  /** Track a physical key for the fly camera (all keys, modifiers included). */
+  static setNavigateKey(code: string, down: boolean){
+    if(down) FollowerCamera.navigateKeys.add(code);
+    else FollowerCamera.navigateKeys.delete(code);
   }
 
   /** Enter Navigate with hsMode!=0 ship flight (freelook cheat path). */
@@ -1244,31 +1278,38 @@ export class FollowerCamera {
       return;
     }
 
-    let yaw = FollowerCamera.navigateYaw;
-    let pitch = FollowerCamera.navigatePitch;
+    const keys = FollowerCamera.navigateKeys;
+    const held = (code: string) => (keys.has(code) ? 1 : 0);
+    const axis = (bound: number, raw: number) => Math.max(-1, Math.min(1, bound + raw));
+    const fast = !!(held('ShiftLeft') || held('ShiftRight'));
+    const slow = !!(held('AltLeft') || held('AltRight'));
 
-    const turn = FollowerCamera.navigateTurn * FollowerCamera.NAVIGATE_TURN_SPEED;
-    const tilt = FollowerCamera.navigateTilt * FollowerCamera.NAVIGATE_TILT_SPEED;
-    yaw = Utility.NormalizeRadian(yaw + turn * delta);
-    pitch = pitch + tilt * delta;
-    if(pitch < 0) pitch = 0;
-    if(pitch > HALF_PI) pitch = HALF_PI;
-
-    // Move in (strafe, speed) with pitch−90° basis (camera control)
-    const moveBasisPitch = pitch - HALF_PI;
-    FollowerCamera.tmpEuler.set(moveBasisPitch, 0, yaw, 'YZX');
-    FollowerCamera.tmpHookQuat.setFromEuler(FollowerCamera.tmpEuler);
-    const moveScale = FollowerCamera.NAVIGATE_MOVE_SPEED;
-    const localMove = FollowerCamera.tmpForward.set(
-      FollowerCamera.navigateStrafe * moveScale,
-      FollowerCamera.navigateSpeed * moveScale,
-      0
+    // Look: mouse pixels turn a fixed angle each; the arrow keys (and pad)
+    // pan and tilt at an eased rate, for steady pans with the mouse free.
+    const look = flyLook(
+      FollowerCamera.navigateYaw, FollowerCamera.navigatePitch,
+      FollowerCamera.navigateLookX, FollowerCamera.navigateLookY,
+      MathUtils.degToRad(Mouse.getSensitivityDegrees())
     );
-    localMove.applyQuaternion(FollowerCamera.tmpHookQuat);
-    FollowerCamera.camera.position.x += localMove.x * delta;
-    FollowerCamera.camera.position.y += localMove.y * delta;
-    FollowerCamera.camera.position.z += localMove.z * delta;
-    FollowerCamera.camera.position.z += FollowerCamera.navigateRaise * moveScale * delta;
+    FollowerCamera.navigateLookX = 0;
+    FollowerCamera.navigateLookY = 0;
+    const rate = flyTurnScale(fast, slow);
+    FollowerCamera.navigateTurnRate = flyEase(FollowerCamera.navigateTurnRate,
+      axis(FollowerCamera.navigateTurn, held('ArrowLeft') - held('ArrowRight')) * FLY_PAN_SPEED * rate, delta);
+    FollowerCamera.navigateTiltRate = flyEase(FollowerCamera.navigateTiltRate,
+      axis(FollowerCamera.navigateTilt, held('ArrowUp') - held('ArrowDown')) * FLY_TILT_SPEED * rate, delta);
+    const yaw = Utility.NormalizeRadian(look.yaw + FollowerCamera.navigateTurnRate * delta);
+    const pitch = clampFlyPitch(look.pitch + FollowerCamera.navigateTiltRate * delta);
+
+    // Move: bound actions plus WASD / E-Q, Shift fast, Alt slow.
+    const velocity = flyStep(FollowerCamera.navigateVelocity, yaw, pitch, {
+      forward: axis(FollowerCamera.navigateSpeed, held('KeyW') - held('KeyS')),
+      strafe: axis(FollowerCamera.navigateStrafe, held('KeyD') - held('KeyA')),
+      raise: axis(FollowerCamera.navigateRaise, held('KeyE') - held('KeyQ')),
+      fast,
+      slow,
+    }, FollowerCamera.navigateBaseSpeed, delta);
+    FollowerCamera.camera.position.addScaledVector(velocity, delta);
 
     FollowerCamera.navigateYaw = yaw;
     FollowerCamera.navigatePitch = pitch;

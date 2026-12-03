@@ -175,4 +175,42 @@ describe("tone mapping shader", () => {
     // Exposure only applies once it has been measured.
     expect(source).toContain("if (params.settings.y > 0.5 && state.exposure > 0.0)");
   });
+
+  /** The shader's filmic curve on one linear channel, with its own constants. */
+  const filmicCurve = (source: string) => {
+    const constant = (name: string) => Number(new RegExp(`const ${name}: f32 = ([\\d.]+);`).exec(source)?.[1]);
+    const prescale = constant("FILMIC_PRESCALE"), toeEnd = constant("FILMIC_TOE_END"), pivot = constant("FILMIC_PIVOT");
+    const aces = (c: number) => { const x = c * prescale; return Math.min(Math.max((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0), 1); };
+    return (c: number) => {
+      const t = Math.min(Math.max((c - toeEnd) / (pivot - toeEnd), 0), 1);
+      return c + (aces(c) - c) * t * t * (3 - 2 * t);
+    };
+  };
+
+  it("leaves shadows as authored under filmic, so dark areas do not go black", async () => {
+    const source = (await import("@engine/render/gpu/shaders/odysseyToneMapping.wgsl")).default as string;
+    const filmic = source.slice(source.indexOf("fn filmic("));
+    expect(filmic.slice(0, filmic.indexOf("\n}\n"))).toContain("mix(color, curve, t)");
+    const curve = filmicCurve(source);
+    // Display 0.1 and 0.2 (a dimly lit room) come back as they went in.
+    for (const display of [0.05, 0.1, 0.15]) expect(curve(display ** 2.2) ** (1 / 2.2)).toBeCloseTo(display, 3);
+    expect(curve(0.2 ** 2.2) ** (1 / 2.2)).toBeGreaterThan(0.19);
+    // Mid grey stays put and highlights still roll off under 1.
+    expect(curve(0.18)).toBeCloseTo(0.18, 2);
+    expect(curve(4)).toBeLessThan(1);
+    let previous = -1;
+    for (let c = 0; c <= 3; c += 0.001) { const v = curve(c); expect(v).toBeGreaterThanOrEqual(previous - 1e-9); previous = v; }
+  });
+});
+
+describe("occlusion floors", () => {
+  const constant = (name: string) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(screenSpaceSource)?.[1]);
+
+  it("never takes a pixel's light to black, even fully occluded and in a contact shadow", () => {
+    const body = screenSpaceSource.slice(screenSpaceSource.indexOf("fn fs_occlusion("));
+    const occlusion = body.slice(0, body.indexOf("\n}\n"));
+    expect(occlusion).toContain("mix(OCCLUSION_FLOOR, 1.0, occlusion(pixel, p, n))");
+    expect(occlusion).toContain("mix(CONTACT_FLOOR, 1.0, contact_shadow(pixel, p, n))");
+    expect(constant("OCCLUSION_FLOOR") * constant("CONTACT_FLOOR")).toBeGreaterThanOrEqual(0.3);
+  });
 });

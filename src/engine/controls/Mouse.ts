@@ -5,6 +5,7 @@ import { MouseState } from "@core/enums/controls/MouseState";
 import { MouseAxis } from "@core/enums/controls/MouseAxis";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { INI_POINTER_LOCK, isPointerLockEnabled } from "@engine/controls/gameplayOptions";
 
 /** default mouse sensitivity (0x2C). */
 const DEFAULT_MOUSE_SENSITIVITY = 0x2c;
@@ -48,6 +49,14 @@ export class Mouse {
   static pointerLockDenied: boolean = false;
   /** requestPointerLock is missing / unusable in this environment. */
   static pointerLockUnsupported: boolean = false;
+  /**
+   * What the lock is for: 'game' keeps the mouse for the whole game (the
+   * software cursor moves by relative motion); 'look' only for one camera
+   * drag, released when the drag ends.
+   */
+  static pointerLockMode: 'game' | 'look' | null = null;
+  /** Tools that need the browser's cursor (e.g. the machinima studio); game-wide lock waits until none remain. */
+  static readonly pointerLockHolds = new Set<string>();
 
   // Logical button states (after Reverse Mouse Buttons mapping)
   static leftDown: boolean = false;
@@ -94,7 +103,25 @@ export class Mouse {
 
   }
 
+  /**
+   * A real pointer position has arrived (or one was restored). Until then the
+   * game's cursor waits in the middle of the view: left at 0,0 it would sit
+   * on the screen's left edge and turn the camera on its own.
+   */
+  static placed = false;
+
+  /** Put the game's cursor in the middle of the game view, without counting it as placed. */
+  static centre(){
+    const box = (ResolutionManager.viewportHost ?? GameState.canvas) as HTMLElement | undefined;
+    const rect = box?.getBoundingClientRect?.();
+    const x = rect && rect.width > 0 ? rect.left + rect.width / 2 : (typeof window !== 'undefined' ? window.innerWidth / 2 : 0);
+    const y = rect && rect.height > 0 ? rect.top + rect.height / 2 : (typeof window !== 'undefined' ? window.innerHeight / 2 : 0);
+    Mouse.Update(x, y);
+    Mouse.placed = false;
+  }
+
   static Update(x: number, y: number){
+    Mouse.placed = true;
     Mouse.positionWindow.x = x;
     Mouse.positionWindow.y = y;
 
@@ -281,7 +308,7 @@ export class Mouse {
     if(!Mouse.isMouseLookEnabled()){
       Mouse.Update(Mouse.storedCursorX, Mouse.storedCursorY);
     }
-    if(GameState.scene_cursor_holder && !Mouse.pointerLock){
+    if(GameState.scene_cursor_holder && !Mouse.lockedForLook()){
       // Don't revive the cursor while gamepad input mode is active.
       if(!GameState.controls?.controllerHidesCursor){
         GameState.scene_cursor_holder.visible = true;
@@ -293,10 +320,16 @@ export class Mouse {
    * Request pointer lock on `element` (must be called from a user gesture).
    * On failure / unsupported, look continues with absolute mouse movement.
    */
-  static tryRequestPointerLock(element: HTMLElement | null | undefined){
-    if(!element || Mouse.pointerLock || Mouse.pointerLockUnsupported){
+  static tryRequestPointerLock(element: HTMLElement | null | undefined, mode: 'game' | 'look' = 'game'){
+    if(!element || Mouse.pointerLockUnsupported){
       return;
     }
+    if(Mouse.pointerLock){
+      // Already locked for a drag: keep it for the game from now on.
+      if(mode === 'game') Mouse.pointerLockMode = 'game';
+      return;
+    }
+    Mouse.pointerLockMode = mode;
     if(typeof element.requestPointerLock !== 'function'){
       Mouse.pointerLockUnsupported = true;
       return;
@@ -320,6 +353,7 @@ export class Mouse {
   /** Release pointer lock if we hold it (safe no-op when unlocked). */
   static exitPointerLock(){
     Mouse.pointerLockWanted = false;
+    Mouse.pointerLockMode = null;
     Mouse.pointerLockDenied = false;
     if(typeof document === 'undefined') return;
     if(document.pointerLockElement && typeof document.exitPointerLock === 'function'){
@@ -330,6 +364,44 @@ export class Mouse {
       }
     }
     Mouse.pointerLock = false;
+  }
+
+  /** Whether the game keeps the mouse: the Pointer Lock option is on and no tool needs the browser's cursor. */
+  static wantsGamePointerLock(): boolean {
+    return isPointerLockEnabled(GameState.iniConfig) && Mouse.pointerLockHolds.size === 0;
+  }
+
+  /** The Pointer Lock option (on by default). */
+  static isPointerLockEnabled(): boolean {
+    return isPointerLockEnabled(GameState.iniConfig);
+  }
+
+  /** Turn the Pointer Lock option on or off and save it; off gives the mouse back now. */
+  static setPointerLockEnabled(on: boolean){
+    const ini = GameState.iniConfig;
+    if(!ini) return;
+    ini.setProperty(INI_POINTER_LOCK, on ? 1 : 0);
+    void ini.save();
+    if(!on && Mouse.pointerLock && Mouse.pointerLockMode === 'game' && !Mouse.cameraHoldActive){
+      Mouse.exitPointerLock();
+    }
+  }
+
+  /**
+   * A tool that needs the browser's cursor while it is open (`hold` true)
+   * suspends game-wide lock; camera drags still lock for their duration.
+   */
+  static holdPointerLock(owner: string, hold: boolean){
+    if(hold) Mouse.pointerLockHolds.add(owner);
+    else Mouse.pointerLockHolds.delete(owner);
+    if(hold && Mouse.pointerLock && Mouse.pointerLockMode === 'game' && !Mouse.cameraHoldActive){
+      Mouse.exitPointerLock();
+    }
+  }
+
+  /** The software cursor hides while the mouse is locked for a camera drag only. */
+  static lockedForLook(): boolean {
+    return Mouse.pointerLock && Mouse.pointerLockMode === 'look';
   }
 
   static getMouseAxis(axis: MouseAxis){

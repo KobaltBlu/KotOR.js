@@ -6,6 +6,7 @@ import type { INIConfig } from "@engine/runtime/INIConfig";
 export const INI_AUTO_LEVEL_UP_NPCS = 'Game Options.Auto Level Up NPCs';
 export const INI_COMBAT_MOVEMENT = 'Game Options.Combat Movement';
 export const INI_REVERSE_INGAME_YAXIS = 'Game Options.Reverse Ingame YAxis';
+export const INI_POINTER_LOCK = 'Game Options.Pointer Lock';
 
 type IniReader = Pick<INIConfig, 'getProperty'> | null | undefined;
 
@@ -41,4 +42,15 @@ export function isCombatMovementBlocked(
   ini: IniReader
 ): boolean {
   return !!creature?.combatData?.combatState && !isCombatMovementEnabled(ini);
+}
+
+/**
+ * Pointer Lock (off unless turned on): the game keeps the mouse the way a
+ * native game does. The first click locks it, the game's own cursor moves by
+ * relative motion and stops at the window's edges (so edge turning works),
+ * and Esc gives the mouse back to the browser. Off, the mouse only locks
+ * for a camera drag.
+ */
+export function isPointerLockEnabled(ini: IniReader): boolean {
+  return iniFlag(ini, INI_POINTER_LOCK, false);
 }
