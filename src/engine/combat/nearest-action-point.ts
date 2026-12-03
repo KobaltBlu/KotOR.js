@@ -105,7 +105,12 @@ function pickNearestWalkable(
   return best;
 }
 
-/** Door: mesh hooks + transition line; nearer walkable wins. */
+/**
+ * Door: the walkmesh's two use positions, nearer walkable wins. The
+ * transition line is only a fallback for a door with no use positions: it is
+ * a fixed 10 m span, so on a narrow door its ends lie well past the frame and
+ * would send the mover to stand beside the wall instead of at the door.
+ */
 export function getDoorNearestActionPoint(
   door: Door,
   from: Vector3,
@@ -114,10 +119,10 @@ export function getDoorNearestActionPoint(
   const candidates: Vector3[] = [];
   pushMeshUsePositions(door, candidates);
 
-  if(!door.transitionLine){
+  if(!candidates.length && !door.transitionLine){
     door.generateTransitionLine?.();
   }
-  if(door.transitionLine){
+  if(!candidates.length && door.transitionLine){
     door.transitionLine.closestPointToPoint(from, true, _closest);
     _closest.z = door.position.z;
     candidates.push(_closest.clone());
