@@ -16,6 +16,7 @@ jest.mock('@core/resource/GFFObject', () => ({ GFFObject: class {} }));
 
 import { AreaPartyBootstrap } from '@engine/module/area/AreaPartyBootstrap';
 import { PlayerCharacter } from '@engine/module/PlayerCharacter';
+import { Creature } from '@engine/module/Creature';
 
 function makeContext(switchedNPC: number){
   const partyManager: any = {
@@ -62,5 +63,26 @@ describe('AreaPartyBootstrap switched player', () => {
     AreaPartyBootstrap.restoreSwitchedPlayer(area, context);
     expect(partyManager.Player).toBeUndefined();
     expect(partyManager.party).toEqual([t3]);
+  });
+
+  test('a switched-in player keeps its NPC id across a module load', async () => {
+    const { partyManager, context } = makeContext(8);
+    const t3: any = Object.assign(new (Creature as any)(), {
+      npcId: 8,
+      collisionManager: {},
+      clearAllActions: () => {},
+      load: () => {},
+      loadModel: async () => ({}),
+      getCurrentRoom: () => {},
+      setFacing: () => {},
+      position: { copy: () => {} },
+      container: {},
+    });
+    partyManager.Player = t3;
+    partyManager.GetCreatureStartingPartyIndex = () => 0;
+    partyManager.GetSpawnLocation = () => ({ position: {}, rotation: { x: 0, y: 1 } });
+    const switchedArea: any = { ...area, assignArea: () => {} };
+    await AreaPartyBootstrap.loadPlayer(switchedArea, context);
+    expect(t3.npcId).toBe(8);
   });
 });

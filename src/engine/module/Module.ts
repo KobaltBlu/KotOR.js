@@ -367,9 +367,11 @@ export class Module {
         // without one leave an empty template, which would turn the player's
         // name tokens into "undefined".
         const savedPC = GameState.SaveGame.pc;
-        GameState.PartyManager.ActualPlayerTemplate = savedPC?.RootNode?.hasField('FirstName')
+        const hasSavedPC = !!savedPC?.RootNode?.hasField('FirstName');
+        GameState.PartyManager.ActualPlayerTemplate = hasSavedPC
           ? savedPC
           : GameState.PartyManager.PlayerTemplate;
+        GameState.PartyManager.ResolveSwitchedPlayerFromSave(hasSavedPC);
         // if(GameState.PartyManager.PlayerTemplate.getFieldByLabel('IsPC').getValue){
         // GameState.PartyManager.ActualPlayerTemplate = GameState.PartyManager.PlayerTemplate;
         // }else{

@@ -446,6 +446,13 @@ export class SaveGame {
     await this.loadPC();
 
     if(this.PCAUTOSAVE){
+      // Entered like a transition, so the module IFO's player list is not
+      // read: pc.utc is the real player while an NPC is switched in.
+      const hasSavedPC = !!this.pc?.RootNode?.hasField('FirstName');
+      if(hasSavedPC){
+        GameState.PartyManager.ActualPlayerTemplate = this.pc;
+      }
+      GameState.PartyManager.ResolveSwitchedPlayerFromSave(hasSavedPC);
       await muteFade;
       await this.enterPCAutoSaveModule();
       return;
