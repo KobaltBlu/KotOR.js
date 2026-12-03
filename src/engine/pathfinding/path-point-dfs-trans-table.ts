@@ -17,10 +17,14 @@ export type TransTableEntry = {
 };
 
 export class PathPointDfsTransTable {
-  private readonly x = new Float32Array(SLOT_COUNT);
-  private readonly y = new Float32Array(SLOT_COUNT);
-  private readonly g = new Float32Array(SLOT_COUNT);
-  private readonly remaining = new Float32Array(SLOT_COUNT);
+  // Full precision: the search's costs are doubles. Rounding a stored cost to
+  // float32 can leave it just below the same cost reached again in a later,
+  // deeper round, which then prunes that node for good and the search never
+  // gets past it.
+  private readonly x = new Float64Array(SLOT_COUNT);
+  private readonly y = new Float64Array(SLOT_COUNT);
+  private readonly g = new Float64Array(SLOT_COUNT);
+  private readonly remaining = new Float64Array(SLOT_COUNT);
 
   reset(): void {
     for(let i = 0; i < SLOT_COUNT; i++){

@@ -54,6 +54,8 @@ const _sample = new Vector3();
 const _lateral = new Vector3();
 const _heightProbe = new Vector3();
 const _lineBox = new Box3();
+const _ledgeProbe = new Vector3();
+const _linePad = new Vector3();
 const _candidateFaces: any[] = [];
 const _candidateEdges: WalkmeshEdge[] = [];
 const _candidateRooms: AreaRoom[] = [];
@@ -135,6 +137,86 @@ export function segmentCrossesBlockingWalkEdge(
     )){
       return true;
     }
+  }
+  return false;
+}
+
+/** 2D distance from point (px, py) to segment a→b. */
+function pointSegDist2d(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  let t = lenSq > 1e-12 ? ((px - ax) * dx + (py - ay) * dy) / lenSq : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+}
+
+/** Ledge test per edge: walk edges do not move, so the answer is kept. */
+const _edgeIsLedge = new WeakMap<WalkmeshEdge, boolean>();
+
+/**
+ * True when there is walkable ground just behind a wall edge too: a ledge
+ * between two floors rather than a wall with non-walk ground behind it.
+ */
+function isLedgeEdge(area: Area, edge: WalkmeshEdge): boolean {
+  let ledge = _edgeIsLedge.get(edge);
+  if(ledge !== undefined) return ledge;
+  const s = edge.line.start;
+  const e = edge.line.end;
+  const n = edge.normal;
+  const nLen = Math.hypot(n?.x ?? 0, n?.y ?? 0);
+  ledge = false;
+  if(nLen > 1e-6 && typeof area.isPointWalkable === "function"){
+    _ledgeProbe.set(
+      (s.x + e.x) * 0.5 - (n.x / nLen) * 0.05,
+      (s.y + e.y) * 0.5 - (n.y / nLen) * 0.05,
+      (s.z + e.z) * 0.5
+    );
+    ledge = !!area.isPointWalkable(_ledgeProbe);
+  }
+  _edgeIsLedge.set(edge, ledge);
+  return ledge;
+}
+
+/**
+ * True when segment a→b goes round the end of a ledge edge from one side of
+ * it to the other within `clearance` of it (crossings of the edge itself are
+ * tested separately). Passing alongside on one side is left to the mover's
+ * own collision, which slides along. Edges that `origin` or `dest` already
+ * sit within `clearance` of are skipped: a line that has to start or end
+ * there cannot keep its distance from them.
+ */
+function segmentNearsLedgeEdge(
+  area: Area,
+  a: Vector3,
+  b: Vector3,
+  origin: Vector3,
+  dest: Vector3,
+  clearance: number,
+  candidateEdges: WalkmeshEdge[] | undefined
+): boolean {
+  if(!candidateEdges?.length || !(clearance > 0)) return false;
+  for(let j = 0, len = candidateEdges.length; j < len; j++){
+    const edge = candidateEdges[j];
+    if(!edge || edge.transition != -1) continue;
+    const s = edge.line.start;
+    const e = edge.line.end;
+    const d = Math.min(
+      pointSegDist2d(s.x, s.y, a.x, a.y, b.x, b.y),
+      pointSegDist2d(e.x, e.y, a.x, a.y, b.x, b.y),
+      pointSegDist2d(a.x, a.y, s.x, s.y, e.x, e.y),
+      pointSegDist2d(b.x, b.y, s.x, s.y, e.x, e.y),
+    );
+    if(d >= clearance) continue;
+    const ex = e.x - s.x;
+    const ey = e.y - s.y;
+    const sideA = ex * (a.y - s.y) - ey * (a.x - s.x);
+    const sideB = ex * (b.y - s.y) - ey * (b.x - s.x);
+    if(sideA * sideB > 0) continue;
+    if(pointSegDist2d(origin.x, origin.y, s.x, s.y, e.x, e.y) < clearance) continue;
+    if(pointSegDist2d(dest.x, dest.y, s.x, s.y, e.x, e.y) < clearance) continue;
+    if(!isLedgeEdge(area, edge)) continue;
+    return true;
   }
   return false;
 }
@@ -304,6 +386,12 @@ export function hasWalkLineClear(
      * Pathfinding / AI leave this false.
      */
     softClearStartOverlap?: boolean;
+    /**
+     * Keep the line a personal space clear of ledge ends it cuts round.
+     * Path shaping asks for this; a mover checking whether the hop in front
+     * of it is still walkable does not, since the ledge does not stop it.
+     */
+    ledgeClearance?: boolean;
   } = {}
 ): WalkLineHit {
   const clearPoint = origin.clone();
@@ -324,10 +412,14 @@ export function hasWalkLineClear(
   const candidateSource = (area as any).getWalkCandidatesForBox;
   _walkFaceHint = undefined;
   _walkFaceHintList = undefined;
+  // The walk tests are 2D, but the face query box is 3D: path points carry
+  // their graph node's height, which can sit a little off the walk surface
+  // (sloped hulls), so the box spans the same height band the walk allows.
+  const pad = Math.max(0.1, perspace + 0.1);
   const candidates = typeof candidateSource === "function"
     ? candidateSource.call(
       area,
-      _lineBox.setFromPoints([origin, dest]).expandByScalar(Math.max(0.1, perspace + 0.1)),
+      _lineBox.setFromPoints([origin, dest]).expandByVector(_linePad.set(pad, pad, Math.max(pad, maxDz))),
       { faces: _candidateFaces, edges: _candidateEdges, rooms: _candidateRooms }
     )
     : undefined;
@@ -418,6 +510,21 @@ export function hasWalkLineClear(
     }
 
     if(!isCandidatePointWalkable(area, _sample, candidateFaces)){
+      refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+      return {
+        ok: false,
+        code: WalkLineHitCode.NonWalk,
+        clearPoint,
+        clearT,
+      };
+    }
+
+    // A ledge between two walkable floors has walkable ground on both sides,
+    // so the side probes below never see it: a line may not cut round its end
+    // from one side to the other closer than the mover's personal space, the
+    // room its own collision needs. Otherwise the mover presses against the
+    // ledge's end short of the waypoint beyond it.
+    if(options.ledgeClearance && perspace > 0.05 && segmentNearsLedgeEdge(area, prevSample, _sample, origin, dest, perspace, candidateEdges)){
       refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
       return {
         ok: false,
@@ -663,5 +770,6 @@ export function hasClearWalkLine(
   return hasWalkLineClear(area, origin, dest, {
     owner,
     checkCreatures: false,
+    ledgeClearance: true,
   }).ok;
 }

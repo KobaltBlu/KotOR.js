@@ -27,6 +27,7 @@ import {
   findWalkClearDetour,
   isWalkmeshEdgeWalkClear,
   isWalkmeshHopBlocked,
+  isWalkmeshLegClear,
   pathHopsAreWalkClear,
   WALKMESH_BLOCK_REPATH_FRAMES,
 } from "@engine/pathfinding/path-hops-clear";
@@ -345,5 +346,16 @@ describe("path-hops-clear", () => {
     expect(dropped).toBe(1);
     expect(points.length).toBe(1);
     expect(points[0].vector.x).toBe(2);
+  });
+
+  it("isWalkmeshLegClear asks for room round ledge ends", () => {
+    mockHasWalkLineClear.mockReturnValue({ ok: true, code: WalkLineHitCode.Ok, clearT: 1, clearPoint: new Vector3() });
+    expect(isWalkmeshLegClear({} as any, new Vector3(), new Vector3(2, 0, 0))).toBe(true);
+    expect(mockHasWalkLineClear.mock.calls[0][3]).toMatchObject({ ledgeClearance: true, checkCreatures: false });
+  });
+
+  it("isWalkmeshLegClear is false for a leg that is not clear", () => {
+    mockHasWalkLineClear.mockReturnValue({ ok: false, code: WalkLineHitCode.NonWalk, clearT: 0.5, clearPoint: new Vector3() });
+    expect(isWalkmeshLegClear({} as any, new Vector3(), new Vector3(2, 0, 0))).toBe(false);
   });
 });

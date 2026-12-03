@@ -25,6 +25,7 @@ import {
   findWalkClearDetour,
   isWalkmeshEdgeWalkClear,
   isWalkmeshHopBlocked,
+  isWalkmeshLegClear,
   pathHopsAreWalkClear,
 } from "@engine/pathfinding/path-hops-clear";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
@@ -48,6 +49,10 @@ const _safeDest = new Vector3();
 
 /** Min seconds between jam repath+detour attempts on one ActionMoveToPoint. */
 const JAM_REPATH_COOLDOWN_S = 0.5;
+/** Distance at which an intermediate waypoint counts as reached. */
+const WAYPOINT_ARRIVE = 0.5;
+/** Distance at which a waypoint is reached even if the next leg looks blocked. */
+const WAYPOINT_ARRIVE_EXACT = 0.1;
 /**
  * While a body-block keeps dropping the path, replot at most this often. The
  * walk tick clears the path on every blocked step, so without a cadence a
@@ -247,7 +252,7 @@ export class ActionMoveToPoint extends Action {
       // gap blocked door/placeable UseObject after walking into range.
       // Dead corpses / KeepCorpse shells are static use targets (not live chase).
       if(isInUseRange(this.owner, this.target) || Utility.Distance2D(this.owner.position, this.real_target_position) <= range){
-        this.stopMoving(this.owner);
+        this.stopMoving(this.owner, false);
         this.setComputedPath(undefined);
         return ActionStatus.COMPLETE;
       }
@@ -326,8 +331,7 @@ export class ActionMoveToPoint extends Action {
       const point = this.computedPath.points[0];
       if(point){
         const pointDistance = Utility.Distance2D(this.owner.position, point.vector);
-        const arriveAtPoint = this.computedPath.points.length > 1 ? 0.5 : range;
-        if(pointDistance > arriveAtPoint){
+        if(!this.isPathPointReached(this.owner, pointDistance, range)){
           walkResult = this.stepWalkUpdate(this.owner, point.vector, run, delta);
         }else{
           this.computedPath.pop();
@@ -539,10 +543,35 @@ export class ActionMoveToPoint extends Action {
   private consumeArrivedPathPoint(owner: Creature, range: number): void {
     const point = this.computedPath?.points?.[0];
     if(!point) return;
-    const arriveAtPoint = (this.computedPath?.points?.length ?? 0) > 1 ? 0.5 : range;
-    if(Utility.Distance2D(owner.position, point.vector) <= arriveAtPoint){
+    if(this.isPathPointReached(owner, Utility.Distance2D(owner.position, point.vector), range)){
       this.computedPath.pop();
     }
+  }
+
+  /**
+   * Whether the leading path point counts as reached at this distance. A
+   * waypoint short of the destination is reached within {@link WAYPOINT_ARRIVE},
+   * but only if the leg after it can be walked from where the mover stands:
+   * a corner waypoint (the foot of a ramp, say) left early puts the mover on
+   * the wrong side of the corner, where the next leg crosses a gap or runs
+   * head-on into the corner's end.
+   *
+   * The last point is reached on it, or once the destination is within range:
+   * it can stop short of the destination (a use point inside a placeable's
+   * footprint), so being within range of the point alone is not enough.
+   */
+  private isPathPointReached(owner: Creature, pointDistance: number, range: number): boolean {
+    const points = this.computedPath?.points;
+    if(!points?.length) return false;
+    if(points.length === 1){
+      return pointDistance <= WAYPOINT_ARRIVE_EXACT ||
+        Utility.Distance2D(owner.position, this.target_position) <= range;
+    }
+    if(pointDistance > WAYPOINT_ARRIVE) return false;
+    if(pointDistance <= WAYPOINT_ARRIVE_EXACT) return true;
+    const after = points[1]?.vector;
+    return !after || !owner.area ||
+      isWalkmeshLegClear(owner.area, owner.position, after, owner);
   }
 
   private syncBlockedComputedPath(owner: Creature): void {
@@ -573,7 +602,7 @@ export class ActionMoveToPoint extends Action {
         isInUseRange(owner, this.target) ||
         Utility.Distance2D(owner.position, this.real_target_position) <= range
       ){
-        this.stopMoving(owner);
+        this.stopMoving(owner, false);
         this.setComputedPath(undefined);
         return ActionStatus.COMPLETE;
       }
@@ -825,7 +854,14 @@ export class ActionMoveToPoint extends Action {
     return remaining;
   }
 
-  private stopMoving(owner: Creature){
+  /**
+   * @param recoverStand Move the creature off an unsafe stand (see
+   * ensureSafeStandingPosition). A mover that stopped because it reached
+   * the object it is going to use stays put: standing close to that object is
+   * the point, and moving it off can carry it back out of use range (TSL
+   * 002EBO: T3-M4 at the lift, which then walked to it again forever).
+   */
+  private stopMoving(owner: Creature, recoverStand = true){
     // Clear physics + walk/run anim.
     owner.clearLocomotionState(false);
     // Drop narrow-corridor escape override.
@@ -834,7 +870,7 @@ export class ActionMoveToPoint extends Action {
     setCreatureLocoState(owner, CreatureLocoState.Paused);
     // PreferWalkable path ends can leave feet on a walk face inside the
     // wall buffer — recover so WASD can leave the stand.
-    ensureSafeStandingPosition(owner);
+    if(recoverStand) ensureSafeStandingPosition(owner);
   }
 
   shouldRepathToMovingTarget(distanceToLive: number): boolean {

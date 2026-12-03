@@ -108,6 +108,30 @@ export function isWalkmeshHopBlocked(
 }
 
 /**
+ * True when a mover standing at `from` can walk straight on to `to`: the line
+ * is walkable and keeps the mover's personal space clear of ledge ends it
+ * rounds (creatures ignored). Used to decide whether a waypoint can be left
+ * before it is reached.
+ */
+export function isWalkmeshLegClear(
+  area: Area | undefined,
+  from: Vector3,
+  to: Vector3,
+  owner?: GameObject
+): boolean {
+  if(!area || !from || !to) return false;
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if(dx * dx + dy * dy < HOP_EPS_SQ) return true;
+  const hit = hasWalkLineClear(area, from, to, {
+    owner,
+    checkCreatures: false,
+    ledgeClearance: true,
+  });
+  return hit.ok || hit.code === WalkLineHitCode.Creature;
+}
+
+/**
  * Validate origin → each waypoint is walk-line clear (creatures ignored).
  * Areas without walkFaces skip validation (incomplete fixtures / unit tests).
  * Near-zero hops (duplicated origin points) are skipped.
