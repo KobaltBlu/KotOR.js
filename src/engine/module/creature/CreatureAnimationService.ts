@@ -349,6 +349,17 @@ export class CreatureAnimationService {
   }
 
   /**
+   * Outside gameplay (chargen, party selection) the creature's own update is
+   * the only thing that advances its model: the GUI 3D view leaves game
+   * objects' models to their owners. The previews idle on their pause clips.
+   */
+  updatePreviewModel(delta = 0){
+    const model = this.host.model;
+    if(!(model instanceof GpuOdysseyModel) || !model.bonesInitialized) return;
+    model.update(delta);
+  }
+
+  /**
    * Distance/fog animate-frame cull, body playback, lip sync, and head tracking.
    * Caller must only invoke when model bones are initialized.
    */
