@@ -101,7 +101,8 @@ export class GameObjectPresentationService {
     this.host.removeShadowBlob();
     if(!resref || !(this.host.model instanceof GpuOdysseyModel)) return;
     try{
-      const mdl = await MDLLoader.loader.load(resref);
+      // TSL names the Fx_Shadow_* blobs but does not ship them: no blob, no error.
+      const mdl = await MDLLoader.loader.load(resref, { optional: true });
       if(!mdl || !(this.host.model instanceof GpuOdysseyModel)) return;
       const blob = await GameModels.create(mdl, {
         context: this.host.context,
