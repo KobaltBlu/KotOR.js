@@ -15,6 +15,7 @@ import { TextureLoader } from "@engine/loaders/TextureLoader";
 import type { IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
 import { DIRT_TEXTURE_NAMES, generateDirtPixels } from "@engine/managers/dirt/proceduralDirt";
 import { GUI_IMAGES } from "@engine/gui/GuiDrawState";
+import { GpuTextureUpscaler, TextureUpscaleMode } from "@engine/render/gpu/GpuTextureUpscaler";
 
 /** How a texture should affect the material that samples it (TextureLoader's TPC header + TXI rules). */
 export interface GpuTextureAlpha {
@@ -74,6 +75,10 @@ export class GpuTextureCache {
   /** Materials sampling each pool, with the pool generation they were bound at. */
   private readonly lightmapUsers = new Map<TextureLayerPool, Map<Material, number>>();
   readonly mipmaps: MipmapGenerator;
+  /** AI Texture Upscaling: applies to textures loaded from then on. */
+  upscaleMode: TextureUpscaleMode = TextureUpscaleMode.Off;
+  /** Created the first time a texture is upscaled. */
+  upscaler: GpuTextureUpscaler | null = null;
 
   /** Level 0 alpha of textures read back on the CPU (see alpha()). */
   private readonly alphas = new Map<string, Promise<GpuTextureAlphaChannel | null>>();
@@ -89,13 +94,22 @@ export class GpuTextureCache {
     const key = name.toLowerCase();
     let entry = this.textures.get(key);
     if (!entry) {
+      this.loadsStarted++;
       entry = this.loadTexture(key).catch((error): null => {
         console.warn(`GpuTextureCache: failed to load ${key}`, error);
         return null;
-      });
+      }).finally(() => { this.loadsSettled++; });
       this.textures.set(key, entry);
     }
     return entry;
+  }
+
+  private loadsStarted = 0;
+  private loadsSettled = 0;
+
+  /** Texture loads finished out of those started, 0..1 (1 with none started). */
+  get loadProgress(): number {
+    return this.loadsStarted ? this.loadsSettled / this.loadsStarted : 1;
   }
 
   /**
@@ -266,16 +280,42 @@ export class GpuTextureCache {
     for (const entry of this.textures.values()) void entry.then((e) => e?.uploaded.texture.dispose());
     this.textures.clear();
     this.lightmaps.clear();
+    this.upscaler?.dispose();
+    this.upscaler = null;
   }
 
   private async loadTexture(name: string): Promise<GpuTextureEntry | null> {
     const found = await findTextureSource(name);
-    return found ? this.upload(name, found) : null;
+    if (!found) return null;
+    const mode = this.upscaleMode;
+    const upscaler = found.upscale && mode !== TextureUpscaleMode.Off ? await this.loadUpscaler() : null;
+    return this.upload(name, found, upscaler ? mode : TextureUpscaleMode.Off);
   }
 
-  private upload(name: string, found: FoundTexture): GpuTextureEntry {
+  private async loadUpscaler(): Promise<GpuTextureUpscaler | null> {
+    if (this.upscaler) return this.upscaler;
+    try {
+      const anime4k = await GpuTextureUpscaler.load();
+      return this.upscaler ??= new GpuTextureUpscaler(this.device, this.mipmaps, anime4k);
+    } catch (error) {
+      console.warn('GpuTextureCache: texture upscaler unavailable', error);
+      this.upscaleMode = TextureUpscaleMode.Off;
+      return null;
+    }
+  }
+
+  private upload(name: string, found: FoundTexture, upscale = TextureUpscaleMode.Off): GpuTextureEntry {
     const options = { bc: this.bc, mipmaps: this.mipmaps };
-    const frames = (found.frames ?? [found.source]).map((source) => createTextureFromSource(this.device, source, options));
+    const frames = (found.frames ?? [found.source]).map((source) => {
+      if (upscale !== TextureUpscaleMode.Off && this.upscaler && GpuTextureUpscaler.accepts(source)) {
+        try {
+          return this.upscaler.upscale(source, upscale);
+        } catch (error) {
+          console.warn(`GpuTextureCache: failed to upscale ${name}`, error);
+        }
+      }
+      return createTextureFromSource(this.device, source, options);
+    });
     const fps = found.txi.fps > 0 ? found.txi.fps : 1;
     const alpha = resolveAlpha(found);
     if (alpha.additive) for (const frame of frames) this.additiveTextures.add(frame.texture);
@@ -352,6 +392,13 @@ interface FoundTexture {
   pixelFormat?: PixelFormat;
   hasAlpha: boolean;
   kind: 'tga' | 'tpc';
+  /** A game texture AI Texture Upscaling may double (not painted GUI images, screenshots or bump maps). */
+  upscale?: boolean;
+}
+
+/** Whether a game texture is one AI Texture Upscaling applies to: a bump map's values are not an image. */
+function upscalable(txi: TXI): boolean {
+  return !txi.isbumpmap;
 }
 
 /** TGA (with optional .txi) first, then TPC, matching TextureLoader. */
@@ -380,7 +427,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     let txi = new TXI('');
     const txiBuffer = await ResourceLoader.loadResource(ResourceTypes.txi, name).catch((): Uint8Array | undefined => undefined);
     if (txiBuffer?.length) txi = new TXI(txiBuffer);
-    return tgaTextureSource(name, tga, txi);
+    return { ...tgaTextureSource(name, tga, txi), upscale: upscalable(txi) };
   }
 
   const found = await TextureLoader.tpcLoader.findTPC(name).catch((): null => null);
@@ -398,7 +445,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
       const levels = dds.mipmaps.slice(f * mipCount, f * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height }));
       frames.push({ label: `${name}#${f}`, format, width: dds.width, height: dds.height, layers: [levels] });
     }
-    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1', kind: 'tpc' };
+    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1', kind: 'tpc', upscale: upscalable(tpc.txi) };
   }
   const layers = [];
   for (let face = 0; face < faceCount; face++) {
@@ -411,6 +458,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     pixelFormat: dds.format,
     hasAlpha: format !== 'bc1',
     kind: 'tpc',
+    upscale: upscalable(tpc.txi),
   };
 }
 

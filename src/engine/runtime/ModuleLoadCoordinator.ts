@@ -301,6 +301,64 @@ export class ModuleLoadCoordinator {
     }
   }
 
+  private static reloadingTextures = false;
+  /** Shortest time the load screen stays up for a texture reload. */
+  static MIN_TEXTURE_RELOAD_MS = 600;
+
+  /** Resolve after `count` animation frames (or soon after, in a hidden tab where frames stop). */
+  private static nextFrames(count: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timeout = setTimeout(resolve, 100 * count);
+      const step = (left: number) => {
+        if(left <= 0){
+          clearTimeout(timeout);
+          resolve();
+          return;
+        }
+        requestAnimationFrame(() => step(left - 1));
+      };
+      step(count);
+    });
+  }
+
+  /**
+   * Load every texture again behind the load screen, for a setting that
+   * changes how they load (AI Texture Upscaling): the GPU view is built anew
+   * on a fresh texture cache with every model rebuilt on it, and the load
+   * screen stays up, its bar following the texture loads, until the area
+   * draws whole. The menus underneath come back as they were.
+   */
+  static async ReloadTextures(): Promise<void> {
+    if(ModuleLoadCoordinator.reloadingTextures || GameState.loadingModule){
+      return;
+    }
+    ModuleLoadCoordinator.reloadingTextures = true;
+    const loadScreen = GameState.MenuManager.LoadScreen;
+    let progress: ReturnType<typeof setInterval> | undefined;
+    try{
+      await loadScreen.setLoadBackground('');
+      loadScreen.open();
+      loadScreen.showRandomHint();
+      // Let the load screen draw on the current view before it is torn down.
+      await ModuleLoadCoordinator.nextFrames(2);
+      const shown = performance.now();
+      const view = await GpuAreaView.rebuild();
+      // The new view loads the load screen's own textures first, so it shows whole.
+      await loadScreen.preloadTextures();
+      progress = setInterval(() => loadScreen.setProgress(view.textures.loadProgress * 100), 100);
+      await ModuleLoadCoordinator.warmModuleGpuForArea();
+      // A reload from memory can take a moment: keep the screen up long enough to read as one.
+      const rest = ModuleLoadCoordinator.MIN_TEXTURE_RELOAD_MS - (performance.now() - shown);
+      if(rest > 0) await new Promise((resolve) => setTimeout(resolve, rest));
+    }catch(e){
+      console.error('ModuleLoadCoordinator: texture reload failed', e);
+    }finally{
+      if(progress !== undefined) clearInterval(progress);
+      loadScreen.close();
+      ModuleLoadCoordinator.reloadingTextures = false;
+    }
+  }
+
   /**
    * Build the area's rooms and objects on the GPU and compile their pipelines
    * while the load screen is up (after camera / VIS are primed), so the first

@@ -13,7 +13,7 @@ import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
 import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, enhancedGraphicsValue, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -286,6 +286,7 @@ export class GpuAreaView {
     this.movie = new GpuMovie(gpu.device);
     this.renderer.postEffects.push(this.movie);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
+    this.textures.upscaleMode = enhancedGraphicsValue(GameState.iniConfig, INI_TEXTURE_UPSCALING);
     // Game objects load the models this view draws on its cache and particle system.
     GameModels.bind(this.textures, this.particles);
     // Models built for a GUI 3D view simulate in that view's particle system.
@@ -453,6 +454,7 @@ export class GpuAreaView {
    */
   static async enable(options: { loop?: boolean } = {}): Promise<GpuAreaView> {
     if (GpuAreaView.instance) return GpuAreaView.instance;
+    GpuAreaView.enableOptions = options;
     const canvas = document.createElement('canvas');
     canvas.dataset.gpuAreaView = '';
     const style = canvas.style;
@@ -477,6 +479,20 @@ export class GpuAreaView {
     view.rebindGameModels();
     if (options.loop !== false) view.loop();
     return view;
+  }
+
+  /** The options the view was last enabled with (rebuilt views keep them). */
+  private static enableOptions: { loop?: boolean } = {};
+
+  /**
+   * Build the view again on a fresh device and texture cache, every game
+   * model rebuilt on it in place (as after a device loss), for settings that
+   * change how textures load. Wait on {@link whenReady} for the area to draw
+   * whole.
+   */
+  static async rebuild(): Promise<GpuAreaView> {
+    GpuAreaView.disable();
+    return GpuAreaView.enable(GpuAreaView.enableOptions);
   }
 
   /** Recoveries in a row that failed to bring a device back; gives up past a few. */
@@ -657,6 +673,7 @@ export class GpuAreaView {
     this.renderer.displayGamma = this.captureTarget ? 1 : brightnessGamma(readBrightness(GameState.iniConfig));
     // Grass rooms schedule their culling again as they update.
     this.grassCuller.begin();
+    this.movie.upscaleMode = enhancedGraphicsValue(GameState.iniConfig, INI_MOVIE_UPSCALING);
     if (this.movie.sync(GameState.VideoManager?.movieFrame)) {
       this.frameMovie();
       return;

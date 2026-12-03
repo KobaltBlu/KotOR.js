@@ -1099,23 +1099,32 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /**
    * Rebuild the node's mesh, emitter and light from its (edited) MDL node,
    * keeping its children. Skins rebind; `ready` covers the new textures.
+   * With `keepSkinBones` (the MDL node is unchanged) a skin keeps the bones it
+   * was bound to: an attached head's skins are bound in the head's own bone
+   * order, which binding again from this body's skeleton would lose.
    */
-  rebuildNode(node: GpuOdysseyNode): boolean {
+  rebuildNode(node: GpuOdysseyNode, keepSkinBones = false, options: GpuOdysseyModelOptions = this.buildOptions): boolean {
     const source = node.odysseyModelNode;
     const textures = this.textures;
     if (!source || !textures) return false;
-    const hadSkin = this.skins.some((s) => s.mesh === node.mesh);
+    const previous = this.skins.find((s) => s.mesh === node.mesh);
+    const hadSkin = !!previous;
     this.clearNodeContent(node);
     node.controllers = source.controllers;
     node.position.set(source.position.x, source.position.y, source.position.z);
     node.quaternion.set(source.quaternion.x, source.quaternion.y, source.quaternion.z, source.quaternion.w);
     const pending: Promise<void>[] = [];
-    const emitter = this.buildNodeContent(node, source, textures, pending, this.buildOptions);
+    const emitter = this.buildNodeContent(node, source, textures, pending, options);
     if (emitter) {
       const reference = node.children.find((child) => ((child as GpuOdysseyNode).odysseyModelNode?.nodeType ?? 0) & OdysseyModelNodeType.Reference);
       this.emitters.push({ node, emitter, reference: (reference as GpuOdysseyNode | undefined) ?? null });
     }
-    if (hadSkin || node.mesh?.skin) {
+    const mesh = node.mesh;
+    if (keepSkinBones && previous && mesh?.skin) {
+      const restSphere = (mesh.geometry.boundingSphere ?? mesh.geometry.computeBoundingSphere()).clone();
+      this.skins.push({ ...previous, mesh, owner: mesh.parent!, restSphere });
+      this.skinsDirty = true;
+    } else if (hadSkin || mesh?.skin) {
       this.skins.length = 0;
       this.bindSkins();
     }
@@ -1152,9 +1161,23 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     // The old particle system went with the device; drop its emitters without touching it.
     for (const entry of this.emitters) entry.node.remove(entry.emitter.mesh);
     this.emitters.length = 0;
+    // An attached head's nodes live in this model but build with the head's own options (its texture).
+    const head = this.head;
+    const headSources = new Set<unknown>();
+    if (head) {
+      head.textures = textures;
+      head.buildOptions = { ...head.buildOptions, particles };
+      const collect = (source: { children?: unknown[] } | undefined): void => {
+        if (!source) return;
+        headSources.add(source);
+        for (const child of source.children ?? []) collect(child as { children?: unknown[] });
+      };
+      collect(head.sourceModel?.rootNode as { children?: unknown[] } | undefined);
+    }
     for (const node of owned) {
       node.emitter = undefined;
-      this.rebuildNode(node);
+      const fromHead = !!head && headSources.has(node.odysseyModelNode);
+      this.rebuildNode(node, true, fromHead ? head!.buildOptions : this.buildOptions);
     }
     const shield = this.shieldTexture;
     if (shield) { this.setForceShield(''); this.setForceShield(shield); }
