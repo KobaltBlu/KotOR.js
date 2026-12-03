@@ -130,3 +130,39 @@ describe('FadeOverlayManager Draw timing', () => {
     expect(FadeOverlayManager.material.opacity).toBe(1);
   });
 });
+
+describe('FadeOverlayManager dialog node fades', () => {
+  beforeEach(() => {
+    FadeOverlayManager.Reset();
+    FadeOverlayManager.dialogFade = false;
+  });
+
+  test('a node fade-out goes away when the conversation ends (TSL 002EBO "enter")', () => {
+    FadeOverlayManager.DialogFade(true, 0, 0, 0, 0, 0);
+    expect(FadeOverlayManager.state).toBe(FadeOverlayState.FADED_OUT);
+    FadeOverlayManager.EndDialogFade();
+    expect(FadeOverlayManager.state).toBe(FadeOverlayState.NONE);
+    expect(FadeOverlayManager.isObscuring()).toBe(false);
+  });
+
+  test('a script fade after the node fade stays when the conversation ends', () => {
+    FadeOverlayManager.DialogFade(true, 0, 0, 0, 0, 0);
+    FadeOverlayManager.FadeOut(0, 0, 0, 0, 0);
+    FadeOverlayManager.EndDialogFade();
+    expect(FadeOverlayManager.state).toBe(FadeOverlayState.FADED_OUT);
+  });
+
+  test('ending a conversation leaves a script fade alone', () => {
+    FadeOverlayManager.FadeOut(0, 0, 0, 0, 0);
+    FadeOverlayManager.EndDialogFade();
+    expect(FadeOverlayManager.state).toBe(FadeOverlayState.FADED_OUT);
+  });
+
+  test('ending a conversation keeps a SetFadeUntilScript hold', () => {
+    FadeOverlayManager.DialogFade(true, 0, 0, 0, 0, 0);
+    FadeOverlayManager.holdForScript = true;
+    FadeOverlayManager.EndDialogFade();
+    expect(FadeOverlayManager.holdForScript).toBe(true);
+    expect(FadeOverlayManager.state).toBe(FadeOverlayState.FADED_OUT);
+  });
+});

@@ -1287,6 +1287,8 @@ export class CutsceneManager {
       }else{
         GameState.MenuManager.InGameDialog.close();
       }
+      // A node fade lived on the conversation's letterbox.
+      GameState.FadeOverlayManager.EndDialogFade?.();
     }
     GameState.currentCamera = GameState.camera;
     this.state = ConversationState.INVALID;
