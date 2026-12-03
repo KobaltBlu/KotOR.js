@@ -2710,11 +2710,12 @@ export class Creature extends GameObject {
   }
 
   override onBlocked(){
-    if(this == GameState.PartyManager.getCurrentPlayer())
-      return;
-
     const state = ensureMovementState(this);
     const blocker = state.blockingObject;
+    // The leader's walk still opens a door in its way through OnBlocked;
+    // bumping a creature is left to the player.
+    if(this == GameState.PartyManager.getCurrentPlayer() && !isDoor(blocker))
+      return;
     // buildPathAroundCreature:
     // GetReputation(blocker, mover) < 11 → pathfail with foundEnemy=blocker;
     // if mover commandable → return without hex;

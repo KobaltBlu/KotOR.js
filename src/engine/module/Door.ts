@@ -444,6 +444,16 @@ export class Door extends GameObject {
    */
   setOpenState(openState: ModuleDoorOpenState = ModuleDoorOpenState.CLOSED, animate: boolean = true){
     const currentOpenState = this.openState;
+    // Already swinging open: a second open (an OnBlocked that fires again as
+    // the walker keeps pushing) lets it finish instead of restarting it.
+    if(
+      animate &&
+      currentOpenState == ModuleDoorOpenState.CLOSED &&
+      (openState == ModuleDoorOpenState.OPEN1 || openState == ModuleDoorOpenState.OPEN2) &&
+      (this.animState == ModuleDoorAnimState.OPENING1 || this.animState == ModuleDoorAnimState.OPENING2)
+    ){
+      return;
+    }
     this.alsoOpenState = openState;
 
     if(!animate){

@@ -11,6 +11,9 @@ import {
   getWalkmeshEdgeClearCached,
   setWalkmeshEdgeClearCached,
 } from "@engine/pathfinding/walkmesh-edge-clear-cache";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPthEdgeBlockedByObject } from "@engine/pathfinding/pth-edge-block";
+import { GameState } from "@engine/runtime/GameState";
 
 export { invalidateWalkmeshEdgeClearCache } from "@engine/pathfinding/walkmesh-edge-clear-cache";
 
@@ -62,6 +65,10 @@ export function isWalkmeshEdgeWalkClear(
   let clear: boolean;
   if(hit.ok || hit.code === WalkLineHitCode.Creature){
     clear = true;
+  }else if(hit.code === WalkLineHitCode.DetailedBlock && isOpenableDoorBlock(hit.blockingObjectId)){
+    // A closed door the walker can open is no wall: the plan goes through it
+    // and the walker opens it on arrival (OnBlocked), as the PTH graph does.
+    clear = true;
   }else if(hit.code === WalkLineHitCode.NonWalk){
     clear = false;
   }else if(hit.clearT < 0.05){
@@ -75,6 +82,13 @@ export function isWalkmeshEdgeWalkClear(
 
   setWalkmeshEdgeClearCached(area, key, clear);
   return clear;
+}
+
+/** True when the blocker is a door that does not cut a PTH edge (closed but openable). */
+function isOpenableDoorBlock(objectId: number | undefined): boolean {
+  if(!objectId) return false;
+  const obj = GameState.GameObjectManager?.GetObjectById?.(objectId);
+  return !!obj && isDoor(obj) && !isPthEdgeBlockedByObject(obj);
 }
 
 /**
