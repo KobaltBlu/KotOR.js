@@ -118,17 +118,18 @@ describe('writeSaveFolder', () => {
   }
 
   it('the PC autosave empties the slot, writes pifo and takes no screenshot', async () => {
-    (GameFileSystem.readdir as jest.Mock<any>).mockResolvedValueOnce(['Saves/000001 - AUTOSAVE/Screen.tga', 'Saves/000001 - AUTOSAVE/savenfo.res']);
+    (GameFileSystem.readdir as any).mockResolvedValueOnce(['Saves/000001 - AUTOSAVE/Screen.tga', 'Saves/000001 - AUTOSAVE/savenfo.res']);
     const { nfo, pifo, shot } = stubExports();
-    await SaveGame.writeSaveFolder('Saves/000001 - AUTOSAVE', '000001 - AUTOSAVE', '', 1, false, '002ebo', true);
+    const transition = { waypoint: 'From_001ebo', movies: [] as string[] };
+    await SaveGame.writeSaveFolder('Saves/000001 - AUTOSAVE', '000001 - AUTOSAVE', '', 1, false, '002ebo', transition);
     expect((GameFileSystem.unlink as jest.Mock).mock.calls.map(c => c[0])).toEqual(['Saves/000001 - AUTOSAVE/Screen.tga', 'Saves/000001 - AUTOSAVE/savenfo.res']);
-    expect(nfo).toHaveBeenCalledWith('Saves/000001 - AUTOSAVE', '', 1, true, '002ebo');
+    expect(nfo).toHaveBeenCalledWith('Saves/000001 - AUTOSAVE', '', 1, transition, '002ebo');
     expect(pifo).toHaveBeenCalledTimes(1);
     expect(shot).not.toHaveBeenCalled();
   });
 
   it('a normal save takes a screenshot and has no pifo', async () => {
-    (GameFileSystem.readdir as jest.Mock<any>).mockResolvedValueOnce(['Saves/000001 - AUTOSAVE/pifo.ifo']);
+    (GameFileSystem.readdir as any).mockResolvedValueOnce(['Saves/000001 - AUTOSAVE/pifo.ifo']);
     const { nfo, pifo, shot } = stubExports();
     await SaveGame.writeSaveFolder('Saves/000001 - AUTOSAVE', '000001 - AUTOSAVE', '', 1, false);
     expect(GameFileSystem.unlink).toHaveBeenCalledWith('Saves/000001 - AUTOSAVE/pifo.ifo');
@@ -139,15 +140,16 @@ describe('writeSaveFolder', () => {
 });
 
 describe('savenfo', () => {
-  async function exportNfo(pcAutoSave: boolean){
+  async function exportNfo(pcAutoSave: boolean | object){
     let written: GFFObject | undefined;
     jest.spyOn(GFFObject.prototype, 'export').mockImplementation(async function(this: GFFObject){ written = this; return undefined as any; });
     G.module.area = { areaName: { getValue: () => 'Ebon Hawk' } };
-    G.TwoDAManager = { datatables: new Map([['loadscreens', { rows: { 0: { __rowlabel: '002ebo', bmpresref: 'LOAD_002EBO' } } }]]) };
-    await SaveGame.ExportSaveNFO('Saves/x', 'name', 1, pcAutoSave, '002ebo');
+    G.module.timeManager = { year: 3951, month: 2, day: 9, hour: 13, minute: 4, second: 5, milisecond: 6, pauseDay: 1234, pauseTime: 5678 };
+    G.TwoDAManager = { datatables: new Map([['loadscreens', { rows: { 0: { __rowlabel: '002ebo', bmpresref: 'LOAD_002EBO', musicresref: 'MUS_A_001' } } }]]) };
+    await SaveGame.ExportSaveNFO('Saves/x', 'name', 1, pcAutoSave as any, '002ebo');
     const labels = written!.RootNode.fields.map((f: any) => f.label);
     const get = (l: string) => written!.RootNode.getFieldByLabel(l)?.getValue();
-    return { labels, get };
+    return { labels, get, nfo: written! };
   }
 
   it('the PC autosave names its load screen and sets PCAUTOSAVE', async () => {
@@ -158,11 +160,33 @@ describe('savenfo', () => {
     expect(labels).not.toContain('LIVE1');
   });
 
-  it('a normal save has no PCAUTOSAVE or SCREENSHOT', async () => {
+  it('a normal save has no PCAUTOSAVE, SCREENSHOT or AUTOSAVEPARAMS', async () => {
     const { labels } = await exportNfo(false);
     expect(labels).not.toContain('PCAUTOSAVE');
     expect(labels).not.toContain('SCREENSHOT');
+    expect(labels).not.toContain('AUTOSAVEPARAMS');
     expect(labels).toContain('SAVEGAMENAME');
+  });
+
+  it('the PC autosave records the transition in AUTOSAVEPARAMS', async () => {
+    const { nfo } = await exportNfo({ waypoint: 'From_001ebo', movies: ['ObsidianEnt', '', '', '', '', ''] });
+    const struct = nfo.RootNode.getFieldByLabel('AUTOSAVEPARAMS').getChildStructs()[0];
+    const get = (l: string) => struct.getFieldByLabel(l).getValue();
+    expect(get('LOADMUSIC')).toBe('MUS_A_001');
+    expect(get('STARTWAYPOINT')).toBe('From_001ebo');
+    expect(get('MOVIE1')).toBe('ObsidianEnt');
+    expect(get('MOVIE6')).toBe('');
+    expect([get('TIME_YEAR'), get('TIME_MONTH'), get('TIME_DAY'), get('TIME_HOUR')]).toEqual([3951, 2, 9, 13]);
+    expect([get('TIME_MINUTE'), get('TIME_SECOND'), get('TIME_MILLISECOND')]).toEqual([4, 5, 6]);
+    expect([get('TIME_PAUSEDAY'), get('TIME_PAUSETIME')]).toEqual([1234, 5678]);
+    expect(struct.hasField('STATUSSUMMARY')).toBe(true);
+
+    expect(SaveGame.readAutoSaveParams(nfo)).toEqual({
+      waypoint: 'From_001ebo',
+      movies: ['ObsidianEnt', '', '', '', '', ''],
+      pauseDay: 1234,
+      pauseTime: 5678,
+    });
   });
 });
 
@@ -175,5 +199,50 @@ describe('save list thumbnail', () => {
     await save.getThumbnail();
     expect(tga).not.toHaveBeenCalled();
     expect(load).toHaveBeenCalledWith('load_002ebo');
+  });
+});
+
+describe('loading a PC autosave', () => {
+  function nfoWith(params?: Record<string, any>){
+    const nfo = new GFFObject();
+    if(params){
+      G.module.timeManager = { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0, milisecond: 0, pauseDay: params.pauseDay, pauseTime: params.pauseTime };
+      G.TwoDAManager = { datatables: new Map() };
+      const { GFFField } = jest.requireActual('@core/resource/GFFField') as any;
+      const { GFFDataType } = jest.requireActual('@core/enums/resource/GFFDataType') as any;
+      nfo.RootNode.addField(new GFFField(GFFDataType.STRUCT, 'AUTOSAVEPARAMS')).addChildStruct(
+        SaveGame.buildAutoSaveParams('002ebo', { waypoint: params.waypoint, movies: params.movies })
+      );
+    }
+    return nfo;
+  }
+
+  it('enters the module like the transition: waypoint, movies and carried time, not a save load', async () => {
+    const load = jest.spyOn(ModuleLoadCoordinator, 'LoadModule').mockResolvedValue(undefined as any);
+    const save = Object.create(SaveGame.prototype) as SaveGame;
+    const inventory = jest.fn(async () => undefined);
+    Object.assign(save, { savenfo: nfoWith({ waypoint: 'From_001ebo', movies: ['m1', '', '', '', '', 'm6'], pauseDay: 7, pauseTime: 99 }), LASTMODULE: '002EBO', loadInventory: inventory });
+    G.Module = { pendingTransitionTime: undefined };
+    G.isLoadingSave = true;
+    await save.enterPCAutoSaveModule();
+    expect(inventory).toHaveBeenCalledTimes(1);
+    expect(G.isLoadingSave).toBe(false);
+    expect(G.Module.pendingTransitionTime).toEqual({ pauseDay: 7, pauseTime: 99 });
+    expect(load).toHaveBeenCalledWith('002EBO', 'From_001ebo', 'm1', '', '', '', '', 'm6');
+  });
+
+  it('a PC autosave without params enters at the module entry', async () => {
+    const load = jest.spyOn(ModuleLoadCoordinator, 'LoadModule').mockResolvedValue(undefined as any);
+    const save = Object.create(SaveGame.prototype) as SaveGame;
+    Object.assign(save, { savenfo: nfoWith(), LASTMODULE: '002EBO', loadInventory: jest.fn(async () => undefined) });
+    G.Module = { pendingTransitionTime: undefined };
+    await save.enterPCAutoSaveModule();
+    expect(G.Module.pendingTransitionTime).toBeUndefined();
+    expect(load).toHaveBeenCalledWith('002EBO', null, '', '', '', '', '', '');
+  });
+
+  it('a "*" start waypoint means none', () => {
+    const nfo = nfoWith({ waypoint: '*', movies: [], pauseDay: 0, pauseTime: 0 });
+    expect(SaveGame.readAutoSaveParams(nfo)?.waypoint).toBe('');
   });
 });

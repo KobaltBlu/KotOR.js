@@ -138,7 +138,10 @@ export class ModuleLoadCoordinator {
           try{
             await ModuleSaveTable.doModuleEnterSaveCleanup(name);
             if(!ModuleLoadCoordinator.skipAutoSave && ModuleSaveTable.shouldAutoSaveOnEnteringModule(name)){
-              await SaveGame.AutoSaveOnModuleEnter(name);
+              await SaveGame.AutoSaveOnModuleEnter(name, {
+                waypoint,
+                movies: [sMovie1, sMovie2, sMovie3, sMovie4, sMovie5, sMovie6],
+              });
             }
           }catch(e){
             console.error(e);

@@ -22,6 +22,20 @@ import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 
+/** What the module-enter PC autosave records about the transition it interrupts. */
+export interface PCAutoSaveTransition {
+  waypoint?: string | null;
+  movies?: string[];
+}
+
+/** AUTOSAVEPARAMS as read back from a PC autosave's NFO. */
+export interface PCAutoSaveParams {
+  waypoint: string;
+  movies: string[];
+  pauseDay: number;
+  pauseTime: number;
+}
+
 const winEpoch = new Date("01-01-1601 UTC").getTime();
 
 /**
@@ -430,11 +444,78 @@ export class SaveGame {
     });
     //Load pc if it exists
     await this.loadPC();
+
+    if(this.PCAUTOSAVE){
+      await muteFade;
+      await this.enterPCAutoSaveModule();
+      return;
+    }
+
     //Load The Last Module
     console.log('SaveGame', this.getLastModule(), 'Loading Module...');
     await muteFade;
     ModuleLoadCoordinator.LoadModule(this.getLastModule(), null);
     console.log('SaveGame', 'Load Complete!');
+  }
+
+  /**
+   * A PC autosave is entered like the transition it was written on: the
+   * player comes from pifo, the party from the party table, and the module
+   * starts at the recorded waypoint with its movies and the carried game time.
+   * It is not a save-game load, so spawn scripts run as on entering.
+   */
+  async enterPCAutoSaveModule(){
+    const params = SaveGame.readAutoSaveParams(this.savenfo);
+    await this.loadInventory();
+    if(params){
+      GameState.Module.pendingTransitionTime = { pauseDay: params.pauseDay, pauseTime: params.pauseTime };
+    }
+    GameState.isLoadingSave = false;
+    const movies = params?.movies ?? [];
+    console.log('SaveGame', this.getLastModule(), 'Entering from PC autosave...');
+    ModuleLoadCoordinator.LoadModule(
+      this.getLastModule(),
+      params?.waypoint || null,
+      movies[0] || '', movies[1] || '', movies[2] || '', movies[3] || '', movies[4] || '', movies[5] || '',
+    );
+  }
+
+  /** AUTOSAVEPARAMS struct for a PC autosave entering moduleName. */
+  static buildAutoSaveParams(moduleName: string, transition: PCAutoSaveTransition = {}): GFFStruct {
+    const struct = new GFFStruct(0);
+    const str = (label: string, value: string) => struct.addField(new GFFField(GFFDataType.CEXOSTRING, label)).setValue(value || '');
+    str('LOADMUSIC', ModuleSaveTable.getLoadMusicForModule(moduleName));
+    str('STARTWAYPOINT', transition.waypoint || '');
+    for(let i = 0; i < 6; i++){
+      str('MOVIE'+(i+1), transition.movies?.[i] || '');
+    }
+    const time = GameState.module?.timeManager;
+    struct.addField(new GFFField(GFFDataType.DWORD, 'TIME_YEAR')).setValue(time?.year | 0);
+    struct.addField(new GFFField(GFFDataType.BYTE, 'TIME_MONTH')).setValue(time?.month | 0);
+    struct.addField(new GFFField(GFFDataType.BYTE, 'TIME_DAY')).setValue(time?.day | 0);
+    struct.addField(new GFFField(GFFDataType.BYTE, 'TIME_HOUR')).setValue(time?.hour | 0);
+    struct.addField(new GFFField(GFFDataType.WORD, 'TIME_MINUTE')).setValue(time?.minute | 0);
+    struct.addField(new GFFField(GFFDataType.WORD, 'TIME_SECOND')).setValue(time?.second | 0);
+    struct.addField(new GFFField(GFFDataType.WORD, 'TIME_MILLISECOND')).setValue(time?.milisecond | 0);
+    struct.addField(new GFFField(GFFDataType.DWORD, 'TIME_PAUSEDAY')).setValue(time?.pauseDay >>> 0);
+    struct.addField(new GFFField(GFFDataType.DWORD, 'TIME_PAUSETIME')).setValue(time?.pauseTime >>> 0);
+    struct.addField(new GFFField(GFFDataType.STRUCT, 'STATUSSUMMARY')).addChildStruct(new GFFStruct(0));
+    return struct;
+  }
+
+  /** Reads AUTOSAVEPARAMS from a PC autosave NFO; undefined when it has none. */
+  static readAutoSaveParams(nfo: GFFObject | undefined): PCAutoSaveParams | undefined {
+    if(!nfo?.RootNode?.hasField('AUTOSAVEPARAMS')) return undefined;
+    const struct = nfo.RootNode.getFieldByLabel('AUTOSAVEPARAMS').getChildStructs()[0];
+    if(!struct) return undefined;
+    const get = (label: string) => struct.hasField(label) ? struct.getFieldByLabel(label).getValue() : undefined;
+    const waypoint = String(get('STARTWAYPOINT') ?? '');
+    return {
+      waypoint: waypoint === '*' ? '' : waypoint,
+      movies: [1, 2, 3, 4, 5, 6].map(i => String(get('MOVIE'+i) ?? '')),
+      pauseDay: (get('TIME_PAUSEDAY') ?? 0) >>> 0,
+      pauseTime: (get('TIME_PAUSETIME') ?? 0) >>> 0,
+    };
   }
 
   /**
@@ -934,7 +1015,7 @@ export class SaveGame {
     save_id: number,
     showUI = true,
     nfoModuleName?: string,
-    pcAutoSave = false,
+    pcAutoSave: false | PCAutoSaveTransition = false,
   ){
     if(!GameState.module){ return; }
 
@@ -1057,11 +1138,11 @@ export class SaveGame {
    * DoPCAutosave during StartNewModule — NFO LASTMODULE/AREANAME use the destination module.
    * LoadScreen is already open for the transition, so UI chrome is suppressed.
    */
-  static async AutoSaveOnModuleEnter(destinationModule: string){
+  static async AutoSaveOnModuleEnter(destinationModule: string, transition: PCAutoSaveTransition = {}){
     if(!GameState.module){ return; }
     const save_dir_name = '000001 - AUTOSAVE';
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
-    await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 1, false, destinationModule, true);
+    await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 1, false, destinationModule, transition);
   }
 
   /**
@@ -1126,7 +1207,7 @@ export class SaveGame {
    * await SaveGame.ExportSaveNFO('Saves - Game1', 'My Adventure');
    * // savenfo.res file created with metadata
    */
-  static async ExportSaveNFO( directory: string, savename: string, saveNumber = 0, isPCAutoSave = false, nfoModuleName?: string){
+  static async ExportSaveNFO( directory: string, savename: string, saveNumber = 0, isPCAutoSave: boolean | PCAutoSaveTransition = false, nfoModuleName?: string){
     console.log('ExportSaveNFO', directory, savename);
     const nfo = new GFFObject();
     nfo.FileType = 'NFO ';
@@ -1156,6 +1237,10 @@ export class SaveGame {
       // No screenshot: the save list shows the destination's load screen.
       nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'PCAUTOSAVE')).setValue(1);
       nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'SCREENSHOT')).setValue(ModuleSaveTable.getLoadScreenForModule(moduleResRef));
+      const transition = typeof isPCAutoSave === 'object' ? isPCAutoSave : {};
+      nfo.RootNode.addField(new GFFField(GFFDataType.STRUCT, 'AUTOSAVEPARAMS')).addChildStruct(
+        SaveGame.buildAutoSaveParams(moduleResRef, transition)
+      );
     }else{
       nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE1')).value = '';
       nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE2')).value = '';
