@@ -11,7 +11,7 @@ import { ERFObject } from "@core/resource/ERFObject";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { Utility } from "@core/utility/Utility";
 import EngineLocation from "@engine/runtime/EngineLocation";
-import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import { GameFileSystem, isMissingPathError } from "@core/filesystem/GameFileSystem";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { exists } from "fs";
 import { AudioEngine } from "@engine/audio/AudioEngine";
@@ -284,7 +284,8 @@ export class SaveGame {
       GameState.PartyManager.PlayerTemplate = GFFObject.FromStruct(playerList[0]);
       GameState.PartyManager.ActualPlayerTemplate = GameState.PartyManager.PlayerTemplate;
     }catch(e){
-      console.error(e);
+      // Only the PC autosave carries pifo.ifo; other saves have none.
+      if(!isMissingPathError(e)) console.error(e);
     }
   }
 
