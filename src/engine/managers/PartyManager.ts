@@ -1065,13 +1065,13 @@ export class PartyManager {
         partytable.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'PT_PCNAME')).setValue(pcName);
         // SaveTableInfo — PT_SWOOP1..3 only.
         partytable.RootNode.addField(new GFFField(GFFDataType.DWORD, 'PT_SWOOP1')).setValue(
-          GameState.PartyManager.SwoopUpgrade1 | 0
+          (GameState.PartyManager.SwoopUpgrade1 | 0) >>> 0
         );
         partytable.RootNode.addField(new GFFField(GFFDataType.DWORD, 'PT_SWOOP2')).setValue(
-          GameState.PartyManager.SwoopUpgrade2 | 0
+          (GameState.PartyManager.SwoopUpgrade2 | 0) >>> 0
         );
         partytable.RootNode.addField(new GFFField(GFFDataType.DWORD, 'PT_SWOOP3')).setValue(
-          GameState.PartyManager.SwoopUpgrade3 | 0
+          (GameState.PartyManager.SwoopUpgrade3 | 0) >>> 0
         );
 
         const puppets = GameState.PartyManager.CurrentPuppets || [];
