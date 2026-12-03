@@ -87,6 +87,26 @@ describe('MDLLoader', () => {
     }
   });
 
+  test('an optional model that is not there loads as undefined without logging', async () => {
+    jest.spyOn(ResourceLoader, 'loadResource')
+      .mockRejectedValue(new Error('Resource not found: ResRef: fx_shadow_m ResId: 2002'));
+    const error = console.error as jest.Mock;
+    const warn = console.warn as jest.Mock;
+    expect(await MDLLoader.loader.load('Fx_Shadow_M', { optional: true })).toBeUndefined();
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+
+    // A required model that is missing is still reported.
+    expect(await MDLLoader.loader.load('p_missing')).toBeUndefined();
+    expect(error).toHaveBeenCalled();
+  });
+
+  test('an optional model that fails for another reason is still logged', async () => {
+    jest.spyOn(ResourceLoader, 'loadResource').mockRejectedValue(new Error('bad archive'));
+    expect(await MDLLoader.loader.load('fx_shadow_s', { optional: true })).toBeUndefined();
+    expect(console.error).toHaveBeenCalled();
+  });
+
   test('preserveSourceBinary is off for runtime loads and opt-in for tools', async () => {
     jest.spyOn(ResourceLoader, 'loadResource').mockResolvedValue(new Uint8Array(4));
     const parse = jest.spyOn(OdysseyModel, 'FromBuffers').mockImplementation(() => ({}) as OdysseyModel);

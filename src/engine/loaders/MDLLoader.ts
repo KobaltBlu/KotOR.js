@@ -120,7 +120,7 @@ export class MDLLoader {
    * // Use the model in the game
    * }
    */
-	async load (resref: string = ''): Promise<OdysseyModel> {
+	async load (resref: string = '', options: { optional?: boolean } = {}): Promise<OdysseyModel> {
     resref = resref?.toLocaleLowerCase();
 
     //Validate the resource reference
@@ -144,7 +144,7 @@ export class MDLLoader {
       return inFlight;
     }
 
-    const promise = this.loadUncached(resref);
+    const promise = this.loadUncached(resref, !!options.optional);
     this.pending.set(resref, promise);
     try{
       return await promise;
@@ -167,7 +167,11 @@ export class MDLLoader {
     return Promise.all(loads).then((): void => undefined);
   }
 
-  private async loadUncached(resref: string): Promise<OdysseyModel> {
+  /**
+   * @param optional A model the data may simply not have (TSL ships no
+   *   Fx_Shadow_* blobs): its absence returns undefined without logging.
+   */
+  private async loadUncached(resref: string, optional = false): Promise<OdysseyModel> {
     const scope = ResourceLoader.ModuleArchives;
     try{
       //Load the resources from disk
@@ -181,12 +185,12 @@ export class MDLLoader {
       ModelCache.models.set(resref, model);
       return model;
     }catch(e: any){
-      console.warn('MD(L|X) 404', resref);
-      console.error(e);
-      if(
-        scope === ResourceLoader.ModuleArchives &&
-        typeof e?.message === 'string' && e.message.startsWith('Resource not found')
-      ){
+      const notFound = typeof e?.message === 'string' && e.message.startsWith('Resource not found');
+      if(!(optional && notFound)){
+        console.warn('MD(L|X) 404', resref);
+        console.error(e);
+      }
+      if(scope === ResourceLoader.ModuleArchives && notFound){
         this.isKnownMissing(resref);
         this.missing.add(resref);
       }
