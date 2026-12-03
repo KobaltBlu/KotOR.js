@@ -78,6 +78,14 @@ const box = { min: [0, 0], max: [0, 0] }
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+/**
+ * The draw layer every control's fill, border and text share within its menu.
+ * Panels draw their controls in layout order, each control its fill and border
+ * and then its text, so controls stay on one layer and the GUI's sort falls
+ * back to depth and then tree order.
+ */
+export const GUI_CONTROL_RENDER_ORDER = 5;
+
 export class GUIControl {
   objectType: number = GUIControlTypeMask.GUIControl;
   position: Vector3 = new Vector3();
@@ -432,7 +440,7 @@ export class GUIControl {
     if(this.chrome?.mesh){
       this.chrome.mesh.name = 'GUIChrome';
       this.chrome.mesh.position.z = this.zOffset;
-      this.chrome.mesh.renderOrder = this.getRenderOrder(this.id);
+      this.chrome.mesh.renderOrder = this.getRenderOrder(GUI_CONTROL_RENDER_ORDER);
       commitGuiTransform(this.chrome.mesh);
       this.attachEventListenters( this.chrome.mesh );
     }
@@ -440,7 +448,7 @@ export class GUIControl {
     if(this.text.mesh){
       this.text.mesh.name = 'GUIText';
       this.text.mesh.position.z = this.zOffset;
-      this.text.mesh.renderOrder = this.getRenderOrder(5);
+      this.text.mesh.renderOrder = this.getRenderOrder(GUI_CONTROL_RENDER_ORDER);
       commitGuiTransform(this.text.mesh);
       this.attachEventListenters( this.text.mesh );
     }
@@ -458,10 +466,10 @@ export class GUIControl {
    */
   refreshRenderOrder(){
     if(this.chrome?.mesh){
-      this.chrome.mesh.renderOrder = this.getRenderOrder(this.id);
+      this.chrome.mesh.renderOrder = this.getRenderOrder(GUI_CONTROL_RENDER_ORDER);
     }
     if(this.text?.mesh){
-      this.text.mesh.renderOrder = this.getRenderOrder(5);
+      this.text.mesh.renderOrder = this.getRenderOrder(GUI_CONTROL_RENDER_ORDER);
     }
     for(let i = 0, len = this.children.length; i < len; i++){
       this.children[i].refreshRenderOrder();
@@ -2244,7 +2252,7 @@ export class GUIControl {
     return this;
   }
 
-  setText(str: any = '', renderOrder = 5){
+  setText(str: any = '', renderOrder = GUI_CONTROL_RENDER_ORDER){
     if(typeof str != 'string')
       str = str.toString();
 
