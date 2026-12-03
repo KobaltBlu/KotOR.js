@@ -16,6 +16,10 @@ import {
 } from "@engine/pathfinding/path-blockage-weight";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
+import { resolveLibraryAssetUrl } from "@engine/audio/LibraryAssetUrl";
+
+/** Set by webpack: the folder the KotOR.js library was loaded from. */
+declare const __webpack_public_path__: string;
 
 /** SetSoundMode stack capacity (max depth 9). */
 const SOUND_MODE_STACK_MAX = 9;
@@ -341,10 +345,14 @@ export class AudioEngine {
 
   constructor () {
 
-    // One shared EAX environment processor. The webpack entry
-    // `eax-reverb-worklet` emits /eax-reverb-worklet.js as a standalone module.
+    // One shared EAX environment processor. The library build's
+    // `eax-reverb-worklet` entry emits it beside KotOR.js.
     this.reverbEngine = new ReverbEngine(this.audioCtx, {
-      workletModuleUrl: "/eax-reverb-worklet.js",
+      workletModuleUrl: resolveLibraryAssetUrl(
+        "eax-reverb-worklet.js",
+        typeof __webpack_public_path__ === "string" ? __webpack_public_path__ : undefined,
+        document.baseURI,
+      ),
       autoConnectDestination: false,
       wetLevel: 1,
       transitionTime: 0.08,

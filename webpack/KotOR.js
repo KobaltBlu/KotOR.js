@@ -37,6 +37,11 @@ module.exports = (barName, color) => ({
     'worker-tex': [
       './src/engine/workers/worker-tex.ts'
     ],
+    // AudioWorklet module for the EAX reverb; AudioEngine loads it from
+    // beside KotOR.js.
+    'eax-reverb-worklet': [
+      './src/engine/audio/EAXReverbProcessor.worklet.ts'
+    ],
   },
   stats: commonStats,
   devtool: makeDevtool('library'),
