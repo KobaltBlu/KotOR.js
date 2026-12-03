@@ -171,6 +171,22 @@ describe("collectBlockingWalkEdgeNormals contact normals", () => {
     expect(normals[0].y).toBeCloseTo(Math.SQRT1_2);
   });
 
+  it("past the end of a thin wall uses the end-cap normal from both faces", () => {
+    // 002EBO hull: one segment listed twice, facing south and north, with
+    // walkable ground both sides. T3-M4 stood just past its west end, a few
+    // mm north of its line: the south face gave its own normal, the north
+    // face the cap normal, and the two together left it no way to move.
+    const south = makeWallEdge(-4.06, -6.94, -7.76, -7.0, 0.017, -1);
+    const north = makeWallEdge(-7.76, -7.0, -4.06, -6.94, -0.017, 1);
+    const normals = collectBlockingWalkEdgeNormals(
+      { walkEdges: [south, north] } as unknown as Area,
+      new Vector3(-8.159, -6.997, 0),
+      0.46
+    );
+    expect(normals.length).toBe(1);
+    expect(normals[0].x).toBeLessThan(-0.99);
+  });
+
   it("keeps the nearer contact's normal when near-parallel contacts merge", () => {
     // Live end_m01ab: Nonwalk sliver edge A (78.88,76.28)→(79.06,75.60) at
     // 0.349, plus the neighbouring edge's end vertex (78.88,76.28) at 0.3497

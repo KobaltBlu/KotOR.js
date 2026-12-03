@@ -116,7 +116,12 @@ function edgeContactNormal(
   if(atEnd && c.dist > 1e-4){
     const vx = (px - c.x) / c.dist;
     const vy = (py - c.y) / c.dist;
-    if(vx * nx + vy * ny > 0){
+    // Past the end of the edge the contact is its end cap, whichever side of
+    // the edge's line the point sits on. A thin wall (the same segment facing
+    // both ways) otherwise gives the edge normal from the side the point is
+    // a hair behind, and with the cap normal from the other side the two
+    // pin the mover in place at the wall's end.
+    if(vx * nx + vy * ny > 0 || c.dist > 2 * BEHIND_EDGE_TOLERANCE){
       out.set(vx, vy, 0);
       return true;
     }

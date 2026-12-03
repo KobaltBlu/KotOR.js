@@ -240,6 +240,27 @@ function fillEdgeHitNormal(
   refX: number,
   refY: number
 ): void {
+  // Contact past either end of the edge is against its rounded end cap: the
+  // normal points from that endpoint to the creature. The edge's own normal
+  // there slides the creature along the edge line, straight back into the
+  // cap, and it never gets round the corner.
+  const sx = vb.x - va.x;
+  const sy = vb.y - va.y;
+  const segLenSq = sx * sx + sy * sy;
+  if(segLenSq > 1e-12){
+    const t = ((refX - va.x) * sx + (refY - va.y) * sy) / segLenSq;
+    if(t < 0 || t > 1){
+      const px = t < 0 ? va.x : vb.x;
+      const py = t < 0 ? va.y : vb.y;
+      const rx = refX - px;
+      const ry = refY - py;
+      const rl = Math.hypot(rx, ry);
+      if(rl > 1e-6){
+        hit.normal.set(rx / rl, ry / rl, 0);
+        return;
+      }
+    }
+  }
   const fn = face.normal;
   if(faceNormalUsableAsWallXY(fn)){
     hit.normal.copy(fn!);

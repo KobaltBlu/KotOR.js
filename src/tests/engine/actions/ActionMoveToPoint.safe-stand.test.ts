@@ -44,6 +44,7 @@ jest.mock("@engine/pathfinding/path-hops-clear", () => ({
   findWalkClearDetour: () => undefined,
   pathHopsAreWalkClear: () => true,
   isWalkmeshEdgeWalkClear: () => true,
+  isWalkmeshLegClear: () => true,
 }));
 
 jest.mock("@engine/pathfinding/inter-area-path", () => ({
@@ -162,5 +163,23 @@ describe("ActionMoveToPoint capsule-safe dest snap", () => {
     );
     expect(action.target_position.x).toBeCloseTo(4.5, 4);
     expect(action.target_position.y).toBeCloseTo(-0.5, 4);
+  });
+
+  it("stays put on arriving in use range of the object it walked to", () => {
+    // TSL 002EBO: T3-M4 reaches the lift's use range on an unsafe stand;
+    // a safe-stand nudge would carry it back out of range.
+    const owner = {
+      id: 1,
+      position: new Vector3(0.43, -6.71, 0),
+      area: { id: 1 },
+      clearLocomotionState: jest.fn(),
+    } as unknown as Creature;
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    (action as any).stopMoving(owner, false);
+    expect(mockEnsureSafeStanding).not.toHaveBeenCalled();
+
+    (action as any).stopMoving(owner);
+    expect(mockEnsureSafeStanding).toHaveBeenCalledWith(owner);
   });
 });

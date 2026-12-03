@@ -56,6 +56,7 @@ const mockDropWalkmeshBlockedPathPrefix = jest.fn(() => 0);
 const mockFindWalkClearDetour = jest.fn(() => undefined);
 const mockPathHopsAreWalkClear = jest.fn(() => true);
 const mockIsWalkmeshEdgeWalkClear = jest.fn(() => true);
+const mockIsWalkmeshLegClear = jest.fn(() => true);
 
 jest.mock("@engine/pathfinding/path-hops-clear", () => ({
   WALKMESH_BLOCK_REPATH_FRAMES: 3,
@@ -65,6 +66,7 @@ jest.mock("@engine/pathfinding/path-hops-clear", () => ({
   findWalkClearDetour: (...args: unknown[]) => mockFindWalkClearDetour(...args),
   pathHopsAreWalkClear: (...args: unknown[]) => mockPathHopsAreWalkClear(...args),
   isWalkmeshEdgeWalkClear: (...args: unknown[]) => mockIsWalkmeshEdgeWalkClear(...args),
+  isWalkmeshLegClear: (...args: unknown[]) => mockIsWalkmeshLegClear(...args),
 }));
 
 jest.mock("@engine/pathfinding/inter-area-path", () => ({
@@ -1496,5 +1498,62 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(action.update(0.01)).toBe(ActionStatus.FAILED);
     expect(queued.length).toBe(1);
     expect(mockTeleport).not.toHaveBeenCalled();
+  });
+});
+
+describe("ActionMoveToPoint waypoint arrival", () => {
+  function makeAction(pos: Vector3, points: Vector3[]) {
+    const owner = { id: 1, position: pos, area: { id: 1 } } as unknown as Creature;
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    (action as any).computedPath = makeMockPath(points);
+    return { owner, action: action as any };
+  }
+
+  beforeEach(() => {
+    mockIsWalkmeshLegClear.mockReset();
+    mockIsWalkmeshLegClear.mockReturnValue(true);
+  });
+
+  // The foot of a ramp: the corner waypoint at (9.79, -4.72), and the next leg
+  // runs west up the ramp.
+  const corner = new Vector3(9.79, -4.72, 9);
+  const upRamp = new Vector3(-9.81, -5.57, 9);
+
+  it("leaves a corner waypoint early when the next leg is walkable", () => {
+    const { owner, action } = makeAction(new Vector3(9.5, -4.31, 9), [corner, upRamp]);
+    expect(action.isPathPointReached(owner, 0.45, 2)).toBe(true);
+  });
+
+  it("keeps heading for a corner waypoint while the next leg is blocked from here", () => {
+    mockIsWalkmeshLegClear.mockReturnValue(false);
+    const { owner, action } = makeAction(new Vector3(9.5, -4.31, 9), [corner, upRamp]);
+    expect(action.isPathPointReached(owner, 0.45, 2)).toBe(false);
+    expect(mockIsWalkmeshLegClear.mock.calls[0][2]).toBe(action.computedPath.points[1].vector);
+  });
+
+  it("counts a waypoint reached when standing on it, whatever the next leg", () => {
+    mockIsWalkmeshLegClear.mockReturnValue(false);
+    const { owner, action } = makeAction(new Vector3(9.75, -4.7, 9), [corner, upRamp]);
+    expect(action.isPathPointReached(owner, 0.05, 2)).toBe(true);
+  });
+
+  it("the last point is reached once the destination is within range", () => {
+    // The lift in 002EBO: the path ends 0.4 short of its use point.
+    const last = new Vector3(0.84, -7.49, 0);
+    const { owner, action } = makeAction(new Vector3(0.84, -6.5, 0), [last]);
+    action.target_position.set(0.84, -7.89, 0);
+    // Within range of the last point, but not of the lift.
+    expect(action.isPathPointReached(owner, 0.99, 1.15)).toBe(false);
+    owner.position.set(0.84, -6.8, 0);
+    expect(action.isPathPointReached(owner, 0.69, 1.15)).toBe(true);
+    expect(mockIsWalkmeshLegClear).not.toHaveBeenCalled();
+  });
+
+  it("the last point is reached on it even when the destination is beyond range", () => {
+    const last = new Vector3(0, 0, 0);
+    const { owner, action } = makeAction(new Vector3(0.05, 0, 0), [last]);
+    action.target_position.set(5, 0, 0);
+    expect(action.isPathPointReached(owner, 0.05, 1)).toBe(true);
   });
 });
