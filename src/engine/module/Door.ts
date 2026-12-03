@@ -52,6 +52,7 @@ import { doorSerializer } from "@engine/module/serialization/DoorSerializer";
 import { GameObjectInitFinalizer } from "@engine/module/serialization/GameObjectInitFinalizer";
 import { composeDoorWalkmeshLocalToWorld } from "@engine/pathfinding/door-walkmesh-matrix";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
+import { invalidatePthStaticEdgeTable } from "@engine/pathfinding/pth-static-edge-table";
 import type { Creature } from "@engine/module/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -258,7 +259,11 @@ export class Door extends GameObject {
   }
 
   setLocked(value: boolean){
-    this.locked = value ? true : false;
+    const locked = value ? true : false;
+    if(locked === this.locked) return;
+    this.locked = locked;
+    // A closed locked door blocks the path edges through it.
+    invalidatePthStaticEdgeTable(this.area);
   }
 
   requiresKey(){
@@ -579,7 +584,7 @@ export class Door extends GameObject {
 
   lock(object: GameObject){
     if(this.locked){ return; }
-    this.locked = true;
+    this.setLocked(true);
     this.lastLockedBy = object;
     
     const onLock = this.scripts[ScriptHook.DoorOnLock];
@@ -590,7 +595,7 @@ export class Door extends GameObject {
 
   unlock(object: GameObject){
     if(!this.locked){ return; }
-    this.locked = false;
+    this.setLocked(false);
     this.lastUnlockedBy = object;
     
     const onUnlock = this.scripts[ScriptHook.DoorOnUnlock];
