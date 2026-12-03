@@ -1051,10 +1051,18 @@ export class Module {
    * Load a module from already-opened archives (in-memory ERF/RIM).
    * Used by Forge playable preview so disk `modules/*.mod` is not required.
    */
+  /**
+   * Game time a PC autosave carries into the module it enters; the next load
+   * starts from it as a transition would from the module being left.
+   */
+  static pendingTransitionTime?: { pauseDay: number; pauseTime: number };
+
   static async LoadFromArchives(archives: (RIMObject|ERFObject)[], waypoint?: string, modName = 'preview'){
-    const transitionCalendar = !GameState.isLoadingSave && GameState.module?.filename
+    const carried = Module.pendingTransitionTime;
+    Module.pendingTransitionTime = undefined;
+    const transitionCalendar = carried ?? (!GameState.isLoadingSave && GameState.module?.filename
       ? GameState.module.timeManager.calendar.clone()
-      : undefined;
+      : undefined);
     const module = new Module();
     module.filename = modName;
     module.transWP = waypoint;

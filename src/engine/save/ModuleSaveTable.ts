@@ -246,13 +246,22 @@ export class ModuleSaveTable {
   }
 
   static loadScreenRowBmp(rowLabel: string): string {
+    return ModuleSaveTable.loadScreenCell(rowLabel, 'bmpresref');
+  }
+
+  /** loadscreens.2da music for a module (the load screen music a PC autosave records). */
+  static getLoadMusicForModule(moduleName: string): string {
+    return ModuleSaveTable.loadScreenCell((moduleName || '').toLowerCase(), 'musicresref');
+  }
+
+  static loadScreenCell(rowLabel: string, column: string): string {
     const table = GameState.TwoDAManager?.datatables?.get('loadscreens');
     if(!table || !rowLabel) return '';
     for(const key of Object.keys(table.rows)){
       const row = table.rows[key];
       if(String(row?.__rowlabel ?? '').toLowerCase() !== rowLabel) continue;
-      const bmp = ModuleSaveTable.cell(row, 'bmpresref');
-      return ModuleSaveTable.isBlank(bmp) ? '' : String(bmp);
+      const value = ModuleSaveTable.cell(row, column);
+      return ModuleSaveTable.isBlank(value) ? '' : String(value);
     }
     return '';
   }
