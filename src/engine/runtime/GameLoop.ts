@@ -309,9 +309,11 @@ export class GameLoop {
 
     GameState.GameOverManager.TempDeathUpdate(delta);
 
-    if(GameState.State != EngineState.PAUSED && !GameState.isLoadingSave){
+    // The autosave timer is wall-clock time: it keeps counting while paused.
+    if(!GameState.isLoadingSave){
       ModuleSaveTable.updateAutoSaveTimer(delta);
     }
+    ModuleSaveTable.processAutoSaveRequest();
 
     GameLoop.updateViewportFrustum();
     GameLoop.updateLightFocus(GameState.PartyManager.getCurrentPlayer());

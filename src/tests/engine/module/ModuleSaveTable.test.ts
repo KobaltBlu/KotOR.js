@@ -84,6 +84,27 @@ describe('ModuleSaveTable', () => {
     expect(ModuleSaveTable.autoSaveDue).toBe(true);
   });
 
+  it('an unrecognised AutoSaveOnEnter waits for the timer and ignores the AutoSave option', () => {
+    GameState.TwoDAManager.datatables.set('modulesave', makeTable({
+      0: { modulename: 'd', includeinsave: '1', autosaveonenter: 'maybe' },
+    }));
+    GameState.iniConfig = { getProperty: () => '0' } as any;
+    expect(ModuleSaveTable.shouldAutoSaveOnEnteringModule('d')).toBe(false);
+    ModuleSaveTable.autoSaveDue = true;
+    expect(ModuleSaveTable.shouldAutoSaveOnEnteringModule('d')).toBe(true);
+    expect(ModuleSaveTable.autoSaveDue).toBe(false);
+  });
+
+  it('PC autosave image: the module loadscreens row, else load_<module>', () => {
+    GameState.TwoDAManager.datatables.set('loadscreens', makeTable({
+      0: { __rowlabel: 'default', bmpresref: 'LOAD_DEFAULT' },
+      1: { __rowlabel: '001ebo', bmpresref: 'LOAD_001EBO' },
+    }));
+    expect(ModuleSaveTable.getLoadScreenForModule('001EBO')).toBe('LOAD_001EBO');
+    expect(ModuleSaveTable.getLoadScreenForModule('950cor')).toBe('load_950cor');
+    expect(ModuleSaveTable.getDefaultLoadScreen()).toBe('LOAD_DEFAULT');
+  });
+
   it('updateAutoSaveTimer marks due after interval', () => {
     expect(ModuleSaveTable.updateAutoSaveTimer(0)).toBe(false);
     expect(ModuleSaveTable.updateAutoSaveTimer(ModuleSaveTable.AUTO_SAVE_INTERVAL_MS / 1000)).toBe(true);
