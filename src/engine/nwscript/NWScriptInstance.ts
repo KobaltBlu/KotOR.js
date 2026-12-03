@@ -543,7 +543,12 @@ export class NWScriptInstance {
   }
 
   run(caller: any = null, scriptVar = 0){
+    // Parameters set for this run (dialog Param1-5 / ParamStr) survive the reset.
+    const params = this.params;
+    const paramString = this.paramString;
     this.resetForRun();
+    if(params) this.params = params;
+    this.paramString = paramString ?? '';
     this.setCaller(caller, this.scriptKey || undefined, true);
     this.scriptVar = scriptVar;
 

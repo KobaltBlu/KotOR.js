@@ -1365,70 +1365,86 @@ export class CutsceneManager {
    * @param entry - The entry to set the participant animations for
    */
   static setAnimatedEntryAnimations(entry: DLGNode) {
+    this.playParticipantAnimations(entry);
+  }
+
+  /**
+   * Play an entry's AnimList. StuntList participants play CUT clips from
+   * their stunt model in both animated cutscenes and normal dialogs; other
+   * participants resolve PLAYER / OWNER / NPC1 / NPC2 before tags.
+   */
+  static playParticipantAnimations(entry: DLGNode) {
     for (let i = 0; i < entry.animations.length; i++) {
       const participant = entry.animations[i];
-      const stuntKey = (participant.participant || '').toLocaleLowerCase();
-      if (this.dialog.stuntActors.has(stuntKey)) {
-        try {
-          const actor = this.dialog.stuntActors.get(stuntKey);
-          if(!actor){ continue; }
-          // Unbound after SpawnAvailableNPC race — try live tag; retry window
-          // reloads stunt CUT anims via rebindMissingStuntActors.
-          if(!isCreature(actor.gameObject)){
-            const live = this.resolveDialogParticipantObject(participant.participant);
-            if(isCreature(live)){
-              actor.gameObject = live;
-              live.setCutsceneMode(true);
-            }else{
-              if(!this.isDialogNonDependant(participant.participant)){
-                console.warn('CutsceneManager: dialog missing stunt participant', participant.participant);
-              }
-              continue;
-            }
-          }
-          const creature = actor.gameObject as Creature;
-          if(!creature.model || !actor.animations?.length){
-            if(!this.isDialogNonDependant(participant.participant)){
-              console.warn('CutsceneManager: stunt participant not ready', participant.participant);
-            }
-            continue;
-          }
-          const animationName = this.getCUTAnimationName(participant.animation);
-          const odysseyAnimation = actor.animations.find(
-            (a) => a.name.toLocaleLowerCase() == animationName.toLocaleLowerCase()
-          );
-          if(odysseyAnimation){
-            this.registerDialogAnimParticipant(creature);
-            creature.dialogPlayOdysseyAnimation(odysseyAnimation, participant.animation);
-          }
-        } catch (e: any) {
-          console.error(e);
+      if(!participant.participant){ continue; }
+      const stuntKey = participant.participant.toLocaleLowerCase();
+      if (this.dialog?.stuntActors.has(stuntKey)) {
+        this.playStuntParticipantAnimation(participant);
+        continue;
+      }
+      const actor = this.resolveDialogParticipantObject(participant.participant);
+      if(!actor){
+        // : missing + NonDependant → skip; missing + required → retry wait
+        if(!this.isDialogNonDependant(participant.participant)){
+          console.warn('CutsceneManager: dialog missing participant', participant.participant);
         }
-      } else {
-        const actor = this.resolveDialogParticipantObject(participant.participant);
-        if(!actor){
-          // : missing + NonDependant → skip; missing + required → retry wait
-          if(!this.isDialogNonDependant(participant.participant)){
-            console.warn('CutsceneManager: dialog missing participant', participant.participant);
-          }
-          continue;
+        continue;
+      }
+      if (participant.animation >= 10000) {
+        if (actor.animationConstantToAnimation(participant.animation)) {
+          this.playDialogCreatureAnimation(actor, participant.animation);
+        } else {
+          console.error('Anim', participant.animation);
         }
-        if (participant.animation >= 10000) {
-          if (actor.animationConstantToAnimation(participant.animation)) {
-            this.playDialogCreatureAnimation(actor, participant.animation);
-          } else {
-            console.error('Anim', participant.animation);
-          }
-        }else{
-          const anim = this.getDialogAnimation(participant.animation);
-          if (anim) {
-            this.registerDialogAnimParticipant(actor);
-            actor.dialogPlayAnimation(anim);
-          } else {
-            console.error('Anim', participant.animation);
-          }
+      }else{
+        const anim = this.getDialogAnimation(participant.animation);
+        if (anim) {
+          this.registerDialogAnimParticipant(actor);
+          actor.dialogPlayAnimation(anim);
+        } else {
+          console.error('Anim', participant.animation);
         }
       }
+    }
+  }
+
+  /** Play a StuntList participant's CUT clip from its stunt model. */
+  static playStuntParticipantAnimation(participant: { participant: string; animation: number }) {
+    const stuntKey = (participant.participant || '').toLocaleLowerCase();
+    try {
+      const actor = this.dialog.stuntActors.get(stuntKey);
+      if(!actor){ return; }
+      // Unbound after SpawnAvailableNPC race — try live tag; retry window
+      // reloads stunt CUT anims via rebindMissingStuntActors.
+      if(!isCreature(actor.gameObject)){
+        const live = this.resolveDialogParticipantObject(participant.participant);
+        if(isCreature(live)){
+          actor.gameObject = live;
+          live.setCutsceneMode(true);
+        }else{
+          if(!this.isDialogNonDependant(participant.participant)){
+            console.warn('CutsceneManager: dialog missing stunt participant', participant.participant);
+          }
+          return;
+        }
+      }
+      const creature = actor.gameObject as Creature;
+      if(!creature.model || !actor.animations?.length){
+        if(!this.isDialogNonDependant(participant.participant)){
+          console.warn('CutsceneManager: stunt participant not ready', participant.participant);
+        }
+        return;
+      }
+      const animationName = this.getCUTAnimationName(participant.animation);
+      const odysseyAnimation = actor.animations.find(
+        (a) => a.name.toLocaleLowerCase() == animationName.toLocaleLowerCase()
+      );
+      if(odysseyAnimation){
+        this.registerDialogAnimParticipant(creature);
+        creature.dialogPlayOdysseyAnimation(odysseyAnimation, participant.animation);
+      }
+    } catch (e: any) {
+      console.error(e);
     }
   }
 
@@ -1505,32 +1521,7 @@ export class CutsceneManager {
       );
     }
 
-    for (let i = 0; i < entry.animations.length; i++) {
-      const participant = entry.animations[i];
-      if(!participant.participant){ continue; }
-      const actor = GameState.GameObjectManager.GetObjectByTag(participant.participant);
-      if(!actor){
-        if(!this.isDialogNonDependant(participant.participant)){
-          console.warn('CutsceneManager: dialog missing participant', participant.participant);
-        }
-        continue;
-      }
-      if (participant.animation >= 10000) {
-        if (actor.animationConstantToAnimation(participant.animation)) {
-          this.playDialogCreatureAnimation(actor, participant.animation);
-        } else {
-          console.error('Anim', participant.animation);
-        }
-      }else{
-        const anim = this.getDialogAnimation(participant.animation);
-        if (anim) {
-          this.registerDialogAnimParticipant(actor);
-          actor.dialogPlayAnimation(anim);
-        } else {
-          console.error('Anim', participant.animation);
-        }
-      }
-    }
+    this.playParticipantAnimations(entry);
   }
 
   /**
