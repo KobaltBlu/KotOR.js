@@ -106,12 +106,19 @@ export class ActionRecoverMine extends Action {
     signalTrapDisarm(this.target, this.owner);
     runTriggerOnDisarmScript(this.target);
 
-    const resRef = this.target.trapResRef || this.target.templateResRef;
+    // The recovered mine is the item template named by the trap's traps.2da
+    // row (ResRef column); a party member puts it in the party inventory.
+    const resRef = this.target.trapResRef;
     if(resRef){
-      const buffer = ResourceLoader.loadCachedResource(ResourceTypes['utp'], resRef);
+      const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], resRef);
       if(buffer){
         const item = new GameState.Module.Area.Item(new GFFObject(buffer));
-        this.owner.addItem(item);
+        item.load();
+        if(GameState.PartyManager.party.indexOf(this.owner) >= 0){
+          GameState.InventoryManager.acquireItem(item);
+        }else{
+          this.owner.addItem(item);
+        }
       }
     }
 
