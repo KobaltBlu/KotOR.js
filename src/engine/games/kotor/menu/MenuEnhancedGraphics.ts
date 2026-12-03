@@ -23,7 +23,9 @@ import {
   toggleEnhancedGraphicsCheck,
   type EnhancedGraphicsCheck,
   type EnhancedGraphicsOption,
+  INI_TEXTURE_UPSCALING,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { ModuleLoadCoordinator } from "@engine/runtime/ModuleLoadCoordinator";
 import { guiTextPalette } from "@engine/gui/guiTextPalette";
 
 export const ENHANCED_GRAPHICS_TITLE = 'Enhanced Graphics';
@@ -420,14 +422,18 @@ export class MenuEnhancedGraphics extends GameMenu {
   }
 
   acceptAndClose(){
+    let reloadTextures = false;
     for(const row of this.rows){
       if(row.value === row.saved) continue;
       GameState.iniConfig.setProperty(row.option.key, storedEnhancedGraphicsValue(row.option, row.value));
       row.saved = row.value;
+      if(row.option.key === INI_TEXTURE_UPSCALING) reloadTextures = true;
     }
     void GameState.iniConfig.save();
     GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
     this.close();
+    // Every texture loads again (upscaled or not) behind the load screen.
+    if(reloadTextures) void ModuleLoadCoordinator.ReloadTextures();
   }
 
 }

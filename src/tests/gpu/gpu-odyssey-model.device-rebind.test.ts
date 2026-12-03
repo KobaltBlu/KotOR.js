@@ -6,7 +6,7 @@
  * and models hung on it follow.
  */
 import { describe, expect, it } from "@jest/globals";
-import { Quaternion, Vector3 } from "@math";
+import { Matrix4, Quaternion, Vector3 } from "@math";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -67,6 +67,43 @@ describe("GpuOdysseyModel.rebindDevice", () => {
     // The rebuilt mesh hangs where the old one did.
     expect(plateNode.children).toContain(plateNode.mesh);
     for (const mesh of oldMeshes) expect(mesh.parent).toBeNull();
+  });
+
+  it("keeps an attached head's skin on the head's own bones and texture", async () => {
+    const lost = cache();
+    const headhook = node("headhook", 1);
+    const body = await GpuOdysseyModel.create({
+      rootNode: node("body", 0, {}, [headhook]), names: ["body", "headhook"], animations: [],
+      geometryHeader: { modelName: "body" }, modelHeader: { superModelName: "NULL" },
+      addChangeListener: () => (): void => undefined,
+    } as unknown as OdysseyModel, lost, { textureVar: "bodytex" });
+    // head: root â†’ jaw bone, and a face skinned to the jaw (slot 0 = head name 1).
+    const face = node("face", 2, {
+      nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Skin, flagRender: true,
+      vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1], tvectors: [[0, 0, 1, 0, 0, 1]],
+      indices: [0, 1, 2], boneIdx: [0, -1, -1, -1, 0, -1, -1, -1, 0, -1, -1, -1], weights: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+      bone_parts: [1], bone_inverse_matrix: [new Matrix4(), new Matrix4(), new Matrix4()], textureMap1: "", diffuse: { r: 1, g: 1, b: 1 },
+    });
+    const head = await GpuOdysseyModel.create({
+      rootNode: node("head", 0, {}, [node("jaw", 1), face]), names: ["head", "jaw", "face"], animations: [],
+      geometryHeader: { modelName: "head" }, modelHeader: { superModelName: "NULL" },
+      addChangeListener: () => (): void => undefined,
+    } as unknown as OdysseyModel, lost, { textureVar: "headtex" });
+    expect(body.attachHead(head)).toBe(true);
+    const jaw = body.nodes.get("jaw")!;
+    const faceNode = body.nodes.get("face")!;
+    const bound = () => body.skins.find((s) => s.mesh === faceNode.mesh);
+    expect(bound()?.bones).toEqual([jaw]);
+
+    const loaded: string[] = [];
+    const fresh = { ...cache(), load: async (name: string): Promise<null> => { loaded.push(name); return null; } } as unknown as GpuTextureCache;
+    body.rebindDevice(fresh, undefined);
+
+    expect(body.skins).toHaveLength(1);
+    expect(bound()?.bones).toEqual([jaw]);
+    // The face loads the head's texture, not the body's.
+    expect(loaded).toContain("headtex");
+    expect(loaded).not.toContain("bodytex");
   });
 
   it("moves models hung on it too, each rebuilt once", async () => {
