@@ -198,6 +198,20 @@ export class OdysseyModelAnimationManager {
     return undefined;
   }
 
+  /**
+   * Add flags to the playing base clip. Fire-forget on a loop lets it finish
+   * its current cycle, so clips queued behind it then take over.
+   */
+  addAnimationFlag(flag: number): void {
+    const run = this.getActiveBaseRun();
+    if(!run) return;
+    run.flags |= flag;
+    if(flag & AuroraAnimationFlag.FIRE_FORGET){
+      run.flags &= ~AuroraAnimationFlag.LOOPING;
+      run.state.loop = false;
+    }
+  }
+
   /** @deprecated Use getActiveBaseRun — kept as alias. */
   getPrimaryBaseRun(): AnimRun | undefined {
     return this.getActiveBaseRun();

@@ -9,6 +9,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
 import { chargenVitality } from "@engine/rules/chargen-vitality";
+import { chargenPauseCycle } from "@engine/module/creature/chargenPauseCycle";
 
 /** MAIN_TITLE_LBL SetStrRef */
 const TLK_LEVEL_UP_TITLE = 0x42f; // 1071
@@ -239,7 +240,9 @@ export class CharGenMain extends GameMenu {
       if(this.levelUpMode){
         this.portraitModel?.update?.(delta);
       }else{
-        this.getDisplayCreature()?.update?.(delta);
+        const creature = this.getDisplayCreature();
+        if(creature) chargenPauseCycle(creature, delta);
+        creature?.update?.(delta);
       }
       this._3dView.render(delta);
       modelControl.markChromeNeedsUpdate();
