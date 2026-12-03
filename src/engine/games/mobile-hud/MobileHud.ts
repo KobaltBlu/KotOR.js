@@ -82,17 +82,13 @@ type PopupEntry = { text: string; icon?: string; enabled: boolean; id?: number; 
 type Host = GameMenu & { [name: string]: any };
 
 /**
- * GUI control for the HUD's own pieces. Its text draws just above its own
- * fill instead of the layout-wide text layer, so list rows read over the
- * panel behind them.
+ * GUI control for the HUD's own pieces.
  */
 class HudControl extends GUIButton {
   /** Drawn-only control that shows and hides with this one. */
   companion?: GUIControl;
   /** The companion's painted fill and its hover look. */
   companionArt?: { base: OdysseyTexture; lit: OdysseyTexture };
-
-  textOrder(){ return (this.id | 0) + 1; }
 
   show(){
     super.show();
@@ -116,19 +112,6 @@ class HudControl extends GUIButton {
     else if(this.companion) void this.companion.setFillTextureName(ARROW_ART, false);
   }
 
-  refreshRenderOrder(){
-    super.refreshRenderOrder();
-    if(this.text?.mesh) this.text.mesh.renderOrder = this.getRenderOrder(this.textOrder());
-  }
-
-  onFontTextureLoaded(){
-    super.onFontTextureLoaded();
-    if(this.text?.mesh) this.text.mesh.renderOrder = this.getRenderOrder(this.textOrder());
-  }
-
-  setText(str: any = '', _renderOrder = 5){
-    super.setText(str, this.textOrder());
-  }
 }
 
 /**

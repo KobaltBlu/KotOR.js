@@ -1,6 +1,6 @@
 import { Color } from "@math";
 import type { GameMenu } from "@engine/gui/GameMenu";
-import { GUIControl } from "@engine/gui/GUIControl";
+import { GUIControl, GUI_CONTROL_RENDER_ORDER } from "@engine/gui/GUIControl";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { IGUIControlBorder } from "@engine/interface/gui/IGUIControlBorder";
 import type { IGUIControlChrome } from "@engine/interface/gui/IGUIControlChrome";
@@ -59,13 +59,13 @@ export class GUIProgressBar extends GUIControl {
       pulsing: 0
     };
 
-    // Progress overlay sits above base chrome (same widget): zOffset+1 and renderOrder id+1.
+    // Progress overlay sits above base chrome (same widget): one step nearer (zOffset+1).
     this.progressChrome = createGuiChrome();
     this.progressChrome.material.uniforms.diffuse.value = this.progress.color;
     this.progressChrome.material.uniforms.fillDiffuse.value = this.progress.color;
     this.progressChrome.mesh.name = 'GUIProgressChrome';
     this.progressChrome.mesh.position.z = this.zOffset + 1;
-    this.progressChrome.mesh.renderOrder = this.getRenderOrder(this.id + 1);
+    this.progressChrome.mesh.renderOrder = this.getRenderOrder(GUI_CONTROL_RENDER_ORDER);
     commitGuiTransform(this.progressChrome.mesh);
     this.widget.add(this.progressChrome.mesh);
 
@@ -137,7 +137,7 @@ export class GUIProgressBar extends GUIControl {
   refreshRenderOrder(){
     super.refreshRenderOrder();
     if(this.progressChrome?.mesh){
-      this.progressChrome.mesh.renderOrder = this.getRenderOrder(this.id + 1);
+      this.progressChrome.mesh.renderOrder = this.getRenderOrder(GUI_CONTROL_RENDER_ORDER);
     }
   }
 
