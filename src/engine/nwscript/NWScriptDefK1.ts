@@ -239,9 +239,8 @@ NWScriptDefK1.Actions = {
         }else{
           console.error('AssignCommand', args);
         }
-      }else{
-        console.error('AssignCommand', args);
       }
+      // An invalid object drops the command without a word, as in the game.
     }
   },
   7:{
