@@ -53,6 +53,29 @@ describe('Item.removeFromPossessor', () => {
     expect(holder.equipment.IMPLANT).toBeUndefined();
   });
 
+  it('an equipped item that is destroyed goes to no inventory', () => {
+    const holder: any = { inventory: [], equipment: { ARMOR: undefined }, removeEffectsByCreator: jest.fn(), addItem: jest.fn() };
+    const item = makeItem({ tag: 'd_armor_01', possessor: holder });
+    holder.equipment.ARMOR = item;
+    holder.unequipSlot = jest.fn(() => {
+      holder.equipment.ARMOR = undefined;
+      item.onUnEquip(holder);
+    });
+    const savedParty = G.PartyManager;
+    G.PartyManager = { party: [holder] };
+    G.InventoryManager = { inventory: [], addItem: jest.fn() };
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    try{
+      item.removeFromPossessor();
+    }finally{
+      G.PartyManager = savedParty;
+    }
+    expect(G.InventoryManager.addItem).not.toHaveBeenCalled();
+    expect(holder.addItem).not.toHaveBeenCalled();
+    expect(holder.equipment.ARMOR).toBeUndefined();
+    expect(item.removingFromPossessor).toBe(false);
+  });
+
   it('destroy() removes the item before tearing it down', () => {
     const item = makeItem();
     G.InventoryManager = { inventory: [item] };
