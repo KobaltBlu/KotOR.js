@@ -5474,8 +5474,9 @@ NWScriptDefK2.Actions = {
     action: async function(this: NWScriptInstance, args: [string, number]){
       console.log('PlayMovie', args[0], args[1]);
       EngineModeController.SetEngineMode(EngineMode.MOVIE);
-      // K2 skippable arg — honor instead of always-skippable
-      await GameState.VideoManager.playMovie(args[0], !!args[1]);
+      // The second argument (nStreamingMusic) only keeps music playing; the
+      // player can always skip a scripted movie, as in KotOR.
+      await GameState.VideoManager.playMovie(args[0], true);
     }
   },
   734: {
