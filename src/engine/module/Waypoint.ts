@@ -39,6 +39,10 @@ export class Waypoint extends GameObject {
       this.model.quaternion.setFromAxisAngle(new Vector3(0,0,1), -Math.atan2(this.getXOrientation(), this.getYOrientation()));
   }
 
+  getName(){
+    return this.locStringText(this.localizedName ?? this.locName);
+  }
+
   getFacingVector(){
     if(this.model instanceof GpuOdysseyModel){
       let facing = new Vector3(0, 1, 0);

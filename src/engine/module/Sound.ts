@@ -169,6 +169,10 @@ export class Sound extends GameObject {
     }
   }
 
+  getName(){
+    return this.locStringText(this.name);
+  }
+
   getPreviewModelResRef(): string {
     if(this.random){
       return 'gi_sound_rndm';

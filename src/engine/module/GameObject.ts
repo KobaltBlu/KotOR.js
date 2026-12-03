@@ -1049,6 +1049,14 @@ export class GameObject {
   }
 
   /**
+   * Text of a localized name field, which may hold a CExoLocString or a plain string.
+   */
+  protected locStringText(value: any): string {
+    if(value instanceof CExoLocString){ return value.getValue() || ''; }
+    return typeof value === 'string' ? value : '';
+  }
+
+  /**
    * Get the race
    * @returns
    */

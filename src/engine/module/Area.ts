@@ -537,6 +537,13 @@ export class Area extends GameObject {
     this.transWP = '';
   }
 
+  /**
+   * Scripts get an empty name for an area, as in the game.
+   */
+  getName(){
+    return '';
+  }
+
   dispose(){
     this.areaMap.dispose();
     this.corpseCache.clear();

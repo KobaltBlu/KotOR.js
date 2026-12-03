@@ -669,6 +669,10 @@ export class Encounter extends GameObject {
   /**
    * AIUpdate — occupancy, spawn reset, spawn queue.
    */
+  getName(){
+    return this.locStringText(this.localizedName);
+  }
+
   aiUpdate(delta = 0){
     super.aiUpdate(delta);
     if(this.willDestroy || this.destroyed) return;
