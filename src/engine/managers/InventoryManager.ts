@@ -103,6 +103,11 @@ export class InventoryManager {
     return (baseItem.equipableSlots & slot || baseItem.equipableSlots === slot) ? true : false;
   }
 
+  /** Empty the party inventory (before a save's items are restored). */
+  static clearInventory(){
+    InventoryManager.inventory.length = 0;
+  }
+
   static addItem(template: GFFObject|Item = new GFFObject(), limitOne = false): Item {
 
     let item: Item;
