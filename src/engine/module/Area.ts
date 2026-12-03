@@ -1448,6 +1448,14 @@ export class Area extends GameObject {
 
   lastRoom: AreaRoom = undefined;
 
+  /**
+   * A free cinematic camera (machinima) can see past any room's VIS set, so
+   * while this is on every room counts as visible and only the view frustum
+   * culls. Room sounds keep following the player's VIS.
+   */
+  showAllRooms = false;
+  private allRoomsShown = false;
+
   /** GetRoomIndex vertical half-extent (CheckAABBWalkable z±1000). */
   static readonly ROOM_PROBE_HALF_HEIGHT = 1000;
 
@@ -1477,6 +1485,23 @@ export class Area extends GameObject {
   }
 
   updateRoomVisibility(delta: number = 0){
+    const free = GameState.Mode === EngineMode.INGAME || GameState.Mode === EngineMode.FREELOOK;
+    if(this.allRoomsShown && !(this.showAllRooms && free)){
+      // Back to the player's VIS set.
+      this.allRoomsShown = false;
+      this.lastRoom = undefined;
+    }
+    this.updateVisRooms(delta);
+    if(this.showAllRooms && free){
+      for(let i = 0, len = this.rooms.length; i < len; i++){
+        const model = this.rooms[i]?.model;
+        if(model) model.userData.visActive = true;
+      }
+      this.allRoomsShown = true;
+    }
+  }
+
+  private updateVisRooms(delta: number = 0){
     switch(GameState.Mode){
       case EngineMode.DIALOG: {
         // MainLoop: while dialog, UpdateRoom uses

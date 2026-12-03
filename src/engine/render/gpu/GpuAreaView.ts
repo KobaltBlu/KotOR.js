@@ -10,6 +10,7 @@ import { ODYSSEY_STATIC_SHADER, buildGpuModel, registerOdysseyShaders } from "@e
 import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
 import { GpuReflectionProbes } from "@engine/render/gpu/GpuReflectionProbes";
 import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
+import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
 import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, enhancedGraphicsValue, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
@@ -49,7 +50,7 @@ import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { createNoiseDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
-import { resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
+import { MINIGAME_SAFE_ASPECT, resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { volumetricFogEnabled } from "@engine/render/gpu/volumetricFogOption";
@@ -106,6 +107,22 @@ async function loadMdl(resref: string | undefined): Promise<OdysseyModel | undef
  */
 export class GpuAreaView {
   static instance: GpuAreaView | null = null;
+  /** Machinima takes: draw no HUD, menus, cursor or floating text (fades still draw). */
+  static hideHud = false;
+  /** Machinima letterbox: the frame's aspect (e.g. 2.39) with black bars outside it, or null for none. */
+  static letterboxAspect: number | null = null;
+  /**
+   * Machinima output: draw at this many pixels, fitted into the game's box
+   * with black bars around it, instead of at the window's size. Set through
+   * {@link GpuAreaView.setOutputSize}.
+   */
+  static outputSize: { width: number; height: number } | null = null;
+
+  /** Render at a fixed size (null: the window's), applied at once so a recording starts at that size. */
+  static setOutputSize(size: { width: number; height: number } | null): void {
+    GpuAreaView.outputSize = size ? { width: Math.round(size.width), height: Math.round(size.height) } : null;
+    GpuAreaView.instance?.placeCanvas();
+  }
   /** While capturing: draw into this instead of the canvas. */
   private captureTarget: Texture | null = null;
   private captureWithoutGui = false;
@@ -164,6 +181,8 @@ export class GpuAreaView {
   private readonly screenSpace: GpuScreenSpace;
   private readonly probes: GpuReflectionProbes;
   private readonly planar: GpuPlanarReflections;
+  /** Sea-floor layers laid on the water, drawn under it. */
+  readonly waterUnderlays = new GpuWaterUnderlays();
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
   private readonly speedBlur: GpuSpeedBlur;
   private readonly overbrighten: GpuOverbrighten;
@@ -300,6 +319,13 @@ export class GpuAreaView {
     const viewProjection = this.guiViewProjection();
     if (!viewProjection) return;
     const cursor = GameState.CursorManager;
+    const legal = GameState.LegalScreenManager;
+    if (GpuAreaView.hideHud && !legal?.active) {
+      // Machinima takes: no menus, HUD, cursor or floating text; screen fades still show.
+      this.gui.update(GameState.FadeOverlayManager?.plane as unknown as GuiSceneNode | undefined, viewProjection.elements);
+      this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
+      return;
+    }
     let world: GuiWorldSprites | undefined;
     if (withWorldSprites) {
       // Floating combat text and object labels, then the target reticles over them.
@@ -307,16 +333,18 @@ export class GpuAreaView {
       if (cursor?.reticle) nodes.push(cursor.reticle as unknown as GuiSceneNode, cursor.reticle2 as unknown as GuiSceneNode);
       if (nodes.length) world = { nodes, view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements };
     }
-    const legal = GameState.LegalScreenManager;
     const root = legal?.active ? legal.scene : GameState.scene_gui;
     this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
     this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
   }
 
-  /** The swoop / turret 4:3 mask while a minigame runs. */
+  /** The swoop / turret 4:3 mask while a minigame runs, else a machinima letterbox when one is set. */
   private syncMiniGame(area: Area): void {
     const game = area.miniGame;
-    this.aspectMask.enabled = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type });
+    const miniGameMask = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type });
+    const letterbox = GpuAreaView.letterboxAspect;
+    this.aspectMask.enabled = miniGameMask || (letterbox != null && letterbox > 0);
+    this.aspectMask.safeAspect = miniGameMask || letterbox == null ? MINIGAME_SAFE_ASPECT : letterbox;
   }
 
   /** Speed blur follows SWMG_SetSpeedBlurEffect / Force Speed, its ratio the runner's speed. */
@@ -778,6 +806,7 @@ export class GpuAreaView {
     this.rooms.clear();
     this.probes.clear();
     this.planar.clear();
+    this.waterUnderlays.clear();
     this.toneMapping.reset();
     this.temporalAA.reset();
     this.roomLights.clear();
@@ -836,6 +865,7 @@ export class GpuAreaView {
     this.rooms.set(name, group);
     this.probes.addRoom(name, group, room.linkedRoomNames, roomFloor(room));
     this.planar.addRoom(name, group);
+    this.waterUnderlays.addRoom(group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
     await this.buildRoomAnimator(room, name, source, animated);
     await this.buildGrass(room, name);
@@ -1250,10 +1280,30 @@ export class GpuAreaView {
     if (!target) return;
     const rect = target.getBoundingClientRect();
     const style = this.canvas.style;
-    style.left = `${rect.left}px`;
-    style.top = `${rect.top}px`;
-    style.width = `${rect.width}px`;
-    style.height = `${rect.height}px`;
+    const output = GpuAreaView.outputSize;
+    if (!output) {
+      this.renderer.autoResize = true;
+      style.boxShadow = '';
+      style.left = `${rect.left}px`;
+      style.top = `${rect.top}px`;
+      style.width = `${rect.width}px`;
+      style.height = `${rect.height}px`;
+      return;
+    }
+    // The drawing size is the output's; the box keeps its shape inside the game's,
+    // so the camera's aspect (read from the box) matches the frames recorded.
+    this.renderer.autoResize = false;
+    if (this.canvas.width !== output.width) this.canvas.width = output.width;
+    if (this.canvas.height !== output.height) this.canvas.height = output.height;
+    const scale = Math.min(rect.width / output.width, rect.height / output.height);
+    const width = output.width * scale;
+    const height = output.height * scale;
+    style.left = `${rect.left + (rect.width - width) / 2}px`;
+    style.top = `${rect.top + (rect.height - height) / 2}px`;
+    style.width = `${width}px`;
+    style.height = `${height}px`;
+    // Black out the rest of the window, which would otherwise show the page behind.
+    style.boxShadow = '0 0 0 100vmax #000';
   }
 
   private syncCamera(): boolean {
@@ -1316,6 +1366,8 @@ export class GpuAreaView {
     this.renderer.sceneNormals = screenSpace.enabled;
     this.probes.enabled = enhancedGraphicsValue(ini, INI_REFLECTION_PROBES) > 0;
     this.planar.enabled = enhancedGraphicsValue(ini, INI_WATER_REFLECTIONS) > 0;
+    // Sea floors laid on the water draw under it only with reflections on.
+    this.waterUnderlays.enabled = this.planar.enabled;
     this.toneMapping.apply(enhancedGraphicsValue(ini, INI_TONE_MAPPING), enhancedGraphicsValue(ini, INI_AUTO_EXPOSURE) > 0);
     this.toneMapping.delta = this.frameDelta;
     this.temporalAA.enabled = enhancedGraphicsValue(ini, INI_TEMPORAL_AA) > 0 && !this.captureTarget;

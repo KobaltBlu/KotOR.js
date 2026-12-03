@@ -1,0 +1,890 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as KotOR from "@apps/game/KotOR";
+import type {
+  CameraKey, CaptureMode, DirectorStatus, GraphicsName, MachinimaPreset, MachinimaTake, MachinimaTrack,
+} from "@apps/game/KotOR";
+import { Timeline, shotsOf, timecode, type Selection } from "./Timeline";
+import { PathGlyph } from "./PathGlyph";
+import {
+  IconCamera, IconClose, IconCode, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary,
+  IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRelease, IconSave, IconSliders,
+  IconSpark, IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUpload,
+} from "./icons";
+import "./machinima.scss";
+
+/**
+ * Machinima studio: a library of presets and saved tracks (left), an
+ * inspector for the selected key, the track and the output (right), and a
+ * transport bar with the timeline (bottom), around the game view.
+ *
+ * A developer tool, so plain HTML rather than game GUI; none of it is in a
+ * built-in recording, which reads the game canvas only.
+ *
+ * Ctrl+Shift+M shows / hides it (or open the game with ?machinima=1).
+ * While it is open: F9 records, Shift+F9 previews, Esc stops.
+ */
+
+const Director = () => KotOR.Machinima;
+
+const EASES: Array<{ id: NonNullable<CameraKey['ease']>; label: string; hint: string }> = [
+  { id: 'linear', label: 'Linear', hint: 'Constant speed' },
+  { id: 'in', label: 'In', hint: 'Starts slow' },
+  { id: 'out', label: 'Out', hint: 'Ends slow' },
+  { id: 'inOut', label: 'In-out', hint: 'Slow at both ends' },
+  { id: 'smooth', label: 'Smooth', hint: 'Smootherstep' },
+  { id: 'hold', label: 'Hold', hint: 'Stays on this key until the next (a cut)' },
+];
+
+const GRAPHICS: Array<{ id: GraphicsName; label: string }> = [
+  { id: 'waterReflections', label: 'Water reflections' },
+  { id: 'enhancedWater', label: 'Enhanced water' },
+  { id: 'screenSpaceReflections', label: 'Screen-space reflections' },
+  { id: 'roomReflections', label: 'Reflection probes' },
+  { id: 'ambientOcclusion', label: 'Ambient occlusion' },
+  { id: 'contactShadows', label: 'Contact shadows' },
+  { id: 'volumetricFog', label: 'Volumetric fog' },
+  { id: 'bloom', label: 'Bloom' },
+  { id: 'lensFlares', label: 'Lens flares' },
+  { id: 'temporalAA', label: 'Temporal AA' },
+  { id: 'grass', label: 'Grass' },
+  { id: 'toneMapping', label: 'Tone mapping' },
+];
+
+const PREFS_KEY = 'machinima.studio';
+type InspectorTab = 'shot' | 'track' | 'output';
+interface StudioPrefs { library: boolean; inspector: boolean; tab: InspectorTab; libraryTab: 'presets' | 'saved' }
+const DEFAULT_PREFS: StudioPrefs = { library: true, inspector: true, tab: 'shot', libraryTab: 'presets' };
+
+function loadPrefs(): StudioPrefs {
+  try { return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return DEFAULT_PREFS; }
+}
+
+function openOnLoad(): boolean {
+  try { return new URLSearchParams(window.location.search).get('machinima') === '1'; } catch { return false; }
+}
+
+function megabytes(bytes: number): string {
+  return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+
+function aimLabel(key: CameraKey): { kind: string; detail: string } {
+  const look = key.look as Record<string, any>;
+  if ('tag' in look) return { kind: look.tag === 'pc' || look.tag === 'player' ? 'Character' : 'Object', detail: String(look.tag) };
+  if ('point' in look) return { kind: 'Point', detail: (look.point as number[]).map((n) => n.toFixed(1)).join(', ') };
+  return { kind: 'Fixed', detail: 'rotation from view' };
+}
+
+/** Keys typed in the studio must not reach the game's controls. */
+const stopKeys = (e: React.KeyboardEvent) => e.stopPropagation();
+
+type Toast = { id: number; text: string; kind: 'info' | 'success' | 'error' };
+
+// --- small controls -----------------------------------------------------------
+
+const IconButton: React.FC<{
+  title: string; onClick?: () => void; disabled?: boolean; active?: boolean; className?: string; children: React.ReactNode;
+}> = ({ title, onClick, disabled, active, className = '', children }) => (
+  <button type="button" className={`mib${active ? ' is-active' : ''} ${className}`} title={title} aria-label={title} onClick={onClick} disabled={disabled}>
+    {children}
+  </button>
+);
+
+const Segmented = <T extends string | number>({ value, options, onChange, size = 'md' }: {
+  value: T; options: Array<{ id: T; label: React.ReactNode; hint?: string }>; onChange: (v: T) => void; size?: 'sm' | 'md';
+}) => (
+  <div className={`mseg mseg-${size}`} role="radiogroup">
+    {options.map((o) => (
+      <button key={String(o.id)} type="button" role="radio" aria-checked={o.id === value} title={o.hint}
+        className={o.id === value ? 'is-on' : ''} onClick={() => onChange(o.id)}>
+        {o.label}
+      </button>
+    ))}
+  </div>
+);
+
+const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string; hint?: string }> = ({ checked, onChange, disabled, label, hint }) => (
+  <label className={`mswitch${disabled ? ' is-disabled' : ''}`}>
+    <span className="mswitch-text">{label}{hint && <em>{hint}</em>}</span>
+    <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+    <span className="mswitch-track"><span className="mswitch-thumb" /></span>
+  </label>
+);
+
+const NumberField: React.FC<{
+  label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; unit?: string; disabled?: boolean;
+}> = ({ label, value, onChange, step = 1, min, max, unit, disabled }) => (
+  <label className="mfield">
+    <span className="mfield-label">{label}</span>
+    <span className="mfield-box">
+      <input type="number" value={Number.isFinite(value) ? value : 0} step={step} min={min} max={max} disabled={disabled}
+        onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) onChange(n); }} />
+      {unit && <span className="mfield-unit">{unit}</span>}
+    </span>
+  </label>
+);
+
+/** Output sizes offered in the Output tab; any other size shows as Custom. */
+const RESOLUTIONS: Array<{ id: string; label: string; size: [number, number] | null; hint: string }> = [
+  { id: 'window', label: 'Window', size: null, hint: 'Render at the size of the game window' },
+  { id: '720p', label: '720p', size: [1280, 720], hint: '1280 × 720' },
+  { id: '1080p', label: '1080p', size: [1920, 1080], hint: '1920 × 1080' },
+  { id: '1440p', label: '1440p', size: [2560, 1440], hint: '2560 × 1440' },
+  { id: '4k', label: '4K', size: [3840, 2160], hint: '3840 × 2160' },
+  { id: 'custom', label: 'Custom', size: null, hint: 'Pick a width and height' },
+];
+/** Largest output side (the track validator's limit). */
+const MAX_SIDE = 8192;
+const clampSide = (v: number) => Math.max(16, Math.min(MAX_SIDE, Math.round(v)));
+
+const resolutionId = (size: [number, number] | null | undefined): string => {
+  if (!size) return 'window';
+  return RESOLUTIONS.find((r) => r.size && r.size[0] === size[0] && r.size[1] === size[1])?.id ?? 'custom';
+};
+
+const Section: React.FC<{ title: string; aside?: React.ReactNode; children: React.ReactNode }> =({ title, aside, children }) => (
+  <section className="msec">
+    <header className="msec-head"><h3>{title}</h3>{aside}</header>
+    {children}
+  </section>
+);
+
+// --- the studio ---------------------------------------------------------------
+
+export const MachinimaPanel: React.FC = () => {
+  const [open, setOpen] = useState<boolean>(openOnLoad);
+  const [status, setStatus] = useState<DirectorStatus>(() => Director().status());
+  const [, setTick] = useState(0);
+  const [prefs, setPrefs] = useState<StudioPrefs>(loadPrefs);
+  const [saved, setSaved] = useState<string[]>([]);
+  const [mode, setMode] = useState<CaptureMode>('builtin');
+  const [audio, setAudio] = useState(true);
+  const [json, setJson] = useState<{ text: string; error: string | null } | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [selection, setSelection] = useState<Selection>(null);
+  const [travelling, setTravelling] = useState<string | null>(null);
+  const [liveT, setLiveT] = useState(0);
+  const [keyGap, setKeyGap] = useState(2);
+  const toastId = useRef(0);
+
+  const track: MachinimaTrack | null = Director().track;
+  const refresh = useCallback(() => setTick((n) => n + 1), []);
+
+  const toast = useCallback((text: string, kind: Toast['kind'] = 'info') => {
+    const id = ++toastId.current;
+    setToasts((list) => [...list.slice(-3), { id, text, kind }]);
+    if (kind !== 'error') setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 4500);
+  }, []);
+  const report = useCallback((error: unknown) => toast(String((error as Error)?.message ?? error), 'error'), [toast]);
+
+  const setPref = <K extends keyof StudioPrefs>(key: K, value: StudioPrefs[K]) => {
+    setPrefs((p) => {
+      const next = { ...p, [key]: value };
+      try { localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+      return next;
+    });
+  };
+
+  const reloadSaved = useCallback(() => { Director().list().then(setSaved).catch(report); }, [report]);
+
+  useEffect(() => Director().onChange((s) => setStatus(s)), []);
+  // The studio needs the browser's cursor: while it is open the game only
+  // locks the mouse for camera drags (so the fly camera never hits an edge).
+  useEffect(() => {
+    KotOR.Mouse.holdPointerLock('machinima', open);
+    return () => KotOR.Mouse.holdPointerLock('machinima', false);
+  }, [open]);
+  useEffect(() => { if (open) reloadSaved(); }, [open, reloadSaved, status.storeRevision]);
+  useEffect(() => { if (status.lastError) toast(status.lastError, 'error'); }, [status.lastError, toast]);
+
+  const state = status.state;
+  const taking = state === 'countdown' || state === 'playing';
+  const previewing = state === 'preview';
+  const busy = taking || previewing;
+  const duration = status.duration;
+
+  // The director reports ten times a second; follow it every frame while the camera moves.
+  useEffect(() => {
+    if (!busy) { setLiveT(status.t); return; }
+    let raf = 0;
+    const tick = () => { setLiveT(Director().t); raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [busy, status.t]);
+
+  // Selection follows the track: drop it when the key or cue is gone.
+  const keys = track?.cameraKeys ?? [];
+  const cues = track?.cues ?? [];
+  useEffect(() => {
+    if (!selection) return;
+    if (selection.kind === 'key' && !keys[selection.index]) setSelection(null);
+    if (selection.kind === 'cue' && !cues[selection.index]) setSelection(null);
+  });
+  useEffect(() => { setSelection(null); }, [status.trackName]);
+
+  // --- actions ----------------------------------------------------------------
+
+  const guard = (fn: () => void) => { try { fn(); } catch (error) { report(error); } };
+  const blurUi = () => (document.activeElement as HTMLElement | null)?.blur?.();
+
+  // A game-camera track plays with no keys: the game films it.
+  const playable = (t: any) => !!t && (t.cameraKeys.length > 0 || t.camera === 'game');
+  const record = useCallback(() => {
+    if (!playable(Director().track)) { toast('Add camera keys or load a preset first', 'error'); return; }
+    guard(() => {
+      blurUi();
+      Director().play({ mode, audio }).then((take) => {
+        if (take) toast(`Recorded ${take.name} · ${take.seconds.toFixed(1)} s · ${megabytes(take.blob.size)}`, 'success');
+        refresh();
+      }).catch(report);
+    });
+  }, [mode, audio, refresh, report, toast]);
+
+  const preview = useCallback(() => {
+    if (!playable(Director().track)) return;
+    guard(() => { blurUi(); Director().preview().catch(report); });
+  }, [report]);
+
+  const togglePreview = useCallback(() => {
+    if (Director().state === 'preview') Director().stop(); else preview();
+  }, [preview]);
+
+  const scrub = useCallback((t: number) => guard(() => Director().scrub(t)), []);
+
+  const jumpKey = (dir: -1 | 1) => {
+    if (!keys.length) return;
+    const t = liveT;
+    const times = [...new Set(keys.map((k) => k.t))];
+    const target = dir > 0 ? times.find((k) => k > t + 1e-3) : [...times].reverse().find((k) => k < t - 1e-3);
+    const to = target ?? (dir > 0 ? times[times.length - 1] : times[0]);
+    const index = keys.findIndex((k) => k.t === to);
+    setSelection({ kind: 'key', index: dir > 0 ? index : keys.map((k) => k.t).lastIndexOf(to) });
+    scrub(to);
+  };
+
+  const editTrack = (mutate: (t: MachinimaTrack) => void) => { guard(() => { Director().edit(mutate); refresh(); }); };
+
+  const editKey = (index: number, patch: Partial<CameraKey>) => {
+    editTrack((t) => {
+      const key = t.cameraKeys[index];
+      Object.assign(key, patch);
+      if (patch.t !== undefined) {
+        t.cameraKeys.sort((a, b) => a.t - b.t);
+        setSelection({ kind: 'key', index: t.cameraKeys.indexOf(key) });
+      }
+    });
+  };
+
+  const retime = (index: number, t: number) => editTrack((tr) => { tr.cameraKeys[index].t = t; });
+
+  const removeKey = (index: number) => { editTrack((t) => { t.cameraKeys.splice(index, 1); }); setSelection(null); };
+  const removeCue = (index: number) => { editTrack((t) => { t.cues?.splice(index, 1); }); setSelection(null); };
+
+  const addKey = () => guard(() => {
+    if (Director().state === 'scrub') Director().release();
+    const list = Director().track?.cameraKeys ?? [];
+    const t = list.length ? list[list.length - 1].t + Math.max(0, keyGap) : 0;
+    const key = Director().keyFromView(t);
+    setSelection({ kind: 'key', index: Director().track!.cameraKeys.indexOf(key) });
+    setPref('tab', 'shot');
+    refresh();
+  });
+
+  /** Replace a key's position and aim with what the screen shows now, keeping its time and easing. */
+  const updateKeyFromView = (index: number) => guard(() => {
+    const t = Director().track!;
+    const old = t.cameraKeys[index];
+    if (Director().state === 'scrub') Director().release();
+    const fresh = Director().keyFromView(old.t, old.ease);
+    if (old.roll !== undefined) fresh.roll = old.roll;
+    t.cameraKeys.splice(t.cameraKeys.indexOf(old), 1);
+    setSelection({ kind: 'key', index: t.cameraKeys.indexOf(fresh) });
+    refresh();
+    toast(`Key ${index + 1} updated from the view`, 'success');
+  });
+
+  const save = async () => {
+    try { await Director().save(); reloadSaved(); toast(`Saved "${Director().track?.name}"`, 'success'); } catch (error) { report(error); }
+  };
+
+  const openSaved = async (name: string) => {
+    try { await Director().open(name); refresh(); toast(`Opened "${name}"`); } catch (error) { report(error); }
+  };
+
+  const deleteSaved = async (name: string) => {
+    if (!window.confirm(`Delete the saved track "${name}"?`)) return;
+    try { await Director().remove(name); reloadSaved(); } catch (error) { report(error); }
+  };
+
+  const applyJson = () => {
+    if (!json) return;
+    try { Director().importJson(json.text); setJson(null); refresh(); toast('Track updated from JSON', 'success'); }
+    catch (error) { setJson({ ...json, error: String((error as Error)?.message ?? error) }); }
+  };
+
+  const downloadJson = () => {
+    const text = Director().exportJson();
+    if (!text || text === 'null') return;
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(track?.name || 'track').replace(/[^\w-]+/g, '_')}.machinima.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const importFile = (file: File | undefined) => {
+    if (!file) return;
+    file.text().then((text) => { Director().importJson(text); refresh(); toast(`Imported "${Director().track?.name}"`, 'success'); }).catch(report);
+  };
+
+  const catalog: MachinimaPreset[] = useMemo(() => (open ? Director().presetCatalog() : []), [open]);
+  const currentModule = open ? Director().currentModule() : null;
+
+  const usePreset = async (preset: MachinimaPreset, travel: boolean) => {
+    const name = preset.track.name;
+    setTravelling(travel ? name : null);
+    try {
+      await Director().loadPreset(name, { travel });
+      refresh();
+      toast(travel ? `"${name}" is on its mark. Press F9 to record.` : `Loaded "${name}"`, 'success');
+    } catch (error) { report(error); }
+    finally { setTravelling(null); }
+  };
+
+  // --- hotkeys ----------------------------------------------------------------
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === 'M' || e.key === 'm')) {
+        e.preventDefault();
+        setOpen((v) => !v);
+        return;
+      }
+      if (!open || e.repeat) return;
+      if (e.code === 'F9') {
+        e.preventDefault();
+        if (e.shiftKey) togglePreview(); else record();
+      } else if (e.code === 'Escape' && Director().state !== 'idle') {
+        e.preventDefault();
+        e.stopPropagation();
+        Director().stop();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, record, togglePreview]);
+
+  // --- pieces -----------------------------------------------------------------
+
+  const takes: MachinimaTake[] = Director().takes;
+  const options = track?.options ?? {};
+  const countdownSeconds = options.countdown ?? 5;
+
+  const countdownOverlay = state === 'countdown' && status.countdown > 0 && (
+    <div className="mcount" aria-live="assertive">
+      <div className="mcount-ring">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle className="mcount-track" cx="60" cy="60" r="54" />
+          <circle key={status.countdown} className="mcount-arc" cx="60" cy="60" r="54" />
+        </svg>
+        <span className="mcount-number">{status.countdown}</span>
+      </div>
+      <div className="mcount-label">{status.mode === 'external' ? 'Start OBS recording now' : 'Recording starts in'}</div>
+      <div className="mcount-sub">{status.trackName} · Esc to cancel</div>
+    </div>
+  );
+
+  const toastStack = toasts.length > 0 && (
+    <div className="mtoasts" role="status">
+      {toasts.map((t) => (
+        <div key={t.id} className={`mtoast is-${t.kind}`} onClick={() => setToasts((l) => l.filter((x) => x.id !== t.id))}>
+          <span className="mtoast-dot" />
+          <span className="mtoast-text">{t.text}</span>
+        </div>
+      ))}
+    </div>
+  );
+
+  if (!open) return <>{countdownOverlay}{toastStack}</>;
+
+  // During a take only a small bar stays (and nothing at all for OBS).
+  if (taking) {
+    if (status.mode === 'external') return <>{countdownOverlay}</>;
+    const progress = duration ? Math.min(1, liveT / duration) : 0;
+    return (
+      <>
+        {countdownOverlay}
+        {state === 'playing' && (
+          <div className="mtakebar" onKeyDown={stopKeys}>
+            <span className={`mtakebar-badge${status.recording ? ' is-rec' : ''}`}>
+              <span className="mdot" />{status.recording ? 'REC' : 'TAKE'}
+            </span>
+            <span className="mtakebar-name">{status.trackName}</span>
+            <span className="mtakebar-time">{timecode(liveT, true)}<em> / {timecode(duration, true)}</em></span>
+            <button type="button" className="mbtn mbtn-ghost mbtn-sm" onClick={() => Director().stop()} title="Esc">
+              <IconStop size={12} /> Stop
+            </button>
+            <span className="mtakebar-progress" style={{ transform: `scaleX(${progress})` }} />
+          </div>
+        )}
+      </>
+    );
+  }
+
+  const selectedKey = selection?.kind === 'key' ? keys[selection.index] : undefined;
+  const selectedCue = selection?.kind === 'cue' ? cues[selection.index] : undefined;
+  const shots = shotsOf(keys);
+  const selectedShot = selectedKey ? shots.findIndex((s) => selection!.index >= s.first && selection!.index <= s.last) : -1;
+  const loadedPreset = catalog.find((p) => p.track.name === track?.name);
+  const graphics = track?.graphics ?? {};
+  const graphicsOn = Object.keys(graphics).length > 0;
+
+  // --- library ----------------------------------------------------------------
+
+  const library = prefs.library && (
+    <aside className="mpane mlibrary" onKeyDown={stopKeys} onKeyUp={stopKeys}>
+      <header className="mpane-head">
+        <span className="mpane-title"><IconLibrary size={14} /> Library</span>
+        <Segmented size="sm" value={prefs.libraryTab} onChange={(v) => setPref('libraryTab', v)} options={[
+          { id: 'presets', label: `Presets ${catalog.length}` },
+          { id: 'saved', label: `Saved ${saved.length}` },
+        ]} />
+      </header>
+
+      <div className="mpane-body">
+        {prefs.libraryTab === 'presets' && (
+          <div className="mcards">
+            {catalog.length === 0 && <div className="mempty">No presets for this game yet.</div>}
+            {catalog.map((preset) => {
+              const t = preset.track;
+              const here = currentModule === t.module?.toLowerCase();
+              const loaded = loadedPreset === preset;
+              const going = travelling === t.name;
+              return (
+                <article key={t.name} className={`mcard${loaded ? ' is-loaded' : ''}`}>
+                  <div className="mcard-body">
+                    <div className="mcard-title">{t.name}</div>
+                    <div className="mcard-loc">
+                      <IconPin size={11} /> {preset.location}
+                      {here && <span className="mbadge is-here">Here</span>}
+                    </div>
+                    <div className="mcard-meta">
+                      <span>{timecode(t.duration ?? 0)}</span>
+                      <span className="msep" />
+                      <span>{shotsOf(t.cameraKeys).length} shots</span>
+                    </div>
+                    <div className="mchips">{preset.tags.map((tag) => <span key={tag} className="mchip">{tag}</span>)}</div>
+                  </div>
+                  {t.description && <p className="mcard-desc">{t.description}</p>}
+                  <div className="mcard-actions">
+                    <button type="button" className="mbtn mbtn-ghost mbtn-sm" onClick={() => usePreset(preset, false)} disabled={!!travelling}>
+                      Load
+                    </button>
+                    <button type="button" className="mbtn mbtn-primary mbtn-sm" onClick={() => usePreset(preset, true)} disabled={!!travelling}
+                      title={here ? 'Load it and stand on its mark' : `Travel to ${t.module} and stand on its mark`}>
+                      {going ? <><span className="mspinner" /> Travelling…</> : here ? <><IconTarget size={12} /> Stand on mark</> : <><IconTravel size={12} /> Go there</>}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {prefs.libraryTab === 'saved' && (
+          <div className="mlist">
+            {saved.length === 0 && <div className="mempty">Saved tracks live in this browser. Build one and press Save.</div>}
+            {saved.map((name) => (
+              <div key={name} className={`mlist-row${track?.name === name ? ' is-loaded' : ''}`}>
+                <button type="button" className="mlist-main" onClick={() => openSaved(name)}>
+                  <IconFilm size={14} /><span>{name}</span>
+                </button>
+                <IconButton title={`Delete "${name}"`} className="mib-danger" onClick={() => deleteSaved(name)}><IconTrash size={13} /></IconButton>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <footer className="mpane-foot">
+        <button type="button" className="mbtn mbtn-ghost mbtn-sm" onClick={() => { Director().create('Untitled'); refresh(); setPref('tab', 'track'); }}>
+          <IconPlus size={12} /> New
+        </button>
+        <label className="mbtn mbtn-ghost mbtn-sm">
+          <IconUpload size={12} /> Import
+          <input type="file" accept=".json,application/json" hidden onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        <IconButton title="Export JSON" onClick={downloadJson} disabled={!track}><IconDownload size={14} /></IconButton>
+        <IconButton title="Edit JSON" onClick={() => setJson({ text: Director().exportJson() ?? '', error: null })}><IconCode size={14} /></IconButton>
+      </footer>
+    </aside>
+  );
+
+  // --- inspector --------------------------------------------------------------
+
+  const shotTab = (
+    <>
+      {selectedKey && selection && (() => {
+        const aim = aimLabel(selectedKey);
+        return (
+          <>
+            <div className="mkeyhead">
+              <span className="mkeyhead-icon"><IconKeyframe size={12} /></span>
+              <div>
+                <div className="mkeyhead-title">Key {selection.index + 1} <em>of {keys.length}</em></div>
+                <div className="mkeyhead-sub">Shot {selectedShot + 1} · {selectedKey.t.toFixed(2)} s</div>
+              </div>
+              <IconButton title="View this key" onClick={() => scrub(selectedKey.t)}><IconEye size={14} /></IconButton>
+            </div>
+
+            <Section title="Timing">
+              <div className="mgrid2">
+                <NumberField label="Time" unit="s" step={0.1} min={0} value={selectedKey.t} onChange={(v) => editKey(selection.index, { t: Math.max(0, v) })} />
+                <NumberField label="Roll" unit="°" step={1} value={selectedKey.roll ?? 0} onChange={(v) => editKey(selection.index, { roll: v })} />
+              </div>
+              <div className="mfield-label mfield-label-block">Easing to next key</div>
+              <div className="mease">
+                {EASES.map((e) => (
+                  <button key={e.id} type="button" title={e.hint}
+                    className={`mease-opt ease-${e.id}${(selectedKey.ease ?? 'linear') === e.id ? ' is-on' : ''}`}
+                    onClick={() => editKey(selection.index, { ease: e.id })}>
+                    <EaseCurve ease={e.id} />
+                    <span>{e.label}</span>
+                  </button>
+                ))}
+              </div>
+            </Section>
+
+            <Section title="Lens" aside={<span className="mval">{Math.round(selectedKey.fov ?? 55)}°</span>}>
+              <input className="mrange" type="range" min={10} max={110} step={1} value={selectedKey.fov ?? 55}
+                onChange={(e) => editKey(selection.index, { fov: Number(e.target.value) })} />
+              <div className="mrange-scale"><span>Tele</span><span>Normal</span><span>Wide</span></div>
+            </Section>
+
+            <Section title="Camera">
+              <dl className="mprops">
+                <dt>Aim</dt><dd><span className="mbadge">{aim.kind}</span> {aim.detail}</dd>
+                <dt>Position</dt><dd className="mmono">{selectedKey.pos.map((n) => n.toFixed(2)).join('  ')}</dd>
+              </dl>
+              <div className="mrow">
+                <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => updateKeyFromView(selection.index)}
+                  title="Fly the camera (F8) to a new spot, then take its position and aim">
+                  <IconCamera size={12} /> Update from view
+                </button>
+                <button type="button" className="mbtn mbtn-danger mbtn-sm" onClick={() => removeKey(selection.index)}>
+                  <IconTrash size={12} /> Delete
+                </button>
+              </div>
+            </Section>
+          </>
+        );
+      })()}
+
+      {selectedCue && selection && (
+        <>
+          <div className="mkeyhead">
+            <span className={`mkeyhead-icon cue-${selectedCue.type}`}><IconSpark size={12} /></span>
+            <div>
+              <div className="mkeyhead-title">{selectedCue.type.charAt(0).toUpperCase() + selectedCue.type.slice(1)} cue</div>
+              <div className="mkeyhead-sub">at {selectedCue.t.toFixed(2)} s</div>
+            </div>
+          </div>
+          <Section title="Details">
+            <pre className="mcode">{JSON.stringify(selectedCue, null, 2)}</pre>
+            <div className="mrow">
+              <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => setJson({ text: Director().exportJson() ?? '', error: null })}>
+                <IconCode size={12} /> Edit in JSON
+              </button>
+              <button type="button" className="mbtn mbtn-danger mbtn-sm" onClick={() => removeCue(selection.index)}><IconTrash size={12} /> Delete</button>
+            </div>
+          </Section>
+        </>
+      )}
+
+      {!selectedKey && !selectedCue && (
+        <div className="mhint">
+          <div className="mhint-art"><IconKeyframe size={22} /></div>
+          <div className="mhint-title">{keys.length ? 'Select a key on the timeline' : 'Start a shot'}</div>
+          <p>Fly the camera with <kbd>F8</kbd>, frame the shot, then add a key. Keys join into a smooth move; drag them on the timeline to retime.</p>
+        </div>
+      )}
+
+      <Section title="New key">
+        <div className="mrow">
+          <button type="button" className="mbtn mbtn-primary mgrow" onClick={addKey}><IconCamera size={13} /> Add key from view</button>
+          <NumberField label="After" unit="s" step={0.5} min={0} value={keyGap} onChange={setKeyGap} />
+        </div>
+      </Section>
+    </>
+  );
+
+  const trackTab = track ? (
+    <>
+      <Section title="Track">
+        <label className="mfield mfield-wide">
+          <span className="mfield-label">Name</span>
+          <span className="mfield-box"><input value={track.name} onChange={(e) => { const v = e.target.value; editTrack((t) => { t.name = v; }); }} /></span>
+        </label>
+        <label className="mfield mfield-wide">
+          <span className="mfield-label">Description</span>
+          <span className="mfield-box"><textarea rows={3} value={track.description ?? ''} placeholder="What the shot shows"
+            onChange={(e) => { const v = e.target.value; editTrack((t) => { if (v) t.description = v; else delete t.description; }); }} /></span>
+        </label>
+        <div className="mrow mrow-between">
+          <span className="mfield-label">Module <span className="mmono">{track.module ?? 'any'}</span></span>
+          <button type="button" className="mbtn mbtn-ghost mbtn-sm" disabled={!currentModule || track.module === currentModule}
+            onClick={() => editTrack((t) => { t.module = currentModule!; })}>Use current</button>
+        </div>
+      </Section>
+
+      <Section title="Start mark" aside={track.mark && <span className="mval mmono">{track.mark.pos.map((n) => n.toFixed(1)).join(', ')}</span>}>
+        <div className="mmap"><PathGlyph track={track} width={272} height={128} progress={duration ? liveT / duration : 0} /></div>
+        <div className="mrow">
+          <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => guard(() => { Director().setMarkFromPlayer(); refresh(); toast('Mark set where the character stands', 'success'); })}>
+            <IconPin size={12} /> Set mark here
+          </button>
+          <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" disabled={!track.mark} onClick={() => { if (!Director().placeOnMark()) toast('No mark set', 'error'); }}>
+            <IconTarget size={12} /> Put on mark
+          </button>
+        </div>
+        {!track.mark && <p className="mnote">No mark: each take starts wherever the character stands.</p>}
+      </Section>
+
+      <Section title="Graphics for takes" aside={
+        <Switch label="" checked={graphicsOn} onChange={(on) => editTrack((t) => { if (on) t.graphics = { ...KotOR.ALL_ENHANCED }; else delete t.graphics; })} />
+      }>
+        <p className="mnote">{graphicsOn ? 'Turned on for this track’s previews and takes, then put back.' : 'Takes use the player’s own graphics settings.'}</p>
+        {graphicsOn && (
+          <div className="mtoggles">
+            {GRAPHICS.map((g) => {
+              const on = (graphics[g.id] ?? 0) > 0;
+              return (
+                <button key={g.id} type="button" className={`mtoggle${on ? ' is-on' : ''}`}
+                  onClick={() => editTrack((t) => {
+                    const next = { ...(t.graphics ?? {}) };
+                    next[g.id] = on ? 0 : (KotOR.ALL_ENHANCED[g.id] ?? 1);
+                    t.graphics = next;
+                  })}>
+                  <span className="mtoggle-led" />{g.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </Section>
+    </>
+  ) : (
+    <div className="mhint">
+      <div className="mhint-art"><IconFilm size={22} /></div>
+      <div className="mhint-title">No track loaded</div>
+      <p>Pick a preset from the library, open a saved track, or start a new one.</p>
+      <button type="button" className="mbtn mbtn-primary" onClick={() => { Director().create('Untitled'); refresh(); }}><IconPlus size={13} /> New track</button>
+    </div>
+  );
+
+  const outputTab = (
+    <>
+      <Section title="Capture">
+        <Segmented value={mode} onChange={setMode} options={[
+          { id: 'builtin', label: 'Built-in WebM', hint: 'Record the game canvas in the browser' },
+          { id: 'external', label: 'OBS / external', hint: 'Countdown and camera only; record with OBS' },
+        ]} />
+        <p className="mnote">{mode === 'builtin'
+          ? 'Records the game canvas only: the studio and countdown never appear in the video.'
+          : 'Runs the countdown and the camera. Start OBS during the countdown and trim the head.'}</p>
+        <div className="mgrid3">
+          <NumberField label="Countdown" unit="s" min={0} max={30} value={countdownSeconds} onChange={(v) => editTrack((t) => { t.options = { ...(t.options ?? {}), countdown: v }; })} disabled={!track} />
+          <NumberField label="Frame rate" unit="fps" min={1} max={240} value={options.fps ?? 60} onChange={(v) => editTrack((t) => { t.options = { ...(t.options ?? {}), fps: v }; })} disabled={!track || mode !== 'builtin'} />
+          <NumberField label="Tail" unit="s" min={0} step={0.5} value={options.tail ?? 0.5} onChange={(v) => editTrack((t) => { t.options = { ...(t.options ?? {}), tail: v }; })} disabled={!track} />
+        </div>
+        <span className="mfield-label mfield-label-block">Resolution</span>
+        <Segmented size="sm" value={resolutionId(options.resolution)} options={RESOLUTIONS.map(({ id, label, hint }) => ({ id, label, hint }))}
+          onChange={(id) => editTrack((t) => {
+            // Custom starts from the size in use, so the fields have something to edit.
+            const size = id === 'custom' ? (t.options?.resolution ?? [1920, 1080]) : RESOLUTIONS.find((r) => r.id === id)?.size ?? null;
+            t.options = { ...(t.options ?? {}), resolution: size ? [size[0], size[1]] : null };
+          })} />
+        {options.resolution && (
+          <div className="mgrid2 mgrid-top">
+            <NumberField label="Width" unit="px" min={16} max={MAX_SIDE} value={options.resolution[0]} disabled={!track}
+              onChange={(v) => editTrack((t) => { const r = t.options?.resolution ?? [1920, 1080]; t.options = { ...(t.options ?? {}), resolution: [clampSide(v), r[1]] }; })} />
+            <NumberField label="Height" unit="px" min={16} max={MAX_SIDE} value={options.resolution[1]} disabled={!track}
+              onChange={(v) => editTrack((t) => { const r = t.options?.resolution ?? [1920, 1080]; t.options = { ...(t.options ?? {}), resolution: [r[0], clampSide(v)] }; })} />
+          </div>
+        )}
+        <p className="mnote">{options.resolution
+          ? `Previews and takes render at ${options.resolution[0]} × ${options.resolution[1]}, fitted into the window with black bars.`
+          : 'Previews and takes render at the size of the game window.'}</p>
+        <div className="mswitches">
+          <Switch label="Hide HUD" hint="Clean frames" checked={options.hideHud ?? true} disabled={!track}
+            onChange={(v) => editTrack((t) => { t.options = { ...(t.options ?? {}), hideHud: v }; })} />
+          <Switch label="Game audio" hint="Mixed into the WebM" checked={audio} disabled={mode !== 'builtin'} onChange={setAudio} />
+        </div>
+      </Section>
+
+      <Section title="Takes" aside={<span className="mval">{takes.length}</span>}>
+        {takes.length === 0 && <p className="mnote">Takes stay in memory until you save them. Press <kbd>F9</kbd> to record one.</p>}
+        <div className="mtakes">
+          {takes.slice().reverse().map((take) => (
+            <div key={take.id} className="mtake">
+              <a className="mtake-thumb" href={take.url} target="_blank" rel="noreferrer" title="Watch">
+                <video src={`${take.url}#t=0.5`} muted preload="metadata" />
+                <span className="mtake-play"><IconPlay size={14} /></span>
+              </a>
+              <div className="mtake-body">
+                <div className="mtake-name">{take.name}</div>
+                <div className="mtake-meta">{take.seconds.toFixed(1)} s · {megabytes(take.blob.size)}</div>
+              </div>
+              <IconButton title="Save to disk" onClick={() => Director().download(take).catch(report)}><IconDownload size={14} /></IconButton>
+              <IconButton title="Discard" className="mib-danger" onClick={() => { Director().discardTake(take.id); refresh(); }}><IconTrash size={13} /></IconButton>
+            </div>
+          ))}
+        </div>
+      </Section>
+    </>
+  );
+
+  const inspector = prefs.inspector && (
+    <aside className="mpane minspector" onKeyDown={stopKeys} onKeyUp={stopKeys}>
+      <header className="mpane-head">
+        <span className="mpane-title"><IconSliders size={14} /> Inspector</span>
+        <Segmented size="sm" value={prefs.tab} onChange={(v) => setPref('tab', v)} options={[
+          { id: 'shot', label: 'Shot' },
+          { id: 'track', label: 'Track' },
+          { id: 'output', label: 'Output' },
+        ]} />
+      </header>
+      <div className="mpane-body">
+        {prefs.tab === 'shot' && shotTab}
+        {prefs.tab === 'track' && trackTab}
+        {prefs.tab === 'output' && outputTab}
+      </div>
+    </aside>
+  );
+
+  // --- dock -------------------------------------------------------------------
+
+  const dock = (
+    <div className="mdock" onKeyDown={stopKeys} onKeyUp={stopKeys}>
+      <div className="mtransport">
+        <div className="mtransport-left">
+          <IconButton title={prefs.library ? 'Hide library' : 'Show library'} active={prefs.library} onClick={() => setPref('library', !prefs.library)}>
+            <IconLibrary size={15} />
+          </IconButton>
+          <div className="mtrackname">
+            <span className="mtrackname-label">{track ? track.name : 'No track'}</span>
+            <span className={`mstate is-${state}`}>{state === 'idle' ? (track ? 'Ready' : 'Idle') : state === 'scrub' ? 'Holding' : state}</span>
+          </div>
+          <IconButton title="Save track" onClick={save} disabled={!track}><IconSave size={14} /></IconButton>
+        </div>
+
+        <div className="mtransport-center">
+          <IconButton title="Go to start" onClick={() => scrub(0)} disabled={!keys.length}><IconToStart /></IconButton>
+          <IconButton title="Previous key" onClick={() => jumpKey(-1)} disabled={!keys.length}><IconPrevKey /></IconButton>
+          <button type="button" className={`mplay${previewing ? ' is-playing' : ''}`} onClick={togglePreview} disabled={!keys.length}
+            title={previewing ? 'Stop preview (Shift+F9)' : 'Preview (Shift+F9)'}>
+            {previewing ? <IconStop size={15} /> : <IconPlay size={15} />}
+          </button>
+          <IconButton title="Next key" onClick={() => jumpKey(1)} disabled={!keys.length}><IconNextKey /></IconButton>
+          <IconButton title="Go to end" onClick={() => scrub(duration)} disabled={!keys.length}><IconToEnd /></IconButton>
+          <div className="mtimecode">
+            <span className="mtimecode-now">{timecode(liveT, true)}</span>
+            <span className="mtimecode-total">{timecode(duration, true)}</span>
+          </div>
+          <IconButton title="Give the camera back to the game" onClick={() => Director().release()} disabled={state !== 'scrub'}><IconRelease size={15} /></IconButton>
+        </div>
+
+        <div className="mtransport-right">
+          <button type="button" className="mbtn mbtn-ghost" onClick={addKey} title="Add a key from the current view">
+            <IconKeyframe size={11} /> Key
+          </button>
+          <button type="button" className="mrec" onClick={record} disabled={!keys.length || previewing}
+            title={mode === 'builtin' ? 'Record (F9)' : 'Start take for OBS (F9)'}>
+            <IconRecord size={12} />
+            <span>{mode === 'builtin' ? 'Record' : 'Take'}</span>
+            <em>{countdownSeconds}s</em>
+          </button>
+          <IconButton title={prefs.inspector ? 'Hide inspector' : 'Show inspector'} active={prefs.inspector} onClick={() => setPref('inspector', !prefs.inspector)}>
+            <IconSliders size={15} />
+          </IconButton>
+          <IconButton title="Close studio (Ctrl+Shift+M)" onClick={() => setOpen(false)}><IconClose size={14} /></IconButton>
+        </div>
+      </div>
+
+      <Timeline
+        track={track}
+        time={liveT}
+        duration={duration}
+        selection={selection}
+        locked={previewing}
+        onSelect={(s) => { setSelection(s); if (s) setPref('tab', 'shot'); }}
+        onScrub={scrub}
+        onRetime={retime}
+      />
+
+      <div className="mstatusbar">
+        <span><kbd>F9</kbd> Record</span>
+        <span><kbd>Shift</kbd><kbd>F9</kbd> Preview</span>
+        <span><kbd>Esc</kbd> Stop</span>
+        <span><kbd>F8</kbd> Fly camera</span>
+        <span className="mgrow" />
+        {currentModule && <span className="mmono">{currentModule}</span>}
+        {graphicsOn && <span className="mbadge is-accent">Enhanced graphics</span>}
+        <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>M</kbd> Hide</span>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {countdownOverlay}
+      <div className={`mstudio${previewing ? ' is-previewing' : ''}${prefs.library ? ' has-library' : ''}${prefs.inspector ? ' has-inspector' : ''}`}>
+        {library}
+        {inspector}
+        {dock}
+      </div>
+      {toastStack}
+      {json && (
+        <div className="mmodal-backdrop" onKeyDown={stopKeys} onKeyUp={stopKeys} onClick={(e) => { if (e.target === e.currentTarget) setJson(null); }}>
+          <div className="mmodal" role="dialog" aria-label="Track JSON">
+            <header className="mpane-head">
+              <span className="mpane-title"><IconCode size={14} /> Track JSON</span>
+              <IconButton title="Close" onClick={() => setJson(null)}><IconClose size={14} /></IconButton>
+            </header>
+            <textarea className="mmodal-code" value={json.text} spellCheck={false} onChange={(e) => setJson({ text: e.target.value, error: null })} />
+            {json.error && <pre className="mmodal-error">{json.error}</pre>}
+            <footer className="mmodal-foot">
+              <span className="mnote">Format: docs/machinima.md</span>
+              <span className="mgrow" />
+              <button type="button" className="mbtn mbtn-ghost" onClick={() => setJson(null)}>Cancel</button>
+              <button type="button" className="mbtn mbtn-primary" onClick={applyJson}>Apply</button>
+            </footer>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+/** A tiny plot of an easing curve, for the easing picker. */
+const EaseCurve: React.FC<{ ease: NonNullable<CameraKey['ease']> }> = ({ ease }) => {
+  const f = (u: number): number => {
+    switch (ease) {
+      case 'in': return u * u * u;
+      case 'out': return 1 - Math.pow(1 - u, 3);
+      case 'inOut': return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      case 'smooth': return u * u * u * (u * (u * 6 - 15) + 10);
+      case 'hold': return u < 1 ? 0 : 1;
+      default: return u;
+    }
+  };
+  const pts: string[] = [];
+  for (let i = 0; i <= 16; i++) { const u = i / 16; pts.push(`${2 + u * 24},${22 - f(u) * 18}`); }
+  if (ease === 'hold') pts.splice(0, pts.length, '2,22', '26,22', '26,4');
+  return (
+    <svg width="28" height="24" viewBox="0 0 28 24" aria-hidden="true">
+      <polyline points={pts.join(' ')} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
+

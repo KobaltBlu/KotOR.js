@@ -227,8 +227,15 @@ export const DebugToolsPanel: React.FC = () => {
     bumpDebug();
   };
 
+  const onTogglePointerLock = () => {
+    KotOR.Mouse.setPointerLockEnabled(!KotOR.Mouse.isPointerLockEnabled());
+    bumpDebug();
+  };
+
   // Touch debugTick so toggles re-render.
   void debugTick;
+
+  const pointerLock = KotOR.Mouse.isPointerLockEnabled();
 
   const pcDamageScale = KotOR.GameState.DEBUG_PC_DAMAGE_SCALE;
   const floatyAllAttackers = KotOR.GameState.DEBUG_COMBAT_FLOATY_ALL_ATTACKERS;
@@ -262,6 +269,13 @@ export const DebugToolsPanel: React.FC = () => {
               Reload Last Save
             </button>
           </div>
+          <ConsoleToggle
+            active={pointerLock}
+            onClick={onTogglePointerLock}
+            title="Keep the mouse in the game after a click (Esc releases it). Off: the mouse only locks while dragging the camera."
+          >
+            Pointer Lock
+          </ConsoleToggle>
         </CollapsibleSection>
 
         <CollapsibleSection

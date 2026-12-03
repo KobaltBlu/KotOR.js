@@ -231,6 +231,9 @@ export class IngameControls {
 
     this.gamePad = new GamePad();
 
+    // The game's cursor starts in the middle of the view until the mouse moves.
+    if(!Mouse.placed) Mouse.centre();
+
     this.initKeys();
 
     // Ask the browser to release the pointer
@@ -243,12 +246,18 @@ export class IngameControls {
     });
 
     window.addEventListener('blur', () => {
+      FollowerCamera.navigateKeys.clear();
       Mouse.clearButtonState();
       Mouse.syncCameraHold();
     });
 
     window.addEventListener('keydown', (e: KeyboardEvent) => {
       this.notifyKeyboardOrMouseInput();
+      if(!isTextEntry(e.target)){
+        FollowerCamera.setNavigateKey(e.code, true);
+        // Alt is the fly camera's slow key: keep the browser from taking focus to its menu.
+        if(e.key === 'Alt' && (GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) e.preventDefault();
+      }
       this.keyboard.onKeyDown(e);
 
       // While game-over, hurry the death fade on any key
@@ -308,6 +317,7 @@ export class IngameControls {
 
     window.addEventListener('keyup', (e: KeyboardEvent) => {
       this.notifyKeyboardOrMouseInput();
+      FollowerCamera.setNavigateKey(e.code, false);
       /**
        * Debugger Hotkey
        */
@@ -378,21 +388,30 @@ export class IngameControls {
       Mouse.updateButtonStateFromEvent(event);
       this.primaryDownAt(event.clientX, event.clientY, !!event.shiftKey, logical === 'left', event.target == this.element);
 
-      // Clicking the game canvas requests pointer lock (user gesture).
-      // GUI clicks and non-canvas targets keep the absolute-mouse fallback.
-      // If the browser denies lock, look continues with absolute mouse movement.
+      // Clicking the game canvas locks the mouse (a user gesture): for the
+      // whole game by default, or just for a camera drag while game-wide lock
+      // is off or a tool needs the cursor. If the browser denies it, the
+      // cursor and look carry on with absolute mouse movement.
       Mouse.syncCameraHold();
-      if(
-        event.target === this.element &&
-        !(logical === 'left' && Mouse.clickItem) &&
-        (GameState.Mode == EngineMode.INGAME || GameState.Mode == EngineMode.FREELOOK)
-      ){
-        // Mouse.tryRequestPointerLock(this.element);
+      if(event.target === this.element && !this.touchInputActive && GameState.Mode != EngineMode.LOADING){
+        if(Mouse.wantsGamePointerLock()){
+          Mouse.tryRequestPointerLock(this.element, 'game');
+        }else if(
+          Mouse.cameraHoldActive && !Mouse.isMouseLookEnabled() &&
+          (GameState.Mode == EngineMode.INGAME || GameState.Mode == EngineMode.FREELOOK)
+        ){
+          Mouse.tryRequestPointerLock(this.element, 'look');
+        }
       }
     });
 
-    window.addEventListener('wheel', () => {
+    window.addEventListener('wheel', (e: WheelEvent) => {
       this.notifyKeyboardOrMouseInput();
+      // Fly camera: the wheel over the game sets the flying speed.
+      if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE
+        && e.target instanceof HTMLCanvasElement && e.deltaY){
+        FollowerCamera.adjustNavigateSpeed(e.deltaY < 0 ? 1 : -1);
+      }
     }, { passive: true });
 
     window.addEventListener('mousemove', (event: MouseEvent) => {
@@ -431,7 +450,15 @@ export class IngameControls {
       }
 
       if(Mouse.pointerLock){
-        Mouse.Update( Mouse.positionWindow.x + event.movementX, Mouse.positionWindow.y + event.movementY );
+        // Relative motion moves the game's cursor, which stops at the canvas edges.
+        const rect = this.element?.getBoundingClientRect();
+        let x = Mouse.positionWindow.x + event.movementX;
+        let y = Mouse.positionWindow.y + event.movementY;
+        if(rect && rect.width > 0 && rect.height > 0){
+          x = Math.min(rect.right - 1, Math.max(rect.left, x));
+          y = Math.min(rect.bottom - 1, Math.max(rect.top, y));
+        }
+        Mouse.Update(x, y);
       }else{
         // Always track absolute position for GUI / world clicks.
         Mouse.Update( event.clientX, event.clientY );
@@ -453,7 +480,7 @@ export class IngameControls {
 
       const showCursor =
         !this.controllerHidesCursor &&
-        !Mouse.pointerLock &&
+        !Mouse.lockedForLook() &&
         GameState.Mode != EngineMode.FREELOOK &&
         !(Mouse.cameraHoldActive && !Mouse.isMouseLookEnabled());
       if(showCursor && GameState.scene_cursor_holder){
@@ -936,7 +963,8 @@ export class IngameControls {
     KeyMapper.Actions[KeyMapAction.CameraRotateLeft].setProcessor( (keymap) => {
       const padAxis = (keymap.gamepadInput as AnalogInput | undefined)?.value;
       if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE){
-        if(keymap.keyboardInput?.down || (padAxis != null && padAxis < 0)){
+        // The fly camera strafes on A/D and turns on the arrow keys; only ship flight turns on the key.
+        if((keymap.keyboardInput?.down && FollowerCamera.navigateHoverMode) || (padAxis != null && padAxis < 0)){
           FollowerCamera.setNavigateAxes(1);
         }
         return;
@@ -972,7 +1000,7 @@ export class IngameControls {
     KeyMapper.Actions[KeyMapAction.CameraRotateRight].setProcessor( (keymap) => {
       const padAxis = (keymap.gamepadInput as AnalogInput | undefined)?.value;
       if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE){
-        if(keymap.keyboardInput?.down || (padAxis != null && padAxis > 0)){
+        if((keymap.keyboardInput?.down && FollowerCamera.navigateHoverMode) || (padAxis != null && padAxis > 0)){
           FollowerCamera.setNavigateAxes(-1);
         }
         return;
@@ -1103,11 +1131,15 @@ export class IngameControls {
 
     KeyMapper.Actions[KeyMapAction.SelectNext].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+      // E rises while flying; do not cycle targets underneath.
+      if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) return;
       GameState.GameObjectManager.selectNearestObject(false);
     });
 
     KeyMapper.Actions[KeyMapAction.SelectPrev].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+      // Q sinks while flying; do not cycle targets underneath.
+      if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) return;
       GameState.GameObjectManager.selectNearestObject(true);
     });
 
@@ -1713,12 +1745,13 @@ export class IngameControls {
     // look state: RMB hold, or always-on when Mouse Look (inverted RMB)
     Mouse.syncCameraHold();
 
-    // Leave pointer lock when not in a gameplay camera mode (menus, loading, etc.)
-    if(
-      Mouse.pointerLock &&
-      GameState.Mode != EngineMode.INGAME &&
-      GameState.Mode != EngineMode.FREELOOK
-    ){
+    // A drag's lock ends with the drag; game-wide lock ends when the option
+    // is turned off or a tool needs the browser's cursor.
+    if(Mouse.pointerLock && (
+      Mouse.pointerLockMode === 'look'
+        ? !Mouse.cameraHoldActive
+        : !Mouse.wantsGamePointerLock() && !Mouse.cameraHoldActive
+    )){
       Mouse.exitPointerLock();
     }
 
@@ -1727,8 +1760,11 @@ export class IngameControls {
       const dx = Mouse.MouseX - Mouse.OldMouseX;
       const dy = ingameMouseLookY(Mouse.MouseY - Mouse.OldMouseY, GameState.iniConfig);
       if(dx || dy){
-        if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE){
-          // Fly-cam look — feed Message turn/tilt from mouse
+        if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE && !FollowerCamera.navigateHoverMode){
+          // Fly-cam look: every pixel turns the view, however fast the mouse moves.
+          FollowerCamera.addNavigateLook(dx, dy);
+        }else if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE){
+          // Ship flight (freelook cheat) — feed Message turn/tilt from mouse
           const sens = Mouse.getSensitivityDegrees();
           const norm = FollowerCamera.MOUSE_DELTA_NORMALIZE_PX;
           let nx = dx / norm;
@@ -1883,6 +1919,11 @@ export class IngameControls {
    * clicks are not invalidated by camera motion.
    */
   updateScreenEdgeCameraTurn(){
+    // No pointer seen yet: the cursor waits in the middle, not at 0,0 on the left edge.
+    if(!Mouse.placed){
+      Mouse.centre();
+      return;
+    }
     if(this.MenuGetActiveUIElements().length > 0){
       return;
     }
@@ -2053,11 +2094,13 @@ export class IngameControls {
       // Avoid a look spike when entering relative mode
       Mouse.OldMouseX = Mouse.MouseX;
       Mouse.OldMouseY = Mouse.MouseY;
-      if(GameState.scene_cursor_holder){
+      // A drag's lock hides the cursor; game-wide lock keeps it to point with.
+      if(GameState.scene_cursor_holder && Mouse.lockedForLook()){
         GameState.scene_cursor_holder.visible = false;
       }
     }else{
       Mouse.pointerLock = false;
+      Mouse.pointerLockMode = null;
       // Esc / focus loss: keep looking via absolute mouse if hold still desired.
       if(!Mouse.cameraHoldActive){
         Mouse.pointerLockWanted = false;
@@ -2078,4 +2121,11 @@ export class IngameControls {
     Mouse.pointerLockDenied = true;
   }
 
+}
+
+/** Typing into a field (the machinima panel, the console) is not game input. */
+function isTextEntry(target: EventTarget | null): boolean {
+  if(!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target instanceof HTMLInputElement
+    || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }

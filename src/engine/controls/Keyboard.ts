@@ -144,10 +144,7 @@ export class Keyboard {
 
   onKeyUp(e: KeyboardEvent){
     const code = e.code as KeyboardAction;
-    if(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey){
-      return;
-    }
-
+    // Always release, modifiers or not: a key let go with Shift held must not stick down.
     const input = this.action[code];
     if(input){
       input.keyUp();

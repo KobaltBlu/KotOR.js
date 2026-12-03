@@ -127,7 +127,18 @@ export class GameObjectEffectService {
   removeEffect(effect: GameEffect){
     if(!effect) return;
     const index = this.host.effects.indexOf(effect);
-    if(index >= 0) this.host.effects.splice(index, 1)[0].onRemove();
+    if(index >= 0){
+      this.host.effects.splice(index, 1)[0].onRemove();
+      return;
+    }
+    // A script's own effect value: the host holds the copy made when it was applied.
+    if(effect.copiedFrom) return;
+    for(let i = this.host.effects.length - 1; i >= 0; i--){
+      const applied = this.host.effects[i];
+      if(applied?.copiedFrom === effect){
+        this.host.effects.splice(i, 1)[0].onRemove();
+      }
+    }
   }
 
   resistForce(caster: GameObject){

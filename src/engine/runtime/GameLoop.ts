@@ -189,6 +189,9 @@ export class GameLoop {
         break;
     }
 
+    // The mode has placed its camera; a listener (machinima) may take it before audio and the draw.
+    GameStateEvents.processEventListener('afterUpdate', [delta]);
+
     if(
       GameState.FadeOverlayManager.isFading() ||
       GameState.FadeOverlayManager.isObscuring()

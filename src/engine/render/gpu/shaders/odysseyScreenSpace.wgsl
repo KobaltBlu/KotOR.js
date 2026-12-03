@@ -60,11 +60,23 @@ struct ScreenUniforms {
 
 const OCCLUSION_SAMPLES = 12u;
 const CONTACT_STEPS = 12u;
+// The least of a pixel's light each effect leaves. Both scale the finished
+// colour, the area's baked lightmaps and ambient included, and the
+// lightmaps already hold the area's own occlusion: taken to zero they
+// stack on it and turn the dark areas black. Occlusion takes at most half
+// the light, a contact shadow (which only blocks the direct light) at most
+// 40%.
+const OCCLUSION_FLOOR = 0.5;
+const CONTACT_FLOOR = 0.6;
 const REFLECTION_STEPS = 40u;
 const REFINE_STEPS = 5u;
-// Glow is thin (a blade is a few centimetres across): it is looked for at
-// this many points along each march step, not just at its end.
+// Glow is thin (a blade is a few pixels across on screen): it is looked for
+// at points along each march step no more than GLOW_PIXEL_STEP pixels apart,
+// at least GLOW_SUBSTEPS and at most GLOW_MAX_SUBSTEPS of them. A fixed count
+// strides over a blade once the march steps grow long on screen.
 const GLOW_SUBSTEPS = 4u;
+const GLOW_MAX_SUBSTEPS = 48u;
+const GLOW_PIXEL_STEP = 1.5;
 // How near (metres) a ray must pass a glowing sheet it does not cross to see it.
 const GLOW_THICKNESS = 0.02;
 
@@ -255,8 +267,8 @@ fn fs_occlusion(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
   let p = view_position_at(pixel_uv(pixel), depth);
   let n = normalize((u.view * vec4<f32>(stored.xyz, 0.0)).xyz);
   var factor = 1.0;
-  if (u.occlusion.z > 0.5) { factor = occlusion(pixel, p, n); }
-  if (u.contact.z > 0.5) { factor = factor * contact_shadow(pixel, p, n); }
+  if (u.occlusion.z > 0.5) { factor = mix(OCCLUSION_FLOOR, 1.0, occlusion(pixel, p, n)); }
+  if (u.contact.z > 0.5) { factor = factor * mix(CONTACT_FLOOR, 1.0, contact_shadow(pixel, p, n)); }
   return vec4<f32>(factor, factor, factor, 1.0);
 }
 
@@ -324,9 +336,15 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
     // the ray got behind it within the step, not when it was behind it all
     // along (passing behind a leg would smear it down the reflection).
     let span = abs(r.z) * (travelled - previous);
-    for (var k = 1u; k <= GLOW_SUBSTEPS && u.depth.y > 0.5; k++) {
-      let t0 = mix(previous, travelled, f32(k - 1u) / f32(GLOW_SUBSTEPS));
-      let t = mix(previous, travelled, f32(k) / f32(GLOW_SUBSTEPS));
+    var glowSteps = 0u;
+    if (u.depth.y > 0.5) {
+      let stepFrom = project(start + r * previous).xy;
+      let across = length((projected.xy - stepFrom) * vec2<f32>(glowSize));
+      glowSteps = clamp(u32(ceil(across / GLOW_PIXEL_STEP)), GLOW_SUBSTEPS, GLOW_MAX_SUBSTEPS);
+    }
+    for (var k = 1u; k <= glowSteps; k++) {
+      let t0 = mix(previous, travelled, f32(k - 1u) / f32(glowSteps));
+      let t = mix(previous, travelled, f32(k) / f32(glowSteps));
       let g = start + r * t;
       let gp = project(g);
       let light = textureLoad(glowTexture, clamp(vec2<i32>(floor(gp.xy * vec2<f32>(glowSize))), vec2<i32>(0), glowSize - 1), 0);

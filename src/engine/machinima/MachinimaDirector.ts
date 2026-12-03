@@ -1,0 +1,997 @@
+import { get as idbGet, set as idbSet } from 'idb-keyval';
+import { Quaternion, Vector3 } from "@math";
+import { PerspectiveCamera } from "@gpu/scene/Camera";
+import { GameState } from "@engine/runtime/GameState";
+import { GameStateEvents } from "@engine/runtime/GameStateEvents";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { EngineState } from "@engine/enums/engine/EngineState";
+import { FollowerCamera } from "@engine/render/FollowerCamera";
+import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
+import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
+import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
+import { resolveScriptAnimationConstant } from "@engine/module/animation/resolveScriptAnimationConstant";
+import {
+  DEFAULT_FOV, newTrack, trackDuration, trackOptions, validateTrack,
+  type CameraKey, type MachinimaCue, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
+} from "@engine/machinima/MachinimaTrack";
+import { resolveBeginConversationDialog } from "@engine/actions/dialog-start";
+import { evaluateCamera, type CameraPose, type LookOverride } from "@engine/machinima/trackEval";
+import { MachinimaSession } from "@engine/machinima/MachinimaSession";
+import { MachinimaRecorder, saveTake, type MachinimaTake } from "@engine/machinima/MachinimaRecorder";
+import { applyGraphics, restoreGraphics, type GraphicsOverrides, type GraphicsSnapshot } from "@engine/machinima/graphicsOverrides";
+import { MACHINIMA_PRESETS, type MachinimaPreset } from "@engine/machinima/presets";
+import { ModuleLoadCoordinator } from "@engine/runtime/ModuleLoadCoordinator";
+import { GameLoop } from "@engine/runtime/GameLoop";
+import { AreaPresentation } from "@engine/render/AreaPresentation";
+import type { Area } from "@engine/module/Area";
+import { GFFObject } from "@core/resource/GFFObject";
+import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { ResourceLoader } from "@engine/loaders";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
+
+/**
+ * Machinima: scripted camera tracks played over the live game, with a
+ * countdown so the player can start moving in time, and optional recording.
+ * Exposed as `KotOR.Machinima` for the debug panel and the devtools console.
+ *
+ * @file MachinimaDirector.ts
+ * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
+ */
+
+export type CaptureMode = 'builtin' | 'external';
+export type DirectorState = 'idle' | 'countdown' | 'playing' | 'preview' | 'scrub';
+
+export interface PlayOptions {
+  /** Record the canvas (builtin) or only run the countdown and camera for OBS (external). Default builtin. */
+  mode?: CaptureMode;
+  /** Record at all (builtin only). Default true. */
+  record?: boolean;
+  /** Seconds of countdown; default from the track (5). */
+  countdown?: number;
+  /** Put the controlled character on the track's mark first. Default true when the track has one. */
+  placeOnMark?: boolean;
+  /** Record game audio too. Default true. */
+  audio?: boolean;
+  /** Graphics for this take instead of the track's, e.g. ORIGINAL_GRAPHICS for a before/after A pass. */
+  graphics?: GraphicsOverrides;
+}
+
+export interface PreviewOptions {
+  /** Start from this time. */
+  from?: number;
+  /** Run the cues (creature moves, fades, slow motion...). Default true. */
+  cues?: boolean;
+  hideHud?: boolean;
+  /** Graphics for this preview instead of the track's. */
+  graphics?: GraphicsOverrides;
+}
+
+export interface DirectorStatus {
+  state: DirectorState;
+  trackName: string | null;
+  t: number;
+  duration: number;
+  countdown: number;
+  recording: boolean;
+  mode: CaptureMode | null;
+  takes: number;
+  /** Goes up each time the saved-track store changes. */
+  storeRevision: number;
+  lastError: string | null;
+}
+
+const STORE_KEY = 'machinima_tracks';
+/** Tags aim this far above an object's origin (about chest height); key and cue offsets add to it. */
+export const TAG_AIM_HEIGHT = 1.5;
+
+type Listener = (status: DirectorStatus) => void;
+
+interface Ramp { from: number; to: number; time: number; length: number }
+
+export class MachinimaDirector {
+  static readonly camera = (() => {
+    const camera = new PerspectiveCamera(DEFAULT_FOV, 16 / 9, 0.05, 15000);
+    camera.up = new Vector3(0, 0, 1);
+    return camera;
+  })();
+
+  static track: MachinimaTrack | null = null;
+  static state: DirectorState = 'idle';
+  static t = 0;
+  static countdown = 0;
+  static mode: CaptureMode | null = null;
+  static lastError: string | null = null;
+  private static storeRevision = 0;
+  static readonly takes: MachinimaTake[] = [];
+
+  private static session: MachinimaSession | null = null;
+  private static readonly recorder = new MachinimaRecorder();
+  private static readonly listeners = new Set<Listener>();
+  private static hooked = false;
+  private static readonly pose: CameraPose = { position: new Vector3(), quaternion: new Quaternion(), fov: DEFAULT_FOV, segment: 0 };
+  private static lookOverride: { tag: string; offset: Vector3; weight: Ramp } | null = null;
+  private static readonly override: LookOverride = { point: new Vector3(), weight: 0 };
+  private static timeScaleRamp: Ramp | null = null;
+  private static letterboxRamp: (Ramp & { clearAtEnd: boolean }) | null = null;
+  private static saved: { timeScale: number; hideHud: boolean; letterbox: number | null } | null = null;
+  /** The output size in place before a take changed it. */
+  private static outputSaved: { size: { width: number; height: number } | null } | null = null;
+  /** The area placed the camera (and culled for it) this tick. */
+  private static placedThisTick = false;
+  private static fadedOut = false;
+  private static graphicsSnapshot: GraphicsSnapshot | null = null;
+  private static graphicsApplied: GraphicsOverrides | null = null;
+  private static beepCtx: AudioContext | null = null;
+  private static notifyTimer = 0;
+
+  // --- tracks ---------------------------------------------------------------
+
+  /** Load a track to play (validated; throws with every problem listed). */
+  static load(track: MachinimaTrack | string): MachinimaTrack {
+    const input = typeof track === 'string' ? JSON.parse(track) : track;
+    const { track: valid, errors } = validateTrack(input);
+    if (!valid) throw new Error(`Machinima track is not valid:\n- ${errors.join('\n- ')}`);
+    MachinimaDirector.stop();
+    MachinimaDirector.track = valid;
+    MachinimaDirector.t = 0;
+    MachinimaDirector.notify();
+    return valid;
+  }
+
+  /** Start a new, empty track (add keys with keyFromView). */
+  static create(name = 'Untitled'): MachinimaTrack {
+    MachinimaDirector.stop();
+    const track = newTrack(name);
+    track.module = GameState.module?.filename;
+    MachinimaDirector.track = track;
+    MachinimaDirector.t = 0;
+    MachinimaDirector.notify();
+    return track;
+  }
+
+  /** Change the loaded track in place (for the panel's editors); it is validated when played or saved. */
+  static edit(mutate: (track: MachinimaTrack) => void): void {
+    if (!MachinimaDirector.track) MachinimaDirector.create();
+    mutate(MachinimaDirector.track!);
+    MachinimaDirector.notify();
+  }
+
+  /** Add a key from what the screen shows now (the chase, fly or scripted camera) at time `t` (default: after the last key + 2 s). */
+  static keyFromView(t?: number, ease?: CameraKey['ease']): CameraKey {
+    const camera = GameState.currentCamera as PerspectiveCamera | undefined;
+    if (!camera) throw new Error('Machinima: no camera yet');
+    camera.updateMatrixWorld();
+    const pos = new Vector3().setFromMatrixPosition(camera.matrixWorld);
+    const quat = new Quaternion();
+    camera.matrixWorld.decompose(new Vector3(), quat, new Vector3());
+    if (!MachinimaDirector.track) MachinimaDirector.create();
+    const keys = MachinimaDirector.track!.cameraKeys;
+    const time = t ?? (keys.length ? keys[keys.length - 1].t + 2 : 0);
+    const key: CameraKey = {
+      t: round(time),
+      pos: [round(pos.x), round(pos.y), round(pos.z)],
+      look: { quat: [round(quat.x, 5), round(quat.y, 5), round(quat.z, 5), round(quat.w, 5)] },
+      fov: round(camera.fov ?? DEFAULT_FOV, 2),
+    };
+    if (ease) key.ease = ease;
+    keys.push(key);
+    keys.sort((a, b) => a.t - b.t);
+    MachinimaDirector.notify();
+    return key;
+  }
+
+  /** Remember where the controlled character stands (and the chase camera looks) as the start mark. */
+  static setMarkFromPlayer(): void {
+    const pc = GameState.PartyManager?.getCurrentPlayer();
+    if (!pc) throw new Error('Machinima: no player character');
+    if (!MachinimaDirector.track) MachinimaDirector.create();
+    MachinimaDirector.track!.mark = {
+      pos: [round(pc.position.x), round(pc.position.y), round(pc.position.z)],
+      facing: round(pc.rotation.z, 5),
+      cameraFacing: round(FollowerCamera.facing, 5),
+    };
+    MachinimaDirector.notify();
+  }
+
+  /** Put the controlled character back on the mark, with the chase camera behind them as when it was set. */
+  static placeOnMark(): boolean {
+    const mark = MachinimaDirector.track?.mark;
+    const pc = GameState.PartyManager?.getCurrentPlayer();
+    if (!mark || !pc) return false;
+    pc.clearAllActions?.(true);
+    pc.setPosition(mark.pos[0], mark.pos[1], mark.pos[2]);
+    pc.setFacing(mark.facing, true);
+    FollowerCamera.facing = mark.cameraFacing ?? FollowerCamera.behindFacing(pc);
+    FollowerCamera.snapToChasePosition();
+    if (mark.equip) void MachinimaDirector.equipMark(pc, mark.equip);
+    return true;
+  }
+
+  /**
+   * Put the mark's items in the character's hands. They are props: made from
+   * their templates and handed over without the usual feat checks, so any
+   * character can hold a lightsaber. A hand already holding the item is left
+   * alone, so going back to the mark does not restart the weapon.
+   */
+  static async equipMark(creature: any, equip: MarkEquipment): Promise<void> {
+    const hands: [keyof MarkEquipment, number, 'RIGHTHAND' | 'LEFTHAND'][] = [
+      ['rightHand', ModuleCreatureArmorSlot.RIGHTHAND, 'RIGHTHAND'],
+      ['leftHand', ModuleCreatureArmorSlot.LEFTHAND, 'LEFTHAND'],
+    ];
+    for (const [hand, slot, key] of hands) {
+      if (!(hand in equip)) continue;
+      const resref = (equip[hand] ?? '').trim().toLowerCase();
+      const held = creature.equipment?.[key];
+      try {
+        if (!resref) {
+          if (held) creature.unequipSlot(slot);
+          continue;
+        }
+        if ((held?.getTemplateResRef?.() ?? '').toLowerCase() === resref) continue;
+        const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], resref);
+        if (!buffer) { console.warn(`Machinima: no item template "${resref}" for the mark's ${hand}`); continue; }
+        const item = new GameState.Module.Area.Item(new GFFObject(buffer));
+        item.initProperties();
+        await creature.equipItem(slot, item);
+      } catch (error) {
+        console.warn(`Machinima: could not put "${resref}" in the ${hand}`, error);
+      }
+    }
+  }
+
+  // --- presets and locations ------------------------------------------------
+
+  /** The built-in tracks (camera moves made to show off the renderer), for the current game. */
+  static presets(): MachinimaTrack[] {
+    return MachinimaDirector.presetCatalog().map((p) => p.track);
+  }
+
+  /** The current game's presets with their library details (location, feature tags). */
+  static presetCatalog(): MachinimaPreset[] {
+    const game = String(GameState.GameKey ?? '').toLowerCase() || 'kotor';
+    return MACHINIMA_PRESETS.filter((p) => p.game === game);
+  }
+
+  /** Load a built-in track by name. With `travel`, also go to its module and put the character on its mark. */
+  static async loadPreset(name: string, options: { travel?: boolean } = {}): Promise<MachinimaTrack> {
+    const preset = MachinimaDirector.presets().find((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (!preset) throw new Error(`Machinima: no preset "${name}"`);
+    const track = MachinimaDirector.load(preset);
+    if (options.travel) await MachinimaDirector.travel(track);
+    return track;
+  }
+
+  /** The module loaded now (lower case), or null. */
+  static currentModule(): string | null {
+    const name = GameState.module?.filename;
+    return name ? String(name).toLowerCase() : null;
+  }
+
+  /**
+   * Go to the track's module if another is loaded (the player and party come
+   * along, as through a door), then put the character on the mark.
+   */
+  static async travel(track: MachinimaTrack = MachinimaDirector.requireTrack()): Promise<void> {
+    const module = track.module?.toLowerCase();
+    if (module && MachinimaDirector.currentModule() !== module) {
+      if (!GameState.PartyManager?.getCurrentPlayer?.()) throw new Error('Machinima: load a save first, so there is a character to take there');
+      MachinimaDirector.stop();
+      // A trip for filming is not progress: leave the player's Auto Save slot
+      // alone, here and wherever a cutscene or door goes next, until a save is loaded.
+      ModuleLoadCoordinator.skipAutoSave = true;
+      void ModuleLoadCoordinator.LoadModule(module);
+      const loaded = await waitFor(() => !GameState.loadingModule && MachinimaDirector.currentModule() === module
+        && (GameState.Mode === EngineMode.INGAME || GameState.Mode === EngineMode.DIALOG), 180);
+      if (!loaded) throw new Error(`Machinima: ${module} did not finish loading`);
+      // Let the first frames run (rooms, lights and reflections settle; entry scripts start their conversations).
+      await waitFor(() => false, 1.5);
+    }
+    // A module may open with a conversation or cutscene; abort it as the Esc key does, until play is back.
+    for (let i = 0; i < 10 && GameState.Mode === EngineMode.DIALOG; i++) {
+      GameState.CutsceneManager?.endConversation?.(true);
+      await waitFor(() => GameState.Mode === EngineMode.INGAME, 2);
+    }
+    if (GameState.Mode !== EngineMode.INGAME) throw new Error('Machinima: the game is not in play (a conversation or menu is open)');
+    if (track.mark) MachinimaDirector.placeOnMark();
+  }
+
+  // --- saved tracks ---------------------------------------------------------
+
+  static async list(): Promise<string[]> {
+    return Object.keys(await MachinimaDirector.store()).sort();
+  }
+
+  static async save(track: MachinimaTrack | null = MachinimaDirector.track): Promise<void> {
+    if (!track) throw new Error('Machinima: no track to save');
+    const { track: valid, errors } = validateTrack(track);
+    if (!valid) throw new Error(`Machinima track is not valid:\n- ${errors.join('\n- ')}`);
+    const store = await MachinimaDirector.store();
+    store[valid.name] = valid;
+    await idbSet(STORE_KEY, store);
+    MachinimaDirector.storeRevision++;
+    MachinimaDirector.notify();
+  }
+
+  static async open(name: string): Promise<MachinimaTrack> {
+    const track = (await MachinimaDirector.store())[name];
+    if (!track) throw new Error(`Machinima: no saved track "${name}"`);
+    return MachinimaDirector.load(track);
+  }
+
+  static async remove(name: string): Promise<void> {
+    const store = await MachinimaDirector.store();
+    delete store[name];
+    await idbSet(STORE_KEY, store);
+    MachinimaDirector.storeRevision++;
+    MachinimaDirector.notify();
+  }
+
+  static exportJson(track: MachinimaTrack | null = MachinimaDirector.track): string {
+    return JSON.stringify(track, null, 2);
+  }
+
+  static importJson(json: string): MachinimaTrack {
+    return MachinimaDirector.load(json);
+  }
+
+  private static async store(): Promise<Record<string, MachinimaTrack>> {
+    return ((await idbGet(STORE_KEY)) as Record<string, MachinimaTrack> | undefined) ?? {};
+  }
+
+  // --- playback -------------------------------------------------------------
+
+  /**
+   * Count down, then play the loaded track and (in builtin mode) record it.
+   * Resolves with the take when recording, else null, once the take ends.
+   */
+  static play(options: PlayOptions = {}): Promise<MachinimaTake | null> {
+    const track = MachinimaDirector.requireTrack();
+    MachinimaDirector.stop();
+    const opts = trackOptions(track);
+    const mode: CaptureMode = options.mode ?? 'builtin';
+    const record = mode === 'builtin' && options.record !== false;
+    if (record && !MachinimaRecorder.canRecord()) throw new Error('Machinima: this browser cannot record the canvas');
+    if (options.placeOnMark !== false && track.mark) MachinimaDirector.placeOnMark();
+    // The track's graphics go on before the countdown, so exposure and TAA have settled by "go".
+    MachinimaDirector.enterGraphics(track, options.graphics);
+    MachinimaDirector.enterOutput(opts.resolution);
+    MachinimaDirector.mode = mode;
+    MachinimaDirector.lastError = null;
+
+    return new Promise((resolve) => {
+      const session: MachinimaSession = new MachinimaSession(track, {
+        onCountdown: (n) => {
+          MachinimaDirector.state = 'countdown';
+          MachinimaDirector.countdown = n;
+          MachinimaDirector.beep(false);
+          MachinimaDirector.notify();
+        },
+        onGo: () => {
+          MachinimaDirector.countdown = 0;
+          MachinimaDirector.state = 'playing';
+          MachinimaDirector.beginTake(opts.hideHud);
+          MachinimaDirector.beep(true);
+          if (record) {
+            try {
+              MachinimaDirector.recorder.start(opts.fps, options.audio !== false);
+            } catch (error) {
+              MachinimaDirector.lastError = String((error as Error)?.message ?? error);
+              console.error(error);
+            }
+          }
+          MachinimaDirector.notify();
+        },
+        onFrame: (t) => { MachinimaDirector.t = t; },
+        onCue: (cue) => MachinimaDirector.runCue(cue),
+        onEnd: async (aborted) => {
+          MachinimaDirector.endTake();
+          if (MachinimaDirector.session === session) {
+            MachinimaDirector.session = null;
+            MachinimaDirector.state = 'idle';
+            MachinimaDirector.mode = null;
+            MachinimaDirector.countdown = 0;
+          }
+          let take: MachinimaTake | null = null;
+          if (MachinimaDirector.recorder.recording) {
+            take = await MachinimaDirector.recorder.stop(slug(track.name) + (aborted ? '-aborted' : ''));
+            if (take) MachinimaDirector.takes.push(take);
+          }
+          MachinimaDirector.notify();
+          resolve(take);
+        },
+      }, { countdown: options.countdown ?? opts.countdown, tail: opts.tail });
+      MachinimaDirector.session = session;
+      MachinimaDirector.hook();
+      session.start();
+    });
+  }
+
+  /** Play the track now with no countdown or recording (cues on by default). */
+  static preview(options: PreviewOptions = {}): Promise<void> {
+    const track = MachinimaDirector.requireTrack();
+    MachinimaDirector.stop();
+    const opts = trackOptions(track);
+    MachinimaDirector.enterGraphics(track, options.graphics);
+    MachinimaDirector.enterOutput(opts.resolution);
+    return new Promise((resolve) => {
+      const session: MachinimaSession = new MachinimaSession(track, {
+        onGo: () => {
+          MachinimaDirector.state = 'preview';
+          MachinimaDirector.beginTake(options.hideHud ?? opts.hideHud);
+          MachinimaDirector.notify();
+        },
+        onFrame: (t) => { MachinimaDirector.t = t; },
+        onCue: (cue) => MachinimaDirector.runCue(cue),
+        onEnd: () => {
+          MachinimaDirector.endTake();
+          if (MachinimaDirector.session === session) {
+            MachinimaDirector.session = null;
+            MachinimaDirector.state = 'idle';
+          }
+          MachinimaDirector.notify();
+          resolve();
+        },
+      }, { cues: options.cues !== false, startAt: options.from, tail: 0 });
+      MachinimaDirector.session = session;
+      MachinimaDirector.hook();
+      session.start();
+    });
+  }
+
+  /** Hold the camera at a time on the track (no cues); `release()` hands the camera back. */
+  static scrub(t: number, graphics?: GraphicsOverrides): void {
+    const track = MachinimaDirector.requireTrack();
+    if (MachinimaDirector.session) MachinimaDirector.stop();
+    MachinimaDirector.hook();
+    MachinimaDirector.enterGraphics(track, graphics);
+    MachinimaDirector.enterOutput(trackOptions(track).resolution);
+    MachinimaDirector.state = 'scrub';
+    MachinimaDirector.t = Math.max(0, Math.min(t, trackDuration(track)));
+    MachinimaDirector.notify();
+  }
+
+  static release(): void {
+    if (MachinimaDirector.state === 'scrub') {
+      MachinimaDirector.state = 'idle';
+      MachinimaDirector.restoreCamera();
+      MachinimaDirector.leaveGraphics();
+      MachinimaDirector.leaveOutput();
+      MachinimaDirector.notify();
+    }
+  }
+
+  /** Stop whatever is running (a recording in progress is kept as an aborted take). */
+  static stop(): void {
+    if (MachinimaDirector.session) {
+      MachinimaDirector.session.abort();
+      return;
+    }
+    MachinimaDirector.release();
+  }
+
+  static async download(take: MachinimaTake | number = MachinimaDirector.takes[MachinimaDirector.takes.length - 1]): Promise<void> {
+    const found = typeof take === 'number' ? MachinimaDirector.takes.find((t) => t.id === take) : take;
+    if (!found) throw new Error('Machinima: no such take');
+    await saveTake(found);
+  }
+
+  static discardTake(id: number): void {
+    const index = MachinimaDirector.takes.findIndex((t) => t.id === id);
+    if (index < 0) return;
+    URL.revokeObjectURL(MachinimaDirector.takes[index].url);
+    MachinimaDirector.takes.splice(index, 1);
+    MachinimaDirector.notify();
+  }
+
+  static status(): DirectorStatus {
+    const track = MachinimaDirector.track;
+    return {
+      state: MachinimaDirector.state,
+      trackName: track?.name ?? null,
+      t: MachinimaDirector.t,
+      duration: track && (track.cameraKeys.length || track.camera === 'game') ? trackDuration(track) : 0,
+      countdown: MachinimaDirector.countdown,
+      recording: MachinimaDirector.recorder.recording,
+      mode: MachinimaDirector.mode,
+      takes: MachinimaDirector.takes.length,
+      storeRevision: MachinimaDirector.storeRevision,
+      lastError: MachinimaDirector.lastError,
+    };
+  }
+
+  static onChange(listener: Listener): () => void {
+    MachinimaDirector.listeners.add(listener);
+    return () => MachinimaDirector.listeners.delete(listener);
+  }
+
+  // --- per frame ------------------------------------------------------------
+
+  private static hook(): void {
+    if (MachinimaDirector.hooked) return;
+    MachinimaDirector.hooked = true;
+    GameStateEvents.addEventListener('afterUpdate', MachinimaDirector.update);
+    AreaPresentation.cameraOverride = MachinimaDirector.beforeAreaCull;
+  }
+
+  /** Runs every tick after the mode has placed its camera, before audio and the draw. */
+  static update = (delta: number): void => {
+    const real = Math.max(0, delta || 0);
+    MachinimaDirector.keepWorldRunning();
+    MachinimaDirector.session?.tick(real);
+    MachinimaDirector.updateRamps(real);
+    if (MachinimaDirector.drivesCamera()) {
+      if (MachinimaDirector.placedThisTick) {
+        // The area culled against this camera already; keep it for the draw.
+        GameState.currentCamera = MachinimaDirector.camera;
+      } else {
+        MachinimaDirector.applyCamera();
+      }
+    }
+    MachinimaDirector.placedThisTick = false;
+    const state = MachinimaDirector.state;
+    // Keep the panel's clock moving without re-rendering it every frame.
+    if (state !== 'idle') {
+      MachinimaDirector.notifyTimer += real;
+      if (MachinimaDirector.notifyTimer >= 0.1) { MachinimaDirector.notifyTimer = 0; MachinimaDirector.notify(); }
+    }
+  };
+
+  /**
+   * A take runs with the world moving: an auto-pause (enemy or mine sighted,
+   * a combat round ending) would freeze the cast mid-shot while the camera
+   * carried on, and a pause left over from play would freeze it from the
+   * start. Scrubbing holds the world still on purpose and is left alone.
+   */
+  private static keepWorldRunning(): void {
+    const state = MachinimaDirector.state;
+    if (state !== 'countdown' && state !== 'playing' && state !== 'preview') return;
+    if (GameState.Mode === EngineMode.DIALOG && MachinimaDirector.track && trackOptions(MachinimaDirector.track).skipConversations) {
+      GameState.CutsceneManager?.endConversation?.(true);
+    }
+    if (GameState.State !== EngineState.PAUSED) return;
+    GameState.AutoPauseManager?.Unpause?.();
+    if (GameState.State === EngineState.PAUSED) GameState.State = EngineState.RUNNING;
+  }
+
+  private static drivesCamera(): boolean {
+    const state = MachinimaDirector.state;
+    if (MachinimaDirector.track?.camera === 'game') return false;
+    return state === 'playing' || state === 'preview' || state === 'scrub';
+  }
+
+  /**
+   * Called by the area at the start of its frame, after the chase camera
+   * moved and before room VIS, the room frustum cull and the object cull, so
+   * doors and placeables are tested against the shot camera, not the hidden
+   * chase camera behind the player.
+   */
+  private static readonly beforeAreaCull = (area: Area): void => {
+    if (!MachinimaDirector.drivesCamera()) {
+      if (area.showAllRooms) area.showAllRooms = false;
+      return;
+    }
+    if (MachinimaDirector.placeCamera()) {
+      area.showAllRooms = true;
+      MachinimaDirector.placedThisTick = true;
+    }
+  };
+
+  /** When the area didn't run this tick (or for a scrub): place and cull here. */
+  private static applyCamera(): void {
+    const area = GameState.module?.area;
+    if (!area || !MachinimaDirector.placeCamera()) return;
+    area.showAllRooms = true;
+    area.updateRoomVisibility(0);
+    area.applyRoomRenderFrustumCull();
+    area.syncObjectModelVisibility?.();
+  }
+
+  /** Put the director's camera at the track's pose for `t` and make it the current camera. */
+  private static placeCamera(): boolean {
+    const track = MachinimaDirector.track;
+    const area = GameState.module?.area;
+    if (!track || !track.cameraKeys.length || !area) return false;
+    if (GameState.Mode !== EngineMode.INGAME && GameState.Mode !== EngineMode.FREELOOK) return false;
+
+    const lo = MachinimaDirector.lookOverride;
+    let override: LookOverride | undefined;
+    if (lo) {
+      const point = MachinimaDirector.resolveTag(lo.tag);
+      const weight = rampValue(lo.weight);
+      if (point && weight > 0) {
+        override = MachinimaDirector.override;
+        override.point.copy(point).add(lo.offset);
+        override.weight = weight;
+      }
+    }
+    const pose = evaluateCamera(track, MachinimaDirector.t, MachinimaDirector.resolveTag, override, MachinimaDirector.pose);
+
+    const camera = MachinimaDirector.camera;
+    camera.position.copy(pose.position);
+    camera.quaternion.copy(pose.quaternion);
+    camera.fov = pose.fov;
+    camera.near = track.near ?? 0.05;
+    camera.far = track.far ?? 15000;
+    const width = GameState.ResolutionManager?.getViewportWidth?.() || 16;
+    const height = GameState.ResolutionManager?.getViewportHeight?.() || 9;
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+
+    GameState.currentCamera = camera;
+    GameState.frustumMat4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    GameState.viewportFrustum.setFromProjectionMatrix(GameState.frustumMat4);
+    GameState.currentCameraPosition.copy(camera.position);
+    return true;
+  }
+
+  private static restoreCamera(): void {
+    GameState.currentCamera = GameState.camera;
+    MachinimaDirector.placedThisTick = false;
+    const area = GameState.module?.area;
+    if (area?.showAllRooms) {
+      area.showAllRooms = false;
+      GameLoop.updateViewportFrustum();
+      area.updateRoomVisibility(0);
+      area.applyRoomRenderFrustumCull();
+      area.syncObjectModelVisibility?.();
+    }
+  }
+
+  private static beginTake(hideHud: boolean): void {
+    MachinimaDirector.saved = {
+      timeScale: GameState.timeScale,
+      hideHud: GpuAreaView.hideHud,
+      letterbox: GpuAreaView.letterboxAspect,
+    };
+    GpuAreaView.hideHud = hideHud;
+    MachinimaDirector.fadedOut = false;
+  }
+
+  private static endTake(): void {
+    const saved = MachinimaDirector.saved;
+    if (saved) {
+      GameState.timeScale = saved.timeScale;
+      GpuAreaView.hideHud = saved.hideHud;
+      GpuAreaView.letterboxAspect = saved.letterbox;
+    }
+    MachinimaDirector.saved = null;
+    MachinimaDirector.timeScaleRamp = null;
+    MachinimaDirector.letterboxRamp = null;
+    MachinimaDirector.lookOverride = null;
+    if (MachinimaDirector.fadedOut) GameState.FadeOverlayManager?.FadeIn?.(0.5, 0, 0, 0);
+    MachinimaDirector.fadedOut = false;
+    MachinimaDirector.restoreCamera();
+    MachinimaDirector.leaveGraphics();
+    MachinimaDirector.leaveOutput();
+  }
+
+  /** Render at the track's output size until `leaveOutput` (null leaves the window's size). */
+  private static enterOutput(resolution: [number, number] | null | undefined): void {
+    if (!resolution) { MachinimaDirector.leaveOutput(); return; }
+    if (!MachinimaDirector.outputSaved) MachinimaDirector.outputSaved = { size: GpuAreaView.outputSize };
+    GpuAreaView.setOutputSize({ width: resolution[0], height: resolution[1] });
+  }
+
+  private static leaveOutput(): void {
+    const saved = MachinimaDirector.outputSaved;
+    if (!saved) return;
+    MachinimaDirector.outputSaved = null;
+    GpuAreaView.setOutputSize(saved.size);
+  }
+
+  /**
+   * Switch on the take's graphics settings: `override` (an A/B pass) or else
+   * the track's. `leaveGraphics` puts the player's back.
+   */
+  private static enterGraphics(track: MachinimaTrack, override?: GraphicsOverrides): void {
+    const ini = GameState.iniConfig;
+    const graphics = override ?? track.graphics;
+    if (!ini || !graphics) return;
+    // A different pass replaces the one already applied, from the player's settings.
+    if (MachinimaDirector.graphicsSnapshot) {
+      if (MachinimaDirector.graphicsApplied === graphics) return;
+      MachinimaDirector.leaveGraphics();
+    }
+    MachinimaDirector.graphicsSnapshot = applyGraphics(ini, graphics);
+    MachinimaDirector.graphicsApplied = graphics;
+  }
+
+  private static leaveGraphics(): void {
+    const snapshot = MachinimaDirector.graphicsSnapshot;
+    MachinimaDirector.graphicsSnapshot = null;
+    MachinimaDirector.graphicsApplied = null;
+    if (snapshot && GameState.iniConfig) restoreGraphics(GameState.iniConfig, snapshot);
+  }
+
+  private static updateRamps(dt: number): void {
+    const ts = MachinimaDirector.timeScaleRamp;
+    if (ts) {
+      ts.time += dt;
+      GameState.timeScale = rampValue(ts);
+      if (ts.time >= ts.length) MachinimaDirector.timeScaleRamp = null;
+    }
+    const lb = MachinimaDirector.letterboxRamp;
+    if (lb) {
+      lb.time += dt;
+      GpuAreaView.letterboxAspect = rampValue(lb);
+      if (lb.time >= lb.length) {
+        MachinimaDirector.letterboxRamp = null;
+        if (lb.clearAtEnd) GpuAreaView.letterboxAspect = null;
+      }
+    }
+    const lo = MachinimaDirector.lookOverride;
+    if (lo) {
+      lo.weight.time += dt;
+      if (lo.weight.time >= lo.weight.length && lo.weight.to <= 0) MachinimaDirector.lookOverride = null;
+    }
+  }
+
+  // --- cues -----------------------------------------------------------------
+
+  static runCue(cue: MachinimaCue): void {
+    try {
+      switch (cue.type) {
+        case 'walkTo': {
+          const creature = MachinimaDirector.findObject(cue.tag);
+          if (!creature || typeof creature.actionQueue?.add !== 'function') return warnMissing(cue);
+          const action = new GameState.ActionFactory.ActionMoveToPoint();
+          action.setParameter(0, ActionParameterType.FLOAT, cue.pos[0]);
+          action.setParameter(1, ActionParameterType.FLOAT, cue.pos[1]);
+          action.setParameter(2, ActionParameterType.FLOAT, cue.pos[2]);
+          action.setParameter(3, ActionParameterType.DWORD, GameState.module.area.id);
+          action.setParameter(4, ActionParameterType.DWORD, 0);
+          action.setParameter(5, ActionParameterType.INT, cue.run ? 1 : 0);
+          action.setParameter(6, ActionParameterType.FLOAT, 0.25);
+          action.setParameter(7, ActionParameterType.INT, 0);
+          action.setParameter(8, ActionParameterType.FLOAT, 30.0);
+          creature.actionQueue.add(action);
+          return;
+        }
+        case 'move': {
+          const object = MachinimaDirector.findObject(cue.tag);
+          if (!object) return warnMissing(cue);
+          object.clearAllActions?.(true);
+          object.setPosition(cue.pos[0], cue.pos[1], cue.pos[2]);
+          if (cue.facing !== undefined) object.setFacing(cue.facing, true);
+          return;
+        }
+        case 'anim': {
+          const object = MachinimaDirector.findObject(cue.tag);
+          if (!object || typeof object.actionQueue?.addFront !== 'function') return warnMissing(cue);
+          const action = new GameState.ActionFactory.ActionPlayAnimation();
+          action.setParameter(0, ActionParameterType.INT, resolveScriptAnimationConstant(cue.anim));
+          action.setParameter(1, ActionParameterType.FLOAT, cue.speed ?? 1);
+          action.setParameter(2, ActionParameterType.FLOAT, cue.duration ?? 0);
+          object.actionQueue.addFront(action);
+          return;
+        }
+        case 'flourish': {
+          const creature = MachinimaDirector.findObject(cue.tag);
+          if (!creature || typeof creature.playDrawAnimation !== 'function') return warnMissing(cue);
+          creature.playDrawAnimation();
+          // The draw starts the combat stance timer; holding it keeps the blade lit.
+          if (cue.hold !== undefined) creature.combatStateTimer = Math.max(creature.combatStateTimer ?? 0, cue.hold * 1000);
+          return;
+        }
+        case 'face': {
+          const object = MachinimaDirector.findObject(cue.tag);
+          if (!object) return warnMissing(cue);
+          let facing = cue.facing;
+          if (cue.toward !== undefined) {
+            const target = typeof cue.toward === 'string' ? MachinimaDirector.findObject(cue.toward)?.position : new Vector3(...cue.toward);
+            if (target) facing = Math.atan2(object.position.y - target.y, object.position.x - target.x) + Math.PI / 2;
+          }
+          if (facing !== undefined) object.setFacing(facing, !!cue.instant);
+          return;
+        }
+        case 'timeScale': {
+          const from = GameState.timeScale > 0 ? GameState.timeScale : 1;
+          if (!cue.ramp) { GameState.timeScale = cue.value; MachinimaDirector.timeScaleRamp = null; return; }
+          MachinimaDirector.timeScaleRamp = { from, to: cue.value, time: 0, length: cue.ramp };
+          return;
+        }
+        case 'fade': {
+          const [r, g, b] = cue.color ?? [0, 0, 0];
+          const fade = GameState.FadeOverlayManager;
+          if (cue.dir === 'out') { fade?.FadeOut?.(cue.duration ?? 1, r, g, b); MachinimaDirector.fadedOut = true; }
+          else { fade?.FadeIn?.(cue.duration ?? 1, r, g, b); MachinimaDirector.fadedOut = false; }
+          return;
+        }
+        case 'letterbox': {
+          const screen = MachinimaDirector.screenAspect();
+          const current = GpuAreaView.letterboxAspect ?? screen;
+          const target = cue.aspect ?? screen;
+          const length = cue.duration ?? 0.75;
+          if (length <= 0) { GpuAreaView.letterboxAspect = cue.aspect; MachinimaDirector.letterboxRamp = null; return; }
+          GpuAreaView.letterboxAspect = current;
+          MachinimaDirector.letterboxRamp = { from: current, to: target, time: 0, length, clearAtEnd: cue.aspect === null };
+          return;
+        }
+        case 'script': {
+          const object = MachinimaDirector.findObject(cue.tag);
+          if (!object) return warnMissing(cue);
+          const instance = GameState.NWScript?.Load?.(cue.script);
+          if (!instance) { console.warn('Machinima: no script', cue.script); return; }
+          instance.run(object, 0);
+          return;
+        }
+        case 'cast': {
+          const caster = MachinimaDirector.findObject(cue.tag);
+          if (!caster || typeof caster.actionQueue?.add !== 'function') return warnMissing(cue);
+          const target = typeof cue.target === 'string' ? MachinimaDirector.findObject(cue.target) : undefined;
+          if (typeof cue.target === 'string' && !target) return warnMissing(cue);
+          const point = target?.position ?? new Vector3(...(cue.target as Vec3Tuple));
+          const action = new GameState.ActionFactory.ActionCastSpell();
+          action.setParameter(0, ActionParameterType.INT, cue.spell);
+          // Class index -1 with the cheat flag: any creature can use any power, for free.
+          action.setParameter(1, ActionParameterType.INT, -1);
+          action.setParameter(2, ActionParameterType.INT, 0);
+          action.setParameter(3, ActionParameterType.INT, 0);
+          action.setParameter(4, ActionParameterType.INT, 1);
+          action.setParameter(5, ActionParameterType.DWORD, target ? target.id : GameObjectConstant.OBJECT_INVALID);
+          action.setParameter(6, ActionParameterType.FLOAT, point.x);
+          action.setParameter(7, ActionParameterType.FLOAT, point.y);
+          action.setParameter(8, ActionParameterType.FLOAT, point.z);
+          action.setParameter(9, ActionParameterType.INT, cue.instant ? 0x40000000 : 0);
+          action.setParameter(10, ActionParameterType.INT, -1);
+          action.setParameter(11, ActionParameterType.INT, -1);
+          action.setParameter(12, ActionParameterType.INT, 0);
+          caster.clearAllActions?.(true);
+          caster.actionQueue.add(action);
+          return;
+        }
+        case 'attack': {
+          const attacker = MachinimaDirector.findObject(cue.tag);
+          const target = MachinimaDirector.findObject(cue.target);
+          if (!attacker || !target || typeof attacker.attackCreature !== 'function') return warnMissing(cue);
+          attacker.clearAllActions?.(true);
+          attacker.attackCreature(target);
+          return;
+        }
+        case 'use': {
+          const user = MachinimaDirector.findObject(cue.tag);
+          const target = MachinimaDirector.findObject(cue.target);
+          if (!user || !target || typeof user.actionQueue?.add !== 'function') return warnMissing(cue);
+          const door = typeof target.openDoor === 'function';
+          const action = door ? new GameState.ActionFactory.ActionOpenDoor() : new GameState.ActionFactory.ActionUseObject();
+          action.setParameter(0, ActionParameterType.DWORD, target.id);
+          if (door) action.setParameter(1, ActionParameterType.INT, 0);
+          user.actionQueue.add(action);
+          return;
+        }
+        case 'conversation': {
+          const owner = MachinimaDirector.findObject(cue.tag);
+          if (!owner) return warnMissing(cue);
+          const listener = cue.listener ? MachinimaDirector.findObject(cue.listener) : GameState.PartyManager?.getCurrentPlayer?.();
+          const dialog = resolveBeginConversationDialog(cue.dialog ?? '', undefined, owner);
+          if (!dialog) { console.warn('Machinima: no conversation', cue.dialog ?? `on ${cue.tag}`); return; }
+          GameState.CutsceneManager.startConversation(dialog, owner, listener);
+          return;
+        }
+        case 'lookAtTag': {
+          const length = cue.blend ?? 0.75;
+          const prev = MachinimaDirector.lookOverride;
+          const current = prev ? rampValue(prev.weight) : 0;
+          if (cue.tag === null) {
+            if (prev) prev.weight = { from: current, to: 0, time: 0, length };
+            return;
+          }
+          const offset = new Vector3(...(cue.offset ?? [0, 0, 0] as Vec3Tuple));
+          MachinimaDirector.lookOverride = { tag: cue.tag, offset, weight: { from: prev?.tag === cue.tag ? current : 0, to: 1, time: 0, length } };
+          return;
+        }
+      }
+    } catch (error) {
+      console.warn('Machinima: cue failed', cue, error);
+    }
+  }
+
+  // --- helpers --------------------------------------------------------------
+
+  /** `pc` (or `player`) is the character under control; anything else is a tag. */
+  static findObject(tag: string): any {
+    const key = (tag ?? '').trim().toLowerCase();
+    if (key === 'pc' || key === 'player' || key === '') return GameState.PartyManager?.getCurrentPlayer();
+    // "party1", "party2": the companions in the party, whoever they are in this
+    // save, so a shot can move them out of frame.
+    const member = /^party(\d)$/.exec(key);
+    if (member) {
+      const pc = GameState.PartyManager?.getCurrentPlayer();
+      const others = (GameState.PartyManager?.party ?? []).filter((c: any) => c && c !== pc);
+      return others[Number(member[1]) - 1];
+    }
+    // "tag#n" picks the nth object (from 0) that shares a tag, e.g. the second
+    // of a pair of patrolling guards.
+    const ordinal = /^(.+)#(\d+)$/.exec(tag.trim());
+    if (ordinal) return GameState.GameObjectManager?.GetObjectByTag?.(ordinal[1], Number(ordinal[2]));
+    return GameState.GameObjectManager?.GetObjectByTag?.(tag);
+  }
+
+  private static readonly tagPoint = new Vector3();
+  static resolveTag = (tag: string): Vector3 | undefined => {
+    const object = MachinimaDirector.findObject(tag);
+    const position = object?.position;
+    if (!position) return undefined;
+    return MachinimaDirector.tagPoint.set(position.x, position.y, position.z + TAG_AIM_HEIGHT);
+  };
+
+  private static screenAspect(): number {
+    const output = GpuAreaView.outputSize;
+    if (output) return output.width / output.height;
+    const width = GameState.ResolutionManager?.getViewportWidth?.() || 16;
+    const height = GameState.ResolutionManager?.getViewportHeight?.() || 9;
+    return width / height;
+  }
+
+  private static requireTrack(): MachinimaTrack {
+    const track = MachinimaDirector.track;
+    if (!track) throw new Error('Machinima: load or create a track first');
+    const { track: valid, errors } = validateTrack(track);
+    if (!valid) throw new Error(`Machinima track is not valid:\n- ${errors.join('\n- ')}`);
+    MachinimaDirector.track = valid;
+    return valid;
+  }
+
+  /** A short countdown beep; the last one (go) is higher and longer. */
+  private static beep(go: boolean): void {
+    try {
+      const Ctx = (globalThis as any).AudioContext || (globalThis as any).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx: AudioContext = MachinimaDirector.beepCtx ??= new Ctx();
+      void ctx.resume?.();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = go ? 1320 : 880;
+      const length = go ? 0.45 : 0.15;
+      const now = ctx.currentTime;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.3, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + length);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + length + 0.02);
+    } catch { /* no audio: the countdown still shows */ }
+  }
+
+  private static notify(): void {
+    const status = MachinimaDirector.status();
+    for (const listener of MachinimaDirector.listeners) {
+      try { listener(status); } catch (error) { console.warn('Machinima listener failed', error); }
+    }
+  }
+}
+
+function rampValue(r: Ramp): number {
+  if (r.length <= 0) return r.to;
+  const u = Math.min(1, r.time / r.length);
+  const e = u * u * (3 - 2 * u);
+  return r.from + (r.to - r.from) * e;
+}
+
+function round(n: number, digits = 3): number {
+  const m = 10 ** digits;
+  return Math.round(n * m) / m;
+}
+
+function slug(name: string): string {
+  return (name || 'take').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'take';
+}
+
+function warnMissing(cue: MachinimaCue): void {
+  console.warn(`Machinima: ${cue.type} cue at ${cue.t}s found no object "${(cue as { tag?: string }).tag}"`);
+}
+
+/** Resolve true once `ready()` holds, or false after `seconds`. */
+function waitFor(ready: () => boolean, seconds: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const until = performance.now() + seconds * 1000;
+    const check = (): void => {
+      if (ready()) resolve(true);
+      else if (performance.now() >= until) resolve(false);
+      else setTimeout(check, 100);
+    };
+    check();
+  });
+}

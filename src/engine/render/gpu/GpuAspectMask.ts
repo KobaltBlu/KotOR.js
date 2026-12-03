@@ -17,6 +17,8 @@ export function aspectMaskSafeHalf(width: number, height: number, safeAspect = M
 export class GpuAspectMask implements PostEffect {
   readonly stage = 'final' as const;
   enabled = false;
+  /** The frame left unmasked (4:3 for minigames; wider for a machinima letterbox). */
+  safeAspect = MINIGAME_SAFE_ASPECT;
   private readonly group: GPUBindGroup;
   private readonly layout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
@@ -36,7 +38,7 @@ export class GpuAspectMask implements PostEffect {
   }
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
-    const safe = aspectMaskSafeHalf(target.color.width, target.color.height);
+    const safe = aspectMaskSafeHalf(target.color.width, target.color.height, this.safeAspect);
     if (safe.x >= 1 && safe.y >= 1) return;
     this.data[0] = safe.x; this.data[1] = safe.y;
     this.device.queue.writeBuffer(this.params, 0, this.data);

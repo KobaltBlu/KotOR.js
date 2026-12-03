@@ -28,6 +28,8 @@ export class CameraShakeManager {
     position: new Vector3(0, 0, 0),
     quaternion: new Quaternion(0, 0, 0, 1),
   };
+  /** The camera the cached pose came from; afterRender restores that one, even if another took over since. */
+  static cacheCamera: Camera | null = null;
   static lsamples: RumbleSample[] = [];
   static rsamples: RumbleSample[] = [];
   static time: number = 0;
@@ -90,6 +92,7 @@ export class CameraShakeManager {
 
       // Cache post-FollowerCamera pose before rumble so afterRender only undoes shake
       CameraShakeManager.cache.position.copy(GameState.currentCamera.position);
+      CameraShakeManager.cacheCamera = GameState.currentCamera;
       CameraShakeManager.position.set(0, 0, 0);
 
       // Process left samples (X-axis shake)
@@ -149,8 +152,10 @@ export class CameraShakeManager {
       GameState.Mode == EngineMode.MINIGAME ||
       GameState.Mode == EngineMode.FREELOOK
     ){
-      if(!GameState.currentCamera) return;
-      GameState.currentCamera.position.copy(CameraShakeManager.cache.position);
+      const camera = CameraShakeManager.cacheCamera;
+      if(!camera) return;
+      camera.position.copy(CameraShakeManager.cache.position);
+      CameraShakeManager.cacheCamera = null;
     }
   }
 }

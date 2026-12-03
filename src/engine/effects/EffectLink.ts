@@ -20,6 +20,14 @@ export class EffectLink extends GameEffect {
     this.effect2 = effect2;
   }
 
+  /** The linked effects are copied too, so each application gets its own pair. */
+  copy(): this {
+    const copy = super.copy();
+    copy.effect1 = this.effect1?.copy();
+    copy.effect2 = this.effect2?.copy();
+    return copy;
+  }
+
   onApply(){
     if(this.applied)
       return;
