@@ -24,3 +24,11 @@ research/
 .vscode/mcp.json
 .vscode/chrome-debug-profile/
 exports/
+
+# AI coding assistant local state (worktrees, screenshots, settings)
+.claude/
+.cursor/
+.codex/
+.gemini/
+.windsurf/
+.aider*
