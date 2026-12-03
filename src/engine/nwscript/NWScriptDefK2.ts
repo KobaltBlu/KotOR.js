@@ -17,6 +17,7 @@ import type { Door } from "@engine/module/Door";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/NWScriptConstants";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
+import { clearActionsForStartConversation } from "@engine/nwscript/start-conversation-clear";
 import { NWScriptDefK1 } from "@engine/nwscript/NWScriptDefK1";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -1536,14 +1537,8 @@ NWScriptDefK2.Actions = {
      */
     action: function(this: NWScriptInstance, args: [GameObject, string, number, number, number, string, string, string, string, string, string, number, number, number, number]){
       if(isGameObject(this.caller)){
-        // clears party[0] before dialog unless TSL bDontClearAllActions
-        const bDontClearAllActions = !!args[14];
-        if(!bDontClearAllActions){
-          const partyLeader = GameState.PartyManager.party[0];
-          if(isCreature(partyLeader)){
-            partyLeader.clearAllActions(true);
-          }
-        }
+        // bDontClearAllActions (args[14]) only keeps the caller's own queue.
+        clearActionsForStartConversation(this.caller, GameState.PartyManager.party[0], !args[14]);
         // pops bIgnoreStartRange then forces it to 1 before AddAction.
         const ignoreNames = [args[5], args[6], args[7], args[8], args[9], args[10]]
           .filter((s) => typeof s === 'string' && s.trim().length > 0);

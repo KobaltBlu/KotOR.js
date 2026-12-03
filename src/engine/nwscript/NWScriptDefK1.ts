@@ -46,6 +46,7 @@ import {
   versusTrapEffect,
 } from "@engine/nwscript/versus-effect";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
+import { clearActionsForStartConversation } from "@engine/nwscript/start-conversation-clear";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
@@ -3019,10 +3020,7 @@ NWScriptDefK1.Actions = {
         // ExecuteCommandActionStartConversation clears party[0]
         // client+server actions before queueing ActionDialogObject on the caller
         // (triggers/doors/creatures — not redirected to the PC).
-        const partyLeader = GameState.PartyManager.party[0];
-        if(isCreature(partyLeader)){
-          partyLeader.clearAllActions(true);
-        }
+        clearActionsForStartConversation(this.caller, GameState.PartyManager.party[0], false);
         // pops bIgnoreStartRange then forces it to 1 before AddAction.
         // (DialogObject also skips approach when action param3 stays 1.)
         const ignoreNames = [args[5], args[6], args[7], args[8], args[9], args[10]]
