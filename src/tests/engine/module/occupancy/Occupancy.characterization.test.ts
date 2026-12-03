@@ -42,7 +42,7 @@ describe('occupancy characterization', () => {
     const object: any = { id: 11 };
     let inside = true;
     trigger.type = ModuleTriggerType.GENERIC;
-    trigger.isInsideBoundingBox = jest.fn(() => inside);
+    trigger.containsPoint = jest.fn(() => inside);
     trigger.onEnter = jest.fn();
     trigger.onExit = jest.fn();
 
@@ -63,7 +63,7 @@ describe('occupancy characterization', () => {
     const trigger = new Trigger();
     const object: any = { id: 12 };
     trigger.type = ModuleTriggerType.TRAP;
-    trigger.isInsideBoundingBox = jest.fn(() => true);
+    trigger.containsPoint = jest.fn(() => true);
     trigger.canTrigger = jest.fn(() => false);
     trigger.onEnter = jest.fn();
 
