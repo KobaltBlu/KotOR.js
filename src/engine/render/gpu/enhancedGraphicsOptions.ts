@@ -82,6 +82,8 @@ export const INI_GRASS = 'Graphics Options.Grass';
 export const INI_GRASS_QUALITY = 'Graphics Options.Grass Quality';
 export const INI_GRASS_DISTANCE = 'Graphics Options.Grass Draw Distance';
 export const LOW_MEDIUM_HIGH = ['Low', 'Medium', 'High'] as const;
+/** Doubles world textures with a neural upscaler as they load (see GpuTextureUpscaler). */
+export const INI_TEXTURE_UPSCALING = 'Graphics Options.AI Texture Upscaling';
 
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
@@ -164,6 +166,15 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     tab: 2,
     values: OFF_ON,
     defaultValue: 0,
+  },
+  {
+    key: INI_TEXTURE_UPSCALING,
+    label: 'AI Texture Upscaling',
+    description: 'Doubles the resolution of world textures with a neural network as they load, for sharper surfaces up close. Fast suits any graphics card; Quality uses a larger network and makes areas slower to load. Uses more video memory, and takes effect when the game is restarted.',
+    tab: 2,
+    values: ['Off', 'Fast', 'Quality'],
+    defaultValue: 0,
+    slider: true,
   },
   {
     key: INI_GRASS_QUALITY,
