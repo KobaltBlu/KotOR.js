@@ -22,7 +22,12 @@ import { GameLoop } from '@engine/runtime/GameLoop';
  * GameState keeps thin static wrappers for the public API.
  */
 export class ModuleLoadCoordinator {
-  /** When set, the next module loads skip the autosave on entering (tools that move the party, such as machinima). */
+  /**
+   * When set, nothing autosaves: not entering a module, not a script's
+   * DoSinglePlayerAutoSave. Tools that move the party (machinima) set it, and
+   * it stays set until a save is loaded, since a cutscene or door taken from
+   * there is not the player's progress either.
+   */
   static skipAutoSave = false;
 
   static ResetModuleAudio(){

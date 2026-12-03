@@ -343,6 +343,8 @@ export class SaveGame {
   async load(){
     localStorage.setItem(`${GameState.GameKey}_last_save_id`, SaveGame.saves.indexOf(this).toString());
     GameState.isLoadingSave = true;
+    // The player's own game again: autosaves are back on.
+    ModuleLoadCoordinator.skipAutoSave = false;
     GameState.TutorialWindowTracker = [];
     ModuleSaveTable.clearAutoSaveTimer();
 
@@ -997,7 +999,7 @@ export class SaveGame {
    * -style autosave into `000001 - AUTOSAVE`.
    */
   static async AutoSave(){
-    if(!GameState.module){ return; }
+    if(!GameState.module || ModuleLoadCoordinator.skipAutoSave){ return; }
     if(!(await GameFileSystem.exists(SaveGame.base_directory))){
       await GameFileSystem.mkdir(SaveGame.base_directory);
     }
