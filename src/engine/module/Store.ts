@@ -42,6 +42,10 @@ export class Store extends GameObject {
 
   }
 
+  getName(){
+    return this.locStringText(this.locName);
+  }
+
   getInventory(){
     return this.inventory;
   }
