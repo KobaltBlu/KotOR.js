@@ -1,6 +1,7 @@
 import { Group } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
 import * as path from "path";
+import { isMissingPathError } from "@core/filesystem/GameFileSystem";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { GameEffect } from "@engine/effects";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
@@ -866,8 +867,10 @@ export class Module {
       await rim.load();
       return rim;
     }catch(e){
-      console.error('Module.GetModuleRimA failed', resourcePath);
-      console.error(e);
+      if(!isMissingPathError(e)){
+        console.error('Module.GetModuleRimA failed', resourcePath);
+        console.error(e);
+      }
       return undefined;
     }
   }
@@ -879,8 +882,11 @@ export class Module {
       await rim.load();
       return rim;
     }catch(e){
-      console.log('Module.GetModuleRimB failed', resourcePath);
-      console.error(e);
+      // Not every module has a _s.rim.
+      if(!isMissingPathError(e)){
+        console.log('Module.GetModuleRimB failed', resourcePath);
+        console.error(e);
+      }
       return undefined;
     }
   }

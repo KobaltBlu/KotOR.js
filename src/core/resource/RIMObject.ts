@@ -2,7 +2,7 @@ import * as path from 'path';
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { BinaryWriter } from "@core/binary/BinaryWriter";
 import { Endians } from "@core/enums/resource/Endians";
-import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import { GameFileSystem, isMissingPathError } from "@core/filesystem/GameFileSystem";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { IRIMResource } from "@core/interface/resource/IRIMResource";
 import { IRIMHeader } from "@core/interface/resource/IRIMHeader";
@@ -62,7 +62,7 @@ export class RIMObject {
         await this.loadFromBuffer(this.buffer);
       }
     }catch(e){
-      console.error(e);
+      if(!isMissingPathError(e)) console.error(e);
       throw e;
     }
     return this;

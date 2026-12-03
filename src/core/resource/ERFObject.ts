@@ -1,7 +1,7 @@
 import * as path from "path";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { BinaryWriter } from "@core/binary/BinaryWriter";
-import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import { GameFileSystem, isMissingPathError } from "@core/filesystem/GameFileSystem";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { IERFLanguage } from "@core/interface/resource/IERFLanguage";
 import { IERFKeyEntry } from "@core/interface/resource/IERFKeyEntry";
@@ -144,7 +144,8 @@ export class ERFObject {
 
       await GameFileSystem.close(fd);
     }catch(e){
-      console.error(e);
+      // Optional archives (a module's .mod, its _dlg.erf) are often absent.
+      if(!isMissingPathError(e)) console.error(e);
     }
   }
 

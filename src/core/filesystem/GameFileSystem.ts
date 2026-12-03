@@ -14,6 +14,13 @@ export function isMissingPathError(e: unknown): boolean {
   return err?.name === 'NotFoundError' || err?.name === 'TypeMismatchError' ||
     err?.code === 'ENOENT' || err?.code === 'ENOTDIR';
 }
+
+/** The error `open` throws for a file that is not there. */
+function missingFileError(message: string): Error {
+  const err = new Error(message);
+  err.name = 'NotFoundError';
+  return err;
+}
 declare const dialog: any;
 
 const webHandleHasRemove =
@@ -89,7 +96,7 @@ export class GameFileSystem {
       return new Promise<number>( (resolve, reject) => {
         fs.open(path.join(ApplicationProfile.directory, filepath), (err, fd) => {
           if(err){
-            console.error(err);
+            if(!isMissingPathError(err)) console.error(err);
             reject(err);
             return;
           }
@@ -120,16 +127,16 @@ export class GameFileSystem {
           if(actual){
             return await dirHandle.getFileHandle(actual, { create: false });
           }
-          throw new Error('Failed to read file: ' + filepath);
+          throw missingFileError('Failed to read file: ' + filepath);
         }
         for await (const entry of dirHandle.values()){
           if(entry.kind === 'file' && entry.name.toLowerCase() === want){
             return await dirHandle.getFileHandle(entry.name, { create: false });
           }
         }
-        throw new Error('Failed to read file: ' + filepath);
+        throw missingFileError('Failed to read file: ' + filepath);
       }else{
-        throw new Error('Failed to locate file directory: ' + filepath);
+        throw missingFileError('Failed to locate file directory: ' + filepath);
       }
     }
   }
@@ -687,7 +694,7 @@ export class GameFileSystem {
             }
             if(!found){
               this.directoryInflight.delete(cacheKey);
-              throw new Error(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`);
+              throw missingFileError(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`);
             }
           }
           this.directoryCache.set(partialKey, currentDirHandle);
@@ -825,7 +832,7 @@ export class GameFileSystem {
             }
             if(!found){
               this.directoryInflight.delete(cacheKey);
-              throw new Error(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`);
+              throw missingFileError(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`);
             }
           }
           this.directoryCache.set(partialKey, currentDirHandle);
