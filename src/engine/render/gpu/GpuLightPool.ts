@@ -1,6 +1,5 @@
 import { Vector3 } from "@math";
 import {
-  ODYSSEY_MAX_LIGHTS_PER_MODEL,
   compareOdysseyLights,
   odysseyDynamicRank,
   odysseyEffectivePriority,
@@ -136,7 +135,7 @@ export class GpuLightPool {
       if (light.radius > 0 && !key.colorIsBlack && state.score <= 1) candidates.push(light);
     }
     candidates.sort(this.sortLights);
-    const max = Math.max(1, OdysseyLightSettings.maxDynamicLights | 0);
+    const max = OdysseyLightSettings.poolLimit(candidates.length);
     this.bumpPick = odysseySelectIlluminationBump(candidates);
     this.bound = this.fade(this.bound, candidates.slice(0, max), delta, FadeChannel.Primary, max);
     this.exclusive = this.fade(this.exclusive, odysseySelectDynamicOnlyLights(candidates, this.dynamicOnly), delta, FadeChannel.Secondary, max);
@@ -199,10 +198,12 @@ export class GpuLightPool {
     return next;
   }
 
-  /** The top lights a surface shades with (three per model), colour times the pool's fade. */
+  /** The top lights a surface shades with (three per model, or the Light Count option's limit), colour times the pool's fade. */
   private fill(out: PooledLight[], lights: readonly PoolLight[], channel: FadeChannel): void {
     out.length = 0;
-    const count = Math.min(lights.length, odysseyModelLightSlots(ODYSSEY_MAX_LIGHTS_PER_MODEL, false));
+    const perObject = OdysseyLightSettings.maxLightsPerObject;
+    const slots = Number.isFinite(perObject) ? odysseyModelLightSlots(perObject, false) : lights.length;
+    const count = Math.min(lights.length, slots);
     for (let i = 0; i < count; i++) {
       const light = lights[i];
       const state = this.state(light);

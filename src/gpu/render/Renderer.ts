@@ -30,7 +30,7 @@ import { createFrameUniformsLayout } from './StandardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
 import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
 import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';
-import { LightBuffer, packObjectLights } from './LightBuffer';
+import { LightBuffer } from './LightBuffer';
 import { MAX_SHADOW_MAPS, SHADOW_MAP_FORMAT, ShadowMaps } from './ShadowMaps';
 
 /** Targets that exist only while MSAA is on. */
@@ -388,6 +388,8 @@ export class Renderer {
   private readonly frameData: ArrayBuffer;
   private readonly frameBuffer: Buffer;
   private frameBindGroup: GPUBindGroup | null = null;
+  /** This frame's scene light sets as [offset, count] light lists: global, lightmap, bump. */
+  private readonly sceneLightLists = [0, 0, 0, 0, 0, 0];
   private frameBindGroupKey = '';
   private readonly emptyGroup: GPUBindGroup;
   private readonly drawStates = new WeakMap<Mesh, DrawState>();
@@ -595,6 +597,14 @@ export class Renderer {
     }
 
     this.collect(scene, roots);
+    // Light lists follow the staged lights: the scene sets first, then each object's.
+    const lights = this.lights;
+    lights.beginLists();
+    const sets = this.environment.sceneLights;
+    const sceneLists = this.sceneLightLists;
+    [sceneLists[0], sceneLists[1]] = lights.pushList(sets.global);
+    [sceneLists[2], sceneLists[3]] = lights.pushList(sets.lightmap);
+    [sceneLists[4], sceneLists[5]] = lights.pushList(sets.bump);
     this.prepareObjects(camera);
     const jitter = this.jitter;
     const projection = camera.projectionMatrix.elements;
@@ -911,7 +921,7 @@ export class Renderer {
       const index = base + i;
       const materialIndex = this.materials.acquire(mesh.material);
       const world = worldBoundingSphere(this.localSphere(mesh), mesh.matrixWorld, _sphere);
-      const [lights0, lights1] = packObjectLights(mesh.lights);
+      const [lights0, lights1] = this.lights.pushList(mesh.lights);
       objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lights0, lights1);
       if (world.radius < 0) continue;
       const transparent = mesh.material.transparent;
@@ -1026,12 +1036,9 @@ export class Renderer {
     layout.write(data, 'fogColor', [fog.color.r, fog.color.g, fog.color.b, fog.enabled ? 1 : 0]);
     layout.write(data, 'fogParams', [fog.near, fog.far, env.desaturate.factor, env.desaturate.pulse]);
     layout.write(data, 'viewport', [width, height, 1 / width, 1 / height]);
-    const sets = env.sceneLights;
-    const [g0, g1] = packObjectLights(sets.global);
-    const [l0, l1] = packObjectLights(sets.lightmap);
-    const [b0, b1] = packObjectLights(sets.bump);
-    layout.write(data, 'sceneLights', [g0, g1, l0, l1]);
-    layout.write(data, 'bumpLights', [b0, b1, 0, 0]);
+    const lists = this.sceneLightLists;
+    layout.write(data, 'sceneLights', [lists[0], lists[1], lists[2], lists[3]]);
+    layout.write(data, 'bumpLights', [lists[4], lists[5], 0, 0]);
     const planes = camera.frustum.planes;
     for (let i = 0; i < 6; i++) {
       const plane = planes[i];

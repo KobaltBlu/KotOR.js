@@ -8,6 +8,7 @@ import { registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
+import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { selectObjectLights, stageLights, stagePooledLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
 import { GpuLightGizmos, type LightGizmoOptions } from "@engine/render/gpu/GpuLightGizmos";
@@ -302,7 +303,7 @@ export class GpuGui3DView {
       stageLights(buffer, model.lights, staged);
     }
     for (const model of lit) {
-      const indices = selectObjectLights(staged, _position.setFromMatrixPosition(model.matrixWorld), []);
+      const indices = selectObjectLights(staged, _position.setFromMatrixPosition(model.matrixWorld), [], OdysseyLightSettings.maxLightsPerObject);
       model.setLights(indices.length ? indices : null);
     }
     const poolLights = this.poolLights;

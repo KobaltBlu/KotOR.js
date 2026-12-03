@@ -60,6 +60,10 @@ export function stepTab(tab: number, by: number, count: number): number {
 export const OFF_ON = ['Off', 'On'] as const;
 
 export const INI_AMBIENT_OCCLUSION = 'Graphics Options.Ambient Occlusion';
+/** How many lights each surface shades with: 3 (the original), 6, 9 or 0 for every light in reach. */
+export const INI_LIGHT_COUNT = 'Graphics Options.Light Count';
+/** The per-surface light limit for each Light Count value (the INI stores 0 for Unlimited). */
+export const LIGHT_COUNT_LIMITS = [3, 6, 9, Number.POSITIVE_INFINITY] as const;
 export const INI_CONTACT_SHADOWS = 'Graphics Options.Contact Shadows';
 export const INI_SCREEN_SPACE_REFLECTIONS = 'Graphics Options.Screen Space Reflections';
 export const INI_REFLECTION_PROBES = 'Graphics Options.Reflection Probes';
@@ -91,6 +95,16 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     tab: 0,
     values: OFF_ON,
     defaultValue: 0,
+  },
+  {
+    key: INI_LIGHT_COUNT,
+    label: 'Light Count',
+    description: 'How many lights can shine on each character, object and surface at once. The original game allows three, so with more lights nearby some are left out. Higher settings let more of them through, for richer lighting at some cost to speed.',
+    tab: 0,
+    values: ['3', '6', '9', 'Unlimited'],
+    defaultValue: 0,
+    stored: [3, 6, 9, 0],
+    slider: true,
   },
   {
     key: INI_CONTACT_SHADOWS,
@@ -338,6 +352,11 @@ export function readEnhancedGraphicsValue(ini: IniReader | null | undefined, opt
 /** What to write to the INI for the option's value. */
 export function storedEnhancedGraphicsValue(option: EnhancedGraphicsOption, value: number): number {
   return option.stored?.[value] ?? value;
+}
+
+/** The Light Count option's per-surface light limit (Infinity for Unlimited). */
+export function lightCountLimit(ini: IniReader | null | undefined): number {
+  return LIGHT_COUNT_LIMITS[enhancedGraphicsValue(ini, INI_LIGHT_COUNT)] ?? LIGHT_COUNT_LIMITS[0];
 }
 
 /** The value of the option stored under `key` (0 for a key no option has). */

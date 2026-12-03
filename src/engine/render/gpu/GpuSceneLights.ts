@@ -68,7 +68,8 @@ export function stageLights(buffer: LightBuffer, lights: Iterable<GpuOdysseyLigh
 }
 
 /**
- * The first `max` staged lights whose reach (the light's radius plus the
+ * The first `max` staged lights (three in the original; the Light Count
+ * option allows more) whose reach (the light's radius plus the
  * object's fixed light radius) covers the object's position, in staging order.
  */
 export function selectObjectLights(staged: readonly StagedLight[], position: Vector3, out: number[] = [], max = 3): number[] {

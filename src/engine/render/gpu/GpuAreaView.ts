@@ -13,7 +13,7 @@ import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
 import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, enhancedGraphicsValue, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, enhancedGraphicsValue, lightCountLimit, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -1063,10 +1063,12 @@ export class GpuAreaView {
 
   /**
    * Stage room lights, then object lights, into the frame's light buffer and
-   * give each object the first three that reach it; then pick the shadow
-   * lights around the party leader.
+   * give each object the first three that reach it (or as many as the Light
+   * Count option allows); then pick the shadow lights around the party leader.
    */
   private updateLights(area: Area): void {
+    OdysseyLightSettings.maxLightsPerObject = lightCountLimit(GameState.iniConfig);
+    const perObject = OdysseyLightSettings.maxLightsPerObject;
     const buffer = this.renderer.lights;
     buffer.begin();
     const staged = this.staged;
@@ -1087,14 +1089,14 @@ export class GpuAreaView {
       for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
     }
     for (const [object, model] of this.objects) {
-      const indices = selectObjectLights(staged, object.position, []);
+      const indices = selectObjectLights(staged, object.position, [], perObject);
       model.setLights(indices.length ? indices : null);
     }
     const at = this.lightProbe;
     for (const model of this.looseModels) {
       if (this.overlaid.has(model)) continue;
       at.setFromMatrixPosition(model.matrixWorld);
-      const indices = selectObjectLights(staged, at, []);
+      const indices = selectObjectLights(staged, at, [], perObject);
       model.setLights(indices.length ? indices : null);
     }
     this.updateScenePool(area);
