@@ -8,6 +8,7 @@ import { charGenClasses } from "@engine/games/CharGenClasses";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
+import { chargenVitality } from "@engine/rules/chargen-vitality";
 
 /** MAIN_TITLE_LBL SetStrRef */
 const TLK_LEVEL_UP_TITLE = 0x42f; // 1071
@@ -312,7 +313,9 @@ export class CharGenMain extends GameMenu {
     this.WIS_AB_LBL?.setText(String(creature.wis | 0));
     this.CHA_AB_LBL?.setText(String(creature.cha | 0));
 
-    this.LBL_VIT?.setText(String(creature.getMaxHP?.() ?? creature.maxHitPoints ?? 0));
+    this.LBL_VIT?.setText(String(this.levelUpMode
+      ? (creature.getMaxHP?.() ?? creature.maxHitPoints ?? 0)
+      : chargenVitality(creature.hitPoints, creature.classes?.[0]?.hitdie ?? 0, creature.con)));
     this.LBL_DEF?.setText(String(creature.getAC?.() ?? 10));
 
     const fort = (creature.fortbonus | 0) + Math.floor(((creature.con | 0) - 10) / 2);
