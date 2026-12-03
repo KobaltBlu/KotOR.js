@@ -337,8 +337,11 @@ export class Placeable extends GameObject {
   }
 
   update(delta = 0){
+    // Destroyed earlier this tick, or by a deferred DestroyObject in super.update.
+    if(this.destroyed) return;
 
     super.update(delta);
+    if(this.destroyed) return;
 
     if(this.collisionManager.walkmesh){
       if(this.walkmeshMatrixDirty || (!this.isStatic() && this.movedSinceWalkmeshSync())){
