@@ -2,7 +2,7 @@
  * Conversation gap alignment — post-dialog switch, computer setDialogMode.
  * @jest-environment node
  */
-import { describe, expect, test, beforeEach, jest } from '@jest/globals';
+import { describe, expect, test, beforeEach, afterEach, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
@@ -171,21 +171,61 @@ import { DLGNode } from '@engine/dialog/DLGNode';
 import { GameState } from '@engine/runtime/GameState';
 
 describe('CutsceneManager post-dialog character switch', () => {
+  const pc = { id: 1, isPlayer: true, npcId: -1, isPM: true };
+  const t3 = { id: 2, isPlayer: false, npcId: 7, isPM: true };
+  const atton = { id: 3, isPlayer: false, npcId: 0, isPM: true };
+  const pm = GameState.PartyManager as any;
+  let saved: any;
+
   beforeEach(() => {
-    CutsceneManager.postDialogRestoreNpcId = undefined;
+    saved = { party: pm.party, MakePlayerLeader: pm.MakePlayerLeader, ShiftLeader: pm.ShiftLeader };
+    CutsceneManager.postDialogLeader = undefined;
+    pm.party = [t3, atton, pc];
+    pm.MakePlayerLeader = jest.fn(() => {
+      pm.party.splice(pm.party.indexOf(pc), 1);
+      pm.party.unshift(pc);
+    });
+    pm.ShiftLeader = jest.fn(() => { pm.party.push(pm.party.shift()); });
   });
 
-  test('schedule then cancel clears pending restore', () => {
-    CutsceneManager.schedulePostDialogCharacterSwitch(-1);
-    expect(CutsceneManager.postDialogRestoreNpcId).toBe(-1);
+  afterEach(() => { Object.assign(pm, saved); });
+
+  test('the member who started the dialog leads again afterwards', () => {
+    CutsceneManager.makePlayerLeaderForDialog();
+    expect(pm.party[0]).toBe(pc);
+    expect(CutsceneManager.postDialogLeader).toBe(t3);
+    CutsceneManager.restorePostDialogLeader();
+    expect(pm.party[0]).toBe(t3);
+    expect(CutsceneManager.postDialogLeader).toBeUndefined();
+  });
+
+  test('CancelPostDialogCharacterSwitch keeps the PC in the lead', () => {
+    CutsceneManager.makePlayerLeaderForDialog();
     CutsceneManager.cancelPostDialogCharacterSwitch();
-    expect(CutsceneManager.postDialogRestoreNpcId).toBeUndefined();
+    CutsceneManager.restorePostDialogLeader();
+    expect(pm.party[0]).toBe(pc);
+    expect(pm.ShiftLeader).not.toHaveBeenCalled();
   });
 
-  test('schedule keeps the first restore id', () => {
-    CutsceneManager.schedulePostDialogCharacterSwitch(-1);
-    CutsceneManager.schedulePostDialogCharacterSwitch(3);
-    expect(CutsceneManager.postDialogRestoreNpcId).toBe(-1);
+  test('nothing is restored when the PC already led', () => {
+    pm.party = [pc, t3];
+    CutsceneManager.makePlayerLeaderForDialog();
+    expect(CutsceneManager.postDialogLeader).toBeUndefined();
+  });
+
+  test('an initiator who left the party is not restored', () => {
+    CutsceneManager.makePlayerLeaderForDialog();
+    pm.party.splice(pm.party.indexOf(t3), 1);
+    CutsceneManager.restorePostDialogLeader();
+    expect(pm.party[0]).toBe(pc);
+  });
+
+  test('switching characters mid-dialog schedules no switch back', () => {
+    // a_bet3m4: SwitchPlayerCharacter(T3-M4) then the intro dialog; T3-M4
+    // stays in control afterwards.
+    CutsceneManager.restorePostDialogLeader();
+    expect(pm.SwitchPlayerCharacter).not.toHaveBeenCalled();
+    expect(pm.ShiftLeader).not.toHaveBeenCalled();
   });
 });
 

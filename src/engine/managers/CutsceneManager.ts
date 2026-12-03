@@ -183,11 +183,12 @@ export class CutsceneManager {
   static barkScreenX: number = -1;
   static barkScreenY: number = -1;
   /**
-   * Post-dialog character switch restore (CancelPostDialogCharacterSwitch @ 757).
-   * When set, endConversation switches controlled party member back to this npcId
-   * (−1 = original PC). Cleared by cancelPostDialogCharacterSwitch.
+   * The party member who led the party when they started a conversation with
+   * a non-PartyInteract object and the PC took the lead for it. They become
+   * party leader again when the conversation ends, unless the dialog calls
+   * CancelPostDialogCharacterSwitch.
    */
-  static postDialogRestoreNpcId: number | undefined = undefined;
+  static postDialogLeader: GameObject | undefined = undefined;
   /**
    * When a non-PC party leader starts a conversation: fade out, wait for
    * global fade to clear, swap the PC into the leader slot/position, then
@@ -239,17 +240,36 @@ export class CutsceneManager {
   }
 
   /**
-   * Schedule a post-dialog SwitchPlayerCharacter restore (npcId; −1 = PC).
-   * Only records the first schedule so nested switches keep the original.
+   * Hand the lead to the PC for a conversation started by the current
+   * (non-PC) party leader, remembering that leader for endConversation.
    */
-  static schedulePostDialogCharacterSwitch(restoreNpcId: number) {
-    if(typeof this.postDialogRestoreNpcId === 'number'){ return; }
-    this.postDialogRestoreNpcId = restoreNpcId | 0;
+  static makePlayerLeaderForDialog() {
+    const party = GameState.PartyManager;
+    const initiator = party.party[0];
+    party.MakePlayerLeader();
+    party.syncPlayerToActivePartyPC?.();
+    if(initiator && party.party[0] !== initiator){
+      this.postDialogLeader = initiator;
+    }
   }
 
   /** NWScript CancelPostDialogCharacterSwitch (757). */
   static cancelPostDialogCharacterSwitch() {
-    this.postDialogRestoreNpcId = undefined;
+    this.postDialogLeader = undefined;
+  }
+
+  /**
+   * Cycle the party lead until the member who started the conversation leads
+   * again. Nothing happens if they have left the party.
+   */
+  static restorePostDialogLeader() {
+    const initiator = this.postDialogLeader;
+    this.postDialogLeader = undefined;
+    const party = GameState.PartyManager;
+    if(!initiator || party.party.indexOf(initiator as any) < 0){ return; }
+    for(let i = 0; i < party.party.length && party.party[0] !== initiator; i++){
+      party.ShiftLeader();
+    }
   }
 
   /**
@@ -290,8 +310,7 @@ export class CutsceneManager {
     if(!pending){ return; }
     if(GameState.FadeOverlayManager?.isFading?.()){ return; }
     this.pendingPartyDialogSwitch = undefined;
-    GameState.PartyManager.MakePlayerLeader();
-    GameState.PartyManager.syncPlayerToActivePartyPC?.();
+    this.makePlayerLeaderForDialog();
     const listener =
       GameState.PartyManager.getActivePlayer?.()
       ?? GameState.PartyManager.party[0]
@@ -378,6 +397,7 @@ export class CutsceneManager {
     this.paused = false;
     this.replySelectLocked = false;
     this.pendingPartyDialogSwitch = undefined;
+    this.postDialogLeader = undefined;
     this.pendingBarkWhileSendBlocked = false;
     this.dialogSendAllowed = false;
     this.clearPendingDialog();
@@ -670,13 +690,6 @@ export class CutsceneManager {
         GameState.module?.aiScheduler.setAILevel(participant, AILevel.LOW);
       }
     }
-    // If a CNPC is the controlled character (PT_CONTROLLED_NPC > 0 — same gate
-    // as ApplyControlledNPC; 0/-1 mean the real PC), schedule restore to the PC
-    // after dialog unless CancelPostDialogCharacterSwitch.
-    const controlled = GameState.PartyManager?.ControlledNPC;
-    if(typeof controlled === 'number' && controlled > 0){
-      this.schedulePostDialogCharacterSwitch(-1);
-    }
     this.currentEntry = null;
     this.state = ConversationState.INVALID;
     if (owner.isPlayer && !listener.isPlayer) {
@@ -773,8 +786,7 @@ export class CutsceneManager {
     if(listenerIsCNPC && !GameState.PartyManager.IsPlayerPartyLeader()){
       const speakTarget = this.owner as { partyInteract?: number | boolean };
       if(!speakTarget?.partyInteract){
-        GameState.PartyManager.MakePlayerLeader();
-        GameState.PartyManager.syncPlayerToActivePartyPC?.();
+        this.makePlayerLeaderForDialog();
         this.listener = this.dialog.listener =
           GameState.PartyManager.getActivePlayer?.()
           || GameState.PartyManager.party[0];
@@ -1324,16 +1336,9 @@ export class CutsceneManager {
     this.cutsceneMode = CutsceneMode.DIALOG;
     GameState.VideoEffectManager.SetVideoEffect(-1);
 
-    // Post-dialog character switch restore (unless CancelPostDialogCharacterSwitch).
-    if(typeof this.postDialogRestoreNpcId === 'number'){
-      const restoreId = this.postDialogRestoreNpcId;
-      this.postDialogRestoreNpcId = undefined;
-      try{
-        GameState.PartyManager.SwitchPlayerCharacter(restoreId);
-      }catch(e){
-        console.warn('CutsceneManager.endConversation: post-dialog character switch failed', e);
-      }
-    }
+    // Give the lead back to the party member who started the conversation
+    // (unless CancelPostDialogCharacterSwitch).
+    this.restorePostDialogLeader();
 
     // overlay stop when leaving dialog (SetOverlayAnimation arg3=0).
     const stopOverlayOn = (obj: GameObject | undefined) => {
