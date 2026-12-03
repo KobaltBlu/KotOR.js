@@ -146,3 +146,28 @@ describe('CutsceneManager.trySetAnimatedCamera play flags', () => {
     );
   });
 });
+
+describe('CutsceneManager.setEntryCamera without the camera animation', () => {
+  beforeEach(() => {
+    animMap.clear();
+    animMap.set('cut001w', { name: 'cut001w' });
+    CutsceneManager.dialog = {
+      animatedCamera: new (GpuOdysseyModel as unknown as new () => GpuOdysseyModel)(),
+    } as any;
+    CutsceneManager.dialogCameraPrng = undefined as any;
+    jest.spyOn(CutsceneManager, 'setDialogCamera').mockImplementation(() => {});
+    jest.spyOn(CutsceneManager, 'resolveCloseUpExtra').mockImplementation(() => 0);
+  });
+
+  test('the entry does not wait for an animation that never plays (TSL 002EBO "enter")', () => {
+    // Animated angle naming CUT id 1000 ("cut001"); the camera model only has cut001w.
+    const entry: any = {
+      cameraAngle: 4,
+      cameraAnimation: 1000,
+      camFieldOfView: -1,
+      checkList: { cameraAnimationComplete: false },
+    };
+    CutsceneManager.setEntryCamera(entry);
+    expect(entry.checkList.cameraAnimationComplete).toBe(true);
+  });
+});

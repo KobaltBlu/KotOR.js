@@ -1669,6 +1669,9 @@ export class CutsceneManager {
     if(useAnimated && this.trySetAnimatedCamera(cameraAnimation, fov)){
       return;
     }
+    // No camera animation is playing, so there is none to wait for (the
+    // camera model may not have the one the entry names).
+    entry.checkList.cameraAnimationComplete = true;
 
     if(angle == DLGCameraAngle.ANGLE_PLACEABLE_CAMERA){
       // Placeable uses CameraID only (LoadDialogCamera clears id unless angle==6)
