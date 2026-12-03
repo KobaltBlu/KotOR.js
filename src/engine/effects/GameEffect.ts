@@ -46,6 +46,8 @@ export class GameEffect {
   id: number = 0;
   /** is_exposed — whether the effect is shown on the character sheet */
   isExposed: boolean = true;
+  /** The script's effect value this one was copied from when it was applied. */
+  copiedFrom: GameEffect | undefined = undefined;
   
   constructor(){
     this.creator = undefined;
@@ -122,6 +124,28 @@ export class GameEffect {
 
   loadModel(){
     return;
+  }
+
+  /**
+   * A fresh, unapplied copy of this effect. In nwscript an effect is a value: a
+   * script that builds one effect and applies it to several targets gives each
+   * target an effect of its own, with its own duration, expiry and visuals.
+   */
+  copy(): this {
+    const copy = Object.create(Object.getPrototypeOf(this)) as this;
+    Object.assign(copy, this);
+    // RemoveEffect(oTarget, eEffect) with the script's own value finds the copy through this.
+    copy.copiedFrom = this.copiedFrom ?? this;
+    copy.intList = [...this.intList];
+    copy.floatList = [...this.floatList];
+    copy.stringList = [...this.stringList];
+    copy.objectList = [...this.objectList];
+    copy.objectListIds = [...this.objectListIds];
+    copy.id = 0;
+    copy.object = undefined;
+    copy.applied = false;
+    copy.durationEnded = false;
+    return copy;
   }
 
   setCreator(oCreator: GameObject | number){

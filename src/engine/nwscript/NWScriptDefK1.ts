@@ -3182,14 +3182,16 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.EFFECT, NWScriptDataType.LOCATION, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number, GameEffect, EngineLocation, number]){
-      args[1].setDurationType(args[0]);
-      args[1].setDuration(args[3]);
+      // The script keeps its effect value; the location gets a copy of its own.
+      const effect = args[1].copy();
+      effect.setDurationType(args[0]);
+      effect.setDuration(args[3]);
       if(args[0] == GameEffectDurationType.TEMPORARY && args[3] > 0){
         const future = GameState.module.timeManager.getFutureTimeFromSeconds(args[3]);
-        args[1].setExpireDay(future.pauseDay);
-        args[1].setExpireTime(future.pauseTime);
+        effect.setExpireDay(future.pauseDay);
+        effect.setExpireTime(future.pauseTime);
       }
-      GameState.module.addEffect(args[1], args[2]);
+      GameState.module.addEffect(effect, args[2]);
     }
   },
   217:{
@@ -3228,15 +3230,17 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [number, GameEffect, GameObject, number]){
       if(isGameObject(args[2])){
         if(args[1]){
-          args[1].setDurationType(args[0]);
-          args[1].setDuration(args[3]);
+          // The script keeps its effect value; each target gets a copy of its own,
+          // so one effect applied in a loop doesn't share a countdown or a model.
+          const effect = args[1].copy();
+          effect.setDurationType(args[0]);
+          effect.setDuration(args[3]);
           if(args[0] == GameEffectDurationType.TEMPORARY){
             const future = GameState.module.timeManager.getFutureTimeFromSeconds(args[3]);
-            args[1].setExpireDay(future.pauseDay);
-            args[1].setExpireTime(future.pauseTime);
+            effect.setExpireDay(future.pauseDay);
+            effect.setExpireTime(future.pauseTime);
           }
-          // console.log('ApplyEffectToObject', args[2], args[1], args[0], args[3]);
-          args[2].addEffect(args[1], args[0], args[3]);
+          args[2].addEffect(effect, args[0], args[3]);
         }else{
           console.error('ApplyEffectToObject', 'Expected a GameEffect', args);
         }

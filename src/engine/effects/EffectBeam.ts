@@ -147,7 +147,10 @@ export class EffectBeam extends GameEffect {
 
   /**
    * Map BODY_NODE_* (nwscript.nss) → named hooks on the effector model.
-   * BODY_NODE_HAND (0) → handconjure per Bioware note on the constant.
+   * BODY_NODE_HAND (0) → handconjure per Bioware note on the constant, and
+   * BODY_NODE_HEAD (2) → headconjure: the point above the head that the casting
+   * loops raise a hand to (Force Storm, Death Field). headhook is the mount for
+   * head gear down at the neck, so it only stands in when there's no conjure node.
    */
   private resolveBodyNode(
     obj: GameObject,
@@ -164,7 +167,7 @@ export class EffectBeam extends GameEffect {
       case 1: // BODY_NODE_CHEST
         return byName('impact') || byName('lookathook') || byName('rootdummy');
       case 2: // BODY_NODE_HEAD
-        return byName('headhook') || byName('headconjure');
+        return byName('headconjure') || byName('headhook');
       case 3: // BODY_NODE_HAND_LEFT
         return byName('lhand');
       case 4: // BODY_NODE_HAND_RIGHT
