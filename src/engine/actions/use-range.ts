@@ -159,7 +159,9 @@ export function queueMoveIntoUseRange(
   // Move arrive = useRange + extra (GetIsInUseRange adds another +0.1 slack)
   move.setParameter(6, ActionParameterType.FLOAT, use.range + (options.extraRange ?? 0));
   move.setParameter(7, ActionParameterType.INT, 0);
-  move.setParameter(8, ActionParameterType.FLOAT, options.timeout ?? 30.0);
+  // Untimed, as the game queues it: a move that cannot plan fails instead
+  // of being placed on its goal (timed moves jump when no path exists).
+  move.setParameter(8, ActionParameterType.FLOAT, options.timeout ?? 0);
   owner.actionQueue.addFront(move);
   return true;
 }
