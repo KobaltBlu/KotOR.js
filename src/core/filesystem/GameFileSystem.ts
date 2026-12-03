@@ -4,6 +4,16 @@ import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { IGameFileSystemReadDirOptions } from "@core/interface/filesystem/IGameFileSystemReadDirOptions";
 import { isUsableDirectoryHandle } from "@core/filesystem/gameDirectoryAccess";
+
+/**
+ * A path that is simply not there (an override probe, say): `exists` answers
+ * false for it without logging. Other failures are still reported.
+ */
+export function isMissingPathError(e: unknown): boolean {
+  const err = e as { name?: string; code?: string } | null;
+  return err?.name === 'NotFoundError' || err?.name === 'TypeMismatchError' ||
+    err?.code === 'ENOENT' || err?.code === 'ENOTDIR';
+}
 declare const dialog: any;
 
 const webHandleHasRemove =
@@ -525,8 +535,10 @@ export class GameFileSystem {
         try{
           fs.stat(path.join(ApplicationProfile.directory, dirOrFilePath), (err, stats) => {
             if(err){
-              console.log(dirOrFilePath);
-              console.error(err);
+              if(!isMissingPathError(err)){
+                console.log(dirOrFilePath);
+                console.error(err);
+              }
               resolve(false);
               return
             }
@@ -566,8 +578,10 @@ export class GameFileSystem {
             }
           }
         }catch(e){
-          console.log(dirOrFilePath);
-          console.error(e);
+          if(!isMissingPathError(e)){
+            console.log(dirOrFilePath);
+            console.error(e);
+          }
           resolve(false);
           return;
         }
