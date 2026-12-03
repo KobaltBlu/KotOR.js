@@ -1830,6 +1830,12 @@ export class PartyManager {
       partyMember.clearAllActions();
       partyMember.position.copy(spawn);
       partyMember.quaternion.copy(quaternion);
+      // Takes the old character's place in its area, so it finds its room
+      // (and the rooms around it stay visible) as it moves.
+      const area = oldPC?.area ?? GameState.module?.area;
+      if(area){
+        area.assignArea(partyMember);
+      }
       partyMember.loadScripts();
       partyMember.loadModel().then( (model: GpuOdysseyModel) => {
         PartyManager.party[0] = partyMember;
