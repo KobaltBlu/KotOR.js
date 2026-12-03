@@ -84,6 +84,8 @@ export const INI_GRASS_DISTANCE = 'Graphics Options.Grass Draw Distance';
 export const LOW_MEDIUM_HIGH = ['Low', 'Medium', 'High'] as const;
 /** Doubles world textures with a neural upscaler as they load (see GpuTextureUpscaler). */
 export const INI_TEXTURE_UPSCALING = 'Graphics Options.AI Texture Upscaling';
+/** Doubles each movie frame with the same networks as it plays (see GpuMovie). */
+export const INI_MOVIE_UPSCALING = 'Graphics Options.AI Movie Upscaling';
 
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
@@ -170,7 +172,16 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
     key: INI_TEXTURE_UPSCALING,
     label: 'AI Texture Upscaling',
-    description: 'Doubles the resolution of world textures with a neural network as they load, for sharper surfaces up close. Fast suits any graphics card; Quality uses a larger network and makes areas slower to load. Uses more video memory, and takes effect when the game is restarted.',
+    description: 'Doubles the resolution of world textures with a neural network as they load, for sharper surfaces up close. Fast suits any graphics card; Quality uses a larger network and makes areas slower to load. Uses more video memory. Changing it reloads the textures.',
+    tab: 2,
+    values: ['Off', 'Fast', 'Quality'],
+    defaultValue: 0,
+    slider: true,
+  },
+  {
+    key: INI_MOVIE_UPSCALING,
+    label: 'AI Movie Upscaling',
+    description: 'Doubles the resolution of each frame of the cutscene movies with a neural network as they play, for sharper, cleaner pictures on large screens. Fast suits any graphics card; Quality uses a larger network that needs a stronger one.',
     tab: 2,
     values: ['Off', 'Fast', 'Quality'],
     defaultValue: 0,

@@ -18,7 +18,8 @@ const MAX_NETWORKS = 6;
 
 type Anime4KModule = typeof import("anime4k-webgpu");
 
-interface Network {
+/** An Anime4K network for one input size: fill `input` (written or drawn into), then record `pipeline.pass`; its output is the doubled picture. */
+export interface UpscaleNetwork {
   /** Level 0 of each source is written here, then run through `pipeline`. */
   input: GPUTexture;
   pipeline: Anime4KPipeline & { pipelines?: Anime4KPipeline[] };
@@ -69,12 +70,12 @@ export class GpuTextureUpscaler {
     return this.modulePromise ??= import(/* webpackChunkName: "anime4k" */ "anime4k-webgpu");
   }
 
-  private readonly networks = new Map<string, Network>();
+  private readonly networks = new Map<string, UpscaleNetwork>();
   private readonly combine: GPURenderPipeline;
   private readonly sampler: GPUSampler;
   readonly stats: TextureUpscalerStats = { textures: 0, texels: 0, cpuMs: 0, networks: 0 };
 
-  constructor(readonly device: GPUDevice, readonly mipmaps: MipmapGenerator, private readonly anime4k: Anime4KModule) {
+  constructor(readonly device: GPUDevice, readonly mipmaps: MipmapGenerator | null, private readonly anime4k: Anime4KModule) {
     const module = device.createShaderModule({ label: 'upscale combine', code: COMBINE_WGSL });
     this.combine = device.createRenderPipeline({
       label: 'upscale combine',
@@ -111,7 +112,7 @@ export class GpuTextureUpscaler {
       label: `${source.label ?? 'texture'} (upscaled)`,
       size: [outWidth, outHeight, 1],
       format: 'rgba8unorm',
-      mipLevelCount: fullMipCount(outWidth, outHeight),
+      mipLevelCount: this.mipmaps ? fullMipCount(outWidth, outHeight) : 1,
       usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.RENDER_ATTACHMENT,
     });
     const encoder = this.device.createCommandEncoder({ label: 'upscale' });
@@ -132,7 +133,7 @@ export class GpuTextureUpscaler {
     pass.setBindGroup(0, group);
     pass.draw(3);
     pass.end();
-    this.mipmaps.generate(texture, encoder);
+    this.mipmaps?.generate(texture, encoder);
     this.device.queue.submit([encoder.finish()]);
 
     this.stats.textures++;
@@ -147,7 +148,8 @@ export class GpuTextureUpscaler {
     this.stats.networks = 0;
   }
 
-  private network(mode: TextureUpscaleMode, width: number, height: number): Network {
+  /** The mode's network for a picture size, kept for reuse (the least recently used goes past a few). */
+  network(mode: TextureUpscaleMode, width: number, height: number): UpscaleNetwork {
     const key = `${mode}:${width}x${height}`;
     let network = this.networks.get(key);
     if (network) {
@@ -165,7 +167,7 @@ export class GpuTextureUpscaler {
       label: `upscale input ${width}x${height}`,
       size: [width, height, 1],
       format: 'rgba8unorm',
-      usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST,
+      usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.RENDER_ATTACHMENT,
     });
     const Net = mode === TextureUpscaleMode.Quality ? this.anime4k.CNNx2UL : this.anime4k.CNNx2M;
     network = { input, pipeline: new Net({ device: this.device, inputTexture: input }) };
@@ -175,7 +177,7 @@ export class GpuTextureUpscaler {
   }
 }
 
-function destroyNetwork(network: Network): void {
+function destroyNetwork(network: UpscaleNetwork): void {
   // Queued work keeps its resources alive until it completes.
   for (const stage of network.pipeline.pipelines ?? []) stage.getOutputTexture().destroy();
   network.pipeline.getOutputTexture().destroy();

@@ -94,13 +94,22 @@ export class GpuTextureCache {
     const key = name.toLowerCase();
     let entry = this.textures.get(key);
     if (!entry) {
+      this.loadsStarted++;
       entry = this.loadTexture(key).catch((error): null => {
         console.warn(`GpuTextureCache: failed to load ${key}`, error);
         return null;
-      });
+      }).finally(() => { this.loadsSettled++; });
       this.textures.set(key, entry);
     }
     return entry;
+  }
+
+  private loadsStarted = 0;
+  private loadsSettled = 0;
+
+  /** Texture loads finished out of those started, 0..1 (1 with none started). */
+  get loadProgress(): number {
+    return this.loadsStarted ? this.loadsSettled / this.loadsStarted : 1;
   }
 
   /**
