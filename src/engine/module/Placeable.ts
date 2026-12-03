@@ -354,7 +354,9 @@ export class Placeable extends GameObject {
     if(this.model instanceof GpuOdysseyModel){
       // Visibility comes from Area.syncObjectModelVisibility → updateModelVisibility
       // (VIS + frustum). Do not toggle model.visible from room visActive alone.
-      if(this.model.visible && !this.static){
+      // Static props still animate (a static corpse holds its dead pose); only
+      // their container transform is frozen.
+      if(this.model.visible){
         this.model.update(delta);
       }
 
