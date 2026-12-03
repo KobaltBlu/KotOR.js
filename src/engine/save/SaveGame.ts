@@ -94,6 +94,12 @@ export class SaveGame {
   PCNAME: string;
   /** Whether this is a new save game being created */
   isNewSave = false;
+  /** NFO PCAUTOSAVE: written by the module-enter autosave, which carries no Screen.tga. */
+  PCAUTOSAVE = false;
+  /** NFO REBOOTAUTOSAVE: shown like a PC autosave. */
+  REBOOTAUTOSAVE = false;
+  /** NFO SCREENSHOT: the load screen image a PC autosave shows instead of Screen.tga. */
+  SCREENSHOT = '';
   
 
   /** Array of all loaded save games */
@@ -250,6 +256,11 @@ export class SaveGame {
       if(this.savenfo.RootNode.hasField('PCNAME')){
         this.PCNAME = this.savenfo.getFieldByLabel('PCNAME').getValue()
       }
+
+      const flag = (label: string) => this.savenfo.RootNode.hasField(label) && !!this.savenfo.getFieldByLabel(label).getValue();
+      this.PCAUTOSAVE = flag('PCAUTOSAVE');
+      this.REBOOTAUTOSAVE = flag('REBOOTAUTOSAVE');
+      this.SCREENSHOT = this.savenfo.RootNode.hasField('SCREENSHOT') ? String(this.savenfo.getFieldByLabel('SCREENSHOT').getValue() || '') : '';
     }catch(e){
       console.error(e);
     }
@@ -346,6 +357,7 @@ export class SaveGame {
     GameState.isLoadingSave = true;
     // The player's own game again: autosaves are back on.
     ModuleLoadCoordinator.skipAutoSave = false;
+    ModuleSaveTable.autoSaveRequested = false;
     GameState.TutorialWindowTracker = [];
     ModuleSaveTable.clearAutoSaveTimer();
 
@@ -831,22 +843,26 @@ export class SaveGame {
 
   async getThumbnail(){
     if(this.thumbnail){ return this.thumbnail; }
-    
-    try{
-      this.thumbnail = await TextureLoader.tgaLoader.fetchLocal(path.join(this.directory, 'Screen.tga'));
-      // An overwritten slot reuses the path: a fresh name keeps renderers from drawing the old image.
-      this.thumbnail.name = `${this.thumbnail.name}#${++SaveGame.thumbnailSerial}`;
-    }catch(e){
-      console.error(e);
+
+    // A PC autosave has no Screen.tga: it shows the load screen named in SCREENSHOT.
+    if(!this.PCAUTOSAVE && !this.REBOOTAUTOSAVE){
       try{
-        this.thumbnail = await TextureLoader.Load('load_'+this.getLastModule());
+        this.thumbnail = await TextureLoader.tgaLoader.fetchLocal(path.join(this.directory, 'Screen.tga'));
+        // An overwritten slot reuses the path: a fresh name keeps renderers from drawing the old image.
+        this.thumbnail.name = `${this.thumbnail.name}#${++SaveGame.thumbnailSerial}`;
+        return this.thumbnail;
       }catch(e){
-        try{
-          this.thumbnail = await TextureLoader.Load('whitefill');
-        }catch(e){
-          console.error(e);
-        }
+        if(!isMissingPathError(e)) console.error(e);
       }
+    }
+
+    const candidates = [this.SCREENSHOT, 'load_'+this.getLastModule(), ModuleSaveTable.getDefaultLoadScreen(), 'whitefill'];
+    for(const resref of candidates){
+      if(!resref) continue;
+      try{
+        const tex = await TextureLoader.Load(resref.toLowerCase());
+        if(tex){ this.thumbnail = tex; break; }
+      }catch(e){}
     }
 
     return this.thumbnail;
@@ -899,9 +915,15 @@ export class SaveGame {
   }
 
   /**
-   * Shared writer used by named saves, overwrite, autosave, and quicksave.
-   * Packs module ERF, sidecars (NFO/globals/party), and screenshot.
-   * pifo.ifo is written only for PC autosave (save_id === 1), matching DoPCAutosave.
+   * Shared writer used by named saves, quick saves and both autosaves.
+   *
+   * The slot folder is emptied first, so nothing from an earlier save of the
+   * other kind survives (the script autosave and the PC autosave share
+   * `000001 - AUTOSAVE`).
+   *
+   * A PC autosave (module enter) takes no screenshot: its NFO names the
+   * destination's load screen instead, and it carries pifo.ifo. Every other
+   * save takes Screen.tga and has no pifo.ifo.
    *
    * @param nfoModuleName - Optional LASTMODULE / AreaName override (module-enter autosave uses destination).
    */
@@ -911,7 +933,8 @@ export class SaveGame {
     name: string,
     save_id: number,
     showUI = true,
-    nfoModuleName?: string
+    nfoModuleName?: string,
+    pcAutoSave = false,
   ){
     if(!GameState.module){ return; }
 
@@ -921,31 +944,27 @@ export class SaveGame {
       GameState.MenuManager.LoadScreen.setProgress(25);
     }
 
+    await SaveGame.cleanSaveFolder(save_dir);
+
     await GameState.module.save(true);
     if(showUI) GameState.MenuManager.LoadScreen.setProgress(50);
 
     await CurrentGame.ExportToSaveFolder( save_dir );
     if(showUI) GameState.MenuManager.LoadScreen.setProgress(75);
 
-    await SaveGame.ExportSaveNFO(save_dir, name, save_id, save_id === 1, nfoModuleName);
+    await SaveGame.ExportSaveNFO(save_dir, name, save_id, pcAutoSave, nfoModuleName);
     await SaveGame.ExportGlobalVars( save_dir );
     await GameState.PartyManager.Export( save_dir );
-    // DoPCAutosave copies TEMP:pifo only into 000001 - AUTOSAVE.
-    // Manual / quick saves never include pifo.ifo.
-    if(save_id === 1){
+
+    if(pcAutoSave){
       await SaveGame.ExportPIFO(save_dir);
     }else{
-      const pifoPath = path.join(save_dir, 'pifo.ifo');
-      if(await GameFileSystem.exists(pifoPath)){
-        await GameFileSystem.unlink(pifoPath);
+      try{
+        const tga = await GameplayCapture.GetScreenShot();
+        await tga.export( path.join( save_dir, 'Screen.tga'));
+      }catch(e){
+        console.warn('SaveGame.writeSaveFolder: screenshot failed', e);
       }
-    }
-
-    try{
-      const tga = await GameplayCapture.GetScreenShot();
-      await tga.export( path.join( save_dir, 'Screen.tga'));
-    }catch(e){
-      console.warn('SaveGame.writeSaveFolder: screenshot failed', e);
     }
 
     SaveLoadAudit.logExportSnapshot(save_dir);
@@ -968,6 +987,36 @@ export class SaveGame {
     }
   }
 
+  /** Empties a save slot folder before it is written again. */
+  static async cleanSaveFolder(save_dir: string){
+    let files: string[] = [];
+    try{
+      files = await GameFileSystem.readdir(save_dir);
+    }catch(e){
+      if(!isMissingPathError(e)) console.warn('SaveGame.cleanSaveFolder', save_dir, e);
+      return;
+    }
+    for(const file of files){
+      try{
+        await GameFileSystem.unlink(file);
+      }catch(e){
+        console.warn('SaveGame.cleanSaveFolder', file, e);
+      }
+    }
+  }
+
+  /** Creates the slot folder (and Saves/) when missing; returns its path. */
+  static async ensureSlotFolder(save_dir_name: string): Promise<string> {
+    if(!(await GameFileSystem.exists(SaveGame.base_directory))){
+      await GameFileSystem.mkdir(SaveGame.base_directory);
+    }
+    const save_dir = path.join(SaveGame.base_directory, save_dir_name);
+    if(!(await GameFileSystem.exists(save_dir))){
+      await GameFileSystem.mkdir(save_dir);
+    }
+    return save_dir;
+  }
+
   /**
    * Creates a new named save game with the current game state.
    *
@@ -982,33 +1031,25 @@ export class SaveGame {
       SaveGame.NEXT_SAVE_ID = save_id + 1;
     }
 
-    if(!(await GameFileSystem.exists(SaveGame.base_directory))){
-      await GameFileSystem.mkdir(SaveGame.base_directory);
-    }
-
-    let save_dir_name = Utility.PadInt(save_id, 6)+' - Game'+(save_id-1);
-    let save_dir = path.join( SaveGame.base_directory, save_dir_name );
-
-    if(!(await GameFileSystem.exists(save_dir))){
-      await GameFileSystem.mkdir(save_dir);
-    }
-
+    const save_dir_name = Utility.PadInt(save_id, 6)+' - Game'+(save_id-1);
+    const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, name, save_id, true);
   }
 
   /**
-   * -style autosave into `000001 - AUTOSAVE`.
+   * DoSinglePlayerAutoSave: only asks for an autosave. The game loop writes it
+   * on a later tick (ModuleSaveTable.processAutoSaveRequest), as the game does.
    */
   static async AutoSave(){
     if(!GameState.module || ModuleLoadCoordinator.skipAutoSave){ return; }
-    if(!(await GameFileSystem.exists(SaveGame.base_directory))){
-      await GameFileSystem.mkdir(SaveGame.base_directory);
-    }
+    ModuleSaveTable.autoSaveRequested = true;
+  }
+
+  /** A normal save (screenshot, no pifo) into `000001 - AUTOSAVE`. */
+  static async WriteAutoSave(){
+    if(!GameState.module || ModuleLoadCoordinator.skipAutoSave){ return; }
     const save_dir_name = '000001 - AUTOSAVE';
-    const save_dir = path.join(SaveGame.base_directory, save_dir_name);
-    if(!(await GameFileSystem.exists(save_dir))){
-      await GameFileSystem.mkdir(save_dir);
-    }
+    const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 1, true);
   }
 
@@ -1018,30 +1059,18 @@ export class SaveGame {
    */
   static async AutoSaveOnModuleEnter(destinationModule: string){
     if(!GameState.module){ return; }
-    if(!(await GameFileSystem.exists(SaveGame.base_directory))){
-      await GameFileSystem.mkdir(SaveGame.base_directory);
-    }
     const save_dir_name = '000001 - AUTOSAVE';
-    const save_dir = path.join(SaveGame.base_directory, save_dir_name);
-    if(!(await GameFileSystem.exists(save_dir))){
-      await GameFileSystem.mkdir(save_dir);
-    }
-    await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 1, false, destinationModule);
+    const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
+    await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 1, false, destinationModule, true);
   }
 
   /**
-   * -style quicksave into `000000 - QUICKSAVE`.
+   * DoQuickSave: a normal save named QUICKSAVE into `000000 - QUICKSAVE`.
    */
   static async QuickSave(){
     if(!GameState.module){ return; }
-    if(!(await GameFileSystem.exists(SaveGame.base_directory))){
-      await GameFileSystem.mkdir(SaveGame.base_directory);
-    }
     const save_dir_name = '000000 - QUICKSAVE';
-    const save_dir = path.join(SaveGame.base_directory, save_dir_name);
-    if(!(await GameFileSystem.exists(save_dir))){
-      await GameFileSystem.mkdir(save_dir);
-    }
+    const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 0, true);
   }
 
@@ -1123,24 +1152,32 @@ export class SaveGame {
     nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'CHEATUSED')).value = cheatUsed;
     nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'GAMEPLAYHINT')).value = GameState.PartyManager.GameplayHint | 0;
     nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LASTMODULE')).value = moduleResRef.toUpperCase();
-    nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE1')).value = '';
-    nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE2')).value = '';
-    nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE3')).value = '';
-    nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE4')).value = '';
-    nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE5')).value = '';
-    nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE6')).value = '';
-    nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'LIVECONTENT')).value = 0;
+    if(isPCAutoSave){
+      // No screenshot: the save list shows the destination's load screen.
+      nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'PCAUTOSAVE')).setValue(1);
+      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'SCREENSHOT')).setValue(ModuleSaveTable.getLoadScreenForModule(moduleResRef));
+    }else{
+      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE1')).value = '';
+      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE2')).value = '';
+      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE3')).value = '';
+      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE4')).value = '';
+      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE5')).value = '';
+      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'LIVE6')).value = '';
+      nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'LIVECONTENT')).value = 0;
+    }
 
     //Save the portraits of the current party
     for(let i = 0; i < GameState.PartyManager.party.length; i++){
       nfo.RootNode.addField(new GFFField(GFFDataType.RESREF, 'PORTRAIT'+i)).value = GameState.PartyManager.party[i].getPortraitResRef();
     }
 
-    nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'SAVEGAMENAME')).value = savename;
+    if(!isPCAutoSave){
+      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'SAVEGAMENAME')).value = savename;
+    }
     nfo.RootNode.addField(new GFFField(GFFDataType.DWORD, 'TIMEPLAYED')).value = GameState.time | 0;
 
     if(GameState.GameKey == GameEngineType.TSL){
-      // TSL: TIMESTAMP, PCNAME, PCAUTOSAVE, SAVENUMBER, STORYHINT0..9
+      // TSL: TIMESTAMP, PCNAME, SAVENUMBER, STORYHINT0..9
       const fileTime = BigInt(Date.now() - winEpoch) * 10000n;
       const timestampBuf = new Uint8Array(8);
       new DataView(timestampBuf.buffer).setBigUint64(0, fileTime, true);
@@ -1149,17 +1186,13 @@ export class SaveGame {
       const pc = GameState.PartyManager.Player || GameState.PartyManager.getCurrentPlayer();
       const pcName = (pc && typeof pc.getName === 'function') ? (pc.getName() || '') : '';
       nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'PCNAME')).setValue(pcName);
-      nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'PCAUTOSAVE')).setValue(isPCAutoSave ? 1 : 0);
       nfo.RootNode.addField(new GFFField(GFFDataType.DWORD, 'SAVENUMBER')).setValue(saveNumber | 0);
       for(let i = 0; i < 10; i++){
         nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'STORYHINT'+i)).setValue(GameState.PartyManager.StoryHints[i] | 0);
       }
     }else{
-      // K1: single STORYHINT; PCAUTOSAVE on autosave
+      // K1: single STORYHINT
       nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'STORYHINT')).value = GameState.PartyManager.StoryHint | 0;
-      if(isPCAutoSave){
-        nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'PCAUTOSAVE')).setValue(1);
-      }
     }
 
     await nfo.export(path.join(directory, 'savenfo.res'));
@@ -1335,7 +1368,7 @@ export class SaveGame {
   static async OverwriteSave(save: SaveGame): Promise<void> {
     if (!(save instanceof SaveGame)) return;
     if(save.getIsAutoSave()){
-      await SaveGame.AutoSave();
+      await SaveGame.WriteAutoSave();
       return;
     }
     if(save.getIsQuickSave()){
@@ -1407,3 +1440,5 @@ export class SaveGame {
   }
 
 }
+
+ModuleSaveTable.autoSaveWriter = () => SaveGame.WriteAutoSave();

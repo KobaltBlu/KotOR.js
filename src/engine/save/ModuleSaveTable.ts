@@ -3,6 +3,7 @@ import { GameState } from '@engine/runtime/GameState';
 import { CurrentGame } from '@engine/save/CurrentGame';
 import { GameFileSystem } from '@core/filesystem/GameFileSystem';
 import type { TwoDAObject } from '@core/resource/TwoDAObject';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 
 /**
  * modulesave.2da AutoSaveOnEnter column values.
@@ -27,6 +28,31 @@ export class ModuleSaveTable {
   static autoSaveAccumMs = 0;
   /** Set when the 15-minute timer elapses; consumed by AutoSaveOnEnter=yes. */
   static autoSaveDue = false;
+
+  /** DoSinglePlayerAutoSave only asks for an autosave; a later game tick writes it. */
+  static autoSaveRequested = false;
+  /** Writes the script autosave (SaveGame registers it). */
+  static autoSaveWriter?: () => Promise<void>;
+
+  /**
+   * Writes a requested script autosave once the party leader stands in a
+   * ready area. TSL also needs a party member above 1 HP. Either way the
+   * request is dropped once that point is reached.
+   */
+  static processAutoSaveRequest(): boolean {
+    if(!ModuleSaveTable.autoSaveRequested) return false;
+    if(GameState.isLoadingSave || GameState.loadingModule) return false;
+    const leader = GameState.PartyManager?.party?.[0];
+    if(!GameState.module?.area || !leader?.area) return false;
+
+    ModuleSaveTable.autoSaveRequested = false;
+    if(GameState.GameKey == GameEngineType.TSL){
+      const party = GameState.PartyManager.party.slice(0, 3);
+      if(!party.some(member => (member?.getHP?.() ?? 0) > 1)) return false;
+    }
+    void ModuleSaveTable.autoSaveWriter?.();
+    return true;
+  }
 
   static getTable(): TwoDAObject | undefined {
     return GameState.TwoDAManager?.datatables?.get('modulesave');
@@ -77,16 +103,16 @@ export class ModuleSaveTable {
     return n !== 0;
   }
 
-  static getAutoSaveOnEnter(moduleName: string): ModuleAutoSaveOnEnter | undefined {
+  /**
+   * AutoSaveOnEnter cell: undefined when the row or cell is missing, otherwise
+   * the lowercased text (which may be none of force / no / yes).
+   */
+  static getAutoSaveOnEnter(moduleName: string): string | undefined {
     const row = ModuleSaveTable.getRow(moduleName);
     if(!row) return undefined;
     const raw = ModuleSaveTable.cell(row, 'autosaveonenter');
     if(ModuleSaveTable.isBlank(raw)) return undefined;
-    const s = String(raw).toLowerCase();
-    if(s === ModuleAutoSaveOnEnter.Force) return ModuleAutoSaveOnEnter.Force;
-    if(s === ModuleAutoSaveOnEnter.No) return ModuleAutoSaveOnEnter.No;
-    if(s === ModuleAutoSaveOnEnter.Yes) return ModuleAutoSaveOnEnter.Yes;
-    return undefined;
+    return String(raw).toLowerCase();
   }
 
   /** AreaName STRREF for PC autosave NFO (DoPCAutosave). -1 if unset. */
@@ -155,21 +181,17 @@ export class ModuleSaveTable {
       return true;
     }
 
-    let should = false;
     if(mode === ModuleAutoSaveOnEnter.Force){
-      should = true;
-    }else if(mode === ModuleAutoSaveOnEnter.No){
-      should = false;
-    }else{
-      // yes — require pending timer, then honor INI AutoSave bit
-      if(!ModuleSaveTable.autoSaveDue) return false;
-      should = ModuleSaveTable.isIniAutoSaveEnabled();
-    }
-
-    if(should){
       ModuleSaveTable.clearAutoSaveTimer();
+      return true;
     }
-    return should;
+    if(mode === ModuleAutoSaveOnEnter.No) return false;
+    // yes, or any other text: only once the timer is due. Only "yes" honours
+    // the AutoSave option.
+    if(!ModuleSaveTable.autoSaveDue) return false;
+    if(mode === ModuleAutoSaveOnEnter.Yes && !ModuleSaveTable.isIniAutoSaveEnabled()) return false;
+    ModuleSaveTable.clearAutoSaveTimer();
+    return true;
   }
 
   /**
@@ -206,6 +228,33 @@ export class ModuleSaveTable {
         console.warn('ModuleSaveTable.doModuleEnterSaveCleanup', savPath, e);
       }
     }
+  }
+
+  /**
+   * Load screen image a PC autosave shows in the save list: the module's
+   * loadscreens.2da row, else load_<module>.
+   */
+  static getLoadScreenForModule(moduleName: string): string {
+    const name = (moduleName || '').toLowerCase();
+    const bmp = ModuleSaveTable.loadScreenRowBmp(name);
+    return bmp || ('load_' + name);
+  }
+
+  /** loadscreens.2da "default" row image. */
+  static getDefaultLoadScreen(): string {
+    return ModuleSaveTable.loadScreenRowBmp('default');
+  }
+
+  static loadScreenRowBmp(rowLabel: string): string {
+    const table = GameState.TwoDAManager?.datatables?.get('loadscreens');
+    if(!table || !rowLabel) return '';
+    for(const key of Object.keys(table.rows)){
+      const row = table.rows[key];
+      if(String(row?.__rowlabel ?? '').toLowerCase() !== rowLabel) continue;
+      const bmp = ModuleSaveTable.cell(row, 'bmpresref');
+      return ModuleSaveTable.isBlank(bmp) ? '' : String(bmp);
+    }
+    return '';
   }
 
   /** Resolve display AREANAME for a module (modulesave STRREF, else live area). */
