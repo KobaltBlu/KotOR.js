@@ -190,12 +190,51 @@ export class Trigger extends GameObject {
    */
   private computePolygonBounds(){
     this.box.setFromPoints(this.vertices);
+    this.worldVertices = [];
     if(!this.box.isEmpty()){
       this.container.updateMatrixWorld();
-      this.box.applyMatrix4(this.container.matrixWorld as unknown as Matrix4);
+      const world = this.container.matrixWorld as unknown as Matrix4;
+      this.box.applyMatrix4(world);
+      for(let i = 0; i < this.vertices.length; i++){
+        this.worldVertices.push(new Vector3().copy(this.vertices[i]).applyMatrix4(world));
+      }
     }
     this.box.min.z -= 100;
     this.box.max.z += 100;
+  }
+
+  /** The polygon in world space, filled with the bounds. */
+  worldVertices: Vector3[] = [];
+
+  /**
+   * The point on the polygon's edges closest to `from`, as the game picks a
+   * trigger's use point. An edge whose closest point falls before its start
+   * uses the start vertex; past its end, the end vertex.
+   */
+  getNearestPoint(from: Vector3, out: Vector3 = new Vector3()): Vector3 {
+    const verts = this.worldVertices;
+    if(!verts.length){
+      return out.copy(this.position);
+    }
+    let best = Infinity;
+    for(let i = 0; i < verts.length; i++){
+      const a = verts[i];
+      const b = verts[(i + 1) % verts.length];
+      const ex = b.x - a.x, ey = b.y - a.y, ez = b.z - a.z;
+      const lenSq = ex * ex + ey * ey + ez * ez;
+      const t = lenSq > 0
+        ? ((from.x - a.x) * ex + (from.y - a.y) * ey + (from.z - a.z) * ez) / lenSq
+        : 0;
+      const s = t > 1 ? 1 : (t < 0 ? 0 : t);
+      const px = a.x + ex * s, py = a.y + ey * s, pz = a.z + ez * s;
+      const dx = from.x - px, dy = from.y - py, dz = from.z - pz;
+      const d = dx * dx + dy * dy + dz * dz;
+      if(d < best){
+        best = d;
+        out.set(px, py, pz);
+      }
+    }
+    return out;
   }
 
   /**
@@ -334,7 +373,10 @@ export class Trigger extends GameObject {
   update(delta = 0){
     
     super.update(delta);
-    
+    // A recovered or disarmed mine finishes its fade-out destroy in the base
+    // update; it has no action queue or room left after that.
+    if(this.destroyed) return;
+
     if(!this.room) this.getCurrentRoom();
     try{
       if(!this.room.model?.userData?.visActive)

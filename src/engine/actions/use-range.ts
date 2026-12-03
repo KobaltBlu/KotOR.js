@@ -17,7 +17,7 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
  *
  * Creature targets: cre_personal_space(self) + cre_personal_space(target) + 0.3
  * Door / placeable: personal_space + 0.75 (+5 for corpse placeables) at nearest action point
- * Trigger: personal_space + 0.5
+ * Trigger: personal_space + 0.5 at the nearest point on its polygon
  * GetIsInUseRange adds +0.1 slack, visual LOS / hasVisualLos to the use point (not object origin),
  * then compares 2D distance² to that point.
  */
@@ -45,12 +45,13 @@ export function getUseRange(
   }
 
   if(isTrigger(target)){
+    // The nearest point on the trigger's polygon, so walking up to a mine to
+    // recover or disarm it stops at its edge instead of stepping onto it.
     range = range + 0.5;
-    return {
-      ok: true,
-      point: new Vector3(target.position.x, target.position.y, target.position.z),
-      range,
-    };
+    const point = typeof target.getNearestPoint === 'function'
+      ? target.getNearestPoint(owner.position)
+      : new Vector3(target.position.x, target.position.y, target.position.z);
+    return { ok: true, point, range };
   }
 
   if(isDoor(target)){
