@@ -30,7 +30,9 @@ export class EventDestroyObject extends GameEvent {
   }
 
   execute(){
-    
+    const object = this.getObject();
+    if(!object || object.destroyed){ return; }
+    object.destroy();
   }
 
   export(){

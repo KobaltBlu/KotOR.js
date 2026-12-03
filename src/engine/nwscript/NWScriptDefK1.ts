@@ -3553,6 +3553,20 @@ NWScriptDefK1.Actions = {
         args[0].setDelayUntilDestroy(fDelay + (skipFade ? 0 : fFadeOut));
         return;
       }
+      // An item goes when the destroy event runs, after this script: a
+      // GetFirst/NextItemInInventory loop that destroys as it goes (TSL's
+      // a_clear_inv) must still reach every item.
+      const timeManager = GameState.module?.timeManager;
+      if(isItem(args[0]) && timeManager){
+        const fDelay = typeof args[1] === 'number' && args[1] > 0 ? args[1] : 0;
+        const when = timeManager.getFutureTimeFromSeconds(fDelay);
+        const event = new GameState.GameEventFactory.EventDestroyObject();
+        event.setObject(args[0]);
+        event.setDay(when.pauseDay);
+        event.setTime(when.pauseTime);
+        GameState.module.addEvent(event);
+        return;
+      }
       args[0].destroy();
     }
   },
