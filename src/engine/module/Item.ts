@@ -1826,9 +1826,17 @@ export class Item extends GameObject {
     this.setPossessor(oCreature);
   }
 
+  /** Set while a destroyed item is taken out of its equipment slot. */
+  removingFromPossessor = false;
+
   onUnEquip(oCreature: Creature){
     console.log('Item.onUnEquip', oCreature, this);
     oCreature.removeEffectsByCreator(this);
+    // A destroyed item only leaves its slot; it goes to no inventory.
+    if(this.removingFromPossessor){
+      this.setPossessor(undefined);
+      return;
+    }
     if(GameState.PartyManager.party.indexOf(oCreature) >= 0){
       GameState.InventoryManager.addItem(this);
     }else{
@@ -1866,7 +1874,12 @@ export class Item extends GameObject {
           if(equipment[key] !== this) continue;
           const slot = (ModuleCreatureArmorSlot as any)[key];
           if(typeof holder.unequipSlot === 'function' && typeof slot === 'number'){
-            holder.unequipSlot(slot);
+            this.removingFromPossessor = true;
+            try{
+              holder.unequipSlot(slot);
+            }finally{
+              this.removingFromPossessor = false;
+            }
           }
           if(equipment[key] === this) equipment[key] = undefined;
         }
