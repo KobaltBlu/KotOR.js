@@ -746,6 +746,9 @@ export class SaveGame {
     try{
       const buffer = await GameFileSystem.readFile( path.join( CurrentGame.gameinprogress_dir, 'inventory.res'));
       this.inventory = new GFFObject(buffer);
+      // The save's items replace the party's: loading over a running game
+      // must not keep what the party carried before.
+      GameState.InventoryManager.clearInventory();
       let invArr = this.inventory.RootNode.getFieldByLabel('ItemList').getChildStructs();
       for(let i = 0; i < invArr.length; i++){
         GameState.InventoryManager.addItem(GFFObject.FromStruct(invArr[i]));
