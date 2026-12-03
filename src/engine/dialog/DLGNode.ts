@@ -365,7 +365,8 @@ export class DLGNode {
   /**
    * Apply DLG node fade overlay.
    * HandleDialogEntry → SetFade
-   * (KotOR.js reuses FadeOverlayManager with the same dir/wait/length/color).
+   * (KotOR.js reuses FadeOverlayManager with the same dir/wait/length/color;
+   * the fade is dropped when the conversation ends, like the letterbox's).
    * Types 1/4 fade out; 2/3 fade in. Length 0 is an instant cut (types 1/2).
    * WaitFlags&0x08 (WAIT_FADE) completes when the overlay IsFadeDone, with a
    * delay+length seconds fallback matching IsDialogDelay bit 8.
@@ -377,18 +378,20 @@ export class DLGNode {
     }
     if(!this.fade.started){
       this.fade.started = true;
+      const fade = GameState.FadeOverlayManager;
+      const { r, g, b } = this.fade.color;
       switch(this.fade.type){
         case 1:
-          GameState.FadeOverlayManager.FadeOut(0, this.fade.color.r, this.fade.color.g, this.fade.color.b, this.fade.delay);
+          fade.DialogFade(true, 0, r, g, b, this.fade.delay);
         break;
         case 2:
-          GameState.FadeOverlayManager.FadeIn(0, this.fade.color.r, this.fade.color.g, this.fade.color.b, this.fade.delay);
+          fade.DialogFade(false, 0, r, g, b, this.fade.delay);
         break;
         case 3:
-          GameState.FadeOverlayManager.FadeIn(this.fade.length, this.fade.color.r, this.fade.color.g, this.fade.color.b, this.fade.delay);
+          fade.DialogFade(false, this.fade.length, r, g, b, this.fade.delay);
         break;
         case 4:
-          GameState.FadeOverlayManager.FadeOut(this.fade.length, this.fade.color.r, this.fade.color.g, this.fade.color.b, this.fade.delay);
+          fade.DialogFade(true, this.fade.length, r, g, b, this.fade.delay);
         break;
       }
     }

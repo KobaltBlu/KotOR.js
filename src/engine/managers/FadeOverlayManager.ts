@@ -58,6 +58,13 @@ export class FadeOverlayManager {
   static holdForScript: boolean = false;
 
   /**
+   * The fade on screen came from a dialog node. Those fades belong to the
+   * conversation's letterbox and go away when the conversation ends; any
+   * other fade takes the overlay back.
+   */
+  static dialogFade: boolean = false;
+
+  /**
    * renderOrder for the fade plane: above every non-modal menu layer
    * (MenuManager stacks them at i * GUI_LAYER_STRIDE) but just below
    * MenuManager.GUI_MODAL_BASE. Like the retail fade panel, which is a normal
@@ -202,6 +209,35 @@ export class FadeOverlayManager {
     FadeOverlayManager.beginFade(FadeOverlayState.FADING_IN, duration, r, g, b, nWait);
   }
 
+  /**
+   * Dialog node fade (HandleDialogEntry → letterbox SetFade). Lasts until the
+   * next fade or the end of the conversation (EndDialogFade).
+   */
+  static DialogFade(fadeOut: boolean, duration = 0, r = 0, g = 0, b = 0, nWait = 0){
+    if(FadeOverlayManager.holdForScript){
+      return;
+    }
+    if(fadeOut){
+      FadeOverlayManager.FadeOut(duration, r, g, b, nWait);
+    }else{
+      FadeOverlayManager.FadeIn(duration, r, g, b, nWait);
+    }
+    FadeOverlayManager.dialogFade = true;
+  }
+
+  /** The conversation ended: its letterbox, and any fade on it, goes away. */
+  static EndDialogFade(){
+    if(!FadeOverlayManager.dialogFade){
+      return;
+    }
+    FadeOverlayManager.dialogFade = false;
+    // SetFadeUntilScript: only SetGlobalFadeIn lifts it.
+    if(FadeOverlayManager.holdForScript){
+      return;
+    }
+    FadeOverlayManager.Stop();
+  }
+
   static FadeInFromCutscene(){
     if(FadeOverlayManager.holdForScript){
       return;
@@ -225,6 +261,7 @@ export class FadeOverlayManager {
   ){
     const length = Math.max(0, duration);
     const wait = Math.max(0, nWait);
+    FadeOverlayManager.dialogFade = false;
     FadeOverlayManager.material.visible = true;
     FadeOverlayManager.material.color.setRGB(r, g, b);
     FadeOverlayManager.duration = length;
