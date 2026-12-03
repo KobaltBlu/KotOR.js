@@ -24,6 +24,7 @@ import {
   PersistentZoneOccupancy,
   TriggerPolicy,
   containsXYAabb,
+  containsXYPolygon,
 } from "@engine/module/occupancy";
 
 
@@ -304,7 +305,7 @@ export class Trigger extends GameObject {
       for(let i = 0; i < partyLen; i++){
         const partymember = party[i];
         const pos = partymember.position;
-        if(!containsXYAabb(pos, this.box.min, this.box.max)){ continue; }
+        if(!this.containsPoint(pos)){ continue; }
         const added = this.addObjectInside(partymember);
         if(!added){ continue; }
         
@@ -319,7 +320,7 @@ export class Trigger extends GameObject {
         for(let i = 0; i < creatureLen; i++){
           const creature = creatures[i];
           const pos = creature.position;
-          if(!containsXYAabb(pos, this.box.min, this.box.max)){ continue; }
+          if(!this.containsPoint(pos)){ continue; }
 
           const added = this.addObjectInside(creature);
           if(!added){ continue; }
@@ -328,6 +329,16 @@ export class Trigger extends GameObject {
         }
       }
     }
+  }
+
+  /**
+   * Whether a point is inside the trigger: its bounding box first, then the
+   * polygon itself. The polygon test is a standard even-odd test, not the
+   * game's own routine, so the game's loading-zone quirk is not reproduced.
+   */
+  containsPoint(point: { x: number; y: number }): boolean {
+    if(!containsXYAabb(point, this.box.min, this.box.max)) return false;
+    return this.worldVertices.length < 3 || containsXYPolygon(point, this.worldVertices);
   }
 
   isInsideBoundingBox(object: GameObject): boolean {
@@ -441,7 +452,7 @@ export class Trigger extends GameObject {
   updateObjectInside(object: GameObject){
     this.occupancy.applyTransition(
       object,
-      this.isInsideBoundingBox(object),
+      this.containsPoint(object.position),
       this.occupancyPolicy
     );
   }
