@@ -28,7 +28,8 @@ describe("shadow receivers", () => {
   });
 
   it("sample shadows with a fixed light loop and no continue", () => {
-    const source = createShaderComposer().compose(odysseyStaticSource, drawDefines(defines, true));
+    // Line endings follow the checkout (CRLF on Windows with autocrlf).
+    const source = createShaderComposer().compose(odysseyStaticSource, drawDefines(defines, true)).replace(/\r\n/g, "\n");
     const start = source.indexOf("fn shadow_factor(");
     const end = source.indexOf("\n}\n", source.indexOf("fn shadow_light_factor(")) + 3;
     const shadows = source.slice(start, end);
