@@ -1,0 +1,66 @@
+/**
+ * Saving exports a template only for party NPCs that have one. An NPC who has
+ * never joined has none, and saving must not warn about it.
+ * @jest-environment node
+ */
+import { describe, expect, test, jest, afterEach } from '@jest/globals';
+
+jest.mock('@engine/runtime/GameState', () => ({
+  GameState: {
+    GameKey: 'TSL',
+    GameObjectManager: { GetNextPlayerId: () => 0x7fffffff },
+    SWRuleSet: { creatureAppearances: [], spells: [], expTable: { expList: [] }, baseItems: [] },
+    Planetary: { SaveStruct: () => new (require('@core/resource/GFFStruct').GFFStruct)() },
+    JournalManager: { Entries: [], SortOrder: 0 },
+    PazaakManager: { Cards: new Map(), PlayerSideDeck: new Map() },
+    DialogMessageManager: { Entries: [] },
+    FeedbackMessageManager: { Entries: [] },
+    TwoDAManager: { datatables: new Map() },
+    TutorialWindowTracker: {},
+    time: 0,
+    module: undefined,
+  },
+}));
+
+jest.mock('@engine/module/Creature', () => ({
+  Creature: class {},
+  createDefaultPartyFollowInfo: () => ({}),
+}));
+jest.mock('@engine/module/PlayerCharacter', () => ({ PlayerCharacter: class {} }));
+jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => false }));
+jest.mock('@engine/loaders', () => ({ ResourceLoader: {} }));
+jest.mock('@core/filesystem/GameFileSystem', () => ({ GameFileSystem: {} }));
+jest.mock('@engine/save/CurrentGame', () => ({ CurrentGame: {} }));
+jest.mock('@engine/pathfinding/party-follow-path', () => ({
+  partyFollowPath: Object.assign(() => {}, { reset: jest.fn() }),
+}));
+jest.mock('@engine/pathfinding/open-walk-location', () => ({ findOpenWalkLocation: (): null => null }));
+jest.mock('@engine/combat/attack-range', () => ({ getPathPersonalSpace: () => 0.5 }));
+
+import { PartyManager } from '@engine/managers/PartyManager';
+
+describe('PartyManager.ExportPartyMemberTemplates', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  function setup(availableIndex: number){
+    for(let i = 0; i < 12; i++){
+      (PartyManager.NPCS as any)[i] = { available: i === availableIndex, canSelect: false };
+    }
+    (PartyManager as any).Puppets = [];
+    jest.spyOn(PartyManager, 'ExportPlayerCharacter').mockResolvedValue(undefined as any);
+    return jest.spyOn(console, 'warn').mockImplementation(() => {});
+  }
+
+  test('NPCs who have never joined save quietly', async () => {
+    const warn = setup(-1);
+    await PartyManager.ExportPartyMemberTemplates();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test('an available NPC with no template still warns', async () => {
+    const warn = setup(4);
+    await PartyManager.ExportPartyMemberTemplates();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('[4]');
+  });
+});
