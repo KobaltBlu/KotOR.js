@@ -2795,9 +2795,7 @@ export class Creature extends GameObject {
   }
 
   retrieveInventory(){
-    while(this.inventory.length){
-      GameState.InventoryManager.acquireItem(this.inventory.pop())
-    }
+    GameState.InventoryManager.acquireItems(this.inventory);
   }
 
   isUseable(){

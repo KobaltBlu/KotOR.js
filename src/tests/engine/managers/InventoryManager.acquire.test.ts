@@ -55,3 +55,35 @@ describe("InventoryManager.acquireItem", () => {
     expect(item.newItem).toBe(0);
   });
 });
+
+describe("InventoryManager.acquireItems", () => {
+  beforeEach(() => { InventoryManager.inventory = []; });
+
+  it("moves each looted stack once, keeping its size", () => {
+    const spikes = Object.assign(new FakeItem("k_computer_spike"), { stack: 2 });
+    const parts = Object.assign(new FakeItem("k_repair_part"), { stack: 3 });
+    const loot = [spikes, parts];
+    InventoryManager.acquireItems(loot as any);
+    expect(loot).toEqual([]);
+    expect(InventoryManager.inventory.map((i: any) => i.tag + 'x' + i.stack)).toEqual(['k_repair_partx3', 'k_computer_spikex2']);
+  });
+
+  it("adds a looted stack to the party's stack once", () => {
+    const owned = Object.assign(new FakeItem("brokenitem"), { stack: 1 });
+    InventoryManager.addItem(owned as any);
+    InventoryManager.acquireItems([Object.assign(new FakeItem("brokenitem"), { stack: 2 })] as any);
+    expect(owned.stack).toBe(3);
+  });
+});
+
+describe("container loot wiring", () => {
+  // Placeable/Creature have window-dependent import graphs; check they loot via acquireItems.
+  const fs = require("fs") as typeof import("fs");
+  const { srcPath } = require("@/tests/helpers/paths");
+  it.each(["Placeable.ts", "Creature.ts"])("%s retrieveInventory uses acquireItems", (file) => {
+    const src: string = fs.readFileSync(srcPath("engine", "module", file), "utf8");
+    const body = src.match(/\n {2}retrieveInventory\(\)\{[\s\S]*?\n {2}\}/)?.[0] ?? "";
+    expect(body).toMatch(/InventoryManager\.acquireItems\(this\.inventory\)/);
+    expect(body).not.toMatch(/for\(let i = 0; i < stackSize/);
+  });
+});

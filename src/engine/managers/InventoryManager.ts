@@ -169,6 +169,16 @@ export class InventoryManager {
     return item;
   }
 
+  /**
+   * Loot a container: move every item into the party inventory once, whole
+   * stack at a time, emptying `items`.
+   */
+  static acquireItems(items: Item[]){
+    while(items.length){
+      InventoryManager.acquireItem(items.pop());
+    }
+  }
+
   static removeItemByResRef(resRef = '', nCount = 1){
     let item = InventoryManager.getItemByTag(resRef);
     if(item){
