@@ -2583,7 +2583,10 @@ export class PartyManager {
         }
 
         if(!(pm.template instanceof GFFObject)){
-          console.warn(`ExportPartyMemberTemplates: Failed to export template for NPC at index [${i}]. template was not an instance of GFFObject`);
+          // An NPC who has never joined has no template to save.
+          if(pm.available){
+            console.warn(`ExportPartyMemberTemplates: Failed to export template for NPC at index [${i}]. template was not an instance of GFFObject`);
+          }
           continue;
         }
 
