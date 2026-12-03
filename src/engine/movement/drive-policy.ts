@@ -5,6 +5,7 @@ import { getPathPersonalSpace } from "@engine/combat/attack-range";
 import { GameState } from "@engine/runtime/GameState";
 import { nudgeFriendlyCreatures } from "@engine/pathfinding/nudge-friendlies";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isDoor } from "@engine/module/guards/isDoor";
 import {
   findGround,
   findWalkableAttachmentAt,
@@ -46,6 +47,16 @@ type DriveSolve = {
   unobstructed: boolean;
   hit?: MovementHit;
 };
+
+/**
+ * A static block by a door's walkmesh, as a door hit: the walker records the
+ * door as its blocker (GetBlockingDoor) and runs OnBlocked, which opens it.
+ */
+function doorHit(hit: MovementHit | undefined): MovementHit | undefined {
+  if(hit?.kind !== MovementHitKind.Static || !hit.objectId) return undefined;
+  const door = GameState.GameObjectManager?.GetObjectById?.(hit.objectId);
+  return isDoor(door) ? { ...hit, kind: MovementHitKind.Door, object: door } : undefined;
+}
 
 /**
  * Static collide-and-slide for AI / follow / scripted drive (same solver as
@@ -240,7 +251,7 @@ export function resolveDriveStep(
       finalPosition: origin.clone(),
       acceptedDisplacement: emptyDisp,
       actualDistance: 0,
-      hit: blockedByCreature ? solve.hit : undefined,
+      hit: blockedByCreature ? solve.hit : doorHit(solve.hit),
       incrementBlockingTimer: !arrived,
     };
   }
