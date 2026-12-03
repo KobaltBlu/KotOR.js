@@ -49,6 +49,12 @@ const _safeDest = new Vector3();
 
 /** Min seconds between jam repath+detour attempts on one ActionMoveToPoint. */
 const JAM_REPATH_COOLDOWN_S = 0.5;
+/** Blocked in place this long (seconds) with a clear next hop counts as a stall. */
+const DRIVE_STALL_S = 0.5;
+/** Less than this (metres) over a blocked step is no progress. */
+const DRIVE_STALL_MOVED = 1e-3;
+/** Detours a stalled move may take before it gives up. */
+const DRIVE_STALL_MAX_ESCAPES = 3;
 /** Distance at which an intermediate waypoint counts as reached. */
 const WAYPOINT_ARRIVE = 0.5;
 /** Distance at which a waypoint is reached even if the next leg looks blocked. */
@@ -147,6 +153,14 @@ export class ActionMoveToPoint extends Action {
 
   /** Seconds before a body-blocked creature may replot again (see BLOCKED_REPLOT_INTERVAL_S). */
   blockedReplotCooldown = 0;
+
+  /**
+   * Seconds the walk has been blocked in place while the path still calls
+   * the next hop clear (see {@link DRIVE_STALL_S}).
+   */
+  driveStallTime = 0;
+  /** Detours taken to get out of such a stall (see {@link DRIVE_STALL_MAX_ESCAPES}). */
+  driveStallEscapes = 0;
 
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(actionId, groupId);
@@ -327,6 +341,8 @@ export class ActionMoveToPoint extends Action {
     const distance = Utility.Distance2D(this.owner.position, this.target_position);
     if(distance > (this.computedPath.points.length > 1 ? 0.5 : range)){
       let walkResult: CreatureWalkResult | undefined;
+      const stepFromX = this.owner.position.x;
+      const stepFromY = this.owner.position.y;
 
       const point = this.computedPath.points[0];
       if(point){
@@ -354,6 +370,12 @@ export class ActionMoveToPoint extends Action {
         if(blockedStatus !== null){
           return blockedStatus;
         }
+        const stallStatus = this.checkDriveStall(this.owner, stepFromX, stepFromY, delta);
+        if(stallStatus !== null){
+          return stallStatus;
+        }
+      }else{
+        this.driveStallTime = 0;
       }
 
       // tickCreatureWalk / walk tick may clear the this.owner path on hard block (6 fails) — sync leaves
@@ -644,6 +666,35 @@ export class ActionMoveToPoint extends Action {
       return this.escapeWalkmeshJam(owner);
     }
     return null;
+  }
+
+  /**
+   * The walk can be blocked in place while the path calls the next hop clear:
+   * a waypoint that hugs a wall corner closer than the mover's personal space
+   * passes the path's line test but not the walk step. Nothing else would end
+   * that, so after {@link DRIVE_STALL_S} without progress take a walk-clear
+   * detour, and fail once {@link DRIVE_STALL_MAX_ESCAPES} detours have not
+   * helped (or none is found).
+   *
+   * @returns `null` to keep walking; `FAILED` to stop the action.
+   */
+  private checkDriveStall(owner: Creature, fromX: number, fromY: number, delta: number): ActionStatus | null {
+    const moved = Math.hypot(owner.position.x - fromX, owner.position.y - fromY);
+    if(moved > DRIVE_STALL_MOVED){
+      this.driveStallTime = 0;
+      return null;
+    }
+    this.driveStallTime += delta;
+    if(this.driveStallTime < DRIVE_STALL_S) return null;
+    this.driveStallTime = 0;
+    if(this.driveStallEscapes < DRIVE_STALL_MAX_ESCAPES && this.tryWalkClearDetour(owner)){
+      this.driveStallEscapes++;
+      owner.blockingTimer = 0;
+      return null;
+    }
+    this.stopMoving(owner);
+    this.setComputedPath(undefined);
+    return ActionStatus.FAILED;
   }
 
   /**
