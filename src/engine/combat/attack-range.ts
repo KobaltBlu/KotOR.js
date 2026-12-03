@@ -1,5 +1,6 @@
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
+import type { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -143,11 +144,13 @@ export function maxCleaveRange(
 /**
  * visual LOS / hasVisualLos from physical-attack action / GetIsInUseRange:
  * eye height +1.5, no perception clamp; maxDistance typically MaxAttackRange.
+ * toPosition aims the ray at a door/placeable use point instead of its origin.
  */
 export function hasCombatLineOfSight(
   attacker: Creature,
   target: GameObject,
-  maxDistance?: number
+  maxDistance?: number,
+  toPosition?: Vector3
 ): boolean {
   if(!attacker || !target){
     return false;
@@ -159,5 +162,6 @@ export function hasCombatLineOfSight(
     ignorePerceptionRange: true,
     eyeHeight: 1.5,
     ignoreObject: target,
+    ...(toPosition ? { toPosition } : {}),
   });
 }
