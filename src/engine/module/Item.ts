@@ -22,6 +22,7 @@ import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { Dice } from "@core/utility/Dice";
 import { ItemProperty } from "@engine/items/ItemProperty";
 import { GameState } from "@engine/runtime/GameState";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { itemSerializer } from "@engine/module/serialization/ItemSerializer";
@@ -1837,10 +1838,41 @@ export class Item extends GameObject {
   }
 
   destroy(): void {
+    this.removeFromPossessor();
     super.destroy();
     if(this.placedInWorld){
       if(this.area) this.area.detachObject(this);
     }
+  }
+
+  /**
+   * A destroyed item leaves whatever held it: the party inventory, its owner's
+   * inventory, or the slot it was equipped in. Scripts that use up spikes,
+   * parts or quest items rely on this.
+   */
+  removeFromPossessor(): void {
+    const party = GameState.InventoryManager?.inventory;
+    const partyIndex = party ? party.indexOf(this) : -1;
+    if(partyIndex >= 0) party.splice(partyIndex, 1);
+
+    const holder: any = this.possessor;
+    if(holder){
+      const list: Item[] | undefined = holder.inventory;
+      const index = list ? list.indexOf(this) : -1;
+      if(index >= 0) list.splice(index, 1);
+      const equipment = holder.equipment;
+      if(equipment){
+        for(const key of Object.keys(equipment)){
+          if(equipment[key] !== this) continue;
+          const slot = (ModuleCreatureArmorSlot as any)[key];
+          if(typeof holder.unequipSlot === 'function' && typeof slot === 'number'){
+            holder.unequipSlot(slot);
+          }
+          if(equipment[key] === this) equipment[key] = undefined;
+        }
+      }
+    }
+    this.possessor = undefined;
   }
 
   save(){
