@@ -66,7 +66,9 @@ export class AreaPartyBootstrap {
     console.log('Loading Player', partyManager.Player)
     try{
       if(partyManager.Player instanceof Creature){
-        partyManager.Player.npcId = -1;
+        // A character switched in by SwitchPlayerCharacter stays that NPC.
+        const switchedNPC = partyManager.SwitchedPlayerNPC;
+        partyManager.Player.npcId = typeof switchedNPC === 'number' && switchedNPC >= 0 ? switchedNPC : -1;
 
         if(!area.miniGame){
           partyManager.party[ partyManager.GetCreatureStartingPartyIndex(partyManager.Player) ] = partyManager.Player;
@@ -103,7 +105,9 @@ export class AreaPartyBootstrap {
         return;
       }else{
         let player = new PlayerCharacter( area.getPlayerTemplate() );
-        player.npcId = -1;
+        // A save made while switched holds the switched-in NPC as its player.
+        const switchedNPC = partyManager.SwitchedPlayerNPC;
+        player.npcId = typeof switchedNPC === 'number' && switchedNPC >= 0 ? switchedNPC : -1;
 
         player.load();
         partyManager.Player = player;

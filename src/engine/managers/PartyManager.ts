@@ -997,7 +997,12 @@ export class PartyManager {
         ? -1
         : GameState.PartyManager.party.indexOf(PartyManager.getCurrentPlayer());
       GameState.PartyManager.ControlledNPC = controlledIdx;
-      partytable.RootNode.addField(new GFFField(GFFDataType.INT, 'PT_CONTROLLED_NPC')).setValue(controlledIdx);
+      // While the player character is switched to an NPC the game stores that
+      // NPC here, and the real player in pc.utc.
+      const switchedNPC = GameState.PartyManager.SwitchedPlayerNPC;
+      partytable.RootNode.addField(new GFFField(GFFDataType.INT, 'PT_CONTROLLED_NPC')).setValue(
+        switchedNPC >= 0 ? switchedNPC : controlledIdx
+      );
 
       // SaveTableInfo — one PT_COST_MULT_VALUE per baseitems row (default 1.0)
       const costMultList = partytable.RootNode.addField(new GFFField(GFFDataType.LIST, 'PT_COST_MULT_LIST'));
@@ -1886,6 +1891,35 @@ export class PartyManager {
   }
 
   /**
+   * After a save's pc.utc is read: a save made while the player character was
+   * switched to an NPC keeps the real player in pc.utc and that NPC in
+   * PT_CONTROLLED_NPC. Older saves only hold the NPC as the saved player, so
+   * fall back to matching its tag against the NPC templates. Without this the
+   * switch is forgotten, the next save leaves out pc.utc, and switching back
+   * (TSL's prologue ending) rebuilds the NPC instead of the player.
+   */
+  static ResolveSwitchedPlayerFromSave(hasPC: boolean){
+    PartyManager.SwitchedPlayerNPC = -1;
+    if(!hasPC){ return; }
+    const saved = PartyManager.ControlledNPC;
+    if(typeof saved === 'number' && saved >= 0 && saved < PartyManager.MaxPartyCount){
+      PartyManager.SwitchedPlayerNPC = saved;
+      PartyManager.ControlledNPC = -1;
+      return;
+    }
+    const tag = String(PartyManager.PlayerTemplate?.RootNode?.getFieldByLabel?.('Tag')?.getValue?.() || '').toLowerCase();
+    if(!tag){ return; }
+    for(let i = 0; i < PartyManager.MaxPartyCount; i++){
+      const template = PartyManager.NPCS[i]?.template;
+      const npcTag = template?.RootNode?.getFieldByLabel?.('Tag')?.getValue?.();
+      if(typeof npcTag === 'string' && npcTag.toLowerCase() === tag){
+        PartyManager.SwitchedPlayerNPC = i;
+        return;
+      }
+    }
+  }
+
+  /**
    * Apply PT_CONTROLLED_NPC after party spawn (-1 = PC at index 0).
    */
   static ApplyControlledNPC(){
@@ -2612,7 +2646,7 @@ export class PartyManager {
   static async ExportPlayerCharacter(){
     // GAMEINPROGRESS:PC only while controlling an NPC (pt_controlled_npc != -1)
     const player = GameState.PartyManager.Player;
-    if(!(player?.npcId >= 0)){ return; }
+    if(!(GameState.PartyManager.SwitchedPlayerNPC >= 0) && !(player?.npcId >= 0)){ return; }
     if(!GameState.PartyManager.ActualPlayerTemplate){ return; }
     const gff = GameState.PartyManager.ActualPlayerTemplate;
     await gff.export( path.join( CurrentGame.gameinprogress_dir, 'pc.utc'));
