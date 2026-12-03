@@ -10,7 +10,7 @@ struct ObjectData {
   bounds: vec4<f32>,
   materialIndex: u32,
   flags: u32,
-  // Up to three LightBuffer indices: lights0 = i0 | i1 << 16, lights1 = i2 | count << 16.
+  // The object's light list in the LightBuffer: lights0 = word offset, lights1 = count.
   lights0: u32,
   lights1: u32,
 };

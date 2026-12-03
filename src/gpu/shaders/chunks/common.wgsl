@@ -17,8 +17,9 @@ struct FrameUniforms {
   fogParams: vec4<f32>,
   // x width, y height, z 1/width, w 1/height (pixels).
   viewport: vec4<f32>,
-  // Scene light sets packed like ObjectData lights0/lights1: xy global
-  // (lit static surfaces), zw lightmap (added over lightmapped surfaces).
+  // Scene light sets as LightBuffer light lists (word offset, count), like
+  // ObjectData lights0/lights1: xy global (lit static surfaces), zw lightmap
+  // (added over lightmapped surfaces).
   sceneLights: vec4<u32>,
   // xy bump (height-bumped surfaces), zw unused.
   bumpLights: vec4<u32>,

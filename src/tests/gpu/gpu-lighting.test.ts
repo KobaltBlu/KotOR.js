@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import { Quaternion, Vector3 } from "@math";
-import { LIGHT_FLOATS, LightBuffer, createShaderComposer, packObjectLights, reflectBindings, reflectVertexInputs } from "@gpu";
+import { LIGHT_FLOATS, LightBuffer, createShaderComposer, reflectBindings, reflectVertexInputs } from "@gpu";
 import { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
@@ -74,10 +74,31 @@ describe("LightBuffer", () => {
     expect(writes.at(-1)!.size).toBe(72 * LIGHT_FLOATS * 4);
   });
 
-  it("packs up to three indices with the count", () => {
-    expect(packObjectLights(null)).toEqual([0, 0]);
-    expect(packObjectLights([7])).toEqual([7, 1 << 16]);
-    expect(packObjectLights([1, 2, 3, 4])).toEqual([1 | (2 << 16), 3 | (3 << 16)]);
+  it("stores light lists of any length after the lights, once per array", () => {
+    const { device, writes } = fakeDevice();
+    const lights = new LightBuffer(device, 4);
+    lights.begin();
+    for (let i = 0; i < 3; i++) lights.push(i, 0, 0, 0, 1, 1, 1);
+    lights.beginLists();
+    expect(lights.pushList(null)).toEqual([0, 0]);
+    expect(lights.pushList([])).toEqual([0, 0]);
+    const nine = [0, 1, 2, 2, 1, 0, 0, 1, 2];
+    // Lists start at the record after the last light (8 words per record).
+    expect(lights.pushList(nine)).toEqual([24, 9]);
+    expect(lights.pushList(nine)).toEqual([24, 9]);
+    expect(lights.pushList([2, 1])).toEqual([33, 2]);
+    expect(lights.pushList([0, 1, 2, 0], 3)).toEqual([35, 3]);
+    expect(lights.readList(24, 9)).toEqual(nine);
+    expect(lights.readList(33, 2)).toEqual([2, 1]);
+    expect(lights.readList(35, 3)).toEqual([0, 1, 2]);
+    // The buffer grew to hold the lists, keeping the lights.
+    expect(lights.capacity).toBeGreaterThanOrEqual(6);
+    expect(lights.read(2)).toEqual([2, 0, 0, 0, 1, 1, 1, 0]);
+    lights.upload();
+    expect(writes.at(-1)!.size).toBe((3 + 2) * LIGHT_FLOATS * 4);
+    // A light pushed after the lists drops them, so they never overlap lights.
+    lights.push(9, 9, 9, 0, 1, 1, 1);
+    expect(lights.pushList([3])).toEqual([32, 1]);
   });
 });
 
@@ -163,5 +184,8 @@ describe("nearest-light selection", () => {
     expect(buffer.read(1)).toEqual([5, 0, 0, odysseyQuadraticAttenuation(4), 1, 0.5, 0.25, 0]);
     expect(selectObjectLights(staged, new Vector3())).toEqual([1, 2, 3]);
     expect(selectObjectLights(staged, new Vector3(30, 0, 0))).toEqual([]);
+    // Light Count above three: every light in reach, up to the limit.
+    expect(selectObjectLights(staged, new Vector3(), [], 6)).toEqual([1, 2, 3, 4]);
+    expect(selectObjectLights(staged, new Vector3(), [], Number.POSITIVE_INFINITY)).toEqual([1, 2, 3, 4]);
   });
 });

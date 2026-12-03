@@ -35,7 +35,10 @@ import {
   INI_GRASS_DISTANCE,
   sliderLevel,
   sliderPosition,
+  INI_LIGHT_COUNT,
+  lightCountLimit,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { GRASS_DETAIL_HIGH, grassDetail } from "@engine/render/gpu/grassDetail";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
@@ -191,6 +194,33 @@ describe("enhanced graphics options", () => {
       expect(enhancedGraphicsChecks(option)).toEqual([]);
       expect(readEnhancedGraphicsValue(ini({ [key]: "0" }), option)).toBe(0);
       expect(readEnhancedGraphicsValue(ini({ [key]: 9 }), option)).toBe(2);
+    }
+  });
+
+  it("offers 3 / 6 / 9 / Unlimited lights per surface under Lighting, three as in the original", () => {
+    const option = findEnhancedGraphicsOption(INI_LIGHT_COUNT)!;
+    expect(enhancedGraphicsOptionsForTab(0)).toContain(option);
+    expect(option.slider).toBe(true);
+    expect(option.values).toEqual(["3", "6", "9", "Unlimited"]);
+    expect(lightCountLimit(ini({}))).toBe(3);
+    expect(lightCountLimit(null)).toBe(3);
+    expect([3, 6, 9, 0].map((stored) => lightCountLimit(ini({ [INI_LIGHT_COUNT]: stored })))).toEqual([3, 6, 9, Number.POSITIVE_INFINITY]);
+    expect(lightCountLimit(ini({ [INI_LIGHT_COUNT]: 5 }))).toBe(3);
+    expect([0, 1, 2, 3].map((v) => storedEnhancedGraphicsValue(option, v))).toEqual([3, 6, 9, 0]);
+  });
+
+  it("keeps enough lights in the room pool for the Light Count", () => {
+    try {
+      OdysseyLightSettings.reset();
+      OdysseyLightSettings.maxDynamicLights = 4;
+      expect(OdysseyLightSettings.poolLimit(20)).toBe(4);
+      OdysseyLightSettings.maxLightsPerObject = 9;
+      expect(OdysseyLightSettings.poolLimit(20)).toBe(9);
+      expect(OdysseyLightSettings.poolLimit(2)).toBe(4);
+      OdysseyLightSettings.maxLightsPerObject = Number.POSITIVE_INFINITY;
+      expect(OdysseyLightSettings.poolLimit(20)).toBe(20);
+    } finally {
+      OdysseyLightSettings.reset();
     }
   });
 

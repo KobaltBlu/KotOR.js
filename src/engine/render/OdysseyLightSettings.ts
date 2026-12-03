@@ -1,5 +1,5 @@
 import { TwoDAManager } from "@core/managers/TwoDAManager";
-import { MAX_ODYSSEY_LIGHTS, odysseyVideoQualityRowIndex } from "@engine/render/odysseyLighting";
+import { MAX_ODYSSEY_LIGHTS, ODYSSEY_MAX_LIGHTS_PER_MODEL, odysseyVideoQualityRowIndex } from "@engine/render/odysseyLighting";
 
 /** What the limits read: the 2DA tables and the INI, and where the Shadows option lands. */
 export interface LightSettingsContext {
@@ -26,8 +26,21 @@ export class OdysseyLightSettings {
   static maxShadowLights = 3;
   /** Soft Shadows: one soft primary shadow light. */
   static softShadows = false;
+  /** Lights each surface shades with (the Light Count option; Infinity for every light in reach). */
+  static maxLightsPerObject: number = ODYSSEY_MAX_LIGHTS_PER_MODEL;
+
+  /**
+   * Lights the room pool keeps: the video quality's NumDynamicLights, or
+   * more when Light Count lets each surface take more than that.
+   */
+  static poolLimit(available: number): number {
+    const perObject = this.maxLightsPerObject;
+    if (perObject <= ODYSSEY_MAX_LIGHTS_PER_MODEL) return Math.max(1, this.maxDynamicLights | 0);
+    return Math.max(1, this.maxDynamicLights | 0, Math.min(perObject, available));
+  }
 
   static reset(): void {
+    this.maxLightsPerObject = ODYSSEY_MAX_LIGHTS_PER_MODEL;
     this.maxDynamicLights = MAX_ODYSSEY_LIGHTS;
     this.maxShadowLights = 3;
     this.softShadows = false;
