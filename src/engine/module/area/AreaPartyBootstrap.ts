@@ -97,6 +97,10 @@ export class AreaPartyBootstrap {
         }catch(e){
           console.error(e);
         }
+      }else if(AreaPartyBootstrap.getSwitchedPlayerMember(area, context)){
+        // The character switched in (SwitchPlayerCharacter) is still the
+        // player; loadParty spawns it with the party.
+        return;
       }else{
         let player = new PlayerCharacter( area.getPlayerTemplate() );
         player.npcId = -1;
@@ -135,6 +139,50 @@ export class AreaPartyBootstrap {
   }
 
   /**
+   * The party member the player character was switched to, when it is coming
+   * into this area with the party.
+   */
+  static getSwitchedPlayerMember(
+    area: Area,
+    context: AreaLoadContext = getDefaultAreaLoadContext(),
+  ){
+    if(area.miniGame){
+      return undefined;
+    }
+    const partyManager = context.getPartyManager();
+    const npcId = partyManager.SwitchedPlayerNPC;
+    if(typeof npcId !== 'number' || npcId < 0){
+      return undefined;
+    }
+    return partyManager.CurrentMembers.find(
+      (m) => m.memberID == npcId && partyManager.IsAvailable(npcId)
+    );
+  }
+
+  /**
+   * After the party loads, the switched-in character leads it as the player.
+   */
+  static restoreSwitchedPlayer(
+    area: Area,
+    context: AreaLoadContext = getDefaultAreaLoadContext(),
+  ): void {
+    if(!AreaPartyBootstrap.getSwitchedPlayerMember(area, context)){
+      return;
+    }
+    const partyManager = context.getPartyManager();
+    const npcId = partyManager.SwitchedPlayerNPC;
+    const members = partyManager.party.filter((pm) => !!pm);
+    const player = members.find((pm) => pm.npcId == npcId);
+    if(!player){
+      return;
+    }
+    player.isPC = 1;
+    partyManager.Player = player;
+    partyManager.party.length = 0;
+    partyManager.party.push(player, ...members.filter((pm) => pm !== player));
+  }
+
+  /**
    * Load the active party members.
    * Minigame areas leave party empty (see loadPlayer) — companions would otherwise
    * land at PortraitOrder indices with party[0] unset, which breaks GetObjectByTag.
@@ -151,6 +199,7 @@ export class AreaPartyBootstrap {
     for(let i = 0; i < partyManager.CurrentMembers.length; i++){
       await partyManager.LoadPartyMember(i);
     }
+    AreaPartyBootstrap.restoreSwitchedPlayer(area, context);
     // Portrait-order mismatch can leave Player in the scene but not in party.
     // initAreaObjects only onSpawns party members — re-insert if missing.
     const player = partyManager.Player;

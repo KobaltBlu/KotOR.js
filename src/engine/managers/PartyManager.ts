@@ -246,6 +246,11 @@ export class PartyManager {
   static XPPool: number = 0;
   /** Controlled party index; -1 = PC (PT_CONTROLLED_NPC). */
   static ControlledNPC: number = -1;
+  /**
+   * NPC the player character was switched to (SwitchPlayerCharacter);
+   * -1 = the player's own character. It stays the player across modules.
+   */
+  static SwitchedPlayerNPC: number = -1;
   /** Party AI / follow state (PT_AISTATE / PT_FOLLOWSTATE). */
   static AIState: number = 0;
   static FollowState: number = 0;
@@ -582,6 +587,7 @@ export class PartyManager {
     GameState.PartyManager.PuppetCount = 0;
     GameState.PartyManager.XPPool = 0;
     GameState.PartyManager.ControlledNPC = -1;
+    GameState.PartyManager.SwitchedPlayerNPC = -1;
     GameState.PartyManager.AIState = 0;
     GameState.PartyManager.FollowState = 0;
     GameState.PartyManager.formation = 0;
@@ -634,6 +640,7 @@ export class PartyManager {
     GameState.PartyManager.PuppetCount = 0;
     GameState.PartyManager.XPPool = 0;
     GameState.PartyManager.ControlledNPC = -1;
+    GameState.PartyManager.SwitchedPlayerNPC = -1;
     GameState.PartyManager.CheatUsed = false;
     GameState.PartyManager.ShowReturnToEbonHawk = true;
     GameState.PartyManager.ReturnStrRef = 32179;
@@ -1813,6 +1820,7 @@ export class PartyManager {
      
     const oldPC = PartyManager.Player;
     PartyManager.Player = partyMember;
+    PartyManager.SwitchedPlayerNPC = npcId >= 0 ? npcId : -1;
 
     if(PartyManager.Player.isPlayer && npcId >= 0){
       PartyManager.ActualPlayerTemplate = PartyManager.Player.save();
