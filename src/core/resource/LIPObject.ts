@@ -2,7 +2,7 @@ import { ILIPHeader } from "@core/interface/resource/ILIPHeader";
 import { ILIPKeyFrame } from "@core/interface/resource/ILIPKeyFrame";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { BinaryWriter } from "@core/binary/BinaryWriter";
-import { ResourceLoader } from "@core/loaders/ResourceLoader";
+import { ResourceLoader, isResourceNotFoundError } from "@core/loaders/ResourceLoader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 
@@ -209,7 +209,8 @@ export class LIPObject {
       ResourceLoader.loadResource(ResourceTypes['lip'], resref).then((buffer: Uint8Array) => {
         resolve(new LIPObject(buffer));
       }).catch( (e) => {
-        console.error(e);
+        // Many voiced lines have no lip file (droids, computers): that is not an error.
+        if(!isResourceNotFoundError(e)) console.error(e);
         resolve(undefined);
       });
     });

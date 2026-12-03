@@ -35,6 +35,18 @@ function isERFArchive(archive: any): archive is ERFObject {
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+/** No archive, key table or module holds the requested resource. */
+export class ResourceNotFoundError extends Error {
+  constructor(readonly resId: number, readonly resRef: string){
+    super(`Resource not found: ResRef: ${resRef} ResId: ${resId}`);
+    this.name = 'ResourceNotFoundError';
+  }
+}
+
+export function isResourceNotFoundError(e: unknown): e is ResourceNotFoundError {
+  return e instanceof ResourceNotFoundError;
+}
+
 export class ResourceLoader {
 
   static Resources: any = {};
@@ -169,7 +181,7 @@ export class ResourceLoader {
 
     //Resource Not Found
     if(!data){
-      throw new Error(`Resource not found: ResRef: ${resRef} ResId: ${resId}`);
+      throw new ResourceNotFoundError(resId, resRef);
     }
 
   }

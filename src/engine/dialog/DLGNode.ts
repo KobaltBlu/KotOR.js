@@ -411,8 +411,9 @@ export class DLGNode {
   async loadLIP(resrefOverride?: string): Promise<boolean> {
     const resref = resrefOverride || this.getSoundResRef();
     if(resref){
-      const lip = await LIPObject.Load(resref);
+      // Only creatures lip sync, so other speakers skip the lookup.
       if (isCreature(this.speaker)) {
+        const lip = await LIPObject.Load(resref);
         (this.speaker as Creature).setLIP(lip);
       }
       return true;
