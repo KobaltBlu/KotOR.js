@@ -1255,6 +1255,7 @@ export class Creature extends GameObject {
     }else{
       this.animationService.updateAnimationState();
       this.equipmentService.updateItems(delta);
+      this.animationService.updatePreviewModel(delta);
       this.equipmentService.updateWeaponModels(delta);
     }
 
