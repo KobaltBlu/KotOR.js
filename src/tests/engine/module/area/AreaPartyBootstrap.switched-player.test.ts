@@ -1,0 +1,66 @@
+/**
+ * A character switched in with SwitchPlayerCharacter stays the player when the
+ * party moves to another module (TSL prologue: T3-M4 takes the lift to
+ * 002EBO) — the player's own character is not spawned beside it.
+ * @jest-environment node
+ */
+import { describe, expect, test, jest } from '@jest/globals';
+
+jest.mock('@engine/module/Creature', () => ({ Creature: class {} }));
+jest.mock('@engine/module/PlayerCharacter', () => ({
+  PlayerCharacter: jest.fn(() => { throw new Error('player character spawned'); }),
+}));
+jest.mock('@engine/runtime/EngineLocation', () => ({ __esModule: true, default: class {} }));
+jest.mock('@engine/module/area/AreaLoadContext', () => ({ getDefaultAreaLoadContext: () => undefined }));
+jest.mock('@core/resource/GFFObject', () => ({ GFFObject: class {} }));
+
+import { AreaPartyBootstrap } from '@engine/module/area/AreaPartyBootstrap';
+import { PlayerCharacter } from '@engine/module/PlayerCharacter';
+
+function makeContext(switchedNPC: number){
+  const partyManager: any = {
+    Player: undefined,
+    SwitchedPlayerNPC: switchedNPC,
+    CurrentMembers: [{ isLeader: true, memberID: 8 }],
+    IsAvailable: () => true,
+    party: [] as any[],
+  };
+  const context: any = {
+    getPartyManager: () => partyManager,
+    getSceneGroups: () => ({ party: { add: () => {} } }),
+    isLoadingSave: () => false,
+  };
+  return { partyManager, context };
+}
+
+const area: any = { miniGame: false, getPlayerTemplate: () => ({}) };
+
+describe('AreaPartyBootstrap switched player', () => {
+  test('does not spawn the player character while switched', async () => {
+    const { context } = makeContext(8);
+    await AreaPartyBootstrap.loadPlayer(area, context);
+    expect(PlayerCharacter).not.toHaveBeenCalled();
+  });
+
+  test('the switched-in member leads the party as the player', () => {
+    const { partyManager, context } = makeContext(8);
+    const kreia = { npcId: 7 };
+    const t3 = { npcId: 8, isPC: 0 };
+    partyManager.party = [kreia, undefined, t3];
+
+    AreaPartyBootstrap.restoreSwitchedPlayer(area, context);
+
+    expect(partyManager.Player).toBe(t3);
+    expect(t3.isPC).toBe(1);
+    expect(partyManager.party).toEqual([t3, kreia]);
+  });
+
+  test('no switch leaves the party as it was', () => {
+    const { partyManager, context } = makeContext(-1);
+    const t3 = { npcId: 8 };
+    partyManager.party = [t3];
+    AreaPartyBootstrap.restoreSwitchedPlayer(area, context);
+    expect(partyManager.Player).toBeUndefined();
+    expect(partyManager.party).toEqual([t3]);
+  });
+});

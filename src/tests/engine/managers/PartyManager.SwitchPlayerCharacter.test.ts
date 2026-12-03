@@ -40,5 +40,6 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
     expect(area.assignArea).toHaveBeenCalledWith(t3);
     expect(t3.area).toBe(area);
     expect(t3.npcId).toBe(8);
+    expect(PartyManager.SwitchedPlayerNPC).toBe(8);
   });
 });
