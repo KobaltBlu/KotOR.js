@@ -6,6 +6,7 @@ import { truncDiv } from "@engine/gui/GUICoord";
 import { TextureLoader } from "@engine/loaders";
 import { charGenClasses } from "@engine/games/CharGenClasses";
 import { GameState } from "@engine/runtime/GameState";
+import { chargenPauseCycle } from "@engine/module/creature/chargenPauseCycle";
 
 /**
  * CharGenClass class.
@@ -176,9 +177,8 @@ export class CharGenClass extends GameMenu {
               this.manager.LoadScreen.setProgress((nth + 1) / 6 * 100);
               _3dViewModel.playAnimation(0, true);
               _3dViewModel.update(1.0);
-              // CGPauseCycle(0, 1) — pause1 or pause2
               try {
-                creature.model?.playAnimation?.(this.GetRandomAnimation(), true);
+                chargenPauseCycle(creature, 0, true);
                 creature.model?.update?.(1.0);
               } catch (e) {}
               resolve();
@@ -413,9 +413,5 @@ export class CharGenClass extends GameMenu {
     await this.load3D();
   }
 
-  GetRandomAnimation(): string {
-    // CGPauseCycle initial branch — pause1 or pause2
-    return Math.random() < 0.5 ? 'pause1' : 'pause2';
-  }
 
 }

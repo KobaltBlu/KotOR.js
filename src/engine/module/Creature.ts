@@ -301,6 +301,12 @@ export class Creature extends GameObject {
    */
   isRetainedCorpse: boolean = false;
   /**
+   * A menu preview (character generation) plays this creature's clips itself:
+   * outside gameplay its animation state does not replace them.
+   * Runtime-only; never serialized.
+   */
+  animationDrivenByMenu: boolean = false;
+  /**
    * True once destroy event 0xb has run (bag spawned / authority removed).
    * Excludes the creature from area save even while a fade visual remains.
    */
@@ -1253,7 +1259,9 @@ export class Creature extends GameObject {
         this.onPositionChanged();
       }
     }else{
-      this.animationService.updateAnimationState();
+      if(!this.animationDrivenByMenu){
+        this.animationService.updateAnimationState();
+      }
       this.equipmentService.updateItems(delta);
       this.animationService.updatePreviewModel(delta);
       this.equipmentService.updateWeaponModels(delta);

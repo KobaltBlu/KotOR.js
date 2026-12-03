@@ -307,4 +307,22 @@ describe('AnimRun stack', () => {
     expect(mgr.runs.some((r) => r.animation.name === 'rotate' && r.queued)).toBe(true);
     expect(mgr.runs.some((r) => r.animation.name === 'zoomin')).toBe(true);
   });
+
+  test('addAnimationFlag(FIRE_FORGET) lets a loop finish its cycle before queued clips', () => {
+    const mgr = makeManager();
+    const pause = mgr.playAnimation(fakeAnim('pause1', 1, 0), AuroraAnimationFlag.LOOPING, { loop: true })!;
+    mgr.update(0.4);
+    mgr.addAnimationFlag(AuroraAnimationFlag.FIRE_FORGET);
+    const fidget = mgr.playAnimation(fakeAnim('greeting', 0.5, 0), AuroraAnimationFlag.QUEUE | AuroraAnimationFlag.FIRE_FORGET, { loop: false })!;
+    expect(fidget.queued).toBe(true);
+
+    mgr.update(0.3); // pause1 at 0.7 — still on its last cycle
+    expect(fidget.queued).toBe(true);
+    expect(mgr.currentAnimation?.name).toBe('pause1');
+
+    mgr.update(0.4); // pause1 ends instead of looping → greeting takes over
+    expect(pause.state.loop).toBe(false);
+    expect(fidget.queued).toBe(false);
+    expect(mgr.currentAnimation?.name).toBe('greeting');
+  });
 });
