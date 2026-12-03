@@ -5,8 +5,10 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 
 /**
  * PathPointDFSGenerateSuccessors — when static walk blockers (detailed)
- * blocks an edge, drop it only for placeables or static doors. Non-static
- * (openable) doors keep the PTH successor so scripted opens can plot through.
+ * blocks an edge, drop it only for placeables, static doors and closed
+ * locked doors. Other openable doors keep the PTH successor so scripted
+ * opens can plot through; a locked one cannot be walked through, and a plan
+ * across it only walks the mover into the door again and again.
  *
  * door.static is GFF "Static" at struct.
  */
@@ -16,7 +18,9 @@ export function isPthEdgeBlockedByObject(obj: GameObject | undefined | null): bo
     return true;
   }
   if(isDoor(obj)){
-    return !!(obj as Door).static;
+    const door = obj as Door;
+    if(door.static) return true;
+    return !!door.locked && !(typeof door.isOpen === 'function' && door.isOpen());
   }
   return false;
 }

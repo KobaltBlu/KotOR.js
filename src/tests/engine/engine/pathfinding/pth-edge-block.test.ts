@@ -15,11 +15,13 @@ import type { Door } from "@engine/module/Door";
 import type { Placeable } from "@engine/module/Placeable";
 import type { GameObject } from "@engine/module/GameObject";
 
-function makeDoor(staticFlag: boolean, id = 1): Door {
+function makeDoor(staticFlag: boolean, id = 1, locked = false, open = false): Door {
   return {
     id,
     objectType: GameObjectType.Door,
     static: staticFlag,
+    locked,
+    isOpen: () => open,
   } as unknown as Door;
 }
 
@@ -37,6 +39,14 @@ describe("isPthEdgeBlockedByObject (GenerateSuccessors)", () => {
 
   it("rejects edge when blocker is a static door", () => {
     expect(isPthEdgeBlockedByObject(makeDoor(true))).toBe(true);
+  });
+
+  it("rejects edge when blocker is a closed locked door", () => {
+    expect(isPthEdgeBlockedByObject(makeDoor(false, 1, true))).toBe(true);
+  });
+
+  it("allows edge through a locked door that stands open", () => {
+    expect(isPthEdgeBlockedByObject(makeDoor(false, 1, true, true))).toBe(false);
   });
 
   it("rejects edge when blocker is a placeable", () => {
