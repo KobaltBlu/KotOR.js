@@ -221,6 +221,11 @@ interface RoomProbe {
   captured: boolean;
   /** The capture's brightness has been measured against each envmap. */
   measured: boolean;
+  /**
+   * Some capture has been measured: its gains stay applied while the probe
+   * is captured again, rather than flashing back to the envmaps.
+   */
+  hasGains: boolean;
   /** Bumped on each new capture, so a late measurement of an older one is dropped. */
   serial: number;
   applied: boolean;
@@ -294,7 +299,7 @@ export class GpuReflectionProbes {
         label: `probe ${name}`, size: [PROBE_SIZE, PROBE_SIZE, 6], format: 'rgba16float', mipLevelCount: PROBE_MIPS,
         usage: TextureUsage.TEXTURE_BINDING | TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC,
       }),
-      materials, captured: false, measured: false, serial: 0, applied: false,
+      materials, captured: false, measured: false, hasGains: false, serial: 0, applied: false,
     });
   }
 
@@ -341,7 +346,7 @@ export class GpuReflectionProbes {
       }
     }
     for (const probe of this.probes.values()) {
-      const want = this.enabled && probe.captured && probe.measured;
+      const want = this.enabled && probe.hasGains;
       if (want !== probe.applied) this.apply(probe, want);
     }
   }
@@ -450,6 +455,9 @@ export class GpuReflectionProbes {
         m.gain = probeGain(m.envmapMean, m.probeMean);
       });
       probe.measured = true;
+      probe.hasGains = true;
+      // Apply the new gains (and drop the envmap where one no longer matches).
+      probe.applied = false;
     }, () => { readback.destroy(); done(); });
   }
 
