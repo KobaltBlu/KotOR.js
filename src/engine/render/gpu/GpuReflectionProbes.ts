@@ -52,6 +52,36 @@ export function probeGain(envmap: number, probe: number): number | null {
   return gain > PROBE_MAX_GAIN ? null : gain;
 }
 
+/** The scene lighting a probe capture is drawn with. */
+export interface ProbeLighting {
+  clearColor: { r: number; g: number; b: number };
+  fog: { enabled: boolean; color: { r: number; g: number; b: number }; near: number; far: number };
+  ambientColor: { r: number; g: number; b: number };
+  sun: { enabled: boolean; color: { r: number; g: number; b: number }; direction: { x: number; y: number; z: number } };
+}
+
+/**
+ * Whether `lighting` differs from what `last` holds, updating `last`. An
+ * open-air probe shows the clear colour for its sky and the fog for its
+ * distance, and the area sets those (and its sun) after its rooms are
+ * built, again at day and night, and when a script changes the fog.
+ */
+export function probeLightingChanged(lighting: ProbeLighting, last: number[]): boolean {
+  const { clearColor: c, fog, ambientColor: a, sun } = lighting;
+  let changed = last.length === 0;
+  let i = 0;
+  const put = (value: number): void => {
+    if (!Object.is(last[i], value)) { last[i] = value; changed = true; }
+    i++;
+  };
+  put(c.r); put(c.g); put(c.b);
+  put(fog.enabled ? 1 : 0); put(fog.color.r); put(fog.color.g); put(fog.color.b); put(fog.near); put(fog.far);
+  put(a.r); put(a.g); put(a.b);
+  put(sun.enabled ? 1 : 0); put(sun.color.r); put(sun.color.g); put(sun.color.b);
+  put(sun.direction.x); put(sun.direction.y); put(sun.direction.z);
+  return changed;
+}
+
 /** Which way a material's faces point, as far as they agree. */
 export interface SurfaceFacing {
   /** Area-weighted sum of the face normals (world space). */
@@ -340,7 +370,8 @@ export class GpuReflectionProbes {
     });
     for (let i = 0; i < 6; i++) {
       this.camera.setWorldMatrix(probeFaceMatrix(probe.origin, i, this.matrix));
-      renderer.renderStatic(this.camera, face, probe.groups);
+      // Linear fog: the volumetric fog volume is the main camera's.
+      renderer.renderStatic(this.camera, face, probe.groups, false, false);
       const encoder = this.device.createCommandEncoder({ label: 'probe-blit' });
       const pass = encoder.beginRenderPass({
         label: 'probe-blit',

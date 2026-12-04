@@ -8,7 +8,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Box3, Matrix4, Vector3, Vector4 } from "@math";
 import { GPUCamera, Geometry, createShaderComposer } from "@gpu";
-import { PROBE_FACES, PROBE_MAX_GAIN, PROBE_MIPS, addSurfaceFacing, facingHemisphere, probeFaceMatrix, probeGain, probeOrigin, type SurfaceFacing } from "@engine/render/gpu/GpuReflectionProbes";
+import { PROBE_FACES, PROBE_MAX_GAIN, PROBE_MIPS, addSurfaceFacing, facingHemisphere, probeFaceMatrix, probeGain, probeLightingChanged, probeOrigin, type ProbeLighting, type SurfaceFacing } from "@engine/render/gpu/GpuReflectionProbes";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import probeBlitSource from "@engine/render/gpu/shaders/odysseyProbeBlit.wgsl";
 import probeMeasureSource from "@engine/render/gpu/shaders/odysseyProbeMeasure.wgsl";
@@ -122,6 +122,45 @@ describe("probe gain", () => {
     expect(probeGain(0.2, 0)).toBeNull();
     expect(probeGain(0, 0)).toBe(1);
     expect(probeGain(NaN, 0.2)).toBeNull();
+  });
+});
+
+describe("probe lighting", () => {
+  const lighting = (): ProbeLighting => ({
+    clearColor: { r: 0, g: 0, b: 0 },
+    fog: { enabled: true, color: { r: 0.66, g: 0.67, b: 0.84 }, near: 25, far: 500 },
+    ambientColor: { r: 0.32, g: 0.35, b: 0.4 },
+    sun: { enabled: false, color: { r: 0, g: 0, b: 0 }, direction: { x: 0, y: 0, z: 1 } },
+  });
+
+  it("asks for a capture the first time, then only when the lighting changes", () => {
+    const last: number[] = [];
+    const now = lighting();
+    expect(probeLightingChanged(now, last)).toBe(true);
+    expect(probeLightingChanged(now, last)).toBe(false);
+    expect(probeLightingChanged(lighting(), last)).toBe(false);
+  });
+
+  it("captures again once the area sets its clear colour, fog or sun", () => {
+    const last: number[] = [];
+    const now = lighting();
+    probeLightingChanged(now, last);
+    // The area's sky: its clear colour becomes the fog colour after the rooms are built.
+    now.clearColor = { r: 0.66, g: 0.67, b: 0.84 };
+    expect(probeLightingChanged(now, last)).toBe(true);
+    now.fog.far = 300;
+    expect(probeLightingChanged(now, last)).toBe(true);
+    now.sun.enabled = true;
+    expect(probeLightingChanged(now, last)).toBe(true);
+    expect(probeLightingChanged(now, last)).toBe(false);
+  });
+
+  it("is not fooled by a NaN", () => {
+    const last: number[] = [];
+    const now = lighting();
+    now.fog.far = NaN;
+    probeLightingChanged(now, last);
+    expect(probeLightingChanged(now, last)).toBe(false);
   });
 });
 

@@ -647,13 +647,18 @@ export class Renderer {
    * captures such as reflection probes and planar reflections; call it
    * between frames. The frame uniforms are put back for the frame's camera
    * afterwards.
+   *
+   * The volumetric fog volume is built for the frame's camera and looked up
+   * by screen position, so it only fogs a capture that lines up with that
+   * view on screen (a mirror of it). `volumetricFog` false fogs with the
+   * linear fog instead, for views that look elsewhere (probes).
    */
-  renderStatic(camera: GPUCamera, target: Texture, groups: ReadonlySet<string | number>, dynamic = false): void {
+  renderStatic(camera: GPUCamera, target: Texture, groups: ReadonlySet<string | number>, dynamic = false, volumetricFog = true): void {
     if (!this.frameBindGroup || !this.camera) return;
     const width = target.width, height = target.height;
     const samples = this._sampleCount;
     const scratch = this.staticScratch(width, height);
-    this.writeFrameUniforms(camera, width, height, this.elapsed, 0);
+    this.writeFrameUniforms(camera, width, height, this.elapsed, 0, volumetricFog && this.volumetricActive);
     // The pass matches the bundles as last recorded: sceneNormals may have
     // changed since (an option toggled before this frame's render).
     const sceneNormals = this.sceneNormals;
@@ -1017,7 +1022,7 @@ export class Renderer {
     });
   }
 
-  private writeFrameUniforms(camera: GPUCamera, width: number, height: number, time: number, delta: number): void {
+  private writeFrameUniforms(camera: GPUCamera, width: number, height: number, time: number, delta: number, volumetric = this.volumetricActive): void {
     const layout = this.frameLayout;
     const data = this.frameData;
     const env = this.environment;
@@ -1045,7 +1050,7 @@ export class Renderer {
       layout.write(data, 'frustumPlanes', [plane.normal.x, plane.normal.y, plane.normal.z, plane.constant], i);
     }
     const [near, , logRange] = volumetricRange(fog.far);
-    layout.write(data, 'volumetric', [this.volumetricActive ? 1 : 0, near, VOLUMETRIC_SLICES, logRange]);
+    layout.write(data, 'volumetric', [volumetric ? 1 : 0, near, VOLUMETRIC_SLICES, logRange]);
     this.device.queue.writeBuffer(this.frameBuffer.handle, 0, data);
   }
 
