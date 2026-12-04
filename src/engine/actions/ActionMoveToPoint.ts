@@ -57,6 +57,8 @@ const DRIVE_STALL_S = 0.5;
 const DRIVE_STALL_MOVED = 1e-3;
 /** Detours a stalled move may take before it gives up. */
 const DRIVE_STALL_MAX_ESCAPES = 3;
+/** A step that covers less than this share of its expected headway is stalled. */
+const STEP_STALL_PROGRESS = 0.25;
 /** Distance at which an intermediate waypoint counts as reached. */
 const WAYPOINT_ARRIVE = 0.5;
 /** Distance at which a waypoint is reached even if the next leg looks blocked. */
@@ -388,7 +390,10 @@ export class ActionMoveToPoint extends Action {
       if(walkResult === CreatureWalkResult.ARRIVED){
         this.consumeArrivedPathPoint(this.owner, range);
       }else if(
-        walkResult === CreatureWalkResult.BLOCKED &&
+        (
+          walkResult === CreatureWalkResult.BLOCKED ||
+          this.isStepStalled(this.owner, stepFromX, stepFromY, stepGoal, run, delta)
+        ) &&
         (this.waitingForDoor = findOpeningDoorOnLine(this.owner.area, this.owner.position, stepGoal ?? this.target_position))
       ){
         // Walked into a door that is still swinging open: stand and wait.
@@ -586,6 +591,32 @@ export class ActionMoveToPoint extends Action {
     fallback_action.setParameter(7, ActionParameterType.FLOAT, 0);
     owner.actionQueue.addFront(fallback_action);
     return true;
+  }
+
+  /**
+   * True when a step that was not reported blocked still made almost no
+   * headway toward its waypoint: the drive slid along whatever stopped it (a
+   * door swinging open across the path) instead of standing still.
+   */
+  private isStepStalled(
+    owner: Creature,
+    fromX: number,
+    fromY: number,
+    goal: Vector3 | undefined,
+    run: boolean,
+    delta: number
+  ): boolean {
+    if(!goal || !(delta > 0)) return false;
+    const gx = goal.x - fromX;
+    const gy = goal.y - fromY;
+    const len = Math.hypot(gx, gy);
+    if(len < 1e-4) return false;
+    const base = (run ? owner.getRunSpeed?.() : owner.getWalkSpeed?.()) || (run ? 5.4 : 1.7);
+    const factor = owner.walkSpeedFactor > 0 ? owner.walkSpeedFactor : 0.1;
+    const expected = Math.min(len, base * factor * delta);
+    if(expected < 1e-4) return false;
+    const progress = ((owner.position.x - fromX) * gx + (owner.position.y - fromY) * gy) / len;
+    return progress < expected * STEP_STALL_PROGRESS;
   }
 
   private pauseWalkInPlace(owner: Creature): void {
