@@ -311,6 +311,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private shieldTexture = '';
   /** The attached head model, if any. Its nodes now live in this model's tables. */
   head?: GpuOdysseyModel;
+  /** Nodes no clip on this model may move (a head's copies of the body's headhook ancestors). */
+  pinnedNodes: Set<IAnimatedNode> | null = null;
   private skinsDirty = true;
   /** Posed by an update since the last prepareFrame (matrices and skins are behind). */
   private posedSinceFrame = true;
@@ -673,11 +675,23 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     for (const [node, target] of moves) target.add(node);
     headhook.add(root);
 
+    const ancestors = collectHeadhookAncestorNames(headhook);
     const replaced = preferHeadBonesForNameCollisions(
       { nodes: this.nodes, nodesById: this.nodesById, dfsNodes: [] as GpuOdysseyNode[] },
       headDfs,
-      collectHeadhookAncestorNames(headhook),
+      ancestors,
     );
+    // The head's copies of the headhook's ancestors (rootdummy, torso_g...) sit
+    // between the headhook and its neck: they stay at rest, or the head's own
+    // full-body clips (overlays such as diveroll) would move the torso twice
+    // and leave the head sunk into the collar once they end.
+    const pinned = new Set<IAnimatedNode>();
+    for (const name of ancestors) {
+      const copy = head.nodes.get(name);
+      if (copy && copy !== root && this.nodes.get(name) !== copy) pinned.add(copy);
+    }
+    head.pinnedNodes = pinned.size ? pinned : null;
+    head.animationManager.invalidateBoundAnimations();
     // Body skins bound to a replaced bone follow the head's bone instead.
     for (const binding of this.skins) {
       for (let slot = 0; slot < binding.bones.length; slot++) {
@@ -825,7 +839,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
 
   /** Transforms everywhere; material controllers on meshes; light and emitter controllers where they exist. */
   appliesControllerKind(kind: BoundControllerKind, node: IAnimatedNode | undefined): boolean {
-    if (isTransformKind(kind)) return true;
+    if (isTransformKind(kind)) return !(node && this.pinnedNodes?.has(node));
     if (kind === BoundControllerKind.Material) return !!node?.animatedMaterial;
     if (kind === BoundControllerKind.Light) return !!node?.light;
     if (kind === BoundControllerKind.Emitter) return !!node?.emitter;
