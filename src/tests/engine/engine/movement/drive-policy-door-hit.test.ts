@@ -38,14 +38,25 @@ jest.mock("@engine/pathfinding/drive-step-clear", () => ({
   resetDriveProbeCount: () => undefined,
 }));
 
-import { resolveDriveStep } from "@engine/movement/drive-policy";
-import { MovementHitKind, MovementStatus } from "@engine/movement/types";
+import { resolveDriveStep, tickCreatureDrive } from "@engine/movement/drive-policy";
+import { MovementHitKind, MovementSource, MovementStatus } from "@engine/movement/types";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 
 const DOOR_ID = 388;
 const PLACEABLE_ID = 77;
 const door = { id: DOOR_ID, objectType: GameObjectType.GameObject | GameObjectType.Door };
+const LINKED_DOOR_ID = 389;
+const transitNPC = jest.fn();
+/** A closed door that leads to another module (e.g. a lift door). */
+const linkedDoor = {
+  id: LINKED_DOOR_ID,
+  objectType: GameObjectType.GameObject | GameObjectType.Door,
+  linkedToFlags: 1,
+  getLinkedToModule: () => "102per",
+  isOpen: () => false,
+  transitNPC,
+};
 const placeable = { id: PLACEABLE_ID, objectType: GameObjectType.GameObject | GameObjectType.Placeable };
 
 function wallProbe(blockingObjectId: number){
@@ -79,6 +90,8 @@ describe("resolveDriveStep blocked by a static object", () => {
     objects.clear();
     objects.set(DOOR_ID, door);
     objects.set(PLACEABLE_ID, placeable);
+    objects.set(LINKED_DOOR_ID, linkedDoor);
+    transitNPC.mockReset();
   });
 
   it("reports a closed door as a door hit", () => {
@@ -94,5 +107,49 @@ describe("resolveDriveStep blocked by a static object", () => {
     const r = resolveDriveStep(makeCreature(), new Vector3(3, 0, 0), true, 1 / 30);
     expect(r.status).toBe(MovementStatus.Blocked);
     expect(r.hit).toBeUndefined();
+  });
+});
+
+// Walks (NPC / scripted moves, force pushes) pass through an open linked door,
+// but a closed door's walkmesh still stops them like any wall.
+describe("a walk step against a closed door", () => {
+  beforeEach(() => {
+    probeMock.mockReset();
+    objects.clear();
+    objects.set(DOOR_ID, door);
+    objects.set(LINKED_DOOR_ID, linkedDoor);
+    transitNPC.mockReset();
+  });
+
+  it("is blocked by a closed door and reports it as the hit", () => {
+    probeMock.mockImplementation(wallProbe(DOOR_ID) as never);
+    const r = resolveDriveStep(makeCreature(), new Vector3(3, 0, 0), true, 1 / 30, undefined, false);
+    expect(r.status).toBe(MovementStatus.Blocked);
+    expect(r.actualDistance).toBe(0);
+    expect(r.hit?.kind).toBe(MovementHitKind.Door);
+    expect(r.hit?.object).toBe(door);
+    expect(r.incrementBlockingTimer).toBe(true);
+  });
+
+  it("is blocked by a closed linked door without signalling its transition", () => {
+    probeMock.mockImplementation(wallProbe(LINKED_DOOR_ID) as never);
+    const r = resolveDriveStep(makeCreature(), new Vector3(3, 0, 0), true, 1 / 30, undefined, false);
+    expect(r.status).toBe(MovementStatus.Blocked);
+    expect(r.actualDistance).toBe(0);
+    expect(r.hit?.object).toBe(linkedDoor);
+    expect(r.crossedTransition).toBeUndefined();
+    expect(r.blockAfterDoorSignal).toBeFalsy();
+  });
+
+  it("leaves an NPC walking into a closed linked door where it stood", () => {
+    probeMock.mockImplementation(wallProbe(LINKED_DOOR_ID) as never);
+    const npc = makeCreature() as any;
+    npc.blockingTimer = 0;
+    const r = tickCreatureDrive(npc, new Vector3(3, 0, 0), false, 1 / 30, undefined, MovementSource.Walk);
+    expect(r).toBe(3);
+    expect(npc.position.x).toBe(0);
+    expect(npc.position.y).toBe(0);
+    expect(npc.blockingTimer).toBe(1);
+    expect(transitNPC).not.toHaveBeenCalled();
   });
 });
