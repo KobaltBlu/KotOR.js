@@ -20,7 +20,7 @@ export function isPthEdgeBlockedByObject(obj: GameObject | undefined | null): bo
   if(isDoor(obj)){
     const door = obj as Door;
     if(door.static) return true;
-    return !!door.locked && !(typeof door.isOpen === 'function' && door.isOpen());
+    return !!door.locked && !(door.isPassable?.() ?? door.isOpen?.());
   }
   return false;
 }

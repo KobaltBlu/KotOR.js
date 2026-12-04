@@ -580,7 +580,7 @@ export function tryUseInterAreaTransition(
   if(isDoor(obj)){
     const door = obj as Door;
 
-    if(!door.isOpen()){
+    if(!door.isPassable()){
       const open = new GameState.ActionFactory.ActionOpenDoor(undefined, groupId);
       open.setParameter(0, ActionParameterType.DWORD, door.id);
       // Recheck after open to LoadModule / Jump
