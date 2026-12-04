@@ -502,7 +502,10 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
     material.params[1] = a.ignoreAlpha || masked ? 1 : 0;
     if (a.alphaTest > 0 && !masked) material.alphaTest = a.alphaTest;
     if (a.transparent && !(masked && !a.decal)) { material.transparent = true; material.depthWrite = false; }
-    if (a.additive) { material.blending = 'additive'; material.depthWrite = false; }
+    // Additive meshes draw with the blended pass, after all opaque geometry:
+    // they write no depth, so an opaque surface behind one drawn later would
+    // paint over its glow.
+    if (a.additive) { material.blending = 'additive'; material.transparent = true; material.depthWrite = false; }
     if (a.decal) material.side = 'double';
     const bump = await applyBumpMap(material, diffuse.txi, textures);
     if (bump && typeof diffuse.txi.waterAlpha === 'number') applyWater(material, bump, diffuse.txi.waterAlpha);
