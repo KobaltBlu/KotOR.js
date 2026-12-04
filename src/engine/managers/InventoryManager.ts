@@ -108,6 +108,21 @@ export class InventoryManager {
     InventoryManager.inventory.length = 0;
   }
 
+  /**
+   * After a module change resets the object list: the party's carried items
+   * live on as the same objects, so put each back under its own ObjectId (a
+   * colliding id is reallocated). Id-based actions such as item casts
+   * (medpacs, grenades) resolve their item through this list.
+   */
+  static registerCarriedItems(){
+    for(let i = 0; i < InventoryManager.inventory.length; i++){
+      const item = InventoryManager.inventory[i];
+      if(item){
+        GameState.GameObjectManager.RegisterObject(item);
+      }
+    }
+  }
+
   static addItem(template: GFFObject|Item = new GFFObject(), limitOne = false): Item {
 
     let item: Item;

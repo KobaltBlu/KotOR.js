@@ -1073,6 +1073,11 @@ export class Module {
     }
     try{
       GameState.GameObjectManager.Reset();
+      // A save restores its own inventory below; a transition keeps the
+      // carried items, which must be findable by id again.
+      if(!GameState.isLoadingSave){
+        GameState.InventoryManager.registerCarriedItems();
+      }
       await ResourceLoader.InitModuleCache(archives);
       const ifo_data = await ResourceLoader.loadResource(ResourceTypes['ifo'], 'module');
       const ifo = new GFFObject(ifo_data);
