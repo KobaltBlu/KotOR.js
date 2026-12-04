@@ -162,13 +162,16 @@ const BLOCKED_CREEP = 1e-3;
 /**
  * DriveUpdateLocation-style resolve: frame step toward prepared dest.
  * Does not mutate creature position — returns MovementResult for committer.
+ * @param stopAtLinkedDoor Crossing an open linked door stops the step (drive);
+ *   false lets the step through and only reports the door (walk).
  */
 export function resolveDriveStep(
   creature: Creature,
   dest: Vector3,
   running: boolean,
   delta: number,
-  rateOverride?: number
+  rateOverride?: number,
+  stopAtLinkedDoor = true
 ): MovementResult {
   const origin = creature.position.clone();
   const emptyDisp = new Vector3();
@@ -258,7 +261,7 @@ export function resolveDriveStep(
   const clipped = solve.unobstructed ? _next.clone() : solve.position;
 
   const crossed = queryDoorCrossing(area, origin, clipped);
-  if(crossed?.linkedOpen){
+  if(crossed?.linkedOpen && stopAtLinkedDoor){
     return {
       source: MovementSource.Drive,
       status: MovementStatus.Blocked,
@@ -296,6 +299,9 @@ export function resolveDriveStep(
     actualDistance: moved,
     room: attach?.room,
     groundFace: attach?.face,
+    // Walking through an open linked door: no stop, only the door's
+    // transition signal (the door ignores it during dialog / cutscenes).
+    crossedTransition: crossed?.linkedOpen ? crossed.door : undefined,
   };
 }
 
@@ -322,7 +328,12 @@ export function tickCreatureDrive(
   }else{
     setMovementAuthority(creature, MovementAuthority.Drive);
   }
-  const result = resolveDriveStep(creature, dest, running, delta, rateOverride);
+  // Only keyboard drive (DriveUpdateLocation) stops at an open linked door;
+  // walks, force pushes and jumps move straight through it.
+  const result = resolveDriveStep(
+    creature, dest, running, delta, rateOverride,
+    source === MovementSource.Drive
+  );
   result.source = source;
   commitMovement(creature, result, { delta });
   if(result.status === MovementStatus.Arrived) return 2;

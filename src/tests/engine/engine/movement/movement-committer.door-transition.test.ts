@@ -107,6 +107,40 @@ describe("commitMovement door transition", () => {
     expect(addEventMock).toHaveBeenCalled();
   });
 
+  it("lets a walk carry on through a linked open door and only signals it", () => {
+    const door = {
+      id: 44,
+      getLinkedToModule: () => "102per",
+      isOpen: () => true,
+      transitNPC: transitNPCMock,
+    } as unknown as Door;
+
+    const creature = {
+      id: 1,
+      position: new Vector3(-96.1, -13.6, 0),
+      speed: 0,
+      force: 0,
+      blockingTimer: 0,
+      collisionTimer: 0,
+      area: { creatures: [] },
+    } as unknown as Creature;
+
+    commitMovement(creature, {
+      source: MovementSource.Walk,
+      status: MovementStatus.Moving,
+      origin: creature.position.clone(),
+      finalPosition: new Vector3(-95.6, -13.3, 0),
+      acceptedDisplacement: new Vector3(0.5, 0.3, 0),
+      actualDistance: Math.hypot(0.5, 0.3),
+      crossedTransition: door,
+    }, { delta: 0.1 });
+
+    expect(transitNPCMock).toHaveBeenCalledWith(creature);
+    expect(creature.position.x).toBeCloseTo(-95.6);
+    expect(creature.position.y).toBeCloseTo(-13.3);
+    expect(creature.speed).toBeGreaterThan(0);
+  });
+
   it("does not transit when door has no linked module", () => {
     const door = {
       id: 43,
