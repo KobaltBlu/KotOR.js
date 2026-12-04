@@ -114,6 +114,19 @@ describe("animated UVs", () => {
   });
 });
 
+describe("additive textures", () => {
+  it("draws a texture-additive mesh in the blended pass without depth writes", async () => {
+    const additive = entry("plc_frcdist02", "2d");
+    additive.alpha = { ...additive.alpha, additive: true };
+    const textures = { load: async () => additive, animate: (): void => undefined } as unknown as GpuTextureCache;
+    const material = new Material();
+    await applyOdysseyTextures(material, "plc_frcdist02", "", textures);
+    expect(material.blending).toBe("additive");
+    expect(material.transparent).toBe(true);
+    expect(material.depthWrite).toBe(false);
+  });
+});
+
 describe("bump and normal maps", () => {
   const bumpTxi = (name: string, scaling?: number) => {
     const txi = new TXI("");
