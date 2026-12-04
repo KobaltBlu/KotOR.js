@@ -88,32 +88,51 @@ export class JournalManager {
     return ModuleCalendar.comparePauseDayTime(a.date, a.time, b.date, b.time);
   }
 
+  /**
+   * Set a quest's journal state. Any non-empty tag is accepted: quests are
+   * described by global.jrl, not plot.2da (TSL's plot.2da has no quest labels).
+   * Without allowOverrideHigher the state only moves forward; a repeat of the
+   * current state changes nothing. Each update awards the new state's quest XP.
+   */
   static AddJournalQuestEntry(szPlotID: string = '', state: number = 0, allowOverrideHigher: boolean = false): boolean {
-    if(!JournalManager.PlotExists(szPlotID)){
+    if(!szPlotID){
+      return false;
+    }
+    state = Math.abs(state | 0);
+
+    let entry = JournalManager.GeJournalEntryByTag(szPlotID);
+    if(entry && !allowOverrideHigher && state <= entry.state){
       return false;
     }
 
     GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.JOURNAL_ENTRY_ADDED);
-    let entry = JournalManager.GeJournalEntryByTag(szPlotID);
-    if(entry){
-      // : advance state unless new state is lower without allowOverrideHigher
-      if(state >= entry.state || allowOverrideHigher){
-        entry.state = state;
-        JournalManager.stampEntryTime(entry);
-        entry.load();
-        JournalManager.journalUpdated(entry);
-      }
-      return true;
+    if(!entry){
+      entry = new JournalEntry();
+      entry.plot_id = szPlotID;
+      JournalManager.AddEntry(entry);
     }
-
-    entry = new JournalEntry();
-    entry.plot_id = szPlotID;
     entry.state = state;
     JournalManager.stampEntryTime(entry);
     entry.load();
-    JournalManager.AddEntry(entry);
     JournalManager.journalUpdated(entry);
+
+    const xp = JournalManager.GetQuestEntryXP(entry);
+    if(xp > 0){
+      GameState.PartyManager?.GiveXP?.(xp);
+    }
     return true;
+  }
+
+  /**
+   * XP for reaching a quest state: the quest's plot.2da XP (by its global.jrl
+   * PlotIndex) scaled by the state's XP_Percentage, rounded.
+   */
+  static GetQuestEntryXP(entry: JournalEntry): number {
+    if(!entry?.category || !entry.entry) return 0;
+    const percentage = Number(entry.entry.xp_percentage) || 0;
+    if(!(percentage > 0)) return 0;
+    const base = GameState.SWRuleSet.GetPlotByIndex(entry.category.plot_index)?.xp || 0;
+    return Math.max(0, Math.floor(base * percentage + 0.5));
   }
 
   /** The Status Summary reports the update, with the new or completed quest sound. */
