@@ -14,7 +14,7 @@ export const PROBE_EYE_HEIGHT = 1.6;
  * capture darker than that (an unlit corner) is not a reflection worth
  * showing: the surface keeps its envmap.
  */
-export const PROBE_MAX_GAIN = 3;
+export const PROBE_MAX_GAIN = 8;
 /** Below this mean luminance a capture counts as black. */
 const PROBE_BLACK = 1e-3;
 /**
