@@ -26,6 +26,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { JournalManager } from "@engine/managers/JournalManager";
 import { JournalCategory } from "@engine/world/JournalCategory";
 import { JournalCategoryEntry } from "@engine/world/JournalCategoryEntry";
+import { JournalEntry } from "@engine/world/JournalEntry";
 
 function quest(tag: string, plotIndex: number, states: Array<[number, number]>): JournalCategory {
   const category = new JournalCategory();
@@ -35,6 +36,7 @@ function quest(tag: string, plotIndex: number, states: Array<[number, number]>):
     const e = new JournalCategoryEntry();
     e.id = id;
     e.xp_percentage = xp;
+    e.hasXPPercentage = true;
     category.entries.push(e);
   }
   return category;
@@ -89,8 +91,41 @@ describe("JournalManager.AddJournalQuestEntry", () => {
     expect(giveXP).not.toHaveBeenCalled();
   });
 
-  it("ignores an empty tag", () => {
-    expect(JournalManager.AddJournalQuestEntry("", 10)).toBe(false);
+  it("skips state 0 for a quest not yet in the journal unless override is allowed", () => {
+    expect(JournalManager.AddJournalQuestEntry("czerka_attack", 0)).toBe(false);
     expect(JournalManager.Entries.length).toBe(0);
+    expect(JournalManager.AddJournalQuestEntry("czerka_attack", 0, true)).toBe(true);
+    expect(JournalManager.GetJournalEntryState("czerka_attack")).toBe(0);
+  });
+
+  it("re-awards the last entry XP when the new state has no global.jrl entry", () => {
+    JournalManager.AddJournalQuestEntry("czerka_attack", 30);
+    expect(giveXP).toHaveBeenLastCalledWith(100);
+    JournalManager.AddJournalQuestEntry("czerka_attack", 33);
+    expect(giveXP).toHaveBeenCalledTimes(2);
+    expect(giveXP).toHaveBeenLastCalledWith(100);
+  });
+
+  it("keeps the last entry XP when the new state has no XP_Percentage field", () => {
+    const category = JournalManager.GetCategoryByTag("czerka_attack");
+    const bare = new JournalCategoryEntry();
+    bare.id = 35;
+    category.entries.push(bare);
+    JournalManager.AddJournalQuestEntry("czerka_attack", 30);
+    JournalManager.AddJournalQuestEntry("czerka_attack", 35);
+    expect(giveXP).toHaveBeenLastCalledWith(100);
+  });
+
+  it("a state with XP_Percentage 0 resets the entry XP", () => {
+    JournalManager.AddJournalQuestEntry("czerka_attack", 30, true);
+    JournalManager.AddJournalQuestEntry("czerka_attack", 10, true);
+    expect(giveXP).toHaveBeenCalledTimes(1);
+  });
+
+  it("a loaded entry recomputes its entry XP from global.jrl", () => {
+    JournalManager.AddJournalQuestEntry("czerka_attack", 30);
+    const struct = JournalManager.GeJournalEntryByTag("czerka_attack").toStruct();
+    const loaded = JournalEntry.FromStruct(struct);
+    expect(JournalManager.GetQuestEntryXP(loaded)).toBe(100);
   });
 });

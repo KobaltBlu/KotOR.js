@@ -23,6 +23,8 @@ export class JournalEntry {
   time: number = 0;
   /** Added or updated since the player last looked at it in the journal. */
   isNew: boolean = false;
+  /** XP awarded when this quest updates; set from global.jrl XP_Percentage. */
+  questXP: number = 0;
 
   category: JournalCategory;
   entry: JournalCategoryEntry;
@@ -102,6 +104,9 @@ export class JournalEntry {
       if(struct.hasField('JNL_Time'))   entry.time    = struct.getFieldByLabel('JNL_Time')?.getValue();
 
       entry.load();
+      if(entry.category && entry.entry?.hasXPPercentage){
+        entry.questXP = GameState.JournalManager?.ComputeQuestEntryXP?.(entry) ?? 0;
+      }
 
     }
     return entry;
