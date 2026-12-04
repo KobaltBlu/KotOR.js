@@ -85,6 +85,7 @@ import { isArea } from "@engine/module/guards/isArea";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
+import { isObjectActionPossible } from "@engine/nwscript/object-action-possible";
 import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isItem } from "@engine/module/guards/isItem";
 import { isMGEnemy } from "@engine/module/guards/isMGEnemy";
@@ -4931,33 +4932,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [Door, number]){
-
-      /*
-      int    DOOR_ACTION_OPEN                 = 0;
-      int    DOOR_ACTION_UNLOCK               = 1;
-      int    DOOR_ACTION_BASH                 = 2;
-      int    DOOR_ACTION_IGNORE               = 3;
-      int    DOOR_ACTION_KNOCK                = 4;
-      */
-
-      if(isDoor(args[0])){
-        switch(args[1]){
-          case 0: return !args[0].isLocked();
-          case 1: return args[0].isLocked();
-          case 2: return args[0].isLocked();
-          // IGNORE — always allows setting pathfind ignore id
-          case 3: return true;
-          // KNOCK — spell 0x5d uses left and door not plot
-          case 4: {
-            if(args[0].plot) return false;
-            if(!isCreature(this.caller)){
-              return false;
-            }
-            return (this.caller as Creature).getHasSpell(0x5d) ? true : false;
-          }
-        }
-      }
-      return 0;
+      return isObjectActionPossible(this.caller, args[0], args[1], true) ? NW_TRUE : NW_FALSE;
     }
   },
   338:{
@@ -7852,22 +7827,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(isPlaceable(args[0])){
-        if((args[0] as Placeable).isDead()){
-          return false;
-        }
-        switch(args[1]){
-          //PLACEABLE_ACTION_OPEN
-          case 0: return !(args[0] as Placeable).locked;
-          //PLACEABLE_ACTION_UNLOCK_OBJECT
-          case 1: return (args[0] as Placeable).locked;
-          //PLACEABLE_ACTION_BASH
-          case 2: return (args[0] as Placeable).locked;
-          //PLACEABLE_ACTION_KNOCK
-          case 3: return (args[0] as Placeable).locked;
-        }
-      }
-      return 0;
+      return isObjectActionPossible(this.caller, args[0], args[1], false) ? NW_TRUE : NW_FALSE;
     }
   },
   547:{
