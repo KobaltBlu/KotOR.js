@@ -37,11 +37,6 @@ module.exports = (barName, color) => ({
     'worker-tex': [
       './src/engine/workers/worker-tex.ts'
     ],
-    // AudioWorklet module for the EAX reverb; AudioEngine loads it from
-    // beside KotOR.js.
-    'eax-reverb-worklet': [
-      './src/engine/audio/EAXReverbProcessor.worklet.ts'
-    ],
   },
   stats: commonStats,
   devtool: makeDevtool('library'),
@@ -112,4 +107,48 @@ module.exports = (barName, color) => ({
     ...makeDevOutput('/', 'kotor-lib'),
   },
   ...(isDevServe ? { devServer: makeDevServer() } : {}),
+});
+
+// The EAX reverb AudioWorklet, emitted beside KotOR.js where AudioEngine loads
+// it from. It is a compiler of its own so the dev server leaves it alone: an
+// AudioWorkletGlobalScope has no `self`, WebSocket or timers, so the hot
+// reload client the dev server adds to every entry it serves throws there
+// before the processor is registered, and the reverb never starts.
+module.exports.worklet = () => ({
+  name: 'kotor-worklet',
+  mode: isProd ? 'production' : 'development',
+  cache: makeCache('kotor-worklet', __filename),
+  ...makeProdOptimization(),
+  entry: {
+    'eax-reverb-worklet': './src/engine/audio/EAXReverbProcessor.worklet.ts',
+  },
+  stats: commonStats,
+  // eval() is not available to every worklet scope; keep the source inline.
+  devtool: isProd ? false : 'inline-source-map',
+  module: {
+    rules: [
+      {
+        test: /\.tsx?$/,
+        loader: 'esbuild-loader',
+        options: {
+          loader: 'ts',
+          target: 'esnext',
+          tsconfig: 'tsconfig.json',
+        },
+        exclude: /node_modules/,
+      },
+    ],
+  },
+  plugins: [
+    makeDefinePlugin(),
+  ],
+  resolve: commonResolve,
+  output: {
+    filename: '[name].js',
+    path: outputPath(),
+    pathinfo: false,
+  },
+  // Built and written to disk, but never served or hot-patched by the dev
+  // server: it serves the file from the output folder instead.
+  devServer: false,
 });

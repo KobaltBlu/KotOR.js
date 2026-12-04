@@ -11,6 +11,7 @@ const debuggerConfig = require('./webpack/Debugger');
 
 const configs = [
   libraryConfig('KotOR.js', 'green'),
+  libraryConfig.worklet(),
   launcherConfig('Launcher', 'orange'),
   gameConfig('Game Client', 'blue'),
   forgeConfig('Forge Client', 'yellow'),
@@ -23,6 +24,8 @@ if (targetEnv) {
   const wanted = new Set(
     targetEnv.split(',').map((s) => s.trim()).filter(Boolean)
   );
+  // The library's worklet compiler builds with the library.
+  if (wanted.has('kotor')) wanted.add('kotor-worklet');
   const filtered = configs.filter((c) => wanted.has(c.name));
   if (!filtered.length) {
     console.error(
