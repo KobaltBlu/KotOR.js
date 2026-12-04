@@ -128,6 +128,15 @@ export function commitMovement(
   state.lastCommitFrame = frame;
   state.lastCommitSource = result.source;
 
+  // Walked through an open linked door: the leader's step signals the door's
+  // transition (refused during dialog) without stopping the walk.
+  if(result.crossedTransition && !result.blockAfterDoorSignal){
+    const door = result.crossedTransition;
+    if(isDoor(door) && door.getLinkedToModule?.() && door.isOpen?.()){
+      door.transitNPC(creature);
+    }
+  }
+
   // Notify position listeners without recursing through teleport/setPosition physics.
   if(typeof (creature as Creature & { onPositionChanged?: () => void }).onPositionChanged === "function"){
     (creature as Creature & { onPositionChanged: () => void }).positionChanged = true;
