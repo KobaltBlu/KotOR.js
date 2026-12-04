@@ -86,6 +86,8 @@ const box = { min: [0, 0], max: [0, 0] }
  */
 export const GUI_CONTROL_RENDER_ORDER = 5;
 
+const _panelBoxWorld = new Vector3();
+
 export class GUIControl {
   objectType: number = GUIControlTypeMask.GUIControl;
   position: Vector3 = new Vector3();
@@ -1493,6 +1495,27 @@ export class GUIControl {
     return unscaleCenteredUI(ui.x, ui.y, root?.x ?? 0, root?.y ?? 0, this.menu?.scale ?? 1);
   }
 
+  private panelSpaceBox?: Box2;
+
+  /**
+   * This control's box in the menu panel's unscaled space, the space
+   * {@link getPanelSpaceUIMouseInt} returns. Built from the widget's current
+   * world position: `box` is in screen space once the menu has been scaled
+   * (any updateBounds after the scale), but unscaled when it was last built
+   * before it, so list picking cannot rely on it.
+   */
+  getPanelSpaceBox(): Box2 {
+    const out = this.panelSpaceBox ??= new Box2(new Vector2(), new Vector2());
+    const world = this.widget.getWorldPosition(_panelBoxWorld);
+    const root = this.menu?.tGuiPanel?.widget?.position;
+    const center = unscaleCenteredUI(world.x, world.y, root?.x ?? 0, root?.y ?? 0, this.menu?.scale ?? 1);
+    const w = asExtentInt(this.extent.width);
+    const h = asExtentInt(this.extent.height);
+    out.min.set(center.x - truncDiv(w, 2), center.y - truncDiv(h, 2));
+    out.max.set(center.x + centeredExtentMax(w), center.y + centeredExtentMax(h));
+    return out;
+  }
+
   /**
    * Panel-local mouse (top-left Y-down ints) for this control's menu root panel.
    *
@@ -1561,12 +1584,13 @@ export class GUIControl {
     if (this.list) {
       const list = this.list;
       const ui = this.getPanelSpaceUIMouseInt();
+      const listBox = list.getPanelSpaceBox();
       const listLocal = listLocalFromWorldBox(
         ui.x,
         ui.y,
-        list.box.min.x,
-        list.box.min.y,
-        list.box.max.y,
+        listBox.min.x,
+        listBox.min.y,
+        listBox.max.y,
       );
       const origin = list.getViewportOrigin();
       const vx = listLocal.x - origin.x;
