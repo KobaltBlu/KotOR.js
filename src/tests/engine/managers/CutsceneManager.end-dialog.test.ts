@@ -232,6 +232,94 @@ describe('CutsceneManager ScriptEndDialogu', () => {
 
     expect(participantEnd).toHaveBeenCalled();
   });
+
+  // 204TEL: merc_leader's dialog turns his two bodyguards hostile, but only the
+  // leader and the PC speak. The bodyguards stand next to the party and start
+  // the fight from their own end-dialogue script.
+  function areaScene(){
+    const area: any = { id: 1, creatures: [], placeables: [] };
+    const make = (id: number) => ({ id, area, onEndDialog: jest.fn() });
+    const leader = make(10);
+    const bodyguard = make(11);
+    const ithorian = make(12);
+    const console_ = make(13);
+    const pc = make(1);
+    const kreia = make(2);
+    area.creatures.push(leader, bodyguard, ithorian);
+    area.placeables.push(console_);
+    const GS = jest.requireMock('@engine/runtime/GameState') as any;
+    const party = GS.GameState.PartyManager.party;
+    const saved = party.slice();
+    party.splice(0, party.length, pc, kreia);
+    CutsceneManager.owner = leader as any;
+    CutsceneManager.listener = pc as any;
+    CutsceneManager.dialog = {
+      scripts: {},
+      stuntActors: new Map(),
+      releaseStuntActors: jest.fn(),
+      getConversationType: () => 0,
+    } as any;
+    const restore = () => party.splice(0, party.length, ...saved);
+    return { leader, bodyguard, ithorian, console_, pc, kreia, restore };
+  }
+
+  test('a conversation that ends tells every creature and placeable in the area', () => {
+    const s = areaScene();
+    try {
+      CutsceneManager.endConversation(false);
+    } finally { s.restore(); }
+
+    for(const o of [s.leader, s.bodyguard, s.ithorian, s.console_, s.pc, s.kreia]){
+      expect(o.onEndDialog).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  test('an aborted conversation tells only its speakers', () => {
+    const s = areaScene();
+    try {
+      CutsceneManager.endConversation(true);
+    } finally { s.restore(); }
+
+    expect(s.leader.onEndDialog).toHaveBeenCalledTimes(1);
+    expect(s.pc.onEndDialog).toHaveBeenCalledTimes(1);
+    expect(s.bodyguard.onEndDialog).not.toHaveBeenCalled();
+    expect(s.console_.onEndDialog).not.toHaveBeenCalled();
+  });
+
+  test('a bark tells only its owner', () => {
+    const s = areaScene();
+    CutsceneManager.cutsceneMode = CutsceneMode.BARK;
+    try {
+      CutsceneManager.endConversation(false);
+    } finally { s.restore(); }
+
+    expect(s.leader.onEndDialog).toHaveBeenCalledTimes(1);
+    expect(s.pc.onEndDialog).not.toHaveBeenCalled();
+    expect(s.bodyguard.onEndDialog).not.toHaveBeenCalled();
+  });
+
+  test('bystanders keep their animation; only speakers go back to idle', () => {
+    const s = areaScene();
+    const reset = jest.spyOn(CutsceneManager, 'resetDialogIdleAnimations');
+    try {
+      CutsceneManager.endConversation(false);
+    } finally { s.restore(); }
+
+    expect(reset).toHaveBeenCalledWith([s.leader, s.pc]);
+    reset.mockRestore();
+  });
+
+  test('a placeable runs its OnEndDialogue script', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const source: string = fs.readFileSync(
+      path.resolve(__dirname, '../../../engine/module/Placeable.ts'),
+      'utf8',
+    );
+    expect(source).toMatch(
+      /override onEndDialog\(\)\{\s*const nwscript = this\.scripts\[ScriptHook\.PlaceableOnEndDialogue\];\s*if\(!nwscript\)\{ return; \}\s*nwscript\.run\(this, 0\);/,
+    );
+  });
 });
 
 describe('CutsceneManager dialog end idle', () => {

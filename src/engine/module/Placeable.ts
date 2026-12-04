@@ -246,6 +246,15 @@ export class Placeable extends GameObject {
   }
 
   /**
+   * OnEndDialogue — runs when a conversation in this placeable's area ends.
+   */
+  override onEndDialog(){
+    const nwscript = this.scripts[ScriptHook.PlaceableOnEndDialogue];
+    if(!nwscript){ return; }
+    nwscript.run(this, 0);
+  }
+
+  /**
    * On damaged — effect apply door/placeable BroadcastCombatStateToParty(attacker, INVALID).
    */
   override onDamaged(){
