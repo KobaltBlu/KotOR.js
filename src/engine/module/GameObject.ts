@@ -1,4 +1,5 @@
 import { Box3, Color, Euler, Line3, Quaternion, Sphere, Triangle, Vector2, Vector3, isVector3 } from "@math";
+import type { WorldSpaceAnimationPose } from "@engine/module/animation/world-space-dialog-animation";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
 import type { Action } from "@engine/actions/Action";
@@ -216,6 +217,9 @@ export class GameObject {
     data: SWAnimation,
     started: boolean,
   };
+
+  /** Set while a world-space dialog CUT clip draws the model from the origin. */
+  worldSpaceAnimationPose?: WorldSpaceAnimationPose;
 
   dialogAnimationState: IDialogAnimationState = {
     animationIndex: -1,

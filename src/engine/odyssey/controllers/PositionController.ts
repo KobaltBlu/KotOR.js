@@ -34,9 +34,6 @@ export class PositionController extends OdysseyController {
         anim._position.copy(manager.modelNode.controllers.get(OdysseyModelControllerType.Position).data[0] as any);
       // }
 
-      if(anim.name.indexOf('cut') > -1 && manager.modelNode.name == 'cutscenedummy'){
-        anim._position.sub(manager.model.parent.position);
-      }
 
     }
     //if(manager.trans && this.frameCount > 1){
@@ -65,9 +62,6 @@ export class PositionController extends OdysseyController {
 
     if(manager.modelNode.controllerHelpers.hasPosition){
       anim._position.copy(manager.modelNode.controllerHelpers.position.data[0]);
-      if(anim.name.indexOf('cut') > -1 && manager.modelNode.name == 'cutscenedummy'){
-        anim._position.sub(manager.model.parent.position);
-      }
     }
 
     if(last.isBezier){
@@ -149,9 +143,6 @@ export class PositionController extends OdysseyController {
 
     if(manager.modelNode.controllerHelpers.hasPosition){
       anim._position.copy(manager.modelNode.controllerHelpers.position.data[0]);
-      if(anim.name.indexOf('cut') > -1 && manager.modelNode.name == 'cutscenedummy'){
-        anim._position.sub(manager.model.parent.position);
-      }
     }else{
       anim._position.set(0, 0, 0);
     }
@@ -192,9 +183,6 @@ export class PositionController extends OdysseyController {
     anim._position.set(0, 0, 0);
     if(typeof manager.modelNode.controllers.get(OdysseyModelControllerType.Position) != 'undefined'){
       anim._position.copy(manager.modelNode.controllers.get(OdysseyModelControllerType.Position).data[0] as any);
-      if(anim.name.indexOf('cut') > -1 && manager.modelNode.name == 'cutscenedummy'){
-        anim._position.sub(manager.model.parent.position);
-      }
     }
     out.copy(anim._position).add(data as any);
   }
