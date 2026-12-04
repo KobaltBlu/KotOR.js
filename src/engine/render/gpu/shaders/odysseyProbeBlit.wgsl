@@ -1,6 +1,8 @@
 // Copies a captured probe face into its cube layer, mirrored left to right
 // (the capture camera is a standard one, and the cube lookup sees each face
-// mirrored against it) and softened by a small tent blur.
+// mirrored against it) and softened by a small tent blur. Clamped to 1, as
+// the 8-bit envmaps the probe stands in for are: an over-bright capture (sky,
+// lights) never adds more than a white envmap texel would.
 @group(0) @binding(0) var faceTexture: texture_2d<f32>;
 @group(0) @binding(1) var faceSampler: sampler;
 
@@ -31,5 +33,5 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
       weight += w;
     }
   }
-  return vec4<f32>(sum / weight, 1.0);
+  return vec4<f32>(min(sum / weight, vec3<f32>(1.0)), 1.0);
 }

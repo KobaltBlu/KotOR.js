@@ -1,15 +1,118 @@
 import { Box3, Matrix4, Vector3 } from "@math";
-import { GPUCamera, Mesh, Texture, TextureUsage, type MaterialTexture, type Node, type Renderer } from "@gpu";
+import { BufferUsage, GPUCamera, Mesh, MipmapGenerator, Texture, TextureUsage, fullMipCount, type Geometry, type MaterialTexture, type Node, type Renderer } from "@gpu";
 import probeBlitSource from "@engine/render/gpu/shaders/odysseyProbeBlit.wgsl";
+import probeMeasureSource from "@engine/render/gpu/shaders/odysseyProbeMeasure.wgsl";
 
 /** Probe cube face size in pixels: low, and blurred, as the surfaces it shows on are not mirrors. */
 export const PROBE_SIZE = 128;
+/** Mip levels of a probe cube, down to 1x1: rough surfaces read the blurrier ones. */
+export const PROBE_MIPS = fullMipCount(PROBE_SIZE, PROBE_SIZE);
 /** Height above the room floor the probe is captured from, at most half the room height. */
 export const PROBE_EYE_HEIGHT = 1.6;
-/** Material params (MaterialData params5-7: box min, box max, capture point and on) the probe writes. */
+/**
+ * The most a probe is brightened to match the envmap it stands in for. A
+ * capture darker than that (an unlit corner) is not a reflection worth
+ * showing: the surface keeps its envmap.
+ */
+export const PROBE_MAX_GAIN = 3;
+/** Below this mean luminance a capture counts as black. */
+const PROBE_BLACK = 1e-3;
+/**
+ * Mip bias for bump-mapped surfaces (sand, paving, rock): their bumps break
+ * the reflection up, so they show a soft sheen of the room, not a mirror of it.
+ */
+export const PROBE_BUMP_BIAS = 2;
+/**
+ * How alike a material's faces must point (|area-weighted mean normal|, 1 =
+ * all one way) for its brightness to be matched over the hemisphere they face
+ * (floors: what is above them) rather than the whole sphere.
+ */
+export const PROBE_FACING_COHERENCE = 0.5;
+/**
+ * Material params (MaterialData params5-7: box min, gain, box max, mip bias,
+ * capture point and on) the probe writes.
+ */
 const PARAM_MIN = 19;
+const PARAM_GAIN = 22;
 const PARAM_MAX = 23;
+const PARAM_BIAS = 26;
 const PARAM_ORIGIN = 27;
+
+/**
+ * The probe's brightness scale for a surface: what its envmap shows over
+ * what the probe shows (mean luminance, each as the surface sees it), so a
+ * probe adds as much light as the envmap the artist chose for the surface,
+ * and only the room it shows is new. Null when the probe is too dark to be
+ * brought up to the envmap: the surface keeps its envmap.
+ */
+export function probeGain(envmap: number, probe: number): number | null {
+  if (!Number.isFinite(envmap) || !Number.isFinite(probe)) return null;
+  if (probe < PROBE_BLACK) return envmap < PROBE_BLACK ? 1 : null;
+  const gain = Math.max(0, envmap) / probe;
+  return gain > PROBE_MAX_GAIN ? null : gain;
+}
+
+/** Which way a material's faces point, as far as they agree. */
+export interface SurfaceFacing {
+  /** Area-weighted sum of the face normals (world space). */
+  normal: Vector3;
+  /** Total face area. */
+  area: number;
+}
+
+const _a = new Vector3(), _b = new Vector3(), _c = new Vector3(), _n = new Vector3(), _m = new Vector3();
+
+/** Component `i` of a float attribute, interleaved or not, into `out`. */
+function readVec3(array: Float32Array, stride: number, offset: number, i: number, out: Vector3): Vector3 {
+  const at = i * stride + offset;
+  return out.set(array[at], array[at + 1], array[at + 2]);
+}
+
+/**
+ * Add a mesh's faces to `facing`: each triangle's mean vertex normal, by its
+ * area, in world space (rotation of `matrixWorld` only). Meshes without
+ * float positions and normals add nothing.
+ */
+export function addSurfaceFacing(geometry: Geometry, matrixWorld: Matrix4, facing: SurfaceFacing): void {
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  if (!position || !normal || !(position.array instanceof Float32Array) || !(normal.array instanceof Float32Array)) return;
+  const pStride = position.stride ? position.stride / 4 : position.itemSize, pOffset = (position.offset ?? 0) / 4;
+  const nStride = normal.stride ? normal.stride / 4 : normal.itemSize, nOffset = (normal.offset ?? 0) / 4;
+  const index = geometry.index;
+  const count = geometry.drawableCount;
+  const sum = _m.set(0, 0, 0);
+  let area = 0;
+  for (let t = 0; t + 2 < count; t += 3) {
+    const i0 = index ? index[t] : t, i1 = index ? index[t + 1] : t + 1, i2 = index ? index[t + 2] : t + 2;
+    readVec3(position.array, pStride, pOffset, i0, _a);
+    readVec3(position.array, pStride, pOffset, i1, _b).sub(_a);
+    readVec3(position.array, pStride, pOffset, i2, _c).sub(_a);
+    const twice = _b.cross(_c).length();
+    if (!(twice > 0)) continue;
+    readVec3(normal.array, nStride, nOffset, i0, _n);
+    _n.add(readVec3(normal.array, nStride, nOffset, i1, _a));
+    _n.add(readVec3(normal.array, nStride, nOffset, i2, _a));
+    const length = _n.length();
+    if (!(length > 0)) continue;
+    sum.addScaledVector(_n, twice * 0.5 / length);
+    area += twice * 0.5;
+  }
+  if (!(area > 0)) return;
+  const strength = sum.length();
+  if (strength > 0) facing.normal.addScaledVector(sum.transformDirection(matrixWorld), strength);
+  facing.area += area;
+}
+
+/**
+ * The hemisphere (xyz, w = 1) a material's reflections mostly come from, or
+ * w = 0 for the whole sphere when its faces point every which way.
+ */
+export function facingHemisphere(facing: SurfaceFacing): [number, number, number, number] {
+  const strength = facing.normal.length();
+  if (!(facing.area > 0) || strength / facing.area < PROBE_FACING_COHERENCE) return [0, 0, 1, 0];
+  return [facing.normal.x / strength, facing.normal.y / strength, facing.normal.z / strength, 1];
+}
 
 /**
  * The six cube faces in WebGPU layer order (+X, -X, +Y, -Y, +Z, -Z): the
@@ -59,6 +162,10 @@ export function probeOrigin(box: Box3, floor: readonly Vector3[] = [], out = new
 interface ReflectiveMaterial {
   material: Mesh['material'];
   original: MaterialTexture;
+  /** Which way the material's faces in this room point. */
+  facing: SurfaceFacing;
+  /** Brightness scale from the last measurement; null keeps the envmap. */
+  gain: number | null;
 }
 
 interface RoomProbe {
@@ -69,10 +176,14 @@ interface RoomProbe {
   cube: Texture;
   materials: ReflectiveMaterial[];
   captured: boolean;
+  /** The capture's brightness has been measured against each envmap. */
+  measured: boolean;
+  /** Bumped on each new capture, so a late measurement of an older one is dropped. */
+  serial: number;
   applied: boolean;
 }
 
-const CUBE_SAMPLER: GPUSamplerDescriptor = { magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge' };
+const CUBE_SAMPLER: GPUSamplerDescriptor = { magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge' };
 
 /**
  * Room reflection probes (Enhanced Graphics): each room with reflective
@@ -80,6 +191,13 @@ const CUBE_SAMPLER: GPUSamplerDescriptor = { magFilter: 'linear', minFilter: 'li
  * from the middle of the room, which its surfaces reflect, box-projected to
  * the room's bounds, in place of their envmap. Screen-space reflections,
  * when on, draw over them where the screen has what is reflected.
+ *
+ * The envmap an artist gave a surface set how much light its reflection
+ * adds (sand and paving have broad masks and dim, muted cubes), so each
+ * probe is scaled per surface to the brightness of the envmap it replaces,
+ * measured over the directions the surface faces: the room shows, at the
+ * envmap's strength. Open-topped exterior rooms would otherwise add the sky
+ * to the ground at full strength.
  */
 export class GpuReflectionProbes {
   enabled = false;
@@ -88,12 +206,19 @@ export class GpuReflectionProbes {
   private readonly matrix = new Matrix4();
   private face: Texture | null = null;
   private pipeline: GPURenderPipeline | null = null;
+  private measurePipeline: GPUComputePipeline | null = null;
   private readonly sampler: GPUSampler;
+  private readonly measureSampler: GPUSampler;
   private readonly module: GPUShaderModule;
+  private readonly measureModule: GPUShaderModule;
+  private readonly mipmaps: MipmapGenerator;
 
   constructor(private readonly device: GPUDevice) {
     this.module = device.createShaderModule({ label: 'probe-blit', code: probeBlitSource });
+    this.measureModule = device.createShaderModule({ label: 'probe-measure', code: probeMeasureSource });
     this.sampler = device.createSampler({ label: 'probe-blit', magFilter: 'linear', minFilter: 'linear' });
+    this.measureSampler = device.createSampler({ label: 'probe-measure', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
+    this.mipmaps = new MipmapGenerator(device);
   }
 
   /**
@@ -112,9 +237,10 @@ export class GpuReflectionProbes {
       if (geometry.hasAttribute('position')) box.union(meshBox.copy(geometry.boundingBox ?? geometry.computeBoundingBox()).applyMatrix4(node.matrixWorld));
       const material = node.material;
       const env = material.textures.get('envMap');
-      if (env && material.defines.USE_ENVMAP && !material.defines.USE_WATER && !materials.some((m) => m.material === material)) {
-        materials.push({ material, original: env });
-      }
+      if (!env || !material.defines.USE_ENVMAP || material.defines.USE_WATER) return;
+      let entry = materials.find((m) => m.material === material);
+      if (!entry) materials.push(entry = { material, original: env, facing: { normal: new Vector3(), area: 0 }, gain: null });
+      addSurfaceFacing(geometry, node.matrixWorld, entry.facing);
     });
     // A new room may show up in the others' captures.
     this.invalidate();
@@ -122,10 +248,10 @@ export class GpuReflectionProbes {
     this.probes.set(name, {
       name, box, origin: probeOrigin(box, floor), groups: new Set([name, ...linked]),
       cube: new Texture(this.device, {
-        label: `probe ${name}`, size: [PROBE_SIZE, PROBE_SIZE, 6], format: 'rgba16float',
+        label: `probe ${name}`, size: [PROBE_SIZE, PROBE_SIZE, 6], format: 'rgba16float', mipLevelCount: PROBE_MIPS,
         usage: TextureUsage.TEXTURE_BINDING | TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC,
       }),
-      materials, captured: false, applied: false,
+      materials, captured: false, measured: false, serial: 0, applied: false,
     });
   }
 
@@ -137,27 +263,37 @@ export class GpuReflectionProbes {
 
   /** Probes are re-captured, one a frame (lighting or rooms changed). */
   invalidate(): void {
-    for (const probe of this.probes.values()) probe.captured = false;
+    for (const probe of this.probes.values()) { probe.captured = false; probe.measured = false; }
   }
 
   get count(): number { return this.probes.size; }
-  get capturedCount(): number { let n = 0; for (const p of this.probes.values()) if (p.captured) n++; return n; }
+  get capturedCount(): number { let n = 0; for (const p of this.probes.values()) if (p.captured && p.measured) n++; return n; }
+
+  /** Each room's reflective materials and the brightness scale they took (debugging). */
+  get gains(): { room: string; texture: string; gain: number | null; hemisphere: number[] }[] {
+    const out: { room: string; texture: string; gain: number | null; hemisphere: number[] }[] = [];
+    for (const probe of this.probes.values()) {
+      for (const m of probe.materials) out.push({ room: probe.name, texture: m.original.texture.descriptor.label ?? '', gain: m.gain, hemisphere: facingHemisphere(m.facing) });
+    }
+    return out;
+  }
 
   /**
    * After the frame: capture one probe that has none yet (once every room
-   * is built, `ready`), and swap the room materials to their probes (or
-   * back to their envmaps when off).
+   * is built, `ready`), and swap the room materials to their probes once
+   * measured (or back to their envmaps when off).
    */
   update(renderer: Renderer, ready: boolean): void {
     if (this.enabled && ready) {
       for (const probe of this.probes.values()) {
         if (probe.captured) continue;
         this.capture(renderer, probe);
+        this.measure(probe);
         break;
       }
     }
     for (const probe of this.probes.values()) {
-      const want = this.enabled && probe.captured;
+      const want = this.enabled && probe.captured && probe.measured;
       if (want !== probe.applied) this.apply(probe, want);
     }
   }
@@ -190,7 +326,7 @@ export class GpuReflectionProbes {
       const encoder = this.device.createCommandEncoder({ label: 'probe-blit' });
       const pass = encoder.beginRenderPass({
         label: 'probe-blit',
-        colorAttachments: [{ view: probe.cube.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 1 }, storeOp: 'store' }],
+        colorAttachments: [{ view: probe.cube.createView({ dimension: '2d', baseMipLevel: 0, mipLevelCount: 1, baseArrayLayer: i, arrayLayerCount: 1 }), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 1 }, storeOp: 'store' }],
       });
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, group);
@@ -198,22 +334,91 @@ export class GpuReflectionProbes {
       pass.end();
       this.device.queue.submit([encoder.finish()]);
     }
+    this.mipmaps.generate(probe.cube);
     probe.captured = true;
+    probe.measured = false;
+    probe.serial++;
+  }
+
+  /**
+   * Measure the new capture against each material's envmap, over the
+   * directions the material faces, and set the gains once the GPU answers.
+   */
+  private measure(probe: RoomProbe): void {
+    const pipeline = this.measurePipeline ??= this.device.createComputePipeline({
+      label: 'probe-measure',
+      layout: 'auto',
+      compute: { module: this.measureModule, entryPoint: 'main' },
+    });
+    const jobs = probe.materials.length * 2;
+    const bytes = jobs * 8;
+    const results = this.device.createBuffer({ label: 'probe-measure', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_SRC });
+    const readback = this.device.createBuffer({ label: 'probe-measure-read', size: bytes, usage: BufferUsage.MAP_READ | BufferUsage.COPY_DST });
+    const uniforms: GPUBuffer[] = [];
+    const encoder = this.device.createCommandEncoder({ label: 'probe-measure' });
+    const pass = encoder.beginComputePass({ label: 'probe-measure' });
+    pass.setPipeline(pipeline);
+    probe.materials.forEach((m, k) => {
+      const hemisphere = facingHemisphere(m.facing);
+      const cubes = [m.original.texture, probe.cube];
+      cubes.forEach((cube, j) => {
+        const slot = k * 2 + j;
+        const uniform = this.device.createBuffer({ label: 'probe-measure-job', size: 32, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+        const data = new ArrayBuffer(32);
+        new Float32Array(data, 0, 4).set(hemisphere);
+        new Uint32Array(data, 16, 4).set([slot, 0, 0, 0]);
+        this.device.queue.writeBuffer(uniform, 0, data);
+        uniforms.push(uniform);
+        pass.setBindGroup(0, this.device.createBindGroup({
+          label: 'probe-measure',
+          layout: pipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: cube.createView({ dimension: 'cube' }) },
+            { binding: 1, resource: this.measureSampler },
+            { binding: 2, resource: { buffer: uniform } },
+            { binding: 3, resource: { buffer: results } },
+          ],
+        }));
+        pass.dispatchWorkgroups(1);
+      });
+    });
+    pass.end();
+    encoder.copyBufferToBuffer(results, 0, readback, 0, bytes);
+    this.device.queue.submit([encoder.finish()]);
+    const serial = probe.serial;
+    const done = (): void => { results.destroy(); for (const u of uniforms) u.destroy(); };
+    readback.mapAsync(GPUMapMode.READ).then(() => {
+      const sums = new Float32Array(readback.getMappedRange().slice(0));
+      readback.unmap();
+      readback.destroy();
+      done();
+      // A newer capture, or another area, took its place meanwhile.
+      if (this.probes.get(probe.name) !== probe || probe.serial !== serial || !probe.captured) return;
+      probe.materials.forEach((m, k) => {
+        const mean = (at: number): number => sums[at + 1] > 0 ? sums[at] / sums[at + 1] : 0;
+        m.gain = probeGain(mean(k * 4), mean(k * 4 + 2));
+      });
+      probe.measured = true;
+    }, () => { readback.destroy(); done(); });
   }
 
   private apply(probe: RoomProbe, on: boolean): void {
     probe.applied = on;
     const { min, max } = probe.box;
-    for (const { material, original } of probe.materials) {
+    for (const { material, original, gain } of probe.materials) {
       const params = material.params;
-      if (on) {
+      if (on && gain !== null) {
         material.setTexture('envMap', { texture: probe.cube, dimension: 'cube', sampler: CUBE_SAMPLER });
         const origin = probe.origin;
         params[PARAM_MIN] = min.x; params[PARAM_MIN + 1] = min.y; params[PARAM_MIN + 2] = min.z;
+        params[PARAM_GAIN] = gain;
         params[PARAM_MAX] = max.x; params[PARAM_MAX + 1] = max.y; params[PARAM_MAX + 2] = max.z;
+        params[PARAM_BIAS] = material.defines.USE_BUMPMAP || material.defines.USE_NORMALMAP ? PROBE_BUMP_BIAS : 0;
         params[PARAM_ORIGIN] = origin.x; params[PARAM_ORIGIN + 1] = origin.y; params[PARAM_ORIGIN + 2] = origin.z; params[PARAM_ORIGIN + 3] = 1;
       } else {
         material.setTexture('envMap', original);
+        params[PARAM_GAIN] = 0;
+        params[PARAM_BIAS] = 0;
         params[PARAM_ORIGIN + 3] = 0;
       }
       material.markDataChanged();
