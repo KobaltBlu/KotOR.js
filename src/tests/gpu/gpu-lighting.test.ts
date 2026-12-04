@@ -112,6 +112,20 @@ describe("odysseyStatic lighting", () => {
     expect(reflectVertexInputs(unlit).map((i) => i.name)).toEqual(["position", "uv"]);
     expect(reflectBindings(unlit).some((b) => b.group === 0 && b.binding === 3)).toBe(false);
   });
+
+  it("never lets lighting plus self-illumination go below black", () => {
+    const composer = createShaderComposer();
+    for (const defines of [
+      { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_LIGHTING: true },
+      { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_LIGHTMAP: true, USE_LIGHTMAP_LIGHTING: true },
+      { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_LIGHTMAP: true },
+    ]) {
+      const source = composer.compose(odysseyStaticSource, defines);
+      const lighting = source.split(/\r?\n/).filter((line) => /^\s*rgb = rgb \*/.test(line));
+      expect(lighting.length).toBeGreaterThan(0);
+      for (const line of lighting) expect(line).toMatch(/rgb \* max\(.*, vec3<f32>\(0\.0\)\);$/);
+    }
+  });
 });
 
 describe("lit MDL meshes", () => {

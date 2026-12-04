@@ -312,15 +312,18 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   if (material.params0.x > 0.0 && color.a < material.params0.x) { discard; }
 
   var rgb = color.rgb;
+  // Lighting never goes below black: a negative self-illumination colour (an
+  // animated force cage field fading in) dims the surface but must not make
+  // an additive mesh subtract from what is behind it.
 #ifdef USE_LIGHTMAP
 #ifdef USE_LIGHTMAP_LIGHTING
   // Runtime-baked placeable: baked ambient, sun and static lights, plus the
   // object's nearest dynamic lights and self-illumination.
   let bakedObject = objects[input.instance];
-  rgb = rgb * (irradiance + object_light_irradiance(bakedObject, input.worldPosition, n) + material.params1.rgb);
+  rgb = rgb * max(irradiance + object_light_irradiance(bakedObject, input.worldPosition, n) + material.params1.rgb, vec3<f32>(0.0));
 #else
   // Baked light plus the scene's faded dynamic-only lights around the focus.
-  rgb = rgb * (irradiance + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, n));
+  rgb = rgb * max(irradiance + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, n), vec3<f32>(0.0));
 #endif
 #else
 #ifdef USE_LIGHTING
@@ -340,7 +343,7 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   light += object_light_irradiance(object, input.worldPosition, n);
 #endif
 #endif
-  rgb = rgb * (light + material.params1.rgb);
+  rgb = rgb * max(light + material.params1.rgb, vec3<f32>(0.0));
 #endif
 #endif
 #ifdef USE_ENVMAP
