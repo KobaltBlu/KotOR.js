@@ -28,7 +28,8 @@ export class GUIListSlider extends GUISlider {
     }
     if (!list) return super.getPanelLocalMouse();
     const ui = this.getPanelSpaceUIMouseInt();
-    const local = listLocalFromWorldBox(ui.x, ui.y, list.box.min.x, list.box.min.y, list.box.max.y);
+    const box = list.getPanelSpaceBox();
+    const local = listLocalFromWorldBox(ui.x, ui.y, box.min.x, box.min.y, box.max.y);
     const origin = (list as unknown as { getViewportOrigin(): { x: number; y: number } }).getViewportOrigin();
     return { x: local.x - origin.x - left, y: local.y - origin.y - top };
   }

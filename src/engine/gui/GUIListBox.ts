@@ -1423,12 +1423,13 @@ export class GUIListBox extends GUIControl {
    */
   getListLocalMouseFromBox(): { x: number; y: number } {
     const ui = this.getPanelSpaceUIMouseInt();
+    const box = this.getPanelSpaceBox();
     return listLocalFromWorldBox(
       ui.x,
       ui.y,
-      this.box.min.x,
-      this.box.min.y,
-      this.box.max.y,
+      box.min.x,
+      box.min.y,
+      box.max.y,
     );
   }
 
@@ -1441,13 +1442,14 @@ export class GUIListBox extends GUIControl {
       return false;
     }
     const ui = this.getPanelSpaceUIMouseInt();
+    const box = this.getPanelSpaceBox();
     return hitCheckMouseWorldBox(
       ui.x,
       ui.y,
-      this.box.min.x,
-      this.box.min.y,
-      this.box.max.x,
-      this.box.max.y,
+      box.min.x,
+      box.min.y,
+      box.max.x,
+      box.max.y,
     );
   }
 
