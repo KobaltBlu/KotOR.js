@@ -13,6 +13,7 @@ import { GUIProtoItem } from "@engine/gui/GUIProtoItem";
 import type { GUIScrollBar } from "@engine/gui/GUIScrollBar";
 import { getExistingListRowIndex } from "@engine/gui/listrow/listRowAddItem";
 import { measureListRowHeight } from "@engine/gui/listrow/listRowMeasure";
+import { unequalBottomVisibleIndex } from "@engine/gui/listBoxUnequalLayout";
 import {
   createDefaultListRowByProtoType,
   type GUIListItemCallbacks,
@@ -1186,20 +1187,9 @@ export class GUIListBox extends GUIControl {
     }
 
     if (this.bitFlags.anchorTop) {
-      let bottom = -1;
-      let filled = true;
-      for (let i = this.topVisibleIndex + 1; i < count; i++) {
-        if (tops[i] + heights[i] > vh) {
-          bottom = i - 1;
-          filled = false;
-          break;
-        }
-      }
-      if (this.bottomVisibleIndex === -1 || filled) {
-        this.bottomVisibleIndex = count - 1;
-      } else {
-        this.bottomVisibleIndex = bottom;
-      }
+      // A row that runs past the viewport ends the page even on a fresh
+      // layout, so the scrollbar can reach the rows below it.
+      this.bottomVisibleIndex = unequalBottomVisibleIndex(tops, heights, this.topVisibleIndex, vh);
     } else {
       for (let i = this.bottomVisibleIndex - 1; i >= 0; i--) {
         if (tops[i] < 0) {
