@@ -1296,6 +1296,10 @@ export class CutsceneManager {
     GameState.currentCamera = GameState.camera;
     this.state = ConversationState.INVALID;
 
+    if(!wasBark){
+      this.resetDialogIdleAnimations(endDialogTargets);
+    }
+
     if(this.dialog){
       if (this.dialog.animatedCamera instanceof GpuOdysseyModel)
         this.dialog.animatedCamera.animationManager.currentAnimation = undefined;
@@ -1367,6 +1371,24 @@ export class CutsceneManager {
 
     if(wasBark){
       EngineModeController.RestoreEnginePlayMode();
+    }
+  }
+
+  /**
+   * Closing a conversation sends the last speaker, the last listener and every
+   * creature that played a dialog animation back to the default idle, so no
+   * one is left looping a talk, listen or stunt clip. Dead or debilitated
+   * creatures keep their pose.
+   */
+  static resetDialogIdleAnimations(actors: GameObject[]) {
+    for(let i = 0; i < actors.length; i++){
+      const actor = actors[i];
+      if(!isCreature(actor) || !this.canPlayDialogAnimations(actor)){ continue; }
+      const creature = actor as Creature;
+      creature.dialogAnimation = null;
+      if(creature.animationState?.index !== ModuleCreatureAnimState.PAUSE){
+        creature.setAnimationState(ModuleCreatureAnimState.PAUSE);
+      }
     }
   }
 

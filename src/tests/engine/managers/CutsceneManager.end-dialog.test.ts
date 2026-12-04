@@ -170,6 +170,8 @@ jest.mock('@engine/gui', () => ({
 import { CutsceneManager } from '@engine/managers/CutsceneManager';
 import { CutsceneMode } from '@core/enums/dialog/CutsceneMode';
 import { ConversationState } from '@core/enums/dialog/ConversationState';
+import { GameObjectType } from '@core/enums/module/GameObjectType';
+import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 
 describe('CutsceneManager ScriptEndDialogu', () => {
   beforeEach(() => {
@@ -229,5 +231,89 @@ describe('CutsceneManager ScriptEndDialogu', () => {
     CutsceneManager.endConversation(false);
 
     expect(participantEnd).toHaveBeenCalled();
+  });
+});
+
+describe('CutsceneManager dialog end idle', () => {
+  beforeEach(() => {
+    CutsceneManager.active = true;
+    CutsceneManager.ended = false;
+    CutsceneManager.cutsceneMode = CutsceneMode.DIALOG;
+    CutsceneManager.dialogAnimParticipants = [];
+    CutsceneManager.postDialogLeader = undefined;
+    CutsceneManager.pendingPartyDialogSwitch = undefined;
+    (CutsceneManager as any).audioEmitter = { stop: jest.fn() };
+    CutsceneManager.clearPendingDialog = jest.fn();
+    CutsceneManager.clearParticipantRetry = jest.fn();
+    CutsceneManager.showEquippedItemsAfterDialog = jest.fn();
+    CutsceneManager.dialog = {
+      scripts: {},
+      stuntActors: new Map(),
+      releaseStuntActors: jest.fn(),
+      getConversationType: () => 0,
+    } as any;
+  });
+
+  function makeCreature(id: number, anim: number, opts: { dead?: boolean } = {}): any {
+    const creature: any = {
+      id,
+      objectType: GameObjectType.GameObject | GameObjectType.Creature,
+      animationState: { index: anim },
+      dialogAnimation: { name: 'cut' },
+      isDead: () => !!opts.dead,
+      isDebilitated: () => false,
+      onEndDialog: jest.fn(),
+    };
+    creature.setAnimationState = jest.fn((s: number) => { creature.animationState.index = s; });
+    return creature;
+  }
+
+  test('speaker, listener and animated participants return to the default idle', () => {
+    const speaker = makeCreature(10, ModuleCreatureAnimState.TALK_NORMAL);
+    const listener = makeCreature(1, ModuleCreatureAnimState.LISTEN);
+    const extra = makeCreature(20, ModuleCreatureAnimState.TALK_NORMAL);
+    CutsceneManager.owner = speaker;
+    CutsceneManager.listener = listener;
+    CutsceneManager.dialogAnimParticipants = [extra];
+
+    CutsceneManager.endConversation(false);
+
+    for(const c of [speaker, listener, extra]){
+      expect(c.setAnimationState).toHaveBeenCalledWith(ModuleCreatureAnimState.PAUSE);
+      expect(c.dialogAnimation).toBeNull();
+    }
+  });
+
+  test('a creature already idle is left alone', () => {
+    const idle = makeCreature(10, ModuleCreatureAnimState.PAUSE);
+    CutsceneManager.owner = idle;
+    CutsceneManager.listener = idle;
+
+    CutsceneManager.endConversation(false);
+
+    expect(idle.setAnimationState).not.toHaveBeenCalled();
+  });
+
+  test('a dead participant keeps its pose', () => {
+    const owner = makeCreature(10, ModuleCreatureAnimState.TALK_NORMAL);
+    const corpse = makeCreature(20, ModuleCreatureAnimState.DEAD, { dead: true });
+    CutsceneManager.owner = owner;
+    CutsceneManager.listener = owner;
+    CutsceneManager.dialogAnimParticipants = [corpse];
+
+    CutsceneManager.endConversation(false);
+
+    expect(corpse.setAnimationState).not.toHaveBeenCalled();
+  });
+
+  test('a bark leaves animations alone', () => {
+    const owner = makeCreature(10, ModuleCreatureAnimState.TALK_NORMAL);
+    CutsceneManager.owner = owner;
+    CutsceneManager.listener = owner;
+    CutsceneManager.cutsceneMode = CutsceneMode.BARK;
+
+    CutsceneManager.endConversation(false);
+
+    expect(owner.setAnimationState).not.toHaveBeenCalled();
   });
 });
