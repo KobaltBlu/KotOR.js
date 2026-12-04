@@ -159,6 +159,16 @@ export function probeOrigin(box: Box3, floor: readonly Vector3[] = [], out = new
   return out;
 }
 
+/** A reflective material's measurement, for debugging. */
+export interface ProbeGainReport {
+  room: string;
+  envmap: string;
+  gain: number | null;
+  envmapMean: number;
+  probeMean: number;
+  hemisphere: [number, number, number, number];
+}
+
 interface ReflectiveMaterial {
   material: Mesh['material'];
   original: MaterialTexture;
@@ -166,6 +176,9 @@ interface ReflectiveMaterial {
   facing: SurfaceFacing;
   /** Brightness scale from the last measurement; null keeps the envmap. */
   gain: number | null;
+  /** Mean luminance of the envmap and of the probe, as last measured. */
+  envmapMean: number;
+  probeMean: number;
 }
 
 interface RoomProbe {
@@ -239,7 +252,7 @@ export class GpuReflectionProbes {
       const env = material.textures.get('envMap');
       if (!env || !material.defines.USE_ENVMAP || material.defines.USE_WATER) return;
       let entry = materials.find((m) => m.material === material);
-      if (!entry) materials.push(entry = { material, original: env, facing: { normal: new Vector3(), area: 0 }, gain: null });
+      if (!entry) materials.push(entry = { material, original: env, facing: { normal: new Vector3(), area: 0 }, gain: null, envmapMean: 0, probeMean: 0 });
       addSurfaceFacing(geometry, node.matrixWorld, entry.facing);
     });
     // A new room may show up in the others' captures.
@@ -270,10 +283,15 @@ export class GpuReflectionProbes {
   get capturedCount(): number { let n = 0; for (const p of this.probes.values()) if (p.captured && p.measured) n++; return n; }
 
   /** Each room's reflective materials and the brightness scale they took (debugging). */
-  get gains(): { room: string; texture: string; gain: number | null; hemisphere: number[] }[] {
-    const out: { room: string; texture: string; gain: number | null; hemisphere: number[] }[] = [];
+  get gains(): ProbeGainReport[] {
+    const out: ProbeGainReport[] = [];
     for (const probe of this.probes.values()) {
-      for (const m of probe.materials) out.push({ room: probe.name, texture: m.original.texture.descriptor.label ?? '', gain: m.gain, hemisphere: facingHemisphere(m.facing) });
+      for (const m of probe.materials) {
+        out.push({
+          room: probe.name, envmap: m.original.texture.descriptor.label ?? '', gain: m.gain,
+          envmapMean: m.envmapMean, probeMean: m.probeMean, hemisphere: facingHemisphere(m.facing),
+        });
+      }
     }
     return out;
   }
@@ -396,7 +414,9 @@ export class GpuReflectionProbes {
       if (this.probes.get(probe.name) !== probe || probe.serial !== serial || !probe.captured) return;
       probe.materials.forEach((m, k) => {
         const mean = (at: number): number => sums[at + 1] > 0 ? sums[at] / sums[at + 1] : 0;
-        m.gain = probeGain(mean(k * 4), mean(k * 4 + 2));
+        m.envmapMean = mean(k * 4);
+        m.probeMean = mean(k * 4 + 2);
+        m.gain = probeGain(m.envmapMean, m.probeMean);
       });
       probe.measured = true;
     }, () => { readback.destroy(); done(); });
