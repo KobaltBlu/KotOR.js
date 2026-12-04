@@ -1250,6 +1250,37 @@ export class CutsceneManager {
   }
 
   /**
+   * Objects whose end-dialogue script runs when a conversation ends.
+   *
+   * A bark tells only its owner. A conversation that ends normally tells every
+   * creature (party included) and placeable in the owner's area, not only its
+   * speakers: bystanders the conversation turned hostile start their fight from
+   * that script. An aborted conversation keeps to its speakers.
+   */
+  static collectEndDialogTargets(speakers: GameObject[], wasBark: boolean, aborted: boolean): GameObject[] {
+    if(wasBark){
+      return speakers.slice(0, 1);
+    }
+    const targets = speakers.slice();
+    if(aborted){
+      return targets;
+    }
+    const push = (obj: GameObject | undefined) => {
+      if(obj && targets.indexOf(obj) < 0) targets.push(obj);
+    };
+    const area = (speakers[0] as any)?.area || GameState.module?.area;
+    if(!area){
+      return targets;
+    }
+    for(const creature of area.creatures || []) push(creature);
+    for(const member of GameState.PartyManager?.party || []){
+      if(!member?.area || member.area === area) push(member);
+    }
+    for(const placeable of area.placeables || []) push(placeable);
+    return targets;
+  }
+
+  /**
    * End the conversation
    * @param aborted - Whether the conversation was aborted
    */
@@ -1257,16 +1288,16 @@ export class CutsceneManager {
     const wasBark = this.cutsceneMode == CutsceneMode.BARK;
     const hadPendingPartySwitch = !!this.pendingPartyDialogSwitch;
     // Capture before teardown — ScriptEndDialogu / k_def_endconv (master 1011)
-    const endDialogTargets: GameObject[] = [];
-    const pushEndDialog = (obj: GameObject | undefined) => {
-      if(!obj || endDialogTargets.indexOf(obj) >= 0) return;
-      endDialogTargets.push(obj);
+    const speakers: GameObject[] = [];
+    const pushSpeaker = (obj: GameObject | undefined) => {
+      if(obj && speakers.indexOf(obj) < 0) speakers.push(obj);
     };
-    pushEndDialog(this.owner);
-    pushEndDialog(this.listener);
+    pushSpeaker(this.owner);
+    pushSpeaker(this.listener);
     for(let i = 0; i < this.dialogAnimParticipants.length; i++){
-      pushEndDialog(this.dialogAnimParticipants[i]);
+      pushSpeaker(this.dialogAnimParticipants[i]);
     }
+    const endDialogTargets = this.collectEndDialogTargets(speakers, wasBark, aborted);
 
     this.pendingPartyDialogSwitch = undefined;
     this.active = false;
@@ -1297,7 +1328,7 @@ export class CutsceneManager {
     this.state = ConversationState.INVALID;
 
     if(!wasBark){
-      this.resetDialogIdleAnimations(endDialogTargets);
+      this.resetDialogIdleAnimations(speakers);
     }
 
     if(this.dialog){
