@@ -75,3 +75,50 @@ describe('pathPointDfsSearch', () => {
     expect(result.end).toBe(destination);
   });
 });
+
+describe('pathPointDfsSearch deepening', () => {
+  const cost = (from: any, to: any) => ({ cost: from.vector.distanceTo(to.vector) });
+
+  test('reaches a goal close in a straight line but a long walk round', () => {
+    // TSL 101PER: the medbay console is a metre or two through the corridor
+    // wall, but the walk goes round through the medbay door. Each round only
+    // adds a quarter of the straight-line distance to the budget.
+    const origin = node(0, 0);
+    const destination = node(1, 0);
+    const a = node(0, 20);
+    const b = node(1, 20);
+    link(origin, a);
+    link(a, b);
+    link(b, destination);
+
+    const result = pathPointDfsSearch({
+      origin: origin as any,
+      destination: destination as any,
+      evaluateEdge: cost,
+      timeBudgetMs: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.end).toBe(destination);
+  });
+
+  test('gives up on a goal it cannot reach', () => {
+    const origin = node(0, 0);
+    const a = node(0, 5);
+    const b = node(5, 5);
+    link(origin, a);
+    link(a, b);
+    link(b, origin);
+    const destination = node(1, 0);
+
+    const result = pathPointDfsSearch({
+      origin: origin as any,
+      destination: destination as any,
+      evaluateEdge: cost,
+      timeBudgetMs: 0,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.timedOut).toBe(false);
+  });
+});

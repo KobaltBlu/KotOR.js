@@ -42,7 +42,6 @@ type Successor = {
 };
 
 const MAX_VISITS = 0xfff;
-const MAX_ROUNDS = 16;
 const MAX_DEPTH = 256;
 /** Default sync budget — enough for typical areas without hitching the frame. */
 const DEFAULT_TIME_BUDGET_MS = 12;
@@ -104,7 +103,11 @@ export function pathPointDfsSearch(options: {
     table.reset();
   }
 
-  for(let round = 0; round < MAX_ROUNDS; round++){
+  // Deepen until the goal is found, a round overflows its visit or depth
+  // limit, or the time slice runs out (the caller resumes from the budget). A
+  // goal a short way off in a straight line can need a long walk round (a
+  // console behind a wall, reached through a door), so there is no round cap.
+  for(;;){
     if(timedOut()){
       hitTimeLimit = true;
       break;
@@ -112,6 +115,9 @@ export function pathPointDfsSearch(options: {
 
     let visits = 0;
     let abort = false;
+    // Whether this round's budget stopped any branch; if none, a bigger
+    // budget reaches nothing new.
+    let budgetCut = false;
     const onPath = new Set<PathPoint>();
 
     const dfs = (node: PathPoint, gCost: number, remaining: number, depth: number): boolean => {
@@ -140,6 +146,7 @@ export function pathPointDfsSearch(options: {
       }
 
       if(remaining < distGoal){
+        budgetCut = true;
         return false;
       }
 
@@ -200,6 +207,7 @@ export function pathPointDfsSearch(options: {
 
     if(abort && !hitTimeLimit) break;
     if(hitTimeLimit) break;
+    if(!budgetCut) break;
     budget += budgetStep;
   }
 
