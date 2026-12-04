@@ -1,4 +1,5 @@
 import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
+import { isWorldDialogStuntAnimation } from "@engine/module/animation/world-space-dialog-animation";
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -1561,6 +1562,7 @@ export class CutsceneManager {
         looping: looping ? '1' : '0',
         fireforget: looping ? '0' : '1',
         dialog: '1',
+        worldSpace: isWorldDialogStuntAnimation(index),
       };
     } else if (index >= 10000) {
       const animations2DA = GameState.TwoDAManager.datatables.get('animations');

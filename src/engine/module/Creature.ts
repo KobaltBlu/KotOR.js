@@ -1197,6 +1197,7 @@ export class Creature extends GameObject {
       this.animationService.promoteIdleCombatAnimation();
 
       this.animationService.updateAnimationState();
+      this.animationService.updateWorldSpaceAnimationPose();
       this.equipmentService.updateItems(delta);
 
       if(this.model instanceof GpuOdysseyModel && this.model.bonesInitialized){

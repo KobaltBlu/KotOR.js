@@ -30,6 +30,12 @@ import {
 } from '@engine/module/animation/combat-wield-digit';
 import type { CreatureAnimationContext } from '@engine/module/animation/CreatureAnimationContext';
 import { resolveCreatureAnimation } from '@engine/module/animation/resolveCreatureAnimation';
+import {
+  applyWorldOriginPose,
+  beginWorldSpaceAnimationPose,
+  endWorldSpaceAnimationPose,
+  isWorldDialogStuntAnimation,
+} from '@engine/module/animation/world-space-dialog-animation';
 import { resolveDebilitatedCreatureAnimation } from '@engine/module/animation/resolveDebilitatedCreatureAnimation';
 import {
   resolvePlaybackMode,
@@ -281,6 +287,9 @@ export class CreatureAnimationService {
                 // or a fire-forget clip never ends and WAIT_ANIM never clears.
                 this.host.model.playAnimation( _newAnim, isAnimation2DAFlagSet(this.host.dialogAnimation.data.looping) );
                 this.host.dialogAnimation.started = true;
+                if((this.host.dialogAnimation.data as { worldSpace?: boolean }).worldSpace){
+                  this.beginWorldSpaceAnimation(_newAnim);
+                }
               }else{
                 //Kill the dialogAnimation if the animation isn't valid
                 this.host.dialogAnimation = null;
@@ -704,10 +713,43 @@ export class CreatureAnimationService {
       animation: anim,
       data: {
         fireforget: looping ? 0 : 1,
-        looping: looping ? 1 : 0
+        looping: looping ? 1 : 0,
+        worldSpace: isWorldDialogStuntAnimation(animationId),
       } as any,
       started: false,
     };
+  }
+
+  /** Draw the model from the world origin while a world-space CUT clip plays. */
+  beginWorldSpaceAnimation(animation: OdysseyModelAnimation){
+    const model = this.host.model;
+    if(!model) return;
+    if(this.host.worldSpaceAnimationPose){
+      endWorldSpaceAnimationPose(model, this.host.worldSpaceAnimationPose);
+    }
+    this.host.worldSpaceAnimationPose = beginWorldSpaceAnimationPose(model, animation);
+    this.updateWorldSpaceAnimationPose();
+  }
+
+  /**
+   * Keep a world-space CUT clip at the world origin however the creature
+   * moves or turns, and give the model its own pose back once another
+   * animation takes over.
+   */
+  updateWorldSpaceAnimationPose(){
+    const pose = this.host.worldSpaceAnimationPose;
+    if(!pose) return;
+    const model = this.host.model;
+    if(!model){
+      this.host.worldSpaceAnimationPose = undefined;
+      return;
+    }
+    if(model.animationManager?.currentAnimation === pose.animation){
+      applyWorldOriginPose(model, this.host.container);
+      return;
+    }
+    endWorldSpaceAnimationPose(model, pose);
+    this.host.worldSpaceAnimationPose = undefined;
   }
 
   dialogPlayAnimation(data: SWAnimation = {} as SWAnimation){
