@@ -297,7 +297,8 @@ export class DLGNode {
     const speaker = this.speaker || (this.nodeType == DLGNodeType.REPLY ? GameState.PartyManager.getCurrentPlayer() : this.speaker);
     if(this.quest){
       const allowOverrideHigher = false;
-      GameState.JournalManager.AddJournalQuestEntry(this.quest, this.questEntry, allowOverrideHigher);
+      const fromDialog = true;
+      GameState.JournalManager.AddJournalQuestEntry(this.quest, this.questEntry, allowOverrideHigher, fromDialog);
     }
     // GiveDialogPlotXP
     this.awardPlotIndexXP();

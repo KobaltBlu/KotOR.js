@@ -5,12 +5,14 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const giveXP = jest.fn();
+const updateStatus = jest.fn();
 const plotsByIndex: Record<number, { xp: number }> = { 7: { xp: 200 } };
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     UINotificationManager: { EnableUINotificationIconType: () => {} },
-    StatusSummaryManager: undefined,
+    StatusSummaryManager: { UpdateStatus: (id: number, value?: number) => updateStatus(id, value) },
+    GameKey: "KOTOR",
     PartyManager: { GiveXP: (xp: number) => giveXP(xp) },
     module: undefined,
     SWRuleSet: {
@@ -23,6 +25,7 @@ jest.mock("@engine/runtime/GameState", () => ({
 }));
 
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine";
 import { JournalManager } from "@engine/managers/JournalManager";
 import { JournalCategory } from "@engine/world/JournalCategory";
 import { JournalCategoryEntry } from "@engine/world/JournalCategoryEntry";
@@ -48,6 +51,8 @@ describe("JournalManager.AddJournalQuestEntry", () => {
     JournalManager.Entries = [];
     JournalManager.Categories = [quest("czerka_attack", 7, [[10, 0], [30, 0.5], [40, 1]])];
     giveXP.mockClear();
+    updateStatus.mockClear();
+    (GameState as any).GameKey = GameEngineType.KOTOR;
   });
 
   it("updates a quest that has no plot.2da label", () => {
@@ -127,5 +132,33 @@ describe("JournalManager.AddJournalQuestEntry", () => {
     const struct = JournalManager.GeJournalEntryByTag("czerka_attack").toStruct();
     const loaded = JournalEntry.FromStruct(struct);
     expect(JournalManager.GetQuestEntryXP(loaded)).toBe(100);
+  });
+
+  describe("Status Summary XP", () => {
+    const xpStatus = () => updateStatus.mock.calls.filter(([id]) => id === 2).map(([, v]) => v);
+
+    it("K1 script updates award XP without listing it", () => {
+      JournalManager.AddJournalQuestEntry("czerka_attack", 30);
+      expect(giveXP).toHaveBeenLastCalledWith(100);
+      expect(xpStatus()).toEqual([]);
+    });
+
+    it("K1 conversation updates list the XP", () => {
+      JournalManager.AddJournalQuestEntry("czerka_attack", 30, false, true);
+      expect(xpStatus()).toEqual([100]);
+    });
+
+    it("TSL lists the XP for script and conversation updates", () => {
+      (GameState as any).GameKey = GameEngineType.TSL;
+      JournalManager.AddJournalQuestEntry("czerka_attack", 30);
+      JournalManager.AddJournalQuestEntry("czerka_attack", 40, false, true);
+      expect(xpStatus()).toEqual([100, 200]);
+    });
+
+    it("no XP, no XP line", () => {
+      (GameState as any).GameKey = GameEngineType.TSL;
+      JournalManager.AddJournalQuestEntry("czerka_attack", 10, false, true);
+      expect(xpStatus()).toEqual([]);
+    });
   });
 });

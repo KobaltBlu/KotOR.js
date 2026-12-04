@@ -9,6 +9,7 @@ import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameState } from "@engine/runtime/GameState";
 import { StatusUpdate } from "@engine/rules/statusSummary";
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
+import { GameEngineType } from "@core/enums/engine";
 
 /** module world-notice entry (AddJournalWorldEntry*). */
 export interface JournalWorldEntry {
@@ -93,9 +94,10 @@ export class JournalManager {
    * global.jrl, not plot.2da (TSL's plot.2da has no quest labels).
    * Without allowOverrideHigher the state only moves forward from the current
    * state (0 for a quest not in the journal yet); a repeat changes nothing.
-   * Each update awards the quest's stored entry XP.
+   * Each update awards the quest's stored entry XP. The Status Summary lists
+   * that XP for conversation updates, and for script updates in TSL only.
    */
-  static AddJournalQuestEntry(szPlotID: string = '', state: number = 0, allowOverrideHigher: boolean = false): boolean {
+  static AddJournalQuestEntry(szPlotID: string = '', state: number = 0, allowOverrideHigher: boolean = false, fromDialog: boolean = false): boolean {
     szPlotID = String(szPlotID ?? '');
     state = Math.abs(state | 0);
 
@@ -123,6 +125,9 @@ export class JournalManager {
     const xp = JournalManager.GetQuestEntryXP(entry);
     if(xp !== 0){
       GameState.PartyManager?.GiveXP?.(xp);
+      if(fromDialog || GameState.GameKey == GameEngineType.TSL){
+        GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.XP, xp);
+      }
     }
     return true;
   }
