@@ -1232,9 +1232,11 @@ export class CutsceneManager {
       console.error(e);
     }
 
-    // ShowDialogReplies — swap speaker/listener then
-    // UpdateShotCamera with the first reply's camera fields.
-    this.setReplyCamera(entry, reply);
+    // Listing the replies frames the first reply's shot in a conversation; a
+    // computer keeps the entry's shot (its live feed) until a reply is picked.
+    if(this.dialog.getConversationType() != DLGConversationType.COMPUTER){
+      this.setReplyCamera(entry, reply);
+    }
 
     if(this.dialog.getConversationType() == DLGConversationType.COMPUTER){
       GameState.MenuManager.InGameComputer.setReplies(selectable);
