@@ -29,7 +29,8 @@ import {
   pathHopsAreWalkClear,
 } from "@engine/pathfinding/path-hops-clear";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
-import { findOpeningDoorOnLine } from "@engine/pathfinding/door-opening";
+import { findOpeningDoorOnLine, isDoorAboutToOpen } from "@engine/pathfinding/door-opening";
+import type { Door } from "@engine/module/Door";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
 import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
 import { isStrandedWalkGoal, isWalkIslandFace } from "@engine/pathfinding/walk-islands";
@@ -169,6 +170,14 @@ export class ActionMoveToPoint extends Action {
   /** Detours taken to get out of such a stall (see {@link DRIVE_STALL_MAX_ESCAPES}). */
   driveStallEscapes = 0;
 
+  /**
+   * A door that blocked the last step while it was swinging open. The mover
+   * stands in its pause pose until the door is open, the way the game's walk
+   * update stops a creature whose step hits something that is not a creature,
+   * instead of running in place against it or detouring away from it.
+   */
+  waitingForDoor: Door | undefined;
+
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(actionId, groupId);
     this.type = ActionType.ActionMoveToPoint;
@@ -291,6 +300,14 @@ export class ActionMoveToPoint extends Action {
       }
     }
 
+    if(this.waitingForDoor){
+      if(isDoorAboutToOpen(this.waitingForDoor)){
+        this.pauseWalkInPlace(this.owner);
+        return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.FAILED : ActionStatus.IN_PROGRESS;
+      }
+      this.waitingForDoor = undefined;
+    }
+
     if(!this.computedPath?.points?.length){
       // Body-blocked (the walk tick dropped the path): wait for the retry
       // cadence. The walk tick already paused the creature; the move timeout
@@ -348,6 +365,7 @@ export class ActionMoveToPoint extends Action {
     const distance = Utility.Distance2D(this.owner.position, this.target_position);
     if(distance > (this.computedPath.points.length > 1 ? 0.5 : range)){
       let walkResult: CreatureWalkResult | undefined;
+      let stepGoal: Vector3 | undefined;
       const stepFromX = this.owner.position.x;
       const stepFromY = this.owner.position.y;
 
@@ -355,11 +373,13 @@ export class ActionMoveToPoint extends Action {
       if(point){
         const pointDistance = Utility.Distance2D(this.owner.position, point.vector);
         if(!this.isPathPointReached(this.owner, pointDistance, range)){
+          stepGoal = point.vector;
           walkResult = this.stepWalkUpdate(this.owner, point.vector, run, delta);
         }else{
           this.computedPath.pop();
           const next = this.computedPath.points[0];
           if(next){
+            stepGoal = next.vector;
             walkResult = this.stepWalkUpdate(this.owner, next.vector, run, delta);
           }
         }
@@ -367,6 +387,13 @@ export class ActionMoveToPoint extends Action {
 
       if(walkResult === CreatureWalkResult.ARRIVED){
         this.consumeArrivedPathPoint(this.owner, range);
+      }else if(
+        walkResult === CreatureWalkResult.BLOCKED &&
+        (this.waitingForDoor = findOpeningDoorOnLine(this.owner.area, this.owner.position, stepGoal ?? this.target_position))
+      ){
+        // Walked into a door that is still swinging open: stand and wait.
+        this.driveStallTime = 0;
+        this.pauseWalkInPlace(this.owner);
       }else if(walkResult === CreatureWalkResult.BLOCKED){
         // null = keep walking; COMPLETE / FAILED (undefined) = terminal
         const blockedStatus = this.handleWalkmeshBlocked(

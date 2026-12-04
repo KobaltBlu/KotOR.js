@@ -118,11 +118,14 @@ export class CreatureAnimationService {
 
     if(this.host.animationState.animation){
       const desiredName = this.host.animationState.animation.name?.toLowerCase();
-      // During base crossfade, oldest run may still be on the stack; treat desired
-      // as playing if any active base run has that name (not only getAnimationName).
+      // The desired clip is playing when it leads the base stack, even if a
+      // finished clip above it is still fading out (getAnimationName names that
+      // one). Lower on the stack under a newer clip crossfading in, it is being
+      // faded out: a run that stops then starts again within the crossfade
+      // would otherwise keep easing into the pause pose while it moves.
       const playingOnStack =
         !!desiredName &&
-        !!this.host.model.animationManager?.hasActiveBaseNamed?.(desiredName);
+        !!this.host.model.animationManager?.isLeadingBaseNamed?.(desiredName);
       const nameMatches =
         !!desiredName &&
         currentAnimation?.toLowerCase() === desiredName;
