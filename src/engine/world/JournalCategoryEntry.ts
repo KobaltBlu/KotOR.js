@@ -8,6 +8,8 @@ export class JournalCategoryEntry {
   id: number = 0;
   text: CExoLocString = new CExoLocString();
   xp_percentage: number = 0;
+  /** global.jrl had an XP_Percentage field for this state. */
+  hasXPPercentage: boolean = false;
 
   toStruct(id: number = 0): GFFStruct {
     const struct = new GFFStruct(id);
@@ -24,7 +26,10 @@ export class JournalCategoryEntry {
       if(struct.hasField('End'))            entry.end           = struct.getFieldByLabel('End')?.getValue();
       if(struct.hasField('ID'))             entry.id            = struct.getFieldByLabel('ID')?.getValue();
       if(struct.hasField('Text'))           entry.text          = struct.getFieldByLabel('Text')?.getCExoLocString();
-      if(struct.hasField('XP_Percentage'))  entry.xp_percentage = struct.getFieldByLabel('XP_Percentage')?.getValue();
+      if(struct.hasField('XP_Percentage')){
+        entry.xp_percentage = struct.getFieldByLabel('XP_Percentage')?.getValue();
+        entry.hasXPPercentage = true;
+      }
     }
     return entry;
   }
