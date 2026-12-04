@@ -45,6 +45,12 @@ export class Mesh extends Node {
    * bounding sphere's centre (e.g. a world-space particle emitter's origin).
    */
   sortCenter: Vector3 | null = null;
+  /**
+   * World units taken off the sort depth: among transparents at the same
+   * depth, a larger bias draws later (e.g. a second pass over the same
+   * particles).
+   */
+  sortBias = 0;
 
   constructor(public geometry: Geometry, public material: Material) {
     super();

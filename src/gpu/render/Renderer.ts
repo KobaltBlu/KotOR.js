@@ -951,6 +951,7 @@ export class Renderer {
       item.depth = mesh.sortCenter
         ? mesh.sortCenter.distanceTo(camera.position)
         : boundsSortDepth(world.center.distanceTo(camera.position), world.radius);
+      item.depth -= mesh.sortBias;
       item.indirect = -1;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
       if (mesh.material.distortionMask) {

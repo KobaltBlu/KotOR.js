@@ -168,7 +168,7 @@ describe("GPU particle packing", () => {
     const e = new OdysseyParticleEmitter(emitterNode({ blendMode: 'Punch-Through', flags: { isTinted: true } }, [[OdysseyModelControllerType.Mass, 1]]), seeded());
     e.tick(0.1, at(2, 3, 4));
     const header = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { r: 0.5, g: 0.25, b: 1 });
-    expect(header[11]).toBe(0.5); // alpha test
+    expect(header[11]).toBe(0); // punch-through alpha reference (set from the texture)
     expect(header[28]).toBe(2); // grid x
     expect(header[39]).toBe(1); // render mode 'Normal'
     expect(header[43]).toBe(1); // tinted
