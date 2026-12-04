@@ -16,6 +16,7 @@ import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimatio
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { GpuOdysseyModel, GpuOdysseyNode } from "@engine/render/gpu/GpuOdysseyModel";
+import { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 
 const textures = {
@@ -179,6 +180,25 @@ describe("GpuOdysseyModel", () => {
     expect(body.nodes.get("neck")).not.toBe(bodyNeck);
     expect(body.nodes.get("face")).toBeDefined();
     expect(body.attachHead(head)).toBe(false);
+  });
+
+  it("keeps the head's copies of the headhook's ancestors out of its own clips", async () => {
+    // head: root → torso (a copy of the body's headhook ancestor) → neck.
+    const neck = node("neck", 2);
+    const torso = node("torso", 1, {}, [neck]);
+    const headMdl = {
+      rootNode: node("head", 0, {}, [torso]), names: ["head", "torso", "neck"], animations: [],
+      geometryHeader: { modelName: "head" }, modelHeader: { superModelName: "NULL" },
+    } as unknown as OdysseyModel;
+    const body = await GpuOdysseyModel.create(bodyModel(), textures);
+    const head = await GpuOdysseyModel.create(headMdl, textures);
+    body.attachHead(head);
+    const headTorso = head.nodes.get("torso")!;
+    expect(body.nodes.get("torso")).not.toBe(headTorso);
+    expect(head.appliesControllerKind(BoundControllerKind.TransformOri, headTorso)).toBe(false);
+    expect(head.appliesControllerKind(BoundControllerKind.TransformPos, headTorso)).toBe(false);
+    expect(head.appliesControllerKind(BoundControllerKind.TransformOri, head.nodes.get("neck"))).toBe(true);
+    expect(body.appliesControllerKind(BoundControllerKind.TransformOri, body.nodes.get("torso"))).toBe(true);
   });
 
   it("composes head look onto the head's hturn_g after animation", async () => {
