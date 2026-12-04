@@ -38,6 +38,8 @@ export enum ModuleItemProperty {
   DecreaseAbilityScore = 19,
   DecreasedSkill = 21,
   Disguise = 59,
+  /** TSL: cuts doors and placeables open (the plasma torch). */
+  DoorCutting = 64,
   Droid_Repair_Kit = 58,
   Enhancement = 5,
   EnhancementAlignmentGroup = 6,

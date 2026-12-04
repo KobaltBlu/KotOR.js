@@ -21,6 +21,7 @@ import {
   mitigateDamageAmount,
   scaleDamageChannels,
 } from "@engine/combat/damage-mitigation";
+import { getDoorCuttingDamage } from "@engine/combat/door-cutting";
 import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effect-bonuses";
 import type { EffectDamageShield } from "@engine/effects/EffectDamageShield";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
@@ -506,7 +507,15 @@ export class CombatAttackData {
         // Immunity / resistance / reduction key off the weapon's damage
         // type only (bludgeoning when unarmed), not bonus damage channels.
         const flags = (this.attackWeapon?.getDamageFlags?.() | 0) || 1;
-        const mitigated = mitigateDamageAmount(target, this.getTotalDamage(), flags, 0);
+        let mitigated = mitigateDamageAmount(target, this.getTotalDamage(), flags, 0);
+        // A door cutting weapon takes a door or placeable's whole HP.
+        const cutting = getDoorCuttingDamage(this.attackWeapon, target);
+        if(cutting !== undefined){
+          mitigated = cutting;
+          if(this.getTotalDamage() <= 0){
+            channels[damageTypeFlagToChannel(flags)] = 1;
+          }
+        }
         scaleDamageChannels(channels, mitigated);
         for(let i = 0; i < 15; i++){
           this.damageList[i].setDamage(channels[i]);
