@@ -119,7 +119,7 @@ function closedDoorBlocksLine(
 
   // Empty / missing open-state mesh → clear (LoadMesh with no faces)
   if(!wok?.faces?.length){
-    if(typeof door.isOpen === 'function' && door.isOpen()) return false;
+    if(door.isPassable?.() ?? door.isOpen?.()) return false;
   }else{
     // Refresh LocalToWorld on the mesh under test (door pose + BWM header.position)
     composeDoorWalkmeshLocalToWorld(

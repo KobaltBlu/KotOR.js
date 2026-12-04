@@ -204,3 +204,41 @@ describe("open door jamb still clears doorway", () => {
     expect(result.clear).toBe(true);
   });
 });
+
+describe("destroyed door", () => {
+  it("does not block the doorway once cut or bashed through", () => {
+    const doorPos = new Vector3(-22.3, -9.1, 9.06);
+    const door = {
+      id: 88,
+      position: doorPos,
+      rotation: new Euler(0, 0, Math.PI / 4),
+      facing: Math.PI / 4,
+      box: new Box3(
+        new Vector3(doorPos.x - 1.5, doorPos.y - 1.5, doorPos.z - 0.5),
+        new Vector3(doorPos.x + 1.5, doorPos.y + 1.5, doorPos.z + 3),
+      ),
+      // DESTROYED has no walkmesh and is not an open state.
+      isOpen: () => false,
+      isPassable: () => true,
+      getWalkmeshForOpenState: (): undefined => undefined,
+      collisionManager: { walkmesh: undefined },
+    } as unknown as Door;
+    const area = {
+      doors: [door],
+      placeables: [],
+      staticBlockerGridDirty: true,
+    } as unknown as Area;
+    const from = new Vector3(doorPos.x + 2, doorPos.y + 2, doorPos.z);
+    const to = new Vector3(doorPos.x - 2, doorPos.y - 2, doorPos.z);
+
+    const result = isStaticWalkClearDetailed(area, from, to, {
+      personalSpace: 0.3,
+      skipMesh: true,
+    });
+    expect(result.clear).toBe(true);
+
+    (door as any).isPassable = () => false;
+    (area as any).staticBlockerGridDirty = true;
+    expect(isStaticWalkClearDetailed(area, from, to, { personalSpace: 0.3, skipMesh: true }).clear).toBe(false);
+  });
+});

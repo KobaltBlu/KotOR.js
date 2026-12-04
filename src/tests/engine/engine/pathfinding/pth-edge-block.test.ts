@@ -49,6 +49,11 @@ describe("isPthEdgeBlockedByObject (GenerateSuccessors)", () => {
     expect(isPthEdgeBlockedByObject(makeDoor(false, 1, true, true))).toBe(false);
   });
 
+  it("allows edge through a locked door that was cut or bashed through", () => {
+    const door = { ...makeDoor(false, 1, true), isPassable: () => true } as unknown as Door;
+    expect(isPthEdgeBlockedByObject(door)).toBe(false);
+  });
+
   it("rejects edge when blocker is a placeable", () => {
     expect(isPthEdgeBlockedByObject(makePlaceable())).toBe(true);
   });

@@ -360,6 +360,15 @@ export class Door extends GameObject {
   }
 
   /**
+   * True when nothing stops walking through the door: it is open, or it was
+   * destroyed (bashed or cut through), which drops its walkmesh just as
+   * opening does.
+   */
+  isPassable(){
+    return this.isOpen() || this.openState == ModuleDoorOpenState.DESTROYED;
+  }
+
+  /**
    * Door open-state walkmesh for static walk blockers.
    * Missing open1/open2 BWM must NOT fall back to closed — LoadMesh leaves
    * an empty mesh for that slot, and static walk blockers with no faces returns clear.
