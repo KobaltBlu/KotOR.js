@@ -215,6 +215,11 @@ interface RoomProbe {
   name: string;
   box: Box3;
   origin: Vector3;
+  /** The room's walkable face centres in world space, as they are now. */
+  floor: () => readonly Vector3[];
+  /** The rooms its VIS says it sees, as they are now. */
+  linked: () => readonly string[];
+  /** The rooms the last capture drew: itself and those it sees. */
   groups: Set<string>;
   cube: Texture;
   materials: ReflectiveMaterial[];
@@ -270,10 +275,11 @@ export class GpuReflectionProbes {
   }
 
   /**
-   * Track a built room. `linked` are the rooms its VIS says it sees;
-   * `floor` its walkable face centres in world space.
+   * Track a built room. `linked` gives the rooms its VIS says it sees and
+   * `floor` its walkable face centres in world space. Both are asked at each
+   * capture: a room's walkmesh and links can arrive after its model is built.
    */
-  addRoom(name: string, group: Node, linked: readonly string[], floor: readonly Vector3[] = []): void {
+  addRoom(name: string, group: Node, linked: () => readonly string[] = () => [], floor: () => readonly Vector3[] = () => []): void {
     if (this.probes.has(name)) return;
     const materials: ReflectiveMaterial[] = [];
     const box = new Box3();
@@ -294,7 +300,7 @@ export class GpuReflectionProbes {
     this.invalidate();
     if (!materials.length || box.isEmpty()) return;
     this.probes.set(name, {
-      name, box, origin: probeOrigin(box, floor), groups: new Set([name, ...linked]),
+      name, box, origin: probeOrigin(box, floor()), floor, linked, groups: new Set([name]),
       cube: new Texture(this.device, {
         label: `probe ${name}`, size: [PROBE_SIZE, PROBE_SIZE, 6], format: 'rgba16float', mipLevelCount: PROBE_MIPS,
         usage: TextureUsage.TEXTURE_BINDING | TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC,
@@ -373,6 +379,12 @@ export class GpuReflectionProbes {
       layout: pipeline.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: face.createView() }, { binding: 1, resource: this.sampler }],
     });
+    // Stand on the floor as it is now: below it, the surfaces would reflect
+    // the room as seen from underneath.
+    probeOrigin(probe.box, probe.floor(), probe.origin);
+    probe.groups.clear();
+    probe.groups.add(probe.name);
+    for (const room of probe.linked()) probe.groups.add(room);
     for (let i = 0; i < 6; i++) {
       this.camera.setWorldMatrix(probeFaceMatrix(probe.origin, i, this.matrix));
       // Linear fog: the volumetric fog volume is the main camera's.
