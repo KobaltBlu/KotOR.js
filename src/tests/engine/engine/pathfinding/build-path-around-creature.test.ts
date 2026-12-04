@@ -92,6 +92,38 @@ describe("buildPathAroundCreature", () => {
     expect(distFirst).toBeLessThan(distDest);
   });
 
+  it("from inside the hex, detours from the nearest corner and keeps the path past the crossing", () => {
+    // 204TEL Vivarium: the PC stands beside Moza; the plotted path squeezes
+    // past her, leaves the hex once heading east, then runs on to the office.
+    const blockerPos = new Vector3(-29.05, -25.39, 0);
+    const tail = [
+      new Vector3(-22.4, -26, 0),
+      new Vector3(-22.5, -28.3, 0),
+      new Vector3(-64.8, -40.1, 0),
+    ];
+    const creature = makeCreature(new Vector3(-29.84, -25.59, 0), [
+      new Vector3(-29.42, -25.99, 0),
+      new Vector3(-29.43, -25.84, 0),
+      new Vector3(-29.07, -26.09, 0),
+      ...tail,
+    ]);
+    const blocker = { id: 9, position: blockerPos } as unknown as Creature;
+    creature.area.creatures = [blocker];
+
+    const result = buildPathAroundCreature(creature, blocker);
+
+    expect(result.spliced).toBe(true);
+    const pts = creature.getComputedPath()!.points.map((p) => p.vector);
+    // Nothing left to walk sits inside the two creatures' personal space.
+    for(const p of pts){
+      expect(p.distanceTo(blockerPos)).toBeGreaterThan(0.8);
+    }
+    // The route past the crossing survives instead of a straight line to the end.
+    expect(pts.slice(-3).map((p) => [p.x, p.y])).toEqual(tail.map((p) => [p.x, p.y]));
+    // The detour starts at the hex corner nearest the walker.
+    expect(pts[0].distanceTo(creature.position)).toBeLessThan(1.5);
+  });
+
   it("does not grow the path unboundedly across repeated miss attempts", () => {
     const creature = makeCreature(
       new Vector3(0, 0, 0),
