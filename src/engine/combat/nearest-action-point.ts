@@ -90,8 +90,13 @@ function pickNearestWalkable(
   for(let i = 0; i < candidates.length; i++){
     const raw = candidates[i];
     const walked = preferWalkable(area, raw);
-    // Reject snaps that drift far from the candidate (bad walkmesh shove)
-    if(walked.distanceToSquared(raw) > 1.0){
+    // Reject snaps that drift far from the candidate (bad walkmesh shove).
+    // Measured across the floor: a use point on a wall-mounted console sits
+    // about a metre above the floor it snaps down to, and that drop is not a
+    // shove.
+    const driftX = walked.x - raw.x;
+    const driftY = walked.y - raw.y;
+    if(driftX * driftX + driftY * driftY > 1.0){
       if(!area?.isPointWalkable?.(raw)){
         continue;
       }
