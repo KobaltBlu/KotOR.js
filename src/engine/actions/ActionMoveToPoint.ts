@@ -32,6 +32,7 @@ import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import { findOpeningDoorOnLine } from "@engine/pathfinding/door-opening";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
 import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
+import { isStrandedWalkGoal, isWalkIslandFace } from "@engine/pathfinding/walk-islands";
 import { ensureSafeStandingPosition } from "@engine/pathfinding/ensure-safe-standing";
 import {
   CreatureLocoState,
@@ -98,6 +99,9 @@ function snapLiveChaseDest(
 /**
  * PreferWalkable / tiny 0.05 snaps can leave a dest on a walk face whose
  * capsule overlaps NonWalk. Ring-search a capsule-safe dest nearby.
+ *
+ * A dest on a walkmesh island the walker is not on (the walkable top of a
+ * morgue slab a corpse lies on) cannot be planned to: look for one off it.
  */
 function snapCapsuleSafeDest(
   owner: Creature,
@@ -105,13 +109,16 @@ function snapCapsuleSafeDest(
 ): void {
   const area = owner.area;
   if(!area) return;
-  if(isSafeWalkPoint(area, dest, owner)) return;
+  const stranded = typeof area.findWalkFaceAt === 'function'
+    && isStrandedWalkGoal(area.findWalkFaceAt(dest), area.findWalkFaceAt(owner.position));
+  if(!stranded && isSafeWalkPoint(area, dest, owner)) return;
   const perspace = getPathPersonalSpace(owner) || 0.5;
   if(
     findOpenWalkLocation(area, dest, _safeDest, {
       radius: Math.max(2, perspace * 2),
       personalSpace: perspace,
       owner,
+      accept: stranded ? (p) => !isWalkIslandFace(area.findWalkFaceAt(p)) : undefined,
     })
   ){
     dest.copy(_safeDest);
