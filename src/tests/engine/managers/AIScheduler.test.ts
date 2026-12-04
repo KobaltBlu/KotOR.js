@@ -132,4 +132,56 @@ describe("AIScheduler", () => {
     scheduler.update(1 / 60);
     expect((low.aiUpdate as jest.Mock).mock.calls.length).toBe(1);
   });
+
+  it("an object that changes level during its aiUpdate does not make the level run twice", () => {
+    const objs = [makeObj(1), makeObj(2), makeObj(3), makeObj(4)];
+    objs.forEach((o) => scheduler.addObject(o, AILevel.LOW));
+    // Whoever runs first in LOW enters combat and is promoted to NORMAL
+    // (adjustAILevel at the end of a creature's aiUpdate).
+    let promoted = false;
+    for(const o of objs){
+      (o.aiUpdate as jest.Mock).mockImplementation(() => {
+        if(!promoted){
+          promoted = true;
+          scheduler.setAILevel(o, AILevel.NORMAL);
+        }
+      });
+    }
+    scheduler.update(1 / 60);
+    for(const o of objs){
+      expect((o.aiUpdate as jest.Mock).mock.calls.length).toBe(1);
+    }
+  });
+
+  it("removing the object just run does not skip the next one", () => {
+    const objs = [makeObj(1), makeObj(2), makeObj(3)];
+    objs.forEach((o) => scheduler.addObject(o, AILevel.LOW));
+    // The second object to run leaves the level mid-pass.
+    let runs = 0;
+    for(const o of objs){
+      (o.aiUpdate as jest.Mock).mockImplementation(() => {
+        if(++runs === 2) scheduler.setAILevel(o, AILevel.NORMAL);
+      });
+    }
+    scheduler.update(1 / 60);
+    for(const o of objs){
+      expect((o.aiUpdate as jest.Mock).mock.calls.length).toBe(1);
+    }
+  });
+
+  it("an object moved down to a later level runs once that frame", () => {
+    const a = makeObj(1);
+    const b = makeObj(2);
+    scheduler.addObject(a, AILevel.NORMAL);
+    scheduler.addObject(b, AILevel.LOW);
+    // Combat ends: NORMAL drops back to LOW, which runs after NORMAL.
+    (a.aiUpdate as jest.Mock).mockImplementation(() => {
+      scheduler.setAILevel(a, AILevel.LOW);
+    });
+    scheduler.update(1 / 60);
+    expect((a.aiUpdate as jest.Mock).mock.calls.length).toBe(1);
+    expect((b.aiUpdate as jest.Mock).mock.calls.length).toBe(1);
+    scheduler.update(1 / 60);
+    expect((a.aiUpdate as jest.Mock).mock.calls.length).toBe(2);
+  });
 });

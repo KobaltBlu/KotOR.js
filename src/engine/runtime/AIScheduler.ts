@@ -41,6 +41,10 @@ export class AIScheduler {
   listIndex: number[] = [0, 0, 0, 0, 0];
   /** Frame delta passed into update (seconds). */
   frameDelta: number = 0;
+  /** Objects reached so far in the current level pass. */
+  private levelVisited = new Set<GameObject>();
+  /** Objects whose aiUpdate already ran this frame, at any level. */
+  private frameRan = new Set<GameObject>();
 
   reset(){
     this.lists = [[], [], [], [], []];
@@ -80,11 +84,14 @@ export class AIScheduler {
     if(idx >= 0){
       list.splice(idx, 1);
       // Keep round-robin index valid after removal
-      if(this.listIndex[level] > idx){
+      // The cursor holds the last object run; removing it or anything
+      // before it shifts the rest down, so step back to keep the next
+      // advance on the object that would have run next.
+      if(this.listIndex[level] >= idx){
         this.listIndex[level]--;
       }
       if(this.listIndex[level] >= list.length){
-        this.listIndex[level] = 0;
+        this.listIndex[level] = list.length - 1;
       }
     }
     object.aiLevel = AILevel.INVALID;
@@ -156,6 +163,7 @@ export class AIScheduler {
 
     let remainingUs = AI_BUDGET_US;
     const frameStart = performance.now();
+    this.frameRan.clear();
 
     for(let level = AILevel.VERY_HIGH; level >= AILevel.VERY_LOW; level--){
       const list = this.lists[level];
@@ -177,7 +185,11 @@ export class AIScheduler {
       // pass or an over-budget level can never stall a whole level (stalled
       // action queues freeze scripted waits and cutscenes).
       const levelStart = performance.now();
-      let firstObject: GameObject | undefined;
+      // Objects can leave or join this list during the pass (combat moves a
+      // creature to another level at the end of its aiUpdate), so a wrap is
+      // any object already run this pass, not just the first one.
+      const visited = this.levelVisited;
+      visited.clear();
       let wrapped = false;
       let budgetExhausted = false;
       let ranThisLevel = 0;
@@ -197,12 +209,14 @@ export class AIScheduler {
           break;
         }
 
-        if(!firstObject){
-          firstObject = obj;
-        }else if(obj === firstObject){
+        if(visited.has(obj)){
           wrapped = true;
           break;
         }
+        visited.add(obj);
+        // Ran at a higher level before moving down to this one.
+        if(this.frameRan.has(obj)) continue;
+        this.frameRan.add(obj);
 
         ranThisLevel++;
         const aiStart = performance.now();
