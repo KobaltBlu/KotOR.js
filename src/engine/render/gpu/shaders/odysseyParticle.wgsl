@@ -14,12 +14,20 @@
 // XZ; 4 in the emitter's local XY plane; 5 along the emitter's X and Z axes;
 // 6 motion blur, stretched from the tail to the head.
 //
+// Colour and alpha are clamped to 0..1 and kept to 8 bits, like vertex
+// colours. PARTICLE_ALPHA_TEST (punch-through) drops texels whose alpha is
+// not above colorEnd.w; PARTICLE_FOG fogs the colour by view distance.
+// FRAME_BLEND emitters draw their frame at half alpha; FRAME_PASS 1-4 draw
+// the frame after, before, two after and two before it (inside the sheet's
+// frame range), weighted by how far the particle is through its frame.
+//
 // Group 1: binding 0 instance params (unused), binding 1 the emitter's
 // particle buffer (params header + records). Group 2: 'map'.
 #include <common>
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 #include <odyssey_soft_particles>
+#include <fog>
 
 struct InstanceParams {
   objectIndex: u32,
@@ -29,11 +37,11 @@ struct InstanceParams {
 };
 
 struct EmitterParams {
-  // rgb colour start, w emitter alpha
+  // rgb colour start, w emitter alpha x model alpha
   colorStart: vec4<f32>,
   // rgb colour mid, w dead space
   colorMid: vec4<f32>,
-  // rgb colour end, w alpha test (0 = off)
+  // rgb colour end, w punch-through alpha reference
   colorEnd: vec4<f32>,
   // alpha start / mid / end, w particleRot (rad/s)
   opacity: vec4<f32>,
@@ -83,10 +91,12 @@ struct VertexOutput {
   @builtin(position) position: vec4<f32>,
   @location(0) uv: vec2<f32>,
   @location(1) color: vec4<f32>,
-  // Alpha test threshold (0 = off).
+  // Punch-through alpha reference.
   @location(2) @interpolate(flat) alphaTest: f32,
   // Soft-particle fade distance (0 = hard).
   @location(3) @interpolate(flat) softness: f32,
+  // Distance from the camera (fog).
+  @location(4) distance: f32,
 };
 
 fn over_life(t: f32, keys: vec3<f32>, percents: vec3<f32>) -> f32 {
@@ -100,6 +110,11 @@ fn over_life(t: f32, keys: vec3<f32>, percents: vec3<f32>) -> f32 {
   }
   let d = percents.z - percents.y;
   return mix(keys.y, keys.z, select(1.0, clamp((u - percents.y) / d, 0.0, 1.0), d > 1e-6));
+}
+
+// A colour channel as an 8-bit vertex colour holds it.
+fn to_byte(v: f32) -> f32 {
+  return round(clamp(v, 0.0, 1.0) * 255.0) / 255.0;
 }
 
 fn rotate2(v: vec2<f32>, angle: f32) -> vec2<f32> {
@@ -117,6 +132,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   out.color = vec4<f32>(0.0);
   out.alphaTest = 0.0;
   out.softness = 0.0;
+  out.distance = 0.0;
   if (p.inherit.w < 0.5) {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     return out;
@@ -128,11 +144,11 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   let sizeT = select(lifeT, 1.0, maxAge == -1.0);
   let size = over_life(sizeT, e.sizes.xyz, percents);
   let sizeY = select(size, over_life(sizeT, e.sizesY.xyz, percents), e.sizes.w > 0.5);
-  var alpha = over_life(lifeT, e.opacity.xyz, percents) * e.colorStart.w;
-  let rgb = vec3<f32>(
+  var alpha = clamp(over_life(lifeT, e.opacity.xyz, percents), 0.0, 1.0) * e.colorStart.w;
+  let rgb = clamp(vec3<f32>(
     over_life(lifeT, vec3<f32>(e.colorStart.x, e.colorMid.x, e.colorEnd.x), percents),
     over_life(lifeT, vec3<f32>(e.colorStart.y, e.colorMid.y, e.colorEnd.y), percents),
-    over_life(lifeT, vec3<f32>(e.colorStart.z, e.colorMid.z, e.colorEnd.z), percents));
+    over_life(lifeT, vec3<f32>(e.colorStart.z, e.colorMid.z, e.colorEnd.z), percents)), vec3<f32>(0.0), vec3<f32>(1.0));
 
   // Texture sheet frame.
   let framesX = max(e.grid.x, 1.0);
@@ -150,6 +166,25 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   } else {
     frameNumber = min(startF + elapsed, endF);
   }
+#ifdef FRAME_BLEND
+  // How far the particle is through its current frame.
+  let through = select(0.0, fract(age * fps), fps > 0.0);
+#ifdef FRAME_PASS
+  var offset = 1.0;
+  var weight = through * 0.5;
+  if (FRAME_PASS == 2) { offset = -1.0; weight = 1.0 - through * 0.5; }
+  if (FRAME_PASS == 3) { offset = 2.0; weight = through * 0.25; }
+  if (FRAME_PASS == 4) { offset = -2.0; weight = (1.0 - through) * 0.25; }
+  frameNumber = frameNumber + select(-offset, offset, endF >= startF);
+  if (frameNumber < min(startF, endF) || frameNumber > max(startF, endF)) {
+    out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    return out;
+  }
+  alpha = alpha * weight;
+#else
+  alpha = alpha * 0.5;
+#endif
+#endif
   let column = floor(frameNumber % framesX);
   let row = floor((frameNumber - column) / framesX);
 
@@ -160,6 +195,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   let spin = -e.opacity.w * age;
   var world = center;
   var clip: vec4<f32>;
+  // Camera-facing quads are placed in view space: their distance comes from there.
+  var viewDistance = -1.0;
   if (p.inherit.w > 2.5 && mode != 6) {
     // Resting (splat): the quad lies on the surface it stopped on, normal in velocity.xyz.
     let n = normalize(p.velocity.xyz + vec3<f32>(1e-6));
@@ -198,13 +235,6 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   } else if (mode == 5) {
     world = center + e.axisX.xyz * (corner.x * size) + e.axisZ.xyz * (corner.y * sizeY);
     clip = frame.viewProjection * vec4<f32>(world, 1.0);
-    // Particles heading straight at the camera vanish inside the dead space.
-    let deadSpace = e.colorMid.w;
-    if (deadSpace > 0.0) {
-      let toCam = normalize(frame.cameraPosition.xyz - center);
-      let dir = normalize(p.velocity.xyz + vec3<f32>(1e-4));
-      if (acos(clamp(dot(toCam, dir), -1.0, 1.0)) < deadSpace) { alpha = 0.0; }
-    }
   } else {
     var view = frame.view * vec4<f32>(center, 1.0);
     if (mode == 1) {
@@ -214,12 +244,14 @@ fn vs_main(input: VertexInput) -> VertexOutput {
       view = vec4<f32>(view.xy + rotate2(vec2<f32>(corner.x * size, corner.y * sizeY), spin), view.zw);
     }
     clip = frame.projection * view;
+    viewDistance = length(view.xyz);
   }
   out.position = clip;
+  out.distance = select(distance(world, frame.cameraPosition.xyz), viewDistance, viewDistance >= 0.0);
   out.uv = vec2<f32>(cornerUv.x / framesX + column / framesX, 1.0 - (cornerUv.y / framesY + row / framesY));
   // Tinted emitters take the area ambient colour.
   let tint = select(vec3<f32>(1.0), e.tint.rgb, e.axisZ.w > 0.5);
-  out.color = vec4<f32>(rgb * tint, alpha);
+  out.color = vec4<f32>(vec3<f32>(to_byte(rgb.r), to_byte(rgb.g), to_byte(rgb.b)) * tint, to_byte(alpha));
   out.alphaTest = e.colorEnd.w;
   out.softness = e.tint.w;
   return out;
@@ -229,10 +261,16 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let texel = textureSample(mapTexture, mapSampler, input.uv);
   let alpha = texel.a * input.color.a * soft_particle_fade(input.position, input.softness);
-  if (input.alphaTest > 0.0 && alpha < input.alphaTest) { discard; }
+#ifdef PARTICLE_ALPHA_TEST
+  if (alpha <= input.alphaTest) { discard; }
+#endif
 #ifdef DISTORTION_MASK
   return vec4<f32>(1.0);
 #else
-  return vec4<f32>(input.color.rgb * texel.rgb, alpha);
+  var rgb = input.color.rgb * texel.rgb;
+#ifdef PARTICLE_FOG
+  rgb = apply_fog(rgb, input.position.xy, input.distance);
+#endif
+  return vec4<f32>(rgb, alpha);
 #endif
 }

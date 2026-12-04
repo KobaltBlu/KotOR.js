@@ -1,0 +1,249 @@
+/**
+ * @jest-environment node
+ *
+ * Emitter particles blend the way both games draw them: the MDL blend name
+ * (any case) picks alpha blending ('Normal'), an unblended alpha test
+ * ('PunchThrough' / 'Punch-Through') or additive blending (any other name);
+ * blended and punch-through particles take area fog, added ones do not; the
+ * owning model's alpha fades every particle; frame-blended emitters draw four
+ * extra additive passes over the neighbouring sheet frames.
+ */
+import { describe, expect, it } from "@jest/globals";
+import { Matrix4, Quaternion, Vector3 } from "@math";
+import { createShaderComposer, Material } from "@gpu";
+import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
+import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
+import { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
+import {
+  configureEmitterMaterial, createGpuEmitter, createParticleQuad, EMITTER_HEADER_FLOATS, emitterBlend, FRAME_BLEND_PASSES,
+  GpuEmitter, GpuRibbonEmitter, packEmitterHeader, punchAlphaRef, PUNCH_TEXTURE_ALPHA_REF,
+} from "@engine/render/gpu/GpuParticles";
+import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
+import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wgsl";
+import odysseyRibbonSource from "@engine/render/gpu/shaders/odysseyRibbon.wgsl";
+
+function emitterNode(extra: Record<string, unknown> = {}, controls: [number, number][] = []) {
+  return {
+    name: 'fx', renderMode: 'Normal', updateMode: 'Fountain', blendMode: 'Normal', spaceType: 0,
+    textureResRef: 'fx_tex', chunkResRef: '', deadSpace: 0, gridX: 4, gridY: 4, loop: 1, renderOrder: 0, twoSidedTex: 0,
+    branchCount: 0, controlPTSmoothing: 0, frameBlending: 0,
+    flags: { isP2P: false, isRandom: false, canInherit: false, canInheritPart: false, canInheritLocal: false, canInheritVelocity: false, affectedByWind: false, isTinted: false },
+    controllers: new Map(controls.map(([type, value]) => [type, { type, data: [{ value }] }])),
+    ...extra,
+  } as any;
+}
+
+const FOUNTAIN: [number, number][] = [
+  [OdysseyModelControllerType.BirthRate, 20],
+  [OdysseyModelControllerType.LifeExp, 2],
+  [OdysseyModelControllerType.Velocity, 1],
+];
+
+function fakeSystem() {
+  const headers: Float32Array[] = [];
+  const system = {
+    device: {
+      queue: {
+        writeBuffer: (_buffer: unknown, offset: number, data: Float32Array) => {
+          if (offset === 0 && data.length === EMITTER_HEADER_FLOATS) headers.push(Float32Array.from(data));
+        },
+        submit: () => {},
+      },
+      createBuffer: () => ({ destroy() {} }),
+      createCommandEncoder: () => ({ copyBufferToBuffer() {}, finish: () => ({}) }),
+    },
+    createBindGroup: () => ({}),
+    quad: createParticleQuad(),
+    emitters: new Set(),
+    ribbons: new Set(),
+    environment: {},
+    collision: { loaded: false },
+  };
+  return { system: system as any, headers };
+}
+
+/** A texture cache whose one texture carries the given TXI blending. */
+function textureCache(blending = TXIBlending.NONE) {
+  return { load: () => Promise.resolve({ uploaded: { texture: {} }, txi: { blending } }) } as any;
+}
+
+const at = (x: number) => new Matrix4().compose(new Vector3(x, 0, 0), new Quaternion(), new Vector3(1, 1, 1));
+
+describe("emitter blend names", () => {
+  it("maps Normal, both punch-through spellings and everything else, in any case", () => {
+    expect(emitterBlend('Normal')).toBe('normal');
+    expect(emitterBlend('normal')).toBe('normal');
+    expect(emitterBlend('PunchThrough')).toBe('punch');
+    expect(emitterBlend('Punch-Through')).toBe('punch');
+    expect(emitterBlend('punch-through')).toBe('punch');
+    expect(emitterBlend('Lighten')).toBe('additive');
+    expect(emitterBlend('Additive')).toBe('additive');
+    expect(emitterBlend('')).toBe('additive');
+    expect(emitterBlend(undefined)).toBe('additive');
+  });
+
+  it("tests punch-through above 0, or above 0.35 for a TXI punch-through texture", () => {
+    expect(punchAlphaRef(TXIBlending.NONE)).toBe(0);
+    expect(punchAlphaRef(TXIBlending.ADDITIVE)).toBe(0);
+    expect(punchAlphaRef(undefined)).toBe(0);
+    expect(punchAlphaRef(TXIBlending.PUNCHTHROUGH)).toBeCloseTo(0.35);
+    expect(PUNCH_TEXTURE_ALPHA_REF).toBeCloseTo(0.35);
+  });
+});
+
+describe("emitter material state", () => {
+  const configure = (extra: Record<string, unknown>, pass = 0, options = {}) => configureEmitterMaterial(new Material(), emitterNode(extra), pass, options);
+
+  it("alpha-blends Normal particles with fog and no depth writes", () => {
+    const m = configure({ blendMode: 'Normal' });
+    expect(m.transparent).toBe(true);
+    expect(m.depthWrite).toBe(false);
+    expect(m.blending).toBe('normal');
+    expect(m.defines.PARTICLE_FOG).toBe(true);
+    expect(m.defines.PARTICLE_ALPHA_TEST).toBeUndefined();
+  });
+
+  it("adds Lighten and unknown blends without fog", () => {
+    for (const blendMode of ['Lighten', 'Glow', '']) {
+      const m = configure({ blendMode });
+      expect(m.blending).toBe('additive');
+      expect(m.defines.PARTICLE_FOG).toBeUndefined();
+    }
+  });
+
+  it("draws punch-through unblended behind the alpha test, fogged", () => {
+    for (const blendMode of ['PunchThrough', 'Punch-Through']) {
+      const m = configure({ blendMode });
+      expect(m.blending).toBe('none');
+      expect(m.depthWrite).toBe(false);
+      expect(m.defines.PARTICLE_ALPHA_TEST).toBe(true);
+      expect(m.defines.PARTICLE_FOG).toBe(true);
+    }
+  });
+
+  it("leaves fog off for models that skip area fog", () => {
+    expect(configure({ blendMode: 'Normal' }, 0, { fogged: false }).defines.PARTICLE_FOG).toBeUndefined();
+  });
+
+  it("marks frame-blended draws and their passes", () => {
+    const base = configure({ blendMode: 'Normal', frameBlending: 1 });
+    expect(base.defines.FRAME_BLEND).toBe(true);
+    expect(base.defines.FRAME_PASS).toBeUndefined();
+    expect(base.blending).toBe('normal');
+    for (let pass = 1; pass <= FRAME_BLEND_PASSES; pass++) {
+      const m = configure({ blendMode: 'Normal', frameBlending: 1 }, pass);
+      expect(m.defines.FRAME_PASS).toBe(pass);
+      expect(m.blending).toBe('additive');
+      expect(m.defines.PARTICLE_FOG).toBeUndefined();
+    }
+    // Punch-through passes stay unblended behind the alpha test.
+    const punch = configure({ blendMode: 'Punch-Through', frameBlending: 1 }, 2);
+    expect(punch.blending).toBe('none');
+    expect(punch.defines.PARTICLE_ALPHA_TEST).toBe(true);
+    expect(configure({ blendMode: 'Normal' }).defines.FRAME_BLEND).toBeUndefined();
+  });
+});
+
+describe("emitter header draw values", () => {
+  it("multiplies the model alpha into the emitter alpha and packs the alpha reference", () => {
+    const e = new OdysseyParticleEmitter(emitterNode());
+    e.tick(0.05, at(0));
+    const full = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS));
+    expect(full[3]).toBeCloseTo(e.step.alpha);
+    expect(full[11]).toBe(0);
+    const faded = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), undefined, { objectAlpha: 0.25, alphaRef: 0.35 });
+    expect(faded[3]).toBeCloseTo(e.step.alpha * 0.25);
+    expect(faded[11]).toBeCloseTo(0.35);
+    expect(packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), undefined, { objectAlpha: 3 })[3]).toBeCloseTo(e.step.alpha);
+  });
+});
+
+describe("GpuEmitter draws", () => {
+  it("adds four frame-blend passes over the same particles, each drawn after the last", async () => {
+    const { system } = fakeSystem();
+    const pending: Promise<void>[] = [];
+    const emitter = createGpuEmitter(system, emitterNode({ frameBlending: 1 }, FOUNTAIN), textureCache(), pending) as GpuEmitter;
+    await Promise.all(pending);
+    expect(emitter.framePasses.length).toBe(FRAME_BLEND_PASSES);
+    expect(emitter.mesh.children).toEqual(emitter.framePasses);
+    emitter.framePasses.forEach((pass, i) => {
+      expect(pass.material.defines.FRAME_PASS).toBe(i + 1);
+      expect(pass.sortBias).toBeGreaterThan(i === 0 ? 0 : emitter.framePasses[i - 1].sortBias);
+      expect(pass.material.visible).toBe(true);
+    });
+    for (let i = 0; i < 5; i++) { emitter.update(0.05, at(0)); emitter.takeStep(); }
+    expect(emitter.mesh.instances!.count).toBeGreaterThan(0);
+    for (const pass of emitter.framePasses) {
+      expect(pass.instances!.count).toBe(emitter.mesh.instances!.count);
+      expect(pass.sortCenter).toBe(emitter.mesh.sortCenter);
+    }
+  });
+
+  it("draws one pass without frame blending", () => {
+    const { system } = fakeSystem();
+    const emitter = createGpuEmitter(system, emitterNode({}, FOUNTAIN), textureCache(), []) as GpuEmitter;
+    expect(emitter.framePasses.length).toBe(0);
+    expect(emitter.material.defines.FRAME_BLEND).toBeUndefined();
+  });
+
+  it("takes the punch-through reference from the texture's TXI", async () => {
+    const { system, headers } = fakeSystem();
+    const pending: Promise<void>[] = [];
+    const emitter = createGpuEmitter(system, emitterNode({ blendMode: 'Punch-Through' }, FOUNTAIN), textureCache(TXIBlending.PUNCHTHROUGH), pending) as GpuEmitter;
+    await Promise.all(pending);
+    emitter.update(0.05, at(0));
+    expect(headers.at(-1)![11]).toBeCloseTo(0.35);
+  });
+
+  it("fades its particles with the model, even while paused", () => {
+    const { system, headers } = fakeSystem();
+    const emitter = createGpuEmitter(system, emitterNode({}, FOUNTAIN), textureCache(), []) as GpuEmitter;
+    emitter.update(0.05, at(0));
+    const alpha = headers.at(-1)![3];
+    expect(alpha).toBeGreaterThan(0);
+    const count = headers.length;
+    emitter.update(0, at(0), undefined, null, 0.5);
+    expect(headers.length).toBe(count + 1);
+    expect(headers.at(-1)![3]).toBeCloseTo(alpha * 0.5);
+    emitter.update(0, at(0), undefined, null, 0.5);
+    expect(headers.length).toBe(count + 1);
+  });
+
+  it("gives trails the blend rules but no frame passes", () => {
+    const { system } = fakeSystem();
+    const ribbon = createGpuEmitter(system, emitterNode({ renderMode: 'Linked', blendMode: 'Punch-Through', frameBlending: 1 }, FOUNTAIN), textureCache(), []) as GpuRibbonEmitter;
+    expect(ribbon).toBeInstanceOf(GpuRibbonEmitter);
+    expect(ribbon.material.blending).toBe('none');
+    expect(ribbon.material.defines.PARTICLE_ALPHA_TEST).toBe(true);
+    expect(ribbon.material.defines.FRAME_BLEND).toBeUndefined();
+  });
+});
+
+describe("particle shaders", () => {
+  const composer = createShaderComposer();
+  composer.register('odyssey_soft_particles', softParticlesSource);
+
+  it("fogs and alpha-tests only under their defines", () => {
+    for (const source of [odysseyParticleSource, odysseyRibbonSource]) {
+      const plain = composer.compose(source, { MAP_BINDING: 0 });
+      expect(plain).not.toContain("rgb = apply_fog(");
+      expect(plain).not.toContain("alpha <= input.alphaTest");
+      const full = composer.compose(source, { MAP_BINDING: 0, PARTICLE_FOG: true, PARTICLE_ALPHA_TEST: true });
+      expect(full).toContain("rgb = apply_fog(rgb, input.position.xy, input.distance)");
+      expect(full).toContain("if (alpha <= input.alphaTest) { discard; }");
+    }
+  });
+
+  it("weights the frame-blend passes", () => {
+    const base = composer.compose(odysseyParticleSource, { MAP_BINDING: 0, FRAME_BLEND: true });
+    expect(base).toContain("alpha = alpha * 0.5;");
+    const pass = composer.compose(odysseyParticleSource, { MAP_BINDING: 0, FRAME_BLEND: true, FRAME_PASS: 2 });
+    expect(pass).toContain("const FRAME_PASS = 2;");
+    expect(pass).toContain("weight = 1.0 - through * 0.5");
+    expect(pass).not.toContain("alpha = alpha * 0.5;");
+  });
+
+  it("no longer hides particles by dead space at draw time", () => {
+    expect(composer.compose(odysseyParticleSource, { MAP_BINDING: 0 })).not.toContain("deadSpace");
+  });
+});

@@ -6,7 +6,9 @@
 // Each edge faces the camera: it spans size * 0.5 * sizeScale either side of
 // the sample, across the strip's tangent, and is pulled back along the
 // tangent by sizeY * 0.25 * sizeScale. Size, colour and alpha follow the
-// emitter's start / mid / end keys over the sample's life value.
+// emitter's start / mid / end keys over the sample's life value, clamped to
+// 0..1 and kept to 8 bits. PARTICLE_ALPHA_TEST (punch-through) drops texels
+// whose alpha is not above colorEnd.w; PARTICLE_FOG fogs by view distance.
 //
 // Group 1: binding 0 instance params (unused), binding 1 the emitter's
 // ribbon buffer (params header + samples). Group 2: 'map'.
@@ -14,6 +16,7 @@
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 #include <odyssey_soft_particles>
+#include <fog>
 
 struct InstanceParams {
   objectIndex: u32,
@@ -69,7 +72,14 @@ struct VertexOutput {
   @location(2) @interpolate(flat) alphaTest: f32,
   // Soft-particle fade distance (0 = hard).
   @location(3) @interpolate(flat) softness: f32,
+  // Distance from the camera (fog).
+  @location(4) distance: f32,
 };
+
+// A colour channel as an 8-bit vertex colour holds it.
+fn to_byte(v: f32) -> f32 {
+  return round(clamp(v, 0.0, 1.0) * 255.0) / 255.0;
+}
 
 fn over_life(t: f32, keys: vec3<f32>, percents: vec3<f32>) -> f32 {
   let u = clamp(t, 0.0, 1.0);
@@ -93,6 +103,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   out.color = vec4<f32>(0.0);
   out.alphaTest = 0.0;
   out.softness = 0.0;
+  out.distance = 0.0;
   if (first.extra.y > 0.5) {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     return out;
@@ -124,14 +135,15 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   side = normalize(side);
   let world = center + side * (sign(input.position.x) * size * 0.5 * scale) - tangent * (sizeY * 0.25 * scale);
   out.position = frame.viewProjection * vec4<f32>(world, 1.0);
+  out.distance = distance(world, frame.cameraPosition.xyz);
 
-  let alpha = over_life(life, e.opacity.xyz, percents) * e.colorStart.w;
+  let alpha = clamp(over_life(life, e.opacity.xyz, percents), 0.0, 1.0) * e.colorStart.w;
   let rgb = vec3<f32>(
     over_life(life, vec3<f32>(e.colorStart.x, e.colorMid.x, e.colorEnd.x), percents),
     over_life(life, vec3<f32>(e.colorStart.y, e.colorMid.y, e.colorEnd.y), percents),
     over_life(life, vec3<f32>(e.colorStart.z, e.colorMid.z, e.colorEnd.z), percents));
   let tint = select(vec3<f32>(1.0), e.tint.rgb, e.axisZ.w > 0.5);
-  out.color = vec4<f32>(rgb * tint, alpha);
+  out.color = vec4<f32>(vec3<f32>(to_byte(rgb.r), to_byte(rgb.g), to_byte(rgb.b)) * tint, to_byte(alpha));
   out.uv = vec2<f32>(input.uv.x, 1.0 - s.extra.z);
   out.alphaTest = e.colorEnd.w;
   out.softness = e.tint.w;
@@ -142,10 +154,16 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let texel = textureSample(mapTexture, mapSampler, input.uv);
   let alpha = texel.a * input.color.a * soft_particle_fade(input.position, input.softness);
-  if (input.alphaTest > 0.0 && alpha < input.alphaTest) { discard; }
+#ifdef PARTICLE_ALPHA_TEST
+  if (alpha <= input.alphaTest) { discard; }
+#endif
 #ifdef DISTORTION_MASK
   return vec4<f32>(1.0);
 #else
-  return vec4<f32>(input.color.rgb * texel.rgb, alpha);
+  var rgb = input.color.rgb * texel.rgb;
+#ifdef PARTICLE_FOG
+  rgb = apply_fog(rgb, input.position.xy, input.distance);
+#endif
+  return vec4<f32>(rgb, alpha);
 #endif
 }

@@ -615,7 +615,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
           material.markStateChanged();
         }
         const target = this.emitterTarget ?? reference;
-        emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null);
+        emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null, this.opacity);
       }
     }
     for (const child of this.attachments) child.prepareFrame(delta);
@@ -1033,7 +1033,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       }
     }
     const emitter = (type & OdysseyModelNodeType.Emitter) && options.particles && supportsGpuEmitter(source as OdysseyModelNodeEmitter)
-      ? createGpuEmitter(options.particles, source as OdysseyModelNodeEmitter, textures, pending)
+      ? createGpuEmitter(options.particles, source as OdysseyModelNodeEmitter, textures, pending, { fogged: options.fogged })
       : null;
     if (emitter) {
       node.add(emitter.mesh);
