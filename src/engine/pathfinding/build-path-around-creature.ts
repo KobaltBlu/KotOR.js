@@ -189,22 +189,25 @@ export function findEntryAndExit(
     };
   }
 
-  // Fallback: closest hex verts to start/end (GetClosestPointTo)
+  // One crossing: the walker is already inside the hex, so the crossing is
+  // where the path leaves it. The detour starts at the hex corner closest to
+  // the walker's current point and rejoins the path at that crossing.
   if(hits === 1){
     let closest = 0;
     let bestD = Infinity;
-    const end = pathPoints[pathPoints.length - 1].vector;
+    const start = pathPoints[0].vector;
     for(let i = 0; i < HEX_COUNT; i++){
-      const d = hex[i].distanceToSquared(end);
+      const d = hex[i].distanceToSquared(start);
       if(d < bestD){ bestD = d; closest = i; }
     }
     return {
-      entryPathIdx,
-      exitPathIdx: pathPoints.length - 1,
-      entryHexEdge,
-      exitHexEdge: closest,
-      entryPoint: entryPoint.clone(),
-      exitPoint: hex[closest].clone(),
+      // Nothing of the path ahead is kept before the detour.
+      entryPathIdx: -1,
+      exitPathIdx: Math.min(pathPoints.length - 1, entryPathIdx + 1),
+      entryHexEdge: closest,
+      exitHexEdge: entryHexEdge,
+      entryPoint: hex[closest].clone(),
+      exitPoint: entryPoint.clone(),
     };
   }
 
@@ -227,19 +230,15 @@ function snapWalkable(
  */
 function scoreArc(
   creature: Creature,
-  from: Vector3,
   arc: Vector3[],
-  to: Vector3,
   ignoreIds: number[]
 ): { score: number; blockingCreatureId?: number } {
-  if(!arc.length) return { score: 0 };
+  if(arc.length < 2) return { score: 0 };
   let blockingCreatureId: number | undefined;
   const segs: [Vector3, Vector3][] = [];
-  segs.push([from, arc[0]]);
   for(let i = 0; i < arc.length - 1; i++){
     segs.push([arc[i], arc[i + 1]]);
   }
-  segs.push([arc[arc.length - 1], to]);
 
   for(let i = 0; i < segs.length; i++){
     const [a, b] = segs[i];
@@ -326,50 +325,20 @@ export function buildPathAroundCreature(
     return { spliced: false };
   }
 
-  const from = ee.entryPoint;
-  const to = ee.exitPoint;
-  const startHex = ee.entryHexEdge;
   const ignoreIds = [blocker.id];
 
-  // Prefer arcs starting at entry hex edge; also score cands for fallback
-  type Cand = { idx: number; score: number };
-  const cands: Cand[] = [{ idx: startHex, score: 3 }];
-  for(let i = 0; i < hex.length; i++){
-    if(i === startHex) continue;
-    const h = hex[i];
-    if(typeof creature.area.isPointWalkable === 'function' && !creature.area.isPointWalkable(h)){
-      continue;
-    }
-    const a = hasWalkLineClear(creature.area, from, h, {
-      owner: creature,
-      ignoreCreatureIds: ignoreIds,
-    }).ok;
-    const b = hasWalkLineClear(creature.area, h, to, {
-      owner: creature,
-      ignoreCreatureIds: ignoreIds,
-    }).ok;
-    if(!a && !b) continue;
-    const score = (a ? 2 : 0) + (b ? 2 : 0) + h.distanceTo(blocker.position) * 0.1;
-    cands.push({ idx: i, score });
-  }
-  if(!cands.length){
-    return { spliced: false };
-  }
-  cands.sort((x, y) => y.score - x.score);
-  const best = cands[0].idx;
-
-  // Dual FindPath: CW and CCW — pick higher IsPathClear score (uVar10 vs uVar9)
-  const endEdge = ee.exitHexEdge ?? best;
+  // Two ways round the hex, entry point → corners → exit point. The clockwise
+  // way wins a tie; neither clear means no detour.
   const arcs = [
-    buildArcBetween(hex, best, endEdge, 1),
-    buildArcBetween(hex, best, endEdge, -1),
+    buildHexArc(hex, ee, 1),
+    buildHexArc(hex, ee, -1),
   ];
   let bestArc: Vector3[] | undefined;
   let bestScore = 0;
   let foundEnemyId: number | undefined;
 
   for(let a = 0; a < arcs.length; a++){
-    const scored = scoreArc(creature, from, arcs[a], to, ignoreIds);
+    const scored = scoreArc(creature, arcs[a], ignoreIds);
     if(scored.score > bestScore){
       bestScore = scored.score;
       bestArc = arcs[a];
@@ -378,14 +347,7 @@ export function buildPathAroundCreature(
   }
 
   if(bestScore === 0 || !bestArc?.length){
-    const h = hex[best];
-    const single = scoreArc(creature, from, [h], to, ignoreIds);
-    if(single.score === 0){
-      return { spliced: false };
-    }
-    bestArc = [h];
-    bestScore = single.score;
-    foundEnemyId = single.blockingCreatureId;
+    return { spliced: false };
   }
 
   // Map workPoints indices back onto path.points (skip synthetic prepend at 0).
@@ -438,19 +400,33 @@ export function buildPathAroundCreature(
   return { spliced: true, foundEnemyOnPath };
 }
 
-function buildArcBetween(
+/**
+ * Entry point, the hex corners between the entry and exit edges going one way
+ * round (edge e runs corner e → corner e+1), then the exit point. Same edge in
+ * and out: straight from entry to exit.
+ */
+export function buildHexArc(
   hex: Vector3[],
-  startIdx: number,
-  endIdx: number,
-  dir: number
+  ee: Pick<EntryExit, 'entryHexEdge' | 'exitHexEdge' | 'entryPoint' | 'exitPoint'>,
+  dir: 1 | -1
 ): Vector3[] {
-  const out: Vector3[] = [];
-  let idx = ((startIdx % HEX_COUNT) + HEX_COUNT) % HEX_COUNT;
-  const end = ((endIdx % HEX_COUNT) + HEX_COUNT) % HEX_COUNT;
-  for(let i = 0; i < HEX_COUNT; i++){
-    out.push(hex[idx]);
-    if(idx === end) break;
-    idx = ((idx + dir) % HEX_COUNT + HEX_COUNT) % HEX_COUNT;
+  const wrap = (i: number) => ((i % HEX_COUNT) + HEX_COUNT) % HEX_COUNT;
+  const out: Vector3[] = [ee.entryPoint];
+  const push = (p: Vector3) => {
+    const last = out[out.length - 1];
+    if((p.x - last.x) ** 2 + (p.y - last.y) ** 2 > 1e-6) out.push(p);
+  };
+  if(wrap(ee.entryHexEdge) !== wrap(ee.exitHexEdge)){
+    // Clockwise leaves by the entry edge's far corner and stops at the exit
+    // edge's near corner; the other way round mirrors that.
+    let idx = dir === 1 ? wrap(ee.entryHexEdge + 1) : wrap(ee.entryHexEdge);
+    const end = dir === 1 ? wrap(ee.exitHexEdge) : wrap(ee.exitHexEdge + 1);
+    for(let i = 0; i < HEX_COUNT; i++){
+      push(hex[idx]);
+      if(idx === end) break;
+      idx = wrap(idx + dir);
+    }
   }
+  push(ee.exitPoint);
   return out;
 }
