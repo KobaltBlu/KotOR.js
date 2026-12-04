@@ -88,8 +88,8 @@ export class JournalEntry {
     const struct = new GFFStruct(id);
     struct.addField(new GFFField(GFFDataType.DWORD, 'JNL_Date', this.date));
     struct.addField(new GFFField(GFFDataType.DWORD, 'JNL_Time', this.time));
-    struct.addField(new GFFField(GFFDataType.CEXOSTRING, 'JNL_PlotID', this.category.tag));
-    struct.addField(new GFFField(GFFDataType.INT, 'JNL_State', this.entry.id));
+    struct.addField(new GFFField(GFFDataType.CEXOSTRING, 'JNL_PlotID', this.category?.tag ?? this.plot_id));
+    struct.addField(new GFFField(GFFDataType.INT, 'JNL_State', this.entry?.id ?? this.state));
     return struct;
   }
 
