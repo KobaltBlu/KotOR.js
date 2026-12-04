@@ -444,11 +444,16 @@ export class CreatureAnimationService {
     const lip = this.host.lipObject instanceof LIPObject ? this.host.lipObject : null;
     this.host.model.lip = lip;
 
-    if(runtime.getMode() != EngineMode.DIALOG){
-      const locomoting =
-        this.host.animationState.index == ModuleCreatureAnimState.RUNNING ||
-        this.host.animationState.index == ModuleCreatureAnimState.WALKING ||
-        this.host.animationState.index == ModuleCreatureAnimState.WALKING_BACK;
+    const locomoting =
+      this.host.animationState.index == ModuleCreatureAnimState.RUNNING ||
+      this.host.animationState.index == ModuleCreatureAnimState.WALKING ||
+      this.host.animationState.index == ModuleCreatureAnimState.WALKING_BACK;
+    // A walk or run clip is paced to the ground actually covered (stride from
+    // appearance walkdist/rundist, slowed through the start and arrival
+    // ramps) in conversations too: a cutscene walk-in plays the clip at full
+    // rate otherwise, running in place while the walker gets up to speed.
+    // Talk, listen and other poses keep the plain clock in a conversation.
+    if(locomoting || runtime.getMode() != EngineMode.DIALOG){
       // Walk-back reuses walk rows with reverse playback.
       const playback =
         (locomoting ? this.host.animSpeed : this.host.movementSpeed) *

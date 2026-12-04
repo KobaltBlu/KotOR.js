@@ -197,6 +197,41 @@ describe("ActionMoveToPoint at a door that is still opening", () => {
     expect((owner as any).setAnimationState).toHaveBeenLastCalledWith(ModuleCreatureAnimState.RUNNING);
   });
 
+  it("waits too when the step slides along the door instead of reporting blocked", () => {
+    const door = openingDoor();
+    const owner = trask(door);
+    // The drive skids 3 cm sideways along the door each step: not blocked,
+    // but no headway toward the waypoint past it.
+    mockWalkUpdate.mockImplementation(() => {
+      owner.position.y += 0.03;
+      return 1;
+    });
+    const action = moveTo(owner);
+
+    action.update(1 / 60);
+
+    expect(action.waitingForDoor).toBe(door);
+    expect(owner.speed).toBe(0);
+    expect(owner.walkSpeedFactor).toBe(0);
+    for(let i = 0; i < 30; i++) action.update(1 / 60);
+    expect(mockWalkUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps walking when a step makes headway past an opening door", () => {
+    const door = openingDoor();
+    const owner = trask(door);
+    mockWalkUpdate.mockImplementation(() => {
+      owner.position.x -= 0.05;
+      return 1;
+    });
+    const action = moveTo(owner);
+
+    for(let i = 0; i < 5; i++) action.update(1 / 60);
+
+    expect(action.waitingForDoor).toBeUndefined();
+    expect(mockWalkUpdate).toHaveBeenCalledTimes(5);
+  });
+
   it("still detours from a stall that no door explains", () => {
     const door = openingDoor();
     door.alsoOpenState = ModuleDoorOpenState.CLOSED;
