@@ -104,22 +104,11 @@ export class CreaturePerceptionService {
       const stealthed = creature.isStealthedOrInvisible();
       const detected = !stealthed || this.host.doStealthDetection(creature);
       if(distance < this.host.getPerceptionRangePrimary() && this.host.hasLineOfSight(creature) && detected){
-        const wasSeen = this.host.hasSeenObject(creature);
         if((this.runtime.getParty?.() ?? []).indexOf(this.host) == -1){
           if(this.host.isHostile(creature)){
             this.host.resetExcitedDuration();
           }
         }
-        if(
-          this.host == this.runtime.getCurrentPlayer?.() &&
-          this.host.isHostile(creature)
-        ){
-          if(!wasSeen){
-            GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.EnemySighted);
-          }
-          GameState.AutoPauseManager.RefreshEnemySightedLatch();
-        }
-        
         this.host.notifyPerceptionSeenObject(creature, true);
       }else if(distance < this.host.getPerceptionRangeSecondary() && detected){
         // Listen does not require LOS in; still require contested detect while stealthed
