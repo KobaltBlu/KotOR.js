@@ -240,6 +240,23 @@ export class OdysseyModelAnimationManager {
     return false;
   }
 
+  /**
+   * True if the leading base clip has this name: the newest non-overlay run
+   * that is neither finished, queued nor fading out. A clip lower on the
+   * stack with a newer base crossfading over it is on its way out, so it does
+   * not count even though it is still active.
+   */
+  isLeadingBaseNamed(name: string): boolean {
+    if(!name) return false;
+    const want = name.toLowerCase();
+    for(let i = this.runs.length - 1; i >= 0; i--){
+      const r = this.runs[i];
+      if(isOverlayRun(r) || r.done || r.fadingOut || isQueuedRun(r)) continue;
+      return r.animation?.name?.toLowerCase() === want;
+    }
+    return false;
+  }
+
   get currentAnimation(): OdysseyModelAnimation {
     return this.getActiveBaseRun()?.animation;
   }
