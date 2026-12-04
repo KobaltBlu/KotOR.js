@@ -76,8 +76,9 @@
 @group(2) @binding(ENVMAP_BINDING + 1) var envSampler: sampler;
 
 // A room reflection probe in place of the envmap (Enhanced Graphics):
-// params5 xyz box min; params6 xyz box max; params7 xyz where the probe was
-// captured, w 1 = probe. The reflection ray is followed to the room box and
+// params5 xyz box min, w brightness scale (to the envmap's); params6 xyz box
+// max, w mip bias (blurrier for bumpy surfaces; 0 for envmaps); params7 xyz
+// where the probe was captured, w 1 = probe. The reflection ray is followed to the room box and
 // looked up from the capture point, so nearby walls reflect in the right
 // place.
 fn probe_direction(p: vec3<f32>, r: vec3<f32>, lo: vec4<f32>, hi: vec4<f32>, origin: vec4<f32>) -> vec3<f32> {
@@ -295,7 +296,13 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   surfaceReflectivity = 1.0 - textureAlpha;
   let viewRay = normalize(input.worldPosition - frame.cameraPosition.xyz);
   let reflected = probe_direction(input.worldPosition, reflect(viewRay, n), material.params5, material.params6, material.params7);
-  var env = textureSample(envTexture, envSampler, reflected).rgb;
+  var env = textureSampleBias(envTexture, envSampler, reflected, material.params6.w).rgb;
+  if (material.params7.w > 0.5) {
+    // A probe adds as much light as the envmap it stands in for, never more
+    // than a white envmap texel; screen-space reflections follow suit.
+    env = min(env * material.params5.w, vec3<f32>(1.0));
+    surfaceReflectivity = surfaceReflectivity * min(material.params5.w, 1.0);
+  }
 #ifdef USE_PLANAR_REFLECTION
   let planar = planar_reflection(input.position.xy, n);
   env = mix(env, planar, planar_weight(input.worldPosition, normalize(input.normal), material.params5));

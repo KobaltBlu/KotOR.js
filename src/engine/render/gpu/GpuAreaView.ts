@@ -8,7 +8,7 @@ import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { GameObject } from "@engine/module/GameObject";
 import { ODYSSEY_STATIC_SHADER, buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
-import { GpuReflectionProbes } from "@engine/render/gpu/GpuReflectionProbes";
+import { GpuReflectionProbes, probeLightingChanged } from "@engine/render/gpu/GpuReflectionProbes";
 import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
 import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
@@ -180,6 +180,8 @@ export class GpuAreaView {
   private readonly bloom: GpuBloom;
   private readonly screenSpace: GpuScreenSpace;
   private readonly probes: GpuReflectionProbes;
+  /** The lighting the probes were last captured with. */
+  private readonly probeLighting: number[] = [];
   private readonly planar: GpuPlanarReflections;
   /** Sea-floor layers laid on the water, drawn under it. */
   readonly waterUnderlays = new GpuWaterUnderlays();
@@ -729,7 +731,9 @@ export class GpuAreaView {
     this.planar.update(this.renderer, this.camera, this.renderer.visibleBundleGroups, this.canvas.width, this.canvas.height);
     this.temporalAA.beginFrame(this.renderer, this.camera);
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
-    if (!this.captureTarget) this.probes.update(this.renderer, this.building.size === 0);
+    // Captures draw the static bundles as recorded: a draw whose pipeline is
+    // still compiling is missing from them, so wait for those too.
+    if (!this.captureTarget) this.probes.update(this.renderer, this.building.size === 0 && this.renderer.bundles.pendingDraws === 0);
   }
 
   /** DebugDraw's triggers, paths, collision shapes and light gizmos, on the channels the debug toggles show. */
@@ -880,7 +884,7 @@ export class GpuAreaView {
     this.scene.add(group);
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
-    this.probes.addRoom(name, group, room.linkedRoomNames, roomFloor(room));
+    this.probes.addRoom(name, group, () => room.linkedRoomsArray.map((linked) => linked.roomName), () => roomFloor(room));
     this.planar.addRoom(name, group);
     this.waterUnderlays.addRoom(group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
@@ -1365,6 +1369,8 @@ export class GpuAreaView {
     env.sun.enabled = sun.r > 0 || sun.g > 0 || sun.b > 0;
     env.sun.color.copy(sun);
     env.sun.direction.copy(lighting.sunDirection);
+    // Probes show the room as lit and fogged when captured: capture again when that changes.
+    if (probeLightingChanged(env, this.probeLighting)) this.probes.invalidate();
     this.syncScreenSpace();
   }
 
