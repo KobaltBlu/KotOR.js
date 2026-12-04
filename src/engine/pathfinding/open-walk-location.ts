@@ -39,6 +39,8 @@ export type OpenWalkLocationOptions = {
    * Jump / safe-point checks leave this false by default.
    */
   allowPartyCreatures?: boolean;
+  /** Extra test a candidate must pass (after the safe-point test). */
+  accept?: (point: Vector3) => boolean;
 };
 
 /**
@@ -72,6 +74,10 @@ function tryCandidate(
   if(!isSafeWalkPoint(area, _probe, options.owner, {
     allowPartyCreatures: options.allowPartyCreatures,
   })){
+    return false;
+  }
+
+  if(options.accept && !options.accept(_probe)){
     return false;
   }
 
