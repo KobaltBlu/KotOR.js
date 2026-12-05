@@ -215,6 +215,8 @@ import type { SWAnimation } from "@engine/rules/SWAnimation";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
+import type { Door } from "@engine/module/Door";
+import { ModuleDoorAnimState } from "@core/enums/module/ModuleDoorAnimState";
 import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -2719,6 +2721,11 @@ export class Creature extends GameObject {
   override onBlocked(){
     const state = ensureMovementState(this);
     const blocker = state.blockingObject;
+    // A door only blocks a walker while it rests closed. One that is swinging
+    // open (or already open) raises no OnBlocked, so the default AI never
+    // decides it cannot be opened and bashes it instead.
+    if(isDoor(blocker) && (blocker as Door).animState !== ModuleDoorAnimState.CLOSED)
+      return;
     // The leader's walk still opens a door in its way through OnBlocked;
     // bumping a creature is left to the player.
     if(this == GameState.PartyManager.getCurrentPlayer() && !isDoor(blocker))
