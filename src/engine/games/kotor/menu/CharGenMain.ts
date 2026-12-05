@@ -9,6 +9,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
 import { chargenVitality } from "@engine/rules/chargen-vitality";
+import { chargenSaves } from "@engine/rules/chargen-saves";
 import { chargenPauseCycle } from "@engine/module/creature/chargenPauseCycle";
 
 /** MAIN_TITLE_LBL SetStrRef */
@@ -321,9 +322,7 @@ export class CharGenMain extends GameMenu {
       : chargenVitality(creature.hitPoints, creature.classes?.[0]?.hitdie ?? 0, creature.con)));
     this.LBL_DEF?.setText(String(creature.getAC?.() ?? 10));
 
-    const fort = (creature.fortbonus | 0) + Math.floor(((creature.con | 0) - 10) / 2);
-    const refl = (creature.refbonus | 0) + Math.floor(((creature.dex | 0) - 10) / 2);
-    const will = (creature.willbonus | 0) + Math.floor(((creature.wis | 0) - 10) / 2);
+    const { fort, refl, will } = chargenSaves(creature);
     this.NEW_FORT_LBL?.setText(String(fort));
     this.NEW_REFL_LBL?.setText(String(refl));
     this.NEW_WILL_LBL?.setText(String(will));
