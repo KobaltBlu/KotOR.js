@@ -374,6 +374,13 @@ function rotateYaw(v: Vector3, yawDeg: number): Vector3 {
 /** Default dialog FOV (55°). */
 export const DIALOG_CAMERA_FOV = 55;
 
+/**
+ * Dialog camera near clip. The game's cameras clip at 0.1, so geometry right
+ * in front of a placeable shot (the comm panel ahead of end_m01ab camera 2)
+ * is cut away instead of filling the frame.
+ */
+export const DIALOG_CAMERA_NEAR = 0.1;
+
 /** Animated camera clip near/far. */
 export const ANIMATED_CAMERA_NEAR = 0.1;
 export const ANIMATED_CAMERA_FAR = 10000;
