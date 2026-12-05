@@ -27,7 +27,7 @@
 // bumped-out force shield shell drawn over a skinned mesh).
 // USE_LIGHTMAP_LIGHTING (with USE_LIGHTMAP and USE_LIGHTING: runtime-baked
 // placeables) adds the object's point lights and self-illumination to the
-// baked irradiance. Otherwise lightmapped surfaces add the frame's
+// baked irradiance, saturating at white. Otherwise lightmapped surfaces add the frame's
 // lightmap light set (faded dynamic-only lights) to the bake.
 // USE_ROOM_LIGHTS (lit static geometry) shades with the frame's global light
 // set instead of the object's; USE_BUMPMAP surfaces with the bump set.
@@ -325,9 +325,11 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #ifdef USE_LIGHTMAP
 #ifdef USE_LIGHTMAP_LIGHTING
   // Runtime-baked placeable: baked ambient, sun and static lights, plus the
-  // object's nearest dynamic lights and self-illumination.
+  // object's nearest dynamic lights and self-illumination. The lit colour is
+  // a vertex colour in the original renderer, so it saturates at white: a
+  // self-illuminated mesh shows its texture at full brightness, never more.
   let bakedObject = objects[input.instance];
-  rgb = rgb * max(irradiance + object_light_irradiance(bakedObject, input.worldPosition, n) + material.params1.rgb, vec3<f32>(0.0));
+  rgb = rgb * clamp(irradiance + object_light_irradiance(bakedObject, input.worldPosition, n) + material.params1.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 #else
   // Baked light plus the scene's faded dynamic-only lights around the focus.
   rgb = rgb * max(irradiance + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, n), vec3<f32>(0.0));

@@ -93,7 +93,7 @@ export function rasterizeIrradiance(
   const data = new Float32Array(w * h * 4);
   const filled = new Uint8Array(w * h);
   const { ambient, sunColor, sunDirection } = env;
-  for (let i = 0; i < w * h; i++) data.set([ambient.r, ambient.g, ambient.b, 1], i * 4);
+  for (let i = 0; i < w * h; i++) data.set([saturate(ambient.r), saturate(ambient.g), saturate(ambient.b), 1], i * 4);
   const sunOn = sunColor.r + sunColor.g + sunColor.b > 0;
   const triangles = Math.floor(positions.length / 9);
   for (let t = 0; t < triangles; t++) {
@@ -136,14 +136,19 @@ export function rasterizeIrradiance(
           }
           r += light.color.r * k; g += light.color.g * k; b += light.color.b * k;
         }
+        // Stored as a vertex colour by the original bake: each channel saturates at 1.
         const pix = y * w + x;
-        data[pix * 4] = r; data[pix * 4 + 1] = g; data[pix * 4 + 2] = b;
+        data[pix * 4] = saturate(r); data[pix * 4 + 1] = saturate(g); data[pix * 4 + 2] = saturate(b);
         filled[pix] = 1;
       }
     }
   }
   dilate(data, filled, w, h, DILATE_PASSES);
   return data;
+}
+
+function saturate(value: number): number {
+  return value <= 0 ? 0 : value >= 1 ? 1 : value;
 }
 
 /** Grow covered texels into uncovered neighbours, `passes` rings deep. */
