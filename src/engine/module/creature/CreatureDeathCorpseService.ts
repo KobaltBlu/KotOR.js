@@ -12,6 +12,7 @@ import { Placeable } from '@engine/module/Placeable';
 import type { Encounter } from '@engine/module/Encounter';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/Creature';
+import type { Item } from '@engine/module/Item';
 import { GameObject } from '@engine/module/GameObject';
 import { isEncounter } from '@engine/module/guards/isEncounter';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
@@ -472,89 +473,24 @@ export class CreatureDeathCorpseService {
       this.host.head = undefined;
     }
 
-    if(this.host.equipment.ARMOR){
-      this.host.equipment.ARMOR.destroy();
-      this.host.equipment.ARMOR = undefined;
+    // Empty each slot before destroying its item: a destroyed item leaves the
+    // slot it is equipped in, and unequipping armor that way would reload the
+    // body model of a creature that is going away.
+    const equipment = this.host.equipment as Record<string, Item | undefined>;
+    for(const slot of Object.keys(equipment)){
+      const item = equipment[slot];
+      if(!item) continue;
+      equipment[slot] = undefined;
+      item.destroy();
     }
 
-    if(this.host.equipment.ARMS){
-      this.host.equipment.ARMS.destroy();
-      this.host.equipment.ARMS = undefined;
+    // Destroying an item takes it out of the inventory itself.
+    const inventory = this.host.inventory.slice();
+    this.host.inventory.length = 0;
+    for(const item of inventory){
+      item?.destroy();
     }
 
-    if(this.host.equipment.BELT){
-      this.host.equipment.BELT.destroy();
-      this.host.equipment.BELT = undefined;
-    }
-
-    if(this.host.equipment.CLAW1){
-      this.host.equipment.CLAW1.destroy();
-      this.host.equipment.CLAW1 = undefined;
-    }
-
-    if(this.host.equipment.CLAW2){
-      this.host.equipment.CLAW2.destroy();
-      this.host.equipment.CLAW2 = undefined;
-    }
-
-    if(this.host.equipment.CLAW3){
-      this.host.equipment.CLAW3.destroy();
-      this.host.equipment.CLAW3 = undefined;
-    }
-
-    if(this.host.equipment.HEAD){
-      this.host.equipment.HEAD.destroy();
-      this.host.equipment.HEAD = undefined;
-    }
-
-    if(this.host.equipment.HIDE){
-      this.host.equipment.HIDE.destroy();
-      this.host.equipment.HIDE = undefined;
-    }
-
-    if(this.host.equipment.IMPLANT){
-      this.host.equipment.IMPLANT.destroy();
-      this.host.equipment.IMPLANT = undefined;
-    }
-
-    if(this.host.equipment.LEFTARMBAND){
-      this.host.equipment.LEFTARMBAND.destroy();
-      this.host.equipment.LEFTARMBAND = undefined;
-    }
-
-    if(this.host.equipment.LEFTHAND){
-      this.host.equipment.LEFTHAND.destroy();
-      this.host.equipment.LEFTHAND = undefined;
-    }
-
-    if(this.host.equipment.LEFTHAND2){
-      this.host.equipment.LEFTHAND2.destroy();
-      this.host.equipment.LEFTHAND2 = undefined;
-    }
-
-    if(this.host.equipment.RIGHTARMBAND){
-      this.host.equipment.RIGHTARMBAND.destroy();
-      this.host.equipment.RIGHTARMBAND = undefined;
-    }
-
-    if(this.host.equipment.RIGHTHAND){
-      this.host.equipment.RIGHTHAND.destroy();
-      this.host.equipment.RIGHTHAND = undefined;
-    }
-
-    if(this.host.equipment.RIGHTHAND2){
-      this.host.equipment.RIGHTHAND2.destroy();
-      this.host.equipment.RIGHTHAND2 = undefined;
-    }
-
-    while(this.host.inventory.length){
-      const item = this.host.inventory[0];
-      if(item){
-        item.destroy();
-      }
-      this.host.inventory.splice(0, 1);
-    }
-    
     GameState.FactionManager.RemoveCreatureFromFaction(this.host);
 
     if(this.host.debugLabel){
