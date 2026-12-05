@@ -128,10 +128,8 @@ export interface GuiVoidSource {
   intensity: number;
   /** God ray turn as (cos, sin). */
   godRayRotation: { x: number; y: number };
-  /** God ray shafts: one byte per texel, size × size. */
-  godRays: { data: Uint8Array; size: number };
-  /** The fog volume's layout. */
-  fogVolume: { sliceWidth: number; sliceHeight: number; frameCount: number; pExtentX: number; pExtentY: number; periodSeconds: number; loopBlendStart: number };
+  /** Each fog layer's scroll in tiles: far xy, mid xy, near xy. */
+  fogScroll: readonly number[];
 }
 
 /** Name prefix of {@link GuiMask} textures. */

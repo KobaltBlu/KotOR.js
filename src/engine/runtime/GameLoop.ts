@@ -7,7 +7,7 @@ import { GameEngineType } from "@core/enums/engine";
 import { EngineState, EngineMode } from "@engine/enums/engine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
-import { GpuFrameFence, isVSyncEnabledRaw, runUpdateTick } from "@engine/runtime/updateLoopSchedule";
+import { GpuFrameFence, isVSyncEnabledRaw, paceToDisplay, runUpdateTick } from "@engine/runtime/updateLoopSchedule";
 import { GameDebuggerBridge } from "@engine/debug/GameDebuggerBridge";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -79,8 +79,13 @@ export class GameLoop {
     return isVSyncEnabledRaw(raw, true);
   }
 
+  /** Ticks follow the display: V-Sync on, or menus with no module loaded. */
+  static isDisplayPaced(): boolean {
+    return paceToDisplay(GameLoop.isVSyncEnabled(), !!GameState.module);
+  }
+
   static scheduleNextUpdate(workMs = 0): void {
-    const vsync = GameLoop.isVSyncEnabled();
+    const vsync = GameLoop.isDisplayPaced();
     if(!vsync) GameLoop.fenceGpuFrame(GameLoop.drewThisTick);
     GameLoop.drewThisTick = false;
     GameState.updateLoop.schedule(
@@ -106,7 +111,7 @@ export class GameLoop {
 
   static applyVSyncOption(): void {
     GameState.updateLoop.applyOption(
-      GameLoop.isVSyncEnabled(),
+      GameLoop.isDisplayPaced(),
       () => GameLoop.Update(),
     );
   }
@@ -161,7 +166,7 @@ export class GameLoop {
     // hover only feed the drawn frame, so they run on drawn ticks with the
     // time that passed since they last ran.
     GameLoop.pendingRenderDelta += delta;
-    const draw = GameState.updateLoop.shouldPresentFrame(GameLoop.isVSyncEnabled(), performance.now());
+    const draw = GameState.updateLoop.shouldPresentFrame(GameLoop.isDisplayPaced(), performance.now());
     if(draw){
       GameState.MenuManager.Update(GameLoop.pendingRenderDelta);
     }

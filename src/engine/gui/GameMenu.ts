@@ -26,19 +26,13 @@ import {
   type PadDirection,
   type PadRect,
 } from "@engine/gui/padNavigation";
-import { getGodRayPixels, GUI_FOG_VOLUME } from "@engine/gui/guiVoid";
+import { GUI_FOG_VOLUME, fogScrollOffsets } from "@engine/gui/guiVoid";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
 import { GameEngineType } from "@core/enums/engine";
 import { getMenuViewportScale } from "@engine/gui/menuViewportScale";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
-
-/** The void renders at this fraction of the viewport and is upscaled. */
-const VOID_GUI_RENDER_SCALE = 0.5;
-
-/** God ray map size for the void. */
-const VOID_GOD_RAY_SIZE = 1024;
 
 /** Names each menu's void target uniquely. */
 let voidTargetCount = 0;
@@ -120,6 +114,8 @@ export class GameMenu {
     colorIntensity: 0.42,
     intensity: 0.38,
     godRayRotation: new Vector2(1, 0),
+    /** Each fog layer's drift in tiles: far xy, mid xy, near xy. */
+    fogScroll: [0, 0, 0, 0, 0, 0],
   };
 
   engineMode: EngineMode = EngineMode.GUI;
@@ -307,16 +303,15 @@ export class GameMenu {
       const voidSource: GuiVoidSource = {
         guiTargetKind: 'void',
         get visible() { return menu.bVisible; },
-        get width() { return Math.ceil(ResolutionManager.getViewportWidth() * VOID_GUI_RENDER_SCALE); },
-        get height() { return Math.ceil(ResolutionManager.getViewportHeight() * VOID_GUI_RENDER_SCALE); },
+        get width() { return Math.ceil(ResolutionManager.getViewportWidth()); },
+        get height() { return Math.ceil(ResolutionManager.getViewportHeight()); },
         get fogTime() { return state.fogTime; },
         get heightOverWidth() { return state.heightOverWidth; },
         get color() { return state.color; },
         get colorIntensity() { return state.colorIntensity; },
         get intensity() { return state.intensity; },
         get godRayRotation() { return state.godRayRotation; },
-        godRays: { get data() { return getGodRayPixels(VOID_GOD_RAY_SIZE); }, size: VOID_GOD_RAY_SIZE },
-        fogVolume: GUI_FOG_VOLUME,
+        get fogScroll() { return state.fogScroll; },
       };
       GUI_RENDER_TARGETS.set(voidName, voidSource);
       this.backgroundVoidSprite.userData.guiSprite = {
@@ -440,6 +435,7 @@ export class GameMenu {
       state.heightOverWidth = viewportHeight / Math.max(viewportWidth, 1);
       const rayAngle = t * 0.025;
       state.godRayRotation.set(Math.cos(rayAngle), Math.sin(rayAngle));
+      fogScrollOffsets(t, state.fogScroll);
 
       const sprite = this.backgroundVoidSprite;
       if(sprite.scale.x !== viewportWidth || sprite.scale.y !== viewportHeight){
