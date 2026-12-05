@@ -13,6 +13,7 @@ import { IngameControls } from "@engine/controls/IngameControls";
 import { TouchControls } from "@engine/controls/TouchControls";
 import { ViewportController } from "@engine/runtime/ViewportController";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
+import { DIALOG_CAMERA_NEAR } from "@engine/managers/cutscene/dialog-camera";
 import { EngineDebugType } from "@engine/enums/engine";
 import { freezeGuiObject } from "@engine/gui/guiMatrix";
 import { orthoFrustumInt } from "@engine/gui/GUICoord";
@@ -200,7 +201,7 @@ export class GameRuntimeBootstrap {
     GameState.frustumMat4 = new Matrix4();
     GameState.camera = FollowerCamera.camera;
 
-    GameState.camera_dialog = new PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.01, 15000 );
+    GameState.camera_dialog = new PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), DIALOG_CAMERA_NEAR, 15000 );
     GameState.camera_dialog.up = new Vector3( 0, 0, 1 );
     // Animated clip defaults match SetAnimatedCamera (0.1, 10000)
     GameState.camera_animated = new PerspectiveCamera( 55, GameState.ResolutionManager.getViewportWidth() / GameState.ResolutionManager.getViewportHeight(), 0.1, 10000 );
