@@ -889,6 +889,13 @@ export class GameMenu {
     glyphs.push({ button, control });
   }
 
+  /** Escape while this menu is on top: closes it when the player may. */
+  triggerEscapePress(){
+    if(this.userCanClose){
+      this.close();
+    }
+  }
+
   /** Back / View / Create: cancels like B on nearly every screen. */
   triggerControllerBackPress(){
     const target = this.padTarget();
