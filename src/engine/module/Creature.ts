@@ -2786,6 +2786,8 @@ export class Creature extends GameObject {
       bag.use(object);
       return;
     }
+    // The dead are looted through their body bag only.
+    if(this.isDead() || this.isRetainedCorpse) return;
     if(this.hasInventory() || this.hasLootableContents()){
       GameState.MenuManager.MenuContainer.AttachContainer(this);
       GameState.MenuManager.MenuContainer.open();
