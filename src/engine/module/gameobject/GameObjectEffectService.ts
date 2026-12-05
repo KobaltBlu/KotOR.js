@@ -1,4 +1,5 @@
 import { DiceType } from '@core/enums/combat/DiceType';
+import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { Dice } from '@core/utility/Dice';
 import type { EffectLink } from '@engine/effects';
@@ -61,12 +62,29 @@ export class GameObjectEffectService {
     effect.loadModel();
     effect.onApply(this.host);
     if(!effect.applied || effect.discardAfterApply) return;
+    this.stampTemporaryExpiry(effect);
     if(
       effect.type === GameEffectType.EffectDamage ||
       effect.type === GameEffectType.EffectResurrection ||
       effect.type === GameEffectType.EffectHeal
     ) return;
     this.host.effects.push(effect);
+  }
+
+  /**
+   * A temporary effect applied in play runs for its duration from now. One
+   * that arrives with no expiry (an internal state an instant effect spawns,
+   * for one) would otherwise never count down. Effects restored from a save
+   * keep the expiry they were saved with.
+   */
+  stampTemporaryExpiry(effect: GameEffect){
+    if(effect.getDurationType?.() !== GameEffectDurationType.TEMPORARY) return;
+    if(effect.expireDay || effect.expireTime) return;
+    if(this.runtime.isLoadingSave?.()) return;
+    const future = this.runtime.getModule()?.timeManager?.getFutureTimeFromSeconds(Math.max(0, effect.duration || 0));
+    if(!future) return;
+    effect.setExpireDay(future.pauseDay);
+    effect.setExpireTime(future.pauseTime);
   }
 
   getEffect(type = -1){
