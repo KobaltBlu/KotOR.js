@@ -31,13 +31,14 @@
 // lightmap light set (faded dynamic-only lights) to the bake.
 // USE_ROOM_LIGHTS (lit static geometry) shades with the frame's global light
 // set instead of the object's; USE_BUMPMAP surfaces with the bump set.
-// USE_DIRT (TSL) blends the area dirt texture over the lit colour by its
-// alpha, at world xy * scale or the mesh UVs.
+// USE_DIRT (TSL) adds or subtracts the area dirt volume from the diffuse
+// colour before lighting, sampled at the scrambled world position or at the
+// local position offset by the UVs.
 //
 // Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
 // diffuse texture's alpha; params1 rgb self-illumination colour, w envmap
 // alpha; params2 xy animated UV offset, z jitter, w jitter phase; params3 x
-// bump scale, y water alpha, z 1 = worldspace dirt, w dirt world scale;
+// bump scale, y water alpha, z 1 = worldspace dirt, w dirt +1 add / -1 subtract;
 // params0 w Force Sight flags (1 glow, 2 blended at 0.75), params4 rgb glow
 // colour, a glow alpha.
 //
@@ -111,7 +112,7 @@ fn planar_weight(position: vec3<f32>, surface: vec3<f32>, plane: vec4<f32>) -> f
 }
 #endif
 #ifdef USE_DIRT
-@group(2) @binding(DIRTMAP_BINDING) var dirtTexture: texture_2d<f32>;
+@group(2) @binding(DIRTMAP_BINDING) var dirtTexture: texture_3d<f32>;
 @group(2) @binding(DIRTMAP_BINDING + 1) var dirtSampler: sampler;
 #endif
 #ifdef USE_NORMALMAP
@@ -123,6 +124,20 @@ fn planar_weight(position: vec3<f32>, surface: vec3<f32>, plane: vec4<f32>) -> f
 @group(2) @binding(BUMPMAP_BINDING + 1) var bumpSampler: sampler;
 #endif
 
+#ifdef USE_DIRT
+// Where a vertex samples the dirt volume (which repeats every unit): its
+// world position, scaled and mixed across axes so the volume never lines up
+// with the walls; or its local position offset by its UVs.
+fn dirt_coord(local: vec3<f32>, world: vec3<f32>, uv: vec2<f32>, worldspace: bool) -> vec3<f32> {
+  if (!worldspace) {
+    return local + vec3<f32>(uv, 0.0);
+  }
+  var p = world * 1.5;
+  p = p * 0.25 + p.yzx;
+  p = p * 0.125 + p.zxy;
+  return p * 1.0675;
+}
+#endif
 #ifdef USE_NORMALMAP
 // Tangent-space normal map with a derivative tangent frame.
 fn perturb_normal_map(position: vec3<f32>, n: vec3<f32>, uv: vec2<f32>, mapN: vec3<f32>) -> vec3<f32> {
@@ -219,6 +234,9 @@ struct VertexOutput {
   @location(3) @interpolate(flat) materialIndex: u32,
   @location(4) normal: vec3<f32>,
   @location(5) @interpolate(flat) instance: u32,
+#ifdef USE_DIRT
+  @location(6) dirtCoord: vec3<f32>,
+#endif
 };
 
 @vertex
@@ -250,6 +268,9 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 #endif
 #ifdef USE_LIGHTMAP
   out.uv1 = input.uv1;
+#endif
+#ifdef USE_DIRT
+  out.dirtCoord = dirt_coord(position, world.xyz, out.uv, materials[object.materialIndex].params3.z > 0.5);
 #endif
   return out;
 }
@@ -313,12 +334,14 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   let irradiance = textureSample(lightmapTexture, lightmapSampler, input.uv1, layer).rgb;
 #endif
 #ifdef USE_DIRT
-  let dirtUv = select(input.uv, input.worldPosition.xy * material.params3.w, material.params3.z > 0.5);
-  let dirt = textureSample(dirtTexture, dirtSampler, dirtUv);
+  let dirt = textureSample(dirtTexture, dirtSampler, input.dirtCoord);
 #endif
   if (material.params0.x > 0.0 && color.a < material.params0.x) { discard; }
 
   var rgb = color.rgb;
+#ifdef USE_DIRT
+  rgb = max(rgb + dirt.rgb * material.params3.w, vec3<f32>(0.0));
+#endif
   // Lighting never goes below black: a negative self-illumination colour (an
   // animated force cage field fading in) dims the surface but must not make
   // an additive mesh subtract from what is behind it.
@@ -364,9 +387,6 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   rgb = rgb + env * (1.0 - textureAlpha);
   color.a = color.a * material.params1.w;
 #endif
-#endif
-#ifdef USE_DIRT
-  rgb = mix(rgb, dirt.rgb, dirt.a);
 #endif
 #ifdef USE_WATER
 #ifdef USE_WATER_ENHANCED

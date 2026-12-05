@@ -1,6 +1,6 @@
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import {
-  createTextureFromSource, decodeBC, type Material, MipmapGenerator, TextureLayerPool,
+  createTextureFromSource, decodeBC, type Material, MipmapGenerator, Texture, TextureLayerPool, TextureUsage,
   type TextureSource, type TextureSourceFormat, type UploadedTexture,
 } from "@gpu";
 import { PixelFormat } from "@core/enums/graphics/tpc/PixelFormat";
@@ -13,7 +13,7 @@ import { decodeTGA } from "@core/utility/TGADecoder";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import type { IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
-import { DIRT_TEXTURE_NAMES, generateDirtPixels } from "@engine/managers/dirt/proceduralDirt";
+import { DIRT_TEXTURE_NAMES, generateDirtVolume } from "@engine/managers/dirt/proceduralDirt";
 import { GUI_IMAGES } from "@engine/gui/GuiDrawState";
 import { GpuTextureUpscaler, TextureUpscaleMode } from "@engine/render/gpu/GpuTextureUpscaler";
 
@@ -68,8 +68,8 @@ export class GpuTextureCache {
   private beamingAlpha = 1;
   /** MDL animated UVs: offsets advance by the node's direction once per rendered frame. */
   private readonly uvAnimations = new Map<Material, { dx: number; dy: number; jitter: number; speed: number; x: number; y: number; phase: number }>();
-  /** The area's three dirt textures (TSL), or none. */
-  private dirt: Promise<UploadedTexture | null>[] = [];
+  /** The area's three dirt volumes (TSL), or none. */
+  private dirt: Promise<DirtTexture | null>[] = [];
   /** The area's DefaultEnvMap, which TXI envmaps named "DEFAULT" resolve to. */
   defaultEnvMap = '';
   /** Materials sampling each pool, with the pool generation they were bound at. */
@@ -219,9 +219,9 @@ export class GpuTextureCache {
   }
 
   /**
-   * Load the area's dirt textures (dirtytex, dirtytex2, dirtytex3); a TXI
-   * dirty procedure regenerates a slot from the ARE dirt layer. Null clears
-   * them (areas without dirt).
+   * Load the area's dirt volumes (dirtytex, dirtytex2, dirtytex3): each is a
+   * TXI dirty procedure, generated from the matching ARE dirt layer. Null
+   * clears them (areas without dirt).
    */
   setDirt(dirt: IAreaDirtProperties | null): void {
     const previous = this.dirt;
@@ -232,21 +232,29 @@ export class GpuTextureCache {
     for (const old of previous) void old.then((t) => t?.texture.dispose());
   }
 
-  /** An area dirt texture by slot (0..2), or null. */
-  dirtTexture(slot: number): Promise<UploadedTexture | null> {
+  /** An area dirt volume by slot (0..2), or null. */
+  dirtTexture(slot: number): Promise<DirtTexture | null> {
     return this.dirt[slot] ?? Promise.resolve(null);
   }
 
-  private async loadDirtTexture(name: string, layer: IAreaDirtProperties['layers'][number] | undefined): Promise<UploadedTexture | null> {
-    const found = await findTextureSource(name);
-    if (!found) return null;
-    const procedure = found.txi.procedureType;
-    const dirty = procedure === TXIPROCEDURETYPE.DIRTY || procedure === TXIPROCEDURETYPE.DIRTY2 || procedure === TXIPROCEDURETYPE.DIRTY3;
-    const pixels = dirty && layer ? generateDirtPixels(layer) : null;
-    const source: TextureSource = pixels
-      ? { label: name, format: 'rgba8', width: pixels.size, height: pixels.size, layers: [[{ data: pixels.data, width: pixels.size, height: pixels.size }]] }
-      : found.source;
-    return createTextureFromSource(this.device, source, { bc: this.bc, mipmaps: this.mipmaps });
+  private async loadDirtTexture(name: string, layer: IAreaDirtProperties['layers'][number] | undefined): Promise<DirtTexture | null> {
+    if (!layer || !isDirtProcedure(await loadDirtTxi(name))) return null;
+    const volume = generateDirtVolume(layer);
+    if (!volume) return null;
+    const texture = new Texture(this.device, {
+      label: name,
+      size: [volume.size, volume.size, volume.size],
+      dimension: '3d',
+      format: 'rgba8unorm',
+      usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST,
+    });
+    this.device.queue.writeTexture(
+      { texture: texture.handle },
+      volume.data,
+      { bytesPerRow: volume.size * 4, rowsPerImage: volume.size },
+      [volume.size, volume.size, volume.size],
+    );
+    return { texture, add: volume.add };
   }
 
   /** Bind a lightmap's array to a material's 'lightmap' slot; kept current if the pool grows. */
@@ -412,6 +420,23 @@ function imageTextureSource(key: string, pixels: Uint8Array | Uint8ClampedArray,
   const data = flipRows(pixels, width, height);
   const source: TextureSource = { label: key, format: 'rgba8', width, height, layers: [[{ data, width, height }]] };
   return { source, frames: sliceTGACycle(key, data, width, height, 2, txi), txi, hasAlpha: true, kind: 'tga' };
+}
+
+/** An area dirt volume and whether it adds to the diffuse colour (else subtracts). */
+export interface DirtTexture {
+  texture: Texture;
+  add: boolean;
+}
+
+/** The dirt textures ship as a TXI alone (no image): the procedure is the texture. */
+async function loadDirtTxi(name: string): Promise<TXI | null> {
+  const buffer = await ResourceLoader.loadResource(ResourceTypes.txi, name).catch((): Uint8Array | undefined => undefined);
+  return buffer?.length ? new TXI(buffer) : null;
+}
+
+export function isDirtProcedure(txi: TXI | null): boolean {
+  const procedure = txi?.procedureType;
+  return procedure === TXIPROCEDURETYPE.DIRTY || procedure === TXIPROCEDURETYPE.DIRTY2 || procedure === TXIPROCEDURETYPE.DIRTY3;
 }
 
 async function findTextureSource(name: string): Promise<FoundTexture | null> {

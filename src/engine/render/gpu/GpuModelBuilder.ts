@@ -7,7 +7,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import type { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
 import type { GpuTextureCache, GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
-import { DIRT_WORLD_SCALE, dirtSlot } from "@engine/managers/dirt/proceduralDirt";
+import { dirtSlot } from "@engine/managers/dirt/proceduralDirt";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import odysseyWaterSource from "@engine/render/gpu/shaders/odysseyWater.wgsl";
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
@@ -378,23 +378,25 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
 const DIRT_SAMPLER: GPUSamplerDescriptor = {
   magFilter: 'linear',
   minFilter: 'linear',
-  mipmapFilter: 'linear',
   addressModeU: 'repeat',
   addressModeV: 'repeat',
+  addressModeW: 'repeat',
 };
 
 /**
- * TSL dirt overlay: the area dirt texture of the node's slot is blended over
- * the lit colour by its alpha, tiled across world xy (or the mesh UVs when
- * the node's dirt is in texture space). params3 z = worldspace, w = scale.
+ * TSL dirt: the area dirt volume of the node's slot is added to or
+ * subtracted from the diffuse colour before lighting. It is sampled at the
+ * world position (scrambled across axes) or, when the node's dirt is in
+ * object space, at the local position offset by the UVs. params3 z =
+ * world space, w = +1 add / -1 subtract.
  */
 export async function applyDirt(material: Material, node: OdysseyModelNodeMesh, textures: GpuTextureCache): Promise<void> {
   const dirt = await textures.dirtTexture(dirtSlot(node.dirtTexture));
   if (!dirt) return;
-  material.setTexture('dirtMap', { texture: dirt.texture, dimension: '2d', sampler: DIRT_SAMPLER });
+  material.setTexture('dirtMap', { texture: dirt.texture, dimension: '3d', sampler: DIRT_SAMPLER });
   material.defines.USE_DIRT = true;
-  material.params[13] = (node.dirtCoordSpace ?? 1) !== 0 ? 1 : 0;
-  material.params[14] = DIRT_WORLD_SCALE;
+  material.params[13] = (node.dirtCoordSpace ?? 1) === 1 ? 1 : 0;
+  material.params[14] = dirt.add ? 1 : -1;
   material.markStateChanged();
   material.markDataChanged();
 }
