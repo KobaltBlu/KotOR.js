@@ -123,8 +123,17 @@ describe("odysseyStatic lighting", () => {
       const source = composer.compose(odysseyStaticSource, defines);
       const lighting = source.split(/\r?\n/).filter((line) => /^\s*rgb = rgb \*/.test(line));
       expect(lighting.length).toBeGreaterThan(0);
-      for (const line of lighting) expect(line).toMatch(/rgb \* max\(.*, vec3<f32>\(0\.0\)\);$/);
+      for (const line of lighting) expect(line).toMatch(/rgb \* (max\(.*, vec3<f32>\(0\.0\)\)|clamp\(.*, vec3<f32>\(0\.0\), vec3<f32>\(1\.0\)\));$/);
     }
+  });
+
+  it("saturates a runtime-baked placeable's light at white, as a vertex colour does", () => {
+    const composer = createShaderComposer();
+    const baked = composer.compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_LIGHTING: true, USE_LIGHTMAP: true, USE_LIGHTMAP_LIGHTING: true });
+    const lighting = baked.split(/\r?\n/).filter((line) => /^\s*rgb = rgb \*/.test(line));
+    expect(lighting).toHaveLength(1);
+    // Baked light, the object's lights and self-illumination together never pass 1.
+    expect(lighting[0]).toMatch(/clamp\(irradiance \+ object_light_irradiance\(.*\) \+ material\.params1\.rgb, vec3<f32>\(0\.0\), vec3<f32>\(1\.0\)\);$/);
   });
 });
 

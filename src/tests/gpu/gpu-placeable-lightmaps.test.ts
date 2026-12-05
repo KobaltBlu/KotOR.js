@@ -34,9 +34,9 @@ describe('placeable lightmap bake', () => {
     expect(ambientOnly[0]).toBeCloseTo(0.1);
     expect(ambientOnly[2]).toBeCloseTo(0.3);
     const lit = rasterizeIrradiance(positions, normals, uv, 16, { ...noSun, sunColor: { r: 1, g: 1, b: 1 }, sunDirection: { x: 0, y: 0, z: 1 } }, []);
-    // A covered texel: ambient + full sun.
+    // A covered texel: ambient + full sun, saturated at 1 (red 0.1 + 1).
     const texel = (4 * 16 + 4) * 4;
-    expect(lit[texel]).toBeCloseTo(1.1);
+    expect(lit[texel]).toBe(1);
     // Sun from below does nothing.
     const under = rasterizeIrradiance(positions, normals, uv, 16, { ...noSun, sunColor: { r: 1, g: 1, b: 1 }, sunDirection: { x: 0, y: 0, z: -1 } }, []);
     expect(under[texel]).toBeCloseTo(0.1);
@@ -52,6 +52,21 @@ describe('placeable lightmap bake', () => {
     expect(lit[texel + 1]).toBeCloseTo(0.2);
     expect(rasterizeIrradiance(positions, normals, uv, 16, noSun, [below])[texel]).toBeCloseTo(0.1);
     expect(rasterizeIrradiance(positions, normals, uv, 16, noSun, [{ ...below, ambient: true }])[texel]).toBeGreaterThan(0.5);
+  });
+
+  it('saturates each channel at 1, as the original vertex-colour bake does', () => {
+    const { positions, normals, uv } = floorTriangle(16);
+    const texel = (4 * 16 + 4) * 4;
+    const bright = { ambient: { r: 0.6, g: 0.2, b: 1.4 }, sunColor: { r: 0.6, g: 0.3, b: 0 }, sunDirection: { x: 0, y: 0, z: 1 } };
+    const lit = rasterizeIrradiance(positions, normals, uv, 16, bright, []);
+    expect(lit[texel]).toBe(1);
+    expect(lit[texel + 1]).toBeCloseTo(0.5);
+    expect(lit[texel + 2]).toBe(1);
+    // Uncovered texels keep the saturated ambient.
+    expect(lit[2]).toBe(1);
+    // Negative light (a darkening light) stops at black.
+    const dark = rasterizeIrradiance(positions, normals, uv, 16, noSun, [{ position: new Vector3(0.3, 0.3, 1), radius: 10, color: { r: -5, g: 0, b: 0 }, ambient: true }]);
+    expect(dark[texel]).toBe(0);
   });
 
   it('dilates covered texels into empty neighbours', () => {
