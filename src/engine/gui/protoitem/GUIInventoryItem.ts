@@ -1,4 +1,4 @@
-import { GameMenu, GUIButton, GUIControl, GUIProtoItem } from "@engine/gui";
+import { GameMenu, GUIButton, GUIControl, GUILabel, GUIProtoItem } from "@engine/gui";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import { GameState } from "@engine/runtime/GameState";
@@ -6,11 +6,17 @@ import { GameEngineType } from "@core/enums/engine";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { GFFStruct } from "@core/resource/GFFStruct";
+import { GFFField } from "@core/resource/GFFField";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { GUIControlType } from "@core/enums/gui/GUIControlType";
+import { createGuiExtentStruct, createGuiTextStruct } from "@engine/gui/guiControlSchema";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import {
   applyProtoItemHexMap,
   applyProtoSelectVisuals,
   enqueueProtoIconLoad,
+  getStackCountLayout,
+  getStackCountText,
 } from "@engine/gui/protoitem/protoItemHelpers";
 import { createGuiSpriteNode, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
 import { GuiGroup } from "@engine/gui/GuiNode";
@@ -27,6 +33,8 @@ export class GUIInventoryItem extends GUIProtoItem {
 
   buttonLabel: GUIButton;
   buttonIcon: GUIButton;
+  /** The stack count, a text box of its own over the icon's corner. */
+  stackLabel: GUILabel;
 
   spriteGroup: GuiGroup;
   hexSprite: GuiSpriteNode;
@@ -107,8 +115,7 @@ export class GUIInventoryItem extends GUIProtoItem {
       this.buttonIcon.setExtentHeight(iconHeight);
       this.buttonIcon.setExtentTop(0);
       this.buttonIcon.setExtentLeft(0);
-      this.buttonIcon.setTextAlignment(GUIControlAlignment.HorizontalRight | GUIControlAlignment.VerticalBottom);
-      this.buttonIcon.setText((this.node?.getStackSize?.() ?? 1) > 1 ? this.node.getStackSize().toString() : '');
+      this.buttonIcon.setText('');
       this.buttonIcon.disableBorder();
       this.buttonIcon.disableHighlight();
       this.buttonIcon.hasText = true;
@@ -160,6 +167,8 @@ export class GUIInventoryItem extends GUIProtoItem {
       _buttonIconWidget.add(this.spriteGroup);
       this._loadIcon();
 
+      this.buildStackCountLabel();
+
       return this.widget;
     }catch(e){
       console.error(e);
@@ -182,10 +191,68 @@ export class GUIInventoryItem extends GUIProtoItem {
 
     if(isDirty){
       const stackSize = this.node?.getStackSize?.() ?? 1;
-      this.buttonIcon?.setText(stackSize > 1 ? stackSize.toString() : '');
+      this.layoutStackCount(getStackCountText(stackSize));
       applyProtoItemHexMap(this.hexSprite, stackSize);
     }
     this.needsUpdate = false;
+  }
+
+  /**
+   * The count is a plain text box (no border) in the row's font, over the
+   * bottom-right of the icon.
+   */
+  private buildStackCountLabel(): void {
+    const text = getStackCountText(this.node?.getStackSize?.() ?? 1);
+    const layout = getStackCountLayout(text, GameState.GameKey == GameEngineType.TSL);
+    const template = this.control?.getFieldByLabel?.('TEXT')?.getChildStructs?.()[0];
+    const color = template?.getFieldByLabel?.('COLOR')?.getVector?.();
+    const control = new GFFStruct();
+    const extentField = new GFFField(GFFDataType.STRUCT, 'EXTENT');
+    extentField.addChildStruct(createGuiExtentStruct(layout));
+    control.addField(extentField);
+    const textField = new GFFField(GFFDataType.STRUCT, 'TEXT');
+    textField.addChildStruct(createGuiTextStruct({
+      font: template?.getFieldByLabel?.('FONT')?.getValue?.() ?? '',
+      text,
+      alignment: layout.alignment,
+      color: color ? { x: color.x, y: color.y, z: color.z } : undefined,
+    }));
+    control.addField(textField);
+    control.addField(new GFFField(GFFDataType.INT, 'CONTROLTYPE', GUIControlType.Label));
+
+    this.stackLabel = new GUILabel(this.menu, control, this, this.scale);
+    this.stackLabel.autoCalculatePosition = false;
+    this.stackLabel.disableHover = true;
+    this.children.push(this.stackLabel);
+    this.widget.add(this.stackLabel.createControl());
+    this.layoutStackCount(text);
+  }
+
+  /** Size and place the count box for this text (TSL widens it from three digits). */
+  layoutStackCount(text: string): void {
+    const label = this.stackLabel;
+    if(!label?.widget){
+      return;
+    }
+    const layout = getStackCountLayout(text, GameState.GameKey == GameEngineType.TSL);
+    const rowWidth = asExtentInt(this.extent.width);
+    const rowHeight = asExtentInt(this.extent.height);
+    label.setExtentLeft(layout.left);
+    label.setExtentTop(layout.top);
+    label.setExtentWidth(layout.width);
+    label.setExtentHeight(layout.height);
+    label.setTextAlignment(layout.alignment);
+    label.resizeControl();
+    // Row widgets are placed from the row's centre, y up.
+    label.widget.position.x = layout.left + truncDiv(layout.width, 2) - truncDiv(rowWidth, 2);
+    label.widget.position.y = truncDiv(rowHeight, 2) - layout.top - truncDiv(layout.height, 2);
+    label.widget.position.z = this.zIndex + 4;
+    commitGuiTransform(label.widget);
+    if(label.text.text !== text){
+      label.setText(text);
+    }else{
+      label.alignText();
+    }
   }
 
   protected onTexturesReady(): void {
