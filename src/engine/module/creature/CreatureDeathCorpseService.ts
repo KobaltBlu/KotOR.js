@@ -16,6 +16,7 @@ import type { Item } from '@engine/module/Item';
 import { GameObject } from '@engine/module/GameObject';
 import { isEncounter } from '@engine/module/guards/isEncounter';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
+import { applyDeathExperience } from '@engine/module/creature/death-experience';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -74,6 +75,10 @@ export class CreatureDeathCorpseService {
 
   onDeath(){
     this.host.weaponPowered(false);
+
+    // Kill experience is awarded before the OnDeath script runs.
+    applyDeathExperience(this.host);
+
     const nwscript = this.host.scripts[ScriptHook.CreatureOnDeath];
     if(nwscript){
       nwscript.run(this.host);
