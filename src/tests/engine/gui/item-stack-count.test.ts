@@ -14,7 +14,7 @@ jest.mock('@engine/loaders/textureSize', () => ({ textureSize: jest.fn() }));
 jest.mock('@engine/gui/guiSpriteNode', () => ({ setGuiSpriteTexture: jest.fn() }));
 jest.mock('@engine/gui/guiMatrix', () => ({ commitGuiTransform: jest.fn() }));
 
-import { getStackCountLayout, getStackCountText } from '@engine/gui/protoitem/protoItemHelpers';
+import { getStackCountLayout, getStackCountStyle, getStackCountText } from '@engine/gui/protoitem/protoItemHelpers';
 
 const CENTRE_BOTTOM = GUIControlAlignment.HorizontalCenter | GUIControlAlignment.VerticalBottom;
 const RIGHT_BOTTOM = GUIControlAlignment.HorizontalRight | GUIControlAlignment.VerticalBottom;
@@ -56,6 +56,16 @@ describe('getStackCountLayout', () => {
   });
 });
 
+describe('getStackCountStyle', () => {
+  it('K1: fnt_d16x16 in blue', () => {
+    expect(getStackCountStyle(false)).toEqual({ font: 'fnt_d16x16', color: { x: 0, y: 0.66, z: 0.98 } });
+  });
+
+  it('TSL: fnt_d16x16 in green', () => {
+    expect(getStackCountStyle(true)).toEqual({ font: 'fnt_d16x16', color: { x: 0.1, y: 0.7, z: 0.55 } });
+  });
+});
+
 describe('GUIInventoryItem wiring', () => {
   const src = fs.readFileSync(srcPath('engine', 'gui', 'protoitem', 'GUIInventoryItem.ts'), 'utf8');
 
@@ -68,5 +78,10 @@ describe('GUIInventoryItem wiring', () => {
     expect(src).toMatch(/this\.buildStackCountLabel\(\);/);
     expect(src).toMatch(/this\.layoutStackCount\(getStackCountText\(stackSize\)\);/);
     expect(src).toMatch(/new GUILabel\(this\.menu, control, this, this\.scale\)/);
+  });
+
+  it("uses the count's own font and colour, not the row's", () => {
+    expect(src).toMatch(/font: style\.font/);
+    expect(src).toMatch(/color: style\.color/);
   });
 });
