@@ -100,6 +100,7 @@ import { isSaveCapable } from "@engine/module/guards/isSaveCapable";
 import { isSound } from "@engine/module/guards/isSound";
 import { isStore } from "@engine/module/guards/isStore";
 import { isTrigger } from "@engine/module/guards/isTrigger";
+import { getStandardFaction } from "@engine/nwscript/get-standard-faction";
 import { isWaypoint } from "@engine/module/guards/isWaypoint";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
@@ -9842,10 +9843,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
-        return typeof args[0].faction == 'number' ? args[0].faction : -1;
-      }
-      return -1;
+      return getStandardFaction(args[0]);
     }
   },
   714:{
