@@ -1,4 +1,5 @@
 import { GameEngineType } from "@core/enums/engine";
+import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import type { IUniformMaterial } from "@engine/gui/GuiMaterial";
 import { GameState } from "@engine/runtime/GameState";
 import type { GUIControl } from "@engine/gui/GUIControl";
@@ -22,6 +23,53 @@ export function getProtoItemHexTextureName(stackSize: number): string {
     return isK1 ? 'lbl_hex_6' : 'uibit_eqp_itm2';
   }
   return isK1 ? 'lbl_hex_3' : 'uibit_eqp_itm1';
+}
+
+export type StackCountLayout = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  alignment: number;
+};
+
+/**
+ * Where an item row draws its stack count, relative to the top-left of the
+ * row's icon. The count is its own text box in the icon's bottom-right
+ * corner, sized by how many digits it has, not text inside the icon:
+ * K1: 21x19 (42x19 from three digits), 37 down in the 56 icon, centred.
+ * TSL: 21 wide and centred, or 55 wide and right-aligned from three digits,
+ * 19 tall and ending at the bottom of the 36 icon.
+ */
+export function getStackCountLayout(text: string, isTsl: boolean): StackCountLayout {
+  const bottom = GUIControlAlignment.VerticalBottom;
+  const long = text.length > 2;
+  if(isTsl){
+    const ICON = 36;
+    const HEIGHT = 19;
+    const width = long ? 55 : 21;
+    return {
+      left: ICON - width,
+      top: ICON - HEIGHT,
+      width: width + 1,
+      height: HEIGHT + 1,
+      alignment: bottom | (long ? GUIControlAlignment.HorizontalRight : GUIControlAlignment.HorizontalCenter),
+    };
+  }
+  const ICON = 56;
+  const width = long ? 42 : 21;
+  return {
+    left: ICON - width,
+    top: 37,
+    width,
+    height: 19,
+    alignment: bottom | GUIControlAlignment.HorizontalCenter,
+  };
+}
+
+/** The stack count an item row shows: nothing for a single item. */
+export function getStackCountText(stackSize: number): string {
+  return stackSize > 1 ? String(stackSize | 0) : '';
 }
 
 export function applyProtoItemHexMap(
