@@ -41,7 +41,6 @@ import {
 } from '@engine/combat/combat-dueling';
 import { ensureCombatDispatcher } from '@engine/combat/ensure-combat-dispatcher';
 import { getNearestEnemy } from '@engine/combat/nearest-enemy';
-import { queueAttackActions } from '@engine/combat/queue-attack-actions';
 import { getActiveSetStateType } from '@engine/effects/set-state';
 import { resolveOverlayStopFlags } from '@engine/module/animation/resolvePlaybackMode';
 import { TalentFeat } from '@engine/talents/TalentFeat';
@@ -169,16 +168,10 @@ export class CreatureCombatService {
       this.host.combatRound.clearActions();
     }
 
-    // Auto-requeue only for hostile Damage engagement — not flourish (SpellCast reason).
-    // QueueAttackActions prefers combat-round sticky / keeps queued
-    // actions; never retarget to lastAttacker (who just hit the PC).
-    if(this.host.isHostileCombatEngaged()){
-      if(this.runtime.getCurrentPlayer?.() == this.host){
-        if(!this.host.combatRound.scheduledActionList.length && !this.host.combatRound.action){
-          queueAttackActions(this.host);
-        }
-      }
-    }else if(!this.host.combatData.combatState){
+    // New attacks for the controlled PC are queued only when a combat round
+    // ends (CombatRound.endCombatRound → queueAttackActions). Doing it every
+    // tick here would re-target straight after Disengage.
+    if(!this.host.isHostileCombatEngaged() && !this.host.combatData.combatState){
       if(this.host.animationState.index == ModuleCreatureAnimState.READY){
         this.host.setAnimationState(ModuleCreatureAnimState.PAUSE);
       }
@@ -491,6 +484,9 @@ export class CreatureCombatService {
 
     if(target == undefined)
       return;
+
+    // A new attack order ends a Disengage.
+    if(this.host.combatRound) this.host.combatRound.disengaged = false;
 
     if(target == this.host)
       target = (this.runtime.getParty?.() ?? [])[0];

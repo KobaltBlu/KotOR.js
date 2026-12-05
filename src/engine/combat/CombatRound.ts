@@ -616,6 +616,12 @@ export class CombatRound {
   attackTarget: GameObject;
   /** Pending retarget request, consumed by the next physical attack. */
   newAttackTarget: GameObject;
+  /**
+   * Set by the player's Disengage. The round still runs out, but its end does
+   * not queue a new attack: Disengage removed the combat action that would
+   * carry it out. Cleared by the next attack order or round start.
+   */
+  disengaged: boolean = false;
   /** Saved NewAttackTarget DWORD for deferred resolve. */
   newAttackTargetObjectId: number = 0;
   engaged: boolean = false; // ResolveEngagedState / StartCombatRound
@@ -767,6 +773,7 @@ export class CombatRound {
     if(!isCreature(this.owner)) return;
 
     const owner: Creature = this.owner as any;
+    this.disengaged = false;
 
     // Release any prior duel slave before overwriting master/engaged.
     // Otherwise becoming someone else's slave clears master first and
@@ -1093,8 +1100,12 @@ export class CombatRound {
 
     // end combat round → QueueAttackActions for controlled PC.
     // QueueAttackActions itself keeps a non-empty schedule when sticky lives.
+    // After Disengage the round ends without picking a new target.
+    const disengaged = this.disengaged;
+    this.disengaged = false;
     if(
       !options?.skipQueueAttackActions &&
+      !disengaged &&
       isCreature(this.owner)
     ){
       const creature = this.owner as Creature;

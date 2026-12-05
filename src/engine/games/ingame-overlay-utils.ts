@@ -229,13 +229,29 @@ export function positionTargetMenu(
 }
 
 /**
- * ClearAllActions path: SetCombatMode(0) → ClearAllActions(1) + round clear.
+ * Disengage (BTN_CLEARALL): SetCombatMode(0), ClearAllActions(1), clear the
+ * combat-round schedule, then drop the round's sticky target and the attack /
+ * spell targets. Unlike the script ClearAllActions, the player's disengage
+ * forgets who they were fighting, so nothing re-queues an attack on the old
+ * target once the queue is empty.
  */
 export function clearAllCombatActions(oPC: Creature | undefined): void {
   if (!oPC) return;
   setClientCombatMode(oPC, false);
   oPC.clearAllActions(true);
-  oPC.combatRound?.clearActions?.();
+  const round = oPC.combatRound;
+  round?.clearActions?.();
+  if (round) {
+    round.attackTarget = undefined;
+    round.disengaged = true;
+  }
+  const data = oPC.combatData;
+  if (data) {
+    data.lastAttackTarget = undefined;
+    data.lastAttemptedAttackTarget = undefined;
+    data.lastSpellTarget = undefined;
+    data.lastAttemptedSpellTarget = undefined;
+  }
 }
 
 /**
