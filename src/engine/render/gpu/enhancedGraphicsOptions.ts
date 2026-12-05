@@ -1,28 +1,33 @@
 import { DEFAULT_VOLUMETRIC_FOG, INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
-import { INI_TOUCH_HUD, TouchHudMode } from "@engine/games/mobile-hud/touch-hud-mode";
 
 /**
  * The graphics features the original game does not have, listed in the
- * Enhanced Graphics menu, plus the touch HUD and a switch for each of the
- * original's screen effects. Each is stored in the INI as the index of its
- * chosen value (or its `stored` entry); every one defaults to the original
- * look.
+ * Enhanced Graphics menu, plus a switch for each of the original's screen
+ * effects. Each is stored in the INI as the index of its chosen value (or its
+ * `stored` entry); every one defaults to the original look.
  */
 export interface EnhancedGraphicsOption {
-  /** INI key, `Graphics Options.<name>` or `Game Options.<name>`. */
+  /** INI key, `Graphics Options.<name>`. */
   key: string;
+  /** The row's text in the menu. */
   label: string;
+  /** Full name for the details panel, when the row's label is shortened. */
+  name?: string;
   description: string;
-  /** Index into ENHANCED_GRAPHICS_TABS. */
-  tab: number;
+  /** Index into ENHANCED_GRAPHICS_CATEGORIES. */
+  category: number;
   /** Value labels; the stored value is the index. */
   values: readonly string[];
   defaultValue: number;
   /** The INI value for each of `values`, when it is not the index. */
   stored?: readonly number[];
-  /** Shown as a slider with a stop per value (a level such as Low / Medium / High) instead of checkboxes. */
-  slider?: boolean;
+  /** How much the option's highest setting costs in frame time or loading. */
+  cost: EnhancedGraphicsCost;
+  /** Changing it reloads every texture behind the load screen, so it applies on OK only. */
+  reloadsTextures?: boolean;
+  /** Draws only while the advanced options' Frame Buffer Effects is on. */
+  needsFrameBuffer?: boolean;
   /**
    * The videoeffects.2da columns the option switches: it is listed only when
    * the game has a video effect that sets one of them (K1 has no fury, nor
@@ -31,31 +36,29 @@ export interface EnhancedGraphicsOption {
   videoEffectColumns?: readonly string[];
 }
 
+export type EnhancedGraphicsCost = 'Low' | 'Medium' | 'High';
+
 export interface IniReader {
   getProperty(key: string): unknown;
 }
 
-export const ENHANCED_GRAPHICS_TABS = ['Lighting', 'Reflections', 'Display', 'Effects'] as const;
+/** The menu's categories, in order. */
+export const ENHANCED_GRAPHICS_CATEGORIES = [
+  'Lighting & Shadows',
+  'Reflections & Water',
+  'Image',
+  'AI Upscaling',
+  'World Detail',
+  'Screen Effects',
+] as const;
 
-/** The tab of the original game's screen effects. */
-export const EFFECTS_TAB = 3;
-
-/**
- * Which tab the first of `slots` tab buttons shows, so that `selected` is in
- * view: the window moves only as far as it must, and never past the last tab.
- */
-export function tabWindowOffset(selected: number, offset: number, count: number, slots: number): number {
-  const last = Math.max(0, count - slots);
-  let next = Math.min(Math.max(offset, 0), last);
-  if (selected < next) next = selected;
-  else if (selected >= next + slots) next = selected - slots + 1;
-  return Math.min(Math.max(next, 0), last);
-}
-
-/** The tab `by` steps from `tab`, stopping at the first and last (no wrap). */
-export function stepTab(tab: number, by: number, count: number): number {
-  return Math.min(Math.max(tab + by, 0), Math.max(0, count - 1));
-}
+export const CATEGORY_LIGHTING = 0;
+export const CATEGORY_REFLECTIONS = 1;
+export const CATEGORY_IMAGE = 2;
+export const CATEGORY_UPSCALING = 3;
+export const CATEGORY_WORLD = 4;
+/** The original game's screen effects: a matter of taste, so presets leave them alone. */
+export const CATEGORY_SCREEN_EFFECTS = 5;
 
 export const OFF_ON = ['Off', 'On'] as const;
 
@@ -71,7 +74,7 @@ export const INI_WATER_REFLECTIONS = 'Graphics Options.Water Reflections';
 export const INI_TONE_MAPPING = 'Graphics Options.Tone Mapping';
 export const INI_AUTO_EXPOSURE = 'Graphics Options.Auto Exposure';
 export const INI_TEMPORAL_AA = 'Graphics Options.Temporal Anti-Aliasing';
-/** The original game's screen effects, each on by default; all still need Frame Buffer Effects. */
+/** The original game's screen effects, each on by default; all but lens flares still need Frame Buffer Effects. */
 export const INI_BLOOM = 'Graphics Options.Bloom';
 export const INI_SPEED_BLUR = 'Graphics Options.Speed Blur';
 export const INI_FORCE_DISTORTION = 'Graphics Options.Force Distortion';
@@ -96,205 +99,225 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     key: INI_AMBIENT_OCCLUSION,
     label: 'Ambient Occlusion',
     description: 'Soft shading where surfaces meet: corners, creases, under furniture and around the feet of characters. When off, only the original lighting shades the scene.',
-    tab: 0,
+    category: CATEGORY_LIGHTING,
     values: OFF_ON,
     defaultValue: 0,
+    cost: 'Medium',
   },
   {
     key: INI_LIGHT_COUNT,
     label: 'Light Count',
     description: 'How many lights can shine on each character, object and surface at once. The original game allows three, so with more lights nearby some are left out. Higher settings let more of them through, for richer lighting at some cost to speed.',
-    tab: 0,
+    category: CATEGORY_LIGHTING,
     values: ['3', '6', '9', 'Unlimited'],
     defaultValue: 0,
     stored: [3, 6, 9, 0],
-    slider: true,
+    cost: 'Medium',
   },
   {
     key: INI_CONTACT_SHADOWS,
     label: 'Contact Shadows',
     description: 'Short, sharp shadows where objects touch the ground or each other, cast toward the sun outdoors and from above indoors, filling in detail the shadow maps are too coarse for.',
-    tab: 0,
+    category: CATEGORY_LIGHTING,
     values: OFF_ON,
     defaultValue: 0,
+    cost: 'Low',
   },
   {
     key: INI_VOLUMETRIC_FOG,
     label: 'Volumetric Fog',
     description: 'Fog that catches the light: sun shafts through shadows, glow around lights and slowly drifting density. When off, areas use the standard fog.',
-    tab: 0,
+    category: CATEGORY_LIGHTING,
     values: OFF_ON,
     defaultValue: DEFAULT_VOLUMETRIC_FOG,
+    cost: 'High',
   },
   {
     key: INI_SCREEN_SPACE_REFLECTIONS,
-    label: 'Screen Space Reflections',
+    label: 'Screen Reflections',
+    name: 'Screen Space Reflections',
     description: 'Shiny floors and metal reflect what is actually around them, wherever it is on screen. Where it is not, they fall back to their original reflection.',
-    tab: 1,
+    category: CATEGORY_REFLECTIONS,
     values: OFF_ON,
     defaultValue: 0,
+    cost: 'High',
   },
   {
     key: INI_REFLECTION_PROBES,
     label: 'Room Reflections',
     description: 'Shiny surfaces reflect the room they are in, captured once when the room loads, instead of a generic reflection. With Screen Space Reflections on, this fills in what the screen cannot show.',
-    tab: 1,
+    category: CATEGORY_REFLECTIONS,
     values: OFF_ON,
     defaultValue: 0,
+    cost: 'Low',
   },
   {
     key: INI_WATER_REFLECTIONS,
     label: 'Water Reflections',
     description: 'Water mirrors the scene above it, characters included, rippling with the waves, instead of a generic reflection.',
-    tab: 1,
+    category: CATEGORY_REFLECTIONS,
     values: OFF_ON,
     defaultValue: 0,
+    cost: 'High',
   },
   {
     key: INI_ENHANCED_WATER,
     label: 'Enhanced Water',
     description: 'Water with rolling waves, sun glints, reflections that strengthen at low angles, clearer shallows and foam along the shore. When off, water looks as it does in the original game.',
-    tab: 1,
+    category: CATEGORY_REFLECTIONS,
     values: OFF_ON,
     defaultValue: DEFAULT_ENHANCED_WATER,
+    cost: 'Low',
   },
   {
     key: INI_TONE_MAPPING,
     label: 'Tone Mapping',
     description: 'How over-bright light (bloom, explosions, glowing effects) is brought back to the screen. Neutral only softens the brightest highlights; Filmic gives a cinematic curve with richer contrast. None clips them as the original game does.',
-    tab: 2,
+    category: CATEGORY_IMAGE,
     values: ['None', 'Neutral', 'Filmic'],
     defaultValue: 0,
-    slider: true,
+    cost: 'Low',
   },
   {
     key: INI_AUTO_EXPOSURE,
     label: 'Auto Exposure',
     description: 'The camera adjusts to the light like an eye: dark interiors brighten a little after you step in, and bright exteriors settle down, within limits so dark places stay dark.',
-    tab: 2,
+    category: CATEGORY_IMAGE,
     values: OFF_ON,
     defaultValue: 0,
+    cost: 'Low',
   },
   {
     key: INI_TEMPORAL_AA,
     label: 'Temporal Anti-Aliasing',
     description: 'Smooths jagged edges and shimmering detail by blending each frame with the ones before it. Fast motion can leave a faint trail.',
-    tab: 2,
+    category: CATEGORY_IMAGE,
     values: OFF_ON,
     defaultValue: 0,
+    cost: 'Low',
   },
   {
     key: INI_TEXTURE_UPSCALING,
-    label: 'AI Texture Upscaling',
-    description: 'Doubles the resolution of world textures with a neural network as they load, for sharper surfaces up close. Fast suits any graphics card; Quality uses a larger network and makes areas slower to load. Uses more video memory. Changing it reloads the textures.',
-    tab: 2,
+    label: 'Textures',
+    name: 'AI Texture Upscaling',
+    description: 'Doubles the resolution of world textures with a neural network as they load, for sharper surfaces up close. Fast suits any graphics card; Quality uses a larger network and makes areas slower to load. Uses more video memory.',
+    category: CATEGORY_UPSCALING,
     values: ['Off', 'Fast', 'Quality'],
     defaultValue: 0,
-    slider: true,
+    cost: 'High',
+    reloadsTextures: true,
   },
   {
     key: INI_MOVIE_UPSCALING,
-    label: 'AI Movie Upscaling',
+    label: 'Movies',
+    name: 'AI Movie Upscaling',
     description: 'Doubles the resolution of each frame of the cutscene movies with a neural network as they play, for sharper, cleaner pictures on large screens. Fast suits any graphics card; Quality uses a larger network that needs a stronger one.',
-    tab: 2,
+    category: CATEGORY_UPSCALING,
     values: ['Off', 'Fast', 'Quality'],
     defaultValue: 0,
-    slider: true,
+    cost: 'High',
   },
   {
     key: INI_GRASS_QUALITY,
     label: 'Grass Quality',
     description: 'How much grass grows and how it is drawn. High is the full look. Medium and Low thin the clumps out and draw each blade card only where it has grass, for smoother play on weaker graphics cards.',
-    tab: 2,
+    category: CATEGORY_WORLD,
     values: LOW_MEDIUM_HIGH,
     defaultValue: 2,
-    slider: true,
+    cost: 'Medium',
   },
   {
     key: INI_GRASS_DISTANCE,
-    label: 'Grass Draw Distance',
+    label: 'Grass Range',
+    name: 'Grass Draw Distance',
     description: 'How far away grass is drawn. Lower settings thin grass out and end it closer to you, for smoother play on weaker graphics cards in open areas.',
-    tab: 2,
+    category: CATEGORY_WORLD,
     values: LOW_MEDIUM_HIGH,
     defaultValue: 2,
-    slider: true,
-  },
-  {
-    key: INI_TOUCH_HUD,
-    label: 'Touch HUD',
-    description: 'Large on-screen buttons for playing with a touch screen. When off, the original HUD is used.',
-    tab: 2,
-    values: OFF_ON,
-    defaultValue: 0,
-    stored: [TouchHudMode.Off, TouchHudMode.On],
+    cost: 'Medium',
   },
   {
     key: INI_BLOOM,
     label: 'Bloom',
     description: 'The soft glow that bright lights, lightsabers and shiny surfaces spill onto what is around them.',
-    tab: EFFECTS_TAB,
+    category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
     defaultValue: 1,
+    cost: 'Low',
+    needsFrameBuffer: true,
   },
   {
     key: INI_SPEED_BLUR,
     label: 'Speed Blur',
     description: 'The blur and streaking while Force Speed is active and during swoop races.',
-    tab: EFFECTS_TAB,
+    category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
     defaultValue: 1,
+    cost: 'Low',
+    needsFrameBuffer: true,
   },
   {
     key: INI_FORCE_DISTORTION,
     label: 'Force Distortion',
     description: 'The rippling of the air around Force powers such as Force Push and Force Wave.',
-    tab: EFFECTS_TAB,
+    category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
     defaultValue: 1,
+    cost: 'Low',
+    needsFrameBuffer: true,
   },
   {
     key: INI_FILM_GRAIN,
     label: 'Film Grain',
     description: 'The scrolling noise over the screen in some cutscenes and while viewing through security cameras.',
-    tab: EFFECTS_TAB,
+    category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
     defaultValue: 1,
+    cost: 'Low',
+    needsFrameBuffer: true,
     videoEffectColumns: ['enablescannoise'],
   },
   {
     key: INI_COLOR_TINT,
     label: 'Color Tint',
     description: 'The colour wash and desaturation some cutscenes, visions and camera views put over the screen.',
-    tab: EFFECTS_TAB,
+    category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
     defaultValue: 1,
+    cost: 'Low',
+    needsFrameBuffer: true,
     videoEffectColumns: ['enablesaturation'],
   },
   {
     key: INI_VISION_WARP,
     label: 'Vision Warp',
     description: 'The wavering of the screen during Force visions and dreams.',
-    tab: EFFECTS_TAB,
+    category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
     defaultValue: 1,
+    cost: 'Low',
+    needsFrameBuffer: true,
     videoEffectColumns: ['enableclairvoyance', 'enableclairvoyancefull'],
   },
   {
     key: INI_FURY_OVERLAY,
     label: 'Fury Overlay',
     description: 'The red, pulsing overlay while Fury is active.',
-    tab: EFFECTS_TAB,
+    category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
     defaultValue: 1,
+    cost: 'Low',
+    needsFrameBuffer: true,
     videoEffectColumns: ['enablefury'],
   },
   {
     key: INI_LENS_FLARES,
     label: 'Lens Flares',
     description: 'The flares across the screen when looking toward the sun and other bright lights outdoors.',
-    tab: EFFECTS_TAB,
+    category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
     defaultValue: 1,
+    cost: 'Low',
   },
 ];
 
@@ -387,42 +410,111 @@ export function enhancedGraphicsValue(ini: IniReader | null | undefined, key: st
   return option ? readEnhancedGraphicsValue(ini, option) : 0;
 }
 
-export function enhancedGraphicsOptionsForTab(tab: number): EnhancedGraphicsOption[] {
-  return ENHANCED_GRAPHICS_OPTIONS.filter((option) => option.tab === tab);
+
+/** The options listed under a category, in menu order. */
+export function enhancedGraphicsOptionsForCategory(category: number): EnhancedGraphicsOption[] {
+  return ENHANCED_GRAPHICS_OPTIONS.filter((option) => option.category === category);
 }
 
-/**
- * One checkbox of the Enhanced Graphics menu: an On/Off option is one box;
- * an option with more modes gets a box per mode past Off, ticking one of
- * which unticks the others.
- */
-export interface EnhancedGraphicsCheck {
-  option: EnhancedGraphicsOption;
-  /** The option value this box stands for. */
-  value: number;
-  label: string;
+/** A row with more than two values is a selector; an Off/On row is a checkbox. */
+export function isSelectorOption(option: EnhancedGraphicsOption): boolean {
+  return option.values.length > 2;
 }
 
-export function enhancedGraphicsChecks(option: EnhancedGraphicsOption): EnhancedGraphicsCheck[] {
-  if (option.slider) return [];
-  if (option.values.length <= 2) return [{ option, value: 1, label: option.label }];
-  return option.values.slice(1).map((name, i) => ({ option, value: i + 1, label: `${option.label}: ${name}` }));
+/** Step a value by `by`, clamping at the ends, or wrapping round when `wrap`. */
+export function stepOptionValue(value: number, by: number, count: number, wrap = false): number {
+  if (count <= 0) return 0;
+  const next = value + by;
+  if (wrap) return ((next % count) + count) % count;
+  return Math.max(0, Math.min(count - 1, next));
 }
 
-/** The option's value after its box `check` is ticked or unticked. */
-export function toggleEnhancedGraphicsCheck(current: number, check: EnhancedGraphicsCheck, on: boolean): number {
-  if (on) return check.value;
-  return current === check.value ? 0 : current;
+export interface EnhancedGraphicsPreset {
+  name: string;
+  description: string;
+  /** Option key to value index. Options a preset leaves out keep their value. */
+  values: Readonly<Record<string, number>>;
 }
 
-/** The value of a slider with `count` stops at a thumb position (0..1): the nearest stop. */
-export function sliderLevel(position: number, count: number): number {
-  if (count <= 1) return 0;
-  const p = Number.isFinite(position) ? Math.min(1, Math.max(0, position)) : 0;
-  return Math.round(p * (count - 1));
+/** The categories a preset sets: every one but the original's screen effects. */
+export function presetCovers(option: EnhancedGraphicsOption): boolean {
+  return option.category !== CATEGORY_SCREEN_EFFECTS;
 }
 
-/** The thumb position (0..1) of a slider stop. */
-export function sliderPosition(level: number, count: number): number {
-  return count > 1 ? Math.min(1, Math.max(0, level / (count - 1))) : 0;
+function presetValues(pick: (option: EnhancedGraphicsOption) => number): Record<string, number> {
+  const values: Record<string, number> = {};
+  for (const option of ENHANCED_GRAPHICS_OPTIONS) {
+    if (presetCovers(option)) values[option.key] = pick(option);
+  }
+  return values;
+}
+
+const allOn = (option: EnhancedGraphicsOption) => option.values.length - 1;
+
+export const ENHANCED_GRAPHICS_PRESETS: readonly EnhancedGraphicsPreset[] = [
+  {
+    name: 'Original',
+    description: 'The game as it originally looked: every enhanced feature off.',
+    values: presetValues((option) => option.defaultValue),
+  },
+  {
+    name: 'Performance',
+    description: 'Every enhanced feature off and grass thinned, for the smoothest play on weaker graphics cards.',
+    values: {
+      ...presetValues(() => 0),
+      [INI_GRASS_QUALITY]: 1,
+      [INI_GRASS_DISTANCE]: 1,
+    },
+  },
+  {
+    name: 'Balanced',
+    description: 'The features that add the most for the least: ambient occlusion, more lights, contact shadows, room reflections, enhanced water, tone mapping and anti-aliasing.',
+    values: {
+      ...presetValues(() => 0),
+      [INI_AMBIENT_OCCLUSION]: 1,
+      [INI_LIGHT_COUNT]: 1,
+      [INI_CONTACT_SHADOWS]: 1,
+      [INI_REFLECTION_PROBES]: 1,
+      [INI_ENHANCED_WATER]: 1,
+      [INI_TONE_MAPPING]: 1,
+      [INI_TEMPORAL_AA]: 1,
+      [INI_GRASS_QUALITY]: 2,
+      [INI_GRASS_DISTANCE]: 2,
+    },
+  },
+  {
+    name: 'High',
+    description: 'Every lighting, reflection and image feature on, with fast AI upscaling.',
+    values: {
+      ...presetValues(allOn),
+      [INI_LIGHT_COUNT]: 2,
+      [INI_TEXTURE_UPSCALING]: 1,
+      [INI_MOVIE_UPSCALING]: 1,
+    },
+  },
+  {
+    name: 'Ultra',
+    description: 'Everything at its highest: unlimited lights and quality AI upscaling. Needs a strong graphics card.',
+    values: presetValues(allOn),
+  },
+];
+
+/** The index of the preset every covered option matches, or -1 (Custom). */
+export function matchingPreset(valueOf: (option: EnhancedGraphicsOption) => number): number {
+  return ENHANCED_GRAPHICS_PRESETS.findIndex((preset) =>
+    ENHANCED_GRAPHICS_OPTIONS.every((option) => {
+      const value = preset.values[option.key];
+      return value === undefined || valueOf(option) === value;
+    }),
+  );
+}
+
+/** The detail lines for an option: what it does, the original's setting, its cost and any caveats. */
+export function enhancedGraphicsDetails(option: EnhancedGraphicsOption, frameBufferOn: boolean): string[] {
+  const lines = [option.description, '', `Original game: ${option.values[option.defaultValue]}`, `Performance impact: ${option.cost}`];
+  if (option.reloadsTextures) lines.push('Applies on OK: textures reload behind a load screen.');
+  if (option.needsFrameBuffer && !frameBufferOn) {
+    lines.push('Unavailable: turn on Frame Buffer Effects in Advanced Graphics.');
+  }
+  return lines;
 }
