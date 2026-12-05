@@ -58,8 +58,10 @@ export class ActionCombat extends Action {
     if(combatRound.roundPaused) return ActionStatus.IN_PROGRESS;
     // Force-pushed creatures cannot act until they are back on their feet.
     if(isForcePushRecovering(this.owner)) return ActionStatus.IN_PROGRESS;
-    if(!scheduledActionList.length){
-      // Empty pending with round started → stay in progress; else complete.
+    // One round action per round: the next queued action waits for the round
+    // to end. Nothing queued, or an action already begun this round → stay in
+    // progress while the round runs; else complete.
+    if(!scheduledActionList.length || combatRound.actionsBegun > 0){
       return combatRound.roundStarted ? ActionStatus.IN_PROGRESS : ActionStatus.COMPLETE;
     }
     const combatAction = scheduledActionList.shift();
