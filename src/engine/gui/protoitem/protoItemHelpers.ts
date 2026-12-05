@@ -67,6 +67,21 @@ export function getStackCountLayout(text: string, isTsl: boolean): StackCountLay
   };
 }
 
+export type StackCountStyle = {
+  font: string;
+  color: { x: number; y: number; z: number };
+};
+
+/**
+ * The stack count's text: always fnt_d16x16 in the game's count colour
+ * (K1 blue, TSL green), whatever font and colour the row itself uses.
+ */
+export function getStackCountStyle(isTsl: boolean): StackCountStyle {
+  return isTsl
+    ? { font: 'fnt_d16x16', color: { x: 0.1, y: 0.7, z: 0.55 } }
+    : { font: 'fnt_d16x16', color: { x: 0, y: 0.66, z: 0.98 } };
+}
+
 /** The stack count an item row shows: nothing for a single item. */
 export function getStackCountText(stackSize: number): string {
   return stackSize > 1 ? String(stackSize | 0) : '';

@@ -16,6 +16,7 @@ import {
   applyProtoSelectVisuals,
   enqueueProtoIconLoad,
   getStackCountLayout,
+  getStackCountStyle,
   getStackCountText,
 } from "@engine/gui/protoitem/protoItemHelpers";
 import { createGuiSpriteNode, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
@@ -198,24 +199,24 @@ export class GUIInventoryItem extends GUIProtoItem {
   }
 
   /**
-   * The count is a plain text box (no border) in the row's font, over the
-   * bottom-right of the icon.
+   * The count is a plain text box (no border) over the bottom-right of the
+   * icon, in its own font and colour rather than the row's.
    */
   private buildStackCountLabel(): void {
     const text = getStackCountText(this.node?.getStackSize?.() ?? 1);
-    const layout = getStackCountLayout(text, GameState.GameKey == GameEngineType.TSL);
-    const template = this.control?.getFieldByLabel?.('TEXT')?.getChildStructs?.()[0];
-    const color = template?.getFieldByLabel?.('COLOR')?.getVector?.();
+    const isTsl = GameState.GameKey == GameEngineType.TSL;
+    const layout = getStackCountLayout(text, isTsl);
+    const style = getStackCountStyle(isTsl);
     const control = new GFFStruct();
     const extentField = new GFFField(GFFDataType.STRUCT, 'EXTENT');
     extentField.addChildStruct(createGuiExtentStruct(layout));
     control.addField(extentField);
     const textField = new GFFField(GFFDataType.STRUCT, 'TEXT');
     textField.addChildStruct(createGuiTextStruct({
-      font: template?.getFieldByLabel?.('FONT')?.getValue?.() ?? '',
+      font: style.font,
       text,
       alignment: layout.alignment,
-      color: color ? { x: color.x, y: color.y, z: color.z } : undefined,
+      color: style.color,
     }));
     control.addField(textField);
     control.addField(new GFFField(GFFDataType.INT, 'CONTROLTYPE', GUIControlType.Label));
