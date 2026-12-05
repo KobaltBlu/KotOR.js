@@ -701,6 +701,7 @@ export class Module {
     for(let [key, resRef] of this.scriptResRefs){
       const script = GameState.NWScript.Load(resRef);
       if(!script){ continue; }
+      script.moduleSelf = true;
       this.scripts[key] = script;
       if(this.area){
         script.bindOwner(this.area, key);

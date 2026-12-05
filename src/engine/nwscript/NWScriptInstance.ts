@@ -51,6 +51,12 @@ export class NWScriptInstance {
   ownerKind: string = '';
   /** GFF event slot key (e.g. ScriptHeartbeat) when known. */
   scriptKey: string = '';
+  /**
+   * A module event script. The game runs these as the module itself; here the
+   * area stands in as the caller, so OBJECT_SELF in such a script means the
+   * module.
+   */
+  moduleSelf: boolean = false;
   scriptVar: number;
   subRoutines: NWScriptSubroutine[] = [];
   subRoutine: NWScriptSubroutine;

@@ -1147,6 +1147,7 @@ export const CALL_STORE_STATE = function( this: NWScriptInstance, instruction: N
     state.script.stack.pointer = stack.pointer;
   }
   state.script.caller = this.caller;
+  state.script.moduleSelf = this.moduleSelf;
   state.script.copyOwnerFrom(this);
   state.script.enteringObject = this.enteringObject;
   state.script.listenPatternNumber = this.listenPatternNumber;
