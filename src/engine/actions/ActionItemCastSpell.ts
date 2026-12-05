@@ -521,6 +521,7 @@ export class ActionItemCastSpell extends Action {
       }
       // Clear spell-cast round flags before pause.
       combatRound.setSpellCastRound(0, 0);
+      combatRound.actionsBegun++;
       combatRound.pauseRound(this.owner, timing.pauseMs);
       combatRound.decrementRoundLength(timing.pauseMs);
 

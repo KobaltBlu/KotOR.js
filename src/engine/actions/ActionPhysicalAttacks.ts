@@ -447,6 +447,7 @@ export class ActionPhysicalAttacks extends Action {
     }
 
     if(combatRound.roundStarted){
+      combatRound.actionsBegun++;
 
       if(isGameObject(combatRound.newAttackTarget)){
         const retarget = combatRound.newAttackTarget;

@@ -640,6 +640,12 @@ export class CombatRound {
   roundLength: number = 0;
   overlapAmount: number = 0;
   bleedTimer: number = 0;
+  /**
+   * Round actions (attack or cast) begun this round. The combat queue hands
+   * out its next action only while this is 0, so queued actions take one round
+   * each.
+   */
+  actionsBegun: number = 0;
 
   currentAttack: number = 0;
   parryIndex: number = 0;
@@ -703,6 +709,7 @@ export class CombatRound {
     this.roundLength = CombatRound.ROUND_LENGTH;
     this.overlapAmount = 0;
     this.bleedTimer = 0;
+    this.actionsBegun = 0;
     this.currentAttack = 0;
     this.attackID = 0;
     this.attackGroup = 0;
@@ -1027,6 +1034,7 @@ export class CombatRound {
     this.roundPausedBy = undefined;
     this.pauseTimer = 0;
     this.bleedTimer = 0;
+    this.actionsBegun = 0;
     this.infinitePause = false;
     this.extraTaken = false;
     this.attackID = 0;

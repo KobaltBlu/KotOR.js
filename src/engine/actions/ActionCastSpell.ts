@@ -445,6 +445,7 @@ export class ActionCastSpell extends Action {
         if(!this.startSpellInstance(castTarget, castSpell, false)){
           return this.failCast(this.owner, ActionStatus.FAILED);
         }
+        combatRound.actionsBegun++;
         // Zero conjure/cast so impact runs immediately (SpellCastAndImpact)
         if(this.spellCastInstance){
           this.spellCastInstance.conjureTime = 0;
@@ -481,6 +482,7 @@ export class ActionCastSpell extends Action {
         if(!this.startSpellInstance(castTarget, castSpell, false)){
           return this.failCast(this.owner, ActionStatus.FAILED);
         }
+        combatRound.actionsBegun++;
       }
     }
 
