@@ -101,7 +101,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
   private draftTextureQuality = DEFAULT_TEXTURE_QUALITY;
   private draftAnisotropy = DEFAULT_ANISOTROPY;
   private draftAntiAlias = DEFAULT_ANTI_ALIAS;
-  private draftFrameBuffer = DEFAULT_FRAME_BUFFER;
+  draftFrameBuffer = DEFAULT_FRAME_BUFFER;
   private draftVSync = DEFAULT_VSYNC;
   private draftSoftShadows = DEFAULT_SOFT_SHADOWS;
   /** When true, Back/close skips SetNewOptions (OnDiscardChanges). */
