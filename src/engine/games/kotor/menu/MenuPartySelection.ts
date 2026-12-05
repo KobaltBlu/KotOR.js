@@ -19,6 +19,7 @@ const TLK_DENY_MODIFY = 108426;
 const TLK_DENY_SELECT = 42376;
 const TLK_DENY_REMOVE = 108425;
 const TLK_DENY_FORCED = 42406;
+const TLK_MUST_CHOOSE_PARTY = 42405;
 
 /** The colours of the portrait slots and the Add / Remove button. */
 export interface PartySelectionColours {
@@ -628,10 +629,26 @@ export class MenuPartySelection extends GameMenu {
     }
   }
 
-  protected onBack(){
+  /** Back is offered when no member is forced and no script needs an answer, or the script allows cancelling. */
+  protected canBack(): boolean {
     const hasForced = this.forceNPC1 > -1 || this.forceNPC2 > -1;
-    const canBack = (!hasForced && !this.requireAccept) || this.allowCancel;
-    if(!canBack) return;
+    return (!hasForced && !this.requireAccept) || this.allowCancel;
+  }
+
+  /**
+   * Escape, pad B and pad Back cancel the screen when Back is allowed.
+   * Otherwise the player is told to pick a party and the screen stays open.
+   */
+  protected onCancelKey(){
+    if(this.canBack()){
+      this.onBack();
+      return;
+    }
+    this.showDenyMessage(TLK_MUST_CHOOSE_PARTY);
+  }
+
+  protected onBack(){
+    if(!this.canBack()) return;
 
     if(this.allowCancel && this.onCloseScript instanceof NWScriptInstance){
       const script = this.onCloseScript;
@@ -795,6 +812,22 @@ export class MenuPartySelection extends GameMenu {
     const match = /^BTN_NPC(\d+)$/i.exec(name);
     if(!match) return -1;
     return parseInt(match[1], 10);
+  }
+
+  triggerEscapePress() {
+    this.onCancelKey();
+  }
+
+  triggerControllerBPress() {
+    const target = this.padTarget();
+    if(target !== this){ target.triggerControllerBPress(); return; }
+    this.onCancelKey();
+  }
+
+  triggerControllerBackPress() {
+    const target = this.padTarget();
+    if(target !== this){ target.triggerControllerBackPress(); return; }
+    this.onCancelKey();
   }
 
   /** X and Start finish party selection. */

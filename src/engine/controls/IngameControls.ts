@@ -1179,9 +1179,7 @@ export class IngameControls {
       const currentMenu = GameState.MenuManager.GetCurrentMenu();
       switch(GameState.Mode){
         case EngineMode.GUI:
-          if(currentMenu.userCanClose){
-            currentMenu.close();
-          }
+          currentMenu?.triggerEscapePress();
         break;
         default:
           if(GameState.MenuManager.activeModals.length > 0){
