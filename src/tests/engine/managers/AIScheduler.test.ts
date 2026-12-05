@@ -185,3 +185,37 @@ describe("AIScheduler", () => {
     expect((a.aiUpdate as jest.Mock).mock.calls.length).toBe(2);
   });
 });
+
+describe("AIScheduler.drainDueEvents", () => {
+  const { GameState } = jest.requireMock("@engine/runtime/GameState") as any;
+  const tm = GameState.module.timeManager;
+  const event = (time: number, log: string[], name: string, onRun?: () => void) => ({
+    day: 0, time, execute: jest.fn(() => { log.push(name); onRun?.(); }),
+  });
+
+  beforeEach(() => {
+    tm.pauseTime = 100;
+    tm.getMilisecondsElapsed = (day: number, time: number) => tm.pauseTime - time;
+    GameState.module.eventQueue = [];
+  });
+
+  it("runs due events oldest first and keeps the rest", () => {
+    const log: string[] = [];
+    const later = event(500, log, "later");
+    GameState.module.eventQueue.push(event(100, log, "first"), later, event(100, log, "second"));
+    new AIScheduler().drainDueEvents();
+    expect(log).toEqual(["first", "second"]);
+    expect(GameState.module.eventQueue).toEqual([later]);
+  });
+
+  it("leaves events queued while draining for the next drain", () => {
+    const log: string[] = [];
+    const queued = event(100, log, "queued");
+    GameState.module.eventQueue.push(event(100, log, "outer", () => GameState.module.eventQueue.push(queued)));
+    const scheduler = new AIScheduler();
+    scheduler.drainDueEvents();
+    expect(log).toEqual(["outer"]);
+    scheduler.drainDueEvents();
+    expect(log).toEqual(["outer", "queued"]);
+  });
+});
