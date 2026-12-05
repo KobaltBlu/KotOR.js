@@ -41,6 +41,10 @@ import {
   INI_GRASS_DISTANCE,
   INI_LIGHT_COUNT,
   lightCountLimit,
+  INI_MENU_BACKGROUND,
+  MENU_BACKGROUND_ORIGINAL,
+  MENU_BACKGROUND_STEEL_FOG,
+  MENU_BACKGROUND_SPACE,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { GRASS_DETAIL_HIGH, grassDetail } from "@engine/render/gpu/grassDetail";
@@ -55,7 +59,9 @@ describe("enhanced graphics options", () => {
   it("default to the original look: new features off, the original's screen effects on, grass at High", () => {
     const grassLevels = [INI_GRASS_QUALITY, INI_GRASS_DISTANCE];
     for (const option of ENHANCED_GRAPHICS_OPTIONS) {
-      const original = grassLevels.includes(option.key) ? 2 : option.category === CATEGORY_SCREEN_EFFECTS ? 1 : 0;
+      // The menu background keeps the steel fog players already had.
+      const original = option.key === INI_MENU_BACKGROUND ? MENU_BACKGROUND_STEEL_FOG
+        : grassLevels.includes(option.key) ? 2 : option.category === CATEGORY_SCREEN_EFFECTS ? 1 : 0;
       expect(readEnhancedGraphicsValue(ini({}), option)).toBe(original);
     }
     expect(grassDetail(enhancedGraphicsValue(ini({}), INI_GRASS_QUALITY), enhancedGraphicsValue(ini({}), INI_GRASS_DISTANCE))).toEqual(GRASS_DETAIL_HIGH);
@@ -221,6 +227,21 @@ describe("enhanced graphics options", () => {
     }
     expect(ENHANCED_GRAPHICS_PRESETS[4].values[INI_LIGHT_COUNT]).toBe(3);
     expect(ENHANCED_GRAPHICS_PRESETS[1].values[INI_GRASS_QUALITY]).toBe(1);
+  });
+
+  it("offers Original / Steel Fog / Space menu backgrounds, a matter of taste no preset changes", () => {
+    const option = findEnhancedGraphicsOption(INI_MENU_BACKGROUND)!;
+    expect(isSelectorOption(option)).toBe(true);
+    expect(option.values[MENU_BACKGROUND_ORIGINAL]).toBe("Original");
+    expect(option.values[MENU_BACKGROUND_STEEL_FOG]).toBe("Steel Fog");
+    expect(option.values[MENU_BACKGROUND_SPACE]).toBe("Space");
+    expect(option.defaultValue).toBe(MENU_BACKGROUND_STEEL_FOG);
+    expect(presetCovers(option)).toBe(false);
+    expect(enhancedGraphicsValue(ini({ [INI_MENU_BACKGROUND]: 2 }), INI_MENU_BACKGROUND)).toBe(MENU_BACKGROUND_SPACE);
+    // Choosing Space doesn't stop the menu naming the preset in use.
+    const values = (o: { key: string; defaultValue: number }) =>
+      (o.key === INI_MENU_BACKGROUND ? MENU_BACKGROUND_SPACE : ENHANCED_GRAPHICS_PRESETS[3].values[o.key] ?? 1);
+    expect(matchingPreset(values as any)).toBe(3);
   });
 
   it("details give the original setting, the cost and any caveat", () => {

@@ -50,3 +50,46 @@ export function fogScrollOffsets(seconds: number, out: number[] = new Array(6).f
 function wrapUnit(value: number): number {
   return value - Math.floor(value);
 }
+
+/**
+ * The Space look's star layers, far to near: cell size in pixels at 1080
+ * lines (one star at most per cell) and how fast each drifts, in cells per
+ * second. Nearer layers have bigger cells and move faster, for parallax.
+ */
+export const GUI_STAR_LAYERS: readonly { cellPixels: number; drift: readonly [number, number] }[] = Object.freeze([
+  Object.freeze({ cellPixels: 22, drift: Object.freeze([0.12, 0.018] as const) }),
+  Object.freeze({ cellPixels: 40, drift: Object.freeze([0.16, 0.024] as const) }),
+  Object.freeze({ cellPixels: 75, drift: Object.freeze([0.2, 0.03] as const) }),
+]);
+
+/**
+ * Star cells repeat after this many, so a layer's offset can wrap without a
+ * jump; far wider than any screen.
+ */
+export const GUI_STAR_PERIOD_CELLS = 4096;
+
+/** Each star layer's drift at `seconds`, in cells, wrapped to the star period (far xy, mid xy, near xy). */
+export function starOffsets(seconds: number, out: number[] = new Array(6).fill(0)): number[] {
+  GUI_STAR_LAYERS.forEach(({ drift }, layer) => {
+    out[layer * 2] = wrapPeriod(seconds * drift[0]);
+    out[layer * 2 + 1] = wrapPeriod(seconds * drift[1]);
+  });
+  return out;
+}
+
+function wrapPeriod(cells: number): number {
+  return cells - Math.floor(cells / GUI_STAR_PERIOD_CELLS) * GUI_STAR_PERIOD_CELLS;
+}
+
+/** How long the jump to lightspeed lasts as a Space menu opens, in seconds. */
+export const GUI_HYPERSPACE_SECONDS = 0.45;
+
+/**
+ * The jump's strength `elapsed` seconds after a menu opened: 1 at once,
+ * easing to 0 (the stars settle) by {@link GUI_HYPERSPACE_SECONDS}.
+ */
+export function hyperspaceWarp(elapsed: number): number {
+  if (!(elapsed >= 0) || elapsed >= GUI_HYPERSPACE_SECONDS) return 0;
+  const left = 1 - elapsed / GUI_HYPERSPACE_SECONDS;
+  return left * left * left;
+}
