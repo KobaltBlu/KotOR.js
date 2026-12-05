@@ -86,6 +86,7 @@ import type { MiniGameGunBank } from "@engine/module/minigame/MiniGameGunBank";
 import { isArea } from "@engine/module/guards/isArea";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { cancelCombatForScript } from "@engine/nwscript/cancel-combat";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isObjectActionPossible } from "@engine/nwscript/object-action-possible";
 import { isEncounter } from "@engine/module/guards/isEncounter";
@@ -1060,15 +1061,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
-        if(GameState.PartyManager.party.indexOf(args[0] as Creature) >= 0){
-          for(let i = 0, len = GameState.PartyManager.party.length; i < len; i++){
-            GameState.PartyManager.party[i].cancelCombat();
-          }
-        }else{
-          (args[0] as Creature).cancelCombat();
-        }
-      }
+      cancelCombatForScript(args[0]);
     }
   },
   55:{
