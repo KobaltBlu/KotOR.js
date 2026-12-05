@@ -1982,11 +1982,10 @@ NWScriptDefK1.Actions = {
       if(isModuleTarget){
         target = mod.area as any;
       }
-      if(!(isGameObject(target))){
-        target = mod.area as any;
-      }
-      if(!isGameObject(target)){
-        console.log('SignalEvent', 'ObjectType Mismatch', args, this, this.caller);
+      // An invalid or destroyed target drops the event; it must not fall back
+      // to the area (k_pend_door20 signals bridge Sith that may already be gone,
+      // and the area's own user-defined 20 restarts the end_room5 cutscene).
+      if(!isGameObject(target) || (target as GameObject).destroyed){
         return;
       }
 
