@@ -11,14 +11,14 @@
 export interface IAreaDirtLayer {
   /** Packed ARGB as DWORD from ARE DirtyARGB*. */
   argb: number;
-  /** Procedural texture edge length (DirtySize*). */
+  /** Procedural volume edge length (DirtySize*). */
   size: number;
   /**
-   * Stored formula after 0↔1 swap on load.
-   * Stored `1` → perlin generation; stored `0` → random.
+   * DirtyFormula*, 0 and 1 swapped on load: stored `1` adds the dirt to the
+   * diffuse colour, stored `0` subtracts it.
    */
   formula: number;
-  /** DirtyFunc* — stored on the controller; generation uses formula primarily. */
+  /** DirtyFunc*: `1` builds the volume from perlin noise, otherwise random texels. */
   func: number;
 }
 
