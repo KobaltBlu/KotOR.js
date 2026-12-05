@@ -3,6 +3,7 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/GameObject";
+import type { GameEvent } from "@engine/events/GameEvent";
 import type { Creature } from "@engine/module/Creature";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -309,19 +310,26 @@ export class AIScheduler {
     const tm = module.timeManager;
     if(!tm) return;
 
-    // Process oldest-first; removes head. Our queue is unsorted array —
-    // scan and execute all currently due.
-    let i = module.eventQueue.length - 1;
-    for(; i >= 0; i--){
-      const event = module.eventQueue[i];
-      if(!event) continue;
-      if(tm.getMilisecondsElapsed(event.day, event.time) >= 0){
-        try{
-          event.execute();
-        }catch(e){
-          console.error('AIScheduler.drainDueEvents', e);
-        }
-        module.eventQueue.splice(i, 1);
+    // Due events run oldest first, so commands assigned one after another
+    // reach their subject's queue in the order the script gave them. Events
+    // added while these run wait for the next drain.
+    const queue = module.eventQueue;
+    const due: GameEvent[] = [];
+    for(let i = 0; i < queue.length;){
+      const event = queue[i];
+      if(event && tm.getMilisecondsElapsed(event.day, event.time) >= 0){
+        due.push(event);
+        queue.splice(i, 1);
+      }else{
+        i++;
+      }
+    }
+    for(let i = 0; i < due.length; i++){
+      if(GameState.module !== module){ break; }
+      try{
+        due[i].execute();
+      }catch(e){
+        console.error('AIScheduler.drainDueEvents', e);
       }
     }
   }

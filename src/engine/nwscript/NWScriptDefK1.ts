@@ -47,6 +47,7 @@ import {
 } from "@engine/nwscript/versus-effect";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
 import { prepareStartConversation, isConversationActive } from "@engine/nwscript/start-conversation-clear";
+import { queueAssignCommand } from "@engine/nwscript/assign-command";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
@@ -234,9 +235,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, any]){
       if(isGameObject(args[0])){
         if(typeof args[1] === 'object'){
-          args[1].script.setCaller(args[0]);
-          args[1].script.seekTo(args[1].offset);
-          args[1].script.runScript();
+          queueAssignCommand(args[0], args[1]);
         }else{
           console.error('AssignCommand', args);
         }
