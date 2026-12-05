@@ -60,6 +60,12 @@ export class ModuleLoadCoordinator {
     const delayMs = Math.max(0, length) * 1000;
     setTimeout(() => {
       GameState.areaTransitionPending = false;
+      // The delayed transition event sets MoveToModulePending and clears
+      // TransPending before the module changes, so the stall save stores 0 and
+      // the transition panel is removed rather than kept behind the load screen.
+      if(GameState.module?.area){
+        GameState.module.area.setTransitionPending(false);
+      }
       void ModuleLoadCoordinator.LoadModule(name, waypoint);
     }, delayMs);
   }
@@ -128,7 +134,6 @@ export class ModuleLoadCoordinator {
       
       if(GameState.module){
         // StallEventSaveGame → SaveModuleStart sets is_save_game = 1
-        // TransPending remains set from LoadModuleWithAreaTransitionFade until after stall save
         // Skip stall-save when restoring a save (isLoadingSave) — GAMEINPROGRESS already extracted
         if(!GameState.isLoadingSave){
           try{ await GameState.module.save(true); }catch(e){
