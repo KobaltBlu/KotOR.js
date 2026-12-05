@@ -19,7 +19,7 @@ export class GameEffectSerializer {
     effectStruct.addField(new GFFField(GFFDataType.DWORD, 'ExpireDay')).setValue(effect.getExpireDay());
     effectStruct.addField(new GFFField(GFFDataType.DWORD, 'ExpireTime')).setValue(effect.getExpireTime());
     effectStruct.addField(new GFFField(GFFDataType.DWORD, 'CreatorId')).setValue(
-      typeof effect.creator === 'object' ? effect.creator.id : GameObjectConstant.OBJECT_INVALID,
+      effect.creator && typeof effect.creator === 'object' ? effect.creator.id : GameObjectConstant.OBJECT_INVALID,
     );
     effectStruct.addField(new GFFField(GFFDataType.DWORD, 'SpellId')).setValue(
       effect.getSpellId() >= 0 ? effect.getSpellId() : 0xFFFFFFFF,

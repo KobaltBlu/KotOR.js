@@ -39,6 +39,18 @@ function makeEffect(skipOnLoad = false): GameEffect {
 }
 
 describe('GameEffectSerializer', () => {
+  // A script run with no object (the map's return-to-base script) makes
+  // effects with a null creator; saving them must not throw.
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+  ])('writes OBJECT_INVALID for a %s creator', (_label, creator) => {
+    const effect: any = makeEffect();
+    effect.creator = creator;
+    const struct = GameEffectSerializer.serialize(effect);
+    expect(struct.getFieldByLabel('CreatorId').getValue()).toBe(0x7F000000);
+  });
+
   it('serializes scalar fields and fixed nested lists', () => {
     const struct = GameEffectSerializer.serialize(makeEffect());
 
