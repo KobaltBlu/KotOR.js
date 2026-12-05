@@ -343,22 +343,47 @@ export class CharGenManager {
   }
 
   static async Start(){
-    await GameState.MenuManager.LoadScreen.setLoadBackground('load_chargen');
-    GameState.MenuManager.LoadScreen.open();
-    GameState.MenuManager.LoadScreen.setHintMessage('');
-    await CharGenManager.StartBackgroundMusic();
+    const menus = GameState.MenuManager;
+    // Character creation replaces the main menu. Left underneath, the main
+    // menu was reshown when the load screen closed and restarted its music.
+    menus.MainMenu.close();
+    await menus.LoadScreen.setLoadBackground('load_chargen');
+    menus.LoadScreen.open();
+    menus.LoadScreen.setHintMessage('');
+    const music = CharGenManager.LoadBackgroundMusic();
     await CharGenManager.Init();
-    await GameState.MenuManager.LoadCharGenGameMenus();
-    await GameState.MenuManager.CharGenClass.Init();
-    GameState.MenuManager.LoadScreen.close();
-    GameState.MenuManager.CharGenClass.open();
+    await menus.LoadCharGenGameMenus();
+    await menus.CharGenClass.Init();
+    menus.LoadScreen.close();
+    menus.CharGenClass.open();
+    CharGenManager.PlayBackgroundMusic(await music);
   }
 
-  static async StartBackgroundMusic(): Promise<void> {
-    const audioResRef = GameState.GameKey == GameEngineType.KOTOR ? 'mus_theme_rep' : 'mus_a_main';
-    const data = await AudioLoader.LoadMusic(audioResRef);
-    AudioEngine.GetAudioEngine().setAudioBuffer('BACKGROUND_MUSIC_DAY', data.buffer as ArrayBuffer, audioResRef);
-    AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play();
+  /**
+   * Music for character creation. K1 switches to the Republic theme; TSL has
+   * no chargen track and keeps the main menu music playing.
+   */
+  static GetBackgroundMusicResRef(): string | undefined {
+    return GameState.GameKey == GameEngineType.KOTOR ? 'mus_theme_rep' : undefined;
+  }
+
+  static async LoadBackgroundMusic(): Promise<{ resRef: string, buffer: ArrayBuffer } | undefined> {
+    const resRef = CharGenManager.GetBackgroundMusicResRef();
+    if(!resRef) return undefined;
+    try{
+      const data = await AudioLoader.LoadMusic(resRef);
+      return { resRef, buffer: data.buffer as ArrayBuffer };
+    }catch(e){
+      console.error('Background Music not found', resRef);
+      return undefined;
+    }
+  }
+
+  static PlayBackgroundMusic(music?: { resRef: string, buffer: ArrayBuffer }): void {
+    if(!music) return;
+    const audioEngine = AudioEngine.GetAudioEngine();
+    audioEngine.setAudioBuffer('BACKGROUND_MUSIC_DAY', music.buffer, music.resRef);
+    audioEngine.areaMusicDayAudioEmitter.play();
   }
 
   static async Init(){
