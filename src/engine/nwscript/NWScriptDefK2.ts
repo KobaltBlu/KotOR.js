@@ -31,6 +31,7 @@ import { TalentSpell } from "@engine/talents/TalentSpell";
 import { isArea } from "@engine/module/guards/isArea";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { cancelCombatForScript } from "@engine/nwscript/cancel-combat";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isItem } from "@engine/module/guards/isItem";
 import { isGameObject } from "@engine/module/guards/isGameObject";
@@ -437,15 +438,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
-        if(GameState.PartyManager.party.indexOf(args[0] as Creature) >= 0){
-          for(let i = 0, len = GameState.PartyManager.party.length; i < len; i++){
-            GameState.PartyManager.party[i].cancelCombat();
-          }
-        }else{
-          (args[0] as Creature).cancelCombat();
-        }
-      }
+      cancelCombatForScript(args[0]);
     }
   },
   55: {
