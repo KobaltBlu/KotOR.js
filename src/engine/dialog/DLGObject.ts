@@ -482,13 +482,13 @@ export class DLGObject {
     while (GameState.group.stunt.children.length) {
       GameState.group.stunt.remove(GameState.group.stunt.children[0]);
     }
-    this.stuntActors.forEach( async (actor) => {
+    for(const actor of this.stuntActors.values()){
       const gameObject = actor.gameObject;
-      if(gameObject){
-        gameObject.clearAllActions();
-        gameObject.setCutsceneMode(false);
-      }
-    });
+      // A participant the dialog's scripts destroyed is gone; skip it.
+      if(!gameObject || gameObject.destroyed) continue;
+      gameObject.clearAllActions();
+      gameObject.setCutsceneMode(false);
+    }
     this.stuntActors.clear()
   }
 
