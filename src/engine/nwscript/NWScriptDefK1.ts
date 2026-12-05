@@ -48,6 +48,7 @@ import {
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
 import { prepareStartConversation, isConversationActive } from "@engine/nwscript/start-conversation-clear";
 import { queueAssignCommand } from "@engine/nwscript/assign-command";
+import { isModuleSignalTarget } from "@engine/nwscript/module-signal";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
@@ -1976,7 +1977,8 @@ NWScriptDefK1.Actions = {
 
       let target = args[0];
       // Module is not a GameObject in JS — use area as OBJECT_SELF context for module scripts.
-      const isModuleTarget = target === (mod as any);
+      // A module script signalling OBJECT_SELF (the area stand-in) signals the module.
+      const isModuleTarget = isModuleSignalTarget(this, target, mod);
       if(isModuleTarget){
         target = mod.area as any;
       }
