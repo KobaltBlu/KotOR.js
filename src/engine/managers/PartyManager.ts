@@ -2478,7 +2478,7 @@ export class PartyManager {
    * Award experience scaled by the creature's party share (npc.2da PercentXP)
    * and the general rate; the player character's level goes to G_PC_LEVEL.
    */
-  static ReceiveExperience(creature: Creature, amount: number, spawnedNpcId?: number){
+  static ReceiveExperience(creature: Creature, amount: number, spawnedNpcId?: number, plotNotice = true){
     if(!creature) return;
     const npcId = spawnedNpcId ?? PartyManager.GetSpawnedNPCId(creature);
     const multiplier = experienceMultiplier(
@@ -2488,7 +2488,7 @@ export class PartyManager {
     );
     const gained = scaledExperience(amount, multiplier);
     if(gained > 0){
-      if(typeof creature.addXP === 'function'){
+      if(plotNotice && typeof creature.addXP === 'function'){
         creature.addXP(gained);
       }else{
         creature.experience = (creature.experience | 0) + gained;
@@ -2547,8 +2547,9 @@ export class PartyManager {
   /**
    * Give XP to the party (DistributeExperience).
    * Adds to PT_XP_POOL and awards the full amount to each active party member + player.
+   * Kill experience passes plotNotice false: it shows as floating text, not the plot XP icon.
    */
-  static GiveXP(nXP = 0){
+  static GiveXP(nXP = 0, plotNotice = true){
     const amount = nXP | 0;
     if(amount <= 0){ return; }
 
@@ -2569,15 +2570,16 @@ export class PartyManager {
     for(const member of PartyManager.party){
       if(!member || awarded.has(member)) continue;
       awarded.add(member);
-      PartyManager.ReceiveExperience(member, award);
+      PartyManager.ReceiveExperience(member, award, undefined, plotNotice);
       if(autoLevel && member !== PartyManager.Player && member.canLevelUp?.()){
         GameState.LevelUpManager.autoLevelUp(member);
       }
     }
     if(PartyManager.Player && !awarded.has(PartyManager.Player as Creature)){
-      PartyManager.ReceiveExperience(PartyManager.Player, award);
+      PartyManager.ReceiveExperience(PartyManager.Player, award, undefined, plotNotice);
     }
 
+    if(!plotNotice) return;
     GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.PLOT_XP_RECEIVED);
   }
 

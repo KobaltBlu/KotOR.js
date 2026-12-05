@@ -121,6 +121,8 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('BodyVariation')) target.bodyVariation = readByte(root, 'BodyVariation');
     if (root.hasField('Gold')) target.gold = readDword(root, 'Gold');
     if (root.hasField('ChallengeRating')) target.challengeRating = readFloat(root, 'ChallengeRating');
+    if (root.hasField('MultiplierSet')) target.multiplierSet = readByte(root, 'MultiplierSet');
+    if (root.hasField('PCLevelAtSpawn')) target.pcLevelAtSpawn = readByte(root, 'PCLevelAtSpawn');
 
     if (root.hasField('Conversation')) {
       (target as any)._conversationResRef = readResRef(root, 'Conversation');
@@ -446,6 +448,8 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addByte(gff.RootNode, 'NaturalAC', source.naturalAC);
     if (context?.gameKey === 'k2') {
       addByte(gff.RootNode, 'NoPermDeath', source.noPermDeath);
+      addByte(gff.RootNode, 'MultiplierSet', source.multiplierSet | 0);
+      addByte(gff.RootNode, 'PCLevelAtSpawn', source.pcLevelAtSpawn | 0);
     }
     addByte(gff.RootNode, 'NotReorienting', source.notReorienting);
 

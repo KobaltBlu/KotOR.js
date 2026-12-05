@@ -421,6 +421,10 @@ export class Creature extends GameObject {
   willSaveThrow: number;
 
   challengeRating: number;
+  /** TSL autobalance.2da row (0 = no autobalance); its CRMod adjusts kill experience. */
+  multiplierSet: number;
+  /** TSL player level when this creature spawned; the base of its autobalanced challenge rating. */
+  pcLevelAtSpawn: number;
   /**
    * encounter game-object id when spawned from an encounter.
    * OBJECT_INVALID when not an encounter creature.
@@ -763,6 +767,8 @@ export class Creature extends GameObject {
     this.bodyVariation = 0;
     this.gold = 0;
     this.challengeRating = 0;
+    this.multiplierSet = 0;
+    this.pcLevelAtSpawn = 0;
     this.encounterObjectId = GameObjectConstant.OBJECT_INVALID;
     this.encounterUnlinked = false;
     this.spellCastItem = undefined;

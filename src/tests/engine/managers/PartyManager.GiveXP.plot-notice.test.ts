@@ -1,0 +1,79 @@
+/**
+ * Party experience: plot and script XP raise the XP status icon, kill
+ * experience (plotNotice false) does not.
+ * @jest-environment node
+ */
+import { describe, expect, test, beforeEach, jest } from '@jest/globals';
+
+const enableIcon = jest.fn();
+jest.mock('@engine/runtime/GameState', () => ({
+  GameState: {
+    GameKey: 'KOTOR',
+    GameObjectManager: { GetNextPlayerId: () => 0x7fffffff },
+    SWRuleSet: { creatureAppearances: [], spells: [], expTable: { expList: [] } },
+    TwoDAManager: { datatables: new Map() },
+    GlobalVariableManager: { SetGlobalNumber: jest.fn() },
+    UINotificationManager: { EnableUINotificationIconType: (...a: unknown[]) => enableIcon(...a) },
+    iniConfig: undefined,
+    module: undefined,
+  },
+}));
+
+jest.mock('@engine/module/Creature', () => ({
+  Creature: class {},
+  createDefaultPartyFollowInfo: () => ({}),
+}));
+jest.mock('@engine/module/PlayerCharacter', () => ({ PlayerCharacter: class {} }));
+jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => false }));
+jest.mock('@engine/loaders', () => ({ ResourceLoader: {} }));
+jest.mock('@core/filesystem/GameFileSystem', () => ({ GameFileSystem: {} }));
+jest.mock('@engine/save/CurrentGame', () => ({ CurrentGame: {} }));
+jest.mock('@engine/pathfinding/party-follow-path', () => ({
+  partyFollowPath: Object.assign(() => {}, { reset: jest.fn() }),
+}));
+jest.mock('@engine/pathfinding/open-walk-location', () => ({ findOpenWalkLocation: () => null }));
+jest.mock('@engine/combat/attack-range', () => ({ getPathPersonalSpace: () => 0.5 }));
+
+import { PartyManager } from '@engine/managers/PartyManager';
+
+function member(npcId: number){
+  const c: any = {
+    npcId,
+    experience: 0,
+    tag: npcId < 0 ? '' : 'carth',
+    getTag(){ return this.tag; },
+    getHasFeat: () => false,
+    getTotalClassLevel: () => 1,
+    getEffectiveLevel: () => 1,
+    canLevelUp: () => false,
+    addXP(v: number){ this.experience += v; enableIcon('addXP'); },
+  };
+  return c;
+}
+
+describe('PartyManager.GiveXP plot notice', () => {
+  let pc: any;
+  let carth: any;
+  beforeEach(() => {
+    enableIcon.mockClear();
+    pc = member(-1);
+    carth = member(2);
+    PartyManager.Player = pc;
+    PartyManager.party = [pc, carth];
+    PartyManager.XPPool = 0;
+  });
+
+  test('plot XP raises the XP icon', () => {
+    PartyManager.GiveXP(100);
+    expect(pc.experience).toBe(100);
+    expect(enableIcon).toHaveBeenCalled();
+  });
+
+  test('kill XP adds experience without the XP icon', () => {
+    PartyManager.GiveXP(100, false);
+    expect(pc.experience).toBe(100);
+    expect(carth.experience).toBeGreaterThan(0);
+    expect(PartyManager.XPPool).toBe(100);
+    expect(enableIcon).not.toHaveBeenCalled();
+  });
+});
