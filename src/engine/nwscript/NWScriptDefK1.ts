@@ -46,7 +46,7 @@ import {
   versusTrapEffect,
 } from "@engine/nwscript/versus-effect";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
-import { clearActionsForStartConversation } from "@engine/nwscript/start-conversation-clear";
+import { prepareStartConversation, isConversationActive } from "@engine/nwscript/start-conversation-clear";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
@@ -3017,10 +3017,12 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, string, number, number, number, string, string, string, string, string, string, number]){
       if(isGameObject(this.caller)){
-        // ExecuteCommandActionStartConversation clears party[0]
-        // client+server actions before queueing ActionDialogObject on the caller
-        // (triggers/doors/creatures — not redirected to the PC).
-        clearActionsForStartConversation(this.caller, GameState.PartyManager.party[0], false);
+        // Clears party[0]'s actions, then queues ActionDialogObject on the
+        // caller (triggers/doors/creatures, not redirected to the PC). Nothing
+        // is queued while a conversation is active.
+        if(!prepareStartConversation(this.caller, GameState.PartyManager.party[0], false)){
+          return;
+        }
         // pops bIgnoreStartRange then forces it to 1 before AddAction.
         // (DialogObject also skips approach when action param3 stays 1.)
         const ignoreNames = [args[5], args[6], args[7], args[8], args[9], args[10]]
@@ -9709,13 +9711,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       // Active cutscene/dialog OR bark-style conversation still running.
-      if(GameState.CutsceneManager?.active && GameState.CutsceneManager?.dialog && !GameState.CutsceneManager?.ended){
-        return NW_TRUE;
-      }
-      if(GameState.Mode == EngineMode.DIALOG){
-        return NW_TRUE;
-      }
-      return NW_FALSE;
+      return isConversationActive() ? NW_TRUE : NW_FALSE;
     }
   },
   702:{
