@@ -134,6 +134,22 @@ export const CALL_CONST = function( this: NWScriptInstance, instruction: NWScrip
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+/**
+ * Stop the running script the way a failed engine command does: nothing after
+ * the ACTION runs, but the script still completes normally (DelayCommands it
+ * already queued are kept).
+ */
+export function abortScriptOnBadArgument(script: NWScriptInstance, action: INWScriptDefAction, argIndex: number, foundType: number | undefined){
+  console.warn('[NWScript VM] command argument type mismatch, ending script', {
+    script: script.name,
+    action: action.name,
+    argument: argIndex,
+    expected: action.args[argIndex],
+    found: foundType,
+  });
+  script.running = false;
+}
+
 export const CALL_ACTION = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
   const action_definition: INWScriptDefAction = instruction.actionDefinition;
   const args: any[] = [];
@@ -150,12 +166,22 @@ export const CALL_ACTION = function( this: NWScriptInstance, instruction: NWScri
       case NWScriptDataType.STRING:
       case NWScriptDataType.INTEGER:
       case NWScriptDataType.FLOAT:
+        args.push( this.stack.pop()?.value );
+      break;
       case NWScriptDataType.EFFECT:
       case NWScriptDataType.EVENT:
       case NWScriptDataType.LOCATION:
-      case NWScriptDataType.TALENT:
-        args.push( this.stack.pop()?.value );
-      break;
+      case NWScriptDataType.TALENT: {
+        // An engine structure argument has to come off a stack slot of that
+        // same type. Anything else (a script whose stack is out of step, for
+        // one) fails the command, and a failed command ends the script.
+        const entry = this.stack.pop();
+        if(entry?.type !== action_definition.args[i]){
+          abortScriptOnBadArgument(this, action_definition, i, entry?.type);
+          return;
+        }
+        args.push( entry.value );
+      } break;
       case NWScriptDataType.ACTION:
         args.push( this.state.pop() );
       break;
