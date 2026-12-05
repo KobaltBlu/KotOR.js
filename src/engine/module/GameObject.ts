@@ -330,7 +330,11 @@ export class GameObject {
   highlightHeight: any;
   appearance: number = -1;
   cursor: any;
-  isDeadSelectable: boolean = true;
+  /**
+   * Off for a new object: creature templates never set it. Only a save or
+   * SetIsDestroyable's bSelectableWhenDead turns it on.
+   */
+  isDeadSelectable: boolean = false;
   isDestroyable: boolean = true;
   isRaisable: boolean = true;
   playerCreated: boolean = false;

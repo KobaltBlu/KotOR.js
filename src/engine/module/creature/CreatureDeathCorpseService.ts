@@ -233,12 +233,16 @@ export class CreatureDeathCorpseService {
     return false;
   }
 
-  canLootAsCorpse(from?: GameObject): boolean {
+  /**
+   * A corpse is looted only through its body bag, which takes just the
+   * droppable items and gold. A corpse without one has nothing to loot, even
+   * when it still carries non-droppable gear (e.g. the Endar Spire Sith's
+   * one-damage blaster).
+   */
+  canLootAsCorpse(_from?: GameObject): boolean {
     if(!this.host.isDead() && !this.host.isRetainedCorpse) return false;
-    if(this.host.getBodyBagPlaceable()) return true;
-    if(from && this.host.isHostile(from)) return true;
-    if(this.host.isDeadSelectable && this.host.hasLootableContents()) return true;
-    return this.host.isDeadSelectable;
+    const bag = this.host.getBodyBagPlaceable();
+    return !!bag && !bag.destroyed;
   }
 
   shouldSpawnBodyBag(): boolean {
