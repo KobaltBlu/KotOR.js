@@ -144,6 +144,12 @@ describe('validateTrack', () => {
     expect(validateTrack(track({ options: { frameStep: 'yes' } as never })).errors).toContain('options.frameStep must be true or false');
   });
 
+  it('checks cursor is true or false, and hides it by default', () => {
+    expect(DEFAULT_OPTIONS.cursor).toBe(false);
+    expect(validateTrack(track({ options: { cursor: true } })).errors).toEqual([]);
+    expect(validateTrack(track({ options: { cursor: 'yes' } as never })).errors).toContain('options.cursor must be true or false');
+  });
+
   it('checks speedBlur is true or false, and leaves it off by default', () => {
     expect(DEFAULT_OPTIONS.speedBlur).toBe(false);
     expect(validateTrack(track({ options: { speedBlur: true } })).errors).toEqual([]);

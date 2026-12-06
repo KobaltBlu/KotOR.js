@@ -141,6 +141,12 @@ export interface MachinimaOptions {
    * accumulation smears every frame of a recording.
    */
   speedBlur: boolean;
+  /**
+   * Draw the mouse cursor during takes. Off by default: it reads as a stray
+   * arrow. Hidden, it still moves, picks and turns the camera at the screen's
+   * left and right edges, so leave it mid-screen.
+   */
+  cursor: boolean;
 }
 
 /** Largest output side: WebGPU's guaranteed texture size. */
@@ -181,7 +187,7 @@ export interface MachinimaTrack {
 }
 
 export const DEFAULT_FOV = 55;
-export const DEFAULT_OPTIONS: MachinimaOptions = { hideHud: true, countdown: 5, fps: 60, tail: 0.5, skipConversations: false, resolution: null, frameStep: false, speedBlur: false };
+export const DEFAULT_OPTIONS: MachinimaOptions = { hideHud: true, countdown: 5, fps: 60, tail: 0.5, skipConversations: false, resolution: null, frameStep: false, speedBlur: false, cursor: false };
 
 export interface TrackValidation {
   /** The track with keys and cues sorted by time, present only when there are no errors. */
@@ -343,6 +349,7 @@ export function validateTrack(input: unknown): TrackValidation {
       if (o.skipConversations !== undefined && typeof o.skipConversations !== 'boolean') errors.push('options.skipConversations must be true or false');
       if (o.frameStep !== undefined && typeof o.frameStep !== 'boolean') errors.push('options.frameStep must be true or false');
       if (o.speedBlur !== undefined && typeof o.speedBlur !== 'boolean') errors.push('options.speedBlur must be true or false');
+      if (o.cursor !== undefined && typeof o.cursor !== 'boolean') errors.push('options.cursor must be true or false');
       if (o.resolution !== undefined && o.resolution !== null) {
         const r = o.resolution;
         const side = (v: unknown) => Number.isInteger(v) && (v as number) >= 16 && (v as number) <= MAX_OUTPUT_SIDE;

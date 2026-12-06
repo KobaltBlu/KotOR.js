@@ -111,6 +111,8 @@ export class GpuAreaView {
   static hideHud = false;
   /** Machinima takes: skip the Force Speed / swoop speed blur, which smears recordings. */
   static suppressSpeedBlur = false;
+  /** Machinima takes with the HUD showing: skip the mouse cursor (it still moves and picks). */
+  static hideCursor = false;
   /** Machinima letterbox: the frame's aspect (e.g. 2.39) with black bars outside it, or null for none. */
   static letterboxAspect: number | null = null;
   /**
@@ -339,7 +341,11 @@ export class GpuAreaView {
       if (nodes.length) world = { nodes, view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements };
     }
     const root = legal?.active ? legal.scene : GameState.scene_gui;
+    const holder = GpuAreaView.hideCursor && !legal?.active ? GameState.scene_cursor_holder : undefined;
+    const cursorShown = holder?.visible ?? false;
+    if (holder) holder.visible = false;
     this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
+    if (holder) holder.visible = cursorShown;
     this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
   }
 

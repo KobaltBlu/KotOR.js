@@ -111,6 +111,10 @@ World units are metres with Z up. Times are seconds from the start of the take, 
 **Speed blur**
 - The Force Speed / swoop speed blur is off during previews and takes, because its accumulation smears every recorded frame. `options.speedBlur: true` keeps it.
 
+**Cursor**
+- The mouse cursor is not drawn during previews and takes; `options.cursor: true` draws it.
+- Hidden, it still counts: it picks what it is over, and within 2% of the screen's left or right edge it turns the chase and combat camera, as in retail. A cursor parked off-screen turns the camera for the whole take. Leave it mid-screen (an empty spot, not over a creature).
+
 When a take ends, the time scale, HUD, letterbox and output size go back to how they were before it. A screen faded out by a cue fades back in.
 
 ## Console / devtools API (`KotOR.Machinima`)

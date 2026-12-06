@@ -50,7 +50,8 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
   - This is **frame-stepped footage**: smooth at 4K with everything on, but slower than real time to make, and silent.
   - Never present it as a real-time performance demonstration. Disclose it if a viewer could take it as one.
 - **Validate takes:** a contact sheet (sampled frames) checks composition. For motion and timing, inspect consecutive frames around the key action and cut points, and confirm 3840×2160 with `ffprobe`. A still does not prove smooth motion.
-- **Cursor:** played takes show the HUD but must not show a cursor parked mid-screen. Hide it, or drive it the way a player would.
+- **Cursor:** takes don't draw the cursor (`options.cursor`), but it still acts. Park it mid-screen on an empty spot, never off-screen: within 2% of the left or right edge it turns the camera, as in retail, and the chase/combat camera spins for the whole take.
+- **Combat camera:** played fights use the retail combat camera, which re-aims at each new attack target. For a steady fight, use a track camera (`camera: 'track'`) on a slow orbit or dolly.
 - **Handles:** record roughly 1–3 s before and after the action. Played takes start on "go", so give the action at least 0.2–0.5 s before the first cue.
 - **Known engine traps found while filming:**
   - Saved games restore a lightsaber already lit.
