@@ -1,8 +1,9 @@
 import type { PadButton, PadFamily } from "@engine/controls/gamepad-glyphs";
 import { PAD_OVERLAY_RENDER_ORDER, PadOverlayLayer } from "@engine/controls/PadOverlayLayer";
 import { guiTextPalette } from "@engine/gui/guiTextPalette";
+import { RADIAL_ART_SIZE, RADIAL_INNER, radialIconTexture, radialRingTexture, radialWedgeTexture, type RadialIcon } from "@engine/controls/radialMenuArt";
 
-/** Shortcuts on the pad quick menu (Y in play), left to right. */
+/** Shortcuts on the pad quick menu (Y in play), clockwise around the ring. */
 export type QuickMenuEntry = 'freelook' | 'close' | 'solo' | 'stealth' | 'quicksave' | 'menu' | 'switchweapons';
 
 export const QUICK_MENU_ENTRIES: readonly QuickMenuEntry[] = [
@@ -52,65 +53,92 @@ export function stepQuickMenu(index: number, step: number, availability: QuickMe
   return index;
 }
 
-/** Spacing of the quick menu, in GUI pixels. */
-export const QUICK_MENU_BOX = {
-  padX: 14,
-  padY: 10,
-  rowGap: 8,
-  itemPadX: 10,
-  itemPadY: 6,
-  itemGap: 6,
+/** Ring slot at the top of the radial menu. */
+const TOP_ENTRY = QUICK_MENU_ENTRIES.indexOf('close');
+
+/** Ring position (0 at the top, clockwise) of entry `index`. */
+export function radialSlot(index: number): number {
+  const n = QUICK_MENU_ENTRIES.length;
+  return ((index - TOP_ENTRY) % n + n) % n;
+}
+
+/** Angle of entry `index`, in radians clockwise from straight up. */
+export function radialAngle(index: number): number {
+  return radialSlot(index) * (Math.PI * 2) / QUICK_MENU_ENTRIES.length;
+}
+
+/** How far the stick must lean before it picks a slot. */
+export const RADIAL_STICK_DEADZONE = 0.5;
+
+/**
+ * The entry a stick at (`x`, `y`) points at (y positive is down), or -1
+ * while it rests inside the dead zone or points at an entry that can't be
+ * used.
+ */
+export function radialEntryAt(x: number, y: number, availability: QuickMenuAvailability, deadzone = RADIAL_STICK_DEADZONE): number {
+  if(Math.hypot(x, y) < deadzone) return -1;
+  const n = QUICK_MENU_ENTRIES.length;
+  const step = (Math.PI * 2) / n;
+  // Clockwise from up.
+  let angle = Math.atan2(x, -y);
+  if(angle < 0) angle += Math.PI * 2;
+  const slot = Math.round(angle / step) % n;
+  const index = (slot + TOP_ENTRY) % n;
+  return quickMenuEntryEnabled(QUICK_MENU_ENTRIES[index], availability) ? index : -1;
+}
+
+/** Icon shown in an entry's slot. */
+export function quickMenuIcon(entry: QuickMenuEntry, availability: QuickMenuAvailability): RadialIcon {
+  switch(entry){
+    case 'freelook': return 'eye';
+    case 'close': return 'close';
+    case 'solo': return availability.soloMode ? 'party' : 'solo';
+    case 'stealth': return 'stealth';
+    case 'quicksave': return 'save';
+    case 'menu': return 'menu';
+    case 'switchweapons': return 'swap';
+  }
+}
+
+/** Size of the radial menu, in GUI pixels. */
+export const RADIAL_MENU = {
+  /** Outer radius at a 1080-pixel-high view; it scales with the view. */
+  radius: 190,
+  minRadius: 120,
+  icon: 44,
   hintGlyph: 18,
   hintLabelGap: 5,
   hintGap: 14,
-  bottom: 64,
+  hintGapBelow: 22,
 } as const;
 
-export interface QuickMenuRect { x: number; y: number; width: number; height: number }
-
-export interface QuickMenuLayout {
-  panel: QuickMenuRect;
-  /** Each entry's box, left to right. */
-  items: QuickMenuRect[];
-  /** Each hint's symbol top-left and label left edge. */
-  hints: { glyphX: number; glyphY: number; labelX: number }[];
-  /** Vertical centre of the hint row. */
-  hintCenterY: number;
+export interface RadialMenuLayout {
+  centerX: number;
+  centerY: number;
+  radius: number;
+  /** Radius of the ring's middle, where the icons sit. */
+  iconRadius: number;
+  /** Each entry's icon centre. */
+  icons: { x: number; y: number }[];
 }
 
-/**
- * Lay out the entries (label widths `itemWidths`) above a row of hints
- * (label widths `hintWidths`), centred at the bottom of the view.
- */
-export function layoutQuickMenu(itemWidths: number[], textHeight: number, hintWidths: number[], viewWidth: number, viewHeight: number): QuickMenuLayout {
-  const Q = QUICK_MENU_BOX;
-  const itemH = textHeight + Q.itemPadY * 2;
-  const itemsW = itemWidths.reduce((sum, w, i) => sum + (i ? Q.itemGap : 0) + w + Q.itemPadX * 2, 0);
-  const hintW = (w: number) => Q.hintGlyph + Q.hintLabelGap + w;
-  const hintsW = hintWidths.reduce((sum, w, i) => sum + (i ? Q.hintGap : 0) + hintW(w), 0);
-  const contentW = Math.max(itemsW, hintsW);
-  const width = contentW + Q.padX * 2;
-  const height = itemH + Q.rowGap + Q.hintGlyph + Q.padY * 2;
-  const panel = { x: Math.round((viewWidth - width) / 2), y: viewHeight - Q.bottom - height, width, height };
-  const items: QuickMenuRect[] = [];
-  let x = panel.x + Q.padX + (contentW - itemsW) / 2;
-  const itemY = panel.y + Q.padY;
-  for(const w of itemWidths){
-    items.push({ x, y: itemY, width: w + Q.itemPadX * 2, height: itemH });
-    x += w + Q.itemPadX * 2 + Q.itemGap;
-  }
-  const hintY = itemY + itemH + Q.rowGap;
-  const hints: QuickMenuLayout['hints'] = [];
-  x = panel.x + Q.padX + (contentW - hintsW) / 2;
-  for(const w of hintWidths){
-    hints.push({ glyphX: x, glyphY: hintY, labelX: x + Q.hintGlyph + Q.hintLabelGap });
-    x += hintW(w) + Q.hintGap;
-  }
-  return { panel, items, hints, hintCenterY: hintY + Q.hintGlyph / 2 };
+/** The ring centred in a `viewWidth` × `viewHeight` view. */
+export function layoutRadialMenu(viewWidth: number, viewHeight: number): RadialMenuLayout {
+  const R = RADIAL_MENU;
+  const radius = Math.max(R.minRadius, Math.round(R.radius * Math.min(viewHeight / 1080, viewWidth / 1920 * 1.4)));
+  const centerX = viewWidth / 2, centerY = viewHeight / 2;
+  // The ring art's outer edge sits a few pixels inside its square.
+  const outer = radius * (RADIAL_ART_SIZE / 2 - 6) / (RADIAL_ART_SIZE / 2);
+  const iconRadius = outer * (1 + RADIAL_INNER) / 2;
+  const icons = QUICK_MENU_ENTRIES.map((_, i) => {
+    const a = radialAngle(i);
+    return { x: centerX + Math.sin(a) * iconRadius, y: centerY - Math.cos(a) * iconRadius };
+  });
+  return { centerX, centerY, radius, iconRadius, icons };
 }
 
 const HINTS: { button: PadButton; label: string }[] = [
-  { button: 'dpad_horizontal', label: 'Choose' },
+  { button: 'ls', label: 'Choose' },
   { button: 'dpad_vertical', label: 'Party' },
   { button: 'a', label: 'Select' },
   { button: 'b', label: 'Close' },
@@ -119,8 +147,9 @@ const HINTS: { button: PadButton; label: string }[] = [
 const BLACK = { r: 0, g: 0, b: 0 };
 
 /**
- * Pad quick menu: a row of shortcuts picked with left / right and A.
- * Up / down change the party leader without closing it.
+ * Pad quick menu: a ring of shortcuts in the middle of the view. The left
+ * stick points at a slot (left / right step around the ring) and A uses
+ * it; up / down change the party leader without closing it.
  */
 export class GamepadQuickMenu {
   isOpen: boolean = false;
@@ -149,6 +178,14 @@ export class GamepadQuickMenu {
     this.index = stepQuickMenu(this.index, step, availability);
   }
 
+  /** Point at the entry the stick leans toward, if any. True when the choice changed. */
+  pointAt(x: number, y: number, availability: QuickMenuAvailability): boolean {
+    const index = radialEntryAt(x, y, availability);
+    if(index < 0 || index === this.index) return false;
+    this.index = index;
+    return true;
+  }
+
   /** Draw the menu in the game canvas, or hide it when closed. */
   render(availability: QuickMenuAvailability, family: PadFamily){
     if(!this.isOpen){
@@ -156,27 +193,40 @@ export class GamepadQuickMenu {
       return;
     }
     const layer = this.layer;
-    const labels = QUICK_MENU_ENTRIES.map((entry) => quickMenuLabel(entry, availability));
-    const itemWidths = labels.map((label) => layer.measure(label).width);
-    const textHeight = layer.measure('Ag').height || 16;
-    const hintWidths = HINTS.map((h) => layer.measure(h.label).width);
-    const layout = layoutQuickMenu(itemWidths, textHeight, hintWidths, layer.viewWidth, layer.viewHeight);
     const palette = guiTextPalette();
+    const tint = palette.standard;
+    const n = QUICK_MENU_ENTRIES.length;
+    const layout = layoutRadialMenu(layer.viewWidth, layer.viewHeight);
+    const { centerX: cx, centerY: cy, radius } = layout;
     layer.begin();
-    const p = layout.panel;
-    layer.rect(p.x, p.y, p.width, p.height, BLACK, 0.72);
+    // Dim the world behind the ring.
+    layer.rect(0, 0, layer.viewWidth, layer.viewHeight, BLACK, 0.35);
+    const ring = radialRingTexture(n, tint);
+    if(ring) layer.sprite(ring, cx - radius, cy - radius, radius * 2, radius * 2);
+    const wedge = radialWedgeTexture(n, radialSlot(this.index), tint);
+    if(wedge) layer.sprite(wedge, cx - radius, cy - radius, radius * 2, radius * 2);
+    const iconSize = Math.round(RADIAL_MENU.icon * radius / RADIAL_MENU.radius);
     QUICK_MENU_ENTRIES.forEach((entry, i) => {
-      const box = layout.items[i];
-      const enabled = quickMenuEntryEnabled(entry, availability);
+      const icon = radialIconTexture(quickMenuIcon(entry, availability));
+      if(!icon) return;
       const on = i === this.index;
-      if(on) layer.rect(box.x, box.y, box.width, box.height, palette.standard, 0.35);
-      layer.rect(box.x, box.y, box.width, box.height, on ? palette.highlight : palette.standard, on ? 1 : 0.3, 1);
-      layer.text(labels[i], box.x + QUICK_MENU_BOX.itemPadX, box.y + box.height / 2, on ? palette.highlight : palette.standard, enabled ? 1 : 0.35);
+      const enabled = quickMenuEntryEnabled(entry, availability);
+      const size = on ? Math.round(iconSize * 1.15) : iconSize;
+      const p = layout.icons[i];
+      layer.sprite(icon, p.x - size / 2, p.y - size / 2, size, size, on ? palette.highlight : tint, enabled ? 1 : 0.3);
     });
+    // The chosen entry's name in the hub.
+    layer.textCentered(quickMenuLabel(this.entry, availability), cx, cy, palette.highlight);
+    // Button hints under the ring.
+    const R = RADIAL_MENU;
+    const widths = HINTS.map((h) => layer.measure(h.label).width);
+    const total = widths.reduce((sum, w, i) => sum + (i ? R.hintGap : 0) + R.hintGlyph + R.hintLabelGap + w, 0);
+    let x = cx - total / 2;
+    const top = cy + radius + R.hintGapBelow;
     HINTS.forEach((hint, i) => {
-      const h = layout.hints[i];
-      layer.glyph(hint.button, family, h.glyphX, h.glyphY, QUICK_MENU_BOX.hintGlyph);
-      layer.text(hint.label, h.labelX, layout.hintCenterY, palette.standard, 0.85);
+      layer.glyph(hint.button, family, x, top, R.hintGlyph);
+      layer.text(hint.label, x + R.hintGlyph + R.hintLabelGap, top + R.hintGlyph / 2, tint, 0.9);
+      x += R.hintGlyph + R.hintLabelGap + widths[i] + R.hintGap;
     });
     layer.end();
   }

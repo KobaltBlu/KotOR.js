@@ -1552,10 +1552,14 @@ export class IngameControls {
   handleQuickMenuInput(){
     const pad = this.gamePad;
     const availability = this.quickMenuAvailability();
-    const left = pad.button_d_left.pressed || (pad.stick_l_x.pressed && pad.stick_l_x.value < 0);
-    const right = pad.button_d_right.pressed || (pad.stick_l_x.pressed && pad.stick_l_x.value > 0);
-    const up = pad.button_d_up.pressed || (pad.stick_l_y.pressed && pad.stick_l_y.value < 0);
-    const down = pad.button_d_down.pressed || (pad.stick_l_y.pressed && pad.stick_l_y.value > 0);
+    // The stick points at a slot; the d-pad steps around the ring and changes the leader.
+    const left = pad.button_d_left.pressed;
+    const right = pad.button_d_right.pressed;
+    const up = pad.button_d_up.pressed;
+    const down = pad.button_d_down.pressed;
+    if(this.quickMenu.pointAt(pad.stick_l_x.value, pad.stick_l_y.value, availability)){
+      GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    }
 
     if(pad.button_a.pressed){
       GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');

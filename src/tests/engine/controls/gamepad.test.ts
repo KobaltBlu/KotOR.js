@@ -20,7 +20,7 @@ import { KeyInput } from '@engine/controls/KeyInput';
 import { AnalogInput } from '@engine/controls/AnalogInput';
 import { detectPadFamily, glyphName, glyphSvg, resolvePadFamily } from '@engine/controls/gamepad-glyphs';
 import { computePrompts, layoutPromptBar, PROMPT_BAR } from '@engine/controls/GamepadPrompts';
-import { GamepadQuickMenu, layoutQuickMenu, QUICK_MENU_BOX, QUICK_MENU_ENTRIES, quickMenuLabel, stepQuickMenu } from '@engine/controls/GamepadQuickMenu';
+import { GamepadQuickMenu, layoutRadialMenu, QUICK_MENU_ENTRIES, quickMenuIcon, quickMenuLabel, radialAngle, radialEntryAt, stepQuickMenu } from '@engine/controls/GamepadQuickMenu';
 
 function makePad(): FakeGamepad {
   return new FakeGamepad();
@@ -281,15 +281,48 @@ describe('quick menu', () => {
     expect(qm.isOpen).toBe(true);
   });
 
-  it('centres the menu at the bottom of the view', () => {
-    const layout = layoutQuickMenu([40, 60], 16, [30, 30], 800, 600);
-    const Q = QUICK_MENU_BOX;
-    expect(layout.panel.x + layout.panel.width / 2).toBeCloseTo(400, 0);
-    expect(layout.panel.y + layout.panel.height).toBe(600 - Q.bottom);
-    expect(layout.items[0].width).toBe(40 + Q.itemPadX * 2);
-    expect(layout.items[1].x).toBe(layout.items[0].x + layout.items[0].width + Q.itemGap);
-    expect(layout.hints).toHaveLength(2);
-    expect(layout.hints[0].glyphY).toBeGreaterThan(layout.items[0].y + layout.items[0].height);
+  it('puts Close at the top of the ring and runs clockwise', () => {
+    const close = QUICK_MENU_ENTRIES.indexOf('close');
+    expect(radialAngle(close)).toBe(0);
+    expect(radialAngle(close + 1)).toBeCloseTo((Math.PI * 2) / QUICK_MENU_ENTRIES.length);
+  });
+
+  it('picks the slot the stick points at', () => {
+    expect(radialEntryAt(0, -1, all)).toBe(QUICK_MENU_ENTRIES.indexOf('close'));
+    // Straight down sits between two slots on a seven-slot ring; nudge it.
+    const n = QUICK_MENU_ENTRIES.length;
+    for(let i = 0; i < n; i++){
+      const a = radialAngle(i);
+      expect(radialEntryAt(Math.sin(a), -Math.cos(a), all)).toBe(i);
+    }
+  });
+
+  it('ignores a resting stick and slots that cannot be used', () => {
+    expect(radialEntryAt(0.2, 0.2, all)).toBe(-1);
+    const stealth = QUICK_MENU_ENTRIES.indexOf('stealth');
+    const a = radialAngle(stealth);
+    expect(radialEntryAt(Math.sin(a), -Math.cos(a), none)).toBe(-1);
+    const qm = new GamepadQuickMenu();
+    expect(qm.pointAt(Math.sin(a), -Math.cos(a), none)).toBe(false);
+    expect(qm.pointAt(Math.sin(a), -Math.cos(a), all)).toBe(true);
+    expect(qm.entry).toBe('stealth');
+  });
+
+  it('shows the solo slot as the mode it switches to', () => {
+    expect(quickMenuIcon('solo', all)).toBe('solo');
+    expect(quickMenuIcon('solo', none)).toBe('party');
+  });
+
+  it('centres the ring and keeps every icon inside it', () => {
+    const layout = layoutRadialMenu(1920, 1080);
+    expect(layout.centerX).toBe(960);
+    expect(layout.centerY).toBe(540);
+    for(const p of layout.icons){
+      const d = Math.hypot(p.x - 960, p.y - 540);
+      expect(d).toBeCloseTo(layout.iconRadius);
+      expect(d).toBeLessThan(layout.radius);
+    }
+    expect(layoutRadialMenu(640, 360).radius).toBeGreaterThanOrEqual(120);
   });
 
   it('in play, the prompt bar offers the quick menu on Y', () => {

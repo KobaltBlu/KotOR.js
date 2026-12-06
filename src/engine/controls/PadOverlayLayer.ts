@@ -25,6 +25,8 @@ export const PAD_OVERLAY_FONT = 'dialogfont16x16';
 /** Above every menu layer, below the screen fade. */
 export const PAD_OVERLAY_RENDER_ORDER = 99980;
 
+const WHITE: GuiRgb = { r: 1, g: 1, b: 1 };
+
 const TEXT_ALIGN = GUIControlAlignment.HorizontalLeft | GUIControlAlignment.VerticalTop;
 
 let fontPromise: Promise<GUIFont | undefined> | undefined;
@@ -133,7 +135,14 @@ export class PadOverlayLayer {
   /** A pad button symbol in a `size` square. False while its art is still painting. */
   glyph(button: PadButton, family: PadFamily, x: number, y: number, size: number, opacity = 1): boolean {
     const texture = padGlyphTexture(button, family);
-    if(!texture || !(size > 0)) return false;
+    if(!texture) return false;
+    this.sprite(texture, x, y, size, size, WHITE, opacity);
+    return true;
+  }
+
+  /** A textured `w` × `h` rectangle, tinted by `color`. */
+  sprite(texture: string, x: number, y: number, w: number, h: number, color: GuiRgb = WHITE, opacity = 1){
+    if(!(w > 0) || !(h > 0)) return;
     let entry = this.sprites[this.spriteCount];
     if(!entry){
       const node = new GuiNode();
@@ -145,9 +154,15 @@ export class PadOverlayLayer {
     }
     this.spriteCount++;
     entry.sprite.texture = texture;
+    entry.sprite.color = { r: color.r, g: color.g, b: color.b };
     entry.sprite.opacity = opacity;
-    this.place(entry.node, x + size / 2, y + size / 2, size, size);
-    return true;
+    this.place(entry.node, x + w / 2, y + h / 2, w, h);
+  }
+
+  /** `text` centred on (`centerX`, `centerY`). Returns its width. */
+  textCentered(text: string, centerX: number, centerY: number, color: GuiRgb, opacity = 1): number {
+    const width = this.measure(text).width;
+    return this.text(text, centerX - width / 2, centerY, color, opacity);
   }
 
   /** Size of `text` in the overlay font; zero until the font has loaded. */
