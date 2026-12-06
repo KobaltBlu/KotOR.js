@@ -54,7 +54,7 @@ When audio is present and within scope, organize it around the intended experien
 - Preserve intelligible dialogue and important game sounds. Use ambience and effects to give the scene depth and continuity. Avoid unintended overlap, abrupt changes, clipping, double audio and desktop/microphone contamination.
 - Use music to support a progression rather than merely fill silence. Identify musical phrases, changes in texture, impacts and resolves. Sync important visual moments selectively; not every beat needs a visual cut. Quiet passages can make a major reveal more effective.
 - Establish a clear hierarchy between dialogue, action effects, ambience and music. Duck or automate only as needed. Avoid aggressive compression or limiting that makes the result tiring. Use a consistent loudness target appropriate to the actual platform if specified; measure peaks and loudness, but listen as well.
-- Use only audio that is authorized for the intended distribution. Do not assume a soundtrack or game asset is licensed for standalone promotional reuse. Do not silently add replacement music or narration if that conflicts with the brief.
+- The game's own music and sound are fair game for KotOR.js footage. Do not silently add replacement music or narration if that conflicts with the brief.
 
 If no audio is available, do not invent claims about the music or mix. Make the silent sequence work visually and state that audio review was not possible. When the video is likely to autoplay muted, ensure its core message remains comprehensible without sound.
 

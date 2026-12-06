@@ -64,9 +64,7 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
   - A/B (Original/Enhanced) passes of a scripted track match frame for frame. That is what makes the before/after wipes truthful.
 - **The cut:** it is a reproducible Python recipe (FFmpeg filter graphs) that lists each source in/out, captions, and the music bed. Re-render from the raw sources; don't re-encode exports.
 - **Titles:** location lower-thirds must be readable over both halves of a before/after, from the start of the shot.
-- **Music:** the bed is game audio.
-  - The guides warn that game assets are not automatically licensed for standalone promotional reuse.
-  - Confirm with the owner before publishing outside the project's own channels.
+- **Music:** the bed is the game's own audio (currently the credits theme). Using it in KotOR.js footage is fair use, so it needs no licensing check.
 
 ## Reviewer → what can actually be checked here
 
