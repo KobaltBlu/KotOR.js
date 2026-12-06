@@ -211,6 +211,8 @@ describe('ActionPhysicalAttacks approach queue', () => {
     expect(move.parameters[0].value).toBe(10);
     expect(move.parameters[4].value).toBe(2);
     expect(move.parameters[6].value).toBe(2.0);
+    // No move timeout, so a blocked approach never jumps or teleports.
+    expect(move.parameters[8].value).toBe(0);
   });
 
   it('front-queued MoveToPoint wakes a paused creature and carries plot dest params', () => {
@@ -257,6 +259,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     const move = queued[0] as { parameters: { value: unknown }[] };
     expect(move.parameters[4].value).toBe(0x7f000000);
     expect(move.parameters[6].value).toBe(0);
+    expect(move.parameters[8].value).toBe(0);
   });
 
   it('queues approach when in range but no LOS', () => {
