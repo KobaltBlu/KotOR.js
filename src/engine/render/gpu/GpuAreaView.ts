@@ -60,7 +60,7 @@ import { enhancedWaterEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { enhancedWaterActive, setEnhancedWater } from "@engine/render/gpu/GpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
 import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
-import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
+import { animatedRoomNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/GpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
 import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/GpuDebugSolids";
@@ -914,7 +914,7 @@ export class GpuAreaView {
    * the live model's copies of those stay hidden.
    */
   private async buildRoomAnimator(room: AreaRoom, name: string, source: OdysseyModel, animated: ReadonlySet<string>): Promise<void> {
-    if (!animated.size && !roomHasEmitters(source)) return;
+    if (!animated.size && !roomHasEmitters(source) && !roomHasReferences(source)) return;
     const model = await GpuOdysseyModel.create(source, this.textures, { static: true, receiveShadow: true, particles: this.particles });
     if (this.disposed || this.area !== GameState.module?.area) {
       model.disposeEmitters();

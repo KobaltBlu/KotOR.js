@@ -192,7 +192,12 @@ export type GpuOdysseyModelOptions = OdysseyMaterialOptions & {
   particles?: GpuParticleSystem;
   /** Draw walkmesh (AABB) nodes in their surface colours (editor views). */
   aabbMeshes?: boolean;
+  /** How many reference models deep this build is (guards self-referencing MDLs). */
+  referenceDepth?: number;
 };
+
+/** Reference models nest at most this deep. */
+const MAX_REFERENCE_DEPTH = 4;
 
 interface DanglyBinding {
   mesh: Mesh;
@@ -413,8 +418,44 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const superModel = (model.modelHeader?.superModelName ?? '').toLowerCase();
     if (superModel && superModel.indexOf('null') === -1) await instance.loadSuperModels(superModel);
     instance.bindSkins();
+    await instance.createReferenceObjects(pending);
     instance.ready = Promise.all(pending).then((): void => undefined);
     return instance;
+  }
+
+  /**
+   * Every Reference node hangs its own instance of the model it names (the
+   * Star Forge battle map's fleets), looping 'default' at a slightly random
+   * speed from a random start so copies don't play in step.
+   */
+  private async createReferenceObjects(pending: Promise<void>[]): Promise<void> {
+    const depth = this.buildOptions.referenceDepth ?? 0;
+    if (depth >= MAX_REFERENCE_DEPTH || !this.textures) return;
+    const hooks: { node: GpuOdysseyNode; modelName: string }[] = [];
+    this.traverse((node) => {
+      const source = (node as GpuOdysseyNode).odysseyModelNode as (OdysseyModelNode & { modelName?: string }) | undefined;
+      if (!source || !(source.nodeType & OdysseyModelNodeType.Reference)) return;
+      const modelName = (source.modelName ?? '').trim();
+      if (modelName && modelName.toLowerCase() !== 'null') hooks.push({ node: node as GpuOdysseyNode, modelName });
+    });
+    if (!hooks.length) return;
+    const options: GpuOdysseyModelOptions = { ...this.buildOptions, referenceDepth: depth + 1 };
+    await Promise.all(hooks.map(async ({ node, modelName }) => {
+      const source: OdysseyModel | undefined = await MDLLoader.loader.load(modelName).catch((): undefined => undefined);
+      if (!source) return;
+      const child = await GpuOdysseyModel.create(source, this.textures!, options);
+      node.add(child);
+      this.attachments.push(child);
+      child.mountedOn = this;
+      pending.push(child.ready);
+      const clip = child.playAnimation('default', true);
+      const state = child.animationManager.currentAnimationState as { speed?: number; elapsed?: number; lastTime?: number } | undefined;
+      if (clip && state) {
+        state.speed = 1 + (Math.floor(Math.random() * 100) - 50) / 1000;
+        const start = Math.floor(Math.random() * 100) / 100;
+        state.elapsed = state.lastTime = clip.length > 0 ? start % clip.length : 0;
+      }
+    }));
   }
 
   /** A model with no nodes or animations (stands in when an MDL is missing). */

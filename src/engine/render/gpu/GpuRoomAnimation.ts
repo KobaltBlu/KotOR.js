@@ -54,3 +54,10 @@ export function roomHasEmitters(model: Pick<OdysseyModel, 'rootNode'>): boolean 
     (node.nodeType & OdysseyModelNodeType.Emitter) !== 0 || (node.children ?? []).some(visit);
   return !!model.rootNode && visit(model.rootNode);
 }
+
+/** Whether a room model has reference nodes (each hangs a live model of its own). */
+export function roomHasReferences(model: Pick<OdysseyModel, 'rootNode'>): boolean {
+  const visit = (node: OdysseyModelNode): boolean =>
+    (node.nodeType & OdysseyModelNodeType.Reference) !== 0 || (node.children ?? []).some(visit);
+  return !!model.rootNode && visit(model.rootNode);
+}

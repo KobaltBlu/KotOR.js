@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { animatedRoomNodes, isRoomLoopClip, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
+import { animatedRoomNodes, isRoomLoopClip, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/GpuRoomAnimation";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 
 const node = (name: string, nodeType: number, children: any[] = []) => ({ name, nodeType, children });
@@ -37,5 +37,13 @@ describe('GpuRoomAnimation', () => {
   it('finds emitters', () => {
     expect(roomHasEmitters({ rootNode: root } as any)).toBe(true);
     expect(roomHasEmitters({ rootNode: node('r', OdysseyModelNodeType.Header) } as any)).toBe(false);
+  });
+
+  it('finds reference nodes', () => {
+    const withRef = node('room', OdysseyModelNodeType.Header, [
+      node('holo', OdysseyModelNodeType.Header, [node('omenref01', OdysseyModelNodeType.Header | OdysseyModelNodeType.Reference)]),
+    ]);
+    expect(roomHasReferences({ rootNode: withRef } as any)).toBe(true);
+    expect(roomHasReferences({ rootNode: root } as any)).toBe(false);
   });
 });
