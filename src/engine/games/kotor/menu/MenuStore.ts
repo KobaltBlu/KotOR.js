@@ -85,6 +85,7 @@ export class MenuStore extends GameMenu {
     return new Promise<void>((resolve) => {
       this.LB_SHOPITEMS?.setProtoBuilder?.(GUIInventoryItem);
       this.LB_INVITEMS?.setProtoBuilder?.(GUIInventoryItem);
+      this.bindListSelection();
 
       this.BTN_Cancel?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -313,6 +314,18 @@ export class MenuStore extends GameMenu {
   /** K2 override sets LBL_ONHAND_VALUE; K1 store.gui has no on-hand control. */
   setOnHandValue(_value: string){
     // no-op in K1
+  }
+
+  /**
+   * Moving a list's selection (pad, keys, hover) shows that item's
+   * description and price, not only a click.
+   */
+  bindListSelection(){
+    const onListSelected = (item: Item) => {
+      if(item) this.onItemSelected(item);
+    };
+    if(this.LB_SHOPITEMS) this.LB_SHOPITEMS.onSelected = onListSelected;
+    if(this.LB_INVITEMS) this.LB_INVITEMS.onSelected = onListSelected;
   }
 
   onItemSelected(item: Item){
