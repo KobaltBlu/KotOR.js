@@ -63,3 +63,33 @@ describe('key tokens in game text', () => {
     setPadTextFamily(undefined);
   });
 });
+
+import { glyphName, isDualShock4 } from '@engine/controls/gamepad-glyphs';
+
+describe('PS4 Back button name', () => {
+  const ds4Chrome = 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)';
+  const ds4Firefox = '054c-05c4-Wireless Controller';
+  const dualSense = 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)';
+
+  it('recognises a DualShock 4 by Sony product id or name', () => {
+    expect(isDualShock4(ds4Chrome)).toBe(true);
+    expect(isDualShock4(ds4Firefox)).toBe(true);
+    expect(isDualShock4('DUALSHOCK 4 Wireless Controller')).toBe(true);
+    expect(isDualShock4(dualSense)).toBe(false);
+    expect(isDualShock4('Xbox Wireless Controller')).toBe(false);
+  });
+
+  it('calls Back Share on PS4, Create on PS5, View on Xbox', () => {
+    expect(glyphName('back', 'playstation', ds4Chrome)).toBe('Share');
+    expect(glyphName('back', 'playstation', dualSense)).toBe('Create');
+    expect(glyphName('back', 'playstation')).toBe('Create');
+    expect(glyphName('back', 'xbox', ds4Chrome)).toBe('View');
+    expect(glyphName('start', 'playstation', ds4Chrome)).toBe('Options');
+  });
+
+  it('the pause banner token reads Share with a PS4 pad', () => {
+    setPadTextFamily('playstation', ds4Chrome);
+    expect(keyTokenText({ character: 'Space', gamepadInput: { label: 'BACK' } })).toBe('Share');
+    setPadTextFamily(undefined);
+  });
+});

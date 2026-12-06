@@ -21,9 +21,12 @@ const PAD_BUTTON_BY_LABEL: Record<string, PadButton> = {
 
 /** The family to name pad buttons in, while the pad is the active input; undefined otherwise. */
 let activeFamily: PadFamily | undefined;
+/** The active pad's id, for names that differ between models of a family. */
+let activePadId: string | undefined;
 
-export function setPadTextFamily(family: PadFamily | undefined): void {
+export function setPadTextFamily(family: PadFamily | undefined, padId?: string): void {
   activeFamily = family;
+  activePadId = family ? padId : undefined;
 }
 
 export function getPadTextFamily(): PadFamily | undefined {
@@ -31,13 +34,13 @@ export function getPadTextFamily(): PadFamily | undefined {
 }
 
 /** The button name for a pad input, or undefined when the input is not a pad button. */
-export function padKeyName(input: { label?: string } | undefined, family: PadFamily): string | undefined {
+export function padKeyName(input: { label?: string } | undefined, family: PadFamily, padId?: string): string | undefined {
   const button = input?.label ? PAD_BUTTON_BY_LABEL[input.label] : undefined;
-  return button ? glyphName(button, family) : undefined;
+  return button ? glyphName(button, family, padId) : undefined;
 }
 
 /** What a key token reads as: the bound pad button while the pad is in use, else the key. */
 export function keyTokenText(keymap: { character: string; gamepadInput?: { label?: string } }): string {
   const family = activeFamily;
-  return (family && padKeyName(keymap.gamepadInput, family)) || keymap.character;
+  return (family && padKeyName(keymap.gamepadInput, family, activePadId)) || keymap.character;
 }
