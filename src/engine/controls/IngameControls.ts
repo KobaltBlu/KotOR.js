@@ -19,6 +19,7 @@ import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
 import { Keyboard } from "@engine/controls/Keyboard";
 import { GamePad } from "@engine/controls/GamePad";
 import { resolvePadFamily } from "@engine/controls/gamepad-glyphs";
+import { setPadInputActive } from "@engine/controls/padActiveInput";
 import { computePrompts, GamepadPromptBar, type GamepadPromptContext } from "@engine/controls/GamepadPrompts";
 import { GamepadButtonGlyphs, placeButtonGlyphs, type GlyphPlacement } from "@engine/controls/GamepadButtonGlyphs";
 import { GamepadQuickMenu, type QuickMenuAvailability, type QuickMenuEntry } from "@engine/controls/GamepadQuickMenu";
@@ -781,6 +782,7 @@ export class IngameControls {
     this.quickMenu.render(host, this.quickMenuAvailability(), family);
     // A simulated pad keeps its prompts up while the mouse is in use.
     const padInputActive = this.controllerHidesCursor || !!GamePad.simulatedFamily;
+    setPadInputActive(!!this.gamePad.gamePad && padInputActive && !this.touchInputActive);
     if(!enabled || !this.gamePad.gamePad || !padInputActive || this.touchInputActive || this.quickMenu.isOpen){
       this.padPrompts.hide();
       this.padButtonGlyphs.hide();
@@ -1717,6 +1719,7 @@ export class IngameControls {
                 if(flags) IngameControls.applyDriveInput(followee, flags);
                 GameState.scene_cursor_holder.visible = false;
                 this.gamePadMovement = true;
+                FollowerCamera.clearFocusObject();
               }else{
                 // Preserve float stick magnitude for cam-relative RK4
                 const lx = this.gamePad.stick_l_x.value;
@@ -1731,6 +1734,8 @@ export class IngameControls {
                 followee.controlled = true;
                 GameState.scene_cursor_holder.visible = false;
                 this.gamePadMovement = true;
+                // Moving lets go of the target the camera was turned toward, as the keyboard does.
+                FollowerCamera.clearFocusObject();
               }
             }else if(this.padHoldsAxes && followee.playerControl){
               this.padHoldsAxes = applyStickAxes(followee.playerControl, 0, 0, !!followee.playerControl.walking, true);

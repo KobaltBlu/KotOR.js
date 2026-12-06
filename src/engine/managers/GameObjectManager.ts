@@ -28,6 +28,8 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
+import { GameEngineType } from "@core/enums/engine";
+import { isPadInputActive } from "@engine/controls/padActiveInput";
 
 /**
  * NWScript shape constants (GetObjectInShape).
@@ -65,7 +67,21 @@ export type FindNearestInAreaOptions = {
 
 /** GetNearestObjects / DoPassiveSelection range (√900). */
 const NEAREST_OBJECT_RANGE = 30;
-const NEAREST_OBJECT_RANGE_SQ = NEAREST_OBJECT_RANGE * NEAREST_OBJECT_RANGE;
+/**
+ * Range for objects that are not hostile, in the controller builds (TSL, and
+ * K1 on console). K1 on PC uses the full range for everything.
+ */
+const NEAREST_FRIENDLY_RANGE_SHORT = 10;
+
+/**
+ * How far GetNearestObjects reaches for an object: hostiles always 30, the
+ * rest 10 in TSL and while the pad drives K1, else 30. Passive selection
+ * keeps its target only while it is in this range, so the short range lets
+ * the reticle move on to what is ahead once you walk past a door or container.
+ */
+export function nearestObjectRange(hostile: boolean, shortFriendlyRange: boolean): number {
+  return hostile || !shortFriendlyRange ? NEAREST_OBJECT_RANGE : NEAREST_FRIENDLY_RANGE_SHORT;
+}
 /** Front cone cos(~30°) from GetNearestObjects. */
 const FRONT_CONE_DOT = 0.866;
 /** Origin offset behind player for front-cone test. */
@@ -1239,7 +1255,7 @@ export class GameObjectManager {
   }
 
   /**
-   * GetNearestObjects (both ranges 30).
+   * GetNearestObjects: hostiles within 30, the rest within nearestObjectRange.
    * around: yaw-sorted; front: distance-sorted within ~30° cone from 4u behind.
    */
   static getNearestObjects(player: GameObject): NearestLists {
@@ -1269,6 +1285,7 @@ export class GameObjectManager {
     const aroundEntries: AroundEntry[] = [];
     const frontEntries: FrontEntry[] = [];
     this.#nearestHostileFlags = new WeakMap();
+    const shortFriendlyRange = GameState.GameKey == GameEngineType.TSL || isPadInputActive();
 
     for(let i = 0; i < candidates.length; i++){
       const obj = candidates[i];
@@ -1277,7 +1294,8 @@ export class GameObjectManager {
 
       this.#tmpDelta.copy(obj.position).sub(player.position);
       const distSq = this.#tmpDelta.lengthSq();
-      if(distSq > NEAREST_OBJECT_RANGE_SQ) continue;
+      const range = nearestObjectRange(valid.hostile, shortFriendlyRange);
+      if(distSq > range * range) continue;
 
       const yaw = this.#relativeYawDeg(forwardAngle, this.#tmpDelta.x, this.#tmpDelta.y);
       aroundEntries.push({ obj, yaw, hostile: valid.hostile });
