@@ -190,7 +190,7 @@ export function weaponSwapStrRef(right1: boolean, left1: boolean, right2: boolea
 /**
  * What the bar is aimed at. Aiming at a different kind puts the chosen
  * slot back to the first one.
- * 0 nothing, 1 door or usable placeable, 2 trigger, 3 friendly creature or
+ * 0 nothing, 1 door or container, 2 trigger, 3 friendly creature or
  * other placeable, 4 hostile creature.
  */
 export type XboxTargetKind = 0 | 1 | 2 | 3 | 4;
@@ -202,4 +202,23 @@ export type XboxTargetKind = 0 | 1 | 2 | 3 | 4;
 export function chosenFilledSlot(counts: number[], picked: number): number {
   if(picked >= 0 && counts[picked] > 0) return picked;
   return counts.findIndex((n) => n > 0);
+}
+
+/** TLK names for the console's own placeable entry. */
+export const TLK_OPEN = 365;
+export const TLK_USE = 366;
+export const TLK_SEARCH = 48182;
+
+/**
+ * The console's way into a usable placeable: Use on a plain one, Open on a
+ * container (Search where TSL's appearance says so). TSL leaves Open off a
+ * locked container while Bash or Security is on offer. -1 for none.
+ */
+export function placeableUseStrRef(p: {
+  usable: boolean; container: boolean; locked: boolean; tsl: boolean; otherActions: boolean; useSearch: boolean;
+}): number {
+  if(!p.usable) return -1;
+  if(!p.container) return TLK_USE;
+  if(p.tsl && p.locked && p.otherActions) return -1;
+  return p.tsl && p.useSearch ? TLK_SEARCH : TLK_OPEN;
 }

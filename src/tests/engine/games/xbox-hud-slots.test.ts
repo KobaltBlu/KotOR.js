@@ -3,7 +3,7 @@ import {
   K1_XBOX_SLOTS, TSL_XBOX_SLOTS, chosenFilledSlot, entryMatches, nextFilledSlot, resolveActiveSource,
   slotActionCount, slotSelectedAction, stepSlotAction, weaponSwapStrRef,
   TLK_SWITCH_WEAPON, TLK_SWITCH_WEAPONS, TLK_EQUIP_WEAPON, TLK_EQUIP_WEAPONS,
-  TLK_UNEQUIP_WEAPON, TLK_UNEQUIP_WEAPONS,
+  TLK_UNEQUIP_WEAPON, TLK_UNEQUIP_WEAPONS, placeableUseStrRef, TLK_OPEN, TLK_USE, TLK_SEARCH,
 } from '@engine/games/xbox-hud/xbox-hud-slots';
 
 function panel(names: string[], keyed = false): ActionMenuPanel {
@@ -100,5 +100,19 @@ describe('xbox HUD slots', () => {
     const k1 = K1_XBOX_SLOTS.flat();
     expect(k1.filter((r) => r.isTarget && r.index === 0).map((r) => r.filter).sort()).toEqual(['feats', 'notFeats']);
     expect(k1.filter((r) => r.isTarget && r.index === 1).map((r) => r.filter).sort()).toEqual(['notPowers', 'powers']);
+  });
+
+  it('offers Use, Open or Search on usable placeables', () => {
+    const base = { usable: true, container: false, locked: false, tsl: false, otherActions: false, useSearch: false };
+    expect(placeableUseStrRef({ ...base, usable: false })).toBe(-1);
+    expect(placeableUseStrRef(base)).toBe(TLK_USE);
+    expect(placeableUseStrRef({ ...base, container: true })).toBe(TLK_OPEN);
+    // KotOR keeps Open on a locked container alongside Bash.
+    expect(placeableUseStrRef({ ...base, container: true, locked: true, otherActions: true })).toBe(TLK_OPEN);
+    // TSL drops it while Bash or Security is offered, and may call it Search.
+    expect(placeableUseStrRef({ ...base, tsl: true, container: true, locked: true, otherActions: true })).toBe(-1);
+    expect(placeableUseStrRef({ ...base, tsl: true, container: true, locked: true })).toBe(TLK_OPEN);
+    expect(placeableUseStrRef({ ...base, tsl: true, container: true, useSearch: true })).toBe(TLK_SEARCH);
+    expect(placeableUseStrRef({ ...base, container: true, useSearch: true })).toBe(TLK_OPEN);
   });
 });

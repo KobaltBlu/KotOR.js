@@ -16,7 +16,7 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
 import { applyActionIconEnabled, clearActionIcon } from "@engine/games/ingame-overlay-utils";
 import {
   type XboxSlotPanel, type XboxTargetKind, chosenFilledSlot, entryMatches, nextFilledSlot, slotActionCount,
-  slotSelectedAction, stepSlotAction, weaponSwapStrRef, xboxSlotLayout,
+  slotSelectedAction, stepSlotAction, weaponSwapStrRef, xboxSlotLayout, placeableUseStrRef, TLK_OPEN,
 } from "@engine/games/xbox-hud/xbox-hud-slots";
 
 /** The PC in-game overlay the Xbox HUD stands in for. */
@@ -47,12 +47,12 @@ const TLK_DIALOG = 371;
 /** "No Action", shown with no target. */
 const TLK_NO_ACTION = 32236;
 const TLK_STEALTH = 325;
-const TLK_OPEN = 365;
 const TLK_SELF = 38005;
 const TLK_GROUND = 38008;
 /** Entry ids for the console-only actions. */
 const CONSOLE_DIALOG = 0x3ea;
 const CONSOLE_OPEN = 0x3f2;
+const CONSOLE_USE_PLACEABLE = 0x3f7;
 const CONSOLE_STEALTH = 0x3fd;
 const CONSOLE_NO_ACTION = 0x404;
 const CONSOLE_SWITCH_WEAPONS = 0x40c;
@@ -446,6 +446,8 @@ export class XboxHud extends GameMenu {
     if(isDoor(target) && !target.isOpen() && (!this.tsl || !target.isLocked())){
       head.addAction({ id: CONSOLE_OPEN, name: tlk(TLK_OPEN), icon: 'i_opendoor', consoleAction: 'use' } as any);
     }
+    const placeableUse = this.placeableUseEntry(target, tlk);
+    if(placeableUse) head.addAction(placeableUse);
     const pc = manager.oPC;
     if(pc && !manager.areaIsRestricted()){
       const stealthKinds = this.tsl ? (kind !== 2 && kind !== 4) : kind !== 4;
@@ -470,12 +472,34 @@ export class XboxHud extends GameMenu {
     }
   }
 
+  /**
+   * The console's own way into a usable placeable: Use on a plain one,
+   * Open on a container (Search where TSL's appearance says so). TSL
+   * leaves Open off a locked container while Bash or Security is on offer.
+   */
+  placeableUseEntry(target: any, tlk: (id: number) => string){
+    if(!isPlaceable(target)) return undefined;
+    const panels = GameState.ActionMenuManager.ActionPanels.targetPanels;
+    const strRef = placeableUseStrRef({
+      usable: target.isUseable(),
+      container: !!target.hasInventory,
+      locked: !!target.isLocked(),
+      tsl: this.tsl,
+      otherActions: !!(panels[0]?.actions?.length || panels[1]?.actions?.length),
+      useSearch: !!target.getAppearance?.()?.usesearch,
+    });
+    if(strRef < 0) return undefined;
+    return {
+      id: CONSOLE_USE_PLACEABLE, name: tlk(strRef), icon: target.hasInventory ? 'i_openplace' : 'i_useplace', consoleAction: 'use',
+    } as any;
+  }
+
   /** What the bar is aimed at; see XboxTargetKind. */
   targetKindOf(target: any): XboxTargetKind {
     if(!target) return 0;
     if(isCreature(target)) return GameState.CursorManager.isReticleHostile(target) ? 4 : 3;
     if(isDoor(target)) return 1;
-    if(isPlaceable(target)) return target.conversation ? 1 : 3;
+    if(isPlaceable(target)) return target.hasInventory ? 1 : 3;
     if(isTrigger(target)) return 2;
     return 0;
   }
