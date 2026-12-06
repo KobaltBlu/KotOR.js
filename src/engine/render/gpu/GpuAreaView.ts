@@ -1109,6 +1109,8 @@ export class GpuAreaView {
       stageLights(buffer, model.lights, staged);
       for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
     }
+    // Weather lights (the lightning flash) light everything in reach.
+    for (const model of this.weather.litModels()) stageLights(buffer, model.lights, staged);
     for (const [object, model] of this.objects) {
       const indices = selectObjectLights(staged, object.position, [], perObject);
       model.setLights(indices.length ? indices : null);
@@ -1150,6 +1152,7 @@ export class GpuAreaView {
       for (const light of model.lights) lights.push(light);
       for (const attachment of model.attachments) for (const light of attachment.lights) lights.push(light);
     }
+    for (const model of this.weather.litModels()) for (const light of model.lights) lights.push(light);
     const pool = this.lightPool;
     pool.update(lights, GameState.lightFocus, this.worldDelta);
     const buffer = this.renderer.lights;

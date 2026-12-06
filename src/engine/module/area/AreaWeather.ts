@@ -149,6 +149,9 @@ export class AreaWeather {
   /** Active flash remaining (seconds). */
   private lightningFlashSec: number = 0;
 
+  /** Area shadowAlpha before the current flash dimmed it (restored when the flash ends). */
+  private shadowAlphaBeforeFlash: number | undefined;
+
   private readonly _forward = new Vector3();
   private readonly _right = new Vector3();
   private readonly _up = new Vector3(0, 0, 1);
@@ -508,8 +511,9 @@ export class AreaWeather {
       if(this.lightningFlashSec > 0){
         ready = false;
       }else{
-        lightning.visible = false;
-        }
+        this.endLightningFlash();
+        ready = false;
+      }
     }
     if(this.lightningDelaySec > 0){
       this.lightningDelaySec = Math.max(0, this.lightningDelaySec - delta);
@@ -544,7 +548,25 @@ export class AreaWeather {
     lightning.flashSerial++;
     const clip = this.lightningSource.animations?.find(a => a.name?.toLowerCase() === flashName);
     this.lightningFlashSec = clip?.length || 1;
+    // The flash washes out shadows: 40% of their strength until it ends.
+    this.shadowAlphaBeforeFlash = this.area.shadowAlpha;
+    this.area.shadowAlpha *= 0.4;
+    GameState.shadowAlpha = this.area.shadowAlpha;
     this.playThunder(true);
+  }
+
+  /** Flash over: shadows back to strength, next strike roll 5–10 s from now. */
+  private endLightningFlash(){
+    this.visual.lightning.visible = false;
+    this.restoreFlashShadows();
+    this.lightningDelaySec = (Math.floor(Math.random() * 5000) / 1000) + 5;
+  }
+
+  private restoreFlashShadows(){
+    if(this.shadowAlphaBeforeFlash === undefined) return;
+    this.area.shadowAlpha = this.shadowAlphaBeforeFlash;
+    GameState.shadowAlpha = this.area.shadowAlpha;
+    this.shadowAlphaBeforeFlash = undefined;
   }
 
   private playThunder(close: boolean){
@@ -563,6 +585,8 @@ export class AreaWeather {
   private clearLightningModel(){
     this.lightningSource = undefined;
     this.visual.lightning.visible = false;
+    this.lightningFlashSec = 0;
+    this.restoreFlashShadows();
   }
 
   destroy(){
