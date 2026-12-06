@@ -1,4 +1,6 @@
-import { glyphSvg, type PadFamily } from "@engine/controls/gamepad-glyphs";
+import type { PadButton, PadFamily } from "@engine/controls/gamepad-glyphs";
+import { PAD_OVERLAY_RENDER_ORDER, PadOverlayLayer } from "@engine/controls/PadOverlayLayer";
+import { guiTextPalette } from "@engine/gui/guiTextPalette";
 
 /** Shortcuts on the pad quick menu (Y in play), left to right. */
 export type QuickMenuEntry = 'freelook' | 'close' | 'solo' | 'stealth' | 'quicksave' | 'menu' | 'switchweapons';
@@ -50,39 +52,71 @@ export function stepQuickMenu(index: number, step: number, availability: QuickMe
   return index;
 }
 
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>
-  )[c]);
+/** Spacing of the quick menu, in GUI pixels. */
+export const QUICK_MENU_BOX = {
+  padX: 14,
+  padY: 10,
+  rowGap: 8,
+  itemPadX: 10,
+  itemPadY: 6,
+  itemGap: 6,
+  hintGlyph: 18,
+  hintLabelGap: 5,
+  hintGap: 14,
+  bottom: 64,
+} as const;
+
+export interface QuickMenuRect { x: number; y: number; width: number; height: number }
+
+export interface QuickMenuLayout {
+  panel: QuickMenuRect;
+  /** Each entry's box, left to right. */
+  items: QuickMenuRect[];
+  /** Each hint's symbol top-left and label left edge. */
+  hints: { glyphX: number; glyphY: number; labelX: number }[];
+  /** Vertical centre of the hint row. */
+  hintCenterY: number;
 }
 
-const PANEL_STYLE = [
-  'position:absolute',
-  'left:50%',
-  'bottom:64px',
-  'transform:translateX(-50%)',
-  'display:flex',
-  'flex-direction:column',
-  'align-items:center',
-  'gap:8px',
-  'padding:10px 14px',
-  'border-radius:10px',
-  'background:rgba(0,0,0,0.72)',
-  'color:#e8e8e8',
-  "font:600 14px 'Roboto', Arial, sans-serif",
-  'pointer-events:none',
-  'user-select:none',
-  'z-index:11',
-].join(';');
+/**
+ * Lay out the entries (label widths `itemWidths`) above a row of hints
+ * (label widths `hintWidths`), centred at the bottom of the view.
+ */
+export function layoutQuickMenu(itemWidths: number[], textHeight: number, hintWidths: number[], viewWidth: number, viewHeight: number): QuickMenuLayout {
+  const Q = QUICK_MENU_BOX;
+  const itemH = textHeight + Q.itemPadY * 2;
+  const itemsW = itemWidths.reduce((sum, w, i) => sum + (i ? Q.itemGap : 0) + w + Q.itemPadX * 2, 0);
+  const hintW = (w: number) => Q.hintGlyph + Q.hintLabelGap + w;
+  const hintsW = hintWidths.reduce((sum, w, i) => sum + (i ? Q.hintGap : 0) + hintW(w), 0);
+  const contentW = Math.max(itemsW, hintsW);
+  const width = contentW + Q.padX * 2;
+  const height = itemH + Q.rowGap + Q.hintGlyph + Q.padY * 2;
+  const panel = { x: Math.round((viewWidth - width) / 2), y: viewHeight - Q.bottom - height, width, height };
+  const items: QuickMenuRect[] = [];
+  let x = panel.x + Q.padX + (contentW - itemsW) / 2;
+  const itemY = panel.y + Q.padY;
+  for(const w of itemWidths){
+    items.push({ x, y: itemY, width: w + Q.itemPadX * 2, height: itemH });
+    x += w + Q.itemPadX * 2 + Q.itemGap;
+  }
+  const hintY = itemY + itemH + Q.rowGap;
+  const hints: QuickMenuLayout['hints'] = [];
+  x = panel.x + Q.padX + (contentW - hintsW) / 2;
+  for(const w of hintWidths){
+    hints.push({ glyphX: x, glyphY: hintY, labelX: x + Q.hintGlyph + Q.hintLabelGap });
+    x += hintW(w) + Q.hintGap;
+  }
+  return { panel, items, hints, hintCenterY: hintY + Q.hintGlyph / 2 };
+}
 
-const PANEL_CSS = [
-  '.kotorjs-quickmenu-row{display:flex;gap:6px}',
-  '.kotorjs-quickmenu-item{padding:6px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.15);white-space:nowrap}',
-  '.kotorjs-quickmenu-item.on{background:rgba(70,140,230,0.55);border-color:#9cc8ff;color:#fff}',
-  '.kotorjs-quickmenu-item.off{opacity:0.35}',
-  '.kotorjs-quickmenu-hint{display:flex;gap:14px;font-size:12px;opacity:0.85}',
-  '.kotorjs-quickmenu-hint span{display:inline-flex;align-items:center;gap:5px}',
-].join('');
+const HINTS: { button: PadButton; label: string }[] = [
+  { button: 'dpad_horizontal', label: 'Choose' },
+  { button: 'dpad_vertical', label: 'Party' },
+  { button: 'a', label: 'Select' },
+  { button: 'b', label: 'Close' },
+];
+
+const BLACK = { r: 0, g: 0, b: 0 };
 
 /**
  * Pad quick menu: a row of shortcuts picked with left / right and A.
@@ -93,8 +127,7 @@ export class GamepadQuickMenu {
   index: number = QUICK_MENU_ENTRIES.indexOf('close');
   /** The menu paused the game when it opened, so it unpauses on close. */
   pausedOnOpen: boolean = false;
-  element: HTMLDivElement | undefined;
-  private lastKey: string = '';
+  readonly layer = new PadOverlayLayer(PAD_OVERLAY_RENDER_ORDER + 2);
 
   get entry(): QuickMenuEntry {
     return QUICK_MENU_ENTRIES[this.index];
@@ -116,56 +149,39 @@ export class GamepadQuickMenu {
     this.index = stepQuickMenu(this.index, step, availability);
   }
 
-  /** Draw the menu in `host`, or remove it when closed. */
-  render(host: HTMLElement | null | undefined, availability: QuickMenuAvailability, family: PadFamily){
+  /** Draw the menu in the game canvas, or hide it when closed. */
+  render(availability: QuickMenuAvailability, family: PadFamily){
     if(!this.isOpen){
       this.hide();
       return;
     }
-    if(typeof document === 'undefined' || !host) return;
-    if(!this.element){
-      const el = document.createElement('div');
-      el.className = 'kotorjs-quickmenu';
-      el.setAttribute('style', PANEL_STYLE);
-      el.setAttribute('role', 'menu');
-      const style = document.createElement('style');
-      style.textContent = PANEL_CSS;
-      el.appendChild(style);
-      const body = document.createElement('div');
-      body.className = 'kotorjs-quickmenu-body';
-      body.setAttribute('style', 'display:contents');
-      el.appendChild(body);
-      this.element = el;
-    }
-    if(this.element.parentElement !== host){
-      if(getComputedStyle(host).position === 'static') host.style.position = 'relative';
-      host.appendChild(this.element);
-      this.lastKey = '';
-    }
-    const key = [this.index, family, availability.stealth, availability.switchWeapons, availability.soloMode].join('|');
-    this.element.style.display = 'flex';
-    if(key === this.lastKey) return;
-    this.lastKey = key;
-
-    const items = QUICK_MENU_ENTRIES.map((entry, i) => {
+    const layer = this.layer;
+    const labels = QUICK_MENU_ENTRIES.map((entry) => quickMenuLabel(entry, availability));
+    const itemWidths = labels.map((label) => layer.measure(label).width);
+    const textHeight = layer.measure('Ag').height || 16;
+    const hintWidths = HINTS.map((h) => layer.measure(h.label).width);
+    const layout = layoutQuickMenu(itemWidths, textHeight, hintWidths, layer.viewWidth, layer.viewHeight);
+    const palette = guiTextPalette();
+    layer.begin();
+    const p = layout.panel;
+    layer.rect(p.x, p.y, p.width, p.height, BLACK, 0.72);
+    QUICK_MENU_ENTRIES.forEach((entry, i) => {
+      const box = layout.items[i];
       const enabled = quickMenuEntryEnabled(entry, availability);
-      const cls = 'kotorjs-quickmenu-item' + (i === this.index ? ' on' : '') + (enabled ? '' : ' off');
-      return `<span class="${cls}" role="menuitem" aria-selected="${i === this.index}">${escapeHtml(quickMenuLabel(entry, availability))}</span>`;
-    }).join('');
-    const hint = (button: Parameters<typeof glyphSvg>[0], label: string) =>
-      `<span>${glyphSvg(button, family, 18)}${escapeHtml(label)}</span>`;
-    const body = this.element.querySelector('.kotorjs-quickmenu-body');
-    if(body){
-      body.innerHTML =
-        `<div class="kotorjs-quickmenu-row">${items}</div>` +
-        `<div class="kotorjs-quickmenu-hint">${hint('dpad_horizontal', 'Choose')}${hint('dpad_vertical', 'Party')}${hint('a', 'Select')}${hint('b', 'Close')}</div>`;
-    }
+      const on = i === this.index;
+      if(on) layer.rect(box.x, box.y, box.width, box.height, palette.standard, 0.35);
+      layer.rect(box.x, box.y, box.width, box.height, on ? palette.highlight : palette.standard, on ? 1 : 0.3, 1);
+      layer.text(labels[i], box.x + QUICK_MENU_BOX.itemPadX, box.y + box.height / 2, on ? palette.highlight : palette.standard, enabled ? 1 : 0.35);
+    });
+    HINTS.forEach((hint, i) => {
+      const h = layout.hints[i];
+      layer.glyph(hint.button, family, h.glyphX, h.glyphY, QUICK_MENU_BOX.hintGlyph);
+      layer.text(hint.label, h.labelX, layout.hintCenterY, palette.standard, 0.85);
+    });
+    layer.end();
   }
 
   hide(){
-    if(this.element){
-      this.element.style.display = 'none';
-      this.lastKey = '';
-    }
+    this.layer.hide();
   }
 }

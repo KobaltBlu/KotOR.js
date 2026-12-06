@@ -19,8 +19,8 @@ import { GamePad, radialDeadZone, STICK_DEADZONE } from '@engine/controls/GamePa
 import { KeyInput } from '@engine/controls/KeyInput';
 import { AnalogInput } from '@engine/controls/AnalogInput';
 import { detectPadFamily, glyphName, glyphSvg, resolvePadFamily } from '@engine/controls/gamepad-glyphs';
-import { computePrompts, renderPromptsHtml } from '@engine/controls/GamepadPrompts';
-import { GamepadQuickMenu, QUICK_MENU_ENTRIES, quickMenuLabel, stepQuickMenu } from '@engine/controls/GamepadQuickMenu';
+import { computePrompts, layoutPromptBar, PROMPT_BAR } from '@engine/controls/GamepadPrompts';
+import { GamepadQuickMenu, layoutQuickMenu, QUICK_MENU_BOX, QUICK_MENU_ENTRIES, quickMenuLabel, stepQuickMenu } from '@engine/controls/GamepadQuickMenu';
 
 function makePad(): FakeGamepad {
   return new FakeGamepad();
@@ -220,10 +220,28 @@ describe('prompts', () => {
     expect(computePrompts({ screen: 'none' })).toEqual([]);
   });
 
-  it('renders symbols with escaped labels', () => {
-    const html = renderPromptsHtml([{ button: 'b', label: '<Back>' }], 'playstation');
-    expect(html).toContain('&lt;Back&gt;');
-    expect(html).toContain('title="Circle"');
+  it('lays the bar out right-aligned in the bottom-right corner', () => {
+    const bar = layoutPromptBar([
+      { button: 'a', label: 'Use', labelWidth: 30 },
+      { button: 'b', label: 'Back', labelWidth: 40 },
+    ], 800, 600)!;
+    const B = PROMPT_BAR;
+    const width = B.padX * 2 + (B.glyph + B.labelGap + 30) + B.itemGap + (B.glyph + B.labelGap + 40);
+    expect(bar.width).toBe(width);
+    expect(bar.x).toBe(800 - B.right - width);
+    expect(bar.y + bar.height).toBe(600 - B.bottom);
+    expect(bar.items.map((i) => i.prompt.button)).toEqual(['a', 'b']);
+    expect(bar.items[0].glyphX).toBe(bar.x + B.padX);
+    expect(bar.items[1].labelX).toBe(bar.items[1].glyphX + B.glyph + B.labelGap);
+  });
+
+  it('wraps prompts onto another row when they do not fit across the view', () => {
+    const prompts = Array.from({ length: 6 }, () => ({ button: 'a' as const, label: 'x', labelWidth: 60 }));
+    const bar = layoutPromptBar(prompts, 300, 600)!;
+    const rows = new Set(bar.items.map((i) => i.glyphY));
+    expect(rows.size).toBeGreaterThan(1);
+    expect(bar.x).toBeGreaterThanOrEqual(PROMPT_BAR.right);
+    expect(layoutPromptBar([], 800, 600)).toBeUndefined();
   });
 });
 
@@ -261,6 +279,17 @@ describe('quick menu', () => {
     qm.open(all);
     expect(qm.entry).toBe('solo');
     expect(qm.isOpen).toBe(true);
+  });
+
+  it('centres the menu at the bottom of the view', () => {
+    const layout = layoutQuickMenu([40, 60], 16, [30, 30], 800, 600);
+    const Q = QUICK_MENU_BOX;
+    expect(layout.panel.x + layout.panel.width / 2).toBeCloseTo(400, 0);
+    expect(layout.panel.y + layout.panel.height).toBe(600 - Q.bottom);
+    expect(layout.items[0].width).toBe(40 + Q.itemPadX * 2);
+    expect(layout.items[1].x).toBe(layout.items[0].x + layout.items[0].width + Q.itemGap);
+    expect(layout.hints).toHaveLength(2);
+    expect(layout.hints[0].glyphY).toBeGreaterThan(layout.items[0].y + layout.items[0].height);
   });
 
   it('in play, the prompt bar offers the quick menu on Y', () => {
