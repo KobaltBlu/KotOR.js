@@ -4,9 +4,12 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
-import { GameMenu, LBL_MapView, GUIPanelCoordFlags } from "@engine/gui";
+import { GameMenu, LBL_MapView, GUIPanelCoordFlags, commitGuiTransform } from "@engine/gui";
+import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import type { GUIControl, GUIProgressBar } from "@engine/gui";
 import { getClientCombatMode } from "@engine/combat/combat-engagement";
+import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { applyActionIconEnabled, clearActionIcon } from "@engine/games/ingame-overlay-utils";
 import {
   type XboxSlotPanel, nextFilledSlot, slotActionCount, slotSelectedAction, stepSlotAction, xboxSlotLayout,
@@ -19,6 +22,7 @@ interface XboxHudHost {
   renderOrderBias: number;
   mobileHud?: { active: boolean };
   _canShowTargetUI(): boolean;
+  triggerControllerAPress(): void;
   UpdateHUDNotificationIcons(delta: number): void;
 }
 
@@ -32,8 +36,15 @@ interface SlotControls {
   small: { icon?: Rect; border?: Rect; arrow?: Rect };
 }
 
-const SELECTED_BORDER = 'lbl_mibox03';
-const SLOT_BORDER = 'lbl_mibox01';
+/** A slot's frame; the chosen one is drawn yellow, the rest in the dimmer blue. */
+const CHOSEN_BORDER = 'lbl_mibox01';
+/** "Dialog", offered on a friendly creature. */
+const TLK_DIALOG = 371;
+/** "No Action", shown with no target. */
+const TLK_NO_ACTION = 32236;
+const SLOT_BORDER = 'lbl_mibox03';
+/** The frame art's blue, so the chosen frame can be lifted to pure yellow. */
+const FRAME_BLUE = { r: 80 / 255, g: 117 / 255, b: 248 / 255 };
 
 /** Whether the pad is driving the game, so the Xbox HUD should show. */
 export function xboxHudWanted(): boolean {
@@ -63,6 +74,11 @@ export class XboxHud extends GameMenu {
   slots: SlotControls[] = [];
   /** Per slot, which of its PC panels is showing. */
   activeSource: number[] = [];
+  /**
+   * Console-only entries at the head of the first slot: Dialog on a
+   * friendly creature, or the No Action placeholder with no target.
+   */
+  consolePanel = new ActionMenuPanel();
 
   LBL_NAME: GUIControl;
   PB_HEALTH: GUIProgressBar;
@@ -81,7 +97,7 @@ export class XboxHud extends GameMenu {
     this.gui_resref = GameState.GameKey === GameEngineType.TSL ? 'maininterface_x' : 'maininterface';
     this.background = '';
     this.voidFill = false;
-    this.scaleToViewport = false;
+    this.scaleToViewport = true;
     this.enablePositionScaling = true;
     this.isOverlayGUI = true;
     this.userCanClose = false;
@@ -90,6 +106,10 @@ export class XboxHud extends GameMenu {
       GUIPanelCoordFlags.UseExtentOffset |
       GUIPanelCoordFlags.DockDesignX |
       GUIPanelCoordFlags.DockDesignY;
+  }
+
+  get tsl(): boolean {
+    return GameState.GameKey === GameEngineType.TSL;
   }
 
   get layout(){
@@ -105,6 +125,7 @@ export class XboxHud extends GameMenu {
     if(skipInit) return;
     this.tGuiPanel.hideFill();
     this.manager = this.host.manager;
+    this.captureTextBox();
     this.dockControls();
     this.layerControls();
 
@@ -161,6 +182,40 @@ export class XboxHud extends GameMenu {
       this.miniMap.setSize(this.LBL_MAPVIEW.extent.width, this.LBL_MAPVIEW.extent.height);
     }
     this.loaded = true;
+  }
+
+  /** The text box's design rects, before it is fitted to its text. */
+  textBox?: { box: Rect; text: Rect; bottomTop: number };
+  textBoxHeight = -1;
+
+  captureTextBox(){
+    const box = this.ctl('LBL_ACTIONDESCBG');
+    const text = this.ctl('LBL_ACTIONDESC');
+    const bottom = this.ctl('LBL_ACTIONDESCBG2');
+    if(!box || !text || !bottom) return;
+    const r = (c: GUIControl): Rect => ({ left: c.extent.left, top: c.extent.top, width: c.extent.width, height: c.extent.height });
+    this.textBox = { box: r(box), text: r(text), bottomTop: bottom.extent.top };
+  }
+
+  /**
+   * Fit the text box to its text: it grows up from the action bar, one
+   * line high for a short name. The top piece runs a couple of pixels into
+   * the bottom one, since at a scaled-up size the rounded edges can leave a
+   * gap the scene shows through as a bright line.
+   */
+  fitTextBox(textHeight: number){
+    const tb = this.textBox;
+    const box = this.ctl('LBL_ACTIONDESCBG');
+    const text = this.ctl('LBL_ACTIONDESC');
+    // Matched against the KotOR console; TSL's box keeps its layout size.
+    if(!tb || !box || !text || this.tsl) return;
+    const PAD = 37, OVERLAP = 2;
+    const height = Math.min(tb.bottomTop - tb.box.top, Math.max(textHeight, 17) + PAD);
+    if(height === this.textBoxHeight) return;
+    this.textBoxHeight = height;
+    const top = tb.bottomTop - height;
+    this.place(box, { left: tb.box.left, top, width: tb.box.width, height: height + OVERLAP });
+    this.place(text, { left: tb.text.left, top: top + 2, width: tb.text.width, height: Math.max(textHeight, 17) + 12 });
   }
 
   /**
@@ -229,10 +284,66 @@ export class XboxHud extends GameMenu {
     GameState.MenuManager?.InGameOverlay?.setActiveControl?.(undefined);
   }
 
+  /**
+   * Scale the 640x480 console layout up as a TV would show it, so the bar,
+   * target box and portraits keep their size against the picture; the
+   * corners stay docked to the screen edges.
+   */
+  applyViewportScale(): boolean {
+    if(!this.tGuiPanel?.widget) return false;
+    const vpW = ResolutionManager.getViewportWidth();
+    const vpH = ResolutionManager.getViewportHeight();
+    const scale = (vpW > 0 && vpH > 0) ? Math.min(vpH / this.height, vpW / this.width) : 1;
+    if(scale === this.scale) return false;
+    this.scale = scale;
+    this.tGuiPanel.widget.scale.set(scale, scale, 1.0);
+    commitGuiTransform(this.tGuiPanel.widget);
+    return true;
+  }
+
+  /**
+   * The slot the bar shows as chosen: the pad's pick, or else the target
+   * actions slot, which is what A uses when nothing has been picked.
+   */
+  chosenSlot(): number {
+    const picked = GameState.controls?.selectedActionPanelIndex ?? -1;
+    if(this.slotFilled(picked)) return picked;
+    return this.slotFilled(0) ? 0 : -1;
+  }
+
   show(){
     if(this.applyViewportScale()) this.recalculatePosition();
     this.bVisible = true;
     GameState.scene_gui.add(this.menuGroup);
+  }
+
+  /**
+   * The chosen slot's frame is drawn yellow. The frame art is blue, so the
+   * tint lifts red and green to full and drops blue.
+   */
+  tintBorder(control: GUIControl | undefined, lit: boolean){
+    if(!control) return;
+    if((control as any).__xboxLit === lit) return;
+    (control as any).__xboxLit = lit;
+    if(this.tsl){
+      // TSL draws its frames from border art in the layout's colours: the
+      // chosen one takes the highlight colour.
+      const c = lit ? control.highlight?.color : control.border?.color;
+      if(typeof c === 'number'){
+        control.setBorderColor(((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255);
+      }
+      return;
+    }
+    if(lit){
+      control.setFillColor(1 / FRAME_BLUE.r, 1 / FRAME_BLUE.g, 0);
+    }else{
+      control.setFillColor(1, 1, 1);
+    }
+  }
+
+  /** A slot frame's art: K1's box textures; TSL keeps its layout border. */
+  setFrame(control: GUIControl | undefined, name: string){
+    if(!this.tsl) this.setTexture(control, name);
   }
 
   setTexture(control: GUIControl | undefined, name: string){
@@ -255,10 +366,39 @@ export class XboxHud extends GameMenu {
   // Action slots
   // -------------------------------------------------------------------------
 
+  /** A slot's panels in order; the first slot leads with the console entries. */
   slotPanels(slot: number): (XboxSlotPanel | undefined)[] {
     const panels = GameState.ActionMenuManager.ActionPanels;
-    return (this.layout[slot] ?? []).map((ref) =>
+    const list: (XboxSlotPanel | undefined)[] = (this.layout[slot] ?? []).map((ref) =>
       (ref.isTarget ? panels.targetPanels : panels.selfPanels)?.[ref.index]);
+    if(slot === 0) list.unshift(this.consolePanel);
+    return list;
+  }
+
+  /** The PC panel behind `source` in `slot`, or undefined for a console entry. */
+  slotRef(slot: number, source: number){
+    if(slot === 0){
+      if(source === 0) return undefined;
+      source -= 1;
+    }
+    return this.layout[slot]?.[source];
+  }
+
+  /**
+   * Rebuild the console entries for the current target. A friendly
+   * creature gets Dialog; with no target at all the slot shows No Action.
+   */
+  updateConsoleEntries(){
+    const panel = this.consolePanel;
+    panel.clearActions();
+    const manager = GameState.ActionMenuManager;
+    const target = manager.oTarget;
+    const tlk = (id: number) => GameState.TLKManager.GetStringById(id)?.Value || '';
+    if(target && isCreature(target) && !target.isDead() && !GameState.CursorManager.isReticleHostile(target)){
+      panel.addAction({ name: tlk(TLK_DIALOG), icon: 'i_dialog', consoleAction: 'dialog' } as any);
+    }else if(!target && !manager.ActionPanels.targetPanels[0]?.actions?.length){
+      panel.addAction({ name: tlk(TLK_NO_ACTION), icon: 'i_noaction', consoleAction: 'none' } as any);
+    }
   }
 
   slotCounts(): number[] {
@@ -283,7 +423,12 @@ export class XboxHud extends GameMenu {
     const picked = slotSelectedAction(panels, this.activeSource[slot] ?? 0);
     if(!picked) return;
     this.activeSource[slot] = picked.source;
-    const ref = this.layout[slot][picked.source];
+    const ref = this.slotRef(slot, picked.source);
+    if(!ref){
+      // Dialog is the target's own default use: walk over and talk.
+      if(picked.action.consoleAction === 'dialog') this.host.triggerControllerAPress();
+      return;
+    }
     if(ref.isTarget){
       GameState.ActionMenuManager.onTargetMenuAction(ref.index);
     }else{
@@ -297,8 +442,7 @@ export class XboxHud extends GameMenu {
   }
 
   updateSlots(){
-    const tsl = GameState.GameKey === GameEngineType.TSL;
-    const chosen = GameState.controls?.selectedActionPanelIndex ?? -1;
+    const chosen = this.chosenSlot();
     const pcDead = !!GameState.ActionMenuManager.oPC?.isDead?.();
     for(let i = 0; i < this.slots.length; i++){
       const slot = this.slots[i];
@@ -311,20 +455,18 @@ export class XboxHud extends GameMenu {
       this.place(slot.arrow, size.arrow);
 
       if(!count){
-        // KotOR drops an empty slot from the bar; TSL keeps its frame.
+        // An empty slot keeps its frame.
         slot.icon?.hide();
         slot.arrow?.hide();
-        if(tsl){
-          slot.border?.show();
-          this.setTexture(slot.border, SLOT_BORDER);
-        }else{
-          slot.border?.hide();
-        }
+        slot.border?.show();
+        this.setFrame(slot.border, SLOT_BORDER);
+        this.tintBorder(slot.border, false);
         continue;
       }
 
       slot.border?.show();
-      this.setTexture(slot.border, selected ? SELECTED_BORDER : SLOT_BORDER);
+      this.setFrame(slot.border, selected ? CHOSEN_BORDER : SLOT_BORDER);
+      this.tintBorder(slot.border, selected);
       if(count > 1) slot.arrow?.show(); else slot.arrow?.hide();
 
       const picked = slotSelectedAction(panels, this.activeSource[i] ?? 0);
@@ -332,7 +474,7 @@ export class XboxHud extends GameMenu {
         this.activeSource[i] = picked.source;
         slot.icon?.show();
         this.setTexture(slot.icon, picked.action.icon);
-        applyActionIconEnabled(slot.icon as any, picked.action.enabled !== false && !(pcDead && !this.layout[i][picked.source].isTarget));
+        applyActionIconEnabled(slot.icon as any, picked.action.enabled !== false && !(pcDead && this.slotRef(i, picked.source)?.isTarget === false));
       }else{
         clearActionIcon(slot.icon as any);
       }
@@ -348,7 +490,7 @@ export class XboxHud extends GameMenu {
     if(manager.feedbackTimer > 0 && manager.feedbackStrRef >= 0){
       text = GameState.TLKManager.GetStringById(manager.feedbackStrRef)?.Value || '';
     }else{
-      const chosen = GameState.controls?.selectedActionPanelIndex ?? -1;
+      const chosen = this.chosenSlot();
       if(chosen >= 0){
         const action = slotSelectedAction(this.slotPanels(chosen), this.activeSource[chosen] ?? 0)?.action;
         if(action?.name){
@@ -358,6 +500,7 @@ export class XboxHud extends GameMenu {
     }
     if(text){
       if(desc.text?.text != text) desc.setText(text);
+      this.fitTextBox(desc.getIdealHeight?.() || 17);
       desc.show();
       this.ctl('LBL_ACTIONDESCBG')?.show();
     }else{
@@ -482,6 +625,7 @@ export class XboxHud extends GameMenu {
   updateHud(delta: number){
     if(!this.active) return;
     if(this.renderOrderBias !== this.host.renderOrderBias) this.setRenderOrderBias(this.host.renderOrderBias);
+    this.updateConsoleEntries();
     // A chosen slot that emptied (target lost, last medpac used) lets go.
     const controls = GameState.controls;
     if(controls && controls.selectedActionPanelIndex >= 0 && !this.slotFilled(controls.selectedActionPanelIndex)){

@@ -1251,6 +1251,12 @@ export class IngameControls {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       if(GameState.MenuManager.GetCurrentMenu() != GameState.MenuManager.InGameOverlay) return;
+      // The Xbox bar always shows a chosen action; A uses it.
+      const xbox = this.activeXboxHud();
+      if(xbox && xbox.chosenSlot() >= 0){
+        xbox.activateSlot(xbox.chosenSlot());
+        return;
+      }
       if(this.selectedActionPanelIndex >= 0){
         this.activateSelectedActionPanel();
         return;
@@ -2029,7 +2035,7 @@ export class IngameControls {
 
     const xbox = this.activeXboxHud();
     if(xbox){
-      const next = xbox.cycleSlot(this.selectedActionPanelIndex, direction);
+      const next = xbox.cycleSlot(xbox.chosenSlot(), direction);
       if(next >= 0){
         this.selectedActionPanelIndex = next;
         GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
@@ -2062,15 +2068,19 @@ export class IngameControls {
     if(GameState.Mode != EngineMode.INGAME) return;
     if(GameState.MenuManager.GetCurrentMenu() != GameState.MenuManager.InGameOverlay) return;
 
-    if(this.selectedActionPanelIndex < 0){
-      this.cycleActionPanelSlot(1);
+    const xbox = this.activeXboxHud();
+    if(xbox){
+      // The bar always shows a chosen slot; step that one.
+      const chosen = xbox.chosenSlot();
+      if(chosen < 0) return;
+      this.selectedActionPanelIndex = chosen;
+      xbox.cycleWithinSlot(chosen, direction);
+      GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
       return;
     }
 
-    const xbox = this.activeXboxHud();
-    if(xbox){
-      xbox.cycleWithinSlot(this.selectedActionPanelIndex, direction);
-      GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
+    if(this.selectedActionPanelIndex < 0){
+      this.cycleActionPanelSlot(1);
       return;
     }
 
