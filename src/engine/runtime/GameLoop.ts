@@ -1,4 +1,5 @@
 import { Vector3 } from "@math";
+import { getSkipIntro } from "@engine/runtime/skipIntroSetting";
 
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine } from "@engine/audio";
@@ -54,7 +55,7 @@ export class GameLoop {
 
       const onIntroComplete = () => {
         window.dispatchEvent(new Event('resize'));
-        if(GameState.GameKey == GameEngineType.TSL){
+        if(GameState.GameKey == GameEngineType.TSL && !getSkipIntro()){
           GameState.LegalScreenManager.Start();
           return;
         }
