@@ -9,7 +9,8 @@
 // The whole wash can be graded toward one tint (TSL's warmer void).
 //
 // Space adds three layers of stars behind the fog (thinner fog shows more of
-// them), a faint nebula tint and glints on the brightest stars.
+// them), a faint nebula tint and glints on the brightest stars. Starlight
+// takes on the mist's colour and screens over it, so it sits in the mist.
 
 struct VoidParams {
   // x: fog time 0..1, y: height ÷ width, z: wash intensity, w: overall intensity.
@@ -73,6 +74,10 @@ const STAR_DENSITY = vec3<f32>(0.55, 0.42, 0.3);
 const STAR_BLUE = vec3<f32>(0.70, 0.80, 1.0);
 const STAR_WHITE = vec3<f32>(1.0, 0.98, 0.95);
 const STAR_WARM = vec3<f32>(1.0, 0.84, 0.66);
+// Starlight's strength, and how far it takes on the colour of the mist it
+// shines through (0 keeps the star's own colour).
+const STAR_GAIN = 0.6;
+const STAR_MIST_TINT = 0.55;
 // Motes per layer (far, mid, near): cell size at 1080 lines, share of cells
 // holding one, and radius in pixels (near ones are wide, soft discs).
 const MOTE_CELL_PIXELS = vec3<f32>(28.0, 64.0, 170.0);
@@ -249,9 +254,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // The steel fog, a little dimmer so the stars read, with a faint nebula tint.
     let nebula = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(p * 0.45 + params.scrollFarMid.xy * 0.5, t), 0.0).r;
     rgb = rgb * 0.85 + mix(NEBULA_VIOLET, NEBULA_TEAL, mid) * smoothstep(0.5, 0.85, nebula) * 0.16;
-    stars = starField(in.position.xy, density);
+    stars = starField(in.position.xy, density) * STAR_GAIN;
   }
-  rgb = max(rgb * params.timing.w, vec3<f32>(0.0)) + stars * 0.85;
+  rgb = max(rgb * params.timing.w, vec3<f32>(0.0));
+
+  // Starlight seen through the mist: it takes on the graded mist's colour
+  // and screens over it, so it softens where the mist is already bright.
+  let mistHue = clamp(rgb / max(dot(rgb, LUMA), 1e-3), vec3<f32>(0.0), vec3<f32>(2.0));
+  stars = mix(stars, dot(stars, LUMA) * mistHue, STAR_MIST_TINT);
+  rgb += stars * clamp(vec3<f32>(1.0) - rgb, vec3<f32>(0.0), vec3<f32>(1.0));
   rgb += (ditherNoise(in.position.xy) - 0.5) / 255.0;
   return vec4<f32>(rgb, 1.0);
 }
