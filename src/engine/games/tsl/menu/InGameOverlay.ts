@@ -444,6 +444,12 @@ export class InGameOverlay extends K1_InGameOverlay {
       this.namePlateArrow.visible = true;
       this.tGuiPanel.widget.add(this.namePlateArrow);
 
+      try{
+        await this.xboxHud.load();
+      }catch(e){
+        console.error('XboxHud', e);
+      }
+
       resolve();
     });
   }

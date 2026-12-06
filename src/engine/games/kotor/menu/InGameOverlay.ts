@@ -32,6 +32,7 @@ import {
   type TargetMenuPoint,
 } from "@engine/games/ingame-overlay-utils";
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
+import { XboxHud } from "@engine/games/xbox-hud/XboxHud";
 import { GuiNode } from "@engine/gui/GuiNode";
 
 const TLK_TOOLTIP_FULL_HEALTH = 42498;
@@ -222,6 +223,8 @@ export class InGameOverlay extends GameMenu {
   targetScreenPosition: Vector3 = new Vector3();
   /** Touch layout; rearranges this overlay when playing on a touch screen. */
   mobileHud: MobileHud;
+  /** The console HUD, shown instead of this one while a controller is in use. */
+  xboxHud: XboxHud;
   reticlePosition: Vector3 = new Vector3();
   reticleScreenPosition: Vector3 = new Vector3();
   #menuPointScratch: MenuPointScratch = {
@@ -237,6 +240,7 @@ export class InGameOverlay extends GameMenu {
     this.#menuPointScratch.reticlePosition = this.reticlePosition;
     this.#menuPointScratch.reticleScreenPosition = this.reticleScreenPosition;
     this.mobileHud = new MobileHud(this);
+    this.xboxHud = new XboxHud(this);
     this.gui_resref = 'mipc28x6';
     this.background = '';
     this.voidFill = false;
@@ -557,6 +561,12 @@ export class InGameOverlay extends GameMenu {
 
       this.captureTargetMenuLayout();
 
+      try{
+        await this.xboxHud.load();
+      }catch(e){
+        console.error('XboxHud', e);
+      }
+
       // this.LBL_COMBATBG2.visible = false;
       resolve();
     });
@@ -704,6 +714,7 @@ export class InGameOverlay extends GameMenu {
     try {
       TextureLoader.Load(sTexture).then((texture: OdysseyTexture) => {
         this.miniMap.setTexture(texture);
+        this.xboxHud?.miniMap?.setTexture(texture);
       });
     } catch (e: any) {
       console.error(e);
@@ -1295,12 +1306,28 @@ export class InGameOverlay extends GameMenu {
     }
   }
 
+  /** Stop drawing this HUD's minimap while the Xbox HUD draws its own. */
+  hideMiniMap(){
+    this.miniMap?.setVisible(false);
+  }
+
   update(delta = 0) {
     super.update(delta);
     if (!this.bVisible)
       return;
 
     this.mobileHud?.sync();
+    if (this.xboxHud?.sync()) {
+      this.hideMiniMap();
+      if (GameState.module.area.miniGame) { return; }
+      const pc = GameState.PartyManager.getCurrentPlayer();
+      GameState.ActionMenuManager.SetPC(pc);
+      GameState.ActionMenuManager.SetTarget(this._canShowTargetUI() ? GameState.CursorManager.selectedObject : undefined);
+      GameState.ActionMenuManager.UpdateMenuActions();
+      GameState.ActionMenuManager.updateFeedback(delta);
+      this.xboxHud.updateHud(delta);
+      return;
+    }
     this.updateMiniMapVisibility();
     if (GameState.module.area.miniGame) { return; }
 
@@ -1410,6 +1437,7 @@ export class InGameOverlay extends GameMenu {
 
   show() {
     super.show();
+    if (this.xboxHud?.active) this.xboxHud.show();
     this.BTN_ACTIONDOWN0.flipY();
     this.BTN_ACTIONDOWN1.flipY();
     this.BTN_ACTIONDOWN2.flipY();
@@ -1419,8 +1447,14 @@ export class InGameOverlay extends GameMenu {
     this.BTN_TARGETDOWN2.flipY();
   }
 
+  hide() {
+    super.hide();
+    this.xboxHud?.hide();
+  }
+
   resize() {
     this.recalculatePosition();
+    this.xboxHud?.resize();
     if (this.mobileHud?.active) {
       this.mobileHud.relayout(true);
     }

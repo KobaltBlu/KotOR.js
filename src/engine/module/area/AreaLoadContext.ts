@@ -129,6 +129,7 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
 
     bindAreaMapUI(areaMap: any, areaName: string): void {
       GameState.MenuManager.InGameOverlay.miniMap.setAreaMap(areaMap);
+      GameState.MenuManager.InGameOverlay.xboxHud?.miniMap?.setAreaMap(areaMap);
       GameState.MenuManager.InGameOverlay.SetMapTexture('lbl_map'+areaName);
       GameState.MenuManager.MenuMap.miniMap.setAreaMap(areaMap);
       GameState.MenuManager.MenuMap.SetMapTexture('lbl_map'+areaName);

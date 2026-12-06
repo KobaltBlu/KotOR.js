@@ -1251,6 +1251,12 @@ export class IngameControls {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       if(GameState.MenuManager.GetCurrentMenu() != GameState.MenuManager.InGameOverlay) return;
+      // The Xbox bar always shows a chosen action; A uses it.
+      const xbox = this.activeXboxHud();
+      if(xbox && xbox.chosenSlot() >= 0){
+        xbox.activateSlot(xbox.chosenSlot());
+        return;
+      }
       if(this.selectedActionPanelIndex >= 0){
         this.activateSelectedActionPanel();
         return;
@@ -2015,10 +2021,27 @@ export class IngameControls {
     return { slot, panel: panels?.[slot.index] };
   }
 
+  /** The Xbox HUD while it stands in for the PC one. */
+  activeXboxHud(){
+    const hud = GameState.MenuManager?.InGameOverlay?.xboxHud;
+    // The press that wakes the pad also swaps the HUD, so it lands on the Xbox bar.
+    return hud?.sync() ? hud : undefined;
+  }
+
   /** Cycle which HUD action panel is selected (gamepad HUD panel cycle). */
   cycleActionPanelSlot(direction: number){
     if(GameState.Mode != EngineMode.INGAME) return;
     if(GameState.MenuManager.GetCurrentMenu() != GameState.MenuManager.InGameOverlay) return;
+
+    const xbox = this.activeXboxHud();
+    if(xbox){
+      const next = xbox.cycleSlot(xbox.chosenSlot(), direction);
+      if(next >= 0){
+        this.selectedActionPanelIndex = next;
+        GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
+      }
+      return;
+    }
 
     const slots = this.getActionPanelSlots();
     if(!slots.length) return;
@@ -2045,6 +2068,17 @@ export class IngameControls {
     if(GameState.Mode != EngineMode.INGAME) return;
     if(GameState.MenuManager.GetCurrentMenu() != GameState.MenuManager.InGameOverlay) return;
 
+    const xbox = this.activeXboxHud();
+    if(xbox){
+      // The bar always shows a chosen slot; step that one.
+      const chosen = xbox.chosenSlot();
+      if(chosen < 0) return;
+      this.selectedActionPanelIndex = chosen;
+      xbox.cycleWithinSlot(chosen, direction);
+      GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
+      return;
+    }
+
     if(this.selectedActionPanelIndex < 0){
       this.cycleActionPanelSlot(1);
       return;
@@ -2063,6 +2097,11 @@ export class IngameControls {
   }
 
   activateSelectedActionPanel(){
+    const xbox = this.activeXboxHud();
+    if(xbox){
+      xbox.activateSlot(this.selectedActionPanelIndex);
+      return;
+    }
     const entry = this.getActionPanelAtSlot(this.selectedActionPanelIndex);
     if(!entry) return;
     if(entry.slot.isTarget){
@@ -2103,6 +2142,8 @@ export class IngameControls {
    */
   syncSelectedActionPanelHighlight(){
     if(this.selectedActionPanelIndex < 0) return;
+    // The Xbox HUD draws its chosen slot itself.
+    if(this.activeXboxHud()) return;
     const overlay = GameState.MenuManager.InGameOverlay;
     const entry = this.getActionPanelAtSlot(this.selectedActionPanelIndex);
     const btn = entry ? overlay?.getControlByName?.(actionPanelButtonName(entry.slot)) : undefined;
