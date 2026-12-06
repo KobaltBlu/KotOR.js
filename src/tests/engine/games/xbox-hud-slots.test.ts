@@ -1,6 +1,6 @@
 import { ActionMenuPanel } from '@engine/menu/ActionMenuPanel';
 import {
-  K1_XBOX_SLOTS, TSL_XBOX_SLOTS, chosenFilledSlot, nextFilledSlot, resolveActiveSource,
+  K1_XBOX_SLOTS, TSL_XBOX_SLOTS, chosenFilledSlot, entryMatches, nextFilledSlot, resolveActiveSource,
   slotActionCount, slotSelectedAction, stepSlotAction, weaponSwapStrRef,
   TLK_SWITCH_WEAPON, TLK_SWITCH_WEAPONS, TLK_EQUIP_WEAPON, TLK_EQUIP_WEAPONS,
   TLK_UNEQUIP_WEAPON, TLK_UNEQUIP_WEAPONS,
@@ -16,7 +16,7 @@ describe('xbox HUD slots', () => {
   it('puts every PC panel on the bar exactly once', () => {
     const key = (r: { isTarget: boolean; index: number }) => `${r.isTarget ? 't' : 's'}${r.index}`;
     expect(K1_XBOX_SLOTS).toHaveLength(6);
-    expect(K1_XBOX_SLOTS.flat().map(key).sort()).toEqual(['s0', 's1', 's2', 's3', 't0', 't1', 't2']);
+    expect([...new Set(K1_XBOX_SLOTS.flat().map(key))].sort()).toEqual(['s0', 's1', 's2', 's3', 't0', 't1', 't2']);
     expect(TSL_XBOX_SLOTS).toHaveLength(7);
     expect(TSL_XBOX_SLOTS.flat().map(key).sort()).toEqual(['s0', 's1', 's2', 's3', 's4', 's5', 't0', 't1', 't2']);
   });
@@ -84,5 +84,21 @@ describe('xbox HUD slots', () => {
     expect(chosenFilledSlot([0, 0, 2, 1], 3)).toBe(3);
     expect(chosenFilledSlot([0, 0, 2, 0], 3)).toBe(2);
     expect(chosenFilledSlot([0, 0], -1)).toBe(-1);
+  });
+
+  it('splits KotOR target panels the way the console does', () => {
+    const feat = { talent: { objectType: 0x04 } };
+    const power = { talent: { objectType: 0x02 } };
+    const attack = { name: 'Attack' };
+    expect(entryMatches(feat, 'feats')).toBe(true);
+    expect(entryMatches(attack, 'feats')).toBe(false);
+    expect(entryMatches(attack, 'notFeats')).toBe(true);
+    expect(entryMatches(power, 'powers')).toBe(true);
+    expect(entryMatches(attack, 'notPowers')).toBe(true);
+    expect(entryMatches(power, 'notPowers')).toBe(false);
+    // Each split panel is covered exactly once.
+    const k1 = K1_XBOX_SLOTS.flat();
+    expect(k1.filter((r) => r.isTarget && r.index === 0).map((r) => r.filter).sort()).toEqual(['feats', 'notFeats']);
+    expect(k1.filter((r) => r.isTarget && r.index === 1).map((r) => r.filter).sort()).toEqual(['notPowers', 'powers']);
   });
 });

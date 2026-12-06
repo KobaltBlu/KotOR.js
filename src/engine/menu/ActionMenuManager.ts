@@ -124,6 +124,9 @@ const MINE_FORCE_SPELL_DESTROY = 0xd;
 const MINE_FORCE_SPELL_DISABLE = 0xc;
 const MINE_FORCE_SPELL_SHOCK = 0x2f;
 
+/** "Security": the unlock entry's name. */
+const TLK_SECURITY = 0x149;
+
 /**
  * ActionMenuManager class.
  *
@@ -930,7 +933,8 @@ export class ActionMenuManager {
             action.setParameter(1, ActionParameterType.DWORD, GameObjectConstant.OBJECT_INVALID);
             ActionMenuManager.ActionPanels.targetPanels[1].addAction(new GameState.ActionMenuManager.ActionMenuItem({
               action: action,
-              icon: securityTalent.getIcon()
+              icon: securityTalent.getIcon(),
+              name: ActionMenuManager.tlkName(TLK_SECURITY, 'Security'),
             }));
             if(isTSL){
               ActionMenuManager.populateSecuritySpikes(placeable);
@@ -998,7 +1002,8 @@ export class ActionMenuManager {
           action.setParameter(1, ActionParameterType.DWORD, GameObjectConstant.OBJECT_INVALID);
           ActionMenuManager.ActionPanels.targetPanels[1].addAction(new GameState.ActionMenuManager.ActionMenuItem({
             action: action,
-            icon: securityTalent.getIcon()
+            icon: securityTalent.getIcon(),
+            name: ActionMenuManager.tlkName(TLK_SECURITY, 'Security'),
           }));
           if(isTSL){
             ActionMenuManager.populateSecuritySpikes(door);

@@ -11,10 +11,34 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+/**
+ * Which entries of a PC panel a slot takes. KotOR's console splits the PC
+ * target panels: feats leave the attack slot, Force powers leave the
+ * security slot.
+ */
+export type XboxEntryFilter = 'feats' | 'notFeats' | 'powers' | 'notPowers';
+
 /** One PC action panel: a target panel or a personal (self) panel. */
 export interface XboxPanelRef {
   isTarget: boolean;
   index: number;
+  filter?: XboxEntryFilter;
+}
+
+const TALENT_SPELL = 0x02;
+const TALENT_FEAT = 0x04;
+
+/** Whether a PC panel entry belongs under `filter`. */
+export function entryMatches(entry: any, filter?: XboxEntryFilter): boolean {
+  if(!filter) return true;
+  const type = entry?.talent?.objectType | 0;
+  switch(filter){
+    case 'feats': return (type & TALENT_FEAT) !== 0;
+    case 'notFeats': return (type & TALENT_FEAT) === 0;
+    case 'powers': return (type & TALENT_SPELL) !== 0;
+    case 'notPowers': return (type & TALENT_SPELL) === 0;
+  }
+  return true;
 }
 
 /** The parts of an action panel the Xbox bar needs. */
@@ -28,15 +52,17 @@ export interface XboxSlotPanel {
   selectId?(id: number): void;
 }
 
-const t = (index: number): XboxPanelRef => ({ isTarget: true, index });
+const t = (index: number, filter?: XboxEntryFilter): XboxPanelRef =>
+  (filter ? { isTarget: true, index, filter } : { isTarget: true, index });
 const s = (index: number): XboxPanelRef => ({ isTarget: false, index });
 
 /**
- * KotOR: target actions, hostile powers, grenades, mines, personal powers,
- * then items (medical and other).
+ * KotOR: the target's main action (Attack, Bash, Disable Mine), combat
+ * feats or the target's second action (Security, Recover Mine), hostile
+ * powers, grenades and mines, personal powers, then items.
  */
 export const K1_XBOX_SLOTS: XboxPanelRef[][] = [
-  [t(0)], [t(1)], [t(2)], [s(3)], [s(0)], [s(1), s(2)],
+  [t(0, 'notFeats')], [t(0, 'feats'), t(1, 'notPowers')], [t(1, 'powers')], [t(2), s(3)], [s(0)], [s(1), s(2)],
 ];
 
 /**
@@ -162,7 +188,8 @@ export function weaponSwapStrRef(right1: boolean, left1: boolean, right2: boolea
 }
 
 /**
- * What the bar is aimed at. Each kind remembers its own chosen slot.
+ * What the bar is aimed at. Aiming at a different kind puts the chosen
+ * slot back to the first one.
  * 0 nothing, 1 door or usable placeable, 2 trigger, 3 friendly creature or
  * other placeable, 4 hostile creature.
  */
