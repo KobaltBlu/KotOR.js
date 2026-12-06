@@ -19,6 +19,10 @@ export interface GuiChromeSource {
   state?: GuiChromeState;
   /** Corner uvs (TL, TR, BL, BR) replacing a single piece's. */
   uvs?: ArrayLike<number>;
+  /** The fill's edges fade over the void across this band (fraction of the fill); 0 or absent for none. */
+  edgeFade?: number;
+  /** Seconds driving the edge noise. */
+  time?: number;
 }
 
 /** A text mesh's glyph layout and material state. */
@@ -284,8 +288,16 @@ export class GpuGuiDrawList {
       const uvs = quads.length === 1 && chrome.uvs ? chrome.uvs : corners.uvs;
       // A renderer-drawn texture is top-down: flip it as well.
       const flip = (!frame && s.fillFlipY.value > 0.5) !== !!border?.startsWith(GUI_RENDER_TARGET_PREFIX);
+      const fade = !frame && border && !highlight ? chrome.edgeFade ?? 0 : 0;
       // Corners 0 TL, 1 TR, 2 BL, 3 BR: triangles (0,2,1) (2,3,1) as the chrome mesh.
       for (const v of QUAD_ORDER) {
+        if (fade > 0) {
+          // Faded over the void: position across the fill, the clock and the band.
+          const across = { r: corners.uvs[v * 2], g: corners.uvs[v * 2 + 1], b: chrome.time ?? 0 };
+          this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], flip ? 1 - uvs[v * 2 + 1] : uvs[v * 2 + 1],
+            tint, alpha, across, fade, 4, opacity);
+          continue;
+        }
         this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], flip ? 1 - uvs[v * 2 + 1] : uvs[v * 2 + 1],
           tint, border ? alpha : 0, highlightTint, highlight ? alpha : 0, mode, opacity);
       }

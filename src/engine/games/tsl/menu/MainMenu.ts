@@ -10,6 +10,9 @@ import { OdysseyModel } from "@engine/odyssey";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { MainMenu as K1_MainMenu } from "@engine/games/kotor/menu/MainMenu";
 
+/** Band, as a fraction of the 3D view, over which its edges fade out. */
+const MAIN_MENU_EDGE_FADE = 0.12;
+
 /**
  * MainMenu class.
  *
@@ -117,6 +120,8 @@ export class MainMenu extends K1_MainMenu {
       this._3dView.setControl(this.LBL_3DVIEW);
       this.LBL_3DVIEW.setFillTarget(this._3dView.textureName);
       this.LBL_3DVIEW.setFillOpaque(true);
+      // The figure's scene is 4:3: fade its sides into the mist.
+      this.fadeEdgesOverVoid(this.LBL_3DVIEW, MAIN_MENU_EDGE_FADE);
 
       MDLLoader.loader.load('mainmenu01')
       .then((mdl: OdysseyModel) => {

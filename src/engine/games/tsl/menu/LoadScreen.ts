@@ -26,6 +26,7 @@ export class LoadScreen extends K1_LoadScreen {
     this.gui_resref = 'loadscreen_p';
     this.background = 'blackfill';
     this.voidFill = true;
+    this.panelEdgeFade = 0.12;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
