@@ -98,7 +98,7 @@ const NEBULA_TEAL = vec3<f32>(0.20, 0.48, 0.54);
 const NEBULA_DEEP = vec3<f32>(0.14, 0.24, 0.42);
 const NEBULA_GOLD = vec3<f32>(0.95, 0.6, 0.28);
 const NEBULA_DUST = vec3<f32>(0.30, 0.19, 0.13);
-const NEBULA_GAIN = 1.1;
+const NEBULA_GAIN = 0.4;
 
 fn starHash(cell: vec2<f32>, layer: u32) -> vec4<f32> {
   let wrapped = cell - floor(cell / STAR_PERIOD) * STAR_PERIOD;
