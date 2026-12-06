@@ -27,9 +27,7 @@ import {
   type PadRect,
 } from "@engine/gui/padNavigation";
 import { GUI_FOG_VOLUME, fogScrollOffsets, hyperspaceWarp, starOffsets } from "@engine/gui/guiVoid";
-import {
-  INI_MENU_BACKGROUND, MENU_BACKGROUND_ORIGINAL, MENU_BACKGROUND_SPACE, enhancedGraphicsValue,
-} from "@engine/render/gpu/enhancedGraphicsOptions";
+import { getSpaceMenus } from "@engine/gui/spaceMenuSetting";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
@@ -119,8 +117,8 @@ export class GameMenu {
     godRayRotation: new Vector2(1, 0),
     /** Each fog layer's drift in tiles: far xy, mid xy, near xy. */
     fogScroll: [0, 0, 0, 0, 0, 0],
-    /** The Menu Background option: original (no void), steel fog or space. */
-    style: MENU_BACKGROUND_ORIGINAL,
+    /** Space menus (GUI Options): stars over the fog. */
+    space: false,
     /** The jump to lightspeed (Space), 1 as the menu opens. */
     warp: 0,
     /** When the menu last opened, in the menu clock's seconds. */
@@ -325,7 +323,7 @@ export class GameMenu {
         get intensity() { return state.intensity; },
         get godRayRotation() { return state.godRayRotation; },
         get fogScroll() { return state.fogScroll; },
-        get space() { return state.style === MENU_BACKGROUND_SPACE ? 1 : 0; },
+        get space() { return state.space ? 1 : 0; },
         get warp() { return state.warp; },
         get seconds() { return state.seconds; },
         get pixelScale() { return state.pixelScale; },
@@ -345,7 +343,7 @@ export class GameMenu {
         get texture() { return menu.background; },
         color: { r: 1, g: 1, b: 1 }, opacity: 1,
         minX: -800, maxX: 800, minY: -600, maxY: 600,
-        get edgeFade() { return menu.voidFill && menu.voidState.style !== MENU_BACKGROUND_ORIGINAL; },
+        get edgeFade() { return menu.voidFill; },
         get time() { return menu.context.deltaTimeFixed; },
       } satisfies GuiSprite;
       this.backgroundSprite.position.z = -5;
@@ -457,15 +455,13 @@ export class GameMenu {
       const rayAngle = t * 0.025;
       state.godRayRotation.set(Math.cos(rayAngle), Math.sin(rayAngle));
       fogScrollOffsets(t, state.fogScroll);
-      state.style = enhancedGraphicsValue(GameState.iniConfig, INI_MENU_BACKGROUND);
+      state.space = getSpaceMenus();
       state.seconds = ((t % 3600) + 3600) % 3600;
       state.pixelScale = viewportHeight / 1080;
       starOffsets(t, state.starOffset);
-      state.warp = state.style === MENU_BACKGROUND_SPACE ? hyperspaceWarp(t - state.openedAt) : 0;
+      state.warp = state.space ? hyperspaceWarp(t - state.openedAt) : 0;
 
       const sprite = this.backgroundVoidSprite;
-      // Original: no void, the art over black as the game drew it.
-      sprite.visible = state.style !== MENU_BACKGROUND_ORIGINAL;
       if(sprite.scale.x !== viewportWidth || sprite.scale.y !== viewportHeight){
         sprite.scale.set(viewportWidth, viewportHeight, 1);
         commitGuiTransform(sprite);

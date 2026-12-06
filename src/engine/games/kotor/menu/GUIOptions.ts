@@ -8,30 +8,37 @@ import {
 } from "@engine/gui/guiLayoutEdit";
 import { GUI_MOVETO_NONE_ID } from "@engine/gui/guiControlSchema";
 import { TouchHudMode, getTouchHudMode, setTouchHudMode } from "@engine/games/mobile-hud/touch-hud-setting";
+import { SPACE_MENUS_DEFAULT, getSpaceMenus, setSpaceMenus } from "@engine/gui/spaceMenuSetting";
 import {
   GUI_SCALE_DEFAULT, applyGUIScale, getGUIScale, guiScaleToSlider, setGUIScale, sliderToGUIScale,
 } from "@engine/gui/guiScaleSetting";
 
 /** Controls kept from the graphics options layout this menu is derived from. */
 const KEEP_CONTROLS = new Set([
-  'LBL_TITLE', 'SLI_GAMMA', 'LBL_GAMMA', 'LB_DESC', 'BTN_DEFAULT', 'BTN_BACK', 'CB_SHADOWS',
+  'LBL_TITLE', 'SLI_GAMMA', 'LBL_GAMMA', 'LB_DESC', 'BTN_DEFAULT', 'BTN_BACK', 'CB_SHADOWS', 'CB_GRASS',
 ]);
 
 /** Space between the scale slider and the touch HUD checkbox below it. */
 const TOUCH_HUD_GAP = 16;
+/** Space between stacked checkboxes. */
+const CHECKBOX_GAP = 8;
 
 const TITLE_TEXT = 'GUI Options';
 const DESC_GUI_SCALE = 'Scales the in-game interface. 1.00x is the default size; '
   + 'the range is 0.50x to 2.00x. HUD elements stay pinned to their screen edges.';
 const TOUCH_HUD_TEXT = 'Touch HUD';
 const DESC_TOUCH_HUD = 'Large on-screen buttons for playing with a touch screen. When off, the original HUD is used.';
+const SPACE_MENUS_TEXT = 'Space Menus';
+const DESC_SPACE_MENUS = 'Stars drift through the fog behind the menus, with a jump to lightspeed as each one opens. '
+  + 'When off, the menus show the fog alone.';
 
 /**
  * GUIOptions class.
  *
  * Code-only menu (no .gui of its own): reuses the graphics options layout,
  * keeping only the title, description, default/back buttons, a slider that
- * sets the in-game interface scale and a checkbox for the touch HUD.
+ * sets the in-game interface scale and checkboxes for the touch HUD and
+ * space menus.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -45,6 +52,7 @@ export class GUIOptions extends GameMenu {
   SLI_GUISCALE: GUISlider;
   LBL_GUISCALE: GUILabel;
   CB_TOUCHHUD: GUICheckBox;
+  CB_SPACEMENUS: GUICheckBox;
   LB_DESC: GUIListBox;
   BTN_DEFAULT: GUIButton;
   BTN_BACK: GUIButton;
@@ -88,10 +96,34 @@ export class GUIOptions extends GameMenu {
         if(typeof touchId === 'number') setGuiMoveTo(slider, 'DOWN', touchId);
         setGuiMoveTo(touch, 'UP', typeof sliderId === 'number' ? sliderId : GUI_MOVETO_NONE_ID);
       }
+    }
+
+    // Space menus sits under the touch HUD, the last control before Default.
+    const space = findGuiControl(gff, 'CB_GRASS');
+    if(space){
+      setGuiControlTag(space, 'CB_SPACEMENUS');
+      setGuiControlText(space, SPACE_MENUS_TEXT);
+      if(touch){
+        const touchExtent = getGuiControlExtent(touch);
+        setGuiControlExtent(space, {
+          left: touchExtent.left, width: touchExtent.width, height: touchExtent.height,
+          top: touchExtent.top + touchExtent.height + CHECKBOX_GAP,
+        });
+      }
+    }
+
+    const last = space ?? touch;
+    const lastId = last?.getFieldByLabel('ID')?.getValue();
+    if(touch && space){
+      const touchId = touch.getFieldByLabel('ID')?.getValue();
+      if(typeof lastId === 'number') setGuiMoveTo(touch, 'DOWN', lastId);
+      setGuiMoveTo(space, 'UP', typeof touchId === 'number' ? touchId : GUI_MOVETO_NONE_ID);
+    }
+    if(last){
       const defaultBtn = findGuiControl(gff, 'BTN_DEFAULT');
       const defaultId = defaultBtn?.getFieldByLabel('ID')?.getValue();
-      setGuiMoveTo(touch, 'DOWN', typeof defaultId === 'number' ? defaultId : GUI_MOVETO_NONE_ID);
-      if(defaultBtn && typeof touchId === 'number') setGuiMoveTo(defaultBtn, 'UP', touchId);
+      setGuiMoveTo(last, 'DOWN', typeof defaultId === 'number' ? defaultId : GUI_MOVETO_NONE_ID);
+      if(defaultBtn && typeof lastId === 'number') setGuiMoveTo(defaultBtn, 'UP', lastId);
     }
   }
 
@@ -129,6 +161,7 @@ export class GUIOptions extends GameMenu {
         e.stopPropagation();
         this.setScaleValue(GUI_SCALE_DEFAULT);
         this.CB_TOUCHHUD?.setValue(0);
+        this.CB_SPACEMENUS?.setValue(SPACE_MENUS_DEFAULT ? 1 : 0);
       });
 
       if(this.CB_TOUCHHUD){
@@ -136,6 +169,11 @@ export class GUIOptions extends GameMenu {
           setTouchHudMode(value ? TouchHudMode.On : TouchHudMode.Off);
         };
         this.CB_TOUCHHUD.addEventListener('hover', () => this.setDescription(DESC_TOUCH_HUD));
+      }
+
+      if(this.CB_SPACEMENUS){
+        this.CB_SPACEMENUS.onValueChanged = (value: number) => setSpaceMenus(!!value);
+        this.CB_SPACEMENUS.addEventListener('hover', () => this.setDescription(DESC_SPACE_MENUS));
       }
 
       this.SLI_GUISCALE.onValueChanged = (value: number) => this.onScaleSliderChanged(value);
@@ -152,6 +190,7 @@ export class GUIOptions extends GameMenu {
     super.show();
     this.setScaleValue(getGUIScale());
     this.CB_TOUCHHUD?.setValue(getTouchHudMode() === TouchHudMode.On ? 1 : 0);
+    this.CB_SPACEMENUS?.setValue(getSpaceMenus() ? 1 : 0);
     this.setDescription(DESC_GUI_SCALE);
   }
 

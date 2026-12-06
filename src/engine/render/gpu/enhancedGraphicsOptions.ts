@@ -34,8 +34,6 @@ export interface EnhancedGraphicsOption {
    * the clairvoyance warp).
    */
   videoEffectColumns?: readonly string[];
-  /** A matter of taste rather than quality: presets leave it alone. */
-  taste?: boolean;
 }
 
 export type EnhancedGraphicsCost = 'Low' | 'Medium' | 'High';
@@ -95,12 +93,6 @@ export const LOW_MEDIUM_HIGH = ['Low', 'Medium', 'High'] as const;
 export const INI_TEXTURE_UPSCALING = 'Graphics Options.AI Texture Upscaling';
 /** Doubles each movie frame with the same networks as it plays (see GpuMovie). */
 export const INI_MOVIE_UPSCALING = 'Graphics Options.AI Movie Upscaling';
-/** What full-screen menus show around their art. */
-export const INI_MENU_BACKGROUND = 'Graphics Options.Menu Background';
-/** Menu Background values. */
-export const MENU_BACKGROUND_ORIGINAL = 0;
-export const MENU_BACKGROUND_STEEL_FOG = 1;
-export const MENU_BACKGROUND_SPACE = 2;
 
 export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
@@ -203,17 +195,6 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     values: OFF_ON,
     defaultValue: 0,
     cost: 'Low',
-  },
-  {
-    key: INI_MENU_BACKGROUND,
-    label: 'Menus',
-    name: 'Menu Background',
-    description: 'What full-screen menus show around their art. Original leaves it black, as the original game does. Steel Fog is drifting metal-grey fog with turning light shafts. Space adds stars behind the fog, drifting at different depths, and a jump to lightspeed as each menu opens.',
-    category: CATEGORY_IMAGE,
-    values: ['Original', 'Steel Fog', 'Space'],
-    defaultValue: MENU_BACKGROUND_STEEL_FOG,
-    cost: 'Low',
-    taste: true,
   },
   {
     key: INI_TEXTURE_UPSCALING,
@@ -457,7 +438,7 @@ export interface EnhancedGraphicsPreset {
 
 /** The categories a preset sets: every one but the original's screen effects. */
 export function presetCovers(option: EnhancedGraphicsOption): boolean {
-  return option.category !== CATEGORY_SCREEN_EFFECTS && !option.taste;
+  return option.category !== CATEGORY_SCREEN_EFFECTS;
 }
 
 function presetValues(pick: (option: EnhancedGraphicsOption) => number): Record<string, number> {

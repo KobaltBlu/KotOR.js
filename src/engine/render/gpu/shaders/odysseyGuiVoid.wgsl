@@ -198,9 +198,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
   var stars = vec3<f32>(0.0);
   if (params.space.x > 0.5) {
-    // Darker, cooler fog so the stars read, with a faint nebula tint.
+    // The steel fog, a little dimmer so the stars read, with a faint nebula tint.
     let nebula = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(p * 0.45 + params.scrollFarMid.xy * 0.5, t), 0.0).r;
-    rgb = rgb * 0.72 + mix(NEBULA_VIOLET, NEBULA_TEAL, mid) * smoothstep(0.5, 0.85, nebula) * 0.16;
+    rgb = rgb * 0.85 + mix(NEBULA_VIOLET, NEBULA_TEAL, mid) * smoothstep(0.5, 0.85, nebula) * 0.16;
     let px = in.position.xy;
     let warp = params.space.y;
     stars = starField(px, density);
