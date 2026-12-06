@@ -17,7 +17,8 @@ export enum ModuleDoorAnimState {
   OPENING2  = 10053, // 335 - opening2
   CLOSING1  = 10054, // 336 - closing1
   CLOSING2  = 10055, // 337 - closing2
-  DEFAULT   = 10072, // 327 - default
+  DEFAULT   = 10000, // 327 - default
+  DEAD      = 10072, // 330 - dead (destroyed door)
   CONST1    = 10077, // 328 - damage
   BUSTED    = 10153, // 366 - busted
   TRANS     = 10269, // 344 - trans

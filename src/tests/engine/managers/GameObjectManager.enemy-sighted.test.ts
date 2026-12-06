@@ -250,3 +250,26 @@ describe('DoPassiveSelection Enemy Sighted rising edge', () => {
     expect(stub.shown[stub.shown.length - 1].obj).toBe(enemy43);
   });
 });
+
+describe('GameObjectManager.validNearestObjectType doors', () => {
+  const player = makeCreature({ id: 1 });
+  function makeDoor(openState: number, useable = true) {
+    return { id: 50, objectType: GameObjectType.Door, area: {}, openState, isUseable: () => useable };
+  }
+
+  it('takes a closed, useable door', () => {
+    expect(GameObjectManager.validNearestObjectType(player as any, makeDoor(0) as any).ok).toBe(true);
+  });
+
+  it.each([
+    ['open on side 1', 1],
+    ['open on side 2', 2],
+    ['destroyed', 3],
+  ])('skips a door that is %s', (_label, openState) => {
+    expect(GameObjectManager.validNearestObjectType(player as any, makeDoor(openState) as any).ok).toBe(false);
+  });
+
+  it('skips a closed door that is not useable', () => {
+    expect(GameObjectManager.validNearestObjectType(player as any, makeDoor(0, false) as any).ok).toBe(false);
+  });
+});

@@ -16,10 +16,12 @@ describe('resolveDoorAnimation', () => {
   it('maps known door constants via animationIdMap', () => {
     const map = new Map<number, SWAnimation>([
       [327, stubAnim(327)],
+      [330, stubAnim(330)],
       [333, stubAnim(333)],
       [334, stubAnim(334)],
     ]);
     expect(resolveDoorAnimation(ModuleDoorAnimState.DEFAULT, map)).toBe(map.get(327));
+    expect(resolveDoorAnimation(ModuleDoorAnimState.DEAD, map)).toBe(map.get(330));
     expect(resolveDoorAnimation(ModuleDoorAnimState.CLOSED, map)).toBe(map.get(333));
     expect(resolveDoorAnimation(ModuleDoorAnimState.OPENING1, map)).toBe(map.get(334));
   });

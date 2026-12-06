@@ -31,6 +31,7 @@ import {
   GUI_FOG_VOLUME, GUI_VOID_PALETTE, fogScrollOffsets, moteOffsets, starOffsets,
 } from "@engine/gui/guiVoid";
 import { getSpaceMenus } from "@engine/gui/spaceMenuSetting";
+import { keyTokenText } from "@engine/controls/padKeyName";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
@@ -1086,7 +1087,7 @@ export class GameMenu {
       }
     }
     tokenByName.forEach((keymap) => {
-      text = text.replace(keymap.tokenRegEx, keymap.character);
+      text = text.replace(keymap.tokenRegEx, keyTokenText(keymap));
     });
 
     // Menus load before any module exists; an unset token reads as empty.

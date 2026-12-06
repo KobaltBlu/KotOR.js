@@ -24,6 +24,13 @@ export type PadButton =
 
 const PLAYSTATION_ID = /054c|playstation|dualshock|dualsense|\bps[345]\b|sony/i;
 const XBOX_ID = /045e|xbox|xinput|microsoft/i;
+/** DualShock 4 by name or by Sony product id (05c4, 09cc, and 0ba0 for the USB wireless adapter). */
+const DUALSHOCK4_ID = /dualshock\s*4|\bps4\b|054c\D{0,12}(05c4|09cc|0ba0)/i;
+
+/** True for a PS4 DualShock 4, whose Back button is labelled Share (Create on PS5). */
+export function isDualShock4(id: string | undefined | null): boolean {
+  return DUALSHOCK4_ID.test(String(id || ''));
+}
 
 /** Pad family from a `Gamepad.id` string (vendor id or product name). */
 export function detectPadFamily(id: string | undefined | null): PadFamily {
@@ -59,8 +66,12 @@ const NAMES: Record<PadFamily, Record<PadButton, string>> = {
   },
 };
 
-/** Readable button name, used for accessible labels and text fallbacks. */
-export function glyphName(button: PadButton, family: PadFamily): string {
+/**
+ * Readable button name, used for accessible labels and text fallbacks.
+ * `padId` refines the PlayStation names: a DualShock 4 calls Back "Share".
+ */
+export function glyphName(button: PadButton, family: PadFamily, padId?: string | null): string {
+  if(family === 'playstation' && button === 'back' && isDualShock4(padId)) return 'Share';
   return NAMES[family]?.[button] ?? NAMES.xbox[button] ?? String(button);
 }
 
