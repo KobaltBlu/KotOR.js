@@ -6,7 +6,8 @@
 import { describe, expect, it } from '@jest/globals';
 import { reflectBindings } from '@gpu';
 import {
-  GUI_FOG_DRIFT, GUI_HYPERSPACE_SECONDS, GUI_STAR_LAYERS, GUI_STAR_PERIOD_CELLS, fogScrollOffsets, hyperspaceWarp, starOffsets,
+  GUI_FOG_DRIFT, GUI_HYPERSPACE_SECONDS, GUI_MOTE_LAYERS, GUI_STAR_LAYERS, GUI_STAR_PERIOD_CELLS, GUI_VOID_PALETTE,
+  fogScrollOffsets, hyperspaceWarp, moteOffsets, starOffsets,
 } from '@engine/gui/guiVoid';
 import voidSource from '@engine/render/gpu/shaders/odysseyGuiVoid.wgsl';
 import bakeSource from '@engine/render/gpu/shaders/odysseyGuiVoidBake.wgsl';
@@ -59,6 +60,35 @@ describe('starOffsets', () => {
       expect(value).toBeGreaterThanOrEqual(0);
       expect(value).toBeLessThan(GUI_STAR_PERIOD_CELLS);
     }
+  });
+});
+
+describe('moteOffsets', () => {
+  it('rises, with nearer dust crossing the screen faster', () => {
+    const speeds = GUI_MOTE_LAYERS.map(({ drift, cellPixels }) => drift[1] * cellPixels);
+    for (const { drift } of GUI_MOTE_LAYERS) expect(drift[1]).toBeGreaterThan(Math.abs(drift[0]));
+    expect(speeds[0]).toBeLessThan(speeds[1]);
+    expect(speeds[1]).toBeLessThan(speeds[2]);
+  });
+
+  it('wraps within the cell period and writes into the array it is given', () => {
+    const out = [9, 9, 9, 9, 9, 9];
+    expect(moteOffsets(GUI_STAR_PERIOD_CELLS / GUI_MOTE_LAYERS[0].drift[1] + 2, out)).toBe(out);
+    expect(out[1]).toBeCloseTo(2 * GUI_MOTE_LAYERS[0].drift[1], 6);
+    for (const value of out) {
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThan(GUI_STAR_PERIOD_CELLS);
+    }
+  });
+});
+
+describe('void palette', () => {
+  it("leaves KotOR's steel as drawn and grades TSL warmer", () => {
+    expect(GUI_VOID_PALETTE.kotor.grade).toBe(0);
+    const [r, , b] = GUI_VOID_PALETTE.tsl.color;
+    expect(r).toBeGreaterThan(b);
+    expect(GUI_VOID_PALETTE.tsl.grade).toBeGreaterThan(0);
+    expect(GUI_VOID_PALETTE.tsl.grade).toBeLessThanOrEqual(1);
   });
 });
 

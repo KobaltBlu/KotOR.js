@@ -92,7 +92,7 @@ export function guiEdgeNoise(device: GPUDevice): GPUTexture {
 }
 
 /** Uniform floats: timing, colour, rays, far + mid scroll, near scroll, space, far + mid stars, near stars. */
-const UNIFORM_FLOATS = 32;
+const UNIFORM_FLOATS = 40;
 
 /**
  * The menu void drawn natively into a texture the GUI shows behind the
@@ -128,16 +128,18 @@ export class GpuGuiVoid {
       });
     }
     if (!this.pipeline) this.build();
-    const c = source.color, r = source.godRayRotation, s = source.fogScroll, o = source.starOffset;
+    const c = source.color, r = source.godRayRotation, s = source.fogScroll, o = source.starOffset, m = source.moteOffset;
     this.data.set([
       source.fogTime, source.heightOverWidth, source.colorIntensity, source.intensity,
-      c.r, c.g, c.b, 0,
+      c.r, c.g, c.b, source.grade,
       r.x, r.y, 0, 0,
       s[0], s[1], s[2], s[3],
       s[4], s[5], 0, 0,
       source.space, source.warp, source.seconds, source.pixelScale,
       o[0], o[1], o[2], o[3],
       o[4], o[5], 0, 0,
+      m[0], m[1], m[2], m[3],
+      m[4], m[5], 0, 0,
     ]);
     device.queue.writeBuffer(this.uniform, 0, this.data);
     const encoder = device.createCommandEncoder({ label: 'gui-void' });

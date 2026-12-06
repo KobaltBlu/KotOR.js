@@ -81,6 +81,34 @@ function wrapPeriod(cells: number): number {
   return cells - Math.floor(cells / GUI_STAR_PERIOD_CELLS) * GUI_STAR_PERIOD_CELLS;
 }
 
+/**
+ * The mist's mote layers, far to near: cell size in pixels at 1080 lines and
+ * drift in cells per second (y up). Nearer motes cross the screen faster.
+ */
+export const GUI_MOTE_LAYERS: readonly { cellPixels: number; drift: readonly [number, number] }[] = Object.freeze([
+  Object.freeze({ cellPixels: 28, drift: Object.freeze([0.02, 0.1] as const) }),
+  Object.freeze({ cellPixels: 64, drift: Object.freeze([0.015, 0.07] as const) }),
+  Object.freeze({ cellPixels: 170, drift: Object.freeze([0.01, 0.045] as const) }),
+]);
+
+/** Each mote layer's drift at `seconds`, in cells, wrapped to the cell period (far xy, mid xy, near xy). */
+export function moteOffsets(seconds: number, out: number[] = new Array(6).fill(0)): number[] {
+  GUI_MOTE_LAYERS.forEach(({ drift }, layer) => {
+    out[layer * 2] = wrapPeriod(seconds * drift[0]);
+    out[layer * 2 + 1] = wrapPeriod(seconds * drift[1]);
+  });
+  return out;
+}
+
+/**
+ * The void's tint per game and how far the wash is graded toward it: KotOR's
+ * cool steel as drawn, TSL's warmer bronze to sit with its frames.
+ */
+export const GUI_VOID_PALETTE = Object.freeze({
+  kotor: Object.freeze({ color: Object.freeze([0.42, 0.50, 0.60] as const), grade: 0 }),
+  tsl: Object.freeze({ color: Object.freeze([0.60, 0.50, 0.40] as const), grade: 0.8 }),
+});
+
 /** How long the jump to lightspeed lasts as a Space menu opens, in seconds. */
 export const GUI_HYPERSPACE_SECONDS = 0.45;
 

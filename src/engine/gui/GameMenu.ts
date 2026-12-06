@@ -26,7 +26,9 @@ import {
   type PadDirection,
   type PadRect,
 } from "@engine/gui/padNavigation";
-import { GUI_FOG_VOLUME, fogScrollOffsets, hyperspaceWarp, starOffsets } from "@engine/gui/guiVoid";
+import {
+  GUI_FOG_VOLUME, GUI_VOID_PALETTE, fogScrollOffsets, hyperspaceWarp, moteOffsets, starOffsets,
+} from "@engine/gui/guiVoid";
 import { getSpaceMenus } from "@engine/gui/spaceMenuSetting";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
@@ -127,6 +129,10 @@ export class GameMenu {
     pixelScale: 1,
     /** Each star layer's drift in cells: far xy, mid xy, near xy. */
     starOffset: [0, 0, 0, 0, 0, 0],
+    /** Each mote layer's drift in cells: far xy, mid xy, near xy. */
+    moteOffset: [0, 0, 0, 0, 0, 0],
+    /** How far the wash is graded toward `color` (TSL's warmer void). */
+    grade: 0,
   };
 
   engineMode: EngineMode = EngineMode.GUI;
@@ -328,6 +334,8 @@ export class GameMenu {
         get seconds() { return state.seconds; },
         get pixelScale() { return state.pixelScale; },
         get starOffset() { return state.starOffset; },
+        get moteOffset() { return state.moteOffset; },
+        get grade() { return state.grade; },
       };
       GUI_RENDER_TARGETS.set(voidName, voidSource);
       this.backgroundVoidSprite.userData.guiSprite = {
@@ -459,6 +467,10 @@ export class GameMenu {
       state.seconds = ((t % 3600) + 3600) % 3600;
       state.pixelScale = viewportHeight / 1080;
       starOffsets(t, state.starOffset);
+      moteOffsets(t, state.moteOffset);
+      const palette = GameState.GameKey == GameEngineType.TSL ? GUI_VOID_PALETTE.tsl : GUI_VOID_PALETTE.kotor;
+      state.color.setRGB(palette.color[0], palette.color[1], palette.color[2]);
+      state.grade = palette.grade;
       state.warp = state.space ? hyperspaceWarp(t - state.openedAt) : 0;
 
       const sprite = this.backgroundVoidSprite;

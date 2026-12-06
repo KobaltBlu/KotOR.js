@@ -1,7 +1,12 @@
 // The menu void: a steel-grey radial wash with drifting metal fog from the
 // baked noise volume (R far, G mid, B near; depth is time) and two
 // counter-rotating god ray layers. Each fog layer scrolls at its own speed,
-// far slowest, so they drift past each other.
+// far slowest, so they drift past each other. The nearer layers are
+// stretched sideways into wisps, a slow pool of light off-centre lights the
+// mist and the corners fall away to dark. Dust drifts up through the mist,
+// lit by it: it takes the mist's own colour and shows only where the mist is
+// lit, soft points far off and faint out-of-focus discs close by.
+// The whole wash can be graded toward one tint (TSL's warmer void).
 //
 // Space adds three layers of stars behind the fog (thinner fog shows more of
 // them), a faint nebula tint, glints on the brightest stars and, as a menu
@@ -10,7 +15,7 @@
 struct VoidParams {
   // x: fog time 0..1, y: height ÷ width, z: wash intensity, w: overall intensity.
   timing: vec4<f32>,
-  // rgb: wash tint.
+  // rgb: wash tint, w: how far the whole wash is graded toward that tint.
   color: vec4<f32>,
   // xy: god ray rotation (cos, sin).
   rays: vec4<f32>,
@@ -24,6 +29,10 @@ struct VoidParams {
   starsFarMid: vec4<f32>,
   // xy: near star layer drift.
   starsNear: vec4<f32>,
+  // Mote layer drift in cells: xy far, zw mid.
+  motesFarMid: vec4<f32>,
+  // xy: near (out of focus) mote layer drift.
+  motesNear: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params: VoidParams;
@@ -71,6 +80,19 @@ const STAR_WARM = vec3<f32>(1.0, 0.84, 0.66);
 const WARP_ARC_PIXELS = 1400.0;
 const WARP_CELLS = mat2x2<f32>(26.0, 150.0, 40.0, 230.0);
 const WARP_STRETCH = 34.0;
+// Motes per layer (far, mid, near): cell size at 1080 lines, share of cells
+// holding one, and radius in pixels (near ones are wide, soft discs).
+const MOTE_CELL_PIXELS = vec3<f32>(28.0, 64.0, 170.0);
+const MOTE_DENSITY = vec3<f32>(0.2, 0.14, 0.07);
+const MOTE_RADIUS = vec3<f32>(1.3, 2.2, 10.0);
+// How much brighter than the mist around it a mote glows at its peak.
+const MOTE_GLOW = 2.2;
+// Pools of light in the margins either side of the menu art (the main one
+// right, a weaker one left): radius (fraction of the width) and how much they
+// lift the mist.
+const POOL_RADIUS = 0.3;
+const POOL_LIFT = 5.5;
+const LUMA = vec3<f32>(0.2126, 0.7152, 0.0722);
 const NEBULA_VIOLET = vec3<f32>(0.34, 0.36, 0.72);
 const NEBULA_TEAL = vec3<f32>(0.22, 0.52, 0.56);
 
@@ -135,6 +157,30 @@ fn streakLayer(polar: vec2<f32>, layer: u32, stretch: f32) -> vec3<f32> {
   return select(STAR_WHITE, STAR_BLUE, temperature < 0.6) * light;
 }
 
+// One mote layer at screen pixel `px`: at most one mote per cell, swaying as
+// it rises and slowly fading in and out. The near layer is out of focus: a
+// faint disc with a soft rim instead of a point.
+fn moteLayer(px: vec2<f32>, layer: u32, offset: vec2<f32>) -> f32 {
+  let scale = params.space.w;
+  let cellPixels = MOTE_CELL_PIXELS[layer] * scale;
+  let q = px / cellPixels + offset;
+  let cell = floor(q);
+  let h = starHash(cell, layer + 13u);
+  if (h.x > MOTE_DENSITY[layer]) { return 0.0; }
+  let seconds = params.space.z;
+  let sway = vec2<f32>(sin(seconds * (0.35 + 0.4 * h.w) + h.y * 6.2832), 0.0) * 0.1;
+  let centre = cell + 0.28 + 0.44 * h.yz + sway;
+  let d = (q - centre) * cellPixels;
+  let dist = length(d);
+  let fade = 0.5 + 0.5 * sin(seconds * (0.25 + 0.35 * h.z) + h.w * 40.0);
+  let radius = MOTE_RADIUS[layer] * mix(0.7, 1.4, h.w) * scale;
+  if (layer == 2u) {
+    let disc = 1.0 - smoothstep(radius * 0.55, radius, dist);
+    return disc * (0.16 + 0.1 * smoothstep(radius * 0.4, radius * 0.95, dist)) * fade;
+  }
+  return exp(-dist * dist / (radius * radius)) * mix(0.35, 0.9, h.w) * fade;
+}
+
 // Every star layer at `px`, each dimmed where the fog in front of it is thick.
 fn starField(px: vec2<f32>, density: f32) -> vec3<f32> {
   return starLayer(px, 0u, params.starsFarMid.xy, 0.0) * (1.0 - 0.9 * density)
@@ -162,9 +208,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
   // Metal fog: each layer of the tiling volume at its own scroll.
   let t = params.timing.x;
+  // The nearer layers stretched sideways, so they read as wisps.
+  let wisp = p * vec2<f32>(0.62, 1.35);
   let far = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(p + params.scrollFarMid.xy, t), 0.0).r;
-  let mid = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(p + params.scrollFarMid.zw, t), 0.0).g;
-  let near = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(p + params.scrollNear.xy, t), 0.0).b;
+  let mid = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(wisp + params.scrollFarMid.zw, t), 0.0).g;
+  let near = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(wisp + params.scrollNear.xy, t), 0.0).b;
   let ridge = pow(1.0 - abs(mid * 2.0 - 1.0), 2.4);
   let dFar = smoothstep(0.28, 0.78, far);
   let dMid = smoothstep(0.32, 0.8, mid) * mix(0.35, 1.0, ridge);
@@ -176,6 +224,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let near4 = near2 * near2;
   fogColor += METAL_HI * near4 * near4 * 0.12;
   fogColor *= density;
+
+  // Slow pools of light that light the mist around them, where the art leaves the void showing.
+  let seconds = params.space.z;
+  let hw = params.timing.y;
+  let rightCentre = vec2<f32>(0.84 + 0.04 * sin(seconds * 0.031), (0.52 + 0.08 * cos(seconds * 0.027)) * hw);
+  let leftCentre = vec2<f32>(0.15 + 0.04 * cos(seconds * 0.023), (0.38 + 0.08 * sin(seconds * 0.019)) * hw);
+  let fromRight = (p - rightCentre) * vec2<f32>(1.0, 0.6);
+  let fromLeft = (p - leftCentre) * vec2<f32>(1.0, 0.6);
+  let pool = max(exp(-dot(fromRight, fromRight) / (POOL_RADIUS * POOL_RADIUS)),
+    0.65 * exp(-dot(fromLeft, fromLeft) / (POOL_RADIUS * POOL_RADIUS)));
+  fogColor *= 0.55 + POOL_LIFT * pool;
 
   let value = far - 0.25;
   let smoke = mix(0.46, 0.58, mid);
@@ -193,8 +252,24 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   rgb += fogColor * 0.8;
   rgb += METAL * value * 0.28;
   rgb = mix(rgb, rgb * smoke * 1.15 + METAL * (smoke - 0.5) * 0.16, 0.32);
-  rgb += RAY_COLOR * rays * 0.7;
+  // God rays kept soft; the pool of light carries the scene.
+  rgb += RAY_COLOR * rays * 0.35;
+  rgb += ETHER_COLOR * pool * 0.4;
   rgb *= depthVignette;
+  // The corners fall away to dark.
+  let corner = smoothstep(0.7, 1.45, length(uv * vec2<f32>(1.0, 0.85)));
+  rgb *= 1.0 - 0.6 * corner;
+
+  // Dust lit by the mist: it brightens the mist where it floats, so it
+  // carries the mist's colour and disappears where the mist is dark.
+  let motes = moteLayer(in.position.xy, 0u, params.motesFarMid.xy)
+    + moteLayer(in.position.xy, 1u, params.motesFarMid.zw)
+    + moteLayer(in.position.xy, 2u, params.motesNear.xy);
+  rgb *= 1.0 + MOTE_GLOW * motes * smoothstep(0.05, 0.5, pool);
+
+  // Grade toward the tint: one colour family, keeping the light and shade.
+  let tintLuma = max(dot(params.color.rgb, LUMA), 1e-4);
+  rgb = mix(rgb, dot(rgb, LUMA) * params.color.rgb / tintLuma, params.color.w);
 
   var stars = vec3<f32>(0.0);
   if (params.space.x > 0.5) {

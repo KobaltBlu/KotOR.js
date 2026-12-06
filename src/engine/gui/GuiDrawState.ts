@@ -140,6 +140,10 @@ export interface GuiVoidSource {
   pixelScale: number;
   /** Each star layer's drift in cells: far xy, mid xy, near xy. */
   starOffset: readonly number[];
+  /** Each mote layer's drift in cells: far xy, mid xy, near xy. */
+  moteOffset: readonly number[];
+  /** How far the whole wash is graded toward `color`, 0..1. */
+  grade: number;
 }
 
 /** Name prefix of {@link GuiMask} textures. */
