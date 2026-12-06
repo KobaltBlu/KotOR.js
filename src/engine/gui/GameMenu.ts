@@ -5,6 +5,9 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import type { MenuManager } from "@engine/managers/MenuManager";
+import type { GUIEditBox } from "@engine/gui/GUIEditBox";
+import type { VirtualKeyboardRequest } from "@engine/gui/keyboard/MenuVirtualKeyboard";
+import { isOnScreenKeyboardWanted } from "@engine/controls/padActiveInput";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
 import { GUIControl } from "@engine/gui/GUIControl";
@@ -55,6 +58,8 @@ let voidTargetCount = 0;
 export interface PadControlGlyph {
   button: PadButton;
   control: GUIControl;
+  /** Draw the symbol as a badge on the control's corner instead of above it. */
+  inside?: boolean;
 }
 
 export class GameMenu {
@@ -936,6 +941,29 @@ export class GameMenu {
     if(existing >= 0) glyphs.splice(existing, 1);
     if(!control || !this.isControlShown(control)) return;
     glyphs.push({ button, control });
+  }
+
+  /**
+   * What the on-screen keyboard does for `box` on this screen: Done and the
+   * Y button. Screens with an edit box extend this.
+   */
+  virtualKeyboardRequest(box: GUIEditBox): VirtualKeyboardRequest {
+    return { target: box };
+  }
+
+  /**
+   * Open the on-screen keyboard for `box` when the pad or touch is in use
+   * (or always, with `force`). True when the keyboard is open for it.
+   */
+  openVirtualKeyboard(box: GUIEditBox, force: boolean = false): boolean {
+    const keyboard = this.manager?.MenuVirtualKeyboard;
+    if(!keyboard || keyboard === (this as unknown) || !box) return false;
+    if(keyboard.isOpenFor(box)) return true;
+    // Only for a box on screen: a stale focus on a closed menu's box stays shut.
+    if(!this.isVisible() || !this.isControlShown(box)) return false;
+    if(!force && !isOnScreenKeyboardWanted()) return false;
+    keyboard.openFor(this.virtualKeyboardRequest(box));
+    return true;
   }
 
   /** Escape while this menu is on top: closes it when the player may. */
