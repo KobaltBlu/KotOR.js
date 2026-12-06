@@ -19,8 +19,8 @@ import { GamePad, radialDeadZone, STICK_DEADZONE } from '@engine/controls/GamePa
 import { KeyInput } from '@engine/controls/KeyInput';
 import { AnalogInput } from '@engine/controls/AnalogInput';
 import { detectPadFamily, glyphName, glyphSvg, resolvePadFamily } from '@engine/controls/gamepad-glyphs';
-import { computePrompts, renderPromptsHtml } from '@engine/controls/GamepadPrompts';
-import { GamepadQuickMenu, QUICK_MENU_ENTRIES, quickMenuLabel, stepQuickMenu } from '@engine/controls/GamepadQuickMenu';
+import { computePrompts, layoutPromptBar, PROMPT_BAR } from '@engine/controls/GamepadPrompts';
+import { GamepadQuickMenu, layoutRadialMenu, QUICK_MENU_ENTRIES, quickMenuIcon, quickMenuLabel, radialAngle, radialEntryAt, stepQuickMenu } from '@engine/controls/GamepadQuickMenu';
 
 function makePad(): FakeGamepad {
   return new FakeGamepad();
@@ -220,10 +220,28 @@ describe('prompts', () => {
     expect(computePrompts({ screen: 'none' })).toEqual([]);
   });
 
-  it('renders symbols with escaped labels', () => {
-    const html = renderPromptsHtml([{ button: 'b', label: '<Back>' }], 'playstation');
-    expect(html).toContain('&lt;Back&gt;');
-    expect(html).toContain('title="Circle"');
+  it('lays the bar out right-aligned in the bottom-right corner', () => {
+    const bar = layoutPromptBar([
+      { button: 'a', label: 'Use', labelWidth: 30 },
+      { button: 'b', label: 'Back', labelWidth: 40 },
+    ], 800, 600)!;
+    const B = PROMPT_BAR;
+    const width = B.padX * 2 + (B.glyph + B.labelGap + 30) + B.itemGap + (B.glyph + B.labelGap + 40);
+    expect(bar.width).toBe(width);
+    expect(bar.x).toBe(800 - B.right - width);
+    expect(bar.y + bar.height).toBe(600 - B.bottom);
+    expect(bar.items.map((i) => i.prompt.button)).toEqual(['a', 'b']);
+    expect(bar.items[0].glyphX).toBe(bar.x + B.padX);
+    expect(bar.items[1].labelX).toBe(bar.items[1].glyphX + B.glyph + B.labelGap);
+  });
+
+  it('wraps prompts onto another row when they do not fit across the view', () => {
+    const prompts = Array.from({ length: 6 }, () => ({ button: 'a' as const, label: 'x', labelWidth: 60 }));
+    const bar = layoutPromptBar(prompts, 300, 600)!;
+    const rows = new Set(bar.items.map((i) => i.glyphY));
+    expect(rows.size).toBeGreaterThan(1);
+    expect(bar.x).toBeGreaterThanOrEqual(PROMPT_BAR.right);
+    expect(layoutPromptBar([], 800, 600)).toBeUndefined();
   });
 });
 
@@ -261,6 +279,50 @@ describe('quick menu', () => {
     qm.open(all);
     expect(qm.entry).toBe('solo');
     expect(qm.isOpen).toBe(true);
+  });
+
+  it('puts Close at the top of the ring and runs clockwise', () => {
+    const close = QUICK_MENU_ENTRIES.indexOf('close');
+    expect(radialAngle(close)).toBe(0);
+    expect(radialAngle(close + 1)).toBeCloseTo((Math.PI * 2) / QUICK_MENU_ENTRIES.length);
+  });
+
+  it('picks the slot the stick points at', () => {
+    expect(radialEntryAt(0, -1, all)).toBe(QUICK_MENU_ENTRIES.indexOf('close'));
+    // Straight down sits between two slots on a seven-slot ring; nudge it.
+    const n = QUICK_MENU_ENTRIES.length;
+    for(let i = 0; i < n; i++){
+      const a = radialAngle(i);
+      expect(radialEntryAt(Math.sin(a), -Math.cos(a), all)).toBe(i);
+    }
+  });
+
+  it('ignores a resting stick and slots that cannot be used', () => {
+    expect(radialEntryAt(0.2, 0.2, all)).toBe(-1);
+    const stealth = QUICK_MENU_ENTRIES.indexOf('stealth');
+    const a = radialAngle(stealth);
+    expect(radialEntryAt(Math.sin(a), -Math.cos(a), none)).toBe(-1);
+    const qm = new GamepadQuickMenu();
+    expect(qm.pointAt(Math.sin(a), -Math.cos(a), none)).toBe(false);
+    expect(qm.pointAt(Math.sin(a), -Math.cos(a), all)).toBe(true);
+    expect(qm.entry).toBe('stealth');
+  });
+
+  it('shows the solo slot as the mode it switches to', () => {
+    expect(quickMenuIcon('solo', all)).toBe('solo');
+    expect(quickMenuIcon('solo', none)).toBe('party');
+  });
+
+  it('centres the ring and keeps every icon inside it', () => {
+    const layout = layoutRadialMenu(1920, 1080);
+    expect(layout.centerX).toBe(960);
+    expect(layout.centerY).toBe(540);
+    for(const p of layout.icons){
+      const d = Math.hypot(p.x - 960, p.y - 540);
+      expect(d).toBeCloseTo(layout.iconRadius);
+      expect(d).toBeLessThan(layout.radius);
+    }
+    expect(layoutRadialMenu(640, 360).radius).toBeGreaterThanOrEqual(120);
   });
 
   it('in play, the prompt bar offers the quick menu on Y', () => {

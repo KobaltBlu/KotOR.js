@@ -776,12 +776,11 @@ export class IngameControls {
 
   /** Show pad button prompts while the pad is the active input; hide them otherwise. */
   updateGamepadPrompts(){
-    const host = (GameState.canvas as HTMLElement | undefined)?.parentElement;
     const promptSetting = GameState.iniConfig?.getProperty?.('Game Options.Controller Prompts');
     const enabled = promptSetting === undefined || promptSetting === null || promptSetting === '' || Number(promptSetting) !== 0;
     const override = Number(GameState.iniConfig?.getProperty?.('Game Options.Controller Glyphs')) || 0;
     const family = resolvePadFamily(this.gamePad.gamePad?.id, override);
-    this.quickMenu.render(host, this.quickMenuAvailability(), family);
+    this.quickMenu.render(this.quickMenuAvailability(), family);
     // A simulated pad keeps its prompts up while the mouse is in use.
     const padInputActive = this.controllerHidesCursor || !!GamePad.simulatedFamily;
     setPadInputActive(!!this.gamePad.gamePad && padInputActive && !this.touchInputActive);
@@ -793,34 +792,25 @@ export class IngameControls {
       this.padButtonGlyphs.hide();
       return;
     }
-    const placements = this.placeMenuButtonGlyphs(host);
-    this.padButtonGlyphs.update(host, placements, family);
+    const placements = this.placeMenuButtonGlyphs();
+    this.padButtonGlyphs.update(placements, family);
     // Buttons already drawn on a control are left out of the corner bar.
     const onControls = new Set<string>();
     for(const p of placements) for(const b of p.buttons) onControls.add(b);
     const prompts = computePrompts(this.getGamepadPromptContext()).filter((p) => !onControls.has(p.button));
-    this.padPrompts.update(host, prompts, family, this.gamePad.gamePad?.id);
+    this.padPrompts.update(prompts, family);
   }
 
-  /** Where the open menu's pad button symbols go, in CSS pixels inside `host`. */
-  placeMenuButtonGlyphs(host: HTMLElement | null | undefined): GlyphPlacement[] {
-    const canvas = GameState.canvas as HTMLElement | undefined;
-    if(!host || !canvas || GameState.VideoManager?.isMoviePlaying?.()) return [];
+  /** Where the open menu's pad button symbols go, in GUI pixels from the view's top-left. */
+  placeMenuButtonGlyphs(): GlyphPlacement[] {
+    if(GameState.VideoManager?.isMoviePlaying?.()) return [];
     const menu = this.getPadMenu();
     if(!menu || menu === GameState.MenuManager.InGameOverlay) return [];
     const width = GameState.ResolutionManager.getViewportWidth();
     const height = GameState.ResolutionManager.getViewportHeight();
-    const canvasRect = canvas.getBoundingClientRect();
-    const hostRect = host.getBoundingClientRect();
-    if(!width || !height || !canvasRect.width || !canvasRect.height) return [];
+    if(!width || !height) return [];
     const targets = menu.getPadButtonGlyphs();
-    return placeButtonGlyphs(targets, {
-      width, height,
-      scaleX: canvasRect.width / width,
-      scaleY: canvasRect.height / height,
-      offsetX: canvasRect.left - hostRect.left,
-      offsetY: canvasRect.top - hostRect.top,
-    });
+    return placeButtonGlyphs(targets, { width, height, scaleX: 1, scaleY: 1, offsetX: 0, offsetY: 0 });
   }
 
   /**
@@ -1562,10 +1552,14 @@ export class IngameControls {
   handleQuickMenuInput(){
     const pad = this.gamePad;
     const availability = this.quickMenuAvailability();
-    const left = pad.button_d_left.pressed || (pad.stick_l_x.pressed && pad.stick_l_x.value < 0);
-    const right = pad.button_d_right.pressed || (pad.stick_l_x.pressed && pad.stick_l_x.value > 0);
-    const up = pad.button_d_up.pressed || (pad.stick_l_y.pressed && pad.stick_l_y.value < 0);
-    const down = pad.button_d_down.pressed || (pad.stick_l_y.pressed && pad.stick_l_y.value > 0);
+    // The stick points at a slot; the d-pad steps around the ring and changes the leader.
+    const left = pad.button_d_left.pressed;
+    const right = pad.button_d_right.pressed;
+    const up = pad.button_d_up.pressed;
+    const down = pad.button_d_down.pressed;
+    if(this.quickMenu.pointAt(pad.stick_l_x.value, pad.stick_l_y.value, availability)){
+      GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    }
 
     if(pad.button_a.pressed){
       GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');

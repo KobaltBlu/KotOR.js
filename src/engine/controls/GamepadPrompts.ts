@@ -1,4 +1,6 @@
-import { glyphName, glyphSvg, type PadButton, type PadFamily } from "@engine/controls/gamepad-glyphs";
+import type { PadButton, PadFamily } from "@engine/controls/gamepad-glyphs";
+import { PAD_OVERLAY_RENDER_ORDER, PadOverlayLayer } from "@engine/controls/PadOverlayLayer";
+import { guiTextPalette } from "@engine/gui/guiTextPalette";
 
 export interface GamepadPrompt {
   button: PadButton;
@@ -65,102 +67,119 @@ export function computePrompts(ctx: GamepadPromptContext): GamepadPrompt[] {
   }
 }
 
-/** Escape text placed into the prompt bar markup. */
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>
-  )[c]);
+/** A prompt as the bar lays it out: its label's width in GUI pixels. */
+export interface MeasuredPrompt extends GamepadPrompt {
+  labelWidth: number;
 }
 
-/** Markup for a row of prompts (symbol followed by its label). */
-export function renderPromptsHtml(prompts: GamepadPrompt[], family: PadFamily, size: number = 22, padId?: string): string {
-  return prompts.map((p) => (
-    `<span class="kotorjs-pad-prompt" title="${escapeHtml(glyphName(p.button, family, padId))}">` +
-      glyphSvg(p.button, family, size) +
-      `<span class="kotorjs-pad-prompt-label">${escapeHtml(p.label)}</span>` +
-    `</span>`
-  )).join('');
+/** Where a prompt goes: its symbol's top-left and its label's left edge, GUI pixels from the view's top-left. */
+export interface PromptPlacement {
+  prompt: GamepadPrompt;
+  glyphX: number;
+  glyphY: number;
+  labelX: number;
+  /** Vertical centre of the row. */
+  centerY: number;
 }
 
-const BAR_STYLE = [
-  'position:absolute',
-  'right:16px',
-  'bottom:14px',
-  'display:flex',
-  'flex-wrap:wrap',
-  'justify-content:flex-end',
-  'gap:6px 14px',
-  'max-width:calc(100% - 32px)',
-  'padding:6px 12px',
-  'border-radius:8px',
-  'background:rgba(0,0,0,0.55)',
-  'color:#e8e8e8',
-  "font:600 13px 'Roboto', Arial, sans-serif",
-  'pointer-events:none',
-  'user-select:none',
-  'z-index:10',
-].join(';');
+export interface PromptBarLayout {
+  /** The bar's backing, GUI pixels from the view's top-left. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  items: PromptPlacement[];
+}
 
-const ITEM_STYLE = '.kotorjs-pad-prompt{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.kotorjs-pad-prompt svg{flex:none}';
+/** Symbol size, spacing and margins of the prompt bar, in GUI pixels. */
+export const PROMPT_BAR = {
+  glyph: 22,
+  labelGap: 6,
+  itemGap: 14,
+  rowGap: 6,
+  padX: 12,
+  padY: 6,
+  right: 16,
+  bottom: 14,
+} as const;
 
 /**
- * Small overlay in the corner of the game view that shows the buttons for the
- * current screen, drawn for the connected pad's family. Shown only while the
- * pad is the active input.
+ * Lay the prompts out right-aligned in the bottom-right corner of a
+ * `viewWidth` × `viewHeight` view, wrapping onto more rows (upward) when
+ * they don't fit across it.
+ */
+export function layoutPromptBar(prompts: MeasuredPrompt[], viewWidth: number, viewHeight: number): PromptBarLayout | undefined {
+  if(!prompts.length || !(viewWidth > 0) || !(viewHeight > 0)) return undefined;
+  const B = PROMPT_BAR;
+  const maxRow = Math.max(B.glyph, viewWidth - B.right * 2 - B.padX * 2);
+  const widthOf = (p: MeasuredPrompt) => B.glyph + (p.labelWidth > 0 ? B.labelGap + p.labelWidth : 0);
+  const rows: MeasuredPrompt[][] = [];
+  let row: MeasuredPrompt[] = [];
+  let rowWidth = 0;
+  for(const p of prompts){
+    const w = widthOf(p);
+    const next = row.length ? rowWidth + B.itemGap + w : w;
+    if(row.length && next > maxRow){
+      rows.push(row);
+      row = [p];
+      rowWidth = w;
+    }else{
+      row.push(p);
+      rowWidth = next;
+    }
+  }
+  if(row.length) rows.push(row);
+  const rowWidths = rows.map((r) => r.reduce((sum, p, i) => sum + (i ? B.itemGap : 0) + widthOf(p), 0));
+  const contentWidth = Math.max(...rowWidths);
+  const width = contentWidth + B.padX * 2;
+  const height = rows.length * B.glyph + (rows.length - 1) * B.rowGap + B.padY * 2;
+  const x = viewWidth - B.right - width;
+  const y = viewHeight - B.bottom - height;
+  const items: PromptPlacement[] = [];
+  rows.forEach((r, ri) => {
+    // Each row is right-aligned inside the bar.
+    let cx = x + B.padX + (contentWidth - rowWidths[ri]);
+    const top = y + B.padY + ri * (B.glyph + B.rowGap);
+    for(const p of r){
+      items.push({ prompt: { button: p.button, label: p.label }, glyphX: cx, glyphY: top, labelX: cx + B.glyph + B.labelGap, centerY: top + B.glyph / 2 });
+      cx += widthOf(p) + B.itemGap;
+    }
+  });
+  return { x, y, width, height, items };
+}
+
+/**
+ * The corner bar of the game view that shows the buttons for the current
+ * screen, drawn for the connected pad's family in the game canvas. Shown
+ * only while the pad is the active input.
  */
 export class GamepadPromptBar {
-  element: HTMLDivElement | undefined;
-  private lastKey: string = '';
-
-  /** Attach to `host` (created on first use; no-op without a DOM). */
-  private ensureElement(host: HTMLElement | null | undefined): HTMLDivElement | undefined {
-    if(typeof document === 'undefined' || !host) return undefined;
-    if(this.element && this.element.parentElement === host) return this.element;
-
-    if(!this.element){
-      const el = document.createElement('div');
-      el.className = 'kotorjs-pad-prompts';
-      el.setAttribute('style', BAR_STYLE);
-      el.setAttribute('aria-live', 'polite');
-      const style = document.createElement('style');
-      style.textContent = ITEM_STYLE;
-      el.appendChild(style);
-      const row = document.createElement('div');
-      row.className = 'kotorjs-pad-prompt-row';
-      row.setAttribute('style', 'display:contents');
-      el.appendChild(row);
-      this.element = el;
-    }
-    if(getComputedStyle(host).position === 'static'){
-      host.style.position = 'relative';
-    }
-    host.appendChild(this.element);
-    this.lastKey = '';
-    return this.element;
-  }
+  readonly layer = new PadOverlayLayer(PAD_OVERLAY_RENDER_ORDER + 1);
 
   /** Show `prompts` for `family`, or hide the bar when `prompts` is empty. */
-  update(host: HTMLElement | null | undefined, prompts: GamepadPrompt[], family: PadFamily, padId?: string){
-    const visible = prompts.length > 0;
-    if(!visible && !this.element) return;
-    const el = this.ensureElement(host);
-    if(!el) return;
-
-    const key = visible ? family + '|' + (padId ?? '') + '|' + prompts.map((p) => p.button + ':' + p.label).join(',') : '';
-    if(key === this.lastKey) return;
-    this.lastKey = key;
-
-    el.style.display = visible ? 'flex' : 'none';
-    const row = el.querySelector('.kotorjs-pad-prompt-row');
-    if(row){
-      row.innerHTML = visible ? renderPromptsHtml(prompts, family, 22, padId) : '';
+  update(prompts: GamepadPrompt[], family: PadFamily){
+    if(!prompts.length){
+      this.hide();
+      return;
     }
+    const layer = this.layer;
+    const measured = prompts.map((p) => ({ ...p, labelWidth: layer.measure(p.label).width }));
+    const layout = layoutPromptBar(measured, layer.viewWidth, layer.viewHeight);
+    layer.begin();
+    if(layout){
+      const palette = guiTextPalette();
+      layer.rect(layout.x, layout.y, layout.width, layout.height, BACKING, 0.55);
+      for(const item of layout.items){
+        layer.glyph(item.prompt.button, family, item.glyphX, item.glyphY, PROMPT_BAR.glyph);
+        layer.text(item.prompt.label, item.labelX, item.centerY, palette.standard);
+      }
+    }
+    layer.end();
   }
 
   hide(){
-    if(this.element && this.lastKey !== ''){
-      this.element.style.display = 'none';
-      this.lastKey = '';
-    }
+    this.layer.hide();
   }
 }
+
+const BACKING = { r: 0, g: 0, b: 0 };
