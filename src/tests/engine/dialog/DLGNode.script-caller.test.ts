@@ -10,7 +10,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     TwoDAManager: { datatables: new Map() },
     NWScript: { Load: jest.fn() },
     GameObjectManager: { GetObjectByTag: jest.fn() },
-    PartyManager: { party: [] },
+    PartyManager: { party: [] as any[] },
   },
 }));
 jest.mock('@engine/audio', () => ({ AudioEmitter: class {} }));
