@@ -19,6 +19,7 @@ import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
 import { Keyboard } from "@engine/controls/Keyboard";
 import { GamePad } from "@engine/controls/GamePad";
 import { resolvePadFamily } from "@engine/controls/gamepad-glyphs";
+import { setPadTextFamily } from "@engine/controls/padKeyName";
 import { computePrompts, GamepadPromptBar, type GamepadPromptContext } from "@engine/controls/GamepadPrompts";
 import { GamepadButtonGlyphs, placeButtonGlyphs, type GlyphPlacement } from "@engine/controls/GamepadButtonGlyphs";
 import { GamepadQuickMenu, type QuickMenuAvailability, type QuickMenuEntry } from "@engine/controls/GamepadQuickMenu";
@@ -781,6 +782,8 @@ export class IngameControls {
     this.quickMenu.render(host, this.quickMenuAvailability(), family);
     // A simulated pad keeps its prompts up while the mouse is in use.
     const padInputActive = this.controllerHidesCursor || !!GamePad.simulatedFamily;
+    // Key tokens in game text (PRESS <Pause> TO CONTINUE) name the pad button while it is in use.
+    setPadTextFamily(this.gamePad.gamePad && padInputActive && !this.touchInputActive ? family : undefined, this.gamePad.gamePad?.id);
     if(!enabled || !this.gamePad.gamePad || !padInputActive || this.touchInputActive || this.quickMenu.isOpen){
       this.padPrompts.hide();
       this.padButtonGlyphs.hide();
@@ -792,7 +795,7 @@ export class IngameControls {
     const onControls = new Set<string>();
     for(const p of placements) for(const b of p.buttons) onControls.add(b);
     const prompts = computePrompts(this.getGamepadPromptContext()).filter((p) => !onControls.has(p.button));
-    this.padPrompts.update(host, prompts, family);
+    this.padPrompts.update(host, prompts, family, this.gamePad.gamePad?.id);
   }
 
   /** Where the open menu's pad button symbols go, in CSS pixels inside `host`. */

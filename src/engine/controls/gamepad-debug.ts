@@ -88,11 +88,11 @@ export function getPromptsEnabled(): boolean {
 }
 
 /** Button name for a standard-layout index, in the given family's terms. */
-export function padButtonName(index: number, family: PadFamily): string {
+export function padButtonName(index: number, family: PadFamily, padId?: string): string {
   const key = STANDARD_BUTTONS[index];
   if(!key) return `Button ${index}`;
   if(key === 'home') return family === 'playstation' ? 'PS' : 'Guide';
-  return glyphName(key, family);
+  return glyphName(key, family, padId);
 }
 
 function describePad(pad: Gamepad, activeIndex: number): PadDebugInfo {
@@ -133,7 +133,7 @@ export function getGamepadDebugSnapshot(): GamepadDebugSnapshot {
       shownFamily,
       buttons: pad.buttons.map((b, i) => ({
         index: i,
-        name: padButtonName(i, shownFamily),
+        name: padButtonName(i, shownFamily, pad.id),
         pressed: !!b?.pressed,
         value: b?.value ?? 0,
       })),

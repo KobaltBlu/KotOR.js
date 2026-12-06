@@ -27,6 +27,7 @@ export function computePrompts(ctx: GamepadPromptContext): GamepadPrompt[] {
         { button: 'lt', label: 'Prev Target' },
         { button: 'rt', label: 'Next Target' },
         { button: 'dpad_horizontal', label: 'Actions' },
+        { button: 'back', label: 'Pause' },
         { button: 'start', label: 'Options' },
       ];
     case 'actionPanel':
@@ -72,9 +73,9 @@ function escapeHtml(text: string): string {
 }
 
 /** Markup for a row of prompts (symbol followed by its label). */
-export function renderPromptsHtml(prompts: GamepadPrompt[], family: PadFamily, size: number = 22): string {
+export function renderPromptsHtml(prompts: GamepadPrompt[], family: PadFamily, size: number = 22, padId?: string): string {
   return prompts.map((p) => (
-    `<span class="kotorjs-pad-prompt" title="${escapeHtml(glyphName(p.button, family))}">` +
+    `<span class="kotorjs-pad-prompt" title="${escapeHtml(glyphName(p.button, family, padId))}">` +
       glyphSvg(p.button, family, size) +
       `<span class="kotorjs-pad-prompt-label">${escapeHtml(p.label)}</span>` +
     `</span>`
@@ -139,20 +140,20 @@ export class GamepadPromptBar {
   }
 
   /** Show `prompts` for `family`, or hide the bar when `prompts` is empty. */
-  update(host: HTMLElement | null | undefined, prompts: GamepadPrompt[], family: PadFamily){
+  update(host: HTMLElement | null | undefined, prompts: GamepadPrompt[], family: PadFamily, padId?: string){
     const visible = prompts.length > 0;
     if(!visible && !this.element) return;
     const el = this.ensureElement(host);
     if(!el) return;
 
-    const key = visible ? family + '|' + prompts.map((p) => p.button + ':' + p.label).join(',') : '';
+    const key = visible ? family + '|' + (padId ?? '') + '|' + prompts.map((p) => p.button + ':' + p.label).join(',') : '';
     if(key === this.lastKey) return;
     this.lastKey = key;
 
     el.style.display = visible ? 'flex' : 'none';
     const row = el.querySelector('.kotorjs-pad-prompt-row');
     if(row){
-      row.innerHTML = visible ? renderPromptsHtml(prompts, family) : '';
+      row.innerHTML = visible ? renderPromptsHtml(prompts, family, 22, padId) : '';
     }
   }
 
