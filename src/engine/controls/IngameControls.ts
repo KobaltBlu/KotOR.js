@@ -32,6 +32,7 @@ import { SaveGame } from "@engine/save/SaveGame";
 import {
   createPlayerCamRelativeState,
   setPlayerAxes,
+  applyStickAxes,
 } from "@engine/controls/player-cam-relative-control";
 import { EventManager } from "@engine/managers/EventManager";
 import type { Creature } from "@engine/module/Creature";
@@ -194,6 +195,12 @@ export class IngameControls {
   gamePad: GamePad;
 
   gamePadMovement: boolean = false;
+  /**
+   * The left stick has set the player's movement axes and they have not been
+   * cleared yet. Kept across frames, so a release while the stick isn't read
+   * (a menu up) still clears them once it is.
+   */
+  padHoldsAxes: boolean = false;
 
   /** Touch stick is driving the party leader this frame (keyboard idle must not zero it). */
   touchMovement: boolean = false;
@@ -1720,16 +1727,13 @@ export class IngameControls {
                   followee.cancelLocomotionActions();
                 }
                 // stick: -y forward, x right (left_right / up_down)
-                setPlayerAxes(ctrl, -ly, lx, !!followee.walk);
+                this.padHoldsAxes = applyStickAxes(ctrl, lx, ly, !!followee.walk, this.padHoldsAxes);
                 followee.controlled = true;
                 GameState.scene_cursor_holder.visible = false;
                 this.gamePadMovement = true;
               }
-            }else if(this.gamePadMovement){
-              this.gamePadMovement = false;
-              if(followee.playerControl){
-                setPlayerAxes(followee.playerControl, 0, 0, !!followee.playerControl.walking);
-              }
+            }else if(this.padHoldsAxes && followee.playerControl){
+              this.padHoldsAxes = applyStickAxes(followee.playerControl, 0, 0, !!followee.playerControl.walking, true);
             }
           }
         }

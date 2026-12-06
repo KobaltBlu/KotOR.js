@@ -182,6 +182,29 @@ export function setPlayerAxes(
   state.active = Math.abs(state.axisForward) > 1e-4 || Math.abs(state.axisRight) > 1e-4;
 }
 
+/**
+ * The left stick for one frame (x right, y down, as the pad reports them).
+ * Pushed, it sets both axes; on the frame it is let go after moving the
+ * player, it clears both. The movement keys only reset the forward axis, so
+ * a sideways push left behind would keep the player drifting. A stick that
+ * was already idle leaves the axes to the keys. Returns whether the stick is
+ * moving the player.
+ */
+export function applyStickAxes(
+  state: PlayerCamRelativeState,
+  x: number,
+  y: number,
+  walking: boolean,
+  wasMoving: boolean
+): boolean {
+  if(x || y){
+    setPlayerAxes(state, -y, x, walking);
+    return true;
+  }
+  if(wasMoving) setPlayerAxes(state, 0, 0, walking);
+  return false;
+}
+
 function clampAxis(v: number): number {
   if(!Number.isFinite(v)) return 0;
   if(v > 1) return 1;
