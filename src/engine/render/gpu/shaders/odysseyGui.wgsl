@@ -32,9 +32,14 @@ struct VsOut {
 @group(0) @binding(3) var edgeNoise: texture_2d<f32>;
 @group(0) @binding(4) var repeatSampler: sampler;
 
-// Edge fade: the band (fraction of the quad) the art fades over, and how far it warps.
-const EDGE_BAND = 0.175;
-const EDGE_WARP = 0.036;
+// Edge fade: the band (fraction of the quad) the art fades over, how far it
+// warps, the size of its blotches (noise tiles per quad width) and how dark
+// the rim gets where the art thins out, like pigment pooling as watercolour dries.
+const EDGE_BAND = 0.24;
+const EDGE_WARP = 0.045;
+const EDGE_BLOTCH = 0.55;
+const EDGE_RIM = 0.4;
+
 // The two noise copies' drift, in noise tiles per second.
 const EDGE_DRIFT_A = vec2<f32>(0.011, 0.006);
 const EDGE_DRIFT_B = vec2<f32>(-0.008, 0.010);
@@ -69,8 +74,9 @@ fn backgroundOverVoid(in: VsOut, uvDx: vec2<f32>, uvDy: vec2<f32>) -> vec4<f32> 
   let t = in.highlightTint.z;
   // Noise in the quad's own units (a 4:3 background), so it looks the same at any resolution.
   let p = q * vec2<f32>(1.0, 0.75);
-  let a = textureSampleLevel(edgeNoise, repeatSampler, p + fract(EDGE_DRIFT_A * t), 0.0) - 0.5;
-  let b = textureSampleLevel(edgeNoise, repeatSampler, p + fract(EDGE_DRIFT_B * t), 0.0) - 0.5;
+  let n = p * EDGE_BLOTCH;
+  let a = textureSampleLevel(edgeNoise, repeatSampler, n + fract(EDGE_DRIFT_A * t), 0.0) - 0.5;
+  let b = textureSampleLevel(edgeNoise, repeatSampler, n + fract(EDGE_DRIFT_B * t), 0.0) - 0.5;
   // Summed copies scaled by 1/sqrt(2) keep the noise's contrast as they slide.
   let warpNoise = (a.xy + b.xy) * 0.7071;
   let edgeValue = (a.z + b.w) * 0.7071 + 0.5;
@@ -81,7 +87,9 @@ fn backgroundOverVoid(in: VsOut, uvDx: vec2<f32>, uvDy: vec2<f32>) -> vec4<f32> 
   // The centre stays opaque; the transition takes the noise's profile.
   let noisyEdge = mix(edgeValue, 1.0, grad);
   let alpha = clamp(grad + noisyEdge * gradInv * grad, 0.0, 1.0);
-  return vec4<f32>(tex.rgb, tex.a * alpha * in.modeOpacity.y);
+  // A darker rim where the art thins out.
+  let rim = 4.0 * alpha * (1.0 - alpha);
+  return vec4<f32>(tex.rgb * (1.0 - EDGE_RIM * rim), tex.a * alpha * in.modeOpacity.y);
 }
 
 @fragment

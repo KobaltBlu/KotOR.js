@@ -130,6 +130,18 @@ export interface GuiVoidSource {
   godRayRotation: { x: number; y: number };
   /** Each fog layer's scroll in tiles: far xy, mid xy, near xy. */
   fogScroll: readonly number[];
+  /** 0 steel fog, 1 space (stars behind the fog). */
+  space: number;
+  /** Seconds the stars twinkle by (wraps hourly). */
+  seconds: number;
+  /** Screen pixels per 1080-line pixel, so stars keep their density at any resolution. */
+  pixelScale: number;
+  /** Each star layer's drift in cells: far xy, mid xy, near xy. */
+  starOffset: readonly number[];
+  /** Each mote layer's drift in cells: far xy, mid xy, near xy. */
+  moteOffset: readonly number[];
+  /** How far the whole wash is graded toward `color`, 0..1. */
+  grade: number;
 }
 
 /** Name prefix of {@link GuiMask} textures. */

@@ -26,7 +26,10 @@ import {
   type PadDirection,
   type PadRect,
 } from "@engine/gui/padNavigation";
-import { GUI_FOG_VOLUME, fogScrollOffsets } from "@engine/gui/guiVoid";
+import {
+  GUI_FOG_VOLUME, GUI_VOID_PALETTE, fogScrollOffsets, moteOffsets, starOffsets,
+} from "@engine/gui/guiVoid";
+import { getSpaceMenus } from "@engine/gui/spaceMenuSetting";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
@@ -116,6 +119,16 @@ export class GameMenu {
     godRayRotation: new Vector2(1, 0),
     /** Each fog layer's drift in tiles: far xy, mid xy, near xy. */
     fogScroll: [0, 0, 0, 0, 0, 0],
+    /** Space menus (GUI Options): stars over the fog. */
+    space: false,
+    seconds: 0,
+    pixelScale: 1,
+    /** Each star layer's drift in cells: far xy, mid xy, near xy. */
+    starOffset: [0, 0, 0, 0, 0, 0],
+    /** Each mote layer's drift in cells: far xy, mid xy, near xy. */
+    moteOffset: [0, 0, 0, 0, 0, 0],
+    /** How far the wash is graded toward `color` (TSL's warmer void). */
+    grade: 0,
   };
 
   engineMode: EngineMode = EngineMode.GUI;
@@ -312,6 +325,12 @@ export class GameMenu {
         get intensity() { return state.intensity; },
         get godRayRotation() { return state.godRayRotation; },
         get fogScroll() { return state.fogScroll; },
+        get space() { return state.space ? 1 : 0; },
+        get seconds() { return state.seconds; },
+        get pixelScale() { return state.pixelScale; },
+        get starOffset() { return state.starOffset; },
+        get moteOffset() { return state.moteOffset; },
+        get grade() { return state.grade; },
       };
       GUI_RENDER_TARGETS.set(voidName, voidSource);
       this.backgroundVoidSprite.userData.guiSprite = {
@@ -326,7 +345,8 @@ export class GameMenu {
       this.backgroundSprite.userData.guiSprite = {
         get texture() { return menu.background; },
         color: { r: 1, g: 1, b: 1 }, opacity: 1,
-        minX: -800, maxX: 800, minY: -600, maxY: 600, edgeFade: !!this.voidFill,
+        minX: -800, maxX: 800, minY: -600, maxY: 600,
+        get edgeFade() { return menu.voidFill; },
         get time() { return menu.context.deltaTimeFixed; },
       } satisfies GuiSprite;
       this.backgroundSprite.position.z = -5;
@@ -436,6 +456,14 @@ export class GameMenu {
       const rayAngle = t * 0.025;
       state.godRayRotation.set(Math.cos(rayAngle), Math.sin(rayAngle));
       fogScrollOffsets(t, state.fogScroll);
+      state.space = getSpaceMenus();
+      state.seconds = ((t % 3600) + 3600) % 3600;
+      state.pixelScale = viewportHeight / 1080;
+      starOffsets(t, state.starOffset);
+      moteOffsets(t, state.moteOffset);
+      const palette = GameState.GameKey == GameEngineType.TSL ? GUI_VOID_PALETTE.tsl : GUI_VOID_PALETTE.kotor;
+      state.color.setRGB(palette.color[0], palette.color[1], palette.color[2]);
+      state.grade = palette.grade;
 
       const sprite = this.backgroundVoidSprite;
       if(sprite.scale.x !== viewportWidth || sprite.scale.y !== viewportHeight){
