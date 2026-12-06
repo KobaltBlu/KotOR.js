@@ -8,6 +8,7 @@ import type { MenuManager } from "@engine/managers/MenuManager";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
 import { GUIControl } from "@engine/gui/GUIControl";
+import { getMenuEdgeFade } from "@engine/gui/menuEdgeFadeSetting";
 import { GUIControlFactory } from "@engine/gui/GUIControlFactory";
 import { commitGuiTransform, freezeGuiTree } from "@engine/gui/guiMatrix";
 import { BitWise } from "@core/utility/BitWise";
@@ -189,12 +190,13 @@ export class GameMenu {
    * Fade a control's fill out at its edges into the menu void, across `band`
    * (a fraction of the fill), so 4:3 art doesn't end in a hard line on a
    * wide screen. Only over the void: without it there's nothing to fade to.
+   * Follows the Fade Menu Edges option (TSL's GUI Options) live.
    */
   protected fadeEdgesOverVoid(control: GUIControl, band: number): void {
     const chrome = control?.chrome;
     if(!chrome || !this.voidFill || !(band > 0)) return;
     const menu = this;
-    chrome.edgeFade = band;
+    Object.defineProperty(chrome, 'edgeFade', { get: () => getMenuEdgeFade() ? band : 0, configurable: true });
     Object.defineProperty(chrome, 'time', { get: () => menu.context.deltaTimeFixed, configurable: true });
   }
 
