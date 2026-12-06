@@ -2,13 +2,15 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUISlider, GUICheckBox } from "@engine/gui";
 import type { GFFObject } from "@core/resource/GFFObject";
+import type { GFFStruct } from "@core/resource/GFFStruct";
 import {
-  filterGuiControls, findGuiControl, getGuiControlExtent, setGuiControlExtent, setGuiControlTag,
-  setGuiControlText, setGuiMoveTo,
+  cloneGuiControl, filterGuiControls, findGuiControl, getGuiControlExtent, getGuiControlsField, getMaxGuiControlId,
+  setGuiControlExtent, setGuiControlId, setGuiControlTag, setGuiControlText, setGuiMoveTo,
 } from "@engine/gui/guiLayoutEdit";
 import { GUI_MOVETO_NONE_ID } from "@engine/gui/guiControlSchema";
 import { TouchHudMode, getTouchHudMode, setTouchHudMode } from "@engine/games/mobile-hud/touch-hud-setting";
 import { SPACE_MENUS_DEFAULT, getSpaceMenus, setSpaceMenus } from "@engine/gui/spaceMenuSetting";
+import { SKIP_INTRO_DEFAULT, getSkipIntro, setSkipIntro } from "@engine/runtime/skipIntroSetting";
 import {
   GUI_SCALE_DEFAULT, applyGUIScale, getGUIScale, guiScaleToSlider, setGUIScale, sliderToGUIScale,
 } from "@engine/gui/guiScaleSetting";
@@ -31,14 +33,16 @@ const DESC_TOUCH_HUD = 'Large on-screen buttons for playing with a touch screen.
 const SPACE_MENUS_TEXT = 'Space Menus';
 const DESC_SPACE_MENUS = 'Stars drift through the fog behind the menus. '
   + 'When off, the menus show the fog alone.';
+const SKIP_INTRO_TEXT = 'Skip Intro';
+const DESC_SKIP_INTRO = 'Starts the game at the main menu, without the opening logo movies and the legal screen.';
 
 /**
  * GUIOptions class.
  *
  * Code-only menu (no .gui of its own): reuses the graphics options layout,
  * keeping only the title, description, default/back buttons, a slider that
- * sets the in-game interface scale and checkboxes for the touch HUD and
- * space menus.
+ * sets the in-game interface scale and checkboxes for the touch HUD, space
+ * menus and skipping the intro.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -53,6 +57,7 @@ export class GUIOptions extends GameMenu {
   LBL_GUISCALE: GUILabel;
   CB_TOUCHHUD: GUICheckBox;
   CB_SPACEMENUS: GUICheckBox;
+  CB_SKIPINTRO: GUICheckBox;
   LB_DESC: GUIListBox;
   BTN_DEFAULT: GUIButton;
   BTN_BACK: GUIButton;
@@ -98,32 +103,39 @@ export class GUIOptions extends GameMenu {
       }
     }
 
-    // Space menus sits under the touch HUD, the last control before Default.
+    // Space menus and skip intro stack under the touch HUD, above Default.
     const space = findGuiControl(gff, 'CB_GRASS');
+    let skip: GFFStruct | undefined;
     if(space){
+      // Skip intro is a copy of the space checkbox, made before it is renamed.
+      skip = cloneGuiControl(space);
+      setGuiControlId(skip, getMaxGuiControlId(gff) + 1);
+      setGuiControlTag(skip, 'CB_SKIPINTRO');
+      setGuiControlText(skip, SKIP_INTRO_TEXT);
+      getGuiControlsField(gff)?.addChildStruct(skip);
       setGuiControlTag(space, 'CB_SPACEMENUS');
       setGuiControlText(space, SPACE_MENUS_TEXT);
-      if(touch){
-        const touchExtent = getGuiControlExtent(touch);
-        setGuiControlExtent(space, {
-          left: touchExtent.left, width: touchExtent.width, height: touchExtent.height,
-          top: touchExtent.top + touchExtent.height + CHECKBOX_GAP,
-        });
-      }
     }
 
-    const last = space ?? touch;
-    const lastId = last?.getFieldByLabel('ID')?.getValue();
-    if(touch && space){
-      const touchId = touch.getFieldByLabel('ID')?.getValue();
-      if(typeof lastId === 'number') setGuiMoveTo(touch, 'DOWN', lastId);
-      setGuiMoveTo(space, 'UP', typeof touchId === 'number' ? touchId : GUI_MOVETO_NONE_ID);
+    const stack = [touch, space, skip].filter((c): c is GFFStruct => !!c);
+    const idOf = (c?: GFFStruct) => {
+      const id = c?.getFieldByLabel('ID')?.getValue();
+      return typeof id === 'number' ? id : GUI_MOVETO_NONE_ID;
+    };
+    for(let i = 1; i < stack.length; i++){
+      const above = getGuiControlExtent(stack[i - 1]);
+      setGuiControlExtent(stack[i], {
+        left: above.left, width: above.width, height: above.height,
+        top: above.top + above.height + CHECKBOX_GAP,
+      });
+      setGuiMoveTo(stack[i - 1], 'DOWN', idOf(stack[i]));
+      setGuiMoveTo(stack[i], 'UP', idOf(stack[i - 1]));
     }
+    const last = stack[stack.length - 1];
     if(last){
       const defaultBtn = findGuiControl(gff, 'BTN_DEFAULT');
-      const defaultId = defaultBtn?.getFieldByLabel('ID')?.getValue();
-      setGuiMoveTo(last, 'DOWN', typeof defaultId === 'number' ? defaultId : GUI_MOVETO_NONE_ID);
-      if(defaultBtn && typeof lastId === 'number') setGuiMoveTo(defaultBtn, 'UP', lastId);
+      setGuiMoveTo(last, 'DOWN', idOf(defaultBtn));
+      if(defaultBtn) setGuiMoveTo(defaultBtn, 'UP', idOf(last));
     }
   }
 
@@ -162,6 +174,7 @@ export class GUIOptions extends GameMenu {
         this.setScaleValue(GUI_SCALE_DEFAULT);
         this.CB_TOUCHHUD?.setValue(0);
         this.CB_SPACEMENUS?.setValue(SPACE_MENUS_DEFAULT ? 1 : 0);
+        this.CB_SKIPINTRO?.setValue(SKIP_INTRO_DEFAULT ? 1 : 0);
       });
 
       if(this.CB_TOUCHHUD){
@@ -174,6 +187,11 @@ export class GUIOptions extends GameMenu {
       if(this.CB_SPACEMENUS){
         this.CB_SPACEMENUS.onValueChanged = (value: number) => setSpaceMenus(!!value);
         this.CB_SPACEMENUS.addEventListener('hover', () => this.setDescription(DESC_SPACE_MENUS));
+      }
+
+      if(this.CB_SKIPINTRO){
+        this.CB_SKIPINTRO.onValueChanged = (value: number) => setSkipIntro(!!value);
+        this.CB_SKIPINTRO.addEventListener('hover', () => this.setDescription(DESC_SKIP_INTRO));
       }
 
       this.SLI_GUISCALE.onValueChanged = (value: number) => this.onScaleSliderChanged(value);
@@ -191,6 +209,7 @@ export class GUIOptions extends GameMenu {
     this.setScaleValue(getGUIScale());
     this.CB_TOUCHHUD?.setValue(getTouchHudMode() === TouchHudMode.On ? 1 : 0);
     this.CB_SPACEMENUS?.setValue(getSpaceMenus() ? 1 : 0);
+    this.CB_SKIPINTRO?.setValue(getSkipIntro() ? 1 : 0);
     this.setDescription(DESC_GUI_SCALE);
   }
 
