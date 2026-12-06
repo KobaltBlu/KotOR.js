@@ -18,6 +18,7 @@ import type { Trigger } from "@engine/module/Trigger";
 import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
+import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { hasVisualLos } from "@engine/pathfinding/visual-los";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
@@ -1218,7 +1219,8 @@ export class GameObjectManager {
 
     if(isDoor(obj)){
       const door = obj as Door;
-      if(door.isOpen()){
+      // Only a closed door is a target: open and destroyed doors are not.
+      if(door.openState !== ModuleDoorOpenState.CLOSED){
         return { ok: false, hostile: false };
       }
       if(!door.isUseable()){

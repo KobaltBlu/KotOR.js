@@ -21,6 +21,8 @@ export function resolveDoorAnimation(
   switch(animationConstant){
     case ModuleDoorAnimState.DEFAULT:       // 10000, //327 -
       return animationIdMap.get(327);
+    case ModuleDoorAnimState.DEAD:          // 10072, //330 - destroyed
+      return animationIdMap.get(330);
     case ModuleDoorAnimState.OPENED1:       // 10050, //331 -
       return animationIdMap.get(331);
     case ModuleDoorAnimState.OPENED2:       // 10051, //332 -

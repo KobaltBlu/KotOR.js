@@ -29,6 +29,7 @@ import { ModuleDoorAnimState } from "@core/enums/module/ModuleDoorAnimState";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { ModuleDoorInteractSide } from "@core/enums/module/ModuleDoorInteractSide";
 import { resolveDoorAnimation } from "@engine/module/animation/resolveDoorAnimation";
+
 // import { AppearanceManager, InventoryManager, MenuManager, GameObjectManager, PartyManager, TwoDAManager, FactionManager } from "@engine/managers";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -43,6 +44,9 @@ import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { GameEffectFactory } from "@engine/effects/GameEffectFactory";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+
+/** Seconds between a door's death and its removal from the area. */
+export const DOOR_DESTROY_DELAY_SEC = 2;
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { ModulePlaceableObjectSound, SkillType } from "@core/enums";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
@@ -504,7 +508,11 @@ export class Door extends GameObject {
       return;
     }
 
-    // DESTROYED / other
+    if(openState == ModuleDoorOpenState.DESTROYED){
+      this.setAnimationState(ModuleDoorAnimState.DEAD);
+      return;
+    }
+
     this.setAnimationState(ModuleDoorAnimState.DEFAULT);
   }
 
@@ -721,6 +729,32 @@ export class Door extends GameObject {
     // EventHandler death — SetOpenState(3)
     this.setOpenState(ModuleDoorOpenState.DESTROYED, true);
 
+    // Two seconds later a destroyable door is removed from the area, unless
+    // it leads to another area, which stays destroyed and passable.
+    if(this.isDestroyable && !this.isLinked()){
+      this.scheduleDestroy(DOOR_DESTROY_DELAY_SEC);
+    }
+
+  }
+
+  /** True when the door leads to another area or module (LinkedToFlags 1 or 2). */
+  isLinked(): boolean {
+    return this.linkedToFlags == 1 || this.linkedToFlags == 2;
+  }
+
+  /** Queue the destroy event `seconds` of game time from now. */
+  private scheduleDestroy(seconds: number){
+    const timeManager = GameState.module?.timeManager;
+    if(!timeManager){
+      this.destroy();
+      return;
+    }
+    const when = timeManager.getFutureTimeFromSeconds(seconds);
+    const event = new GameState.GameEventFactory.EventDestroyObject();
+    event.setObject(this);
+    event.setDay(when.pauseDay);
+    event.setTime(when.pauseTime);
+    GameState.module.addEvent(event);
   }
 
   closeDoor(object: GameObject){
@@ -955,6 +989,12 @@ export class Door extends GameObject {
               case ModuleDoorAnimState.CLOSED:
                 this.setAnimationState(ModuleDoorAnimState.CLOSED);
               break;
+              case ModuleDoorAnimState.DEAD:
+                if(this.alsoOpenState === ModuleDoorOpenState.DESTROYED){
+                  this.moveToNextOpenState();
+                }
+                this.setAnimationState(ModuleDoorAnimState.DEAD);
+              break;
 
               //transition animations
               case ModuleDoorAnimState.OPENING1:
@@ -994,6 +1034,7 @@ export class Door extends GameObject {
     this.animStateInfo.started = false;
     if(animState == ModuleDoorAnimState.CLOSED) this.animStateInfo.loop = true;
     if(animState == ModuleDoorAnimState.DEFAULT) this.animStateInfo.loop = true;
+    if(animState == ModuleDoorAnimState.DEAD) this.animStateInfo.loop = true;
     if(this.model) this.model.stopAnimation();
   }
 
