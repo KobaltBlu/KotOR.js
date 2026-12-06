@@ -109,6 +109,8 @@ export class GpuAreaView {
   static instance: GpuAreaView | null = null;
   /** Machinima takes: draw no HUD, menus, cursor or floating text (fades still draw). */
   static hideHud = false;
+  /** Machinima takes: skip the Force Speed / swoop speed blur, which smears recordings. */
+  static suppressSpeedBlur = false;
   /** Machinima letterbox: the frame's aspect (e.g. 2.39) with black bars outside it, or null for none. */
   static letterboxAspect: number | null = null;
   /**
@@ -354,7 +356,7 @@ export class GpuAreaView {
   private syncSpeedBlur(): void {
     MotionBlurController.syncMotionBlurRatio();
     this.speedBlur.ratio = MotionBlurController.speedBlurRatio;
-    this.speedBlur.enabled = resolveSpeedBlurPass({
+    this.speedBlur.enabled = !GpuAreaView.suppressSpeedBlur && resolveSpeedBlurPass({
       frameBufferIniEnabled: frameBufferEffectsEnabled(GameState.iniConfig),
       enableSpeedBlur: MotionBlurController.speedBlurEnabled,
       visualizeSpeedBlur: this.screenEffects.speedBlur,

@@ -2,7 +2,7 @@
  * Machinima tracks: validation, camera evaluation and take timing.
  */
 import { Quaternion, Vector3 } from '@math';
-import { validateTrack, trackDuration, type MachinimaTrack, type MachinimaCue } from '@engine/machinima/MachinimaTrack';
+import { validateTrack, trackDuration, DEFAULT_OPTIONS, type MachinimaTrack, type MachinimaCue } from '@engine/machinima/MachinimaTrack';
 import { ease, evaluateCamera, cuesDue, segmentIndex, lookRotation } from '@engine/machinima/trackEval';
 import { MachinimaSession } from '@engine/machinima/MachinimaSession';
 
@@ -142,6 +142,12 @@ describe('validateTrack', () => {
   it('checks frameStep is true or false', () => {
     expect(validateTrack(track({ options: { frameStep: true } })).errors).toEqual([]);
     expect(validateTrack(track({ options: { frameStep: 'yes' } as never })).errors).toContain('options.frameStep must be true or false');
+  });
+
+  it('checks speedBlur is true or false, and leaves it off by default', () => {
+    expect(DEFAULT_OPTIONS.speedBlur).toBe(false);
+    expect(validateTrack(track({ options: { speedBlur: true } })).errors).toEqual([]);
+    expect(validateTrack(track({ options: { speedBlur: 1 } as never })).errors).toContain('options.speedBlur must be true or false');
   });
 
   it('films a game-camera track without keys, for as long as its duration', () => {

@@ -119,7 +119,7 @@ export class MachinimaDirector {
   private static readonly override: LookOverride = { point: new Vector3(), weight: 0 };
   private static timeScaleRamp: Ramp | null = null;
   private static letterboxRamp: (Ramp & { clearAtEnd: boolean }) | null = null;
-  private static saved: { timeScale: number; hideHud: boolean; letterbox: number | null } | null = null;
+  private static saved: { timeScale: number; hideHud: boolean; letterbox: number | null; suppressSpeedBlur: boolean } | null = null;
   /** The output size in place before a take changed it. */
   private static outputSaved: { size: { width: number; height: number } | null } | null = null;
   /** The area placed the camera (and culled for it) this tick. */
@@ -393,7 +393,7 @@ export class MachinimaDirector {
         onGo: () => {
           MachinimaDirector.countdown = 0;
           MachinimaDirector.state = 'playing';
-          MachinimaDirector.beginTake(opts.hideHud);
+          MachinimaDirector.beginTake(opts.hideHud, opts.speedBlur);
           MachinimaDirector.beep(true);
           if (record) {
             try {
@@ -453,7 +453,7 @@ export class MachinimaDirector {
       const session: MachinimaSession = new MachinimaSession(track, {
         onGo: () => {
           MachinimaDirector.state = 'preview';
-          MachinimaDirector.beginTake(options.hideHud ?? opts.hideHud);
+          MachinimaDirector.beginTake(options.hideHud ?? opts.hideHud, opts.speedBlur);
           MachinimaDirector.notify();
         },
         onFrame: (t) => { MachinimaDirector.t = t; },
@@ -675,13 +675,15 @@ export class MachinimaDirector {
     }
   }
 
-  private static beginTake(hideHud: boolean): void {
+  private static beginTake(hideHud: boolean, speedBlur = false): void {
     MachinimaDirector.saved = {
       timeScale: GameState.timeScale,
       hideHud: GpuAreaView.hideHud,
       letterbox: GpuAreaView.letterboxAspect,
+      suppressSpeedBlur: GpuAreaView.suppressSpeedBlur,
     };
     GpuAreaView.hideHud = hideHud;
+    GpuAreaView.suppressSpeedBlur = !speedBlur;
     MachinimaDirector.fadedOut = false;
   }
 
@@ -691,6 +693,7 @@ export class MachinimaDirector {
       GameState.timeScale = saved.timeScale;
       GpuAreaView.hideHud = saved.hideHud;
       GpuAreaView.letterboxAspect = saved.letterbox;
+      GpuAreaView.suppressSpeedBlur = saved.suppressSpeedBlur;
     }
     MachinimaDirector.saved = null;
     MachinimaDirector.timeScaleRamp = null;
