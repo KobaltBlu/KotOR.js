@@ -41,6 +41,10 @@ export class GUIEditBox extends GUIControl {
     this.editValue = typeof this.text?.text === 'string' ? this.text.text : '';
 
     this.addEventListener('click', GUIEditBox._focusClickHandler);
+    // With no physical keyboard in use, the box opens the on-screen one.
+    this.addEventListener('click', () => {
+      this.menu?.openVirtualKeyboard?.(this);
+    });
 
     this.onKeyDown = (e: KeyboardEvent) => {
       if(!this.isFocused()){
@@ -104,7 +108,9 @@ export class GUIEditBox extends GUIControl {
     }
     // Do not trim — preserve spaces while typing (unlike GUIControl.setText).
     const parsed = this.menu ? this.menu.gameStringParse(str) : str;
-    this.editValue = parsed.substr(0, this.maxLength);
+    // The token parse trims; keep the spaces being typed at the end.
+    const trailing = /\s*$/.exec(str)?.[0] ?? '';
+    this.editValue = (parsed.replace(/\s+$/, '') + trailing).substr(0, this.maxLength);
     // Typing resets caret blink so the caret stays visible while editing.
     if(this.isFocused()){
       this.caretVisible = true;

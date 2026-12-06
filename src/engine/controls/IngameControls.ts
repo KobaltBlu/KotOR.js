@@ -20,7 +20,7 @@ import { Keyboard } from "@engine/controls/Keyboard";
 import { GamePad } from "@engine/controls/GamePad";
 import { actionPanelButtonName, shouldRestorePadActionHighlight } from "@engine/controls/padActionHighlight";
 import { resolvePadFamily } from "@engine/controls/gamepad-glyphs";
-import { setPadInputActive } from "@engine/controls/padActiveInput";
+import { setPadInputActive, setTouchInputActive } from "@engine/controls/padActiveInput";
 import { setPadTextFamily } from "@engine/controls/padKeyName";
 import { computePrompts, GamepadPromptBar, type GamepadPromptContext } from "@engine/controls/GamepadPrompts";
 import { GamepadButtonGlyphs, placeButtonGlyphs, type GlyphPlacement } from "@engine/controls/GamepadButtonGlyphs";
@@ -785,6 +785,7 @@ export class IngameControls {
     // A simulated pad keeps its prompts up while the mouse is in use.
     const padInputActive = this.controllerHidesCursor || !!GamePad.simulatedFamily;
     setPadInputActive(!!this.gamePad.gamePad && padInputActive && !this.touchInputActive);
+    setTouchInputActive(this.touchInputActive);
     // Key tokens in game text (PRESS <Pause> TO CONTINUE) name the pad button while it is in use.
     setPadTextFamily(this.gamePad.gamePad && padInputActive && !this.touchInputActive ? family : undefined, this.gamePad.gamePad?.id);
     if(!enabled || !this.gamePad.gamePad || !padInputActive || this.touchInputActive || this.quickMenu.isOpen){

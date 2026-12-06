@@ -115,8 +115,7 @@ export class MenuSaveLoad extends GameMenu {
       return;
     }
     const saveName = this.manager.MenuSaveName;
-    saveName.open();
-    saveName.EDITBOX?.setText?.(replace?.getSaveName?.() ?? '');
+    saveName.openFor(replace?.getSaveName?.() ?? '');
     saveName.onSave = async (name = "") => {
       const trimmed = String(name ?? "").trim();
       await SaveGame.SaveCurrentGame(trimmed, replace ? replace.getSaveNumber() : -1);

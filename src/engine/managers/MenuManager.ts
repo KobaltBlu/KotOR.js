@@ -4,6 +4,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import { EngineMode } from "@engine/enums/engine";
 import type { GUIControl, GameMenu } from "@engine/gui";
+import { MenuVirtualKeyboard } from "@engine/gui/keyboard/MenuVirtualKeyboard";
 import { auditGuiMatrices, flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { applyGUIScale } from "@engine/gui/guiScaleSetting";
 import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
@@ -57,6 +58,7 @@ export class MenuManager {
   static InGameComputer: KOTOR.InGameComputer;
   static InGameComputerCam: KOTOR.InGameComputerCam;
   static InGameConfirm: KOTOR.InGameConfirm;
+  static MenuVirtualKeyboard: MenuVirtualKeyboard;
   static InGameDialog: KOTOR.InGameDialog;
   static InGameOverlay: KOTOR.InGameOverlay;
   static InGamePause: KOTOR.InGamePause;
@@ -444,6 +446,7 @@ export class MenuManager {
           KOTOR.MenuKeyboardMapping, KOTOR.MenuEnhancedGraphics, KOTOR.MenuKeyboardEntry, KOTOR.InGameConfirm,
         ];
       }
+      MenuManager.MenuVirtualKeyboard = await MenuManager.GameMenuLoader(MenuVirtualKeyboard) as MenuVirtualKeyboard;
     }catch(e){
       console.error(e);
     }

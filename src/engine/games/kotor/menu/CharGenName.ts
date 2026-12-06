@@ -2,6 +2,7 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIEditBox } from "@engine/gui";
+import type { VirtualKeyboardRequest } from "@engine/gui/keyboard/MenuVirtualKeyboard";
 
 /** "You must specify a name." */
 const TLK_NAME_REQUIRED = 42360;
@@ -88,6 +89,16 @@ export class CharGenName extends GameMenu {
     this.NAME_BOX_EDIT.setText(GameState.CharGenManager.selectedCreature.getName());
     this.manager.activeGUIElement = this.NAME_BOX_EDIT;
     this.selectedControl = this.NAME_BOX_EDIT;
+    // With a pad or touch, the name is typed on the on-screen keyboard.
+    this.openVirtualKeyboard(this.NAME_BOX_EDIT);
+  }
+
+  virtualKeyboardRequest(box: GUIEditBox): VirtualKeyboardRequest {
+    return {
+      target: box,
+      onDone: () => this.acceptName(),
+      onRandom: () => GameState.CharGenManager.generateRandomName(),
+    };
   }
   
 

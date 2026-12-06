@@ -1,5 +1,9 @@
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIEditBox } from "@engine/gui";
+import type { VirtualKeyboardRequest } from "@engine/gui/keyboard/MenuVirtualKeyboard";
+import { isOnScreenKeyboardWanted } from "@engine/controls/padActiveInput";
+import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
+import { GameState } from "@engine/runtime/GameState";
 
 /**
  * MenuSaveName class.
@@ -58,7 +62,7 @@ export class MenuSaveName extends GameMenu {
   }
 
   /** OK or Enter saves under the name typed, even a blank one. */
-  private acceptSaveName(): void {
+  protected acceptSaveName(): void {
     const name = String(this.EDITBOX.getValue?.() ?? '').trim();
     const cb = this.onSave;
     this.onSave = undefined;
@@ -72,6 +76,33 @@ export class MenuSaveName extends GameMenu {
     super.show();
     this.manager.activeGUIElement = this.EDITBOX;
     this.selectedControl = this.EDITBOX;
+  }
+
+  /**
+   * Open for a save. With a pad or touch, a new save starts named after the
+   * area and the on-screen keyboard opens, so Start saves straight away.
+   */
+  openFor(name: string){
+    this.open();
+    const keyboard = isOnScreenKeyboardWanted();
+    this.EDITBOX?.setText?.(name || (keyboard ? MenuSaveName.currentAreaName() : ''));
+    if(keyboard && this.EDITBOX) this.openVirtualKeyboard(this.EDITBOX);
+  }
+
+  /** Name of the area the party is in, as the save list shows it. */
+  static currentAreaName(): string {
+    const module = GameState.module;
+    if(!module) return '';
+    let name = '';
+    try{ name = ModuleSaveTable.getAreaNameForModule(module.filename) || ''; }catch(e){ name = ''; }
+    if(!name){
+      try{ name = module.area?.areaName?.getValue?.() || ''; }catch(e){ name = ''; }
+    }
+    return String(name).trim();
+  }
+
+  virtualKeyboardRequest(box: GUIEditBox): VirtualKeyboardRequest {
+    return { target: box, onDone: () => this.acceptSaveName() };
   }
 
   close() {

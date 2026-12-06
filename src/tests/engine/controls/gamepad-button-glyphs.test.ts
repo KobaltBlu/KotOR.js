@@ -26,6 +26,16 @@ describe('placeButtonGlyphs', () => {
     expect(p.left).toBe(Math.round(385 + (30 - p.size) / 2));
   });
 
+  it('puts the symbol on the top-right corner of a control when asked', () => {
+    // 60 x 30 key: CSS top-left is (370, 285); an 18 px badge, three quarters inside.
+    for(const c of [control(-30, -15, 30, 15), control(-100, -15, 100, 15)]){
+      const [p] = placeButtonGlyphs([{ button: 'lb', control: c, inside: true }], viewport);
+      expect(p.size).toBe(18);
+      expect(p.left).toBe(Math.round(400 + c.box.max.x - 18 * 0.75));
+      expect(p.top).toBe(Math.round(285 - 18 * 0.25));
+    }
+  });
+
   it('groups buttons bound to the same control', () => {
     const c = control(-100, -20, 100, 20);
     const out = placeButtonGlyphs([{ button: 'a', control: c }, { button: 'start', control: c }, { button: 'a', control: c }], viewport);
