@@ -20,7 +20,7 @@ Determine the format before designing a sequence:
 | Dialogue/story scene | Convey character intent and relationships | Establish geography, reaction, eyelines, meaningful holds |
 | Tutorial | Make a process reproducible | Sequential actions, readable labels, time to follow |
 
-Identify a single primary objective and supporting objectives. Do not let every shot attempt to demonstrate every feature. If the brief is vague, choose a reasonable format from the context and make major assumptions explicit.
+A piece can be a deliberate hybrid. For example, the 4K update opens with before/after comparisons as establishing shots and then moves to a gameplay montage. Each section then follows its own format's grammar, and the comparison grammar (matched states, labels, inspection time) ends where the gameplay section begins. Identify a single primary objective, plus supporting objectives, for the piece and for each section. Do not let every shot attempt to demonstrate every feature. If the brief is vague, choose a reasonable format from the context and make major assumptions explicit.
 
 ## 2. Design beats before shots
 

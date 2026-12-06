@@ -49,6 +49,8 @@ Average shot length and cut count are diagnostic metadata only. They cannot esta
 
 ## 5. Sound is part of the edit
 
+Frame-stepped KotOR.js takes are silent, so by default the mix is a music bed only. There are no in-game effects, dialogue or ambience unless a separate real-time audio pass is recorded, and the J/L-cut and dialogue guidance below applies only once there is such audio. For gameplay sections, missing hits and saber hums weaken the action; that is a known gap, not something the edit can fix.
+
 When audio is present and within scope, organize it around the intended experience:
 
 - Preserve intelligible dialogue and important game sounds. Use ambience and effects to give the scene depth and continuity. Avoid unintended overlap, abrupt changes, clipping, double audio and desktop/microphone contamination.

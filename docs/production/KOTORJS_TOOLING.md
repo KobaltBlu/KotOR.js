@@ -50,6 +50,7 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
   - This is **frame-stepped footage**: smooth at 4K with everything on, but slower than real time to make, and silent.
   - Never present it as a real-time performance demonstration. Disclose it if a viewer could take it as one.
 - **Validate takes:** a contact sheet (sampled frames) checks composition. For motion and timing, inspect consecutive frames around the key action and cut points, and confirm 3840×2160 with `ffprobe`. A still does not prove smooth motion.
+- **Cursor:** played takes show the HUD but must not show a cursor parked mid-screen. Hide it, or drive it the way a player would.
 - **Handles:** record roughly 1–3 s before and after the action. Played takes start on "go", so give the action at least 0.2–0.5 s before the first cue.
 - **Known engine traps found while filming:**
   - Saved games restore a lightsaber already lit.
@@ -65,6 +66,10 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
 - **The cut:** it is a reproducible Python recipe (FFmpeg filter graphs) that lists each source in/out, captions, and the music bed. Re-render from the raw sources; don't re-encode exports.
 - **Titles:** location lower-thirds must be readable over both halves of a before/after, from the start of the shot.
 - **Music:** the bed is the game's own audio (currently the credits theme). Using it in KotOR.js footage is fair use, so it needs no licensing check.
+- **Sound:**
+  - Frame-stepped takes are silent, so the mix is music only.
+  - In-game effects (hits, blaster fire, saber hums) need a separate real-time audio pass; none exists yet.
+  - Until there is one, don't plan J/L cuts or sound-led cut points.
 
 ## Reviewer → what can actually be checked here
 
