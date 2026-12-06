@@ -132,8 +132,6 @@ export interface GuiVoidSource {
   fogScroll: readonly number[];
   /** 0 steel fog, 1 space (stars behind the fog). */
   space: number;
-  /** The jump to lightspeed, 1 as a menu opens, easing to 0. */
-  warp: number;
   /** Seconds the stars twinkle by (wraps hourly). */
   seconds: number;
   /** Screen pixels per 1080-line pixel, so stars keep their density at any resolution. */

@@ -29,7 +29,7 @@ const DESC_GUI_SCALE = 'Scales the in-game interface. 1.00x is the default size;
 const TOUCH_HUD_TEXT = 'Touch HUD';
 const DESC_TOUCH_HUD = 'Large on-screen buttons for playing with a touch screen. When off, the original HUD is used.';
 const SPACE_MENUS_TEXT = 'Space Menus';
-const DESC_SPACE_MENUS = 'Stars drift through the fog behind the menus, with a jump to lightspeed as each one opens. '
+const DESC_SPACE_MENUS = 'Stars drift through the fog behind the menus. '
   + 'When off, the menus show the fog alone.';
 
 /**

@@ -135,7 +135,7 @@ export class GpuGuiVoid {
       r.x, r.y, 0, 0,
       s[0], s[1], s[2], s[3],
       s[4], s[5], 0, 0,
-      source.space, source.warp, source.seconds, source.pixelScale,
+      source.space, 0, source.seconds, source.pixelScale,
       o[0], o[1], o[2], o[3],
       o[4], o[5], 0, 0,
       m[0], m[1], m[2], m[3],

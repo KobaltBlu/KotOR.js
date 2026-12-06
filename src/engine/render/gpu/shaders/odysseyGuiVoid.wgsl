@@ -9,8 +9,7 @@
 // The whole wash can be graded toward one tint (TSL's warmer void).
 //
 // Space adds three layers of stars behind the fog (thinner fog shows more of
-// them), a faint nebula tint, glints on the brightest stars and, as a menu
-// opens, a jump to lightspeed that streaks the stars toward the centre.
+// them), a faint nebula tint and glints on the brightest stars.
 
 struct VoidParams {
   // x: fog time 0..1, y: height ÷ width, z: wash intensity, w: overall intensity.
@@ -23,7 +22,7 @@ struct VoidParams {
   scrollFarMid: vec4<f32>,
   // xy: near layer scroll.
   scrollNear: vec4<f32>,
-  // x: 1 for space, y: lightspeed jump 0..1, z: seconds, w: pixels per 1080-line pixel.
+  // x: 1 for space, y: unused, z: seconds, w: pixels per 1080-line pixel.
   space: vec4<f32>,
   // Star layer drift in cells: xy far, zw mid.
   starsFarMid: vec4<f32>,
@@ -74,12 +73,6 @@ const STAR_DENSITY = vec3<f32>(0.55, 0.42, 0.3);
 const STAR_BLUE = vec3<f32>(0.70, 0.80, 1.0);
 const STAR_WHITE = vec3<f32>(1.0, 0.98, 0.95);
 const STAR_WARM = vec3<f32>(1.0, 0.84, 0.66);
-// Lightspeed streaks: the arc (pixels at 1080 lines) one radian spans, each
-// streak layer's cell (around, outward) and how long streaks grow at the
-// jump's peak (times a star's size).
-const WARP_ARC_PIXELS = 1400.0;
-const WARP_CELLS = mat2x2<f32>(26.0, 150.0, 40.0, 230.0);
-const WARP_STRETCH = 34.0;
 // Motes per layer (far, mid, near): cell size at 1080 lines, share of cells
 // holding one, and radius in pixels (near ones are wide, soft discs).
 const MOTE_CELL_PIXELS = vec3<f32>(28.0, 64.0, 170.0);
@@ -135,26 +128,6 @@ fn starLayer(px: vec2<f32>, layer: u32, offset: vec2<f32>, glints: f32) -> vec3<
   let temperature = fract(h.x * 13.7 + h.w * 3.1);
   let color = select(select(STAR_WARM, STAR_WHITE, temperature < 0.82), STAR_BLUE, temperature < 0.5);
   return color * light * twinkle;
-}
-
-// A layer of lightspeed streaks in polar pixels (around, outward): stars
-// stretched outward by `stretch`, kept inside their cells.
-fn streakLayer(polar: vec2<f32>, layer: u32, stretch: f32) -> vec3<f32> {
-  let scale = params.space.w;
-  let cellPixels = WARP_CELLS[layer] * scale;
-  let q = polar / cellPixels;
-  let cell = floor(q);
-  let h = starHash(cell, layer + 7u);
-  if (h.x > 0.5) { return vec3<f32>(0.0); }
-  let centre = cell + vec2<f32>(0.3 + 0.4 * h.y, 0.5);
-  let d = (q - centre) * cellPixels;
-  let bright = mix(0.35, 1.0, pow(h.w, 2.0));
-  let radius = mix(0.6, 1.2, bright) * scale;
-  // No longer than its cell leaves room for.
-  let reach = min(radius * stretch, cellPixels.y * 0.32);
-  let light = exp(-(d.x * d.x) / (radius * radius) - (d.y * d.y) / (reach * reach)) * bright;
-  let temperature = fract(h.z * 11.3);
-  return select(STAR_WHITE, STAR_BLUE, temperature < 0.6) * light;
 }
 
 // One mote layer at screen pixel `px`: at most one mote per cell, swaying as
@@ -276,21 +249,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // The steel fog, a little dimmer so the stars read, with a faint nebula tint.
     let nebula = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(p * 0.45 + params.scrollFarMid.xy * 0.5, t), 0.0).r;
     rgb = rgb * 0.85 + mix(NEBULA_VIOLET, NEBULA_TEAL, mid) * smoothstep(0.5, 0.85, nebula) * 0.16;
-    let px = in.position.xy;
-    let warp = params.space.y;
-    stars = starField(px, density);
-    if (warp > 0.001) {
-      // Lightspeed: stars laid out around the screen's centre and stretched
-      // along the radius, so each is a streak pointing at the centre.
-      let height = 1080.0 * params.space.w;
-      let fromCentre = px - vec2<f32>(height / params.timing.y, height) * 0.5;
-      let radius = length(fromCentre);
-      let around = atan2(fromCentre.y, fromCentre.x) * WARP_ARC_PIXELS * params.space.w;
-      let polar = vec2<f32>(around, radius);
-      let stretch = 1.0 + WARP_STRETCH * warp;
-      let streaks = streakLayer(polar, 0u, stretch) + streakLayer(polar, 1u, stretch);
-      stars = mix(stars, streaks * (1.0 - 0.5 * density), smoothstep(0.0, 0.35, warp)) * (1.0 + warp * 1.5);
-    }
+    stars = starField(in.position.xy, density);
   }
   rgb = max(rgb * params.timing.w, vec3<f32>(0.0)) + stars * 0.85;
   rgb += (ditherNoise(in.position.xy) - 0.5) / 255.0;

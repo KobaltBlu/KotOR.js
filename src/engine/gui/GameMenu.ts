@@ -27,7 +27,7 @@ import {
   type PadRect,
 } from "@engine/gui/padNavigation";
 import {
-  GUI_FOG_VOLUME, GUI_VOID_PALETTE, fogScrollOffsets, hyperspaceWarp, moteOffsets, starOffsets,
+  GUI_FOG_VOLUME, GUI_VOID_PALETTE, fogScrollOffsets, moteOffsets, starOffsets,
 } from "@engine/gui/guiVoid";
 import { getSpaceMenus } from "@engine/gui/spaceMenuSetting";
 import { Color, Vector2 } from "@math";
@@ -121,10 +121,6 @@ export class GameMenu {
     fogScroll: [0, 0, 0, 0, 0, 0],
     /** Space menus (GUI Options): stars over the fog. */
     space: false,
-    /** The jump to lightspeed (Space), 1 as the menu opens. */
-    warp: 0,
-    /** When the menu last opened, in the menu clock's seconds. */
-    openedAt: Number.NEGATIVE_INFINITY,
     seconds: 0,
     pixelScale: 1,
     /** Each star layer's drift in cells: far xy, mid xy, near xy. */
@@ -330,7 +326,6 @@ export class GameMenu {
         get godRayRotation() { return state.godRayRotation; },
         get fogScroll() { return state.fogScroll; },
         get space() { return state.space ? 1 : 0; },
-        get warp() { return state.warp; },
         get seconds() { return state.seconds; },
         get pixelScale() { return state.pixelScale; },
         get starOffset() { return state.starOffset; },
@@ -414,8 +409,6 @@ export class GameMenu {
 
     this.bVisible = true;
     GameState.scene_gui.add(this.menuGroup);
-    // The Space void jumps to lightspeed as the menu opens.
-    if(this.voidFill) this.voidState.openedAt = this.context.deltaTimeFixed;
 
     //Handle the child menu if it is set
     if(this.childMenu instanceof GameMenu)
@@ -471,7 +464,6 @@ export class GameMenu {
       const palette = GameState.GameKey == GameEngineType.TSL ? GUI_VOID_PALETTE.tsl : GUI_VOID_PALETTE.kotor;
       state.color.setRGB(palette.color[0], palette.color[1], palette.color[2]);
       state.grade = palette.grade;
-      state.warp = state.space ? hyperspaceWarp(t - state.openedAt) : 0;
 
       const sprite = this.backgroundVoidSprite;
       if(sprite.scale.x !== viewportWidth || sprite.scale.y !== viewportHeight){

@@ -1,6 +1,6 @@
 /**
- * Space menus (GUI Options): stars and a jump to lightspeed in the menu void,
- * over the steel fog. Stored in the INI as 1 or 0, on unless set to 0.
+ * Space menus (GUI Options): stars drifting in the menu void, over the fog.
+ * Stored in the INI as 1 or 0, on unless set to 0.
  *
  * @file spaceMenuSetting.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>

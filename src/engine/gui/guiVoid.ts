@@ -108,16 +108,3 @@ export const GUI_VOID_PALETTE = Object.freeze({
   kotor: Object.freeze({ color: Object.freeze([0.42, 0.50, 0.60] as const), grade: 0 }),
   tsl: Object.freeze({ color: Object.freeze([0.60, 0.50, 0.40] as const), grade: 0.8 }),
 });
-
-/** How long the jump to lightspeed lasts as a Space menu opens, in seconds. */
-export const GUI_HYPERSPACE_SECONDS = 0.45;
-
-/**
- * The jump's strength `elapsed` seconds after a menu opened: 1 at once,
- * easing to 0 (the stars settle) by {@link GUI_HYPERSPACE_SECONDS}.
- */
-export function hyperspaceWarp(elapsed: number): number {
-  if (!(elapsed >= 0) || elapsed >= GUI_HYPERSPACE_SECONDS) return 0;
-  const left = 1 - elapsed / GUI_HYPERSPACE_SECONDS;
-  return left * left * left;
-}

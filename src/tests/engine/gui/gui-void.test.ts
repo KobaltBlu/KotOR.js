@@ -6,8 +6,8 @@
 import { describe, expect, it } from '@jest/globals';
 import { reflectBindings } from '@gpu';
 import {
-  GUI_FOG_DRIFT, GUI_HYPERSPACE_SECONDS, GUI_MOTE_LAYERS, GUI_STAR_LAYERS, GUI_STAR_PERIOD_CELLS, GUI_VOID_PALETTE,
-  fogScrollOffsets, hyperspaceWarp, moteOffsets, starOffsets,
+  GUI_FOG_DRIFT, GUI_MOTE_LAYERS, GUI_STAR_LAYERS, GUI_STAR_PERIOD_CELLS, GUI_VOID_PALETTE,
+  fogScrollOffsets, moteOffsets, starOffsets,
 } from '@engine/gui/guiVoid';
 import voidSource from '@engine/render/gpu/shaders/odysseyGuiVoid.wgsl';
 import bakeSource from '@engine/render/gpu/shaders/odysseyGuiVoidBake.wgsl';
@@ -89,23 +89,6 @@ describe('void palette', () => {
     expect(r).toBeGreaterThan(b);
     expect(GUI_VOID_PALETTE.tsl.grade).toBeGreaterThan(0);
     expect(GUI_VOID_PALETTE.tsl.grade).toBeLessThanOrEqual(1);
-  });
-});
-
-describe('hyperspaceWarp', () => {
-  it('is full as the menu opens and eases out to nothing', () => {
-    expect(hyperspaceWarp(0)).toBe(1);
-    const mid = hyperspaceWarp(GUI_HYPERSPACE_SECONDS / 2);
-    expect(mid).toBeGreaterThan(0);
-    expect(mid).toBeLessThan(0.5);
-    expect(hyperspaceWarp(GUI_HYPERSPACE_SECONDS)).toBe(0);
-    expect(hyperspaceWarp(10)).toBe(0);
-  });
-
-  it('stays off before the first open', () => {
-    expect(hyperspaceWarp(Number.POSITIVE_INFINITY)).toBe(0);
-    expect(hyperspaceWarp(Number.NaN)).toBe(0);
-    expect(hyperspaceWarp(-1)).toBe(0);
   });
 });
 
