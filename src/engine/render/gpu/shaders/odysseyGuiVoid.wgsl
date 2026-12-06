@@ -9,7 +9,8 @@
 // The whole wash can be graded toward one tint (TSL's warmer void).
 //
 // Space adds three layers of stars behind the fog (thinner fog shows more of
-// them), a faint nebula tint and glints on the brightest stars. Starlight
+// them), a faint distant nebula (teal gas, warm dust lanes that hide the
+// stars behind them) and glints on the brightest stars. Starlight
 // takes on the mist's colour and screens over it, so it sits in the mist.
 
 struct VoidParams {
@@ -91,8 +92,13 @@ const MOTE_GLOW = 2.2;
 const POOL_RADIUS = 0.3;
 const POOL_LIFT = 5.5;
 const LUMA = vec3<f32>(0.2126, 0.7152, 0.0722);
-const NEBULA_VIOLET = vec3<f32>(0.34, 0.36, 0.72);
-const NEBULA_TEAL = vec3<f32>(0.22, 0.52, 0.56);
+// Distant nebula: teal gas, warm dust lanes across it and a gold rim where
+// the dust meets the gas. Kept faint: it should only be noticed on a look.
+const NEBULA_TEAL = vec3<f32>(0.20, 0.48, 0.54);
+const NEBULA_DEEP = vec3<f32>(0.14, 0.24, 0.42);
+const NEBULA_GOLD = vec3<f32>(0.95, 0.6, 0.28);
+const NEBULA_DUST = vec3<f32>(0.30, 0.19, 0.13);
+const NEBULA_GAIN = 1.1;
 
 fn starHash(cell: vec2<f32>, layer: u32) -> vec4<f32> {
   let wrapped = cell - floor(cell / STAR_PERIOD) * STAR_PERIOD;
@@ -167,6 +173,24 @@ fn starField(px: vec2<f32>, density: f32) -> vec3<f32> {
 }
 
 // Interleaved gradient noise in 0..1: breaks the 8-bit steps in the dark gradients.
+// The distant nebula at `p`: rgb is its light, w how much its dust hides
+// what lies behind it. Large, slow shapes from the fog volume, far below the
+// mist's scale so they read as far away.
+fn nebulaField(p: vec2<f32>, t: f32) -> vec4<f32> {
+  let drift = params.scrollFarMid.xy * 0.25;
+  let gasN = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(p * 0.3 + drift, fract(t + 0.31)), 0.0).g;
+  let hueN = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(p * 0.22 - drift + 0.43, fract(t + 0.77)), 0.0).r;
+  let dustN = textureSampleLevel(fogVolume, voidSampler,
+    vec3<f32>(p * vec2<f32>(0.5, 0.62) + drift * 1.4 + 0.17, fract(t + 0.58)), 0.0).g;
+  let gas = smoothstep(0.36, 0.8, gasN);
+  // Dust: the denser lanes, and a rim just outside them where the gas is lit.
+  let dust = smoothstep(0.54, 0.68, dustN) * gas;
+  let rim = smoothstep(0.42, 0.53, dustN) * (1.0 - smoothstep(0.54, 0.62, dustN)) * gas;
+  var light = mix(NEBULA_DEEP, NEBULA_TEAL, smoothstep(0.3, 0.6, hueN)) * gas * (1.0 - 0.8 * dust);
+  light += NEBULA_GOLD * rim * 0.9 + NEBULA_DUST * dust * 0.6;
+  return vec4<f32>(light, dust);
+}
+
 fn ditherNoise(pixel: vec2<f32>) -> f32 {
   return fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
 }
@@ -252,9 +276,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   var stars = vec3<f32>(0.0);
   if (params.space.x > 0.5) {
     // The steel fog, a little dimmer so the stars read, with a faint nebula tint.
-    let nebula = textureSampleLevel(fogVolume, voidSampler, vec3<f32>(p * 0.45 + params.scrollFarMid.xy * 0.5, t), 0.0).r;
-    rgb = rgb * 0.85 + mix(NEBULA_VIOLET, NEBULA_TEAL, mid) * smoothstep(0.5, 0.85, nebula) * 0.16;
-    stars = starField(in.position.xy, density) * STAR_GAIN;
+    // Behind the fog: thicker mist veils more of it.
+    let nebula = nebulaField(p, t);
+    rgb = rgb * 0.85 + nebula.rgb * NEBULA_GAIN * (1.0 - 0.6 * density);
+    // Stars behind the dust lanes are hidden by them.
+    stars = starField(in.position.xy, density) * STAR_GAIN * (1.0 - 0.75 * nebula.w);
   }
   rgb = max(rgb * params.timing.w, vec3<f32>(0.0));
 
