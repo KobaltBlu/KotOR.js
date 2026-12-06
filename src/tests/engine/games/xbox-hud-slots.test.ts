@@ -1,7 +1,9 @@
 import { ActionMenuPanel } from '@engine/menu/ActionMenuPanel';
 import {
-  K1_XBOX_SLOTS, TSL_XBOX_SLOTS, nextFilledSlot, resolveActiveSource,
-  slotActionCount, slotSelectedAction, stepSlotAction,
+  K1_XBOX_SLOTS, TSL_XBOX_SLOTS, chosenFilledSlot, nextFilledSlot, resolveActiveSource,
+  slotActionCount, slotSelectedAction, stepSlotAction, weaponSwapStrRef,
+  TLK_SWITCH_WEAPON, TLK_SWITCH_WEAPONS, TLK_EQUIP_WEAPON, TLK_EQUIP_WEAPONS,
+  TLK_UNEQUIP_WEAPON, TLK_UNEQUIP_WEAPONS,
 } from '@engine/games/xbox-hud/xbox-hud-slots';
 
 function panel(names: string[], keyed = false): ActionMenuPanel {
@@ -59,5 +61,28 @@ describe('xbox HUD slots', () => {
     expect(nextFilledSlot([2, 0, 1, 0], 0, 1)).toBe(2);
     expect(nextFilledSlot([2, 0, 1, 0], 2, 1)).toBe(0);
     expect(nextFilledSlot([0, 0], -1, 1)).toBe(-1);
+  });
+
+  it('puts TSL forms before party behaviours', () => {
+    expect(TSL_XBOX_SLOTS[5]).toEqual([{ isTarget: false, index: 5 }]);
+    expect(TSL_XBOX_SLOTS[6]).toEqual([{ isTarget: false, index: 4 }]);
+  });
+
+  it('names the weapon-set entry for what the sets hold', () => {
+    expect(weaponSwapStrRef(false, false, false, false)).toBe(-1);
+    expect(weaponSwapStrRef(false, false, true, false)).toBe(TLK_EQUIP_WEAPON);
+    expect(weaponSwapStrRef(false, false, true, true)).toBe(TLK_EQUIP_WEAPONS);
+    expect(weaponSwapStrRef(true, false, false, false)).toBe(TLK_UNEQUIP_WEAPON);
+    expect(weaponSwapStrRef(true, true, false, false)).toBe(TLK_UNEQUIP_WEAPONS);
+    expect(weaponSwapStrRef(true, false, true, false)).toBe(TLK_SWITCH_WEAPON);
+    expect(weaponSwapStrRef(true, true, true, false)).toBe(TLK_SWITCH_WEAPONS);
+    expect(weaponSwapStrRef(true, false, true, true)).toBe(TLK_SWITCH_WEAPONS);
+  });
+
+  it('falls back to the first filled slot', () => {
+    expect(chosenFilledSlot([0, 0, 2, 1], -1)).toBe(2);
+    expect(chosenFilledSlot([0, 0, 2, 1], 3)).toBe(3);
+    expect(chosenFilledSlot([0, 0, 2, 0], 3)).toBe(2);
+    expect(chosenFilledSlot([0, 0], -1)).toBe(-1);
   });
 });

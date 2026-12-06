@@ -10,9 +10,13 @@ import type { GUIControl, GUIProgressBar } from "@engine/gui";
 import { getClientCombatMode } from "@engine/combat/combat-engagement";
 import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { isTrigger } from "@engine/module/guards/isTrigger";
 import { applyActionIconEnabled, clearActionIcon } from "@engine/games/ingame-overlay-utils";
 import {
-  type XboxSlotPanel, nextFilledSlot, slotActionCount, slotSelectedAction, stepSlotAction, xboxSlotLayout,
+  type XboxSlotPanel, type XboxTargetKind, chosenFilledSlot, nextFilledSlot, slotActionCount,
+  slotSelectedAction, stepSlotAction, weaponSwapStrRef, xboxSlotLayout,
 } from "@engine/games/xbox-hud/xbox-hud-slots";
 
 /** The PC in-game overlay the Xbox HUD stands in for. */
@@ -42,6 +46,14 @@ const CHOSEN_BORDER = 'lbl_mibox01';
 const TLK_DIALOG = 371;
 /** "No Action", shown with no target. */
 const TLK_NO_ACTION = 32236;
+const TLK_STEALTH = 325;
+const TLK_SELF = 38005;
+const TLK_GROUND = 38008;
+/** Entry ids for the console-only actions. */
+const CONSOLE_DIALOG = 0x3ea;
+const CONSOLE_STEALTH = 0x3fd;
+const CONSOLE_NO_ACTION = 0x404;
+const CONSOLE_SWITCH_WEAPONS = 0x40c;
 const SLOT_BORDER = 'lbl_mibox03';
 /** The frame art's blue, so the chosen frame can be lifted to pure yellow. */
 const FRAME_BLUE = { r: 80 / 255, g: 117 / 255, b: 248 / 255 };
@@ -74,11 +86,16 @@ export class XboxHud extends GameMenu {
   slots: SlotControls[] = [];
   /** Per slot, which of its PC panels is showing. */
   activeSource: number[] = [];
-  /**
-   * Console-only entries at the head of the first slot: Dialog on a
-   * friendly creature, or the No Action placeholder with no target.
-   */
+  /** Console-only entries ahead of the target actions: Dialog. */
   consolePanel = new ActionMenuPanel();
+  /**
+   * Console-only entries after the target actions: TSL's Stealth and
+   * weapon-set entries, or the No Action placeholder.
+   */
+  consoleTail = new ActionMenuPanel();
+  /** TSL: the chosen slot each kind of target last had. */
+  kindPick = new Map<XboxTargetKind, number>();
+  targetKind: XboxTargetKind = 0;
 
   LBL_NAME: GUIControl;
   PB_HEALTH: GUIProgressBar;
@@ -302,13 +319,11 @@ export class XboxHud extends GameMenu {
   }
 
   /**
-   * The slot the bar shows as chosen: the pad's pick, or else the target
-   * actions slot, which is what A uses when nothing has been picked.
+   * The slot the bar shows as chosen: the pad's pick, or else the first
+   * slot with actions, which is what A uses when nothing has been picked.
    */
   chosenSlot(): number {
-    const picked = GameState.controls?.selectedActionPanelIndex ?? -1;
-    if(this.slotFilled(picked)) return picked;
-    return this.slotFilled(0) ? 0 : -1;
+    return chosenFilledSlot(this.slotCounts(), GameState.controls?.selectedActionPanelIndex ?? -1);
   }
 
   show(){
@@ -371,14 +386,17 @@ export class XboxHud extends GameMenu {
     const panels = GameState.ActionMenuManager.ActionPanels;
     const list: (XboxSlotPanel | undefined)[] = (this.layout[slot] ?? []).map((ref) =>
       (ref.isTarget ? panels.targetPanels : panels.selfPanels)?.[ref.index]);
-    if(slot === 0) list.unshift(this.consolePanel);
+    if(slot === 0){
+      list.unshift(this.consolePanel);
+      list.push(this.consoleTail);
+    }
     return list;
   }
 
   /** The PC panel behind `source` in `slot`, or undefined for a console entry. */
   slotRef(slot: number, source: number){
     if(slot === 0){
-      if(source === 0) return undefined;
+      if(source === 0 || source > (this.layout[0]?.length ?? 0)) return undefined;
       source -= 1;
     }
     return this.layout[slot]?.[source];
@@ -386,19 +404,63 @@ export class XboxHud extends GameMenu {
 
   /**
    * Rebuild the console entries for the current target. A friendly
-   * creature gets Dialog; with no target at all the slot shows No Action.
+   * creature gets Dialog. TSL adds Stealth (not on hostiles or triggers)
+   * and the weapon-set entry. With nothing else to offer and no target,
+   * the slot shows No Action.
    */
   updateConsoleEntries(){
-    const panel = this.consolePanel;
-    panel.clearActions();
+    const head = this.consolePanel;
+    const tail = this.consoleTail;
+    head.clearActions();
+    tail.clearActions();
     const manager = GameState.ActionMenuManager;
     const target = manager.oTarget;
+    const kind = this.targetKind;
     const tlk = (id: number) => GameState.TLKManager.GetStringById(id)?.Value || '';
-    if(target && isCreature(target) && !target.isDead() && !GameState.CursorManager.isReticleHostile(target)){
-      panel.addAction({ name: tlk(TLK_DIALOG), icon: 'i_dialog', consoleAction: 'dialog' } as any);
-    }else if(!target && !manager.ActionPanels.targetPanels[0]?.actions?.length){
-      panel.addAction({ name: tlk(TLK_NO_ACTION), icon: 'i_noaction', consoleAction: 'none' } as any);
+    if(kind === 3 && isCreature(target) && !target.isDead()){
+      head.addAction({ id: CONSOLE_DIALOG, name: tlk(TLK_DIALOG), icon: 'i_dialog', consoleAction: 'dialog' } as any);
     }
+    const pc = manager.oPC;
+    if(this.tsl && pc && !manager.areaIsRestricted()){
+      if(kind !== 2 && kind !== 4 && pc.isStealthCapable?.()){
+        tail.addAction({
+          id: CONSOLE_STEALTH, name: `${tlk(TLK_STEALTH)} (${tlk(TLK_SELF)})`, icon: 'isk_stealth', consoleAction: 'stealth',
+        } as any);
+      }
+      const e = pc.equipment;
+      const swap = weaponSwapStrRef(!!e?.RIGHTHAND, !!e?.LEFTHAND, !!e?.RIGHTHAND2, !!e?.LEFTHAND2);
+      if(swap >= 0){
+        tail.addAction({ id: CONSOLE_SWITCH_WEAPONS, name: tlk(swap), icon: 'i_swtchwpn', consoleAction: 'switchweapons' } as any);
+      }
+    }
+    if(!target && !head.actions.length && !tail.actions.length && !manager.ActionPanels.targetPanels[0]?.actions?.length){
+      tail.addAction({ id: CONSOLE_NO_ACTION, name: tlk(TLK_NO_ACTION), icon: 'i_noaction', consoleAction: 'none' } as any);
+    }
+  }
+
+  /** What the bar is aimed at; see XboxTargetKind. */
+  targetKindOf(target: any): XboxTargetKind {
+    if(!target) return 0;
+    if(isCreature(target)) return GameState.CursorManager.isReticleHostile(target) ? 4 : 3;
+    if(isDoor(target)) return 1;
+    if(isPlaceable(target)) return target.conversation ? 1 : 3;
+    if(isTrigger(target)) return 2;
+    return 0;
+  }
+
+  /**
+   * TSL keeps a chosen slot per kind of target: aiming at something new
+   * puts back the slot last used on that kind.
+   */
+  syncTargetKind(){
+    const kind = this.targetKindOf(GameState.ActionMenuManager.oTarget);
+    if(kind === this.targetKind) return;
+    const controls = GameState.controls;
+    if(this.tsl && controls){
+      this.kindPick.set(this.targetKind, controls.selectedActionPanelIndex);
+      controls.selectedActionPanelIndex = this.kindPick.get(kind) ?? -1;
+    }
+    this.targetKind = kind;
   }
 
   slotCounts(): number[] {
@@ -425,8 +487,20 @@ export class XboxHud extends GameMenu {
     this.activeSource[slot] = picked.source;
     const ref = this.slotRef(slot, picked.source);
     if(!ref){
-      // Dialog is the target's own default use: walk over and talk.
-      if(picked.action.consoleAction === 'dialog') this.host.triggerControllerAPress();
+      switch(picked.action.consoleAction){
+        case 'dialog':
+          // Dialog is the target's own default use: walk over and talk.
+          this.host.triggerControllerAPress();
+          break;
+        case 'stealth':
+          GameState.MenuManager.InGameOverlay?.onStealthToggle?.();
+          break;
+        case 'switchweapons': {
+          const pc = GameState.PartyManager.getCurrentPlayer();
+          if(pc) GameState.ActionFactory.AddSwitchWeaponsAction(pc);
+          break;
+        }
+      }
       return;
     }
     if(ref.isTarget){
@@ -494,7 +568,14 @@ export class XboxHud extends GameMenu {
       if(chosen >= 0){
         const action = slotSelectedAction(this.slotPanels(chosen), this.activeSource[chosen] ?? 0)?.action;
         if(action?.name){
-          text = action.stackSize > 1 ? `${action.name} (${action.stackSize})` : action.name;
+          let name = action.name;
+          // TSL's console lists mines as laid on the ground.
+          const ref = this.slotRef(chosen, this.activeSource[chosen] ?? 0);
+          if(this.tsl && ref && !ref.isTarget && ref.index === 3){
+            const tlk = (id: number) => GameState.TLKManager.GetStringById(id)?.Value || '';
+            name = name.replace(` (${tlk(TLK_SELF)})`, ` (${tlk(TLK_GROUND)})`);
+          }
+          text = action.stackSize > 1 ? `${name} (${action.stackSize})` : name;
         }
       }
     }
@@ -625,6 +706,7 @@ export class XboxHud extends GameMenu {
   updateHud(delta: number){
     if(!this.active) return;
     if(this.renderOrderBias !== this.host.renderOrderBias) this.setRenderOrderBias(this.host.renderOrderBias);
+    this.syncTargetKind();
     this.updateConsoleEntries();
     // A chosen slot that emptied (target lost, last medpac used) lets go.
     const controls = GameState.controls;

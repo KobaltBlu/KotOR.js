@@ -41,10 +41,10 @@ export const K1_XBOX_SLOTS: XboxPanelRef[][] = [
 
 /**
  * TSL: target actions, hostile powers, grenades and mines, personal powers,
- * items (medical and other), behaviours, then forms.
+ * items (medical and other), forms, then party behaviours.
  */
 export const TSL_XBOX_SLOTS: XboxPanelRef[][] = [
-  [t(0)], [t(1)], [t(2), s(3)], [s(0)], [s(1), s(2)], [s(4)], [s(5)],
+  [t(0)], [t(1)], [t(2), s(3)], [s(0)], [s(1), s(2)], [s(5)], [s(4)],
 ];
 
 export function xboxSlotLayout(isTSL: boolean): XboxPanelRef[][] {
@@ -137,4 +137,42 @@ export function nextFilledSlot(counts: number[], current: number, direction: num
     if(counts[idx] > 0) return idx;
   }
   return -1;
+}
+
+/** TLK names for the TSL weapon-set entry in the first slot. */
+export const TLK_SWITCH_WEAPON = 48533;
+export const TLK_UNEQUIP_WEAPON = 48534;
+export const TLK_EQUIP_WEAPON = 48535;
+export const TLK_SWITCH_WEAPONS = 48536;
+export const TLK_UNEQUIP_WEAPONS = 48537;
+export const TLK_EQUIP_WEAPONS = 48538;
+
+/**
+ * The TSL weapon-set entry's name for what the two sets hold, or -1 when
+ * neither set has a main-hand weapon. `right1`/`left1` are the first set,
+ * `right2`/`left2` the second.
+ */
+export function weaponSwapStrRef(right1: boolean, left1: boolean, right2: boolean, left2: boolean): number {
+  if(!right1){
+    if(!right2) return -1;
+    return left2 ? TLK_EQUIP_WEAPONS : TLK_EQUIP_WEAPON;
+  }
+  if(!right2) return left1 ? TLK_UNEQUIP_WEAPONS : TLK_UNEQUIP_WEAPON;
+  return (left1 || left2) ? TLK_SWITCH_WEAPONS : TLK_SWITCH_WEAPON;
+}
+
+/**
+ * What the bar is aimed at. Each kind remembers its own chosen slot.
+ * 0 nothing, 1 door or usable placeable, 2 trigger, 3 friendly creature or
+ * other placeable, 4 hostile creature.
+ */
+export type XboxTargetKind = 0 | 1 | 2 | 3 | 4;
+
+/**
+ * The slot to show as chosen: `picked` while it has actions, otherwise the
+ * first slot that does. -1 when the bar is empty.
+ */
+export function chosenFilledSlot(counts: number[], picked: number): number {
+  if(picked >= 0 && counts[picked] > 0) return picked;
+  return counts.findIndex((n) => n > 0);
 }
