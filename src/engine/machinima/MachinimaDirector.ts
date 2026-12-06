@@ -18,6 +18,7 @@ import { resolveBeginConversationDialog } from "@engine/actions/dialog-start";
 import { evaluateCamera, type CameraPose, type LookOverride } from "@engine/machinima/trackEval";
 import { MachinimaSession } from "@engine/machinima/MachinimaSession";
 import { MachinimaRecorder, saveTake, type MachinimaTake } from "@engine/machinima/MachinimaRecorder";
+import { MachinimaFrameRecorder } from "@engine/machinima/MachinimaFrameRecorder";
 import { applyGraphics, restoreGraphics, type GraphicsOverrides, type GraphicsSnapshot } from "@engine/machinima/graphicsOverrides";
 import { MACHINIMA_PRESETS, type MachinimaPreset } from "@engine/machinima/presets";
 import { ModuleLoadCoordinator } from "@engine/runtime/ModuleLoadCoordinator";
@@ -54,6 +55,10 @@ export interface PlayOptions {
   audio?: boolean;
   /** Graphics for this take instead of the track's, e.g. ORIGINAL_GRAPHICS for a before/after A pass. */
   graphics?: GraphicsOverrides;
+  /** Record frame by frame (see MachinimaOptions.frameStep) instead of the track's setting. */
+  frameStep?: boolean;
+  /** Output size for this take instead of the track's; null for the window's own. */
+  resolution?: [number, number] | null;
 }
 
 export interface PreviewOptions {
@@ -106,6 +111,7 @@ export class MachinimaDirector {
 
   private static session: MachinimaSession | null = null;
   private static readonly recorder = new MachinimaRecorder();
+  private static readonly frameRecorder = new MachinimaFrameRecorder();
   private static readonly listeners = new Set<Listener>();
   private static hooked = false;
   private static readonly pose: CameraPose = { position: new Vector3(), quaternion: new Quaternion(), fov: DEFAULT_FOV, segment: 0 };
@@ -205,6 +211,20 @@ export class MachinimaDirector {
     FollowerCamera.snapToChasePosition();
     if (mark.equip) void MachinimaDirector.equipMark(pc, mark.equip);
     return true;
+  }
+
+  /**
+   * Bring the party to full health for a take (unless the track asks for
+   * `health: 'asIs'`), so no one plays the injured stance or limp on camera.
+   */
+  static healParty(track: MachinimaTrack | null = MachinimaDirector.track): void {
+    if (!track || track.health === 'asIs') return;
+    const party: any[] = GameState.PartyManager?.party ?? [];
+    for (const member of party) {
+      if (!member || member.isDead?.()) continue;
+      const max = member.getMaxHP?.();
+      if (max > 0 && member.getHP?.() < max) member.setHP(max);
+    }
   }
 
   /**
@@ -350,13 +370,17 @@ export class MachinimaDirector {
     const opts = trackOptions(track);
     const mode: CaptureMode = options.mode ?? 'builtin';
     const record = mode === 'builtin' && options.record !== false;
-    if (record && !MachinimaRecorder.canRecord()) throw new Error('Machinima: this browser cannot record the canvas');
+    let frameStep = record && (options.frameStep ?? opts.frameStep);
+    if (frameStep && !MachinimaFrameRecorder.canRecord()) throw new Error('Machinima: this browser cannot encode video frame by frame');
+    if (record && !frameStep && !MachinimaRecorder.canRecord()) throw new Error('Machinima: this browser cannot record the canvas');
     if (options.placeOnMark !== false && track.mark) MachinimaDirector.placeOnMark();
+    MachinimaDirector.healParty(track);
     // The track's graphics go on before the countdown, so exposure and TAA have settled by "go".
     MachinimaDirector.enterGraphics(track, options.graphics);
-    MachinimaDirector.enterOutput(opts.resolution);
+    MachinimaDirector.enterOutput(options.resolution !== undefined ? options.resolution : opts.resolution);
     MachinimaDirector.mode = mode;
     MachinimaDirector.lastError = null;
+    const frames = MachinimaDirector.frameRecorder;
 
     return new Promise((resolve) => {
       const session: MachinimaSession = new MachinimaSession(track, {
@@ -373,7 +397,8 @@ export class MachinimaDirector {
           MachinimaDirector.beep(true);
           if (record) {
             try {
-              MachinimaDirector.recorder.start(opts.fps, options.audio !== false);
+              if (frameStep) frames.start(opts.fps);
+              else MachinimaDirector.recorder.start(opts.fps, options.audio !== false);
             } catch (error) {
               MachinimaDirector.lastError = String((error as Error)?.message ?? error);
               console.error(error);
@@ -384,6 +409,9 @@ export class MachinimaDirector {
         onFrame: (t) => { MachinimaDirector.t = t; },
         onCue: (cue) => MachinimaDirector.runCue(cue),
         onEnd: async (aborted) => {
+          const name = slug(track.name) + (aborted ? '-aborted' : '');
+          // Stop stepping frames before the take ends: ending it puts the window's output size back.
+          const frameTake = frames.recording ? frames.stop(name) : null;
           MachinimaDirector.endTake();
           if (MachinimaDirector.session === session) {
             MachinimaDirector.session = null;
@@ -392,17 +420,24 @@ export class MachinimaDirector {
             MachinimaDirector.countdown = 0;
           }
           let take: MachinimaTake | null = null;
-          if (MachinimaDirector.recorder.recording) {
-            take = await MachinimaDirector.recorder.stop(slug(track.name) + (aborted ? '-aborted' : ''));
-            if (take) MachinimaDirector.takes.push(take);
-          }
+          if (frameTake) take = await frameTake;
+          else if (MachinimaDirector.recorder.recording) take = await MachinimaDirector.recorder.stop(name);
+          if (take) MachinimaDirector.takes.push(take);
           MachinimaDirector.notify();
           resolve(take);
         },
       }, { countdown: options.countdown ?? opts.countdown, tail: opts.tail });
       MachinimaDirector.session = session;
       MachinimaDirector.hook();
-      session.start();
+      if (!frameStep) { session.start(); return; }
+      // Pick the codec for the output size before the countdown, so recording starts on "go" exactly.
+      frames.prepare(opts.fps).catch((error) => {
+        MachinimaDirector.lastError = `${String((error as Error)?.message ?? error)}; recording in real time instead`;
+        console.error(error);
+        frameStep = false;
+      }).then(() => {
+        if (MachinimaDirector.session === session) session.start();
+      });
     });
   }
 
@@ -411,6 +446,7 @@ export class MachinimaDirector {
     const track = MachinimaDirector.requireTrack();
     MachinimaDirector.stop();
     const opts = trackOptions(track);
+    MachinimaDirector.healParty(track);
     MachinimaDirector.enterGraphics(track, options.graphics);
     MachinimaDirector.enterOutput(opts.resolution);
     return new Promise((resolve) => {
@@ -491,7 +527,7 @@ export class MachinimaDirector {
       t: MachinimaDirector.t,
       duration: track && (track.cameraKeys.length || track.camera === 'game') ? trackDuration(track) : 0,
       countdown: MachinimaDirector.countdown,
-      recording: MachinimaDirector.recorder.recording,
+      recording: MachinimaDirector.recorder.recording || MachinimaDirector.frameRecorder.recording,
       mode: MachinimaDirector.mode,
       takes: MachinimaDirector.takes.length,
       storeRevision: MachinimaDirector.storeRevision,
@@ -622,6 +658,7 @@ export class MachinimaDirector {
     GameState.frustumMat4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     GameState.viewportFrustum.setFromProjectionMatrix(GameState.frustumMat4);
     GameState.currentCameraPosition.copy(camera.position);
+    GameState.module?.area?.weather?.poseAroundCurrentCamera?.();
     return true;
   }
 

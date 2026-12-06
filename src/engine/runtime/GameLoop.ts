@@ -29,6 +29,15 @@ export class GameLoop {
   /** This tick submitted a frame to the GPU. */
   private static drewThisTick = false;
 
+  /**
+   * When set, every tick advances the game by exactly this many seconds and
+   * draws, whatever the wall clock did (frame-by-frame recording).
+   */
+  static fixedDelta: number | null = null;
+
+  /** When set and it returns true, the tick is skipped: the game waits (a frame encoder catching up). */
+  static holdTick: (() => boolean) | null = null;
+
   static updateTime(delta: number = 0){
     GameState.time += delta;
 
@@ -119,12 +128,14 @@ export class GameLoop {
 
   static Update(): void {
     runUpdateTick(() => {
+    if(GameLoop.holdTick?.()) return;
     GameState.stats.begin();
 
     GameState.forwardVector.set(0, 0, -1);
 
     GameState.clock.update();
-    const delta = GameState.clock.getDelta();
+    const wallDelta = GameState.clock.getDelta();
+    const delta = GameLoop.fixedDelta ?? wallDelta;
     GameStateEvents.processEventListener('beforeRender', [delta]);
     GameState.delta = delta;
     GameState.deltaTime += delta;
@@ -167,7 +178,8 @@ export class GameLoop {
     // hover only feed the drawn frame, so they run on drawn ticks with the
     // time that passed since they last ran.
     GameLoop.pendingRenderDelta += delta;
-    const draw = GameState.updateLoop.shouldPresentFrame(GameLoop.isDisplayPaced(), performance.now());
+    const draw = GameLoop.fixedDelta !== null
+      || GameState.updateLoop.shouldPresentFrame(GameLoop.isDisplayPaced(), performance.now());
     if(draw){
       GameState.MenuManager.Update(GameLoop.pendingRenderDelta);
     }

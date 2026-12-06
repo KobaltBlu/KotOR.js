@@ -1,6 +1,6 @@
 import {
   INI_AMBIENT_OCCLUSION, INI_AUTO_EXPOSURE, INI_BLOOM, INI_CONTACT_SHADOWS, INI_GRASS, INI_GRASS_DISTANCE,
-  INI_GRASS_QUALITY, INI_LENS_FLARES, INI_REFLECTION_PROBES, INI_SCREEN_SPACE_REFLECTIONS, INI_TEMPORAL_AA,
+  INI_GRASS_QUALITY, INI_LENS_FLARES, INI_LIGHT_COUNT, INI_REFLECTION_PROBES, INI_SCREEN_SPACE_REFLECTIONS, INI_TEMPORAL_AA,
   INI_TONE_MAPPING, INI_WATER_REFLECTIONS,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
@@ -15,9 +15,14 @@ import { INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-/** Track `graphics` names and the INI keys they set. Values are the menu's (0 = off, 1 = on; tone mapping 0–2). */
+/**
+ * Track `graphics` names and the INI keys they set. Values are what the INI
+ * stores: 0 = off, 1 = on, tone mapping 0–2, and light count 3, 6, 9 or 0 for
+ * every light in reach.
+ */
 export const GRAPHICS_KEYS = {
   ambientOcclusion: INI_AMBIENT_OCCLUSION,
+  lightCount: INI_LIGHT_COUNT,
   contactShadows: INI_CONTACT_SHADOWS,
   volumetricFog: INI_VOLUMETRIC_FOG,
   screenSpaceReflections: INI_SCREEN_SPACE_REFLECTIONS,
@@ -37,9 +42,10 @@ export const GRAPHICS_KEYS = {
 export type GraphicsName = keyof typeof GRAPHICS_KEYS;
 export type GraphicsOverrides = Partial<Record<GraphicsName, number>>;
 
-/** Every enhanced feature on, at its best setting (Filmic tone mapping, high grass). */
+/** Every enhanced feature on, at its best setting (Filmic tone mapping, high grass, every light). */
 export const ALL_ENHANCED: Readonly<GraphicsOverrides> = Object.freeze({
   ambientOcclusion: 1,
+  lightCount: 0,
   contactShadows: 1,
   volumetricFog: 1,
   screenSpaceReflections: 1,
@@ -63,6 +69,7 @@ export const ALL_ENHANCED: Readonly<GraphicsOverrides> = Object.freeze({
  */
 export const ORIGINAL_GRAPHICS: Readonly<GraphicsOverrides> = Object.freeze({
   ambientOcclusion: 0,
+  lightCount: 3,
   contactShadows: 0,
   volumetricFog: 0,
   screenSpaceReflections: 0,

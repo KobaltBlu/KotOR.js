@@ -134,6 +134,16 @@ describe('validateTrack', () => {
     }
   });
 
+  it('checks health is "full" or "asIs"', () => {
+    expect(validateTrack(track({ health: 'asIs' })).errors).toEqual([]);
+    expect(validateTrack(track({ health: 'hurt' } as never)).errors).toContain('health must be "full" or "asIs"');
+  });
+
+  it('checks frameStep is true or false', () => {
+    expect(validateTrack(track({ options: { frameStep: true } })).errors).toEqual([]);
+    expect(validateTrack(track({ options: { frameStep: 'yes' } as never })).errors).toContain('options.frameStep must be true or false');
+  });
+
   it('films a game-camera track without keys, for as long as its duration', () => {
     const { track: t, errors } = validateTrack({ name: 'played', camera: 'game', duration: 12, options: { hideHud: false } });
     expect(errors).toEqual([]);

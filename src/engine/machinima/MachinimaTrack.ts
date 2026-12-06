@@ -129,6 +129,13 @@ export interface MachinimaOptions {
    * null renders at the window's own size.
    */
   resolution: [number, number] | null;
+  /**
+   * Record frame by frame: the game steps exactly 1/fps per frame and every
+   * frame is encoded, however long it takes to draw. The video plays smoothly
+   * at any resolution, but the take runs slower than real time and has no
+   * audio. Built-in recording only.
+   */
+  frameStep: boolean;
 }
 
 /** Largest output side: WebGPU's guaranteed texture size. */
@@ -143,6 +150,12 @@ export interface MachinimaTrack {
   module?: string;
   /** Graphics settings switched on for the take and put back after (see graphicsOverrides.ts). */
   graphics?: GraphicsOverrides;
+  /**
+   * The party's health when a take or preview starts: `full` (the default)
+   * heals everyone, so no one limps through the shot on the injured
+   * animations; `asIs` leaves it, for a shot meant to show wounds.
+   */
+  health?: 'full' | 'asIs';
   /**
    * Whose camera films the take: the track's keys (the default), or the
    * game's own (the chase camera in play, a cutscene's camera in one), for
@@ -163,7 +176,7 @@ export interface MachinimaTrack {
 }
 
 export const DEFAULT_FOV = 55;
-export const DEFAULT_OPTIONS: MachinimaOptions = { hideHud: true, countdown: 5, fps: 60, tail: 0.5, skipConversations: false, resolution: null };
+export const DEFAULT_OPTIONS: MachinimaOptions = { hideHud: true, countdown: 5, fps: 60, tail: 0.5, skipConversations: false, resolution: null, frameStep: false };
 
 export interface TrackValidation {
   /** The track with keys and cues sorted by time, present only when there are no errors. */
@@ -275,6 +288,7 @@ export function validateTrack(input: unknown): TrackValidation {
   }
 
   if (raw.camera !== undefined && raw.camera !== 'track' && raw.camera !== 'game') errors.push('camera must be "track" or "game"');
+  if (raw.health !== undefined && raw.health !== 'full' && raw.health !== 'asIs') errors.push('health must be "full" or "asIs"');
   const gameCamera = raw.camera === 'game';
   if (gameCamera && raw.duration === undefined) errors.push('a camera: "game" track needs a duration');
   const keys = raw.cameraKeys ?? (gameCamera ? [] : undefined);
@@ -322,6 +336,7 @@ export function validateTrack(input: unknown): TrackValidation {
       if (o.fps !== undefined && (!isNum(o.fps) || o.fps < 1 || o.fps > 240)) errors.push('options.fps must be from 1 to 240');
       if (o.tail !== undefined && (!isNum(o.tail) || o.tail < 0)) errors.push('options.tail must be ≥ 0');
       if (o.skipConversations !== undefined && typeof o.skipConversations !== 'boolean') errors.push('options.skipConversations must be true or false');
+      if (o.frameStep !== undefined && typeof o.frameStep !== 'boolean') errors.push('options.frameStep must be true or false');
       if (o.resolution !== undefined && o.resolution !== null) {
         const r = o.resolution;
         const side = (v: unknown) => Number.isInteger(v) && (v as number) >= 16 && (v as number) <= MAX_OUTPUT_SIDE;

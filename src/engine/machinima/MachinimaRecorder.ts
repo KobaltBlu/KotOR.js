@@ -15,9 +15,16 @@ export interface MachinimaTake {
   blob: Blob;
   url: string;
   mimeType: string;
-  /** Seconds recorded (wall clock). */
+  /** Seconds of video (for a real-time take, the wall clock). */
   seconds: number;
+  /** For a frame-by-frame take, how long it took to record. */
+  wallSeconds?: number;
   createdAt: number;
+}
+
+/** File extension for a take's video. */
+export function takeExtension(take: Pick<MachinimaTake, 'mimeType'>): string {
+  return take.mimeType.includes('ivf') ? 'ivf' : 'webm';
 }
 
 const MIME_TYPES = [
@@ -145,14 +152,15 @@ export class MachinimaRecorder {
 
 /** Offer a take as a file: a save dialog in Electron, else a browser download. */
 export async function saveTake(take: MachinimaTake): Promise<void> {
-  const fileName = `${take.name}.webm`;
+  const ext = takeExtension(take);
+  const fileName = `${take.name}.${ext}`;
   const win = globalThis as unknown as {
     dialog?: { showSaveDialog?: (opts: unknown) => Promise<{ canceled?: boolean; filePath?: string }> };
     fs?: { writeFile?: (path: string, data: Uint8Array, cb?: (err: unknown) => void) => unknown };
     document?: Document;
   };
   if (win.dialog?.showSaveDialog && win.fs?.writeFile) {
-    const result = await win.dialog.showSaveDialog({ defaultPath: fileName, filters: [{ name: 'WebM video', extensions: ['webm'] }] });
+    const result = await win.dialog.showSaveDialog({ defaultPath: fileName, filters: [{ name: ext === 'ivf' ? 'IVF video' : 'WebM video', extensions: [ext] }] });
     if (result?.canceled || !result?.filePath) return;
     const data = new Uint8Array(await take.blob.arrayBuffer());
     await new Promise<void>((resolve, reject) => {

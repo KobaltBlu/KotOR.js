@@ -450,6 +450,15 @@ export class AreaWeather {
   }
 
 
+  /**
+   * Place the rain/snow volume around whatever is now GameState.currentCamera.
+   * For a caller that swaps the camera after the area update (a machinima
+   * take), so the weather falls in front of the camera that draws the frame.
+   */
+  poseAroundCurrentCamera(){
+    this.updateWeatherPositions();
+  }
+
   private updateWeatherPositions(delta: number = 0){
     const player = GameState.PartyManager.getCurrentPlayer?.();
     if(!player) return;

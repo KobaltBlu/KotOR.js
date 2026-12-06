@@ -604,6 +604,11 @@ $gap: 12px;
   border-radius: 6px;
   overflow: hidden;
   background: #000;
+  display: grid;
+  place-items: center;
+  font-family: $mono;
+  font-size: 10.5px;
+  color: $text-3;
   video { width: 100%; height: 100%; object-fit: cover; display: block; }
 }
 .mtake-play {
