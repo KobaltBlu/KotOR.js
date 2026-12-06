@@ -63,7 +63,9 @@ fn alphaOver(under: vec4<f32>, over: vec4<f32>) -> vec4<f32> {
 
 fn backgroundOverVoid(in: VsOut, uvDx: vec2<f32>, uvDy: vec2<f32>) -> vec4<f32> {
   let q = in.highlightTint.xy;
-  let e = smoothstep(vec2<f32>(0.0), vec2<f32>(EDGE_BAND), q) * smoothstep(vec2<f32>(0.0), vec2<f32>(EDGE_BAND), vec2<f32>(1.0) - q);
+  // A quad may set its own band (w); the background art uses the default.
+  let band = select(EDGE_BAND, in.highlightTint.w, in.highlightTint.w > 0.0);
+  let e = smoothstep(vec2<f32>(0.0), vec2<f32>(band), q) * smoothstep(vec2<f32>(0.0), vec2<f32>(band), vec2<f32>(1.0) - q);
   let grad = e.x * e.y;
   if (grad >= 1.0) {
     // Clear of the fading band: the art as drawn.

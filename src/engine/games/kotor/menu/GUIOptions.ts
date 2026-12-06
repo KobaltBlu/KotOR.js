@@ -69,6 +69,11 @@ export class GUIOptions extends GameMenu {
     this.voidFill = true;
   }
 
+  /** Checkboxes a subclass adds under the shared ones, as [tag, text]. */
+  protected extraCheckboxes(): [string, string][] {
+    return [];
+  }
+
   /** Extra layout controls a subclass keeps (e.g. TSL divider bars). */
   protected keepControl(tag: string): boolean {
     return KEEP_CONTROLS.has(tag);
@@ -106,7 +111,16 @@ export class GUIOptions extends GameMenu {
     // Space menus and skip intro stack under the touch HUD, above Default.
     const space = findGuiControl(gff, 'CB_GRASS');
     let skip: GFFStruct | undefined;
+    const extras: GFFStruct[] = [];
     if(space){
+      for(const [tag, text] of this.extraCheckboxes()){
+        const extra = cloneGuiControl(space);
+        setGuiControlId(extra, getMaxGuiControlId(gff) + 1);
+        setGuiControlTag(extra, tag);
+        setGuiControlText(extra, text);
+        getGuiControlsField(gff)?.addChildStruct(extra);
+        extras.push(extra);
+      }
       // Skip intro is a copy of the space checkbox, made before it is renamed.
       skip = cloneGuiControl(space);
       setGuiControlId(skip, getMaxGuiControlId(gff) + 1);
@@ -117,7 +131,7 @@ export class GUIOptions extends GameMenu {
       setGuiControlText(space, SPACE_MENUS_TEXT);
     }
 
-    const stack = [touch, space, skip].filter((c): c is GFFStruct => !!c);
+    const stack = [touch, space, skip, ...extras].filter((c): c is GFFStruct => !!c);
     const idOf = (c?: GFFStruct) => {
       const id = c?.getFieldByLabel('ID')?.getValue();
       return typeof id === 'number' ? id : GUI_MOVETO_NONE_ID;

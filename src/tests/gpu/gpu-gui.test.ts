@@ -128,6 +128,31 @@ describe('GpuGuiDrawList render targets', () => {
   });
 });
 
+describe('GpuGuiDrawList panel edge fade', () => {
+  const quad = { minX: 0, maxX: 4, minY: 0, maxY: 8, rotateZ: 0, region: 2 };
+  const build = (edgeFade?: number, over: Record<string, unknown> = {}) => {
+    const list = new GpuGuiDrawList();
+    const node = control(1, chromeState({ enableFrame: v(0), ...over }), 0, undefined, [quad]);
+    Object.assign((node.children![0].userData as any).guiChrome, { edgeFade, time: 7 });
+    list.build({ children: [node] }, identity);
+    return list.vertices;
+  };
+
+  it('fades a fill over the void: its place across the fill, the clock and the band', () => {
+    const d = build(0.12);
+    // TL: across (0, 1), time 7, band 0.12, mode 4
+    expect(Array.from(d.slice(8, 13))).toEqual([0, 1, 7, expect.closeTo(0.12, 6), 4]);
+    // vertex 5 is TR: across (1, 1)
+    expect(Array.from(d.slice(5 * GUI_VERTEX_FLOATS + 8, 5 * GUI_VERTEX_FLOATS + 10))).toEqual([1, 1]);
+  });
+
+  it('leaves the fill hard without a band, and while hovered with a highlight', () => {
+    expect(build(undefined)[12]).toBe(0);
+    expect(build(0)[12]).toBe(0);
+    expect(build(0.12, { hovered: v(1), hoverMode: v(1), hasHighlightFillMap: v(1), highlightFillMap: v({ name: 'hfill' }) })[12]).toBe(2);
+  });
+});
+
 describe('GpuGuiDrawList sprites', () => {
   it('draws a fog sprite tiled with its mask uv flipped', () => {
     const list = new GpuGuiDrawList();

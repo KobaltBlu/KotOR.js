@@ -8,6 +8,7 @@ import type { MenuManager } from "@engine/managers/MenuManager";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
 import { GUIControl } from "@engine/gui/GUIControl";
+import { getMenuEdgeFade } from "@engine/gui/menuEdgeFadeSetting";
 import { GUIControlFactory } from "@engine/gui/GUIControlFactory";
 import { commitGuiTransform, freezeGuiTree } from "@engine/gui/guiMatrix";
 import { BitWise } from "@core/utility/BitWise";
@@ -106,6 +107,12 @@ export class GameMenu {
   backgroundSprite: GuiNode;
 
   voidFill: boolean = false;
+  /**
+   * The root panel's own art covers the screen (TSL's load screen): fade its
+   * edges over the void across this band, a fraction of the panel. 0 leaves
+   * the art's edges hard.
+   */
+  panelEdgeFade: number = 0;
   /** Full-screen quad showing the menu void's render target. */
   backgroundVoidSprite: GuiNode;
   /** The void's look: fog loop position, tint, strengths and god ray turn. */
@@ -178,6 +185,21 @@ export class GameMenu {
     return;
   }
 
+
+  /**
+   * Fade a control's fill out at its edges into the menu void, across `band`
+   * (a fraction of the fill), so 4:3 art doesn't end in a hard line on a
+   * wide screen. Only over the void: without it there's nothing to fade to.
+   * Follows the Fade Menu Edges option (TSL's GUI Options) live.
+   */
+  protected fadeEdgesOverVoid(control: GUIControl, band: number): void {
+    const chrome = control?.chrome;
+    if(!chrome || !this.voidFill || !(band > 0)) return;
+    const menu = this;
+    Object.defineProperty(chrome, 'edgeFade', { get: () => getMenuEdgeFade() ? band : 0, configurable: true });
+    Object.defineProperty(chrome, 'time', { get: () => menu.context.deltaTimeFixed, configurable: true });
+  }
+
   async buildMenu(gff: GFFObject){
     GameState.PerformanceMonitor.start(this.constructor.name+'.buildMenu');
     this.tGuiPanel = new GUIControl(this, gff.RootNode, undefined, this.enablePositionScaling);
@@ -188,6 +210,8 @@ export class GameMenu {
     this.height = Math.trunc(extent.height) | 0;
 
     const panelControl = this.tGuiPanel.createControl();
+
+    if(this.panelEdgeFade > 0) this.fadeEdgesOverVoid(this.tGuiPanel, this.panelEdgeFade);
 
     if(this.voidFill && this.backgroundVoidSprite){
       this.menuGroup.add(this.backgroundVoidSprite);

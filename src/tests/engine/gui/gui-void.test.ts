@@ -108,6 +108,8 @@ describe('menu void shaders', () => {
     expect(names(guiSource)).toEqual([
       '0:0:borderMap', '0:1:highlightMap', '0:2:guiSampler', '0:3:edgeNoise', '0:4:repeatSampler',
     ]);
+    // A quad may carry its own fade band; the background art keeps the default.
+    expect(guiSource).toMatch(/select\(EDGE_BAND, in\.highlightTint\.w, in\.highlightTint\.w > 0\.0\)/);
     // The edge fade no longer evaluates noise per pixel.
     expect(guiSource).not.toMatch(/simplex3d/);
   });

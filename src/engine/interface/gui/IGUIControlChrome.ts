@@ -29,6 +29,13 @@ export interface IGUIControlChrome {
   state?: GuiChromeState;
   /** Per-corner uv override for a single piece (TL, TR, BL, BR u/v pairs). */
   uvs?: ArrayLike<number>;
+  /**
+   * Fade the fill's outer edges over the menu void with drifting noise: the
+   * band, as a fraction of the fill, 0 or absent for none.
+   */
+  edgeFade?: number;
+  /** Seconds driving the edge noise. */
+  time?: number;
   material: GuiMaterial;
   mesh: GuiMesh<GuiMaterial>;
 }
