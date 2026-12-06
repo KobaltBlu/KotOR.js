@@ -30,7 +30,7 @@ export class MenuUpgradeItems extends K1_MenuUpgradeItems {
   constructor(){
     super();
     this.gui_resref = 'upgradeitems_p';
-    this.background = '1600x1200back';
+    this.background = 'blackfill';
     this.voidFill = true;
   }
 

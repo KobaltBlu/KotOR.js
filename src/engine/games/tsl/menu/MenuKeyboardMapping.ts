@@ -27,8 +27,8 @@ export class MenuKeyboardMapping extends K1_MenuKeyboardMapping {
   constructor(){
     super();
     this.gui_resref = 'optkeymapping_p';
-    this.background = '';
-    this.voidFill = false;
+    this.background = 'blackfill';
+    this.voidFill = true;
   }
 
 }

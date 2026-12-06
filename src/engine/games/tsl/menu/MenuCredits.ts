@@ -19,7 +19,7 @@ export class MenuCredits extends K1_MenuCredits {
   constructor(){
     super();
     this.gui_resref = 'credits_p';
-    this.background = '';
+    this.background = 'blackfill';
     this.voidFill = true;
   }
 

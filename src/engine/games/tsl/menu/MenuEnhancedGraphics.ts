@@ -17,8 +17,8 @@ export class MenuEnhancedGraphics extends K1_MenuEnhancedGraphics {
     super();
     this.gui_resref = 'optgraphicadv_p';
     this.checkboxGui = 'optfeedback_p';
-    this.background = '';
-    this.voidFill = false;
+    this.background = 'blackfill';
+    this.voidFill = true;
     this.scaleToViewport = null;
   }
 
