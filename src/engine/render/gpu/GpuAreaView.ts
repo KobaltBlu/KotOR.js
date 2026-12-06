@@ -1036,6 +1036,7 @@ export class GpuAreaView {
           void model.ready.then(() => this.readyModels.add(model));
         }
         model.setForceShield((object as GameObject & { forceShieldTexture?: string }).forceShieldTexture ?? '');
+        if (model.distortion !== !!object.distortion) model.setDistortion(!!object.distortion);
       }
     }
     this.syncLooseModels(area);

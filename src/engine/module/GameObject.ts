@@ -130,6 +130,8 @@ export class GameObject {
 
   facingSpeed: number = TURN_SPEED_SLOW;
   helperColor: Color = new Color(0xFFFFFF);
+  /** Drawn as a screen distortion instead of its model (the stealth distortion visual). */
+  distortion: boolean = false;
 
   combatOrder: number;
   combatRoundTimer: number;

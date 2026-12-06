@@ -140,6 +140,12 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   // END TSL ANIMATIONS
 };
 
+/**
+ * Stealth walk (WALK_STEALTH). In stealth, forward walking and running both
+ * use it; an injured creature keeps its injured walk and run.
+ */
+const STEALTH_WALK_ROW = 5;
+
 function resolveWeaponWalkRow(weaponType: number): number {
   switch(weaponType){
     case 2: return 338;
@@ -225,6 +231,9 @@ export function resolveCreatureAnimation(
       if(context.simple){
         return context.injured ? animations[254] : animations[253];
       }
+      if(!context.injured && context.stealth){
+        return animations[STEALTH_WALK_ROW];
+      }
       if(!context.injured){
         return animations[resolveWeaponWalkRow(context.weaponType)];
       }
@@ -243,6 +252,9 @@ export function resolveCreatureAnimation(
     case ModuleCreatureAnimState.RUNNING:
       if(context.simple){
         return animations[255];
+      }
+      if(!context.injured && context.stealth){
+        return animations[STEALTH_WALK_ROW];
       }
       if(!context.injured){
         return animations[resolveWeaponRunRow(context.weaponType)];

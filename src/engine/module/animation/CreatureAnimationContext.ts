@@ -15,6 +15,8 @@ export interface CreatureAnimationContext {
   poisoned: boolean;
   diseased: boolean;
   weaponType: number;
+  /** In stealth mode: walking and running use the stealth walk. */
+  stealth?: boolean;
   /** K1 vs TSL row selection (e.g. droid utility). */
   gameKey: GameEngineType;
 }

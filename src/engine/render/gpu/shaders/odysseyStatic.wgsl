@@ -473,7 +473,15 @@ fn fs_main(input: VertexOutput) -> FragmentOutput {
 #else
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+#ifdef DISTORTION_MASK
+  // Covered pixels only (shading still runs its alpha cutout): the
+  // distortion pass warps the scene behind them.
+  let color = shade_fragment(input);
+  if (color.a <= 0.0) { discard; }
+  return vec4<f32>(1.0);
+#else
   return shade_fragment(input);
+#endif
 }
 #endif
 #endif

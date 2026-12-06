@@ -274,11 +274,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Particle emitters on this model's nodes. */
   readonly emitters: { node: GpuOdysseyNode; emitter: GpuEmitterHandle; reference: GpuOdysseyNode | null }[] = [];
   /**
-   * Turns every emitter on this model into a screen-distortion mask (the
-   * renderer warps the scene behind its particles instead of drawing them).
-   * TILE-class models always distort.
+   * Draws this model as a screen-distortion mask: its meshes and emitters
+   * warp the scene behind them instead of drawing (a stealthed creature with
+   * frame buffer effects on). TILE-class models always distort their emitters.
    */
   distortion = false;
+  /** Whether the meshes were last set to draw as distortion masks. */
+  private meshDistortion = false;
   /** Retargets lightning and point-to-point emitters (a beam's victim); null uses each emitter's MDL reference node. */
   emitterTarget: { matrixWorld: Matrix4 } | null = null;
   /** Every mesh this model draws (body, head; not hook attachments). */
@@ -648,6 +650,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       if (this.danglies.length) this.updateDanglies(delta);
       if (this.saberTrails.length) this.updateSaberTrails(delta);
     }
+    this.syncMeshDistortion();
     if (this.emitters.length) {
       const rootZ = this.matrixWorld.elements[14];
       const distorting = this.isForceDistortionActive();
@@ -859,6 +862,25 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     for (const { emitter } of this.emitters) {
       if (emitter.control.updateMode !== 'Explosion') continue;
       if (i++ === index) emitter.control.detonate();
+    }
+  }
+
+  /** Turn distortion on or off for this model and the models hung on it (weapons). */
+  setDistortion(on: boolean): void {
+    this.distortion = on;
+    for (const child of this.attachments) child.setDistortion(on);
+  }
+
+  /** Meshes (body and head) draw only into the distortion mask while the flag is set. */
+  private syncMeshDistortion(): void {
+    const on = this.distortion;
+    if (!on && !this.meshDistortion) return;
+    this.meshDistortion = on;
+    for (const mesh of this.meshes) {
+      const material = mesh.material;
+      if (material.distortionMask === on) continue;
+      material.distortionMask = on;
+      material.markStateChanged();
     }
   }
 
