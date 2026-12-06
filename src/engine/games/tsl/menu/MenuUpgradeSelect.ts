@@ -52,7 +52,7 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
   constructor(){
     super();
     this.gui_resref = 'upgradesel_p';
-    this.background = '1600x1200back';
+    this.background = 'blackfill';
     this.voidFill = true;
   }
 

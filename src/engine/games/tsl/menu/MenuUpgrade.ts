@@ -48,7 +48,7 @@ export class MenuUpgrade extends K1_MenuUpgrade {
   constructor(){
     super();
     this.gui_resref = 'upgrade_p';
-    this.background = '1600x1200back';
+    this.background = 'blackfill';
     this.voidFill = true;
   }
 
