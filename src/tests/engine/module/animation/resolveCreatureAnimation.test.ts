@@ -196,4 +196,16 @@ describe('resolveCreatureAnimation', () => {
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
+
+  it('walks and runs with the stealth walk while stealthed', () => {
+    const animations = makeTable([0, 1, 2, 4, 5, 338, 345]);
+    const stealthed = { ...healthy, stealth: true };
+    expect(resolveCreatureAnimation(ModuleCreatureAnimState.WALKING, stealthed, animations)).toBe(animations[5]);
+    expect(resolveCreatureAnimation(ModuleCreatureAnimState.RUNNING, stealthed, animations)).toBe(animations[5]);
+    expect(resolveCreatureAnimation(ModuleCreatureAnimState.RUNNING, { ...stealthed, weaponType: 2 }, animations)).toBe(animations[5]);
+    // Injured keeps the injured walk and run; walking back keeps its walk.
+    expect(resolveCreatureAnimation(ModuleCreatureAnimState.WALKING, { ...stealthed, injured: true }, animations)).toBe(animations[1]);
+    expect(resolveCreatureAnimation(ModuleCreatureAnimState.RUNNING, { ...stealthed, injured: true }, animations)).toBe(animations[4]);
+    expect(resolveCreatureAnimation(ModuleCreatureAnimState.WALKING_BACK, stealthed, animations)).toBe(animations[0]);
+  });
 });

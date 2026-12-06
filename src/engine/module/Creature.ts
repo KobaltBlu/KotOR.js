@@ -1,3 +1,4 @@
+import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { ModelPlayEvent } from "@engine/render/sceneNode";
@@ -456,6 +457,8 @@ export class Creature extends GameObject {
   isHologram: boolean;
   /** Texture of the active bumped-out force shield shell (ProgFX 1400-1499), '' when none. */
   forceShieldTexture = '';
+  /** Stealth sound, shell or distortion, and the cloak-off flash. */
+  readonly stealthVisuals = new CreatureStealthVisuals(this);
   experience: number;
   feats: TalentFeat[];
   firstName: CExoLocString;
@@ -1156,6 +1159,8 @@ export class Creature extends GameObject {
     if(this.destroyed){
       return;
     }
+
+    this.stealthVisuals.update(delta);
 
     // Converted to KeepCorpse during updateDestroy this frame
     if(this.isRetainedCorpse){
@@ -4551,6 +4556,7 @@ export class Creature extends GameObject {
 
   /** Tear down head/equipment/inventory visuals after GameObject.destroy. */
   disposeCreatureVisuals(){
+    this.stealthVisuals.dispose();
     return this.deathCorpseService.disposeCreatureVisuals();
   }
 

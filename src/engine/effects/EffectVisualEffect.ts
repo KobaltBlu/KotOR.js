@@ -18,6 +18,9 @@ import {
 } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { MotionBlurController } from '@engine/render/MotionBlurController';
 
+/** Hard-coded visual: draw the object as a screen distortion. */
+const PROGFX_DISTORTION = 1800;
+
 /**
  * EffectVisualEffect class.
  * 
@@ -50,6 +53,8 @@ export class EffectVisualEffect extends GameEffect {
   private impactProgFXTimerMs: number | undefined = undefined;
   /** ApplyMotionBlur — this effect holds a motionBlurVFXCount ref. */
   private motionBlurActive: boolean = false;
+  /** ApplyDistortion — this effect turned its object's distortion on. */
+  private distortionActive: boolean = false;
 
   constructor(){
     super();
@@ -451,6 +456,7 @@ export class EffectVisualEffect extends GameEffect {
       return;
     this.applyBumpedOutShell(this.visualEffect.progfx_impact);
     this.applyMotionBlurProgFX(this.visualEffect.progfx_impact);
+    this.applyDistortionProgFX(this.visualEffect.progfx_impact);
     // default — impact hardcoded VFX lasts 1000ms
     if(this.bumpedOutShell){
       this.impactProgFXTimerMs = 1000;
@@ -462,6 +468,7 @@ export class EffectVisualEffect extends GameEffect {
       return;
     this.applyBumpedOutShell(this.visualEffect.progfx_duration);
     this.applyMotionBlurProgFX(this.visualEffect.progfx_duration);
+    this.applyDistortionProgFX(this.visualEffect.progfx_duration);
   }
 
   /**
@@ -485,6 +492,28 @@ export class EffectVisualEffect extends GameEffect {
     this.motionBlurActive = true;
   }
 
+  /**
+   * ApplyHardCodedVisualEffect → ApplyDistortion for progFX in [1800, 1900):
+   * 1800 draws the object as a screen distortion (VFX_DUR_DISTORTION).
+   */
+  private applyDistortionProgFX(progFX: number | string){
+    if(progFX == '****' || progFX == null)
+      return;
+    if(Number(progFX) !== PROGFX_DISTORTION)
+      return;
+    if(!this.object || this.distortionActive)
+      return;
+    this.object.distortion = true;
+    this.distortionActive = true;
+  }
+
+  /** RemoveHardCodedVisualEffect → RemoveDistortion. */
+  private removeDistortionProgFX(){
+    if(!this.distortionActive) return;
+    this.distortionActive = false;
+    if(this.object) this.object.distortion = false;
+  }
+
   /** RemoveHardCodedVisualEffect → RemoveMotionBlur. */
   private removeMotionBlurProgFX(){
     if(!this.motionBlurActive) return;
@@ -497,6 +526,7 @@ export class EffectVisualEffect extends GameEffect {
     this.impactProgFXTimerMs = -1;
     this.removeBumpedOutShell();
     this.removeMotionBlurProgFX();
+    this.removeDistortionProgFX();
 
     if(this.model instanceof GpuOdysseyModel){
       this.model.dispose();

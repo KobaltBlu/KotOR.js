@@ -342,7 +342,7 @@ export class CreatureCombatService {
       }
     }
     if(this.host.stealthMode){
-      this.host.stealthMode = false;
+      this.host.setStealthMode(false);
     }
   }
 
@@ -876,6 +876,12 @@ export class CreatureCombatService {
     const next = !!enabled;
     if(this.host.stealthMode === next) return;
     this.host.stealthMode = next;
+    this.host.stealthVisuals?.setState(next, !!GameState.isLoadingSave);
+    // Walking and running switch to (or from) the stealth walk at once.
+    const moving = this.host.animationState?.index;
+    if(moving === ModuleCreatureAnimState.WALKING || moving === ModuleCreatureAnimState.RUNNING){
+      this.host.setAnimationState(moving);
+    }
     if(next){
       const effect = new GameState.GameEffectFactory.EffectInvisibility();
       effect.setCreator(this.host);
