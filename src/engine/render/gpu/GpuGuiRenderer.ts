@@ -1,7 +1,7 @@
 import { BufferUsage, ShaderStage, type PostEffect, type PostEffectTarget, type Texture } from "@gpu";
 import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiSceneNode, type GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import guiSource from "@engine/render/gpu/shaders/odysseyGui.wgsl";
-import noiseSource from "@engine/render/gpu/shaders/simplexNoise.wgsl";
+import { guiEdgeNoise } from "@engine/render/gpu/GpuGuiVoid";
 
 /**
  * The game GUI as the last final-stage post effect: menus, the HUD, dialog
@@ -32,6 +32,9 @@ export class GpuGuiRenderer implements PostEffect {
   private readonly pipelineLayout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
   private readonly sampler: GPUSampler;
+  /** Tiling noise for menu backgrounds' edges over the void, and its wrapping sampler. */
+  private readonly edgeNoiseView: GPUTextureView;
+  private readonly repeatSampler: GPUSampler;
   private readonly blank: GPUTexture;
   private readonly blankView: GPUTextureView;
   /** Transparent stand-in for a highlight map still loading, so it adds nothing until it arrives. */
@@ -49,10 +52,14 @@ export class GpuGuiRenderer implements PostEffect {
         { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 1, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 2, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 3, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 4, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       ],
     });
+    this.edgeNoiseView = guiEdgeNoise(device).createView();
+    this.repeatSampler = device.createSampler({ label: 'gui-repeat', minFilter: 'linear', magFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' });
     this.pipelineLayout = device.createPipelineLayout({ label: 'gui', bindGroupLayouts: [this.layout] });
-    this.module = device.createShaderModule({ label: 'odyssey-gui', code: noiseSource + guiSource });
+    this.module = device.createShaderModule({ label: 'odyssey-gui', code: guiSource });
     this.sampler = device.createSampler({ label: 'gui', minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.blank = device.createTexture({ label: 'gui-blank', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: this.blank }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
@@ -162,6 +169,8 @@ export class GpuGuiRenderer implements PostEffect {
           { binding: 0, resource: this.view(border) },
           { binding: 1, resource: highlight === this.pending ? this.pendingView : this.view(highlight as Texture | null) },
           { binding: 2, resource: this.sampler },
+          { binding: 3, resource: this.edgeNoiseView },
+          { binding: 4, resource: this.repeatSampler },
         ],
       });
       inner.set(b, group);

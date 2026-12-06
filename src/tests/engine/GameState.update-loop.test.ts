@@ -14,6 +14,7 @@ import {
   MESSAGE_CHANNEL_YIELD_MS,
   UpdateLoopArm,
   isVSyncEnabledRaw,
+  paceToDisplay,
   runUpdateTick,
   uncappedYieldMs,
 } from '@engine/runtime/updateLoopSchedule';
@@ -29,6 +30,18 @@ function polyfillAnimationFrame(): void {
 }
 
 describe('updateLoopSchedule', () => {
+  describe('paceToDisplay', () => {
+    it('follows the display with V-Sync on', () => {
+      expect(paceToDisplay(true, true)).toBe(true);
+      expect(paceToDisplay(true, false)).toBe(true);
+    });
+
+    it('runs uncapped with V-Sync off only once a module is loaded', () => {
+      expect(paceToDisplay(false, true)).toBe(false);
+      expect(paceToDisplay(false, false)).toBe(true);
+    });
+  });
+
   describe('isVSyncEnabledRaw', () => {
     it('defaults true when config is missing', () => {
       expect(isVSyncEnabledRaw(undefined, false)).toBe(true);

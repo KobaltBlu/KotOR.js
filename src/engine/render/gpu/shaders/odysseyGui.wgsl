@@ -6,8 +6,9 @@
 // from the mask in the highlight slot at the uv in highlightTint.xy. Mode 4
 // is a menu background over the void: its edges fade out with drifting
 // noise and its art warps slightly there; highlightTint.xy is the 0..1
-// position across the quad and highlightTint.z the time in seconds.
-// Needs simplexNoise.wgsl.
+// position across the quad and highlightTint.z the time in seconds. The
+// noise comes from a small baked tile (edgeNoise), two copies scrolled past
+// each other so it slowly changes.
 
 struct VsIn {
   @location(0) position: vec2<f32>,
@@ -28,6 +29,15 @@ struct VsOut {
 @group(0) @binding(0) var borderMap: texture_2d<f32>;
 @group(0) @binding(1) var highlightMap: texture_2d<f32>;
 @group(0) @binding(2) var guiSampler: sampler;
+@group(0) @binding(3) var edgeNoise: texture_2d<f32>;
+@group(0) @binding(4) var repeatSampler: sampler;
+
+// Edge fade: the band (fraction of the quad) the art fades over, and how far it warps.
+const EDGE_BAND = 0.175;
+const EDGE_WARP = 0.036;
+// The two noise copies' drift, in noise tiles per second.
+const EDGE_DRIFT_A = vec2<f32>(0.011, 0.006);
+const EDGE_DRIFT_B = vec2<f32>(-0.008, 0.010);
 
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
@@ -48,33 +58,36 @@ fn alphaOver(under: vec4<f32>, over: vec4<f32>) -> vec4<f32> {
 
 fn backgroundOverVoid(in: VsOut, uvDx: vec2<f32>, uvDy: vec2<f32>) -> vec4<f32> {
   let q = in.highlightTint.xy;
-  let t = in.highlightTint.z;
-  // Noise coordinates 1:1, both axes over the menu's 1600 width.
-  let p = in.position.xy / 1600.0;
-  let e = smoothstep(vec2<f32>(0.0), vec2<f32>(0.175), q) * smoothstep(vec2<f32>(0.0), vec2<f32>(0.175), vec2<f32>(1.0) - q);
+  let e = smoothstep(vec2<f32>(0.0), vec2<f32>(EDGE_BAND), q) * smoothstep(vec2<f32>(0.0), vec2<f32>(EDGE_BAND), vec2<f32>(1.0) - q);
   let grad = e.x * e.y;
+  if (grad >= 1.0) {
+    // Clear of the fading band: the art as drawn.
+    let tex = textureSampleGrad(borderMap, guiSampler, in.uv, uvDx, uvDy) * in.tint;
+    return vec4<f32>(tex.rgb, tex.a * in.modeOpacity.y);
+  }
   let gradInv = 1.0 - grad;
-  let edgeNoise = simplex3dFractal(vec3<f32>(p, t * 0.025) * 8.0 + 8.0) * 0.5 + 0.5;
-  // Fine and large-scale smoke warps, strongest toward the edges.
-  let nX = simplex3d(vec3<f32>(p * 3.2, t * 0.03));
-  let nY = simplex3d(vec3<f32>(p * 3.2 + 19.0, t * 0.028));
-  let pSmoke = vec3<f32>(p + vec2<f32>(t * 0.008, -t * 0.005), t * 0.02);
-  let sX = simplex3dFractal(pSmoke * 3.5 + 4.0);
-  let sY = simplex3dFractal(pSmoke * 3.5 + 9.0);
-  let warp = vec2<f32>(nX, nY) * gradInv * gradInv * 0.022 + vec2<f32>(sX, sY) * gradInv * gradInv * 0.014;
+  let t = in.highlightTint.z;
+  // Noise in the quad's own units (a 4:3 background), so it looks the same at any resolution.
+  let p = q * vec2<f32>(1.0, 0.75);
+  let a = textureSampleLevel(edgeNoise, repeatSampler, p + fract(EDGE_DRIFT_A * t), 0.0) - 0.5;
+  let b = textureSampleLevel(edgeNoise, repeatSampler, p + fract(EDGE_DRIFT_B * t), 0.0) - 0.5;
+  // Summed copies scaled by 1/sqrt(2) keep the noise's contrast as they slide.
+  let warpNoise = (a.xy + b.xy) * 0.7071;
+  let edgeValue = (a.z + b.w) * 0.7071 + 0.5;
+  // Smoke warp, strongest toward the edges.
+  let warp = warpNoise * 2.0 * gradInv * gradInv * EDGE_WARP;
   let uv = clamp(in.uv + warp, vec2<f32>(0.0), vec2<f32>(1.0));
   let tex = textureSampleGrad(borderMap, guiSampler, uv, uvDx, uvDy) * in.tint;
   // The centre stays opaque; the transition takes the noise's profile.
-  let noisyEdge = mix(edgeNoise, 1.0, grad);
+  let noisyEdge = mix(edgeValue, 1.0, grad);
   let alpha = clamp(grad + noisyEdge * gradInv * grad, 0.0, 1.0);
   return vec4<f32>(tex.rgb, tex.a * alpha * in.modeOpacity.y);
 }
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-  let border = textureSample(borderMap, guiSampler, in.uv) * in.tint;
-  let highlight = textureSample(highlightMap, guiSampler, in.uv) * in.highlightTint;
   let mode = in.modeOpacity.x;
+  // Derivatives here, in uniform control flow; each mode samples only what it uses.
   let uvDx = dpdx(in.uv);
   let uvDy = dpdy(in.uv);
   if (mode > 3.5) {
@@ -86,6 +99,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let mask = textureSampleLevel(highlightMap, guiSampler, in.highlightTint.xy, 0.0).r;
     return vec4<f32>(mix(a, b, 0.5).rgb * in.tint.rgb, mask * in.modeOpacity.y);
   }
+  let border = textureSampleGrad(borderMap, guiSampler, in.uv, uvDx, uvDy) * in.tint;
+  let highlight = textureSampleGrad(highlightMap, guiSampler, in.uv, uvDx, uvDy) * in.highlightTint;
   var color = border;
   if (mode > 1.5) {
     color = alphaOver(border, highlight);

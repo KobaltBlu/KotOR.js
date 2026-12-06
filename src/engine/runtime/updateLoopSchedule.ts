@@ -83,6 +83,15 @@ export function isVSyncEnabledRaw(raw: unknown, hasConfig: boolean): boolean {
   return String(raw) !== '0';
 }
 
+/**
+ * Whether ticks follow the display (requestAnimationFrame): with V-Sync on,
+ * and with V-Sync off while no module is loaded, since the main menu and its
+ * screens gain nothing from drawing faster than the screen shows them.
+ */
+export function paceToDisplay(vsync: boolean, moduleLoaded: boolean): boolean {
+  return vsync || !moduleLoaded;
+}
+
 /** Adaptive idle gap: ceil(work * ratio), clamped to 1..MAX_BACKOFF_YIELD_MS. */
 export function backoffYieldMs(workMs: number, ratio: number): number {
   return Math.min(MAX_BACKOFF_YIELD_MS, Math.max(1, Math.ceil(workMs * ratio)));

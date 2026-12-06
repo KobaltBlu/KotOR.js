@@ -21,7 +21,12 @@ function fakeDevice() {
     return t;
   };
   const pass = { setVertexBuffer() {}, setScissorRect() {}, setPipeline() {}, setBindGroup() {}, draw() {}, end() {} };
+  // The edge noise bake (a compute pass at construction); its bind group is not the GUI's.
+  const bakeLayout = {};
+  const computePass = { setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, end() {} };
   const device = {
+    createComputePipeline: () => ({ getBindGroupLayout: () => bakeLayout }),
+    createCommandEncoder: () => ({ beginComputePass: () => computePass, finish: () => ({}) }),
     createBindGroupLayout: () => ({}),
     createPipelineLayout: () => ({}),
     createShaderModule: () => ({}),
@@ -29,10 +34,11 @@ function fakeDevice() {
     createTexture: (d: { label: string }) => texture(d.label),
     createBuffer: (d: { size: number }) => ({ size: d.size, destroy() {} }),
     createRenderPipeline: () => ({}),
-    createBindGroup: (d: { entries: { binding: number; resource: any }[] }) => { groups.push(d); return d; },
+    createBindGroup: (d: { layout: unknown; entries: { binding: number; resource: any }[] }) => { if (d.layout !== bakeLayout) groups.push(d); return d; },
     queue: {
       writeTexture: (dst: { texture: FakeTexture }, data: Uint8Array) => { dst.texture.pixel = data; },
       writeBuffer() {},
+      submit() {},
     },
   };
   const encoder = { beginRenderPass: () => pass } as unknown as GPUCommandEncoder;
