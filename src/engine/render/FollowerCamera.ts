@@ -1706,6 +1706,43 @@ export class FollowerCamera {
     );
   }
 
+  /**
+   * Turn the chase camera with the right stick this frame. The stick drives
+   * the same accelerated turn as the keyboard keys (Keyboard Camera DPS,
+   * acceleration and deceleration), scaled by how far it is pushed; x is
+   * the stick's horizontal axis, right positive.
+   */
+  static turnWithStick(x: number){
+    if(!x) return;
+    FollowerCamera.turning = true;
+    FollowerCamera.dir = -x;
+  }
+
+  /**
+   * One tick of the keyboard / stick yaw: ramp the turn speed toward
+   * Keyboard Camera DPS while turning, ease it off when not, and turn the
+   * facing by it in the held direction.
+   */
+  static applyTurnRamp(delta: number){
+    if(FollowerCamera.turning && FollowerCamera.speed < FollowerCamera.maxSpeed){
+      FollowerCamera.speed += FollowerCamera.accelRad * delta;
+      if(FollowerCamera.speed > FollowerCamera.maxSpeed){
+        FollowerCamera.speed = FollowerCamera.maxSpeed;
+      }
+    }else if(FollowerCamera.speed > FollowerCamera.minSpeed){
+      FollowerCamera.speed -= FollowerCamera.decelRad * delta;
+      if(FollowerCamera.speed < 0){
+        FollowerCamera.speed = 0;
+      }
+    }
+
+    if(FollowerCamera.speed > 0){
+      FollowerCamera.facing = Utility.NormalizeRadian(
+        FollowerCamera.facing + (FollowerCamera.speed * FollowerCamera.dir) * delta
+      );
+    }
+  }
+
   static update(delta: number = 0, area: Area){
     if(FollowerCamera.deathCamActive){
       FollowerCamera.updateDeathCamera(delta);
@@ -1742,23 +1779,7 @@ export class FollowerCamera {
 
     // Keyboard / stick yaw ramp — Keyboard Camera DPS / Accel / Decel
     if(allowPlayerYaw){
-      if(FollowerCamera.turning && FollowerCamera.speed < FollowerCamera.maxSpeed){
-        FollowerCamera.speed += FollowerCamera.accelRad * delta;
-        if(FollowerCamera.speed > FollowerCamera.maxSpeed){
-          FollowerCamera.speed = FollowerCamera.maxSpeed;
-        }
-      }else if(FollowerCamera.speed > FollowerCamera.minSpeed){
-        FollowerCamera.speed -= FollowerCamera.decelRad * delta;
-        if(FollowerCamera.speed < 0){
-          FollowerCamera.speed = 0;
-        }
-      }
-
-      if(FollowerCamera.speed > 0){
-        FollowerCamera.facing = Utility.NormalizeRadian(
-          FollowerCamera.facing + (FollowerCamera.speed * FollowerCamera.dir) * delta
-        );
-      }
+      FollowerCamera.applyTurnRamp(delta);
     }else{
       FollowerCamera.speed = 0;
     }

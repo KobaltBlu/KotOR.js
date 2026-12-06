@@ -1853,7 +1853,8 @@ export class IngameControls {
     }
 
     // Chase / combat camera: right stick yaw+pitch (pad look; not FreeLook-only).
-    // Use camerastyle FL_RotateSpeed / FL_TiltSpeed (~60°/s), not Keyboard Camera DPS (~200°/s).
+    // Yaw runs through the keyboard turn ramp (Keyboard Camera DPS, ~200°/s);
+    // tilt uses camerastyle FL_TiltSpeed (~60°/s).
     if(
       GameState.State == EngineState.RUNNING &&
       GameState.Mode == EngineMode.INGAME &&
@@ -1862,10 +1863,7 @@ export class IngameControls {
       const rx = this.gamePad.stick_r_x.value;
       const ry = this.gamePad.stick_r_y.value;
       if(rx){
-        const yawSpeed = MathUtils.degToRad(FollowerCamera.flRotateSpeed || 60);
-        FollowerCamera.facing = Utility.NormalizeRadian(
-          FollowerCamera.facing + (-rx) * yawSpeed * delta
-        );
+        FollowerCamera.turnWithStick(rx);
         FollowerCamera.clearFocusObject();
         GameState.scene_cursor_holder.visible = false;
       }
