@@ -727,6 +727,11 @@ export class KeyMapper {
       this.Actions[KeyMapAction.NextMenu].gamepadInput = gamepad.button_bumper_r;
     }
 
+    // Back → pause toggle, same as Space and the overlay pause button
+    if(this.Actions[KeyMapAction.Pause1]){
+      this.Actions[KeyMapAction.Pause1].gamepadInput = gamepad.button_back;
+    }
+
     // Start → Options; L3 Flourish; R3 Freelook
     if(this.Actions[KeyMapAction.Options]){
       this.Actions[KeyMapAction.Options].gamepadInput = gamepad.button_start;
