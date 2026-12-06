@@ -193,6 +193,15 @@ export class DLGNode {
     this.resetChecklist();
   }
 
+  /**
+   * The object node scripts and conditionals run on: the conversation owner,
+   * whoever speaks the line. Scripts such as an owner attacking on cue rely
+   * on OBJECT_SELF being the owner.
+   */
+  scriptCaller(){
+    return this.dialog?.owner || this.speaker;
+  }
+
   runScript1(){
     if(this.script){
       this.script.setScriptParam(1, this.scriptParams.Param1);
@@ -201,7 +210,7 @@ export class DLGNode {
       this.script.setScriptParam(4, this.scriptParams.Param4);
       this.script.setScriptParam(5, this.scriptParams.Param5);
       this.script.setScriptStringParam(this.scriptParams.String);
-      this.script.run(this.speaker || this.dialog?.owner || this.dialog?.owner, 0);
+      this.script.run(this.scriptCaller(), 0);
     }
   }
 
@@ -213,7 +222,7 @@ export class DLGNode {
       this.script2.setScriptParam(4, this.script2Params.Param4);
       this.script2.setScriptParam(5, this.script2Params.Param5);
       this.script2.setScriptStringParam(this.script2Params.String);
-      this.script2.run(this.speaker || this.dialog?.owner || this.dialog?.owner, 0);
+      this.script2.run(this.scriptCaller(), 0);
     }
   }
 
@@ -230,7 +239,7 @@ export class DLGNode {
       this.isActive.setScriptParam(4, this.isActiveParams.Param4);
       this.isActive.setScriptParam(5, this.isActiveParams.Param5);
       this.isActive.setScriptStringParam(this.isActiveParams.String);
-      const bSuccess = this.isActive.run(this.speaker || this.dialog?.owner || this.dialog?.owner, 0);
+      const bSuccess = this.isActive.run(this.scriptCaller(), 0);
       if(this.isActiveParams.Not){
         return bSuccess ? false : true;
       }else{
@@ -249,7 +258,7 @@ export class DLGNode {
       this.isActive2.setScriptParam(4, this.isActive2Params.Param4);
       this.isActive2.setScriptParam(5, this.isActive2Params.Param5);
       this.isActive2.setScriptStringParam(this.isActive2Params.String);
-      const bSuccess = this.isActive2.run(this.speaker || this.dialog?.owner || this.dialog?.owner, 0);
+      const bSuccess = this.isActive2.run(this.scriptCaller(), 0);
       if(this.isActive2Params.Not){
         return (bSuccess ? false : true);
       }else{
