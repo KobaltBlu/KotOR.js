@@ -126,13 +126,16 @@ export function odysseyFadeInit(fadingLight: boolean): number {
   return fadingLight ? 0 : 1;
 }
 
+/** Pool light fade rate: a full fade in or out takes a third of a second. */
+export const ODYSSEY_LIGHT_FADE_RATE = 3;
+
 /**
- * light fade pass continuous fade: always ±deltaT toward target,
- * clamped to [0, 1]. fadingLightFlag only affects the initial value via
+ * light fade pass continuous fade: ±3·deltaT toward target, clamped to
+ * [0, 1]. fadingLightFlag only affects the initial value via
  * `odysseyFadeInit` — in/out while bound always uses this rate.
  */
 export function odysseyFadeStep(current: number, target: number, delta: number): number {
-  const dt = Math.max(0, delta);
+  const dt = Math.max(0, delta) * ODYSSEY_LIGHT_FADE_RATE;
   if(target > current){
     return Math.min(1, current + dt);
   }

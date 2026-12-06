@@ -56,6 +56,14 @@ export class GpuWeather {
     this.updateLightning(state, delta);
   }
 
+  /**
+   * Weather models whose MDL lights light the area this frame: the lightning
+   * model while a strike plays (its light is the flash).
+   */
+  litModels(): GpuOdysseyModel[] {
+    return this.lightning?.visible ? [this.lightning] : [];
+  }
+
   /** Drop every weather model (area switch). */
   clear(): void {
     this.generation++;

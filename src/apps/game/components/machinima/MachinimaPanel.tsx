@@ -718,8 +718,13 @@ export const MachinimaPanel: React.FC = () => {
         <div className="mswitches">
           <Switch label="Hide HUD" hint="Clean frames" checked={options.hideHud ?? true} disabled={!track}
             onChange={(v) => editTrack((t) => { t.options = { ...(t.options ?? {}), hideHud: v }; })} />
-          <Switch label="Game audio" hint="Mixed into the WebM" checked={audio} disabled={mode !== 'builtin'} onChange={setAudio} />
+          <Switch label="Game audio" hint="Mixed into the WebM" checked={audio && !options.frameStep} disabled={mode !== 'builtin' || !!options.frameStep} onChange={setAudio} />
+          <Switch label="Frame by frame" hint="Smooth at any size; slower, no audio" checked={!!options.frameStep} disabled={!track || mode !== 'builtin'}
+            onChange={(v) => editTrack((t) => { t.options = { ...(t.options ?? {}), frameStep: v }; })} />
         </div>
+        {options.frameStep && mode === 'builtin' && (
+          <p className="mnote">The game steps exactly one frame at a time while recording, however long each takes to draw, and saves an IVF video (open it in VLC or convert it with ffmpeg).</p>
+        )}
       </Section>
 
       <Section title="Takes" aside={<span className="mval">{takes.length}</span>}>
@@ -727,13 +732,18 @@ export const MachinimaPanel: React.FC = () => {
         <div className="mtakes">
           {takes.slice().reverse().map((take) => (
             <div key={take.id} className="mtake">
-              <a className="mtake-thumb" href={take.url} target="_blank" rel="noreferrer" title="Watch">
-                <video src={`${take.url}#t=0.5`} muted preload="metadata" />
-                <span className="mtake-play"><IconPlay size={14} /></span>
-              </a>
+              {take.mimeType.includes('ivf') ? (
+                // Browsers cannot play IVF: no preview, save it instead.
+                <span className="mtake-thumb" title="Frame-by-frame take: save it to watch">IVF</span>
+              ) : (
+                <a className="mtake-thumb" href={take.url} target="_blank" rel="noreferrer" title="Watch">
+                  <video src={`${take.url}#t=0.5`} muted preload="metadata" />
+                  <span className="mtake-play"><IconPlay size={14} /></span>
+                </a>
+              )}
               <div className="mtake-body">
                 <div className="mtake-name">{take.name}</div>
-                <div className="mtake-meta">{take.seconds.toFixed(1)} s · {megabytes(take.blob.size)}</div>
+                <div className="mtake-meta">{take.seconds.toFixed(1)} s · {megabytes(take.blob.size)}{take.wallSeconds ? ` · took ${take.wallSeconds.toFixed(0)} s` : ''}</div>
               </div>
               <IconButton title="Save to disk" onClick={() => Director().download(take).catch(report)}><IconDownload size={14} /></IconButton>
               <IconButton title="Discard" className="mib-danger" onClick={() => { Director().discardTake(take.id); refresh(); }}><IconTrash size={13} /></IconButton>

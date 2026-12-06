@@ -2,7 +2,7 @@
  * Machinima tracks: validation, camera evaluation and take timing.
  */
 import { Quaternion, Vector3 } from '@math';
-import { validateTrack, trackDuration, type MachinimaTrack, type MachinimaCue } from '@engine/machinima/MachinimaTrack';
+import { validateTrack, trackDuration, DEFAULT_OPTIONS, type MachinimaTrack, type MachinimaCue } from '@engine/machinima/MachinimaTrack';
 import { ease, evaluateCamera, cuesDue, segmentIndex, lookRotation } from '@engine/machinima/trackEval';
 import { MachinimaSession } from '@engine/machinima/MachinimaSession';
 
@@ -132,6 +132,28 @@ describe('validateTrack', () => {
     for (const resolution of [[1920], [1920.5, 1080], [8, 8], [9000, 1080], '1080p', [1920, '1080']]) {
       expect(validateTrack(track({ options: { resolution } as never })).errors).toContain(message);
     }
+  });
+
+  it('checks health is "full" or "asIs"', () => {
+    expect(validateTrack(track({ health: 'asIs' })).errors).toEqual([]);
+    expect(validateTrack(track({ health: 'hurt' } as never)).errors).toContain('health must be "full" or "asIs"');
+  });
+
+  it('checks frameStep is true or false', () => {
+    expect(validateTrack(track({ options: { frameStep: true } })).errors).toEqual([]);
+    expect(validateTrack(track({ options: { frameStep: 'yes' } as never })).errors).toContain('options.frameStep must be true or false');
+  });
+
+  it('checks cursor is true or false, and hides it by default', () => {
+    expect(DEFAULT_OPTIONS.cursor).toBe(false);
+    expect(validateTrack(track({ options: { cursor: true } })).errors).toEqual([]);
+    expect(validateTrack(track({ options: { cursor: 'yes' } as never })).errors).toContain('options.cursor must be true or false');
+  });
+
+  it('checks speedBlur is true or false, and leaves it off by default', () => {
+    expect(DEFAULT_OPTIONS.speedBlur).toBe(false);
+    expect(validateTrack(track({ options: { speedBlur: true } })).errors).toEqual([]);
+    expect(validateTrack(track({ options: { speedBlur: 1 } as never })).errors).toContain('options.speedBlur must be true or false');
   });
 
   it('films a game-camera track without keys, for as long as its duration', () => {

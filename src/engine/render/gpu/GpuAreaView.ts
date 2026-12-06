@@ -60,7 +60,7 @@ import { enhancedWaterEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { enhancedWaterActive, setEnhancedWater } from "@engine/render/gpu/GpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
 import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
-import { animatedRoomNodes, roomHasEmitters } from "@engine/render/gpu/GpuRoomAnimation";
+import { animatedRoomNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/GpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
 import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/GpuDebugSolids";
@@ -109,6 +109,10 @@ export class GpuAreaView {
   static instance: GpuAreaView | null = null;
   /** Machinima takes: draw no HUD, menus, cursor or floating text (fades still draw). */
   static hideHud = false;
+  /** Machinima takes: skip the Force Speed / swoop speed blur, which smears recordings. */
+  static suppressSpeedBlur = false;
+  /** Machinima takes with the HUD showing: skip the mouse cursor (it still moves and picks). */
+  static hideCursor = false;
   /** Machinima letterbox: the frame's aspect (e.g. 2.39) with black bars outside it, or null for none. */
   static letterboxAspect: number | null = null;
   /**
@@ -337,7 +341,11 @@ export class GpuAreaView {
       if (nodes.length) world = { nodes, view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements };
     }
     const root = legal?.active ? legal.scene : GameState.scene_gui;
+    const holder = GpuAreaView.hideCursor && !legal?.active ? GameState.scene_cursor_holder : undefined;
+    const cursorShown = holder?.visible ?? false;
+    if (holder) holder.visible = false;
     this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
+    if (holder) holder.visible = cursorShown;
     this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
   }
 
@@ -354,7 +362,7 @@ export class GpuAreaView {
   private syncSpeedBlur(): void {
     MotionBlurController.syncMotionBlurRatio();
     this.speedBlur.ratio = MotionBlurController.speedBlurRatio;
-    this.speedBlur.enabled = resolveSpeedBlurPass({
+    this.speedBlur.enabled = !GpuAreaView.suppressSpeedBlur && resolveSpeedBlurPass({
       frameBufferIniEnabled: frameBufferEffectsEnabled(GameState.iniConfig),
       enableSpeedBlur: MotionBlurController.speedBlurEnabled,
       visualizeSpeedBlur: this.screenEffects.speedBlur,
@@ -914,7 +922,7 @@ export class GpuAreaView {
    * the live model's copies of those stay hidden.
    */
   private async buildRoomAnimator(room: AreaRoom, name: string, source: OdysseyModel, animated: ReadonlySet<string>): Promise<void> {
-    if (!animated.size && !roomHasEmitters(source)) return;
+    if (!animated.size && !roomHasEmitters(source) && !roomHasReferences(source)) return;
     const model = await GpuOdysseyModel.create(source, this.textures, { static: true, receiveShadow: true, particles: this.particles });
     if (this.disposed || this.area !== GameState.module?.area) {
       model.disposeEmitters();
@@ -1109,6 +1117,8 @@ export class GpuAreaView {
       stageLights(buffer, model.lights, staged);
       for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
     }
+    // Weather lights (the lightning flash) light everything in reach.
+    for (const model of this.weather.litModels()) stageLights(buffer, model.lights, staged);
     for (const [object, model] of this.objects) {
       const indices = selectObjectLights(staged, object.position, [], perObject);
       model.setLights(indices.length ? indices : null);
@@ -1150,6 +1160,7 @@ export class GpuAreaView {
       for (const light of model.lights) lights.push(light);
       for (const attachment of model.attachments) for (const light of attachment.lights) lights.push(light);
     }
+    for (const model of this.weather.litModels()) for (const light of model.lights) lights.push(light);
     const pool = this.lightPool;
     pool.update(lights, GameState.lightFocus, this.worldDelta);
     const buffer = this.renderer.lights;

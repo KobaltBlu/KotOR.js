@@ -52,15 +52,16 @@ describe('odysseyLighting', () => {
     expect(odysseyIlluminationScore(0, 0, 0, 0, 0)).toBe(Number.POSITIVE_INFINITY);
   });
 
-  test('light fade pass uses ±deltaT for all lights; flag only sets init', () => {
+  test('light fade pass uses ±3·deltaT for all lights; flag only sets init', () => {
     expect(odysseyFadeInit(true)).toBe(0);
     expect(odysseyFadeInit(false)).toBe(1);
-    expect(odysseyFadeStep(0.2, 1, 0.1)).toBeCloseTo(0.3);
-    expect(odysseyFadeStep(0.2, 0, 0.1)).toBeCloseTo(0.1);
+    expect(odysseyFadeStep(0.2, 1, 0.1)).toBeCloseTo(0.5);
+    expect(odysseyFadeStep(0.5, 0, 0.1)).toBeCloseTo(0.2);
+    expect(odysseyFadeStep(0.2, 0, 0.1)).toBe(0);
     expect(odysseyFadeStep(0.9, 1, 0.5)).toBe(1);
-    // New fading light: init 0 then +deltaT same frame
-    expect(odysseyFadeStep(odysseyFadeInit(true), 1, 0.25)).toBeCloseTo(0.25);
-    // New non-fading light: init 1 then +deltaT stays 1
+    // New fading light: init 0 then +3·deltaT same frame
+    expect(odysseyFadeStep(odysseyFadeInit(true), 1, 0.1)).toBeCloseTo(0.3);
+    // New non-fading light: init 1 stays 1
     expect(odysseyFadeStep(odysseyFadeInit(false), 1, 0.25)).toBe(1);
   });
 

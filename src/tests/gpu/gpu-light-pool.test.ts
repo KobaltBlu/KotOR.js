@@ -51,15 +51,15 @@ describe("GpuLightPool", () => {
   it("fades a fading light in from zero and drops lights out of reach after fading out", () => {
     const pool = new GpuLightPool();
     const fading = light(1, { isFading: true });
-    pool.update([fading], origin, 0.25);
-    expect(pool.fadeOf(fading)).toBeCloseTo(0.25);
-    expect(pool.room[0].r).toBeCloseTo(0.25);
-    pool.update([fading], origin, 0.5);
+    pool.update([fading], origin, 0.1);
+    expect(pool.fadeOf(fading)).toBeCloseTo(0.3);
+    expect(pool.room[0].r).toBeCloseTo(0.3);
+    pool.update([fading], origin, 0.15);
     expect(pool.fadeOf(fading)).toBeCloseTo(0.75);
-    pool.update([fading], { x: 100, y: 0, z: 0 }, 0.5);
+    pool.update([fading], { x: 100, y: 0, z: 0 }, 0.1);
     expect(pool.isBound(fading)).toBe(true);
-    expect(pool.fadeOf(fading)).toBeCloseTo(0.25);
-    pool.update([fading], { x: 100, y: 0, z: 0 }, 0.5);
+    expect(pool.fadeOf(fading)).toBeCloseTo(0.45);
+    pool.update([fading], { x: 100, y: 0, z: 0 }, 0.2);
     expect(pool.isBound(fading)).toBe(false);
   });
 
