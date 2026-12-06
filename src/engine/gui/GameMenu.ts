@@ -527,7 +527,7 @@ export class GameMenu {
    * mouse-over is a single control (GUI manager hover slot /
    * SetActiveControl). Activating one clears any other hover.
    */
-  setWidgetHoverActive(control: GUIControl, bActive: boolean = false){
+  setWidgetHoverActive(control: GUIControl, bActive: boolean = false, silent: boolean = false){
 
     if(!BitWise.InstanceOfObject(control, GUIControlTypeMask.GUIControl))
       return false;
@@ -552,7 +552,7 @@ export class GameMenu {
       if(idx == -1){
         this.activeControls.push(control);
         if(control){
-          control.onHoverIn();
+          control.onHoverIn(silent);
         }
       }
     }else{

@@ -907,7 +907,8 @@ export class GUIControl {
     this.list?.markListRttDirty?.();
   }
 
-  onHoverIn(){
+  /** `silent` restores a highlight without the hover sound. */
+  onHoverIn(silent: boolean = false){
     this.mouseOver = true;
     if(this.disableSelection || this.disableHover){
       this.hover = false;
@@ -924,7 +925,7 @@ export class GUIControl {
 
     this.applyChromeHoverState(true);
 
-    if(this.isClickable()){
+    if(this.isClickable() && !silent){
       GameState.guiAudioEmitter.playSoundFireAndForget('gui_scroll');
     }
 

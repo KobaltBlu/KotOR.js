@@ -18,6 +18,7 @@ import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
 import { Keyboard } from "@engine/controls/Keyboard";
 import { GamePad } from "@engine/controls/GamePad";
+import { actionPanelButtonName, shouldRestorePadActionHighlight } from "@engine/controls/padActionHighlight";
 import { resolvePadFamily } from "@engine/controls/gamepad-glyphs";
 import { setPadInputActive } from "@engine/controls/padActiveInput";
 import { setPadTextFamily } from "@engine/controls/padKeyName";
@@ -1681,6 +1682,7 @@ export class IngameControls {
     }
     this.gamePad.updateState(delta);
     this.pollGamepadHidesCursor();
+    this.syncSelectedActionPanelHighlight();
 
     // GUI menus only — INGAME overlay pad actions go through KeyMapper (pad HUD layout).
     // Bumpers use PrevMenu/NextMenu processors (avoid double-fire).
@@ -2087,11 +2089,34 @@ export class IngameControls {
       overlay.UpdateActionDescription?.();
     }
     // D-pad selection drives button hover / active control.
-    const btnName = isTarget ? `BTN_TARGET${index}` : `BTN_ACTION${index}`;
+    const btnName = actionPanelButtonName({ isTarget, index });
     const btn = overlay.getControlByName?.(btnName);
     if(btn){
       overlay.setActiveControl(btn);
     }
+  }
+
+  /**
+   * Keep the pad's chosen HUD action lit. Mouse or keyboard input clears the
+   * highlight but A still uses the chosen action, so light it again once the
+   * pad is back in use.
+   */
+  syncSelectedActionPanelHighlight(){
+    if(this.selectedActionPanelIndex < 0) return;
+    const overlay = GameState.MenuManager.InGameOverlay;
+    const entry = this.getActionPanelAtSlot(this.selectedActionPanelIndex);
+    const btn = entry ? overlay?.getControlByName?.(actionPanelButtonName(entry.slot)) : undefined;
+    const restore = shouldRestorePadActionHighlight({
+      selectedIndex: this.selectedActionPanelIndex,
+      padActive: !!this.controllerHidesCursor && !this.touchInputActive,
+      hudCurrent: GameState.Mode == EngineMode.INGAME && !!overlay && GameState.MenuManager.GetCurrentMenu() == overlay,
+      buttonShown: !!btn?.widget?.visible,
+      buttonLit: !!btn && overlay.selectedControl === btn && !!btn.hover && overlay.activeControls.includes(btn),
+    });
+    if(!restore || !btn) return;
+    overlay.selectedControl = btn;
+    overlay.setWidgetHoverActive(btn, true, true);
+    if(!btn.hover) btn.onHoverIn(true);
   }
 
   plChangeCallback(_e: Event){
