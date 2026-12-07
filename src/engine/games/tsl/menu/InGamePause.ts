@@ -2,6 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { InGamePause as K1_InGamePause } from "@engine/games/kotor/menu/InGamePause";
+import { XboxPause } from "@engine/games/xbox-hud/XboxPause";
 
 /** SetPauseReason TLK ids (TSL). */
 const TLK_PAUSE_GENERIC = 0x5e4;
@@ -29,6 +30,8 @@ export class InGamePause extends K1_InGamePause {
   declare LBL_PAUSEREASON: GUILabel;
   declare LBL_PRESS: GUILabel;
   declare BTN_UNPAUSE: GUIButton;
+  /** The console banner, shown instead of this one while the Xbox HUD is up. */
+  xbox?: XboxPause;
 
   constructor(){
     super();
@@ -48,7 +51,52 @@ export class InGamePause extends K1_InGamePause {
         GameState.AutoPauseManager.Unpause();
       });
       resolve();
-    });
+    }).then(() => this.loadXboxBanner());
+  }
+
+  async loadXboxBanner(){
+    try{
+      const xbox = new XboxPause('pause_x');
+      xbox.manager = this.manager;
+      await xbox.load();
+      if(xbox.loaded) this.xbox = xbox;
+    }catch(e){
+      console.error('XboxPause', e);
+    }
+  }
+
+  setPauseReason(reason: AutoPauseState | number){
+    super.setPauseReason(reason);
+    const text = (strRef: number) => GameState.TLKManager.GetStringById(strRef)?.Value ?? '';
+    this.xbox?.setText(
+      text(this.getPauseStrRef(reason)),
+      this.shouldShowPressLabel(reason) ? text(TLK_PRESS_CONTINUE) : undefined,
+    );
+  }
+
+  /** Show whichever banner matches the HUD in use. */
+  syncXboxBanner(){
+    const xbox = this.xbox;
+    const useXbox = !!xbox && this.bVisible && XboxPause.wanted();
+    if(this.tGuiPanel?.widget) this.tGuiPanel.widget.visible = !useXbox;
+    if(!xbox) return;
+    if(useXbox && !xbox.bVisible) xbox.show();
+    else if(!useXbox && xbox.bVisible) xbox.hide();
+  }
+
+  show(){
+    super.show();
+    this.syncXboxBanner();
+  }
+
+  hide(){
+    super.hide();
+    this.syncXboxBanner();
+  }
+
+  resize(){
+    super.resize();
+    if(this.xbox?.bVisible) this.xbox.resize();
   }
 
   protected getPauseStrRef(reason: AutoPauseState | number): number {
@@ -81,6 +129,8 @@ export class InGamePause extends K1_InGamePause {
   update(delta: number = 0) {
     super.update(delta);
     this.recalculatePosition();
+    this.syncXboxBanner();
+    if(this.xbox?.bVisible) this.xbox.update(delta);
   }
 
 }
