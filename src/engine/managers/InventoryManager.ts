@@ -5,6 +5,8 @@ import * as path from "path";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
+import type { GameObject } from "@engine/module/GameObject";
+import { notifyModuleItemAcquired } from "@engine/actions/item-transfer";
 import { GameState } from "@engine/runtime/GameState";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
@@ -191,11 +193,14 @@ export class InventoryManager {
 
   /**
    * Loot a container: move every item into the party inventory once, whole
-   * stack at a time, emptying `items`.
+   * stack at a time, emptying `items`. Each item fires the module's
+   * OnAcquireItem with `from` as the object it came from (e.g. the rakghoul
+   * serum journal update on the dead Sith in the Taris Undercity).
    */
-  static acquireItems(items: Item[]){
+  static acquireItems(items: Item[], from?: GameObject){
     while(items.length){
-      InventoryManager.acquireItem(items.pop());
+      const item = InventoryManager.acquireItem(items.pop());
+      if(item) notifyModuleItemAcquired(item, from);
     }
   }
 

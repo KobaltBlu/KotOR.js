@@ -589,7 +589,7 @@ export class Placeable extends GameObject {
   }
 
   retrieveInventory(){
-    GameState.InventoryManager.acquireItems(this.inventory);
+    GameState.InventoryManager.acquireItems(this.inventory, this);
     const instance = this.scripts[ScriptHook.PlaceableOnInvDisturbed];
     if(instance){
       instance.lastDisturbed = GameState.PartyManager.party[0];
