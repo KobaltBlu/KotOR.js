@@ -109,6 +109,8 @@ export interface GuiSprite {
   edgeFade?: boolean;
   /** Seconds driving the edge noise. */
   time?: number;
+  /** Sample the texture unfiltered, texel for pixel (the mouse cursor). */
+  pixelated?: boolean;
 }
 
 /**

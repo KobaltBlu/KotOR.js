@@ -73,6 +73,8 @@ export interface GuiBatch {
   count: number;
   /** Scissor rectangle in NDC (x0, y0, x1, y1), or null for the full target. */
   clip: readonly number[] | null;
+  /** Sampled unfiltered. */
+  pixelated: boolean;
 }
 
 interface Item {
@@ -82,6 +84,7 @@ interface Item {
   border: string | null;
   highlight: string | null;
   clip: readonly number[] | null;
+  pixelated: boolean;
   /** Vertex floats (triangle list). */
   vertices: number[];
   /** A portal's own items, sorted, drawn in its place. */
@@ -141,10 +144,10 @@ export class GpuGuiDrawList {
         const first = offset / GUI_VERTEX_FLOATS;
         const n = item.vertices.length / GUI_VERTEX_FLOATS;
         offset += item.vertices.length;
-        if (batch && batch.border === item.border && batch.highlight === item.highlight && batch.clip === item.clip) {
+        if (batch && batch.border === item.border && batch.highlight === item.highlight && batch.clip === item.clip && batch.pixelated === item.pixelated) {
           batch.count += n;
         } else {
-          batch = { border: item.border, highlight: item.highlight, first, count: n, clip: item.clip };
+          batch = { border: item.border, highlight: item.highlight, first, count: n, clip: item.clip, pixelated: item.pixelated };
           this.batches.push(batch);
         }
       }
@@ -243,8 +246,9 @@ export class GpuGuiDrawList {
   }
 
   private item(order: number, z: number, seq: number, border: string | null, highlight: string | null): Item {
-    const item = this.pool.pop() ?? { order: 0, z: 0, seq: 0, border: null, highlight: null, clip: null, vertices: [], children: null };
+    const item = this.pool.pop() ?? { order: 0, z: 0, seq: 0, border: null, highlight: null, clip: null, pixelated: false, vertices: [], children: null };
     item.order = order; item.z = z; item.seq = seq; item.border = border; item.highlight = highlight;
+    item.pixelated = false;
     item.clip = this.clip;
     item.children = null;
     item.vertices.length = 0;
@@ -334,6 +338,7 @@ export class GpuGuiDrawList {
     const mask = sprite.mask ?? null;
     if (mask && !texture) return;
     const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, texture, mask ? mask.name : null);
+    item.pixelated = !!sprite.pixelated;
     const xs = [sprite.minX, sprite.maxX, sprite.minX, sprite.maxX], ys = [sprite.maxY, sprite.maxY, sprite.minY, sprite.minY];
     const us = [0, 1, 0, 1], vs = [1, 1, 0, 0];
     const flip = !!texture?.startsWith(GUI_RENDER_TARGET_PREFIX);

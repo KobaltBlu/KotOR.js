@@ -82,7 +82,7 @@ describe('GpuGuiDrawList', () => {
     // 2D ortho: x / 100, y / 50
     const projection = [0.01, 0, 0, 0, 0, 0.02, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     list.build({ children: [hidden, shown] }, projection);
-    expect(list.batches).toEqual([{ border: 'fnt_d16x16', highlight: null, first: 0, count: 6, clip: null }]);
+    expect(list.batches).toEqual([{ border: 'fnt_d16x16', highlight: null, first: 0, count: 6, clip: null, pixelated: false }]);
     const d = list.vertices;
     expect(d[0]).toBeCloseTo(0.04);
     expect(d[1]).toBeCloseTo(0.04);
@@ -160,10 +160,20 @@ describe('GpuGuiDrawList sprites', () => {
     const sprite = { texture: 'blackdot', color: white, opacity: 1, minX: -1, maxX: 1, minY: -1, maxY: 1, mask, tileX: 8, tileY: 4 };
     const node: GuiSceneNode = { matrixWorld: translate(0, 0), userData: { guiSprite: sprite } as any };
     list.build({ children: [node] }, identity);
-    expect(list.batches).toEqual([{ border: 'blackdot', highlight: '__gui_mask_fog', first: 0, count: 6, clip: null }]);
+    expect(list.batches).toEqual([{ border: 'blackdot', highlight: '__gui_mask_fog', first: 0, count: 6, clip: null, pixelated: false }]);
     const d = list.vertices;
     // TL: uv (0, 4) tiled, mask uv (0, 0), mode 3
     expect([d[2], d[3], d[8], d[9], d[12]]).toEqual([0, 4, 0, 0, 3]);
+  });
+
+  it('keeps a pixelated sprite (the cursor) in a batch of its own', () => {
+    const list = new GpuGuiDrawList();
+    const quad = (pixelated: boolean): GuiSceneNode => ({
+      matrixWorld: translate(0, 0),
+      userData: { guiSprite: { texture: 'gui_mp_defaultu', color: white, opacity: 1, minX: -1, maxX: 1, minY: -1, maxY: 1, pixelated } } as any,
+    });
+    list.build({ children: [quad(false), quad(true)] }, identity);
+    expect(list.batches.map((b) => b.pixelated)).toEqual([false, true]);
   });
 });
 
