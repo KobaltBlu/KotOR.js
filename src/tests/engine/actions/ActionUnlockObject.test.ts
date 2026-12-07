@@ -115,3 +115,49 @@ describe('ActionUnlockObject unlock animation', () => {
     expect(stopFor).toHaveBeenCalledWith(mockOwner);
   });
 });
+
+describe('ActionUnlockObject on a door unlocking itself', () => {
+  function makeSelfDoor(over: Record<string, unknown> = {}) {
+    const door: any = {
+      __door: true,
+      locked: true,
+      keyRequired: false,
+      audioEmitter: { playSound: jest.fn() },
+      playSoundSet: jest.fn(),
+      isLocked() { return this.locked; },
+      unlock: jest.fn(function(this: any){ this.locked = false; }),
+      openDoor: jest.fn(),
+      attemptUnlock: jest.fn(() => false),
+      ...over,
+    };
+    const action = new ActionUnlockObject();
+    action.setOwner(door);
+    (action as any).getParameter = (i: number) => (i === 0 ? door : undefined);
+    return { door, action };
+  }
+
+  it('unlocks and opens without a Security roll, whatever the lock DC', () => {
+    const { door, action } = makeSelfDoor({ openLockDC: 100 });
+    expect(action.update(0)).toBe(ActionStatus.COMPLETE);
+    expect(door.unlock).toHaveBeenCalledWith(door);
+    expect(door.openDoor).toHaveBeenCalledWith(door);
+    expect(door.attemptUnlock).not.toHaveBeenCalled();
+    expect(door.locked).toBe(false);
+  });
+
+  it('stays locked when the lock needs a key', () => {
+    const { door, action } = makeSelfDoor({ keyRequired: true });
+    expect(action.update(0)).toBe(ActionStatus.FAILED);
+    expect(door.unlock).not.toHaveBeenCalled();
+    expect(door.openDoor).not.toHaveBeenCalled();
+  });
+
+  it('cannot unlock a different object', () => {
+    const { door, action } = makeSelfDoor();
+    const other = { __door: true, locked: true, isLocked: () => true, unlock: jest.fn(), openDoor: jest.fn() };
+    (action as any).getParameter = (i: number) => (i === 0 ? other : undefined);
+    expect(action.update(0)).toBe(ActionStatus.FAILED);
+    expect(other.unlock).not.toHaveBeenCalled();
+    expect(door.unlock).not.toHaveBeenCalled();
+  });
+});
