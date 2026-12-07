@@ -125,6 +125,8 @@ export class MenuEquipment extends K1_MenuEquipment {
         }
       });
       this._button_b = this.BTN_BACK;
+      this._button_x = this.BTN_SWAPWEAPONS;
+      this._button_y = this.BTN_NEXTNPC;
 
       this.bindLockedSlotButton(this.BTN_INV_IMPLANT, ModuleCreatureArmorSlot.IMPLANT);
       this.bindLockedSlotButton(this.BTN_INV_HEAD, ModuleCreatureArmorSlot.HEAD);

@@ -59,6 +59,7 @@ export class MenuKeyboardMapping extends GameMenu {
         e.stopPropagation();
         this.resetToDefaults();
       });
+      this._button_y = this.BTN_Default;
 
       this.BTN_Filter_Move.addEventListener('click', (e) => {
         e.stopPropagation();

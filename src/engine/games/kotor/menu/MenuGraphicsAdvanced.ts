@@ -167,7 +167,6 @@ export class MenuGraphicsAdvanced extends GameMenu {
           this.discardChanges = true;
           this.close();
         });
-        this._button_a = this.BTN_CANCEL;
       }
 
       this.BTN_DEFAULT.addEventListener('click', (e) => {

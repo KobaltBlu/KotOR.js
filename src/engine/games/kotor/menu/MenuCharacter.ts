@@ -129,13 +129,12 @@ export class MenuCharacter extends GameMenu {
           this.updateCharacterStats(GameState.PartyManager.getCurrentPlayer());
         }
       });
-      this._button_y = this.BTN_AUTO;
+      this._button_x = this.BTN_AUTO;
 
       this.BTN_LEVELUP?.addEventListener('click', (e) => {
         e.stopPropagation();
         GameState.LevelUpManager?.showLevelUpGUI?.(GameState.PartyManager.getCurrentPlayer());
       });
-      this._button_x = this.BTN_LEVELUP;
 
       // The scripts button opens the AI script picker.
       this.BTN_SCRIPTS?.addEventListener('click', (e) => {
@@ -509,16 +508,6 @@ export class MenuCharacter extends GameMenu {
     super.triggerControllerAPress();
   }
 
-  /** X runs the automatic level-up. */
-  triggerControllerXPress() {
-    if(this.BTN_AUTO?.isVisible()) this.BTN_AUTO.click();
-  }
-
-  /** Y moves to the next party member. */
-  triggerControllerYPress() {
-    if(this.BTN_CHANGE1?.isVisible()) this.BTN_CHANGE1.click();
-  }
-
   /** Right stick left / right turns the character model. */
   triggerControllerRStickXPress(positive = false) {
     this.rotatePortrait(positive ? -10 : 10);
@@ -530,8 +519,6 @@ export class MenuCharacter extends GameMenu {
     const glyphs = super.getPadButtonGlyphs();
     const canLevelUp = !!GameState.PartyManager.getCurrentPlayer()?.canLevelUp();
     this.addPadGlyph(glyphs, 'a', canLevelUp ? this.BTN_LEVELUP : undefined);
-    this.addPadGlyph(glyphs, 'x', this.BTN_AUTO);
-    this.addPadGlyph(glyphs, 'y', this.BTN_CHANGE1);
     return glyphs;
   }
 

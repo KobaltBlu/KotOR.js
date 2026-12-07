@@ -59,6 +59,7 @@ export class MenuUpgradeItems extends GameMenu {
         this.close();
       });
       this._button_b = this.BTN_BACK;
+      this._button_a = this.BTN_UPGRADEITEM;
       resolve();
     });
   }

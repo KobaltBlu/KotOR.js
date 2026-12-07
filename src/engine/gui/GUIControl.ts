@@ -2308,6 +2308,28 @@ export class GUIControl {
     return this.text.text;
   }
 
+  /**
+   * Left and right edges of the drawn text, in the same space as `box`, or
+   * undefined when the control shows no text.
+   */
+  getTextSpanX(): { min: number; max: number } | undefined {
+    const mesh = this.text?.mesh;
+    const geometry = this.text?.geometry;
+    if(!mesh?.visible || !geometry || !(geometry.indexCount > 0)) return undefined;
+    geometry.computeBoundingBox?.();
+    const bb = geometry.boundingBox;
+    if(!bb || !(bb.max.x > bb.min.x)) return undefined;
+    const width = asExtentInt(this.extent.width);
+    if(!(width > 0)) return undefined;
+    const scale = (this.box.max.x - this.box.min.x) / width;
+    const center = (this.box.min.x + this.box.max.x) / 2;
+    const sx = mesh.scale?.x ?? 1;
+    return {
+      min: center + (mesh.position.x + bb.min.x * sx) * scale,
+      max: center + (mesh.position.x + bb.max.x * sx) * scale,
+    };
+  }
+
   getTextSize(){
     this.text.geometry.computeBoundingBox();
     this.text.geometry.boundingBox.getSize(this.textSize);

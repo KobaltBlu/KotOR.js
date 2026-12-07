@@ -72,6 +72,7 @@ export class MenuInventory extends GameMenu {
         this.close();
       });
       this._button_b = this.BTN_EXIT;
+      this._button_a = this.BTN_USEITEM;
 
       this.LB_ITEMS.setProtoBuilder(GUIInventoryItem);
       // leaves GFF PADDING (inventory.gui LB_ITEMS = 0); do not force 5.

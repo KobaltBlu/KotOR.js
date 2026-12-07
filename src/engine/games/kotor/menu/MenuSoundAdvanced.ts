@@ -96,7 +96,6 @@ export class MenuSoundAdvanced extends GameMenu {
       this.cancelChanges();
       this.close();
     });
-    if(this.BTN_CANCEL) this._button_a = this.BTN_CANCEL;
     this.selectedControl = this.LB_DESC;
 
     this.CB_FORCESOFTWARE.addEventListener('hover', () => this.setDescription(this.descForceSoftware));

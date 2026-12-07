@@ -222,6 +222,7 @@ export class MenuSaveLoad extends K1_MenuSaveLoad {
   /** Pad button symbols drawn on this menu's controls. */
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
+    this.addPadGlyph(glyphs, 'lb', this.BTN_FILTER);
     this.addPadGlyph(glyphs, 'rb', this.BTN_FILTER);
     return glyphs;
   }

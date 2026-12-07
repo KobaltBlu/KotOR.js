@@ -112,6 +112,8 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
         this.close();
       });
       this._button_b = this.BTN_BACK;
+      this._button_a = this.BTN_UPGRADEITEMS;
+      this._button_x = this.BTN_CREATEITEMS;
       resolve();
     });
   }

@@ -199,6 +199,8 @@ export class MenuComponent extends GameMenu {
         this.close();
       });
       this._button_b = this.BTN_Cancel;
+      this._button_a = this.BTN_Accept;
+      this._button_x = this.BTN_Examine;
       resolve();
     });
   }

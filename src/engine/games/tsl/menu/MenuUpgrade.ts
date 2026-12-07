@@ -77,6 +77,7 @@ export class MenuUpgrade extends K1_MenuUpgrade {
           this.onComponentSelected(selected);
         }
       });
+      this._button_a = this.BTN_OK;
 
       resolve();
     });

@@ -878,7 +878,9 @@ export class GameMenu {
       this.activatePadControl(focus);
     }else if(this._button_a){
       this._button_a.click();
-    }else if(this.manager.activeGUIElement){
+    }else if(this.manager.activeGUIElement?.menu === this){
+      // Only this menu's own control: a hovered button on a menu underneath
+      // (New Game behind the options pages) must not be pressed.
       this.manager.activeGUIElement.click();
     }
   }
@@ -908,15 +910,20 @@ export class GameMenu {
 
   /**
    * Control Y clicks when the menu does not name one. In-game tab menus: the
-   * first party swap portrait. Options pages: the defaults button.
+   * first party swap portrait (on the shared tab bar in TSL). Options pages:
+   * the defaults button.
    */
   findPadYButton(): GUIControl | undefined {
     if(this._button_y) return this._button_y;
+    const usable = (button: GUIControl | undefined) => !!button && this.isControlShown(button) && button.isClickable();
     for(const name of ['BTN_CHANGE1', 'BTN_DEFAULT', 'BTN_DEFAULTS']){
       const button = (this as any)[name] as GUIControl | undefined;
-      if(button && this.isControlShown(button) && button.isClickable()){
-        return button;
-      }
+      if(usable(button)) return button;
+    }
+    const top = this.manager?.MenuTop;
+    if(top && this.childMenu === top && top.isVisible?.()){
+      const swap = (top as any).BTN_CHANGE2 as GUIControl | undefined;
+      if(usable(swap)) return swap;
     }
     return undefined;
   }
@@ -935,7 +942,13 @@ export class GameMenu {
     }
     this.addPadGlyph(glyphs, 'b', this.findPadBackButton());
     this.addPadGlyph(glyphs, 'x', this._button_x);
-    this.addPadGlyph(glyphs, 'y', this.findPadYButton());
+    const yButton = this.findPadYButton();
+    this.addPadGlyph(glyphs, 'y', yButton);
+    // The party swap portraits are small and sit under the lists: badge their corner.
+    if(yButton && /^BTN_CHANGE\d$/.test(yButton.name || '')){
+      const glyph = glyphs.find((g) => g.button === 'y');
+      if(glyph) glyph.inside = true;
+    }
     // Tab menus: the bumpers sit on the two ends of the tab bar.
     const top = this.manager?.MenuTop;
     if(top && this.childMenu === top && this.triggerControllerBumperLPress !== GameMenu.prototype.triggerControllerBumperLPress){
@@ -947,6 +960,27 @@ export class GameMenu {
       }
     }
     return glyphs;
+  }
+
+  /**
+   * Where text shows on this menu (and the tab bar above it), in `box` space,
+   * so pad symbols placed outside a control can keep clear of it.
+   */
+  getPadTextObstacles(): { min: { x: number; y: number }; max: { x: number; y: number } }[] {
+    const target = this.padTarget();
+    const out: { min: { x: number; y: number }; max: { x: number; y: number } }[] = [];
+    const walk = (control: GUIControl | undefined) => {
+      if(!control?.widget?.visible) return;
+      const span = control.getTextSpanX?.();
+      if(span && control.box){
+        out.push({ min: { x: span.min, y: control.box.min.y }, max: { x: span.max, y: control.box.max.y } });
+      }
+      for(const child of control.children ?? []) walk(child);
+    };
+    walk(target.tGuiPanel);
+    const top = this.manager?.MenuTop;
+    if(top && top !== (target as GameMenu) && top.isVisible?.()) walk(top.tGuiPanel);
+    return out;
   }
 
   /** Add a glyph for `control` when it is on screen; replaces an earlier glyph for the same button. */

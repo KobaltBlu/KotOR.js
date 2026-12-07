@@ -126,7 +126,8 @@ export class MenuStore extends K1_MenuStore {
   /** Pad button symbols drawn on this menu's controls. */
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
-    this.addPadGlyph(glyphs, 'y', this.padFilterButtons()[this.filter]);
+    // On the Filter label, where the console layout puts it, clear of the filter names.
+    this.addPadGlyph(glyphs, 'y', this.LBL_FILTER ?? this.padFilterButtons()[this.filter]);
     return glyphs;
   }
 

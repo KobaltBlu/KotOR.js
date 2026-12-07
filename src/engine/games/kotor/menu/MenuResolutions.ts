@@ -39,6 +39,7 @@ export class MenuResolutions extends GameMenu {
         this.close();
       });
       this._button_b = this.BTN_CANCEL;
+      this._button_a = this.BTN_OK;
 
       this.BTN_OK.addEventListener('click', (e) => {
         e.stopPropagation();
