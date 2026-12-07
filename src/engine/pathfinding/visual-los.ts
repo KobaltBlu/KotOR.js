@@ -72,6 +72,7 @@ export function hasVisualLos(
     ignoreObjectIds: ignoreIds.length ? ignoreIds : undefined,
     hit: walkHit,
     skipMesh: true,
+    zBand: { min: Math.min(a.z, b.z), max: Math.max(a.z, b.z) },
   });
   if(!detailed.clear){
     if(options.hitPoint){
