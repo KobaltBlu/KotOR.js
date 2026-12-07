@@ -3,6 +3,8 @@ import { AreaMap } from "@engine/module/area/AreaMap";
 import { TextureLoader } from "@engine/loaders";
 import { TPCObject } from "@core/resource/TPCObject";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
+import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 /** JSON-safe area map texture + calibration for Dev Tools Scene view. */
 export interface AreaMapOverlaySnapshot {
@@ -11,8 +13,15 @@ export interface AreaMapOverlaySnapshot {
   /** Native lbl_map* pixel size (often 512×256). */
   textureWidth: number;
   textureHeight: number;
+  /** The inspected game's world→map pixel grid (K1 440×256, TSL 588×294). */
   logicalWidth: number;
   logicalHeight: number;
+  /**
+   * TSL stretches the map art across its grid, so a pin sits at map UV ×
+   * texture size. K1 draws the art 1:1 from the top-left, so a pin sits at
+   * map UV × grid size and the art's extra columns are padding.
+   */
+  stretchToGrid: boolean;
   northAxis: number;
   worldPt1X: number;
   worldPt1Y: number;
@@ -33,6 +42,7 @@ export function emptyAreaMapOverlay(): AreaMapOverlaySnapshot {
     textureHeight: 0,
     logicalWidth: 0,
     logicalHeight: 0,
+    stretchToGrid: false,
     northAxis: 0,
     worldPt1X: 0,
     worldPt1Y: 0,
@@ -62,42 +72,53 @@ export function areaMapFromOverlay(snap: AreaMapOverlaySnapshot): AreaMap {
 }
 
 /**
- * World → display UV via AreaMap.toMapCoordinates (same path as in-game minimap).
+ * World → map UV on the inspected game's grid (the debugger runs apart from
+ * the game, so the grid comes from the snapshot, not this app's profile).
  */
 export function worldToOverlayMapUV(
   snap: AreaMapOverlaySnapshot,
   worldX: number,
   worldY: number
 ): { u: number; v: number; valid: boolean } {
-  if(!snap.available){
+  if(!snap.available || !(snap.logicalWidth > 0) || !(snap.logicalHeight > 0)){
     return { u: 0, v: 0, valid: false };
   }
   const map = areaMapFromOverlay(snap);
-  const uv = map.toMapCoordinates(worldX, worldY);
+  const uv = map.toMapCoordinates(worldX, worldY, { width: snap.logicalWidth, height: snap.logicalHeight });
   const u = uv.x;
   const v = uv.y;
   const valid = Number.isFinite(u) && Number.isFinite(v) && u >= 0 && u <= 1 && v >= 0 && v <= 1;
   return { u, v, valid };
 }
 
+/** Pixel size the map UV spans in texture space: the texture (TSL) or the grid (K1). */
+export function overlayPinSpace(snap: AreaMapOverlaySnapshot): { width: number; height: number } {
+  const texW = snap.textureWidth > 0 ? snap.textureWidth : snap.logicalWidth;
+  const texH = snap.textureHeight > 0 ? snap.textureHeight : snap.logicalHeight;
+  return snap.stretchToGrid
+    ? { width: texW, height: texH }
+    : { width: snap.logicalWidth, height: snap.logicalHeight };
+}
+
 /**
- * World → native texture pixel space for Dev Tools TopDownMap pins.
- * Uses toMapCoordinates UV × texture size (matches LBL_MapView display UV).
+ * World → texture pixel space for Dev Tools TopDownMap pins, y up from the
+ * texture's bottom edge. The image spans the whole texture in both games.
  */
 export function worldToOverlayMapPoint(
   snap: AreaMapOverlaySnapshot,
   worldX: number,
   worldY: number
 ): { x: number; y: number; valid: boolean } {
-  const texW = snap.textureWidth > 0 ? snap.textureWidth : snap.logicalWidth;
   const texH = snap.textureHeight > 0 ? snap.textureHeight : snap.logicalHeight;
-  if(!snap.available || !texW || !texH){
+  const space = overlayPinSpace(snap);
+  if(!snap.available || !space.width || !space.height || !texH){
     return { x: -1, y: -1, valid: false };
   }
   const { u, v, valid } = worldToOverlayMapUV(snap, worldX, worldY);
+  // v is up from the grid's bottom; the grid hangs from the texture's top edge.
   return {
-    x: u * texW,
-    y: v * texH,
+    x: u * space.width,
+    y: texH - (1 - v) * space.height,
     valid,
   };
 }
@@ -248,6 +269,7 @@ export async function snapshotAreaMapOverlay(): Promise<AreaMapOverlaySnapshot> 
     areaResRef: String(area.name || ''),
     logicalWidth: logical.width,
     logicalHeight: logical.height,
+    stretchToGrid: ApplicationProfile.GameKey == GameEngineType.TSL,
     textureWidth,
     textureHeight,
     northAxis: areaMap.northAxis | 0,

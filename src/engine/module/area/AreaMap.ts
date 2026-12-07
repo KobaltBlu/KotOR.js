@@ -189,10 +189,11 @@ export class AreaMap {
   }
 
   /**
-   * World XY → logical map pixels and in-bounds validity.
+   * World XY → logical map pixels and in-bounds validity. `gridSize` defaults
+   * to the running game's grid; the debugger passes the inspected game's.
    */
-  toMapPixels(x: number = 0, y: number = 0): AreaMapPixelResult {
-    const { width, height } = AreaMap.getLogicalMapSize();
+  toMapPixels(x: number = 0, y: number = 0, gridSize: { width: number, height: number } = AreaMap.getLogicalMapSize()): AreaMapPixelResult {
+    const { width, height } = gridSize;
     const mapPt1Xpx = Math.trunc(this.mapPt1X * width);
     const mapPt1Ypx = Math.trunc(this.mapPt1Y * height);
     const mapPt2Xpx = Math.trunc(this.mapPt2X * width);
@@ -239,9 +240,9 @@ export class AreaMap {
    * Y is flipped: map pixels are top-origin (Y-down), while the
    * The map scene is bottom-origin (Y-up).
    */
-  toMapCoordinates(x: number = 0, y: number = 0): Vector2 {
-    const { width, height } = AreaMap.getLogicalMapSize();
-    const pix = this.toMapPixels(x, y);
+  toMapCoordinates(x: number = 0, y: number = 0, gridSize: { width: number, height: number } = AreaMap.getLogicalMapSize()): Vector2 {
+    const { width, height } = gridSize;
+    const pix = this.toMapPixels(x, y, gridSize);
     this._mapCoordinates.x = pix.x / width;
     this._mapCoordinates.y = 1 - (pix.y / height);
     return this._mapCoordinates;
