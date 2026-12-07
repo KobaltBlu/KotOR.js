@@ -830,6 +830,15 @@ export class IngameControls {
     this.touchInputActive = false;
   }
 
+  /** Unlight what the mouse pointer lit, so only the pad's focus shows. */
+  clearMouseHover(){
+    const mm = GameState.MenuManager;
+    if(!mm) return;
+    for(const menu of [...(mm.activeMenus || []), ...(mm.activeModals || [])]){
+      menu?.clearMouseHover?.();
+    }
+  }
+
   /** Any meaningful pad activity — hide software cursor until KBM returns. */
   pollGamepadHidesCursor(){
     if(!(this.gamePad.gamePad instanceof Gamepad)) return;
@@ -851,6 +860,7 @@ export class IngameControls {
       gp.stick_l.pressed || gp.stick_r.pressed ||
       gp.trigger_l.pressed || gp.trigger_r.pressed;
     if(stick || btn){
+      if(!this.controllerHidesCursor) this.clearMouseHover();
       this.controllerHidesCursor = true;
     }
   }
@@ -1810,6 +1820,7 @@ export class IngameControls {
       GameState.Mode == EngineMode.INGAME &&
       !Mouse.cameraHoldActive &&
       !this.touchInputActive &&
+      !this.controllerHidesCursor &&
       currentMenu == GameState.MenuManager.InGameOverlay
     ){
       // Screen-edge turn — cursor near left/right screen frame
