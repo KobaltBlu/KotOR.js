@@ -24,6 +24,12 @@ export interface XboxPausePlacement {
   y: number;
 }
 
+/**
+ * TSL's console banner rect (`pause_x`). KotOR has no console banner of its
+ * own, so with the pad in use its PC banner takes this spot.
+ */
+export const TSL_PAUSE_X_RECT: XboxPauseRect = { left: 277, top: 38, width: 231, height: 66 };
+
 /** Scale and centre for a banner laid out at `rect` on the 640x480 screen. */
 export function xboxPausePlacement(rect: XboxPauseRect, viewportWidth: number, viewportHeight: number): XboxPausePlacement {
   const scale = viewportWidth > 0 && viewportHeight > 0
@@ -32,4 +38,13 @@ export function xboxPausePlacement(rect: XboxPauseRect, viewportWidth: number, v
   const cx = rect.left + rect.width / 2 - XBOX_SCREEN_WIDTH / 2;
   const cy = XBOX_SCREEN_HEIGHT / 2 - (rect.top + rect.height / 2);
   return { scale, x: cx * scale, y: cy * scale };
+}
+
+/**
+ * The console banner spot in viewport pixels: its centre across, from the
+ * viewport centre, and its top edge, down from the top of the viewport.
+ */
+export function xboxPauseAnchor(viewportWidth: number, viewportHeight: number): { centerX: number; top: number } {
+  const at = xboxPausePlacement(TSL_PAUSE_X_RECT, viewportWidth, viewportHeight);
+  return { centerX: at.x, top: TSL_PAUSE_X_RECT.top * at.scale };
 }

@@ -4,6 +4,8 @@ import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { belowTopRightButtons } from "@engine/games/mobile-hud/mobile-hud-layout";
+import { XboxPause } from "@engine/games/xbox-hud/XboxPause";
+import { xboxPauseAnchor } from "@engine/games/xbox-hud/xbox-pause-layout";
 
 /** SetPauseReason TLK ids (K1). */
 const TLK_PAUSE_GENERIC = 0x5e4;
@@ -156,6 +158,12 @@ export class InGamePause extends GameMenu {
     this.recalculatePosition();
   }
 
+  update(delta: number = 0) {
+    super.update(delta);
+    // Follows the HUD when the pad is picked up or put down mid-pause.
+    this.recalculatePosition();
+  }
+
   /**
    * How far below the top of the viewport the banner sits: `offset` as the
    * layout has it, or under the touch HUD's top-right buttons while it is on.
@@ -173,6 +181,17 @@ export class InGamePause extends GameMenu {
    */
   recalculatePosition() {
     if(!this.tGuiPanel){ return; }
+    const width = GameState.ResolutionManager.getViewportWidth();
+    const height = GameState.ResolutionManager.getViewportHeight();
+    if(XboxPause.wanted()){
+      // With the console HUD up, the banner sits where TSL's console banner
+      // does: near the top, right of centre, between target and minimap.
+      const at = xboxPauseAnchor(width, height);
+      this.tGuiPanel.extent.left = at.centerX;
+      this.tGuiPanel.extent.top = (-height / 2) + (this.tGuiPanel.extent.height / 2) + at.top;
+      this.tGuiPanel.recalculate();
+      return;
+    }
     this.tGuiPanel.extent.left =
       (GameState.ResolutionManager.getViewportWidth() / 2) - (this.tGuiPanel.extent.width / 2);
     this.tGuiPanel.extent.top =

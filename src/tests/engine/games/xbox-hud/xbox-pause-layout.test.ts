@@ -4,7 +4,7 @@
  * @jest-environment node
  */
 import { describe, expect, it } from '@jest/globals';
-import { xboxPausePlacement } from '@engine/games/xbox-hud/xbox-pause-layout';
+import { TSL_PAUSE_X_RECT, xboxPauseAnchor, xboxPausePlacement } from '@engine/games/xbox-hud/xbox-pause-layout';
 
 // TSL pause_x.gui
 const PAUSE_X = { left: 277, top: 38, width: 231, height: 66 };
@@ -29,5 +29,21 @@ describe('xboxPausePlacement', () => {
   it('scales by width on a narrow viewport', () => {
     const at = xboxPausePlacement(PAUSE_X, 960, 1080);
     expect(at.scale).toBe(1.5);
+  });
+
+  it('reads the TSL rect it documents', () => {
+    expect(TSL_PAUSE_X_RECT).toEqual(PAUSE_X);
+  });
+});
+
+describe('xboxPauseAnchor', () => {
+  it('gives the console spot for a banner of any size', () => {
+    const at = xboxPauseAnchor(1920, 1080);
+    expect(at.centerX).toBeCloseTo(72.5 * 2.25);
+    expect(at.top).toBeCloseTo(38 * 2.25);
+  });
+
+  it('matches the layout on a 640x480 screen', () => {
+    expect(xboxPauseAnchor(640, 480)).toEqual({ centerX: 72.5, top: 38 });
   });
 });
