@@ -151,6 +151,14 @@ export class Keyboard {
     }
   }
 
+  /** Let go of every held key (focus left the game, so their key-ups won't come to it). */
+  releaseAll(){
+    for (let key in this.action) {
+      const input = (this.action as any)[key] as KeyInput | undefined;
+      if(input?.down) input.keyUp();
+    }
+  }
+
   onFrameBegin(delta: number = 0){
 
   }

@@ -45,6 +45,7 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
+import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
 
 function ensurePlayerControl(creature: { playerControl?: ReturnType<typeof createPlayerCamRelativeState> }){
   if(!creature.playerControl){
@@ -257,17 +258,26 @@ export class IngameControls {
 
     window.addEventListener('blur', () => {
       FollowerCamera.navigateKeys.clear();
+      this.keyboard.releaseAll();
       Mouse.clearButtonState();
       Mouse.syncCameraHold();
     });
 
+    // Focus moving to the debug menu (or any other page element) takes the
+    // keyboard from the game: keys held now would never see their key-up.
+    window.addEventListener('focusin', (e: FocusEvent) => {
+      if(isGameKeyTarget(e.target, this.element)) return;
+      FollowerCamera.navigateKeys.clear();
+      this.keyboard.releaseAll();
+    });
+
     window.addEventListener('keydown', (e: KeyboardEvent) => {
+      // Keys typed into the debug menu (or any other page element) are its own.
+      if(!isGameKeyTarget(e.target, this.element)) return;
       this.notifyKeyboardOrMouseInput();
-      if(!isTextEntry(e.target)){
-        FollowerCamera.setNavigateKey(e.code, true);
-        // Alt is the fly camera's slow key: keep the browser from taking focus to its menu.
-        if(e.key === 'Alt' && (GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) e.preventDefault();
-      }
+      FollowerCamera.setNavigateKey(e.code, true);
+      // Alt is the fly camera's slow key: keep the browser from taking focus to its menu.
+      if(e.key === 'Alt' && (GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) e.preventDefault();
       this.keyboard.onKeyDown(e);
 
       // While game-over, hurry the death fade on any key
@@ -326,8 +336,14 @@ export class IngameControls {
     });
 
     window.addEventListener('keyup', (e: KeyboardEvent) => {
-      this.notifyKeyboardOrMouseInput();
       FollowerCamera.setNavigateKey(e.code, false);
+      if(!isGameKeyTarget(e.target, this.element)){
+        // Still let go of it, so a key pressed in the game and released in a
+        // page element doesn't stay held.
+        this.keyboard.onKeyUp(e);
+        return;
+      }
+      this.notifyKeyboardOrMouseInput();
       /**
        * Debugger Hotkey
        */
@@ -2212,11 +2228,4 @@ export class IngameControls {
     Mouse.pointerLockDenied = true;
   }
 
-}
-
-/** Typing into a field (the machinima panel, the console) is not game input. */
-function isTextEntry(target: EventTarget | null): boolean {
-  if(!(target instanceof HTMLElement)) return false;
-  return target.isContentEditable || target instanceof HTMLInputElement
-    || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }
