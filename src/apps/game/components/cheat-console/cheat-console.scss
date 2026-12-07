@@ -10,45 +10,14 @@
     display: block;
   }
 
-  // —— Command bar (retail-style bottom strip) ——
-  .cheat-console-bar {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    pointer-events: auto;
-
-    &:before {
-      content: '>';
-      position: absolute;
-      bottom: 0;
-      font-size: 18pt;
-      height: 41px;
-      font-weight: bolder;
-      font-family: "Lucida Sans Unicode", "Lucida Grande", sans-serif;
-      left: 10px;
-      color: gold;
-      z-index: 1;
-      pointer-events: none;
-      line-height: 41px;
-    }
-  }
-
-  .cheat-console-input {
-    display: block;
-    background: rgba(0, 0, 0, 0.5);
-    border: 1px solid cornflowerblue;
-    width: 100%;
-    box-sizing: border-box;
-    font-size: 18pt;
-    font-family: "Lucida Sans Unicode", "Lucida Grande", sans-serif;
-    color: gold;
-    text-indent: 30px;
-    padding: 4px 0;
-    outline: none;
-  }
-
   // —— Debug / Tools docked panel ——
+  // Cheat controls are locked while cheats are off.
+  button:disabled,
+  input:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
   .debug-tools-panel {
     --panel-accent: #d4a03d;
     --panel-accent-rgb: 212, 160, 61;
@@ -59,7 +28,7 @@
     position: absolute;
     top: 12px;
     right: 12px;
-    bottom: 56px;
+    bottom: 12px;
     width: min(380px, 40vw);
     z-index: 46;
     display: flex;
@@ -588,15 +557,6 @@
 
   // —— TSL theme ——
   &.TSL {
-    .cheat-console-bar:before {
-      color: #00ffcc;
-    }
-
-    .cheat-console-input {
-      border-color: #1a5f4e;
-      color: #00ffcc;
-    }
-
     .debug-tools-panel {
       --panel-accent: #00ffcc;
       --panel-accent-rgb: 0, 255, 204;

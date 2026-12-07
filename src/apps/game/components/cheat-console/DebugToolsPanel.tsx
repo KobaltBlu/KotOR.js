@@ -66,6 +66,7 @@ interface ConsoleToggleProps {
   onClick: () => void;
   title?: string;
   className?: string;
+  disabled?: boolean;
   children: React.ReactNode;
 }
 
@@ -75,6 +76,7 @@ const ConsoleToggle: React.FC<ConsoleToggleProps> = ({
   onClick,
   title,
   className,
+  disabled,
   children,
 }) => (
   <button
@@ -84,6 +86,7 @@ const ConsoleToggle: React.FC<ConsoleToggleProps> = ({
     onClick={onClick}
     title={title}
     aria-checked={active}
+    disabled={disabled}
   >
     <span className="console-toggle-label">{children}</span>
     <span className="console-toggle-switch" aria-hidden="true">
@@ -196,13 +199,17 @@ export const DebugToolsPanel: React.FC = () => {
   };
 
   const onWarpModule = (name: string) => {
+    if(!cheats){ return; }
     appState.consoleCommand(`warp ${name}`);
     setShowCheatConsole(false);
   };
 
   const onSetPcDamageScale = (value: number) => {
+    if(!cheats){ return; }
     const next = Number.isFinite(value) ? Math.max(0, value) : 1;
     KotOR.GameState.DEBUG_PC_DAMAGE_SCALE = next;
+    // Taking less damage is a cheat.
+    if(next !== 1) KotOR.GameState.PartyManager.CheatUsed = true;
     bumpDebug();
   };
 
@@ -223,7 +230,13 @@ export const DebugToolsPanel: React.FC = () => {
   };
 
   const onToggleShipBuild = () => {
-    KotOR.CheatConsoleManager.shipBuild();
+    if(!cheats){ return; }
+    appState.consoleCommand('shipbuild');
+    bumpDebug();
+  };
+
+  const onToggleCheats = () => {
+    KotOR.gameConsole().setCheatsEnabled(!cheats);
     bumpDebug();
   };
 
@@ -236,6 +249,7 @@ export const DebugToolsPanel: React.FC = () => {
   void debugTick;
 
   const pointerLock = KotOR.Mouse.isPointerLockEnabled();
+  const cheats = KotOR.gameConsole().cheatsEnabled;
 
   const pcDamageScale = KotOR.GameState.DEBUG_PC_DAMAGE_SCALE;
   const floatyAllAttackers = KotOR.GameState.DEBUG_COMBAT_FLOATY_ALL_ATTACKERS;
@@ -270,6 +284,13 @@ export const DebugToolsPanel: React.FC = () => {
             </button>
           </div>
           <ConsoleToggle
+            active={cheats}
+            onClick={onToggleCheats}
+            title="EnableCheats in the INI. On: the console key also opens the command line, and warping, Ship Build and the damage scale work. Using a cheat marks the save."
+          >
+            Cheats
+          </ConsoleToggle>
+          <ConsoleToggle
             active={pointerLock}
             onClick={onTogglePointerLock}
             title="Keep the mouse in the game after a click (Esc releases it). Off: the mouse only locks while dragging the camera."
@@ -284,6 +305,9 @@ export const DebugToolsPanel: React.FC = () => {
           open={openSections.warp}
           onToggle={onToggleSection}
         >
+          {!cheats && (
+            <div className="console-warp-empty">Turn on Cheats to warp.</div>
+          )}
           <input
             className="console-filter-input"
             type="text"
@@ -306,6 +330,7 @@ export const DebugToolsPanel: React.FC = () => {
                   type="button"
                   className={`console-warp-item${isCurrent ? ' current' : ''}`}
                   onClick={() => onWarpModule(name)}
+                  disabled={!cheats}
                   title={`warp ${name}`}
                   aria-current={isCurrent ? 'location' : undefined}
                 >
@@ -342,6 +367,7 @@ export const DebugToolsPanel: React.FC = () => {
                 <ConsoleToggle
                   active={shipBuild}
                   onClick={onToggleShipBuild}
+                  disabled={!cheats}
                   title="When on (default), NWScript ShipBuild() returns TRUE (shipping build). Off = debug-capable build."
                 >
                   Ship Build
@@ -369,6 +395,7 @@ export const DebugToolsPanel: React.FC = () => {
               max={10}
               step={0.05}
               value={pcDamageScale}
+              disabled={!cheats}
               onChange={(e) => onSetPcDamageScale(parseFloat(e.target.value))}
             />
           </div>
@@ -379,6 +406,7 @@ export const DebugToolsPanel: React.FC = () => {
                 type="button"
                 className={`console-btn console-btn-small console-choice ${pcDamageScale === preset ? 'on' : 'off'}`}
                 onClick={() => onSetPcDamageScale(preset)}
+                disabled={!cheats}
                 aria-pressed={pcDamageScale === preset}
               >
                 {preset}

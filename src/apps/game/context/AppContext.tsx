@@ -30,7 +30,9 @@ export const AppProvider = (props: any) => {
   const [showEULAModal, setShowEULAModal] = useState<boolean>(props.showEULAModal || false);
   const [showGrantModal, setShowGrantModal] = useState<boolean>(props.showGrantModal || false);
   const [showClickToBeginModal, setShowClickToBeginModal] = useState<boolean>(false);
-  const [showCheatConsole, setShowCheatConsole] = useState<boolean>(false);
+  // The engine's console owns whether the debug menu is open (the console key works in the canvas).
+  const [showCheatConsole, setShowCheatConsoleState] = useState<boolean>(false);
+  const setShowCheatConsole = (open: boolean) => KotOR.gameConsole().setOpen(open);
   const [showPerformanceMonitor, setShowPerformanceMonitor] = useState<boolean>(false);
 
   const [showLoadingScreen, setShowLoadingScreen] = useState<boolean>(true);
@@ -63,15 +65,6 @@ export const AppProvider = (props: any) => {
     setGameLoaded(true);
   }
 
-  const onKeyPress = (e: KeyboardEvent) => {
-    if(e.key === '`'){
-      e.preventDefault();
-      e.stopPropagation();
-      setShowCheatConsole(!showCheatConsole);
-      return false;
-    }
-  }
-
   const onLoadingScreenShow = () => {
     setShowLoadingScreen(true);
   }
@@ -91,7 +84,7 @@ export const AppProvider = (props: any) => {
   }
 
   useEffect(() => { 
-    window.addEventListener('keypress', onKeyPress);
+    const offConsole = KotOR.gameConsole().onChange(setShowCheatConsoleState);
     AppState.addEventListener('on-preload', onPreload);
     AppState.addEventListener('on-ready', onAppReady);
     AppState.addEventListener('on-game-loaded', onGameLoaded);
@@ -101,7 +94,7 @@ export const AppProvider = (props: any) => {
     AppState.addEventListener('on-loader-message', onLoadingScreenMessage);
     AppState.initApp();
     return () => {
-      window.removeEventListener('keypress', onKeyPress);
+      offConsole();
       AppState.removeEventListener('on-preload', onPreload);
       AppState.removeEventListener('on-ready', onAppReady);
       AppState.removeEventListener('on-game-loaded', onGameLoaded);
@@ -111,13 +104,6 @@ export const AppProvider = (props: any) => {
       AppState.removeEventListener('on-loader-message', onLoadingScreenMessage);
     }
   }, []);
-
-  useEffect(() => { 
-    window.addEventListener('keypress', onKeyPress);
-    return () => {
-      window.removeEventListener('keypress', onKeyPress);
-    }
-  }, [gameLoaded, showCheatConsole, appReady]);
 
   const providerValue: AppProviderValues = {
     appState: [AppState],
