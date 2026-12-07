@@ -441,14 +441,9 @@ export function isDirtProcedure(txi: TXI | null): boolean {
 }
 
 /**
- * GUI art (the cursor, menu frames and icons): drawn only as GUI quads, where
- * alpha is always transparency, so its hidden texels can take any colour.
+ * The mouse cursor looks: blue, white and black art with no green of its own,
+ * drawn only as the cursor, where alpha is always transparency.
  */
-function isGuiArt(name: string): boolean {
-  return /^gui_/i.test(name);
-}
-
-/** The mouse cursor looks: blue, white and black art with no green of its own. */
 function isCursorArt(name: string): boolean {
   return /^gui_mp_/i.test(name);
 }
@@ -474,10 +469,9 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
   const tpc = new TPCObject({ filename: name, file: found.buffer, pack: found.pack });
   const dds = tpc.getDDS(true);
   const format = tpcFormat(dds.format);
-  if (format === 'bc3' && isGuiArt(name)) {
-    const cursor = isCursorArt(name);
+  if (format === 'bc3' && isCursorArt(name)) {
     for (const m of dds.mipmaps as { data: Uint8Array; width: number; height: number }[]) {
-      if (cursor) despillBC3(m.data, m.width, m.height);
+      despillBC3(m.data, m.width, m.height);
       recolorBC3TransparentTexels(m.data, m.width, m.height);
     }
   }
