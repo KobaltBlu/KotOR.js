@@ -49,6 +49,7 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { SWBodyBag } from "@engine/rules/SWBodyBag";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { Vector3 } from "@math";
@@ -589,11 +590,11 @@ export class Placeable extends GameObject {
   }
 
   retrieveInventory(){
+    const looted = this.inventory.slice();
     GameState.InventoryManager.acquireItems(this.inventory, this);
-    const instance = this.scripts[ScriptHook.PlaceableOnInvDisturbed];
-    if(instance){
-      instance.lastDisturbed = GameState.PartyManager.party[0];
-      instance.run(this);
+    const taker = GameState.PartyManager.party[0];
+    for(const item of looted){
+      this.signalInventoryDisturbed(InventoryDisturbType.REMOVED, item, taker);
     }
     if(this.isCorpse && !this.inventory.length){
       this.useable = false;
@@ -605,6 +606,22 @@ export class Placeable extends GameObject {
 
   getModel(){
     return this.model;
+  }
+
+  /**
+   * OnInventoryDisturbed: fires once per item that enters (ADDED) or leaves
+   * (REMOVED) this placeable's inventory, with the item, the disturbance type
+   * and the object that moved it readable from the script. The corpse pile
+   * by the rancor in the Taris sewers watches for the synthesized odor this way.
+   */
+  signalInventoryDisturbed(type: InventoryDisturbType, item: Item, disturber?: GameObject){
+    this.lastInventoryDisturbType = type;
+    this.lastInventoryDisturbItem = item;
+    const instance = this.scripts[ScriptHook.PlaceableOnInvDisturbed];
+    if(instance){
+      instance.lastDisturbed = disturber;
+      instance.run(this);
+    }
   }
 
   setAnimationState(animState: ModulePlaceableAnimState = ModulePlaceableAnimState.DEFAULT){

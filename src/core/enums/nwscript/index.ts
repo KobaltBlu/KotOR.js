@@ -8,6 +8,7 @@ export * from "@core/enums/nwscript/NWScriptEventType";
 export * from "@core/enums/nwscript/NWScriptTypes";
 export * from "@core/enums/nwscript/Perception";
 export * from "@core/enums/nwscript/ReputationType";
+export * from "@core/enums/nwscript/InventoryDisturbType";
 export * from "@core/enums/nwscript/SkillType";
 export * from "@core/enums/nwscript/StandardFaction";
 export * from "@core/enums/nwscript/SubSkillType";
