@@ -382,7 +382,10 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     EffectListSerializer.writeField(gff.RootNode, source.effects);
 
     const equipItemList = gff.RootNode.addField(new GFFField(GFFDataType.LIST, 'Equip_ItemList'));
-    for (let slot = 1, n = 0; n < 18; slot <<= 1, n++) {
+    // K1 saves 18 slots; TSL 20, which adds the second weapon set
+    // (RIGHTHAND2 / LEFTHAND2).
+    const slotCount = context?.gameKey === 'k2' ? 20 : 18;
+    for (let slot = 1, n = 0; n < slotCount; slot <<= 1, n++) {
       const equipped = source.GetItemInSlot(slot);
       if (!equipped) continue;
       const equipItem = itemSerializer.serialize(equipped, context);
