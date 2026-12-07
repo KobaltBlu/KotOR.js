@@ -1,11 +1,11 @@
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
-import { GameMenu } from "@engine/gui";
+import { GameMenu, commitGuiTransform } from "@engine/gui";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { belowTopRightButtons } from "@engine/games/mobile-hud/mobile-hud-layout";
 import { XboxPause } from "@engine/games/xbox-hud/XboxPause";
-import { xboxPauseAnchor } from "@engine/games/xbox-hud/xbox-pause-layout";
+import { xboxPauseAnchor, xboxPausePlacement, TSL_PAUSE_X_RECT } from "@engine/games/xbox-hud/xbox-pause-layout";
 
 /** SetPauseReason TLK ids (K1). */
 const TLK_PAUSE_GENERIC = 0x5e4;
@@ -175,6 +175,14 @@ export class InGamePause extends GameMenu {
     return Math.max(offset, belowTopRightButtons(width, height));
   }
 
+  private setBannerScale(scale: number){
+    const widget = this.tGuiPanel?.widget;
+    if(!widget || this.scale === scale) return;
+    this.scale = scale;
+    widget.scale.set(scale, scale, 1.0);
+    commitGuiTransform(widget);
+  }
+
   /**
    * Top-right of the viewport. Root panel position is extent.left / -extent.top
    * when parent size equals panel size (GameMenu centers the widget at 0,0).
@@ -183,12 +191,17 @@ export class InGamePause extends GameMenu {
     if(!this.tGuiPanel){ return; }
     const width = GameState.ResolutionManager.getViewportWidth();
     const height = GameState.ResolutionManager.getViewportHeight();
-    if(XboxPause.wanted()){
-      // With the console HUD up, the banner sits where TSL's console banner
-      // does: near the top, right of centre, between target and minimap.
+    const consoleSpot = XboxPause.wanted();
+    // With the console HUD up, the banner is drawn at the HUD's scale, as
+    // TSL's console banner is; the PC banner keeps its pixel size.
+    this.setBannerScale(consoleSpot ? xboxPausePlacement(TSL_PAUSE_X_RECT, width, height).scale : 1);
+    if(consoleSpot){
+      // Where TSL's console banner sits: near the top, right of centre,
+      // between the target box and the minimap.
+      // The panel's extent is in its own units, before the scale.
       const at = xboxPauseAnchor(width, height);
-      this.tGuiPanel.extent.left = at.centerX;
-      this.tGuiPanel.extent.top = (-height / 2) + (this.tGuiPanel.extent.height / 2) + at.top;
+      this.tGuiPanel.extent.left = at.centerX / this.scale;
+      this.tGuiPanel.extent.top = ((-height / 2) + at.top) / this.scale + (this.tGuiPanel.extent.height / 2);
       this.tGuiPanel.recalculate();
       return;
     }
