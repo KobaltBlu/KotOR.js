@@ -34,6 +34,7 @@ import {
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
 import { XboxHud } from "@engine/games/xbox-hud/XboxHud";
 import { GuiNode } from "@engine/gui/GuiNode";
+import { partyVitalityFill } from "@engine/gui/partyVitalityFill";
 
 const TLK_TOOLTIP_FULL_HEALTH = 42498;
 
@@ -1382,7 +1383,12 @@ export class InGameOverlay extends GameMenu {
       if (pmBG.getFillTextureName() != portraitResRef) {
         void pmBG.setFillTextureName(portraitResRef);
       }
-      (this.getControlByName('PB_VIT' + (id + 1)) as GUIProgressBar).setProgress(Math.min(Math.max(partyMember.getHP() / partyMember.getMaxHP(), 0), 1) * 100);
+      const vitality = this.getControlByName('PB_VIT' + (id + 1)) as GUIProgressBar;
+      const vitalityFill = partyVitalityFill(partyMember.isPoisoned());
+      if (vitalityFill && vitality.getFillTextureName() != vitalityFill) {
+        void vitality.setFillTextureName(vitalityFill);
+      }
+      vitality.setProgress(Math.min(Math.max(partyMember.getHP() / partyMember.getMaxHP(), 0), 1) * 100);
       (this.getControlByName('PB_FORCE' + (id + 1)) as GUIProgressBar).setProgress(Math.min(Math.max(partyMember.getFP() / partyMember.getMaxFP(), 0), 1) * 100);
       if (partyMember.isDebilitated()) {
         this.getControlByName('LBL_DEBILATATED' + (id + 1))?.show();
