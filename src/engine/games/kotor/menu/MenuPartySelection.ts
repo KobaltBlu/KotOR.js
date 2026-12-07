@@ -176,16 +176,25 @@ export class MenuPartySelection extends GameMenu {
   protected wireNpcButton(npcId: number){
     const btn = this.getControlByName('BTN_NPC' + npcId);
     if(!(btn instanceof GUIControl)) return;
-    // A click focuses the slot; hovering only lights it up and never moves the focus.
-    // Add/Remove (BTN_ACCEPT) toggles pending membership.
+    // Hovering only lights a slot up and never moves the focus.
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if(GameState.PartyManager.IsAvailable(npcId)){
-        void this.onEnterNPC(npcId);
-      }else{
-        this.onEnterUnavailable();
-      }
+      this.onClickNpc(npcId);
     });
+  }
+
+  /**
+   * A click (or pad A) on a portrait focuses it and adds or removes that
+   * member at once, as both games do. Add/Remove (BTN_ACCEPT) does the same
+   * for the focused portrait.
+   */
+  onClickNpc(npcId: number){
+    if(!GameState.PartyManager.IsAvailable(npcId)){
+      this.onEnterUnavailable();
+      return;
+    }
+    void this.onEnterNPC(npcId);
+    this.onToggleNpc(npcId);
   }
 
   hide() {
