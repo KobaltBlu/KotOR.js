@@ -40,12 +40,30 @@ describe('ItemProperty.isUseable UpgradeType sentinel', () => {
     expect(propWithUpgrade(3, 1 << 3).isUseable()).toBe(true);
   });
 
-  it('blocks when Useable flag is 0 (DecrementUses exhausted)', () => {
-    const prop = propWithUpgrade(-1, 0);
-    prop.useable = 0;
-    expect(prop.isUseable()).toBe(false);
-    prop.useable = 1;
-    expect(prop.isUseable()).toBe(true);
+  it('blocks an active property when Useable flag is 0 (DecrementUses exhausted)', () => {
+    for(const active of [10, 37, 46, 53]){
+      const prop = propWithUpgrade(-1, 0);
+      prop.propertyName = active;
+      prop.useable = 0;
+      expect(prop.isUseable()).toBe(false);
+      prop.useable = 1;
+      expect(prop.isUseable()).toBe(true);
+    }
+  });
+
+  it('ignores Useable on passive properties (stock items store 0)', () => {
+    // Sith armor disguise (59), armor bonus (1), damage bonus (11): passive
+    // properties are only gated on UpgradeType.
+    for(const passive of [1, 11, 59]){
+      const prop = propWithUpgrade(-1, 0);
+      prop.propertyName = passive;
+      prop.useable = 0;
+      expect(prop.isUseable()).toBe(true);
+    }
+    const upgraded = propWithUpgrade(2, 0);
+    upgraded.propertyName = 11;
+    upgraded.useable = 0;
+    expect(upgraded.isUseable()).toBe(false);
   });
 });
 

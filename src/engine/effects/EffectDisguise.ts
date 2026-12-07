@@ -43,6 +43,10 @@ export class EffectDisguise extends GameEffect {
     if(disguise_appearance){
       if(BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature)){
         const creature = this.object as Creature;
+        // Already disguised: a save or transition restores the disguised
+        // appearance and the original one (PM_Appearance) on its own, so the
+        // original must not be overwritten here.
+        if(creature.pm_IsDisguised) return;
         creature.pm_Appearance = creature.appearance;
         creature.pm_IsDisguised = true;
         creature.setAppearance(this.getInt(0));

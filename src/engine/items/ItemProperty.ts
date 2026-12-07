@@ -5,10 +5,9 @@ import { SWItemPropsDef } from "@engine/rules/SWItemPropsDef";
 import { SWCostTable } from "@engine/rules/SWCostTable";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { ItemPropertySerializer } from "@engine/module/serialization/ItemPropertySerializer";
-import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
-/** Property types TSL keeps in the active (activatable) list; every other type is passive. */
-const TSL_ACTIVE_PROPERTY_TYPES = new Set([10, 37, 46, 53]);
+/** Property types both games keep in the active (activatable) list; every other type is passive. */
+const ACTIVE_PROPERTY_TYPES = new Set([10, 37, 46, 53]);
 
 class SWSubTypeBase {
   id: number;
@@ -119,10 +118,10 @@ export class ItemProperty {
   // GFF BYTE 255 = "none" (same sentinel as UpgradeSlot* / save path -1↔255).
   // usable==0 (DecrementUses) also blocks.
   isUseable(){
-    // TSL only reads Useable on activatable properties; passive ones (upgrade
-    // components carry theirs with Useable 0) always apply.
-    const passiveTSL = GameState.GameKey === GameEngineType.TSL && !TSL_ACTIVE_PROPERTY_TYPES.has(this.propertyName);
-    if(this.useable === 0 && !passiveTSL){
+    // Only activatable properties use Useable. Passive ones are applied on
+    // equip whatever it holds (stock K1 and TSL items store 0 there).
+    const passive = !ACTIVE_PROPERTY_TYPES.has(this.propertyName);
+    if(this.useable === 0 && !passive){
       return false;
     }
     const upgradeType = this.upgradeType;

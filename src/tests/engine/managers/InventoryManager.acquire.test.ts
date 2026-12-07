@@ -28,6 +28,10 @@ jest.mock("@engine/runtime/GameState", () => ({
   },
 }));
 jest.mock("@engine/save/CurrentGame", () => ({ CurrentGame: {} }));
+const notifyModuleItemAcquired = jest.fn();
+jest.mock("@engine/actions/item-transfer", () => ({
+  notifyModuleItemAcquired: (...args: any[]) => notifyModuleItemAcquired(...args),
+}));
 
 import { InventoryManager } from "@engine/managers/InventoryManager";
 
@@ -57,7 +61,18 @@ describe("InventoryManager.acquireItem", () => {
 });
 
 describe("InventoryManager.acquireItems", () => {
-  beforeEach(() => { InventoryManager.inventory = []; });
+  beforeEach(() => { InventoryManager.inventory = []; notifyModuleItemAcquired.mockClear(); });
+
+  it("fires the module acquire script for each looted item, from the container", () => {
+    const corpse = { tag: "tar04_sithcorpse" };
+    const serum = new FakeItem("tar04_rakghoulserum");
+    const medpac = new FakeItem("g_i_medeqpmnt01");
+    InventoryManager.acquireItems([serum, medpac] as any, corpse as any);
+    expect(notifyModuleItemAcquired.mock.calls.map(([item, from]: any) => [item.tag, from])).toEqual([
+      ["g_i_medeqpmnt01", corpse],
+      ["tar04_rakghoulserum", corpse],
+    ]);
+  });
 
   it("moves each looted stack once, keeping its size", () => {
     const spikes = Object.assign(new FakeItem("k_computer_spike"), { stack: 2 });
@@ -80,10 +95,10 @@ describe("container loot wiring", () => {
   // Placeable/Creature have window-dependent import graphs; check they loot via acquireItems.
   const fs = require("fs") as typeof import("fs");
   const { srcPath } = require("@/tests/helpers/paths");
-  it.each(["Placeable.ts", "Creature.ts"])("%s retrieveInventory uses acquireItems", (file) => {
+  it.each(["Placeable.ts", "Creature.ts"])("%s retrieveInventory loots via acquireItems as the source", (file) => {
     const src: string = fs.readFileSync(srcPath("engine", "module", file), "utf8");
     const body = src.match(/\n {2}retrieveInventory\(\)\{[\s\S]*?\n {2}\}/)?.[0] ?? "";
-    expect(body).toMatch(/InventoryManager\.acquireItems\(this\.inventory\)/);
+    expect(body).toMatch(/InventoryManager\.acquireItems\(this\.inventory, this\)/);
     expect(body).not.toMatch(/for\(let i = 0; i < stackSize/);
   });
 });

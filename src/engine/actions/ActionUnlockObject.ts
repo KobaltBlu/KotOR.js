@@ -8,6 +8,8 @@ import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/use-range";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
+import type { Door } from "@engine/module/Door";
+import type { Placeable } from "@engine/module/Placeable";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
@@ -57,6 +59,35 @@ export class ActionUnlockObject extends Action {
     return ActionStatus.COMPLETE;
   }
 
+  /**
+   * Self-unlock: no walk, animation or Security roll. Only a key lock stops
+   * it; a door also swings open.
+   */
+  private unlockSelf(): ActionStatus {
+    if(this.target !== this.owner) return ActionStatus.FAILED;
+    const target = this.target as Door | Placeable;
+    if(!target.isLocked()) return ActionStatus.FAILED;
+    if(target.keyRequired){
+      this.signalFailToOpen();
+      return ActionStatus.FAILED;
+    }
+    target.unlock(this.owner);
+    if(isDoor(target)){
+      target.openDoor(this.owner);
+    }
+    return ActionStatus.COMPLETE;
+  }
+
+  private signalFailToOpen(){
+    const event = new GameState.GameEventFactory.EventSignalEvent();
+    event.setCaller(this.getOwner());
+    event.setObject(this.target);
+    event.setDay(GameState.module.timeManager.pauseDay);
+    event.setTime(GameState.module.timeManager.pauseTime);
+    event.eventType = SignalEventType.OnFailToOpen;
+    GameState.module.addEvent(event);
+  }
+
   update(delta: number = 0): ActionStatus {
     this.target = this.getParameter<GameObject>(0);
     this.oItem = this.getParameter<Item>(1);
@@ -65,8 +96,11 @@ export class ActionUnlockObject extends Action {
       return this.finishFailed();
     }
 
+    // A door or placeable can only unlock itself. Scripts use this as
+    // AssignCommand(oDoor, ActionUnlockObject(oDoor)) to open a plot lock
+    // (e.g. the Undercity elevator after the guard checks your papers).
     if(isDoor(this.owner) || isPlaceable(this.owner)){
-      return this.finishFailed();
+      return this.unlockSelf();
     }
     
     if(!this.shouted){
@@ -128,13 +162,7 @@ export class ActionUnlockObject extends Action {
 
     const unlocked = (this.target as any).attemptUnlock(this.owner);
     if(!unlocked){
-      const event = new GameState.GameEventFactory.EventSignalEvent();
-      event.setCaller(this.getOwner());
-      event.setObject(this.target);
-      event.setDay(GameState.module.timeManager.pauseDay);
-      event.setTime(GameState.module.timeManager.pauseTime);
-      event.eventType = SignalEventType.OnFailToOpen;
-      GameState.module.addEvent(event);
+      this.signalFailToOpen();
     }
 
     if(this.oItem && !GameState.infiniteUses){

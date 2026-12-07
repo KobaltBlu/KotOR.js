@@ -4,7 +4,6 @@ import { GFFObject } from '@core/resource/GFFObject';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { CExoLocString } from '@core/resource/CExoLocString';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
-import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import type { Creature } from '@engine/module/Creature';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
@@ -382,7 +381,10 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     EffectListSerializer.writeField(gff.RootNode, source.effects);
 
     const equipItemList = gff.RootNode.addField(new GFFField(GFFDataType.LIST, 'Equip_ItemList'));
-    for (let slot = 1, n = 0; n < 18; slot <<= 1, n++) {
+    // K1 saves 18 slots; TSL 20, which adds the second weapon set
+    // (RIGHTHAND2 / LEFTHAND2).
+    const slotCount = context?.gameKey === 'k2' ? 20 : 18;
+    for (let slot = 1, n = 0; n < slotCount; slot <<= 1, n++) {
       const equipped = source.GetItemInSlot(slot);
       if (!equipped) continue;
       const equipItem = itemSerializer.serialize(equipped, context);
@@ -453,9 +455,10 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     }
     addByte(gff.RootNode, 'NotReorienting', source.notReorienting);
 
-    addByte(gff.RootNode, 'PM_IsDisguised', source.hasEffect(GameEffectType.EffectDisguise) ? 1 : 0);
-    if (source.hasEffect(GameEffectType.EffectDisguise)) {
-      addWord(gff.RootNode, 'PM_Appearance', source.appearance);
+    // PM_Appearance is the appearance the creature had before its disguise.
+    addByte(gff.RootNode, 'PM_IsDisguised', source.pm_IsDisguised ? 1 : 0);
+    if (source.pm_IsDisguised) {
+      addWord(gff.RootNode, 'PM_Appearance', source.pm_Appearance);
     }
 
     addByte(gff.RootNode, 'PartyInteract', source.partyInteract);

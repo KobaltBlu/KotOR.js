@@ -205,3 +205,55 @@ describe("isStaticWalkClearDetailed static placeables", () => {
     expect(plc.syncWalkmeshMatrix).not.toHaveBeenCalled();
   });
 });
+
+describe("isStaticWalkClearDetailed height band (line of sight)", () => {
+  beforeEach(() => {
+    isStaticWalkClearOnWalkMeshMock.mockReset();
+    // Any placeable that gets mesh-tested blocks.
+    isStaticWalkClearOnWalkMeshMock.mockReturnValue({ clear: false });
+    walkMeshHasStartOverlapMock.mockReset();
+    walkMeshHasStartOverlapMock.mockReturnValue(false);
+  });
+
+  function withVertsZ(plc: any, zs: number[]){
+    plc.collisionManager.walkmesh.vertices = zs.map((z, i) => ({ x: i * 0.1, y: 0, z }));
+    return plc;
+  }
+
+  function areaWith(plc: any): Area {
+    return {
+      doors: [],
+      placeables: [plc],
+      staticBlockerGridDirty: true,
+    } as unknown as Area;
+  }
+
+  const from = new Vector3(-2, 0, 0);
+  const to = new Vector3(2, 0, 0);
+
+  it("a flat (floor-level) collision mesh does not block an eye-level band", () => {
+    const desk = withVertsZ(makePlaceable({ id: 401, x: 0, y: 0 }), [0, 0, 0]);
+    const result = isStaticWalkClearDetailed(areaWith(desk), from, to, {
+      skipMesh: true,
+      zBand: { min: 1.5, max: 1.5 },
+    });
+    expect(result.clear).toBe(true);
+    expect(isStaticWalkClearOnWalkMeshMock).not.toHaveBeenCalled();
+  });
+
+  it("a mesh spanning the band is still tested and blocks", () => {
+    const crate = withVertsZ(makePlaceable({ id: 402, x: 0, y: 0 }), [0, 2.5]);
+    const result = isStaticWalkClearDetailed(areaWith(crate), from, to, {
+      skipMesh: true,
+      zBand: { min: 1.5, max: 1.5 },
+    });
+    expect(result.clear).toBe(false);
+    expect(result.blockingObjectId).toBe(402);
+  });
+
+  it("without a band (walking) the flat mesh is still tested", () => {
+    const desk = withVertsZ(makePlaceable({ id: 403, x: 0, y: 0 }), [0, 0, 0]);
+    const result = isStaticWalkClearDetailed(areaWith(desk), from, to, { skipMesh: true });
+    expect(result.clear).toBe(false);
+  });
+});

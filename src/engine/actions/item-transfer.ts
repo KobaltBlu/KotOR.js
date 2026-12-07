@@ -185,7 +185,12 @@ export function acquireItem(
   return true;
 }
 
-function notifyModuleItemAcquired(item: Item, from?: GameObject){
+/**
+ * Module OnAcquireItem: fires whenever an item comes into the party's
+ * possession (container loot included), with the previous holder as
+ * GetModuleItemAcquiredFrom.
+ */
+export function notifyModuleItemAcquired(item: Item, from?: GameObject){
   const mod = GameState.module;
   if(!mod) return;
   mod.lastItemAcquired = item;

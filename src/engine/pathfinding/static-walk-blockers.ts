@@ -34,6 +34,34 @@ export type NoNonWalkPolysResult = {
   blockingObjectId?: number;
 };
 
+const _zVert = new Vector3();
+
+/**
+ * True when the door/placeable collision mesh lies entirely above or below
+ * the z band [minZ, maxZ], so a line at that height cannot touch it.
+ * A low desk is outside an eye-level band; a wall-height crate is not.
+ */
+export function walkmeshOutsideZBand(
+  obj: Door | Placeable,
+  minZ: number,
+  maxZ: number
+): boolean {
+  const wok = obj?.collisionManager?.walkmesh;
+  const verts = wok?.vertices;
+  if(!verts?.length || !wok.matrixWorld) return false;
+  ensureWalkmeshMatrixSynced(obj);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for(let i = 0; i < verts.length; i++){
+    const v = verts[i];
+    _zVert.set(v.x, v.y, v.z).applyMatrix4(wok.matrixWorld);
+    if(_zVert.z < lo) lo = _zVert.z;
+    if(_zVert.z > hi) hi = _zVert.z;
+  }
+  if(!Number.isFinite(lo)) return false;
+  return (minZ < lo && maxZ < lo) || (hi < maxZ && hi < minZ);
+}
+
 /** Half-extent used when facing-plane falls back to door.position (no model box). */
 const FACING_PLANE_HALF = 1.5;
 
@@ -262,6 +290,12 @@ export function isStaticWalkClearDetailed(
      * so callers can avoid a second getWalkCandidatesForBox.
      */
     candidateFaces?: OdysseyFace3[];
+    /**
+     * Height band of the line (lowest / highest endpoint z). Doors and
+     * placeables whose collision mesh lies wholly outside it are skipped —
+     * line-of-sight passes over low furniture.
+     */
+    zBand?: { min: number; max: number };
   } = {}
 ): NoNonWalkPolysResult {
   if(!area) return { clear: true };
@@ -274,6 +308,7 @@ export function isStaticWalkClearDetailed(
     id != null && !!ignore && ignore.indexOf(id) >= 0;
   const onlyId = options.onlyObjectId;
   const meshOnly = options.meshOnly === true;
+  const zBand = options.zBand;
 
   _from.set(from.x, from.y, from.z + 0.5);
   _to.set(to.x, to.y, to.z + 0.5);
@@ -337,6 +372,7 @@ export function isStaticWalkClearDetailed(
       const door = doorsScan[i];
       if(!door || isIgnored(door.id)) continue;
       ensureWalkmeshMatrixSynced(door);
+      if(zBand && walkmeshOutsideZBand(door, zBand.min, zBand.max)) continue;
       if(closedDoorBlocksLine(door, _from, _to, expand, options.hit, softStart, forceDestOnly)){
         return { clear: false, blockingObjectId: door.id };
       }
@@ -350,6 +386,7 @@ export function isStaticWalkClearDetailed(
     for(let i = 0; i < placeablesScan.length; i++){
       const plc = placeablesScan[i];
       if(!plc || isIgnored(plc.id)) continue;
+      if(zBand && walkmeshOutsideZBand(plc, zBand.min, zBand.max)) continue;
       if(testPlaceableBlocks(plc, _from, _to, expand, options.hit, softStart, forceDestOnly)){
         return { clear: false, blockingObjectId: plc.id };
       }
