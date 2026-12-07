@@ -126,3 +126,26 @@ describe('ActionItemCastSpell self id owner bind', () => {
     expect(resolveItemCastTarget(owner, target.id, target)).toBe(target);
   });
 });
+
+describe('GameObjectManager carried id reservation', () => {
+  beforeEach(() => {
+    GameObjectManager.Reset();
+  });
+
+  test('an object stored at an explicit module id moves the next free id past it', () => {
+    const item = makeObj({ id: 0x200 });
+    GameObjectManager.AddObjectById(item);
+    const next = makeObj({});
+    GameObjectManager.AddObjectById(next);
+    expect(item.id).toBe(0x200);
+    expect(next.id).toBe(0x201);
+  });
+
+  test('reserved carried ids are skipped by later allocations', () => {
+    GameObjectManager.reserveObjectId(0x150);
+    GameObjectManager.reserveObjectId(GameObjectConstant.PLAYER_ID);
+    const area = makeObj({});
+    GameObjectManager.AddObjectById(area);
+    expect(area.id).toBe(0x151);
+  });
+});
