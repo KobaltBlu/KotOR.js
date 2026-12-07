@@ -269,7 +269,7 @@ export class MiniGameObstacle extends GameObject {
   }
 
   /**
-   * CSWMiniGameObject::OnHitBullet (0x0066c190). Obstacles are not
+   * Default bullet-hit handling. Obstacles are not
    * TrackFollowers, so the default path only plays Collision_Sound (no HP change).
    */
   onHitBullet(bullet?: any, skipScript: boolean = false){

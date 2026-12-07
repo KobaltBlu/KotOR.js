@@ -164,7 +164,7 @@ export function passesItemProficiencies(creature: Creature, item: Item): boolean
 }
 
 /**
- * CanEquipItem gates in retail order: proficiency, then the item's
+ * Equip gates in the order the game checks them: proficiency, then the item's
  * alignment / class / race / feat use limits. The PC-only min level and
  * the weapon size / hand checks are not covered here.
  */

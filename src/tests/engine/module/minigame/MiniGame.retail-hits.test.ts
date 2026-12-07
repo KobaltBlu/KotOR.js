@@ -1,12 +1,12 @@
 /**
  * @jest-environment node
  *
- * Retail K1 parity for minigame hit handling (swkotor.exe):
- *  - OnHitBullet(1) default (0x0066c190): no script re-entry, TargetType mask, no invuln gate
- *  - Dead bit before OnDeath (0x0066e7a0) — scripted OnDeath runs once
- *  - CSWMiniPlayer::Load acceleration derivation (0x006702f0)
- *  - CSWMiniPlayer::Control auto-acceleration (0x0066d640)
- *  - DoFollowerHitCheck (0x0066eda0) trigger / bump paths
+ * Retail K1 parity for minigame hit handling:
+ *  - OnHitBullet(1) default: no script re-entry, target type mask, no invuln gate
+ *  - Dead bit before OnDeath — scripted OnDeath runs once
+ *  - Player load acceleration derivation
+ *  - Player control auto-acceleration
+ *  - Follower hit check trigger / bump paths
  *
  * Run: npx jest src/tests/engine/module/minigame/MiniGame.retail-hits.test.ts --coverage=false
  */
@@ -129,7 +129,7 @@ describe('OnHitBullet default (SWMG_OnBulletHit) — C1', () => {
     expect(p.hit_points).toBe(10);
   });
 
-  it('damage is gated by TargetType mask, not by invulnerability', () => {
+  it('damage is gated by target type mask, not by invulnerability', () => {
     const p = makePlayer();
     p.invince = 5;
     p.lastBulletHit.damage = 4;
@@ -213,7 +213,7 @@ describe('Player acceleration — H2', () => {
   });
 });
 
-describe('DoFollowerHitCheck — H3', () => {
+describe('Follower hit check — H3', () => {
   function makeBumpPlayer(){
     const p = makePlayer();
     const model = new Node();

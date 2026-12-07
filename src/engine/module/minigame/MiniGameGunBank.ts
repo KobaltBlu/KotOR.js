@@ -199,7 +199,7 @@ export class MiniGameGunBank extends GameObject {
       this.model.update?.(delta);
     }
 
-    // If fire* anim events never ran (anim ended without FireGunCallback), spawn once.
+    // If fire* anim events never ran (anim ended without the fire callback), spawn once.
     for(let i = 0; i < this.pendingFallbackFire.length; i++){
       if(!this.pendingFallbackFire[i]){ continue; }
       const gun = this.guns[i];
@@ -273,7 +273,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /**
-   * CSWMGGunBank::Hit (0x00673fd0) — "damage" then queued "ready" on each gun Gob.
+   * Gun bank hit — "damage" then queued "ready" on each gun Gob.
    */
   hit(){
     for(let i = 0; i < this.guns.length; i++){
@@ -320,7 +320,7 @@ export class MiniGameGunBank extends GameObject {
   /**
    * Fire → Fire
    * when timer==0: set rate timer, play fire+ready, fire SFX. Bullets spawn from
-   * FireGunCallback on anim events `fire` / `fire%d`.
+   * Fire callback on anim events `fire` / `fire%d`.
    */
   fire(){
     if(this.disabled){ return; }
@@ -355,8 +355,8 @@ export class MiniGameGunBank extends GameObject {
         ));
         gun.playAnimation(fireAnim || 'fire', false);
         // Aurora emits a synthetic "start<anim>" event when an animation starts
-        // (cf. "done<anim>" → doneexplode / donedie). FireGunCallback maps
-        // "startfire" → CSWMGGunBank::OnFire, so OnFire runs each time the "fire"
+        // (cf. "done<anim>" → doneexplode / donedie). The fire callback maps
+        // "startfire" → gun bank fire, so OnFire runs each time the "fire"
         // anim starts — even when the MDL has no such key (e.g. K1 mgg_null).
         if(fireAnim){
           this.onGunAnimEvent(i, 'startfire');
@@ -368,7 +368,7 @@ export class MiniGameGunBank extends GameObject {
           // queues ready after fire (overlay/flag 0x20).
         }
         if(!hasFireEvents){
-          // No fire* anim events — spawn immediately (FireGunCallback would never run).
+          // No fire* anim events — spawn immediately (the fire callback would never run).
           this.spawnBulletFromGun(i, 0);
           this.pendingFallbackFire[i] = false;
         }else{
@@ -385,7 +385,7 @@ export class MiniGameGunBank extends GameObject {
   private static readonly _fireSoundPos = new Vector3();
 
   /**
-   * Fire SFX: player banks play a 2D one-shot (CSWMGBehaviorFire::Fire, 0x17);
+   * Fire SFX: player banks play a 2D one-shot (the fire behaviour);
    * enemy TrackAndFire banks play a 3D one-shot at the gun (0x18).
    */
   playFireSound(sfx: string, source?: Node){
@@ -398,7 +398,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /**
-   * FireGunCallback — anim event `fire`/`fire%d` → bullethook%d bullet;
+   * Fire callback — anim event `fire`/`fire%d` → bullethook%d bullet;
    * `startfire` → OnFire (follower OnFire script).
    */
   onGunAnimEvent(gunIndex: number, eventName: string){
@@ -419,7 +419,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /**
-   * CSWMGGunBank::OnFire (0x006738d0) — SetBullet on the owning follower
+   * gun bank fire — records the bullet on the owning follower
    * (SWMG_GetLastBulletFired*), then the follower's OnFire script.
    */
   onFireScript(){
@@ -459,7 +459,7 @@ export class MiniGameGunBank extends GameObject {
     const bullet = new MiniGameGunBullet( this.bulletTemplate, this );
     bullet.load().then( () => {
       if(this.disabled || !hook || !bullet.model){ return; }
-      // FireGunCallback — GetPartPosition(bullethook) → pos + ori.
+      // Fire callback — GetPartPosition(bullethook) → pos + ori.
       hook.updateMatrixWorld?.(true);
       hook.getWorldPosition(bullet.position);
 
@@ -587,7 +587,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /**
-   * FireGunCallback targeting path
+   * Fire callback targeting path
    * aim at player sphere center; when Inaccuracy > 0, offset the aim point by a
    * random unit * (player sphere_radius * Inaccuracy) projected perpendicular to
    * the line of fire (AddGun copies sphere_radius into Track).
@@ -664,7 +664,7 @@ export class MiniGameGunBank extends GameObject {
     return added;
   }
 
-  /** AddGun — NewCAurObject(Gun_Model), attach to part, BehaviorFire + FireGunCallback. */
+  /** AddGun — load Gun_Model, attach to part, BehaviorFire + the fire callback. */
   async addGun(attachPoint: Node): Promise<boolean> {
     if(!attachPoint || !this.gunModel){ return false; }
     const resref = String(this.gunModel).replace(/\0[\s\S]*$/g,'').toLowerCase();

@@ -134,7 +134,7 @@ export class MiniGame {
   obstacleTemplates: Map<string, GFFObject> = new Map();
 
   constructor(struct: GFFStruct){
-    // CSWMiniGame::Load (0x006723d0) only accepts Type 1 (swoop) or 2 (turret).
+    // Minigame load only accepts Type 1 (swoop) or 2 (turret).
     const rawType = MiniGame.readDword(struct, 'Type', 0);
     this.type = (rawType === MiniGameType.SWOOPRACE || rawType === MiniGameType.TURRET)
       ? rawType as MiniGameType
@@ -323,14 +323,14 @@ export class MiniGame {
       this.obstacles[i]?.update?.(delta);
     }
 
-    // Update — DoHitCheck only while follower running bit set.
+    // Update — the hit check only while follower running bit set.
     if(this.player?.alive && this.player.running){
       this.doHitCheck();
     }
   }
 
   /**
-   * DoHitCheck
+   * Hit check
    * live bullets → obstacles vs player → follower sphere bumps.
    */
   doHitCheck(){
@@ -356,7 +356,7 @@ export class MiniGame {
       if(player.deadBit){ return; }
     }
 
-    // 3) Follower bumps — DoFollowerHitCheck, up to 3 push-out passes;
+    // 3) Follower bumps — the follower hit check, up to 3 push-out passes;
     // events only on the first pass.
     for(let pass = 0; pass < MiniGame.FOLLOWER_HIT_PASSES; pass++){
       if(!player.models?.length){ break; }
@@ -365,7 +365,7 @@ export class MiniGame {
     }
   }
 
-  /** DoHitCheck — DoFollowerHitCheck iteration cap. */
+  /** Hit check — follower hit check iteration cap. */
   static readonly FOLLOWER_HIT_PASSES = 3;
 
   /** Run HitCheck on each live bullet for a follower's gun banks. */
@@ -464,7 +464,7 @@ export class MiniGame {
    * player/enemies Go; if streaming source set, Play(musicResRef, STREAMMUSIC=8, loop).
    */
   go(){
-    // TSL only — K1 CSWMiniGame::Go (0x006714e0) has no FORFEIT_SWOOPRACE step.
+    // TSL only — K1 minigame start has no FORFEIT_SWOOPRACE step.
     if(this.type === MiniGameType.SWOOPRACE && GameState.GameKey == GameEngineType.TSL){
       GameState.GlobalVariableManager.SetGlobalBoolean('FORFEIT_SWOOPRACE', false);
     }
@@ -678,7 +678,7 @@ export class MiniGame {
       this.player.playerOffset.x += dx;
       this.player.playerOffset.y += dy;
       this.player.playerOffset.z += dz;
-      // Control (0x006710e0): bank step = dt * raw axis x in [−1, 1]
+      // Control: bank step = dt * raw axis x in [−1, 1]
       // (not scaled by LateralAccel — that snapped straight to Bank*_10).
       this.player.lateralForce = this.lastAxisInput.x;
     }else if(this.type === MiniGameType.TURRET){

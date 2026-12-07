@@ -89,12 +89,12 @@ export class MiniGamePlayer extends GameObject {
   speed_max: number;
   /**
    * CSWMiniPlayer acceleration (speed units / s) — derived at Load from
-   * (Maximum_Speed − Minimum_Speed) / Accel_Secs (0x006702f0).
+   * (Maximum_Speed − Minimum_Speed) / Accel_Secs.
    */
   accelPerSec: number;
   /**
    * Dead bit (follower flags & 2) — set before OnDeath runs so a scripted
-   * OnDeath fires once and DoHitCheck stops obstacle / bump checks.
+   * OnDeath fires once and the hit check stops obstacle / bump checks.
    */
   deadBit: boolean = false;
   /** 0x1d4 — set after a damaging bump; Control skips one auto-accel frame. */
@@ -103,7 +103,7 @@ export class MiniGamePlayer extends GameObject {
   lastBulletHit: MGBulletHitInfo = createBulletHitInfo();
   /** Enemy last bumped (last_follower_hit_index) — SWMG_GetLastFollowerHit. */
   lastFollowerHit: any = undefined;
-  /** Bullet fired last by this follower's gun banks (SetBullet on startfire). */
+  /** Bullet fired last by this follower's gun banks (recorded on startfire). */
   lastBulletFired: { damage: number; targetType: number } = { damage: 0, targetType: 0 };
   /** Obstacle last crossed (last_obstacle_hit) — SWMG_GetLastObstacleHit. */
   lastObstacleHit: any = undefined;
@@ -131,7 +131,7 @@ export class MiniGamePlayer extends GameObject {
   origin: { x: number; y: number; z: number };
   /**
    * Target_Offset_X/Y/Z from Load —
-   * local-space aim point for BehaviorTrack / FireGunCallback targeting.
+   * local-space aim point for BehaviorTrack / the fire callback targeting.
    */
   targetOffset: Vector3 = new Vector3();
   /**
@@ -191,7 +191,7 @@ export class MiniGamePlayer extends GameObject {
   trackName: string = '';
   /**
    * bit0 — set by Go, cleared by Stop / ForceSetTrack.
-   * DoHitCheck only runs while the player follower is running.
+   * The hit check only runs while the player follower is running.
    */
   running: boolean = false;
   /** True when `track` was created for this follower (must dispose with follower). */
@@ -204,7 +204,7 @@ export class MiniGamePlayer extends GameObject {
   /** SetSpeed / Go — PlayAnimation("track", speed * 0.01). */
   trackAnimRate: number = 0;
   /**
-   * Model world position at start of update — DoObstacleHitCheck segment start
+   * Model world position at start of update — the obstacle hit check segment start
    * (follower GetPreviousPosition → GetPosition).
    */
   hitModelSegFrom: Vector3 = new Vector3();
@@ -378,7 +378,7 @@ export class MiniGamePlayer extends GameObject {
 
   /**
    * Target_Offset aim point — model world position + local offset rotated
-   * by model world orientation (BehaviorTrack / FireGunCallback).
+   * by model world orientation (BehaviorTrack / the fire callback).
    */
   getTargetAimPoint(out: Vector3 = new Vector3()): Vector3 {
     const model =
@@ -422,7 +422,7 @@ export class MiniGamePlayer extends GameObject {
     this.invince -= delta;
     if(this.invince < 0) this.invince = 0;
 
-    // Capture model world pos before motion — DoObstacleHitCheck segment start.
+    // Capture model world pos before motion — the obstacle hit check segment start.
     this.getHitModelWorld(this.hitModelSegFrom);
     this.hitModelSegReady = true;
 
@@ -489,7 +489,7 @@ export class MiniGamePlayer extends GameObject {
     //this.animationManagers
     this.forceVector.set(0, 0, 0);
 
-    // CSWMiniPlayer::Control (0x0066d640) — both minigame types, no running gate.
+    // Player control — both minigame types, no running gate.
     this.applyAutoAcceleration(delta);
 
     switch(getDefaultRuntimeContext().getModule()?.area?.miniGame?.type){
@@ -588,7 +588,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * CSWMiniPlayer::Control auto-acceleration (0x0066d640):
+   * Player control auto-acceleration:
    * unless the previous frame bumped (0x1d4), move speed toward max_speed by
    * acceleration*dt — up when below, down when above — then SetSpeed.
    */
@@ -621,7 +621,7 @@ export class MiniGamePlayer extends GameObject {
 
   /**
    * OnDeath.
-   * skipScript=true = DefaultImpl path (OnDeath(1)).
+   * skipScript=true = default path (OnDeath(1)).
    */
   die(skipScript: boolean = false){
     if(!this.alive){ return; }
@@ -772,7 +772,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * AdjustHitPoints — queue hp_adjust then OnDamage(0).
    * SetFollowerHitPoints → SetHitPoints (nAbsolute path; only if nHP > 0).
-   * ExecuteCommand Adjust pops one int only — nAbsolute is unused by Adjust.
+   * The Adjust script command pops one int only — nAbsolute is unused by Adjust.
    */
   adjustHitPoints(nHP = 0, nAbsolute = 0){
     if(nAbsolute){
@@ -831,7 +831,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * TSL-only swoop hop: prefer OnBrake (211TEL OnBrake=onjump → SWMG_SetJumpSpeed),
    * else OnFire for K1-style bindings; else PLAYER_JUMP_SPEED.
-   * K1 HandleInputEvent always Fire (guns) — no jumpSpeed.
+   * K1 input handling always Fire (guns) — no jumpSpeed.
    */
   jump(){
     if(GameState.GameKey != GameEngineType.TSL){ return; }
@@ -1282,7 +1282,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * World position of primary follower model (or container) for HitCheckPart segments.
+   * World position of primary follower model (or container) for the part hit test segments.
    */
   getHitModelWorld(out: Vector3): Vector3 {
     const model = this.models?.[0];
@@ -1309,18 +1309,18 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * DoObstacleHitCheck
-   * Requires obstacle Gob "hitbump" part + follower models.size != 0, then HitCheckPart.
+   * Obstacle hit check
+   * Requires obstacle Gob "hitbump" part + follower models.size != 0, then the part hit test.
    * No proximity fallback (that falsely killed turret players with large Sphere_Radius).
    */
   tryHitObstacle(obstacle: MiniGameObstacle){
-    // DoObstacleHitCheck (0x0066e6b0) does not gate on invulnerability — scripts do.
+    // The obstacle hit check does not gate on invulnerability — scripts do.
     // No per-obstacle latch: the prev→cur segment test fires once per crossing,
     // so accel pads trigger again on later laps.
     if(!this.alive || this.deadBit){ return; }
     if(!obstacle){ return; }
     if(!obstacle.models?.length){ return; }
-    // DoObstacleHitCheck requires follower models.size != 0.
+    // The obstacle hit check requires follower models.size != 0.
     if(!this.models?.length){ return; }
 
     let hit = false;
@@ -1352,8 +1352,8 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * CSWMiniPlayer::Fire (0x0066dc50) — Fire each gun bank only. OnFire runs from
-   * the gun's "startfire" anim event (FireGunCallback → CSWMGGunBank::OnFire),
+   * Player fire — Fire each gun bank only. OnFire runs from
+   * the gun's "startfire" anim event (the fire callback → gun bank fire),
    * so it never runs while a bank is on cooldown.
    */
   fire(){
@@ -2009,9 +2009,9 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * CSWMiniGameObject::OnHitBullet (0x0066c190).
+   * Default bullet-hit handling.
    * param 0: run OnHitBullet script if set (return).
-   * param 1 / no script: AdjustHitPoints(-damage) when TargetType & bullet target,
+   * param 1 / no script: AdjustHitPoints(-damage) when target type & bullet target,
    * then Collision_Sound 3D one-shot at the hit point. Not gated by invulnerability.
    */
   onHitBullet( bullet?: MiniGameGunBullet, skipScript: boolean = false ){
@@ -2061,7 +2061,7 @@ export class MiniGamePlayer extends GameObject {
   private static _bumpParentQuat = new Quaternion();
 
   /**
-   * SphereIntersect (0x004abdd0) — closest point on segment a→b to the origin
+   * Sphere test — closest point on segment a→b to the origin
    * is closer than r. A zero-length segment (< 1e-9) never hits.
    */
   static sphereIntersectSegment(a: Vector3, b: Vector3, r: number): boolean {
@@ -2075,7 +2075,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * CSWMiniPlayer::DoFollowerHitCheck (0x0066eda0) — one pass.
+   * Follower hit check — one pass.
    * Events (damage, OnHitFollower) only when `firstPass`.
    * Returns the number of non-trigger enemies that pushed the player.
    */
@@ -2175,7 +2175,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * CSWTrackFollower::Hit (0x0066d490) — "damage", queued "Ready_01", gun banks Hit.
+   * Follower hit — "damage", queued "Ready_01", gun banks Hit.
    */
   hit(){
     this.playAnimation('damage', 0, 0, 0);
@@ -2188,7 +2188,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * OnHitObstacle
    * param 0: try OnHitObstacle script; else stop anims, dead bit, OnDeath(0).
-   * param 1 (SWMG_OnObstacleHit DefaultImpl): skip script → OnDeath(0).
+   * param 1 (SWMG_OnObstacleHit default): skip script → OnDeath(0).
    */
   onHitObstacle( obstacle: MiniGameObstacle, skipScript: boolean = false ){
     if(!skipScript){

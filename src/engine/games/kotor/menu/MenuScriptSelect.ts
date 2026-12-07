@@ -15,7 +15,7 @@ export interface AIScriptOption {
 /**
  * MenuScriptSelect — (`scriptselect`).
  *
- * Character BTN_SCRIPTS → SetCreatureID + AddPanel(flags=3) @ HandleInputEvent 0x29
+ * Character BTN_SCRIPTS → SetCreatureID + AddPanel(flags=3)
  * (PushModalPanel — character stays drawn underneath).
  * aiscripts.2da: NAME_STRREF / DESCRIPTION_STRREF / AISTATE (ctor).
  * Accept / list AButton writes creature_stats->ai_state then PopModalPanel (0x27 / OnScriptSelected).

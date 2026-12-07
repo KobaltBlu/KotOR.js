@@ -1546,7 +1546,7 @@ export class GUIListBox extends GUIControl {
   }
 
   /**
-   * HandleInputEvent up/down — move selection; scroll via AutoScroll.
+   * Input handling up/down — move selection; scroll via AutoScroll.
    */
   directionalNavigate(direction = ''){
     const maxItems = this.children.length;

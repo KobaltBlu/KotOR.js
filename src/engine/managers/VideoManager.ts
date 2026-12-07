@@ -107,7 +107,7 @@ export class VideoManager {
 
       this.currentMovie = { name: movieName, skippable: skipable };
       this.isPlaying = true;
-      // ExecuteCommandPlayMovie: SetSoundMode(3) when not skippable
+      // PlayMovie: SetSoundMode(3) when not skippable
       AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, 0);
       // AddMovieToExoArrayList → SetMovieShown
       MainMovies.setMovieShown(movieName, true);

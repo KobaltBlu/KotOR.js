@@ -935,7 +935,7 @@ export class GameObjectManager {
   }
 
   /**
-   * Pass AL — GetNearestCreatureToLocation (ExecuteCommandGetNearestObject).
+   * Pass AL — GetNearestCreatureToLocation (script command GetNearestObject).
    * Same criteria as GetNearestCreature; distance sorted vs location XYZ.
    * Reputation/perception reference the party leader when present.
    */
@@ -983,7 +983,7 @@ export class GameObjectManager {
   }
 
   /**
-   * Pass AL — GetNearestObjectToLocation (ExecuteCommandGetNearestObject).
+   * Pass AL — GetNearestObjectToLocation (script command GetNearestObject).
    */
   public static GetNearestObjectToLocation(oType = 0, lLocation: EngineLocation, iNum = 0){
     const area = this.module?.area;
@@ -1001,7 +1001,7 @@ export class GameObjectManager {
   }
 
   /**
-   * Pass AL — GetNearestTrapToObject (ExecuteCommandGetNearestMine).
+   * Pass AL — GetNearestTrapToObject (script command GetNearestMine).
    * Trap objects = triggers/doors/placeables with trapFlag (or TRAP-type triggers).
    */
   public static GetNearestTrapToObject(oTarget: GameObject, nTrapDetected = 0): GameObject {

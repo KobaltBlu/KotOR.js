@@ -2,7 +2,7 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
- * EffectFactionModifier — type 0x73 (ExecuteCommandEffectFactionModifier).
+ * EffectFactionModifier — type 0x73 (script command EffectFactionModifier).
  * int[0] = faction modifier value.
  *
  * @file EffectFactionModifier.ts

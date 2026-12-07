@@ -1,6 +1,6 @@
 /**
  * Crossing an open door linked to another module: only keyboard drive
- * (DriveUpdateLocation) stops there. A walk (scripted ActionMoveToLocation,
+ * stops there. A walk (scripted ActionMoveToLocation,
  * click-to-move) carries straight on and just reports the door, which is how
  * Peragus' 103per opening lets the player run out of the lift as it closes.
  * @jest-environment node

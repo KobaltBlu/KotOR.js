@@ -72,7 +72,7 @@ export class ModuleTimeManager {
     this.pauseDay = Math.max(0, this.pauseDay + advanceDay);
     this.pauseTime = time;
     this.calendar.updateCalendarDateTime();
-    // ExecuteCommandSetTime passes elapsed=0 into UpdateTime.
+    // SetTime passes elapsed=0 into UpdateTime.
     this.updateTime(0);
   }
 

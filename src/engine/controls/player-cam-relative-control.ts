@@ -268,7 +268,7 @@ export function playerIntegrateRk4(
     return { dx: 0, dy: 0, speed: 0 };
   }
 
-  // Retail SetPrecalculatedPosition staging:
+  // Precalculated-position staging, as the game does it:
   // k1 = previous desired, k2/k3 = midpoint(previous, current), k4 = current.
   const prevX = state.prevDesiredX;
   const prevY = state.prevDesiredY;
@@ -413,7 +413,7 @@ export function playerDesiredFacingRad(desiredX: number, desiredY: number): numb
 }
 
 /**
- * SetPrecalculatedPosition step: normalize(orientation) * |delta|.
+ * Precalculated-position step: normalize(orientation) * |delta|.
  * Forward = (cos(z+π/2), sin(z+π/2)) — same as legacy force-mover.
  */
 export function playerStepAlongFacing(

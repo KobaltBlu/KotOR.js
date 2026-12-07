@@ -1,10 +1,10 @@
 /**
  * Per-object "last bullet hit" record + default OnHitBullet helpers.
  *
- * Retail CSWMiniGameObject keeps the last bullet that hit it on the object
+ * Each minigame object keeps the last bullet that hit it on the object
  * itself (damage, target type, collision sound, hit point, shooter, part).
- * OnHitBullet(1) (SWMG_OnBulletHit DefaultImpl, 0x0066c190) reads that record:
- *   - follower whose TargetType() & bullet.target_type != 0 → AdjustHitPoints(-damage)
+ * OnHitBullet(1) (SWMG_OnBulletHit default) reads that record:
+ *   - follower whose target type & bullet.target_type != 0 → AdjustHitPoints(-damage)
  *   - Collision_Sound → Play3DOneShotSound at the hit point (0x17 player / 0x18 other)
  *
  * @file MGBulletHit.ts
@@ -16,7 +16,7 @@ import { AudioEngine } from '@engine/audio/AudioEngine';
 import { AudioEmitterType } from '@core/enums/audio/AudioEmitterType';
 import { AudioPriorityGroup } from '@core/enums/audio/AudioPriorityGroup';
 
-/** MiniGameObjectTypes (retail enum) — returned by CSWTrackFollower::TargetType. */
+/** MiniGameObjectTypes (retail enum) — returned by each follower's target type. */
 export const MG_TARGET_PLAYER = 1;
 export const MG_TARGET_ENEMY = 2;
 

@@ -2,7 +2,7 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
- * EffectFury — type 0x6F (ExecuteCommandEffectFury).
+ * EffectFury — type 0x6F (script command EffectFury).
  *
  * @file EffectFury.ts
  */

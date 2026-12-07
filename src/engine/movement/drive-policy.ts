@@ -28,7 +28,7 @@ import {
 import { MovementAuthority } from "@engine/movement/types";
 
 /**
- * Drive destination preparation (AIActionDrive) + per-frame DriveUpdateLocation.
+ * Drive destination preparation + per-frame drive update.
  * Resolve is mutation-free aside from friend-nudge placement (authorized separately).
  *
  * Frame steps use the shared collide-and-slide solver over thin drive probes
@@ -160,7 +160,7 @@ export const driveResolveMoveTarget = drivePrepareDestination;
 const BLOCKED_CREEP = 1e-3;
 
 /**
- * DriveUpdateLocation-style resolve: frame step toward prepared dest.
+ * Drive-update style resolve: frame step toward prepared dest.
  * Does not mutate creature position — returns MovementResult for committer.
  * @param stopAtLinkedDoor Crossing an open linked door stops the step (drive);
  *   false lets the step through and only reports the door (walk).
@@ -328,7 +328,7 @@ export function tickCreatureDrive(
   }else{
     setMovementAuthority(creature, MovementAuthority.Drive);
   }
-  // Only keyboard drive (DriveUpdateLocation) stops at an open linked door;
+  // Only keyboard drive stops at an open linked door;
   // walks, force pushes and jumps move straight through it.
   const result = resolveDriveStep(
     creature, dest, running, delta, rateOverride,

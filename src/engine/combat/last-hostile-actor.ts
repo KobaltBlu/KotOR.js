@@ -56,7 +56,7 @@ export function assignHostileActor(
 }
 
 /**
- * ExecuteCommandget hostile actor — returns last_hostile_actor_id
+ * GetLastHostileActor — returns last_hostile_actor_id
  * when still a living creature (AOE resolves to creator); clears stale refs.
  */
 export function getLastHostileActor(self: GameObject): GameObject | undefined {
