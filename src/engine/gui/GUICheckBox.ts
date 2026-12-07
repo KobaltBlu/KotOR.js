@@ -164,7 +164,7 @@ export class GUICheckBox extends GUIControl{
 
   /** Light the row while its list has it selected; unlight it once it does not. */
   syncListSelection(){
-    if(this.selected && !this.hover) this.onHoverIn();
+    if(this.selected && !this.hover) this.onHoverIn(true);
     else if(!this.selected && this.hover) this.onHoverOut();
   }
 
@@ -397,7 +397,8 @@ export class GUICheckBox extends GUIControl{
     this.processEventListener('mouseOut');
   }
 
-  onHoverIn(){
+  /** `silent` lights the box without the hover sound (its list plays it). */
+  onHoverIn(silent: boolean = false){
     if(!this.hover && typeof this.onHover === 'function')
       this.onHover();
 
@@ -411,7 +412,7 @@ export class GUICheckBox extends GUIControl{
 
     this.updateCBVisualState();
 
-    if(this.isClickable()){
+    if(this.isClickable() && !silent){
       GameState.guiAudioEmitter.playSoundFireAndForget('gui_scroll');
     }
 

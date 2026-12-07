@@ -539,7 +539,10 @@ export class CursorManager {
 
 		CursorManager.MenuManager.hoveredGUIElement = undefined;
 
-		let uiControls = GameState.controls.MenuGetActiveUIElements();
+		// While the pad drives the menus, the resting pointer must not hover
+		// (or hover-select list rows) under the pad's focus.
+		const padDriven = !!GameState.controls?.controllerHidesCursor && !GameState.controls?.touchInputActive;
+		let uiControls = padDriven ? [] : GameState.controls.MenuGetActiveUIElements();
 		let controlCount = uiControls.length;
 		for(let i = 0; i < controlCount; i++){
 			let control = uiControls[i];

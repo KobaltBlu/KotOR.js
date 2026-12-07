@@ -544,10 +544,11 @@ export class GameMenu {
     let idx = this.activeControls.indexOf(control);
 
     if(bActive){
-      // Deactivate every other hovered control first (one-at-a-time).
+      // Deactivate every other hovered control first (one-at-a-time). A
+      // list's selected row stays lit: its selection, not hover, owns that.
       for(let i = this.activeControls.length - 1; i >= 0; i--){
         const other = this.activeControls[i];
-        if(other === control){
+        if(other === control || (other.selected && other.list)){
           continue;
         }
         other.onHoverOut();
@@ -569,6 +570,19 @@ export class GameMenu {
       }
     }
 
+  }
+
+  /**
+   * Unlight every control the mouse hovers, keeping the pad's focus and each
+   * list's selected row lit.
+   */
+  clearMouseHover(){
+    for(let i = this.activeControls.length - 1; i >= 0; i--){
+      const control = this.activeControls[i];
+      if(control === this.selectedControl || (control.selected && control.list)) continue;
+      control.onHoverOut();
+      this.activeControls.splice(i, 1);
+    }
   }
 
   getActiveControls(){

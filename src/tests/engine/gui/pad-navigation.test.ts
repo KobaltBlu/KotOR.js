@@ -302,3 +302,36 @@ describe('GameMenu pad fallback', () => {
     expect((inner as any).BTN_BACK.clicks).toBe(1);
   });
 });
+
+describe('mouse hover when the pad takes over', () => {
+  it('unlights what the mouse lit and keeps the pad focus lit', () => {
+    const a = fakeControl('BTN_A', 0, 0);
+    const b = fakeControl('BTN_B', 0, -50);
+    const menu = makeMenu([a, b]);
+    menu.selectedControl = a;
+    a.hover = b.hover = true;
+    (menu as any).activeControls = [a, b];
+    menu.clearMouseHover();
+    expect(a.hover).toBe(true);
+    expect(b.hover).toBe(false);
+    expect((menu as any).activeControls).toEqual([a]);
+  });
+
+  it("keeps a list's selected row lit", () => {
+    const row = fakeControl('ROW', 0, 0, { selected: true, hover: true, list: {} });
+    const menu = makeMenu([row]);
+    (menu as any).activeControls = [row];
+    menu.clearMouseHover();
+    expect(row.hover).toBe(true);
+  });
+
+  it("keeps a list's selected row lit when the pad focuses the list", () => {
+    const row = fakeControl('ROW', 0, 0, { selected: true, hover: true, list: {} });
+    const other = fakeControl('BTN', 0, -50);
+    const menu = makeMenu([row, other]);
+    (menu as any).activeControls = [row];
+    menu.setWidgetHoverActive(other, true);
+    expect(row.hover).toBe(true);
+    expect(other.hover).toBe(true);
+  });
+});

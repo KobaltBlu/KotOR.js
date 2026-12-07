@@ -638,7 +638,7 @@ export class GUIListBox extends GUIControl {
   /**
    * SetSelectedControl — always AutoScroll + OrganizeControls.
    */
-  setSelectedControl(controlId: number, _playSound: boolean = false): void {
+  setSelectedControl(controlId: number, playSound: boolean = false): void {
     const sameIndex = controlId === this.selectionIndex && controlId >= 0;
 
     if (!sameIndex) {
@@ -665,6 +665,10 @@ export class GUIListBox extends GUIControl {
         }
         if (typeof this.onSelected === 'function') {
           this.onSelected(ctrl.node, ctrl, controlId);
+        }
+        // Pad / arrow moves ask for the row's sound (both games play it here).
+        if (playSound) {
+          GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
         }
       }
     }
