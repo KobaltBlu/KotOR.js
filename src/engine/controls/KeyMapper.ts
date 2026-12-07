@@ -433,6 +433,7 @@ export class KeyMapper {
           remappable: 0,
           icpc: 1,
           icpcgui: 1,
+          icfreelook: 1,
         });
       }
 
