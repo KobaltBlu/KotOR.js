@@ -584,8 +584,12 @@ export class MenuEnhancedGraphics extends GameMenu {
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
     if(this.padTarget() !== this) return glyphs;
+    // Corner badges, like the tab bar's: the arrows sit between the title and the list.
     this.addPadGlyph(glyphs, 'lb', this.BTN_CATEGORYLEFT);
     this.addPadGlyph(glyphs, 'rb', this.BTN_CATEGORYRIGHT);
+    for(const glyph of glyphs){
+      if(glyph.button === 'lb' || glyph.button === 'rb') glyph.inside = true;
+    }
     return glyphs;
   }
 

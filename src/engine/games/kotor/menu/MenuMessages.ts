@@ -2,7 +2,7 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
 import { GUIMessageItem } from "@engine/games/kotor/gui/GUIMessageItem";
 import { GameMenu } from "@engine/gui";
-import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
+import type { GUIListBox, GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 
 /** The title reads "Journal - Dialog" or "Journal - Feedback". */
@@ -190,7 +190,7 @@ export class MenuMessages extends GameMenu {
   }
 
   /** Control the d-pad filter steps through, for its button symbol. */
-  protected padFilterControl(): GUIButton | undefined {
+  protected padFilterControl(): GUIControl | undefined {
     return this.BTN_SHOW;
   }
 

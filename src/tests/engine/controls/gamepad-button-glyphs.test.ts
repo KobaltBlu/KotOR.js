@@ -34,6 +34,42 @@ describe('placeButtonGlyphs', () => {
     expect(p.top).toBe(293);
   });
 
+  it('shrinks the symbol to fit between the left edge and the text', () => {
+    // 140 x 30 button at CSS (330, 285); text starts 26 px in.
+    const c = { ...control(-70, -15, 70, 15), getTextSpanX: () => ({ min: -44, max: 40 }) };
+    const [p] = placeButtonGlyphs([{ button: 'dpad_vertical', control: c }], viewport);
+    expect(p.left).toBe(330 + 4);
+    expect(p.left + p.size).toBeLessThanOrEqual(330 + 26 - 3);
+    expect(p.size).toBeGreaterThanOrEqual(14);
+  });
+
+  it('never draws over the text: no room inside puts the symbol above', () => {
+    const c = { ...control(-70, -15, 70, 15), getTextSpanX: () => ({ min: -62, max: 62 }) };
+    const [p] = placeButtonGlyphs([{ button: 'dpad_vertical', control: c }], viewport);
+    expect(p.top).toBe(285 - p.size - 2);
+  });
+
+  it('keeps the full-size symbol inside when the text leaves room', () => {
+    const c = { ...control(-70, -15, 70, 15), getTextSpanX: () => ({ min: -30, max: 30 }) };
+    const [p] = placeButtonGlyphs([{ button: 'b', control: c }], viewport);
+    expect(p.size).toBe(24);
+    expect(p.left).toBe(330 + 4);
+  });
+
+  it('moves an outside symbol off text that sits above the control', () => {
+    // 30 x 30 arrow at CSS (385, 285) with a title just above it.
+    const title = { min: { x: -100, y: 15 }, max: { x: 100, y: 45 } };
+    const [p] = placeButtonGlyphs([{ button: 'rb', control: control(-15, -15, 15, 15) }], viewport, [title]);
+    expect(p.top).toBe(285 + 30 + 2);
+  });
+
+  it('keeps two outside symbols apart', () => {
+    const c1 = control(-15, -15, 15, 15);
+    const c2 = control(-15, -15, 15, 15);
+    const [a, b] = placeButtonGlyphs([{ button: 'lb', control: c1 }, { button: 'rb', control: c2 }], viewport);
+    expect(a.top === b.top && a.left === b.left).toBe(false);
+  });
+
   it('puts the symbol on the top-right corner of a control when asked', () => {
     // 60 x 30 key: CSS top-left is (370, 285); an 18 px badge, three quarters inside.
     for(const c of [control(-30, -15, 30, 15), control(-100, -15, 100, 15)]){

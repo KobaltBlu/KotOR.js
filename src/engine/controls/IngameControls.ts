@@ -810,7 +810,7 @@ export class IngameControls {
     const height = GameState.ResolutionManager.getViewportHeight();
     if(!width || !height) return [];
     const targets = menu.getPadButtonGlyphs();
-    return placeButtonGlyphs(targets, { width, height, scaleX: 1, scaleY: 1, offsetX: 0, offsetY: 0 });
+    return placeButtonGlyphs(targets, { width, height, scaleX: 1, scaleY: 1, offsetX: 0, offsetY: 0 }, menu.getPadTextObstacles());
   }
 
   /**

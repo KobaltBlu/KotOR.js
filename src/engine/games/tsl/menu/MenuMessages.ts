@@ -1,4 +1,4 @@
-import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
+import type { GUILabel, GUIListBox, GUIButton, GUIControl } from "@engine/gui";
 import { MenuMessages as K1_MenuMessages } from "@engine/games/kotor/menu/MenuMessages";
 import { GameState } from "@engine/runtime/GameState";
 import { TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
@@ -174,8 +174,9 @@ export class MenuMessages extends K1_MenuMessages {
   }
   
 
-  protected padFilterControl(): GUIButton | undefined {
-    return [this.BTN_DIALOG, this.BTN_FEEDBACK, this.BTN_COMBAT, this.BTN_EFFECTS][this.messageType - MessageType.DIALOG];
+  /** The Filter label carries the symbol, where the console layout puts it. */
+  protected padFilterControl(): GUIControl | undefined {
+    return this.LBL_FILTER;
   }
 
   protected stepPadFilter(step: number) {

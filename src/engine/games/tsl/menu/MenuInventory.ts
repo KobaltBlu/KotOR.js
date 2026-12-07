@@ -204,8 +204,8 @@ export class MenuInventory extends K1_MenuInventory {
   /** Pad button symbols drawn on this menu's controls. */
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
-    const current = this.padFilterButtons().find(([, filter]) => filter === getCurrentInventoryFilter());
-    this.addPadGlyph(glyphs, 'dpad_vertical', current?.[0]);
+    // On the Filter label, where the console layout puts it, clear of the filter names.
+    this.addPadGlyph(glyphs, 'dpad_vertical', this.LBL_FILTER);
     return glyphs;
   }
 
