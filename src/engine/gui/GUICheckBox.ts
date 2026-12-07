@@ -155,7 +155,17 @@ export class GUICheckBox extends GUIControl{
 
     this.addEventListener( 'mouseUp', () => { });
 
+    // As a list row (feedback options), the row the pad or keys select lights
+    // up like the hovered row and fires the menu's hover handlers.
+    this.onSelect = () => this.syncListSelection();
+
     this.updateCBVisualState();
+  }
+
+  /** Light the row while its list has it selected; unlight it once it does not. */
+  syncListSelection(){
+    if(this.selected && !this.hover) this.onHoverIn();
+    else if(!this.selected && this.hover) this.onHoverOut();
   }
 
   private enqueueNamed(name: string, onLoad?: (texture: OdysseyTexture) => void){
