@@ -1,3 +1,4 @@
+import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -247,6 +248,9 @@ export class MenuContainer extends GameMenu {
     const donated = item.clone();
     donated.setStackSize(count);
     this.container.addItem(donated);
+    if(this.container instanceof GameState.Module.Area.Placeable){
+      this.container.signalInventoryDisturbed(InventoryDisturbType.ADDED, donated, GameState.PartyManager.party[0]);
+    }
     // Update bit flags → SetupGiveMode(1) refresh
     this.refreshItemList(true);
   }
