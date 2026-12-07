@@ -1216,6 +1216,11 @@ export class IngameControls {
     // action panel when one is selected, otherwise ClearOne.
     KeyMapper.Actions[KeyMapAction.CancleCombat]?.setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+      // B backs out of free look.
+      if(GameState.Mode == EngineMode.FREELOOK){
+        if(keymap.gamepadInput?.pressed) this.toggleFreelook();
+        return;
+      }
       if(GameState.Mode != EngineMode.INGAME) return;
       if(GameState.MenuManager.GetCurrentMenu() != GameState.MenuManager.InGameOverlay) return;
       if(keymap.gamepadInput?.pressed){
@@ -1258,6 +1263,11 @@ export class IngameControls {
     // Gamepad Y — quick menu (free look, solo, stealth, quick save, menu, switch weapons)
     KeyMapper.Actions[KeyMapAction.GamepadQuickMenu]?.setProcessor( (keymap: { keyboardInput?: { pressed?: boolean }; gamepadInput?: { pressed?: boolean } }) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+      // Free look is entered from the quick menu, so Y leaves it too.
+      if(GameState.Mode == EngineMode.FREELOOK){
+        this.toggleFreelook();
+        return;
+      }
       if(GameState.Mode != EngineMode.INGAME) return;
       if(this.getPadMenu() != GameState.MenuManager.InGameOverlay) return;
       this.openQuickMenu();
@@ -1903,9 +1913,10 @@ export class IngameControls {
       const rx = this.gamePad.stick_r_x.value;
       const ry = this.gamePad.stick_r_y.value;
       if(rx || ry){
+        const speed = FollowerCamera.FREELOOK_PAD_SPEED;
         FollowerCamera.setFreeLookAxes(
-          rx ? -rx : 0,
-          ry ? -ry : 0
+          rx ? -rx * speed : 0,
+          ry ? -ry * speed : 0
         );
       }
       GameState.scene_cursor_holder.visible = false;

@@ -152,6 +152,12 @@ export class FollowerCamera {
   static freeLookPitchImpulse = 0;
   static readonly FREELOOK_RK4_DPS = 200.0;
   static readonly FREELOOK_RK4_ACCEL = 500.0;
+  /**
+   * Right-stick free look turns this many times the camerastyle rate
+   * (FL_RotateSpeed / FL_TiltSpeed, 60°/s), so a full stick turns at 150°/s,
+   * near the chase camera's stick turn.
+   */
+  static readonly FREELOOK_PAD_SPEED = 2.5;
 
   /** Keyboard turn rate state — RK4 acceleration / Keyboard Camera DPS path */
   static speed: number = 0;
