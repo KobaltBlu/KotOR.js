@@ -1,3 +1,4 @@
+import { despillBC3, recolorBC3TransparentTexels } from "@engine/render/gpu/bc3TransparentColor";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import {
   createTextureFromSource, decodeBC, type Material, MipmapGenerator, Texture, TextureLayerPool, TextureUsage,
@@ -439,6 +440,19 @@ export function isDirtProcedure(txi: TXI | null): boolean {
   return procedure === TXIPROCEDURETYPE.DIRTY || procedure === TXIPROCEDURETYPE.DIRTY2 || procedure === TXIPROCEDURETYPE.DIRTY3;
 }
 
+/**
+ * GUI art (the cursor, menu frames and icons): drawn only as GUI quads, where
+ * alpha is always transparency, so its hidden texels can take any colour.
+ */
+function isGuiArt(name: string): boolean {
+  return /^gui_/i.test(name);
+}
+
+/** The mouse cursor looks: blue, white and black art with no green of its own. */
+function isCursorArt(name: string): boolean {
+  return /^gui_mp_/i.test(name);
+}
+
 async function findTextureSource(name: string): Promise<FoundTexture | null> {
   const painted = GUI_IMAGES.get(name);
   if (painted) return imageTextureSource(name, painted.pixels, painted.width, painted.height, new TXI(''));
@@ -460,6 +474,13 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
   const tpc = new TPCObject({ filename: name, file: found.buffer, pack: found.pack });
   const dds = tpc.getDDS(true);
   const format = tpcFormat(dds.format);
+  if (format === 'bc3' && isGuiArt(name)) {
+    const cursor = isCursorArt(name);
+    for (const m of dds.mipmaps as { data: Uint8Array; width: number; height: number }[]) {
+      if (cursor) despillBC3(m.data, m.width, m.height);
+      recolorBC3TransparentTexels(m.data, m.width, m.height);
+    }
+  }
   const mipCount = Math.max(1, dds.mipmapCount | 0);
   const faceCount = dds.isCubemap ? Math.max(1, Math.floor(dds.mipmaps.length / mipCount)) : 1;
   const frameCount = Math.max(1, dds.frameCount | 0);

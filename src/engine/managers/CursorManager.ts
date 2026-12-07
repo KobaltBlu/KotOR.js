@@ -529,8 +529,10 @@ export class CursorManager {
 
 		CursorManager.setCursor('default');
 		const cursorHolder = GameState.scene_cursor_holder;
-		const nextX = Mouse.positionViewport.x - (GameState.ResolutionManager.getViewportWidth()/2) + (32/2);
-		const nextY = (Mouse.positionViewport.y*-1) + (GameState.ResolutionManager.getViewportHeight()/2) - (32/2);
+		// On whole pixels, as the game places it: the cursor art then lands
+		// texel for pixel, unfiltered, with no blur or fringe at its edges.
+		const nextX = Math.round(Mouse.positionViewport.x) - (GameState.ResolutionManager.getViewportWidth()/2) + (32/2);
+		const nextY = (Math.round(Mouse.positionViewport.y)*-1) + (GameState.ResolutionManager.getViewportHeight()/2) - (32/2);
 		if(cursorHolder.position.x !== nextX || cursorHolder.position.y !== nextY){
 			cursorHolder.position.x = nextX;
 			cursorHolder.position.y = nextY;
