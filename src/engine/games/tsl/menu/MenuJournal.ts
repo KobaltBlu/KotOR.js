@@ -70,6 +70,7 @@ export class MenuJournal extends K1_MenuJournal {
         this.close();
       });
       this._button_b = this.BTN_EXIT;
+      this._button_x = this.BTN_MESSAGES;
 
       this.BTN_MESSAGES.addEventListener('click', (e) => {
         e.stopPropagation();

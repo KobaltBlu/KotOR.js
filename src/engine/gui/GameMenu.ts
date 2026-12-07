@@ -910,15 +910,20 @@ export class GameMenu {
 
   /**
    * Control Y clicks when the menu does not name one. In-game tab menus: the
-   * first party swap portrait. Options pages: the defaults button.
+   * first party swap portrait (on the shared tab bar in TSL). Options pages:
+   * the defaults button.
    */
   findPadYButton(): GUIControl | undefined {
     if(this._button_y) return this._button_y;
+    const usable = (button: GUIControl | undefined) => !!button && this.isControlShown(button) && button.isClickable();
     for(const name of ['BTN_CHANGE1', 'BTN_DEFAULT', 'BTN_DEFAULTS']){
       const button = (this as any)[name] as GUIControl | undefined;
-      if(button && this.isControlShown(button) && button.isClickable()){
-        return button;
-      }
+      if(usable(button)) return button;
+    }
+    const top = this.manager?.MenuTop;
+    if(top && this.childMenu === top && top.isVisible?.()){
+      const swap = (top as any).BTN_CHANGE2 as GUIControl | undefined;
+      if(usable(swap)) return swap;
     }
     return undefined;
   }

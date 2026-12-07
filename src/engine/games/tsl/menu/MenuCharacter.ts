@@ -102,7 +102,7 @@ export class MenuCharacter extends K1_MenuCharacter {
           this.updateCharacterStats(GameState.PartyManager.getCurrentPlayer());
         }
       });
-      this._button_y = this.BTN_AUTO;
+      this._button_x = this.BTN_AUTO;
 
       this.BTN_LEVELUP?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -118,7 +118,6 @@ export class MenuCharacter extends K1_MenuCharacter {
         GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
         this.manager.MenuScriptSelect?.openForCreature?.(creature);
       });
-      this._button_x = this.BTN_SCRIPTS;
 
       this.BTN_CHANGE1?.addEventListener('click', (e) => {
         e.stopPropagation();

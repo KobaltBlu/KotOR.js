@@ -66,6 +66,7 @@ export class MenuInventory extends K1_MenuInventory {
         this.close();
       });
       this._button_b = this.BTN_EXIT;
+      this._button_a = this.BTN_USEITEM;
 
       this.BTN_ALL.addEventListener('click', (e) => {
         e.stopPropagation();

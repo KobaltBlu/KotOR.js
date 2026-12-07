@@ -278,6 +278,17 @@ describe('GameMenu pad fallback', () => {
     expect(change.clicks).toBe(1);
   });
 
+  it('Y uses the party swap on the shared tab bar when the menu has none (TSL)', () => {
+    const menu = makeMenu([fakeControl('BTN_X', 0, 0)]);
+    const swap = fakeControl('BTN_CHANGE2', 0, 0);
+    const top: any = { BTN_CHANGE2: swap, isVisible: () => true };
+    (menu.manager as any).MenuTop = top;
+    menu.childMenu = top;
+    menu.triggerControllerYPress();
+    expect(swap.clicks).toBe(1);
+    expect(menu.getPadButtonGlyphs().find((g) => g.button === 'y')?.control).toBe(swap);
+  });
+
   it('sliders change value with left / right', () => {
     const slider = fakeControl('SLI_VOLUME', 0, 0, {
       objectType: SLIDER,
