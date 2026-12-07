@@ -18,6 +18,7 @@ export * from "@engine/gui";
 export * from "@engine/managers";
 export * from "@engine/combat";
 export * from "@engine/controls";
+export * from "@engine/console";
 export * from "@engine/odyssey";
 export * from "@engine/odyssey/controllers/OdysseyController";
 export * from "@engine/loaders";

@@ -7,7 +7,6 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { KEYManager } from "@core/managers/KEYManager";
 import { ExperienceType } from "@engine/enums/engine/ExperienceType";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
-import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 import {
   OdysseyLightingDebug,
   ODYSSEY_LIGHTING_DEBUG_KEYS,
@@ -15,6 +14,7 @@ import {
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { ConsoleInterpreter } from "@engine/console/ConsoleInterpreter";
 import { buildConsoleCommands } from "@engine/console/consoleCommands";
+import { consolePosts } from "@engine/console/PostedStrings";
 import {
   getTouchHudMode,
   parseTouchHudMode,
@@ -75,13 +75,13 @@ export class CheatConsoleManager {
     const key = OdysseyLightingDebug.resolveKey(keyRaw);
     if(keyRaw && !key){
       const line = `lightget: unknown key "${keyRaw}"`;
-      GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+      consolePosts.post(line, 3, 3, 10);
       console.warn(line);
       return;
     }
     if(key){
       const line = `lightget ${key} = ${OdysseyLightingDebug.get(key)}`;
-      GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+      consolePosts.post(line, 3, 3, 10);
       console.log(line);
       return;
     }
@@ -91,12 +91,7 @@ export class CheatConsoleManager {
       const k = ODYSSEY_LIGHTING_DEBUG_KEYS[i];
       console.log(`  ${k} = ${dump[k]}`);
     }
-    GameState.FeedbackMessageManager?.AddMessage?.(
-      'lightget: dumped to console',
-      FeebackMessageColor.INFO,
-      0,
-      { bypassStatusSummary: true }
-    );
+    consolePosts.post('lightget: dumped to console', 3, 3, 10);
   }
 
   /** Set an OdysseyLightingDebug knob. */
@@ -104,26 +99,26 @@ export class CheatConsoleManager {
     const key = OdysseyLightingDebug.resolveKey(keyRaw);
     if(!key){
       const line = `lightset: unknown key "${keyRaw ?? ''}"`;
-      GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+      consolePosts.post(line, 3, 3, 10);
       console.warn(line);
       return;
     }
     if(valueRaw == null || valueRaw === ''){
       const line = `lightset: usage lightset <key> <value>`;
-      GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+      consolePosts.post(line, 3, 3, 10);
       console.warn(line);
       return;
     }
     const value = CheatConsoleManager.parseFloatParam(valueRaw, NaN);
     if(!Number.isFinite(value)){
       const line = `lightset: invalid value "${valueRaw}"`;
-      GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+      consolePosts.post(line, 3, 3, 10);
       console.warn(line);
       return;
     }
     OdysseyLightingDebug.set(key, value);
     const line = `lightset ${key} = ${value}`;
-    GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+    consolePosts.post(line, 3, 3, 10);
     console.log(line);
   }
 
@@ -133,19 +128,19 @@ export class CheatConsoleManager {
       const key = OdysseyLightingDebug.resolveKey(keyRaw);
       if(!key){
         const line = `lightreset: unknown key "${keyRaw}"`;
-        GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+        consolePosts.post(line, 3, 3, 10);
         console.warn(line);
         return;
       }
       OdysseyLightingDebug.reset(key);
       const line = `lightreset ${key} = ${OdysseyLightingDebug.get(key)}`;
-      GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+      consolePosts.post(line, 3, 3, 10);
       console.log(line);
       return;
     }
     OdysseyLightingDebug.reset();
     const line = 'lightreset: all lighting knobs restored';
-    GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+    consolePosts.post(line, 3, 3, 10);
     console.log(line);
   }
 
@@ -312,7 +307,7 @@ export class CheatConsoleManager {
     GameState.shipBuild = !GameState.shipBuild;
     const line = `ShipBuild: ${GameState.shipBuild ? 'ON' : 'OFF'}`;
     console.log(line);
-    GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+    consolePosts.post(line, 3, 3, 10);
   }
 
   static danceDanceMalak(){
@@ -349,17 +344,14 @@ export class CheatConsoleManager {
     }
   }
 
-  /** whereami — Module + Position via AurPostString (feedback + console). */
+  /** whereami — the module and the controlled character's position, posted for 10 seconds. */
   static whereami(){
     const player = GameState.PartyManager.getCurrentPlayer();
     if(!player){ return; }
     const mod = GameState.module?.filename || '';
-    const line1 = `Module: ${mod}`;
-    const line2 = `Position: (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)})`;
-    console.log(line1);
-    console.log(line2);
-    GameState.FeedbackMessageManager?.AddMessage?.(line1, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
-    GameState.FeedbackMessageManager?.AddMessage?.(line2, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
+    const p = player.position;
+    if(GameState.module) consolePosts.post(`Module: ${mod}`, 3, 3, 10);
+    consolePosts.post(`Position: (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})`, 3, 4, 10);
   }
 
   static giveRandomLoot(amount: number = 1) {
@@ -405,11 +397,12 @@ export class CheatConsoleManager {
     player.skills[skillIndex].rank = n;
   }
 
+  /** Post lines of a KotOR.js command's output on the console grid (and to the log). */
   static printLines(lines: string[]){
-    for(const line of lines){
+    lines.forEach((line, i) => {
       console.log(line);
-      GameState.FeedbackMessageManager?.AddMessage?.(line, FeebackMessageColor.INFO, 0, { bypassStatusSummary: true });
-    }
+      consolePosts.post(line, 3, 3 + i, 10);
+    });
   }
 
   /** padinfo — connected pads, active pad, held buttons and stick values. */
@@ -533,10 +526,10 @@ export class CheatConsoleManager {
     return CheatConsoleManager.interpreter.names;
   }
 
-  /** Run a line typed at the console. Its result, if any, is shown as feedback. */
+  /** Run a line as if typed at the console; its result is posted where the game shows it. */
   static processCommand(command: string){
     const result = CheatConsoleManager.interpreter.submit(command);
-    if(result.text) CheatConsoleManager.printLines(result.text.split(/\r?\n/));
+    consolePosts.post(result.text, 0, 1, 5);
     return result;
   }
 

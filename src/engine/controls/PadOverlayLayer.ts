@@ -19,7 +19,7 @@ import { GameState } from "@engine/runtime/GameState";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-/** Font for overlay text (both games ship it). */
+/** Default font for overlay text (both games ship it). */
 export const PAD_OVERLAY_FONT = 'dialogfont16x16';
 
 /** Above every menu layer, below the screen fade. */
@@ -29,20 +29,27 @@ const WHITE: GuiRgb = { r: 1, g: 1, b: 1 };
 
 const TEXT_ALIGN = GUIControlAlignment.HorizontalLeft | GUIControlAlignment.VerticalTop;
 
-let fontPromise: Promise<GUIFont | undefined> | undefined;
-let loadedFont: GUIFont | undefined;
+const fontPromises = new Map<string, Promise<GUIFont | undefined>>();
+const loadedFonts = new Map<string, GUIFont>();
 
-/** The overlay font, once loaded (loading starts on first call). */
-export function padOverlayFont(): GUIFont | undefined {
-  if(loadedFont) return loadedFont;
-  if(!fontPromise){
-    fontPromise = TextureLoader.Load(PAD_OVERLAY_FONT).then((texture) => {
+/** A GUI font by texture name, once loaded (loading starts on first call). */
+export function overlayFont(name: string): GUIFont | undefined {
+  const loaded = loadedFonts.get(name);
+  if(loaded) return loaded;
+  if(!fontPromises.has(name)){
+    fontPromises.set(name, TextureLoader.Load(name).then((texture) => {
       if(!texture) return undefined;
-      loadedFont = new GUIFont(texture);
-      return loadedFont;
-    }).catch((): undefined => undefined);
+      const font = new GUIFont(texture);
+      loadedFonts.set(name, font);
+      return font;
+    }).catch((): undefined => undefined));
   }
   return undefined;
+}
+
+/** The pad overlay font, once loaded (loading starts on first call). */
+export function padOverlayFont(): GUIFont | undefined {
+  return overlayFont(PAD_OVERLAY_FONT);
 }
 
 interface TextEntry {
@@ -83,8 +90,12 @@ export class PadOverlayLayer {
   /** Each draw sits just above the one before it. */
   private z = 0;
 
-  constructor(order: number = PAD_OVERLAY_RENDER_ORDER){
+  /** Texture name of the font text is drawn in. */
+  readonly fontName: string;
+
+  constructor(order: number = PAD_OVERLAY_RENDER_ORDER, fontName: string = PAD_OVERLAY_FONT){
     this.order = order;
+    this.fontName = fontName;
     this.root.visible = false;
   }
 
@@ -167,7 +178,7 @@ export class PadOverlayLayer {
 
   /** Size of `text` in the overlay font; zero until the font has loaded. */
   measure(text: string): PadTextMetrics {
-    const font = padOverlayFont();
+    const font = overlayFont(this.fontName);
     if(!font || !text) return { width: 0, height: font?.height || 0 };
     const layout = font.buildGeometry(null, text, TEXT_ALIGN);
     const b = layoutBounds(layout);
@@ -179,14 +190,14 @@ export class PadOverlayLayer {
    * width (0 until the font has loaded).
    */
   text(text: string, x: number, centerY: number, color: GuiRgb, opacity = 1): number {
-    const font = padOverlayFont();
+    const font = overlayFont(this.fontName);
     if(!font || !text) return 0;
     let entry = this.texts[this.textCount];
     if(!entry){
       const node = new GuiNode();
       const source: TextEntry['source'] = {
         layout: { positions: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint16Array(0) },
-        material: { visible: true, uniforms: { map: { value: { name: PAD_OVERLAY_FONT } }, diffuse: { value: { r: 1, g: 1, b: 1 } }, opacity: { value: 1 } } },
+        material: { visible: true, uniforms: { map: { value: { name: this.fontName } }, diffuse: { value: { r: 1, g: 1, b: 1 } }, opacity: { value: 1 } } },
       };
       node.userData.guiText = source;
       this.root.add(node);

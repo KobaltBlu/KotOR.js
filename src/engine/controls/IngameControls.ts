@@ -46,6 +46,7 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
+import { gameConsole, isConsoleToggleKey } from "@engine/console/GameConsole";
 
 function ensurePlayerControl(creature: { playerControl?: ReturnType<typeof createPlayerCamRelativeState> }){
   if(!creature.playerControl){
@@ -272,8 +273,16 @@ export class IngameControls {
     });
 
     window.addEventListener('keydown', (e: KeyboardEvent) => {
-      // Keys typed into the debug menu (or any other page element) are its own.
-      if(!isGameKeyTarget(e.target, this.element)) return;
+      // The console key works from anywhere, the debug menu's own fields included.
+      const languageId = GameState.TLKManager?.TLKObject?.LanguageID ?? 0;
+      if(!isGameKeyTarget(e.target, this.element) && !isConsoleToggleKey(e, languageId)) return;
+      // The console takes its own keys (all of them while its command line is open).
+      if(gameConsole().handleKeyDown(e)){
+        e.preventDefault();
+        FollowerCamera.navigateKeys.clear();
+        this.keyboard.releaseAll();
+        return;
+      }
       this.notifyKeyboardOrMouseInput();
       FollowerCamera.setNavigateKey(e.code, true);
       // Alt is the fly camera's slow key: keep the browser from taking focus to its menu.
@@ -1950,6 +1959,7 @@ export class IngameControls {
     }
 
     this.updateGamepadPrompts();
+    gameConsole().update(delta);
 
     //Keyboard: onFrameEnd
     this.keyboard.onFrameEnd(delta);
