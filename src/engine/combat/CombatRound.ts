@@ -1139,7 +1139,10 @@ export class CombatRound {
    * @param delta - The delta time to update the round for
    */
   update(delta: number = 0){
-    if(!this.roundStarted) return;
+    // A pause also runs down outside a started round: an equip/unequip
+    // dispatched between rounds pauses the round, and if the pause never
+    // expired the creature would stay in combat with its queue blocked.
+    if(!this.roundStarted && !this.roundPaused) return;
 
     const deltaMs = delta * 1000;
     this.processPendingDamage(deltaMs);
@@ -1172,10 +1175,14 @@ export class CombatRound {
           this.duelPartner.combatRound.resetCombatAnimations(overshoot);
         }
         const target = this.attackTarget || this.dodgeTarget || this.action?.target;
-        const targetInvalid = shouldEndRoundOnPauseExpiry({
-          hasTarget: !!target,
-          targetDead: !!target?.isDead?.(),
-        });
+        // Outside a started round only a target that is still there and dead
+        // ends it.
+        const targetInvalid = this.roundStarted
+          ? shouldEndRoundOnPauseExpiry({
+            hasTarget: !!target,
+            targetDead: !!target?.isDead?.(),
+          })
+          : !!target?.isDead?.();
         duelLog(this.owner, 'round:pause-expired', {
           overshoot,
           target: duelWho(target),
@@ -1186,7 +1193,7 @@ export class CombatRound {
           this.endCombatRound();
         }
       }
-    }else{
+    }else if(this.roundStarted){
       this.timer += deltaMs;
       if(this.timer >= this.roundLength){
         this.flushPendingDamage();
