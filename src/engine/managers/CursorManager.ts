@@ -314,6 +314,8 @@ export class CursorManager {
 		}
 
 		CursorManager.cursor = CursorManager.createSprite('default');
+		// Unfiltered, texel for pixel, as the games draw their cursor.
+		(CursorManager.cursor.userData.guiSprite as GuiSprite).pixelated = true;
 		CursorManager.cursor.scale.set( 32, 32, 1.0 );
 		CursorManager.cursor.position.z = 1;
 		commitGuiTransform(CursorManager.cursor);

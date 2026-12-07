@@ -491,7 +491,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
       const levels = dds.mipmaps.slice(f * mipCount, f * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height }));
       frames.push({ label: `${name}#${f}`, format, width: dds.width, height: dds.height, layers: [levels] });
     }
-    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1', kind: 'tpc', upscale: upscalable(tpc.txi) };
+    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1', kind: 'tpc', upscale: upscalable(tpc.txi) && !isCursorArt(name) };
   }
   const layers = [];
   for (let face = 0; face < faceCount; face++) {
@@ -504,7 +504,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     pixelFormat: dds.format,
     hasAlpha: format !== 'bc1',
     kind: 'tpc',
-    upscale: upscalable(tpc.txi),
+    upscale: upscalable(tpc.txi) && !isCursorArt(name),
   };
 }
 

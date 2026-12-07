@@ -32,6 +32,8 @@ export class GpuGuiRenderer implements PostEffect {
   private readonly pipelineLayout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
   private readonly sampler: GPUSampler;
+  /** Unfiltered, texel for pixel: the mouse cursor, as the games draw it. */
+  private readonly nearestSampler: GPUSampler;
   /** Tiling noise for menu backgrounds' edges over the void, and its wrapping sampler. */
   private readonly edgeNoiseView: GPUTextureView;
   private readonly repeatSampler: GPUSampler;
@@ -42,6 +44,7 @@ export class GpuGuiRenderer implements PostEffect {
   private readonly pendingView: GPUTextureView;
   private readonly pipelines = new Map<string, GPURenderPipeline>();
   private readonly groups = new Map<GPUTexture | Texture, Map<GPUTexture | Texture, GPUBindGroup>>();
+  private readonly nearestGroups = new Map<GPUTexture | Texture, Map<GPUTexture | Texture, GPUBindGroup>>();
   private readonly views = new WeakMap<object, GPUTextureView>();
   private buffer: GPUBuffer | null = null;
 
@@ -61,6 +64,7 @@ export class GpuGuiRenderer implements PostEffect {
     this.pipelineLayout = device.createPipelineLayout({ label: 'gui', bindGroupLayouts: [this.layout] });
     this.module = device.createShaderModule({ label: 'odyssey-gui', code: guiSource });
     this.sampler = device.createSampler({ label: 'gui', minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    this.nearestSampler = device.createSampler({ label: 'gui-nearest', minFilter: 'nearest', magFilter: 'nearest', mipmapFilter: 'nearest', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.blank = device.createTexture({ label: 'gui-blank', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: this.blank }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
     this.blankView = this.blank.createView();
@@ -95,7 +99,7 @@ export class GpuGuiRenderer implements PostEffect {
       // loading over a ready border adds nothing until it arrives.
       if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
       const highlightSlot = highlight ?? (batch.highlight ? this.pending : null);
-      draws.push({ group: this.group(border, highlightSlot), first: batch.first, count: batch.count, clip: batch.clip, additive: !!border && this.additiveFor(border) });
+      draws.push({ group: this.group(border, highlightSlot, batch.pixelated), first: batch.first, count: batch.count, clip: batch.clip, additive: !!border && this.additiveFor(border) });
     }
     if (!draws.length) {
       clearOnly();
@@ -137,6 +141,7 @@ export class GpuGuiRenderer implements PostEffect {
     this.blank.destroy();
     this.pending.destroy();
     this.groups.clear();
+    this.nearestGroups.clear();
   }
 
   private ensureBuffer(bytes: number): void {
@@ -156,10 +161,11 @@ export class GpuGuiRenderer implements PostEffect {
     return view;
   }
 
-  private group(border: Texture | null, highlight: Texture | GPUTexture | null): GPUBindGroup {
+  private group(border: Texture | null, highlight: Texture | GPUTexture | null, nearest = false): GPUBindGroup {
     const a = border ?? this.blank, b = highlight ?? this.blank;
-    let inner = this.groups.get(a);
-    if (!inner) this.groups.set(a, inner = new Map());
+    const groups = nearest ? this.nearestGroups : this.groups;
+    let inner = groups.get(a);
+    if (!inner) groups.set(a, inner = new Map());
     let group = inner.get(b);
     if (!group) {
       group = this.device.createBindGroup({
@@ -168,7 +174,7 @@ export class GpuGuiRenderer implements PostEffect {
         entries: [
           { binding: 0, resource: this.view(border) },
           { binding: 1, resource: highlight === this.pending ? this.pendingView : this.view(highlight as Texture | null) },
-          { binding: 2, resource: this.sampler },
+          { binding: 2, resource: nearest ? this.nearestSampler : this.sampler },
           { binding: 3, resource: this.edgeNoiseView },
           { binding: 4, resource: this.repeatSampler },
         ],
