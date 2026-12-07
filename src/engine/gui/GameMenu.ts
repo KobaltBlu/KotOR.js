@@ -878,7 +878,9 @@ export class GameMenu {
       this.activatePadControl(focus);
     }else if(this._button_a){
       this._button_a.click();
-    }else if(this.manager.activeGUIElement){
+    }else if(this.manager.activeGUIElement?.menu === this){
+      // Only this menu's own control: a hovered button on a menu underneath
+      // (New Game behind the options pages) must not be pressed.
       this.manager.activeGUIElement.click();
     }
   }

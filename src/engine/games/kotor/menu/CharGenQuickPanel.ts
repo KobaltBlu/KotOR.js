@@ -65,6 +65,7 @@ export class CharGenQuickPanel extends GameMenu {
         e.stopPropagation();
         this.stepBack();
       });
+      this._button_b = this.BTN_BACK;
 
       this.BTN_CANCEL?.addEventListener('click', (e) => {
         e.stopPropagation();

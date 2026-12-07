@@ -1,4 +1,5 @@
 import type { GUILabel, GUIButton } from "@engine/gui";
+import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { MenuPazaakSetup as K1_MenuPazaakSetup } from "@engine/games/kotor/menu/MenuPazaakSetup";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { GameState } from "@engine/runtime/GameState";
@@ -159,6 +160,13 @@ export class MenuPazaakSetup extends K1_MenuPazaakSetup {
 
   show(): void {
     super.show();
+  }
+
+  /** Y empties the side deck, which is what Clear Cards does. */
+  getPadButtonGlyphs(): PadControlGlyph[] {
+    const glyphs = super.getPadButtonGlyphs();
+    this.addPadGlyph(glyphs, 'y', this.BTN_CLEARCARDS);
+    return glyphs;
   }
 
   hide(): void {

@@ -1,5 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu, LBL_MapView } from "@engine/gui";
+import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
 import { NWScript } from "@engine/nwscript/NWScript";
@@ -113,6 +114,9 @@ export class MenuMap extends GameMenu {
         e.stopPropagation();
         this.close();
       });
+      // Pad: A opens party selection, X returns to the Ebon Hawk, B leaves.
+      this._button_a = this.BTN_PRTYSLCT;
+      this._button_x = this.BTN_RETURN;
       this._button_b = this.BTN_EXIT;
 
       this.openScript = 'k_sup_guiopen';
@@ -246,6 +250,18 @@ export class MenuMap extends GameMenu {
     this.BTN_RETURN?.setText(GameState.TLKManager.GetStringById(GameState.PartyManager.ReturnStrRef)?.Value ?? '');
     this.colourLeaveButtons();
     GameState.TutorialManager?.showWindow?.(TUTORIAL_MAP);
+  }
+
+  /** A always opens party selection here; the map has no other control to press. */
+  triggerControllerAPress() {
+    if(this.padTarget() !== this){ super.triggerControllerAPress(); return; }
+    this._button_a?.click();
+  }
+
+  getPadButtonGlyphs(): PadControlGlyph[] {
+    const glyphs = super.getPadButtonGlyphs();
+    this.addPadGlyph(glyphs, 'a', this._button_a);
+    return glyphs;
   }
 
   triggerControllerBumperLPress() {

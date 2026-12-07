@@ -1,5 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
+import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import type { GUIListBox, GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -577,6 +578,15 @@ export class MenuEnhancedGraphics extends GameMenu {
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerBumperRPress(); return; }
     this.stepCategory(1);
+  }
+
+  /** LB and RB sit on the category arrows they step through. */
+  getPadButtonGlyphs(): PadControlGlyph[] {
+    const glyphs = super.getPadButtonGlyphs();
+    if(this.padTarget() !== this) return glyphs;
+    this.addPadGlyph(glyphs, 'lb', this.BTN_CATEGORYLEFT);
+    this.addPadGlyph(glyphs, 'rb', this.BTN_CATEGORYRIGHT);
+    return glyphs;
   }
 
   acceptAndClose(){

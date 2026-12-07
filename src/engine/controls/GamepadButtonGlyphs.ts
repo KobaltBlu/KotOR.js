@@ -39,11 +39,13 @@ export interface GlyphPlacement {
 const MIN_SIZE = 18;
 const MAX_SIZE = 28;
 const GAP = 3;
+/** Smallest symbol drawn inside a thin row. */
+const SHORT_MIN_SIZE = 14;
 
 /**
  * Where to draw each control's button symbols. A control with room gets its
- * symbols inside its left edge; a small one (arrow, icon) gets them just
- * above it, centered. Several buttons bound to one control share a group.
+ * symbols inside its left edge (smaller, for a wide but thin row); a small one
+ * (arrow, icon) gets them just above it, centered. Several buttons bound to one control share a group.
  */
 export function placeButtonGlyphs(targets: GlyphTarget[], viewport: GlyphViewport): GlyphPlacement[] {
   const groups = new Map<GlyphTarget['control'], PadButton[]>();
@@ -77,6 +79,11 @@ export function placeButtonGlyphs(targets: GlyphTarget[], viewport: GlyphViewpor
       placements.push({ buttons, size: small, left: Math.round(left + w - smallW * 0.75), top: Math.round(top - small * 0.25) });
     }else if(w >= groupW + size * 2 && h >= size){
       placements.push({ buttons, size, left: Math.round(left + Math.max(4, (h - size) / 2)), top: Math.round(top + (h - size) / 2) });
+    }else if(w >= groupW + size * 4){
+      // A wide but thin row (stacked buttons): a smaller symbol inside its left
+      // edge, so rows stacked on top of each other don't share one spot above.
+      const thin = Math.round(Math.max(SHORT_MIN_SIZE, Math.min(size, h)));
+      placements.push({ buttons, size: thin, left: Math.round(left + 4), top: Math.round(top + (h - thin) / 2) });
     }else{
       placements.push({ buttons, size, left: Math.round(left + (w - groupW) / 2), top: Math.round(top - size - 2) });
     }

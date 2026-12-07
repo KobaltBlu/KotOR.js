@@ -57,6 +57,7 @@ export class MenuPowerLevelUp extends GameMenu {
         this.close();
         GameState.MenuManager.MenuLevelUp?.stepCancelled?.();
       });
+      this._button_b = this.BACK_BTN;
 
       this.ACCEPT_BTN?.addEventListener('click', (e) => {
         e.stopPropagation();

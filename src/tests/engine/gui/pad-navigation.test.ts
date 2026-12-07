@@ -232,6 +232,22 @@ describe('GameMenu pad fallback', () => {
     expect(accept.clicks).toBe(1);
   });
 
+  it('A with nothing focused never presses a control on another menu', () => {
+    const desc = fakeList('LB_DESC', 0, 100, 1);
+    desc.bitFlags.noSelectMode = true;
+    const menu = makeMenu([desc]);
+    const behind = fakeControl('BTN_NEWGAME', 0, 0);
+    behind.menu = new GameMenu();
+    (menu.manager as any).activeGUIElement = behind;
+    menu.triggerControllerAPress();
+    expect(behind.clicks).toBe(0);
+    const own = fakeControl('BTN_OWN', 0, 0);
+    own.menu = menu;
+    (menu.manager as any).activeGUIElement = own;
+    menu.triggerControllerAPress();
+    expect(own.clicks).toBe(1);
+  });
+
   it('description lists never take focus but scroll on the right stick', () => {
     const desc = fakeList('LB_DESC', 0, 100, 1);
     desc.bitFlags.noSelectMode = true;
