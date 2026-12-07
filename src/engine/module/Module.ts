@@ -1060,6 +1060,41 @@ export class Module {
    */
   static pendingTransitionTime?: { pauseDay: number; pauseTime: number };
 
+  /**
+   * Ids the party brings into the next module: the player and its equipped
+   * items, each companion's saved template (its own id and its items) and the
+   * party inventory. The party list itself is already empty by then.
+   */
+  static collectCarriedObjectIds(): number[] {
+    const ids: number[] = [];
+    const PM = GameState.PartyManager;
+    const player = PM.Player;
+    if(player){
+      ids.push(player.id);
+      for(const item of Object.values(player.equipment || {})){
+        if(item) ids.push((item as any).id);
+      }
+    }
+    const templates = [
+      PM.PlayerTemplate?.RootNode,
+      ...(PM.CurrentMembers || []).map((member: any) => PM.NPCS[member.memberID]?.template?.RootNode),
+    ];
+    for(const root of templates){
+      if(!root) continue;
+      if(root.hasField('ObjectId')) ids.push(root.getFieldByLabel('ObjectId').getValue());
+      for(const list of ['Equip_ItemList', 'ItemList']){
+        if(!root.hasField(list)) continue;
+        for(const struct of root.getFieldByLabel(list).getChildStructs()){
+          if(struct.hasField('ObjectId')) ids.push(struct.getFieldByLabel('ObjectId').getValue());
+        }
+      }
+    }
+    for(const item of GameState.InventoryManager.inventory){
+      if(item) ids.push(item.id);
+    }
+    return ids;
+  }
+
   static async LoadFromArchives(archives: (RIMObject|ERFObject)[], waypoint?: string, modName = 'preview'){
     const carried = Module.pendingTransitionTime;
     Module.pendingTransitionTime = undefined;
@@ -1073,7 +1108,14 @@ export class Module {
       return module;
     }
     try{
+      // The party and everything it carries come back with the ids they had,
+      // so the new module must not hand those ids out first. Effects that an
+      // equipped item created (a disguise) find that item by its id.
+      const carriedIds = GameState.isLoadingSave ? [] : Module.collectCarriedObjectIds();
       GameState.GameObjectManager.Reset();
+      for(const id of carriedIds){
+        GameState.GameObjectManager.reserveObjectId(id);
+      }
       // A save restores its own inventory below; a transition keeps the
       // carried items, which must be findable by id again.
       if(!GameState.isLoadingSave){

@@ -271,6 +271,18 @@ export class GameObjectManager {
     return id;
   }
 
+  /**
+   * An object stored at a given module-pool id moves the next free id past it,
+   * so ids handed out later never land on it.
+   */
+  static reserveObjectId(id: number): void {
+    if(typeof id !== 'number' || isNaN(id)) return;
+    if(id < FIRST_GAME_OBJECT_ID || id >= GameObjectConstant.OBJECT_INVALID) return;
+    if(this.COUNT <= id){
+      this.COUNT = id + 1;
+    }
+  }
+
   /** Realloc in the same pool as requestedId (AddObjectAtPos collision). */
   static allocateFreeObjectIdMatchingPool(requestedId: number): number {
     return this.allocateFreeObjectId(this.isCharPoolId(requestedId));
@@ -302,6 +314,7 @@ export class GameObjectManager {
       }
     }
 
+    this.reserveObjectId(object.id);
     this.ObjectList.set(object.id, object);
     // * ctor AddObject(aiMaster, PRIORITY_LOW) — only if not already registered
     if(object.aiLevel === AILevel.INVALID){
