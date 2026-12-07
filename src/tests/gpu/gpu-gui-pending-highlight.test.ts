@@ -30,7 +30,7 @@ function fakeDevice() {
     createBindGroupLayout: () => ({}),
     createPipelineLayout: () => ({}),
     createShaderModule: () => ({}),
-    createSampler: () => ({}),
+    createSampler: (d: GPUSamplerDescriptor = {}) => ({ ...d }),
     createTexture: (d: { label: string }) => texture(d.label),
     createBuffer: (d: { size: number }) => ({ size: d.size, destroy() {} }),
     createRenderPipeline: () => ({}),
@@ -80,5 +80,21 @@ describe("GUI highlight map still loading", () => {
     drawOne(renderer, encoder, null, "hilight");
     drawOne(renderer, encoder, "border", null);
     expect(groups).toHaveLength(0);
+  });
+});
+
+describe("GUI font atlas sampling", () => {
+  it("samples a font atlas nearest and other GUI art filtered", () => {
+    const { device, groups, encoder } = fakeDevice();
+    const renderer = new GpuGuiRenderer(device);
+    const font = { createView: () => ({ name: "font" }) };
+    const art = { createView: () => ({ name: "art" }) };
+    renderer.textureFor = (name) => (name === "fnt_d16x16" ? font : art) as any;
+    renderer.nearestFor = (texture) => texture === (font as any);
+
+    drawOne(renderer, encoder, "fnt_d16x16", null);
+    expect(groups.at(-1)!.entries.find((e) => e.binding === 2)!.resource.minFilter).toBe("nearest");
+    drawOne(renderer, encoder, "lbl_frame", null);
+    expect(groups.at(-1)!.entries.find((e) => e.binding === 2)!.resource.minFilter).toBe("linear");
   });
 });

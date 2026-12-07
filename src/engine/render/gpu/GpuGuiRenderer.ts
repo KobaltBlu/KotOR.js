@@ -28,6 +28,8 @@ export class GpuGuiRenderer implements PostEffect {
   textureFor: (name: string) => Texture | null = () => null;
   /** Whether a texture draws additively (TXI `blending additive`: black adds nothing). */
   additiveFor: (texture: Texture) => boolean = () => false;
+  /** Whether a texture draws unfiltered (a font atlas with TXI `filter 0`). */
+  nearestFor: (texture: Texture) => boolean = () => false;
   private readonly layout: GPUBindGroupLayout;
   private readonly pipelineLayout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
@@ -99,7 +101,7 @@ export class GpuGuiRenderer implements PostEffect {
       // loading over a ready border adds nothing until it arrives.
       if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
       const highlightSlot = highlight ?? (batch.highlight ? this.pending : null);
-      draws.push({ group: this.group(border, highlightSlot, batch.pixelated), first: batch.first, count: batch.count, clip: batch.clip, additive: !!border && this.additiveFor(border) });
+      draws.push({ group: this.group(border, highlightSlot, batch.pixelated || (!!border && this.nearestFor(border))), first: batch.first, count: batch.count, clip: batch.clip, additive: !!border && this.additiveFor(border) });
     }
     if (!draws.length) {
       clearOnly();

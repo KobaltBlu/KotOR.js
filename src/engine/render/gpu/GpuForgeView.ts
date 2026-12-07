@@ -324,6 +324,7 @@ export class GpuForgeView {
       this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.guiTexture(name));
       this.gui.textureFor = (name) => this.guiTargets!.texture(name);
       this.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
+      this.gui.nearestFor = (texture) => this.textures.isNearest(texture);
     }
     this.gui.clearColor = { r: clear.r, g: clear.g, b: clear.b, a: 1 };
     multiply4(gui.projection, gui.viewInverse, this.guiViewProjection);

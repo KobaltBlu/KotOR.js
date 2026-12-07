@@ -86,6 +86,8 @@ export class GpuTextureCache {
 
   /** Uploaded textures whose TXI asks for additive blending. */
   private readonly additiveTextures = new WeakSet<object>();
+  /** Font atlases the TXI leaves unfiltered (`filter 0`), sampled nearest. */
+  private readonly nearestTextures = new WeakSet<object>();
 
   constructor(readonly device: GPUDevice, readonly bc: boolean) {
     this.mipmaps = new MipmapGenerator(device);
@@ -323,11 +325,16 @@ export class GpuTextureCache {
           console.warn(`GpuTextureCache: failed to upscale ${name}`, error);
         }
       }
-      return createTextureFromSource(this.device, source, options);
+      // A font atlas keeps its shipped level alone: no levels built below it.
+      const levels = isFontAtlas(found.txi)
+        ? { ...source, generateMipmaps: false, layers: source.layers.map((layer) => layer.slice(0, 1)) }
+        : source;
+      return createTextureFromSource(this.device, levels, options);
     });
     const fps = found.txi.fps > 0 ? found.txi.fps : 1;
     const alpha = resolveAlpha(found);
     if (alpha.additive) for (const frame of frames) this.additiveTextures.add(frame.texture);
+    if (isFontAtlas(found.txi) && !found.txi.filter) for (const frame of frames) this.nearestTextures.add(frame.texture);
     return { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha, kind: found.kind };
   }
 
@@ -349,6 +356,11 @@ export class GpuTextureCache {
   /** Whether a texture loaded here is drawn additively (TXI `blending additive`). */
   isAdditive(texture: object | null | undefined): boolean {
     return !!texture && this.additiveTextures.has(texture);
+  }
+
+  /** Whether a GUI texture is drawn unfiltered (a font atlas with TXI `filter 0`). */
+  isNearest(texture: Texture | null | undefined): boolean {
+    return !!texture && this.nearestTextures.has(texture);
   }
 
   private async loadLightmapLayer(name: string): Promise<GpuLightmapEntry | null> {
@@ -407,7 +419,17 @@ interface FoundTexture {
 
 /** Whether a game texture is one AI Texture Upscaling applies to: a bump map's values are not an image. */
 function upscalable(txi: TXI): boolean {
-  return !txi.isbumpmap;
+  return !txi.isbumpmap && !isFontAtlas(txi);
+}
+
+/**
+ * A font atlas (TXI numchars): its glyph cells sit side by side, and the game
+ * draws it texel for texel from the shipped level only (its TXIs say
+ * `mipmap 0`, `filter 0`). Smaller levels or an upscaled copy average
+ * neighbouring glyphs together, so neither is built.
+ */
+function isFontAtlas(txi: TXI): boolean {
+  return txi.numchars > 0;
 }
 
 /** TGA (with optional .txi) first, then TPC, matching TextureLoader. */
