@@ -15,6 +15,7 @@ import {
   createGuiChrome,
 } from "@engine/gui/guiChrome";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
+import { revealVerticalUvs } from "@engine/gui/progressBarReveal";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
@@ -165,8 +166,11 @@ export class GUIProgressBar extends GUIControl {
     const mesh = this.progressChrome.mesh;
     const fillW = asExtentInt(extent.width);
     const fillH = asExtentInt(extent.height);
+    let shownH = fillH;
+    let empty = false;
 
     if(fillW > fillH){
+      empty = asExtentInt(fillW * value) <= 0;
       const scaledW = asExtentInt(fillW * value) || 1;
       mesh.scale.set( scaledW / Math.max(fillW, 1), 1, 1.0 );
       let offsetX = truncDiv(fillW - scaledW, 2);
@@ -176,7 +180,9 @@ export class GUIProgressBar extends GUIControl {
         mesh.position.x = +offsetX;
       mesh.position.y = 0;
     }else{
+      empty = asExtentInt(fillH * value) <= 0;
       const scaledH = asExtentInt(fillH * value) || 1;
+      shownH = scaledH;
       mesh.scale.set( 1, scaledH / Math.max(fillH, 1), 1.0 );
       let offsetY = truncDiv(fillH - scaledH, 2);
       if(this.startFromLeft)
@@ -187,18 +193,18 @@ export class GUIProgressBar extends GUIControl {
     }
     commitGuiTransform(mesh);
 
-    // Match prior UV crop on the growing axis
-    // Vertical growth crops the fill's top v; horizontal growth is the mesh scale alone.
+    // Vertical bars clip: the fill keeps its full-size texture and only the
+    // filled part shows. Horizontal bars stretch the texture across the fill.
     if(fillW <= fillH){
       const quad = this.progressChrome.quads?.[0];
       if(quad){
         const corners = chromeWorldQuadCorners(quad).uvs;
-        corners[3] = value;
-        this.progressChrome.uvs = corners;
+        this.progressChrome.uvs = revealVerticalUvs(corners, shownH / Math.max(fillH, 1), !!this.startFromLeft);
       }
     }
 
-    this.progressChrome.material.uniforms.fillOpacity.value = 1;
+    // A bar with nothing to show draws no fill at all.
+    this.progressChrome.material.uniforms.fillOpacity.value = empty ? 0 : 1;
     this.progressChrome.material.transparent = true;
     this.progressChrome.material.uniformsNeedUpdate = true;
   }
