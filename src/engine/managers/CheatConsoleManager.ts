@@ -7,13 +7,14 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { KEYManager } from "@core/managers/KEYManager";
 import { ExperienceType } from "@engine/enums/engine/ExperienceType";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
-import { SkillType } from "@core/enums/nwscript/SkillType";
 import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 import {
   OdysseyLightingDebug,
   ODYSSEY_LIGHTING_DEBUG_KEYS,
 } from "@engine/render/odysseyLightingDebug";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
+import { ConsoleInterpreter } from "@engine/console/ConsoleInterpreter";
+import { buildConsoleCommands } from "@engine/console/consoleCommands";
 import {
   getTouchHudMode,
   parseTouchHudMode,
@@ -480,217 +481,63 @@ export class CheatConsoleManager {
     });
   }
 
-  /** Sorted unique console command names (+ KotOR.js aliases). */
-  static getCommandNames(): string[] {
-    return [
-      'adddark',
-      'adddarkside',
-      'addlight',
-      'addlightside',
-      'addlevel',
-      'addxp',
-      'addexp',
-      'bright',
-      'giveitem',
-      'givecredits',
-      'givemed',
-      'giverepair',
-      'givecomspikes',
-      'givesecspikes',
-      'givesitharmour',
-      'heal',
-      'revealmap',
-      'turbo',
-      'invulnerability',
-      'infiniteuses',
-      'shipbuild',
-      'warp',
-      'whereami',
-      'giverandomloot',
-      'restartminigame',
-      'dancedancemalak',
-      'setstrength',
-      'setdexterity',
-      'setconstitution',
-      'setintelligence',
-      'setwisdom',
-      'setcharisma',
-      'setcomputeruse',
-      'setdemolitions',
-      'setstealth',
-      'setawareness',
-      'setpersuade',
-      'setrepair',
-      'setsecurity',
-      'settreatinjury',
-      'lightget',
-      'lightset',
-      'lightreset',
-      'padinfo',
-      'padselect',
-      'padglyphs',
-      'padprompts',
-      'padrumble',
-      'padsim',
-      'touchhud',
-    ].slice().sort((a, b) => a.localeCompare(b));
+  /** restartminigame — restart the running minigame. */
+  static restartMiniGame(){
+    return GameState.module?.area?.restartMiniGame?.();
   }
 
+  private static moduleCache: string[] | undefined;
+  private static moduleCacheLoading = false;
+
+  /** Module names starting with `prefix` (empty until the module list has been read once). */
+  static moduleNames(prefix: string = ''): string[] {
+    if(!CheatConsoleManager.moduleCache && !CheatConsoleManager.moduleCacheLoading){
+      CheatConsoleManager.moduleCacheLoading = true;
+      void CheatConsoleManager.listModules().then((list) => {
+        CheatConsoleManager.moduleCache = list;
+      }).finally(() => { CheatConsoleManager.moduleCacheLoading = false; });
+    }
+    const lower = prefix.toLowerCase();
+    return (CheatConsoleManager.moduleCache || []).filter((name) => name.startsWith(lower));
+  }
+
+  /** Item resrefs (UTI in the game's key) starting with `prefix`. */
+  static itemResRefs(prefix: string = ''): string[] {
+    const lower = prefix.toLowerCase();
+    const names = new Set<string>();
+    for(const key of KEYManager.Key?.keys || []){
+      if(key.resType != ResourceTypes.uti) continue;
+      const name = key.resRef.toLowerCase();
+      if(name.startsWith(lower)) names.add(name);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }
+
+  private static interpreterInstance: ConsoleInterpreter | undefined;
+
+  /** The console's interpreter over every command. */
+  static get interpreter(): ConsoleInterpreter {
+    if(!CheatConsoleManager.interpreterInstance){
+      const interpreter = new ConsoleInterpreter(buildConsoleCommands(CheatConsoleManager));
+      // Running one of the game's commands (or a KotOR.js cheat) marks the game as cheated.
+      interpreter.onRun = (command) => {
+        if(command.cheat) GameState.PartyManager.CheatUsed = true;
+      };
+      CheatConsoleManager.interpreterInstance = interpreter;
+    }
+    return CheatConsoleManager.interpreterInstance;
+  }
+
+  /** Sorted console command names (and aliases). */
+  static getCommandNames(): string[] {
+    return CheatConsoleManager.interpreter.names;
+  }
+
+  /** Run a line typed at the console. Its result, if any, is shown as feedback. */
   static processCommand(command: string){
-    const args = command.trim().toLowerCase().split(/\s+/);
-    const cmd = args.shift();
-    const params = args;
-    // Controller and HUD settings do not change the game, so they do not count as cheats.
-    if(cmd && !cmd.startsWith('pad') && cmd !== 'touchhud'){
-      GameState.PartyManager.CheatUsed = true;
-    }
-    switch(cmd){
-      case 'adddark':
-      case 'adddarkside':
-        CheatConsoleManager.addDarkSide(CheatConsoleManager.parseIntParam(params[0]));
-        break;
-      case 'addlight':
-      case 'addlightside':
-        CheatConsoleManager.addLightSide(CheatConsoleManager.parseIntParam(params[0]));
-        break;
-      case 'addlevel':
-        CheatConsoleManager.addLevel();
-        break;
-      case 'addxp':
-      case 'addexp':
-        CheatConsoleManager.addEXP(CheatConsoleManager.parseIntParam(params[0]));
-        break;
-      case 'bright':
-        CheatConsoleManager.bright();
-        break;
-      case 'giveitem':
-        CheatConsoleManager.giveItem(params[0], CheatConsoleManager.parseIntParam(params[1], 1));
-        break;
-      case 'givecredits':
-        CheatConsoleManager.giveCredits(CheatConsoleManager.parseIntParam(params[0]));
-        break;
-      case 'givemed':
-        CheatConsoleManager.giveMedPacks(CheatConsoleManager.clampGiveItemCount(params[0]));
-        break;
-      case 'giverepair':
-        CheatConsoleManager.giveRepairKits(CheatConsoleManager.clampGiveItemCount(params[0]));
-        break;
-      case 'givecomspikes':
-        CheatConsoleManager.giveComputerSpikes(CheatConsoleManager.clampGiveItemCount(params[0]));
-        break;
-      case 'givesecspikes':
-        CheatConsoleManager.giveSecuritySpikes(CheatConsoleManager.clampGiveItemCount(params[0]));
-        break;
-      case 'givesitharmour':
-        CheatConsoleManager.giveSithArmour();
-        break;
-      case 'heal':
-        CheatConsoleManager.heal();
-        break;
-      case 'revealmap':
-        CheatConsoleManager.revealmap();
-        break;
-      case 'turbo':
-        CheatConsoleManager.turbo();
-        break;
-      case 'invulnerability':
-        CheatConsoleManager.invulnerability();
-        break;
-      case 'infiniteuses':
-        CheatConsoleManager.infiniteUses();
-        break;
-      case 'shipbuild':
-        CheatConsoleManager.shipBuild();
-        break;
-      case 'warp':
-        CheatConsoleManager.warp(params[0]);
-        break;
-      case 'whereami':
-        CheatConsoleManager.whereami();
-        break;
-      case 'giverandomloot':
-        CheatConsoleManager.giveRandomLoot(CheatConsoleManager.parseIntParam(params[0], 1));
-        break;
-      case 'restartminigame':
-        // ConsoleFunc "restartminigame" → RestartMiniGame.
-        void GameState.module?.area?.restartMiniGame?.();
-        break;
-      case 'dancedancemalak':
-        CheatConsoleManager.danceDanceMalak();
-        break;
-      case 'setstrength':
-        CheatConsoleManager.setAbility(0, params[0]);
-        break;
-      case 'setdexterity':
-        CheatConsoleManager.setAbility(1, params[0]);
-        break;
-      case 'setconstitution':
-        CheatConsoleManager.setAbility(2, params[0]);
-        break;
-      case 'setintelligence':
-        CheatConsoleManager.setAbility(3, params[0]);
-        break;
-      case 'setwisdom':
-        CheatConsoleManager.setAbility(4, params[0]);
-        break;
-      case 'setcharisma':
-        CheatConsoleManager.setAbility(5, params[0]);
-        break;
-      case 'setcomputeruse':
-        CheatConsoleManager.setSkill(SkillType.COMPUTER_USE, params[0]);
-        break;
-      case 'setdemolitions':
-        CheatConsoleManager.setSkill(SkillType.DEMOLITIONS, params[0]);
-        break;
-      case 'setstealth':
-        CheatConsoleManager.setSkill(SkillType.STEALTH, params[0]);
-        break;
-      case 'setawareness':
-        CheatConsoleManager.setSkill(SkillType.AWARENESS, params[0]);
-        break;
-      case 'setpersuade':
-        CheatConsoleManager.setSkill(SkillType.PERSUADE, params[0]);
-        break;
-      case 'setrepair':
-        CheatConsoleManager.setSkill(SkillType.REPAIR, params[0]);
-        break;
-      case 'setsecurity':
-        CheatConsoleManager.setSkill(SkillType.SECURITY, params[0]);
-        break;
-      case 'settreatinjury':
-        CheatConsoleManager.setSkill(SkillType.TREAT_INJURY, params[0]);
-        break;
-      case 'lightget':
-        CheatConsoleManager.lightGet(params[0]);
-        break;
-      case 'lightset':
-        CheatConsoleManager.lightSet(params[0], params[1]);
-        break;
-      case 'lightreset':
-        CheatConsoleManager.lightReset(params[0]);
-        break;
-      case 'padinfo':
-        CheatConsoleManager.padInfo();
-        break;
-      case 'padselect':
-        CheatConsoleManager.padSelect(params[0]);
-        break;
-      case 'padglyphs':
-        CheatConsoleManager.padGlyphs(params[0]);
-        break;
-      case 'padprompts':
-        CheatConsoleManager.padPrompts(params[0]);
-        break;
-      case 'padsim':
-        CheatConsoleManager.padSim(params[0]);
-        break;
-      case 'padrumble':
-        CheatConsoleManager.padRumble(params[0], params[1], params[2]);
-        break;
-      case 'touchhud':
-        CheatConsoleManager.touchHud(params[0]);
-        break;
-    }
+    const result = CheatConsoleManager.interpreter.submit(command);
+    if(result.text) CheatConsoleManager.printLines(result.text.split(/\r?\n/));
+    return result;
   }
 
 }
