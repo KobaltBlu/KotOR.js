@@ -71,9 +71,9 @@ const SectionView: React.FC<{
 };
 
 /**
- * World pins → map texture pixel space for TopDownMap.
- * Uses the same toMapCoordinates UV as the in-game minimap, scaled to native
- * lbl_map* texture size (often 512×256).
+ * World pins → map texture pixel space for TopDownMap. The image spans the
+ * whole lbl_map* texture; worldToOverlayMapPoint places pins the way the
+ * inspected game draws its art (TSL stretched, K1 1:1).
  */
 function pinsToMapSpace(
   pins: SceneMapPin[],
