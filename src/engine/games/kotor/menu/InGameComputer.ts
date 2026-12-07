@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { replyNumbersHidden, replyRowText } from "@engine/gui/dialogReplyText";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel } from "@engine/gui";
@@ -202,20 +203,49 @@ export class InGameComputer extends GameMenu {
     super.close();
   }
 
+  /** Text of each reply row (without its number), parallel to replyIndexMap. */
+  private replyTexts: string[] = [];
+  /** Whether the rows on screen carry numbers. */
+  private repliesNumbered = true;
+
+  /** Each row keeps its reply's original number. */
+  private replyRows(numbered: boolean): string[] {
+    return this.replyTexts.map((text, row) => replyRowText(this.replyIndexMap[row], text, numbered));
+  }
+
+  /** Redraw the reply rows when play switches between the pad and keyboard. */
+  refreshReplyNumbers(){
+    const numbered = !replyNumbersHidden();
+    if(numbered === this.repliesNumbered) return;
+    const list = this.LB_REPLIES;
+    if(!list || !this.replyTexts.length || list.children.length !== this.replyTexts.length) return;
+    this.repliesNumbered = numbered;
+    const selected = list.selectionIndex;
+    list.setItems(this.replyRows(numbered));
+    if(selected >= 0) list.setSelectedControl(selected, false);
+  }
+
+  update(delta: number = 0){
+    super.update(delta);
+    this.refreshReplyNumbers();
+  }
+
   /**
    * Replies with empty text get no row (SetReplies skips them); the rest keep
    * their original number. A lone empty reply (continue / end) shows no list.
    * `replies` must be the same array as CutsceneManager.currentReplies.
    */
   setReplies(replies: DLGNode[]) {
-    const texts: string[] = [];
+    this.replyTexts = [];
     this.replyIndexMap = [];
     for(let i = 0; i < replies.length; i++){
       const text = replies[i]?.getCompiledString?.() || '';
       if(!text.length){ continue; }
-      texts.push((i + 1) + '. ' + text);
+      this.replyTexts.push(text);
       this.replyIndexMap.push(i);
     }
+    this.repliesNumbered = !replyNumbersHidden();
+    const texts = this.replyRows(this.repliesNumbered);
     this.LB_REPLIES.setItems(texts);
     if(texts.length){
       this.LB_REPLIES.show();

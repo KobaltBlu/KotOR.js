@@ -10,6 +10,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GuiNode } from "@engine/gui/GuiNode";
+import { replyNumbersHidden, replyRowText } from "@engine/gui/dialogReplyText";
 
 const LETTERBOX_HEIGHT = 100;
 
@@ -84,10 +85,28 @@ export class InGameDialog extends GameMenu {
     EngineModeController.SetEngineMode(EngineMode.DIALOG);
   }
 
+  /** Text of each reply row, without its number. */
+  private replyTexts: string[] = [];
+  /** Whether the rows on screen carry numbers. */
+  private repliesNumbered = true;
+
   setReplies(replies: DLGNode[]) {
     // Indices must match CutsceneManager.currentReplies (continues already removed).
-    const texts = replies.map((r, i) => (i + 1) + '. ' + r.getCompiledString());
-    this.LB_REPLIES.setItems(texts);
+    this.replyTexts = replies.map((r) => r.getCompiledString());
+    this.repliesNumbered = !replyNumbersHidden();
+    this.LB_REPLIES.setItems(this.replyTexts.map((text, i) => replyRowText(i, text, this.repliesNumbered)));
+  }
+
+  /** Redraw the reply rows when play switches between the pad and keyboard. */
+  refreshReplyNumbers(){
+    const numbered = !replyNumbersHidden();
+    if(numbered === this.repliesNumbered) return;
+    const list = this.LB_REPLIES;
+    if(!list || !this.replyTexts.length || list.children.length !== this.replyTexts.length) return;
+    this.repliesNumbered = numbered;
+    const selected = list.selectionIndex;
+    list.setItems(this.replyTexts.map((text, i) => replyRowText(i, text, numbered)));
+    if(selected >= 0) list.setSelectedControl(selected, false);
   }
 
   setDialogMode(state: ConversationState) {
@@ -108,6 +127,7 @@ export class InGameDialog extends GameMenu {
   update(delta: number = 0) {
     super.update(delta);
     this.updateLetterBox(delta);
+    this.refreshReplyNumbers();
   }
 
   updateLetterBox(delta: number = 0){
