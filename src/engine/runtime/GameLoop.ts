@@ -259,6 +259,9 @@ export class GameLoop {
     try{
       // The scene's matrixWorldAutoUpdate is off: flush the dirty roots only.
       flushWorldMatrices();
+      // Menus moved after the GUI update (a bark started by a script, say)
+      // draw where they now are, not where they were last frame.
+      flushGuiMatrices();
       GpuAreaView.present();
     }finally{
       GpuOdysseyModel.deferPoses = true;
