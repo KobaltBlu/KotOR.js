@@ -524,9 +524,47 @@
     flex: 1;
   }
 
+  &__filters {
+    flex: 1;
+    display: inline-flex;
+    gap: 4px;
+  }
+
+  &__filter {
+    padding: 1px 8px;
+    border: 1px solid var(--forge-border);
+    border-radius: var(--forge-radius);
+    background: transparent;
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
+    cursor: pointer;
+    opacity: 0.5;
+
+    &.is-on { opacity: 1; background: var(--forge-bg-hover); }
+    &--error i { color: var(--forge-danger); }
+    &--warning i { color: #d4a017; }
+    &--info i { color: var(--forge-accent); }
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--forge-radius);
+
+    &.is-active { background: var(--forge-accent-muted); }
+  }
+
+  &__fix {
+    flex: 0 0 auto;
+    margin-right: 4px;
+    white-space: nowrap;
+  }
+
   &__issue {
     display: grid;
-    grid-template-columns: 64px 1fr auto;
+    grid-template-columns: 84px 1fr auto;
+    min-width: 0;
     gap: 8px;
     width: 100%;
     padding: 6px 8px;

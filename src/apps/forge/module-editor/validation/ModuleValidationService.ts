@@ -18,6 +18,8 @@ import {
   ValidationReport,
 } from "@apps/forge/module-editor/validation/ModuleValidationTypes";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { compiledNcsPathForProjectNss } from "@apps/forge/helpers/forgeNcsCompilePaths";
+import { sharesBlueprint, uniqueTagRenames, type TaggedObject } from "@apps/forge/module-editor/validation/tagFixes";
 
 let issueSeq = 1;
 
@@ -38,6 +40,16 @@ function issue(
 
 function objectKey(object: ForgeGameObject): string {
   return String((object as any).uuid || (object as any).tag || object.templateResRef || "");
+}
+
+/** The editor's name for an object, for issue text. */
+function objectName(object: ForgeGameObject): string {
+  return object.getEditorName?.() || String((object as any).tag || object.templateResRef || object.constructor.name.replace("Forge", ""));
+}
+
+/** Doors and waypoints keep their tag in the GIT, so a new tag is saved with the module. */
+function tagIsInstanceField(object: ForgeGameObject): boolean {
+  return /^Forge(Door|Waypoint)$/.test(object.constructor?.name || "");
 }
 
 export class ModuleValidationService extends EventListenerModel {
@@ -84,41 +96,77 @@ export class ModuleValidationService extends EventListenerModel {
       }
       const template = String(object.templateResRef || "").trim();
       if (!template && this.requiresTemplate(object)) {
-        issues.push(issue("error", "template", `Object is missing a template ResRef.`, {
+        issues.push(issue("error", "template", `${objectName(object)} has no template ResRef.`, {
           objectUuid: objectKey(object),
           objectTag: tag || undefined,
+          objects: [object],
           field: "TemplateResRef",
-          fixHint: "Assign a blueprint ResRef in the inspector.",
+          fixHint: "Assign a blueprint ResRef in the inspector, or delete the object.",
+          fix: { kind: "delete-objects", label: "Delete" },
         }));
       }
       if (typeof (object as any).geometry !== "undefined") {
         const geometry = (object as any).geometry;
         if (Array.isArray(geometry) && geometry.length > 0 && geometry.length < 3) {
-          issues.push(issue("warning", "geometry", `Geometry has fewer than 3 vertices.`, {
+          issues.push(issue("warning", "geometry", `${objectName(object)} has fewer than 3 vertices.`, {
             objectUuid: objectKey(object),
             objectTag: tag || undefined,
-            category: "geometry",
+            objects: [object],
+            fixHint: "Add vertices in the inspector, or delete the object.",
+            fix: { kind: "delete-objects", label: "Delete" },
           }));
         }
       }
     }
+    const taken = new Set(tagCounts.keys());
     for (const [tag, list] of tagCounts) {
-      if (list.length > 1) {
-        issues.push(issue("warning", "tag", `Duplicate tag "${tag}" used by ${list.length} objects.`, {
+      if (list.length < 2) continue;
+      const tagged = list.map((object) => ({
+        object,
+        tag: String((object as any).tag || ""),
+        templateResRef: String(object.templateResRef || ""),
+        kind: object.constructor?.name || "",
+        renamable: tagIsInstanceField(object),
+      }));
+      if (sharesBlueprint(tagged)) {
+        issues.push(issue("info", "tag", `${list.length} objects from blueprint "${tagged[0].templateResRef}" share tag "${tag}".`, {
           objectTag: tag,
-          fixHint: "Tags should be unique within a module.",
+          objects: list,
+          fixHint: "Common for creatures and placeables of one template; scripts can reach each with GetObjectByTag's index.",
         }));
+        continue;
       }
+      const renames = uniqueTagRenames<TaggedObject & { object: ForgeGameObject }>(tagged, taken);
+      issues.push(issue("warning", "tag", `Duplicate tag "${tag}" used by ${list.length} objects.`, {
+        objectTag: tag,
+        objects: list,
+        fixHint: renames.size
+          ? `Tags should be unique within a module. The fix renames ${[...renames.values()].join(", ")}.`
+          : "Tags should be unique within a module. These objects take their tag from their blueprint: change it there.",
+        fix: renames.size
+          ? {
+            kind: "rename-tags",
+            label: renames.size > 1 ? `Rename ${renames.size}` : "Rename",
+            renames: new Map([...renames].map(([entry, newTag]) => [entry.object, newTag])),
+          }
+          : undefined,
+      }));
     }
 
     if (!area.layout) {
-      issues.push(issue("warning", "lyt", "Area has no LYT layout loaded."));
+      issues.push(issue("warning", "lyt", "Area has no LYT layout loaded.", {
+        fixHint: "The game places rooms from the LYT. The fix builds one (and a VIS) from the area's rooms.",
+        fix: { kind: "create-layout", label: "Create LYT" },
+      }));
     } else if (!area.layout.rooms?.length) {
       issues.push(issue("warning", "lyt", "LYT layout contains no rooms."));
     }
 
     if (!area.visObject) {
-      issues.push(issue("info", "vis", "Area has no VIS visibility graph loaded."));
+      issues.push(issue("info", "vis", "Area has no VIS visibility graph loaded.", {
+        fixHint: "The fix builds a VIS from the area's rooms, each seeing every other.",
+        fix: { kind: "create-layout", label: "Create VIS" },
+      }));
     }
   }
 
@@ -153,19 +201,23 @@ export class ModuleValidationService extends EventListenerModel {
       return;
     }
     try {
-      const entries = await ProjectFileSystem.readdir(".");
-      const lower = entries.map((e) => e.toLowerCase());
-      const nss = lower.filter((e) => e.endsWith(".nss"));
-      for (const script of nss) {
-        const base = script.replace(/\.nss$/i, "");
-        const hasNcs = lower.includes(`${base}.ncs`);
-        if (!hasNcs) {
-          issues.push(issue("warning", "script", `Script "${base}.nss" has no compiled .ncs.`, {
-            resource: script,
-            fixHint: "Compile scripts before preview/export.",
-            severity: "warning",
-          }));
+      const entries = await ProjectFileSystem.readdir("", { recursive: true });
+      const lower = new Set(entries.map((e) => e.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase()));
+      const missing: string[] = [];
+      for (const script of lower) {
+        if (!script.endsWith(".nss") || script.endsWith("nwscript.nss") || script.startsWith("ncs/")) continue;
+        // Compiled next to the script, or into the project's ncs folder.
+        const sibling = script.replace(/\.nss$/, ".ncs");
+        if (!lower.has(sibling) && !lower.has(compiledNcsPathForProjectNss(script).toLowerCase())) {
+          missing.push(script);
         }
+      }
+      for (const script of missing) {
+        issues.push(issue("warning", "script", `Script "${script}" has no compiled .ncs.`, {
+          resource: script,
+          fixHint: "Compile scripts before preview/export.",
+          fix: { kind: "compile-scripts", label: missing.length > 1 ? "Compile All" : "Compile" },
+        }));
       }
     } catch (error) {
       issues.push(issue("info", "script", "Could not scan project scripts for missing NCS files."));

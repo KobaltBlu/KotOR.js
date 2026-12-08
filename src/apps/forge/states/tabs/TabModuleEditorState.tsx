@@ -55,7 +55,8 @@ import { AssetIndexService } from "@apps/forge/module-editor/assets/AssetIndexSe
 import { ModuleValidationService } from "@apps/forge/module-editor/validation/ModuleValidationService";
 import { ModuleRecovery } from "@apps/forge/module-editor/recovery/ModuleRecovery";
 import { ModuleExtensionRegistry } from "@apps/forge/module-editor/extensions/ModuleExtensionTypes";
-import type { ValidationReport } from "@apps/forge/module-editor/validation/ModuleValidationTypes";
+import type { ValidationIssue, ValidationReport } from "@apps/forge/module-editor/validation/ModuleValidationTypes";
+import { executeCommand } from "@apps/forge/commands/forgeCommands";
 import type { ScreenRect } from "@apps/forge/module-editor/kernel/PickService";
 import { EditorMode } from "@apps/forge/module-editor/kernel/EditorMode";
 import type { EditorCommandDescriptor } from "@apps/forge/module-editor/kernel/EditorCommand";
@@ -310,6 +311,7 @@ export class TabModuleEditorState extends TabState {
     
     // Listen for keyboard events (Delete key to remove selected object)
     this.addEventListener('onKeyDown', this.onKeyDown.bind(this));
+    this.addEventListener('onHistoryChanged', this.scheduleRevalidation);
     this.addEventListener('onKeyUp', this.onKeyUp.bind(this));
 
     // Add ground mesh and ghost preview to scene when scene is available
@@ -472,6 +474,70 @@ export class TabModuleEditorState extends TabState {
       }
     }
   }
+
+  /** The live objects an issue is about (those still in the area). */
+  issueObjects(issue: ValidationIssue): ForgeGameObject[] {
+    const area = this.module?.area;
+    if(!area || !issue.objects?.length) return [];
+    const present = new Set(AREA_OBJECT_LISTS.flatMap((list) => area[list] as ForgeGameObject[]));
+    return issue.objects.filter((object) => present.has(object));
+  }
+
+  /** Select what an issue is about and frame it, as clicking a problem does in other editors. */
+  selectIssueObjects(issue: ValidationIssue): boolean {
+    const objects = this.issueObjects(issue).filter((object) => !this.hiddenObjects.has(object));
+    if(!objects.length) return false;
+    objects.forEach((object, i) => this.selectGameObject(object, i > 0));
+    this.focusSelection();
+    return true;
+  }
+
+  /** Apply an issue's quick fix as one undoable step, then check the module again. */
+  async applyValidationFix(issue: ValidationIssue): Promise<void> {
+    const fix = issue.fix;
+    const area = this.module?.area;
+    if(!fix || !area) return;
+    switch(fix.kind){
+      case 'rename-tags': {
+        const renames = [...fix.renames].filter(([object]) => this.issueObjects({ ...issue, objects: [object] }).length);
+        if(!renames.length) break;
+        for(const [object, tag] of renames) (object as unknown as { tag: string }).tag = tag;
+        this.updateFile({ label: renames.length > 1 ? `Rename ${renames.length} Tags` : `Rename Tag to ${renames[0][1]}` });
+        this.processEventListener('onObjectStateChanged', []);
+        break;
+      }
+      case 'delete-objects': {
+        const objects = this.issueObjects(issue);
+        if(!objects.length) break;
+        objects.forEach((object, i) => this.selectGameObject(object, i > 0));
+        await this.deleteSelectedGameObject();
+        break;
+      }
+      case 'create-layout': {
+        const label = area.layout ? 'Create VIS' : 'Create Layout';
+        if(area.layout) area.syncLayoutAndVisInMemory();
+        else area.ensureLayout();
+        this.updateFile({ label });
+        break;
+      }
+      case 'compile-scripts':
+        await executeCommand('forge.project.compileAllNss');
+        break;
+    }
+    await this.validateModule();
+  }
+
+  #revalidateTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Once the module has been validated, check it again shortly after each edit, undo or redo. */
+  private scheduleRevalidation = (): void => {
+    if(!this.lastValidation) return;
+    clearTimeout(this.#revalidateTimer);
+    this.#revalidateTimer = setTimeout(() => {
+      this.#revalidateTimer = undefined;
+      void this.validateModule();
+    }, 600);
+  };
 
   async validateModule(): Promise<ValidationReport> {
     const report = await this.validationService.validateModule(this.module);

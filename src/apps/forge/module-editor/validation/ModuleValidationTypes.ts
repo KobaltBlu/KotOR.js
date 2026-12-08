@@ -6,6 +6,8 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import type { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
+
 export type ValidationSeverity = "error" | "warning" | "info";
 
 export type ValidationCategory =
@@ -34,7 +36,24 @@ export interface ValidationIssue {
   objectUuid?: string;
   objectTag?: string;
   fixHint?: string;
+  /** The objects the issue is about: clicking it selects them. */
+  objects?: ForgeGameObject[];
+  /** A one-click fix the module editor can apply (as an undoable step). */
+  fix?: ValidationFix;
 }
+
+/**
+ * Quick fixes: what to do, applied by the module editor.
+ * - `rename-tags`: give each object in `renames` its new tag.
+ * - `delete-objects`: remove the issue's objects.
+ * - `create-layout`: build the area's LYT and VIS from its rooms.
+ * - `compile-scripts`: compile the project's scripts.
+ */
+export type ValidationFix =
+  | { kind: "rename-tags"; label: string; renames: Map<ForgeGameObject, string> }
+  | { kind: "delete-objects"; label: string }
+  | { kind: "create-layout"; label: string }
+  | { kind: "compile-scripts"; label: string };
 
 export interface ValidationReport {
   issues: ValidationIssue[];
