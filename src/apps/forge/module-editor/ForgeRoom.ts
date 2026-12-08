@@ -1,4 +1,4 @@
-import { Matrix4, Vector3, type Intersection, type Raycaster } from "@math";
+import { Matrix4, Vector3, type Box3, type Intersection, type Raycaster } from "@math";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { shouldBuildFromMdl } from "@apps/forge/helpers/keyModelLoad";
 import { roomWalkmeshMatrix } from "@apps/forge/helpers/roomWalkmeshMatrix";
@@ -199,6 +199,14 @@ export class ForgeRoom extends ForgeGameObject {
     const frame = (this.model ?? this.container) as unknown as KotOR.Gpu.Node;
     frame.updateWorldMatrix(true, false);
     return roomWalkmeshMatrix(frame.matrixWorld, this.walkmeshOrigin, this.walkmeshMatrix);
+  }
+
+  /** Grow `out` by this room's walkmesh in world space. False when it has none. */
+  expandByWalkmesh(out: Box3): boolean {
+    const box = this.walkmesh?.box;
+    if(!box || box.isEmpty()) return false;
+    out.union(box.clone().applyMatrix4(this.walkmeshWorldMatrix()));
+    return true;
   }
 
   /** The nearest walkmesh face `raycaster` hits, while the room is in the scene. */

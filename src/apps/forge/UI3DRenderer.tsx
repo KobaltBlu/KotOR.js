@@ -654,7 +654,14 @@ export class UI3DRenderer extends EventListenerModel {
   public fitCameraToScene(offset: number = 1.25): boolean {
     if (!this.camera || !this.orbitControls) return false;
     if (!this.updateCameraFocus()) return false;
+    return this.fitCameraToBox(this.#box3, offset);
+  }
 
+  /** Fit the camera to `box` along the active view direction (as Fit Camera to Scene does). */
+  public fitCameraToBox(box: Box3, offset: number = 1.25): boolean {
+    if (!this.camera || !this.orbitControls || box.isEmpty()) return false;
+    if (box !== this.#box3) this.#box3.copy(box);
+    this.#box3.getCenter(this.#center);
     this.#box3.getSize(this.#frameBoxSize);
     const maxSize = Math.max(this.#frameBoxSize.x, this.#frameBoxSize.y, this.#frameBoxSize.z);
     if (maxSize <= 0) return false;
