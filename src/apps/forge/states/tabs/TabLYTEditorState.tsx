@@ -6,7 +6,7 @@ import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import * as KotOR from "@apps/forge/KotOR";
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import { TabLYTEditor } from "@apps/forge/components/tabs/tab-lyt-editor/TabLYTEditor";
-import { ILayoutRoom } from "@core/interface/resource/ILayoutRoom";
+import type { ILayoutRoom } from "@core/interface/resource/ILayoutRoom";
 import {
   ModelViewerLayerKey,
   ModelViewerLayerVisibility,

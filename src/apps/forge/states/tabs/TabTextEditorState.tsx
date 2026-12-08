@@ -17,7 +17,7 @@ import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { NWScriptLanguageService } from "@apps/forge/states/NWScriptLanguageService";
 import { LYTLanguageService } from "@apps/forge/states/LYTLanguageService";
 import { TXILanguageService } from "@apps/forge/states/TXILanguageService";
-import { SemanticFunctionNode } from "@core/nwscript/compiler/ASTSemanticTypes";
+import type { SemanticFunctionNode } from "@core/nwscript/compiler/ASTSemanticTypes";
 import { compileNssSource, resolveIncludesForNss } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import { compiledNcsOverrideRelativePath, GAME_OVERRIDE_DIR } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { decompileScriptWithLineMap } from "@core/nwscript/inspect/decompileScriptWithLineMap";

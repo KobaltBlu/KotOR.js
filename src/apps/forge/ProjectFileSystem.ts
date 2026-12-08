@@ -8,7 +8,7 @@ import {
 } from "@apps/forge/virtual/VirtualProjectFolder";
 import * as path from "path";
 import * as fs from "fs";
-import { IGameFileSystemReadDirOptions } from "@core/interface/filesystem/IGameFileSystemReadDirOptions";
+import type { IGameFileSystemReadDirOptions } from "@core/interface/filesystem/IGameFileSystemReadDirOptions";
 
 const spleep = (time: number = 0) => {
   return new Promise( (resolve, reject) => {

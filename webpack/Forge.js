@@ -85,15 +85,25 @@ module.exports = (barName, color) => ({
     }),
   ],
   resolve: commonResolve,
-  externals: {
-    fs: 'window.fs',
-    '@apps/forge/KotOR': 'KotOR',
-    '@/apps/forge/KotOR': 'KotOR',
-    '@/KotOR': 'KotOR',
-    // One settings store: Forge's settings must write through the library's
-    // ConfigClient, or each copy saves its own stale snapshot over the other.
-    '@core/filesystem/ConfigClient': 'KotOR',
-  },
+  externals: [
+    {
+      fs: 'window.fs',
+      '@apps/forge/KotOR': 'KotOR',
+      '@/apps/forge/KotOR': 'KotOR',
+      '@/KotOR': 'KotOR',
+    },
+    // Engine modules come from the KotOR library Forge runs on, never a second
+    // bundled copy: two copies keep separate state (settings, managers, the
+    // game file system) and fail `instanceof` across the boundary. Every name
+    // Forge imports from them must be exported by src/KotOR.ts
+    // (src/tests/apps/forge/forgeEngineImports.test.ts checks this).
+    ({ request }, callback) => {
+      if (/^@(core|engine)\//.test(request)) {
+        return callback(null, 'KotOR');
+      }
+      return callback();
+    },
+  ],
   output: {
     filename: '[name].js',
     path: outputPath('forge'),

@@ -62,10 +62,13 @@ export * from "@core/nwscript/NWScriptOPCodes";
 export * from "@core/nwscript/format-nwscript-float";
 export * from "@core/nwscript/parseNcsInstruction";
 export * from "@core/nwscript/compiler/NWScriptCompiler";
+export * from "@core/nwscript/compiler/NWScriptParser";
+export * from "@core/nwscript/compiler/NWScriptASTCodeGen";
 export * from "@core/nwscript/decompiler/NWScriptDecompiler";
 export * from "@core/nwscript/inspect/ncsInspection";
 export * from "@core/nwscript/inspect/ncsCompare";
 export * from "@core/nwscript/inspect/nssCodeLineMap";
+export * from "@core/nwscript/inspect/decompileScriptWithLineMap";
 
 // Resource format objects
 export * from "@core/resource/CExoLocString";
@@ -83,6 +86,7 @@ export * from "@core/resource/RIMObject";
 export * from "@core/resource/SSFObject";
 export * from "@core/resource/TGAObject";
 export * from "@core/resource/TLKObject";
+export * from "@core/resource/TLKString";
 export * from "@core/resource/TPCObject";
 export * from "@core/resource/TwoDAObject";
 export * from "@core/resource/TXI";

@@ -1,3 +1,4 @@
+import { describe, expect, it } from "@jest/globals";
 import { ToolService } from "@apps/forge/module-editor/kernel/ToolService";
 
 describe("ToolService snap", () => {
