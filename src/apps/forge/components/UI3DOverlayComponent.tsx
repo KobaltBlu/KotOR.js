@@ -26,6 +26,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       tab.addEventListener('onKeymapHelpChange', update);
       tab.addEventListener('onPreviewSpawnModeChange', update);
       ui3DRenderer.addEventListener('onMouseMove', update);
+      tab.toolService.addEventListener('onSnapChanged', update);
       // The unsaved note follows the module's files, which undo and save change too.
       const files = [tab.file, tab.areFile, tab.gitFile].filter((file) => !!file?.addEventListener);
       files.forEach((file) => file.addEventListener('onSaveStateChanged', update));
@@ -38,6 +39,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         tab.removeEventListener('onKeymapHelpChange', update);
         tab.removeEventListener('onPreviewSpawnModeChange', update);
         ui3DRenderer.removeEventListener('onMouseMove', update);
+        tab.toolService.removeEventListener('onSnapChanged', update);
       };
     }
     ui3DRenderer.addEventListener('onAfterRender', onAfterRender);
@@ -54,6 +56,12 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
     const placing = tab.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT;
     const previewing = tab.tabMode === ModuleEditorTabMode.PREVIEW;
     const multiCount = tab.selectedGameObjects.length;
+    const snap = tab.toolService.getSnap();
+    const snapParts = [
+      snap.positionEnabled ? `${snap.positionStep}m` : '',
+      snap.angleEnabled ? `${snap.angleStep}°` : '',
+    ].filter(Boolean);
+    const snapLabel = snapParts.length ? snapParts.join(' / ') : 'off';
     const unsaved: string[] = [];
     if(tab.file?.unsaved_changes) unsaved.push('IFO');
     if(tab.areFile?.unsaved_changes) unsaved.push('ARE');
@@ -104,7 +112,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         )}
         {!previewing && (
           <div className="module-editor-status-strip">
-            Snap {tab.snapEnabled ? `${tab.snapPosition}` : 'off'} · Sel {Math.max(multiCount, tab.selectedGameObject ? 1 : 0)}
+            Snap {snapLabel} · Sel {Math.max(multiCount, tab.selectedGameObject ? 1 : 0)}
             {tab.placeSticky ? ' · Sticky' : ''}
             {unsaved.length ? ` · Unsaved ${unsaved.join('/')}` : ''}
             {' · '}

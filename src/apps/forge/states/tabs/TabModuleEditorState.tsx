@@ -136,9 +136,6 @@ export class TabModuleEditorState extends TabState {
   selectedGameObjectType: GameObjectType | undefined;
   selectedBlueprintResRef: string = '';
   tabMode: ModuleEditorTabMode = ModuleEditorTabMode.EDIT;
-  snapEnabled: boolean = true;
-  snapPosition: number = 0.25;
-  snapAngleDeg: number = 15;
   /** Stay in place mode after each placement (Esc cancels; Shift+click one-shots). */
   placeSticky: boolean = true;
   lastBlueprintByType: Partial<Record<GameObjectType, string>> = {};
@@ -208,7 +205,32 @@ export class TabModuleEditorState extends TabState {
   private onModuleHelpersChange = (): void => {
     this.visibilityService.loadFromSettings();
     this.applyModuleHelperVisibility();
+    this.syncSnapFromSettings();
   };
+
+  /** Snap toggles and steps follow the settings, from the toolbar or the settings page. */
+  private syncSnapFromSettings(): void {
+    const settings = forgeModuleSettings.get();
+    this.toolService.setSnap({
+      positionEnabled: settings.snapPosition,
+      positionStep: settings.snapPositionStep,
+      angleEnabled: settings.snapAngle,
+      angleStep: settings.snapAngleStep,
+    });
+    this.applySnapToControls();
+  }
+
+  /** Give the gizmo the snap in effect now (Ctrl inverts it while held). */
+  private applySnapToControls(): void {
+    const controls = this.ui3DRenderer?.transformControls as any;
+    if(!controls){
+      return;
+    }
+    const snap = this.toolService.getSnap();
+    const active = this.toolService.isSnapActive(this.ctrlSnapToggle);
+    controls.setTranslationSnap?.(active.position ? snap.positionStep : null);
+    controls.setRotationSnap?.(active.angle ? MathUtils.degToRad(snap.angleStep) : null);
+  }
 
   constructor(options: BaseTabStateOptions = {}){
     super(options);
@@ -315,6 +337,7 @@ export class TabModuleEditorState extends TabState {
       if (!controls) {
         return;
       }
+      this.applySnapToControls();
       controls.addEventListener('change', this.onTransformControlsChange.bind(this));
       controls.addEventListener('mouseDown', () => {
         this.beginMultiSelectTransformTracking();
@@ -343,15 +366,7 @@ export class TabModuleEditorState extends TabState {
 
   private initEditorKernel(): void {
     const settings = forgeModuleSettings.get();
-    this.snapEnabled = settings.snapPosition;
-    this.snapPosition = settings.snapPositionStep;
-    this.snapAngleDeg = settings.snapAngleStep;
-    this.toolService.setSnap({
-      positionEnabled: settings.snapPosition,
-      positionStep: settings.snapPositionStep,
-      angleEnabled: settings.snapAngle,
-      angleStep: settings.snapAngleStep,
-    });
+    this.syncSnapFromSettings();
     this.toolService.setSpace(settings.transformSpace);
     this.visibilityService.loadFromSettings();
     this.restartAutosaveTimer();
@@ -737,10 +752,7 @@ export class TabModuleEditorState extends TabState {
     if(this.tabMode === ModuleEditorTabMode.PREVIEW){
       return;
     }
-    const controls = this.ui3DRenderer.transformControls as any;
-    const snapping = this.ctrlSnapToggle ? !this.snapEnabled : this.snapEnabled;
-    controls.setTranslationSnap?.(snapping ? this.snapPosition : null);
-    controls.setRotationSnap?.(snapping ? MathUtils.degToRad(this.snapAngleDeg) : null);
+    this.applySnapToControls();
     if(this.selectedEntryPoint && this.module){
       this.module.entryX = this.entryMarker.position.x;
       this.module.entryY = this.entryMarker.position.y;
@@ -762,7 +774,7 @@ export class TabModuleEditorState extends TabState {
 
     // Room world positions live in LYT; only sync while the user is dragging
     // (attach/detach also fires `change` and must not invent a zeroed layout).
-    const dragging = !!controls.dragging;
+    const dragging = !!(this.ui3DRenderer.transformControls as any).dragging;
     if(dragging && this.selectedGameObject instanceof ForgeRoom && this.module?.area){
       this.module.area.ensureLayout();
       this.module.area.syncLayoutAndVisInMemory();
@@ -1162,6 +1174,7 @@ export class TabModuleEditorState extends TabState {
     }
     if(event.key === 'Control'){
       this.ctrlSnapToggle = true;
+      this.applySnapToControls();
     }
     if(event.key === 'Shift'){
       this.shiftSelecting = true;
@@ -1270,6 +1283,7 @@ export class TabModuleEditorState extends TabState {
     }
     if(event.key === 'Control'){
       this.ctrlSnapToggle = false;
+      this.applySnapToControls();
     }
     if(event.key === 'Shift'){
       this.shiftSelecting = false;

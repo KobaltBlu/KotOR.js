@@ -137,6 +137,58 @@
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   }
 
+  &__split {
+    display: inline-flex;
+
+    > .module-viewport-toolbar__btn:first-child {
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+
+    > .module-viewport-toolbar__btn--value {
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+      padding: 0 6px;
+      color: var(--forge-text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  &__menu-steps {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+    padding: 2px 4px 4px;
+  }
+
+  &__step {
+    height: 22px;
+    border: 1px solid var(--forge-border);
+    border-radius: var(--forge-radius);
+    background: transparent;
+    color: var(--forge-text);
+    font-size: var(--forge-font-size-sm);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--forge-bg-hover);
+    }
+
+    &.is-checked {
+      background: var(--forge-accent-muted);
+      border-color: var(--forge-accent);
+      color: var(--forge-text-bright);
+    }
+  }
+
+  &__menu-note {
+    padding: 4px 8px 2px;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--forge-text-muted);
+  }
+
   &__menu-sep {
     height: 1px;
     margin: 4px 0;

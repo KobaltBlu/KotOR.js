@@ -78,7 +78,12 @@ export class ToolService extends EventListenerModel {
   }
 
   setSnap(patch: Partial<SnapSettings>): SnapSettings {
-    this.snap = { ...this.snap, ...patch };
+    const next = { ...this.snap, ...patch };
+    const changed = (Object.keys(next) as (keyof SnapSettings)[]).some((key) => next[key] !== this.snap[key]);
+    if (!changed) {
+      return this.getSnap();
+    }
+    this.snap = next;
     this.processEventListener("onSnapChanged", [this.getSnap()]);
     return this.getSnap();
   }
