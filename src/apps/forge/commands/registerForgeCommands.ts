@@ -719,6 +719,20 @@ export function registerForgeCommands(): void {
   });
 
   registerCommand({
+    id: "forge.module.dropToFloor",
+    title: "Drop Selection to Floor",
+    category: "Module",
+    keywords: ["module", "floor", "ground", "walkmesh", "snap", "drop"],
+    when: () => {
+      const tab = currentModuleEditor();
+      return !!tab && (!!tab.selectedGameObject || tab.selectedEntryPoint);
+    },
+    run: () => {
+      currentModuleEditor()?.dropSelectionToFloor();
+    },
+  });
+
+  registerCommand({
     id: "forge.module.focusSelection",
     title: "Focus Selection",
     category: "Module",

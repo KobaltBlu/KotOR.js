@@ -5,6 +5,7 @@ import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Box3, Color, type Intersection, MathUtils, Plane, Raycaster, Vector2, Vector3 } from "@math";
 import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
+import { FloorFollower, floorBelow } from "@apps/forge/module-editor/floorFollow";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 import { Project } from "@apps/forge/Project";
@@ -177,6 +178,10 @@ export class TabModuleEditorState extends TabState {
   private multiSelectPrevPos: Vector3 = new Vector3();
   private multiSelectPrevRotZ: number = 0;
   private multiSelectTracking: boolean = false;
+  /** Casts straight down onto the room walkmeshes. */
+  private floorRay = new Raycaster();
+  /** Objects (or the entry marker) that keep to the floor during the current move drag. */
+  private floorFollower = new FloorFollower<KotOR.Gpu.Node>((x, y, fromZ) => this.castFloorDown(x, y, fromZ));
 
   /** Phase 0+ editor kernel services. */
   readonly commandHistory = new CommandHistory();
@@ -347,12 +352,15 @@ export class TabModuleEditorState extends TabState {
       controls.addEventListener('change', this.onTransformControlsChange.bind(this));
       controls.addEventListener('mouseDown', () => {
         this.beginMultiSelectTransformTracking();
+        this.beginFloorFollow();
         // Gizmo / vertex-handle drag must not complete as a marquee selection.
         this.cancelMarquee();
       });
       controls.addEventListener('dragging-changed', (event: any) => {
         if (event.value === true) {
           this.cancelMarquee();
+        }else{
+          this.floorFollower.clear();
         }
       });
     };
@@ -760,6 +768,9 @@ export class TabModuleEditorState extends TabState {
     }
     this.applySnapToControls();
     if(this.selectedEntryPoint && this.module){
+      if((this.ui3DRenderer.transformControls as any).dragging){
+        this.keepFollowersOnFloor();
+      }
       this.module.entryX = this.entryMarker.position.x;
       this.module.entryY = this.entryMarker.position.y;
       this.module.entryZ = this.entryMarker.position.z;
@@ -788,8 +799,102 @@ export class TabModuleEditorState extends TabState {
 
     if(dragging){
       this.applyMultiSelectTransformDelta();
+      this.keepFollowersOnFloor();
       this.updateFile({ coalesceKey: 'transform' });
     }
+  }
+
+  /** Height of the first room walkmesh below (x, y, fromZ), or null if there is none. */
+  private castFloorDown(x: number, y: number, fromZ: number): number | null {
+    const area = this.module?.area;
+    if(!area){
+      return null;
+    }
+    this.floorRay.set(new Vector3(x, y, fromZ), new Vector3(0, 0, -1));
+    const hit = area.raycastWalkmeshes(this.floorRay);
+    return hit ? hit.point.z : null;
+  }
+
+  /**
+   * What floor commands act on: the entry marker when it is selected, else the
+   * selected objects. Rooms are left out, as they hold the floor.
+   */
+  private floorTargets(): KotOR.Gpu.Node[] {
+    if(this.selectedEntryPoint){
+      return this.entryMarker ? [this.entryMarker] : [];
+    }
+    const objects = this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+    return objects
+      .filter((object) => !(object instanceof ForgeRoom) && object.container)
+      .map((object) => object.container);
+  }
+
+  /**
+   * At the start of a move along X, Y or the XY plane, note which targets stand
+   * on the floor so they can keep to it. Targets above it keep their height.
+   */
+  private beginFloorFollow(): void {
+    this.floorFollower.clear();
+    const controls = this.ui3DRenderer.transformControls as any;
+    const axis: string | null = controls?.axis ?? null;
+    if(!forgeModuleSettings.get().followFloor || controls?.mode !== 'translate' || !axis || axis.includes('Z')){
+      return;
+    }
+    for(const target of this.floorTargets()){
+      this.floorFollower.addIfOnFloor(target, target.position.x, target.position.y, target.position.z);
+    }
+  }
+
+  /** Sets each floor follower's height to the floor under it. */
+  private keepFollowersOnFloor(): void {
+    if(!this.floorFollower.size){
+      return;
+    }
+    // The gizmo moves the primary object in a plane through its starting point,
+    // so its raw height is what multi-select deltas are measured against.
+    const primary = this.selectedGameObject?.container;
+    const rawPrimaryZ = primary ? primary.position.z : undefined;
+    for(const target of this.floorTargets()){
+      const height = this.floorFollower.heightAt(target, target.position.x, target.position.y);
+      if(height === undefined){
+        continue;
+      }
+      target.position.z = height;
+      target.updateMatrixWorld(true);
+    }
+    if(rawPrimaryZ !== undefined && this.multiSelectTracking){
+      this.multiSelectPrevPos.z = rawPrimaryZ;
+    }
+  }
+
+  /**
+   * Moves the selection (or the entry marker) straight down onto the walkmesh,
+   * or up onto it if sunk into the floor. Returns how many moved; one undo step.
+   */
+  dropSelectionToFloor(): number {
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW){
+      return 0;
+    }
+    let moved = 0;
+    for(const target of this.floorTargets()){
+      const floor = floorBelow(target.position.x, target.position.y, target.position.z, (x, y, z) => this.castFloorDown(x, y, z));
+      if(floor === null || Math.abs(floor - target.position.z) < 1e-4){
+        continue;
+      }
+      target.position.z = floor;
+      target.updateMatrixWorld(true);
+      moved++;
+    }
+    if(!moved){
+      return 0;
+    }
+    if(this.selectedEntryPoint && this.module){
+      this.module.entryZ = this.entryMarker.position.z;
+    }
+    this.updateFile();
+    return moved;
   }
 
   private beginMultiSelectTransformTracking(): void {
@@ -1260,6 +1365,9 @@ export class TabModuleEditorState extends TabState {
       }else{
         this.focusSelection();
       }
+    }else if(event.key === 'End' && !chord){
+      event.preventDefault();
+      this.dropSelectionToFloor();
     }else if(key === 'x'){
       // Cameras author Pitch/Orientation in world space; do not toggle to local.
       if(

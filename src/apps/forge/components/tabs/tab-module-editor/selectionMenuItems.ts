@@ -20,6 +20,7 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
       shortcut: 'Ctrl+D',
       onClick: () => { tab.duplicateSelectedGameObjects(); },
     },
+    { id: 'drop-to-floor', label: 'Drop to Floor', shortcut: 'End', onClick: () => { tab.dropSelectionToFloor(); } },
     { id: 'copy-selection', label: 'Copy', shortcut: 'Ctrl+C', onClick: () => { tab.copySelection(); } },
     { id: 'cut-selection', label: 'Cut', shortcut: 'Ctrl+X', onClick: () => { void tab.cutSelection(); } },
     {

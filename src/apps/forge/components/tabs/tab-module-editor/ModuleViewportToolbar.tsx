@@ -40,6 +40,7 @@ const LAYER_TOGGLES: { type: ObjectType; label: string }[] = [
 export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ tab, controlMode }) => {
   const [space, setSpace] = useState(tab.toolService.getSpace());
   const [snap, setSnap] = useState(tab.toolService.getSnap());
+  const [followFloor, setFollowFloor] = useState(forgeModuleSettings.get().followFloor);
   const [viewOpen, setViewOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [snapOpen, setSnapOpen] = useState(false);
@@ -52,11 +53,14 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
     const onSpace = () => setSpace(tab.toolService.getSpace());
     const onSnap = () => setSnap(tab.toolService.getSnap());
     const onVisibility = () => setVisibilityTick((n) => n + 1);
+    const onSettings = () => setFollowFloor(forgeModuleSettings.get().followFloor);
+    forgeModuleSettings.addListener(onSettings);
     tab.toolService.addEventListener("onSpaceChanged", onSpace);
     tab.toolService.addEventListener("onSnapChanged", onSnap);
     tab.addEventListener("onVisibilityChanged", onVisibility);
     tab.visibilityService.addEventListener("onVisibilityChanged", onVisibility);
     return () => {
+      forgeModuleSettings.removeListener(onSettings);
       tab.toolService.removeEventListener("onSpaceChanged", onSpace);
       tab.toolService.removeEventListener("onSnapChanged", onSnap);
       tab.removeEventListener("onVisibilityChanged", onVisibility);
@@ -196,6 +200,18 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
               ))}
             </div>
             <div className="module-viewport-toolbar__menu-note">Hold Ctrl while dragging to invert</div>
+            <div className="module-viewport-toolbar__menu-sep" role="separator" />
+            <button
+              type="button"
+              className={`module-viewport-toolbar__menu-item${followFloor ? " is-checked" : ""}`}
+              role="menuitemcheckbox"
+              aria-checked={followFloor}
+              title="Objects on the floor stay on it while you move them across. End drops the selection to the floor."
+              onClick={() => forgeModuleSettings.set({ followFloor: !followFloor })}
+            >
+              <span>Follow Floor</span>
+              <i className={`fa-solid ${followFloor ? "fa-square-check" : "fa-square"}`} aria-hidden />
+            </button>
           </div>
         ) : null}
       </div>

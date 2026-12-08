@@ -267,6 +267,7 @@ export class MenuTopState {
           { separator: true },
           this.commandItem('forge.module.deleteSelection'),
           this.commandItem('forge.module.duplicateSelection'),
+          this.commandItem('forge.module.dropToFloor', { shortcut: 'End' }),
         ],
       });
     }
