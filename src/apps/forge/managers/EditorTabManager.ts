@@ -58,6 +58,13 @@ export class EditorTabManager extends EventListenerModel {
       return;
     }
 
+    //The same editor already has this file open: show it rather than open a second copy
+    const sameFile = this.findTabEditingSameFile(tab);
+    if(sameFile){
+      sameFile.show();
+      return sameFile;
+    }
+
     this.currentTab = tab;
     tab.attach(this);
     tab.show();
@@ -121,6 +128,17 @@ export class EditorTabManager extends EventListenerModel {
   }
 
   //Checks the supplied resource ID against all open tabs and returns tab if it is found
+  /** An open tab of the same editor type on the same file as `tab`, if any. */
+  findTabEditingSameFile(tab: TabState): TabState | undefined {
+    const ref = tab.getFile()?.toReferenceURI?.();
+    if(!ref) return undefined;
+    return this.tabs.find((open) =>
+      open !== tab
+      && open.constructor === tab.constructor
+      && open.getFile()?.toReferenceURI?.() === ref
+    );
+  }
+
   isResourceIdOpenInTab(resID: number){
 
     if(resID){

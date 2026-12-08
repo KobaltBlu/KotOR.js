@@ -1,9 +1,10 @@
 import React from "react";
-import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes, GroupType, ObjectType } from "@apps/forge/UI3DRenderer";
+import { CAMERA_VIEW_PRESETS, CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes, GroupType, ObjectType } from "@apps/forge/UI3DRenderer";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
-import { Box3, Color, type Intersection, MathUtils, Plane, Vector2, Vector3 } from "@math";
+import { Box3, Color, type Intersection, MathUtils, Plane, Raycaster, Vector2, Vector3 } from "@math";
+import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 import { Project } from "@apps/forge/Project";
@@ -79,10 +80,35 @@ export interface ModuleEditorSnapshot {
   vis?: Uint8Array;
 }
 
+function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
+  if(a === b) return true;
+  if(!a || !b || a.length !== b.length) return false;
+  for(let i = 0; i < a.length; i++){
+    if(a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/** Whether two snapshots hold the same module. */
+export function sameModuleSnapshot(a?: ModuleEditorSnapshot, b?: ModuleEditorSnapshot): boolean {
+  if(!a || !b) return false;
+  return sameBytes(a.ifo, b.ifo) && sameBytes(a.are, b.are) && sameBytes(a.git, b.git)
+    && sameBytes(a.lyt, b.lyt) && sameBytes(a.vis, b.vis);
+}
+
+/** Object types that are placed from a blueprint (.ut*), so need one picked first. */
+const TYPES_PLACED_FROM_BLUEPRINTS = [GameObjectType.CREATURE, GameObjectType.DOOR, GameObjectType.ENCOUNTER, GameObjectType.ITEM, GameObjectType.PLACEABLE, GameObjectType.SOUND, GameObjectType.STORE, GameObjectType.TRIGGER, GameObjectType.WAYPOINT];
+
 /** A viewport scene node (as opposed to a ForgeGameObject). */
 function isSceneNode(object: unknown): object is KotOR.Gpu.Node {
   return !!object && (object as { isObject3D?: boolean }).isObject3D === true;
 }
+
+/** Area object lists, in a fixed order, for finding an object again after a rebuild. */
+const AREA_OBJECT_LISTS = [
+  'cameras', 'creatures', 'doors', 'encounters', 'items', 'placeables',
+  'rooms', 'sounds', 'stores', 'triggers', 'waypoints',
+] as const;
 
 export class TabModuleEditorState extends TabState {
 
@@ -136,6 +162,10 @@ export class TabModuleEditorState extends TabState {
 
   /** Phase 0+ editor kernel services. */
   readonly commandHistory = new CommandHistory();
+  /** The module as of the last recorded edit (or load / undo). */
+  private undoBaseline: ModuleEditorSnapshot | undefined;
+  /** The module as last loaded or saved; back at it (by undo) the tab is clean again. */
+  private savedState: ModuleEditorSnapshot | undefined;
   readonly selectionService = new SelectionService();
   readonly toolService = new ToolService();
   readonly visibilityService = new SceneVisibilityService();
@@ -167,7 +197,10 @@ export class TabModuleEditorState extends TabState {
     // Create UI3DRenderer first
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
-    this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'x']);
+    // View presets and Fit frame the walkable area, not the backdrop rooms around it.
+    this.ui3DRenderer.sceneBoundsProvider = (out) => !!this.module?.area?.walkableBounds(out);
+    // Camera view keys are handled here too, so they work without the canvas focused.
+    this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'x', ...CAMERA_VIEW_PRESETS.map((preset) => preset.shortcut)]);
     this.applyModuleHelperVisibility();
     forgeModuleSettings.addListener(this.onModuleHelpersChange);
     
@@ -774,7 +807,7 @@ export class TabModuleEditorState extends TabState {
   }
 
   updateGhostPreview(): void {
-    if(this.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT || !this.selectedGameObjectType){
+    if(this.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT || !this.hasPlacementChoice()){
       if(this.ghostPreviewMesh){
         this.ghostPreviewMesh.visible = false;
       }
@@ -1057,20 +1090,29 @@ export class TabModuleEditorState extends TabState {
       this.setControlMode(TabModuleEditorControlMode.SELECT);
       return;
     }
-    if(event.key.toLowerCase() === 'q'){
+    // Tool keys are plain keys: Ctrl/Alt/Cmd chords belong to the app and browser.
+    const chord = event.ctrlKey || event.metaKey || event.altKey;
+    const key = chord ? '' : event.key.toLowerCase();
+    const viewPreset = key ? CAMERA_VIEW_PRESETS.find((preset) => preset.shortcut === key) : undefined;
+    if(viewPreset){
+      event.preventDefault();
+      this.ui3DRenderer.reorientCamera(viewPreset.view);
+    }else if(key === 'q'){
       this.setControlMode(TabModuleEditorControlMode.SELECT);
-    }else if(event.key.toLowerCase() === 'w'){
+    }else if(key === 'a'){
+      this.setControlMode(TabModuleEditorControlMode.ADD_GAME_OBJECT);
+    }else if(key === 'w'){
       this.setControlMode(TabModuleEditorControlMode.TRANSFORM_CONTROL);
-    }else if(event.key.toLowerCase() === 'e'){
+    }else if(key === 'e'){
       this.setControlMode(TabModuleEditorControlMode.ROTATE_CONTROL);
-    }else if(event.key.toLowerCase() === 'f'){
+    }else if(key === 'f'){
       event.preventDefault();
       if(event.shiftKey){
         this.ui3DRenderer.frameAll();
       }else{
         this.focusSelection();
       }
-    }else if(event.key.toLowerCase() === 'x'){
+    }else if(key === 'x'){
       // Cameras author Pitch/Orientation in world space; do not toggle to local.
       if(
         this.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL &&
@@ -1179,6 +1221,15 @@ export class TabModuleEditorState extends TabState {
       gameObject instanceof ForgeRoom
     ){
       return;
+    }
+    // Picking an object (scene tree, problems list) with nothing armed to place
+    // means the user wants to work on it: leave Place for Select.
+    if(
+      gameObject &&
+      this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT &&
+      !this.hasPlacementChoice()
+    ){
+      this.setControlMode(TabModuleEditorControlMode.SELECT);
     }
     const previous = this.selectedGameObject;
     this.selectedGameObject = gameObject;
@@ -1319,17 +1370,22 @@ export class TabModuleEditorState extends TabState {
     this.processEventListener('onPreviewSpawnModeChange', [this.previewSpawnMode]);
   }
 
+  /** Whether something is chosen to place: a type, and a blueprint for the types placed from one. */
+  hasPlacementChoice(): boolean {
+    const type = this.selectedGameObjectType;
+    if(!type) return false;
+    return !TYPES_PLACED_FROM_BLUEPRINTS.includes(type) || !!this.selectedBlueprintResRef;
+  }
+
   placeGameObject(position: Vector3, options?: { oneShot?: boolean }){
     if(!this.module?.area || !this.selectedGameObjectType){
       return;
     }
 
-    const typesThatUseBlueprints = [GameObjectType.CREATURE, GameObjectType.DOOR, GameObjectType.ENCOUNTER, GameObjectType.ITEM, GameObjectType.PLACEABLE, GameObjectType.SOUND, GameObjectType.STORE, GameObjectType.TRIGGER, GameObjectType.WAYPOINT];
-    const useBlueprintLoader = typesThatUseBlueprints.includes(this.selectedGameObjectType);
     const placedType = this.selectedGameObjectType;
     const placedResRef = this.selectedBlueprintResRef;
 
-    if(useBlueprintLoader && !this.selectedBlueprintResRef){
+    if(!this.hasPlacementChoice()){
       return;
     }
 
@@ -1359,7 +1415,7 @@ export class TabModuleEditorState extends TabState {
 
     // Load all async loaders
     (async () => {
-      if(useBlueprintLoader){
+      if(TYPES_PLACED_FROM_BLUEPRINTS.includes(placedType)){
         await gameObject.loadBlueprint();
       }
       await gameObject.load();
@@ -1575,6 +1631,8 @@ export class TabModuleEditorState extends TabState {
     this.updateEntryMarker();
     await this.refreshPathOverlay();
     this.focusCameraOnModuleEntry();
+    this.resetUndoBaseline();
+    this.savedState = this.undoBaseline;
     this.processEventListener('onModuleLoaded', [this.module]);
     return true;
   }
@@ -1644,8 +1702,18 @@ export class TabModuleEditorState extends TabState {
       facingY /= facingLen;
     }
 
-    const distance = 8;
-    const height = 4;
+    // Back off along the facing only as far as the floor runs, so a narrow
+    // corridor doesn't open with the camera behind a wall.
+    const area = this.module.area;
+    const down = new Raycaster();
+    const floorAt = (x: number, y: number): number | null => {
+      if(!area) return null;
+      down.set(new Vector3(x, y, entry.z + 3), new Vector3(0, 0, -1));
+      const hit = area.raycastWalkmeshes(down);
+      return hit ? hit.point.z : null;
+    };
+    const distance = Math.max(1.5, entryCameraDistance(entry, { x: facingX, y: facingY }, 8, floorAt));
+    const height = 2 + distance * 0.25;
     const camera = this.ui3DRenderer.camera;
     camera.up.set(0, 0, 1);
     camera.position.set(
@@ -1653,8 +1721,10 @@ export class TabModuleEditorState extends TabState {
       entry.y - facingY * distance,
       entry.z + height,
     );
-    camera.lookAt(entry);
-    this.ui3DRenderer.orbitControls.target.copy(entry);
+    // Aim at chest height so a close camera looks along the room, not at the floor.
+    const target = new Vector3(entry.x, entry.y, entry.z + 1);
+    camera.lookAt(target);
+    this.ui3DRenderer.orbitControls.target.copy(target);
     this.ui3DRenderer.orbitControls.update();
   }
 
@@ -1705,7 +1775,8 @@ export class TabModuleEditorState extends TabState {
   }
 
   /**
-   * Frame the current selection (or entry marker). With nothing selected, frames the playable scene.
+   * Frame the current selection (or entry marker). With nothing selected, frames the walkable area
+   * (room walkmeshes), falling back to the whole scene.
    */
   focusSelection(): boolean {
     const targets = this.selectedGameObjects.length
@@ -1717,6 +1788,7 @@ export class TabModuleEditorState extends TabState {
     if(this.selectedEntryPoint){
       return this.ui3DRenderer.frameObjects([this.entryMarker]);
     }
+    // Frames the walkable area (sceneBoundsProvider), else the whole scene.
     this.ui3DRenderer.frameAll();
     return true;
   }
@@ -1883,13 +1955,52 @@ export class TabModuleEditorState extends TabState {
     return this.serializeModuleBuffers();
   }
 
+  /**
+   * Edits here are recorded (updateFile) after they are made, so the step to
+   * undo back to is the state as of the previous recorded edit, not the
+   * current one.
+   */
+  captureUndoSnapshot(): void {
+    super.captureUndoSnapshot(this.undoBaseline);
+  }
+
+  /** Take the current state as the one the next recorded edit undoes back to. */
+  private resetUndoBaseline(): void {
+    this.undoBaseline = this.serializeModuleBuffers();
+  }
+
   protected applyUndoState(state: ModuleEditorSnapshot): void {
     this.snapshotRestore = this.snapshotRestore
       .then(() => this.applyModuleSnapshot(state))
       .catch((error) => console.error('Failed to restore module editor snapshot', error));
   }
 
+  /**
+   * Where each selected object sits in its area list, so a selection can be
+   * found again after the area is rebuilt from a snapshot (undo/redo).
+   */
+  private selectionSlots(): { list: typeof AREA_OBJECT_LISTS[number]; index: number }[] {
+    const area = this.module?.area;
+    if(!area) return [];
+    const selected = this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+    const slots: { list: typeof AREA_OBJECT_LISTS[number]; index: number }[] = [];
+    for(const object of selected){
+      for(const list of AREA_OBJECT_LISTS){
+        const index = (area[list] as ForgeGameObject[]).indexOf(object);
+        if(index >= 0){
+          slots.push({ list, index });
+          break;
+        }
+      }
+    }
+    return slots;
+  }
+
   private async applyModuleSnapshot(state: ModuleEditorSnapshot): Promise<void> {
+    // Keep the selection across the rebuild, so undo doesn't close the inspector.
+    const selection = this.selectionSlots();
     this.highlightService.clear();
     this.module?.area?.clearAttachedObjects();
     this.selectGameObject(undefined);
@@ -1931,6 +2042,11 @@ export class TabModuleEditorState extends TabState {
     this.updateEntryMarker();
     await this.refreshPathOverlay();
     this.processEventListener('onModuleLoaded', [this.module]);
+    const area = this.module.area;
+    selection.forEach(({ list, index }, i) => {
+      const object = (area[list] as ForgeGameObject[])[index];
+      if(object) this.selectGameObject(object, i > 0);
+    });
     this.updateFile({ skipHistory: true });
   }
 
@@ -1942,14 +2058,10 @@ export class TabModuleEditorState extends TabState {
         this.captureUndoSnapshot();
       }
     }
-    if(this.file instanceof EditorFile){
-      this.file.unsaved_changes = true;
-    }
-    if(this.areFile instanceof EditorFile){
-      this.areFile.unsaved_changes = true;
-    }
-    if(this.gitFile instanceof EditorFile){
-      this.gitFile.unsaved_changes = true;
+    this.resetUndoBaseline();
+    const unsaved = !sameModuleSnapshot(this.undoBaseline, this.savedState);
+    for(const file of [this.file, this.areFile, this.gitFile]){
+      if(file instanceof EditorFile) file.unsaved_changes = unsaved;
     }
     this.updateEntryMarker();
     this.editorFileUpdated();
@@ -2015,6 +2127,7 @@ export class TabModuleEditorState extends TabState {
       await this.module.area.flushLayoutAndVis();
     }
     if(ok){
+      this.savedState = buffers;
       if(this.file instanceof EditorFile) this.file.unsaved_changes = false;
       if(this.areFile instanceof EditorFile) this.areFile.unsaved_changes = false;
       if(this.gitFile instanceof EditorFile) this.gitFile.unsaved_changes = false;

@@ -194,8 +194,16 @@ export const LayoutContainer = React.memo<LayoutContainerProps>(function LayoutC
 
   useEffectOnce(() => {
     window.addEventListener('resize', onWindowResize);
+    // A layout mounted in a background tab measures 0x0 and draws no side
+    // panes; it has to measure again when its tab is shown.
+    const container = refs.current.container;
+    const observer = (typeof ResizeObserver !== 'undefined' && container)
+      ? new ResizeObserver(() => onWindowResize())
+      : null;
+    if (observer && container) observer.observe(container);
     return () => {
       window.removeEventListener('resize', onWindowResize);
+      observer?.disconnect();
     };
   });
 

@@ -651,10 +651,27 @@ export class UI3DRenderer extends EventListenerModel {
     return true;
   }
 
+  /**
+   * Optional bounds to frame instead of everything in view, e.g. the module
+   * editor's walkable area, so backdrop geometry (skies, distant scenery)
+   * doesn't shrink the area to a dot. Returns false when it has none.
+   */
+  public sceneBoundsProvider?: (out: Box3) => boolean;
+
   public fitCameraToScene(offset: number = 1.25): boolean {
     if (!this.camera || !this.orbitControls) return false;
+    if (this.sceneBoundsProvider?.(this.#focusScratchBox) && !this.#focusScratchBox.isEmpty()) {
+      return this.fitCameraToBox(this.#focusScratchBox, offset);
+    }
     if (!this.updateCameraFocus()) return false;
+    return this.fitCameraToBox(this.#box3, offset);
+  }
 
+  /** Fit the camera to `box` along the active view direction (as Fit Camera to Scene does). */
+  public fitCameraToBox(box: Box3, offset: number = 1.25): boolean {
+    if (!this.camera || !this.orbitControls || box.isEmpty()) return false;
+    if (box !== this.#box3) this.#box3.copy(box);
+    this.#box3.getCenter(this.#center);
     this.#box3.getSize(this.#frameBoxSize);
     const maxSize = Math.max(this.#frameBoxSize.x, this.#frameBoxSize.y, this.#frameBoxSize.z);
     if (maxSize <= 0) return false;
@@ -730,14 +747,24 @@ export class UI3DRenderer extends EventListenerModel {
     }
   }
 
+  /** Bound once, so removeDOMEventHandlers removes the same listeners it added. */
+  #domHandlers = {
+    mousedown: (event: MouseEvent) => this.onMouseDown(event),
+    mouseup: (event: MouseEvent) => this.onMouseUp(event),
+    mousemove: (event: MouseEvent) => this.onMouseMove(event),
+    wheel: (event: WheelEvent) => this.onMouseWheel(event),
+    keydown: (event: KeyboardEvent) => this.onKeyDown(event),
+    keyup: (event: KeyboardEvent) => this.onKeyUp(event),
+  };
+
   buildDOMEventHandlers() {
     if(this.canvas){
-      this.canvas.addEventListener('mousedown', this.onMouseDown.bind(this));
-      this.canvas.addEventListener('mouseup', this.onMouseUp.bind(this));
-      this.canvas.addEventListener('mousemove', this.onMouseMove.bind(this));
-      this.canvas.addEventListener('wheel', this.onMouseWheel.bind(this));
-      this.canvas.addEventListener('keydown', this.onKeyDown.bind(this));
-      this.canvas.addEventListener('keyup', this.onKeyUp.bind(this));
+      this.canvas.addEventListener('mousedown', this.#domHandlers.mousedown);
+      this.canvas.addEventListener('mouseup', this.#domHandlers.mouseup);
+      this.canvas.addEventListener('mousemove', this.#domHandlers.mousemove);
+      this.canvas.addEventListener('wheel', this.#domHandlers.wheel);
+      this.canvas.addEventListener('keydown', this.#domHandlers.keydown);
+      this.canvas.addEventListener('keyup', this.#domHandlers.keyup);
       // Make canvas focusable for keyboard events
       this.canvas.setAttribute('tabindex', '0');
       this.canvas.style.outline = 'none'; // Remove focus outline
@@ -746,12 +773,12 @@ export class UI3DRenderer extends EventListenerModel {
 
   removeDOMEventHandlers() {
     if(this.canvas){
-      this.canvas.removeEventListener('mousedown', this.onMouseDown.bind(this));
-      this.canvas.removeEventListener('mouseup', this.onMouseUp.bind(this));
-      this.canvas.removeEventListener('mousemove', this.onMouseMove.bind(this));
-      this.canvas.removeEventListener('wheel', this.onMouseWheel.bind(this));
-      this.canvas.removeEventListener('keydown', this.onKeyDown.bind(this));
-      this.canvas.removeEventListener('keyup', this.onKeyUp.bind(this));
+      this.canvas.removeEventListener('mousedown', this.#domHandlers.mousedown);
+      this.canvas.removeEventListener('mouseup', this.#domHandlers.mouseup);
+      this.canvas.removeEventListener('mousemove', this.#domHandlers.mousemove);
+      this.canvas.removeEventListener('wheel', this.#domHandlers.wheel);
+      this.canvas.removeEventListener('keydown', this.#domHandlers.keydown);
+      this.canvas.removeEventListener('keyup', this.#domHandlers.keyup);
     }
   }
 

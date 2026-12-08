@@ -200,7 +200,7 @@ export const TabUTPEditor = function(props: BaseTabProps){
       headerTitle: 'Basic',
       content: (
         <>
-          <table style={{width: '100%;'}}>
+          <table style={{width: '100%'}}>
             <tbody>
               <FormField label="Name" info="The display name of the placeable. This is what players will see in-game and can be localized for different languages.">
                 <CExoLocStringEditor value={locName} onChange={onUpdateCExoLocStringField(setLocName, 'locName')} />
@@ -499,7 +499,7 @@ export const TabUTPEditor = function(props: BaseTabProps){
       headerTitle: 'Trap',
       content: (
         <>
-          <table style={{width: '100%;'}}>
+          <table style={{width: '100%'}}>
             <tbody>
               <tr>
                 <td><label>Trap Type</label></td>

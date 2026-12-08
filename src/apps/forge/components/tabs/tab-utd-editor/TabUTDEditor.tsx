@@ -169,7 +169,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
       headerTitle: 'Basic',
       content: (
         <>
-          <table style={{width: '100%;'}}>
+          <table style={{width: '100%'}}>
             <tbody>
                 <FormField 
                   label="Name" 
@@ -321,7 +321,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
       headerTitle: 'Advanced',
       content: (
         <>
-          <table style={{width: '100%;'}}>
+          <table style={{width: '100%'}}>
             <tbody>
               <FormField 
                 label="Blueprint ResRef" 
@@ -368,7 +368,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
       headerTitle: 'Scripts',
       content: (
         <>
-          <table style={{width: '100%;'}}>
+          <table style={{width: '100%'}}>
             <tbody>
                 <FormField 
                   label="OnClick" 

@@ -20,11 +20,16 @@
     white-space: nowrap;
     overflow-x: auto;
     overflow-y: hidden;
+    scrollbar-width: thin;
     border-bottom: 1px solid var(--forge-border);
 
     &.tabs-flex-wrap {
       flex-wrap: wrap;
       height: auto;
+
+      li.forge-tab {
+        min-width: 48px;
+      }
     }
 
     li.forge-tab {
@@ -39,7 +44,8 @@
       border-radius: 0;
       cursor: default;
       max-width: 220px;
-      min-width: 48px;
+      // Keep names readable; a crowded strip scrolls instead of squashing them.
+      min-width: 110px;
 
       &.current,
       &.active {

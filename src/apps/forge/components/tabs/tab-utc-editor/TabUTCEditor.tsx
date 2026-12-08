@@ -775,7 +775,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
               <input
                 type="number"
                 min="0"
-                value={skillList[skill.id]}
+                value={skillList[skill.id] ?? 0}
                 onChange={onUpdateNumberArrayField(setSkillList, skill.id, 'skillList')}
               />
             </div>

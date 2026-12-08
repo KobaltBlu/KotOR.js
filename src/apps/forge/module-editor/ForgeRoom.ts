@@ -1,6 +1,7 @@
-import { Matrix4, type Intersection, type Raycaster } from "@math";
+import { Matrix4, Vector3, type Box3, type Intersection, type Raycaster } from "@math";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { shouldBuildFromMdl } from "@apps/forge/helpers/keyModelLoad";
+import { roomWalkmeshMatrix } from "@apps/forge/helpers/roomWalkmeshMatrix";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import * as KotOR from "@apps/forge/KotOR";
 import { createForgeModel } from "@apps/forge/helpers/forgeModels";
@@ -22,7 +23,12 @@ export class ForgeRoom extends ForgeGameObject {
   /** Whether the Layers → Walkmesh toggle wants this room's .wok drawn. */
   private walkmeshShown = false;
   private readonly walkmeshMatrix = new Matrix4();
-  private static readonly walkmeshLift = new Matrix4().makeTranslation(0, 0, 0.001);
+  /**
+   * Where the room stood when its walkmesh loaded. Room .wok vertices are in
+   * area space, already at that spot; the walkmesh only follows the room's
+   * moves in the editor from there.
+   */
+  private readonly walkmeshOrigin = new Vector3();
   private static nextWalkmeshKey = 0;
   private readonly walkmeshKey = `room:${ForgeRoom.nextWalkmeshKey++}`;
 
@@ -158,6 +164,7 @@ export class ForgeRoom extends ForgeGameObject {
       const buffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
       this.walkmesh = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));
       this.walkmesh.name = resRef;
+      this.walkmeshOrigin.copy(this.position);
       if(this.model){
         this.model.wok = this.walkmesh;
       }
@@ -187,11 +194,19 @@ export class ForgeRoom extends ForgeGameObject {
     });
   }
 
-  /** Where the walkmesh sits in the world: the room model's frame, lifted off the floor. */
+  /** Where the walkmesh sits in the world: moved with the room since it loaded, lifted off the floor. */
   walkmeshWorldMatrix(): Matrix4 {
     const frame = (this.model ?? this.container) as unknown as KotOR.Gpu.Node;
     frame.updateWorldMatrix(true, false);
-    return this.walkmeshMatrix.multiplyMatrices(frame.matrixWorld, ForgeRoom.walkmeshLift);
+    return roomWalkmeshMatrix(frame.matrixWorld, this.walkmeshOrigin, this.walkmeshMatrix);
+  }
+
+  /** Grow `out` by this room's walkmesh in world space. False when it has none. */
+  expandByWalkmesh(out: Box3): boolean {
+    const box = this.walkmesh?.box;
+    if(!box || box.isEmpty()) return false;
+    out.union(box.clone().applyMatrix4(this.walkmeshWorldMatrix()));
+    return true;
   }
 
   /** The nearest walkmesh face `raycaster` hits, while the room is in the scene. */

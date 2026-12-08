@@ -17,7 +17,7 @@ import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { ForgeStore } from "@apps/forge/module-editor/ForgeStore";
 import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
-import type { Intersection, Raycaster } from "@math";
+import type { Box3, Intersection, Raycaster } from "@math";
 
 export class ForgeArea extends ForgeGameObject{
 
@@ -834,6 +834,20 @@ export class ForgeArea extends ForgeGameObject{
   }
 
   /** The nearest hit of `raycaster` on any room walkmesh, where it is drawn. */
+  /**
+   * The walkable area's world bounds: the union of the room walkmeshes. Room
+   * models can carry far-off scenery (backdrops, fly-by ships), so this is
+   * what "frame the area" means in the editor.
+   */
+  walkableBounds(out: Box3): boolean {
+    out.makeEmpty();
+    let any = false;
+    for(const room of this.getWalkmeshRooms()){
+      any = room.expandByWalkmesh(out) || any;
+    }
+    return any;
+  }
+
   raycastWalkmeshes(raycaster: Raycaster): Intersection<KotOR.OdysseyWalkMesh> | null {
     let nearest: Intersection<KotOR.OdysseyWalkMesh> | null = null;
     for(const room of this.getWalkmeshRooms()){

@@ -26,7 +26,11 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       tab.addEventListener('onKeymapHelpChange', update);
       tab.addEventListener('onPreviewSpawnModeChange', update);
       ui3DRenderer.addEventListener('onMouseMove', update);
+      // The unsaved note follows the module's files, which undo and save change too.
+      const files = [tab.file, tab.areFile, tab.gitFile].filter((file) => !!file?.addEventListener);
+      files.forEach((file) => file.addEventListener('onSaveStateChanged', update));
       return () => {
+        files.forEach((file) => file.removeEventListener('onSaveStateChanged', update));
         tab.removeEventListener('onSelectionChanged', update);
         tab.removeEventListener('onControlModeChange', update);
         tab.removeEventListener('onPreviewModeChange', update);
@@ -70,9 +74,15 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       <div className="info-overlay module-editor-overlay">
         <b>{previewing ? 'Playable Preview (Esc to exit)' : modeLabels[tab.controlMode]}</b><br />
         {previewing && <span>GameState.module is live — walk and interact in the area</span>}
-        {!previewing && placing && (
+        {!previewing && placing && !tab.hasPlacementChoice() && (
           <>
-            <span>{tab.selectedGameObjectType}: {tab.selectedBlueprintResRef || 'untitled'}</span><br />
+            <span>Pick a blueprint in Assets to place</span><br />
+            <span>Esc: cancel</span>
+          </>
+        )}
+        {!previewing && placing && tab.hasPlacementChoice() && (
+          <>
+            <span>{tab.selectedGameObjectType}{tab.selectedBlueprintResRef ? `: ${tab.selectedBlueprintResRef}` : ''}</span><br />
             <span style={{ color: tab.previewValid ? '#66ff88' : '#ff6666' }}>
               {tab.previewValid ? 'Valid placement' : 'Invalid placement'}
             </span><br />
@@ -136,7 +146,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         {tab.showKeymapHelp && !previewing && (
           <div className="module-editor-keymap-help">
             <div><b>Keymap</b></div>
-            <div>Q Select · W Move · E Rotate</div>
+            <div>Q Select · W Move · E Rotate · A Place</div>
             <div>P Preview · T Sticky place · F Focus · Shift+F Fit</div>
             <div>1–7 / 0 Camera views · Esc Cancel / Exit preview · Delete Remove</div>
             <div>Shift+Click additive select / one-shot place</div>
