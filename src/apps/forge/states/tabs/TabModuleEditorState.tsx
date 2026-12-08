@@ -136,6 +136,8 @@ export class TabModuleEditorState extends TabState {
 
   /** Phase 0+ editor kernel services. */
   readonly commandHistory = new CommandHistory();
+  /** The module as of the last recorded edit (or load / undo). */
+  private undoBaseline: ModuleEditorSnapshot | undefined;
   readonly selectionService = new SelectionService();
   readonly toolService = new ToolService();
   readonly visibilityService = new SceneVisibilityService();
@@ -1575,6 +1577,7 @@ export class TabModuleEditorState extends TabState {
     this.updateEntryMarker();
     await this.refreshPathOverlay();
     this.focusCameraOnModuleEntry();
+    this.resetUndoBaseline();
     this.processEventListener('onModuleLoaded', [this.module]);
     return true;
   }
@@ -1883,6 +1886,20 @@ export class TabModuleEditorState extends TabState {
     return this.serializeModuleBuffers();
   }
 
+  /**
+   * Edits here are recorded (updateFile) after they are made, so the step to
+   * undo back to is the state as of the previous recorded edit, not the
+   * current one.
+   */
+  captureUndoSnapshot(): void {
+    super.captureUndoSnapshot(this.undoBaseline);
+  }
+
+  /** Take the current state as the one the next recorded edit undoes back to. */
+  private resetUndoBaseline(): void {
+    this.undoBaseline = this.serializeModuleBuffers();
+  }
+
   protected applyUndoState(state: ModuleEditorSnapshot): void {
     this.snapshotRestore = this.snapshotRestore
       .then(() => this.applyModuleSnapshot(state))
@@ -1951,6 +1968,7 @@ export class TabModuleEditorState extends TabState {
     if(this.gitFile instanceof EditorFile){
       this.gitFile.unsaved_changes = true;
     }
+    this.resetUndoBaseline();
     this.updateEntryMarker();
     this.editorFileUpdated();
   }

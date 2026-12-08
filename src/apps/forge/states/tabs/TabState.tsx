@@ -77,16 +77,17 @@ export class TabState extends EventListenerModel {
   /**
    * Push the current state onto the undo stack before making a change.
    * Subclasses must override `captureUndoState` to return the current
-   * snapshot. Clears the redo stack on every new change.
+   * snapshot. Clears the redo stack on every new change. A tab that records
+   * changes after making them passes the state from before instead.
    */
-  captureUndoSnapshot(): void {
+  captureUndoSnapshot(before?: any): void {
     this.undoCoalesceKey = null;
     if (this.undoCoalesceTimer !== undefined) {
       clearTimeout(this.undoCoalesceTimer);
       this.undoCoalesceTimer = undefined;
     }
     if (this.suppressUndoCapture) return;
-    const state = this.captureUndoState();
+    const state = before !== undefined ? before : this.captureUndoState();
     if (state === undefined) return;
     this.undoStack.push(state);
     this.redoStack = [];
@@ -225,10 +226,12 @@ export class TabState extends EventListenerModel {
     
     this.#_onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && this.shouldHandleUndoKeyboard(e)) {
-        if (e.key === 'z') {
+        // Caps Lock (or Shift) makes the key "Z" / "Y".
+        const key = e.key.toLowerCase();
+        if (key === 'z') {
           e.preventDefault();
           if (e.shiftKey) { this.redo(); } else { this.undo(); }
-        } else if (e.key === 'y') {
+        } else if (key === 'y') {
           e.preventDefault();
           this.redo();
         }

@@ -91,6 +91,54 @@ describe("TabState coalescing", () => {
   });
 });
 
+/** Records each edit after making it, the way the module editor does. */
+class RecordAfterEditTab extends ValueUndoTab {
+  private baseline = 0;
+
+  captureUndoSnapshot(): void {
+    super.captureUndoSnapshot(this.baseline);
+  }
+
+  edit(value: number, coalesceKey?: string): void {
+    this.value = value;
+    if (coalesceKey) {
+      this.captureCoalescedUndo(coalesceKey);
+    } else {
+      this.captureUndoSnapshot();
+    }
+    this.baseline = this.value;
+  }
+
+  protected applyUndoState(state: number): void {
+    super.applyUndoState(state);
+    this.baseline = state;
+  }
+}
+
+describe("undo for edits recorded after they are made", () => {
+  test("one undo reverts one edit", () => {
+    const tab = new RecordAfterEditTab();
+    tab.edit(5);
+    tab.undo();
+    expect(tab.value).toBe(0);
+    expect(tab.canUndo).toBe(false);
+    tab.redo();
+    expect(tab.value).toBe(5);
+  });
+
+  test("a coalesced run then a new edit are two steps", () => {
+    const tab = new RecordAfterEditTab();
+    tab.edit(1, "drag");
+    tab.edit(2, "drag");
+    tab.edit(3, "drag");
+    tab.edit(9);
+    tab.undo();
+    expect(tab.value).toBe(3);
+    tab.undo();
+    expect(tab.value).toBe(0);
+  });
+});
+
 describe("gffUndoSnapshot", () => {
   test("buffer clone round-trips RootNode field count", () => {
     const gff = new GFFObject();
