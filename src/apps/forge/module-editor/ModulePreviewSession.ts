@@ -296,7 +296,10 @@ export class ModulePreviewSession {
         }
         KotOR.GameState.module = undefined as any;
       }
-      KotOR.ModuleLoadCoordinator.UnloadModule();
+      // A preview that failed while packing never started the game: nothing to unload.
+      if(KotOR.GameState.Ready){
+        KotOR.ModuleLoadCoordinator.UnloadModule();
+      }
       KotOR.ResourceLoader.ClearCache(CacheScope.MODULE);
       KotOR.ForgePreviewHost.clearForgePreviewViewport();
       KotOR.EngineModeController.SetEngineMode(EngineMode.LOADING);
