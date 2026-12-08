@@ -25,7 +25,7 @@ import { CExoLocString } from "@core/resource/CExoLocString";
 import { VISObject } from "@core/resource/VISObject";
 import { ITextureLoaderQueuedRef } from "@engine/interface/loaders/ITextureLoaderQueuedRef";
 import { commitWorldTransform } from "@engine/render/worldMatrix";
-import { AreaRenderSettings } from "@engine/module/area/AreaRenderSettings";
+import { AreaRenderSettings, setColorFromAreWord } from "@engine/module/area/AreaRenderSettings";
 import type { IAreaPresentation } from "@engine/interface/module/IAreaPresentation";
 // import { MenuManager, TwoDAManager, PartyManager, GameObjectManager } from "@engine/managers";
 import { TextureLoader } from "@engine/loaders";
@@ -1104,7 +1104,8 @@ export class Area extends GameObject {
     }
 
     this.renderSettings.fog.set(fogOn, fogColor, fogNear, fogFar);
-    this.renderSettings.clearColor.setHex(fogColor);
+    // The game clears to the fog colour (a 0x00BBGGRR word like the others).
+    setColorFromAreWord(this.renderSettings.clearColor, fogColor);
     this.renderSettings.beamingAlpha = this.beamingProjectionAlpha;
     this.applyRenderSettings();
   }
