@@ -64,6 +64,50 @@ export function danglyWeights(node: OdysseyModelNodeDangly, vertexCount: number)
   return weights;
 }
 
+type MeshMaterial = Mesh['material'];
+
+/**
+ * A mesh's drawn alpha is its own (MDL alpha / alpha controller) times the
+ * fade of the whole model (destroy, death, stealth).
+ */
+interface MeshAlpha {
+  own: number;
+  fade: number;
+  /** Set while the fade made an opaque mesh blend; the state to restore. */
+  forced: { transparent: boolean; depthWrite: boolean } | null;
+}
+
+const meshAlphas = new WeakMap<MeshMaterial, MeshAlpha>();
+
+function meshAlpha(material: MeshMaterial): MeshAlpha {
+  let alpha = meshAlphas.get(material);
+  if (!alpha) {
+    alpha = { own: material.opacity, fade: 1, forced: null };
+    meshAlphas.set(material, alpha);
+  }
+  return alpha;
+}
+
+function applyMeshAlpha(material: MeshMaterial, alpha: MeshAlpha): void {
+  const value = alpha.own * alpha.fade;
+  if (material.opacity !== value) {
+    material.opacity = value;
+    material.markDataChanged();
+  }
+  if (value < 1 && !material.transparent) {
+    // An animated alpha keeps blending once it has dipped; a model fade lets go at 1.
+    if (alpha.fade < 1) alpha.forced = { transparent: material.transparent, depthWrite: material.depthWrite };
+    material.transparent = true;
+    material.depthWrite = false;
+    material.markStateChanged();
+  } else if (value >= 1 && alpha.forced) {
+    material.transparent = alpha.forced.transparent;
+    material.depthWrite = alpha.forced.depthWrite;
+    alpha.forced = null;
+    material.markStateChanged();
+  }
+}
+
 /** Alpha / self-illum controller target for a node's mesh. */
 export class GpuAnimatedMaterial implements IAnimatedMaterial {
   /** Animated self-illumination colour (shaded once materials support it). */
@@ -73,14 +117,10 @@ export class GpuAnimatedMaterial implements IAnimatedMaterial {
 
   setOpacity(value: number): void {
     const material = this.mesh.material;
-    if (material.opacity === value) return;
-    material.opacity = value;
-    material.markDataChanged();
-    if (value < 1 && !material.transparent) {
-      material.transparent = true;
-      material.depthWrite = false;
-      material.markStateChanged();
-    }
+    const alpha = meshAlpha(material);
+    if (alpha.own === value) return;
+    alpha.own = value;
+    applyMeshAlpha(material, alpha);
   }
 
   setSelfIllumColor(r: number, g: number, b: number): void {
@@ -362,7 +402,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   readonly effects: { update(delta: number): void }[] = [];
   /** Flips each update (fog LOD poses every other frame on it). */
   oddFrame = false;
-  /** Fade the game asked for (stealth, death); stored for its readers. */
+  /** Fade the game asked for (destroy, death, stealth); meshes and emitters draw with it. */
   opacity = 1;
   /** Loader options the game built the model with. */
   options: Record<string, unknown> = {};
@@ -955,8 +995,15 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   get hturn_g(): GpuOdysseyNode | undefined { return this.hturn ?? this.nodes.get('hturn_g'); }
   set hturn_g(node: GpuOdysseyNode | undefined) { this.hturn = node; }
 
+  /** Fade every mesh (an attached head's too) and the emitters by `opacity`. */
   setOpacity(opacity: number): void {
     this.opacity = opacity;
+    for (const mesh of this.meshes) {
+      const alpha = meshAlpha(mesh.material);
+      if (alpha.fade === opacity) continue;
+      alpha.fade = opacity;
+      applyMeshAlpha(mesh.material, alpha);
+    }
   }
 
   /** Node matrices recompose only when their transform changes, so freezing is a no-op. */

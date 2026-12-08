@@ -8,6 +8,12 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+/**
+ * Once a destroy fade starts the model loses 1/2000 of its alpha per ms, so
+ * the fade always takes two seconds whatever the fade-out wait was.
+ */
+export const DESTROY_FADE_LENGTH = 2.0;
+
 export class GameObjectDestructionService {
   constructor(
     private readonly host: GameObject,
@@ -18,8 +24,9 @@ export class GameObjectDestructionService {
     if(!this.host.willDestroy || this.host.destroyed) return;
     this.host.timeSinceDestroyStarted += delta;
     this.host.updateDestroyFade(delta);
-    const fadeLength = this.host.getFadeDuration();
-    const fadeEnd = this.host.noFadeOnDestroy ? 0 : this.host.delayUntilFade + fadeLength;
+    const fadeEnd = this.host.noFadeOnDestroy
+      ? 0
+      : this.getFadeStart() + DESTROY_FADE_LENGTH;
     if(this.host.timeSinceDestroyStarted >= Math.max(this.host.delayUntilDestroy, fadeEnd)){
       this.host.destroy();
     }
@@ -27,12 +34,23 @@ export class GameObjectDestructionService {
 
   updateDestroyFade(_delta: number = 0){
     if(this.host.noFadeOnDestroy || this.host.destroyed) return;
-    if(this.host.timeSinceDestroyStarted >= this.host.delayUntilFade){
-      const elapsed = this.host.timeSinceDestroyStarted - this.host.delayUntilFade;
-      const length = this.host.getFadeDuration();
-      this.host.setOpacity(length > 0 ? Math.max(0, 1 - elapsed / length) : 0);
+    if(this.host.timeSinceDestroyStarted >= this.getFadeStart()){
+      this.host.setOpacity(this.getDestroyFadeOpacity());
     }
   }
+
+  /** Destroy timer value at which the model starts fading. */
+  getFadeStart(): number {
+    return this.host.delayUntilFade + this.host.fadeOutTime;
+  }
+
+  getDestroyFadeOpacity(): number {
+    if(this.host.noFadeOnDestroy) return 1;
+    const elapsed = this.host.timeSinceDestroyStarted - this.getFadeStart();
+    if(elapsed <= 0) return 1;
+    return Math.max(0, 1 - elapsed / DESTROY_FADE_LENGTH);
+  }
+
 
   setWillDestroy(willDestroy: boolean){
     this.host.willDestroy = willDestroy;
@@ -48,12 +66,8 @@ export class GameObjectDestructionService {
     this.host.delayUntilFade = isCreature(this.host) || isPlaceable(this.host) ? delay : 0;
   }
 
-  setFadeDuration(duration: number){
-    this.host.fadeDuration = Math.max(0, duration);
-  }
-
-  getFadeDuration(defaultDuration: number): number {
-    return this.host.fadeDuration > 0 ? this.host.fadeDuration : defaultDuration;
+  setFadeOutTime(seconds: number){
+    this.host.fadeOutTime = Math.max(0, seconds || 0);
   }
 
   setNoFadeOnDestroy(noFade: boolean){

@@ -2445,7 +2445,8 @@ export class GameObject {
   delayUntilDestroy: number = 0;
 
   /**
-   * Delay until fade in seconds
+   * Seconds until the destroy event fires (DestroyObject fDelay /
+   * appearance DestroyObjectDelay). The fade-out wait starts from here.
    */
   delayUntilFade: number = 0;
 
@@ -2454,13 +2455,14 @@ export class GameObject {
    */
   noFadeOnDestroy: boolean = false;
 
-  /** creature ctor SetFadeOutTime(8000). */
+  /** Default fade-out wait for creatures, in seconds. */
   static FADE_TIME: number = 8.0;
 
   /**
-   * Fade-out length in seconds (SetFadeOutTime default 8000ms).
+   * Seconds to hold the model fully visible after the destroy event before
+   * it starts fading (DestroyObject fDelayUntilFade / FadeDelayOnDeath).
    */
-  fadeDuration: number = 8.0;
+  fadeOutTime: number = GameObject.FADE_TIME;
 
   setWillDestroy(willDestroy: boolean){
     return this.destructionService.setWillDestroy(willDestroy);
@@ -2474,12 +2476,13 @@ export class GameObject {
     return this.destructionService.setDelayUntilFade(delay);
   }
 
-  setFadeDuration(duration: number){
-    return this.destructionService.setFadeDuration(duration);
+  setFadeOutTime(seconds: number){
+    return this.destructionService.setFadeOutTime(seconds);
   }
 
-  getFadeDuration(): number {
-    return this.destructionService.getFadeDuration(GameObject.FADE_TIME);
+  /** Model opacity for the destroy fade at the current destroy timer. */
+  getDestroyFadeOpacity(): number {
+    return this.destructionService.getDestroyFadeOpacity();
   }
 
   setNoFadeOnDestroy(noFade: boolean){

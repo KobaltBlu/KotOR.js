@@ -3532,22 +3532,21 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.FLOAT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, number]){
-      // ExecuteCommandDestroyObject:
-      // SetDeleteNoFade(bNoFade); SetFadeOutTime(fFadeOut*1000); Event 0xb after fDelay ms.
       if(!args[0]){
         return;
       }
+      // The destroy event fires after fDelay. Unless bNoFade is set the model
+      // then stays visible for fDelayUntilFade and fades out over two
+      // seconds; the default arguments still fade.
       if(isCreature(args[0]) || isPlaceable(args[0])){
-        const fDelay = typeof args[1] === 'number' ? args[1] : 0;
+        const fDelay = typeof args[1] === 'number' && args[1] > 0 ? args[1] : 0;
         const bNoFade = !!args[2];
-        const fFadeOut = typeof args[3] === 'number' ? args[3] : 0;
-        // SetFadeOutTime(0) / bNoFade â†’ remove after fDelay with no fade length.
-        const skipFade = bNoFade || fFadeOut <= 0;
+        const fDelayUntilFade = typeof args[3] === 'number' && args[3] > 0 ? args[3] : 0;
         args[0].setWillDestroy(true);
-        args[0].setNoFadeOnDestroy(skipFade);
-        args[0].setFadeDuration(skipFade ? 0 : fFadeOut);
+        args[0].setNoFadeOnDestroy(bNoFade);
+        args[0].setFadeOutTime(fDelayUntilFade);
         args[0].setDelayUntilFade(fDelay);
-        args[0].setDelayUntilDestroy(fDelay + (skipFade ? 0 : fFadeOut));
+        args[0].setDelayUntilDestroy(fDelay);
         return;
       }
       // An item goes when the destroy event runs, after this script: a
