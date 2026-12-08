@@ -31,6 +31,8 @@ import { AILevel } from "@core/enums/module/AILevel";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
 import { partyFollowPath } from "@engine/pathfinding/party-follow-path";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
+import { hasWalkLineClear } from "@engine/pathfinding/walk-line-clear";
+import { computeJoinPosition } from "@engine/managers/party-join-placement";
 import { SaveLoadAudit } from "@engine/save/SaveLoadAudit";
 import { CreatureClass } from "@engine/combat/CreatureClass";
 import { TalentFeat } from "@engine/talents/TalentFeat";
@@ -1249,6 +1251,55 @@ export class PartyManager {
     PartyManager.RebuildPortraitOrder();
 
     await PartyManager.LoadPartyMember(arrayLength - 1);
+
+    const joined = PartyManager.GetPartyMemberByNPCId(npcId);
+    if(joined){
+      PartyManager.PlaceJoinedMemberNearLeader(joined);
+    }
+  }
+
+  static #joinPos = new Vector3();
+  static #joinOpen = new Vector3();
+
+  /**
+   * A companion picked on the party selection screen appears beside the
+   * leader (on the follow trail, or in formation), facing the leader's way,
+   * with no leftover actions or path.
+   */
+  static PlaceJoinedMemberNearLeader(creature: Creature){
+    const leader = PartyManager.party[0];
+    if(!leader || leader === creature) return;
+    const area = leader.area ?? GameState.module?.area;
+
+    let index = PartyManager.party.indexOf(creature);
+    if(index < 1) index = 1;
+    if(index > 2) index = 2;
+
+    computeJoinPosition(
+      leader.position,
+      leader.rotation.z,
+      PartyManager.getFormationOffsets()[index],
+      index,
+      {
+        followGoal: (i, out) => partyFollowPath.getFollowGoal(i, out),
+        findOpen: (center, out) => {
+          if(!findOpenWalkLocation(area, center, PartyManager.#joinOpen, { radius: 5, owner: creature })) return false;
+          out.copy(PartyManager.#joinOpen);
+          return true;
+        },
+        lineClear: (from, to) => !area || hasWalkLineClear(area, from, to, {
+          owner: creature,
+          allowPartyCreatures: true,
+        }).ok,
+      },
+      PartyManager.#joinPos
+    );
+
+    creature.position.copy(PartyManager.#joinPos);
+    creature.setFacing(leader.rotation.z, true);
+    creature.clearAllActions(true);
+    creature.setComputedPath?.(undefined);
+    creature.getCurrentRoom();
   }
 
   /**
