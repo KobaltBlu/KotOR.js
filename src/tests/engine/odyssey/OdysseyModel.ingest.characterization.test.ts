@@ -5,8 +5,8 @@
  * MDL source passthrough. Full MDL rewrite from parsed data is not implemented —
  * see OdysseyModelBinaryWriter (preferSourceMdl + sourceMdl required).
  *
- * Committed fixtures under ./fixtures/ keep CI green without a game install.
- * Optional paths (exports/k1/mdl ASCII dumps, KEY/BIF binary) are guarded with
+ * Test models are built in memory (see tests/helpers/testOdysseyModel), so no
+ * game files are needed. Optional paths (exports/k1/mdl ASCII dumps, KEY/BIF binary) are guarded with
  * fs.existsSync and skip when absent.
  *
  * @jest-environment node
@@ -28,12 +28,12 @@ import { parseOdysseyModelAscii } from '@engine/odyssey/export/odysseyModelAscii
 import type { OdysseyModelNode } from '@engine/odyssey/OdysseyModelNode';
 import { OdysseyModelNodeMesh } from '@engine/odyssey/OdysseyModelNodeMesh';
 import { OdysseyModelNodeType } from '@core/enums/odyssey/OdysseyModelNodeType';
+import { buildTestModelBuffers, TEST_QUAD_FACES, TEST_QUAD_VERTICES } from '@/tests/helpers/testOdysseyModel';
 
-const FIXTURE_DIR = path.resolve(__dirname, 'fixtures');
-const EMPTY_MDL = path.join(FIXTURE_DIR, 'empty.mdl');
-const EMPTY_MDX = path.join(FIXTURE_DIR, 'empty.mdx');
-const DOR_MDL = path.join(FIXTURE_DIR, 'dor_ukn02.mdl');
-const DOR_MDX = path.join(FIXTURE_DIR, 'dor_ukn02.mdx');
+/** Root-only model. */
+const EMPTY = buildTestModelBuffers({ name: 'test_empty' });
+/** Root dummy plus one textured quad trimesh. */
+const QUAD = buildTestModelBuffers({ name: 'test_panel', meshName: 'quad01' });
 const EXPORTS_MDL_ASCII_DIR = path.resolve(__dirname, '../../../../exports/k1/mdl');
 
 const K1_CANDIDATES = [
@@ -49,10 +49,6 @@ type NodeShape = {
   nodeType: number;
   controllerCount: number;
 };
-
-function readU8(filePath: string): Uint8Array {
-  return new Uint8Array(fs.readFileSync(filePath));
-}
 
 function collectNodeShapes(model: OdysseyModel): NodeShape[] {
   const out: NodeShape[] = [];
@@ -140,11 +136,7 @@ describe('OdysseyModel ingest characterization', () => {
       /not implemented/i,
     );
 
-    if (!fs.existsSync(EMPTY_MDL)) {
-      return;
-    }
-    const mdl = readU8(EMPTY_MDL);
-    const mdx = fs.existsSync(EMPTY_MDX) ? readU8(EMPTY_MDX) : new Uint8Array(0);
+    const { mdl, mdx } = EMPTY;
     const withSource = OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: true });
     expect(withSource.sourceMdl?.length).toBeGreaterThan(0);
     expect(() =>
@@ -156,29 +148,20 @@ describe('OdysseyModel ingest characterization', () => {
     expect(() => OdysseyModelBinaryWriter.write(withoutSource)).toThrow(/not implemented/i);
   });
 
-  it('FromBuffers loads committed empty.mdl fixture when present', () => {
-    if (!fs.existsSync(EMPTY_MDL)) {
-      console.warn('skip: fixtures/empty.mdl missing');
-      return;
-    }
-    const mdl = readU8(EMPTY_MDL);
-    const mdx = fs.existsSync(EMPTY_MDX) ? readU8(EMPTY_MDX) : new Uint8Array(0);
+  it('FromBuffers loads a root-only model', () => {
+    const { mdl, mdx } = EMPTY;
     const model = OdysseyModel.FromBuffers(mdl, mdx);
-    expect(model.geometryHeader.modelName).toBe('empty');
+    expect(model.geometryHeader.modelName).toBe('test_empty');
     expect(model.rootNode).toBeTruthy();
-    expect(model.rootNode.name).toBe('empty');
+    expect(model.rootNode.name).toBe('test_empty');
     expect(model.animations.length).toBe(0);
     expect(model.sourceMdl?.length).toBe(mdl.length);
   });
 
-  it('binary → ASCII → parse preserves node names, types, and animation count (dor_ukn02 fixture)', () => {
-    if (!fs.existsSync(DOR_MDL)) {
-      console.warn('skip: fixtures/dor_ukn02.mdl missing');
-      return;
-    }
-    const mdl = readU8(DOR_MDL);
-    const mdx = fs.existsSync(DOR_MDX) ? readU8(DOR_MDX) : new Uint8Array(0);
+  it('binary → ASCII → parse preserves node names, types, and animation count (quad model)', () => {
+    const { mdl, mdx } = QUAD;
     const binaryModel = OdysseyModel.FromBuffers(mdl, mdx);
+    expect(collectNodeShapes(binaryModel).map((n) => n.name)).toEqual(['test_panel', 'quad01']);
     const ascii = exportOdysseyModelAscii(binaryModel);
     const parsed = parseOdysseyModelAscii(ascii);
 
@@ -200,6 +183,8 @@ describe('OdysseyModel ingest characterization', () => {
     const parsedMesh = firstMeshNode(parsed);
     expect(binMesh).toBeTruthy();
     expect(parsedMesh).toBeTruthy();
+    expect(Array.from(binMesh!.faceIndices)).toEqual(TEST_QUAD_FACES);
+    expect(Array.from(binMesh!.vertices as Float32Array)).toEqual(TEST_QUAD_VERTICES);
     expect(parsedMesh!.vertices).toBeInstanceOf(Float32Array);
     expect(parsedMesh!.faceIndices).toBeInstanceOf(Uint16Array);
     expect(parsedMesh!.faceMaterialIndices).toBeInstanceOf(Uint32Array);
@@ -218,12 +203,7 @@ describe('OdysseyModel ingest characterization', () => {
   });
 
   it('OdysseyModelBinaryMdxWriter regenerates aligned MDX; toBinaryBuffers uses MDL passthrough', () => {
-    if (!fs.existsSync(DOR_MDL) || !fs.existsSync(DOR_MDX)) {
-      console.warn('skip: dor_ukn02 mdl/mdx fixtures missing');
-      return;
-    }
-    const mdl = readU8(DOR_MDL);
-    const mdx = readU8(DOR_MDX);
+    const { mdl, mdx } = QUAD;
     expect(mdx.length).toBeGreaterThan(0);
 
     const model = OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: true });
@@ -257,19 +237,14 @@ describe('OdysseyModel ingest characterization', () => {
     expect(collectNodeShapes(model).map((n) => n.name)).toEqual(['empty']);
     expect(model.animations.length).toBe(0);
 
-    // When the committed binary fixture exists, compare ASCII-export shape to FromBuffers.
-    if (fs.existsSync(EMPTY_MDL)) {
-      const fromBin = OdysseyModel.FromBuffers(
-        readU8(EMPTY_MDL),
-        fs.existsSync(EMPTY_MDX) ? readU8(EMPTY_MDX) : new Uint8Array(0),
-      );
-      const reExported = exportOdysseyModelAscii(fromBin);
-      const reParsed = parseOdysseyModelAscii(reExported);
-      expect(collectNodeShapes(reParsed).map((n) => n.name)).toEqual(
-        collectNodeShapes(fromBin).map((n) => n.name),
-      );
-      expect(reParsed.animations.length).toBe(fromBin.animations.length);
-    }
+    // Compare ASCII-export shape to FromBuffers for the root-only model.
+    const fromBin = OdysseyModel.FromBuffers(EMPTY.mdl, EMPTY.mdx);
+    const reExported = exportOdysseyModelAscii(fromBin);
+    const reParsed = parseOdysseyModelAscii(reExported);
+    expect(collectNodeShapes(reParsed).map((n) => n.name)).toEqual(
+      collectNodeShapes(fromBin).map((n) => n.name),
+    );
+    expect(reParsed.animations.length).toBe(fromBin.animations.length);
   });
 
   it('optionally loads dor_ukn02 binary via KEY when a KotOR I install is present', async () => {
@@ -306,10 +281,6 @@ describe('OdysseyModel ingest characterization', () => {
       const model = OdysseyModel.FromBuffers(mdlBuf, mdxBuf);
       expect(model.geometryHeader.modelName).toBe('dor_ukn02');
       expect(collectNodeShapes(model).map((n) => n.name)).toEqual(['dor_ukn02', 'splane06']);
-
-      if (fs.existsSync(DOR_MDL)) {
-        expect(mdlBuf.length).toBe(fs.statSync(DOR_MDL).size);
-      }
     } finally {
       ApplicationProfile.ENV = prevEnv;
       ApplicationProfile.directory = prevDir;

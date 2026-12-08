@@ -5,8 +5,6 @@
  * animation manager posing those nodes, and skin palettes bound through
  * GatherBones slots.
  */
-import * as fs from "fs";
-import * as path from "path";
 import { describe, expect, it, jest } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { DanglyMode, type Mesh } from "@gpu";
@@ -18,6 +16,7 @@ import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { GpuOdysseyModel, GpuOdysseyNode } from "@engine/render/gpu/GpuOdysseyModel";
 import { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { buildTestModelBuffers } from "@/tests/helpers/testOdysseyModel";
 
 const textures = {
   load: async (): Promise<null> => null,
@@ -26,7 +25,6 @@ const textures = {
   bindLightmap: (): void => undefined,
 } as unknown as GpuTextureCache;
 
-const FIXTURES = path.resolve(__dirname, "../engine/odyssey/fixtures");
 
 function node(name: string, nameIndex: number, extra: Record<string, unknown> = {}, children: unknown[] = []): any {
   return {
@@ -274,12 +272,10 @@ describe("GpuOdysseyModel", () => {
   });
 
   it("builds nodes and meshes from a binary MDL", async () => {
-    const mdl = OdysseyModel.FromBuffers(
-      new Uint8Array(fs.readFileSync(path.join(FIXTURES, "dor_ukn02.mdl"))),
-      new Uint8Array(fs.readFileSync(path.join(FIXTURES, "dor_ukn02.mdx"))),
-    );
+    const quad = buildTestModelBuffers({ name: "test_panel", meshName: "quad01" });
+    const mdl = OdysseyModel.FromBuffers(quad.mdl, quad.mdx);
     const model = await GpuOdysseyModel.create(mdl, textures);
-    expect([...model.nodes.keys()]).toEqual(["dor_ukn02", "splane06"]);
+    expect([...model.nodes.keys()]).toEqual(["test_panel", "quad01"]);
     const meshes: Mesh[] = [];
     model.traverse((n) => { if ((n as Mesh).isMesh) meshes.push(n as Mesh); });
     expect(meshes.length).toBeGreaterThan(0);
