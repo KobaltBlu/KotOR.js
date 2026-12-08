@@ -12,6 +12,8 @@ import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import odysseyWaterSource from "@engine/render/gpu/shaders/odysseyWater.wgsl";
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
 import { registerWaterMaterial } from "@engine/render/gpu/GpuWater";
+import { Matrix4, Vector3 } from "@math";
+import { bakeStaticVertexLight, takesStaticVertexLight, type StaticVertexLight } from "@engine/render/gpu/GpuStaticVertexLighting";
 
 export const ODYSSEY_STATIC_SHADER = 'odysseyStatic';
 
@@ -61,6 +63,12 @@ export interface GpuModelBuildOptions extends OdysseyMaterialOptions {
   bundleGroup?: string | number;
   /** Leave these mesh nodes out (a room's animated meshes, drawn by its live model). */
   exclude?: (node: OdysseyModelNode) => boolean;
+  /**
+   * Area rooms: the scene's static lights, baked into the vertices of meshes
+   * without a lightmap, with the model placed at `origin`.
+   */
+  staticLights?: readonly StaticVertexLight[];
+  origin?: Vector3;
 }
 
 const MDX_TANGENTS = OdysseyModelMDXFlag.TANGENT1 | OdysseyModelMDXFlag.TANGENT2 | OdysseyModelMDXFlag.TANGENT3 | OdysseyModelMDXFlag.TANGENT4;
@@ -76,6 +84,8 @@ export function isOdysseyMeshLit(node: Pick<OdysseyModelNodeMesh, 'MDXDataBitmap
   return ((node.MDXDataBitmap ?? 0) & MDX_TANGENTS) !== 0 || !!node.flagShadow || !!options.castShadow;
 }
 
+const UNIT_SCALE = new Vector3(1, 1, 1);
+
 /** Interleaved static vertex: position, normal, uv, uv1 (lightmap). */
 const FLOATS_PER_VERTEX = 10;
 const STRIDE = FLOATS_PER_VERTEX * 4;
@@ -90,19 +100,21 @@ export async function buildGpuModel(model: OdysseyModel, options: GpuModelBuildO
   root.name = model.geometryHeader?.modelName ?? '';
   const pending: Promise<void>[] = [];
   options = { ...options, fogged: options.fogged ?? isModelFogged(model) };
-  const visit = (source: OdysseyModelNode, parent: Node) => {
+  const origin = options.origin;
+  const visit = (source: OdysseyModelNode, parent: Node, parentWorld: Matrix4) => {
     const node = new Node();
     node.name = source.name ?? '';
     node.position.set(source.position.x, source.position.y, source.position.z);
     node.quaternion.set(source.quaternion.x, source.quaternion.y, source.quaternion.z, source.quaternion.w);
     parent.add(node);
+    const world = new Matrix4().multiplyMatrices(parentWorld, new Matrix4().compose(node.position, node.quaternion, UNIT_SCALE));
     if (isStaticMesh(source) && !options.exclude?.(source)) {
-      const mesh = buildStaticMesh(source as OdysseyModelNodeMesh, options, pending);
+      const mesh = buildStaticMesh(source as OdysseyModelNodeMesh, options, pending, world);
       if (mesh) node.add(mesh);
     }
-    for (const child of source.children ?? []) visit(child, node);
+    for (const child of source.children ?? []) visit(child, node, world);
   };
-  if (model.rootNode) visit(model.rootNode, root);
+  if (model.rootNode) visit(model.rootNode, root, new Matrix4().makeTranslation(origin?.x ?? 0, origin?.y ?? 0, origin?.z ?? 0));
   await Promise.all(pending);
   return root;
 }
@@ -134,7 +146,7 @@ export function interleaveStaticVertices(node: Pick<OdysseyModelNodeMesh, 'verti
   return out;
 }
 
-function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptions, pending: Promise<void>[]): Mesh | null {
+function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptions, pending: Promise<void>[], world?: Matrix4): Mesh | null {
   const vertices = interleaveStaticVertices(node);
   const geometry = new Geometry();
   geometry.name = node.name ?? '';
@@ -143,7 +155,15 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   geometry.setAttribute('uv', vertices, 2, { stride: STRIDE, offset: 24 });
   geometry.setAttribute('uv1', vertices, 2, { stride: STRIDE, offset: 32 });
   setOdysseyIndex(geometry, node, vertices.length / FLOATS_PER_VERTEX, !!options.castShadow);
-  const mesh = new Mesh(geometry, createOdysseyMaterial(node, options.textures, pending, options));
+  const vertexLit = !!(options.static && options.staticLights && world && takesStaticVertexLight(node));
+  const staticLight = vertexLit ? bakeStaticVertexLight(node, world!, options.staticLights!) : null;
+  if (staticLight) geometry.setAttribute('staticLight', staticLight, 3);
+  const material = createOdysseyMaterial(node, options.textures, pending, options);
+  // Without a static vertex light the mesh takes only the scene's faded
+  // dynamic-only lights, like lightmapped geometry with nothing baked.
+  if (staticLight) material.defines.USE_STATIC_LIGHT = true;
+  else if (vertexLit) material.defines.USE_DYNAMIC_ONLY_LIGHTS = true;
+  const mesh = new Mesh(geometry, material);
   mesh.name = node.name ?? '';
   mesh.static = !!options.static;
   mesh.castShadow = !!options.castShadow;
@@ -338,8 +358,6 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     material.reflectedGlow = true;
   }
   if (options.receiveShadow) material.defines.USE_SHADOWS = true;
-  // Static (room) geometry that is lit shades with the scene's prioritized lights.
-  if (options.static) material.defines.USE_ROOM_LIGHTS = true;
   if (options.fogged === false) {
     material.defines.IGNORE_FOG = true;
     material.backdrop = true;
@@ -368,7 +386,7 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   if (material.transparent) material.depthWrite = false;
   // Hidden until its textures arrive, so a mesh never flashes untextured.
   material.visible = false;
-  const textured = applyOdysseyTextures(material, map, lightmap, textures, variation ? mdlMap : '', options.envMapOverride);
+  const textured = applyOdysseyTextures(material, map, lightmap, textures, variation ? mdlMap : '', options.envMapOverride, !!options.static);
   const loaded = node.dirtEnabled ? Promise.all([textured, applyDirt(material, node, textures)]).then((): void => undefined) : textured;
   // Hologram-hidden parts stay invisible.
   pending.push(options.hologram && node.hideInHolograms ? loaded.then(() => { material.visible = false; }) : loaded);
@@ -486,7 +504,7 @@ export function isTextureName(name: string): boolean {
  * rules (TXI / TPC header), bind the TXI's environment cube map, and show
  * the material once everything is bound.
  */
-export async function applyOdysseyTextures(material: Material, map: string, lightmap: string, textures: GpuTextureCache, fallbackMap = '', envMapOverride = ''): Promise<void> {
+export async function applyOdysseyTextures(material: Material, map: string, lightmap: string, textures: GpuTextureCache, fallbackMap = '', envMapOverride = '', staticGeometry = false): Promise<void> {
   const loadDiffuse = async (): Promise<Awaited<ReturnType<GpuTextureCache['load']>>> => {
     const found = isTextureName(map) ? await textures.load(map) : null;
     return found ?? (isTextureName(fallbackMap) ? textures.load(fallbackMap) : null);
@@ -508,7 +526,12 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
     // they write no depth, so an opaque surface behind one drawn later would
     // paint over its glow.
     if (a.additive) { material.blending = 'additive'; material.transparent = true; material.depthWrite = false; }
-    if (a.decal) material.side = 'double';
+    if (a.decal) {
+      material.side = 'double';
+      // Static lighting starts decals at full white: they draw unlit.
+      delete material.defines.USE_STATIC_LIGHT;
+      delete material.defines.USE_DYNAMIC_ONLY_LIGHTS;
+    }
     const bump = await applyBumpMap(material, diffuse.txi, textures);
     if (bump && typeof diffuse.txi.waterAlpha === 'number') applyWater(material, bump, diffuse.txi.waterAlpha);
     const envName = resolveEnvMapName(envMapOverride || diffuse.txi.envMapTexture, textures.defaultEnvMap);
@@ -517,8 +540,8 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
       material.setTexture('envMap', { texture: env.uploaded.texture, dimension: 'cube', sampler: ENVMAP_SAMPLER });
       material.defines.USE_ENVMAP = true;
       material.params[6] = typeof diffuse.txi.envMapAlpha === 'number' ? diffuse.txi.envMapAlpha : 1;
-      // Reflective meshes are lit (unless baked).
-      if (!baked) material.defines.USE_LIGHTING = true;
+      // Reflective objects are lit (unless baked); static geometry keeps its static vertex light.
+      if (!baked && !staticGeometry) material.defines.USE_LIGHTING = true;
     }
   }
   if (baked) {
