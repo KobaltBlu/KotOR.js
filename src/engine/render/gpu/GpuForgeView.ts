@@ -412,10 +412,11 @@ export class GpuForgeView {
       lines.axes(_center, ((2 * GIZMO_PIXELS) / height) * halfHeight, right, up);
       const handle = source.transformGizmo;
       if (handle) {
-        // Constant on screen: scaled with distance and field of view.
+        // A fixed size on screen: from its depth along the view, in CSS pixels.
         const p = handle.position;
-        const distance = Math.hypot(p.x - e[12], p.y - e[13], p.z - e[14]);
-        lines.transformGizmo(handle, transformGizmoUnit(distance, fov, handle.size), right, up);
+        const depth = (p.x - e[12]) * forward.x + (p.y - e[13]) * forward.y + (p.z - e[14]) * forward.z;
+        const cssHeight = this.canvas.clientHeight || height;
+        lines.transformGizmo(handle, transformGizmoUnit(depth, fov, cssHeight, handle.size), right, up);
       }
     }
     source.drawOverlayLines?.(lines);

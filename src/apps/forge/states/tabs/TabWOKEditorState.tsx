@@ -701,7 +701,6 @@ export class TabWOKEditorState extends TabState {
         const controls = this.ui3DRenderer.transformControls;
         if(controls){
           controls.attach(helper);
-          controls.size = 0.5;
         }
       }else{
         helper.userData.color = 0x000000;

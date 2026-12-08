@@ -139,7 +139,7 @@ const UP_AXIS = new Vector3(0, 0, 1);
 export class TabModuleEditorState extends TabState {
 
   tabName: string = `Module Editor`;
-  controlMode: TabModuleEditorControlMode = TabModuleEditorControlMode.ADD_GAME_OBJECT;
+  controlMode: TabModuleEditorControlMode = TabModuleEditorControlMode.SELECT;
   selectedGameObjectType: GameObjectType | undefined;
   selectedBlueprintResRef: string = '';
   tabMode: ModuleEditorTabMode = ModuleEditorTabMode.EDIT;
@@ -400,8 +400,8 @@ export class TabModuleEditorState extends TabState {
     }
 
     this.initEditorKernel();
-    // Sync tool service / selection flags for the default Place mode.
-    this.setControlMode(TabModuleEditorControlMode.ADD_GAME_OBJECT);
+    // Open on Select, as other editors do: clicks pick, nothing is placed until a blueprint is armed.
+    this.setControlMode(TabModuleEditorControlMode.SELECT);
   }
 
   private initEditorKernel(): void {
@@ -1422,7 +1422,6 @@ export class TabModuleEditorState extends TabState {
         // Attach transform controls to the handle root (not fill/outline child)
         this.ui3DRenderer.transformControls.detach();
         this.ui3DRenderer.transformControls.attach(handleRoot);
-        this.ui3DRenderer.transformControls.size = 0.25;
         return;
       }
     }
@@ -1753,7 +1752,6 @@ export class TabModuleEditorState extends TabState {
         this.setControlMode(TabModuleEditorControlMode.TRANSFORM_CONTROL);
       }
       this.ui3DRenderer.transformControls.attach(gameObject.container);
-      this.ui3DRenderer.transformControls.size = 0.5;
       this.updateTransformControlHelpers(gameObject);
       this.beginMultiSelectTransformTracking();
     }

@@ -7,10 +7,18 @@
 type Vec3 = [number, number, number];
 type QuatLike = { x: number; y: number; z: number; w: number } | null | undefined;
 
-/** World units per unit of handle shape: constant on screen for the camera's distance and field of view. */
-export function transformGizmoUnit(distance: number, fovDegrees: number, size: number): number {
-  const factor = distance * Math.min(1.9 * Math.tan((fovDegrees * Math.PI) / 360), 7);
-  return (factor * size) / 4;
+/** Screen pixels per unit of handle shape at size 1 (a move arm is 0.6 units, so about 100 px). */
+export const GIZMO_UNIT_PIXELS = 170;
+
+/**
+ * World units per unit of handle shape, so the handle is the same number of
+ * pixels on screen whatever the camera's distance, field of view or the
+ * viewport's size. `depth` is the handle's distance along the view direction
+ * and `viewportHeight` the viewport's height in CSS pixels.
+ */
+export function transformGizmoUnit(depth: number, fovDegrees: number, viewportHeight: number, size: number): number {
+  const worldPerPixel = (2 * Math.max(depth, 1e-4) * Math.tan((fovDegrees * Math.PI) / 360)) / Math.max(viewportHeight, 1);
+  return worldPerPixel * GIZMO_UNIT_PIXELS * size;
 }
 
 /** A grabbable part: polyline points (pairs form segments), or a closed area for plane squares. */

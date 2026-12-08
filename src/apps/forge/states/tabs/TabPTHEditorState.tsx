@@ -492,7 +492,6 @@ export class TabPTHEditorState extends TabState {
       const mesh = this.pointMeshes[pointIndex];
       if(mesh){
         controls.attach(mesh);
-        controls.size = 0.5;
         controls.showZ = false;
       }
     }
