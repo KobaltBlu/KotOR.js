@@ -27,6 +27,7 @@ import { GamepadButtonGlyphs, placeButtonGlyphs, type GlyphPlacement } from "@en
 import { GamepadQuickMenu, type QuickMenuAvailability, type QuickMenuEntry } from "@engine/controls/GamepadQuickMenu";
 import { Mouse } from "@engine/controls/Mouse";
 import { minigamePrimaryPress } from "@engine/controls/minigamePrimaryPress";
+import { padCameraLookAllowed } from "@engine/controls/padCameraLook";
 import { KeyMapper } from "@engine/controls/KeyMapper";
 import type { KeyInput } from "@engine/controls/KeyInput";
 import { AnalogInput } from "@engine/controls/AnalogInput";
@@ -1928,12 +1929,8 @@ export class IngameControls {
 
     // Chase / combat camera: right stick yaw+pitch (pad look; not FreeLook-only).
     // Yaw runs through the keyboard turn ramp (Keyboard Camera DPS, ~200°/s);
-    // tilt uses camerastyle FL_TiltSpeed (~60°/s).
-    if(
-      GameState.State == EngineState.RUNNING &&
-      GameState.Mode == EngineMode.INGAME &&
-      currentMenu == GameState.MenuManager.InGameOverlay
-    ){
+    // tilt uses camerastyle FL_TiltSpeed (~60°/s). Works while paused too.
+    if(padCameraLookAllowed(GameState.State, GameState.Mode, currentMenu == GameState.MenuManager.InGameOverlay)){
       const rx = this.gamePad.stick_r_x.value;
       const ry = this.gamePad.stick_r_y.value;
       if(rx){
