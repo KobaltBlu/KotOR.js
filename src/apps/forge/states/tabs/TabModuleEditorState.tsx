@@ -95,6 +95,9 @@ export function sameModuleSnapshot(a?: ModuleEditorSnapshot, b?: ModuleEditorSna
     && sameBytes(a.lyt, b.lyt) && sameBytes(a.vis, b.vis);
 }
 
+/** Object types that are placed from a blueprint (.ut*), so need one picked first. */
+const TYPES_PLACED_FROM_BLUEPRINTS = [GameObjectType.CREATURE, GameObjectType.DOOR, GameObjectType.ENCOUNTER, GameObjectType.ITEM, GameObjectType.PLACEABLE, GameObjectType.SOUND, GameObjectType.STORE, GameObjectType.TRIGGER, GameObjectType.WAYPOINT];
+
 /** A viewport scene node (as opposed to a ForgeGameObject). */
 function isSceneNode(object: unknown): object is KotOR.Gpu.Node {
   return !!object && (object as { isObject3D?: boolean }).isObject3D === true;
@@ -794,7 +797,7 @@ export class TabModuleEditorState extends TabState {
   }
 
   updateGhostPreview(): void {
-    if(this.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT || !this.selectedGameObjectType){
+    if(this.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT || !this.hasPlacementChoice()){
       if(this.ghostPreviewMesh){
         this.ghostPreviewMesh.visible = false;
       }
@@ -1339,17 +1342,22 @@ export class TabModuleEditorState extends TabState {
     this.processEventListener('onPreviewSpawnModeChange', [this.previewSpawnMode]);
   }
 
+  /** Whether something is chosen to place: a type, and a blueprint for the types placed from one. */
+  hasPlacementChoice(): boolean {
+    const type = this.selectedGameObjectType;
+    if(!type) return false;
+    return !TYPES_PLACED_FROM_BLUEPRINTS.includes(type) || !!this.selectedBlueprintResRef;
+  }
+
   placeGameObject(position: Vector3, options?: { oneShot?: boolean }){
     if(!this.module?.area || !this.selectedGameObjectType){
       return;
     }
 
-    const typesThatUseBlueprints = [GameObjectType.CREATURE, GameObjectType.DOOR, GameObjectType.ENCOUNTER, GameObjectType.ITEM, GameObjectType.PLACEABLE, GameObjectType.SOUND, GameObjectType.STORE, GameObjectType.TRIGGER, GameObjectType.WAYPOINT];
-    const useBlueprintLoader = typesThatUseBlueprints.includes(this.selectedGameObjectType);
     const placedType = this.selectedGameObjectType;
     const placedResRef = this.selectedBlueprintResRef;
 
-    if(useBlueprintLoader && !this.selectedBlueprintResRef){
+    if(!this.hasPlacementChoice()){
       return;
     }
 
@@ -1379,7 +1387,7 @@ export class TabModuleEditorState extends TabState {
 
     // Load all async loaders
     (async () => {
-      if(useBlueprintLoader){
+      if(TYPES_PLACED_FROM_BLUEPRINTS.includes(placedType)){
         await gameObject.loadBlueprint();
       }
       await gameObject.load();

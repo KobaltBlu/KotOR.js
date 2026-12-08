@@ -70,9 +70,15 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       <div className="info-overlay module-editor-overlay">
         <b>{previewing ? 'Playable Preview (Esc to exit)' : modeLabels[tab.controlMode]}</b><br />
         {previewing && <span>GameState.module is live — walk and interact in the area</span>}
-        {!previewing && placing && (
+        {!previewing && placing && !tab.hasPlacementChoice() && (
           <>
-            <span>{tab.selectedGameObjectType}: {tab.selectedBlueprintResRef || 'untitled'}</span><br />
+            <span>Pick what to place from the toolbar</span><br />
+            <span>Esc: cancel</span>
+          </>
+        )}
+        {!previewing && placing && tab.hasPlacementChoice() && (
+          <>
+            <span>{tab.selectedGameObjectType}{tab.selectedBlueprintResRef ? `: ${tab.selectedBlueprintResRef}` : ''}</span><br />
             <span style={{ color: tab.previewValid ? '#66ff88' : '#ff6666' }}>
               {tab.previewValid ? 'Valid placement' : 'Invalid placement'}
             </span><br />
