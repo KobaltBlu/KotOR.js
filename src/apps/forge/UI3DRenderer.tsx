@@ -658,6 +658,19 @@ export class UI3DRenderer extends EventListenerModel {
    */
   public sceneBoundsProvider?: (out: Box3) => boolean;
 
+  /**
+   * Optional heading (radians about +Z, 0 = +X) that overview views face, e.g.
+   * the direction the player enters the module. The isometric and default
+   * views then look from behind it, and Top turns it to screen-up. Returns
+   * null when there is none, and the views use the world axes.
+   */
+  public viewHeadingProvider?: () => number | null;
+
+  private viewHeading(): number | null {
+    const heading = this.viewHeadingProvider?.();
+    return typeof heading === 'number' && Number.isFinite(heading) ? heading : null;
+  }
+
   public fitCameraToScene(offset: number = 1.25): boolean {
     if (!this.camera || !this.orbitControls) return false;
     if (this.sceneBoundsProvider?.(this.#focusScratchBox) && !this.#focusScratchBox.isEmpty()) {
@@ -721,10 +734,22 @@ export class UI3DRenderer extends EventListenerModel {
         direction.set(0, -1, 0);
         break;
       case CameraView.Orthogonal:
-      case CameraView.Default:
-        // Isometric view: normalized vector for equal distance on all axes
-        direction.set(1, 1, 1).normalize();
+      case CameraView.Default: {
+        const heading = this.viewHeading();
+        if (heading === null) {
+          // Isometric view: normalized vector for equal distance on all axes
+          direction.set(1, 1, 1).normalize();
+        } else {
+          // The same isometric elevation, looking along the heading from behind.
+          const elevation = Math.atan(Math.SQRT1_2);
+          direction.set(
+            -Math.cos(heading) * Math.cos(elevation),
+            -Math.sin(heading) * Math.cos(elevation),
+            Math.sin(elevation),
+          );
+        }
         break;
+      }
     }
     
     return direction;
@@ -732,7 +757,15 @@ export class UI3DRenderer extends EventListenerModel {
 
   private updateCameraUpForView(view: CameraView): void {
     switch(view) {
-      case CameraView.Top:
+      case CameraView.Top: {
+        const heading = this.viewHeading();
+        if (heading === null) {
+          this.camera.up.set(0, 1, 0);
+        } else {
+          this.camera.up.set(Math.cos(heading), Math.sin(heading), 0);
+        }
+        break;
+      }
       case CameraView.Bottom:
         this.camera.up.set(0, 1, 0);
         break;

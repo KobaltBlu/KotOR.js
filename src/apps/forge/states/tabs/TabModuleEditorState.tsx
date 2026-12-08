@@ -242,6 +242,12 @@ export class TabModuleEditorState extends TabState {
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
     // View presets and Fit frame the walkable area, not the backdrop rooms around it.
     this.ui3DRenderer.sceneBoundsProvider = (out) => !!this.module?.area?.walkableBounds(out);
+    // Overviews (Fit Scene, Isometric, Top) face the way the player enters.
+    this.ui3DRenderer.viewHeadingProvider = () => {
+      const dirX = this.module?.entryDirectionX ?? 0;
+      const dirY = this.module?.entryDirectionY ?? 0;
+      return Math.hypot(dirX, dirY) > 1e-4 ? Math.atan2(dirY, dirX) : null;
+    };
     // Camera view keys are handled here too, so they work without the canvas focused.
     this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'x', ...CAMERA_VIEW_PRESETS.map((preset) => preset.shortcut)]);
     this.applyModuleHelperVisibility();
