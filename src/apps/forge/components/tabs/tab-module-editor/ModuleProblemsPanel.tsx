@@ -4,9 +4,11 @@ import type { ValidationIssue, ValidationReport } from "@apps/forge/module-edito
 
 export interface ModuleProblemsPanelProps {
   tab: TabModuleEditorState;
+  /** Hide the panel (it opens again on the next validation). */
+  onClose?: () => void;
 }
 
-export const ModuleProblemsPanel: React.FC<ModuleProblemsPanelProps> = ({ tab }) => {
+export const ModuleProblemsPanel: React.FC<ModuleProblemsPanelProps> = ({ tab, onClose }) => {
   const [report, setReport] = useState<ValidationReport | undefined>(tab.lastValidation);
   const [busy, setBusy] = useState(false);
 
@@ -64,6 +66,17 @@ export const ModuleProblemsPanel: React.FC<ModuleProblemsPanelProps> = ({ tab })
         <button type="button" className="forge-btn forge-btn--sm forge-btn--primary" disabled={busy} onClick={onRun}>
           {busy ? "Validating…" : "Validate"}
         </button>
+        {onClose ? (
+          <button
+            type="button"
+            className="module-problems-panel__close"
+            onClick={onClose}
+            title="Close Problems (opens again on the next validation)"
+            aria-label="Close Problems"
+          >
+            ×
+          </button>
+        ) : null}
       </div>
       {!report || report.issues.length === 0 ? (
         <div className="module-problems-panel__empty">

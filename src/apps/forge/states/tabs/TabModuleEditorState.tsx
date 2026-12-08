@@ -104,6 +104,16 @@ function isSceneNode(object: unknown): object is KotOR.Gpu.Node {
   return !!object && (object as { isObject3D?: boolean }).isObject3D === true;
 }
 
+/** The game object a picked node belongs to (the object itself, or an ancestor's). */
+function forgeGameObjectOf(picked: unknown): ForgeGameObject | undefined {
+  if(picked instanceof ForgeGameObject) return picked;
+  if(!isSceneNode(picked)) return undefined;
+  for(let node: KotOR.Gpu.Node | null = picked; node; node = node.parent){
+    if(node.userData?.forgeGameObject instanceof ForgeGameObject) return node.userData.forgeGameObject;
+  }
+  return undefined;
+}
+
 /** Area object lists, in a fixed order, for finding an object again after a rebuild. */
 const AREA_OBJECT_LISTS = [
   'cameras', 'creatures', 'doors', 'encounters', 'items', 'placeables',
@@ -1024,22 +1034,54 @@ export class TabModuleEditorState extends TabState {
       }
     }
     
-    // Otherwise, select the game object
-    if(gameObject instanceof ForgeGameObject){
-      this.selectGameObject(gameObject, this.shiftSelecting);
-    } else if(isSceneNode(gameObject)){
-      // Try to find ForgeGameObject from userData
-      let current: KotOR.Gpu.Node | null = gameObject;
-      while(current){
-        if(current.userData?.forgeGameObject instanceof ForgeGameObject){
-          this.selectGameObject(current.userData.forgeGameObject);
-          return;
-        }
-        current = current.parent;
-      }
-      this.selectGameObject(undefined);
-    } else {
-      this.selectGameObject(undefined);
+    // Otherwise, select the game object: Shift adds, Ctrl toggles, and a
+    // modified click on empty space keeps the selection.
+    const picked = forgeGameObjectOf(gameObject);
+    this.clickSelect(picked, { add: this.shiftSelecting, toggle: this.ctrlSnapToggle });
+  }
+
+  /**
+   * Select from a click in the viewport or scene tree: `toggle` (Ctrl) adds
+   * or removes the object, `add` (Shift) adds it, and either one keeps the
+   * selection when nothing was clicked.
+   */
+  clickSelect(gameObject: ForgeGameObject | undefined, modifiers: { add?: boolean; toggle?: boolean } = {}): void {
+    if(!gameObject){
+      if(!modifiers.add && !modifiers.toggle) this.selectGameObject(undefined);
+      return;
+    }
+    if(modifiers.toggle){
+      this.toggleGameObjectSelection(gameObject);
+    }else{
+      this.selectGameObject(gameObject, !!modifiers.add);
+    }
+  }
+
+  /**
+   * Right-click: select the object under the cursor unless it is already in
+   * the selection (so the menu acts on what was clicked). Rooms and empty
+   * space keep the selection, so right-clicking the floor still offers Add.
+   */
+  selectForContextMenu(picked: unknown): void {
+    const gameObject = forgeGameObjectOf(picked);
+    if(!gameObject || gameObject instanceof ForgeRoom) return;
+    if(this.selectedGameObjects.includes(gameObject) || this.selectedGameObject === gameObject) return;
+    this.selectGameObject(gameObject);
+  }
+
+  /** Add `gameObject` to the selection, or take it out if it is already in. */
+  toggleGameObjectSelection(gameObject: ForgeGameObject): void {
+    const current = this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+    if(!current.includes(gameObject)){
+      this.selectGameObject(gameObject, true);
+      return;
+    }
+    const rest = current.filter((object) => object !== gameObject);
+    this.selectGameObject(rest[0]);
+    for(let i = 1; i < rest.length; i++){
+      this.selectGameObject(rest[i], true);
     }
   }
 
@@ -1091,6 +1133,12 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     // Tool keys are plain keys: Ctrl/Alt/Cmd chords belong to the app and browser.
+    if((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'd'){
+      // Ctrl+D duplicates the selection (and keeps the browser from bookmarking).
+      event.preventDefault();
+      this.duplicateSelectedGameObjects();
+      return;
+    }
     const chord = event.ctrlKey || event.metaKey || event.altKey;
     const key = chord ? '' : event.key.toLowerCase();
     const viewPreset = key ? CAMERA_VIEW_PRESETS.find((preset) => preset.shortcut === key) : undefined;

@@ -1,10 +1,13 @@
 import React, { useState, useCallback, memo, useMemo, useEffect, CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { SceneGraphNode, SceneGraphNodeEventListenerTypes } from "@apps/forge/SceneGraphNode";
 import { SceneGraphTreeViewManager } from "@apps/forge/managers/SceneGraphTreeViewManager";
 import { ForgeTreeView } from "@apps/forge/components/treeview/ForgeTreeView";
 import { ListItemNode } from "@apps/forge/components/treeview/ListItemNode";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
+import { useContextMenu } from "@apps/forge/components/common/ContextMenu";
+import { selectionMenuItems } from "@apps/forge/components/tabs/tab-module-editor/selectionMenuItems";
 import { GroupType } from "@apps/forge/UI3DRenderer";
 import * as KotOR from "@apps/forge/KotOR";
 
@@ -173,10 +176,11 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     }
   }, [node, onNameChange, onExpandStateChange, onNodesChange, onSelectStateChange]);
 
-  const handleClick = useCallback(() => {
+  const handleClick = useCallback((event?: React.MouseEvent) => {
     const forge = node.data instanceof ForgeGameObject ? node.data : undefined;
     if(forge && tab){
-      tab.selectGameObject(forge, false);
+      // Ctrl/Cmd+click toggles, Shift+click adds, as in the viewport.
+      tab.clickSelect(forge, { add: !!event?.shiftKey, toggle: !!(event?.ctrlKey || event?.metaKey) });
       return;
     }
     if(typeof node.onClick === 'function'){
@@ -195,9 +199,18 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     }
   }, [manager, node]);
 
+  const { showContextMenu, ContextMenuComponent } = useContextMenu();
+
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
-    // Add context menu logic if needed
-  }, []);
+    const forge = node.data instanceof ForgeGameObject ? node.data : undefined;
+    if(!forge || !tab) return;
+    // Act on the row that was right-clicked, keeping a selection it is part of.
+    if(!tab.selectedGameObjects.includes(forge) && tab.selectedGameObject !== forge){
+      tab.selectGameObject(forge);
+    }
+    const items = selectionMenuItems(tab);
+    if(items.length) showContextMenu(e.clientX, e.clientY, items);
+  }, [node, tab, showContextMenu]);
 
   const handleSelect = useCallback((nodeId: string) => {
     handleClick();
@@ -228,14 +241,18 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     'data-path': node.data?.path,
   };
 
-  const labelContent = badge ? (
+  // Category rows (Creatures, Doors, ...) show how many objects they hold.
+  const isCategory = !!tab && depth === 1 && !(node.data instanceof ForgeGameObject);
+  const labelContent = badge || isCategory ? (
     <span className="scene-graph-node-label">
       <span>{node.name}</span>
-      <span className={`scene-graph-node-badge scene-graph-node-badge--${badge.kind}`}>{badge.text}</span>
+      {isCategory ? <span className="scene-graph-node-count">{nodes.length}</span> : null}
+      {badge ? <span className={`scene-graph-node-badge scene-graph-node-badge--${badge.kind}`}>{badge.text}</span> : null}
     </span>
   ) : undefined;
 
   return (
+    <>
     <ListItemNode
       id={node.id.toString()}
       name={node.name}
@@ -255,5 +272,7 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     >
       {childNodes}
     </ListItemNode>
+    {ContextMenuComponent ? createPortal(ContextMenuComponent, document.body) : null}
+    </>
   );
 });

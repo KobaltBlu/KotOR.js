@@ -23,7 +23,8 @@ export interface ListItemNodeProps {
   
   // Event handlers
   onToggle?: () => void;
-  onClick?: () => void;
+  /** Receives the click, for modifier keys (absent for keyboard activation). */
+  onClick?: (event?: React.MouseEvent) => void;
   onDoubleClick?: () => void;
   onContextMenu?: (event: React.MouseEvent) => void;
   onSelect?: (nodeId: string) => void;
@@ -149,7 +150,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
   const handleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     if (onClick) {
-      onClick();
+      onClick(e);
     }
     // if (onSelect) {
     // onSelect(id);

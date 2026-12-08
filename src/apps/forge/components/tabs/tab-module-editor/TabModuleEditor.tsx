@@ -36,10 +36,10 @@ import * as KotOR from "@apps/forge/KotOR";
 import "@/apps/forge/components/tabs/tab-module-editor/TabModuleEditor.scss";
 import "@/apps/forge/components/tabs/tab-module-editor/ModulePreviewHost.scss";
 import { ModuleViewportToolbar } from "@apps/forge/components/tabs/tab-module-editor/ModuleViewportToolbar";
+import { selectionMenuItems } from "@apps/forge/components/tabs/tab-module-editor/selectionMenuItems";
 import { ModuleProblemsPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleProblemsPanel";
 import { ModuleAssetBrowserPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleAssetBrowserPanel";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
-import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
 import { forgeModuleSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import type { ScreenRect } from "@apps/forge/module-editor/kernel/PickService";
 import { describeSelection } from "@apps/forge/module-editor/a11y/moduleEditorA11y";
@@ -252,6 +252,14 @@ export const TabModuleEditor = function(props: BaseTabProps){
   const [nssDismissed, setNssDismissed] = useState(false);
   const [workbench] = useState(() => forgeModuleSettings.get().workbenchEnabled);
   const [workspace, setWorkspace] = useState(() => tab.getWorkspace());
+  // Problems opens when a validation runs and can be closed, leaving the
+  // viewport the space until there is something to show.
+  const [problemsOpen, setProblemsOpen] = useState(() => !!tab.lastValidation);
+  useEffect(() => {
+    const onValidated = () => setProblemsOpen(true);
+    tab.addEventListener('onValidationCompleted', onValidated);
+    return () => tab.removeEventListener('onValidationCompleted', onValidated);
+  }, [tab]);
   const [marquee, setMarquee] = useState<ScreenRect | null>(null);
   const [westPanel, setWestPanel] = useState<"hierarchy" | "assets">(workspace.layout.westPanel);
   const [selectionAnnouncement, setSelectionAnnouncement] = useState("Nothing selected");
@@ -368,62 +376,24 @@ export const TabModuleEditor = function(props: BaseTabProps){
         return true;
       }
 
-      const gameObjectTypeItems = getGameObjectTypeItems(tab);
-      const contextMenuItems: ContextMenuItem[] = [
-        {
+      const clientX = e.clientX;
+      const clientY = e.clientY;
+      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      void (async () => {
+        if(tab.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT){
+          tab.selectForContextMenu(await tab.ui3DRenderer.pickSelectableAt(clientX - rect.left, clientY - rect.top));
+        }
+        const contextMenuItems: ContextMenuItem[] = selectionMenuItems(tab);
+        if(contextMenuItems.length){
+          contextMenuItems.push({ id: 'add-separator', separator: true });
+        }
+        contextMenuItems.push({
           id: 'add-game-object',
           label: 'Add Game Object',
-          submenu: gameObjectTypeItems
-        }
-      ];
-
-      if(tab.selectedGameObject){
-        contextMenuItems.push({
-          id: 'selected-game-object',
-          label: 'Selected Object',
-          submenu: [
-            {
-              id: 'delete-game-object',
-              label: 'Delete',
-              onClick: () => { void tab.deleteSelectedGameObject(); }
-            },
-            {
-              id: 'focus-game-object',
-              label: 'Focus',
-              onClick: () => {
-                tab.focusSelection();
-              }
-            },
-            {
-              id: 'duplicate-game-object',
-              label: 'Duplicate',
-              onClick: () => { tab.cloneGameObject(tab.selectedGameObject!); }
-            },
-            {
-              id: 'set-entry-from-selection',
-              label: 'Set Entry From Selection',
-              onClick: () => {
-                tab.setEntryFromSelection();
-                tab.updateFile();
-              }
-            },
-            ...(tab.selectedGameObject instanceof ForgeWaypoint ? [
-              {
-                id: 'clone-waypoint-at-entry',
-                label: 'Clone Waypoint At Entry',
-                onClick: () => { tab.placeWaypointAtEntry(); }
-              },
-              {
-                id: 'pin-preview-warp',
-                label: 'Pin As Preview Warp',
-                onClick: () => { tab.setPreviewWarpFromSelection(); }
-              },
-            ] : []),
-          ]
+          submenu: getGameObjectTypeItems(tab),
         });
-      }
-
-      showContextMenu(e.clientX, e.clientY, contextMenuItems);
+        showContextMenu(clientX, clientY, contextMenuItems);
+      })();
       rightMouseDownPos = null;
       isRightDragging = false;
       return true;
@@ -510,8 +480,8 @@ export const TabModuleEditor = function(props: BaseTabProps){
     </div>
   ) : undefined;
 
-  const southPanel = workbench && forgeModuleSettings.get().showProblemsPanel ? (
-    <ModuleProblemsPanel tab={tab} />
+  const southPanel = workbench && forgeModuleSettings.get().showProblemsPanel && problemsOpen ? (
+    <ModuleProblemsPanel tab={tab} onClose={() => setProblemsOpen(false)} />
   ) : undefined;
 
   const onViewportDragOver = (e: React.DragEvent) => {

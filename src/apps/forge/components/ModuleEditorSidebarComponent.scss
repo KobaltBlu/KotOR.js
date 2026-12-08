@@ -390,6 +390,18 @@
   min-width: 0;
 }
 
+.scene-graph-node-count {
+  flex: 0 0 auto;
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+}
+
 .scene-graph-node-badge {
   flex: 0 0 auto;
   font-size: 9px;

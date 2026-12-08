@@ -1,0 +1,50 @@
+import type { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
+import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
+import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
+
+/**
+ * The actions for the current selection, shared by the viewport and scene tree
+ * right-click menus. Empty when nothing is selected.
+ */
+export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[] {
+  const primary = tab.selectedGameObject;
+  if(!primary){
+    return [];
+  }
+  const count = Math.max(tab.selectedGameObjects.length, 1);
+  const items: ContextMenuItem[] = [
+    { id: 'focus-selection', label: 'Focus', shortcut: 'F', onClick: () => { tab.focusSelection(); } },
+    {
+      id: 'duplicate-selection',
+      label: count > 1 ? `Duplicate ${count} Objects` : 'Duplicate',
+      shortcut: 'Ctrl+D',
+      onClick: () => { tab.duplicateSelectedGameObjects(); },
+    },
+    {
+      id: 'delete-selection',
+      label: count > 1 ? `Delete ${count} Objects` : 'Delete',
+      shortcut: 'Del',
+      onClick: () => { void tab.deleteSelectedGameObject(); },
+    },
+  ];
+  if(count === 1){
+    items.push(
+      { id: 'selection-separator', separator: true },
+      {
+        id: 'set-entry-from-selection',
+        label: 'Set Module Entry Here',
+        onClick: () => {
+          tab.setEntryFromSelection();
+          tab.updateFile();
+        },
+      },
+    );
+    if(primary instanceof ForgeWaypoint){
+      items.push(
+        { id: 'clone-waypoint-at-entry', label: 'Clone Waypoint At Entry', onClick: () => { tab.placeWaypointAtEntry(); } },
+        { id: 'pin-preview-warp', label: 'Pin As Preview Warp', onClick: () => { tab.setPreviewWarpFromSelection(); } },
+      );
+    }
+  }
+  return items;
+}

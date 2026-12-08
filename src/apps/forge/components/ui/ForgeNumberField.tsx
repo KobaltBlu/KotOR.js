@@ -7,6 +7,17 @@ export function parseNumberDraft(text: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+/**
+ * How a value is shown: 7 significant digits (single-precision, as GFF floats
+ * are stored), so 15.422656059265137 reads 15.42266. Display only; the value
+ * itself changes only when a new number is typed.
+ */
+export function formatNumberForField(value: number): string {
+  if(!Number.isFinite(value)) return '0';
+  if(Number.isInteger(value)) return String(value);
+  return String(Number(value.toPrecision(7)));
+}
+
 export interface ForgeNumberFieldProps {
   value: number;
   /** Called with each complete number typed; incomplete input is kept but not applied. */
@@ -23,7 +34,7 @@ export interface ForgeNumberFieldProps {
  */
 export const ForgeNumberField = function(props: ForgeNumberFieldProps){
   const { value, onCommit, step, title } = props;
-  const shown = Number.isFinite(value) ? String(value) : '0';
+  const shown = formatNumberForField(value);
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <input

@@ -437,7 +437,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
         </div>
         <div className="git-instance-properties-editor__object-actions">
           <button className="git-instance-properties-editor__action-btn" onClick={() => tab.focusSelection()}>Focus</button>
-          <button className="git-instance-properties-editor__action-btn" onClick={() => tab.cloneGameObject(selectedObject)}>Duplicate</button>
+          <button className="git-instance-properties-editor__action-btn" title="Duplicate (Ctrl+D)" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => void tab.deleteSelectedGameObject()}>Delete</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => {
             tab.selectGameObject(selectedObject);

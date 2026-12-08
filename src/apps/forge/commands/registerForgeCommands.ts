@@ -714,10 +714,7 @@ export function registerForgeCommands(): void {
     keywords: ["module", "clone", "copy"],
     when: () => !!currentModuleEditor()?.selectedGameObject,
     run: () => {
-      const tab = currentModuleEditor();
-      if(tab?.selectedGameObject){
-        tab.cloneGameObject(tab.selectedGameObject);
-      }
+      currentModuleEditor()?.duplicateSelectedGameObjects();
     },
   });
 

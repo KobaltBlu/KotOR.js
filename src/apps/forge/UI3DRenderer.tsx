@@ -889,17 +889,24 @@ export class UI3DRenderer extends EventListenerModel {
 
   /** Select what the WebGPU viewport drew under the cursor: the mesh's own node, else its model. */
   private async pickWithGpu(view: KotOR.GpuForgeView, x: number, y: number): Promise<void> {
-    const hit = await view.pick(x, y);
+    const object = await this.pickSelectable(view, x, y);
     if(this.transformControlsDragging) return;
     // Every selectable thing is drawn (models, walkmeshes, markers): nothing there clears the selection.
-    if(!hit){
-      this.selectObject(undefined);
-      return;
-    }
-    if(hit.marker !== undefined){
-      this.selectObject(hit.marker as SceneNode);
-      return;
-    }
+    this.selectObject(object);
+  }
+
+  /**
+   * The selectable node drawn at canvas pixel (`x`, `y`), without selecting
+   * it (e.g. to select what a right-click lands on before opening its menu).
+   */
+  async pickSelectableAt(x: number, y: number): Promise<SceneNode | undefined> {
+    return this.gpuView ? this.pickSelectable(this.gpuView, x, y) : undefined;
+  }
+
+  private async pickSelectable(view: KotOR.GpuForgeView, x: number, y: number): Promise<SceneNode | undefined> {
+    const hit = await view.pick(x, y);
+    if(!hit) return undefined;
+    if(hit.marker !== undefined) return hit.marker as SceneNode;
     const root = (hit.wok ? this.walkmeshOwner(hit.wok) : hit.source) as unknown as SceneNode | undefined;
     let object: SceneNode | undefined = root;
     if(root && hit?.node){
@@ -910,11 +917,10 @@ export class UI3DRenderer extends EventListenerModel {
       });
     }
     // Only what the editor lets you select.
-    let inSelectable = false;
     for(let n: SceneNode | null = object ?? null; n; n = n.parent){
-      if(n === this.selectable){ inSelectable = true; break; }
+      if(n === this.selectable) return object;
     }
-    this.selectObject(inSelectable ? object : undefined);
+    return undefined;
   }
 
   /**
