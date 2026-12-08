@@ -49,7 +49,7 @@ export const CAMERA_VIEW_PRESETS: ReadonlyArray<{
 ];
 
 export type UI3DRendererEventListenerTypes =
-  'onBeforeRender'|'onAfterRender'|'onCreate'|'onDispose'|'onResize'|'onCanvasAttached'|'onSelect'|'onMouseDown'|'onMouseUp'|'onMouseMove'|'onMouseWheel'|'onKeyDown'|'onKeyUp';
+  'onBeforeRender'|'onAfterRender'|'onCreate'|'onDispose'|'onResize'|'onCanvasAttached'|'onSelect'|'onMouseDown'|'onMouseUp'|'onMouseMove'|'onMouseWheel'|'onKeyDown'|'onKeyUp'|'onFlyChange';
 
 export interface UI3DRendererEventListeners {
   onBeforeRender: Function[],
@@ -219,6 +219,8 @@ export class UI3DRenderer extends EventListenerModel {
   resizeObserver: ResizeObserver;
   loadingTextures: boolean;
   enabled: boolean = false;
+  /** Right-drag flies the camera (see setFlyNavigation). */
+  private flyNavigation = false;
   /** Last user interaction timestamp for idle render throttling. */
   lastInteractionAt: number = Date.now();
   private idleFrameAccumulator = 0;
@@ -407,6 +409,10 @@ export class UI3DRenderer extends EventListenerModel {
       this.orbitControls.enablePan = true;
       this.orbitControls.enableRotate = true;
       this.orbitControls.panSpeed = 2;
+      this.orbitControls.onFlyChange = () => {
+        this.noteInteraction();
+        this.processEventListener('onFlyChange', [this.orbitControls]);
+      };
       this.applyOrbitMouseButtons();
       this.syncOrbitEnabled();
     }
@@ -429,6 +435,15 @@ export class UI3DRenderer extends EventListenerModel {
     this.syncOrbitEnabled();
   }
 
+  /**
+   * Right-drag flies (mouse-look, WASD/QE to move, wheel for speed) and
+   * middle-drag pans, as in Unity and Unreal. Off, right-drag pans.
+   */
+  setFlyNavigation(enabled: boolean): void {
+    this.flyNavigation = enabled;
+    this.applyOrbitMouseButtons();
+  }
+
   setOrbitAltRotate(active: boolean): void {
     this.orbitAltRotate = active;
     this.applyOrbitMouseButtons();
@@ -436,7 +451,15 @@ export class UI3DRenderer extends EventListenerModel {
 
   private applyOrbitMouseButtons(): void {
     if (!this.orbitControls) return;
-    if (this.orbitSelectFriendly && !this.orbitAltRotate) {
+    this.orbitControls.enableFly = this.flyNavigation;
+    if (this.flyNavigation) {
+      // Left orbits (Alt+left where left selects), middle pans, right flies.
+      this.orbitControls.mouseButtons.LEFT = this.orbitSelectFriendly && !this.orbitAltRotate
+        ? OrbitAction.NONE
+        : OrbitAction.ROTATE;
+      this.orbitControls.mouseButtons.MIDDLE = OrbitAction.PAN;
+      this.orbitControls.mouseButtons.RIGHT = OrbitAction.FLY;
+    } else if (this.orbitSelectFriendly && !this.orbitAltRotate) {
       // Left does nothing here — pick/marquee owns the button.
       this.orbitControls.mouseButtons.LEFT = OrbitAction.NONE;
       this.orbitControls.mouseButtons.MIDDLE = OrbitAction.ROTATE;
@@ -1697,6 +1720,8 @@ export class UI3DRenderer extends EventListenerModel {
 
     this.clock.update();
     const rawDelta = this.clock.getDelta();
+    // Held fly keys send no events, so flying keeps the viewport at full rate.
+    if (this.orbitControls?.flying) this.noteInteraction();
     const idle = shouldIdleRender(this.lastInteractionAt);
     if (idle) {
       this.idleFrameAccumulator += rawDelta;

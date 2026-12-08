@@ -255,6 +255,14 @@ export class TabModuleEditorState extends TabState {
     };
     // Camera view keys are handled here too, so they work without the canvas focused.
     this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'x', ...CAMERA_VIEW_PRESETS.map((preset) => preset.shortcut)]);
+    this.ui3DRenderer.setFlyNavigation(true);
+    // The fly speed is kept between sessions; save it once a fly ends.
+    this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onFlyChange', () => {
+      const controls = this.ui3DRenderer.orbitControls;
+      if(controls && !controls.flying && controls.flySpeed !== forgeModuleSettings.get().flySpeed){
+        forgeModuleSettings.set({ flySpeed: controls.flySpeed });
+      }
+    });
     this.applyModuleHelperVisibility();
     forgeModuleSettings.addListener(this.onModuleHelpersChange);
     
@@ -349,6 +357,9 @@ export class TabModuleEditorState extends TabState {
         return;
       }
       this.applySnapToControls();
+      if(this.ui3DRenderer.orbitControls){
+        this.ui3DRenderer.orbitControls.flySpeed = forgeModuleSettings.get().flySpeed;
+      }
       controls.addEventListener('change', this.onTransformControlsChange.bind(this));
       controls.addEventListener('mouseDown', () => {
         this.beginMultiSelectTransformTracking();

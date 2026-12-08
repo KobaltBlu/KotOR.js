@@ -370,7 +370,8 @@ export const TabModuleEditor = function(props: BaseTabProps){
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (isRightDragging) {
+      // A right-drag, or a fly made with the keys alone, is camera work, not a click.
+      if (isRightDragging || tab.ui3DRenderer.orbitControls?.flew) {
         rightMouseDownPos = null;
         isRightDragging = false;
         return true;
