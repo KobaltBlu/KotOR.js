@@ -90,6 +90,9 @@ module.exports = (barName, color) => ({
     '@apps/forge/KotOR': 'KotOR',
     '@/apps/forge/KotOR': 'KotOR',
     '@/KotOR': 'KotOR',
+    // One settings store: Forge's settings must write through the library's
+    // ConfigClient, or each copy saves its own stale snapshot over the other.
+    '@core/filesystem/ConfigClient': 'KotOR',
   },
   output: {
     filename: '[name].js',
