@@ -34,6 +34,9 @@
 // USE_STATIC_LIGHT (area room meshes without a lightmap) multiplies the
 // diffuse by the per-vertex light baked from the scene's static lights
 // ('staticLight' attribute, self-illumination included, saturated at white).
+// USE_DYNAMIC_ONLY_LIGHTS (room meshes without a lightmap that no static
+// light reaches) shades with the frame's faded dynamic-only lights alone, no
+// ambient, saturated at white.
 // USE_DIRT (TSL) adds or subtracts the area dirt volume from the diffuse
 // colour before lighting, sampled at the scrambled world position or at the
 // local position offset by the UVs.
@@ -59,6 +62,10 @@
 #else
 #ifdef USE_LIGHTMAP
 #include <lights>
+#else
+#ifdef USE_DYNAMIC_ONLY_LIGHTS
+#include <lights>
+#endif
 #endif
 #endif
 #ifdef USE_SHADOWS
@@ -373,6 +380,9 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #ifdef USE_STATIC_LIGHT
   rgb = rgb * input.staticLight;
 #else
+#ifdef USE_DYNAMIC_ONLY_LIGHTS
+  rgb = rgb * clamp(light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, n), vec3<f32>(0.0), vec3<f32>(1.0));
+#else
 #ifdef USE_LIGHTING
   let object = objects[input.instance];
   var light = frame.ambientColor.rgb;
@@ -391,6 +401,7 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #endif
 #endif
   rgb = rgb * max(light + material.params1.rgb, vec3<f32>(0.0));
+#endif
 #endif
 #endif
 #endif

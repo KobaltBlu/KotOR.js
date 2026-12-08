@@ -155,12 +155,14 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   geometry.setAttribute('uv', vertices, 2, { stride: STRIDE, offset: 24 });
   geometry.setAttribute('uv1', vertices, 2, { stride: STRIDE, offset: 32 });
   setOdysseyIndex(geometry, node, vertices.length / FLOATS_PER_VERTEX, !!options.castShadow);
-  const staticLight = options.static && options.staticLights && world && takesStaticVertexLight(node)
-    ? bakeStaticVertexLight(node, world, options.staticLights)
-    : null;
+  const vertexLit = !!(options.static && options.staticLights && world && takesStaticVertexLight(node));
+  const staticLight = vertexLit ? bakeStaticVertexLight(node, world!, options.staticLights!) : null;
   if (staticLight) geometry.setAttribute('staticLight', staticLight, 3);
   const material = createOdysseyMaterial(node, options.textures, pending, options);
+  // Without a static vertex light the mesh takes only the scene's faded
+  // dynamic-only lights, like lightmapped geometry with nothing baked.
   if (staticLight) material.defines.USE_STATIC_LIGHT = true;
+  else if (vertexLit) material.defines.USE_DYNAMIC_ONLY_LIGHTS = true;
   const mesh = new Mesh(geometry, material);
   mesh.name = node.name ?? '';
   mesh.static = !!options.static;
@@ -528,6 +530,7 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
       material.side = 'double';
       // Static lighting starts decals at full white: they draw unlit.
       delete material.defines.USE_STATIC_LIGHT;
+      delete material.defines.USE_DYNAMIC_ONLY_LIGHTS;
     }
     const bump = await applyBumpMap(material, diffuse.txi, textures);
     if (bump && typeof diffuse.txi.waterAlpha === 'number') applyWater(material, bump, diffuse.txi.waterAlpha);
