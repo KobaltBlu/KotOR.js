@@ -131,7 +131,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
               </span>
             ) : null}
             Snap {snapLabel} · Sel {Math.max(multiCount, tab.selectedGameObject ? 1 : 0)}
-            {tab.placeSticky ? ' · Sticky' : ''}
+            {placing && tab.placeSticky ? ' · Sticky' : ''}
             {unsaved.length ? ` · Unsaved ${unsaved.join('/')}` : ''}
             {' · '}
             <button

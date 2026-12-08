@@ -47,6 +47,7 @@ import {
   SceneVisibilityService,
   SelectionHighlightService,
   isHighlightableGameObject,
+  HIGHLIGHT_SELECTED_COLOR,
   SelectionService,
   SpatialPickIndex,
   ToolService,
@@ -83,6 +84,11 @@ export interface ModuleEditorSnapshot {
   git: Uint8Array;
   lyt?: Uint8Array;
   vis?: Uint8Array;
+  /**
+   * What was selected in this state (each object's area list and index), so
+   * undo and redo bring back the selection that went with it.
+   */
+  selection?: { list: string; index: number }[];
 }
 
 function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
@@ -807,7 +813,13 @@ export class TabModuleEditorState extends TabState {
     if(area){
       for(const list of [area.waypoints, area.items, area.stores, area.sounds, area.triggers, area.encounters, area.cameras]){
         for(const object of list as ForgeGameObject[]){
-          for(const marker of object.gpuMarkers()) markers.push(marker);
+          // A selected object with no model to outline shows its selection on its helper.
+          const selected = this.selectedGameObjects.includes(object) && !this.highlightService.getMeshCount(object);
+          for(const marker of object.gpuMarkers()){
+            markers.push(selected && marker.key === object && marker.wireframe
+              ? { ...marker, color: HIGHLIGHT_SELECTED_COLOR, opacity: 1 }
+              : marker);
+          }
         }
       }
     }
@@ -1387,6 +1399,11 @@ export class TabModuleEditorState extends TabState {
       this.ui3DRenderer.transformControls?.detach();
     }
 
+    // Select only picks: the move/rotate handle shows (and drags) with those tools.
+    if(this.ui3DRenderer.transformControls){
+      this.ui3DRenderer.transformControls.enabled = isTransformTool;
+    }
+
     // Place mode owns left-click for placement; skip viewport picks (rooms would steal clicks).
     this.ui3DRenderer.disableSelection = isPlaceMode;
 
@@ -1787,7 +1804,13 @@ export class TabModuleEditorState extends TabState {
     this.ui3DRenderer.sceneGraphManager?.syncSelectionFromGameObjects(this.selectedGameObjects);
     this.selectionService.selectMany(this.selectedGameObjects, false);
     this.syncSelectionHighlights();
+    this.recordBaselineSelection();
     this.processEventListener('onSelectionChanged', [gameObject, this.selectedGameObjects]);
+  }
+
+  /** The next recorded edit undoes back to the selection as it is now. */
+  private recordBaselineSelection(): void {
+    if(this.undoBaseline) this.undoBaseline.selection = this.selectionSlots();
   }
 
   /** Idle outlines for all dynamics; strengthen the current selection. */
@@ -2192,6 +2215,7 @@ export class TabModuleEditorState extends TabState {
     this.beginMultiSelectTransformTracking();
     this.ui3DRenderer.sceneGraphManager?.syncSelectionFromGameObjects(clones);
     this.syncSelectionHighlights();
+    this.recordBaselineSelection();
     this.processEventListener('onSelectionChanged', [clones[0], clones]);
   }
 
@@ -2786,8 +2810,9 @@ export class TabModuleEditorState extends TabState {
   }
 
   private async applyModuleSnapshot(state: ModuleEditorSnapshot): Promise<void> {
-    // Keep the selection across the rebuild, so undo doesn't close the inspector.
-    const selection = this.selectionSlots();
+    // Select what was selected in that state (a duplicate's undo selects its
+    // originals, its redo the copies), else keep the current selection.
+    const selection = (state.selection ?? this.selectionSlots()) as { list: typeof AREA_OBJECT_LISTS[number]; index: number }[];
     // Hidden and locked objects stay so after undo and redo.
     const hiddenSlots = this.objectSlots(this.hiddenObjects);
     const lockedSlots = this.objectSlots(this.lockedObjects);
@@ -2936,6 +2961,7 @@ export class TabModuleEditorState extends TabState {
       vis: this.module.area.shouldPersistLayout()
         ? new TextEncoder().encode(this.module.area.buildVisText())
         : undefined,
+      selection: this.selectionSlots(),
     };
   }
 
