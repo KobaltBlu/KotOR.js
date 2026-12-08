@@ -103,6 +103,8 @@ export class MenuTopState {
   }
 
   static buildMenuItems(): ForgeMenuItem[] {
+    // Undo and Redo name the step they act on, as other editors do.
+    const historyTab = ForgeState.tabManager?.currentTab;
     const recentChildren = buildOpenRecentMenuItems({
       projects: ForgeState.recentProjects || [],
       files: ForgeState.recentFiles || [],
@@ -206,8 +208,14 @@ export class MenuTopState {
       {
         label: 'Edit',
         children: [
-          this.commandItem('forge.edit.undo', { shortcut: formatKeybinding('Mod+Z') }),
-          this.commandItem('forge.edit.redo', { shortcut: formatKeybinding('Mod+Y') }),
+          this.commandItem('forge.edit.undo', {
+            shortcut: formatKeybinding('Mod+Z'),
+            label: historyTab?.nextUndoLabel ? `Undo ${historyTab.nextUndoLabel}` : undefined,
+          }),
+          this.commandItem('forge.edit.redo', {
+            shortcut: formatKeybinding('Mod+Y'),
+            label: historyTab?.nextRedoLabel ? `Redo ${historyTab.nextRedoLabel}` : undefined,
+          }),
         ],
       },
       {

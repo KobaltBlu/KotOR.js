@@ -291,6 +291,99 @@
   }
 }
 
+.module-history {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
+  &__toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--forge-border-subtle);
+  }
+
+  &__btn {
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--forge-border);
+    border-radius: 3px;
+    background: var(--forge-bg-elevated, transparent);
+    color: var(--forge-text);
+    font-size: var(--forge-font-size-sm);
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    i {
+      margin-right: 4px;
+    }
+  }
+
+  &__count {
+    margin-left: auto;
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
+  }
+
+  &__list {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 10px;
+    color: var(--forge-text);
+    font-size: var(--forge-font-size-sm);
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--forge-hover, rgba(255, 255, 255, 0.05));
+    }
+
+    &--current {
+      background: var(--forge-accent-muted);
+      color: var(--forge-text-bright);
+    }
+
+    &--redo {
+      color: var(--forge-text-muted);
+      font-style: italic;
+    }
+  }
+
+  &__icon {
+    width: 12px;
+    font-size: 10px;
+    opacity: 0.7;
+  }
+
+  &__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__hint {
+    padding: 8px 10px;
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
+    line-height: 1.4;
+  }
+}
+
 .module-asset-browser {
   display: flex;
   flex-direction: column;

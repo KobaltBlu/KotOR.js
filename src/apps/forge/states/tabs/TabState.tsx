@@ -1,4 +1,5 @@
 import React from "react";
+import { DEFAULT_HISTORY_LABEL } from "@apps/forge/helpers/historyLabels";
 import { EditorFile, EditorFileEventListenerTypes } from "@apps/forge/EditorFile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { EditorTabManager } from "@apps/forge/managers/EditorTabManager";
@@ -39,6 +40,14 @@ export interface TabStateEventListeners {
 export interface UpdateFileOptions {
   skipHistory?: boolean;
   coalesceKey?: string;
+  /** What the edit did, for the undo history ("Move g_door01"). */
+  label?: string;
+}
+
+/** The steps of a tab's undo history, oldest first, and the steps that can be redone, next first. */
+export interface UndoHistoryView {
+  undo: string[];
+  redo: string[];
 }
 
 export class TabState extends EventListenerModel {
@@ -73,6 +82,12 @@ export class TabState extends EventListenerModel {
   protected suppressUndoCapture: boolean = false;
   protected undoCoalesceKey: string | null = null;
   protected undoCoalesceTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The name of the step each snapshot undoes, keyed by the snapshot itself so
+   * it follows the snapshot between the undo and redo stacks, however a tab
+   * fills them.
+   */
+  #historyLabels = new WeakMap<object, string>();
 
   /**
    * Push the current state onto the undo stack before making a change.
@@ -80,7 +95,7 @@ export class TabState extends EventListenerModel {
    * snapshot. Clears the redo stack on every new change. A tab that records
    * changes after making them passes the state from before instead.
    */
-  captureUndoSnapshot(before?: any): void {
+  captureUndoSnapshot(before?: any, label?: string): void {
     this.undoCoalesceKey = null;
     if (this.undoCoalesceTimer !== undefined) {
       clearTimeout(this.undoCoalesceTimer);
@@ -90,6 +105,7 @@ export class TabState extends EventListenerModel {
     const state = before !== undefined ? before : this.captureUndoState();
     if (state === undefined) return;
     this.undoStack.push(state);
+    this.setHistoryLabel(state, label);
     this.redoStack = [];
     this.processEventListener('onHistoryChanged', []);
   }
@@ -98,10 +114,10 @@ export class TabState extends EventListenerModel {
    * Snapshot once per `key` until `delayMs` elapses. Later edits with the
    * same key (typing, sliders) stay one undo step.
    */
-  captureCoalescedUndo(key: string, delayMs: number = 400): void {
+  captureCoalescedUndo(key: string, delayMs: number = 400, label?: string): void {
     if (this.suppressUndoCapture) return;
     if (this.undoCoalesceKey !== key) {
-      this.captureUndoSnapshot();
+      this.captureUndoSnapshot(undefined, label);
       this.undoCoalesceKey = key;
     }
     if (this.undoCoalesceTimer !== undefined) {
@@ -124,12 +140,30 @@ export class TabState extends EventListenerModel {
   }
 
   undo(): void {
-    if (this.undoStack.length === 0) return;
-    const current = this.captureUndoState();
-    if (current !== undefined) {
-      this.redoStack.push(current);
+    this.undoSteps(1);
+  }
+
+  redo(): void {
+    this.redoSteps(1);
+  }
+
+  /**
+   * Undo `count` steps at once, restoring only the final state (as when
+   * picking an earlier step in a history list). Each step can still be redone.
+   */
+  undoSteps(count: number): void {
+    const steps = Math.min(count, this.undoStack.length);
+    if (steps <= 0) return;
+    let current = this.captureUndoState();
+    let snapshot: any;
+    for (let i = 0; i < steps; i++) {
+      snapshot = this.undoStack.pop()!;
+      if (current !== undefined) {
+        this.redoStack.push(current);
+        this.setHistoryLabel(current, this.historyLabel(snapshot));
+      }
+      current = snapshot;
     }
-    const snapshot = this.undoStack.pop()!;
     this.suppressUndoCapture = true;
     this.applyUndoState(snapshot);
     this.suppressUndoCapture = false;
@@ -137,18 +171,55 @@ export class TabState extends EventListenerModel {
     this.processEventListener('onHistoryChanged', []);
   }
 
-  redo(): void {
-    if (this.redoStack.length === 0) return;
-    const current = this.captureUndoState();
-    if (current !== undefined) {
-      this.undoStack.push(current);
+  /** Redo `count` steps at once, restoring only the final state. */
+  redoSteps(count: number): void {
+    const steps = Math.min(count, this.redoStack.length);
+    if (steps <= 0) return;
+    let current = this.captureUndoState();
+    let snapshot: any;
+    for (let i = 0; i < steps; i++) {
+      snapshot = this.redoStack.pop()!;
+      if (current !== undefined) {
+        this.undoStack.push(current);
+        this.setHistoryLabel(current, this.historyLabel(snapshot));
+      }
+      current = snapshot;
     }
-    const snapshot = this.redoStack.pop()!;
     this.suppressUndoCapture = true;
     this.applyUndoState(snapshot);
     this.suppressUndoCapture = false;
     this.processEventListener('onRedoApplied', [snapshot]);
     this.processEventListener('onHistoryChanged', []);
+  }
+
+  /** Name the step that `state` (a snapshot on either stack) undoes or redoes. */
+  protected setHistoryLabel(state: any, label?: string): void {
+    if (state && typeof state === 'object' && label) {
+      this.#historyLabels.set(state, label);
+    }
+  }
+
+  /** The name of the step a snapshot undoes or redoes, or "Edit". */
+  protected historyLabel(state: any): string {
+    return (state && typeof state === 'object' && this.#historyLabels.get(state)) || DEFAULT_HISTORY_LABEL;
+  }
+
+  /** The undo history by name: steps that can be undone (oldest first) and redone (next first). */
+  get undoHistory(): UndoHistoryView {
+    return {
+      undo: this.undoStack.map((state) => this.historyLabel(state)),
+      redo: [...this.redoStack].reverse().map((state) => this.historyLabel(state)),
+    };
+  }
+
+  /** The step Undo would undo, if any. */
+  get nextUndoLabel(): string | undefined {
+    return this.undoStack.length ? this.historyLabel(this.undoStack[this.undoStack.length - 1]) : undefined;
+  }
+
+  /** The step Redo would redo, if any. */
+  get nextRedoLabel(): string | undefined {
+    return this.redoStack.length ? this.historyLabel(this.redoStack[this.redoStack.length - 1]) : undefined;
   }
 
   clearUndoHistory(): void {

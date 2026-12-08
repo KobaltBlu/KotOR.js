@@ -38,7 +38,7 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
         label: 'Set Module Entry Here',
         onClick: () => {
           tab.setEntryFromSelection();
-          tab.updateFile();
+          tab.updateFile({ label: `Set Module Entry to ${tab.selectionHistoryName()}` });
         },
       },
     );

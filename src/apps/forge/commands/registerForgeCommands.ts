@@ -764,7 +764,7 @@ export function registerForgeCommands(): void {
       const tab = currentModuleEditor();
       if(tab){
         tab.setEntryFromSelection();
-        tab.updateFile();
+        tab.updateFile({ label: `Set Module Entry to ${tab.selectionHistoryName()}` });
       }
     },
   });
@@ -779,7 +779,7 @@ export function registerForgeCommands(): void {
       const tab = currentModuleEditor();
       if(tab){
         tab.setEntryFromCamera();
-        tab.updateFile();
+        tab.updateFile({ label: 'Set Module Entry to Camera' });
       }
     },
   });

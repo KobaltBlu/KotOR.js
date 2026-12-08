@@ -6,6 +6,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { Box3, Color, type Intersection, MathUtils, Plane, Raycaster, Vector2, Vector3 } from "@math";
 import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
 import { FloorFollower, floorBelow } from "@apps/forge/module-editor/floorFollow";
+import { humanizeKey, objectsLabel } from "@apps/forge/helpers/historyLabels";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 import { Project } from "@apps/forge/Project";
@@ -901,10 +902,11 @@ export class TabModuleEditorState extends TabState {
     if(!moved){
       return 0;
     }
+    const what = this.selectedEntryPoint ? 'Module Entry' : this.selectionHistoryName();
     if(this.selectedEntryPoint && this.module){
       this.module.entryZ = this.entryMarker.position.z;
     }
-    this.updateFile();
+    this.updateFile({ label: `Drop ${what} to Floor` });
     return moved;
   }
 
@@ -1415,7 +1417,7 @@ export class TabModuleEditorState extends TabState {
     }
   }
 
-  async deleteSelectedGameObject(): Promise<void> {
+  async deleteSelectedGameObject(verb: string = 'Delete'): Promise<void> {
     if(!this.module?.area){
       return;
     }
@@ -1425,6 +1427,7 @@ export class TabModuleEditorState extends TabState {
     if(!targets.length){
       return;
     }
+    const label = `${verb} ${this.selectionHistoryName(targets)}`;
     let touchedRoom = false;
     for(let i = 0; i < targets.length; i++){
       if(targets[i] instanceof ForgeRoom){
@@ -1438,7 +1441,7 @@ export class TabModuleEditorState extends TabState {
       this.module.area.ensureLayout();
       this.module.area.syncLayoutAndVisInMemory();
     }
-    this.updateFile();
+    this.updateFile({ label });
   }
 
   setPlaceSticky(enabled: boolean): void {
@@ -1696,7 +1699,7 @@ export class TabModuleEditorState extends TabState {
 
     // Notify listeners
     this.processEventListener('onGameObjectPlaced', [gameObject, placedType]);
-    this.updateFile();
+    this.updateFile({ label: `Place ${this.selectionHistoryName([gameObject])}` });
 
     const oneShot = options?.oneShot === true || !this.placeSticky;
     if(oneShot){
@@ -1732,7 +1735,7 @@ export class TabModuleEditorState extends TabState {
     }
     if(options?.select !== false){
       this.selectGameObject(clone);
-      this.updateFile();
+      this.updateFile({ label: `Duplicate ${this.selectionHistoryName([gameObject])}` });
     }
     return clone;
   }
@@ -1787,7 +1790,7 @@ export class TabModuleEditorState extends TabState {
   /** Copy the selection, then delete it. */
   async cutSelection(): Promise<void> {
     if(this.copySelection()){
-      await this.deleteSelectedGameObject();
+      await this.deleteSelectedGameObject('Cut');
     }
   }
 
@@ -1802,7 +1805,7 @@ export class TabModuleEditorState extends TabState {
       if(clone) clones.push(clone);
     }
     if(!clones.length) return;
-    this.updateFile();
+    this.updateFile({ label: `Paste ${this.selectionHistoryName(clones)}` });
     this.selectCreatedObjects(clones);
   }
 
@@ -1839,7 +1842,7 @@ export class TabModuleEditorState extends TabState {
     if(!clones.length){
       return;
     }
-    this.updateFile();
+    this.updateFile({ label: `Duplicate ${this.selectionHistoryName(sources)}` });
     this.selectCreatedObjects(clones);
   }
 
@@ -2218,7 +2221,7 @@ export class TabModuleEditorState extends TabState {
     wp.rotation.z = Math.atan2(this.module.entryDirectionY, this.module.entryDirectionX);
     wp.container.updateMatrixWorld(true);
     this.selectGameObject(wp);
-    this.updateFile();
+    this.updateFile({ label: 'Clone Waypoint at Module Entry' });
     return wp;
   }
 
@@ -2300,7 +2303,7 @@ export class TabModuleEditorState extends TabState {
     this.module.area.ensureLayout();
     this.module.area.syncLayoutAndVisInMemory();
     this.selectGameObject(room);
-    this.updateFile();
+    this.updateFile({ label: `Add Room ${roomName}` });
   }
 
   protected captureUndoState(): ModuleEditorSnapshot | undefined {
@@ -2312,8 +2315,8 @@ export class TabModuleEditorState extends TabState {
    * undo back to is the state as of the previous recorded edit, not the
    * current one.
    */
-  captureUndoSnapshot(): void {
-    super.captureUndoSnapshot(this.undoBaseline);
+  captureUndoSnapshot(_before?: unknown, label?: string): void {
+    super.captureUndoSnapshot(this.undoBaseline, label);
   }
 
   /** Take the current state as the one the next recorded edit undoes back to. */
@@ -2402,12 +2405,50 @@ export class TabModuleEditorState extends TabState {
     this.updateFile({ skipHistory: true });
   }
 
+  /** The selected objects by name, for history steps: "g_door01" or "3 Objects". */
+  selectionHistoryName(objects?: ForgeGameObject[]): string {
+    const list = objects ?? (this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []));
+    return objectsLabel(list.map((object) => object.getEditorName() || object.constructor.name.replace('Forge', '')));
+  }
+
+  /**
+   * A name for an edit that gave none, from its coalesce key: gizmo drags,
+   * the entry marker, and the area, audio and module settings.
+   */
+  private historyLabelForKey(key?: string): string | undefined {
+    if(!key){
+      return undefined;
+    }
+    if(key === 'transform'){
+      const verb = this.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL ? 'Rotate' : 'Move';
+      return `${verb} ${this.selectionHistoryName()}`;
+    }
+    if(key === 'entry-gizmo'){
+      return this.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL ? 'Rotate Module Entry' : 'Move Module Entry';
+    }
+    if(/^vertex-/.test(key)){
+      return `Edit Vertex of ${this.selectionHistoryName()}`;
+    }
+    if(/^spawn-/.test(key)){
+      return `Edit Spawn Point of ${this.selectionHistoryName()}`;
+    }
+    if(/^(prop|multi)-/.test(key)){
+      return `Change Property of ${this.selectionHistoryName()}`;
+    }
+    return `Change ${humanizeKey(key)}`;
+  }
+
   updateFile(options?: UpdateFileOptions): void {
     if(!options?.skipHistory){
+      const label = options?.label
+        ?? this.historyLabelForKey(options?.coalesceKey)
+        ?? (this.selectedGameObject ? `Edit ${this.selectionHistoryName()}` : undefined);
       if(options?.coalesceKey){
-        this.captureCoalescedUndo(options.coalesceKey);
+        this.captureCoalescedUndo(options.coalesceKey, undefined, label);
       }else{
-        this.captureUndoSnapshot();
+        this.captureUndoSnapshot(undefined, label);
       }
     }
     this.resetUndoBaseline();

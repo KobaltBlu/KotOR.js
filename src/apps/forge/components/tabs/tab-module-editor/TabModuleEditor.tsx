@@ -39,6 +39,7 @@ import { ModuleViewportToolbar } from "@apps/forge/components/tabs/tab-module-ed
 import { editMenuItems, selectionMenuItems } from "@apps/forge/components/tabs/tab-module-editor/selectionMenuItems";
 import { ModuleProblemsPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleProblemsPanel";
 import { ModuleAssetBrowserPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleAssetBrowserPanel";
+import { ModuleHistoryPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleHistoryPanel";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
 import { forgeModuleSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import type { ScreenRect } from "@apps/forge/module-editor/kernel/PickService";
@@ -261,7 +262,7 @@ export const TabModuleEditor = function(props: BaseTabProps){
     return () => tab.removeEventListener('onValidationCompleted', onValidated);
   }, [tab]);
   const [marquee, setMarquee] = useState<ScreenRect | null>(null);
-  const [westPanel, setWestPanel] = useState<"hierarchy" | "assets">(workspace.layout.westPanel);
+  const [westPanel, setWestPanel] = useState<"hierarchy" | "assets" | "history">(workspace.layout.westPanel);
   const [selectionAnnouncement, setSelectionAnnouncement] = useState("Nothing selected");
 
   const onControlModeChange = () => {
@@ -459,10 +460,24 @@ export const TabModuleEditor = function(props: BaseTabProps){
         >
           Hierarchy
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={westPanel === "history"}
+          className={westPanel === "history" ? "is-active" : ""}
+          onClick={() => {
+            setWestPanel("history");
+            tab.patchWorkspace({ layout: { ...workspace.layout, westPanel: "history" } });
+          }}
+        >
+          History
+        </button>
       </div>
       <div className="module-workbench-west__body">
         {westPanel === "assets" ? (
           <ModuleAssetBrowserPanel tab={tab} />
+        ) : westPanel === "history" ? (
+          <ModuleHistoryPanel tab={tab} />
         ) : (
           <div className="module-workbench-west__hierarchy" data-trask-target="module-hierarchy">
             {tab.ui3DRenderer?.sceneGraphManager ? (

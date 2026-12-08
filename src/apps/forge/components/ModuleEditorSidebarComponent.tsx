@@ -22,6 +22,7 @@ import { MiniGameNestedEditors } from "@apps/forge/components/ModuleEditorMiniGa
 import { dwordToRgb01, rgb01ToDword } from "@apps/forge/helpers/forgeColor";
 import { facingFromYaw } from "@apps/forge/helpers/gitFacing";
 import { nearlyEqual, offsetAll, sharedDefinitions, sharedValue } from "@apps/forge/module-editor/multiEdit";
+import { changeLabel, humanizeKey } from "@apps/forge/helpers/historyLabels";
 import * as KotOR from "@apps/forge/KotOR";
 import { GroupType } from "@apps/forge/UI3DRenderer";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
@@ -445,7 +446,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
           <button className="git-instance-properties-editor__action-btn" onClick={() => {
             tab.selectGameObject(selectedObject);
             tab.setEntryFromSelection();
-            tab.updateFile();
+            tab.updateFile({ label: `Set Module Entry to ${tab.selectionHistoryName()}` });
           }}>Set Entry</button>
           {selectedObject instanceof ForgeWaypoint ? (
             <button className="git-instance-properties-editor__action-btn" onClick={() => {
@@ -613,7 +614,10 @@ const MultiPropertyEditor = function(props: {
   const selectionKey = objects.map((object) => object.uuid).join(',');
   const commit = (apply: (object: ForgeGameObject, index: number) => void, field = '') => {
     objects.forEach(apply);
-    tab.updateFile({ coalesceKey: `multi-${selectionKey}-${propertyDef.propertyName}${field}` });
+    tab.updateFile({
+      coalesceKey: `multi-${selectionKey}-${propertyDef.propertyName}${field}`,
+      label: changeLabel(propertyDef.label, [tab.selectionHistoryName(objects)]),
+    });
     onEdited();
   };
   const label = (
@@ -859,6 +863,8 @@ const PropertyEditor = function(props: {
   };
 
   const currentValue = getValue();
+  /** "Change Tag of g_door01", for the undo history. */
+  const historyLabel = changeLabel(propertyDef.label, [tab.selectionHistoryName([gameObject])]);
 
   // Update value
   const updateValue = (newValue: any) => {
@@ -881,7 +887,7 @@ const PropertyEditor = function(props: {
       gameObject.setProperty(propertyName as keyof ForgeGameObject, newValue);
     }
     // One undo step per field edit, however many keystrokes it took.
-    tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-${propertyName}-${nestedPath ?? ''}` });
+    tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-${propertyName}-${nestedPath ?? ''}`, label: historyLabel });
     onEdited?.();
   };
 
@@ -920,7 +926,7 @@ const PropertyEditor = function(props: {
               value={Number.isFinite(degrees) ? Number(degrees.toFixed(3)) : 0}
               onCommit={(value) => {
                 camera.setFacingYawDegrees(value);
-                tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-facingYaw` });
+                tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-facingYaw`, label: historyLabel });
                 onEdited?.();
               }}
             />
@@ -967,7 +973,7 @@ const PropertyEditor = function(props: {
               if(currentValue){
                 currentValue[axis] = value;
                 gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
-                tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-${axis}` });
+                tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-${axis}`, label: historyLabel });
                 onEdited?.();
               }
             }}
@@ -985,7 +991,7 @@ const PropertyEditor = function(props: {
           if(gameObject.rotation){
             gameObject.rotation.z = propertyDef.asDegrees ? (raw * Math.PI) / 180 : raw;
             gameObject.setProperty('rotation' as keyof ForgeGameObject, gameObject.rotation);
-            tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-rotation-z` });
+            tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-rotation-z`, label: historyLabel });
             onEdited?.();
           }
         };
@@ -1398,7 +1404,9 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
     return <div className="git-instance-properties-editor__empty-state">No area loaded.</div>;
   }
   const mark = (coalesceKey?: string) => {
-    props.tab.updateFile(coalesceKey ? { coalesceKey } : undefined);
+    props.tab.updateFile(coalesceKey
+      ? { coalesceKey, label: `Change Area ${humanizeKey(coalesceKey)}` }
+      : { label: 'Edit Area Properties' });
     setTick((n) => n + 1);
   };
   const map = area.areaMap;
@@ -1873,7 +1881,9 @@ const AudioPropertiesEditor = function(props: { tab: TabModuleEditorState }){
     return <div className="git-instance-properties-editor__empty-state">No area loaded.</div>;
   }
   const mark = (coalesceKey?: string) => {
-    props.tab.updateFile(coalesceKey ? { coalesceKey } : undefined);
+    props.tab.updateFile(coalesceKey
+      ? { coalesceKey, label: `Change Audio ${humanizeKey(coalesceKey)}` }
+      : { label: 'Edit Audio Properties' });
     setTick((n) => n + 1);
   };
   const propsAudio = area.areaProperties;
@@ -1938,7 +1948,9 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
     return <div className="git-instance-properties-editor__empty-state">No module loaded.</div>;
   }
   const mark = (coalesceKey?: string) => {
-    props.tab.updateFile(coalesceKey ? { coalesceKey } : undefined);
+    props.tab.updateFile(coalesceKey
+      ? { coalesceKey, label: `Change Module ${humanizeKey(coalesceKey)}` }
+      : { label: 'Edit Module Properties' });
     setTick((n) => n + 1);
   };
   const refreshUi = () => setTick((n) => n + 1);
