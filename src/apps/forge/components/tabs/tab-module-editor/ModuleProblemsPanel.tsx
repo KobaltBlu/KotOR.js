@@ -26,8 +26,9 @@ export const ModuleProblemsPanel: React.FC<ModuleProblemsPanelProps> = ({ tab })
     void tab.validateModule().finally(() => setBusy(false));
   };
 
+  /** Select what an issue is about: its object, or every object with its tag. */
   const onFocusIssue = (issue: ValidationIssue) => {
-    if (!issue.objectUuid || !tab.module?.area) {
+    if ((!issue.objectUuid && !issue.objectTag) || !tab.module?.area) {
       return;
     }
     const objects = [
@@ -41,13 +42,14 @@ export const ModuleProblemsPanel: React.FC<ModuleProblemsPanelProps> = ({ tab })
       ...(tab.module.area.stores || []),
       ...(tab.module.area.items || []),
     ];
-    const match = objects.find((object: any) =>
-      String(object.uuid || object.tag || object.templateResRef) === issue.objectUuid
-      || (issue.objectTag && String(object.tag || "").toLowerCase() === issue.objectTag.toLowerCase())
-    );
-    if (match) {
-      tab.selectGameObject(match);
-    }
+    const tag = issue.objectTag?.toLowerCase();
+    const byUuid = issue.objectUuid
+      ? objects.find((object: any) => String(object.uuid || object.tag || object.templateResRef) === issue.objectUuid)
+      : undefined;
+    const matches = byUuid
+      ? [byUuid]
+      : objects.filter((object: any) => !!tag && String(object.tag || "").toLowerCase() === tag);
+    matches.forEach((object, index) => tab.selectGameObject(object, index > 0));
   };
 
   return (
