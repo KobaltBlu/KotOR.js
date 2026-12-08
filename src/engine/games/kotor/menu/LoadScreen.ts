@@ -61,7 +61,17 @@ export class LoadScreen extends GameMenu {
     this.PB_PROGRESS?.setProgress(val);
   }
 
-  setLoadBackground(resref: string): Promise<boolean> {
+  /**
+   * Set the background art and wait until it (and the rest of the screen) is
+   * on the GPU, so the load screen never opens with its art still missing.
+   */
+  async setLoadBackground(resref: string): Promise<boolean> {
+    const set = await this.applyLoadBackground(resref);
+    await this.preloadTextures().catch((e) => console.error(e));
+    return set;
+  }
+
+  private applyLoadBackground(resref: string): Promise<boolean> {
     return new Promise<boolean>(async (resolve) => {
       if (resref) {
         const texture = await this.loadTexture(resref);

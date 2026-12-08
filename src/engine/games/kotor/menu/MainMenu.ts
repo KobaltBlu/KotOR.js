@@ -182,7 +182,12 @@ export class MainMenu extends GameMenu {
     this.selectNavButton((this.selectedControl as GUIButton) ?? this.BTN_NEWGAME);
     // Bind the 3D view's fill to its render target so it warms up with the rest.
     this._3dView?.render(0);
-    await this.preloadTextures().catch((e) => console.error(e));
+    // The load screen can open without picking new art (saving, mode changes),
+    // so its current art goes on the GPU now too.
+    await Promise.all([
+      this.preloadTextures(),
+      this.manager.LoadScreen?.preloadTextures(),
+    ]).catch((e) => console.error(e));
     this.open();
     try{
       const data: Uint8Array = await music;
