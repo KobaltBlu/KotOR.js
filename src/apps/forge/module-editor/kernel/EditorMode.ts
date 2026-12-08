@@ -19,6 +19,7 @@ export enum EditorTool {
   ROTATE = "rotate",
   PLACE = "place",
   PATH = "path",
+  PAINT = "paint",
 }
 
 export type TransformSpace = "local" | "world";

@@ -1178,12 +1178,48 @@ export class OdysseyWalkMesh {
    * Fully rebuild all derived walkmesh data from vertices, faces, and walkTypes.
    * Call after structural edits (delete face/vertex, extrude, etc.).
    */
+  /**
+   * Keep walkable faces ahead of the rest, as the game expects: the adjacency
+   * table is read by face index for the first faces only, so a face made
+   * walkable later in the list would read another face's neighbours. Faces
+   * keep their order within each group; edges move with their faces.
+   */
+  private orderWalkableFacesFirst(): void {
+    const walkable = (i: number) => !!OdysseyModelUtility.SURFACEMATERIALS[this.walkTypes[i]]?.walk;
+    let sorted = true;
+    let seenUnwalkable = false;
+    for (let i = 0; i < this.faces.length; i++) {
+      if (!walkable(i)) seenUnwalkable = true;
+      else if (seenUnwalkable) { sorted = false; break; }
+    }
+    if (sorted) return;
+    const order: number[] = [];
+    for (let i = 0; i < this.faces.length; i++) if (walkable(i)) order.push(i);
+    for (let i = 0; i < this.faces.length; i++) if (!walkable(i)) order.push(i);
+    const newIndex = new Array<number>(order.length);
+    order.forEach((oldIdx, newIdx) => { newIndex[oldIdx] = newIdx; });
+    this.faces = order.map((i) => this.faces[i]);
+    this.walkTypes = order.map((i) => this.walkTypes[i]);
+    const edges = [...this.edges];
+    this.edges.clear();
+    for (const [index, edge] of edges) {
+      const moved = newIndex[Math.floor(index / 3)];
+      if (moved === undefined) continue;
+      const to = moved * 3 + (index % 3);
+      edge.index = to;
+      this.edges.set(to, edge);
+    }
+    this.renderRevision++;
+  }
+
   rebuild(): void {
     // Ensure walkTypes is in sync with faces
     while (this.walkTypes.length < this.faces.length) {
       this.walkTypes.push(this.walkTypes[this.walkTypes.length - 1] ?? 0);
     }
     this.walkTypes.length = this.faces.length;
+
+    this.orderWalkableFacesFirst();
 
     // Update face properties from walkTypes
     for (let i = 0; i < this.faces.length; i++) {

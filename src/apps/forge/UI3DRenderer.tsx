@@ -1065,8 +1065,17 @@ export class UI3DRenderer extends EventListenerModel {
    */
   private applyWalkmeshVisibility(visible: boolean): void {
     this.group.rooms.traverse((obj) => {
-      if (this.isAabbWalkmeshObject(obj)) obj.visible = visible;
+      if (this.isAabbWalkmeshObject(obj)) obj.visible = visible && !this.roomDrawsItsWok(obj);
     });
+  }
+
+  /** Whether the room a node belongs to draws its `.wok` instead of its model's walkmesh nodes. */
+  private roomDrawsItsWok(node: SceneNode): boolean {
+    for (let n: SceneNode | null = node; n; n = (n.parent as SceneNode | null) ?? null) {
+      const gameObject = n.userData?.gameObject as { walkmesh?: unknown } | undefined;
+      if (gameObject) return !!gameObject.walkmesh;
+    }
+    return false;
   }
 
   private applyVisibilityByType(type: ObjectType, visible: boolean): void {
@@ -1159,7 +1168,7 @@ export class UI3DRenderer extends EventListenerModel {
         object.visible = this.visibilityState[ObjectType.ROOM];
         // Apply current walkmesh visibility to the MDL AABB/makmesh nodes under this room.
         object.traverse((node) => {
-          if (this.isAabbWalkmeshObject(node)) node.visible = this.visibilityState[ObjectType.WALKMESH];
+          if (this.isAabbWalkmeshObject(node)) node.visible = this.visibilityState[ObjectType.WALKMESH] && !this.roomDrawsItsWok(node);
         });
         break;
       case GroupType.LIGHT_HELPERS:

@@ -64,6 +64,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       [TabModuleEditorControlMode.ROTATE_CONTROL]: 'Rotate (E)',
       [TabModuleEditorControlMode.ADD_GAME_OBJECT]: 'Place Object',
       [TabModuleEditorControlMode.PATH_EDIT]: 'Path (R)',
+      [TabModuleEditorControlMode.WALKMESH_PAINT]: 'Paint Walkmesh (B)',
     };
     const pathing = tab.controlMode === TabModuleEditorControlMode.PATH_EDIT;
     const path = tab.module?.area?.path;

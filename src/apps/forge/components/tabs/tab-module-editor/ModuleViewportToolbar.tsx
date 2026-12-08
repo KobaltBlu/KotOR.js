@@ -17,6 +17,7 @@ const TOOLS: { id: EditorTool; mode: TabModuleEditorControlMode; label: string; 
   { id: EditorTool.ROTATE, mode: TabModuleEditorControlMode.ROTATE_CONTROL, label: "Rotate", shortcut: "E", icon: "fa-arrows-rotate" },
   { id: EditorTool.PLACE, mode: TabModuleEditorControlMode.ADD_GAME_OBJECT, label: "Place", shortcut: "A", icon: "fa-square-plus" },
   { id: EditorTool.PATH, mode: TabModuleEditorControlMode.PATH_EDIT, label: "Path", shortcut: "R", icon: "fa-route" },
+  { id: EditorTool.PAINT, mode: TabModuleEditorControlMode.WALKMESH_PAINT, label: "Paint Walkmesh", shortcut: "B", icon: "fa-fill-drip" },
 ];
 
 /** Move snap increments in metres, and rotate snap increments in degrees. */

@@ -92,11 +92,31 @@ export interface ModuleEditorSnapshot {
   pth?: Uint8Array;
   /** The area's map image (lbl_map<area>.tga), when the project has one. */
   map?: Uint8Array;
+  /** Room walkmeshes painted in the editor or read from the project, by room name. */
+  woks?: Record<string, Uint8Array>;
   /**
    * What was selected in this state (each object's area list and index), so
    * undo and redo bring back the selection that went with it.
    */
   selection?: { list: string; index: number }[];
+}
+
+/** Whether two sets of room walkmeshes hold the same bytes. */
+function sameWalkmeshes(a?: Record<string, Uint8Array>, b?: Record<string, Uint8Array>): boolean {
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  for(const key of keys){
+    if(!sameBytes(a?.[key], b?.[key])) return false;
+  }
+  return true;
+}
+
+/** The brush's first material: stone if the table has it, else the first walkable one. */
+function defaultPaintMaterial(): number {
+  const materials = KotOR.OdysseyModelUtility?.SURFACEMATERIALS ?? [];
+  const stone = materials.findIndex((m) => m?.walk && String(m.label || '').toLowerCase() === 'stone');
+  if(stone >= 0) return stone;
+  const walkable = materials.findIndex((m) => m?.walk);
+  return walkable >= 0 ? walkable : 0;
 }
 
 function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
@@ -297,7 +317,7 @@ export class TabModuleEditorState extends TabState {
       return Math.hypot(dirX, dirY) > 1e-4 ? Math.atan2(dirY, dirX) : null;
     };
     // Camera view keys are handled here too, so they work without the canvas focused.
-    this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'x', ...CAMERA_VIEW_PRESETS.map((preset) => preset.shortcut)]);
+    this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'b', 'x', ...CAMERA_VIEW_PRESETS.map((preset) => preset.shortcut)]);
     this.ui3DRenderer.setFlyNavigation(true);
     // The fly speed is kept between sessions; save it once a fly ends.
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onFlyChange', () => {
@@ -1246,10 +1266,14 @@ export class TabModuleEditorState extends TabState {
       this.previewAimed = true;
       this.updateGhostPreview();
     }
+    if(this.controlMode === TabModuleEditorControlMode.WALKMESH_PAINT && this.tabMode !== ModuleEditorTabMode.PREVIEW){
+      this.onPaintMouseMove(event);
+    }
     // Hover outline: only while no button is held (not during orbit, pan or gizmo drags).
     if(
       this.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT &&
       this.controlMode !== TabModuleEditorControlMode.PATH_EDIT &&
+      this.controlMode !== TabModuleEditorControlMode.WALKMESH_PAINT &&
       this.tabMode !== ModuleEditorTabMode.PREVIEW &&
       event.buttons === 0 &&
       event.target === this.ui3DRenderer.canvas
@@ -1402,6 +1426,10 @@ export class TabModuleEditorState extends TabState {
       this.onPathMouseDown(event);
       return;
     }
+    if(this.controlMode === TabModuleEditorControlMode.WALKMESH_PAINT){
+      this.onPaintMouseDown(event);
+      return;
+    }
 
     // Handle placement when in ADD_GAME_OBJECT mode
     if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT && this.selectedGameObjectType && this.module?.area){
@@ -1421,6 +1449,9 @@ export class TabModuleEditorState extends TabState {
     if(this.tabMode === ModuleEditorTabMode.PREVIEW) return;
     if(this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
       this.onPathMouseUp(event);
+    }
+    if(this.controlMode === TabModuleEditorControlMode.WALKMESH_PAINT){
+      this.endPaintStroke();
     }
   }
 
@@ -1446,6 +1477,7 @@ export class TabModuleEditorState extends TabState {
       mode === TabModuleEditorControlMode.SELECT;
     const isPlaceMode = mode === TabModuleEditorControlMode.ADD_GAME_OBJECT;
     const isPathMode = mode === TabModuleEditorControlMode.PATH_EDIT;
+    const isPaintMode = mode === TabModuleEditorControlMode.WALKMESH_PAINT;
     
     // Detach transform controls when not in SELECT mode
     if(!isTransformTool && !isSelectModeTool){
@@ -1472,12 +1504,20 @@ export class TabModuleEditorState extends TabState {
     }
 
     // Place mode owns left-click for placement; skip viewport picks (rooms would steal clicks).
-    this.ui3DRenderer.disableSelection = isPlaceMode || isPathMode;
+    this.ui3DRenderer.disableSelection = isPlaceMode || isPathMode || isPaintMode;
 
-    // Select + marquee owns left-drag; camera uses middle/right or Alt+left.
+    // Select + marquee and the walkmesh brush own left-drag; camera uses middle/right or Alt+left.
     this.ui3DRenderer.setOrbitSelectFriendly(
-      isSelectModeTool && forgeModuleSettings.get().marqueeSelect,
+      (isSelectModeTool && forgeModuleSettings.get().marqueeSelect) || isPaintMode,
     );
+    if(isPaintMode){
+      // The brush paints what it shows.
+      if(!this.isObjectTypeVisible(ObjectType.WALKMESH)) this.setObjectTypeVisible(ObjectType.WALKMESH, true);
+      this.paintWalkIndex = this.paintWalkIndex >= 0 ? this.paintWalkIndex : defaultPaintMaterial();
+    }else{
+      this.endPaintStroke();
+      this.setPaintHover(null);
+    }
 
     if(mode === TabModuleEditorControlMode.TRANSFORM_CONTROL){
       if(this.ui3DRenderer.transformControls){
@@ -1496,6 +1536,8 @@ export class TabModuleEditorState extends TabState {
       this.toolService.setMode(EditorMode.PLACE);
     } else if(isPathMode){
       this.toolService.setTool(EditorTool.PATH);
+    } else if(isPaintMode){
+      this.toolService.setTool(EditorTool.PAINT);
     } else {
       this.toolService.setTool(EditorTool.SELECT);
       this.toolService.setMode(EditorMode.EDIT);
@@ -1509,7 +1551,11 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     // Place and Path: no viewport selection (rooms especially would steal their clicks).
-    if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT || this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
+    if(
+      this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT ||
+      this.controlMode === TabModuleEditorControlMode.PATH_EDIT ||
+      this.controlMode === TabModuleEditorControlMode.WALKMESH_PAINT
+    ){
       return;
     }
     if(isSceneNode(gameObject)){
@@ -1699,6 +1745,8 @@ export class TabModuleEditorState extends TabState {
       this.setControlMode(TabModuleEditorControlMode.ROTATE_CONTROL);
     }else if(key === 'r'){
       this.editAreaPath();
+    }else if(key === 'b'){
+      this.setControlMode(TabModuleEditorControlMode.WALKMESH_PAINT);
     }else if(key === 'f'){
       event.preventDefault();
       if(event.shiftKey){
@@ -3192,6 +3240,103 @@ export class TabModuleEditorState extends TabState {
     }
   }
 
+  /** The surface material the walkmesh brush paints (a surfacemat.2da row). */
+  paintWalkIndex = -1;
+  #paintStroke: { changed: boolean } | null = null;
+  #paintHover: { room: ForgeRoom; faceIndex: number } | null = null;
+
+  setPaintWalkIndex(walkIndex: number): void {
+    this.paintWalkIndex = walkIndex | 0;
+    this.processEventListener('onPaintMaterialChange', [this.paintWalkIndex]);
+  }
+
+  /** The room walkmesh face under a point on the page, whatever its material, or null. */
+  walkmeshFaceAt(clientX: number, clientY: number): { room: ForgeRoom; faceIndex: number } | null {
+    const canvas = this.ui3DRenderer?.canvas;
+    if(!canvas || !this.module?.area) return null;
+    const rect = canvas.getBoundingClientRect();
+    if(!rect.width || !rect.height) return null;
+    const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const raycaster = this.ui3DRenderer.raycaster;
+    raycaster.setFromCamera(ndc, this.ui3DRenderer.currentCamera ?? this.ui3DRenderer.camera);
+    let best: { room: ForgeRoom; faceIndex: number; distance: number } | null = null;
+    for(const room of this.module.area.rooms){
+      const hit = room.raycastWalkmesh(raycaster);
+      if(!hit || (best && hit.distance >= best.distance)) continue;
+      const faceIndex = typeof hit.faceIndex === 'number' ? hit.faceIndex : -1;
+      if(faceIndex >= 0) best = { room, faceIndex, distance: hit.distance };
+    }
+    return best ? { room: best.room, faceIndex: best.faceIndex } : null;
+  }
+
+  /** Outline the face the brush is over. */
+  private setPaintHover(target: { room: ForgeRoom; faceIndex: number } | null): void {
+    const before = this.#paintHover;
+    if(before && (before.room !== target?.room || before.faceIndex !== target?.faceIndex)){
+      before.room.walkmeshHighlightFace = -1;
+    }
+    this.#paintHover = target;
+    if(target) target.room.walkmeshHighlightFace = target.faceIndex;
+  }
+
+  /**
+   * Walkmesh brush, left click: paint the face under the cursor; drag paints
+   * each face crossed. Ctrl+click takes the material of the face clicked.
+   */
+  private onPaintMouseDown(event: MouseEvent): void {
+    if(event.target !== this.ui3DRenderer.canvas || event.altKey) return;
+    const target = this.walkmeshFaceAt(event.clientX, event.clientY);
+    if(event.ctrlKey || event.metaKey){
+      const face = target?.room.walkmesh?.faces[target.faceIndex];
+      if(face) this.setPaintWalkIndex(face.walkIndex);
+      return;
+    }
+    this.#paintStroke = { changed: false };
+    if(target) this.paintFace(target);
+  }
+
+  private onPaintMouseMove(event: MouseEvent): void {
+    const target = event.target === this.ui3DRenderer.canvas ? this.walkmeshFaceAt(event.clientX, event.clientY) : null;
+    this.setPaintHover(target);
+    if(this.#paintStroke && (event.buttons & 1) && target) this.paintFace(target);
+  }
+
+  private paintFace(target: { room: ForgeRoom; faceIndex: number }): void {
+    const wok = target.room.walkmesh;
+    const face = wok?.faces[target.faceIndex];
+    if(!wok || !face || this.paintWalkIndex < 0 || face.walkIndex === this.paintWalkIndex) return;
+    wok.setFaceWalkIndex(target.faceIndex, this.paintWalkIndex);
+    target.room.walkmeshEdited = true;
+    this.module?.area?.invalidateWalkmeshCache();
+    if(this.#paintStroke) this.#paintStroke.changed = true;
+  }
+
+  /** A stroke that changed something is one undo step. */
+  private endPaintStroke(): void {
+    const stroke = this.#paintStroke;
+    this.#paintStroke = null;
+    if(stroke?.changed){
+      this.updateFile({ label: 'Paint Walkmesh' });
+      this.processEventListener('onWalkmeshPainted', []);
+    }
+  }
+
+  /** Painted room walkmeshes, and those the project holds, as written to disk. */
+  private roomWalkmeshBuffers(): Record<string, Uint8Array> | undefined {
+    const out: Record<string, Uint8Array> = {};
+    for(const room of this.module?.area?.rooms ?? []){
+      if(!room.walkmesh || !(room.walkmeshEdited || room.walkmeshFromProject)) continue;
+      const name = String(room.roomName || '').toLowerCase();
+      if(!name || out[name]) continue;
+      try{
+        out[name] = room.walkmesh.toExportBuffer();
+      }catch(e){
+        console.error(`Failed to write the walkmesh ${name}.wok`, e);
+      }
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
   /** The walkable floor under a point on the page (walls and other unwalkable faces are looked through), or null. */
   walkableFloorAt(clientX: number, clientY: number): Vector3 | null {
     const canvas = this.ui3DRenderer?.canvas;
@@ -3402,6 +3547,10 @@ export class TabModuleEditorState extends TabState {
     this.updateEntryMarker();
     this.module.area.path = state.pth ? ForgeAreaPath.fromBuffer(state.pth) : null;
     this.module.area.mapImage = state.map;
+    for(const [name, wok] of Object.entries(state.woks ?? {})){
+      const room = this.module.area.rooms.find((candidate) => candidate.roomName.toLowerCase() === name);
+      room?.replaceWalkmesh(wok, true);
+    }
     this.placePathOnFloor();
     this.syncPathNodes();
     this.selectPathPoint(this.selectedPathPoint < (this.module.area.path?.points.length ?? 0) ? this.selectedPathPoint : -1);
@@ -3496,9 +3645,11 @@ export class TabModuleEditorState extends TabState {
     const parts: [string, keyof ModuleEditorSnapshot][] = [
       ['IFO', 'ifo'], ['ARE', 'are'], ['GIT', 'git'], ['LYT', 'lyt'], ['VIS', 'vis'], ['PTH', 'pth'], ['Map', 'map'],
     ];
-    return parts
+    const changed = parts
       .filter(([, key]) => !sameBytes(now[key] as Uint8Array | undefined, saved[key] as Uint8Array | undefined))
       .map(([label]) => label);
+    if(!sameWalkmeshes(now.woks, saved.woks)) changed.push('WOK');
+    return changed;
   }
 
   serializeModuleBuffers(): ModuleEditorSnapshot | undefined {
@@ -3526,6 +3677,7 @@ export class TabModuleEditorState extends TabState {
         : undefined,
       pth: this.module.area.path?.toBuffer(),
       map: this.module.area.mapImage,
+      woks: this.roomWalkmeshBuffers(),
       selection: this.selectionSlots(),
     };
   }
@@ -3576,6 +3728,15 @@ export class TabModuleEditorState extends TabState {
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
       ok = (await ProjectFileSystem.writeFile(`${this.areaMapResRef()}.tga`, buffers.map).then((written) => written, (e) => {
         console.error('Failed to write the area map', e);
+        return false;
+      })) && ok;
+    }
+    // Painted room walkmeshes, each when it changed.
+    for(const [name, wok] of Object.entries(buffers.woks ?? {})){
+      if(sameBytes(wok, this.savedState?.woks?.[name])) continue;
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      ok = (await ProjectFileSystem.writeFile(`${name}.wok`, wok).then((written) => written, (e) => {
+        console.error(`Failed to write the walkmesh ${name}.wok`, e);
         return false;
       })) && ok;
     }

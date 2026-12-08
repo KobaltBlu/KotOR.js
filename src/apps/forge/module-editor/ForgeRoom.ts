@@ -15,13 +15,17 @@ export class ForgeRoom extends ForgeGameObject {
 
   model: KotOR.GpuOdysseyModel | undefined;
   walkmesh: KotOR.OdysseyWalkMesh | undefined;
+  /** The walkmesh was painted in the editor: it is saved into the project. */
+  walkmeshEdited = false;
+  /** The walkmesh was read from the project, not the game. */
+  walkmeshFromProject = false;
+  /** A face drawn highlighted (the paint brush's), or -1. */
+  walkmeshHighlightFace = -1;
 
   linkedRoomData: KotOR.IVISRoom[] = [];
   linkedRoomNames: string[] = [];
   linkedRooms: Map<string, ForgeRoom> = new Map<string, ForgeRoom>();
 
-  /** Whether the Layers → Walkmesh toggle wants this room's .wok drawn. */
-  private walkmeshShown = false;
   private readonly walkmeshMatrix = new Matrix4();
   /**
    * Where the room stood when its walkmesh loaded. Room .wok vertices are in
@@ -93,12 +97,11 @@ export class ForgeRoom extends ForgeGameObject {
   }
 
   /**
-   * Toggle both room walkmesh representations:
-   * - `.wok` collision mesh
-   * - MDL AABB / makmesh nodes inside the room model
+   * Toggle the room's walkmesh: its `.wok` when it has one (the copy the
+   * brush paints), else the MDL AABB / makmesh nodes inside the room model.
    */
   applyEditorWalkmeshVisibility(visible = this.editorWalkmeshVisible()): void {
-    this.walkmeshShown = visible;
+    const modelNodesVisible = visible && !this.walkmesh;
     if (!this.model) {
       return;
     }
@@ -110,7 +113,7 @@ export class ForgeRoom extends ForgeGameObject {
         return;
       }
       if ((node.nodeType & OdysseyModelNodeType.AABB) === OdysseyModelNodeType.AABB) {
-        obj.visible = visible;
+        obj.visible = modelNodesVisible;
       }
     });
   }
@@ -161,20 +164,47 @@ export class ForgeRoom extends ForgeGameObject {
       return undefined;
     }
     try {
-      const buffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
+      const projectBuffer = await ForgeRoom.readProjectWalkmesh(resRef);
+      const buffer = projectBuffer ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
+      this.walkmeshFromProject = !!projectBuffer;
+      this.walkmeshEdited = false;
       this.walkmesh = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));
       this.walkmesh.name = resRef;
       this.walkmeshOrigin.copy(this.position);
       if(this.model){
         this.model.wok = this.walkmesh;
       }
-      this.walkmeshShown = this.editorWalkmeshVisible();
       this.registerWalkmeshView();
       return this.walkmesh;
     }catch(e){
       console.error(e);
     }
     return undefined;
+  }
+
+  /** The project's own copy of a room walkmesh, if it has one. */
+  private static async readProjectWalkmesh(resRef: string): Promise<Uint8Array | undefined> {
+    const name = String(resRef || '').toLowerCase();
+    if(!name) return undefined;
+    try{
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      if(!ProjectFileSystem.hasRoot() || !(await ProjectFileSystem.exists(`${name}.wok`))) return undefined;
+      const buffer = await ProjectFileSystem.readFile(`${name}.wok`);
+      return buffer?.length ? buffer : undefined;
+    }catch{
+      return undefined;
+    }
+  }
+
+  /** Take this walkmesh in place of the current one (undo and redo of paint). */
+  replaceWalkmesh(buffer: Uint8Array, edited: boolean): void {
+    const wok = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));
+    wok.name = this.roomName;
+    this.walkmesh = wok;
+    if(this.model) this.model.wok = wok;
+    this.walkmeshEdited = edited;
+    this.walkmeshHighlightFace = -1;
+    this.area?.invalidateWalkmeshCache?.();
   }
 
   /**
@@ -190,7 +220,9 @@ export class ForgeRoom extends ForgeGameObject {
       get wok() { return room.walkmesh!; },
       get matrix() { return room.walkmeshWorldMatrix(); },
       opacity: 1,
-      get visible() { return !!room.walkmesh && room.walkmeshShown && room.inViewportScene(); },
+      get highlightFace() { return room.walkmeshHighlightFace; },
+      highlightColor: { r: 1, g: 1, b: 1 },
+      get visible() { return !!room.walkmesh && room.editorWalkmeshVisible() && room.inViewportScene(); },
     });
   }
 
