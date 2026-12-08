@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { AssetIndexEntry } from "@apps/forge/module-editor/assets/AssetIndexTypes";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
-import { GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
+import { GameObjectType, TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 
 export interface ModuleAssetBrowserPanelProps {
   tab: TabModuleEditorState;
@@ -24,6 +24,9 @@ function gameObjectTypeForExt(ext: string): GameObjectType | undefined {
   }
 }
 
+/** Rows listed at once; a search narrows the rest. */
+const MAX_LISTED = 200;
+
 export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = ({ tab }) => {
   const [query, setQuery] = useState("");
   const [ext, setExt] = useState<string>("");
@@ -37,6 +40,20 @@ export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = (
       tab.assetIndex.removeEventListener("onIndexRebuilt", refresh);
     };
   }, [tab]);
+
+  // Follow the tool, so the blueprint being placed stays highlighted.
+  const [, setToolTick] = useState(0);
+  useEffect(() => {
+    const update = () => setToolTick((n) => n + 1);
+    tab.addEventListener("onControlModeChange", update);
+    return () => tab.removeEventListener("onControlModeChange", update);
+  }, [tab]);
+  const placing = tab.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT;
+  const isArmed = (entry: AssetIndexEntry) =>
+    placing
+      && !!tab.selectedBlueprintResRef
+      && entry.resref.toLowerCase() === tab.selectedBlueprintResRef.toLowerCase()
+      && gameObjectTypeForExt(entry.extension) === tab.selectedGameObjectType;
 
   const filtered = useMemo(() => {
     return tab.assetIndex.search(query, ext ? [ext] : PLACEABLE_EXTS);
@@ -93,15 +110,18 @@ export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = (
         </select>
       </div>
       <ul className="module-asset-browser__list">
-        {filtered.slice(0, 200).map((entry) => (
+        {filtered.slice(0, MAX_LISTED).map((entry) => (
           <li key={`${entry.origin}:${entry.extension}:${entry.resref}`}>
             <button
               type="button"
-              className="module-asset-browser__item"
+              className={`module-asset-browser__item${isArmed(entry) ? " module-asset-browser__item--armed" : ""}`}
+              aria-pressed={isArmed(entry)}
               draggable
               onDragStart={(e) => onDragStart(e, entry)}
+              // While placing, one click switches blueprint, like a palette.
+              onClick={() => { if (placing) onPlace(entry); }}
               onDoubleClick={() => onPlace(entry)}
-              title={`${entry.resref}.${entry.extension} (${entry.origin}) — drag into scene or double-click to place`}
+              title={`${entry.resref}.${entry.extension} (${entry.origin}) — drag into the scene or double-click to place${placing ? "; click to switch to it" : ""}`}
             >
               <span className="module-asset-browser__ext">{entry.extension}</span>
               <span className="module-asset-browser__resref">{entry.resref}</span>
@@ -112,6 +132,11 @@ export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = (
           </li>
         ))}
       </ul>
+      {filtered.length > MAX_LISTED ? (
+        <div className="module-asset-browser__more">
+          Showing {MAX_LISTED} of {filtered.length}. Search to narrow the list.
+        </div>
+      ) : null}
       {filtered.length === 0 ? (
         <div className="module-asset-browser__empty">No matching assets. Refresh after opening a project.</div>
       ) : null}

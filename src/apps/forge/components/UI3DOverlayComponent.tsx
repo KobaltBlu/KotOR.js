@@ -83,9 +83,13 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         {!previewing && placing && tab.hasPlacementChoice() && (
           <>
             <span>{tab.selectedGameObjectType}{tab.selectedBlueprintResRef ? `: ${tab.selectedBlueprintResRef}` : ''}</span><br />
-            <span style={{ color: tab.previewValid ? '#66ff88' : '#ff6666' }}>
-              {tab.previewValid ? 'Valid placement' : 'Invalid placement'}
-            </span><br />
+            {tab.previewAimed ? (
+              <span style={{ color: tab.previewValid ? '#66ff88' : '#ff6666' }}>
+                {tab.previewValid ? 'Valid placement' : 'Invalid placement'}
+              </span>
+            ) : (
+              <span>Point at the floor to place</span>
+            )}<br />
             <span>
               Sticky place: {tab.placeSticky ? 'ON' : 'OFF'} (T) — Shift+click one-shot
             </span><br />

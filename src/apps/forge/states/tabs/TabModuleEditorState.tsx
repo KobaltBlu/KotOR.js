@@ -158,6 +158,8 @@ export class TabModuleEditorState extends TabState {
   selectedEntryPoint: boolean = false;
   previewPosition: Vector3 = new Vector3();
   previewValid: boolean = false;
+  /** Whether the cursor has been over the viewport since Place mode began (before that, validity is unknown). */
+  previewAimed: boolean = false;
   
   // Selected game object
   selectedGameObject: ForgeGameObject | undefined;
@@ -812,6 +814,7 @@ export class TabModuleEditorState extends TabState {
   onMouseMove(event: MouseEvent){
     // Update ghost preview only when mouse moves
     if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
+      this.previewAimed = true;
       this.updateGhostPreview();
     }
   }
@@ -948,6 +951,7 @@ export class TabModuleEditorState extends TabState {
       mode = TabModuleEditorControlMode.TRANSFORM_CONTROL;
     }
 
+    if(mode !== this.controlMode) this.previewAimed = false;
     this.controlMode = mode;
 
     const isTransformTool = 

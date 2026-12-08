@@ -285,6 +285,20 @@
       background: var(--forge-bg-hover);
       border-color: var(--forge-border);
     }
+
+    // The blueprint Place mode is putting down.
+    &--armed,
+    &--armed:hover {
+      background: rgba(55, 148, 255, 0.18);
+      border-color: var(--forge-accent);
+    }
+  }
+
+  &__more {
+    padding: 6px 12px;
+    border-top: 1px solid var(--forge-border-subtle);
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
   }
 
   &__ext {
