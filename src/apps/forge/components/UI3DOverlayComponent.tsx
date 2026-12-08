@@ -26,7 +26,11 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       tab.addEventListener('onKeymapHelpChange', update);
       tab.addEventListener('onPreviewSpawnModeChange', update);
       ui3DRenderer.addEventListener('onMouseMove', update);
+      // The unsaved note follows the module's files, which undo and save change too.
+      const files = [tab.file, tab.areFile, tab.gitFile].filter((file) => !!file?.addEventListener);
+      files.forEach((file) => file.addEventListener('onSaveStateChanged', update));
       return () => {
+        files.forEach((file) => file.removeEventListener('onSaveStateChanged', update));
         tab.removeEventListener('onSelectionChanged', update);
         tab.removeEventListener('onControlModeChange', update);
         tab.removeEventListener('onPreviewModeChange', update);
