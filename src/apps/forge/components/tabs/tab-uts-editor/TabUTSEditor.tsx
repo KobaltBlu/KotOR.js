@@ -184,8 +184,8 @@ export const TabUTSEditor = function(props: BaseTabProps){
   <div className="vertical-tabs" style={{height: '100%'}}>
     <div className="vertical-tabs-nav" role="navigation">
       <ul className="tabs-menu" style={{textAlign: 'center'}}>
-        <li className={`forge-tab ${selectedTab == 'basic' ? 'active' : ''}`}><a onClick={ () => setSelectedTab('basic') }>Basic</a></li>
-        <li className={`forge-tab ${selectedTab == 'position' ? 'active' : ''}`}><a onClick={ () => setSelectedTab('position') }>Position</a></li>
+        <li className={`forge-tab ${selectedTab == 'basic' ? 'active' : ''}`} onClick={() => setSelectedTab('basic')}><a>Basic</a></li>
+        <li className={`forge-tab ${selectedTab == 'position' ? 'active' : ''}`} onClick={() => setSelectedTab('position')}><a>Position</a></li>
       </ul>
     </div>
     <div className="vertical-tabs-container">

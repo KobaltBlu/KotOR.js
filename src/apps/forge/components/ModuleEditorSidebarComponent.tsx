@@ -111,10 +111,10 @@ export const ModuleEditorSidebarComponent = function(props: any){
       <div className="tab-host">
         <div className="tabs">
           <ul className="tabs-menu tabs-flex-wrap">
-            <li className={`forge-tab ${selectedTab == 'object-properties' ? 'active' : ''}`}><a onClick={ () => setSelectedTab('object-properties') }>Object</a></li>
-            <li className={`forge-tab ${selectedTab == 'area-properties' ? 'active' : ''}`}><a onClick={ () => setSelectedTab('area-properties') }>Area</a></li>
-            <li className={`forge-tab ${selectedTab == 'audio-properties' ? 'active' : ''}`}><a onClick={ () => setSelectedTab('audio-properties') }>Audio</a></li>
-            <li className={`forge-tab ${selectedTab == 'module-properties' ? 'active' : ''}`}><a onClick={ () => setSelectedTab('module-properties') }>Module</a></li>
+            <li className={`forge-tab ${selectedTab == 'object-properties' ? 'active' : ''}`} onClick={() => setSelectedTab('object-properties')}><a>Object</a></li>
+            <li className={`forge-tab ${selectedTab == 'area-properties' ? 'active' : ''}`} onClick={() => setSelectedTab('area-properties')}><a>Area</a></li>
+            <li className={`forge-tab ${selectedTab == 'audio-properties' ? 'active' : ''}`} onClick={() => setSelectedTab('audio-properties')}><a>Audio</a></li>
+            <li className={`forge-tab ${selectedTab == 'module-properties' ? 'active' : ''}`} onClick={() => setSelectedTab('module-properties')}><a>Module</a></li>
           </ul>
         </div>
         <div className="tab-container">

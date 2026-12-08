@@ -61,8 +61,8 @@ export const SubTabHost: React.FC<SubTabHostProps> = ({
         <div className="vertical-tabs-nav" role="navigation">
           <ul className="tabs-menu">
             {tabs.map(tab => (
-              <li key={tab.id} className={`forge-tab ${selectedTab === tab.id ? 'active' : ''}`}>
-                <a onClick={() => setSelectedTab(tab.id)}>{tab.label}</a>
+              <li key={tab.id} className={`forge-tab ${selectedTab === tab.id ? 'active' : ''}`} onClick={() => setSelectedTab(tab.id)}>
+                <a>{tab.label}</a>
               </li>
             ))}
           </ul>

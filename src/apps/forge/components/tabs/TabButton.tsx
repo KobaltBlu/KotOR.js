@@ -61,7 +61,6 @@ export const TabButton = function(props: TabButtonProps) {
   }
 
   const onTabCloseClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    //TODO: Handle unsaved changes modal
     e.stopPropagation();
     tab.remove();
   }
