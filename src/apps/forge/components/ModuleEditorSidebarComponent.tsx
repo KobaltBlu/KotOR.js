@@ -6,7 +6,7 @@ import { Euler, Quaternion, Vector3 } from "@math";
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import { openBlueprintBrowser, openScriptBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
-import { ForgeColorField, ForgeTwoDAIndexField } from "@apps/forge/components/ui";
+import { ForgeColorField, ForgeNumberField, ForgeTwoDAIndexField } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
 import { ForgeDoor } from "@apps/forge/module-editor/ForgeDoor";
@@ -673,12 +673,10 @@ const PropertyEditor = function(props: {
           <label className="property-editor-label property-editor-label--ellipsis" title={propertyDef.gitFieldLabel === 'ZOrientation' ? 'Third component of orientation vector; geometry yaw uses full X/Y/Z vector' : undefined}>
             {propertyDef.label}:
           </label>
-          <input
-            type="number"
+          <ForgeNumberField
             step={propertyDef.gitFieldLabel === 'ZOrientation' ? '0.01' : undefined}
-            value={currentValue || 0}
-            onChange={(e) => updateValue(parseFloat(e.target.value) || 0)}
-            className="property-editor-input"
+            value={Number(currentValue) || 0}
+            onCommit={(value) => updateValue(value)}
           />
         </div>
       );
@@ -698,16 +696,14 @@ const PropertyEditor = function(props: {
             >
               {propertyDef.label}:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               step="0.1"
               value={Number.isFinite(degrees) ? Number(degrees.toFixed(3)) : 0}
-              onChange={(e) => {
-                camera.setFacingYawDegrees(parseFloat(e.target.value) || 0);
+              onCommit={(value) => {
+                camera.setFacingYawDegrees(value);
                 tab.updateFile();
                 onEdited?.();
               }}
-              className="property-editor-input"
             />
           </div>
         );
@@ -746,51 +742,48 @@ const PropertyEditor = function(props: {
             <label className="property-editor-label">
               {propertyDef.label} X:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.x || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 if(currentValue){
-                  currentValue.x = parseFloat(e.target.value) || 0;
+                  currentValue.x = value;
                   gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
                   tab.updateFile();
+                  onEdited?.();
                 }
               }}
-              className="property-editor-input"
             />
           </div>
           <div className="property-editor-row">
             <label className="property-editor-label">
               {propertyDef.label} Y:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.y || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 if(currentValue){
-                  currentValue.y = parseFloat(e.target.value) || 0;
+                  currentValue.y = value;
                   gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
                   tab.updateFile();
+                  onEdited?.();
                 }
               }}
-              className="property-editor-input"
             />
           </div>
           <div className="property-editor-row">
             <label className="property-editor-label">
               {propertyDef.label} Z:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.z || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 if(currentValue){
-                  currentValue.z = parseFloat(e.target.value) || 0;
+                  currentValue.z = value;
                   gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
                   tab.updateFile();
+                  onEdited?.();
                 }
               }}
-              className="property-editor-input"
             />
           </div>
         </>
@@ -810,20 +803,17 @@ const PropertyEditor = function(props: {
               >
                 {propertyDef.label}:
               </label>
-              <input
-                type="number"
+              <ForgeNumberField
                 step="0.1"
                 value={Number.isFinite(displayValue) ? Number(displayValue.toFixed(3)) : 0}
-                onChange={(e) => {
+                onCommit={(raw) => {
                   if(gameObject.rotation){
-                    const raw = parseFloat(e.target.value) || 0;
                     gameObject.rotation.z = propertyDef.asDegrees ? (raw * Math.PI) / 180 : raw;
                     gameObject.setProperty('rotation' as keyof ForgeGameObject, gameObject.rotation);
                     tab.updateFile();
                     onEdited?.();
                   }
                 }}
-                className="property-editor-input"
               />
             </div>
             {facing ? (
@@ -846,45 +836,39 @@ const PropertyEditor = function(props: {
             <label className="property-editor-label">
               {propertyDef.label} X:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.x || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 const rot = currentValue || new Euler();
-                rot.x = parseFloat(e.target.value) || 0;
+                rot.x = value;
                 updateValue(rot);
               }}
-              className="property-editor-input"
             />
           </div>
           <div className="property-editor-row">
             <label className="property-editor-label">
               {propertyDef.label} Y:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.y || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 const rot = currentValue || new Euler();
-                rot.y = parseFloat(e.target.value) || 0;
+                rot.y = value;
                 updateValue(rot);
               }}
-              className="property-editor-input"
             />
           </div>
           <div className="property-editor-row">
             <label className="property-editor-label">
               {propertyDef.label} Z:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.z || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 const rot = currentValue || new Euler();
-                rot.z = parseFloat(e.target.value) || 0;
+                rot.z = value;
                 updateValue(rot);
               }}
-              className="property-editor-input"
             />
           </div>
         </>
@@ -897,60 +881,52 @@ const PropertyEditor = function(props: {
             <label className="property-editor-label">
               {propertyDef.label} X:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.x || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 const quat = currentValue || new Quaternion();
-                quat.x = parseFloat(e.target.value) || 0;
+                quat.x = value;
                 updateValue(quat);
               }}
-              className="property-editor-input"
             />
           </div>
           <div className="property-editor-row">
             <label className="property-editor-label">
               {propertyDef.label} Y:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.y || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 const quat = currentValue || new Quaternion();
-                quat.y = parseFloat(e.target.value) || 0;
+                quat.y = value;
                 updateValue(quat);
               }}
-              className="property-editor-input"
             />
           </div>
           <div className="property-editor-row">
             <label className="property-editor-label">
               {propertyDef.label} Z:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.z || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 const quat = currentValue || new Quaternion();
-                quat.z = parseFloat(e.target.value) || 0;
+                quat.z = value;
                 updateValue(quat);
               }}
-              className="property-editor-input"
             />
           </div>
           <div className="property-editor-row">
             <label className="property-editor-label">
               {propertyDef.label} W:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.w || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 const quat = currentValue || new Quaternion();
-                quat.w = parseFloat(e.target.value) || 0;
+                quat.w = value;
                 updateValue(quat);
               }}
-              className="property-editor-input"
             />
           </div>
         </>
@@ -963,45 +939,39 @@ const PropertyEditor = function(props: {
             <label className="property-editor-label">
               {propertyDef.label} X:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.x || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 const vec = currentValue || new Vector3();
-                vec.x = parseFloat(e.target.value) || 0;
+                vec.x = value;
                 updateValue(vec);
               }}
-              className="property-editor-input"
             />
           </div>
           <div className="property-editor-row">
             <label className="property-editor-label">
               {propertyDef.label} Y:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.y || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 const vec = currentValue || new Vector3();
-                vec.y = parseFloat(e.target.value) || 0;
+                vec.y = value;
                 updateValue(vec);
               }}
-              className="property-editor-input"
             />
           </div>
           <div className="property-editor-row">
             <label className="property-editor-label">
               {propertyDef.label} Z:
             </label>
-            <input
-              type="number"
+            <ForgeNumberField
               value={currentValue?.z || 0}
-              onChange={(e) => {
+              onCommit={(value) => {
                 const vec = currentValue || new Vector3();
-                vec.z = parseFloat(e.target.value) || 0;
+                vec.z = value;
                 updateValue(vec);
               }}
-              className="property-editor-input"
             />
           </div>
         </>
@@ -1054,7 +1024,7 @@ const PropertyEditor = function(props: {
 
 const VertexArrayEditor = function(props: { gameObject: ForgeTrigger | ForgeEncounter; tab: TabModuleEditorState }){
   const { gameObject, tab } = props;
-  const [tick, setTick] = useState(0);
+  const [, setTick] = useState(0);
   const refresh = () => setTick((n) => n + 1);
 
   return (
@@ -1064,24 +1034,24 @@ const VertexArrayEditor = function(props: { gameObject: ForgeTrigger | ForgeEnco
         <button className="forge-btn" onClick={() => { gameObject.addVertex(); tab.updateFile(); refresh(); }}>Add</button>
       </div>
       {gameObject.vertices.map((vertex, index) => (
-        <div key={`${index}-${tick}`} className="property-editor-row">
+        <div key={index} className="property-editor-row">
           <label className="property-editor-label">{index}</label>
-          <input className="property-editor-input" type="number" value={vertex.x} onChange={(e) => {
-            vertex.x = parseFloat(e.target.value) || 0;
+          <ForgeNumberField value={vertex.x} onCommit={(value) => {
+            vertex.x = value;
             gameObject.buildGeometry();
             gameObject.buildVertexHelpers();
             tab.updateFile({ coalesceKey: `vertex-${index}-x` });
             refresh();
           }} />
-          <input className="property-editor-input" type="number" value={vertex.y} onChange={(e) => {
-            vertex.y = parseFloat(e.target.value) || 0;
+          <ForgeNumberField value={vertex.y} onCommit={(value) => {
+            vertex.y = value;
             gameObject.buildGeometry();
             gameObject.buildVertexHelpers();
             tab.updateFile({ coalesceKey: `vertex-${index}-y` });
             refresh();
           }} />
-          <input className="property-editor-input" type="number" value={vertex.z} onChange={(e) => {
-            vertex.z = parseFloat(e.target.value) || 0;
+          <ForgeNumberField value={vertex.z} onCommit={(value) => {
+            vertex.z = value;
             gameObject.buildGeometry();
             gameObject.buildVertexHelpers();
             tab.updateFile({ coalesceKey: `vertex-${index}-z` });
@@ -1104,7 +1074,7 @@ const VertexArrayEditor = function(props: { gameObject: ForgeTrigger | ForgeEnco
 
 const SpawnPointArrayEditor = function(props: { encounter: ForgeEncounter; tab: TabModuleEditorState }){
   const { encounter, tab } = props;
-  const [tick, setTick] = useState(0);
+  const [, setTick] = useState(0);
   const refresh = () => setTick((n) => n + 1);
 
   return (
@@ -1114,31 +1084,28 @@ const SpawnPointArrayEditor = function(props: { encounter: ForgeEncounter; tab: 
         <button className="forge-btn" onClick={() => { encounter.addSpawnPoint(); tab.updateFile(); refresh(); }}>Add</button>
       </div>
       {encounter.spawnPointList.map((point, index) => (
-        <div key={`${index}-${tick}`} className="property-editor-row">
+        <div key={index} className="property-editor-row">
           <label className="property-editor-label">{index}</label>
-          <input className="property-editor-input" type="number" title="X" value={point.position.x} onChange={(e) => {
-            point.position.x = parseFloat(e.target.value) || 0;
+          <ForgeNumberField title="X" value={point.position.x} onCommit={(value) => {
+            point.position.x = value;
             tab.updateFile({ coalesceKey: `spawn-${index}-x` });
             refresh();
           }} />
-          <input className="property-editor-input" type="number" title="Y" value={point.position.y} onChange={(e) => {
-            point.position.y = parseFloat(e.target.value) || 0;
+          <ForgeNumberField title="Y" value={point.position.y} onCommit={(value) => {
+            point.position.y = value;
             tab.updateFile({ coalesceKey: `spawn-${index}-y` });
             refresh();
           }} />
-          <input className="property-editor-input" type="number" title="Z" value={point.position.z} onChange={(e) => {
-            point.position.z = parseFloat(e.target.value) || 0;
+          <ForgeNumberField title="Z" value={point.position.z} onCommit={(value) => {
+            point.position.z = value;
             tab.updateFile({ coalesceKey: `spawn-${index}-z` });
             refresh();
           }} />
-          <input
-            className="property-editor-input"
-            type="number"
+          <ForgeNumberField
             step="0.1"
             title="Orientation (°)"
             value={Number(((point.orientation * 180) / Math.PI).toFixed(3))}
-            onChange={(e) => {
-              const deg = parseFloat(e.target.value) || 0;
+            onCommit={(deg) => {
               point.orientation = (deg * Math.PI) / 180;
               tab.updateFile({ coalesceKey: `spawn-${index}-o` });
               refresh();
@@ -1161,15 +1128,7 @@ function ScalarRow(props: { label: string; children: React.ReactNode }){
 }
 
 function NumberField(props: { value: number; onChange: (value: number) => void; step?: string }){
-  return (
-    <input
-      className="property-editor-input"
-      type="number"
-      step={props.step || "1"}
-      value={props.value}
-      onChange={(e) => props.onChange(parseFloat(e.target.value) || 0)}
-    />
-  );
+  return <ForgeNumberField step={props.step || "1"} value={props.value} onCommit={props.onChange} />;
 }
 
 function TextField(props: { value: string; onChange: (value: string) => void; maxLength?: number }){

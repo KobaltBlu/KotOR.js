@@ -12,6 +12,8 @@ export type { ForgeFindDialogProps, ForgeFindMode } from "./ForgeFindDialog";
 export { ForgeTwoDAIndexField } from "./ForgeTwoDAIndexField";
 export type { ForgeTwoDAIndexFieldProps } from "./ForgeTwoDAIndexField";
 export { ForgeColorField } from "./ForgeColorField";
+export { ForgeNumberField, parseNumberDraft } from "./ForgeNumberField";
+export type { ForgeNumberFieldProps } from "./ForgeNumberField";
 export type { ForgeColorFieldProps } from "./ForgeColorField";
 export {
   ForgeDropdown,

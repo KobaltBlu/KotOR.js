@@ -11,6 +11,7 @@ import { ForgeMGEnemy } from "@apps/forge/module-editor/ForgeMGEnemy";
 import { ForgeMGGunBank } from "@apps/forge/module-editor/ForgeMGGunBank";
 import { ForgeMGObstacle } from "@apps/forge/module-editor/ForgeMGObstacle";
 import { IModelListItem } from "@core/interface/module/minigame/IModelListItem";
+import { ForgeNumberField } from "@apps/forge/components/ui";
 
 type MarkFn = (coalesceKey?: string) => void;
 
@@ -24,15 +25,7 @@ function ScalarRow(props: { label: string; children: React.ReactNode }){
 }
 
 function NumberField(props: { value: number; onChange: (value: number) => void; step?: string }){
-  return (
-    <input
-      className="property-editor-input"
-      type="number"
-      step={props.step || "1"}
-      value={props.value}
-      onChange={(e) => props.onChange(parseFloat(e.target.value) || 0)}
-    />
-  );
+  return <ForgeNumberField step={props.step || "1"} value={props.value} onCommit={props.onChange} />;
 }
 
 function TextField(props: { value: string; onChange: (value: string) => void }){
