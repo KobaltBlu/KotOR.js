@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import type { AssetIndexEntry } from "@apps/forge/module-editor/assets/AssetIndexTypes";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { GameObjectType, TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEditorTypes";
+import { BlueprintBrowserThumbnail } from "@apps/forge/components/modal/BlueprintBrowserThumbnail";
+import type { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 
 export interface ModuleAssetBrowserPanelProps {
   tab: TabModuleEditorState;
@@ -71,8 +73,12 @@ export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = (
       origin: entry.origin,
     }));
     event.dataTransfer.effectAllowed = "copy";
-    tab.assetIndex.touchRecent(entry.resref);
+    const type = gameObjectTypeForExt(entry.extension);
+    if (type) tab.beginAssetDrag(type, entry.resref);
   };
+
+  // Dropped outside the viewport, or cancelled with Esc: nothing to place.
+  const onDragEnd = () => tab.cancelAssetDrag();
 
   const onPlace = (entry: AssetIndexEntry) => {
     const type = gameObjectTypeForExt(entry.extension);
@@ -118,13 +124,21 @@ export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = (
               aria-pressed={isArmed(entry)}
               draggable
               onDragStart={(e) => onDragStart(e, entry)}
+              onDragEnd={onDragEnd}
               // While placing, one click switches blueprint, like a palette.
               onClick={() => { if (placing) onPlace(entry); }}
               onDoubleClick={() => onPlace(entry)}
               title={`${entry.resref}.${entry.extension} (${entry.origin}) — drag into the scene or double-click to place${placing ? "; click to switch to it" : ""}`}
             >
-              <span className="module-asset-browser__ext">{entry.extension}</span>
-              <span className="module-asset-browser__resref">{entry.resref}</span>
+              <BlueprintBrowserThumbnail
+                type={entry.extension as BlueprintType}
+                item={{ resref: entry.resref, localizedName: entry.localizedName ?? "", source: entry.origin === "key" ? "game" : entry.origin, path: entry.path }}
+                size={40}
+              />
+              <span className="module-asset-browser__names">
+                <span className="module-asset-browser__resref">{entry.resref}</span>
+                <span className="module-asset-browser__ext">{entry.localizedName ? `${entry.extension} · ${entry.localizedName}` : entry.extension}</span>
+              </span>
               <span className={`module-asset-browser__origin module-asset-browser__origin--${entry.origin}`}>
                 {entry.origin}
               </span>

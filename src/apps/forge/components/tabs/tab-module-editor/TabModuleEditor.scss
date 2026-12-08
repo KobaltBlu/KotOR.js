@@ -414,11 +414,11 @@
 
   &__item {
     display: grid;
-    grid-template-columns: 42px 1fr auto;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
     gap: 8px;
     width: 100%;
     align-items: center;
-    padding: 6px 8px;
+    padding: 3px 6px;
     border: 1px solid transparent;
     border-radius: var(--forge-radius);
     background: transparent;
@@ -446,10 +446,42 @@
     font-size: var(--forge-font-size-sm);
   }
 
+  &__names {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
   &__ext {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 10px;
-    text-transform: uppercase;
     color: var(--forge-accent);
+  }
+
+  // Model previews (creatures, doors, placeables), from the blueprint browser's thumbnails.
+  .blueprint-browser-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--forge-bg-panel);
+    border: 1px solid var(--forge-border-subtle);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .blueprint-browser-icon__img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .blueprint-browser-icon-placeholder {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--forge-text-muted);
   }
 
   &__resref {

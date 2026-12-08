@@ -509,37 +509,24 @@ export const TabModuleEditor = function(props: BaseTabProps){
     <ModuleProblemsPanel tab={tab} onClose={() => setProblemsOpen(false)} />
   ) : undefined;
 
+  // A blueprint dragged from the asset palette shows under the cursor and is placed where it is dropped.
   const onViewportDragOver = (e: React.DragEvent) => {
-    if (e.dataTransfer.types.includes("application/x-forge-asset")) {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-    }
+    if (!e.dataTransfer.types.includes("application/x-forge-asset")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = tab.dragAssetOver(e.clientX, e.clientY) ? "copy" : "none";
+  };
+
+  const onViewportDragLeave = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes("application/x-forge-asset")) return;
+    // Leaving for a child element is not leaving the viewport.
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+    tab.cancelAssetDrag();
   };
 
   const onViewportDrop = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes("application/x-forge-asset")) return;
     e.preventDefault();
-    const raw = e.dataTransfer.getData("application/x-forge-asset");
-    if (!raw) return;
-    try {
-      const payload = JSON.parse(raw) as { resref: string; extension: string };
-      const typeMap: Record<string, GameObjectType> = {
-        utc: GameObjectType.CREATURE,
-        utd: GameObjectType.DOOR,
-        ute: GameObjectType.ENCOUNTER,
-        uti: GameObjectType.ITEM,
-        utm: GameObjectType.STORE,
-        utp: GameObjectType.PLACEABLE,
-        uts: GameObjectType.SOUND,
-        utt: GameObjectType.TRIGGER,
-        utw: GameObjectType.WAYPOINT,
-      };
-      const type = typeMap[payload.extension];
-      if (!type) return;
-      tab.setGameObjectControlOptions(type, payload.resref, tab.getResourceTypeForGameObjectType(type));
-      tab.assetIndex.touchRecent(payload.resref);
-    } catch (error) {
-      console.warn("Failed to handle asset drop", error);
-    }
+    tab.dropAsset(e.clientX, e.clientY);
   };
 
   const onMarqueeMouseDown = (e: React.MouseEvent) => {
@@ -594,6 +581,7 @@ export const TabModuleEditor = function(props: BaseTabProps){
             className="module-viewport-host"
             onDragOver={onViewportDragOver}
             onDrop={onViewportDrop}
+            onDragLeave={onViewportDragLeave}
             onMouseDown={onMarqueeMouseDown}
             onMouseMove={onMarqueeMouseMove}
             onMouseUp={onMarqueeMouseUp}

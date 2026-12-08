@@ -2102,6 +2102,98 @@ export class TabModuleEditorState extends TabState {
     this.refreshGhostBlueprintBounds();
   }
 
+  /**
+   * A blueprint dragged from the asset palette: shown under the cursor (the
+   * place tool's ghost) while over the viewport, and placed where it is
+   * dropped. `prior` is the tool and selection to go back to.
+   */
+  private assetDrag: {
+    type: GameObjectType;
+    resref: string;
+    prior?: {
+      mode: TabModuleEditorControlMode;
+      type: GameObjectType | undefined;
+      resref: string;
+      selection: ForgeGameObject[];
+    };
+  } | undefined;
+
+  /** The asset palette started dragging a blueprint. */
+  beginAssetDrag(type: GameObjectType, resref: string): void {
+    this.cancelAssetDrag();
+    this.assetDrag = { type, resref };
+  }
+
+  /**
+   * The dragged blueprint is over the viewport at (`clientX`, `clientY`):
+   * arm the place tool with it (once) and move its ghost under the cursor.
+   * True when it can be dropped there (over a walkmesh or the ground grid).
+   */
+  dragAssetOver(clientX: number, clientY: number): boolean {
+    const drag = this.assetDrag;
+    const canvas = this.ui3DRenderer?.canvas;
+    if(!drag || !canvas || this.tabMode === ModuleEditorTabMode.PREVIEW) return false;
+    if(!drag.prior){
+      drag.prior = {
+        mode: this.controlMode,
+        type: this.selectedGameObjectType,
+        resref: this.selectedBlueprintResRef,
+        selection: this.selectedGameObjects.length
+          ? this.selectedGameObjects.slice()
+          : (this.selectedGameObject ? [this.selectedGameObject] : []),
+      };
+      this.setGameObjectControlOptions(drag.type, drag.resref, this.getResourceTypeForGameObjectType(drag.type));
+    }
+    const rect = canvas.getBoundingClientRect();
+    KotOR.Mouse.MouseX = clientX - rect.left;
+    KotOR.Mouse.MouseY = clientY - rect.top;
+    this.previewAimed = true;
+    this.updateGhostPreview();
+    this.ui3DRenderer.noteInteraction();
+    return this.previewValid;
+  }
+
+  /** The drag left the viewport or ended elsewhere: go back to the tool and selection from before. */
+  cancelAssetDrag(): void {
+    const drag = this.assetDrag;
+    this.assetDrag = undefined;
+    const prior = drag?.prior;
+    if(!prior) return;
+    if(prior.mode === TabModuleEditorControlMode.ADD_GAME_OBJECT && prior.type){
+      this.setGameObjectControlOptions(prior.type, prior.resref, this.getResourceTypeForGameObjectType(prior.type));
+      return;
+    }
+    this.selectedGameObjectType = prior.type;
+    this.selectedBlueprintResRef = prior.resref;
+    this.ghostPreviewMesh.visible = false;
+    this.setControlMode(prior.mode);
+    const present = new Set(AREA_OBJECT_LISTS.flatMap((list) => (this.module?.area?.[list] ?? []) as ForgeGameObject[]));
+    prior.selection.filter((object) => present.has(object)).forEach((object, i) => this.selectGameObject(object, i > 0));
+  }
+
+  /**
+   * Drop the dragged blueprint at (`clientX`, `clientY`): place it there,
+   * select it, and go back to the tool from before (Move after Place).
+   * False when there is nothing to drop it on.
+   */
+  dropAsset(clientX: number, clientY: number): boolean {
+    const drag = this.assetDrag;
+    if(!drag || !this.dragAssetOver(clientX, clientY)){
+      this.cancelAssetDrag();
+      return false;
+    }
+    const prior = drag.prior;
+    this.assetDrag = undefined;
+    this.assetIndex.touchRecent(drag.resref);
+    this.placeGameObject(this.previewPosition.clone(), { oneShot: true });
+    if(prior && prior.mode !== TabModuleEditorControlMode.ADD_GAME_OBJECT && prior.mode !== this.controlMode){
+      const placed = this.selectedGameObject;
+      this.setControlMode(prior.mode);
+      if(placed) this.selectGameObject(placed);
+    }
+    return true;
+  }
+
   getGameObjectTypeFromBlueprintType(blueprintType: BlueprintType): GameObjectType | undefined {
     const mapping: Record<BlueprintType, GameObjectType> = {
       'utc': GameObjectType.CREATURE,
