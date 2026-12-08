@@ -1,5 +1,5 @@
 import React from "react";
-import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes, GroupType, ObjectType } from "@apps/forge/UI3DRenderer";
+import { CAMERA_VIEW_PRESETS, CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes, GroupType, ObjectType } from "@apps/forge/UI3DRenderer";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -191,7 +191,10 @@ export class TabModuleEditorState extends TabState {
     // Create UI3DRenderer first
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
-    this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'x']);
+    // View presets and Fit frame the walkable area, not the backdrop rooms around it.
+    this.ui3DRenderer.sceneBoundsProvider = (out) => !!this.module?.area?.walkableBounds(out);
+    // Camera view keys are handled here too, so they work without the canvas focused.
+    this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'x', ...CAMERA_VIEW_PRESETS.map((preset) => preset.shortcut)]);
     this.applyModuleHelperVisibility();
     forgeModuleSettings.addListener(this.onModuleHelpersChange);
     
@@ -1084,7 +1087,11 @@ export class TabModuleEditorState extends TabState {
     // Tool keys are plain keys: Ctrl/Alt/Cmd chords belong to the app and browser.
     const chord = event.ctrlKey || event.metaKey || event.altKey;
     const key = chord ? '' : event.key.toLowerCase();
-    if(key === 'q'){
+    const viewPreset = key ? CAMERA_VIEW_PRESETS.find((preset) => preset.shortcut === key) : undefined;
+    if(viewPreset){
+      event.preventDefault();
+      this.ui3DRenderer.reorientCamera(viewPreset.view);
+    }else if(key === 'q'){
       this.setControlMode(TabModuleEditorControlMode.SELECT);
     }else if(key === 'a'){
       this.setControlMode(TabModuleEditorControlMode.ADD_GAME_OBJECT);
@@ -1775,10 +1782,7 @@ export class TabModuleEditorState extends TabState {
     if(this.selectedEntryPoint){
       return this.ui3DRenderer.frameObjects([this.entryMarker]);
     }
-    const walkable = new Box3();
-    if(this.module?.area?.walkableBounds(walkable)){
-      return this.ui3DRenderer.fitCameraToBox(walkable);
-    }
+    // Frames the walkable area (sceneBoundsProvider), else the whole scene.
     this.ui3DRenderer.frameAll();
     return true;
   }
