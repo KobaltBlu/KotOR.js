@@ -1,4 +1,4 @@
-import { Color, Sphere, Vector3, type Matrix4 } from "@math";
+import { Sphere, Vector3, type Matrix4 } from "@math";
 import { BufferUsage, Geometry, Instances, Material, Mesh, ShaderStage, type ComputeJob, type MaterialTexture, type ShaderComposer, type ShaderLibrary } from "@gpu";
 import {
   OdysseyParticleEmitter, PARTICLE_FLOATS, type EmitterEnvironment,
@@ -196,7 +196,7 @@ export interface EmitterHeaderDraw {
 }
 
 /** Pack an emitter's draw parameters into the EmitterParams header. */
-export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32Array, tint: { r: number; g: number; b: number } = { r: 1, g: 1, b: 1 }, draw: EmitterHeaderDraw = {}): Float32Array {
+export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32Array, draw: EmitterHeaderDraw = {}): Float32Array {
   const node = emitter.node;
   const step = emitter.step;
   const set = (i: number, x: number, y: number, z: number, w: number): void => {
@@ -218,8 +218,10 @@ export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32A
   _axis.set(0, 1, 0).applyQuaternion(step.rotation);
   set(9, _axis.x, _axis.y, _axis.z, particleRenderMode(node.renderMode));
   _axis.set(0, 0, 1).applyQuaternion(step.rotation);
-  set(10, _axis.x, _axis.y, _axis.z, node.flags?.isTinted ? 1 : 0);
-  set(11, tint.r, tint.g, tint.b, node.flags?.isDepthTexture ? SOFT_PARTICLE_DISTANCE : 0);
+  set(10, _axis.x, _axis.y, _axis.z, 0);
+  // Particle colour is the colour curve alone: neither game lights or tints
+  // billboards by the area ambient, whatever the emitter's tinted flag says.
+  set(11, 0, 0, 0, node.flags?.isDepthTexture ? SOFT_PARTICLE_DISTANCE : 0);
   return out;
 }
 
@@ -240,8 +242,6 @@ export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array
 
 /** What emitters read from the scene each frame. */
 export interface ParticleEnvironment extends EmitterEnvironment {
-  /** Area dynamic ambient (tinted emitters). */
-  ambient?: { r: number; g: number; b: number };
   /** Receives an explosion's gust (centre, radius, seconds) when an emitter detonates. */
   onBlast?: (position: Vector3, radius: number, length: number) => void;
 }
@@ -255,7 +255,7 @@ export class GpuParticleSystem implements ComputeJob {
   readonly ribbons = new Set<GpuRibbonEmitter>();
   /** Loads chunk-emitter models; chunk emitters stay hidden without one. */
   chunkLoader: ParticleChunkLoader | null = null;
-  readonly environment: ParticleEnvironment = { cameraPosition: new Vector3(), windLevel: 0, ambient: new Color(1, 1, 1) };
+  readonly environment: ParticleEnvironment = { cameraPosition: new Vector3(), windLevel: 0 };
   /** Area walkmesh that bouncing particles collide with. */
   readonly collision: GpuWalkmeshCollision;
   /** Point-source gusts wind-affected particles drift away from. */
@@ -445,7 +445,7 @@ export class GpuEmitter implements GpuEmitterHandle {
   }
 
   private packHeader(): Float32Array {
-    return packEmitterHeader(this.control, this.header, this.system.environment.ambient, { objectAlpha: this.objectAlpha, alphaRef: this.alphaRef });
+    return packEmitterHeader(this.control, this.header, { objectAlpha: this.objectAlpha, alphaRef: this.alphaRef });
   }
 
   /** Slots to simulate this frame (0 once taken, until the next update). */
@@ -545,7 +545,7 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
     const count = control.sampleCount;
     if (count > this.capacity) this.grow(count);
     const queue = this.system.device.queue;
-    queue.writeBuffer(this.buffer, 0, packEmitterHeader(control, this.header, this.system.environment.ambient, { alphaRef: this.alphaRef }));
+    queue.writeBuffer(this.buffer, 0, packEmitterHeader(control, this.header, { alphaRef: this.alphaRef }));
     if (count >= 2) queue.writeBuffer(this.buffer, HEADER_BYTES, control.samples, 0, count * RIBBON_SAMPLE_FLOATS);
     this.mesh.instances!.count = count >= 2 ? count - 1 : 0;
   }
