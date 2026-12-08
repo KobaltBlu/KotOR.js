@@ -619,3 +619,12 @@
     opacity: 0.45;
   }
 }
+
+.area-map-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 4px 0;
+  border: 1px solid #333;
+  image-rendering: pixelated;
+}

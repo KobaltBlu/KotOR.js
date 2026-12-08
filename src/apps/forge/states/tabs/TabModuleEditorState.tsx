@@ -33,6 +33,7 @@ import { openBlueprintBrowser, openResRefBrowser } from "@apps/forge/helpers/ope
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 import { ForgeAreaPath, type AreaPathPoint } from "@apps/forge/module-editor/ForgeAreaPath";
 import { generateAreaPath, type PathFloorTriangle } from "@apps/forge/module-editor/ForgeAreaPathGenerator";
+import { encodeTga, generateAreaMap } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
 import {
   forgeModuleSettings,
   MODULE_HELPER_TYPES,
@@ -88,6 +89,8 @@ export interface ModuleEditorSnapshot {
   vis?: Uint8Array;
   /** The area's path (.pth), when it has one. */
   pth?: Uint8Array;
+  /** The area's map image (lbl_map<area>.tga), when the project has one. */
+  map?: Uint8Array;
   /**
    * What was selected in this state (each object's area list and index), so
    * undo and redo bring back the selection that went with it.
@@ -108,7 +111,8 @@ function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
 export function sameModuleSnapshot(a?: ModuleEditorSnapshot, b?: ModuleEditorSnapshot): boolean {
   if(!a || !b) return false;
   return sameBytes(a.ifo, b.ifo) && sameBytes(a.are, b.are) && sameBytes(a.git, b.git)
-    && sameBytes(a.lyt, b.lyt) && sameBytes(a.vis, b.vis) && sameBytes(a.pth, b.pth);
+    && sameBytes(a.lyt, b.lyt) && sameBytes(a.vis, b.vis) && sameBytes(a.pth, b.pth)
+    && sameBytes(a.map, b.map);
 }
 
 /** Object types that are placed from a blueprint (.ut*), so need one picked first. */
@@ -550,6 +554,9 @@ export class TabModuleEditorState extends TabState {
         break;
       case 'generate-path':
         this.generateAreaPathFromWalkmesh();
+        break;
+      case 'generate-map':
+        this.generateAreaMapFromWalkmesh();
         break;
     }
     await this.validateModule();
@@ -2516,6 +2523,7 @@ export class TabModuleEditorState extends TabState {
     this.rebuildAreaHighlights();
     this.updateEntryMarker();
     await this.loadAreaPath();
+    await this.loadAreaMapImage();
     this.focusCameraOnModuleEntry();
     this.resetUndoBaseline();
     this.savedState = this.undoBaseline;
@@ -2867,6 +2875,62 @@ export class TabModuleEditorState extends TabState {
       : 'No floor wide enough to walk was found near the spawn point or placed objects, so the path is empty.';
     this.editAreaPath();
     this.processEventListener('onPathChanged', [this.selectedPathPoint]);
+    return true;
+  }
+
+  /** The area map's texture name: lbl_map and the area's name, as the game looks it up. */
+  areaMapResRef(): string {
+    return `lbl_map${this.module?.area?.getLayoutResRef() ?? ''}`.toLowerCase();
+  }
+
+  /** The project's map image for the area, when it has one (the game's own maps stay in the game). */
+  async loadAreaMapImage(): Promise<void> {
+    const area = this.module?.area;
+    if(!area) return;
+    area.mapImage = undefined;
+    try{
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      const file = `${this.areaMapResRef()}.tga`;
+      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(file)){
+        area.mapImage = await ProjectFileSystem.readFile(file);
+      }
+    }catch(e){
+      console.warn('Failed to read the project map image', e);
+    }
+  }
+
+  /** What the last map generation did, for the Area inspector. */
+  mapNotice = '';
+
+  /**
+   * Draw the in-game map from the walkmesh and set the ARE map fields to
+   * match. `northAxis` turns the map (0: +Y up, 1: -Y, 2: -X, 3: +X); omitted, the
+   * area is turned on its side when that shows it larger.
+   */
+  generateAreaMapFromWalkmesh(northAxis?: number): boolean {
+    const area = this.module?.area;
+    if(!area) return false;
+    const triangles = this.walkableFloorTriangles();
+    if(!triangles.length){
+      this.mapNotice = 'No room walkmeshes are loaded, so there is no floor to draw.';
+      this.processEventListener('onObjectsEdited', []);
+      return false;
+    }
+    // Doors that lead out of the area are marked, as on the shipped maps.
+    const markers = (area.doors || [])
+      .filter((door) => !!door.linkedTo || !!door.linkedToFlags)
+      .map((door) => ({ x: door.position.x, y: door.position.y, angle: door.rotation.z, length: 2.5 }));
+    const game = KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL ? 'tsl' : 'kotor';
+    const result = generateAreaMap(triangles, { game, northAxis, markers });
+    if(!result) return false;
+    const map = area.areaMap;
+    Object.assign(map, result.calibration);
+    if(!map.mapResX) map.setResX(30);
+    if(!map.mapZoom) map.mapZoom = 1;
+    area.mapImage = encodeTga(result.width, result.height, result.rgba);
+    this.updateFile({ label: 'Generate Map' });
+    const axis = ['+Y', '−Y', '−X', '+X'][result.calibration.northAxis];
+    this.mapNotice = `Drew ${this.areaMapResRef()}.tga from ${triangles.length} floor triangles, ${axis} up${markers.length ? `, with ${markers.length} exit${markers.length === 1 ? '' : 's'} marked` : ''}. Save to write it to the project.`;
     return true;
   }
 
@@ -3223,6 +3287,7 @@ export class TabModuleEditorState extends TabState {
     this.rebuildAreaHighlights();
     this.updateEntryMarker();
     this.module.area.path = state.pth ? ForgeAreaPath.fromBuffer(state.pth) : null;
+    this.module.area.mapImage = state.map;
     this.placePathOnFloor();
     this.syncPathNodes();
     this.selectPathPoint(this.selectedPathPoint < (this.module.area.path?.points.length ?? 0) ? this.selectedPathPoint : -1);
@@ -3315,7 +3380,7 @@ export class TabModuleEditorState extends TabState {
     const saved = this.savedState;
     if(!now || !saved) return ['IFO', 'ARE', 'GIT'];
     const parts: [string, keyof ModuleEditorSnapshot][] = [
-      ['IFO', 'ifo'], ['ARE', 'are'], ['GIT', 'git'], ['LYT', 'lyt'], ['VIS', 'vis'], ['PTH', 'pth'],
+      ['IFO', 'ifo'], ['ARE', 'are'], ['GIT', 'git'], ['LYT', 'lyt'], ['VIS', 'vis'], ['PTH', 'pth'], ['Map', 'map'],
     ];
     return parts
       .filter(([, key]) => !sameBytes(now[key] as Uint8Array | undefined, saved[key] as Uint8Array | undefined))
@@ -3346,6 +3411,7 @@ export class TabModuleEditorState extends TabState {
         ? new TextEncoder().encode(this.module.area.buildVisText())
         : undefined,
       pth: this.module.area.path?.toBuffer(),
+      map: this.module.area.mapImage,
       selection: this.selectionSlots(),
     };
   }
@@ -3388,6 +3454,14 @@ export class TabModuleEditorState extends TabState {
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
       ok = (await ProjectFileSystem.writeFile(`${this.module.area.getLayoutResRef()}.pth`, buffers.pth).then((written) => written, (e) => {
         console.error('Failed to write the area path', e);
+        return false;
+      })) && ok;
+    }
+    // The map image the editor drew, when it changed.
+    if(buffers.map && !sameBytes(buffers.map, this.savedState?.map)){
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      ok = (await ProjectFileSystem.writeFile(`${this.areaMapResRef()}.tga`, buffers.map).then((written) => written, (e) => {
+        console.error('Failed to write the area map', e);
         return false;
       })) && ok;
     }

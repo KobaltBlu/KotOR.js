@@ -95,6 +95,8 @@ export class ForgeArea extends ForgeGameObject{
   loadScreenId: number = 0;
 
   areaMap: AreaMap = new AreaMap();
+  /** The map image the editor drew for this area (a TGA), until it is saved to the project. */
+  mapImage?: Uint8Array;
 
   modListenCheck: number = 0;
 

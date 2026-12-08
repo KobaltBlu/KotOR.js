@@ -26,6 +26,7 @@ import { nearlyEqual, offsetAll, sharedDefinitions, sharedValue } from "@apps/fo
 import { changeLabel, humanizeKey } from "@apps/forge/helpers/historyLabels";
 import * as KotOR from "@apps/forge/KotOR";
 import { GroupType } from "@apps/forge/UI3DRenderer";
+import { decodeTga, worldToMapPixel } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
 
 const SCENE_TYPE_CHIPS: Array<{ key: GroupType; label: string; icon: string }> = [
@@ -1418,6 +1419,43 @@ function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes || []).map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
+/**
+ * The area's map as the game will show it: the drawn image with the module
+ * entry placed by the ARE calibration, so a wrong calibration shows at once.
+ */
+const AreaMapPreview = function(props: { tab: TabModuleEditorState; revision: number }){
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const area = props.tab.module?.area;
+  const image = area?.mapImage;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if(!canvas || !image || !area) return;
+    const decoded = decodeTga(image);
+    if(!decoded) return;
+    canvas.width = decoded.width;
+    canvas.height = decoded.height;
+    const ctx = canvas.getContext('2d');
+    if(!ctx) return;
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(decoded.rgba), decoded.width, decoded.height), 0, 0);
+    const tsl = KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL;
+    const toTexture = tsl ? 512 / 588 : 1;
+    const module = props.tab.module;
+    if(module){
+      const at = worldToMapPixel(area.areaMap, module.entryX, module.entryY, tsl ? 'tsl' : 'kotor');
+      ctx.fillStyle = '#ff7f50';
+      ctx.strokeStyle = '#000';
+      ctx.beginPath();
+      ctx.arc(at.x * toTexture, at.y * toTexture, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }, [image, area, props.revision]);
+  if(!image){
+    return <div className="git-instance-properties-editor__empty-state">No map image in the project. Generate one from the walkmesh.</div>;
+  }
+  return <canvas ref={canvasRef} className="area-map-preview" title="The map as the game will show it; the dot is the module entry" />;
+};
+
 const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
   const area = props.tab.module?.area;
   const [tick, setTick] = useState(0);
@@ -1440,7 +1478,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <button className="git-instance-properties-editor__action-btn" onClick={() => props.tab.editAreaPath()} title="Add, link and move path points here (R)">
           {area.path ? `Edit Path (${area.path.points.length} points)` : 'Create Path'}
         </button>
-        <button className="git-instance-properties-editor__action-btn" onClick={() => { props.tab.generateAreaPathFromWalkmesh(); setTick((n) => n + 1); }} title="Build the path from the room walkmeshes: a point off each corner, linked to the points it can see. Replaces the current path (undo brings it back).">Generate from Walkmesh</button>
+        <button className="git-instance-properties-editor__action-btn" onClick={() => { props.tab.generateAreaPathFromWalkmesh(); setTick((n) => n + 1); }} title="Build the path from the room walkmeshes: a line down the middle of each corridor and round big obstacles, like the shipped areas. Replaces the current path (undo brings it back).">Generate from Walkmesh</button>
         <button className="git-instance-properties-editor__action-btn" onClick={() => void props.tab.openAreaPath()}>Open in Path Editor</button>
       </div>
 
@@ -1637,6 +1675,23 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
 </CollapsibleSection>
 
 <CollapsibleSection title="Map">
+      <AreaMapPreview tab={props.tab} revision={tick} />
+      <div className="git-instance-properties-editor__object-actions">
+        <button className="git-instance-properties-editor__action-btn" onClick={() => { props.tab.generateAreaMapFromWalkmesh(); setTick((n) => n + 1); }} title="Draw the map image from the room walkmeshes and set the fields below to match. Undo brings back the old ones.">Generate from Walkmesh</button>
+        <select
+          className="git-instance-properties-editor__action-btn"
+          value=""
+          title="Generate the map turned so this way is up"
+          onChange={(e) => { if(e.target.value !== ''){ props.tab.generateAreaMapFromWalkmesh(Number(e.target.value)); setTick((n) => n + 1); } }}
+        >
+          <option value="">Generate turned…</option>
+          <option value="0">+Y up (North Axis 0)</option>
+          <option value="1">−Y up (North Axis 1)</option>
+          <option value="2">−X up (North Axis 2)</option>
+          <option value="3">+X up (North Axis 3)</option>
+        </select>
+      </div>
+      {props.tab.mapNotice ? <div className="git-instance-properties-editor__hint">{props.tab.mapNotice}</div> : null}
       <ScalarRow label="Map Res X">
         <NumberField value={map.mapResX} onChange={(value) => { map.setResX(value); mark("mapResX"); }} />
       </ScalarRow>

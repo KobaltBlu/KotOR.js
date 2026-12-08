@@ -22,6 +22,7 @@ export type ValidationCategory =
   | "lyt"
   | "vis"
   | "pth"
+  | "map"
   | "wok"
   | "export"
   | "other";
@@ -55,7 +56,8 @@ export type ValidationFix =
   | { kind: "create-layout"; label: string }
   | { kind: "compile-scripts"; label: string }
   | { kind: "edit-path"; label: string }
-  | { kind: "generate-path"; label: string };
+  | { kind: "generate-path"; label: string }
+  | { kind: "generate-map"; label: string };
 
 export interface ValidationReport {
   issues: ValidationIssue[];

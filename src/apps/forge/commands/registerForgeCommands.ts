@@ -857,6 +857,17 @@ export function registerForgeCommands(): void {
   });
 
   registerCommand({
+    id: "forge.module.generateAreaMap",
+    title: "Generate Area Map from Walkmesh",
+    category: "Module",
+    keywords: ["module", "map", "minimap", "lbl_map", "generate", "walkmesh", "calibrate"],
+    when: () => !!currentModuleEditor()?.module?.area,
+    run: () => {
+      currentModuleEditor()?.generateAreaMapFromWalkmesh();
+    },
+  });
+
+  registerCommand({
     id: "forge.module.openAreaPth",
     title: "Open Area Path in Path Editor",
     category: "Module",

@@ -210,6 +210,7 @@ export class ModuleValidationService extends EventListenerModel {
       return;
     }
     this.validatePath(area, lower, issues);
+    this.validateMap(area, lower, issues);
     this.validateScripts(lower, issues);
   }
 
@@ -218,6 +219,33 @@ export class ModuleValidationService extends EventListenerModel {
    * creatures in it can't find their way around obstacles, in preview or in
    * the game. Checked on the editor's path, so edits count before a save.
    */
+  private validateMap(area: ForgeArea, files: Set<string>, issues: ValidationIssue[]): void {
+    const resref = String(area.getLayoutResRef?.() || "").trim().toLowerCase();
+    if (!resref) return;
+    const names = new Set([...files].map((file) => file.slice(file.lastIndexOf("/") + 1)));
+    if (!names.has(`${resref}.are`) && !names.has(`${resref}.git`)) return;
+    const map = area.areaMap;
+    // The game divides by the gaps between the calibration points; with none it can't place anything.
+    const placed = !!map && map.mapPt1X !== map.mapPt2X && map.mapPt1Y !== map.mapPt2Y
+      && map.worldPt1X !== map.worldPt2X && map.worldPt1Y !== map.worldPt2Y;
+    const image = !!area.mapImage || names.has(`lbl_map${resref}.tga`) || names.has(`lbl_map${resref}.tpc`);
+    if (!image && !placed) {
+      issues.push(issue("warning", "map", `Area has no map (lbl_map${resref}).`, {
+        resource: `lbl_map${resref}.tga`,
+        fixHint: "The in-game map and minimap stay blank. The fix draws one from the room walkmeshes and sets the ARE map fields to match.",
+        fix: { kind: "generate-map", label: "Generate Map" },
+      }));
+      return;
+    }
+    if (!placed) {
+      issues.push(issue("warning", "map", "The area's map fields don't place anything on the map.", {
+        resource: `${resref}.are`,
+        fixHint: "Map Pt 1 and 2 and World Pt 1 and 2 must differ in X and in Y for the player and map notes to show. The fix redraws the map and sets them.",
+        fix: { kind: "generate-map", label: "Generate Map" },
+      }));
+    }
+  }
+
   private validatePath(area: ForgeArea, files: Set<string>, issues: ValidationIssue[]): void {
     const resref = String(area.getLayoutResRef?.() || "").trim().toLowerCase();
     if (!resref) return;
