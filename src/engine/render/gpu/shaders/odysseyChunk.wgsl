@@ -2,8 +2,7 @@
 // mesh, scaled by the size curve, spun about the emitter's Z by
 // particleRot * age, oriented with the emitter (resting chunks turn +Z onto
 // the surface they stopped on) and lit by the sun and
-// ambient. Colour follows the colour curve (tinted emitters take the area
-// ambient). Free slots collapse outside the clip volume.
+// ambient. Colour follows the colour curve. Free slots collapse outside the clip volume.
 //
 // Group 1: binding 0 instance params (unused), binding 1 the emitter's
 // particle buffer (params header + records). Group 2: 'map'.
@@ -126,9 +125,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     over_life(lifeT, vec3<f32>(e.colorStart.x, e.colorMid.x, e.colorEnd.x), percents),
     over_life(lifeT, vec3<f32>(e.colorStart.y, e.colorMid.y, e.colorEnd.y), percents),
     over_life(lifeT, vec3<f32>(e.colorStart.z, e.colorMid.z, e.colorEnd.z), percents));
-  let tint = select(vec3<f32>(1.0), e.tint.rgb, e.axisZ.w > 0.5);
   let sun = frame.sunColor.rgb * max(dot(normal, frame.sunDirection.xyz), 0.0) * frame.sunDirection.w;
-  out.color = rgb * tint * (frame.ambientColor.rgb + sun) * e.colorStart.w;
+  out.color = rgb * (frame.ambientColor.rgb + sun) * e.colorStart.w;
   return out;
 }
 

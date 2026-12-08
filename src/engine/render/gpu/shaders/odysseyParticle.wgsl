@@ -57,9 +57,9 @@ struct EmitterParams {
   axisX: vec4<f32>,
   // emitter world Y axis, w render mode
   axisY: vec4<f32>,
-  // emitter world Z axis, w 1 = tinted
+  // emitter world Z axis, w unused
   axisZ: vec4<f32>,
-  // rgb tint (area ambient)
+  // rgb unused, w soft-particle fade distance
   tint: vec4<f32>,
 };
 
@@ -249,9 +249,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   out.position = clip;
   out.distance = select(distance(world, frame.cameraPosition.xyz), viewDistance, viewDistance >= 0.0);
   out.uv = vec2<f32>(cornerUv.x / framesX + column / framesX, 1.0 - (cornerUv.y / framesY + row / framesY));
-  // Tinted emitters take the area ambient colour.
-  let tint = select(vec3<f32>(1.0), e.tint.rgb, e.axisZ.w > 0.5);
-  out.color = vec4<f32>(vec3<f32>(to_byte(rgb.r), to_byte(rgb.g), to_byte(rgb.b)) * tint, to_byte(alpha));
+  out.color = vec4<f32>(to_byte(rgb.r), to_byte(rgb.g), to_byte(rgb.b), to_byte(alpha));
   out.alphaTest = e.colorEnd.w;
   out.softness = e.tint.w;
   return out;

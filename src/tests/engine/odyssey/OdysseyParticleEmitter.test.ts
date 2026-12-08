@@ -167,12 +167,13 @@ describe("GPU particle packing", () => {
   it("packs the emitter header and the sim step", () => {
     const e = new OdysseyParticleEmitter(emitterNode({ blendMode: 'Punch-Through', flags: { isTinted: true } }, [[OdysseyModelControllerType.Mass, 1]]), seeded());
     e.tick(0.1, at(2, 3, 4));
-    const header = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { r: 0.5, g: 0.25, b: 1 });
+    const header = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS));
     expect(header[11]).toBe(0); // punch-through alpha reference (set from the texture)
     expect(header[28]).toBe(2); // grid x
     expect(header[39]).toBe(1); // render mode 'Normal'
-    expect(header[43]).toBe(1); // tinted
-    expect(Array.from(header.slice(44, 47))).toEqual([0.5, 0.25, 1]);
+    // The tinted flag leaves particle colour alone: no ambient tint is packed.
+    expect(header[43]).toBe(0);
+    expect(Array.from(header.slice(44, 47))).toEqual([0, 0, 0]);
     const sim = packSimParams(e, new Float32Array(36));
     expect(sim[0]).toBeCloseTo(0.1);
     expect(sim[1]).toBeCloseTo(9.81);

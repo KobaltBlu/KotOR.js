@@ -151,10 +151,10 @@ describe("emitter header draw values", () => {
     const full = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS));
     expect(full[3]).toBeCloseTo(e.step.alpha);
     expect(full[11]).toBe(0);
-    const faded = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), undefined, { objectAlpha: 0.25, alphaRef: 0.35 });
+    const faded = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 0.25, alphaRef: 0.35 });
     expect(faded[3]).toBeCloseTo(e.step.alpha * 0.25);
     expect(faded[11]).toBeCloseTo(0.35);
-    expect(packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), undefined, { objectAlpha: 3 })[3]).toBeCloseTo(e.step.alpha);
+    expect(packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 3 })[3]).toBeCloseTo(e.step.alpha);
   });
 });
 

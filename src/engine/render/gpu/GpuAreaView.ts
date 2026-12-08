@@ -961,8 +961,6 @@ export class GpuAreaView {
     env.cameraPosition!.copy(this.camera.position);
     env.windLevel = GameState.windManager?.windLevel ?? 0;
     this.particles.setPointWinds(GameState.windManager?.pointSourceWinds ?? []);
-    const ambient = GameState.ambientColor;
-    env.ambient = ambient ? { r: ambient.r, g: ambient.g, b: ambient.b } : { r: 1, g: 1, b: 1 };
   }
 
   /** Grow the area's ARE grass over the room's grass faces. */
