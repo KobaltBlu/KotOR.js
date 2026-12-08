@@ -1295,10 +1295,23 @@ export class UI3DRenderer extends EventListenerModel {
    * places it in the scene; the viewport animates it unless `animatedByOwner`.
    */
   async createModel(mdl: KotOR.OdysseyModel, options: KotOR.GameModelOptions = {}): Promise<KotOR.GpuOdysseyModel> {
+    if(this.offscreenModels) return this.offscreenModels(mdl, { context: this, ...options });
     const view = await this.gpuViewReady;
     if(view) return view.createModel(mdl, { context: this, ...options });
     return KotOR.GameModels.create(mdl, { context: this, ...options });
   }
+
+  /**
+   * This viewport is never shown, only photographed (blueprint thumbnails):
+   * build its models without waiting for a WebGPU view, which it never gets.
+   */
+  drawOffscreen(createModel: (mdl: KotOR.OdysseyModel, options: KotOR.GameModelOptions) => Promise<KotOR.GpuOdysseyModel>): void {
+    this.offscreenModels = createModel;
+    if(!this.gpuView) this.gpuViewSettled(null);
+  }
+
+  /** Builds the models of a viewport that is only photographed (see drawOffscreen). */
+  private offscreenModels: ((mdl: KotOR.OdysseyModel, options: KotOR.GameModelOptions) => Promise<KotOR.GpuOdysseyModel>) | null = null;
 
   /** Swap a model a full rebuild replaced in the Forge registry. */
   replaceOdysseyModelInRegistry(prev: KotOR.GpuOdysseyModel, next: KotOR.GpuOdysseyModel): void {

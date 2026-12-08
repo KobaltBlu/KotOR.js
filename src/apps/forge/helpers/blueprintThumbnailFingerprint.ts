@@ -33,7 +33,7 @@ export function buildBlueprintThumbnailCacheKey(
   const profile = String(profileKey || "default").toLowerCase();
   const src = String(source || "game").toLowerCase();
   const ref = String(resref || "").toLowerCase();
-  return `v2/${profile}/${type}/${src}/${ref}`;
+  return `v3/${profile}/${type}/${src}/${ref}`;
 }
 
 function fieldNumber(root: { hasField?: (l: string) => boolean; getFieldByLabel?: (l: string) => { getValue: () => unknown } } | undefined, label: string, fallback = 0): number {

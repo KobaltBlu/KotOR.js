@@ -25,6 +25,7 @@ import {
   putBlueprintThumbnailInCache,
 } from "@apps/forge/helpers/blueprintThumbnailCache";
 import { resolveBlueprintBuffer } from "@apps/forge/helpers/blueprintThumbnailResolve";
+import { computeFocusDistance, expandFocusBounds } from "@apps/forge/module-editor/kernel/CameraFocusPolicy";
 import type { BlueprintItem, BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 
 const THUMB_SIZE = 256;
@@ -67,7 +68,11 @@ let sharedCanvas: HTMLCanvasElement | undefined;
 const queue = new ThumbnailJobQueue(2);
 const inFlight = new Map<string, Promise<string | null>>();
 
-function getSharedRenderer(): UI3DRenderer {
+async function getSharedRenderer(): Promise<UI3DRenderer | null> {
+  const thumbnailer = await KotOR.GpuSceneThumbnailer.shared();
+  if (!thumbnailer) {
+    return null;
+  }
   if (!sharedCanvas) {
     sharedCanvas = document.createElement("canvas");
     sharedCanvas.width = THUMB_SIZE;
@@ -76,6 +81,8 @@ function getSharedRenderer(): UI3DRenderer {
   if (!sharedRenderer) {
     sharedRenderer = new UI3DRenderer(sharedCanvas, THUMB_SIZE, THUMB_SIZE);
     sharedRenderer.enabled = true;
+    // Photographed by the thumbnailer, never attached to the page: its models are built there.
+    sharedRenderer.drawOffscreen((mdl, options) => thumbnailer.createModel(mdl, options));
     installBlueprintThumbnailGameDataHook();
   }
   return sharedRenderer;
@@ -96,12 +103,23 @@ function getPreviewModel(object: UtxPreviewObject): KotOR.Gpu.Node | undefined {
   return anyObj.model ? anyObj.model : object.container;
 }
 
+/**
+ * Centre the model and aim the camera at it from the front, a little above
+ * and to the side, close enough that it fills the thumbnail. Bounds are the
+ * drawn meshes only, as the viewport's Focus measures them (no emitters,
+ * walkmeshes or shadow volumes).
+ */
 function frameModel(ui: UI3DRenderer, model: KotOR.Gpu.Node, type: BlueprintType): void {
   const oldRotZ = model.rotation.z;
   model.rotation.z = 0;
   model.position.set(0, 0, 0);
+  model.updateWorldMatrix(true, true);
 
-  const box = new Box3().setFromObject(model);
+  const box = new Box3();
+  expandFocusBounds(model, box, new Box3());
+  if (box.isEmpty()) {
+    box.setFromCenterAndSize(new Vector3(0, 0, 0), new Vector3(1, 1, 1));
+  }
   const center = new Vector3();
   const size = new Vector3();
   box.getCenter(center);
@@ -109,12 +127,23 @@ function frameModel(ui: UI3DRenderer, model: KotOR.Gpu.Node, type: BlueprintType
 
   model.position.set(-center.x, -center.y, -center.z);
 
-  const span = Math.max(size.x, size.y, size.z, 0.5);
-  const dist = type === "utd" ? span * 2.2 : span * 2.8;
-  ui.camera.position.set(0, dist, 0);
-  ui.camera.lookAt(0, 0, 0);
-  ui.currentCamera = ui.camera;
-  ui.camera.updateProjectionMatrix();
+  const camera = ui.camera;
+  const distance = computeFocusDistance({
+    boxSize: size,
+    fovDeg: camera.fov,
+    aspect: 1,
+    offset: type === "utd" ? 1.15 : 1.3,
+    minDistance: 0.5,
+  });
+  // KotOR is Z-up; models face +Y, so look back at them from in front.
+  const direction = new Vector3(0.45, 1, 0.5).normalize();
+  camera.up.set(0, 0, 1);
+  camera.position.copy(direction.multiplyScalar(distance));
+  camera.near = Math.max(0.01, distance / 100);
+  camera.far = distance * 10;
+  camera.lookAt(0, 0, 0);
+  ui.currentCamera = camera;
+  camera.updateProjectionMatrix();
 
   model.rotation.z = oldRotZ;
 }
@@ -130,8 +159,8 @@ async function renderWithGpu(ui: UI3DRenderer): Promise<Blob | null> {
     scene: ui.scene,
     currentCamera: ui.camera,
     clearColor: ui.clearColor,
-    ambient: { r: 0.5, g: 0.5, b: 0.5 },
-    sun: { r: 0.35, g: 0.35, b: 0.35 },
+    ambient: { r: 0.75, g: 0.75, b: 0.75 },
+    sun: { r: 0.55, g: 0.55, b: 0.55 },
   }, THUMB_SIZE, THUMB_SIZE);
   if (!pixels) {
     return null;
@@ -164,7 +193,10 @@ async function renderBlueprintThumbnail(
     return null;
   }
 
-  const ui = getSharedRenderer();
+  const ui = await getSharedRenderer();
+  if (!ui) {
+    return null;
+  }
   const object = createPreviewObject(type, buffer, item.resref);
   object.setContext(ui);
 
