@@ -1151,7 +1151,7 @@ export class GameMenu {
     text = text.replace(/<FirstName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
     text = text.replace(/<LastName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('LastName')?.getValue());
 
-    // CTlkTable::ParseStr has one token per name. keymap.2da can share names
+    // Token substitution has one token per name. keymap.2da can share names
     // (Pause = PauseKey non-remappable + Space remappable); remappable wins.
     const tokenByName = new Map<string, (typeof KeyMapper.ACTIONS_ALL)[number]>();
     for(let i = 0; i < KeyMapper.ACTIONS_ALL.length; i++){

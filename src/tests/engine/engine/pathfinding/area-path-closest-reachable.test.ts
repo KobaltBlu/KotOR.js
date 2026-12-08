@@ -1,5 +1,5 @@
 /**
- * Retail CSWSArea::ClosestPathPoint: an endpoint joins the PTH graph at the
+ * Closest path point: an endpoint joins the PTH graph at the
  * nearest node whose straight line passes the walkmesh test — not the raw
  * nearest node (live end_m01ab: PTH 6 sat across a NonWalk console, so the
  * planned first hop cut through it, buildWalkPath failed every tick and the

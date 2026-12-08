@@ -384,7 +384,7 @@ export class AreaPath {
   }
 
   /**
-   * Retail CSWSArea::ClosestPathPoint (0x004bd770): the nearest PTH point whose
+   * Closest path point: the nearest PTH point whose
    * straight line from `point` passes the walkmesh direct-line test
    * (TestDirectLine ok / creature-only). Nearest-by-distance alone can sit
    * across a NonWalk void (console, pillar) and poison the first path hop.

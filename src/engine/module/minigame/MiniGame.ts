@@ -134,7 +134,7 @@ export class MiniGame {
   obstacleTemplates: Map<string, GFFObject> = new Map();
 
   constructor(struct: GFFStruct){
-    // CSWMiniGame::Load (0x006723d0) only accepts Type 1 (swoop) or 2 (turret).
+    // Minigame load only accepts Type 1 (swoop) or 2 (turret).
     const rawType = MiniGame.readDword(struct, 'Type', 0);
     this.type = (rawType === MiniGameType.SWOOPRACE || rawType === MiniGameType.TURRET)
       ? rawType as MiniGameType
@@ -464,7 +464,7 @@ export class MiniGame {
    * player/enemies Go; if streaming source set, Play(musicResRef, STREAMMUSIC=8, loop).
    */
   go(){
-    // TSL only — K1 CSWMiniGame::Go (0x006714e0) has no FORFEIT_SWOOPRACE step.
+    // TSL only — K1's minigame start has no FORFEIT_SWOOPRACE step.
     if(this.type === MiniGameType.SWOOPRACE && GameState.GameKey == GameEngineType.TSL){
       GameState.GlobalVariableManager.SetGlobalBoolean('FORFEIT_SWOOPRACE', false);
     }
@@ -678,7 +678,7 @@ export class MiniGame {
       this.player.playerOffset.x += dx;
       this.player.playerOffset.y += dy;
       this.player.playerOffset.z += dz;
-      // Control (0x006710e0): bank step = dt * raw axis x in [−1, 1]
+      // Per-frame control: bank step = dt * raw axis x in [−1, 1]
       // (not scaled by LateralAccel — that snapped straight to Bank*_10).
       this.player.lateralForce = this.lastAxisInput.x;
     }else if(this.type === MiniGameType.TURRET){
@@ -769,7 +769,7 @@ export class MiniGame {
   }
 
   /**
-   * ForceSetTrack path — NewCAurObject(trackResRef) per follower, not a shared LYT mesh.
+   * ForceSetTrack path — one track model instance (trackResRef) per follower, not a shared LYT mesh.
    * attachType: SetPlayer passes GetAttachType (1/2); AddEnemy passes 0.
    * Returns false when Track has no LYT proto (AddEnemy skips the follower entirely).
    */

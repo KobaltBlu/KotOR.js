@@ -1,10 +1,10 @@
 /**
  * @jest-environment node
  *
- * Retail K1 parity for MiniGame load / start (swkotor.exe):
- *  - CSWMiniGame::Load (0x006723d0) Type 1/2 and DOF bit-mask validation
+ * K1 parity for MiniGame load / start:
+ *  - Minigame load: Type 1/2 and DOF bit-mask validation
  *  - OnCreate order: player, enemies, obstacles
- *  - K1 Go (0x006714e0) does not touch FORFEIT_SWOOPRACE
+ *  - K1 start does not touch FORFEIT_SWOOPRACE
  *
  * Run: npx jest src/tests/engine/module/minigame/MiniGame.retail-load.test.ts --coverage=false
  */

@@ -113,7 +113,7 @@ export class MiniGameGunBullet extends GameObject {
     const mg = getDefaultRuntimeContext().getModule()?.area?.miniGame;
     if(!mg){ return; }
 
-    // CSWMiniGame::DoHitCheck (0x006732f0): every bullet is tested against the
+    // Minigame hit check: every bullet is tested against the
     // player, then each enemy (reverse list order), then obstacles. Only the
     // bullet's own shooter is skipped, so enemy bullets can hit other enemies.
     const shooter = this.getShooter();
@@ -167,7 +167,7 @@ export class MiniGameGunBullet extends GameObject {
   }
 
   /**
-   * DoBulletHitCheck (0x0066d4e0) on follower models — HitCheckPart against the
+   * DoBulletHitCheck on follower models — HitCheckPart against the
    * "hitbullet" part only. No part → miss (no sphere stand-in).
    */
   hitsFollower(target: MiniGamePlayer | MiniGameEnemy): boolean {
@@ -200,7 +200,7 @@ export class MiniGameGunBullet extends GameObject {
 
   /**
    * Copy this bullet's hit data onto the target's per-object record
-   * (CSWMiniGameObject last-bullet fields read by OnHitBullet / SWMG getters).
+   * (minigame object last-bullet fields read by OnHitBullet / SWMG getters).
    */
   recordHitOn(target: { lastBulletHit?: MGBulletHitInfo } | undefined){
     const info = target?.lastBulletHit;

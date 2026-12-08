@@ -148,7 +148,7 @@ export class MiniGameObstacle extends GameObject {
   }
 
   /**
-   * AddObstacle — NewCAurObject(LYT name), SetPosition once on Gob,
+   * AddObstacle — load a model instance (LYT name), SetPosition once on Gob,
    * AttachToScene(main_scene), PlayAnimation("ready"). Model stays at local origin.
    */
   async loadModel(): Promise<void> {
@@ -269,7 +269,7 @@ export class MiniGameObstacle extends GameObject {
   }
 
   /**
-   * CSWMiniGameObject::OnHitBullet (0x0066c190). Obstacles are not
+   * OnHitBullet for a minigame object. Obstacles are not
    * TrackFollowers, so the default path only plays Collision_Sound (no HP change).
    */
   onHitBullet(bullet?: any, skipScript: boolean = false){

@@ -88,8 +88,8 @@ export class MiniGamePlayer extends GameObject {
   speed_min: number;
   speed_max: number;
   /**
-   * CSWMiniPlayer acceleration (speed units / s) — derived at Load from
-   * (Maximum_Speed − Minimum_Speed) / Accel_Secs (0x006702f0).
+   * Player acceleration (speed units / s) — derived at Load from
+   * (Maximum_Speed − Minimum_Speed) / Accel_Secs.
    */
   accelPerSec: number;
   /**
@@ -489,7 +489,7 @@ export class MiniGamePlayer extends GameObject {
     //this.animationManagers
     this.forceVector.set(0, 0, 0);
 
-    // CSWMiniPlayer::Control (0x0066d640) — both minigame types, no running gate.
+    // Player per-frame control — both minigame types, no running gate.
     this.applyAutoAcceleration(delta);
 
     switch(getDefaultRuntimeContext().getModule()?.area?.miniGame?.type){
@@ -588,7 +588,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * CSWMiniPlayer::Control auto-acceleration (0x0066d640):
+   * Player per-frame auto-acceleration:
    * unless the previous frame bumped (0x1d4), move speed toward max_speed by
    * acceleration*dt — up when below, down when above — then SetSpeed.
    */
@@ -1314,7 +1314,7 @@ export class MiniGamePlayer extends GameObject {
    * No proximity fallback (that falsely killed turret players with large Sphere_Radius).
    */
   tryHitObstacle(obstacle: MiniGameObstacle){
-    // DoObstacleHitCheck (0x0066e6b0) does not gate on invulnerability — scripts do.
+    // The obstacle hit check does not gate on invulnerability — scripts do.
     // No per-obstacle latch: the prev→cur segment test fires once per crossing,
     // so accel pads trigger again on later laps.
     if(!this.alive || this.deadBit){ return; }
@@ -1352,8 +1352,8 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * CSWMiniPlayer::Fire (0x0066dc50) — Fire each gun bank only. OnFire runs from
-   * the gun's "startfire" anim event (FireGunCallback → CSWMGGunBank::OnFire),
+   * Player fire — fire each gun bank only. OnFire runs from
+   * the gun's "startfire" anim event (FireGunCallback → the bank's OnFire),
    * so it never runs while a bank is on cooldown.
    */
   fire(){
@@ -2009,7 +2009,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * CSWMiniGameObject::OnHitBullet (0x0066c190).
+   * OnHitBullet for a minigame object.
    * param 0: run OnHitBullet script if set (return).
    * param 1 / no script: AdjustHitPoints(-damage) when TargetType & bullet target,
    * then Collision_Sound 3D one-shot at the hit point. Not gated by invulnerability.
@@ -2061,7 +2061,7 @@ export class MiniGamePlayer extends GameObject {
   private static _bumpParentQuat = new Quaternion();
 
   /**
-   * SphereIntersect (0x004abdd0) — closest point on segment a→b to the origin
+   * SphereIntersect — closest point on segment a→b to the origin
    * is closer than r. A zero-length segment (< 1e-9) never hits.
    */
   static sphereIntersectSegment(a: Vector3, b: Vector3, r: number): boolean {
@@ -2075,7 +2075,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * CSWMiniPlayer::DoFollowerHitCheck (0x0066eda0) — one pass.
+   * Player follower hit check — one pass.
    * Events (damage, OnHitFollower) only when `firstPass`.
    * Returns the number of non-trigger enemies that pushed the player.
    */
@@ -2175,7 +2175,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * CSWTrackFollower::Hit (0x0066d490) — "damage", queued "Ready_01", gun banks Hit.
+   * Follower hit — "damage", queued "Ready_01", gun banks Hit.
    */
   hit(){
     this.playAnimation('damage', 0, 0, 0);
