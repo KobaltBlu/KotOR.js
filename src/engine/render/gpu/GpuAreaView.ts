@@ -1312,6 +1312,10 @@ export class GpuAreaView {
   private placeCanvas(): void {
     const target = GameState.canvas;
     if (!target) return;
+    // A host page's panel (Forge's preview pane) can stack over the page body,
+    // so the view joins that panel while it hosts the game.
+    const parent = (GameState.forgePreviewHost && target.parentElement) || document.body;
+    if (this.canvas.parentElement !== parent) parent.appendChild(this.canvas);
     const rect = target.getBoundingClientRect();
     const style = this.canvas.style;
     const output = GpuAreaView.outputSize;

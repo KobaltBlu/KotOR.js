@@ -355,7 +355,9 @@ export class ForgeState {
 
           const tabStates: TabStoreState[] = (KotOR.ConfigClient.get('open_tabs', []) as TabStoreState[])
             // Module editor is project-scoped and must not be restored without a project.
-            .filter((t) => t?.type !== 'TabModuleEditorState');
+            .filter((t) => t?.type !== 'TabModuleEditorState')
+            // Nor are project files: no project is open at launch, so they would open empty.
+            .filter((t) => !t?.file?.useProjectFileSystem);
           if(shouldRestoreOpenTabs(session.restoreOpenTabs, tabStates)){
             for(let i = 0; i < tabStates.length; i++){
               const tabState = tabStates[i];

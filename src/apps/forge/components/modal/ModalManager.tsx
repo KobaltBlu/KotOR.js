@@ -45,7 +45,7 @@ export const ModalManager = function(props: any){
     <>
       {
         modals.map( (modal: ModalState) => {
-          return modal.getView();
+          return <React.Fragment key={modal.id}>{modal.getView()}</React.Fragment>;
         })
       }
     </>
