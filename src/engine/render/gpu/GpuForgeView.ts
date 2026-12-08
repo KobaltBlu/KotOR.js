@@ -54,6 +54,10 @@ export interface ForgeViewportSource {
   /** Preview lighting: flat ambient and a sun. */
   ambient: { r: number; g: number; b: number };
   sun: { r: number; g: number; b: number };
+  /** Where the sun shines from (world space, toward the sun); the view's own when absent. */
+  sunDirection?: { x: number; y: number; z: number } | null;
+  /** Distance fog (the module editor's area look); none when absent. */
+  fog?: { enabled: boolean; color: { r: number; g: number; b: number }; near: number; far: number } | null;
   enabled: boolean;
   /** The area's DefaultEnvMap, which TXI envmaps named "DEFAULT" resolve to (module editor). */
   defaultEnvMap?: string;
@@ -314,8 +318,17 @@ export class GpuForgeView {
     const clear = source.clearColor, ambient = source.ambient, sun = source.sun;
     env.clearColor.setRGB(clear.r, clear.g, clear.b);
     env.ambientColor.setRGB(ambient.r, ambient.g, ambient.b);
-    env.sun.enabled = true;
+    env.sun.enabled = sun.r > 0 || sun.g > 0 || sun.b > 0;
     env.sun.color.setRGB(sun.r, sun.g, sun.b);
+    const sunDirection = source.sunDirection;
+    if (sunDirection) env.sun.direction.set(sunDirection.x, sunDirection.y, sunDirection.z).normalize();
+    const fog = source.fog;
+    env.fog.enabled = !!fog?.enabled;
+    if (fog) {
+      env.fog.color.setRGB(fog.color.r, fog.color.g, fog.color.b);
+      env.fog.near = fog.near;
+      env.fog.far = fog.far;
+    }
     this.walkmeshes.sync(source.walkmeshes ?? []);
     const lines = this.lines.begin();
     this.markers.sync(source.markers ?? [], lines);

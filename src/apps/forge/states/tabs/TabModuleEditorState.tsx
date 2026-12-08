@@ -19,6 +19,7 @@ import { TabModuleEditor } from "@apps/forge/components/tabs/tab-module-editor/T
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
+import { areaLookFor, type AreaLookMode } from "@apps/forge/module-editor/areaLook";
 import { ForgeDoor } from "@apps/forge/module-editor/ForgeDoor";
 import { ForgeEncounter } from "@apps/forge/module-editor/ForgeEncounter";
 import { ForgeItem } from "@apps/forge/module-editor/ForgeItem";
@@ -175,6 +176,8 @@ export class TabModuleEditorState extends TabState {
   showKeymapHelp: boolean = false;
   /** Preview spawn: module entry, editor camera, or waypoint tag */
   previewSpawnMode: 'entry' | 'camera' | 'waypoint' = 'entry';
+  /** What the viewport lights with: the editor's flat lighting, or the area's own by day or night. */
+  areaLookMode: AreaLookMode = 'editor';
   /** Non-permanent warp waypoint tag for preview (area-transition style). */
   previewWarpWaypointTag: string | null = null;
   /** Where Play From Here starts the player, until the preview stops (wins over the spawn mode). */
@@ -281,6 +284,7 @@ export class TabModuleEditorState extends TabState {
     
     // Create UI3DRenderer first
     this.ui3DRenderer = new UI3DRenderer();
+    this.ui3DRenderer.lookSource = () => areaLookFor(this.module?.area, this.areaLookMode);
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
     // Viewport clicks pass through locked objects.
     this.ui3DRenderer.unpickableRoots = () => [...this.lockedObjects].map((object) => object.container);
@@ -2835,6 +2839,12 @@ export class TabModuleEditorState extends TabState {
       controls.update();
     }
     return true;
+  }
+
+  /** Light the viewport with the editor's lighting, or the area's by day or night. */
+  setAreaLookMode(mode: AreaLookMode): void {
+    this.areaLookMode = mode;
+    this.processEventListener('onAreaLookChanged', [mode]);
   }
 
   addArrivalWaypoint(source: ForgeGameObject): ForgeWaypoint | undefined {

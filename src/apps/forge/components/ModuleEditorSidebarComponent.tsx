@@ -28,6 +28,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { GroupType } from "@apps/forge/UI3DRenderer";
 import { decodeTga, worldToMapPixel } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
 import { ObjectConversationRow, ObjectScriptsList, ScriptSlotField } from "@apps/forge/components/ModuleEditorScriptField";
+import type { AreaLookMode } from "@apps/forge/module-editor/areaLook";
 import { TransitionEditor } from "@apps/forge/components/ModuleEditorTransitionEditor";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
 
@@ -1589,6 +1590,25 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       <ScalarRow label="Dyn Ambient">
         <DwordColorField value={area.dynamicAmbientColor} onChange={(value) => { area.dynamicAmbientColor = value; mark(); }} />
       </ScalarRow>
+</CollapsibleSection>
+
+<CollapsibleSection title="Look">
+      <ScalarRow label="Viewport">
+        <select
+          className="property-editor-input"
+          value={props.tab.areaLookMode}
+          onChange={(e) => { props.tab.setAreaLookMode(e.target.value as AreaLookMode); setTick((n) => n + 1); }}
+        >
+          <option value="editor">Editor lighting</option>
+          <option value="day">Area by day (sun)</option>
+          <option value="night">Area by night (moon)</option>
+        </select>
+      </ScalarRow>
+      <div className="git-instance-properties-editor__hint">
+        {props.tab.areaLookMode === 'editor'
+          ? 'Lit evenly for editing. Pick day or night to see the ambient, sun and fog below as the game draws them.'
+          : `Showing the ${props.tab.areaLookMode === 'night' ? 'Moon' : 'Sun'} settings; edits show as you make them.${area.isNight ? ' The area starts at night.' : ''}`}
+      </div>
 </CollapsibleSection>
 
 <CollapsibleSection title="Sun">
