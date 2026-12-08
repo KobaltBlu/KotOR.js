@@ -189,8 +189,8 @@ describe("AIScheduler", () => {
 describe("AIScheduler.drainDueEvents", () => {
   const { GameState } = jest.requireMock("@engine/runtime/GameState") as any;
   const tm = GameState.module.timeManager;
-  const event = (time: number, log: string[], name: string, onRun?: () => void) => ({
-    day: 0, time, execute: jest.fn(() => { log.push(name); onRun?.(); }),
+  const event = (time: number, log: string[], name: string, onRun?: () => void, removed = false) => ({
+    day: 0, time, execute: jest.fn(() => { log.push(name); onRun?.(); }), isObjectRemoved: () => removed,
   });
 
   beforeEach(() => {
@@ -217,5 +217,15 @@ describe("AIScheduler.drainDueEvents", () => {
     expect(log).toEqual(["outer"]);
     scheduler.drainDueEvents();
     expect(log).toEqual(["outer", "queued"]);
+  });
+
+  it("drops a due event whose object has been removed, without running it", () => {
+    const log: string[] = [];
+    const gone = event(100, log, "removed creature", undefined, true);
+    GameState.module.eventQueue.push(gone, event(100, log, "still here"));
+    new AIScheduler().drainDueEvents();
+    expect(log).toEqual(["still here"]);
+    expect(gone.execute).not.toHaveBeenCalled();
+    expect(GameState.module.eventQueue).toEqual([]);
   });
 });

@@ -326,6 +326,8 @@ export class AIScheduler {
     }
     for(let i = 0; i < due.length; i++){
       if(GameState.module !== module){ break; }
+      // An event whose object has since been removed is dropped unrun.
+      if(due[i].isObjectRemoved()){ continue; }
       try{
         due[i].execute();
       }catch(e){
