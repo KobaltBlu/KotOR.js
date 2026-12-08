@@ -25,6 +25,8 @@ export interface ForgeNumberFieldProps {
   step?: string;
   className?: string;
   title?: string;
+  /** The selection holds different values here: show a dash until a number is typed. */
+  mixed?: boolean;
 }
 
 /**
@@ -33,14 +35,15 @@ export interface ForgeNumberFieldProps {
  * live value whenever it is not being edited.
  */
 export const ForgeNumberField = function(props: ForgeNumberFieldProps){
-  const { value, onCommit, step, title } = props;
-  const shown = formatNumberForField(value);
+  const { value, onCommit, step, title, mixed } = props;
+  const shown = mixed ? '' : formatNumberForField(value);
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <input
       type="number"
       step={step}
-      title={title}
+      title={title ?? (mixed ? 'Different values: type one to set them all' : undefined)}
+      placeholder={mixed ? '—' : undefined}
       value={draft ?? shown}
       onFocus={() => setDraft(shown)}
       onBlur={() => setDraft(null)}

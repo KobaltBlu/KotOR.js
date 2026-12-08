@@ -10,6 +10,10 @@ export interface ForgeVector3FieldProps {
   onCommit: (axis: Vector3Axis, value: number) => void;
   /** Scrub change per pixel (default 0.01). */
   step?: number;
+  /** Axes whose value differs across the selection; they show a dash. */
+  mixed?: Partial<Record<Vector3Axis, boolean>>;
+  /** Called while an axis tag is scrubbed; defaults to onCommit. */
+  onScrub?: (axis: Vector3Axis, value: number) => void;
 }
 
 const AXES: Vector3Axis[] = ['x', 'y', 'z'];
@@ -19,7 +23,7 @@ const AXES: Vector3Axis[] = ['x', 'y', 'z'];
  * scrub its value, like the vector fields of the Unity and Godot inspectors.
  */
 export const ForgeVector3Field = function(props: ForgeVector3FieldProps){
-  const { value, onCommit, step } = props;
+  const { value, onCommit, step, mixed, onScrub } = props;
   return (
     <div className="forge-vec3">
       {AXES.map((axis) => (
@@ -28,7 +32,7 @@ export const ForgeVector3Field = function(props: ForgeVector3FieldProps){
             className="forge-vec3__tag"
             value={value[axis]}
             step={step}
-            onScrub={(next) => onCommit(axis, next)}
+            onScrub={(next) => (onScrub ?? onCommit)(axis, next)}
             title={`${axis.toUpperCase()}: drag to change (Shift: faster, Alt: finer)`}
           >
             {axis.toUpperCase()}
@@ -36,6 +40,7 @@ export const ForgeVector3Field = function(props: ForgeVector3FieldProps){
           <ForgeNumberField
             className="forge-vec3__input"
             value={value[axis]}
+            mixed={mixed?.[axis]}
             onCommit={(next) => onCommit(axis, next)}
           />
         </div>
