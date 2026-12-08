@@ -4,7 +4,7 @@ import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { Euler, Quaternion, Vector3 } from "@math";
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
-import { openBlueprintBrowser, openScriptBrowser } from "@apps/forge/helpers/openGameResRefPicker";
+import { openBlueprintBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
 import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
@@ -27,6 +27,7 @@ import { changeLabel, humanizeKey } from "@apps/forge/helpers/historyLabels";
 import * as KotOR from "@apps/forge/KotOR";
 import { GroupType } from "@apps/forge/UI3DRenderer";
 import { decodeTga, worldToMapPixel } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
+import { ObjectScriptsList, ScriptSlotField } from "@apps/forge/components/ModuleEditorScriptField";
 import { TransitionEditor } from "@apps/forge/components/ModuleEditorTransitionEditor";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
 
@@ -514,6 +515,9 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
             </CollapsibleSection>
           );
         })}
+        <CollapsibleSection title="Scripts" defaultOpen={false}>
+          <ObjectScriptsList object={selectedObject} owner={String((selectedObject as any).tag || selectedObject.templateResRef || 'obj')} />
+        </CollapsibleSection>
         <span style={{ display: 'none' }}>{tick}</span>
       </div>
     </div>
@@ -1379,21 +1383,6 @@ function BoolField(props: { value: boolean; onChange: (value: boolean) => void }
   );
 }
 
-function ScriptField(props: { value: string; onChange: (value: string) => void }){
-  return (
-    <>
-      <input
-        className="property-editor-input"
-        type="text"
-        maxLength={16}
-        value={props.value}
-        onChange={(e) => props.onChange(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 16))}
-      />
-      <button className="forge-btn" onClick={() => openScriptBrowser((resref) => props.onChange(resref), props.value)}>…</button>
-    </>
-  );
-}
-
 function CollapsibleSection(props: { title: string; children: React.ReactNode; defaultOpen?: boolean }){
   const [open, setOpen] = useState(props.defaultOpen !== false);
   return (
@@ -1514,16 +1503,16 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
 
 <CollapsibleSection title="Scripts">
       <ScalarRow label="OnEnter">
-        <ScriptField value={area.onEnter} onChange={(value) => { area.onEnter = value; mark(); }} />
+        <ScriptSlotField event="OnEnter" owner={area.getLayoutResRef?.() || 'area'} value={area.onEnter} onChange={(value) => { area.onEnter = value; mark(); }} />
       </ScalarRow>
       <ScalarRow label="OnExit">
-        <ScriptField value={area.onExit} onChange={(value) => { area.onExit = value; mark(); }} />
+        <ScriptSlotField event="OnExit" owner={area.getLayoutResRef?.() || 'area'} value={area.onExit} onChange={(value) => { area.onExit = value; mark(); }} />
       </ScalarRow>
       <ScalarRow label="OnHeartbeat">
-        <ScriptField value={area.onHeartbeat} onChange={(value) => { area.onHeartbeat = value; mark(); }} />
+        <ScriptSlotField event="OnHeartbeat" owner={area.getLayoutResRef?.() || 'area'} value={area.onHeartbeat} onChange={(value) => { area.onHeartbeat = value; mark(); }} />
       </ScalarRow>
       <ScalarRow label="OnUserDefined">
-        <ScriptField value={area.onUserDefined} onChange={(value) => { area.onUserDefined = value; mark(); }} />
+        <ScriptSlotField event="OnUserDefined" owner={area.getLayoutResRef?.() || 'area'} value={area.onUserDefined} onChange={(value) => { area.onUserDefined = value; mark(); }} />
       </ScalarRow>
 </CollapsibleSection>
 
@@ -2200,7 +2189,9 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
 <CollapsibleSection title="Scripts">
       {MODULE_SCRIPT_FIELDS.map((field) => (
         <ScalarRow key={field.key} label={field.label}>
-          <ScriptField
+          <ScriptSlotField
+            event={field.label}
+            owner={module.tag || area?.getLayoutResRef?.() || 'mod'}
             value={module.scriptResRefs.get(field.key) || ""}
             onChange={(value) => { module.scriptResRefs.set(field.key, value); mark(); }}
           />

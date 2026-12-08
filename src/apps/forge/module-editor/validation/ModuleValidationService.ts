@@ -26,6 +26,7 @@ import {
   TRANSITION_TO_DOOR,
   type TransitionTarget,
 } from "@apps/forge/module-editor/moduleTransitions";
+import { indexProjectScripts, locateScript, scriptSlotsOf } from "@apps/forge/module-editor/moduleScripts";
 import { compiledNcsPathForProjectNss } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { sharesBlueprint, uniqueTagRenames, type TaggedObject } from "@apps/forge/module-editor/validation/tagFixes";
 
@@ -81,6 +82,7 @@ export class ModuleValidationService extends EventListenerModel {
       } else {
         this.validateArea(module.area, issues);
         await this.validateTransitions(module, issues);
+        await this.validateScriptSlots(module, issues);
         await this.validateProjectFiles(module.area, issues);
       }
       const end = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -203,6 +205,50 @@ export class ModuleValidationService extends EventListenerModel {
   private requiresTemplate(object: ForgeGameObject): boolean {
     const name = object.constructor?.name || "";
     return /Creature|Door|Placeable|Trigger|Encounter|Waypoint|Sound|Store|Item/i.test(name);
+  }
+
+  /**
+   * Every script the module, its area and its objects name must be in the
+   * project or the game; the game skips a script it can't find, silently.
+   */
+  private async validateScriptSlots(module: ForgeModule, issues: ValidationIssue[]): Promise<void> {
+    const area = module.area;
+    if (!area) return;
+    type Use = { where: string; objects: ForgeGameObject[] };
+    const uses = new Map<string, Use[]>();
+    const note = (resref: unknown, where: string, object?: ForgeGameObject) => {
+      const lower = String(resref || "").trim().toLowerCase();
+      if (!lower) return;
+      const list = uses.get(lower) ?? [];
+      const same = list.find((u) => u.where === where);
+      if (same) { if (object) same.objects.push(object); }
+      else list.push({ where, objects: object ? [object] : [] });
+      uses.set(lower, list);
+    };
+    for (const [key, resref] of module.scriptResRefs ?? []) {
+      note(resref, `Module ${String(key).replace(/^Mod_/, "")}`);
+    }
+    for (const event of ["onEnter", "onExit", "onHeartbeat", "onUserDefined"] as const) {
+      note((area as any)[event], `Area ${event.charAt(0).toUpperCase()}${event.slice(1)}`);
+    }
+    for (const object of this.collectObjects(area)) {
+      for (const slot of scriptSlotsOf(object)) {
+        note((object as any)[slot.property], `${objectName(object)}'s ${slot.label}`, object);
+      }
+    }
+    if (!uses.size) return;
+    const project = await indexProjectScripts();
+    for (const [resref, list] of uses) {
+      if ((await locateScript(resref, project)) !== "missing") continue;
+      const objects = list.flatMap((u) => u.objects);
+      const where = list.map((u) => u.where);
+      issues.push(issue("warning", "script", `${where.slice(0, 3).join(", ")}${where.length > 3 ? ` and ${where.length - 3} more` : ""} run${where.length === 1 ? "s" : ""} ${resref}, which isn't in the project or the game.`, {
+        resource: `${resref}.ncs`,
+        objects: objects.length ? objects : undefined,
+        objectTag: objects.length === 1 ? String((objects[0] as any).tag || "") || undefined : undefined,
+        fixHint: "Use New beside the script slot to write it, or pick an existing script.",
+      }));
+    }
   }
 
   /**

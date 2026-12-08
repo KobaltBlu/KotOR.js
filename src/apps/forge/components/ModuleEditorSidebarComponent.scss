@@ -632,3 +632,20 @@
   border: 1px solid #333;
   image-rendering: pixelated;
 }
+
+.script-slot-field {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+
+  .property-editor-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__input--missing {
+    border-color: #e0a040 !important;
+    color: #e0a040;
+  }
+}
