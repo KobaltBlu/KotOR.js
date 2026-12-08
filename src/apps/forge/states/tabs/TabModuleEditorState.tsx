@@ -708,6 +708,7 @@ export class TabModuleEditorState extends TabState {
       if(this.groundMesh?.visible && this.groundMesh.parent){
         lines.grid(2500, 100, this.groundColor.getHex('srgb-linear'));
       }
+      this.drawSnapGrid(lines);
       const entry = this.entryMarker;
       if(entry && shown(entry) && entry.parent){
         entry.updateWorldMatrix(true, false);
@@ -722,6 +723,71 @@ export class TabModuleEditorState extends TabState {
     });
     this.ui3DRenderer.gpuMarkers.set('module', () => this.moduleGpuMarkers(shown));
     this.ui3DRenderer.gpuHighlights.set('module', () => this.highlightService.gpuHighlights());
+  }
+
+  /**
+   * While an object is moved with position snap on, the cells it snaps to:
+   * a small world-aligned grid at the snap step around it, at its height,
+   * with whole metres drawn brighter.
+   */
+  private drawSnapGrid(lines: KotOR.LineBuilder): void {
+    const controls = this.ui3DRenderer?.transformControls as any;
+    const step: number | null = controls?.translationSnap ?? null;
+    const object = controls?.object;
+    if(!controls?.dragging || controls.mode !== 'translate' || controls.space !== 'world' || !step || !object){
+      return;
+    }
+    const e = object.matrixWorld.elements;
+    const half = Math.min(Math.max(step * 10, 1), step * 50);
+    const cx = Math.round(e[12] / step) * step;
+    const cy = Math.round(e[13] / step) * step;
+    const z = e[14] + 0.01;
+    const count = Math.round(half / step);
+    for(let i = -count; i <= count; i++){
+      const x = cx + i * step;
+      const y = cy + i * step;
+      const color = (value: number) => Math.abs(value - Math.round(value)) < step * 1e-3 ? 0x8fb4d8 : 0x47607a;
+      lines.segment(x, cy - half, z, x, cy + half, z, color(x));
+      lines.segment(cx - half, y, z, cx + half, y, z, color(y));
+    }
+  }
+
+  /** The floor (walkmesh, else the ground grid) under a point on the page, or null. */
+  floorPointAt(clientX: number, clientY: number): Vector3 | null {
+    const canvas = this.ui3DRenderer?.canvas;
+    if(!canvas || !this.module?.area){
+      return null;
+    }
+    const rect = canvas.getBoundingClientRect();
+    if(!rect.width || !rect.height) return null;
+    const ndc = new Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const raycaster = this.ui3DRenderer.raycaster;
+    raycaster.setFromCamera(ndc, this.ui3DRenderer.currentCamera ?? this.ui3DRenderer.camera);
+    const hit = this.module.area.raycastWalkmeshes(raycaster);
+    if(hit) return hit.point.clone();
+    const point = raycaster.ray.intersectPlane(this.groundPlane, new Vector3());
+    const groundHalf = TabModuleEditorState.GROUND_HALF_SIZE;
+    return point && Math.abs(point.x) <= groundHalf && Math.abs(point.y) <= groundHalf ? point : null;
+  }
+
+  /** The floor point under the cursor, for the status strip (null off the floor or outside the viewport). */
+  cursorWorld: Vector3 | null = null;
+  #cursorClient: { x: number; y: number } | null = null;
+  #cursorFrame = 0;
+
+  /** Follow the cursor's floor point, once a frame. */
+  private trackCursor(event: MouseEvent): void {
+    this.#cursorClient = event.target === this.ui3DRenderer.canvas ? { x: event.clientX, y: event.clientY } : null;
+    if(this.#cursorFrame) return;
+    this.#cursorFrame = requestAnimationFrame(() => {
+      this.#cursorFrame = 0;
+      const at = this.#cursorClient;
+      this.cursorWorld = at ? this.floorPointAt(at.x, at.y) : null;
+      this.processEventListener('onCursorChanged', [this.cursorWorld]);
+    });
   }
 
   private moduleGpuMarkers(shown: (object: KotOR.Gpu.Node) => boolean): KotOR.ForgeMarker[] {
@@ -1089,6 +1155,9 @@ export class TabModuleEditorState extends TabState {
   }
 
   onMouseMove(event: MouseEvent){
+    if(this.tabMode !== ModuleEditorTabMode.PREVIEW){
+      this.trackCursor(event);
+    }
     // Update ghost preview only when mouse moves
     if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
       this.previewAimed = true;

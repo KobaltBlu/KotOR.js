@@ -30,6 +30,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       tab.addEventListener('onPlaceStickyChange', update);
       tab.addEventListener('onKeymapHelpChange', update);
       tab.addEventListener('onPreviewSpawnModeChange', update);
+      tab.addEventListener('onCursorChanged', update);
       ui3DRenderer.addEventListener('onMouseMove', update);
       ui3DRenderer.addEventListener('onFlyChange', update);
       tab.toolService.addEventListener('onSnapChanged', update);
@@ -44,6 +45,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         tab.removeEventListener('onPlaceStickyChange', update);
         tab.removeEventListener('onKeymapHelpChange', update);
         tab.removeEventListener('onPreviewSpawnModeChange', update);
+        tab.removeEventListener('onCursorChanged', update);
         ui3DRenderer.removeEventListener('onMouseMove', update);
         ui3DRenderer.removeEventListener('onFlyChange', update);
         tab.toolService.removeEventListener('onSnapChanged', update);
@@ -69,6 +71,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       snap.angleEnabled ? `${snap.angleStep}°` : '',
     ].filter(Boolean);
     const snapLabel = snapParts.length ? snapParts.join(' / ') : 'off';
+    const cursor = tab.cursorWorld;
     const unsaved: string[] = [];
     if(tab.file?.unsaved_changes) unsaved.push('IFO');
     if(tab.areFile?.unsaved_changes) unsaved.push('ARE');
@@ -122,6 +125,11 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
             {ui3DRenderer.orbitControls?.flying
               ? `Flying ${formatFlySpeed(ui3DRenderer.orbitControls.flySpeed)} m/s (wheel to change) · `
               : ''}
+            {cursor ? (
+              <span className="module-editor-status-strip__cursor" title="Floor point under the cursor (metres)">
+                {`X ${cursor.x.toFixed(2)}  Y ${cursor.y.toFixed(2)}  Z ${cursor.z.toFixed(2)} · `}
+              </span>
+            ) : null}
             Snap {snapLabel} · Sel {Math.max(multiCount, tab.selectedGameObject ? 1 : 0)}
             {tab.placeSticky ? ' · Sticky' : ''}
             {unsaved.length ? ` · Unsaved ${unsaved.join('/')}` : ''}
