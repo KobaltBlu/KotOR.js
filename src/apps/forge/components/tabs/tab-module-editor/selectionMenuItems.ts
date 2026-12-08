@@ -19,6 +19,7 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
       id: 'duplicate-selection',
       label: count > 1 ? `Duplicate ${count} Objects` : 'Duplicate',
       shortcut: 'Ctrl+D',
+      disabled: !tab.canDuplicateSelection(),
       onClick: () => { tab.duplicateSelectedGameObjects(); },
     },
     { id: 'drop-to-floor', label: 'Drop to Floor', shortcut: 'End', onClick: () => { tab.dropSelectionToFloor(); } },

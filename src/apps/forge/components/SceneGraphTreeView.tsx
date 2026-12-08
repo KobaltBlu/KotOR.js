@@ -190,9 +190,19 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     }
   }, [node, tab]);
 
+  // While a filter is typed, rows open to show what matched (until collapsed by hand).
+  const filtering = !!filter;
+  const [collapsedWhileFiltering, setCollapsedWhileFiltering] = useState(false);
+  useEffect(() => setCollapsedWhileFiltering(false), [filter]);
+  const expanded = filtering ? !collapsedWhileFiltering : openState;
+
   const handleToggle = useCallback(() => {
+    if(filtering){
+      setCollapsedWhileFiltering(prev => !prev);
+      return;
+    }
     setOpenState(prev => !prev);
-  }, []);
+  }, [filtering]);
 
   const handleDoubleClick = useCallback(() => {
     const object = node.data?.container ?? node.data;
@@ -219,9 +229,13 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
   }, [handleClick]);
 
   // Memoize child nodes to prevent unnecessary re-renders
+  const matchingNodes = useMemo(
+    () => nodes.filter((child) => nodeMatchesFilters(child, filter, typeFilter, manager)),
+    [nodes, filter, typeFilter, manager],
+  );
   const childNodes = useMemo(() => {
-    if (!openState || !nodes.length) return null;
-    return nodes.filter((child) => nodeMatchesFilters(child, filter, typeFilter, manager)).map((child: SceneGraphNode) => (
+    if (!expanded || !matchingNodes.length) return null;
+    return matchingNodes.map((child: SceneGraphNode) => (
       <SceneGraphTreeViewNode 
         key={child.id} 
         node={child} 
@@ -233,7 +247,7 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
         tagCounts={tagCounts}
       />
     ));
-  }, [openState, nodes, manager, depth, filter, typeFilter, tab, tagCounts]);
+  }, [expanded, matchingNodes, manager, depth, filter, typeFilter, tab, tagCounts]);
 
   const hasChildren = nodes.length > 0;
   const badge = validationBadgeFor(node, tagCounts);
@@ -248,7 +262,11 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
   const labelContent = badge || isCategory ? (
     <span className="scene-graph-node-label">
       <span>{node.name}</span>
-      {isCategory ? <span className="scene-graph-node-count">{nodes.length}</span> : null}
+      {isCategory ? (
+        <span className="scene-graph-node-count" title={filtering ? `${matchingNodes.length} of ${nodes.length} match` : undefined}>
+          {filtering ? `${matchingNodes.length}/${nodes.length}` : nodes.length}
+        </span>
+      ) : null}
       {badge ? <span className={`scene-graph-node-badge scene-graph-node-badge--${badge.kind}`}>{badge.text}</span> : null}
     </span>
   ) : undefined;
@@ -287,7 +305,7 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
       id={node.id.toString()}
       name={node.name}
       hasChildren={hasChildren}
-      isExpanded={openState}
+      isExpanded={expanded}
       isSelected={isSelected}
       depth={depth}
       icon={node.icon}

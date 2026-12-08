@@ -53,7 +53,8 @@ export type ValidationFix =
   | { kind: "rename-tags"; label: string; renames: Map<ForgeGameObject, string> }
   | { kind: "delete-objects"; label: string }
   | { kind: "create-layout"; label: string }
-  | { kind: "compile-scripts"; label: string };
+  | { kind: "compile-scripts"; label: string }
+  | { kind: "open-path-editor"; label: string };
 
 export interface ValidationReport {
   issues: ValidationIssue[];

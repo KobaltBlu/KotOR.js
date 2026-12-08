@@ -136,6 +136,9 @@ const AREA_OBJECT_LISTS = [
 
 const UP_AXIS = new Vector3(0, 0, 1);
 
+/** Editor aids that can be shown or hidden from the Layers menu. */
+export type EditorAidLayer = 'grid' | 'entry' | 'paths';
+
 export class TabModuleEditorState extends TabState {
 
   tabName: string = `Module Editor`;
@@ -523,6 +526,9 @@ export class TabModuleEditorState extends TabState {
       case 'compile-scripts':
         await executeCommand('forge.project.compileAllNss');
         break;
+      case 'open-path-editor':
+        await this.openAreaPath();
+        break;
     }
     await this.validateModule();
   }
@@ -613,13 +619,14 @@ export class TabModuleEditorState extends TabState {
       this.ui3DRenderer.canvas,
       rect,
     );
-    if (hits.length) {
-      this.selectionService.selectMany(hits, additive);
-      this.selectedGameObjects = [...this.selectionService.objects];
-      this.selectedGameObject = this.selectionService.primaryObject;
-      this.ui3DRenderer.sceneGraphManager?.syncSelectionFromGameObjects(this.selectedGameObjects);
-      this.syncSelectionHighlights();
-      this.processEventListener("onSelectionChanged", [this.selectedGameObject, this.selectedGameObjects]);
+    if (additive) {
+      // Shift adds to what is already selected.
+      if (hits.length) {
+        this.selectGameObjects([...new Set([...this.selectedGameObjects, ...hits])]);
+      }
+    } else {
+      // A box over nothing clears the selection, as a click on empty floor does.
+      this.selectGameObjects(hits);
     }
     return hits;
   }
@@ -887,6 +894,24 @@ export class TabModuleEditorState extends TabState {
 
   toggleObjectTypeVisible(type: ObjectType): void {
     this.setObjectTypeVisible(type, !this.isObjectTypeVisible(type));
+  }
+
+  /** Whether an editor aid (ground grid, entry marker, path points) is drawn. */
+  isSceneLayerVisible(layer: EditorAidLayer): boolean {
+    return this.visibilityService.isLayerVisible(layer);
+  }
+
+  setSceneLayerVisible(layer: EditorAidLayer, visible: boolean): void {
+    this.visibilityService.setLayerVisible(layer, visible);
+    this.applySceneLayerVisibility();
+    this.processEventListener("onVisibilityChanged", [layer, visible]);
+  }
+
+  /** Show or hide the editor aids to match their layers. */
+  private applySceneLayerVisibility(): void {
+    if(this.groundMesh) this.groundMesh.visible = this.isSceneLayerVisible('grid');
+    if(this.entryMarker) this.entryMarker.visible = !!this.module && this.isSceneLayerVisible('entry');
+    this.pathOverlayGroup.visible = this.isSceneLayerVisible('paths');
   }
 
   remove(options?: { skipUnsavedConfirm?: boolean }){
@@ -2098,6 +2123,21 @@ export class TabModuleEditorState extends TabState {
   }
 
   /** Select every object in the area except rooms, and those hidden or locked. */
+  /**
+   * Select exactly these objects (none clears), through the same path as a
+   * click so the gizmo, vertex handles, tree and outlines all follow.
+   */
+  selectGameObjects(objects: ForgeGameObject[]): void {
+    if(!objects.length){
+      this.selectGameObject(undefined);
+      return;
+    }
+    this.selectGameObject(objects[0]);
+    for(let i = 1; i < objects.length; i++){
+      this.selectGameObject(objects[i], true);
+    }
+  }
+
   selectAllObjects(): void {
     const area = this.module?.area;
     if(!area) return;
@@ -2107,10 +2147,18 @@ export class TabModuleEditorState extends TabState {
       objects.push(...(area[list] as ForgeGameObject[]).filter((object) => !this.isObjectHidden(object) && !this.isObjectLocked(object)));
     }
     if(!objects.length) return;
-    this.selectGameObject(objects[0]);
-    for(let i = 1; i < objects.length; i++){
-      this.selectGameObject(objects[i], true);
-    }
+    this.selectGameObjects(objects);
+  }
+
+  /**
+   * Whether Duplicate has anything to copy: rooms come from the layout and
+   * are added with Add Room, so a selection of only rooms has nothing.
+   */
+  canDuplicateSelection(): boolean {
+    const objects = this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+    return objects.some((object) => !(object instanceof ForgeRoom));
   }
 
   duplicateSelectedGameObjects(): void {
@@ -2469,7 +2517,7 @@ export class TabModuleEditorState extends TabState {
     }
     this.entryMarker.position.set(this.module.entryX, this.module.entryY, this.module.entryZ);
     this.entryMarker.rotation.z = Math.atan2(this.module.entryDirectionY, this.module.entryDirectionX);
-    this.entryMarker.visible = true;
+    this.entryMarker.visible = this.isSceneLayerVisible('entry');
   }
 
   setEntryFromSelection(): void {

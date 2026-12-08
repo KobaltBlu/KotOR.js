@@ -76,7 +76,7 @@ export const MenuTop = memo(function MenuTop(props: MenuTopProps = {}) {
 
   return (
     <div className={`forge-menubar-host${className ? ` ${className}` : ""}`}>
-      <MenuBar items={items} variant="flow" className={className} />
+      <MenuBar items={items} variant="flow" className={className} onOpen={refresh} />
       <MenuTopPreviewButton />
     </div>
   );

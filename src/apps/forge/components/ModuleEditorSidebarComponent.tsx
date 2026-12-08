@@ -17,6 +17,7 @@ import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { ForgeStore } from "@apps/forge/module-editor/ForgeStore";
 import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
+import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 import { ForgeMiniGame } from "@apps/forge/module-editor/ForgeMiniGame";
 import { MiniGameNestedEditors } from "@apps/forge/components/ModuleEditorMiniGameEditors";
 import { dwordToRgb01, rgb01ToDword } from "@apps/forge/helpers/forgeColor";
@@ -401,7 +402,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
           <button className="git-instance-properties-editor__action-btn" onClick={() => {
             tab.focusSelection();
           }}>Focus</button>
-          <button className="git-instance-properties-editor__action-btn" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
+          <button className="git-instance-properties-editor__action-btn" disabled={!tab.canDuplicateSelection()} title={tab.canDuplicateSelection() ? 'Duplicate (Ctrl+D)' : 'Rooms are added with Add Room'} onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => void tab.deleteSelectedGameObject()}>Delete</button>
         </div>
         <MultiObjectSections objects={selection} tab={tab} onEdited={() => setTick((n) => n + 1)} />
@@ -460,7 +461,9 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
         </div>
         <div className="git-instance-properties-editor__object-actions">
           <button className="git-instance-properties-editor__action-btn" onClick={() => tab.focusSelection()}>Focus</button>
-          <button className="git-instance-properties-editor__action-btn" title="Duplicate (Ctrl+D)" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
+          {selectedObject instanceof ForgeRoom ? null : (
+            <button className="git-instance-properties-editor__action-btn" title="Duplicate (Ctrl+D)" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
+          )}
           <button className="git-instance-properties-editor__action-btn" onClick={() => void tab.deleteSelectedGameObject()}>Delete</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => {
             tab.selectGameObject(selectedObject);

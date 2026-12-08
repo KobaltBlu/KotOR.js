@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
+import type { EditorAidLayer, TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
 import { forgeModuleSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -35,6 +35,13 @@ const LAYER_TOGGLES: { type: ObjectType; label: string }[] = [
   { type: ObjectType.SOUND, label: "Sounds" },
   { type: ObjectType.STORE, label: "Stores" },
   { type: ObjectType.CAMERA, label: "Cameras" },
+];
+
+/** Editor aids, listed under the object layers. */
+const AID_TOGGLES: { layer: EditorAidLayer; label: string }[] = [
+  { layer: "grid", label: "Ground Grid" },
+  { layer: "entry", label: "Entry Point" },
+  { layer: "paths", label: "Path Points" },
 ];
 
 export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ tab, controlMode }) => {
@@ -309,6 +316,25 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
                   }}
                 >
                   <span>{layer.label}</span>
+                  <i className={`fa-solid ${visible ? "fa-eye" : "fa-eye-slash"}`} aria-hidden />
+                </button>
+              );
+            })}
+            <div className="module-viewport-toolbar__menu-sep" role="separator" />
+            {AID_TOGGLES.map((aid) => {
+              const visible = tab.isSceneLayerVisible(aid.layer);
+              return (
+                <button
+                  key={aid.layer}
+                  type="button"
+                  className={`module-viewport-toolbar__menu-item${visible ? " is-checked" : ""}`}
+                  role="menuitemcheckbox"
+                  aria-checked={visible}
+                  onClick={() => {
+                    tab.setSceneLayerVisible(aid.layer, !visible);
+                  }}
+                >
+                  <span>{aid.label}</span>
                   <i className={`fa-solid ${visible ? "fa-eye" : "fa-eye-slash"}`} aria-hidden />
                 </button>
               );

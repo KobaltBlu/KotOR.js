@@ -72,7 +72,7 @@ export class ModuleValidationService extends EventListenerModel {
         issues.push(issue("error", "export", "Module has no area loaded."));
       } else {
         this.validateArea(module.area, issues);
-        await this.validateScripts(issues);
+        await this.validateProjectFiles(module.area, issues);
       }
       const end = typeof performance !== "undefined" ? performance.now() : Date.now();
       this.lastReport = summarizeIssues(issues, end - start);
@@ -196,31 +196,57 @@ export class ModuleValidationService extends EventListenerModel {
     return /Creature|Door|Placeable|Trigger|Encounter|Waypoint|Sound|Store|Item/i.test(name);
   }
 
-  private async validateScripts(issues: ValidationIssue[]): Promise<void> {
+  /** Checks against the project's files: the area's path file and compiled scripts. */
+  private async validateProjectFiles(area: ForgeArea, issues: ValidationIssue[]): Promise<void> {
     if (!ProjectFileSystem.hasRoot()) {
       return;
     }
+    let lower: Set<string>;
     try {
       const entries = await ProjectFileSystem.readdir("", { recursive: true });
-      const lower = new Set(entries.map((e) => e.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase()));
-      const missing: string[] = [];
-      for (const script of lower) {
-        if (!script.endsWith(".nss") || script.endsWith("nwscript.nss") || script.startsWith("ncs/")) continue;
-        // Compiled next to the script, or into the project's ncs folder.
-        const sibling = script.replace(/\.nss$/, ".ncs");
-        if (!lower.has(sibling) && !lower.has(compiledNcsPathForProjectNss(script).toLowerCase())) {
-          missing.push(script);
-        }
-      }
-      for (const script of missing) {
-        issues.push(issue("warning", "script", `Script "${script}" has no compiled .ncs.`, {
-          resource: script,
-          fixHint: "Compile scripts before preview/export.",
-          fix: { kind: "compile-scripts", label: missing.length > 1 ? "Compile All" : "Compile" },
-        }));
-      }
+      lower = new Set(entries.map((e) => e.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase()));
     } catch (error) {
       issues.push(issue("info", "script", "Could not scan project scripts for missing NCS files."));
+      return;
+    }
+    this.validatePath(area, lower, issues);
+    this.validateScripts(lower, issues);
+  }
+
+  /**
+   * An area the project holds (its ARE or GIT) needs its PTH there too:
+   * without one, creatures in it can't find paths, in preview or in the game.
+   */
+  private validatePath(area: ForgeArea, files: Set<string>, issues: ValidationIssue[]): void {
+    const resref = String(area.getLayoutResRef?.() || "").trim().toLowerCase();
+    if (!resref) return;
+    const names = new Set([...files].map((file) => file.slice(file.lastIndexOf("/") + 1)));
+    const inProject = names.has(`${resref}.are`) || names.has(`${resref}.git`);
+    if (inProject && !names.has(`${resref}.pth`)) {
+      issues.push(issue("warning", "pth", `Area has no path file (${resref}.pth).`, {
+        resource: `${resref}.pth`,
+        fixHint: "Creatures walk between path points to get around obstacles. The fix opens a new path for this area in the Path editor.",
+        fix: { kind: "open-path-editor", label: "Create Path" },
+      }));
+    }
+  }
+
+  private validateScripts(lower: Set<string>, issues: ValidationIssue[]): void {
+    const missing: string[] = [];
+    for (const script of lower) {
+      if (!script.endsWith(".nss") || script.endsWith("nwscript.nss") || script.startsWith("ncs/")) continue;
+      // Compiled next to the script, or into the project's ncs folder.
+      const sibling = script.replace(/\.nss$/, ".ncs");
+      if (!lower.has(sibling) && !lower.has(compiledNcsPathForProjectNss(script).toLowerCase())) {
+        missing.push(script);
+      }
+    }
+    for (const script of missing) {
+      issues.push(issue("warning", "script", `Script "${script}" has no compiled .ncs.`, {
+        resource: script,
+        fixHint: "Compile scripts before preview/export.",
+        fix: { kind: "compile-scripts", label: missing.length > 1 ? "Compile All" : "Compile" },
+      }));
     }
   }
 }

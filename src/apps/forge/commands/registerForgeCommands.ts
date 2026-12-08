@@ -712,7 +712,7 @@ export function registerForgeCommands(): void {
     title: "Duplicate Selection",
     category: "Module",
     keywords: ["module", "clone", "copy"],
-    when: () => !!currentModuleEditor()?.selectedGameObject,
+    when: () => !!currentModuleEditor()?.canDuplicateSelection(),
     run: () => {
       currentModuleEditor()?.duplicateSelectedGameObjects();
     },

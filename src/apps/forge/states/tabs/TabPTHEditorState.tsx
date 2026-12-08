@@ -1,6 +1,7 @@
 import React from "react";
 import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
+import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { TabPTHEditor } from "@apps/forge/components/tabs/tab-pth-editor/TabPTHEditor";
 import { CameraFocusMode, GroupType, ObjectType, UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
@@ -559,9 +560,12 @@ export class TabPTHEditorState extends TabState {
     if(!pthCanLoadRoomModels(utxShouldShow3DPreview())){
       return false;
     }
-    await this.loadLayoutFile();
+    // Show the 3D view first: room models are built on its GPU view, which
+    // only attaches once the view is on screen.
     this.roomsLoaded = true;
     this.ui3DRenderer.enabled = true;
+    this.processEventListener('onRoomsLoaded', [this]);
+    await this.loadLayoutFile();
     this.updatePathVisualization();
     this.updateCameraFocus();
     this.ui3DRenderer.render();
@@ -590,8 +594,16 @@ export class TabPTHEditorState extends TabState {
 
       if(!pthResref) return;
 
-      // Use ResourceLoader to load the LYT file with the same name
-      const lytBuffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.lyt, pthResref);
+      // The LYT with the same name: the project's own first (a module made in
+      // Forge isn't in the game's files), then the game's.
+      let lytBuffer: Uint8Array | undefined;
+      const projectLyt = `${pthResref}.lyt`;
+      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(projectLyt)){
+        lytBuffer = await ProjectFileSystem.readFile(projectLyt);
+      }
+      if(!lytBuffer?.length){
+        lytBuffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.lyt, pthResref);
+      }
 
       if(lytBuffer && lytBuffer.length > 0){
         // Parse the LYT file
