@@ -116,6 +116,20 @@ export async function buildProjectModuleErf(options: PackProjectModuleOptions): 
     packed++;
   }
 
+  // A source whose compiled script was packed is not skipped.
+  const packedScripts = new Set(
+    files
+      .map((f) => basename(normalizeRel(f)).toLowerCase())
+      .filter((name) => name.endsWith(".ncs"))
+      .map((name) => name.slice(0, -4).slice(0, 16))
+  );
+  for (let i = skippedNss.length - 1; i >= 0; i--) {
+    const resRef = basename(skippedNss[i]).toLowerCase().replace(/\.nss$/, "").slice(0, 16);
+    if (packedScripts.has(resRef)) {
+      skippedNss.splice(i, 1);
+    }
+  }
+
   if (!packed) {
     return { ok: false, reason: "No packable module resources found.", filename, resourceCount: 0, skippedNss };
   }
