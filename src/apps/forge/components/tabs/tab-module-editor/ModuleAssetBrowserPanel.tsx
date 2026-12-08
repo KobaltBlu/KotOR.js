@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AssetIndexEntry } from "@apps/forge/module-editor/assets/AssetIndexTypes";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { GameObjectType, TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEditorTypes";
@@ -34,6 +34,12 @@ export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = (
   const [ext, setExt] = useState<string>("");
   const [entries, setEntries] = useState<AssetIndexEntry[]>(tab.assetIndex.getSnapshot().entries);
   const [busy, setBusy] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // A new search or type starts at the top of its results.
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [query, ext]);
 
   useEffect(() => {
     const refresh = () => setEntries(tab.assetIndex.getSnapshot().entries);
@@ -115,7 +121,7 @@ export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = (
           ))}
         </select>
       </div>
-      <ul className="module-asset-browser__list">
+      <ul ref={listRef} className="module-asset-browser__list">
         {filtered.slice(0, MAX_LISTED).map((entry) => (
           <li key={`${entry.origin}:${entry.extension}:${entry.resref}`}>
             <button

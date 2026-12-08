@@ -67,6 +67,14 @@ let sharedRenderer: UI3DRenderer | undefined;
 let sharedCanvas: HTMLCanvasElement | undefined;
 const queue = new ThumbnailJobQueue(2);
 const inFlight = new Map<string, Promise<string | null>>();
+/** The shared scene holds one model at a time: posing and photographing it waits its turn. */
+let sceneTurn: Promise<unknown> = Promise.resolve();
+
+function withScene<T>(job: () => Promise<T>): Promise<T> {
+  const run = sceneTurn.then(job);
+  sceneTurn = run.catch((): void => undefined);
+  return run;
+}
 
 async function getSharedRenderer(): Promise<UI3DRenderer | null> {
   const thumbnailer = await KotOR.GpuSceneThumbnailer.shared();
@@ -207,10 +215,15 @@ async function renderBlueprintThumbnail(
       return null;
     }
 
-    ui.attachObject(object.container, false);
-    frameModel(ui, model, type);
-
-    const blob = await renderWithGpu(ui);
+    const blob = await withScene(async () => {
+      ui.attachObject(object.container, false);
+      try {
+        frameModel(ui, model, type);
+        return await renderWithGpu(ui);
+      } finally {
+        ui.detachObject(object.container);
+      }
+    });
     if (blob) {
       const key = blueprintThumbnailCacheKey(type, item.source, item.resref);
       await putBlueprintThumbnailInCache(key, {
