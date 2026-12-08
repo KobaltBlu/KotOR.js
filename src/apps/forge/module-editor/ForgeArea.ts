@@ -925,6 +925,11 @@ export class ForgeArea extends ForgeGameObject{
     
     for(let i = 0; i < this.rooms.length; i++){
       const room = this.rooms[i];
+      // Like attached objects, rooms build on the viewport's textures and particles.
+      room.setArea(this);
+      if(this.context){
+        room.setContext(this.context);
+      }
       try {
         await room.load();
       }catch(e){
