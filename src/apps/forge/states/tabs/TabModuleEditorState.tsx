@@ -1081,20 +1081,25 @@ export class TabModuleEditorState extends TabState {
       this.setControlMode(TabModuleEditorControlMode.SELECT);
       return;
     }
-    if(event.key.toLowerCase() === 'q'){
+    // Tool keys are plain keys: Ctrl/Alt/Cmd chords belong to the app and browser.
+    const chord = event.ctrlKey || event.metaKey || event.altKey;
+    const key = chord ? '' : event.key.toLowerCase();
+    if(key === 'q'){
       this.setControlMode(TabModuleEditorControlMode.SELECT);
-    }else if(event.key.toLowerCase() === 'w'){
+    }else if(key === 'a'){
+      this.setControlMode(TabModuleEditorControlMode.ADD_GAME_OBJECT);
+    }else if(key === 'w'){
       this.setControlMode(TabModuleEditorControlMode.TRANSFORM_CONTROL);
-    }else if(event.key.toLowerCase() === 'e'){
+    }else if(key === 'e'){
       this.setControlMode(TabModuleEditorControlMode.ROTATE_CONTROL);
-    }else if(event.key.toLowerCase() === 'f'){
+    }else if(key === 'f'){
       event.preventDefault();
       if(event.shiftKey){
         this.ui3DRenderer.frameAll();
       }else{
         this.focusSelection();
       }
-    }else if(event.key.toLowerCase() === 'x'){
+    }else if(key === 'x'){
       // Cameras author Pitch/Orientation in world space; do not toggle to local.
       if(
         this.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL &&
