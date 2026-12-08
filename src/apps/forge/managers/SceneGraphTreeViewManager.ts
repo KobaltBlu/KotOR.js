@@ -83,7 +83,9 @@ export class SceneGraphTreeViewManager extends EventListenerModel {
     this.sceneNode.traverseChildren((node: SceneGraphNode) => {
       const data = node.data;
       const forgeObject = data?.userData?.forgeGameObject;
-      const matches = data != null && (
+      // Nothing selected matches nothing (group nodes' data has no container,
+      // which would otherwise equal an undefined selection).
+      const matches = resolved != null && data != null && (
         data === resolved ||
         data?.container === resolved ||
         forgeObject === resolved ||
