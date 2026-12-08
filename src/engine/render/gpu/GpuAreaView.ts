@@ -70,6 +70,7 @@ import { WalkmeshDebugView } from "@engine/debug/WalkmeshDebugView";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { OdysseyLightingDebug } from "@engine/render/odysseyLightingDebug";
+import { collectStaticVertexLights, type StaticVertexLight } from "@engine/render/gpu/GpuStaticVertexLighting";
 import { GpuPlaceableLightmaps, staticBakeLights, type BakeLight, type BakePlaceable } from "@engine/render/gpu/GpuPlaceableLightmaps";
 import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
 import { EngineDebugType, EngineState } from "@engine/enums/engine";
@@ -148,6 +149,8 @@ export class GpuAreaView {
   private readonly rooms = new Map<string, Group>();
   /** Each built room's MDL lights, fixed in world space. */
   private readonly roomLights = new Map<string, GpuOdysseyLight[]>();
+  /** Every room's static lights, for room static vertex lighting (once all room models are in). */
+  private staticVertexLights: StaticVertexLight[] | null = null;
   /** Runtime lightmaps baked into placeables (ambient, sun, static lights). */
   private readonly placeableLightmaps: GpuPlaceableLightmaps;
   /** Models whose textures are bound (a bake must see their final materials). */
@@ -840,6 +843,7 @@ export class GpuAreaView {
     this.toneMapping.reset();
     this.temporalAA.reset();
     this.roomLights.clear();
+    this.staticVertexLights = null;
     this.lightPool.clear();
     this.lightGizmos.clear();
     this.shadowLights = [];
@@ -878,15 +882,34 @@ export class GpuAreaView {
       const source = room.model?.sourceModel;
       if (!source) continue;
       this.building.add(name);
-      void this.buildRoom(room, name).finally(() => this.building.delete(name));
+      void this.buildRoom(room, name, area).finally(() => this.building.delete(name));
     }
   }
 
-  private async buildRoom(room: AreaRoom, name: string): Promise<void> {
+  /**
+   * The static lights of every room in the area: room meshes without a
+   * lightmap are lit by any of them that reach, not just their own room's.
+   */
+  private areaStaticVertexLights(area: Area): StaticVertexLight[] {
+    if (this.staticVertexLights) return this.staticVertexLights;
+    const lights: StaticVertexLight[] = [];
+    let complete = true;
+    for (const room of area.rooms ?? []) {
+      const source = room.model?.sourceModel;
+      if (!source) { complete = false; continue; }
+      const roomLights = (room.roomName ? this.roomLights.get(room.roomName) : undefined) ?? collectStaticModelLights(source, room.position);
+      collectStaticVertexLights(roomLights, lights);
+    }
+    if (complete) this.staticVertexLights = lights;
+    return lights;
+  }
+
+  private async buildRoom(room: AreaRoom, name: string, area: Area): Promise<void> {
     const source = room.model.sourceModel;
     const animated = animatedRoomNodes(source);
     const exclude = (node: OdysseyModelNode): boolean => animated.has((node.name ?? '').toLowerCase());
-    const group = await buildGpuModel(source, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true, exclude });
+    const staticLights = this.areaStaticVertexLights(area);
+    const group = await buildGpuModel(source, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true, exclude, staticLights, origin: room.position });
     if (this.disposed || this.area !== GameState.module?.area) return;
     group.name = name;
     group.position.copy(room.position);

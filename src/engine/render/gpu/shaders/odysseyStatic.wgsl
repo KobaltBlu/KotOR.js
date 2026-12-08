@@ -31,6 +31,9 @@
 // lightmap light set (faded dynamic-only lights) to the bake.
 // USE_ROOM_LIGHTS (lit static geometry) shades with the frame's global light
 // set instead of the object's; USE_BUMPMAP surfaces with the bump set.
+// USE_STATIC_LIGHT (area room meshes without a lightmap) multiplies the
+// diffuse by the per-vertex light baked from the scene's static lights
+// ('staticLight' attribute, self-illumination included, saturated at white).
 // USE_DIRT (TSL) adds or subtracts the area dirt volume from the diffuse
 // colour before lighting, sampled at the scrambled world position or at the
 // local position offset by the UVs.
@@ -224,6 +227,9 @@ struct VertexInput {
 #ifdef USE_LIGHTMAP
   @location(3) uv1: vec2<f32>,
 #endif
+#ifdef USE_STATIC_LIGHT
+  @location(4) staticLight: vec3<f32>,
+#endif
 };
 
 struct VertexOutput {
@@ -236,6 +242,9 @@ struct VertexOutput {
   @location(5) @interpolate(flat) instance: u32,
 #ifdef USE_DIRT
   @location(6) dirtCoord: vec3<f32>,
+#endif
+#ifdef USE_STATIC_LIGHT
+  @location(7) staticLight: vec3<f32>,
 #endif
 };
 
@@ -268,6 +277,9 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 #endif
 #ifdef USE_LIGHTMAP
   out.uv1 = input.uv1;
+#endif
+#ifdef USE_STATIC_LIGHT
+  out.staticLight = input.staticLight;
 #endif
 #ifdef USE_DIRT
   out.dirtCoord = dirt_coord(position, world.xyz, out.uv, materials[object.materialIndex].params3.z > 0.5);
@@ -358,6 +370,9 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   rgb = rgb * max(irradiance + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, n), vec3<f32>(0.0));
 #endif
 #else
+#ifdef USE_STATIC_LIGHT
+  rgb = rgb * input.staticLight;
+#else
 #ifdef USE_LIGHTING
   let object = objects[input.instance];
   var light = frame.ambientColor.rgb;
@@ -376,6 +391,7 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #endif
 #endif
   rgb = rgb * max(light + material.params1.rgb, vec3<f32>(0.0));
+#endif
 #endif
 #endif
 #ifdef USE_ENVMAP
