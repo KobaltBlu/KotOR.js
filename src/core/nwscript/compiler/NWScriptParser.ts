@@ -650,7 +650,18 @@ export class NWScriptParser {
       //remove function from the program's statement list
       const function_header = global_functions_headers.find( (f:any) => f.name == global_functions[i].name );
       if(function_header){
-        global_functions[i].arguments = function_header.arguments;
+        // The body is written against the definition's parameter names, which
+        // may differ from the prototype's; only default values come from the
+        // prototype, since they may be declared there alone.
+        const definitionArgs = global_functions[i].arguments;
+        const headerArgs = function_header.arguments;
+        if(definitionArgs.length == headerArgs.length){
+          global_functions[i].arguments = definitionArgs.map( (arg, idx) =>
+            (arg.value == null && headerArgs[idx].value != null) ? { ...arg, value: headerArgs[idx].value } : arg
+          );
+        }else{
+          global_functions[i].arguments = headerArgs;
+        }
       }
       const fnDefn = this.postProcessFunctionDefinition(global_functions[i]);
       fnDefn.declarationOrder = i;
