@@ -530,7 +530,11 @@ export class ForgeState {
     try{
       let file_path = file.toReferenceURI();
       if(file_path){
-        this.removeRecentFile(file);
+        // Move it to the front: drop any earlier entry for the same file.
+        const index = ForgeState.recentFiles.findIndex((f: EditorFile) => f.toReferenceURI() == file_path);
+        if(index >= 0){
+          ForgeState.recentFiles.splice(index, 1);
+        }
 
         //Append this file to the beginning of the list
         ForgeState.recentFiles.unshift(file);
@@ -713,7 +717,26 @@ export class ForgeState {
     }
   }
 
+  static #saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * Save the configuration. Calls in quick succession (a project restoring its
+   * tabs and recent files makes dozens) share one write a moment later, since
+   * each write stores the whole configuration. `flushState` writes at once.
+   */
   static saveState(){
+    if(ForgeState.#saveTimer !== undefined){
+      return;
+    }
+    ForgeState.#saveTimer = setTimeout(() => ForgeState.flushState(), 100);
+  }
+
+  /** Write the configuration now, including any save still waiting. */
+  static flushState(){
+    if(ForgeState.#saveTimer !== undefined){
+      clearTimeout(ForgeState.#saveTimer);
+      ForgeState.#saveTimer = undefined;
+    }
     try{
       KotOR.ConfigClient.save(null as any, true); //Save the configuration silently
     }catch(e){
@@ -829,7 +852,8 @@ export class ForgeState {
           file: filePlain as EditorFile,
         };
       });
-      KotOR.ConfigClient.set('open_tabs', states);
+      KotOR.ConfigClient.options.open_tabs = states;
+      ForgeState.saveState();
     }catch(e){
       console.error(e);
     }
@@ -839,9 +863,13 @@ export class ForgeState {
 (window as any).ForgeState = ForgeState;
 (window as any).ProjectFileSystem = ProjectFileSystem;
 
+// A save still waiting when the page goes away is written straight away.
+window.addEventListener('pagehide', () => ForgeState.flushState());
+
 window.addEventListener('beforeunload', (event) => { 
   console.log('Saving Editor Config');
   ForgeState.saveOpenTabsState();
+  ForgeState.flushState();
   const session = getSessionSettings();
   if (session.confirmCloseUnsaved) {
     const dirty = ForgeState.tabManager.tabs.some((tab) => tab.isClosable && tab.file?.unsaved_changes);
