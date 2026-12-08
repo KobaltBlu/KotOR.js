@@ -1204,6 +1204,15 @@ export class TabModuleEditorState extends TabState {
     ){
       return;
     }
+    // Picking an object (scene tree, problems list) with nothing armed to place
+    // means the user wants to work on it: leave Place for Select.
+    if(
+      gameObject &&
+      this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT &&
+      !this.hasPlacementChoice()
+    ){
+      this.setControlMode(TabModuleEditorControlMode.SELECT);
+    }
     const previous = this.selectedGameObject;
     this.selectedGameObject = gameObject;
     if(gameObject && additive){
@@ -1748,7 +1757,8 @@ export class TabModuleEditorState extends TabState {
   }
 
   /**
-   * Frame the current selection (or entry marker). With nothing selected, frames the playable scene.
+   * Frame the current selection (or entry marker). With nothing selected, frames the walkable area
+   * (room walkmeshes), falling back to the whole scene.
    */
   focusSelection(): boolean {
     const targets = this.selectedGameObjects.length
@@ -1759,6 +1769,10 @@ export class TabModuleEditorState extends TabState {
     }
     if(this.selectedEntryPoint){
       return this.ui3DRenderer.frameObjects([this.entryMarker]);
+    }
+    const walkable = new Box3();
+    if(this.module?.area?.walkableBounds(walkable)){
+      return this.ui3DRenderer.fitCameraToBox(walkable);
     }
     this.ui3DRenderer.frameAll();
     return true;
