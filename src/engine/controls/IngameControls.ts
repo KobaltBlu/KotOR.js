@@ -26,6 +26,7 @@ import { computePrompts, GamepadPromptBar, type GamepadPromptContext } from "@en
 import { GamepadButtonGlyphs, placeButtonGlyphs, type GlyphPlacement } from "@engine/controls/GamepadButtonGlyphs";
 import { GamepadQuickMenu, type QuickMenuAvailability, type QuickMenuEntry } from "@engine/controls/GamepadQuickMenu";
 import { Mouse } from "@engine/controls/Mouse";
+import { minigamePrimaryPress } from "@engine/controls/minigamePrimaryPress";
 import { KeyMapper } from "@engine/controls/KeyMapper";
 import type { KeyInput } from "@engine/controls/KeyInput";
 import { AnalogInput } from "@engine/controls/AnalogInput";
@@ -422,6 +423,18 @@ export class IngameControls {
       const logical = Mouse.mapBrowserButton(event.button);
       Mouse.updateButtonStateFromEvent(event);
       this.primaryDownAt(event.clientX, event.clientY, !!event.shiftKey, logical === 'left', event.target == this.element);
+      if(
+        logical === 'left' && event.target == this.element &&
+        GameState.Mode == EngineMode.MINIGAME &&
+        !Mouse.downItem && !Mouse.clickItem &&
+        !GameState.MenuManager.activeModals.length
+      ){
+        minigamePrimaryPress(
+          GameState.module?.area?.miniGame as any,
+          GameState.GameKey,
+          GameState.State != EngineState.RUNNING,
+        );
+      }
 
       // Clicking the game canvas locks the mouse (a user gesture): for the
       // whole game by default, or just for a camera drag while game-wide lock
