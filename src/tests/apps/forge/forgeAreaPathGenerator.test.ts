@@ -106,6 +106,47 @@ describe("area path generation", () => {
     for(const p of path.points) expect(p.y).toBeLessThan(10);
   });
 
+  test("a wide room is walked round near its walls, not across its middle", () => {
+    const { path } = generateAreaPath(floor(20, 20));
+    expect(pieces(path)).toBe(1);
+    // A loop: as many links as points.
+    expect(path.links.length).toBe(path.points.length);
+    for(const p of path.points){
+      const wall = Math.min(p.x, p.y, 20 - p.x, 20 - p.y);
+      expect(wall).toBeGreaterThan(1.5);
+      expect(wall).toBeLessThan(4);
+    }
+  });
+
+  test("the loop follows the room's shape", () => {
+    const missing = (x: number, y: number) => x >= 12 && y >= 12;
+    const { path } = generateAreaPath(floor(30, 30, missing));
+    expect(pieces(path)).toBe(1);
+    expect(path.links.length).toBeGreaterThanOrEqual(path.points.length);
+    // Nothing crosses the corner the room doesn't have.
+    for(const [a, b] of path.links){
+      const p = path.points[a], q = path.points[b];
+      for(let s = 0; s <= 20; s++){
+        const x = p.x + (q.x - p.x) * s / 20, y = p.y + (q.y - p.y) * s / 20;
+        expect(x > 12 && y > 12).toBe(false);
+      }
+    }
+    // It reaches down both arms of the L.
+    expect(Math.max(...path.points.map((p) => p.x))).toBeGreaterThan(25);
+    expect(Math.max(...path.points.map((p) => p.y))).toBeGreaterThan(25);
+  });
+
+  test("a room narrower than the loop width keeps one centre line", () => {
+    const { path } = generateAreaPath(floor(30, 8));
+    expect(path.links.length).toBe(path.points.length - 1);
+    for(const p of path.points) expect(Math.abs(p.y - 4)).toBeLessThan(0.5);
+  });
+
+  test("loopWidth 0 leaves wide floor to its centre lines", () => {
+    const { path } = generateAreaPath(floor(20, 20), { loopWidth: 0 });
+    expect(path.links.length).toBeLessThan(path.points.length);
+  });
+
   test("a wide open floor is covered without filling it", () => {
     const { path } = generateAreaPath(floor(60, 60));
     expect(pieces(path)).toBe(1);

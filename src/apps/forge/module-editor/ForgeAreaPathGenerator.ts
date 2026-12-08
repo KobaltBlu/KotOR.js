@@ -54,6 +54,12 @@ export interface PathGenerationOptions {
   deadEndClearance?: number;
   /** No floor a creature fits on is left further than this from a point (metres, walking). */
   coverRadius?: number;
+  /**
+   * Floor wider than this (metres: a big room, an open field) is walked round
+   * near its edge, a quarter of this in from the walls, instead of across its
+   * middle. 0 leaves wide floor to its centre lines.
+   */
+  loopWidth?: number;
 }
 
 export interface PathGenerationResult {
@@ -73,6 +79,7 @@ const DEFAULTS: Required<PathGenerationOptions> = {
   linkClearance: 0.5,
   deadEndClearance: 1,
   coverRadius: 12,
+  loopWidth: 10,
 };
 
 /** Floors further apart in height than this are different levels. */
@@ -415,7 +422,31 @@ export function generateAreaPath(triangles: PathFloorTriangle[], options: PathGe
         }
       }
     });
-    const skeleton = thin(core, nx, ny);
+    // Wide floor is walked round near its edge, as the game's paths do in
+    // big rooms and open fields: its deep middle is kept out of the centre
+    // lines, so they loop round it, following the walls a little way in.
+    const lanes = core.slice();
+    if(opts.loopWidth > 0){
+      const depth = opts.loopWidth / 2 / cell;
+      const minCells = 1 / (cell * cell);
+      const seenDeep = new Uint8Array(nx * ny);
+      for(let start = 0; start < nx * ny; start++){
+        if(seenDeep[start] || !core[start] || dt[start] < depth) continue;
+        const region = [start];
+        seenDeep[start] = 1;
+        for(let q = 0; q < region.length; q++){
+          for(const o of N8){
+            const j = region[q] + o;
+            if(!seenDeep[j] && core[j] && dt[j] >= depth){
+              seenDeep[j] = 1;
+              region.push(j);
+            }
+          }
+        }
+        if(region.length >= minCells) for(const i of region) lanes[i] = 0;
+      }
+    }
+    const skeleton = thin(lanes, nx, ny);
 
     // Centre-line cells join orthogonally, and diagonally only where no orthogonal step joins them.
     const DIAGONALS: [number, number, number][] = [[-nx - 1, -nx, -1], [-nx + 1, -nx, 1], [nx - 1, nx, -1], [nx + 1, nx, 1]];
