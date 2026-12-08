@@ -689,11 +689,20 @@ export class ForgeState {
     }
   }
 
-  static async saveAllEditorTabs(): Promise<void> {
+  /**
+   * Save every open editor with unsaved changes. Files opened from the game
+   * archives have no file to write back to and ask for a location, so they are
+   * skipped unless `includeArchiveFiles` is set (Save All, which the user ran).
+   */
+  static async saveAllEditorTabs(options: { includeArchiveFiles?: boolean } = {}): Promise<void> {
     const tabs = [...(ForgeState.tabManager?.tabs || [])];
     for(let i = 0; i < tabs.length; i++){
       const tab = tabs[i];
-      if(!tab?.file){
+      const file = tab?.file;
+      if(!file?.unsaved_changes){
+        continue;
+      }
+      if((file.archive_path || file.archive_path2) && !options.includeArchiveFiles){
         continue;
       }
       try{

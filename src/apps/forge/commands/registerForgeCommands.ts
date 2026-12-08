@@ -196,8 +196,8 @@ export function registerForgeCommands(): void {
     title: "Save All",
     category: "File",
     keybinding: "Mod+Alt+S",
-    when: () => (ForgeState.tabManager?.tabs || []).some((tab) => !!tab.file),
-    run: () => ForgeState.saveAllEditorTabs(),
+    when: () => (ForgeState.tabManager?.tabs || []).some((tab) => !!tab.file?.unsaved_changes),
+    run: () => ForgeState.saveAllEditorTabs({ includeArchiveFiles: true }),
   });
 
   registerCommand({
