@@ -54,7 +54,8 @@ export type ValidationFix =
   | { kind: "delete-objects"; label: string }
   | { kind: "create-layout"; label: string }
   | { kind: "compile-scripts"; label: string }
-  | { kind: "edit-path"; label: string };
+  | { kind: "edit-path"; label: string }
+  | { kind: "generate-path"; label: string };
 
 export interface ValidationReport {
   issues: ValidationIssue[];

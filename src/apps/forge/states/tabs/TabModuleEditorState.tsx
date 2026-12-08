@@ -32,6 +32,7 @@ import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserSta
 import { openBlueprintBrowser, openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 import { ForgeAreaPath, type AreaPathPoint } from "@apps/forge/module-editor/ForgeAreaPath";
+import { generateAreaPath, type PathFloorTriangle } from "@apps/forge/module-editor/ForgeAreaPathGenerator";
 import {
   forgeModuleSettings,
   MODULE_HELPER_TYPES,
@@ -546,6 +547,9 @@ export class TabModuleEditorState extends TabState {
         break;
       case 'edit-path':
         this.editAreaPath();
+        break;
+      case 'generate-path':
+        this.generateAreaPathFromWalkmesh();
         break;
     }
     await this.validateModule();
@@ -1449,6 +1453,7 @@ export class TabModuleEditorState extends TabState {
       }
       this.selectedPathPoint = -1;
     }
+    if(!isPathMode) this.pathNotice = '';
 
     // Select only picks: the move/rotate handle shows (and drags) with those tools.
     if(this.ui3DRenderer.transformControls){
@@ -2796,6 +2801,59 @@ export class TabModuleEditorState extends TabState {
     }
     if(!this.isSceneLayerVisible('paths')) this.setSceneLayerVisible('paths', true);
     this.setControlMode(TabModuleEditorControlMode.PATH_EDIT);
+  }
+
+  /** What the last path generation did, shown in the Path tool until it is left. */
+  pathNotice = '';
+
+  /** The walkable floor of every room walkmesh, in area space. */
+  private walkableFloorTriangles(): PathFloorTriangle[] {
+    const triangles: PathFloorTriangle[] = [];
+    const v = new Vector3();
+    for(const room of this.module?.area?.getWalkmeshRooms() ?? []){
+      const wok = room.walkmesh;
+      if(!wok) continue;
+      const matrix = room.walkmeshWorldMatrix();
+      const at = (index: number): AreaPathPoint => {
+        v.copy(wok.vertices[index]).applyMatrix4(matrix);
+        return { x: v.x, y: v.y, z: v.z };
+      };
+      for(const face of wok.walkableFaces){
+        triangles.push({ a: at(face.a), b: at(face.b), c: at(face.c) });
+      }
+    }
+    return triangles;
+  }
+
+  /**
+   * Replace the area's path with one built from its room walkmeshes: a point
+   * off each corner the floor turns around, linked to those it can see.
+   * One undo step; the Path tool opens on the result.
+   */
+  generateAreaPathFromWalkmesh(): boolean {
+    const area = this.module?.area;
+    if(!area) return false;
+    const triangles = this.walkableFloorTriangles();
+    if(!triangles.length){
+      this.pathNotice = 'No room walkmeshes are loaded, so there is no floor to build a path on.';
+      this.editAreaPath();
+      this.processEventListener('onPathChanged', [this.selectedPathPoint]);
+      return false;
+    }
+    const { path } = generateAreaPath(triangles);
+    const had = area.path?.points.length ?? 0;
+    area.path = path;
+    this.selectedPathPoint = -1;
+    this.ui3DRenderer?.transformControls?.detach();
+    this.placePathOnFloor();
+    this.syncPathNodes();
+    this.updateFile({ label: 'Generate Path' });
+    this.pathNotice = path.points.length
+      ? `Generated ${path.points.length} points and ${path.links.length} links from the walkmesh${had ? ` (replacing ${had} points; undo brings them back)` : ''}.`
+      : 'The floor has no corners to walk around, so the path is empty.';
+    this.editAreaPath();
+    this.processEventListener('onPathChanged', [this.selectedPathPoint]);
+    return true;
   }
 
   /** One node per path point, at the point: the handle the gizmo moves and the marker draws at. */

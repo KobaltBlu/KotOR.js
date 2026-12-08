@@ -1440,6 +1440,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <button className="git-instance-properties-editor__action-btn" onClick={() => props.tab.editAreaPath()} title="Add, link and move path points here (R)">
           {area.path ? `Edit Path (${area.path.points.length} points)` : 'Create Path'}
         </button>
+        <button className="git-instance-properties-editor__action-btn" onClick={() => { props.tab.generateAreaPathFromWalkmesh(); setTick((n) => n + 1); }} title="Build the path from the room walkmeshes: a point off each corner, linked to the points it can see. Replaces the current path (undo brings it back).">Generate from Walkmesh</button>
         <button className="git-instance-properties-editor__action-btn" onClick={() => void props.tab.openAreaPath()}>Open in Path Editor</button>
       </div>
 

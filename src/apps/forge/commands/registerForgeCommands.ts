@@ -846,6 +846,17 @@ export function registerForgeCommands(): void {
   });
 
   registerCommand({
+    id: "forge.module.generateAreaPath",
+    title: "Generate Area Path from Walkmesh",
+    category: "Module",
+    keywords: ["module", "path", "pth", "generate", "auto", "walkmesh", "navigation"],
+    when: () => !!currentModuleEditor()?.module?.area,
+    run: () => {
+      currentModuleEditor()?.generateAreaPathFromWalkmesh();
+    },
+  });
+
+  registerCommand({
     id: "forge.module.openAreaPth",
     title: "Open Area Path in Path Editor",
     category: "Module",

@@ -127,7 +127,8 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
             </span><br />
             <span>Click floor: add point{tab.selectedPathPoint >= 0 ? ' linked to the selected one' : ''} · Ctrl+click: add unlinked</span><br />
             <span>Click point: select · Shift+click point: link / unlink · Drag handle: move</span><br />
-            <span>Delete: remove point · Esc: deselect, then exit</span>
+            <span>Delete: remove point · Esc: deselect, then exit · Module &gt; Generate Area Path: build from the walkmesh</span>
+            {tab.pathNotice && (<><br /><span>{tab.pathNotice}</span></>)}
           </>
         )}
         {!previewing && !placing && !pathing && multiCount > 1 && (

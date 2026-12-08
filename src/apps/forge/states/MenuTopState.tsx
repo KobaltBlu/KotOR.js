@@ -274,6 +274,7 @@ export class MenuTopState {
           this.commandItem('forge.module.setPreviewWarpFromSelection'),
           this.commandItem('forge.module.clearPreviewWarp'),
           this.commandItem('forge.module.editAreaPath', { shortcut: 'R' }),
+          this.commandItem('forge.module.generateAreaPath'),
           this.commandItem('forge.module.openAreaPth'),
           this.commandItem('forge.module.openAreaWalkmesh'),
           { separator: true },

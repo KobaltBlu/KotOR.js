@@ -228,16 +228,16 @@ export class ModuleValidationService extends EventListenerModel {
     if (!path) {
       issues.push(issue("warning", "pth", `Area has no path (${resref}.pth).`, {
         resource: `${resref}.pth`,
-        fixHint: "Creatures walk between path points to get around obstacles. The fix starts a path with the Path tool.",
-        fix: { kind: "edit-path", label: "Create Path" },
+        fixHint: "Creatures walk between path points to get around obstacles. The fix builds one from the room walkmeshes; the Path tool (R) adds points by hand.",
+        fix: { kind: "generate-path", label: "Generate Path" },
       }));
       return;
     }
     if (!path.points.length) {
       issues.push(issue("warning", "pth", "Area path has no points.", {
         resource: `${resref}.pth`,
-        fixHint: "Add points on the floor with the Path tool (R), each linked to the one before.",
-        fix: { kind: "edit-path", label: "Edit Path" },
+        fixHint: "The fix builds a path from the room walkmeshes. Points can also be added on the floor with the Path tool (R).",
+        fix: { kind: "generate-path", label: "Generate Path" },
       }));
       return;
     }
