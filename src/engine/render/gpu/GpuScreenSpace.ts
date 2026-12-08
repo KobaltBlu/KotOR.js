@@ -87,8 +87,11 @@ export function occlusionHistoryShare(temporal: boolean): number {
   return temporal ? OCCLUSION_HISTORY_SHARE : 1;
 }
 
-/** Uniform floats: 3 matrices + 6 vec4, then 2 matrices + 1 vec4. */
-const UNIFORM_FLOATS = 16 * 3 + 4 * 6 + 16 * 2 + 4;
+/** Uniform floats: 3 matrices + 6 vec4, then 2 matrices + 2 vec4. */
+const UNIFORM_FLOATS = 16 * 3 + 4 * 6 + 16 * 2 + 4 * 2;
+
+/** Screen pixels the glow bounds are widened by (temporal AA offsets, rounding). */
+export const GLOW_BOUNDS_MARGIN_PIXELS = 2;
 
 /**
  * Ambient occlusion, contact shadows and screen-space reflections on the
@@ -383,7 +386,15 @@ export class GpuScreenSpace implements OpaqueEffect {
     const fresh = !this.hasHistory || cut;
     data.set(this._inverseViewProjection.copy(camera.viewProjectionMatrix).invert().elements, o); o += 16;
     data.set((fresh ? camera.viewProjectionMatrix : this.previousViewProjection).elements, o); o += 16;
-    data.set([occlusionHistoryShare(temporal), fresh ? 1 : 0, 0, 0], o);
+    data.set([occlusionHistoryShare(temporal), fresh ? 1 : 0, 0, 0], o); o += 4;
+    // Where reflection rays look for glow; empty (min > max) when nothing glows.
+    const bounds = inputs.glowBounds;
+    if (inputs.glow && bounds && bounds[0] <= bounds[2] && bounds[1] <= bounds[3]) {
+      const mx = GLOW_BOUNDS_MARGIN_PIXELS / inputs.width, my = GLOW_BOUNDS_MARGIN_PIXELS / inputs.height;
+      data.set([bounds[0] - mx, bounds[1] - my, bounds[2] + mx, bounds[3] + my], o);
+    } else {
+      data.set([1, 1, 0, 0], o);
+    }
     this.device.queue.writeBuffer(this.uniforms, 0, data);
   }
 }

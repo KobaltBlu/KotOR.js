@@ -45,6 +45,9 @@ struct ScreenUniforms {
   previousViewProjection: mat4x4<f32>,
   // x share of this frame in the occlusion history, y 1 = no usable history.
   temporal: vec4<f32>,
+  // uv min (xy) and max (zw) of where the glow layer can hold light; empty
+  // (min > max) when nothing glows. March steps outside it skip the glow.
+  glowBounds: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: ScreenUniforms;
@@ -339,8 +342,13 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
     var glowSteps = 0u;
     if (u.depth.y > 0.5) {
       let stepFrom = project(start + r * previous).xy;
-      let across = length((projected.xy - stepFrom) * vec2<f32>(glowSize));
-      glowSteps = clamp(u32(ceil(across / GLOW_PIXEL_STEP)), GLOW_SUBSTEPS, GLOW_MAX_SUBSTEPS);
+      // Only a step whose stretch of screen meets the glow bounds can find any.
+      let lo = min(stepFrom, projected.xy);
+      let hi = max(stepFrom, projected.xy);
+      if (all(hi >= u.glowBounds.xy) && all(lo <= u.glowBounds.zw)) {
+        let across = length((projected.xy - stepFrom) * vec2<f32>(glowSize));
+        glowSteps = clamp(u32(ceil(across / GLOW_PIXEL_STEP)), GLOW_SUBSTEPS, GLOW_MAX_SUBSTEPS);
+      }
     }
     for (var k = 1u; k <= glowSteps; k++) {
       let t0 = mix(previous, travelled, f32(k - 1u) / f32(glowSteps));

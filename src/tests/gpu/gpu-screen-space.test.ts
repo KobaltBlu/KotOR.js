@@ -5,7 +5,8 @@
  * scene normals target the opaque surfaces write alongside their colour.
  */
 import { describe, expect, it } from "@jest/globals";
-import { createShaderComposer, glowBlend, writesSceneNormals } from "@gpu";
+import { clearScreenBounds, createShaderComposer, expandScreenBounds, glowBlend, GPUCamera, writesSceneNormals } from "@gpu";
+import { Sphere, Vector3 } from "@math";
 import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, reflectionScale, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgsl";
@@ -114,6 +115,56 @@ describe("glow layer", () => {
     expect(body).toContain("gap < thickness + span");
     // Glow found with no surface hit still shows, without darkening what is there.
     expect(body).toContain("return vec4<f32>(glowAdd, 0.0);");
+    // Steps whose stretch of screen misses the glow bounds take no glow samples.
+    expect(body).toMatch(/all\(hi >= u\.glowBounds\.xy\) && all\(lo <= u\.glowBounds\.zw\)/);
+  });
+
+  it("has glow bounds last in the uniforms, matching the floats the effect writes", () => {
+    const struct = screenSpaceSource.slice(screenSpaceSource.indexOf("struct ScreenUniforms"), screenSpaceSource.indexOf("};"));
+    expect(struct.trim().split("\n").filter((l) => /^\s+\w+: /.test(l)).at(-1)).toContain("glowBounds: vec4<f32>");
+  });
+});
+
+describe("glow screen bounds", () => {
+  // A camera at the origin looking down -z, 90 degree field of view, square.
+  const camera = new GPUCamera(90, 1, 0.1, 100);
+  camera.update();
+  const viewProjection = camera.viewProjectionMatrix;
+
+  const bounds = () => { const b = new Float32Array(4); clearScreenBounds(b); return b; };
+
+  it("starts empty", () => {
+    const b = bounds();
+    expect(b[0] > b[2] && b[1] > b[3]).toBe(true);
+  });
+
+  it("holds a small sphere straight ahead around the centre of the screen", () => {
+    const b = bounds();
+    expandScreenBounds(b, new Sphere(new Vector3(0, 0, -10), 0.5), viewProjection);
+    expect(b[0]).toBeLessThan(0.5); expect(b[2]).toBeGreaterThan(0.5);
+    expect(b[1]).toBeLessThan(0.5); expect(b[3]).toBeGreaterThan(0.5);
+    expect(b[2] - b[0]).toBeLessThan(0.2);
+  });
+
+  it("puts a sphere up and to the right in the top-right of the screen (uv y down)", () => {
+    const b = bounds();
+    expandScreenBounds(b, new Sphere(new Vector3(5, 5, -10), 0.5), viewProjection);
+    expect(b[0]).toBeGreaterThan(0.5);
+    expect(b[3]).toBeLessThan(0.5);
+  });
+
+  it("grows to cover each sphere added", () => {
+    const b = bounds();
+    expandScreenBounds(b, new Sphere(new Vector3(-5, 0, -10), 0.5), viewProjection);
+    expandScreenBounds(b, new Sphere(new Vector3(5, 0, -10), 0.5), viewProjection);
+    expect(b[0]).toBeLessThan(0.3);
+    expect(b[2]).toBeGreaterThan(0.7);
+  });
+
+  it("takes the whole screen for a sphere reaching behind the camera", () => {
+    const b = bounds();
+    expandScreenBounds(b, new Sphere(new Vector3(0, 0, -1), 2), viewProjection);
+    expect(Array.from(b)).toEqual([0, 0, 1, 1]);
   });
 });
 

@@ -953,36 +953,38 @@ export class OdysseyWalkMesh {
 
   /**
    * Raycast against this walkmesh in world space.
-   * - `faces` given: test only those faces.
+   * - `faces` given (other than this walkmesh's own `faces`): test only those faces.
    * - otherwise: walk the face AABB tree when there is one, else test all faces.
+   *   Passing `this.faces` is the same as passing nothing: every face, by the tree.
+   * - `filter`: only faces it accepts can be hit.
    * Hits are sorted nearest first; `object` is this walkmesh.
    */
-  raycast(raycaster: Raycaster, faces: OdysseyFace3[] = []): Intersection<OdysseyWalkMesh>[] {
-    if(faces?.length){
-      return this.raycastFaces(raycaster, faces);
+  raycast(raycaster: Raycaster, faces: OdysseyFace3[] = [], filter?: (face: OdysseyFace3) => boolean): Intersection<OdysseyWalkMesh>[] {
+    if(faces?.length && faces !== this.faces){
+      return this.raycastFaces(raycaster, faces, filter);
     }
     if(!this.faces?.length){
       return [];
     }
     if(!this.aabbRoot){
-      return this.raycastFaces(raycaster, this.faces);
+      return this.raycastFaces(raycaster, this.faces, filter);
     }
 
     const matrixWorld = this.beginLocalRaycast(raycaster);
     const intersects: Intersection<OdysseyWalkMesh>[] = [];
-    this.raycastAABBNode(this.aabbRoot, raycaster, matrixWorld, intersects, 0);
+    this.raycastAABBNode(this.aabbRoot, raycaster, matrixWorld, intersects, 0, filter);
     intersects.sort((x, y) => x.distance - y.distance);
     return intersects;
   }
 
-  raycastFaces(raycaster: Raycaster, faces: OdysseyFace3[] = []): Intersection<OdysseyWalkMesh>[] {
+  raycastFaces(raycaster: Raycaster, faces: OdysseyFace3[] = [], filter?: (face: OdysseyFace3) => boolean): Intersection<OdysseyWalkMesh>[] {
     if(!faces?.length) return [];
 
     const matrixWorld = this.beginLocalRaycast(raycaster);
     const intersects: Intersection<OdysseyWalkMesh>[] = [];
     for(let i = 0, len = faces.length; i < len; i++){
       const face = faces[i];
-      if(!face) continue;
+      if(!face || (filter && !filter(face))) continue;
       this.raycastFace(face, -1, raycaster, matrixWorld, intersects);
     }
 
@@ -1004,16 +1006,17 @@ export class OdysseyWalkMesh {
     matrixWorld: Matrix4,
     out: Intersection<OdysseyWalkMesh>[],
     depth: number,
+    filter?: (face: OdysseyFace3) => boolean,
   ): void {
     if(!node || depth > 64) return;
     if(!_raycastLocalRay.intersectsBox(node.box)) return;
     if(node.faceIdx > -1){
       const face = this.faces[node.faceIdx];
-      if(face) this.raycastFace(face, node.faceIdx, raycaster, matrixWorld, out);
+      if(face && (!filter || filter(face))) this.raycastFace(face, node.faceIdx, raycaster, matrixWorld, out);
       return;
     }
-    this.raycastAABBNode(node.leftNode, raycaster, matrixWorld, out, depth + 1);
-    this.raycastAABBNode(node.rightNode, raycaster, matrixWorld, out, depth + 1);
+    this.raycastAABBNode(node.leftNode, raycaster, matrixWorld, out, depth + 1, filter);
+    this.raycastAABBNode(node.rightNode, raycaster, matrixWorld, out, depth + 1, filter);
   }
 
   private raycastFace(
