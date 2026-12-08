@@ -67,6 +67,18 @@ export class GameEvent {
   /** OBJECT_INVALID / sentinel used in event-queue GFF. */
   static readonly INVALID_OBJECT_ID = 2130706432;
 
+  /**
+   * The object this event was queued on has been removed from the game, so
+   * the event must be thrown away instead of run (for example a creature's
+   * DelayCommand that comes due after the creature was destroyed). Events
+   * with no object, such as the module's own, are never treated as removed.
+   */
+  isObjectRemoved(): boolean {
+    const id = this.objectId | 0;
+    if(!id || id === GameEvent.INVALID_OBJECT_ID) return false;
+    return !GameState.GameObjectManager.GetObjectById(id);
+  }
+
   /** Persist CallerId for event-queue save (script caller, else event caller). */
   exportCallerId(): number {
     if(isGameObject(this.script?.caller)){
