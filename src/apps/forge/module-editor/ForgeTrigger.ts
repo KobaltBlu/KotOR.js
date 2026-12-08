@@ -55,6 +55,16 @@ export class ForgeTrigger extends ForgeGameObject {
   trapType: number = 0;
   t_type: number = 0;
 
+  // Area transition (GIT instance): where the trigger sends the party.
+  /** Tag of the door or waypoint arrived at. */
+  linkedTo: string = '';
+  /** 0 none, 1 to a door, 2 to a waypoint. */
+  linkedToFlags: number = 0;
+  /** Module file name to go to; empty stays in this module. */
+  linkedToModule: string = '';
+  /** Name of the destination shown when hovering over the transition. */
+  transitionDestin: KotOR.CExoLocString = new KotOR.CExoLocString(-1);
+
   /** The polygon's bounds (framing, selection); the viewport draws the polygon itself. */
   bufferGeometry: HelperBoundsGeometry;
   mesh: HelperNode;
@@ -374,6 +384,11 @@ export class ForgeTrigger extends ForgeGameObject {
       geometryField?.addChildStruct(geometryStruct);
     }
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'TemplateResRef', this.templateResRef));
+    instance.addField(new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'Tag', this.tag));
+    instance.addField(new KotOR.GFFField(KotOR.GFFDataType.CEXOLOCSTRING, 'TransitionDestin'))!.setCExoLocString(this.transitionDestin);
+    instance.addField(new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'LinkedToModule', this.linkedToModule));
+    instance.addField(new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'LinkedTo', this.linkedTo));
+    instance.addField(new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'LinkedToFlags', this.linkedToFlags & 0xFF));
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'XOrientation', facing.x));
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'XPosition', this.position.x));
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'YOrientation', facing.y));
@@ -399,6 +414,14 @@ export class ForgeTrigger extends ForgeGameObject {
       }
     }
     this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
+    // The instance's own tag and transition win over the blueprint's.
+    if(strt.hasField('Tag')) this.tag = String(strt.getFieldByLabel('Tag').getValue() || '');
+    if(strt.hasField('LinkedTo')) this.linkedTo = String(strt.getFieldByLabel('LinkedTo').getValue() || '');
+    if(strt.hasField('LinkedToFlags')) this.linkedToFlags = Number(strt.getFieldByLabel('LinkedToFlags').getValue()) || 0;
+    if(strt.hasField('LinkedToModule')) this.linkedToModule = String(strt.getFieldByLabel('LinkedToModule').getValue() || '');
+    if(strt.hasField('TransitionDestin')){
+      this.transitionDestin = strt.getFieldByLabel('TransitionDestin').getCExoLocString() || new KotOR.CExoLocString(-1);
+    }
     const xo = strt.hasField('XOrientation') ? strt.getFieldByLabel('XOrientation').getValue() as number : 0;
     const yo = strt.hasField('YOrientation') ? strt.getFieldByLabel('YOrientation').getValue() as number : 1;
     this.rotation.z = yawFromFacing(xo, yo);

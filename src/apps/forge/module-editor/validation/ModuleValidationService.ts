@@ -18,6 +18,14 @@ import {
   ValidationReport,
 } from "@apps/forge/module-editor/validation/ModuleValidationTypes";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { modulePackFilename } from "@apps/forge/helpers/exportProjectModule";
+import {
+  gameHasModule,
+  readGameModuleTargets,
+  TRANSITION_NONE,
+  TRANSITION_TO_DOOR,
+  type TransitionTarget,
+} from "@apps/forge/module-editor/moduleTransitions";
 import { compiledNcsPathForProjectNss } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { sharesBlueprint, uniqueTagRenames, type TaggedObject } from "@apps/forge/module-editor/validation/tagFixes";
 
@@ -72,6 +80,7 @@ export class ModuleValidationService extends EventListenerModel {
         issues.push(issue("error", "export", "Module has no area loaded."));
       } else {
         this.validateArea(module.area, issues);
+        await this.validateTransitions(module, issues);
         await this.validateProjectFiles(module.area, issues);
       }
       const end = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -194,6 +203,68 @@ export class ModuleValidationService extends EventListenerModel {
   private requiresTemplate(object: ForgeGameObject): boolean {
     const name = object.constructor?.name || "";
     return /Creature|Door|Placeable|Trigger|Encounter|Waypoint|Sound|Store|Item/i.test(name);
+  }
+
+  /**
+   * Doors and triggers that send the party elsewhere must name a module the
+   * game has and a door or waypoint in it, or the transition does nothing.
+   */
+  private async validateTransitions(module: ForgeModule, issues: ValidationIssue[]): Promise<void> {
+    const area = module.area;
+    if (!area) return;
+    const own = modulePackFilename(module.tag).replace(/\.mod$/, "").toLowerCase();
+    const live: TransitionTarget[] = [
+      ...area.doors.filter((d) => d.tag).map((d) => ({ tag: d.tag, kind: "door" as const })),
+      ...area.waypoints.filter((w) => w.tag).map((w) => ({ tag: w.tag, kind: "waypoint" as const })),
+    ];
+    const objects = [...(area.doors || []), ...(area.triggers || [])];
+    for (const object of objects) {
+      const flags = Number(object.linkedToFlags) || 0;
+      const target = String(object.linkedTo || "").trim();
+      const moduleName = String(object.linkedToModule || "").trim().toLowerCase();
+      const name = object.getEditorName() || object.tag || object.constructor.name.replace("Forge", "");
+      if (flags === TRANSITION_NONE) {
+        if (moduleName || target) {
+          issues.push(issue("info", "transition", `${name} names a destination but Leads To is Nowhere, so it isn't a transition.`, {
+            objects: [object], objectTag: object.tag,
+            fixHint: "Set Leads To in its Transition section to a door or waypoint, or clear the module and tag.",
+          }));
+        }
+        continue;
+      }
+      const kind = flags === TRANSITION_TO_DOOR ? "door" : "waypoint";
+      if (!target) {
+        issues.push(issue("warning", "transition", `${name} leads to a ${kind} but names none.`, {
+          objects: [object], objectTag: object.tag,
+          fixHint: `Pick the ${kind} to arrive at in its Transition section.`,
+        }));
+        continue;
+      }
+      const same = !moduleName || moduleName === own;
+      if (!same && !gameHasModule(moduleName)) {
+        issues.push(issue("warning", "transition", `${name} leads to module ${moduleName}, which isn't in the game's Modules folder.`, {
+          objects: [object], objectTag: object.tag,
+          fixHint: "Check the module name; it is the module's file name without .rim or .mod (danm14ab, say).",
+        }));
+        continue;
+      }
+      const targets = same ? live : await readGameModuleTargets(moduleName);
+      if (!targets) continue;
+      const found = targets.find((t) => t.tag.toLowerCase() === target.toLowerCase());
+      if (!found) {
+        issues.push(issue("warning", "transition", `${name} leads to ${kind} ${target}, which ${same ? "this module" : moduleName} doesn't have.`, {
+          objects: [object], objectTag: object.tag,
+          fixHint: same
+            ? "Pick a door or waypoint of this module, or place one with that tag (Add Arrival Waypoint on the far side)."
+            : `Pick one of ${moduleName}'s doors or waypoints in the Transition section.`,
+        }));
+      } else if (found.kind !== kind) {
+        issues.push(issue("warning", "transition", `${name} leads to ${target} as a ${kind}, but it is a ${found.kind}.`, {
+          objects: [object], objectTag: object.tag,
+          fixHint: `Set Leads To to "A ${found.kind}".`,
+        }));
+      }
+    }
   }
 
   /** Checks against the project's files: the area's path file and compiled scripts. */

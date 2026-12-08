@@ -23,6 +23,7 @@ export type ValidationCategory =
   | "vis"
   | "pth"
   | "map"
+  | "transition"
   | "wok"
   | "export"
   | "other";

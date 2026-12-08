@@ -27,6 +27,7 @@ import { changeLabel, humanizeKey } from "@apps/forge/helpers/historyLabels";
 import * as KotOR from "@apps/forge/KotOR";
 import { GroupType } from "@apps/forge/UI3DRenderer";
 import { decodeTga, worldToMapPixel } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
+import { TransitionEditor } from "@apps/forge/components/ModuleEditorTransitionEditor";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
 
 const SCENE_TYPE_CHIPS: Array<{ key: GroupType; label: string; icon: string }> = [
@@ -156,7 +157,7 @@ interface GITPropertyDef {
   /** Display label */
   label: string;
   /** Property type */
-  type: 'number' | 'string' | 'boolean' | 'CExoLocString' | 'position' | 'rotation' | 'quaternion' | 'vector3' | 'array' | 'cameraFacing';
+  type: 'number' | 'string' | 'boolean' | 'CExoLocString' | 'position' | 'rotation' | 'quaternion' | 'vector3' | 'array' | 'cameraFacing' | 'transition';
   /** GFF field label (for reference) */
   gitFieldLabel?: string;
   /** Optional nested property path (e.g., 'position.x') */
@@ -168,7 +169,7 @@ interface GITPropertyDef {
   /** Hide this property unless the predicate returns true */
   visibleWhen?: (gameObject: ForgeGameObject) => boolean;
   /** Collapsible section grouping */
-  section?: 'Identity' | 'Transform' | 'Scripts' | 'Combat' | 'Advanced';
+  section?: 'Identity' | 'Transform' | 'Transition' | 'Scripts' | 'Combat' | 'Advanced';
 }
 
 /**
@@ -232,11 +233,8 @@ function getGITPropertyDefinitions(gameObject: ForgeGameObject): GITPropertyDef[
           : p
       );
       props.push(
-        { propertyName: 'linkedTo', label: 'Linked To', type: 'string', gitFieldLabel: 'LinkedTo', section: 'Advanced' },
-        { propertyName: 'linkedToFlags', label: 'Linked To Flags', type: 'number', gitFieldLabel: 'LinkedToFlags', section: 'Advanced' },
-        { propertyName: 'linkedToModule', label: 'Linked To Module', type: 'string', gitFieldLabel: 'LinkedToModule', section: 'Advanced' },
         { propertyName: 'tag', label: 'Tag', type: 'string', gitFieldLabel: 'Tag', section: 'Identity' },
-        { propertyName: 'transitionDestin', label: 'Transition Destination', type: 'CExoLocString', gitFieldLabel: 'TransitionDestin', section: 'Advanced' }
+        { propertyName: 'transition', label: 'Transition', type: 'transition', gitFieldLabel: 'LinkedTo', section: 'Transition' }
       );
       break;
 
@@ -261,7 +259,9 @@ function getGITPropertyDefinitions(gameObject: ForgeGameObject): GITPropertyDef[
           gitFieldLabel: 'ZOrientation',
           section: 'Transform',
         },
-        { propertyName: 'vertices', label: 'Vertices', type: 'array', gitFieldLabel: 'Geometry', section: 'Advanced' }
+        { propertyName: 'vertices', label: 'Vertices', type: 'array', gitFieldLabel: 'Geometry', section: 'Advanced' },
+        { propertyName: 'tag', label: 'Tag', type: 'string', gitFieldLabel: 'Tag', section: 'Identity' },
+        { propertyName: 'transition', label: 'Transition', type: 'transition', gitFieldLabel: 'LinkedTo', section: 'Transition' }
       );
       break;
 
@@ -423,7 +423,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
   const propertyDefs = getGITPropertyDefinitions(selectedObject).filter(
     (prop) => !prop.visibleWhen || prop.visibleWhen(selectedObject)
   );
-  const sectionOrder: Array<NonNullable<GITPropertyDef['section']>> = ['Identity', 'Transform', 'Scripts', 'Combat', 'Advanced'];
+  const sectionOrder: Array<NonNullable<GITPropertyDef['section']>> = ['Identity', 'Transform', 'Transition', 'Scripts', 'Combat', 'Advanced'];
   const bySection = new Map<string, GITPropertyDef[]>();
   for(let i = 0; i < propertyDefs.length; i++){
     const section = propertyDefs[i].section || 'Advanced';
@@ -495,7 +495,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
             return null;
           }
           return (
-            <CollapsibleSection key={section} title={section} defaultOpen={section === 'Identity' || section === 'Transform'}>
+            <CollapsibleSection key={section} title={section} defaultOpen={section === 'Identity' || section === 'Transform' || section === 'Transition'}>
               <ul className="git-instance-properties-editor__list">
                 {defs.map((prop, index) => (
                   <li
@@ -555,7 +555,7 @@ const MultiObjectSections = function(props: { objects: ForgeGameObject[]; tab: T
       </div>
     );
   }
-  const sectionOrder: Array<NonNullable<GITPropertyDef['section']>> = ['Identity', 'Transform', 'Scripts', 'Combat', 'Advanced'];
+  const sectionOrder: Array<NonNullable<GITPropertyDef['section']>> = ['Identity', 'Transform', 'Transition', 'Scripts', 'Combat', 'Advanced'];
   return (
     <>
       {sectionOrder.map((section) => {
@@ -1208,6 +1208,12 @@ const PropertyEditor = function(props: {
           />
         </div>
       );
+
+    case 'transition':
+      if(gameObject instanceof ForgeDoor || gameObject instanceof ForgeTrigger){
+        return <TransitionEditor object={gameObject} tab={tab} />;
+      }
+      return null;
 
     case 'array':
       if(propertyDef.propertyName === 'vertices' && (gameObject instanceof ForgeTrigger || gameObject instanceof ForgeEncounter)){

@@ -2780,6 +2780,58 @@ export class TabModuleEditorState extends TabState {
     return wp;
   }
 
+  /**
+   * A waypoint for arriving through a transition: beside the door or
+   * trigger, on floor, on the side toward the module entry, facing away from
+   * it. Another module's transition back names its tag.
+   */
+  addArrivalWaypoint(source: ForgeGameObject): ForgeWaypoint | undefined {
+    const area = this.module?.area;
+    if(!area) return undefined;
+    const created = this.createGameObject(GameObjectType.WAYPOINT);
+    if(!(created instanceof ForgeWaypoint)) return undefined;
+    const wp = created;
+    // The stock waypoint blueprint both games ship.
+    wp.templateResRef = 'sw_waypoint001';
+    const from = String((source as any).linkedToModule || '').trim().toLowerCase();
+    wp.tag = this.allocateUniqueWaypointTag(from ? `from_${from}` : `from_${String((source as any).tag || 'transition').toLowerCase()}`);
+    // A trigger's points are relative to its position.
+    let cx = source.position.x, cy = source.position.y;
+    const vertices: Vector3[] | undefined = (source as any).vertices;
+    if(Array.isArray(vertices) && vertices.length){
+      const cos = Math.cos(source.rotation.z), sin = Math.sin(source.rotation.z);
+      let sx = 0, sy = 0;
+      for(const v of vertices){
+        sx += v.x * cos - v.y * sin;
+        sy += v.x * sin + v.y * cos;
+      }
+      cx += sx / vertices.length;
+      cy += sy / vertices.length;
+    }
+    const entry = { x: this.module!.entryX, y: this.module!.entryY };
+    let best: { x: number; y: number; z: number; angle: number } | undefined;
+    let bestDistance = Infinity;
+    for(let k = 0; k < 16; k++){
+      const angle = (k / 16) * Math.PI * 2;
+      const x = cx + Math.cos(angle) * 2.5, y = cy + Math.sin(angle) * 2.5;
+      const z = this.castFloorDown(x, y, source.position.z + 3);
+      if(z === null) continue;
+      const distance = Math.hypot(x - entry.x, y - entry.y);
+      if(distance < bestDistance){
+        bestDistance = distance;
+        best = { x, y, z, angle };
+      }
+    }
+    wp.position.set(best?.x ?? cx, best?.y ?? cy, best?.z ?? source.position.z);
+    wp.rotation.z = best?.angle ?? 0;
+    area.attachObject(wp);
+    void wp.load().catch((e) => console.warn('addArrivalWaypoint: failed to load waypoint', e));
+    wp.container.updateMatrixWorld(true);
+    this.selectGameObject(wp);
+    this.updateFile({ label: `Add Arrival Waypoint ${wp.tag}` });
+    return wp;
+  }
+
   // --- Area path (.pth) editing ---------------------------------------------
 
   /** The selected path point (Path tool), or -1. */
