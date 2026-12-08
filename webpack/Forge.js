@@ -78,8 +78,8 @@ module.exports = (barName, color) => ({
     ...(isProd ? [new MiniCssExtractPlugin({
       filename: 'style.css'
     })] : []),
+    // Workers load from the bundle's own public path (/forge/ in dev, beside forge.js when built).
     new MonacoWebpackPlugin({
-      publicPath: '/monaco',
       globalAPI: true,
       languages: ['json']
     }),
