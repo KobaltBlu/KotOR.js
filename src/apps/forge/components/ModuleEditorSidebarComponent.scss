@@ -131,6 +131,7 @@
   &__section {
     display: flex;
     align-items: center;
+    justify-content: flex-start;
     gap: 6px;
     width: 100%;
     font-size: 11px;
@@ -193,6 +194,15 @@
   align-items: center;
   padding: 4px 8px;
   border-bottom: 1px solid #333;
+
+  &--stacked {
+    flex-wrap: wrap;
+    row-gap: 4px;
+
+    > .property-editor-label {
+      flex-basis: 100%;
+    }
+  }
 
   &--clickable {
     cursor: pointer;

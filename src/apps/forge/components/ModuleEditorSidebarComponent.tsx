@@ -6,7 +6,7 @@ import { Euler, Quaternion, Vector3 } from "@math";
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import { openBlueprintBrowser, openScriptBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
-import { ForgeColorField, ForgeNumberField, ForgeTwoDAIndexField } from "@apps/forge/components/ui";
+import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
 import { ForgeDoor } from "@apps/forge/module-editor/ForgeDoor";
@@ -731,58 +731,25 @@ const PropertyEditor = function(props: {
       );
 
     case 'position':
-      // Position is a reference to container.position, so we update it directly
+      // Position is a reference to container.position, so we update it directly.
+      // The vector gets its own line under the label, so every axis fits.
       return (
-        <>
-          <div className="property-editor-row">
-            <label className="property-editor-label">
-              {propertyDef.label} X:
-            </label>
-            <ForgeNumberField
-              value={currentValue?.x || 0}
-              onCommit={(value) => {
-                if(currentValue){
-                  currentValue.x = value;
-                  gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
-                  tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-x` });
-                  onEdited?.();
-                }
-              }}
-            />
-          </div>
-          <div className="property-editor-row">
-            <label className="property-editor-label">
-              {propertyDef.label} Y:
-            </label>
-            <ForgeNumberField
-              value={currentValue?.y || 0}
-              onCommit={(value) => {
-                if(currentValue){
-                  currentValue.y = value;
-                  gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
-                  tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-y` });
-                  onEdited?.();
-                }
-              }}
-            />
-          </div>
-          <div className="property-editor-row">
-            <label className="property-editor-label">
-              {propertyDef.label} Z:
-            </label>
-            <ForgeNumberField
-              value={currentValue?.z || 0}
-              onCommit={(value) => {
-                if(currentValue){
-                  currentValue.z = value;
-                  gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
-                  tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-z` });
-                  onEdited?.();
-                }
-              }}
-            />
-          </div>
-        </>
+        <div className="property-editor-row property-editor-row--stacked">
+          <label className="property-editor-label">
+            {propertyDef.label}:
+          </label>
+          <ForgeVector3Field
+            value={{ x: currentValue?.x || 0, y: currentValue?.y || 0, z: currentValue?.z || 0 }}
+            onCommit={(axis, value) => {
+              if(currentValue){
+                currentValue[axis] = value;
+                gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
+                tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-${axis}` });
+                onEdited?.();
+              }
+            }}
+          />
+        </div>
       );
 
     case 'rotation':
@@ -790,6 +757,15 @@ const PropertyEditor = function(props: {
         const rad = gameObject.rotation?.z || 0;
         const displayValue = propertyDef.asDegrees ? (rad * 180) / Math.PI : rad;
         const facing = propertyDef.showFacingVector ? facingFromYaw(rad) : null;
+        const shownValue = Number.isFinite(displayValue) ? Number(displayValue.toFixed(3)) : 0;
+        const commitRotation = (raw: number) => {
+          if(gameObject.rotation){
+            gameObject.rotation.z = propertyDef.asDegrees ? (raw * Math.PI) / 180 : raw;
+            gameObject.setProperty('rotation' as keyof ForgeGameObject, gameObject.rotation);
+            tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-rotation-z` });
+            onEdited?.();
+          }
+        };
         return (
           <>
             <div className="property-editor-row">
@@ -797,19 +773,14 @@ const PropertyEditor = function(props: {
                 className="property-editor-label property-editor-label--ellipsis"
                 title={propertyDef.showFacingVector ? 'GIT stores XOrientation/YOrientation as a facing unit vector' : undefined}
               >
-                {propertyDef.label}:
+                <ForgeScrubLabel value={shownValue} step={propertyDef.asDegrees ? 1 : 0.01} onScrub={commitRotation}>
+                  {propertyDef.label}:
+                </ForgeScrubLabel>
               </label>
               <ForgeNumberField
                 step="0.1"
-                value={Number.isFinite(displayValue) ? Number(displayValue.toFixed(3)) : 0}
-                onCommit={(raw) => {
-                  if(gameObject.rotation){
-                    gameObject.rotation.z = propertyDef.asDegrees ? (raw * Math.PI) / 180 : raw;
-                    gameObject.setProperty('rotation' as keyof ForgeGameObject, gameObject.rotation);
-                    tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-rotation-z` });
-                    onEdited?.();
-                  }
-                }}
+                value={shownValue}
+                onCommit={commitRotation}
               />
             </div>
             {facing ? (

@@ -1132,6 +1132,13 @@ export class TabModuleEditorState extends TabState {
       this.setControlMode(TabModuleEditorControlMode.SELECT);
       return;
     }
+    if(event.key === 'Escape' && (this.selectedGameObject || this.selectedGameObjects.length || this.selectedEntryPoint)){
+      // Esc clears the selection, as in other editors.
+      this.selectedEntryPoint = false;
+      this.selectGameObject(undefined);
+      this.ui3DRenderer.transformControls.detach();
+      return;
+    }
     // Tool keys are plain keys: Ctrl/Alt/Cmd chords belong to the app and browser.
     if((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'd'){
       // Ctrl+D duplicates the selection (and keeps the browser from bookmarking).

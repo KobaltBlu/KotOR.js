@@ -148,7 +148,8 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
             <div><b>Keymap</b></div>
             <div>Q Select · W Move · E Rotate · A Place</div>
             <div>P Preview · T Sticky place · F Focus · Shift+F Fit</div>
-            <div>1–7 / 0 Camera views · Esc Cancel / Exit preview · Delete Remove</div>
+            <div>1–7 / 0 Camera views · Esc Deselect / Cancel / Exit preview</div>
+            <div>Delete Remove · Ctrl+D Duplicate · Ctrl+Click Toggle select</div>
             <div>Shift+Click additive select / one-shot place</div>
             <div>LMB Select/Marquee · MMB Orbit · RMB Pan · Alt+LMB Orbit</div>
             <div>? Toggle this help</div>
