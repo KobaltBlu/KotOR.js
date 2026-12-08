@@ -1,4 +1,4 @@
-import { GPUContext, type Material, type Texture } from "@gpu";
+import { GPUContext, type Material, type Mesh, type Texture } from "@gpu";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
 import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
 import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
@@ -82,6 +82,8 @@ export interface ForgeViewportSource {
   markers?: Iterable<ForgeMarker>;
   /** Objects outlined (the selection, and a faint rim on everything selectable). */
   highlights?: Iterable<ForgeHighlight>;
+  /** Objects clicks pass through (locked in the editor): their models are drawn but never picked. */
+  unpickable?: Iterable<unknown>;
   /** Called once if the device is lost: the viewport should dispose this view and attach a new one. */
   onDeviceLost?(): void;
   /** The transform handle on the selection, with its size multiplier; none when nothing is attached. */
@@ -100,6 +102,8 @@ export class GpuForgeView {
   private readonly walkmeshes: GpuWalkmeshes;
   private readonly markers: GpuMarkers;
   private readonly highlights = new GpuHighlights();
+  /** Meshes made unpickable for `source.unpickable`, restored when their object is unlocked. */
+  private unpickableMeshes = new Set<Mesh>();
   private gui: GpuGuiRenderer | null = null;
   private guiTargets: GpuGuiTargets | null = null;
   private readonly guiTextures = new Map<string, Texture | null>();
@@ -193,6 +197,23 @@ export class GpuForgeView {
     }
     if (!source) return null;
     return { source, node: (mesh.userData.odysseyModelNode as OdysseyModelNode | undefined) ?? null };
+  }
+
+  /** Make the models under each root unpickable, and those no longer listed pickable again. */
+  private syncUnpickable(roots: Iterable<unknown>): void {
+    const next = new Set<Mesh>();
+    for (const root of roots) {
+      for (const model of this.modelsUnder(root)) {
+        model.traverse((node) => {
+          if ((node as Mesh).isMesh) next.add(node as Mesh);
+        });
+      }
+    }
+    for (const mesh of this.unpickableMeshes) {
+      if (!next.has(mesh)) mesh.pickable = true;
+    }
+    for (const mesh of next) mesh.pickable = false;
+    this.unpickableMeshes = next;
   }
 
   /**
@@ -305,6 +326,7 @@ export class GpuForgeView {
     // Outline widths are given in CSS pixels.
     const pixelRatio = this.canvas.clientWidth > 0 ? this.canvas.width / this.canvas.clientWidth : 1;
     this.view.renderer.outline.set(this.highlights.groups(source.highlights ?? [], (root) => this.modelsUnder(root), pixelRatio));
+    this.syncUnpickable(source.unpickable ?? []);
     this.drawGizmo(source);
     const aim = source.emitterTarget;
     if (aim?.matrixWorld) this.emitterTarget.matrixWorld.fromArray(aim.matrixWorld.elements);

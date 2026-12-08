@@ -209,6 +209,10 @@ export class TabModuleEditorState extends TabState {
   lastValidation: ValidationReport | undefined;
   private autosaveTimer: ReturnType<typeof setInterval> | undefined;
   private marqueeStart: { x: number; y: number } | null = null;
+  /** Objects hidden in the viewport (editor state, never saved to the module). */
+  readonly hiddenObjects = new Set<ForgeGameObject>();
+  /** Objects viewport clicks and marquees pass through (editor state, never saved). */
+  readonly lockedObjects = new Set<ForgeGameObject>();
   private marqueeCurrent: { x: number; y: number } | null = null;
   private pendingFocusEntry = false;
   
@@ -252,6 +256,8 @@ export class TabModuleEditorState extends TabState {
     // Create UI3DRenderer first
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
+    // Viewport clicks pass through locked objects.
+    this.ui3DRenderer.unpickableRoots = () => [...this.lockedObjects].map((object) => object.container);
     // View presets and Fit frame the walkable area, not the backdrop rooms around it.
     this.ui3DRenderer.sceneBoundsProvider = (out) => !!this.module?.area?.walkableBounds(out);
     // Overviews (Fit Scene, Isometric, Top) face the way the player enters.
@@ -601,7 +607,7 @@ export class TabModuleEditorState extends TabState {
       ...(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT
         ? []
         : (area.rooms || [])),
-    ].filter((object) => PickService.isWorldVisible(object.container));
+    ].filter((object) => PickService.isWorldVisible(object.container) && !this.lockedObjects.has(object));
     this.spatialPickIndex.rebuild(objects);
     return objects;
   }
@@ -1052,7 +1058,7 @@ export class TabModuleEditorState extends TabState {
           if(!canvas) break;
           const rect = canvas.getBoundingClientRect();
           const picked = await this.ui3DRenderer.pickSelectableAt(x - rect.left, y - rect.top);
-          this.setHoveredObject(forgeGameObjectOf(picked));
+          this.setHoveredObject(this.pickableGameObjectOf(picked));
         }
       }finally{
         this.#hoverPickBusy = false;
@@ -1288,7 +1294,7 @@ export class TabModuleEditorState extends TabState {
     
     // Otherwise, select the game object: Shift adds, Ctrl toggles, and a
     // modified click on empty space keeps the selection.
-    const picked = forgeGameObjectOf(gameObject);
+    const picked = this.pickableGameObjectOf(gameObject);
     this.clickSelect(picked, { add: this.shiftSelecting, toggle: this.ctrlSnapToggle });
   }
 
@@ -1315,7 +1321,7 @@ export class TabModuleEditorState extends TabState {
    * space keep the selection, so right-clicking the floor still offers Add.
    */
   selectForContextMenu(picked: unknown): void {
-    const gameObject = forgeGameObjectOf(picked);
+    const gameObject = this.pickableGameObjectOf(picked);
     if(!gameObject || gameObject instanceof ForgeRoom) return;
     if(this.selectedGameObjects.includes(gameObject) || this.selectedGameObject === gameObject) return;
     this.selectGameObject(gameObject);
@@ -1434,6 +1440,11 @@ export class TabModuleEditorState extends TabState {
       }else{
         this.focusSelection();
       }
+    }else if(event.code === 'KeyH' && !event.ctrlKey && !event.metaKey && !event.shiftKey){
+      // H hides the selection, Alt+H shows everything hidden.
+      event.preventDefault();
+      if(event.altKey) this.revealAllObjects();
+      else this.hideSelection();
     }else if(event.key === 'End' && !chord){
       event.preventDefault();
       this.dropSelectionToFloor();
@@ -1870,14 +1881,93 @@ export class TabModuleEditorState extends TabState {
     this.selectCreatedObjects(clones);
   }
 
-  /** Select every object in the area except rooms. */
+  /** Whether `object` is hidden in the viewport (editor only; never saved to the module). */
+  isObjectHidden(object: ForgeGameObject): boolean {
+    return this.hiddenObjects.has(object);
+  }
+
+  /** Whether `object` is locked: drawn, but viewport clicks and marquees pass through it. */
+  isObjectLocked(object: ForgeGameObject): boolean {
+    return this.lockedObjects.has(object);
+  }
+
+  /**
+   * Hide or show objects in the viewport, as the eye toggles of Unity's
+   * hierarchy do. Hidden objects are taken out of the selection, and come
+   * back with their layer (a hidden layer keeps them hidden).
+   */
+  setObjectsHidden(objects: ForgeGameObject[], hidden: boolean): void {
+    if(!objects.length) return;
+    for(const object of objects){
+      if(hidden) this.hiddenObjects.add(object);
+      else this.hiddenObjects.delete(object);
+      this.applyObjectHidden(object);
+    }
+    if(hidden){
+      const selected = this.selectedGameObjects.length
+        ? this.selectedGameObjects
+        : (this.selectedGameObject ? [this.selectedGameObject] : []);
+      const kept = selected.filter((object) => !this.hiddenObjects.has(object));
+      if(kept.length !== selected.length){
+        this.selectGameObject(undefined);
+        kept.forEach((object, i) => this.selectGameObject(object, i > 0));
+      }
+      this.setHoveredObject(undefined);
+    }
+    this.processEventListener('onObjectStateChanged', []);
+  }
+
+  /** Lock or unlock objects: locked objects can still be selected from the scene tree. */
+  setObjectsLocked(objects: ForgeGameObject[], locked: boolean): void {
+    if(!objects.length) return;
+    for(const object of objects){
+      if(locked) this.lockedObjects.add(object);
+      else this.lockedObjects.delete(object);
+    }
+    if(locked) this.setHoveredObject(undefined);
+    this.processEventListener('onObjectStateChanged', []);
+  }
+
+  /** H: hide the selection. */
+  hideSelection(): void {
+    const selected = this.selectedGameObjects.length
+      ? this.selectedGameObjects.slice()
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+    this.setObjectsHidden(selected, true);
+  }
+
+  /** Alt+H: show every hidden object. */
+  revealAllObjects(): void {
+    this.setObjectsHidden([...this.hiddenObjects], false);
+  }
+
+  /** Unlock every locked object. */
+  unlockAllObjects(): void {
+    this.setObjectsLocked([...this.lockedObjects], false);
+  }
+
+  /** Show or hide `object`'s model to match its hidden state and its layer. */
+  private applyObjectHidden(object: ForgeGameObject): void {
+    const container = object.container;
+    const hidden = this.hiddenObjects.has(object);
+    container.userData.editorHidden = hidden;
+    container.visible = !hidden && (container.parent?.visible ?? true);
+  }
+
+  /** The object under a viewport pick, unless it is locked (clicks pass through locked objects). */
+  private pickableGameObjectOf(picked: unknown): ForgeGameObject | undefined {
+    const object = forgeGameObjectOf(picked);
+    return object && !this.lockedObjects.has(object) ? object : undefined;
+  }
+
+  /** Select every object in the area except rooms, and those hidden or locked. */
   selectAllObjects(): void {
     const area = this.module?.area;
     if(!area) return;
     const objects: ForgeGameObject[] = [];
     for(const list of AREA_OBJECT_LISTS){
       if(list === 'rooms') continue;
-      objects.push(...(area[list] as ForgeGameObject[]));
+      objects.push(...(area[list] as ForgeGameObject[]).filter((object) => !this.isObjectHidden(object) && !this.isObjectLocked(object)));
     }
     if(!objects.length) return;
     this.selectGameObject(objects[0]);
@@ -2396,13 +2486,17 @@ export class TabModuleEditorState extends TabState {
    * found again after the area is rebuilt from a snapshot (undo/redo).
    */
   private selectionSlots(): { list: typeof AREA_OBJECT_LISTS[number]; index: number }[] {
+    return this.objectSlots(this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []));
+  }
+
+  /** Where each object sits in the area's lists, to find it again after a rebuild. */
+  private objectSlots(objects: Iterable<ForgeGameObject>): { list: typeof AREA_OBJECT_LISTS[number]; index: number }[] {
     const area = this.module?.area;
     if(!area) return [];
-    const selected = this.selectedGameObjects.length
-      ? this.selectedGameObjects
-      : (this.selectedGameObject ? [this.selectedGameObject] : []);
     const slots: { list: typeof AREA_OBJECT_LISTS[number]; index: number }[] = [];
-    for(const object of selected){
+    for(const object of objects){
       for(const list of AREA_OBJECT_LISTS){
         const index = (area[list] as ForgeGameObject[]).indexOf(object);
         if(index >= 0){
@@ -2417,6 +2511,11 @@ export class TabModuleEditorState extends TabState {
   private async applyModuleSnapshot(state: ModuleEditorSnapshot): Promise<void> {
     // Keep the selection across the rebuild, so undo doesn't close the inspector.
     const selection = this.selectionSlots();
+    // Hidden and locked objects stay so after undo and redo.
+    const hiddenSlots = this.objectSlots(this.hiddenObjects);
+    const lockedSlots = this.objectSlots(this.lockedObjects);
+    this.hiddenObjects.clear();
+    this.lockedObjects.clear();
     this.highlightService.clear();
     this.module?.area?.clearAttachedObjects();
     this.selectGameObject(undefined);
@@ -2459,8 +2558,22 @@ export class TabModuleEditorState extends TabState {
     await this.refreshPathOverlay();
     this.processEventListener('onModuleLoaded', [this.module]);
     const area = this.module.area;
-    selection.forEach(({ list, index }, i) => {
-      const object = (area[list] as ForgeGameObject[])[index];
+    const objectAt = ({ list, index }: { list: typeof AREA_OBJECT_LISTS[number]; index: number }) =>
+      (area[list] as ForgeGameObject[])[index] as ForgeGameObject | undefined;
+    for(const slot of hiddenSlots){
+      const object = objectAt(slot);
+      if(object){
+        this.hiddenObjects.add(object);
+        this.applyObjectHidden(object);
+      }
+    }
+    for(const slot of lockedSlots){
+      const object = objectAt(slot);
+      if(object) this.lockedObjects.add(object);
+    }
+    this.processEventListener('onObjectStateChanged', []);
+    selection.forEach((slot, i) => {
+      const object = objectAt(slot);
       if(object) this.selectGameObject(object, i > 0);
     });
     this.updateFile({ skipHistory: true });

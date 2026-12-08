@@ -29,6 +29,16 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
       { id: 'rotate-right', label: 'Rotate Right 90°', shortcut: 'Shift+]', onClick: () => { tab.rotateSelectionBy(-90); } },
     );
   }
+  const selected = tab.selectedGameObjects.length ? tab.selectedGameObjects.slice() : [primary];
+  const allLocked = selected.every((object) => tab.isObjectLocked(object));
+  items.push(
+    { id: 'hide-selection', label: count > 1 ? `Hide ${count} Objects` : 'Hide', shortcut: 'H', onClick: () => { tab.hideSelection(); } },
+    {
+      id: 'lock-selection',
+      label: allLocked ? 'Unlock' : 'Lock',
+      onClick: () => { tab.setObjectsLocked(selected, !allLocked); },
+    },
+  );
   items.push(
     { id: 'copy-selection', label: 'Copy', shortcut: 'Ctrl+C', onClick: () => { tab.copySelection(); } },
     { id: 'cut-selection', label: 'Cut', shortcut: 'Ctrl+X', onClick: () => { void tab.cutSelection(); } },
@@ -66,5 +76,18 @@ export function editMenuItems(tab: TabModuleEditorState): ContextMenuItem[] {
   return [
     { id: 'paste', label: 'Paste', shortcut: 'Ctrl+V', disabled: !tab.canPaste(), onClick: () => { tab.pasteClipboard(); } },
     { id: 'select-all', label: 'Select All', shortcut: 'Ctrl+A', onClick: () => { tab.selectAllObjects(); } },
+    {
+      id: 'reveal-all',
+      label: tab.hiddenObjects.size ? `Show ${tab.hiddenObjects.size} Hidden` : 'Show Hidden',
+      shortcut: 'Alt+H',
+      disabled: !tab.hiddenObjects.size,
+      onClick: () => { tab.revealAllObjects(); },
+    },
+    {
+      id: 'unlock-all',
+      label: tab.lockedObjects.size ? `Unlock ${tab.lockedObjects.size} Locked` : 'Unlock All',
+      disabled: !tab.lockedObjects.size,
+      onClick: () => { tab.unlockAllObjects(); },
+    },
   ];
 }

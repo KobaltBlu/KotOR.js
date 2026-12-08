@@ -48,9 +48,11 @@ export const SceneGraphTreeView = function (props: SceneGraphTreeViewProps) {
     const bump = () => setValidationTick((n) => n + 1);
     props.tab.addEventListener('onSelectionChanged', bump);
     props.tab.addEventListener('onModuleLoaded', bump);
+    props.tab.addEventListener('onObjectStateChanged', bump);
     return () => {
       props.tab?.removeEventListener('onSelectionChanged', bump);
       props.tab?.removeEventListener('onModuleLoaded', bump);
+      props.tab?.removeEventListener('onObjectStateChanged', bump);
     };
   }, [props.tab]);
 
@@ -251,6 +253,34 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     </span>
   ) : undefined;
 
+  // Eye and lock toggles: an object's own, or a category's for all it holds.
+  const toggleTargets = tab
+    ? (node.data instanceof ForgeGameObject
+      ? [node.data]
+      : (isCategory ? nodes.map((child) => child.data).filter((data): data is ForgeGameObject => data instanceof ForgeGameObject) : []))
+    : [];
+  const hiddenCount = tab ? toggleTargets.filter((object) => tab.isObjectHidden(object)).length : 0;
+  const lockedCount = tab ? toggleTargets.filter((object) => tab.isObjectLocked(object)).length : 0;
+  const actions = tab && toggleTargets.length ? (
+    <>
+      <SceneGraphToggle
+        icon={hiddenCount ? 'fa-eye-slash' : 'fa-eye'}
+        count={hiddenCount}
+        total={toggleTargets.length}
+        title={hiddenCount === toggleTargets.length ? 'Show in viewport (Alt+H shows all)' : 'Hide in viewport (H)'}
+        onToggle={() => tab.setObjectsHidden(toggleTargets, hiddenCount !== toggleTargets.length)}
+      />
+      <SceneGraphToggle
+        icon={lockedCount ? 'fa-lock' : 'fa-lock-open'}
+        count={lockedCount}
+        total={toggleTargets.length}
+        title={lockedCount === toggleTargets.length ? 'Unlock: clickable in the viewport' : 'Lock: viewport clicks pass through'}
+        onToggle={() => tab.setObjectsLocked(toggleTargets, lockedCount !== toggleTargets.length)}
+      />
+    </>
+  ) : undefined;
+  const rowHidden = node.data instanceof ForgeGameObject && hiddenCount > 0;
+
   return (
     <>
     <ListItemNode
@@ -263,6 +293,8 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
       icon={node.icon}
       iconType={hasChildren ? 'folder' : 'file'}
       labelContent={labelContent}
+      actions={actions}
+      className={rowHidden ? 'scene-graph-hidden' : ''}
       onToggle={handleToggle}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
@@ -276,3 +308,24 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     </>
   );
 });
+
+/**
+ * A hide or lock toggle on a scene tree row. On a category it shows whether
+ * all, some (dimmed) or none of the objects in it are hidden or locked.
+ */
+function SceneGraphToggle(props: { icon: string; count: number; total: number; title: string; onToggle: () => void }) {
+  const state = props.count === 0 ? '' : props.count === props.total ? 'is-on' : 'is-mixed';
+  return (
+    <button
+      type="button"
+      className={`scene-graph-toggle ${state}`.trim()}
+      title={props.title}
+      aria-pressed={props.count === props.total}
+      onClick={(event) => { event.stopPropagation(); props.onToggle(); }}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+    >
+      <i className={`fa-solid ${props.icon}`} aria-hidden />
+    </button>
+  );
+}

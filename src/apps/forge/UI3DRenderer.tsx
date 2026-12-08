@@ -252,6 +252,8 @@ export class UI3DRenderer extends EventListenerModel {
   /** Walkmeshes for the WebGPU viewport, keyed by owner. */
   readonly gpuWalkmeshes = new Map<string, KotOR.WalkmeshView>();
   disableSelection: boolean = false;
+  /** Scene nodes clicks pass through (objects locked in the editor). */
+  unpickableRoots: (() => Iterable<unknown>) | null = null;
 
   transformControls: EditorTransformControls;
 
@@ -1063,7 +1065,7 @@ export class UI3DRenderer extends EventListenerModel {
       case ObjectType.ROOM:
         this.group.rooms.visible = visible;
         this.group.rooms.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.WALKMESH:
@@ -1072,67 +1074,67 @@ export class UI3DRenderer extends EventListenerModel {
       case ObjectType.CREATURE:
         this.group.creature.visible = visible;
         this.group.creature.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.DOOR:
         this.group.door.visible = visible;
         this.group.door.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.PLACEABLE:
         this.group.placeable.visible = visible;
         this.group.placeable.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.ITEM:
         this.group.item.visible = visible;
         this.group.item.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.TRIGGER:
         this.group.trigger.visible = visible;
         this.group.trigger.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.WAYPOINT:
         this.group.waypoint.visible = visible;
         this.group.waypoint.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.SOUND:
         this.group.sound.visible = visible;
         this.group.sound.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.CAMERA:
         this.group.camera.visible = visible;
         this.group.camera.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.ENCOUNTER:
         this.group.encounter.visible = visible;
         this.group.encounter.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.STORE:
         this.group.store.visible = visible;
         this.group.store.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.LIGHT_HELPERS:
         this.group.light_helpers.visible = visible;
         this.group.light_helpers.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       default:
@@ -1468,6 +1470,7 @@ export class UI3DRenderer extends EventListenerModel {
       get walkmeshes() { return viewport.gpuWalkmeshes.values(); },
       get markers() { return viewport.gpuMarkerList(); },
       get highlights() { return viewport.gpuHighlightList(); },
+      get unpickable() { return viewport.unpickableRoots?.() ?? []; },
       get defaultEnvMap() { return viewport.module?.area?.defaultEnvMap ?? ''; },
       get shadows() { return viewport.gpuShadows(); },
       get shadowDebug() { return viewport.shadowDebugEnabled; },

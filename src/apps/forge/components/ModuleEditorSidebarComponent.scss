@@ -554,3 +554,61 @@
     }
   }
 }
+
+// Hide / lock toggles at the right of scene tree rows: shown on hover, and
+// always while an object is hidden or locked (as in Unity's hierarchy).
+.tree-node-content .tree-actions {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  padding-left: 6px;
+  flex: 0 0 auto;
+  // Nested rows run past the panel by their indent: keep the toggles in view.
+  position: sticky;
+  right: 4px;
+}
+
+.scene-graph-toggle {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 11px;
+  line-height: 18px;
+  cursor: pointer;
+  opacity: 0;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+  }
+
+  &:focus-visible {
+    opacity: 1;
+    outline: 1px solid var(--forge-accent);
+  }
+
+  &.is-on,
+  &.is-mixed {
+    opacity: 1;
+    color: #ffcc66;
+  }
+
+  &.is-mixed {
+    opacity: 0.6;
+  }
+}
+
+.tree-node-content:hover .scene-graph-toggle {
+  opacity: 1;
+}
+
+.tree-item.scene-graph-hidden > .tree-node-content {
+  .tree-label,
+  .tree-icon {
+    opacity: 0.45;
+  }
+}

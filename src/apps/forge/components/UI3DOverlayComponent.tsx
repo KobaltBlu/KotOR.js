@@ -175,6 +175,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
             <div>Delete Remove · Ctrl+D Duplicate · Ctrl+C/X/V Copy/Cut/Paste</div>
             <div>Ctrl+A Select all · Ctrl+Click Toggle select · End Drop to floor</div>
             <div>[ / ] Rotate by the snap angle · Shift+[ / ] Rotate 90°</div>
+            <div>H Hide selection · Alt+H Show all hidden · Scene tree eye / lock per object</div>
             <div>Shift+Click additive select / one-shot place</div>
             <div>LMB Select/Marquee · Alt+LMB Orbit · MMB Pan · Wheel Zoom</div>
             <div>Hold RMB: fly · WASD move · Q/E down/up · Shift faster · Wheel speed</div>

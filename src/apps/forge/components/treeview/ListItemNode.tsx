@@ -20,6 +20,8 @@ export interface ListItemNodeProps {
   className?: string;
   /** When set, rendered instead of the plain `name` string. */
   labelContent?: React.ReactNode;
+  /** Buttons at the row's right edge (e.g. hide and lock toggles). */
+  actions?: React.ReactNode;
   
   // Event handlers
   onToggle?: () => void;
@@ -52,6 +54,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
     fileType,
     className = '',
     labelContent,
+    actions,
     onToggle,
     onClick,
     onDoubleClick,
@@ -296,6 +299,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
         <span className="tree-label" title={name}>
           {labelContent ?? name}
         </span>
+        {actions ? <span className="tree-actions">{actions}</span> : null}
       </div>
       
       {/* Children - flows to next line */}
