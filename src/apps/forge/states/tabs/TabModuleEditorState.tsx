@@ -1626,8 +1626,11 @@ export class TabModuleEditorState extends TabState {
       return undefined;
     }
     clone.setGITInstance(instance);
+    clone.hasInstanceValues = true;
     clone.position.x += offset;
     clone.position.y += offset;
+    // Only types whose GIT keeps a tag (doors, waypoints) can hold a new one;
+    // the rest take theirs from the blueprint.
     if(typeof (clone as any).tag === 'string' && (clone as any).tag){
       (clone as any).tag = `${(clone as any).tag}_copy`.slice(0, 32);
     }

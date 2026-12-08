@@ -165,14 +165,27 @@ export class ForgeGameObject extends EventListenerModel {
     }
   }
 
+  /**
+   * True once this object has values of its own in the GIT: read from one,
+   * pasted, or placed and loaded. Those values override its blueprint's, as
+   * they do in the game, so a blueprint (re)load must not replace them. Doors
+   * and waypoints keep their tag, links and more in the GIT.
+   */
+  hasInstanceValues = false;
+
   async loadBlueprint(){
     if(!this.templateResRef || this.templateResType === KotOR.ResourceTypes.NA) return;
     try{
       const buffer = await this.resolveTemplateBuffer();
       if(buffer?.byteLength){
         const gff = new KotOR.GFFObject(buffer);
+        const instance = this.hasInstanceValues ? this.currentGITInstance() : undefined;
         this.blueprint = gff;
         this.loadFromBlueprint();
+        if(instance){
+          this.setGITInstance(instance);
+        }
+        this.hasInstanceValues = true;
       }
     }catch(e){
       console.warn(`loadBlueprint failed for ${this.templateResRef}.${KotOR.ResourceTypes.getKeyByValue?.(this.templateResType) || this.templateResType}`, e);
@@ -295,6 +308,12 @@ export class ForgeGameObject extends EventListenerModel {
   
   getEditorName(): string {
     return this.templateResRef;
+  }
+
+  /** This object's GIT instance as it stands now, if its type has one. */
+  private currentGITInstance(): KotOR.GFFStruct | undefined {
+    const getGITInstance = (this as unknown as { getGITInstance?: () => KotOR.GFFStruct }).getGITInstance;
+    return typeof getGITInstance === 'function' ? getGITInstance.call(this) : undefined;
   }
 
   setGITInstance(instance: KotOR.GFFStruct){

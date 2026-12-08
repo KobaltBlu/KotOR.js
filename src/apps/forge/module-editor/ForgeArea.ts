@@ -871,6 +871,7 @@ export class ForgeArea extends ForgeGameObject{
       return undefined;
     }
     object.setGITInstance(instance);
+    object.hasInstanceValues = true;
     this.attachObject(object);
     return object;
   }
