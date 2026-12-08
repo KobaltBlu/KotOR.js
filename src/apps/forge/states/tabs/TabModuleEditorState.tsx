@@ -104,6 +104,12 @@ function isSceneNode(object: unknown): object is KotOR.Gpu.Node {
   return !!object && (object as { isObject3D?: boolean }).isObject3D === true;
 }
 
+/** Area object lists, in a fixed order, for finding an object again after a rebuild. */
+const AREA_OBJECT_LISTS = [
+  'cameras', 'creatures', 'doors', 'encounters', 'items', 'placeables',
+  'rooms', 'sounds', 'stores', 'triggers', 'waypoints',
+] as const;
+
 export class TabModuleEditorState extends TabState {
 
   tabName: string = `Module Editor`;
@@ -1969,7 +1975,32 @@ export class TabModuleEditorState extends TabState {
       .catch((error) => console.error('Failed to restore module editor snapshot', error));
   }
 
+  /**
+   * Where each selected object sits in its area list, so a selection can be
+   * found again after the area is rebuilt from a snapshot (undo/redo).
+   */
+  private selectionSlots(): { list: typeof AREA_OBJECT_LISTS[number]; index: number }[] {
+    const area = this.module?.area;
+    if(!area) return [];
+    const selected = this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+    const slots: { list: typeof AREA_OBJECT_LISTS[number]; index: number }[] = [];
+    for(const object of selected){
+      for(const list of AREA_OBJECT_LISTS){
+        const index = (area[list] as ForgeGameObject[]).indexOf(object);
+        if(index >= 0){
+          slots.push({ list, index });
+          break;
+        }
+      }
+    }
+    return slots;
+  }
+
   private async applyModuleSnapshot(state: ModuleEditorSnapshot): Promise<void> {
+    // Keep the selection across the rebuild, so undo doesn't close the inspector.
+    const selection = this.selectionSlots();
     this.highlightService.clear();
     this.module?.area?.clearAttachedObjects();
     this.selectGameObject(undefined);
@@ -2011,6 +2042,11 @@ export class TabModuleEditorState extends TabState {
     this.updateEntryMarker();
     await this.refreshPathOverlay();
     this.processEventListener('onModuleLoaded', [this.module]);
+    const area = this.module.area;
+    selection.forEach(({ list, index }, i) => {
+      const object = (area[list] as ForgeGameObject[])[index];
+      if(object) this.selectGameObject(object, i > 0);
+    });
     this.updateFile({ skipHistory: true });
   }
 

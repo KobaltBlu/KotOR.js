@@ -657,12 +657,8 @@ const PropertyEditor = function(props: {
       // Direct property update
       gameObject.setProperty(propertyName as keyof ForgeGameObject, newValue);
     }
-    const isStringy = propertyDef.type === 'string' || propertyDef.type === 'CExoLocString';
-    if(isStringy){
-      tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-${propertyName}` });
-    }else{
-      tab.updateFile();
-    }
+    // One undo step per field edit, however many keystrokes it took.
+    tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-${propertyName}-${nestedPath ?? ''}` });
     onEdited?.();
   };
 
@@ -701,7 +697,7 @@ const PropertyEditor = function(props: {
               value={Number.isFinite(degrees) ? Number(degrees.toFixed(3)) : 0}
               onCommit={(value) => {
                 camera.setFacingYawDegrees(value);
-                tab.updateFile();
+                tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-facingYaw` });
                 onEdited?.();
               }}
             />
@@ -748,7 +744,7 @@ const PropertyEditor = function(props: {
                 if(currentValue){
                   currentValue.x = value;
                   gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
-                  tab.updateFile();
+                  tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-x` });
                   onEdited?.();
                 }
               }}
@@ -764,7 +760,7 @@ const PropertyEditor = function(props: {
                 if(currentValue){
                   currentValue.y = value;
                   gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
-                  tab.updateFile();
+                  tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-y` });
                   onEdited?.();
                 }
               }}
@@ -780,7 +776,7 @@ const PropertyEditor = function(props: {
                 if(currentValue){
                   currentValue.z = value;
                   gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
-                  tab.updateFile();
+                  tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-z` });
                   onEdited?.();
                 }
               }}
@@ -810,7 +806,7 @@ const PropertyEditor = function(props: {
                   if(gameObject.rotation){
                     gameObject.rotation.z = propertyDef.asDegrees ? (raw * Math.PI) / 180 : raw;
                     gameObject.setProperty('rotation' as keyof ForgeGameObject, gameObject.rotation);
-                    tab.updateFile();
+                    tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-rotation-z` });
                     onEdited?.();
                   }
                 }}
