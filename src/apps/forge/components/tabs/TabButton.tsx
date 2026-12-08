@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTabManager } from "@apps/forge/context/TabManagerContext";
 import { TabState } from "@apps/forge/states/tabs";
 
@@ -47,6 +47,13 @@ export const TabButton = function(props: TabButtonProps) {
     }
   }, [tab, tab.file]);
 
+  // A crowded strip scrolls: keep the open tab in view.
+  const active = tab.getTabManager()?.currentTab == tab;
+  const itemRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if(active) itemRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active]);
+
   const onTabClick = (e: React.MouseEvent<HTMLLIElement>) => {
     e.preventDefault();
     tab.show();
@@ -61,7 +68,9 @@ export const TabButton = function(props: TabButtonProps) {
 
   return (
     <li
-      className={`forge-tab ${tab.getTabManager()?.currentTab == tab ? `active` : ''} ${props.dragStateClassName || ''}`}
+      ref={itemRef}
+      title={tab.file?.toReferenceURI?.() ?? tabName}
+      className={`forge-tab ${active ? `active` : ''} ${props.dragStateClassName || ''}`}
       onClick={onTabClick}
       onContextMenu={(e) => props.onContextMenu?.(e, tab, index)}
       draggable
