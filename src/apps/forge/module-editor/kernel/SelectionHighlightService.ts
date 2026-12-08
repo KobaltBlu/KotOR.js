@@ -1,7 +1,8 @@
 /**
- * Always-on inverted-hull outlines for module-editor dynamic GIT objects,
- * drawn by the viewport around each object's container. Idle = subtle;
- * selected = much stronger. Rooms are excluded.
+ * Always-on outlines for module-editor dynamic GIT objects, drawn by the
+ * viewport in screen space around each object's silhouette. Idle = subtle;
+ * hovered = brighter; selected = strongest, and still shown through
+ * geometry in front of it. Rooms are excluded.
  *
  * @file SelectionHighlightService.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
@@ -15,17 +16,25 @@ import type * as KotOR from "@apps/forge/KotOR";
 
 export const HIGHLIGHT_IDLE_COLOR = 0x44aaff;
 export const HIGHLIGHT_SELECTED_COLOR = 0xffee66;
-export const HIGHLIGHT_IDLE_OPACITY = 0.35;
-export const HIGHLIGHT_SELECTED_OPACITY = 0.85;
-export const HIGHLIGHT_IDLE_SCALE = 1.035;
-export const HIGHLIGHT_SELECTED_SCALE = 1.075;
 export const HIGHLIGHT_HOVER_COLOR = 0x9fd4ff;
-export const HIGHLIGHT_HOVER_OPACITY = 0.75;
-export const HIGHLIGHT_HOVER_SCALE = 1.055;
+export const HIGHLIGHT_IDLE_OPACITY = 0.55;
+export const HIGHLIGHT_HOVER_OPACITY = 0.9;
+export const HIGHLIGHT_SELECTED_OPACITY = 1;
+/** Outline widths in CSS pixels. */
+export const HIGHLIGHT_IDLE_WIDTH = 1;
+export const HIGHLIGHT_HOVER_WIDTH = 2;
+export const HIGHLIGHT_SELECTED_WIDTH = 2.5;
 
-const IDLE_GPU = { color: new Color(HIGHLIGHT_IDLE_COLOR).getHex(LinearSRGBColorSpace), opacity: HIGHLIGHT_IDLE_OPACITY, scale: HIGHLIGHT_IDLE_SCALE };
-const HOVER_GPU = { color: new Color(HIGHLIGHT_HOVER_COLOR).getHex(LinearSRGBColorSpace), opacity: HIGHLIGHT_HOVER_OPACITY, scale: HIGHLIGHT_HOVER_SCALE };
-const SELECTED_GPU = { color: new Color(HIGHLIGHT_SELECTED_COLOR).getHex(LinearSRGBColorSpace), opacity: HIGHLIGHT_SELECTED_OPACITY, scale: HIGHLIGHT_SELECTED_SCALE };
+const linear = (hex: number) => new Color(hex).getHex(LinearSRGBColorSpace);
+
+/** Idle outlines only where the object is in view; they would clutter the view through walls. */
+const IDLE_GPU = { color: linear(HIGHLIGHT_IDLE_COLOR), opacity: HIGHLIGHT_IDLE_OPACITY, width: HIGHLIGHT_IDLE_WIDTH, priority: 0 };
+/** Hover and selection still show, dimmer, through whatever is in front, and a selection is tinted there. */
+const HOVER_GPU = { color: linear(HIGHLIGHT_HOVER_COLOR), opacity: HIGHLIGHT_HOVER_OPACITY, width: HIGHLIGHT_HOVER_WIDTH, hiddenOpacity: 0.35, priority: 1 };
+const SELECTED_GPU = {
+  color: linear(HIGHLIGHT_SELECTED_COLOR), opacity: HIGHLIGHT_SELECTED_OPACITY, width: HIGHLIGHT_SELECTED_WIDTH,
+  hiddenOpacity: 0.45, hiddenFill: 0.12, priority: 2,
+};
 
 interface OutlineEntry {
   selected: boolean;
@@ -39,7 +48,7 @@ interface OutlineSourceNode {
 
 const MESH_NODE = 0x020;
 
-/** Model mesh nodes the outline hulls wrap (not editor handles or walkmeshes). */
+/** Model mesh nodes the outline covers (not editor handles or walkmeshes). */
 function countOutlineSources(node: OutlineSourceNode): number {
   let count = 0;
   const type = node.odysseyModelNode?.nodeType ?? 0;
@@ -122,7 +131,7 @@ export class SelectionHighlightService {
 
   /**
    * The outlines as the WebGPU viewport draws them: each outlined object's
-   * container, idle or selected strength (colours linear).
+   * container, idle, hovered or selected style (colours linear).
    */
   *gpuHighlights(): Generator<KotOR.ForgeHighlight> {
     for (const [object, entry] of this.entries) {

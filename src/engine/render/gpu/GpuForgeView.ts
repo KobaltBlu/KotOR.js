@@ -162,7 +162,6 @@ export class GpuForgeView {
     this.lines.dispose();
     this.walkmeshes.clear();
     this.markers.clear();
-    this.highlights.clear();
     this.gui?.dispose();
     this.guiTargets?.dispose();
     this.gizmo.dispose();
@@ -303,7 +302,9 @@ export class GpuForgeView {
     for (const set of this.view.lightGizmos.lineSets()) lines.lines(set);
     this.drawShadowDebug(source, lines);
     this.lines.end();
-    this.highlights.sync(source.highlights ?? [], (root) => this.modelsUnder(root));
+    // Outline widths are given in CSS pixels.
+    const pixelRatio = this.canvas.clientWidth > 0 ? this.canvas.width / this.canvas.clientWidth : 1;
+    this.view.renderer.outline.set(this.highlights.groups(source.highlights ?? [], (root) => this.modelsUnder(root), pixelRatio));
     this.drawGizmo(source);
     const aim = source.emitterTarget;
     if (aim?.matrixWorld) this.emitterTarget.matrixWorld.fromArray(aim.matrixWorld.elements);

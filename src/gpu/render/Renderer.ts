@@ -32,6 +32,7 @@ import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout'
 import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
 import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';
 import { LightBuffer } from './LightBuffer';
+import { OutlineEffect } from './OutlineEffect';
 import { MAX_SHADOW_MAPS, SHADOW_MAP_FORMAT, ShadowMaps } from './ShadowMaps';
 
 /** Targets that exist only while MSAA is on. */
@@ -309,6 +310,11 @@ const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
 
 interface TextureGroup { version: number; samplerRevision: number; group: GPUBindGroup }
 
+/** A shader that writes an ID per draw (picking, outline masks), drawn like the scene. */
+interface IdDrawVariant { shader: string; layouts: readonly string[]; format: GPUTextureFormat }
+const PICK_VARIANT: IdDrawVariant = { shader: 'gpu:pick', layouts: ['frame'], format: 'r32uint' };
+const OUTLINE_MASK_VARIANT: IdDrawVariant = { shader: 'gpu:outline-mask', layouts: ['frame', 'outline-group'], format: 'rg32uint' };
+
 const FAILED = Object.freeze({}) as DrawState;
 const _sphere = new Sphere();
 
@@ -426,6 +432,12 @@ export class Renderer {
    * Enabled while any overlay mesh is drawn.
    */
   readonly overlay: PostEffect;
+  /**
+   * Screen-space outlines around groups of meshes (editor selection); set
+   * them with outline.set(). In postEffects from the start, so it draws
+   * before overlays added later.
+   */
+  readonly outline: OutlineEffect;
   private readonly staticLists = new Map<string | number, Mesh[]>();
   private readonly dynamic: Mesh[] = [];
   private readonly opaque: DrawItem[] = [];
@@ -561,6 +573,23 @@ export class Renderer {
     };
 
     this.overlay = this.createOverlayEffect();
+    this.shaders.register('gpu:outline-mask', shaderSources.outlineMask);
+    this.outline = new OutlineEffect(device, this.shaders.composer, this.layouts, this.pipelines, this.targets, {
+      camera: () => this.camera,
+      drawMasks: (pass, depthCompare, groupOf, bind) => {
+        if (!this.frameBindGroup) return;
+        pass.setBindGroup(0, this.frameBindGroup);
+        for (const list of [this.opaque, this.transparent]) {
+          for (const item of list) {
+            const group = groupOf(item.mesh);
+            if (group < 0 || item.mesh.instances || !item.mesh.topology.startsWith('triangle')) continue;
+            bind(group);
+            this.drawPickItem(pass, item, depthCompare, OUTLINE_MASK_VARIANT);
+          }
+        }
+      },
+    }, gpu.logger);
+    this.postEffects.push(this.outline);
 
     this.graph
       .addPass(this.createSkinPass())
@@ -770,12 +799,12 @@ export class Renderer {
     }
   }
 
-  private drawPickItem(pass: GPURenderPassEncoder, item: DrawItem, depthCompare: GPUCompareFunction): void {
+  private drawPickItem(pass: GPURenderPassEncoder, item: DrawItem, depthCompare: GPUCompareFunction, variant: IdDrawVariant = PICK_VARIANT): void {
     const mesh = item.mesh, geometry = mesh.geometry;
     const count = mesh.drawCount;
     if (count === 0 || !geometry.hasAttribute('position')) return;
     const skinned = item.skinBase >= 0;
-    const program = this.shaders.get('gpu:pick', {});
+    const program = this.shaders.get(variant.shader, {});
     const attributes = skinned ? new Map<string, VertexAttributeSource>([['position', SKINNED_ATTRIBUTES.position]]) : geometry.attributes;
     const vertex = resolveVertexLayout(program.vertexInputs, attributes);
     const strip = mesh.topology === 'triangle-strip';
@@ -783,12 +812,12 @@ export class Renderer {
     // Cull as the colour pass does, so a back face hidden on screen cannot win the pick.
     const side = mesh.material.side;
     const cullMode: GPUCullMode = side === 'double' ? 'none' : side === 'back' ? 'front' : 'back';
-    const key = `pick|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}|${depthCompare}|${cullMode}`;
+    const key = `${variant.shader}|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}|${depthCompare}|${cullMode}`;
     const pipeline = this.pipelines.getRenderSync(key, () => ({
       label: key,
-      layout: this.layouts.pipeline(['frame']),
+      layout: this.layouts.pipeline(variant.layouts),
       vertex: { module: program.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers },
-      fragment: { module: program.shader.module, entryPoint: 'fs_main', targets: [{ format: 'r32uint' }] },
+      fragment: { module: program.shader.module, entryPoint: 'fs_main', targets: [{ format: variant.format }] },
       primitive: { topology: mesh.topology, cullMode, stripIndexFormat: strip && geometry.index ? indexFormat : undefined },
       depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare },
     }));
@@ -857,6 +886,7 @@ export class Renderer {
     this.materials.dispose();
     this.geometries.dispose();
     this.targets.dispose();
+    this.outline.dispose();
     const scratch = this.staticScratchTargets;
     scratch?.color?.destroy(); scratch?.normals.destroy(); scratch?.depth.destroy();
     this.staticScratchTargets = null;
@@ -1579,7 +1609,7 @@ export class Renderer {
         // Transparents that read the opaque depth, and the opaque effects,
         // need the opaque scene copied out: the transparents then draw in a
         // second pass. Otherwise everything stays in one pass.
-        const split = this.keepSceneDepth || opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
+        const split = this.keepSceneDepth || this.outline.enabled || opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
         const colorView = multisampled ? this.sceneColorMS().createView() : color.createView();
         const resolveView = multisampled ? color.createView() : undefined;
         const normals = this.sceneNormals ? this.sceneNormalsTarget() : null;

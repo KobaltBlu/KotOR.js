@@ -15,6 +15,8 @@ import skin from './skin.wgsl';
 import dangly from './dangly.wgsl';
 import volumetricFog from './volumetricFog.wgsl';
 import depthResolve from './depthResolve.wgsl';
+import outline from './outline.wgsl';
+import outlineMask from './outlineMask.wgsl';
 import { ShaderComposer } from './ShaderComposer';
 
 export * from './ShaderComposer';
@@ -22,7 +24,7 @@ export * from './ShaderComposer';
 /** Chunks every renderer shader can #include. */
 export const shaderChunks = { common, objects, lights, shadows, fog } as const;
 
-export const shaderSources = { unlit, basic, present, distortion, cull, mipmap, skin, dangly, shadow, pick, volumetricFog, depthResolve } as const;
+export const shaderSources = { unlit, basic, present, distortion, cull, mipmap, skin, dangly, shadow, pick, volumetricFog, depthResolve, outline, outlineMask } as const;
 
 /** A composer preloaded with the built-in chunks. */
 export function createShaderComposer(): ShaderComposer {

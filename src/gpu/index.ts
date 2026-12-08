@@ -34,6 +34,7 @@ export * from './render/StaticBundles';
 export * from './render/GpuCuller';
 export * from './render/GpuSkinner';
 export * from './render/Renderer';
+export * from './render/OutlineEffect';
 
 export * from './scene/Camera';
 export * from './scene/Node';
