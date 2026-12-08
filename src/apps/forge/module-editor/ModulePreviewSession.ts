@@ -8,7 +8,6 @@
  */
 
 import * as KotOR from "@apps/forge/KotOR";
-import { Vector3 } from "@math";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { buildProjectModuleErf } from "@apps/forge/helpers/exportProjectModule";
@@ -47,13 +46,15 @@ export class ModulePreviewSession {
     tab.processEventListener("onPreviewProgress", [stage, detail || ""]);
   }
 
-  /** Temporarily apply camera spawn into module entry fields for pack. Waypoint spawn uses LoadModuleFromArchives tag (warp). */
+  /**
+   * Temporarily write the preview's start into the module entry fields for
+   * the pack: Play From Here's point, or the floor below the camera in
+   * camera spawn mode. Waypoint spawn uses LoadModuleFromArchives' tag (warp).
+   */
   private static withSpawnOverrides<T>(tab: TabModuleEditorState, fn: () => T): T {
     const mod = tab.module;
-    if(!mod || tab.previewSpawnMode !== "camera"){
-      return fn();
-    }
-    if(!tab.ui3DRenderer?.camera){
+    const spawn = tab.previewSpawnOverride ?? (tab.previewSpawnMode === "camera" ? tab.cameraSpawnPoint() : null);
+    if(!mod || !spawn){
       return fn();
     }
     const saved = {
@@ -64,14 +65,11 @@ export class ModulePreviewSession {
       entryDirectionY: mod.entryDirectionY,
     };
     try{
-      const cam = tab.ui3DRenderer.camera;
-      mod.entryX = cam.position.x;
-      mod.entryY = cam.position.y;
-      mod.entryZ = cam.position.z;
-      const forward = new Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
-      const len = Math.hypot(forward.x, forward.y) || 1;
-      mod.entryDirectionX = forward.x / len;
-      mod.entryDirectionY = forward.y / len;
+      mod.entryX = spawn.x;
+      mod.entryY = spawn.y;
+      mod.entryZ = spawn.z;
+      mod.entryDirectionX = spawn.facingX;
+      mod.entryDirectionY = spawn.facingY;
       return fn();
     }finally{
       mod.entryX = saved.entryX;

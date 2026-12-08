@@ -6,6 +6,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { Box3, Color, type Intersection, MathUtils, Plane, Raycaster, Vector2, Vector3 } from "@math";
 import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
 import { FloorFollower, floorBelow } from "@apps/forge/module-editor/floorFollow";
+import { cameraFacing, type PreviewSpawnPoint } from "@apps/forge/module-editor/previewSpawn";
 import { humanizeKey, objectsLabel } from "@apps/forge/helpers/historyLabels";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
@@ -147,6 +148,8 @@ export class TabModuleEditorState extends TabState {
   previewSpawnMode: 'entry' | 'camera' | 'waypoint' = 'entry';
   /** Non-permanent warp waypoint tag for preview (area-transition style). */
   previewWarpWaypointTag: string | null = null;
+  /** Where Play From Here starts the player, until the preview stops (wins over the spawn mode). */
+  previewSpawnOverride: PreviewSpawnPoint | null = null;
   private ghostBoundsToken: number = 0;
 
   ui3DRenderer: UI3DRenderer;
@@ -1304,6 +1307,10 @@ export class TabModuleEditorState extends TabState {
       this.shiftSelecting = true;
     }
     if(event.key.toLowerCase() === 'p' && !(event.ctrlKey || event.metaKey || event.altKey)){
+      if(event.shiftKey && this.tabMode !== ModuleEditorTabMode.PREVIEW){
+        this.playFromCamera();
+        return;
+      }
       void this.setPreviewMode(this.tabMode !== ModuleEditorTabMode.PREVIEW);
       return;
     }
@@ -1605,7 +1612,7 @@ export class TabModuleEditorState extends TabState {
   }
 
   getPreviewSpawnWaypointTag(): string | null {
-    if(this.previewSpawnMode !== 'waypoint'){
+    if(this.previewSpawnMode !== 'waypoint' || this.previewSpawnOverride){
       return null;
     }
     const pinned = String(this.previewWarpWaypointTag || '').trim();
@@ -2575,6 +2582,67 @@ export class TabModuleEditorState extends TabState {
   async stopPlayablePreview(): Promise<void> {
     const { ModulePreviewSession } = await import("@apps/forge/module-editor/ModulePreviewSession");
     await ModulePreviewSession.stop(this);
+    this.previewSpawnOverride = null;
+  }
+
+  /**
+   * The walkable floor under the cursor, or null off it. Walls and other
+   * unwalkable faces are looked through (rooms draw them one-sided, so the
+   * floor behind one can be what the cursor shows).
+   */
+  walkablePointUnderCursor(): Vector3 | null {
+    const renderer = this.ui3DRenderer;
+    if(!renderer?.canvas || !this.module?.area){
+      return null;
+    }
+    this.mouseVector.x = (KotOR.Mouse.MouseX / renderer.canvas.width) * 2 - 1;
+    this.mouseVector.y = -(KotOR.Mouse.MouseY / renderer.canvas.height) * 2 + 1;
+    renderer.raycaster.setFromCamera(this.mouseVector, renderer.camera);
+    const hit = this.module.area.raycastWalkmeshes(renderer.raycaster, (face) => !!face.walk && face.normal.z > 0.3);
+    return hit?.point ? hit.point.clone() : null;
+  }
+
+  /** Where the player starts looking from `point`: the way the camera faces, on the floor plane. */
+  private spawnFacingCamera(point: Vector3): PreviewSpawnPoint {
+    return { x: point.x, y: point.y, z: point.z, ...cameraFacing(this.ui3DRenderer?.camera) };
+  }
+
+  /**
+   * The start of a preview from the camera: the walkmesh below it, facing
+   * the way it looks; the camera itself when there is no walkmesh below.
+   */
+  cameraSpawnPoint(): PreviewSpawnPoint | null {
+    const camera = this.ui3DRenderer?.camera;
+    if(!camera){
+      return null;
+    }
+    const { x, y, z } = camera.position;
+    const floor = this.castFloorDown(x, y, z);
+    return this.spawnFacingCamera(new Vector3(x, y, floor ?? z));
+  }
+
+  /** Start (or restart) the playable preview with the player standing at `point`. */
+  playFromPoint(point: Vector3): void {
+    this.previewSpawnOverride = this.spawnFacingCamera(point);
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW){
+      void this.warmReloadPlayablePreview();
+    }else{
+      void this.startPlayablePreview();
+    }
+  }
+
+  /** Play From Here at the floor below the camera (Shift+P). */
+  playFromCamera(): void {
+    const spawn = this.cameraSpawnPoint();
+    if(!spawn){
+      return;
+    }
+    this.playFromPoint(new Vector3(spawn.x, spawn.y, spawn.z));
+  }
+
+  /** What the preview banner calls where the player started. */
+  get previewSpawnLabel(): string {
+    return this.previewSpawnOverride ? 'from here' : this.previewSpawnMode;
   }
 
   previewHostElement: HTMLElement | undefined;

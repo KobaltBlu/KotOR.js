@@ -259,6 +259,7 @@ export class MenuTopState {
             label: 'Preview Module',
             shortcut: 'P',
           }),
+          this.commandItem('forge.module.playFromCamera', { shortcut: 'Shift+P' }),
           this.commandItem('forge.module.exitPreview'),
           this.commandItem('forge.module.previewReload'),
           { separator: true },

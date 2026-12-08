@@ -381,6 +381,8 @@ export const TabModuleEditor = function(props: BaseTabProps){
       const clientX = e.clientX;
       const clientY = e.clientY;
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      // The floor under the click, read now while the cursor is still there.
+      const playPoint = tab.walkablePointUnderCursor();
       void (async () => {
         if(tab.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT){
           tab.selectForContextMenu(await tab.ui3DRenderer.pickSelectableAt(clientX - rect.left, clientY - rect.top));
@@ -390,6 +392,12 @@ export const TabModuleEditor = function(props: BaseTabProps){
           contextMenuItems.push({ id: 'edit-separator', separator: true });
         }
         contextMenuItems.push(...editMenuItems(tab), { id: 'add-separator', separator: true });
+        contextMenuItems.push({
+          id: 'play-from-here',
+          label: 'Play From Here',
+          disabled: !playPoint,
+          onClick: () => { if(playPoint) tab.playFromPoint(playPoint); },
+        });
         contextMenuItems.push({
           id: 'add-game-object',
           label: 'Add Game Object',
@@ -633,7 +641,7 @@ export const TabModuleEditor = function(props: BaseTabProps){
                 <span>
                   {previewBusy
                     ? (previewStage || 'Loading playable preview…')
-                    : `Playable Preview (${tab.previewSpawnMode}) — Esc to exit`}
+                    : `Playable Preview (${tab.previewSpawnLabel}) — Esc to exit`}
                 </span>
                 <span className="module-preview-host__chrome-actions">
                   <button

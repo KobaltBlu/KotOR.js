@@ -848,10 +848,11 @@ export class ForgeArea extends ForgeGameObject{
     return any;
   }
 
-  raycastWalkmeshes(raycaster: Raycaster): Intersection<KotOR.OdysseyWalkMesh> | null {
+  /** The nearest room walkmesh hit; `filter` limits it to the faces it accepts. */
+  raycastWalkmeshes(raycaster: Raycaster, filter?: (face: KotOR.OdysseyFace3) => boolean): Intersection<KotOR.OdysseyWalkMesh> | null {
     let nearest: Intersection<KotOR.OdysseyWalkMesh> | null = null;
     for(const room of this.getWalkmeshRooms()){
-      const hit = room.raycastWalkmesh(raycaster);
+      const hit = room.raycastWalkmesh(raycaster, filter);
       if(hit && (!nearest || hit.distance < nearest.distance)) nearest = hit;
     }
     return nearest;

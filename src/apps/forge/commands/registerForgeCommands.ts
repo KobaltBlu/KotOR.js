@@ -908,6 +908,17 @@ export function registerForgeCommands(): void {
   });
 
   registerCommand({
+    id: "forge.module.playFromCamera",
+    title: "Play From Camera",
+    category: "Module",
+    keywords: ["preview", "play", "here", "camera", "spawn"],
+    when: () => !!currentModuleEditor() && currentModuleEditor()!.tabMode !== ModuleEditorTabMode.PREVIEW,
+    run: () => {
+      currentModuleEditor()?.playFromCamera();
+    },
+  });
+
+  registerCommand({
     id: "forge.module.exitPreview",
     title: "Exit Preview",
     category: "Module",

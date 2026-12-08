@@ -210,10 +210,10 @@ export class ForgeRoom extends ForgeGameObject {
   }
 
   /** The nearest walkmesh face `raycaster` hits, while the room is in the scene. */
-  raycastWalkmesh(raycaster: Raycaster): Intersection<KotOR.OdysseyWalkMesh> | null {
+  raycastWalkmesh(raycaster: Raycaster, filter?: (face: KotOR.OdysseyFace3) => boolean): Intersection<KotOR.OdysseyWalkMesh> | null {
     if(!this.walkmesh || !this.inViewportScene()) return null;
     this.walkmesh.matrixWorld.copy(this.walkmeshWorldMatrix());
-    const hits = this.walkmesh.raycast(raycaster);
+    const hits = this.walkmesh.raycast(raycaster, undefined, filter);
     let nearest: Intersection<KotOR.OdysseyWalkMesh> | null = null;
     for(const hit of hits){
       if(!nearest || hit.distance < nearest.distance) nearest = hit;

@@ -169,7 +169,8 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
           <div className="module-editor-keymap-help">
             <div><b>Keymap</b></div>
             <div>Q Select · W Move · E Rotate · A Place</div>
-            <div>P Preview · T Sticky place · F Focus · Shift+F Fit</div>
+            <div>P Preview · Shift+P Play from camera · T Sticky place · F Focus · Shift+F Fit</div>
+            <div>Right-click floor → Play From Here</div>
             <div>1–7 / 0 Camera views · Esc Deselect / Cancel / Exit preview</div>
             <div>Delete Remove · Ctrl+D Duplicate · Ctrl+C/X/V Copy/Cut/Paste</div>
             <div>Ctrl+A Select all · Ctrl+Click Toggle select · End Drop to floor</div>
