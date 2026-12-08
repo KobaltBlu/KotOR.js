@@ -6,6 +6,11 @@ import { TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEdi
 import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
 
+/** Fly speed for the status strip: one decimal below 10 m/s, whole numbers above. */
+function formatFlySpeed(speed: number): string {
+  return speed < 10 ? speed.toFixed(1) : String(Math.round(speed));
+}
+
 export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab?: TabModuleEditorState }){
   const ui3DRenderer = props.context;
   const tab = props.tab;
@@ -26,6 +31,8 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       tab.addEventListener('onKeymapHelpChange', update);
       tab.addEventListener('onPreviewSpawnModeChange', update);
       ui3DRenderer.addEventListener('onMouseMove', update);
+      ui3DRenderer.addEventListener('onFlyChange', update);
+      tab.toolService.addEventListener('onSnapChanged', update);
       // The unsaved note follows the module's files, which undo and save change too.
       const files = [tab.file, tab.areFile, tab.gitFile].filter((file) => !!file?.addEventListener);
       files.forEach((file) => file.addEventListener('onSaveStateChanged', update));
@@ -38,6 +45,8 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         tab.removeEventListener('onKeymapHelpChange', update);
         tab.removeEventListener('onPreviewSpawnModeChange', update);
         ui3DRenderer.removeEventListener('onMouseMove', update);
+        ui3DRenderer.removeEventListener('onFlyChange', update);
+        tab.toolService.removeEventListener('onSnapChanged', update);
       };
     }
     ui3DRenderer.addEventListener('onAfterRender', onAfterRender);
@@ -54,6 +63,12 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
     const placing = tab.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT;
     const previewing = tab.tabMode === ModuleEditorTabMode.PREVIEW;
     const multiCount = tab.selectedGameObjects.length;
+    const snap = tab.toolService.getSnap();
+    const snapParts = [
+      snap.positionEnabled ? `${snap.positionStep}m` : '',
+      snap.angleEnabled ? `${snap.angleStep}°` : '',
+    ].filter(Boolean);
+    const snapLabel = snapParts.length ? snapParts.join(' / ') : 'off';
     const unsaved: string[] = [];
     if(tab.file?.unsaved_changes) unsaved.push('IFO');
     if(tab.areFile?.unsaved_changes) unsaved.push('ARE');
@@ -83,9 +98,13 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         {!previewing && placing && tab.hasPlacementChoice() && (
           <>
             <span>{tab.selectedGameObjectType}{tab.selectedBlueprintResRef ? `: ${tab.selectedBlueprintResRef}` : ''}</span><br />
-            <span style={{ color: tab.previewValid ? '#66ff88' : '#ff6666' }}>
-              {tab.previewValid ? 'Valid placement' : 'Invalid placement'}
-            </span><br />
+            {tab.previewAimed ? (
+              <span style={{ color: tab.previewValid ? '#66ff88' : '#ff6666' }}>
+                {tab.previewValid ? 'Valid placement' : 'Invalid placement'}
+              </span>
+            ) : (
+              <span>Point at the floor to place</span>
+            )}<br />
             <span>
               Sticky place: {tab.placeSticky ? 'ON' : 'OFF'} (T) — Shift+click one-shot
             </span><br />
@@ -100,7 +119,10 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         )}
         {!previewing && (
           <div className="module-editor-status-strip">
-            Snap {tab.snapEnabled ? `${tab.snapPosition}` : 'off'} · Sel {Math.max(multiCount, tab.selectedGameObject ? 1 : 0)}
+            {ui3DRenderer.orbitControls?.flying
+              ? `Flying ${formatFlySpeed(ui3DRenderer.orbitControls.flySpeed)} m/s (wheel to change) · `
+              : ''}
+            Snap {snapLabel} · Sel {Math.max(multiCount, tab.selectedGameObject ? 1 : 0)}
             {tab.placeSticky ? ' · Sticky' : ''}
             {unsaved.length ? ` · Unsaved ${unsaved.join('/')}` : ''}
             {' · '}
@@ -147,10 +169,16 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
           <div className="module-editor-keymap-help">
             <div><b>Keymap</b></div>
             <div>Q Select · W Move · E Rotate · A Place</div>
-            <div>P Preview · T Sticky place · F Focus · Shift+F Fit</div>
-            <div>1–7 / 0 Camera views · Esc Cancel / Exit preview · Delete Remove</div>
+            <div>P Preview · Shift+P Play from camera · T Sticky place · F Focus · Shift+F Fit</div>
+            <div>Right-click floor → Play From Here</div>
+            <div>1–7 / 0 Camera views · Esc Deselect / Cancel / Exit preview</div>
+            <div>Delete Remove · Ctrl+D Duplicate · Ctrl+C/X/V Copy/Cut/Paste</div>
+            <div>Ctrl+A Select all · Ctrl+Click Toggle select · End Drop to floor</div>
+            <div>[ / ] Rotate by the snap angle · Shift+[ / ] Rotate 90°</div>
+            <div>H Hide selection · Alt+H Show all hidden · Scene tree eye / lock per object</div>
             <div>Shift+Click additive select / one-shot place</div>
-            <div>LMB Select/Marquee · MMB Orbit · RMB Pan · Alt+LMB Orbit</div>
+            <div>LMB Select/Marquee · Alt+LMB Orbit · MMB Pan · Wheel Zoom</div>
+            <div>Hold RMB: fly · WASD move · Q/E down/up · Shift faster · Wheel speed</div>
             <div>? Toggle this help</div>
           </div>
         )}

@@ -18,6 +18,10 @@ const TOOLS: { id: EditorTool; mode: TabModuleEditorControlMode; label: string; 
   { id: EditorTool.PLACE, mode: TabModuleEditorControlMode.ADD_GAME_OBJECT, label: "Place", shortcut: "A", icon: "fa-square-plus" },
 ];
 
+/** Move snap increments in metres, and rotate snap increments in degrees. */
+const POSITION_STEPS = [0.05, 0.1, 0.25, 0.5, 1, 2];
+const ANGLE_STEPS = [1, 5, 15, 30, 45, 90];
+
 const LAYER_TOGGLES: { type: ObjectType; label: string }[] = [
   { type: ObjectType.ROOM, label: "Rooms" },
   { type: ObjectType.WALKMESH, label: "Walkmeshes" },
@@ -36,21 +40,27 @@ const LAYER_TOGGLES: { type: ObjectType; label: string }[] = [
 export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ tab, controlMode }) => {
   const [space, setSpace] = useState(tab.toolService.getSpace());
   const [snap, setSnap] = useState(tab.toolService.getSnap());
+  const [followFloor, setFollowFloor] = useState(forgeModuleSettings.get().followFloor);
   const [viewOpen, setViewOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [snapOpen, setSnapOpen] = useState(false);
   const [, setVisibilityTick] = useState(0);
   const viewMenuRef = useRef<HTMLDivElement>(null);
   const layersMenuRef = useRef<HTMLDivElement>(null);
+  const snapMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onSpace = () => setSpace(tab.toolService.getSpace());
     const onSnap = () => setSnap(tab.toolService.getSnap());
     const onVisibility = () => setVisibilityTick((n) => n + 1);
+    const onSettings = () => setFollowFloor(forgeModuleSettings.get().followFloor);
+    forgeModuleSettings.addListener(onSettings);
     tab.toolService.addEventListener("onSpaceChanged", onSpace);
     tab.toolService.addEventListener("onSnapChanged", onSnap);
     tab.addEventListener("onVisibilityChanged", onVisibility);
     tab.visibilityService.addEventListener("onVisibilityChanged", onVisibility);
     return () => {
+      forgeModuleSettings.removeListener(onSettings);
       tab.toolService.removeEventListener("onSpaceChanged", onSpace);
       tab.toolService.removeEventListener("onSnapChanged", onSnap);
       tab.removeEventListener("onVisibilityChanged", onVisibility);
@@ -59,7 +69,7 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
   }, [tab]);
 
   useEffect(() => {
-    if (!viewOpen && !layersOpen) return;
+    if (!viewOpen && !layersOpen && !snapOpen) return;
     const onDoc = (event: MouseEvent) => {
       const target = event.target as Node;
       if (viewOpen && viewMenuRef.current && !viewMenuRef.current.contains(target)) {
@@ -68,10 +78,13 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
       if (layersOpen && layersMenuRef.current && !layersMenuRef.current.contains(target)) {
         setLayersOpen(false);
       }
+      if (snapOpen && snapMenuRef.current && !snapMenuRef.current.contains(target)) {
+        setSnapOpen(false);
+      }
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
-  }, [viewOpen, layersOpen]);
+  }, [viewOpen, layersOpen, snapOpen]);
 
   const toggleSpace = useCallback(() => {
     const next = tab.toolService.toggleSpace();
@@ -107,20 +120,101 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
         <i className="fa-solid fa-cube" aria-hidden />
         <span>{space === "local" ? "Local" : "World"}</span>
       </button>
-      <button
-        type="button"
-        className={`module-viewport-toolbar__btn${snap.positionEnabled ? " is-active" : ""}`}
-        title="Toggle position snap"
-        aria-pressed={snap.positionEnabled}
-        onClick={() => {
-          const next = tab.toolService.setSnap({ positionEnabled: !snap.positionEnabled });
-          forgeModuleSettings.set({ snapPosition: next.positionEnabled });
-          setSnap(next);
-        }}
-      >
-        <i className="fa-solid fa-border-all" aria-hidden />
-        <span>Snap</span>
-      </button>
+      <div className="module-viewport-toolbar__dropdown module-viewport-toolbar__split" ref={snapMenuRef}>
+        <button
+          type="button"
+          className={`module-viewport-toolbar__btn${snap.positionEnabled ? " is-active" : ""}`}
+          title="Toggle move snap (hold Ctrl to invert while dragging)"
+          aria-pressed={snap.positionEnabled}
+          onClick={() => {
+            forgeModuleSettings.set({ snapPosition: !snap.positionEnabled });
+          }}
+        >
+          <i className="fa-solid fa-border-all" aria-hidden />
+          <span>Snap</span>
+        </button>
+        <button
+          type="button"
+          className={`module-viewport-toolbar__btn module-viewport-toolbar__btn--value${snapOpen ? " is-active" : ""}`}
+          title="Snap increments"
+          aria-haspopup="menu"
+          aria-expanded={snapOpen}
+          onClick={() => {
+            setSnapOpen((open) => !open);
+            setViewOpen(false);
+            setLayersOpen(false);
+          }}
+        >
+          <span>{snap.positionStep}m · {snap.angleStep}°</span>
+          <i className="fa-solid fa-caret-down module-viewport-toolbar__caret" aria-hidden />
+        </button>
+        {snapOpen ? (
+          <div className="module-viewport-toolbar__menu" role="menu" aria-label="Snap increments">
+            <button
+              type="button"
+              className={`module-viewport-toolbar__menu-item${snap.positionEnabled ? " is-checked" : ""}`}
+              role="menuitemcheckbox"
+              aria-checked={snap.positionEnabled}
+              onClick={() => forgeModuleSettings.set({ snapPosition: !snap.positionEnabled })}
+            >
+              <span>Snap Move</span>
+              <i className={`fa-solid ${snap.positionEnabled ? "fa-square-check" : "fa-square"}`} aria-hidden />
+            </button>
+            <div className="module-viewport-toolbar__menu-steps" role="group" aria-label="Move increment">
+              {POSITION_STEPS.map((step) => (
+                <button
+                  key={step}
+                  type="button"
+                  className={`module-viewport-toolbar__step${snap.positionStep === step ? " is-checked" : ""}`}
+                  role="menuitemradio"
+                  aria-checked={snap.positionStep === step}
+                  onClick={() => forgeModuleSettings.set({ snapPositionStep: step, snapPosition: true })}
+                >
+                  {step}
+                </button>
+              ))}
+            </div>
+            <div className="module-viewport-toolbar__menu-sep" role="separator" />
+            <button
+              type="button"
+              className={`module-viewport-toolbar__menu-item${snap.angleEnabled ? " is-checked" : ""}`}
+              role="menuitemcheckbox"
+              aria-checked={snap.angleEnabled}
+              onClick={() => forgeModuleSettings.set({ snapAngle: !snap.angleEnabled })}
+            >
+              <span>Snap Rotate</span>
+              <i className={`fa-solid ${snap.angleEnabled ? "fa-square-check" : "fa-square"}`} aria-hidden />
+            </button>
+            <div className="module-viewport-toolbar__menu-steps" role="group" aria-label="Rotate increment">
+              {ANGLE_STEPS.map((step) => (
+                <button
+                  key={step}
+                  type="button"
+                  className={`module-viewport-toolbar__step${snap.angleStep === step ? " is-checked" : ""}`}
+                  role="menuitemradio"
+                  aria-checked={snap.angleStep === step}
+                  onClick={() => forgeModuleSettings.set({ snapAngleStep: step, snapAngle: true })}
+                >
+                  {step}°
+                </button>
+              ))}
+            </div>
+            <div className="module-viewport-toolbar__menu-note">Hold Ctrl while dragging to invert</div>
+            <div className="module-viewport-toolbar__menu-sep" role="separator" />
+            <button
+              type="button"
+              className={`module-viewport-toolbar__menu-item${followFloor ? " is-checked" : ""}`}
+              role="menuitemcheckbox"
+              aria-checked={followFloor}
+              title="Objects on the floor stay on it while you move them across. End drops the selection to the floor."
+              onClick={() => forgeModuleSettings.set({ followFloor: !followFloor })}
+            >
+              <span>Follow Floor</span>
+              <i className={`fa-solid ${followFloor ? "fa-square-check" : "fa-square"}`} aria-hidden />
+            </button>
+          </div>
+        ) : null}
+      </div>
       <button
         type="button"
         className="module-viewport-toolbar__btn"
@@ -142,6 +236,7 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
           onClick={() => {
             setViewOpen((open) => !open);
             setLayersOpen(false);
+            setSnapOpen(false);
           }}
         >
           <i className="fa-solid fa-camera" aria-hidden />
@@ -191,6 +286,7 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
           onClick={() => {
             setLayersOpen((open) => !open);
             setViewOpen(false);
+            setSnapOpen(false);
           }}
         >
           <i className="fa-solid fa-layer-group" aria-hidden />

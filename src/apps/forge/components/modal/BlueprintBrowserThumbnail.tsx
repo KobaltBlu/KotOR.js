@@ -5,7 +5,7 @@ import {
   prefetchBlueprintThumbnailCacheHit,
   requestBlueprintThumbnail,
 } from "@apps/forge/helpers/blueprintThumbnailRenderer";
-import { ForgeState } from "@apps/forge/states/ForgeState";
+import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
 
 export interface BlueprintBrowserThumbnailProps {
   type: BlueprintType;
@@ -20,7 +20,10 @@ export const BlueprintBrowserThumbnail = function(props: BlueprintBrowserThumbna
   const [loading, setLoading] = useState(false);
   const [visible, setVisible] = useState(false);
 
-  const showPlaceholder = !isBlueprintThumbnailType(type) || !ForgeState.hasGameData;
+  // Followed rather than read once: a row drawn before the game data is in
+  // must start watching for the viewport once it arrives.
+  const hasGameData = useForgeHasGameData();
+  const showPlaceholder = !isBlueprintThumbnailType(type) || !hasGameData;
 
   useEffect(() => {
     if (showPlaceholder) {

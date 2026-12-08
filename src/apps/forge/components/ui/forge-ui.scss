@@ -73,3 +73,65 @@
   max-height: min(420px, 70vh);
   overflow: auto;
 }
+
+// Drag-to-scrub labels (inspector number fields).
+.forge-scrub-label {
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+// X / Y / Z on one row, each with a colored, scrubbable axis tag.
+.forge-vec3 {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+
+  &__axis {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    align-items: stretch;
+    background: #2a2a2a;
+    border: 1px solid #444;
+    border-radius: 2px;
+
+    &:focus-within {
+      border-color: var(--forge-accent, #3794ff);
+    }
+
+    &--x .forge-vec3__tag { background: #8c2f2f; }
+    &--y .forge-vec3__tag { background: #3b7a2e; }
+    &--z .forge-vec3__tag { background: #2f5a96; }
+  }
+
+  &__tag {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 16px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #fff;
+  }
+
+  &__input {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    padding: 2px 4px;
+    font-size: 12px;
+    color: #fff;
+    background: transparent;
+    border: 0;
+    outline: none;
+    -moz-appearance: textfield;
+
+    &::-webkit-outer-spin-button,
+    &::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+  }
+}

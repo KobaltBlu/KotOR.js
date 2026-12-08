@@ -122,6 +122,17 @@ export function ModuleSettingsPage() {
           onChange={(value) => setModuleSettings({ snapAngle: value })}
         />
       </SettingRow>
+      <SettingRow
+        label="Follow floor"
+        description="Objects on the floor stay on it while the move gizmo drags them across. Objects placed above it keep their height."
+        keywords={["module", "floor", "walkmesh", "move", "ground"]}
+      >
+        <ForgeCheckbox
+          label=""
+          value={settings.followFloor}
+          onChange={(value) => setModuleSettings({ followFloor: value })}
+        />
+      </SettingRow>
 
       <h4 className="forge-settings-page__subtitle">Helpers</h4>
       {MODULE_HELPER_TYPES.map((key) => (

@@ -1,10 +1,13 @@
 import React, { useState, useCallback, memo, useMemo, useEffect, CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { SceneGraphNode, SceneGraphNodeEventListenerTypes } from "@apps/forge/SceneGraphNode";
 import { SceneGraphTreeViewManager } from "@apps/forge/managers/SceneGraphTreeViewManager";
 import { ForgeTreeView } from "@apps/forge/components/treeview/ForgeTreeView";
 import { ListItemNode } from "@apps/forge/components/treeview/ListItemNode";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
+import { useContextMenu } from "@apps/forge/components/common/ContextMenu";
+import { selectionMenuItems } from "@apps/forge/components/tabs/tab-module-editor/selectionMenuItems";
 import { GroupType } from "@apps/forge/UI3DRenderer";
 import * as KotOR from "@apps/forge/KotOR";
 
@@ -45,9 +48,11 @@ export const SceneGraphTreeView = function (props: SceneGraphTreeViewProps) {
     const bump = () => setValidationTick((n) => n + 1);
     props.tab.addEventListener('onSelectionChanged', bump);
     props.tab.addEventListener('onModuleLoaded', bump);
+    props.tab.addEventListener('onObjectStateChanged', bump);
     return () => {
       props.tab?.removeEventListener('onSelectionChanged', bump);
       props.tab?.removeEventListener('onModuleLoaded', bump);
+      props.tab?.removeEventListener('onObjectStateChanged', bump);
     };
   }, [props.tab]);
 
@@ -173,10 +178,11 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     }
   }, [node, onNameChange, onExpandStateChange, onNodesChange, onSelectStateChange]);
 
-  const handleClick = useCallback(() => {
+  const handleClick = useCallback((event?: React.MouseEvent) => {
     const forge = node.data instanceof ForgeGameObject ? node.data : undefined;
     if(forge && tab){
-      tab.selectGameObject(forge, false);
+      // Ctrl/Cmd+click toggles, Shift+click adds, as in the viewport.
+      tab.clickSelect(forge, { add: !!event?.shiftKey, toggle: !!(event?.ctrlKey || event?.metaKey) });
       return;
     }
     if(typeof node.onClick === 'function'){
@@ -195,9 +201,18 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     }
   }, [manager, node]);
 
+  const { showContextMenu, ContextMenuComponent } = useContextMenu();
+
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
-    // Add context menu logic if needed
-  }, []);
+    const forge = node.data instanceof ForgeGameObject ? node.data : undefined;
+    if(!forge || !tab) return;
+    // Act on the row that was right-clicked, keeping a selection it is part of.
+    if(!tab.selectedGameObjects.includes(forge) && tab.selectedGameObject !== forge){
+      tab.selectGameObject(forge);
+    }
+    const items = selectionMenuItems(tab);
+    if(items.length) showContextMenu(e.clientX, e.clientY, items);
+  }, [node, tab, showContextMenu]);
 
   const handleSelect = useCallback((nodeId: string) => {
     handleClick();
@@ -228,14 +243,46 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     'data-path': node.data?.path,
   };
 
-  const labelContent = badge ? (
+  // Category rows (Creatures, Doors, ...) show how many objects they hold.
+  const isCategory = !!tab && depth === 1 && !(node.data instanceof ForgeGameObject);
+  const labelContent = badge || isCategory ? (
     <span className="scene-graph-node-label">
       <span>{node.name}</span>
-      <span className={`scene-graph-node-badge scene-graph-node-badge--${badge.kind}`}>{badge.text}</span>
+      {isCategory ? <span className="scene-graph-node-count">{nodes.length}</span> : null}
+      {badge ? <span className={`scene-graph-node-badge scene-graph-node-badge--${badge.kind}`}>{badge.text}</span> : null}
     </span>
   ) : undefined;
 
+  // Eye and lock toggles: an object's own, or a category's for all it holds.
+  const toggleTargets = tab
+    ? (node.data instanceof ForgeGameObject
+      ? [node.data]
+      : (isCategory ? nodes.map((child) => child.data).filter((data): data is ForgeGameObject => data instanceof ForgeGameObject) : []))
+    : [];
+  const hiddenCount = tab ? toggleTargets.filter((object) => tab.isObjectHidden(object)).length : 0;
+  const lockedCount = tab ? toggleTargets.filter((object) => tab.isObjectLocked(object)).length : 0;
+  const actions = tab && toggleTargets.length ? (
+    <>
+      <SceneGraphToggle
+        icon={hiddenCount ? 'fa-eye-slash' : 'fa-eye'}
+        count={hiddenCount}
+        total={toggleTargets.length}
+        title={hiddenCount === toggleTargets.length ? 'Show in viewport (Alt+H shows all)' : 'Hide in viewport (H)'}
+        onToggle={() => tab.setObjectsHidden(toggleTargets, hiddenCount !== toggleTargets.length)}
+      />
+      <SceneGraphToggle
+        icon={lockedCount ? 'fa-lock' : 'fa-lock-open'}
+        count={lockedCount}
+        total={toggleTargets.length}
+        title={lockedCount === toggleTargets.length ? 'Unlock: clickable in the viewport' : 'Lock: viewport clicks pass through'}
+        onToggle={() => tab.setObjectsLocked(toggleTargets, lockedCount !== toggleTargets.length)}
+      />
+    </>
+  ) : undefined;
+  const rowHidden = node.data instanceof ForgeGameObject && hiddenCount > 0;
+
   return (
+    <>
     <ListItemNode
       id={node.id.toString()}
       name={node.name}
@@ -246,6 +293,8 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
       icon={node.icon}
       iconType={hasChildren ? 'folder' : 'file'}
       labelContent={labelContent}
+      actions={actions}
+      className={rowHidden ? 'scene-graph-hidden' : ''}
       onToggle={handleToggle}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
@@ -255,5 +304,28 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     >
       {childNodes}
     </ListItemNode>
+    {ContextMenuComponent ? createPortal(ContextMenuComponent, document.body) : null}
+    </>
   );
 });
+
+/**
+ * A hide or lock toggle on a scene tree row. On a category it shows whether
+ * all, some (dimmed) or none of the objects in it are hidden or locked.
+ */
+function SceneGraphToggle(props: { icon: string; count: number; total: number; title: string; onToggle: () => void }) {
+  const state = props.count === 0 ? '' : props.count === props.total ? 'is-on' : 'is-mixed';
+  return (
+    <button
+      type="button"
+      className={`scene-graph-toggle ${state}`.trim()}
+      title={props.title}
+      aria-pressed={props.count === props.total}
+      onClick={(event) => { event.stopPropagation(); props.onToggle(); }}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+    >
+      <i className={`fa-solid ${props.icon}`} aria-hidden />
+    </button>
+  );
+}

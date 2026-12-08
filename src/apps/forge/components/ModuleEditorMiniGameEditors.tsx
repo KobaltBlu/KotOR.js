@@ -10,7 +10,7 @@ import { ForgeMGPlayer } from "@apps/forge/module-editor/ForgeMGPlayer";
 import { ForgeMGEnemy } from "@apps/forge/module-editor/ForgeMGEnemy";
 import { ForgeMGGunBank } from "@apps/forge/module-editor/ForgeMGGunBank";
 import { ForgeMGObstacle } from "@apps/forge/module-editor/ForgeMGObstacle";
-import { IModelListItem } from "@core/interface/module/minigame/IModelListItem";
+import type { IModelListItem } from "@core/interface/module/minigame/IModelListItem";
 import { ForgeNumberField } from "@apps/forge/components/ui";
 
 type MarkFn = (coalesceKey?: string) => void;

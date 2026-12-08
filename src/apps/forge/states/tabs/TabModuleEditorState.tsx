@@ -5,6 +5,10 @@ import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Box3, Color, type Intersection, MathUtils, Plane, Raycaster, Vector2, Vector3 } from "@math";
 import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
+import { FloorFollower, floorBelow } from "@apps/forge/module-editor/floorFollow";
+import { cameraFacing, type PreviewSpawnPoint } from "@apps/forge/module-editor/previewSpawn";
+import { wrapAngle } from "@apps/forge/module-editor/angles";
+import { humanizeKey, objectsLabel } from "@apps/forge/helpers/historyLabels";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 import { Project } from "@apps/forge/Project";
@@ -51,7 +55,8 @@ import { AssetIndexService } from "@apps/forge/module-editor/assets/AssetIndexSe
 import { ModuleValidationService } from "@apps/forge/module-editor/validation/ModuleValidationService";
 import { ModuleRecovery } from "@apps/forge/module-editor/recovery/ModuleRecovery";
 import { ModuleExtensionRegistry } from "@apps/forge/module-editor/extensions/ModuleExtensionTypes";
-import type { ValidationReport } from "@apps/forge/module-editor/validation/ModuleValidationTypes";
+import type { ValidationIssue, ValidationReport } from "@apps/forge/module-editor/validation/ModuleValidationTypes";
+import { executeCommand } from "@apps/forge/commands/forgeCommands";
 import type { ScreenRect } from "@apps/forge/module-editor/kernel/PickService";
 import { EditorMode } from "@apps/forge/module-editor/kernel/EditorMode";
 import type { EditorCommandDescriptor } from "@apps/forge/module-editor/kernel/EditorCommand";
@@ -104,11 +109,32 @@ function isSceneNode(object: unknown): object is KotOR.Gpu.Node {
   return !!object && (object as { isObject3D?: boolean }).isObject3D === true;
 }
 
+/** The game object a picked node belongs to (the object itself, or an ancestor's). */
+function forgeGameObjectOf(picked: unknown): ForgeGameObject | undefined {
+  if(picked instanceof ForgeGameObject) return picked;
+  if(!isSceneNode(picked)) return undefined;
+  for(let node: KotOR.Gpu.Node | null = picked; node; node = node.parent){
+    if(node.userData?.forgeGameObject instanceof ForgeGameObject) return node.userData.forgeGameObject;
+  }
+  return undefined;
+}
+
+/**
+ * Copied GIT instances, shared by every module editor so objects can be pasted
+ * into another module. Each is a snapshot taken when copied.
+ */
+const moduleClipboard: { items: { type: GameObjectType; instance: KotOR.GFFStruct }[]; pastes: number } = {
+  items: [],
+  pastes: 0,
+};
+
 /** Area object lists, in a fixed order, for finding an object again after a rebuild. */
 const AREA_OBJECT_LISTS = [
   'cameras', 'creatures', 'doors', 'encounters', 'items', 'placeables',
   'rooms', 'sounds', 'stores', 'triggers', 'waypoints',
 ] as const;
+
+const UP_AXIS = new Vector3(0, 0, 1);
 
 export class TabModuleEditorState extends TabState {
 
@@ -117,9 +143,6 @@ export class TabModuleEditorState extends TabState {
   selectedGameObjectType: GameObjectType | undefined;
   selectedBlueprintResRef: string = '';
   tabMode: ModuleEditorTabMode = ModuleEditorTabMode.EDIT;
-  snapEnabled: boolean = true;
-  snapPosition: number = 0.25;
-  snapAngleDeg: number = 15;
   /** Stay in place mode after each placement (Esc cancels; Shift+click one-shots). */
   placeSticky: boolean = true;
   lastBlueprintByType: Partial<Record<GameObjectType, string>> = {};
@@ -129,6 +152,8 @@ export class TabModuleEditorState extends TabState {
   previewSpawnMode: 'entry' | 'camera' | 'waypoint' = 'entry';
   /** Non-permanent warp waypoint tag for preview (area-transition style). */
   previewWarpWaypointTag: string | null = null;
+  /** Where Play From Here starts the player, until the preview stops (wins over the spawn mode). */
+  previewSpawnOverride: PreviewSpawnPoint | null = null;
   private ghostBoundsToken: number = 0;
 
   ui3DRenderer: UI3DRenderer;
@@ -148,6 +173,8 @@ export class TabModuleEditorState extends TabState {
   selectedEntryPoint: boolean = false;
   previewPosition: Vector3 = new Vector3();
   previewValid: boolean = false;
+  /** Whether the cursor has been over the viewport since Place mode began (before that, validity is unknown). */
+  previewAimed: boolean = false;
   
   // Selected game object
   selectedGameObject: ForgeGameObject | undefined;
@@ -159,6 +186,10 @@ export class TabModuleEditorState extends TabState {
   private multiSelectPrevPos: Vector3 = new Vector3();
   private multiSelectPrevRotZ: number = 0;
   private multiSelectTracking: boolean = false;
+  /** Casts straight down onto the room walkmeshes. */
+  private floorRay = new Raycaster();
+  /** Objects (or the entry marker) that keep to the floor during the current move drag. */
+  private floorFollower = new FloorFollower<KotOR.Gpu.Node>((x, y, fromZ) => this.castFloorDown(x, y, fromZ));
 
   /** Phase 0+ editor kernel services. */
   readonly commandHistory = new CommandHistory();
@@ -179,6 +210,10 @@ export class TabModuleEditorState extends TabState {
   lastValidation: ValidationReport | undefined;
   private autosaveTimer: ReturnType<typeof setInterval> | undefined;
   private marqueeStart: { x: number; y: number } | null = null;
+  /** Objects hidden in the viewport (editor state, never saved to the module). */
+  readonly hiddenObjects = new Set<ForgeGameObject>();
+  /** Objects viewport clicks and marquees pass through (editor state, never saved). */
+  readonly lockedObjects = new Set<ForgeGameObject>();
   private marqueeCurrent: { x: number; y: number } | null = null;
   private pendingFocusEntry = false;
   
@@ -187,7 +222,32 @@ export class TabModuleEditorState extends TabState {
   private onModuleHelpersChange = (): void => {
     this.visibilityService.loadFromSettings();
     this.applyModuleHelperVisibility();
+    this.syncSnapFromSettings();
   };
+
+  /** Snap toggles and steps follow the settings, from the toolbar or the settings page. */
+  private syncSnapFromSettings(): void {
+    const settings = forgeModuleSettings.get();
+    this.toolService.setSnap({
+      positionEnabled: settings.snapPosition,
+      positionStep: settings.snapPositionStep,
+      angleEnabled: settings.snapAngle,
+      angleStep: settings.snapAngleStep,
+    });
+    this.applySnapToControls();
+  }
+
+  /** Give the gizmo the snap in effect now (Ctrl inverts it while held). */
+  private applySnapToControls(): void {
+    const controls = this.ui3DRenderer?.transformControls as any;
+    if(!controls){
+      return;
+    }
+    const snap = this.toolService.getSnap();
+    const active = this.toolService.isSnapActive(this.ctrlSnapToggle);
+    controls.setTranslationSnap?.(active.position ? snap.positionStep : null);
+    controls.setRotationSnap?.(active.angle ? MathUtils.degToRad(snap.angleStep) : null);
+  }
 
   constructor(options: BaseTabStateOptions = {}){
     super(options);
@@ -197,10 +257,26 @@ export class TabModuleEditorState extends TabState {
     // Create UI3DRenderer first
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
+    // Viewport clicks pass through locked objects.
+    this.ui3DRenderer.unpickableRoots = () => [...this.lockedObjects].map((object) => object.container);
     // View presets and Fit frame the walkable area, not the backdrop rooms around it.
     this.ui3DRenderer.sceneBoundsProvider = (out) => !!this.module?.area?.walkableBounds(out);
+    // Overviews (Fit Scene, Isometric, Top) face the way the player enters.
+    this.ui3DRenderer.viewHeadingProvider = () => {
+      const dirX = this.module?.entryDirectionX ?? 0;
+      const dirY = this.module?.entryDirectionY ?? 0;
+      return Math.hypot(dirX, dirY) > 1e-4 ? Math.atan2(dirY, dirX) : null;
+    };
     // Camera view keys are handled here too, so they work without the canvas focused.
     this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'x', ...CAMERA_VIEW_PRESETS.map((preset) => preset.shortcut)]);
+    this.ui3DRenderer.setFlyNavigation(true);
+    // The fly speed is kept between sessions; save it once a fly ends.
+    this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onFlyChange', () => {
+      const controls = this.ui3DRenderer.orbitControls;
+      if(controls && !controls.flying && controls.flySpeed !== forgeModuleSettings.get().flySpeed){
+        forgeModuleSettings.set({ flySpeed: controls.flySpeed });
+      }
+    });
     this.applyModuleHelperVisibility();
     forgeModuleSettings.addListener(this.onModuleHelpersChange);
     
@@ -235,6 +311,7 @@ export class TabModuleEditorState extends TabState {
     
     // Listen for keyboard events (Delete key to remove selected object)
     this.addEventListener('onKeyDown', this.onKeyDown.bind(this));
+    this.addEventListener('onHistoryChanged', this.scheduleRevalidation);
     this.addEventListener('onKeyUp', this.onKeyUp.bind(this));
 
     // Add ground mesh and ghost preview to scene when scene is available
@@ -266,6 +343,14 @@ export class TabModuleEditorState extends TabState {
     // Also listen for when canvas is attached (which calls buildScene and ensures scene is ready)
     this.ui3DRenderer.addEventListener('onCanvasAttached', () => {
       addMeshesToScene();
+      const canvas = this.ui3DRenderer.canvas;
+      if(canvas && !canvas.dataset.hoverClears){
+        canvas.dataset.hoverClears = '1';
+        canvas.addEventListener('mouseleave', () => {
+          this.#hoverPickNext = undefined;
+          this.setHoveredObject(undefined);
+        });
+      }
       if (this.pendingFocusEntry) {
         this.focusCameraOnModuleEntry();
       }
@@ -286,15 +371,22 @@ export class TabModuleEditorState extends TabState {
       if (!controls) {
         return;
       }
+      this.applySnapToControls();
+      if(this.ui3DRenderer.orbitControls){
+        this.ui3DRenderer.orbitControls.flySpeed = forgeModuleSettings.get().flySpeed;
+      }
       controls.addEventListener('change', this.onTransformControlsChange.bind(this));
       controls.addEventListener('mouseDown', () => {
         this.beginMultiSelectTransformTracking();
+        this.beginFloorFollow();
         // Gizmo / vertex-handle drag must not complete as a marquee selection.
         this.cancelMarquee();
       });
       controls.addEventListener('dragging-changed', (event: any) => {
         if (event.value === true) {
           this.cancelMarquee();
+        }else{
+          this.floorFollower.clear();
         }
       });
     };
@@ -314,15 +406,7 @@ export class TabModuleEditorState extends TabState {
 
   private initEditorKernel(): void {
     const settings = forgeModuleSettings.get();
-    this.snapEnabled = settings.snapPosition;
-    this.snapPosition = settings.snapPositionStep;
-    this.snapAngleDeg = settings.snapAngleStep;
-    this.toolService.setSnap({
-      positionEnabled: settings.snapPosition,
-      positionStep: settings.snapPositionStep,
-      angleEnabled: settings.snapAngle,
-      angleStep: settings.snapAngleStep,
-    });
+    this.syncSnapFromSettings();
     this.toolService.setSpace(settings.transformSpace);
     this.visibilityService.loadFromSettings();
     this.restartAutosaveTimer();
@@ -390,6 +474,70 @@ export class TabModuleEditorState extends TabState {
       }
     }
   }
+
+  /** The live objects an issue is about (those still in the area). */
+  issueObjects(issue: ValidationIssue): ForgeGameObject[] {
+    const area = this.module?.area;
+    if(!area || !issue.objects?.length) return [];
+    const present = new Set(AREA_OBJECT_LISTS.flatMap((list) => area[list] as ForgeGameObject[]));
+    return issue.objects.filter((object) => present.has(object));
+  }
+
+  /** Select what an issue is about and frame it, as clicking a problem does in other editors. */
+  selectIssueObjects(issue: ValidationIssue): boolean {
+    const objects = this.issueObjects(issue).filter((object) => !this.hiddenObjects.has(object));
+    if(!objects.length) return false;
+    objects.forEach((object, i) => this.selectGameObject(object, i > 0));
+    this.focusSelection();
+    return true;
+  }
+
+  /** Apply an issue's quick fix as one undoable step, then check the module again. */
+  async applyValidationFix(issue: ValidationIssue): Promise<void> {
+    const fix = issue.fix;
+    const area = this.module?.area;
+    if(!fix || !area) return;
+    switch(fix.kind){
+      case 'rename-tags': {
+        const renames = [...fix.renames].filter(([object]) => this.issueObjects({ ...issue, objects: [object] }).length);
+        if(!renames.length) break;
+        for(const [object, tag] of renames) (object as unknown as { tag: string }).tag = tag;
+        this.updateFile({ label: renames.length > 1 ? `Rename ${renames.length} Tags` : `Rename Tag to ${renames[0][1]}` });
+        this.processEventListener('onObjectStateChanged', []);
+        break;
+      }
+      case 'delete-objects': {
+        const objects = this.issueObjects(issue);
+        if(!objects.length) break;
+        objects.forEach((object, i) => this.selectGameObject(object, i > 0));
+        await this.deleteSelectedGameObject();
+        break;
+      }
+      case 'create-layout': {
+        const label = area.layout ? 'Create VIS' : 'Create Layout';
+        if(area.layout) area.syncLayoutAndVisInMemory();
+        else area.ensureLayout();
+        this.updateFile({ label });
+        break;
+      }
+      case 'compile-scripts':
+        await executeCommand('forge.project.compileAllNss');
+        break;
+    }
+    await this.validateModule();
+  }
+
+  #revalidateTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Once the module has been validated, check it again shortly after each edit, undo or redo. */
+  private scheduleRevalidation = (): void => {
+    if(!this.lastValidation) return;
+    clearTimeout(this.#revalidateTimer);
+    this.#revalidateTimer = setTimeout(() => {
+      this.#revalidateTimer = undefined;
+      void this.validateModule();
+    }, 600);
+  };
 
   async validateModule(): Promise<ValidationReport> {
     const report = await this.validationService.validateModule(this.module);
@@ -525,7 +673,7 @@ export class TabModuleEditorState extends TabState {
       ...(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT
         ? []
         : (area.rooms || [])),
-    ].filter((object) => PickService.isWorldVisible(object.container));
+    ].filter((object) => PickService.isWorldVisible(object.container) && !this.lockedObjects.has(object));
     this.spatialPickIndex.rebuild(objects);
     return objects;
   }
@@ -708,11 +856,11 @@ export class TabModuleEditorState extends TabState {
     if(this.tabMode === ModuleEditorTabMode.PREVIEW){
       return;
     }
-    const controls = this.ui3DRenderer.transformControls as any;
-    const snapping = this.ctrlSnapToggle ? !this.snapEnabled : this.snapEnabled;
-    controls.setTranslationSnap?.(snapping ? this.snapPosition : null);
-    controls.setRotationSnap?.(snapping ? MathUtils.degToRad(this.snapAngleDeg) : null);
+    this.applySnapToControls();
     if(this.selectedEntryPoint && this.module){
+      if((this.ui3DRenderer.transformControls as any).dragging){
+        this.keepFollowersOnFloor();
+      }
       this.module.entryX = this.entryMarker.position.x;
       this.module.entryY = this.entryMarker.position.y;
       this.module.entryZ = this.entryMarker.position.z;
@@ -733,7 +881,7 @@ export class TabModuleEditorState extends TabState {
 
     // Room world positions live in LYT; only sync while the user is dragging
     // (attach/detach also fires `change` and must not invent a zeroed layout).
-    const dragging = !!controls.dragging;
+    const dragging = !!(this.ui3DRenderer.transformControls as any).dragging;
     if(dragging && this.selectedGameObject instanceof ForgeRoom && this.module?.area){
       this.module.area.ensureLayout();
       this.module.area.syncLayoutAndVisInMemory();
@@ -741,8 +889,149 @@ export class TabModuleEditorState extends TabState {
 
     if(dragging){
       this.applyMultiSelectTransformDelta();
+      this.keepFollowersOnFloor();
       this.updateFile({ coalesceKey: 'transform' });
     }
+  }
+
+  /** Height of the first room walkmesh below (x, y, fromZ), or null if there is none. */
+  private castFloorDown(x: number, y: number, fromZ: number): number | null {
+    const area = this.module?.area;
+    if(!area){
+      return null;
+    }
+    this.floorRay.set(new Vector3(x, y, fromZ), new Vector3(0, 0, -1));
+    const hit = area.raycastWalkmeshes(this.floorRay);
+    return hit ? hit.point.z : null;
+  }
+
+  /**
+   * What floor commands act on: the entry marker when it is selected, else the
+   * selected objects. Rooms are left out, as they hold the floor.
+   */
+  private floorTargets(): KotOR.Gpu.Node[] {
+    if(this.selectedEntryPoint){
+      return this.entryMarker ? [this.entryMarker] : [];
+    }
+    const objects = this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+    return objects
+      .filter((object) => !(object instanceof ForgeRoom) && object.container)
+      .map((object) => object.container);
+  }
+
+  /**
+   * At the start of a move along X, Y or the XY plane, note which targets stand
+   * on the floor so they can keep to it. Targets above it keep their height.
+   */
+  private beginFloorFollow(): void {
+    this.floorFollower.clear();
+    const controls = this.ui3DRenderer.transformControls as any;
+    const axis: string | null = controls?.axis ?? null;
+    if(!forgeModuleSettings.get().followFloor || controls?.mode !== 'translate' || !axis || axis.includes('Z')){
+      return;
+    }
+    for(const target of this.floorTargets()){
+      this.floorFollower.addIfOnFloor(target, target.position.x, target.position.y, target.position.z);
+    }
+  }
+
+  /** Sets each floor follower's height to the floor under it. */
+  private keepFollowersOnFloor(): void {
+    if(!this.floorFollower.size){
+      return;
+    }
+    // The gizmo moves the primary object in a plane through its starting point,
+    // so its raw height is what multi-select deltas are measured against.
+    const primary = this.selectedGameObject?.container;
+    const rawPrimaryZ = primary ? primary.position.z : undefined;
+    for(const target of this.floorTargets()){
+      const height = this.floorFollower.heightAt(target, target.position.x, target.position.y);
+      if(height === undefined){
+        continue;
+      }
+      target.position.z = height;
+      target.updateMatrixWorld(true);
+    }
+    if(rawPrimaryZ !== undefined && this.multiSelectTracking){
+      this.multiSelectPrevPos.z = rawPrimaryZ;
+    }
+  }
+
+  /**
+   * Moves the selection (or the entry marker) straight down onto the walkmesh,
+   * or up onto it if sunk into the floor. Returns how many moved; one undo step.
+   */
+  dropSelectionToFloor(): number {
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW){
+      return 0;
+    }
+    let moved = 0;
+    for(const target of this.floorTargets()){
+      const floor = floorBelow(target.position.x, target.position.y, target.position.z, (x, y, z) => this.castFloorDown(x, y, z));
+      if(floor === null || Math.abs(floor - target.position.z) < 1e-4){
+        continue;
+      }
+      target.position.z = floor;
+      target.updateMatrixWorld(true);
+      moved++;
+    }
+    if(!moved){
+      return 0;
+    }
+    const what = this.selectedEntryPoint ? 'Module Entry' : this.selectionHistoryName();
+    if(this.selectedEntryPoint && this.module){
+      this.module.entryZ = this.entryMarker.position.z;
+    }
+    this.updateFile({ label: `Drop ${what} to Floor` });
+    return moved;
+  }
+
+  /** The [ and ] turn: the angle snap step. */
+  rotateStepDegrees(): number {
+    return forgeModuleSettings.get().snapAngleStep;
+  }
+
+  /**
+   * Turn the selection about the vertical axis by `degrees` (positive turns
+   * left, counter-clockwise seen from above): each object in place, as the
+   * rotate gizmo turns a multi-selection, or the module entry marker. Rooms
+   * keep their MDL orientation. Repeated turns make one undo step. Returns
+   * how many things turned.
+   */
+  rotateSelectionBy(degrees: number): number {
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW || !degrees){
+      return 0;
+    }
+    const radians = MathUtils.degToRad(degrees);
+    if(this.selectedEntryPoint && this.module){
+      this.entryMarker.rotation.z = wrapAngle(this.entryMarker.rotation.z + radians);
+      this.entryMarker.updateMatrixWorld(true);
+      this.module.entryDirectionX = Math.cos(this.entryMarker.rotation.z);
+      this.module.entryDirectionY = Math.sin(this.entryMarker.rotation.z);
+      this.updateFile({ coalesceKey: 'rotate-key', label: 'Rotate Module Entry' });
+      return 1;
+    }
+    const objects = (this.selectedGameObjects.length ? this.selectedGameObjects : [this.selectedGameObject])
+      .filter((object): object is ForgeGameObject => !!object && !(object instanceof ForgeRoom));
+    for(const object of objects){
+      object.container.rotateOnWorldAxis(UP_AXIS, radians);
+      if(object instanceof ForgeCamera){
+        object.syncAuthoredFieldsFromDisplayPose();
+      }else{
+        object.rotation.z = wrapAngle(object.rotation.z);
+      }
+      object.container.updateMatrixWorld(true);
+    }
+    if(!objects.length){
+      return 0;
+    }
+    if(this.selectedGameObject){
+      this.multiSelectPrevRotZ = this.selectedGameObject.rotation.z;
+    }
+    this.updateFile({ coalesceKey: 'rotate-key', label: `Rotate ${this.selectionHistoryName(objects)}` });
+    return objects.length;
   }
 
   private beginMultiSelectTransformTracking(): void {
@@ -802,7 +1091,51 @@ export class TabModuleEditorState extends TabState {
   onMouseMove(event: MouseEvent){
     // Update ghost preview only when mouse moves
     if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
+      this.previewAimed = true;
       this.updateGhostPreview();
+    }
+    // Hover outline: only while no button is held (not during orbit, pan or gizmo drags).
+    if(
+      this.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT &&
+      this.tabMode !== ModuleEditorTabMode.PREVIEW &&
+      event.buttons === 0 &&
+      event.target === this.ui3DRenderer.canvas
+    ){
+      this.queueHoverPick(event.clientX, event.clientY);
+    }else{
+      this.setHoveredObject(undefined);
+    }
+  }
+
+  #hoverPickBusy = false;
+  #hoverPickNext: { x: number; y: number } | undefined;
+
+  /** Pick what is under the cursor for the hover outline, one GPU pick at a time. */
+  private queueHoverPick(clientX: number, clientY: number): void {
+    this.#hoverPickNext = { x: clientX, y: clientY };
+    if(this.#hoverPickBusy) return;
+    this.#hoverPickBusy = true;
+    void (async () => {
+      try{
+        while(this.#hoverPickNext){
+          const { x, y } = this.#hoverPickNext;
+          this.#hoverPickNext = undefined;
+          const canvas = this.ui3DRenderer.canvas;
+          if(!canvas) break;
+          const rect = canvas.getBoundingClientRect();
+          const picked = await this.ui3DRenderer.pickSelectableAt(x - rect.left, y - rect.top);
+          this.setHoveredObject(this.pickableGameObjectOf(picked));
+        }
+      }finally{
+        this.#hoverPickBusy = false;
+      }
+    })();
+  }
+
+  /** Outline `object` as hovered (undefined clears it). */
+  setHoveredObject(object: ForgeGameObject | undefined): void {
+    if(this.highlightService.setHovered(object)){
+      this.ui3DRenderer.noteInteraction();
     }
   }
 
@@ -938,6 +1271,7 @@ export class TabModuleEditorState extends TabState {
       mode = TabModuleEditorControlMode.TRANSFORM_CONTROL;
     }
 
+    if(mode !== this.controlMode) this.previewAimed = false;
     this.controlMode = mode;
 
     const isTransformTool = 
@@ -1024,22 +1358,54 @@ export class TabModuleEditorState extends TabState {
       }
     }
     
-    // Otherwise, select the game object
-    if(gameObject instanceof ForgeGameObject){
-      this.selectGameObject(gameObject, this.shiftSelecting);
-    } else if(isSceneNode(gameObject)){
-      // Try to find ForgeGameObject from userData
-      let current: KotOR.Gpu.Node | null = gameObject;
-      while(current){
-        if(current.userData?.forgeGameObject instanceof ForgeGameObject){
-          this.selectGameObject(current.userData.forgeGameObject);
-          return;
-        }
-        current = current.parent;
-      }
-      this.selectGameObject(undefined);
-    } else {
-      this.selectGameObject(undefined);
+    // Otherwise, select the game object: Shift adds, Ctrl toggles, and a
+    // modified click on empty space keeps the selection.
+    const picked = this.pickableGameObjectOf(gameObject);
+    this.clickSelect(picked, { add: this.shiftSelecting, toggle: this.ctrlSnapToggle });
+  }
+
+  /**
+   * Select from a click in the viewport or scene tree: `toggle` (Ctrl) adds
+   * or removes the object, `add` (Shift) adds it, and either one keeps the
+   * selection when nothing was clicked.
+   */
+  clickSelect(gameObject: ForgeGameObject | undefined, modifiers: { add?: boolean; toggle?: boolean } = {}): void {
+    if(!gameObject){
+      if(!modifiers.add && !modifiers.toggle) this.selectGameObject(undefined);
+      return;
+    }
+    if(modifiers.toggle){
+      this.toggleGameObjectSelection(gameObject);
+    }else{
+      this.selectGameObject(gameObject, !!modifiers.add);
+    }
+  }
+
+  /**
+   * Right-click: select the object under the cursor unless it is already in
+   * the selection (so the menu acts on what was clicked). Rooms and empty
+   * space keep the selection, so right-clicking the floor still offers Add.
+   */
+  selectForContextMenu(picked: unknown): void {
+    const gameObject = this.pickableGameObjectOf(picked);
+    if(!gameObject || gameObject instanceof ForgeRoom) return;
+    if(this.selectedGameObjects.includes(gameObject) || this.selectedGameObject === gameObject) return;
+    this.selectGameObject(gameObject);
+  }
+
+  /** Add `gameObject` to the selection, or take it out if it is already in. */
+  toggleGameObjectSelection(gameObject: ForgeGameObject): void {
+    const current = this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+    if(!current.includes(gameObject)){
+      this.selectGameObject(gameObject, true);
+      return;
+    }
+    const rest = current.filter((object) => object !== gameObject);
+    this.selectGameObject(rest[0]);
+    for(let i = 1; i < rest.length; i++){
+      this.selectGameObject(rest[i], true);
     }
   }
 
@@ -1056,11 +1422,16 @@ export class TabModuleEditorState extends TabState {
     }
     if(event.key === 'Control'){
       this.ctrlSnapToggle = true;
+      this.applySnapToControls();
     }
     if(event.key === 'Shift'){
       this.shiftSelecting = true;
     }
     if(event.key.toLowerCase() === 'p' && !(event.ctrlKey || event.metaKey || event.altKey)){
+      if(event.shiftKey && this.tabMode !== ModuleEditorTabMode.PREVIEW){
+        this.playFromCamera();
+        return;
+      }
       void this.setPreviewMode(this.tabMode !== ModuleEditorTabMode.PREVIEW);
       return;
     }
@@ -1090,7 +1461,30 @@ export class TabModuleEditorState extends TabState {
       this.setControlMode(TabModuleEditorControlMode.SELECT);
       return;
     }
+    if(event.key === 'Escape' && (this.selectedGameObject || this.selectedGameObjects.length || this.selectedEntryPoint)){
+      // Esc clears the selection, as in other editors.
+      this.selectedEntryPoint = false;
+      this.selectGameObject(undefined);
+      this.ui3DRenderer.transformControls.detach();
+      return;
+    }
     // Tool keys are plain keys: Ctrl/Alt/Cmd chords belong to the app and browser.
+    if((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey){
+      // Editing chords: duplicate, copy, cut, paste and select all.
+      const chordKey = event.key.toLowerCase();
+      const actions: Record<string, () => void> = {
+        d: () => this.duplicateSelectedGameObjects(),
+        c: () => { this.copySelection(); },
+        x: () => { void this.cutSelection(); },
+        v: () => this.pasteClipboard(),
+        a: () => this.selectAllObjects(),
+      };
+      if(actions[chordKey]){
+        event.preventDefault();
+        actions[chordKey]();
+        return;
+      }
+    }
     const chord = event.ctrlKey || event.metaKey || event.altKey;
     const key = chord ? '' : event.key.toLowerCase();
     const viewPreset = key ? CAMERA_VIEW_PRESETS.find((preset) => preset.shortcut === key) : undefined;
@@ -1112,6 +1506,19 @@ export class TabModuleEditorState extends TabState {
       }else{
         this.focusSelection();
       }
+    }else if(event.code === 'KeyH' && !event.ctrlKey && !event.metaKey && !event.shiftKey){
+      // H hides the selection, Alt+H shows everything hidden.
+      event.preventDefault();
+      if(event.altKey) this.revealAllObjects();
+      else this.hideSelection();
+    }else if(event.key === 'End' && !chord){
+      event.preventDefault();
+      this.dropSelectionToFloor();
+    }else if((event.code === 'BracketLeft' || event.code === 'BracketRight') && !chord){
+      // [ turns left (counter-clockwise from above), ] right; Shift turns 90°.
+      event.preventDefault();
+      const step = event.shiftKey ? 90 : this.rotateStepDegrees();
+      this.rotateSelectionBy(event.code === 'BracketLeft' ? step : -step);
     }else if(key === 'x'){
       // Cameras author Pitch/Orientation in world space; do not toggle to local.
       if(
@@ -1141,13 +1548,14 @@ export class TabModuleEditorState extends TabState {
     }
     if(event.key === 'Control'){
       this.ctrlSnapToggle = false;
+      this.applySnapToControls();
     }
     if(event.key === 'Shift'){
       this.shiftSelecting = false;
     }
   }
 
-  async deleteSelectedGameObject(): Promise<void> {
+  async deleteSelectedGameObject(verb: string = 'Delete'): Promise<void> {
     if(!this.module?.area){
       return;
     }
@@ -1157,6 +1565,7 @@ export class TabModuleEditorState extends TabState {
     if(!targets.length){
       return;
     }
+    const label = `${verb} ${this.selectionHistoryName(targets)}`;
     let touchedRoom = false;
     for(let i = 0; i < targets.length; i++){
       if(targets[i] instanceof ForgeRoom){
@@ -1170,7 +1579,7 @@ export class TabModuleEditorState extends TabState {
       this.module.area.ensureLayout();
       this.module.area.syncLayoutAndVisInMemory();
     }
-    this.updateFile();
+    this.updateFile({ label });
   }
 
   setPlaceSticky(enabled: boolean): void {
@@ -1334,7 +1743,7 @@ export class TabModuleEditorState extends TabState {
   }
 
   getPreviewSpawnWaypointTag(): string | null {
-    if(this.previewSpawnMode !== 'waypoint'){
+    if(this.previewSpawnMode !== 'waypoint' || this.previewSpawnOverride){
       return null;
     }
     const pinned = String(this.previewWarpWaypointTag || '').trim();
@@ -1428,7 +1837,7 @@ export class TabModuleEditorState extends TabState {
 
     // Notify listeners
     this.processEventListener('onGameObjectPlaced', [gameObject, placedType]);
-    this.updateFile();
+    this.updateFile({ label: `Place ${this.selectionHistoryName([gameObject])}` });
 
     const oneShot = options?.oneShot === true || !this.placeSticky;
     if(oneShot){
@@ -1458,13 +1867,30 @@ export class TabModuleEditorState extends TabState {
     if(!gameObjectType || gameObjectType === GameObjectType.ROOM){
       return undefined;
     }
-    const clone = this.createGameObject(gameObjectType);
+    const clone = this.instantiateGITCopy(gameObjectType, (gameObject as any).getGITInstance(), 0.5);
     if(!clone){
       return undefined;
     }
-    clone.setGITInstance((gameObject as any).getGITInstance());
-    clone.position.x += 0.5;
-    clone.position.y += 0.5;
+    if(options?.select !== false){
+      this.selectGameObject(clone);
+      this.updateFile({ label: `Duplicate ${this.selectionHistoryName([gameObject])}` });
+    }
+    return clone;
+  }
+
+  /** Add an object made from a GIT instance to the area, `offset` along X and Y from where it was. */
+  private instantiateGITCopy(type: GameObjectType, instance: KotOR.GFFStruct, offset: number): ForgeGameObject | undefined {
+    if(!this.module?.area) return undefined;
+    const clone = this.createGameObject(type);
+    if(!clone){
+      return undefined;
+    }
+    clone.setGITInstance(instance);
+    clone.hasInstanceValues = true;
+    clone.position.x += offset;
+    clone.position.y += offset;
+    // Only types whose GIT keeps a tag (doors, waypoints) can hold a new one;
+    // the rest take theirs from the blueprint.
     if(typeof (clone as any).tag === 'string' && (clone as any).tag){
       (clone as any).tag = `${(clone as any).tag}_copy`.slice(0, 32);
     }
@@ -1474,11 +1900,146 @@ export class TabModuleEditorState extends TabState {
       await clone.load();
       this.attachObjectHighlight(clone);
     })();
-    if(options?.select !== false){
-      this.selectGameObject(clone);
-      this.updateFile();
-    }
     return clone;
+  }
+
+  /** The selection, primary object included when nothing is multi-selected. */
+  private selectionList(): ForgeGameObject[] {
+    return this.selectedGameObjects.length
+      ? this.selectedGameObjects.slice()
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+  }
+
+  /** Copy the selected objects (not rooms) to the module clipboard. Returns how many. */
+  copySelection(): number {
+    const items: { type: GameObjectType; instance: KotOR.GFFStruct }[] = [];
+    for(const object of this.selectionList()){
+      const type = this.getGameObjectTypeFromGameObject(object);
+      if(!type || type === GameObjectType.ROOM || typeof (object as any).getGITInstance !== 'function') continue;
+      items.push({ type, instance: (object as any).getGITInstance() });
+    }
+    if(items.length){
+      moduleClipboard.items = items;
+      moduleClipboard.pastes = 0;
+    }
+    return items.length;
+  }
+
+  /** Copy the selection, then delete it. */
+  async cutSelection(): Promise<void> {
+    if(this.copySelection()){
+      await this.deleteSelectedGameObject('Cut');
+    }
+  }
+
+  /** Paste the module clipboard, each paste a little further along so copies don't stack. */
+  pasteClipboard(): void {
+    if(!moduleClipboard.items.length || !this.module?.area) return;
+    moduleClipboard.pastes++;
+    const offset = 0.5 * moduleClipboard.pastes;
+    const clones: ForgeGameObject[] = [];
+    for(const item of moduleClipboard.items){
+      const clone = this.instantiateGITCopy(item.type, item.instance, offset);
+      if(clone) clones.push(clone);
+    }
+    if(!clones.length) return;
+    this.updateFile({ label: `Paste ${this.selectionHistoryName(clones)}` });
+    this.selectCreatedObjects(clones);
+  }
+
+  /** Whether `object` is hidden in the viewport (editor only; never saved to the module). */
+  isObjectHidden(object: ForgeGameObject): boolean {
+    return this.hiddenObjects.has(object);
+  }
+
+  /** Whether `object` is locked: drawn, but viewport clicks and marquees pass through it. */
+  isObjectLocked(object: ForgeGameObject): boolean {
+    return this.lockedObjects.has(object);
+  }
+
+  /**
+   * Hide or show objects in the viewport, as the eye toggles of Unity's
+   * hierarchy do. Hidden objects are taken out of the selection, and come
+   * back with their layer (a hidden layer keeps them hidden).
+   */
+  setObjectsHidden(objects: ForgeGameObject[], hidden: boolean): void {
+    if(!objects.length) return;
+    for(const object of objects){
+      if(hidden) this.hiddenObjects.add(object);
+      else this.hiddenObjects.delete(object);
+      this.applyObjectHidden(object);
+    }
+    if(hidden){
+      const selected = this.selectedGameObjects.length
+        ? this.selectedGameObjects
+        : (this.selectedGameObject ? [this.selectedGameObject] : []);
+      const kept = selected.filter((object) => !this.hiddenObjects.has(object));
+      if(kept.length !== selected.length){
+        this.selectGameObject(undefined);
+        kept.forEach((object, i) => this.selectGameObject(object, i > 0));
+      }
+      this.setHoveredObject(undefined);
+    }
+    this.processEventListener('onObjectStateChanged', []);
+  }
+
+  /** Lock or unlock objects: locked objects can still be selected from the scene tree. */
+  setObjectsLocked(objects: ForgeGameObject[], locked: boolean): void {
+    if(!objects.length) return;
+    for(const object of objects){
+      if(locked) this.lockedObjects.add(object);
+      else this.lockedObjects.delete(object);
+    }
+    if(locked) this.setHoveredObject(undefined);
+    this.processEventListener('onObjectStateChanged', []);
+  }
+
+  /** H: hide the selection. */
+  hideSelection(): void {
+    const selected = this.selectedGameObjects.length
+      ? this.selectedGameObjects.slice()
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+    this.setObjectsHidden(selected, true);
+  }
+
+  /** Alt+H: show every hidden object. */
+  revealAllObjects(): void {
+    this.setObjectsHidden([...this.hiddenObjects], false);
+  }
+
+  /** Unlock every locked object. */
+  unlockAllObjects(): void {
+    this.setObjectsLocked([...this.lockedObjects], false);
+  }
+
+  /** Show or hide `object`'s model to match its hidden state and its layer. */
+  private applyObjectHidden(object: ForgeGameObject): void {
+    const container = object.container;
+    const hidden = this.hiddenObjects.has(object);
+    container.userData.editorHidden = hidden;
+    container.visible = !hidden && (container.parent?.visible ?? true);
+  }
+
+  /** The object under a viewport pick, unless it is locked (clicks pass through locked objects). */
+  private pickableGameObjectOf(picked: unknown): ForgeGameObject | undefined {
+    const object = forgeGameObjectOf(picked);
+    return object && !this.lockedObjects.has(object) ? object : undefined;
+  }
+
+  /** Select every object in the area except rooms, and those hidden or locked. */
+  selectAllObjects(): void {
+    const area = this.module?.area;
+    if(!area) return;
+    const objects: ForgeGameObject[] = [];
+    for(const list of AREA_OBJECT_LISTS){
+      if(list === 'rooms') continue;
+      objects.push(...(area[list] as ForgeGameObject[]).filter((object) => !this.isObjectHidden(object) && !this.isObjectLocked(object)));
+    }
+    if(!objects.length) return;
+    this.selectGameObject(objects[0]);
+    for(let i = 1; i < objects.length; i++){
+      this.selectGameObject(objects[i], true);
+    }
   }
 
   duplicateSelectedGameObjects(): void {
@@ -1498,15 +2059,26 @@ export class TabModuleEditorState extends TabState {
     if(!clones.length){
       return;
     }
-    this.updateFile();
+    this.updateFile({ label: `Duplicate ${this.selectionHistoryName(sources)}` });
+    this.selectCreatedObjects(clones);
+  }
+
+  /** Select objects just added (duplicated or pasted), with the gizmo on the first. */
+  private selectCreatedObjects(clones: ForgeGameObject[]): void {
     this.selectedGameObjects = clones;
     this.selectedGameObject = clones[0];
     this.selectionService.selectMany(clones, false);
     this.ui3DRenderer.transformControls.detach();
     this.ui3DRenderer.transformControls.attach(clones[0].container);
     this.beginMultiSelectTransformTracking();
+    this.ui3DRenderer.sceneGraphManager?.syncSelectionFromGameObjects(clones);
     this.syncSelectionHighlights();
     this.processEventListener('onSelectionChanged', [clones[0], clones]);
+  }
+
+  /** Whether there is anything to paste. */
+  canPaste(): boolean {
+    return moduleClipboard.items.length > 0;
   }
 
   openBlueprintBrowserForType(blueprintType: BlueprintType){
@@ -1528,6 +2100,98 @@ export class TabModuleEditorState extends TabState {
     }
     this.setControlMode(TabModuleEditorControlMode.ADD_GAME_OBJECT);
     this.refreshGhostBlueprintBounds();
+  }
+
+  /**
+   * A blueprint dragged from the asset palette: shown under the cursor (the
+   * place tool's ghost) while over the viewport, and placed where it is
+   * dropped. `prior` is the tool and selection to go back to.
+   */
+  private assetDrag: {
+    type: GameObjectType;
+    resref: string;
+    prior?: {
+      mode: TabModuleEditorControlMode;
+      type: GameObjectType | undefined;
+      resref: string;
+      selection: ForgeGameObject[];
+    };
+  } | undefined;
+
+  /** The asset palette started dragging a blueprint. */
+  beginAssetDrag(type: GameObjectType, resref: string): void {
+    this.cancelAssetDrag();
+    this.assetDrag = { type, resref };
+  }
+
+  /**
+   * The dragged blueprint is over the viewport at (`clientX`, `clientY`):
+   * arm the place tool with it (once) and move its ghost under the cursor.
+   * True when it can be dropped there (over a walkmesh or the ground grid).
+   */
+  dragAssetOver(clientX: number, clientY: number): boolean {
+    const drag = this.assetDrag;
+    const canvas = this.ui3DRenderer?.canvas;
+    if(!drag || !canvas || this.tabMode === ModuleEditorTabMode.PREVIEW) return false;
+    if(!drag.prior){
+      drag.prior = {
+        mode: this.controlMode,
+        type: this.selectedGameObjectType,
+        resref: this.selectedBlueprintResRef,
+        selection: this.selectedGameObjects.length
+          ? this.selectedGameObjects.slice()
+          : (this.selectedGameObject ? [this.selectedGameObject] : []),
+      };
+      this.setGameObjectControlOptions(drag.type, drag.resref, this.getResourceTypeForGameObjectType(drag.type));
+    }
+    const rect = canvas.getBoundingClientRect();
+    KotOR.Mouse.MouseX = clientX - rect.left;
+    KotOR.Mouse.MouseY = clientY - rect.top;
+    this.previewAimed = true;
+    this.updateGhostPreview();
+    this.ui3DRenderer.noteInteraction();
+    return this.previewValid;
+  }
+
+  /** The drag left the viewport or ended elsewhere: go back to the tool and selection from before. */
+  cancelAssetDrag(): void {
+    const drag = this.assetDrag;
+    this.assetDrag = undefined;
+    const prior = drag?.prior;
+    if(!prior) return;
+    if(prior.mode === TabModuleEditorControlMode.ADD_GAME_OBJECT && prior.type){
+      this.setGameObjectControlOptions(prior.type, prior.resref, this.getResourceTypeForGameObjectType(prior.type));
+      return;
+    }
+    this.selectedGameObjectType = prior.type;
+    this.selectedBlueprintResRef = prior.resref;
+    this.ghostPreviewMesh.visible = false;
+    this.setControlMode(prior.mode);
+    const present = new Set(AREA_OBJECT_LISTS.flatMap((list) => (this.module?.area?.[list] ?? []) as ForgeGameObject[]));
+    prior.selection.filter((object) => present.has(object)).forEach((object, i) => this.selectGameObject(object, i > 0));
+  }
+
+  /**
+   * Drop the dragged blueprint at (`clientX`, `clientY`): place it there,
+   * select it, and go back to the tool from before (Move after Place).
+   * False when there is nothing to drop it on.
+   */
+  dropAsset(clientX: number, clientY: number): boolean {
+    const drag = this.assetDrag;
+    if(!drag || !this.dragAssetOver(clientX, clientY)){
+      this.cancelAssetDrag();
+      return false;
+    }
+    const prior = drag.prior;
+    this.assetDrag = undefined;
+    this.assetIndex.touchRecent(drag.resref);
+    this.placeGameObject(this.previewPosition.clone(), { oneShot: true });
+    if(prior && prior.mode !== TabModuleEditorControlMode.ADD_GAME_OBJECT && prior.mode !== this.controlMode){
+      const placed = this.selectedGameObject;
+      this.setControlMode(prior.mode);
+      if(placed) this.selectGameObject(placed);
+    }
+    return true;
   }
 
   getGameObjectTypeFromBlueprintType(blueprintType: BlueprintType): GameObjectType | undefined {
@@ -1866,7 +2530,7 @@ export class TabModuleEditorState extends TabState {
     wp.rotation.z = Math.atan2(this.module.entryDirectionY, this.module.entryDirectionX);
     wp.container.updateMatrixWorld(true);
     this.selectGameObject(wp);
-    this.updateFile();
+    this.updateFile({ label: 'Clone Waypoint at Module Entry' });
     return wp;
   }
 
@@ -1948,7 +2612,7 @@ export class TabModuleEditorState extends TabState {
     this.module.area.ensureLayout();
     this.module.area.syncLayoutAndVisInMemory();
     this.selectGameObject(room);
-    this.updateFile();
+    this.updateFile({ label: `Add Room ${roomName}` });
   }
 
   protected captureUndoState(): ModuleEditorSnapshot | undefined {
@@ -1960,8 +2624,8 @@ export class TabModuleEditorState extends TabState {
    * undo back to is the state as of the previous recorded edit, not the
    * current one.
    */
-  captureUndoSnapshot(): void {
-    super.captureUndoSnapshot(this.undoBaseline);
+  captureUndoSnapshot(_before?: unknown, label?: string): void {
+    super.captureUndoSnapshot(this.undoBaseline, label);
   }
 
   /** Take the current state as the one the next recorded edit undoes back to. */
@@ -1980,13 +2644,17 @@ export class TabModuleEditorState extends TabState {
    * found again after the area is rebuilt from a snapshot (undo/redo).
    */
   private selectionSlots(): { list: typeof AREA_OBJECT_LISTS[number]; index: number }[] {
+    return this.objectSlots(this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []));
+  }
+
+  /** Where each object sits in the area's lists, to find it again after a rebuild. */
+  private objectSlots(objects: Iterable<ForgeGameObject>): { list: typeof AREA_OBJECT_LISTS[number]; index: number }[] {
     const area = this.module?.area;
     if(!area) return [];
-    const selected = this.selectedGameObjects.length
-      ? this.selectedGameObjects
-      : (this.selectedGameObject ? [this.selectedGameObject] : []);
     const slots: { list: typeof AREA_OBJECT_LISTS[number]; index: number }[] = [];
-    for(const object of selected){
+    for(const object of objects){
       for(const list of AREA_OBJECT_LISTS){
         const index = (area[list] as ForgeGameObject[]).indexOf(object);
         if(index >= 0){
@@ -2001,6 +2669,11 @@ export class TabModuleEditorState extends TabState {
   private async applyModuleSnapshot(state: ModuleEditorSnapshot): Promise<void> {
     // Keep the selection across the rebuild, so undo doesn't close the inspector.
     const selection = this.selectionSlots();
+    // Hidden and locked objects stay so after undo and redo.
+    const hiddenSlots = this.objectSlots(this.hiddenObjects);
+    const lockedSlots = this.objectSlots(this.lockedObjects);
+    this.hiddenObjects.clear();
+    this.lockedObjects.clear();
     this.highlightService.clear();
     this.module?.area?.clearAttachedObjects();
     this.selectGameObject(undefined);
@@ -2043,19 +2716,71 @@ export class TabModuleEditorState extends TabState {
     await this.refreshPathOverlay();
     this.processEventListener('onModuleLoaded', [this.module]);
     const area = this.module.area;
-    selection.forEach(({ list, index }, i) => {
-      const object = (area[list] as ForgeGameObject[])[index];
+    const objectAt = ({ list, index }: { list: typeof AREA_OBJECT_LISTS[number]; index: number }) =>
+      (area[list] as ForgeGameObject[])[index] as ForgeGameObject | undefined;
+    for(const slot of hiddenSlots){
+      const object = objectAt(slot);
+      if(object){
+        this.hiddenObjects.add(object);
+        this.applyObjectHidden(object);
+      }
+    }
+    for(const slot of lockedSlots){
+      const object = objectAt(slot);
+      if(object) this.lockedObjects.add(object);
+    }
+    this.processEventListener('onObjectStateChanged', []);
+    selection.forEach((slot, i) => {
+      const object = objectAt(slot);
       if(object) this.selectGameObject(object, i > 0);
     });
     this.updateFile({ skipHistory: true });
   }
 
+  /** The selected objects by name, for history steps: "g_door01" or "3 Objects". */
+  selectionHistoryName(objects?: ForgeGameObject[]): string {
+    const list = objects ?? (this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []));
+    return objectsLabel(list.map((object) => object.getEditorName() || object.constructor.name.replace('Forge', '')));
+  }
+
+  /**
+   * A name for an edit that gave none, from its coalesce key: gizmo drags,
+   * the entry marker, and the area, audio and module settings.
+   */
+  private historyLabelForKey(key?: string): string | undefined {
+    if(!key){
+      return undefined;
+    }
+    if(key === 'transform'){
+      const verb = this.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL ? 'Rotate' : 'Move';
+      return `${verb} ${this.selectionHistoryName()}`;
+    }
+    if(key === 'entry-gizmo'){
+      return this.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL ? 'Rotate Module Entry' : 'Move Module Entry';
+    }
+    if(/^vertex-/.test(key)){
+      return `Edit Vertex of ${this.selectionHistoryName()}`;
+    }
+    if(/^spawn-/.test(key)){
+      return `Edit Spawn Point of ${this.selectionHistoryName()}`;
+    }
+    if(/^(prop|multi)-/.test(key)){
+      return `Change Property of ${this.selectionHistoryName()}`;
+    }
+    return `Change ${humanizeKey(key)}`;
+  }
+
   updateFile(options?: UpdateFileOptions): void {
     if(!options?.skipHistory){
+      const label = options?.label
+        ?? this.historyLabelForKey(options?.coalesceKey)
+        ?? (this.selectedGameObject ? `Edit ${this.selectionHistoryName()}` : undefined);
       if(options?.coalesceKey){
-        this.captureCoalescedUndo(options.coalesceKey);
+        this.captureCoalescedUndo(options.coalesceKey, undefined, label);
       }else{
-        this.captureUndoSnapshot();
+        this.captureUndoSnapshot(undefined, label);
       }
     }
     this.resetUndoBaseline();
@@ -2065,6 +2790,8 @@ export class TabModuleEditorState extends TabState {
     }
     this.updateEntryMarker();
     this.editorFileUpdated();
+    // Views showing object values (the inspector) refresh after edits made in the viewport.
+    this.processEventListener('onObjectsEdited', []);
   }
 
   serializeModuleBuffers(): ModuleEditorSnapshot | undefined {
@@ -2182,6 +2909,67 @@ export class TabModuleEditorState extends TabState {
   async stopPlayablePreview(): Promise<void> {
     const { ModulePreviewSession } = await import("@apps/forge/module-editor/ModulePreviewSession");
     await ModulePreviewSession.stop(this);
+    this.previewSpawnOverride = null;
+  }
+
+  /**
+   * The walkable floor under the cursor, or null off it. Walls and other
+   * unwalkable faces are looked through (rooms draw them one-sided, so the
+   * floor behind one can be what the cursor shows).
+   */
+  walkablePointUnderCursor(): Vector3 | null {
+    const renderer = this.ui3DRenderer;
+    if(!renderer?.canvas || !this.module?.area){
+      return null;
+    }
+    this.mouseVector.x = (KotOR.Mouse.MouseX / renderer.canvas.width) * 2 - 1;
+    this.mouseVector.y = -(KotOR.Mouse.MouseY / renderer.canvas.height) * 2 + 1;
+    renderer.raycaster.setFromCamera(this.mouseVector, renderer.camera);
+    const hit = this.module.area.raycastWalkmeshes(renderer.raycaster, (face) => !!face.walk && face.normal.z > 0.3);
+    return hit?.point ? hit.point.clone() : null;
+  }
+
+  /** Where the player starts looking from `point`: the way the camera faces, on the floor plane. */
+  private spawnFacingCamera(point: Vector3): PreviewSpawnPoint {
+    return { x: point.x, y: point.y, z: point.z, ...cameraFacing(this.ui3DRenderer?.camera) };
+  }
+
+  /**
+   * The start of a preview from the camera: the walkmesh below it, facing
+   * the way it looks; the camera itself when there is no walkmesh below.
+   */
+  cameraSpawnPoint(): PreviewSpawnPoint | null {
+    const camera = this.ui3DRenderer?.camera;
+    if(!camera){
+      return null;
+    }
+    const { x, y, z } = camera.position;
+    const floor = this.castFloorDown(x, y, z);
+    return this.spawnFacingCamera(new Vector3(x, y, floor ?? z));
+  }
+
+  /** Start (or restart) the playable preview with the player standing at `point`. */
+  playFromPoint(point: Vector3): void {
+    this.previewSpawnOverride = this.spawnFacingCamera(point);
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW){
+      void this.warmReloadPlayablePreview();
+    }else{
+      void this.startPlayablePreview();
+    }
+  }
+
+  /** Play From Here at the floor below the camera (Shift+P). */
+  playFromCamera(): void {
+    const spawn = this.cameraSpawnPoint();
+    if(!spawn){
+      return;
+    }
+    this.playFromPoint(new Vector3(spawn.x, spawn.y, spawn.z));
+  }
+
+  /** What the preview banner calls where the player started. */
+  get previewSpawnLabel(): string {
+    return this.previewSpawnOverride ? 'from here' : this.previewSpawnMode;
   }
 
   previewHostElement: HTMLElement | undefined;

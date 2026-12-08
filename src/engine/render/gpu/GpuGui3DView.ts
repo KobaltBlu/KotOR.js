@@ -176,6 +176,8 @@ export class GpuGui3DView {
   async capture(source: Gui3DViewSource): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
     this.render(source, 0);
     await this.models.whenBuilt();
+    // Models of the view's own (thumbnails) finish loading their textures first.
+    await Promise.all(this.native.map((model) => model.ready));
     this.render(source, 0);
     await this.renderer.whenPipelinesReady();
     this.render(source, 0);

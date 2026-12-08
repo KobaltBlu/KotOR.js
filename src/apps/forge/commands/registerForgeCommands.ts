@@ -196,8 +196,8 @@ export function registerForgeCommands(): void {
     title: "Save All",
     category: "File",
     keybinding: "Mod+Alt+S",
-    when: () => (ForgeState.tabManager?.tabs || []).some((tab) => !!tab.file),
-    run: () => ForgeState.saveAllEditorTabs(),
+    when: () => (ForgeState.tabManager?.tabs || []).some((tab) => !!tab.file?.unsaved_changes),
+    run: () => ForgeState.saveAllEditorTabs({ includeArchiveFiles: true }),
   });
 
   registerCommand({
@@ -714,10 +714,21 @@ export function registerForgeCommands(): void {
     keywords: ["module", "clone", "copy"],
     when: () => !!currentModuleEditor()?.selectedGameObject,
     run: () => {
+      currentModuleEditor()?.duplicateSelectedGameObjects();
+    },
+  });
+
+  registerCommand({
+    id: "forge.module.dropToFloor",
+    title: "Drop Selection to Floor",
+    category: "Module",
+    keywords: ["module", "floor", "ground", "walkmesh", "snap", "drop"],
+    when: () => {
       const tab = currentModuleEditor();
-      if(tab?.selectedGameObject){
-        tab.cloneGameObject(tab.selectedGameObject);
-      }
+      return !!tab && (!!tab.selectedGameObject || tab.selectedEntryPoint);
+    },
+    run: () => {
+      currentModuleEditor()?.dropSelectionToFloor();
     },
   });
 
@@ -753,7 +764,7 @@ export function registerForgeCommands(): void {
       const tab = currentModuleEditor();
       if(tab){
         tab.setEntryFromSelection();
-        tab.updateFile();
+        tab.updateFile({ label: `Set Module Entry to ${tab.selectionHistoryName()}` });
       }
     },
   });
@@ -768,7 +779,7 @@ export function registerForgeCommands(): void {
       const tab = currentModuleEditor();
       if(tab){
         tab.setEntryFromCamera();
-        tab.updateFile();
+        tab.updateFile({ label: 'Set Module Entry to Camera' });
       }
     },
   });
@@ -893,6 +904,34 @@ export function registerForgeCommands(): void {
       const tab = currentModuleEditor();
       if (!tab) return;
       tab.setPreviewMode(tab.tabMode !== ModuleEditorTabMode.PREVIEW);
+    },
+  });
+
+  for (const [direction, sign] of [["Left", 1], ["Right", -1]] as const) {
+    registerCommand({
+      id: `forge.module.rotate${direction}`,
+      title: `Rotate Selection ${direction}`,
+      category: "Module",
+      keywords: ["rotate", "turn", "facing", "orientation", direction.toLowerCase()],
+      when: () => {
+        const tab = currentModuleEditor();
+        return !!tab && tab.tabMode !== ModuleEditorTabMode.PREVIEW && (!!tab.selectedEntryPoint || !!tab.selectedGameObject);
+      },
+      run: () => {
+        const tab = currentModuleEditor();
+        tab?.rotateSelectionBy(sign * tab.rotateStepDegrees());
+      },
+    });
+  }
+
+  registerCommand({
+    id: "forge.module.playFromCamera",
+    title: "Play From Camera",
+    category: "Module",
+    keywords: ["preview", "play", "here", "camera", "spawn"],
+    when: () => !!currentModuleEditor() && currentModuleEditor()!.tabMode !== ModuleEditorTabMode.PREVIEW,
+    run: () => {
+      currentModuleEditor()?.playFromCamera();
     },
   });
 

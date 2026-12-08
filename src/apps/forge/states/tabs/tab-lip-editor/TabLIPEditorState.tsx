@@ -6,7 +6,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { EditorTabManager } from "@apps/forge/managers/EditorTabManager";
 import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
-import { ILIPKeyFrame } from "@core/interface/resource/ILIPKeyFrame";
+import type { ILIPKeyFrame } from "@core/interface/resource/ILIPKeyFrame";
 import { TabLIPEditorOptionsState } from "@apps/forge/states/tabs/tab-lip-editor/TabLIPEditorOptionsState";
 import { SceneGraphNode } from "@apps/forge/SceneGraphNode";
 import { LIPShapeLabels } from "@apps/forge/data/LIPShapeLabels";

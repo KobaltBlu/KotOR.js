@@ -1,4 +1,4 @@
-import { ILIPKeyFrame } from "@core/interface/resource/ILIPKeyFrame";
+import type { ILIPKeyFrame } from "@core/interface/resource/ILIPKeyFrame";
 import {
   ShapedCue,
   expandDialogOntoIslands,

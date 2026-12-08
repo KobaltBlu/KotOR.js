@@ -13,7 +13,7 @@ export interface ModuleWorkspaceLayout {
   eastOpen: boolean;
   westOpen: boolean;
   southOpen: boolean;
-  westPanel: "hierarchy" | "assets";
+  westPanel: "hierarchy" | "assets" | "history";
   southPanel: "problems" | "output";
 }
 
@@ -59,7 +59,7 @@ export function sanitizeModuleWorkspace(value: unknown): ModuleWorkspaceState {
       eastOpen: layoutRaw.eastOpen !== false,
       westOpen: layoutRaw.westOpen !== false,
       southOpen: layoutRaw.southOpen !== false,
-      westPanel: layoutRaw.westPanel === "assets" ? "assets" : "hierarchy",
+      westPanel: layoutRaw.westPanel === "assets" || layoutRaw.westPanel === "history" ? layoutRaw.westPanel : "hierarchy",
       southPanel: layoutRaw.southPanel === "output" ? "output" : "problems",
     },
     bookmarks: bookmarks

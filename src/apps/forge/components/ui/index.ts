@@ -12,7 +12,10 @@ export type { ForgeFindDialogProps, ForgeFindMode } from "./ForgeFindDialog";
 export { ForgeTwoDAIndexField } from "./ForgeTwoDAIndexField";
 export type { ForgeTwoDAIndexFieldProps } from "./ForgeTwoDAIndexField";
 export { ForgeColorField } from "./ForgeColorField";
-export { ForgeNumberField, parseNumberDraft } from "./ForgeNumberField";
+export { ForgeNumberField, parseNumberDraft, formatNumberForField } from "./ForgeNumberField";
+export { ForgeScrubLabel, scrubValue } from "./ForgeScrubLabel";
+export { ForgeVector3Field } from "./ForgeVector3Field";
+export type { Vector3Axis } from "./ForgeVector3Field";
 export type { ForgeNumberFieldProps } from "./ForgeNumberField";
 export type { ForgeColorFieldProps } from "./ForgeColorField";
 export {

@@ -103,6 +103,8 @@ export class MenuTopState {
   }
 
   static buildMenuItems(): ForgeMenuItem[] {
+    // Undo and Redo name the step they act on, as other editors do.
+    const historyTab = ForgeState.tabManager?.currentTab;
     const recentChildren = buildOpenRecentMenuItems({
       projects: ForgeState.recentProjects || [],
       files: ForgeState.recentFiles || [],
@@ -206,8 +208,14 @@ export class MenuTopState {
       {
         label: 'Edit',
         children: [
-          this.commandItem('forge.edit.undo', { shortcut: formatKeybinding('Mod+Z') }),
-          this.commandItem('forge.edit.redo', { shortcut: formatKeybinding('Mod+Y') }),
+          this.commandItem('forge.edit.undo', {
+            shortcut: formatKeybinding('Mod+Z'),
+            label: historyTab?.nextUndoLabel ? `Undo ${historyTab.nextUndoLabel}` : undefined,
+          }),
+          this.commandItem('forge.edit.redo', {
+            shortcut: formatKeybinding('Mod+Y'),
+            label: historyTab?.nextRedoLabel ? `Redo ${historyTab.nextRedoLabel}` : undefined,
+          }),
         ],
       },
       {
@@ -251,11 +259,14 @@ export class MenuTopState {
             label: 'Preview Module',
             shortcut: 'P',
           }),
+          this.commandItem('forge.module.playFromCamera', { shortcut: 'Shift+P' }),
           this.commandItem('forge.module.exitPreview'),
           this.commandItem('forge.module.previewReload'),
           { separator: true },
           this.commandItem('forge.module.validate'),
           this.commandItem('forge.module.focusSelection'),
+          this.commandItem('forge.module.rotateLeft', { shortcut: '[' }),
+          this.commandItem('forge.module.rotateRight', { shortcut: ']' }),
           this.commandItem('forge.module.setEntryFromSelection'),
           this.commandItem('forge.module.setEntryFromCamera'),
           this.commandItem('forge.module.focusEntry'),
@@ -267,6 +278,7 @@ export class MenuTopState {
           { separator: true },
           this.commandItem('forge.module.deleteSelection'),
           this.commandItem('forge.module.duplicateSelection'),
+          this.commandItem('forge.module.dropToFloor', { shortcut: 'End' }),
         ],
       });
     }

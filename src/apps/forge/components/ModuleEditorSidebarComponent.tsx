@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { TabModuleEditorState } from "@apps/forge/states/tabs";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
@@ -6,7 +6,7 @@ import { Euler, Quaternion, Vector3 } from "@math";
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import { openBlueprintBrowser, openScriptBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
-import { ForgeColorField, ForgeNumberField, ForgeTwoDAIndexField } from "@apps/forge/components/ui";
+import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
 import { ForgeDoor } from "@apps/forge/module-editor/ForgeDoor";
@@ -21,6 +21,8 @@ import { ForgeMiniGame } from "@apps/forge/module-editor/ForgeMiniGame";
 import { MiniGameNestedEditors } from "@apps/forge/components/ModuleEditorMiniGameEditors";
 import { dwordToRgb01, rgb01ToDword } from "@apps/forge/helpers/forgeColor";
 import { facingFromYaw } from "@apps/forge/helpers/gitFacing";
+import { nearlyEqual, offsetAll, sharedDefinitions, sharedValue } from "@apps/forge/module-editor/multiEdit";
+import { changeLabel, humanizeKey } from "@apps/forge/helpers/historyLabels";
 import * as KotOR from "@apps/forge/KotOR";
 import { GroupType } from "@apps/forge/UI3DRenderer";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
@@ -122,7 +124,7 @@ export const ModuleEditorSidebarComponent = function(props: any){
             <>
               {selectedCount > 1 ? (
                 <div className="module-editor-multi-select" role="status">
-                  Editing {selectedCount} objects. Shared fields apply to all; mixed values show as (multiple values).
+                  Editing {selectedCount} objects. Changes apply to all of them; fields that differ show —.
                 </div>
               ) : null}
               <GITInstancePropertiesEditor gameObject={selectedGameObject} tab={tab} />
@@ -360,6 +362,25 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
     return () => tab.removeEventListener('onSelectionChanged', onSelection);
   }, [tab, gameObject]);
 
+  // Edits made in the viewport (gizmo drags, rotate and floor keys, undo)
+  // change the values shown here: redraw once per frame while they come in.
+  useEffect(() => {
+    let frame = 0;
+    const onEdited = () => {
+      if(frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        setTick((n) => n + 1);
+      });
+    };
+    const events = ['onObjectsEdited', 'onUndoApplied', 'onRedoApplied'] as const;
+    for(const name of events) tab.addEventListener(name, onEdited);
+    return () => {
+      if(frame) cancelAnimationFrame(frame);
+      for(const name of events) tab.removeEventListener(name, onEdited);
+    };
+  }, [tab]);
+
   if(selection.length > 1){
     const typeCounts = new Map<string, number>();
     for(let i = 0; i < selection.length; i++){
@@ -383,6 +404,8 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
           <button className="git-instance-properties-editor__action-btn" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => void tab.deleteSelectedGameObject()}>Delete</button>
         </div>
+        <MultiObjectSections objects={selection} tab={tab} onEdited={() => setTick((n) => n + 1)} />
+        <span style={{ display: 'none' }}>{tick}</span>
       </div>
     );
   }
@@ -437,12 +460,12 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
         </div>
         <div className="git-instance-properties-editor__object-actions">
           <button className="git-instance-properties-editor__action-btn" onClick={() => tab.focusSelection()}>Focus</button>
-          <button className="git-instance-properties-editor__action-btn" onClick={() => tab.cloneGameObject(selectedObject)}>Duplicate</button>
+          <button className="git-instance-properties-editor__action-btn" title="Duplicate (Ctrl+D)" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => void tab.deleteSelectedGameObject()}>Delete</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => {
             tab.selectGameObject(selectedObject);
             tab.setEntryFromSelection();
-            tab.updateFile();
+            tab.updateFile({ label: `Set Module Entry to ${tab.selectionHistoryName()}` });
           }}>Set Entry</button>
           {selectedObject instanceof ForgeWaypoint ? (
             <button className="git-instance-properties-editor__action-btn" onClick={() => {
@@ -492,6 +515,229 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
     </div>
   );
 }
+
+/** Field types the multi-object inspector can edit across a selection. */
+const MULTI_EDIT_TYPES = new Set<GITPropertyDef['type']>(['number', 'string', 'boolean', 'position', 'rotation']);
+
+/**
+ * The fields every selected object has, which the multi-object inspector can
+ * edit. A template ResRef is only shared by objects of one blueprint type.
+ */
+function multiEditDefinitions(objects: ForgeGameObject[]): GITPropertyDef[] {
+  const lists = objects.map((object) => getGITPropertyDefinitions(object).filter(
+    (prop) => MULTI_EDIT_TYPES.has(prop.type)
+      && (prop.type !== 'rotation' || prop.nestedPath === 'rotation.z')
+      && (!prop.visibleWhen || prop.visibleWhen(object)),
+  ));
+  const blueprintTypes = new Set(objects.map((object) => getBlueprintTypeForGameObject(object) ?? object.constructor.name));
+  const key = (prop: GITPropertyDef) => `${prop.propertyName}|${prop.nestedPath ?? ''}|${prop.type}|${prop.asDegrees ? 'deg' : ''}`;
+  return sharedDefinitions(lists, key)
+    .filter((prop) => blueprintTypes.size === 1 || (prop.gitFieldLabel !== 'TemplateResRef' && prop.gitFieldLabel !== 'ResRef'))
+    .map((prop) => {
+      // Types name the same field differently (a door's Bearing, a waypoint's Facing).
+      const labels = new Set(lists.map((list) => list.find((other) => key(other) === key(prop))?.label));
+      return labels.size > 1 ? { ...prop, label: prop.asDegrees ? 'Facing (°)' : prop.propertyName } : prop;
+    });
+}
+
+/** The shared fields of a multi-object selection, in the single-object sections. */
+const MultiObjectSections = function(props: { objects: ForgeGameObject[]; tab: TabModuleEditorState; onEdited: () => void }){
+  const { objects, tab, onEdited } = props;
+  const defs = multiEditDefinitions(objects);
+  if(!defs.length){
+    return (
+      <div className="git-instance-properties-editor__empty-state">
+        These objects have no fields in common.
+      </div>
+    );
+  }
+  const sectionOrder: Array<NonNullable<GITPropertyDef['section']>> = ['Identity', 'Transform', 'Scripts', 'Combat', 'Advanced'];
+  return (
+    <>
+      {sectionOrder.map((section) => {
+        const inSection = defs.filter((prop) => (prop.section || 'Advanced') === section);
+        if(!inSection.length){
+          return null;
+        }
+        return (
+          <CollapsibleSection key={section} title={section} defaultOpen={section === 'Identity' || section === 'Transform'}>
+            <ul className="git-instance-properties-editor__list">
+              {inSection.map((prop) => (
+                <li key={`${prop.propertyName}-${prop.nestedPath ?? ''}`} className="git-instance-properties-editor__list-item">
+                  <MultiPropertyEditor propertyDef={prop} objects={objects} tab={tab} onEdited={onEdited} />
+                </li>
+              ))}
+            </ul>
+          </CollapsibleSection>
+        );
+      })}
+    </>
+  );
+};
+
+/** A text field for a selection: shows a dash when the values differ, keeps the draft while focused. */
+const MixedTextField = function(props: { value: string; mixed: boolean; onCommit: (value: string) => void; sanitize?: (value: string) => string }){
+  const { value, mixed, onCommit, sanitize } = props;
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = mixed ? '' : value;
+  return (
+    <input
+      type="text"
+      className="property-editor-input"
+      placeholder={mixed ? '—' : undefined}
+      title={mixed ? 'Different values: type one to set them all' : undefined}
+      value={draft ?? shown}
+      onFocus={() => setDraft(shown)}
+      onBlur={() => setDraft(null)}
+      onChange={(e) => {
+        const next = sanitize ? sanitize(e.target.value) : e.target.value;
+        setDraft(next);
+        onCommit(next);
+      }}
+      autoComplete="off"
+    />
+  );
+};
+
+/** A checkbox for a selection, indeterminate when the values differ. */
+const MixedCheckbox = function(props: { checked: boolean; mixed: boolean; onCommit: (value: boolean) => void }){
+  const { checked, mixed, onCommit } = props;
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if(ref.current) ref.current.indeterminate = mixed;
+  }, [mixed]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      className="property-editor-checkbox"
+      checked={!mixed && checked}
+      onChange={(e) => onCommit(e.target.checked)}
+    />
+  );
+};
+
+/**
+ * One field edited across a selection. Typing sets every object to the value;
+ * scrubbing a position or facing moves them all by the same amount, so a
+ * spread-out group keeps its layout. Each field edit is one undo step.
+ */
+const MultiPropertyEditor = function(props: {
+  propertyDef: GITPropertyDef;
+  objects: ForgeGameObject[];
+  tab: TabModuleEditorState;
+  onEdited: () => void;
+}){
+  const { propertyDef, objects, tab, onEdited } = props;
+  const propertyName = propertyDef.propertyName as keyof ForgeGameObject;
+  const selectionKey = objects.map((object) => object.uuid).join(',');
+  const commit = (apply: (object: ForgeGameObject, index: number) => void, field = '') => {
+    objects.forEach(apply);
+    tab.updateFile({
+      coalesceKey: `multi-${selectionKey}-${propertyDef.propertyName}${field}`,
+      label: changeLabel(propertyDef.label, [tab.selectionHistoryName(objects)]),
+    });
+    onEdited();
+  };
+  const label = (
+    <label className="property-editor-label property-editor-label--ellipsis">{propertyDef.label}:</label>
+  );
+
+  switch(propertyDef.type){
+    case 'number': {
+      const shared = sharedValue(objects, (object) => Number((object as any)[propertyName]) || 0, nearlyEqual);
+      return (
+        <div className="property-editor-row">
+          {label}
+          <ForgeNumberField
+            value={shared.value ?? 0}
+            mixed={shared.mixed}
+            onCommit={(value) => commit((object) => object.setProperty(propertyName, value as any))}
+          />
+        </div>
+      );
+    }
+    case 'string': {
+      const shared = sharedValue(objects, (object) => String((object as any)[propertyName] ?? ''));
+      const isResRef = propertyDef.gitFieldLabel === 'TemplateResRef' || propertyDef.gitFieldLabel === 'ResRef';
+      return (
+        <div className="property-editor-row">
+          {label}
+          <MixedTextField
+            value={shared.value ?? ''}
+            mixed={shared.mixed}
+            sanitize={isResRef ? (value) => objects[0].sanitizeResRef(value) : undefined}
+            onCommit={(value) => commit((object) => object.setProperty(propertyName, value as any))}
+          />
+        </div>
+      );
+    }
+    case 'boolean': {
+      const shared = sharedValue(objects, (object) => !!(object as any)[propertyName]);
+      return (
+        <div className="property-editor-row">
+          {label}
+          <MixedCheckbox
+            checked={!!shared.value}
+            mixed={shared.mixed}
+            onCommit={(value) => commit((object) => object.setProperty(propertyName, value as any))}
+          />
+        </div>
+      );
+    }
+    case 'position': {
+      const axes = ['x', 'y', 'z'] as const;
+      const shared = Object.fromEntries(axes.map((axis) => [axis, sharedValue(objects, (object) => object.position[axis], nearlyEqual)])) as Record<typeof axes[number], { value: number | undefined; mixed: boolean }>;
+      const setAxis = (axis: typeof axes[number], values: number[]) => commit((object, index) => {
+        object.position[axis] = values[index];
+        object.setProperty('position' as keyof ForgeGameObject, object.position as any);
+      }, `-position-${axis}`);
+      return (
+        <div className="property-editor-row property-editor-row--stacked">
+          <label className="property-editor-label">{propertyDef.label}:</label>
+          <ForgeVector3Field
+            value={{ x: shared.x.value ?? 0, y: shared.y.value ?? 0, z: shared.z.value ?? 0 }}
+            mixed={{ x: shared.x.mixed, y: shared.y.mixed, z: shared.z.mixed }}
+            onCommit={(axis, value) => setAxis(axis, objects.map(() => value))}
+            onScrub={(axis, value) => setAxis(axis, offsetAll(objects.map((object) => object.position[axis]), value))}
+          />
+        </div>
+      );
+    }
+    case 'rotation': {
+      const toShown = (rad: number) => (propertyDef.asDegrees ? (rad * 180) / Math.PI : rad);
+      const fromShown = (value: number) => (propertyDef.asDegrees ? (value * Math.PI) / 180 : value);
+      const shared = sharedValue(objects, (object) => object.rotation?.z ?? 0, nearlyEqual);
+      const shown = Number(toShown(shared.value ?? 0).toFixed(3));
+      const setYaw = (radians: number[]) => commit((object, index) => {
+        if(!object.rotation) return;
+        object.rotation.z = radians[index];
+        object.setProperty('rotation' as keyof ForgeGameObject, object.rotation as any);
+      }, '-rotation-z');
+      return (
+        <div className="property-editor-row">
+          <label className="property-editor-label property-editor-label--ellipsis">
+            <ForgeScrubLabel
+              value={shown}
+              step={propertyDef.asDegrees ? 1 : 0.01}
+              onScrub={(value) => setYaw(offsetAll(objects.map((object) => object.rotation?.z ?? 0), fromShown(value)))}
+            >
+              {propertyDef.label}:
+            </ForgeScrubLabel>
+          </label>
+          <ForgeNumberField
+            step="0.1"
+            value={shown}
+            mixed={shared.mixed}
+            onCommit={(value) => setYaw(objects.map(() => fromShown(value)))}
+          />
+        </div>
+      );
+    }
+    default:
+      return null;
+  }
+};
 
 /**
  * String / TemplateResRef field — keeps local draft so parent re-renders do not steal focus.
@@ -636,6 +882,8 @@ const PropertyEditor = function(props: {
   };
 
   const currentValue = getValue();
+  /** "Change Tag of g_door01", for the undo history. */
+  const historyLabel = changeLabel(propertyDef.label, [tab.selectionHistoryName([gameObject])]);
 
   // Update value
   const updateValue = (newValue: any) => {
@@ -658,7 +906,7 @@ const PropertyEditor = function(props: {
       gameObject.setProperty(propertyName as keyof ForgeGameObject, newValue);
     }
     // One undo step per field edit, however many keystrokes it took.
-    tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-${propertyName}-${nestedPath ?? ''}` });
+    tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-${propertyName}-${nestedPath ?? ''}`, label: historyLabel });
     onEdited?.();
   };
 
@@ -697,7 +945,7 @@ const PropertyEditor = function(props: {
               value={Number.isFinite(degrees) ? Number(degrees.toFixed(3)) : 0}
               onCommit={(value) => {
                 camera.setFacingYawDegrees(value);
-                tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-facingYaw` });
+                tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-facingYaw`, label: historyLabel });
                 onEdited?.();
               }}
             />
@@ -731,58 +979,25 @@ const PropertyEditor = function(props: {
       );
 
     case 'position':
-      // Position is a reference to container.position, so we update it directly
+      // Position is a reference to container.position, so we update it directly.
+      // The vector gets its own line under the label, so every axis fits.
       return (
-        <>
-          <div className="property-editor-row">
-            <label className="property-editor-label">
-              {propertyDef.label} X:
-            </label>
-            <ForgeNumberField
-              value={currentValue?.x || 0}
-              onCommit={(value) => {
-                if(currentValue){
-                  currentValue.x = value;
-                  gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
-                  tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-x` });
-                  onEdited?.();
-                }
-              }}
-            />
-          </div>
-          <div className="property-editor-row">
-            <label className="property-editor-label">
-              {propertyDef.label} Y:
-            </label>
-            <ForgeNumberField
-              value={currentValue?.y || 0}
-              onCommit={(value) => {
-                if(currentValue){
-                  currentValue.y = value;
-                  gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
-                  tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-y` });
-                  onEdited?.();
-                }
-              }}
-            />
-          </div>
-          <div className="property-editor-row">
-            <label className="property-editor-label">
-              {propertyDef.label} Z:
-            </label>
-            <ForgeNumberField
-              value={currentValue?.z || 0}
-              onCommit={(value) => {
-                if(currentValue){
-                  currentValue.z = value;
-                  gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
-                  tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-z` });
-                  onEdited?.();
-                }
-              }}
-            />
-          </div>
-        </>
+        <div className="property-editor-row property-editor-row--stacked">
+          <label className="property-editor-label">
+            {propertyDef.label}:
+          </label>
+          <ForgeVector3Field
+            value={{ x: currentValue?.x || 0, y: currentValue?.y || 0, z: currentValue?.z || 0 }}
+            onCommit={(axis, value) => {
+              if(currentValue){
+                currentValue[axis] = value;
+                gameObject.setProperty('position' as keyof ForgeGameObject, currentValue);
+                tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-position-${axis}`, label: historyLabel });
+                onEdited?.();
+              }
+            }}
+          />
+        </div>
       );
 
     case 'rotation':
@@ -790,6 +1005,15 @@ const PropertyEditor = function(props: {
         const rad = gameObject.rotation?.z || 0;
         const displayValue = propertyDef.asDegrees ? (rad * 180) / Math.PI : rad;
         const facing = propertyDef.showFacingVector ? facingFromYaw(rad) : null;
+        const shownValue = Number.isFinite(displayValue) ? Number(displayValue.toFixed(3)) : 0;
+        const commitRotation = (raw: number) => {
+          if(gameObject.rotation){
+            gameObject.rotation.z = propertyDef.asDegrees ? (raw * Math.PI) / 180 : raw;
+            gameObject.setProperty('rotation' as keyof ForgeGameObject, gameObject.rotation);
+            tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-rotation-z`, label: historyLabel });
+            onEdited?.();
+          }
+        };
         return (
           <>
             <div className="property-editor-row">
@@ -797,19 +1021,14 @@ const PropertyEditor = function(props: {
                 className="property-editor-label property-editor-label--ellipsis"
                 title={propertyDef.showFacingVector ? 'GIT stores XOrientation/YOrientation as a facing unit vector' : undefined}
               >
-                {propertyDef.label}:
+                <ForgeScrubLabel value={shownValue} step={propertyDef.asDegrees ? 1 : 0.01} onScrub={commitRotation}>
+                  {propertyDef.label}:
+                </ForgeScrubLabel>
               </label>
               <ForgeNumberField
                 step="0.1"
-                value={Number.isFinite(displayValue) ? Number(displayValue.toFixed(3)) : 0}
-                onCommit={(raw) => {
-                  if(gameObject.rotation){
-                    gameObject.rotation.z = propertyDef.asDegrees ? (raw * Math.PI) / 180 : raw;
-                    gameObject.setProperty('rotation' as keyof ForgeGameObject, gameObject.rotation);
-                    tab.updateFile({ coalesceKey: `prop-${gameObject.uuid}-rotation-z` });
-                    onEdited?.();
-                  }
-                }}
+                value={shownValue}
+                onCommit={commitRotation}
               />
             </div>
             {facing ? (
@@ -1204,7 +1423,9 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
     return <div className="git-instance-properties-editor__empty-state">No area loaded.</div>;
   }
   const mark = (coalesceKey?: string) => {
-    props.tab.updateFile(coalesceKey ? { coalesceKey } : undefined);
+    props.tab.updateFile(coalesceKey
+      ? { coalesceKey, label: `Change Area ${humanizeKey(coalesceKey)}` }
+      : { label: 'Edit Area Properties' });
     setTick((n) => n + 1);
   };
   const map = area.areaMap;
@@ -1679,7 +1900,9 @@ const AudioPropertiesEditor = function(props: { tab: TabModuleEditorState }){
     return <div className="git-instance-properties-editor__empty-state">No area loaded.</div>;
   }
   const mark = (coalesceKey?: string) => {
-    props.tab.updateFile(coalesceKey ? { coalesceKey } : undefined);
+    props.tab.updateFile(coalesceKey
+      ? { coalesceKey, label: `Change Audio ${humanizeKey(coalesceKey)}` }
+      : { label: 'Edit Audio Properties' });
     setTick((n) => n + 1);
   };
   const propsAudio = area.areaProperties;
@@ -1744,7 +1967,9 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
     return <div className="git-instance-properties-editor__empty-state">No module loaded.</div>;
   }
   const mark = (coalesceKey?: string) => {
-    props.tab.updateFile(coalesceKey ? { coalesceKey } : undefined);
+    props.tab.updateFile(coalesceKey
+      ? { coalesceKey, label: `Change Module ${humanizeKey(coalesceKey)}` }
+      : { label: 'Edit Module Properties' });
     setTick((n) => n + 1);
   };
   const refreshUi = () => setTick((n) => n + 1);

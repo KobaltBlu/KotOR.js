@@ -137,6 +137,58 @@
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   }
 
+  &__split {
+    display: inline-flex;
+
+    > .module-viewport-toolbar__btn:first-child {
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+
+    > .module-viewport-toolbar__btn--value {
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+      padding: 0 6px;
+      color: var(--forge-text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  &__menu-steps {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+    padding: 2px 4px 4px;
+  }
+
+  &__step {
+    height: 22px;
+    border: 1px solid var(--forge-border);
+    border-radius: var(--forge-radius);
+    background: transparent;
+    color: var(--forge-text);
+    font-size: var(--forge-font-size-sm);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--forge-bg-hover);
+    }
+
+    &.is-checked {
+      background: var(--forge-accent-muted);
+      border-color: var(--forge-accent);
+      color: var(--forge-text-bright);
+    }
+  }
+
+  &__menu-note {
+    padding: 4px 8px 2px;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--forge-text-muted);
+  }
+
   &__menu-sep {
     height: 1px;
     margin: 4px 0;
@@ -239,6 +291,99 @@
   }
 }
 
+.module-history {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
+  &__toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--forge-border-subtle);
+  }
+
+  &__btn {
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--forge-border);
+    border-radius: 3px;
+    background: var(--forge-bg-elevated, transparent);
+    color: var(--forge-text);
+    font-size: var(--forge-font-size-sm);
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    i {
+      margin-right: 4px;
+    }
+  }
+
+  &__count {
+    margin-left: auto;
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
+  }
+
+  &__list {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 10px;
+    color: var(--forge-text);
+    font-size: var(--forge-font-size-sm);
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--forge-hover, rgba(255, 255, 255, 0.05));
+    }
+
+    &--current {
+      background: var(--forge-accent-muted);
+      color: var(--forge-text-bright);
+    }
+
+    &--redo {
+      color: var(--forge-text-muted);
+      font-style: italic;
+    }
+  }
+
+  &__icon {
+    width: 12px;
+    font-size: 10px;
+    opacity: 0.7;
+  }
+
+  &__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__hint {
+    padding: 8px 10px;
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
+    line-height: 1.4;
+  }
+}
+
 .module-asset-browser {
   display: flex;
   flex-direction: column;
@@ -269,11 +414,11 @@
 
   &__item {
     display: grid;
-    grid-template-columns: 42px 1fr auto;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
     gap: 8px;
     width: 100%;
     align-items: center;
-    padding: 6px 8px;
+    padding: 3px 6px;
     border: 1px solid transparent;
     border-radius: var(--forge-radius);
     background: transparent;
@@ -285,12 +430,58 @@
       background: var(--forge-bg-hover);
       border-color: var(--forge-border);
     }
+
+    // The blueprint Place mode is putting down.
+    &--armed,
+    &--armed:hover {
+      background: rgba(55, 148, 255, 0.18);
+      border-color: var(--forge-accent);
+    }
+  }
+
+  &__more {
+    padding: 6px 12px;
+    border-top: 1px solid var(--forge-border-subtle);
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
+  }
+
+  &__names {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
   }
 
   &__ext {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 10px;
-    text-transform: uppercase;
     color: var(--forge-accent);
+  }
+
+  // Model previews (creatures, doors, placeables), from the blueprint browser's thumbnails.
+  .blueprint-browser-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--forge-bg-panel);
+    border: 1px solid var(--forge-border-subtle);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .blueprint-browser-icon__img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .blueprint-browser-icon-placeholder {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--forge-text-muted);
   }
 
   &__resref {
@@ -331,6 +522,20 @@
     border-bottom: 1px solid var(--forge-border);
   }
 
+  &__close {
+    border: 0;
+    background: transparent;
+    color: var(--forge-text-muted);
+    font-size: 16px;
+    line-height: 1;
+    padding: 0 4px;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--forge-text);
+    }
+  }
+
   &__counts {
     flex: 1;
     color: var(--forge-text-muted);
@@ -351,9 +556,47 @@
     flex: 1;
   }
 
+  &__filters {
+    flex: 1;
+    display: inline-flex;
+    gap: 4px;
+  }
+
+  &__filter {
+    padding: 1px 8px;
+    border: 1px solid var(--forge-border);
+    border-radius: var(--forge-radius);
+    background: transparent;
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
+    cursor: pointer;
+    opacity: 0.5;
+
+    &.is-on { opacity: 1; background: var(--forge-bg-hover); }
+    &--error i { color: var(--forge-danger); }
+    &--warning i { color: #d4a017; }
+    &--info i { color: var(--forge-accent); }
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--forge-radius);
+
+    &.is-active { background: var(--forge-accent-muted); }
+  }
+
+  &__fix {
+    flex: 0 0 auto;
+    margin-right: 4px;
+    white-space: nowrap;
+  }
+
   &__issue {
     display: grid;
-    grid-template-columns: 64px 1fr auto;
+    grid-template-columns: 84px 1fr auto;
+    min-width: 0;
     gap: 8px;
     width: 100%;
     padding: 6px 8px;

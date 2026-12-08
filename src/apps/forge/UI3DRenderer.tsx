@@ -49,7 +49,7 @@ export const CAMERA_VIEW_PRESETS: ReadonlyArray<{
 ];
 
 export type UI3DRendererEventListenerTypes =
-  'onBeforeRender'|'onAfterRender'|'onCreate'|'onDispose'|'onResize'|'onCanvasAttached'|'onSelect'|'onMouseDown'|'onMouseUp'|'onMouseMove'|'onMouseWheel'|'onKeyDown'|'onKeyUp';
+  'onBeforeRender'|'onAfterRender'|'onCreate'|'onDispose'|'onResize'|'onCanvasAttached'|'onSelect'|'onMouseDown'|'onMouseUp'|'onMouseMove'|'onMouseWheel'|'onKeyDown'|'onKeyUp'|'onFlyChange';
 
 export interface UI3DRendererEventListeners {
   onBeforeRender: Function[],
@@ -219,6 +219,8 @@ export class UI3DRenderer extends EventListenerModel {
   resizeObserver: ResizeObserver;
   loadingTextures: boolean;
   enabled: boolean = false;
+  /** Right-drag flies the camera (see setFlyNavigation). */
+  private flyNavigation = false;
   /** Last user interaction timestamp for idle render throttling. */
   lastInteractionAt: number = Date.now();
   private idleFrameAccumulator = 0;
@@ -250,6 +252,8 @@ export class UI3DRenderer extends EventListenerModel {
   /** Walkmeshes for the WebGPU viewport, keyed by owner. */
   readonly gpuWalkmeshes = new Map<string, KotOR.WalkmeshView>();
   disableSelection: boolean = false;
+  /** Scene nodes clicks pass through (objects locked in the editor). */
+  unpickableRoots: (() => Iterable<unknown>) | null = null;
 
   transformControls: EditorTransformControls;
 
@@ -407,6 +411,10 @@ export class UI3DRenderer extends EventListenerModel {
       this.orbitControls.enablePan = true;
       this.orbitControls.enableRotate = true;
       this.orbitControls.panSpeed = 2;
+      this.orbitControls.onFlyChange = () => {
+        this.noteInteraction();
+        this.processEventListener('onFlyChange', [this.orbitControls]);
+      };
       this.applyOrbitMouseButtons();
       this.syncOrbitEnabled();
     }
@@ -429,6 +437,15 @@ export class UI3DRenderer extends EventListenerModel {
     this.syncOrbitEnabled();
   }
 
+  /**
+   * Right-drag flies (mouse-look, WASD/QE to move, wheel for speed) and
+   * middle-drag pans, as in Unity and Unreal. Off, right-drag pans.
+   */
+  setFlyNavigation(enabled: boolean): void {
+    this.flyNavigation = enabled;
+    this.applyOrbitMouseButtons();
+  }
+
   setOrbitAltRotate(active: boolean): void {
     this.orbitAltRotate = active;
     this.applyOrbitMouseButtons();
@@ -436,7 +453,15 @@ export class UI3DRenderer extends EventListenerModel {
 
   private applyOrbitMouseButtons(): void {
     if (!this.orbitControls) return;
-    if (this.orbitSelectFriendly && !this.orbitAltRotate) {
+    this.orbitControls.enableFly = this.flyNavigation;
+    if (this.flyNavigation) {
+      // Left orbits (Alt+left where left selects), middle pans, right flies.
+      this.orbitControls.mouseButtons.LEFT = this.orbitSelectFriendly && !this.orbitAltRotate
+        ? OrbitAction.NONE
+        : OrbitAction.ROTATE;
+      this.orbitControls.mouseButtons.MIDDLE = OrbitAction.PAN;
+      this.orbitControls.mouseButtons.RIGHT = OrbitAction.FLY;
+    } else if (this.orbitSelectFriendly && !this.orbitAltRotate) {
       // Left does nothing here — pick/marquee owns the button.
       this.orbitControls.mouseButtons.LEFT = OrbitAction.NONE;
       this.orbitControls.mouseButtons.MIDDLE = OrbitAction.ROTATE;
@@ -658,6 +683,19 @@ export class UI3DRenderer extends EventListenerModel {
    */
   public sceneBoundsProvider?: (out: Box3) => boolean;
 
+  /**
+   * Optional heading (radians about +Z, 0 = +X) that overview views face, e.g.
+   * the direction the player enters the module. The isometric and default
+   * views then look from behind it, and Top turns it to screen-up. Returns
+   * null when there is none, and the views use the world axes.
+   */
+  public viewHeadingProvider?: () => number | null;
+
+  private viewHeading(): number | null {
+    const heading = this.viewHeadingProvider?.();
+    return typeof heading === 'number' && Number.isFinite(heading) ? heading : null;
+  }
+
   public fitCameraToScene(offset: number = 1.25): boolean {
     if (!this.camera || !this.orbitControls) return false;
     if (this.sceneBoundsProvider?.(this.#focusScratchBox) && !this.#focusScratchBox.isEmpty()) {
@@ -721,10 +759,22 @@ export class UI3DRenderer extends EventListenerModel {
         direction.set(0, -1, 0);
         break;
       case CameraView.Orthogonal:
-      case CameraView.Default:
-        // Isometric view: normalized vector for equal distance on all axes
-        direction.set(1, 1, 1).normalize();
+      case CameraView.Default: {
+        const heading = this.viewHeading();
+        if (heading === null) {
+          // Isometric view: normalized vector for equal distance on all axes
+          direction.set(1, 1, 1).normalize();
+        } else {
+          // The same isometric elevation, looking along the heading from behind.
+          const elevation = Math.atan(Math.SQRT1_2);
+          direction.set(
+            -Math.cos(heading) * Math.cos(elevation),
+            -Math.sin(heading) * Math.cos(elevation),
+            Math.sin(elevation),
+          );
+        }
         break;
+      }
     }
     
     return direction;
@@ -732,7 +782,15 @@ export class UI3DRenderer extends EventListenerModel {
 
   private updateCameraUpForView(view: CameraView): void {
     switch(view) {
-      case CameraView.Top:
+      case CameraView.Top: {
+        const heading = this.viewHeading();
+        if (heading === null) {
+          this.camera.up.set(0, 1, 0);
+        } else {
+          this.camera.up.set(Math.cos(heading), Math.sin(heading), 0);
+        }
+        break;
+      }
       case CameraView.Bottom:
         this.camera.up.set(0, 1, 0);
         break;
@@ -889,17 +947,24 @@ export class UI3DRenderer extends EventListenerModel {
 
   /** Select what the WebGPU viewport drew under the cursor: the mesh's own node, else its model. */
   private async pickWithGpu(view: KotOR.GpuForgeView, x: number, y: number): Promise<void> {
-    const hit = await view.pick(x, y);
+    const object = await this.pickSelectable(view, x, y);
     if(this.transformControlsDragging) return;
     // Every selectable thing is drawn (models, walkmeshes, markers): nothing there clears the selection.
-    if(!hit){
-      this.selectObject(undefined);
-      return;
-    }
-    if(hit.marker !== undefined){
-      this.selectObject(hit.marker as SceneNode);
-      return;
-    }
+    this.selectObject(object);
+  }
+
+  /**
+   * The selectable node drawn at canvas pixel (`x`, `y`), without selecting
+   * it (e.g. to select what a right-click lands on before opening its menu).
+   */
+  async pickSelectableAt(x: number, y: number): Promise<SceneNode | undefined> {
+    return this.gpuView ? this.pickSelectable(this.gpuView, x, y) : undefined;
+  }
+
+  private async pickSelectable(view: KotOR.GpuForgeView, x: number, y: number): Promise<SceneNode | undefined> {
+    const hit = await view.pick(x, y);
+    if(!hit) return undefined;
+    if(hit.marker !== undefined) return hit.marker as SceneNode;
     const root = (hit.wok ? this.walkmeshOwner(hit.wok) : hit.source) as unknown as SceneNode | undefined;
     let object: SceneNode | undefined = root;
     if(root && hit?.node){
@@ -910,11 +975,10 @@ export class UI3DRenderer extends EventListenerModel {
       });
     }
     // Only what the editor lets you select.
-    let inSelectable = false;
     for(let n: SceneNode | null = object ?? null; n; n = n.parent){
-      if(n === this.selectable){ inSelectable = true; break; }
+      if(n === this.selectable) return object;
     }
-    this.selectObject(inSelectable ? object : undefined);
+    return undefined;
   }
 
   /**
@@ -1001,7 +1065,7 @@ export class UI3DRenderer extends EventListenerModel {
       case ObjectType.ROOM:
         this.group.rooms.visible = visible;
         this.group.rooms.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.WALKMESH:
@@ -1010,67 +1074,67 @@ export class UI3DRenderer extends EventListenerModel {
       case ObjectType.CREATURE:
         this.group.creature.visible = visible;
         this.group.creature.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.DOOR:
         this.group.door.visible = visible;
         this.group.door.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.PLACEABLE:
         this.group.placeable.visible = visible;
         this.group.placeable.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.ITEM:
         this.group.item.visible = visible;
         this.group.item.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.TRIGGER:
         this.group.trigger.visible = visible;
         this.group.trigger.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.WAYPOINT:
         this.group.waypoint.visible = visible;
         this.group.waypoint.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.SOUND:
         this.group.sound.visible = visible;
         this.group.sound.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.CAMERA:
         this.group.camera.visible = visible;
         this.group.camera.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.ENCOUNTER:
         this.group.encounter.visible = visible;
         this.group.encounter.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.STORE:
         this.group.store.visible = visible;
         this.group.store.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       case ObjectType.LIGHT_HELPERS:
         this.group.light_helpers.visible = visible;
         this.group.light_helpers.children.forEach((child) => {
-          child.visible = visible;
+          child.visible = visible && !child.userData?.editorHidden;
         });
         break;
       default:
@@ -1231,10 +1295,23 @@ export class UI3DRenderer extends EventListenerModel {
    * places it in the scene; the viewport animates it unless `animatedByOwner`.
    */
   async createModel(mdl: KotOR.OdysseyModel, options: KotOR.GameModelOptions = {}): Promise<KotOR.GpuOdysseyModel> {
+    if(this.offscreenModels) return this.offscreenModels(mdl, { context: this, ...options });
     const view = await this.gpuViewReady;
     if(view) return view.createModel(mdl, { context: this, ...options });
     return KotOR.GameModels.create(mdl, { context: this, ...options });
   }
+
+  /**
+   * This viewport is never shown, only photographed (blueprint thumbnails):
+   * build its models without waiting for a WebGPU view, which it never gets.
+   */
+  drawOffscreen(createModel: (mdl: KotOR.OdysseyModel, options: KotOR.GameModelOptions) => Promise<KotOR.GpuOdysseyModel>): void {
+    this.offscreenModels = createModel;
+    if(!this.gpuView) this.gpuViewSettled(null);
+  }
+
+  /** Builds the models of a viewport that is only photographed (see drawOffscreen). */
+  private offscreenModels: ((mdl: KotOR.OdysseyModel, options: KotOR.GameModelOptions) => Promise<KotOR.GpuOdysseyModel>) | null = null;
 
   /** Swap a model a full rebuild replaced in the Forge registry. */
   replaceOdysseyModelInRegistry(prev: KotOR.GpuOdysseyModel, next: KotOR.GpuOdysseyModel): void {
@@ -1406,6 +1483,7 @@ export class UI3DRenderer extends EventListenerModel {
       get walkmeshes() { return viewport.gpuWalkmeshes.values(); },
       get markers() { return viewport.gpuMarkerList(); },
       get highlights() { return viewport.gpuHighlightList(); },
+      get unpickable() { return viewport.unpickableRoots?.() ?? []; },
       get defaultEnvMap() { return viewport.module?.area?.defaultEnvMap ?? ''; },
       get shadows() { return viewport.gpuShadows(); },
       get shadowDebug() { return viewport.shadowDebugEnabled; },
@@ -1658,6 +1736,8 @@ export class UI3DRenderer extends EventListenerModel {
 
     this.clock.update();
     const rawDelta = this.clock.getDelta();
+    // Held fly keys send no events, so flying keeps the viewport at full rate.
+    if (this.orbitControls?.flying) this.noteInteraction();
     const idle = shouldIdleRender(this.lastInteractionAt);
     if (idle) {
       this.idleFrameAccumulator += rawDelta;

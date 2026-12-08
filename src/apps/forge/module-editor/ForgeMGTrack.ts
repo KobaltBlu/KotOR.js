@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import { ILayoutTrack } from "@core/interface/resource/ILayoutTrack";
+import type { ILayoutTrack } from "@core/interface/resource/ILayoutTrack";
 
 export class ForgeMGTrack {
   // Basic properties

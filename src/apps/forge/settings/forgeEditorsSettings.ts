@@ -7,6 +7,7 @@
  */
 
 import { ConfigClient } from "@core/filesystem/ConfigClient";
+import { FLY_SPEED_MAX, FLY_SPEED_MIN } from "@apps/forge/controls/EditorOrbitControls";
 import {
   asSettingsRecord,
   createForgeSettingsBag,
@@ -123,6 +124,10 @@ export interface ForgeModuleSettings {
   snapPositionStep: number;
   snapAngle: boolean;
   snapAngleStep: number;
+  /** Objects moved across the floor with the move gizmo stay on it. */
+  followFloor: boolean;
+  /** Fly camera speed in metres per second (right-drag with WASD). */
+  flySpeed: number;
   transformSpace: "local" | "world";
   showViewportToolbar: boolean;
   showProblemsPanel: boolean;
@@ -255,6 +260,8 @@ export const DEFAULT_FORGE_MODULE_SETTINGS: ForgeModuleSettings = {
   snapPositionStep: 0.1,
   snapAngle: true,
   snapAngleStep: 5,
+  followFloor: true,
+  flySpeed: 8,
   transformSpace: "world",
   showViewportToolbar: true,
   showProblemsPanel: true,
@@ -465,6 +472,8 @@ export function sanitizeModuleSettings(value: unknown): ForgeModuleSettings {
     ),
     snapAngle: sanitizeBoolean(raw.snapAngle, DEFAULT_FORGE_MODULE_SETTINGS.snapAngle),
     snapAngleStep: sanitizeNumber(raw.snapAngleStep, DEFAULT_FORGE_MODULE_SETTINGS.snapAngleStep, 1, 90),
+    followFloor: sanitizeBoolean(raw.followFloor, DEFAULT_FORGE_MODULE_SETTINGS.followFloor),
+    flySpeed: sanitizeNumber(raw.flySpeed, DEFAULT_FORGE_MODULE_SETTINGS.flySpeed, FLY_SPEED_MIN, FLY_SPEED_MAX),
     transformSpace: sanitizeEnum(
       raw.transformSpace,
       ["local", "world"] as const,

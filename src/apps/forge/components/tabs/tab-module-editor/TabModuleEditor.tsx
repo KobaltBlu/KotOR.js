@@ -36,10 +36,11 @@ import * as KotOR from "@apps/forge/KotOR";
 import "@/apps/forge/components/tabs/tab-module-editor/TabModuleEditor.scss";
 import "@/apps/forge/components/tabs/tab-module-editor/ModulePreviewHost.scss";
 import { ModuleViewportToolbar } from "@apps/forge/components/tabs/tab-module-editor/ModuleViewportToolbar";
+import { editMenuItems, selectionMenuItems } from "@apps/forge/components/tabs/tab-module-editor/selectionMenuItems";
 import { ModuleProblemsPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleProblemsPanel";
 import { ModuleAssetBrowserPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleAssetBrowserPanel";
+import { ModuleHistoryPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleHistoryPanel";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
-import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
 import { forgeModuleSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import type { ScreenRect } from "@apps/forge/module-editor/kernel/PickService";
 import { describeSelection } from "@apps/forge/module-editor/a11y/moduleEditorA11y";
@@ -252,8 +253,16 @@ export const TabModuleEditor = function(props: BaseTabProps){
   const [nssDismissed, setNssDismissed] = useState(false);
   const [workbench] = useState(() => forgeModuleSettings.get().workbenchEnabled);
   const [workspace, setWorkspace] = useState(() => tab.getWorkspace());
+  // Problems opens when a validation runs and can be closed, leaving the
+  // viewport the space until there is something to show.
+  const [problemsOpen, setProblemsOpen] = useState(() => !!tab.lastValidation);
+  useEffect(() => {
+    const onValidated = () => setProblemsOpen(true);
+    tab.addEventListener('onValidationCompleted', onValidated);
+    return () => tab.removeEventListener('onValidationCompleted', onValidated);
+  }, [tab]);
   const [marquee, setMarquee] = useState<ScreenRect | null>(null);
-  const [westPanel, setWestPanel] = useState<"hierarchy" | "assets">(workspace.layout.westPanel);
+  const [westPanel, setWestPanel] = useState<"hierarchy" | "assets" | "history">(workspace.layout.westPanel);
   const [selectionAnnouncement, setSelectionAnnouncement] = useState("Nothing selected");
 
   const onControlModeChange = () => {
@@ -362,68 +371,40 @@ export const TabModuleEditor = function(props: BaseTabProps){
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (isRightDragging) {
+      // A right-drag, or a fly made with the keys alone, is camera work, not a click.
+      if (isRightDragging || tab.ui3DRenderer.orbitControls?.flew) {
         rightMouseDownPos = null;
         isRightDragging = false;
         return true;
       }
 
-      const gameObjectTypeItems = getGameObjectTypeItems(tab);
-      const contextMenuItems: ContextMenuItem[] = [
-        {
+      const clientX = e.clientX;
+      const clientY = e.clientY;
+      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      // The floor under the click, read now while the cursor is still there.
+      const playPoint = tab.walkablePointUnderCursor();
+      void (async () => {
+        if(tab.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT){
+          tab.selectForContextMenu(await tab.ui3DRenderer.pickSelectableAt(clientX - rect.left, clientY - rect.top));
+        }
+        const contextMenuItems: ContextMenuItem[] = selectionMenuItems(tab);
+        if(contextMenuItems.length){
+          contextMenuItems.push({ id: 'edit-separator', separator: true });
+        }
+        contextMenuItems.push(...editMenuItems(tab), { id: 'add-separator', separator: true });
+        contextMenuItems.push({
+          id: 'play-from-here',
+          label: 'Play From Here',
+          disabled: !playPoint,
+          onClick: () => { if(playPoint) tab.playFromPoint(playPoint); },
+        });
+        contextMenuItems.push({
           id: 'add-game-object',
           label: 'Add Game Object',
-          submenu: gameObjectTypeItems
-        }
-      ];
-
-      if(tab.selectedGameObject){
-        contextMenuItems.push({
-          id: 'selected-game-object',
-          label: 'Selected Object',
-          submenu: [
-            {
-              id: 'delete-game-object',
-              label: 'Delete',
-              onClick: () => { void tab.deleteSelectedGameObject(); }
-            },
-            {
-              id: 'focus-game-object',
-              label: 'Focus',
-              onClick: () => {
-                tab.focusSelection();
-              }
-            },
-            {
-              id: 'duplicate-game-object',
-              label: 'Duplicate',
-              onClick: () => { tab.cloneGameObject(tab.selectedGameObject!); }
-            },
-            {
-              id: 'set-entry-from-selection',
-              label: 'Set Entry From Selection',
-              onClick: () => {
-                tab.setEntryFromSelection();
-                tab.updateFile();
-              }
-            },
-            ...(tab.selectedGameObject instanceof ForgeWaypoint ? [
-              {
-                id: 'clone-waypoint-at-entry',
-                label: 'Clone Waypoint At Entry',
-                onClick: () => { tab.placeWaypointAtEntry(); }
-              },
-              {
-                id: 'pin-preview-warp',
-                label: 'Pin As Preview Warp',
-                onClick: () => { tab.setPreviewWarpFromSelection(); }
-              },
-            ] : []),
-          ]
+          submenu: getGameObjectTypeItems(tab),
         });
-      }
-
-      showContextMenu(e.clientX, e.clientY, contextMenuItems);
+        showContextMenu(clientX, clientY, contextMenuItems);
+      })();
       rightMouseDownPos = null;
       isRightDragging = false;
       return true;
@@ -487,10 +468,24 @@ export const TabModuleEditor = function(props: BaseTabProps){
         >
           Hierarchy
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={westPanel === "history"}
+          className={westPanel === "history" ? "is-active" : ""}
+          onClick={() => {
+            setWestPanel("history");
+            tab.patchWorkspace({ layout: { ...workspace.layout, westPanel: "history" } });
+          }}
+        >
+          History
+        </button>
       </div>
       <div className="module-workbench-west__body">
         {westPanel === "assets" ? (
           <ModuleAssetBrowserPanel tab={tab} />
+        ) : westPanel === "history" ? (
+          <ModuleHistoryPanel tab={tab} />
         ) : (
           <div className="module-workbench-west__hierarchy" data-trask-target="module-hierarchy">
             {tab.ui3DRenderer?.sceneGraphManager ? (
@@ -510,41 +505,28 @@ export const TabModuleEditor = function(props: BaseTabProps){
     </div>
   ) : undefined;
 
-  const southPanel = workbench && forgeModuleSettings.get().showProblemsPanel ? (
-    <ModuleProblemsPanel tab={tab} />
+  const southPanel = workbench && forgeModuleSettings.get().showProblemsPanel && problemsOpen ? (
+    <ModuleProblemsPanel tab={tab} onClose={() => setProblemsOpen(false)} />
   ) : undefined;
 
+  // A blueprint dragged from the asset palette shows under the cursor and is placed where it is dropped.
   const onViewportDragOver = (e: React.DragEvent) => {
-    if (e.dataTransfer.types.includes("application/x-forge-asset")) {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-    }
+    if (!e.dataTransfer.types.includes("application/x-forge-asset")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = tab.dragAssetOver(e.clientX, e.clientY) ? "copy" : "none";
+  };
+
+  const onViewportDragLeave = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes("application/x-forge-asset")) return;
+    // Leaving for a child element is not leaving the viewport.
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+    tab.cancelAssetDrag();
   };
 
   const onViewportDrop = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes("application/x-forge-asset")) return;
     e.preventDefault();
-    const raw = e.dataTransfer.getData("application/x-forge-asset");
-    if (!raw) return;
-    try {
-      const payload = JSON.parse(raw) as { resref: string; extension: string };
-      const typeMap: Record<string, GameObjectType> = {
-        utc: GameObjectType.CREATURE,
-        utd: GameObjectType.DOOR,
-        ute: GameObjectType.ENCOUNTER,
-        uti: GameObjectType.ITEM,
-        utm: GameObjectType.STORE,
-        utp: GameObjectType.PLACEABLE,
-        uts: GameObjectType.SOUND,
-        utt: GameObjectType.TRIGGER,
-        utw: GameObjectType.WAYPOINT,
-      };
-      const type = typeMap[payload.extension];
-      if (!type) return;
-      tab.setGameObjectControlOptions(type, payload.resref, tab.getResourceTypeForGameObjectType(type));
-      tab.assetIndex.touchRecent(payload.resref);
-    } catch (error) {
-      console.warn("Failed to handle asset drop", error);
-    }
+    tab.dropAsset(e.clientX, e.clientY);
   };
 
   const onMarqueeMouseDown = (e: React.MouseEvent) => {
@@ -599,6 +581,7 @@ export const TabModuleEditor = function(props: BaseTabProps){
             className="module-viewport-host"
             onDragOver={onViewportDragOver}
             onDrop={onViewportDrop}
+            onDragLeave={onViewportDragLeave}
             onMouseDown={onMarqueeMouseDown}
             onMouseMove={onMarqueeMouseMove}
             onMouseUp={onMarqueeMouseUp}
@@ -646,7 +629,7 @@ export const TabModuleEditor = function(props: BaseTabProps){
                 <span>
                   {previewBusy
                     ? (previewStage || 'Loading playable preview…')
-                    : `Playable Preview (${tab.previewSpawnMode}) — Esc to exit`}
+                    : `Playable Preview (${tab.previewSpawnLabel}) — Esc to exit`}
                 </span>
                 <span className="module-preview-host__chrome-actions">
                   <button

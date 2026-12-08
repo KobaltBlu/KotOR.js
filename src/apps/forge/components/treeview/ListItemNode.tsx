@@ -20,10 +20,13 @@ export interface ListItemNodeProps {
   className?: string;
   /** When set, rendered instead of the plain `name` string. */
   labelContent?: React.ReactNode;
+  /** Buttons at the row's right edge (e.g. hide and lock toggles). */
+  actions?: React.ReactNode;
   
   // Event handlers
   onToggle?: () => void;
-  onClick?: () => void;
+  /** Receives the click, for modifier keys (absent for keyboard activation). */
+  onClick?: (event?: React.MouseEvent) => void;
   onDoubleClick?: () => void;
   onContextMenu?: (event: React.MouseEvent) => void;
   onSelect?: (nodeId: string) => void;
@@ -51,6 +54,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
     fileType,
     className = '',
     labelContent,
+    actions,
     onToggle,
     onClick,
     onDoubleClick,
@@ -149,7 +153,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
   const handleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     if (onClick) {
-      onClick();
+      onClick(e);
     }
     // if (onSelect) {
     // onSelect(id);
@@ -295,6 +299,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
         <span className="tree-label" title={name}>
           {labelContent ?? name}
         </span>
+        {actions ? <span className="tree-actions">{actions}</span> : null}
       </div>
       
       {/* Children - flows to next line */}
