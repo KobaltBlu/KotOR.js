@@ -3,7 +3,8 @@ import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes, GroupTyp
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
-import { Box3, Color, type Intersection, MathUtils, Plane, Vector2, Vector3 } from "@math";
+import { Box3, Color, type Intersection, MathUtils, Plane, Raycaster, Vector2, Vector3 } from "@math";
+import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 import { Project } from "@apps/forge/Project";
@@ -1674,8 +1675,18 @@ export class TabModuleEditorState extends TabState {
       facingY /= facingLen;
     }
 
-    const distance = 8;
-    const height = 4;
+    // Back off along the facing only as far as the floor runs, so a narrow
+    // corridor doesn't open with the camera behind a wall.
+    const area = this.module.area;
+    const down = new Raycaster();
+    const floorAt = (x: number, y: number): number | null => {
+      if(!area) return null;
+      down.set(new Vector3(x, y, entry.z + 3), new Vector3(0, 0, -1));
+      const hit = area.raycastWalkmeshes(down);
+      return hit ? hit.point.z : null;
+    };
+    const distance = Math.max(1.5, entryCameraDistance(entry, { x: facingX, y: facingY }, 8, floorAt));
+    const height = 2 + distance * 0.25;
     const camera = this.ui3DRenderer.camera;
     camera.up.set(0, 0, 1);
     camera.position.set(
@@ -1683,8 +1694,10 @@ export class TabModuleEditorState extends TabState {
       entry.y - facingY * distance,
       entry.z + height,
     );
-    camera.lookAt(entry);
-    this.ui3DRenderer.orbitControls.target.copy(entry);
+    // Aim at chest height so a close camera looks along the room, not at the floor.
+    const target = new Vector3(entry.x, entry.y, entry.z + 1);
+    camera.lookAt(target);
+    this.ui3DRenderer.orbitControls.target.copy(target);
     this.ui3DRenderer.orbitControls.update();
   }
 
