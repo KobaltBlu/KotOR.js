@@ -2785,6 +2785,58 @@ export class TabModuleEditorState extends TabState {
    * trigger, on floor, on the side toward the module entry, facing away from
    * it. Another module's transition back names its tag.
    */
+  /**
+   * Point a GIT camera the way the viewport looks: its lens goes where the
+   * viewport camera is, with the same heading, tilt and field of view.
+   */
+  matchCameraToView(camera: ForgeCamera): boolean {
+    const view = this.ui3DRenderer?.camera;
+    if(!view || !camera.perspectiveCamera) return false;
+    view.updateWorldMatrix(true, false);
+    const eye = new Vector3();
+    const dir = new Vector3();
+    view.getWorldPosition(eye);
+    view.getWorldDirection(dir);
+    // A GIT camera looks along +Y turned by its yaw, tilted up from straight down by its pitch.
+    camera.pitch = MathUtils.radToDeg(Math.acos(MathUtils.clamp(-dir.z, -1, 1)));
+    camera.rotation.reorder('YZX');
+    camera.rotation.x = MathUtils.degToRad(camera.pitch);
+    camera.rotation.z = Math.atan2(-dir.x, dir.y);
+    camera.syncAuthoredFieldsFromDisplayPose();
+    const fov = Number((view as any).fov);
+    if(Number.isFinite(fov) && fov > 1) camera.fov = Math.round(fov * 10) / 10;
+    // The lens sits Height above the camera's origin, turned with it; move the origin so the lens lands on the eye.
+    camera.container.updateWorldMatrix(true, true);
+    const lens = new Vector3();
+    camera.perspectiveCamera.getWorldPosition(lens);
+    camera.position.add(eye.sub(lens));
+    camera.container.updateWorldMatrix(true, true);
+    camera.updateBoundingBox();
+    this.updateFile({ label: `Match ${camera.getEditorName()} to View` });
+    return true;
+  }
+
+  /** Put the viewport where a GIT camera is, looking the way it looks. */
+  viewThroughCamera(camera: ForgeCamera): boolean {
+    const view = this.ui3DRenderer?.camera;
+    const controls = this.ui3DRenderer?.orbitControls;
+    if(!view || !camera.perspectiveCamera) return false;
+    camera.container.updateWorldMatrix(true, true);
+    const eye = new Vector3();
+    const dir = new Vector3();
+    camera.perspectiveCamera.getWorldPosition(eye);
+    camera.perspectiveCamera.getWorldDirection(dir);
+    const target = eye.clone().addScaledVector(dir, 5);
+    view.up.set(0, 0, 1);
+    view.position.copy(eye);
+    view.lookAt(target);
+    if(controls){
+      controls.target.copy(target);
+      controls.update();
+    }
+    return true;
+  }
+
   addArrivalWaypoint(source: ForgeGameObject): ForgeWaypoint | undefined {
     const area = this.module?.area;
     if(!area) return undefined;

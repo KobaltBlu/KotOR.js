@@ -26,7 +26,7 @@ import {
   TRANSITION_TO_DOOR,
   type TransitionTarget,
 } from "@apps/forge/module-editor/moduleTransitions";
-import { indexProjectScripts, locateScript, scriptSlotsOf } from "@apps/forge/module-editor/moduleScripts";
+import { indexProjectFiles, indexProjectScripts, locateConversation, locateScript, scriptSlotsOf } from "@apps/forge/module-editor/moduleScripts";
 import { compiledNcsPathForProjectNss } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { sharesBlueprint, uniqueTagRenames, type TaggedObject } from "@apps/forge/module-editor/validation/tagFixes";
 
@@ -236,6 +236,7 @@ export class ModuleValidationService extends EventListenerModel {
         note((object as any)[slot.property], `${objectName(object)}'s ${slot.label}`, object);
       }
     }
+    await this.validateConversations(area, issues);
     if (!uses.size) return;
     const project = await indexProjectScripts();
     for (const [resref, list] of uses) {
@@ -247,6 +248,28 @@ export class ModuleValidationService extends EventListenerModel {
         objects: objects.length ? objects : undefined,
         objectTag: objects.length === 1 ? String((objects[0] as any).tag || "") || undefined : undefined,
         fixHint: "Use New beside the script slot to write it, or pick an existing script.",
+      }));
+    }
+  }
+
+  /** A conversation an object names must be in the project or the game, or talking to it does nothing. */
+  private async validateConversations(area: ForgeArea, issues: ValidationIssue[]): Promise<void> {
+    const byConversation = new Map<string, ForgeGameObject[]>();
+    for (const object of this.collectObjects(area)) {
+      const resref = String((object as any).conversation || "").trim().toLowerCase();
+      if (!resref) continue;
+      byConversation.set(resref, [...(byConversation.get(resref) ?? []), object]);
+    }
+    if (!byConversation.size) return;
+    const project = await indexProjectFiles("dlg");
+    for (const [resref, objects] of byConversation) {
+      if ((await locateConversation(resref, project)) !== "missing") continue;
+      const names = objects.map(objectName);
+      issues.push(issue("warning", "dlg", `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} talk${names.length === 1 ? "s" : ""} with ${resref}, which isn't in the project or the game.`, {
+        resource: `${resref}.dlg`,
+        objects,
+        objectTag: objects.length === 1 ? String((objects[0] as any).tag || "") || undefined : undefined,
+        fixHint: "Add the conversation to the project, or change it on the blueprint.",
       }));
     }
   }

@@ -27,7 +27,7 @@ import { changeLabel, humanizeKey } from "@apps/forge/helpers/historyLabels";
 import * as KotOR from "@apps/forge/KotOR";
 import { GroupType } from "@apps/forge/UI3DRenderer";
 import { decodeTga, worldToMapPixel } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
-import { ObjectScriptsList, ScriptSlotField } from "@apps/forge/components/ModuleEditorScriptField";
+import { ObjectConversationRow, ObjectScriptsList, ScriptSlotField } from "@apps/forge/components/ModuleEditorScriptField";
 import { TransitionEditor } from "@apps/forge/components/ModuleEditorTransitionEditor";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
 
@@ -486,6 +486,20 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
               }
             }}>Pin Preview Warp</button>
           ) : null}
+          {selectedObject instanceof ForgeCamera ? (
+            <button
+              className="git-instance-properties-editor__action-btn"
+              title="Move and turn this camera to show what the viewport shows"
+              onClick={() => { tab.matchCameraToView(selectedObject); setTick((n) => n + 1); }}
+            >Match View</button>
+          ) : null}
+          {selectedObject instanceof ForgeCamera ? (
+            <button
+              className="git-instance-properties-editor__action-btn"
+              title="Move the viewport to this camera, looking the way it looks"
+              onClick={() => { tab.viewThroughCamera(selectedObject); }}
+            >View Through</button>
+          ) : null}
           {getBlueprintTypeForGameObject(selectedObject) && (
             <button className="git-instance-properties-editor__action-btn" onClick={() => tab.openBlueprintBrowserForType(getBlueprintTypeForGameObject(selectedObject)!)}>Open Blueprint</button>
           )}
@@ -516,6 +530,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
           );
         })}
         <CollapsibleSection title="Scripts" defaultOpen={false}>
+          <ObjectConversationRow object={selectedObject as { conversation?: string }} />
           <ObjectScriptsList object={selectedObject} owner={String((selectedObject as any).tag || selectedObject.templateResRef || 'obj')} />
         </CollapsibleSection>
         <span style={{ display: 'none' }}>{tick}</span>

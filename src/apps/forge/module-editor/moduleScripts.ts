@@ -194,3 +194,68 @@ export async function createProjectScript(resref: string, label: string): Promis
   const ok = await ProjectFileSystem.writeFile(rel, new TextEncoder().encode(scriptTemplate(label, lower)));
   return ok ? rel : undefined;
 }
+
+/** The project's files of one extension, by ResRef (project-relative paths). */
+export async function indexProjectFiles(ext: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if(!ProjectFileSystem.hasRoot()) return out;
+  let entries: string[] = [];
+  try{
+    entries = await ProjectFileSystem.readdir("", { recursive: true });
+  }catch{
+    return out;
+  }
+  const suffix = `.${ext.toLowerCase()}`;
+  for(const entry of entries){
+    const posix = String(entry || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const base = (posix.split('/').pop() || '').toLowerCase();
+    if(base.endsWith(suffix) && !out.has(base.slice(0, -suffix.length))) out.set(base.slice(0, -suffix.length), posix);
+  }
+  return out;
+}
+
+const gameConversationCache = new Map<string, Promise<boolean>>();
+
+/** Whether the game has this conversation. */
+export function gameHasConversation(resref: string): Promise<boolean> {
+  const lower = String(resref || '').toLowerCase();
+  let pending = gameConversationCache.get(lower);
+  if(!pending){
+    pending = (async () => {
+      if(findModuleArchiveWith(lower, KotOR.ResourceTypes.dlg)) return true;
+      try{
+        const buffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.dlg, lower);
+        return !!buffer?.length;
+      }catch{
+        return false;
+      }
+    })();
+    gameConversationCache.set(lower, pending);
+  }
+  return pending;
+}
+
+/** Where a conversation an object names comes from. */
+export async function locateConversation(resref: string, project?: Map<string, string>): Promise<ScriptLocation> {
+  const lower = String(resref || '').trim().toLowerCase();
+  if(!lower) return 'missing';
+  const index = project ?? await indexProjectFiles('dlg');
+  if(index.has(lower)) return 'project';
+  return (await gameHasConversation(lower)) ? 'game' : 'missing';
+}
+
+/**
+ * The game module archive holding a resource. Conversations are kept with
+ * their module (K1's _s.rim, TSL's _dlg.erf), where the global lookup
+ * doesn't search.
+ */
+export function findModuleArchiveWith(resref: string, resType: number): KotOR.ERFObject | KotOR.RIMObject | undefined {
+  const lower = String(resref || '').toLowerCase();
+  for(const erf of KotOR.ERFManager?.ERFs?.values?.() ?? []){
+    if(erf.group === 'Module' && erf.hasResource(lower, resType)) return erf;
+  }
+  for(const rim of KotOR.RIMManager?.RIMs?.values?.() ?? []){
+    if(rim.group === 'Module' && rim.hasResource(lower, resType)) return rim;
+  }
+  return undefined;
+}

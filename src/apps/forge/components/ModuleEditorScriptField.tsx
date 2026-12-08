@@ -7,7 +7,10 @@ import { openScriptBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { loadNssSourceBuffer } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import {
   createProjectScript,
+  findModuleArchiveWith,
+  indexProjectFiles,
   indexProjectScripts,
+  locateConversation,
   locateScript,
   scriptSlotsOf,
   suggestScriptResRef,
@@ -148,5 +151,63 @@ export function ObjectScriptsList(props: { object: object; owner: string }){
       ))}
       <div className="git-instance-properties-editor__hint">Set on the blueprint: change them with Open Blueprint.</div>
     </>
+  );
+}
+
+/** Open a conversation: the project's copy, else the game's. */
+export async function openConversation(resref: string): Promise<boolean> {
+  const lower = String(resref || '').trim().toLowerCase();
+  if(!lower) return false;
+  const rel = (await indexProjectFiles('dlg')).get(lower);
+  if(rel){
+    FileTypeManager.onOpenResource(new EditorFile({
+      path: EditorFile.referenceURIForProjectRelative(rel),
+      useProjectFileSystem: true,
+    }));
+    return true;
+  }
+  try{
+    const archive = findModuleArchiveWith(lower, KotOR.ResourceTypes.dlg);
+    const buffer = archive
+      ? await archive.getResourceBufferByResRef(lower, KotOR.ResourceTypes.dlg)
+      : await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.dlg, lower);
+    if(buffer?.length){
+      FileTypeManager.onOpenResource(new EditorFile({ resref: lower, reskey: KotOR.ResourceTypes.dlg, buffer }));
+      return true;
+    }
+  }catch{
+    // Not in the game either.
+  }
+  window.alert(`There's no conversation named ${lower} in the project or the game.`);
+  return false;
+}
+
+/** The conversation an object's blueprint names, to open. */
+export function ObjectConversationRow(props: { object: { conversation?: string } }){
+  const value = String(props.object.conversation || '').trim().toLowerCase();
+  const [location, setLocation] = useState<ScriptLocation | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    setLocation(undefined);
+    if(value) void locateConversation(value).then((found) => { if(live) setLocation(found); });
+    return () => { live = false; };
+  }, [value]);
+  if(typeof props.object.conversation !== 'string') return null;
+  return (
+    <div className="property-editor-row">
+      <label className="property-editor-label property-editor-label--ellipsis">Conversation:</label>
+      <span className="script-slot-field">
+        <input
+          className={`property-editor-input${location === 'missing' ? ' script-slot-field__input--missing' : ''}`}
+          readOnly
+          value={value}
+          placeholder="none"
+          title={location ? `${value}: ${LOCATION_TEXT[location]}` : undefined}
+        />
+        {value && location !== 'missing' ? (
+          <button className="forge-btn" title={`Open ${value}.dlg`} onClick={() => { void openConversation(value); }}>Open</button>
+        ) : null}
+      </span>
+    </div>
   );
 }
