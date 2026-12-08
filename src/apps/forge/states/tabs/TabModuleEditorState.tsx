@@ -3237,6 +3237,19 @@ export class TabModuleEditorState extends TabState {
     this.processEventListener('onObjectsEdited', []);
   }
 
+  /** The module's files whose current state differs from what was last saved. */
+  unsavedFileTypes(): string[] {
+    const now = this.undoBaseline;
+    const saved = this.savedState;
+    if(!now || !saved) return ['IFO', 'ARE', 'GIT'];
+    const parts: [string, keyof ModuleEditorSnapshot][] = [
+      ['IFO', 'ifo'], ['ARE', 'are'], ['GIT', 'git'], ['LYT', 'lyt'], ['VIS', 'vis'], ['PTH', 'pth'],
+    ];
+    return parts
+      .filter(([, key]) => !sameBytes(now[key] as Uint8Array | undefined, saved[key] as Uint8Array | undefined))
+      .map(([label]) => label);
+  }
+
   serializeModuleBuffers(): ModuleEditorSnapshot | undefined {
     if(!this.module?.area){
       return undefined;

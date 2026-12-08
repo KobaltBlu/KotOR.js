@@ -77,10 +77,10 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
     ].filter(Boolean);
     const snapLabel = snapParts.length ? snapParts.join(' / ') : 'off';
     const cursor = tab.cursorWorld;
-    const unsaved: string[] = [];
-    if(tab.file?.unsaved_changes) unsaved.push('IFO');
-    if(tab.areFile?.unsaved_changes) unsaved.push('ARE');
-    if(tab.gitFile?.unsaved_changes) unsaved.push('GIT');
+    // Each file that differs from the last save (a path-only edit reads "PTH").
+    const unsaved: string[] = tab.file?.unsaved_changes || tab.areFile?.unsaved_changes || tab.gitFile?.unsaved_changes
+      ? tab.unsavedFileTypes()
+      : [];
     const spawnLabel = tab.previewSpawnMode === 'camera'
       ? 'Camera'
       : tab.previewSpawnMode === 'waypoint'
