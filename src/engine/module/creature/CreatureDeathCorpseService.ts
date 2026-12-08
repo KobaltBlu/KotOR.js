@@ -127,25 +127,25 @@ export class CreatureDeathCorpseService {
       ? destroyDelayRaw
       : 3.0;
 
-    // FadeDelayOnDeath INT ms when present; missing → KeepCorpse (client shell).
+    // FadeDelayOnDeath INT ms when present: hold that long after the destroy
+    // event, then fade out over two seconds. Missing → KeepCorpse (client shell).
     const fadeDelayOnDeath = this.host.creatureAppearance?.fadedelayondeath;
     const hasFadeDelayOnDeath = typeof fadeDelayOnDeath === 'number' && fadeDelayOnDeath >= 0;
     this.host.keepCorpseOnDestroy = !hasFadeDelayOnDeath;
-    const fadeDurationSec = hasFadeDelayOnDeath ? fadeDelayOnDeath / 1000 : 0;
 
     this.host.corpseDestroyScheduled = true;
     this.host.setWillDestroy(true);
     if(this.host.keepCorpseOnDestroy){
       // Wait DestroyObjectDelay, then enter retained shell (no opacity fade)
       this.host.setNoFadeOnDestroy(true);
-      this.host.setFadeDuration(0);
+      this.host.setFadeOutTime(0);
       this.host.setDelayUntilFade(destroyDelay);
       this.host.setDelayUntilDestroy(destroyDelay);
     }else{
-      this.host.setNoFadeOnDestroy(fadeDurationSec <= 0);
-      this.host.setFadeDuration(fadeDurationSec);
+      this.host.setNoFadeOnDestroy(false);
+      this.host.setFadeOutTime(fadeDelayOnDeath / 1000);
       this.host.setDelayUntilFade(destroyDelay);
-      this.host.setDelayUntilDestroy(destroyDelay + Math.max(fadeDurationSec, 0));
+      this.host.setDelayUntilDestroy(destroyDelay);
     }
   }
 
@@ -438,10 +438,8 @@ export class CreatureDeathCorpseService {
 
     GameObject.prototype.updateDestroyFade.call(this.host, delta);
     if(this.host.noFadeOnDestroy) return;
-    if(this.host.timeSinceDestroyStarted >= this.host.delayUntilFade){
-      const fadeElapsed = this.host.timeSinceDestroyStarted - this.host.delayUntilFade;
-      const fadeLen = this.host.getFadeDuration();
-      const opacity = fadeLen > 0 ? Math.max(0, 1 - (fadeElapsed / fadeLen)) : 0;
+    if(this.host.timeSinceDestroyStarted >= this.host.delayUntilFade + this.host.fadeOutTime){
+      const opacity = this.host.getDestroyFadeOpacity();
       Object.values(this.host.equipment).forEach(item => {
         if(item && item.model instanceof GpuOdysseyModel){
           item.model.setOpacity(opacity);

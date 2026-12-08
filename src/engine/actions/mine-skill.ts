@@ -157,9 +157,10 @@ export function signalTrapTriggered(target: GameObject, triggerer: GameObject){
   GameState.module.addEvent(event);
 }
 
-/** Schedule trap destruction (SetFadeOutTime ~2). */
+/** Schedule trap destruction: destroy event now, 2 ms wait, then the fade. */
 export function fadeDestroyTrap(target: GameObject){
-  target.setDelayUntilDestroy(2);
+  target.setFadeOutTime(0.002);
+  target.setDelayUntilDestroy(0);
   target.setWillDestroy(true);
 }
 
