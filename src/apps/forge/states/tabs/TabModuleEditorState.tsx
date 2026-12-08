@@ -709,6 +709,10 @@ export class TabModuleEditorState extends TabState {
         lines.grid(2500, 100, this.groundColor.getHex('srgb-linear'));
       }
       this.drawSnapGrid(lines);
+      const area = this.module?.area;
+      for(const object of [...(area?.triggers || []), ...(area?.encounters || [])]){
+        object.gpuOutline(lines);
+      }
       const entry = this.entryMarker;
       if(entry && shown(entry) && entry.parent){
         entry.updateWorldMatrix(true, false);
