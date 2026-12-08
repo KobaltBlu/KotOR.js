@@ -1,6 +1,7 @@
 import type { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
+import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 
 /**
  * The actions for the current selection, shared by the viewport and scene tree
@@ -21,6 +22,14 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
       onClick: () => { tab.duplicateSelectedGameObjects(); },
     },
     { id: 'drop-to-floor', label: 'Drop to Floor', shortcut: 'End', onClick: () => { tab.dropSelectionToFloor(); } },
+  ];
+  if(!(primary instanceof ForgeRoom) || tab.selectedGameObjects.some((object) => !(object instanceof ForgeRoom))){
+    items.push(
+      { id: 'rotate-left', label: 'Rotate Left 90°', shortcut: 'Shift+[', onClick: () => { tab.rotateSelectionBy(90); } },
+      { id: 'rotate-right', label: 'Rotate Right 90°', shortcut: 'Shift+]', onClick: () => { tab.rotateSelectionBy(-90); } },
+    );
+  }
+  items.push(
     { id: 'copy-selection', label: 'Copy', shortcut: 'Ctrl+C', onClick: () => { tab.copySelection(); } },
     { id: 'cut-selection', label: 'Cut', shortcut: 'Ctrl+X', onClick: () => { void tab.cutSelection(); } },
     {
@@ -29,7 +38,7 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
       shortcut: 'Del',
       onClick: () => { void tab.deleteSelectedGameObject(); },
     },
-  ];
+  );
   if(count === 1){
     items.push(
       { id: 'selection-separator', separator: true },

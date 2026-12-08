@@ -907,6 +907,23 @@ export function registerForgeCommands(): void {
     },
   });
 
+  for (const [direction, sign] of [["Left", 1], ["Right", -1]] as const) {
+    registerCommand({
+      id: `forge.module.rotate${direction}`,
+      title: `Rotate Selection ${direction}`,
+      category: "Module",
+      keywords: ["rotate", "turn", "facing", "orientation", direction.toLowerCase()],
+      when: () => {
+        const tab = currentModuleEditor();
+        return !!tab && tab.tabMode !== ModuleEditorTabMode.PREVIEW && (!!tab.selectedEntryPoint || !!tab.selectedGameObject);
+      },
+      run: () => {
+        const tab = currentModuleEditor();
+        tab?.rotateSelectionBy(sign * tab.rotateStepDegrees());
+      },
+    });
+  }
+
   registerCommand({
     id: "forge.module.playFromCamera",
     title: "Play From Camera",

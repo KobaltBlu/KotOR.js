@@ -7,6 +7,7 @@ import { Box3, Color, type Intersection, MathUtils, Plane, Raycaster, Vector2, V
 import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
 import { FloorFollower, floorBelow } from "@apps/forge/module-editor/floorFollow";
 import { cameraFacing, type PreviewSpawnPoint } from "@apps/forge/module-editor/previewSpawn";
+import { wrapAngle } from "@apps/forge/module-editor/angles";
 import { humanizeKey, objectsLabel } from "@apps/forge/helpers/historyLabels";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
@@ -131,6 +132,8 @@ const AREA_OBJECT_LISTS = [
   'cameras', 'creatures', 'doors', 'encounters', 'items', 'placeables',
   'rooms', 'sounds', 'stores', 'triggers', 'waypoints',
 ] as const;
+
+const UP_AXIS = new Vector3(0, 0, 1);
 
 export class TabModuleEditorState extends TabState {
 
@@ -913,6 +916,52 @@ export class TabModuleEditorState extends TabState {
     return moved;
   }
 
+  /** The [ and ] turn: the angle snap step. */
+  rotateStepDegrees(): number {
+    return forgeModuleSettings.get().snapAngleStep;
+  }
+
+  /**
+   * Turn the selection about the vertical axis by `degrees` (positive turns
+   * left, counter-clockwise seen from above): each object in place, as the
+   * rotate gizmo turns a multi-selection, or the module entry marker. Rooms
+   * keep their MDL orientation. Repeated turns make one undo step. Returns
+   * how many things turned.
+   */
+  rotateSelectionBy(degrees: number): number {
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW || !degrees){
+      return 0;
+    }
+    const radians = MathUtils.degToRad(degrees);
+    if(this.selectedEntryPoint && this.module){
+      this.entryMarker.rotation.z = wrapAngle(this.entryMarker.rotation.z + radians);
+      this.entryMarker.updateMatrixWorld(true);
+      this.module.entryDirectionX = Math.cos(this.entryMarker.rotation.z);
+      this.module.entryDirectionY = Math.sin(this.entryMarker.rotation.z);
+      this.updateFile({ coalesceKey: 'rotate-key', label: 'Rotate Module Entry' });
+      return 1;
+    }
+    const objects = (this.selectedGameObjects.length ? this.selectedGameObjects : [this.selectedGameObject])
+      .filter((object): object is ForgeGameObject => !!object && !(object instanceof ForgeRoom));
+    for(const object of objects){
+      object.container.rotateOnWorldAxis(UP_AXIS, radians);
+      if(object instanceof ForgeCamera){
+        object.syncAuthoredFieldsFromDisplayPose();
+      }else{
+        object.rotation.z = wrapAngle(object.rotation.z);
+      }
+      object.container.updateMatrixWorld(true);
+    }
+    if(!objects.length){
+      return 0;
+    }
+    if(this.selectedGameObject){
+      this.multiSelectPrevRotZ = this.selectedGameObject.rotation.z;
+    }
+    this.updateFile({ coalesceKey: 'rotate-key', label: `Rotate ${this.selectionHistoryName(objects)}` });
+    return objects.length;
+  }
+
   private beginMultiSelectTransformTracking(): void {
     if(!this.selectedGameObject || this.selectedGameObjects.length <= 1){
       this.multiSelectTracking = false;
@@ -1388,6 +1437,11 @@ export class TabModuleEditorState extends TabState {
     }else if(event.key === 'End' && !chord){
       event.preventDefault();
       this.dropSelectionToFloor();
+    }else if((event.code === 'BracketLeft' || event.code === 'BracketRight') && !chord){
+      // [ turns left (counter-clockwise from above), ] right; Shift turns 90°.
+      event.preventDefault();
+      const step = event.shiftKey ? 90 : this.rotateStepDegrees();
+      this.rotateSelectionBy(event.code === 'BracketLeft' ? step : -step);
     }else if(key === 'x'){
       // Cameras author Pitch/Orientation in world space; do not toggle to local.
       if(
@@ -2465,6 +2519,8 @@ export class TabModuleEditorState extends TabState {
     }
     this.updateEntryMarker();
     this.editorFileUpdated();
+    // Views showing object values (the inspector) refresh after edits made in the viewport.
+    this.processEventListener('onObjectsEdited', []);
   }
 
   serializeModuleBuffers(): ModuleEditorSnapshot | undefined {

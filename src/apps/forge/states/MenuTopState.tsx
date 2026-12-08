@@ -265,6 +265,8 @@ export class MenuTopState {
           { separator: true },
           this.commandItem('forge.module.validate'),
           this.commandItem('forge.module.focusSelection'),
+          this.commandItem('forge.module.rotateLeft', { shortcut: '[' }),
+          this.commandItem('forge.module.rotateRight', { shortcut: ']' }),
           this.commandItem('forge.module.setEntryFromSelection'),
           this.commandItem('forge.module.setEntryFromCamera'),
           this.commandItem('forge.module.focusEntry'),

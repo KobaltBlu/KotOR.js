@@ -362,6 +362,25 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
     return () => tab.removeEventListener('onSelectionChanged', onSelection);
   }, [tab, gameObject]);
 
+  // Edits made in the viewport (gizmo drags, rotate and floor keys, undo)
+  // change the values shown here: redraw once per frame while they come in.
+  useEffect(() => {
+    let frame = 0;
+    const onEdited = () => {
+      if(frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        setTick((n) => n + 1);
+      });
+    };
+    const events = ['onObjectsEdited', 'onUndoApplied', 'onRedoApplied'] as const;
+    for(const name of events) tab.addEventListener(name, onEdited);
+    return () => {
+      if(frame) cancelAnimationFrame(frame);
+      for(const name of events) tab.removeEventListener(name, onEdited);
+    };
+  }, [tab]);
+
   if(selection.length > 1){
     const typeCounts = new Map<string, number>();
     for(let i = 0; i < selection.length; i++){
