@@ -214,19 +214,39 @@ export class ModuleValidationService extends EventListenerModel {
   }
 
   /**
-   * An area the project holds (its ARE or GIT) needs its PTH there too:
-   * without one, creatures in it can't find paths, in preview or in the game.
+   * An area the project holds (its ARE or GIT) needs a path: without one,
+   * creatures in it can't find their way around obstacles, in preview or in
+   * the game. Checked on the editor's path, so edits count before a save.
    */
   private validatePath(area: ForgeArea, files: Set<string>, issues: ValidationIssue[]): void {
     const resref = String(area.getLayoutResRef?.() || "").trim().toLowerCase();
     if (!resref) return;
     const names = new Set([...files].map((file) => file.slice(file.lastIndexOf("/") + 1)));
     const inProject = names.has(`${resref}.are`) || names.has(`${resref}.git`);
-    if (inProject && !names.has(`${resref}.pth`)) {
-      issues.push(issue("warning", "pth", `Area has no path file (${resref}.pth).`, {
+    if (!inProject) return;
+    const path = area.path;
+    if (!path) {
+      issues.push(issue("warning", "pth", `Area has no path (${resref}.pth).`, {
         resource: `${resref}.pth`,
-        fixHint: "Creatures walk between path points to get around obstacles. The fix opens a new path for this area in the Path editor.",
-        fix: { kind: "open-path-editor", label: "Create Path" },
+        fixHint: "Creatures walk between path points to get around obstacles. The fix starts a path with the Path tool.",
+        fix: { kind: "edit-path", label: "Create Path" },
+      }));
+      return;
+    }
+    if (!path.points.length) {
+      issues.push(issue("warning", "pth", "Area path has no points.", {
+        resource: `${resref}.pth`,
+        fixHint: "Add points on the floor with the Path tool (R), each linked to the one before.",
+        fix: { kind: "edit-path", label: "Edit Path" },
+      }));
+      return;
+    }
+    const alone = path.points.map((_, index) => index).filter((index) => !path.neighbours(index).length);
+    if (alone.length && path.points.length > 1) {
+      issues.push(issue("info", "pth", `${alone.length} path point${alone.length > 1 ? "s have" : " has"} no links (${alone.slice(0, 6).join(", ")}${alone.length > 6 ? ", ..." : ""}).`, {
+        resource: `${resref}.pth`,
+        fixHint: "A creature can only walk from a point along its links. In the Path tool, select a point and Shift+click another to link them.",
+        fix: { kind: "edit-path", label: "Edit Path" },
       }));
     }
   }

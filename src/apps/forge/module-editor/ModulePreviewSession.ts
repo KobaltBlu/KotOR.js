@@ -126,6 +126,9 @@ export class ModulePreviewSession {
     if(buffers.vis){
       overrides[`${areaResRef}.vis`] = buffers.vis;
     }
+    if(buffers.pth){
+      overrides[`${areaResRef}.pth`] = buffers.pth;
+    }
 
     this.emitProgress(tab, "packing", "Packing module ERF…");
     const files = await ProjectFileSystem.readdir("", { recursive: true });

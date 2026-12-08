@@ -18,6 +18,7 @@ export enum EditorTool {
   TRANSLATE = "translate",
   ROTATE = "rotate",
   PLACE = "place",
+  PATH = "path",
 }
 
 export type TransformSpace = "local" | "world";

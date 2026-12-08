@@ -835,8 +835,19 @@ export function registerForgeCommands(): void {
   });
 
   registerCommand({
+    id: "forge.module.editAreaPath",
+    title: "Edit Area Path",
+    category: "Module",
+    keywords: ["module", "path", "pth", "pathfinding", "points"],
+    when: () => !!currentModuleEditor()?.module?.area,
+    run: () => {
+      currentModuleEditor()?.editAreaPath();
+    },
+  });
+
+  registerCommand({
     id: "forge.module.openAreaPth",
-    title: "Open Area Path (.pth)",
+    title: "Open Area Path in Path Editor",
     category: "Module",
     keywords: ["module", "path", "pth"],
     when: () => !!currentModuleEditor()?.module?.area,

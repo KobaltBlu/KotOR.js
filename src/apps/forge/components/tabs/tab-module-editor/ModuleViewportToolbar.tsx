@@ -16,6 +16,7 @@ const TOOLS: { id: EditorTool; mode: TabModuleEditorControlMode; label: string; 
   { id: EditorTool.TRANSLATE, mode: TabModuleEditorControlMode.TRANSFORM_CONTROL, label: "Move", shortcut: "W", icon: "fa-arrows-up-down-left-right" },
   { id: EditorTool.ROTATE, mode: TabModuleEditorControlMode.ROTATE_CONTROL, label: "Rotate", shortcut: "E", icon: "fa-arrows-rotate" },
   { id: EditorTool.PLACE, mode: TabModuleEditorControlMode.ADD_GAME_OBJECT, label: "Place", shortcut: "A", icon: "fa-square-plus" },
+  { id: EditorTool.PATH, mode: TabModuleEditorControlMode.PATH_EDIT, label: "Path", shortcut: "R", icon: "fa-route" },
 ];
 
 /** Move snap increments in metres, and rotate snap increments in degrees. */
@@ -111,7 +112,7 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
           className={`module-viewport-toolbar__btn${controlMode === tool.mode ? " is-active" : ""}`}
           title={`${tool.label} (${tool.shortcut})`}
           aria-pressed={controlMode === tool.mode}
-          onClick={() => tab.setControlMode(tool.mode)}
+          onClick={() => tool.mode === TabModuleEditorControlMode.PATH_EDIT ? tab.editAreaPath() : tab.setControlMode(tool.mode)}
         >
           <i className={`fa-solid ${tool.icon}`} aria-hidden />
           <span>{tool.label}</span>

@@ -1437,7 +1437,10 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
     <div className="git-instance-properties-editor" key={tick}>
       <div className="git-instance-properties-editor__header">Area (ARE)</div>
       <div className="git-instance-properties-editor__object-actions">
-        <button className="git-instance-properties-editor__action-btn" onClick={() => void props.tab.openAreaPath()}>Open Path Editor</button>
+        <button className="git-instance-properties-editor__action-btn" onClick={() => props.tab.editAreaPath()} title="Add, link and move path points here (R)">
+          {area.path ? `Edit Path (${area.path.points.length} points)` : 'Create Path'}
+        </button>
+        <button className="git-instance-properties-editor__action-btn" onClick={() => void props.tab.openAreaPath()}>Open in Path Editor</button>
       </div>
 
       <CollapsibleSection title="Identity">

@@ -31,6 +31,7 @@ import { resolveVertexHandleRoot } from "@apps/forge/module-editor/vertexHandleV
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import { openBlueprintBrowser, openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
+import { ForgeAreaPath, type AreaPathPoint } from "@apps/forge/module-editor/ForgeAreaPath";
 import {
   forgeModuleSettings,
   MODULE_HELPER_TYPES,
@@ -84,6 +85,8 @@ export interface ModuleEditorSnapshot {
   git: Uint8Array;
   lyt?: Uint8Array;
   vis?: Uint8Array;
+  /** The area's path (.pth), when it has one. */
+  pth?: Uint8Array;
   /**
    * What was selected in this state (each object's area list and index), so
    * undo and redo bring back the selection that went with it.
@@ -104,7 +107,7 @@ function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
 export function sameModuleSnapshot(a?: ModuleEditorSnapshot, b?: ModuleEditorSnapshot): boolean {
   if(!a || !b) return false;
   return sameBytes(a.ifo, b.ifo) && sameBytes(a.are, b.are) && sameBytes(a.git, b.git)
-    && sameBytes(a.lyt, b.lyt) && sameBytes(a.vis, b.vis);
+    && sameBytes(a.lyt, b.lyt) && sameBytes(a.vis, b.vis) && sameBytes(a.pth, b.pth);
 }
 
 /** Object types that are placed from a blueprint (.ut*), so need one picked first. */
@@ -141,6 +144,14 @@ const AREA_OBJECT_LISTS = [
 ] as const;
 
 const UP_AXIS = new Vector3(0, 0, 1);
+
+/** Path points and links are drawn this far above the floor, so they don't sink into it. */
+const PATH_POINT_LIFT = 0.15;
+const PATH_POINT_COLOR = 0xffcc66;
+const PATH_POINT_SELECTED_COLOR = 0xffffff;
+const PATH_LINK_IDLE_COLOR = 0x8a6d2e;
+const PATH_LINK_COLOR = 0xffcc66;
+const PATH_LINK_SELECTED_COLOR = 0xffffff;
 
 /** Editor aids that can be shown or hidden from the Layers menu. */
 export type EditorAidLayer = 'grid' | 'entry' | 'paths';
@@ -316,6 +327,7 @@ export class TabModuleEditorState extends TabState {
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onBeforeRender', this.animate.bind(this));
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onMouseDown', this.onMouseDown.bind(this));
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onMouseMove', this.onMouseMove.bind(this));
+    this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onMouseUp', this.onMouseUp.bind(this));
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onSelect', this.onSelect.bind(this));
     
     // Listen for keyboard events (Delete key to remove selected object)
@@ -532,8 +544,8 @@ export class TabModuleEditorState extends TabState {
       case 'compile-scripts':
         await executeCommand('forge.project.compileAllNss');
         break;
-      case 'open-path-editor':
-        await this.openAreaPath();
+      case 'edit-path':
+        this.editAreaPath();
         break;
     }
     await this.validateModule();
@@ -722,6 +734,7 @@ export class TabModuleEditorState extends TabState {
         lines.grid(2500, 100, this.groundColor.getHex('srgb-linear'));
       }
       this.drawSnapGrid(lines);
+      this.drawPathLinks(lines);
       const area = this.module?.area;
       for(const object of [...(area?.triggers || []), ...(area?.encounters || [])]){
         object.gpuOutline(lines);
@@ -838,9 +851,19 @@ export class TabModuleEditorState extends TabState {
     }
     const overlay = this.pathOverlayGroup;
     if(overlay.parent && shown(overlay)){
-      for(const child of overlay.children){
-        markers.push({ key: child, position: child.position, radius: 0.2, color: 0xffcc66, opacity: 0.7, onTop: true, pickable: false });
-      }
+      const editing = this.controlMode === TabModuleEditorControlMode.PATH_EDIT;
+      overlay.children.forEach((child, index) => {
+        const selected = editing && index === this.selectedPathPoint;
+        markers.push({
+          key: child,
+          position: { x: child.position.x, y: child.position.y, z: child.position.z + PATH_POINT_LIFT },
+          radius: selected ? 0.18 : 0.12,
+          color: selected ? PATH_POINT_SELECTED_COLOR : PATH_POINT_COLOR,
+          opacity: editing ? 1 : 0.7,
+          onTop: true,
+          pickable: false,
+        });
+      });
     }
     return markers;
   }
@@ -964,6 +987,10 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     this.applySnapToControls();
+    if(this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
+      if((this.ui3DRenderer.transformControls as any).dragging) this.syncSelectedPathPointFromNode();
+      return;
+    }
     if(this.selectedEntryPoint && this.module){
       if((this.ui3DRenderer.transformControls as any).dragging){
         this.keepFollowersOnFloor();
@@ -1207,6 +1234,7 @@ export class TabModuleEditorState extends TabState {
     // Hover outline: only while no button is held (not during orbit, pan or gizmo drags).
     if(
       this.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT &&
+      this.controlMode !== TabModuleEditorControlMode.PATH_EDIT &&
       this.tabMode !== ModuleEditorTabMode.PREVIEW &&
       event.buttons === 0 &&
       event.target === this.ui3DRenderer.canvas
@@ -1355,6 +1383,10 @@ export class TabModuleEditorState extends TabState {
     if(event.button !== 0 || !this.ui3DRenderer.canvas){ // Left mouse button only
       return;
     }
+    if(this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
+      this.onPathMouseDown(event);
+      return;
+    }
 
     // Handle placement when in ADD_GAME_OBJECT mode
     if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT && this.selectedGameObjectType && this.module?.area){
@@ -1368,6 +1400,13 @@ export class TabModuleEditorState extends TabState {
     // if(this.controlMode === TabModuleEditorControlMode.SELECT){
     // this.ui3DRenderer.selectObject(undefined);
     // }
+  }
+
+  onMouseUp(event: MouseEvent){
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW) return;
+    if(this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
+      this.onPathMouseUp(event);
+    }
   }
 
   setControlMode(mode: TabModuleEditorControlMode){
@@ -1391,21 +1430,33 @@ export class TabModuleEditorState extends TabState {
     const isSelectModeTool = 
       mode === TabModuleEditorControlMode.SELECT;
     const isPlaceMode = mode === TabModuleEditorControlMode.ADD_GAME_OBJECT;
+    const isPathMode = mode === TabModuleEditorControlMode.PATH_EDIT;
     
     // Detach transform controls when not in SELECT mode
     if(!isTransformTool && !isSelectModeTool){
       this.selectedGameObject = undefined;
       this.selectedGameObjects = [];
+      this.selectedEntryPoint = false;
       this.ui3DRenderer.transformControls?.detach();
+      this.syncSelectionHighlights();
+      this.ui3DRenderer.sceneGraphManager?.syncSelectionFromGameObjects([]);
+      this.processEventListener('onSelectionChanged', [undefined, []]);
+    }
+    if(!isPathMode && this.selectedPathPoint >= 0){
+      // Leaving the Path tool takes the handle off its point.
+      if(this.pathOverlayGroup.children.includes(this.ui3DRenderer.transformControls?.object as KotOR.Gpu.Node)){
+        this.ui3DRenderer.transformControls.detach();
+      }
+      this.selectedPathPoint = -1;
     }
 
     // Select only picks: the move/rotate handle shows (and drags) with those tools.
     if(this.ui3DRenderer.transformControls){
-      this.ui3DRenderer.transformControls.enabled = isTransformTool;
+      this.ui3DRenderer.transformControls.enabled = isTransformTool || isPathMode;
     }
 
     // Place mode owns left-click for placement; skip viewport picks (rooms would steal clicks).
-    this.ui3DRenderer.disableSelection = isPlaceMode;
+    this.ui3DRenderer.disableSelection = isPlaceMode || isPathMode;
 
     // Select + marquee owns left-drag; camera uses middle/right or Alt+left.
     this.ui3DRenderer.setOrbitSelectFriendly(
@@ -1427,6 +1478,8 @@ export class TabModuleEditorState extends TabState {
     } else if(mode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
       this.toolService.setTool(EditorTool.PLACE);
       this.toolService.setMode(EditorMode.PLACE);
+    } else if(isPathMode){
+      this.toolService.setTool(EditorTool.PATH);
     } else {
       this.toolService.setTool(EditorTool.SELECT);
       this.toolService.setMode(EditorMode.EDIT);
@@ -1439,8 +1492,8 @@ export class TabModuleEditorState extends TabState {
     if(this.tabMode === ModuleEditorTabMode.PREVIEW){
       return;
     }
-    // Place mode: no viewport selection (rooms especially would steal placement clicks).
-    if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
+    // Place and Path: no viewport selection (rooms especially would steal their clicks).
+    if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT || this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
       return;
     }
     if(isSceneNode(gameObject)){
@@ -1567,6 +1620,21 @@ export class TabModuleEditorState extends TabState {
     if(this.tabMode === ModuleEditorTabMode.PREVIEW){
       return;
     }
+    if(this.controlMode === TabModuleEditorControlMode.PATH_EDIT && !(event.ctrlKey || event.metaKey || event.altKey)){
+      if(event.key === 'Escape'){
+        // Esc clears the point, then leaves the Path tool.
+        event.preventDefault();
+        if(this.selectedPathPoint >= 0) this.selectPathPoint(-1);
+        else this.setControlMode(TabModuleEditorControlMode.SELECT);
+        return;
+      }
+      if((event.key === 'Delete' || event.key === 'Backspace') && this.selectedPathPoint >= 0){
+        event.preventDefault();
+        event.stopPropagation();
+        this.deleteSelectedPathPoint();
+        return;
+      }
+    }
     if(event.key === 'Escape' && this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
       event.preventDefault();
       event.stopPropagation();
@@ -1613,6 +1681,8 @@ export class TabModuleEditorState extends TabState {
       this.setControlMode(TabModuleEditorControlMode.TRANSFORM_CONTROL);
     }else if(key === 'e'){
       this.setControlMode(TabModuleEditorControlMode.ROTATE_CONTROL);
+    }else if(key === 'r'){
+      this.editAreaPath();
     }else if(key === 'f'){
       event.preventDefault();
       if(event.shiftKey){
@@ -1752,6 +1822,10 @@ export class TabModuleEditorState extends TabState {
       this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT &&
       !this.hasPlacementChoice()
     ){
+      this.setControlMode(TabModuleEditorControlMode.SELECT);
+    }
+    // Picking an object (scene tree, problems list) in the Path tool leaves it for Select.
+    if(gameObject && this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
       this.setControlMode(TabModuleEditorControlMode.SELECT);
     }
     const previous = this.selectedGameObject;
@@ -2436,7 +2510,7 @@ export class TabModuleEditorState extends TabState {
     await this.module.load();
     this.rebuildAreaHighlights();
     this.updateEntryMarker();
-    await this.refreshPathOverlay();
+    await this.loadAreaPath();
     this.focusCameraOnModuleEntry();
     this.resetUndoBaseline();
     this.savedState = this.undoBaseline;
@@ -2444,40 +2518,56 @@ export class TabModuleEditorState extends TabState {
     return true;
   }
 
-  /** Read-only PTH markers in the module viewport (deep edit stays in PTH tab). */
-  async refreshPathOverlay(): Promise<void> {
-    while(this.pathOverlayGroup.children.length){
-      this.pathOverlayGroup.children[this.pathOverlayGroup.children.length - 1].removeFromParent();
-    }
+  /**
+   * The area's path: the project's .pth, else the game's, else none. Its
+   * points take their height from the floor under them (the file has none).
+   */
+  async loadAreaPath(): Promise<void> {
     const area = this.module?.area;
     if(!area){
       return;
     }
     const resref = area.getLayoutResRef();
-    const filename = `${resref}.pth`;
+    let buffer: Uint8Array | undefined;
     try{
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      if(!(await ProjectFileSystem.exists(filename))){
-        return;
-      }
-      const buffer = await ProjectFileSystem.readFile(filename);
-      if(!buffer){
-        return;
-      }
-      const gff = new KotOR.GFFObject(buffer);
-      const pathPoints = gff.getFieldByLabel('Path_Points')?.getChildStructs() || [];
-      for(let i = 0; i < pathPoints.length; i++){
-        const point = KotOR.PathPoint.FromGFFStruct(pathPoints[i]);
-        // Drawn as an always-on-top sphere (see moduleGpuMarkers).
-        const marker = new KotOR.Gpu.Node();
-        marker.position.copy(point.vector);
-        marker.position.z += 0.15;
-        marker.name = `pth-point-${i}`;
-        this.pathOverlayGroup.add(marker);
+      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(`${resref}.pth`)){
+        buffer = await ProjectFileSystem.readFile(`${resref}.pth`);
       }
     }catch(e){
-      console.warn('Failed to load path overlay', e);
+      console.warn('Failed to read the project path file', e);
     }
+    if(!buffer?.length && resref){
+      try{
+        buffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.pth, resref);
+      }catch{
+        buffer = undefined;
+      }
+    }
+    try{
+      area.path = buffer?.length ? ForgeAreaPath.fromBuffer(buffer) : null;
+    }catch(e){
+      console.warn('Failed to read the area path', e);
+      area.path = null;
+    }
+    this.placePathOnFloor();
+    this.selectedPathPoint = -1;
+    this.syncPathNodes();
+  }
+
+  /** Set each path point's height from the floor under it (the entry height where there is none). */
+  private placePathOnFloor(points?: AreaPathPoint[]): void {
+    const path = this.module?.area?.path;
+    if(!path) return;
+    for(const point of points ?? path.points){
+      point.z = this.pathFloorZ(point.x, point.y, point.z);
+    }
+  }
+
+  /** The floor under (x, y): the walkmesh nearest below `nearZ` (from the top when unknown). */
+  private pathFloorZ(x: number, y: number, nearZ?: number): number {
+    const from = nearZ !== undefined && nearZ !== 0 ? nearZ + 1.5 : 1000;
+    return this.castFloorDown(x, y, from) ?? this.castFloorDown(x, y, 1000) ?? this.module?.entryZ ?? 0;
   }
 
   /**
@@ -2677,6 +2767,209 @@ export class TabModuleEditorState extends TabState {
     return wp;
   }
 
+  // --- Area path (.pth) editing ---------------------------------------------
+
+  /** The selected path point (Path tool), or -1. */
+  selectedPathPoint = -1;
+  /** Where a left press started in the Path tool, to tell a click from a camera drag. */
+  #pathPress: { x: number; y: number; onGizmo: boolean } | null = null;
+
+  /** Path points are picked within this many CSS pixels of the cursor. */
+  static readonly PATH_PICK_RADIUS = 12;
+
+  /** The area's path, creating an empty one when it has none. */
+  ensureAreaPath(): ForgeAreaPath | null {
+    const area = this.module?.area;
+    if(!area) return null;
+    if(!area.path) area.path = new ForgeAreaPath();
+    return area.path;
+  }
+
+  /** Start the Path tool, making the area a path first when it has none. */
+  editAreaPath(): void {
+    if(!this.module?.area) return;
+    const created = !this.module.area.path;
+    this.ensureAreaPath();
+    if(created){
+      this.syncPathNodes();
+      this.updateFile({ label: 'Create Path' });
+    }
+    if(!this.isSceneLayerVisible('paths')) this.setSceneLayerVisible('paths', true);
+    this.setControlMode(TabModuleEditorControlMode.PATH_EDIT);
+  }
+
+  /** One node per path point, at the point: the handle the gizmo moves and the marker draws at. */
+  syncPathNodes(): void {
+    const points = this.module?.area?.path?.points ?? [];
+    const group = this.pathOverlayGroup;
+    while(group.children.length > points.length){
+      group.children[group.children.length - 1].removeFromParent();
+    }
+    while(group.children.length < points.length){
+      const node = new KotOR.Gpu.Node();
+      node.userData.pathPoint = true;
+      group.add(node);
+    }
+    points.forEach((point, index) => {
+      const node = group.children[index];
+      node.name = `pth-point-${index}`;
+      node.userData.pathPointIndex = index;
+      node.position.set(point.x, point.y, point.z);
+      node.updateMatrixWorld(true);
+    });
+    this.ui3DRenderer?.noteInteraction?.();
+  }
+
+  /** Select a path point (-1 for none); the Path tool puts the move handle on it. */
+  selectPathPoint(index: number): void {
+    const path = this.module?.area?.path;
+    this.selectedPathPoint = path && index >= 0 && index < path.points.length ? index : -1;
+    const controls = this.ui3DRenderer?.transformControls;
+    if(controls && this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
+      controls.detach();
+      const node = this.pathOverlayGroup.children[this.selectedPathPoint];
+      if(node){
+        controls.mode = 'translate';
+        controls.showX = true;
+        controls.showY = true;
+        controls.showZ = false;
+        controls.attach(node);
+      }
+    }
+    this.processEventListener('onPathChanged', [this.selectedPathPoint]);
+  }
+
+  /** The path point drawn within PATH_PICK_RADIUS of a point on the page (nearest first), or -1. */
+  pathPointAt(clientX: number, clientY: number): number {
+    const points = this.module?.area?.path?.points;
+    const canvas = this.ui3DRenderer?.canvas;
+    const camera = this.ui3DRenderer?.currentCamera ?? this.ui3DRenderer?.camera;
+    if(!points?.length || !canvas || !camera || !this.isSceneLayerVisible('paths')) return -1;
+    const rect = canvas.getBoundingClientRect();
+    const v = new Vector3();
+    let best = -1;
+    let bestDistance = TabModuleEditorState.PATH_PICK_RADIUS;
+    points.forEach((point, index) => {
+      v.set(point.x, point.y, point.z + PATH_POINT_LIFT).project(camera);
+      if(v.z < -1 || v.z > 1) return;
+      const x = rect.left + (v.x + 1) / 2 * rect.width;
+      const y = rect.top + (1 - v.y) / 2 * rect.height;
+      const distance = Math.hypot(x - clientX, y - clientY);
+      if(distance <= bestDistance){
+        bestDistance = distance;
+        best = index;
+      }
+    });
+    return best;
+  }
+
+  /** Add a point on the floor at `at`, linked to the selected point unless `linked` is false; selects it. */
+  addPathPoint(at: Vector3, linked: boolean = true): number {
+    const path = this.ensureAreaPath();
+    if(!path) return -1;
+    const from = linked ? this.selectedPathPoint : -1;
+    const index = path.addPoint({ x: at.x, y: at.y, z: at.z }, from >= 0 ? from : undefined);
+    this.syncPathNodes();
+    this.updateFile({ label: from >= 0 ? 'Add Linked Path Point' : 'Add Path Point' });
+    this.selectPathPoint(index);
+    return index;
+  }
+
+  /** Link two path points, or unlink them when they are linked. */
+  togglePathLink(a: number, b: number): void {
+    const path = this.module?.area?.path;
+    if(!path || a === b || !path.points[a] || !path.points[b]) return;
+    const linked = path.isLinked(a, b);
+    if(linked) path.unlink(a, b);
+    else path.link(a, b);
+    this.updateFile({ label: linked ? 'Unlink Path Points' : 'Link Path Points' });
+    this.processEventListener('onPathChanged', [this.selectedPathPoint]);
+  }
+
+  /** Delete the selected path point and its links; the point before it is selected next. */
+  deleteSelectedPathPoint(): void {
+    const path = this.module?.area?.path;
+    const index = this.selectedPathPoint;
+    if(!path || !path.removePoint(index)) return;
+    this.syncPathNodes();
+    this.updateFile({ label: 'Delete Path Point' });
+    this.selectPathPoint(path.points.length ? Math.max(0, index - 1) : -1);
+  }
+
+  /** The selected path point follows its node (the gizmo moved it in X and Y), kept on the floor. */
+  private syncSelectedPathPointFromNode(): void {
+    const point = this.module?.area?.path?.points[this.selectedPathPoint];
+    const node = this.pathOverlayGroup.children[this.selectedPathPoint];
+    if(!point || !node) return;
+    point.x = node.position.x;
+    point.y = node.position.y;
+    point.z = this.pathFloorZ(point.x, point.y, point.z);
+    node.position.z = point.z;
+    node.updateMatrixWorld(true);
+    this.updateFile({ coalesceKey: 'path-point' });
+  }
+
+  /** Path tool, left press: note where, so the release can tell a click from a camera drag. */
+  private onPathMouseDown(event: MouseEvent): void {
+    const controls = this.ui3DRenderer.transformControls;
+    this.#pathPress = { x: event.clientX, y: event.clientY, onGizmo: !!(controls?.object && controls.axis) };
+  }
+
+  /**
+   * Path tool, left click: a point selects it (Shift links or unlinks it with
+   * the selected one); the floor adds a point linked to the selected one
+   * (Ctrl adds it on its own); anywhere else clears the selection.
+   */
+  private onPathMouseUp(event: MouseEvent): void {
+    const press = this.#pathPress;
+    this.#pathPress = null;
+    if(!press || press.onGizmo || event.button !== 0 || event.target !== this.ui3DRenderer.canvas) return;
+    if(Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4) return;
+    const hit = this.pathPointAt(event.clientX, event.clientY);
+    if(hit >= 0){
+      if(event.shiftKey && this.selectedPathPoint >= 0 && hit !== this.selectedPathPoint){
+        this.togglePathLink(this.selectedPathPoint, hit);
+      }else{
+        this.selectPathPoint(hit);
+      }
+      return;
+    }
+    const floor = this.walkableFloorAt(event.clientX, event.clientY);
+    if(floor){
+      this.addPathPoint(floor, !event.ctrlKey);
+    }else{
+      this.selectPathPoint(-1);
+    }
+  }
+
+  /** The walkable floor under a point on the page (walls and other unwalkable faces are looked through), or null. */
+  walkableFloorAt(clientX: number, clientY: number): Vector3 | null {
+    const canvas = this.ui3DRenderer?.canvas;
+    if(!canvas || !this.module?.area) return null;
+    const rect = canvas.getBoundingClientRect();
+    if(!rect.width || !rect.height) return null;
+    const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const raycaster = this.ui3DRenderer.raycaster;
+    raycaster.setFromCamera(ndc, this.ui3DRenderer.currentCamera ?? this.ui3DRenderer.camera);
+    const hit = this.module.area.raycastWalkmeshes(raycaster, (face) => !!face.walk && face.normal.z > 0.3);
+    return hit?.point ? hit.point.clone() : null;
+  }
+
+  /** The path's links as lines, brighter where they touch the selected point. */
+  private drawPathLinks(lines: KotOR.LineBuilder): void {
+    const path = this.module?.area?.path;
+    if(!path?.links.length || !this.pathOverlayGroup.parent || !this.pathOverlayGroup.visible) return;
+    const editing = this.controlMode === TabModuleEditorControlMode.PATH_EDIT;
+    for(const [a, b] of path.links){
+      const p = path.points[a];
+      const q = path.points[b];
+      if(!p || !q) continue;
+      const hot = editing && (a === this.selectedPathPoint || b === this.selectedPathPoint);
+      lines.segment(p.x, p.y, p.z + PATH_POINT_LIFT, q.x, q.y, q.z + PATH_POINT_LIFT,
+        hot ? PATH_LINK_SELECTED_COLOR : editing ? PATH_LINK_COLOR : PATH_LINK_IDLE_COLOR);
+    }
+  }
+
   /** Open the area's.pth in the path editor (creates tab; deep editing stays there). */
   async openAreaPath(): Promise<void> {
     const area = this.module?.area;
@@ -2857,7 +3150,10 @@ export class TabModuleEditorState extends TabState {
     }
     this.rebuildAreaHighlights();
     this.updateEntryMarker();
-    await this.refreshPathOverlay();
+    this.module.area.path = state.pth ? ForgeAreaPath.fromBuffer(state.pth) : null;
+    this.placePathOnFloor();
+    this.syncPathNodes();
+    this.selectPathPoint(this.selectedPathPoint < (this.module.area.path?.points.length ?? 0) ? this.selectedPathPoint : -1);
     this.processEventListener('onModuleLoaded', [this.module]);
     const area = this.module.area;
     const objectAt = ({ list, index }: { list: typeof AREA_OBJECT_LISTS[number]; index: number }) =>
@@ -2900,6 +3196,9 @@ export class TabModuleEditorState extends TabState {
     if(key === 'transform'){
       const verb = this.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL ? 'Rotate' : 'Move';
       return `${verb} ${this.selectionHistoryName()}`;
+    }
+    if(key === 'path-point'){
+      return 'Move Path Point';
     }
     if(key === 'entry-gizmo'){
       return this.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL ? 'Rotate Module Entry' : 'Move Module Entry';
@@ -2961,6 +3260,7 @@ export class TabModuleEditorState extends TabState {
       vis: this.module.area.shouldPersistLayout()
         ? new TextEncoder().encode(this.module.area.buildVisText())
         : undefined,
+      pth: this.module.area.path?.toBuffer(),
       selection: this.selectionSlots(),
     };
   }
@@ -2997,6 +3297,14 @@ export class TabModuleEditorState extends TabState {
     }
     if(this.module.area.shouldPersistLayout()){
       await this.module.area.flushLayoutAndVis();
+    }
+    // The path is written when it changed (one only read from the game stays there).
+    if(buffers.pth && !sameBytes(buffers.pth, this.savedState?.pth)){
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      ok = (await ProjectFileSystem.writeFile(`${this.module.area.getLayoutResRef()}.pth`, buffers.pth).then((written) => written, (e) => {
+        console.error('Failed to write the area path', e);
+        return false;
+      })) && ok;
     }
     if(ok){
       this.savedState = buffers;

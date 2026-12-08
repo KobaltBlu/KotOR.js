@@ -17,6 +17,7 @@ import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { ForgeStore } from "@apps/forge/module-editor/ForgeStore";
 import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
+import type { ForgeAreaPath } from "@apps/forge/module-editor/ForgeAreaPath";
 import type { Box3, Intersection, Raycaster } from "@math";
 
 export class ForgeArea extends ForgeGameObject{
@@ -28,6 +29,8 @@ export class ForgeArea extends ForgeGameObject{
   visObject?: KotOR.VISObject;
   /** True when `${layoutResRef}.lyt` was read from the project on load. */
   layoutPresentOnDisk = false;
+  /** The area's path (.pth), from the project or the game; null when it has none. */
+  path: ForgeAreaPath | null = null;
   /** True when layout was Demanded from game KEY/BIF (not in the project). */
   layoutLoadedFromGame = false;
   /** True when the editor invented a layout because the user edited rooms/visibility. */

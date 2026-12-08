@@ -11,7 +11,9 @@ export enum TabModuleEditorControlMode {
   SELECT = 0,
   TRANSFORM_CONTROL = 2,
   ROTATE_CONTROL = 3,
-  ADD_GAME_OBJECT = 5
+  ADD_GAME_OBJECT = 5,
+  /** Add, link, move and delete the area's path points. */
+  PATH_EDIT = 6
 }
 
 export enum GameObjectType {

@@ -31,6 +31,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       tab.addEventListener('onKeymapHelpChange', update);
       tab.addEventListener('onPreviewSpawnModeChange', update);
       tab.addEventListener('onCursorChanged', update);
+      tab.addEventListener('onPathChanged', update);
       ui3DRenderer.addEventListener('onMouseMove', update);
       ui3DRenderer.addEventListener('onFlyChange', update);
       tab.toolService.addEventListener('onSnapChanged', update);
@@ -46,6 +47,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         tab.removeEventListener('onKeymapHelpChange', update);
         tab.removeEventListener('onPreviewSpawnModeChange', update);
         tab.removeEventListener('onCursorChanged', update);
+        tab.removeEventListener('onPathChanged', update);
         ui3DRenderer.removeEventListener('onMouseMove', update);
         ui3DRenderer.removeEventListener('onFlyChange', update);
         tab.toolService.removeEventListener('onSnapChanged', update);
@@ -61,7 +63,10 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
       [TabModuleEditorControlMode.TRANSFORM_CONTROL]: 'Translate (W)',
       [TabModuleEditorControlMode.ROTATE_CONTROL]: 'Rotate (E)',
       [TabModuleEditorControlMode.ADD_GAME_OBJECT]: 'Place Object',
+      [TabModuleEditorControlMode.PATH_EDIT]: 'Path (R)',
     };
+    const pathing = tab.controlMode === TabModuleEditorControlMode.PATH_EDIT;
+    const path = tab.module?.area?.path;
     const placing = tab.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT;
     const previewing = tab.tabMode === ModuleEditorTabMode.PREVIEW;
     const multiCount = tab.selectedGameObjects.length;
@@ -114,10 +119,21 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
             <span>Esc: cancel</span>
           </>
         )}
-        {!previewing && !placing && multiCount > 1 && (
+        {!previewing && pathing && (
+          <>
+            <span>
+              {path ? `${path.points.length} points · ${path.links.length} links` : 'No path'}
+              {tab.selectedPathPoint >= 0 ? ` · Point ${tab.selectedPathPoint}` : ''}
+            </span><br />
+            <span>Click floor: add point{tab.selectedPathPoint >= 0 ? ' linked to the selected one' : ''} · Ctrl+click: add unlinked</span><br />
+            <span>Click point: select · Shift+click point: link / unlink · Drag handle: move</span><br />
+            <span>Delete: remove point · Esc: deselect, then exit</span>
+          </>
+        )}
+        {!previewing && !placing && !pathing && multiCount > 1 && (
           <span>{multiCount} objects selected</span>
         )}
-        {!previewing && !placing && multiCount <= 1 && tab.selectedGameObject && (
+        {!previewing && !placing && !pathing && multiCount <= 1 && tab.selectedGameObject && (
           <span>{tab.selectedGameObject.getEditorName()}</span>
         )}
         {!previewing && (
@@ -176,7 +192,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         {tab.showKeymapHelp && !previewing && (
           <div className="module-editor-keymap-help">
             <div><b>Keymap</b></div>
-            <div>Q Select · W Move · E Rotate · A Place</div>
+            <div>Q Select · W Move · E Rotate · A Place · R Path</div>
             <div>P Preview · Shift+P Play from camera · T Sticky place · F Focus · Shift+F Fit</div>
             <div>Right-click floor → Play From Here</div>
             <div>1–7 / 0 Camera views · Esc Deselect / Cancel / Exit preview</div>
