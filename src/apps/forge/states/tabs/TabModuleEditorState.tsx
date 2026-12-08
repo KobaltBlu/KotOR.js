@@ -2840,7 +2840,21 @@ export class TabModuleEditorState extends TabState {
       this.processEventListener('onPathChanged', [this.selectedPathPoint]);
       return false;
     }
-    const { path } = generateAreaPath(triangles);
+    // Only floor someone can get to needs a path: the spawn point and
+    // everything placed in the area mark where that is.
+    const occupied = [
+      { x: this.module.entryX, y: this.module.entryY, z: this.module.entryZ },
+      ...[
+        ...(area.creatures || []),
+        ...(area.doors || []),
+        ...(area.placeables || []),
+        ...(area.waypoints || []),
+        ...(area.triggers || []),
+        ...(area.encounters || []),
+        ...(area.stores || []),
+      ].map((object) => ({ x: object.position.x, y: object.position.y, z: object.position.z })),
+    ];
+    const { path } = generateAreaPath(triangles, { occupied });
     const had = area.path?.points.length ?? 0;
     area.path = path;
     this.selectedPathPoint = -1;
@@ -2850,7 +2864,7 @@ export class TabModuleEditorState extends TabState {
     this.updateFile({ label: 'Generate Path' });
     this.pathNotice = path.points.length
       ? `Generated ${path.points.length} points and ${path.links.length} links from the walkmesh${had ? ` (replacing ${had} points; undo brings them back)` : ''}.`
-      : 'The floor has no corners to walk around, so the path is empty.';
+      : 'No floor wide enough to walk was found near the spawn point or placed objects, so the path is empty.';
     this.editAreaPath();
     this.processEventListener('onPathChanged', [this.selectedPathPoint]);
     return true;

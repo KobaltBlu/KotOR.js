@@ -1,5 +1,6 @@
 import { describe, expect, test } from "@jest/globals";
 import { generateAreaPath, PathFloorTriangle } from "@apps/forge/module-editor/ForgeAreaPathGenerator";
+import type { ForgeAreaPath } from "@apps/forge/module-editor/ForgeAreaPath";
 
 /** A floor of 1 m squares over [x0, x0 + w] x [y0, y0 + h] at height z, leaving out `holes` cells. */
 function floor(w: number, h: number, holes: (x: number, y: number) => boolean = () => false, z = 0, x0 = 0, y0 = 0): PathFloorTriangle[] {
@@ -15,54 +16,101 @@ function floor(w: number, h: number, holes: (x: number, y: number) => boolean = 
   return out;
 }
 
-const pillar = (x: number, y: number) => x >= 4 && x < 6 && y >= 4 && y < 6;
+/** How many separate pieces the path is in. */
+function pieces(path: ForgeAreaPath): number {
+  const seen = new Set<number>();
+  let count = 0;
+  path.points.forEach((_, start) => {
+    if(seen.has(start)) return;
+    count++;
+    const stack = [start];
+    seen.add(start);
+    while(stack.length){
+      for(const n of path.neighbours(stack.pop()!)){
+        if(!seen.has(n)){
+          seen.add(n);
+          stack.push(n);
+        }
+      }
+    }
+  });
+  return count;
+}
 
 describe("area path generation", () => {
-  test("an open floor needs no path", () => {
-    const { path } = generateAreaPath(floor(10, 10));
-    expect(path.points).toEqual([]);
+  test("no floor, no path", () => {
+    expect(generateAreaPath([]).path.points).toEqual([]);
   });
 
-  test("a pillar gets a point off each corner, linked around it but not across", () => {
-    const { path, corners } = generateAreaPath(floor(10, 10, pillar));
-    expect(corners).toBe(4);
-    expect(path.points.length).toBe(4);
-    for(const point of path.points){
-      // Just off a corner, outside the pillar.
-      const inside = point.x > 4 && point.x < 6 && point.y > 4 && point.y < 6;
-      expect(inside).toBe(false);
-      const nearest = Math.min(...[[4, 4], [6, 4], [4, 6], [6, 6]].map(([x, y]) => Math.hypot(point.x - x, point.y - y)));
-      expect(nearest).toBeLessThan(1);
+  test("a corridor gets one line down its middle", () => {
+    const { path } = generateAreaPath(floor(30, 3));
+    expect(path.points.length).toBeGreaterThanOrEqual(2);
+    expect(path.points.length).toBeLessThanOrEqual(5);
+    expect(path.links.length).toBe(path.points.length - 1);
+    for(const p of path.points) expect(Math.abs(p.y - 1.5)).toBeLessThan(0.5);
+    // Ends stop short of the end walls, the whole runs most of its length.
+    const xs = path.points.map((p) => p.x);
+    expect(Math.min(...xs)).toBeGreaterThan(0.5);
+    expect(Math.max(...xs)).toBeLessThan(29.5);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(20);
+  });
+
+  test("a big pillar in a hall is looped round, not crossed", () => {
+    const pillar = (x: number, y: number) => x >= 6 && x < 14 && y >= 6 && y < 14;
+    const { path } = generateAreaPath(floor(20, 20, pillar));
+    expect(pieces(path)).toBe(1);
+    // A loop: as many links as points.
+    expect(path.links.length).toBeGreaterThanOrEqual(path.points.length);
+    for(const [a, b] of path.links){
+      const p = path.points[a], q = path.points[b];
+      for(let s = 0; s <= 20; s++){
+        const x = p.x + (q.x - p.x) * s / 20, y = p.y + (q.y - p.y) * s / 20;
+        expect(x > 6 && x < 14 && y > 6 && y < 14).toBe(false);
+      }
     }
-    // Each point links to its two neighbours round the pillar; the diagonals cross it.
-    expect(path.links.length).toBe(4);
-    path.points.forEach((_, index) => expect(path.neighbours(index).length).toBe(2));
   });
 
-  test("alcoves along a straight corridor don't fill it with points", () => {
-    // A 20 m corridor with three 1 m alcoves off one wall: every corner sees the others.
-    const corridor = floor(20, 4, (x, y) => y === 3 && x !== 5 && x !== 10 && x !== 15);
-    const { path, corners } = generateAreaPath(corridor);
-    expect(corners).toBe(6);
-    expect(path.points.length).toBeLessThanOrEqual(2);
+  test("a crack in the floor is walked over", () => {
+    const crack = (x: number, y: number) => x === 15 && y === 1;
+    const whole = generateAreaPath(floor(30, 3)).path;
+    const cracked = generateAreaPath(floor(30, 3, crack)).path;
+    expect(pieces(cracked)).toBe(1);
+    expect(cracked.points.length).toBeLessThanOrEqual(whole.points.length + 1);
   });
 
   test("rooms that meet edge to edge are one floor", () => {
-    const left = floor(5, 10, (x, y) => x >= 4 && y >= 4 && y < 6);
-    const right = floor(5, 10, (x, y) => x < 1 && y >= 4 && y < 6, 0, 5);
+    const left = floor(15, 3);
+    const right = floor(15, 3, () => false, 0, 15);
     const { path } = generateAreaPath([...left, ...right]);
-    // The pillar straddles the seam; no corners appear along the seam itself.
-    expect(path.points.length).toBe(4);
-    expect(path.links.length).toBe(4);
+    expect(pieces(path)).toBe(1);
+    const xs = path.points.map((p) => p.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(20);
   });
 
   test("links stay on their own level", () => {
-    const lower = floor(10, 10, pillar, 0);
-    const upper = floor(10, 10, pillar, 5, 0, 0);
+    const lower = floor(30, 3, () => false, 0);
+    const upper = floor(30, 3, () => false, 5);
     const { path } = generateAreaPath([...lower, ...upper]);
-    expect(path.points.length).toBe(8);
+    expect(path.points.some((p) => p.z > 4)).toBe(true);
+    expect(path.points.some((p) => p.z < 1)).toBe(true);
     for(const [a, b] of path.links){
       expect(Math.abs(path.points[a].z - path.points[b].z)).toBeLessThan(0.01);
     }
+  });
+
+  test("floor nothing stands on is left out", () => {
+    const near = floor(30, 3);
+    const away = floor(30, 3, () => false, 0, 0, 50);
+    const { path } = generateAreaPath([...near, ...away], { occupied: [{ x: 5, y: 1.5, z: 0 }] });
+    expect(path.points.length).toBeGreaterThan(0);
+    for(const p of path.points) expect(p.y).toBeLessThan(10);
+  });
+
+  test("a wide open floor is covered without filling it", () => {
+    const { path } = generateAreaPath(floor(60, 60));
+    expect(pieces(path)).toBe(1);
+    expect(path.points.length).toBeGreaterThan(1);
+    // Retail spends roughly 40 m² of floor per point indoors; well under that density.
+    expect(path.points.length).toBeLessThan(3600 / 40);
   });
 });

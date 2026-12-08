@@ -1,10 +1,15 @@
 /**
  * Builds an area path (.pth) from the walkable floor of its room walkmeshes.
  *
- * Creatures only need path points where a straight walk is blocked, so the
- * points go just off the corners where the floor's edge turns in towards
- * the walker (the corners a shortest route bends around). Points that can
- * see each other across the floor are linked.
+ * The game's own paths are road networks: a chain of points down the middle
+ * of each corridor, a point at each bend and junction, short branches into
+ * rooms and alcoves, and loops only around real obstacles. Nearly every
+ * point has two links, links don't cross, and they keep well clear of walls.
+ *
+ * This follows the same shape: the floor is drawn onto a grid, thinned to
+ * its centre lines, stubs that only run into corners are cut, and each
+ * centre line becomes a chain of points placed where it bends (and at least
+ * every `maxLinkLength`).
  *
  * @file ForgeAreaPathGenerator.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
@@ -21,415 +26,777 @@ export interface PathFloorTriangle {
 }
 
 export interface PathGenerationOptions {
-  /** How far off a corner its point goes (metres). */
-  clearance?: number;
-  /** Corner points closer than this are merged (metres). */
-  mergeDistance?: number;
+  /** Grid cell size (metres); raised on very large floors. */
+  cellSize?: number;
+  /** Holes in the floor smaller than this (m²) are walked over, not around. */
+  minObstacleArea?: number;
+  /** Obstacles smaller than this (m²) are passed on one side, not looped round. */
+  loopObstacleArea?: number;
+  /** A creature's radius (metres): floor narrower than twice this carries no path. */
+  creatureRadius?: number;
+  /** Holes no thicker than this (metres): cracks and strips in the floor, walked over. */
+  maxCrackWidth?: number;
+  /**
+   * Where things stand in the area (the entry, placed objects). When given,
+   * only floor one of them stands on (or within a metre of) gets a path, so
+   * pieces nothing can reach are left out.
+   */
+  occupied?: AreaPathPoint[];
+  /** A branch must reach this far past its junction's open space to be kept (metres). */
+  minBranchLength?: number;
   /** Longest link (metres). */
   maxLinkLength?: number;
-  /** How close a link may pass to the floor's edge (metres). */
+  /** How far a link may stray from the centre line it follows (metres). */
+  maxDeviation?: number;
+  /** How close a link may pass to the floor's edge (metres), where the floor allows it. */
   linkClearance?: number;
-  /** Each point keeps at most this many of its shortest links (more where needed to stay connected). */
-  maxLinksPerPoint?: number;
-  /** How far past a straight edge the floor must turn for a corner to count (degrees). */
-  minCornerTurn?: number;
+  /** How far a dead end stops short of the wall (metres), where the floor allows it. */
+  deadEndClearance?: number;
+  /** No floor a creature fits on is left further than this from a point (metres, walking). */
+  coverRadius?: number;
 }
 
 export interface PathGenerationResult {
   path: ForgeAreaPath;
-  /** Corners found before merging and dropping unreachable ones. */
-  corners: number;
 }
 
 const DEFAULTS: Required<PathGenerationOptions> = {
-  clearance: 0.75,
-  mergeDistance: 1.25,
-  maxLinkLength: 30,
-  linkClearance: 0.25,
-  maxLinksPerPoint: 6,
-  minCornerTurn: 20,
+  cellSize: 0.25,
+  minObstacleArea: 1,
+  loopObstacleArea: 6,
+  creatureRadius: 0.35,
+  maxCrackWidth: 0.5,
+  occupied: [],
+  minBranchLength: 1.5,
+  maxLinkLength: 12,
+  maxDeviation: 2,
+  linkClearance: 0.5,
+  deadEndClearance: 1,
+  coverRadius: 12,
 };
 
-/** Vertices this close (in X and Y) are one vertex, so rooms meet at their shared edges. */
-const WELD_DISTANCE = 0.05;
-/** Height difference within which floor counts as the same level. */
+/** Floors further apart in height than this are different levels. */
 const LEVEL_TOLERANCE = 1.5;
-const CELL = 2;
+/** The grid is kept below this many cells by coarsening it. */
+const MAX_CELLS = 2_000_000;
 
-interface Vertex { x: number; y: number; z: number }
-interface Edge { a: number; b: number }
+/** One level of floor on the grid: the height of each floor cell (NaN off the floor). */
+interface Layer { z: Float32Array }
 
-/** Uniform grid over X and Y holding items by their bounds. */
-class Grid<T> {
-  private cells = new Map<string, T[]>();
-  add(item: T, minX: number, minY: number, maxX: number, maxY: number): void {
-    for(let cx = Math.floor(minX / CELL); cx <= Math.floor(maxX / CELL); cx++){
-      for(let cy = Math.floor(minY / CELL); cy <= Math.floor(maxY / CELL); cy++){
-        const key = `${cx},${cy}`;
-        let cell = this.cells.get(key);
-        if(!cell) this.cells.set(key, cell = []);
-        cell.push(item);
+interface GraphNode { cell: number; edges: number[] }
+interface GraphEdge { a: number; b: number; cells: number[]; dead: boolean }
+
+/**
+ * Exact Euclidean distance (in cells) from each floor cell to the nearest
+ * cell off it, and which cell that is.
+ */
+function distanceTransform(walk: Uint8Array, nx: number, ny: number): { dist: Float32Array; site: Int32Array } {
+  const INF = 1e20;
+  const size = Math.max(nx, ny);
+  const f = new Float64Array(size);
+  const d = new Float64Array(size);
+  const v = new Int32Array(size);
+  const zb = new Float64Array(size + 1);
+  const from = new Int32Array(size);
+  const grid = new Float64Array(nx * ny);
+  const rowOf = new Int32Array(nx * ny);
+  const site = new Int32Array(nx * ny);
+  for(let i = 0; i < nx * ny; i++) grid[i] = walk[i] ? INF : 0;
+  const pass = (n: number) => {
+    let k = 0;
+    v[0] = 0;
+    zb[0] = -INF;
+    zb[1] = INF;
+    for(let q = 1; q < n; q++){
+      let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      while(s <= zb[k]){
+        k--;
+        s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
       }
+      k++;
+      v[k] = q;
+      zb[k] = s;
+      zb[k + 1] = INF;
+    }
+    k = 0;
+    for(let q = 0; q < n; q++){
+      while(zb[k + 1] < q) k++;
+      d[q] = (q - v[k]) * (q - v[k]) + f[v[k]];
+      from[q] = v[k];
+    }
+  };
+  for(let x = 0; x < nx; x++){
+    for(let y = 0; y < ny; y++) f[y] = grid[y * nx + x];
+    pass(ny);
+    for(let y = 0; y < ny; y++){
+      grid[y * nx + x] = d[y];
+      rowOf[y * nx + x] = from[y];
     }
   }
-  query(minX: number, minY: number, maxX: number, maxY: number, out: Set<T>): Set<T> {
-    for(let cx = Math.floor(minX / CELL); cx <= Math.floor(maxX / CELL); cx++){
-      for(let cy = Math.floor(minY / CELL); cy <= Math.floor(maxY / CELL); cy++){
-        const cell = this.cells.get(`${cx},${cy}`);
-        if(cell) for(const item of cell) out.add(item);
-      }
+  for(let y = 0; y < ny; y++){
+    for(let x = 0; x < nx; x++) f[x] = grid[y * nx + x];
+    pass(nx);
+    for(let x = 0; x < nx; x++){
+      grid[y * nx + x] = d[x];
+      site[y * nx + x] = rowOf[y * nx + from[x]] * nx + from[x];
     }
-    return out;
   }
+  const dist = new Float32Array(nx * ny);
+  for(let i = 0; i < nx * ny; i++) dist[i] = Math.sqrt(grid[i]);
+  return { dist, site };
 }
 
-/** Distance between segments p1-p2 and q1-q2 in X and Y, with where along p it is nearest (0..1). */
-function segmentDistance(p1: Vertex, p2: Vertex, q1: Vertex, q2: Vertex): { distance: number; t: number } {
-  const dx = p2.x - p1.x, dy = p2.y - p1.y;
-  const ex = q2.x - q1.x, ey = q2.y - q1.y;
-  const denom = dx * ey - dy * ex;
-  if(Math.abs(denom) > 1e-12){
-    const t = ((q1.x - p1.x) * ey - (q1.y - p1.y) * ex) / denom;
-    const u = ((q1.x - p1.x) * dy - (q1.y - p1.y) * dx) / denom;
-    if(t >= 0 && t <= 1 && u >= 0 && u <= 1) return { distance: 0, t };
+/** Thin the floor to one-cell-wide centre lines (Zhang-Suen). */
+function thin(walk: Uint8Array, nx: number, ny: number): Uint8Array {
+  const img = walk.slice();
+  const remove: number[] = [];
+  let changed = true;
+  while(changed){
+    changed = false;
+    for(let step = 0; step < 2; step++){
+      remove.length = 0;
+      for(let y = 1; y < ny - 1; y++){
+        for(let x = 1; x < nx - 1; x++){
+          const i = y * nx + x;
+          if(!img[i]) continue;
+          const p2 = img[i - nx], p3 = img[i - nx + 1], p4 = img[i + 1], p5 = img[i + nx + 1];
+          const p6 = img[i + nx], p7 = img[i + nx - 1], p8 = img[i - 1], p9 = img[i - nx - 1];
+          const b = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+          if(b < 2 || b > 6) continue;
+          const a = (+(!p2 && p3)) + (+(!p3 && p4)) + (+(!p4 && p5)) + (+(!p5 && p6))
+            + (+(!p6 && p7)) + (+(!p7 && p8)) + (+(!p8 && p9)) + (+(!p9 && p2));
+          if(a !== 1) continue;
+          if(step === 0 ? (p2 * p4 * p6 || p4 * p6 * p8) : (p2 * p4 * p8 || p2 * p6 * p8)) continue;
+          remove.push(i);
+        }
+      }
+      for(const i of remove) img[i] = 0;
+      if(remove.length) changed = true;
+    }
   }
-  const pointToSegment = (px: number, py: number, a: Vertex, b: Vertex) => {
-    const sx = b.x - a.x, sy = b.y - a.y;
-    const len = sx * sx + sy * sy;
-    const s = len > 0 ? Math.max(0, Math.min(1, ((px - a.x) * sx + (py - a.y) * sy) / len)) : 0;
-    return { distance: Math.hypot(px - (a.x + s * sx), py - (a.y + s * sy)), s };
-  };
-  let best = { distance: Infinity, t: 0 };
-  const a = pointToSegment(p1.x, p1.y, q1, q2);
-  if(a.distance < best.distance) best = { distance: a.distance, t: 0 };
-  const b = pointToSegment(p2.x, p2.y, q1, q2);
-  if(b.distance < best.distance) best = { distance: b.distance, t: 1 };
-  const c = pointToSegment(q1.x, q1.y, p1, p2);
-  if(c.distance < best.distance) best = { distance: c.distance, t: c.s };
-  const d = pointToSegment(q2.x, q2.y, p1, p2);
-  if(d.distance < best.distance) best = { distance: d.distance, t: d.s };
-  return best;
+  return img;
 }
 
 /**
- * The path for a floor made of `triangles`. Areas with no corners to walk
- * around (an open floor) get an empty path.
+ * The path for a floor made of `triangles`. Floors with no length to them
+ * (a small open room) get an empty path.
  */
 export function generateAreaPath(triangles: PathFloorTriangle[], options: PathGenerationOptions = {}): PathGenerationResult {
   const opts = { ...DEFAULTS, ...options };
+  const path = new ForgeAreaPath();
+  if(!triangles.length) return { path };
 
-  // Weld vertices so triangles from neighbouring rooms share edges.
-  const vertices: Vertex[] = [];
-  const weld = new Grid<number>();
-  const weldQuery = new Set<number>();
-  const vertexOf = (p: AreaPathPoint): number => {
-    weldQuery.clear();
-    weld.query(p.x - WELD_DISTANCE, p.y - WELD_DISTANCE, p.x + WELD_DISTANCE, p.y + WELD_DISTANCE, weldQuery);
-    for(const index of weldQuery){
-      const v = vertices[index];
-      if(Math.hypot(v.x - p.x, v.y - p.y) <= WELD_DISTANCE && Math.abs(v.z - p.z) <= 0.5) return index;
+  // The grid over the floor's bounds, with a margin of empty cells.
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for(const t of triangles){
+    for(const p of [t.a, t.b, t.c]){
+      minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
     }
-    vertices.push({ x: p.x, y: p.y, z: p.z });
-    weld.add(vertices.length - 1, p.x, p.y, p.x, p.y);
-    return vertices.length - 1;
-  };
-
-  const tris: [number, number, number][] = [];
-  for(const triangle of triangles){
-    const ia = vertexOf(triangle.a), ib = vertexOf(triangle.b), ic = vertexOf(triangle.c);
-    if(ia === ib || ib === ic || ia === ic) continue;
-    const A = vertices[ia], B = vertices[ib], C = vertices[ic];
-    const area2 = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x);
-    if(Math.abs(area2) < 1e-6) continue;
-    tris.push([ia, ib, ic]);
   }
+  // A big outdoor area gets a sparser path: longer links, points further
+  // apart, and a coarser grid, as the shipped areas have.
+  let floorArea = 0;
+  for(const t of triangles){
+    floorArea += Math.abs((t.b.x - t.a.x) * (t.c.y - t.a.y) - (t.b.y - t.a.y) * (t.c.x - t.a.x)) / 2;
+  }
+  const scale = Math.max(1, Math.sqrt(floorArea) / 100);
+  const coverRadius = opts.coverRadius * scale;
+  const maxLinkLength = opts.maxLinkLength * scale;
+  let cell = opts.cellSize * Math.min(scale, 2);
+  while(((maxX - minX) / cell + 4) * ((maxY - minY) / cell + 4) > MAX_CELLS) cell *= 1.25;
+  const nx = Math.ceil((maxX - minX) / cell) + 4;
+  const ny = Math.ceil((maxY - minY) / cell) + 4;
+  const ox = minX - 2 * cell, oy = minY - 2 * cell;
+  const cellX = (i: number) => ox + ((i % nx) + 0.5) * cell;
+  const cellY = (i: number) => oy + (Math.floor(i / nx) + 0.5) * cell;
 
-  // Floor lookup: which triangle is under a point, and its height there.
-  const triGrid = new Grid<number>();
-  tris.forEach(([ia, ib, ic], index) => {
-    const A = vertices[ia], B = vertices[ib], C = vertices[ic];
-    triGrid.add(index, Math.min(A.x, B.x, C.x), Math.min(A.y, B.y, C.y), Math.max(A.x, B.x, C.x), Math.max(A.y, B.y, C.y));
+  // Triangles that share a corner are one piece of floor.
+  const vertexKey = (p: AreaPathPoint) => `${Math.round(p.x * 50)},${Math.round(p.y * 50)},${Math.round(p.z * 4)}`;
+  const parent = triangles.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const byVertex = new Map<string, number>();
+  triangles.forEach((t, index) => {
+    for(const p of [t.a, t.b, t.c]){
+      const key = vertexKey(p);
+      const other = byVertex.get(key);
+      if(other === undefined) byVertex.set(key, index);
+      else parent[find(index)] = find(other);
+    }
   });
-  const triQuery = new Set<number>();
-  /** The floor height at (x, y) nearest `nearZ`, or null where there is no floor on that level. */
-  const floorAt = (x: number, y: number, nearZ: number): number | null => {
-    triQuery.clear();
-    triGrid.query(x, y, x, y, triQuery);
-    let best: number | null = null;
-    for(const index of triQuery){
-      const [ia, ib, ic] = tris[index];
-      const A = vertices[ia], B = vertices[ib], C = vertices[ic];
-      const det = (B.y - C.y) * (A.x - C.x) + (C.x - B.x) * (A.y - C.y);
-      const l1 = ((B.y - C.y) * (x - C.x) + (C.x - B.x) * (y - C.y)) / det;
-      const l2 = ((C.y - A.y) * (x - C.x) + (A.x - C.x) * (y - C.y)) / det;
-      const l3 = 1 - l1 - l2;
-      const eps = -1e-6;
-      if(l1 < eps || l2 < eps || l3 < eps) continue;
-      const z = l1 * A.z + l2 * B.z + l3 * C.z;
-      if(Math.abs(z - nearZ) > LEVEL_TOLERANCE) continue;
-      if(best === null || Math.abs(z - nearZ) < Math.abs(best - nearZ)) best = z;
-    }
-    return best;
-  };
 
-  // Edges used by one triangle only are the floor's edge.
-  const edgeUse = new Map<string, { edge: Edge; count: number; third: number }>();
-  for(const [ia, ib, ic] of tris){
-    for(const [a, b, third] of [[ia, ib, ic], [ib, ic, ia], [ic, ia, ib]]){
-      const key = a < b ? `${a},${b}` : `${b},${a}`;
-      const entry = edgeUse.get(key);
-      if(entry) entry.count++;
-      else edgeUse.set(key, { edge: { a, b }, count: 1, third });
-    }
-  }
-  /**
-   * Where rooms meet, one room's edge can span several of the other's, so
-   * the seam's edges have no twin though there is floor across them. An edge
-   * is the floor's edge only where there is no floor just past it.
-   */
-  const isFloorEdge = (edge: Edge, third: number): boolean => {
-    const A = vertices[edge.a], B = vertices[edge.b], C = vertices[third];
-    const dx = B.x - A.x, dy = B.y - A.y;
-    const length = Math.hypot(dx, dy);
-    if(length === 0) return false;
-    let nx = -dy / length, ny = dx / length;
-    // Point the normal away from the edge's own triangle.
-    if(nx * (C.x - A.x) + ny * (C.y - A.y) > 0){ nx = -nx; ny = -ny; }
-    for(const t of [0.25, 0.5, 0.75]){
-      const z = A.z + (B.z - A.z) * t;
-      if(floorAt(A.x + dx * t + nx * 0.1, A.y + dy * t + ny * 0.1, z) === null) return true;
-    }
-    return false;
-  };
-  const boundary: Edge[] = [];
-  const onBoundary = new Set<number>();
-  const boundaryGrid = new Grid<Edge>();
-  for(const { edge, count, third } of edgeUse.values()){
-    if(count !== 1 || !isFloorEdge(edge, third)) continue;
-    boundary.push(edge);
-    onBoundary.add(edge.a);
-    onBoundary.add(edge.b);
-    const A = vertices[edge.a], B = vertices[edge.b];
-    boundaryGrid.add(edge, Math.min(A.x, B.x), Math.min(A.y, B.y), Math.max(A.x, B.x), Math.max(A.y, B.y));
-  }
-  const edgeQuery = new Set<Edge>();
-  /** Distance from (x, y, z) to the nearest floor edge on its level. */
-  const edgeDistance = (p: Vertex, radius: number): number => {
-    edgeQuery.clear();
-    boundaryGrid.query(p.x - radius, p.y - radius, p.x + radius, p.y + radius, edgeQuery);
-    let best = Infinity;
-    for(const edge of edgeQuery){
-      const A = vertices[edge.a], B = vertices[edge.b];
-      const { distance, t } = segmentDistance(A, B, p, p);
-      const z = A.z + (B.z - A.z) * t;
-      if(Math.abs(z - p.z) <= LEVEL_TOLERANCE) best = Math.min(best, distance);
-    }
-    return best;
-  };
-
-  // The floor's angle at each edge vertex, and which way the floor lies from it.
-  const angleSum = new Float64Array(vertices.length);
-  const inwardX = new Float64Array(vertices.length);
-  const inwardY = new Float64Array(vertices.length);
-  for(const tri of tris){
-    for(let k = 0; k < 3; k++){
-      const v = tri[k];
-      if(!onBoundary.has(v)) continue;
-      const P = vertices[v], Q = vertices[tri[(k + 1) % 3]], R = vertices[tri[(k + 2) % 3]];
-      let ux = Q.x - P.x, uy = Q.y - P.y, wx = R.x - P.x, wy = R.y - P.y;
-      const lu = Math.hypot(ux, uy), lw = Math.hypot(wx, wy);
-      if(lu === 0 || lw === 0) continue;
-      ux /= lu; uy /= lu; wx /= lw; wy /= lw;
-      const angle = Math.acos(Math.max(-1, Math.min(1, ux * wx + uy * wy)));
-      angleSum[v] += angle;
-      const bx = ux + wx, by = uy + wy, lb = Math.hypot(bx, by);
-      if(lb > 0){
-        inwardX[v] += bx / lb * angle;
-        inwardY[v] += by / lb * angle;
+  // Draw each piece onto the grid: the cells whose centres it covers, with its height there.
+  const pieces = new Map<number, Map<number, number>>();
+  triangles.forEach((t, index) => {
+    const root = find(index);
+    let cells = pieces.get(root);
+    if(!cells) pieces.set(root, cells = new Map());
+    const A = t.a, B = t.b, C = t.c;
+    const det = (B.y - C.y) * (A.x - C.x) + (C.x - B.x) * (A.y - C.y);
+    if(Math.abs(det) < 1e-12) return;
+    const x0 = Math.max(0, Math.floor((Math.min(A.x, B.x, C.x) - ox) / cell));
+    const x1 = Math.min(nx - 1, Math.floor((Math.max(A.x, B.x, C.x) - ox) / cell));
+    const y0 = Math.max(0, Math.floor((Math.min(A.y, B.y, C.y) - oy) / cell));
+    const y1 = Math.min(ny - 1, Math.floor((Math.max(A.y, B.y, C.y) - oy) / cell));
+    for(let gy = y0; gy <= y1; gy++){
+      const y = oy + (gy + 0.5) * cell;
+      for(let gx = x0; gx <= x1; gx++){
+        const x = ox + (gx + 0.5) * cell;
+        const l1 = ((B.y - C.y) * (x - C.x) + (C.x - B.x) * (y - C.y)) / det;
+        const l2 = ((C.y - A.y) * (x - C.x) + (A.x - C.x) * (y - C.y)) / det;
+        const l3 = 1 - l1 - l2;
+        if(l1 < -1e-9 || l2 < -1e-9 || l3 < -1e-9) continue;
+        cells.set(gy * nx + gx, l1 * A.z + l2 * B.z + l3 * C.z);
       }
     }
-  }
+  });
 
-  // A point off each corner the floor wraps around, where it lands on floor clear of the edge.
-  const minTurn = opts.minCornerTurn * Math.PI / 180;
-  const candidates: { point: Vertex; turn: number }[] = [];
-  for(const v of onBoundary){
-    const turn = angleSum[v] - Math.PI;
-    if(turn < minTurn) continue;
-    const length = Math.hypot(inwardX[v], inwardY[v]);
-    if(length === 0) continue;
-    const dx = inwardX[v] / length, dy = inwardY[v] / length;
-    const corner = vertices[v];
-    for(const scale of [1, 0.66, 0.4]){
-      const offset = opts.clearance * scale;
-      const x = corner.x + dx * offset, y = corner.y + dy * offset;
-      const z = floorAt(x, y, corner.z);
-      if(z === null) continue;
-      const point = { x, y, z };
-      if(edgeDistance(point, offset) < offset * 0.6) continue;
-      candidates.push({ point, turn });
-      break;
+  // Pieces that overlap at different heights (a walkway over a floor) go on separate layers.
+  const layers: Layer[] = [];
+  const ordered = [...pieces.values()].sort((a, b) => b.size - a.size);
+  for(const cells of ordered){
+    let layer = layers.find((candidate) => {
+      for(const [i, z] of cells){
+        const there = candidate.z[i];
+        if(!Number.isNaN(there) && Math.abs(there - z) > LEVEL_TOLERANCE) return false;
+      }
+      return true;
+    });
+    if(!layer){
+      layer = { z: new Float32Array(nx * ny).fill(NaN) };
+      layers.push(layer);
+    }
+    for(const [i, z] of cells){
+      if(Number.isNaN(layer.z[i])) layer.z[i] = z;
     }
   }
-  const corners = candidates.length;
 
-  // Merge corners close together, keeping the sharpest.
-  candidates.sort((a, b) => b.turn - a.turn);
-  const points: Vertex[] = [];
-  const turns: number[] = [];
-  const pointGrid = new Grid<number>();
-  const pointQuery = new Set<number>();
-  for(const { point, turn } of candidates){
-    pointQuery.clear();
-    const r = opts.mergeDistance;
-    pointGrid.query(point.x - r, point.y - r, point.x + r, point.y + r, pointQuery);
-    let near = false;
-    for(const index of pointQuery){
-      const other = points[index];
-      if(Math.hypot(other.x - point.x, other.y - point.y) < r && Math.abs(other.z - point.z) <= LEVEL_TOLERANCE){
-        near = true;
-        break;
+  const N8 = [-nx - 1, -nx, -nx + 1, -1, 1, nx - 1, nx, nx + 1];
+  const pointOf = new Map<string, number>();
+  const pointLayer: number[] = [];
+
+  layers.forEach((layer, layerIndex) => {
+    const walk = new Uint8Array(nx * ny);
+    for(let i = 0; i < nx * ny; i++) walk[i] = Number.isNaN(layer.z[i]) ? 0 : 1;
+
+    // Walk over small holes (debris, slivers between faces) and thin cracks rather than around them.
+    const inside = distanceTransform(walk.map((w) => (w ? 0 : 1)), nx, ny).dist;
+    const seen = new Uint8Array(nx * ny);
+    const stack: number[] = [];
+    const smallObstacles: number[][] = [];
+    for(let start = 0; start < nx * ny; start++){
+      if(walk[start] || seen[start]) continue;
+      const region: number[] = [];
+      let outside = false;
+      stack.push(start);
+      seen[start] = 1;
+      while(stack.length){
+        const i = stack.pop()!;
+        region.push(i);
+        const x = i % nx, y = (i - x) / nx;
+        if(x === 0 || y === 0 || x === nx - 1 || y === ny - 1){
+          outside = true;
+          continue;
+        }
+        for(const j of [i - 1, i + 1, i - nx, i + nx]){
+          if(!walk[j] && !seen[j]){
+            seen[j] = 1;
+            stack.push(j);
+          }
+        }
+      }
+      const area = region.length * cell * cell;
+      const thickness = 2 * region.reduce((m, i) => Math.max(m, inside[i]), 0) * cell;
+      if(!outside && (area < opts.minObstacleArea || thickness <= opts.maxCrackWidth)){
+        for(const i of region) walk[i] = 1;
+      }else if(!outside && area < opts.loopObstacleArea){
+        smallObstacles.push(region);
       }
     }
-    if(near) continue;
-    points.push(point);
-    turns.push(turn);
-    pointGrid.add(points.length - 1, point.x, point.y, point.x, point.y);
-  }
-
-  /** Whether a creature can walk straight from p to q: floor all the way, clear of its edge. */
-  const canWalk = (p: Vertex, q: Vertex): boolean => {
-    const length = Math.hypot(q.x - p.x, q.y - p.y);
-    if(length > opts.maxLinkLength || length < 1e-3) return false;
-    const pad = opts.linkClearance;
-    edgeQuery.clear();
-    boundaryGrid.query(Math.min(p.x, q.x) - pad, Math.min(p.y, q.y) - pad, Math.max(p.x, q.x) + pad, Math.max(p.y, q.y) + pad, edgeQuery);
-    for(const edge of edgeQuery){
-      const A = vertices[edge.a], B = vertices[edge.b];
-      const { distance, t } = segmentDistance(p, q, A, B);
-      if(distance >= pad) continue;
-      // Only an edge on the link's level blocks it (not one on a floor above or below).
-      const at = { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t };
-      const s = segmentDistance(A, B, at, at).t;
-      if(Math.abs(A.z + (B.z - A.z) * s - at.z) <= LEVEL_TOLERANCE) return false;
-    }
-    // Follow the floor along the way, so a link can't jump between levels.
-    const steps = Math.max(1, Math.ceil(length / 0.5));
-    let z = p.z;
-    for(let i = 1; i < steps; i++){
-      const t = i / steps;
-      const floor = floorAt(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, z);
-      if(floor === null) return false;
-      z = floor;
-    }
-    return Math.abs(z - q.z) <= LEVEL_TOLERANCE;
-  };
-
-  const distance = (a: number, b: number) => Math.hypot(points[a].x - points[b].x, points[a].y - points[b].y);
-  const sees = points.map(() => new Set<number>());
-  for(let a = 0; a < points.length; a++){
-    for(let b = a + 1; b < points.length; b++){
-      if(canWalk(points[a], points[b])){
-        sees[a].add(b);
-        sees[b].add(a);
-      }
-    }
-  }
-
-  // A point is only needed where a route has to bend round it: for each two
-  // points it sees that can't see each other, some other point on the same
-  // side must give a route about as short, or it stays. Shallowest corners go first. A point
-  // seeing fewer than two others stays, so the floor only it can see keeps a
-  // way onto the path.
-  const order = points.map((_, index) => index).sort((a, b) => turns[a] - turns[b]);
-  const removed = new Set<number>();
-  /** Which side of the line a-b point p is on. */
-  const sideOf = (a: number, b: number, p: number): boolean =>
-    (points[b].x - points[a].x) * (points[p].y - points[a].y) - (points[b].y - points[a].y) * (points[p].x - points[a].x) > 0;
-  const bypassed = (p: number): boolean => {
-    const seen = [...sees[p]];
-    if(seen.length < 2) return false;
-    for(let i = 0; i < seen.length; i++){
-      const a = seen[i];
-      for(let j = i + 1; j < seen.length; j++){
-        const b = seen[j];
-        if(sees[a].has(b)) continue;
-        const via = (distance(a, p) + distance(p, b)) * 1.05;
-        const side = sideOf(a, b, p);
-        let other = false;
-        for(const q of sees[a]){
-          // The other way must pass the same side: both ways round an obstacle stay.
-          if(q !== p && sees[q].has(b) && sideOf(a, b, q) === side && distance(a, q) + distance(q, b) <= via){
-            other = true;
+    // Filled cells take the height of the floor beside them.
+    const z = layer.z.slice();
+    for(let pass = 0; pass < 8; pass++){
+      let missing = false;
+      for(let i = nx; i < nx * ny - nx; i++){
+        if(!walk[i] || !Number.isNaN(z[i])) continue;
+        for(const o of N8){
+          if(!Number.isNaN(z[i + o])){
+            z[i] = z[i + o];
             break;
           }
         }
-        if(!other) return false;
+        if(Number.isNaN(z[i])) missing = true;
+      }
+      if(!missing) break;
+    }
+
+    // Only floor something stands on, when that is known.
+    if(opts.occupied.length){
+      const reach = new Uint8Array(nx * ny);
+      const queue: number[] = [];
+      for(const p of opts.occupied){
+        const gx = Math.floor((p.x - ox) / cell), gy = Math.floor((p.y - oy) / cell);
+        const r = Math.ceil(1 / cell);
+        for(let dy = -r; dy <= r; dy++){
+          for(let dx = -r; dx <= r; dx++){
+            const x = gx + dx, y = gy + dy;
+            if(x < 0 || y < 0 || x >= nx || y >= ny) continue;
+            const i = y * nx + x;
+            if(walk[i] && !reach[i] && Math.abs(z[i] - p.z) <= LEVEL_TOLERANCE){
+              reach[i] = 1;
+              queue.push(i);
+            }
+          }
+        }
+      }
+      for(let q = 0; q < queue.length; q++){
+        for(const o of N8){
+          const j = queue[q] + o;
+          if(walk[j] && !reach[j]){
+            reach[j] = 1;
+            queue.push(j);
+          }
+        }
+      }
+      for(let i = 0; i < nx * ny; i++) if(!reach[i]) walk[i] = 0;
+    }
+
+    const transform = distanceTransform(walk, nx, ny);
+    const dt = transform.dist;
+
+    // A centre line that matters runs between walls far apart (a corridor's
+    // two sides, about twice its distance from either). One that only runs
+    // into a corner or off a jag in the wall runs between two wall points
+    // close together. Mark the cells that run between far-apart walls.
+    const between = new Uint8Array(nx * ny);
+    for(let i = nx + 1; i < nx * ny - nx - 1; i++){
+      if(!walk[i] || dt[i] < 1) continue;
+      const si = transform.site[i], sx = si % nx, sy = (si - sx) / nx;
+      let spread = 0;
+      for(const o of N8){
+        if(!walk[i + o]) continue;
+        const sj = transform.site[i + o], jx = sj % nx, jy = (sj - jx) / nx;
+        spread = Math.max(spread, Math.hypot(jx - sx, jy - sy));
+      }
+      if(spread >= 1.6 * dt[i]) between[i] = 1;
+    }
+
+    // The path runs where a creature fits: the floor shrunk by its radius.
+    const core = new Uint8Array(nx * ny);
+    const radius = opts.creatureRadius / cell;
+    for(let i = 0; i < nx * ny; i++) core[i] = walk[i] && dt[i] >= radius ? 1 : 0;
+
+    // A small obstacle is joined to the nearest other wall by a one-cell cut,
+    // so the centre lines pass it on one side instead of looping round it.
+    const obstacleOf = new Int32Array(nx * ny).fill(-1);
+    smallObstacles.forEach((region, id) => { for(const i of region) obstacleOf[i] = id; });
+    smallObstacles.forEach((region, id) => {
+      const from = new Map<number, number>();
+      const queue: number[] = [];
+      for(const i of region){
+        for(const j of [i - 1, i + 1, i - nx, i + nx]){
+          if(walk[j] && !from.has(j)){
+            from.set(j, -1);
+            queue.push(j);
+          }
+        }
+      }
+      for(let q = 0; q < queue.length; q++){
+        const i = queue[q];
+        for(const j of [i - 1, i + 1, i - nx, i + nx]){
+          if(!walk[j] && obstacleOf[j] !== id){
+            for(let k = i; k !== -1; k = from.get(k)!) core[k] = 0;
+            return;
+          }
+          if(walk[j] && !from.has(j)){
+            from.set(j, i);
+            queue.push(j);
+          }
+        }
+      }
+    });
+    const skeleton = thin(core, nx, ny);
+
+    // Centre-line cells join orthogonally, and diagonally only where no orthogonal step joins them.
+    const DIAGONALS: [number, number, number][] = [[-nx - 1, -nx, -1], [-nx + 1, -nx, 1], [nx - 1, nx, -1], [nx + 1, nx, 1]];
+    const neighbours = (i: number): number[] => {
+      const out: number[] = [];
+      for(const o of [-nx, -1, 1, nx]) if(skeleton[i + o]) out.push(i + o);
+      for(const [o, s1, s2] of DIAGONALS){
+        if(skeleton[i + o] && !skeleton[i + s1] && !skeleton[i + s2]) out.push(i + o);
+      }
+      return out;
+    };
+
+    // Nodes are cells that end a line or join several; touching ones are one node.
+    const nodeOfCell = new Map<number, number>();
+    const nodes: GraphNode[] = [];
+    const isNodeCell = (i: number) => neighbours(i).length !== 2;
+    for(let i = 0; i < nx * ny; i++){
+      if(!skeleton[i] || nodeOfCell.has(i) || !isNodeCell(i)) continue;
+      const id = nodes.length;
+      const cluster: number[] = [i];
+      nodeOfCell.set(i, id);
+      for(let k = 0; k < cluster.length; k++){
+        for(const o of N8){
+          const j = cluster[k] + o;
+          if(skeleton[j] && !nodeOfCell.has(j) && isNodeCell(j)){
+            nodeOfCell.set(j, id);
+            cluster.push(j);
+          }
+        }
+      }
+      // The node sits at its most open cell.
+      let best = cluster[0];
+      for(const c of cluster) if(dt[c] > dt[best]) best = c;
+      nodes.push({ cell: best, edges: [] });
+    }
+
+    // Edges are the lines of cells between nodes.
+    const edges: GraphEdge[] = [];
+    const used = new Uint8Array(nx * ny);
+    const trace = (from: number, start: number, fromNode: number) => {
+      const cells = [nodes[fromNode].cell, start];
+      let prev = from, at = start;
+      used[at] = 1;
+      while(!nodeOfCell.has(at)){
+        const next = neighbours(at).find((j) => j !== prev && (!used[j] || nodeOfCell.has(j)));
+        if(next === undefined) break;
+        prev = at;
+        at = next;
+        if(!nodeOfCell.has(at)) used[at] = 1;
+        cells.push(at);
+      }
+      const toNode = nodeOfCell.get(at);
+      if(toNode === undefined) return;
+      cells[cells.length - 1] = nodes[toNode].cell;
+      const id = edges.length;
+      edges.push({ a: fromNode, b: toNode, cells, dead: false });
+      nodes[fromNode].edges.push(id);
+      nodes[toNode].edges.push(id);
+    };
+    for(const [i, id] of nodeOfCell){
+      for(const j of neighbours(i)){
+        if(!nodeOfCell.has(j) && !used[j]) trace(i, j, id);
       }
     }
-    return true;
-  };
-  for(const p of order){
-    if(!bypassed(p)) continue;
-    removed.add(p);
-    for(const q of sees[p]) sees[q].delete(p);
-    sees[p].clear();
-  }
-
-  const visible: [number, number, number][] = [];
-  for(let a = 0; a < points.length; a++){
-    for(const b of sees[a]){
-      if(b > a) visible.push([a, b, distance(a, b)]);
+    // Rings with no junction on them get a node of their own.
+    for(let i = 0; i < nx * ny; i++){
+      if(!skeleton[i] || used[i] || nodeOfCell.has(i)) continue;
+      const id = nodes.length;
+      nodes.push({ cell: i, edges: [] });
+      nodeOfCell.set(i, id);
+      const next = neighbours(i);
+      if(next.length) trace(i, next[0], id);
     }
-  }
-  visible.sort((x, y) => x[2] - y[2]);
 
-  // Drop links that pass (nearly) through another point, as the two shorter links cover them.
-  const neighbours = points.map(() => new Set<number>());
-  for(const [a, b] of visible){
-    neighbours[a].add(b);
-    neighbours[b].add(a);
-  }
-  const kept: [number, number, number][] = [];
-  for(const link of visible){
-    const [a, b, length] = link;
-    let redundant = false;
-    for(const c of neighbours[a]){
-      if(c !== b && neighbours[b].has(c) && distance(a, c) + distance(c, b) <= length * 1.03){
-        redundant = true;
-        break;
+    const degree = (n: number) => nodes[n].edges.reduce((sum, e) => sum + (edges[e].a === edges[e].b ? 2 : 1), 0);
+    const lengthOf = (cells: number[]) => {
+      let length = 0;
+      for(let k = 1; k < cells.length; k++) length += Math.hypot(cellX(cells[k]) - cellX(cells[k - 1]), cellY(cells[k]) - cellY(cells[k - 1]));
+      return length;
+    };
+    const dropEdge = (e: number) => {
+      edges[e].dead = true;
+      for(const n of [edges[e].a, edges[e].b]) nodes[n].edges = nodes[n].edges.filter((x) => x !== e);
+    };
+    /** Join the two lines through a node with two edges into one. */
+    const mergeThrough = (n: number) => {
+      const [e1, e2] = nodes[n].edges;
+      if(e1 === undefined || e2 === undefined || e1 === e2) return;
+      const E1 = edges[e1], E2 = edges[e2];
+      const c1 = E1.b === n ? E1.cells : [...E1.cells].reverse();
+      const c2 = E2.a === n ? E2.cells : [...E2.cells].reverse();
+      const start = E1.b === n ? E1.a : E1.b;
+      const end = E2.a === n ? E2.b : E2.a;
+      dropEdge(e1);
+      dropEdge(e2);
+      const id = edges.length;
+      edges.push({ a: start, b: end, cells: [...c1, ...c2.slice(1)], dead: false });
+      nodes[start].edges.push(id);
+      nodes[end].edges.push(id);
+    };
+    const mergeChains = () => nodes.forEach((node, n) => {
+      if(node.edges.length === 2 && degree(n) === 2) mergeThrough(n);
+    });
+    mergeChains();
+
+    /** Whether most of a line runs between far-apart walls. */
+    const runsBetweenWalls = (cells: number[]): boolean => {
+      let yes = 0, total = 0;
+      for(let k = 1; k < cells.length - 1; k++){
+        total++;
+        const c = cells[k];
+        if(between[c] || N8.some((o) => between[c + o])) yes++;
+      }
+      return total === 0 || yes >= total * 0.5;
+    };
+
+    // Cut stubs that only run into a corner or off a jag in the wall: a
+    // branch must reach well past its junction's open space, between walls.
+    for(let round = 0; round < 50; round++){
+      const cut: { e: number; junction: number }[] = [];
+      edges.forEach((edge, e) => {
+        if(edge.dead || edge.a === edge.b) return;
+        const [tip, junction] = degree(edge.a) === 1 ? [edge.a, edge.b] : [edge.b, edge.a];
+        if(degree(tip) !== 1 || degree(junction) < 3) return;
+        const open = dt[nodes[junction].cell] * cell;
+        const short = lengthOf(edge.cells) - open < Math.max(opts.minBranchLength, 0.6 * open);
+        if(short || !runsBetweenWalls(edge.cells)) cut.push({ e, junction });
+      });
+      if(!cut.length) break;
+      // A junction keeps at least one branch, so a line still reaches into each end.
+      const left = new Map<number, number>();
+      for(const { e, junction } of cut){
+        if(!left.has(junction)) left.set(junction, degree(junction));
+        if(left.get(junction)! <= 1) continue;
+        left.set(junction, left.get(junction)! - 1);
+        dropEdge(e);
+      }
+      mergeChains();
+    }
+
+    // Dead ends stop short of the wall.
+    const trimEnd = (edge: GraphEdge, atStart: boolean) => {
+      const cells = atStart ? edge.cells : [...edge.cells].reverse();
+      const most = cells.reduce((m, c) => Math.max(m, dt[c]), 0);
+      const want = Math.min(opts.deadEndClearance / cell, most * 0.8);
+      let k = 0;
+      while(k < cells.length - 2 && dt[cells[k]] < want) k++;
+      const kept = cells.slice(k);
+      edge.cells = atStart ? kept : kept.reverse();
+    };
+    for(const edge of edges){
+      if(edge.dead) continue;
+      if(degree(edge.a) === 1) trimEnd(edge, true);
+      if(degree(edge.b) === 1) trimEnd(edge, false);
+    }
+
+    /** Whether a straight walk from cell a to cell b stays on this floor, `need` cells clear of its edge. */
+    const clear = (a: number, b: number, need: number): boolean => {
+      const ax = cellX(a), ay = cellY(a), bx = cellX(b), by = cellY(b);
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (cell * 0.5)));
+      for(let s = 0; s <= steps; s++){
+        const x = ax + (bx - ax) * s / steps, y = ay + (by - ay) * s / steps;
+        const i = Math.floor((y - oy) / cell) * nx + Math.floor((x - ox) / cell);
+        if(!walk[i] || dt[i] < need) return false;
+      }
+      return true;
+    };
+
+    const addPoint = (c: number): number => {
+      const key = `${layerIndex}:${c}`;
+      let index = pointOf.get(key);
+      if(index === undefined){
+        index = path.addPoint({ x: cellX(c), y: cellY(c), z: Number.isNaN(z[c]) ? 0 : z[c] });
+        pointOf.set(key, index);
+        pointLayer[index] = layerIndex;
+      }
+      return index;
+    };
+
+    /** The cells of a line to keep as points: where it bends, no link too long or too close to a wall. */
+    const simplify = (cells: number[], ring: boolean): number[] => {
+      const keep = new Set<number>([0, cells.length - 1]);
+      // A ring needs points round it, not just its one node.
+      if(ring) keep.add(cells.length >> 1);
+      const spans: [number, number][] = ring
+        ? [[0, cells.length >> 1], [cells.length >> 1, cells.length - 1]]
+        : [[0, cells.length - 1]];
+      while(spans.length){
+        const [i, j] = spans.pop()!;
+        if(j - i < 2) continue;
+        const ax = cellX(cells[i]), ay = cellY(cells[i]), bx = cellX(cells[j]), by = cellY(cells[j]);
+        const length = Math.hypot(bx - ax, by - ay);
+        let worst = -1, worstDistance = 0, narrowest = Infinity;
+        for(let k = i + 1; k < j; k++){
+          const px = cellX(cells[k]), py = cellY(cells[k]);
+          const distance = length > 0
+            ? Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / length
+            : Math.hypot(px - ax, py - ay);
+          if(distance > worstDistance){
+            worstDistance = distance;
+            worst = k;
+          }
+          narrowest = Math.min(narrowest, dt[cells[k]]);
+        }
+        const need = Math.min(opts.linkClearance / cell, narrowest * 0.9);
+        const tolerance = Math.max(cell, Math.min(opts.maxDeviation, 0.5 * narrowest * cell));
+        let split = -1;
+        if(worstDistance > tolerance || !clear(cells[i], cells[j], need)) split = worst > i ? worst : (i + j) >> 1;
+        else if(length > maxLinkLength) split = (i + j) >> 1;
+        if(split <= i || split >= j) continue;
+        keep.add(split);
+        spans.push([i, split], [split, j]);
+      }
+      return [...keep].sort((x, y) => x - y).map((k) => cells[k]);
+    };
+    // Which link each cell of a centre line lies on, so a later line can join it part way.
+    const segments: { a: number; b: number; cells: number[] }[] = [];
+    const segmentOf = new Int32Array(nx * ny).fill(-1);
+    const addSegment = (a: number, b: number, cells: number[]) => {
+      const id = segments.length;
+      segments.push({ a, b, cells });
+      for(const c of cells) segmentOf[c] = id;
+    };
+    const addChain = (cells: number[], ring = false) => {
+      const kept = simplify(cells, ring);
+      const chain = kept.map(addPoint);
+      let from = 0;
+      for(let k = 1; k < chain.length; k++){
+        path.link(chain[k - 1], chain[k]);
+        const to = cells.indexOf(kept[k], from);
+        addSegment(chain[k - 1], chain[k], cells.slice(from, to + 1));
+        from = to;
+      }
+    };
+    /** A point at cell c, splitting the link it lies on so whatever joins there joins the path. */
+    const joinAt = (c: number): number => {
+      const id = segmentOf[c];
+      if(pointOf.has(`${layerIndex}:${c}`) || id < 0) return addPoint(c);
+      const segment = segments[id];
+      const at = segment.cells.indexOf(c);
+      const index = addPoint(c);
+      path.unlink(segment.a, segment.b);
+      path.link(segment.a, index);
+      path.link(index, segment.b);
+      addSegment(segment.a, index, segment.cells.slice(0, at + 1));
+      addSegment(index, segment.b, segment.cells.slice(at));
+      return index;
+    };
+
+    // Each centre line becomes a chain of points.
+    const layerPoints: number[] = [];
+    for(const edge of edges){
+      if(edge.dead || edge.cells.length < 2) continue;
+      addChain(edge.cells, edge.a === edge.b);
+      layerPoints.push(edge.cells[0], edge.cells[edge.cells.length - 1]);
+    }
+    for(const [key, index] of pointOf){
+      if(pointLayer[index] === layerIndex) layerPoints.push(Number(key.slice(key.indexOf(':') + 1)));
+    }
+
+    // Open floor far from every point (a wide hall, an open field) gets a
+    // line out to it from the nearest point, until no floor a creature fits
+    // on is further than coverRadius from one.
+    const reach = new Float32Array(nx * ny);
+    const back = new Int32Array(nx * ny);
+    const STEP = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
+    const MOVES = [-nx, -1, 1, nx, -nx - 1, -nx + 1, nx - 1, nx + 1];
+    // Every cell of every line counts: floor beside a line is covered by it.
+    const sources = new Set<number>(layerPoints);
+    for(const segment of segments) for(const c of segment.cells) sources.add(c);
+    // Scraps of floor too small to need a path of their own are left alone.
+    const open = core.slice();
+    {
+      const label = new Int32Array(nx * ny).fill(-1);
+      let next = 0;
+      for(let start = 0; start < nx * ny; start++){
+        if(!open[start] || label[start] >= 0) continue;
+        const region = [start];
+        label[start] = next;
+        let hasSource = false;
+        for(let q = 0; q < region.length; q++){
+          const c = region[q];
+          if(sources.has(c)) hasSource = true;
+          for(const m of MOVES){
+            const n = c + m;
+            if(open[n] && label[n] < 0){
+              label[n] = next;
+              region.push(n);
+            }
+          }
+        }
+        next++;
+        if(!hasSource && region.length * cell * cell < coverRadius * coverRadius * 0.5){
+          for(const c of region) open[c] = 0;
+        }
       }
     }
-    if(!redundant) kept.push(link);
-  }
-
-  // Each point keeps its shortest links; longer ones come back only to join parts that would be cut off.
-  const degree = new Array(points.length).fill(0);
-  const parent = points.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const chosen = new Set<string>();
-  const path = new ForgeAreaPath();
-  const take = (a: number, b: number) => {
-    chosen.add(`${a},${b}`);
-    degree[a]++;
-    degree[b]++;
-    parent[find(a)] = find(b);
-  };
-  for(const [a, b] of kept){
-    if(degree[a] < opts.maxLinksPerPoint && degree[b] < opts.maxLinksPerPoint) take(a, b);
-  }
-  for(const [a, b] of kept){
-    if(!chosen.has(`${a},${b}`) && find(a) !== find(b)) take(a, b);
-  }
-
-  // Points with no links help no one.
-  const renumber = new Map<number, number>();
-  points.forEach((point, index) => {
-    if(degree[index] > 0) renumber.set(index, path.addPoint(point));
+    reach.fill(Infinity);
+    back.fill(-1);
+    /** Lower the walking distance from the nearest point, outward from new points (a bucketed Dijkstra). */
+    const relax = (seeds: Iterable<number>) => {
+      const buckets: number[][] = [];
+      for(const c of seeds){
+        if(!open[c]) continue;
+        reach[c] = 0;
+        back[c] = -1;
+        (buckets[0] ??= []).push(c);
+      }
+      for(let b = 0; b < buckets.length; b++){
+        const bucket = buckets[b];
+        if(!bucket) continue;
+        for(let q = 0; q < bucket.length; q++){
+          const c = bucket[q];
+          if(Math.floor(reach[c] * 4) !== b) continue;
+          for(let m = 0; m < 8; m++){
+            const n = c + MOVES[m];
+            if(!open[n]) continue;
+            const d = reach[c] + STEP[m];
+            if(d < reach[n]){
+              reach[n] = d;
+              back[n] = c;
+              (buckets[Math.floor(d * 4)] ??= []).push(n);
+            }
+          }
+        }
+      }
+    };
+    relax(sources);
+    for(let round = 0; round < 500; round++){
+      // The furthest floor; floor no point reaches gets a start of its own.
+      let far = -1, farReach = coverRadius / cell, lonely = -1;
+      for(let c = 0; c < nx * ny; c++){
+        if(!open[c]) continue;
+        if(reach[c] === Infinity){
+          if(lonely < 0 || dt[c] > dt[lonely]) lonely = c;
+        }else if(reach[c] > farReach){
+          farReach = reach[c];
+          far = c;
+        }
+      }
+      if(far < 0){
+        if(lonely < 0) break;
+        // Start from the most open spot of the unreached floor.
+        addPoint(lonely);
+        relax([lonely]);
+        continue;
+      }
+      // Walk back from the furthest floor to its nearest point, keeping to the middle where it can.
+      const line: number[] = [];
+      for(let c = far; c >= 0; c = back[c]) line.push(c);
+      relax(line);
+      // Its far end stops short of the wall, like any dead end.
+      while(line.length > 2 && dt[line[0]] * cell < opts.deadEndClearance && dt[line[1]] >= dt[line[0]]) line.shift();
+      line.reverse();
+      // Split the link it starts on first, so the new chain hangs off the path.
+      joinAt(line[0]);
+      addChain(line);
+    }
   });
-  for(const key of chosen){
-    const [a, b] = key.split(",").map(Number);
-    path.link(renumber.get(a)!, renumber.get(b)!);
+
+  // Where levels meet (a ramp up to a walkway), join the ends that face each other.
+  if(layers.length > 1){
+    path.points.forEach((p, i) => {
+      if(path.neighbours(i).length > 1) return;
+      let best = -1, bestDistance = 3;
+      path.points.forEach((q, j) => {
+        if(pointLayer[j] === pointLayer[i] || Math.abs(q.z - p.z) > 1) return;
+        const distance = Math.hypot(q.x - p.x, q.y - p.y);
+        if(distance < bestDistance){
+          bestDistance = distance;
+          best = j;
+        }
+      });
+      if(best >= 0) path.link(i, best);
+    });
   }
-  return { path, corners };
+
+  // A point left with no links helps no one.
+  for(let i = path.points.length - 1; i >= 0; i--){
+    if(!path.neighbours(i).length) path.removePoint(i);
+  }
+
+  return { path };
 }
