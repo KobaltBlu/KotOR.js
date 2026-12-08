@@ -72,7 +72,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
         {previewing && <span>GameState.module is live — walk and interact in the area</span>}
         {!previewing && placing && !tab.hasPlacementChoice() && (
           <>
-            <span>Pick what to place from the toolbar</span><br />
+            <span>Pick a blueprint in Assets to place</span><br />
             <span>Esc: cancel</span>
           </>
         )}
