@@ -7,27 +7,13 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameState } from "@engine/runtime/GameState";
 
 const _dir = new Vector3();
-/** Scratch list of LOS-blocking walkmesh faces (reused per cast). */
-const _losFaces: OdysseyFace3[] = [];
 
 /**
- * Collect faces that block line of sight (surfacemat.lineOfSight).
- * Walkable floors typically do not block LOS — casting against all faces
- * falsely occludes elevated lights for lens flares.
+ * Faces that block line of sight (surfacemat.lineOfSight). Walkable floors
+ * typically do not — casting against all faces falsely occludes elevated
+ * lights for lens flares.
  */
-function collectLosBlockingFaces(faces: OdysseyFace3[] | undefined): OdysseyFace3[] {
-  _losFaces.length = 0;
-  if(!faces?.length){
-    return _losFaces;
-  }
-  for(let i = 0, il = faces.length; i < il; i++){
-    const face = faces[i];
-    if(face?.blocksLineOfSight){
-      _losFaces.push(face);
-    }
-  }
-  return _losFaces;
-}
+const blocksLineOfSight = (face: OdysseyFace3): boolean => !!face.blocksLineOfSight;
 
 /**
  * Walkmesh approximation of for a world segment.
@@ -64,11 +50,8 @@ export function sceneHitCheckSegment(
     if(!wok?.faces?.length){
       continue;
     }
-    const losFaces = collectLosBlockingFaces(wok.faces);
-    if(!losFaces.length){
-      continue;
-    }
-    const hits = wok.raycast(raycaster, losFaces) || [];
+    // Every face through the walkmesh's AABB tree, LOS blockers only.
+    const hits = wok.raycast(raycaster, wok.faces, blocksLineOfSight) || [];
     if(hits.length > 0){
       return true;
     }

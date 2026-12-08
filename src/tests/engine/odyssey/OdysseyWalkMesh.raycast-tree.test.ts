@@ -54,6 +54,41 @@ describe("OdysseyWalkMesh tree raycast", () => {
     expect(hits).toBeGreaterThan(200);
   });
 
+  it("walks the tree when given its own face list, not every face", () => {
+    const wok = makeGridWalkmesh(8, 0, 0, hilly);
+    const raycaster = new Raycaster(new Vector3(3.3, 4.1, 10), new Vector3(0, 0, -1));
+    const brute = wok.raycastFaces(raycaster, wok.faces);
+    let tested = 0;
+    const counting = (wok as any).raycastFace;
+    (wok as any).raycastFace = function(...args: any[]){ tested++; return counting.apply(this, args); };
+    const viaList = wok.raycast(raycaster, wok.faces);
+    expect(tested).toBeLessThan(wok.faces.length / 4);
+    expect(viaList).toHaveLength(brute.length);
+    expect(viaList[0].face).toBe(brute[0].face);
+    expect(viaList[0].distance).toBeCloseTo(brute[0].distance, 9);
+  });
+
+  it("still tests only the faces given when they are a subset", () => {
+    const wok = makeGridWalkmesh(4);
+    const raycaster = new Raycaster(new Vector3(0.5, 0.25, 1), new Vector3(0, 0, -1));
+    const hit = wok.raycast(raycaster)[0];
+    const others = wok.faces.filter((f) => f !== hit.face);
+    expect(wok.raycast(raycaster, others)).toHaveLength(0);
+    expect(wok.raycast(raycaster, [hit.face as any])).toHaveLength(1);
+  });
+
+  it("hits only faces the filter accepts, through the tree or without one", () => {
+    const wok = makeGridWalkmesh(4);
+    const raycaster = new Raycaster(new Vector3(0.5, 0.25, 1), new Vector3(0, 0, -1));
+    const hit = wok.raycast(raycaster)[0];
+    const reject = (face: any) => face !== hit.face;
+    expect(wok.raycast(raycaster, wok.faces, reject)).toHaveLength(0);
+    expect(wok.raycast(raycaster, undefined, () => true)).toHaveLength(1);
+    wok.aabbRoot = undefined;
+    expect(wok.raycast(raycaster, wok.faces, reject)).toHaveLength(0);
+    expect(wok.raycast(raycaster, wok.faces, () => true)).toHaveLength(1);
+  });
+
   it("applies matrixWorld and the near/far range", () => {
     const wok = makeGridWalkmesh(4);
     wok.matrixWorld.compose(

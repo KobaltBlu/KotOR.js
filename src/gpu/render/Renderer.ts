@@ -15,7 +15,8 @@ import type { Instances } from '../scene/Instances';
 import type { Node } from '../scene/Node';
 import { shaderSources } from '../shaders';
 import type { ShaderDefineValue } from '../shaders/ShaderComposer';
-import { worldBoundingSphere } from './Culling';
+import { BoundState } from './BoundState';
+import { clearScreenBounds, expandScreenBounds, fillScreenBounds, worldBoundingSphere, type ScreenBounds } from './Culling';
 import { GeometryPool, type GeometryRecord } from './GeometryPool';
 import type { GPUCamera } from './GPUCamera';
 import { GpuCuller, INDIRECT_ARGS_BYTES } from './GpuCuller';
@@ -193,6 +194,11 @@ export interface OpaqueEffectInputs {
   generation: number;
   /** The glow layer (GLOW_LAYER_FORMAT), when an effect asked for it and anything glows this frame. */
   glow: Texture | null;
+  /**
+   * Where on screen the glow layer can hold light: uv [minX, minY, maxX, maxY]
+   * (top-left origin), conservative. Only meaningful while `glow` is set.
+   */
+  glowBounds: ScreenBounds;
 }
 
 /** The forward pass an opaque effect's composite draws into. */
@@ -393,7 +399,12 @@ export class Renderer {
   private frameBindGroupKey = '';
   private readonly emptyGroup: GPUBindGroup;
   private readonly drawStates = new WeakMap<Mesh, DrawState>();
+  /** drawState's target-format keys, by overlay * 2 + normals, and the settings they were built from. */
+  private formatKeys: string[] = [];
+  private formatKeysFor: [number, GPUCompareFunction | '', boolean] = [0, '', false];
   private readonly textureGroups = new WeakMap<Material, TextureGroup>();
+  /** What each pass or bundle encoder has bound, so draws skip rebinding it. */
+  private readonly bound = new BoundState();
   /** Whether each material's textures live on this renderer's device, by texture version. */
   private readonly onDevice = new WeakMap<Material, { version: number; ok: boolean }>();
   private _anisotropy = 1;
@@ -421,6 +432,8 @@ export class Renderer {
   private readonly transparent: DrawItem[] = [];
   private readonly distortionMasks: DrawItem[] = [];
   private readonly glowItems: DrawItem[] = [];
+  /** Screen bounds of this frame's glowItems (see OpaqueEffectInputs.glowBounds). */
+  private readonly glowBounds: ScreenBounds = new Float32Array(4);
   private readonly casters: DrawItem[] = [];
   private readonly overlayItems: DrawItem[] = [];
   /** Frame the overlay depth was last drawn (distortion clears it otherwise). */
@@ -915,6 +928,7 @@ export class Renderer {
     this.transparent.length = 0;
     this.distortionMasks.length = 0;
     this.glowItems.length = 0;
+    clearScreenBounds(this.glowBounds);
     this.casters.length = 0;
     this.overlayItems.length = 0;
     this.culler?.reset();
@@ -965,7 +979,12 @@ export class Renderer {
         continue;
       }
       (transparent ? this.transparent : this.opaque).push(item);
-      if (transparent && state.glowKey) this.glowItems.push(item);
+      if (transparent && state.glowKey) {
+        this.glowItems.push(item);
+        // An instanced mesh's sphere does not hold its instances.
+        if (mesh.instances) fillScreenBounds(this.glowBounds);
+        else expandScreenBounds(this.glowBounds, world, camera.viewProjectionMatrix);
+      }
       if (mesh.instances) this.syncInstances(mesh.instances, index, item);
       else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
     }
@@ -1071,16 +1090,39 @@ export class Renderer {
     // Overlay meshes draw over the resolved scene colour, single-sampled.
     const samples = mesh.overlay ? 1 : this._sampleCount;
     const normals = this.sceneNormals && !mesh.overlay && !material.distortionMask;
-    const formats = `${this.sceneFormat}|${DEPTH_FORMAT}|${this.camera?.depthCompare ?? 'greater'}|${samples}|${this.shadowReceivers ? 'shadows' : 'noshadows'}|${normals ? 'normals' : '-'}`;
+    // The same string object every call while the settings hold, so the cache check compares by identity.
+    const formats = this.formatKey(mesh.overlay, normals);
     const cached = this.drawStates.get(mesh);
     // Skinned and dangly meshes both draw position/normal from the deformed output.
     const skinned = !mesh.static && ((mesh.skin !== null && isSkinnable(geometry)) || (mesh.dangly !== null && mesh.dangly.vertexCount === geometry.vertexCount));
-    if (cached && (cached === FAILED
-      ? false
-      : cached.skinned === skinned && cached.instanced === !!mesh.instances && cached.material === material && cached.materialState === material.stateVersion && cached.textureVersion === material.textureVersion
-        && cached.geometry === geometry && cached.geometryRevision === geometry.revision && cached.topology === mesh.topology && cached.formats === formats)) {
+    if (cached !== undefined && cached !== FAILED
+      && cached.skinned === skinned && cached.instanced === !!mesh.instances && cached.material === material && cached.materialState === material.stateVersion && cached.textureVersion === material.textureVersion
+      && cached.geometry === geometry && cached.geometryRevision === geometry.revision && cached.topology === mesh.topology && cached.formats === formats) {
       return cached;
     }
+    return this.rebuildDrawState(mesh, formats, skinned, samples, normals);
+  }
+
+  /** The target-format part of a draw state key. */
+  private formatKey(overlay: boolean, normals: boolean): string {
+    const depthCompare = this.camera?.depthCompare ?? 'greater';
+    const built = this.formatKeysFor;
+    if (this.formatKeys.length === 0 || built[0] !== this._sampleCount || built[1] !== depthCompare || built[2] !== this.shadowReceivers) {
+      built[0] = this._sampleCount; built[1] = depthCompare; built[2] = this.shadowReceivers;
+      const keys: string[] = [];
+      for (const over of [false, true]) {
+        for (const withNormals of [false, true]) {
+          keys.push(`${this.sceneFormat}|${DEPTH_FORMAT}|${depthCompare}|${over ? 1 : this._sampleCount}|${this.shadowReceivers ? 'shadows' : 'noshadows'}|${withNormals ? 'normals' : '-'}`);
+        }
+      }
+      this.formatKeys = keys;
+    }
+    return this.formatKeys[(overlay ? 2 : 0) + (normals ? 1 : 0)];
+  }
+
+  /** Kept out of drawState so its try/catch does not slow the cache hit path. */
+  private rebuildDrawState(mesh: Mesh, formats: string, skinned: boolean, samples: number, normals: boolean): DrawState {
+    const material = mesh.material;
     let state: DrawState;
     try {
       state = this.createDrawState(mesh, formats, skinned, samples, normals);
@@ -1281,26 +1323,27 @@ export class Renderer {
 
   /** Shared draw recording for passes and bundles. */
   private bindDraw(encoder: GPURenderPassEncoder | GPURenderBundleEncoder, mesh: Mesh, state: DrawState, pipeline: GPURenderPipeline, record: GeometryRecord, skinBase = -1): void {
-    encoder.setPipeline(pipeline);
-    if (state.instanced) encoder.setBindGroup(1, this.instanceResources.get(mesh.instances!)!.group);
-    else if (state.textured) encoder.setBindGroup(1, this.emptyGroup);
-    if (state.textured) encoder.setBindGroup(2, this.textureGroup(mesh.material));
+    const bound = this.bound;
+    bound.setPipeline(encoder, pipeline);
+    if (state.instanced) bound.setBindGroup(encoder, 1, this.instanceResources.get(mesh.instances!)!.group);
+    else if (state.textured) bound.setBindGroup(encoder, 1, this.emptyGroup);
+    if (state.textured) bound.setBindGroup(encoder, 2, this.textureGroup(mesh.material));
     if (skinBase >= 0) {
       // Skinned draws use baseVertex 0: every stream is bound at this mesh's first vertex.
       const output = this.skinner.output.handle;
       for (let slot = 0; slot < state.slots.length; slot++) {
         const name = state.slots[slot];
         if (name in SKINNED_ATTRIBUTES) {
-          encoder.setVertexBuffer(slot, output, skinBase * SKINNED_VERTEX_STRIDE);
+          bound.setVertexBuffer(encoder, slot, output, skinBase * SKINNED_VERTEX_STRIDE);
         } else {
           const pooled = record.attributeBuffers.get(name)!;
-          encoder.setVertexBuffer(slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
+          bound.setVertexBuffer(encoder, slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
         }
       }
     } else {
-      for (let slot = 0; slot < state.slots.length; slot++) encoder.setVertexBuffer(slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
+      for (let slot = 0; slot < state.slots.length; slot++) bound.setVertexBuffer(encoder, slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
     }
-    if (record.index) encoder.setIndexBuffer(record.index.buffer.handle, record.indexFormat!);
+    if (record.index) bound.setIndexBuffer(encoder, record.index.buffer.handle, record.indexFormat!);
   }
 
   private readonly recorder: BundleRecorder = {
@@ -1495,24 +1538,25 @@ export class Renderer {
     const pipeline = this.pipelines.requestRender(state.pipelineKey, state.descriptor);
     if (!pipeline) return;
     const record = item.record;
-    pass.setPipeline(pipeline);
+    const bound = this.bound;
+    bound.setPipeline(pass, pipeline);
     if (item.skinBase >= 0) {
       const output = this.skinner.output.handle;
       for (let slot = 0; slot < state.slots.length; slot++) {
         const name = state.slots[slot];
         if (name in SKINNED_ATTRIBUTES) {
-          pass.setVertexBuffer(slot, output, item.skinBase * SKINNED_VERTEX_STRIDE);
+          bound.setVertexBuffer(pass, slot, output, item.skinBase * SKINNED_VERTEX_STRIDE);
         } else {
           const pooled = record.attributeBuffers.get(name)!;
-          pass.setVertexBuffer(slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
+          bound.setVertexBuffer(pass, slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
         }
       }
     } else {
-      for (let slot = 0; slot < state.slots.length; slot++) pass.setVertexBuffer(slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
+      for (let slot = 0; slot < state.slots.length; slot++) bound.setVertexBuffer(pass, slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
     }
     const baseVertex = item.skinBase >= 0 ? 0 : record.baseVertex;
     if (record.index) {
-      pass.setIndexBuffer(record.index.buffer.handle, record.indexFormat!);
+      bound.setIndexBuffer(pass, record.index.buffer.handle, record.indexFormat!);
       pass.drawIndexed(count, 1, record.firstIndex + item.mesh.drawStart, baseVertex, item.objectIndex);
     } else {
       pass.draw(count, 1, baseVertex + item.mesh.drawStart, item.objectIndex);
@@ -1581,7 +1625,7 @@ export class Renderer {
           this.sceneDepthWritten = true;
           if (opaqueEffects.length && normals) {
             const glow = this.glowItems.length && opaqueEffects.some((effect) => effect.readsGlow) ? this.drawGlowLayer(encoder, sceneDepth, camera) : null;
-            const inputs: OpaqueEffectInputs = { color, depth: sceneDepth, normals, camera, width, height, generation: this.targets.generation, glow };
+            const inputs: OpaqueEffectInputs = { color, depth: sceneDepth, normals, camera, width, height, generation: this.targets.generation, glow, glowBounds: this.glowBounds };
             for (const effect of opaqueEffects) effect.encode(encoder, inputs);
           }
           pass = begin('forward-transparent', true);
