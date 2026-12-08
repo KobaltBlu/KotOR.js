@@ -79,6 +79,22 @@ export interface ModuleEditorSnapshot {
   vis?: Uint8Array;
 }
 
+function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
+  if(a === b) return true;
+  if(!a || !b || a.length !== b.length) return false;
+  for(let i = 0; i < a.length; i++){
+    if(a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/** Whether two snapshots hold the same module. */
+export function sameModuleSnapshot(a?: ModuleEditorSnapshot, b?: ModuleEditorSnapshot): boolean {
+  if(!a || !b) return false;
+  return sameBytes(a.ifo, b.ifo) && sameBytes(a.are, b.are) && sameBytes(a.git, b.git)
+    && sameBytes(a.lyt, b.lyt) && sameBytes(a.vis, b.vis);
+}
+
 /** A viewport scene node (as opposed to a ForgeGameObject). */
 function isSceneNode(object: unknown): object is KotOR.Gpu.Node {
   return !!object && (object as { isObject3D?: boolean }).isObject3D === true;
@@ -138,6 +154,8 @@ export class TabModuleEditorState extends TabState {
   readonly commandHistory = new CommandHistory();
   /** The module as of the last recorded edit (or load / undo). */
   private undoBaseline: ModuleEditorSnapshot | undefined;
+  /** The module as last loaded or saved; back at it (by undo) the tab is clean again. */
+  private savedState: ModuleEditorSnapshot | undefined;
   readonly selectionService = new SelectionService();
   readonly toolService = new ToolService();
   readonly visibilityService = new SceneVisibilityService();
@@ -1578,6 +1596,7 @@ export class TabModuleEditorState extends TabState {
     await this.refreshPathOverlay();
     this.focusCameraOnModuleEntry();
     this.resetUndoBaseline();
+    this.savedState = this.undoBaseline;
     this.processEventListener('onModuleLoaded', [this.module]);
     return true;
   }
@@ -1959,16 +1978,11 @@ export class TabModuleEditorState extends TabState {
         this.captureUndoSnapshot();
       }
     }
-    if(this.file instanceof EditorFile){
-      this.file.unsaved_changes = true;
-    }
-    if(this.areFile instanceof EditorFile){
-      this.areFile.unsaved_changes = true;
-    }
-    if(this.gitFile instanceof EditorFile){
-      this.gitFile.unsaved_changes = true;
-    }
     this.resetUndoBaseline();
+    const unsaved = !sameModuleSnapshot(this.undoBaseline, this.savedState);
+    for(const file of [this.file, this.areFile, this.gitFile]){
+      if(file instanceof EditorFile) file.unsaved_changes = unsaved;
+    }
     this.updateEntryMarker();
     this.editorFileUpdated();
   }
@@ -2033,6 +2047,7 @@ export class TabModuleEditorState extends TabState {
       await this.module.area.flushLayoutAndVis();
     }
     if(ok){
+      this.savedState = buffers;
       if(this.file instanceof EditorFile) this.file.unsaved_changes = false;
       if(this.areFile instanceof EditorFile) this.areFile.unsaved_changes = false;
       if(this.gitFile instanceof EditorFile) this.gitFile.unsaved_changes = false;
