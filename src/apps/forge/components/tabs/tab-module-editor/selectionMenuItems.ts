@@ -20,6 +20,8 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
       shortcut: 'Ctrl+D',
       onClick: () => { tab.duplicateSelectedGameObjects(); },
     },
+    { id: 'copy-selection', label: 'Copy', shortcut: 'Ctrl+C', onClick: () => { tab.copySelection(); } },
+    { id: 'cut-selection', label: 'Cut', shortcut: 'Ctrl+X', onClick: () => { void tab.cutSelection(); } },
     {
       id: 'delete-selection',
       label: count > 1 ? `Delete ${count} Objects` : 'Delete',
@@ -47,4 +49,12 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
     }
   }
   return items;
+}
+
+/** Paste and Select All, for the viewport menu. */
+export function editMenuItems(tab: TabModuleEditorState): ContextMenuItem[] {
+  return [
+    { id: 'paste', label: 'Paste', shortcut: 'Ctrl+V', disabled: !tab.canPaste(), onClick: () => { tab.pasteClipboard(); } },
+    { id: 'select-all', label: 'Select All', shortcut: 'Ctrl+A', onClick: () => { tab.selectAllObjects(); } },
+  ];
 }

@@ -114,6 +114,15 @@ function forgeGameObjectOf(picked: unknown): ForgeGameObject | undefined {
   return undefined;
 }
 
+/**
+ * Copied GIT instances, shared by every module editor so objects can be pasted
+ * into another module. Each is a snapshot taken when copied.
+ */
+const moduleClipboard: { items: { type: GameObjectType; instance: KotOR.GFFStruct }[]; pastes: number } = {
+  items: [],
+  pastes: 0,
+};
+
 /** Area object lists, in a fixed order, for finding an object again after a rebuild. */
 const AREA_OBJECT_LISTS = [
   'cameras', 'creatures', 'doors', 'encounters', 'items', 'placeables',
@@ -278,6 +287,14 @@ export class TabModuleEditorState extends TabState {
     // Also listen for when canvas is attached (which calls buildScene and ensures scene is ready)
     this.ui3DRenderer.addEventListener('onCanvasAttached', () => {
       addMeshesToScene();
+      const canvas = this.ui3DRenderer.canvas;
+      if(canvas && !canvas.dataset.hoverClears){
+        canvas.dataset.hoverClears = '1';
+        canvas.addEventListener('mouseleave', () => {
+          this.#hoverPickNext = undefined;
+          this.setHoveredObject(undefined);
+        });
+      }
       if (this.pendingFocusEntry) {
         this.focusCameraOnModuleEntry();
       }
@@ -817,6 +834,49 @@ export class TabModuleEditorState extends TabState {
       this.previewAimed = true;
       this.updateGhostPreview();
     }
+    // Hover outline: only while no button is held (not during orbit, pan or gizmo drags).
+    if(
+      this.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT &&
+      this.tabMode !== ModuleEditorTabMode.PREVIEW &&
+      event.buttons === 0 &&
+      event.target === this.ui3DRenderer.canvas
+    ){
+      this.queueHoverPick(event.clientX, event.clientY);
+    }else{
+      this.setHoveredObject(undefined);
+    }
+  }
+
+  #hoverPickBusy = false;
+  #hoverPickNext: { x: number; y: number } | undefined;
+
+  /** Pick what is under the cursor for the hover outline, one GPU pick at a time. */
+  private queueHoverPick(clientX: number, clientY: number): void {
+    this.#hoverPickNext = { x: clientX, y: clientY };
+    if(this.#hoverPickBusy) return;
+    this.#hoverPickBusy = true;
+    void (async () => {
+      try{
+        while(this.#hoverPickNext){
+          const { x, y } = this.#hoverPickNext;
+          this.#hoverPickNext = undefined;
+          const canvas = this.ui3DRenderer.canvas;
+          if(!canvas) break;
+          const rect = canvas.getBoundingClientRect();
+          const picked = await this.ui3DRenderer.pickSelectableAt(x - rect.left, y - rect.top);
+          this.setHoveredObject(forgeGameObjectOf(picked));
+        }
+      }finally{
+        this.#hoverPickBusy = false;
+      }
+    })();
+  }
+
+  /** Outline `object` as hovered (undefined clears it). */
+  setHoveredObject(object: ForgeGameObject | undefined): void {
+    if(this.highlightService.setHovered(object)){
+      this.ui3DRenderer.noteInteraction();
+    }
   }
 
   updateGhostPreview(): void {
@@ -1144,11 +1204,21 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     // Tool keys are plain keys: Ctrl/Alt/Cmd chords belong to the app and browser.
-    if((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'd'){
-      // Ctrl+D duplicates the selection (and keeps the browser from bookmarking).
-      event.preventDefault();
-      this.duplicateSelectedGameObjects();
-      return;
+    if((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey){
+      // Editing chords: duplicate, copy, cut, paste and select all.
+      const chordKey = event.key.toLowerCase();
+      const actions: Record<string, () => void> = {
+        d: () => this.duplicateSelectedGameObjects(),
+        c: () => { this.copySelection(); },
+        x: () => { void this.cutSelection(); },
+        v: () => this.pasteClipboard(),
+        a: () => this.selectAllObjects(),
+      };
+      if(actions[chordKey]){
+        event.preventDefault();
+        actions[chordKey]();
+        return;
+      }
     }
     const chord = event.ctrlKey || event.metaKey || event.altKey;
     const key = chord ? '' : event.key.toLowerCase();
@@ -1517,13 +1587,27 @@ export class TabModuleEditorState extends TabState {
     if(!gameObjectType || gameObjectType === GameObjectType.ROOM){
       return undefined;
     }
-    const clone = this.createGameObject(gameObjectType);
+    const clone = this.instantiateGITCopy(gameObjectType, (gameObject as any).getGITInstance(), 0.5);
     if(!clone){
       return undefined;
     }
-    clone.setGITInstance((gameObject as any).getGITInstance());
-    clone.position.x += 0.5;
-    clone.position.y += 0.5;
+    if(options?.select !== false){
+      this.selectGameObject(clone);
+      this.updateFile();
+    }
+    return clone;
+  }
+
+  /** Add an object made from a GIT instance to the area, `offset` along X and Y from where it was. */
+  private instantiateGITCopy(type: GameObjectType, instance: KotOR.GFFStruct, offset: number): ForgeGameObject | undefined {
+    if(!this.module?.area) return undefined;
+    const clone = this.createGameObject(type);
+    if(!clone){
+      return undefined;
+    }
+    clone.setGITInstance(instance);
+    clone.position.x += offset;
+    clone.position.y += offset;
     if(typeof (clone as any).tag === 'string' && (clone as any).tag){
       (clone as any).tag = `${(clone as any).tag}_copy`.slice(0, 32);
     }
@@ -1533,11 +1617,67 @@ export class TabModuleEditorState extends TabState {
       await clone.load();
       this.attachObjectHighlight(clone);
     })();
-    if(options?.select !== false){
-      this.selectGameObject(clone);
-      this.updateFile();
-    }
     return clone;
+  }
+
+  /** The selection, primary object included when nothing is multi-selected. */
+  private selectionList(): ForgeGameObject[] {
+    return this.selectedGameObjects.length
+      ? this.selectedGameObjects.slice()
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+  }
+
+  /** Copy the selected objects (not rooms) to the module clipboard. Returns how many. */
+  copySelection(): number {
+    const items: { type: GameObjectType; instance: KotOR.GFFStruct }[] = [];
+    for(const object of this.selectionList()){
+      const type = this.getGameObjectTypeFromGameObject(object);
+      if(!type || type === GameObjectType.ROOM || typeof (object as any).getGITInstance !== 'function') continue;
+      items.push({ type, instance: (object as any).getGITInstance() });
+    }
+    if(items.length){
+      moduleClipboard.items = items;
+      moduleClipboard.pastes = 0;
+    }
+    return items.length;
+  }
+
+  /** Copy the selection, then delete it. */
+  async cutSelection(): Promise<void> {
+    if(this.copySelection()){
+      await this.deleteSelectedGameObject();
+    }
+  }
+
+  /** Paste the module clipboard, each paste a little further along so copies don't stack. */
+  pasteClipboard(): void {
+    if(!moduleClipboard.items.length || !this.module?.area) return;
+    moduleClipboard.pastes++;
+    const offset = 0.5 * moduleClipboard.pastes;
+    const clones: ForgeGameObject[] = [];
+    for(const item of moduleClipboard.items){
+      const clone = this.instantiateGITCopy(item.type, item.instance, offset);
+      if(clone) clones.push(clone);
+    }
+    if(!clones.length) return;
+    this.updateFile();
+    this.selectCreatedObjects(clones);
+  }
+
+  /** Select every object in the area except rooms. */
+  selectAllObjects(): void {
+    const area = this.module?.area;
+    if(!area) return;
+    const objects: ForgeGameObject[] = [];
+    for(const list of AREA_OBJECT_LISTS){
+      if(list === 'rooms') continue;
+      objects.push(...(area[list] as ForgeGameObject[]));
+    }
+    if(!objects.length) return;
+    this.selectGameObject(objects[0]);
+    for(let i = 1; i < objects.length; i++){
+      this.selectGameObject(objects[i], true);
+    }
   }
 
   duplicateSelectedGameObjects(): void {
@@ -1558,14 +1698,25 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     this.updateFile();
+    this.selectCreatedObjects(clones);
+  }
+
+  /** Select objects just added (duplicated or pasted), with the gizmo on the first. */
+  private selectCreatedObjects(clones: ForgeGameObject[]): void {
     this.selectedGameObjects = clones;
     this.selectedGameObject = clones[0];
     this.selectionService.selectMany(clones, false);
     this.ui3DRenderer.transformControls.detach();
     this.ui3DRenderer.transformControls.attach(clones[0].container);
     this.beginMultiSelectTransformTracking();
+    this.ui3DRenderer.sceneGraphManager?.syncSelectionFromGameObjects(clones);
     this.syncSelectionHighlights();
     this.processEventListener('onSelectionChanged', [clones[0], clones]);
+  }
+
+  /** Whether there is anything to paste. */
+  canPaste(): boolean {
+    return moduleClipboard.items.length > 0;
   }
 
   openBlueprintBrowserForType(blueprintType: BlueprintType){

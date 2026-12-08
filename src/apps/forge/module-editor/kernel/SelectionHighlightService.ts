@@ -19,8 +19,12 @@ export const HIGHLIGHT_IDLE_OPACITY = 0.35;
 export const HIGHLIGHT_SELECTED_OPACITY = 0.85;
 export const HIGHLIGHT_IDLE_SCALE = 1.035;
 export const HIGHLIGHT_SELECTED_SCALE = 1.075;
+export const HIGHLIGHT_HOVER_COLOR = 0x9fd4ff;
+export const HIGHLIGHT_HOVER_OPACITY = 0.75;
+export const HIGHLIGHT_HOVER_SCALE = 1.055;
 
 const IDLE_GPU = { color: new Color(HIGHLIGHT_IDLE_COLOR).getHex(LinearSRGBColorSpace), opacity: HIGHLIGHT_IDLE_OPACITY, scale: HIGHLIGHT_IDLE_SCALE };
+const HOVER_GPU = { color: new Color(HIGHLIGHT_HOVER_COLOR).getHex(LinearSRGBColorSpace), opacity: HIGHLIGHT_HOVER_OPACITY, scale: HIGHLIGHT_HOVER_SCALE };
 const SELECTED_GPU = { color: new Color(HIGHLIGHT_SELECTED_COLOR).getHex(LinearSRGBColorSpace), opacity: HIGHLIGHT_SELECTED_OPACITY, scale: HIGHLIGHT_SELECTED_SCALE };
 
 interface OutlineEntry {
@@ -51,6 +55,18 @@ export function isHighlightableGameObject(object: ForgeGameObject | undefined | 
 
 export class SelectionHighlightService {
   private entries = new Map<ForgeGameObject, OutlineEntry>();
+  /** The object under the cursor, outlined brighter than idle (selection wins). */
+  private hovered: ForgeGameObject | undefined;
+
+  /** Set the object under the cursor; returns whether that changed. */
+  setHovered(object: ForgeGameObject | undefined): boolean {
+    const next = object && this.entries.has(object) ? object : undefined;
+    if (next === this.hovered) {
+      return false;
+    }
+    this.hovered = next;
+    return true;
+  }
 
   attach(object: ForgeGameObject): void {
     if (!isHighlightableGameObject(object)) {
@@ -73,6 +89,9 @@ export class SelectionHighlightService {
 
   detach(object: ForgeGameObject): void {
     this.entries.delete(object);
+    if (this.hovered === object) {
+      this.hovered = undefined;
+    }
   }
 
   clear(): void {
@@ -107,7 +126,8 @@ export class SelectionHighlightService {
    */
   *gpuHighlights(): Generator<KotOR.ForgeHighlight> {
     for (const [object, entry] of this.entries) {
-      yield entry.selected ? { root: object.container, ...SELECTED_GPU } : { root: object.container, ...IDLE_GPU };
+      const style = entry.selected ? SELECTED_GPU : object === this.hovered ? HOVER_GPU : IDLE_GPU;
+      yield { root: object.container, ...style };
     }
   }
 

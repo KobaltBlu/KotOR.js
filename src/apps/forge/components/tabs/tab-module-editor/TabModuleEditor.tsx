@@ -36,7 +36,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import "@/apps/forge/components/tabs/tab-module-editor/TabModuleEditor.scss";
 import "@/apps/forge/components/tabs/tab-module-editor/ModulePreviewHost.scss";
 import { ModuleViewportToolbar } from "@apps/forge/components/tabs/tab-module-editor/ModuleViewportToolbar";
-import { selectionMenuItems } from "@apps/forge/components/tabs/tab-module-editor/selectionMenuItems";
+import { editMenuItems, selectionMenuItems } from "@apps/forge/components/tabs/tab-module-editor/selectionMenuItems";
 import { ModuleProblemsPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleProblemsPanel";
 import { ModuleAssetBrowserPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleAssetBrowserPanel";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
@@ -385,8 +385,9 @@ export const TabModuleEditor = function(props: BaseTabProps){
         }
         const contextMenuItems: ContextMenuItem[] = selectionMenuItems(tab);
         if(contextMenuItems.length){
-          contextMenuItems.push({ id: 'add-separator', separator: true });
+          contextMenuItems.push({ id: 'edit-separator', separator: true });
         }
+        contextMenuItems.push(...editMenuItems(tab), { id: 'add-separator', separator: true });
         contextMenuItems.push({
           id: 'add-game-object',
           label: 'Add Game Object',
