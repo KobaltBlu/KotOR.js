@@ -12,7 +12,7 @@ import { MDLLoader } from "@engine/loaders";
 * MiniGameTrack class.
 *
 * LYT track prototype (name + world position). MiniGame stores proto tracks
-* (AddTrack); each follower gets its own track Gob via ForceSetTrack / NewCAurObject.
+* (AddTrack); each follower gets its own track Gob via ForceSetTrack (its own model instance).
 *
 * @file MiniGameTrack.ts
 */
@@ -48,7 +48,7 @@ export class MiniGameTrack extends GameObject {
   }
 
   /**
-   * SetPlayer/AddEnemy path — NewCAurObject(trackResRef) per follower,
+   * SetPlayer/AddEnemy path — one track model instance (trackResRef) per follower,
    * positioned from proto track Vector.
    */
   async createFollowerModel(): Promise<GpuOdysseyModel> {

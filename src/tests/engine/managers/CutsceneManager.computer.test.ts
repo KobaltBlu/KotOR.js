@@ -273,7 +273,7 @@ describe('DLGObject ComputerType field', () => {
   });
 });
 
-describe('computer live feed (CSWGuiDialogComputerCamera)', () => {
+describe('computer live feed', () => {
   const MM = GameState.MenuManager as any;
   let cam: any;
   let computer: any;

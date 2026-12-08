@@ -8290,7 +8290,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // 0x005cb480 — reads the calling MGO's own last event; "" otherwise.
+      // Reads the calling MGO's own last event; "" otherwise.
       const c = this.caller as any;
       if(!(isMGPlayer(c) || isMGEnemy(c) || isMGObstacle(c))){ return ''; }
       return c.mgLastEvent || '';
@@ -8302,7 +8302,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // 0x005cb560 — calling MGO's own last event model name; "" otherwise.
+      // Calling MGO's own last event model name; "" otherwise.
       const c = this.caller as any;
       if(!(isMGPlayer(c) || isMGEnemy(c) || isMGObstacle(c))){ return ''; }
       return c.mgLastEventModelName || '';
@@ -8340,7 +8340,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // GetLastBulletInfo (0x005cb870) — caller MGO's own record; −1 otherwise.
+      // Last bullet info — caller MGO's own record; −1 otherwise.
       const c = this.caller as any;
       if(!(isMGPlayer(c) || isMGEnemy(c) || isMGObstacle(c))){ return -1; }
       return c.lastBulletHit?.damage || 0;
@@ -8352,7 +8352,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // GetLastBulletInfo (0x005cb870) — caller MGO's own record; −1 otherwise.
+      // Last bullet info — caller MGO's own record; −1 otherwise.
       const c = this.caller as any;
       if(!(isMGPlayer(c) || isMGEnemy(c) || isMGObstacle(c))){ return -1; }
       return c.lastBulletHit?.targetType || 0;
@@ -8366,7 +8366,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: []){
       // HitCheckBullet stores last_bullet_hit_shooter_index (mgo_index);
       // StackPushObject that index (0xff if unset).
-      // 0x005cb930 — caller MGO's own record; invalid object otherwise.
+      // Caller MGO's own record; invalid object otherwise.
       const c = this.caller as any;
       if(!(isMGPlayer(c) || isMGEnemy(c) || isMGObstacle(c))){ return undefined; }
       const shooter = c.lastBulletHit?.shooter as GameObject | undefined;
@@ -8427,7 +8427,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // GetLastObjectHit (0x005cbb00) — caller MGO's own last_follower_hit_index.
+      // Last object hit — caller MGO's own last_follower_hit_index.
       const caller = this.caller as any;
       if(isMGPlayer(caller) || isMGEnemy(caller) || isMGObstacle(caller)){
         if(caller.lastFollowerHit){ return caller.lastFollowerHit; }
@@ -8441,7 +8441,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // GetLastObjectHit (0x005cbb00) — caller MGO's own last obstacle hit.
+      // Last object hit — caller MGO's own last obstacle hit.
       const caller = this.caller as any;
       if(isMGPlayer(caller) && caller.lastObstacleHit){ return caller.lastObstacleHit; }
       return this.mgObstacle || undefined;
@@ -8801,7 +8801,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
-        // CSWTrackFollower::GetPosition (0x0066d5d0): world position of models[0]
+        // Follower position: world position of models[0]
         // (modelhook pose + tunnel offset). tar_m03mg heartbeat reads .y as race
         // progress and locks the tunnel to x - 100 (the bike's lateral offset).
         const follower = args[0] as MiniGamePlayer | MiniGameEnemy;
@@ -8992,7 +8992,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // 0x005ccbb0 — caller MGO's own last bullet hit part; "" otherwise.
+      // Caller MGO's own last bullet hit part; "" otherwise.
       const c = this.caller as any;
       if(!(isMGPlayer(c) || isMGEnemy(c) || isMGObstacle(c))){ return ''; }
       return c.lastBulletHit?.part || '';

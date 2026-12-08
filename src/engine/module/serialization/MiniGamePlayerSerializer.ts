@@ -27,7 +27,7 @@ export class MiniGamePlayerSerializer implements GameObjectSerializer<MiniGamePl
   deserialize(target: MiniGamePlayer, source: any, _context?: DeserializeContext): void {
     const root = gffRootOf(source);
 
-    // CSWMiniPlayer::Load (0x006702f0): Minimum_Speed (default −1, kept only if ≥ 0),
+    // Player load: Minimum_Speed (default −1, kept only if ≥ 0),
     // Maximum_Speed (default 100, kept if ≥ 0); acceleration =
     // (max − min) / Accel_Secs, or (max − min) when Accel_Secs == 0; Accel_Secs < 0 or
     // missing leaves acceleration unchanged. `min`/`max` here are the raw reads.

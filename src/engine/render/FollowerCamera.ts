@@ -145,7 +145,7 @@ export class FollowerCamera {
   static preChaseFacing = 0;
   static chasePoseSaved = false;
   /**
-   * FreeLook pitch RK4 state — CSWRK4Acceleration when axis==0.
+   * FreeLook pitch RK4 state — RK4 acceleration when axis==0.
    * Ctor defaults: keyboard DPS 200, accel 500 (UpdateCamraStyle may raise DPS).
    */
   static freeLookPitchVel = 0;
@@ -674,7 +674,7 @@ export class FollowerCamera {
   }
 
   /**
-   * FreeLook pitch RK4 when axis==0 — CSWRK4Acceleration::Update on pitch impulse.
+   * FreeLook pitch RK4 when axis==0 — RK4 acceleration update on pitch impulse.
    * Impulse (deg/s desire) drives velocity toward ±maxDps with accel; coasts when 0.
    */
   static integrateFreeLookPitchRk4(delta: number, impulseDeg: number): number {

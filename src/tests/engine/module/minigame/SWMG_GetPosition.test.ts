@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * SWMG_GetPosition (623) must match CSWTrackFollower::GetPosition (0x0066d5d0):
+ * SWMG_GetPosition (623) must match the follower's position:
  * world position of the follower's first model, which includes the tunnel offset.
  * tar_m03mg's heartbeat locks the tunnel to GetPosition(OBJECT_SELF).x - 100 at the
  * finish; the old modelhook-local value (x = 5) pushed the swoop to x = -95.

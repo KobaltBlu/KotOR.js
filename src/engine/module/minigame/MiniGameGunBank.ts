@@ -273,7 +273,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /**
-   * CSWMGGunBank::Hit (0x00673fd0) — "damage" then queued "ready" on each gun Gob.
+   * Gun bank hit — "damage" then queued "ready" on each gun Gob.
    */
   hit(){
     for(let i = 0; i < this.guns.length; i++){
@@ -356,7 +356,7 @@ export class MiniGameGunBank extends GameObject {
         gun.playAnimation(fireAnim || 'fire', false);
         // Aurora emits a synthetic "start<anim>" event when an animation starts
         // (cf. "done<anim>" → doneexplode / donedie). FireGunCallback maps
-        // "startfire" → CSWMGGunBank::OnFire, so OnFire runs each time the "fire"
+        // "startfire" → the bank's OnFire, so OnFire runs each time the "fire"
         // anim starts — even when the MDL has no such key (e.g. K1 mgg_null).
         if(fireAnim){
           this.onGunAnimEvent(i, 'startfire');
@@ -385,7 +385,7 @@ export class MiniGameGunBank extends GameObject {
   private static readonly _fireSoundPos = new Vector3();
 
   /**
-   * Fire SFX: player banks play a 2D one-shot (CSWMGBehaviorFire::Fire, 0x17);
+   * Fire SFX: player banks play a 2D one-shot (fire behaviour, priority 0x17);
    * enemy TrackAndFire banks play a 3D one-shot at the gun (0x18).
    */
   playFireSound(sfx: string, source?: Node){
@@ -419,7 +419,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /**
-   * CSWMGGunBank::OnFire (0x006738d0) — SetBullet on the owning follower
+   * Gun bank OnFire — SetBullet on the owning follower
    * (SWMG_GetLastBulletFired*), then the follower's OnFire script.
    */
   onFireScript(){
@@ -664,7 +664,7 @@ export class MiniGameGunBank extends GameObject {
     return added;
   }
 
-  /** AddGun — NewCAurObject(Gun_Model), attach to part, BehaviorFire + FireGunCallback. */
+  /** AddGun — load a Gun_Model instance, attach to part, BehaviorFire + FireGunCallback. */
   async addGun(attachPoint: Node): Promise<boolean> {
     if(!attachPoint || !this.gunModel){ return false; }
     const resref = String(this.gunModel).replace(/\0[\s\S]*$/g,'').toLowerCase();

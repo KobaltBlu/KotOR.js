@@ -293,8 +293,8 @@ export class MiniGameEnemy extends GameObject {
       if(!player?.alive){ continue; }
 
       // Only TrackAndFire (targeting) banks fire on their own
-      // (CSWMGBehaviorTrackAndFire::Control 0x006db3d0). CSWMGGunBank::Fire's
-      // only other caller is CSWMiniPlayer::Fire, so non-targeting enemy banks
+      // (the track-and-fire behaviour). A gun bank's fire is otherwise
+      // only triggered by the player firing, so non-targeting enemy banks
       // never auto-fire.
       if(bank.isTargetting() && bank.isPlayerInSensingRange(player)){
         bank.fire();
@@ -698,7 +698,7 @@ export class MiniGameEnemy extends GameObject {
   }
 
   /**
-   * CSWMiniGameObject::OnHitBullet (0x0066c190).
+   * OnHitBullet for a minigame object.
    * param 0: OnHitBullet script if set. param 1 / no script: AdjustHitPoints(-damage)
    * when TargetType (ENEMY) & bullet target, then Collision_Sound 3D one-shot.
    */
@@ -726,7 +726,7 @@ export class MiniGameEnemy extends GameObject {
   }
 
   /**
-   * CSWTrackFollower::Hit (0x0066d490) — "damage", queued "Ready_01", gun banks Hit.
+   * Follower hit — "damage", queued "Ready_01", gun banks Hit.
    */
   hit(){
     this.playAnimation('damage', 0, 0, 0);
