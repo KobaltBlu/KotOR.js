@@ -1,6 +1,9 @@
 import { NWScriptInstructionInfo } from "@core/nwscript/NWScriptInstructionInfo";
 import { INWScriptDefAction } from "@core/interface/nwscript/INWScriptDefAction";
-import { OP_T } from "@core/nwscript/NWScriptOPCodes";
+import {
+  OP_ACTION, OP_CONST, OP_CPDOWNBP, OP_CPDOWNSP, OP_CPTOPBP, OP_CPTOPSP, OP_DECIBP, OP_DECISP, OP_DESTRUCT,
+  OP_EQUAL, OP_INCIBP, OP_INCISP, OP_JMP, OP_JNZ, OP_JSR, OP_JZ, OP_MOVSP, OP_NEQUAL, OP_RSADD, OP_STORE_STATE, OP_T,
+} from "@core/nwscript/NWScriptOPCodes";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 
 /**

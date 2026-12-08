@@ -1009,6 +1009,11 @@ export class NWScriptCompiler {
     if(!constant) return undefined;
     // If already a literal node, return as-is
     if(constant.value && constant.value.type === 'literal') return constant.value;
+    // Negative constants such as `int NPC_PLAYER = -1;` arrive as a negated literal
+    const negated = constant.value?.type === 'neg' ? constant.value.value : undefined;
+    if(negated?.type === 'literal' && typeof negated.value === 'number'){
+      return { ...negated, value: -negated.value };
+    }
     // If value is a primitive number/string, wrap it as a literal with the constant's datatype
     if(typeof constant.value === 'number' || typeof constant.value === 'string'){
       return {
