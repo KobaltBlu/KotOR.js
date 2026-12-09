@@ -113,7 +113,7 @@ export class MenuStore extends GameMenu {
     });
   }
 
-  /** Clamp bonus like ExecuteCommandOpenStore (−100..100). */
+  /** Clamp bonus like OpenStore (−100..100). */
   static clampBonus(value: number): number {
     const n = value | 0;
     if(n > 100) return 100;

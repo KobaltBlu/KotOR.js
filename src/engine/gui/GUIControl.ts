@@ -2476,7 +2476,7 @@ export class GUIControl {
   }
 
   /**
-   * HandleInputEvent for D-pad / arrow keys.
+   * Input handling for D-pad / arrow keys.
    * Follows resolved MoveTo neighbors and activates via the parent menu.
    */
   directionalNavigate(direction = ''){

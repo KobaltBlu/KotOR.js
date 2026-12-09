@@ -140,7 +140,7 @@ export class GameObject {
   /**
    * mgo_index — slot in client MiniGameObjectArray (0xff = unset).
    * Synced to `id` on register so NWScript StackPushObject / StoreState use the slot
-   * (ExecuteCommandSWMG_GetObjectByName pushes mgo_index).
+   * (SWMG_GetObjectByName pushes mgo_index).
    */
   mgoIndex: number = 0xff;
   initialized: boolean;
@@ -1252,7 +1252,7 @@ export class GameObject {
   }
 
   /**
-   * ExecuteCommandget hostile actor — returns last_hostile_actor_id
+   * GetLastHostileActor — returns last_hostile_actor_id
    * when still a living creature (AOE resolves to creator); clears stale refs.
    */
   getLastHostileActor(): GameObject | undefined {

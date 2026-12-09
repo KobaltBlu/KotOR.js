@@ -323,14 +323,14 @@ export class MiniGame {
       this.obstacles[i]?.update?.(delta);
     }
 
-    // Update — DoHitCheck only while follower running bit set.
+    // Update — the hit check only while follower running bit set.
     if(this.player?.alive && this.player.running){
       this.doHitCheck();
     }
   }
 
   /**
-   * DoHitCheck
+   * Hit check
    * live bullets → obstacles vs player → follower sphere bumps.
    */
   doHitCheck(){
@@ -356,7 +356,7 @@ export class MiniGame {
       if(player.deadBit){ return; }
     }
 
-    // 3) Follower bumps — DoFollowerHitCheck, up to 3 push-out passes;
+    // 3) Follower bumps — the follower hit check, up to 3 push-out passes;
     // events only on the first pass.
     for(let pass = 0; pass < MiniGame.FOLLOWER_HIT_PASSES; pass++){
       if(!player.models?.length){ break; }
@@ -365,7 +365,7 @@ export class MiniGame {
     }
   }
 
-  /** DoHitCheck — DoFollowerHitCheck iteration cap. */
+  /** Hit check — follower hit check iteration cap. */
   static readonly FOLLOWER_HIT_PASSES = 3;
 
   /** Run HitCheck on each live bullet for a follower's gun banks. */

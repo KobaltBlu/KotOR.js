@@ -1,5 +1,5 @@
 /**
- * ExecuteCommandGetNearestObject spiral finder.
+ * GetNearestObject spiral finder.
  * @jest-environment node
  */
 import { describe, expect, it, jest } from "@jest/globals";

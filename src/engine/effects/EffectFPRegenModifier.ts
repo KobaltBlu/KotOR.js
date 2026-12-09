@@ -2,7 +2,7 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
- * EffectFPRegenModifier — type 0x70 (ExecuteCommandEffectFPRegenModifier).
+ * EffectFPRegenModifier — type 0x70 (script command EffectFPRegenModifier).
  * int[0] = FP regen modifier amount.
  *
  * @file EffectFPRegenModifier.ts

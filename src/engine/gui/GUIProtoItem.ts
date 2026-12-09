@@ -46,7 +46,7 @@ export class GUIProtoItem extends GUIControl{
     }
 
     // SetSelectedControl drives row chrome via
-    // HandleInputEvent on selection change — not mouse hover. Hover-select lists
+    // Input handling on selection change — not mouse hover. Hover-select lists
     // still pulse because hover calls SetSelectedControl first.
     this.onSelect = () => {
       this.onSelectStateChanged();

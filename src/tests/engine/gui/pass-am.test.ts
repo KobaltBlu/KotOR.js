@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 
-/** SetLocalBoolean index — ExecuteCommandDisplayDatapad. */
+/** SetLocalBoolean index — DisplayDatapad. */
 const DATAPAD_SHOWN_LOCAL_BOOL = 0x5e;
 
 /** Mirrors MenuDatapad.resolveDatapadText / DescIdentified path. */

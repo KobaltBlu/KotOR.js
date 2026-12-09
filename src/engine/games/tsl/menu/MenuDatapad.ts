@@ -2,14 +2,14 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUIButton } from "@engine/gui";
 import type { Item } from "@engine/module/Item";
 
-/** SetLocalBoolean index on DisplayDatapad (ExecuteCommandDisplayDatapad). */
+/** SetLocalBoolean index on DisplayDatapad (script command DisplayDatapad). */
 export const DATAPAD_SHOWN_LOCAL_BOOL = 0x5e;
 
 /**
  * MenuDatapad — TSL datapad popup (`datapad_p`).
  *
  * : GUI datapad mode; opened by
- * ExecuteCommandDisplayDatapad (InGameGui panel).
+ * DisplayDatapad (InGameGui panel).
  * Cancel is hidden (SetAllowCancel(0)); OK dismisses. Text = DescIdentified.
  *
  * @file MenuDatapad.ts

@@ -199,7 +199,7 @@ export class MiniGameGunBank extends GameObject {
       this.model.update?.(delta);
     }
 
-    // If fire* anim events never ran (anim ended without FireGunCallback), spawn once.
+    // If fire* anim events never ran (anim ended without the fire callback), spawn once.
     for(let i = 0; i < this.pendingFallbackFire.length; i++){
       if(!this.pendingFallbackFire[i]){ continue; }
       const gun = this.guns[i];
@@ -320,7 +320,7 @@ export class MiniGameGunBank extends GameObject {
   /**
    * Fire → Fire
    * when timer==0: set rate timer, play fire+ready, fire SFX. Bullets spawn from
-   * FireGunCallback on anim events `fire` / `fire%d`.
+   * Fire callback on anim events `fire` / `fire%d`.
    */
   fire(){
     if(this.disabled){ return; }
@@ -368,7 +368,7 @@ export class MiniGameGunBank extends GameObject {
           // queues ready after fire (overlay/flag 0x20).
         }
         if(!hasFireEvents){
-          // No fire* anim events — spawn immediately (FireGunCallback would never run).
+          // No fire* anim events — spawn immediately (the fire callback would never run).
           this.spawnBulletFromGun(i, 0);
           this.pendingFallbackFire[i] = false;
         }else{
@@ -398,7 +398,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /**
-   * FireGunCallback — anim event `fire`/`fire%d` → bullethook%d bullet;
+   * Fire callback — anim event `fire`/`fire%d` → bullethook%d bullet;
    * `startfire` → OnFire (follower OnFire script).
    */
   onGunAnimEvent(gunIndex: number, eventName: string){
@@ -459,7 +459,7 @@ export class MiniGameGunBank extends GameObject {
     const bullet = new MiniGameGunBullet( this.bulletTemplate, this );
     bullet.load().then( () => {
       if(this.disabled || !hook || !bullet.model){ return; }
-      // FireGunCallback — GetPartPosition(bullethook) → pos + ori.
+      // Fire callback — GetPartPosition(bullethook) → pos + ori.
       hook.updateMatrixWorld?.(true);
       hook.getWorldPosition(bullet.position);
 
@@ -587,7 +587,7 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /**
-   * FireGunCallback targeting path
+   * Fire callback targeting path
    * aim at player sphere center; when Inaccuracy > 0, offset the aim point by a
    * random unit * (player sphere_radius * Inaccuracy) projected perpendicular to
    * the line of fire (AddGun copies sphere_radius into Track).

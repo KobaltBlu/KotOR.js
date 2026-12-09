@@ -32,7 +32,7 @@ import { isWalkmeshEdgeWalkClear } from "@engine/pathfinding/path-hops-clear";
 
 /**
  * Max PTH nodes walk-line tested per endpoint in getClosestReachablePathPoint
- * (nearest-first; retail ClosestPathPoint stops at the first in-window hit).
+ * (nearest-first; the game's closest-path-point lookup stops at the first in-window hit).
  */
 const CLOSEST_REACHABLE_MAX_TESTS = 32;
 
@@ -480,8 +480,8 @@ export class AreaPath {
 
     // Stage 2: PTH PathPointDFS when path points exist
     if(this.points.length){
-      // Retail PlotPathPointPath: each endpoint joins the PTH graph at its
-      // ClosestPathPoint (nearest walk-line reachable node) — one link, no fan-out.
+      // When the game plots a path: each endpoint joins the PTH graph at its
+      // closest path point (nearest walk-line reachable node) — one link, no fan-out.
       const closest_origin_point = this.getClosestReachablePathPoint(origin, owner);
       const closest_destination_point = this.getClosestReachablePathPoint(dest, owner);
       if(!closest_origin_point || !closest_destination_point){

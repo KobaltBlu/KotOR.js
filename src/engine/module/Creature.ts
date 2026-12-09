@@ -3379,7 +3379,7 @@ export class Creature extends GameObject {
   }
 
   /**
-   * ExecuteCommandDoTouchAttack.
+   * DoTouchAttack.
    * @returns 0 miss, 1 hit, 2 critical
    */
   doTouchAttack(target: GameObject, ranged = false): number {
@@ -4372,7 +4372,7 @@ export class Creature extends GameObject {
             let equipped_item = undefined;
             const slot_type = entry.slotType;
             // Always FromStruct so Equip_ItemList Dropable/Pickpocketable survive UTI merge
-            // (ReadItemsFromGff: LoadFromTemplate then re-apply Dropable from the struct).
+            // (as the game loads carried items: template first, then re-apply Dropable from the struct).
             equipped_item = new GameState.Module.Area.Item(GFFObject.FromStruct(entry.struct));
             
             switch(slot_type){

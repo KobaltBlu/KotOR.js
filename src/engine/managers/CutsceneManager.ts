@@ -685,7 +685,7 @@ export class CutsceneManager {
     this.clearPendingDialog();
     this.dialogAnimParticipants = [];
     this.ended = false;
-    // ExecuteCommandActionStartConversation — promote VERY_LOW participants to LOW
+    // ActionStartConversation — promote VERY_LOW participants to LOW
     for(const participant of [owner, listener]){
       if(participant && participant.aiLevel === AILevel.VERY_LOW){
         GameState.module?.aiScheduler.setAILevel(participant, AILevel.LOW);
