@@ -18,14 +18,14 @@ const _helperMatrix = new Matrix4();
 const HANDLE_FILL_SHAPE: KotOR.MarkerShape = { kind: 'box', x: 1, y: 1, z: 1 };
 const HANDLE_OUTLINE_SHAPE: KotOR.MarkerShape = { kind: 'box', x: VERTEX_HANDLE_OUTLINE_SCALE, y: VERTEX_HANDLE_OUTLINE_SCALE, z: VERTEX_HANDLE_OUTLINE_SCALE };
 
-/** A three hex colour (sRGB) as the linear hex GPU markers take. */
 /** How much of a trigger or encounter's fill shows (its edge is drawn solid). */
 const POLYGON_FILL_OPACITY = 0.3;
 /** The edge sits a little above the fill so it doesn't flicker against it or the floor. */
 const POLYGON_OUTLINE_LIFT = 0.02;
 const _outlinePoint = new Vector3();
 
-function linearHex(hex: number): number {
+/** A hex colour (sRGB) as the linear hex GPU markers and lines take. */
+export function linearHex(hex: number): number {
   return new Color(hex).getHex(LinearSRGBColorSpace);
 }
 
@@ -256,7 +256,7 @@ export class ForgeGameObject extends EventListenerModel {
   }
 
   /** Lines the viewport draws for this object each frame (a polygon's edge); none by default. */
-  gpuOutline(_lines: KotOR.LineBuilder): void {}
+  gpuOutline(_lines: KotOR.LineBuilder, _selected = false): void {}
 
   /** A polygon's edge as a solid loop just above its fill, where the object is shown. */
   protected polygonOutline(lines: KotOR.LineBuilder, vertices: readonly Vector3[], color: number): void {

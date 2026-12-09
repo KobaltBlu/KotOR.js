@@ -444,7 +444,9 @@ export class ForgeArea extends ForgeGameObject{
     await this.loadGameObjectList(this.triggers, GroupType.TRIGGER);
     await this.loadGameObjectList(this.cameras, GroupType.CAMERA);
     await this.loadGameObjectList(this.waypoints, GroupType.WAYPOINT);
-    await this.loadGameObjectList(this.sounds, GroupType.SOUND);
+    // A sound's GIT entry holds only its template and position; how it plays
+    // (active, positional, its range) comes from the blueprint.
+    await this.loadGameObjectList(this.sounds, GroupType.SOUND, { blueprint: true });
     await this.loadGameObjectList(this.encounters, GroupType.ENCOUNTER);
     this.context?.sceneGraphManager?.rebuild();
   }

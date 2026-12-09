@@ -1,5 +1,30 @@
-import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
+import { ForgeGameObject, linearHex } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
+import { Matrix4, Vector3 } from "@math";
+
+const SOUND_HELPER = 'sound-helper';
+/** The emitter: a small solid core, with an outline that takes the selection colour. */
+const CORE_SHAPE: KotOR.MarkerShape = { kind: 'sphere', radius: 0.12, widthSegments: 12, heightSegments: 8 };
+const OUTLINE_RADIUS = 0.2;
+const OUTLINE_SHAPE: KotOR.MarkerShape = { kind: 'sphere', radius: OUTLINE_RADIUS, widthSegments: 8, heightSegments: 4 };
+/** Rings around the core that mark it as something heard. */
+const WAVE_RADII = [0.3, 0.42];
+/** Heard from a place: its range is drawn. */
+const SOUND_COLOR_POSITIONAL = 0xaa66ff;
+/** Heard all over the area: no range to draw. */
+const SOUND_COLOR_AREA = 0x33ccbb;
+/** Not playing when the module starts. */
+const SOUND_COLOR_INACTIVE = 0x808080;
+const RANGE_SEGMENTS = 64;
+
+const _point = new Vector3();
+const _origin = new Vector3();
+
+/** A colour darkened toward black (0 black, 1 as is). */
+function dim(hex: number, amount: number): number {
+  const r = Math.round(((hex >> 16) & 0xff) * amount), g = Math.round(((hex >> 8) & 0xff) * amount), b = Math.round((hex & 0xff) * amount);
+  return (r << 16) | (g << 8) | b;
+}
 
 const PRIORITY_LOOPING_AREAWIDE_AMBIENTS = 4;
 const PRIORITY_POSITIONAL_AMBIENTS = 5;
@@ -49,6 +74,9 @@ export class ForgeSound extends ForgeGameObject {
   onPropertyChange(property: string, newValue: any, oldValue: any){
     if(property === 'looping' || property === 'positional'){
       this.calculatePriority();
+    }
+    if(property === 'elevation'){
+      this.placeHelper();
     }
   }
 
@@ -214,14 +242,91 @@ export class ForgeSound extends ForgeGameObject {
   }
 
   async load(){
-    const radius = Math.max(this.maxDistance, 1);
-    this.setHelperBounds('sound-radius-helper', [-radius, -radius, -radius], [radius, radius, radius]);
+    this.placeHelper();
+  }
+
+  /**
+   * The emitter's bounds: around the point the game plays the sound from
+   * (its position raised by Elevation), not its range, so framing, box
+   * select and picks treat it as the small marker it is.
+   */
+  private placeHelper(){
+    const z = this.elevation || 0;
+    this.setHelperBounds(SOUND_HELPER, [-OUTLINE_RADIUS, -OUTLINE_RADIUS, z - OUTLINE_RADIUS], [OUTLINE_RADIUS, OUTLINE_RADIUS, z + OUTLINE_RADIUS]);
     this.updateBoundingBox();
   }
 
+  /** Purple for a sound heard from a place, teal for one heard all over the area, grey when inactive. */
+  soundColor(): number {
+    if(!this.active) return SOUND_COLOR_INACTIVE;
+    return this.positional ? SOUND_COLOR_POSITIONAL : SOUND_COLOR_AREA;
+  }
+
+  /** The distances the game hears it between: full volume inside the first, silent past the second. */
+  hearingRange(): { min: number; max: number } {
+    const min = this.minDistance > 0 ? this.minDistance : 1;
+    return { min, max: Math.max(min, this.maxDistance > 0 ? this.maxDistance : min) };
+  }
+
   gpuMarkers(): KotOR.ForgeMarker[] {
-    const marker = this.helperMarker('sound-radius-helper', { kind: 'sphere', radius: Math.max(this.maxDistance, 1), widthSegments: 16, heightSegments: 8 }, 0xaa66ff, null, 0.45);
-    return marker ? [marker] : [];
+    const local = new Matrix4().makeTranslation(0, 0, this.elevation || 0);
+    const outline = this.helperMarker(SOUND_HELPER, OUTLINE_SHAPE, linearHex(this.soundColor()), local);
+    if(!outline) return [];
+    const core: KotOR.ForgeMarker = { ...outline, id: `${this.uuid}:core`, shape: CORE_SHAPE, wireframe: false };
+    return [core, { ...outline, id: `${this.uuid}:outline` }];
+  }
+
+  /**
+   * Where it is heard from, drawn at the height it plays: rings around the
+   * core, the hearing range as flat rings (min bright, max dim), a stem down
+   * to its position when Elevation lifts it and, while selected, the range
+   * as a sphere and the box it plays at random within.
+   */
+  gpuOutline(lines: KotOR.LineBuilder, selected = false): void {
+    if(!this.container.getObjectByName(SOUND_HELPER) || !this.shownInScene()) return;
+    this.container.updateWorldMatrix(true, false);
+    const base = _origin.setFromMatrixPosition(this.container.matrixWorld);
+    const ox = base.x, oy = base.y, oz = base.z + (this.elevation || 0);
+    const color = this.soundColor();
+    const bright = linearHex(color);
+    const faint = linearHex(dim(color, selected ? 0.8 : 0.45));
+
+    const circle = (radius: number, hex: number, plane: 'xy' | 'xz' | 'yz' = 'xy') => {
+      let px = 0, py = 0, pz = 0;
+      for(let i = 0; i <= RANGE_SEGMENTS; i++){
+        const a = (i / RANGE_SEGMENTS) * Math.PI * 2;
+        const c = Math.cos(a) * radius, s = Math.sin(a) * radius;
+        _point.set(ox, oy, oz);
+        if(plane === 'xy'){ _point.x += c; _point.y += s; }
+        else if(plane === 'xz'){ _point.x += c; _point.z += s; }
+        else { _point.y += c; _point.z += s; }
+        if(i) lines.segment(px, py, pz, _point.x, _point.y, _point.z, hex);
+        px = _point.x; py = _point.y; pz = _point.z;
+      }
+    };
+
+    if(Math.abs(oz - base.z) > 0.01){
+      lines.segment(ox, oy, base.z, ox, oy, oz, faint);
+    }
+    for(const radius of WAVE_RADII) circle(radius, bright);
+
+    // A sound heard all over the area has no range to show.
+    if(!this.positional) return;
+    const range = this.hearingRange();
+    circle(range.max, faint);
+    if(range.min < range.max) circle(range.min, bright);
+    if(selected){
+      circle(range.max, faint, 'xz');
+      circle(range.max, faint, 'yz');
+    }
+    // Often tens of metres across, so only for the sound being edited.
+    if(selected && this.randomPosition && (this.randomRangeX > 0 || this.randomRangeY > 0)){
+      const rx = this.randomRangeX || 0, ry = this.randomRangeY || 0;
+      lines.loop([
+        new Vector3(ox - rx, oy - ry, oz), new Vector3(ox + rx, oy - ry, oz),
+        new Vector3(ox + rx, oy + ry, oz), new Vector3(ox - rx, oy + ry, oz),
+      ], bright);
+    }
   }
 
   getGITInstance(): KotOR.GFFStruct {
