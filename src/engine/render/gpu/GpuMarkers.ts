@@ -1,5 +1,5 @@
 import { Matrix4 } from "@math";
-import { Geometry, Material, Mesh, type Node } from "@gpu";
+import { Geometry, Material, Mesh, MipmapGenerator, Texture, TextureUsage, fullMipCount, type Node } from "@gpu";
 import type { LineBuilder } from "@engine/render/gpu/GpuDebugLines";
 
 /** A marker's solid, in its own space (cones and cylinders stand along +Y, centred). */
@@ -8,6 +8,12 @@ export type MarkerShape =
   | { kind: 'box'; x: number; y: number; z: number }
   | { kind: 'cone'; radius: number; height: number; segments?: number }
   | { kind: 'cylinder'; radius: number; height: number; segments?: number }
+  /**
+   * A flat rectangle in its XY plane facing +Z, UV-mapped with the image's top
+   * towards +Y. `originX`/`originY` (0..1 across it, default the centre) is
+   * the point placed at the marker's origin.
+   */
+  | { kind: 'quad'; width: number; height: number; originX?: number; originY?: number }
   /** Arbitrary triangles; `id` names this geometry and must change when it does. */
   | { kind: 'mesh'; id: string; positions: ArrayLike<number>; index: ArrayLike<number> };
 
@@ -40,9 +46,16 @@ export interface ForgeMarker {
   doubleSided?: boolean;
   /** Draw order among markers; later orders draw over earlier ones when `onTop`. */
   renderOrder?: number;
+  /**
+   * URL of an image laid over the shape by its UVs (a `quad`), tinted by
+   * `color`. Drawn blended, and not drawn at all until the image has loaded.
+   */
+  image?: string;
+  /** With an image: texels less opaque than this are dropped (and not picked through). */
+  alphaTest?: number;
 }
 
-interface ShapeData { positions: Float32Array; normals: Float32Array; index: Uint16Array }
+interface ShapeData { positions: Float32Array; normals: Float32Array; index: Uint16Array; uvs?: Float32Array }
 
 /** A unit UV sphere: positions, matching normals and a triangle index. */
 export function sphereGeometryData(widthSegments = 16, heightSegments = 12): ShapeData {
@@ -124,6 +137,18 @@ export function cylinderGeometryData(top: number, bottom: number, height: number
   return { positions: Float32Array.from(positions), normals: Float32Array.from(normals), index: Uint16Array.from(index) };
 }
 
+/** A rectangle in the XY plane facing +Z, with `origin` (0..1 across it) at the origin. */
+export function quadGeometryData(width: number, height: number, originX = 0.5, originY = 0.5): ShapeData {
+  const x0 = -width * originX + 0, x1 = x0 + width, y0 = -height * originY + 0, y1 = y0 + height;
+  return {
+    positions: Float32Array.from([x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0]),
+    normals: Float32Array.from([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    // Image rows run top-down: v = 0 at the top edge (+Y).
+    uvs: Float32Array.from([0, 1, 1, 1, 1, 0, 0, 0]),
+    index: Uint16Array.from([0, 1, 2, 0, 2, 3]),
+  };
+}
+
 /** Each distinct triangle edge once, as vertex index pairs (what a wireframe draws). */
 export function triangleEdges(index: ArrayLike<number>, positions: ArrayLike<number>): number[] {
   // Weld by position so seams (and per-face box vertices) do not double edges.
@@ -155,6 +180,7 @@ function shapeKey(shape: MarkerShape): string {
     case 'box': return `b|${shape.x}|${shape.y}|${shape.z}`;
     case 'cone': return `c|${shape.radius}|${shape.height}|${shape.segments ?? 12}`;
     case 'cylinder': return `y|${shape.radius}|${shape.height}|${shape.segments ?? 12}`;
+    case 'quad': return `q|${shape.width}|${shape.height}|${shape.originX ?? 0.5}|${shape.originY ?? 0.5}`;
     case 'mesh': return `m|${shape.id}`;
   }
 }
@@ -169,6 +195,7 @@ function shapeData(shape: MarkerShape): ShapeData {
     case 'box': return boxGeometryData(shape.x, shape.y, shape.z);
     case 'cone': return cylinderGeometryData(0, shape.radius, shape.height, shape.segments ?? 12);
     case 'cylinder': return cylinderGeometryData(shape.radius, shape.radius, shape.height, shape.segments ?? 12);
+    case 'quad': return quadGeometryData(shape.width, shape.height, shape.originX, shape.originY);
     case 'mesh': {
       const positions = Float32Array.from(shape.positions);
       const normals = new Float32Array(positions.length);
@@ -184,6 +211,33 @@ interface Entry {
   mesh: Mesh;
   shape: string;
   seen: boolean;
+  /** The image URL its material samples, if any. */
+  image?: string;
+}
+
+/** An image loading or loaded for markers; `texture` stays null when it failed. */
+interface ImageEntry { texture: Texture | null; done: boolean }
+
+const IMAGE_SAMPLER: GPUSamplerDescriptor = {
+  magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
+  addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
+};
+
+/** Decode an image into an rgba8 texture and fill its mip chain, so it stays whole when drawn small. */
+async function loadImageTexture(device: GPUDevice, mipmaps: MipmapGenerator, url: string): Promise<Texture> {
+  const blob = await (await fetch(url)).blob();
+  const source = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const texture = new Texture(device, {
+    label: `marker-image:${url}`,
+    size: [source.width, source.height],
+    format: 'rgba8unorm',
+    mipLevelCount: fullMipCount(source.width, source.height),
+    usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.RENDER_ATTACHMENT,
+  });
+  device.queue.copyExternalImageToTexture({ source }, { texture: texture.handle }, [source.width, source.height]);
+  source.close();
+  mipmaps.generate(texture);
+  return texture;
 }
 
 const UNIT_SPHERE: MarkerShape = { kind: 'sphere', radius: 1 };
@@ -194,8 +248,31 @@ export class GpuMarkers {
   private readonly entries = new Map<unknown, Entry>();
   private readonly shapes = new Map<string, ShapeEntry>();
 
-  /** `release` frees a dropped geometry's GPU ranges straight away. */
-  constructor(private readonly parent: Node, private readonly release?: (geometry: Geometry) => void) {}
+  private readonly images = new Map<string, ImageEntry>();
+  private mipmaps: MipmapGenerator | null = null;
+
+  /**
+   * `release` frees a dropped geometry's GPU ranges straight away; `device`
+   * uploads markers' images (without it, image markers are not drawn).
+   */
+  constructor(private readonly parent: Node, private readonly release?: (geometry: Geometry) => void, private readonly device?: GPUDevice) {}
+
+  /** The loaded texture for an image URL, starting its load the first time it is asked for. */
+  private image(url: string): Texture | null {
+    let entry = this.images.get(url);
+    if (!entry) {
+      entry = { texture: null, done: false };
+      this.images.set(url, entry);
+      const loading = entry;
+      if (this.device) {
+        loadImageTexture(this.device, this.mipmaps ??= new MipmapGenerator(this.device), url)
+          .then((texture) => { loading.texture = texture; })
+          .catch((error) => { console.warn(`Marker image ${url} did not load`, error); })
+          .finally(() => { loading.done = true; });
+      }
+    }
+    return entry.texture;
+  }
 
   /** `lines` receives wireframe markers' edges. */
   sync(markers: Iterable<ForgeMarker>, lines?: LineBuilder): void {
@@ -226,7 +303,13 @@ export class GpuMarkers {
       }
       entry.seen = true;
       const mesh = entry.mesh, material = mesh.material;
-      const visible = marker.visible !== false;
+      const texture = marker.image ? this.image(marker.image) : null;
+      if (entry.image !== (texture ? marker.image : undefined)) {
+        entry.image = texture ? marker.image : undefined;
+        material.setTexture('map', texture ? { texture, sampler: IMAGE_SAMPLER, dimension: '2d' } : null);
+        material.markStateChanged();
+      }
+      const visible = marker.visible !== false && (!marker.image || !!texture);
       const pickable = marker.pickable !== false;
       // An unpickable wireframe needs no solid at all.
       mesh.visible = visible && (pickable || !marker.wireframe);
@@ -246,15 +329,18 @@ export class GpuMarkers {
 
       const wireframe = !!marker.wireframe;
       const opacity = marker.opacity ?? 1;
+      const alphaTest = texture ? marker.alphaTest ?? 0 : 0;
       const r = ((marker.color >> 16) & 255) / 255, g = ((marker.color >> 8) & 255) / 255, b = (marker.color & 255) / 255;
-      if (material.color.r !== r || material.color.g !== g || material.color.b !== b || material.opacity !== opacity) {
+      if (material.color.r !== r || material.color.g !== g || material.color.b !== b || material.opacity !== opacity || material.alphaTest !== alphaTest) {
         material.color.setRGB(r, g, b);
         material.opacity = opacity;
+        material.alphaTest = alphaTest;
         material.markDataChanged();
       }
       // A wireframe's solid only feeds the pick: no colour, no depth, and in
       // the transparent pass so no depth prepass writes it over its own edges.
-      const transparent = wireframe || opacity < 1;
+      // An image's soft edges blend over what is behind it.
+      const transparent = wireframe || opacity < 1 || !!texture;
       const depthWrite = !transparent && !marker.onTop;
       const depthTest = !marker.onTop;
       const side = marker.doubleSided ? 'double' : 'front';
@@ -297,6 +383,13 @@ export class GpuMarkers {
     this.entries.clear();
   }
 
+  /** Drop every marker and free the images' textures. */
+  dispose(): void {
+    this.clear();
+    for (const image of this.images.values()) image.texture?.dispose();
+    this.images.clear();
+  }
+
   private shape(key: string, shape: MarkerShape): ShapeEntry {
     let entry = this.shapes.get(key);
     if (!entry) {
@@ -305,6 +398,7 @@ export class GpuMarkers {
       geometry.name = `marker-${shape.kind}`;
       geometry.setAttribute('position', data.positions, 3);
       geometry.setAttribute('normal', data.normals, 3);
+      if (data.uvs) geometry.setAttribute('uv', data.uvs, 2);
       geometry.setIndex(data.index);
       entry = { geometry, positions: data.positions, edges: triangleEdges(data.index, data.positions), seen: true };
       this.shapes.set(key, entry);

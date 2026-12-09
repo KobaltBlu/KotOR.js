@@ -73,6 +73,8 @@ import type { CatalogRoom } from "@apps/forge/module-editor/room/roomCatalog";
 import { ModalRoomBrowserState } from "@apps/forge/states/modal/ModalRoomBrowserState";
 import { nextRoomName, projectRoomModels } from "@apps/forge/module-editor/room/roomNames";
 import { recordRoomSources } from "@apps/forge/module-editor/room/roomSources";
+import spawnGroundImage from "@assets/forge/images/module-editor/spawn-ground.png";
+import spawnPlayerImage from "@assets/forge/images/module-editor/spawn-player.png";
 
 export { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 
@@ -186,6 +188,11 @@ const AREA_OBJECT_LISTS = [
 ] as const;
 
 const UP_AXIS = new Vector3(0, 0, 1);
+/** The entry disc image's full width in metres (its ring is about half of it across). */
+const ENTRY_DISC_SIZE = 2.4;
+/** The entry figure's height in metres, and its image's width over height. */
+const ENTRY_FIGURE_HEIGHT = 1.8;
+const ENTRY_FIGURE_ASPECT = 260 / 640;
 
 /** Path points and links are drawn this far above the floor, so they don't sink into it. */
 const PATH_POINT_LIFT = 0.15;
@@ -361,15 +368,12 @@ export class TabModuleEditorState extends TabState {
     this.ghostPreviewMesh.visible = false;
     this.ghostPreviewMesh.userData.excludeFromCameraFocus = true;
 
-    // Entry marker: XYZ axes (drawn as editor lines) and an upright pole.
+    // Entry marker: a disc on the ground pointing the way the player faces,
+    // and a player figure turned to the camera (both drawn as GPU markers).
     this.entryMarker = new KotOR.Gpu.Group();
     this.entryMarker.name = 'module-entry';
     this.entryMarker.userData.excludeFromCameraFocus = true;
-    this.entryMarker.add(createHelperNode('entry-axes', undefined, new Box3(new Vector3(0, 0, 0), new Vector3(1.25, 1.25, 1.25))));
-    const entryPole = createHelperNode('entry-pole', undefined, new Box3(new Vector3(-0.04, -0.6, -0.04), new Vector3(0.04, 0.6, 0.04)));
-    entryPole.position.z = 0.6;
-    entryPole.rotation.x = Math.PI / 2;
-    this.entryMarker.add(entryPole);
+    this.entryMarker.add(createHelperNode('entry-bounds', undefined, new Box3(new Vector3(-ENTRY_DISC_SIZE * 0.24, -ENTRY_DISC_SIZE * 0.24, 0), new Vector3(ENTRY_DISC_SIZE * 0.24, ENTRY_DISC_SIZE * 0.24, ENTRY_FIGURE_HEIGHT))));
     this.entryMarker.userData.moduleEntry = true;
     this.registerGpuViews();
 
@@ -795,17 +799,6 @@ export class TabModuleEditorState extends TabState {
       for(const object of [...(area?.triggers || []), ...(area?.encounters || []), ...(area?.sounds || [])]){
         object.gpuOutline(lines, this.selectedGameObjects.includes(object));
       }
-      const entry = this.entryMarker;
-      if(entry && shown(entry) && entry.parent){
-        entry.updateWorldMatrix(true, false);
-        const e = entry.matrixWorld.elements;
-        const o = { x: e[12], y: e[13], z: e[14] };
-        const axis = (i: number, color: number) => {
-          const len = Math.hypot(e[i], e[i + 1], e[i + 2]) || 1;
-          lines.segment(o.x, o.y, o.z, o.x + (e[i] / len) * 1.25, o.y + (e[i + 1] / len) * 1.25, o.z + (e[i + 2] / len) * 1.25, color);
-        };
-        axis(0, 0xff0000); axis(4, 0x00ff00); axis(8, 0x0000ff);
-      }
     });
     this.ui3DRenderer.gpuMarkers.set('module', () => this.moduleGpuMarkers(shown));
     this.ui3DRenderer.gpuHighlights.set('module', () => this.highlightService.gpuHighlights());
@@ -876,6 +869,53 @@ export class TabModuleEditorState extends TabState {
     });
   }
 
+  /**
+   * The player's start: the disc lies on the ground with its arrows along the
+   * facing, and the figure stands on the point turned square to the camera.
+   */
+  private entryGpuMarkers(entry: KotOR.Gpu.Group): KotOR.ForgeMarker[] {
+    entry.updateWorldMatrix(true, false);
+    const e = entry.matrixWorld.elements;
+    const x = e[12], y = e[13], z = e[14];
+    const facing = entry.rotation.z;
+    const c = Math.cos(facing), s = Math.sin(facing);
+    // The image's up (+Y) runs along the facing; its right is the facing's right.
+    const disc = [s, -c, 0, 0, c, s, 0, 0, 0, 0, 1, 0, x, y, z + 0.03, 1];
+    const markers: KotOR.ForgeMarker[] = [{
+      key: entry,
+      id: 'module-entry-disc',
+      shape: { kind: 'quad', width: ENTRY_DISC_SIZE, height: ENTRY_DISC_SIZE },
+      matrix: disc,
+      color: 0xffffff,
+      image: spawnGroundImage,
+      alphaTest: 0.02,
+      doubleSided: true,
+    }];
+    const camera = this.ui3DRenderer?.currentCamera;
+    if(camera){
+      camera.updateWorldMatrix(true, false);
+      const m = camera.matrixWorld.elements;
+      const axis = (i: number) => {
+        const len = Math.hypot(m[i], m[i + 1], m[i + 2]) || 1;
+        return [m[i] / len, m[i + 1] / len, m[i + 2] / len];
+      };
+      // The camera's right, up and back: the figure stays flat to the view, standing on its feet.
+      const [rx, ry, rz] = axis(0), [ux, uy, uz] = axis(4), [bx, by, bz] = axis(8);
+      markers.push({
+        key: entry,
+        id: 'module-entry-figure',
+        shape: { kind: 'quad', width: ENTRY_FIGURE_HEIGHT * ENTRY_FIGURE_ASPECT, height: ENTRY_FIGURE_HEIGHT, originY: 0 },
+        matrix: [rx, ry, rz, 0, ux, uy, uz, 0, bx, by, bz, 0, x, y, z, 1],
+        color: 0xffffff,
+        image: spawnPlayerImage,
+        alphaTest: 0.02,
+        doubleSided: true,
+        renderOrder: 1,
+      });
+    }
+    return markers;
+  }
+
   private moduleGpuMarkers(shown: (object: KotOR.Gpu.Node) => boolean): KotOR.ForgeMarker[] {
     const markers: KotOR.ForgeMarker[] = [];
     const area = this.module?.area;
@@ -894,11 +934,7 @@ export class TabModuleEditorState extends TabState {
     }
     const entry = this.entryMarker;
     if(entry && entry.parent && shown(entry)){
-      const pole = entry.getObjectByName('entry-pole');
-      if(pole){
-        pole.updateWorldMatrix(true, false);
-        markers.push({ key: entry, shape: { kind: 'cylinder', radius: 0.04, height: 1.2, segments: 8 }, matrix: pole.matrixWorld.elements, color: 0x66ccff });
-      }
+      markers.push(...this.entryGpuMarkers(entry));
     }
     const ghost = this.ghostPreviewMesh;
     if(ghost?.visible && ghost.parent){
