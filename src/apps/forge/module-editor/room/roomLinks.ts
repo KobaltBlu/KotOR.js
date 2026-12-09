@@ -138,3 +138,41 @@ export function linkRooms(rooms: LinkRoom[], tolerance = DOORWAY_TOLERANCE): Roo
   });
   return { doorways: byRoom.flat(), changes };
 }
+
+/** How close (metres) a dragged room's doorway must come to another's to snap to it. */
+export const DOORWAY_SNAP_RADIUS = 1;
+
+/**
+ * The move that sets a room being dragged doorway to doorway with another
+ * room: its nearest doorway that matches one of `others` (the same length,
+ * lined up, about the same height) within `radius`, or null.
+ */
+export function doorwaySnap(moving: LinkRoom, others: DoorwayEdge[], radius = DOORWAY_SNAP_RADIUS): Vec3 | null {
+  const wok = moving.walkmesh;
+  if(!wok?.edges || !others.length) return null;
+  const o = moving.offset ?? { x: 0, y: 0, z: 0 };
+  let best: Vec3 | null = null;
+  let bestDistance = radius;
+  for(const edge of wok.edges.values()){
+    if(!moving.doorways.has(doorwayKey(edge.vertIdx1, edge.vertIdx2))) continue;
+    const s = edge.line.start, e = edge.line.end;
+    const dx = e.x - s.x, dy = e.y - s.y;
+    const length = Math.hypot(dx, dy);
+    if(length < 0.05) continue;
+    const mx = (s.x + e.x) / 2 + o.x, my = (s.y + e.y) / 2 + o.y, mz = (s.z + e.z) / 2 + o.z;
+    for(const other of others){
+      const ox = other.end.x - other.start.x, oy = other.end.y - other.start.y;
+      const otherLength = Math.hypot(ox, oy);
+      if(Math.abs(otherLength - length) > 0.15) continue;
+      if(Math.abs(dx * ox + dy * oy) / (length * otherLength) < 0.98) continue;
+      const tx = (other.start.x + other.end.x) / 2, ty = (other.start.y + other.end.y) / 2, tz = (other.start.z + other.end.z) / 2;
+      if(Math.abs(tz - mz) > DOORWAY_HEIGHT_TOLERANCE) continue;
+      const distance = Math.hypot(tx - mx, ty - my);
+      if(distance < bestDistance){
+        bestDistance = distance;
+        best = { x: tx - mx, y: ty - my, z: tz - mz };
+      }
+    }
+  }
+  return best;
+}

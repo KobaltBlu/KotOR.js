@@ -252,6 +252,15 @@ export class ForgeRoom extends ForgeGameObject {
     return true;
   }
 
+  /** How far the room has moved since its walkmesh was last moved with it. */
+  walkmeshOffset(): { x: number; y: number; z: number } {
+    return {
+      x: this.position.x - this.walkmeshOrigin.x,
+      y: this.position.y - this.walkmeshOrigin.y,
+      z: this.position.z - this.walkmeshOrigin.z,
+    };
+  }
+
   /** Set doorway transitions (edge index → room index, or -1); true when any changed. */
   setWalkmeshTransitions(changes: Map<number, number>): boolean {
     const wok = this.walkmesh;

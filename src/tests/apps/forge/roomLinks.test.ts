@@ -8,7 +8,7 @@ import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 import { SurfaceMaterial } from "@engine/movement/SurfaceMaterial";
 import { makeGridWalkmesh } from "../../engine/odyssey/walkmesh-test-utils";
-import { doorwayKey, linkRooms, walkmeshDoorways } from "@apps/forge/module-editor/room/roomLinks";
+import { doorwayKey, doorwaySnap, linkRooms, walkmeshDoorways } from "@apps/forge/module-editor/room/roomLinks";
 
 const material = (label: string, walk: boolean) => Object.assign(new SurfaceMaterial(), { label, walk, lineOfSight: true });
 
@@ -92,5 +92,18 @@ describe("linkRooms", () => {
     ]);
     expect([...result.changes[0].values()]).toEqual([1, 1]);
     expect(doorwayKey(4, 1)).toBe("1_4");
+  });
+
+  it("snaps a dragged room's doorway onto a matching one nearby", () => {
+    const a = room(0, 0, 'right', 1), b = room(10, 0, 'left', 0);
+    const fixed = linkRooms([
+      { walkmesh: a, doorways: walkmeshDoorways(a) },
+      { walkmesh: b, doorways: walkmeshDoorways(b) },
+    ]).doorways.filter((d) => d.room === 0);
+    // Dragged to 0.6 m short of meeting and a little off to the side.
+    const move = doorwaySnap({ walkmesh: b, doorways: walkmeshDoorways(b), offset: { x: -7.4, y: 0.3, z: 0 } }, fixed);
+    expect(move?.x).toBeCloseTo(-0.6);
+    expect(move?.y).toBeCloseTo(-0.3);
+    expect(doorwaySnap({ walkmesh: b, doorways: walkmeshDoorways(b), offset: { x: -5, y: 0, z: 0 } }, fixed)).toBeNull();
   });
 });

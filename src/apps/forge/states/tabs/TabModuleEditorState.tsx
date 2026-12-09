@@ -68,6 +68,7 @@ import type { EditorCommandDescriptor } from "@apps/forge/module-editor/kernel/E
 import { ProjectVFS } from "@apps/forge/module-editor/vfs/ProjectVFS";
 import { DEFAULT_MODULE_WORKSPACE, type ModuleWorkspaceState } from "@apps/forge/module-editor/workspace/ModuleWorkspaceState";
 import { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
+import { doorwaySnap } from "@apps/forge/module-editor/room/roomLinks";
 
 export { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 
@@ -178,6 +179,10 @@ const PATH_POINT_SELECTED_COLOR = 0xffffff;
 const PATH_LINK_IDLE_COLOR = 0x8a6d2e;
 const PATH_LINK_COLOR = 0xffcc66;
 const PATH_LINK_SELECTED_COLOR = 0xffffff;
+/** Room doorways: one that opens into a room, and one with nothing beyond it (walled off). */
+const DOORWAY_JOINED_COLOR = 0x33ff77;
+const DOORWAY_OPEN_COLOR = 0xff3344;
+const DOORWAY_LIFT = 0.25;
 
 /** Editor aids that can be shown or hidden from the Layers menu. */
 export type EditorAidLayer = 'grid' | 'entry' | 'paths';
@@ -770,6 +775,7 @@ export class TabModuleEditorState extends TabState {
       }
       this.drawSnapGrid(lines);
       this.drawPathLinks(lines);
+      this.drawRoomDoorways(lines);
       const area = this.module?.area;
       for(const object of [...(area?.triggers || []), ...(area?.encounters || [])]){
         object.gpuOutline(lines);
@@ -1052,6 +1058,7 @@ export class TabModuleEditorState extends TabState {
     // (attach/detach also fires `change` and must not invent a zeroed layout).
     const dragging = !!(this.ui3DRenderer.transformControls as any).dragging;
     if(dragging && this.selectedGameObject instanceof ForgeRoom && this.module?.area){
+      this.snapRoomToDoorway(this.selectedGameObject);
       this.module.area.ensureLayout();
       this.module.area.syncLayoutAndVisInMemory();
     }
@@ -1061,6 +1068,23 @@ export class TabModuleEditorState extends TabState {
       this.keepFollowersOnFloor();
       this.updateFile({ coalesceKey: 'transform' });
     }
+  }
+
+  /**
+   * While one room is dragged, set it doorway to doorway with another room's
+   * doorway when one of its own comes close to one that matches.
+   */
+  private snapRoomToDoorway(room: ForgeRoom): void {
+    const area = this.module?.area;
+    if(!area || !room.walkmesh || this.selectedGameObjects.length > 1) return;
+    const index = area.rooms.indexOf(room);
+    const others = (area.roomLinks?.doorways ?? []).filter((doorway) => doorway.room !== index);
+    const move = doorwaySnap({ walkmesh: room.walkmesh, doorways: room.doorways, offset: room.walkmeshOffset() }, others);
+    if(!move) return;
+    room.position.x += move.x;
+    room.position.y += move.y;
+    room.position.z += move.z;
+    room.container?.updateMatrixWorld(true);
   }
 
   /** Height of the first room walkmesh below (x, y, fromZ), or null if there is none. */
@@ -3349,6 +3373,32 @@ export class TabModuleEditorState extends TabState {
     raycaster.setFromCamera(ndc, this.ui3DRenderer.currentCamera ?? this.ui3DRenderer.camera);
     const hit = this.module.area.raycastWalkmeshes(raycaster, (face) => !!face.walk && face.normal.z > 0.3);
     return hit?.point ? hit.point.clone() : null;
+  }
+
+  /**
+   * Room doorways: green where one opens into the room beyond, red where
+   * there is nothing there and it is walled off. All of them while the
+   * walkmesh layer is on, else those of the selected rooms.
+   */
+  private drawRoomDoorways(lines: KotOR.LineBuilder): void {
+    const area = this.module?.area;
+    const links = area?.roomLinks;
+    if(!area || !links?.doorways.length || this.tabMode === ModuleEditorTabMode.PREVIEW) return;
+    const all = this.isObjectTypeVisible(ObjectType.WALKMESH);
+    const selected = new Set<number>();
+    for(const object of this.selectedGameObjects.length ? this.selectedGameObjects : [this.selectedGameObject]){
+      if(object instanceof ForgeRoom) selected.add(area.rooms.indexOf(object));
+    }
+    if(!all && !selected.size) return;
+    for(const doorway of links.doorways){
+      if(!all && !selected.has(doorway.room)) continue;
+      if(!area.rooms[doorway.room]?.walkmesh) continue;
+      const color = doorway.joins >= 0 ? DOORWAY_JOINED_COLOR : DOORWAY_OPEN_COLOR;
+      const { start: a, end: b } = doorway;
+      lines.segment(a.x, a.y, a.z + DOORWAY_LIFT, b.x, b.y, b.z + DOORWAY_LIFT, color);
+      lines.segment(a.x, a.y, a.z + 0.02, a.x, a.y, a.z + DOORWAY_LIFT * 3, color);
+      lines.segment(b.x, b.y, b.z + 0.02, b.x, b.y, b.z + DOORWAY_LIFT * 3, color);
+    }
   }
 
   /** The path's links as lines, brighter where they touch the selected point. */
