@@ -266,6 +266,48 @@ export class ForgeGameObject extends EventListenerModel {
     lines.loop(lifted, linearHex(color), this.container.matrixWorld);
   }
 
+  private static nextObjectWalkmeshKey = 0;
+  private readonly objectWalkmeshKey = `object:${ForgeGameObject.nextObjectWalkmeshKey++}`;
+  private readonly objectWalkmeshMatrix = new Matrix4();
+  private readonly objectWalkmeshOffset = new Matrix4();
+
+  /**
+   * Draw this object's own walkmesh (a door's .dwk, a placeable's .pwk) with
+   * the Walkmeshes layer: placed by the object, plus the offset the walkmesh
+   * carries, as the game places it.
+   */
+  protected registerObjectWalkmesh(getWok: () => KotOR.OdysseyWalkMesh | undefined): void {
+    const views: Map<string, KotOR.WalkmeshView> | undefined = this.context?.gpuWalkmeshes;
+    if(!views) return;
+    const object = this;
+    views.set(this.objectWalkmeshKey, {
+      get wok() { return getWok()!; },
+      get matrix() {
+        const wok = getWok();
+        object.container.updateWorldMatrix(true, false);
+        const offset = wok?.header?.position;
+        object.objectWalkmeshOffset.makeTranslation(offset?.x ?? 0, offset?.y ?? 0, (offset?.z ?? 0) + POLYGON_OUTLINE_LIFT);
+        return object.objectWalkmeshMatrix.copy(object.container.matrixWorld).multiply(object.objectWalkmeshOffset);
+      },
+      opacity: 1,
+      get visible() {
+        return !!getWok()?.faces?.length
+          && object.context?.visibilityState?.walkmesh === true
+          && object.shownInScene()
+          && object.inContextScene();
+      },
+    });
+  }
+
+  /** Whether the object is still in the viewport's scene (not removed from the area). */
+  private inContextScene(): boolean {
+    const scene = this.context?.scene;
+    for(let node: KotOR.Gpu.Node | null = this.container; node; node = node.parent){
+      if(node === scene) return true;
+    }
+    return false;
+  }
+
   /** Whether this object and every ancestor are visible. */
   protected shownInScene(): boolean {
     for(let node: KotOR.Gpu.Node | null = this.container; node; node = node.parent){

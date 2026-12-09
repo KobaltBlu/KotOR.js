@@ -1,6 +1,7 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 import { emptyForgeModel, loadForgeModel } from "@apps/forge/helpers/forgeModels";
+import { loadObjectWalkmesh } from "@apps/forge/module-editor/objectWalkmesh";
 
 export class ForgeDoor extends ForgeGameObject {
   linkedTo: string = '';
@@ -11,7 +12,7 @@ export class ForgeDoor extends ForgeGameObject {
   /**
    * The walkmesh for the closed state
    */
-  walkmeshClosed: KotOR.OdysseyWalkMesh;
+  walkmeshClosed: KotOR.OdysseyWalkMesh | undefined;
 
   /**
    * The walkmesh for the open state (side 1)
@@ -387,6 +388,8 @@ export class ForgeDoor extends ForgeGameObject {
         console.error(e);
       }
     }
+    this.walkmeshClosed = modelName ? await loadObjectWalkmesh('dwk', modelName + '0') : undefined;
+    this.registerObjectWalkmesh(() => this.walkmeshClosed);
     this.model = model ?? emptyForgeModel();
     this.modelLoading = false;
     this.processEventListener('onModelChange', [this]);

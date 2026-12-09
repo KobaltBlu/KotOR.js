@@ -1,10 +1,11 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
 import { emptyForgeModel, loadForgeModel } from "@apps/forge/helpers/forgeModels";
+import { loadObjectWalkmesh } from "@apps/forge/module-editor/objectWalkmesh";
 
 export class ForgePlaceable extends ForgeGameObject {
 
-  walkmesh: KotOR.OdysseyWalkMesh;
+  walkmesh: KotOR.OdysseyWalkMesh | undefined;
   model: KotOR.GpuOdysseyModel;
 
   //GIT Instance Properties
@@ -402,6 +403,8 @@ export class ForgePlaceable extends ForgeGameObject {
         console.warn('ForgePlaceable: model failed to load', modelName, e);
       }
     }
+    this.walkmesh = modelName ? await loadObjectWalkmesh('pwk', modelName + '') : undefined;
+    this.registerObjectWalkmesh(() => this.walkmesh);
     this.model = model ?? emptyForgeModel();
     this.container.add(this.model);
     return this.model;
