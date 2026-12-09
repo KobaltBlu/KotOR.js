@@ -189,3 +189,9 @@
     background: none;
   }
 }
+
+// A scene row a dragged node can be dropped on (to move it under that node).
+.tree-item.scene-graph-drop-target > .tree-node-content {
+  outline: 1px dashed var(--forge-accent);
+  outline-offset: -1px;
+}

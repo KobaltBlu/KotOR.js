@@ -31,6 +31,9 @@ export interface ListItemNodeProps {
   onContextMenu?: (event: React.MouseEvent) => void;
   onSelect?: (nodeId: string) => void;
   
+  /** Lets the row be dragged and dropped on (e.g. to move a node under another). */
+  dragProps?: React.HTMLAttributes<HTMLDivElement> & { draggable?: boolean };
+
   // Data attributes for external use
   dataAttributes?: Record<string, any>;
   
@@ -61,6 +64,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
     onContextMenu,
     onSelect,
     dataAttributes = {},
+    dragProps,
     children
   } = props;
 
@@ -278,6 +282,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         tabIndex={0}
+        {...dragProps}
       >
         {/* Expand/Collapse Arrow for folders */}
         {hasChildren && (
