@@ -1,4 +1,4 @@
-import { Matrix4, Vector3, type Box3, type Intersection, type Raycaster } from "@math";
+import { Box3, Matrix4, Vector3, type Intersection, type Raycaster } from "@math";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { shouldBuildFromMdl } from "@apps/forge/helpers/keyModelLoad";
 import { roomWalkmeshMatrix } from "@apps/forge/helpers/roomWalkmeshMatrix";
@@ -202,6 +202,37 @@ export class ForgeRoom extends ForgeGameObject {
     }
   }
 
+  /**
+   * Where the room stood for the game's walkmesh: the game's room models
+   * carry the same floor as a walkmesh node in their own space, so the
+   * walkmesh less that node is the spot. The room's position when the model
+   * has no such node (or one not the walkmesh's size), isn't the game's, or
+   * the two agree to a centimetre.
+   */
+  private shippedWalkmeshOrigin(wok: KotOR.OdysseyWalkMesh): Vector3 {
+    const out = this.position.clone();
+    const model = this.model;
+    if(!model || this.modelEdited || this.modelFromProject || !wok.faces?.length) return out;
+    model.updateWorldMatrix(true, true);
+    const toModel = new Matrix4().copy(model.matrixWorld).invert();
+    let node: Box3 | undefined;
+    model.traverse((obj) => {
+      const type = ((obj as { odysseyModelNode?: { nodeType?: number } }).odysseyModelNode
+        ?? (obj.userData?.odysseyModelNode as { nodeType?: number } | undefined))?.nodeType;
+      if(typeof type !== 'number' || (type & OdysseyModelNodeType.AABB) !== OdysseyModelNodeType.AABB) return;
+      const box = new Box3().setFromObject(obj).applyMatrix4(toModel);
+      if(!box.isEmpty()) node = node ? node.union(box) : box;
+    });
+    if(!node) return out;
+    // Only a node the same size as the walkmesh is the same floor.
+    const nodeSize = node.getSize(new Vector3()), wokSize = wok.box.getSize(new Vector3());
+    if(Math.abs(nodeSize.x - wokSize.x) > 0.05 || Math.abs(nodeSize.y - wokSize.y) > 0.05 || Math.abs(nodeSize.z - wokSize.z) > 0.05) return out;
+    const floor = wok.box.getCenter(new Vector3());
+    const local = node.getCenter(new Vector3());
+    const spot = new Vector3(floor.x - local.x, floor.y - local.y, floor.z - local.z);
+    return spot.distanceTo(this.position) < 0.01 ? out : spot;
+  }
+
   /** @param gameOnly Read the game's walkmesh even when the project has a copy. */
   async loadWalkmesh(resRef = '', gameOnly = false): Promise<KotOR.OdysseyWalkMesh | undefined> {
     if(!ForgeState.hasGameData){
@@ -214,7 +245,9 @@ export class ForgeRoom extends ForgeGameObject {
       this.walkmeshEdited = false;
       this.walkmesh = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));
       this.walkmesh.name = resRef;
-      this.walkmeshOrigin.copy(this.position);
+      // The project's copy was written where the room stands; the game's sits
+      // where the room stood in the layout it was made for.
+      this.walkmeshOrigin.copy(projectBuffer ? this.position : this.shippedWalkmeshOrigin(this.walkmesh));
       this.walkmeshExport = undefined;
       this.doorways = walkmeshDoorways(this.walkmesh);
       if(projectBuffer){
