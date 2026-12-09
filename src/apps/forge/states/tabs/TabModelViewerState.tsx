@@ -7,6 +7,7 @@ import React from "react";
 import { TabModelViewer } from "@apps/forge/components/tabs/tab-model-viewer/TabModelViewer";
 import { UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import { EditorFile } from "@apps/forge/EditorFile";
+import { ForgeState } from "@apps/forge/states/ForgeState";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { SceneGraphNode } from "@apps/forge/SceneGraphNode";
 import { UI3DOverlayComponent } from "@apps/forge/components/UI3DOverlayComponent";
@@ -58,42 +59,27 @@ export interface ModelViewerEditableKeySelection {
   keyIndex: number;
 }
 
-interface ModelViewerUndoFrameSnapshot {
-  time: number;
-  x: number;
-  y: number;
-  z: number;
-  w: number;
-  value: any;
-  isBezier: boolean;
-  isLinearBezier: boolean;
-  lastFrame: boolean;
-}
-
-interface ModelViewerUndoControllerSnapshot {
-  type: number;
-  nodeType: number;
-  columnCount: number;
-  frames: ModelViewerUndoFrameSnapshot[];
-}
-
-interface ModelViewerUndoNodeSnapshot {
-  name: string;
-  controllers: ModelViewerUndoControllerSnapshot[];
-}
-
-interface ModelViewerUndoAnimationSnapshot {
-  name: string;
-  nodes: ModelViewerUndoNodeSnapshot[];
-}
-
+/** A step of the editor's history: the whole model, as a binary MDL and MDX, and what was in view. */
 interface ModelViewerUndoSnapshot {
-  selectedAnimationIndex: number;
-  currentElapsed: number;
-  animations: ModelViewerUndoAnimationSnapshot[];
-  selectedTrackId?: string;
-  selectedKeyIndex?: number;
+  mdl: Uint8Array;
+  mdx: Uint8Array;
+  view: ModelViewerViewState;
 }
+
+/** What the editor shows, kept when the model is rebuilt (undo, rename). */
+interface ModelViewerViewState {
+  animationName?: string;
+  elapsed: number;
+  nodeName?: string;
+  trackId?: string;
+  keyIndex?: number;
+}
+
+/**
+ * What the move and rotate tools edit: where nodes rest in the model, or the
+ * keys of the current animation.
+ */
+export type ModelTransformTarget = 'model' | 'animation';
 
 export enum TabModelViewerControlMode {
   SELECT = 0,
@@ -111,7 +97,7 @@ TabStateEventListenerTypes &
   'onHeadLoad'|'onKeyFrameSelect'|'onKeyFrameTrackZoomIn'|'onKeyFrameTrackZoomOut'|
   'onAnimate'|'onKeyFramesChange'|'onDurationChange'|'onAnimationChange'|'onLoopChange'|
   'onNodeSelect'|'onCameraChange'|'onModelViewerLayersChange'|'onKeyframeEditorChange'|
-  'onTrackSelectionChange'|'onKeySelectionChange'|'onControlModeChange';
+  'onTrackSelectionChange'|'onKeySelectionChange'|'onControlModeChange'|'onTransformTargetChange'|'onModelEdited';
 
 export interface TabModelViewerStateEventListeners extends TabStateEventListeners {
   onModelLoaded: Function[],
@@ -136,6 +122,8 @@ export interface TabModelViewerStateEventListeners extends TabStateEventListener
   onTrackSelectionChange: Function[],
   onKeySelectionChange: Function[],
   onControlModeChange: Function[],
+  onTransformTargetChange: Function[],
+  onModelEdited: Function[],
 }
 
 export class TabModelViewerState extends TabState {
@@ -170,6 +158,12 @@ export class TabModelViewerState extends TabState {
   dragging_frame: any;
   selected_frame: any;
   controlMode: TabModelViewerControlMode = TabModelViewerControlMode.SELECT;
+  /** What the move and rotate tools edit. */
+  transformTarget: ModelTransformTarget = 'model';
+  /** The format the model's file is in, and saves in. */
+  modelFormat: 'binary' | 'ascii' = 'binary';
+  /** The camera hung on the model's camera hook. */
+  private hookCamera: KotOR.Gpu.PerspectiveCamera | undefined;
   keyframeEditorEnabled: boolean = false;
   trackFilterScope: ModelViewerTrackFilterScope = 'all';
   selectedTrack: ModelViewerEditableTrack | undefined;
@@ -285,94 +279,204 @@ export class TabModelViewerState extends TabState {
   }
 
   protected captureUndoState(): ModelViewerUndoSnapshot | undefined {
-    if (!this.animations?.length) return undefined;
-    return {
-      selectedAnimationIndex: this.selectedAnimationIndex,
-      currentElapsed: this.getCurrentAnimationElapsed(),
-      selectedTrackId: this.selectedTrack?.id,
-      selectedKeyIndex: this.selectedKey?.keyIndex,
-      animations: this.animations.map((animation) => ({
-        name: animation.name,
-        nodes: animation.nodes.map((node) => ({
-          name: node.name,
-          controllers: [...node.controllers.entries()].map(([type, controller]) => ({
-            type,
-            nodeType: node.nodeType,
-            columnCount: (controller as any).columnCount ?? (type === KotOR.OdysseyModelControllerType.Orientation ? 4 : 3),
-            frames: controller.data.map((frame) => ({
-              time: frame.time ?? 0,
-              x: frame.x ?? 0,
-              y: frame.y ?? 0,
-              z: frame.z ?? 0,
-              w: frame.w ?? 1,
-              value: frame.value,
-              isBezier: !!frame.isBezier,
-              isLinearBezier: !!frame.isLinearBezier,
-              lastFrame: !!frame.lastFrame,
-            })),
-          })),
-        })),
-      })),
-    };
+    if (!this.odysseyModel) return undefined;
+    try {
+      const { mdl, mdx } = KotOR.OdysseyModelBinaryWriter.write(this.odysseyModel, { preferSourceMdl: false, game: this.binaryGame });
+      return { mdl, mdx, view: this.viewState() };
+    } catch (e) {
+      console.error('TabModelViewerState: the model could not be kept for undo', e);
+      return undefined;
+    }
   }
 
   protected applyUndoState(snapshot: ModelViewerUndoSnapshot): void {
-    if (!snapshot?.animations?.length || !this.animations?.length) return;
-    for (let a = 0; a < snapshot.animations.length; a++) {
-      const srcAnim = snapshot.animations[a];
-      const dstAnim = this.animations.find((anim) => anim.name === srcAnim.name) ?? this.animations[a];
-      if (!dstAnim) continue;
-      for (let n = 0; n < srcAnim.nodes.length; n++) {
-        const srcNode = srcAnim.nodes[n];
-        const dstNode = dstAnim.nodes.find((node) => node.name.toLowerCase().trim() === srcNode.name.toLowerCase().trim());
-        if (!dstNode) continue;
-        const nextControllers = new Map<number, KotOR.OdysseyController>();
-        for (let c = 0; c < srcNode.controllers.length; c++) {
-          const srcController = srcNode.controllers[c];
-          const controller = new KotOR.OdysseyController({
-            type: srcController.type,
-            nodeType: srcController.nodeType,
-            frameCount: srcController.frames.length,
-            timeKeyIndex: 0,
-            dataValueIndex: 0,
-            columnCount: srcController.columnCount,
-            data: srcController.frames.map((frame) => ({
-              time: frame.time,
-              x: frame.x,
-              y: frame.y,
-              z: frame.z,
-              w: frame.w,
-              value: frame.value,
-              isBezier: frame.isBezier,
-              isLinearBezier: frame.isLinearBezier,
-              lastFrame: frame.lastFrame,
-              a: new Vector3(),
-              b: new Vector3(),
-              c: new Vector3(),
-            } as KotOR.IOdysseyControllerFrameGeneric)),
-          });
-          nextControllers.set(srcController.type, controller);
-        }
-        dstNode.controllers = nextControllers;
-      }
-    }
+    if (!snapshot?.mdl?.length) return;
+    const odysseyModel = KotOR.OdysseyModel.FromBuffers(snapshot.mdl, snapshot.mdx);
+    void this.showModel(odysseyModel, snapshot.view);
+    this.markModelChanged();
+  }
 
-    this.selectedAnimationIndex = Math.max(0, Math.min(snapshot.selectedAnimationIndex, this.animations.length - 1));
-    this.currentAnimation = this.animations[this.selectedAnimationIndex];
-    this.currentAnimationState.elapsed = snapshot.currentElapsed ?? 0;
-    this.seek(this.currentAnimationState.elapsed);
+  /** Undo keys are handled whenever a model is open (without writing it out to ask). */
+  protected shouldHandleUndoKeyboard(_e: KeyboardEvent): boolean {
+    return !!this.odysseyModel || this.undoStack.length > 0 || this.redoStack.length > 0;
+  }
 
-    this.selectedTrack = undefined;
-    this.selectedKey = undefined;
-    if (snapshot.selectedTrackId && typeof snapshot.selectedKeyIndex === 'number') {
-      this.selectKey(snapshot.selectedTrackId, snapshot.selectedKeyIndex);
-    }
+  /** The game a binary model is written for: the one Forge is set to. */
+  get binaryGame(): OdysseyModelEngine {
+    return KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL ? OdysseyModelEngine.K2 : OdysseyModelEngine.K1;
+  }
 
+  /** The model has edits its file doesn't have yet. */
+  markModelChanged(): void {
     if (this.file) this.file.unsaved_changes = true;
+  }
+
+  private viewState(): ModelViewerViewState {
+    return {
+      animationName: this.currentAnimation?.name,
+      elapsed: this.getCurrentAnimationElapsed(),
+      nodeName: this.selectedModelNode?.name,
+      trackId: this.selectedTrack?.id,
+      keyIndex: this.selectedKey?.keyIndex,
+    };
+  }
+
+  /**
+   * Draw `odysseyModel` in place of the model shown now: on open, and when
+   * undo or a rename puts a new one in its place. `view` restores the
+   * animation, time and selection that were in view.
+   */
+  private async showModel(odysseyModel: KotOR.OdysseyModel, view?: ModelViewerViewState): Promise<KotOR.GpuOdysseyModel | undefined> {
+    // The tab advances the model itself (scrubbing, pause) in animate().
+    const model = await this.ui3DRenderer.createModel(odysseyModel, { animatedByOwner: true });
+    if (!model) return undefined;
+    this.releaseModel();
+    this.odysseyModel = odysseyModel;
+    this.model = model;
+    this.editorSync = new KotOR.GpuOdysseyModelEditorSync(model);
+    model.addEventListener('odysseyInstanceReplaced', this.onOdysseyInstanceReplaced as any);
+    this.ui3DRenderer.attachObject(this.model, true);
+
+    this.animations = this.model.odysseyAnimations.slice(0).sort( (a, b) => {
+      return a.name.localeCompare(b.name);
+    });
+    const index = view?.animationName ? this.animations.findIndex((a) => a.name === view.animationName) : -1;
+    this.selectedAnimationIndex = Math.max(0, index);
+    this.currentAnimation = this.animations[this.selectedAnimationIndex];
+    this.currentAnimationState.elapsed = view?.elapsed ?? 0;
+    this.paused = true;
+    if (this.transformTarget === 'model') {
+      this.model.stopAnimation();
+      this.showRestPose();
+    }
+
+    if(model.camerahook){
+      const camera = new KotOR.Gpu.PerspectiveCamera( 75, window.innerWidth / window.innerHeight, 0.1, 1000 );
+      camera.name = model.name;
+      model.camerahook.add(camera);
+      this.ui3DRenderer.attachCamera(camera);
+      this.hookCamera = camera;
+    }
+    this.ui3DRenderer.sceneGraphManager.rebuild();
+
+    TabModelViewerState.applyModelViewerLayers(this.model, this.modelViewerLayerVisibility, {
+      layoutGroup: this.layout_group,
+      groundMesh: this.groundMesh,
+      lightHelpers: this.ui3DRenderer.group.light_helpers,
+    });
+
+    const selected = view?.nodeName ? this.model.nodes.get(view.nodeName.toLowerCase()) : undefined;
+    this.applySelectedOdysseyNode(selected);
+    if (view?.trackId && typeof view.keyIndex === 'number') {
+      this.selectKey(view.trackId, view.keyIndex);
+    }
+
+    this.processEventListener('onEditorFileLoad', [this]);
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onAnimationChange', [this]);
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyFramesChange');
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyframeEditorChange', [this]);
+    return model;
   }
+
+  /** Take the drawn model (and its camera hook's camera) out of the scene. */
+  private releaseModel(): void {
+    this.selectedTrack = undefined;
+    this.selectedKey = undefined;
+    this.applySelectedOdysseyNode(undefined);
+    if (this.hookCamera) {
+      if (this.ui3DRenderer.currentCamera === this.hookCamera) this.setCamera(this.ui3DRenderer.camera);
+      this.ui3DRenderer.detachCamera(this.hookCamera);
+      this.hookCamera.removeFromParent();
+      this.hookCamera = undefined;
+    }
+    this.editorSync?.dispose();
+    this.editorSync = undefined;
+    if (this.model) {
+      this.model.removeEventListener('odysseyInstanceReplaced', this.onOdysseyInstanceReplaced as any);
+      this.ui3DRenderer.detachObject(this.model);
+      this.model.dispose();
+      this.model = undefined as any;
+    }
+  }
+
+  /** Put every node of the model where it rests, out of any animation's pose. */
+  private showRestPose(): void {
+    if (!this.model) return;
+    for (const node of this.model.nodes.values()) {
+      if (node.odysseyModelNode) this.model.syncNodeTransform(node);
+    }
+  }
+
+  /**
+   * Choose what the move and rotate tools edit. Editing the model shows it at
+   * rest, out of any animation; animating shows the current animation.
+   */
+  setTransformTarget(target: ModelTransformTarget): void {
+    if (this.transformTarget === target) return;
+    this.transformTarget = target;
+    if (this.model) {
+      if (target === 'model') {
+        this.paused = true;
+        this.model.stopAnimation();
+        this.showRestPose();
+        this.processEventListener('onPause');
+      } else if (this.currentAnimation) {
+        this.model.playAnimation(this.currentAnimation, this.looping);
+      }
+    }
+    this.processEventListener<TabModelViewerStateEventListenerTypes>('onTransformTargetChange', [target]);
+  }
+
+  /** The node `modelNode` is in the model this tab edits (not a supermodel, head or attachment). */
+  isOwnNode(modelNode: KotOR.OdysseyModelNode | undefined): boolean {
+    const name = modelNode?.name?.toLowerCase();
+    return !!name && this.odysseyModel?.nodes.get(name) === modelNode;
+  }
+  /**
+   * Make one edit to the model as an undo step. Edits under the same `key`
+   * close together (typing, scrubbing a value) are one step. `redraw` is what
+   * the view needs afterwards: the node drawn again ('look'), moved
+   * ('place'), the whole model drawn again ('model'), or nothing. Returns why
+   * the edit was refused, if it was.
+   */
+  editModel(
+    key: string,
+    label: string,
+    edit: () => void,
+    redraw: 'look' | 'place' | 'model' | 'none',
+    node?: KotOR.OdysseyModelNode,
+  ): string | undefined {
+    if (!this.odysseyModel) return 'No model is open.';
+    const before = this.undoStack.length;
+    this.captureCoalescedUndo(key, 800, label);
+    try {
+      edit();
+    } catch (e) {
+      if (this.undoStack.length > before) {
+        this.undoStack.pop();
+        this.undoCoalesceKey = null;
+        this.processEventListener('onHistoryChanged', []);
+      }
+      return e instanceof Error ? e.message : String(e);
+    }
+    if (redraw === 'look' && node) this.odysseyModel.markNodeMaterialChanged(node.uuid);
+    else if (redraw === 'place' && node) this.odysseyModel.markNodeTransformChanged(node.uuid);
+    else if (redraw === 'model') void this.showModel(this.odysseyModel, this.viewState());
+    else this.odysseyModel.markMetaChanged(key);
+    this.markModelChanged();
+    this.processEventListener<TabModelViewerStateEventListenerTypes>('onModelEdited', [this]);
+    return undefined;
+  }
+
+  /** Rename one of the model's nodes; it stays selected under its new name. */
+  renameNode(node: KotOR.OdysseyModelNode, name: string): string | undefined {
+    const view = this.viewState();
+    const error = this.editModel(`rename:${node.uuid}`, 'Rename node', () => KotOR.renameNode(this.odysseyModel, node, name), 'none');
+    // Node names key the drawn model: draw it again under the new name.
+    if (!error) void this.showModel(this.odysseyModel, { ...view, nodeName: node.name });
+    return error;
+  }
+
 
   public openFile(file?: EditorFile){
     return new Promise<KotOR.GpuOdysseyModel>( (resolve, reject) => {
@@ -397,50 +501,16 @@ export class TabModelViewerState extends TabState {
             this.mdl.subarray(0, Math.min(512, this.mdl.length)),
           );
           const asciiMdl = /\b(beginmodelgeom|newmodel|# MODEL ASCII)\b/i.test(head);
-          if (asciiMdl) {
-            this.odysseyModel = KotOR.parseOdysseyModelAscii(new TextDecoder("utf-8").decode(this.mdl));
-          } else {
-            this.odysseyModel = new KotOR.OdysseyModel(
+          this.modelFormat = asciiMdl ? 'ascii' : 'binary';
+          const odysseyModel = asciiMdl
+            ? KotOR.parseOdysseyModelAscii(new TextDecoder("utf-8").decode(this.mdl))
+            : new KotOR.OdysseyModel(
               new BinaryReader(response.buffer),
               new BinaryReader((response.buffer2 as Buffer) ?? new Uint8Array(0)),
             );
-          }
-          // The tab advances the model itself (scrubbing, pause) in animate().
-          this.ui3DRenderer.createModel(this.odysseyModel, { animatedByOwner: true }).then((model) => {
-            if(!model){
-              return;
-            }
-            this.model = model;
-            this.editorSync?.dispose();
-            this.editorSync = new KotOR.GpuOdysseyModelEditorSync(model);
-            model.addEventListener('odysseyInstanceReplaced', this.onOdysseyInstanceReplaced as any);
-            this.ui3DRenderer.attachObject(this.model, true);
-
-            this.animations = this.model.odysseyAnimations.slice(0).sort( (a, b) => {
-              return a.name.localeCompare(b.name);
-            });
-
-            this.selectedAnimationIndex = 0;
-            this.currentAnimation = this.animations[this.selectedAnimationIndex];
-            this.paused = true;
-
-            if(model.camerahook){
-              const camera = new KotOR.Gpu.PerspectiveCamera( 75, window.innerWidth / window.innerHeight, 0.1, 1000 );
-              camera.name = model.name;
-              model.camerahook.add(camera);
-              this.ui3DRenderer.attachCamera(camera);
-            }
-            this.ui3DRenderer.sceneGraphManager.rebuild();
-
-            TabModelViewerState.applyModelViewerLayers(this.model, this.modelViewerLayerVisibility, {
-              layoutGroup: this.layout_group,
-              groundMesh: this.groundMesh,
-              lightHelpers: this.ui3DRenderer.group.light_helpers,
-            });
-
-            this.processEventListener('onEditorFileLoad', [this]);
-            this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyframeEditorChange', [this]);
-            resolve(this.model);
+          this.clearUndoHistory();
+          this.showModel(odysseyModel).then((model) => {
+            resolve(model ?? this.model);
           }).catch((err) => {
             console.warn('TabModelViewerState: model build failed', err);
             this.processEventListener('onEditorFileLoad', [this]);
@@ -468,7 +538,7 @@ export class TabModelViewerState extends TabState {
 
   animate(delta: number = 0){
     if(this.model){
-      if(this.currentAnimation != this.model.animationManager.currentAnimation){
+      if(this.transformTarget === 'animation' && this.currentAnimation != this.model.animationManager.currentAnimation){
         this.model.animationManager.currentAnimation = this.currentAnimation;
         this.model.animationManager.currentAnimationState = this.currentAnimationState;
       }
@@ -525,6 +595,8 @@ export class TabModelViewerState extends TabState {
     this.selectedAnimationIndex = index;
     const animation = this.animations[index];
     if(animation){
+      this.transformTarget = 'animation';
+      this.processEventListener<TabModelViewerStateEventListenerTypes>('onTransformTargetChange', ['animation']);
       this.model.playAnimation(animation, this.looping);
       this.currentAnimation = animation;
     }else{
@@ -568,6 +640,7 @@ export class TabModelViewerState extends TabState {
 
   play(){
     if(!this.currentAnimation) return;
+    this.setTransformTarget('animation');
 
     this.paused = false;
     if(this.currentAnimation != this.model.animationManager.currentAnimation){
@@ -780,8 +853,22 @@ export class TabModelViewerState extends TabState {
   private onTransformControlsChange(): void {
     // TransformControls emits change events on hover/axis highlight; only write keys during active drags.
     if (!this.ui3DRenderer.transformControlsDragging) return;
-    if (!this.selectedNode || !this.selectedModelNode || !this.currentAnimation) return;
+    if (!this.selectedNode || !this.selectedModelNode) return;
     if (this.controlMode !== TabModelViewerControlMode.TRANSLATE && this.controlMode !== TabModelViewerControlMode.ROTATE) return;
+
+    if (this.transformTarget === 'model') {
+      // Where the node rests: its own nodes only, not a supermodel's or an attachment's.
+      if (!this.isOwnNode(this.selectedModelNode)) return;
+      if (this.controlMode === TabModelViewerControlMode.TRANSLATE) {
+        KotOR.setNodeRestPosition(this.selectedModelNode, this.selectedNode.position);
+      } else {
+        KotOR.setNodeRestOrientation(this.selectedModelNode, this.selectedNode.quaternion);
+      }
+      this.odysseyModel.markNodeTransformChanged(this.selectedModelNode.uuid);
+      this.markModelChanged();
+      return;
+    }
+    if (!this.currentAnimation) return;
 
     const nodeName = this.selectedModelNode.name;
     if (!nodeName) return;
@@ -953,6 +1040,7 @@ export class TabModelViewerState extends TabState {
       this.selectedKey = undefined;
     }
     if (this.selectedTrack) {
+      this.setTransformTarget('animation');
       const sceneNode = this.findSceneNodeByName(this.selectedTrack.nodeName);
       if (sceneNode) {
         this.allowNonSelectModeSelection = true;
@@ -1209,6 +1297,163 @@ export class TabModelViewerState extends TabState {
       skippedFiles,
       failedFiles,
     }, progress);
+  }
+
+  /** The model as its file holds it: ASCII text, or a binary MDL and its MDX. */
+  private writeModelFiles(): { mdl: Uint8Array; mdx?: Uint8Array } {
+    if (this.modelFormat === 'ascii') {
+      return { mdl: new TextEncoder().encode(KotOR.exportOdysseyModelAscii(this.odysseyModel)) };
+    }
+    return KotOR.OdysseyModelBinaryWriter.write(this.odysseyModel, { preferSourceMdl: false, game: this.binaryGame });
+  }
+
+  /**
+   * Give the model the name of the file it's saved as (its root node and the
+   * nodes named after it follow), so the two never disagree. A filename no
+   * model could be named for leaves the name as it is.
+   */
+  private async followFilename(filename: string): Promise<void> {
+    const name = KotOR.modelFileStem(filename).toLowerCase();
+    if (!this.odysseyModel || KotOR.modelName(this.odysseyModel) === name) return;
+    if (!KotOR.isResRef(name)) {
+      console.warn(`TabModelViewerState: "${name}" can't be a model name; the model keeps its own.`);
+      return;
+    }
+    this.captureUndoSnapshot(undefined, 'Rename model');
+    KotOR.renameModel(this.odysseyModel, name);
+    // Node names key the drawn model: draw it again under the new ones.
+    await this.showModel(this.odysseyModel, { ...this.viewState(), nodeName: undefined });
+  }
+
+  /** Save the model over its file, in the format it was opened in (an MDX beside a binary MDL). */
+  async save(): Promise<boolean> {
+    const file = this.getFile();
+    if (!this.odysseyModel || !file) return false;
+    if (file.archive_path || file.archive_path2 || !file.path) return this.saveAs();
+    try {
+      await this.followFilename(file.getFilename());
+      const files = this.writeModelFiles();
+      if (!(await file.writeBuffer(files.mdl))) return this.saveAs();
+      if (files.mdx && !(await this.writeMdxBeside(file, files.mdx))) {
+        file.unsaved_changes = true;
+        return false;
+      }
+      this.mdl = files.mdl;
+      this.mdx = files.mdx ?? new Uint8Array(0);
+      return true;
+    } catch (e) {
+      console.error('TabModelViewerState.save', e);
+      return false;
+    }
+  }
+
+  /** Write the MDX beside the saved MDL; in a browser without a handle for it, ask where. */
+  private async writeMdxBeside(file: EditorFile, mdx: Uint8Array): Promise<boolean> {
+    if (await file.writeBuffer2(mdx)) return true;
+    if (KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON) return false;
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: `${KotOR.modelFileStem(file.getFilename())}.mdx`,
+        types: [{ description: 'Binary MDX', accept: { 'application/octet-stream': ['.mdx'] } }],
+      });
+      await TabModelViewerState.writeHandle(handle, mdx);
+      file.handle2 = handle;
+      file.buffer2 = mdx;
+      return true;
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') console.error('TabModelViewerState: MDX save failed', e);
+      return false;
+    }
+  }
+
+  /**
+   * Save the model under a new name, in the format it was opened in. The
+   * model takes the new file's name.
+   */
+  async saveAs(): Promise<boolean> {
+    const file = this.getFile();
+    if (!this.odysseyModel || !file) return false;
+    const ascii = this.modelFormat === 'ascii';
+    const ext = ascii ? 'mdl.ascii' : 'mdl';
+    const baseName = KotOR.modelFileStem(file.getFilename()) || KotOR.modelName(this.odysseyModel) || 'model';
+    try {
+      if (KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON) {
+        const result = await dialog.showSaveDialog({
+          title: 'Save Model As',
+          defaultPath: `${baseName}.${ext}`,
+          properties: ['createDirectory'],
+          filters: ascii
+            ? [{ name: 'MDL ASCII', extensions: ['mdl.ascii', 'mdl'] }]
+            : [{ name: 'Binary MDL', extensions: ['mdl'] }],
+        });
+        if (result?.canceled || typeof result?.filePath !== 'string') return false;
+        const mdlPath = result.filePath.replace(/\\/g, '/');
+        await this.followFilename(mdlPath);
+        const files = this.writeModelFiles();
+        await fs.promises.writeFile(mdlPath, files.mdl);
+        let mdxPath: string | undefined;
+        if (files.mdx) {
+          mdxPath = mdlPath.replace(/\.mdl$/i, '') + '.mdx';
+          await fs.promises.writeFile(mdxPath, files.mdx);
+        }
+        this.adoptSavedFile(file, { path: mdlPath, path2: mdxPath, files });
+        return true;
+      }
+
+      // The browser saves one file per picker: the MDL, then its MDX.
+      const handle = await window.showSaveFilePicker({
+        suggestedName: `${baseName}.${ext}`,
+        types: [ascii
+          ? { description: 'MDL ASCII', accept: { 'text/plain': ['.ascii', '.mdl'] } }
+          : { description: 'Binary MDL', accept: { 'application/octet-stream': ['.mdl'] } }],
+      });
+      await this.followFilename(handle.name);
+      const files = this.writeModelFiles();
+      await TabModelViewerState.writeHandle(handle, files.mdl);
+      let handle2: FileSystemFileHandle | undefined;
+      if (files.mdx) {
+        handle2 = await window.showSaveFilePicker({
+          suggestedName: `${KotOR.modelFileStem(handle.name)}.mdx`,
+          types: [{ description: 'Binary MDX', accept: { 'application/octet-stream': ['.mdx'] } }],
+        });
+        await TabModelViewerState.writeHandle(handle2, files.mdx);
+      }
+      this.adoptSavedFile(file, { path: EditorFile.referenceURIForSystemVirtualName(handle.name), handle, handle2, files });
+      return true;
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') console.error('TabModelViewerState.saveAs', e);
+      return false;
+    }
+  }
+
+  private static async writeHandle(handle: FileSystemFileHandle, data: Uint8Array): Promise<void> {
+    const ws = await handle.createWritable();
+    await ws.write(data as BufferSource);
+    await ws.close();
+  }
+
+  /** Point the tab's file at where the model was just saved. */
+  private adoptSavedFile(
+    file: EditorFile,
+    saved: { path: string; path2?: string; handle?: FileSystemFileHandle; handle2?: FileSystemFileHandle; files: { mdl: Uint8Array; mdx?: Uint8Array } },
+  ): void {
+    if (file.getPath()) ForgeState.addRecentFile(EditorFile.From(file));
+    file.archive_path = undefined;
+    file.archive_path2 = undefined;
+    file.useProjectFileSystem = false;
+    file.useGameFileSystem = false;
+    file.mdlAsciiOnly = false;
+    file.handle = saved.handle;
+    file.handle2 = saved.handle2;
+    file.path2 = saved.path2;
+    file.setPath(saved.path);
+    file.buffer = saved.files.mdl;
+    file.buffer2 = saved.files.mdx;
+    file.unsaved_changes = false;
+    this.mdl = saved.files.mdl;
+    this.mdx = saved.files.mdx ?? new Uint8Array(0);
+    this.tabName = file.getFilename();
+    this.editorFileUpdated();
   }
 
   async exportOdysseyModelAscii(): Promise<void> {

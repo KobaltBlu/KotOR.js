@@ -379,6 +379,15 @@ function parentNameOrNull(node: OdysseyModelNode): string {
 
 function emitGeometryControllers(node: OdysseyModelNode, nl: string): string {
   let s = "";
+  // A node read from ASCII holds where it rests in its own fields, with no rest keys.
+  if (!node.controllers.has(OdysseyModelControllerType.Position)) {
+    const p = node.position;
+    s += nl + "  position " + prepareFloat(p.x) + " " + prepareFloat(p.y) + " " + prepareFloat(p.z);
+  }
+  if (!node.controllers.has(OdysseyModelControllerType.Orientation)) {
+    const aa = quaternionToAxisAngle(new Quaternion(node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w));
+    s += nl + "  orientation " + prepareFloat(aa.ax) + " " + prepareFloat(aa.ay) + " " + prepareFloat(aa.az) + " " + prepareFloat(aa.angle);
+  }
   for (const [, c] of node.controllers) {
     const ctrl = c as OdysseyController & {
       type: OdysseyModelControllerType;

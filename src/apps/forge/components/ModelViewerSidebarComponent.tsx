@@ -5,6 +5,7 @@ import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { NodePropertiesPanel } from "@apps/forge/components/tabs/tab-model-viewer/panels/NodePropertiesPanel";
+import { ModelSection } from "@apps/forge/components/tabs/tab-model-viewer/panels/ModelSection";
 
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeSelect, ForgeInput } from "@apps/forge/components/ui";
@@ -30,6 +31,9 @@ export const ModelViewerSidebarComponent = function(props: any){
   const [selectedKeyIndex, setSelectedKeyIndex] = useState<number>(tab.selectedKey?.keyIndex ?? -1);
   const [followCameraHook, setFollowCameraHook] = useState<boolean>(tab.followCameraHook);
   const [selectedCameraHookNode, setSelectedCameraHookNode] = useState<string>('');
+  /** Bumped by each edit, so the panels show the model as it now stands. */
+  const [, setEditCount] = useState(0);
+  const onModelEdited = () => setEditCount((n) => n + 1);
 
   const onNodeSelect = function(node: KotOR.GpuOdysseyNode | undefined, modelNode: KotOR.OdysseyModelNode | undefined){
     setSelectedNode(node);
@@ -68,6 +72,8 @@ export const ModelViewerSidebarComponent = function(props: any){
 
     tab.addEventListener<TabModelViewerStateEventListenerTypes>('onNodeSelect', onNodeSelect);
     tab.addEventListener('onEditorFileLoad', onEditorFileLoad);
+    tab.addEventListener('onEditorFileLoad', onModelEdited);
+    tab.addEventListener<TabModelViewerStateEventListenerTypes>('onModelEdited', onModelEdited);
     tab.addEventListener<TabModelViewerStateEventListenerTypes>('onCameraChange', onCameraChange);
     tab.addEventListener<TabModelViewerStateEventListenerTypes>('onKeyframeEditorChange', onKeyframeEditorChange);
     tab.addEventListener<TabModelViewerStateEventListenerTypes>('onTrackSelectionChange', onKeyframeEditorChange);
@@ -78,6 +84,8 @@ export const ModelViewerSidebarComponent = function(props: any){
       tab.removeEventListener('onNodeSelect', onNodeSelect);
       tab.removeEventListener('onEditorFileLoad', onEditorFileLoad);
       tab.removeEventListener('onCameraChange', onCameraChange);
+      tab.removeEventListener('onEditorFileLoad', onModelEdited);
+      tab.removeEventListener('onModelEdited', onModelEdited);
       tab.removeEventListener('onKeyframeEditorChange', onKeyframeEditorChange);
       tab.removeEventListener('onTrackSelectionChange', onKeyframeEditorChange);
       tab.removeEventListener('onKeySelectionChange', onKeyframeEditorChange);
@@ -148,6 +156,7 @@ export const ModelViewerSidebarComponent = function(props: any){
         />
       </div>
       <div className="mvp-properties-scroll">
+        <ModelSection tab={tab} />
         {selectedNode && selectedModelNode ? (
           <NodePropertiesPanel
             node={selectedNode}
