@@ -28,7 +28,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
- * PlayerControl predicted-position resolve (SetPrecalculatedPosition-style).
+ * PlayerControl predicted-position resolve (precalculated-position style).
  * Mutation-free: returns MovementResult for MovementCommitter.
  *
  * Direct control uses hard creature tests (no soft start-overlap) and

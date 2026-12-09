@@ -156,7 +156,7 @@ export function resolveMasterState(
     return true;
   }
 
-  // Deadlock guard (not in retail ResolveMaster): if the target is already
+  // Deadlock guard (not in the game): if the target is already
   // driving this exact pair as master, yield so both sides do not infinitePause.
   const targetRound = targetCreature.combatRound;
   if(targetRound?.engaged && targetRound?.master && targetRound?.duelPartner === attacker){

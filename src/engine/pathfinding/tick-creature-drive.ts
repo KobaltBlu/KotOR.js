@@ -14,7 +14,7 @@ export {
 
 export { queryDoorCrossing as getDoorCrossed } from "@engine/movement/area-movement-queries";
 
-/** Retail DriveUpdateLocation result codes (action compatibility). */
+/** Drive update result codes (action compatibility). */
 export enum DriveUpdateResult {
   OK = 1,
   ARRIVED = 2,

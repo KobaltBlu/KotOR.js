@@ -5,7 +5,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 
 /**
- * ExecuteCommandBeginConversation → StartDialog ownership.
+ * BeginConversation → StartDialog ownership.
  *
  * The if-condition assigns pCVar8/uVar6 with C short-circuit side effects:
  * 1. listener == player → StartDialog(caller, listener)

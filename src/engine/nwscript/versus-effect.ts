@@ -2,7 +2,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import type { GameEffect } from "@engine/effects/GameEffect";
 
 /**
- * ExecuteCommandVersusEffect.
+ * VersusEffect.
  * Sets race / alignment / trap-versus integers at type-specific slots.
  *
  * @file versus-effect.ts

@@ -44,10 +44,10 @@ export class MiniGameGunBullet extends GameObject {
   /** explode-anim hold before gob destroy. */
   exploding: boolean = false;
 
-  /** GetPreviousPosition → GetPosition segment for HitCheckPart. */
+  /** GetPreviousPosition → GetPosition segment for the part hit test. */
   directionLine: Line3 = new Line3();
   directionLinePoint: Vector3 = new Vector3();
-  /** Last HitCheckPart world hit (explode orient). */
+  /** Last part-hit-test world hit (explode orient). */
   lastHitPoint: Vector3 = new Vector3();
   lastHitNormal: Vector3 = new Vector3();
   private static _hitOut: MGHitCheckOut = {
@@ -106,7 +106,7 @@ export class MiniGameGunBullet extends GameObject {
   }
 
   /**
-   * DoBulletHitCheck / HitCheckBullet — HitCheckPart on hitbullet parts.
+   * Bullet hit check — the part hit test on hitbullet parts.
    */
   doHitCheck(){
     if(this.hit || this.exploding){ return; }
@@ -141,7 +141,7 @@ export class MiniGameGunBullet extends GameObject {
 
   /**
    * HitCheckBullet
-   * segment previous→current vs obstacle part "hitbullet" via HitCheckPart.
+   * segment previous→current vs obstacle part "hitbullet" via the part hit test.
    */
   hitsObstacle(obstacle: MiniGameObstacle): boolean {
     if(!obstacle?.models?.length){ return false; }
@@ -223,7 +223,7 @@ export class MiniGameGunBullet extends GameObject {
       follower: target,
     });
     this.recordHitOn(target);
-    // OnHitBullet(0): script if set, else default damage (TargetType mask) + sound.
+    // OnHitBullet(0): script if set, else default damage (target type mask) + sound.
     target.onHitBullet(this, false);
     // HitCheckBullet plays "explode" for every hit, followers included.
     this.playExplodeThenCull();

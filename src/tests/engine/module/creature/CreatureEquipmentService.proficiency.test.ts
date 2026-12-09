@@ -2,8 +2,8 @@
  * @jest-environment node
  *
  * The most-damaging weapon picker (GN_EquipAppropriateWeapon) must skip
- * weapons the creature lacks the proficiency feats for, like retail
- * CanEquipItem → CheckProficiencies.
+ * weapons the creature lacks the proficiency feats for, as the game's own
+ * proficiency check does.
  */
 import { describe, expect, it, jest } from '@jest/globals';
 

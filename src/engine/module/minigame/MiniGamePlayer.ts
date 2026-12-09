@@ -94,7 +94,7 @@ export class MiniGamePlayer extends GameObject {
   accelPerSec: number;
   /**
    * Dead bit (follower flags & 2) — set before OnDeath runs so a scripted
-   * OnDeath fires once and DoHitCheck stops obstacle / bump checks.
+   * OnDeath fires once and the hit check stops obstacle / bump checks.
    */
   deadBit: boolean = false;
   /** 0x1d4 — set after a damaging bump; Control skips one auto-accel frame. */
@@ -103,7 +103,7 @@ export class MiniGamePlayer extends GameObject {
   lastBulletHit: MGBulletHitInfo = createBulletHitInfo();
   /** Enemy last bumped (last_follower_hit_index) — SWMG_GetLastFollowerHit. */
   lastFollowerHit: any = undefined;
-  /** Bullet fired last by this follower's gun banks (SetBullet on startfire). */
+  /** Bullet fired last by this follower's gun banks (recorded on startfire). */
   lastBulletFired: { damage: number; targetType: number } = { damage: 0, targetType: 0 };
   /** Obstacle last crossed (last_obstacle_hit) — SWMG_GetLastObstacleHit. */
   lastObstacleHit: any = undefined;
@@ -131,7 +131,7 @@ export class MiniGamePlayer extends GameObject {
   origin: { x: number; y: number; z: number };
   /**
    * Target_Offset_X/Y/Z from Load —
-   * local-space aim point for BehaviorTrack / FireGunCallback targeting.
+   * local-space aim point for BehaviorTrack / the fire callback targeting.
    */
   targetOffset: Vector3 = new Vector3();
   /**
@@ -191,7 +191,7 @@ export class MiniGamePlayer extends GameObject {
   trackName: string = '';
   /**
    * bit0 — set by Go, cleared by Stop / ForceSetTrack.
-   * DoHitCheck only runs while the player follower is running.
+   * The hit check only runs while the player follower is running.
    */
   running: boolean = false;
   /** True when `track` was created for this follower (must dispose with follower). */
@@ -204,7 +204,7 @@ export class MiniGamePlayer extends GameObject {
   /** SetSpeed / Go — PlayAnimation("track", speed * 0.01). */
   trackAnimRate: number = 0;
   /**
-   * Model world position at start of update — DoObstacleHitCheck segment start
+   * Model world position at start of update — the obstacle hit check segment start
    * (follower GetPreviousPosition → GetPosition).
    */
   hitModelSegFrom: Vector3 = new Vector3();
@@ -378,7 +378,7 @@ export class MiniGamePlayer extends GameObject {
 
   /**
    * Target_Offset aim point — model world position + local offset rotated
-   * by model world orientation (BehaviorTrack / FireGunCallback).
+   * by model world orientation (BehaviorTrack / the fire callback).
    */
   getTargetAimPoint(out: Vector3 = new Vector3()): Vector3 {
     const model =
@@ -422,7 +422,7 @@ export class MiniGamePlayer extends GameObject {
     this.invince -= delta;
     if(this.invince < 0) this.invince = 0;
 
-    // Capture model world pos before motion — DoObstacleHitCheck segment start.
+    // Capture model world pos before motion — the obstacle hit check segment start.
     this.getHitModelWorld(this.hitModelSegFrom);
     this.hitModelSegReady = true;
 
@@ -621,7 +621,7 @@ export class MiniGamePlayer extends GameObject {
 
   /**
    * OnDeath.
-   * skipScript=true = DefaultImpl path (OnDeath(1)).
+   * skipScript=true = default path (OnDeath(1)).
    */
   die(skipScript: boolean = false){
     if(!this.alive){ return; }
@@ -772,7 +772,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * AdjustHitPoints — queue hp_adjust then OnDamage(0).
    * SetFollowerHitPoints → SetHitPoints (nAbsolute path; only if nHP > 0).
-   * ExecuteCommand Adjust pops one int only — nAbsolute is unused by Adjust.
+   * The Adjust script command pops one int only — nAbsolute is unused by Adjust.
    */
   adjustHitPoints(nHP = 0, nAbsolute = 0){
     if(nAbsolute){
@@ -831,7 +831,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * TSL-only swoop hop: prefer OnBrake (211TEL OnBrake=onjump → SWMG_SetJumpSpeed),
    * else OnFire for K1-style bindings; else PLAYER_JUMP_SPEED.
-   * K1 HandleInputEvent always Fire (guns) — no jumpSpeed.
+   * K1 input handling always Fire (guns) — no jumpSpeed.
    */
   jump(){
     if(GameState.GameKey != GameEngineType.TSL){ return; }
@@ -1282,7 +1282,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * World position of primary follower model (or container) for HitCheckPart segments.
+   * World position of primary follower model (or container) for the part hit test segments.
    */
   getHitModelWorld(out: Vector3): Vector3 {
     const model = this.models?.[0];
@@ -1309,8 +1309,8 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * DoObstacleHitCheck
-   * Requires obstacle Gob "hitbump" part + follower models.size != 0, then HitCheckPart.
+   * Obstacle hit check
+   * Requires obstacle Gob "hitbump" part + follower models.size != 0, then the part hit test.
    * No proximity fallback (that falsely killed turret players with large Sphere_Radius).
    */
   tryHitObstacle(obstacle: MiniGameObstacle){
@@ -1320,7 +1320,7 @@ export class MiniGamePlayer extends GameObject {
     if(!this.alive || this.deadBit){ return; }
     if(!obstacle){ return; }
     if(!obstacle.models?.length){ return; }
-    // DoObstacleHitCheck requires follower models.size != 0.
+    // The obstacle hit check requires follower models.size != 0.
     if(!this.models?.length){ return; }
 
     let hit = false;
@@ -2011,7 +2011,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * OnHitBullet for a minigame object.
    * param 0: run OnHitBullet script if set (return).
-   * param 1 / no script: AdjustHitPoints(-damage) when TargetType & bullet target,
+   * param 1 / no script: AdjustHitPoints(-damage) when target type & bullet target,
    * then Collision_Sound 3D one-shot at the hit point. Not gated by invulnerability.
    */
   onHitBullet( bullet?: MiniGameGunBullet, skipScript: boolean = false ){
@@ -2188,7 +2188,7 @@ export class MiniGamePlayer extends GameObject {
   /**
    * OnHitObstacle
    * param 0: try OnHitObstacle script; else stop anims, dead bit, OnDeath(0).
-   * param 1 (SWMG_OnObstacleHit DefaultImpl): skip script → OnDeath(0).
+   * param 1 (SWMG_OnObstacleHit default): skip script → OnDeath(0).
    */
   onHitObstacle( obstacle: MiniGameObstacle, skipScript: boolean = false ){
     if(!skipScript){

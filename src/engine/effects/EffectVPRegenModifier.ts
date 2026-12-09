@@ -2,7 +2,7 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
- * EffectVPRegenModifier — type 0x71 (ExecuteCommandEffectVPRegenModifier).
+ * EffectVPRegenModifier — type 0x71 (script command EffectVPRegenModifier).
  * int[0] = vitality/HP regen modifier amount.
  *
  * @file EffectVPRegenModifier.ts

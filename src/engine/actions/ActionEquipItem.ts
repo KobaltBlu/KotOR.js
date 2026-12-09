@@ -37,7 +37,7 @@ export class ActionEquipItem extends Action {
       const item = this.getParameter<Item>(0);
       const slot = this.getParameter<ModuleCreatureArmorSlot>(1);
       const instant = !!this.getParameter<number>(2);
-      // RunEquip → CanEquipItem: refuse items the creature lacks the
+      // Equipping refuses items the creature lacks the
       // proficiency feats or use limits for.
       if(!canCreatureEquipItem(this.owner, item)){
         return ActionStatus.FAILED;

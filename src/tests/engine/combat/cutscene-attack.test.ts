@@ -451,7 +451,7 @@ describe('queue cutscene attacks schedule gate', () => {
   });
 
   it('does not rewrite self target to party[0]', () => {
-    // ExecuteCommandCutsceneAttack passes oTarget through unchanged
+    // CutsceneAttack passes oTarget through unchanged
     const resolveCutsceneTarget = (target: unknown, self: unknown) => {
       if(!target) return undefined;
       return target; // no self → party[0]

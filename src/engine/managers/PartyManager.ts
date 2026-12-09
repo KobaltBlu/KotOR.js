@@ -1749,7 +1749,7 @@ export class PartyManager {
   }
 
   /**
-   * TSL RebuildPartyTable @ ExecuteCommandRebuildPartyTable
+   * TSL RebuildPartyTable @ RebuildPartyTable
    * rebind NPC/PUP object caches by companion tag when the NPC/PUP is available.
    */
   static RebuildPartyTable(): void {

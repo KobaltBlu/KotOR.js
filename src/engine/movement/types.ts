@@ -66,7 +66,7 @@ export enum MovementStatus {
 }
 
 /**
- * Retail DriveUpdateLocation / WalkUpdateLocation numeric results.
+ * Drive / walk update numeric results.
  * Translate only at action compatibility boundaries.
  */
 export enum DriveUpdateResultCompat {

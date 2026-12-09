@@ -266,7 +266,7 @@ export class Area extends GameObject {
   areaOfEffects: AreaEffect[] = [];
   /**
    * game_objects — X-sorted for GetNearestObject spiral
-   * (GetFirstObjectIndiceByX / ExecuteCommandGetNearestObject).
+   * (GetFirstObjectIndiceByX / GetNearestObject).
    */
   gameObjects: GameObject[] = [];
   /** When true, gameObjects must be rebuilt before nearest queries. */

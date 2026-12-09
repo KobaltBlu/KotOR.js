@@ -129,7 +129,7 @@ describe('OnHitBullet default (SWMG_OnBulletHit) — C1', () => {
     expect(p.hit_points).toBe(10);
   });
 
-  it('damage is gated by TargetType mask, not by invulnerability', () => {
+  it('damage is gated by target type mask, not by invulnerability', () => {
     const p = makePlayer();
     p.invince = 5;
     p.lastBulletHit.damage = 4;
@@ -213,7 +213,7 @@ describe('Player acceleration — H2', () => {
   });
 });
 
-describe('DoFollowerHitCheck — H3', () => {
+describe('Follower hit check — H3', () => {
   function makeBumpPlayer(){
     const p = makePlayer();
     const model = new Node();

@@ -1,5 +1,5 @@
 /**
- * HitCheckPart stand-in for minigame collisions.
+ * Part hit test for minigame collisions.
  * World segment → gob local → bounding-sphere cull → part mesh triangles → world hit.
  *
  * Triangle tests read each part node's MDL geometry (node-local vertices and
@@ -79,7 +79,7 @@ export function hitCheckPart(
     root.updateMatrixWorld(true);
   }
 
-  // Local-space BS cull (SphereIntersect after inverse-orient).
+  // Local-space BS cull (sphere test after inverse-orient).
   _inv.fromArray(root.matrixWorld.elements as number[]).invert();
   _localFrom.copy(fromWorld).applyMatrix4(_inv);
   _localTo.copy(toWorld).applyMatrix4(_inv);

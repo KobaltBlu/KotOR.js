@@ -218,7 +218,7 @@ export class MenuContainer extends GameMenu {
     }
   }
 
-  /** HandleInputEvent OK in take mode — loot all and close. */
+  /** Input handling OK in take mode — loot all and close. */
   takeAllItems(){
     this.LB_ITEMS.setItems([]);
     if(

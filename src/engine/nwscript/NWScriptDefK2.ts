@@ -1552,7 +1552,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // ExecuteCommandActionPauseConversation — sets
+      // ActionPauseConversation — sets
       // immediately (does not AddAction). Resume stays queued.
       GameState.CutsceneManager.pauseConversation();
     }
@@ -4439,7 +4439,7 @@ NWScriptDefK2.Actions = {
   590: {
     comment: '590: adjusts a followers hit points, can specify the absolute value to set to\nSWMG_AdjustFollowerHitPoints',
     name: 'SWMG_AdjustFollowerHitPoints',
-    // ExecuteCommand — no StackPushInteger (VOID).
+    // Returns nothing (VOID).
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
     action: undefined
@@ -5236,7 +5236,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.EFFECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // ExecuteCommandEffectWhirlwind — SetState int0=10
+      // EffectWhirlwind — SetState int0=10
       const effect = new GameState.GameEffectFactory.EffectSetState();
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
@@ -5747,7 +5747,7 @@ NWScriptDefK2.Actions = {
     comment: 'FAK-OEI 12/15/2003\n771: Get the number of components for an item',
     name: 'GetItemComponent',
     type: NWScriptDataType.INTEGER,
-    // nss/object pop (ExecuteCommandGetChemical pattern). Aspyr command table
+    // nss/object pop (GetChemical pattern). Aspyr command table
     // aliases 771→GetGold — KotOR.js returns party PT_ITEM_COMPONENT (intended).
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, _args: [GameObject]){
@@ -5785,7 +5785,7 @@ NWScriptDefK2.Actions = {
     comment: 'FAK-OEI 12/15/2003\n774: Get the number of chemicals for an item',
     name: 'GetChemicals',
     type: NWScriptDataType.INTEGER,
-    // ExecuteCommandGetChemical — creature GetChemical / placeable chem stack.
+    // GetChemical — creature GetChemical / placeable chem stack.
     // KotOR.js stockpile is PartyManager.ChemicalCount (PT_ITEM_CHEMICAL).
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, _args: [GameObject]){
@@ -5796,7 +5796,7 @@ NWScriptDefK2.Actions = {
     comment: 'FAK-OEI 12/15/2003\n775: Get the number of chemicals for an item in pieces',
     name: 'GetChemicalPieceValue',
     type: NWScriptDataType.INTEGER,
-    // ExecuteCommandGetChemicalPieceValue — GetCost / 0x14.
+    // GetChemicalPieceValue — GetCost / 0x14.
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isItem(args[0])){
@@ -5882,7 +5882,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.EFFECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // ExecuteCommandEffectCrush — SetState type 0x08, int0=0x0F
+      // EffectCrush — SetState type 0x08, int0=0x0F
       const effect = new GameState.GameEffectFactory.EffectSetState();
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
@@ -6080,7 +6080,7 @@ NWScriptDefK2.Actions = {
     }
   },
   795: {
-    comment: 'DJS-OEI 1/29/2004\n795: Gets the PC\'s influence on the alignment of a CNPC.\nParameters:\nnNPC - NPC_* constant identifying the CNPC we\'re interested in.\nRetail ExecuteCommandInfluence does not gate on IsAvailable (NSS text differs).\nAmbivalent (unset) returns -1.',
+    comment: 'DJS-OEI 1/29/2004\n795: Gets the PC\'s influence on the alignment of a CNPC.\nParameters:\nnNPC - NPC_* constant identifying the CNPC we\'re interested in.\nThe game does not gate on IsAvailable (NSS text differs).\nAmbivalent (unset) returns -1.',
     name: 'GetInfluence',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
@@ -6180,7 +6180,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.FLOAT ],
     action: function(this: NWScriptInstance, args: [number]){
-      // TSL ExecuteCommandSWMG_SetJumpSpeed
+      // TSL SWMG_SetJumpSpeed
       const mg = GameState.module?.area?.miniGame;
       if(mg){ mg.setJumpSpeed(args[0]); }
     }
@@ -6447,7 +6447,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.EFFECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // ExecuteCommandEffectForceSight — type 0x72
+      // EffectForceSight — type 0x72
       const effect = new GameState.GameEffectFactory.EffectForceSight();
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
@@ -6472,7 +6472,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.VECTOR ],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      // TSL ExecuteCommandSWMG_PlayerApplyForce — jumpSpeed = vector.z
+      // TSL SWMG_PlayerApplyForce — jumpSpeed = vector.z
       const mg = GameState.module?.area?.miniGame;
       if(!mg){ return; }
       const v = args[0];
@@ -6795,7 +6795,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // ExecuteCommandActionSwitchWeapons → AddAction(0x47)
+      // ActionSwitchWeapons → AddAction(0x47)
       if(!isCreature(this.caller)){
         return;
       }
@@ -6929,7 +6929,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      // ExecuteCommandDisplayDatapad — SetLocalBoolean(0x5E), DescIdentified → datapad_p
+      // DisplayDatapad — SetLocalBoolean(0x5E), DescIdentified → datapad_p
       if(!isItem(args[0])){
         return;
       }

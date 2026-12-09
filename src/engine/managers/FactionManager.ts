@@ -368,7 +368,7 @@ export class FactionManager {
   }
 
   /**
-   * Resolve the area used by ExecuteCommandChangeByFaction.
+   * Resolve the area used by ChangeByFaction.
    * Caller may be a creature/object (→ GetArea) or the area itself.
    */
   static resolveCallerArea(caller: GameObject | undefined): Area | undefined {
@@ -380,7 +380,7 @@ export class FactionManager {
   }
 
   /**
-   * ExecuteCommandChangeByFaction
+   * ChangeByFaction
    * ChangeFactionByFaction / SurrenderByFaction.
    *
    * All creatures in the caller's area whose FactionID matches `fromFactionId`

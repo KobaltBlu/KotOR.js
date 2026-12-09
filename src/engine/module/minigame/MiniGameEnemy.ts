@@ -112,7 +112,7 @@ export class MiniGameEnemy extends GameObject {
   lastBulletHit: MGBulletHitInfo = createBulletHitInfo();
   /** last_follower_hit_index — the player that bumped this enemy. */
   lastFollowerHit: any = undefined;
-  /** Bullet fired last by this follower's gun banks (SetBullet on startfire). */
+  /** Bullet fired last by this follower's gun banks (recorded on startfire). */
   lastBulletFired: { damage: number; targetType: number } = { damage: 0, targetType: 0 };
   /** OnAnimKeyEvent custom_* suffix / model — SWMG_GetLastEvent(ModelName). */
   mgLastEvent: string = '';
@@ -222,7 +222,7 @@ export class MiniGameEnemy extends GameObject {
     this.invince -= delta;
     if(this.invince < 0) this.invince = 0;
 
-    // Previous-frame model position — DoFollowerHitCheck swept test start.
+    // Previous-frame model position — the follower hit check swept test start.
     this.getHitModelWorld(this.prevHitModelWorld);
     this.prevHitModelReady = true;
 
@@ -549,7 +549,7 @@ export class MiniGameEnemy extends GameObject {
 
   /**
    * OnDeath.
-   * skipScript=true = DefaultImpl path (OnDeath(1)).
+   * skipScript=true = default path (OnDeath(1)).
    */
   die(skipScript: boolean = false){
     if(!this.alive){ return; }
@@ -700,7 +700,7 @@ export class MiniGameEnemy extends GameObject {
   /**
    * OnHitBullet for a minigame object.
    * param 0: OnHitBullet script if set. param 1 / no script: AdjustHitPoints(-damage)
-   * when TargetType (ENEMY) & bullet target, then Collision_Sound 3D one-shot.
+   * when target type (ENEMY) & bullet target, then Collision_Sound 3D one-shot.
    */
   onHitBullet(bullet?: any, skipScript: boolean = false){
     if(!skipScript){
@@ -755,7 +755,7 @@ export class MiniGameEnemy extends GameObject {
 
   /**
    * OnHitObstacle — script if set (param 0); else OnDeath(0).
-   * skipScript=true = SWMG_OnObstacleHit DefaultImpl (param 1).
+   * skipScript=true = SWMG_OnObstacleHit default (param 1).
    */
   onHitObstacle(skipScript: boolean = false){
     if(!skipScript){
