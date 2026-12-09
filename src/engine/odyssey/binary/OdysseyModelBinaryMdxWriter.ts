@@ -4,11 +4,9 @@ import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
 import {
-  alignTo16,
   MDX_SENTINEL_NON_SKIN,
   MDX_SENTINEL_SKIN,
 } from "@engine/odyssey/binary/OdysseyModelBinaryLayout";
-import { BinaryWriter } from "@core/binary/BinaryWriter";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 
 type MdxMeshEntry = {
@@ -17,7 +15,7 @@ type MdxMeshEntry = {
 };
 
 /**
- * Builds an MDX blob: per-mesh interleaved vertex data, sentinel row, 16-byte alignment between meshes.
+ * Builds an MDX blob: per-mesh interleaved vertex data, an end row, and a gap between meshes.
  */
 export class OdysseyModelBinaryMdxWriter {
   static write(model: OdysseyModel): Uint8Array {
@@ -26,7 +24,9 @@ export class OdysseyModelBinaryMdxWriter {
       return new Uint8Array(0);
     }
 
-    const writer = new BinaryWriter();
+    // Each mesh's rows go in a block of their own, joined once at the end.
+    const blocks: Uint8Array[] = [];
+    let length = 0;
     for (let i = 0; i < meshes.length; i++) {
       const { mesh, isSkin } = meshes[i];
       const stride = mesh.MDXDataSize || this.inferStride(mesh);
@@ -34,28 +34,43 @@ export class OdysseyModelBinaryMdxWriter {
         continue;
       }
 
-      mesh.MDXNodeDataOffset = writer.tell();
-      this.writeMeshVertices(writer, mesh, stride);
-
-      const sentinel = isSkin ? MDX_SENTINEL_SKIN : MDX_SENTINEL_NON_SKIN;
-      writer.writeSingle(sentinel);
-      writer.writeSingle(0);
-      writer.writeSingle(0);
-      const padFloats = (stride / 4) - 3;
-      for (let p = 0; p < padFloats; p++) {
-        writer.writeSingle(0);
+      // Meshes are spaced as the original tools did: as many bytes as the
+      // last one ran past a 16-byte boundary (not a true alignment).
+      const gap = length % 16;
+      if (blocks.length && gap) {
+        blocks.push(new Uint8Array(gap));
+        length += gap;
       }
 
-      const isLast = i === meshes.length - 1;
-      if (!isLast) {
-        const aligned = alignTo16(writer.tell());
-        while (writer.tell() < aligned) {
-          writer.writeByte(0);
+      const block = new Uint8Array((mesh.verticesCount + 1) * stride);
+      mesh.MDXNodeDataOffset = length;
+      this.writeMeshVertices(block, mesh, stride);
+
+      // The end row: the sentinel in the position, zero elsewhere, but a
+      // skin's first bone weight is one.
+      const end = new DataView(block.buffer, mesh.verticesCount * stride, stride);
+      const sentinel = isSkin ? MDX_SENTINEL_SKIN : MDX_SENTINEL_NON_SKIN;
+      end.setFloat32(0, sentinel, true);
+      end.setFloat32(4, sentinel, true);
+      end.setFloat32(8, sentinel, true);
+      if (isSkin && mesh instanceof OdysseyModelNodeSkin) {
+        const weightAt = mesh.MDXBoneWeightOffset;
+        if (weightAt >= 12 && weightAt + 4 <= stride) {
+          end.setFloat32(weightAt, 1, true);
         }
       }
+
+      blocks.push(block);
+      length += block.length;
     }
 
-    return writer.buffer.subarray(0, writer.tell());
+    const out = new Uint8Array(length);
+    let at = 0;
+    for (const block of blocks) {
+      out.set(block, at);
+      at += block.length;
+    }
+    return out;
   }
 
   private static collectMeshes(model: OdysseyModel): MdxMeshEntry[] {
@@ -82,6 +97,10 @@ export class OdysseyModelBinaryMdxWriter {
     if (model.rootNode) {
       walk(model.rootNode);
     }
+    // Plain meshes go in name-table order, then skins in tree order.
+    const nameOrder = (entry: MdxMeshEntry) =>
+      typeof entry.mesh.nameIndex === "number" ? entry.mesh.nameIndex : Number.MAX_SAFE_INTEGER;
+    nonSkin.sort((a, b) => nameOrder(a) - nameOrder(b));
     return [...nonSkin, ...skin];
   }
 
@@ -110,22 +129,22 @@ export class OdysseyModelBinaryMdxWriter {
   }
 
   private static writeMeshVertices(
-    writer: BinaryWriter,
+    block: Uint8Array,
     mesh: OdysseyModelNodeMesh,
     stride: number,
   ): void {
     const flags = mesh.MDXDataBitmap;
     const n = mesh.verticesCount;
-    const row = new Uint8Array(stride);
-    const dv = new DataView(row.buffer);
+    const dv = new DataView(block.buffer, block.byteOffset, block.byteLength);
+    let rowAt = 0;
 
     const putF32 = (byteOff: number, value: number) => {
       if (byteOff < 0 || byteOff + 4 > stride) return;
-      dv.setFloat32(byteOff, value, true);
+      dv.setFloat32(rowAt + byteOff, value, true);
     };
 
     for (let i = 0; i < n; i++) {
-      row.fill(0);
+      rowAt = i * stride;
       const vi = i * 3;
       const ui = i * 2;
 
@@ -183,8 +202,6 @@ export class OdysseyModelBinaryMdxWriter {
         putF32(mesh.MDXBoneIndexOffset + 8, mesh.boneIdx[wi + 2] ?? 0);
         putF32(mesh.MDXBoneIndexOffset + 12, mesh.boneIdx[wi + 3] ?? 0);
       }
-
-      writer.writeBytes(row);
     }
   }
 

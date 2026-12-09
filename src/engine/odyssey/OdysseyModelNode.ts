@@ -1,3 +1,4 @@
+import type { OdysseyNodeControllerSource } from "@engine/odyssey/binary/OdysseyModelControllerDecoder";
 import { Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -26,12 +27,15 @@ export class OdysseyModelNode {
   children: OdysseyModelNode[] = [];
   childOffsets: Uint32Array;
   controllers: Map<OdysseyModelControllerType, OdysseyController> = new Map();
+  /** The controllers as read from a binary model, in file order (see the binary writer). */
+  controllerSource?: OdysseyNodeControllerSource;
 
   roomStatic: boolean = true;
   position: Vector3 = new Vector3(0, 0, 0);
   quaternion: Quaternion = new Quaternion(0, 0, 0, 1);
   nodeNumber: number;
   nameIndex: number;
+  /** Where the node's header was in the binary file it was read from. */
   nodePosition: number;
   name: string;
   padding: number;

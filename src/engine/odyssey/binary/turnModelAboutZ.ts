@@ -203,12 +203,26 @@ export function unpackQuaternion(packed: number): [number, number, number, numbe
 
 export function packQuaternion([x, y, z, w]: [number, number, number, number]): number {
   // w is implied positive: flip the sign of the whole when it isn't.
-  if(w < 0){ x = -x; y = -y; z = -z; }
-  const clamp = (v: number, max: number) => Math.max(0, Math.min(max, Math.round(v)));
-  const px = clamp((x + 1) * 1023, QUAT_X_MASK);
-  const py = clamp((y + 1) * 1023, QUAT_Y_MASK);
-  const pz = clamp((z + 1) * 511, QUAT_Z_MASK);
-  return (px | (py << QUAT_Y_SHIFT) | (pz << QUAT_Z_SHIFT)) >>> 0;
+  if(w < 0){ x = -x; y = -y; z = -z; w = -w; }
+  const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
+  const bx = Math.round((x + 1) * 1023), by = Math.round((y + 1) * 1023), bz = Math.round((z + 1) * 511);
+  // Nearest rounding can land just inside or outside the unit sphere and so
+  // change the implied w; take the neighbouring code that unpacks closest.
+  let best = 0, bestError = Infinity;
+  for(let dz = 0; dz <= 2; dz++){
+    for(let dy = 0; dy <= 2; dy++){
+      for(let dx = 0; dx <= 2; dx++){
+        const px = clamp(bx + (dx === 2 ? -1 : dx), QUAT_X_MASK);
+        const py = clamp(by + (dy === 2 ? -1 : dy), QUAT_Y_MASK);
+        const pz = clamp(bz + (dz === 2 ? -1 : dz), QUAT_Z_MASK);
+        const packed = (px | (py << QUAT_Y_SHIFT) | (pz << QUAT_Z_SHIFT)) >>> 0;
+        const [ux, uy, uz, uw] = unpackQuaternion(packed);
+        const error = (ux - x) ** 2 + (uy - y) ** 2 + (uz - z) ** 2 + (uw - w) ** 2;
+        if(error < bestError){ best = packed; bestError = error; }
+      }
+    }
+  }
+  return best;
 }
 
 function turnBounds(view: DataView, base: number, turn: Turn): void {

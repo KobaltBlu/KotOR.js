@@ -62,6 +62,8 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
   diffuse: Color;
   ambient: Color;
   transparencyHint: boolean;
+  /** The transparency hint as the file stored it (some hold values above one). */
+  transparencyHintValue?: number;
   textureMap1: string;
   textureMap2: string;
   textureMap3: string;
@@ -194,7 +196,8 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
     this.diffuse = new Color(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
     this.ambient = new Color(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
 
-    this.transparencyHint = this.odysseyModel.mdlReader.readUInt32() ? true : false;
+    this.transparencyHintValue = this.odysseyModel.mdlReader.readUInt32();
+    this.transparencyHint = this.transparencyHintValue ? true : false;
 
     this.textureMap1 = mdlStringCleaner(this.odysseyModel.mdlReader.readChars(32));
     this.textureMap2 = mdlStringCleaner(this.odysseyModel.mdlReader.readChars(32));
