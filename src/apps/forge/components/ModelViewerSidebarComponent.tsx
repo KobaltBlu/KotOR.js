@@ -3,6 +3,8 @@ import { TabModelViewerState, TabModelViewerStateEventListenerTypes } from "@app
 import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
 
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
+import type { SceneGraphNode } from "@apps/forge/SceneGraphNode";
+import type { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { NodePropertiesPanel } from "@apps/forge/components/tabs/tab-model-viewer/panels/NodePropertiesPanel";
 import { ModelSection } from "@apps/forge/components/tabs/tab-model-viewer/panels/ModelSection";
@@ -144,6 +146,44 @@ export const ModelViewerSidebarComponent = function(props: any){
     tab.setFollowCameraHook(enabled);
   };
 
+  /** The model node a scene row shows, if it's one of the edited model's own. */
+  const ownNode = (row: SceneGraphNode): KotOR.OdysseyModelNode | undefined => {
+    const modelNode = row?.data?.odysseyModelNode as KotOR.OdysseyModelNode | undefined;
+    return tab.isOwnNode(modelNode) ? modelNode : undefined;
+  };
+  const report = (error: string | undefined) => { if (error) window.alert(error); };
+
+  const nodeMenu = (row: SceneGraphNode): ContextMenuItem[] | undefined => {
+    const node = ownNode(row);
+    if (!node) return undefined;
+    const isRoot = node === tab.odysseyModel?.rootNode;
+    const kinds: [KotOR.NewNodeKind, string][] = [['dummy', 'Dummy'], ['light', 'Light'], ['emitter', 'Emitter'], ['reference', 'Reference']];
+    return [
+      { id: 'add', label: 'Add Child', submenu: kinds.map(([kind, label]) => ({ id: `add-${kind}`, label, onClick: () => report(tab.addNode(node, kind)) })) },
+      { id: 'duplicate', label: 'Duplicate', disabled: isRoot, onClick: () => report(tab.duplicateNode(node)) },
+      { id: 'sep1', separator: true },
+      { id: 'cut', label: 'Cut', disabled: isRoot, onClick: () => report(tab.cutNode(node)) },
+      { id: 'copy', label: 'Copy', disabled: isRoot, onClick: () => report(tab.copyNode(node)) },
+      { id: 'paste', label: 'Paste as Child', disabled: !TabModelViewerState.nodeClipboard, onClick: () => report(tab.pasteNode(node)) },
+      { id: 'sep2', separator: true },
+      { id: 'delete', label: 'Delete', disabled: isRoot, onClick: () => report(tab.deleteNode(node)) },
+    ];
+  };
+
+  const nodeDrag = {
+    canDrag: (row: SceneGraphNode) => { const node = ownNode(row); return !!node && node !== tab.odysseyModel?.rootNode; },
+    canDrop: (dragged: SceneGraphNode, target: SceneGraphNode) => {
+      const node = ownNode(dragged);
+      const parent = ownNode(target);
+      return !!node && !!parent && !KotOR.isWithin(parent, node) && node.parent !== parent;
+    },
+    drop: (dragged: SceneGraphNode, target: SceneGraphNode) => {
+      const node = ownNode(dragged);
+      const parent = ownNode(target);
+      if (node && parent) report(tab.reparentNode(node, parent));
+    },
+  };
+
   return (
     <div className="mvp-sidebar">
       <div className="mvp-scene-outliner">
@@ -153,6 +193,8 @@ export const ModelViewerSidebarComponent = function(props: any){
         <SceneGraphTreeView
           manager={tab.ui3DRenderer.sceneGraphManager}
           listStyle={{ height: '200px', overflow: 'auto' }}
+          nodeMenu={nodeMenu}
+          nodeDrag={nodeDrag}
         />
       </div>
       <div className="mvp-properties-scroll">

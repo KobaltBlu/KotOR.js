@@ -477,6 +477,66 @@ export class TabModelViewerState extends TabState {
     return error;
   }
 
+  /** Nodes copied in any model tab, to paste in this one or another. */
+  static nodeClipboard: { mdl: Uint8Array; mdx: Uint8Array; name: string } | undefined;
+
+  /**
+   * Change the model's node tree as one undo step, then draw the model again
+   * with `select` (the node the change made or moved) selected.
+   */
+  private editTree(label: string, edit: () => KotOR.OdysseyModelNode | undefined): string | undefined {
+    const view = this.viewState();
+    let selected: KotOR.OdysseyModelNode | undefined;
+    const error = this.editModel(`tree:${++this.treeEdits}`, label, () => { selected = edit(); }, 'none');
+    if (!error) void this.showModel(this.odysseyModel, { ...view, nodeName: selected?.name ?? view.nodeName });
+    return error;
+  }
+  private treeEdits = 0;
+
+  addNode(parent: KotOR.OdysseyModelNode, kind: KotOR.NewNodeKind): string | undefined {
+    return this.editTree(`Add ${kind}`, () => KotOR.addNode(this.odysseyModel, parent, kind));
+  }
+
+  deleteNode(node: KotOR.OdysseyModelNode): string | undefined {
+    const parent = node.parent;
+    return this.editTree('Delete node', () => { KotOR.deleteNode(this.odysseyModel, node); return parent; });
+  }
+
+  duplicateNode(node: KotOR.OdysseyModelNode): string | undefined {
+    return this.editTree('Duplicate node', () => KotOR.duplicateNode(this.odysseyModel, node));
+  }
+
+  /** Move `node` under `parent`, at `index` among its children (the end when left out). */
+  reparentNode(node: KotOR.OdysseyModelNode, parent: KotOR.OdysseyModelNode, index?: number): string | undefined {
+    if (node.parent === parent && index === undefined) return undefined;
+    return this.editTree('Move node', () => { KotOR.reparentNode(this.odysseyModel, node, parent, index); return node; });
+  }
+
+  copyNode(node: KotOR.OdysseyModelNode): string | undefined {
+    try {
+      const copy = KotOR.copyNodeTree(this.odysseyModel, node);
+      const written = KotOR.OdysseyModelBinaryWriter.write(copy, { preferSourceMdl: false, game: copy.engine });
+      TabModelViewerState.nodeClipboard = { mdl: written.mdl, mdx: written.mdx, name: node.name };
+      return undefined;
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  cutNode(node: KotOR.OdysseyModelNode): string | undefined {
+    return this.copyNode(node) ?? this.deleteNode(node);
+  }
+
+  /** Paste the copied nodes under `parent`. */
+  pasteNode(parent: KotOR.OdysseyModelNode): string | undefined {
+    const clip = TabModelViewerState.nodeClipboard;
+    if (!clip) return 'Nothing has been copied.';
+    return this.editTree('Paste node', () => {
+      const copy = KotOR.OdysseyModel.FromBuffers(clip.mdl, clip.mdx, { preserveSourceBinary: false });
+      return KotOR.pasteNodeTree(this.odysseyModel, parent, copy, clip.name);
+    });
+  }
+
 
   public openFile(file?: EditorFile){
     return new Promise<KotOR.GpuOdysseyModel>( (resolve, reject) => {

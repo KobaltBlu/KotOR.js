@@ -6,7 +6,7 @@ import { ForgeTreeView } from "@apps/forge/components/treeview/ForgeTreeView";
 import { ListItemNode } from "@apps/forge/components/treeview/ListItemNode";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
-import { useContextMenu } from "@apps/forge/components/common/ContextMenu";
+import { useContextMenu, type ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { selectionMenuItems } from "@apps/forge/components/tabs/tab-module-editor/selectionMenuItems";
 import { GroupType } from "@apps/forge/UI3DRenderer";
 import * as KotOR from "@apps/forge/KotOR";
@@ -19,7 +19,18 @@ export interface SceneGraphTreeViewProps {
   /** When set, only show this group type (and its children). */
   typeFilter?: GroupType | '';
   tab?: TabModuleEditorState;
+  /** Right-click items for rows that aren't module objects (e.g. a model's nodes). */
+  nodeMenu?: (node: SceneGraphNode) => ContextMenuItem[] | undefined;
+  /** Rows that can be dragged onto other rows, and what dropping one does. */
+  nodeDrag?: {
+    canDrag: (node: SceneGraphNode) => boolean;
+    canDrop: (dragged: SceneGraphNode, target: SceneGraphNode) => boolean;
+    drop: (dragged: SceneGraphNode, target: SceneGraphNode) => void;
+  };
 }
+
+/** The row being dragged (a drag can't carry the object itself). */
+let draggedNode: SceneGraphNode | undefined;
 
 export const SceneGraphTreeView = function (props: SceneGraphTreeViewProps) {
   const manager = props.manager;
@@ -88,6 +99,8 @@ export const SceneGraphTreeView = function (props: SceneGraphTreeViewProps) {
             typeFilter={typeFilter}
             tab={props.tab}
             tagCounts={tagCounts}
+            nodeMenu={props.nodeMenu}
+            nodeDrag={props.nodeDrag}
           />
         )
       })
@@ -213,8 +226,15 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
 
   const { showContextMenu, ContextMenuComponent } = useContextMenu();
 
+  const nodeMenu = props.nodeMenu as SceneGraphTreeViewProps['nodeMenu'];
+  const nodeDrag = props.nodeDrag as SceneGraphTreeViewProps['nodeDrag'];
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     const forge = node.data instanceof ForgeGameObject ? node.data : undefined;
+    if(!forge && nodeMenu){
+      const own = nodeMenu(node);
+      if(own?.length) showContextMenu(e.clientX, e.clientY, own);
+      return;
+    }
     if(!forge || !tab) return;
     // Act on the row that was right-clicked, keeping a selection it is part of.
     if(!tab.selectedGameObjects.includes(forge) && tab.selectedGameObject !== forge){
@@ -222,7 +242,28 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
     }
     const items = selectionMenuItems(tab);
     if(items.length) showContextMenu(e.clientX, e.clientY, items);
-  }, [node, tab, showContextMenu]);
+  }, [node, tab, showContextMenu, nodeMenu]);
+
+  const [dropTarget, setDropTarget] = useState(false);
+  const dragProps = nodeDrag ? {
+    draggable: nodeDrag.canDrag(node),
+    onDragStart: (e: React.DragEvent) => { draggedNode = node; e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); },
+    onDragEnd: () => { draggedNode = undefined; },
+    onDragOver: (e: React.DragEvent) => {
+      if(!draggedNode || draggedNode === node || !nodeDrag.canDrop(draggedNode, node)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if(!dropTarget) setDropTarget(true);
+    },
+    onDragLeave: () => setDropTarget(false),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setDropTarget(false);
+      const dragged = draggedNode;
+      draggedNode = undefined;
+      if(dragged && dragged !== node && nodeDrag.canDrop(dragged, node)) nodeDrag.drop(dragged, node);
+    },
+  } : undefined;
 
   const handleSelect = useCallback((nodeId: string) => {
     handleClick();
@@ -245,9 +286,11 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
         typeFilter={typeFilter}
         tab={tab}
         tagCounts={tagCounts}
+        nodeMenu={props.nodeMenu}
+        nodeDrag={props.nodeDrag}
       />
     ));
-  }, [expanded, matchingNodes, manager, depth, filter, typeFilter, tab, tagCounts]);
+  }, [expanded, matchingNodes, manager, depth, filter, typeFilter, tab, tagCounts, props.nodeMenu, props.nodeDrag]);
 
   const hasChildren = nodes.length > 0;
   const badge = validationBadgeFor(node, tagCounts);
@@ -312,7 +355,8 @@ export const SceneGraphTreeViewNode = memo(function SceneGraphTreeViewNode(props
       iconType={hasChildren ? 'folder' : 'file'}
       labelContent={labelContent}
       actions={actions}
-      className={rowHidden ? 'scene-graph-hidden' : ''}
+      className={[rowHidden ? 'scene-graph-hidden' : '', dropTarget ? 'scene-graph-drop-target' : ''].filter(Boolean).join(' ')}
+      dragProps={dragProps}
       onToggle={handleToggle}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
