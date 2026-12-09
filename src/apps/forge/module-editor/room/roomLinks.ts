@@ -86,7 +86,7 @@ function liesAlong(edge: DoorwayEdge, others: DoorwayEdge[], tolerance: number):
  * that would make each walkmesh say so.
  */
 export function linkRooms(rooms: LinkRoom[], tolerance = DOORWAY_TOLERANCE): RoomLinkResult {
-  const byRoom: DoorwayEdge[][] = rooms.map(() => []);
+  const byRoom: DoorwayEdge[][] = rooms.map((): DoorwayEdge[] => []);
   const bounds = rooms.map(() => ({ minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }));
   rooms.forEach((room, index) => {
     const wok = room.walkmesh;

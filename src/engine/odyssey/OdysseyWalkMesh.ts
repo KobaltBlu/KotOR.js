@@ -1694,56 +1694,42 @@ export class OdysseyWalkMesh {
       edges: WalkmeshEdge[];
     }[] = [];
 
-    let current_perimeter: {
-      closed: boolean;
-      start: number;
-      next: number;
-      edges: WalkmeshEdge[];
+    // The edges starting at each vertex, in order, so following a perimeter
+    // is a lookup rather than a scan of every edge left.
+    const startingAt = new Map<number, number[]>();
+    for(let i = 0; i < edges.length; i++){
+      let list = startingAt.get(edges[i].vertIdx1);
+      if(!list) startingAt.set(edges[i].vertIdx1, list = []);
+      list.push(i);
+    }
+    const used = new Uint8Array(edges.length);
+    const take = (vertex: number): number => {
+      const list = startingAt.get(vertex);
+      while(list?.length){
+        const i = list.shift()!;
+        if(!used[i]) return i;
+      }
+      return -1;
     };
 
-    const start_perimeter = () => {
-      if(edges.length){
-        let edge: WalkmeshEdge = edges.shift();
-        return {
-          closed: false,
-          start: edge.vertIdx1,
-          next: edge.vertIdx2,
-          edges: [edge]
-        }
-      }
-    };
-
-    while(edges.length){
-      if(!current_perimeter){
-        console.log('Walkmesh perimeter start...');
-        current_perimeter = start_perimeter();
-        perimeters.push(current_perimeter);
-      }
-
-      if(current_perimeter){
+    for(let first = 0; first < edges.length; first++){
+      if(used[first]) continue;
+      used[first] = 1;
+      const edge = edges[first];
+      const current_perimeter = { closed: false, start: edge.vertIdx1, next: edge.vertIdx2, edges: [edge] };
+      perimeters.push(current_perimeter);
+      while(true){
         if(current_perimeter.next == current_perimeter.start){
-          console.log('Walkmesh perimeter end found! Closing perimeter...');
           current_perimeter.closed = true;
-          current_perimeter = undefined;
-          continue;
+          break;
         }
-
-        //Find next perimeter edge
-        let next_idx = edges.findIndex( (n_edge) => n_edge.vertIdx1 == current_perimeter.next );
-        if(next_idx >= 0){
-          let n_edge = edges.splice(next_idx, 1)[0];
-          current_perimeter.edges.push(n_edge);
-          current_perimeter.next = n_edge.vertIdx2;
-          continue;
-        }else{
-          console.warn('Walkmesh edge perimeter open');
-          current_perimeter = undefined;
-        }
-
+        const next_idx = take(current_perimeter.next);
+        if(next_idx < 0) break;
+        used[next_idx] = 1;
+        current_perimeter.edges.push(edges[next_idx]);
+        current_perimeter.next = edges[next_idx].vertIdx2;
       }
     }
-
-    console.log('perimeters', perimeters);
     return perimeters;
   }
 

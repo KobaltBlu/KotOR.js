@@ -6,6 +6,7 @@ import { ForgeState } from "@apps/forge/states/ForgeState";
 import * as KotOR from "@apps/forge/KotOR";
 import { createForgeModel } from "@apps/forge/helpers/forgeModels";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import { walkmeshDoorways } from "@apps/forge/module-editor/room/roomLinks";
 
 export class ForgeRoom extends ForgeGameObject {
 
@@ -21,6 +22,14 @@ export class ForgeRoom extends ForgeGameObject {
   walkmeshFromProject = false;
   /** A face drawn highlighted (the paint brush's), or -1. */
   walkmeshHighlightFace = -1;
+  /**
+   * The walkmesh's doorways (see roomLinks): the edges that open into a room
+   * in the walkmesh the game ships, kept when the room stands somewhere one
+   * of them leads nowhere and it is walled off.
+   */
+  doorways = new Set<string>();
+  /** The walkmesh as last written, and the revision it was written at. */
+  private walkmeshExport: { revision: number; buffer: Uint8Array } | undefined;
 
   linkedRoomData: KotOR.IVISRoom[] = [];
   linkedRoomNames: string[] = [];
@@ -171,6 +180,19 @@ export class ForgeRoom extends ForgeGameObject {
       this.walkmesh = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));
       this.walkmesh.name = resRef;
       this.walkmeshOrigin.copy(this.position);
+      this.walkmeshExport = undefined;
+      this.doorways = walkmeshDoorways(this.walkmesh);
+      if(projectBuffer){
+        // The project's copy may have doorways walled off where it stands now.
+        try{
+          const shipped = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
+          if(shipped?.length){
+            for(const key of walkmeshDoorways(new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(shipped)))) this.doorways.add(key);
+          }
+        }catch{
+          // A room only the project has.
+        }
+      }
       if(this.model){
         this.model.wok = this.walkmesh;
       }
@@ -202,9 +224,63 @@ export class ForgeRoom extends ForgeGameObject {
     wok.name = this.roomName;
     this.walkmesh = wok;
     if(this.model) this.model.wok = wok;
+    // The buffer is written where the room stands now.
+    this.walkmeshOrigin.copy(this.position);
+    this.walkmeshExport = { revision: wok.renderRevision, buffer };
+    for(const key of walkmeshDoorways(wok)) this.doorways.add(key);
     this.walkmeshEdited = edited;
     this.walkmeshHighlightFace = -1;
     this.area?.invalidateWalkmeshCache?.();
+  }
+
+  /**
+   * Move the walkmesh itself to where the room has been moved since it
+   * loaded, so it is written in place (the game reads room walkmeshes as they
+   * are, wherever the layout puts the room). True when it moved.
+   */
+  bakeWalkmeshMove(): boolean {
+    const wok = this.walkmesh;
+    if(!wok) return false;
+    const dx = this.position.x - this.walkmeshOrigin.x;
+    const dy = this.position.y - this.walkmeshOrigin.y;
+    const dz = this.position.z - this.walkmeshOrigin.z;
+    if(Math.abs(dx) < 1e-5 && Math.abs(dy) < 1e-5 && Math.abs(dz) < 1e-5) return false;
+    wok.translate(dx, dy, dz);
+    this.walkmeshOrigin.copy(this.position);
+    this.walkmeshEdited = true;
+    this.area?.invalidateWalkmeshCache?.();
+    return true;
+  }
+
+  /** Set doorway transitions (edge index → room index, or -1); true when any changed. */
+  setWalkmeshTransitions(changes: Map<number, number>): boolean {
+    const wok = this.walkmesh;
+    if(!wok || !changes.size) return false;
+    let changed = false;
+    for(const [index, transition] of changes){
+      const edge = wok.edges.get(index);
+      if(!edge || edge.transition === transition) continue;
+      edge.transition = transition;
+      changed = true;
+    }
+    if(changed){
+      wok.renderRevision++;
+      this.walkmeshEdited = true;
+      this.area?.invalidateWalkmeshCache?.();
+    }
+    return changed;
+  }
+
+  /** The walkmesh as written to disk, rewritten only when it changed. */
+  walkmeshBuffer(): Uint8Array | undefined {
+    const wok = this.walkmesh;
+    if(!wok) return undefined;
+    if(this.walkmeshExport?.revision !== wok.renderRevision){
+      // Writing may put walkable faces first, which counts as a change.
+      const buffer = wok.toExportBuffer();
+      this.walkmeshExport = { revision: wok.renderRevision, buffer };
+    }
+    return this.walkmeshExport.buffer;
   }
 
   /**

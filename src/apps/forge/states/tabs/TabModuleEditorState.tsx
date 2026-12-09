@@ -3321,7 +3321,7 @@ export class TabModuleEditorState extends TabState {
     }
   }
 
-  /** Painted room walkmeshes, and those the project holds, as written to disk. */
+  /** Room walkmeshes painted or moved here, and those the project holds, as written to disk. */
   private roomWalkmeshBuffers(): Record<string, Uint8Array> | undefined {
     const out: Record<string, Uint8Array> = {};
     for(const room of this.module?.area?.rooms ?? []){
@@ -3329,7 +3329,8 @@ export class TabModuleEditorState extends TabState {
       const name = String(room.roomName || '').toLowerCase();
       if(!name || out[name]) continue;
       try{
-        out[name] = room.walkmesh.toExportBuffer();
+        const buffer = room.walkmeshBuffer();
+        if(buffer) out[name] = buffer;
       }catch(e){
         console.error(`Failed to write the walkmesh ${name}.wok`, e);
       }
@@ -3427,13 +3428,25 @@ export class TabModuleEditorState extends TabState {
     });
   }
 
-  async addRoom(roomName: string): Promise<void> {
+  /**
+   * Add a room to the area. `position` is where its layout put it in the area
+   * it comes from: its walkmesh is already there, so it goes there first and
+   * is moved from there.
+   */
+  async addRoom(roomName: string, position?: { x: number; y: number; z: number }): Promise<ForgeRoom | undefined> {
     if(!this.module?.area || !roomName){
-      return;
+      return undefined;
+    }
+    const lower = roomName.toLowerCase();
+    if(this.module.area.rooms.some((room) => room.roomName.toLowerCase() === lower)){
+      // Its model and walkmesh are files named after it: a second copy would be the same room.
+      window.alert(`${lower} is already in this area. A room can only be used once in an area.`);
+      return undefined;
     }
     const room = new ForgeRoom(roomName);
     room.setAmbientScale(1);
     room.setEnvAudio(0);
+    if(position) room.position.set(position.x, position.y, position.z);
     this.module.area.attachObject(room);
     try{
       await room.load();
@@ -3444,6 +3457,7 @@ export class TabModuleEditorState extends TabState {
     this.module.area.syncLayoutAndVisInMemory();
     this.selectGameObject(room);
     this.updateFile({ label: `Add Room ${roomName}` });
+    return room;
   }
 
   protected captureUndoState(): ModuleEditorSnapshot | undefined {
