@@ -1157,27 +1157,45 @@ export class OdysseyWalkMesh {
   }
 
   /**
-   * Find a face that shares the given edge (two vertex indices).
-   * Returns { faceIdx, edgeIndex } or null if no face shares the edge.
-   */
-  private findFaceSharingEdge(v1: number, v2: number, excludeFaceIdx: number): { faceIdx: number; edgeIndex: number } | null {
-    const matchEdge = (a: number, b: number) =>
-      (a === v1 && b === v2) || (a === v2 && b === v1);
-
-    for (let i = 0; i < this.faces.length; i++) {
-      if (i === excludeFaceIdx) continue;
-      const f = this.faces[i];
-      if (matchEdge(f.a, f.b)) return { faceIdx: i, edgeIndex: 0 };
-      if (matchEdge(f.b, f.c)) return { faceIdx: i, edgeIndex: 1 };
-      if (matchEdge(f.c, f.a)) return { faceIdx: i, edgeIndex: 2 };
-    }
-    return null;
-  }
-
-  /**
    * Fully rebuild all derived walkmesh data from vertices, faces, and walkTypes.
    * Call after structural edits (delete face/vertex, extrude, etc.).
    */
+  /**
+   * Move the whole walkmesh by (dx, dy, dz): vertices, face planes and
+   * centroids, the face tree, edges and bounds, without rebuilding links
+   * (moving changes no topology). Room walkmeshes are in area space, so a
+   * room moved in a layout moves its walkmesh this way.
+   */
+  translate(dx: number, dy: number, dz: number): void {
+    if(!dx && !dy && !dz) return;
+    const moved = new Set<Vector3>();
+    const move = (v: Vector3 | undefined) => {
+      if(!v || moved.has(v)) return;
+      moved.add(v);
+      v.x += dx; v.y += dy; v.z += dz;
+    };
+    for(const v of this.vertices) move(v);
+    for(const v of this._vertices ?? []) move(v);
+    for(let i = 0; i < this.faces.length; i++){
+      const face = this.faces[i];
+      const triangle = face.triangle as unknown as { a?: Vector3; b?: Vector3; c?: Vector3 } | undefined;
+      move(triangle?.a); move(triangle?.b); move(triangle?.c);
+      move(face.centroid);
+      const shift = face.normal ? face.normal.x * dx + face.normal.y * dy + face.normal.z * dz : 0;
+      face.coeff -= shift;
+      if(typeof this.facePlaneCoefficients[i] === 'number') this.facePlaneCoefficients[i] -= shift;
+    }
+    const offset = new Vector3(dx, dy, dz);
+    for(const node of this.aabbNodes){
+      node.box?.translate(offset);
+      if(node._box && node._box !== node.box) node._box.translate(offset);
+    }
+    for(const edge of this.edges.values()) edge.update();
+    this.computeLocalBox();
+    this.buildEdgeAABBTree();
+    this.invalidateSpatialCaches();
+  }
+
   /**
    * Keep walkable faces ahead of the rest, as the game expects: the adjacency
    * table is read by face index for the first faces only, so a face made
@@ -1299,15 +1317,33 @@ export class OdysseyWalkMesh {
     this.walkableFacesEdgesAdjacencyMatrixDiff = [];
     this.edges.clear();
 
+    // Every face edge by its two vertices, in face order, so the face across
+    // an edge is a lookup rather than a scan of every face.
+    const faceIndexOf = new Map<OdysseyFace3, number>();
+    const facesByEdge = new Map<string, { faceIdx: number; edgeIndex: number }[]>();
+    for (let f = 0; f < this.faces.length; f++) {
+      const other = this.faces[f];
+      faceIndexOf.set(other, f);
+      for (let side = 0; side < 3; side++) {
+        const [a, b] = getEdgeVertices(other, side as 0 | 1 | 2);
+        const key = edgeKey(a, b);
+        let list = facesByEdge.get(key);
+        if (!list) facesByEdge.set(key, list = []);
+        list.push({ faceIdx: f, edgeIndex: side });
+      }
+    }
+    const findShared = (v1: number, v2: number, excludeFaceIdx: number) =>
+      facesByEdge.get(edgeKey(v1, v2))?.find((entry) => entry.faceIdx !== excludeFaceIdx) ?? null;
+
     for (let i = 0; i < this.walkableFaces.length; i++) {
       const face = this.walkableFaces[i];
-      const faceIdx = this.faces.indexOf(face);
+      const faceIdx = faceIndexOf.get(face) ?? this.faces.indexOf(face);
       const adj: number[] = [-1, -1, -1];
       const diff: number[] = [-1, -1, -1];
 
       for (let side = 0; side < 3; side++) {
         const [v1, v2] = getEdgeVertices(face, side as 0 | 1 | 2);
-        const shared = this.findFaceSharingEdge(v1, v2, faceIdx);
+        const shared = findShared(v1, v2, faceIdx);
         if (shared) {
           const adjFace = this.faces[shared.faceIdx];
           if (adjFace.surfacemat?.walk) {
@@ -1877,30 +1913,19 @@ export class OdysseyWalkMesh {
       bw.writeInt32(aabb.rightNodeOffset);
     }
 
-    //walkable face edge adjacency matrix
+    //walkable face edge adjacency matrix: each side names the face across it and which of that face's sides it is
+    const exportFaceIndex = new Map<OdysseyFace3, number>();
+    this.faces.forEach((face, index) => exportFaceIndex.set(face, index));
     for(let i = 0; i < this.walkableFacesEdgesAdjacencyMatrix.length; i++){
       const adj = this.walkableFacesEdgesAdjacencyMatrix[i];
-
-      if(adj[0] >= 0){
-        const face = this.faces[adj[0]];
-        const currentFaceIdx = this.faces.indexOf(this.walkableFaces[i]);
-        const adjacentIndex = face.adjacent.indexOf(currentFaceIdx);
-        bw.writeInt32((adj[0] * 3) + (adjacentIndex >= 0 ? adjacentIndex : 0));
-      }else{ bw.writeInt32(-1); }
-
-      if(adj[1] >= 0){
-        const face = this.faces[adj[1]];
-        const currentFaceIdx = this.faces.indexOf(this.walkableFaces[i]);
-        const adjacentIndex = face.adjacent.indexOf(currentFaceIdx);
-        bw.writeInt32((adj[1] * 3) + (adjacentIndex >= 0 ? adjacentIndex : 0));
-      }else{ bw.writeInt32(-1); }
-
-      if(adj[2] >= 0){
-        const face = this.faces[adj[2]];
-        const currentFaceIdx = this.faces.indexOf(this.walkableFaces[i]);
-        const adjacentIndex = face.adjacent.indexOf(currentFaceIdx);
-        bw.writeInt32((adj[2] * 3) + (adjacentIndex >= 0 ? adjacentIndex : 0));
-      }else{ bw.writeInt32(-1); }
+      const currentFaceIdx = exportFaceIndex.get(this.walkableFaces[i]) ?? -1;
+      for(let side = 0; side < 3; side++){
+        if(adj[side] >= 0){
+          const face = this.faces[adj[side]];
+          const adjacentIndex = face.adjacent.indexOf(currentFaceIdx);
+          bw.writeInt32((adj[side] * 3) + (adjacentIndex >= 0 ? adjacentIndex : 0));
+        }else{ bw.writeInt32(-1); }
+      }
     }
 
     //edges
