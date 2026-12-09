@@ -5,6 +5,7 @@ import {
   TabModelViewerControlMode,
   TabModelViewerState,
   type ModelViewerLayerKey,
+  type ModelTransformTarget,
 } from "@apps/forge/states/tabs";
 import { KeyFrameTimelineComponent } from "@apps/forge/components/KeyFrameTimelineComponent";
 import { ModelViewerSidebarComponent } from "@apps/forge/components/ModelViewerSidebarComponent";
@@ -29,6 +30,7 @@ export const TabModelViewer = function(props: any){
   const tab: TabModelViewerState = props.tab as TabModelViewerState;
   const [layerMenuGen, setLayerMenuGen] = useState(0);
   const [controlMode, setControlMode] = useState<TabModelViewerControlMode>(tab.controlMode);
+  const [transformTarget, setTransformTarget] = useState<ModelTransformTarget>(tab.transformTarget);
 
   useEffect(() => {
     const onLayers = () => setLayerMenuGen((g) => g + 1);
@@ -42,6 +44,12 @@ export const TabModelViewer = function(props: any){
     return () => tab.removeEventListener('onControlModeChange', onControlMode);
   }, [tab]);
 
+  useEffect(() => {
+    const onTarget = () => setTransformTarget(tab.transformTarget);
+    tab.addEventListener('onTransformTargetChange', onTarget);
+    return () => tab.removeEventListener('onTransformTargetChange', onTarget);
+  }, [tab]);
+
   const layerToggle = (key: ModelViewerLayerKey): MenuItem => ({
     label: MODEL_VIEWER_LAYER_LABELS[key],
     checked: tab.modelViewerLayerVisibility[key],
@@ -52,6 +60,9 @@ export const TabModelViewer = function(props: any){
     {
       label: 'File',
       children: [
+        { label: 'Save', shortcut: 'Ctrl+S', onClick: () => { void tab.save(); } },
+        { label: 'Save As…', onClick: () => { void tab.saveAs(); } },
+        { separator: true },
         {
           label: 'Extract Model Assets',
           onClick: () => tab.extractModelAssets(),
@@ -156,6 +167,14 @@ export const TabModelViewer = function(props: any){
             </li>
             <li className={`${controlMode === TabModelViewerControlMode.ROTATE ? 'selected' : ''}`} onClick={() => tab.setControlMode(TabModelViewerControlMode.ROTATE)}>
               <a title="Rotate Mode"><i className="fa-solid fa-rotate"></i></a>
+            </li>
+          </ul>
+          <ul>
+            <li className={`${transformTarget === 'model' ? 'selected' : ''}`} onClick={() => tab.setTransformTarget('model')}>
+              <a title="Edit the model: move and rotate nodes where they rest"><i className="fa-solid fa-cube"></i></a>
+            </li>
+            <li className={`${transformTarget === 'animation' ? 'selected' : ''}`} onClick={() => tab.setTransformTarget('animation')}>
+              <a title="Animate: move and rotate nodes as keys of the current animation"><i className="fa-solid fa-film"></i></a>
             </li>
           </ul>
         </div>

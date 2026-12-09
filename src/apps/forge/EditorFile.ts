@@ -892,6 +892,31 @@ export class EditorFile extends EventListenerModel {
    * Archives and untitled files return false so the caller can Save As.
    */
   async writeBuffer(data: Uint8Array): Promise<boolean> {
+    const ok = await this.writeTo(this.path, this.handle, data);
+    if(ok){
+      this.buffer = data;
+      this.unsaved_changes = false;
+    }
+    return ok;
+  }
+
+  /**
+   * Write the second file of a pair (a model's MDX) as {@link writeBuffer}
+   * writes the first. Without a path of its own it goes beside the first
+   * file, under `ext`.
+   */
+  async writeBuffer2(data: Uint8Array, ext: string = 'mdx'): Promise<boolean> {
+    if(!this.path2 && typeof this.path === 'string' && this.path.length){
+      this.path2 = this.path.replace(/\.[^./]+$/, '') + '.' + ext;
+    }
+    const ok = await this.writeTo(this.path2, this.handle2, data);
+    if(ok){
+      this.buffer2 = data;
+    }
+    return ok;
+  }
+
+  private async writeTo(path: string, handle: FileSystemFileHandle | undefined, data: Uint8Array): Promise<boolean> {
     if(!(data instanceof Uint8Array)){
       return false;
     }
@@ -900,54 +925,40 @@ export class EditorFile extends EventListenerModel {
     }
     try{
       if(this.useProjectFileSystem){
-        if(!this.path || !ProjectFileSystem.hasRoot()){
+        if(!path || !ProjectFileSystem.hasRoot()){
           return false;
         }
-        const ok = await ProjectFileSystem.writeFile(this.path, data);
-        if(ok){
-          this.buffer = data;
-          this.unsaved_changes = false;
-        }
-        return ok;
+        return await ProjectFileSystem.writeFile(path, data);
       }
       if(this.useGameFileSystem){
-        if(!this.path){
+        if(!path){
           return false;
         }
-        const ok = await KotOR.GameFileSystem.writeFile(this.path, data);
-        if(ok){
-          this.buffer = data;
-          this.unsaved_changes = false;
-        }
-        return ok;
+        return await KotOR.GameFileSystem.writeFile(path, data);
       }
       if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-        if(!this.path){
+        if(!path){
           return false;
         }
-        await fs.promises.writeFile(this.path, data);
-        this.buffer = data;
-        this.unsaved_changes = false;
+        await fs.promises.writeFile(path, data);
         return true;
       }
-      if(this.handle){
-        let granted = (await this.handle.queryPermission({mode: 'readwrite'})) === 'granted';
+      if(handle){
+        let granted = (await handle.queryPermission({mode: 'readwrite'})) === 'granted';
         if(!granted){
-          granted = (await this.handle.requestPermission({mode: 'readwrite'})) === 'granted';
+          granted = (await handle.requestPermission({mode: 'readwrite'})) === 'granted';
         }
         if(!granted){
           return false;
         }
-        const stream = await this.handle.createWritable();
+        const stream = await handle.createWritable();
         await stream.write(data as any);
         await stream.close();
-        this.buffer = data;
-        this.unsaved_changes = false;
         return true;
       }
       return false;
     }catch(e){
-      console.error('EditorFile.writeBuffer', this.path, e);
+      console.error('EditorFile.writeTo', path, e);
       return false;
     }
   }

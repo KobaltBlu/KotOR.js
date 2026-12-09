@@ -52,7 +52,8 @@ export class OdysseyModel {
   sourceMdl?: Uint8Array;
   sourceMdx?: Uint8Array;
 
-  private changeListeners: Set<(event: OdysseyModelChangeEvent) => void> = new Set();
+  /** Made on first use: a model built without its constructor (from ASCII) has none until then. */
+  private changeListeners?: Set<(event: OdysseyModelChangeEvent) => void>;
 
   /** Banner / optional geometry fields preserved when loading from {@link OdysseyModel.fromAscii}. */
   asciiCompressQuaternions?: number;
@@ -95,16 +96,16 @@ export class OdysseyModel {
   }
 
   addChangeListener(listener: (event: OdysseyModelChangeEvent) => void): () => void {
-    this.changeListeners.add(listener);
+    (this.changeListeners ??= new Set()).add(listener);
     return () => this.removeChangeListener(listener);
   }
 
   removeChangeListener(listener: (event: OdysseyModelChangeEvent) => void): void {
-    this.changeListeners.delete(listener);
+    this.changeListeners?.delete(listener);
   }
 
   emitChange(event: OdysseyModelChangeEvent): void {
-    this.changeListeners.forEach((listener) => {
+    this.changeListeners?.forEach((listener) => {
       try {
         listener(event);
       } catch (e) {
