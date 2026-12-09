@@ -154,4 +154,23 @@ describe("area path generation", () => {
     // Retail spends roughly 40 m² of floor per point indoors; well under that density.
     expect(path.points.length).toBeLessThan(3600 / 40);
   });
+
+  test("lines out into open ground run on to the path instead of stopping", () => {
+    const { path } = generateAreaPath(floor(60, 60));
+    const deadEnds = path.points.filter((_, i) => path.neighbours(i).length === 1);
+    expect(deadEnds).toHaveLength(0);
+    // No two links cross.
+    const side = (u: any, v: any, w: any) => (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
+    for(const [a, b] of path.links){
+      for(const [c, d] of path.links){
+        if(a === c || a === d || b === c || b === d) continue;
+        const [p, q, r, t] = [path.points[a], path.points[b], path.points[c], path.points[d]];
+        expect(side(p, q, r) * side(p, q, t) < 0 && side(r, t, p) * side(r, t, q) < 0).toBe(false);
+      }
+    }
+    for(const [a, b] of path.links){
+      const p = path.points[a], q = path.points[b];
+      expect(Math.hypot(q.x - p.x, q.y - p.y)).toBeLessThanOrEqual(12.01);
+    }
+  });
 });

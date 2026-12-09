@@ -775,6 +775,7 @@ export function generateAreaPath(triangles: PathFloorTriangle[], options: PathGe
       }
     };
     relax(sources);
+    const coverEnds: number[] = [];
     for(let round = 0; round < 500; round++){
       // The furthest floor; floor no point reaches gets a start of its own.
       let far = -1, farReach = coverRadius / cell, lonely = -1;
@@ -804,6 +805,72 @@ export function generateAreaPath(triangles: PathFloorTriangle[], options: PathGe
       // Split the link it starts on first, so the new chain hangs off the path.
       joinAt(line[0]);
       addChain(line);
+      coverEnds.push(line[line.length - 1]);
+    }
+
+    // A line out into open floor runs on to the nearest line ahead of it
+    // where it can, so open ground gets crossing roads rather than dead ends.
+    if(coverEnds.length){
+      const side = (u: AreaPathPoint, v: AreaPathPoint, w: AreaPathPoint) => (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
+      const crossesALink = (p: AreaPathPoint, q: AreaPathPoint, own: Set<number>): boolean => {
+        for(const [c, d] of path.links){
+          if(own.has(c) || own.has(d) || pointLayer[c] !== layerIndex) continue;
+          const r = path.points[c], t = path.points[d];
+          if(side(p, q, r) * side(p, q, t) < 0 && side(r, t, p) * side(r, t, q) < 0) return true;
+        }
+        return false;
+      };
+      const need = opts.linkClearance / cell;
+      for(const end of coverEnds){
+        const from = pointOf.get(`${layerIndex}:${end}`);
+        if(from === undefined || path.neighbours(from).length !== 1) continue;
+        // The spoke's own points, back to where it hangs off the path.
+        const own = new Set<number>([from]);
+        for(let at = from, prev = -1; ;){
+          const next = path.neighbours(at).find((n) => n !== prev);
+          if(next === undefined) break;
+          own.add(next);
+          if(path.neighbours(next).length !== 2) break;
+          prev = at;
+          at = next;
+        }
+        const p = path.points[from], back = path.points[path.neighbours(from)[0]];
+        const dx = p.x - back.x, dy = p.y - back.y, dl = Math.hypot(dx, dy) || 1;
+        const ex = cellX(end), ey = cellY(end);
+        const candidates: { c: number; d: number }[] = [];
+        segments.forEach((segment) => {
+          if(own.has(segment.a) && own.has(segment.b)) return;
+          for(const c of segment.cells){
+            const d = Math.hypot(cellX(c) - ex, cellY(c) - ey);
+            if(d < 1.5 || d > 2 * coverRadius) continue;
+            // Ahead of the spoke, not back along it.
+            if(((cellX(c) - ex) * dx + (cellY(c) - ey) * dy) / (d * dl) < -0.2) continue;
+            candidates.push({ c, d });
+          }
+        });
+        candidates.sort((a, b) => a.d - b.d);
+        for(const { c } of candidates.slice(0, 400)){
+          if(Math.abs(c - end) < 1 || !clear(end, c, need)) continue;
+          const target = { x: cellX(c), y: cellY(c), z: p.z };
+          const ownTarget = new Set(own);
+          const id = segmentOf[c];
+          if(id >= 0){ ownTarget.add(segments[id].a); ownTarget.add(segments[id].b); }
+          if(crossesALink(p, target, ownTarget)) continue;
+          // The cells along the way, so the new line gets points no further apart than any other.
+          const steps = Math.max(1, Math.ceil(Math.hypot(target.x - ex, target.y - ey) / cell));
+          const line: number[] = [];
+          for(let s = 0; s <= steps; s++){
+            const x = ex + (target.x - ex) * s / steps, y = ey + (target.y - ey) * s / steps;
+            const i = Math.floor((y - oy) / cell) * nx + Math.floor((x - ox) / cell);
+            if(line[line.length - 1] !== i) line.push(i);
+          }
+          line[0] = end;
+          line[line.length - 1] = c;
+          joinAt(c);
+          addChain(line);
+          break;
+        }
+      }
     }
   });
 
