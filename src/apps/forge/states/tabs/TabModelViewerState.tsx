@@ -373,6 +373,7 @@ export class TabModelViewerState extends TabState {
 
     this.processEventListener('onEditorFileLoad', [this]);
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onAnimationChange', [this]);
+    void this.loadAnimationSources();
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyFramesChange');
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyframeEditorChange', [this]);
     return model;
@@ -380,6 +381,7 @@ export class TabModelViewerState extends TabState {
 
   /** Take the drawn model (and its camera hook's camera) out of the scene. */
   private releaseModel(): void {
+    this.selectedKeys.clear();
     this.selectedTrack = undefined;
     this.selectedKey = undefined;
     this.applySelectedOdysseyNode(undefined);
@@ -537,6 +539,324 @@ export class TabModelViewerState extends TabState {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Animations: the model's own, which it saves, and those it takes from its
+  // supermodels, which are only shown. Only the model's own can be edited.
+  // ---------------------------------------------------------------------------
+
+  /** For each animation taken from a supermodel, the supermodel it's from. */
+  animationSources = new Map<string, KotOR.OdysseyModel>();
+
+  /** The model's own animation the drawn `animation` plays, if it's one of the model's own. */
+  ownAnimation(animation: KotOR.OdysseyModelAnimation | undefined): KotOR.OdysseyModelAnimation | undefined {
+    if (!animation || !this.odysseyModel) return undefined;
+    const name = String(animation.name ?? '').toLowerCase();
+    return this.odysseyModel.animations.find((a) => a.nodes === animation.nodes)
+      ?? this.odysseyModel.animations.find((a) => String(a.name ?? '').toLowerCase() === name);
+  }
+
+  isOwnAnimation(animation: KotOR.OdysseyModelAnimation | undefined): boolean {
+    return !!this.ownAnimation(animation);
+  }
+
+  /** The supermodel an animation is taken from, by name. */
+  animationSourceName(animation: KotOR.OdysseyModelAnimation | undefined): string | undefined {
+    if (!animation || this.isOwnAnimation(animation)) return undefined;
+    const source = this.animationSources.get(String(animation.name ?? '').toLowerCase());
+    return source ? KotOR.modelName(source) : undefined;
+  }
+
+  /** Which animations the timeline's list shows. */
+  animationFilter: 'all' | 'own' | 'inherited' = 'all';
+
+  /** Select a node of the drawn model by name (from the timeline). */
+  selectNodeByName(name: string): void {
+    const sceneNode = this.findSceneNodeByName(name);
+    if (!sceneNode) return;
+    this.allowNonSelectModeSelection = true;
+    this.applySelectedOdysseyNode(sceneNode);
+    this.allowNonSelectModeSelection = false;
+    if (this.trackFilterScope === 'selectedNode') {
+      this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyframeEditorChange', [this]);
+    }
+  }
+
+  /** The current animation can be edited: it's one of the model's own. */
+  /** The animation edits apply to: the one an edit is about to show, else the one shown. */
+  get editingAnimation(): KotOR.OdysseyModelAnimation | undefined {
+    const pending = this.pendingAnimationName?.toLowerCase();
+    return (pending && this.odysseyModel?.animations.find((a) => String(a.name).toLowerCase() === pending)) || this.currentAnimation;
+  }
+
+  get canEditAnimation(): boolean {
+    return this.isOwnAnimation(this.currentAnimation);
+  }
+
+  /** Find which supermodel each animation the model doesn't have comes from. */
+  private async loadAnimationSources(): Promise<void> {
+    const sources = new Map<string, KotOR.OdysseyModel>();
+    const own = new Set((this.odysseyModel?.animations ?? []).map((a) => String(a.name ?? '').toLowerCase()));
+    let name = String(this.odysseyModel?.modelHeader?.superModelName ?? '').toLowerCase();
+    for (let depth = 0; name && name.indexOf('null') === -1 && depth < 8; depth++) {
+      const superModel: KotOR.OdysseyModel | undefined = await KotOR.MDLLoader.loader.load(name).catch((): undefined => undefined);
+      if (!superModel) break;
+      for (const animation of superModel.animations ?? []) {
+        const n = String(animation.name ?? '').toLowerCase();
+        if (!own.has(n) && !sources.has(n)) sources.set(n, superModel);
+      }
+      name = String(superModel.modelHeader?.superModelName ?? '').toLowerCase();
+    }
+    this.animationSources = sources;
+    this.processEventListener<TabModelViewerStateEventListenerTypes>('onAnimationChange', [this]);
+  }
+
+  /**
+   * Change the model's animations as one undo step, then draw the model
+   * again showing the animation named `select` returns.
+   */
+  /** The animation an edit still being shown will open, so a quick second edit keeps it. */
+  private pendingAnimationName: string | undefined;
+
+  private editAnimations(label: string, edit: () => string | undefined): string | undefined {
+    const view = this.viewState();
+    if (this.pendingAnimationName) view.animationName = this.pendingAnimationName;
+    let show: string | undefined;
+    const error = this.editModel(`anim:${++this.treeEdits}`, label, () => { show = edit(); }, 'none');
+    if (!error) {
+      const animationName = show ?? view.animationName;
+      this.pendingAnimationName = animationName;
+      void this.showModel(this.odysseyModel, { ...view, animationName, trackId: undefined, keyIndex: undefined })
+        .then(() => {
+          if (this.pendingAnimationName === animationName) this.pendingAnimationName = undefined;
+          if (this.transformTarget !== 'animation') this.setTransformTarget('animation');
+          else if (this.currentAnimation) this.model.playAnimation(this.currentAnimation, this.looping);
+        });
+    }
+    return error;
+  }
+
+  newAnimation(name: string, length = 1): string | undefined {
+    return this.editAnimations('New animation', () => KotOR.newAnimation(this.odysseyModel, name, length).name);
+  }
+
+  /** Copy an animation, the model's own or a supermodel's, into the model. A supermodel's keeps its name, so the copy plays in its place. */
+  copyAnimationIntoModel(animation: KotOR.OdysseyModelAnimation, name?: string): string | undefined {
+    const own = this.ownAnimation(animation);
+    const source = own ? this.odysseyModel : this.animationSources.get(String(animation.name).toLowerCase());
+    if (!source) return `Where "${animation.name}" comes from isn't known yet.`;
+    const target = name ?? (own ? KotOR.freeAnimationName(this.odysseyModel, `${animation.name}`) : animation.name);
+    return this.editAnimations(own ? 'Duplicate animation' : 'Copy animation into model',
+      () => KotOR.copyAnimation(this.odysseyModel, source, animation.name, target).name);
+  }
+
+  renameAnimation(animation: KotOR.OdysseyModelAnimation, name: string): string | undefined {
+    const own = this.ownAnimation(animation);
+    if (!own) return 'Animations from a supermodel can\'t be renamed. Copy it into the model first.';
+    return this.editAnimations('Rename animation', () => { KotOR.renameAnimation(this.odysseyModel, own, name); return own.name; });
+  }
+
+  deleteAnimation(animation: KotOR.OdysseyModelAnimation): string | undefined {
+    const own = this.ownAnimation(animation);
+    if (!own) return 'Animations from a supermodel aren\'t the model\'s to delete.';
+    return this.editAnimations('Delete animation', () => { KotOR.deleteAnimation(this.odysseyModel, own); return undefined; });
+  }
+
+  setAnimationTiming(timing: { length?: number; transition?: number; animRoot?: string }): string | undefined {
+    const own = this.ownAnimation(this.editingAnimation);
+    if (!own) return 'Animations from a supermodel can\'t be changed. Copy it into the model first.';
+    return this.editAnimations('Animation timing', () => { KotOR.setAnimationTiming(own, timing); return own.name; });
+  }
+
+  /** Add (no index) or change an event of the current animation. */
+  setAnimationEvent(index: number | undefined, event: { time: number; name: string }): string | undefined {
+    const own = this.ownAnimation(this.editingAnimation);
+    if (!own) return 'Animations from a supermodel can\'t be changed. Copy it into the model first.';
+    return this.editAnimations(index === undefined ? 'Add event' : 'Change event', () => { KotOR.setAnimationEvent(own, index, event); return own.name; });
+  }
+
+  deleteAnimationEvent(index: number): string | undefined {
+    const own = this.ownAnimation(this.editingAnimation);
+    if (!own) return 'Animations from a supermodel can\'t be changed.';
+    return this.editAnimations('Delete event', () => { KotOR.deleteAnimationEvent(own, index); return own.name; });
+  }
+
+  /** Give a node of the current animation a track of keys of a kind. */
+  addTrack(nodeName: string, type: number): string | undefined {
+    const own = this.ownAnimation(this.editingAnimation);
+    if (!own) return 'Animations from a supermodel can\'t be changed. Copy it into the model first.';
+    return this.editAnimations('Add track', () => { KotOR.addTrack(this.odysseyModel, own, nodeName, type, this.getCurrentAnimationElapsed()); return own.name; });
+  }
+
+  deleteTrack(nodeName: string, type: number): string | undefined {
+    const own = this.ownAnimation(this.editingAnimation);
+    if (!own) return 'Animations from a supermodel can\'t be changed.';
+    return this.editAnimations('Delete track', () => { KotOR.deleteTrack(own, nodeName, type); return own.name; });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Keys: several can be selected, moved, copied and deleted together.
+  // ---------------------------------------------------------------------------
+
+  /** The selected keys, each with the track it's on. */
+  selectedKeys = new Map<KotOR.IOdysseyControllerFrameGeneric, string>();
+  /** Keys copied, as times after the first of them, by track. */
+  static keyClipboard: { trackId: string; offset: number; key: KotOR.IOdysseyControllerFrameGeneric }[] | undefined;
+  /** Keys being dragged, and the times they started at. */
+  private keyDragStart: Map<KotOR.IOdysseyControllerFrameGeneric, number> | undefined;
+  private keyDragCaptured = false;
+  /** One frame of the game's 30 per second, which dragged keys snap to. */
+  static readonly FRAME = 1 / 30;
+
+  /** Select keys: in place of the selection, added to it, or toggled in it. */
+  selectKeys(keys: { trackId: string; key: KotOR.IOdysseyControllerFrameGeneric }[], mode: 'replace' | 'add' | 'toggle' = 'replace'): void {
+    if (mode === 'replace') this.selectedKeys.clear();
+    for (const { trackId, key } of keys) {
+      if (mode === 'toggle' && this.selectedKeys.has(key)) this.selectedKeys.delete(key);
+      else this.selectedKeys.set(key, trackId);
+    }
+    // The last key picked is the one the inspector shows.
+    const last = keys[keys.length - 1];
+    if (last && this.selectedKeys.has(last.key)) {
+      const track = this.getTrackById(last.trackId, false);
+      const index = track ? track.keys.indexOf(last.key) : -1;
+      if (track && index >= 0) {
+        this.selectedTrack = track;
+        this.selectedKey = { trackId: last.trackId, keyIndex: index };
+        this.selected_frame = last.key;
+      }
+    } else if (!this.selectedKeys.size) {
+      this.selectedKey = undefined;
+    }
+    this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeySelectionChange', [this.selectedKey, this.selectedTrack]);
+    this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyframeEditorChange', [this]);
+  }
+
+  /** Tell the drawn model which nodes' keys changed. */
+  private keysChanged(trackIds: Iterable<string>): void {
+    const names = new Set<string>();
+    for (const id of trackIds) names.add(id.split('::')[0]);
+    for (const name of names) {
+      const node = this.odysseyModel?.nodes.get(name);
+      if (node) this.odysseyModel.markControllerKeyframesChanged(node.uuid, this.currentAnimation?.name);
+    }
+    this.markModelChanged();
+    this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyFramesChange');
+    this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyframeEditorChange', [this]);
+  }
+
+  /** Start dragging the selected keys (one undo step for the whole drag). */
+  beginKeyDrag(): boolean {
+    if (!this.canEditAnimation || !this.selectedKeys.size) return false;
+    // The undo step is taken on the first move, so a click that moves nothing leaves none.
+    this.keyDragCaptured = false;
+    this.keyDragStart = new Map([...this.selectedKeys.keys()].map((key) => [key, key.time]));
+    return true;
+  }
+
+  /** Move the dragged keys `delta` seconds from where they started, on whole frames unless `free`. */
+  dragKeys(delta: number, free = false): void {
+    if (!this.keyDragStart) return;
+    const length = this.getCurrentAnimationLength();
+    const starts = [...this.keyDragStart.values()];
+    // The keys move together, stopping where the first or last meets an end.
+    let d = Math.max(-Math.min(...starts), Math.min(length - Math.max(...starts), delta));
+    if (!free) d = Math.round(d / TabModelViewerState.FRAME) * TabModelViewerState.FRAME;
+    if (!this.keyDragCaptured) {
+      if (Math.abs(d) < 1e-9) return;
+      this.captureUndoSnapshot();
+      this.keyDragCaptured = true;
+    }
+    for (const [key, start] of this.keyDragStart) key.time = Math.max(0, Math.min(length, start + d));
+    const tracks = new Set(this.selectedKeys.values());
+    for (const id of tracks) this.getTrackById(id, false)?.controller.data.sort((a, b) => a.time - b.time);
+    this.keysChanged(tracks);
+  }
+
+  endKeyDrag(): void {
+    this.keyDragStart = undefined;
+    if (this.selectedKey) this.selectKeys([...this.selectedKeys].map(([key, trackId]) => ({ trackId, key })), 'replace');
+  }
+
+  deleteSelectedKeys(): void {
+    if (!this.canEditAnimation || !this.selectedKeys.size) return;
+    this.captureUndoSnapshot();
+    const tracks = new Set(this.selectedKeys.values());
+    for (const id of tracks) {
+      const track = this.getTrackById(id, false);
+      if (track) track.controller.data = track.controller.data.filter((key) => !this.selectedKeys.has(key));
+      if (track) track.controller.frameCount = track.controller.data.length;
+    }
+    this.selectedKeys.clear();
+    this.selectedKey = undefined;
+    this.keysChanged(tracks);
+  }
+
+  copySelectedKeys(): void {
+    if (!this.selectedKeys.size) return;
+    const first = Math.min(...[...this.selectedKeys.keys()].map((k) => k.time));
+    TabModelViewerState.keyClipboard = [...this.selectedKeys].map(([key, trackId]) => ({ trackId, offset: key.time - first, key: { ...key } }));
+  }
+
+  /** Paste copied keys from the playhead on, onto the same nodes and kinds of track. */
+  pasteKeys(): string | undefined {
+    const clip = TabModelViewerState.keyClipboard;
+    if (!clip?.length) return 'No keys have been copied.';
+    if (!this.canEditAnimation) return 'Animations from a supermodel can\'t be changed. Copy it into the model first.';
+    this.captureUndoSnapshot();
+    const at = this.getCurrentAnimationElapsed();
+    const length = this.getCurrentAnimationLength();
+    const pasted: { trackId: string; key: KotOR.IOdysseyControllerFrameGeneric }[] = [];
+    for (const entry of clip) {
+      const [nodeName, type] = entry.trackId.split('::');
+      const track = this.ensureTrackForNodeController(nodeName, Number(type));
+      if (!track) continue;
+      const time = Math.min(length, at + entry.offset);
+      const data = track.controller.data;
+      const existing = data.findIndex((k) => Math.abs(k.time - time) < 1e-4);
+      const key = { ...entry.key, time };
+      if (existing >= 0) data[existing] = key; else data.push(key);
+      data.sort((a, b) => a.time - b.time);
+      track.controller.frameCount = data.length;
+      pasted.push({ trackId: track.id, key });
+    }
+    this.keysChanged(pasted.map((p) => p.trackId));
+    this.selectKeys(pasted);
+    return undefined;
+  }
+
+  /** Set a key's time and values (the inspector). */
+  setKeyValues(trackId: string, key: KotOR.IOdysseyControllerFrameGeneric, patch: Partial<KotOR.IOdysseyControllerFrameGeneric>): void {
+    if (!this.canEditAnimation) return;
+    this.captureCoalescedUndo(`key:${trackId}`, 800, 'Set key');
+    Object.assign(key, patch);
+    key.time = Math.max(0, Math.min(this.getCurrentAnimationLength(), key.time));
+    const track = this.getTrackById(trackId, false);
+    track?.controller.data.sort((a, b) => a.time - b.time);
+    if (track) this.selectKeys([{ trackId, key }]);
+    this.keysChanged([trackId]);
+  }
+
+  /** Key where the selected node is and how it's turned, at the playhead. */
+  keySelectedNode(): string | undefined {
+    if (!this.canEditAnimation) return 'Animations from a supermodel can\'t be changed. Copy it into the model first.';
+    const node = this.selectedNode;
+    const modelNode = this.selectedModelNode;
+    if (!node || !modelNode?.name) return 'Select a node to key.';
+    this.captureUndoSnapshot();
+    this.upsertNodeControllerKeyAtCurrentTime(modelNode.name, KotOR.OdysseyModelControllerType.Position, this.positionKeyFor(modelNode, node.position));
+    this.upsertNodeControllerKeyAtCurrentTime(modelNode.name, KotOR.OdysseyModelControllerType.Orientation, {
+      x: node.quaternion.x, y: node.quaternion.y, z: node.quaternion.z, w: node.quaternion.w,
+    });
+    return undefined;
+  }
+
+  /** A position key holds where a node is relative to where it rests. */
+  private positionKeyFor(modelNode: KotOR.OdysseyModelNode, position: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+    const own = this.odysseyModel?.nodes.get(String(modelNode.name).toLowerCase()) ?? modelNode;
+    const rest = own.controllers.get(KotOR.OdysseyModelControllerType.Position)?.data?.[0] ?? own.position;
+    return { x: position.x - (rest.x ?? 0), y: position.y - (rest.y ?? 0), z: position.z - (rest.z ?? 0) };
+  }
+
 
   public openFile(file?: EditorFile){
     return new Promise<KotOR.GpuOdysseyModel>( (resolve, reject) => {
@@ -665,6 +985,7 @@ export class TabModelViewerState extends TabState {
     }
     this.selectedTrack = undefined;
     this.selectedKey = undefined;
+    this.selectedKeys.clear();
     this.dragging_frame = undefined;
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onAnimationChange', [this]);
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onKeyframeEditorChange', [this]);
@@ -928,17 +1249,15 @@ export class TabModelViewerState extends TabState {
       this.markModelChanged();
       return;
     }
-    if (!this.currentAnimation) return;
+    // A supermodel's animations are only shown: the drag moves nothing that's kept.
+    if (!this.canEditAnimation) return;
 
     const nodeName = this.selectedModelNode.name;
     if (!nodeName) return;
 
     if (this.controlMode === TabModelViewerControlMode.TRANSLATE) {
-      this.upsertNodeControllerKeyAtCurrentTime(nodeName, KotOR.OdysseyModelControllerType.Position, {
-        x: this.selectedNode.position.x,
-        y: this.selectedNode.position.y,
-        z: this.selectedNode.position.z,
-      });
+      this.upsertNodeControllerKeyAtCurrentTime(nodeName, KotOR.OdysseyModelControllerType.Position,
+        this.positionKeyFor(this.selectedModelNode, this.selectedNode.position));
       return;
     }
 
@@ -978,21 +1297,19 @@ export class TabModelViewerState extends TabState {
     const trackId = TabModelViewerState.getTrackId(nodeName, controllerType);
     let track = this.getTrackById(trackId, false);
     if (track) return track;
-    if (!this.currentAnimation) return undefined;
+    const own = this.ownAnimation(this.editingAnimation);
+    if (!own) return undefined;
 
     const normalized = nodeName.toLowerCase().trim();
-    const animNode = this.currentAnimation.nodes.find((n) => n.name.toLowerCase().trim() === normalized);
-    if (!animNode) return undefined;
+    let animNode: KotOR.OdysseyModelAnimationNode;
+    try {
+      // A node the animation doesn't key yet gets a node in it.
+      animNode = KotOR.animationNodeFor(this.odysseyModel, own, normalized);
+    } catch {
+      return undefined;
+    }
 
-    const newController = new KotOR.OdysseyController({
-      type: controllerType,
-      nodeType: animNode.nodeType,
-      frameCount: 0,
-      timeKeyIndex: 0,
-      dataValueIndex: 0,
-      columnCount: controllerType === KotOR.OdysseyModelControllerType.Orientation ? 4 : 3,
-      data: [],
-    });
+    const newController = KotOR.trackController(controllerType, this.odysseyModel.nodes.get(normalized)?.nodeType ?? animNode.nodeType);
     animNode.controllers.set(controllerType, newController);
     if (this.odysseyModel) {
       const sourceNode = this.odysseyModel.nodes.get(normalized);
@@ -1130,6 +1447,7 @@ export class TabModelViewerState extends TabState {
   }
 
   addKeyAtCurrentTime(trackId: string, options: { captureUndo?: boolean } = {}): void {
+    if (!this.canEditAnimation) return;
     if (options.captureUndo !== false) this.captureUndoSnapshot();
     const track = this.getTrackById(trackId, false);
     if (!track) return;
@@ -1167,6 +1485,7 @@ export class TabModelViewerState extends TabState {
   }
 
   updateKey(trackId: string, keyIndex: number, patch: Partial<KotOR.IOdysseyControllerFrameGeneric>, options: { captureUndo?: boolean } = {}): void {
+    if (!this.canEditAnimation) return;
     if (options.captureUndo !== false) this.captureUndoSnapshot();
     const track = this.getTrackById(trackId, false);
     if (!track) return;
@@ -1191,6 +1510,7 @@ export class TabModelViewerState extends TabState {
   }
 
   deleteKey(trackId: string, keyIndex: number, options: { captureUndo?: boolean } = {}): void {
+    if (!this.canEditAnimation) return;
     if (options.captureUndo !== false) this.captureUndoSnapshot();
     const track = this.getTrackById(trackId, false);
     if (!track) return;

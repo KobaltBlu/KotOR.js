@@ -81,6 +81,7 @@ export const ModelViewerSidebarComponent = function(props: any){
     tab.addEventListener<TabModelViewerStateEventListenerTypes>('onTrackSelectionChange', onKeyframeEditorChange);
     tab.addEventListener<TabModelViewerStateEventListenerTypes>('onKeySelectionChange', onKeyframeEditorChange);
     tab.addEventListener<TabModelViewerStateEventListenerTypes>('onKeyFramesChange', onKeyframeEditorChange);
+    tab.addEventListener<TabModelViewerStateEventListenerTypes>('onAnimationChange', onKeyframeEditorChange);
 
     return () => {
       tab.removeEventListener('onNodeSelect', onNodeSelect);
@@ -92,6 +93,7 @@ export const ModelViewerSidebarComponent = function(props: any){
       tab.removeEventListener('onTrackSelectionChange', onKeyframeEditorChange);
       tab.removeEventListener('onKeySelectionChange', onKeyframeEditorChange);
       tab.removeEventListener('onKeyFramesChange', onKeyframeEditorChange);
+      tab.removeEventListener('onAnimationChange', onKeyframeEditorChange);
     };
   });
 
@@ -261,29 +263,8 @@ export const ModelViewerSidebarComponent = function(props: any){
             <span className="property-editor-label">Key Index</span>
             <span>{selectedKeyIndex >= 0 ? selectedKeyIndex : 'None selected'}</span>
           </div>
-          {selectedKey && (
-            <>
-              <div className="property-editor-row">
-                <span className="property-editor-label">Time</span>
-                <span>{selectedKey.time}</span>
-              </div>
-              <div className="property-editor-row">
-                <span className="property-editor-label">X</span>
-                <span>{selectedKey.x ?? 0}</span>
-              </div>
-              <div className="property-editor-row">
-                <span className="property-editor-label">Y</span>
-                <span>{selectedKey.y ?? 0}</span>
-              </div>
-              <div className="property-editor-row">
-                <span className="property-editor-label">Z</span>
-                <span>{selectedKey.z ?? 0}</span>
-              </div>
-              <div className="property-editor-row">
-                <span className="property-editor-label">W/Value</span>
-                <span>{selectedKey.w ?? selectedKey.value ?? 0}</span>
-              </div>
-            </>
+          {selectedKey && selectedTrack && (
+            <KeyFields tab={tab} track={selectedTrack} keyframe={selectedKey} />
           )}
           {!!selectedTrack?.isCameraHook && (
             <>
@@ -296,5 +277,39 @@ export const ModelViewerSidebarComponent = function(props: any){
         </SectionContainer>
       </div>
     </div>
+  );
+}
+
+/** The selected key's time and values, editable on the model's own animations. */
+function KeyFields(props: { tab: TabModelViewerState; track: { id: string; controllerType: number }; keyframe: KotOR.IOdysseyControllerFrameGeneric }) {
+  const { tab, track, keyframe } = props;
+  const count = KotOR.keyValueCount(track.controllerType);
+  const fields: { label: string; prop: 'time' | 'x' | 'y' | 'z' | 'w' | 'value' }[] = [{ label: 'Time', prop: 'time' }];
+  if (count === 1) fields.push({ label: 'Value', prop: (keyframe as any).value !== undefined ? 'value' : 'x' });
+  else {
+    const isColor = count === 3 && track.controllerType !== KotOR.OdysseyModelControllerType.Position;
+    const names = isColor ? ['R', 'G', 'B'] : ['X', 'Y', 'Z', 'W'];
+    (['x', 'y', 'z', 'w'] as const).slice(0, count).forEach((prop, i) => fields.push({ label: names[i], prop }));
+  }
+  const editable = tab.canEditAnimation;
+  return (
+    <>
+      {fields.map((field) => (
+        <div className="property-editor-row" key={field.prop}>
+          <span className="property-editor-label">{field.label}</span>
+          <ForgeInput
+            type="number"
+            step={field.prop === 'time' ? 1 / 30 : 0.01}
+            disabled={!editable}
+            title={editable ? undefined : 'Animations from a supermodel are read-only'}
+            value={Number(((keyframe as any)[field.prop] ?? 0).toFixed(4))}
+            onChange={(e) => {
+              const v = parseFloat(e.target.value);
+              if (Number.isFinite(v)) tab.setKeyValues(track.id, keyframe, { [field.prop]: v } as any);
+            }}
+          />
+        </div>
+      ))}
+    </>
   );
 }
