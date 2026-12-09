@@ -1303,27 +1303,40 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private buildEditorBones(): void {
     for (const bone of this.editorBones) bone.mesh.removeFromParent();
     this.editorBones.length = 0;
-    const radius = this.sourceModel.modelHeader?.radius || 1;
-    const markerSize = Math.min(0.1, Math.max(0.01, radius * 0.015));
-    const visit = (node: GpuOdysseyNode) => {
+    // Each joint's bone targets: a bone runs to each child joint; a node
+    // holding many (a flat skeleton's container) or none shows as a marker.
+    // A plain dummy with nothing under it is a hook (impact, talkdummy), not a bone.
+    const plan: { node: GpuOdysseyNode; parentLength: number; joints: GpuOdysseyNode[] }[] = [];
+    const visit = (node: GpuOdysseyNode, parentLength: number) => {
       const children = this.ownChildNodes(node);
+      let ownLength = parentLength;
       if (this.isBoneJoint(node)) {
-        // A bone runs to each child joint; a node holding many (a flat
-        // skeleton's container) or none shows as a marker at its pivot.
-        // A plain dummy with nothing under it is a hook (impact, talkdummy), not a bone.
         const joints = children.filter((child) => this.isBoneJoint(child)
           && !(child.odysseyModelNode!.nodeType === OdysseyModelNodeType.Header && !this.ownChildNodes(child).length));
-        const targets: (GpuOdysseyNode | null)[] = joints.length && joints.length <= MAX_BONE_CHILDREN ? joints : [null];
-        for (const child of targets) {
-          const mesh = buildBoneMesh(markerSize, !child);
-          mesh.userData.odysseyModelNode = node.odysseyModelNode;
-          node.add(mesh);
-          this.editorBones.push({ joint: node, child, mesh });
-        }
+        plan.push({ node, parentLength, joints: joints.length <= MAX_BONE_CHILDREN ? joints : [] });
+        ownLength = 0;
       }
-      for (const child of children) visit(child);
+      for (const child of children) visit(child, this.isBoneJoint(node) ? child.position.length() : ownLength);
     };
-    for (const child of this.ownChildNodes(this)) visit(child);
+    for (const child of this.ownChildNodes(this)) visit(child, 0);
+
+    // Sizes follow the skeleton's own bones, not the model's bounds: a
+    // marker is a fraction of the bones meeting at it, and no bone grows
+    // thicker than a typical one.
+    const lengths = plan.flatMap((p) => p.joints.map((j) => j.position.length())).filter((l) => l > 1e-4).sort((a, b) => a - b);
+    const typical = lengths.length ? lengths[Math.floor(lengths.length / 2)] : Math.max(0.05, (this.sourceModel.modelHeader?.radius || 1) * 0.1);
+    for (const { node, parentLength, joints } of plan) {
+      const near = [parentLength, ...joints.map((j) => j.position.length())].filter((l) => l > 1e-4);
+      const local = near.length ? Math.min(...near) : typical;
+      const markerSize = Math.min(typical, local) * 0.12;
+      const targets: (GpuOdysseyNode | null)[] = joints.length ? joints : [null];
+      for (const child of targets) {
+        const mesh = buildBoneMesh(markerSize, !child, typical);
+        mesh.userData.odysseyModelNode = node.odysseyModelNode;
+        node.add(mesh);
+        this.editorBones.push({ joint: node, child, mesh });
+      }
+    }
     this.editorBonesDirty = false;
   }
 

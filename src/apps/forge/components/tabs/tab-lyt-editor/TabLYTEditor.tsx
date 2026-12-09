@@ -31,6 +31,7 @@ const MODEL_VIEWER_LAYER_LABELS: Record<ModelViewerLayerKey, string> = {
   ground: 'Ground grid',
   hiddenMeshes: 'Hidden meshes (render off)',
   bones: 'Bones',
+  cameraHook: 'Camera hook view',
 };
 
 export const TabLYTEditor = function (props: BaseTabProps) {

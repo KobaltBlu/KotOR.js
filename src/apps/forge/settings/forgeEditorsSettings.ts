@@ -36,7 +36,8 @@ export type ViewportLayerKey =
   | "layout"
   | "ground"
   | "hiddenMeshes"
-  | "bones";
+  | "bones"
+  | "cameraHook";
 
 export type ViewportLayerVisibility = Record<ViewportLayerKey, boolean>;
 
@@ -53,6 +54,7 @@ export const DEFAULT_VIEWPORT_LAYERS: ViewportLayerVisibility = {
   ground: true,
   hiddenMeshes: false,
   bones: true,
+  cameraHook: false,
 };
 
 export const LIP_EDITOR_FALLBACK_HEAD = "p_bastilah";
@@ -352,6 +354,7 @@ const LAYER_KEYS: ViewportLayerKey[] = [
   "ground",
   "hiddenMeshes",
   "bones",
+  "cameraHook",
 ];
 
 function sanitizeBytesPerRow(value: unknown): HexBytesPerRow {

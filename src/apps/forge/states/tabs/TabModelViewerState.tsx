@@ -39,7 +39,8 @@ export type ModelViewerLayerKey =
   | 'layout'
   | 'ground'
   | 'hiddenMeshes'
-  | 'bones';
+  | 'bones'
+  | 'cameraHook';
 
 export type ModelViewerLayerVisibility = Record<ModelViewerLayerKey, boolean>;
 
@@ -1560,6 +1561,12 @@ export class TabModelViewerState extends TabState {
     model.traverse((obj) => {
       if (obj.userData?.editorBone) {
         obj.visible = layers.bones;
+        return;
+      }
+      // The camera hung on the camerahook draws its view as lines.
+      const frustum = obj.userData?.frustumHelper as { visible: boolean } | undefined;
+      if (frustum) {
+        frustum.visible = layers.cameraHook;
         return;
       }
       if ((obj as { isLight?: boolean }).isLight) {

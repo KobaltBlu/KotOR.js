@@ -64,7 +64,7 @@ export function buildHiddenMesh(node: HiddenMeshFaces): Mesh | null {
 }
 
 /** A bone's width beside its length. */
-const BONE_WIDTH = 0.1;
+const BONE_WIDTH = 0.07;
 /** Where along the bone its widest point sits. */
 const BONE_WAIST = 0.15;
 const BONE_COLOR = [0.95, 0.78, 0.3];
@@ -123,7 +123,7 @@ export function setBoneSelected(bone: Mesh, selected: boolean): void {
  * An editor bone: drawn over everything, so a joint inside a body can still
  * be seen and picked. Place it each frame with placeBone.
  */
-export function buildBoneMesh(markerSize = 0.025, marker = false): Mesh {
+export function buildBoneMesh(markerSize = 0.025, marker = false, thicknessLength = Infinity): Mesh {
   const geometry = boneShape(marker, false);
   const material = new Material();
   material.name = 'editor-bone';
@@ -139,6 +139,8 @@ export function buildBoneMesh(markerSize = 0.025, marker = false): Mesh {
   mesh.userData.editorBone = true;
   mesh.userData.markerSize = markerSize;
   mesh.userData.marker = marker;
+  // Bones longer than this are no thicker than one this long.
+  mesh.userData.thicknessLength = thicknessLength;
   return mesh;
 }
 
@@ -161,7 +163,8 @@ export function placeBone(bone: Mesh, child: Node | null): void {
     turn.setFromUnitVectors(UP, direction);
     bone.quaternion.set(turn.x, turn.y, turn.z, turn.w);
     bone.position.set(0, 0, 0);
-    bone.scale.set(length, length, length);
+    const thickness = Math.min(length, bone.userData.thicknessLength ?? length);
+    bone.scale.set(thickness, length, thickness);
   } else {
     // A diamond centred on the joint.
     bone.quaternion.set(0, 0, 0, 1);
