@@ -68,6 +68,24 @@ describe("linkRooms", () => {
     expect([...result.changes[1].values()]).toEqual([-1, -1]);
   });
 
+  it("joins short doorway edges that stop a few millimetres apart", () => {
+    // Rooms from different areas rarely line up to the millimetre; a short
+    // doorway edge still meets its match when its ends overshoot a little.
+    const a = room(0, 0, 'right', 7), b = room(2, 0, 'left', 5);
+    const result = linkRooms([
+      { walkmesh: a, doorways: walkmeshDoorways(a) },
+      { walkmesh: b, doorways: walkmeshDoorways(b), offset: { x: 0, y: 0.004, z: 0 } },
+    ]);
+    expect([...result.changes[0].values()]).toEqual([1, 1]);
+    expect([...result.changes[1].values()]).toEqual([0, 0]);
+    // Half a metre of gap between the doorways is still no match.
+    const apart = linkRooms([
+      { walkmesh: a, doorways: walkmeshDoorways(a) },
+      { walkmesh: b, doorways: walkmeshDoorways(b), offset: { x: 0.5, y: 0, z: 0 } },
+    ]);
+    expect(apart.doorways.filter((d) => d.room === 0).every((d) => d.joins === -1)).toBe(true);
+  });
+
   it("follows the room order and an unbaked move", () => {
     const filler = room(50, 50, null);
     const a = room(0, 0, 'right', 0), b = room(10, 0, 'left', 0);
@@ -105,5 +123,19 @@ describe("linkRooms", () => {
     expect(move?.x).toBeCloseTo(-0.6);
     expect(move?.y).toBeCloseTo(-0.3);
     expect(doorwaySnap({ walkmesh: b, doorways: walkmeshDoorways(b), offset: { x: -5, y: 0, z: 0 } }, fixed)).toBeNull();
+  });
+
+  it("lifts or lowers a dragged room from another floor height to meet the doorway", () => {
+    const a = room(0, 0, 'right', 1), b = room(10, 0, 'left', 0);
+    const fixed = linkRooms([
+      { walkmesh: a, doorways: walkmeshDoorways(a) },
+      { walkmesh: b, doorways: walkmeshDoorways(b) },
+    ]).doorways.filter((d) => d.room === 0);
+    // A room whose floor stands 1.28 m lower, as rooms from different areas do.
+    const move = doorwaySnap({ walkmesh: b, doorways: walkmeshDoorways(b), offset: { x: -7.6, y: 0, z: -1.28 } }, fixed);
+    expect(move?.x).toBeCloseTo(-0.4);
+    expect(move?.z).toBeCloseTo(1.28);
+    // A doorway on another deck altogether is left alone.
+    expect(doorwaySnap({ walkmesh: b, doorways: walkmeshDoorways(b), offset: { x: -7.6, y: 0, z: -4 } }, fixed)).toBeNull();
   });
 });
