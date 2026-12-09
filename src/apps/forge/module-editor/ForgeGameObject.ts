@@ -125,6 +125,22 @@ export class ForgeGameObject extends EventListenerModel {
     }, 350);
   }
 
+  /**
+   * Read the blueprint again (it was changed or copied) and rebuild from it.
+   * The object's own GIT values stay as they are.
+   */
+  async reloadBlueprint(): Promise<void> {
+    if(this.blueprintReloadTimer){
+      clearTimeout(this.blueprintReloadTimer);
+      this.blueprintReloadTimer = undefined;
+    }
+    const token = ++this.blueprintReloadToken;
+    await this.loadBlueprint();
+    if(token === this.blueprintReloadToken){
+      await this.load();
+    }
+  }
+
   private async resolveTemplateBuffer(): Promise<Uint8Array | undefined> {
     if(!this.templateResRef || this.templateResType === KotOR.ResourceTypes.NA){
       return undefined;

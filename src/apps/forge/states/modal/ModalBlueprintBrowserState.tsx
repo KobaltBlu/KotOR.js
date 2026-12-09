@@ -32,6 +32,11 @@ export interface BlueprintItem {
   gff?: KotOR.GFFObject;
 }
 
+export interface BlueprintBrowserOptions {
+  /** Copy a blueprint under a name of its own (shows a Copy button on each one). */
+  onClone?: (blueprint: BlueprintItem, type: BlueprintType) => void;
+}
+
 const BLUEPRINT_TYPE_LABELS: Record<BlueprintType, string> = {
   utc: "Creatures",
   utd: "Doors",
@@ -53,6 +58,7 @@ export class ModalBlueprintBrowserState extends ModalState {
   filteredItems: BlueprintItem[] = [];
   searchQuery: string = "";
   onBlueprintSelect?: (blueprint: BlueprintItem, type: BlueprintType) => void;
+  onBlueprintClone?: (blueprint: BlueprintItem, type: BlueprintType) => void;
 
   static invalidateCache(): void {
     ModalBlueprintBrowserState.gameCache = new Map();
@@ -62,8 +68,13 @@ export class ModalBlueprintBrowserState extends ModalState {
     void invalidateBlueprintThumbnailCache();
   }
 
-  constructor(blueprintType: BlueprintType, onBlueprintSelect?: (blueprint: BlueprintItem, type: BlueprintType) => void) {
+  constructor(
+    blueprintType: BlueprintType,
+    onBlueprintSelect?: (blueprint: BlueprintItem, type: BlueprintType) => void,
+    options?: BlueprintBrowserOptions
+  ) {
     super();
+    this.onBlueprintClone = options?.onClone;
     this.selectedBlueprintType = blueprintType;
     this.title = `Blueprint Browser - ${BLUEPRINT_TYPE_LABELS[blueprintType]}`;
     this.onBlueprintSelect = onBlueprintSelect;
@@ -198,6 +209,12 @@ export class ModalBlueprintBrowserState extends ModalState {
         item.localizedName.toLowerCase().includes(this.searchQuery)
     );
     this.processEventListener("onSearchChanged", [this]);
+  }
+
+  cloneBlueprint(blueprint: BlueprintItem) {
+    if (!this.onBlueprintClone) return;
+    this.close();
+    this.onBlueprintClone(blueprint, this.selectedBlueprintType);
   }
 
   selectBlueprint(blueprint: BlueprintItem) {

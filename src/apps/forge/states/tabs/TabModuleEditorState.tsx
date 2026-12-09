@@ -57,6 +57,19 @@ import {
   ToolService,
 } from "@apps/forge/module-editor/kernel";
 import { AssetIndexService } from "@apps/forge/module-editor/assets/AssetIndexService";
+import {
+  type BlueprintExt,
+  blueprintNameChecker,
+  cleanBlueprintResRef,
+  cloneBlueprint as cloneBlueprintFile,
+  copyBlueprintIntoProject,
+  isBlueprintExt,
+  locateBlueprint,
+  nextBlueprintName,
+} from "@apps/forge/module-editor/blueprints/blueprintClone";
+import { openBlueprintFile } from "@apps/forge/helpers/openBlueprintFile";
+import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { invalidateBlueprintSuggestCache } from "@apps/forge/helpers/blueprintResRefSuggest";
 import { ModuleValidationService } from "@apps/forge/module-editor/validation/ModuleValidationService";
 import { ModuleRecovery } from "@apps/forge/module-editor/recovery/ModuleRecovery";
 import { ModuleExtensionRegistry } from "@apps/forge/module-editor/extensions/ModuleExtensionTypes";
@@ -470,6 +483,8 @@ export class TabModuleEditorState extends TabState {
     }
 
     this.initEditorKernel();
+    // A blueprint saved anywhere (its own editor, a copy) updates the objects made from it.
+    this.stopWatchingBlueprints = EditorFile.onWritten((file) => { void this.onFileWritten(file); });
     // Open on Select, as other editors do: clicks pick, nothing is placed until a blueprint is armed.
     this.setControlMode(TabModuleEditorControlMode.SELECT);
   }
@@ -602,6 +617,17 @@ export class TabModuleEditorState extends TabState {
       case 'generate-map':
         this.generateAreaMapFromWalkmesh();
         break;
+      case 'copy-blueprint': {
+        if(!isBlueprintExt(fix.ext)) break;
+        try{
+          await copyBlueprintIntoProject(fix.resref, fix.ext);
+          void this.assetIndex.rebuild().catch((): undefined => undefined);
+          await this.reloadBlueprintUsers(fix.resref, fix.ext);
+        }catch(e){
+          window.alert(`Couldn't copy ${fix.resref}.${fix.ext}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        break;
+      }
     }
     await this.validateModule();
   }
@@ -1012,6 +1038,7 @@ export class TabModuleEditorState extends TabState {
   }
 
   destroy(): void {
+    this.stopWatchingBlueprints?.();
     void this.stopPlayablePreview();
     if (this.autosaveTimer !== undefined) {
       clearInterval(this.autosaveTimer);
@@ -2466,7 +2493,210 @@ export class TabModuleEditorState extends TabState {
       if(nextType){
         this.setGameObjectControlOptions(nextType, blueprint.resref, type);
       }
-    }, initial);
+    }, initial, {
+      // A copy made from the browser is opened to change, and is what Place puts down next.
+      onClone: (blueprint, type) => { void this.cloneBlueprintToPlace(blueprint.resref, type); },
+    });
+  }
+
+  private stopWatchingBlueprints?: () => void;
+
+  /** The blueprint type an object is made from (utc, utp…), if it's made from one. */
+  blueprintExtOf(object: ForgeGameObject | undefined): BlueprintExt | undefined {
+    if(!object || object instanceof ForgeRoom || object.templateResType === KotOR.ResourceTypes.NA) return undefined;
+    const ext = String(KotOR.ResourceTypes.getKeyByValue?.(object.templateResType) || '').toLowerCase();
+    return isBlueprintExt(ext) ? ext : undefined;
+  }
+
+  /** The placed objects made from blueprint `resref` of type `ext`. */
+  objectsUsingBlueprint(resref: string, ext: BlueprintExt): ForgeGameObject[] {
+    const lower = String(resref || '').toLowerCase();
+    if(!lower) return [];
+    return AREA_OBJECT_LISTS
+      .flatMap((list) => (this.module?.area?.[list] ?? []) as ForgeGameObject[])
+      .filter((object) => this.blueprintExtOf(object) === ext && String(object.templateResRef || '').toLowerCase() === lower);
+  }
+
+  /** A blueprint was saved: the objects made from it take its new values. */
+  private async onFileWritten(file: EditorFile): Promise<void> {
+    const ext = String(file.ext || '').toLowerCase();
+    if(!isBlueprintExt(ext)) return;
+    await this.reloadBlueprintUsers(String(file.resref || ''), ext);
+  }
+
+  /** Read blueprint `resref` again into every object made from it. */
+  async reloadBlueprintUsers(resref: string, ext: BlueprintExt): Promise<number> {
+    ForgeGameObject.invalidateProjectTemplatePathCache();
+    invalidateBlueprintSuggestCache();
+    const users = this.objectsUsingBlueprint(resref, ext);
+    if(!users.length) return 0;
+    await Promise.all(users.map((object) => object.reloadBlueprint().catch((e) => {
+      console.warn(`Couldn't reload ${resref}.${ext}`, e);
+    })));
+    this.processEventListener('onObjectsEdited', []);
+    return users.length;
+  }
+
+  /**
+   * Open an object's blueprint to change. The project's own copy opens as
+   * it is; one from the game or the module is copied into the project first
+   * (under a name of its own, see {@link cloneBlueprint}), since editing it
+   * in place would change every object made from it in every module.
+   */
+  async editBlueprintOf(object: ForgeGameObject | undefined = this.selectedGameObject): Promise<boolean> {
+    const ext = this.blueprintExtOf(object);
+    const resref = String(object?.templateResRef || '').trim().toLowerCase();
+    if(!object || !ext || !resref) return false;
+    const located = await locateBlueprint(resref, ext);
+    if(located.location === 'project' && located.path){
+      void openBlueprintFile({ path: located.path });
+      return true;
+    }
+    if(located.location === 'missing'){
+      window.alert(`There's no blueprint named ${resref}.${ext} in the project or the game.`);
+      return false;
+    }
+    if(!ProjectFileSystem.hasRoot()){
+      void openBlueprintFile({ resref, ext, buffer: located.buffer });
+      return true;
+    }
+    const where = located.location === 'module' ? "this module's archive" : 'the game';
+    if(!window.confirm(`${resref}.${ext} comes from ${where}. Copy it into the project to change it?\n\nOK copies it under a name of its own and uses the copy here. Cancel opens the original to look at.`)){
+      void openBlueprintFile({ resref, ext, buffer: located.buffer });
+      return true;
+    }
+    return !!(await this.cloneBlueprintOf(object));
+  }
+
+  /**
+   * Copy an object's blueprint under a name of its own, use the copy for the
+   * selected objects made from the same blueprint, and open it to change.
+   * Returns the copy's name.
+   */
+  async cloneBlueprintOf(object: ForgeGameObject | undefined = this.selectedGameObject): Promise<string | undefined> {
+    const ext = this.blueprintExtOf(object);
+    const source = String(object?.templateResRef || '').trim().toLowerCase();
+    if(!object || !ext || !source) return undefined;
+    const sameBlueprint = (other: ForgeGameObject) =>
+      this.blueprintExtOf(other) === ext && String(other.templateResRef || '').toLowerCase() === source;
+    const selected = this.selectionList().filter(sameBlueprint);
+    const targets = selected.includes(object) ? selected : [object];
+    const copy = await this.cloneBlueprint(source, ext, { open: false });
+    if(!copy) return undefined;
+    const resType = KotOR.ResourceTypes[ext];
+    for(const target of targets){
+      target.setTemplateResRef(copy, resType);
+    }
+    await Promise.all(targets.map((target) => target.reloadBlueprint()));
+    this.processEventListener('onObjectsEdited', []);
+    this.updateFile({ label: `Use Blueprint Clone ${copy}` });
+    void openBlueprintFile({ resref: copy, ext });
+    return copy;
+  }
+
+  /**
+   * Open blueprint `resref` (from the asset list, say) to change. A project
+   * blueprint opens as it is; one from the game or a module is cloned into
+   * the project first, and the clone is armed to place, or opened to look
+   * at when the user would rather not clone it.
+   */
+  async editBlueprintByName(resref: string, ext: BlueprintExt): Promise<boolean> {
+    const lower = String(resref || '').trim().toLowerCase();
+    if(!lower) return false;
+    const located = await locateBlueprint(lower, ext);
+    if(located.location === 'project' && located.path){
+      void openBlueprintFile({ path: located.path });
+      return true;
+    }
+    if(located.location === 'missing'){
+      window.alert(`There's no blueprint named ${lower}.${ext} in the project or the game.`);
+      return false;
+    }
+    const where = located.location === 'module' ? "a module's archive" : 'the game';
+    if(!ProjectFileSystem.hasRoot() || !window.confirm(`${lower}.${ext} comes from ${where}. Clone it into the project to change it?\n\nOK clones it under a name of its own. Cancel opens the original to look at.`)){
+      void openBlueprintFile({ resref: lower, ext, buffer: located.buffer });
+      return true;
+    }
+    return !!(await this.cloneBlueprintToPlace(lower, ext));
+  }
+
+  /** Clone blueprint `source`, open the clone, and arm Place with it. */
+  async cloneBlueprintToPlace(source: string, ext: BlueprintExt): Promise<string | undefined> {
+    const copy = await this.cloneBlueprint(source, ext);
+    const type = copy ? this.getGameObjectTypeFromBlueprintType(ext) : undefined;
+    if(copy && type){
+      this.setGameObjectControlOptions(type, copy, KotOR.ResourceTypes[ext]);
+      this.assetIndex.touchRecent(copy);
+    }
+    return copy;
+  }
+
+  /**
+   * Duplicate the selected objects made from the primary's blueprint, with
+   * a clone of that blueprint for the copies: change the copies freely,
+   * the originals keep the blueprint they had. The copies are selected.
+   */
+  async duplicateWithNewBlueprint(object: ForgeGameObject | undefined = this.selectedGameObject): Promise<string | undefined> {
+    const ext = this.blueprintExtOf(object);
+    const source = String(object?.templateResRef || '').trim().toLowerCase();
+    const type = object && this.getGameObjectTypeFromGameObject(object);
+    if(!object || !ext || !source || !type || typeof (object as any).getGITInstance !== 'function') return undefined;
+    const sameBlueprint = (other: ForgeGameObject) =>
+      this.blueprintExtOf(other) === ext && String(other.templateResRef || '').toLowerCase() === source;
+    const selected = this.selectionList().filter(sameBlueprint);
+    const targets = selected.includes(object) ? selected : [object];
+    const copy = await this.cloneBlueprint(source, ext, { open: false });
+    if(!copy) return undefined;
+    const copies: ForgeGameObject[] = [];
+    for(const target of targets){
+      const instance: KotOR.GFFStruct = (target as any).getGITInstance();
+      if(instance.hasField('TemplateResRef')){
+        instance.getFieldByLabel('TemplateResRef').setValue(copy);
+      }else{
+        instance.addField(new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'TemplateResRef', copy));
+      }
+      const clone = this.instantiateGITCopy(type, instance, 0.5);
+      if(clone) copies.push(clone);
+    }
+    if(!copies.length) return copy;
+    copies.forEach((clone, i) => this.selectGameObject(clone, i > 0));
+    this.updateFile({ label: `Duplicate as ${copy}` });
+    void openBlueprintFile({ resref: copy, ext });
+    return copy;
+  }
+
+  /**
+   * Copy blueprint `source` into the project under a name the user picks
+   * (the next free one is offered), then open it. Returns the copy's name.
+   */
+  async cloneBlueprint(source: string, ext: BlueprintExt, options?: { open?: boolean }): Promise<string | undefined> {
+    if(!ProjectFileSystem.hasRoot()){
+      window.alert('Open a project first: blueprint clones are saved into it.');
+      return undefined;
+    }
+    const isTaken = await blueprintNameChecker(ext);
+    let suggested = '';
+    try{
+      suggested = nextBlueprintName(source, new Set(), isTaken);
+    }catch{
+      // Every numbered name is taken: the user types one.
+    }
+    const typed = window.prompt(`Clone ${source}.${ext} as (up to 16 letters, digits and _):`, suggested);
+    if(typed == null) return undefined;
+    const name = cleanBlueprintResRef(typed);
+    try{
+      const copy = await cloneBlueprintFile(source, ext, name);
+      ForgeGameObject.invalidateProjectTemplatePathCache();
+      invalidateBlueprintSuggestCache();
+      void this.assetIndex.rebuild().catch((): undefined => undefined);
+      if(options?.open !== false){
+        void openBlueprintFile({ resref: copy.resref, ext });
+      }
+      return copy.resref;
+    }catch(e){
+      window.alert(`Couldn't clone ${source}.${ext}: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    }
   }
 
   setGameObjectControlOptions(gameObjectType: GameObjectType, resref: string, resType: typeof KotOR.ResourceTypes){

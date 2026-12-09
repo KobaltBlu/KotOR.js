@@ -18,6 +18,7 @@ import {
   ValidationReport,
 } from "@apps/forge/module-editor/validation/ModuleValidationTypes";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import * as KotOR from "@apps/forge/KotOR";
 import { modulePackFilename } from "@apps/forge/helpers/exportProjectModule";
 import {
   gameHasModule,
@@ -29,6 +30,7 @@ import {
 import { indexProjectFiles, indexProjectScripts, locateConversation, locateScript, scriptSlotsOf } from "@apps/forge/module-editor/moduleScripts";
 import { compiledNcsPathForProjectNss } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { sharesBlueprint, uniqueTagRenames, type TaggedObject } from "@apps/forge/module-editor/validation/tagFixes";
+import { isBlueprintExt, locateBlueprint, projectFileIndex, type BlueprintExt } from "@apps/forge/module-editor/blueprints/blueprintClone";
 import { linkRooms } from "@apps/forge/module-editor/room/roomLinks";
 
 let issueSeq = 1;
@@ -85,6 +87,7 @@ export class ModuleValidationService extends EventListenerModel {
         this.validateRooms(module.area, issues);
         await this.validateTransitions(module, issues);
         await this.validateScriptSlots(module, issues);
+        await this.validateBlueprints(module.area, issues);
         await this.validateProjectFiles(module.area, issues);
       }
       const end = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -308,6 +311,52 @@ export class ModuleValidationService extends EventListenerModel {
         objectTag: objects.length === 1 ? String((objects[0] as any).tag || "") || undefined : undefined,
         fixHint: "Use New beside the script slot to write it, or pick an existing script.",
       }));
+    }
+  }
+
+  /**
+   * Each placed object's blueprint must ship with the module: be in the
+   * project, or in the game's own data. One read from a module archive
+   * while editing is left out of the exported module, and one that isn't
+   * found at all means the object can't be made in game.
+   */
+  private async validateBlueprints(area: ForgeArea, issues: ValidationIssue[]): Promise<void> {
+    const uses = new Map<string, { resref: string; ext: BlueprintExt; objects: ForgeGameObject[] }>();
+    for (const object of this.collectObjects(area)) {
+      const resref = String(object.templateResRef || "").trim().toLowerCase();
+      const ext = String(KotOR.ResourceTypes.getKeyByValue?.(object.templateResType) || "").toLowerCase();
+      if (!resref || !isBlueprintExt(ext)) continue;
+      const key = `${resref}.${ext}`;
+      const use = uses.get(key) ?? { resref, ext, objects: [] };
+      use.objects.push(object);
+      uses.set(key, use);
+    }
+    if (!uses.size) return;
+    const project = await projectFileIndex();
+    for (const [key, { resref, ext, objects }] of uses) {
+      const { location } = await locateBlueprint(resref, ext, project);
+      if (location === "project" || location === "game") continue;
+      const names = objects.map(objectName);
+      const who = `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
+      const options = {
+        resource: key,
+        objects,
+        objectTag: objects.length === 1 ? String((objects[0] as any).tag || "") || undefined : undefined,
+        field: "TemplateResRef",
+      };
+      if (location === "module") {
+        issues.push(issue("warning", "template", `${who} ${names.length === 1 ? "uses" : "use"} ${key}, which comes from a module archive and won't ship with this module.`, {
+          ...options,
+          fixHint: "Copy it into the project (same name), or clone it to change it.",
+          fix: { kind: "copy-blueprint", label: "Copy into Project", resref, ext },
+        }));
+      } else {
+        issues.push(issue("error", "template", `${who} ${names.length === 1 ? "uses" : "use"} ${key}, which isn't in the project or the game.`, {
+          ...options,
+          fixHint: "Pick another blueprint in the inspector, or delete the objects.",
+          fix: { kind: "delete-objects", label: "Delete" },
+        }));
+      }
     }
   }
 

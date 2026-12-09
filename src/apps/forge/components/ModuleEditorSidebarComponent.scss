@@ -664,3 +664,37 @@
   white-space: nowrap;
   font-family: monospace;
 }
+
+// Where an object's blueprint is read from, and what a clone changed.
+.blueprint-source-line {
+  &--missing {
+    color: #e0a040;
+  }
+
+  &--module {
+    color: #c9a227;
+  }
+
+  &__changes {
+    margin-top: 4px;
+
+    summary {
+      cursor: pointer;
+    }
+
+    ul {
+      list-style: none;
+      margin: 4px 0 0;
+      padding: 0 0 0 10px;
+    }
+
+    li {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  &__label {
+    color: #bbb;
+    font-family: monospace;
+  }
+}

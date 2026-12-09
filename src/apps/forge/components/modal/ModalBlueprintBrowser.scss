@@ -114,6 +114,17 @@
     &:active {
       background-color: var(--forge-bg-active);
     }
+
+    // Clone shows on the blueprint the pointer is over, so the grid stays quiet.
+    .blueprint-browser-clone {
+      margin-top: 0.35rem;
+      visibility: hidden;
+    }
+
+    &:hover .blueprint-browser-clone,
+    .blueprint-browser-clone:focus-visible {
+      visibility: visible;
+    }
   }
 
   .blueprint-browser-icon {

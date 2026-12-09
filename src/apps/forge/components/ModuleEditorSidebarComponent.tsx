@@ -5,6 +5,8 @@ import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { Euler, Quaternion, Vector3 } from "@math";
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import { openBlueprintBrowser, openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
+import { blueprintSource, locateBlueprint, type BlueprintLocation } from "@apps/forge/module-editor/blueprints/blueprintClone";
+import { diffBlueprintGff, type BlueprintFieldDiff } from "@apps/forge/module-editor/assets/BlueprintVariantDiff";
 import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
 import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
@@ -539,9 +541,20 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
               onClick={() => { tab.viewThroughCamera(selectedObject); }}
             >View Through</button>
           ) : null}
-          {getBlueprintTypeForGameObject(selectedObject) && (
-            <button className="git-instance-properties-editor__action-btn" onClick={() => tab.openBlueprintBrowserForType(getBlueprintTypeForGameObject(selectedObject)!)}>Open Blueprint</button>
-          )}
+          {tab.blueprintExtOf(selectedObject) && String(selectedObject.templateResRef || '').trim() ? (
+            <>
+              <button
+                className="git-instance-properties-editor__action-btn"
+                title="Open this object's blueprint to change it (one from the game is cloned into the project first)"
+                onClick={() => { void tab.editBlueprintOf(selectedObject); }}
+              >Edit Blueprint</button>
+              <button
+                className="git-instance-properties-editor__action-btn"
+                title="Clone this blueprint under a name of its own and use the clone here, to change it without changing the original"
+                onClick={() => { void tab.cloneBlueprintOf(selectedObject).then(() => setTick((n) => n + 1)); }}
+              >Clone Blueprint</button>
+            </>
+          ) : null}
         </div>
         {sectionOrder.map((section) => {
           const defs = bySection.get(section);
@@ -565,6 +578,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
                   </li>
                 ))}
               </ul>
+              {section === 'Identity' ? <BlueprintSourceLine object={selectedObject} tab={tab} tick={tick} /> : null}
             </CollapsibleSection>
           );
         })}
@@ -585,6 +599,67 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
 
 /** Field types the multi-object inspector can edit across a selection. */
 const MULTI_EDIT_TYPES = new Set<GITPropertyDef['type']>(['number', 'string', 'boolean', 'position', 'rotation']);
+
+const BLUEPRINT_LOCATION_TEXT: Record<BlueprintLocation, string> = {
+  project: 'the project',
+  module: "this module's archive",
+  game: 'the game',
+  missing: 'nowhere: no blueprint has this name',
+};
+
+/**
+ * Where the selected object's blueprint is read from, and the blueprint it
+ * was cloned from when it is a clone.
+ */
+function BlueprintSourceLine(props: { object: ForgeGameObject; tab: TabModuleEditorState; tick: number }){
+  const { object, tab, tick } = props;
+  const ext = tab.blueprintExtOf(object);
+  const resref = String(object.templateResRef || '').trim().toLowerCase();
+  const [info, setInfo] = useState<{ location: BlueprintLocation; source?: string; changes?: BlueprintFieldDiff[] } | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    setInfo(undefined);
+    if(!ext || !resref) return;
+    void (async () => {
+      const [located, source] = await Promise.all([locateBlueprint(resref, ext), blueprintSource(resref, ext)]);
+      let changes: BlueprintFieldDiff[] | undefined;
+      if(source && located.buffer){
+        // What the clone changed from the blueprint it was made from (its own name aside).
+        const original = await locateBlueprint(source, ext);
+        if(original.buffer){
+          changes = diffBlueprintGff(new KotOR.GFFObject(original.buffer), new KotOR.GFFObject(located.buffer))
+            .filter((diff) => diff.changed && diff.label !== 'TemplateResRef');
+        }
+      }
+      if(live) setInfo({ location: located.location, source, changes });
+    })();
+    return () => { live = false; };
+  }, [ext, resref, tick]);
+  if(!ext || !resref || !info) return null;
+  return (
+    <div className={`git-instance-properties-editor__hint blueprint-source-line blueprint-source-line--${info.location}`}>
+      <div>
+        {resref}.{ext} is read from {BLUEPRINT_LOCATION_TEXT[info.location]}
+        {info.source ? <>, cloned from {info.source}.{ext}</> : null}.
+      </div>
+      {info.changes ? (
+        info.changes.length ? (
+          <details className="blueprint-source-line__changes">
+            <summary>{info.changes.length} field{info.changes.length === 1 ? '' : 's'} changed from {info.source}</summary>
+            <ul>
+              {info.changes.map((diff) => (
+                <li key={diff.label}>
+                  <span className="blueprint-source-line__label">{diff.label}</span>
+                  {' '}{diff.inherited || '(none)'} → {diff.override || '(none)'}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : <div>No changes from {info.source} yet.</div>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * The fields every selected object has, which the multi-object inspector can

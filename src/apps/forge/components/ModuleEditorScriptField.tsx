@@ -149,7 +149,7 @@ export function ObjectScriptsList(props: { object: object; owner: string }){
           <ScriptSlotField value={(props.object as any)[slot.property]} event={slot.label} owner={props.owner} />
         </div>
       ))}
-      <div className="git-instance-properties-editor__hint">Set on the blueprint: change them with Open Blueprint.</div>
+      <div className="git-instance-properties-editor__hint">Set on the blueprint: change them with Edit Blueprint.</div>
     </>
   );
 }

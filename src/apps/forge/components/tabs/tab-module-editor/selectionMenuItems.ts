@@ -57,6 +57,24 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
       onClick: () => { void tab.deleteSelectedGameObject(); },
     },
   );
+  if(tab.blueprintExtOf(primary) && String(primary.templateResRef || '').trim()){
+    // Clone makes a blueprint of their own for the selected objects made from the same one.
+    const sharing = selected.filter((object) => object.templateResRef === primary.templateResRef && tab.blueprintExtOf(object) === tab.blueprintExtOf(primary)).length;
+    items.push(
+      { id: 'blueprint-separator', separator: true },
+      { id: 'edit-blueprint', label: 'Edit Blueprint', onClick: () => { void tab.editBlueprintOf(primary); } },
+      {
+        id: 'clone-blueprint',
+        label: sharing > 1 ? `Clone Blueprint for ${sharing} Objects…` : 'Clone Blueprint…',
+        onClick: () => { void tab.cloneBlueprintOf(primary); },
+      },
+      {
+        id: 'duplicate-new-blueprint',
+        label: sharing > 1 ? `Duplicate ${sharing} as New Blueprint…` : 'Duplicate as New Blueprint…',
+        onClick: () => { void tab.duplicateWithNewBlueprint(primary); },
+      },
+    );
+  }
   if(count === 1){
     items.push(
       { id: 'selection-separator', separator: true },
