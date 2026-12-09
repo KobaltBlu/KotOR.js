@@ -35,6 +35,8 @@ export class OdysseyModelNodeEmitter extends OdysseyModelNode {
   frameBlending: number;
   /** 32-char depth texture resref; stores "NULL" when unused. */
   depthTextureName: string = '';
+  /** The byte after the depth texture name. */
+  depthTexturePadding: number = 0;
   nFlags: number;
   branchCount: number;
   controlPTSmoothing: number;
@@ -92,7 +94,7 @@ export class OdysseyModelNodeEmitter extends OdysseyModelNode {
     this.frameBlending = this.odysseyModel.mdlReader.readUInt8();
     // Must precede nFlags — omitting this misreads flags from the name field (e.g. "NULL" → 0x4C4C55).
     this.depthTextureName = this.odysseyModel.mdlReader.readChars(32).replace(/\0[\s\S]*$/g,'');
-    this.odysseyModel.mdlReader.readUInt8(); // padding to align nFlags
+    this.depthTexturePadding = this.odysseyModel.mdlReader.readUInt8(); // padding to align nFlags
 
     this.nFlags = this.odysseyModel.mdlReader.readUInt32();
 

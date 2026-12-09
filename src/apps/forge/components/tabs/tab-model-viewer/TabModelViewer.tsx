@@ -60,6 +60,10 @@ export const TabModelViewer = function(props: any){
           label: 'Export MDL as ASCII…',
           onClick: () => tab.exportOdysseyModelAscii(),
         },
+        {
+          label: 'Export MDL/MDX…',
+          onClick: () => tab.exportOdysseyModelBinary(),
+        },
       ],
     },
     {

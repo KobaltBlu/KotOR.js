@@ -8,6 +8,7 @@ import { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 import {
+  readMdxInterleavedColors,
   readMdxInterleavedFloats,
   readMdxTangentBlock,
 } from "@engine/odyssey/binary/OdysseyModelMdxAttributeReader";
@@ -62,6 +63,8 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
   diffuse: Color;
   ambient: Color;
   transparencyHint: boolean;
+  /** The transparency hint as the file stored it (some hold values above one). */
+  transparencyHintValue?: number;
   textureMap1: string;
   textureMap2: string;
   textureMap3: string;
@@ -194,7 +197,8 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
     this.diffuse = new Color(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
     this.ambient = new Color(this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle(), this.odysseyModel.mdlReader.readSingle());
 
-    this.transparencyHint = this.odysseyModel.mdlReader.readUInt32() ? true : false;
+    this.transparencyHintValue = this.odysseyModel.mdlReader.readUInt32();
+    this.transparencyHint = this.transparencyHintValue ? true : false;
 
     this.textureMap1 = mdlStringCleaner(this.odysseyModel.mdlReader.readChars(32));
     this.textureMap2 = mdlStringCleaner(this.odysseyModel.mdlReader.readChars(32));
@@ -323,7 +327,8 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
     }
 
     if (this.MDXVertexColorsOffset >= 0) {
-      attrs.colors = readMdxInterleavedFloats(mdxBuffer, base, stride, this.MDXVertexColorsOffset, n, 3);
+      // The game reads vertex colors as red, green and blue bytes.
+      attrs.colors = readMdxInterleavedColors(mdxBuffer, base, stride, this.MDXVertexColorsOffset, n);
     }
 
     if (this.MDXDataBitmap & OdysseyModelMDXFlag.UV1) {

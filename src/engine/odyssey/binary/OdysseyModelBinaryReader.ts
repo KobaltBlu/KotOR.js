@@ -174,6 +174,7 @@ export class OdysseyModelBinaryReader {
     node.isRootNode = !parent;
 
     if(node){
+      node.nodePosition = offset;
       node.readBinary(model);
       node.odysseyModel = undefined;
 

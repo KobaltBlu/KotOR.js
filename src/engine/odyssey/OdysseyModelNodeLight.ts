@@ -35,6 +35,9 @@ export class OdysseyModelNodeLight extends OdysseyModelNode {
   intensity: number = 1;
   multiplier: number = 1;
 
+  unknownArrayDefinition: IOdysseyArrayDefinition;
+  /** The values of an array of unknown use the light header points at. */
+  unknownArray: number[] = [];
   flareSizesArrayDefinition: IOdysseyArrayDefinition;
   flarePositionsArrayDefinition: IOdysseyArrayDefinition;
   flareColorShiftsArrayDefinition: IOdysseyArrayDefinition;
@@ -50,7 +53,8 @@ export class OdysseyModelNodeLight extends OdysseyModelNode {
 
     this.flare.radius = this.odysseyModel.mdlReader.readSingle();
 
-    this.odysseyModel.mdlReader.skip(0x0C); //Unknown UInt32 array
+    // An array of unknown use (empty in the shipped models); kept to write back.
+    this.unknownArrayDefinition = OdysseyModelUtility.ReadArrayDefinition(this.odysseyModel.mdlReader);
 
     this.flareSizesArrayDefinition = OdysseyModelUtility.ReadArrayDefinition(this.odysseyModel.mdlReader);
     this.flarePositionsArrayDefinition = OdysseyModelUtility.ReadArrayDefinition(this.odysseyModel.mdlReader);
@@ -64,6 +68,10 @@ export class OdysseyModelNodeLight extends OdysseyModelNode {
     this.shadowFlag = this.odysseyModel.mdlReader.readUInt32();
     this.generateFlareFlag = this.odysseyModel.mdlReader.readUInt32();
     this.fadingLightFlag = this.odysseyModel.mdlReader.readUInt32();
+
+    this.unknownArray = this.unknownArrayDefinition.count
+      ? Array.from(OdysseyModelUtility.ReadArrayUInt32s(this.odysseyModel.mdlReader, this.odysseyModel.fileHeader.modelDataOffset + this.unknownArrayDefinition.offset, this.unknownArrayDefinition.count))
+      : [];
 
     if(this.flareTexturesArrayDefinition.count){
       //FlareTextures are stored as follows offset1,offset2,string1,string2

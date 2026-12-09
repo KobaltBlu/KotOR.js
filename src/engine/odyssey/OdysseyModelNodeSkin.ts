@@ -26,6 +26,8 @@ import { readMdxInterleavedFloats } from "@engine/odyssey/binary/OdysseyModelMdx
   bonePositionDefinition: IOdysseyArrayDefinition;
   boneConstantsDefinition: IOdysseyArrayDefinition;
   bone_parts: number[];
+  /** The two bytes after the bone parts. */
+  bonePartsPadding: number = 0;
   weights: Float32Array | number[];
   boneIdx: Float32Array | number[];
   bone_mapping: number[];
@@ -60,6 +62,7 @@ import { readMdxInterleavedFloats } from "@engine/odyssey/binary/OdysseyModelMdx
     for(let i = 0; i < 17; i++){
       this.bone_parts[i] = this.odysseyModel.mdlReader.readUInt16();
     }
+    this.bonePartsPadding = this.odysseyModel.mdlReader.readUInt16();
 
     this.bone_mapping = [];
     this.bone_constants = [];
@@ -102,7 +105,7 @@ import { readMdxInterleavedFloats } from "@engine/odyssey/binary/OdysseyModelMdx
       if (this.boneConstantsDefinition.count > 0) {
         this.odysseyModel.mdlReader.seek(this.odysseyModel.fileHeader.modelDataOffset + this.boneConstantsDefinition.offset);
         for(let i = 0; i < this.boneConstantsDefinition.count; i++){
-          this.bone_constants[i] = this.odysseyModel.mdlReader.readByte();
+          this.bone_constants[i] = this.odysseyModel.mdlReader.readUInt32();
         }
       }
 

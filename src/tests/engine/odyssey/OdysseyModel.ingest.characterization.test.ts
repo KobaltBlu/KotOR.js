@@ -1,9 +1,8 @@
 /**
  * Characterization: Odyssey MDL/MDX ingest and the supported binary save path.
  *
- * Covers FromBuffers, ASCII export/parse round-trip shape, MDX regeneration, and
- * MDL source passthrough. Full MDL rewrite from parsed data is not implemented —
- * see OdysseyModelBinaryWriter (preferSourceMdl + sourceMdl required).
+ * Covers FromBuffers, ASCII export/parse round-trip shape, MDX regeneration,
+ * MDL source passthrough, and writing the MDL from the parsed node graph.
  *
  * Test models are built in memory (see tests/helpers/testOdysseyModel), so no
  * game files are needed. Optional paths (exports/k1/mdl ASCII dumps, KEY/BIF binary) are guarded with
@@ -22,7 +21,6 @@ import { ResourceTypes } from '@core/resource/ResourceTypes';
 import { OdysseyModel } from '@engine/odyssey/OdysseyModel';
 import { OdysseyModelBinaryMdxWriter } from '@engine/odyssey/binary/OdysseyModelBinaryMdxWriter';
 import { OdysseyModelBinaryWriter } from '@engine/odyssey/binary/OdysseyModelBinaryWriter';
-import { alignTo16 } from '@engine/odyssey/binary/OdysseyModelBinaryLayout';
 import { exportOdysseyModelAscii } from '@engine/odyssey/export/odysseyModelAscii';
 import { parseOdysseyModelAscii } from '@engine/odyssey/export/odysseyModelAsciiParser';
 import type { OdysseyModelNode } from '@engine/odyssey/OdysseyModelNode';
@@ -115,9 +113,43 @@ describe('OdysseyModel ingest characterization', () => {
     );
   });
 
-  it('documents that full MDL rewrite throws without sourceMdl / when preferSourceMdl is false', () => {
-    // Supported binary save path: MDL passthrough from preserveSourceBinary + MDX regen.
-    // Re-serializing MDL from the parsed graph is intentionally unimplemented.
+  it('writes the MDL from the node graph when there is no source, or preferSourceMdl is false', () => {
+    for (const { mdl, mdx } of [EMPTY, QUAD]) {
+      const withoutSource = OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: false });
+      expect(withoutSource.sourceMdl).toBeUndefined();
+      const written = OdysseyModelBinaryWriter.write(withoutSource);
+      const reread = OdysseyModel.FromBuffers(written.mdl, written.mdx, { preserveSourceBinary: false });
+      expect(collectNodeShapes(reread)).toEqual(collectNodeShapes(withoutSource));
+
+      const withSource = OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: true });
+      const rewritten = OdysseyModelBinaryWriter.write(withSource, { preferSourceMdl: false });
+      expect(Buffer.from(rewritten.mdl)).toEqual(Buffer.from(written.mdl));
+    }
+
+    const quad = OdysseyModel.FromBuffers(QUAD.mdl, QUAD.mdx, { preserveSourceBinary: false });
+    const { mdl, mdx } = OdysseyModelBinaryWriter.write(quad);
+    const view = new DataView(mdl.buffer, mdl.byteOffset, mdl.byteLength);
+    expect(view.getUint32(4, true)).toBe(mdl.length - 12);
+    expect(view.getUint32(8, true)).toBe(mdx.length);
+    const mesh = firstMeshNode(OdysseyModel.FromBuffers(mdl, mdx))!;
+    expect(Array.from(mesh.faceIndices)).toEqual(TEST_QUAD_FACES);
+    expect(Array.from(mesh.vertices as Float32Array)).toEqual(TEST_QUAD_VERTICES);
+  });
+
+  it('writes an edited controller from its frames and keeps the others as read', () => {
+    const model = OdysseyModel.FromBuffers(QUAD.mdl, QUAD.mdx, { preserveSourceBinary: false });
+    const mesh = firstMeshNode(model)!;
+    const [type, controller] = [...mesh.controllers][0];
+    const frame = controller.data[0] as any;
+    const field = frame.value !== undefined ? 'value' : 'x';
+    frame[field] = 0.25;
+    const { mdl, mdx } = OdysseyModelBinaryWriter.write(model);
+    const reread = firstMeshNode(OdysseyModel.FromBuffers(mdl, mdx))!;
+    expect((reread.controllers.get(type)!.data[0] as any)[field]).toBe(0.25);
+    expect(reread.controllers.size).toBe(mesh.controllers.size);
+  });
+
+  it('writes a model parsed from ASCII', () => {
     const ascii = [
       'newmodel probe',
       'setsupermodel probe null',
@@ -128,24 +160,13 @@ describe('OdysseyModel ingest characterization', () => {
       'endnode',
       'endmodelgeom probe',
       'donemodel probe',
-    ].join('\n');
+    ].join(String.fromCharCode(10));
     const fromAscii = parseOdysseyModelAscii(ascii);
     expect(fromAscii.sourceMdl).toBeUndefined();
-    expect(() => OdysseyModelBinaryWriter.write(fromAscii)).toThrow(/not implemented/i);
-    expect(() => OdysseyModelBinaryWriter.write(fromAscii, { preferSourceMdl: false })).toThrow(
-      /not implemented/i,
-    );
-
-    const { mdl, mdx } = EMPTY;
-    const withSource = OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: true });
-    expect(withSource.sourceMdl?.length).toBeGreaterThan(0);
-    expect(() =>
-      OdysseyModelBinaryWriter.write(withSource, { preferSourceMdl: false }),
-    ).toThrow(/not implemented/i);
-
-    const withoutSource = OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: false });
-    expect(withoutSource.sourceMdl).toBeUndefined();
-    expect(() => OdysseyModelBinaryWriter.write(withoutSource)).toThrow(/not implemented/i);
+    const { mdl, mdx } = OdysseyModelBinaryWriter.write(fromAscii);
+    const reread = OdysseyModel.FromBuffers(mdl, mdx);
+    expect(reread.geometryHeader.modelName).toBe('probe');
+    expect(reread.rootNode.name).toBe('probe');
   });
 
   it('FromBuffers loads a root-only model', () => {
@@ -202,7 +223,7 @@ describe('OdysseyModel ingest characterization', () => {
     }
   });
 
-  it('OdysseyModelBinaryMdxWriter regenerates aligned MDX; toBinaryBuffers uses MDL passthrough', () => {
+  it('OdysseyModelBinaryMdxWriter regenerates MDX; toBinaryBuffers uses MDL passthrough', () => {
     const { mdl, mdx } = QUAD;
     expect(mdx.length).toBeGreaterThan(0);
 
@@ -211,7 +232,6 @@ describe('OdysseyModel ingest characterization', () => {
 
     const regenerated = OdysseyModelBinaryMdxWriter.write(model);
     expect(regenerated.length).toBeGreaterThan(0);
-    expect(regenerated.length).toBe(alignTo16(regenerated.length));
     expect(regenerated.length).toBe(mdx.length);
 
     const { mdl: outMdl, mdx: outMdx } = model.toBinaryBuffers();

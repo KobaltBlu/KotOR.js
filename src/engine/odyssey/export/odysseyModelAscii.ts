@@ -8,6 +8,7 @@ import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimatio
 import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
+import { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMesh";
 import { OdysseyModelNodeDangly } from "@engine/odyssey/OdysseyModelNodeDangly";
 import { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import { OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLight";
@@ -89,6 +90,8 @@ function recursiveAabbAscii(node: IOdysseyModelAABBNode, indent: string): string
     prepareFloat(max.z) +
     " " +
     node.faceIdx;
+  // The split flags of a node that has children.
+  if (node.faceIdx < 0) s += " " + (node.mostSignificantPlane | 0);
   if (node.leftNodeOffset > 0 && node.leftNode) s += recursiveAabbAscii(node.leftNode, indent);
   if (node.rightNodeOffset > 0 && node.rightNode) s += recursiveAabbAscii(node.rightNode, indent);
   return s;
@@ -98,7 +101,7 @@ function emitMeshAscii(mesh: OdysseyModelNodeMesh, model: OdysseyModel, nl: stri
   let s = "";
   s += nl + "  diffuse " + prepareFloat(mesh.diffuse.r) + " " + prepareFloat(mesh.diffuse.g) + " " + prepareFloat(mesh.diffuse.b);
   s += nl + "  ambient " + prepareFloat(mesh.ambient.r) + " " + prepareFloat(mesh.ambient.g) + " " + prepareFloat(mesh.ambient.b);
-  s += nl + "  transparencyhint " + (mesh.transparencyHint ? 1 : 0);
+  s += nl + "  transparencyhint " + (mesh.transparencyHintValue ?? (mesh.transparencyHint ? 1 : 0));
   s += nl + "  animateuv " + (mesh.nAnimateUV ? 1 : 0);
   if (!mesh.nAnimateUV) {
     s += nl + "  uvdirectionx 0.0";
@@ -122,18 +125,30 @@ function emitMeshAscii(mesh: OdysseyModelNodeMesh, model: OdysseyModel, nl: stri
   s += nl + "  dirt_worldspace " + (mesh.dirtCoordSpace ?? 0);
   s += nl + "  hologram_donotdraw " + (mesh.hideInHolograms ?? 0);
   s += nl + "  tangentspace " + (mesh.MDXDataBitmap & OdysseyModelMDXFlag.TANGENT1 ? 1 : 0);
-  s += nl + "  inv_count " + (mesh.meshInvertedCounter >>> 0);
+  // A saber writes its own pair of counts further down.
+  if (!(mesh instanceof OdysseyModelNodeSaber)) s += nl + "  inv_count " + (mesh.meshInvertedCounter >>> 0);
 
+  // The game reads "bitmap" (or "texture0") as the first texture and
+  // "texture1" as the second, the lightmap. It has no names for the last two
+  // slots; "texture2" and "texture3" carry them for our own parser and are
+  // skipped by the game.
   if (mesh.textureMap1) s += nl + "  bitmap " + mesh.textureMap1;
-  if (mesh.textureMap2) s += nl + "  bitmap2 " + mesh.textureMap2;
-  if (mesh.textureMap3) s += nl + "  texture0 " + mesh.textureMap3;
-  if (mesh.textureMap4) s += nl + "  texture1 " + mesh.textureMap4;
+  if (mesh.textureMap2) s += nl + "  texture1 " + mesh.textureMap2;
+  if (mesh.textureMap3) s += nl + "  texture2 " + mesh.textureMap3;
+  if (mesh.textureMap4) s += nl + "  texture3 " + mesh.textureMap4;
 
   const verts = mesh.vertices;
   const vertFloats = verts.length;
   s += nl + "  verts " + vertFloats / 3;
   for (let i = 0; i < vertFloats; i += 3) {
     s += nl + "    " + prepareFloat(verts[i]) + " " + prepareFloat(verts[i + 1]) + " " + prepareFloat(verts[i + 2]);
+  }
+  const colors = mesh.colors;
+  if (colors?.length >= vertFloats && vertFloats > 0) {
+    s += nl + "  colors " + vertFloats / 3;
+    for (let i = 0; i < vertFloats; i += 3) {
+      s += nl + "    " + prepareFloat(colors[i]) + " " + prepareFloat(colors[i + 1]) + " " + prepareFloat(colors[i + 2]);
+    }
   }
 
   const faceLen = (mesh.faceCount | 0) || mesh.faces.length;
@@ -249,6 +264,38 @@ function emitSkinWeights(skin: OdysseyModelNodeSkin, model: OdysseyModel, nl: st
       s += " root 1.0";
     }
   }
+  // The bind pose: each bone's inverse rotation (axis-angle) and translation,
+  // and the bone constants, one row per model node.
+  const quats = skin.bone_quaternions ?? [];
+  if (quats.length) {
+    s += nl + "  qbone_ref_inv " + quats.length;
+    for (const q of quats) {
+      const aa = quaternionToAxisAngle(q);
+      s += nl + "    " + prepareFloat(aa.ax) + " " + prepareFloat(aa.ay) + " " + prepareFloat(aa.az) + " " + prepareFloat(aa.angle);
+    }
+  }
+  const positions = skin.bone_translations ?? [];
+  if (positions.length) {
+    s += nl + "  tbone_ref_inv " + positions.length;
+    for (const t of positions) s += nl + "    " + prepareFloat(t.x) + " " + prepareFloat(t.y) + " " + prepareFloat(t.z);
+  }
+  const constants = skin.bone_constants ?? [];
+  if (constants.length) {
+    s += nl + "  boneconstantindices " + constants.length;
+    // Signed, as the game reads them.
+    for (const c of constants) s += nl + "    " + (c | 0);
+  }
+  return s;
+}
+
+function emitAnimMesh(mesh: OdysseyModelNodeAnimMesh, nl: string): string {
+  let s = nl + "  sampleperiod " + prepareFloat(mesh.samplePeriod ?? 0);
+  const rows = (keyword: string, list: [number, number, number][]) => {
+    s += nl + "  " + keyword + " " + list.length;
+    for (const v of list) s += nl + "    " + prepareFloat(v[0]) + " " + prepareFloat(v[1]) + " " + prepareFloat(v[2]);
+  };
+  rows("animverts", mesh.animVerts ?? []);
+  rows("animtverts", mesh.animTVerts ?? []);
   return s;
 }
 
@@ -309,7 +356,7 @@ function emitLight(light: OdysseyModelNodeLight, nl: string): string {
   s += nl + "  ambientonly " + light.ambientFlag;
   s += nl + "  affectdynamic " + light.affectDynamicFlag;
   s += nl + "  shadow " + light.shadowFlag;
-  s += nl + "  flare " + light.generateFlareFlag;
+  s += nl + "  generateflare " + light.generateFlareFlag;
   s += nl + "  fadinglight " + light.fadingLightFlag;
   s += nl + "  flareradius " + prepareFloat(light.flare.radius);
   s += nl + "  texturenames " + light.flare.textures.length;
@@ -370,6 +417,7 @@ function nodeHeaderKeyword(node: OdysseyModelNode): string {
   if ((t & OdysseyModelNodeType.Skin) && (t & M)) return "skin";
   if ((t & OdysseyModelNodeType.Dangly) && (t & M)) return "danglymesh";
   if ((t & OdysseyModelNodeType.AABB) && (t & M)) return "aabb";
+  if ((t & OdysseyModelNodeType.Anim) && (t & M)) return "animmesh";
   if ((t & M) && (t & OdysseyModelNodeType.Header)) return "trimesh";
   if ((t & OdysseyModelNodeType.Reference) && (t & OdysseyModelNodeType.Header)) return "reference";
   if ((t & OdysseyModelNodeType.Emitter) && (t & OdysseyModelNodeType.Header)) return "emitter";
@@ -392,6 +440,9 @@ function emitGeometryNode(model: OdysseyModel, node: OdysseyModelNode, nl: strin
     }
     if (node instanceof OdysseyModelNodeDangly) {
       s += emitDangly(node as OdysseyModelNodeDangly, nl);
+    }
+    if (node instanceof OdysseyModelNodeAnimMesh) {
+      s += emitAnimMesh(node, nl);
     }
     if (node instanceof OdysseyModelNodeAABB && (node as OdysseyModelNodeAABB).rootAABBNode) {
       const aabbNode = node as OdysseyModelNodeAABB;

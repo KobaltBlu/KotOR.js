@@ -1,23 +1,20 @@
 /**
  * Binary save path for Odyssey models (MDL + MDX).
  *
- * Supported path today:
- * - MDL: passthrough of `model.sourceMdl` when the model was loaded with
- *   `OdysseyModel.FromBuffers(..., { preserveSourceBinary: true })` and
- *   `preferSourceMdl` is left at its default (true). Wrapper / model-header
- *   MDX size fields may be patched when MDX is regenerated.
  * - MDX: regenerated from parsed mesh vertex data via
  *   {@link OdysseyModelBinaryMdxWriter} (default), unless `preferSourceMdx`
  *   returns the preserved `sourceMdx` bytes.
- *
- * Full MDL rewrite from the parsed node graph is not implemented; calling
- * write without source MDL (or with `preferSourceMdl: false`) throws.
- * Structural edits that need a new MDL should go through ASCII export/import
- * until a real MDL serializer exists.
+ * - MDL: with `preferSourceMdl` (the default) and the model's source bytes
+ *   kept, those bytes are returned with their MDX sizes patched. Otherwise,
+ *   or with no source, the MDL is written from the node graph by
+ *   {@link OdysseyModelBinaryMdlWriter}.
  */
+import type { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { MDL_WRAPPER_SIZE } from "@engine/odyssey/binary/OdysseyModelBinaryLayout";
 import { OdysseyModelBinaryMdxWriter } from "@engine/odyssey/binary/OdysseyModelBinaryMdxWriter";
+import { OdysseyModelBinaryMdlWriter } from "@engine/odyssey/binary/OdysseyModelBinaryMdlWriter";
+import { prepareModelForBinary } from "@engine/odyssey/binary/prepareModelForBinary";
 
 export interface OdysseyModelBinaryBuffers {
   mdl: Uint8Array;
@@ -34,6 +31,11 @@ export interface OdysseyModelBinaryWriteOptions {
   preferSourceMdx?: boolean;
   /** When true (default), rebuild MDX from parsed mesh data when not using source. */
   regenerateMdx?: boolean;
+  /**
+   * The game to write for when the model wasn't read from a binary file
+   * (one imported from ASCII, say): its header words are that game's.
+   */
+  game?: OdysseyModelEngine;
 }
 
 /**
@@ -48,31 +50,31 @@ export class OdysseyModelBinaryWriter {
     const preferSourceMdx = options.preferSourceMdx === true;
     const regenerateMdx = options.regenerateMdx !== false;
 
-    let mdl: Uint8Array;
-    if (model.sourceMdl?.length && preferSourceMdl) {
-      mdl = model.sourceMdl.slice();
-    } else {
-      throw new Error(
-        "OdysseyModelBinaryWriter: MDL re-serialization from parsed data is not implemented. " +
-          "Load the model with OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: true }) " +
-          "or export via ASCII (odysseyModelAscii).",
-      );
+    const useSourceMdl = !!model.sourceMdl?.length && preferSourceMdl;
+    if (!useSourceMdl) {
+      prepareModelForBinary(model, options.game);
     }
 
     let mdx: Uint8Array;
     if (preferSourceMdx && model.sourceMdx?.length) {
       mdx = model.sourceMdx.slice();
-    } else if (regenerateMdx) {
+    } else if (regenerateMdx || !useSourceMdl) {
       mdx = OdysseyModelBinaryMdxWriter.write(model);
     } else {
       mdx = new Uint8Array(0);
     }
 
-    if (regenerateMdx && !preferSourceMdx) {
-      mdl = OdysseyModelBinaryWriter.patchWrapperMdxSize(mdl, mdx.length);
-      if (model.modelHeader) {
-        model.modelHeader.mdxSize = mdx.length;
+    let mdl: Uint8Array;
+    if (useSourceMdl) {
+      mdl = model.sourceMdl.slice();
+      if (regenerateMdx && !preferSourceMdx) {
+        mdl = OdysseyModelBinaryWriter.patchWrapperMdxSize(mdl, mdx.length);
       }
+    } else {
+      mdl = OdysseyModelBinaryMdlWriter.write(model, mdx.length);
+    }
+    if (model.modelHeader && !preferSourceMdx) {
+      model.modelHeader.mdxSize = mdx.length;
     }
 
     return { mdl, mdx };
