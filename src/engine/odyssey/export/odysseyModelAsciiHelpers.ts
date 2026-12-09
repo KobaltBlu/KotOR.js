@@ -36,8 +36,15 @@ export function prepareFloat(fFloat: number, finiteOnly = true): string {
     return finiteOnly ? "0.0" : String(fFloat);
   }
   const rounded = roundDec(fFloat, 8);
-  const ss = rounded.toPrecision(6);
-  return truncateDec(ss.indexOf("e") >= 0 ? String(rounded) : ss);
+  // The fewest significant digits (6 to 9) that read back as the same
+  // single-precision value, so large coordinates keep their last places.
+  const single = Math.fround(rounded);
+  let ss = rounded.toPrecision(6);
+  for (let digits = 6; digits <= 9 && single !== 0; digits++) {
+    ss = single.toPrecision(digits);
+    if (Math.fround(Number(ss)) === single) break;
+  }
+  return truncateDec(ss.indexOf("e") >= 0 ? String(Number(ss)) : ss);
 }
 
 export function classificationToAscii(nClassification: number): string {

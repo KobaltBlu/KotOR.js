@@ -4,6 +4,7 @@ import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
+import { OdysseyModelNodeSaber } from "@engine/odyssey/OdysseyModelNodeSaber";
 import { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
 import { faceAdjacency, meshBounds, vertexNormals } from "@engine/odyssey/binary/deriveMeshGeometry";
 import { Color, Vector3 } from "@math";
@@ -92,7 +93,8 @@ export function prepareModelForBinary(model: OdysseyModel, game?: OdysseyModelEn
       // original tools would have stored for it.
       if(node.nodePosition === undefined){
         deriveMeshFields(node);
-        if(!node.MDXDataSize) layOutMdxRow(node);
+        // A saber keeps its vertices in the MDL and has no MDX row.
+        if(!node.MDXDataSize && !(node instanceof OdysseyModelNodeSaber)) layOutMdxRow(node);
       }
     }
     node.children?.forEach(visit);
