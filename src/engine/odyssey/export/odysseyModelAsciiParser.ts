@@ -547,8 +547,8 @@ function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MdlAs
       if (s.peek()?.text.toLowerCase() === "endlist") s.take();
     } else if (w === "colors") {
       const colors = flatRows(takeRows(s, p.line, 3), 3);
+      // Kept on the mesh, but like the game, not given a place in the MDX row.
       populateMeshVertexAttributes(mesh, { colors });
-      if (colors.length) mdxFlags |= OdysseyModelMDXFlag.COLOR;
     } else if (w === "colorindices") {
       const n = s.takeInt();
       mesh.colorIndices = [];

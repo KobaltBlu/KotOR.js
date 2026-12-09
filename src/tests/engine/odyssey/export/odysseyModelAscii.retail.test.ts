@@ -1,7 +1,9 @@
 import { describe, expect, it } from '@jest/globals';
 import { OdysseyModelMDXFlag } from '@core/enums/odyssey/OdysseyModelMDXFlag';
 import { OdysseyModelNodeType } from '@core/enums/odyssey/OdysseyModelNodeType';
-import type { OdysseyModel } from '@engine/odyssey/OdysseyModel';
+import { OdysseyModel } from '@engine/odyssey/OdysseyModel';
+import { OdysseyModelBinaryWriter } from '@engine/odyssey/binary/OdysseyModelBinaryWriter';
+import { prepareModelForBinary } from '@engine/odyssey/binary/prepareModelForBinary';
 import { OdysseyModelNodeAABB } from '@engine/odyssey/OdysseyModelNodeAABB';
 import { OdysseyModelNodeAnimMesh } from '@engine/odyssey/OdysseyModelNodeAnimMesh';
 import { OdysseyModelNodeLight } from '@engine/odyssey/OdysseyModelNodeLight';
@@ -76,11 +78,33 @@ describe('ASCII models as the game reads them', () => {
     expect(part(second).transparencyHint).toBe(true);
   });
 
-  it('writes and reads vertex colors', () => {
+  it('writes and reads vertex colors, but leaves them out of the MDX as the game does', () => {
     const { exported, second } = roundTrip(asciiModel('trimesh', [...TRIANGLE, 'colors 3', '  1 0 0', '  0 1 0', '  0 0 1']));
     expect(exported).toMatch(/colors 3/);
-    expect(part(second).MDXDataBitmap & OdysseyModelMDXFlag.COLOR).toBeTruthy();
     expect(Array.from(part(second).colors)).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+    OdysseyModelBinaryWriter.write(second);
+    const mesh = part(second);
+    expect(mesh.MDXDataBitmap & OdysseyModelMDXFlag.COLOR).toBe(0);
+    expect(mesh.MDXVertexColorsOffset).toBe(-1);
+    expect(mesh.MDXDataSize).toBe(24);
+  });
+
+  it('keeps a binary mesh\'s vertex colors as red, green and blue bytes', () => {
+    const model = parseOdysseyModelAscii(asciiModel('trimesh', [...TRIANGLE, 'colors 3', '  1 0 0', '  0 0.5 0', '  0 0 0.25']));
+    prepareModelForBinary(model);
+    const mesh = part(model);
+    // A colour slot after the position and normal, as a binary file may have.
+    mesh.MDXVertexColorsOffset = 24;
+    mesh.MDXDataSize = 28;
+    const { mdl, mdx } = OdysseyModelBinaryWriter.write(model);
+    const at = mesh.MDXNodeDataOffset | 0;
+    expect(Array.from(mdx.subarray(at + 24, at + 27))).toEqual([255, 0, 0]);
+    expect(Array.from(mdx.subarray(at + 28 + 24, at + 28 + 27))).toEqual([0, 128, 0]);
+
+    const back = part(OdysseyModel.FromBuffers(mdl, mdx));
+    expect(back.MDXVertexColorsOffset).toBe(24);
+    expect(Array.from(back.colors).map((c) => Math.round(c * 255))).toEqual([255, 0, 0, 0, 128, 0, 0, 0, 64]);
   });
 
   it('names the light flare flag as the game does', () => {

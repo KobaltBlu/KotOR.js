@@ -35,6 +35,31 @@ export function readMdxInterleavedFloats(
 }
 
 /**
+ * Read a vertex color per vertex: red, green and blue bytes at `attrOffset`
+ * within each `stride` record, scaled to 0..1. The fourth byte isn't read.
+ */
+export function readMdxInterleavedColors(
+  mdxBuffer: Uint8Array,
+  nodeDataOffset: number,
+  stride: number,
+  attrOffset: number,
+  vertexCount: number,
+): Float32Array {
+  const out = new Float32Array(vertexCount * 3);
+  if (vertexCount <= 0 || stride <= 0 || attrOffset < 0) {
+    return out;
+  }
+  const end = mdxBuffer.byteLength;
+  for (let i = 0; i < vertexCount; i++) {
+    const base = nodeDataOffset + i * stride + attrOffset;
+    for (let c = 0; c < 3; c++) {
+      out[i * 3 + c] = base + c < end ? mdxBuffer[base + c] / 255 : 0;
+    }
+  }
+  return out;
+}
+
+/**
  * Read 9 floats (tangent / bitangent / normal) into three separate arrays.
  */
 export function readMdxTangentBlock(

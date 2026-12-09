@@ -144,7 +144,7 @@ function emitMeshAscii(mesh: OdysseyModelNodeMesh, model: OdysseyModel, nl: stri
     s += nl + "    " + prepareFloat(verts[i]) + " " + prepareFloat(verts[i + 1]) + " " + prepareFloat(verts[i + 2]);
   }
   const colors = mesh.colors;
-  if (mesh.MDXDataBitmap & OdysseyModelMDXFlag.COLOR && colors?.length >= vertFloats && vertFloats > 0) {
+  if (colors?.length >= vertFloats && vertFloats > 0) {
     s += nl + "  colors " + vertFloats / 3;
     for (let i = 0; i < vertFloats; i += 3) {
       s += nl + "    " + prepareFloat(colors[i]) + " " + prepareFloat(colors[i + 1]) + " " + prepareFloat(colors[i + 2]);
