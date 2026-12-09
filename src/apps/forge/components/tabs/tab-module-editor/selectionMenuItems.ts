@@ -29,6 +29,13 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
       { id: 'rotate-left', label: 'Rotate Left 90°', shortcut: 'Shift+[', onClick: () => { tab.rotateSelectionBy(90); } },
       { id: 'rotate-right', label: 'Rotate Right 90°', shortcut: 'Shift+]', onClick: () => { tab.rotateSelectionBy(-90); } },
     );
+  }else{
+    // Rooms turn a quarter at a time, written into their own model and walkmesh.
+    const rooms = count > 1 ? 'Rooms' : 'Room';
+    items.push(
+      { id: 'turn-room-left', label: `Turn ${rooms} Left 90°`, shortcut: 'Shift+[', onClick: () => { void tab.turnSelectedRooms(1); } },
+      { id: 'turn-room-right', label: `Turn ${rooms} Right 90°`, shortcut: 'Shift+]', onClick: () => { void tab.turnSelectedRooms(-1); } },
+    );
   }
   const selected = tab.selectedGameObjects.length ? tab.selectedGameObjects.slice() : [primary];
   const allLocked = selected.every((object) => tab.isObjectLocked(object));

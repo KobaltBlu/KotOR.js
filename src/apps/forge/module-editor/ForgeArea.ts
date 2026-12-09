@@ -196,6 +196,8 @@ export class ForgeArea extends ForgeGameObject{
   private roomLinkSignature: string | undefined;
   /** Doorways have been rewritten since the area loaded (so VIS follows them). */
   private roomLinksApplied = false;
+  /** A room's walkmesh changed shape where it stands (a turn): relink at the next update. */
+  private roomsReshaped = false;
   sounds: ForgeSound[] = [];
   stores: ForgeStore[] = [];
   triggers: ForgeTrigger[] = [];
@@ -725,15 +727,21 @@ export class ForgeArea extends ForgeGameObject{
     return out;
   }
 
+  /** A room's walkmesh was turned or reshaped in place: its doorways are worked out again at the next update. */
+  markRoomsChanged(): void {
+    this.roomsReshaped = true;
+  }
+
   /**
    * Bring the room walkmeshes up to date with the layout: move each with its
    * room, and open each doorway into the room it now meets (walling off those
-   * that meet none). Doorways are only rewritten once a room has moved or the
-   * room list has changed, so an area as shipped is left as it is. True when
+   * that meet none). Doorways are only rewritten once a room has moved or
+   * turned or the room list has changed, so an area as shipped is left as it is. True when
    * any walkmesh changed.
    */
   updateRoomWalkmeshes(): boolean {
-    let moved = false;
+    let moved = this.roomsReshaped;
+    this.roomsReshaped = false;
     for(const room of this.rooms){
       if(room.bakeWalkmeshMove()) moved = true;
     }

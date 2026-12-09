@@ -464,6 +464,10 @@ export class Project {
         if(buffers.pth) overrides[`${areaResRef}.pth`] = buffers.pth;
         if(buffers.map) overrides[`${this.moduleEditor.areaMapResRef()}.tga`] = buffers.map;
         for(const [name, wok] of Object.entries(buffers.woks ?? {})) overrides[`${name}.wok`] = wok;
+        for(const [name, model] of Object.entries(buffers.models ?? {})){
+          overrides[`${name}.mdl`] = model.mdl;
+          overrides[`${name}.mdx`] = model.mdx;
+        }
       }
       // Problems the game would trip over are shown before anything is built.
       const report = await this.moduleEditor.validateModule();

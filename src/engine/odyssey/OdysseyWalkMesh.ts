@@ -1197,6 +1197,53 @@ export class OdysseyWalkMesh {
   }
 
   /**
+   * Turn the walkmesh a number of quarter turns counter-clockwise (seen from
+   * above) about the vertical line through (cx, cy). Quarter turns keep every
+   * coordinate exact; the face tree is rebuilt, as its split axes swap.
+   */
+  turnAboutZ(quarterTurns: number, cx: number, cy: number): void {
+    const turns = ((Math.round(quarterTurns) % 4) + 4) % 4;
+    if(!turns) return;
+    const cos = [1, 0, -1, 0][turns], sin = [0, 1, 0, -1][turns];
+    const turned = new Set<Vector3>();
+    const turnPoint = (v: Vector3 | undefined) => {
+      if(!v || turned.has(v)) return;
+      turned.add(v);
+      const x = v.x - cx, y = v.y - cy;
+      v.x = cx + cos * x - sin * y;
+      v.y = cy + sin * x + cos * y;
+    };
+    const turnDirection = (v: Vector3 | undefined) => {
+      if(!v || turned.has(v)) return;
+      turned.add(v);
+      const x = v.x, y = v.y;
+      v.x = cos * x - sin * y;
+      v.y = sin * x + cos * y;
+    };
+    for(const v of this.vertices) turnPoint(v);
+    for(const v of this._vertices ?? []) turnPoint(v);
+    for(const n of this.normals ?? []) turnDirection(n);
+    for(const n of this._normals ?? []) turnDirection(n);
+    for(let i = 0; i < this.faces.length; i++){
+      const face = this.faces[i];
+      const triangle = face.triangle as unknown as { a?: Vector3; b?: Vector3; c?: Vector3 } | undefined;
+      turnPoint(triangle?.a); turnPoint(triangle?.b); turnPoint(triangle?.c);
+      turnPoint(face.centroid);
+      turnDirection(face.normal);
+      const corner = this.vertices[face.a];
+      if(face.normal && corner){
+        face.coeff = -(face.normal.x * corner.x + face.normal.y * corner.y + face.normal.z * corner.z);
+        if(typeof this.facePlaneCoefficients[i] === 'number') this.facePlaneCoefficients[i] = face.coeff;
+      }
+    }
+    if(this.aabbNodes.length) this.buildAABBTree();
+    for(const edge of this.edges.values()) edge.update();
+    this.computeLocalBox();
+    this.buildEdgeAABBTree();
+    this.invalidateSpatialCaches();
+  }
+
+  /**
    * Keep walkable faces ahead of the rest, as the game expects: the adjacency
    * table is read by face index for the first faces only, so a face made
    * walkable later in the list would read another face's neighbours. Faces

@@ -97,11 +97,22 @@ export interface ModuleEditorSnapshot {
   map?: Uint8Array;
   /** Room walkmeshes painted in the editor or read from the project, by room name. */
   woks?: Record<string, Uint8Array>;
+  /** Room models turned in the editor or read from the project, by room name. */
+  models?: Record<string, { mdl: Uint8Array; mdx: Uint8Array }>;
   /**
    * What was selected in this state (each object's area list and index), so
    * undo and redo bring back the selection that went with it.
    */
   selection?: { list: string; index: number }[];
+}
+
+/** Whether two sets of room models hold the same files. */
+function sameRoomModels(a?: ModuleEditorSnapshot['models'], b?: ModuleEditorSnapshot['models']): boolean {
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  for(const key of keys){
+    if(!sameBytes(a?.[key]?.mdl, b?.[key]?.mdl) || !sameBytes(a?.[key]?.mdx, b?.[key]?.mdx)) return false;
+  }
+  return true;
 }
 
 /** Whether two sets of room walkmeshes hold the same bytes. */
@@ -136,7 +147,7 @@ export function sameModuleSnapshot(a?: ModuleEditorSnapshot, b?: ModuleEditorSna
   if(!a || !b) return false;
   return sameBytes(a.ifo, b.ifo) && sameBytes(a.are, b.are) && sameBytes(a.git, b.git)
     && sameBytes(a.lyt, b.lyt) && sameBytes(a.vis, b.vis) && sameBytes(a.pth, b.pth)
-    && sameBytes(a.map, b.map);
+    && sameBytes(a.map, b.map) && sameWalkmeshes(a.woks, b.woks) && sameRoomModels(a.models, b.models);
 }
 
 /** Object types that are placed from a blueprint (.ut*), so need one picked first. */
@@ -1208,8 +1219,15 @@ export class TabModuleEditorState extends TabState {
       this.updateFile({ coalesceKey: 'rotate-key', label: 'Rotate Module Entry' });
       return 1;
     }
-    const objects = (this.selectedGameObjects.length ? this.selectedGameObjects : [this.selectedGameObject])
-      .filter((object): object is ForgeGameObject => !!object && !(object instanceof ForgeRoom));
+    const selected = (this.selectedGameObjects.length ? this.selectedGameObjects : [this.selectedGameObject])
+      .filter((object): object is ForgeGameObject => !!object);
+    const objects = selected.filter((object) => !(object instanceof ForgeRoom));
+    if(!objects.length && selected.length){
+      // Rooms only turn a quarter at a time; a smaller step still turns them one.
+      const quarters = Math.abs(degrees) % 90 === 0 ? degrees / 90 : Math.sign(degrees);
+      void this.turnSelectedRooms(quarters);
+      return selected.length;
+    }
     for(const object of objects){
       object.container.rotateOnWorldAxis(UP_AXIS, radians);
       if(object instanceof ForgeCamera){
@@ -1227,6 +1245,33 @@ export class TabModuleEditorState extends TabState {
     }
     this.updateFile({ coalesceKey: 'rotate-key', label: `Rotate ${this.selectionHistoryName(objects)}` });
     return objects.length;
+  }
+
+  /**
+   * Turn each selected room a number of quarter turns counter-clockwise
+   * where it stands. The game can't turn rooms in the layout, so the turn
+   * goes into each room's model and walkmesh, saved with the project.
+   */
+  async turnSelectedRooms(quarterTurns: number): Promise<number> {
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW || !Math.round(quarterTurns)) return 0;
+    const rooms = [...new Set((this.selectedGameObjects.length ? this.selectedGameObjects : [this.selectedGameObject])
+      .filter((object): object is ForgeRoom => object instanceof ForgeRoom))];
+    const turned: ForgeRoom[] = [];
+    const failed: string[] = [];
+    for(const room of rooms){
+      try{
+        if(await room.turnRoom(quarterTurns)) turned.push(room);
+      }catch(e){
+        failed.push(`${room.roomName}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    if(failed.length){
+      window.alert(`Couldn't turn ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
+    }
+    if(!turned.length) return 0;
+    const direction = ((Math.round(quarterTurns) % 4) + 4) % 4 === 3 ? 'Right' : 'Left';
+    this.updateFile({ label: `Turn ${this.selectionHistoryName(turned)} ${direction}` });
+    return turned.length;
   }
 
   private beginMultiSelectTransformTracking(): void {
@@ -3347,6 +3392,17 @@ export class TabModuleEditorState extends TabState {
     }
   }
 
+  /** Room models turned here, and those the project holds, by room name. */
+  private roomModelBuffers(): ModuleEditorSnapshot['models'] {
+    const out: NonNullable<ModuleEditorSnapshot['models']> = {};
+    for(const room of this.module?.area?.rooms ?? []){
+      const name = String(room.roomName || '').toLowerCase();
+      const files = room.modelBuffers();
+      if(name && files && !out[name]) out[name] = files;
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
   /** Room walkmeshes painted or moved here, and those the project holds, as written to disk. */
   private roomWalkmeshBuffers(): Record<string, Uint8Array> | undefined {
     const out: Record<string, Uint8Array> = {};
@@ -3661,10 +3717,17 @@ export class TabModuleEditorState extends TabState {
     this.updateEntryMarker();
     this.module.area.path = state.pth ? ForgeAreaPath.fromBuffer(state.pth) : null;
     this.module.area.mapImage = state.map;
+    // Models first: loading one hands it the room's walkmesh.
+    await Promise.all(this.module.area.rooms.map((room) =>
+      room.replaceModel(state.models?.[room.roomName.toLowerCase()]).catch((e) => console.error(e))));
     for(const [name, wok] of Object.entries(state.woks ?? {})){
       const room = this.module.area.rooms.find((candidate) => candidate.roomName.toLowerCase() === name);
       room?.replaceWalkmesh(wok, true);
     }
+    // A walkmesh saved to the project after this state goes back to the game's.
+    await Promise.all(this.module.area.rooms
+      .filter((room) => room.walkmeshFromProject && !state.woks?.[room.roomName.toLowerCase()])
+      .map((room) => room.loadWalkmesh(room.roomName, true)));
     this.placePathOnFloor();
     this.syncPathNodes();
     this.selectPathPoint(this.selectedPathPoint < (this.module.area.path?.points.length ?? 0) ? this.selectedPathPoint : -1);
@@ -3763,6 +3826,7 @@ export class TabModuleEditorState extends TabState {
       .filter(([, key]) => !sameBytes(now[key] as Uint8Array | undefined, saved[key] as Uint8Array | undefined))
       .map(([label]) => label);
     if(!sameWalkmeshes(now.woks, saved.woks)) changed.push('WOK');
+    if(!sameRoomModels(now.models, saved.models)) changed.push('MDL');
     return changed;
   }
 
@@ -3792,6 +3856,7 @@ export class TabModuleEditorState extends TabState {
       pth: this.module.area.path?.toBuffer(),
       map: this.module.area.mapImage,
       woks: this.roomWalkmeshBuffers(),
+      models: this.roomModelBuffers(),
       selection: this.selectionSlots(),
     };
   }
@@ -3853,6 +3918,18 @@ export class TabModuleEditorState extends TabState {
         console.error(`Failed to write the walkmesh ${name}.wok`, e);
         return false;
       })) && ok;
+    }
+    // Turned room models, each when it changed.
+    for(const [name, model] of Object.entries(buffers.models ?? {})){
+      const saved = this.savedState?.models?.[name];
+      if(sameBytes(model.mdl, saved?.mdl) && sameBytes(model.mdx, saved?.mdx)) continue;
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      for(const [ext, bytes] of [['mdl', model.mdl], ['mdx', model.mdx]] as const){
+        ok = (await ProjectFileSystem.writeFile(`${name}.${ext}`, bytes).then((written) => written, (e) => {
+          console.error(`Failed to write the room model ${name}.${ext}`, e);
+          return false;
+        })) && ok;
+      }
     }
     if(ok){
       this.savedState = buffers;

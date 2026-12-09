@@ -8,6 +8,19 @@ import { createForgeModel } from "@apps/forge/helpers/forgeModels";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { walkmeshDoorways } from "@apps/forge/module-editor/room/roomLinks";
 
+/** A room model's files. */
+export interface RoomModelBuffers {
+  mdl: Uint8Array;
+  mdx: Uint8Array;
+}
+
+function sameFile(a: Uint8Array, b: Uint8Array): boolean {
+  if(a === b) return true;
+  if(a.length !== b.length) return false;
+  for(let i = 0; i < a.length; i++) if(a[i] !== b[i]) return false;
+  return true;
+}
+
 export class ForgeRoom extends ForgeGameObject {
 
   ambientScale: number = 0;
@@ -28,6 +41,16 @@ export class ForgeRoom extends ForgeGameObject {
    * of them leads nowhere and it is walled off.
    */
   doorways = new Set<string>();
+  /**
+   * The files the room model was built from, when it wasn't built from the
+   * shared model cache: the project's copy, one turned in the editor, or the
+   * game's read past the project's (undo back to before a turn was saved).
+   */
+  private modelFiles: (RoomModelBuffers & { name: string }) | undefined;
+  /** The model was turned in the editor: it is saved into the project. */
+  modelEdited = false;
+  /** The model was read from the project, not the game. */
+  modelFromProject = false;
   /** The walkmesh as last written, and the revision it was written at. */
   private walkmeshExport: { revision: number; buffer: Uint8Array } | undefined;
 
@@ -144,7 +167,17 @@ export class ForgeRoom extends ForgeGameObject {
     }
 
     try {
-      const roomFile = await KotOR.MDLLoader.loader.load(resRef || this.roomName);
+      const name = String(resRef || this.roomName).toLowerCase();
+      if(this.modelFiles?.name !== name){
+        const project = await ForgeRoom.readProjectModel(name);
+        this.modelFiles = project ? { name, ...project } : undefined;
+        this.modelFromProject = !!project;
+        this.modelEdited = false;
+      }
+      // A room's own files stay out of the shared model cache.
+      const roomFile = this.modelFiles
+        ? KotOR.OdysseyModel.FromBuffers(this.modelFiles.mdl, this.modelFiles.mdx)
+        : await KotOR.MDLLoader.loader.load(name);
       if(!shouldBuildFromMdl(roomFile, ForgeState.hasGameData)){
         return undefined;
       }
@@ -159,6 +192,7 @@ export class ForgeRoom extends ForgeGameObject {
       this.container.add(this.model);
       this.box.setFromObject(this.container);
       this.model.animLoops = this.model.odysseyAnimations.filter((clip) => (clip.name ?? '').toLowerCase().includes('animloop'));
+      if(this.walkmesh) this.model.wok = this.walkmesh;
       // Hide MDL AABB/makmesh until the Layers → Walkmesh toggle enables them.
       this.applyEditorWalkmeshVisibility(false);
       return this.model;
@@ -168,12 +202,13 @@ export class ForgeRoom extends ForgeGameObject {
     }
   }
 
-  async loadWalkmesh(resRef = ''): Promise<KotOR.OdysseyWalkMesh | undefined> {
+  /** @param gameOnly Read the game's walkmesh even when the project has a copy. */
+  async loadWalkmesh(resRef = '', gameOnly = false): Promise<KotOR.OdysseyWalkMesh | undefined> {
     if(!ForgeState.hasGameData){
       return undefined;
     }
     try {
-      const projectBuffer = await ForgeRoom.readProjectWalkmesh(resRef);
+      const projectBuffer = gameOnly ? undefined : await ForgeRoom.readProjectWalkmesh(resRef);
       const buffer = projectBuffer ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
       this.walkmeshFromProject = !!projectBuffer;
       this.walkmeshEdited = false;
@@ -202,6 +237,86 @@ export class ForgeRoom extends ForgeGameObject {
       console.error(e);
     }
     return undefined;
+  }
+
+  /** The project's own copy of a room model, when it has both files. */
+  private static async readProjectModel(name: string): Promise<RoomModelBuffers | undefined> {
+    if(!name) return undefined;
+    try{
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      if(!ProjectFileSystem.hasRoot()) return undefined;
+      if(!(await ProjectFileSystem.exists(`${name}.mdl`)) || !(await ProjectFileSystem.exists(`${name}.mdx`))) return undefined;
+      const [mdl, mdx] = await Promise.all([ProjectFileSystem.readFile(`${name}.mdl`), ProjectFileSystem.readFile(`${name}.mdx`)]);
+      return mdl?.length ? { mdl, mdx: mdx ?? new Uint8Array(0) } : undefined;
+    }catch{
+      return undefined;
+    }
+  }
+
+  /** The game's own files for a room model. */
+  private static async readGameModel(name: string): Promise<RoomModelBuffers | undefined> {
+    const [mdl, mdx] = await Promise.all([
+      KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.mdl, name).catch((): Uint8Array | undefined => undefined),
+      KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.mdx, name).catch((): Uint8Array | undefined => undefined),
+    ]);
+    return mdl?.length ? { mdl, mdx: mdx ?? new Uint8Array(0) } : undefined;
+  }
+
+  /** The room model's files when the project keeps them: turned here, or read from the project. */
+  modelBuffers(): RoomModelBuffers | undefined {
+    if(!(this.modelEdited || this.modelFromProject)) return undefined;
+    const files = this.modelFiles;
+    return files?.name === this.roomName.toLowerCase() ? { mdl: files.mdl, mdx: files.mdx } : undefined;
+  }
+
+  /**
+   * Turn the room a number of quarter turns counter-clockwise (seen from
+   * above) where it stands: its model and its walkmesh. The game places
+   * rooms unturned, so the turn goes into the room's own files. Throws when
+   * the model can't be turned this way (see turnModelAboutZ).
+   */
+  async turnRoom(quarterTurns: number): Promise<boolean> {
+    const turns = ((Math.round(quarterTurns) % 4) + 4) % 4;
+    if(!turns) return false;
+    const name = this.roomName.toLowerCase();
+    const current = this.modelFiles?.name === name ? this.modelFiles : await ForgeRoom.readGameModel(name);
+    if(!current) throw new Error(`${this.roomName} has no model to turn.`);
+    const mdl = KotOR.turnModelAboutZ(current.mdl, turns);
+    this.modelFiles = { name, mdl, mdx: current.mdx };
+    this.modelEdited = true;
+    // Room walkmeshes are in area space: turn it about where the model's origin was when it loaded.
+    if(this.walkmesh){
+      this.walkmesh.turnAboutZ(turns, this.walkmeshOrigin.x, this.walkmeshOrigin.y);
+      this.walkmeshEdited = true;
+      this.area?.invalidateWalkmeshCache?.();
+    }
+    await this.loadModel(name);
+    this.applyEditorWalkmeshVisibility();
+    this.updateBoundingBox();
+    this.area?.markRoomsChanged();
+    return true;
+  }
+
+  /**
+   * Take these model files in place of the current ones (undo and redo of a
+   * turn); none means the game's, even when the project has a copy.
+   */
+  async replaceModel(buffers: RoomModelBuffers | undefined): Promise<void> {
+    const name = this.roomName.toLowerCase();
+    if(buffers){
+      if(this.modelFiles?.name === name && sameFile(this.modelFiles.mdl, buffers.mdl) && sameFile(this.modelFiles.mdx, buffers.mdx)) return;
+      this.modelFiles = { name, ...buffers };
+      this.modelEdited = true;
+    }else{
+      if(!this.modelEdited && !this.modelFromProject) return;
+      const game = await ForgeRoom.readGameModel(name);
+      this.modelFiles = game ? { name, ...game } : undefined;
+      this.modelEdited = false;
+      this.modelFromProject = false;
+    }
+    await this.loadModel(name);
+    this.applyEditorWalkmeshVisibility();
+    this.updateBoundingBox();
   }
 
   /** The project's own copy of a room walkmesh, if it has one. */
