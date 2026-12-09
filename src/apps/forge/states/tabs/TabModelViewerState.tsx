@@ -97,7 +97,7 @@ TabStateEventListenerTypes &
   'onHeadLoad'|'onKeyFrameSelect'|'onKeyFrameTrackZoomIn'|'onKeyFrameTrackZoomOut'|
   'onAnimate'|'onKeyFramesChange'|'onDurationChange'|'onAnimationChange'|'onLoopChange'|
   'onNodeSelect'|'onCameraChange'|'onModelViewerLayersChange'|'onKeyframeEditorChange'|
-  'onTrackSelectionChange'|'onKeySelectionChange'|'onControlModeChange'|'onTransformTargetChange';
+  'onTrackSelectionChange'|'onKeySelectionChange'|'onControlModeChange'|'onTransformTargetChange'|'onModelEdited';
 
 export interface TabModelViewerStateEventListeners extends TabStateEventListeners {
   onModelLoaded: Function[],
@@ -123,6 +123,7 @@ export interface TabModelViewerStateEventListeners extends TabStateEventListener
   onKeySelectionChange: Function[],
   onControlModeChange: Function[],
   onTransformTargetChange: Function[],
+  onModelEdited: Function[],
 }
 
 export class TabModelViewerState extends TabState {
@@ -427,10 +428,55 @@ export class TabModelViewerState extends TabState {
   }
 
   /** The node `modelNode` is in the model this tab edits (not a supermodel, head or attachment). */
-  private isOwnNode(modelNode: KotOR.OdysseyModelNode | undefined): boolean {
+  isOwnNode(modelNode: KotOR.OdysseyModelNode | undefined): boolean {
     const name = modelNode?.name?.toLowerCase();
     return !!name && this.odysseyModel?.nodes.get(name) === modelNode;
   }
+  /**
+   * Make one edit to the model as an undo step. Edits under the same `key`
+   * close together (typing, scrubbing a value) are one step. `redraw` is what
+   * the view needs afterwards: the node drawn again ('look'), moved
+   * ('place'), the whole model drawn again ('model'), or nothing. Returns why
+   * the edit was refused, if it was.
+   */
+  editModel(
+    key: string,
+    label: string,
+    edit: () => void,
+    redraw: 'look' | 'place' | 'model' | 'none',
+    node?: KotOR.OdysseyModelNode,
+  ): string | undefined {
+    if (!this.odysseyModel) return 'No model is open.';
+    const before = this.undoStack.length;
+    this.captureCoalescedUndo(key, 800, label);
+    try {
+      edit();
+    } catch (e) {
+      if (this.undoStack.length > before) {
+        this.undoStack.pop();
+        this.undoCoalesceKey = null;
+        this.processEventListener('onHistoryChanged', []);
+      }
+      return e instanceof Error ? e.message : String(e);
+    }
+    if (redraw === 'look' && node) this.odysseyModel.markNodeMaterialChanged(node.uuid);
+    else if (redraw === 'place' && node) this.odysseyModel.markNodeTransformChanged(node.uuid);
+    else if (redraw === 'model') void this.showModel(this.odysseyModel, this.viewState());
+    else this.odysseyModel.markMetaChanged(key);
+    this.markModelChanged();
+    this.processEventListener<TabModelViewerStateEventListenerTypes>('onModelEdited', [this]);
+    return undefined;
+  }
+
+  /** Rename one of the model's nodes; it stays selected under its new name. */
+  renameNode(node: KotOR.OdysseyModelNode, name: string): string | undefined {
+    const view = this.viewState();
+    const error = this.editModel(`rename:${node.uuid}`, 'Rename node', () => KotOR.renameNode(this.odysseyModel, node, name), 'none');
+    // Node names key the drawn model: draw it again under the new name.
+    if (!error) void this.showModel(this.odysseyModel, { ...view, nodeName: node.name });
+    return error;
+  }
+
 
   public openFile(file?: EditorFile){
     return new Promise<KotOR.GpuOdysseyModel>( (resolve, reject) => {

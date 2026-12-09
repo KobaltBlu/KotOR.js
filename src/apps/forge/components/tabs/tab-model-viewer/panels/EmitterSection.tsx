@@ -1,129 +1,99 @@
-import React, { useState, useCallback, useEffect } from "react";
+import React from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { TextureCanvas } from "@apps/forge/components/TextureCanvas/TextureCanvas";
 import * as KotOR from "@apps/forge/KotOR";
+import type { TabModelViewerState } from "@apps/forge/states/tabs";
+import { CheckProp, NumberProp, TextProp, TripleProp } from "./ModelFields";
 
 export interface EmitterSectionProps {
-  node: KotOR.GpuOdysseyNode;
+  tab: TabModelViewerState;
   modelNode: KotOR.OdysseyModelNodeEmitter;
+  editable: boolean;
 }
 
-export const EmitterSection: React.FC<EmitterSectionProps> = ({ node, modelNode }) => {
-  const flagEntries = Object.entries(modelNode.flags || {}).filter(([, v]) => v);
+const UPDATE_MODES = ['Fountain', 'Single', 'Explosion', 'Lightning'];
+const RENDER_MODES = ['Normal', 'Linked', 'Billboard_to_Local_Z', 'Billboard_to_World_Z', 'Aligned_to_World_Z', 'Aligned_to_Particle_Dir', 'Motion_Blur'];
+const BLEND_MODES = ['Normal', 'Lighten', 'Punch-Through'];
 
-  // The emitter's reference child (omenref) marks where its beams end.
-  const refNode = node.children.find((child) =>
-    child instanceof KotOR.GpuOdysseyNode &&
-    ((child.odysseyModelNode?.nodeType ?? 0) & KotOR.OdysseyModelNodeType.Reference) == KotOR.OdysseyModelNodeType.Reference
+const FLAGS: [KotOR.OdysseyModelEmitterFlag, string][] = [
+  [KotOR.OdysseyModelEmitterFlag.P2P, 'Point to Point'],
+  [KotOR.OdysseyModelEmitterFlag.P2P_SEL, 'P2P Bezier'],
+  [KotOR.OdysseyModelEmitterFlag.AFFECTED_WIND, 'Affected by Wind'],
+  [KotOR.OdysseyModelEmitterFlag.TINTED, 'Tinted'],
+  [KotOR.OdysseyModelEmitterFlag.BOUNCE, 'Bounce'],
+  [KotOR.OdysseyModelEmitterFlag.RANDOM, 'Random'],
+  [KotOR.OdysseyModelEmitterFlag.INHERIT, 'Inherit'],
+  [KotOR.OdysseyModelEmitterFlag.INHERIT_VEL, 'Inherit Velocity'],
+  [KotOR.OdysseyModelEmitterFlag.INHERIT_LOCAL, 'Inherit Local'],
+  [KotOR.OdysseyModelEmitterFlag.SPLAT, 'Splat'],
+  [KotOR.OdysseyModelEmitterFlag.INHERIT_PART, 'Inherit Particle'],
+  [KotOR.OdysseyModelEmitterFlag.DEPTH_TEXTURE, 'Depth Texture'],
+];
+
+type EmitterNumber = 'deadSpace' | 'blastRadius' | 'blastLength' | 'branchCount' | 'controlPTSmoothing' | 'gridX' | 'gridY' | 'spaceType' | 'renderOrder' | 'frameBlending';
+type EmitterText = 'updateMode' | 'renderMode' | 'blendMode' | 'textureResRef' | 'chunkResRef' | 'depthTextureName';
+
+/** How an emitter spawns and draws its particles (its rates and sizes are among its keys). */
+export const EmitterSection: React.FC<EmitterSectionProps> = ({ tab, modelNode, editable }) => {
+  const emitter = modelNode;
+  const set = (field: string, label: string, change: () => void) =>
+    tab.editModel(`${field}:${emitter.uuid}`, label, change, 'look', emitter);
+  const num = (label: string, key: EmitterNumber, integer = false, title?: string) => (
+    <NumberProp label={label} title={title} integer={integer} value={Number(emitter[key] ?? 0)} editable={editable}
+      onCommit={(v) => set(key, label, () => { (emitter as any)[key] = v; })} />
   );
-  const hasRefNode = refNode && refNode.name;
+  const text = (label: string, key: EmitterText, options?: string[], resource?: 'texture' | 'mdl') => (
+    <TextProp label={label} value={emitter[key] ?? ''} editable={editable} options={options} browse={resource}
+      maxLength={key === 'chunkResRef' ? 16 : 32}
+      onCommit={(value) => {
+        if (resource && value && !KotOR.isResRef(value)) return `"${value}" isn't a resource name (up to 16 letters, digits or underscores).`;
+        return set(key, label, () => { (emitter as any)[key] = resource ? value.toLowerCase() : value; });
+      }} />
+  );
 
-  const [refX, setRefX] = useState<string>(hasRefNode ? refNode.position.x.toFixed(4) : '0');
-  const [refY, setRefY] = useState<string>(hasRefNode ? refNode.position.y.toFixed(4) : '0');
-  const [refZ, setRefZ] = useState<string>(hasRefNode ? refNode.position.z.toFixed(4) : '0');
-
-  useEffect(() => {
-    if (hasRefNode) {
-      setRefX(refNode.position.x.toFixed(4));
-      setRefY(refNode.position.y.toFixed(4));
-      setRefZ(refNode.position.z.toFixed(4));
-    }
-  }, [refNode, hasRefNode]);
-
-  const applyRefPosition = useCallback((axis: 'x' | 'y' | 'z', raw: string) => {
-    if (!refNode) return;
-    const val = parseFloat(raw);
-    if (!Number.isFinite(val)) return;
-    refNode.position[axis] = val;
-  }, [refNode]);
-
-  const handleRefChange = useCallback((axis: 'x' | 'y' | 'z', value: string) => {
-    if (axis === 'x') setRefX(value);
-    else if (axis === 'y') setRefY(value);
-    else setRefZ(value);
-    applyRefPosition(axis, value);
-  }, [applyRefPosition]);
+  // The reference child (omenref) marks where the emitter's beams end.
+  const target = emitter.children?.find((child) => (child.nodeType & KotOR.OdysseyModelNodeType.Reference) === KotOR.OdysseyModelNodeType.Reference);
 
   return (
     <SectionContainer name="Emitter">
-      {modelNode.textureResRef && (
-        <div className="mvp-texture-preview">
-          <div className="property-editor-row">
-            <span className="property-editor-label">Texture</span>
-            <span className="property-editor-value">{modelNode.textureResRef}</span>
-          </div>
-          <TextureCanvas texture={modelNode.textureResRef} width={64} height={64} />
-        </div>
-      )}
-      {modelNode.chunkResRef && (
-        <div className="property-editor-row">
-          <span className="property-editor-label">Chunk</span>
-          <span className="property-editor-value">{modelNode.chunkResRef}</span>
-        </div>
-      )}
-      <div className="property-editor-row">
-        <span className="property-editor-label">Update Mode</span>
-        <span className="property-editor-value">{modelNode.updateMode || '—'}</span>
-      </div>
-      <div className="property-editor-row">
-        <span className="property-editor-label">Render Mode</span>
-        <span className="property-editor-value">{modelNode.renderMode || '—'}</span>
-      </div>
-      <div className="property-editor-row">
-        <span className="property-editor-label">Blend Mode</span>
-        <span className="property-editor-value">{modelNode.blendMode || '—'}</span>
-      </div>
-      <div className="property-editor-row">
-        <span className="property-editor-label">Grid</span>
-        <span className="property-editor-value">{modelNode.gridX} × {modelNode.gridY}</span>
-      </div>
-      <div className="property-editor-row">
-        <span className="property-editor-label">Loop</span>
-        <span className="property-editor-value">{modelNode.loop ? 'Yes' : 'No'}</span>
-      </div>
-      <div className="property-editor-row">
-        <span className="property-editor-label">Two-Sided</span>
-        <span className="property-editor-value">{modelNode.twoSidedTex ? 'Yes' : 'No'}</span>
-      </div>
-      <div className="property-editor-row">
-        <span className="property-editor-label">Render Order</span>
-        <span className="property-editor-value">{modelNode.renderOrder}</span>
-      </div>
-      {modelNode.blastRadius > 0 && (
-        <div className="property-editor-row">
-          <span className="property-editor-label">Blast Radius</span>
-          <span className="property-editor-value">{modelNode.blastRadius?.toFixed(2)}</span>
-        </div>
-      )}
-      {modelNode.blastLength > 0 && (
-        <div className="property-editor-row">
-          <span className="property-editor-label">Blast Length</span>
-          <span className="property-editor-value">{modelNode.blastLength?.toFixed(2)}</span>
-        </div>
-      )}
-      {flagEntries.length > 0 && (
-        <div className="property-editor-row">
-          <span className="property-editor-label">Flags</span>
-          <span className="property-editor-value mvp-defines">{flagEntries.map(([k]) => k).join(', ')}</span>
-        </div>
-      )}
-
-      {hasRefNode && (
-        <>
-          <div className="property-editor-row" style={{ marginTop: 8 }}>
-            <span className="property-editor-label">Ref Node</span>
-            <span className="property-editor-value">{refNode.name}</span>
-          </div>
-          <div className="property-editor-row">
-            <span className="property-editor-label">Ref Position</span>
-            <span className="property-editor-value mvp-vec3-input">
-              <label>X <input type="number" step="0.1" value={refX} onChange={(e) => handleRefChange('x', e.target.value)} /></label>
-              <label>Y <input type="number" step="0.1" value={refY} onChange={(e) => handleRefChange('y', e.target.value)} /></label>
-              <label>Z <input type="number" step="0.1" value={refZ} onChange={(e) => handleRefChange('z', e.target.value)} /></label>
-            </span>
-          </div>
-        </>
-      )}
+      {text('Update', 'updateMode', UPDATE_MODES)}
+      {text('Render', 'renderMode', RENDER_MODES)}
+      {text('Blend', 'blendMode', BLEND_MODES)}
+      {text('Texture', 'textureResRef', undefined, 'texture')}
+      {emitter.textureResRef ? (
+        <div className="mvp-texture-preview"><TextureCanvas texture={emitter.textureResRef} width={64} height={64} /></div>
+      ) : null}
+      {text('Chunk', 'chunkResRef', undefined, 'mdl')}
+      {text('Depth Texture', 'depthTextureName')}
+      {num('Grid X', 'gridX', true, 'Texture frames across')}
+      {num('Grid Y', 'gridY', true, 'Texture frames down')}
+      {num('Render Order', 'renderOrder', true)}
+      {num('Spawn Type', 'spaceType', true)}
+      {num('Dead Space', 'deadSpace')}
+      {num('Blast Radius', 'blastRadius')}
+      {num('Blast Length', 'blastLength')}
+      {num('Branch Count', 'branchCount', true)}
+      {num('Control Pt Smoothing', 'controlPTSmoothing')}
+      {num('Frame Blending', 'frameBlending', true)}
+      <CheckProp label="Loop" value={!!emitter.loop} editable={editable} onChange={(on) => set('loop', 'Loop', () => { emitter.loop = on ? 1 : 0; })} />
+      <CheckProp label="Two-Sided" value={!!emitter.twoSidedTex} editable={editable} onChange={(on) => set('twoSidedTex', 'Two-sided', () => { emitter.twoSidedTex = on ? 1 : 0; })} />
+      {target ? (
+        <TripleProp
+          label={`Target (${target.name})`}
+          value={[target.position.x, target.position.y, target.position.z]}
+          editable={editable}
+          onCommit={([x, y, z]) => tab.editModel(`rest-position:${target.uuid}`, 'Move emitter target', () => KotOR.setNodeRestPosition(target, { x, y, z }), 'place', target)}
+        />
+      ) : null}
+      {FLAGS.map(([flag, label]) => (
+        <CheckProp
+          key={flag}
+          label={label}
+          value={((emitter.nFlags ?? 0) & flag) === flag}
+          editable={editable}
+          onChange={(on) => set(`flag${flag}`, label, () => KotOR.setEmitterFlag(emitter, flag, on))}
+        />
+      ))}
     </SectionContainer>
   );
 };

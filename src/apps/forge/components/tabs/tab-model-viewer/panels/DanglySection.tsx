@@ -1,32 +1,32 @@
 import React from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import * as KotOR from "@apps/forge/KotOR";
+import type { TabModelViewerState } from "@apps/forge/states/tabs";
+import { NumberProp, PropRow } from "./ModelFields";
 
 export interface DanglySectionProps {
+  tab: TabModelViewerState;
   modelNode: KotOR.OdysseyModelNodeDangly;
+  editable: boolean;
 }
 
-export const DanglySection: React.FC<DanglySectionProps> = ({ modelNode }) => {
-  const constraintCount = modelNode.constraints?.length ?? 0;
-
+/** How a dangly mesh sways. */
+export const DanglySection: React.FC<DanglySectionProps> = ({ tab, modelNode, editable }) => {
+  const dangly = modelNode;
+  const field = (label: string, key: 'danglyDisplacement' | 'danglyTightness' | 'danglyPeriod') => (
+    <NumberProp
+      label={label}
+      value={dangly[key] ?? 0}
+      editable={editable}
+      onCommit={(v) => tab.editModel(`${key}:${dangly.uuid}`, label, () => { dangly[key] = v; }, 'look', dangly)}
+    />
+  );
   return (
     <SectionContainer name="Dangly">
-      <div className="property-editor-row">
-        <span className="property-editor-label">Displacement</span>
-        <span className="property-editor-value">{modelNode.danglyDisplacement?.toFixed(4)}</span>
-      </div>
-      <div className="property-editor-row">
-        <span className="property-editor-label">Tightness</span>
-        <span className="property-editor-value">{modelNode.danglyTightness?.toFixed(4)}</span>
-      </div>
-      <div className="property-editor-row">
-        <span className="property-editor-label">Period</span>
-        <span className="property-editor-value">{modelNode.danglyPeriod?.toFixed(4)}</span>
-      </div>
-      <div className="property-editor-row">
-        <span className="property-editor-label">Constraints</span>
-        <span className="property-editor-value">{constraintCount}</span>
-      </div>
+      {field('Displacement', 'danglyDisplacement')}
+      {field('Tightness', 'danglyTightness')}
+      {field('Period', 'danglyPeriod')}
+      <PropRow label="Constraints">{dangly.constraints?.length ?? 0}</PropRow>
     </SectionContainer>
   );
 };

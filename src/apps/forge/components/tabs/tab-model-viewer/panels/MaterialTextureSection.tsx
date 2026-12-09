@@ -1,13 +1,14 @@
-import React, { useState } from "react";
+import React from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { TextureCanvas } from "@apps/forge/components/TextureCanvas/TextureCanvas";
 import * as KotOR from "@apps/forge/KotOR";
-import { TabModelViewerState } from "@apps/forge/states/tabs";
+import type { TabModelViewerState } from "@apps/forge/states/tabs";
+import { PropRow, TextProp } from "./ModelFields";
 
 export interface MaterialTextureSectionProps {
-  node: KotOR.GpuOdysseyNode;
   modelNode: KotOR.OdysseyModelNodeMesh;
   tab: TabModelViewerState;
+  editable: boolean;
 }
 
 /** Defines the material is drawn with (feature switches), beside its shader. */
@@ -25,9 +26,13 @@ function colorHex(c: { r: number; g: number; b: number }): string {
   return `#${to255(c.r).toString(16).padStart(2, '0')}${to255(c.g).toString(16).padStart(2, '0')}${to255(c.b).toString(16).padStart(2, '0')}`;
 }
 
-export const MaterialTextureSection: React.FC<MaterialTextureSectionProps> = ({ node, modelNode, tab }) => {
-  const [swapTexture, setSwapTexture] = useState<string>('');
-  const [swapping, setSwapping] = useState<boolean>(false);
+export const MaterialTextureSection: React.FC<MaterialTextureSectionProps> = ({ modelNode, tab, editable }) => {
+  /** Draw the mesh with another texture; returns why a name was refused. */
+  const setTexture = (key: 'textureMap1' | 'textureMap2', label: string, name: string): string | undefined => {
+    const next = name.toLowerCase();
+    if (next && !KotOR.isResRef(next)) return `"${name}" isn't a texture name (up to 16 letters, digits or underscores).`;
+    return tab.editModel(`${key}:${modelNode.uuid}`, label, () => { modelNode[key] = next; }, 'look', modelNode);
+  };
   const material = getMaterial(tab, modelNode);
 
   const tex1 = modelNode.textureMap1 || '';
@@ -42,72 +47,29 @@ export const MaterialTextureSection: React.FC<MaterialTextureSectionProps> = ({ 
   const diffuseColor = material ? material.color : undefined;
   const opacity = material ? material.opacity : undefined;
 
-  const handleSwapTexture = async () => {
-    if (!swapTexture.trim() || swapping) return;
-    setSwapping(true);
-    try {
-      await tab.swapTexture(node, swapTexture.trim().toLowerCase());
-    } finally {
-      setSwapping(false);
-    }
-  };
-
-  const handleSwapKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') handleSwapTexture();
-  };
-
   return (
     <SectionContainer name="Material / Textures">
-      {tex1 && (
-        <div className="mvp-texture-preview">
-          <div className="property-editor-row">
-            <span className="property-editor-label">Diffuse</span>
-            <span className="property-editor-value">{tex1}</span>
-          </div>
-          <TextureCanvas texture={tex1} width={128} height={128} />
-        </div>
-      )}
-      {tex2 && (
-        <div className="property-editor-row">
-          <span className="property-editor-label">Lightmap</span>
-          <span className="property-editor-value">{tex2}</span>
-        </div>
-      )}
-      {tex3 && (
-        <div className="property-editor-row">
-          <span className="property-editor-label">Texture 3</span>
-          <span className="property-editor-value">{tex3}</span>
-        </div>
-      )}
-      {tex4 && (
-        <div className="property-editor-row">
-          <span className="property-editor-label">Texture 4</span>
-          <span className="property-editor-value">{tex4}</span>
-        </div>
-      )}
-
-      <div className="mvp-texture-swap">
-        <div className="property-editor-row">
-          <span className="property-editor-label">Swap Texture</span>
-        </div>
-        <div className="mvp-swap-controls">
-          <input
-            type="text"
-            className="input"
-            placeholder="resref..."
-            value={swapTexture}
-            onChange={(e) => setSwapTexture(e.target.value)}
-            onKeyDown={handleSwapKeyDown}
-          />
-          <button
-            className="forge-btn forge-btn--sm"
-            onClick={handleSwapTexture}
-            disabled={swapping || !swapTexture.trim()}
-          >
-            {swapping ? 'Loading...' : 'Apply'}
-          </button>
-        </div>
-      </div>
+      <TextProp
+        label="Diffuse"
+        value={tex1}
+        editable={editable}
+        browse="texture"
+        maxLength={16}
+        onCommit={(name) => setTexture('textureMap1', 'Diffuse texture', name)}
+      />
+      {tex1 ? <div className="mvp-texture-preview"><TextureCanvas texture={tex1} width={128} height={128} /></div> : null}
+      {modelNode.hasLightmap || tex2 ? (
+        <TextProp
+          label="Lightmap"
+          value={tex2}
+          editable={editable}
+          browse="texture"
+          maxLength={16}
+          onCommit={(name) => setTexture('textureMap2', 'Lightmap', name)}
+        />
+      ) : null}
+      {tex3 && <PropRow label="Texture 3">{tex3}</PropRow>}
+      {tex4 && <PropRow label="Texture 4">{tex4}</PropRow>}
 
       {selfIllum && (
         <div className="property-editor-row">

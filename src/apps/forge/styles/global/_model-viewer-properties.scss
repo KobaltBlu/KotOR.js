@@ -129,3 +129,63 @@
   word-break: break-word;
   line-height: 1.4;
 }
+
+// Editable rows in the model editor's panels.
+.mvp-node-properties,
+.mvp-properties-scroll {
+  .property-editor-value {
+    min-width: 0;
+
+    > input[type="checkbox"] {
+      float: right;
+    }
+
+    > select.input,
+    > .forge-number-field,
+    > input.input {
+      width: 100%;
+    }
+  }
+}
+
+.mvp-text-prop {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .forge-btn {
+    flex: none;
+  }
+}
+
+.mvp-prop-error {
+  display: block;
+  color: #d9534f;
+  font-size: 10px;
+  text-align: left;
+}
+
+.mvp-triple-prop {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+
+  > * {
+    flex: 1;
+    min-width: 0;
+  }
+
+  input[type="color"] {
+    flex: none;
+    width: 22px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    background: none;
+  }
+}
