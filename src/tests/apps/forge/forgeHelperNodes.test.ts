@@ -86,11 +86,65 @@ describe("Forge editor helpers on native scene nodes", () => {
     await store.load();
     expect(store.box.max.z).toBeCloseTo(0.65);
     const sound = new ForgeSound();
-    sound.maxDistance = 4;
+    sound.maxDistance = 30;
+    sound.elevation = 2;
     await sound.load();
-    expect(sound.box.min.toArray()).toEqual([-4, -4, -4]);
+    // The emitter, where the game plays it (raised by Elevation), not its 30 m range.
+    expect(sound.box.min.x).toBeCloseTo(-0.2);
+    expect(sound.box.max.x).toBeCloseTo(0.2);
+    expect(sound.box.min.z).toBeCloseTo(1.8);
+    expect(sound.box.max.z).toBeCloseTo(2.2);
     await sound.load();
-    expect(sound.container.children.filter((c) => c.name === "sound-radius-helper")).toHaveLength(1);
+    expect(sound.container.children.filter((c) => c.name === "sound-helper")).toHaveLength(1);
+  });
+
+  test("sound draws a solid core and a selectable outline at its height", async () => {
+    const sound = new ForgeSound();
+    sound.active = true;
+    sound.positional = true;
+    sound.elevation = 1.5;
+    sound.container.position.set(3, 4, 0);
+    await sound.load();
+    sound.container.updateMatrixWorld(true);
+    const markers = sound.gpuMarkers();
+    expect(markers).toHaveLength(2);
+    expect(markers.every((m) => m.key === sound)).toBe(true);
+    expect(new Set(markers.map((m) => m.id)).size).toBe(2);
+    const [core, outline] = markers;
+    expect(core.wireframe).toBe(false);
+    expect(outline.wireframe).toBe(true);
+    expect(Array.from(core.matrix!).slice(12, 15)).toEqual([3, 4, 1.5]);
+    sound.container.visible = false;
+    expect(sound.gpuMarkers()).toHaveLength(0);
+  });
+
+  test("sound range rings follow how it is heard", async () => {
+    const segments = (sound: ForgeSound, selected = false) => {
+      let count = 0;
+      sound.gpuOutline({ segment: () => { count++; }, loop: (points: unknown[]) => { count += points.length; } } as never, selected);
+      return count;
+    };
+    const sound = new ForgeSound();
+    sound.active = true;
+    sound.minDistance = 2;
+    sound.maxDistance = 10;
+    await sound.load();
+    sound.container.updateMatrixWorld(true);
+    // Heard all over the area: only the rings around the core.
+    sound.positional = false;
+    const area = segments(sound);
+    // Heard from a place: its min and max rings too, and the max sphere once selected.
+    sound.positional = true;
+    const placed = segments(sound);
+    expect(placed).toBe(area * 2);
+    expect(segments(sound, true)).toBe(area * 3);
+    // The random-position box, only while selected.
+    sound.randomPosition = true;
+    sound.randomRangeX = 3;
+    sound.randomRangeY = 1;
+    expect(segments(sound)).toBe(placed);
+    expect(segments(sound, true)).toBe(area * 3 + 4);
+    expect(sound.hearingRange()).toEqual({ min: 2, max: 10 });
   });
 
   test("trigger polygon triangulates without three and bounds its vertices", async () => {

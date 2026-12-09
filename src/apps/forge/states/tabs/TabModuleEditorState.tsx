@@ -792,8 +792,8 @@ export class TabModuleEditorState extends TabState {
       this.drawPathLinks(lines);
       this.drawRoomDoorways(lines);
       const area = this.module?.area;
-      for(const object of [...(area?.triggers || []), ...(area?.encounters || [])]){
-        object.gpuOutline(lines);
+      for(const object of [...(area?.triggers || []), ...(area?.encounters || []), ...(area?.sounds || [])]){
+        object.gpuOutline(lines, this.selectedGameObjects.includes(object));
       }
       const entry = this.entryMarker;
       if(entry && shown(entry) && entry.parent){
