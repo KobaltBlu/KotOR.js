@@ -7,6 +7,7 @@ import { DeepObject } from "@core/utility/DeepObject";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabModuleEditorState, TabProjectExplorerState, TabQuickStartState } from "@apps/forge/states/tabs";
 import { RecentProject } from "@apps/forge/RecentProject";
+import { resolveProjectGame } from "@apps/forge/helpers/projectCreateOptions";
 
 import * as KotOR from "@apps/forge/KotOR";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
@@ -360,6 +361,8 @@ export class Project {
       }
 
       this.settings = DeepObject.Merge(defaults, this.settings);
+      // The game is the engine's name for it; older projects saved a number.
+      this.settings.game = resolveProjectGame(this.settings.game);
 
       const rawOpen = Array.isArray(this.settings.open_files)
         ? (this.settings.open_files as unknown[]).filter((entry) => typeof entry === 'string') as string[]
@@ -844,7 +847,7 @@ export class Project {
 
 const defaults: any = {
   name: '',
-  game: 1,
+  game: KotOR.GameEngineType.KOTOR,
   type: 1,
   module_editor: {
     open: false
