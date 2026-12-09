@@ -4,6 +4,7 @@ import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
+import { OdysseyModelNodeSaber } from "@engine/odyssey/OdysseyModelNodeSaber";
 import { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
 import { faceAdjacency, meshBounds, vertexNormals } from "@engine/odyssey/binary/deriveMeshGeometry";
 import { Color, Vector3 } from "@math";
@@ -92,7 +93,8 @@ export function prepareModelForBinary(model: OdysseyModel, game?: OdysseyModelEn
       // original tools would have stored for it.
       if(node.nodePosition === undefined){
         deriveMeshFields(node);
-        if(!node.MDXDataSize) layOutMdxRow(node);
+        // A saber keeps its vertices in the MDL and has no MDX row.
+        if(!node.MDXDataSize && !(node instanceof OdysseyModelNodeSaber)) layOutMdxRow(node);
       }
     }
     node.children?.forEach(visit);
@@ -109,11 +111,11 @@ function layOutMdxRow(mesh: OdysseyModelNodeMesh): void {
   const count = mesh.verticesCount || (mesh.vertices?.length ?? 0) / 3;
   const has = (values: ArrayLike<number> | undefined, width: number) => !!values && values.length >= count * width && count > 0;
 
-  // Whatever the mesh holds goes in the row, along with anything already flagged.
-  let flags = mesh.MDXDataBitmap | 0;
+  // Whatever the mesh holds goes in the row, along with anything already
+  // flagged. Vertex colors don't: the game never puts them in a row of its own.
+  let flags = (mesh.MDXDataBitmap | 0) & ~F.COLOR;
   if(has(mesh.vertices, 3)) flags |= F.VERTEX;
   if(has(mesh.normals, 3)) flags |= F.NORMAL;
-  if(has(mesh.colors, 3)) flags |= F.COLOR;
   [F.UV1, F.UV2, F.UV3, F.UV4].forEach((flag, i) => { if(has(mesh.tvectors?.[i], 2)) flags |= flag; });
   mesh.MDXDataBitmap = flags;
 
@@ -126,7 +128,7 @@ function layOutMdxRow(mesh: OdysseyModelNodeMesh): void {
   };
   mesh.MDXVertexOffset = take(F.VERTEX, 12);
   mesh.MDXVertexNormalsOffset = take(F.NORMAL, 12);
-  mesh.MDXVertexColorsOffset = take(F.COLOR, 12);
+  mesh.MDXVertexColorsOffset = -1;
   mesh.MDXUVOffset1 = take(F.UV1, 8);
   mesh.MDXUVOffset2 = take(F.UV2, 8);
   mesh.MDXUVOffset3 = take(F.UV3, 8);

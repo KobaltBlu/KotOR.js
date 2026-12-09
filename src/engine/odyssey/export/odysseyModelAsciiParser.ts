@@ -14,6 +14,7 @@ import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
+import { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMesh";
 import { OdysseyModelNodeDangly } from "@engine/odyssey/OdysseyModelNodeDangly";
 import { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import { OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLight";
@@ -105,6 +106,8 @@ function nodeKindToType(kind: string): OdysseyModelNodeType {
       return OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Dangly;
     case "aabb":
       return OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.AABB;
+    case "animmesh":
+      return OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Anim;
     case "lightsaber":
       return OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Saber;
     case "emitter":
@@ -125,6 +128,7 @@ function instantiateNode(kind: string, parent: OdysseyModelNode | undefined): Od
   if (k === "skin") return new OdysseyModelNodeSkin(p);
   if (k === "danglymesh") return new OdysseyModelNodeDangly(p);
   if (k === "aabb") return new OdysseyModelNodeAABB(p);
+  if (k === "animmesh") return new OdysseyModelNodeAnimMesh(p);
   if (k === "lightsaber") return new OdysseyModelNodeSaber(p);
   if (k === "emitter") return new OdysseyModelNodeEmitter(p);
   if (k === "light") return new OdysseyModelNodeLight(p);
@@ -284,6 +288,51 @@ function applyGeometryController(
   return false;
 }
 
+/**
+ * One row of a list: up to `width` numbers from the current line, the rest
+ * of that line skipped, and missing values left 0. So a "u v 0" texture row
+ * or a short row can't shift the rows after it.
+ */
+function takeRow(s: MdlAsciiTokenStream, width: number): number[] {
+  const out = new Array<number>(width).fill(0);
+  const line = s.peek()?.line;
+  let i = 0;
+  while (s.peek() && s.peek()!.line === line) {
+    const t = s.take();
+    if (i < width) {
+      const n = Number(t.text);
+      if (!Number.isFinite(n)) throw new MdlAsciiParseError(`Expected number, got '${t.text}'`, t.line);
+      out[i++] = n;
+    }
+  }
+  return out;
+}
+
+/**
+ * The rows of a list keyword: a count on the keyword's line and that many
+ * rows, or, with no count, rows up to "endlist".
+ */
+function takeRows(s: MdlAsciiTokenStream, keywordLine: number, width: number): number[][] {
+  const rows: number[][] = [];
+  const next = s.peek();
+  if (next && next.line === keywordLine && Number.isFinite(Number(next.text))) {
+    const count = s.takeInt();
+    while (s.peek() && s.peek()!.line === keywordLine) s.take();
+    for (let i = 0; i < count && s.peek(); i++) rows.push(takeRow(s, width));
+    return rows;
+  }
+  while (s.peek() && s.peek()!.line === keywordLine) s.take();
+  while (s.peek() && s.peek()!.text.toLowerCase() !== "endlist") rows.push(takeRow(s, width));
+  s.takeIf((t) => t.text.toLowerCase() === "endlist");
+  return rows;
+}
+
+function flatRows(rows: number[][], width: number): Float32Array {
+  const out = new Float32Array(rows.length * width);
+  rows.forEach((row, i) => { for (let k = 0; k < width; k++) out[i * width + k] = row[k]; });
+  return out;
+}
+
 function parseSkinWeights(model: OdysseyModel, skin: OdysseyModelNodeSkin, s: MdlAsciiTokenStream, nVerts: number): void {
   skin.weights = new Array(nVerts * 4).fill(0);
   skin.boneIdx = new Array(nVerts * 4).fill(0);
@@ -317,6 +366,23 @@ function parseSkinWeights(model: OdysseyModel, skin: OdysseyModelNodeSkin, s: Md
   }
 }
 
+/**
+ * The split flags the game gives a node whose line doesn't state them: the
+ * axis along which its two children's centres lie farthest apart, and the
+ * direction from the first child to the second (1, 2, 4 for +x, +y, +z;
+ * 8, 16, 32 for -x, -y, -z).
+ */
+export function aabbSplitFlags(node: IOdysseyModelAABBNode): number {
+  const first = node.leftNode, second = node.rightNode;
+  if (!first || !second) return 0;
+  const d = (axis: "x" | "y" | "z") =>
+    (second.box.min[axis] + second.box.max[axis]) - (first.box.min[axis] + first.box.max[axis]);
+  const dx = d("x"), dy = d("y"), dz = d("z");
+  if (Math.abs(dy) < Math.abs(dx) && Math.abs(dz) < Math.abs(dx)) return dx > 0 ? 1 : 8;
+  if (Math.abs(dz) < Math.abs(dy)) return dy > 0 ? 2 : 16;
+  return dz > 0 ? 4 : 32;
+}
+
 function parseAabbPreorder(s: MdlAsciiTokenStream, faces: OdysseyFace3[]): IOdysseyModelAABBNode | undefined {
   const p = s.peek();
   if (!p || p.text.toLowerCase() === "roomlinks") return undefined;
@@ -327,7 +393,11 @@ function parseAabbPreorder(s: MdlAsciiTokenStream, faces: OdysseyFace3[]): IOdys
   const maxx = s.takeNumber();
   const maxy = s.takeNumber();
   const maxz = s.takeNumber();
+  const line = s.peek()?.line;
   const faceIdx = s.takeInt();
+  let splitFlags: number | undefined;
+  if (s.peek() && s.peek()!.line === line) splitFlags = s.takeInt();
+  while (s.peek() && s.peek()!.line === line) s.take();
 
   const node: IOdysseyModelAABBNode = {
     type: "AABB",
@@ -357,6 +427,7 @@ function parseAabbPreorder(s: MdlAsciiTokenStream, faces: OdysseyFace3[]): IOdys
     node.rightNode = parseAabbPreorder(s, faces);
     node.rightNodeOffset = node.rightNode ? 1 : 0;
   }
+  node.mostSignificantPlane = splitFlags ?? aabbSplitFlags(node);
   return node;
 }
 
@@ -364,7 +435,7 @@ function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MdlAs
   // Same empty typed buffers as binary mesh read before tverts/faces.
   initMeshGeometryDefaults(mesh);
 
-  let verts = new Float32Array(0);
+  let verts: Float32Array = new Float32Array(0);
   let mdxFlags = 0;
   while (!s.eof) {
     const p = s.peek();
@@ -390,7 +461,11 @@ function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MdlAs
       const g = s.takeNumber();
       const b = s.takeNumber();
       mesh.ambient = new Color(r, g, b);
-    } else if (w === "transparencyhint") mesh.transparencyHint = !!s.takeNumber();
+    } else if (w === "transparencyhint") {
+      const hint = s.takeInt();
+      mesh.transparencyHintValue = hint;
+      mesh.transparencyHint = !!hint;
+    }
     else if (w === "animateuv") mesh.nAnimateUV = !!s.takeNumber();
     else if (w === "uvdirectionx") mesh.fUVDirectionX = s.takeNumber();
     else if (w === "uvdirectiony") mesh.fUVDirectionY = s.takeNumber();
@@ -417,7 +492,7 @@ function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MdlAs
       if (mesh instanceof OdysseyModelNodeSaber) {
         const sab = mesh as OdysseyModelNodeSaber;
         sab.invCount1 = s.takeInt() >>> 0;
-        sab.invCount2 = s.takeInt() >>> 0;
+        if (s.peek()?.line === p.line) sab.invCount2 = s.takeInt() >>> 0;
       } else {
         mesh.meshInvertedCounter = s.takeInt() >>> 0;
       }
@@ -436,6 +511,19 @@ function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MdlAs
           }
         }
       }
+    } else if (w === "qbone_ref_inv" && mesh instanceof OdysseyModelNodeSkin) {
+      mesh.bone_quaternions = takeRows(s, p.line, 4).map((r) => axisAngleToQuaternion(r[0], r[1], r[2], r[3]));
+    } else if (w === "tbone_ref_inv" && mesh instanceof OdysseyModelNodeSkin) {
+      mesh.bone_translations = takeRows(s, p.line, 3).map((r) => new Vector3(r[0], r[1], r[2]));
+    } else if (w === "boneconstantindices" && mesh instanceof OdysseyModelNodeSkin) {
+      // Written signed, as the game reads them; held as the unsigned words they are on disk.
+      mesh.bone_constants = takeRows(s, p.line, 1).map((r) => r[0] >>> 0);
+    } else if (w === "sampleperiod" && mesh instanceof OdysseyModelNodeAnimMesh) {
+      mesh.samplePeriod = s.takeNumber();
+    } else if (w === "animverts" && mesh instanceof OdysseyModelNodeAnimMesh) {
+      mesh.animVerts = takeRows(s, p.line, 3) as [number, number, number][];
+    } else if (w === "animtverts" && mesh instanceof OdysseyModelNodeAnimMesh) {
+      mesh.animTVerts = takeRows(s, p.line, 3) as [number, number, number][];
     } else if (w === "displacement" && mesh instanceof OdysseyModelNodeDangly) {
       (mesh as OdysseyModelNodeDangly).danglyDisplacement = s.takeNumber();
     } else if (w === "tightness" && mesh instanceof OdysseyModelNodeDangly) {
@@ -458,128 +546,67 @@ function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MdlAs
       }
       if (s.peek()?.text.toLowerCase() === "endlist") s.take();
     } else if (w === "colors") {
-      const n = s.takeInt();
-      const colors = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) {
-        colors[i * 3] = s.takeNumber();
-        colors[i * 3 + 1] = s.takeNumber();
-        colors[i * 3 + 2] = s.takeNumber();
-      }
+      const colors = flatRows(takeRows(s, p.line, 3), 3);
+      // Kept on the mesh, but like the game, not given a place in the MDX row.
       populateMeshVertexAttributes(mesh, { colors });
     } else if (w === "colorindices") {
       const n = s.takeInt();
       mesh.colorIndices = [];
       for (let i = 0; i < n; i++) mesh.colorIndices.push(s.takeInt());
-    } else if (w === "bitmap") mesh.textureMap1 = cleanName(s.take().text);
-    else if (w === "bitmap2") mesh.textureMap2 = cleanName(s.take().text);
-    else if (w === "texture0") mesh.textureMap3 = cleanName(s.take().text);
-    else if (w === "texture1") mesh.textureMap4 = cleanName(s.take().text);
+    } else if (w === "bitmap" || w === "texture0") mesh.textureMap1 = cleanName(s.take().text);
+    else if (w === "texture1" || w === "bitmap2") mesh.textureMap2 = cleanName(s.take().text);
+    else if (w === "texture2") mesh.textureMap3 = cleanName(s.take().text);
+    else if (w === "texture3") mesh.textureMap4 = cleanName(s.take().text);
     else if (w === "verts") {
-      const n = s.takeInt();
-      verts = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) {
-        verts[i * 3] = s.takeNumber();
-        verts[i * 3 + 1] = s.takeNumber();
-        verts[i * 3 + 2] = s.takeNumber();
-      }
-      populateMeshVertexAttributes(mesh, { vertices: verts, verticesCount: n });
+      verts = flatRows(takeRows(s, p.line, 3), 3);
+      populateMeshVertexAttributes(mesh, { vertices: verts, verticesCount: verts.length / 3 });
+      if (verts.length) mdxFlags |= OdysseyModelMDXFlag.VERTEX;
     } else if (w === "faces") {
-      const nf = s.takeInt();
-      const rows: {
-        a: number;
-        b: number;
-        c: number;
-        materialIndex: number;
-        smoothingGroup?: number;
-      }[] = new Array(nf);
-      for (let fi = 0; fi < nf; fi++) {
-        const a = s.takeInt();
-        const b = s.takeInt();
-        const c = s.takeInt();
-        const sg = s.takeInt();
-        const t0 = s.takeInt();
-        const t1 = s.takeInt();
-        const t2 = s.takeInt();
-        const mat = s.takeInt();
-        void t0;
-        void t1;
-        void t2;
-        rows[fi] = {
-          a,
-          b,
-          c,
-          materialIndex: mat,
-          smoothingGroup: sg === 0 ? 1 : sg,
-        };
-      }
+      // a b c, smoothing group, the three texture-vertex indices, material.
+      const rows = takeRows(s, p.line, 8).map((r) => ({
+        a: r[0] | 0,
+        b: r[1] | 0,
+        c: r[2] | 0,
+        materialIndex: r[7] | 0,
+        smoothingGroup: (r[3] | 0) === 0 ? 1 : r[3] | 0,
+      }));
       populateMeshFaces(mesh, buildDecodedFacesFromIndexRows(verts, rows));
       if (mesh.faceSmoothingGroups) {
         model.modelHeader.smoothingGroupsInFile = true;
       }
     } else if (w === "tverts") {
-      const n = s.takeInt();
-      mdxFlags |= OdysseyModelMDXFlag.VERTEX | OdysseyModelMDXFlag.UV1;
-      const uv = new Float32Array(n * 2);
-      for (let i = 0; i < n; i++) {
-        uv[i * 2] = s.takeNumber();
-        uv[i * 2 + 1] = s.takeNumber();
-      }
+      const uv = flatRows(takeRows(s, p.line, 2), 2);
       populateMeshVertexAttributes(mesh, { tvectors: [uv] });
+      if (uv.length) mdxFlags |= OdysseyModelMDXFlag.VERTEX | OdysseyModelMDXFlag.UV1;
     } else if (w === "texindices1") {
-      const nf = s.takeInt();
-      for (let i = 0; i < nf; i++) {
-        s.takeNumber();
-        s.takeNumber();
-        s.takeNumber();
-      }
+      takeRows(s, p.line, 3);
       mdxFlags |= OdysseyModelMDXFlag.UV2;
     } else if (w === "tverts1") {
-      const n = s.takeInt();
-      const uv = new Float32Array(n * 2);
-      for (let i = 0; i < n; i++) {
-        uv[i * 2] = s.takeNumber();
-        uv[i * 2 + 1] = s.takeNumber();
-      }
+      const uv = flatRows(takeRows(s, p.line, 2), 2);
       populateMeshVertexAttributes(mesh, { tvectors: [undefined, uv] });
+      if (uv.length) mdxFlags |= OdysseyModelMDXFlag.UV2;
     } else if (w === "texindices2") {
-      const nf = s.takeInt();
-      for (let i = 0; i < nf; i++) {
-        s.takeNumber();
-        s.takeNumber();
-        s.takeNumber();
-      }
+      takeRows(s, p.line, 3);
       mdxFlags |= OdysseyModelMDXFlag.UV3;
     } else if (w === "tverts2") {
-      const n = s.takeInt();
-      const uv = new Float32Array(n * 2);
-      for (let i = 0; i < n; i++) {
-        uv[i * 2] = s.takeNumber();
-        uv[i * 2 + 1] = s.takeNumber();
-      }
+      const uv = flatRows(takeRows(s, p.line, 2), 2);
       populateMeshVertexAttributes(mesh, { tvectors: [undefined, undefined, uv] });
+      if (uv.length) mdxFlags |= OdysseyModelMDXFlag.UV3;
     } else if (w === "texindices3") {
-      const nf = s.takeInt();
-      for (let i = 0; i < nf; i++) {
-        s.takeNumber();
-        s.takeNumber();
-        s.takeNumber();
-      }
+      takeRows(s, p.line, 3);
       mdxFlags |= OdysseyModelMDXFlag.UV4;
     } else if (w === "tverts3") {
-      const n = s.takeInt();
-      const uv = new Float32Array(n * 2);
-      for (let i = 0; i < n; i++) {
-        uv[i * 2] = s.takeNumber();
-        uv[i * 2 + 1] = s.takeNumber();
-      }
+      const uv = flatRows(takeRows(s, p.line, 2), 2);
       populateMeshVertexAttributes(mesh, { tvectors: [undefined, undefined, undefined, uv] });
+      if (uv.length) mdxFlags |= OdysseyModelMDXFlag.UV4;
     } else if (applyGeometryController(mesh, w, s)) {
       void 0;
     } else {
       /* unknown keyword at geometry level */
     }
   }
-  mesh.MDXDataBitmap = mdxFlags;
+  // A saber keeps its vertices in the MDL, so it has no MDX row.
+  mesh.MDXDataBitmap = mesh instanceof OdysseyModelNodeSaber ? 0 : mdxFlags;
   if (!mesh.diffuse) mesh.diffuse = new Color(1, 1, 1);
   if (!mesh.ambient) mesh.ambient = new Color(1, 1, 1);
 }
@@ -684,11 +711,11 @@ function parseLightBody(light: OdysseyModelNodeLight, s: MdlAsciiTokenStream): v
     if (w === "endnode") return;
     s.take();
     if (w === "lightpriority") light.lightPriority = s.takeInt();
-    else if (w === "ndynamictype") light.dynamicFlag = s.takeInt();
+    else if (w === "ndynamictype" || w === "isdynamic") light.dynamicFlag = s.takeInt();
     else if (w === "ambientonly") light.ambientFlag = s.takeInt();
     else if (w === "affectdynamic") light.affectDynamicFlag = s.takeInt();
     else if (w === "shadow") light.shadowFlag = s.takeInt();
-    else if (w === "flare") light.generateFlareFlag = s.takeInt();
+    else if (w === "generateflare" || w === "flare") light.generateFlareFlag = s.takeInt();
     else if (w === "fadinglight") light.fadingLightFlag = s.takeInt();
     else if (w === "flareradius") light.flare.radius = s.takeNumber();
     else if (w === "texturenames") {
@@ -1000,7 +1027,7 @@ function parseGeometry(model: OdysseyModel, s: MdlAsciiTokenStream): void {
       node.controllerArrayDefinition = { offset: 0, count: 0, count2: 0 };
       node.controllerDataArrayDefinition = { offset: 0, count: 0, count2: 0 };
       let parentName = "null";
-      if (kind.toLowerCase() === "trimesh" || kind.toLowerCase() === "skin" || kind.toLowerCase() === "danglymesh") {
+      if (["trimesh", "skin", "danglymesh", "animmesh"].includes(kind.toLowerCase())) {
         parseMeshBody(model, node as OdysseyModelNodeMesh, s);
       } else if (kind.toLowerCase() === "emitter") {
         parseEmitterBody(node as OdysseyModelNodeEmitter, s);

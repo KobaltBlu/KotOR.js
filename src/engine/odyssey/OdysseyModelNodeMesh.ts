@@ -8,6 +8,7 @@ import { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 import {
+  readMdxInterleavedColors,
   readMdxInterleavedFloats,
   readMdxTangentBlock,
 } from "@engine/odyssey/binary/OdysseyModelMdxAttributeReader";
@@ -326,7 +327,8 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
     }
 
     if (this.MDXVertexColorsOffset >= 0) {
-      attrs.colors = readMdxInterleavedFloats(mdxBuffer, base, stride, this.MDXVertexColorsOffset, n, 3);
+      // The game reads vertex colors as red, green and blue bytes.
+      attrs.colors = readMdxInterleavedColors(mdxBuffer, base, stride, this.MDXVertexColorsOffset, n);
     }
 
     if (this.MDXDataBitmap & OdysseyModelMDXFlag.UV1) {

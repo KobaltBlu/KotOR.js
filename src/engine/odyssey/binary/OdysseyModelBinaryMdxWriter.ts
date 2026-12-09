@@ -112,7 +112,7 @@ export class OdysseyModelBinaryMdxWriter {
     const flags = mesh.MDXDataBitmap;
     if (flags & OdysseyModelMDXFlag.VERTEX) add(12);
     if (flags & OdysseyModelMDXFlag.NORMAL) add(12);
-    if (mesh.MDXVertexColorsOffset >= 0) add(12);
+    if (mesh.MDXVertexColorsOffset >= 0) add(4);
     if (flags & OdysseyModelMDXFlag.UV1) add(8);
     if (flags & OdysseyModelMDXFlag.UV2) add(8);
     if (flags & OdysseyModelMDXFlag.UV3) add(8);
@@ -158,10 +158,12 @@ export class OdysseyModelBinaryMdxWriter {
         putF32(mesh.MDXVertexNormalsOffset + 4, mesh.normals[vi + 1] ?? 0);
         putF32(mesh.MDXVertexNormalsOffset + 8, mesh.normals[vi + 2] ?? 0);
       }
-      if (mesh.MDXVertexColorsOffset >= 0) {
-        putF32(mesh.MDXVertexColorsOffset, mesh.colors[vi] ?? 0);
-        putF32(mesh.MDXVertexColorsOffset + 4, mesh.colors[vi + 1] ?? 0);
-        putF32(mesh.MDXVertexColorsOffset + 8, mesh.colors[vi + 2] ?? 0);
+      // The game reads vertex colors as red, green and blue bytes.
+      if (mesh.MDXVertexColorsOffset >= 0 && mesh.MDXVertexColorsOffset + 3 <= stride) {
+        for (let c = 0; c < 3; c++) {
+          const value = Math.round(Math.min(1, Math.max(0, mesh.colors[vi + c] ?? 0)) * 255);
+          dv.setUint8(rowAt + mesh.MDXVertexColorsOffset + c, value);
+        }
       }
       if (flags & OdysseyModelMDXFlag.UV1 && mesh.MDXUVOffset1 >= 0) {
         putF32(mesh.MDXUVOffset1, mesh.tvectors[0][ui] ?? 0);
