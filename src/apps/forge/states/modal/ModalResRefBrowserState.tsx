@@ -18,7 +18,7 @@ import {
 import { sanitizeResRef } from "@apps/forge/helpers/UTxEditorHelpers";
 import * as KotORNs from "@apps/forge/KotOR";
 
-export type ResRefKind = "wav" | "mdl" | "audio";
+export type ResRefKind = "wav" | "mdl" | "audio" | "texture";
 
 export interface ResRefKindSpec {
   title: string;
@@ -26,6 +26,8 @@ export interface ResRefKindSpec {
   extensions: string[];
   resourceTypeKeys: string[];
   streamDirs: string[];
+  /** Game archives (by name) whose resources of these types are listed too. */
+  archives?: string[];
 }
 
 export const RESREF_KIND_SPEC: Record<ResRefKind, ResRefKindSpec> = {
@@ -49,6 +51,14 @@ export const RESREF_KIND_SPEC: Record<ResRefKind, ResRefKindSpec> = {
     extensions: ["mdl"],
     resourceTypeKeys: ["mdl"],
     streamDirs: [],
+  },
+  texture: {
+    title: "Texture Browser",
+    kindLabel: "texture",
+    extensions: ["tpc", "tga"],
+    resourceTypeKeys: ["tpc", "tga"],
+    streamDirs: [],
+    archives: ["swpc_tex_tpa"],
   },
 };
 
@@ -103,7 +113,16 @@ export class ModalResRefBrowserState extends ModalState {
         resrefs.push(entry.resRef);
       }
     }
-    keyCache.set(kind, resrefs);
+    for (const name of spec.archives ?? []) {
+      const archive = KotOR?.ERFManager?.ERFs?.get?.(name);
+      for (const entry of archive?.keyList ?? []) {
+        if (types.has(entry.resType)) {
+          resrefs.push(entry.resRef);
+        }
+      }
+    }
+    keyCache.set(kind, [...new Set(resrefs)]);
+    return keyCache.get(kind)!;
     return resrefs;
   }
 

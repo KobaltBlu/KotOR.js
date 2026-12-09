@@ -59,7 +59,7 @@ function drawOutline(canvas: HTMLCanvasElement, outline: RoomOutline): void {
   ctx.stroke();
 }
 
-function RoomCard(props: { room: CatalogRoom; taken: boolean; onPick: () => void }) {
+function RoomCard(props: { room: CatalogRoom; onPick: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "none">("loading");
   useEffect(() => {
@@ -76,14 +76,11 @@ function RoomCard(props: { room: CatalogRoom; taken: boolean; onPick: () => void
     });
     return () => { live = false; };
   }, [props.room.name]);
-  const title = props.taken
-    ? `${props.room.name} is already in this area`
-    : `Add ${props.room.name}${state === "none" ? " (it has no walkmesh)" : ""}`;
+  const title = `Add a copy of ${props.room.name}${state === "none" ? " (it has no walkmesh)" : ""}`;
   return (
     <button
       type="button"
-      className={`room-browser-card${props.taken ? " room-browser-card--taken" : ""}`}
-      disabled={props.taken}
+      className="room-browser-card"
       title={title}
       onClick={props.onPick}
     >
@@ -166,7 +163,6 @@ export const ModalRoomBrowser = (props: BaseModalProps) => {
                   <RoomCard
                     key={`${room.module}:${room.name}`}
                     room={room}
-                    taken={modal.options.inArea.has(room.name)}
                     onPick={() => modal.select(room)}
                   />
                 ))}

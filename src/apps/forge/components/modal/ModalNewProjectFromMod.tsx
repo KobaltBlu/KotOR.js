@@ -38,6 +38,7 @@ import {
   readPickedModuleArchive,
 } from "@apps/forge/helpers/moduleArchivePicker";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { roomNamePrefix } from "@apps/forge/module-editor/room/roomNames";
 
 interface ProjectDirectory {
   path?: string;
@@ -67,6 +68,10 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
   const [companionBuffer, setCompanionBuffer] = useState<Uint8Array>();
   const [includeCompanion, setIncludeCompanion] = useState(false);
   const [openEditorAfter, setOpenEditorAfter] = useState(true);
+  const [copyRooms, setCopyRooms] = useState(false);
+  /** The copies' name prefix; empty follows the project name. */
+  const [roomPrefix, setRoomPrefix] = useState("");
+  const effectiveRoomPrefix = roomNamePrefix(roomPrefix || projectName);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number; filename: string }>();
@@ -201,6 +206,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
         companionBuffer,
         includeCompanion: includeCompanion && !!companionBuffer,
         openEditor: openEditorAfter,
+        copyRoomsAs: copyRooms ? effectiveRoomPrefix : undefined,
         onProgress: (current, total, filename) => setProgress({ current, total, filename }),
       });
       if (!result.ok) {
@@ -349,6 +355,30 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
           />
           {" "}Open module editor after create
         </label>
+
+        <label style={{ display: "block" }} title="Each room's model and walkmesh is copied under a name of the project's own, so the module never replaces the game's rooms (in the override folder, say). Copies can then be turned and reskinned.">
+          <input
+            type="checkbox"
+            checked={copyRooms}
+            disabled={busy}
+            onChange={(e) => setCopyRooms(e.target.checked)}
+          />
+          {" "}Copy the rooms under the project's own names
+        </label>
+        {copyRooms ? (
+          <ForgeInputGroup>
+            <ForgeInputGroup.Text>Room prefix</ForgeInputGroup.Text>
+            <ForgeInput
+              type="text"
+              value={roomPrefix}
+              placeholder={effectiveRoomPrefix}
+              maxLength={12}
+              onChange={(e) => setRoomPrefix(e.target.value)}
+              disabled={busy}
+            />
+            <ForgeInputGroup.Text>{`e.g. ${preview?.entryArea || "m01aa"}_01a → ${effectiveRoomPrefix}_01a`}</ForgeInputGroup.Text>
+          </ForgeInputGroup>
+        ) : null}
 
         {progress ? (
           <ForgeProgress

@@ -4,7 +4,7 @@ import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { Euler, Quaternion, Vector3 } from "@math";
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
-import { openBlueprintBrowser } from "@apps/forge/helpers/openGameResRefPicker";
+import { openBlueprintBrowser, openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
 import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
@@ -31,6 +31,42 @@ import { ObjectConversationRow, ObjectScriptsList, ScriptSlotField } from "@apps
 import type { AreaLookMode } from "@apps/forge/module-editor/areaLook";
 import { TransitionEditor } from "@apps/forge/components/ModuleEditorTransitionEditor";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
+
+/**
+ * The textures a room draws with, each with a button to draw it with another
+ * instead (the room's own copy of the model changes, not the game's).
+ */
+function RoomTextures(props: { room: ForgeRoom; tab: TabModuleEditorState }) {
+  const { room, tab } = props;
+  const [names, setNames] = useState<{ textures: string[]; lightmaps: string[] } | undefined>(undefined);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setNames(undefined);
+    void room.textureNames().then((next) => { if(live) setNames(next); }, () => { if(live) setNames({ textures: [], lightmaps: [] }); });
+    return () => { live = false; };
+  }, [room, room.roomName, revision]);
+  if(!names) return <div className="git-instance-properties-editor__hint">Reading the model…</div>;
+  const row = (name: string) => (
+    <li key={name} className="git-instance-properties-editor__list-item room-textures__row">
+      <span className="room-textures__name" title={name}>{name}</span>
+      <button
+        className="git-instance-properties-editor__action-btn"
+        title={`Draw ${room.roomName} with another texture in place of ${name}`}
+        onClick={() => openResRefBrowser('texture', (to) => {
+          void tab.retextureRoom(room, name, to).then((changed) => { if(changed) setRevision((n) => n + 1); });
+        }, name)}
+      >Change…</button>
+    </li>
+  );
+  return (
+    <ul className="git-instance-properties-editor__list room-textures">
+      {names.textures.length ? names.textures.map(row) : <li className="git-instance-properties-editor__hint">No textures.</li>}
+      {names.lightmaps.length ? <li className="git-instance-properties-editor__hint">Lightmaps</li> : null}
+      {names.lightmaps.map(row)}
+    </ul>
+  );
+}
 
 const SCENE_TYPE_CHIPS: Array<{ key: GroupType; label: string; icon: string }> = [
   { key: GroupType.ROOMS, label: 'Rooms', icon: 'fa-solid fa-dungeon' },
@@ -405,7 +441,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
           <button className="git-instance-properties-editor__action-btn" onClick={() => {
             tab.focusSelection();
           }}>Focus</button>
-          <button className="git-instance-properties-editor__action-btn" disabled={!tab.canDuplicateSelection()} title={tab.canDuplicateSelection() ? 'Duplicate (Ctrl+D)' : 'Rooms are added with Add Room'} onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
+          <button className="git-instance-properties-editor__action-btn" disabled={!tab.canDuplicateSelection()} title="Duplicate (Ctrl+D)" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => void tab.deleteSelectedGameObject()}>Delete</button>
         </div>
         <MultiObjectSections objects={selection} tab={tab} onEdited={() => setTick((n) => n + 1)} />
@@ -464,9 +500,11 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
         </div>
         <div className="git-instance-properties-editor__object-actions">
           <button className="git-instance-properties-editor__action-btn" onClick={() => tab.focusSelection()}>Focus</button>
-          {selectedObject instanceof ForgeRoom ? null : (
-            <button className="git-instance-properties-editor__action-btn" title="Duplicate (Ctrl+D)" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
-          )}
+          <button
+            className="git-instance-properties-editor__action-btn"
+            title={selectedObject instanceof ForgeRoom ? 'Copy this room under a name of its own (Ctrl+D)' : 'Duplicate (Ctrl+D)'}
+            onClick={() => tab.duplicateSelectedGameObjects()}
+          >Duplicate</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => void tab.deleteSelectedGameObject()}>Delete</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => {
             tab.selectGameObject(selectedObject);
@@ -530,6 +568,11 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
             </CollapsibleSection>
           );
         })}
+        {selectedObject instanceof ForgeRoom ? (
+          <CollapsibleSection title="Textures" defaultOpen={false}>
+            <RoomTextures room={selectedObject} tab={tab} />
+          </CollapsibleSection>
+        ) : null}
         <CollapsibleSection title="Scripts" defaultOpen={false}>
           <ObjectConversationRow object={selectedObject as { conversation?: string }} />
           <ObjectScriptsList object={selectedObject} owner={String((selectedObject as any).tag || selectedObject.templateResRef || 'obj')} />

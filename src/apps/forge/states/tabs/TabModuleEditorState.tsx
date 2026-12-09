@@ -71,6 +71,8 @@ import { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/t
 import { doorwaySnap } from "@apps/forge/module-editor/room/roomLinks";
 import type { CatalogRoom } from "@apps/forge/module-editor/room/roomCatalog";
 import { ModalRoomBrowserState } from "@apps/forge/states/modal/ModalRoomBrowserState";
+import { nextRoomName, projectRoomModels } from "@apps/forge/module-editor/room/roomNames";
+import { recordRoomSources } from "@apps/forge/module-editor/room/roomSources";
 
 export { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 
@@ -2382,15 +2384,9 @@ export class TabModuleEditorState extends TabState {
     this.selectGameObjects(objects);
   }
 
-  /**
-   * Whether Duplicate has anything to copy: rooms come from the layout and
-   * are added with Add Room, so a selection of only rooms has nothing.
-   */
+  /** Whether Duplicate has anything to copy (rooms are copied under names of their own). */
   canDuplicateSelection(): boolean {
-    const objects = this.selectedGameObjects.length
-      ? this.selectedGameObjects
-      : (this.selectedGameObject ? [this.selectedGameObject] : []);
-    return objects.some((object) => !(object instanceof ForgeRoom));
+    return this.selectedGameObjects.length > 0 || !!this.selectedGameObject;
   }
 
   duplicateSelectedGameObjects(): void {
@@ -2398,6 +2394,10 @@ export class TabModuleEditorState extends TabState {
       ? this.selectedGameObjects.slice()
       : (this.selectedGameObject ? [this.selectedGameObject] : []);
     if(!sources.length){
+      return;
+    }
+    if(sources.some((source) => source instanceof ForgeRoom)){
+      void this.duplicateWithRooms(sources);
       return;
     }
     const clones: ForgeGameObject[] = [];
@@ -2410,6 +2410,31 @@ export class TabModuleEditorState extends TabState {
     if(!clones.length){
       return;
     }
+    this.updateFile({ label: `Duplicate ${this.selectionHistoryName(sources)}` });
+    this.selectCreatedObjects(clones);
+  }
+
+  /** Duplicate a selection that holds rooms: each room is copied under a name of its own. */
+  private async duplicateWithRooms(sources: ForgeGameObject[]): Promise<void> {
+    const clones: ForgeGameObject[] = [];
+    const failed: string[] = [];
+    for(const source of sources){
+      if(source instanceof ForgeRoom){
+        try{
+          const room = await this.duplicateRoom(source);
+          if(room) clones.push(room);
+        }catch(e){
+          failed.push(`${source.roomName}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        continue;
+      }
+      const clone = this.cloneGameObject(source, { select: false });
+      if(clone) clones.push(clone);
+    }
+    if(failed.length){
+      window.alert(`Couldn't copy ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
+    }
+    if(!clones.length) return;
     this.updateFile({ label: `Duplicate ${this.selectionHistoryName(sources)}` });
     this.selectCreatedObjects(clones);
   }
@@ -3543,7 +3568,6 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     const modal = new ModalRoomBrowserState({
-      inArea: new Set(area.rooms.map((room) => room.roomName.toLowerCase())),
       module: this.lastRoomBrowserModule ?? (area.rooms[0]?.roomName.match(/^[a-z0-9]+?(?=_)/i)?.[0] ?? undefined),
       onSelect: (room) => {
         this.lastRoomBrowserModule = room.module;
@@ -3579,9 +3603,30 @@ export class TabModuleEditorState extends TabState {
   }
 
   /**
-   * Add a room to the area. `position` is where its layout put it in the area
-   * it comes from: its walkmesh is already there, so it goes there first and
-   * is moved from there.
+   * Rooms copied here, by name, and the room each was copied from: recorded
+   * with the project when it is saved (see roomSources).
+   */
+  private roomCopies = new Map<string, string>();
+
+  /** The prefix the area's room copies are named with: the area's own name. */
+  private roomCopyPrefix(): string {
+    const area = this.module?.area;
+    return String(area?.getLayoutResRef?.() || area?.rooms[0]?.roomName.match(/^[a-z0-9]+?(?=_)/i)?.[0] || 'room').toLowerCase();
+  }
+
+  /** A free name for a copy of `source`: not a room in the area, the project or the game. */
+  private async nextRoomCopyName(source: string): Promise<string> {
+    const taken = await projectRoomModels();
+    for(const room of this.module?.area?.rooms ?? []) taken.add(room.roomName.toLowerCase());
+    for(const name of this.roomCopies.keys()) taken.add(name);
+    return nextRoomName(this.roomCopyPrefix(), source, taken);
+  }
+
+  /**
+   * Add a copy of a room to the area, under a name of its own so it never
+   * stands in for the room it was copied from. `position` is where its
+   * layout put it in the area it comes from: its walkmesh is already there,
+   * so it goes there first and is moved from there.
    */
   async addRoom(
     roomName: string,
@@ -3591,28 +3636,70 @@ export class TabModuleEditorState extends TabState {
     if(!this.module?.area || !roomName){
       return undefined;
     }
-    const lower = roomName.toLowerCase();
-    if(this.module.area.rooms.some((room) => room.roomName.toLowerCase() === lower)){
-      // Its model and walkmesh are files named after it: a second copy would be the same room.
-      window.alert(`${lower} is already in this area. A room can only be used once in an area.`);
+    const source = roomName.toLowerCase();
+    const room = new ForgeRoom(await this.nextRoomCopyName(source));
+    try{
+      await room.copyFrom(source);
+    }catch(e){
+      window.alert(`Couldn't copy ${source}: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
     }
-    const room = new ForgeRoom(roomName);
     room.setAmbientScale(1);
     room.setEnvAudio(0);
     if(position) room.position.set(position.x, position.y, position.z);
+    if(!this.module?.area) return undefined;
     this.module.area.attachObject(room);
+    this.roomCopies.set(room.roomName.toLowerCase(), source);
     try{
       await room.load();
     }catch(e){
-      console.warn('Failed to load room', roomName, e);
+      console.warn('Failed to load room', room.roomName, e);
     }
     place?.(room);
     room.container?.updateMatrixWorld(true);
     this.module.area.ensureLayout();
     this.module.area.syncLayoutAndVisInMemory();
     this.selectGameObject(room);
-    this.updateFile({ label: `Add Room ${roomName}` });
+    this.updateFile({ label: `Add Room ${room.roomName}` });
+    return room;
+  }
+
+  /** Draw a room with another texture in place of one of its own (`from` → `to`), as a step in history. */
+  async retextureRoom(room: ForgeRoom, from: string, to: string): Promise<boolean> {
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW) return false;
+    try{
+      if(!(await room.retextureRoom({ [from]: to }))) return false;
+    }catch(e){
+      window.alert(`Couldn't reskin ${room.roomName}: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+    this.updateFile({ label: `Reskin ${room.roomName}` });
+    return true;
+  }
+
+  /**
+   * A copy of a room in the area, where it stands: its model as it is here
+   * (turned or reskinned) and its walkmesh, under a name of its own.
+   */
+  private async duplicateRoom(source: ForgeRoom): Promise<ForgeRoom | undefined> {
+    const area = this.module?.area;
+    if(!area) return undefined;
+    const files = await source.currentModelFiles();
+    if(!files) return undefined;
+    const from = source.copiedFrom ?? source.roomName.toLowerCase();
+    const room = new ForgeRoom(await this.nextRoomCopyName(from));
+    const wok = source.walkmesh ? source.walkmeshBuffer() : undefined;
+    await room.copyFrom(from, { files, walkmesh: wok ? { buffer: wok, origin: source.walkmeshSpot() } : undefined });
+    room.setAmbientScale(source.ambientScale);
+    room.setEnvAudio(source.envAudio);
+    room.position.copy(source.position);
+    if(this.module?.area !== area) return undefined;
+    area.attachObject(room);
+    this.roomCopies.set(room.roomName.toLowerCase(), from);
+    await room.load();
+    room.container?.updateMatrixWorld(true);
+    area.ensureLayout();
+    area.syncLayoutAndVisInMemory();
     return room;
   }
 
@@ -3685,10 +3772,19 @@ export class TabModuleEditorState extends TabState {
     const module = new ForgeModule(ifo);
     module.area = new ForgeArea(git, are);
     module.area.module = module;
+    module.area.layoutOverride = state.lyt;
+    module.area.beforeRoomLoad = (room) => {
+      const name = room.roomName.toLowerCase();
+      room.copiedFrom ??= this.roomCopies.get(name);
+      const files = state.models?.[name];
+      if(files) room.presetModelFiles(files);
+    };
     module.areas = [module.area];
     this.module = module;
     this.module.setContext(this.ui3DRenderer);
     await this.module.load();
+    module.area.layoutOverride = undefined;
+    module.area.beforeRoomLoad = undefined;
     if(state.lyt){
       this.module.area.layout = new KotOR.LYTObject(state.lyt);
       if(!this.module.area.layoutPresentOnDisk && !this.module.area.layoutLoadedFromGame){
@@ -3722,7 +3818,9 @@ export class TabModuleEditorState extends TabState {
       room.replaceModel(state.models?.[room.roomName.toLowerCase()]).catch((e) => console.error(e))));
     for(const [name, wok] of Object.entries(state.woks ?? {})){
       const room = this.module.area.rooms.find((candidate) => candidate.roomName.toLowerCase() === name);
-      room?.replaceWalkmesh(wok, true);
+      if(!room) continue;
+      room.replaceWalkmesh(wok, true);
+      if(room.copiedFrom) await room.addSourceDoorways();
     }
     // A walkmesh saved to the project after this state goes back to the game's.
     await Promise.all(this.module.area.rooms
@@ -3930,6 +4028,11 @@ export class TabModuleEditorState extends TabState {
           return false;
         })) && ok;
       }
+    }
+    // Which game room each saved copy came from.
+    const copies = [...this.roomCopies].filter(([name]) => buffers.models?.[name]);
+    if(copies.length){
+      await recordRoomSources(copies).catch((e) => console.error('Failed to record the room copies', e));
     }
     if(ok){
       this.savedState = buffers;

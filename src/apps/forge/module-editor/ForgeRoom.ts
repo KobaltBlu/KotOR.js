@@ -7,6 +7,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { createForgeModel } from "@apps/forge/helpers/forgeModels";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { walkmeshDoorways } from "@apps/forge/module-editor/room/roomLinks";
+import { roomSource } from "@apps/forge/module-editor/room/roomSources";
 
 /** A room model's files. */
 export interface RoomModelBuffers {
@@ -47,8 +48,17 @@ export class ForgeRoom extends ForgeGameObject {
    * game's read past the project's (undo back to before a turn was saved).
    */
   private modelFiles: (RoomModelBuffers & { name: string }) | undefined;
-  /** The model was turned in the editor: it is saved into the project. */
+  /** The model is the room's own (a copy, turned or reskinned here): it is saved into the project. */
   modelEdited = false;
+  /** The model was turned here, so it no longer sits as the game's walkmesh expects. */
+  private modelTurned = false;
+  /**
+   * The room this one was copied from here: until the copy is saved, its
+   * walkmesh is read from that room's files, since this name has none yet.
+   */
+  copiedFrom: string | undefined;
+  /** A walkmesh handed over with the copy (one copied from a room in the area), and where it sits. */
+  private copiedWalkmesh: { buffer: Uint8Array; origin: Vector3 } | undefined;
   /** The model was read from the project, not the game. */
   modelFromProject = false;
   /** The walkmesh as last written, and the revision it was written at. */
@@ -212,7 +222,9 @@ export class ForgeRoom extends ForgeGameObject {
   private shippedWalkmeshOrigin(wok: KotOR.OdysseyWalkMesh): Vector3 {
     const out = this.position.clone();
     const model = this.model;
-    if(!model || this.modelEdited || this.modelFromProject || !wok.faces?.length) return out;
+    if(!model || !wok.faces?.length) return out;
+    // A copy's model and walkmesh were made together, wherever they came from.
+    if(!this.copiedFrom && (this.modelTurned || this.modelFromProject)) return out;
     model.updateWorldMatrix(true, true);
     const toModel = new Matrix4().copy(model.matrixWorld).invert();
     let node: Box3 | undefined;
@@ -240,27 +252,27 @@ export class ForgeRoom extends ForgeGameObject {
     }
     try {
       const projectBuffer = gameOnly ? undefined : await ForgeRoom.readProjectWalkmesh(resRef);
-      const buffer = projectBuffer ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
+      // A copy not yet saved has no walkmesh of its own: it starts from its source's.
+      const handed = !projectBuffer ? this.copiedWalkmesh : undefined;
+      const source = !projectBuffer && !handed && this.copiedFrom ? this.copiedFrom : undefined;
+      const sourceBuffer = handed?.buffer ?? (source
+        ? (await ForgeRoom.readProjectWalkmesh(source)) ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, source)
+        : undefined);
+      const buffer = projectBuffer ?? sourceBuffer ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
       this.walkmeshFromProject = !!projectBuffer;
-      this.walkmeshEdited = false;
+      this.walkmeshEdited = !!sourceBuffer;
       this.walkmesh = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));
       this.walkmesh.name = resRef;
-      // The project's copy was written where the room stands; the game's sits
-      // where the room stood in the layout it was made for.
-      this.walkmeshOrigin.copy(projectBuffer ? this.position : this.shippedWalkmeshOrigin(this.walkmesh));
+      // The project's walkmesh was written where the room stands; the game's
+      // sits where the room stood in the layout it was made for.
+      this.walkmeshOrigin.copy(
+        projectBuffer ? this.position
+          : handed ? handed.origin
+          : this.shippedWalkmeshOrigin(this.walkmesh)
+      );
       this.walkmeshExport = undefined;
       this.doorways = walkmeshDoorways(this.walkmesh);
-      if(projectBuffer){
-        // The project's copy may have doorways walled off where it stands now.
-        try{
-          const shipped = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
-          if(shipped?.length){
-            for(const key of walkmeshDoorways(new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(shipped)))) this.doorways.add(key);
-          }
-        }catch{
-          // A room only the project has.
-        }
-      }
+      if(projectBuffer || sourceBuffer) await this.addSourceDoorways();
       if(this.model){
         this.model.wok = this.walkmesh;
       }
@@ -270,6 +282,24 @@ export class ForgeRoom extends ForgeGameObject {
       console.error(e);
     }
     return undefined;
+  }
+
+  /**
+   * Add the doorways of the game room this one comes from (itself, or the
+   * room it was copied from): its own walkmesh may have them walled off
+   * where it stands now.
+   */
+  async addSourceDoorways(): Promise<void> {
+    const name = this.roomName.toLowerCase();
+    const root = await roomSource(this.copiedFrom ?? name);
+    try{
+      const shipped = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, root);
+      if(shipped?.length){
+        for(const key of walkmeshDoorways(new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(shipped)))) this.doorways.add(key);
+      }
+    }catch{
+      // A room only the project has.
+    }
   }
 
   /** The project's own copy of a room model, when it has both files. */
@@ -306,17 +336,17 @@ export class ForgeRoom extends ForgeGameObject {
    * Turn the room a number of quarter turns counter-clockwise (seen from
    * above) where it stands: its model and its walkmesh. The game places
    * rooms unturned, so the turn goes into the room's own files. Throws when
-   * the model can't be turned this way (see turnModelAboutZ).
+   * the model can't be turned this way (see turnModel).
    */
   async turnRoom(quarterTurns: number): Promise<boolean> {
     const turns = ((Math.round(quarterTurns) % 4) + 4) % 4;
     if(!turns) return false;
     const name = this.roomName.toLowerCase();
-    const current = this.modelFiles?.name === name ? this.modelFiles : await ForgeRoom.readGameModel(name);
+    const current = await this.currentModelFiles();
     if(!current) throw new Error(`${this.roomName} has no model to turn.`);
-    const mdl = KotOR.turnModelAboutZ(current.mdl, turns);
-    this.modelFiles = { name, mdl, mdx: current.mdx };
+    this.modelFiles = { name, ...KotOR.editRoomModelFiles(current, { quarterTurns: turns }) };
     this.modelEdited = true;
+    this.modelTurned = true;
     // Room walkmeshes are in area space: turn it about where the model's origin was when it loaded.
     if(this.walkmesh){
       this.walkmesh.turnAboutZ(turns, this.walkmeshOrigin.x, this.walkmeshOrigin.y);
@@ -328,6 +358,70 @@ export class ForgeRoom extends ForgeGameObject {
     this.updateBoundingBox();
     this.area?.markRoomsChanged();
     return true;
+  }
+
+  /** The files the room's model is built from now: its own, else the game's. */
+  async currentModelFiles(): Promise<RoomModelBuffers | undefined> {
+    const name = this.roomName.toLowerCase();
+    if(this.modelFiles?.name === name) return { mdl: this.modelFiles.mdl, mdx: this.modelFiles.mdx };
+    return (await ForgeRoom.readProjectModel(name)) ?? await ForgeRoom.readGameModel(name);
+  }
+
+  /** Build the room from these model files when it loads (its own copy, not yet saved). */
+  presetModelFiles(files: RoomModelBuffers): void {
+    this.modelFiles = { name: this.roomName.toLowerCase(), mdl: files.mdl, mdx: files.mdx };
+    this.modelEdited = true;
+    this.modelFromProject = false;
+  }
+
+  /**
+   * Make this room a copy of `source` under its own name: the source's model
+   * renamed, and its walkmesh (handed over, else read from the source's
+   * files when the room loads). The copy is saved into the project, so it
+   * never stands in for the source room.
+   */
+  async copyFrom(source: string, from?: { files?: RoomModelBuffers; walkmesh?: { buffer: Uint8Array; origin: Vector3 } }): Promise<void> {
+    const name = this.roomName.toLowerCase();
+    const sourceName = String(source ?? '').toLowerCase();
+    const files = from?.files ?? (await ForgeRoom.readProjectModel(sourceName)) ?? await ForgeRoom.readGameModel(sourceName);
+    if(!files) throw new Error(`${source} has no model to copy.`);
+    this.modelFiles = { name, ...KotOR.editRoomModelFiles(files, { name }) };
+    this.modelEdited = true;
+    this.modelFromProject = false;
+    this.copiedFrom = sourceName;
+    this.copiedWalkmesh = from?.walkmesh
+      ? { buffer: from.walkmesh.buffer, origin: from.walkmesh.origin.clone() }
+      : undefined;
+  }
+
+  /** The textures (and lightmaps, apart) the room's model draws with. */
+  async textureNames(): Promise<{ textures: string[]; lightmaps: string[] }> {
+    const files = await this.currentModelFiles();
+    if(!files) return { textures: [], lightmaps: [] };
+    return KotOR.modelTextures(KotOR.OdysseyModel.FromBuffers(files.mdl, files.mdx));
+  }
+
+  /** Swap the textures the room's model draws with (old name → new name); true when any changed. */
+  async retextureRoom(swap: Record<string, string>): Promise<boolean> {
+    const changes = Object.fromEntries(Object.entries(swap).filter(([from, to]) => from && to && from.toLowerCase() !== to.toLowerCase()));
+    if(!Object.keys(changes).length) return false;
+    for(const to of Object.values(changes)){
+      if(!KotOR.isResRef(to)) throw new Error(`"${to}" isn't a valid texture name.`);
+    }
+    const name = this.roomName.toLowerCase();
+    const current = await this.currentModelFiles();
+    if(!current) throw new Error(`${this.roomName} has no model to reskin.`);
+    this.modelFiles = { name, ...KotOR.editRoomModelFiles(current, { textures: changes }) };
+    this.modelEdited = true;
+    await this.loadModel(name);
+    this.applyEditorWalkmeshVisibility();
+    this.updateBoundingBox();
+    return true;
+  }
+
+  /** Where the room's walkmesh sits: the spot the room stood at when its vertices were written. */
+  walkmeshSpot(): Vector3 {
+    return this.walkmeshOrigin.clone();
   }
 
   /**
