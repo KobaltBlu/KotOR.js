@@ -20,6 +20,7 @@ import {
   createProgressModal,
 } from "@apps/forge/helpers/AssetExtraction";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import { isNonEmptyEditorBuffer } from "@apps/forge/helpers/editorFileBuffer";
 import { DEFAULT_VIEWPORT_LAYERS, forgeViewportSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
@@ -1250,6 +1251,64 @@ export class TabModelViewerState extends TabState {
     } catch (e: any) {
       if (e?.name === "AbortError") return;
       console.error("exportOdysseyModelAscii", e);
+    }
+  }
+
+
+  /**
+   * Save the model as a binary MDL and its MDX, written from the model as it
+   * now stands (edits included). A model imported from ASCII is written for
+   * the game Forge is set to.
+   */
+  async exportOdysseyModelBinary(): Promise<void> {
+    if (!this.odysseyModel) return;
+
+    const baseName =
+      (this.odysseyModel.geometryHeader.modelName || this.file?.getFilename() || "model")
+        .replace(/\.(mdl\.ascii|mdl|mdx)$/i, "")
+        .trim() || "model";
+    const game = KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL
+      ? OdysseyModelEngine.K2
+      : OdysseyModelEngine.K1;
+
+    let buffers: { mdl: Uint8Array; mdx: Uint8Array };
+    try {
+      buffers = KotOR.OdysseyModelBinaryWriter.write(this.odysseyModel, { preferSourceMdl: false, game });
+    } catch (e) {
+      console.error("exportOdysseyModelBinary", e);
+      return;
+    }
+
+    if (KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON) {
+      const savePath = await dialog.showSaveDialog({
+        title: "Export MDL/MDX",
+        defaultPath: `${baseName}.mdl`,
+        properties: ["createDirectory"],
+        filters: [{ name: "Binary MDL", extensions: ["mdl"] }],
+      });
+      if (!savePath?.canceled && typeof savePath?.filePath === "string") {
+        const mdlPath = savePath.filePath;
+        const mdxPath = mdlPath.replace(/\.mdl$/i, "") + ".mdx";
+        await fs.promises.writeFile(mdlPath, buffers.mdl);
+        await fs.promises.writeFile(mdxPath, buffers.mdx);
+      }
+      return;
+    }
+
+    // The browser saves one file per picker: the MDL, then its MDX.
+    try {
+      for (const [ext, data] of [["mdl", buffers.mdl], ["mdx", buffers.mdx]] as const) {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: `${baseName}.${ext}`,
+          types: [{ description: `Binary ${ext.toUpperCase()}`, accept: { "application/octet-stream": [`.${ext}`] } }],
+        });
+        const ws = await handle.createWritable();
+        await ws.write(data as BufferSource);
+        await ws.close();
+      }
+    } catch (e: any) {
+      if (e?.name === "AbortError") return;
+      console.error("exportOdysseyModelBinary", e);
     }
   }
 

@@ -9,10 +9,12 @@
  *   or with no source, the MDL is written from the node graph by
  *   {@link OdysseyModelBinaryMdlWriter}.
  */
+import type { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { MDL_WRAPPER_SIZE } from "@engine/odyssey/binary/OdysseyModelBinaryLayout";
 import { OdysseyModelBinaryMdxWriter } from "@engine/odyssey/binary/OdysseyModelBinaryMdxWriter";
 import { OdysseyModelBinaryMdlWriter } from "@engine/odyssey/binary/OdysseyModelBinaryMdlWriter";
+import { prepareModelForBinary } from "@engine/odyssey/binary/prepareModelForBinary";
 
 export interface OdysseyModelBinaryBuffers {
   mdl: Uint8Array;
@@ -29,6 +31,11 @@ export interface OdysseyModelBinaryWriteOptions {
   preferSourceMdx?: boolean;
   /** When true (default), rebuild MDX from parsed mesh data when not using source. */
   regenerateMdx?: boolean;
+  /**
+   * The game to write for when the model wasn't read from a binary file
+   * (one imported from ASCII, say): its header words are that game's.
+   */
+  game?: OdysseyModelEngine;
 }
 
 /**
@@ -44,6 +51,9 @@ export class OdysseyModelBinaryWriter {
     const regenerateMdx = options.regenerateMdx !== false;
 
     const useSourceMdl = !!model.sourceMdl?.length && preferSourceMdl;
+    if (!useSourceMdl) {
+      prepareModelForBinary(model, options.game);
+    }
 
     let mdx: Uint8Array;
     if (preferSourceMdx && model.sourceMdx?.length) {

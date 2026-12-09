@@ -101,7 +101,8 @@ class MdlBuffer {
 
 type ControllerEntry =
   | { raw: OdysseyControllerSource }
-  | { encode: OdysseyController; like?: OdysseyControllerSource };
+  | { encode: OdysseyController; like?: OdysseyControllerSource }
+  | { rest: { type: number; columns: number; values: number[] } };
 
 const FRAME_FIELDS = ['time', 'x', 'y', 'z', 'w', 'value'] as const;
 const POINT_FIELDS = ['a', 'b', 'c'] as const;
@@ -295,7 +296,7 @@ export class OdysseyModelBinaryMdlWriter {
     buf.array(at + 0x2c, childrenAt, children.length, children.length, true);
     children.forEach((child, i) => buf.u32(childrenAt + i * 4, this.writeNode(child, rootAt, at, animation, counter)));
 
-    this.writeControllers(node, at);
+    this.writeControllers(node, at, !animation && parentAt !== 0);
     return at;
   }
 
@@ -638,8 +639,12 @@ export class OdysseyModelBinaryMdlWriter {
    * what was read keep their rows word for word (and, when none changed, the
    * data array keeps its layout); edited, added or removed controllers are
    * written from their frames.
+   *
+   * Every geometry node below the root carries a one-row position key and
+   * then an orientation key; a node that didn't come from a binary file and
+   * lacks them gets them from its own position and orientation.
    */
-  private writeControllers(node: OdysseyModelNode, at: number){
+  private writeControllers(node: OdysseyModelNode, at: number, restKeys = false){
     const { buf } = this;
     const source = node.controllerSource;
     const entries: ControllerEntry[] = [];
@@ -669,6 +674,17 @@ export class OdysseyModelBinaryMdlWriter {
       unchanged = false;
       entries.push({ encode: controller });
     }
+    if(restKeys && !source){
+      const q = node.quaternion;
+      const rest: ControllerEntry[] = [];
+      if(!node.controllers.has(OdysseyModelControllerType.Position)){
+        rest.push({ rest: { type: OdysseyModelControllerType.Position, columns: 3, values: [node.position.x, node.position.y, node.position.z] } });
+      }
+      if(!node.controllers.has(OdysseyModelControllerType.Orientation)){
+        rest.push({ rest: { type: OdysseyModelControllerType.Orientation, columns: 4, values: [q.x, q.y, q.z, q.w] } });
+      }
+      entries.unshift(...rest);
+    }
 
     const keysAt = buf.alloc(entries.length * CONTROLLER_KEY_SIZE);
     buf.array(at + 0x38, keysAt, entries.length);
@@ -693,6 +709,14 @@ export class OdysseyModelBinaryMdlWriter {
         const valueAt = words.length;
         key.values.forEach((w) => words.push(w));
         this.writeKey(k, key.type, key.supermodelLink, key.frameCount, timeAt, valueAt, key.columnCount, key.keyPadding);
+        return;
+      }
+      if('rest' in entry){
+        const timeAt = words.length;
+        words.push(floatBits(0));
+        const valueAt = words.length;
+        entry.rest.values.forEach((v) => words.push(floatBits(v)));
+        this.writeKey(k, entry.rest.type, -1, 1, timeAt, valueAt, entry.rest.columns);
         return;
       }
       const encoded = this.encodeController(entry.encode, entry.like);
