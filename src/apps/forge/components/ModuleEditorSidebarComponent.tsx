@@ -616,6 +616,21 @@ function BlueprintSourceLine(props: { object: ForgeGameObject; tab: TabModuleEdi
   const ext = tab.blueprintExtOf(object);
   const resref = String(object.templateResRef || '').trim().toLowerCase();
   const [info, setInfo] = useState<{ location: BlueprintLocation; source?: string; changes?: BlueprintFieldDiff[] } | undefined>(undefined);
+  const [resetTick, setResetTick] = useState(0);
+  const [resetting, setResetting] = useState(false);
+  const reset = async (labels?: string[]) => {
+    if(!ext || resetting) return;
+    if(!labels && !window.confirm(`Put every changed field of ${resref}.${ext} back to ${info?.source}'s values? Its name and tag stay its own.
+
+This changes the blueprint file, and every object made from it.`)) return;
+    setResetting(true);
+    try{
+      await tab.resetBlueprintFields(resref, ext, labels);
+    }finally{
+      setResetting(false);
+      setResetTick((n) => n + 1);
+    }
+  };
   useEffect(() => {
     let live = true;
     setInfo(undefined);
@@ -634,7 +649,7 @@ function BlueprintSourceLine(props: { object: ForgeGameObject; tab: TabModuleEdi
       if(live) setInfo({ location: located.location, source, changes });
     })();
     return () => { live = false; };
-  }, [ext, resref, tick]);
+  }, [ext, resref, tick, resetTick]);
   if(!ext || !resref || !info) return null;
   return (
     <div className={`git-instance-properties-editor__hint blueprint-source-line blueprint-source-line--${info.location}`}>
@@ -651,9 +666,24 @@ function BlueprintSourceLine(props: { object: ForgeGameObject; tab: TabModuleEdi
                 <li key={diff.label}>
                   <span className="blueprint-source-line__label">{diff.label}</span>
                   {' '}{diff.inherited || '(none)'} → {diff.override || '(none)'}
+                  <button
+                    type="button"
+                    className="blueprint-source-line__reset"
+                    disabled={resetting}
+                    title={`Put ${diff.label} back to ${info.source}'s value (${diff.inherited || 'none'}) in ${resref}.${ext}`}
+                    onClick={() => { void reset([diff.label]); }}
+                  >Reset</button>
                 </li>
               ))}
             </ul>
+            {info.changes.some((diff) => diff.label !== 'Tag') ? (
+              <button
+                type="button"
+                className="forge-btn forge-btn--sm blueprint-source-line__reset-all"
+                disabled={resetting}
+                onClick={() => { void reset(); }}
+              >Reset all to {info.source}</button>
+            ) : null}
           </details>
         ) : <div>No changes from {info.source} yet.</div>
       ) : null}

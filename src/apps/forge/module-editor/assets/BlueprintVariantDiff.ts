@@ -15,11 +15,28 @@ export interface BlueprintFieldDiff {
   changed: boolean;
 }
 
+/** Whether two fields hold different values, lists and structs included. */
+function fieldsDiffer(a?: KotOR.GFFField, b?: KotOR.GFFField): boolean {
+  if (!a || !b) return !!a !== !!b;
+  try {
+    return JSON.stringify(a.toJSON()) !== JSON.stringify(b.toJSON());
+  } catch {
+    return fieldPreview(a) !== fieldPreview(b);
+  }
+}
+
 function fieldPreview(field?: KotOR.GFFField): string {
   if (!field) return "";
   try {
     if (field.getType?.() === KotOR.GFFDataType.CEXOLOCSTRING) {
       return field.getCExoLocString()?.getValue?.() || "";
+    }
+    if (field.getType?.() === KotOR.GFFDataType.LIST) {
+      const count = field.getChildStructs?.()?.length ?? 0;
+      return `${count} entr${count === 1 ? "y" : "ies"}`;
+    }
+    if (field.getType?.() === KotOR.GFFDataType.STRUCT) {
+      return "(struct)";
     }
     const value = field.getValue?.();
     if (value == null) return "";
@@ -51,13 +68,13 @@ export function diffBlueprintGff(
   }
   const diffs: BlueprintFieldDiff[] = [];
   for (const label of Array.from(labels).sort()) {
-    const inherited = fieldPreview(base?.RootNode?.getFieldByLabel?.(label));
-    const current = fieldPreview(override.RootNode.getFieldByLabel(label));
+    const baseField = base?.RootNode?.getFieldByLabel?.(label);
+    const field = override.RootNode.getFieldByLabel(label);
     diffs.push({
       label,
-      inherited,
-      override: current,
-      changed: inherited !== current,
+      inherited: fieldPreview(baseField),
+      override: fieldPreview(field),
+      changed: fieldsDiffer(baseField, field),
     });
   }
   return diffs;

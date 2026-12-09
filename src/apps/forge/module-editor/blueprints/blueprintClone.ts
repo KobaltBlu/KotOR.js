@@ -341,3 +341,50 @@ export async function copyBlueprintIntoProject(resref: string, ext: BlueprintExt
   }
   return path;
 }
+
+/* ---------------------------------------------------------------- reset */
+
+/** What a copy keeps as its own when its other fields go back to its source's. */
+const CLONE_OWN_FIELDS = new Set(["TemplateResRef", "Tag"]);
+
+/**
+ * Put fields of copy `resref` back to its source's values, in the copy's
+ * project file. `labels` names the fields; without it, every field that
+ * differs except the copy's own name and tag. Returns the fields reset.
+ */
+export async function resetBlueprintFields(resref: string, ext: BlueprintExt, labels?: string[]): Promise<string[]> {
+  const located = await locateBlueprint(resref, ext);
+  if (located.location !== "project" || !located.path || !located.buffer) {
+    throw new Error(`${resref}.${ext} isn't a project blueprint.`);
+  }
+  const source = await blueprintSource(resref, ext);
+  if (!source) throw new Error(`${resref}.${ext} wasn't cloned from another blueprint.`);
+  const original = await locateBlueprint(source, ext);
+  if (!original.buffer) throw new Error(`Couldn't read ${source}.${ext}, the blueprint ${resref} was cloned from.`);
+
+  const copy = new KotOR.GFFObject(located.buffer);
+  const base = new KotOR.GFFObject(original.buffer);
+  const differs = (label: string): boolean => {
+    const a = copy.RootNode.getFieldByLabel(label);
+    const b = base.RootNode.getFieldByLabel(label);
+    if (!a || !b) return !!a !== !!b;
+    return JSON.stringify(a.toJSON()) !== JSON.stringify(b.toJSON());
+  };
+  const all = new Set([
+    ...copy.RootNode.getFields().map((field) => field.getLabel()),
+    ...base.RootNode.getFields().map((field) => field.getLabel()),
+  ]);
+  const wanted = (labels ?? [...all].filter((label) => !CLONE_OWN_FIELDS.has(label)))
+    .filter((label) => label !== "TemplateResRef" && differs(label));
+  if (!wanted.length) return [];
+
+  for (const label of wanted) {
+    copy.RootNode.removeFieldByLabel(label);
+    const field = base.RootNode.getFieldByLabel(label);
+    if (field) copy.RootNode.addField(field);
+  }
+  if (!(await ProjectFileSystem.writeFile(located.path, copy.getExportBuffer()))) {
+    throw new Error(`Couldn't write ${located.path}.`);
+  }
+  return wanted;
+}
