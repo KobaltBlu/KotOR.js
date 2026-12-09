@@ -15,6 +15,7 @@ import {
 } from "@apps/forge/helpers/importModuleArchive";
 import { Project } from "@apps/forge/Project";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { copyProjectModuleRooms } from "@apps/forge/module-editor/room/copyModuleRooms";
 
 export interface CreateForgeProjectFromModuleOptions extends CreateForgeProjectOptions {
   buffer: Uint8Array;
@@ -22,6 +23,12 @@ export interface CreateForgeProjectFromModuleOptions extends CreateForgeProjectO
   companionBuffer?: Uint8Array;
   includeCompanion?: boolean;
   openEditor?: boolean;
+  /**
+   * Copy the module's rooms under names starting with this (the project's
+   * name, say), so they never stand in for the game's rooms of the same
+   * name. Unset keeps the rooms as they are.
+   */
+  copyRoomsAs?: string;
   onProgress?: (current: number, total: number, filename: string) => void;
 }
 
@@ -32,6 +39,8 @@ export interface CreateForgeProjectFromModuleResult {
   import?: ImportModuleArchiveResult;
   /** Layout/VIS warnings from unpack (also on `import.warnings`). */
   warnings?: string[];
+  /** Rooms copied under the project's names: source name → copy name. */
+  roomCopies?: Map<string, string>;
 }
 
 /** Suggest a project name from an archive filename (e.g. m19aa.mod → m19aa). */
@@ -68,6 +77,23 @@ export async function createForgeProjectFromModule(
     };
   }
 
+  const warnings = [...(imported.warnings || [])];
+  let roomCopies: Map<string, string> | undefined;
+  if (options.copyRoomsAs && imported.entryArea) {
+    try {
+      const copied = await copyProjectModuleRooms(
+        imported.entryArea,
+        options.copyRoomsAs,
+        (current, total, room) => options.onProgress?.(current, total, `Copying room ${room}`),
+      );
+      roomCopies = copied.renamed;
+      for (const skipped of copied.skipped) warnings.push(`Room not copied: ${skipped}`);
+    } catch (e) {
+      console.error("createForgeProjectFromModule: failed to copy the rooms", e);
+      warnings.push(`The rooms couldn't be copied: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   project.settings.type = ProjectType.MODULE;
   await project.saveSettings();
   await project.open();
@@ -85,6 +111,7 @@ export async function createForgeProjectFromModule(
     ok: true,
     project,
     import: imported,
-    warnings: imported.warnings || [],
+    warnings,
+    roomCopies,
   };
 }

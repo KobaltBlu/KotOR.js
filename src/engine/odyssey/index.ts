@@ -31,5 +31,6 @@ export * from "@engine/odyssey/binary/OdysseyModelBinaryReader";
 export * from "@engine/odyssey/binary/OdysseyModelBinaryWriter";
 export * from "@engine/odyssey/binary/OdysseyModelBinaryMdxWriter";
 export * from "@engine/odyssey/binary/OdysseyModelControllerDecoder";
-export * from "@engine/odyssey/binary/turnModelAboutZ";
+export * from "@engine/odyssey/binary/packedQuaternion";
+export * from "@engine/odyssey/edit/editRoomModel";
 export * from "@engine/odyssey/domain/populateMeshFromDecoded";

@@ -649,3 +649,18 @@
     color: #e0a040;
   }
 }
+
+.room-textures__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.room-textures__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: monospace;
+}

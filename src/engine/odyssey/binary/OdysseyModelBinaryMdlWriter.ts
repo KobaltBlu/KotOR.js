@@ -28,7 +28,7 @@ import {
   OdysseyModelControllerDecoder,
   type OdysseyControllerSource,
 } from "@engine/odyssey/binary/OdysseyModelControllerDecoder";
-import { packQuaternion } from "@engine/odyssey/binary/turnModelAboutZ";
+import { packQuaternion } from "@engine/odyssey/binary/packedQuaternion";
 
 const LIGHT_SIZE = 0x5c;
 const EMITTER_SIZE = 0xe0;

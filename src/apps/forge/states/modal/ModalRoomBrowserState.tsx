@@ -11,8 +11,6 @@ import { ModalRoomBrowser } from "@apps/forge/components/modal/ModalRoomBrowser"
 import type { CatalogRoom } from "@apps/forge/module-editor/room/roomCatalog";
 
 export interface ModalRoomBrowserOptions {
-  /** Rooms already in the area (lower case): shown, but can't be added again. */
-  inArea: Set<string>;
   /** The module to open on. */
   module?: string;
   onSelect: (room: CatalogRoom) => void;

@@ -25,6 +25,8 @@ import {
 import { Project } from "@apps/forge/Project";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ForgeState } from "@apps/forge/states/ForgeState";
+import { roomNamePrefix } from "@apps/forge/module-editor/room/roomNames";
+import { copyProjectModuleRooms } from "@apps/forge/module-editor/room/copyModuleRooms";
 
 export const ModalImportModule = (props: BaseModalProps) => {
   const modal = props.modal;
@@ -36,6 +38,10 @@ export const ModalImportModule = (props: BaseModalProps) => {
   const [companionBuffer, setCompanionBuffer] = useState<Uint8Array>();
   const [includeCompanion, setIncludeCompanion] = useState(false);
   const [openEditorAfter, setOpenEditorAfter] = useState(true);
+  const [copyRooms, setCopyRooms] = useState(false);
+  /** The copies' name prefix; empty follows the project name. */
+  const [roomPrefix, setRoomPrefix] = useState("");
+  const effectiveRoomPrefix = roomNamePrefix(roomPrefix || ForgeState.project?.settings?.name || "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number; filename: string }>();
@@ -160,9 +166,23 @@ export const ModalImportModule = (props: BaseModalProps) => {
           setError(result.reason || "Import failed.");
           return;
         }
+        const warnings = [...(result.warnings || [])];
+        if (copyRooms && result.entryArea) {
+          try {
+            const copied = await copyProjectModuleRooms(
+              result.entryArea,
+              effectiveRoomPrefix,
+              (current, total, room) => setProgress({ current, total, filename: `Copying room ${room}` }),
+            );
+            for (const skipped of copied.skipped) warnings.push(`Room not copied: ${skipped}`);
+          } catch (e) {
+            console.error("Failed to copy the module's rooms", e);
+            warnings.push(`The rooms couldn't be copied: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        }
         await applyToProject();
-        if (result.warnings?.length) {
-          window.alert(result.warnings.join("\n"));
+        if (warnings.length) {
+          window.alert(warnings.join("\n"));
         }
         modal.close();
         return;
@@ -251,6 +271,29 @@ export const ModalImportModule = (props: BaseModalProps) => {
           />
           {" "}Open module editor after import
         </label>
+        <label style={{ display: "block" }} title="Each room's model and walkmesh is copied under a name of the project's own, so the module never replaces the game's rooms (in the override folder, say). Copies can then be turned and reskinned.">
+          <input
+            type="checkbox"
+            checked={copyRooms}
+            disabled={busy}
+            onChange={(e) => setCopyRooms(e.target.checked)}
+          />
+          {" "}Copy the rooms under the project's own names
+        </label>
+        {copyRooms ? (
+          <ForgeInputGroup>
+            <ForgeInputGroup.Text>Room prefix</ForgeInputGroup.Text>
+            <ForgeInput
+              type="text"
+              value={roomPrefix}
+              placeholder={effectiveRoomPrefix}
+              maxLength={12}
+              onChange={(e) => setRoomPrefix(e.target.value)}
+              disabled={busy}
+            />
+            <ForgeInputGroup.Text>{`e.g. ${preview?.entryArea || "m01aa"}_01a → ${effectiveRoomPrefix}_01a`}</ForgeInputGroup.Text>
+          </ForgeInputGroup>
+        ) : null}
         {progress ? (
           <ForgeProgress
             value={progress.total ? (progress.current / progress.total) * 100 : 0}

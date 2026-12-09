@@ -30,6 +30,13 @@ export class ForgeArea extends ForgeGameObject{
   visObject?: KotOR.VISObject;
   /** True when `${layoutResRef}.lyt` was read from the project on load. */
   layoutPresentOnDisk = false;
+  /**
+   * A layout to load in place of the one on disk (an undo or redo step's):
+   * rooms added since the last save are only in it.
+   */
+  layoutOverride: Uint8Array | undefined;
+  /** Called on each room before it loads (an undo or redo step hands rooms their files). */
+  beforeRoomLoad: ((room: ForgeRoom) => void) | undefined;
   /** The area's path (.pth), from the project or the game; null when it has none. */
   path: ForgeAreaPath | null = null;
   /** True when layout was Demanded from game KEY/BIF (not in the project). */
@@ -406,7 +413,8 @@ export class ForgeArea extends ForgeGameObject{
       this.layoutEnsuredByEditor = false;
       this.visObject = undefined;
 
-      const lytBuffer = await this.loadLayoutBuffer(layoutResRef);
+      const diskLayout = await this.loadLayoutBuffer(layoutResRef);
+      const lytBuffer = this.layoutOverride?.byteLength ? this.layoutOverride : diskLayout;
       if(lytBuffer?.byteLength){
         this.layout = new KotOR.LYTObject(lytBuffer);
         this.applyLayoutRoomOrderAndPositions();
@@ -1019,6 +1027,7 @@ export class ForgeArea extends ForgeGameObject{
         room.setContext(this.context);
       }
       try {
+        this.beforeRoomLoad?.(room);
         await room.load();
       }catch(e){
         console.warn(`Failed to load room ${room.roomName}`, e);
