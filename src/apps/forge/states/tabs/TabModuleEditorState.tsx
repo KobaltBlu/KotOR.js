@@ -69,6 +69,8 @@ import { ProjectVFS } from "@apps/forge/module-editor/vfs/ProjectVFS";
 import { DEFAULT_MODULE_WORKSPACE, type ModuleWorkspaceState } from "@apps/forge/module-editor/workspace/ModuleWorkspaceState";
 import { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 import { doorwaySnap } from "@apps/forge/module-editor/room/roomLinks";
+import type { CatalogRoom } from "@apps/forge/module-editor/room/roomCatalog";
+import { ModalRoomBrowserState } from "@apps/forge/states/modal/ModalRoomBrowserState";
 
 export { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 
@@ -3472,10 +3474,52 @@ export class TabModuleEditorState extends TabState {
     }));
   }
 
+  /** The module the room browser last added a room from. */
+  private lastRoomBrowserModule: string | undefined;
+
+  /** Pick a room from any module (or by its model name) to add to the area. */
   openAddRoomBrowser(): void {
-    openResRefBrowser('mdl', (resref) => {
-      void this.addRoom(resref);
+    const area = this.module?.area;
+    if(!area) return;
+    const byName = () => openResRefBrowser('mdl', (resref) => { void this.addRoom(resref); });
+    if(!ForgeState.hasGameData){
+      byName();
+      return;
+    }
+    const modal = new ModalRoomBrowserState({
+      inArea: new Set(area.rooms.map((room) => room.roomName.toLowerCase())),
+      module: this.lastRoomBrowserModule ?? (area.rooms[0]?.roomName.match(/^[a-z0-9]+?(?=_)/i)?.[0] ?? undefined),
+      onSelect: (room) => {
+        this.lastRoomBrowserModule = room.module;
+        void this.addRoomFromCatalog(room);
+      },
+      onByName: byName,
     });
+    modal.attachToModalManager(ForgeState.modalManager);
+    modal.open();
+  }
+
+  /**
+   * Add a room from another module: placed where that module's layout puts
+   * it (where its walkmesh already is), then moved beside this area so it can
+   * be dragged into place.
+   */
+  async addRoomFromCatalog(entry: CatalogRoom): Promise<void> {
+    const area = this.module?.area;
+    if(!area) return;
+    const others = new Box3();
+    for(const room of area.rooms) room.expandByWalkmesh(others);
+    const room = await this.addRoom(entry.name, entry.position, (room) => {
+      const own = new Box3();
+      if(others.isEmpty() || !room.expandByWalkmesh(own) || own.isEmpty()) return;
+      const ownCenter = own.getCenter(new Vector3());
+      const othersCenter = others.getCenter(new Vector3());
+      room.position.x += (others.max.x + 4) - own.min.x;
+      room.position.y += othersCenter.y - ownCenter.y;
+      room.position.z += others.min.z - own.min.z;
+    });
+    if(!room) return;
+    this.focusSelection();
   }
 
   /**
@@ -3483,7 +3527,11 @@ export class TabModuleEditorState extends TabState {
    * it comes from: its walkmesh is already there, so it goes there first and
    * is moved from there.
    */
-  async addRoom(roomName: string, position?: { x: number; y: number; z: number }): Promise<ForgeRoom | undefined> {
+  async addRoom(
+    roomName: string,
+    position?: { x: number; y: number; z: number },
+    place?: (room: ForgeRoom) => void,
+  ): Promise<ForgeRoom | undefined> {
     if(!this.module?.area || !roomName){
       return undefined;
     }
@@ -3503,6 +3551,8 @@ export class TabModuleEditorState extends TabState {
     }catch(e){
       console.warn('Failed to load room', roomName, e);
     }
+    place?.(room);
+    room.container?.updateMatrixWorld(true);
     this.module.area.ensureLayout();
     this.module.area.syncLayoutAndVisInMemory();
     this.selectGameObject(room);

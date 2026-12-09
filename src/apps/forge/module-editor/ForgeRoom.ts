@@ -320,7 +320,8 @@ export class ForgeRoom extends ForgeGameObject {
 
   /** Grow `out` by this room's walkmesh in world space. False when it has none. */
   expandByWalkmesh(out: Box3): boolean {
-    const box = this.walkmesh?.box;
+    // Some rooms ship a walkmesh with no faces, whose box sits at the origin.
+    const box = this.walkmesh?.faces?.length ? this.walkmesh.box : undefined;
     if(!box || box.isEmpty()) return false;
     out.union(box.clone().applyMatrix4(this.walkmeshWorldMatrix()));
     return true;
