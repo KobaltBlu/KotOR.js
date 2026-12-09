@@ -1,5 +1,5 @@
 /**
- * Merge KEY / Override / project blueprint resrefs for the blueprint browser.
+ * Merge game / module / Override / project blueprint resrefs for the blueprint browser.
  *
  * @file blueprintCatalog.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
@@ -9,7 +9,11 @@
 import { sanitizeResRef } from "@apps/forge/helpers/UTxEditorHelpers";
 import type { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 
-export type BlueprintCatalogSource = "project" | "override" | "game";
+/**
+ * Where a blueprint is read from. "module" is a loaded module's own archive
+ * (its _s.rim or .mod), which only that module can use.
+ */
+export type BlueprintCatalogSource = "project" | "override" | "module" | "game";
 
 export interface BlueprintCatalogEntry {
   resref: string;
@@ -17,17 +21,20 @@ export interface BlueprintCatalogEntry {
   localizedName: string;
   /** Relative project/override path when known (for loading without a KEY hit). */
   path?: string;
+  /** For a module blueprint, the modules whose archives hold it. */
+  modules?: string[];
 }
 
 export interface BlueprintCatalogGroup {
   source: BlueprintCatalogSource;
-  entries: Array<{ resref: string; localizedName?: string; path?: string }>;
+  entries: Array<{ resref: string; localizedName?: string; path?: string; modules?: string[] }>;
 }
 
 const SOURCE_RANK: Record<BlueprintCatalogSource, number> = {
   project: 0,
   override: 1,
-  game: 2,
+  module: 2,
+  game: 3,
 };
 
 export function blueprintResRefFromPath(filePath: string, blueprintType: BlueprintType): string | null {
@@ -61,6 +68,7 @@ export function mergeBlueprintCatalog(groups: BlueprintCatalogGroup[]): Blueprin
           source: group.source,
           localizedName: String(raw.localizedName || resref),
           path: raw.path,
+          modules: raw.modules,
         });
       }
     }

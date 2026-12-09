@@ -68,7 +68,7 @@ export function openBlueprintBrowser(
     });
     return;
   }
-  present(new ModalBlueprintBrowserState(blueprintType, onBlueprintSelect, options));
+  present(new ModalBlueprintBrowserState(blueprintType, onBlueprintSelect, options, initial));
 }
 
 export function openScriptBrowser(onSelect: (resref: string) => void, initial?: string): void {

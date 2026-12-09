@@ -36,8 +36,14 @@ jest.mock("@apps/forge/KotOR", () => {
     ResourceTypes,
     KEYManager: { Key: { getFileKey: (resref: string, type: number) => (gameBlueprints.has(key(resref, type)) ? {} : null) } },
     ERFManager: {
-      ERFs: new Map([["module", {
+      ERFs: new Map([["end_m01aa_s", {
         group: "Module",
+        get keyList() {
+          return [...moduleBlueprints.keys()].map((entry) => {
+            const [resRef, resType] = entry.split(":");
+            return { resRef, resType: Number(resType) };
+          });
+        },
         hasResource: (resref: string, type: number) => moduleBlueprints.has(key(resref, type)),
         getResourceBufferByResRef: async (resref: string, type: number) => moduleBlueprints.get(key(resref, type)),
       }]]),
@@ -61,6 +67,7 @@ import {
   cloneBlueprintBuffer,
   copyBlueprintIntoProject,
   locateBlueprint,
+  moduleArchiveBlueprints,
   nextBlueprintName,
 } from "@apps/forge/module-editor/blueprints/blueprintClone";
 
@@ -150,5 +157,11 @@ describe("blueprint clones", () => {
     expect((await locateBlueprint("end_locker", "utp")).location).toBe("project");
     // Already in the project: nothing is written again.
     expect(await copyBlueprintIntoProject("end_locker", "utp")).toBe(path);
+  });
+
+  test("lists a loaded module archive's blueprints with the module they're in", () => {
+    moduleBlueprints.set(`end_locker:${UTP}`, placeable("end_locker", "end_locker"));
+    moduleBlueprints.set(`end_droid:${KotOR.ResourceTypes.utc}`, placeable("end_droid", "end_droid"));
+    expect([...moduleArchiveBlueprints("utp")]).toEqual([["end_locker", ["end_m01aa"]]]);
   });
 });

@@ -2494,6 +2494,7 @@ export class TabModuleEditorState extends TabState {
         this.setGameObjectControlOptions(nextType, blueprint.resref, type);
       }
     }, initial, {
+      actionLabel: 'Place',
       // A copy made from the browser is opened to change, and is what Place puts down next.
       onClone: (blueprint, type) => { void this.cloneBlueprintToPlace(blueprint.resref, type); },
     });
