@@ -3,6 +3,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { TabModelViewerState } from "@apps/forge/states/tabs";
 import { TransformSection } from "./TransformSection";
 import { MeshSection } from "./MeshSection";
+import { GeometrySection } from "./GeometrySection";
 import { MaterialTextureSection } from "./MaterialTextureSection";
 import { LightSection } from "./LightSection";
 import { EmitterSection } from "./EmitterSection";
@@ -31,6 +32,10 @@ export const NodePropertiesPanel: React.FC<NodePropertiesPanelProps> = ({ modelN
 
       {is(nodeType, KotOR.OdysseyModelNodeType.Mesh) && (
         <MeshSection tab={tab} modelNode={modelNode as KotOR.OdysseyModelNodeMesh} editable={editable} />
+      )}
+
+      {is(nodeType, KotOR.OdysseyModelNodeType.Mesh) && !is(nodeType, KotOR.OdysseyModelNodeType.Saber) && (
+        <GeometrySection tab={tab} modelNode={modelNode as KotOR.OdysseyModelNodeMesh} editable={editable} />
       )}
 
       {is(nodeType, KotOR.OdysseyModelNodeType.Mesh) && (
