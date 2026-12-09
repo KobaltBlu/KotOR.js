@@ -34,9 +34,13 @@ export function canCreateForgeProject(options: CreateForgeProjectOptions): boole
   return true;
 }
 
-export function resolveProjectGame(game?: GameEngineType | string): GameEngineType {
-  const raw = String(game || "").toUpperCase();
-  if (raw === GameEngineType.TSL || raw === "TSL") {
+/**
+ * A project's game. Older projects saved it as a number (1 KotOR, 2 TSL), as
+ * the launcher's game choice still is.
+ */
+export function resolveProjectGame(game?: GameEngineType | string | number): GameEngineType {
+  const raw = String(game ?? "").toUpperCase();
+  if (raw === GameEngineType.TSL || raw === "TSL" || raw === "2") {
     return GameEngineType.TSL;
   }
   return GameEngineType.KOTOR;

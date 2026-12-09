@@ -68,8 +68,12 @@ export function walkmeshDoorways(walkmesh: KotOR.OdysseyWalkMesh | undefined): S
 function onSegment(p: Vec3, a: Vec3, b: Vec3, tolerance: number): boolean {
   const abx = b.x - a.x, aby = b.y - a.y;
   const length2 = abx * abx + aby * aby;
-  const s = length2 > 0 ? ((p.x - a.x) * abx + (p.y - a.y) * aby) / length2 : 0;
-  if(s < -0.001 || s > 1.001) return false;
+  const t = length2 > 0 ? ((p.x - a.x) * abx + (p.y - a.y) * aby) / length2 : 0;
+  // Past an end by no more than the tolerance (in metres, so a short edge
+  // isn't held to a hair's width), and measured from the nearest point on it.
+  const over = Math.max(-t, t - 1, 0) * Math.sqrt(length2);
+  if(over > tolerance) return false;
+  const s = Math.min(1, Math.max(0, t));
   const x = a.x + abx * s, y = a.y + aby * s, z = a.z + (b.z - a.z) * s;
   return Math.hypot(p.x - x, p.y - y) <= tolerance && Math.abs(p.z - z) <= DOORWAY_HEIGHT_TOLERANCE;
 }
@@ -141,11 +145,18 @@ export function linkRooms(rooms: LinkRoom[], tolerance = DOORWAY_TOLERANCE): Roo
 
 /** How close (metres) a dragged room's doorway must come to another's to snap to it. */
 export const DOORWAY_SNAP_RADIUS = 1;
+/**
+ * How far apart in height a dragged room's doorway may be from another's and
+ * still snap to it. Rooms from different areas often stand at other floor
+ * heights, and the snap lifts or lowers the room to meet the doorway.
+ */
+export const DOORWAY_SNAP_HEIGHT = 2.5;
 
 /**
  * The move that sets a room being dragged doorway to doorway with another
  * room: its nearest doorway that matches one of `others` (the same length,
- * lined up, about the same height) within `radius`, or null.
+ * lined up, within DOORWAY_SNAP_HEIGHT in height) within `radius` across the
+ * floor, or null. The move brings the doorways to the same height too.
  */
 export function doorwaySnap(moving: LinkRoom, others: DoorwayEdge[], radius = DOORWAY_SNAP_RADIUS): Vec3 | null {
   const wok = moving.walkmesh;
@@ -166,8 +177,9 @@ export function doorwaySnap(moving: LinkRoom, others: DoorwayEdge[], radius = DO
       if(Math.abs(otherLength - length) > 0.15) continue;
       if(Math.abs(dx * ox + dy * oy) / (length * otherLength) < 0.98) continue;
       const tx = (other.start.x + other.end.x) / 2, ty = (other.start.y + other.end.y) / 2, tz = (other.start.z + other.end.z) / 2;
-      if(Math.abs(tz - mz) > DOORWAY_HEIGHT_TOLERANCE) continue;
-      const distance = Math.hypot(tx - mx, ty - my);
+      if(Math.abs(tz - mz) > DOORWAY_SNAP_HEIGHT) continue;
+      // Across the floor first; height only settles between doorways as near.
+      const distance = Math.hypot(tx - mx, ty - my) + Math.abs(tz - mz) * 0.01;
       if(distance < bestDistance){
         bestDistance = distance;
         best = { x: tx - mx, y: ty - my, z: tz - mz };
