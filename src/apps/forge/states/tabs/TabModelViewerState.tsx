@@ -37,7 +37,9 @@ export type ModelViewerLayerKey =
   | 'saber'
   | 'childModels'
   | 'layout'
-  | 'ground';
+  | 'ground'
+  | 'hiddenMeshes'
+  | 'bones';
 
 export type ModelViewerLayerVisibility = Record<ModelViewerLayerKey, boolean>;
 
@@ -328,7 +330,7 @@ export class TabModelViewerState extends TabState {
    */
   private async showModel(odysseyModel: KotOR.OdysseyModel, view?: ModelViewerViewState): Promise<KotOR.GpuOdysseyModel | undefined> {
     // The tab advances the model itself (scrubbing, pause) in animate().
-    const model = await this.ui3DRenderer.createModel(odysseyModel, { animatedByOwner: true });
+    const model = await this.ui3DRenderer.createModel(odysseyModel, { animatedByOwner: true, hiddenMeshes: true, bones: true });
     if (!model) return undefined;
     this.releaseModel();
     this.odysseyModel = odysseyModel;
@@ -1191,6 +1193,7 @@ export class TabModelViewerState extends TabState {
       this.selectedNode = undefined;
       this.selectedModelNode = undefined;
     }
+    this.model?.selectEditorBone(this.selectedModelNode);
     this.syncTransformControlAttachment();
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onNodeSelect', [this.selectedNode, this.selectedModelNode]);
   }
@@ -1555,6 +1558,10 @@ export class TabModelViewerState extends TabState {
     if (model.head) model.head.visible = layers.childModels;
 
     model.traverse((obj) => {
+      if (obj.userData?.editorBone) {
+        obj.visible = layers.bones;
+        return;
+      }
       if ((obj as { isLight?: boolean }).isLight) {
         obj.visible = layers.lights;
         return;
@@ -1572,7 +1579,7 @@ export class TabModelViewerState extends TabState {
         // The node's own mesh, leaving its child nodes to their own layers.
         const meshVisible = TabModelViewerState.meshLayerVisible(nt, layers);
         const ownMesh = obj instanceof KotOR.GpuOdysseyNode ? obj.mesh : undefined;
-        if (meshVisible !== undefined && ownMesh) ownMesh.visible = meshVisible;
+        if (meshVisible !== undefined && ownMesh) ownMesh.visible = ownMesh.userData.editorHiddenMesh ? layers.hiddenMeshes : meshVisible;
       }
     });
   }

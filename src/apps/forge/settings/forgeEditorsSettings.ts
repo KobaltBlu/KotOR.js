@@ -34,7 +34,9 @@ export type ViewportLayerKey =
   | "saber"
   | "childModels"
   | "layout"
-  | "ground";
+  | "ground"
+  | "hiddenMeshes"
+  | "bones";
 
 export type ViewportLayerVisibility = Record<ViewportLayerKey, boolean>;
 
@@ -49,6 +51,8 @@ export const DEFAULT_VIEWPORT_LAYERS: ViewportLayerVisibility = {
   childModels: true,
   layout: true,
   ground: true,
+  hiddenMeshes: false,
+  bones: true,
 };
 
 export const LIP_EDITOR_FALLBACK_HEAD = "p_bastilah";
@@ -346,6 +350,8 @@ const LAYER_KEYS: ViewportLayerKey[] = [
   "childModels",
   "layout",
   "ground",
+  "hiddenMeshes",
+  "bones",
 ];
 
 function sanitizeBytesPerRow(value: unknown): HexBytesPerRow {

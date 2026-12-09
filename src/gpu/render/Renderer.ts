@@ -783,7 +783,8 @@ export class Renderer {
     });
     pass.setScissorRect(x, y, 1, 1);
     pass.setBindGroup(0, this.frameBindGroup);
-    for (const item of items) this.drawPickItem(pass, item, camera.depthCompare);
+    // Meshes drawn over everything (editor bones) win over what they cover, as on screen.
+    for (const item of items) this.drawPickItem(pass, item, item.mesh.material.depthTest ? camera.depthCompare : 'always');
     pass.end();
     encoder.copyTextureToBuffer({ texture: ids, origin: [x, y, 0] }, { buffer: readback, bytesPerRow: 256 }, [1, 1, 1]);
     device.queue.submit([encoder.finish()]);

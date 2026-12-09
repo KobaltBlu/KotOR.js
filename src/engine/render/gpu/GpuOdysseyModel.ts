@@ -31,6 +31,7 @@ import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildDynamicMesh, buildForceShieldMesh, buildSkinMesh, isModelFogged, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 import { createGpuEmitter, supportsGpuEmitter, type GpuEmitterHandle, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import { buildAabbMesh, type AabbNodeFaces } from "@engine/render/gpu/GpuAabbMesh";
+import { buildBoneMesh, buildHiddenMesh, placeBone, setBoneSelected } from "@engine/render/gpu/GpuEditorHelpers";
 import type { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 
@@ -232,9 +233,16 @@ export type GpuOdysseyModelOptions = OdysseyMaterialOptions & {
   particles?: GpuParticleSystem;
   /** Draw walkmesh (AABB) nodes in their surface colours (editor views). */
   aabbMeshes?: boolean;
+  /** Draw meshes the game leaves undrawn (render off: shadow proxies, markers) see-through (editor views). */
+  hiddenMeshes?: boolean;
+  /** Draw a bone from each joint without a drawn mesh to its children, over everything (editor views). */
+  bones?: boolean;
   /** How many reference models deep this build is (guards self-referencing MDLs). */
   referenceDepth?: number;
 };
+
+/** A joint with more child joints than this is a container: a marker, not a bone to each. */
+const MAX_BONE_CHILDREN = 3;
 
 /** Reference models nest at most this deep. */
 const MAX_REFERENCE_DEPTH = 4;
@@ -361,6 +369,11 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Nodes no clip on this model may move (a head's copies of the body's headhook ancestors). */
   pinnedNodes: Set<IAnimatedNode> | null = null;
   private skinsDirty = true;
+  /** Editor bones: each a child of its joint, pointing at `child` (or a diamond when null). */
+  private editorBones: { joint: GpuOdysseyNode; child: GpuOdysseyNode | null; mesh: Mesh }[] = [];
+  private editorBonesDirty = true;
+  /** The MDL node whose editor bones show as selected. */
+  private selectedBoneSource: OdysseyModelNode | undefined;
   /** Posed by an update since the last prepareFrame (matrices and skins are behind). */
   private posedSinceFrame = true;
   /**
@@ -683,6 +696,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    */
   prepareFrame(delta: number): void {
     if (this.forceSightDirty || this.forceSightApplied !== GpuOdysseyModel.forceSightActive) this.applyForceSight();
+    if (this.buildOptions.bones) this.placeEditorBones();
     if (this.animateFrame || this.posedSinceFrame) {
       this.posedSinceFrame = false;
       this.updateMatrixWorld();
@@ -1148,6 +1162,15 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         node.animatedMaterial = new GpuAnimatedMaterial(mesh);
       }
     }
+    if (!isMesh && options.hiddenMeshes && (type & OdysseyModelNodeType.Mesh)
+      && !(type & (OdysseyModelNodeType.AABB | OdysseyModelNodeType.Skin))) {
+      const mesh = buildHiddenMesh(source as OdysseyModelNodeMesh);
+      if (mesh) {
+        mesh.userData.odysseyModelNode = source;
+        node.add(mesh);
+        node.mesh = mesh;
+      }
+    }
     if ((type & OdysseyModelNodeType.AABB) && options.aabbMeshes) {
       const mesh = buildAabbMesh(source as unknown as AabbNodeFaces);
       if (mesh) {
@@ -1253,8 +1276,73 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       this.bindSkins();
     }
     node.updateMatrixWorld(true);
+    this.editorBonesDirty = true;
     this.ready = Promise.all([this.ready, ...pending]).then((): void => undefined);
     return true;
+  }
+
+  /**
+   * Joints an editor bone is drawn from: every node under the root without a
+   * drawn mesh, light, emitter, reference or walkmesh of its own.
+   */
+  private isBoneJoint(node: GpuOdysseyNode): boolean {
+    const source = node.odysseyModelNode;
+    if (!source || source === this.sourceModel.rootNode) return false;
+    const type = source.nodeType;
+    if (type & (OdysseyModelNodeType.Light | OdysseyModelNodeType.Emitter | OdysseyModelNodeType.Reference | OdysseyModelNodeType.AABB)) return false;
+    return !(type & OdysseyModelNodeType.Mesh) || !(source as OdysseyModelNodeMesh).flagRender;
+  }
+
+  /** This model's own nodes (not those of models hung on it). */
+  private ownChildNodes(node: GpuOdysseyNode): GpuOdysseyNode[] {
+    return node.children.filter((child): child is GpuOdysseyNode =>
+      child instanceof GpuOdysseyNode && !(child instanceof GpuOdysseyModel) && !!child.odysseyModelNode);
+  }
+
+  /** Build the editor bones again for the current node tree. */
+  private buildEditorBones(): void {
+    for (const bone of this.editorBones) bone.mesh.removeFromParent();
+    this.editorBones.length = 0;
+    const radius = this.sourceModel.modelHeader?.radius || 1;
+    const markerSize = Math.min(0.1, Math.max(0.01, radius * 0.015));
+    const visit = (node: GpuOdysseyNode) => {
+      const children = this.ownChildNodes(node);
+      if (this.isBoneJoint(node)) {
+        // A bone runs to each child joint; a node holding many (a flat
+        // skeleton's container) or none shows as a marker at its pivot.
+        // A plain dummy with nothing under it is a hook (impact, talkdummy), not a bone.
+        const joints = children.filter((child) => this.isBoneJoint(child)
+          && !(child.odysseyModelNode!.nodeType === OdysseyModelNodeType.Header && !this.ownChildNodes(child).length));
+        const targets: (GpuOdysseyNode | null)[] = joints.length && joints.length <= MAX_BONE_CHILDREN ? joints : [null];
+        for (const child of targets) {
+          const mesh = buildBoneMesh(markerSize, !child);
+          mesh.userData.odysseyModelNode = node.odysseyModelNode;
+          node.add(mesh);
+          this.editorBones.push({ joint: node, child, mesh });
+        }
+      }
+      for (const child of children) visit(child);
+    };
+    for (const child of this.ownChildNodes(this)) visit(child);
+    this.editorBonesDirty = false;
+  }
+
+  /** Show the editor bones of `source` (an MDL node of this model) as selected, the rest not. */
+  selectEditorBone(source: OdysseyModelNode | undefined): void {
+    this.selectedBoneSource = source;
+    for (const { joint, mesh } of this.editorBones) setBoneSelected(mesh, !!source && joint.odysseyModelNode === source);
+  }
+
+  /** Point each editor bone at its child where the pose has it now. */
+  private placeEditorBones(): void {
+    if (this.editorBonesDirty) {
+      this.buildEditorBones();
+      this.selectEditorBone(this.selectedBoneSource);
+    }
+    for (const { mesh, child } of this.editorBones) {
+      placeBone(mesh, child);
+      mesh.updateMatrixWorld(true);
+    }
   }
 
   /**
