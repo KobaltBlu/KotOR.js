@@ -24,6 +24,9 @@ const MODEL_VIEWER_LAYER_LABELS: Record<ModelViewerLayerKey, string> = {
   childModels: 'Child / reference models',
   layout: 'Layout (rooms)',
   ground: 'Ground grid',
+  hiddenMeshes: 'Hidden meshes (render off)',
+  bones: 'Bones',
+  cameraHook: 'Camera hook view',
 };
 
 export const TabModelViewer = function(props: any){
@@ -118,6 +121,9 @@ export const TabModelViewer = function(props: any){
             layerToggle('skin'),
             layerToggle('dangly'),
             layerToggle('saber'),
+            layerToggle('hiddenMeshes'),
+            layerToggle('bones'),
+            layerToggle('cameraHook'),
             { separator: true },
             layerToggle('childModels'),
             layerToggle('layout'),

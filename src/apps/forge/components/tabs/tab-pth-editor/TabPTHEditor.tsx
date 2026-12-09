@@ -33,6 +33,9 @@ const MODEL_VIEWER_LAYER_LABELS: Record<ModelViewerLayerKey, string> = {
   childModels: 'Child / reference models',
   layout: 'Layout (rooms)',
   ground: 'Ground grid',
+  hiddenMeshes: 'Hidden meshes (render off)',
+  bones: 'Bones',
+  cameraHook: 'Camera hook view',
 };
 
 function createPthTools(

@@ -29,6 +29,9 @@ const LAYER_LABELS: Record<ViewportLayerKey, string> = {
   childModels: "Child / reference models",
   layout: "Layout (rooms)",
   ground: "Ground grid",
+  hiddenMeshes: "Hidden meshes (render off)",
+  bones: "Bones",
+  cameraHook: "Camera hook view",
 };
 
 const LAYER_ORDER = Object.keys(DEFAULT_VIEWPORT_LAYERS) as ViewportLayerKey[];
