@@ -29,6 +29,7 @@ import {
 import { indexProjectFiles, indexProjectScripts, locateConversation, locateScript, scriptSlotsOf } from "@apps/forge/module-editor/moduleScripts";
 import { compiledNcsPathForProjectNss } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { sharesBlueprint, uniqueTagRenames, type TaggedObject } from "@apps/forge/module-editor/validation/tagFixes";
+import { linkRooms } from "@apps/forge/module-editor/room/roomLinks";
 
 let issueSeq = 1;
 
@@ -81,6 +82,7 @@ export class ModuleValidationService extends EventListenerModel {
         issues.push(issue("error", "export", "Module has no area loaded."));
       } else {
         this.validateArea(module.area, issues);
+        this.validateRooms(module.area, issues);
         await this.validateTransitions(module, issues);
         await this.validateScriptSlots(module, issues);
         await this.validateProjectFiles(module.area, issues);
@@ -177,6 +179,63 @@ export class ModuleValidationService extends EventListenerModel {
       issues.push(issue("info", "vis", "Area has no VIS visibility graph loaded.", {
         fixHint: "The fix builds a VIS from the area's rooms, each seeing every other.",
         fix: { kind: "create-layout", label: "Create VIS" },
+      }));
+    }
+  }
+
+  /**
+   * Rooms: one used twice (it is the same files both times), one with no
+   * walkmesh (nothing walks in it), and doorways that meet no room and are
+   * walled off.
+   */
+  private validateRooms(area: ForgeArea, issues: ValidationIssue[]): void {
+    const rooms = area.rooms ?? [];
+    const byName = new Map<string, typeof rooms>();
+    for (const room of rooms) {
+      const name = String(room.roomName || "").toLowerCase();
+      if (!name) continue;
+      const list = byName.get(name) ?? [];
+      list.push(room);
+      byName.set(name, list);
+    }
+    for (const [name, list] of byName) {
+      if (list.length < 2) continue;
+      issues.push(issue("error", "lyt", `Room ${name} is in the area ${list.length} times.`, {
+        resource: `${name}.mdl`,
+        objects: list.slice(1),
+        fixHint: "A room's model and walkmesh are files named after it, so a second copy is the same room. The fix removes the copies.",
+        fix: { kind: "delete-objects", label: "Remove Copies" },
+      }));
+    }
+    const walkless = rooms.filter((room) => room.walkmesh && !room.walkmesh.faces?.length);
+    // With no walkmesh loaded anywhere (no game data), there's nothing to say.
+    const missing = rooms.some((room) => room.walkmesh) ? rooms.filter((room) => !room.walkmesh) : [];
+    for (const room of missing) {
+      issues.push(issue("info", "wok", `Room ${room.roomName} has no walkmesh: nothing can walk in it.`, {
+        resource: `${String(room.roomName).toLowerCase()}.wok`,
+        objects: [room],
+        fixHint: "Fine for sky and backdrop rooms.",
+      }));
+    }
+    if (walkless.length) {
+      issues.push(issue("info", "wok", `${walkless.length} room${walkless.length === 1 ? " has" : "s have"} an empty walkmesh: ${walkless.map((room) => room.roomName).join(", ")}.`, {
+        objects: walkless,
+        fixHint: "Fine for sky and backdrop rooms; nothing can walk in them.",
+      }));
+    }
+    const links = linkRooms(rooms.map((room) => ({ walkmesh: room.walkmesh, doorways: room.doorways ?? new Set<string>() })));
+    const open = new Map<number, number>();
+    for (const doorway of links.doorways) {
+      if (doorway.joins < 0) open.set(doorway.room, (open.get(doorway.room) ?? 0) + 1);
+    }
+    for (const [index, count] of open) {
+      const room = rooms[index];
+      issues.push(issue("warning", "wok", count === 1
+        ? `Room ${room.roomName} has a doorway edge that meets no room and is walled off.`
+        : `Room ${room.roomName} has ${count} doorway edges that meet no room and are walled off.`, {
+        resource: `${String(room.roomName).toLowerCase()}.wok`,
+        objects: [room],
+        fixHint: "Drag a room up to it (it snaps doorway to doorway), or leave it if that way is meant to be closed. Doorways are drawn red with the walkmesh layer on.",
       }));
     }
   }
