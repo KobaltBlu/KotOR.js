@@ -1,16 +1,31 @@
 import { Color, Vector3 } from "@math";
 
+/**
+ * Set a colour from an ARE colour word. ARE colours (ambient, diffuse and
+ * fog alike) are 0x00BBGGRR: red is the low byte.
+ */
+export function setColorFromAreWord(color: Color, word: number): Color {
+  const c = (Number(word) || 0) >>> 0;
+  return color.setRGB((c & 0xff) / 255, ((c >> 8) & 0xff) / 255, ((c >> 16) & 0xff) / 255);
+}
+
+/** An RGB colour (0–1 channels) packed into an ARE colour word, red in the low byte. */
+export function areWordFromRgb(r: number, g: number, b: number, round: boolean): number {
+  const byte = (v: number) => (round ? Math.round(v * 255) : Math.trunc(v * 255)) & 0xff;
+  return ((byte(b) << 16) | (byte(g) << 8) | byte(r)) >>> 0;
+}
+
 /** Distance fog, as the area's ARE / day-night state describes it. */
 export class AreaFogSettings {
   enabled = false;
-  /** 0xBBGGRR-free RGB; set with `color.setHex(rgb)` from ARE values. */
   readonly color = new Color(0, 0, 0);
   near = 0;
   far = 0;
 
-  set(enabled: boolean, colorHex: number, near: number, far: number): void {
+  /** `colorWord` is the ARE's 0x00BBGGRR fog colour. */
+  set(enabled: boolean, colorWord: number, near: number, far: number): void {
     this.enabled = enabled;
-    this.color.setHex(colorHex);
+    setColorFromAreWord(this.color, colorWord);
     this.near = near;
     this.far = far;
   }

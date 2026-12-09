@@ -10,6 +10,11 @@ interface MenuBarProps {
   items: ForgeMenuItem[];
   variant?: "flow" | "overlay";
   className?: string;
+  /**
+   * Called as a top-level menu opens, so items can be rebuilt with the
+   * enabled state of that moment (selection, preview, clipboard).
+   */
+  onOpen?: () => void;
 }
 
 interface FlyoutPlacement {
@@ -103,8 +108,14 @@ function measureFlyoutPlacement(
   };
 }
 
-export const MenuBar: React.FC<MenuBarProps> = ({ items, variant = "overlay", className = "" }) => {
+export const MenuBar: React.FC<MenuBarProps> = ({ items, variant = "overlay", className = "", onOpen }) => {
   const [openMenu, setOpenMenu] = useState<number | null>(null);
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+  const menuIsOpen = openMenu !== null;
+  useEffect(() => {
+    if (menuIsOpen) onOpenRef.current?.();
+  }, [menuIsOpen, openMenu]);
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [flyoutPlacements, setFlyoutPlacements] = useState<Record<string, FlyoutPlacement>>({});

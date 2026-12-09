@@ -461,6 +461,24 @@ export class Project {
         };
         if(buffers.lyt) overrides[`${areaResRef}.lyt`] = buffers.lyt;
         if(buffers.vis) overrides[`${areaResRef}.vis`] = buffers.vis;
+        if(buffers.pth) overrides[`${areaResRef}.pth`] = buffers.pth;
+        if(buffers.map) overrides[`${this.moduleEditor.areaMapResRef()}.tga`] = buffers.map;
+        for(const [name, wok] of Object.entries(buffers.woks ?? {})) overrides[`${name}.wok`] = wok;
+        for(const [name, model] of Object.entries(buffers.models ?? {})){
+          overrides[`${name}.mdl`] = model.mdl;
+          overrides[`${name}.mdx`] = model.mdx;
+        }
+      }
+      // Problems the game would trip over are shown before anything is built.
+      const report = await this.moduleEditor.validateModule();
+      if(report.errorCount){
+        const errors = report.issues.filter((issue) => issue.severity === "error");
+        const list = errors.slice(0, 8).map((issue) => `• ${issue.message}`).join("\n");
+        const more = errors.length > 8 ? `\n…and ${errors.length - 8} more (see Validate).` : "";
+        const build = window.confirm(`Validate found ${errors.length} error${errors.length === 1 ? "" : "s"} in the module:\n\n${list}${more}\n\nBuild anyway?`);
+        if(!build){
+          return { ok: false, reason: "Build stopped: the module has errors.", filename: "module.mod", resourceCount: 0, cancelled: true };
+        }
       }
     }
 

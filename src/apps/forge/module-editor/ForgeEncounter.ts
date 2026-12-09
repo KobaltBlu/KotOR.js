@@ -232,6 +232,11 @@ export class ForgeEncounter extends ForgeGameObject {
     }
   }
 
+  gpuOutline(lines: KotOR.LineBuilder): void {
+    // Lighter than the fill so the encounter's edge reads over it.
+    this.polygonOutline(lines, this.vertices, 0x9B5CFF);
+  }
+
   gpuMarkers(): KotOR.ForgeMarker[] {
     return this.polygonMarkers(this.polygon, 0x4B0082, { group: this.vertexHelpersGroup, list: this.vertexHelpers, selected: this.selectedVertexIndex });
   }

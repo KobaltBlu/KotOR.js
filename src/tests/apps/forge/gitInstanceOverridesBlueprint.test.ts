@@ -109,3 +109,69 @@ describe("GIT instance values over the blueprint", () => {
     expect(door.hasInstanceValues).toBe(true);
   });
 });
+
+import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
+import { CExoLocString } from "@core/resource/CExoLocString";
+import { transitionTargetsFromGit } from "@apps/forge/module-editor/moduleTransitions";
+import { GFFStruct } from "@core/resource/GFFStruct";
+
+describe("area transition triggers", () => {
+  /** A trigger as a shipped GIT places it: its own tag and a transition to another module. */
+  function transitionTrigger(): ForgeTrigger {
+    const source = new ForgeTrigger();
+    source.templateResRef = "to14bw";
+    source.tag = "to14bw";
+    source.linkedTo = "from14aw";
+    source.linkedToFlags = 2;
+    source.linkedToModule = "danm14ab";
+    const name = new CExoLocString(-1);
+    name.addSubString("Dantooine Courtyard", 0);
+    source.transitionDestin = name;
+    const trigger = new ForgeTrigger();
+    trigger.setGITInstance(source.getGITInstance());
+    trigger.hasInstanceValues = true;
+    return trigger;
+  }
+
+  test("the GIT keeps where a trigger leads", () => {
+    const trigger = transitionTrigger();
+    expect(trigger.tag).toBe("to14bw");
+    expect(trigger.linkedTo).toBe("from14aw");
+    expect(trigger.linkedToFlags).toBe(2);
+    expect(trigger.linkedToModule).toBe("danm14ab");
+    expect(trigger.transitionDestin.getValue()).toBe("Dantooine Courtyard");
+  });
+
+  test("a blueprint reload doesn't clear it", async () => {
+    const trigger = transitionTrigger();
+    const utt = new GFFObject();
+    utt.FileType = "UTT ";
+    utt.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, "Tag", "generic_trigger"));
+    utt.RootNode.addField(new GFFField(GFFDataType.INT, "Type", 1));
+    (trigger as any).resolveTemplateBuffer = async () => utt.getExportBuffer();
+    await trigger.loadBlueprint();
+    expect(trigger.tag).toBe("to14bw");
+    expect(trigger.linkedToModule).toBe("danm14ab");
+    expect(trigger.linkedTo).toBe("from14aw");
+    expect(trigger.t_type).toBe(1);
+  });
+
+  test("a module's doors and waypoints are read as targets", () => {
+    const git = new GFFObject();
+    const doors = git.RootNode.addField(new GFFField(GFFDataType.LIST, "Door List"))!;
+    const waypoints = git.RootNode.addField(new GFFField(GFFDataType.LIST, "WaypointList"))!;
+    const door = new GFFStruct(8);
+    door.addField(new GFFField(GFFDataType.CEXOSTRING, "Tag", "dan14_door"));
+    doors.addChildStruct(door);
+    const wp = new GFFStruct(5);
+    wp.addField(new GFFField(GFFDataType.CEXOSTRING, "Tag", "from14aw"));
+    waypoints.addChildStruct(wp);
+    const blank = new GFFStruct(5);
+    blank.addField(new GFFField(GFFDataType.CEXOSTRING, "Tag", ""));
+    waypoints.addChildStruct(blank);
+    expect(transitionTargetsFromGit(new GFFObject(git.getExportBuffer()))).toEqual([
+      { tag: "dan14_door", kind: "door" },
+      { tag: "from14aw", kind: "waypoint" },
+    ]);
+  });
+});

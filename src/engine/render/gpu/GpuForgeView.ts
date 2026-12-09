@@ -54,6 +54,10 @@ export interface ForgeViewportSource {
   /** Preview lighting: flat ambient and a sun. */
   ambient: { r: number; g: number; b: number };
   sun: { r: number; g: number; b: number };
+  /** Where the sun shines from (world space, toward the sun); the view's own when absent. */
+  sunDirection?: { x: number; y: number; z: number } | null;
+  /** Distance fog (the module editor's area look); none when absent. */
+  fog?: { enabled: boolean; color: { r: number; g: number; b: number }; near: number; far: number } | null;
   enabled: boolean;
   /** The area's DefaultEnvMap, which TXI envmaps named "DEFAULT" resolve to (module editor). */
   defaultEnvMap?: string;
@@ -314,8 +318,17 @@ export class GpuForgeView {
     const clear = source.clearColor, ambient = source.ambient, sun = source.sun;
     env.clearColor.setRGB(clear.r, clear.g, clear.b);
     env.ambientColor.setRGB(ambient.r, ambient.g, ambient.b);
-    env.sun.enabled = true;
+    env.sun.enabled = sun.r > 0 || sun.g > 0 || sun.b > 0;
     env.sun.color.setRGB(sun.r, sun.g, sun.b);
+    const sunDirection = source.sunDirection;
+    if (sunDirection) env.sun.direction.set(sunDirection.x, sunDirection.y, sunDirection.z).normalize();
+    const fog = source.fog;
+    env.fog.enabled = !!fog?.enabled;
+    if (fog) {
+      env.fog.color.setRGB(fog.color.r, fog.color.g, fog.color.b);
+      env.fog.near = fog.near;
+      env.fog.far = fog.far;
+    }
     this.walkmeshes.sync(source.walkmeshes ?? []);
     const lines = this.lines.begin();
     this.markers.sync(source.markers ?? [], lines);
@@ -412,10 +425,11 @@ export class GpuForgeView {
       lines.axes(_center, ((2 * GIZMO_PIXELS) / height) * halfHeight, right, up);
       const handle = source.transformGizmo;
       if (handle) {
-        // Constant on screen: scaled with distance and field of view.
+        // A fixed size on screen: from its depth along the view, in CSS pixels.
         const p = handle.position;
-        const distance = Math.hypot(p.x - e[12], p.y - e[13], p.z - e[14]);
-        lines.transformGizmo(handle, transformGizmoUnit(distance, fov, handle.size), right, up);
+        const depth = (p.x - e[12]) * forward.x + (p.y - e[13]) * forward.y + (p.z - e[14]) * forward.z;
+        const cssHeight = this.canvas.clientHeight || height;
+        lines.transformGizmo(handle, transformGizmoUnit(depth, fov, cssHeight, handle.size), right, up);
       }
     }
     source.drawOverlayLines?.(lines);

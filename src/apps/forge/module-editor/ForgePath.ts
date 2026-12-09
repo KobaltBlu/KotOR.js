@@ -16,7 +16,7 @@ export class ForgePath extends ForgeGameObject {
   }
 
   async load(){
-    // No mesh yet — module editor opens area.pth via forge.module.openAreaPth
+    // No mesh: the area's path is edited with the module editor's Path tool (ForgeAreaPath).
   }
 
   getEditorName(): string {

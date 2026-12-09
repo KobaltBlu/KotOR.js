@@ -36,6 +36,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import "@/apps/forge/components/tabs/tab-module-editor/TabModuleEditor.scss";
 import "@/apps/forge/components/tabs/tab-module-editor/ModulePreviewHost.scss";
 import { ModuleViewportToolbar } from "@apps/forge/components/tabs/tab-module-editor/ModuleViewportToolbar";
+import { ModuleWalkmeshPaintBar } from "@apps/forge/components/tabs/tab-module-editor/ModuleWalkmeshPaintBar";
 import { editMenuItems, selectionMenuItems } from "@apps/forge/components/tabs/tab-module-editor/selectionMenuItems";
 import { ModuleProblemsPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleProblemsPanel";
 import { ModuleAssetBrowserPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleAssetBrowserPanel";
@@ -588,6 +589,7 @@ export const TabModuleEditor = function(props: BaseTabProps){
             onMouseLeave={onMarqueeMouseUp}
           >
             {workbench ? <ModuleViewportToolbar tab={tab} controlMode={controlMode} /> : null}
+            {workbench && controlMode === TabModuleEditorControlMode.WALKMESH_PAINT && !previewMode ? <ModuleWalkmeshPaintBar tab={tab} /> : null}
             <div
               className="module-viewport-host__canvas"
               style={{ display: previewMode ? 'none' : undefined }}

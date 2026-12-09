@@ -712,7 +712,7 @@ export function registerForgeCommands(): void {
     title: "Duplicate Selection",
     category: "Module",
     keywords: ["module", "clone", "copy"],
-    when: () => !!currentModuleEditor()?.selectedGameObject,
+    when: () => !!currentModuleEditor()?.canDuplicateSelection(),
     run: () => {
       currentModuleEditor()?.duplicateSelectedGameObjects();
     },
@@ -835,8 +835,41 @@ export function registerForgeCommands(): void {
   });
 
   registerCommand({
+    id: "forge.module.editAreaPath",
+    title: "Edit Area Path",
+    category: "Module",
+    keywords: ["module", "path", "pth", "pathfinding", "points"],
+    when: () => !!currentModuleEditor()?.module?.area,
+    run: () => {
+      currentModuleEditor()?.editAreaPath();
+    },
+  });
+
+  registerCommand({
+    id: "forge.module.generateAreaPath",
+    title: "Generate Area Path from Walkmesh",
+    category: "Module",
+    keywords: ["module", "path", "pth", "generate", "auto", "walkmesh", "navigation"],
+    when: () => !!currentModuleEditor()?.module?.area,
+    run: () => {
+      currentModuleEditor()?.generateAreaPathFromWalkmesh();
+    },
+  });
+
+  registerCommand({
+    id: "forge.module.generateAreaMap",
+    title: "Generate Area Map from Walkmesh",
+    category: "Module",
+    keywords: ["module", "map", "minimap", "lbl_map", "generate", "walkmesh", "calibrate"],
+    when: () => !!currentModuleEditor()?.module?.area,
+    run: () => {
+      currentModuleEditor()?.generateAreaMapFromWalkmesh();
+    },
+  });
+
+  registerCommand({
     id: "forge.module.openAreaPth",
-    title: "Open Area Path (.pth)",
+    title: "Open Area Path in Path Editor",
     category: "Module",
     keywords: ["module", "path", "pth"],
     when: () => !!currentModuleEditor()?.module?.area,

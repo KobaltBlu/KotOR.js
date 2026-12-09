@@ -19,6 +19,7 @@ import { TabModuleEditor } from "@apps/forge/components/tabs/tab-module-editor/T
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
+import { areaLookFor, type AreaLookMode } from "@apps/forge/module-editor/areaLook";
 import { ForgeDoor } from "@apps/forge/module-editor/ForgeDoor";
 import { ForgeEncounter } from "@apps/forge/module-editor/ForgeEncounter";
 import { ForgeItem } from "@apps/forge/module-editor/ForgeItem";
@@ -31,6 +32,9 @@ import { resolveVertexHandleRoot } from "@apps/forge/module-editor/vertexHandleV
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import { openBlueprintBrowser, openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
+import { ForgeAreaPath, type AreaPathPoint } from "@apps/forge/module-editor/ForgeAreaPath";
+import { generateAreaPath, type PathFloorTriangle } from "@apps/forge/module-editor/ForgeAreaPathGenerator";
+import { encodeTga, generateAreaMap } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
 import {
   forgeModuleSettings,
   MODULE_HELPER_TYPES,
@@ -47,6 +51,7 @@ import {
   SceneVisibilityService,
   SelectionHighlightService,
   isHighlightableGameObject,
+  HIGHLIGHT_SELECTED_COLOR,
   SelectionService,
   SpatialPickIndex,
   ToolService,
@@ -63,6 +68,9 @@ import type { EditorCommandDescriptor } from "@apps/forge/module-editor/kernel/E
 import { ProjectVFS } from "@apps/forge/module-editor/vfs/ProjectVFS";
 import { DEFAULT_MODULE_WORKSPACE, type ModuleWorkspaceState } from "@apps/forge/module-editor/workspace/ModuleWorkspaceState";
 import { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
+import { doorwaySnap } from "@apps/forge/module-editor/room/roomLinks";
+import type { CatalogRoom } from "@apps/forge/module-editor/room/roomCatalog";
+import { ModalRoomBrowserState } from "@apps/forge/states/modal/ModalRoomBrowserState";
 
 export { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 
@@ -83,6 +91,46 @@ export interface ModuleEditorSnapshot {
   git: Uint8Array;
   lyt?: Uint8Array;
   vis?: Uint8Array;
+  /** The area's path (.pth), when it has one. */
+  pth?: Uint8Array;
+  /** The area's map image (lbl_map<area>.tga), when the project has one. */
+  map?: Uint8Array;
+  /** Room walkmeshes painted in the editor or read from the project, by room name. */
+  woks?: Record<string, Uint8Array>;
+  /** Room models turned in the editor or read from the project, by room name. */
+  models?: Record<string, { mdl: Uint8Array; mdx: Uint8Array }>;
+  /**
+   * What was selected in this state (each object's area list and index), so
+   * undo and redo bring back the selection that went with it.
+   */
+  selection?: { list: string; index: number }[];
+}
+
+/** Whether two sets of room models hold the same files. */
+function sameRoomModels(a?: ModuleEditorSnapshot['models'], b?: ModuleEditorSnapshot['models']): boolean {
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  for(const key of keys){
+    if(!sameBytes(a?.[key]?.mdl, b?.[key]?.mdl) || !sameBytes(a?.[key]?.mdx, b?.[key]?.mdx)) return false;
+  }
+  return true;
+}
+
+/** Whether two sets of room walkmeshes hold the same bytes. */
+function sameWalkmeshes(a?: Record<string, Uint8Array>, b?: Record<string, Uint8Array>): boolean {
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  for(const key of keys){
+    if(!sameBytes(a?.[key], b?.[key])) return false;
+  }
+  return true;
+}
+
+/** The brush's first material: stone if the table has it, else the first walkable one. */
+function defaultPaintMaterial(): number {
+  const materials = KotOR.OdysseyModelUtility?.SURFACEMATERIALS ?? [];
+  const stone = materials.findIndex((m) => m?.walk && String(m.label || '').toLowerCase() === 'stone');
+  if(stone >= 0) return stone;
+  const walkable = materials.findIndex((m) => m?.walk);
+  return walkable >= 0 ? walkable : 0;
 }
 
 function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
@@ -98,7 +146,8 @@ function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
 export function sameModuleSnapshot(a?: ModuleEditorSnapshot, b?: ModuleEditorSnapshot): boolean {
   if(!a || !b) return false;
   return sameBytes(a.ifo, b.ifo) && sameBytes(a.are, b.are) && sameBytes(a.git, b.git)
-    && sameBytes(a.lyt, b.lyt) && sameBytes(a.vis, b.vis);
+    && sameBytes(a.lyt, b.lyt) && sameBytes(a.vis, b.vis) && sameBytes(a.pth, b.pth)
+    && sameBytes(a.map, b.map) && sameWalkmeshes(a.woks, b.woks) && sameRoomModels(a.models, b.models);
 }
 
 /** Object types that are placed from a blueprint (.ut*), so need one picked first. */
@@ -136,10 +185,25 @@ const AREA_OBJECT_LISTS = [
 
 const UP_AXIS = new Vector3(0, 0, 1);
 
+/** Path points and links are drawn this far above the floor, so they don't sink into it. */
+const PATH_POINT_LIFT = 0.15;
+const PATH_POINT_COLOR = 0xffcc66;
+const PATH_POINT_SELECTED_COLOR = 0xffffff;
+const PATH_LINK_IDLE_COLOR = 0x8a6d2e;
+const PATH_LINK_COLOR = 0xffcc66;
+const PATH_LINK_SELECTED_COLOR = 0xffffff;
+/** Room doorways: one that opens into a room, and one with nothing beyond it (walled off). */
+const DOORWAY_JOINED_COLOR = 0x33ff77;
+const DOORWAY_OPEN_COLOR = 0xff3344;
+const DOORWAY_LIFT = 0.25;
+
+/** Editor aids that can be shown or hidden from the Layers menu. */
+export type EditorAidLayer = 'grid' | 'entry' | 'paths';
+
 export class TabModuleEditorState extends TabState {
 
   tabName: string = `Module Editor`;
-  controlMode: TabModuleEditorControlMode = TabModuleEditorControlMode.ADD_GAME_OBJECT;
+  controlMode: TabModuleEditorControlMode = TabModuleEditorControlMode.SELECT;
   selectedGameObjectType: GameObjectType | undefined;
   selectedBlueprintResRef: string = '';
   tabMode: ModuleEditorTabMode = ModuleEditorTabMode.EDIT;
@@ -150,6 +214,8 @@ export class TabModuleEditorState extends TabState {
   showKeymapHelp: boolean = false;
   /** Preview spawn: module entry, editor camera, or waypoint tag */
   previewSpawnMode: 'entry' | 'camera' | 'waypoint' = 'entry';
+  /** What the viewport lights with: the editor's flat lighting, or the area's own by day or night. */
+  areaLookMode: AreaLookMode = 'editor';
   /** Non-permanent warp waypoint tag for preview (area-transition style). */
   previewWarpWaypointTag: string | null = null;
   /** Where Play From Here starts the player, until the preview stops (wins over the spawn mode). */
@@ -256,6 +322,7 @@ export class TabModuleEditorState extends TabState {
     
     // Create UI3DRenderer first
     this.ui3DRenderer = new UI3DRenderer();
+    this.ui3DRenderer.lookSource = () => areaLookFor(this.module?.area, this.areaLookMode);
     this.ui3DRenderer.setCameraFocusMode(CameraFocusMode.SELECTABLE);
     // Viewport clicks pass through locked objects.
     this.ui3DRenderer.unpickableRoots = () => [...this.lockedObjects].map((object) => object.container);
@@ -268,7 +335,7 @@ export class TabModuleEditorState extends TabState {
       return Math.hypot(dirX, dirY) > 1e-4 ? Math.atan2(dirY, dirX) : null;
     };
     // Camera view keys are handled here too, so they work without the canvas focused.
-    this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'x', ...CAMERA_VIEW_PRESETS.map((preset) => preset.shortcut)]);
+    this.ui3DRenderer.reserveKeys(['f', 'q', 'w', 'e', 'r', 'b', 'x', ...CAMERA_VIEW_PRESETS.map((preset) => preset.shortcut)]);
     this.ui3DRenderer.setFlyNavigation(true);
     // The fly speed is kept between sessions; save it once a fly ends.
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onFlyChange', () => {
@@ -307,6 +374,7 @@ export class TabModuleEditorState extends TabState {
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onBeforeRender', this.animate.bind(this));
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onMouseDown', this.onMouseDown.bind(this));
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onMouseMove', this.onMouseMove.bind(this));
+    this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onMouseUp', this.onMouseUp.bind(this));
     this.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>('onSelect', this.onSelect.bind(this));
     
     // Listen for keyboard events (Delete key to remove selected object)
@@ -400,8 +468,8 @@ export class TabModuleEditorState extends TabState {
     }
 
     this.initEditorKernel();
-    // Sync tool service / selection flags for the default Place mode.
-    this.setControlMode(TabModuleEditorControlMode.ADD_GAME_OBJECT);
+    // Open on Select, as other editors do: clicks pick, nothing is placed until a blueprint is armed.
+    this.setControlMode(TabModuleEditorControlMode.SELECT);
   }
 
   private initEditorKernel(): void {
@@ -523,6 +591,15 @@ export class TabModuleEditorState extends TabState {
       case 'compile-scripts':
         await executeCommand('forge.project.compileAllNss');
         break;
+      case 'edit-path':
+        this.editAreaPath();
+        break;
+      case 'generate-path':
+        this.generateAreaPathFromWalkmesh();
+        break;
+      case 'generate-map':
+        this.generateAreaMapFromWalkmesh();
+        break;
     }
     await this.validateModule();
   }
@@ -613,13 +690,14 @@ export class TabModuleEditorState extends TabState {
       this.ui3DRenderer.canvas,
       rect,
     );
-    if (hits.length) {
-      this.selectionService.selectMany(hits, additive);
-      this.selectedGameObjects = [...this.selectionService.objects];
-      this.selectedGameObject = this.selectionService.primaryObject;
-      this.ui3DRenderer.sceneGraphManager?.syncSelectionFromGameObjects(this.selectedGameObjects);
-      this.syncSelectionHighlights();
-      this.processEventListener("onSelectionChanged", [this.selectedGameObject, this.selectedGameObjects]);
+    if (additive) {
+      // Shift adds to what is already selected.
+      if (hits.length) {
+        this.selectGameObjects([...new Set([...this.selectedGameObjects, ...hits])]);
+      }
+    } else {
+      // A box over nothing clears the selection, as a click on empty floor does.
+      this.selectGameObjects(hits);
     }
     return hits;
   }
@@ -708,6 +786,13 @@ export class TabModuleEditorState extends TabState {
       if(this.groundMesh?.visible && this.groundMesh.parent){
         lines.grid(2500, 100, this.groundColor.getHex('srgb-linear'));
       }
+      this.drawSnapGrid(lines);
+      this.drawPathLinks(lines);
+      this.drawRoomDoorways(lines);
+      const area = this.module?.area;
+      for(const object of [...(area?.triggers || []), ...(area?.encounters || [])]){
+        object.gpuOutline(lines);
+      }
       const entry = this.entryMarker;
       if(entry && shown(entry) && entry.parent){
         entry.updateWorldMatrix(true, false);
@@ -724,13 +809,84 @@ export class TabModuleEditorState extends TabState {
     this.ui3DRenderer.gpuHighlights.set('module', () => this.highlightService.gpuHighlights());
   }
 
+  /**
+   * While an object is moved with position snap on, the cells it snaps to:
+   * a small world-aligned grid at the snap step around it, at its height,
+   * with whole metres drawn brighter.
+   */
+  private drawSnapGrid(lines: KotOR.LineBuilder): void {
+    const controls = this.ui3DRenderer?.transformControls as any;
+    const step: number | null = controls?.translationSnap ?? null;
+    const object = controls?.object;
+    if(!controls?.dragging || controls.mode !== 'translate' || controls.space !== 'world' || !step || !object){
+      return;
+    }
+    const e = object.matrixWorld.elements;
+    const half = Math.min(Math.max(step * 10, 1), step * 50);
+    const cx = Math.round(e[12] / step) * step;
+    const cy = Math.round(e[13] / step) * step;
+    const z = e[14] + 0.01;
+    const count = Math.round(half / step);
+    for(let i = -count; i <= count; i++){
+      const x = cx + i * step;
+      const y = cy + i * step;
+      const color = (value: number) => Math.abs(value - Math.round(value)) < step * 1e-3 ? 0x8fb4d8 : 0x47607a;
+      lines.segment(x, cy - half, z, x, cy + half, z, color(x));
+      lines.segment(cx - half, y, z, cx + half, y, z, color(y));
+    }
+  }
+
+  /** The floor (walkmesh, else the ground grid) under a point on the page, or null. */
+  floorPointAt(clientX: number, clientY: number): Vector3 | null {
+    const canvas = this.ui3DRenderer?.canvas;
+    if(!canvas || !this.module?.area){
+      return null;
+    }
+    const rect = canvas.getBoundingClientRect();
+    if(!rect.width || !rect.height) return null;
+    const ndc = new Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const raycaster = this.ui3DRenderer.raycaster;
+    raycaster.setFromCamera(ndc, this.ui3DRenderer.currentCamera ?? this.ui3DRenderer.camera);
+    const hit = this.module.area.raycastWalkmeshes(raycaster);
+    if(hit) return hit.point.clone();
+    const point = raycaster.ray.intersectPlane(this.groundPlane, new Vector3());
+    const groundHalf = TabModuleEditorState.GROUND_HALF_SIZE;
+    return point && Math.abs(point.x) <= groundHalf && Math.abs(point.y) <= groundHalf ? point : null;
+  }
+
+  /** The floor point under the cursor, for the status strip (null off the floor or outside the viewport). */
+  cursorWorld: Vector3 | null = null;
+  #cursorClient: { x: number; y: number } | null = null;
+  #cursorFrame = 0;
+
+  /** Follow the cursor's floor point, once a frame. */
+  private trackCursor(event: MouseEvent): void {
+    this.#cursorClient = event.target === this.ui3DRenderer.canvas ? { x: event.clientX, y: event.clientY } : null;
+    if(this.#cursorFrame) return;
+    this.#cursorFrame = requestAnimationFrame(() => {
+      this.#cursorFrame = 0;
+      const at = this.#cursorClient;
+      this.cursorWorld = at ? this.floorPointAt(at.x, at.y) : null;
+      this.processEventListener('onCursorChanged', [this.cursorWorld]);
+    });
+  }
+
   private moduleGpuMarkers(shown: (object: KotOR.Gpu.Node) => boolean): KotOR.ForgeMarker[] {
     const markers: KotOR.ForgeMarker[] = [];
     const area = this.module?.area;
     if(area){
       for(const list of [area.waypoints, area.items, area.stores, area.sounds, area.triggers, area.encounters, area.cameras]){
         for(const object of list as ForgeGameObject[]){
-          for(const marker of object.gpuMarkers()) markers.push(marker);
+          // A selected object with no model to outline shows its selection on its helper.
+          const selected = this.selectedGameObjects.includes(object) && !this.highlightService.getMeshCount(object);
+          for(const marker of object.gpuMarkers()){
+            markers.push(selected && marker.key === object && marker.wireframe
+              ? { ...marker, color: HIGHLIGHT_SELECTED_COLOR, opacity: 1 }
+              : marker);
+          }
         }
       }
     }
@@ -749,9 +905,19 @@ export class TabModuleEditorState extends TabState {
     }
     const overlay = this.pathOverlayGroup;
     if(overlay.parent && shown(overlay)){
-      for(const child of overlay.children){
-        markers.push({ key: child, position: child.position, radius: 0.2, color: 0xffcc66, opacity: 0.7, onTop: true, pickable: false });
-      }
+      const editing = this.controlMode === TabModuleEditorControlMode.PATH_EDIT;
+      overlay.children.forEach((child, index) => {
+        const selected = editing && index === this.selectedPathPoint;
+        markers.push({
+          key: child,
+          position: { x: child.position.x, y: child.position.y, z: child.position.z + PATH_POINT_LIFT },
+          radius: selected ? 0.18 : 0.12,
+          color: selected ? PATH_POINT_SELECTED_COLOR : PATH_POINT_COLOR,
+          opacity: editing ? 1 : 0.7,
+          onTop: true,
+          pickable: false,
+        });
+      });
     }
     return markers;
   }
@@ -819,6 +985,24 @@ export class TabModuleEditorState extends TabState {
     this.setObjectTypeVisible(type, !this.isObjectTypeVisible(type));
   }
 
+  /** Whether an editor aid (ground grid, entry marker, path points) is drawn. */
+  isSceneLayerVisible(layer: EditorAidLayer): boolean {
+    return this.visibilityService.isLayerVisible(layer);
+  }
+
+  setSceneLayerVisible(layer: EditorAidLayer, visible: boolean): void {
+    this.visibilityService.setLayerVisible(layer, visible);
+    this.applySceneLayerVisibility();
+    this.processEventListener("onVisibilityChanged", [layer, visible]);
+  }
+
+  /** Show or hide the editor aids to match their layers. */
+  private applySceneLayerVisibility(): void {
+    if(this.groundMesh) this.groundMesh.visible = this.isSceneLayerVisible('grid');
+    if(this.entryMarker) this.entryMarker.visible = !!this.module && this.isSceneLayerVisible('entry');
+    this.pathOverlayGroup.visible = this.isSceneLayerVisible('paths');
+  }
+
   remove(options?: { skipUnsavedConfirm?: boolean }){
     const project = ForgeState.project instanceof Project ? ForgeState.project : undefined;
     super.remove(options);
@@ -857,6 +1041,10 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     this.applySnapToControls();
+    if(this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
+      if((this.ui3DRenderer.transformControls as any).dragging) this.syncSelectedPathPointFromNode();
+      return;
+    }
     if(this.selectedEntryPoint && this.module){
       if((this.ui3DRenderer.transformControls as any).dragging){
         this.keepFollowersOnFloor();
@@ -883,6 +1071,7 @@ export class TabModuleEditorState extends TabState {
     // (attach/detach also fires `change` and must not invent a zeroed layout).
     const dragging = !!(this.ui3DRenderer.transformControls as any).dragging;
     if(dragging && this.selectedGameObject instanceof ForgeRoom && this.module?.area){
+      this.snapRoomToDoorway(this.selectedGameObject);
       this.module.area.ensureLayout();
       this.module.area.syncLayoutAndVisInMemory();
     }
@@ -892,6 +1081,23 @@ export class TabModuleEditorState extends TabState {
       this.keepFollowersOnFloor();
       this.updateFile({ coalesceKey: 'transform' });
     }
+  }
+
+  /**
+   * While one room is dragged, set it doorway to doorway with another room's
+   * doorway when one of its own comes close to one that matches.
+   */
+  private snapRoomToDoorway(room: ForgeRoom): void {
+    const area = this.module?.area;
+    if(!area || !room.walkmesh || this.selectedGameObjects.length > 1) return;
+    const index = area.rooms.indexOf(room);
+    const others = (area.roomLinks?.doorways ?? []).filter((doorway) => doorway.room !== index);
+    const move = doorwaySnap({ walkmesh: room.walkmesh, doorways: room.doorways, offset: room.walkmeshOffset() }, others);
+    if(!move) return;
+    room.position.x += move.x;
+    room.position.y += move.y;
+    room.position.z += move.z;
+    room.container?.updateMatrixWorld(true);
   }
 
   /** Height of the first room walkmesh below (x, y, fromZ), or null if there is none. */
@@ -1013,8 +1219,15 @@ export class TabModuleEditorState extends TabState {
       this.updateFile({ coalesceKey: 'rotate-key', label: 'Rotate Module Entry' });
       return 1;
     }
-    const objects = (this.selectedGameObjects.length ? this.selectedGameObjects : [this.selectedGameObject])
-      .filter((object): object is ForgeGameObject => !!object && !(object instanceof ForgeRoom));
+    const selected = (this.selectedGameObjects.length ? this.selectedGameObjects : [this.selectedGameObject])
+      .filter((object): object is ForgeGameObject => !!object);
+    const objects = selected.filter((object) => !(object instanceof ForgeRoom));
+    if(!objects.length && selected.length){
+      // Rooms only turn a quarter at a time; a smaller step still turns them one.
+      const quarters = Math.abs(degrees) % 90 === 0 ? degrees / 90 : Math.sign(degrees);
+      void this.turnSelectedRooms(quarters);
+      return selected.length;
+    }
     for(const object of objects){
       object.container.rotateOnWorldAxis(UP_AXIS, radians);
       if(object instanceof ForgeCamera){
@@ -1032,6 +1245,33 @@ export class TabModuleEditorState extends TabState {
     }
     this.updateFile({ coalesceKey: 'rotate-key', label: `Rotate ${this.selectionHistoryName(objects)}` });
     return objects.length;
+  }
+
+  /**
+   * Turn each selected room a number of quarter turns counter-clockwise
+   * where it stands. The game can't turn rooms in the layout, so the turn
+   * goes into each room's model and walkmesh, saved with the project.
+   */
+  async turnSelectedRooms(quarterTurns: number): Promise<number> {
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW || !Math.round(quarterTurns)) return 0;
+    const rooms = [...new Set((this.selectedGameObjects.length ? this.selectedGameObjects : [this.selectedGameObject])
+      .filter((object): object is ForgeRoom => object instanceof ForgeRoom))];
+    const turned: ForgeRoom[] = [];
+    const failed: string[] = [];
+    for(const room of rooms){
+      try{
+        if(await room.turnRoom(quarterTurns)) turned.push(room);
+      }catch(e){
+        failed.push(`${room.roomName}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    if(failed.length){
+      window.alert(`Couldn't turn ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
+    }
+    if(!turned.length) return 0;
+    const direction = ((Math.round(quarterTurns) % 4) + 4) % 4 === 3 ? 'Right' : 'Left';
+    this.updateFile({ label: `Turn ${this.selectionHistoryName(turned)} ${direction}` });
+    return turned.length;
   }
 
   private beginMultiSelectTransformTracking(): void {
@@ -1089,14 +1329,22 @@ export class TabModuleEditorState extends TabState {
   }
 
   onMouseMove(event: MouseEvent){
+    if(this.tabMode !== ModuleEditorTabMode.PREVIEW){
+      this.trackCursor(event);
+    }
     // Update ghost preview only when mouse moves
     if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
       this.previewAimed = true;
       this.updateGhostPreview();
     }
+    if(this.controlMode === TabModuleEditorControlMode.WALKMESH_PAINT && this.tabMode !== ModuleEditorTabMode.PREVIEW){
+      this.onPaintMouseMove(event);
+    }
     // Hover outline: only while no button is held (not during orbit, pan or gizmo drags).
     if(
       this.controlMode !== TabModuleEditorControlMode.ADD_GAME_OBJECT &&
+      this.controlMode !== TabModuleEditorControlMode.PATH_EDIT &&
+      this.controlMode !== TabModuleEditorControlMode.WALKMESH_PAINT &&
       this.tabMode !== ModuleEditorTabMode.PREVIEW &&
       event.buttons === 0 &&
       event.target === this.ui3DRenderer.canvas
@@ -1245,6 +1493,14 @@ export class TabModuleEditorState extends TabState {
     if(event.button !== 0 || !this.ui3DRenderer.canvas){ // Left mouse button only
       return;
     }
+    if(this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
+      this.onPathMouseDown(event);
+      return;
+    }
+    if(this.controlMode === TabModuleEditorControlMode.WALKMESH_PAINT){
+      this.onPaintMouseDown(event);
+      return;
+    }
 
     // Handle placement when in ADD_GAME_OBJECT mode
     if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT && this.selectedGameObjectType && this.module?.area){
@@ -1258,6 +1514,16 @@ export class TabModuleEditorState extends TabState {
     // if(this.controlMode === TabModuleEditorControlMode.SELECT){
     // this.ui3DRenderer.selectObject(undefined);
     // }
+  }
+
+  onMouseUp(event: MouseEvent){
+    if(this.tabMode === ModuleEditorTabMode.PREVIEW) return;
+    if(this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
+      this.onPathMouseUp(event);
+    }
+    if(this.controlMode === TabModuleEditorControlMode.WALKMESH_PAINT){
+      this.endPaintStroke();
+    }
   }
 
   setControlMode(mode: TabModuleEditorControlMode){
@@ -1281,21 +1547,48 @@ export class TabModuleEditorState extends TabState {
     const isSelectModeTool = 
       mode === TabModuleEditorControlMode.SELECT;
     const isPlaceMode = mode === TabModuleEditorControlMode.ADD_GAME_OBJECT;
+    const isPathMode = mode === TabModuleEditorControlMode.PATH_EDIT;
+    const isPaintMode = mode === TabModuleEditorControlMode.WALKMESH_PAINT;
     
     // Detach transform controls when not in SELECT mode
     if(!isTransformTool && !isSelectModeTool){
       this.selectedGameObject = undefined;
       this.selectedGameObjects = [];
+      this.selectedEntryPoint = false;
       this.ui3DRenderer.transformControls?.detach();
+      this.syncSelectionHighlights();
+      this.ui3DRenderer.sceneGraphManager?.syncSelectionFromGameObjects([]);
+      this.processEventListener('onSelectionChanged', [undefined, []]);
+    }
+    if(!isPathMode && this.selectedPathPoint >= 0){
+      // Leaving the Path tool takes the handle off its point.
+      if(this.pathOverlayGroup.children.includes(this.ui3DRenderer.transformControls?.object as KotOR.Gpu.Node)){
+        this.ui3DRenderer.transformControls.detach();
+      }
+      this.selectedPathPoint = -1;
+    }
+    if(!isPathMode) this.pathNotice = '';
+
+    // Select only picks: the move/rotate handle shows (and drags) with those tools.
+    if(this.ui3DRenderer.transformControls){
+      this.ui3DRenderer.transformControls.enabled = isTransformTool || isPathMode;
     }
 
     // Place mode owns left-click for placement; skip viewport picks (rooms would steal clicks).
-    this.ui3DRenderer.disableSelection = isPlaceMode;
+    this.ui3DRenderer.disableSelection = isPlaceMode || isPathMode || isPaintMode;
 
-    // Select + marquee owns left-drag; camera uses middle/right or Alt+left.
+    // Select + marquee and the walkmesh brush own left-drag; camera uses middle/right or Alt+left.
     this.ui3DRenderer.setOrbitSelectFriendly(
-      isSelectModeTool && forgeModuleSettings.get().marqueeSelect,
+      (isSelectModeTool && forgeModuleSettings.get().marqueeSelect) || isPaintMode,
     );
+    if(isPaintMode){
+      // The brush paints what it shows.
+      if(!this.isObjectTypeVisible(ObjectType.WALKMESH)) this.setObjectTypeVisible(ObjectType.WALKMESH, true);
+      this.paintWalkIndex = this.paintWalkIndex >= 0 ? this.paintWalkIndex : defaultPaintMaterial();
+    }else{
+      this.endPaintStroke();
+      this.setPaintHover(null);
+    }
 
     if(mode === TabModuleEditorControlMode.TRANSFORM_CONTROL){
       if(this.ui3DRenderer.transformControls){
@@ -1312,6 +1605,10 @@ export class TabModuleEditorState extends TabState {
     } else if(mode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
       this.toolService.setTool(EditorTool.PLACE);
       this.toolService.setMode(EditorMode.PLACE);
+    } else if(isPathMode){
+      this.toolService.setTool(EditorTool.PATH);
+    } else if(isPaintMode){
+      this.toolService.setTool(EditorTool.PAINT);
     } else {
       this.toolService.setTool(EditorTool.SELECT);
       this.toolService.setMode(EditorMode.EDIT);
@@ -1324,8 +1621,12 @@ export class TabModuleEditorState extends TabState {
     if(this.tabMode === ModuleEditorTabMode.PREVIEW){
       return;
     }
-    // Place mode: no viewport selection (rooms especially would steal placement clicks).
-    if(this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
+    // Place and Path: no viewport selection (rooms especially would steal their clicks).
+    if(
+      this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT ||
+      this.controlMode === TabModuleEditorControlMode.PATH_EDIT ||
+      this.controlMode === TabModuleEditorControlMode.WALKMESH_PAINT
+    ){
       return;
     }
     if(isSceneNode(gameObject)){
@@ -1353,7 +1654,6 @@ export class TabModuleEditorState extends TabState {
         // Attach transform controls to the handle root (not fill/outline child)
         this.ui3DRenderer.transformControls.detach();
         this.ui3DRenderer.transformControls.attach(handleRoot);
-        this.ui3DRenderer.transformControls.size = 0.25;
         return;
       }
     }
@@ -1453,6 +1753,21 @@ export class TabModuleEditorState extends TabState {
     if(this.tabMode === ModuleEditorTabMode.PREVIEW){
       return;
     }
+    if(this.controlMode === TabModuleEditorControlMode.PATH_EDIT && !(event.ctrlKey || event.metaKey || event.altKey)){
+      if(event.key === 'Escape'){
+        // Esc clears the point, then leaves the Path tool.
+        event.preventDefault();
+        if(this.selectedPathPoint >= 0) this.selectPathPoint(-1);
+        else this.setControlMode(TabModuleEditorControlMode.SELECT);
+        return;
+      }
+      if((event.key === 'Delete' || event.key === 'Backspace') && this.selectedPathPoint >= 0){
+        event.preventDefault();
+        event.stopPropagation();
+        this.deleteSelectedPathPoint();
+        return;
+      }
+    }
     if(event.key === 'Escape' && this.controlMode === TabModuleEditorControlMode.ADD_GAME_OBJECT){
       event.preventDefault();
       event.stopPropagation();
@@ -1499,6 +1814,10 @@ export class TabModuleEditorState extends TabState {
       this.setControlMode(TabModuleEditorControlMode.TRANSFORM_CONTROL);
     }else if(key === 'e'){
       this.setControlMode(TabModuleEditorControlMode.ROTATE_CONTROL);
+    }else if(key === 'r'){
+      this.editAreaPath();
+    }else if(key === 'b'){
+      this.setControlMode(TabModuleEditorControlMode.WALKMESH_PAINT);
     }else if(key === 'f'){
       event.preventDefault();
       if(event.shiftKey){
@@ -1640,6 +1959,10 @@ export class TabModuleEditorState extends TabState {
     ){
       this.setControlMode(TabModuleEditorControlMode.SELECT);
     }
+    // Picking an object (scene tree, problems list) in the Path tool leaves it for Select.
+    if(gameObject && this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
+      this.setControlMode(TabModuleEditorControlMode.SELECT);
+    }
     const previous = this.selectedGameObject;
     this.selectedGameObject = gameObject;
     if(gameObject && additive){
@@ -1684,14 +2007,19 @@ export class TabModuleEditorState extends TabState {
         this.setControlMode(TabModuleEditorControlMode.TRANSFORM_CONTROL);
       }
       this.ui3DRenderer.transformControls.attach(gameObject.container);
-      this.ui3DRenderer.transformControls.size = 0.5;
       this.updateTransformControlHelpers(gameObject);
       this.beginMultiSelectTransformTracking();
     }
     this.ui3DRenderer.sceneGraphManager?.syncSelectionFromGameObjects(this.selectedGameObjects);
     this.selectionService.selectMany(this.selectedGameObjects, false);
     this.syncSelectionHighlights();
+    this.recordBaselineSelection();
     this.processEventListener('onSelectionChanged', [gameObject, this.selectedGameObjects]);
+  }
+
+  /** The next recorded edit undoes back to the selection as it is now. */
+  private recordBaselineSelection(): void {
+    if(this.undoBaseline) this.undoBaseline.selection = this.selectionSlots();
   }
 
   /** Idle outlines for all dynamics; strengthen the current selection. */
@@ -2027,6 +2355,21 @@ export class TabModuleEditorState extends TabState {
   }
 
   /** Select every object in the area except rooms, and those hidden or locked. */
+  /**
+   * Select exactly these objects (none clears), through the same path as a
+   * click so the gizmo, vertex handles, tree and outlines all follow.
+   */
+  selectGameObjects(objects: ForgeGameObject[]): void {
+    if(!objects.length){
+      this.selectGameObject(undefined);
+      return;
+    }
+    this.selectGameObject(objects[0]);
+    for(let i = 1; i < objects.length; i++){
+      this.selectGameObject(objects[i], true);
+    }
+  }
+
   selectAllObjects(): void {
     const area = this.module?.area;
     if(!area) return;
@@ -2036,10 +2379,18 @@ export class TabModuleEditorState extends TabState {
       objects.push(...(area[list] as ForgeGameObject[]).filter((object) => !this.isObjectHidden(object) && !this.isObjectLocked(object)));
     }
     if(!objects.length) return;
-    this.selectGameObject(objects[0]);
-    for(let i = 1; i < objects.length; i++){
-      this.selectGameObject(objects[i], true);
-    }
+    this.selectGameObjects(objects);
+  }
+
+  /**
+   * Whether Duplicate has anything to copy: rooms come from the layout and
+   * are added with Add Room, so a selection of only rooms has nothing.
+   */
+  canDuplicateSelection(): boolean {
+    const objects = this.selectedGameObjects.length
+      ? this.selectedGameObjects
+      : (this.selectedGameObject ? [this.selectedGameObject] : []);
+    return objects.some((object) => !(object instanceof ForgeRoom));
   }
 
   duplicateSelectedGameObjects(): void {
@@ -2073,6 +2424,7 @@ export class TabModuleEditorState extends TabState {
     this.beginMultiSelectTransformTracking();
     this.ui3DRenderer.sceneGraphManager?.syncSelectionFromGameObjects(clones);
     this.syncSelectionHighlights();
+    this.recordBaselineSelection();
     this.processEventListener('onSelectionChanged', [clones[0], clones]);
   }
 
@@ -2293,7 +2645,8 @@ export class TabModuleEditorState extends TabState {
     await this.module.load();
     this.rebuildAreaHighlights();
     this.updateEntryMarker();
-    await this.refreshPathOverlay();
+    await this.loadAreaPath();
+    await this.loadAreaMapImage();
     this.focusCameraOnModuleEntry();
     this.resetUndoBaseline();
     this.savedState = this.undoBaseline;
@@ -2301,40 +2654,56 @@ export class TabModuleEditorState extends TabState {
     return true;
   }
 
-  /** Read-only PTH markers in the module viewport (deep edit stays in PTH tab). */
-  async refreshPathOverlay(): Promise<void> {
-    while(this.pathOverlayGroup.children.length){
-      this.pathOverlayGroup.children[this.pathOverlayGroup.children.length - 1].removeFromParent();
-    }
+  /**
+   * The area's path: the project's .pth, else the game's, else none. Its
+   * points take their height from the floor under them (the file has none).
+   */
+  async loadAreaPath(): Promise<void> {
     const area = this.module?.area;
     if(!area){
       return;
     }
     const resref = area.getLayoutResRef();
-    const filename = `${resref}.pth`;
+    let buffer: Uint8Array | undefined;
     try{
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      if(!(await ProjectFileSystem.exists(filename))){
-        return;
-      }
-      const buffer = await ProjectFileSystem.readFile(filename);
-      if(!buffer){
-        return;
-      }
-      const gff = new KotOR.GFFObject(buffer);
-      const pathPoints = gff.getFieldByLabel('Path_Points')?.getChildStructs() || [];
-      for(let i = 0; i < pathPoints.length; i++){
-        const point = KotOR.PathPoint.FromGFFStruct(pathPoints[i]);
-        // Drawn as an always-on-top sphere (see moduleGpuMarkers).
-        const marker = new KotOR.Gpu.Node();
-        marker.position.copy(point.vector);
-        marker.position.z += 0.15;
-        marker.name = `pth-point-${i}`;
-        this.pathOverlayGroup.add(marker);
+      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(`${resref}.pth`)){
+        buffer = await ProjectFileSystem.readFile(`${resref}.pth`);
       }
     }catch(e){
-      console.warn('Failed to load path overlay', e);
+      console.warn('Failed to read the project path file', e);
     }
+    if(!buffer?.length && resref){
+      try{
+        buffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.pth, resref);
+      }catch{
+        buffer = undefined;
+      }
+    }
+    try{
+      area.path = buffer?.length ? ForgeAreaPath.fromBuffer(buffer) : null;
+    }catch(e){
+      console.warn('Failed to read the area path', e);
+      area.path = null;
+    }
+    this.placePathOnFloor();
+    this.selectedPathPoint = -1;
+    this.syncPathNodes();
+  }
+
+  /** Set each path point's height from the floor under it (the entry height where there is none). */
+  private placePathOnFloor(points?: AreaPathPoint[]): void {
+    const path = this.module?.area?.path;
+    if(!path) return;
+    for(const point of points ?? path.points){
+      point.z = this.pathFloorZ(point.x, point.y, point.z);
+    }
+  }
+
+  /** The floor under (x, y): the walkmesh nearest below `nearZ` (from the top when unknown). */
+  private pathFloorZ(x: number, y: number, nearZ?: number): number {
+    const from = nearZ !== undefined && nearZ !== 0 ? nearZ + 1.5 : 1000;
+    return this.castFloorDown(x, y, from) ?? this.castFloorDown(x, y, 1000) ?? this.module?.entryZ ?? 0;
   }
 
   /**
@@ -2398,7 +2767,7 @@ export class TabModuleEditorState extends TabState {
     }
     this.entryMarker.position.set(this.module.entryX, this.module.entryY, this.module.entryZ);
     this.entryMarker.rotation.z = Math.atan2(this.module.entryDirectionY, this.module.entryDirectionX);
-    this.entryMarker.visible = true;
+    this.entryMarker.visible = this.isSceneLayerVisible('entry');
   }
 
   setEntryFromSelection(): void {
@@ -2534,6 +2903,577 @@ export class TabModuleEditorState extends TabState {
     return wp;
   }
 
+  /**
+   * A waypoint for arriving through a transition: beside the door or
+   * trigger, on floor, on the side toward the module entry, facing away from
+   * it. Another module's transition back names its tag.
+   */
+  /**
+   * Point a GIT camera the way the viewport looks: its lens goes where the
+   * viewport camera is, with the same heading, tilt and field of view.
+   */
+  matchCameraToView(camera: ForgeCamera): boolean {
+    const view = this.ui3DRenderer?.camera;
+    if(!view || !camera.perspectiveCamera) return false;
+    view.updateWorldMatrix(true, false);
+    const eye = new Vector3();
+    const dir = new Vector3();
+    view.getWorldPosition(eye);
+    view.getWorldDirection(dir);
+    // A GIT camera looks along +Y turned by its yaw, tilted up from straight down by its pitch.
+    camera.pitch = MathUtils.radToDeg(Math.acos(MathUtils.clamp(-dir.z, -1, 1)));
+    camera.rotation.reorder('YZX');
+    camera.rotation.x = MathUtils.degToRad(camera.pitch);
+    camera.rotation.z = Math.atan2(-dir.x, dir.y);
+    camera.syncAuthoredFieldsFromDisplayPose();
+    const fov = Number((view as any).fov);
+    if(Number.isFinite(fov) && fov > 1) camera.fov = Math.round(fov * 10) / 10;
+    // The lens sits Height above the camera's origin, turned with it; move the origin so the lens lands on the eye.
+    camera.container.updateWorldMatrix(true, true);
+    const lens = new Vector3();
+    camera.perspectiveCamera.getWorldPosition(lens);
+    camera.position.add(eye.sub(lens));
+    camera.container.updateWorldMatrix(true, true);
+    camera.updateBoundingBox();
+    this.updateFile({ label: `Match ${camera.getEditorName()} to View` });
+    return true;
+  }
+
+  /** Put the viewport where a GIT camera is, looking the way it looks. */
+  viewThroughCamera(camera: ForgeCamera): boolean {
+    const view = this.ui3DRenderer?.camera;
+    const controls = this.ui3DRenderer?.orbitControls;
+    if(!view || !camera.perspectiveCamera) return false;
+    camera.container.updateWorldMatrix(true, true);
+    const eye = new Vector3();
+    const dir = new Vector3();
+    camera.perspectiveCamera.getWorldPosition(eye);
+    camera.perspectiveCamera.getWorldDirection(dir);
+    const target = eye.clone().addScaledVector(dir, 5);
+    view.up.set(0, 0, 1);
+    view.position.copy(eye);
+    view.lookAt(target);
+    if(controls){
+      controls.target.copy(target);
+      controls.update();
+    }
+    return true;
+  }
+
+  /** Light the viewport with the editor's lighting, or the area's by day or night. */
+  setAreaLookMode(mode: AreaLookMode): void {
+    this.areaLookMode = mode;
+    this.processEventListener('onAreaLookChanged', [mode]);
+  }
+
+  addArrivalWaypoint(source: ForgeGameObject): ForgeWaypoint | undefined {
+    const area = this.module?.area;
+    if(!area) return undefined;
+    const created = this.createGameObject(GameObjectType.WAYPOINT);
+    if(!(created instanceof ForgeWaypoint)) return undefined;
+    const wp = created;
+    // The stock waypoint blueprint both games ship.
+    wp.templateResRef = 'sw_waypoint001';
+    const from = String((source as any).linkedToModule || '').trim().toLowerCase();
+    wp.tag = this.allocateUniqueWaypointTag(from ? `from_${from}` : `from_${String((source as any).tag || 'transition').toLowerCase()}`);
+    // A trigger's points are relative to its position.
+    let cx = source.position.x, cy = source.position.y;
+    const vertices: Vector3[] | undefined = (source as any).vertices;
+    if(Array.isArray(vertices) && vertices.length){
+      const cos = Math.cos(source.rotation.z), sin = Math.sin(source.rotation.z);
+      let sx = 0, sy = 0;
+      for(const v of vertices){
+        sx += v.x * cos - v.y * sin;
+        sy += v.x * sin + v.y * cos;
+      }
+      cx += sx / vertices.length;
+      cy += sy / vertices.length;
+    }
+    const entry = { x: this.module!.entryX, y: this.module!.entryY };
+    let best: { x: number; y: number; z: number; angle: number } | undefined;
+    let bestDistance = Infinity;
+    for(let k = 0; k < 16; k++){
+      const angle = (k / 16) * Math.PI * 2;
+      const x = cx + Math.cos(angle) * 2.5, y = cy + Math.sin(angle) * 2.5;
+      const z = this.castFloorDown(x, y, source.position.z + 3);
+      if(z === null) continue;
+      const distance = Math.hypot(x - entry.x, y - entry.y);
+      if(distance < bestDistance){
+        bestDistance = distance;
+        best = { x, y, z, angle };
+      }
+    }
+    wp.position.set(best?.x ?? cx, best?.y ?? cy, best?.z ?? source.position.z);
+    wp.rotation.z = best?.angle ?? 0;
+    area.attachObject(wp);
+    void wp.load().catch((e) => console.warn('addArrivalWaypoint: failed to load waypoint', e));
+    wp.container.updateMatrixWorld(true);
+    this.selectGameObject(wp);
+    this.updateFile({ label: `Add Arrival Waypoint ${wp.tag}` });
+    return wp;
+  }
+
+  // --- Area path (.pth) editing ---------------------------------------------
+
+  /** The selected path point (Path tool), or -1. */
+  selectedPathPoint = -1;
+  /** Where a left press started in the Path tool, to tell a click from a camera drag. */
+  #pathPress: { x: number; y: number; onGizmo: boolean } | null = null;
+
+  /** Path points are picked within this many CSS pixels of the cursor. */
+  static readonly PATH_PICK_RADIUS = 12;
+
+  /** The area's path, creating an empty one when it has none. */
+  ensureAreaPath(): ForgeAreaPath | null {
+    const area = this.module?.area;
+    if(!area) return null;
+    if(!area.path) area.path = new ForgeAreaPath();
+    return area.path;
+  }
+
+  /** Start the Path tool, making the area a path first when it has none. */
+  editAreaPath(): void {
+    if(!this.module?.area) return;
+    const created = !this.module.area.path;
+    this.ensureAreaPath();
+    if(created){
+      this.syncPathNodes();
+      this.updateFile({ label: 'Create Path' });
+    }
+    if(!this.isSceneLayerVisible('paths')) this.setSceneLayerVisible('paths', true);
+    this.setControlMode(TabModuleEditorControlMode.PATH_EDIT);
+  }
+
+  /** What the last path generation did, shown in the Path tool until it is left. */
+  pathNotice = '';
+
+  /** The walkable floor of every room walkmesh, in area space. */
+  private walkableFloorTriangles(): PathFloorTriangle[] {
+    const triangles: PathFloorTriangle[] = [];
+    const v = new Vector3();
+    for(const room of this.module?.area?.getWalkmeshRooms() ?? []){
+      const wok = room.walkmesh;
+      if(!wok) continue;
+      const matrix = room.walkmeshWorldMatrix();
+      const at = (index: number): AreaPathPoint => {
+        v.copy(wok.vertices[index]).applyMatrix4(matrix);
+        return { x: v.x, y: v.y, z: v.z };
+      };
+      for(const face of wok.walkableFaces){
+        triangles.push({ a: at(face.a), b: at(face.b), c: at(face.c) });
+      }
+    }
+    return triangles;
+  }
+
+  /**
+   * Replace the area's path with one built from its room walkmeshes: a point
+   * off each corner the floor turns around, linked to those it can see.
+   * One undo step; the Path tool opens on the result.
+   */
+  generateAreaPathFromWalkmesh(): boolean {
+    const area = this.module?.area;
+    if(!area) return false;
+    const triangles = this.walkableFloorTriangles();
+    if(!triangles.length){
+      this.pathNotice = 'No room walkmeshes are loaded, so there is no floor to build a path on.';
+      this.editAreaPath();
+      this.processEventListener('onPathChanged', [this.selectedPathPoint]);
+      return false;
+    }
+    // Only floor someone can get to needs a path: the spawn point and
+    // everything placed in the area mark where that is.
+    const occupied = [
+      { x: this.module.entryX, y: this.module.entryY, z: this.module.entryZ },
+      ...[
+        ...(area.creatures || []),
+        ...(area.doors || []),
+        ...(area.placeables || []),
+        ...(area.waypoints || []),
+        ...(area.triggers || []),
+        ...(area.encounters || []),
+        ...(area.stores || []),
+      ].map((object) => ({ x: object.position.x, y: object.position.y, z: object.position.z })),
+    ];
+    const { path } = generateAreaPath(triangles, { occupied });
+    const had = area.path?.points.length ?? 0;
+    area.path = path;
+    this.selectedPathPoint = -1;
+    this.ui3DRenderer?.transformControls?.detach();
+    this.placePathOnFloor();
+    this.syncPathNodes();
+    this.updateFile({ label: 'Generate Path' });
+    this.pathNotice = path.points.length
+      ? `Generated ${path.points.length} points and ${path.links.length} links from the walkmesh${had ? ` (replacing ${had} points; undo brings them back)` : ''}.`
+      : 'No floor wide enough to walk was found near the spawn point or placed objects, so the path is empty.';
+    this.editAreaPath();
+    this.processEventListener('onPathChanged', [this.selectedPathPoint]);
+    return true;
+  }
+
+  /** The area map's texture name: lbl_map and the area's name, as the game looks it up. */
+  areaMapResRef(): string {
+    return `lbl_map${this.module?.area?.getLayoutResRef() ?? ''}`.toLowerCase();
+  }
+
+  /** The project's map image for the area, when it has one (the game's own maps stay in the game). */
+  async loadAreaMapImage(): Promise<void> {
+    const area = this.module?.area;
+    if(!area) return;
+    area.mapImage = undefined;
+    try{
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      const file = `${this.areaMapResRef()}.tga`;
+      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(file)){
+        area.mapImage = await ProjectFileSystem.readFile(file);
+      }
+    }catch(e){
+      console.warn('Failed to read the project map image', e);
+    }
+  }
+
+  /** What the last map generation did, for the Area inspector. */
+  mapNotice = '';
+
+  /**
+   * Draw the in-game map from the walkmesh and set the ARE map fields to
+   * match. `northAxis` turns the map (0: +Y up, 1: -Y, 2: -X, 3: +X); omitted, the
+   * area is turned on its side when that shows it larger.
+   */
+  generateAreaMapFromWalkmesh(northAxis?: number): boolean {
+    const area = this.module?.area;
+    if(!area) return false;
+    const triangles = this.walkableFloorTriangles();
+    if(!triangles.length){
+      this.mapNotice = 'No room walkmeshes are loaded, so there is no floor to draw.';
+      this.processEventListener('onObjectsEdited', []);
+      return false;
+    }
+    // Doors that lead out of the area are marked, as on the shipped maps.
+    const markers = (area.doors || [])
+      .filter((door) => !!door.linkedTo || !!door.linkedToFlags)
+      .map((door) => ({ x: door.position.x, y: door.position.y, angle: door.rotation.z, length: 2.5 }));
+    const game = KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL ? 'tsl' : 'kotor';
+    const result = generateAreaMap(triangles, { game, northAxis, markers });
+    if(!result) return false;
+    const map = area.areaMap;
+    Object.assign(map, result.calibration);
+    if(!map.mapResX) map.setResX(30);
+    if(!map.mapZoom) map.mapZoom = 1;
+    area.mapImage = encodeTga(result.width, result.height, result.rgba);
+    this.updateFile({ label: 'Generate Map' });
+    const axis = ['+Y', '−Y', '−X', '+X'][result.calibration.northAxis];
+    this.mapNotice = `Drew ${this.areaMapResRef()}.tga from ${triangles.length} floor triangles, ${axis} up${markers.length ? `, with ${markers.length} exit${markers.length === 1 ? '' : 's'} marked` : ''}. Save to write it to the project.`;
+    return true;
+  }
+
+  /** One node per path point, at the point: the handle the gizmo moves and the marker draws at. */
+  syncPathNodes(): void {
+    const points = this.module?.area?.path?.points ?? [];
+    const group = this.pathOverlayGroup;
+    while(group.children.length > points.length){
+      group.children[group.children.length - 1].removeFromParent();
+    }
+    while(group.children.length < points.length){
+      const node = new KotOR.Gpu.Node();
+      node.userData.pathPoint = true;
+      group.add(node);
+    }
+    points.forEach((point, index) => {
+      const node = group.children[index];
+      node.name = `pth-point-${index}`;
+      node.userData.pathPointIndex = index;
+      node.position.set(point.x, point.y, point.z);
+      node.updateMatrixWorld(true);
+    });
+    this.ui3DRenderer?.noteInteraction?.();
+  }
+
+  /** Select a path point (-1 for none); the Path tool puts the move handle on it. */
+  selectPathPoint(index: number): void {
+    const path = this.module?.area?.path;
+    this.selectedPathPoint = path && index >= 0 && index < path.points.length ? index : -1;
+    const controls = this.ui3DRenderer?.transformControls;
+    if(controls && this.controlMode === TabModuleEditorControlMode.PATH_EDIT){
+      controls.detach();
+      const node = this.pathOverlayGroup.children[this.selectedPathPoint];
+      if(node){
+        controls.mode = 'translate';
+        controls.showX = true;
+        controls.showY = true;
+        controls.showZ = false;
+        controls.attach(node);
+      }
+    }
+    this.processEventListener('onPathChanged', [this.selectedPathPoint]);
+  }
+
+  /** The path point drawn within PATH_PICK_RADIUS of a point on the page (nearest first), or -1. */
+  pathPointAt(clientX: number, clientY: number): number {
+    const points = this.module?.area?.path?.points;
+    const canvas = this.ui3DRenderer?.canvas;
+    const camera = this.ui3DRenderer?.currentCamera ?? this.ui3DRenderer?.camera;
+    if(!points?.length || !canvas || !camera || !this.isSceneLayerVisible('paths')) return -1;
+    const rect = canvas.getBoundingClientRect();
+    const v = new Vector3();
+    let best = -1;
+    let bestDistance = TabModuleEditorState.PATH_PICK_RADIUS;
+    points.forEach((point, index) => {
+      v.set(point.x, point.y, point.z + PATH_POINT_LIFT).project(camera);
+      if(v.z < -1 || v.z > 1) return;
+      const x = rect.left + (v.x + 1) / 2 * rect.width;
+      const y = rect.top + (1 - v.y) / 2 * rect.height;
+      const distance = Math.hypot(x - clientX, y - clientY);
+      if(distance <= bestDistance){
+        bestDistance = distance;
+        best = index;
+      }
+    });
+    return best;
+  }
+
+  /** Add a point on the floor at `at`, linked to the selected point unless `linked` is false; selects it. */
+  addPathPoint(at: Vector3, linked: boolean = true): number {
+    const path = this.ensureAreaPath();
+    if(!path) return -1;
+    const from = linked ? this.selectedPathPoint : -1;
+    const index = path.addPoint({ x: at.x, y: at.y, z: at.z }, from >= 0 ? from : undefined);
+    this.syncPathNodes();
+    this.updateFile({ label: from >= 0 ? 'Add Linked Path Point' : 'Add Path Point' });
+    this.selectPathPoint(index);
+    return index;
+  }
+
+  /** Link two path points, or unlink them when they are linked. */
+  togglePathLink(a: number, b: number): void {
+    const path = this.module?.area?.path;
+    if(!path || a === b || !path.points[a] || !path.points[b]) return;
+    const linked = path.isLinked(a, b);
+    if(linked) path.unlink(a, b);
+    else path.link(a, b);
+    this.updateFile({ label: linked ? 'Unlink Path Points' : 'Link Path Points' });
+    this.processEventListener('onPathChanged', [this.selectedPathPoint]);
+  }
+
+  /** Delete the selected path point and its links; the point before it is selected next. */
+  deleteSelectedPathPoint(): void {
+    const path = this.module?.area?.path;
+    const index = this.selectedPathPoint;
+    if(!path || !path.removePoint(index)) return;
+    this.syncPathNodes();
+    this.updateFile({ label: 'Delete Path Point' });
+    this.selectPathPoint(path.points.length ? Math.max(0, index - 1) : -1);
+  }
+
+  /** The selected path point follows its node (the gizmo moved it in X and Y), kept on the floor. */
+  private syncSelectedPathPointFromNode(): void {
+    const point = this.module?.area?.path?.points[this.selectedPathPoint];
+    const node = this.pathOverlayGroup.children[this.selectedPathPoint];
+    if(!point || !node) return;
+    point.x = node.position.x;
+    point.y = node.position.y;
+    point.z = this.pathFloorZ(point.x, point.y, point.z);
+    node.position.z = point.z;
+    node.updateMatrixWorld(true);
+    this.updateFile({ coalesceKey: 'path-point' });
+  }
+
+  /** Path tool, left press: note where, so the release can tell a click from a camera drag. */
+  private onPathMouseDown(event: MouseEvent): void {
+    const controls = this.ui3DRenderer.transformControls;
+    this.#pathPress = { x: event.clientX, y: event.clientY, onGizmo: !!(controls?.object && controls.axis) };
+  }
+
+  /**
+   * Path tool, left click: a point selects it (Shift links or unlinks it with
+   * the selected one); the floor adds a point linked to the selected one
+   * (Ctrl adds it on its own); anywhere else clears the selection.
+   */
+  private onPathMouseUp(event: MouseEvent): void {
+    const press = this.#pathPress;
+    this.#pathPress = null;
+    if(!press || press.onGizmo || event.button !== 0 || event.target !== this.ui3DRenderer.canvas) return;
+    if(Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4) return;
+    const hit = this.pathPointAt(event.clientX, event.clientY);
+    if(hit >= 0){
+      if(event.shiftKey && this.selectedPathPoint >= 0 && hit !== this.selectedPathPoint){
+        this.togglePathLink(this.selectedPathPoint, hit);
+      }else{
+        this.selectPathPoint(hit);
+      }
+      return;
+    }
+    const floor = this.walkableFloorAt(event.clientX, event.clientY);
+    if(floor){
+      this.addPathPoint(floor, !event.ctrlKey);
+    }else{
+      this.selectPathPoint(-1);
+    }
+  }
+
+  /** The surface material the walkmesh brush paints (a surfacemat.2da row). */
+  paintWalkIndex = -1;
+  #paintStroke: { changed: boolean } | null = null;
+  #paintHover: { room: ForgeRoom; faceIndex: number } | null = null;
+
+  setPaintWalkIndex(walkIndex: number): void {
+    this.paintWalkIndex = walkIndex | 0;
+    this.processEventListener('onPaintMaterialChange', [this.paintWalkIndex]);
+  }
+
+  /** The room walkmesh face under a point on the page, whatever its material, or null. */
+  walkmeshFaceAt(clientX: number, clientY: number): { room: ForgeRoom; faceIndex: number } | null {
+    const canvas = this.ui3DRenderer?.canvas;
+    if(!canvas || !this.module?.area) return null;
+    const rect = canvas.getBoundingClientRect();
+    if(!rect.width || !rect.height) return null;
+    const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const raycaster = this.ui3DRenderer.raycaster;
+    raycaster.setFromCamera(ndc, this.ui3DRenderer.currentCamera ?? this.ui3DRenderer.camera);
+    let best: { room: ForgeRoom; faceIndex: number; distance: number } | null = null;
+    for(const room of this.module.area.rooms){
+      const hit = room.raycastWalkmesh(raycaster);
+      if(!hit || (best && hit.distance >= best.distance)) continue;
+      const faceIndex = typeof hit.faceIndex === 'number' ? hit.faceIndex : -1;
+      if(faceIndex >= 0) best = { room, faceIndex, distance: hit.distance };
+    }
+    return best ? { room: best.room, faceIndex: best.faceIndex } : null;
+  }
+
+  /** Outline the face the brush is over. */
+  private setPaintHover(target: { room: ForgeRoom; faceIndex: number } | null): void {
+    const before = this.#paintHover;
+    if(before && (before.room !== target?.room || before.faceIndex !== target?.faceIndex)){
+      before.room.walkmeshHighlightFace = -1;
+    }
+    this.#paintHover = target;
+    if(target) target.room.walkmeshHighlightFace = target.faceIndex;
+  }
+
+  /**
+   * Walkmesh brush, left click: paint the face under the cursor; drag paints
+   * each face crossed. Ctrl+click takes the material of the face clicked.
+   */
+  private onPaintMouseDown(event: MouseEvent): void {
+    if(event.target !== this.ui3DRenderer.canvas || event.altKey) return;
+    const target = this.walkmeshFaceAt(event.clientX, event.clientY);
+    if(event.ctrlKey || event.metaKey){
+      const face = target?.room.walkmesh?.faces[target.faceIndex];
+      if(face) this.setPaintWalkIndex(face.walkIndex);
+      return;
+    }
+    this.#paintStroke = { changed: false };
+    if(target) this.paintFace(target);
+  }
+
+  private onPaintMouseMove(event: MouseEvent): void {
+    const target = event.target === this.ui3DRenderer.canvas ? this.walkmeshFaceAt(event.clientX, event.clientY) : null;
+    this.setPaintHover(target);
+    if(this.#paintStroke && (event.buttons & 1) && target) this.paintFace(target);
+  }
+
+  private paintFace(target: { room: ForgeRoom; faceIndex: number }): void {
+    const wok = target.room.walkmesh;
+    const face = wok?.faces[target.faceIndex];
+    if(!wok || !face || this.paintWalkIndex < 0 || face.walkIndex === this.paintWalkIndex) return;
+    wok.setFaceWalkIndex(target.faceIndex, this.paintWalkIndex);
+    target.room.walkmeshEdited = true;
+    this.module?.area?.invalidateWalkmeshCache();
+    if(this.#paintStroke) this.#paintStroke.changed = true;
+  }
+
+  /** A stroke that changed something is one undo step. */
+  private endPaintStroke(): void {
+    const stroke = this.#paintStroke;
+    this.#paintStroke = null;
+    if(stroke?.changed){
+      this.updateFile({ label: 'Paint Walkmesh' });
+      this.processEventListener('onWalkmeshPainted', []);
+    }
+  }
+
+  /** Room models turned here, and those the project holds, by room name. */
+  private roomModelBuffers(): ModuleEditorSnapshot['models'] {
+    const out: NonNullable<ModuleEditorSnapshot['models']> = {};
+    for(const room of this.module?.area?.rooms ?? []){
+      const name = String(room.roomName || '').toLowerCase();
+      const files = room.modelBuffers();
+      if(name && files && !out[name]) out[name] = files;
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  /** Room walkmeshes painted or moved here, and those the project holds, as written to disk. */
+  private roomWalkmeshBuffers(): Record<string, Uint8Array> | undefined {
+    const out: Record<string, Uint8Array> = {};
+    for(const room of this.module?.area?.rooms ?? []){
+      if(!room.walkmesh || !(room.walkmeshEdited || room.walkmeshFromProject)) continue;
+      const name = String(room.roomName || '').toLowerCase();
+      if(!name || out[name]) continue;
+      try{
+        const buffer = room.walkmeshBuffer();
+        if(buffer) out[name] = buffer;
+      }catch(e){
+        console.error(`Failed to write the walkmesh ${name}.wok`, e);
+      }
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  /** The walkable floor under a point on the page (walls and other unwalkable faces are looked through), or null. */
+  walkableFloorAt(clientX: number, clientY: number): Vector3 | null {
+    const canvas = this.ui3DRenderer?.canvas;
+    if(!canvas || !this.module?.area) return null;
+    const rect = canvas.getBoundingClientRect();
+    if(!rect.width || !rect.height) return null;
+    const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const raycaster = this.ui3DRenderer.raycaster;
+    raycaster.setFromCamera(ndc, this.ui3DRenderer.currentCamera ?? this.ui3DRenderer.camera);
+    const hit = this.module.area.raycastWalkmeshes(raycaster, (face) => !!face.walk && face.normal.z > 0.3);
+    return hit?.point ? hit.point.clone() : null;
+  }
+
+  /**
+   * Room doorways: green where one opens into the room beyond, red where
+   * there is nothing there and it is walled off. All of them while the
+   * walkmesh layer is on, else those of the selected rooms.
+   */
+  private drawRoomDoorways(lines: KotOR.LineBuilder): void {
+    const area = this.module?.area;
+    const links = area?.roomLinks;
+    if(!area || !links?.doorways.length || this.tabMode === ModuleEditorTabMode.PREVIEW) return;
+    const all = this.isObjectTypeVisible(ObjectType.WALKMESH);
+    const selected = new Set<number>();
+    for(const object of this.selectedGameObjects.length ? this.selectedGameObjects : [this.selectedGameObject]){
+      if(object instanceof ForgeRoom) selected.add(area.rooms.indexOf(object));
+    }
+    if(!all && !selected.size) return;
+    for(const doorway of links.doorways){
+      if(!all && !selected.has(doorway.room)) continue;
+      if(!area.rooms[doorway.room]?.walkmesh) continue;
+      const color = doorway.joins >= 0 ? DOORWAY_JOINED_COLOR : DOORWAY_OPEN_COLOR;
+      const { start: a, end: b } = doorway;
+      lines.segment(a.x, a.y, a.z + DOORWAY_LIFT, b.x, b.y, b.z + DOORWAY_LIFT, color);
+      lines.segment(a.x, a.y, a.z + 0.02, a.x, a.y, a.z + DOORWAY_LIFT * 3, color);
+      lines.segment(b.x, b.y, b.z + 0.02, b.x, b.y, b.z + DOORWAY_LIFT * 3, color);
+    }
+  }
+
+  /** The path's links as lines, brighter where they touch the selected point. */
+  private drawPathLinks(lines: KotOR.LineBuilder): void {
+    const path = this.module?.area?.path;
+    if(!path?.links.length || !this.pathOverlayGroup.parent || !this.pathOverlayGroup.visible) return;
+    const editing = this.controlMode === TabModuleEditorControlMode.PATH_EDIT;
+    for(const [a, b] of path.links){
+      const p = path.points[a];
+      const q = path.points[b];
+      if(!p || !q) continue;
+      const hot = editing && (a === this.selectedPathPoint || b === this.selectedPathPoint);
+      lines.segment(p.x, p.y, p.z + PATH_POINT_LIFT, q.x, q.y, q.z + PATH_POINT_LIFT,
+        hot ? PATH_LINK_SELECTED_COLOR : editing ? PATH_LINK_COLOR : PATH_LINK_IDLE_COLOR);
+    }
+  }
+
   /** Open the area's.pth in the path editor (creates tab; deep editing stays there). */
   async openAreaPath(): Promise<void> {
     const area = this.module?.area;
@@ -2590,29 +3530,90 @@ export class TabModuleEditorState extends TabState {
     }));
   }
 
+  /** The module the room browser last added a room from. */
+  private lastRoomBrowserModule: string | undefined;
+
+  /** Pick a room from any module (or by its model name) to add to the area. */
   openAddRoomBrowser(): void {
-    openResRefBrowser('mdl', (resref) => {
-      void this.addRoom(resref);
+    const area = this.module?.area;
+    if(!area) return;
+    const byName = () => openResRefBrowser('mdl', (resref) => { void this.addRoom(resref); });
+    if(!ForgeState.hasGameData){
+      byName();
+      return;
+    }
+    const modal = new ModalRoomBrowserState({
+      inArea: new Set(area.rooms.map((room) => room.roomName.toLowerCase())),
+      module: this.lastRoomBrowserModule ?? (area.rooms[0]?.roomName.match(/^[a-z0-9]+?(?=_)/i)?.[0] ?? undefined),
+      onSelect: (room) => {
+        this.lastRoomBrowserModule = room.module;
+        void this.addRoomFromCatalog(room);
+      },
+      onByName: byName,
     });
+    modal.attachToModalManager(ForgeState.modalManager);
+    modal.open();
   }
 
-  async addRoom(roomName: string): Promise<void> {
+  /**
+   * Add a room from another module: placed where that module's layout puts
+   * it (where its walkmesh already is), then moved beside this area so it can
+   * be dragged into place.
+   */
+  async addRoomFromCatalog(entry: CatalogRoom): Promise<void> {
+    const area = this.module?.area;
+    if(!area) return;
+    const others = new Box3();
+    for(const room of area.rooms) room.expandByWalkmesh(others);
+    const room = await this.addRoom(entry.name, entry.position, (room) => {
+      const own = new Box3();
+      if(others.isEmpty() || !room.expandByWalkmesh(own) || own.isEmpty()) return;
+      const ownCenter = own.getCenter(new Vector3());
+      const othersCenter = others.getCenter(new Vector3());
+      room.position.x += (others.max.x + 4) - own.min.x;
+      room.position.y += othersCenter.y - ownCenter.y;
+      room.position.z += others.min.z - own.min.z;
+    });
+    if(!room) return;
+    this.focusSelection();
+  }
+
+  /**
+   * Add a room to the area. `position` is where its layout put it in the area
+   * it comes from: its walkmesh is already there, so it goes there first and
+   * is moved from there.
+   */
+  async addRoom(
+    roomName: string,
+    position?: { x: number; y: number; z: number },
+    place?: (room: ForgeRoom) => void,
+  ): Promise<ForgeRoom | undefined> {
     if(!this.module?.area || !roomName){
-      return;
+      return undefined;
+    }
+    const lower = roomName.toLowerCase();
+    if(this.module.area.rooms.some((room) => room.roomName.toLowerCase() === lower)){
+      // Its model and walkmesh are files named after it: a second copy would be the same room.
+      window.alert(`${lower} is already in this area. A room can only be used once in an area.`);
+      return undefined;
     }
     const room = new ForgeRoom(roomName);
     room.setAmbientScale(1);
     room.setEnvAudio(0);
+    if(position) room.position.set(position.x, position.y, position.z);
     this.module.area.attachObject(room);
     try{
       await room.load();
     }catch(e){
       console.warn('Failed to load room', roomName, e);
     }
+    place?.(room);
+    room.container?.updateMatrixWorld(true);
     this.module.area.ensureLayout();
     this.module.area.syncLayoutAndVisInMemory();
     this.selectGameObject(room);
     this.updateFile({ label: `Add Room ${roomName}` });
+    return room;
   }
 
   protected captureUndoState(): ModuleEditorSnapshot | undefined {
@@ -2667,8 +3668,9 @@ export class TabModuleEditorState extends TabState {
   }
 
   private async applyModuleSnapshot(state: ModuleEditorSnapshot): Promise<void> {
-    // Keep the selection across the rebuild, so undo doesn't close the inspector.
-    const selection = this.selectionSlots();
+    // Select what was selected in that state (a duplicate's undo selects its
+    // originals, its redo the copies), else keep the current selection.
+    const selection = (state.selection ?? this.selectionSlots()) as { list: typeof AREA_OBJECT_LISTS[number]; index: number }[];
     // Hidden and locked objects stay so after undo and redo.
     const hiddenSlots = this.objectSlots(this.hiddenObjects);
     const lockedSlots = this.objectSlots(this.lockedObjects);
@@ -2713,7 +3715,22 @@ export class TabModuleEditorState extends TabState {
     }
     this.rebuildAreaHighlights();
     this.updateEntryMarker();
-    await this.refreshPathOverlay();
+    this.module.area.path = state.pth ? ForgeAreaPath.fromBuffer(state.pth) : null;
+    this.module.area.mapImage = state.map;
+    // Models first: loading one hands it the room's walkmesh.
+    await Promise.all(this.module.area.rooms.map((room) =>
+      room.replaceModel(state.models?.[room.roomName.toLowerCase()]).catch((e) => console.error(e))));
+    for(const [name, wok] of Object.entries(state.woks ?? {})){
+      const room = this.module.area.rooms.find((candidate) => candidate.roomName.toLowerCase() === name);
+      room?.replaceWalkmesh(wok, true);
+    }
+    // A walkmesh saved to the project after this state goes back to the game's.
+    await Promise.all(this.module.area.rooms
+      .filter((room) => room.walkmeshFromProject && !state.woks?.[room.roomName.toLowerCase()])
+      .map((room) => room.loadWalkmesh(room.roomName, true)));
+    this.placePathOnFloor();
+    this.syncPathNodes();
+    this.selectPathPoint(this.selectedPathPoint < (this.module.area.path?.points.length ?? 0) ? this.selectedPathPoint : -1);
     this.processEventListener('onModuleLoaded', [this.module]);
     const area = this.module.area;
     const objectAt = ({ list, index }: { list: typeof AREA_OBJECT_LISTS[number]; index: number }) =>
@@ -2757,6 +3774,9 @@ export class TabModuleEditorState extends TabState {
       const verb = this.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL ? 'Rotate' : 'Move';
       return `${verb} ${this.selectionHistoryName()}`;
     }
+    if(key === 'path-point'){
+      return 'Move Path Point';
+    }
     if(key === 'entry-gizmo'){
       return this.controlMode === TabModuleEditorControlMode.ROTATE_CONTROL ? 'Rotate Module Entry' : 'Move Module Entry';
     }
@@ -2794,6 +3814,22 @@ export class TabModuleEditorState extends TabState {
     this.processEventListener('onObjectsEdited', []);
   }
 
+  /** The module's files whose current state differs from what was last saved. */
+  unsavedFileTypes(): string[] {
+    const now = this.undoBaseline;
+    const saved = this.savedState;
+    if(!now || !saved) return ['IFO', 'ARE', 'GIT'];
+    const parts: [string, keyof ModuleEditorSnapshot][] = [
+      ['IFO', 'ifo'], ['ARE', 'are'], ['GIT', 'git'], ['LYT', 'lyt'], ['VIS', 'vis'], ['PTH', 'pth'], ['Map', 'map'],
+    ];
+    const changed = parts
+      .filter(([, key]) => !sameBytes(now[key] as Uint8Array | undefined, saved[key] as Uint8Array | undefined))
+      .map(([label]) => label);
+    if(!sameWalkmeshes(now.woks, saved.woks)) changed.push('WOK');
+    if(!sameRoomModels(now.models, saved.models)) changed.push('MDL');
+    return changed;
+  }
+
   serializeModuleBuffers(): ModuleEditorSnapshot | undefined {
     if(!this.module?.area){
       return undefined;
@@ -2817,6 +3853,11 @@ export class TabModuleEditorState extends TabState {
       vis: this.module.area.shouldPersistLayout()
         ? new TextEncoder().encode(this.module.area.buildVisText())
         : undefined,
+      pth: this.module.area.path?.toBuffer(),
+      map: this.module.area.mapImage,
+      woks: this.roomWalkmeshBuffers(),
+      models: this.roomModelBuffers(),
+      selection: this.selectionSlots(),
     };
   }
 
@@ -2852,6 +3893,43 @@ export class TabModuleEditorState extends TabState {
     }
     if(this.module.area.shouldPersistLayout()){
       await this.module.area.flushLayoutAndVis();
+    }
+    // The path is written when it changed (one only read from the game stays there).
+    if(buffers.pth && !sameBytes(buffers.pth, this.savedState?.pth)){
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      ok = (await ProjectFileSystem.writeFile(`${this.module.area.getLayoutResRef()}.pth`, buffers.pth).then((written) => written, (e) => {
+        console.error('Failed to write the area path', e);
+        return false;
+      })) && ok;
+    }
+    // The map image the editor drew, when it changed.
+    if(buffers.map && !sameBytes(buffers.map, this.savedState?.map)){
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      ok = (await ProjectFileSystem.writeFile(`${this.areaMapResRef()}.tga`, buffers.map).then((written) => written, (e) => {
+        console.error('Failed to write the area map', e);
+        return false;
+      })) && ok;
+    }
+    // Painted room walkmeshes, each when it changed.
+    for(const [name, wok] of Object.entries(buffers.woks ?? {})){
+      if(sameBytes(wok, this.savedState?.woks?.[name])) continue;
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      ok = (await ProjectFileSystem.writeFile(`${name}.wok`, wok).then((written) => written, (e) => {
+        console.error(`Failed to write the walkmesh ${name}.wok`, e);
+        return false;
+      })) && ok;
+    }
+    // Turned room models, each when it changed.
+    for(const [name, model] of Object.entries(buffers.models ?? {})){
+      const saved = this.savedState?.models?.[name];
+      if(sameBytes(model.mdl, saved?.mdl) && sameBytes(model.mdx, saved?.mdx)) continue;
+      const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
+      for(const [ext, bytes] of [['mdl', model.mdl], ['mdx', model.mdx]] as const){
+        ok = (await ProjectFileSystem.writeFile(`${name}.${ext}`, bytes).then((written) => written, (e) => {
+          console.error(`Failed to write the room model ${name}.${ext}`, e);
+          return false;
+        })) && ok;
+      }
     }
     if(ok){
       this.savedState = buffers;

@@ -10,6 +10,8 @@ import {
 /** The lens box: drawn and picked around the camera at its height. */
 const CAMERA_HELPER_SHAPE: KotOR.MarkerShape = { kind: 'box', x: 0.5, y: 0.5, z: 0.5 };
 const _lensLocal = new Matrix4();
+const _lens = new Vector3();
+const _invTurn = new Quaternion();
 
 export class ForgeCamera extends ForgeGameObject {
   aspectRatio: number = 1;
@@ -48,11 +50,27 @@ export class ForgeCamera extends ForgeGameObject {
     // onto the aliased container quaternion (can flip equivalent Eulers).
 
     if(this.perspectiveCamera){
-      this.perspectiveCamera.position.set(0, 0, this.height);
+      this.perspectiveCamera.position.copy(this.lensLocalOffset());
       this.perspectiveCamera.rotation.set(0, 0, 0);
       this.perspectiveCamera.updateMatrix();
     }
+    this.updateLensHelper();
     this.updateBoundingBox();
+  }
+
+  /**
+   * The game puts the lens Height straight up from Position, whatever the
+   * camera's heading and tilt. The lens is a child of the turned container,
+   * so that offset is given in the container's own axes.
+   */
+  lensLocalOffset(out: Vector3 = new Vector3()): Vector3 {
+    _invTurn.setFromEuler(this.rotation).invert();
+    return out.set(0, 0, this.height || 0).applyQuaternion(_invTurn);
+  }
+
+  private updateLensHelper(): void {
+    const lens = this.lensLocalOffset(_lens);
+    this.setHelperBounds('camera-helper', [lens.x - 0.25, lens.y - 0.25, lens.z - 0.25], [lens.x + 0.25, lens.y + 0.25, lens.z + 0.25]);
   }
 
   /**
@@ -85,14 +103,14 @@ export class ForgeCamera extends ForgeGameObject {
 
     // Child camera stays local so gizmo moves on the container are not doubled.
     this.perspectiveCamera = new KotOR.Gpu.PerspectiveCamera(this.fov, this.aspectRatio, 0.1, 100);
-    this.perspectiveCamera.position.set(0, 0, this.height);
+    this.perspectiveCamera.position.copy(this.lensLocalOffset());
     this.perspectiveCamera.rotation.set(0, 0, 0);
     this.perspectiveCamera.updateMatrix();
     this.perspectiveCamera.userData.forgeGameObject = this;
 
     this.container.add(this.perspectiveCamera);
     // Selection framing and picking use a small box around the lens.
-    this.setHelperBounds('camera-helper', [-0.25, -0.25, this.height - 0.25], [0.25, 0.25, this.height + 0.25]);
+    this.updateLensHelper();
     this.context?.attachCamera?.(this.perspectiveCamera);
     this.updateBoundingBox();
   }
@@ -100,7 +118,7 @@ export class ForgeCamera extends ForgeGameObject {
   /** A wireframe box around the lens (the frustum is drawn as editor lines); picking it selects the camera. */
   gpuMarkers(): KotOR.ForgeMarker[] {
     this.container.updateWorldMatrix(true, false);
-    const marker = this.helperMarker('camera-helper', CAMERA_HELPER_SHAPE, 0xffaa00, _lensLocal.makeTranslation(0, 0, this.height));
+    const marker = this.helperMarker('camera-helper', CAMERA_HELPER_SHAPE, 0xffaa00, _lensLocal.makeTranslation(this.lensLocalOffset(_lens).x, _lens.y, _lens.z));
     return marker ? [marker] : [];
   }
 

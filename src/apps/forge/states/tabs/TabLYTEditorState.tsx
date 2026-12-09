@@ -288,7 +288,6 @@ export class TabLYTEditorState extends TabState {
     const entry = this.roomEntries[index];
     if (entry?.model) {
       this.ui3DRenderer.transformControls.attach(entry.model);
-      this.ui3DRenderer.transformControls.size = 1;
     }
 
     this.processEventListener('onRoomSelected', [index]);

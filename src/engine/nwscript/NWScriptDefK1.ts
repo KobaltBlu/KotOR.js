@@ -51,6 +51,8 @@ import { queueAssignCommand } from "@engine/nwscript/assign-command";
 import { isModuleSignalTarget } from "@engine/nwscript/module-signal";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { areWordFromRgb } from "@engine/module/area/AreaRenderSettings";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
@@ -10218,7 +10220,14 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [Area, number, number, number]){
       if(args[0]?.renderSettings){
+        // Kept as the area's (sun) fog colour word, red in the low byte; K1
+        // truncates each channel to a byte, TSL rounds it.
+        if(args[0].sun){
+          args[0].sun.fogColor = areWordFromRgb(args[1], args[2], args[3], GameState.GameKey === GameEngineType.TSL);
+        }
+        // The scene fogs, and clears, with the colour given.
         args[0].renderSettings.fog.color.setRGB(args[1], args[2], args[3]);
+        args[0].renderSettings.clearColor.setRGB(args[1], args[2], args[3]);
         args[0].applyRenderSettings();
       }
     }

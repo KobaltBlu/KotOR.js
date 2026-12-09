@@ -4,7 +4,7 @@ import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { Euler, Quaternion, Vector3 } from "@math";
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
-import { openBlueprintBrowser, openScriptBrowser } from "@apps/forge/helpers/openGameResRefPicker";
+import { openBlueprintBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
 import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
@@ -17,6 +17,7 @@ import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { ForgeStore } from "@apps/forge/module-editor/ForgeStore";
 import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
+import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 import { ForgeMiniGame } from "@apps/forge/module-editor/ForgeMiniGame";
 import { MiniGameNestedEditors } from "@apps/forge/components/ModuleEditorMiniGameEditors";
 import { dwordToRgb01, rgb01ToDword } from "@apps/forge/helpers/forgeColor";
@@ -25,6 +26,10 @@ import { nearlyEqual, offsetAll, sharedDefinitions, sharedValue } from "@apps/fo
 import { changeLabel, humanizeKey } from "@apps/forge/helpers/historyLabels";
 import * as KotOR from "@apps/forge/KotOR";
 import { GroupType } from "@apps/forge/UI3DRenderer";
+import { decodeTga, worldToMapPixel } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
+import { ObjectConversationRow, ObjectScriptsList, ScriptSlotField } from "@apps/forge/components/ModuleEditorScriptField";
+import type { AreaLookMode } from "@apps/forge/module-editor/areaLook";
+import { TransitionEditor } from "@apps/forge/components/ModuleEditorTransitionEditor";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
 
 const SCENE_TYPE_CHIPS: Array<{ key: GroupType; label: string; icon: string }> = [
@@ -154,7 +159,7 @@ interface GITPropertyDef {
   /** Display label */
   label: string;
   /** Property type */
-  type: 'number' | 'string' | 'boolean' | 'CExoLocString' | 'position' | 'rotation' | 'quaternion' | 'vector3' | 'array' | 'cameraFacing';
+  type: 'number' | 'string' | 'boolean' | 'CExoLocString' | 'position' | 'rotation' | 'quaternion' | 'vector3' | 'array' | 'cameraFacing' | 'transition';
   /** GFF field label (for reference) */
   gitFieldLabel?: string;
   /** Optional nested property path (e.g., 'position.x') */
@@ -166,7 +171,7 @@ interface GITPropertyDef {
   /** Hide this property unless the predicate returns true */
   visibleWhen?: (gameObject: ForgeGameObject) => boolean;
   /** Collapsible section grouping */
-  section?: 'Identity' | 'Transform' | 'Scripts' | 'Combat' | 'Advanced';
+  section?: 'Identity' | 'Transform' | 'Transition' | 'Scripts' | 'Combat' | 'Advanced';
 }
 
 /**
@@ -230,11 +235,8 @@ function getGITPropertyDefinitions(gameObject: ForgeGameObject): GITPropertyDef[
           : p
       );
       props.push(
-        { propertyName: 'linkedTo', label: 'Linked To', type: 'string', gitFieldLabel: 'LinkedTo', section: 'Advanced' },
-        { propertyName: 'linkedToFlags', label: 'Linked To Flags', type: 'number', gitFieldLabel: 'LinkedToFlags', section: 'Advanced' },
-        { propertyName: 'linkedToModule', label: 'Linked To Module', type: 'string', gitFieldLabel: 'LinkedToModule', section: 'Advanced' },
         { propertyName: 'tag', label: 'Tag', type: 'string', gitFieldLabel: 'Tag', section: 'Identity' },
-        { propertyName: 'transitionDestin', label: 'Transition Destination', type: 'CExoLocString', gitFieldLabel: 'TransitionDestin', section: 'Advanced' }
+        { propertyName: 'transition', label: 'Transition', type: 'transition', gitFieldLabel: 'LinkedTo', section: 'Transition' }
       );
       break;
 
@@ -259,7 +261,9 @@ function getGITPropertyDefinitions(gameObject: ForgeGameObject): GITPropertyDef[
           gitFieldLabel: 'ZOrientation',
           section: 'Transform',
         },
-        { propertyName: 'vertices', label: 'Vertices', type: 'array', gitFieldLabel: 'Geometry', section: 'Advanced' }
+        { propertyName: 'vertices', label: 'Vertices', type: 'array', gitFieldLabel: 'Geometry', section: 'Advanced' },
+        { propertyName: 'tag', label: 'Tag', type: 'string', gitFieldLabel: 'Tag', section: 'Identity' },
+        { propertyName: 'transition', label: 'Transition', type: 'transition', gitFieldLabel: 'LinkedTo', section: 'Transition' }
       );
       break;
 
@@ -401,7 +405,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
           <button className="git-instance-properties-editor__action-btn" onClick={() => {
             tab.focusSelection();
           }}>Focus</button>
-          <button className="git-instance-properties-editor__action-btn" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
+          <button className="git-instance-properties-editor__action-btn" disabled={!tab.canDuplicateSelection()} title={tab.canDuplicateSelection() ? 'Duplicate (Ctrl+D)' : 'Rooms are added with Add Room'} onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => void tab.deleteSelectedGameObject()}>Delete</button>
         </div>
         <MultiObjectSections objects={selection} tab={tab} onEdited={() => setTick((n) => n + 1)} />
@@ -421,7 +425,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
   const propertyDefs = getGITPropertyDefinitions(selectedObject).filter(
     (prop) => !prop.visibleWhen || prop.visibleWhen(selectedObject)
   );
-  const sectionOrder: Array<NonNullable<GITPropertyDef['section']>> = ['Identity', 'Transform', 'Scripts', 'Combat', 'Advanced'];
+  const sectionOrder: Array<NonNullable<GITPropertyDef['section']>> = ['Identity', 'Transform', 'Transition', 'Scripts', 'Combat', 'Advanced'];
   const bySection = new Map<string, GITPropertyDef[]>();
   for(let i = 0; i < propertyDefs.length; i++){
     const section = propertyDefs[i].section || 'Advanced';
@@ -460,7 +464,9 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
         </div>
         <div className="git-instance-properties-editor__object-actions">
           <button className="git-instance-properties-editor__action-btn" onClick={() => tab.focusSelection()}>Focus</button>
-          <button className="git-instance-properties-editor__action-btn" title="Duplicate (Ctrl+D)" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
+          {selectedObject instanceof ForgeRoom ? null : (
+            <button className="git-instance-properties-editor__action-btn" title="Duplicate (Ctrl+D)" onClick={() => tab.duplicateSelectedGameObjects()}>Duplicate</button>
+          )}
           <button className="git-instance-properties-editor__action-btn" onClick={() => void tab.deleteSelectedGameObject()}>Delete</button>
           <button className="git-instance-properties-editor__action-btn" onClick={() => {
             tab.selectGameObject(selectedObject);
@@ -481,6 +487,20 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
               }
             }}>Pin Preview Warp</button>
           ) : null}
+          {selectedObject instanceof ForgeCamera ? (
+            <button
+              className="git-instance-properties-editor__action-btn"
+              title="Move and turn this camera to show what the viewport shows"
+              onClick={() => { tab.matchCameraToView(selectedObject); setTick((n) => n + 1); }}
+            >Match View</button>
+          ) : null}
+          {selectedObject instanceof ForgeCamera ? (
+            <button
+              className="git-instance-properties-editor__action-btn"
+              title="Move the viewport to this camera, looking the way it looks"
+              onClick={() => { tab.viewThroughCamera(selectedObject); }}
+            >View Through</button>
+          ) : null}
           {getBlueprintTypeForGameObject(selectedObject) && (
             <button className="git-instance-properties-editor__action-btn" onClick={() => tab.openBlueprintBrowserForType(getBlueprintTypeForGameObject(selectedObject)!)}>Open Blueprint</button>
           )}
@@ -491,7 +511,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
             return null;
           }
           return (
-            <CollapsibleSection key={section} title={section} defaultOpen={section === 'Identity' || section === 'Transform'}>
+            <CollapsibleSection key={section} title={section} defaultOpen={section === 'Identity' || section === 'Transform' || section === 'Transition'}>
               <ul className="git-instance-properties-editor__list">
                 {defs.map((prop, index) => (
                   <li
@@ -510,6 +530,10 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
             </CollapsibleSection>
           );
         })}
+        <CollapsibleSection title="Scripts" defaultOpen={false}>
+          <ObjectConversationRow object={selectedObject as { conversation?: string }} />
+          <ObjectScriptsList object={selectedObject} owner={String((selectedObject as any).tag || selectedObject.templateResRef || 'obj')} />
+        </CollapsibleSection>
         <span style={{ display: 'none' }}>{tick}</span>
       </div>
     </div>
@@ -551,7 +575,7 @@ const MultiObjectSections = function(props: { objects: ForgeGameObject[]; tab: T
       </div>
     );
   }
-  const sectionOrder: Array<NonNullable<GITPropertyDef['section']>> = ['Identity', 'Transform', 'Scripts', 'Combat', 'Advanced'];
+  const sectionOrder: Array<NonNullable<GITPropertyDef['section']>> = ['Identity', 'Transform', 'Transition', 'Scripts', 'Combat', 'Advanced'];
   return (
     <>
       {sectionOrder.map((section) => {
@@ -1205,6 +1229,12 @@ const PropertyEditor = function(props: {
         </div>
       );
 
+    case 'transition':
+      if(gameObject instanceof ForgeDoor || gameObject instanceof ForgeTrigger){
+        return <TransitionEditor object={gameObject} tab={tab} />;
+      }
+      return null;
+
     case 'array':
       if(propertyDef.propertyName === 'vertices' && (gameObject instanceof ForgeTrigger || gameObject instanceof ForgeEncounter)){
         return <VertexArrayEditor gameObject={gameObject} tab={tab} />;
@@ -1369,21 +1399,6 @@ function BoolField(props: { value: boolean; onChange: (value: boolean) => void }
   );
 }
 
-function ScriptField(props: { value: string; onChange: (value: string) => void }){
-  return (
-    <>
-      <input
-        className="property-editor-input"
-        type="text"
-        maxLength={16}
-        value={props.value}
-        onChange={(e) => props.onChange(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 16))}
-      />
-      <button className="forge-btn" onClick={() => openScriptBrowser((resref) => props.onChange(resref), props.value)}>…</button>
-    </>
-  );
-}
-
 function CollapsibleSection(props: { title: string; children: React.ReactNode; defaultOpen?: boolean }){
   const [open, setOpen] = useState(props.defaultOpen !== false);
   return (
@@ -1415,6 +1430,43 @@ function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes || []).map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
+/**
+ * The area's map as the game will show it: the drawn image with the module
+ * entry placed by the ARE calibration, so a wrong calibration shows at once.
+ */
+const AreaMapPreview = function(props: { tab: TabModuleEditorState; revision: number }){
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const area = props.tab.module?.area;
+  const image = area?.mapImage;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if(!canvas || !image || !area) return;
+    const decoded = decodeTga(image);
+    if(!decoded) return;
+    canvas.width = decoded.width;
+    canvas.height = decoded.height;
+    const ctx = canvas.getContext('2d');
+    if(!ctx) return;
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(decoded.rgba), decoded.width, decoded.height), 0, 0);
+    const tsl = KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL;
+    const toTexture = tsl ? 512 / 588 : 1;
+    const module = props.tab.module;
+    if(module){
+      const at = worldToMapPixel(area.areaMap, module.entryX, module.entryY, tsl ? 'tsl' : 'kotor');
+      ctx.fillStyle = '#ff7f50';
+      ctx.strokeStyle = '#000';
+      ctx.beginPath();
+      ctx.arc(at.x * toTexture, at.y * toTexture, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }, [image, area, props.revision]);
+  if(!image){
+    return <div className="git-instance-properties-editor__empty-state">No map image in the project. Generate one from the walkmesh.</div>;
+  }
+  return <canvas ref={canvasRef} className="area-map-preview" title="The map as the game will show it; the dot is the module entry" />;
+};
+
 const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
   const area = props.tab.module?.area;
   const [tick, setTick] = useState(0);
@@ -1434,7 +1486,11 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
     <div className="git-instance-properties-editor" key={tick}>
       <div className="git-instance-properties-editor__header">Area (ARE)</div>
       <div className="git-instance-properties-editor__object-actions">
-        <button className="git-instance-properties-editor__action-btn" onClick={() => void props.tab.openAreaPath()}>Open Path Editor</button>
+        <button className="git-instance-properties-editor__action-btn" onClick={() => props.tab.editAreaPath()} title="Add, link and move path points here (R)">
+          {area.path ? `Edit Path (${area.path.points.length} points)` : 'Create Path'}
+        </button>
+        <button className="git-instance-properties-editor__action-btn" onClick={() => { props.tab.generateAreaPathFromWalkmesh(); setTick((n) => n + 1); }} title="Build the path from the room walkmeshes: a line down the middle of each corridor and round big obstacles, like the shipped areas. Replaces the current path (undo brings it back).">Generate from Walkmesh</button>
+        <button className="git-instance-properties-editor__action-btn" onClick={() => void props.tab.openAreaPath()}>Open in Path Editor</button>
       </div>
 
       <CollapsibleSection title="Identity">
@@ -1463,16 +1519,16 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
 
 <CollapsibleSection title="Scripts">
       <ScalarRow label="OnEnter">
-        <ScriptField value={area.onEnter} onChange={(value) => { area.onEnter = value; mark(); }} />
+        <ScriptSlotField event="OnEnter" owner={area.getLayoutResRef?.() || 'area'} value={area.onEnter} onChange={(value) => { area.onEnter = value; mark(); }} />
       </ScalarRow>
       <ScalarRow label="OnExit">
-        <ScriptField value={area.onExit} onChange={(value) => { area.onExit = value; mark(); }} />
+        <ScriptSlotField event="OnExit" owner={area.getLayoutResRef?.() || 'area'} value={area.onExit} onChange={(value) => { area.onExit = value; mark(); }} />
       </ScalarRow>
       <ScalarRow label="OnHeartbeat">
-        <ScriptField value={area.onHeartbeat} onChange={(value) => { area.onHeartbeat = value; mark(); }} />
+        <ScriptSlotField event="OnHeartbeat" owner={area.getLayoutResRef?.() || 'area'} value={area.onHeartbeat} onChange={(value) => { area.onHeartbeat = value; mark(); }} />
       </ScalarRow>
       <ScalarRow label="OnUserDefined">
-        <ScriptField value={area.onUserDefined} onChange={(value) => { area.onUserDefined = value; mark(); }} />
+        <ScriptSlotField event="OnUserDefined" owner={area.getLayoutResRef?.() || 'area'} value={area.onUserDefined} onChange={(value) => { area.onUserDefined = value; mark(); }} />
       </ScalarRow>
 </CollapsibleSection>
 
@@ -1534,6 +1590,25 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       <ScalarRow label="Dyn Ambient">
         <DwordColorField value={area.dynamicAmbientColor} onChange={(value) => { area.dynamicAmbientColor = value; mark(); }} />
       </ScalarRow>
+</CollapsibleSection>
+
+<CollapsibleSection title="Look">
+      <ScalarRow label="Viewport">
+        <select
+          className="property-editor-input"
+          value={props.tab.areaLookMode}
+          onChange={(e) => { props.tab.setAreaLookMode(e.target.value as AreaLookMode); setTick((n) => n + 1); }}
+        >
+          <option value="editor">Editor lighting</option>
+          <option value="day">Area by day (sun)</option>
+          <option value="night">Area by night (moon)</option>
+        </select>
+      </ScalarRow>
+      <div className="git-instance-properties-editor__hint">
+        {props.tab.areaLookMode === 'editor'
+          ? 'Lit evenly for editing. Pick day or night to see the ambient, sun and fog below as the game draws them.'
+          : `Showing the ${props.tab.areaLookMode === 'night' ? 'Moon' : 'Sun'} settings; edits show as you make them.${area.isNight ? ' The area starts at night.' : ''}`}
+      </div>
 </CollapsibleSection>
 
 <CollapsibleSection title="Sun">
@@ -1630,6 +1705,23 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
 </CollapsibleSection>
 
 <CollapsibleSection title="Map">
+      <AreaMapPreview tab={props.tab} revision={tick} />
+      <div className="git-instance-properties-editor__object-actions">
+        <button className="git-instance-properties-editor__action-btn" onClick={() => { props.tab.generateAreaMapFromWalkmesh(); setTick((n) => n + 1); }} title="Draw the map image from the room walkmeshes and set the fields below to match. Undo brings back the old ones.">Generate from Walkmesh</button>
+        <select
+          className="git-instance-properties-editor__action-btn"
+          value=""
+          title="Generate the map turned so this way is up"
+          onChange={(e) => { if(e.target.value !== ''){ props.tab.generateAreaMapFromWalkmesh(Number(e.target.value)); setTick((n) => n + 1); } }}
+        >
+          <option value="">Generate turned…</option>
+          <option value="0">+Y up (North Axis 0)</option>
+          <option value="1">−Y up (North Axis 1)</option>
+          <option value="2">−X up (North Axis 2)</option>
+          <option value="3">+X up (North Axis 3)</option>
+        </select>
+      </div>
+      {props.tab.mapNotice ? <div className="git-instance-properties-editor__hint">{props.tab.mapNotice}</div> : null}
       <ScalarRow label="Map Res X">
         <NumberField value={map.mapResX} onChange={(value) => { map.setResX(value); mark("mapResX"); }} />
       </ScalarRow>
@@ -2132,7 +2224,9 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
 <CollapsibleSection title="Scripts">
       {MODULE_SCRIPT_FIELDS.map((field) => (
         <ScalarRow key={field.key} label={field.label}>
-          <ScriptField
+          <ScriptSlotField
+            event={field.label}
+            owner={module.tag || area?.getLayoutResRef?.() || 'mod'}
             value={module.scriptResRefs.get(field.key) || ""}
             onChange={(value) => { module.scriptResRefs.set(field.key, value); mark(); }}
           />

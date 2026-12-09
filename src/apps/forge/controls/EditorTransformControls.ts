@@ -182,8 +182,9 @@ export class EditorTransformControls {
     const width = this.element.clientWidth || 1, height = this.element.clientHeight || 1;
     const ce = camera.matrixWorld.elements;
     const center = this.worldPosition(new Vector3());
-    const distance = Math.hypot(center.x - ce[12], center.y - ce[13], center.z - ce[14]);
-    const unit = KotOR.transformGizmoUnit(distance, camera.fov ?? 50, this.size);
+    const depth = -((center.x - ce[12]) * ce[8] + (center.y - ce[13]) * ce[9] + (center.z - ce[14]) * ce[10])
+      / (Math.hypot(ce[8], ce[9], ce[10]) || 1);
+    const unit = KotOR.transformGizmoUnit(depth, camera.fov ?? 50, height, this.size);
     const right = { x: ce[0], y: ce[1], z: ce[2] }, up = { x: ce[4], y: ce[5], z: ce[6] };
     const nr = Math.hypot(right.x, right.y, right.z) || 1, nu = Math.hypot(up.x, up.y, up.z) || 1;
     right.x /= nr; right.y /= nr; right.z /= nr; up.x /= nu; up.y /= nu; up.z /= nu;

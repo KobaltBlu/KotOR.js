@@ -129,6 +129,10 @@ export enum ObjectType {
   LIGHT_HELPERS = 'light_helpers',
 }
 
+/** The editor's flat preview lighting. */
+const PREVIEW_AMBIENT = { r: 0.5, g: 0.5, b: 0.5 };
+const PREVIEW_SUN = { r: 0.35, g: 0.35, b: 0.35 };
+
 /**
  * UI3DRenderer class.
  * 
@@ -167,6 +171,11 @@ export class UI3DRenderer extends EventListenerModel {
   guiMode: boolean = false;
   clock: Timer;
   clearColor: Color = new Color(0x333333);
+  /**
+   * Lighting and fog to draw with in place of the editor's flat preview
+   * lighting (the module editor's area look); none keeps the editor's.
+   */
+  lookSource: (() => { clearColor: { r: number; g: number; b: number }; ambient: { r: number; g: number; b: number }; sun: { r: number; g: number; b: number }; sunDirection: { x: number; y: number; z: number }; fog: { enabled: boolean; color: { r: number; g: number; b: number }; near: number; far: number } } | null) | null = null;
   scene: KotOR.Gpu.Scene = new KotOR.Gpu.Scene();
   camera: KotOR.Gpu.PerspectiveCamera;
   guiCamera: KotOR.Gpu.OrthographicCamera;
@@ -1056,8 +1065,17 @@ export class UI3DRenderer extends EventListenerModel {
    */
   private applyWalkmeshVisibility(visible: boolean): void {
     this.group.rooms.traverse((obj) => {
-      if (this.isAabbWalkmeshObject(obj)) obj.visible = visible;
+      if (this.isAabbWalkmeshObject(obj)) obj.visible = visible && !this.roomDrawsItsWok(obj);
     });
+  }
+
+  /** Whether the room a node belongs to draws its `.wok` instead of its model's walkmesh nodes. */
+  private roomDrawsItsWok(node: SceneNode): boolean {
+    for (let n: SceneNode | null = node; n; n = (n.parent as SceneNode | null) ?? null) {
+      const gameObject = n.userData?.gameObject as { walkmesh?: unknown } | undefined;
+      if (gameObject) return !!gameObject.walkmesh;
+    }
+    return false;
   }
 
   private applyVisibilityByType(type: ObjectType, visible: boolean): void {
@@ -1150,7 +1168,7 @@ export class UI3DRenderer extends EventListenerModel {
         object.visible = this.visibilityState[ObjectType.ROOM];
         // Apply current walkmesh visibility to the MDL AABB/makmesh nodes under this room.
         object.traverse((node) => {
-          if (this.isAabbWalkmeshObject(node)) node.visible = this.visibilityState[ObjectType.WALKMESH];
+          if (this.isAabbWalkmeshObject(node)) node.visible = this.visibilityState[ObjectType.WALKMESH] && !this.roomDrawsItsWok(node);
         });
         break;
       case GroupType.LIGHT_HELPERS:
@@ -1475,7 +1493,11 @@ export class UI3DRenderer extends EventListenerModel {
       get canvas() { return viewport.canvas; },
       get scene() { return viewport.scene as unknown as KotOR.ForgeViewportSource["scene"]; },
       get currentCamera() { return viewport.guiMode ? null : viewport.currentCamera; },
-      get clearColor() { return viewport.clearColor; },
+      get clearColor() { return viewport.lookSource?.()?.clearColor ?? viewport.clearColor; },
+      get ambient() { return viewport.lookSource?.()?.ambient ?? PREVIEW_AMBIENT; },
+      get sun() { return viewport.lookSource?.()?.sun ?? PREVIEW_SUN; },
+      get sunDirection() { return viewport.lookSource?.()?.sunDirection ?? null; },
+      get fog() { return viewport.lookSource?.()?.fog ?? null; },
       get enabled() { return viewport.enabled; },
       drawLines(lines) { viewport.drawGpuLines(lines); },
       drawOverlayLines(lines) { for(const draw of viewport.gpuOverlayLines.values()) draw(lines); },
@@ -1505,8 +1527,6 @@ export class UI3DRenderer extends EventListenerModel {
           viewInverse: viewport.guiCamera.matrixWorldInverse.elements,
         };
       },
-      ambient: { r: 0.5, g: 0.5, b: 0.5 },
-      sun: { r: 0.35, g: 0.35, b: 0.35 },
       onDeviceLost() { viewport.recoverGpuView(); },
     }).then((view) => {
       this.gpuViewPending = false;

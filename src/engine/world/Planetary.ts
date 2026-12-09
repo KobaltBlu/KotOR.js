@@ -35,7 +35,9 @@ export class Planetary {
       Planetary.planets.push(planet);
       if(planet.model != '****' && planet.model){
         try{
-          const mdl = await MDLLoader.loader.load(planet.model);
+          // planetary.2da names models the game doesn't ship (K1's lplanet_02..06):
+          // such a planet just has none.
+          const mdl = await MDLLoader.loader.load(planet.model, { optional: true });
           if(mdl){
             Planetary.models.set(planet.model, mdl);
           }

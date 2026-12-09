@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
+import type { EditorAidLayer, TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
 import { forgeModuleSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -16,6 +16,8 @@ const TOOLS: { id: EditorTool; mode: TabModuleEditorControlMode; label: string; 
   { id: EditorTool.TRANSLATE, mode: TabModuleEditorControlMode.TRANSFORM_CONTROL, label: "Move", shortcut: "W", icon: "fa-arrows-up-down-left-right" },
   { id: EditorTool.ROTATE, mode: TabModuleEditorControlMode.ROTATE_CONTROL, label: "Rotate", shortcut: "E", icon: "fa-arrows-rotate" },
   { id: EditorTool.PLACE, mode: TabModuleEditorControlMode.ADD_GAME_OBJECT, label: "Place", shortcut: "A", icon: "fa-square-plus" },
+  { id: EditorTool.PATH, mode: TabModuleEditorControlMode.PATH_EDIT, label: "Path", shortcut: "R", icon: "fa-route" },
+  { id: EditorTool.PAINT, mode: TabModuleEditorControlMode.WALKMESH_PAINT, label: "Paint Walkmesh", shortcut: "B", icon: "fa-fill-drip" },
 ];
 
 /** Move snap increments in metres, and rotate snap increments in degrees. */
@@ -35,6 +37,13 @@ const LAYER_TOGGLES: { type: ObjectType; label: string }[] = [
   { type: ObjectType.SOUND, label: "Sounds" },
   { type: ObjectType.STORE, label: "Stores" },
   { type: ObjectType.CAMERA, label: "Cameras" },
+];
+
+/** Editor aids, listed under the object layers. */
+const AID_TOGGLES: { layer: EditorAidLayer; label: string }[] = [
+  { layer: "grid", label: "Ground Grid" },
+  { layer: "entry", label: "Entry Point" },
+  { layer: "paths", label: "Path Points" },
 ];
 
 export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ tab, controlMode }) => {
@@ -104,7 +113,7 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
           className={`module-viewport-toolbar__btn${controlMode === tool.mode ? " is-active" : ""}`}
           title={`${tool.label} (${tool.shortcut})`}
           aria-pressed={controlMode === tool.mode}
-          onClick={() => tab.setControlMode(tool.mode)}
+          onClick={() => tool.mode === TabModuleEditorControlMode.PATH_EDIT ? tab.editAreaPath() : tab.setControlMode(tool.mode)}
         >
           <i className={`fa-solid ${tool.icon}`} aria-hidden />
           <span>{tool.label}</span>
@@ -309,6 +318,25 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
                   }}
                 >
                   <span>{layer.label}</span>
+                  <i className={`fa-solid ${visible ? "fa-eye" : "fa-eye-slash"}`} aria-hidden />
+                </button>
+              );
+            })}
+            <div className="module-viewport-toolbar__menu-sep" role="separator" />
+            {AID_TOGGLES.map((aid) => {
+              const visible = tab.isSceneLayerVisible(aid.layer);
+              return (
+                <button
+                  key={aid.layer}
+                  type="button"
+                  className={`module-viewport-toolbar__menu-item${visible ? " is-checked" : ""}`}
+                  role="menuitemcheckbox"
+                  aria-checked={visible}
+                  onClick={() => {
+                    tab.setSceneLayerVisible(aid.layer, !visible);
+                  }}
+                >
+                  <span>{aid.label}</span>
                   <i className={`fa-solid ${visible ? "fa-eye" : "fa-eye-slash"}`} aria-hidden />
                 </button>
               );

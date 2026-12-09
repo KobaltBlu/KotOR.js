@@ -171,6 +171,10 @@
     color: #888;
   }
 
+  &__hint--warn {
+    color: #e0a040;
+  }
+
   &__list {
     list-style: none;
     padding: 0;
@@ -436,6 +440,13 @@
   font-size: 11px;
   color: #aaa;
 
+  // Fixed-width digits so the readout doesn't jitter as the cursor moves.
+  &__cursor {
+    font-variant-numeric: tabular-nums;
+    white-space: pre;
+    color: #ccc;
+  }
+
   &__link {
     padding: 0;
     border: 0;
@@ -610,5 +621,31 @@
   .tree-label,
   .tree-icon {
     opacity: 0.45;
+  }
+}
+
+.area-map-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 4px 0;
+  border: 1px solid #333;
+  image-rendering: pixelated;
+}
+
+.script-slot-field {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+
+  .property-editor-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__input--missing {
+    border-color: #e0a040 !important;
+    color: #e0a040;
   }
 }

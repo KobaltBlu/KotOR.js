@@ -17,6 +17,8 @@ import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { ForgeStore } from "@apps/forge/module-editor/ForgeStore";
 import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
+import type { ForgeAreaPath } from "@apps/forge/module-editor/ForgeAreaPath";
+import { linkRooms, type RoomLinkResult } from "@apps/forge/module-editor/room/roomLinks";
 import type { Box3, Intersection, Raycaster } from "@math";
 
 export class ForgeArea extends ForgeGameObject{
@@ -28,6 +30,8 @@ export class ForgeArea extends ForgeGameObject{
   visObject?: KotOR.VISObject;
   /** True when `${layoutResRef}.lyt` was read from the project on load. */
   layoutPresentOnDisk = false;
+  /** The area's path (.pth), from the project or the game; null when it has none. */
+  path: ForgeAreaPath | null = null;
   /** True when layout was Demanded from game KEY/BIF (not in the project). */
   layoutLoadedFromGame = false;
   /** True when the editor invented a layout because the user edited rooms/visibility. */
@@ -92,6 +96,8 @@ export class ForgeArea extends ForgeGameObject{
   loadScreenId: number = 0;
 
   areaMap: AreaMap = new AreaMap();
+  /** The map image the editor drew for this area (a TGA), until it is saved to the project. */
+  mapImage?: Uint8Array;
 
   modListenCheck: number = 0;
 
@@ -184,6 +190,14 @@ export class ForgeArea extends ForgeGameObject{
   miniGameList: ForgeMiniGame[] = [];
   placeables: ForgePlaceable[] = [];
   rooms: ForgeRoom[] = [];
+  /** Where each room's doorways open, as last worked out (see updateRoomWalkmeshes). */
+  roomLinks: RoomLinkResult | undefined;
+  /** The room list the links were last worked out for. */
+  private roomLinkSignature: string | undefined;
+  /** Doorways have been rewritten since the area loaded (so VIS follows them). */
+  private roomLinksApplied = false;
+  /** A room's walkmesh changed shape where it stands (a turn): relink at the next update. */
+  private roomsReshaped = false;
   sounds: ForgeSound[] = [];
   stores: ForgeStore[] = [];
   triggers: ForgeTrigger[] = [];
@@ -582,6 +596,7 @@ export class ForgeArea extends ForgeGameObject{
     const roomNames = this.rooms.map((r) => r.roomName).filter(Boolean);
     const prior = this.visObject?.rooms;
     const hasPrior = !!(prior && prior.size > 0);
+    const joins = this.roomJoins();
     let vis = "";
 
     for(let i = 0; i < roomNames.length; i++){
@@ -596,6 +611,15 @@ export class ForgeArea extends ForgeGameObject{
           children = existing.rooms
             .map((child) => roomNames.find((n) => n.toLocaleLowerCase() === child.toLocaleLowerCase()))
             .filter((n): n is string => !!n);
+          // Rooms new to the area, and rooms it now opens into, are seen from it too.
+          const seen = new Set(children.map((n) => n.toLocaleLowerCase()));
+          const joined = joins.get(key);
+          for(const other of roomNames){
+            const otherKey = other.toLocaleLowerCase();
+            if(seen.has(otherKey) || (prior!.has(otherKey) && !joined?.has(otherKey))) continue;
+            seen.add(otherKey);
+            children.push(other);
+          }
         } else {
           // New room: default to seeing all rooms (including self pattern used by emptyVis)
           children = [...roomNames];
@@ -688,6 +712,53 @@ export class ForgeArea extends ForgeGameObject{
     this.rooms = sortedRooms;
   }
 
+  /** Per room (lower-case name), the rooms its doorways open into. */
+  roomJoins(): Map<string, Set<string>> {
+    const out = new Map<string, Set<string>>();
+    if(!this.roomLinksApplied) return out;
+    for(const doorway of this.roomLinks?.doorways ?? []){
+      const from = this.rooms[doorway.room]?.roomName?.toLocaleLowerCase();
+      const to = this.rooms[doorway.joins]?.roomName?.toLocaleLowerCase();
+      if(!from || !to) continue;
+      let set = out.get(from);
+      if(!set) out.set(from, set = new Set());
+      set.add(to);
+    }
+    return out;
+  }
+
+  /** A room's walkmesh was turned or reshaped in place: its doorways are worked out again at the next update. */
+  markRoomsChanged(): void {
+    this.roomsReshaped = true;
+  }
+
+  /**
+   * Bring the room walkmeshes up to date with the layout: move each with its
+   * room, and open each doorway into the room it now meets (walling off those
+   * that meet none). Doorways are only rewritten once a room has moved or
+   * turned or the room list has changed, so an area as shipped is left as it is. True when
+   * any walkmesh changed.
+   */
+  updateRoomWalkmeshes(): boolean {
+    let moved = this.roomsReshaped;
+    this.roomsReshaped = false;
+    for(const room of this.rooms){
+      if(room.bakeWalkmeshMove()) moved = true;
+    }
+    const signature = this.rooms.map((room) => `${room.roomName.toLowerCase()}:${room.walkmesh ? 1 : 0}`).join('|');
+    const first = this.roomLinkSignature === undefined;
+    if(!moved && signature === this.roomLinkSignature) return false;
+    this.roomLinkSignature = signature;
+    this.roomLinks = linkRooms(this.rooms.map((room) => ({ walkmesh: room.walkmesh, doorways: room.doorways })));
+    if(first && !moved) return false;
+    this.roomLinksApplied = true;
+    let changed = moved;
+    this.rooms.forEach((room, index) => {
+      if(room.setWalkmeshTransitions(this.roomLinks!.changes[index])) changed = true;
+    });
+    return changed;
+  }
+
   /**
    * Create an in-memory LYT when the user edits rooms/visibility and none was loaded.
    * Does not write to disk until flush/save.
@@ -718,6 +789,7 @@ export class ForgeArea extends ForgeGameObject{
     if(!this.layout){
       return;
     }
+    this.updateRoomWalkmeshes();
     this.layout.rooms = this.rooms.map((room) => ({
       name: room.roomName,
       position: {

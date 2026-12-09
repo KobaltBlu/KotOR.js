@@ -18,8 +18,18 @@ import {
   ValidationReport,
 } from "@apps/forge/module-editor/validation/ModuleValidationTypes";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { modulePackFilename } from "@apps/forge/helpers/exportProjectModule";
+import {
+  gameHasModule,
+  readGameModuleTargets,
+  TRANSITION_NONE,
+  TRANSITION_TO_DOOR,
+  type TransitionTarget,
+} from "@apps/forge/module-editor/moduleTransitions";
+import { indexProjectFiles, indexProjectScripts, locateConversation, locateScript, scriptSlotsOf } from "@apps/forge/module-editor/moduleScripts";
 import { compiledNcsPathForProjectNss } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { sharesBlueprint, uniqueTagRenames, type TaggedObject } from "@apps/forge/module-editor/validation/tagFixes";
+import { linkRooms } from "@apps/forge/module-editor/room/roomLinks";
 
 let issueSeq = 1;
 
@@ -72,7 +82,10 @@ export class ModuleValidationService extends EventListenerModel {
         issues.push(issue("error", "export", "Module has no area loaded."));
       } else {
         this.validateArea(module.area, issues);
-        await this.validateScripts(issues);
+        this.validateRooms(module.area, issues);
+        await this.validateTransitions(module, issues);
+        await this.validateScriptSlots(module, issues);
+        await this.validateProjectFiles(module.area, issues);
       }
       const end = typeof performance !== "undefined" ? performance.now() : Date.now();
       this.lastReport = summarizeIssues(issues, end - start);
@@ -170,6 +183,63 @@ export class ModuleValidationService extends EventListenerModel {
     }
   }
 
+  /**
+   * Rooms: one used twice (it is the same files both times), one with no
+   * walkmesh (nothing walks in it), and doorways that meet no room and are
+   * walled off.
+   */
+  private validateRooms(area: ForgeArea, issues: ValidationIssue[]): void {
+    const rooms = area.rooms ?? [];
+    const byName = new Map<string, typeof rooms>();
+    for (const room of rooms) {
+      const name = String(room.roomName || "").toLowerCase();
+      if (!name) continue;
+      const list = byName.get(name) ?? [];
+      list.push(room);
+      byName.set(name, list);
+    }
+    for (const [name, list] of byName) {
+      if (list.length < 2) continue;
+      issues.push(issue("error", "lyt", `Room ${name} is in the area ${list.length} times.`, {
+        resource: `${name}.mdl`,
+        objects: list.slice(1),
+        fixHint: "A room's model and walkmesh are files named after it, so a second copy is the same room. The fix removes the copies.",
+        fix: { kind: "delete-objects", label: "Remove Copies" },
+      }));
+    }
+    const walkless = rooms.filter((room) => room.walkmesh && !room.walkmesh.faces?.length);
+    // With no walkmesh loaded anywhere (no game data), there's nothing to say.
+    const missing = rooms.some((room) => room.walkmesh) ? rooms.filter((room) => !room.walkmesh) : [];
+    for (const room of missing) {
+      issues.push(issue("info", "wok", `Room ${room.roomName} has no walkmesh: nothing can walk in it.`, {
+        resource: `${String(room.roomName).toLowerCase()}.wok`,
+        objects: [room],
+        fixHint: "Fine for sky and backdrop rooms.",
+      }));
+    }
+    if (walkless.length) {
+      issues.push(issue("info", "wok", `${walkless.length} room${walkless.length === 1 ? " has" : "s have"} an empty walkmesh: ${walkless.map((room) => room.roomName).join(", ")}.`, {
+        objects: walkless,
+        fixHint: "Fine for sky and backdrop rooms; nothing can walk in them.",
+      }));
+    }
+    const links = linkRooms(rooms.map((room) => ({ walkmesh: room.walkmesh, doorways: room.doorways ?? new Set<string>() })));
+    const open = new Map<number, number>();
+    for (const doorway of links.doorways) {
+      if (doorway.joins < 0) open.set(doorway.room, (open.get(doorway.room) ?? 0) + 1);
+    }
+    for (const [index, count] of open) {
+      const room = rooms[index];
+      issues.push(issue("warning", "wok", count === 1
+        ? `Room ${room.roomName} has a doorway edge that meets no room and is walled off.`
+        : `Room ${room.roomName} has ${count} doorway edges that meet no room and are walled off.`, {
+        resource: `${String(room.roomName).toLowerCase()}.wok`,
+        objects: [room],
+        fixHint: "Drag a room up to it (it snaps doorway to doorway), or leave it if that way is meant to be closed. Doorways are drawn red with the walkmesh layer on.",
+      }));
+    }
+  }
+
   private collectObjects(area: ForgeArea): ForgeGameObject[] {
     const buckets = [
       area.creatures,
@@ -196,31 +266,234 @@ export class ModuleValidationService extends EventListenerModel {
     return /Creature|Door|Placeable|Trigger|Encounter|Waypoint|Sound|Store|Item/i.test(name);
   }
 
-  private async validateScripts(issues: ValidationIssue[]): Promise<void> {
+  /**
+   * Every script the module, its area and its objects name must be in the
+   * project or the game; the game skips a script it can't find, silently.
+   */
+  private async validateScriptSlots(module: ForgeModule, issues: ValidationIssue[]): Promise<void> {
+    const area = module.area;
+    if (!area) return;
+    type Use = { where: string; objects: ForgeGameObject[] };
+    const uses = new Map<string, Use[]>();
+    const note = (resref: unknown, where: string, object?: ForgeGameObject) => {
+      const lower = String(resref || "").trim().toLowerCase();
+      if (!lower) return;
+      const list = uses.get(lower) ?? [];
+      const same = list.find((u) => u.where === where);
+      if (same) { if (object) same.objects.push(object); }
+      else list.push({ where, objects: object ? [object] : [] });
+      uses.set(lower, list);
+    };
+    for (const [key, resref] of module.scriptResRefs ?? []) {
+      note(resref, `Module ${String(key).replace(/^Mod_/, "")}`);
+    }
+    for (const event of ["onEnter", "onExit", "onHeartbeat", "onUserDefined"] as const) {
+      note((area as any)[event], `Area ${event.charAt(0).toUpperCase()}${event.slice(1)}`);
+    }
+    for (const object of this.collectObjects(area)) {
+      for (const slot of scriptSlotsOf(object)) {
+        note((object as any)[slot.property], `${objectName(object)}'s ${slot.label}`, object);
+      }
+    }
+    await this.validateConversations(area, issues);
+    if (!uses.size) return;
+    const project = await indexProjectScripts();
+    for (const [resref, list] of uses) {
+      if ((await locateScript(resref, project)) !== "missing") continue;
+      const objects = list.flatMap((u) => u.objects);
+      const where = list.map((u) => u.where);
+      issues.push(issue("warning", "script", `${where.slice(0, 3).join(", ")}${where.length > 3 ? ` and ${where.length - 3} more` : ""} run${where.length === 1 ? "s" : ""} ${resref}, which isn't in the project or the game.`, {
+        resource: `${resref}.ncs`,
+        objects: objects.length ? objects : undefined,
+        objectTag: objects.length === 1 ? String((objects[0] as any).tag || "") || undefined : undefined,
+        fixHint: "Use New beside the script slot to write it, or pick an existing script.",
+      }));
+    }
+  }
+
+  /** A conversation an object names must be in the project or the game, or talking to it does nothing. */
+  private async validateConversations(area: ForgeArea, issues: ValidationIssue[]): Promise<void> {
+    const byConversation = new Map<string, ForgeGameObject[]>();
+    for (const object of this.collectObjects(area)) {
+      const resref = String((object as any).conversation || "").trim().toLowerCase();
+      if (!resref) continue;
+      byConversation.set(resref, [...(byConversation.get(resref) ?? []), object]);
+    }
+    if (!byConversation.size) return;
+    const project = await indexProjectFiles("dlg");
+    for (const [resref, objects] of byConversation) {
+      if ((await locateConversation(resref, project)) !== "missing") continue;
+      const names = objects.map(objectName);
+      issues.push(issue("warning", "dlg", `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} talk${names.length === 1 ? "s" : ""} with ${resref}, which isn't in the project or the game.`, {
+        resource: `${resref}.dlg`,
+        objects,
+        objectTag: objects.length === 1 ? String((objects[0] as any).tag || "") || undefined : undefined,
+        fixHint: "Add the conversation to the project, or change it on the blueprint.",
+      }));
+    }
+  }
+
+  /**
+   * Doors and triggers that send the party elsewhere must name a module the
+   * game has and a door or waypoint in it, or the transition does nothing.
+   */
+  private async validateTransitions(module: ForgeModule, issues: ValidationIssue[]): Promise<void> {
+    const area = module.area;
+    if (!area) return;
+    const own = modulePackFilename(module.tag).replace(/\.mod$/, "").toLowerCase();
+    const live: TransitionTarget[] = [
+      ...area.doors.filter((d) => d.tag).map((d) => ({ tag: d.tag, kind: "door" as const })),
+      ...area.waypoints.filter((w) => w.tag).map((w) => ({ tag: w.tag, kind: "waypoint" as const })),
+    ];
+    const objects = [...(area.doors || []), ...(area.triggers || [])];
+    for (const object of objects) {
+      const flags = Number(object.linkedToFlags) || 0;
+      const target = String(object.linkedTo || "").trim();
+      const moduleName = String(object.linkedToModule || "").trim().toLowerCase();
+      const name = object.getEditorName() || object.tag || object.constructor.name.replace("Forge", "");
+      if (flags === TRANSITION_NONE) {
+        if (moduleName || target) {
+          issues.push(issue("info", "transition", `${name} names a destination but Leads To is Nowhere, so it isn't a transition.`, {
+            objects: [object], objectTag: object.tag,
+            fixHint: "Set Leads To in its Transition section to a door or waypoint, or clear the module and tag.",
+          }));
+        }
+        continue;
+      }
+      const kind = flags === TRANSITION_TO_DOOR ? "door" : "waypoint";
+      if (!target) {
+        issues.push(issue("warning", "transition", `${name} leads to a ${kind} but names none.`, {
+          objects: [object], objectTag: object.tag,
+          fixHint: `Pick the ${kind} to arrive at in its Transition section.`,
+        }));
+        continue;
+      }
+      const same = !moduleName || moduleName === own;
+      if (!same && !gameHasModule(moduleName)) {
+        issues.push(issue("warning", "transition", `${name} leads to module ${moduleName}, which isn't in the game's Modules folder.`, {
+          objects: [object], objectTag: object.tag,
+          fixHint: "Check the module name; it is the module's file name without .rim or .mod (danm14ab, say).",
+        }));
+        continue;
+      }
+      const targets = same ? live : await readGameModuleTargets(moduleName);
+      if (!targets) continue;
+      const found = targets.find((t) => t.tag.toLowerCase() === target.toLowerCase());
+      if (!found) {
+        issues.push(issue("warning", "transition", `${name} leads to ${kind} ${target}, which ${same ? "this module" : moduleName} doesn't have.`, {
+          objects: [object], objectTag: object.tag,
+          fixHint: same
+            ? "Pick a door or waypoint of this module, or place one with that tag (Add Arrival Waypoint on the far side)."
+            : `Pick one of ${moduleName}'s doors or waypoints in the Transition section.`,
+        }));
+      } else if (found.kind !== kind) {
+        issues.push(issue("warning", "transition", `${name} leads to ${target} as a ${kind}, but it is a ${found.kind}.`, {
+          objects: [object], objectTag: object.tag,
+          fixHint: `Set Leads To to "A ${found.kind}".`,
+        }));
+      }
+    }
+  }
+
+  /** Checks against the project's files: the area's path file and compiled scripts. */
+  private async validateProjectFiles(area: ForgeArea, issues: ValidationIssue[]): Promise<void> {
     if (!ProjectFileSystem.hasRoot()) {
       return;
     }
+    let lower: Set<string>;
     try {
       const entries = await ProjectFileSystem.readdir("", { recursive: true });
-      const lower = new Set(entries.map((e) => e.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase()));
-      const missing: string[] = [];
-      for (const script of lower) {
-        if (!script.endsWith(".nss") || script.endsWith("nwscript.nss") || script.startsWith("ncs/")) continue;
-        // Compiled next to the script, or into the project's ncs folder.
-        const sibling = script.replace(/\.nss$/, ".ncs");
-        if (!lower.has(sibling) && !lower.has(compiledNcsPathForProjectNss(script).toLowerCase())) {
-          missing.push(script);
-        }
-      }
-      for (const script of missing) {
-        issues.push(issue("warning", "script", `Script "${script}" has no compiled .ncs.`, {
-          resource: script,
-          fixHint: "Compile scripts before preview/export.",
-          fix: { kind: "compile-scripts", label: missing.length > 1 ? "Compile All" : "Compile" },
-        }));
-      }
+      lower = new Set(entries.map((e) => e.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase()));
     } catch (error) {
       issues.push(issue("info", "script", "Could not scan project scripts for missing NCS files."));
+      return;
+    }
+    this.validatePath(area, lower, issues);
+    this.validateMap(area, lower, issues);
+    this.validateScripts(lower, issues);
+  }
+
+  /**
+   * An area the project holds (its ARE or GIT) needs a path: without one,
+   * creatures in it can't find their way around obstacles, in preview or in
+   * the game. Checked on the editor's path, so edits count before a save.
+   */
+  private validateMap(area: ForgeArea, files: Set<string>, issues: ValidationIssue[]): void {
+    const resref = String(area.getLayoutResRef?.() || "").trim().toLowerCase();
+    if (!resref) return;
+    const names = new Set([...files].map((file) => file.slice(file.lastIndexOf("/") + 1)));
+    if (!names.has(`${resref}.are`) && !names.has(`${resref}.git`)) return;
+    const map = area.areaMap;
+    // The game divides by the gaps between the calibration points; with none it can't place anything.
+    const placed = !!map && map.mapPt1X !== map.mapPt2X && map.mapPt1Y !== map.mapPt2Y
+      && map.worldPt1X !== map.worldPt2X && map.worldPt1Y !== map.worldPt2Y;
+    const image = !!area.mapImage || names.has(`lbl_map${resref}.tga`) || names.has(`lbl_map${resref}.tpc`);
+    if (!image && !placed) {
+      issues.push(issue("warning", "map", `Area has no map (lbl_map${resref}).`, {
+        resource: `lbl_map${resref}.tga`,
+        fixHint: "The in-game map and minimap stay blank. The fix draws one from the room walkmeshes and sets the ARE map fields to match.",
+        fix: { kind: "generate-map", label: "Generate Map" },
+      }));
+      return;
+    }
+    if (!placed) {
+      issues.push(issue("warning", "map", "The area's map fields don't place anything on the map.", {
+        resource: `${resref}.are`,
+        fixHint: "Map Pt 1 and 2 and World Pt 1 and 2 must differ in X and in Y for the player and map notes to show. The fix redraws the map and sets them.",
+        fix: { kind: "generate-map", label: "Generate Map" },
+      }));
+    }
+  }
+
+  private validatePath(area: ForgeArea, files: Set<string>, issues: ValidationIssue[]): void {
+    const resref = String(area.getLayoutResRef?.() || "").trim().toLowerCase();
+    if (!resref) return;
+    const names = new Set([...files].map((file) => file.slice(file.lastIndexOf("/") + 1)));
+    const inProject = names.has(`${resref}.are`) || names.has(`${resref}.git`);
+    if (!inProject) return;
+    const path = area.path;
+    if (!path) {
+      issues.push(issue("warning", "pth", `Area has no path (${resref}.pth).`, {
+        resource: `${resref}.pth`,
+        fixHint: "Creatures walk between path points to get around obstacles. The fix builds one from the room walkmeshes; the Path tool (R) adds points by hand.",
+        fix: { kind: "generate-path", label: "Generate Path" },
+      }));
+      return;
+    }
+    if (!path.points.length) {
+      issues.push(issue("warning", "pth", "Area path has no points.", {
+        resource: `${resref}.pth`,
+        fixHint: "The fix builds a path from the room walkmeshes. Points can also be added on the floor with the Path tool (R).",
+        fix: { kind: "generate-path", label: "Generate Path" },
+      }));
+      return;
+    }
+    const alone = path.points.map((_, index) => index).filter((index) => !path.neighbours(index).length);
+    if (alone.length && path.points.length > 1) {
+      issues.push(issue("info", "pth", `${alone.length} path point${alone.length > 1 ? "s have" : " has"} no links (${alone.slice(0, 6).join(", ")}${alone.length > 6 ? ", ..." : ""}).`, {
+        resource: `${resref}.pth`,
+        fixHint: "A creature can only walk from a point along its links. In the Path tool, select a point and Shift+click another to link them.",
+        fix: { kind: "edit-path", label: "Edit Path" },
+      }));
+    }
+  }
+
+  private validateScripts(lower: Set<string>, issues: ValidationIssue[]): void {
+    const missing: string[] = [];
+    for (const script of lower) {
+      if (!script.endsWith(".nss") || script.endsWith("nwscript.nss") || script.startsWith("ncs/")) continue;
+      // Compiled next to the script, or into the project's ncs folder.
+      const sibling = script.replace(/\.nss$/, ".ncs");
+      if (!lower.has(sibling) && !lower.has(compiledNcsPathForProjectNss(script).toLowerCase())) {
+        missing.push(script);
+      }
+    }
+    for (const script of missing) {
+      issues.push(issue("warning", "script", `Script "${script}" has no compiled .ncs.`, {
+        resource: script,
+        fixHint: "Compile scripts before preview/export.",
+        fix: { kind: "compile-scripts", label: missing.length > 1 ? "Compile All" : "Compile" },
+      }));
     }
   }
 }
