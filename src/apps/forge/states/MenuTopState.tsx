@@ -275,6 +275,7 @@ export class MenuTopState {
           this.commandItem('forge.module.clearPreviewWarp'),
           this.commandItem('forge.module.editAreaPath', { shortcut: 'R' }),
           this.commandItem('forge.module.generateAreaPath'),
+          this.commandItem('forge.module.generateRoomVisibility'),
           this.commandItem('forge.module.generateAreaMap'),
           this.commandItem('forge.module.openAreaPth'),
           this.commandItem('forge.module.openAreaWalkmesh'),
