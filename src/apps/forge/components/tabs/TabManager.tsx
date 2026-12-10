@@ -8,6 +8,18 @@ import { executeCommand } from "@apps/forge/commands/forgeCommands";
 
 import "./TabManager.scss";
 
+/**
+ * Indexes of tabs not wholly inside the strip's visible span, given the
+ * strip's left and right edges and each tab's.
+ */
+export function tabsOutOfView(strip: { left: number; right: number }, items: { left: number; right: number }[]): number[] {
+  const hidden: number[] = [];
+  items.forEach((item, index) => {
+    if(item.left < strip.left - 1 || item.right > strip.right + 1) hidden.push(index);
+  });
+  return hidden;
+}
+
 export interface TabManagerProps {
   renderEmptyState?: () => React.ReactNode;
 }
@@ -24,6 +36,7 @@ export const TabManager = function(props: TabManagerProps){
   const dragFromIndexRef = useRef<number>(-1);
   const [dragOverIndex, setDragOverIndex] = useState<number>(-1);
   const { showContextMenu, ContextMenuComponent } = useContextMenu();
+  const [hiddenTabs, setHiddenTabs] = useState<number[]>([]);
 
   useEffect(() => {
     // console.log('tabs', tabs);
@@ -53,6 +66,44 @@ export const TabManager = function(props: TabManagerProps){
 
   const visibleTabs = manager?.tabs || tabs;
   const hasTabs = visibleTabs.length > 0;
+
+  // Which tabs the strip has scrolled out of sight, kept current as it
+  // scrolls, resizes or gains and loses tabs.
+  useEffect(() => {
+    const strip = tabsMenuRef.current;
+    if(!strip) return;
+    const measure = () => {
+      const items = Array.from(strip.querySelectorAll(':scope > li.forge-tab')).map((li) => li.getBoundingClientRect());
+      const next = strip.scrollWidth > strip.clientWidth + 1 ? tabsOutOfView(strip.getBoundingClientRect(), items) : [];
+      setHiddenTabs((prev) => (prev.length === next.length && prev.every((v, i) => v === next[i]) ? prev : next));
+    };
+    measure();
+    strip.addEventListener('scroll', measure, { passive: true });
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : undefined;
+    observer?.observe(strip);
+    return () => {
+      strip.removeEventListener('scroll', measure);
+      observer?.disconnect();
+    };
+  }, [visibleTabs.length, tabs, selectedTab]);
+
+  const onOverflowClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const managerTabs: TabState[] = manager?.tabs || [];
+    const hidden = new Set(hiddenTabs);
+    const entry = (tab: TabState): ContextMenuItem => ({
+      id: `overflow-${tab.id}`,
+      label: `${tab === selectedTab ? '• ' : ''}${tab.tabName}`,
+      onClick: () => { tab.show(); setSelectedTab(tab); },
+    });
+    const items: ContextMenuItem[] = managerTabs.map((tab, index) => ({ tab, index }))
+      .filter(({ index }) => hidden.has(index))
+      .map(({ tab }) => entry(tab));
+    const shown = managerTabs.map((tab, index) => ({ tab, index })).filter(({ index }) => !hidden.has(index));
+    if(items.length && shown.length) items.push({ id: 'overflow-sep', separator: true });
+    items.push(...shown.map(({ tab }) => entry(tab)));
+    showContextMenu(rect.left, rect.bottom, items);
+  };
 
   const closeOthers = (tab: TabState) => {
     const managerTabs = [...(manager?.tabs || [])];
@@ -160,6 +211,7 @@ export const TabManager = function(props: TabManagerProps){
   return (
     <div id="tabs-container">
       <div className="tabManager">
+        <div className="tabs-strip">
         <ul ref={tabsMenuRef} className="tabs-menu">
           {
             visibleTabs.map( (tab: any, index: number) => {
@@ -177,6 +229,19 @@ export const TabManager = function(props: TabManagerProps){
             })
           }
         </ul>
+        {hiddenTabs.length ? (
+          <button
+            type="button"
+            className="tabs-overflow"
+            title={`${hiddenTabs.length} more tab${hiddenTabs.length === 1 ? '' : 's'}`}
+            aria-label={`Show all tabs (${hiddenTabs.length} out of view)`}
+            onClick={onOverflowClick}
+          >
+            <i className="fa-solid fa-angles-right" aria-hidden="true" />
+            <span className="tabs-overflow__count">{hiddenTabs.length}</span>
+          </button>
+        ) : null}
+        </div>
         <div ref={tabsContainerRef} className="tabs tab-content">
           {!hasTabs && typeof props.renderEmptyState === 'function' && props.renderEmptyState()}
           {

@@ -6,6 +6,46 @@
   flex-direction: column;
   min-height: 0;
 
+  .tabs-strip {
+    display: flex;
+    flex-flow: row nowrap;
+    align-items: stretch;
+    min-width: 0;
+    background: var(--forge-bg);
+    border-bottom: 1px solid var(--forge-border);
+
+    ul.tabs-menu {
+      flex: 1;
+      min-width: 0;
+      border-bottom: none;
+    }
+  }
+
+  .tabs-overflow {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    padding: 0 10px;
+    margin: 0;
+    border: none;
+    border-left: 1px solid var(--forge-border);
+    border-radius: 0;
+    background: var(--forge-bg);
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size);
+    cursor: pointer;
+
+    &:hover {
+      color: var(--forge-text-bright);
+      background: var(--forge-bg-hover);
+    }
+  }
+
+  .tabs-overflow__count {
+    font-variant-numeric: tabular-nums;
+  }
+
   ul.tabs-menu {
     display: flex;
     flex-flow: row nowrap;

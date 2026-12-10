@@ -5,9 +5,16 @@ import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { Euler, Quaternion, Vector3 } from "@math";
 import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import { openBlueprintBrowser, openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
-import { blueprintSource, locateBlueprint, type BlueprintLocation } from "@apps/forge/module-editor/blueprints/blueprintClone";
-import { diffBlueprintGff, type BlueprintFieldDiff } from "@apps/forge/module-editor/assets/BlueprintVariantDiff";
-import { blueprintDetailsOf } from "@apps/forge/module-editor/blueprints/blueprintDetails";
+import { overridableFields, type OverridableField } from "@apps/forge/module-editor/blueprints/instanceOverrides";
+import {
+  BlueprintActionBar,
+  BlueprintLockedSection,
+  BlueprintUsageSection,
+  CollapsibleSection,
+  InspectorHeaderCard,
+  OverridesSection,
+  useBlueprintInfo,
+} from "@apps/forge/components/ModuleEditorInspectorParts";
 import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
 import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
@@ -33,6 +40,7 @@ import { decodeTga, worldToMapPixel } from "@apps/forge/module-editor/ForgeAreaM
 import { ObjectConversationRow, ObjectScriptsList, ScriptSlotField } from "@apps/forge/components/ModuleEditorScriptField";
 import type { AreaLookMode } from "@apps/forge/module-editor/areaLook";
 import { TransitionEditor } from "@apps/forge/components/ModuleEditorTransitionEditor";
+import { forgeModuleSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
 
 /**
@@ -85,41 +93,22 @@ const SCENE_TYPE_CHIPS: Array<{ key: GroupType; label: string; icon: string }> =
   { key: GroupType.CAMERA, label: 'Cameras', icon: 'fa-solid fa-video' },
 ];
 
-export const ModuleEditorSidebarComponent = function(props: any){
-  const tab: TabModuleEditorState = props.tab as TabModuleEditorState;
-
-  const [selectedTab, setSelectedTab] = useState<string>('object-properties');
-  const [selectedGameObject, setSelectedGameObject] = useState<ForgeGameObject | undefined>(undefined);
-  const [selectedCount, setSelectedCount] = useState(0);
+/**
+ * The scene's objects as a tree, with a filter by name and by kind. The
+ * workbench's Hierarchy tab shows it; without the workbench (or with its
+ * side panel closed) it sits above the inspector.
+ */
+export const SceneHierarchy = function(props: { tab: TabModuleEditorState; header?: boolean }){
+  const { tab } = props;
   const [sceneFilter, setSceneFilter] = useState('');
   const [sceneTypeFilter, setSceneTypeFilter] = useState<GroupType | ''>('');
-
-  useEffect(() => {
-    const onSelectionChanged = (gameObject: ForgeGameObject | undefined) => {
-      setSelectedGameObject(gameObject);
-      setSelectedCount(tab.selectedGameObjects?.length || (gameObject ? 1 : 0));
-      if(gameObject instanceof ForgeGameObject){
-        setSelectedTab('object-properties');
-      }
-    };
-
-    tab.addEventListener('onSelectionChanged', onSelectionChanged);
-    
-    // Set initial selection
-    setSelectedGameObject(tab.selectedGameObject);
-    setSelectedCount(tab.selectedGameObjects?.length || (tab.selectedGameObject ? 1 : 0));
-
-    return () => {
-      tab.removeEventListener('onSelectionChanged', onSelectionChanged);
-    };
-  }, [tab]);
-
   return (
-    <div className="module-editor-sidebar">
-      <div className="nodes-container">
+    <div className="nodes-container">
+      {props.header ? (
         <div className="toolbar-header">
           <b>Scene</b>
         </div>
+      ) : null}
       <div className="module-editor-scene-filter">
         <input
           type="search"
@@ -146,6 +135,7 @@ export const ModuleEditorSidebarComponent = function(props: any){
           </button>
         ))}
       </div>
+      {tab.ui3DRenderer?.sceneGraphManager ? (
         <SceneGraphTreeView
           manager={tab.ui3DRenderer.sceneGraphManager}
           listStyle={{ height: "100%", overflow: "auto" }}
@@ -153,7 +143,60 @@ export const ModuleEditorSidebarComponent = function(props: any){
           typeFilter={sceneTypeFilter}
           tab={tab}
         />
-      </div>
+      ) : (
+        <div className="git-instance-properties-editor__hint">The scene will appear once it is ready.</div>
+      )}
+    </div>
+  );
+};
+
+/** Whether the workbench's side panel (with its Hierarchy tab) is showing. */
+function useWorkbenchHierarchyShown(tab: TabModuleEditorState): boolean {
+  const shown = () => !!forgeModuleSettings.get().workbenchEnabled && !!tab.getWorkspace?.()?.layout?.westOpen;
+  const [value, setValue] = useState(shown);
+  useEffect(() => {
+    const onWorkspace = () => setValue(shown());
+    tab.addEventListener('onWorkspaceChanged', onWorkspace);
+    setValue(shown());
+    return () => tab.removeEventListener('onWorkspaceChanged', onWorkspace);
+  }, [tab]);
+  return value;
+}
+
+export const ModuleEditorSidebarComponent = function(props: any){
+  const tab: TabModuleEditorState = props.tab as TabModuleEditorState;
+
+  const [selectedTab, setSelectedTab] = useState<string>('object-properties');
+  const [selectedGameObject, setSelectedGameObject] = useState<ForgeGameObject | undefined>(undefined);
+  const [selectedCount, setSelectedCount] = useState(0);
+  // The workbench's Hierarchy tab shows the tree: the inspector takes the whole column then.
+  const hierarchyElsewhere = useWorkbenchHierarchyShown(tab);
+
+  useEffect(() => {
+    const onSelectionChanged = (gameObject: ForgeGameObject | undefined) => {
+      setSelectedGameObject(gameObject);
+      setSelectedCount(tab.selectedGameObjects?.length || (gameObject ? 1 : 0));
+      if(gameObject instanceof ForgeGameObject){
+        setSelectedTab('object-properties');
+      }
+    };
+
+    tab.addEventListener('onSelectionChanged', onSelectionChanged);
+    
+    // Set initial selection
+    setSelectedGameObject(tab.selectedGameObject);
+    setSelectedCount(tab.selectedGameObjects?.length || (tab.selectedGameObject ? 1 : 0));
+
+    return () => {
+      tab.removeEventListener('onSelectionChanged', onSelectionChanged);
+    };
+  }, [tab]);
+
+  return (
+    <div className="module-editor-sidebar">
+      {hierarchyElsewhere ? (
+        <div className="toolbar-header module-editor-sidebar__title"><b>Inspector</b></div>
+      ) : <SceneHierarchy tab={tab} header />}
       <div className="tab-host">
         <div className="tabs">
           <ul className="tabs-menu tabs-flex-wrap">
@@ -393,6 +436,17 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
   const [selectedObject, setSelectedObject] = useState<ForgeGameObject | undefined>(gameObject);
   const [selection, setSelection] = useState<ForgeGameObject[]>(tab.selectedGameObjects || []);
   const [tick, setTick] = useState(0);
+  const [blueprintRevision, setBlueprintRevision] = useState(0);
+  const blueprintExt = selectedObject ? tab.blueprintExtOf(selectedObject) : undefined;
+  const blueprintResRef = String(selectedObject?.templateResRef || '').trim().toLowerCase();
+  const blueprintInfo = useBlueprintInfo(blueprintExt, blueprintResRef, blueprintRevision);
+
+  // A blueprint saved or reset elsewhere is read again here.
+  useEffect(() => {
+    const onPropagated = () => setBlueprintRevision((n) => n + 1);
+    tab.addEventListener('onBlueprintPropagated', onPropagated);
+    return () => tab.removeEventListener('onBlueprintPropagated', onPropagated);
+  }, [tab]);
 
   useEffect(() => {
     const onSelection = (primary: ForgeGameObject | undefined, list?: ForgeGameObject[]) => {
@@ -493,14 +547,49 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
     }
   }
 
+  const warnings: string[] = [];
+  if(missingTemplate) warnings.push('missing template');
+  if(duplicateTag) warnings.push('duplicate tag');
+  const overridable = blueprintExt ? overridableFields(
+    selectedObject.constructor.name,
+    propertyDefs
+      .filter((prop) => prop.gitFieldLabel && !prop.nestedPath && ['string', 'number', 'boolean', 'CExoLocString'].includes(prop.type))
+      .map((prop) => ({ propertyName: prop.propertyName, label: prop.label, gffLabel: prop.gitFieldLabel!, type: prop.type as OverridableField['type'] })),
+  ) : [];
+  const changed = () => { setBlueprintRevision((n) => n + 1); setTick((n) => n + 1); };
+  const sectionFor = (section: NonNullable<GITPropertyDef['section']>) => {
+    const defs = bySection.get(section);
+    if(!defs?.length){
+      return null;
+    }
+    return (
+      <CollapsibleSection key={section} title={section} defaultOpen={section === 'Identity' || section === 'Transform' || section === 'Transition'}>
+        <ul className="git-instance-properties-editor__list">
+          {defs.map((prop, index) => (
+            <li
+              key={`${prop.propertyName}-${index}`}
+              className="git-instance-properties-editor__list-item"
+            >
+              <PropertyEditor
+                propertyDef={prop}
+                gameObject={selectedObject}
+                tab={tab}
+                onEdited={() => setTick((n) => n + 1)}
+              />
+            </li>
+          ))}
+        </ul>
+      </CollapsibleSection>
+    );
+  };
+
   return (
     <div className="git-instance-properties-editor">
       <div>
-        <div className="git-instance-properties-editor__header">
-          {`[${selectedObject.constructor.name.replace('Forge', '')}] ${selectedObject.getEditorName() || 'Untitled Object'}`}
-          {missingTemplate ? <span className="git-instance-properties-editor__badge git-instance-properties-editor__badge--warn"> missing template</span> : null}
-          {duplicateTag ? <span className="git-instance-properties-editor__badge git-instance-properties-editor__badge--warn"> duplicate tag</span> : null}
-        </div>
+        <InspectorHeaderCard object={selectedObject} ext={blueprintExt} info={blueprintInfo} warnings={warnings} />
+        {blueprintExt && blueprintResRef ? (
+          <BlueprintActionBar object={selectedObject} tab={tab} ext={blueprintExt} info={blueprintInfo} onChanged={changed} />
+        ) : null}
         <div className="git-instance-properties-editor__object-actions">
           <button className="git-instance-properties-editor__action-btn" onClick={() => tab.focusSelection()}>Focus</button>
           <button
@@ -542,55 +631,19 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
               onClick={() => { tab.viewThroughCamera(selectedObject); }}
             >View Through</button>
           ) : null}
-          {tab.blueprintExtOf(selectedObject) && String(selectedObject.templateResRef || '').trim() ? (
-            <>
-              <button
-                className="git-instance-properties-editor__action-btn"
-                title="Open this object's blueprint to change it (one from the game is cloned into the project first)"
-                onClick={() => { void tab.editBlueprintOf(selectedObject); }}
-              >Edit Blueprint</button>
-              <button
-                className="git-instance-properties-editor__action-btn"
-                title="Clone this blueprint under a name of its own and use the clone here, to change it without changing the original"
-                onClick={() => { void tab.cloneBlueprintOf(selectedObject).then(() => setTick((n) => n + 1)); }}
-              >Clone Blueprint</button>
-            </>
-          ) : null}
         </div>
-        {sectionOrder.map((section) => {
-          const defs = bySection.get(section);
-          if(!defs?.length){
-            return null;
-          }
-          return (
-            <CollapsibleSection key={section} title={section} defaultOpen={section === 'Identity' || section === 'Transform' || section === 'Transition'}>
-              <ul className="git-instance-properties-editor__list">
-                {defs.map((prop, index) => (
-                  <li
-                    key={`${prop.propertyName}-${index}`}
-                    className="git-instance-properties-editor__list-item"
-                  >
-                    <PropertyEditor
-                      propertyDef={prop}
-                      gameObject={selectedObject}
-                      tab={tab}
-                      onEdited={() => setTick((n) => n + 1)}
-                    />
-                  </li>
-                ))}
-              </ul>
-              {section === 'Identity' ? <BlueprintSourceLine object={selectedObject} tab={tab} tick={tick} /> : null}
-            </CollapsibleSection>
-          );
-        })}
+        {sectionFor('Identity')}
+        {blueprintExt && blueprintResRef ? (
+          <>
+            <BlueprintLockedSection object={selectedObject} tab={tab} ext={blueprintExt} info={blueprintInfo} onChanged={changed} />
+            <OverridesSection object={selectedObject} tab={tab} fields={overridable} onChanged={changed} />
+            <BlueprintUsageSection object={selectedObject} tab={tab} ext={blueprintExt} info={blueprintInfo} />
+          </>
+        ) : null}
+        {sectionOrder.filter((section) => section !== 'Identity').map(sectionFor)}
         {selectedObject instanceof ForgeRoom ? (
           <CollapsibleSection title="Textures" defaultOpen={false}>
             <RoomTextures room={selectedObject} tab={tab} />
-          </CollapsibleSection>
-        ) : null}
-        {tab.blueprintExtOf(selectedObject) ? (
-          <CollapsibleSection title="From Blueprint" defaultOpen={false}>
-            <BlueprintValues object={selectedObject} tab={tab} tick={tick} />
           </CollapsibleSection>
         ) : null}
         <CollapsibleSection title="Scripts" defaultOpen={false}>
@@ -605,184 +658,6 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
 
 /** Field types the multi-object inspector can edit across a selection. */
 const MULTI_EDIT_TYPES = new Set<GITPropertyDef['type']>(['number', 'string', 'boolean', 'position', 'rotation']);
-
-const BLUEPRINT_LOCATION_TEXT: Record<BlueprintLocation, string> = {
-  project: 'the project',
-  module: "this module's archive",
-  game: 'the game',
-  missing: 'nowhere: no blueprint has this name',
-};
-
-/**
- * Where the selected object's blueprint is read from, and the blueprint it
- * was cloned from when it is a clone.
- */
-function BlueprintSourceLine(props: { object: ForgeGameObject; tab: TabModuleEditorState; tick: number }){
-  const { object, tab, tick } = props;
-  const ext = tab.blueprintExtOf(object);
-  const resref = String(object.templateResRef || '').trim().toLowerCase();
-  const [info, setInfo] = useState<{ location: BlueprintLocation; source?: string; changes?: BlueprintFieldDiff[] } | undefined>(undefined);
-  const [resetTick, setResetTick] = useState(0);
-  const [resetting, setResetting] = useState(false);
-  const reset = async (labels?: string[]) => {
-    if(!ext || resetting) return;
-    if(!labels && !window.confirm(`Put every changed field of ${resref}.${ext} back to ${info?.source}'s values? Its name and tag stay its own.
-
-This changes the blueprint file, and every object made from it.`)) return;
-    setResetting(true);
-    try{
-      await tab.resetBlueprintFields(resref, ext, labels);
-    }finally{
-      setResetting(false);
-      setResetTick((n) => n + 1);
-    }
-  };
-  useEffect(() => {
-    let live = true;
-    setInfo(undefined);
-    if(!ext || !resref) return;
-    void (async () => {
-      const [located, source] = await Promise.all([locateBlueprint(resref, ext), blueprintSource(resref, ext)]);
-      let changes: BlueprintFieldDiff[] | undefined;
-      if(source && located.buffer){
-        // What the clone changed from the blueprint it was made from (its own name aside).
-        const original = await locateBlueprint(source, ext);
-        if(original.buffer){
-          changes = diffBlueprintGff(new KotOR.GFFObject(original.buffer), new KotOR.GFFObject(located.buffer))
-            .filter((diff) => diff.changed && diff.label !== 'TemplateResRef');
-        }
-      }
-      if(live) setInfo({ location: located.location, source, changes });
-    })();
-    return () => { live = false; };
-  }, [ext, resref, tick, resetTick]);
-  if(!ext || !resref || !info) return null;
-  return (
-    <div className={`git-instance-properties-editor__hint blueprint-source-line blueprint-source-line--${info.location}`}>
-      <div>
-        {resref}.{ext} is read from {BLUEPRINT_LOCATION_TEXT[info.location]}
-        {info.source ? <>, cloned from {info.source}.{ext}</> : null}.
-      </div>
-      <BlueprintUsageRow object={object} tab={tab} ext={ext} resref={resref} />
-      {info.changes ? (
-        info.changes.length ? (
-          <details className="blueprint-source-line__changes">
-            <summary>{info.changes.length} field{info.changes.length === 1 ? '' : 's'} changed from {info.source}</summary>
-            <ul>
-              {info.changes.map((diff) => (
-                <li key={diff.label}>
-                  <span className="blueprint-source-line__label">{diff.label}</span>
-                  {' '}{diff.inherited || '(none)'} → {diff.override || '(none)'}
-                  <button
-                    type="button"
-                    className="blueprint-source-line__reset"
-                    disabled={resetting}
-                    title={`Put ${diff.label} back to ${info.source}'s value (${diff.inherited || 'none'}) in ${resref}.${ext}`}
-                    onClick={() => { void reset([diff.label]); }}
-                  >Reset</button>
-                </li>
-              ))}
-            </ul>
-            {info.changes.some((diff) => diff.label !== 'Tag') ? (
-              <button
-                type="button"
-                className="forge-btn forge-btn--sm blueprint-source-line__reset-all"
-                disabled={resetting}
-                onClick={() => { void reset(); }}
-              >Reset all to {info.source}</button>
-            ) : null}
-          </details>
-        ) : <div>No changes from {info.source} yet.</div>
-      ) : null}
-    </div>
-  );
-}
-
-/** How many placed objects share the selected one's blueprint, with ways to select or swap them all. */
-function BlueprintUsageRow(props: { object: ForgeGameObject; tab: TabModuleEditorState; ext: ReturnType<TabModuleEditorState['blueprintExtOf']>; resref: string }){
-  const { object, tab, ext, resref } = props;
-  if(!ext) return null;
-  const users = tab.objectsUsingBlueprint(resref, ext);
-  const others = users.filter((user) => user !== object).length;
-  return (
-    <div className="blueprint-source-line__usage">
-      {others ? <>{users.length} objects in this area use it.</> : <>Only this object uses it here.</>}
-      {others ? (
-        <button
-          type="button"
-          className="blueprint-source-line__link"
-          title={`Select every object made from ${resref}.${ext}`}
-          onClick={() => tab.selectBlueprintUsers(resref, ext)}
-        >Select all</button>
-      ) : null}
-      <button
-        type="button"
-        className="blueprint-source-line__link"
-        title={others ? `Pick another blueprint for all ${users.length} objects made from ${resref}.${ext}` : 'Pick another blueprint for this object'}
-        onClick={() => tab.pickReplacementBlueprint(users.length ? users : [object])}
-      >{others ? `Replace on all ${users.length}…` : 'Replace…'}</button>
-    </div>
-  );
-}
-
-/**
- * The selected object's blueprint values (its name, appearance,
- * conversation…), read-only: they belong to the blueprint, which Edit
- * Blueprint opens to change.
- */
-function BlueprintValues(props: { object: ForgeGameObject; tab: TabModuleEditorState; tick: number }){
-  const { object, tab } = props;
-  const ext = tab.blueprintExtOf(object);
-  const root = object.blueprint?.RootNode;
-  const details = ext && root ? blueprintDetailsOf(root, ext) : undefined;
-  const name = (() => {
-    if(!root) return '';
-    for(const label of ['LocalizedName', 'FirstName']){
-      if(root.hasField(label)){
-        try{
-          const value = String(root.getFieldByLabel(label).getCExoLocString()?.getValue() || '').trim();
-          if(value) return label === 'FirstName' && root.hasField('LastName')
-            ? `${value} ${String(root.getFieldByLabel('LastName').getCExoLocString()?.getValue() || '').trim()}`.trim()
-            : value;
-        }catch{
-          // Not a name field this blueprint fills.
-        }
-      }
-    }
-    return '';
-  })();
-  if(!details || (!details.fields.length && !details.scripts.length && !name)){
-    return <div className="git-instance-properties-editor__hint">Its blueprint hasn't loaded, or has no values to show.</div>;
-  }
-  return (
-    <div className="blueprint-values">
-      <div className="git-instance-properties-editor__hint">
-        Read from {object.templateResRef}.{ext}; the object's own fields above take priority.
-      </div>
-      <dl className="blueprint-values__list">
-        {name ? (<><dt>Name</dt><dd title={name}>{name}</dd></>) : null}
-        {details.fields.map((field) => (
-          <React.Fragment key={field.label}>
-            <dt>{field.label}</dt>
-            <dd title={field.value}>{field.value}</dd>
-          </React.Fragment>
-        ))}
-        {details.scripts.map((script) => (
-          <React.Fragment key={script.label}>
-            <dt>{script.label}</dt>
-            <dd title={script.value}>{script.value}</dd>
-          </React.Fragment>
-        ))}
-      </dl>
-      <button
-        type="button"
-        className="forge-btn forge-btn--sm"
-        onClick={() => { void tab.editBlueprintOf(object); }}
-        title="Open the blueprint to change these (a game blueprint is cloned into the project first)"
-      >Edit Blueprint…</button>
-    </div>
-  );
-}
 
 /**
  * The fields every selected object has, which the multi-object inspector can
@@ -1666,24 +1541,6 @@ function BoolField(props: { value: boolean; onChange: (value: boolean) => void }
       checked={props.value}
       onChange={(e) => props.onChange(e.target.checked)}
     />
-  );
-}
-
-function CollapsibleSection(props: { title: string; children: React.ReactNode; defaultOpen?: boolean }){
-  const [open, setOpen] = useState(props.defaultOpen !== false);
-  return (
-    <div className="git-instance-properties-editor__collapsible">
-      <button
-        type="button"
-        className="git-instance-properties-editor__section"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-      >
-        <i className={`fa-solid ${open ? "fa-chevron-down" : "fa-chevron-right"}`} aria-hidden="true" />
-        <span>{props.title}</span>
-      </button>
-      {open ? <div className="git-instance-properties-editor__section-body">{props.children}</div> : null}
-    </div>
   );
 }
 

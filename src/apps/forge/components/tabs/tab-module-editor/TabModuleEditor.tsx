@@ -8,7 +8,7 @@ import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
 import { CAMERA_VIEW_PRESETS } from "@apps/forge/UI3DRenderer";
 import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
 import { UI3DOverlayComponent } from "@apps/forge/components/UI3DOverlayComponent";
-import { ModuleEditorSidebarComponent } from "@apps/forge/components/ModuleEditorSidebarComponent";
+import { ModuleEditorSidebarComponent, SceneHierarchy } from "@apps/forge/components/ModuleEditorSidebarComponent";
 import { useContextMenu, ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { UI3DToolPalette, Tool, SubTool } from "@apps/forge/components/UI3DToolPalette";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -41,7 +41,7 @@ import { editMenuItems, selectionMenuItems } from "@apps/forge/components/tabs/t
 import { ModuleProblemsPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleProblemsPanel";
 import { ModuleAssetBrowserPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleAssetBrowserPanel";
 import { ModuleHistoryPanel } from "@apps/forge/components/tabs/tab-module-editor/ModuleHistoryPanel";
-import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
+import { ModuleEditorToasts } from "@apps/forge/components/tabs/tab-module-editor/ModuleEditorToasts";
 import { forgeModuleSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import type { ScreenRect } from "@apps/forge/module-editor/kernel/PickService";
 import { describeSelection } from "@apps/forge/module-editor/a11y/moduleEditorA11y";
@@ -489,17 +489,7 @@ export const TabModuleEditor = function(props: BaseTabProps){
           <ModuleHistoryPanel tab={tab} />
         ) : (
           <div className="module-workbench-west__hierarchy" data-trask-target="module-hierarchy">
-            {tab.ui3DRenderer?.sceneGraphManager ? (
-              <SceneGraphTreeView
-                manager={tab.ui3DRenderer.sceneGraphManager}
-                tab={tab}
-                listStyle={{ height: "100%" }}
-              />
-            ) : (
-              <div className="module-workbench-west__hierarchy-hint">
-                Hierarchy will appear once the scene is ready.
-              </div>
-            )}
+            <SceneHierarchy tab={tab} />
           </div>
         )}
       </div>
@@ -590,6 +580,7 @@ export const TabModuleEditor = function(props: BaseTabProps){
           >
             {workbench ? <ModuleViewportToolbar tab={tab} controlMode={controlMode} /> : null}
             {workbench && controlMode === TabModuleEditorControlMode.WALKMESH_PAINT && !previewMode ? <ModuleWalkmeshPaintBar tab={tab} /> : null}
+            {!previewMode ? <ModuleEditorToasts tab={tab} /> : null}
             <div
               className="module-viewport-host__canvas"
               style={{ display: previewMode ? 'none' : undefined }}
