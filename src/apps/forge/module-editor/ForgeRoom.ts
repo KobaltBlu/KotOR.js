@@ -1,5 +1,5 @@
 import { Box3, Matrix4, Vector3, type Intersection, type Raycaster } from "@math";
-import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
+import { ForgeGameObject, POLYGON_FILL_OPACITY } from "@apps/forge/module-editor/ForgeGameObject";
 import { shouldBuildFromMdl } from "@apps/forge/helpers/keyModelLoad";
 import { roomWalkmeshMatrix } from "@apps/forge/helpers/roomWalkmeshMatrix";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -546,7 +546,9 @@ export class ForgeRoom extends ForgeGameObject {
     views.set(this.walkmeshKey, {
       get wok() { return room.walkmesh!; },
       get matrix() { return room.walkmeshWorldMatrix(); },
-      opacity: 1,
+      // Faint, with solid edges, so the room model shows through it.
+      opacity: POLYGON_FILL_OPACITY,
+      edges: true,
       get highlightFace() { return room.walkmeshHighlightFace; },
       highlightColor: { r: 1, g: 1, b: 1 },
       get visible() { return !!room.walkmesh && room.editorWalkmeshVisible() && room.inViewportScene(); },

@@ -20,8 +20,11 @@ const _helperMatrix = new Matrix4();
 const HANDLE_FILL_SHAPE: KotOR.MarkerShape = { kind: 'box', x: 1, y: 1, z: 1 };
 const HANDLE_OUTLINE_SHAPE: KotOR.MarkerShape = { kind: 'box', x: VERTEX_HANDLE_OUTLINE_SCALE, y: VERTEX_HANDLE_OUTLINE_SCALE, z: VERTEX_HANDLE_OUTLINE_SCALE };
 
-/** How much of a trigger or encounter's fill shows (its edge is drawn solid). */
-const POLYGON_FILL_OPACITY = 0.3;
+/**
+ * How much of a trigger, encounter or walkmesh fill shows: faint enough to
+ * see the model under it, with its edges drawn solid.
+ */
+export const POLYGON_FILL_OPACITY = 0.3;
 /** The edge sits a little above the fill so it doesn't flicker against it or the floor. */
 const POLYGON_OUTLINE_LIFT = 0.02;
 const _outlinePoint = new Vector3();
@@ -375,7 +378,8 @@ export class ForgeGameObject extends EventListenerModel {
         object.objectWalkmeshOffset.makeTranslation(offset?.x ?? 0, offset?.y ?? 0, (offset?.z ?? 0) + POLYGON_OUTLINE_LIFT);
         return object.objectWalkmeshMatrix.copy(object.container.matrixWorld).multiply(object.objectWalkmeshOffset);
       },
-      opacity: 1,
+      opacity: POLYGON_FILL_OPACITY,
+      edges: true,
       get visible() {
         return !!getWok()?.faces?.length
           && object.context?.visibilityState?.walkmesh === true
