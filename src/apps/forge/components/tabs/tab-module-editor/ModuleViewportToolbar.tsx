@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { EditorAidLayer, TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
@@ -46,7 +46,51 @@ const AID_TOGGLES: { layer: EditorAidLayer; label: string }[] = [
   { layer: "paths", label: "Path Points" },
 ];
 
+/** How the toolbar fits its width: full labels, icons only, then icons over two rows. */
+enum ToolbarFit { FULL = 0, ICONS = 1, WRAP = 2 }
+
+/**
+ * Steps the toolbar down (labels off, then wrapping) while its buttons
+ * overflow, and back up once it is as wide as the step above needed.
+ */
+function useToolbarFit(): [React.RefObject<HTMLDivElement>, ToolbarFit] {
+  const ref = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(ToolbarFit.FULL);
+  const [, setWidthTick] = useState(0);
+  // The width each step needed when it overflowed.
+  const needed = useRef<number[]>([]);
+
+  // After every render: overflowing steps down before it paints.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || fit === ToolbarFit.WRAP) return;
+    if (el.scrollWidth > el.clientWidth + 1) {
+      needed.current[fit] = el.scrollWidth;
+      setFit(fit + 1);
+    }
+  });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      setFit((current) => {
+        let next = current;
+        while (next > ToolbarFit.FULL && el.clientWidth >= (needed.current[next - 1] ?? Infinity)) next--;
+        return next;
+      });
+      // Re-render so a narrower toolbar is checked for overflow.
+      setWidthTick((n) => n + 1);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return [ref, fit];
+}
+
 export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ tab, controlMode }) => {
+  const [toolbarRef, fit] = useToolbarFit();
   const [space, setSpace] = useState(tab.toolService.getSpace());
   const [snap, setSnap] = useState(tab.toolService.getSnap());
   const [followFloor, setFollowFloor] = useState(forgeModuleSettings.get().followFloor);
@@ -105,7 +149,12 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
   }
 
   return (
-    <div className="module-viewport-toolbar" role="toolbar" aria-label="Module viewport tools">
+    <div
+      ref={toolbarRef}
+      className={`module-viewport-toolbar${fit >= ToolbarFit.ICONS ? " is-icons" : ""}${fit >= ToolbarFit.WRAP ? " is-wrapped" : ""}`}
+      role="toolbar"
+      aria-label="Module viewport tools"
+    >
       {TOOLS.map((tool) => (
         <button
           key={tool.id}
