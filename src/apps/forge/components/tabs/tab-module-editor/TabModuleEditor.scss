@@ -75,17 +75,39 @@
   position: relative;
   z-index: 5;
   height: 34px;
+  // Never wider than the viewport it sits on, so it can fit itself to it.
+  min-width: 0;
   padding: 0 8px;
   background: var(--forge-bg-elevated);
   border-bottom: 1px solid var(--forge-border);
   -webkit-app-region: no-drag;
 
+  // Too narrow for the labels: icons only (each button keeps its tooltip).
+  &.is-icons &__btn:not(.module-viewport-toolbar__btn--value) > span {
+    display: none;
+  }
+
+  &.is-icons &__btn {
+    padding: 0 7px;
+  }
+
+  // Too narrow even for the icons: they wrap onto further rows.
+  &.is-wrapped {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 34px;
+    padding: 4px 8px;
+    row-gap: 2px;
+  }
+
   &__btn {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
     gap: 6px;
     height: 26px;
     padding: 0 8px;
+    white-space: nowrap;
     border: 1px solid transparent;
     border-radius: var(--forge-radius);
     background: transparent;
@@ -109,6 +131,7 @@
   }
 
   &__sep {
+    flex-shrink: 0;
     width: 1px;
     height: 18px;
     margin: 0 4px;
@@ -117,6 +140,7 @@
 
   &__dropdown {
     position: relative;
+    flex-shrink: 0;
   }
 
   &__caret {
@@ -139,6 +163,7 @@
 
   &__split {
     display: inline-flex;
+    flex-shrink: 0;
 
     > .module-viewport-toolbar__btn:first-child {
       border-top-right-radius: 0;
