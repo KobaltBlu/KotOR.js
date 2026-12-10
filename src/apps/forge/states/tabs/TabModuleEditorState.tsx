@@ -66,6 +66,7 @@ import {
   isBlueprintExt,
   locateBlueprint,
   nextBlueprintName,
+  resetBlueprintFields as resetBlueprintFieldsInFile,
 } from "@apps/forge/module-editor/blueprints/blueprintClone";
 import { openBlueprintFile } from "@apps/forge/helpers/openBlueprintFile";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
@@ -1039,6 +1040,7 @@ export class TabModuleEditorState extends TabState {
 
   destroy(): void {
     this.stopWatchingBlueprints?.();
+    this.assetIndex.dispose();
     void this.stopPlayablePreview();
     if (this.autosaveTimer !== undefined) {
       clearInterval(this.autosaveTimer);
@@ -2171,6 +2173,9 @@ export class TabModuleEditorState extends TabState {
 
     if(placedResRef){
       this.lastBlueprintByType[placedType] = placedResRef;
+      // Listed under Recent in the Assets panel.
+      const placedExt = String(KotOR.ResourceTypes.getKeyByValue?.(this.getResourceTypeForGameObjectType(placedType)) || '').toLowerCase();
+      if(isBlueprintExt(placedExt)) this.assetIndex.touchRecent(placedExt, placedResRef);
     }
 
     // Set position
@@ -2539,6 +2544,37 @@ export class TabModuleEditorState extends TabState {
   }
 
   /**
+   * Put fields of clone `resref` back to the values of the blueprint it was
+   * cloned from (every changed field but its name and tag when `labels` is
+   * left out), then update the objects made from it and an editor tab open
+   * on it. Refused while that tab has unsaved edits.
+   */
+  async resetBlueprintFields(resref: string, ext: BlueprintExt, labels?: string[]): Promise<string[]> {
+    const located = await locateBlueprint(resref, ext);
+    const path = String(located.path || '').replace(/\\/g, '/').toLowerCase();
+    const openTab = path ? ForgeState.tabManager?.tabs?.find((tab) => {
+      const file = tab.getFile?.();
+      return !!file?.useProjectFileSystem && String(file.path || '').replace(/\\/g, '/').toLowerCase() === path;
+    }) : undefined;
+    if(openTab?.getFile?.()?.unsaved_changes){
+      window.alert(`${resref}.${ext} has unsaved changes in its editor. Save or close it first.`);
+      return [];
+    }
+    let reset: string[] = [];
+    try{
+      reset = await resetBlueprintFieldsInFile(resref, ext, labels);
+    }catch(e){
+      window.alert(`Couldn't reset ${resref}.${ext}: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    }
+    if(!reset.length) return reset;
+    // An editor open on it would show what it read before: it is opened again from the file.
+    if(openTab && located.path) await openBlueprintFile({ path: located.path });
+    await this.reloadBlueprintUsers(resref, ext);
+    return reset;
+  }
+
+  /**
    * Open an object's blueprint to change. The project's own copy opens as
    * it is; one from the game or the module is copied into the project first
    * (under a name of its own, see {@link cloneBlueprint}), since editing it
@@ -2627,7 +2663,6 @@ export class TabModuleEditorState extends TabState {
     const type = copy ? this.getGameObjectTypeFromBlueprintType(ext) : undefined;
     if(copy && type){
       this.setGameObjectControlOptions(type, copy, KotOR.ResourceTypes[ext]);
-      this.assetIndex.touchRecent(copy);
     }
     return copy;
   }
@@ -2792,7 +2827,6 @@ export class TabModuleEditorState extends TabState {
     }
     const prior = drag.prior;
     this.assetDrag = undefined;
-    this.assetIndex.touchRecent(drag.resref);
     this.placeGameObject(this.previewPosition.clone(), { oneShot: true });
     if(prior && prior.mode !== TabModuleEditorControlMode.ADD_GAME_OBJECT && prior.mode !== this.controlMode){
       const placed = this.selectedGameObject;

@@ -404,19 +404,94 @@
     align-items: stretch;
   }
 
+  &__header {
+    justify-content: space-between;
+  }
+
+  &__views {
+    display: flex;
+    gap: 2px;
+  }
+
+  &__view {
+    padding: 2px 8px;
+    border: 1px solid var(--forge-border-subtle);
+    border-radius: var(--forge-radius);
+    background: transparent;
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
+    cursor: pointer;
+
+    &:hover {
+      color: var(--forge-text);
+    }
+
+    &.is-active {
+      border-color: var(--forge-accent);
+      background: var(--forge-bg-active);
+      color: var(--forge-text-bright);
+    }
+  }
+
+  // Only the rows in view are drawn, placed at their offsets in a list as tall as all of them.
   &__list {
-    list-style: none;
-    margin: 0;
-    padding: 4px;
+    position: relative;
     overflow: auto;
     flex: 1;
+    min-height: 0;
+    padding: 0 4px;
+
+    ul {
+      position: relative;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    li {
+      position: absolute;
+      left: 0;
+      right: 0;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+  }
+
+  &__star {
+    flex: none;
+    width: 22px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--forge-text-muted);
+    font-size: 14px;
+    cursor: pointer;
+    opacity: 0.35;
+
+    &:hover,
+    &:focus-visible {
+      opacity: 1;
+      color: var(--forge-text);
+    }
+
+    &.is-on {
+      opacity: 1;
+      color: #e8b931;
+    }
+  }
+
+  li:hover &__star {
+    opacity: 0.8;
   }
 
   &__item {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-columns: 36px minmax(0, 1fr) auto;
     gap: 8px;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
+    height: 42px;
     align-items: center;
     padding: 3px 6px;
     border: 1px solid transparent;
@@ -452,12 +527,18 @@
     min-width: 0;
   }
 
-  &__ext {
+  &__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__sub {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 10px;
-    color: var(--forge-accent);
+    color: var(--forge-text-muted);
   }
 
   // Model previews (creatures, doors, placeables), from the blueprint browser's thumbnails.
@@ -484,19 +565,23 @@
     color: var(--forge-text-muted);
   }
 
-  &__resref {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   &__origin {
     font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
     color: var(--forge-text-muted);
 
-    &--project,
+    // The blueprint browser's colours for the same sources.
+    &--project {
+      color: var(--forge-accent, #6cf);
+    }
+
     &--override {
-      color: var(--forge-success);
+      color: #c9a227;
+    }
+
+    &--module {
+      color: #b48cf0;
     }
   }
 

@@ -3,7 +3,7 @@
  * game, the loaded module's archives, Override and the project.
  *
  * The list shows straight away under the blueprints' names as files; the
- * game's display names are read in the background and kept for the session.
+ * game's display names are read in the background (see blueprintNames).
  *
  * @file ModalBlueprintBrowserState.tsx
  * @author KobaltBlu <https://github.com/KobaltBlu>
@@ -25,6 +25,14 @@ import {
   mergeBlueprintCatalog,
 } from "@apps/forge/helpers/blueprintCatalog";
 import { moduleArchiveBlueprints } from "@apps/forge/module-editor/blueprints/blueprintClone";
+import {
+  blueprintDisplayName,
+  blueprintNames,
+  blueprintNamesComplete,
+  clearBlueprintNames,
+  onBlueprintNames,
+  readBlueprintNames,
+} from "@apps/forge/module-editor/assets/blueprintNames";
 import * as KotOR from "@apps/forge/KotOR";
 
 export type BlueprintType = "utc" | "utd" | "ute" | "uti" | "utp" | "utm" | "uts" | "utt" | "utw";
@@ -82,57 +90,8 @@ const DETAIL_FIELDS: Record<BlueprintType, Array<[string, string]>> = {
   utw: [["HasMapNote", "Map note"], ["MapNote", "Map note text"], ["Appearance", "Appearance"]],
 };
 
-/** How many game blueprints are read at once while their names are filled in. */
-const NAME_READS_AT_ONCE = 16;
-
-/**
- * The game's blueprint names are kept between sessions (they only change
- * with the game's own files), one record per game and type.
- */
-function storedNamesKey(type: BlueprintType): string {
-  return `forge.blueprintNames.v1.${KotOR.ApplicationProfile?.GameKey ?? "game"}.${type}`;
-}
-
-function readStoredNames(type: BlueprintType): Map<string, string> {
-  try {
-    const raw = window.localStorage?.getItem(storedNamesKey(type));
-    if (raw) return new Map(Object.entries(JSON.parse(raw) as Record<string, string>));
-  } catch {
-    // Read again from the game.
-  }
-  return new Map();
-}
-
-function storeNames(type: BlueprintType, names: Map<string, string>): void {
-  try {
-    window.localStorage?.setItem(storedNamesKey(type), JSON.stringify(Object.fromEntries(names)));
-  } catch {
-    // Kept for this session only.
-  }
-}
-
 export function blueprintItemKey(item: BlueprintItem): string {
   return `${item.source || "game"}:${item.resref}`;
-}
-
-/** The name a blueprint shows under: its in-game name, else its tag, else its file name. */
-export function blueprintDisplayName(root: KotOR.GFFStruct | undefined, fallback: string): string {
-  if (!root) return fallback;
-  const loc = (label: string): string => {
-    if (!root.hasField(label)) return "";
-    try {
-      return String(root.getFieldByLabel(label).getCExoLocString()?.getValue() || "").trim();
-    } catch {
-      return "";
-    }
-  };
-  const name = loc("LocalizedName") || [loc("FirstName"), loc("LastName")].filter(Boolean).join(" ");
-  if (name) return name;
-  if (root.hasField("Tag")) {
-    const tag = String(root.getFieldByLabel("Tag").getValue() || "").trim();
-    if (tag) return tag;
-  }
-  return fallback;
 }
 
 function fieldText(root: KotOR.GFFStruct, label: string): string {
@@ -154,10 +113,6 @@ function fieldText(root: KotOR.GFFStruct, label: string): string {
 }
 
 export class ModalBlueprintBrowserState extends ModalState {
-  /** The game's blueprint names by type, read once a session. */
-  static gameNames: Map<BlueprintType, Map<string, string>> = new Map();
-  static gameNamesDone: Set<BlueprintType> = new Set();
-
   selectedBlueprintType: BlueprintType;
   items: BlueprintItem[] = [];
   filteredItems: BlueprintItem[] = [];
@@ -178,8 +133,7 @@ export class ModalBlueprintBrowserState extends ModalState {
   private details = new Map<string, Promise<BlueprintDetails>>();
 
   static invalidateCache(): void {
-    ModalBlueprintBrowserState.gameNames = new Map();
-    ModalBlueprintBrowserState.gameNamesDone = new Set();
+    clearBlueprintNames();
     ForgeGameObject.invalidateProjectTemplatePathCache();
     invalidateBlueprintSuggestCache();
     void invalidateBlueprintThumbnailCache();
@@ -202,21 +156,11 @@ export class ModalBlueprintBrowserState extends ModalState {
     void this.loadBlueprints();
   }
 
-  /** The names read so far for `type`'s game and module blueprints. */
-  static namesFor(type: BlueprintType): Map<string, string> {
-    let names = ModalBlueprintBrowserState.gameNames.get(type);
-    if (!names) {
-      names = readStoredNames(type);
-      ModalBlueprintBrowserState.gameNames.set(type, names);
-    }
-    return names;
-  }
-
   /** The game's blueprints of `type`, under the names read so far. */
   gameBlueprints(type: BlueprintType): Array<{ resref: string; localizedName?: string }> {
     const resType = KotOR.ResourceTypes[type];
     if (!resType) return [];
-    const names = ModalBlueprintBrowserState.namesFor(type);
+    const names = blueprintNames(type);
     return (KotOR.KEYManager?.Key?.keys || [])
       .filter((key: KotOR.IKEYEntry) => key.resType === resType)
       .map((key: KotOR.IKEYEntry) => ({ resref: key.resRef, localizedName: names?.get(key.resRef.toLowerCase()) }));
@@ -239,7 +183,7 @@ export class ModalBlueprintBrowserState extends ModalState {
         ),
       ]);
       if (token !== this.loadToken) return;
-      const names = ModalBlueprintBrowserState.namesFor(type);
+      const names = blueprintNames(type);
       const merged = mergeBlueprintCatalog([
         { source: "game", entries: this.gameBlueprints(type) },
         {
@@ -261,13 +205,10 @@ export class ModalBlueprintBrowserState extends ModalState {
         if (initial) this.selectedKey = blueprintItemKey(initial);
       }
       this.applyFilter(false);
-      // Done once every game and module blueprint has a name, stored or read this session.
-      if (this.items.every((item) => (item.source !== "game" && item.source !== "module") || names.has(item.resref.toLowerCase()))) {
-        ModalBlueprintBrowserState.gameNamesDone.add(type);
-      }
-      this.namesPending = !ModalBlueprintBrowserState.gameNamesDone.has(type);
+      const named = this.items.filter((item) => item.source === "game" || item.source === "module");
+      this.namesPending = !blueprintNamesComplete(type, named.map((item) => item.resref));
       this.processEventListener("onBlueprintsLoaded", [this]);
-      if (this.namesPending) void this.readGameNames(type, token);
+      if (this.namesPending) void this.readNames(type, token, named);
     } catch (error) {
       console.error(`Failed to load ${type} blueprints`, error);
       this.items = [];
@@ -277,35 +218,26 @@ export class ModalBlueprintBrowserState extends ModalState {
   }
 
   /** Read the game's (and module archives') blueprint names, updating the list as they come in. */
-  private async readGameNames(type: BlueprintType, token: number): Promise<void> {
-    const names = ModalBlueprintBrowserState.namesFor(type);
-    const pending = this.items.filter((item) => (item.source === "game" || item.source === "module") && !names.has(item.resref.toLowerCase()));
-    let next = 0;
-    let sinceUpdate = 0;
-    const worker = async () => {
-      while (next < pending.length && token === this.loadToken) {
-        const item = pending[next++];
-        let name = item.resref;
-        try {
-          const buffer = await resolveBlueprintBuffer(item, type);
-          if (buffer?.byteLength) name = blueprintDisplayName(new KotOR.GFFObject(buffer).RootNode, item.resref);
-        } catch {
-          // Shown under its file name.
-        }
-        names.set(item.resref.toLowerCase(), name);
-        item.localizedName = name;
-        if (++sinceUpdate >= 48) {
-          sinceUpdate = 0;
-          this.applyFilter();
-        }
-      }
+  private async readNames(type: BlueprintType, token: number, named: BlueprintItem[]): Promise<void> {
+    const byResref = new Map(named.map((item) => [item.resref.toLowerCase(), item]));
+    const known = blueprintNames(type);
+    const update = (ext: string) => {
+      if (ext !== type || token !== this.loadToken) return;
+      for (const item of named) item.localizedName = known.get(item.resref.toLowerCase()) || item.localizedName;
+      this.applyFilter();
     };
-    await Promise.all(Array.from({ length: NAME_READS_AT_ONCE }, worker));
+    const stop = onBlueprintNames(update);
+    try {
+      await readBlueprintNames(type, [...byResref.keys()], async (resref) => {
+        const item = byResref.get(resref);
+        return item ? resolveBlueprintBuffer(item, type) : undefined;
+      });
+    } finally {
+      stop();
+    }
     if (token !== this.loadToken) return;
-    ModalBlueprintBrowserState.gameNamesDone.add(type);
-    storeNames(type, names);
     this.namesPending = false;
-    this.applyFilter();
+    update(type);
   }
 
   private sortItems(items: BlueprintItem[]): BlueprintItem[] {

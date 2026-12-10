@@ -69,6 +69,7 @@ import {
   locateBlueprint,
   moduleArchiveBlueprints,
   nextBlueprintName,
+  resetBlueprintFields,
 } from "@apps/forge/module-editor/blueprints/blueprintClone";
 
 function placeable(resref: string, tag: string, name = "Footlocker"): Uint8Array {
@@ -163,5 +164,27 @@ describe("blueprint clones", () => {
     moduleBlueprints.set(`end_locker:${UTP}`, placeable("end_locker", "end_locker"));
     moduleBlueprints.set(`end_droid:${KotOR.ResourceTypes.utc}`, placeable("end_droid", "end_droid"));
     expect([...moduleArchiveBlueprints("utp")]).toEqual([["end_locker", ["end_m01aa"]]]);
+  });
+
+  test("resets a clone's fields to its source's, keeping its own name and tag", async () => {
+    gameBlueprints.set(`footlker001:${UTP}`, placeable("footlker001", "footlker001"));
+    const copy = await cloneBlueprint("footlker001", "utp", "locker01");
+    // The clone is changed: a new appearance and a name.
+    const changed = new KotOR.GFFObject(files.get(copy.path)!);
+    changed.RootNode.getFieldByLabel("Appearance").setValue(7);
+    changed.RootNode.addField(new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, "Comment", "mine"));
+    files.set(copy.path, changed.getExportBuffer());
+
+    expect(await resetBlueprintFields("locker01", "utp", ["Appearance"])).toEqual(["Appearance"]);
+    expect(read(files.get(copy.path)!)).toEqual({ template: "locker01", tag: "locker01", appearance: 42 });
+    expect(new KotOR.GFFObject(files.get(copy.path)!).RootNode.hasField("Comment")).toBe(true);
+
+    // Everything else: the added field goes, the name and tag stay.
+    expect(await resetBlueprintFields("locker01", "utp")).toEqual(["Comment"]);
+    const root = new KotOR.GFFObject(files.get(copy.path)!).RootNode;
+    expect(root.hasField("Comment")).toBe(false);
+    expect(read(files.get(copy.path)!)).toEqual({ template: "locker01", tag: "locker01", appearance: 42 });
+    expect(await resetBlueprintFields("locker01", "utp")).toEqual([]);
+    await expect(resetBlueprintFields("footlker001", "utp")).rejects.toThrow(/isn't a project blueprint/);
   });
 });
