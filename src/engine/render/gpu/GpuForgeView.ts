@@ -129,7 +129,7 @@ export class GpuForgeView {
     this.view.animateNative = (model, delta) => { if (!model.animatedByOwner) model.update(delta); };
     this.lines = new GpuDebugLines(this.view.scene);
     this.walkmeshes = new GpuWalkmeshes(this.view.scene);
-    this.markers = new GpuMarkers(this.view.scene, (geometry) => this.view.renderer.geometries.delete(geometry));
+    this.markers = new GpuMarkers(this.view.scene, (geometry) => this.view.renderer.geometries.delete(geometry), gpu.device);
     this.gizmo = new GpuDebugLines(this.view.scene, { overlay: true });
     const renderer = this.view.renderer;
     if (!renderer.postEffects.includes(renderer.overlay)) renderer.postEffects.push(renderer.overlay);
@@ -169,7 +169,7 @@ export class GpuForgeView {
     cancelAnimationFrame(this.frameHandle);
     this.lines.dispose();
     this.walkmeshes.clear();
-    this.markers.clear();
+    this.markers.dispose();
     this.gui?.dispose();
     this.guiTargets?.dispose();
     this.gizmo.dispose();

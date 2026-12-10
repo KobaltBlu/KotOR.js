@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { Group } from '@gpu';
-import { GpuMarkers, boxGeometryData, cylinderGeometryData, sphereGeometryData, triangleEdges } from '@engine/render/gpu/GpuMarkers';
+import { GpuMarkers, boxGeometryData, cylinderGeometryData, quadGeometryData, sphereGeometryData, triangleEdges } from '@engine/render/gpu/GpuMarkers';
 import { LineBuilder } from '@engine/render/gpu/GpuDebugLines';
 
 describe('sphereGeometryData', () => {
@@ -15,6 +15,24 @@ describe('sphereGeometryData', () => {
     // Pole rows contribute one triangle per segment, the rest two.
     expect(index.length).toBe((8 * 2 + 8 * 2 * 4) * 3);
     expect(Math.max(...index)).toBeLessThan(count);
+  });
+});
+
+describe('quadGeometryData', () => {
+  it('places its origin point at the origin, with the image top along +Y', () => {
+    const { positions, uvs, index } = quadGeometryData(2, 4, 0.5, 0);
+    expect(Array.from(positions)).toEqual([-1, 0, 0, 1, 0, 0, 1, 4, 0, -1, 4, 0]);
+    // The bottom corners sample the image's last row, the top ones its first.
+    expect(Array.from(uvs!)).toEqual([0, 1, 1, 1, 1, 0, 0, 0]);
+    expect(Array.from(index)).toEqual([0, 1, 2, 0, 2, 3]);
+  });
+
+  it('is hidden until its image loads, and drawn without a device to load it', () => {
+    const parent = new Group();
+    const markers = new GpuMarkers(parent);
+    markers.sync([{ key: 'entry', shape: { kind: 'quad', width: 1, height: 1 }, color: 0xffffff, image: 'spawn.png' }]);
+    expect(parent.children.length).toBe(1);
+    expect(parent.children[0].visible).toBe(false);
   });
 });
 
