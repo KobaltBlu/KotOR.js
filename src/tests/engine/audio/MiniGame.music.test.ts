@@ -5,12 +5,12 @@
  */
 import { describe, expect, test, beforeEach, jest } from '@jest/globals';
 
-const play = jest.fn(async () => {});
+const play = jest.fn(async (..._args: any[]) => {});
 const stop = jest.fn();
-const setData = jest.fn();
+const setData = jest.fn<(...args: any[]) => any>();
 const setPriorityGroupId = jest.fn().mockReturnThis();
 const setDestination = jest.fn().mockReturnThis();
-const LoadMusic = jest.fn(async () => ({ buffer: new ArrayBuffer(8) }));
+const LoadMusic = jest.fn(async (..._args: any[]) => ({ buffer: new ArrayBuffer(8) }));
 const musicGain = {};
 
 jest.mock('@engine/runtime/GameState', () => ({
@@ -87,7 +87,7 @@ function musicStruct(value: unknown) {
     hasField: (n: string) => n === 'Music',
     getFieldByLabel: (n: string) => ({
       getValue: () => (n === 'Music' ? value : undefined),
-      getChildStructs: () => [],
+      getChildStructs: (): any[] => [],
     }),
   } as any;
 }

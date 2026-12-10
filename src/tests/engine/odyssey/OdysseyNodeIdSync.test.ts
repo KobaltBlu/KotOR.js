@@ -42,7 +42,7 @@ describe('OdysseyNodeIdSync / nodesById', () => {
       nodeNumber: 0,
       children: [
         { name: 'pelvis_g', nodeNumber: 68, children: [
-          { name: 'lfoot_g', nodeNumber: 71, children: [] },
+          { name: 'lfoot_g', nodeNumber: 71, children: [] as any[] },
         ]},
       ],
     };
@@ -51,7 +51,7 @@ describe('OdysseyNodeIdSync / nodesById', () => {
       nodeNumber: 0,
       children: [
         { name: 'pelvis_g', nodeNumber: 5, children: [
-          { name: 'lfoot_g', nodeNumber: 12, children: [] },
+          { name: 'lfoot_g', nodeNumber: 12, children: [] as any[] },
           { name: 'extra_g', nodeNumber: 99, children: [] },
         ]},
       ],
@@ -159,8 +159,8 @@ describe('OdysseyNodeIdSync / nodesById', () => {
   test('BB-style divergence: nameIndex differs, nodeNumber shared', () => {
     const bbPelvis = makeObj('pelvis_g', 68, 3);
     const sfPelvisNi = 5;
-    expect(bbPelvis.odysseyModelNode!.nameIndex).not.toBe(sfPelvisNi);
-    expect(bbPelvis.odysseyModelNode!.nodeNumber).toBe(68);
+    expect((bbPelvis as any).odysseyModelNode.nameIndex).not.toBe(sfPelvisNi);
+    expect((bbPelvis as any).odysseyModelNode.nodeNumber).toBe(68);
 
     const nodesById: OdysseyObject3D[] = [];
     nodesById[68] = bbPelvis;

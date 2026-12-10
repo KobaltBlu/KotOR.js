@@ -90,14 +90,14 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
     if (!root.hasField('CurrentHP')) target.currentHP = target.hp;
 
     if (root.hasField('Hardness')) target.hardness = readByte(root, 'Hardness');
-    if (root.hasField('Interruptable')) target.interruptable = readByte(root, 'Interruptable');
+    if (root.hasField('Interruptable')) target.interruptable = readBoolByte(root, 'Interruptable');
     if (root.hasField('KeyName')) target.keyName = readString(root, 'KeyName');
-    if (root.hasField('KeyRequired')) target.keyRequired = readByte(root, 'KeyRequired');
+    if (root.hasField('KeyRequired')) target.keyRequired = readBoolByte(root, 'KeyRequired');
     if (root.hasField('LoadScreenID')) target.loadScreenID = readWord(root, 'LoadScreenID');
     if (root.hasField('LocName')) target.locName = readLocString(root, 'LocName') as any;
     if (root.hasField('Description')) target.description = readLocString(root, 'Description') as any;
-    if (root.hasField('Locked')) target.locked = readByte(root, 'Locked');
-    if (root.hasField('Min1HP')) target.min1HP = readByte(root, 'Min1HP');
+    if (root.hasField('Locked')) target.locked = readBoolByte(root, 'Locked');
+    if (root.hasField('Min1HP')) target.min1HP = readBoolByte(root, 'Min1HP');
     if (root.hasField('OpenLockDC')) target.openLockDC = readByte(root, 'OpenLockDC');
 
     if (root.hasField('OpenState')) {

@@ -13,8 +13,8 @@ jest.mock("@engine/runtime/GameState", () => ({
         { x: -1.5, y: 0.8 },
       ],
     },
-    GameObjectManager: { GetObjectById: () => undefined },
-    module: undefined,
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
+    module: undefined as any,
   },
 }));
 
@@ -27,7 +27,7 @@ jest.mock("@engine/pathfinding/drive-step-clear", () => ({
     normal: new Vector3(0, 0, 1),
   }),
   getDriveProbeCount: () => 0,
-  resetDriveProbeCount: () => undefined,
+  resetDriveProbeCount: (): undefined => undefined,
 }));
 
 jest.mock("@engine/pathfinding/creature-capsule-clear", () => ({

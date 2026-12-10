@@ -5,7 +5,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 
 jest.mock("@engine/managers/PartyManager", () => ({
-  PartyManager: { party: [], Player: undefined },
+  PartyManager: { party: [] as any[], Player: undefined as any },
 }));
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: { CursorManager: { isClientCombatMode: () => false } },

@@ -52,9 +52,9 @@ describe('BIFObject', () => {
   it('parses a minimal BIF from a mocked disk read', async () => {
     const buf = buildBifWithOneResource();
     const fd = 1;
-    (GameFileSystem.open as jest.Mock).mockResolvedValue(fd);
-    (GameFileSystem.close as jest.Mock).mockResolvedValue(undefined);
-    (GameFileSystem.read as jest.Mock).mockImplementation(
+    (GameFileSystem.open as jest.Mock<(...args: any[]) => any>).mockResolvedValue(fd);
+    (GameFileSystem.close as jest.Mock<(...args: any[]) => any>).mockResolvedValue(undefined);
+    (GameFileSystem.read as jest.Mock<(...args: any[]) => any>).mockImplementation(
       async (_fd: number, dest: Uint8Array, _offset: number, length: number, position: number) => {
         dest.set(buf.subarray(position, position + length));
         return { bytesRead: length, buffer: dest };

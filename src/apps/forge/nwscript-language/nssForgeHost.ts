@@ -17,8 +17,9 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import type * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import type { NssEditorTabLike, NssLanguageHost, ProjectNssFile } from "./nssLanguageHost";
 
-function isNssTab(tab: any): tab is NssEditorTabLike {
-  return !!tab && typeof tab.show === "function" && tab.resolvedIncludes instanceof Map;
+function isNssTab(tab: unknown): tab is NssEditorTabLike {
+  const candidate = tab as Partial<NssEditorTabLike> | null | undefined;
+  return !!candidate && typeof candidate.show === "function" && candidate.resolvedIncludes instanceof Map;
 }
 
 export function createForgeNssLanguageHost(): NssLanguageHost {
@@ -26,13 +27,13 @@ export function createForgeNssLanguageHost(): NssLanguageHost {
     getEngineTypes: () => ForgeState.nwScriptParser?.engine_types ?? [],
 
     findTabForModel: (model: monacoEditor.editor.ITextModel) => {
-      return (ForgeState.tabManager?.tabs || []).find((tab: any) => {
-        return isNssTab(tab) && tab.editor?.getModel() === model;
-      }) as NssEditorTabLike | undefined;
+      const tabs: unknown[] = ForgeState.tabManager?.tabs || [];
+      return tabs.find((tab): tab is NssEditorTabLike => isNssTab(tab) && tab.editor?.getModel() === model);
     },
 
     listNssTabs: () => {
-      return (ForgeState.tabManager?.tabs || []).filter(isNssTab);
+      const tabs: unknown[] = ForgeState.tabManager?.tabs || [];
+      return tabs.filter(isNssTab);
     },
 
     listProjectNss: async () => {

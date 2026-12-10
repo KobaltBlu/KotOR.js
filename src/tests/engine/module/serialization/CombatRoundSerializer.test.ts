@@ -8,10 +8,10 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     GameKey: 0,
     GameObjectManager: {
-      GetClientObjectById: () => undefined,
-      GetObjectById: () => undefined,
+      GetClientObjectById: (): undefined => undefined,
+      GetObjectById: (): undefined => undefined,
     },
-    PartyManager: { getCurrentPlayer: () => undefined },
+    PartyManager: { getCurrentPlayer: (): undefined => undefined },
     TwoDAManager: { datatables: new Map() },
     FeedbackMessageManager: { AddMessage: jest.fn() },
     TLKManager: { GetStringById: () => ({ Value: '' }) },
@@ -21,7 +21,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 jest.mock('@engine/odyssey', () => ({
   OdysseyModelAnimation: {
-    GetAnimation2DA: () => undefined,
+    GetAnimation2DA: (): undefined => undefined,
   },
 }));
 

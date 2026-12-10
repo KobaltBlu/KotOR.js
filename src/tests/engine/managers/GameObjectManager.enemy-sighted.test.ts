@@ -9,7 +9,7 @@ let clientCombatMode = false;
 let selectedObject: any = undefined;
 
 jest.mock('@engine/managers/PartyManager', () => ({
-  PartyManager: { party: [], Player: undefined },
+  PartyManager: { party: [] as any[], Player: undefined as any },
 }));
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
@@ -22,7 +22,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       SignalAutoPauseEvent: (...args: unknown[]) => mockSignalAutoPause(...args),
     },
     State: 0,
-    module: undefined,
+    module: undefined as any,
   },
 }));
 jest.mock('@engine/render/FollowerCamera', () => ({
@@ -102,7 +102,7 @@ describe('hasSeenObject objectId match (save PerceptionList)', () => {
   it('treats unresolved SEEN ObjectId as seen (oid 43)', () => {
     const enemy = { id: 43 };
     const list = [
-      { object: undefined, objectId: 43, data: PerceptionMask.SEEN },
+      { object: undefined as any, objectId: 43, data: PerceptionMask.SEEN },
     ];
     expect(hasSeenObject(list, enemy)).toBe(true);
   });
@@ -110,7 +110,7 @@ describe('hasSeenObject objectId match (save PerceptionList)', () => {
   it('does not treat HEARD-only ObjectId as seen', () => {
     const enemy = { id: 43 };
     const list = [
-      { object: undefined, objectId: 43, data: PerceptionMask.HEARD },
+      { object: undefined as any, objectId: 43, data: PerceptionMask.HEARD },
     ];
     expect(hasSeenObject(list, enemy)).toBe(false);
   });
@@ -122,7 +122,7 @@ describe('GameObjectManager.canSeeObject', () => {
   });
 
   it('queries LOS from player to target with ignorePerceptionRange', () => {
-    const playerLos = jest.fn(() => true);
+    const playerLos = jest.fn((..._args: any[]) => true);
     const enemyLos = jest.fn(() => false);
     const player = makeCreature({
       id: 1,

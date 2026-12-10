@@ -49,7 +49,7 @@ import {
 import { Vector2, Vector3 } from "@math";
 
 export type TabGUIEditorStateEventListenerTypes =
-  TabStateEventListenerTypes &
+  TabStateEventListenerTypes |
   "" | "onEditorFileLoad" | "onEditorFileChange" | "onNodeSelected" | "onNodeAdded" | "onNodeRemoved" | "onAnimate" | "onUndoApplied" | "onRedoApplied" | "onHistoryChanged";
 
 export interface TabGUIEditorStateEventListeners extends TabStateEventListeners {

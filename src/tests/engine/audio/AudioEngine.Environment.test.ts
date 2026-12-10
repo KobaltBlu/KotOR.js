@@ -7,8 +7,8 @@ import { describe, expect, test, beforeEach, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    module: undefined,
-    SWRuleSet: { getPriorityGroupById: () => undefined },
+    module: undefined as any,
+    SWRuleSet: { getPriorityGroupById: (): undefined => undefined },
   },
 }));
 

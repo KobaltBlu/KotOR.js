@@ -37,7 +37,7 @@ jest.mock("@engine/runtime/GameState", () => ({
         return undefined;
       },
     },
-    PartyManager: { party: [] },
+    PartyManager: { party: [] as any[] },
   },
 }));
 
@@ -52,21 +52,21 @@ jest.mock("@engine/pathfinding/tick-creature-walk", () => ({
 }));
 
 const mockIsWalkmeshHopBlocked = jest.fn(() => false);
-const mockDropWalkmeshBlockedPathPrefix = jest.fn(() => 0);
+const mockDropWalkmeshBlockedPathPrefix = jest.fn((..._args: any[]) => 0);
 const mockFindWalkClearDetour = jest.fn(() => undefined);
 const mockPathHopsAreWalkClear = jest.fn(() => true);
 const mockIsWalkmeshEdgeWalkClear = jest.fn(() => true);
-const mockIsWalkmeshLegClear = jest.fn(() => true);
+const mockIsWalkmeshLegClear = jest.fn((..._args: any[]) => true);
 
 jest.mock("@engine/pathfinding/path-hops-clear", () => ({
   WALKMESH_BLOCK_REPATH_FRAMES: 3,
-  isWalkmeshHopBlocked: (...args: unknown[]) => mockIsWalkmeshHopBlocked(...args),
+  isWalkmeshHopBlocked: (...args: unknown[]) => mockIsWalkmeshHopBlocked(...(args as Parameters<typeof mockIsWalkmeshHopBlocked>)),
   dropWalkmeshBlockedPathPrefix: (...args: unknown[]) =>
-    mockDropWalkmeshBlockedPathPrefix(...args),
-  findWalkClearDetour: (...args: unknown[]) => mockFindWalkClearDetour(...args),
-  pathHopsAreWalkClear: (...args: unknown[]) => mockPathHopsAreWalkClear(...args),
-  isWalkmeshEdgeWalkClear: (...args: unknown[]) => mockIsWalkmeshEdgeWalkClear(...args),
-  isWalkmeshLegClear: (...args: unknown[]) => mockIsWalkmeshLegClear(...args),
+    mockDropWalkmeshBlockedPathPrefix(...(args as Parameters<typeof mockDropWalkmeshBlockedPathPrefix>)),
+  findWalkClearDetour: (...args: unknown[]) => mockFindWalkClearDetour(...(args as Parameters<typeof mockFindWalkClearDetour>)),
+  pathHopsAreWalkClear: (...args: unknown[]) => mockPathHopsAreWalkClear(...(args as Parameters<typeof mockPathHopsAreWalkClear>)),
+  isWalkmeshEdgeWalkClear: (...args: unknown[]) => mockIsWalkmeshEdgeWalkClear(...(args as Parameters<typeof mockIsWalkmeshEdgeWalkClear>)),
+  isWalkmeshLegClear: (...args: unknown[]) => mockIsWalkmeshLegClear(...(args as Parameters<typeof mockIsWalkmeshLegClear>)),
 }));
 
 jest.mock("@engine/pathfinding/inter-area-path", () => ({
@@ -93,16 +93,16 @@ jest.mock("@engine/combat/attack-range", () => ({
   getPathPersonalSpace: () => 0.5,
 }));
 
-const mockFindSafeLocation = jest.fn();
+const mockFindSafeLocation = jest.fn<(...args: any[]) => any>();
 
 jest.mock("@engine/pathfinding/open-walk-location", () => ({
   findOpenWalkLocation: (...args: unknown[]) => mockFindSafeLocation(...args),
 }));
 
-const mockEnsureSafeStanding = jest.fn(() => false);
+const mockEnsureSafeStanding = jest.fn((..._args: any[]) => false);
 
 jest.mock("@engine/pathfinding/ensure-safe-standing", () => ({
-  ensureSafeStandingPosition: (...args: unknown[]) => mockEnsureSafeStanding(...args),
+  ensureSafeStandingPosition: (...args: unknown[]) => mockEnsureSafeStanding(...(args as Parameters<typeof mockEnsureSafeStanding>)),
 }));
 
 jest.mock("@engine/pathfinding/safe-walk-point", () => ({
@@ -112,7 +112,7 @@ jest.mock("@engine/pathfinding/safe-walk-point", () => ({
 const mockIsInUseRange = jest.fn(() => false);
 
 jest.mock("@engine/actions/use-range", () => ({
-  isInUseRange: (...args: unknown[]) => mockIsInUseRange(...args),
+  isInUseRange: (...args: unknown[]) => mockIsInUseRange(...(args as Parameters<typeof mockIsInUseRange>)),
 }));
 
 import { ActionMoveToPoint } from "@engine/actions/ActionMoveToPoint";
@@ -201,7 +201,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
       },
       walkSpeedFactor: 0.85,
       setComputedPath: () => {},
-      getComputedPath: () => undefined,
+      getComputedPath: (): undefined => undefined,
       clearLocomotionState: jest.fn(),
     } as unknown as Creature;
 
@@ -253,7 +253,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
       },
       walkSpeedFactor: 0.85,
       setComputedPath: () => {},
-      getComputedPath: () => undefined,
+      getComputedPath: (): undefined => undefined,
       clearLocomotionState: jest.fn(),
     } as unknown as Creature;
 
@@ -299,7 +299,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
       movementSpeed: 1,
       helperColor: 0,
       setComputedPath: jest.fn(),
-      getComputedPath: () => undefined,
+      getComputedPath: (): undefined => undefined,
       clearLocomotionState: jest.fn(),
       setFacing: jest.fn(),
       setAnimationState: jest.fn(),
@@ -1118,7 +1118,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
       actionQueue: { addFront: jest.fn() },
       helperColor: 0,
       setComputedPath: jest.fn(),
-      getComputedPath: () => undefined,
+      getComputedPath: (): undefined => undefined,
       clearLocomotionState: jest.fn(),
       setFacing: jest.fn(),
       setAnimationState: jest.fn(),
@@ -1209,7 +1209,7 @@ describe("ActionMoveToPoint live-chase repath", () => {
     action.target_position.set(187.95, 84.2, 0);
 
     expect(action.update(1 / 60)).toBe(ActionStatus.IN_PROGRESS);
-    expect(owner.setComputedPath).toHaveBeenCalledWith(midSmoothPath);
+    expect(owner.setComputedPath as jest.Mock<(...args: any[]) => any>).toHaveBeenCalledWith(midSmoothPath);
     expect(mockWalkUpdate).toHaveBeenCalled();
     expect(mockPathHopsAreWalkClear).not.toHaveBeenCalled();
   });

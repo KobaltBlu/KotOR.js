@@ -26,7 +26,7 @@ function creature(id: number, x: number, y: number): Creature {
     id,
     objectType: GameObjectType.Creature,
     position: new Vector3(x, y, 0),
-    actionQueue: [],
+    actionQueue: [] as any[],
     combatRound: { roundPaused: false },
     area: undefined as Area | undefined,
     getReputation: () => 50,

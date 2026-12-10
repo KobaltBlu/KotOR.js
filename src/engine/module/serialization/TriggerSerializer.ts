@@ -102,7 +102,7 @@ export class TriggerSerializer implements GameObjectSerializer<Trigger, GFFObjec
     if (root.hasField('TrapOneShot')) target.trapOneShot = readBoolByte(root, 'TrapOneShot');
     if (root.hasField('TrapDetectDC')) target.trapDetectDC = readByte(root, 'TrapDetectDC');
     if (root.hasField('TrapDisarmDC')) target.trapDisarmDC = readByte(root, 'TrapDisarmDC');
-    if (root.hasField('TrapFlag')) target.trapFlag = readByte(root, 'TrapFlag');
+    if (root.hasField('TrapFlag')) target.trapFlag = readBoolByte(root, 'TrapFlag');
     if (root.hasField('TrapType')) target.trapType = readByte(root, 'TrapType');
     if (root.hasField('Type')) target.type = readInt(root, 'Type');
 

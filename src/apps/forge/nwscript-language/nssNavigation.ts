@@ -398,6 +398,7 @@ export function registerNssNavigation(host: NssLanguageHost): void {
     provideRenameEdits: async (model, position, newName) => {
       if (!/^[A-Za-z_]\w*$/.test(newName)) {
         return {
+          edits: [],
           rejectReason: `${JSON.stringify(newName)} is not a valid NWScript identifier.`,
         };
       }
@@ -407,6 +408,7 @@ export function registerNssNavigation(host: NssLanguageHost): void {
       }
       if (!target.local && target.symbols.every((symbol) => symbol.sourceKind === "engine")) {
         return {
+          edits: [],
           rejectReason: "Engine API symbols come from the active nwscript.nss and cannot be renamed from a script.",
         };
       }

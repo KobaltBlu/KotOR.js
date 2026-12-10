@@ -529,7 +529,7 @@ export function buildRetailShadowProjectionPlane(
     getCameraForward(forward);
   }else if((camera as { getWorldDirection?: (t: unknown) => void }).getWorldDirection){
     const tmp = { x: 0, y: 0, z: 0, set: (x: number, y: number, z: number) => { forward.x = x; forward.y = y; forward.z = z; } };
-    (camera as { getWorldDirection: (t: unknown) => void }).getWorldDirection(tmp);
+    (camera as unknown as { getWorldDirection: (t: unknown) => void }).getWorldDirection(tmp);
   }else{
     forward.y = 1;
   }

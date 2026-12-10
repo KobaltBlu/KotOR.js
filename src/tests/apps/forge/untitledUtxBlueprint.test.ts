@@ -14,8 +14,8 @@ jest.mock("@apps/forge/ProjectFileSystem", () => ({
 }));
 jest.mock("@apps/forge/states/ForgeState", () => ({
   ForgeState: {
-    project: undefined,
-    getProject: () => undefined,
+    project: undefined as any,
+    getProject: (): undefined => undefined,
   },
 }));
 

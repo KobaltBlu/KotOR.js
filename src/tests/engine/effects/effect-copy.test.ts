@@ -8,7 +8,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import * as fs from 'fs';
 import { srcPath } from '@/tests/helpers/paths';
 
-jest.mock('@engine/runtime/GameState', () => ({ GameState: { GameObjectManager: { GetObjectById: () => undefined } } }));
+jest.mock('@engine/runtime/GameState', () => ({ GameState: { GameObjectManager: { GetObjectById: (): undefined => undefined } } }));
 jest.mock('@engine/loaders', () => ({ MDLLoader: { loader: { load: jest.fn() } } }));
 jest.mock('@engine/render/gpu/GameModels', () => ({ GameModels: { create: jest.fn() } }));
 jest.mock('@engine/render/gpu/GpuOdysseyModel', () => ({
@@ -28,7 +28,7 @@ import { GpuOdysseyModel } from '@engine/render/gpu/GpuOdysseyModel';
 
 function makeHost() {
   const host: any = { effects: [] as GameEffect[] };
-  const service = new GameObjectEffectService(host, { getModule: () => undefined, nextEffectId: () => 1 } as any);
+  const service = new GameObjectEffectService(host, { getModule: (): undefined => undefined, nextEffectId: () => 1 } as any);
   host.addEffect = (e: GameEffect, t?: number, d?: number) => service.addEffect(e, t, d);
   host.removeEffect = (e: GameEffect) => service.removeEffect(e);
   return host;

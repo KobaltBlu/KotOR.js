@@ -1,6 +1,7 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
+import type { GUIProtoItem } from "@engine/gui/GUIProtoItem";
 import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
 import type { Creature } from "@engine/module/Creature";
 import { TalentFeat } from "@engine/talents";
@@ -211,7 +212,7 @@ export class CharGenFeats extends GameMenu {
     });
   }
 
-  protected getFeatItemClass() {
+  protected getFeatItemClass(): typeof GUIProtoItem {
     return GUIFeatItem;
   }
 

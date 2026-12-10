@@ -1,4 +1,5 @@
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
+import type { GUIProtoItem } from "@engine/gui/GUIProtoItem";
 import { GUIFeatItem } from "@engine/games/tsl/gui/GUIFeatItem";
 import { CharGenFeats as K1_CharGenFeats } from "@engine/games/kotor/menu/CharGenFeats";
 
@@ -38,7 +39,7 @@ export class CharGenFeats extends K1_CharGenFeats {
     await super.menuControlInitializer(skipInit);
   }
 
-  protected getFeatItemClass() {
+  protected getFeatItemClass(): typeof GUIProtoItem {
     return GUIFeatItem;
   }
   

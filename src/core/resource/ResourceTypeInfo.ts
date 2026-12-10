@@ -332,7 +332,7 @@ export const ResourceTypeInfo = {
     getKeyByValue: function( value: any ) {
         for( let prop in this ) {
             if( this.hasOwnProperty( prop ) ) {
-                 if( this[ prop ] === value )
+                 if( (this as Record<string, unknown>)[ prop ] === value )
                      return prop;
             }
         }

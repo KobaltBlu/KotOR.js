@@ -36,6 +36,7 @@
       "node",
       "offscreencanvas",
       "@webgpu/types",
+      "jest",
     ],
     "lib": [
       "ESNext",

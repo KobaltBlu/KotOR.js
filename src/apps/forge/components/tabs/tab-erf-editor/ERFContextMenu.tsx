@@ -146,7 +146,6 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
               }
             }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
               const directoryHandle = await window.showDirectoryPicker({
-                writable: true,
                 mode: 'readwrite',
               });
               if(!directoryHandle){

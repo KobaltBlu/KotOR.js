@@ -11,8 +11,8 @@ import type { Creature } from "@engine/module/Creature";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    PartyManager: { party: [] },
-    GameObjectManager: { GetObjectById: () => undefined },
+    PartyManager: { party: [] as any[] },
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
   },
 }));
 

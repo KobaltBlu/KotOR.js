@@ -57,7 +57,7 @@ describe("Creature combat approach loco gate", () => {
     run.running = true;
     const creature = {
       actionQueue: [{ type: 1 }],
-      dialogAnimation: null,
+      dialogAnimation: null as any,
       animationState: { index: 10002, animation: run },
       combatData: { combatState: true },
     };

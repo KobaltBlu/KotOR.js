@@ -162,10 +162,11 @@ export function applyPartyDifficultyDamage(
 }
 
 /** Max weapon dice product (numDice × die) for GetWeightedDamageAmount. */
-export function getWeaponMaxDice(weapon: { baseItem?: { numDice?: number; die?: number; dieToRoll?: number } } | undefined): number {
+export function getWeaponMaxDice(weapon: { baseItem?: { numDice?: number; dieToRoll?: number } } | undefined): number {
   const bi = weapon?.baseItem;
   if(!bi) return 0;
   const n = bi.numDice | 0;
-  const die = (bi.die | 0) || (bi.dieToRoll | 0);
+  // dieToRoll is the side count; BaseItem's `die` is a dice-name enum, not a number.
+  const die = bi.dieToRoll | 0;
   return n > 0 && die > 0 ? n * die : 0;
 }

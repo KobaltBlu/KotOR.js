@@ -7,6 +7,7 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import type { IGFFRootJSON } from "@core/interface/resource/IGFFStructJSON";
 
 export type GFFObjectOnCompleteCallback = (gff: GFFObject) => void;
 
@@ -354,7 +355,7 @@ export class GFFObject {
 
   }
 
-  toJSON(){
+  toJSON(): IGFFRootJSON {
     const root = this.RootNode ? this.RootNode.toJSON() : {};
     return {
       __data_type: (this.FileType || '').replace(/\0/g, '').trim(),

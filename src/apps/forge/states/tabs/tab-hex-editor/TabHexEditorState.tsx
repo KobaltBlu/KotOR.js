@@ -23,7 +23,7 @@ export class TabHexEditorState extends TabState {
       {
         description: "Binary",
         accept: {
-          "application/octet-stream": [dotExt],
+          "application/octet-stream": [dotExt as `.${string}`],
         },
       },
     ];

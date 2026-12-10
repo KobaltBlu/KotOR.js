@@ -133,7 +133,7 @@ export const TabLIPEditorOptions = function (props: TabLIPEditorOptionsProps) {
     );
     if (set.has(letter)) set.delete(letter);
     else set.add(letter);
-    const next = ["G", "H", "X"].filter((c) => set.has(c)).join("");
+    const next = (["G", "H", "X"] as const).filter((c) => set.has(c)).join("");
     setExtendedShapes(next);
     parentTab.setRhubarbConfig({ extendedShapes: next });
   };

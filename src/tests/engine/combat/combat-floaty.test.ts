@@ -14,7 +14,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       getCurrentPlayer: () => mockPlayer,
     },
     FeedbackMessageManager: {
-      GetFeedbackTypeEnabled: (...args: unknown[]) => mockGetFeedback(...args),
+      GetFeedbackTypeEnabled: (...args: unknown[]) => mockGetFeedback(...(args as Parameters<typeof mockGetFeedback>)),
     },
     DEBUG_COMBAT_FLOATY_ALL_ATTACKERS: false,
   },
@@ -29,7 +29,7 @@ jest.mock('@engine/pathfinding/visual-los', () => ({
 }));
 
 jest.mock('@engine/combat/combat-projectile', () => ({
-  getProjectileImpactPosition: () => undefined,
+  getProjectileImpactPosition: (): undefined => undefined,
   spawnCombatProjectile: () => {},
 }));
 

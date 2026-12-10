@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Vector3 } from "@math";
 
 const queued: unknown[] = [];
-const mockIsInUseRange = jest.fn(() => false);
+const mockIsInUseRange = jest.fn((..._args: any[]) => false);
 const mockGetUseRange = jest.fn(() => ({
   ok: true,
   point: new Vector3(5, 0, 0),
@@ -63,8 +63,8 @@ jest.mock('@engine/actions/Action', () => ({
 }));
 
 jest.mock('@engine/actions/use-range', () => ({
-  isInUseRange: (...args: unknown[]) => mockIsInUseRange(...args),
-  getUseRange: (...args: unknown[]) => mockGetUseRange(...args),
+  isInUseRange: (...args: unknown[]) => mockIsInUseRange(...(args as Parameters<typeof mockIsInUseRange>)),
+  getUseRange: (...args: unknown[]) => mockGetUseRange(...(args as Parameters<typeof mockGetUseRange>)),
 }));
 
 jest.mock('@engine/combat/attack-range', () => ({

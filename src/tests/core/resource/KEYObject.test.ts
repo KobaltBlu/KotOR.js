@@ -60,7 +60,7 @@ function buildKeyWithOneEntry(): Uint8Array {
 
 describe('KEYObject', () => {
   beforeEach(() => {
-    (GameFileSystem.readFile as jest.Mock).mockReset();
+    (GameFileSystem.readFile as jest.Mock<(...args: any[]) => any>).mockReset();
   });
 
   afterEach(() => {
@@ -73,7 +73,7 @@ describe('KEYObject', () => {
   });
 
   it('loads an empty KEY buffer via GameFileSystem', async () => {
-    (GameFileSystem.readFile as jest.Mock).mockResolvedValue(buildEmptyKey());
+    (GameFileSystem.readFile as jest.Mock<(...args: any[]) => any>).mockResolvedValue(buildEmptyKey());
     const key = new KEYObject();
     await key.loadFile('chitin.key');
     expect(key.fileType).toBe('KEY ');
@@ -84,7 +84,7 @@ describe('KEYObject', () => {
   });
 
   it('loads a KEY with one BIF and one resource entry', async () => {
-    (GameFileSystem.readFile as jest.Mock).mockResolvedValue(buildKeyWithOneEntry());
+    (GameFileSystem.readFile as jest.Mock<(...args: any[]) => any>).mockResolvedValue(buildKeyWithOneEntry());
     const key = new KEYObject();
     await key.loadFile('chitin.key');
     expect(key.bifCount).toBe(1);

@@ -51,7 +51,7 @@ jest.mock('@engine/loaders', () => ({ ResourceLoader: {} }));
 jest.mock('@core/filesystem/GameFileSystem', () => ({ GameFileSystem: {} }));
 jest.mock('@engine/save/CurrentGame', () => ({ CurrentGame: {} }));
 jest.mock('@engine/pathfinding/party-follow-path', () => ({ partyFollowPath: () => {} }));
-jest.mock('@engine/pathfinding/open-walk-location', () => ({ findOpenWalkLocation: () => null }));
+jest.mock('@engine/pathfinding/open-walk-location', () => ({ findOpenWalkLocation: (): null => null }));
 jest.mock('@engine/combat/attack-range', () => ({ getPathPersonalSpace: () => 0.5 }));
 
 import { GameState } from '@engine/runtime/GameState';

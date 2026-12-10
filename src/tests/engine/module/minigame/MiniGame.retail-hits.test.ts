@@ -381,7 +381,7 @@ describe('Bullet dispatch — M4', () => {
   it('follower without a hitbullet part is never hit (no sphere fallback)', () => {
     const b = makeBullet(undefined);
     b.directionLine = new Line3(new Vector3(), new Vector3(0, 1, 0));
-    const target: any = { models: [{ nodes: new Map(), getObjectByName: () => undefined }], sphere: { containsPoint: () => true } };
+    const target: any = { models: [{ nodes: new Map(), getObjectByName: (): undefined => undefined }], sphere: { containsPoint: () => true } };
     expect(b.hitsFollower(target)).toBe(false);
   });
 });

@@ -23,7 +23,7 @@ const queued: unknown[] = [];
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    PartyManager: { party: [] },
+    PartyManager: { party: [] as any[] },
     ActionFactory: {
       ActionPhysicalAttacks: class {
         parameters: { type: number; value: unknown }[] = [];
@@ -109,7 +109,7 @@ jest.mock('@engine/combat/combat-round-pause', () => ({
 }));
 
 jest.mock('@engine/combat/try-force-jump-approach', () => ({
-  tryForceJumpApproach: jest.fn(() => false),
+  tryForceJumpApproach: jest.fn((..._args: any[]) => false),
 }));
 
 jest.mock('@engine/combat/duel-debug', () => ({
@@ -142,10 +142,10 @@ import type { Creature } from '@engine/module/Creature';
 describe('ActionPhysicalAttacks approach queue', () => {
   beforeEach(() => {
     queued.length = 0;
-    (hasCombatLineOfSight as jest.Mock).mockReturnValue(true);
-    (tryForceJumpApproach as jest.Mock).mockReset();
-    (tryForceJumpApproach as jest.Mock).mockReturnValue(false);
-    (hasCombatLineOfSight as jest.Mock).mockImplementation(() => true);
+    (hasCombatLineOfSight as jest.Mock<(...args: any[]) => any>).mockReturnValue(true);
+    (tryForceJumpApproach as jest.Mock<(...args: any[]) => any>).mockReset();
+    (tryForceJumpApproach as jest.Mock<(...args: any[]) => any>).mockReturnValue(false);
+    (hasCombatLineOfSight as jest.Mock<(...args: any[]) => any>).mockImplementation(() => true);
   });
 
   function makeOwner(pos: Vector3){
@@ -161,7 +161,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
       resetExcitedDuration: () => {},
       force: 0,
       speed: 0,
-      combatRound: undefined,
+      combatRound: undefined as any,
       actionQueue: {
         addFront: (a: unknown) => { queued.unshift(a); },
       },
@@ -196,7 +196,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     expect((queued[1] as { type?: number }).type).toBe(ActionType.ActionChangeFacingObject);
     expect((queued[2] as { type?: number }).type).toBe(ActionType.ActionCheckMoveToObjectRadius);
     // requeued PhysicalAttacks has no type set on mock — check param copy
-    expect((queued[3] as { parameters: unknown[] }).parameters[1]?.value).toBe(target);
+    expect((queued[3] as { parameters: Array<{ value?: unknown }> }).parameters[1]?.value).toBe(target);
 
     const check = queued[2] as { parameters: { value: unknown }[] };
     expect(check.parameters[0].value).toBe(2);
@@ -263,7 +263,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
   });
 
   it('queues approach when in range but no LOS', () => {
-    (hasCombatLineOfSight as jest.Mock).mockReturnValue(false);
+    (hasCombatLineOfSight as jest.Mock<(...args: any[]) => any>).mockReturnValue(false);
     const owner = makeOwner(new Vector3(0, 0, 0));
     const target = makeTarget(new Vector3(2.0, 0, 0)); // within max 2.5
     const action = new ActionPhysicalAttacks();
@@ -279,13 +279,13 @@ describe('ActionPhysicalAttacks approach queue', () => {
   });
 
   it('Force Jump success skips MoveTo and stamps feat into param 6', () => {
-    (tryForceJumpApproach as jest.Mock).mockImplementation(
+    (tryForceJumpApproach as jest.Mock<(...args: any[]) => any>).mockImplementation(
       (_a: unknown, _t: unknown, out: { featId: number }) => {
         out.featId = CombatFeatType.FORCE_JUMP_MASTERY;
         return true;
       }
     );
-    const startCombatRound = jest.fn();
+    const startCombatRound = jest.fn<(...args: any[]) => any>();
     const calculateAttackDamage = jest.fn();
     const pauseRound = jest.fn();
     const owner = makeOwner(new Vector3(0, 0, 0));
@@ -317,10 +317,10 @@ describe('ActionPhysicalAttacks approach queue', () => {
     expect(status).toBe(ActionStatus.COMPLETE);
   });
   it('Force Jump tries an uncapped line of sight when the capped one fails', () => {
-    (hasCombatLineOfSight as jest.Mock).mockImplementation(
+    (hasCombatLineOfSight as jest.Mock<(...args: any[]) => any>).mockImplementation(
       (_a: unknown, _b: unknown, range?: number) => range !== undefined && range > 10
     );
-    (tryForceJumpApproach as jest.Mock).mockImplementation(
+    (tryForceJumpApproach as jest.Mock<(...args: any[]) => any>).mockImplementation(
       (_a: unknown, _t: unknown, out: { featId: number }) => {
         out.featId = CombatFeatType.FORCE_JUMP;
         return true;
@@ -354,7 +354,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
   });
 
   it('without the Force Jump feat a long-range LOS miss walks instead', () => {
-    (hasCombatLineOfSight as jest.Mock).mockImplementation(
+    (hasCombatLineOfSight as jest.Mock<(...args: any[]) => any>).mockImplementation(
       (_a: unknown, _b: unknown, range?: number) => range !== undefined && range > 10
     );
     const owner = makeOwner(new Vector3(0, 0, 0));

@@ -45,7 +45,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     },
     ActionFactory: {},
     Module: { Area: {} },
-    TLKManager: { GetStringById: () => undefined },
+    TLKManager: { GetStringById: (): undefined => undefined },
   },
 }));
 
@@ -89,8 +89,8 @@ import { TalentFeat } from '@engine/talents/TalentFeat';
 
 // Folded helpers — stub after import so UpdateMenuActions stays focused.
 (ActionMenuManager as any).getCombatMenuFeatIds = () => [28];
-(ActionMenuManager as any).buildForceMenuSpellList = () => [];
-(ActionMenuManager as any).buildEquipmentForceMenuSpellList = () => [];
+(ActionMenuManager as any).buildForceMenuSpellList = (): any[] => [];
+(ActionMenuManager as any).buildEquipmentForceMenuSpellList = (): any[] => [];
 (ActionMenuManager as any).getHostileTargetExclusionFlags = () => 0;
 (ActionMenuManager as any).isDroidForceMenuCaster = () => false;
 (ActionMenuManager as any).isForceMenuSpellEnabled = () => true;

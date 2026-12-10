@@ -6,12 +6,12 @@
 import { describe, expect, test, beforeEach, jest } from '@jest/globals';
 
 jest.mock('@engine/managers/PartyManager', () => ({
-  PartyManager: { party: [], Player: undefined },
+  PartyManager: { party: [] as any[], Player: undefined as any },
 }));
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     CursorManager: { isClientCombatMode: () => false },
-    module: undefined,
+    module: undefined as any,
   },
 }));
 jest.mock('@engine/render/FollowerCamera', () => ({ FollowerCamera: {} }));

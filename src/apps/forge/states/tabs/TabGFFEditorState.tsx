@@ -104,7 +104,7 @@ async function readTextFile(acceptExt: string): Promise<string | undefined> {
 }
 
 export type TabGFFEditorStateEventListenerTypes =
-TabStateEventListenerTypes &
+TabStateEventListenerTypes |
   ''|'onEditorFileLoad'|'onNodeSelected'|'onTreeChanged'|'onFocusSearch'|'onKeyDown';
 
 export interface TabGFFEditorStateEventListeners extends TabStateEventListeners {

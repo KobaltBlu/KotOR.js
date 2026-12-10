@@ -842,7 +842,7 @@ function parseKeyedList(
       }
     } else if (type === OdysseyModelControllerType.Scale) {
       frames.push({ time, value: vals[0] ?? 0 } as IOdysseyControllerFrameGeneric);
-    } else if (spec.bezier && type !== OdysseyModelControllerType.Position && type !== OdysseyModelControllerType.Orientation && type !== OdysseyModelControllerType.Scale) {
+    } else if (spec.bezier) {
       if (defaultCols === 3) {
         frames.push({
           time,

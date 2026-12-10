@@ -109,7 +109,7 @@ export class AreaResourceBootstrap {
     context: AreaLoadContext = getDefaultAreaLoadContext(),
   ): Promise<void> {
     console.log('Area.loadScripts');
-    for(let [key, resRef] of area.scriptResRefs){
+    for(const [key, resRef] of Object.entries(area.scriptResRefs)){
       const script = context.loadNWScript(resRef);
       if(!script){ continue; }
       script.bindOwner(area, String(key));

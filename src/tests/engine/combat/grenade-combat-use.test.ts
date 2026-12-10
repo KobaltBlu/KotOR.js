@@ -18,7 +18,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     PartyManager: {
       getCurrentPlayer: jest.fn(() => undefined),
     },
-    GameObjectManager: { GetObjectById: () => undefined },
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
     TwoDAManager: { datatables: new Map() },
     FeedbackMessageManager: { AddMessage: jest.fn() },
     TLKManager: { GetStringById: () => ({ Value: '' }) },
@@ -34,13 +34,13 @@ jest.mock('@engine/runtime/GameState', () => ({
 }));
 
 jest.mock('@engine/odyssey', () => ({
-  OdysseyModelAnimation: { GetAnimation2DA: () => undefined },
+  OdysseyModelAnimation: { GetAnimation2DA: (): undefined => undefined },
 }));
 
 jest.mock('@engine/effects', () => ({ EffectDamage: class {} }));
 jest.mock('@engine/effects/effect-bonuses', () => ({
   getAttackEffectBonus: () => 0,
-  getDamageIncreaseBonusesByChannel: () => [],
+  getDamageIncreaseBonusesByChannel: (): any[] => [],
 }));
 jest.mock('@engine/render/TextSprite3D', () => ({
   TextSprite3D: { CreateOnObject: jest.fn() },
@@ -73,11 +73,11 @@ jest.mock('@engine/combat/queue-attack-actions', () => ({
   queueAttackActions: jest.fn(() => false),
 }));
 jest.mock('@engine/loaders', () => ({
-  MDLLoader: { loader: { load: async () => undefined } },
-  ResourceLoader: { loadCachedResource: () => undefined },
+  MDLLoader: { loader: { load: async (): Promise<undefined> => undefined } },
+  ResourceLoader: { loadCachedResource: (): undefined => undefined },
 }));
 jest.mock('@engine/render/odyssey', () => ({
-  OdysseyModel3D: { FromMDL: async () => undefined },
+  OdysseyModel3D: { FromMDL: async (): Promise<undefined> => undefined },
 }));
 jest.mock('@engine/module/GameObject', () => ({
   GameObject: class GameObject {

@@ -60,7 +60,7 @@ function makeFlatNonwalkSkirt(): {
     walkIndex: 7,
     // Live m36aa Nonwalk skirt: z≈1 with tiny baked XY
     normal: new Vector3(-0.00079, 0.0004, 1),
-    pointInFace2d(pt: Vector3){
+    pointInFace2d(this: any, pt: Vector3){
       const wm = (this as OdysseyFace3).walkmesh!;
       const v1 = wm.vertices[this.a];
       const v2 = wm.vertices[this.b];

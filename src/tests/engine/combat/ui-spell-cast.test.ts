@@ -6,7 +6,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    GuiTimingBarManager: undefined,
+    GuiTimingBarManager: undefined as any,
     TwoDAManager: { datatables: new Map() },
     ActionFactory: {
       ActionCombat: class ActionCombat {
@@ -189,7 +189,7 @@ describe('activateMenuItem talent-before-item preference', () => {
     const menuItem = {
       talent: { objectType: TalentObjectType.TalentObject | TalentObjectType.TalentSpell },
       item: { id: 99 },
-      action: undefined,
+      action: undefined as any,
     };
     const isSpell =
       !!menuItem.talent &&

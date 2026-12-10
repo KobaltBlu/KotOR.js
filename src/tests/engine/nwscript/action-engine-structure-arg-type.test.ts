@@ -9,7 +9,7 @@
  * @jest-environment node
  */
 import { describe, expect, test, jest } from '@jest/globals';
-jest.mock('@engine/runtime/GameState', () => ({ GameState: { GameObjectManager: { GetObjectById: () => undefined } } }));
+jest.mock('@engine/runtime/GameState', () => ({ GameState: { GameObjectManager: { GetObjectById: (): undefined => undefined } } }));
 
 import { CALL_ACTION } from '@engine/nwscript/NWScriptInstructionSet';
 import { NWScriptStack } from '@engine/nwscript/NWScriptStack';

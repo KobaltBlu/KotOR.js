@@ -22,7 +22,7 @@ describe("CutsceneManager stunt actor bounds contract", () => {
     let setFromObjectCalls = 0;
     const gameObject = {
       markCollisionMatrixDirty: (_reason: string) => { matrixMarks++; },
-      computeBoundingBox: () => { computeCalls++; return null; },
+      computeBoundingBox: (): null => { computeCalls++; return null; },
       box: {
         setFromObject: () => { setFromObjectCalls++; },
       },

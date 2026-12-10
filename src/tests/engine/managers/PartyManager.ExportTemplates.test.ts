@@ -9,16 +9,16 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     GameKey: 'TSL',
     GameObjectManager: { GetNextPlayerId: () => 0x7fffffff },
-    SWRuleSet: { creatureAppearances: [], spells: [], expTable: { expList: [] }, baseItems: [] },
+    SWRuleSet: { creatureAppearances: [] as any[], spells: [] as any[], expTable: { expList: [] as any[] }, baseItems: [] as any[] },
     Planetary: { SaveStruct: () => new (require('@core/resource/GFFStruct').GFFStruct)() },
-    JournalManager: { Entries: [], SortOrder: 0 },
+    JournalManager: { Entries: [] as any[], SortOrder: 0 },
     PazaakManager: { Cards: new Map(), PlayerSideDeck: new Map() },
-    DialogMessageManager: { Entries: [] },
-    FeedbackMessageManager: { Entries: [] },
+    DialogMessageManager: { Entries: [] as any[] },
+    FeedbackMessageManager: { Entries: [] as any[] },
     TwoDAManager: { datatables: new Map() },
     TutorialWindowTracker: {},
     time: 0,
-    module: undefined,
+    module: undefined as any,
   },
 }));
 

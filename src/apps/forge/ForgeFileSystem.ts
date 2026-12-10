@@ -25,7 +25,7 @@ interface ShowOpenDirectoryDialogOptions {
    * File System Access API
    */
   id?: string;
-  mode?: 'readwrite' | 'readonly';
+  mode?: FileSystemPermissionMode;
   types?: {
     description: string;
     accept: {
@@ -189,8 +189,6 @@ export class ForgeFileSystem {
         })
       }else{
         window.showDirectoryPicker({
-          types: ForgeFileSystem.GetFilteredFilePickerTypes(options.ext),
-          multiple: false,
           mode: "readwrite"
         }).then( (handle: FileSystemDirectoryHandle) => {
           if(handle){
@@ -290,7 +288,7 @@ export class ForgeFileSystem {
             return {
               type: responseType,
               path: result.filePaths[0],
-              handle: undefined,
+              handle: undefined as FileSystemDirectoryHandle | undefined,
             };
           }
         }
@@ -322,8 +320,8 @@ export class ForgeFileSystem {
     return {
       cancelled: cancelled,
       type: responseType,
-      path: undefined,
-      handle: undefined,
+      path: undefined as string | undefined,
+      handle: undefined as FileSystemDirectoryHandle | undefined,
     };
   }
 

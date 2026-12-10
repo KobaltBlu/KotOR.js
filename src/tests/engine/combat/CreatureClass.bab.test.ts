@@ -6,7 +6,7 @@ import { describe, expect, test, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    SWRuleSet: { classes: [], attackBonusTables: new Map() },
+    SWRuleSet: { classes: [] as any[], attackBonusTables: new Map() },
     TwoDAManager: { datatables: new Map() },
   },
 }));

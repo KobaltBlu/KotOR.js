@@ -11,7 +11,7 @@ jest.mock('@engine/module/PlayerCharacter', () => ({
   PlayerCharacter: jest.fn(() => { throw new Error('player character spawned'); }),
 }));
 jest.mock('@engine/runtime/EngineLocation', () => ({ __esModule: true, default: class {} }));
-jest.mock('@engine/module/area/AreaLoadContext', () => ({ getDefaultAreaLoadContext: () => undefined }));
+jest.mock('@engine/module/area/AreaLoadContext', () => ({ getDefaultAreaLoadContext: (): undefined => undefined }));
 jest.mock('@core/resource/GFFObject', () => ({ GFFObject: class {} }));
 
 import { AreaPartyBootstrap } from '@engine/module/area/AreaPartyBootstrap';

@@ -10,8 +10,8 @@ import { Line3, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    GameObjectManager: { GetObjectById: () => undefined },
-    module: undefined,
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
+    module: undefined as any,
   },
 }));
 

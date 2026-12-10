@@ -25,8 +25,8 @@ const DEFAULT_FOLLOW_RANGE = 5.0;
 /** Stagger between party slots. */
 const SLOT_STAGGER = 0.35;
 /** Fallback formation locals when PartyManager unavailable (pattern 0). */
-const DEFAULT_FORMA_SLOT1 = { x: 1.5, y: -0.7 };
-const DEFAULT_FORMA_SLOT2 = { x: -1.5, y: 0.8 };
+const DEFAULT_FORMATION_SLOT1 = { x: 1.5, y: -0.7 };
+const DEFAULT_FORMATION_SLOT2 = { x: -1.5, y: 0.8 };
 
 export type FollowPathPoint = {
   x: number;

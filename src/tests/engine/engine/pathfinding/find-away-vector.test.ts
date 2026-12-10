@@ -10,7 +10,7 @@ jest.mock("@engine/combat/attack-range", () => ({
 }));
 
 const hasWalkLineClearMock = jest.fn();
-const farthestClearPointMock = jest.fn();
+const farthestClearPointMock = jest.fn<(...args: any[]) => any>();
 
 jest.mock("@engine/pathfinding/walk-line-clear", () => ({
   WalkLineHitCode: { Ok: 1, NonWalk: 2, Creature: -3 },

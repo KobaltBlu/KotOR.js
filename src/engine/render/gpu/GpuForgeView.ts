@@ -365,7 +365,7 @@ export class GpuForgeView {
     this.gui.clearColor = { r: clear.r, g: clear.g, b: clear.b, a: 1 };
     multiply4(gui.projection, gui.viewInverse, this.guiViewProjection);
     this.gui.update(gui.root, this.guiViewProjection);
-    this.guiTargets!.render(this.gui, delta);
+    this.guiTargets!.render(this.gui, delta, this.canvas.width, this.canvas.height);
     const texture = this.gpu.getCurrentTexture();
     const color = { width: texture.width, height: texture.height, createView: () => texture.createView() } as unknown as Texture;
     const encoder = device.createCommandEncoder({ label: 'forge-gui' });

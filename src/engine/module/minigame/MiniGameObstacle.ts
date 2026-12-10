@@ -52,7 +52,7 @@ export class MiniGameObstacle extends GameObject {
   private animPlayEventHandler = (e: { event?: string; target?: { name?: string } }) => {
     this.handleAnimPlayEvent(e);
   };
-  private animPlayEventTargets: Array<{ target: Node; handler: typeof this.animPlayEventHandler }> = [];
+  private animPlayEventTargets: Array<{ target: Node; handler: (e: { event?: string; target?: { name?: string } }) => void }> = [];
 
   constructor(template: GFFObject, layout: ILayoutObstacle){
     super(template);

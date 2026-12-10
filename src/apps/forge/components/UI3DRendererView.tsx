@@ -15,7 +15,7 @@ export interface UI3DRendererViewProps {
 }
 
 export const UI3DRendererView = function(props: UI3DRendererViewProps){
-  const canvasRef: React.RefObject<HTMLCanvasElement> = useRef<HTMLCanvasElement>() as any;
+  const canvasRef: React.RefObject<HTMLCanvasElement> = useRef<HTMLCanvasElement>(null);
   const context = props.context;
 
   useEffectOnce(() => {

@@ -8,8 +8,8 @@ const mockPathHopsAreWalkClear = jest.fn(() => true);
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    GameObjectManager: { GetObjectById: () => undefined },
-    module: undefined,
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
+    module: undefined as any,
   },
 }));
 
@@ -18,7 +18,7 @@ jest.mock("@engine/pathfinding/inter-area-path", () => ({
 }));
 
 jest.mock("@engine/pathfinding/path-hops-clear", () => ({
-  pathHopsAreWalkClear: (...args: unknown[]) => mockPathHopsAreWalkClear(...args),
+  pathHopsAreWalkClear: (...args: unknown[]) => mockPathHopsAreWalkClear(...(args as Parameters<typeof mockPathHopsAreWalkClear>)),
 }));
 
 import {

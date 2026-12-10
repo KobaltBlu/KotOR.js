@@ -37,7 +37,7 @@ export interface GrassFaceResolveResult {
   faces: OdysseyFace3[];
   source: GrassFaceSource;
   /** Flat xyz vertex buffer for AABB faces; undefined for WOK (use Vector3[]). */
-  aabbVertices?: number[];
+  aabbVertices?: ArrayLike<number>;
   walkmesh?: OdysseyWalkMesh;
 }
 
@@ -171,7 +171,7 @@ function edgeKey(a: Vector3, b: Vector3): string {
 export function computeGrassBoundaryEdges(
   faces: OdysseyFace3[],
   source: GrassFaceSource,
-  aabbVertices: number[] | undefined,
+  aabbVertices: ArrayLike<number> | undefined,
   walkmesh: OdysseyWalkMesh | undefined
 ): Uint8Array {
   const A = new Vector3();
@@ -241,7 +241,7 @@ export function colorFromAreDword(value: number): Color {
 export function faceVertexPositions(
   face: OdysseyFace3,
   source: GrassFaceSource,
-  aabbVertices: number[] | undefined,
+  aabbVertices: ArrayLike<number> | undefined,
   walkmesh: OdysseyWalkMesh | undefined,
   outA: Vector3,
   outB: Vector3,

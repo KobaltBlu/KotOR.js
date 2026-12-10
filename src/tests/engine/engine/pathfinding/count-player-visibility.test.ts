@@ -4,7 +4,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 
-const clearLosMock = jest.fn(() => true);
+const clearLosMock = jest.fn((..._args: any[]) => true);
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -13,7 +13,7 @@ jest.mock("@engine/runtime/GameState", () => ({
 }));
 
 jest.mock("@engine/pathfinding/visual-los", () => ({
-  hasVisualLos: (...args: unknown[]) => clearLosMock(...args),
+  hasVisualLos: (...args: unknown[]) => clearLosMock(...(args as Parameters<typeof clearLosMock>)),
 }));
 
 import {

@@ -50,13 +50,13 @@ export class SoundSerializer implements GameObjectSerializer<Sound, GFFObject, G
     if (root.hasField('Hours')) target.hours = readDword(root, 'Hours');
     if (root.hasField('Interval')) target.interval = readDword(root, 'Interval');
     if (root.hasField('IntervalVrtn')) target.intervalVariation = readDword(root, 'IntervalVrtn');
-    if (root.hasField('Looping')) target.looping = readByte(root, 'Looping');
+    if (root.hasField('Looping')) target.looping = readBoolByte(root, 'Looping');
     if (root.hasField('Continuous')) target.continuous = readBoolByte(root, 'Continuous');
     if (root.hasField('MaxDistance')) target.maxDistance = readFloat(root, 'MaxDistance');
     if (root.hasField('MinDistance')) target.minDistance = readFloat(root, 'MinDistance');
     if (root.hasField('PitchVariation')) target.pitchVariation = readFloat(root, 'PitchVariation');
     if (root.hasField('Positional')) target.positional = readBoolByte(root, 'Positional');
-    if (root.hasField('Random')) target.random = readByte(root, 'Random');
+    if (root.hasField('Random')) target.random = readBoolByte(root, 'Random');
     if (root.hasField('RandomPosition')) target.randomPosition = readBoolByte(root, 'RandomPosition');
     if (root.hasField('RandomRangeX')) target.randomRangeX = readFloat(root, 'RandomRangeX');
     if (root.hasField('RandomRangeY')) target.randomRangeY = readFloat(root, 'RandomRangeY');

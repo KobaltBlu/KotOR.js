@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 
 const clippedMock = jest.fn();
-const staticDetailedMock = jest.fn();
+const staticDetailedMock = jest.fn<(...args: any[]) => any>();
 const refineMock = jest.fn();
 
 jest.mock("@engine/pathfinding/clipped-line-segment", () => ({

@@ -17,7 +17,7 @@ jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     module: { area: { id: 1, getNearestWalkablePoint: (p: Vector3) => p.clone() } },
     PartyManager: {
-      party: [],
+      party: [] as any[],
       GetFollowPosition: (o: { position: Vector3 }) => o.position.clone(),
     },
     GameObjectManager: {

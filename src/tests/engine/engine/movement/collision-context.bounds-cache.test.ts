@@ -26,11 +26,11 @@ jest.mock("@engine/render/odyssey", () => ({
 }));
 
 jest.mock("@engine/movement/area-movement-queries", () => ({
-  findWalkableAttachmentAt: () => undefined,
+  findWalkableAttachmentAt: (): undefined => undefined,
 }));
 
 jest.mock("@engine/movement/apply-walkable-attachment", () => ({
-  applyWalkableAttachment: () => undefined,
+  applyWalkableAttachment: (): undefined => undefined,
 }));
 
 afterEach(() => {

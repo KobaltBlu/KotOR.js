@@ -12,7 +12,8 @@ import type { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/con
  */
 export interface IOdysseyControllerGeneric {
   type: number;
-  supermodelLink: number;
+  /** Set when read from a binary model; left out for built controllers so the writer picks its default. */
+  supermodelLink?: number;
   nodeType: number;
   frameCount: number;
   timeKeyIndex: number;

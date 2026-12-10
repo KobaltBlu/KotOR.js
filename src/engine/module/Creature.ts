@@ -509,6 +509,8 @@ export class Creature extends GameObject {
   soundSetFile: number;
   specialAbilities: any[];
   subrace: number;
+  /** The creature's subrace name string (the int subrace stays in subrace). */
+  subraceName: string = '';
   subraceIndex: number;
   /** SaveStats Age */
   age: number;

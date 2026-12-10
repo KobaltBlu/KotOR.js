@@ -6,7 +6,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    SWRuleSet: undefined,
+    SWRuleSet: undefined as any,
   },
 }));
 

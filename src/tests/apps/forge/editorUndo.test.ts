@@ -23,8 +23,8 @@ jest.mock("@apps/forge/KotOR", () => ({
 }));
 
 jest.mock("@apps/forge/ForgeFileSystem", () => ({
-  supportedFileDialogTypes: [],
-  supportedFilePickerTypes: [],
+  supportedFileDialogTypes: [] as any[],
+  supportedFilePickerTypes: [] as any[],
 }));
 
 import { TabState } from "@apps/forge/states/tabs/TabState";

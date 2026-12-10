@@ -426,7 +426,7 @@ export class NWScriptLanguageService {
                     endLineNumber: prop.source?.last_line || struct.source?.first_line || 1,
                     endColumn: prop.source?.last_column || struct.source?.first_column || 1,
                   },
-                  tags: []
+                  tags: [] as monacoEditor.languages.SymbolTag[]
                 })) || [],
                 tags: []
               });

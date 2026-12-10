@@ -12,7 +12,7 @@ export class ModalState extends EventListenerModel {
   title: string = '';
 
   #manager: ModalManagerState;
-  #modalView: JSX.Element = (<></>);
+  #modalView: React.JSX.Element = (<></>);
 
   constructor(){
     super();
@@ -20,7 +20,7 @@ export class ModalState extends EventListenerModel {
 
   }
 
-  setView(view: JSX.Element){
+  setView(view: React.JSX.Element){
     this.#modalView = view;
   }
 

@@ -20,7 +20,7 @@ function loc(text: string){
   return value;
 }
 
-function make<T>(cls: { prototype: T }, fields: Record<string, any>): T {
+function make<T extends object>(cls: { prototype: T }, fields: Record<string, any>): T {
   return Object.assign(Object.create(cls.prototype), fields);
 }
 

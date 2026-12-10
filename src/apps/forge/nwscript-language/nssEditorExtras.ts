@@ -250,7 +250,6 @@ export function registerNssEditorExtras(host: NssLanguageHost): void {
       return foldNss(model.getValue()).map((range) => ({
         start: range.start + 1,
         end: range.end + 1,
-        kind: undefined,
       }));
     },
   });

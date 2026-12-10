@@ -13,8 +13,8 @@ jest.mock('@engine/runtime/GameState', () => ({
       factions: new Map(),
     },
     SWRuleSet: {
-      portraits: [],
-      traps: [],
+      portraits: [] as any[],
+      traps: [] as any[],
     },
     TLKManager: {
       GetStringById: () => ({ Value: '' }),

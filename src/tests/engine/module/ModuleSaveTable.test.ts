@@ -9,7 +9,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     TwoDAManager: { datatables: new Map() },
     TLKManager: { GetStringById: () => ({ Value: 'Test Area' }) },
     iniConfig: { getProperty: () => '1' },
-    module: undefined,
+    module: undefined as any,
   },
 }));
 

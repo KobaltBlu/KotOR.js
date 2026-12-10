@@ -47,5 +47,5 @@ export * from "@engine/module/Trigger";
 export * from "@engine/module/Waypoint";
 
 export * from "@engine/module/minigame";
-export * from "@engine/module/encounter";
+export * from "@engine/module/encounter/index";
 export * from "@engine/module/creature/index";

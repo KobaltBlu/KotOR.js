@@ -2,7 +2,7 @@ import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { AreaMapSerializer } from "@engine/module/serialization/AreaMapSerializer";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
 import { MiniGame } from "@engine/module/minigame/MiniGame";
-import type { Area } from "@engine/module/Area";
+import type { Area, AreaScriptKeys } from "@engine/module/Area";
 import {
   getDefaultAreaLoadContext,
   type AreaLoadContext,
@@ -100,19 +100,19 @@ export class AreaAreBootstrap {
     area.noRest = !!area.are.getFieldByLabel('NoRest').getValue();
 
     if(area.are.RootNode.hasField(ScriptHook.AreaOnEnter)){
-      area.scriptResRefs.set(ScriptHook.AreaOnEnter, area.are.getFieldByLabel(ScriptHook.AreaOnEnter).getValue());
+      area.scriptResRefs[ScriptHook.AreaOnEnter as AreaScriptKeys] = area.are.getFieldByLabel(ScriptHook.AreaOnEnter).getValue();
     }
 
     if(area.are.RootNode.hasField(ScriptHook.AreaOnExit)){
-      area.scriptResRefs.set(ScriptHook.AreaOnExit, area.are.getFieldByLabel(ScriptHook.AreaOnExit).getValue());
+      area.scriptResRefs[ScriptHook.AreaOnExit as AreaScriptKeys] = area.are.getFieldByLabel(ScriptHook.AreaOnExit).getValue();
     }
 
     if(area.are.RootNode.hasField(ScriptHook.AreaOnHeartbeat)){
-      area.scriptResRefs.set(ScriptHook.AreaOnHeartbeat, area.are.getFieldByLabel(ScriptHook.AreaOnHeartbeat).getValue());
+      area.scriptResRefs[ScriptHook.AreaOnHeartbeat as AreaScriptKeys] = area.are.getFieldByLabel(ScriptHook.AreaOnHeartbeat).getValue();
     }
 
     if(area.are.RootNode.hasField(ScriptHook.AreaOnUserDefined)){
-      area.scriptResRefs.set(ScriptHook.AreaOnUserDefined, area.are.getFieldByLabel(ScriptHook.AreaOnUserDefined).getValue());
+      area.scriptResRefs[ScriptHook.AreaOnUserDefined as AreaScriptKeys] = area.are.getFieldByLabel(ScriptHook.AreaOnUserDefined).getValue();
     }
 
     area.playerOnly = !!area.are.getFieldByLabel('PlayerOnly').getValue();

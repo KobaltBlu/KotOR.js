@@ -27,7 +27,19 @@ import {
   type NssCodeLineMap,
 } from "@core/nwscript/inspect/nssCodeLineMap";
 import { getMonacoThemeForLanguage } from "@apps/forge/settings/forgeTheme";
-import { getEditorSettings, setEditorSettings, toMonacoEditorOptions, toMonacoModelOptions } from "@apps/forge/settings/forgeEditorSettings";
+import { getEditorSettings, setEditorSettings, toMonacoEditorOptions, toMonacoModelOptions, type ForgeEditorTabSize } from "@apps/forge/settings/forgeEditorSettings";
+
+/** Monaco's text model keeps its undo history; its public typings leave these out. */
+type ModelWithHistory = monacoEditor.editor.ITextModel & { canUndo(): boolean; canRedo(): boolean };
+
+/** What the NWScript parser throws on a syntax error. */
+interface NssParseError {
+  name?: string;
+  message?: string;
+  lineNumber?: number;
+  columnNumber?: number;
+  hash?: { loc: { first_line: number; first_column: number; last_line: number; last_column: number } };
+}
 
 export class TabTextEditorState extends TabState {
 
@@ -67,11 +79,11 @@ export class TabTextEditorState extends TabState {
   }
 
   get canUndo(): boolean {
-    return this.getActiveTextModel()?.canUndo() ?? false;
+    return (this.getActiveTextModel() as ModelWithHistory | null)?.canUndo() ?? false;
   }
 
   get canRedo(): boolean {
-    return this.getActiveTextModel()?.canRedo() ?? false;
+    return (this.getActiveTextModel() as ModelWithHistory | null)?.canRedo() ?? false;
   }
 
   private historyDisposables: monacoEditor.IDisposable[] = [];
@@ -354,7 +366,7 @@ export class TabTextEditorState extends TabState {
     this.bindMonacoHistory();
   }
 
-  setTabSize(size: number): void {
+  setTabSize(size: ForgeEditorTabSize): void {
     setEditorSettings({ tabSize: size });
     this.applyEditorSettings();
   }
@@ -548,9 +560,11 @@ export class TabTextEditorState extends TabState {
           }
           this.#tabErrorLogState.setErrors(markers);
           if(this.editor) this.monaco.editor.setModelMarkers(this.editor.getModel() as monacoEditor.editor.ITextModel, 'nwscript', markers);
-        }catch(e){
-          console.log(e);
-          if(e.hash){
+        }catch(caught){
+          console.log(caught);
+          // The NWScript parser throws its position in `hash.loc`.
+          const e = caught as NssParseError;
+          if(e?.hash){
             console.log('err', e.lineNumber, e.columnNumber, e.name, e.message, e.hash);
             console.log(JSON.stringify(e));
             const markers = [{

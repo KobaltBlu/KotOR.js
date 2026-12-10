@@ -55,7 +55,7 @@ describe('CreaturePerceptionService', () => {
     }));
 
     expect(service.updatePerceptionList(1)).toBe(true);
-    expect(host.perceptionTimer).toBe(0);
+    expect((host as { perceptionTimer?: number }).perceptionTimer).toBe(0);
   });
 
   it('a hostile coming into sight of the player does not auto-pause', () => {

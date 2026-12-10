@@ -9,7 +9,7 @@
 import { describe, expect, test, beforeEach, jest } from '@jest/globals';
 import { AMBIENT_SOUND_FADE_MS, AREA_MUSIC_FADE_MS } from '@engine/audio/AudioEngine';
 
-const fadeOutAndStop = jest.fn(async () => {});
+const fadeOutAndStop = jest.fn(async (..._args: any[]) => {});
 const play = jest.fn(async () => {});
 const setAreaMusicWanted = jest.fn((w: boolean) => { mockEngine.areaMusicWanted = w; });
 const fadeStopAreaMusic = jest.fn(async () => {});

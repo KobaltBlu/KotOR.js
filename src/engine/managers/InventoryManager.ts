@@ -217,7 +217,12 @@ export class InventoryManager {
     }
   }
 
-  static removeItem(item?: string|Item, nCount = 1){
+  /**
+   * Remove items from the party inventory. Given an Item, returns a single-item
+   * copy of what was taken (the same as a creature's removeItem) so callers
+   * such as a drop can place it in the world.
+   */
+  static removeItem(item?: string|Item, nCount = 1): Item | undefined {
     if(typeof item === 'string'){
       InventoryManager.removeItemByResRef(item, nCount);
     }else if(item instanceof GameState.Module.Area.Item){
@@ -229,12 +234,14 @@ export class InventoryManager {
         }else{
           item.setStackSize( (item.getStackSize() - nCount) || 1 );
         }
+        return item.clone();
       }else{
         //Item not in inventory
       }
     }else{
       console.warn('InventoryManager.removeItem() unknown item', item, nCount);
     }
+    return undefined;
   }
 
   static getItemByTag(sTag = ''){

@@ -11,7 +11,7 @@ describe("hasVisualLos spatial filtering and memo", () => {
   it("raycasts only candidate faces and memoizes the result for the frame", () => {
     const candidateFace = { materialIndex: 0 };
     const getFacesInBox = jest.fn(() => [candidateFace]);
-    const raycast = jest.fn(() => []);
+    const raycast = jest.fn((..._args: any[]): any[] => []);
     const area = {
       doors: [],
       placeables: [],
@@ -42,7 +42,7 @@ describe("hasVisualLos spatial filtering and memo", () => {
   });
 
   it("does not reuse memoized results after the frame cache is cleared", () => {
-    const raycast = jest.fn(() => []);
+    const raycast = jest.fn((..._args: any[]): any[] => []);
     const area = {
       doors: [],
       placeables: [],

@@ -7,7 +7,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/effects/effect-bonuses', () => ({ getForceResistanceBonus: () => 0 }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => false }));
 jest.mock('@engine/runtime/context', () => ({
-  getDefaultRuntimeContext: () => ({ getModule: () => undefined, nextEffectId: () => 1 }),
+  getDefaultRuntimeContext: () => ({ getModule: (): undefined => undefined, nextEffectId: () => 1 }),
 }));
 
 import { GameObjectEffectService } from '@engine/module/gameobject/GameObjectEffectService';

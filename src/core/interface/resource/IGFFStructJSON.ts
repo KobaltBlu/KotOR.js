@@ -8,7 +8,8 @@ import type { IGFFFieldJSON } from "@core/interface/resource/IGFFFieldJSON";
  */
 export interface IGFFStructJSON {
   __struct_id?: number;
-  [fieldLabel: string]: IGFFFieldJSON | number | undefined;
+  /** Field labels; the root also carries its `__data_type` string. */
+  [fieldLabel: string]: IGFFFieldJSON | number | string | undefined;
 }
 
 /**

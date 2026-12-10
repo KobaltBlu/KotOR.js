@@ -131,19 +131,19 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
     if (!root.hasField('CurrentHP')) target.currentHP = target.hp;
 
     if (root.hasField('Hardness')) target.hardness = readByte(root, 'Hardness');
-    if (root.hasField('HasInventory')) target.hasInventory = readByte(root, 'HasInventory');
+    if (root.hasField('HasInventory')) target.hasInventory = readBoolByte(root, 'HasInventory');
     if (root.hasField('IsBodyBag')) target.isBodyBag = readBoolByte(root, 'IsBodyBag');
     if (root.hasField('IsBodyBagVisible')) target.isBodyBagVisible = readBoolByte(root, 'IsBodyBagVisible');
     if (root.hasField('DieWhenEmpty')) target.dieWhenEmpty = readBoolByte(root, 'DieWhenEmpty');
     if (root.hasField('IsCorpse')) target.isCorpse = readBoolByte(root, 'IsCorpse');
     if (root.hasField('GroundPile')) target.groundPile = readBoolByte(root, 'GroundPile');
     if (root.hasField('IsDestroyable')) target.isDestroyable = readBoolByte(root, 'IsDestroyable');
-    if (root.hasField('Interruptable')) target.interruptable = readByte(root, 'Interruptable');
+    if (root.hasField('Interruptable')) target.interruptable = readBoolByte(root, 'Interruptable');
     if (root.hasField('KeyName')) target.keyName = readString(root, 'KeyName');
-    if (root.hasField('KeyRequired')) target.keyRequired = readByte(root, 'KeyRequired');
+    if (root.hasField('KeyRequired')) target.keyRequired = readBoolByte(root, 'KeyRequired');
     if (root.hasField('Description')) target.description = readLocString(root, 'Description') as any;
-    if (root.hasField('Locked')) target.locked = readByte(root, 'Locked');
-    if (root.hasField('Min1HP')) target.min1HP = readByte(root, 'Min1HP');
+    if (root.hasField('Locked')) target.locked = readBoolByte(root, 'Locked');
+    if (root.hasField('Min1HP')) target.min1HP = readBoolByte(root, 'Min1HP');
     if (root.hasField('OpenLockDC')) target.openLockDC = readByte(root, 'OpenLockDC');
     if (root.hasField('PaletteID')) target.paletteID = readByte(root, 'PaletteID');
 
@@ -153,7 +153,7 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
       target.plot = readBoolByte(root, 'Plot');
     }
 
-    if (root.hasField('PartyInteract')) target.partyInteract = readByte(root, 'PartyInteract');
+    if (root.hasField('PartyInteract')) target.partyInteract = readBoolByte(root, 'PartyInteract');
 
     if (root.hasField('PortraitId')) target.portraitId = readWord(root, 'PortraitId');
     else if (root.hasField('PortraidId')) target.portraitId = readDword(root, 'PortraidId');
@@ -181,7 +181,7 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
     PositionBearingTransform.deserialize(target, root);
 
     if (root.hasField('TweakColor')) target.tweakColor = readDword(root, 'TweakColor');
-    if (root.hasField('UseTweakColor')) target.useTweakColor = readByte(root, 'UseTweakColor');
+    if (root.hasField('UseTweakColor')) target.useTweakColor = readBoolByte(root, 'UseTweakColor');
     if (root.hasField('NotBlastable')) target.notBlastable = readBoolByte(root, 'NotBlastable');
 
     ScriptResRefSerializer.deserialize(target, root, PLACEABLE_SCRIPT_KEYS);

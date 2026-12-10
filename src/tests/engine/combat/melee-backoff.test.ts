@@ -20,7 +20,7 @@ jest.mock('@engine/combat/CombatRound', () => ({
 }));
 
 jest.mock('@engine/runtime/GameState', () => ({
-  GameState: { PartyManager: { party: [] } },
+  GameState: { PartyManager: { party: [] as any[] } },
 }));
 
 jest.mock('@engine/actions/Action', () => ({

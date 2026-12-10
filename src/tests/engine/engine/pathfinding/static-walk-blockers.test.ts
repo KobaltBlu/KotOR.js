@@ -6,20 +6,20 @@ import { Box3, Matrix4, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    GameObjectManager: { GetObjectById: () => undefined },
-    module: undefined,
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
+    module: undefined as any,
   },
 }));
 
-const isStaticWalkClearOnWalkMeshMock = jest.fn(() => ({ clear: true }));
+const isStaticWalkClearOnWalkMeshMock = jest.fn((..._args: any[]) => ({ clear: true }));
 const walkMeshHasStartOverlapMock = jest.fn(() => false);
 
 jest.mock("@engine/pathfinding/static-walk-blockers-mesh", () => ({
   isStaticWalkClearOnWalkMesh: (...args: unknown[]) =>
-    isStaticWalkClearOnWalkMeshMock(...args),
+    isStaticWalkClearOnWalkMeshMock(...(args as Parameters<typeof isStaticWalkClearOnWalkMeshMock>)),
   isStaticWalkClearOnAreaMesh: () => ({ clear: true }),
   walkMeshHasStartOverlap: (...args: unknown[]) =>
-    walkMeshHasStartOverlapMock(...args),
+    walkMeshHasStartOverlapMock(...(args as Parameters<typeof walkMeshHasStartOverlapMock>)),
 }));
 
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/static-walk-blockers";
@@ -137,7 +137,7 @@ describe("isStaticWalkClearDetailed static placeables", () => {
         new Vector3(0.5, 0.5, 1),
       ),
       position: new Vector3(0, 0, 0),
-      collisionManager: { walkmesh: undefined },
+      collisionManager: { walkmesh: undefined as any },
     };
     const area = {
       doors: [],

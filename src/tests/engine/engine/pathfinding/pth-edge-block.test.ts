@@ -5,7 +5,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    GameObjectManager: { GetObjectById: () => undefined },
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
   },
 }));
 

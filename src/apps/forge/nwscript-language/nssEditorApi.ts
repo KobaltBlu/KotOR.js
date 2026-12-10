@@ -76,8 +76,8 @@ export class NssEditorApi {
 function includeKey(
   includes: ReadonlyMap<string, string> | ReadonlyArray<{ resref: string; source: string }>,
 ): string {
-  if (Array.isArray(includes)) {
-    return includes.map((item) => `${item.resref}:${item.source.length}`).join(",");
+  if (!(includes instanceof Map)) {
+    return (includes as ReadonlyArray<{ resref: string; source: string }>).map((item) => `${item.resref}:${item.source.length}`).join(",");
   }
   return [...includes.entries()].map(([resref, source]) => `${resref}:${source.length}`).join(",");
 }

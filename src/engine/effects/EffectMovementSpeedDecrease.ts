@@ -1,4 +1,5 @@
 import { GameEffect } from "@engine/effects/GameEffect";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
@@ -24,13 +25,13 @@ export class EffectMovementSpeedDecrease extends GameEffect {
     const pct = this.getInt(0) | 0;
     // : n >= 100 → effect deleted / ignored
     if(pct < 1 || pct >= 100) return;
-    this.object.updateMovementSpeed();
+    if(isCreature(this.object)) this.object.updateMovementSpeed();
   }
 
   onRemove(){
     super.onRemove();
     if(!this.object) return;
-    this.object.updateMovementSpeed();
+    if(isCreature(this.object)) this.object.updateMovementSpeed();
   }
 }
 

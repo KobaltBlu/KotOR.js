@@ -17,7 +17,7 @@ jest.mock('@engine/pathfinding/visual-los', () => ({
 }));
 
 jest.mock('@engine/combat/combat-projectile', () => ({
-  getProjectileImpactPosition: () => undefined,
+  getProjectileImpactPosition: (): undefined => undefined,
   spawnCombatProjectile: () => {},
 }));
 

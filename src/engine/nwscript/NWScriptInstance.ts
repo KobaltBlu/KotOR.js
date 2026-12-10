@@ -619,10 +619,7 @@ export class NWScriptInstance {
 
     const dbgState = GameState.Debugger.state;
     if(GameState.debugMode){
-      if(
-        dbgState == DebuggerState.InstructionStepOver ||
-        dbgState == DebuggerState.IntructionStepOver
-      ){
+      if(dbgState == DebuggerState.InstructionStepOver){
         stepOneInstruction = true;
       }else if(dbgState == DebuggerState.InstructionStepInto){
         stepOneInstruction = true;
@@ -684,7 +681,7 @@ export class NWScriptInstance {
       const isJsr = this.currentInstruction.code === 0x1E; // OP_JSR
       if(
         GameState.debugMode &&
-        (dbgState == DebuggerState.InstructionStepOver || dbgState == DebuggerState.IntructionStepOver) &&
+        dbgState == DebuggerState.InstructionStepOver &&
         isJsr &&
         stepOverDepth === undefined &&
         stepOneInstruction

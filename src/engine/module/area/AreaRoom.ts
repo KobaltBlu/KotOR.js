@@ -415,7 +415,8 @@ export class AreaRoom {
         console.warn('AreaRoom.linkRooms: Linked room not found', this.linkedRoomData[i].name);
         continue;
       }
-      this.addLinkedRoom(room);
+      // The VIS host is this area, so its rooms are AreaRooms.
+      this.addLinkedRoom(room as unknown as AreaRoom);
     }
   }
 

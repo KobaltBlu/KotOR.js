@@ -4,7 +4,7 @@
  */
 import { describe, expect, test, beforeEach, afterEach, jest } from '@jest/globals';
 
-const mockGetGlobalNumber = jest.fn(() => 0);
+const mockGetGlobalNumber = jest.fn((_name: string) => 0);
 const mockGetFirstPC = jest.fn();
 const mockParty: any[] = [];
 
@@ -119,7 +119,7 @@ describe('door-onopen-diagnostics k_ptar_alertzelk', () => {
       getName: () => 'Zelka',
       getTag: () => 'zelka021',
       tag: 'zelka021',
-      npcId: undefined,
+      npcId: undefined as any,
       isPlayer: false,
     };
     mockParty.push(pc);
