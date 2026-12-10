@@ -34,6 +34,7 @@ import {
   readBlueprintNames,
 } from "@apps/forge/module-editor/assets/blueprintNames";
 import * as KotOR from "@apps/forge/KotOR";
+import { blueprintDetailsOf, type BlueprintDetails } from "@apps/forge/module-editor/blueprints/blueprintDetails";
 
 export type BlueprintType = "utc" | "utd" | "ute" | "uti" | "utp" | "utm" | "uts" | "utt" | "utw";
 
@@ -58,12 +59,7 @@ export interface BlueprintBrowserOptions {
 export type BlueprintSourceFilter = "all" | BlueprintCatalogSource;
 export type BlueprintSort = "name" | "resref" | "source";
 
-/** A blueprint's main values, shown beside the list before it is chosen. */
-export interface BlueprintDetails {
-  fields: Array<{ label: string; value: string }>;
-  scripts: Array<{ label: string; value: string }>;
-  error?: string;
-}
+export type { BlueprintDetails };
 
 export const BLUEPRINT_TYPE_LABELS: Record<BlueprintType, string> = {
   utc: "Creatures",
@@ -77,40 +73,11 @@ export const BLUEPRINT_TYPE_LABELS: Record<BlueprintType, string> = {
   utw: "Waypoints",
 };
 
-/** The values worth seeing for each type, by field label, in order. */
-const DETAIL_FIELDS: Record<BlueprintType, Array<[string, string]>> = {
-  utc: [["Appearance_Type", "Appearance"], ["FactionID", "Faction"], ["CurrentHitPoints", "Hit points"], ["Conversation", "Conversation"], ["Race", "Race"], ["Gender", "Gender"]],
-  utd: [["GenericType", "Door type"], ["Appearance", "Appearance"], ["Locked", "Locked"], ["Plot", "Plot"], ["Conversation", "Conversation"], ["LinkedTo", "Linked to"]],
-  ute: [["Faction", "Faction"], ["Difficulty", "Difficulty"], ["Active", "Active"], ["MaxCreatures", "Max creatures"], ["CreatureList", "Creatures"]],
-  uti: [["BaseItem", "Base item"], ["Cost", "Cost"], ["Charges", "Charges"], ["StackSize", "Stack size"], ["Plot", "Plot"], ["PropertiesList", "Properties"]],
-  utp: [["Appearance", "Appearance"], ["Static", "Static"], ["Useable", "Useable"], ["HasInventory", "Has inventory"], ["Locked", "Locked"], ["Conversation", "Conversation"], ["ItemList", "Items"]],
-  utm: [["MarkUp", "Mark-up"], ["MarkDown", "Mark-down"], ["BuySellFlag", "Buys/sells"], ["ItemList", "Items"]],
-  uts: [["Active", "Active"], ["Looping", "Looping"], ["Positional", "Positional"], ["Volume", "Volume"], ["MinDistance", "Min distance"], ["MaxDistance", "Max distance"], ["Sounds", "Sounds"]],
-  utt: [["Type", "Trigger type"], ["Faction", "Faction"], ["Cursor", "Cursor"], ["LinkedTo", "Linked to"], ["TrapFlag", "Trap"]],
-  utw: [["HasMapNote", "Map note"], ["MapNote", "Map note text"], ["Appearance", "Appearance"]],
-};
 
 export function blueprintItemKey(item: BlueprintItem): string {
   return `${item.source || "game"}:${item.resref}`;
 }
 
-function fieldText(root: KotOR.GFFStruct, label: string): string {
-  const field = root.getFieldByLabel(label);
-  if (!field) return "";
-  try {
-    const type = field.getType();
-    if (type === KotOR.GFFDataType.CEXOLOCSTRING) {
-      return String(field.getCExoLocString()?.getValue() || "");
-    }
-    if (type === KotOR.GFFDataType.LIST) {
-      return String(field.getChildStructs()?.length ?? 0);
-    }
-    const value = field.getValue();
-    return value === undefined || value === null ? "" : String(value);
-  } catch {
-    return "";
-  }
-}
 
 export class ModalBlueprintBrowserState extends ModalState {
   selectedBlueprintType: BlueprintType;
@@ -335,23 +302,7 @@ async function readBlueprintDetails(item: BlueprintItem, type: BlueprintType): P
   try {
     const buffer = await resolveBlueprintBuffer(item, type);
     if (!buffer?.byteLength) return { fields: [], scripts: [], error: "Couldn't read this blueprint." };
-    const root = new KotOR.GFFObject(buffer).RootNode;
-    const fields: BlueprintDetails["fields"] = [];
-    if (root.hasField("Tag")) fields.push({ label: "Tag", value: fieldText(root, "Tag") });
-    for (const [label, title] of DETAIL_FIELDS[type] || []) {
-      if (!root.hasField(label)) continue;
-      const value = fieldText(root, label);
-      if (value !== "") fields.push({ label: title, value });
-    }
-    const scripts = root.fields
-      .filter((field) => /^(On|Script)/.test(field.label) && field.getType() === KotOR.GFFDataType.RESREF)
-      .map((field) => ({ label: field.label, value: String(field.getValue() || "") }))
-      .filter((entry) => entry.value);
-    if (root.hasField("Comment")) {
-      const comment = fieldText(root, "Comment").trim();
-      if (comment) fields.push({ label: "Comment", value: comment });
-    }
-    return { fields, scripts };
+    return blueprintDetailsOf(new KotOR.GFFObject(buffer).RootNode, type);
   } catch (error) {
     return { fields: [], scripts: [], error: error instanceof Error ? error.message : String(error) };
   }

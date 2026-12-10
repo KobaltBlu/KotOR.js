@@ -74,6 +74,24 @@ export function selectionMenuItems(tab: TabModuleEditorState): ContextMenuItem[]
         onClick: () => { void tab.duplicateWithNewBlueprint(primary); },
       },
     );
+    // Swap the blueprint of every selected object of the primary's type.
+    const ext = tab.blueprintExtOf(primary);
+    const sameType = selected.filter((object) => tab.blueprintExtOf(object) === ext);
+    items.push({
+      id: 'replace-blueprint',
+      label: sameType.length > 1 ? `Replace Blueprint of ${sameType.length} Objects…` : 'Replace Blueprint…',
+      onClick: () => { tab.pickReplacementBlueprint(sameType); },
+    });
+    if(ext){
+      const users = tab.objectsUsingBlueprint(primary.templateResRef, ext).length;
+      if(users > 1){
+        items.push({
+          id: 'select-blueprint-users',
+          label: `Select All ${users} Using ${primary.templateResRef}`,
+          onClick: () => { tab.selectBlueprintUsers(primary.templateResRef, ext); },
+        });
+      }
+    }
   }
   if(count === 1){
     items.push(

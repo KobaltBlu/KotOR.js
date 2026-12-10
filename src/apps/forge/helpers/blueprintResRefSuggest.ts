@@ -14,6 +14,8 @@ import {
 } from "@apps/forge/helpers/blueprintCatalog";
 import type { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import * as KotOR from "@apps/forge/KotOR";
+import { blueprintNames } from "@apps/forge/module-editor/assets/blueprintNames";
+import { moduleArchiveBlueprints, isBlueprintExt } from "@apps/forge/module-editor/blueprints/blueprintClone";
 
 const cache = new Map<BlueprintType, BlueprintCatalogEntry[]>();
 const CACHE_TTL_MS = 15000;
@@ -78,10 +80,22 @@ export async function loadBlueprintSuggestions(type: BlueprintType): Promise<Blu
     }, type),
   ]);
 
+  // Names the blueprint browser and Assets panel have read (kept between sessions).
+  const names = blueprintNames(type);
+  const named = (resref: string) => ({ resref, localizedName: names.get(resref.toLowerCase()) || resref });
+  let modules: Array<{ resref: string; localizedName: string; modules: string[] }> = [];
+  try {
+    if (isBlueprintExt(type)) {
+      modules = [...moduleArchiveBlueprints(type)].map(([resref, holders]) => ({ ...named(resref), modules: holders }));
+    }
+  } catch {
+    // No module archives loaded.
+  }
   const merged = mergeBlueprintCatalog([
-    { source: "game", entries: listKeyResrefs(type).map((resref) => ({ resref, localizedName: resref })) },
-    { source: "override", entries: override.map((resref) => ({ resref, localizedName: resref })) },
-    { source: "project", entries: project.map((resref) => ({ resref, localizedName: resref })) },
+    { source: "game", entries: listKeyResrefs(type).map(named) },
+    { source: "module", entries: modules },
+    { source: "override", entries: override.map(named) },
+    { source: "project", entries: project.map(named) },
   ]);
 
   cache.set(type, merged);

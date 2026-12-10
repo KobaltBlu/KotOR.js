@@ -7,6 +7,7 @@ import { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserSta
 import { openBlueprintBrowser, openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { blueprintSource, locateBlueprint, type BlueprintLocation } from "@apps/forge/module-editor/blueprints/blueprintClone";
 import { diffBlueprintGff, type BlueprintFieldDiff } from "@apps/forge/module-editor/assets/BlueprintVariantDiff";
+import { blueprintDetailsOf } from "@apps/forge/module-editor/blueprints/blueprintDetails";
 import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
 import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
@@ -587,6 +588,11 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
             <RoomTextures room={selectedObject} tab={tab} />
           </CollapsibleSection>
         ) : null}
+        {tab.blueprintExtOf(selectedObject) ? (
+          <CollapsibleSection title="From Blueprint" defaultOpen={false}>
+            <BlueprintValues object={selectedObject} tab={tab} tick={tick} />
+          </CollapsibleSection>
+        ) : null}
         <CollapsibleSection title="Scripts" defaultOpen={false}>
           <ObjectConversationRow object={selectedObject as { conversation?: string }} />
           <ObjectScriptsList object={selectedObject} owner={String((selectedObject as any).tag || selectedObject.templateResRef || 'obj')} />
@@ -657,6 +663,7 @@ This changes the blueprint file, and every object made from it.`)) return;
         {resref}.{ext} is read from {BLUEPRINT_LOCATION_TEXT[info.location]}
         {info.source ? <>, cloned from {info.source}.{ext}</> : null}.
       </div>
+      <BlueprintUsageRow object={object} tab={tab} ext={ext} resref={resref} />
       {info.changes ? (
         info.changes.length ? (
           <details className="blueprint-source-line__changes">
@@ -687,6 +694,92 @@ This changes the blueprint file, and every object made from it.`)) return;
           </details>
         ) : <div>No changes from {info.source} yet.</div>
       ) : null}
+    </div>
+  );
+}
+
+/** How many placed objects share the selected one's blueprint, with ways to select or swap them all. */
+function BlueprintUsageRow(props: { object: ForgeGameObject; tab: TabModuleEditorState; ext: ReturnType<TabModuleEditorState['blueprintExtOf']>; resref: string }){
+  const { object, tab, ext, resref } = props;
+  if(!ext) return null;
+  const users = tab.objectsUsingBlueprint(resref, ext);
+  const others = users.filter((user) => user !== object).length;
+  return (
+    <div className="blueprint-source-line__usage">
+      {others ? <>{users.length} objects in this area use it.</> : <>Only this object uses it here.</>}
+      {others ? (
+        <button
+          type="button"
+          className="blueprint-source-line__link"
+          title={`Select every object made from ${resref}.${ext}`}
+          onClick={() => tab.selectBlueprintUsers(resref, ext)}
+        >Select all</button>
+      ) : null}
+      <button
+        type="button"
+        className="blueprint-source-line__link"
+        title={others ? `Pick another blueprint for all ${users.length} objects made from ${resref}.${ext}` : 'Pick another blueprint for this object'}
+        onClick={() => tab.pickReplacementBlueprint(users.length ? users : [object])}
+      >{others ? `Replace on all ${users.length}…` : 'Replace…'}</button>
+    </div>
+  );
+}
+
+/**
+ * The selected object's blueprint values (its name, appearance,
+ * conversation…), read-only: they belong to the blueprint, which Edit
+ * Blueprint opens to change.
+ */
+function BlueprintValues(props: { object: ForgeGameObject; tab: TabModuleEditorState; tick: number }){
+  const { object, tab } = props;
+  const ext = tab.blueprintExtOf(object);
+  const root = object.blueprint?.RootNode;
+  const details = ext && root ? blueprintDetailsOf(root, ext) : undefined;
+  const name = (() => {
+    if(!root) return '';
+    for(const label of ['LocalizedName', 'FirstName']){
+      if(root.hasField(label)){
+        try{
+          const value = String(root.getFieldByLabel(label).getCExoLocString()?.getValue() || '').trim();
+          if(value) return label === 'FirstName' && root.hasField('LastName')
+            ? `${value} ${String(root.getFieldByLabel('LastName').getCExoLocString()?.getValue() || '').trim()}`.trim()
+            : value;
+        }catch{
+          // Not a name field this blueprint fills.
+        }
+      }
+    }
+    return '';
+  })();
+  if(!details || (!details.fields.length && !details.scripts.length && !name)){
+    return <div className="git-instance-properties-editor__hint">Its blueprint hasn't loaded, or has no values to show.</div>;
+  }
+  return (
+    <div className="blueprint-values">
+      <div className="git-instance-properties-editor__hint">
+        Read from {object.templateResRef}.{ext}; the object's own fields above take priority.
+      </div>
+      <dl className="blueprint-values__list">
+        {name ? (<><dt>Name</dt><dd title={name}>{name}</dd></>) : null}
+        {details.fields.map((field) => (
+          <React.Fragment key={field.label}>
+            <dt>{field.label}</dt>
+            <dd title={field.value}>{field.value}</dd>
+          </React.Fragment>
+        ))}
+        {details.scripts.map((script) => (
+          <React.Fragment key={script.label}>
+            <dt>{script.label}</dt>
+            <dd title={script.value}>{script.value}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
+      <button
+        type="button"
+        className="forge-btn forge-btn--sm"
+        onClick={() => { void tab.editBlueprintOf(object); }}
+        title="Open the blueprint to change these (a game blueprint is cloned into the project first)"
+      >Edit Blueprint…</button>
     </div>
   );
 }
@@ -832,7 +925,8 @@ const MultiPropertyEditor = function(props: {
     case 'string': {
       const shared = sharedValue(objects, (object) => String((object as any)[propertyName] ?? ''));
       const isResRef = propertyDef.gitFieldLabel === 'TemplateResRef' || propertyDef.gitFieldLabel === 'ResRef';
-      return (
+      const isTemplate = propertyDef.gitFieldLabel === 'TemplateResRef';
+      const row = (
         <div className="property-editor-row">
           {label}
           <MixedTextField
@@ -841,7 +935,25 @@ const MultiPropertyEditor = function(props: {
             sanitize={isResRef ? (value) => objects[0].sanitizeResRef(value) : undefined}
             onCommit={(value) => commit((object) => object.setProperty(propertyName, value as any))}
           />
+          {isTemplate ? (
+            <button
+              onClick={() => tab.pickReplacementBlueprint(objects)}
+              title={`Pick a blueprint for all ${objects.length} objects`}
+              className="property-editor-browse-button"
+            >
+              <i className="fa-solid fa-folder-open"></i>
+            </button>
+          ) : null}
         </div>
+      );
+      if(!isTemplate) return row;
+      return (
+        <>
+          {row}
+          <div className="git-instance-properties-editor__hint">
+            Changing it reloads all {objects.length} objects from the new blueprint. Each keeps its own position, rotation and other instance values.
+          </div>
+        </>
       );
     }
     case 'boolean': {
@@ -910,6 +1022,9 @@ const MultiPropertyEditor = function(props: {
       return null;
   }
 };
+
+/** The blueprint browser's names for where a blueprint comes from. */
+const SUGGEST_SOURCE_LABEL: Record<string, string> = { project: 'Project', override: 'Override', module: 'Module', game: 'Game' };
 
 /**
  * String / TemplateResRef field — keeps local draft so parent re-renders do not steal focus.
@@ -1015,8 +1130,15 @@ const StringPropertyEditor = function(props: {
                   className="property-editor-suggest-item"
                   onMouseDown={(e) => { e.preventDefault(); commitSuggestion(item.resref); }}
                 >
-                  <span>{item.resref}</span>
-                  {item.source ? <em>{item.source}</em> : null}
+                  <span className="property-editor-suggest-item__names">
+                    <span>{item.localizedName && item.localizedName !== item.resref ? item.localizedName : item.resref}</span>
+                    {item.localizedName && item.localizedName !== item.resref ? <small>{item.resref}</small> : null}
+                  </span>
+                  {item.source && item.source !== 'game' ? (
+                    <em className={`property-editor-suggest-item__source property-editor-suggest-item__source--${item.source}`}>
+                      {SUGGEST_SOURCE_LABEL[item.source] ?? item.source}
+                    </em>
+                  ) : null}
                 </button>
               </li>
             ))}
