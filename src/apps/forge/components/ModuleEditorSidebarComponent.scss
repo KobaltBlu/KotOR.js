@@ -348,6 +348,30 @@
   }
 }
 
+.property-editor-suggest-item__names {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+  align-items: baseline;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+// The blueprint browser's colours for the same sources.
+.property-editor-suggest-item__source {
+  flex: none;
+  font-style: normal;
+  font-size: 10px;
+  text-transform: uppercase;
+  color: #888;
+
+  &--project { color: #6cf; }
+  &--override { color: #c9a227; }
+  &--module { color: #b48cf0; }
+}
+
 .git-instance-properties-editor__badge {
   margin-left: 6px;
   font-size: 10px;
@@ -718,8 +742,52 @@
     margin-top: 6px;
   }
 
+  &__usage {
+    margin-top: 4px;
+  }
+
+  &__link {
+    margin-left: 6px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--forge-accent, #6cf);
+    font-size: inherit;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
   &__label {
     color: #bbb;
     font-family: monospace;
+  }
+}
+
+.blueprint-values {
+  padding: 4px 8px 8px;
+
+  &__list {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 10px;
+    margin: 6px 0 8px;
+    font-size: var(--forge-font-size-sm, 12px);
+
+    dt {
+      font-weight: normal;
+      color: var(--forge-text-muted, #999);
+    }
+
+    dd {
+      margin: 0;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--forge-text, #ddd);
+    }
   }
 }

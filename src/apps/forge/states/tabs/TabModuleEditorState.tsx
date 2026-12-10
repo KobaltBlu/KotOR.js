@@ -2523,6 +2523,42 @@ export class TabModuleEditorState extends TabState {
       .filter((object) => this.blueprintExtOf(object) === ext && String(object.templateResRef || '').toLowerCase() === lower);
   }
 
+  /** Select every placed object made from blueprint `resref`; how many there are. */
+  selectBlueprintUsers(resref: string, ext: BlueprintExt): number {
+    const users = this.objectsUsingBlueprint(resref, ext);
+    if(users.length) this.selectGameObjects(users);
+    return users.length;
+  }
+
+  /**
+   * Make `objects` (those of blueprint type `ext`) use blueprint `resref`
+   * instead, as one undo step. Each reloads from the new blueprint and keeps
+   * its own placement and instance values. Returns how many changed.
+   */
+  replaceBlueprint(objects: ForgeGameObject[], resref: string, ext: BlueprintExt): number {
+    const next = cleanBlueprintResRef(resref);
+    if(!next) return 0;
+    const targets = objects.filter((object) => this.blueprintExtOf(object) === ext
+      && String(object.templateResRef || '').toLowerCase() !== next);
+    if(!targets.length) return 0;
+    for(const object of targets){
+      object.setProperty('templateResRef' as keyof ForgeGameObject, next as never);
+    }
+    this.updateFile({ label: `Replace blueprint of ${this.selectionHistoryName(targets)} with ${next}` });
+    this.processEventListener('onObjectsEdited', [targets]);
+    return targets.length;
+  }
+
+  /** Pick, in the blueprint browser, the blueprint `objects` should use instead of theirs. */
+  pickReplacementBlueprint(objects: ForgeGameObject[]): void {
+    const ext = this.blueprintExtOf(objects[0]);
+    if(!ext) return;
+    const same = objects.filter((object) => this.blueprintExtOf(object) === ext);
+    openBlueprintBrowser(ext, (blueprint) => {
+      this.replaceBlueprint(same, blueprint.resref, ext);
+    }, String(objects[0].templateResRef || ''), { actionLabel: same.length > 1 ? `Replace ${same.length}` : 'Replace' });
+  }
+
   /** A blueprint was saved: the objects made from it take its new values. */
   private async onFileWritten(file: EditorFile): Promise<void> {
     const ext = String(file.ext || '').toLowerCase();
