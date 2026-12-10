@@ -927,7 +927,7 @@ const StringPropertyEditor = function(props: {
       setDraft(sanitized);
       updateValue(sanitized);
       setOpen(false);
-    }, draft || "");
+    }, draft || "", { actionLabel: "Use" });
   };
 
   const commitSuggestion = (resref: string) => {

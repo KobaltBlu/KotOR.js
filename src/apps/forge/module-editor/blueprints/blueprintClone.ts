@@ -88,6 +88,51 @@ function moduleArchiveWith(resref: string, resType: number): ArchiveLike | undef
   });
 }
 
+interface ArchiveResource { resRef?: string; resType?: number }
+
+/**
+ * The blueprints of type `ext` that loaded module archives hold, by name
+ * (lower case), each with the modules that hold it.
+ */
+export function moduleArchiveBlueprints(ext: BlueprintExt): Map<string, string[]> {
+  const resType = resTypeOf(ext);
+  const out = new Map<string, string[]>();
+  const archives: Array<[string, ArchiveLike]> = [
+    ...((KotOR.ERFManager?.ERFs?.entries?.() ?? []) as Iterable<[string, ArchiveLike]>),
+    ...((KotOR.RIMManager?.RIMs?.entries?.() ?? []) as Iterable<[string, ArchiveLike]>),
+  ];
+  for (const [name, archive] of archives) {
+    if (archive.group !== "Module") continue;
+    // A module's archives are its name, its name with _s (blueprints) and _dlg.
+    const module = String(name || "").toLowerCase().replace(/_(s|dlg)$/, "");
+    // An ERF names its resources in its key list; a RIM in the resources themselves.
+    const named = archive as { keyList?: ArchiveResource[]; resources?: ArchiveResource[] };
+    const resources = named.keyList?.length ? named.keyList : (named.resources ?? []);
+    for (const resource of resources) {
+      if (resource?.resType !== resType || !resource.resRef) continue;
+      const resref = String(resource.resRef).toLowerCase();
+      const modules = out.get(resref) ?? [];
+      if (!modules.includes(module)) modules.push(module);
+      out.set(resref, modules);
+    }
+  }
+  return out;
+}
+
+/** A blueprint's bytes from a loaded module archive, if one holds it. */
+export async function readModuleArchiveBlueprint(resref: string, ext: BlueprintExt): Promise<Uint8Array | undefined> {
+  const lower = String(resref || "").toLowerCase();
+  const resType = resTypeOf(ext);
+  const archive = moduleArchiveWith(lower, resType);
+  if (!archive?.getResourceBufferByResRef) return undefined;
+  try {
+    const buffer = await archive.getResourceBufferByResRef(lower, resType);
+    return buffer?.byteLength ? buffer : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Whether the game has a blueprint by this name: in its data files or any loaded archive. */
 export function gameHasBlueprint(resref: string, ext: BlueprintExt): boolean {
   const lower = String(resref || "").toLowerCase();
@@ -131,15 +176,8 @@ export async function locateBlueprint(
     }
   }
   const resType = resTypeOf(ext);
-  const archive = moduleArchiveWith(lower, resType);
-  if (archive?.getResourceBufferByResRef) {
-    try {
-      const buffer = await archive.getResourceBufferByResRef(lower, resType);
-      if (buffer?.byteLength) return { location: "module", buffer };
-    } catch {
-      // Fall through to the game.
-    }
-  }
+  const fromModule = await readModuleArchiveBlueprint(lower, ext);
+  if (fromModule) return { location: "module", buffer: fromModule };
   try {
     const buffer = await KotOR.ResourceLoader.loadResource(resType, lower);
     if (buffer?.byteLength) return { location: "game", buffer };

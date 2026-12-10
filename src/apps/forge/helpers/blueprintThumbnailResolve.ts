@@ -1,5 +1,5 @@
 /**
- * Resolve UT* blueprint GFF bytes from game / override / project sources.
+ * Resolve UT* blueprint GFF bytes from game / module / override / project sources.
  *
  * @file blueprintThumbnailResolve.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
@@ -10,6 +10,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { sanitizeResRef } from "@apps/forge/helpers/UTxEditorHelpers";
 import type { BlueprintItem, BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
+import { readModuleArchiveBlueprint } from "@apps/forge/module-editor/blueprints/blueprintClone";
 
 export async function resolveBlueprintBuffer(
   item: BlueprintItem,
@@ -50,6 +51,13 @@ export async function resolveBlueprintBuffer(
       }
     } catch {
       /* fall through */
+    }
+  }
+
+  if (item.source === "module") {
+    const fromModule = await readModuleArchiveBlueprint(resref, type);
+    if (fromModule) {
+      return fromModule;
     }
   }
 

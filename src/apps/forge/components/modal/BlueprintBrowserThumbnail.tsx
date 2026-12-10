@@ -18,6 +18,8 @@ export const BlueprintBrowserThumbnail = function(props: BlueprintBrowserThumbna
   const rootRef = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  /** Drawn and came back empty: the blueprint has no model to show. */
+  const [failed, setFailed] = useState(false);
   const [visible, setVisible] = useState(false);
 
   // Followed rather than read once: a row drawn before the game data is in
@@ -56,6 +58,7 @@ export const BlueprintBrowserThumbnail = function(props: BlueprintBrowserThumbna
     }
     let cancelled = false;
     setLoading(true);
+    setFailed(false);
     setSrc(null);
 
     void (async () => {
@@ -68,6 +71,8 @@ export const BlueprintBrowserThumbnail = function(props: BlueprintBrowserThumbna
           setSrc(objectUrl);
         } else if (objectUrl) {
           URL.revokeObjectURL(objectUrl);
+        } else if (!cancelled) {
+          setFailed(true);
         }
       } finally {
         if (!cancelled) {
@@ -102,9 +107,20 @@ export const BlueprintBrowserThumbnail = function(props: BlueprintBrowserThumbna
           alt=""
           draggable={false}
         />
+      ) : failed ? (
+        <div className="blueprint-browser-icon-placeholder blueprint-browser-icon-placeholder--none" title="No model to show">
+          No preview
+        </div>
+      ) : loading ? (
+        <div className="blueprint-browser-icon-placeholder blueprint-browser-icon-placeholder--loading" title="Drawing…">
+          …
+        </div>
       ) : (
-        <div className={`blueprint-browser-icon-placeholder${loading ? " blueprint-browser-icon-placeholder--loading" : ""}`}>
-          {showPlaceholder ? type.toUpperCase() : loading ? "…" : type.toUpperCase()}
+        <div
+          className={`blueprint-browser-icon-placeholder${showPlaceholder ? "" : " blueprint-browser-icon-placeholder--waiting"}`}
+          title={showPlaceholder ? undefined : "Drawn when scrolled into view"}
+        >
+          {type.toUpperCase()}
         </div>
       )}
     </div>
