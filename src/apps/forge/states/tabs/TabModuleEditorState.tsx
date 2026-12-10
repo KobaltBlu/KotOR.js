@@ -1132,6 +1132,12 @@ export class TabModuleEditorState extends TabState {
     // Room world positions live in LYT; only sync while the user is dragging
     // (attach/detach also fires `change` and must not invent a zeroed layout).
     const dragging = !!(this.ui3DRenderer.transformControls as any).dragging;
+
+    // Upright objects only turn about Z; drop any tilt a rotate drag picked up.
+    if(dragging && this.isYawOnly(this.selectedGameObject) && (object3D.rotation.x || object3D.rotation.y)){
+      object3D.rotation.set(0, 0, object3D.rotation.z);
+      object3D.updateMatrixWorld(true);
+    }
     if(dragging && this.selectedGameObject instanceof ForgeRoom && this.module?.area){
       this.snapRoomToDoorway(this.selectedGameObject);
       this.module.area.ensureLayout();
@@ -1981,7 +1987,7 @@ export class TabModuleEditorState extends TabState {
         this.ui3DRenderer.transformControls.showX = false;
         this.ui3DRenderer.transformControls.showY = false;
         this.ui3DRenderer.transformControls.showZ = false;
-      } else if(gameObject instanceof ForgeCreature || gameObject instanceof ForgeDoor || gameObject instanceof ForgeEncounter || gameObject instanceof ForgeItem || gameObject instanceof ForgePlaceable || gameObject instanceof ForgeStore || gameObject instanceof ForgeTrigger || gameObject instanceof ForgeWaypoint){
+      } else if(this.isYawOnly(gameObject)){
         this.ui3DRenderer.transformControls.showX = false;
         this.ui3DRenderer.transformControls.showY = false;
         this.ui3DRenderer.transformControls.showZ = true;
@@ -1993,6 +1999,13 @@ export class TabModuleEditorState extends TabState {
         this.forceCameraRotateWorldSpace();
       }
     }
+  }
+
+  /** Objects whose only rotation is a facing about world Z (they always stand upright). */
+  private isYawOnly(gameObject: ForgeGameObject | undefined): boolean {
+    return gameObject instanceof ForgeCreature || gameObject instanceof ForgeDoor || gameObject instanceof ForgeEncounter
+      || gameObject instanceof ForgeItem || gameObject instanceof ForgePlaceable || gameObject instanceof ForgeStore
+      || gameObject instanceof ForgeTrigger || gameObject instanceof ForgeWaypoint;
   }
 
   /** Cameras author Pitch (X) and Orientation yaw (Z) in world space only. */
