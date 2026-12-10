@@ -2607,6 +2607,8 @@ export class TabModuleEditorState extends TabState {
       console.warn(`Couldn't reload ${resref}.${ext}`, e);
     })));
     this.processEventListener('onObjectsEdited', []);
+    // Tell the editor how far the change reached (the inspector reads it again, a notice shows the count).
+    this.processEventListener('onBlueprintPropagated', [String(resref).toLowerCase(), ext, users.length]);
     return users.length;
   }
 
