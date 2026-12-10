@@ -10,7 +10,7 @@ import { Vector3 } from "@math";
 const probeMock = jest.fn();
 
 jest.mock("@engine/runtime/GameState", () => ({
-  GameState: { PartyManager: { party: [] }, module: undefined },
+  GameState: { PartyManager: { party: [] as any[] }, module: undefined as any },
 }));
 
 jest.mock("@engine/combat/attack-range", () => ({
@@ -29,7 +29,7 @@ jest.mock("@engine/pathfinding/nudge-friendlies", () => ({
 jest.mock("@engine/pathfinding/drive-step-clear", () => ({
   probeDriveStepClear: (...args: unknown[]) => probeMock(...args),
   getDriveProbeCount: () => 0,
-  resetDriveProbeCount: () => undefined,
+  resetDriveProbeCount: (): undefined => undefined,
 }));
 
 import { drivePrepareDestination, resolveDriveStep } from "@engine/movement/drive-policy";

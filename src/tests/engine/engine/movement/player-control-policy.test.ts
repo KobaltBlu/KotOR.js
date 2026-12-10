@@ -5,8 +5,8 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Line3, Vector3 } from "@math";
 
-const testCreatureMovementMock = jest.fn();
-const testStaticMovementMock = jest.fn();
+const testCreatureMovementMock = jest.fn<(...args: any[]) => any>();
+const testStaticMovementMock = jest.fn<(...args: any[]) => any>();
 const findGroundMock = jest.fn();
 const findWalkableAttachmentAtMock = jest.fn();
 const queryDoorCrossingMock = jest.fn();
@@ -15,10 +15,10 @@ const nudgeFriendlyCreaturesMock = jest.fn();
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     PartyManager: {
-      getCurrentPlayer: () => undefined,
+      getCurrentPlayer: (): undefined => undefined,
       party: [] as unknown[],
     },
-    module: undefined,
+    module: undefined as any,
     debug: {},
   },
 }));

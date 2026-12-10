@@ -69,7 +69,7 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     if (root.hasField('NewItem')) target.newItem = readByte(root, 'NewItem');
     if (root.hasField('NonEquippable')) target.nonEquippable = readByte(root, 'NonEquippable');
     if (root.hasField('Pickpocketable')) target.pickpocketable = readByte(root, 'Pickpocketable');
-    if (root.hasField('Plot')) target.plot = readByte(root, 'Plot');
+    if (root.hasField('Plot')) target.plot = readBoolByte(root, 'Plot');
     if (root.hasField('StackSize')) target.stackSize = readWord(root, 'StackSize');
     if (root.hasField('Stolen')) target.stolen = readByte(root, 'Stolen');
     if (root.hasField('Tag')) target.tag = readString(root, 'Tag').replace(/\0[\s\S]*$/g, '');

@@ -79,30 +79,30 @@ function recoverThunkConstExpression(instruction: NWScriptInstruction): NWScript
     case NWScriptDataType.INTEGER:
     case 3:
       return NWScriptExpression.constant(
-        instruction.integer ?? instruction.value ?? 0,
+        instruction.integer ?? 0,
         NWScriptDataType.INTEGER
       );
     case NWScriptDataType.FLOAT:
     case 4:
       return NWScriptExpression.constant(
-        instruction.float ?? instruction.value ?? 0,
+        instruction.float ?? 0,
         NWScriptDataType.FLOAT
       );
     case NWScriptDataType.STRING:
     case 5:
       return NWScriptExpression.constant(
-        instruction.string ?? instruction.value ?? "",
+        instruction.string ?? "",
         NWScriptDataType.STRING
       );
     case NWScriptDataType.OBJECT:
     case 6:
       return NWScriptExpression.constant(
-        instruction.object ?? instruction.integer ?? instruction.value ?? 0,
+        instruction.object ?? instruction.integer ?? 0,
         NWScriptDataType.OBJECT
       );
     default:
       return NWScriptExpression.constant(
-        instruction.integer ?? instruction.value ?? 0,
+        instruction.integer ?? 0,
         NWScriptDataType.INTEGER
       );
   }

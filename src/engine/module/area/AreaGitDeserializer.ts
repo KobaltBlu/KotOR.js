@@ -1,3 +1,4 @@
+import { WeatherCondition } from "@core/enums/module/WeatherCondition";
 import { GFFObject } from "@core/resource/GFFObject";
 import { AreaCamera } from "@engine/module/area/AreaCamera";
 import { AreaEffect } from "@engine/module/AreaEffect";
@@ -52,7 +53,7 @@ export class AreaGitDeserializer {
       area.weather.fromSave = true;
     }
     if(area.flags & 1){
-      area.weather.currentWeather = 0xFF;
+      area.weather.currentWeather = WeatherCondition.UNSET;
       area.weather.started = false;
     }
     if(area.git.RootNode.hasField('VarTable')){

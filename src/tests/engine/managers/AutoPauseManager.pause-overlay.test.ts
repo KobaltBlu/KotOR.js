@@ -13,7 +13,7 @@ let overlayVisible = true;
 let pauseVisible = false;
 
 const callOrder: string[] = [];
-const mockSetPauseReason = jest.fn(() => callOrder.push('setPauseReason'));
+const mockSetPauseReason = jest.fn((..._args: any[]) => callOrder.push('setPauseReason'));
 const mockShow = jest.fn(() => {
   pauseVisible = true;
   callOrder.push('show');
@@ -45,7 +45,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       },
       InGamePause: {
         isVisible: () => pauseVisible,
-        setPauseReason: (...args: unknown[]) => mockSetPauseReason(...args),
+        setPauseReason: (...args: unknown[]) => mockSetPauseReason(...(args as Parameters<typeof mockSetPauseReason>)),
         show: () => mockShow(),
         hide: () => mockHide(),
       },

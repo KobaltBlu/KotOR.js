@@ -4,12 +4,12 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 
-const noNonWalkMock = jest.fn();
+const noNonWalkMock = jest.fn<(...args: any[]) => any>();
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    GameObjectManager: { GetObjectById: () => undefined },
-    module: undefined,
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
+    module: undefined as any,
   },
 }));
 

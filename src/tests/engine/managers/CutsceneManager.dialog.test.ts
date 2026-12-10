@@ -8,7 +8,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     GameKey: 'KOTOR',
     TwoDAManager: { datatables: new Map() },
-    PartyManager: { party: [] },
+    PartyManager: { party: [] as any[] },
     MenuManager: {},
     VideoEffectManager: { SetVideoEffect: jest.fn() },
     FadeOverlayManager: {
@@ -339,7 +339,7 @@ describe('CutsceneManager module-load dialog send gate + hold release', () => {
       setDialogMode: jest.fn(),
       setEntry: jest.fn(),
     } as any;
-    GameState.VideoEffectManager = { SetVideoEffect: jest.fn() };
+    GameState.VideoEffectManager = { SetVideoEffect: jest.fn() } as any;
   });
 
   afterEach(() => {

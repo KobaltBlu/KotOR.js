@@ -1,6 +1,6 @@
 import { NWScriptASTBuilder } from "@core/nwscript/compiler/NWScriptASTBuilder";
 import { ArgumentNode, ArrayLiteralNode, AssignNode, BinaryOpNode, BlockNode, BreakNode, CallNode, CaseNode, CompareNode, ContinueNode, DataTypeNode, DefaultNode, DoWhileNode, ElseIfNode, ElseNode, ExpressionNode, ForNode, FunctionCallNode, FunctionNode, IfNode, IncDecNode, IndexNode, LiteralNode, ProgramNode, ReturnNode, SourceInfo, StructNode, StructPropertyNode, SwitchNode, UnaryNode, VariableListNode, VariableNode, VariableReferenceNode, WhileNode } from "@core/nwscript/compiler/ASTTypes";
-import { SemanticProgramNode, SemanticVariableNode, SemanticStructPropertyNode, SemanticStructNode, SemanticArgumentNode, SemanticFunctionNode, SemanticStatementNode, SemanticBlockNode, SemanticFunctionCallNode, SemanticExpressionNode, SemanticPropertyNode, SemanticVariableReferenceNode, SemanticVariableListNode, SemanticLiteralNode, SemanticArrayLiteralNode, SemanticReturnNode, SemanticIfNode, SemanticElseIfNode, SemanticElseNode, SemanticWhileNode, SemanticDoWhileNode, SemanticForNode, SemanticSwitchNode, SemanticCaseNode, SemanticDefaultNode, SemanticBreakNode, SemanticContinueNode, SemanticCompareNode, SemanticAssignNode, SemanticBinaryNode, SemanticUnaryNode, SemanticIncDecNode } from "@core/nwscript/compiler/ASTSemanticTypes";
+import { SemanticProgramNode, SemanticVariableNode, SemanticStructPropertyNode, SemanticStructNode, SemanticArgumentNode, SemanticFunctionNode, SemanticStatementNode, SemanticBlockNode, SemanticFunctionCallNode, SemanticExpressionNode, SemanticPropertyNode, SemanticVariableReferenceNode, SemanticVariableListNode, SemanticLiteralNode, SemanticArrayLiteralNode, SemanticReturnNode, SemanticIfNode, SemanticElseIfNode, SemanticElseNode, SemanticWhileNode, SemanticDoWhileNode, SemanticForNode, SemanticSwitchNode, SemanticCaseNode, SemanticDefaultNode, SemanticBreakNode, SemanticContinueNode, SemanticCompareNode, SemanticAssignNode, SemanticBinaryNode, SemanticUnaryNode, SemanticIncDecNode, SemanticDataType, EngineActionRef } from "@core/nwscript/compiler/ASTSemanticTypes";
 
 const NWEngineTypeUnaryTypeOffset = 0x10;
 const NWEngineTypeBinaryTypeOffset = 0x30;
@@ -49,6 +49,13 @@ export type EngineAction = {
   comment: string;
   source: SourceInfo;
   type: string;
+};
+
+/** What getVariableByName returns, seen through the optional fields the checks read. */
+type NamedRef = NonNullable<ReturnType<NWScriptParser['getVariableByName']>> & {
+  datatype?: SemanticDataType;
+  struct_reference?: SemanticStructNode | SemanticVariableNode;
+  is_global?: boolean;
 };
 
 export type EngineConstant = {
@@ -258,7 +265,8 @@ export class NWScriptParser {
           type: statement.type,
         });
         for(let i = 0; i < this.engine_actions.length; i++){
-          this.postProcessFunctionDefinition(this.engine_actions[i]);
+          // Engine actions are checked like function headers.
+          this.postProcessFunctionDefinition(this.engine_actions[i] as unknown as FunctionNode);
         }
       } else if (statement.type === "variable" || statement.type === "variableList") {
         if (statement.type === "variableList") {
@@ -280,6 +288,7 @@ export class NWScriptParser {
             is_engine_constant: true,
             name: statement.name,
             value: statement.value,
+            source: statement.source,
             type: statement.type,
           });
         }
@@ -663,7 +672,7 @@ export class NWScriptParser {
           global_functions[i].arguments = headerArgs;
         }
       }
-      const fnDefn = this.postProcessFunctionDefinition(global_functions[i]);
+      const fnDefn = this.postProcessFunctionDefinition(global_functions[i]) as FunctionNode & { declarationOrder?: number };
       fnDefn.declarationOrder = i;
       global_functions[i] = fnDefn;
     }
@@ -756,7 +765,7 @@ export class NWScriptParser {
     const engineAction = this.getActionByName(semanticNode.name);
     if(engineAction){
       semanticNode.action_id = engineAction.index;
-      semanticNode.function_reference = engineAction;
+      semanticNode.function_reference = engineAction as unknown as EngineActionRef;
     }else{
       semanticNode.action_id = -1;
       const scriptFunction = this.getFunctionByName(semanticNode.name);
@@ -803,7 +812,7 @@ export class NWScriptParser {
         const argRefDataType = this.getValueDataType(arg_ref);
         
         if(arg_ref.datatype.value == 'action'){
-          if(!arg.function_reference){
+          if(!(arg as { function_reference?: unknown }).function_reference){
             this.throwError(`Can't pass a function call to ${arg_ref.datatype.value} ${arg_ref.name}`, semanticNode, arg);
           }
         }else{
@@ -827,7 +836,7 @@ export class NWScriptParser {
     if(this.isNameInUse(statement.name)){
       this.throwError("Struct name is already in use", statement, statement);
     }
-    const semanticNode = Object.assign({}, statement) as SemanticStructNode;
+    const semanticNode = Object.assign({}, statement) as unknown as SemanticStructNode;
     this.program.structs.push(semanticNode);
     this.scope.addVariable(semanticNode);
     semanticNode.properties = statement.properties.map( p => this.parsePropertyNode(p) as SemanticStructPropertyNode );
@@ -910,7 +919,7 @@ export class NWScriptParser {
 
     //Struct Variable Validation
     if(semanticNode.struct){
-      const structVar = this.getVariableByName(semanticNode.struct);
+      const structVar = this.getVariableByName(semanticNode.struct) as NamedRef | undefined;
       if(!structVar){
         this.throwError(`Tried to access a variable [${semanticNode.struct}] with a type of [struct] that is not in this scope.`, semanticNode, semanticNode);
         return semanticNode;
@@ -927,7 +936,7 @@ export class NWScriptParser {
           if(structVar.struct_reference){
             if(structVar.struct_reference.type == 'struct'){
               //object.struct_reference = structVar.struct_reference;
-              semanticNode.struct_reference = structVar;
+              semanticNode.struct_reference = structVar as SemanticStructNode | SemanticVariableNode;
             }else{
               this.throwError(`Tried to access a variable [${semanticNode.struct}] expecting a type of [struct], but the returned type was [${structVar.datatype.value}].`, semanticNode, semanticNode);
             }
@@ -951,7 +960,7 @@ export class NWScriptParser {
       if(semanticNode.datatype.struct){
         const structReference = this.getVariableByName(semanticNode.datatype.struct);
         if(structReference){
-          semanticNode.struct_reference = structReference;
+          semanticNode.struct_reference = structReference as SemanticStructNode | SemanticVariableNode;
         }else{
           this.throwError(`Tried to access a struct [${semanticNode.datatype.struct}] that is not in this scope.`, semanticNode, semanticNode);
         }
@@ -976,7 +985,7 @@ export class NWScriptParser {
             if(property.name == semanticNode.name){
               semanticNode.variable_reference = property;
               semanticNode.datatype = property.datatype;
-              semanticNode.is_global = semanticNode?.variable_reference?.is_global as boolean;
+              semanticNode.is_global = (semanticNode?.variable_reference as NamedRef | undefined)?.is_global as boolean;
             }
           }
         }else if(semanticNode.struct_reference.type == 'variable'){
@@ -986,7 +995,7 @@ export class NWScriptParser {
             if(property.name == semanticNode.name){
               semanticNode.variable_reference = property;
               semanticNode.datatype = property.datatype;
-              semanticNode.is_global = semanticNode?.variable_reference?.is_global;
+              semanticNode.is_global = (semanticNode?.variable_reference as NamedRef | undefined)?.is_global;
             }
           }
         }
@@ -1004,8 +1013,10 @@ export class NWScriptParser {
       this.throwError("Invalid literal node", statement, statement);
     }
     const semanticNode = Object.assign({}, statement) as SemanticLiteralNode;
-    if(!!statement.value && typeof statement.value == 'object' && statement.value.type == 'literal'){
-      semanticNode.value = this.parseASTStatement(statement.value);
+    // The type says number|string, but a wrapped literal can still arrive here.
+    const inner = statement.value as unknown as LiteralNode | null;
+    if(!!inner && typeof inner == 'object' && inner.type == 'literal'){
+      semanticNode.value = this.parseASTStatement(inner);
     }
     return semanticNode;
   }
@@ -1518,10 +1529,11 @@ export class NWScriptParser {
     }
     const semanticNode = Object.assign({}, statement) as SemanticIncDecNode;
     const value_type = this.getValueDataType(semanticNode.value);
-    semanticNode.variable_reference = this.getVariableByName(statement?.value?.name);
+    semanticNode.variable_reference = this.getVariableByName((statement?.value as { name?: string } | undefined)?.name);
     if(semanticNode.variable_reference){
-      semanticNode.datatype = semanticNode.variable_reference.datatype;
-      semanticNode.is_global = semanticNode.variable_reference.is_global;
+      const ref = semanticNode.variable_reference as NamedRef;
+      semanticNode.datatype = ref.datatype;
+      semanticNode.is_global = ref.is_global;
       if( !(semanticNode?.datatype?.value == 'int') )
       {
         this.throwError(`Can't Increment a value of type [${value_type}]`, statement, statement.value);

@@ -21,7 +21,7 @@ function consoleAt(usePoint: Vector3, floor: Vector3) {
     position: usePoint.clone(),
     rotation: new Vector3(),
     area,
-    syncWalkmeshMatrix: () => undefined,
+    syncWalkmeshMatrix: (): undefined => undefined,
     collisionManager: {
       walkmesh: {
         getRelativeUsePositionWorld: (_i: number, out: Vector3) => out.copy(usePoint),

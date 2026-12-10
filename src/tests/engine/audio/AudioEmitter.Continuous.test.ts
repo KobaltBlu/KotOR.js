@@ -8,8 +8,8 @@ import { TLKStringFlags } from '@core/enums/resource/TLKStringFlags';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    SWRuleSet: { getPriorityGroupById: () => undefined },
-    module: undefined,
+    SWRuleSet: { getPriorityGroupById: (): undefined => undefined },
+    module: undefined as any,
   },
 }));
 

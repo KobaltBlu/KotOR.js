@@ -111,7 +111,7 @@ export interface SavePackedModule {
 export interface SaveThumbnail {
   width: number;
   height: number;
-  rgba: Uint8ClampedArray;
+  rgba: Uint8ClampedArray<ArrayBuffer>;
 }
 
 export interface SaveGameDocumentSnapshot {

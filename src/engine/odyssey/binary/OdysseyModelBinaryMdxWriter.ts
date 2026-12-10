@@ -210,7 +210,7 @@ export class OdysseyModelBinaryMdxWriter {
   private static putTangentRow(
     putF32: (byteOff: number, value: number) => void,
     baseOff: number,
-    tangent: { tangents: number[]; bitangents: number[]; normals: number[] },
+    tangent: { tangents: ArrayLike<number>; bitangents: ArrayLike<number>; normals: ArrayLike<number> },
     i: number,
   ): void {
     if (baseOff < 0) return;

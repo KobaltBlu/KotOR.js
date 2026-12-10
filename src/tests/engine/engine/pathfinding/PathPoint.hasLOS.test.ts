@@ -8,7 +8,7 @@ import { Vector3 } from "@math";
 const mockIsPthThinLineClear = jest.fn(() => true);
 
 jest.mock("@engine/pathfinding/pth-edge-clear", () => ({
-  isPthThinLineClear: (...args: unknown[]) => mockIsPthThinLineClear(...args),
+  isPthThinLineClear: (...args: unknown[]) => mockIsPthThinLineClear(...(args as Parameters<typeof mockIsPthThinLineClear>)),
 }));
 
 import { PathPoint } from "@engine/pathfinding/PathPoint";

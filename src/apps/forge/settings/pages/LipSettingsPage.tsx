@@ -29,7 +29,7 @@ export function LipSettingsPage() {
     );
     if (set.has(letter)) set.delete(letter);
     else set.add(letter);
-    setSettings({ extendedShapes: ["G", "H", "X"].filter((c) => set.has(c)).join("") });
+    setSettings({ extendedShapes: (["G", "H", "X"] as const).filter((c) => set.has(c)).join("") });
   };
 
   return (

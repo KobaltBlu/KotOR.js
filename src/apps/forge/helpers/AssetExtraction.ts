@@ -305,7 +305,7 @@ export function createThrottledProgress(
   intervalMs = 100,
 ): ProgressCallback & { flush: () => void } {
   if (!onProgress) {
-    const noop = ((() => {}) as ProgressCallback & { flush: () => void });
+    const noop = ((() => {}) as unknown as ProgressCallback & { flush: () => void });
     noop.flush = () => {};
     return noop;
   }

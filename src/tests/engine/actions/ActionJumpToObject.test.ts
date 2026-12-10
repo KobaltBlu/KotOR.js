@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Vector3 } from "@math";
 
-const findOpenWalkLocation = jest.fn();
+const findOpenWalkLocation = jest.fn<(...args: any[]) => any>();
 const applyLocalJump = jest.fn();
 const applyAddToArea = jest.fn();
 const classifyJumpDestination = jest.fn(() => ({ kind: 'same' }));
@@ -20,8 +20,8 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     module: { filename: 'tar_m02ac', area: { id: 1 } },
     PartyManager: {
-      getCurrentPlayer: () => undefined,
-      party: [],
+      getCurrentPlayer: (): undefined => undefined,
+      party: [] as any[],
       resetFollowPath: jest.fn(),
     },
     GameObjectManager: {
@@ -38,7 +38,7 @@ jest.mock('@engine/runtime/ModuleLoadCoordinator', () => ({
 }));
 
 jest.mock('@engine/movement/jump-to-location', () => ({
-  classifyJumpDestination: (...args: unknown[]) => classifyJumpDestination(...args),
+  classifyJumpDestination: (...args: unknown[]) => classifyJumpDestination(...(args as Parameters<typeof classifyJumpDestination>)),
 }));
 
 jest.mock('@engine/actions/ActionJumpToPoint', () => ({

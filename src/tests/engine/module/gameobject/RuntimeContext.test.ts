@@ -40,8 +40,8 @@ describe('GameObject runtime context', () => {
   });
 
   it('exposes game key, AI scheduler, rules, save-load, and deserialize helpers', () => {
-    const rules = { traps: [] };
-    const scheduler = { update: () => undefined };
+    const rules = { traps: [] as any[] };
+    const scheduler = { update: (): undefined => undefined };
     const context = createTestRuntimeContext({
       getGameKey: () => 'k2',
       getAiScheduler: () => scheduler,

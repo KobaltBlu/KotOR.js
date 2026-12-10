@@ -364,7 +364,7 @@ export class SaveGameDocument {
     this.erf.setResource(moduleResRef, ResourceTypes.sav, savBuffer);
     this.erfDirty = true;
     await this.erf.ensureResourceDataLoaded();
-    return writeFsFile(this.kind, this.savRel, this.erf.getExportBuffer());
+    return writeEditorFile(this.kind, this.savRel, this.erf.getExportBuffer());
   }
 
   private async loadPackedModules(): Promise<void> {

@@ -95,7 +95,7 @@ function makePlaceable(
     position: pos.clone(),
     rotation: new Euler(0, 0, 0),
     box,
-    syncWalkmeshMatrix(){
+    syncWalkmeshMatrix(this: any){
       composeObjectWalkmeshLocalToWorld(
         wok.matrixWorld, this.position, this.rotation, headerPos
       );

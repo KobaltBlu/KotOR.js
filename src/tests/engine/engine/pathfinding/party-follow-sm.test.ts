@@ -21,7 +21,7 @@ const mockGameState = {
       15: { primaryRange: 8.0 },
     },
   },
-  GameObjectManager: { GetObjectById: () => undefined },
+  GameObjectManager: { GetObjectById: (): undefined => undefined },
   module: undefined as undefined,
 };
 
@@ -37,7 +37,7 @@ const mockTestDirectLine = jest.fn(() => ({
 }));
 
 jest.mock("@engine/pathfinding/walk-line-clear", () => ({
-  hasWalkLineClear: (...args: unknown[]) => mockTestDirectLine(...args),
+  hasWalkLineClear: (...args: unknown[]) => mockTestDirectLine(...(args as Parameters<typeof mockTestDirectLine>)),
   WalkLineHitCode: { Ok: 1, NonWalk: 2, Creature: -3 },
   hasClearWalkLine: () => true,
 }));
@@ -50,17 +50,17 @@ jest.mock("@engine/pathfinding/drive-step-clear", () => ({
     code: 1,
   }),
   getDriveProbeCount: () => 0,
-  resetDriveProbeCount: () => undefined,
+  resetDriveProbeCount: (): undefined => undefined,
 }));
 
 jest.mock("@engine/pathfinding/creature-capsule-clear", () => ({
   isCreatureCapsuleClear: () => ({ clear: true }),
 }));
 
-const mockIsPthThinLineClear = jest.fn(() => true);
+const mockIsPthThinLineClear = jest.fn((..._args: any[]) => true);
 
 jest.mock("@engine/pathfinding/pth-edge-clear", () => ({
-  isPthThinLineClear: (...args: unknown[]) => mockIsPthThinLineClear(...args),
+  isPthThinLineClear: (...args: unknown[]) => mockIsPthThinLineClear(...(args as Parameters<typeof mockIsPthThinLineClear>)),
 }));
 
 jest.mock("@engine/movement/creature-movement-state", () => {
@@ -103,9 +103,9 @@ function makeCreature(x: number, y: number, z = 0): Creature {
   const creature = {
     position: new Vector3(x, y, z),
     rotation: { z: 0 },
-    area: undefined,
+    area: undefined as any,
     partyFollowInfo: { inSafetyRange: 0 },
-    getComputedPath: () => undefined,
+    getComputedPath: (): undefined => undefined,
     setComputedPath: () => {},
     setAnimationState: () => {},
     setFacing: () => {},
@@ -124,7 +124,7 @@ function makeCreature(x: number, y: number, z = 0): Creature {
     force: 0,
     blockingTimer: 0,
     collisionTimer: 0,
-    moveDirOverride: undefined,
+    moveDirOverride: undefined as any,
     helperColor: 0,
     clearLocomotionAnimation: jest.fn(),
   };
@@ -219,7 +219,7 @@ describe("WaitingForPath cold-ring hold", () => {
     runtime.lastSampleZ = companion.position.z;
     // Give companion a stub area so LOS checks can succeed (mocked hasWalkLineClear)
     (companion as { area: object }).area = {
-      path: { traverseToPoint: () => undefined },
+      path: { traverseToPoint: (): undefined => undefined },
     };
     const offset = new Vector3(companion.position.x, companion.position.y, 0);
 
@@ -428,8 +428,8 @@ describe("Offset direct trail stepping", () => {
 
     const setAnim = jest.fn();
     const clearAnim = jest.fn();
-    (companion as { setAnimationState: typeof setAnim }).setAnimationState = setAnim;
-    (companion as { clearLocomotionAnimation: typeof clearAnim }).clearLocomotionAnimation = clearAnim;
+    (companion as unknown as { setAnimationState: typeof setAnim }).setAnimationState = setAnim;
+    (companion as unknown as { clearLocomotionAnimation: typeof clearAnim }).clearLocomotionAnimation = clearAnim;
 
     const runtime = createFollowRuntime();
     runtime.state = PartyFollowState.Offset;
@@ -558,7 +558,7 @@ describe("Offset stale field17 LOS (Carth stuck walk)", () => {
     };
 
     const clearAnim = jest.fn();
-    (companion as { clearLocomotionAnimation: typeof clearAnim }).clearLocomotionAnimation = clearAnim;
+    (companion as unknown as { clearLocomotionAnimation: typeof clearAnim }).clearLocomotionAnimation = clearAnim;
     (companion as { setAnimationState: (s: number) => void }).setAnimationState = jest.fn();
 
     const runtime = createFollowRuntime();

@@ -81,7 +81,7 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
       }
     }
 
-    if (root.hasField('Active')) target.active = readBoolByte(root, 'Active');
+    if (root.hasField('Active')) target.active = readByte(root, 'Active');
     if (root.hasField('AreaPoints')) target.areaPoints = readFloat(root, 'AreaPoints');
     if (root.hasField('Difficulty')) target.difficulty = readInt(root, 'Difficulty');
     if (root.hasField('DifficultyIndex')) target.difficultyIndex = readInt(root, 'DifficultyIndex');
@@ -103,9 +103,9 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
 
     if (root.hasField('MaxCreatures')) target.maxCreatures = readInt(root, 'MaxCreatures');
     if (root.hasField('PaletteID')) target.paletteId = readByte(root, 'PaletteID');
-    if (root.hasField('PlayerOnly')) target.playerOnly = readBoolByte(root, 'PlayerOnly');
+    if (root.hasField('PlayerOnly')) target.playerOnly = readByte(root, 'PlayerOnly');
     if (root.hasField('RecCreatures')) target.recCreatures = readInt(root, 'RecCreatures');
-    if (root.hasField('Reset')) target.reset = readBoolByte(root, 'Reset');
+    if (root.hasField('Reset')) target.reset = readByte(root, 'Reset');
     if (root.hasField('ResetTime')) target.resetTime = readInt(root, 'ResetTime');
     if (root.hasField('Respawns')) target.respawns = readInt(root, 'Respawns');
     if (root.hasField('SpawnOption')) target.spawnOption = readInt(root, 'SpawnOption');
@@ -124,7 +124,7 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
     if (root.hasField('LastSpawnTime')) target.lastSpawnTime = readDword(root, 'LastSpawnTime');
     if (root.hasField('LastEntered')) target.lastEntered = readDword(root, 'LastEntered');
     if (root.hasField('LastLeft')) target.lastLeft = readDword(root, 'LastLeft');
-    if (root.hasField('Started')) target.started = readBoolByte(root, 'Started');
+    if (root.hasField('Started')) target.started = readByte(root, 'Started');
     if (root.hasField('Exhausted')) target.exhausted = readBoolByte(root, 'Exhausted');
     if (root.hasField('CurrentSpawns')) target.currentSpawns = readInt(root, 'CurrentSpawns');
     if (root.hasField('CustomScriptId')) target.customScriptId = readInt(root, 'CustomScriptId');

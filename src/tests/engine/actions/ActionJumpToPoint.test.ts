@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Vector3 } from "@math";
 
-const findOpenWalkLocation = jest.fn();
+const findOpenWalkLocation = jest.fn<(...args: any[]) => any>();
 const classifyJumpDestination = jest.fn(() => ({ kind: 'same' }));
 const isAreaLike = jest.fn((obj: unknown) => {
   return !!(obj && typeof obj === 'object' && Array.isArray((obj as any).creatures));
@@ -22,17 +22,17 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     module: {
       filename: 'end_m01aa',
-      area: { id: 1, creatures: [] },
+      area: { id: 1, creatures: [] as any[] },
       isObjectInLimbo: () => false,
       removeObjectFromLimbo: jest.fn(),
     },
     PartyManager: {
-      getCurrentPlayer: () => undefined,
-      party: [],
+      getCurrentPlayer: (): undefined => undefined,
+      party: [] as any[],
       resetFollowPath: jest.fn(),
     },
     GameObjectManager: {
-      GetObjectById: () => undefined,
+      GetObjectById: (): undefined => undefined,
     },
   },
 }));
@@ -44,8 +44,8 @@ jest.mock('@engine/runtime/ModuleLoadCoordinator', () => ({
 }));
 
 jest.mock('@engine/movement/jump-to-location', () => ({
-  classifyJumpDestination: (...args: unknown[]) => classifyJumpDestination(...args),
-  isAreaLike: (...args: unknown[]) => isAreaLike(...args),
+  classifyJumpDestination: (...args: unknown[]) => classifyJumpDestination(...(args as Parameters<typeof classifyJumpDestination>)),
+  isAreaLike: (...args: unknown[]) => isAreaLike(...(args as Parameters<typeof isAreaLike>)),
   jumpFacingFromOrientation: (...args: unknown[]) =>
     jumpFacingFromOrientation(...(args as [number, number])),
 }));

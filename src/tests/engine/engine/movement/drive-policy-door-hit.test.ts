@@ -13,8 +13,8 @@ const objects = new Map<number, any>();
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    PartyManager: { party: [] },
-    module: undefined,
+    PartyManager: { party: [] as any[] },
+    module: undefined as any,
     GameObjectManager: { GetObjectById: (id: number) => objects.get(id) },
   },
 }));
@@ -35,7 +35,7 @@ jest.mock("@engine/pathfinding/nudge-friendlies", () => ({
 jest.mock("@engine/pathfinding/drive-step-clear", () => ({
   probeDriveStepClear: (...args: unknown[]) => probeMock(...args),
   getDriveProbeCount: () => 0,
-  resetDriveProbeCount: () => undefined,
+  resetDriveProbeCount: (): undefined => undefined,
 }));
 
 import { resolveDriveStep, tickCreatureDrive } from "@engine/movement/drive-policy";

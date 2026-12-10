@@ -9,7 +9,7 @@ import { Box3, Line3, Vector3 } from "@math";
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     PartyManager: { party: [] as unknown[] },
-    module: undefined,
+    module: undefined as any,
     debug: {},
   },
 }));
@@ -45,10 +45,11 @@ function makeDoorwayAxisDoor(): Door {
     box,
     linkedToFlags: 2,
     transitionLine,
-    generateTransitionLine() {
+    generateTransitionLine(this: any) {
       this.transitionLine = transitionLine;
     },
     segmentCrossesTransitionPlane(
+      this: any,
       fromX: number,
       fromY: number,
       toX: number,

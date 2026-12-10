@@ -30,7 +30,7 @@ jest.mock('@engine/managers/ResolutionManager', () => ({
 }));
 
 jest.mock('@engine/runtime/GameState', () => ({
-  GameState: { canvas: undefined, iniConfig: undefined },
+  GameState: { canvas: undefined as any, iniConfig: undefined as any },
 }));
 
 import { ResolutionManager } from '@engine/managers/ResolutionManager';

@@ -16,7 +16,7 @@ const ini = {
 const reloadTextures = jest.fn();
 
 jest.mock('@engine/runtime/GameState', () => ({
-  GameState: { iniConfig: ini, TwoDAManager: undefined, guiAudioEmitter: undefined, GameKey: 'KOTOR' },
+  GameState: { iniConfig: ini, TwoDAManager: undefined as any, guiAudioEmitter: undefined as any, GameKey: 'KOTOR' },
 }));
 jest.mock('@engine/runtime/ModuleLoadCoordinator', () => ({ ModuleLoadCoordinator: { ReloadTextures: () => reloadTextures() } }));
 jest.mock('@engine/gui', () => ({

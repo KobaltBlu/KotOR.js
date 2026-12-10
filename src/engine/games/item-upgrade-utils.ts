@@ -370,7 +370,7 @@ export function returnInventoryUnit(item: Item): void {
   if(!item) return;
   // Avoid merge of differently upgraded items.
   const existing = GameState.InventoryManager.getItemByTag(item.getTag?.() || '');
-  if(existing && existing !== false && !canStackUpgradeItems(existing as Item, item)){
+  if(existing && !canStackUpgradeItems(existing, item)){
     item.setStackSize(item.getStackSize?.() || 1);
     GameState.InventoryManager.inventory.push(item);
     item.setPossessor(GameState.PartyManager.Player);

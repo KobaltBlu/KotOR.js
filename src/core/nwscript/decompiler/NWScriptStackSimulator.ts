@@ -261,12 +261,12 @@ export class NWScriptStackSimulator {
       const typeCode = instruction.type ?? 0;
       if (typeCode === NWScriptDataType.OBJECT || typeCode === 0x06) {
         return NWScriptExpression.constant(
-          instruction.object ?? instruction.integer ?? instruction.value ?? 0,
+          instruction.object ?? instruction.integer ?? 0,
           NWScriptDataType.OBJECT
         );
       }
       return NWScriptExpression.constant(
-        instruction.integer ?? instruction.value ?? 0,
+        instruction.integer ?? 0,
         NWScriptDataType.OBJECT
       );
     }

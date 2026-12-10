@@ -4,8 +4,8 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const mockGameState = {
-  PartyManager: { party: [], FollowState: 0 },
-  GameObjectManager: { GetObjectById: () => undefined },
+  PartyManager: { party: [] as any[], FollowState: 0 },
+  GameObjectManager: { GetObjectById: (): undefined => undefined },
   module: undefined as undefined,
   GameKey: "KOTOR",
 };

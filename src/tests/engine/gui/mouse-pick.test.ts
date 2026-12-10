@@ -14,8 +14,8 @@ jest.mock("@core/utility/ApplicationProfile", () => ({
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     PartyManager: {
-      getCurrentPlayer: () => undefined,
-      party: [],
+      getCurrentPlayer: (): undefined => undefined,
+      party: [] as any[],
     },
   },
 }));

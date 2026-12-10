@@ -8,8 +8,8 @@ import { Box3, Sphere, Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    PartyManager: { party: [] },
-    module: undefined,
+    PartyManager: { party: [] as any[] },
+    module: undefined as any,
     debug: {},
     viewportFrustum: {
       intersectsSphere: (sphere: Sphere) => {

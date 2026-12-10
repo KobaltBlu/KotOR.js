@@ -101,7 +101,7 @@ export class MiniGameEnemy extends GameObject {
   private animPlayEventHandler = (e: { event?: string; target?: { name?: string } }) => {
     this.handleAnimPlayEvent(e);
   };
-  private animPlayEventTargets: Array<{ target: Node; handler: typeof this.animPlayEventHandler }> = [];
+  private animPlayEventTargets: Array<{ target: Node; handler: (e: { event?: string; target?: { name?: string } }) => void }> = [];
 
   /**
    * Dead bit (follower flags & 2) — set before OnDeath runs so a scripted

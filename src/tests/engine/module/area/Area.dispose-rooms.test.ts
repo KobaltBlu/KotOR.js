@@ -8,8 +8,8 @@ import { describe, expect, test, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    PartyManager: { party: [] },
-    grassManager: undefined,
+    PartyManager: { party: [] as any[] },
+    grassManager: undefined as any,
   },
 }));
 jest.mock('@engine/audio/AudioEngine', () => ({

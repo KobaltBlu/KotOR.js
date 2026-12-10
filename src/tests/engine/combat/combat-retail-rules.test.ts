@@ -10,7 +10,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     FeedbackMessageManager: { AddMessage: jest.fn(), GetFeedbackTypeEnabled: () => false },
     SWRuleSet: { animationIdMap: new Map() },
     TLKManager: { GetStringById: () => ({ Value: '', getDisplayText: () => '' }) },
-    PartyManager: { party: [], getCurrentPlayer: (): any => undefined },
+    PartyManager: { party: [] as any[], getCurrentPlayer: (): any => undefined },
     GameKey: 'KOTOR',
   },
 }));

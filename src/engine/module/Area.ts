@@ -82,7 +82,7 @@ import { AreaResourceBootstrap } from "@engine/module/area/AreaResourceBootstrap
 import { AreaSceneBootstrap } from "@engine/module/area/AreaSceneBootstrap";
 import { getWalkFaceGrid } from "@engine/pathfinding/walk-face-grid";
 
-type AreaScriptKeys = 'OnEnter'|'OnExit'|'OnHeartbeat'|'OnUserDefined';
+export type AreaScriptKeys = 'OnEnter'|'OnExit'|'OnHeartbeat'|'OnUserDefined';
 
 export const ODYSSEY_LOAD_GIT_OBJECT_ORDER = [
   'creatures',
@@ -276,7 +276,7 @@ export class Area extends GameObject {
   private _walkCandidateFaceScratch: OdysseyFace3[] = [];
   private _walkCandidateEdgeScratch: WalkmeshEdge[] = [];
 
-  scriptResRefs: Map<AreaScriptKeys, string> = new Map<AreaScriptKeys, string>();
+  override scriptResRefs: Partial<Record<AreaScriptKeys, string>> = {};
 
   audio: IAreaAudioProperties = {
     ambient: {

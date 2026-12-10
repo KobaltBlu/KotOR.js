@@ -87,7 +87,7 @@ export function placeGrassBlades(
   room: GrassRoomSource,
   faces: OdysseyFace3[],
   source: GrassFaceSource,
-  aabbVertices: number[] | undefined,
+  aabbVertices: ArrayLike<number> | undefined,
   walkmesh: any,
   aabb: OdysseyModelNodeAABB | undefined,
   density: number,

@@ -8,6 +8,7 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import type { Item } from "@engine/module/Item";
+import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import {
   resolveItemCastTiming,
@@ -204,14 +205,16 @@ export class ActionItemCastSpell extends Action {
     if(this.spell){
       this.spell.oTarget = castTarget;
     }
+    // Item casting only happens for creatures; these fields live on Creature.
+    const caster = this.owner as Creature;
     if(oItem){
-      this.owner.spellCastItem = oItem;
+      caster.spellCastItem = oItem;
     }
-    const lastClass = this.owner.classes?.[this.owner.classes.length - 1];
-    this.owner.baseClassLevel = (lastClass?.level | 0);
-    this.owner.itemSpellCastActive = true;
+    const lastClass = caster.classes?.[caster.classes.length - 1];
+    caster.baseClassLevel = (lastClass?.level | 0);
+    caster.itemSpellCastActive = true;
     if(this.spell?.setCasterLevel){
-      this.spell.setCasterLevel(this.owner.baseClassLevel);
+      this.spell.setCasterLevel(caster.baseClassLevel);
     }
     if(this.owner.combatData){
       this.owner.combatData.lastSpellTarget = castTarget;

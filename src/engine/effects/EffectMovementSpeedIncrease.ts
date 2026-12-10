@@ -1,4 +1,5 @@
 import { GameEffect } from "@engine/effects/GameEffect";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { normalizeSpeedIncreasePercent } from "@engine/pathfinding/locomotion";
 
@@ -23,13 +24,13 @@ export class EffectMovementSpeedIncrease extends GameEffect {
 
     if(!this.object) return;
     this.setInt(0, normalizeSpeedIncreasePercent(this.getInt(0)));
-    this.object.updateMovementSpeed();
+    if(isCreature(this.object)) this.object.updateMovementSpeed();
   }
 
   onRemove(){
     super.onRemove();
     if(!this.object) return;
-    this.object.updateMovementSpeed();
+    if(isCreature(this.object)) this.object.updateMovementSpeed();
   }
 }
 

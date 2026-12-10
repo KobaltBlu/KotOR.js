@@ -818,7 +818,6 @@ export class Item extends GameObject {
   }
 
   // TypeScript follows ItemProperty.owner back to Item while checking this owner-local helper.
-  // @ts-expect-error TS2577: runtime return type is string; the cycle is type-only.
   getDescription(): string {
     if(this.descIdentified instanceof CExoLocString){
       return this.descIdentified.getValue();
@@ -894,7 +893,6 @@ export class Item extends GameObject {
     return this.textureVariation || 1;
   }
 
-  // @ts-expect-error TS2577: BaseItem/ItemProperty owner graph is circular.
   getIcon(): string {
     return 'i'+this.baseItem.itemClass+'_'+("000" + this.getModelVariation()).slice(-3);
   }
@@ -1019,7 +1017,6 @@ export class Item extends GameObject {
     return this.inventoryRes;
   }
 
-  // @ts-expect-error TS2577: ItemProperty owner graph is circular.
   getStackSize(): number {
     return this.stackSize;
   }

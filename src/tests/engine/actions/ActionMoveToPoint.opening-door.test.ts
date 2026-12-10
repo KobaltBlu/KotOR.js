@@ -23,8 +23,8 @@ jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     module: { area: { id: 1 } },
     ActionFactory: {},
-    GameObjectManager: { GetObjectById: () => undefined },
-    PartyManager: { party: [] },
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
+    PartyManager: { party: [] as any[] },
   },
 }));
 
@@ -42,7 +42,7 @@ jest.mock("@engine/pathfinding/path-hops-clear", () => ({
   WALKMESH_BLOCK_REPATH_FRAMES: 3,
   isWalkmeshHopBlocked: () => false,
   dropWalkmeshBlockedPathPrefix: () => 0,
-  findWalkClearDetour: (...args: unknown[]) => mockFindWalkClearDetour(...args),
+  findWalkClearDetour: (...args: unknown[]) => mockFindWalkClearDetour(...(args as Parameters<typeof mockFindWalkClearDetour>)),
   pathHopsAreWalkClear: () => true,
   isWalkmeshEdgeWalkClear: () => true,
   isWalkmeshLegClear: () => true,

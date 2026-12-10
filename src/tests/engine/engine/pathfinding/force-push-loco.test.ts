@@ -18,7 +18,7 @@ jest.mock('@engine/pathfinding/walk-line-clear', () => ({
 
 jest.mock('@engine/pathfinding/ComputedPath', () => ({
   ComputedPath: {
-    FromVector3List: (points: Vector3[]) => ({
+    FromVector3List: (points: Vector3[]): any => ({
       points: points.map((v) => ({ vector: v.clone() })),
       dispose: jest.fn(),
       owner: undefined,
@@ -161,7 +161,7 @@ describe('clipForcePushDestination', () => {
 
   it('stays put on walk-line clear / hasWalkLineClear Fail (0)', () => {
     creature.area = {};
-    (hasWalkLineClear as jest.Mock).mockReturnValueOnce({
+    (hasWalkLineClear as jest.Mock<(...args: any[]) => any>).mockReturnValueOnce({
       ok: false,
       code: 0,
       clearPoint: new Vector3(2, 0, 0),
@@ -177,7 +177,7 @@ describe('clipForcePushDestination', () => {
     creature.area = {
       getNearestWalkablePoint: (p: Vector3) => p.clone(),
     };
-    (hasWalkLineClear as jest.Mock).mockReturnValueOnce({
+    (hasWalkLineClear as jest.Mock<(...args: any[]) => any>).mockReturnValueOnce({
       ok: false,
       code: -1,
       clearPoint: new Vector3(3, 0, 0),
@@ -185,21 +185,21 @@ describe('clipForcePushDestination', () => {
     });
     const r = clipForcePushDestination(creature, new Vector3(5, 0, 0), false);
     expect(r.x).toBeCloseTo(3);
-    expect((hasWalkLineClear as jest.Mock).mock.calls.at(-1)?.[3]?.maxHeightDelta).toBeCloseTo(2.5);
+    expect((hasWalkLineClear as jest.Mock<(...args: any[]) => any>).mock.calls.at(-1)?.[3]?.maxHeightDelta).toBeCloseTo(2.5);
     creature.area = undefined;
   });
 
   it('passes appearance height into walk-line clear / hasWalkLineClear maxHeightDelta', () => {
     creature.area = {};
     creature.getAppearance = () => ({ height: 3.5 });
-    (hasWalkLineClear as jest.Mock).mockReturnValueOnce({
+    (hasWalkLineClear as jest.Mock<(...args: any[]) => any>).mockReturnValueOnce({
       ok: true,
       code: 1,
       clearPoint: new Vector3(5, 0, 0),
       clearT: 1,
     });
     clipForcePushDestination(creature, new Vector3(5, 0, 0), false);
-    expect((hasWalkLineClear as jest.Mock).mock.calls.at(-1)?.[3]?.maxHeightDelta).toBeCloseTo(3.5);
+    expect((hasWalkLineClear as jest.Mock<(...args: any[]) => any>).mock.calls.at(-1)?.[3]?.maxHeightDelta).toBeCloseTo(3.5);
     creature.area = undefined;
     creature.getAppearance = () => ({ height: 1.8 });
   });

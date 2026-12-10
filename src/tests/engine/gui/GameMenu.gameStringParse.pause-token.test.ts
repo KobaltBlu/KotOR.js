@@ -19,7 +19,7 @@ jest.mock('@engine/controls', () => ({
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    PartyManager: { ActualPlayerTemplate: undefined },
+    PartyManager: { ActualPlayerTemplate: undefined as any },
     module: { getCustomToken: () => '' },
   },
 }));

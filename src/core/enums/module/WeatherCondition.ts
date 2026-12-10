@@ -16,4 +16,6 @@ export enum WeatherCondition {
   CLEAR = 0,
   RAIN = 1,
   SNOW = 2,
+  /** No weather chosen yet; the area rolls one on its next update. */
+  UNSET = 0xFF,
 }

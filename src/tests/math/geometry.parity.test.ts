@@ -173,7 +173,7 @@ describe('@math Ray and Triangle parity with three', () => {
       raycast: (_rc: M.Raycaster, hits: M.Intersection[]) => { hits.push({ distance, point: new M.Vector3(0, 0, -distance), object: target }); },
     });
     const far = target(8), near = target(3);
-    const group = { layers, children: [far, near], raycast: () => undefined };
+    const group = { layers, children: [far, near], raycast: (): undefined => undefined };
     const rc = new M.Raycaster(new M.Vector3(0, 0, 0), new M.Vector3(0, 0, -1));
     const hits = rc.intersectObject(group, true);
     expect(hits.map((h) => h.distance)).toEqual([3, 8]);

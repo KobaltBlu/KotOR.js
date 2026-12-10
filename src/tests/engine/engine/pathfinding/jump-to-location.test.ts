@@ -11,7 +11,7 @@ import {
 function mockArea(id: number, filename?: string) {
   return {
     id,
-    creatures: [],
+    creatures: [] as any[],
     attachObject: () => {},
     module: filename ? { filename } : undefined,
   };

@@ -223,7 +223,7 @@ export interface SemanticCompareNode extends AnnotatedNode {
 }
 
 export interface SemanticBinaryNode extends AnnotatedNode {
-  type: "add" | "sub" | "mul" | "div" | "mod" | "incor" | "xor" | "booland" | "assign" | "compare";
+  type: "add" | "sub" | "mul" | "div" | "mod" | "incor" | "xor" | "booland" | "shift" | "assign" | "compare";
   left: SemanticExpressionNode;
   right: SemanticExpressionNode;
   operator?: { type: "operator"; value: string };

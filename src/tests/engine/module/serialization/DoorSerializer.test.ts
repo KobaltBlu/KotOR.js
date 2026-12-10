@@ -8,8 +8,8 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     GameObjectManager: { RegisterObject: jest.fn() },
     FactionManager: { factions: new Map() },
-    AppearanceManager: { GetDoorAppearanceById: () => undefined },
-    SWRuleSet: { portraits: [] },
+    AppearanceManager: { GetDoorAppearanceById: (): undefined => undefined },
+    SWRuleSet: { portraits: [] as any[] },
   },
 }));
 
@@ -54,7 +54,7 @@ describe('DoorSerializer', () => {
     door.tag = 'door_mut';
     door.position.set(1, 2, 3);
     door.bearing = 0.5;
-    door.locked = 0;
+    door.locked = false;
 
     const out = doorSerializer.serialize(door);
     expect(out.FileType).toBe('UTD ');

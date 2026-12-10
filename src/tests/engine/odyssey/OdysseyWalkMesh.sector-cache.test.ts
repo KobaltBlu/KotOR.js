@@ -13,7 +13,6 @@ function makeFace(wok: OdysseyWalkMesh, a: number, b: number, c: number): Odysse
   face.walkIndex = 0;
   face.triangle = new Triangle(wok.vertices[a], wok.vertices[b], wok.vertices[c]);
   face.normal = new Vector3(0, 0, 1);
-  face.computeBoundingBox?.();
   // Ensure faceOverlapsBox has a usable box via triangle verts
   (face as any).box = new Box3().setFromPoints([
     wok.vertices[a], wok.vertices[b], wok.vertices[c],

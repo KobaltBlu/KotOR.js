@@ -10,12 +10,12 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     GameKey: 'KOTOR',
     GameObjectManager: { GetNextPlayerId: () => 0x7fffffff },
-    SWRuleSet: { creatureAppearances: [], spells: [], expTable: { expList: [] } },
+    SWRuleSet: { creatureAppearances: [] as any[], spells: [] as any[], expTable: { expList: [] as any[] } },
     TwoDAManager: { datatables: new Map() },
     GlobalVariableManager: { SetGlobalNumber: jest.fn() },
     UINotificationManager: { EnableUINotificationIconType: (...a: unknown[]) => enableIcon(...a) },
-    iniConfig: undefined,
-    module: undefined,
+    iniConfig: undefined as any,
+    module: undefined as any,
   },
 }));
 
@@ -31,7 +31,7 @@ jest.mock('@engine/save/CurrentGame', () => ({ CurrentGame: {} }));
 jest.mock('@engine/pathfinding/party-follow-path', () => ({
   partyFollowPath: Object.assign(() => {}, { reset: jest.fn() }),
 }));
-jest.mock('@engine/pathfinding/open-walk-location', () => ({ findOpenWalkLocation: () => null }));
+jest.mock('@engine/pathfinding/open-walk-location', () => ({ findOpenWalkLocation: (): null => null }));
 jest.mock('@engine/combat/attack-range', () => ({ getPathPersonalSpace: () => 0.5 }));
 
 import { PartyManager } from '@engine/managers/PartyManager';

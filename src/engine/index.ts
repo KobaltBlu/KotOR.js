@@ -47,6 +47,10 @@ export * from "@engine/debug/inspect/runtimeSnapshots";
 export * from "@engine/debug/inspect/areaMapOverlay";
 export * from "@engine/debug/inspect/worldMarkers";
 export * from "@engine/debug/server";
+// Both names are star-exported twice (the debug server has an empty Module stub,
+// pathfinding re-exports the movement helper); pin the ones callers mean.
+export { Module } from "@engine/module";
+export { driveResolveMoveTarget } from "@engine/movement";
 export * as Gpu from "@gpu";
 export * as Maths from "@math";
 export * from "@engine/machinima";

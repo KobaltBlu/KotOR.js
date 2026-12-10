@@ -14,10 +14,10 @@ jest.mock("@engine/runtime/GameState", () => ({
     StatusSummaryManager: { UpdateStatus: (id: number, value?: number) => updateStatus(id, value) },
     GameKey: "KOTOR",
     PartyManager: { GiveXP: (xp: number) => giveXP(xp) },
-    module: undefined,
+    module: undefined as any,
     SWRuleSet: {
       // TSL: plot.2da has XP rows but no quest labels.
-      GetPlotByLabel: () => undefined,
+      GetPlotByLabel: (): undefined => undefined,
       GetPlotByIndex: (i: number) => plotsByIndex[i],
     },
     JournalManager: undefined as unknown,

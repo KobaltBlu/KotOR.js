@@ -7,7 +7,7 @@ jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     module: {
       readyToProcessEvents: true,
-      eventQueue: [],
+      eventQueue: [] as any[],
       timeManager: {
         pauseDay: 0,
         pauseTime: 0,
@@ -15,7 +15,7 @@ jest.mock("@engine/runtime/GameState", () => ({
       },
       area: {},
     },
-    PartyManager: { party: [] },
+    PartyManager: { party: [] as any[] },
     timeStopActive: false,
     timeStopExclusions: new Set(),
   },

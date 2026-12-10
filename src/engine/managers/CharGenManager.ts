@@ -473,7 +473,7 @@ export class CharGenManager {
       }
     }
     const appearanceHead = resolveCharGenAppearanceHead(
-      GameState.SWRuleSet.appearances,
+      GameState.SWRuleSet.creatureAppearances,
       appearanceIdx
     );
     const soundSet = charGenClasses()[nth]?.soundset ?? getCharGenSlotSoundSet(nth);
@@ -563,7 +563,7 @@ export class CharGenManager {
     }
     creature.setAppearance(creature.appearance);
     creature.appearanceHead = resolveCharGenAppearanceHead(
-      GameState.SWRuleSet.appearances,
+      GameState.SWRuleSet.creatureAppearances,
       creature.appearance
     );
     const root = creature.template?.RootNode;

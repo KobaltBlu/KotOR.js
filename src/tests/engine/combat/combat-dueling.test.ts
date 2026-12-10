@@ -27,7 +27,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 jest.mock('@engine/odyssey', () => ({
   OdysseyModelAnimation: {
-    GetAnimation2DA: () => undefined,
+    GetAnimation2DA: (): undefined => undefined,
   },
 }));
 
@@ -37,7 +37,7 @@ jest.mock('@engine/effects', () => ({
 
 jest.mock('@engine/effects/effect-bonuses', () => ({
   getAttackEffectBonus: () => 0,
-  getDamageIncreaseBonusesByChannel: () => [],
+  getDamageIncreaseBonusesByChannel: (): any[] => [],
 }));
 
 jest.mock('@engine/render/TextSprite3D', () => ({

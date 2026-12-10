@@ -16,12 +16,12 @@ jest.mock('@engine/combat/attack-range', () => {
   const actual = jest.requireActual('@engine/combat/attack-range') as typeof import('@engine/combat/attack-range');
   return {
     ...actual,
-    hasCombatLineOfSight: (...args: unknown[]) => mockHasCombatLineOfSight(...args),
+    hasCombatLineOfSight: (...args: unknown[]) => mockHasCombatLineOfSight(...(args as Parameters<typeof mockHasCombatLineOfSight>)),
   };
 });
 
 jest.mock('@engine/runtime/GameState', () => ({
-  GameState: { PartyManager: { party: [] } },
+  GameState: { PartyManager: { party: [] as any[] } },
 }));
 
 jest.mock('@engine/module/guards/isCreature', () => ({

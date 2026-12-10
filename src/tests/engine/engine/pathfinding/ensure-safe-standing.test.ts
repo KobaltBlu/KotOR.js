@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 
 const mockIsSafeWalkPoint = jest.fn();
-const mockFindOpenWalkLocation = jest.fn();
+const mockFindOpenWalkLocation = jest.fn<(...args: any[]) => any>();
 const mockTeleportObject = jest.fn();
 
 jest.mock("@engine/pathfinding/safe-walk-point", () => ({

@@ -12,7 +12,7 @@ const setVolume = jest.fn();
 const setPriorityGroupId = jest.fn();
 const setMaxDistance = jest.fn();
 const load = jest.fn(async () => {});
-const playSoundFireAndForget = jest.fn(async () => {});
+const playSoundFireAndForget = jest.fn(async (..._args: any[]) => {});
 const destroy = jest.fn();
 
 jest.mock('@engine/audio/AudioEmitter', () => ({

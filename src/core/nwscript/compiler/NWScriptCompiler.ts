@@ -386,7 +386,7 @@ export class NWScriptCompiler {
     if (this.program) {
       globalRoots = this.program.statements.filter( (s: any) =>
         (((s.type == "variable" || s.type == "variableList") && s.is_const == false) || s.type == "struct")
-      );
+      ) as unknown as CompilerStatementNode[];
     }
 
     const work: string[] = [];

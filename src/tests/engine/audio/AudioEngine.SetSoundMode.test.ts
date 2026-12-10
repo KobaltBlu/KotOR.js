@@ -24,8 +24,8 @@ const ambientDestinations: { day?: unknown; night?: unknown } = {};
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    module: undefined,
-    SWRuleSet: { getPriorityGroupById: () => undefined },
+    module: undefined as any,
+    SWRuleSet: { getPriorityGroupById: (): undefined => undefined },
   },
 }));
 

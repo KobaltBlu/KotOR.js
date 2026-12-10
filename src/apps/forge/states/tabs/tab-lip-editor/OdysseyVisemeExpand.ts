@@ -144,7 +144,7 @@ export function buildSpeechIslands(items: TimedPhoneme[]): SpeechIsland[] {
 
 /** Assign words to islands 1:1; leftover islands get no words (keep Rhubarb). Extra words pack onto later islands. */
 export function assignWordsToIslands(words: string[], islandCount: number): string[][] {
-  const assigned: string[][] = Array.from({ length: islandCount }, () => []);
+  const assigned: string[][] = Array.from({ length: islandCount }, (): string[] => []);
   if (!islandCount || !words.length) return assigned;
   if (words.length <= islandCount) {
     for (let i = 0; i < words.length; i++) assigned[i].push(words[i]);

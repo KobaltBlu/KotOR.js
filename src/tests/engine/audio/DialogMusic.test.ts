@@ -93,7 +93,7 @@ describe('Dialog music enter/exit parity', () => {
   });
 
   test('fadeStopDialogAmbientTrack uses 500ms (call-pattern)', async () => {
-    const fadeOutAndStop = jest.fn(async () => {});
+    const fadeOutAndStop = jest.fn(async (..._args: any[]) => {});
     let bgmMode = BackgroundMusicMode.DIALOG;
     const fadeStopDialogAmbientTrack = async () => {
       await fadeOutAndStop(DIALOG_AMBIENT_TRACK_FADE_MS / 1000);

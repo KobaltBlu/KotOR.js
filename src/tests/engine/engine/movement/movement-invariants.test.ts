@@ -7,8 +7,8 @@ import { Vector3 } from "@math";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    PartyManager: { party: [] },
-    module: undefined,
+    PartyManager: { party: [] as any[] },
+    module: undefined as any,
     debug: {},
   },
 }));
@@ -81,9 +81,9 @@ function mockCreature(id = 1): Creature {
     collisionTimer: 0,
     forceVector: new Vector3(),
     collisionManager: {
-      blockingObject: undefined,
-      groundFace: undefined,
-      lastGroundFace: undefined,
+      blockingObject: undefined as any,
+      groundFace: undefined as any,
+      lastGroundFace: undefined as any,
       findWalkableFace: jest.fn(),
     },
     area: {

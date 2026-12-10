@@ -82,7 +82,7 @@ jest.mock('@engine/effects/EffectDamage', () => ({
 
 jest.mock('@engine/effects/effect-bonuses', () => ({
   getAttackEffectBonus: () => 0,
-  getDamageIncreaseBonusesByChannel: () => [],
+  getDamageIncreaseBonusesByChannel: (): any[] => [],
 }));
 
 jest.mock('@engine/render/TextSprite3D', () => ({

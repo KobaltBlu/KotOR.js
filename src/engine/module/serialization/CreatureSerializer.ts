@@ -137,7 +137,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
 
     if (root.hasField('Disarmable')) target.disarmable = readByte(root, 'Disarmable');
     if (root.hasField('Experience')) target.experience = readDword(root, 'Experience');
-    if (root.hasField('Listening')) target.setListening(readByte(root, 'Listening'));
+    if (root.hasField('Listening')) target.setListening(readBoolByte(root, 'Listening'));
     if (root.hasField('Commandable')) target.setCommadable(readByte(root, 'Commandable'));
 
     if (root.hasField('StealthMode')) {
@@ -158,7 +158,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
       target.goodEvil = readByte(root, 'GoodEvil');
       target.baseGoodEvil = target.goodEvil;
     }
-    if (root.hasField('Hologram')) target.isHologram = readByte(root, 'Hologram');
+    if (root.hasField('Hologram')) target.isHologram = readBoolByte(root, 'Hologram');
     if (root.hasField('Interruptable')) target.interruptable = readByte(root, 'Interruptable');
     if (root.hasField('IsPC')) target.isPC = readByte(root, 'IsPC');
     if (root.hasField('JoiningXP')) target.joiningXP = readInt(root, 'JoiningXP');
@@ -175,7 +175,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
         : target.forcePoints;
     }
 
-    if (root.hasField('Min1HP')) target.min1HP = readByte(root, 'Min1HP');
+    if (root.hasField('Min1HP')) target.min1HP = readBoolByte(root, 'Min1HP');
     if (root.hasField('NaturalAC')) target.naturalAC = readByte(root, 'NaturalAC');
     if (root.hasField('NoPermDeath')) target.noPermDeath = readByte(root, 'NoPermDeath');
     if (root.hasField('NotReorienting')) target.notReorienting = readByte(root, 'NotReorienting');
@@ -184,7 +184,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
       (target as any)._pendingPerceptionRangeId = readByte(root, 'PerceptionRange');
     }
     if (root.hasField('Phenotype')) target.phenotype = readInt(root, 'Phenotype');
-    if (root.hasField('Plot')) target.plot = readByte(root, 'Plot');
+    if (root.hasField('Plot')) target.plot = readBoolByte(root, 'Plot');
     if (root.hasField('IsDestroyable')) target.isDestroyable = readBoolByte(root, 'IsDestroyable');
     if (root.hasField('IsRaiseable')) target.isRaisable = readBoolByte(root, 'IsRaiseable');
     if (root.hasField('DeadSelectable')) target.isDeadSelectable = readBoolByte(root, 'DeadSelectable');
@@ -233,7 +233,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     }
 
     if (root.hasField('StartingPackage')) target.startingPackage = readByte(root, 'StartingPackage');
-    if (root.hasField('SubRace')) target.subrace = readString(root, 'SubRace');
+    if (root.hasField('SubRace')) target.subraceName = readString(root, 'SubRace');
     if (root.hasField('Tag')) target.tag = readString(root, 'Tag');
     if (root.hasField('TemplateResRef')) target.templateResRef = readResRef(root, 'TemplateResRef');
     if (root.hasField('TextureVar')) target.textureVar = readByte(root, 'TextureVar');

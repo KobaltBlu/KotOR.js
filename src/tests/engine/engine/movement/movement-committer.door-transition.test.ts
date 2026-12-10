@@ -42,7 +42,7 @@ jest.mock("@engine/movement/instrumentation", () => ({
 }));
 
 jest.mock("@engine/movement/creature-movement-state", () => ({
-  ensureMovementState: () => ({
+  ensureMovementState: (): any => ({
     blockingObject: undefined,
     lastBlockingObject: undefined,
     collisionTime: 0,

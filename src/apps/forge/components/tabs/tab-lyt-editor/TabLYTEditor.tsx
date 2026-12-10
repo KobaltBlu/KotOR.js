@@ -85,7 +85,7 @@ export const TabLYTEditor = function (props: BaseTabProps) {
     tab.setMonaco(monaco);
   };
 
-  const editorOptions: monacoEditor.editor.IEditorOptions = {
+  const editorOptions: monacoEditor.editor.IStandaloneEditorConstructionOptions = {
     automaticLayout: true,
     minimap: { enabled: false },
     lineNumbers: 'on',

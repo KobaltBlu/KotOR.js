@@ -43,7 +43,7 @@ function mdl(name: string): OdysseyModel {
   return {
     rootNode: root, names: [name, `${name}_plate`, `${name}_cap`], animations: [],
     geometryHeader: { modelName: name }, modelHeader: { superModelName: "NULL" },
-    addChangeListener: () => () => undefined,
+    addChangeListener: () => (): undefined => undefined,
   } as unknown as OdysseyModel;
 }
 

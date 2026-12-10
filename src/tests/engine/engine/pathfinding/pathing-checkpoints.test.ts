@@ -31,14 +31,14 @@ const mockGameState = {
       15: { primaryRange: 8.0 },
     },
   },
-  GameObjectManager: { GetObjectById: () => undefined },
+  GameObjectManager: { GetObjectById: (): undefined => undefined },
   module: undefined as undefined,
   GameKey: "KOTOR",
 };
 
 jest.mock("@engine/runtime/GameState", () => ({ GameState: mockGameState }));
 
-const mockTestDirectLine = jest.fn(() => ({
+const mockTestDirectLine = jest.fn((..._args: any[]) => ({
   ok: true,
   code: 1,
   clearPoint: new Vector3(),
@@ -46,7 +46,7 @@ const mockTestDirectLine = jest.fn(() => ({
 }));
 
 jest.mock("@engine/pathfinding/walk-line-clear", () => ({
-  hasWalkLineClear: (...args: unknown[]) => mockTestDirectLine(...args),
+  hasWalkLineClear: (...args: unknown[]) => mockTestDirectLine(...(args as Parameters<typeof mockTestDirectLine>)),
   WalkLineHitCode: {
     Ok: 1,
     Fail: 0,
@@ -80,16 +80,16 @@ const mockProbeDrive = jest.fn(() => ({
   clearPoint: new Vector3(),
   code: 1,
 }));
-const mockCreatureCapsule = jest.fn(() => ({ clear: true }));
+const mockCreatureCapsule = jest.fn((..._args: any[]): { clear: boolean; blockingCreatureId?: number } => ({ clear: true }));
 
 jest.mock("@engine/pathfinding/drive-step-clear", () => ({
-  probeDriveStepClear: (...args: unknown[]) => mockProbeDrive(...args),
+  probeDriveStepClear: (...args: unknown[]) => mockProbeDrive(...(args as Parameters<typeof mockProbeDrive>)),
   getDriveProbeCount: () => 0,
-  resetDriveProbeCount: () => undefined,
+  resetDriveProbeCount: (): undefined => undefined,
 }));
 
 jest.mock("@engine/pathfinding/creature-capsule-clear", () => ({
-  isCreatureCapsuleClear: (...args: unknown[]) => mockCreatureCapsule(...args),
+  isCreatureCapsuleClear: (...args: unknown[]) => mockCreatureCapsule(...(args as Parameters<typeof mockCreatureCapsule>)),
 }));
 
 // party-follow-path trail LOS also uses thin probe + capsule (above mocks).

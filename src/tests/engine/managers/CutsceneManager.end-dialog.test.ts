@@ -15,9 +15,9 @@ jest.mock('@engine/runtime/GameState', () => ({
       SwitchPlayerCharacter: jest.fn(),
       MakePlayerLeader: jest.fn(),
       IsPlayerPartyLeader: jest.fn(() => true),
-      getInventory: () => [],
+      getInventory: (): any[] => [],
     },
-    InventoryManager: { getInventory: () => [] },
+    InventoryManager: { getInventory: (): any[] => [] },
     MenuManager: {
       InGameDialog: { close: jest.fn() },
       InGameComputer: { close: jest.fn() },
@@ -39,7 +39,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     holdWorldFadeInForDialog: false,
     Flags: { EnableOverride: false },
     GameKey: 0,
-    module: { area: { id: 1, cameras: [], doors: [] } },
+    module: { area: { id: 1, cameras: [] as any[], doors: [] as any[] } },
     camera: {},
     currentCamera: {},
     camera_dialog: {
@@ -163,7 +163,7 @@ jest.mock('@engine/gui', () => ({
     hide() { this.bVisible = false; }
     close() { this.hide(); }
     async menuControlInitializer() {}
-    getControlByName() { return undefined; }
+    getControlByName(): undefined { return undefined; }
   },
 }));
 
@@ -182,7 +182,7 @@ describe('CutsceneManager ScriptEndDialogu', () => {
     CutsceneManager.dialogAnimParticipants = [];
     CutsceneManager.postDialogLeader = undefined;
     CutsceneManager.pendingPartyDialogSwitch = undefined;
-    CutsceneManager.state = ConversationState.ENTRY_LIST;
+    CutsceneManager.state = ConversationState.LISTENING_TO_SPEAKER;
     (CutsceneManager as any).audioEmitter = { stop: jest.fn() };
     CutsceneManager.clearPendingDialog = jest.fn();
     CutsceneManager.clearParticipantRetry = jest.fn();
@@ -305,7 +305,7 @@ describe('CutsceneManager ScriptEndDialogu', () => {
       CutsceneManager.endConversation(false);
     } finally { s.restore(); }
 
-    expect(reset).toHaveBeenCalledWith([s.leader, s.pc]);
+    expect(reset as any).toHaveBeenCalledWith([s.leader, s.pc]);
     reset.mockRestore();
   });
 

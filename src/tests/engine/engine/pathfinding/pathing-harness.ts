@@ -98,7 +98,7 @@ export function makeCreature(
   z = 0,
   extras: Partial<PathingCreature> = {}
 ): PathingCreature {
-  const creature = {
+  const creature: any = {
     id: extras.id ?? Math.floor(Math.random() * 100000),
     position: new Vector3(x, y, z),
     rotation: { z: 0 },

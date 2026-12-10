@@ -47,7 +47,7 @@ export class RIMObject {
       this.inMemory = true;
     }
 
-    Object.values(ResourceTypes).forEach((type: number) => {
+    Object.values(ResourceTypes).forEach((type: unknown) => {
       if(typeof type !== 'number'){ return; }
       this.resourceMap.set(type, new Map());
     });

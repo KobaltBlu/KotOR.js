@@ -367,7 +367,7 @@ export class MenuUpgrade extends GameMenu {
 
   openWithItem(source: UpgradeItemSource, category?: UpgradeCategory) {
     this.source = source;
-    this.category = category && category !== UpgradeCategory.NONE
+    this.category = category
       ? category
       : getUpgradableType(source.item);
     if(this.category === UpgradeCategory.NONE || !source?.item){
@@ -585,9 +585,9 @@ export class MenuUpgrade extends GameMenu {
       return {
         __upgradeChoiceIndex: idx,
         getName: () => choice.isRemove ? ' ' : (choice.label || ' '),
-        getIcon: () => '',
-        getDescription: () => '',
-        getStackSize: () => 1,
+        getIcon: (): string => '',
+        getDescription: (): string => '',
+        getStackSize: (): number => 1,
       };
     });
 
@@ -719,7 +719,7 @@ export class MenuUpgrade extends GameMenu {
     const inv = slot.templateTag
       ? GameState.InventoryManager.getItemByTag(slot.templateTag)
       : false;
-    const count = inv && inv !== false ? (inv as Item).getStackSize?.() || 0 : 0;
+    const count = inv ? inv.getStackSize?.() || 0 : 0;
     this.LBL_UPGRADE_COUNT?.setText(String(count));
     if(this.togglesSlots()){
       this.LBL_PROPERTY?.setText(this.workingItem?.getKeyedPropertyString?.(this.slotUpgradeRow(slot)) || '');

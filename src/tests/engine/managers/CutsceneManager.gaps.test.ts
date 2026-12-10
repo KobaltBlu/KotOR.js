@@ -15,9 +15,9 @@ jest.mock('@engine/runtime/GameState', () => ({
       SwitchPlayerCharacter: jest.fn(),
       MakePlayerLeader: jest.fn(),
       IsPlayerPartyLeader: jest.fn(() => true),
-      getInventory: () => [],
+      getInventory: (): any[] => [],
     },
-    InventoryManager: { getInventory: () => [] },
+    InventoryManager: { getInventory: (): any[] => [] },
     MenuManager: {},
     VideoEffectManager: { SetVideoEffect: jest.fn() },
     FadeOverlayManager: {
@@ -33,7 +33,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     holdWorldFadeInForDialog: false,
     Flags: { EnableOverride: false },
     GameKey: 0,
-    module: { area: { id: 1, cameras: [], doors: [] } },
+    module: { area: { id: 1, cameras: [] as any[], doors: [] as any[] } },
     camera_dialog: {
       position: { copy() {} },
       quaternion: { copy() {} },
@@ -65,7 +65,7 @@ jest.mock('@engine/debug/GameDebuggerBridge', () => ({
 jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: {} }));
 jest.mock('@engine/audio/AudioEngine', () => ({
   AudioEngine: {
-    GetAudioEngine: () => null,
+    GetAudioEngine: (): null => null,
     GetSoundMode: () => 0,
     SetSoundMode: jest.fn(),
     ensureGameBusesAudible: jest.fn(),
@@ -160,7 +160,7 @@ jest.mock('@engine/gui', () => ({
     hide() { this.bVisible = false; }
     close() { this.hide(); }
     async menuControlInitializer() {}
-    getControlByName() { return undefined; }
+    getControlByName(): undefined { return undefined; }
   },
 }));
 
@@ -300,7 +300,7 @@ describe('CutsceneManager party-dialog leader switch fade', () => {
     expect(GameState.PartyManager.MakePlayerLeader).toHaveBeenCalled();
     expect(GameState.PartyManager.syncPlayerToActivePartyPC).toHaveBeenCalled();
     expect(CutsceneManager.pendingPartyDialogSwitch).toBeUndefined();
-    expect(resume).toHaveBeenCalledWith(
+    expect(resume as any).toHaveBeenCalledWith(
       expect.anything(),
       npc,
       pc,

@@ -945,9 +945,9 @@ export function snapshotModuleAreaInfo(): ModuleAreaSnapshot {
 
   const weatherVal = area?.weather?.currentWeather;
   let weatherLabel = '';
-  if(weatherVal != null && weatherVal !== 0xFF){
+  if(weatherVal != null && weatherVal !== WeatherCondition.UNSET){
     weatherLabel = WEATHER_LABELS[weatherVal as number] || String(weatherVal);
-  }else if(weatherVal === 0xFF){
+  }else if(weatherVal === WeatherCondition.UNSET){
     weatherLabel = 'Unset';
   }
 

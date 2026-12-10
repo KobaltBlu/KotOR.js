@@ -11,8 +11,8 @@ import { Box3, Euler, Matrix4, Raycaster, Vector3 } from "@math";
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     raycaster: new Raycaster(),
-    GameObjectManager: { GetObjectById: () => undefined },
-    module: undefined,
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
+    module: undefined as any,
   },
 }));
 

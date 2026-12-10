@@ -22,9 +22,9 @@ jest.mock('@engine/runtime/GameState', () => ({
     },
     PartyManager: {
       getCurrentPlayer: jest.fn(() => null),
-      party: [],
+      party: [] as any[],
     },
-    InventoryManager: { getInventory: () => [] },
+    InventoryManager: { getInventory: (): any[] => [] },
     MenuManager: {},
     VideoEffectManager: { SetVideoEffect: jest.fn() },
     FadeOverlayManager: {},
@@ -53,7 +53,7 @@ jest.mock('@engine/debug/GameDebuggerBridge', () => ({
 jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: {} }));
 jest.mock('@engine/audio/AudioEngine', () => ({
   AudioEngine: {
-    GetAudioEngine: () => null,
+    GetAudioEngine: (): null => null,
     GetSoundMode: () => 0,
     SetSoundMode: jest.fn(),
     ensureGameBusesAudible: jest.fn(),
@@ -143,7 +143,7 @@ jest.mock('@engine/gui', () => ({
     hide() { this.bVisible = false; }
     close() { this.hide(); }
     async menuControlInitializer() {}
-    getControlByName() { return undefined; }
+    getControlByName(): undefined { return undefined; }
   },
 }));
 

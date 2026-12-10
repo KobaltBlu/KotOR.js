@@ -18,7 +18,8 @@ export interface ForgeCommand {
   when?: () => boolean;
   /** When false, the command is menu-only (not listed in the palette). Default true. */
   palette?: boolean;
-  run: () => void | Promise<void>;
+  /** What it returns, if anything, is ignored. */
+  run: () => unknown;
 }
 
 const commands: ForgeCommand[] = [];

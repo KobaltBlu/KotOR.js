@@ -12,9 +12,9 @@ const blocker = {
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    module: undefined,
-    PartyManager: { party: [] },
-    GameObjectManager: { GetObjectById: () => undefined },
+    module: undefined as any,
+    PartyManager: { party: [] as any[] },
+    GameObjectManager: { GetObjectById: (): undefined => undefined },
   },
 }));
 

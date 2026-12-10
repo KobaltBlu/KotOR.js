@@ -11,7 +11,7 @@ const animMap = new Map<string, { name: string }>();
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    currentCamera: null,
+    currentCamera: null as any,
     camera_animated: {
       near: 0,
       far: 0,
@@ -19,7 +19,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       updateProjectionMatrix() {},
     },
     TwoDAManager: { datatables: new Map() },
-    PartyManager: { party: [], ControlledNPC: -1 },
+    PartyManager: { party: [] as any[], ControlledNPC: -1 },
     MenuManager: {},
     VideoEffectManager: { SetVideoEffect: jest.fn() },
     FadeOverlayManager: {},
@@ -27,7 +27,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     Mode: 0,
     Flags: { EnableOverride: false },
     GameKey: 0,
-    module: { area: { id: 1, cameras: [], doors: [] } },
+    module: { area: { id: 1, cameras: [] as any[], doors: [] as any[] } },
     camera_dialog: {
       position: { copy() {} },
       quaternion: { copy() {} },
@@ -58,7 +58,7 @@ jest.mock('@engine/debug/GameDebuggerBridge', () => ({
 jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: {} }));
 jest.mock('@engine/audio/AudioEngine', () => ({
   AudioEngine: {
-    GetAudioEngine: () => null,
+    GetAudioEngine: (): null => null,
     GetSoundMode: () => 0,
     SetSoundMode: jest.fn(),
     ensureGameBusesAudible: jest.fn(),

@@ -78,9 +78,9 @@ describe("legacy animLoops frame cursors", () => {
       _quaternion: { x: 0, y: 0, z: 0, w: 1 },
     };
     const modelNode: any = {
-      position: { x: 0, y: 0, z: 0, copy: jest.fn(function(v){ this.x=v.x; this.y=v.y; this.z=v.z; return this; }), lerp: jest.fn() },
-      quaternion: { x: 0, y: 0, z: 0, w: 1, copy: jest.fn(function(v){ this.x=v.x; this.y=v.y; this.z=v.z; this.w=v.w; return this; }), slerp: jest.fn() },
-      scale: { x: 1, y: 1, z: 1, copy: jest.fn(function(v){ this.x=v.x; this.y=v.y; this.z=v.z; return this; }) },
+      position: { x: 0, y: 0, z: 0, copy: jest.fn(function(this: any, v: any){ this.x=v.x; this.y=v.y; this.z=v.z; return this; }), lerp: jest.fn() },
+      quaternion: { x: 0, y: 0, z: 0, w: 1, copy: jest.fn(function(this: any, v: any){ this.x=v.x; this.y=v.y; this.z=v.z; this.w=v.w; return this; }), slerp: jest.fn() },
+      scale: { x: 1, y: 1, z: 1, copy: jest.fn(function(this: any, v: any){ this.x=v.x; this.y=v.y; this.z=v.z; return this; }) },
     };
     (manager as any).model = {
       nodesById: [modelNode],

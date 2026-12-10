@@ -55,7 +55,7 @@ function makeDesk1Wok(headerPosition: Vector3): OdysseyWalkMesh {
     materialIndex: 7,
     walkIndex: 7,
     normal: zeroN(),
-    pointInFace2d(pt: Vector3){
+    pointInFace2d(this: any, pt: Vector3){
       const wm = (this as OdysseyFace3).walkmesh!;
       const v1 = wm.vertices[this.a];
       const v2 = wm.vertices[this.b];
@@ -207,7 +207,7 @@ describe("placeable desk footprint start-overlap escape", () => {
         new Vector3(plcPos.x - 2, plcPos.y - 1, -1),
         new Vector3(plcPos.x + 2, plcPos.y + 1, 2),
       ),
-      syncWalkmeshMatrix(){
+      syncWalkmeshMatrix(this: any){
         composeObjectWalkmeshLocalToWorld(
           wok.matrixWorld, this.position, this.rotation, headerPos
         );

@@ -5,7 +5,7 @@ import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { Vector3 } from "@math";
 
 const safeMock = jest.fn();
-const nonVisMock = jest.fn();
+const nonVisMock = jest.fn<(...args: any[]) => any>();
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {

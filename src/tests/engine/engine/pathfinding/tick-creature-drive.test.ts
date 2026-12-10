@@ -11,8 +11,8 @@ const probeDriveStepClearMock = jest.fn();
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    PartyManager: { party: [] },
-    module: undefined,
+    PartyManager: { party: [] as any[] },
+    module: undefined as any,
   },
 }));
 
@@ -38,7 +38,7 @@ jest.mock("@engine/pathfinding/nudge-friendlies", () => ({
 jest.mock("@engine/pathfinding/drive-step-clear", () => ({
   probeDriveStepClear: (...args: unknown[]) => probeDriveStepClearMock(...args),
   getDriveProbeCount: () => 0,
-  resetDriveProbeCount: () => undefined,
+  resetDriveProbeCount: (): undefined => undefined,
 }));
 
 jest.mock("@engine/movement/wall-slide", () => ({
@@ -51,7 +51,7 @@ jest.mock("@engine/movement/wall-slide", () => ({
     out.length = 0;
     out.push(new Vector3(-1, 0, 0));
   },
-  projectDesiredOntoNormals: () => undefined,
+  projectDesiredOntoNormals: (): undefined => undefined,
 }));
 
 import { driveResolveMoveTarget } from "@engine/pathfinding/tick-creature-drive";

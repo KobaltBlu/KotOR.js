@@ -873,7 +873,7 @@ export class NWScriptControlNodeToASTConverter {
         }
         return undefined;
       case 'if':
-        return this.firstBasicBlock(node.condition) ?? this.firstBasicBlock(node.thenBody);
+        return this.firstBasicBlock(node.condition) ?? this.firstBasicBlock(node.body);
       case 'if_else':
         return this.firstBasicBlock(node.condition) ?? this.firstBasicBlock(node.thenBody);
       case 'while':

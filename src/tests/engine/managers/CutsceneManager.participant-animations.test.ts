@@ -9,7 +9,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     GameKey: 'KOTOR',
     TwoDAManager: { datatables: new Map() },
-    PartyManager: { party: [] },
+    PartyManager: { party: [] as any[] },
     MenuManager: {},
     VideoEffectManager: { SetVideoEffect: jest.fn() },
     FadeOverlayManager: {

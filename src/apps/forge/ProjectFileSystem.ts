@@ -707,14 +707,18 @@ export class ProjectFileSystem {
       return false;
     }
     return new Promise<boolean>((resolve) => {
-      fs.rmdir(path.join(this.rootDirectoryPath, rel), { recursive: !!opts.recursive } as fs.RmDirOptions, (err) => {
+      const done = (err: NodeJS.ErrnoException | null) => {
         if(err){
           console.error(err);
           resolve(false);
           return;
         }
         resolve(true);
-      });
+      };
+      const target = path.join(this.rootDirectoryPath, rel);
+      // rmdir no longer takes `recursive`; rm does, and rmdir still refuses a folder with files in it.
+      if(opts.recursive) fs.rm(target, { recursive: true }, done);
+      else fs.rmdir(target, done);
     });
   }
 

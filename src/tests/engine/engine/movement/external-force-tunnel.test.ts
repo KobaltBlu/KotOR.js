@@ -8,7 +8,7 @@ import { Vector3 } from "@math";
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     PartyManager: { party: [] as unknown[] },
-    module: undefined,
+    module: undefined as any,
     debug: {},
   },
 }));
@@ -34,7 +34,7 @@ jest.mock("@engine/movement/movement-committer", () => ({
 
 jest.mock("@engine/movement/creature-movement-state", () => ({
   setMovementAuthority: jest.fn(),
-  ensureMovementState: () => ({
+  ensureMovementState: (): any => ({
     blockingObject: undefined,
     lastBlockingObject: undefined,
     collisionTime: 0,
@@ -42,7 +42,7 @@ jest.mock("@engine/movement/creature-movement-state", () => ({
   }),
 }));
 
-const testStaticMovementMock = jest.fn();
+const testStaticMovementMock = jest.fn<(...args: any[]) => any>();
 const testCreatureMovementMock = jest.fn();
 const findWalkableAttachmentAtMock = jest.fn();
 

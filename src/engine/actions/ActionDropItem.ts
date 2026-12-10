@@ -47,7 +47,7 @@ export class ActionDropItem extends Action {
 
     let dropped: Item;
     if(GameState.PartyManager.party.indexOf(this.owner) >= 0){
-      dropped = GameState.InventoryManager.removeItem(oItem, 1) as Item;
+      dropped = GameState.InventoryManager.removeItem(oItem, 1);
     }else{
       dropped = this.owner.removeItem(oItem, 1);
     }

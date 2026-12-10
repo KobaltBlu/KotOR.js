@@ -18,7 +18,7 @@ const mockGameState = {
       { x: -1.5, y: 0.8 },
     ],
     GetFollowPosition: () => new Vector3(2, 0, 0),
-    teleportFollowForward: () => false,
+    teleportFollowForward: (..._args: any[]): boolean => false,
   },
   SWRuleSet: {
     ranges: {
@@ -26,7 +26,7 @@ const mockGameState = {
       15: { primaryRange: 8.0 },
     },
   },
-  GameObjectManager: { GetObjectById: () => undefined },
+  GameObjectManager: { GetObjectById: (): undefined => undefined },
   module: undefined as undefined,
   ActionFactory: {
     ActionJumpToPoint: class {
@@ -95,7 +95,7 @@ describe("ActionFollowLeader locomotion facing", () => {
       rotation: { z: 0 },
       area: {
         id: 1,
-        creatures: [],
+        creatures: [] as any[],
         isPointWalkable: () => true,
         getNearestWalkablePoint: (p: Vector3) => p.clone(),
       },
@@ -108,7 +108,7 @@ describe("ActionFollowLeader locomotion facing", () => {
       force: 0,
       speed: 0,
       walk: false,
-      moveDirOverride: undefined,
+      moveDirOverride: undefined as any,
       helperColor: 0,
       forceVector: new Vector3(),
       actionQueue: { addFront: jest.fn() },
@@ -205,6 +205,7 @@ describe("ActionFollowLeader locomotion facing", () => {
       .spyOn(partyFollowPath, "advancePointOnPath")
       .mockImplementation((_budget, _slot, _sample, out) => {
         out.copy(follower.position);
+        return 0;
       });
     const lateralSpy = jest
       .spyOn(partyFollowPath, "applyFormationLateral")

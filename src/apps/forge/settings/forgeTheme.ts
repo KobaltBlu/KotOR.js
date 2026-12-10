@@ -753,7 +753,7 @@ export function forgeThemeFileName(name: string): string {
  * File System Access picker extensions may only be "." plus A–Z / 0–9.
  * Keep suggesting `*.forge-theme.json`; the dialog matches on the trailing `.json`.
  */
-const FORGE_THEME_FILE_PICKER_TYPES = [{
+const FORGE_THEME_FILE_PICKER_TYPES: FilePickerAcceptType[] = [{
   description: "Forge Color Theme",
   accept: { "application/json": [".json"] },
 }];

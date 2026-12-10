@@ -14,7 +14,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       getCurrentPlayer: jest.fn(),
     },
     FactionManager: {
-      GetReputation: (...args: unknown[]) => getReputation(...args),
+      GetReputation: (...args: unknown[]) => getReputation(...(args as Parameters<typeof getReputation>)),
     },
   },
 }));

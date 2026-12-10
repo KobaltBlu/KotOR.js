@@ -141,7 +141,8 @@ export class ActionDialogObject extends Action {
       const epoch = GameState.CutsceneManager.conversationEpoch;
       this.target.onDialog(this.owner, -1, this.conversation);
       if(
-        GameState.Mode == EngineMode.DIALOG ||
+        // onDialog may have switched the mode, so don't trust the narrowing from above.
+        (GameState.Mode as EngineMode) == EngineMode.DIALOG ||
         GameState.CutsceneManager?.active ||
         GameState.CutsceneManager.conversationEpoch !== epoch
       ){

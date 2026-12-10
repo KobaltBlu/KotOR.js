@@ -5,22 +5,22 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 
-const mockStaticDetailed = jest.fn(() => ({ clear: true as boolean, blockingObjectId: undefined as number | undefined }));
+const mockStaticDetailed = jest.fn((..._args: any[]) => ({ clear: true as boolean, blockingObjectId: undefined as number | undefined }));
 const mockCapsule = jest.fn(() => ({ clear: true }));
 const mockGetObjectById = jest.fn(() => undefined);
 
 jest.mock("@engine/pathfinding/static-walk-blockers", () => ({
-  isStaticWalkClearDetailed: (...args: unknown[]) => mockStaticDetailed(...args),
+  isStaticWalkClearDetailed: (...args: unknown[]) => mockStaticDetailed(...(args as Parameters<typeof mockStaticDetailed>)),
 }));
 
 jest.mock("@engine/pathfinding/creature-capsule-clear", () => ({
-  isCreatureCapsuleClear: (...args: unknown[]) => mockCapsule(...args),
+  isCreatureCapsuleClear: (...args: unknown[]) => mockCapsule(...(args as Parameters<typeof mockCapsule>)),
 }));
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
-    GameObjectManager: { GetObjectById: (...args: unknown[]) => mockGetObjectById(...args) },
-    PartyManager: { party: [] },
+    GameObjectManager: { GetObjectById: (...args: unknown[]) => mockGetObjectById(...(args as Parameters<typeof mockGetObjectById>)) },
+    PartyManager: { party: [] as any[] },
   },
 }));
 

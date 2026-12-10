@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    TwoDAManager: { datatables: { get: () => undefined } },
+    TwoDAManager: { datatables: { get: (): undefined => undefined } },
   },
 }));
 
