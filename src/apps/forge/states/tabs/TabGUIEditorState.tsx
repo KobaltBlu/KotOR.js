@@ -658,12 +658,13 @@ export class TabGUIEditorState extends TabState {
     }
 
     this.menu = new KotOR.GameMenu();
-    this.menu.voidFill = true;
+    // The editor shows the layout on the viewport's own background, not the in-game menu void.
+    this.menu.voidFill = false;
     this.menu.bVisible = true;
     this.menu.context = this.ui3DRenderer;
     await this.menu.loadBackground();
     await this.menu.buildMenu(this.gff);
-    // menuGroup includes void/background sprites + the root panel widget
+    // menuGroup holds the background sprite (if any) and the root panel widget
     this.ui3DRenderer.scene.add(this.menu.menuGroup);
     if (this.canvasScale !== 1) {
       this.setCanvasScale(this.canvasScale);
