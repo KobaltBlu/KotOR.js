@@ -3,6 +3,7 @@ import waypointImage from "@assets/forge/images/module-editor/waypoint.png";
 import waypointNoteImage from "@assets/forge/images/module-editor/waypoint-note.png";
 import triggerImage from "@assets/forge/images/module-editor/trigger.png";
 import encounterImage from "@assets/forge/images/module-editor/encounter.png";
+import soundImage from "@assets/forge/images/module-editor/sound.png";
 
 /** An editor sprite: its image and the image's width over height. */
 export interface MarkerSprite {
@@ -16,6 +17,7 @@ export const WAYPOINT_SPRITE: MarkerSprite = { image: waypointImage, aspect: 380
 export const WAYPOINT_NOTE_SPRITE: MarkerSprite = { image: waypointNoteImage, aspect: 381 / 512 };
 export const TRIGGER_SPRITE: MarkerSprite = { image: triggerImage, aspect: 512 / 275 };
 export const ENCOUNTER_SPRITE: MarkerSprite = { image: encounterImage, aspect: 512 / 356 };
+export const SOUND_SPRITE: MarkerSprite = { image: soundImage, aspect: 1 };
 
 /** How high a trigger or encounter's icon floats over its area, in metres. */
 export const POLYGON_ICON_LIFT = 1;

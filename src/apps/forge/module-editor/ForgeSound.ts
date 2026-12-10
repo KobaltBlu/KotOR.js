@@ -1,20 +1,23 @@
 import { ForgeGameObject, linearHex } from "@apps/forge/module-editor/ForgeGameObject";
 import * as KotOR from "@apps/forge/KotOR";
-import { Matrix4, Vector3 } from "@math";
+import { Vector3 } from "@math";
+import { HIGHLIGHT_SELECTED_COLOR } from "@apps/forge/module-editor/kernel/highlightColors";
+import { SOUND_SPRITE } from "@apps/forge/module-editor/markerSprites";
 
 const SOUND_HELPER = 'sound-helper';
-/** The emitter: a small solid core, with an outline that takes the selection colour. */
-const CORE_SHAPE: KotOR.MarkerShape = { kind: 'sphere', radius: 0.12, widthSegments: 12, heightSegments: 8 };
-const OUTLINE_RADIUS = 0.2;
-const OUTLINE_SHAPE: KotOR.MarkerShape = { kind: 'sphere', radius: OUTLINE_RADIUS, widthSegments: 8, heightSegments: 4 };
-/** Rings around the core that mark it as something heard. */
-const WAVE_RADII = [0.3, 0.42];
+/** The emitter's icon, standing square to the camera at the height it plays, in metres. */
+const SOUND_SPRITE_SIZE = 0.6;
+const HALF_SPRITE = SOUND_SPRITE_SIZE / 2;
+/** The ring drawn around the icon while it is selected. */
+const SELECTED_RING_RADIUS = HALF_SPRITE * 1.08;
 /** Heard from a place: its range is drawn. */
 const SOUND_COLOR_POSITIONAL = 0xaa66ff;
 /** Heard all over the area: no range to draw. */
 const SOUND_COLOR_AREA = 0x33ccbb;
 /** Not playing when the module starts. */
 const SOUND_COLOR_INACTIVE = 0x808080;
+/** The icon's tint while the sound is not playing when the module starts. */
+const SPRITE_TINT_INACTIVE = 0x707070;
 const RANGE_SEGMENTS = 64;
 
 const _point = new Vector3();
@@ -252,7 +255,7 @@ export class ForgeSound extends ForgeGameObject {
    */
   private placeHelper(){
     const z = this.elevation || 0;
-    this.setHelperBounds(SOUND_HELPER, [-OUTLINE_RADIUS, -OUTLINE_RADIUS, z - OUTLINE_RADIUS], [OUTLINE_RADIUS, OUTLINE_RADIUS, z + OUTLINE_RADIUS]);
+    this.setHelperBounds(SOUND_HELPER, [-HALF_SPRITE, -HALF_SPRITE, z - HALF_SPRITE], [HALF_SPRITE, HALF_SPRITE, z + HALF_SPRITE]);
     this.updateBoundingBox();
   }
 
@@ -268,17 +271,17 @@ export class ForgeSound extends ForgeGameObject {
     return { min, max: Math.max(min, this.maxDistance > 0 ? this.maxDistance : min) };
   }
 
+  /** A speaker icon at the height it plays, greyed while it does not play when the module starts. */
   gpuMarkers(): KotOR.ForgeMarker[] {
-    const local = new Matrix4().makeTranslation(0, 0, this.elevation || 0);
-    const outline = this.helperMarker(SOUND_HELPER, OUTLINE_SHAPE, linearHex(this.soundColor()), local);
-    if(!outline) return [];
-    const core: KotOR.ForgeMarker = { ...outline, id: `${this.uuid}:core`, shape: CORE_SHAPE, wireframe: false };
-    return [core, { ...outline, id: `${this.uuid}:outline` }];
+    if(!this.container.getObjectByName(SOUND_HELPER)) return [];
+    const marker = this.spriteMarker(SOUND_SPRITE, SOUND_SPRITE_SIZE, { x: 0, y: 0, z: this.elevation || 0 }, { centred: true });
+    if(!marker) return [];
+    return [{ ...marker, color: this.active ? 0xffffff : SPRITE_TINT_INACTIVE }];
   }
 
   /**
-   * Where it is heard from, drawn at the height it plays: rings around the
-   * core, the hearing range as flat rings (min bright, max dim), a stem down
+   * Where it is heard from, drawn at the height it plays: a ring around the
+   * icon while selected, the hearing range as flat rings (min bright, max dim), a stem down
    * to its position when Elevation lifts it and, while selected, the range
    * as a sphere and the box it plays at random within.
    */
@@ -308,7 +311,7 @@ export class ForgeSound extends ForgeGameObject {
     if(Math.abs(oz - base.z) > 0.01){
       lines.segment(ox, oy, base.z, ox, oy, oz, faint);
     }
-    for(const radius of WAVE_RADII) circle(radius, bright);
+    if(selected) this.selectedRing(lines, ox, oy, oz);
 
     // A sound heard all over the area has no range to show.
     if(!this.positional) return;
@@ -326,6 +329,25 @@ export class ForgeSound extends ForgeGameObject {
         new Vector3(ox - rx, oy - ry, oz), new Vector3(ox + rx, oy - ry, oz),
         new Vector3(ox + rx, oy + ry, oz), new Vector3(ox - rx, oy + ry, oz),
       ], bright);
+    }
+  }
+
+  /** A circle around the icon, square to the camera like the icon itself. */
+  private selectedRing(lines: KotOR.LineBuilder, x: number, y: number, z: number): void {
+    const camera: KotOR.Gpu.Node | null | undefined = this.context?.currentCamera;
+    if(!camera) return;
+    camera.updateWorldMatrix(true, false);
+    const e = camera.matrixWorld.elements;
+    const right = new Vector3(e[0], e[1], e[2]).normalize();
+    const up = new Vector3(e[4], e[5], e[6]).normalize();
+    const hex = linearHex(HIGHLIGHT_SELECTED_COLOR);
+    let px = 0, py = 0, pz = 0;
+    for(let i = 0; i <= RANGE_SEGMENTS; i++){
+      const a = (i / RANGE_SEGMENTS) * Math.PI * 2;
+      const c = Math.cos(a) * SELECTED_RING_RADIUS, s = Math.sin(a) * SELECTED_RING_RADIUS;
+      const nx = x + right.x * c + up.x * s, ny = y + right.y * c + up.y * s, nz = z + right.z * c + up.z * s;
+      if(i) lines.segment(px, py, pz, nx, ny, nz, hex);
+      px = nx; py = ny; pz = nz;
     }
   }
 
