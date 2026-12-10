@@ -8,6 +8,7 @@ import type { ContextMenuItem } from "@apps/forge/components/common/ContextMenu"
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { NodePropertiesPanel } from "@apps/forge/components/tabs/tab-model-viewer/panels/NodePropertiesPanel";
 import { ModelSection } from "@apps/forge/components/tabs/tab-model-viewer/panels/ModelSection";
+import { CutSection } from "@apps/forge/components/tabs/tab-model-viewer/panels/CutSection";
 
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeSelect, ForgeInput } from "@apps/forge/components/ui";
@@ -201,6 +202,7 @@ export const ModelViewerSidebarComponent = function(props: any){
       </div>
       <div className="mvp-properties-scroll">
         <ModelSection tab={tab} />
+        <CutSection tab={tab} />
         {selectedNode && selectedModelNode ? (
           <NodePropertiesPanel
             node={selectedNode}
