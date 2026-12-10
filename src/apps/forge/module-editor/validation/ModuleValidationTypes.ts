@@ -50,6 +50,7 @@ export interface ValidationIssue {
  * - `delete-objects`: remove the issue's objects.
  * - `create-layout`: build the area's LYT and VIS from its rooms.
  * - `compile-scripts`: compile the project's scripts.
+ * - `copy-blueprint`: copy a blueprint from a module archive into the project, under the same name.
  */
 export type ValidationFix =
   | { kind: "rename-tags"; label: string; renames: Map<ForgeGameObject, string> }
@@ -58,7 +59,8 @@ export type ValidationFix =
   | { kind: "compile-scripts"; label: string }
   | { kind: "edit-path"; label: string }
   | { kind: "generate-path"; label: string }
-  | { kind: "generate-map"; label: string };
+  | { kind: "generate-map"; label: string }
+  | { kind: "copy-blueprint"; label: string; resref: string; ext: string };
 
 export interface ValidationReport {
   issues: ValidationIssue[];

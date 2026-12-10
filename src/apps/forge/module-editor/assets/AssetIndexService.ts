@@ -175,11 +175,14 @@ export class AssetIndexService extends EventListenerModel {
     } catch {
       return out;
     }
-    for (const entry of entries) {
-      const rel = dir ? `${dir}/${entry}` : entry;
+    for (const raw of entries) {
+      // The project lists paths from its root (blueprints/x.utp), not names in `dir`.
+      const entry = String(raw || "").replace(/\\/g, "/");
+      const rel = !dir || entry.startsWith(`${dir}/`) ? entry : `${dir}/${entry}`;
+      const name = rel.split("/").pop() || rel;
       const isDir = await ProjectFileSystem.isDirectory(rel).catch(() => false);
       if (isDir) {
-        if (entry === ".forge" || entry === "node_modules") continue;
+        if (name === ".forge" || name === "node_modules") continue;
         out.push(...(await this.listProjectFilesRecursive(rel)));
       } else {
         out.push(rel.replace(/\\/g, "/"));

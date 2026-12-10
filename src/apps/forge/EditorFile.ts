@@ -896,8 +896,27 @@ export class EditorFile extends EventListenerModel {
     if(ok){
       this.buffer = data;
       this.unsaved_changes = false;
+      EditorFile.notifyWritten(this);
     }
     return ok;
+  }
+
+  private static writtenListeners = new Set<(file: EditorFile) => void>();
+
+  /** Hear about each file saved (a blueprint, say, so objects using it can update). Returns the way to stop. */
+  static onWritten(listener: (file: EditorFile) => void): () => void {
+    EditorFile.writtenListeners.add(listener);
+    return () => { EditorFile.writtenListeners.delete(listener); };
+  }
+
+  private static notifyWritten(file: EditorFile): void {
+    for(const listener of [...EditorFile.writtenListeners]){
+      try{
+        listener(file);
+      }catch(e){
+        console.warn('A file-saved listener failed', e);
+      }
+    }
   }
 
   /**

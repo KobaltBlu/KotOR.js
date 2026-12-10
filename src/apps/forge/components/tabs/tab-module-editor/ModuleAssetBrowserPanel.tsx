@@ -4,6 +4,8 @@ import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEdit
 import { GameObjectType, TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 import { BlueprintBrowserThumbnail } from "@apps/forge/components/modal/BlueprintBrowserThumbnail";
 import type { BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
+import { useContextMenu } from "@apps/forge/components/common/ContextMenu";
+import { isBlueprintExt } from "@apps/forge/module-editor/blueprints/blueprintClone";
 
 export interface ModuleAssetBrowserPanelProps {
   tab: TabModuleEditorState;
@@ -86,6 +88,18 @@ export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = (
   // Dropped outside the viewport, or cancelled with Esc: nothing to place.
   const onDragEnd = () => tab.cancelAssetDrag();
 
+  const { showContextMenu, ContextMenuComponent } = useContextMenu();
+  const onContextMenu = (event: React.MouseEvent, entry: AssetIndexEntry) => {
+    const ext = entry.extension;
+    if (!isBlueprintExt(ext)) return;
+    event.preventDefault();
+    showContextMenu(event.clientX, event.clientY, [
+      { id: "asset-place", label: "Place", onClick: () => onPlace(entry) },
+      { id: "asset-edit", label: "Edit Blueprint", onClick: () => { void tab.editBlueprintByName(entry.resref, ext); } },
+      { id: "asset-clone", label: "Clone…", onClick: () => { void tab.cloneBlueprintToPlace(entry.resref, ext); } },
+    ]);
+  };
+
   const onPlace = (entry: AssetIndexEntry) => {
     const type = gameObjectTypeForExt(entry.extension);
     if (!type) return;
@@ -134,7 +148,8 @@ export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = (
               // While placing, one click switches blueprint, like a palette.
               onClick={() => { if (placing) onPlace(entry); }}
               onDoubleClick={() => onPlace(entry)}
-              title={`${entry.resref}.${entry.extension} (${entry.origin}) — drag into the scene or double-click to place${placing ? "; click to switch to it" : ""}`}
+              onContextMenu={(e) => onContextMenu(e, entry)}
+              title={`${entry.resref}.${entry.extension} (${entry.origin}) — drag into the scene or double-click to place${placing ? "; click to switch to it" : ""}; right-click to edit or clone`}
             >
               <BlueprintBrowserThumbnail
                 type={entry.extension as BlueprintType}
@@ -157,6 +172,7 @@ export const ModuleAssetBrowserPanel: React.FC<ModuleAssetBrowserPanelProps> = (
           Showing {MAX_LISTED} of {filtered.length}. Search to narrow the list.
         </div>
       ) : null}
+      {ContextMenuComponent}
       {filtered.length === 0 ? (
         <div className="module-asset-browser__empty">No matching assets. Refresh after opening a project.</div>
       ) : null}

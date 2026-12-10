@@ -170,6 +170,14 @@ export const ModalBlueprintBrowser = (props: BaseModalProps) => {
                   {blueprint.localizedName && blueprint.localizedName !== blueprint.resref && (
                     <div className="blueprint-browser-localized-name">{blueprint.localizedName}</div>
                   )}
+                  {modal.onBlueprintClone ? (
+                    <button
+                      type="button"
+                      className="forge-btn forge-btn--sm blueprint-browser-clone"
+                      title={`Clone ${blueprint.resref} into the project under a name of its own, to change it`}
+                      onClick={(e) => { e.stopPropagation(); modal.cloneBlueprint(blueprint); }}
+                    >Clone…</button>
+                  ) : null}
                 </div>
               ))
             )}

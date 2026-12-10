@@ -10,7 +10,7 @@ import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ModalState } from "@apps/forge/states/modal/ModalState";
 import { ModalItemBrowserState, ModalItemBrowserOptions, UTIItem } from "@apps/forge/states/modal/ModalItemBrowserState";
-import { ModalBlueprintBrowserState, BlueprintType, BlueprintItem } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
+import { ModalBlueprintBrowserState, BlueprintType, BlueprintItem, BlueprintBrowserOptions } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import { ModalScriptBrowserState } from "@apps/forge/states/modal/ModalScriptBrowserState";
 import { ModalResRefBrowserState, ResRefKind, RESREF_KIND_SPEC } from "@apps/forge/states/modal/ModalResRefBrowserState";
 import { ModalResRefPromptState, ModalResRefPromptOptions } from "@apps/forge/states/modal/ModalResRefPromptState";
@@ -56,7 +56,8 @@ export function openItemBrowser(
 export function openBlueprintBrowser(
   blueprintType: BlueprintType,
   onBlueprintSelect?: (blueprint: BlueprintItem, type: BlueprintType) => void,
-  initial?: string
+  initial?: string,
+  options?: BlueprintBrowserOptions
 ): void {
   if (catalogNeedsResRefPrompt(ForgeState.hasGameData) && !ProjectFileSystem.hasRoot()) {
     promptResRef({
@@ -67,7 +68,7 @@ export function openBlueprintBrowser(
     });
     return;
   }
-  present(new ModalBlueprintBrowserState(blueprintType, onBlueprintSelect));
+  present(new ModalBlueprintBrowserState(blueprintType, onBlueprintSelect, options));
 }
 
 export function openScriptBrowser(onSelect: (resref: string) => void, initial?: string): void {
