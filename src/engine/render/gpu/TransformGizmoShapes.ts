@@ -73,7 +73,10 @@ export function transformGizmoPickShapes(
       if (!shown[i]) continue;
       shapes.push({ axis: names[i], segments: ring(axes[(i + 1) % 3], axes[(i + 2) % 3], 0.5) });
     }
-    shapes.push({ axis: 'E', segments: ring([right.x, right.y, right.z], [up.x, up.y, up.z], 0.75) });
+    // The view ring turns about the camera's line of sight, so it only exists when every axis is free.
+    if (shown[0] && shown[1] && shown[2]) {
+      shapes.push({ axis: 'E', segments: ring([right.x, right.y, right.z], [up.x, up.y, up.z], 0.75) });
+    }
     return shapes;
   }
   for (let i = 0; i < 3; i++) {

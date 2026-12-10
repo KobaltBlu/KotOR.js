@@ -201,7 +201,10 @@ export class LineBuilder {
         const u = axes[(i + 1) % 3], v = axes[(i + 2) % 3];
         this.circle(c, u, v, 0.5 * unit, colorOf(i), 48);
       }
-      this.circle(c, view[0], view[1], 0.75 * unit, hot('E') ? HIGHLIGHT : 0x808000, 48);
+      // Same rule as the pick shapes: no view ring while any axis is locked.
+      if (shown[0] && shown[1] && shown[2]) {
+        this.circle(c, view[0], view[1], 0.75 * unit, hot('E') ? HIGHLIGHT : 0x808000, 48);
+      }
       return;
     }
     for (let i = 0; i < 3; i++) {
