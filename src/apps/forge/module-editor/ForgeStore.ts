@@ -1,9 +1,11 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 import * as KotOR from "@apps/forge/KotOR";
-import { Matrix4 } from "@math";
+import { STORE_SPRITE } from "@apps/forge/module-editor/markerSprites";
 
-const STORE_HELPER_LOCAL = new Matrix4().makeTranslation(0, 0, 0.325);
+const STORE_SPRITE_HEIGHT = 0.8;
+const STORE_RING_RADIUS = 0.45;
+const STORE_COLOR = 0xffbb33;
 
 export interface StoreItemEntry {
   inventoryRes: string;
@@ -125,14 +127,21 @@ export class ForgeStore extends ForgeGameObject {
 
   async load(){
     if(!this.container.getObjectByName('store-helper')){
-      this.setHelperBounds('store-helper', [-0.325, -0.325, 0], [0.325, 0.325, 0.65]);
+      this.setHelperBounds('store-helper', [-STORE_RING_RADIUS, -STORE_RING_RADIUS, 0], [STORE_RING_RADIUS, STORE_RING_RADIUS, STORE_SPRITE_HEIGHT]);
     }
     this.updateBoundingBox();
   }
 
+  /** A merchant stall standing on the point (a store has no model in the game). */
   gpuMarkers(): KotOR.ForgeMarker[] {
-    const marker = this.helperMarker('store-helper', { kind: 'box', x: 0.65, y: 0.65, z: 0.65 }, 0xffbb33, STORE_HELPER_LOCAL);
+    if(!this.container.getObjectByName('store-helper')) return [];
+    const marker = this.spriteMarker(STORE_SPRITE, STORE_SPRITE_HEIGHT, { x: 0, y: 0, z: 0 });
     return marker ? [marker] : [];
+  }
+
+  gpuOutline(lines: KotOR.LineBuilder, selected = false): void {
+    if(!this.container.getObjectByName('store-helper')) return;
+    this.groundRing(lines, STORE_RING_RADIUS, STORE_COLOR, selected);
   }
 
   getGITInstance(): KotOR.GFFStruct { 

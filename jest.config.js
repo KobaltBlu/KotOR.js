@@ -20,6 +20,7 @@ module.exports = {
   transform: {
     // WGSL shader sources are imported as plain strings (webpack asset/source).
     '\\.wgsl$': '<rootDir>/jest-raw-transform.js',
+    '\\.(png|jpe?g|gif|svg)$': '<rootDir>/jest-file-transform.js',
     '^.+\\.tsx?$': [
       'ts-jest',
       {

@@ -75,6 +75,7 @@ import { nextRoomName, projectRoomModels } from "@apps/forge/module-editor/room/
 import { recordRoomSources } from "@apps/forge/module-editor/room/roomSources";
 import spawnGroundImage from "@assets/forge/images/module-editor/spawn-ground.png";
 import spawnPlayerImage from "@assets/forge/images/module-editor/spawn-player.png";
+import { cameraFacingMatrix } from "@apps/forge/module-editor/markerSprites";
 
 export { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 
@@ -796,7 +797,7 @@ export class TabModuleEditorState extends TabState {
       this.drawPathLinks(lines);
       this.drawRoomDoorways(lines);
       const area = this.module?.area;
-      for(const object of [...(area?.triggers || []), ...(area?.encounters || []), ...(area?.sounds || [])]){
+      for(const object of [...(area?.triggers || []), ...(area?.encounters || []), ...(area?.sounds || []), ...(area?.waypoints || []), ...(area?.stores || [])]){
         object.gpuOutline(lines, this.selectedGameObjects.includes(object));
       }
     });
@@ -894,18 +895,12 @@ export class TabModuleEditorState extends TabState {
     const camera = this.ui3DRenderer?.currentCamera;
     if(camera){
       camera.updateWorldMatrix(true, false);
-      const m = camera.matrixWorld.elements;
-      const axis = (i: number) => {
-        const len = Math.hypot(m[i], m[i + 1], m[i + 2]) || 1;
-        return [m[i] / len, m[i + 1] / len, m[i + 2] / len];
-      };
-      // The camera's right, up and back: the figure stays flat to the view, standing on its feet.
-      const [rx, ry, rz] = axis(0), [ux, uy, uz] = axis(4), [bx, by, bz] = axis(8);
+      // The figure stays flat to the view, standing on its feet.
       markers.push({
         key: entry,
         id: 'module-entry-figure',
         shape: { kind: 'quad', width: ENTRY_FIGURE_HEIGHT * ENTRY_FIGURE_ASPECT, height: ENTRY_FIGURE_HEIGHT, originY: 0 },
-        matrix: [rx, ry, rz, 0, ux, uy, uz, 0, bx, by, bz, 0, x, y, z, 1],
+        matrix: cameraFacingMatrix(camera.matrixWorld.elements, x, y, z),
         color: 0xffffff,
         image: spawnPlayerImage,
         alphaTest: 0.02,

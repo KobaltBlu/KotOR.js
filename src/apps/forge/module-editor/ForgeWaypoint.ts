@@ -1,10 +1,12 @@
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 import * as KotOR from "@apps/forge/KotOR";
-import { Matrix4 } from "@math";
+import { WAYPOINT_NOTE_SPRITE, WAYPOINT_SPRITE } from "@apps/forge/module-editor/markerSprites";
 
-/** The waypoint cone: stood up along +Z, its base on the ground. */
-const WAYPOINT_HELPER_LOCAL = new Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 0, 0.3);
+/** The pin's height in metres; its tip rests on the point. */
+const WAYPOINT_PIN_HEIGHT = 0.8;
+const WAYPOINT_RING_RADIUS = 0.3;
+const WAYPOINT_COLOR = 0x44aaff;
 
 export class ForgeWaypoint extends ForgeGameObject {
   //GIT Instance Properties
@@ -103,14 +105,23 @@ export class ForgeWaypoint extends ForgeGameObject {
 
   async load(){
     if(!this.container.getObjectByName('waypoint-helper')){
-      this.setHelperBounds('waypoint-helper', [-0.2, -0.2, 0], [0.2, 0.2, 0.6]);
+      this.setHelperBounds('waypoint-helper', [-WAYPOINT_RING_RADIUS, -WAYPOINT_RING_RADIUS, 0], [WAYPOINT_RING_RADIUS, WAYPOINT_RING_RADIUS, WAYPOINT_PIN_HEIGHT]);
     }
     this.updateBoundingBox();
   }
 
+  /** A pin standing on the point, its note style when the waypoint shows a map note. */
   gpuMarkers(): KotOR.ForgeMarker[] {
-    const marker = this.helperMarker('waypoint-helper', { kind: 'cone', radius: 0.2, height: 0.6, segments: 12 }, 0x44aaff, WAYPOINT_HELPER_LOCAL);
+    if(!this.container.getObjectByName('waypoint-helper')) return [];
+    const sprite = this.hasMapNote ? WAYPOINT_NOTE_SPRITE : WAYPOINT_SPRITE;
+    const marker = this.spriteMarker(sprite, WAYPOINT_PIN_HEIGHT, { x: 0, y: 0, z: 0 });
     return marker ? [marker] : [];
+  }
+
+  /** A ring on the ground with an arrow along the facing. */
+  gpuOutline(lines: KotOR.LineBuilder, selected = false): void {
+    if(!this.container.getObjectByName('waypoint-helper')) return;
+    this.groundRing(lines, WAYPOINT_RING_RADIUS, WAYPOINT_COLOR, selected, true);
   }
 
   getGITInstance(): KotOR.GFFStruct {
