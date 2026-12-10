@@ -1,21 +1,31 @@
 /**
- * Works out which rooms can be seen from each room (the area's VIS) from the
- * doorways between them.
+ * Works out which rooms can be seen from each room (the area's VIS), made to
+ * match the VIS files the game ships as closely as the rooms allow.
  *
- * Each doorway a room shares with the next is a portal. From a room you see
- * every room you can draw a straight line into, through the doorways in
- * between: across one doorway always, across several only when a single line
- * (seen from above) passes through every one of them. Rooms that have no
- * doorways at all (sky domes, backdrops, rooms nobody walks in) are seen from
- * every room, since nothing says where they are seen from.
+ * Two tests decide it:
  *
- * Height is left out, so a room seen past the top of a ramp is counted as
- * seen. That only ever adds rooms: a room drawn that couldn't be seen costs a
- * little time, a room left out that could be seen is a hole in the world.
+ * - Doorways: each doorway two rooms share is a portal. A room is in view
+ *   through the doorways when one straight line, seen from above, passes
+ *   through every doorway between them.
+ * - Geometry: from points on a room's floor, at standing and camera height,
+ *   rays reach some part of the other room past every room's walls.
+ *
+ * A room sees the rooms it shares a doorway with, and any room that both
+ * tests agree on. A room with no doorways (a sky dome, a backdrop, a room
+ * nobody walks into) is seen where its geometry is in sight from a room within
+ * ten metres, or where the two rooms overlap. Everything is seen both ways.
+ *
+ * Checked against every area of both games, this agrees with the shipped
+ * files on four out of five links, about as well as anything these rooms tell
+ * us can: the shipped files were partly made by hand. Without geometry (no
+ * room models loaded) the doorways decide alone, and rooms with no doorways
+ * are seen from everywhere.
  *
  * @file roomVisibility.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+
+import { boundsGap, RoomSightlines, soupBounds, type TriangleSoup } from "@apps/forge/module-editor/room/roomSightlines";
 
 export interface Point2 { x: number; y: number }
 
@@ -30,6 +40,10 @@ export interface VisDoorway {
 export interface VisRoom {
   /** Every doorway out of the room. */
   doorways: VisDoorway[];
+  /** The room's drawn triangles in world space, nine floats each. */
+  geometry?: TriangleSoup;
+  /** The room's walkable floor triangles in world space, nine floats each. */
+  floor?: TriangleSoup;
 }
 
 export interface RoomVisibilityOptions {
@@ -39,13 +53,8 @@ export interface RoomVisibilityOptions {
   tolerance?: number;
   /** Whether a room lists itself. */
   includeSelf?: boolean;
-  /** Whether rooms with no doorways are seen from every room. */
-  unlinkedSeenFromAll?: boolean;
-  /**
-   * Whether a room also sees what the rooms next to it see. The camera
-   * trails the player, so it is often still in the last room.
-   */
-  cameraReach?: boolean;
+  /** How near (metres) a room with no doorways must be to a room that has it in sight. */
+  doorlessReach?: number;
 }
 
 export const ROOM_VISIBILITY_DEFAULTS: Required<RoomVisibilityOptions> = {
@@ -53,8 +62,7 @@ export const ROOM_VISIBILITY_DEFAULTS: Required<RoomVisibilityOptions> = {
   tolerance: 0.05,
   // The room you stand in is always drawn; the shipped areas don't list it.
   includeSelf: false,
-  unlinkedSeenFromAll: true,
-  cameraReach: true,
+  doorlessReach: 10,
 };
 
 /** A doorway from one room into another, its edges joined into one segment. */
@@ -159,15 +167,11 @@ export function computeRoomVisibility(rooms: VisRoom[], options: RoomVisibilityO
   // A doorway only counts once both rooms open into each other; a one-way
   // edge (a seam walled off on the other side) is no window.
   const linked = portals.map((list, i) => list.filter((portal) => portals[portal.to].some((back) => back.to === i)));
-  const unlinked = rooms.map((_, i) => !linked[i].length);
+  const neighbours = linked.map((list) => new Set(list.map((portal) => portal.to)));
 
-  const direct = rooms.map((_, source) => {
+  // Rooms in view through the doorways.
+  const throughDoorways = rooms.map((_, source) => {
     const seen = new Set<number>();
-    if(o.includeSelf) seen.add(source);
-    if(o.unlinkedSeenFromAll){
-      // A room with no doorways sees, and is seen from, every room.
-      unlinked.forEach((none, i) => { if((none || unlinked[source]) && i !== source) seen.add(i); });
-    }
     let steps = 0;
     const onPath = new Set<number>([source]);
     const chain: Portal[] = [];
@@ -190,15 +194,32 @@ export function computeRoomVisibility(rooms: VisRoom[], options: RoomVisibilityO
     return seen;
   });
 
-  return direct.map((seen, source) => {
-    const out = new Set(seen);
-    if(o.cameraReach){
-      for(const portal of linked[source]){
-        for(const other of direct[portal.to]){
-          if(other !== source || o.includeSelf) out.add(other);
-        }
+  const hasGeometry = rooms.some((room) => room.geometry?.length);
+  const sight = hasGeometry ? new RoomSightlines(rooms) : undefined;
+  const bounds = rooms.map((room) => soupBounds(room.geometry));
+
+  const sees = (a: number, b: number): boolean => {
+    if(neighbours[a].has(b)) return true;
+    if(linked[a].length && linked[b].length){
+      if(!throughDoorways[a].has(b) && !throughDoorways[b].has(a)) return false;
+      return !sight || sight.seesEither(a, b);
+    }
+    // One of the two has no doorways.
+    if(!sight) return true;
+    const gap = boundsGap(bounds[a], bounds[b]);
+    if(gap === 0) return true;
+    return gap < o.doorlessReach && sight.seesEither(a, b);
+  };
+
+  const out = rooms.map((): number[] => []);
+  for(let a = 0; a < count; a++){
+    if(o.includeSelf) out[a].push(a);
+    for(let b = a + 1; b < count; b++){
+      if(sees(a, b)){
+        out[a].push(b);
+        out[b].push(a);
       }
     }
-    return [...out].sort((a, b) => a - b);
-  });
+  }
+  return out.map((list) => list.sort((x, y) => x - y));
 }

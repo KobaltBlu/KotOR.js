@@ -2463,18 +2463,22 @@ export class TabModuleEditorState extends TabState {
   /** What the last VIS generation did, for the Area inspector. */
   visNotice = '';
 
-  /** Work out the area's VIS from the doorways between its rooms. Undo brings the old one back. */
-  generateRoomVisibility(): boolean {
+  /** Work out the area's VIS from its rooms' doorways and geometry. Undo brings the old one back. */
+  async generateRoomVisibility(): Promise<boolean> {
     const area = this.module?.area;
     if(!area?.rooms.length){
       this.visNotice = 'The area has no rooms yet.';
       this.processEventListener('onRoomVisibilityChanged', [this.visPreviewRoom]);
       return false;
     }
-    const { links, rooms, doorless } = area.generateRoomVisibility();
+    this.visNotice = 'Working out what each room can see…';
+    this.processEventListener('onRoomVisibilityChanged', [this.visPreviewRoom]);
+    // Let the notice show before the work starts.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const { links, rooms, doorless } = await area.generateRoomVisibility();
     this.updateFile({ label: 'Generate Room Visibility' });
-    this.visNotice = `Set ${links} links across ${rooms} rooms from the doorways between them`
-      + (doorless ? `; ${doorless} room${doorless === 1 ? ' has' : 's have'} no doorways, so ${doorless === 1 ? 'it sees' : 'they see'} and ${doorless === 1 ? 'is' : 'are'} seen from every room` : '')
+    this.visNotice = `Set ${links} links across ${rooms} rooms from their doorways and geometry`
+      + (doorless ? ` (${doorless} room${doorless === 1 ? ' has' : 's have'} no doorways, so ${doorless === 1 ? 'it is' : 'they are'} placed by sight and distance)` : '')
       + '. Undo brings the old VIS back.';
     this.applyRoomVisPreview();
     return true;

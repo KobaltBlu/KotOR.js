@@ -419,6 +419,67 @@ export class ForgeRoom extends ForgeGameObject {
     return true;
   }
 
+  /**
+   * The room's drawn triangles and walkable floor, in world space, for
+   * working out what it can see. Nine floats a triangle.
+   */
+  async sightGeometry(): Promise<{ geometry: Float32Array; floor: Float32Array }> {
+    const floor: number[] = [];
+    const wok = this.walkmesh;
+    for(const face of wok?.walkableFaces ?? []){
+      for(const index of [face.a, face.b, face.c]){
+        const v = wok!.vertices[index];
+        floor.push(v.x, v.y, v.z);
+      }
+    }
+    const geometry: number[] = [];
+    try{
+      const files = await this.currentModelFiles();
+      if(files){
+        const model = KotOR.OdysseyModel.FromBuffers(files.mdl, files.mdx);
+        const origin = this.position;
+        type Quat = [number, number, number, number];
+        const turn = (q: Quat, x: number, y: number, z: number): [number, number, number] => {
+          const [qx, qy, qz, qw] = q;
+          const ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z, iz = qw * z + qx * y - qy * x, iw = -qx * x - qy * y - qz * z;
+          return [ix * qw - iw * qx - iy * qz + iz * qy, iy * qw - iw * qy - iz * qx + ix * qz, iz * qw - iw * qz - ix * qy + iy * qx];
+        };
+        const times = (a: Quat, b: Quat): Quat => [
+          a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+          a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+          a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+          a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+        ];
+        type SightNode = {
+          position: { x: number; y: number; z: number };
+          quaternion: { x: number; y: number; z: number; w: number };
+          children: SightNode[];
+          vertices?: ArrayLike<number>;
+          faceIndices?: ArrayLike<number>;
+          flagRender?: boolean;
+        };
+        const visit = (node: SightNode, parentTurn: Quat, parentAt: [number, number, number]) => {
+          const offset = turn(parentTurn, node.position.x, node.position.y, node.position.z);
+          const at: [number, number, number] = [parentAt[0] + offset[0], parentAt[1] + offset[1], parentAt[2] + offset[2]];
+          const q = times(parentTurn, [node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w]);
+          const v = node.vertices, faces = node.faceIndices;
+          if(v && faces?.length && node.flagRender !== false){
+            for(let i = 0; i < faces.length; i++){
+              const k = faces[i] * 3;
+              const p = turn(q, v[k], v[k + 1], v[k + 2]);
+              geometry.push(p[0] + at[0] + origin.x, p[1] + at[1] + origin.y, p[2] + at[2] + origin.z);
+            }
+          }
+          for(const child of node.children ?? []) visit(child, q, at);
+        };
+        visit(model.rootNode as unknown as SightNode, [0, 0, 0, 1], [0, 0, 0]);
+      }
+    }catch(e){
+      console.warn(`Couldn't read ${this.roomName}'s model for visibility`, e);
+    }
+    return { geometry: new Float32Array(geometry), floor: new Float32Array(floor) };
+  }
+
   /** Where the room's walkmesh sits: the spot the room stood at when its vertices were written. */
   walkmeshSpot(): Vector3 {
     return this.walkmeshOrigin.clone();

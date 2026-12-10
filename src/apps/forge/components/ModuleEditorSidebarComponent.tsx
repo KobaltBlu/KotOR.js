@@ -2032,8 +2032,8 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       <div className="git-instance-properties-editor__object-actions">
         <button
           className="git-instance-properties-editor__action-btn"
-          onClick={() => props.tab.generateRoomVisibility()}
-          title="Work out which rooms each room sees (the VIS) from the doorways between them: every room a straight line can reach through the doorways, and what the rooms next door see, since the camera trails the player. Replaces every room's list (undo brings it back)."
+          onClick={() => void props.tab.generateRoomVisibility()}
+          title="Work out which rooms each room sees (the VIS), made to match the shipped areas: the rooms it shares a doorway with, and rooms both in line through the doorways and in sight past the room geometry. Rooms without doorways are placed by sight and distance. Replaces every room's list (undo brings it back)."
         >Generate VIS from Doorways</button>
         {props.tab.visPreviewRoom ? (
           <button className="git-instance-properties-editor__action-btn" onClick={() => props.tab.previewRoomVisibility()} title="Show every room in the viewport again">

@@ -880,11 +880,12 @@ export class ForgeArea extends ForgeGameObject{
   }
 
   /**
-   * Work the VIS out from the doorways between the rooms as they stand now,
-   * replacing every room's list. Rooms are matched to doorways by where they
-   * sit, so this follows rooms that were moved, added or turned.
+   * Work the VIS out from the rooms as they stand now (their doorways and
+   * their geometry), replacing every room's list. Rooms are matched to
+   * doorways by where they sit, so this follows rooms that were moved, added
+   * or turned.
    */
-  generateRoomVisibility(options?: RoomVisibilityOptions): { links: number; rooms: number; doorless: number } {
+  async generateRoomVisibility(options?: RoomVisibilityOptions): Promise<{ links: number; rooms: number; doorless: number }> {
     this.ensureLayout();
     this.updateRoomWalkmeshes();
     const doorways = this.rooms.map((): VisDoorway[] => []);
@@ -892,7 +893,8 @@ export class ForgeArea extends ForgeGameObject{
       if(doorway.joins < 0) continue;
       doorways[doorway.room]?.push({ start: doorway.start, end: doorway.end, joins: doorway.joins });
     }
-    const seen = computeRoomVisibility(doorways.map((list) => ({ doorways: list })), options);
+    const shapes = await Promise.all(this.rooms.map((room) => room.sightGeometry()));
+    const seen = computeRoomVisibility(doorways.map((list, i) => ({ doorways: list, ...shapes[i] })), options);
     const names = this.rooms.map((room) => room.roomName);
     let text = '';
     let links = 0;

@@ -863,7 +863,7 @@ export function registerForgeCommands(): void {
     keywords: ["module", "vis", "visibility", "rooms", "portals", "doorways", "generate", "auto", "culling"],
     when: () => !!currentModuleEditor()?.module?.area,
     run: () => {
-      currentModuleEditor()?.generateRoomVisibility();
+      void currentModuleEditor()?.generateRoomVisibility();
     },
   });
 
