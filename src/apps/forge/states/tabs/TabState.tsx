@@ -455,9 +455,6 @@ export class TabState extends EventListenerModel {
     }
     this.visible = false;
     this.clearStatusBarItems();
-    if(ForgeState.project && this.file instanceof EditorFile){
-      ForgeState.project.removeFromOpenFileList(this.file);
-    }
     this.#tabManager.removeTab(this);
     this.processEventListener('onTabRemoved', [this]);
   }

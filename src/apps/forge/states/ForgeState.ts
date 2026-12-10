@@ -56,7 +56,22 @@ export class ForgeState {
 
   static #persistOpenTabs = (): void => {
     ForgeState.saveOpenTabsState();
+    ForgeState.syncProjectOpenFiles();
   };
+
+  /**
+   * The project reopens exactly the files open in tabs now: a file the
+   * module editor reads or saves without a tab of its own never joins.
+   */
+  static syncProjectOpenFiles(){
+    // Restoring or closing a project opens and closes tabs that say nothing about what the user has open.
+    if(!(ForgeState.project instanceof Project) || Project.isOpening || ForgeState.project.isClosing) return;
+    const files = ForgeState.tabManager.tabs
+      .filter((tab) => tab.type !== 'TabModuleEditorState')
+      .map((tab) => tab.file)
+      .filter((file): file is EditorFile => file instanceof EditorFile);
+    ForgeState.project.setOpenFileList(files);
+  }
 
   static #eventListeners: any = {};
 
@@ -541,10 +556,8 @@ export class ForgeState {
 
         this.saveState();
 
-        //Notify the project we have opened a new file
-        if(ForgeState.project instanceof Project){
-          ForgeState.project.addToOpenFileList(file);
-        }
+        // A tab saved under a new name reopens under it.
+        ForgeState.syncProjectOpenFiles();
         this.processEventListener('onRecentFilesUpdated', [file]);
       }
     }catch(e){
