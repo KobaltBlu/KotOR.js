@@ -13,9 +13,10 @@ import { Color, LinearSRGBColorSpace } from "@math";
 import type { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 import type * as KotOR from "@apps/forge/KotOR";
+import { HIGHLIGHT_SELECTED_COLOR } from "@apps/forge/module-editor/kernel/highlightColors";
 
+export { HIGHLIGHT_SELECTED_COLOR };
 export const HIGHLIGHT_IDLE_COLOR = 0x44aaff;
-export const HIGHLIGHT_SELECTED_COLOR = 0xffee66;
 export const HIGHLIGHT_HOVER_COLOR = 0x9fd4ff;
 export const HIGHLIGHT_IDLE_OPACITY = 0.55;
 export const HIGHLIGHT_HOVER_OPACITY = 0.9;

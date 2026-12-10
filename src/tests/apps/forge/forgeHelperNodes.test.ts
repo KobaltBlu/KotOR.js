@@ -49,15 +49,43 @@ import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
 import { Vector3 } from "@math";
 
 describe("Forge editor helpers on native scene nodes", () => {
-  test("waypoint helper bounds frame the cone above the ground", async () => {
+  test("waypoint helper bounds frame the pin above the ground", async () => {
     const wp = new ForgeWaypoint();
     wp.container.position.set(10, 20, 0);
     await wp.load();
     expect(wp.container.getObjectByName("waypoint-helper")?.userData.forgeGameObject).toBe(wp);
-    expect(wp.box.min.toArray()).toEqual([9.8, 19.8, 0]);
-    expect(wp.box.max.x).toBeCloseTo(10.2);
-    expect(wp.box.max.z).toBeCloseTo(0.6);
-    expect(wp.gpuMarkers()).toHaveLength(1);
+    expect(wp.box.min.x).toBeCloseTo(9.7);
+    expect(wp.box.min.y).toBeCloseTo(19.7);
+    expect(wp.box.min.z).toBeCloseTo(0);
+    expect(wp.box.max.x).toBeCloseTo(10.3);
+    expect(wp.box.max.z).toBeCloseTo(0.8);
+    // The pin turns to the viewport camera, so there is none without one.
+    expect(wp.gpuMarkers()).toHaveLength(0);
+  });
+
+  test("waypoint pin stands on its point, square to the camera, in its map note style", async () => {
+    const Gpu = (jest.requireMock("@apps/forge/KotOR") as { Gpu: typeof import("@gpu") }).Gpu;
+    const camera = new Gpu.Group();
+    camera.position.set(10, 0, 0);
+    camera.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+    const wp = new ForgeWaypoint();
+    wp.setContext({ currentCamera: camera });
+    wp.container.position.set(1, 2, 3);
+    await wp.load();
+    const [pin] = wp.gpuMarkers();
+    expect(pin.key).toBe(wp);
+    expect(pin.shape).toEqual({ kind: "quad", width: expect.any(Number), height: 0.8, originY: 0 });
+    const m = Array.from(pin.matrix!);
+    expect(m.slice(12, 15)).toEqual([1, 2, 3]);
+    // Its face (+Z) points the way the camera looks back from.
+    camera.updateWorldMatrix(true, false);
+    const back = camera.matrixWorld.elements;
+    expect(m[8]).toBeCloseTo(back[8]);
+    expect(m[9]).toBeCloseTo(back[9]);
+    expect(m[10]).toBeCloseTo(back[10]);
+    const plain = pin.image;
+    wp.hasMapNote = true;
+    expect(wp.gpuMarkers()[0].image).not.toBe(plain);
   });
 
   test("camera draws a pickable lens box at its height", async () => {
@@ -84,7 +112,7 @@ describe("Forge editor helpers on native scene nodes", () => {
   test("store and sound helpers size their bounds", async () => {
     const store = new ForgeStore();
     await store.load();
-    expect(store.box.max.z).toBeCloseTo(0.65);
+    expect(store.box.max.z).toBeCloseTo(0.8);
     const sound = new ForgeSound();
     sound.maxDistance = 30;
     sound.elevation = 2;

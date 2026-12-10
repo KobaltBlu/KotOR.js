@@ -8,6 +8,8 @@ import {
   VERTEX_HANDLE_OUTLINE,
   VERTEX_HANDLE_OUTLINE_SCALE,
 } from "@apps/forge/module-editor/vertexHandleVisuals";
+import { HIGHLIGHT_SELECTED_COLOR } from "@apps/forge/module-editor/kernel/highlightColors";
+import { cameraFacingMatrix, SPRITE_ALPHA_TEST, type MarkerSprite } from "@apps/forge/module-editor/markerSprites";
 
 /** TabState.tsx is not type-checkable under Jest (`JSX` types). */
 interface BlueprintEditorTab {
@@ -23,6 +25,8 @@ const POLYGON_FILL_OPACITY = 0.3;
 /** The edge sits a little above the fill so it doesn't flicker against it or the floor. */
 const POLYGON_OUTLINE_LIFT = 0.02;
 const _outlinePoint = new Vector3();
+const _spritePoint = new Vector3();
+const GROUND_RING_SEGMENTS = 32;
 
 /** A hex colour (sRGB) as the linear hex GPU markers and lines take. */
 export function linearHex(hex: number): number {
@@ -269,6 +273,72 @@ export class ForgeGameObject extends EventListenerModel {
     if(!this.container.getObjectByName(helperName) || !this.shownInScene()) return null;
     const matrix = local ? _helperMatrix.multiplyMatrices(this.container.matrixWorld, local) : this.container.matrixWorld;
     return { key: this, shape, matrix: matrix.elements.slice(), color, opacity, wireframe: true };
+  }
+
+  /**
+   * A sprite standing square to the viewport camera, `height` metres tall,
+   * with its bottom centre (or centre, with `centred`) at `local` in object
+   * space. Picking it selects this object. None while there is no camera or
+   * the object is hidden.
+   */
+  protected spriteMarker(sprite: MarkerSprite, height: number, local: { x: number; y: number; z: number }, options: { id?: string; centred?: boolean } = {}): KotOR.ForgeMarker | null {
+    const camera: KotOR.Gpu.Node | null | undefined = this.context?.currentCamera;
+    if(!camera || !this.shownInScene()) return null;
+    this.container.updateWorldMatrix(true, false);
+    camera.updateWorldMatrix(true, false);
+    const at = _spritePoint.set(local.x, local.y, local.z).applyMatrix4(this.container.matrixWorld);
+    return {
+      key: this,
+      id: options.id ?? `${this.uuid}:sprite`,
+      shape: { kind: 'quad', width: height * sprite.aspect, height, originY: options.centred ? 0.5 : 0 },
+      matrix: cameraFacingMatrix(camera.matrixWorld.elements, at.x, at.y, at.z),
+      color: 0xffffff,
+      image: sprite.image,
+      alphaTest: SPRITE_ALPHA_TEST,
+      doubleSided: true,
+      renderOrder: 1,
+    };
+  }
+
+  /** A sprite floating `lift` metres over the middle of a polygon's points (object space). */
+  protected polygonSpriteMarker(sprite: MarkerSprite, height: number, vertices: readonly Vector3[], lift: number): KotOR.ForgeMarker | null {
+    if(!vertices.length) return null;
+    let x = 0, y = 0, z = 0;
+    for(const vertex of vertices){ x += vertex.x; y += vertex.y; z += vertex.z; }
+    const n = vertices.length;
+    return this.spriteMarker(sprite, height, { x: x / n, y: y / n, z: z / n + lift }, { id: `${this.uuid}:icon`, centred: true });
+  }
+
+  /**
+   * A flat ring on the ground under the object, in object space: the
+   * selection colour while selected. With `facing`, an arrow runs out of it
+   * along the object's facing.
+   */
+  protected groundRing(lines: KotOR.LineBuilder, radius: number, color: number, selected: boolean, facing = false): void {
+    if(!this.shownInScene()) return;
+    this.container.updateWorldMatrix(true, false);
+    const hex = linearHex(selected ? HIGHLIGHT_SELECTED_COLOR : color);
+    const points: Vector3[] = [];
+    for(let i = 0; i < GROUND_RING_SEGMENTS; i++){
+      const a = (i / GROUND_RING_SEGMENTS) * Math.PI * 2;
+      points.push(new Vector3(Math.cos(a) * radius, Math.sin(a) * radius, POLYGON_OUTLINE_LIFT));
+    }
+    lines.loop(points, hex, this.container.matrixWorld);
+    if(!facing) return;
+    // The object's own +Y is its facing.
+    const tip = radius * 1.8, wing = radius * 0.35;
+    const arrow = [
+      [0, radius, 0, tip],
+      [0, tip, wing, tip - wing],
+      [0, tip, -wing, tip - wing],
+    ];
+    const m = this.container.matrixWorld;
+    for(const [ax, ay, bx, by] of arrow){
+      const a = _spritePoint.set(ax, ay, POLYGON_OUTLINE_LIFT).applyMatrix4(m);
+      const a0 = a.x, a1 = a.y, a2 = a.z;
+      const b = _spritePoint.set(bx, by, POLYGON_OUTLINE_LIFT).applyMatrix4(m);
+      lines.segment(a0, a1, a2, b.x, b.y, b.z, hex);
+    }
   }
 
   /** Lines the viewport draws for this object each frame (a polygon's edge); none by default. */

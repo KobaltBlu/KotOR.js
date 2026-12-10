@@ -7,8 +7,10 @@ import {
 } from "@apps/forge/module-editor/vertexHandleVisuals";
 import * as KotOR from "@apps/forge/KotOR";
 import { ShapeUtils, Vector2, Vector3 } from "@math";
+import { POLYGON_ICON_LIFT, TRIGGER_SPRITE } from "@apps/forge/module-editor/markerSprites";
 
 const DEFAULT_OFFSET_Z = 0.01;
+const TRIGGER_ICON_HEIGHT = 0.5;
 
 export class ForgeTrigger extends ForgeGameObject {
   vertices: Vector3[] = [
@@ -261,8 +263,12 @@ export class ForgeTrigger extends ForgeGameObject {
     this.polygonOutline(lines, this.vertices, 0xFF4D4D);
   }
 
+  /** The area, its vertex handles while editing, and a tripwire icon over its middle. */
   gpuMarkers(): KotOR.ForgeMarker[] {
-    return this.polygonMarkers(this.polygon, 0xFF0000, { group: this.vertexHelpersGroup, list: this.vertexHelpers, selected: this.selectedVertexIndex });
+    const markers = this.polygonMarkers(this.polygon, 0xFF0000, { group: this.vertexHelpersGroup, list: this.vertexHelpers, selected: this.selectedVertexIndex });
+    const icon = markers.length ? this.polygonSpriteMarker(TRIGGER_SPRITE, TRIGGER_ICON_HEIGHT, this.vertices, POLYGON_ICON_LIFT) : null;
+    if(icon) markers.push(icon);
+    return markers;
   }
 
   buildVertexHelpers(){

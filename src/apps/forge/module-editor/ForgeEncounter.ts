@@ -7,8 +7,10 @@ import {
 import * as KotOR from "@apps/forge/KotOR";
 import { ShapeUtils, Vector2, Vector3 } from "@math";
 import { CreatureListEntry } from "@apps/forge/interfaces/CreatureListEntry";
+import { ENCOUNTER_SPRITE, POLYGON_ICON_LIFT } from "@apps/forge/module-editor/markerSprites";
 
 const DEFAULT_OFFSET_Z = 0.01;
+const ENCOUNTER_ICON_HEIGHT = 0.6;
 
 export class ForgeEncounter extends ForgeGameObject {
   vertices: Vector3[] = [
@@ -237,8 +239,12 @@ export class ForgeEncounter extends ForgeGameObject {
     this.polygonOutline(lines, this.vertices, 0x9B5CFF);
   }
 
+  /** The area, its vertex handles while editing, and a group icon over its middle. */
   gpuMarkers(): KotOR.ForgeMarker[] {
-    return this.polygonMarkers(this.polygon, 0x4B0082, { group: this.vertexHelpersGroup, list: this.vertexHelpers, selected: this.selectedVertexIndex });
+    const markers = this.polygonMarkers(this.polygon, 0x4B0082, { group: this.vertexHelpersGroup, list: this.vertexHelpers, selected: this.selectedVertexIndex });
+    const icon = markers.length ? this.polygonSpriteMarker(ENCOUNTER_SPRITE, ENCOUNTER_ICON_HEIGHT, this.vertices, POLYGON_ICON_LIFT) : null;
+    if(icon) markers.push(icon);
+    return markers;
   }
 
   buildVertexHelpers(){
