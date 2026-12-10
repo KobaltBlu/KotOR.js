@@ -746,8 +746,11 @@ export class EditorFile extends EventListenerModel {
               try{
                 //MDL
                 if(!(this.buffer instanceof Uint8Array) || !this.buffer?.length) this.buffer = await ProjectFileSystem.readFile(this.path);
-                
-                //MDX
+
+                //MDX: beside the MDL when no path of its own was given, as writing puts it.
+                if(!this.path2 && typeof this.path === 'string' && this.path.length){
+                  this.path2 = this.path.replace(/\.[^./]+$/, '') + '.mdx';
+                }
                 if(!(this.buffer2 instanceof Uint8Array) || !this.buffer2?.length) this.buffer2 = await ProjectFileSystem.readFile(this.path2);
               }catch(e){
                 console.error(e);
