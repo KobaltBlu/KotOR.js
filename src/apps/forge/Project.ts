@@ -244,6 +244,14 @@ export class Project {
     }
   }
 
+  /** Projects still restoring their tabs: their open list is not rewritten meanwhile. */
+  static #opening = 0;
+
+  /** True while a project is restoring its tabs. */
+  static get isOpening(): boolean {
+    return Project.#opening > 0;
+  }
+
   get isClosing(): boolean {
     return this.#closing;
   }
@@ -386,6 +394,7 @@ export class Project {
   async open(deferInit = false){
     //load project.json
     await this.load();
+    Project.#opening++;
     try{
       console.log('project', this.settings);
 
@@ -412,6 +421,8 @@ export class Project {
     }catch(e){
       console.error(e);
       alert('Project Open Failed');
+    }finally{
+      Project.#opening--;
     }
 
   }
@@ -426,8 +437,10 @@ export class Project {
     }
     console.log('Project Init');
 
-    for(let i = 0, len = this.settings.open_files.length; i < len; i++){
-      const uri = String(this.settings.open_files[i] ?? '').trim();
+    // Opening each one rewrites the list from the tabs, so work from a copy.
+    const openFiles = [...this.settings.open_files];
+    for(let i = 0, len = openFiles.length; i < len; i++){
+      const uri = String(openFiles[i] ?? '').trim();
       if(!uri.length){ continue }
       if(!EditorFile.isValidForgePersistedReference(uri)){
         console.warn('Project.initializeProject: skipping invalid open_files entry', uri);
@@ -736,31 +749,14 @@ export class Project {
     return out;
   }
 
-  addToOpenFileList(editor_file: EditorFile){
-    if(editor_file instanceof EditorFile){
-      const ref = editor_file.toReferenceURI();
-      if(!EditorFile.isValidForgePersistedReference(ref || '')){ return }
-
-      const beforeJson = JSON.stringify(this.settings.open_files);
-      const next = [...this.settings.open_files.filter((entry: string) => entry !== ref), ref];
-      this.settings.open_files = next;
-      if(JSON.stringify(this.settings.open_files) !== beforeJson){
-        this.saveSettings();
-      }
-    }
-  }
-
-  removeFromOpenFileList(editor_file: EditorFile){
-    if(editor_file instanceof EditorFile){
-      const ref = editor_file.toReferenceURI();
-      if(!ref?.length){ return }
-
-      const before = this.settings.open_files.length;
-      this.settings.open_files = this.settings.open_files.filter((entry: string) => entry !== ref);
-      if(this.settings.open_files.length !== before){
-        this.saveSettings();
-      }
-    }
+  /** Reopen these files with the project, in this order, and no others. */
+  setOpenFileList(files: EditorFile[]){
+    const refs = this.sanitizePersistedOpenFilesReferences(
+      files.map((file) => file.toReferenceURI() || '').filter((ref) => EditorFile.isValidForgePersistedReference(ref)),
+    );
+    if(JSON.stringify(refs) === JSON.stringify(this.settings.open_files)) return;
+    this.settings.open_files = refs as typeof this.settings.open_files;
+    this.saveSettings();
   }
 
   /** Rewrite persisted `open_files` URIs after a project-tree rename. */
