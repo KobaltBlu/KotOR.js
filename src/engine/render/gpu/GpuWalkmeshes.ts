@@ -14,10 +14,18 @@ export interface WalkmeshView {
   /** A face drawn in `highlightColor` instead of its surface colour (-1 for none). */
   highlightFace?: number;
   highlightColor?: { r: number; g: number; b: number };
+  /**
+   * Draw every face edge as a solid line in a lighter shade of its surface
+   * colour, so a faint fill still reads (and doesn't hide what is under it).
+   */
+  edges?: boolean;
 }
 
 interface Entry {
   mesh: Mesh;
+  /** The face edges, a child of `mesh`; built the first time they are shown. */
+  edges: Mesh | null;
+  edgesRevision: number;
   revision: number;
   highlight: string;
   seen: boolean;
@@ -44,6 +52,59 @@ export function walkmeshTriangles(wok: OdysseyWalkMesh): { positions: Float32Arr
   return { positions, colors };
 }
 
+/** A walkmesh's edge lines, riding its fill mesh. Lines are never picked. */
+function edgeMesh(fill: Mesh): Mesh {
+  const material = new Material();
+  material.name = 'walkmesh-edges';
+  material.shader = 'basic';
+  material.constants.USE_LIGHTING = false;
+  material.side = 'double';
+  // Solid, but drawn with the fills and writing no depth, so they never hide the faint fills behind them.
+  material.transparent = true;
+  material.depthWrite = false;
+  const edges = new Mesh(new Geometry(), material);
+  edges.name = `${fill.name} edges`;
+  edges.topology = 'line-list';
+  edges.pickable = false;
+  // A little above the fill (and the floor it lies on), so they don't sink into either.
+  edges.position.z = EDGE_LIFT;
+  // Over the fill it rides on, among transparents at the same depth.
+  edges.sortBias = 0.01;
+  fill.add(edges);
+  return edges;
+}
+
+/** How far the edges sit above their walkmesh, in its units (metres). */
+const EDGE_LIFT = 0.02;
+
+/** How far an edge's colour is taken towards white from its face's. */
+const EDGE_LIGHTEN = 0.35;
+
+/**
+ * Each face edge once, as line-list positions, coloured by the first face
+ * that has it, lightened. Faces sharing vertices share their edges.
+ */
+export function walkmeshEdges(wok: OdysseyWalkMesh): { positions: Float32Array; colors: Float32Array } {
+  const seen = new Set<string>();
+  const positions: number[] = [];
+  const colors: number[] = [];
+  for (const face of wok.faces) {
+    const c = face.color;
+    const r = c?.r ?? 0.5, g = c?.g ?? 0.5, b = c?.b ?? 0.5;
+    for (const [i, j] of [[face.a, face.b], [face.b, face.c], [face.c, face.a]]) {
+      const key = i < j ? `${i}|${j}` : `${j}|${i}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (const index of [i, j]) {
+        const v = wok.vertices[index];
+        positions.push(v?.x ?? 0, v?.y ?? 0, v?.z ?? 0);
+        colors.push(r + (1 - r) * EDGE_LIGHTEN, g + (1 - g) * EDGE_LIGHTEN, b + (1 - b) * EDGE_LIGHTEN);
+      }
+    }
+  }
+  return { positions: Float32Array.from(positions), colors: Float32Array.from(colors) };
+}
+
 /** Walkmeshes drawn natively, coloured by surface material, rebuilt when they change. */
 export class GpuWalkmeshes {
   private readonly entries = new Map<OdysseyWalkMesh, Entry>();
@@ -68,7 +129,7 @@ export class GpuWalkmeshes {
         mesh.name = `walkmesh ${wok.name ?? ''}`;
         mesh.userData.wok = wok;
         this.parent.add(mesh);
-        entry = { mesh, revision: -1, highlight: '', seen: true };
+        entry = { mesh, edges: null, edgesRevision: -1, revision: -1, highlight: '', seen: true };
         this.entries.set(wok, entry);
       }
       entry.seen = true;
@@ -84,6 +145,16 @@ export class GpuWalkmeshes {
         }
         mesh.geometry.setAttribute('position', positions, 3);
         mesh.geometry.setAttribute('color', colors, 3);
+      }
+      if (view.edges && !entry.edges) entry.edges = edgeMesh(mesh);
+      if (entry.edges) {
+        entry.edges.visible = !!view.edges;
+        if (view.edges && entry.edgesRevision !== wok.renderRevision) {
+          entry.edgesRevision = wok.renderRevision;
+          const { positions, colors } = walkmeshEdges(wok);
+          entry.edges.geometry.setAttribute('position', positions, 3);
+          entry.edges.geometry.setAttribute('color', colors, 3);
+        }
       }
       const material = mesh.material;
       if (material.opacity !== view.opacity) {
