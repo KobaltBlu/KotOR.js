@@ -65,6 +65,12 @@ export interface GuiWorldSprites {
  */
 export const GUI_VERTEX_FLOATS = 14;
 
+/**
+ * Mode of a font glyph: the highlight tint carries the glyph's rect in its
+ * atlas (u0, v0, u1 in rgb, v1 in alpha) and the shader filters within it.
+ */
+export const GUI_MODE_GLYPH = 5;
+
 /** A run of triangles sharing one texture pair and clip. */
 export interface GuiBatch {
   border: string | null;
@@ -100,6 +106,12 @@ export class GpuGuiDrawList {
   vertices = new Float32Array(0);
   vertexCount = 0;
   readonly batches: GuiBatch[] = [];
+  /**
+   * The target's size in pixels, when known: each text item is moved by under
+   * half a pixel so its glyphs start on whole pixels, as the games draw text.
+   * Unscaled glyphs then map texel to pixel and stay crisp under filtering.
+   */
+  pixelGrid: { width: number; height: number } | null = null;
   private readonly items: Item[] = [];
   private readonly pool: Item[] = [];
   private readonly mvp = new Float64Array(16);
@@ -375,11 +387,43 @@ export class GpuGuiDrawList {
     const item = this.item(order, z, seq, font, null);
     const { positions, uvs, indices } = layout;
     const tint = uniforms.diffuse.value, alpha = uniforms.opacity.value;
+    // Each glyph is four corners; its rect in the atlas rides in the highlight
+    // tint so the shader keeps every sample inside it.
+    const rect = { r: 0, g: 0, b: 0 };
+    let rectGlyph = -1, rectV1 = 0;
     for (let i = 0; i < indices.length; i++) {
       const v = indices[i];
-      this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], uvs[v * 2 + 1], tint, alpha, tint, 0, 0, 1);
+      const glyph = v >> 2;
+      if (glyph !== rectGlyph) {
+        rectGlyph = glyph;
+        const at = glyph * 8;
+        let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+        for (let c = 0; c < 8; c += 2) {
+          const u = uvs[at + c], w = uvs[at + c + 1];
+          if (u < u0) u0 = u;
+          if (u > u1) u1 = u;
+          if (w < v0) v0 = w;
+          if (w > v1) v1 = w;
+        }
+        rect.r = u0; rect.g = v0; rect.b = u1; rectV1 = v1;
+      }
+      this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], uvs[v * 2 + 1], tint, alpha, rect, rectV1, GUI_MODE_GLYPH, 1);
     }
+    this.snapToPixels(item.vertices);
     this.out.push(item);
+  }
+
+  /** Move a text item's vertices (clip xy) so its first corner lands on a pixel corner. */
+  private snapToPixels(vertices: number[]): void {
+    const grid = this.pixelGrid;
+    if (!grid || !vertices.length || !(grid.width > 0) || !(grid.height > 0)) return;
+    const x = (vertices[0] + 1) * 0.5 * grid.width, y = (1 - vertices[1]) * 0.5 * grid.height;
+    const dx = ((Math.round(x) - x) * 2) / grid.width, dy = (-(Math.round(y) - y) * 2) / grid.height;
+    if (!dx && !dy) return;
+    for (let i = 0; i < vertices.length; i += GUI_VERTEX_FLOATS) {
+      vertices[i] += dx;
+      vertices[i + 1] += dy;
+    }
   }
 
   private vertex(item: Item, x: number, y: number, u: number, v: number, tint: GuiRgb, alpha: number, highlightTint: GuiRgb, highlightAlpha: number, mode: number, opacity: number): void {
