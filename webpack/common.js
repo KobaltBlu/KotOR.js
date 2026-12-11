@@ -166,6 +166,8 @@ function makeProdOptimization() {
         new EsbuildPlugin({
           target: 'esnext',
           css: true,
+          // Forge picks editors and inspector fields by class name; keep them.
+          keepNames: true,
         }),
       ],
     },

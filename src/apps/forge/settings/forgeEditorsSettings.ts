@@ -114,6 +114,9 @@ export type ModuleHelperType =
   | "trigger"
   | "waypoint";
 
+/** The scene tree above the module inspector is never dragged shorter than this. */
+export const SIDEBAR_SCENE_MIN_HEIGHT = 120;
+
 export type ForgeModuleHelperVisibility = Record<ModuleHelperType, boolean>;
 
 export interface ForgeModuleSettings {
@@ -126,6 +129,8 @@ export interface ForgeModuleSettings {
   autosaveEnabled: boolean;
   /** Autosave interval in seconds. */
   autosaveIntervalSec: number;
+  /** Height in pixels of the scene tree above the inspector. */
+  sidebarSceneHeight: number;
   snapPosition: boolean;
   snapPositionStep: number;
   snapAngle: boolean;
@@ -262,6 +267,7 @@ export const DEFAULT_FORGE_MODULE_SETTINGS: ForgeModuleSettings = {
   commandHistoryEnabled: true,
   autosaveEnabled: true,
   autosaveIntervalSec: 120,
+  sidebarSceneHeight: 280,
   snapPosition: true,
   snapPositionStep: 0.1,
   snapAngle: true,
@@ -471,6 +477,12 @@ export function sanitizeModuleSettings(value: unknown): ForgeModuleSettings {
       DEFAULT_FORGE_MODULE_SETTINGS.autosaveIntervalSec,
       30,
       3600,
+    ),
+    sidebarSceneHeight: sanitizeInteger(
+      raw.sidebarSceneHeight,
+      DEFAULT_FORGE_MODULE_SETTINGS.sidebarSceneHeight,
+      SIDEBAR_SCENE_MIN_HEIGHT,
+      4000,
     ),
     snapPosition: sanitizeBoolean(raw.snapPosition, DEFAULT_FORGE_MODULE_SETTINGS.snapPosition),
     snapPositionStep: sanitizeNumber(

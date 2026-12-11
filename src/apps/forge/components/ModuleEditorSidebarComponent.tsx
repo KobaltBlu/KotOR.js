@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TabModuleEditorState } from "@apps/forge/states/tabs";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
@@ -40,7 +40,7 @@ import { decodeTga, worldToMapPixel } from "@apps/forge/module-editor/ForgeAreaM
 import { ObjectConversationRow, ObjectScriptsList, ScriptSlotField } from "@apps/forge/components/ModuleEditorScriptField";
 import type { AreaLookMode } from "@apps/forge/module-editor/areaLook";
 import { TransitionEditor } from "@apps/forge/components/ModuleEditorTransitionEditor";
-import { forgeModuleSettings } from "@apps/forge/settings/forgeEditorsSettings";
+import { forgeModuleSettings, SIDEBAR_SCENE_MIN_HEIGHT } from "@apps/forge/settings/forgeEditorsSettings";
 import "@/apps/forge/components/ModuleEditorSidebarComponent.scss";
 
 /**
@@ -163,6 +163,71 @@ function useWorkbenchHierarchyShown(tab: TabModuleEditorState): boolean {
   return value;
 }
 
+/** The inspector below the scene tree always keeps at least this much room. */
+const SIDEBAR_INSPECTOR_MIN_HEIGHT = 160;
+
+const SIDEBAR_TABS: Array<{ id: string; label: string }> = [
+  { id: 'object-properties', label: 'Object' },
+  { id: 'area-properties', label: 'Area' },
+  { id: 'audio-properties', label: 'Audio' },
+  { id: 'module-properties', label: 'Module' },
+];
+
+/**
+ * The bar between the scene tree and the inspector: drag it to share the
+ * column between them. The height is kept for the next session.
+ */
+function SceneSplitter(props: { sidebar: React.RefObject<HTMLDivElement>; height: number; onHeight: (height: number) => void }){
+  const clamp = (height: number) => {
+    const total = props.sidebar.current?.getBoundingClientRect().height || 0;
+    const max = Math.max(SIDEBAR_SCENE_MIN_HEIGHT, total - SIDEBAR_INSPECTOR_MIN_HEIGHT);
+    return Math.round(Math.min(max, Math.max(SIDEBAR_SCENE_MIN_HEIGHT, height)));
+  };
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if(event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    const startY = event.clientY;
+    const startHeight = props.height;
+    let next = startHeight;
+    const onMove = (e: PointerEvent) => { next = clamp(startHeight + e.clientY - startY); props.onHeight(next); };
+    const onUp = () => {
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onUp);
+      forgeModuleSettings.set({ sidebarSceneHeight: next });
+    };
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp);
+    handle.addEventListener('pointercancel', onUp);
+  };
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 80 : 20;
+    let next: number | undefined;
+    if(event.key === 'ArrowUp') next = props.height - step;
+    else if(event.key === 'ArrowDown') next = props.height + step;
+    if(next === undefined) return;
+    event.preventDefault();
+    next = clamp(next);
+    props.onHeight(next);
+    forgeModuleSettings.set({ sidebarSceneHeight: next });
+  };
+  return (
+    <div
+      className="module-editor-sidebar__splitter"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize scene tree"
+      aria-valuenow={props.height}
+      tabIndex={0}
+      title="Drag to resize the scene tree"
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
+    />
+  );
+}
+
 export const ModuleEditorSidebarComponent = function(props: any){
   const tab: TabModuleEditorState = props.tab as TabModuleEditorState;
 
@@ -171,6 +236,14 @@ export const ModuleEditorSidebarComponent = function(props: any){
   const [selectedCount, setSelectedCount] = useState(0);
   // The workbench's Hierarchy tab shows the tree: the inspector takes the whole column then.
   const hierarchyElsewhere = useWorkbenchHierarchyShown(tab);
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const [sceneHeight, setSceneHeight] = useState(() => forgeModuleSettings.get().sidebarSceneHeight);
+  // Each inspector tab keeps its own scroll position.
+  const containerRef = useRef<HTMLDivElement>(null);
+  const scrollByTab = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    if(containerRef.current) containerRef.current.scrollTop = scrollByTab.current.get(selectedTab) || 0;
+  }, [selectedTab]);
 
   useEffect(() => {
     const onSelectionChanged = (gameObject: ForgeGameObject | undefined) => {
@@ -193,20 +266,38 @@ export const ModuleEditorSidebarComponent = function(props: any){
   }, [tab]);
 
   return (
-    <div className="module-editor-sidebar">
+    <div className="module-editor-sidebar" ref={sidebarRef}>
       {hierarchyElsewhere ? (
         <div className="toolbar-header module-editor-sidebar__title"><b>Inspector</b></div>
-      ) : <SceneHierarchy tab={tab} header />}
+      ) : (
+        <>
+          <div className="module-editor-sidebar__scene" style={{ flexBasis: sceneHeight }}>
+            <SceneHierarchy tab={tab} header />
+          </div>
+          <SceneSplitter sidebar={sidebarRef} height={sceneHeight} onHeight={setSceneHeight} />
+        </>
+      )}
       <div className="tab-host">
         <div className="tabs">
-          <ul className="tabs-menu tabs-flex-wrap">
-            <li className={`forge-tab ${selectedTab == 'object-properties' ? 'active' : ''}`} onClick={() => setSelectedTab('object-properties')}><a>Object</a></li>
-            <li className={`forge-tab ${selectedTab == 'area-properties' ? 'active' : ''}`} onClick={() => setSelectedTab('area-properties')}><a>Area</a></li>
-            <li className={`forge-tab ${selectedTab == 'audio-properties' ? 'active' : ''}`} onClick={() => setSelectedTab('audio-properties')}><a>Audio</a></li>
-            <li className={`forge-tab ${selectedTab == 'module-properties' ? 'active' : ''}`} onClick={() => setSelectedTab('module-properties')}><a>Module</a></li>
+          <ul className="tabs-menu tabs-flex-wrap" role="tablist">
+            {SIDEBAR_TABS.map((entry) => (
+              <li
+                key={entry.id}
+                role="tab"
+                tabIndex={0}
+                aria-selected={selectedTab === entry.id}
+                className={`forge-tab ${selectedTab === entry.id ? 'active' : ''}`}
+                onClick={() => setSelectedTab(entry.id)}
+                onKeyDown={(e) => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); setSelectedTab(entry.id); } }}
+              ><a>{entry.label}</a></li>
+            ))}
           </ul>
         </div>
-        <div className="tab-container">
+        <div
+          className="tab-container"
+          ref={containerRef}
+          onScroll={(e) => scrollByTab.current.set(selectedTab, e.currentTarget.scrollTop)}
+        >
           {selectedTab === 'object-properties' && (
             <>
               {selectedCount > 1 ? (
@@ -916,6 +1007,8 @@ const StringPropertyEditor = function(props: {
   const [draft, setDraft] = useState(currentValue);
   const [open, setOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<Array<{ resref: string; source?: string; localizedName: string }>>([]);
+  // The suggestion Enter takes; -1 means the name as typed.
+  const [active, setActive] = useState(-1);
 
   useEffect(() => {
     setDraft(currentValue);
@@ -930,6 +1023,7 @@ const StringPropertyEditor = function(props: {
       suggestBlueprintResRefs(blueprintType, draft, 50).then((items) => {
         if(!cancelled){
           setSuggestions(items);
+          setActive(-1);
         }
       }).catch(() => {
         if(!cancelled){
@@ -953,8 +1047,36 @@ const StringPropertyEditor = function(props: {
   const commitSuggestion = (resref: string) => {
     const sanitized = gameObject.sanitizeResRef(resref);
     setDraft(sanitized);
-    updateValue(sanitized);
+    if(sanitized !== currentValue) updateValue(sanitized);
     setOpen(false);
+  };
+
+  // A ResRef is only applied once it is finished (Enter, blur or a pick):
+  // applying it per keystroke would load half-typed blueprints.
+  const commitDraft = () => {
+    if(draft !== currentValue) updateValue(draft);
+  };
+
+  const onResRefKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const listShown = open && suggestions.length > 0;
+    if(e.key === 'ArrowDown' && listShown){
+      e.preventDefault();
+      setActive((i) => Math.min(suggestions.length - 1, i + 1));
+    }else if(e.key === 'ArrowUp' && listShown){
+      e.preventDefault();
+      setActive((i) => Math.max(-1, i - 1));
+    }else if(e.key === 'Enter'){
+      e.preventDefault();
+      const typed = draft.toLowerCase();
+      const exact = suggestions.some((item) => item.resref.toLowerCase() === typed);
+      if(listShown && active >= 0) commitSuggestion(suggestions[active].resref);
+      else if(!exact && listShown && typed) commitSuggestion(suggestions[0].resref);
+      else { commitDraft(); setOpen(false); }
+    }else if(e.key === 'Escape'){
+      e.preventDefault();
+      setDraft(currentValue);
+      setOpen(false);
+    }
   };
 
   return (
@@ -967,25 +1089,23 @@ const StringPropertyEditor = function(props: {
           type="text"
           value={isResRefField ? draft : currentValue}
           onFocus={() => { if(blueprintType) setOpen(true); }}
-          onBlur={() => { window.setTimeout(() => setOpen(false), 150); }}
+          onBlur={() => {
+            if(isResRefField) commitDraft();
+            window.setTimeout(() => setOpen(false), 150);
+          }}
           onChange={(e) => {
             if(isResRefField){
-              const value = gameObject.sanitizeResRef(e.target.value);
-              setDraft(value);
-              updateValue(value);
+              setDraft(gameObject.sanitizeResRef(e.target.value));
               setOpen(true);
               return;
             }
             updateValue(e.target.value);
           }}
-          onKeyDown={(e) => {
-            if(e.key === 'Enter' && suggestions[0]){
-              e.preventDefault();
-              commitSuggestion(suggestions[0].resref);
-            }
-          }}
+          onKeyDown={isResRefField ? onResRefKeyDown : undefined}
           className="property-editor-input"
           autoComplete="off"
+          role={blueprintType ? 'combobox' : undefined}
+          aria-expanded={blueprintType ? open && suggestions.length > 0 : undefined}
         />
         {isResRefField && blueprintType && (
           <button
@@ -998,11 +1118,13 @@ const StringPropertyEditor = function(props: {
         )}
         {open && blueprintType && suggestions.length > 0 && (
           <ul className="property-editor-suggest-list">
-            {suggestions.map((item) => (
-              <li key={`${item.source || 'game'}:${item.resref}`}>
+            {suggestions.map((item, index) => (
+              <li key={`${item.source || 'game'}:${item.resref}`} aria-selected={index === active}>
                 <button
                   type="button"
-                  className="property-editor-suggest-item"
+                  tabIndex={-1}
+                  ref={index === active ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+                  className={`property-editor-suggest-item${index === active ? ' is-active' : ''}`}
                   onMouseDown={(e) => { e.preventDefault(); commitSuggestion(item.resref); }}
                 >
                   <span className="property-editor-suggest-item__names">
@@ -1508,6 +1630,22 @@ const SpawnPointArrayEditor = function(props: { encounter: ForgeEncounter; tab: 
   );
 };
 
+/**
+ * A counter that moves only when undo or redo changes the file under the
+ * panel. Keying the panel on it rebuilds the fields then, and never while the
+ * user is typing into one of them.
+ */
+function useHistoryRevision(tab: TabModuleEditorState): number {
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const onHistory = () => setRevision((n) => n + 1);
+    const events = ['onUndoApplied', 'onRedoApplied'] as const;
+    for(const name of events) tab.addEventListener(name, onHistory);
+    return () => { for(const name of events) tab.removeEventListener(name, onHistory); };
+  }, [tab]);
+  return revision;
+}
+
 function ScalarRow(props: { label: string; children: React.ReactNode }){
   return (
     <div className="property-editor-row">
@@ -1597,6 +1735,7 @@ const AreaMapPreview = function(props: { tab: TabModuleEditorState; revision: nu
 const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
   const area = props.tab.module?.area;
   const [tick, setTick] = useState(0);
+  const historyRevision = useHistoryRevision(props.tab);
 
   if(!area){
     return <div className="git-instance-properties-editor__empty-state">No area loaded.</div>;
@@ -1610,7 +1749,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
   const map = area.areaMap;
   const miniGame = area.miniGame;
   return (
-    <div className="git-instance-properties-editor" key={tick}>
+    <div className="git-instance-properties-editor" key={historyRevision}>
       <div className="git-instance-properties-editor__header">Area (ARE)</div>
       <div className="git-instance-properties-editor__object-actions">
         <button className="git-instance-properties-editor__action-btn" onClick={() => props.tab.editAreaPath()} title="Add, link and move path points here (R)">
@@ -1738,7 +1877,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       </div>
 </CollapsibleSection>
 
-<CollapsibleSection title="Sun">
+<CollapsibleSection title="Sun" defaultOpen={false}>
       <ScalarRow label="Ambient">
         <DwordColorField value={area.sunAmbientColor} onChange={(value) => { area.sunAmbientColor = value; mark(); }} />
       </ScalarRow>
@@ -1762,7 +1901,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       </ScalarRow>
 </CollapsibleSection>
 
-<CollapsibleSection title="Moon">
+<CollapsibleSection title="Moon" defaultOpen={false}>
       <ScalarRow label="Ambient">
         <DwordColorField value={area.moonAmbientColor} onChange={(value) => { area.moonAmbientColor = value; mark(); }} />
       </ScalarRow>
@@ -1786,7 +1925,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       </ScalarRow>
 </CollapsibleSection>
 
-<CollapsibleSection title="Weather">
+<CollapsibleSection title="Weather" defaultOpen={false}>
       <ScalarRow label="Chance Rain">
         <NumberField value={area.chanceRain} onChange={(value) => { area.chanceRain = value; mark("chanceRain"); }} />
       </ScalarRow>
@@ -1801,7 +1940,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       </ScalarRow>
 </CollapsibleSection>
 
-<CollapsibleSection title="Grass">
+<CollapsibleSection title="Grass" defaultOpen={false}>
       <ScalarRow label="Density">
         <NumberField value={area.grassDensity} step="0.01" onChange={(value) => { area.grassDensity = value; mark("grassDensity"); }} />
       </ScalarRow>
@@ -1831,7 +1970,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       </ScalarRow>
 </CollapsibleSection>
 
-<CollapsibleSection title="Map">
+<CollapsibleSection title="Map" defaultOpen={false}>
       <AreaMapPreview tab={props.tab} revision={tick} />
       <div className="git-instance-properties-editor__object-actions">
         <button className="git-instance-properties-editor__action-btn" onClick={() => { props.tab.generateAreaMapFromWalkmesh(); setTick((n) => n + 1); }} title="Draw the map image from the room walkmeshes and set the fields below to match. Undo brings back the old ones.">Generate from Walkmesh</button>
@@ -1884,7 +2023,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       </ScalarRow>
 </CollapsibleSection>
 
-<CollapsibleSection title="Rooms">
+<CollapsibleSection title="Rooms" defaultOpen={false}>
       {area.rooms.length === 0 ? (
         <div className="git-instance-properties-editor__empty-state">No rooms. Use Add Room from the toolbar.</div>
       ) : (
@@ -1964,7 +2103,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       )}
 </CollapsibleSection>
 
-<CollapsibleSection title="MiniGame">
+<CollapsibleSection title="MiniGame" defaultOpen={false}>
       {!miniGame ? (
         <div className="git-instance-properties-editor__empty-state">
           <div>No MiniGame</div>
@@ -2104,7 +2243,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
       )}
 </CollapsibleSection>
 
-<CollapsibleSection title="Advanced">
+<CollapsibleSection title="Advanced" defaultOpen={false}>
       <div className="git-instance-properties-editor__hint">Expansion_List is empty on export (structural only).</div></CollapsibleSection>
 
 
@@ -2114,7 +2253,8 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
 
 const AudioPropertiesEditor = function(props: { tab: TabModuleEditorState }){
   const area = props.tab.module?.area;
-  const [tick, setTick] = useState(0);
+  const [, setTick] = useState(0);
+  const historyRevision = useHistoryRevision(props.tab);
   if(!area){
     return <div className="git-instance-properties-editor__empty-state">No area loaded.</div>;
   }
@@ -2126,7 +2266,7 @@ const AudioPropertiesEditor = function(props: { tab: TabModuleEditorState }){
   };
   const propsAudio = area.areaProperties;
   return (
-    <div className="git-instance-properties-editor" key={tick}>
+    <div className="git-instance-properties-editor" key={historyRevision}>
       <div className="git-instance-properties-editor__header">Area Audio (GIT)</div>
       <ScalarRow label="Use Templates">
         <BoolField value={area.useTemplate} onChange={(value) => { area.useTemplate = value; mark(); }} />
@@ -2181,7 +2321,8 @@ const MODULE_SCRIPT_FIELDS: Array<{ key: 'Mod_OnAcquirItem'|'Mod_OnActvtItem'|'M
 
 const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
   const module = props.tab.module;
-  const [tick, setTick] = useState(0);
+  const [, setTick] = useState(0);
+  const historyRevision = useHistoryRevision(props.tab);
   if(!module){
     return <div className="git-instance-properties-editor__empty-state">No module loaded.</div>;
   }
@@ -2211,7 +2352,7 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
   const layoutRooms = new Set((area?.layout?.rooms || []).map((room) => room.name.toLowerCase()));
   const roomsWithoutLayout = (area?.rooms || []).filter((room) => !layoutRooms.has(room.roomName.toLowerCase()));
   return (
-    <div className="git-instance-properties-editor" key={tick}>
+    <div className="git-instance-properties-editor" key={historyRevision}>
       <div className="git-instance-properties-editor__header">Module (IFO)</div>
 
       <CollapsibleSection title="Diagnostics">
