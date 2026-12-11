@@ -122,6 +122,21 @@ function unturn(x: number, y: number, northAxis: number): { x: number; y: number
 }
 
 /**
+ * A world point as the map lays it out: turned by the North Axis, then, for
+ * axes 2 and 3, half a turn more. The shipped maps run that way round and the
+ * game's minimap arrow expects it.
+ */
+function place(x: number, y: number, northAxis: number): { x: number; y: number } {
+  const q = turnByNorthAxis(x, y, northAxis);
+  return northAxis >= 2 ? { x: -q.x, y: -q.y } : q;
+}
+
+/** The world point that {@link place} lays out at (x, y). */
+function unplace(x: number, y: number, northAxis: number): { x: number; y: number } {
+  return northAxis >= 2 ? unturn(-x, -y, northAxis) : unturn(x, y, northAxis);
+}
+
+/**
  * Where a world point lands on the logical map grid, the way the game works
  * it out (calibration points truncated to whole pixels, result rounded).
  */
@@ -154,7 +169,7 @@ function mapLayout(triangles: PathFloorTriangle[], options: AreaMapOptions) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for(const t of triangles){
       for(const p of [t.a, t.b, t.c]){
-        const q = turnByNorthAxis(p.x, p.y, axis);
+        const q = place(p.x, p.y, axis);
         minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x);
         minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
       }
@@ -175,7 +190,7 @@ function mapLayout(triangles: PathFloorTriangle[], options: AreaMapOptions) {
   const left = (logical.width - b.rangeX / s) / 2;
   const top = (logical.height - b.rangeY / s) / 2;
   const toLogical = (lx: number, ly: number) => ({ x: left + (lx - b.minX) / s, y: top + (b.maxY - ly) / s });
-  const fromLogical = (px: number, py: number) => unturn(b.minX + (px - left) * s, b.maxY - (py - top) * s, northAxis);
+  const fromLogical = (px: number, py: number) => unplace(b.minX + (px - left) * s, b.maxY - (py - top) * s, northAxis);
   // Supersamples per logical pixel.
   const sub = SUPER / texPerLogical;
   return { game, logical, texPerLogical, contentWidth, contentHeight, northAxis, b, s, left, top, toLogical, fromLogical, sub };
@@ -190,8 +205,8 @@ export function areaMapShot(triangles: PathFloorTriangle[], options: AreaMapOpti
   return {
     northAxis,
     center,
-    right: unturn(1, 0, northAxis),
-    up: unturn(0, 1, northAxis),
+    right: unplace(1, 0, northAxis),
+    up: unplace(0, 1, northAxis),
     widthMetres: (W / sub) * s,
     heightMetres: (H / sub) * s,
     pixelWidth: W,
@@ -226,7 +241,7 @@ export function generateAreaMap(triangles: PathFloorTriangle[], options: AreaMap
   const inside = new Uint8Array(W * H);
   for(const t of triangles){
     const pts = [t.a, t.b, t.c].map((p) => {
-      const q = turnByNorthAxis(p.x, p.y, northAxis);
+      const q = place(p.x, p.y, northAxis);
       const l = toLogical(q.x, q.y);
       return { x: l.x * sub, y: l.y * sub };
     });
@@ -279,7 +294,7 @@ export function generateAreaMap(triangles: PathFloorTriangle[], options: AreaMap
   for(const m of options.markers ?? []){
     const dx = Math.cos(m.angle) * m.length / 2, dy = Math.sin(m.angle) * m.length / 2;
     const ends = [[m.x - dx, m.y - dy], [m.x + dx, m.y + dy]].map(([x, y]) => {
-      const q = turnByNorthAxis(x, y, northAxis);
+      const q = place(x, y, northAxis);
       const l = toLogical(q.x, q.y);
       return { x: l.x * sub, y: l.y * sub };
     });

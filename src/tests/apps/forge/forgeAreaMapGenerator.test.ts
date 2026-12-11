@@ -88,6 +88,17 @@ describe("area map generation", () => {
     }
   });
 
+  test("each north axis turns the map the way the shipped maps do, so the minimap arrow agrees", () => {
+    // Where world +Y points on the map: up for axis 0, down for 1, left for 2, right for 3.
+    const expected = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+    for(const northAxis of [0, 1, 2, 3]){
+      const result = generateAreaMap(rect(0, 0, 40, 40), { northAxis })!;
+      const a = worldToMapPixel(result.calibration, 20, 10);
+      const b = worldToMapPixel(result.calibration, 20, 30);
+      expect([Math.sign(b.x - a.x), Math.sign(b.y - a.y)]).toEqual(expected[northAxis]);
+    }
+  });
+
   test("exits are drawn in blue", () => {
     const result = generateAreaMap(rect(0, 0, 40, 20), { northAxis: 0, markers: [{ x: 40, y: 10, angle: Math.PI / 2, length: 4 }] })!;
     const p = worldToMapPixel(result.calibration, 40, 10);
