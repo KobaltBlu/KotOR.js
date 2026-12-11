@@ -121,6 +121,8 @@ export class GpuForgeView {
   private disposed = false;
   /** The game's procedural distortiontex, when the install has no image for it. */
   private ringDistortion: RingDistortionTexture | null = null;
+  /** While a still is taken the viewport's own frames wait. */
+  private capturing = false;
 
   private constructor(private readonly source: ForgeViewportSource, private readonly canvas: HTMLCanvasElement, private readonly gpu: GPUContext) {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
@@ -294,10 +296,76 @@ export class GpuForgeView {
     return true;
   }
 
+  /**
+   * A picture of the scene straight down, as near flat as a camera gets (a
+   * long lens from far above): `center` in the middle, `right` and `up` the
+   * world directions of the picture's right and top, covering `widthMetres`
+   * by `heightMetres`. Everything above `cutZ` is left out (ceilings, roofs),
+   * as are the editor's own lines, markers and walkmeshes, fog and outlines.
+   * What the scene shows is drawn, so hide what shouldn't be in it first.
+   * RGBA rows, top row first; null when it couldn't be drawn.
+   */
+  async captureTopDown(shot: {
+    center: { x: number; y: number };
+    right: { x: number; y: number };
+    up: { x: number; y: number };
+    widthMetres: number;
+    heightMetres: number;
+    cutZ: number;
+    bottomZ: number;
+    pixelWidth: number;
+    pixelHeight: number;
+  }): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
+    if (this.disposed || this.capturing) return null;
+    const distance = Math.max(2000, shot.widthMetres * 40, shot.heightMetres * 40);
+    const fov = MathUtils.radToDeg(2 * Math.atan(shot.heightMetres / 2 / distance));
+    const right = new Vector3(shot.right.x, shot.right.y, 0).normalize();
+    const up = new Vector3(shot.up.x, shot.up.y, 0).normalize();
+    const matrixWorld = new Matrix4()
+      .makeBasis(right, up, new Vector3(0, 0, 1))
+      .setPosition(shot.center.x, shot.center.y, shot.cutZ + distance);
+    const camera = { fov, near: distance, far: distance + Math.max(1, shot.cutZ - shot.bottomZ), matrixWorld };
+
+    const renderer = this.view.renderer;
+    const env = renderer.environment;
+    const fogWas = env.fog.enabled;
+    const clearWas = env.clearColor.clone();
+    const hidden: Node[] = [];
+    this.capturing = true;
+    try {
+      // The editor's own lines, walkmeshes and markers hang off the view's scene beside the models.
+      for (const child of this.view.scene.children) {
+        const helper = child === this.lines.mesh || child === this.gizmo.mesh
+          || child.userData?.wok !== undefined || child.userData?.markerKey !== undefined;
+        if (!helper || !child.visible) continue;
+        child.visible = false;
+        hidden.push(child);
+      }
+      env.fog.enabled = false;
+      env.clearColor.setRGB(0, 0, 0);
+      renderer.outline.set([]);
+      return await this.view.capture({
+        width: shot.pixelWidth,
+        height: shot.pixelHeight,
+        visible: true,
+        scene: this.source.scene,
+        currentCamera: camera,
+        shadows: null,
+        lightFocus: { x: shot.center.x, y: shot.center.y, z: shot.cutZ },
+        lightGizmos: null,
+      });
+    } finally {
+      for (const node of hidden) node.visible = true;
+      env.fog.enabled = fogWas;
+      env.clearColor.copy(clearWas);
+      this.capturing = false;
+    }
+  }
+
   private loop(): void {
     if (this.disposed) return;
     try {
-      this.frame();
+      if (!this.capturing) this.frame();
     } catch (error) {
       console.error('GpuForgeView: frame failed', error);
     }

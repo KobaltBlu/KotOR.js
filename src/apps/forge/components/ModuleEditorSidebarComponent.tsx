@@ -1978,12 +1978,12 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
 <CollapsibleSection title="Map" defaultOpen={false}>
       <AreaMapPreview tab={props.tab} revision={tick} />
       <div className="git-instance-properties-editor__object-actions">
-        <button className="git-instance-properties-editor__action-btn" onClick={() => { props.tab.generateAreaMapFromWalkmesh(); setTick((n) => n + 1); }} title="Draw the map image from the room walkmeshes and set the fields below to match. Undo brings back the old ones.">Generate from Walkmesh</button>
+        <button className="git-instance-properties-editor__action-btn" onClick={() => { void props.tab.generateAreaMapFromWalkmesh().then(() => setTick((n) => n + 1)); }} title="Draw the map image: a picture of the rooms from above with the walkable floor from their walkmeshes laid over it, and set the fields below to match. Undo brings back the old ones.">Generate from Walkmesh</button>
         <select
           className="git-instance-properties-editor__action-btn"
           value=""
           title="Generate the map turned so this way is up"
-          onChange={(e) => { if(e.target.value !== ''){ props.tab.generateAreaMapFromWalkmesh(Number(e.target.value)); setTick((n) => n + 1); } }}
+          onChange={(e) => { if(e.target.value !== ''){ void props.tab.generateAreaMapFromWalkmesh(Number(e.target.value)).then(() => setTick((n) => n + 1)); } }}
         >
           <option value="">Generate turned…</option>
           <option value="0">+Y up (North Axis 0)</option>
