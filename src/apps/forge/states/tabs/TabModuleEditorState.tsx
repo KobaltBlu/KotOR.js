@@ -4002,7 +4002,7 @@ export class TabModuleEditorState extends TabState {
       room.position.x += (others.max.x + 4) - own.min.x;
       room.position.y += othersCenter.y - ownCenter.y;
       room.position.z += others.min.z - own.min.z;
-    });
+    }, entry);
     if(!room) return;
     this.focusSelection();
   }
@@ -4031,12 +4031,14 @@ export class TabModuleEditorState extends TabState {
    * Add a copy of a room to the area, under a name of its own so it never
    * stands in for the room it was copied from. `position` is where its
    * layout put it in the area it comes from: its walkmesh is already there,
-   * so it goes there first and is moved from there.
+   * so it goes there first and is moved from there. `sound` is its reverb
+   * and ambient volume in that area, when known.
    */
   async addRoom(
     roomName: string,
     position?: { x: number; y: number; z: number },
     place?: (room: ForgeRoom) => void,
+    sound?: { envAudio?: number; ambientScale?: number },
   ): Promise<ForgeRoom | undefined> {
     if(!this.module?.area || !roomName){
       return undefined;
@@ -4049,8 +4051,8 @@ export class TabModuleEditorState extends TabState {
       window.alert(`Couldn't copy ${source}: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
     }
-    room.setAmbientScale(1);
-    room.setEnvAudio(0);
+    room.setAmbientScale(sound?.ambientScale ?? 1);
+    room.setEnvAudio(sound?.envAudio ?? 0);
     if(position) room.position.set(position.x, position.y, position.z);
     if(!this.module?.area) return undefined;
     this.module.area.attachObject(room);

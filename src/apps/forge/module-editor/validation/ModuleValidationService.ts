@@ -210,6 +210,19 @@ export class ModuleValidationService extends EventListenerModel {
         fix: { kind: "delete-objects", label: "Remove Copies" },
       }));
     }
+    const repairs = area.roomListRepairs;
+    if (repairs?.added.length) {
+      issues.push(issue("warning", "lyt", `The area's room list (ARE) left out ${repairs.added.length === 1 ? "a room" : `${repairs.added.length} rooms`} the layout has: ${repairs.added.join(", ")}.`, {
+        resource: `${area.getLayoutResRef()}.are`,
+        fixHint: "They're kept, with no reverb and full ambient sound; set those in the Rooms section. Saving adds them to the ARE.",
+      }));
+    }
+    if (repairs?.dropped.length) {
+      issues.push(issue("warning", "lyt", `The area's room list (ARE) has ${repairs.dropped.length === 1 ? "a room" : `${repairs.dropped.length} rooms`} the layout doesn't: ${repairs.dropped.join(", ")}.`, {
+        resource: `${area.getLayoutResRef()}.are`,
+        fixHint: "With no place in the layout they can't be shown. Saving takes them out of the ARE; add the room again to keep it.",
+      }));
+    }
     const walkless = rooms.filter((room) => room.walkmesh && !room.walkmesh.faces?.length);
     // With no walkmesh loaded anywhere (no game data), there's nothing to say.
     const missing = rooms.some((room) => room.walkmesh) ? rooms.filter((room) => !room.walkmesh) : [];
