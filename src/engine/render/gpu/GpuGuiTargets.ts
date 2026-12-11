@@ -139,7 +139,6 @@ export class GpuGuiTargets {
     if (view instanceof GpuGui2DView) {
       view.gui.textureFor = (texture) => this.texture(texture);
       view.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
-      view.gui.nearestFor = (texture) => this.textures.isNearest(texture);
     }
     entry = { view, seen: this.frame };
     this.views.set(name, entry);

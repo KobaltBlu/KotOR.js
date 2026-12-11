@@ -86,8 +86,6 @@ export class GpuTextureCache {
 
   /** Uploaded textures whose TXI asks for additive blending. */
   private readonly additiveTextures = new WeakSet<object>();
-  /** Font atlases the TXI leaves unfiltered (`filter 0`), sampled nearest. */
-  private readonly nearestTextures = new WeakSet<object>();
 
   constructor(readonly device: GPUDevice, readonly bc: boolean) {
     this.mipmaps = new MipmapGenerator(device);
@@ -334,7 +332,6 @@ export class GpuTextureCache {
     const fps = found.txi.fps > 0 ? found.txi.fps : 1;
     const alpha = resolveAlpha(found);
     if (alpha.additive) for (const frame of frames) this.additiveTextures.add(frame.texture);
-    if (isFontAtlas(found.txi) && !found.txi.filter) for (const frame of frames) this.nearestTextures.add(frame.texture);
     return { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha, kind: found.kind };
   }
 
@@ -356,11 +353,6 @@ export class GpuTextureCache {
   /** Whether a texture loaded here is drawn additively (TXI `blending additive`). */
   isAdditive(texture: object | null | undefined): boolean {
     return !!texture && this.additiveTextures.has(texture);
-  }
-
-  /** Whether a GUI texture is drawn unfiltered (a font atlas with TXI `filter 0`). */
-  isNearest(texture: Texture | null | undefined): boolean {
-    return !!texture && this.nearestTextures.has(texture);
   }
 
   private async loadLightmapLayer(name: string): Promise<GpuLightmapEntry | null> {
@@ -423,10 +415,10 @@ function upscalable(txi: TXI): boolean {
 }
 
 /**
- * A font atlas (TXI numchars): its glyph cells sit side by side, and the game
- * draws it texel for texel from the shipped level only (its TXIs say
- * `mipmap 0`, `filter 0`). Smaller levels or an upscaled copy average
- * neighbouring glyphs together, so neither is built.
+ * A font atlas (TXI numchars): its glyphs sit edge to edge. The GUI filters
+ * each glyph from the shipped level within the glyph's own rect (and averages
+ * taps itself when text is drawn small); smaller levels or an upscaled copy
+ * would average neighbouring glyphs together, so neither is built.
  */
 function isFontAtlas(txi: TXI): boolean {
   return txi.numchars > 0;

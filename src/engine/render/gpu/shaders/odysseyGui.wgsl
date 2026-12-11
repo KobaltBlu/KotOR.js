@@ -8,7 +8,12 @@
 // noise and its art warps slightly there; highlightTint.xy is the 0..1
 // position across the quad and highlightTint.z the time in seconds. The
 // noise comes from a small baked tile (edgeNoise), two copies scrolled past
-// each other so it slowly changes.
+// each other so it slowly changes. Mode 5 is a font glyph: highlightTint
+// carries the glyph's rect in the atlas (u0, v0, u1, v1) and every filtered
+// tap stays inside it, so neighbouring glyphs never bleed in.
+
+// Most taps per axis when a glyph is drawn smaller than its texels.
+const GLYPH_MAX_TAPS = 4;
 
 struct VsIn {
   @location(0) position: vec2<f32>,
@@ -94,12 +99,49 @@ fn backgroundOverVoid(in: VsOut, uvDx: vec2<f32>, uvDy: vec2<f32>) -> vec4<f32> 
   return vec4<f32>(tex.rgb * (1.0 - EDGE_RIM * rim), tex.a * alpha * in.modeOpacity.y);
 }
 
+// A font glyph, filtered without leaving its own rect. Font atlases pack
+// glyphs edge to edge, so neither mip levels nor a bilinear tap near the
+// edge can be used as is. Each tap reads the full-size level with its centre
+// held half a texel inside the rect, and a glyph drawn smaller than its
+// texels averages a grid of such taps across the pixel's footprint: a box
+// filter over the glyph's own texels alone.
+fn glyphSample(uv: vec2<f32>, rect: vec4<f32>, uvDx: vec2<f32>, uvDy: vec2<f32>) -> vec4<f32> {
+  let size = vec2<f32>(textureDimensions(borderMap, 0));
+  // Glyph rects lie on texel edges; snapping drops any small layout bias.
+  let lo = round(min(rect.xy, rect.zw) * size) / size;
+  let hi = round(max(rect.xy, rect.zw) * size) / size;
+  let inset = 0.5 / size;
+  let a = min(lo + inset, (lo + hi) * 0.5);
+  let b = max(hi - inset, a);
+  // The pixel's footprint in texels along each axis.
+  let footprint = (abs(uvDx) + abs(uvDy)) * size;
+  let taps = clamp(vec2<u32>(ceil(footprint)), vec2<u32>(1u), vec2<u32>(u32(GLYPH_MAX_TAPS)));
+  let spacing = footprint / vec2<f32>(taps) / size;
+  let start = uv - spacing * (vec2<f32>(taps) - 1.0) * 0.5;
+  var sum = vec4<f32>(0.0);
+  for (var y = 0u; y < taps.y; y++) {
+    for (var x = 0u; x < taps.x; x++) {
+      let p = clamp(start + spacing * vec2<f32>(f32(x), f32(y)), a, b);
+      let s = textureSampleLevel(borderMap, guiSampler, p, 0.0);
+      // Premultiplied, so clear texels add no colour of their own.
+      sum += vec4<f32>(s.rgb * s.a, s.a);
+    }
+  }
+  let avg = sum / f32(taps.x * taps.y);
+  return vec4<f32>(avg.rgb / max(avg.a, 1e-5), avg.a);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let mode = in.modeOpacity.x;
   // Derivatives here, in uniform control flow; each mode samples only what it uses.
   let uvDx = dpdx(in.uv);
   let uvDy = dpdy(in.uv);
+  if (mode > 4.5) {
+    let glyph = glyphSample(in.uv, in.highlightTint, uvDx, uvDy) * in.tint;
+    if (glyph.a <= 0.001) { discard; }
+    return vec4<f32>(glyph.rgb, glyph.a * in.modeOpacity.y);
+  }
   if (mode > 3.5) {
     return backgroundOverVoid(in, uvDx, uvDy);
   }
