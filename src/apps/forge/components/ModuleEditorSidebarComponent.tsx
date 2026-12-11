@@ -1736,6 +1736,11 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
   const area = props.tab.module?.area;
   const [tick, setTick] = useState(0);
   const historyRevision = useHistoryRevision(props.tab);
+  useEffect(() => {
+    const onVis = () => setTick((n) => n + 1);
+    props.tab.addEventListener('onRoomVisibilityChanged', onVis);
+    return () => props.tab.removeEventListener('onRoomVisibilityChanged', onVis);
+  }, [props.tab]);
 
   if(!area){
     return <div className="git-instance-properties-editor__empty-state">No area loaded.</div>;
@@ -2024,6 +2029,19 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
 </CollapsibleSection>
 
 <CollapsibleSection title="Rooms" defaultOpen={false}>
+      <div className="git-instance-properties-editor__object-actions">
+        <button
+          className="git-instance-properties-editor__action-btn"
+          onClick={() => void props.tab.generateRoomVisibility()}
+          title="Work out which rooms each room sees (the VIS), made to match the shipped areas: the rooms it shares a doorway with, and rooms both in line through the doorways and in sight past the room geometry. Rooms without doorways are placed by sight and distance. Replaces every room's list (undo brings it back)."
+        >Generate VIS from Doorways</button>
+        {props.tab.visPreviewRoom ? (
+          <button className="git-instance-properties-editor__action-btn" onClick={() => props.tab.previewRoomVisibility()} title="Show every room in the viewport again">
+            Stop VIS Preview
+          </button>
+        ) : null}
+      </div>
+      {props.tab.visNotice ? <div className="git-instance-properties-editor__hint">{props.tab.visNotice}</div> : null}
       {area.rooms.length === 0 ? (
         <div className="git-instance-properties-editor__empty-state">No rooms. Use Add Room from the toolbar.</div>
       ) : (
@@ -2070,13 +2088,21 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
                   area.rooms.forEach((other) => area.setRoomVisibilityLink(room.roomName, other.roomName, true));
                   area.syncLayoutAndVisInMemory();
                   mark();
+                  props.tab.applyRoomVisPreview();
                 }}>Select all</button>
                 <button onClick={() => {
                   area.ensureLayout();
                   area.rooms.forEach((other) => area.setRoomVisibilityLink(room.roomName, other.roomName, false));
                   area.syncLayoutAndVisInMemory();
                   mark();
+                  props.tab.applyRoomVisPreview();
                 }}>Clear</button>
+                <button
+                  aria-pressed={props.tab.visPreviewRoom === room.roomName.toLowerCase()}
+                  onClick={() => props.tab.previewRoomVisibility(
+                    props.tab.visPreviewRoom === room.roomName.toLowerCase() ? undefined : room.roomName)}
+                  title="Show only the rooms seen from this one in the viewport, as the game draws them with the player standing here"
+                >{props.tab.visPreviewRoom === room.roomName.toLowerCase() ? 'Stop Preview' : 'Preview'}</button>
               </div>
               {area.rooms.map((other, j) => {
                 const linked = visibleSet.has(other.roomName.toLocaleLowerCase());
@@ -2091,6 +2117,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
                         area.setRoomVisibilityLink(room.roomName, other.roomName, e.target.checked);
                         area.syncLayoutAndVisInMemory();
                         mark();
+                        props.tab.applyRoomVisPreview();
                       }}
                     />
                     <span className="property-editor-label">{other.roomName}</span>

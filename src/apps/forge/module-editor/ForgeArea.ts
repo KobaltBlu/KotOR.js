@@ -19,6 +19,7 @@ import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
 import type { ForgeAreaPath } from "@apps/forge/module-editor/ForgeAreaPath";
 import { linkRooms, type RoomLinkResult } from "@apps/forge/module-editor/room/roomLinks";
+import { computeRoomVisibility, type RoomVisibilityOptions, type VisDoorway } from "@apps/forge/module-editor/room/roomVisibility";
 import type { Box3, Intersection, Raycaster } from "@math";
 
 export class ForgeArea extends ForgeGameObject{
@@ -876,6 +877,43 @@ export class ForgeArea extends ForgeGameObject{
     }
     entry.count = entry.rooms.length;
     entry.name = fromRoom;
+  }
+
+  /**
+   * Work the VIS out from the rooms as they stand now (their doorways and
+   * their geometry), replacing every room's list. Rooms are matched to
+   * doorways by where they sit, so this follows rooms that were moved, added
+   * or turned.
+   */
+  async generateRoomVisibility(options?: RoomVisibilityOptions): Promise<{ links: number; rooms: number; doorless: number }> {
+    this.ensureLayout();
+    this.updateRoomWalkmeshes();
+    const doorways = this.rooms.map((): VisDoorway[] => []);
+    for(const doorway of this.roomLinks?.doorways ?? []){
+      if(doorway.joins < 0) continue;
+      doorways[doorway.room]?.push({ start: doorway.start, end: doorway.end, joins: doorway.joins });
+    }
+    const shapes = await Promise.all(this.rooms.map((room) => room.sightGeometry()));
+    const seen = computeRoomVisibility(doorways.map((list, i) => ({ doorways: list, ...shapes[i] })), options);
+    const names = this.rooms.map((room) => room.roomName);
+    let text = '';
+    let links = 0;
+    let rooms = 0;
+    names.forEach((name, i) => {
+      if(!name) return;
+      rooms++;
+      const children = seen[i].map((j) => names[j]).filter(Boolean);
+      links += children.length;
+      text += `${name} ${children.length}
+`;
+      for(const child of children) text += `  ${child}
+`;
+    });
+    this.visObject = new KotOR.VISObject(new TextEncoder().encode(text));
+    this.visObject.read();
+    this.visObject.attachArea(this as any);
+    const doorless = doorways.filter((list) => !list.length).length;
+    return { links, rooms, doorless };
   }
 
   /**

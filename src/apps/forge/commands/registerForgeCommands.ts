@@ -857,6 +857,17 @@ export function registerForgeCommands(): void {
   });
 
   registerCommand({
+    id: "forge.module.generateRoomVisibility",
+    title: "Generate Room Visibility (VIS) from Doorways",
+    category: "Module",
+    keywords: ["module", "vis", "visibility", "rooms", "portals", "doorways", "generate", "auto", "culling"],
+    when: () => !!currentModuleEditor()?.module?.area,
+    run: () => {
+      void currentModuleEditor()?.generateRoomVisibility();
+    },
+  });
+
+  registerCommand({
     id: "forge.module.generateAreaMap",
     title: "Generate Area Map from Walkmesh",
     category: "Module",

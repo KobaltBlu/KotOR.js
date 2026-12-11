@@ -2418,12 +2418,70 @@ export class TabModuleEditorState extends TabState {
     this.setObjectsLocked([...this.lockedObjects], false);
   }
 
-  /** Show or hide `object`'s model to match its hidden state and its layer. */
+  /** Show or hide `object`'s model to match its hidden state, the VIS preview and its layer. */
   private applyObjectHidden(object: ForgeGameObject): void {
     const container = object.container;
     const hidden = this.hiddenObjects.has(object);
     container.userData.editorHidden = hidden;
-    container.visible = !hidden && (container.parent?.visible ?? true);
+    container.visible = !hidden && !this.hiddenByVisPreview(object) && (container.parent?.visible ?? true);
+  }
+
+  /** The room whose VIS the viewport shows (lower case), or empty when it shows every room. Editor only. */
+  visPreviewRoom = '';
+
+  /** Whether the VIS preview hides `object`: a room the previewed room doesn't see. */
+  private hiddenByVisPreview(object: ForgeGameObject): boolean {
+    const area = this.module?.area;
+    if(!this.visPreviewRoom || !area || !(object instanceof ForgeRoom)) return false;
+    const name = object.roomName.toLowerCase();
+    if(name === this.visPreviewRoom) return false;
+    return !area.getRoomVisibility(this.visPreviewRoom).some((other) => other.toLowerCase() === name);
+  }
+
+  /**
+   * Show only the rooms seen from `roomName`, as the game draws them with
+   * the player standing in it; none shows every room again.
+   */
+  previewRoomVisibility(roomName?: string): void {
+    const area = this.module?.area;
+    const name = (roomName ?? '').toLowerCase();
+    this.visPreviewRoom = area?.rooms.some((room) => room.roomName.toLowerCase() === name) ? name : '';
+    this.applyRoomVisPreview();
+  }
+
+  /** Bring the rooms' visibility in line with the VIS preview (after the VIS or the rooms change). */
+  applyRoomVisPreview(): void {
+    const area = this.module?.area;
+    if(!area) return;
+    if(this.visPreviewRoom && !area.rooms.some((room) => room.roomName.toLowerCase() === this.visPreviewRoom)){
+      this.visPreviewRoom = '';
+    }
+    for(const room of area.rooms) this.applyObjectHidden(room);
+    this.processEventListener('onRoomVisibilityChanged', [this.visPreviewRoom]);
+  }
+
+  /** What the last VIS generation did, for the Area inspector. */
+  visNotice = '';
+
+  /** Work out the area's VIS from its rooms' doorways and geometry. Undo brings the old one back. */
+  async generateRoomVisibility(): Promise<boolean> {
+    const area = this.module?.area;
+    if(!area?.rooms.length){
+      this.visNotice = 'The area has no rooms yet.';
+      this.processEventListener('onRoomVisibilityChanged', [this.visPreviewRoom]);
+      return false;
+    }
+    this.visNotice = 'Working out what each room can see…';
+    this.processEventListener('onRoomVisibilityChanged', [this.visPreviewRoom]);
+    // Let the notice show before the work starts.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const { links, rooms, doorless } = await area.generateRoomVisibility();
+    this.updateFile({ label: 'Generate Room Visibility' });
+    this.visNotice = `Set ${links} links across ${rooms} rooms from their doorways and geometry`
+      + (doorless ? ` (${doorless} room${doorless === 1 ? ' has' : 's have'} no doorways, so ${doorless === 1 ? 'it is' : 'they are'} placed by sight and distance)` : '')
+      + '. Undo brings the old VIS back.';
+    this.applyRoomVisPreview();
+    return true;
   }
 
   /** The object under a viewport pick, unless it is locked (clicks pass through locked objects). */
@@ -4191,6 +4249,7 @@ export class TabModuleEditorState extends TabState {
       const object = objectAt(slot);
       if(object) this.lockedObjects.add(object);
     }
+    this.applyRoomVisPreview();
     this.processEventListener('onObjectStateChanged', []);
     selection.forEach((slot, i) => {
       const object = objectAt(slot);
