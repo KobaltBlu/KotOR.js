@@ -10,11 +10,12 @@
  * things standing in the water appears only where something rises above the
  * bed, not wherever a stream is shallow.
  *
- * Shore is wherever there is no water or the rooms' solid surfaces rise just
- * out of it (banks slope on into the water past the end of the walkmesh;
+ * Shore is wherever there is no water, walls stand in it, or the rooms'
+ * solid surfaces rise just out of it (banks slope on into the water past the end of the walkmesh;
  * higher surfaces, like ceilings and overhangs, do not count). The walkmesh
- * is shore only where no surface shows what lies there: it is rougher than
- * what is drawn, and may pass over a stream the player wades.
+ * is shore only where no surface shows what lies there, and only just above
+ * the water: it is rougher than what is drawn, may pass over a stream the
+ * player wades, and high over the water is a deck or bridge.
  */
 
 /** Grid cells at most (the cell grows on very large waters to stay under this). */
@@ -25,12 +26,20 @@ export const SHORE_MIN_CELL = 0.25;
 export const SHORE_OPEN_RADIUS = 4;
 /** The map reaches this far past the water, so its edges are shore. */
 const SHORE_MARGIN = 1;
+/**
+ * The map covers only the water within this far of the walkmesh: an ocean
+ * around a city would otherwise spread the cells too thin for its pools.
+ * Water beyond the map is open water.
+ */
+export const SHORE_FOCUS = 40;
 /** Ground this far above the water counts as rising out of it... */
 const SHORE_GROUND_ABOVE = 0.05;
 /** ...and a room surface up to this far above (higher is a ceiling or overhang). */
 const SHORE_SURFACE_ABOVE = 1.5;
 /** A surface this far under the water still shows what lies there (deeper is a backdrop). */
 const SHORE_SURFACE_BELOW = 3;
+/** Water this close behind a wall (world units) gets no foam from it. */
+const SHORE_BEHIND_WALL = 2;
 /** Bed depth where nothing lies under the water. */
 export const SHORE_NO_BED = 10;
 
@@ -78,6 +87,69 @@ function rasterize(
         const w = 1 - u - v;
         if (u < -1e-5 || v < -1e-5 || w < -1e-5) continue;
         visit(y * width + x, u * az + v * bz + w * cz);
+      }
+    }
+  }
+}
+
+/**
+ * Call `visit` with each cell along the waterline of the walls of
+ * `triangles`: those standing (near) upright, which cover no cells from
+ * above. The waterline is where a wall crosses the plane of the water at
+ * its middle (`waterZ` gives the water at a cell, NaN for none), so a long
+ * strut deep under the water marks only where it comes out. `side` is
+ * called with each cell up to `reach` world units in front of (1) and
+ * behind (-1) the waterline, the way the wall faces.
+ */
+function walls(
+  triangles: Float32Array, map: { minX: number; minY: number; cell: number; width: number; height: number },
+  waterZ: Float32Array, visit: (at: number) => void, reach: number, side: (at: number, facing: number) => void,
+): void {
+  const { minX, minY, cell, width, height } = map;
+  const step = cell * 0.5;
+  const cellAt = (x: number, y: number) => {
+    const cx = Math.floor((x - minX) / cell), cy = Math.floor((y - minY) / cell);
+    return cx >= 0 && cy >= 0 && cx < width && cy < height ? cy * width + cx : -1;
+  };
+  const p = [0, 0, 0, 0];
+  for (let i = 0; i + 8 < triangles.length; i += 9) {
+    const ax = triangles[i], ay = triangles[i + 1], az = triangles[i + 2];
+    const bx = triangles[i + 3], by = triangles[i + 4], bz = triangles[i + 5];
+    const cx = triangles[i + 6], cy = triangles[i + 7], cz = triangles[i + 8];
+    // Upright: its shadow from above is thin next to its size.
+    const area = Math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay));
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz;
+    const full = Math.hypot(nx, ny, area);
+    if (full < 1e-9 || area > full * 0.3) continue;
+    const middle = cellAt((ax + bx + cx) / 3, (ay + by + cy) / 3);
+    if (middle < 0 || Number.isNaN(waterZ[middle])) continue;
+    const level = waterZ[middle] + SHORE_GROUND_ABOVE;
+    // Where the edges cross the level: none, or two points.
+    let n = 0;
+    const cross = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+      if ((z0 < level) === (z1 < level) || n > 2) return;
+      const t = (level - z0) / (z1 - z0);
+      p[n++] = x0 + (x1 - x0) * t; p[n++] = y0 + (y1 - y0) * t;
+    };
+    cross(ax, ay, az, bx, by, bz);
+    cross(bx, by, bz, cx, cy, cz);
+    cross(cx, cy, cz, ax, ay, az);
+    if (n < 4) continue;
+    const length = Math.hypot(nx, ny), fx = nx / length, fy = ny / length;
+    const count = Math.max(1, Math.ceil(Math.hypot(p[2] - p[0], p[3] - p[1]) / step));
+    const out = Math.ceil(reach / step);
+    for (let k = 0; k <= count; k++) {
+      const t = k / count;
+      const x = p[0] + (p[2] - p[0]) * t, y = p[1] + (p[3] - p[1]) * t;
+      // The shore itself just in front, so none shows behind the wall.
+      const at = cellAt(x + fx * cell * 0.75, y + fy * cell * 0.75);
+      if (at >= 0) visit(at);
+      for (let j = 1; j <= out; j++) {
+        const front = cellAt(x + fx * j * step, y + fy * j * step);
+        if (front >= 0) side(front, 1);
+        const back = cellAt(x - fx * j * step, y - fy * j * step);
+        if (back >= 0) side(back, -1);
       }
     }
   }
@@ -172,6 +244,19 @@ export function buildShoreMap(water: readonly Float32Array[], ground: readonly F
     }
   }
   if (!(bounds.maxX > bounds.minX && bounds.maxY > bounds.minY)) return null;
+  // Only the water near where the player can go.
+  const focus: Bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const t of ground) {
+    for (let i = 0; i < t.length; i += 3) {
+      focus.minX = Math.min(focus.minX, t[i]); focus.maxX = Math.max(focus.maxX, t[i]);
+      focus.minY = Math.min(focus.minY, t[i + 1]); focus.maxY = Math.max(focus.maxY, t[i + 1]);
+    }
+  }
+  if (focus.maxX >= focus.minX && focus.maxY >= focus.minY) {
+    bounds.minX = Math.max(bounds.minX, focus.minX - SHORE_FOCUS); bounds.maxX = Math.min(bounds.maxX, focus.maxX + SHORE_FOCUS);
+    bounds.minY = Math.max(bounds.minY, focus.minY - SHORE_FOCUS); bounds.maxY = Math.min(bounds.maxY, focus.maxY + SHORE_FOCUS);
+    if (!(bounds.maxX > bounds.minX && bounds.maxY > bounds.minY)) return null;
+  }
   const minX = bounds.minX - SHORE_MARGIN, minY = bounds.minY - SHORE_MARGIN;
   const spanX = bounds.maxX - bounds.minX + SHORE_MARGIN * 2, spanY = bounds.maxY - bounds.minY + SHORE_MARGIN * 2;
   const cell = Math.max(SHORE_MIN_CELL, Math.sqrt((spanX * spanY) / SHORE_MAX_CELLS));
@@ -196,15 +281,27 @@ export function buildShoreMap(water: readonly Float32Array[], ground: readonly F
       else under(at, z);
     });
   }
+  // Walls standing in the water: hulls, piers and pylons. Each is drawn from
+  // one side only, so water just behind one (and before no other) sees no
+  // wall there and gets no foam.
+  const facing = new Uint8Array(width * height);
+  for (const t of surfaces) {
+    walls(t, grid, waterZ, (at) => { shore[at] = 1; seen[at] = 1; }, SHORE_BEHIND_WALL, (at, side) => { facing[at] |= side > 0 ? 1 : 2; });
+  }
   for (const t of ground) {
     rasterize(t, grid, (at, z) => {
       if (seen[at]) return;
-      if (z > waterZ[at] + SHORE_GROUND_ABOVE) shore[at] = 1;
-      else under(at, z);
+      // Walkmesh high over the water is a deck or bridge, not a bank.
+      const above = z - waterZ[at];
+      if (above > SHORE_GROUND_ABOVE && above < SHORE_SURFACE_ABOVE) shore[at] = 1;
+      else if (above <= SHORE_GROUND_ABOVE) under(at, z);
     });
   }
   const distance = shoreDistance(shore, width, height);
-  for (let i = 0; i < distance.length; i++) distance[i] *= cell;
+  for (let i = 0; i < distance.length; i++) {
+    distance[i] *= cell;
+    if (facing[i] === 2 && !shore[i]) distance[i] = Math.max(distance[i], SHORE_BEHIND_WALL);
+  }
   const open = maxFilter(distance, width, height, Math.max(1, Math.round(SHORE_OPEN_RADIUS / cell)));
 
   const data = new Float32Array(width * height * 4);

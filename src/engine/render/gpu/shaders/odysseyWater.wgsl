@@ -174,7 +174,10 @@ fn water_shore(p: vec2<f32>) -> vec3<f32> {
   let map = waterRipples.header.yzw;
   if (map.z <= 0.0) { return vec3<f32>(-1.0, 0.0, 0.0); }
   let size = vec2<f32>(textureDimensions(waterShore));
-  let q = clamp((p - map.xy) * map.z - 0.5, vec2<f32>(0.0), size - 1.0);
+  // Beyond the map lies open water, far from any shore.
+  let at = (p - map.xy) * map.z;
+  if (any(at < vec2<f32>(0.0)) || any(at > size)) { return vec3<f32>(1000.0, 1000.0, 10.0); }
+  let q = clamp(at - 0.5, vec2<f32>(0.0), size - 1.0);
   let i = vec2<i32>(floor(q));
   let j = min(i + 1, vec2<i32>(size) - 1);
   let f = fract(q);
@@ -451,7 +454,7 @@ fn water_shade(body: vec3<f32>, reflection: vec3<f32>, mask: f32, position: vec3
 #ifdef USE_WATER_FOAM
   // Matte froth in the light's own colour (not washed to white), a little
   // uneven, so it reads even against a bright sky reflection.
-  let tint = light / max(max(max(light.r, light.g), light.b), 1e-3);
+  let tint = mix(vec3<f32>(1.0), light / max(max(max(light.r, light.g), light.b), 1e-3), 0.5);
   let speck = water_noise(position.xy * 5.0 + frame.time.x * vec2<f32>(0.05, -0.04));
   foamColor = mix(foamColor, tint * 0.88, 0.6) * mix(0.85, 1.03, speck) * mix(0.9, 1.03, water_foam_froth);
 #endif

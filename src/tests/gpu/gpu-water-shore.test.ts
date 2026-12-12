@@ -6,7 +6,7 @@
  * the water's edge and lapping lines appear only where the water is wide.
  */
 import { describe, expect, it } from "@jest/globals";
-import { SHORE_NO_BED, buildShoreMap, maxFilter, shoreDistance } from "@engine/render/gpu/GpuWaterShore";
+import { SHORE_FOCUS, SHORE_NO_BED, buildShoreMap, maxFilter, shoreDistance } from "@engine/render/gpu/GpuWaterShore";
 import { WaterRipples, WaterSurfaces } from "@engine/render/gpu/GpuWaterRipples";
 import { createShaderComposer } from "@gpu";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
@@ -87,6 +87,51 @@ describe("shore map", () => {
     expect(at(buildShoreMap([rect(0, 0, 10, 10, 0)], [])!, 5, 5)[2]).toBe(SHORE_NO_BED);
   });
 
+  it("counts a walkmesh deck high over the water as open water", () => {
+    const map = buildShoreMap([rect(0, 0, 20, 20, 0)], [rect(5, 5, 15, 15, 7)])!;
+    expect(at(map, 10, 10)[0]).toBeGreaterThan(4);
+  });
+
+  it("counts walls standing in the water as shore, but not walls hanging above it", () => {
+    // An upright wall at x = 5 crossing the water from 3 below to 4 above,
+    // and another at x = 8 hanging from 3 to 6 above.
+    const wall = (x: number, z0: number, z1: number) => new Float32Array([x, 0, z0, x, 10, z0, x, 10, z1, x, 0, z0, x, 10, z1, x, 0, z1]);
+    const map = buildShoreMap([rect(0, 0, 10, 10, 0)], [], [wall(5, -3, 4), wall(8, 3, 6)])!;
+    expect(at(map, 5.05, 5)[0]).toBe(0);
+    expect(at(map, 6.5, 5)[0]).toBeGreaterThan(1);
+    expect(at(map, 8.05, 5)[0]).toBeGreaterThan(1);
+  });
+
+  it("gives foam only in front of a wall drawn from one side", () => {
+    // An upright wall at x = 5 facing +x (seen from the +x side only).
+    const wall = new Float32Array([5, 0, -3, 5, 10, -3, 5, 10, 4, 5, 0, -3, 5, 10, 4, 5, 0, 4]);
+    const map = buildShoreMap([rect(0, 0, 10, 10, 0)], [], [wall])!;
+    expect(at(map, 5.6, 5)[0]).toBeLessThan(1);
+    expect(at(map, 4.4, 5)[0]).toBeGreaterThanOrEqual(2);
+  });
+
+  it("marks only where a slanted strut comes out of the water", () => {
+    // A thin strut rising from 9 below at x = 1 to 1 above at x = 10.
+    const strut = new Float32Array([1, 5, -9, 10, 5, 1, 10, 5.0001, 1.5]);
+    const map = buildShoreMap([rect(0, 0, 12, 10, 0)], [], [strut])!;
+    expect(at(map, 3, 5)[0]).toBeGreaterThan(1);
+    // It crosses the water a little past x = 9.
+    // (on whichever side the strut faces)
+    expect(Math.min(at(map, 9.2, 4.75)[0], at(map, 9.2, 5.25)[0])).toBeLessThan(0.3);
+  });
+
+  it("covers only the water near the walkmesh, so an ocean keeps small cells for its pools", () => {
+    const ocean = rect(-600, -600, 600, 600, 0);
+    const pool = rect(0, 0, 10, 10, 8);
+    // A quay just above the ocean, the pool raised on a block within it.
+    const map = buildShoreMap([ocean, pool], [rect(-20, -20, 30, 30, 0.5)], [rect(-1, -1, 11, 11, 7)])!;
+    expect(map.cell).toBeLessThan(0.3);
+    expect(map.minX).toBeGreaterThanOrEqual(-20 - SHORE_FOCUS - 1);
+    // The pool's middle is open water inside it, its rim is shore.
+    expect(at(map, 5, 5)[0]).toBeGreaterThan(4);
+    expect(at(map, 5, 0.1)[0]).toBeLessThan(0.5);
+  });
+
   it("keeps cells small, growing them only on very large water", () => {
     expect(buildShoreMap([rect(0, 0, 10, 10, 0)], [])!.cell).toBe(0.25);
     const big = buildShoreMap([rect(0, 0, 1000, 1000, 0)], [])!;
@@ -113,6 +158,8 @@ describe("shore map placement", () => {
     });
     expect(source).toContain("@group(0) @binding(12) var waterShore: texture_2d<f32>;");
     expect(source).toContain("let shore = water_shore(p);");
+    // Water beyond the map is open water.
+    expect(source).toContain("return vec3<f32>(1000.0, 1000.0, 10.0);");
     expect(source).toContain("let roomy = smoothstep(WATER_FOAM_OPEN_MIN, WATER_FOAM_OPEN_FULL, open);");
     // The edge line keeps a visible width on narrow water, but never more than
     // half its open water, and takes the light's colour rather than white.
@@ -122,7 +169,7 @@ describe("shore map placement", () => {
     // needs them to rise above the bed, and lines stay in the outer half.
     expect(source).toContain("let raised = smoothstep(0.1, 0.2, shore.z - depth);");
     expect(source).toContain("let reachOut = min(WATER_FOAM_SHORE_REACH, open * 0.5);");
-    expect(source).toContain("let tint = light / max(");
+    expect(source).toContain("let tint = mix(vec3<f32>(1.0), light / max(");
     // Foam gathers into a line at the bank and clumps of bubbles further out.
     expect(source).toContain("let froth = water_froth(p, distance, time);");
     expect(source).toContain("let clumps = smoothstep(0.78 - gather * 0.6, 0.9 - gather * 0.6, clumpNoise)");
