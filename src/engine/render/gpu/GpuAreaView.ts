@@ -58,6 +58,7 @@ import { antiAliasSampleCount } from "@engine/render/gpu/antiAliasOption";
 import { brightnessGamma, readBrightness } from "@engine/render/gpu/brightnessOption";
 import { enhancedWaterEnabled, waterFoamEnabled, waterRefractionEnabled, waterRipplesEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { WaterRipples, WaterSurfaces, type RippleSource } from "@engine/render/gpu/GpuWaterRipples";
+import { buildShoreMap, type ShoreMap } from "@engine/render/gpu/GpuWaterShore";
 import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction } from "@engine/render/gpu/GpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
 import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
@@ -195,6 +196,12 @@ export class GpuAreaView {
   private readonly waterSurfaces = new WaterSurfaces();
   private readonly ripples = new WaterRipples(this.waterSurfaces);
   private ripplesOn = false;
+  /** The water surfaces' revision the shore map was built from, and one waiting to settle. */
+  private shoreRevision = -1;
+  private shorePending = -1;
+  private shoreDue = 0;
+  /** The last shore map built (kept for the debug console). */
+  shoreMap: ShoreMap | null = null;
   private readonly rippleRay = new Raycaster();
   private readonly rippleOrigin = new Vector3();
   private readonly rippleDown = new Vector3(0, 0, -1);
@@ -767,6 +774,7 @@ export class GpuAreaView {
    * kilobyte); emptied once when the option goes off.
    */
   private updateRipples(area: Area): void {
+    if (enhancedWaterActive() && waterFoamEnabled(GameState.iniConfig)) this.updateShoreMap(area);
     const on = enhancedWaterActive() && waterRipplesEnabled(GameState.iniConfig);
     if (!on) {
       if (this.ripplesOn) {
@@ -789,6 +797,53 @@ export class GpuAreaView {
       covered: (x, y, z) => this.groundAbove(area, x, y, z),
     });
     this.renderer.setWaterRipples(this.ripples.data);
+  }
+
+  /**
+   * Shoreline Foam's shore map, rebuilt once the area's water stops changing
+   * (rooms still building add theirs) for half a second.
+   */
+  private updateShoreMap(area: Area): void {
+    const revision = this.waterSurfaces.revision;
+    if (revision === this.shoreRevision) return;
+    const now = performance.now();
+    if (revision !== this.shorePending) {
+      this.shorePending = revision;
+      this.shoreDue = now + 500;
+      return;
+    }
+    if (now < this.shoreDue) return;
+    this.shoreRevision = revision;
+    const map = buildShoreMap(this.waterSurfaces.triangles, this.walkmeshTriangles(area), this.waterSurfaces.ground);
+    this.shoreMap = map;
+    this.renderer.setWaterShore(map);
+    if (map) this.ripples.setShore(map.minX, map.minY, 1 / map.cell);
+    else this.ripples.setShore(0, 0, 0);
+    this.renderer.setWaterRipples(this.ripples.data);
+  }
+
+  /** The area's room walkmeshes as world-space triangles, one array a room. */
+  private walkmeshTriangles(area: Area): Float32Array[] {
+    const out: Float32Array[] = [];
+    for (const room of area.rooms) {
+      const walkmesh = room.collisionManager?.walkmesh;
+      if (!walkmesh?.faces?.length) continue;
+      const e = walkmesh.matrixWorld.elements;
+      const v = walkmesh.vertices;
+      const triangles = new Float32Array(walkmesh.faces.length * 9);
+      let o = 0;
+      for (const face of walkmesh.faces) {
+        for (const index of [face.a, face.b, face.c]) {
+          const p = v[index];
+          if (!p) { o += 3; continue; }
+          triangles[o++] = e[0] * p.x + e[4] * p.y + e[8] * p.z + e[12];
+          triangles[o++] = e[1] * p.x + e[5] * p.y + e[9] * p.z + e[13];
+          triangles[o++] = e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14];
+        }
+      }
+      out.push(triangles);
+    }
+    return out;
   }
 
   /** True when a walkmesh lies above the water at (x, y, z), hiding it. */

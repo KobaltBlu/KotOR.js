@@ -11,7 +11,11 @@ import { Mesh, type Node } from "@gpu";
 
 /** Rings the shader reads at once; a new ring replaces the oldest. */
 export const WATER_RIPPLE_CAPACITY = 32;
-/** Floats in the ripple buffer: a header vec4 (x = count), then two vec4s a ring. */
+/**
+ * Floats in the ripple buffer: a header vec4 (x = ring count; yzw = the
+ * shore map's origin and cells per world unit, zero when there is none),
+ * then two vec4s a ring.
+ */
 export const WATER_RIPPLE_FLOATS = 4 + WATER_RIPPLE_CAPACITY * 8;
 /** Seconds a ring lasts (the shader fades it out over this). */
 export const WATER_RIPPLE_LIFE = 3;
@@ -45,40 +49,41 @@ interface WaterTriangles {
 /** The water meshes of the area's rooms, for the height of the water at a point. */
 export class WaterSurfaces {
   private readonly surfaces: WaterTriangles[] = [];
+  /** The rooms' solid surfaces (opaque, not water), for the shore map. */
+  readonly ground: Float32Array[] = [];
+
+  /** Goes up whenever the surfaces change (the shore map is rebuilt from them). */
+  revision = 0;
 
   get count(): number { return this.surfaces.length; }
 
-  /** Collect a built room's visible water meshes (every water material). */
+  /** Every surface's world-space triangles, nine floats each. */
+  get triangles(): Float32Array[] { return this.surfaces.map((surface) => surface.triangles); }
+
+  /** Collect a built room's visible water meshes (every water material), and its solid surfaces. */
   addRoom(group: Node): void {
     group.updateMatrixWorld(true);
     group.traverse((node) => {
-      if (!(node instanceof Mesh) || !node.visible || !node.material.defines.USE_WATER) return;
-      const geometry = node.geometry;
-      const position = geometry.getAttribute('position');
-      if (!position) return;
-      const p = position.array;
-      // Positions may be interleaved with the other vertex data.
-      const stride = position.stride ? position.stride / 4 : position.itemSize;
-      const offset = (position.offset ?? 0) / 4;
-      const index = geometry.index;
-      const count = index ? index.length : Math.floor((p.length - offset) / stride);
-      const e = node.matrixWorld.elements;
-      const triangles = new Float32Array(Math.floor(count / 3) * 9);
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (let i = 0; i + 2 < count; i += 3) {
-        for (let corner = 0; corner < 3; corner++) {
-          const v = (index ? index[i + corner] : i + corner) * stride + offset;
-          const x = p[v], y = p[v + 1], z = p[v + 2];
-          const wx = e[0] * x + e[4] * y + e[8] * z + e[12];
-          const wy = e[1] * x + e[5] * y + e[9] * z + e[13];
-          const wz = e[2] * x + e[6] * y + e[10] * z + e[14];
-          const o = i * 3 + corner * 3;
-          triangles[o] = wx; triangles[o + 1] = wy; triangles[o + 2] = wz;
-          if (wx < minX) minX = wx; if (wx > maxX) maxX = wx;
-          if (wy < minY) minY = wy; if (wy > maxY) maxY = wy;
+      if (!(node instanceof Mesh) || !node.visible) return;
+      const material = node.material;
+      if (!material.defines.USE_WATER) {
+        if (!material.transparent && !(material.alphaTest > 0) && node.topology === 'triangle-list') {
+          const triangles = worldTriangles(node);
+          if (triangles.length) { this.ground.push(triangles); this.revision++; }
         }
+        return;
       }
-      if (triangles.length) this.surfaces.push({ triangles, minX, minY, maxX, maxY });
+      const triangles = worldTriangles(node);
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let i = 0; i < triangles.length; i += 3) {
+        const x = triangles[i], y = triangles[i + 1];
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+      if (triangles.length) {
+        this.surfaces.push({ triangles, minX, minY, maxX, maxY });
+        this.revision++;
+      }
     });
   }
 
@@ -90,9 +95,14 @@ export class WaterSurfaces {
       minY = Math.min(minY, triangles[i + 1]); maxY = Math.max(maxY, triangles[i + 1]);
     }
     this.surfaces.push({ triangles, minX, minY, maxX, maxY });
+    this.revision++;
   }
 
-  clear(): void { this.surfaces.length = 0; }
+  clear(): void {
+    this.surfaces.length = 0;
+    this.ground.length = 0;
+    this.revision++;
+  }
 
   /**
    * The height of the water over (x, y) nearest `near` within [low, high],
@@ -111,6 +121,32 @@ export class WaterSurfaces {
     }
     return best;
   }
+}
+
+/** A mesh's triangles in world space, nine floats each. */
+function worldTriangles(node: Mesh): Float32Array {
+  const geometry = node.geometry;
+  const position = geometry.getAttribute('position');
+  if (!position) return new Float32Array(0);
+  const p = position.array;
+  // Positions may be interleaved with the other vertex data.
+  const stride = position.stride ? position.stride / 4 : position.itemSize;
+  const offset = (position.offset ?? 0) / 4;
+  const index = geometry.index;
+  const count = index ? index.length : Math.floor((p.length - offset) / stride);
+  const e = node.matrixWorld.elements;
+  const triangles = new Float32Array(Math.floor(count / 3) * 9);
+  for (let i = 0; i + 2 < count; i += 3) {
+    for (let corner = 0; corner < 3; corner++) {
+      const v = (index ? index[i + corner] : i + corner) * stride + offset;
+      const x = p[v], y = p[v + 1], z = p[v + 2];
+      const o = i * 3 + corner * 3;
+      triangles[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      triangles[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      triangles[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+    }
+  }
+  return triangles;
 }
 
 /** The height of triangle `i` of `t` over (x, y), or null when (x, y) is outside it. */
@@ -149,6 +185,7 @@ export class WaterRipples {
   private next = 0;
   private count = 0;
   private ambientDue = 0;
+  private shore: readonly [number, number, number] = [0, 0, 0];
   private readonly states = new WeakMap<object, SourceState>();
 
   constructor(readonly surfaces: WaterSurfaces, private readonly random: () => number = Math.random) {}
@@ -164,9 +201,19 @@ export class WaterRipples {
     d[0] = this.count;
   }
 
-  /** Drop every ring (area change, option off). */
+  /**
+   * Where the shore map lies: its corner and cells per world unit (0 when
+   * there is no map, so the foam goes by depth alone).
+   */
+  setShore(minX: number, minY: number, cellsPerUnit: number): void {
+    this.shore = [minX, minY, cellsPerUnit];
+    this.data[1] = minX; this.data[2] = minY; this.data[3] = cellsPerUnit;
+  }
+
+  /** Drop every ring (area change, option off); the shore map stays. */
   clear(): void {
     this.data.fill(0);
+    this.data[1] = this.shore[0]; this.data[2] = this.shore[1]; this.data[3] = this.shore[2];
     this.next = 0;
     this.count = 0;
     this.ambientDue = 0;
