@@ -18,7 +18,12 @@ export class KEYManager {
 
   static Key: KEYObject = new KEYObject();
 
-  static async Load( filepath: string): Promise<boolean>{
+  /**
+   * @param options.lazyBIFs - register the BIFs but read each one's resource table only
+   * when a resource in it is first requested (the game). Tools that browse BIF contents
+   * synchronously load them all up front (the default).
+   */
+  static async Load( filepath: string, options: { lazyBIFs?: boolean } = {}): Promise<boolean>{
     KEYManager.Key = new KEYObject();
     BIFManager.Clear();
     try{
@@ -28,7 +33,7 @@ export class KEYManager {
         return false;
       }
       await KEYManager.Key.loadFile(filepath);
-      await KEYManager.LoadBIFs();
+      await KEYManager.LoadBIFs(!options.lazyBIFs);
       return true;
     }catch(e){
       console.error('KEYManager.Load: failed', e);
@@ -38,14 +43,16 @@ export class KEYManager {
     }
   }
 
-  static async LoadBIFs(){
+  static async LoadBIFs(readTables: boolean = true){
     for(let i = 0; i < KEYManager.Key.bifs.length; i++){
       const bifRes: IBIFEntry = KEYManager.Key.bifs[i];
       const bifPath: string = bifRes.filename;
       const bif = new BIFObject(bifPath);
-      await bif.load()
       BIFManager.bifIndexes.set( path.parse(bifRes.filename).name, i);
       BIFManager.bifs.set(i, bif);
+    }
+    if(readTables){
+      await Promise.all([...BIFManager.bifs.values()].map((bif) => bif.load()));
     }
   }
 

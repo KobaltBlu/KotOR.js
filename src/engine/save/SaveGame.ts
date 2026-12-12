@@ -146,7 +146,7 @@ export class SaveGame {
    * // Create a save game from full path
    * const saveGame = new SaveGame('Saves - AUTOSAVE');
    */
-  constructor(name = ''){
+  constructor(name = '', options: { loadNFO?: boolean } = {}){
     this.folderName = name.split('/').pop();
     this.directory = path.join(SaveGame.base_directory, this.folderName);
     this.isLoaded = false;
@@ -161,8 +161,30 @@ export class SaveGame {
     this.TIMESTAMP = new Date();
     this.CHEATUSED = false;
 
-    this.loadNFO();
+    if(options.loadNFO !== false){
+      this.ensureNFO();
+    }
     this.thumbnail = null;
+  }
+
+  #nfoLoading?: Promise<void>;
+
+  /** Read savenfo.res once; later calls wait on the same read. */
+  ensureNFO(): Promise<void> {
+    if(!this.#nfoLoading){
+      this.#nfoLoading = this.loadNFO();
+    }
+    return this.#nfoLoading;
+  }
+
+  /** Read every listed save's savenfo.res that hasn't been read yet. */
+  static async loadAllNFO(): Promise<void> {
+    await Promise.all(SaveGame.saves.map((save) => save.ensureNFO()));
+  }
+
+  /** True once every listed save's savenfo.res has been asked for. */
+  static allNFORequested(): boolean {
+    return SaveGame.saves.every((save) => !!save.#nfoLoading);
   }
 
   /**
@@ -367,6 +389,7 @@ export class SaveGame {
    * // Game state is now restored and ready to play
    */
   async load(){
+    await this.ensureNFO();
     localStorage.setItem(`${GameState.GameKey}_last_save_id`, SaveGame.saves.indexOf(this).toString());
     GameState.isLoadingSave = true;
     // The player's own game again: autosaves are back on.
@@ -1426,14 +1449,18 @@ export class SaveGame {
    * console.log(SaveGame.saves.length); // Number of save games found
    * console.log(SaveGame.NEXT_SAVE_ID); // Next available save ID
    */
-  static async GetSaveGames(){
+  /**
+   * List the save folders. With deferNFO the savenfo.res files are not read here;
+   * call loadAllNFO later (the save/load menu does if it opens first).
+   */
+  static async GetSaveGames(deferNFO: boolean = false){
     try{
       const savegamesRAW = await GameFileSystem.readdir('Saves', {list_dirs: false, recursive: true});
       const savegames = savegamesRAW.filter((path) => path.includes('SAVEGAME.sav'));
 
       for(let i = 0; i < savegames.length; i++){
         const saveFolder = savegames[i].replace(path.sep+'SAVEGAME.sav', '');
-        SaveGame.AddSaveGame( new SaveGame(saveFolder) );
+        SaveGame.AddSaveGame( new SaveGame(saveFolder, { loadNFO: !deferNFO }) );
       }
     }catch(e){
       try{

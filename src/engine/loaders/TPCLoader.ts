@@ -25,23 +25,15 @@ export class TPCLoader {
   async findTPC( resRef: string ): Promise<IFindTPCResult> {
     resRef = resRef.toLocaleLowerCase();
 
-    const guiPack = ERFManager.ERFs.get('swpc_tex_gui');
+    const guiPack = await ERFManager.getERF('swpc_tex_gui');
     let erfResource = guiPack?.getResourceInfo(resRef, ResourceTypes['tpc']);
     if(erfResource && guiPack){
       const buffer = await guiPack.getResourceBuffer(erfResource);
       return { pack: 0, buffer: buffer };
     }
 
-    let packName = 'swpc_tex_tpa';
-    switch(TextureLoaderState.TextureQuality){
-      case 1:
-        packName = 'swpc_tex_tpb';
-      break;
-      case 0:
-        packName = 'swpc_tex_tpc';
-      break;
-    }
-    const activeTexturePack = ERFManager.ERFs.get(packName);
+    // The other quality packs are only opened if the player switches to them.
+    const activeTexturePack = await ERFManager.getERF(TextureLoaderState.packNameForQuality());
 
     erfResource = activeTexturePack?.getResourceInfo(resRef, ResourceTypes['tpc']);
     if(erfResource && activeTexturePack){

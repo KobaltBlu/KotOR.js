@@ -7,6 +7,7 @@ import { MainMovies } from "@engine/games/kotor/menu/MainMovies";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import type { MovieFrame } from "@engine/video/MovieFrame";
+import { BootTimeline } from "@core/utility/BootTimeline";
 
 /**
  * VideoManager class.
@@ -120,6 +121,7 @@ export class VideoManager {
       }, onReady);
 
       VideoManager.movieFrame.visible = true;
+      if(!BootTimeline.has('first movie')) BootTimeline.mark('first movie');
 
     } catch (error) {
       console.error('VideoManager.playMovie: Failed to play movie:', error);

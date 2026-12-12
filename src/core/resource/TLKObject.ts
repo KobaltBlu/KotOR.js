@@ -20,6 +20,111 @@ function encodeLatin1(value: string): Uint8Array {
   return bytes;
 }
 
+const TLK_HEADER_SIZE = 20;
+const TLK_ENTRY_SIZE = 40;
+
+function isIndexKey(prop: string | symbol): prop is string {
+  if(typeof prop !== 'string' || !prop.length) return false;
+  const c = prop.charCodeAt(0);
+  return c >= 48 && c <= 57 && String(Number(prop) >>> 0) === prop;
+}
+
+/**
+ * A TLKString[] that builds each entry the first time it is read. Index reads, `length`,
+ * `in`, iteration and array methods all behave like a filled array. Any write to the
+ * array (set, delete, push, splice, length change) builds every entry first, so edits
+ * always work on a plain, complete array.
+ */
+function createLazyTLKStrings(buffer: Uint8Array, count: number, entriesOffset: number): { strings: TLKString[], materializeAll: () => void } {
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  const decoder = new TextDecoder('latin1');
+  const target: TLKString[] = new Array(count);
+  let lazy = true;
+
+  const readResRef = (pos: number): string => {
+    let s = '';
+    for(let i = 0; i < 16; i++){
+      const c = buffer[pos + i];
+      if(!c) break;
+      s += String.fromCharCode(c);
+    }
+    return s;
+  };
+
+  const build = (i: number): TLKString => {
+    const pos = TLK_HEADER_SIZE + i * TLK_ENTRY_SIZE;
+    const flags = view.getUint32(pos, true) >>> 0;
+    const hasText = (flags & TLKStringFlags.TEXT_PRESENT) !== 0;
+    const hasSound = (flags & TLKStringFlags.SND_PRESENT) !== 0;
+    const hasSoundLength = (flags & TLKStringFlags.SNDLENGTH_PRESENT) !== 0;
+    const strOffset = view.getUint32(pos + 28, true);
+    const strLen = view.getUint32(pos + 32, true);
+    const start = entriesOffset + strOffset;
+    const value = hasText && strLen > 0
+      ? decoder.decode(buffer.subarray(start, start + strLen)).replace(/\0[\s\S]*$/g, '')
+      : '';
+    return new TLKString(
+      flags,
+      hasSound ? readResRef(pos + 4) : '',
+      view.getUint32(pos + 20, true),
+      view.getUint32(pos + 24, true),
+      start,
+      hasText ? strLen : 0,
+      hasSoundLength ? view.getUint32(pos + 36, true) : 0,
+      value
+    );
+  };
+
+  const ensure = (i: number): TLKString | undefined => {
+    let entry = target[i];
+    if(entry === undefined && lazy && i < count){
+      entry = target[i] = build(i);
+    }
+    return entry;
+  };
+
+  const materializeAll = (): void => {
+    if(!lazy) return;
+    for(let i = 0; i < count; i++){
+      if(target[i] === undefined) target[i] = build(i);
+    }
+    lazy = false;
+  };
+
+  const strings = new Proxy(target, {
+    get(t, prop, receiver){
+      if(lazy && isIndexKey(prop)) return ensure(+prop);
+      return Reflect.get(t, prop, receiver);
+    },
+    has(t, prop){
+      if(lazy && isIndexKey(prop) && +prop < count) return true;
+      return Reflect.has(t, prop);
+    },
+    getOwnPropertyDescriptor(t, prop){
+      if(lazy && isIndexKey(prop)) ensure(+prop);
+      return Reflect.getOwnPropertyDescriptor(t, prop);
+    },
+    ownKeys(t){
+      materializeAll();
+      return Reflect.ownKeys(t);
+    },
+    set(t, prop, value, receiver){
+      materializeAll();
+      return Reflect.set(t, prop, value, receiver);
+    },
+    deleteProperty(t, prop){
+      materializeAll();
+      return Reflect.deleteProperty(t, prop);
+    },
+    defineProperty(t, prop, desc){
+      materializeAll();
+      return Reflect.defineProperty(t, prop, desc);
+    },
+  });
+
+  return { strings, materializeAll };
+}
+
 /**
  * TLKObject class.
  * 
@@ -41,6 +146,13 @@ export class TLKObject {
   StringCount: number;
   StringEntriesOffset: number;
 
+  #materializeAll?: () => void;
+
+  /** Build every entry of a lazily loaded table (no-op when loaded eagerly). */
+  materializeAll(): void {
+    this.#materializeAll?.();
+  }
+
   /**
    * Parses a dialog.tlk buffer in two sequential passes:
    * Pass 1 — reads all 40-byte DataElement records with no random seeks.
@@ -49,7 +161,7 @@ export class TLKObject {
    *
    * The BinaryReader and raw buffer are released immediately after parsing.
    */
-  loadFromBuffer(buffer: Uint8Array): void {
+  loadFromBuffer(buffer: Uint8Array, options: { lazy?: boolean } = {}): void {
     const reader = new BinaryReader(buffer);
     reader.seek(0);
 
@@ -58,6 +170,15 @@ export class TLKObject {
     this.LanguageID           = reader.readUInt32();
     this.StringCount          = reader.readUInt32();
     this.StringEntriesOffset  = reader.readUInt32();
+    this.#materializeAll = undefined;
+
+    if(options.lazy){
+      // Keep the file in memory and build each entry the first time it is read.
+      const lazy = createLazyTLKStrings(buffer, this.StringCount, this.StringEntriesOffset);
+      this.TLKStrings = lazy.strings;
+      this.#materializeAll = lazy.materializeAll;
+      return;
+    }
 
     // Pass 1: read all DataElement records sequentially (40 bytes each, no seeks)
     reader.seek(20);
@@ -116,12 +237,14 @@ export class TLKObject {
   }
 
   AddTLKString(tlkString: TLKString){
+    this.materializeAll();
     this.TLKStrings.push(tlkString);
     this.StringCount = this.TLKStrings.length;
   }
 
   /** Append a new empty string at the end of the table. Returns the new index. */
   appendString(entry: TLKString = TLKString.createEmpty()): number {
+    this.materializeAll();
     this.TLKStrings.push(entry);
     this.StringCount = this.TLKStrings.length;
     return this.TLKStrings.length - 1;
@@ -132,6 +255,7 @@ export class TLKObject {
    * Returns the index of the inserted string.
    */
   insertStringAt(index: number, entry: TLKString = TLKString.createEmpty()): number {
+    this.materializeAll();
     const clamped = Math.max(0, Math.min(index, this.TLKStrings.length));
     this.TLKStrings.splice(clamped, 0, entry);
     this.StringCount = this.TLKStrings.length;
@@ -140,6 +264,7 @@ export class TLKObject {
 
   /** Remove the string at `index`, shifting later entries down by one. */
   deleteStringAt(index: number): boolean {
+    this.materializeAll();
     if (index < 0 || index >= this.TLKStrings.length) {
       return false;
     }
@@ -202,6 +327,7 @@ export class TLKObject {
    * Serialize the talk table to binary.tlk bytes.
    */
   toExportBuffer(): Uint8Array {
+    this.materializeAll();
     const count = this.TLKStrings.length;
     const stringEntriesOffset = 20 + count * 40;
     const offsets = new Array<number>(count);

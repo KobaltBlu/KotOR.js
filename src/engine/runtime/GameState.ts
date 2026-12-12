@@ -1,4 +1,5 @@
 import { Camera, OrthographicCamera, PerspectiveCamera } from "@gpu/scene/Camera";
+import { BootTimeline } from "@core/utility/BootTimeline";
 import { Group, Node, Scene } from "@gpu/scene/Node";
 import { Color, ColorManagement, Frustum, Matrix4, Raycaster, Timer, Vector2, Vector3 } from "@math";
 import {
@@ -368,9 +369,20 @@ export class GameState implements EngineContext {
   }
 
   /**
-   * Initialize the GameState
+   * Resolves once the game data, cursor and menus are loaded. The intro movies
+   * can already be playing while it is pending; the main menu waits on it.
    */
-  static async Init(){
+  static bootReady: Promise<void> = Promise.resolve();
+
+  /**
+   * Initialize the GameState.
+   *
+   * `loadGameData` is the data the menus need (2DAs, TLK, rules, saves...).
+   * When it is given and the intro plays, the movies start as soon as the
+   * renderer is up and the data loads behind them; this returns once they are
+   * playing. Otherwise everything loads first, as before.
+   */
+  static async Init(loadGameData?: () => Promise<void>){
     GameDebuggerBridge.attach();
 
     GameRuntimeBootstrap.createWorldManagers();
@@ -378,26 +390,44 @@ export class GameState implements EngineContext {
 
     GameRuntimeBootstrap.createRuntime();
     await GameRuntimeBootstrap.initGpuBackend();
+    BootTimeline.mark('gpu');
 
-    try{
-      GameState.TutorialWindowTracker = [];
+    GameState.TutorialWindowTracker = [];
+    GameRuntimeBootstrap.initAudioEmitters();
+    GameState.State = EngineState.RUNNING;
+    GameState.inMenu = false;
 
-      GameRuntimeBootstrap.initAudioEmitters();
+    const loadRest = async () => {
+      if(loadGameData){
+        await loadGameData();
+      }
       GameRuntimeBootstrap.initWorldManagers();
-
-      EngineModeController.SetEngineMode(EngineMode.GUI);
-      GameState.State = EngineState.RUNNING;
-      GameState.inMenu = false;
-
       await GameRuntimeBootstrap.initCursor();
       await GameRuntimeBootstrap.initMenus();
-      GameRuntimeBootstrap.queueIntro();
+      GameRuntimeBootstrap.queuePreloadTextures();
+      BootTimeline.mark('menus');
+    };
+
+    const moviesFirst = !!loadGameData && GameRuntimeBootstrap.queueIntroMovies();
+    try{
+      if(moviesFirst){
+        // Black movie frames until the first movie decodes; no GUI tick runs
+        // against menus that are still loading.
+        EngineModeController.SetEngineMode(EngineMode.MOVIE);
+        GameState.bootReady = loadRest().catch((e) => {
+          console.error(e);
+        });
+      }else{
+        EngineModeController.SetEngineMode(EngineMode.GUI);
+        await loadRest();
+        GameState.bootReady = Promise.resolve();
+      }
 
       GameState.Ready = true;
       GameLoop.Start();
       // Shake is cached in CameraShakeManager.update; restore after render so it doesn't accumulate
       GameStateEvents.addEventListener('afterRender', () => GameState.CameraShakeManager.afterRender());
-      console.log(PerformanceMonitor.toString());
+      GameState.bootReady.then(() => console.log(PerformanceMonitor.toString()));
     }catch(e){
       console.error(e);
     }

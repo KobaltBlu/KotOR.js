@@ -168,20 +168,51 @@ export class GameInitializer {
     
     GameInitializer.SetLoadingMessage("Loading Keys");
     KotOR.PerformanceMonitor.start('keys');
-    const keysLoaded = await KotOR.KEYManager.Load('chitin.key');
+    const keysLoaded = await KotOR.KEYManager.Load('chitin.key', { lazyBIFs: true });
     KotOR.PerformanceMonitor.stop('keys');
     if(!keysLoaded){
       throw new Error('KEYManager.Load: chitin.key not found');
     }
+    KotOR.BootTimeline.mark('keys');
 
-    // KotOR.PerformanceMonitor.start('globalcache');
-    KotOR.ResourceLoader.InitGlobalCache();
-    // KotOR.PerformanceMonitor.stop('globalcache');
+    /**
+     * The INI: movie volume, Skip Intro and the other startup options the
+     * intro movies need. Everything else loads in LoadGameData, behind them.
+     */
+    GameInitializer.SetLoadingMessage("Loading INI File");
+    if(KotOR.GameState.GameKey == KotOR.GameEngineType.TSL){
+      KotOR.GameState.iniConfig = new KotOR.INIConfig('swkotor2.ini', KotOR.INIConfig.defaultConfigs.swKotOR2);
+    }else{
+      KotOR.GameState.iniConfig = new KotOR.INIConfig('swkotor.ini', KotOR.INIConfig.defaultConfigs.swKotOR);
+    }
+    await KotOR.GameState.iniConfig.load();
+    KotOR.applyIniStartupOptions(KotOR.GameState.iniConfig);
+
+    // Playing a movie sets its "shown" bit from movies.2da.
+    await KotOR.TwoDAManager.LoadTable('movies');
+
+    // The in-game controls bind their keys when the runtime is created.
+    await KotOR.TwoDAManager.LoadTable('keymap');
+    KotOR.KeyMapper.Init();
+    KotOR.GamePad.Init();
+    KotOR.BootTimeline.mark('ini');
+  }
+
+  /**
+   * Everything the menus and the game need: archives, 2DAs, TLK, rules, saves.
+   * Runs behind the intro movies.
+   */
+  static async LoadGameData(){
+    KotOR.PerformanceMonitor.start('globalcache');
+    await KotOR.ResourceLoader.InitGlobalCache();
+    KotOR.PerformanceMonitor.stop('globalcache');
+    KotOR.BootTimeline.mark('global cache');
 
     GameInitializer.SetLoadingMessage("Loading Game Resources");
     KotOR.PerformanceMonitor.start('gameresources');
     await GameInitializer.LoadGameResources();
     KotOR.PerformanceMonitor.stop('gameresources');
+    KotOR.BootTimeline.mark('game resources');
 
     /**
      * Initialize Journal
@@ -190,21 +221,16 @@ export class GameInitializer {
     KotOR.PerformanceMonitor.start('journal');
     await KotOR.JournalManager.LoadJournal();
     KotOR.PerformanceMonitor.stop('journal');
+    KotOR.BootTimeline.mark('journal');
 
     /**
      * Initialize TLK
      */
     GameInitializer.SetLoadingMessage("Loading TLK File");
     KotOR.PerformanceMonitor.start('tlk');
-    await KotOR.TLKManager.LoadTalkTable();
+    await KotOR.TLKManager.LoadTalkTable(true);
     KotOR.PerformanceMonitor.stop('tlk');
-
-    GameInitializer.SetLoadingMessage("Initializing Controls");
-    /**
-     * Initialize Controls
-     */
-    KotOR.KeyMapper.Init();
-    KotOR.GamePad.Init();
+    KotOR.BootTimeline.mark('tlk');
 
     /**
      * Initialize SWRuleSet
@@ -216,17 +242,6 @@ export class GameInitializer {
      */
     KotOR.GameState.AppearanceManager.Init();
 
-    GameInitializer.SetLoadingMessage("Loading INI File");
-    /**
-     * Initialize INIConfig
-     */
-    if(KotOR.GameState.GameKey == KotOR.GameEngineType.TSL){
-      KotOR.GameState.iniConfig = new KotOR.INIConfig('swkotor2.ini', KotOR.INIConfig.defaultConfigs.swKotOR2);
-    }else{
-      KotOR.GameState.iniConfig = new KotOR.INIConfig('swkotor.ini', KotOR.INIConfig.defaultConfigs.swKotOR);
-    }
-    await KotOR.GameState.iniConfig.load();
-    KotOR.applyIniStartupOptions(KotOR.GameState.iniConfig);
     KotOR.GameState.SWRuleSet.setIniConfig(KotOR.GameState.iniConfig);
     KotOR.GameState.AutoPauseManager.INIConfig = KotOR.GameState.iniConfig;
 
@@ -250,10 +265,13 @@ export class GameInitializer {
      * Initialize SaveGame Folder
      */
     KotOR.PerformanceMonitor.start('SaveGame.GetSaveGames');
-    await KotOR.SaveGame.GetSaveGames();
+    await KotOR.SaveGame.GetSaveGames(true);
     KotOR.PerformanceMonitor.stop('SaveGame.GetSaveGames');
 
     KotOR.VideoEffectManager.Init2DA(KotOR.TwoDAManager.datatables.get('videoeffects') as any);
+    KotOR.GUIListBox.InitTextures();
+    KotOR.OdysseyWalkMesh.Init();
+    KotOR.BootTimeline.mark('rules, saves');
   }
 
   static async LoadGameResources(){
@@ -265,12 +283,32 @@ export class GameInitializer {
       GameInitializer.LoadTexturePacks()
     ];
     await Promise.all(promises);
-    const nonBlockingPromises = [
-      GameInitializer.LoadGameAudioResources('streammusic'), 
-      GameInitializer.LoadGameAudioResources('streamsounds'), 
-      GameInitializer.LoadGameAudioResources(KotOR.GameState.GameKey != KotOR.GameEngineType.TSL ? 'streamwaves' : 'streamvoice')
-    ];
-    Promise.all(nonBlockingPromises);
+  }
+
+  /**
+   * After boot, when the browser is idle: the stream audio listings (voice-over lookups),
+   * the K1 RIMs other than global.rim, and the save info the save/load menu shows.
+   */
+  static ScheduleDeferredData(){
+    const run = () => {
+      GameInitializer.LoadDeferredData().catch((e) => console.error(e));
+    };
+    if(typeof (window as any).requestIdleCallback === 'function'){
+      (window as any).requestIdleCallback(run, { timeout: 3000 });
+    }else{
+      setTimeout(run, 1000);
+    }
+  }
+
+  static async LoadDeferredData(){
+    await Promise.all([
+      GameInitializer.LoadGameAudioResources('streammusic'),
+      GameInitializer.LoadGameAudioResources('streamsounds'),
+      GameInitializer.LoadGameAudioResources(KotOR.GameState.GameKey != KotOR.GameEngineType.TSL ? 'streamwaves' : 'streamvoice'),
+      KotOR.RIMManager.LoadRemaining(),
+      KotOR.SaveGame.loadAllNFO(),
+    ]);
+    KotOR.BootTimeline.mark('deferred data');
   }
 
   static async LoadRIMs(){
@@ -278,7 +316,8 @@ export class GameInitializer {
       return;
     }
     KotOR.PerformanceMonitor.start('RIMManager.Load');
-    await KotOR.RIMManager.Load();
+    // global.rim now; the rest open in the background once the main menu is up.
+    await KotOR.RIMManager.Load(['global']);
     KotOR.PerformanceMonitor.stop('RIMManager.Load');
   }
 
@@ -305,13 +344,27 @@ export class GameInitializer {
         return file_obj.ext == 'erf';
       });
 
-      await Promise.all(erfs.map((_erf) => fsLimit(async () => {
+      const openPack = async (_erf: { name: string, filename: string }) => {
         const erf = new KotOR.ERFObject(path.join(data_dir, _erf.filename));
         await erf.load();
-        if(erf instanceof KotOR.ERFObject){
-          erf.group = 'Textures';
-          KotOR.ERFManager.addERF(_erf.name, erf);
+        erf.group = 'Textures';
+        return erf;
+      };
+
+      // Open the GUI pack and the pack for the current Texture Quality now; the other
+      // quality packs open only if the player switches to them.
+      const activePack = KotOR.TextureLoaderState.packNameForQuality().toLowerCase();
+      const isNeededNow = (name: string) => {
+        const lower = name.toLowerCase();
+        return lower == activePack || !/^swpc_tex_tp[a-z]$/.test(lower);
+      };
+      for(const _erf of erfs){
+        if(!isNeededNow(_erf.name)){
+          KotOR.ERFManager.deferERF(_erf.name, () => openPack(_erf));
         }
+      }
+      await Promise.all(erfs.filter((_erf) => isNeededNow(_erf.name)).map((_erf) => fsLimit(async () => {
+        KotOR.ERFManager.addERF(_erf.name, await openPack(_erf));
       })));
     }catch(e){
       console.warn('GameInitializer.LoadTexturePacks: Failed to load texture packs');
@@ -360,7 +413,15 @@ export class GameInitializer {
         })
         .filter(({ resId }) => typeof resId !== 'undefined');
 
-      await Promise.all(validOverrideFiles.map(({ f, _parsed, resId }) => fsLimit(async () => {
+      // Templates, scripts and 2DAs are looked up synchronously, so read those now.
+      // Everything else is only registered and read the first time it's requested.
+      const readNow = new Set<number>([...KotOR.ResourceLoader.TemplateTypes, KotOR.ResourceTypes['2da']]);
+      for(const { f, _parsed, resId } of validOverrideFiles){
+        if(!readNow.has(resId)){
+          KotOR.ResourceLoader.registerOverrideFile(resId, _parsed.name, f);
+        }
+      }
+      await Promise.all(validOverrideFiles.filter(({ resId }) => readNow.has(resId)).map(({ f, _parsed, resId }) => fsLimit(async () => {
         const buffer = await KotOR.GameFileSystem.readFile(f);
         if(!buffer || !buffer.length) return;
         KotOR.ResourceLoader.setCache(KotOR.CacheScope.OVERRIDE, resId, _parsed.name.toLocaleLowerCase(), buffer);

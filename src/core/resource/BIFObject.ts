@@ -61,16 +61,29 @@ export class BIFObject {
 
   }
 
-  async load(): Promise<BIFObject>{
+  /** True once the header and resource table have been read. */
+  loaded: boolean = false;
+  #loading?: Promise<BIFObject>;
 
-    if(this.inMemory){
-      this.readFromMemory();
-    }else{
-      await this.readFromDisk();
+  /** Read the header and resource table. Safe to call more than once; reads only once. */
+  load(): Promise<BIFObject>{
+    if(!this.#loading){
+      this.#loading = (async () => {
+        try{
+          if(this.inMemory){
+            this.readFromMemory();
+          }else{
+            await this.readFromDisk();
+          }
+          this.loaded = true;
+          return this;
+        }catch(e){
+          this.#loading = undefined;
+          throw e;
+        }
+      })();
     }
-
-    return this;
-
+    return this.#loading;
   }
 
   readFromMemory(){
@@ -110,8 +123,19 @@ export class BIFObject {
     await GameFileSystem.close(fd);
   }
 
+  /** Read the whole archive in one go (for pulling many resources out at once). */
+  async readAll(): Promise<Uint8Array> {
+    if(this.inMemory) return this.buffer;
+    return await GameFileSystem.readFile(this.resourceDiskInfo.path);
+  }
+
   getResourceById(id: number){
     if(id != null){
+      // Fast path: the low bits of a resource id are its row in the variable table.
+      const row = this.resources[id & 0xFFFFF];
+      if(row && row.Id == id){
+        return row;
+      }
       for(let i = 0; i < this.variableResourceCount; i++){
         if(this.resources[i].Id == id){
           return this.resources[i];
@@ -179,6 +203,7 @@ export class BIFObject {
   }
 
   async getResourceBufferByResRef(resRef: string, resType: number): Promise<Uint8Array> {
+    if(!this.loaded) await this.load();
     const resource = this.getResource(resRef, resType);
     if (typeof resource === 'undefined') {
       console.error('getResourceBufferByResRef', resRef, resType, resource);

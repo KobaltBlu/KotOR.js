@@ -17,6 +17,7 @@ import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { AutoPauseManager } from "@engine/managers";
 import { flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { BootTimeline } from "@core/utility/BootTimeline";
 
 /**
  * Main update loop, mode ticks, and viewport/shadow prep before render.
@@ -62,13 +63,16 @@ export class GameLoop {
         return;
       }
 
-      const onIntroComplete = () => {
+      const onIntroComplete = async () => {
+        // The data and menus may still be loading behind the movies.
+        await GameState.bootReady;
         window.dispatchEvent(new Event('resize'));
         if(GameState.GameKey == GameEngineType.TSL && !getSkipIntro()){
           GameState.LegalScreenManager.Start();
           return;
         }
         GameState.MenuManager.MainMenu.Start();
+        BootTimeline.finish('main menu');
         EngineModeController.SetEngineMode(EngineMode.GUI);
         GameState.State = EngineState.RUNNING;
         AudioEngine.Unmute(AudioEngineChannel.ALL);

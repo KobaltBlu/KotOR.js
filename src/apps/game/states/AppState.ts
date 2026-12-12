@@ -236,6 +236,8 @@ export class AppState {
       KotOR.ApplicationProfile.directoryHandle =
         AppState.appProfile.directory_handle ?? KotOR.ApplicationProfile.directoryHandle;
     }
+    KotOR.BootTimeline.reset();
+    KotOR.BootTimeline.mark('loading game');
     console.log('loading game...');
     AppState.loaderInit(AppState.appProfile.background, AppState.appProfile.logo);
     AppState.loaderShow();
@@ -254,8 +256,6 @@ export class AppState {
     await GameInitializer.Init(AppState.gameKey);
 
     console.log('loaded')
-    KotOR.GUIListBox.InitTextures();
-    KotOR.OdysseyWalkMesh.Init();
     KotOR.GameState.setDOMElement(document.getElementById('renderer-container') as HTMLElement);
 
     window.addEventListener('blur', (e) => {
@@ -269,7 +269,10 @@ export class AppState {
     AppState.processEventListener('on-game-loaded', []);
     
     AppState.loaderMessage('GameState: Initializing...');
-    await KotOR.GameState.Init();
+    // Resolves once the intro movies are playing; the data loads behind them.
+    await KotOR.GameState.Init(() => GameInitializer.LoadGameData());
+    // Things the main menu doesn't need: load them once boot has settled.
+    KotOR.GameState.bootReady.then(() => GameInitializer.ScheduleDeferredData());
     document.body.append(KotOR.GameState.stats.domElement);
     AppState.statsMode = AppState.loadStatsMode();
     AppState.applyStatsMode();

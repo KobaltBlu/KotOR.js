@@ -23,30 +23,51 @@ export class Planetary {
 
   static models: Map<string, OdysseyModel> = new Map();
 
+  static #modelsLoading?: Promise<void>;
+
+  /** Build the planet list from planetary.2da. The models load later (see loadModels). */
   static async Init(){
 
     Planetary.planets = [];
     Planetary.selectedIndex = -1;
+    Planetary.#modelsLoading = undefined;
     const planetary2DA = GameState.TwoDAManager.datatables.get('planetary');
     Planetary.selected = undefined;
     let planetList = planetary2DA.rows;
     for(let i = 0; i < planetary2DA.RowCount; i++){
       const planet = new Planet(planetList[i]);
       Planetary.planets.push(planet);
-      if(planet.model != '****' && planet.model){
-        try{
-          // planetary.2da names models the game doesn't ship (K1's lplanet_02..06):
-          // such a planet just has none.
-          const mdl = await MDLLoader.loader.load(planet.model, { optional: true });
-          if(mdl){
-            Planetary.models.set(planet.model, mdl);
-          }
-        }catch(e){
-          console.error(e);
-        }
-      }
     }
 
+  }
+
+  /** Load every planet's model once; later calls wait on the same load. */
+  static loadModels(): Promise<void> {
+    if(!Planetary.#modelsLoading){
+      Planetary.#modelsLoading = (async () => {
+        for(const planet of Planetary.planets || []){
+          if(planet.model == '****' || !planet.model || Planetary.models.has(planet.model)) continue;
+          try{
+            // planetary.2da names models the game doesn't ship (K1's lplanet_02..06):
+            // such a planet just has none.
+            const mdl = await MDLLoader.loader.load(planet.model, { optional: true });
+            if(mdl){
+              Planetary.models.set(planet.model, mdl);
+            }
+          }catch(e){
+            console.error(e);
+          }
+        }
+      })();
+    }
+    return Planetary.#modelsLoading;
+  }
+
+  /** A planet model by name, loading the planet models first if needed. */
+  static async getModel(name: string): Promise<OdysseyModel | undefined> {
+    if(!name || name == '****') return undefined;
+    if(!Planetary.models.has(name)) await Planetary.loadModels();
+    return Planetary.models.get(name);
   }
 
   /**

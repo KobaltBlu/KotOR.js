@@ -105,6 +105,7 @@ export * from "@core/utility/Dice";
 export * from "@core/utility/EventListener";
 export * from "@core/utility/OSInfo";
 export * from "@core/utility/PerformanceMonitor";
+export * from "@core/utility/BootTimeline";
 export * from "@core/utility/PixelManager";
 export * from "@core/utility/Utility";
 export * from "@core/utility/listen-pattern";
