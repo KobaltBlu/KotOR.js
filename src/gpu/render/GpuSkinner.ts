@@ -71,6 +71,11 @@ export class GpuSkinner {
    */
   previous: Buffer | null = null;
   private previousCapacity = 0;
+  /**
+   * Replaced `previous` buffers: the frame that replaced one still draws with
+   * it, so each is destroyed only once that frame's work has finished.
+   */
+  private retired: Buffer[] = [];
   private palette: Buffer;
   private paletteCapacity = 0;
   private paletteData = new Float32Array(0);
@@ -221,16 +226,30 @@ export class GpuSkinner {
   /** Copy this frame's skinned output to `previous`, after everything that reads last frame's has run. */
   keepPrevious(encoder: GPUCommandEncoder): void {
     if (this.vertexTotal === 0) return;
+    this.destroyRetired();
     if (!this.previous || this.previousCapacity < this.outputCapacity) {
-      this.previous?.dispose();
+      if (this.previous) this.retired.push(this.previous);
       this.previousCapacity = this.outputCapacity;
       this.previous = new Buffer(this.device, { label: 'skinned-vertices-previous', size: this.previousCapacity * SKINNED_VERTEX_STRIDE, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST });
     }
     encoder.copyBufferToBuffer(this.output.handle, 0, this.previous.handle, 0, this.vertexTotal * SKINNED_VERTEX_STRIDE);
   }
 
+  /**
+   * Destroy the buffers retired in earlier frames, once the GPU is done with
+   * what has been submitted so far (those frames among it).
+   */
+  private destroyRetired(): void {
+    if (!this.retired.length) return;
+    const done = this.retired;
+    this.retired = [];
+    this.device.queue.onSubmittedWorkDone().then(() => done.forEach((buffer) => buffer.dispose()));
+  }
+
   dispose(): void {
     this.danglyParams.dispose();
+    this.retired.forEach((buffer) => buffer.dispose());
+    this.retired = [];
     this.previous?.dispose();
     this.output.dispose();
     this.palette.dispose();
