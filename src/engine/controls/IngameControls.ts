@@ -314,7 +314,11 @@ export class IngameControls {
         e.preventDefault();
       }
 
-      if(GameState.MenuManager.activeGUIElement){
+      // An open drop-down's list takes the keys, whatever the mouse last pressed.
+      const overlayOwner = GameState.MenuManager.GetForegroundMenu()?.overlay?.owner;
+      if(overlayOwner){
+        overlayOwner.onKeyDown?.(e);
+      }else if(GameState.MenuManager.activeGUIElement){
         if(typeof GameState.MenuManager.activeGUIElement.onKeyDown === 'function'){
           GameState.MenuManager.activeGUIElement.onKeyDown(e);
         }

@@ -62,7 +62,37 @@ export interface PadControlGlyph {
   inside?: boolean;
 }
 
+/**
+ * A control that opens something over its menu (a drop-down's list) and
+ * takes the menu's input while it is open.
+ */
+export interface MenuOverlayOwner extends GUIControl {
+  /** Close without choosing: a click outside, B, Escape, or the menu hiding. */
+  cancelOverlay(): void;
+  /** A pad or arrow direction while open. */
+  overlayNavigate(dir: PadDirection): void;
+  /** A (or Enter) while open. */
+  overlayAccept(): void;
+  /** The bumpers while open: a page up (-1) or down (1). */
+  overlayPage(by: number): void;
+}
+
+/** What a menu shows over itself while a control's overlay is open. */
+export interface GameMenuOverlay {
+  owner: MenuOverlayOwner;
+  /** Drawn over the menu and hit-tested before it. */
+  controls: GUIControl[];
+  /** Covers the screen under `controls`: a click on it cancels. */
+  scrim: GUIControl;
+}
+
 export class GameMenu {
+  /**
+   * Draw layer an open overlay adds over its menu: above every control in
+   * it, below the next menu's layer (MenuManager.GUI_LAYER_STRIDE).
+   */
+  static readonly GUI_OVERLAY_RENDER_ORDER = 5000;
+
   gui_resref: string;
   menuGFF: GFFObject;
   manager: typeof MenuManager;
@@ -80,6 +110,10 @@ export class GameMenu {
 
   //Used for hoverstate tracking
   activeControls: GUIControl[] = [];
+
+  /** The open overlay (a drop-down's list), if any. */
+  overlay: GameMenuOverlay | undefined = undefined;
+  private overlayScrim: GUIControl | undefined;
 
   bVisible: boolean = false;
   scale: number = 1;
@@ -399,6 +433,7 @@ export class GameMenu {
   }
 
   hide(){
+    this.overlay?.owner.cancelOverlay();
     this.bVisible = false;
     GameState.scene_gui.remove(this.menuGroup);
 
@@ -420,6 +455,7 @@ export class GameMenu {
     this.renderOrderBias = bias;
     this.refreshBackgroundRenderOrders();
     this.tGuiPanel?.refreshRenderOrder();
+    for(const control of this.overlay?.controls ?? []) control.refreshRenderOrder();
     if(this.childMenu instanceof GameMenu)
       this.childMenu.setRenderOrderBias(bias);
   }
@@ -520,6 +556,8 @@ export class GameMenu {
       // Update panel chrome (background fill/border) and recurse into children.
       this.tGuiPanel.update(delta);
     }
+    // The overlay sits on the panel but outside its children.
+    for(const control of this.overlay?.controls ?? []) control.update(delta);
   }
 
   recalculatePosition(){
@@ -586,6 +624,7 @@ export class GameMenu {
   }
 
   getActiveControls(){
+    if(this.overlay) return this.getOverlayActiveControls(this.overlay);
     let controls: GUIControl[] = [];
     if(this.tGuiPanel){
       controls = this.tGuiPanel.getActiveControls();
@@ -594,6 +633,79 @@ export class GameMenu {
       controls = controls.concat(controls, this.childMenu.getActiveControls());
     }
     return controls;
+  }
+
+  /**
+   * Show `controls` over this menu for `owner` (a drop-down's list): drawn
+   * above the menu's controls, hit-tested before them, and closed by a click
+   * anywhere else. Opening another closes the first.
+   */
+  openOverlay(owner: MenuOverlayOwner, controls: GUIControl[]){
+    if(this.overlay && this.overlay.owner !== owner) this.overlay.owner.cancelOverlay();
+    if(this.overlay) this.closeOverlay();
+    const scrim = this.overlayScrim ??= this.createOverlayScrim();
+    for(const control of controls){
+      control.renderLayer = GameMenu.GUI_OVERLAY_RENDER_ORDER;
+      control.refreshRenderOrder();
+      // On the panel, but not among its children: layout and pad walks never see it.
+      if(control.widget.parent !== this.tGuiPanel?.widget) this.tGuiPanel?.widget.add(control.widget);
+    }
+    this.overlay = { owner, controls, scrim };
+    this.clearMouseHover();
+    if(this.manager) this.manager.activeGUIElement = owner;
+  }
+
+  /** Take the overlay down (the owner has already handled what it means). */
+  closeOverlay(){
+    const overlay = this.overlay;
+    if(!overlay) return;
+    this.overlay = undefined;
+    for(const control of overlay.controls){
+      control.clearHoverTree?.();
+      const idx = this.activeControls.indexOf(control);
+      if(idx >= 0) this.activeControls.splice(idx, 1);
+      control.widget.parent?.remove(control.widget);
+    }
+    // Rows the overlay lit go with it.
+    for(let i = this.activeControls.length - 1; i >= 0; i--){
+      if(overlay.controls.some((c) => this.isWithin(this.activeControls[i], c))) this.activeControls.splice(i, 1);
+    }
+  }
+
+  private isWithin(control: GUIControl, root: GUIControl): boolean {
+    for(let c: GUIControl | undefined = control; c; c = c.parent){
+      if(c === root) return true;
+    }
+    return control.list === root;
+  }
+
+  /** The click-anywhere-else catcher: hit everywhere, never lit, cancels on click. */
+  protected createOverlayScrim(): GUIControl {
+    const scrim = new GUIControl(this, undefined as any, this.tGuiPanel, false);
+    scrim.name = 'OVERLAY_SCRIM';
+    scrim.hitCheckMouse = () => true;
+    scrim.receivesGuiMouseHover = () => false;
+    // No pointer hand outside the list; the click still lands here.
+    scrim.isClickable = () => false;
+    scrim.getActiveControls = () => [];
+    scrim.addEventListener('click', (e) => {
+      e?.stopPropagation?.();
+      this.overlay?.owner.cancelOverlay();
+    });
+    return scrim;
+  }
+
+  /** While an overlay is open the mouse reaches only it, or the scrim around it. */
+  protected getOverlayActiveControls(overlay: GameMenuOverlay): GUIControl[] {
+    const local = this.tGuiPanel?.getPanelLocalMouse?.() ?? { x: 0, y: 0 };
+    for(const control of overlay.controls){
+      if(!control.widget?.visible || !control.hitCheckMouse(local.x, local.y)) continue;
+      const hits: GUIControl[] = [];
+      if(control.receivesGuiMouseHover()) hits.push(control);
+      return hits.concat(control.getActiveControls(local.x, local.y));
+    }
+    for(const control of overlay.controls) control.clearHoverTree?.();
+    return [overlay.scrim];
   }
 
   setScale(scale = 1.0){
@@ -608,6 +720,8 @@ export class GameMenu {
   }
 
   resize(){
+    // The list was placed for the old size.
+    this.overlay?.owner.cancelOverlay();
     this.applyViewportScale();
     this.recalculatePosition();
     const child = this.childMenu;
@@ -759,6 +873,10 @@ export class GameMenu {
    * control's own neighbour links, then the nearest control that way.
    */
   padNavigate(dir: PadDirection){
+    if(this.overlay){
+      this.overlay.owner.overlayNavigate(dir);
+      return;
+    }
     const current = this.getPadFocus();
     if(!current){
       this.setPadFocus(this.pickInitialPadFocus());
@@ -869,6 +987,7 @@ export class GameMenu {
   triggerControllerAPress(){
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerAPress(); return; }
+    if(this.overlay){ this.overlay.owner.overlayAccept(); return; }
     const focus = this.getPadFocus();
     if(focus && this.isPadListBox(focus) && this._button_a && this.isPadFocusable(this._button_a)){
       // On a list, A runs the menu's main action on the highlighted row
@@ -888,6 +1007,7 @@ export class GameMenu {
   triggerControllerBPress(){
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerBPress(); return; }
+    if(this.overlay){ this.overlay.owner.cancelOverlay(); return; }
     const back = this.findPadBackButton();
     if(back){
       back.click();
@@ -897,6 +1017,7 @@ export class GameMenu {
   triggerControllerXPress(){
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerXPress(); return; }
+    if(this.overlay) return;
     if(this._button_x){
       this._button_x.click();
     }
@@ -905,6 +1026,7 @@ export class GameMenu {
   triggerControllerYPress(){
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerYPress(); return; }
+    if(this.overlay) return;
     this.findPadYButton()?.click();
   }
 
@@ -936,6 +1058,12 @@ export class GameMenu {
     const target = this.padTarget();
     if(target !== this) return target.getPadButtonGlyphs();
     const glyphs: PadControlGlyph[] = [];
+    if(this.overlay){
+      // A picks the lit row, B closes the list.
+      this.addPadGlyph(glyphs, 'a', this.overlay.controls[0]);
+      this.addPadGlyph(glyphs, 'b', this.overlay.owner);
+      return glyphs;
+    }
     const focus = this.getPadFocus();
     if(focus && this.isPadListBox(focus) && this._button_a){
       this.addPadGlyph(glyphs, 'a', this._button_a);
@@ -1016,6 +1144,10 @@ export class GameMenu {
 
   /** Escape while this menu is on top: closes it when the player may. */
   triggerEscapePress(){
+    if(this.overlay){
+      this.overlay.owner.cancelOverlay();
+      return;
+    }
     if(this.userCanClose){
       this.close();
     }
@@ -1035,6 +1167,7 @@ export class GameMenu {
   triggerControllerStartPress(){
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerStartPress(); return; }
+    if(this.overlay) return;
     const focus = this.getPadFocus();
     if(focus && BitWise.InstanceOfObject(focus, GUIControlTypeMask.GUICheckBox)){
       focus.click();
@@ -1078,11 +1211,20 @@ export class GameMenu {
   triggerControllerBumperLPress(){
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerBumperLPress(); return; }
+    this.pageOverlay(-1);
   }
 
   triggerControllerBumperRPress(){
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerBumperRPress(); return; }
+    this.pageOverlay(1);
+  }
+
+  /** The bumpers page an open overlay; true when one took them. */
+  pageOverlay(by: number): boolean {
+    if(!this.overlay) return false;
+    this.overlay.owner.overlayPage(by);
+    return true;
   }
 
   /** Left stick moves focus like the d-pad. */

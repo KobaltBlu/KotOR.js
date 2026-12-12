@@ -97,3 +97,24 @@ export function pickBackButtonName(names: readonly string[]): number {
   }
   return -1;
 }
+
+/**
+ * Where the highlight goes in an open drop-down list when the pad or arrow
+ * keys press `dir`. Up and down move one row and stop at the ends; left and
+ * right do nothing but are still used up, so focus cannot leave the open
+ * list. A closed list uses nothing (`consumed` false).
+ */
+export function trapPadDirection(open: boolean, index: number, count: number, dir: PadDirection): { index: number; consumed: boolean } {
+  if(!open) return { index, consumed: false };
+  if(count <= 0) return { index: -1, consumed: true };
+  if(index < 0 || index >= count){
+    if(dir === 'up') return { index: count - 1, consumed: true };
+    if(dir === 'down') return { index: 0, consumed: true };
+    return { index, consumed: true };
+  }
+  switch(dir){
+    case 'up': return { index: Math.max(0, index - 1), consumed: true };
+    case 'down': return { index: Math.min(count - 1, index + 1), consumed: true };
+    default: return { index, consumed: true };
+  }
+}

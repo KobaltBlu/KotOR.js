@@ -457,9 +457,22 @@ export class GUIControl {
 
   }
 
-  /** Local GUI order + menu layer bias (overlays above parents). */
+  /**
+   * Extra draw layer for this control and everything under it, added on top
+   * of the menu's: an open drop-down list sits above the rest of its menu.
+   */
+  renderLayer: number = 0;
+
+  /** Local GUI order + menu layer bias (overlays above parents) + any layer an ancestor sets. */
   getRenderOrder(local: number): number {
-    return (this.menu?.renderOrderBias ?? 0) + local;
+    let layer = 0;
+    for(let control: GUIControl | undefined = this; control; control = control.parent){
+      if(control.renderLayer){
+        layer = control.renderLayer;
+        break;
+      }
+    }
+    return (this.menu?.renderOrderBias ?? 0) + layer + local;
   }
 
   /**
