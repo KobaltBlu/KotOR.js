@@ -6,13 +6,15 @@
  * moving waves, Fresnel reflection and depth-based clarity, and back to the
  * original water when it is turned off. Water Refraction draws the scene
  * under it in the shader, bent by the waves and absorbed by its depth.
+ * Shoreline Foam swaps the plain foam band for foam by vertical depth:
+ * a ragged shore line, lines lapping in and wakes behind waders.
  */
 import { describe, expect, it } from "@jest/globals";
 import { Material, createShaderComposer } from "@gpu";
 import { TXI } from "@core/resource/TXI";
 import { applyWater } from "@engine/render/gpu/GpuModelBuilder";
-import { enhancedWaterActive, setEnhancedWater, setWaterRefraction, waterMaterialCount, waterRefractionActive } from "@engine/render/gpu/GpuWater";
-import { INI_ENHANCED_WATER, INI_WATER_REFRACTION, enhancedWaterEnabled, waterRefractionEnabled } from "@engine/render/gpu/enhancedWaterOption";
+import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction, waterFoamActive, waterMaterialCount, waterRefractionActive } from "@engine/render/gpu/GpuWater";
+import { INI_ENHANCED_WATER, INI_WATER_FOAM, INI_WATER_REFRACTION, enhancedWaterEnabled, waterFoamEnabled, waterRefractionEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { ENHANCED_GRAPHICS_PRESETS, findEnhancedGraphicsOption } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { ALL_ENHANCED, GRAPHICS_KEYS, ORIGINAL_GRAPHICS } from "@engine/machinima/graphicsOverrides";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
@@ -156,5 +158,57 @@ describe("water refraction", () => {
     const unfogged = composer.compose(odysseyStaticSource, { ...defines, USE_WATER_REFRACTION: true, IGNORE_FOG: true });
     expect(unfogged).not.toContain("fogVolumeSampler");
     expect(unfogged).toContain("fn water_opaque_color(");
+  });
+});
+
+describe("shoreline foam", () => {
+  const foamIni = (value: unknown) => ({ getProperty: (key: string) => (key === INI_WATER_FOAM ? value : undefined) });
+
+  it("is off unless the INI turns it on, and on in the presets that turn everything on", () => {
+    expect(waterFoamEnabled(foamIni(undefined))).toBe(false);
+    expect(waterFoamEnabled(foamIni("1"))).toBe(true);
+    const option = findEnhancedGraphicsOption(INI_WATER_FOAM)!;
+    expect(option.values).toEqual(["Off", "On"]);
+    expect(option.defaultValue).toBe(0);
+    const byName = (name: string) => ENHANCED_GRAPHICS_PRESETS.find((p) => p.name === name)!.values[INI_WATER_FOAM];
+    expect(byName("Original")).toBe(0);
+    expect(byName("Ultra")).toBe(1);
+    expect(GRAPHICS_KEYS.waterFoam).toBe(INI_WATER_FOAM);
+    expect(ALL_ENHANCED.waterFoam).toBe(1);
+    expect(ORIGINAL_GRAPHICS.waterFoam).toBe(0);
+  });
+
+  it("swaps the foam on enhanced water only, in place and back", () => {
+    setEnhancedWater(false);
+    setWaterFoam(true);
+    const water = waterMaterial();
+    expect(water.defines.USE_WATER_FOAM).toBeUndefined();
+    setEnhancedWater(true);
+    expect(waterFoamActive()).toBe(true);
+    expect(water.defines.USE_WATER_FOAM).toBe(true);
+    expect(waterMaterial().defines.USE_WATER_FOAM).toBe(true);
+    setWaterFoam(false);
+    expect(water.defines.USE_WATER_FOAM).toBeUndefined();
+    expect(water.defines.USE_WATER_ENHANCED).toBe(true);
+    setEnhancedWater(false);
+  });
+
+  it("measures foam by vertical depth in place of the plain band", () => {
+    const composer = createShaderComposer();
+    composer.register("odyssey_soft_particles", softParticlesSource);
+    composer.register("odyssey_water", odysseyWaterSource);
+    const defines = {
+      USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_BUMPMAP: true, USE_WATER: true, USE_WATER_ENHANCED: true,
+      BUMPMAP_BINDING: 0, MAP_BINDING: 2,
+    };
+    const plain = composer.compose(odysseyStaticSource, defines);
+    expect(plain).toContain("let shore = 1.0 - smoothstep(0.0, WATER_FOAM_DEPTH, thickness);");
+    expect(plain).not.toContain("fn water_foam(");
+    const source = composer.compose(odysseyStaticSource, { ...defines, USE_WATER_FOAM: true });
+    expect(source).toContain("let depth = thickness * max(abs(dot(v, up)), 0.1);");
+    expect(source).toContain("let foam = water_foam(position, depth, distance, height, frame.time.x) * 0.95;");
+    expect(source).not.toContain("let shore = 1.0 - smoothstep(0.0, WATER_FOAM_DEPTH, thickness);");
+    // Wakes come from the ripple rings.
+    expect(source).toContain("let wake = water_ripple_foam(position, time)");
   });
 });

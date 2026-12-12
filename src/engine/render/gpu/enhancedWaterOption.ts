@@ -32,6 +32,17 @@ export function waterRipplesEnabled(ini: { getProperty(key: string): unknown } |
   return iniFlag(ini, INI_WATER_RIPPLES, false);
 }
 
+/**
+ * The Shoreline Foam graphics option: with Enhanced Water on, foam lines
+ * lap in towards the shore and gather where the water meets it. Off by
+ * default (enhanced water keeps its plain foam band).
+ */
+export const INI_WATER_FOAM = 'Graphics Options.Shoreline Foam';
+
+export function waterFoamEnabled(ini: { getProperty(key: string): unknown } | null | undefined): boolean {
+  return iniFlag(ini, INI_WATER_FOAM, false);
+}
+
 export function enhancedWaterEnabled(ini: { getProperty(key: string): unknown } | null | undefined): boolean {
   const raw = ini?.getProperty(INI_ENHANCED_WATER);
   if(raw === undefined || raw === null || raw === '') return !!DEFAULT_ENHANCED_WATER;

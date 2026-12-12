@@ -40,6 +40,7 @@ const GRAPHICS: Array<{ id: GraphicsName; label: string }> = [
   { id: 'enhancedWater', label: 'Enhanced water' },
   { id: 'waterRefraction', label: 'Water refraction' },
   { id: 'waterRipples', label: 'Water ripples' },
+  { id: 'waterFoam', label: 'Shoreline foam' },
   { id: 'screenSpaceReflections', label: 'Screen-space reflections' },
   { id: 'roomReflections', label: 'Reflection probes' },
   { id: 'ambientOcclusion', label: 'Ambient occlusion' },
