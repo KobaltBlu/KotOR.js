@@ -19,6 +19,10 @@
 #include <common>
 #include <fog>
 #include <objects>
+#ifdef MOTION_VECTORS
+// Motion vector variant: the same blades, swayed as they were last frame too.
+#include <motion>
+#endif
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 
@@ -43,6 +47,9 @@ struct GrassInstance {
 
 @group(1) @binding(0) var<uniform> instanceParams: InstanceParams;
 @group(1) @binding(1) var<storage, read> clumps: array<GrassInstance>;
+// The cull pass's draw arguments (u32 1 = clumps it kept) where the renderer
+// draws without indirect draws; otherwise every word is ~0 (no limit).
+@group(1) @binding(2) var<storage, read> instanceDraw: array<u32>;
 
 @group(2) @binding(MAP_BINDING) var mapTexture: texture_2d<f32>;
 @group(2) @binding(MAP_BINDING + 1) var mapSampler: sampler;
@@ -128,10 +135,60 @@ struct VertexOutput {
   @location(3) lightmapUv: vec2<f32>,
   // x height along the blade, y flatten, zw brightness / dryness.
   @location(4) shade: vec4<f32>,
+#ifdef MOTION_VECTORS
+  // Clip positions now and last frame, without the TAA offset.
+  @location(5) motionCurrent: vec4<f32>,
+  @location(6) motionPrevious: vec4<f32>,
+#endif
 };
+
+// Where a blade vertex sits at `time`: bent about its root by the wind's
+// gust fronts and per-blade flutter, gusts and the trample field.
+fn grass_bent(time: f32, root: vec3<f32>, across: vec3<f32>, up: vec3<f32>, h: f32, t: f32, seed: f32,
+              wind: vec3<f32>, stiffness: f32, tr: vec2<f32>, gust: vec2<f32>) -> vec3<f32> {
+  let windLevel = length(wind);
+  let windDir = select(vec2<f32>(0.0), wind.xy / max(length(wind.xy), 1e-4), windLevel > 1e-4);
+  // Gust fronts rolling across the field in the wind direction.
+  var wave = 0.5 + 0.5 * sin(dot(root.xy, windDir) * 0.32 - time * 1.7 + seed * 0.9);
+  wave = wave * wave;
+  let windBend = windDir * windLevel * (0.06 + 0.16 * wave);
+  // Per-blade flutter; a faint idle breeze keeps calm fields alive.
+  let flutterAmp = 0.025 + 0.045 * windLevel;
+  let flutter = vec2<f32>(
+    sin(time * (2.1 + seed * 1.3) + seed * 6.2831),
+    cos(time * (1.7 + seed * 1.1) + seed * 3.917),
+  ) * flutterAmp;
+  let flatAmt = clamp(length(tr), 0.0, 1.0);
+
+  var bend = (windBend + flutter) * stiffness * (1.0 - 0.85 * flatAmt) + gust + tr * 1.35;
+  var angle = length(bend);
+  if (angle > 1.45) {
+    bend = bend * (1.45 / angle);
+    angle = 1.45;
+  }
+
+  var world = root + across + up * h;
+  if (angle > 1e-4 && h > 0.0) {
+    var dir = vec3<f32>(bend / angle, 0.0);
+    // Keep the arc in the blade/bend plane.
+    dir = normalize(dir - up * dot(dir, up) + vec3<f32>(1e-5));
+    // Wind curves blades from the tip; a foot folds them from the base.
+    let curve = mix(t, sqrt(t), flatAmt);
+    let a = angle * curve;
+    world = root + across + dir * (h * sin(a)) + up * (h * cos(a));
+  }
+  return world;
+}
 
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
+  // Drawn directly with the candidate count: clumps past the kept count
+  // collapse to one point, which rasterises nothing.
+  if (input.instance >= instanceDraw[1]) {
+    var skipped: VertexOutput;
+    skipped.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    return skipped;
+  }
   let object = objects[instanceParams.objectIndex];
   let material = materials[object.materialIndex];
   let clump = clumps[input.instance];
@@ -189,21 +246,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   h = h * vis;
 
   // Bend (radians, world XY).
-  let time = frame.time.x;
   let wind = material.params1.xyz;
-  let windLevel = length(wind);
-  let windDir = select(vec2<f32>(0.0), wind.xy / max(length(wind.xy), 1e-4), windLevel > 1e-4);
-  // Gust fronts rolling across the field in the wind direction.
-  var wave = 0.5 + 0.5 * sin(dot(root.xy, windDir) * 0.32 - time * 1.7 + seed * 0.9);
-  wave = wave * wave;
-  let windBend = windDir * windLevel * (0.06 + 0.16 * wave);
-  // Per-blade flutter; a faint idle breeze keeps calm fields alive.
-  let flutterAmp = 0.025 + 0.045 * windLevel;
-  let flutter = vec2<f32>(
-    sin(time * (2.1 + seed * 1.3) + seed * 6.2831),
-    cos(time * (1.7 + seed * 1.1) + seed * 3.917),
-  ) * flutterAmp;
-
   var tr = vec2<f32>(0.0);
 #ifdef USE_TRAMPLE
   tr = grass_trample(root.xy, material.params2);
@@ -214,26 +257,16 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   gust = grass_gust(root, material.params3) * 0.45;
 #endif
 
-  var bend = (windBend + flutter) * material.params0.z * (1.0 - 0.85 * flatAmt) + gust + tr * 1.35;
-  var angle = length(bend);
-  if (angle > 1.45) {
-    bend = bend * (1.45 / angle);
-    angle = 1.45;
-  }
-
-  var world = root + across + up * h;
-  if (angle > 1e-4 && h > 0.0) {
-    var dir = vec3<f32>(bend / angle, 0.0);
-    // Keep the arc in the blade/bend plane.
-    dir = normalize(dir - up * dot(dir, up) + vec3<f32>(1e-5));
-    // Wind curves blades from the tip; a foot folds them from the base.
-    let curve = mix(t, sqrt(t), flatAmt);
-    let a = angle * curve;
-    world = root + across + dir * (h * sin(a)) + up * (h * cos(a));
-  }
+  let world = grass_bent(frame.time.x, root, across, up, h, t, seed, wind, material.params0.z, tr, gust);
 
   var out: VertexOutput;
   out.position = frame.viewProjection * vec4<f32>(world, 1.0);
+#ifdef MOTION_VECTORS
+  // Last frame's sway; gusts and trampling change slowly, so this frame's stand in.
+  let previousWorld = grass_bent(motion.time.y, root, across, up, h, t, seed, wind, material.params0.z, tr, gust);
+  out.motionCurrent = motion.currentViewProjection * vec4<f32>(world, 1.0);
+  out.motionPrevious = motion.previousViewProjection * vec4<f32>(previousWorld, 1.0);
+#endif
   out.worldPosition = world;
   out.grassUv = vec2<f32>(mix(cardU, 1.0 - cardU, mirror), t);
   out.sprite = vec4<f32>(column * 0.5, row * 0.5, 0.5, 0.5);
@@ -242,8 +275,16 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   return out;
 }
 
+struct FragmentOutput {
+  @location(0) color: vec4<f32>,
+#ifdef MOTION_VECTORS
+  // The renderer's motion target (forward pass attachment 2).
+  @location(2) motion: vec4<f32>,
+#endif
+};
+
 @fragment
-fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
   let material = materials[objects[instanceParams.objectIndex].materialIndex];
   // A small inset keeps mip sampling from bleeding across atlas cells.
   let cellUv = clamp(vec2<f32>(1.0 - input.grassUv.x, input.grassUv.y), vec2<f32>(0.004), vec2<f32>(0.996));
@@ -279,5 +320,10 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location
   if (frame.fogParams.z > 0.0) {
     color = vec3<f32>(dot(color, vec3<f32>(0.3, 0.59, 0.11)) * frame.fogParams.z);
   }
-  return vec4<f32>(color, 1.0);
+  var out: FragmentOutput;
+  out.color = vec4<f32>(color, 1.0);
+#ifdef MOTION_VECTORS
+  out.motion = motion_output(input.motionCurrent, input.motionPrevious);
+#endif
+  return out;
 }

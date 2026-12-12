@@ -84,9 +84,17 @@ describe("grass", () => {
     });
     const bindings = reflectBindings(source).filter((b) => b.group > 0).map((b) => `${b.group}:${b.binding}:${b.name}`).sort();
     expect(bindings).toEqual([
-      "1:0:instanceParams", "1:1:clumps",
+      "1:0:instanceParams", "1:1:clumps", "1:2:instanceDraw",
       "2:0:lightmapTexture", "2:1:lightmapSampler", "2:2:mapTexture", "2:3:mapSampler", "2:4:trampleTexture", "2:5:trampleSampler",
     ]);
+  });
+
+  it("adds the motion bindings only in its motion vector variant", () => {
+    const composer = createShaderComposer();
+    const group3 = (defines: Record<string, boolean | number>) => reflectBindings(composer.compose(odysseyGrassSource, { MAP_BINDING: 0, ...defines }))
+      .filter((b) => b.group === 3).map((b) => `${b.binding}:${b.name}`).sort();
+    expect(group3({})).toEqual([]);
+    expect(group3({ MOTION_VECTORS: true })).toEqual(["0:motion", "1:previousModels"]);
   });
 
   it("draws a thinning prefix of each bin with distance and feeds wind and trample", async () => {

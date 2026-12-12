@@ -65,6 +65,12 @@ export class GpuSkinner {
   output: Buffer;
   generation = 0;
   private outputCapacity = 0;
+  /**
+   * The output as the last keepPrevious() left it (last frame's shapes, at
+   * last frame's output offsets), for motion vectors; null until first kept.
+   */
+  previous: Buffer | null = null;
+  private previousCapacity = 0;
   private palette: Buffer;
   private paletteCapacity = 0;
   private paletteData = new Float32Array(0);
@@ -212,8 +218,20 @@ export class GpuSkinner {
     pass.end();
   }
 
+  /** Copy this frame's skinned output to `previous`, after everything that reads last frame's has run. */
+  keepPrevious(encoder: GPUCommandEncoder): void {
+    if (this.vertexTotal === 0) return;
+    if (!this.previous || this.previousCapacity < this.outputCapacity) {
+      this.previous?.dispose();
+      this.previousCapacity = this.outputCapacity;
+      this.previous = new Buffer(this.device, { label: 'skinned-vertices-previous', size: this.previousCapacity * SKINNED_VERTEX_STRIDE, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST });
+    }
+    encoder.copyBufferToBuffer(this.output.handle, 0, this.previous.handle, 0, this.vertexTotal * SKINNED_VERTEX_STRIDE);
+  }
+
   dispose(): void {
     this.danglyParams.dispose();
+    this.previous?.dispose();
     this.output.dispose();
     this.palette.dispose();
     this.params.dispose();
@@ -326,7 +344,7 @@ export class GpuSkinner {
     this.outputCapacity = vertices;
     this.bindGroups.clear();
     this.generation++;
-    return new Buffer(this.device, { label: 'skinned-vertices', size: vertices * SKINNED_VERTEX_STRIDE, usage: BufferUsage.STORAGE | BufferUsage.VERTEX });
+    return new Buffer(this.device, { label: 'skinned-vertices', size: vertices * SKINNED_VERTEX_STRIDE, usage: BufferUsage.STORAGE | BufferUsage.VERTEX | BufferUsage.COPY_SRC });
   }
 
   private createPalette(matrices: number): Buffer {
