@@ -50,6 +50,7 @@ import {
   pickBackButtonName,
   pickFirstInReadingOrder,
   pickSpatialNeighbor,
+  trapPadDirection,
   type PadRect,
 } from '@engine/gui/padNavigation';
 
@@ -360,5 +361,29 @@ describe('mouse hover when the pad takes over', () => {
     menu.setWidgetHoverActive(other, true);
     expect(row.hover).toBe(true);
     expect(other.hover).toBe(true);
+  });
+});
+
+describe('trapPadDirection', () => {
+  it('passes through while the list is closed', () => {
+    expect(trapPadDirection(false, 2, 5, 'down')).toEqual({ index: 2, consumed: false });
+  });
+
+  it('moves up and down inside the list and stops at the ends', () => {
+    expect(trapPadDirection(true, 2, 5, 'down')).toEqual({ index: 3, consumed: true });
+    expect(trapPadDirection(true, 2, 5, 'up')).toEqual({ index: 1, consumed: true });
+    expect(trapPadDirection(true, 4, 5, 'down')).toEqual({ index: 4, consumed: true });
+    expect(trapPadDirection(true, 0, 5, 'up')).toEqual({ index: 0, consumed: true });
+  });
+
+  it('swallows left and right', () => {
+    expect(trapPadDirection(true, 2, 5, 'left')).toEqual({ index: 2, consumed: true });
+    expect(trapPadDirection(true, 2, 5, 'right')).toEqual({ index: 2, consumed: true });
+  });
+
+  it('starts from an end when nothing is lit, and handles an empty list', () => {
+    expect(trapPadDirection(true, -1, 5, 'down')).toEqual({ index: 0, consumed: true });
+    expect(trapPadDirection(true, -1, 5, 'up')).toEqual({ index: 4, consumed: true });
+    expect(trapPadDirection(true, 0, 0, 'down')).toEqual({ index: -1, consumed: true });
   });
 });

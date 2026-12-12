@@ -15,5 +15,7 @@ export interface IGUIControlEventListeners {
   mouseDown:  Function[],
   mouseMove:  Function[],
   mouseUp:    Function[],
-  hover:      Function[]
+  hover:      Function[],
+  /** Drop-downs: the chosen item changed. */
+  change?:    Function[]
 };

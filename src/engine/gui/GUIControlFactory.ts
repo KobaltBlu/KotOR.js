@@ -2,6 +2,7 @@ import type { GFFStruct } from "@core/resource/GFFStruct";
 import { GUIButton } from "@engine/gui/GUIButton";
 import { GUICheckBox } from "@engine/gui/GUICheckBox";
 import { GUIControl } from "@engine/gui/GUIControl";
+import { GUIDropDown } from "@engine/gui/GUIDropDown";
 import { GUIEditBox } from "@engine/gui/GUIEditBox";
 import { GUILabel } from "@engine/gui/GUILabel";
 import { GUIListBox } from "@engine/gui/GUIListBox";
@@ -32,6 +33,7 @@ export class GUIControlFactory {
   static GUIListBox: typeof GUIListBox = GUIListBox;
   static GUIProtoItem: typeof GUIProtoItem = GUIProtoItem;
   static GUIScrollBar: typeof GUIScrollBar = GUIScrollBar;
+  static GUIDropDown: typeof GUIDropDown = GUIDropDown;
 
   /**
    * InitControl constructs edit box by TAG (NAME_BOX_EDIT / EDITBOX),
@@ -57,6 +59,8 @@ export class GUIControlFactory {
         return new GUIProgressBar(menu, struct, parent, scale);
       case 11:
         return new GUIListBox(menu, struct, parent, scale);
+      case 13:
+        return new GUIDropDown(menu, struct, parent, scale);
       default: 
         return new GUIControl(menu, struct, parent, scale);
     }

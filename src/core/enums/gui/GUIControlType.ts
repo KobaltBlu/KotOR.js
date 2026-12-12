@@ -21,4 +21,11 @@ export enum GUIControlType {
   Listbox   = 11,
   /** edit box — constructed by TAG, not GFF CONTROLTYPE. */
   EditBox   = 12,
+  /**
+   * KotOR.js drop-down (a button that opens a list). Not used by either
+   * game's own files: their loaders only build list rows from types 4-8, so
+   * a 13 can never become a control there. Kept below 16 so it survives any
+   * tool that stores the type in four bits.
+   */
+  DropDown  = 13,
 }

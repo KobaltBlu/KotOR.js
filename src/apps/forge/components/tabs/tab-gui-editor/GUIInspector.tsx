@@ -478,7 +478,8 @@ export function GUIInspector(props: GUIInspectorProps) {
     controlType === GUIControlType.Progress ||
     controlType === GUIControlType.Slider ||
     controlType === GUIControlType.ScrollBar ||
-    controlType === GUIControlType.Listbox;
+    controlType === GUIControlType.Listbox ||
+    controlType === GUIControlType.DropDown;
 
   let typeSectionTitle = "Type options";
   if (controlType === GUIControlType.CheckBox) typeSectionTitle = "CheckBox";
@@ -486,6 +487,7 @@ export function GUIInspector(props: GUIInspectorProps) {
   else if (controlType === GUIControlType.Slider) typeSectionTitle = "Slider";
   else if (controlType === GUIControlType.ScrollBar) typeSectionTitle = "ScrollBar";
   else if (controlType === GUIControlType.Listbox) typeSectionTitle = "ListBox";
+  else if (controlType === GUIControlType.DropDown) typeSectionTitle = "DropDown";
 
   let typeSummary = typeLabel;
   if (controlType === GUIControlType.Slider) {
@@ -494,6 +496,8 @@ export function GUIInspector(props: GUIInspectorProps) {
     typeSummary = `${tab.readSelectedScalar("CURVALUE", 0)} / ${tab.readSelectedScalar("MAXVALUE", 100)}`;
   } else if (controlType === GUIControlType.Listbox) {
     typeSummary = Number(tab.readSelectedScalar("LEFTSCROLLBAR", 0)) ? "left scrollbar" : "right scrollbar";
+  } else if (controlType === GUIControlType.DropDown) {
+    typeSummary = `${Number(tab.readSelectedScalar("MAXROWS", 8)) || 8} rows`;
   }
 
   const navSummary = [moveToUp, moveToDown, moveToLeft, moveToRight].every((v) => v === GUI_MOVETO_NONE)
@@ -606,6 +610,51 @@ export function GUIInspector(props: GUIInspectorProps) {
                   }
                 />
               </FieldRow>
+            ) : null}
+
+            {controlType === GUIControlType.DropDown ? (
+              <>
+                <p className="tab-gui-editor__section-hint">
+                  Empty BORDER, HILIGHT, SELECTED and LISTBORDER art takes the game's option button and list frame.
+                </p>
+                <FieldRow label="Rows" info="MAXROWS — rows shown before the list scrolls (0 = 8).">
+                  <NumField
+                    value={Number(tab.readSelectedScalar("MAXROWS", 8))}
+                    onChange={(n) => tab.setSelectedScalar("MAXROWS", GFFDataType.INT, n, `maxrows:${tab.selectedPath}`)}
+                  />
+                </FieldRow>
+                <FieldRow label="Caret image" info="CARET IMAGE — empty draws the generated chevron.">
+                  <ForgeInput
+                    className="font-monospace"
+                    value={String(tab.readSelectedNestedScalar("CARET", "IMAGE", ""))}
+                    onChange={(e) =>
+                      tab.setSelectedNestedScalar("CARET", "IMAGE", GFFDataType.RESREF, e.target.value, `caret:${tab.selectedPath}`)
+                    }
+                  />
+                </FieldRow>
+                <FieldRow label="Caret width" info="CARET WIDTH — 0 sizes it from the control's height.">
+                  <NumField
+                    value={Number(tab.readSelectedNestedScalar("CARET", "WIDTH", 0))}
+                    onChange={(n) => tab.setSelectedNestedScalar("CARET", "WIDTH", GFFDataType.INT, n, `caretw:${tab.selectedPath}`)}
+                  />
+                </FieldRow>
+                <FieldRow label="Caret height" info="CARET HEIGHT — 0 sizes it from the control's height.">
+                  <NumField
+                    value={Number(tab.readSelectedNestedScalar("CARET", "HEIGHT", 0))}
+                    onChange={(n) => tab.setSelectedNestedScalar("CARET", "HEIGHT", GFFDataType.INT, n, `careth:${tab.selectedPath}`)}
+                  />
+                </FieldRow>
+                <FieldRow label="Caret rotate" info="CARET ROTATE — degrees.">
+                  <NumField
+                    value={Number(tab.readSelectedNestedScalar("CARET", "ROTATE", 0))}
+                    onChange={(n) => tab.setSelectedNestedScalar("CARET", "ROTATE", GFFDataType.FLOAT, n, `caretr:${tab.selectedPath}`)}
+                  />
+                </FieldRow>
+                <h5 className="tab-gui-editor__subhead">Open / pressed (SELECTED)</h5>
+                <GUIBorderFields tab={tab} group="SELECTED" showInnerOffsetY={showTslY} coalescePrefix="ddsel" />
+                <h5 className="tab-gui-editor__subhead">List frame (LISTBORDER)</h5>
+                <GUIBorderFields tab={tab} group="LISTBORDER" showInnerOffsetY={showTslY} coalescePrefix="ddlist" />
+              </>
             ) : null}
 
             {controlType === GUIControlType.ScrollBar ? (

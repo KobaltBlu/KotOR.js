@@ -6,6 +6,7 @@ export * from "@engine/gui/guiMatrix";
 export * from "@engine/gui/GuiNode";
 export * from "@engine/gui/GUIControl";
 export * from "@engine/gui/GUIButton";
+export * from "@engine/gui/GUIDropDown";
 export * from "@engine/gui/GUICheckBox";
 export * from "@engine/gui/GUILabel";
 export * from "@engine/gui/GUIEditBox";

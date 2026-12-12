@@ -36,7 +36,7 @@ jest.mock('@engine/gui/guiMatrix', () => ({ commitGuiTransform: () => {} }));
 
 import { MenuEnhancedGraphics } from '@engine/games/kotor/menu/MenuEnhancedGraphics';
 import {
-  CATEGORY_LIGHTING, ENHANCED_GRAPHICS_PRESETS, INI_AMBIENT_OCCLUSION, INI_BLOOM, INI_LIGHT_COUNT, INI_TEXTURE_UPSCALING,
+  CATEGORY_IMAGE, CATEGORY_LIGHTING, ENHANCED_GRAPHICS_PRESETS, INI_AMBIENT_OCCLUSION, INI_BLOOM, INI_LIGHT_COUNT, INI_TEXTURE_UPSCALING,
 } from '@engine/render/gpu/enhancedGraphicsOptions';
 
 function openMenu(frameBuffer = 1){
@@ -90,21 +90,47 @@ describe('MenuEnhancedGraphics', () => {
     expect(reloadTextures).not.toHaveBeenCalled();
   });
 
-  it('applies a preset to everything but the screen effects, and names it', () => {
+  it('applies a preset chosen from the drop-down to everything but the screen effects, and names it', () => {
     iniValues[INI_BLOOM] = 0;
     const menu = openMenu();
     expect(menu.currentPreset()).toBe(0);
-    menu.stepPreset(1);
-    menu.stepPreset(1);
+    menu.applyPreset(2);
     expect(menu.currentPreset()).toBe(2);
     expect(ENHANCED_GRAPHICS_PRESETS[2].name).toBe('Balanced');
     expect(row(menu, INI_AMBIENT_OCCLUSION).value).toBe(1);
     expect(row(menu, INI_BLOOM).value).toBe(0);
     menu.setRowValue(row(menu, INI_AMBIENT_OCCLUSION), 0);
     expect(menu.currentPreset()).toBe(-1);
-    // From Custom, the right arrow starts at the first preset.
-    menu.stepPreset(1);
+    menu.applyPreset(0);
     expect(menu.currentPreset()).toBe(0);
+  });
+
+  it('shows the open category and the matching preset (none for a mix) on the drop-downs', () => {
+    const menu = openMenu();
+    const category = { setSelectedIndex: jest.fn() };
+    const preset = { setSelectedIndex: jest.fn() };
+    Object.assign(menu, { DD_CATEGORY: category, DD_PRESET: preset });
+    const refresh = Object.getPrototypeOf(menu).refresh as () => void;
+    menu.category = CATEGORY_IMAGE;
+    menu.applyPreset(2);
+    refresh.call(menu);
+    expect(category.setSelectedIndex).toHaveBeenLastCalledWith(CATEGORY_IMAGE);
+    expect(preset.setSelectedIndex).toHaveBeenLastCalledWith(2);
+    menu.setRowValue(row(menu, INI_AMBIENT_OCCLUSION), 0);
+    refresh.call(menu);
+    expect(preset.setSelectedIndex).toHaveBeenLastCalledWith(-1);
+  });
+
+  it('a category picked from the drop-down opens that category', () => {
+    const menu = openMenu();
+    const updateList = jest.fn();
+    menu.updateList = updateList;
+    menu.setCategory(CATEGORY_IMAGE);
+    expect(menu.category).toBe(CATEGORY_IMAGE);
+    expect(updateList).toHaveBeenCalledTimes(1);
+    menu.setCategory(CATEGORY_IMAGE);
+    menu.setCategory(-1);
+    expect(updateList).toHaveBeenCalledTimes(1);
   });
 
   it('Default resets only the open category', () => {

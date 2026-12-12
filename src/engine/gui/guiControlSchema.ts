@@ -122,6 +122,20 @@ export function createGuiImageNestStruct(image = ""): GFFStruct {
 }
 
 /**
+ * A drop-down's CARET nest: an empty IMAGE draws the generated chevron, and
+ * zero WIDTH / HEIGHT size it from the control.
+ */
+export function createGuiCaretStruct(): GFFStruct {
+  const nest = createGuiImageNestStruct();
+  nest.addField(new GFFField(GFFDataType.INT, "WIDTH", 0));
+  nest.addField(new GFFField(GFFDataType.INT, "HEIGHT", 0));
+  nest.addField(new GFFField(GFFDataType.VECTOR, "COLOR", { x: -1, y: -1, z: -1 }));
+  nest.addField(new GFFField(GFFDataType.FLOAT, "ROTATE", 0));
+  nest.addField(new GFFField(GFFDataType.INT, "FLIPSTYLE", 0));
+  return nest;
+}
+
+/**
  * Ensure a border-like nested STRUCT exists on `parent` under `label`.
  * Fills missing leaf fields without wiping existing data.
  */
@@ -215,6 +229,15 @@ export function ensureGuiTypeNests(
         }
       }
       break;
+    case GUIControlType.DropDown:
+      // Art left empty on purpose: empty nests take the game's option menu parts.
+      ensureGuiBorderNest(control, "SELECTED", { includeInnerOffsetY: y });
+      ensureGuiBorderNest(control, "LISTBORDER", { includeInnerOffsetY: y });
+      if (!control.hasField("CARET")) {
+        addStructField(control, "CARET", createGuiCaretStruct());
+      }
+      ensureScalar(control, "MAXROWS", GFFDataType.INT, 8);
+      break;
     case GUIControlType.Listbox:
       ensureScalar(control, "LEFTSCROLLBAR", GFFDataType.BYTE, 0);
       if (!control.hasField("PROTOITEM")) {
@@ -280,7 +303,8 @@ export function createGuiControlStruct(options: GuiControlSchemaOptions = {}): G
     control,
     "HILIGHT",
     createGuiBorderStruct({
-      color: options.highlightColor ?? { x: 1, y: 1, z: 0 },
+      // A drop-down's hover colour comes from the game unless set.
+      color: options.highlightColor ?? (type === GUIControlType.DropDown ? { x: 1, y: 1, z: 1 } : { x: 1, y: 1, z: 0 }),
       includeInnerOffsetY: includeY,
     }),
   );
