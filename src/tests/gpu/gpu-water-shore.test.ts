@@ -172,7 +172,9 @@ describe("shore map placement", () => {
     expect(source).toContain("let tint = mix(vec3<f32>(1.0), light / max(");
     // Foam gathers into a line at the bank and clumps of bubbles further out.
     expect(source).toContain("let froth = water_froth(p, distance, time);");
-    expect(source).toContain("let clumps = smoothstep(0.78 - gather * 0.6, 0.9 - gather * 0.6, clumpNoise)");
+    // It blends into the water rather than sitting on it.
+    expect(source).toContain("foamColor = mix(rgb, foamColor, WATER_FOAM_BLEND);");
+    expect(source).toContain("let clumps = smoothstep(0.7 - gather * 0.6, 0.98 - gather * 0.6, clumpNoise)");
     // The depth-only foam stays as the fallback.
     expect(source).toContain("let reach = 1.0 - smoothstep(0.0, WATER_FOAM_REACH, depth);");
   });

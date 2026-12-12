@@ -206,7 +206,7 @@ describe("shoreline foam", () => {
     expect(plain).not.toContain("fn water_foam(");
     const source = composer.compose(odysseyStaticSource, { ...defines, USE_WATER_FOAM: true });
     expect(source).toContain("let depth = thickness * max(abs(dot(v, up)), 0.1);");
-    expect(source).toContain("let foam = water_foam(position, depth, distance, height, frame.time.x) * 0.95;");
+    expect(source).toContain("let foam = water_foam(position, depth, distance, height, frame.time.x) * WATER_FOAM_OPACITY;");
     expect(source).not.toContain("let shore = 1.0 - smoothstep(0.0, WATER_FOAM_DEPTH, thickness);");
     // Wakes come from the ripple rings.
     expect(source).toContain("let wake = water_ripple_foam(position, time)");
