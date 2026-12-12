@@ -605,6 +605,21 @@ export class Renderer {
   private elapsed = 0;
   /** Scales how fast shader time runs (0 freezes grass sway, holograms and the like). */
   timeScale = 1;
+  /** Water ripple rings the water shader reads (frame group binding 11). */
+  private readonly waterRipples: Buffer;
+
+  /** Shader time in seconds as of the last frame (frame.time.x). */
+  get shaderTime(): number { return this.elapsed; }
+
+  /**
+   * The water ripple rings: a header vec4 (x = ring count), then per ring a
+   * vec4 (centre xyz on the water, shader time it started) and a vec4
+   * (x strength); at most {@link WATER_RIPPLE_BYTES} bytes.
+   */
+  setWaterRipples(data: Float32Array): void {
+    const bytes = Math.min(data.byteLength, WATER_RIPPLE_BYTES);
+    this.device.queue.writeBuffer(this.waterRipples.handle, 0, data.buffer, data.byteOffset, bytes);
+  }
   private readonly loggedErrors = new Set<string>();
 
   /**
@@ -641,6 +656,7 @@ export class Renderer {
 
     this.frameData = this.frameLayout.createArrayBuffer();
     this.frameBuffer = new Buffer(device, { label: 'frame-uniforms', size: this.frameLayout.bufferSize, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+    this.waterRipples = new Buffer(device, { label: 'water-ripples', size: WATER_RIPPLE_BYTES, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
     const visible = ShaderStage.VERTEX | ShaderStage.FRAGMENT | ShaderStage.COMPUTE;
     this.layouts.get('frame', [
       { binding: 0, visibility: visible, buffer: { type: 'uniform' } },
@@ -657,6 +673,8 @@ export class Renderer {
       { binding: 9, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       // Opaque scene colour, for transparents that read it (refracting water).
       { binding: 10, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      // Water ripple rings (enhanced water), see setWaterRipples.
+      { binding: 11, visibility: ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
     ]);
     // The shadow pass cannot bind the shadow texture it renders into, so it has its own group 0.
     this.layouts.get('shadow-frame', [
@@ -1050,6 +1068,7 @@ export class Renderer {
     this.motionModels?.dispose();
     this.motionUniforms?.dispose();
     this.frameBuffer.dispose();
+    this.waterRipples.dispose();
     this.objects.dispose();
     this.lights.dispose();
     this.shadows.dispose();
@@ -1401,6 +1420,7 @@ export class Renderer {
         { binding: 8, resource: this.volumetric.view() },
         { binding: 9, resource: this.samplers.get(CLAMP_SAMPLER_3D) },
         { binding: 10, resource: this.sceneOpaqueColorTarget().createView() },
+        { binding: 11, resource: { buffer: this.waterRipples.handle } },
       ],
     });
   }
@@ -2406,6 +2426,8 @@ export class Renderer {
 }
 
 /** Scene colour is rendered into, sampled by present, and copied for the distortion warp. */
+/** The water ripple buffer: a header vec4 and 32 rings of two vec4s. */
+export const WATER_RIPPLE_BYTES = (1 + 32 * 2) * 16;
 const SCENE_COLOR_USAGE = TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC;
 const DISTORTION_MASK_FORMAT: GPUTextureFormat = 'r8unorm';
 

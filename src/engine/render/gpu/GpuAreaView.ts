@@ -1,5 +1,5 @@
 import { PerspectiveCamera } from "@gpu/scene/Camera";
-import { Matrix4, Quaternion, Vector3 } from "@math";
+import { Matrix4, Quaternion, Raycaster, Vector3 } from "@math";
 import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type Node, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -56,7 +56,8 @@ import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpe
 import { volumetricFogEnabled } from "@engine/render/gpu/volumetricFogOption";
 import { antiAliasSampleCount } from "@engine/render/gpu/antiAliasOption";
 import { brightnessGamma, readBrightness } from "@engine/render/gpu/brightnessOption";
-import { enhancedWaterEnabled, waterRefractionEnabled } from "@engine/render/gpu/enhancedWaterOption";
+import { enhancedWaterEnabled, waterRefractionEnabled, waterRipplesEnabled } from "@engine/render/gpu/enhancedWaterOption";
+import { WaterRipples, WaterSurfaces, type RippleSource } from "@engine/render/gpu/GpuWaterRipples";
 import { enhancedWaterActive, setEnhancedWater, setWaterRefraction } from "@engine/render/gpu/GpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
 import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
@@ -190,6 +191,13 @@ export class GpuAreaView {
   /** The lighting the probes were last captured with. */
   private readonly probeLighting: number[] = [];
   private readonly planar: GpuPlanarReflections;
+  /** The rooms' water and the ripple rings on it (Water Ripples option). */
+  private readonly waterSurfaces = new WaterSurfaces();
+  private readonly ripples = new WaterRipples(this.waterSurfaces);
+  private ripplesOn = false;
+  private readonly rippleRay = new Raycaster();
+  private readonly rippleOrigin = new Vector3();
+  private readonly rippleDown = new Vector3(0, 0, -1);
   /** Sea-floor layers laid on the water, drawn under it. */
   readonly waterUnderlays = new GpuWaterUnderlays();
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
@@ -744,12 +752,55 @@ export class GpuAreaView {
     this.textures.refreshLightmapBindings();
     this.syncDebugLines();
     this.syncGui(true);
+    this.updateRipples(area);
     this.planar.update(this.renderer, this.camera, this.renderer.visibleBundleGroups, this.canvas.width, this.canvas.height);
     this.temporalAA.beginFrame(this.renderer, this.camera);
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
     // Captures draw the static bundles as recorded: a draw whose pipeline is
     // still compiling is missing from them, so wait for those too.
     if (!this.captureTarget) this.probes.update(this.renderer, this.building.size === 0 && this.renderer.bundles.pendingDraws === 0);
+  }
+
+  /**
+   * Water Ripples: rings from the characters in the water and ambient rings
+   * near the camera, on enhanced water only. Uploaded every frame (a
+   * kilobyte); emptied once when the option goes off.
+   */
+  private updateRipples(area: Area): void {
+    const on = enhancedWaterActive() && waterRipplesEnabled(GameState.iniConfig);
+    if (!on) {
+      if (this.ripplesOn) {
+        this.ripples.clear();
+        this.renderer.setWaterRipples(this.ripples.data);
+        this.ripplesOn = false;
+      }
+      return;
+    }
+    this.ripplesOn = true;
+    const sources: RippleSource[] = [];
+    for (const list of [area.creatures, GameState.PartyManager?.party] as (readonly GameObject[] | undefined)[]) {
+      if (list) for (const creature of list) if (creature?.position) sources.push(creature);
+    }
+    this.ripples.update({
+      time: this.renderer.shaderTime,
+      delta: this.worldDelta,
+      camera: this.camera.position,
+      sources,
+      covered: (x, y, z) => this.groundAbove(area, x, y, z),
+    });
+    this.renderer.setWaterRipples(this.ripples.data);
+  }
+
+  /** True when a walkmesh lies above the water at (x, y, z), hiding it. */
+  private groundAbove(area: Area, x: number, y: number, z: number): boolean {
+    this.rippleOrigin.set(x, y, z + 30);
+    this.rippleRay.set(this.rippleOrigin, this.rippleDown);
+    for (const room of area.rooms) {
+      const walkmesh = room.collisionManager?.walkmesh;
+      if (!walkmesh) continue;
+      for (const hit of walkmesh.raycast(this.rippleRay)) if (hit.point.z > z + 0.05) return true;
+    }
+    return false;
   }
 
   /** DebugDraw's triggers, paths, collision shapes and light gizmos, on the channels the debug toggles show. */
@@ -843,6 +894,8 @@ export class GpuAreaView {
     this.rooms.clear();
     this.probes.clear();
     this.planar.clear();
+    this.waterSurfaces.clear();
+    this.ripples.clear();
     this.waterUnderlays.clear();
     this.toneMapping.reset();
     this.temporalAA.reset();
@@ -922,6 +975,7 @@ export class GpuAreaView {
     this.rooms.set(name, group);
     this.probes.addRoom(name, group, () => room.linkedRoomsArray.map((linked) => linked.roomName), () => roomFloor(room));
     this.planar.addRoom(name, group);
+    this.waterSurfaces.addRoom(group);
     this.waterUnderlays.addRoom(group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
     await this.buildRoomAnimator(room, name, source, animated);
@@ -966,6 +1020,9 @@ export class GpuAreaView {
     model.position.copy(room.position);
     this.scene.add(model);
     this.roomAnimators.set(name, model);
+    // Animated water (a running stream) is built here, not in the static room.
+    model.updateMatrixWorld(true);
+    this.waterSurfaces.addRoom(model);
   }
 
   /** Animate rooms VIS shows (hidden rooms pause), with any PlayRoomAnimation loop. */

@@ -21,6 +21,17 @@ export function waterRefractionEnabled(ini: { getProperty(key: string): unknown 
   return iniFlag(ini, INI_WATER_REFRACTION, false);
 }
 
+/**
+ * The Water Ripples graphics option: with Enhanced Water on, rings spread
+ * from characters in the water and here and there on still water. Off by
+ * default.
+ */
+export const INI_WATER_RIPPLES = 'Graphics Options.Water Ripples';
+
+export function waterRipplesEnabled(ini: { getProperty(key: string): unknown } | null | undefined): boolean {
+  return iniFlag(ini, INI_WATER_RIPPLES, false);
+}
+
 export function enhancedWaterEnabled(ini: { getProperty(key: string): unknown } | null | undefined): boolean {
   const raw = ini?.getProperty(INI_ENHANCED_WATER);
   if(raw === undefined || raw === null || raw === '') return !!DEFAULT_ENHANCED_WATER;
