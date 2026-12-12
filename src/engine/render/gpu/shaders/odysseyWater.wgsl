@@ -163,6 +163,8 @@ const WATER_FOAM_EDGE_MIN = 0.55;
 const WATER_FOAM_EDGE = 0.8;
 // Depth (vertical) where things stand in the water foam around them.
 const WATER_FOAM_OBJECT_DEPTH = 0.08;
+// Bubbles in the froth, per world unit.
+const WATER_FOAM_BUBBLES = 7.0;
 
 @group(0) @binding(12) var waterShore: texture_2d<f32>;
 
@@ -217,6 +219,42 @@ fn water_ripple_foam(position: vec3<f32>, time: f32) -> f32 {
 
 // Shoreline foam at `depth` (vertical, world units) of water, broken up by
 // noise and the wave detail `height`.
+// Distance to the nearest wall between cells scattered over the plane (0 on
+// a wall): the walls of a bed of bubbles. The cells wobble a little in time.
+fn water_cells(p: vec2<f32>, time: f32) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  var d1 = 8.0;
+  var d2 = 8.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let o = vec2<f32>(f32(x), f32(y));
+      let h = vec2<f32>(water_hash(i + o), water_hash(i + o + vec2<f32>(17.3, 5.1)));
+      let c = o + 0.5 + 0.35 * sin(time * 0.6 + h * 6.2831);
+      let d = length(c - f);
+      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+    }
+  }
+  return d2 - d1;
+}
+
+// Froth: solid foam (1) pitted with holes (0) of differing sizes where bubbles
+// have burst, larger holes among finer ones. Holes too small to see at this
+// distance blend to their average so they do not shimmer.
+fn water_froth(p: vec2<f32>, distance: f32, time: f32) -> f32 {
+  let q = p * WATER_FOAM_BUBBLES;
+  let size = water_noise(q * 0.37 + 3.3);
+  let large = smoothstep(0.5 - size * 0.2, 0.58 - size * 0.2, water_cells(q, time));
+  let fine = smoothstep(0.46, 0.56, water_cells(q * 2.1 + 7.1, time * 1.3));
+  let froth = 1.0 - max(large, fine * 0.6);
+  let perPixel = distance * WATER_FOAM_BUBBLES / 600.0;
+  return mix(froth, 0.8, smoothstep(0.25, 0.7, perPixel));
+}
+
+// The froth under the foam water_foam last gave, which shades it: bubble
+// walls bright, the hollows between them grey.
+var<private> water_foam_froth: f32 = 0.75;
+
 fn water_foam(position: vec3<f32>, depth: f32, distance: f32, height: f32, time: f32) -> f32 {
   let p = position.xy;
   let n = water_noise(p * 1.7 + time * vec2<f32>(0.05, 0.03)) * 0.6
@@ -227,9 +265,23 @@ fn water_foam(position: vec3<f32>, depth: f32, distance: f32, height: f32, time:
   if (shore.x >= 0.0) {
     let across = shore.x;
     let open = shore.y;
-    // A ragged line along the water's edge, narrower on narrow water.
+    // Foam gathers against the bank: a thin unbroken line where the water
+    // meets it, then clumps that break apart into patches further out,
+    // drifting slowly, all made of bubbles.
     let edgeWidth = min(clamp(open * 0.4, WATER_FOAM_EDGE_MIN, WATER_FOAM_EDGE), open * 0.5);
-    let edge = (1.0 - smoothstep(0.0, edgeWidth, across + (n - 0.5) * edgeWidth * 0.8)) * smoothstep(0.15, 0.45, n + 0.15);
+    let gather = 1.0 - smoothstep(0.0, edgeWidth, across);
+    var edge = 0.0;
+    if (gather > 0.0) {
+      let clumpNoise = water_noise(p * 1.3 + time * vec2<f32>(0.03, 0.02)) * 0.6
+        + water_noise(p * 3.7 - time * vec2<f32>(0.02, 0.05)) * 0.4;
+      let clumps = smoothstep(0.78 - gather * 0.6, 0.9 - gather * 0.6, clumpNoise) * smoothstep(0.0, 0.25, gather);
+      let contact = 1.0 - smoothstep(0.03, 0.14, across + (n - 0.5) * 0.08);
+      let froth = water_froth(p, distance, time);
+      // Thick foam hides its hollows; thin foam at the clumps' edges is
+      // mostly bubble walls.
+      water_foam_froth = mix(froth, 1.0, contact * 0.5);
+      edge = max(contact, clumps) * mix(0.1, 1.0, water_foam_froth);
+    }
     // Around anything standing in the water: only where something rises
     // above the bed the map knows, so a shallow bed alone never foams, and
     // left to the edge line near the shore.
@@ -397,12 +449,11 @@ fn water_shade(body: vec3<f32>, reflection: vec3<f32>, mask: f32, position: vec3
   if (frame.sunDirection.w > 0.5) { light += frame.sunColor.rgb; }
   var foamColor = clamp(light, vec3<f32>(0.35), vec3<f32>(1.0)) * 0.9;
 #ifdef USE_WATER_FOAM
-  // Matte froth in the light's own colour (not washed to white) and broken
-  // into bubbles, so it reads even against a bright sky reflection.
+  // Matte froth in the light's own colour (not washed to white), a little
+  // uneven, so it reads even against a bright sky reflection.
   let tint = light / max(max(max(light.r, light.g), light.b), 1e-3);
-  let speck = water_noise(position.xy * 9.0 + frame.time.x * vec2<f32>(0.21, -0.17)) * 0.6
-    + water_noise(position.xy * 23.0 - frame.time.x * vec2<f32>(0.13, 0.19)) * 0.4;
-  foamColor = mix(foamColor, tint * 0.85, 0.6) * mix(0.42, 1.05, smoothstep(0.3, 0.7, speck));
+  let speck = water_noise(position.xy * 5.0 + frame.time.x * vec2<f32>(0.05, -0.04));
+  foamColor = mix(foamColor, tint * 0.88, 0.6) * mix(0.85, 1.03, speck) * mix(0.9, 1.03, water_foam_froth);
 #endif
   rgb = mix(rgb, foamColor, foam);
 

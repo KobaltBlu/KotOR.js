@@ -123,6 +123,9 @@ describe("shore map placement", () => {
     expect(source).toContain("let raised = smoothstep(0.1, 0.2, shore.z - depth);");
     expect(source).toContain("let reachOut = min(WATER_FOAM_SHORE_REACH, open * 0.5);");
     expect(source).toContain("let tint = light / max(");
+    // Foam gathers into a line at the bank and clumps of bubbles further out.
+    expect(source).toContain("let froth = water_froth(p, distance, time);");
+    expect(source).toContain("let clumps = smoothstep(0.78 - gather * 0.6, 0.9 - gather * 0.6, clumpNoise)");
     // The depth-only foam stays as the fallback.
     expect(source).toContain("let reach = 1.0 - smoothstep(0.0, WATER_FOAM_REACH, depth);");
   });
