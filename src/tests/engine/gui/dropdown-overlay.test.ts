@@ -21,6 +21,12 @@ jest.mock('@engine/loaders', () => ({ ResourceLoader: {}, TextureLoader: {} }));
 jest.mock('@engine/gui/GUIControl', () => ({
   GUIControl: class {
     name = '';
+    widget: any = (() => {
+      const w: any = { parent: null, visible: true, children: [] as any[] };
+      w.add = (c: any) => { c.parent = w; w.children.push(c); };
+      w.remove = (c: any) => { c.parent = null; w.children.splice(w.children.indexOf(c), 1); };
+      return w;
+    })();
     listeners: Record<string, Function[]> = {};
     addEventListener(type: string, fn: Function){ (this.listeners[type] ??= []).push(fn); }
     click(){ for(const fn of this.listeners.click ?? []) fn({ stopPropagation(){} }); }
@@ -133,6 +139,8 @@ describe('GameMenu overlay', () => {
     expect(hits).toHaveLength(1);
     expect(hits[0]).not.toBe(panelChild);
     expect((hits[0] as any).name).toBe('OVERLAY_SCRIM');
+    // The cursor reads every hit's parent widget.
+    expect((hits[0] as any).widget.parent).toBe((menu as any).tGuiPanel.widget);
   });
 
   it('cancels when the scrim is clicked, and goes back to the panel', () => {
@@ -144,6 +152,7 @@ describe('GameMenu overlay', () => {
     expect(owner.cancelOverlay).toHaveBeenCalledTimes(1);
     expect(menu.overlay).toBeUndefined();
     expect(list.widget.parent).toBeNull();
+    expect((menu as any).overlayScrim.widget.parent).toBeNull();
     expect(menu.getActiveControls()).toEqual([panelChild]);
   });
 

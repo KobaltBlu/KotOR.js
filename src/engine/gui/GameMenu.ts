@@ -650,6 +650,8 @@ export class GameMenu {
       // On the panel, but not among its children: layout and pad walks never see it.
       if(control.widget.parent !== this.tGuiPanel?.widget) this.tGuiPanel?.widget.add(control.widget);
     }
+    // An empty widget, on the panel like every control the cursor walks.
+    if(scrim.widget && scrim.widget.parent !== this.tGuiPanel?.widget) this.tGuiPanel?.widget.add(scrim.widget);
     this.overlay = { owner, controls, scrim };
     this.clearMouseHover();
     if(this.manager) this.manager.activeGUIElement = owner;
@@ -666,6 +668,7 @@ export class GameMenu {
       if(idx >= 0) this.activeControls.splice(idx, 1);
       control.widget.parent?.remove(control.widget);
     }
+    overlay.scrim.widget?.parent?.remove(overlay.scrim.widget);
     // Rows the overlay lit go with it.
     for(let i = this.activeControls.length - 1; i >= 0; i--){
       if(overlay.controls.some((c) => this.isWithin(this.activeControls[i], c))) this.activeControls.splice(i, 1);
