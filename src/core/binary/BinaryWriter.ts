@@ -1,10 +1,25 @@
 import { Endians } from "@core/enums/resource/Endians";
+import { encodeWindows1252 } from "@core/binary/Windows1252";
+
+const utf8Encoder = new TextEncoder();
+
+function isUTF8(encoding: string): boolean {
+  return encoding == 'utf8' || encoding == 'utf-8';
+}
 
 /**
  * BinaryWriter class.
- * 
+ *
+ * Writes little- or big-endian values at a cursor, growing the output as needed.
+ * `buffer` is always exactly the bytes written so far (up to the furthest byte reached).
+ * A buffer passed to the constructor is written in place for as long as it is big
+ * enough, so callers that preallocate get their own array back.
+ *
+ * Integers wrap to their width (writeUInt8(256) writes 0, writeInt16(-1) writes FF FF).
+ * Text is Windows-1252 unless 'utf8' is asked for.
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file BinaryWriter.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -12,310 +27,202 @@ import { Endians } from "@core/enums/resource/Endians";
 export class BinaryWriter {
 
   position: number = 0;
-  buffer: Uint8Array;
-  length: number;
   endians: Endians = Endians.LITTLE;
 
-  tmp8: Uint8Array = new Uint8Array(1);
-  tmp16: Uint8Array = new Uint8Array(2);
-  tmp32: Uint8Array = new Uint8Array(4);
-  tmp64: Uint8Array = new Uint8Array(8);
+  /** Backing storage; may be larger than the written length. */
+  #data: Uint8Array;
+  #view: DataView;
+  /** Bytes written so far (the furthest byte reached). */
+  #length: number = 0;
 
   /**
-   * Constructor for the BinaryWriter class.
-   * 
-   * @param buffer - The buffer to write to.
-   * @param endians - The endianness of the data.
+   * @param buffer - Optional buffer to write into. Its length counts as already written.
+   * @param endians - The byte order of multi-byte values.
    */
   constructor( buffer = new Uint8Array(0), endians = Endians.LITTLE ){
     this.position = 0;
-    this.buffer = buffer;
-    this.length = this.buffer.length; 
     this.endians = endians;
+    this.#setData(buffer);
+    this.#length = buffer.length;
   }
 
-  /**
-   * Disposes of the BinaryWriter class.
-   */
+  #setData(data: Uint8Array): void {
+    this.#data = data;
+    this.#view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  }
+
+  get #isLE(): boolean {
+    return this.endians != Endians.BIG;
+  }
+
+  /** The bytes written so far. */
+  get buffer(): Uint8Array {
+    if(this.#data.length !== this.#length){
+      // Trim the spare capacity so callers get an exactly sized array.
+      this.#setData(this.#data.slice(0, this.#length));
+    }
+    return this.#data;
+  }
+
+  set buffer(buffer: Uint8Array) {
+    this.#setData(buffer);
+    this.#length = buffer.length;
+  }
+
+  /** The number of bytes written so far. */
+  get length(): number {
+    return this.#length;
+  }
+
+  /** Drop the buffer. */
   dispose(): void {
     this.buffer = new Uint8Array(0);
+    this.position = 0;
   }
 
-  /**
-   * Seeks to a position in the buffer.
-   * 
-   * @param pos - The position to seek to.
-   */
+  /** Moves the cursor to an absolute position. */
   seek(pos: number){
     this.position = pos;
   }
 
-  /**
-   * Skips a number of bytes in the buffer.
-   * 
-   * @param num - The number of bytes to skip.
-   */
+  /** Moves the cursor forward (or back, if negative). */
   skip(num: number){
     this.position += num;
   }
 
-  /**
-   * Returns the current position in the buffer.
-   * 
-   * @returns The current position in the buffer.
-   */
+  /** The cursor position. */
   tell(){
     return this.position;
   }
 
   /**
-   * Enlarges the buffer to a target length.
-   * 
-   * @param buffer - The buffer to enlarge.
+   * Make room for `size` bytes at the cursor and return where they go. Capacity at least
+   * doubles when it grows, so many small writes cost linear time overall.
    */
-  enlargeBuffer(buffer: Uint8Array){
-    //Check to see if we need to enlarge the buffer size
-    const targetLength = this.position + buffer.length;
-    if(targetLength <= this.buffer.length){
-      return;
+  #reserve(size: number): number {
+    if(this.position < 0){
+      throw new RangeError(`BinaryWriter: cannot write at negative position ${this.position}`);
     }
-    //This is the amount that we will increase the buffer by
-    // let paddingLength = targetLength - this.buffer.length;
-
-    const tmpBuffer = new Uint8Array(targetLength);
-    tmpBuffer.set(this.buffer, 0);
-    this.buffer = tmpBuffer;
+    const offset = this.position;
+    const end = offset + size;
+    if(end > this.#data.length){
+      const capacity = Math.max(end, this.#data.length * 2, 64);
+      const grown = new Uint8Array(capacity);
+      grown.set(this.#data.subarray(0, this.#length));
+      this.#setData(grown);
+    }
+    if(end > this.#length){
+      this.#length = end;
+    }
+    this.position = end;
+    return offset;
   }
 
-  /**
-   * Appends data to the buffer.
-   * 
-   * @param buffer - The data to append.
-   */
-  appendData(buffer: Uint8Array){
-    if(!buffer || buffer.length === 0){ return; }
-
-    this.enlargeBuffer(buffer);
-    this.length = this.buffer.length;
-    this.buffer.set(buffer, this.position);
-    this.skip(buffer.length);
+  /** Copy bytes in at the cursor. */
+  write(tmpBuffer: Uint8Array){
+    if(!tmpBuffer || tmpBuffer.length === 0){ return; }
+    const offset = this.#reserve(tmpBuffer.length);
+    this.#data.set(tmpBuffer, offset);
   }
 
-  /**
-   * Writes an 8-bit integer to the buffer.
-   * 
-   * @param int8 - The integer to write.
-   */
+  /** Same as write. */
+  writeBytes(bytes: Uint8Array){
+    this.write(bytes);
+  }
+
   writeInt8(int8: number = 0){
-    this.tmp8[0] = int8 & 0xFF;
-    this.appendData(this.tmp8);
+    const at = this.#reserve(1);
+    this.#view.setInt8(at, int8);
   }
 
-  /**
-   * Writes an unsigned 8-bit integer to the buffer.
-   * 
-   * @param uint8 - The unsigned integer to write.
-   */
   writeUInt8(uint8: number = 0){
-    this.tmp8[0] = uint8 & 0xFF;
-    this.appendData(this.tmp8);
+    const at = this.#reserve(1);
+    this.#view.setUint8(at, uint8);
   }
 
-  /**
-   * Writes a 16-bit integer to the buffer.
-   * 
-   * @param int16 - The integer to write.
-   */
+  /** Same as writeUInt8. */
+  writeByte(byte: number){
+    this.writeUInt8(byte);
+  }
+
   writeInt16(int16: number = 0){
-    this.tmp16.set([int16 & 0xFF, (int16 >> 8) & 0xFF]);
-    if(this.endians == Endians.BIG){
-      this.tmp16.reverse();
-    }
-    this.appendData(this.tmp16);
+    const at = this.#reserve(2);
+    this.#view.setInt16(at, int16, this.#isLE);
   }
 
-  /**
-   * Writes an unsigned 16-bit integer to the buffer.
-   * 
-   * @param uint16 - The unsigned integer to write.
-   */
   writeUInt16(uint16: number = 0){
-    this.tmp16.set([uint16 & 0xFF, (uint16 >> 8) & 0xFF]);
-    if(this.endians == Endians.BIG){
-      this.tmp16.reverse();
-    }
-    this.appendData(this.tmp16);
+    const at = this.#reserve(2);
+    this.#view.setUint16(at, uint16, this.#isLE);
   }
 
-  /**
-   * Writes a 32-bit integer to the buffer.
-   * 
-   * @param int32 - The integer to write.
-   */
   writeInt32(int32: number = 0){
-    this.tmp32.set([int32 & 0xFF, (int32 >> 8) & 0xFF, (int32 >> 16) & 0xFF, (int32 >> 24) & 0xFF]);
-    if(this.endians == Endians.BIG){
-      this.tmp32.reverse();
-    }
-    this.appendData(this.tmp32);
+    const at = this.#reserve(4);
+    this.#view.setInt32(at, int32, this.#isLE);
   }
 
-  /**
-   * Writes an unsigned 32-bit integer to the buffer.
-   * 
-   * @param uint32 - The unsigned integer to write.
-   */
   writeUInt32(uint32: number = 0){
-    this.tmp32.set([uint32 & 0xFF, (uint32 >> 8) & 0xFF, (uint32 >> 16) & 0xFF, (uint32 >> 24) & 0xFF]);
-    if(this.endians == Endians.BIG){
-      this.tmp32.reverse();
-    }
-    this.appendData(this.tmp32);
+    const at = this.#reserve(4);
+    this.#view.setUint32(at, uint32, this.#isLE);
   }
 
-  /**
-   * Writes a character to the buffer.
-   * 
-   * @param char - The character to write.
-   * @param encoding - The encoding of the character.
-   */
+  /** Accepts a bigint, or a number (exact up to 2^53). */
+  writeInt64(int64: number | bigint = 0){
+    const at = this.#reserve(8);
+    this.#view.setBigInt64(at, BigInt.asIntN(64, BinaryWriter.#toBigInt(int64)), this.#isLE);
+  }
+
+  /** Accepts a bigint, or a number (exact up to 2^53). */
+  writeUInt64(uint64: number | bigint = 0){
+    const at = this.#reserve(8);
+    this.#view.setBigUint64(at, BigInt.asUintN(64, BinaryWriter.#toBigInt(uint64)), this.#isLE);
+  }
+
+  static #toBigInt(value: number | bigint): bigint {
+    if(typeof value === 'bigint') return value;
+    return Number.isFinite(value) ? BigInt(Math.trunc(value)) : BigInt(0);
+  }
+
+  writeSingle(single: number = 0){
+    const at = this.#reserve(4);
+    this.#view.setFloat32(at, single, this.#isLE);
+  }
+
+  writeDouble(double: number = 0){
+    const at = this.#reserve(8);
+    this.#view.setFloat64(at, double, this.#isLE);
+  }
+
+  /** The first character of `char`, as one byte (or UTF-8 bytes with 'utf8'). */
   writeChar(char: string, encoding='ascii'){
-    if(!char.length){ return; }
-
-    this.tmp8[0] = char.charCodeAt(0) & 0xFF;
-    this.appendData(this.tmp8);
+    if(!char?.length){ return; }
+    this.writeChars(char.charAt(0), encoding);
   }
 
   /**
-   * Writes a string to the buffer.
-   * 
-   * @param chars - The string to write.
-   * @param encoding - The encoding of the string.
+   * Text, with no terminator. Windows-1252 (characters it can't represent become '?'),
+   * or UTF-8 with 'utf8'. An array writes the first character of each element.
    */
-  writeChars(chars: any|any[] = [], encoding='ascii'){
-    if(typeof chars === 'string')
-      chars = chars.split('');
-
-    if(!chars.length){ return; }
-
-    const tmpBuffer = new Uint8Array(chars.length);
-    for(let i = 0; i < chars.length; i++){
-      tmpBuffer[i] = chars[i].charCodeAt(0) & 0xFF;
-    }
-    this.appendData(tmpBuffer);
+  writeChars(chars: string | string[] = [], encoding='ascii'){
+    const text = typeof chars === 'string'
+      ? chars
+      : Array.from(chars || [], (c) => String(c ?? '').charAt(0)).join('');
+    if(!text.length){ return; }
+    this.write(isUTF8(encoding) ? utf8Encoder.encode(text) : encodeWindows1252(text));
   }
 
-  /**
-   * Writes a string to the buffer.
-   * 
-   * @param string - The string to write.
-   * @param encoding - The encoding of the string.
-   */
+  /** Same as writeChars (no terminator). */
   writeString(string: string, encoding='ascii'){
     this.writeChars(string, encoding);
   }
 
-  /**
-   * Writes a string to the buffer with a null terminator.
-   * 
-   * @param string - The string to write.
-   * @param encoding - The encoding of the string.
-   */
+  /** Text followed by a 0 byte. */
   writeStringNullTerminated(string: string, encoding='ascii'){
     this.writeChars(string, encoding);
     this.writeByte(0);
   }
 
-  /**
-   * Writes a byte to the buffer.
-   * 
-   * @param byte - The byte to write.
-   */
-  writeByte(byte: number){
-    this.writeUInt8(byte & 0xFF);
-  }
-
-  /**
-   * Writes an array of bytes to the buffer.
-   * 
-   * @param bytes - The array of bytes to write.
-   */
-  writeBytes(bytes: Uint8Array){
-    this.appendData(bytes);
-  }
-
-  /**
-   * Writes a buffer to the buffer.
-   * 
-   * @param tmpBuffer - The buffer to write.
-   */
-  write(tmpBuffer: Uint8Array){
-    this.appendData(tmpBuffer);
-  }
-
-  /**
-   * Writes a single-precision floating point number to the buffer.
-   * 
-   * @param single - The single-precision floating point number to write.
-   */
-  writeSingle(single: number = 0){
-    const floatView = new Float32Array(1);
-    floatView[0] = single;
-    const uint8View = new Uint8Array(floatView.buffer);
-    this.tmp32.set(uint8View);
-    if(this.endians == Endians.BIG){
-      this.tmp32.reverse();
-    }
-    this.appendData(this.tmp32);
-  }
-
-  /**
-   * Writes a double-precision floating point number to the buffer.
-   * 
-   * @param double - The double-precision floating point number to write.
-   */
-  writeDouble(double: number = 0){
-    const doubleView = new Float64Array(1);
-    doubleView[0] = double;
-    const uint8View = new Uint8Array(doubleView.buffer);
-    this.tmp64.set(uint8View);
-    if(this.endians == Endians.BIG){
-      this.tmp64.reverse();
-    }
-    this.appendData(this.tmp64);
-  }
-
-  /**
-   * Writes a 64-bit unsigned integer to the buffer.
-   * 
-   * @param uint64 - The 64-bit unsigned integer to write.
-   */
-  writeUInt64(uint64: number = 0){
-    this.tmp64.set([uint64 & 0xFF, (uint64 >> 8) & 0xFF, (uint64 >> 16) & 0xFF, (uint64 >> 24) & 0xFF, (uint64 >> 32) & 0xFF, (uint64 >> 40) & 0xFF, (uint64 >> 48) & 0xFF, (uint64 >> 56) & 0xFF]);
-    if(this.endians == Endians.BIG){
-      this.tmp64.reverse();
-    }
-    this.appendData(this.tmp64);
-  }
-
-  /**
-   * Writes a 64-bit integer to the buffer.
-   * 
-   * @param int64 - The 64-bit integer to write.
-   */
-  writeInt64(int64: number = 0){
-    this.tmp64.set([int64 & 0xFF, (int64 >> 8) & 0xFF, (int64 >> 16) & 0xFF, (int64 >> 24) & 0xFF, (int64 >> 32) & 0xFF, (int64 >> 40) & 0xFF, (int64 >> 48) & 0xFF, (int64 >> 56) & 0xFF]);
-    if(this.endians == Endians.BIG){
-      this.tmp64.reverse();
-    }
-    this.appendData(this.tmp64);
-  }
-
-  /**
-   * Closes the BinaryWriter class.
-   */
+  /** No-op; kept for callers that close writers. */
   close(){
-    //todo: implement this
   }
 
 }
