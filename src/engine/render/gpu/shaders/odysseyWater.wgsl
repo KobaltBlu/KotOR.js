@@ -12,7 +12,11 @@
 //   reflection mask asked for; the sun adds a sharp glint.
 // - Depth: the opaque scene depth behind the water gives its thickness,
 //   so shallows are clearer, deep water more opaque, and the shoreline
-//   softens and foams.
+//   softens and foams. The light through it is absorbed by colour, red
+//   first, so deep water takes on the hue of the water's own texture.
+// - Refraction (USE_WATER_REFRACTION, the Water Refraction option): the
+//   opaque scene behind the water is drawn in the shader, bent by the waves
+//   and absorbed by its depth, instead of blending the water over it.
 
 struct WaterSurface {
   normal: vec3<f32>,
@@ -40,6 +44,48 @@ const WATER_ABSORPTION = 0.35;
 const WATER_FOAM_DEPTH = 0.6;
 // The water edge fades in over this depth.
 const WATER_EDGE_DEPTH = 0.12;
+// How far (world units) the waves' slope shifts what is seen through a
+// metre or more of water.
+const WATER_REFRACTION = 0.35;
+// With refraction, water reaches its authored opacity over a few world
+// units of depth at this rate, so the shallows show what lies under them.
+const WATER_CLARITY = 1.2;
+
+#ifdef USE_WATER_REFRACTION
+@group(0) @binding(10) var opaqueColor: texture_2d<f32>;
+
+// The opaque scene colour at `uv`, filtered by hand (the fog chunk, and with
+// it the frame's filtering sampler, is left out of unfogged models).
+fn water_opaque_color(uv: vec2<f32>) -> vec3<f32> {
+  let size = vec2<f32>(textureDimensions(opaqueColor));
+  let p = clamp(uv * size - 0.5, vec2<f32>(0.0), size - 1.0);
+  let i = vec2<i32>(floor(p));
+  let j = min(i + 1, vec2<i32>(size) - 1);
+  let f = fract(p);
+  let top = mix(textureLoad(opaqueColor, i, 0).rgb, textureLoad(opaqueColor, vec2<i32>(j.x, i.y), 0).rgb, f.x);
+  let bottom = mix(textureLoad(opaqueColor, vec2<i32>(i.x, j.y), 0).rgb, textureLoad(opaqueColor, j, 0).rgb, f.x);
+  return mix(top, bottom, f.y);
+}
+#endif
+
+struct WaterShade {
+  /**
+   * The water's own light (body, reflection, glint, foam), not
+   * premultiplied, and in alpha how much of the pixel it covers.
+   */
+  color: vec4<f32>,
+  /** The scene seen through the water, already weighted (refraction only). */
+  behind: vec3<f32>,
+  /** Fade-in at the shoreline (refraction only; otherwise in color.a). */
+  edge: f32,
+};
+
+// How much of each colour a world unit of water absorbs: red most, and
+// least of the colour the water's own texture leans to.
+fn water_absorption(body: vec3<f32>) -> vec3<f32> {
+  let tint = body / max(max(body.r, max(body.g, body.b)), 1e-3);
+  return WATER_ABSORPTION * (vec3<f32>(1.4) - tint) * vec3<f32>(1.9, 1.5, 1.3);
+}
 
 // A height-map texel step and the slope it gives in each axis.
 #ifdef USE_BUMPMAP
@@ -93,20 +139,67 @@ fn water_thickness(fragCoord: vec4<f32>) -> f32 {
   return max(soft_view_distance(scene) - soft_view_distance(fragCoord.z), 0.0);
 }
 
+#ifdef USE_WATER_REFRACTION
+struct WaterRefraction {
+  color: vec3<f32>,
+  thickness: f32,
+};
+
+// The opaque scene behind the water, shifted by the waves' slope (`up` is
+// the flat water's normal) the more water it is seen through. Where the
+// shift would land on something in front of the water, it is not shifted.
+fn water_refraction(fragCoord: vec4<f32>, n: vec3<f32>, up: vec3<f32>, distance: f32, thickness: f32) -> WaterRefraction {
+  let slope = (frame.view * vec4<f32>(n - up * dot(n, up), 0.0)).xy;
+  let scale = vec2<f32>(frame.projection[0][0], -frame.projection[1][1]) * 0.5;
+  let shift = slope * scale * (WATER_REFRACTION * min(thickness, 1.0) / max(distance, 0.5));
+  let here = fragCoord.xy * frame.viewport.zw;
+  var uv = clamp(here + shift, vec2<f32>(0.0), vec2<f32>(1.0));
+  let size = vec2<f32>(textureDimensions(sceneDepth));
+  let pixel = vec2<i32>(min(uv * size, size - 1.0));
+  var depth = soft_view_distance(textureLoad(sceneDepth, pixel, 0)) - soft_view_distance(fragCoord.z);
+  if (depth <= 0.0) {
+    uv = here;
+    depth = thickness;
+  }
+  var out: WaterRefraction;
+  out.color = water_opaque_color(uv);
+  out.thickness = depth;
+  return out;
+}
+#endif
+
 // Shades lit water `body` with its `reflection`; `mask` is the texture's
-// reflection mask (1 - alpha), `baseAlpha` the authored water alpha.
-// Returns colour and alpha, not premultiplied.
-fn water_shade(body: vec3<f32>, reflection: vec3<f32>, mask: f32, position: vec3<f32>, n: vec3<f32>, fragCoord: vec4<f32>, baseAlpha: f32, height: f32) -> vec4<f32> {
+// reflection mask (1 - alpha), `baseAlpha` the authored water alpha, `up`
+// the flat water's normal under the waves' `n`.
+fn water_shade(body: vec3<f32>, reflection: vec3<f32>, mask: f32, position: vec3<f32>, n: vec3<f32>, up: vec3<f32>, fragCoord: vec4<f32>, baseAlpha: f32, height: f32) -> WaterShade {
   let toEye = frame.cameraPosition.xyz - position;
-  let v = toEye / max(length(toEye), 1e-4);
+  let distance = length(toEye);
+  let v = toEye / max(distance, 1e-4);
   let nv = clamp(dot(n, v), 0.0, 1.0);
   let fresnel = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
   // The texture's reflection mask head-on, rising to a mirror at grazing angles.
   let reflectivity = clamp(mask + (1.0 - mask) * fresnel, 0.0, 1.0);
 
   let thickness = water_thickness(fragCoord);
-  let absorbed = 1.0 - exp(-thickness * WATER_ABSORPTION);
-  var rgb = mix(body * 1.1, body * 0.85, absorbed);
+#ifdef USE_WATER_REFRACTION
+  let refracted = water_refraction(fragCoord, n, up, distance, thickness);
+  let transmitted = exp(-refracted.thickness * water_absorption(body));
+#else
+  let transmitted = exp(-thickness * water_absorption(body));
+#endif
+  let absorbed = 1.0 - dot(transmitted, vec3<f32>(1.0 / 3.0));
+  // The colours deep water still lets through, at full brightness.
+  let deep = transmitted / max(max(transmitted.r, max(transmitted.g, transmitted.b)), 1e-3);
+  // Deep water is up to twice as opaque as authored, so faint pools stay clear.
+  var opacity = min(baseAlpha * (1.0 + absorbed), 1.0);
+#ifdef USE_WATER_REFRACTION
+  opacity *= 1.0 - exp(-refracted.thickness * WATER_CLARITY);
+  // The water's own colour where it is opaque; the scene shows through the rest.
+  var rgb = mix(body * 1.1, body * 0.85, absorbed) * opacity;
+#else
+  // Deep water darkens towards the colours it lets through.
+  var rgb = mix(body * 1.1, body * 0.85 * mix(vec3<f32>(1.0), deep, 0.5), absorbed);
+#endif
   rgb = mix(rgb, reflection, reflectivity);
 
   if (frame.sunDirection.w > 0.5) {
@@ -124,11 +217,27 @@ fn water_shade(body: vec3<f32>, reflection: vec3<f32>, mask: f32, position: vec3
   if (frame.sunDirection.w > 0.5) { light += frame.sunColor.rgb; }
   rgb = mix(rgb, clamp(light, vec3<f32>(0.35), vec3<f32>(1.0)) * 0.9, foam);
 
-  // Deep water is up to twice as opaque as authored, so faint pools stay
-  // clear; the reflection covers what shows through.
-  var alpha = min(baseAlpha * (1.0 + absorbed), 1.0);
+  var shade: WaterShade;
+  let edge = smoothstep(0.0, WATER_EDGE_DEPTH, thickness);
+#ifdef USE_WATER_REFRACTION
+  // What shows through: neither reflected, covered by foam nor the water's
+  // own colour, and tinted by the colours the water lets through.
+  let through = (1.0 - reflectivity) * (1.0 - foam) * (1.0 - opacity);
+  shade.behind = refracted.color * deep * through;
+  // The water's own light covers the rest; it is fogged as a surface that
+  // covers that share, while the scene behind was fogged where it lies.
+  let cover = max(1.0 - through * dot(deep, vec3<f32>(1.0 / 3.0)), 1e-3);
+  shade.color = vec4<f32>(rgb / cover, cover);
+  shade.edge = edge;
+#else
+  // The reflection covers what shows through.
+  var alpha = opacity;
   alpha = alpha + (1.0 - alpha) * reflectivity * 0.6;
   alpha = max(alpha, foam * 0.9);
-  alpha = alpha * smoothstep(0.0, WATER_EDGE_DEPTH, thickness);
-  return vec4<f32>(rgb, clamp(alpha, 0.0, 1.0));
+  alpha = alpha * edge;
+  shade.color = vec4<f32>(rgb, clamp(alpha, 0.0, 1.0));
+  shade.behind = vec3<f32>(0.0);
+  shade.edge = 1.0;
+#endif
+  return shade;
 }

@@ -38,6 +38,7 @@ const EASES: Array<{ id: NonNullable<CameraKey['ease']>; label: string; hint: st
 const GRAPHICS: Array<{ id: GraphicsName; label: string }> = [
   { id: 'waterReflections', label: 'Water reflections' },
   { id: 'enhancedWater', label: 'Enhanced water' },
+  { id: 'waterRefraction', label: 'Water refraction' },
   { id: 'screenSpaceReflections', label: 'Screen-space reflections' },
   { id: 'roomReflections', label: 'Reflection probes' },
   { id: 'ambientOcclusion', label: 'Ambient occlusion' },

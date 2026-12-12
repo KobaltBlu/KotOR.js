@@ -9,29 +9,54 @@ import type { Material } from "@gpu";
  */
 const waterMaterials = new Set<WeakRef<Material>>();
 let enhanced = false;
+let refraction = false;
 
-function applyEnhancedWater(material: Material, enabled: boolean): void {
-  if (enabled) material.defines.USE_WATER_ENHANCED = true;
+/**
+ * Gives a water material the current shading: enhanced water reads the
+ * opaque scene depth; with Water Refraction it also reads the opaque scene
+ * colour, to show it bent through the waves.
+ */
+function applyWaterShading(material: Material): void {
+  const refracts = enhanced && refraction;
+  if (enhanced) material.defines.USE_WATER_ENHANCED = true;
   else delete material.defines.USE_WATER_ENHANCED;
-  material.readsSceneDepth = enabled;
+  if (refracts) material.defines.USE_WATER_REFRACTION = true;
+  else delete material.defines.USE_WATER_REFRACTION;
+  material.readsSceneDepth = enhanced;
+  material.readsSceneColor = refracts;
   material.markStateChanged();
+}
+
+function applyToAll(): void {
+  for (const ref of waterMaterials) {
+    const material = ref.deref();
+    if (material) applyWaterShading(material);
+    else waterMaterials.delete(ref);
+  }
 }
 
 /** Track a water material and give it the current water shading. */
 export function registerWaterMaterial(material: Material): void {
   waterMaterials.add(new WeakRef(material));
-  if (enhanced) applyEnhancedWater(material, true);
+  if (enhanced) applyWaterShading(material);
 }
 
 /** Switch every water material between the original and the enhanced shading. */
 export function setEnhancedWater(enabled: boolean): void {
   if (enabled === enhanced) return;
   enhanced = enabled;
-  for (const ref of waterMaterials) {
-    const material = ref.deref();
-    if (material) applyEnhancedWater(material, enabled);
-    else waterMaterials.delete(ref);
-  }
+  applyToAll();
+}
+
+/** Switch refraction on enhanced water on or off. */
+export function setWaterRefraction(enabled: boolean): void {
+  if (enabled === refraction) return;
+  refraction = enabled;
+  if (enhanced) applyToAll();
+}
+
+export function waterRefractionActive(): boolean {
+  return enhanced && refraction;
 }
 
 export function enhancedWaterActive(): boolean {

@@ -655,6 +655,8 @@ export class Renderer {
       // Integrated volumetric fog (fog chunk) and its sampler.
       { binding: 8, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
       { binding: 9, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      // Opaque scene colour, for transparents that read it (refracting water).
+      { binding: 10, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
     ]);
     // The shadow pass cannot bind the shadow texture it renders into, so it has its own group 0.
     this.layouts.get('shadow-frame', [
@@ -1398,6 +1400,7 @@ export class Renderer {
         { binding: 7, resource: sceneDepth.createView() },
         { binding: 8, resource: this.volumetric.view() },
         { binding: 9, resource: this.samplers.get(CLAMP_SAMPLER_3D) },
+        { binding: 10, resource: this.sceneOpaqueColorTarget().createView() },
       ],
     });
   }
@@ -2013,7 +2016,8 @@ export class Renderer {
         // Transparents that read the opaque depth, and the opaque effects,
         // need the opaque scene copied out: the transparents then draw in a
         // second pass. Otherwise everything stays in one pass.
-        const split = this.keepSceneDepth || this.motionVectors || this.outline.enabled || opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
+        const readsColor = this.transparent.some((item) => item.mesh.material.readsSceneColor);
+        const split = readsColor || this.keepSceneDepth || this.motionVectors || this.outline.enabled || opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
         const colorView = multisampled ? this.sceneColorMS().createView() : color.createView();
         const resolveView = multisampled ? color.createView() : undefined;
         const normals = this.sceneNormals ? this.sceneNormalsTarget() : null;
@@ -2069,6 +2073,10 @@ export class Renderer {
             const glow = this.glowItems.length && opaqueEffects.some((effect) => effect.readsGlow) ? this.drawGlowLayer(encoder, sceneDepth, camera) : null;
             const inputs: OpaqueEffectInputs = { color, depth: sceneDepth, normals, camera, width, height, generation: this.targets.generation, glow, glowBounds: this.glowBounds };
             for (const effect of opaqueEffects) effect.encode(encoder, inputs);
+          }
+          if (readsColor) {
+            const opaqueColor = this.sceneOpaqueColorTarget();
+            encoder.copyTextureToTexture({ texture: color.handle }, { texture: opaqueColor.handle }, [color.width, color.height]);
           }
           pass = begin('forward-transparent', true);
           if (opaqueEffects.length) {
@@ -2256,6 +2264,12 @@ export class Renderer {
   private sceneDepthTarget(): Texture {
     return this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.RENDER_ATTACHMENT });
   }
+
+  /** The opaque scene colour, copied out for transparents that read it. */
+  private sceneOpaqueColorTarget(): Texture {
+    return this.targets.get('sceneOpaqueColor', { format: this.sceneFormat, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+  }
+
 
   private depthResolveShader: Shader | null = null;
   private depthResolveGroup: GPUBindGroup | null = null;

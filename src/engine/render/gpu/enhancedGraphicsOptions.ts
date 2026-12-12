@@ -1,5 +1,5 @@
 import { DEFAULT_VOLUMETRIC_FOG, INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
-import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
+import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER, INI_WATER_REFRACTION } from "@engine/render/gpu/enhancedWaterOption";
 
 /**
  * The graphics features the original game does not have, listed in the
@@ -185,6 +185,16 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     values: OFF_ON,
     defaultValue: DEFAULT_ENHANCED_WATER,
     cost: 'Low',
+  },
+  {
+    key: INI_WATER_REFRACTION,
+    label: 'Refraction',
+    name: 'Water Refraction',
+    description: 'The ground and anything else under the water bends with the waves, and deeper water takes on its colour, absorbing red light first. Has an effect only while Enhanced Water is on.',
+    category: CATEGORY_REFLECTIONS,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Medium',
   },
   {
     key: INI_TONE_MAPPING,

@@ -423,9 +423,9 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   waterReflection = env;
   waterMask = 1.0 - textureAlpha;
 #endif
-  let water = water_shade(rgb, waterReflection, waterMask, input.worldPosition, n, input.position, material.params3.y * material.color.a, waterSurface.height);
-  rgb = water.rgb;
-  color.a = water.a;
+  let water = water_shade(rgb, waterReflection, waterMask, input.worldPosition, n, normalize(input.normal), input.position, material.params3.y * material.color.a, waterSurface.height);
+  rgb = water.color.rgb;
+  color.a = water.color.a;
 #else
   color.a = material.params3.y * material.color.a;
 #endif
@@ -445,6 +445,12 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #ifdef USE_WATER
   // Premultiplied after fog, so faint water fades into the fog as faintly.
   rgb = rgb * color.a;
+#ifdef USE_WATER_REFRACTION
+  // The scene behind, drawn here bent and absorbed, fills the rest; only
+  // the shoreline still blends over the scene.
+  rgb = (rgb + water.behind) * water.edge;
+  color.a = water.edge;
+#endif
 #endif
 #ifdef USE_HOLOGRAM
   var holoUv = vec2<f32>(0.5);
