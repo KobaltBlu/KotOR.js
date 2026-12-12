@@ -117,11 +117,11 @@ describe("underside fill", () => {
     }
   });
 
-  it("shades the gaps in dimmed, fogged ambient light", () => {
+  it("shades the gaps in dimmed ambient light under the linear fog, never the volume", () => {
     const source = createShaderComposer().compose(shaderSources.reflectionFill, {});
-    expect(source).toContain("fn apply_fog(");
     expect(source).toContain("let rgb = frame.ambientColor.rgb * FILL_AMBIENT;");
-    expect(source).toContain("return vec4<f32>(apply_fog(rgb, input.position.xy, distance), 1.0);");
+    expect(source).toContain("mix(rgb, frame.fogColor.rgb, fog_factor(frame, distance))");
+    expect(source).not.toContain("fogVolume");
   });
 });
 
