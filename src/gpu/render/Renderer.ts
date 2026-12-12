@@ -608,6 +608,10 @@ export class Renderer {
   /** Water ripple rings the water shader reads (frame group binding 11). */
   private readonly waterRipples: Buffer;
 
+  /** The shore map Shoreline Foam reads (frame group binding 12); 1x1 when there is none. */
+  private waterShore: GPUTexture;
+  private waterShoreGeneration = 0;
+
   /** Shader time in seconds as of the last frame (frame.time.x). */
   get shaderTime(): number { return this.elapsed; }
 
@@ -619,6 +623,21 @@ export class Renderer {
   setWaterRipples(data: Float32Array): void {
     const bytes = Math.min(data.byteLength, WATER_RIPPLE_BYTES);
     this.device.queue.writeBuffer(this.waterRipples.handle, 0, data.buffer, data.byteOffset, bytes);
+  }
+
+  /**
+   * The shore map: two floats a cell (distance to the shore, open water
+   * around it), `width` by `height`, or null for none. Where it lies goes
+   * in the water ripple header.
+   */
+  setWaterShore(map: { width: number; height: number; data: Float32Array } | null): void {
+    const width = map?.width ?? 1, height = map?.height ?? 1;
+    // The old map is left to the garbage collector: command buffers already
+    // encoded with it (the static view's among them) may still be submitted.
+    this.waterShore = this.device.createTexture({ label: 'water-shore', size: [width, height], format: 'rgba32float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+    const data = map?.data ?? new Float32Array(2);
+    this.device.queue.writeTexture({ texture: this.waterShore }, data.buffer, { offset: data.byteOffset, bytesPerRow: width * 16, rowsPerImage: height }, [width, height]);
+    this.waterShoreGeneration++;
   }
   private readonly loggedErrors = new Set<string>();
 
@@ -657,6 +676,7 @@ export class Renderer {
     this.frameData = this.frameLayout.createArrayBuffer();
     this.frameBuffer = new Buffer(device, { label: 'frame-uniforms', size: this.frameLayout.bufferSize, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
     this.waterRipples = new Buffer(device, { label: 'water-ripples', size: WATER_RIPPLE_BYTES, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+    this.waterShore = device.createTexture({ label: 'water-shore', size: [1, 1], format: 'rgba32float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
     const visible = ShaderStage.VERTEX | ShaderStage.FRAGMENT | ShaderStage.COMPUTE;
     this.layouts.get('frame', [
       { binding: 0, visibility: visible, buffer: { type: 'uniform' } },
@@ -675,6 +695,8 @@ export class Renderer {
       { binding: 10, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       // Water ripple rings (enhanced water), see setWaterRipples.
       { binding: 11, visibility: ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      // The shore map for Shoreline Foam, see setWaterShore.
+      { binding: 12, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
     ]);
     // The shadow pass cannot bind the shadow texture it renders into, so it has its own group 0.
     this.layouts.get('shadow-frame', [
@@ -1069,6 +1091,7 @@ export class Renderer {
     this.motionUniforms?.dispose();
     this.frameBuffer.dispose();
     this.waterRipples.dispose();
+    this.waterShore.destroy();
     this.objects.dispose();
     this.lights.dispose();
     this.shadows.dispose();
@@ -1402,7 +1425,7 @@ export class Renderer {
   private ensureFrameBindGroup(): void {
     const sceneDepth = this.sceneDepthTarget();
     if (this.volumetricActive) this.volumetric.prepare();
-    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}|${this.shadows.generation}|${this.targets.generation}|${this.volumetric.generation}`;
+    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}|${this.shadows.generation}|${this.targets.generation}|${this.volumetric.generation}|${this.waterShoreGeneration}`;
     if (this.frameBindGroup && key === this.frameBindGroupKey) return;
     this.frameBindGroupKey = key;
     this.frameBindGroup = this.device.createBindGroup({
@@ -1421,6 +1444,7 @@ export class Renderer {
         { binding: 9, resource: this.samplers.get(CLAMP_SAMPLER_3D) },
         { binding: 10, resource: this.sceneOpaqueColorTarget().createView() },
         { binding: 11, resource: { buffer: this.waterRipples.handle } },
+        { binding: 12, resource: this.waterShore.createView() },
       ],
     });
   }

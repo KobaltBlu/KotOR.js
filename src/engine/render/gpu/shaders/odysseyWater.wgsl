@@ -20,7 +20,10 @@
 // - Shoreline foam (USE_WATER_FOAM, the Shoreline Foam option): foam by
 //   the water's vertical depth, a broken line where it meets the shore or
 //   anything standing in it, lines of foam lapping in towards the shore,
-//   and wakes behind characters walking through it.
+//   and wakes behind characters walking through it. With the shore map
+//   (frame group binding 12) the foam follows the water's edge across the
+//   surface, and lapping lines need open water, so a shallow stream does not
+//   foam from bank to bank.
 // - Ripples: rings spreading from where characters stand or walk in the
 //   water, and faint ambient rings, from the ripple buffer (frame group
 //   binding 11, written by the Water Ripples option; empty when it is off).
@@ -94,7 +97,8 @@ fn water_absorption(body: vec3<f32>) -> vec3<f32> {
   return WATER_ABSORPTION * (vec3<f32>(1.4) - tint) * vec3<f32>(1.9, 1.5, 1.3);
 }
 
-// Water ripple rings: x = count; per ring a = centre xyz on the water and
+// Water ripple rings: header x = count, yzw = the shore map's corner and
+// cells per world unit (0: no map); per ring a = centre xyz on the water and
 // start time, b.x = strength.
 struct WaterRipples {
   header: vec4<f32>,
@@ -145,6 +149,46 @@ const WATER_FOAM_SPEED = 0.22;
 const WATER_FOAM_DISTANCE = 35.0;
 // Ripple rings younger than this (seconds) leave foam at their front.
 const WATER_FOAM_WAKE = 1.2;
+// With the shore map: lines lap in from this far out (world units)...
+const WATER_FOAM_SHORE_REACH = 2.4;
+// ...this far apart, where at least this much open water lies around (about
+// half the water's width), fully from the second.
+const WATER_FOAM_SHORE_SPACING = 0.7;
+const WATER_FOAM_OPEN_MIN = 1.5;
+const WATER_FOAM_OPEN_FULL = 3.5;
+// The foam line along the water's edge, from its narrowest to its widest
+// (world units), never more than half the open water so a stream's middle
+// stays clear. It is the same from every angle and distance.
+const WATER_FOAM_EDGE_MIN = 0.55;
+const WATER_FOAM_EDGE = 0.8;
+// Depth (vertical) where things stand in the water foam around them.
+const WATER_FOAM_OBJECT_DEPTH = 0.08;
+// How much the foam covers the water at most, and how much of its own colour
+// it keeps over the water's (the rest blends into the water).
+const WATER_FOAM_OPACITY = 0.8;
+const WATER_FOAM_BLEND = 0.75;
+// Bubbles in the froth, per world unit.
+const WATER_FOAM_BUBBLES = 7.0;
+
+@group(0) @binding(12) var waterShore: texture_2d<f32>;
+
+// The shore map at `p` (world xy): x = distance to the shore, y = open water
+// around (world units); x < 0 where there is no map.
+fn water_shore(p: vec2<f32>) -> vec3<f32> {
+  let map = waterRipples.header.yzw;
+  if (map.z <= 0.0) { return vec3<f32>(-1.0, 0.0, 0.0); }
+  let size = vec2<f32>(textureDimensions(waterShore));
+  // Beyond the map lies open water, far from any shore.
+  let at = (p - map.xy) * map.z;
+  if (any(at < vec2<f32>(0.0)) || any(at > size)) { return vec3<f32>(1000.0, 1000.0, 10.0); }
+  let q = clamp(at - 0.5, vec2<f32>(0.0), size - 1.0);
+  let i = vec2<i32>(floor(q));
+  let j = min(i + 1, vec2<i32>(size) - 1);
+  let f = fract(q);
+  let top = mix(textureLoad(waterShore, i, 0).xyz, textureLoad(waterShore, vec2<i32>(j.x, i.y), 0).xyz, f.x);
+  let bottom = mix(textureLoad(waterShore, vec2<i32>(i.x, j.y), 0).xyz, textureLoad(waterShore, j, 0).xyz, f.x);
+  return mix(top, bottom, f.y);
+}
 
 fn water_hash(p: vec2<f32>) -> f32 {
   let q = p - floor(p / 289.0) * 289.0;
@@ -182,10 +226,86 @@ fn water_ripple_foam(position: vec3<f32>, time: f32) -> f32 {
 
 // Shoreline foam at `depth` (vertical, world units) of water, broken up by
 // noise and the wave detail `height`.
+// Distance to the nearest wall between cells scattered over the plane (0 on
+// a wall): the walls of a bed of bubbles. The cells wobble a little in time.
+fn water_cells(p: vec2<f32>, time: f32) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  var d1 = 8.0;
+  var d2 = 8.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let o = vec2<f32>(f32(x), f32(y));
+      let h = vec2<f32>(water_hash(i + o), water_hash(i + o + vec2<f32>(17.3, 5.1)));
+      let c = o + 0.5 + 0.35 * sin(time * 0.6 + h * 6.2831);
+      let d = length(c - f);
+      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+    }
+  }
+  return d2 - d1;
+}
+
+// Froth: solid foam (1) pitted with holes (0) of differing sizes where bubbles
+// have burst, larger holes among finer ones. Holes too small to see at this
+// distance blend to their average so they do not shimmer.
+fn water_froth(p: vec2<f32>, distance: f32, time: f32) -> f32 {
+  let q = p * WATER_FOAM_BUBBLES;
+  let size = water_noise(q * 0.37 + 3.3);
+  let large = smoothstep(0.5 - size * 0.2, 0.58 - size * 0.2, water_cells(q, time));
+  let fine = smoothstep(0.46, 0.56, water_cells(q * 2.1 + 7.1, time * 1.3));
+  let froth = 1.0 - max(large, fine * 0.6);
+  let perPixel = distance * WATER_FOAM_BUBBLES / 600.0;
+  return mix(froth, 0.8, smoothstep(0.25, 0.7, perPixel));
+}
+
+// The froth under the foam water_foam last gave, which shades it: bubble
+// walls bright, the hollows between them grey.
+var<private> water_foam_froth: f32 = 0.75;
+
 fn water_foam(position: vec3<f32>, depth: f32, distance: f32, height: f32, time: f32) -> f32 {
   let p = position.xy;
   let n = water_noise(p * 1.7 + time * vec2<f32>(0.05, 0.03)) * 0.6
     + water_noise(p * 4.3 - time * vec2<f32>(0.04, 0.07)) * 0.4;
+  let wake = water_ripple_foam(position, time) * smoothstep(0.2, 0.6, n + 0.2);
+  let near = 1.0 / (1.0 + distance / WATER_FOAM_DISTANCE);
+  let shore = water_shore(p);
+  if (shore.x >= 0.0) {
+    let across = shore.x;
+    let open = shore.y;
+    // Foam gathers against the bank: a thin unbroken line where the water
+    // meets it, then clumps that break apart into patches further out,
+    // drifting slowly, all made of bubbles.
+    let edgeWidth = min(clamp(open * 0.4, WATER_FOAM_EDGE_MIN, WATER_FOAM_EDGE), open * 0.5);
+    let gather = 1.0 - smoothstep(0.0, edgeWidth, across);
+    var edge = 0.0;
+    if (gather > 0.0) {
+      let clumpNoise = water_noise(p * 1.3 + time * vec2<f32>(0.03, 0.02)) * 0.6
+        + water_noise(p * 3.7 - time * vec2<f32>(0.02, 0.05)) * 0.4;
+      // Soft-edged, thinning as they spread from the bank.
+      let clumps = smoothstep(0.7 - gather * 0.6, 0.98 - gather * 0.6, clumpNoise) * smoothstep(0.0, 0.4, gather) * mix(0.5, 1.0, gather);
+      let contact = (1.0 - smoothstep(0.0, 0.2, across + (n - 0.5) * 0.08)) * 0.9;
+      let froth = water_froth(p, distance, time);
+      // Thick foam hides its hollows; thin foam at the clumps' edges is
+      // mostly bubble walls.
+      water_foam_froth = mix(froth, 1.0, contact * 0.5);
+      edge = max(contact, clumps) * mix(0.3, 1.0, water_foam_froth);
+    }
+    // Around anything standing in the water: only where something rises
+    // above the bed the map knows, so a shallow bed alone never foams, and
+    // left to the edge line near the shore.
+    let raised = smoothstep(0.1, 0.2, shore.z - depth);
+    let around = (1.0 - smoothstep(0.0, WATER_FOAM_OBJECT_DEPTH, depth + (n - 0.5) * 0.04)) * smoothstep(0.3, 0.6, n + 0.1)
+      * raised * smoothstep(0.8, 1.6, across);
+    // Lines lapping in, only where there is room for them.
+    let roomy = smoothstep(WATER_FOAM_OPEN_MIN, WATER_FOAM_OPEN_FULL, open);
+    // They stay in the outer half of the water, so a channel's middle is clear.
+    let reachOut = min(WATER_FOAM_SHORE_REACH, open * 0.5);
+    let reach = (1.0 - smoothstep(0.0, max(reachOut, 1e-3), across)) * roomy;
+    let phase = fract(across / WATER_FOAM_SHORE_SPACING + time * WATER_FOAM_SPEED + n * 0.6);
+    let line = smoothstep(0.0, 0.08, phase) * (1.0 - smoothstep(0.08, 0.5, phase));
+    let lines = reach * reach * mix(0.35, line, near) * smoothstep(0.3, 0.6, n + (height - 0.5) * 0.4 + reach * 0.2);
+    return clamp(max(max(edge, around), lines) + wake, 0.0, 1.0);
+  }
   // A ragged line where the water meets the shore.
   let contact = (1.0 - smoothstep(0.0, WATER_FOAM_CONTACT, depth + (n - 0.5) * 0.12)) * smoothstep(0.25, 0.55, n + 0.15);
   // Lines lapping in: each keeps its depth phase as the time grows, so it
@@ -193,9 +313,7 @@ fn water_foam(position: vec3<f32>, depth: f32, distance: f32, height: f32, time:
   let reach = 1.0 - smoothstep(0.0, WATER_FOAM_REACH, depth);
   let phase = fract(depth / WATER_FOAM_SPACING + time * WATER_FOAM_SPEED + n * 0.6);
   let line = smoothstep(0.0, 0.08, phase) * (1.0 - smoothstep(0.08, 0.5, phase));
-  let near = 1.0 / (1.0 + distance / WATER_FOAM_DISTANCE);
   let lines = reach * reach * mix(0.35, line, near) * smoothstep(0.3, 0.6, n + (height - 0.5) * 0.4 + reach * 0.2);
-  let wake = water_ripple_foam(position, time) * smoothstep(0.2, 0.6, n + 0.2);
   return clamp(max(contact, lines) + wake, 0.0, 1.0);
 }
 #endif
@@ -329,7 +447,7 @@ fn water_shade(body: vec3<f32>, reflection: vec3<f32>, mask: f32, position: vec3
 #ifdef USE_WATER_FOAM
   // Vertical depth: the thickness along the view ray, seen from above.
   let depth = thickness * max(abs(dot(v, up)), 0.1);
-  let foam = water_foam(position, depth, distance, height, frame.time.x) * 0.95;
+  let foam = water_foam(position, depth, distance, height, frame.time.x) * WATER_FOAM_OPACITY;
 #else
   // Foam along the shore, broken up by the wave detail.
   let shore = 1.0 - smoothstep(0.0, WATER_FOAM_DEPTH, thickness);
@@ -337,7 +455,17 @@ fn water_shade(body: vec3<f32>, reflection: vec3<f32>, mask: f32, position: vec3
 #endif
   var light = frame.ambientColor.rgb;
   if (frame.sunDirection.w > 0.5) { light += frame.sunColor.rgb; }
-  rgb = mix(rgb, clamp(light, vec3<f32>(0.35), vec3<f32>(1.0)) * 0.9, foam);
+  var foamColor = clamp(light, vec3<f32>(0.35), vec3<f32>(1.0)) * 0.9;
+#ifdef USE_WATER_FOAM
+  // Matte froth in the light's own colour (not washed to white), a little
+  // uneven, so it reads even against a bright sky reflection.
+  let tint = mix(vec3<f32>(1.0), light / max(max(max(light.r, light.g), light.b), 1e-3), 0.5);
+  let speck = water_noise(position.xy * 5.0 + frame.time.x * vec2<f32>(0.05, -0.04));
+  foamColor = mix(foamColor, tint * 0.88, 0.6) * mix(0.85, 1.03, speck) * mix(0.9, 1.03, water_foam_froth);
+  // Thin, wet foam takes on the water it floats on.
+  foamColor = mix(rgb, foamColor, WATER_FOAM_BLEND);
+#endif
+  rgb = mix(rgb, foamColor, foam);
 
   var shade: WaterShade;
 #ifdef USE_WATER_FOAM
