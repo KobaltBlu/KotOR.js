@@ -55,11 +55,22 @@ export class GUIDropDownRow extends GUIProtoItem {
     this.setText(this.node?.label ?? '');
     return widget;
   }
+
+  /** Row text lines up with the closed control's value, not the row's edge. */
+  placeText(){
+    super.placeText();
+    const inset = (this.list as GUIDropDownList | undefined)?.rowTextInset;
+    if(inset === undefined) return;
+    this.text.mesh.position.x = -Math.trunc(asExtentInt(this.extent.width) / 2) + inset;
+    commitGuiTransform(this.text.mesh);
+  }
 }
 
 /** The open list: a list box with a solid backing so the menu does not show through. */
 export class GUIDropDownList extends GUIListBox {
   backing: GuiNode | undefined;
+  /** Distance from a row's left edge to its text. */
+  rowTextInset: number | undefined;
 
   /** Put a solid colour under the list's frame and rows. */
   setBacking(color: DropDownRgb, opacity: number){
@@ -224,24 +235,34 @@ export class GUIDropDown extends GUIButton implements MenuOverlayOwner {
   // Drawing
   // ---------------------------------------------------------------------------
 
-  /** The value text stops short of the caret. */
+  /**
+   * Space between the control's edge and the value text, and between the
+   * caret and the right edge. INNEROFFSET widens a button's text box past
+   * its frame, which centred text hides; left-aligned text would sit on the
+   * frame, so here it pads inward instead.
+   */
+  private framePadding(): number {
+    return this.getBorderSize() + asExtentInt(this.border.inneroffset || 0);
+  }
+
+  /** The value text sits inside the frame and stops short of the caret. */
   getInnerSize(){
     const inner = super.getInnerSize();
     const caret = this.getCaretSize();
-    return { width: Math.max(1, inner.width - caret.width - CARET_GAP), height: inner.height };
+    const width = asExtentInt(this.extent.width) - 2 * this.framePadding() - caret.width - CARET_GAP;
+    return { width: Math.max(1, width), height: inner.height };
   }
 
-  /** The value starts at the inner box's left edge, as it would without the caret. */
+  /** The value starts one frame padding in from the left edge. */
   placeText(){
     super.placeText();
-    const caret = this.getCaretSize();
-    this.text.mesh.position.x -= Math.round((caret.width + CARET_GAP) / 2);
+    this.text.mesh.position.x = -Math.trunc(asExtentInt(this.extent.width) / 2) + this.framePadding();
     commitGuiTransform(this.text.mesh);
   }
 
+  /** Sized from the control's height, so both games' frames get the same caret. */
   getCaretSize(){
-    const inner = super.getInnerSize();
-    return caretSize(inner.height, this.dropDownChrome?.caret ?? { width: 0, height: 0, image: '' });
+    return caretSize(asExtentInt(this.extent.height), this.dropDownChrome?.caret ?? { width: 0, height: 0, image: '' });
   }
 
   createControl(){
@@ -321,7 +342,7 @@ export class GUIDropDown extends GUIButton implements MenuOverlayOwner {
     if(!this.caretNode) return;
     const { width } = this.getCaretSize();
     const ew = asExtentInt(this.extent.width);
-    const right = ew / 2 - this.getBorderSize() - (this.border.inneroffset || 0);
+    const right = ew / 2 - this.framePadding();
     this.caretNode.position.set(Math.round(right - width / 2), 0, this.zOffset + 0.5);
     const rotate = (this.dropDownChrome?.caret.rotate || 0) * Math.PI / 180;
     this.caretNode.rotation.z = rotate + (this.isOpen ? Math.PI : 0);
@@ -571,6 +592,10 @@ export class GUIDropDown extends GUIButton implements MenuOverlayOwner {
 
     const list = new GUIDropDownList(this.menu, struct, this.menu.tGuiPanel, this.scale);
     list.GUIProtoItemClass = GUIDropDownRow;
+    // Rows start the frame size less its inner offset in from the list's edge;
+    // their text then starts where the closed value's does.
+    const rowMargin = chrome.listBorder.dimension - chrome.listBorder.innerOffset;
+    list.rowTextInset = Math.max(0, this.framePadding() - rowMargin);
     list.setLooping(false);
     list.createControl();
     if(chrome.listBackground) list.setBacking(chrome.listBackground.color, chrome.listBackground.opacity);

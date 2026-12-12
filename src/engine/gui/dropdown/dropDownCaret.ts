@@ -17,9 +17,9 @@ export const CARET_MAX = 16;
 /** Space between the value text and the caret. */
 export const CARET_GAP = 6;
 
-/** The caret's box: from CARET's WIDTH and HEIGHT, else 40% of the control's inner height. */
-export function caretSize(innerHeight: number, caret: Pick<DropDownCaretSpec, 'width' | 'height' | 'image'>): { width: number; height: number } {
-  const side = Math.max(CARET_MIN, Math.min(CARET_MAX, Math.round(innerHeight * 0.4)));
+/** The caret's box: from CARET's WIDTH and HEIGHT, else 40% of the control's height. */
+export function caretSize(controlHeight: number, caret: Pick<DropDownCaretSpec, 'width' | 'height' | 'image'>): { width: number; height: number } {
+  const side = Math.max(CARET_MIN, Math.min(CARET_MAX, Math.round(controlHeight * 0.4)));
   // A chevron is wider than it is tall; an image keeps its square box.
   const width = caret.width > 0 ? caret.width : side;
   const height = caret.height > 0 ? caret.height : (caret.image ? side : Math.max(3, Math.ceil(side * 0.55)));

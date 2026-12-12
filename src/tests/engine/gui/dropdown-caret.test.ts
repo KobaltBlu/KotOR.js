@@ -8,7 +8,7 @@ import { CARET_MAX, CARET_MIN, caretSize, chevronBars } from '@engine/gui/dropdo
 const generated = { width: 0, height: 0, image: '' };
 
 describe('caretSize', () => {
-  it('is 40% of the inner height, clamped, and wider than tall', () => {
+  it('is 40% of the control height, clamped, and wider than tall', () => {
     expect(caretSize(25, generated)).toEqual({ width: 10, height: 6 });
     expect(caretSize(4, generated).width).toBe(CARET_MIN);
     expect(caretSize(400, generated).width).toBe(CARET_MAX);

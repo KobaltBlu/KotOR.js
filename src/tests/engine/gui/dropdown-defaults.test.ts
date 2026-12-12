@@ -66,7 +66,7 @@ describe('resolveDropDownChrome', () => {
     const c = resolveDropDownChrome(struct, 'KOTOR');
     expect(c.selected.corner).toBe('hl_corner');
     expect(c.listBorder.corner).toBe('boxline1');
-    expect(c.listBackground?.opacity).toBeGreaterThan(0.85);
+    expect(c.listBackground?.opacity).toBe(1);
   });
 
   it('drops the solid backing when LISTBORDER brings its own fill', () => {

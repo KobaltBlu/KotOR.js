@@ -78,7 +78,7 @@ export interface DropDownChrome {
 /** Rows shown before the list scrolls. */
 export const DROP_DOWN_DEFAULT_ROWS = 8;
 /** Under the list: near black, nearly opaque, so the menu art barely shows through. */
-const LIST_BACKGROUND = { color: { r: 0.02, g: 0.03, b: 0.04 }, opacity: 0.92 };
+const LIST_BACKGROUND = { color: { r: 0.02, g: 0.03, b: 0.04 }, opacity: 1 };
 
 const border = (spec: Partial<DropDownBorderSpec>): DropDownBorderSpec => ({
   corner: '', edge: '', fill: '', fillStyle: 2, dimension: 0, innerOffset: 0, innerOffsetY: 0,
