@@ -6,7 +6,7 @@
  * the water's edge and lapping lines appear only where the water is wide.
  */
 import { describe, expect, it } from "@jest/globals";
-import { buildShoreMap, maxFilter, shoreDistance } from "@engine/render/gpu/GpuWaterShore";
+import { SHORE_NO_BED, buildShoreMap, maxFilter, shoreDistance } from "@engine/render/gpu/GpuWaterShore";
 import { WaterRipples, WaterSurfaces } from "@engine/render/gpu/GpuWaterRipples";
 import { createShaderComposer } from "@gpu";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
@@ -18,11 +18,11 @@ function rect(x0: number, y0: number, x1: number, y1: number, z: number): Float3
   return new Float32Array([x0, y0, z, x1, y0, z, x1, y1, z, x0, y0, z, x1, y1, z, x0, y1, z]);
 }
 
-/** The map's two values at world (x, y). */
-function at(map: NonNullable<ReturnType<typeof buildShoreMap>>, x: number, y: number): [number, number] {
+/** The map's values at world (x, y): distance to the shore, open water, bed depth. */
+function at(map: NonNullable<ReturnType<typeof buildShoreMap>>, x: number, y: number): [number, number, number] {
   const cx = Math.floor((x - map.minX) / map.cell), cy = Math.floor((y - map.minY) / map.cell);
-  const i = (cy * map.width + cx) * 2;
-  return [map.data[i], map.data[i + 1]];
+  const i = (cy * map.width + cx) * 4;
+  return [map.data[i], map.data[i + 1], map.data[i + 2]];
 }
 
 describe("shore distance", () => {
@@ -71,6 +71,22 @@ describe("shore map", () => {
     expect(at(map, 5, 5)[0]).toBeGreaterThan(4);
   });
 
+  it("trusts the drawn bed over a walkmesh that passes above the water", () => {
+    // A walkmesh bridging a stream at 0.4 over water at 0, with the bed drawn below.
+    const map = buildShoreMap([rect(0, 0, 10, 10, 0)], [rect(0, 0, 10, 10, 0.4)], [rect(0, 0, 10, 10, -0.4)])!;
+    expect(at(map, 5, 5)[0]).toBeGreaterThan(4);
+    // Where nothing is drawn, the walkmesh still marks the shore.
+    expect(at(buildShoreMap([rect(0, 0, 10, 10, 0)], [rect(0, 0, 10, 10, 0.4)])!, 5, 5)[0]).toBe(0);
+  });
+
+  it("keeps the depth of the bed under the water, the highest of walkmesh and surfaces", () => {
+    const map = buildShoreMap([rect(0, 0, 10, 10, 0)], [rect(0, 0, 10, 10, -0.5)], [rect(0, 0, 5, 10, -0.2)])!;
+    expect(at(map, 7, 5)[2]).toBeCloseTo(0.5);
+    expect(at(map, 2, 5)[2]).toBeCloseTo(0.2);
+    // Nothing under the water: deep enough that anything seen in it stands up from the bed.
+    expect(at(buildShoreMap([rect(0, 0, 10, 10, 0)], [])!, 5, 5)[2]).toBe(SHORE_NO_BED);
+  });
+
   it("keeps cells small, growing them only on very large water", () => {
     expect(buildShoreMap([rect(0, 0, 10, 10, 0)], [])!.cell).toBe(0.25);
     const big = buildShoreMap([rect(0, 0, 1000, 1000, 0)], [])!;
@@ -102,6 +118,10 @@ describe("shore map placement", () => {
     // half its open water, and takes the light's colour rather than white.
     expect(source).toContain("clamp(open * 0.4, WATER_FOAM_EDGE_MIN, WATER_FOAM_EDGE)");
     expect(source).toContain("open * 0.5);");
+    // The same from every angle: foam around things standing in the water
+    // needs them to rise above the bed, and lines stay in the outer half.
+    expect(source).toContain("let raised = smoothstep(0.1, 0.2, shore.z - depth);");
+    expect(source).toContain("let reachOut = min(WATER_FOAM_SHORE_REACH, open * 0.5);");
     expect(source).toContain("let tint = light / max(");
     // The depth-only foam stays as the fallback.
     expect(source).toContain("let reach = 1.0 - smoothstep(0.0, WATER_FOAM_REACH, depth);");

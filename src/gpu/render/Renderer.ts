@@ -634,9 +634,9 @@ export class Renderer {
     const width = map?.width ?? 1, height = map?.height ?? 1;
     // The old map is left to the garbage collector: command buffers already
     // encoded with it (the static view's among them) may still be submitted.
-    this.waterShore = this.device.createTexture({ label: 'water-shore', size: [width, height], format: 'rg32float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+    this.waterShore = this.device.createTexture({ label: 'water-shore', size: [width, height], format: 'rgba32float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
     const data = map?.data ?? new Float32Array(2);
-    this.device.queue.writeTexture({ texture: this.waterShore }, data.buffer, { offset: data.byteOffset, bytesPerRow: width * 8, rowsPerImage: height }, [width, height]);
+    this.device.queue.writeTexture({ texture: this.waterShore }, data.buffer, { offset: data.byteOffset, bytesPerRow: width * 16, rowsPerImage: height }, [width, height]);
     this.waterShoreGeneration++;
   }
   private readonly loggedErrors = new Set<string>();
@@ -676,7 +676,7 @@ export class Renderer {
     this.frameData = this.frameLayout.createArrayBuffer();
     this.frameBuffer = new Buffer(device, { label: 'frame-uniforms', size: this.frameLayout.bufferSize, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
     this.waterRipples = new Buffer(device, { label: 'water-ripples', size: WATER_RIPPLE_BYTES, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
-    this.waterShore = device.createTexture({ label: 'water-shore', size: [1, 1], format: 'rg32float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+    this.waterShore = device.createTexture({ label: 'water-shore', size: [1, 1], format: 'rgba32float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
     const visible = ShaderStage.VERTEX | ShaderStage.FRAGMENT | ShaderStage.COMPUTE;
     this.layouts.get('frame', [
       { binding: 0, visibility: visible, buffer: { type: 'uniform' } },

@@ -154,11 +154,11 @@ const WATER_FOAM_SHORE_REACH = 2.4;
 // ...this far apart, where at least this much open water lies around (about
 // half the water's width), fully from the second.
 const WATER_FOAM_SHORE_SPACING = 0.7;
-const WATER_FOAM_OPEN_MIN = 1.0;
-const WATER_FOAM_OPEN_FULL = 3.0;
+const WATER_FOAM_OPEN_MIN = 1.5;
+const WATER_FOAM_OPEN_FULL = 3.5;
 // The foam line along the water's edge, from its narrowest to its widest
 // (world units), never more than half the open water so a stream's middle
-// stays clear; it widens a little with distance so it stays visible.
+// stays clear. It is the same from every angle and distance.
 const WATER_FOAM_EDGE_MIN = 0.55;
 const WATER_FOAM_EDGE = 0.8;
 // Depth (vertical) where things stand in the water foam around them.
@@ -168,16 +168,16 @@ const WATER_FOAM_OBJECT_DEPTH = 0.08;
 
 // The shore map at `p` (world xy): x = distance to the shore, y = open water
 // around (world units); x < 0 where there is no map.
-fn water_shore(p: vec2<f32>) -> vec2<f32> {
+fn water_shore(p: vec2<f32>) -> vec3<f32> {
   let map = waterRipples.header.yzw;
-  if (map.z <= 0.0) { return vec2<f32>(-1.0, 0.0); }
+  if (map.z <= 0.0) { return vec3<f32>(-1.0, 0.0, 0.0); }
   let size = vec2<f32>(textureDimensions(waterShore));
   let q = clamp((p - map.xy) * map.z - 0.5, vec2<f32>(0.0), size - 1.0);
   let i = vec2<i32>(floor(q));
   let j = min(i + 1, vec2<i32>(size) - 1);
   let f = fract(q);
-  let top = mix(textureLoad(waterShore, i, 0).xy, textureLoad(waterShore, vec2<i32>(j.x, i.y), 0).xy, f.x);
-  let bottom = mix(textureLoad(waterShore, vec2<i32>(i.x, j.y), 0).xy, textureLoad(waterShore, j, 0).xy, f.x);
+  let top = mix(textureLoad(waterShore, i, 0).xyz, textureLoad(waterShore, vec2<i32>(j.x, i.y), 0).xyz, f.x);
+  let bottom = mix(textureLoad(waterShore, vec2<i32>(i.x, j.y), 0).xyz, textureLoad(waterShore, j, 0).xyz, f.x);
   return mix(top, bottom, f.y);
 }
 
@@ -228,16 +228,18 @@ fn water_foam(position: vec3<f32>, depth: f32, distance: f32, height: f32, time:
     let across = shore.x;
     let open = shore.y;
     // A ragged line along the water's edge, narrower on narrow water.
-    let edgeWidth = min(clamp(open * 0.4, WATER_FOAM_EDGE_MIN, WATER_FOAM_EDGE) * (1.0 + 0.5 * (1.0 - near)), open * 0.5);
+    let edgeWidth = min(clamp(open * 0.4, WATER_FOAM_EDGE_MIN, WATER_FOAM_EDGE), open * 0.5);
     let edge = (1.0 - smoothstep(0.0, edgeWidth, across + (n - 0.5) * edgeWidth * 0.8)) * smoothstep(0.15, 0.45, n + 0.15);
-    // Around anything standing in the water (the map knows only the ground);
-    // left to the edge line near the shore, where a gently sloping bed is
-    // shallow over a wide strip.
+    // Around anything standing in the water: only where something rises
+    // above the bed the map knows, so a shallow bed alone never foams, and
+    // left to the edge line near the shore.
+    let raised = smoothstep(0.1, 0.2, shore.z - depth);
     let around = (1.0 - smoothstep(0.0, WATER_FOAM_OBJECT_DEPTH, depth + (n - 0.5) * 0.04)) * smoothstep(0.3, 0.6, n + 0.1)
-      * smoothstep(0.8, 1.6, across);
+      * raised * smoothstep(0.8, 1.6, across);
     // Lines lapping in, only where there is room for them.
     let roomy = smoothstep(WATER_FOAM_OPEN_MIN, WATER_FOAM_OPEN_FULL, open);
-    let reachOut = min(WATER_FOAM_SHORE_REACH, open * 0.8);
+    // They stay in the outer half of the water, so a channel's middle is clear.
+    let reachOut = min(WATER_FOAM_SHORE_REACH, open * 0.5);
     let reach = (1.0 - smoothstep(0.0, max(reachOut, 1e-3), across)) * roomy;
     let phase = fract(across / WATER_FOAM_SHORE_SPACING + time * WATER_FOAM_SPEED + n * 0.6);
     let line = smoothstep(0.0, 0.08, phase) * (1.0 - smoothstep(0.08, 0.5, phase));

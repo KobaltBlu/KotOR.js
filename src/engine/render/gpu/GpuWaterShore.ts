@@ -6,10 +6,15 @@
  * bank; with the map the foam follows the water's edge, and lines lap in
  * only where the water is wide enough for them.
  *
- * Shore is wherever there is no water, the walkmesh lies above it, or the
- * rooms' solid surfaces rise just out of it (banks slope on into the water
- * past the end of the walkmesh; higher surfaces, like ceilings and
- * overhangs, do not count).
+ * It also keeps the depth of the river bed under each point, so foam around
+ * things standing in the water appears only where something rises above the
+ * bed, not wherever a stream is shallow.
+ *
+ * Shore is wherever there is no water or the rooms' solid surfaces rise just
+ * out of it (banks slope on into the water past the end of the walkmesh;
+ * higher surfaces, like ceilings and overhangs, do not count). The walkmesh
+ * is shore only where no surface shows what lies there: it is rougher than
+ * what is drawn, and may pass over a stream the player wades.
  */
 
 /** Grid cells at most (the cell grows on very large waters to stay under this). */
@@ -24,6 +29,10 @@ const SHORE_MARGIN = 1;
 const SHORE_GROUND_ABOVE = 0.05;
 /** ...and a room surface up to this far above (higher is a ceiling or overhang). */
 const SHORE_SURFACE_ABOVE = 1.5;
+/** A surface this far under the water still shows what lies there (deeper is a backdrop). */
+const SHORE_SURFACE_BELOW = 3;
+/** Bed depth where nothing lies under the water. */
+export const SHORE_NO_BED = 10;
 
 export interface ShoreMap {
   minX: number;
@@ -32,7 +41,10 @@ export interface ShoreMap {
   cell: number;
   width: number;
   height: number;
-  /** Two floats a cell, row by row: distance to the shore and open water around it (world units). */
+  /**
+   * Four floats a cell, row by row: distance to the shore, open water around
+   * it and depth of the bed under it (world units), then a spare.
+   */
   data: Float32Array;
 }
 
@@ -170,23 +182,36 @@ export function buildShoreMap(water: readonly Float32Array[], ground: readonly F
   for (const t of water) rasterize(t, grid, (at, z) => { if (Number.isNaN(waterZ[at]) || z > waterZ[at]) waterZ[at] = z; });
   const shore = new Uint8Array(width * height);
   for (let i = 0; i < shore.length; i++) if (Number.isNaN(waterZ[i])) shore[i] = 1;
-  for (const t of ground) {
-    rasterize(t, grid, (at, z) => { if (z > waterZ[at] + SHORE_GROUND_ABOVE) shore[at] = 1; });
-  }
+  // The highest ground under the water at each cell, and where a surface
+  // shows what lies at the water's level.
+  const bedZ = new Float32Array(width * height).fill(-Infinity);
+  const seen = new Uint8Array(width * height);
+  const under = (at: number, z: number) => { if (z <= waterZ[at] && z > bedZ[at]) bedZ[at] = z; };
   for (const t of surfaces) {
     rasterize(t, grid, (at, z) => {
       const above = z - waterZ[at];
-      if (above > SHORE_GROUND_ABOVE && above < SHORE_SURFACE_ABOVE) shore[at] = 1;
+      if (!(above > -SHORE_SURFACE_BELOW && above < SHORE_SURFACE_ABOVE)) return;
+      seen[at] = 1;
+      if (above > SHORE_GROUND_ABOVE) shore[at] = 1;
+      else under(at, z);
+    });
+  }
+  for (const t of ground) {
+    rasterize(t, grid, (at, z) => {
+      if (seen[at]) return;
+      if (z > waterZ[at] + SHORE_GROUND_ABOVE) shore[at] = 1;
+      else under(at, z);
     });
   }
   const distance = shoreDistance(shore, width, height);
   for (let i = 0; i < distance.length; i++) distance[i] *= cell;
   const open = maxFilter(distance, width, height, Math.max(1, Math.round(SHORE_OPEN_RADIUS / cell)));
 
-  const data = new Float32Array(width * height * 2);
+  const data = new Float32Array(width * height * 4);
   for (let i = 0; i < distance.length; i++) {
-    data[i * 2] = distance[i];
-    data[i * 2 + 1] = open[i];
+    data[i * 4] = distance[i];
+    data[i * 4 + 1] = open[i];
+    data[i * 4 + 2] = Number.isFinite(bedZ[i]) ? Math.max(0, Math.min(SHORE_NO_BED, waterZ[i] - bedZ[i])) : SHORE_NO_BED;
   }
   return { minX, minY, cell, width, height, data };
 }
