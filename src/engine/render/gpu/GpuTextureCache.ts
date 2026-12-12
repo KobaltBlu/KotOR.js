@@ -58,6 +58,19 @@ export interface GpuLightmapEntry {
  * else is uploaded as RGBA8 with generated mips. Lightmaps are packed into
  * texture arrays by size so lightmapped rooms share bind groups.
  */
+/**
+ * Animated UV offsets wrap at this many tiles. Enhanced water samples the
+ * scrolled UVs at other scales too (half size, and a 3-4-5 rotation at 0.8),
+ * so a wrap at one tile shifts those layers and the waves snap back. At 50
+ * tiles every layer lands on a whole tile (25; 24 and 32), so the wrap is
+ * seamless on all of them, and the offset stays small enough to keep its
+ * precision. A new water layer scale must divide into it as well.
+ */
+export const UV_OFFSET_PERIOD = 50;
+
+/** The jitter phase wraps at a whole step, so its pattern carries on unbroken. */
+const UV_JITTER_PERIOD = 1024;
+
 export class GpuTextureCache {
   private readonly textures = new Map<string, Promise<GpuTextureEntry | null>>();
   private readonly lightmaps = new Map<string, Promise<GpuLightmapEntry | null>>();
@@ -199,10 +212,11 @@ export class GpuTextureCache {
   updateAnimations(delta: number): void {
     if (delta <= 0) return;
     for (const [material, uv] of this.uvAnimations) {
-      // Wrap the offset so it never loses float precision.
-      uv.x = (uv.x + uv.dx) % 1;
-      uv.y = (uv.y + uv.dy) % 1;
-      uv.phase += uv.speed;
+      // Wrap the offset so it never loses float precision, at a period that
+      // is seamless for every scale the shaders sample it at.
+      uv.x = (uv.x + uv.dx) % UV_OFFSET_PERIOD;
+      uv.y = (uv.y + uv.dy) % UV_OFFSET_PERIOD;
+      uv.phase = (uv.phase + uv.speed) % UV_JITTER_PERIOD;
       const params = material.params;
       params[7] = uv.x; params[8] = uv.y; params[9] = uv.jitter; params[10] = uv.phase;
       material.markDataChanged();

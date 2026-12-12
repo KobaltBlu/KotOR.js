@@ -351,6 +351,8 @@ fn water_surface(position: vec3<f32>, geometric: vec3<f32>, uv: vec2<f32>, time:
   var height = 0.5;
 #ifdef USE_BUMPMAP
   let texel = 1.0 / vec2<f32>(textureDimensions(bumpTexture));
+  // The uv carries the MDL scroll, which wraps at UV_OFFSET_PERIOD (50)
+  // tiles: each layer's scale must take that to whole tiles, or it jumps.
   let a = water_height_slope(uv * 0.5 + time * vec2<f32>(0.021, 0.013), texel);
   let rotated = vec2<f32>(uv.x * 0.6 - uv.y * 0.8, uv.x * 0.8 + uv.y * 0.6);
   let b = water_height_slope(rotated * 0.8 + time * vec2<f32>(-0.017, 0.026), texel);

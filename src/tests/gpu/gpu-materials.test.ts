@@ -11,7 +11,7 @@ import { TXI } from "@core/resource/TXI";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { applyBumpMap, applyOdysseyTextures, applyWater, buildForceShieldMesh, createOdysseyMaterial, resolveEnvMapName } from "@engine/render/gpu/GpuModelBuilder";
-import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { GpuTextureCache, UV_OFFSET_PERIOD } from "@engine/render/gpu/GpuTextureCache";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
 function fakeDevice(): GPUDevice {
@@ -90,7 +90,7 @@ describe("animated UVs", () => {
     expect(material.params[9]).toBeCloseTo(0.1, 6);
     cache.updateAnimations(0.016);
     cache.updateAnimations(0.016);
-    expect(Array.from(material.params.slice(7, 11)).map((v) => +v.toFixed(5))).toEqual([0.5, 0, 0.1, 0.4]);
+    expect(Array.from(material.params.slice(7, 11)).map((v) => +v.toFixed(5))).toEqual([0.5, -1, 0.1, 0.4]);
     // A paused frame (no world time) holds the scroll.
     cache.updateAnimations(0);
     expect(+material.params[7].toFixed(5)).toBe(0.5);
@@ -99,6 +99,23 @@ describe("animated UVs", () => {
     cache.stopUVAnimation(material);
     cache.updateAnimations(0.016);
     expect(+material.params[7].toFixed(5)).toBe(0.75);
+  });
+
+  it("wraps the offset where every enhanced water layer repeats", () => {
+    const cache = new GpuTextureCache(fakeDevice(), true);
+    const material = new Material();
+    cache.animateUV(material, 0.5, 0.25, 0, 0);
+    for (let i = 0; i < 3; i++) cache.updateAnimations(0.016);
+    // Past one tile the offset keeps growing, so the half-size layer does not jump.
+    expect(+material.params[7].toFixed(5)).toBe(1.5);
+    for (let i = 0; i < 97; i++) cache.updateAnimations(0.016);
+    expect(+material.params[7].toFixed(5)).toBe(0);
+    expect(+material.params[8].toFixed(5)).toBe(25);
+    // The wrap is a whole tile for the bump layers: half size, and the rotated 0.8 layer.
+    const wrap = UV_OFFSET_PERIOD;
+    for (const scaled of [wrap * 0.5, wrap * 0.8 * 0.6, wrap * 0.8 * 0.8]) {
+      expect(Math.abs(scaled - Math.round(scaled))).toBeLessThan(1e-9);
+    }
   });
 
   it("marks MDL animated-UV meshes and registers them", () => {
