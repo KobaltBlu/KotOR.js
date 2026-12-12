@@ -450,7 +450,9 @@ export class TabGUIEditorState extends TabState {
       group === "DIR" ||
       group === "SELECTED" ||
       group === "HILIGHTSELECTED" ||
-      group === "PROGRESS";
+      group === "PROGRESS" ||
+      group === "CARET" ||
+      group === "LISTBORDER";
     this.mutateSelected((struct) => {
       const nested = ensureNestedStruct(struct, group);
       setScalarField(nested, label, type, value);
@@ -467,7 +469,9 @@ export class TabGUIEditorState extends TabState {
     const typeNest =
       group === "SELECTED" ||
       group === "HILIGHTSELECTED" ||
-      group === "PROGRESS";
+      group === "PROGRESS" ||
+      group === "CARET" ||
+      group === "LISTBORDER";
     this.mutateSelected((struct) => {
       const nested = ensureNestedStruct(struct, group);
       setVectorFieldRgb(nested, label, rgb);
@@ -546,8 +550,8 @@ export class TabGUIEditorState extends TabState {
       parentTag,
       parentId,
       id: nextGuiControlId(this.gff),
-      width: type === GUIControlType.Panel ? 200 : 100,
-      height: type === GUIControlType.Panel ? 120 : 25,
+      width: type === GUIControlType.Panel || type === GUIControlType.DropDown ? 200 : 100,
+      height: type === GUIControlType.Panel ? 120 : type === GUIControlType.DropDown ? 28 : 25,
       includeInnerOffsetY: isTslGuiGame(GameState.GameKey),
     });
     ensureGuiControlsList(this.gff.RootNode).addChildStruct(control);

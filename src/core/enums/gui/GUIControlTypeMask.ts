@@ -20,4 +20,5 @@ export enum GUIControlTypeMask {
   GUIScrollBar    = (1 << 8),
   GUISlider       = (1 << 9),
   GUIEditBox      = (1 << 10),
+  GUIDropDown     = (1 << 11),
 }

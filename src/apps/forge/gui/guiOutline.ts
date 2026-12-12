@@ -35,6 +35,7 @@ const CONTROL_TYPE_LABELS: Record<number, string> = {
   [GUIControlType.ScrollBar]: "ScrollBar",
   [GUIControlType.Progress]: "Progress",
   [GUIControlType.Listbox]: "ListBox",
+  [GUIControlType.DropDown]: "DropDown",
 };
 
 export function guiControlTypeLabel(type: number): string {
@@ -52,6 +53,7 @@ export function guiControlTypeOptions(): Array<{ value: number; label: string }>
     GUIControlType.ScrollBar,
     GUIControlType.Progress,
     GUIControlType.Listbox,
+    GUIControlType.DropDown,
   ].map((value) => ({
     value,
     label: `${value} · ${guiControlTypeLabel(value)}`,
@@ -68,6 +70,7 @@ export function guiAddableControlTypes(): number[] {
     GUIControlType.Slider,
     GUIControlType.Progress,
     GUIControlType.Listbox,
+    GUIControlType.DropDown,
   ];
 }
 

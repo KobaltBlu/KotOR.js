@@ -41,6 +41,8 @@ function typeIcon(type: number): string {
       return "fa-list";
     case GUIControlType.ScrollBar:
       return "fa-arrows-up-down";
+    case GUIControlType.DropDown:
+      return "fa-square-caret-down";
     case GUIControlType.Panel:
       return "fa-window-maximize";
     case GUIControlType.ProtoItem:
