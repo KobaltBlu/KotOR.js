@@ -626,16 +626,17 @@ export class Renderer {
   }
 
   /**
-   * The shore map: two floats a cell (distance to the shore, open water
-   * around it), `width` by `height`, or null for none. Where it lies goes
-   * in the water ripple header.
+   * The shore map: four floats a cell (distance to the shore, open water
+   * around it, bed depth, spare), `width` by `height`, or null for none.
+   * Where it lies goes in the water ripple header.
    */
   setWaterShore(map: { width: number; height: number; data: Float32Array } | null): void {
     const width = map?.width ?? 1, height = map?.height ?? 1;
     // The old map is left to the garbage collector: command buffers already
     // encoded with it (the static view's among them) may still be submitted.
     this.waterShore = this.device.createTexture({ label: 'water-shore', size: [width, height], format: 'rgba32float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-    const data = map?.data ?? new Float32Array(2);
+    // No map: one blank texel (the shader skips the map when the header says so).
+    const data = map?.data ?? new Float32Array(4);
     this.device.queue.writeTexture({ texture: this.waterShore }, data.buffer, { offset: data.byteOffset, bytesPerRow: width * 16, rowsPerImage: height }, [width, height]);
     this.waterShoreGeneration++;
   }
