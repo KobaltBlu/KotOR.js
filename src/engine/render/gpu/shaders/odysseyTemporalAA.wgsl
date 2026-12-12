@@ -1,6 +1,8 @@
 // Temporal anti-aliasing (Enhanced Graphics). Each frame is rendered with a
 // different sub-pixel offset; this pass blends it with the accumulated
-// history, reprojected through the opaque depth and last frame's camera.
+// history, reprojected through the opaque depth and last frame's camera, or
+// by the motion vectors where something moved on its own (animated, skinned
+// and dangly meshes, swaying grass).
 //
 // Kept steady on a still scene by construction:
 // - The frame's colour is rebuilt at the pixel centre from the 3x3 around
@@ -11,6 +13,8 @@
 //   uncovered does not ghost but a steady pixel is left alone.
 // - The blend of the two is weighted by 1 / (1 + luma), so one bright frame
 //   does not swing the HDR average.
+// - Motion is taken from the nearest surface around the pixel, so the edge of
+//   something moving in front travels with it instead of trailing it.
 //
 // Writes the result to the scene (location 0) and the next history (1).
 
@@ -24,7 +28,8 @@ struct Uniforms {
   previousViewProjection: mat4x4<f32>,
   // width, height, 1 / width, 1 / height.
   viewport: vec4<f32>,
-  // x share of the current frame, y 1 = no usable history, z depth clear value.
+  // x share of the current frame, y 1 = no usable history, z depth clear value,
+  // w 1 = motion vectors were drawn this frame.
   params: vec4<f32>,
   // xy this frame's offset in pixels (the scene moved by it, y down).
   jitter: vec4<f32>,
@@ -35,6 +40,9 @@ struct Uniforms {
 @group(0) @binding(2) var depthTexture: texture_depth_2d;
 @group(0) @binding(3) var historySampler: sampler;
 @group(0) @binding(4) var<uniform> u: Uniforms;
+// Renderer MOTION_FORMAT: rg (uv now - uv last frame) x b, b the share of
+// the pixel something moving drew (0 elsewhere).
+@group(0) @binding(5) var motionTexture: texture_2d<f32>;
 
 struct FragmentOutput {
   @location(0) color: vec4<f32>,
@@ -91,13 +99,37 @@ fn previous_uv(pixel: vec2<i32>, uv: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
 }
 
+// Whether depth a is nearer the camera than b (reversed depth clears to 0).
+fn nearer(a: f32, b: f32) -> bool {
+  return select((a < b), (a > b), (u.params.z < 0.5));
+}
+
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
   let pixel = vec2<i32>(position.xy);
   let size = vec2<i32>(u.viewport.xy);
   let current = textureLoad(currentTexture, pixel, 0);
   let uv = position.xy * u.viewport.zw;
-  let previousUv = previous_uv(pixel, uv);
+  // Nearest of the pixel and its four diagonals (a cross catches edges at a
+  // little over half the loads of the full 3x3).
+  var nearest = pixel;
+  var nearestDepth = textureLoad(depthTexture, pixel, 0);
+  for (var i = 0; i < 4; i++) {
+    let corner = vec2<i32>(select(-1, 1, (i & 1) == 1), select(-1, 1, i >= 2));
+    let p = clamp(pixel + corner, vec2<i32>(0), size - vec2<i32>(1));
+    let d = textureLoad(depthTexture, p, 0);
+    if (nearer(d, nearestDepth)) {
+      nearestDepth = d;
+      nearest = p;
+    }
+  }
+  let nearestUv = (vec2<f32>(nearest) + vec2<f32>(0.5)) * u.viewport.zw;
+  var velocity = nearestUv - previous_uv(nearest, nearestUv);
+  if (u.params.w > 0.5) {
+    let moved = textureLoad(motionTexture, nearest, 0);
+    if (moved.b > 0.5) { velocity = moved.xy / moved.b; }
+  }
+  let previousUv = uv - velocity;
   // Sampled before any branch (uniform control flow).
   let history = textureSampleLevel(historyTexture, historySampler, previousUv, 0.0).rgb;
 

@@ -89,6 +89,14 @@ describe("grass", () => {
     ]);
   });
 
+  it("adds the motion bindings only in its motion vector variant", () => {
+    const composer = createShaderComposer();
+    const group3 = (defines: Record<string, boolean | number>) => reflectBindings(composer.compose(odysseyGrassSource, { MAP_BINDING: 0, ...defines }))
+      .filter((b) => b.group === 3).map((b) => `${b.binding}:${b.name}`).sort();
+    expect(group3({})).toEqual([]);
+    expect(group3({ MOTION_VECTORS: true })).toEqual(["0:motion", "1:previousModels"]);
+  });
+
   it("draws a thinning prefix of each bin with distance and feeds wind and trample", async () => {
     const placements = Array.from({ length: 50 }, (_, i) => clump(i % 10, Math.floor(i / 10)));
     const layout = { offset: new Vector3(100, 0, 0), bins: binGrassPlacements(placements, 1000) };

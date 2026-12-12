@@ -1,5 +1,5 @@
 import { Matrix4 } from "@math";
-import { Texture, TextureUsage, ShaderStage, type GPUCamera, type PostEffect, type PostEffectTarget, type Renderer } from "@gpu";
+import { Texture, TextureUsage, ShaderStage, MOTION_FORMAT, type GPUCamera, type PostEffect, type PostEffectTarget, type Renderer } from "@gpu";
 import temporalSource from "@engine/render/gpu/shaders/odysseyTemporalAA.wgsl";
 
 /** The share of each new frame in the history (lower: smoother, slower to settle). */
@@ -68,6 +68,8 @@ export class GpuTemporalAA implements PostEffect {
   private readonly previousCamera = new Matrix4();
   private cut = true;
   private jitter: readonly [number, number] = [0, 0];
+  private depthClear = 0;
+  private readonly noMotion: Texture;
 
   constructor(private readonly device: GPUDevice) {
     this.groupLayout = device.createBindGroupLayout({
@@ -78,12 +80,15 @@ export class GpuTemporalAA implements PostEffect {
         { binding: 2, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
         { binding: 3, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
         { binding: 4, visibility: ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 5, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
       ],
     });
     this.layout = device.createPipelineLayout({ label: 'temporal-aa', bindGroupLayouts: [this.groupLayout] });
     this.module = device.createShaderModule({ label: 'odyssey-temporal-aa', code: temporalSource });
     this.sampler = device.createSampler({ label: 'temporal-aa', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.uniforms = device.createBuffer({ label: 'temporal-aa', size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    // Bound in place of the motion vectors on frames without them (the shader is told not to read it).
+    this.noMotion = new Texture(device, { label: 'taa-no-motion', size: [1, 1], format: MOTION_FORMAT, usage: TextureUsage.TEXTURE_BINDING });
   }
 
   /**
@@ -92,6 +97,7 @@ export class GpuTemporalAA implements PostEffect {
    */
   beginFrame(renderer: Renderer, camera: GPUCamera): void {
     renderer.keepSceneDepth = this.enabled;
+    renderer.motionVectors = this.enabled;
     if (!this.enabled) {
       renderer.jitter = null;
       this.hasHistory = false;
@@ -100,6 +106,7 @@ export class GpuTemporalAA implements PostEffect {
     }
     if (isCameraCut(this.previousCamera, camera.matrixWorld)) this.cut = true;
     this.previousCamera.copy(camera.matrixWorld);
+    this.depthClear = camera.depthClearValue;
     this.viewProjection.copy(camera.viewProjectionMatrix);
     this.inverseViewProjection.copy(this.viewProjection).invert();
     this.jitter = TAA_JITTER[this.frame++ % TAA_JITTER.length];
@@ -119,7 +126,7 @@ export class GpuTemporalAA implements PostEffect {
     const d = this.data;
     d.set(this.inverseViewProjection.elements, 0);
     d.set((fresh ? this.viewProjection : this.previousViewProjection).elements, 16);
-    d.set([width, height, 1 / width, 1 / height, TAA_CURRENT_SHARE, fresh ? 1 : 0, 0, 0, this.jitter[0], this.jitter[1], 0, 0], 32);
+    d.set([width, height, 1 / width, 1 / height, TAA_CURRENT_SHARE, fresh ? 1 : 0, this.depthClear, target.motion ? 1 : 0, this.jitter[0], this.jitter[1], 0, 0], 32);
     this.device.queue.writeBuffer(this.uniforms, 0, d);
 
     encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.current!.handle }, [width, height]);
@@ -135,6 +142,7 @@ export class GpuTemporalAA implements PostEffect {
         { binding: 2, resource: target.depth.createView() },
         { binding: 3, resource: this.sampler },
         { binding: 4, resource: { buffer: this.uniforms } },
+        { binding: 5, resource: (target.motion ?? this.noMotion).createView() },
       ],
     });
     const pass = encoder.beginRenderPass({
@@ -160,6 +168,7 @@ export class GpuTemporalAA implements PostEffect {
     this.histories?.[0].dispose();
     this.histories?.[1].dispose();
     this.uniforms.destroy();
+    this.noMotion.dispose();
   }
 
   private ensureTargets(width: number, height: number, format: GPUTextureFormat): void {

@@ -1,4 +1,4 @@
-import { Color, Sphere, Vector3 } from '@math';
+import { Color, Matrix4, Sphere, Vector3 } from '@math';
 import { BindGroupLayoutCache } from '../core/BindGroupLayoutCache';
 import { Buffer } from '../core/Buffer';
 import { BufferUsage, DEPTH_FORMAT, ShaderStage, TextureUsage } from '../core/constants';
@@ -36,7 +36,7 @@ import { OutlineEffect } from './OutlineEffect';
 import { MAX_SHADOW_MAPS, SHADOW_MAP_FORMAT, ShadowMaps } from './ShadowMaps';
 
 /** Targets that exist only while MSAA is on. */
-const MULTISAMPLED_TARGETS = ['sceneColorMS', 'depthMS', 'distortionMaskMS', 'sceneNormalsMS'] as const;
+const MULTISAMPLED_TARGETS = ['sceneColorMS', 'depthMS', 'distortionMaskMS', 'sceneNormalsMS', 'motionMS'] as const;
 
 /**
  * Scene normals target: world-space surface normal in rgb (zero where nothing
@@ -177,6 +177,48 @@ interface DrawState {
  */
 export const GLOW_LAYER_FORMAT: GPUTextureFormat = 'rgba16float';
 
+/**
+ * Motion vectors (see Renderer.motionVectors): rg uv now minus uv last frame
+ * of the surface drawn there, both without the TAA offset, times b, which is
+ * 1 where something moving drew. Cleared to 0: elsewhere reproject from depth
+ * and the camera. An MSAA resolve averages both, so rg / b stays the motion
+ * of what covers most of the pixel.
+ */
+export const MOTION_FORMAT: GPUTextureFormat = 'rgba16float';
+/** Colour attachment index of the motion target in the opaque forward pass (after colour and normals). */
+export const MOTION_ATTACHMENT = 2;
+/** Floats in the motion uniforms: two matrices and the times. */
+const MOTION_UNIFORM_FLOATS = 16 * 2 + 4;
+/**
+ * Moving meshes are drawn again for their motion with their own vertex
+ * shader: pulled this far toward the camera (depth bias units and slope) so
+ * float differences from the colour pass cannot hide them behind themselves.
+ */
+const MOTION_DEPTH_BIAS = 8;
+
+/**
+ * The forward pass's colour targets: colour, then normals and motion when
+ * the pass has them (a gap at normals' slot when only motion is there).
+ */
+export function forwardTargets<T>(color: T, normals: T | null, motion: T | null): (T | null)[] {
+  const targets: (T | null)[] = [color];
+  if (normals || motion) targets.push(normals);
+  if (motion) targets.push(motion);
+  return targets;
+}
+
+/** Depth state for motion draws: visible surfaces only, read only, nudged toward the camera. */
+export function motionDepthState(depthCompare: GPUCompareFunction): GPUDepthStencilState {
+  const nearer = depthCompare === 'greater' || depthCompare === 'greater-equal';
+  return {
+    format: DEPTH_FORMAT,
+    depthWriteEnabled: false,
+    depthCompare: nearer ? 'greater-equal' : 'less-equal',
+    depthBias: nearer ? MOTION_DEPTH_BIAS : -MOTION_DEPTH_BIAS,
+    depthBiasSlopeScale: nearer ? 1 : -1,
+  };
+}
+
 /** Sum the light; keep the nearer depth (the larger one under reversed depth). */
 export function glowBlend(depthCompare: GPUCompareFunction): GPUBlendState {
   const nearer = depthCompare === 'greater' || depthCompare === 'greater-equal';
@@ -244,6 +286,8 @@ export interface PostEffectTarget {
   format: GPUTextureFormat;
   /** The opaque scene depth, when it was copied out this frame (see Renderer.keepSceneDepth). */
   depth?: Texture;
+  /** Motion vectors (MOTION_FORMAT), when they were drawn this frame (see Renderer.motionVectors). */
+  motion?: Texture;
   /** Changes when the targets are reallocated (resize): rebuild bind groups. */
   generation: number;
 }
@@ -309,12 +353,20 @@ interface DrawItem {
   indirect: number;
   /** First vertex in the skinned output, or -1 when not skinned. */
   skinBase: number;
+  /** The model matrix changed since the last frame (only while motionVectors is on). */
+  moved: boolean;
 }
 
 const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
   position: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
   normal: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
 };
+
+/** A skinned mesh's motion draw: this frame's and last frame's skinned positions. */
+const SKINNED_MOTION_ATTRIBUTES: ReadonlyMap<string, VertexAttributeSource> = new Map([
+  ['position', SKINNED_ATTRIBUTES.position],
+  ['previousPosition', SKINNED_ATTRIBUTES.position],
+]);
 
 interface TextureGroup { version: number; samplerRevision: number; group: GPUBindGroup }
 
@@ -395,6 +447,44 @@ export class Renderer {
    */
   keepSceneDepth = false;
   private sceneDepthWritten = false;
+  /**
+   * Write motion vectors for what moved on its own and hand them to the post
+   * effects as PostEffectTarget.motion. Opaque draws whose shader is in
+   * {@link motionShaders} write theirs in the forward pass (the motion target
+   * is a third colour attachment there; the rest leave it clear); animated,
+   * skinned and dangly meshes are drawn again after the opaque pass, tested
+   * against the opaque depth copy. Static bundles never move: the camera
+   * reprojection covers them. Splits the forward pass like keepSceneDepth;
+   * changing it rebuilds pipelines and room bundles.
+   */
+  motionVectors = false;
+  /**
+   * Shaders that write their own motion (MOTION_VECTORS: @location(2), with
+   * the motion chunk in group 3), for what moves in its vertex shader
+   * (grass sways there).
+   */
+  readonly motionShaders = new Set<string>();
+  /** forwardMotion when the static bundles were last recorded. */
+  private bundleMotion = false;
+
+  /** The opaque forward pass has the motion target: motion vectors are on and some shader writes its own. */
+  private get forwardMotion(): boolean {
+    return this.motionVectors && this.motionShaders.size > 0;
+  }
+  private motionWritten = false;
+  /** Each dynamic mesh's model matrix at the frame it was last prepared. */
+  private readonly previousModels = new WeakMap<Mesh, { frame: number; matrix: Float32Array }>();
+  /** Where each skinned mesh's shape sat in the skinned output, by frame. */
+  private readonly skinHistory = new WeakMap<Mesh, { frame: number; base: number; count: number }>();
+  private motionModels: Buffer | null = null;
+  private motionModelData = new Float32Array(0);
+  private motionUniforms: Buffer | null = null;
+  private readonly motionData = new Float32Array(MOTION_UNIFORM_FLOATS);
+  private motionGroup: GPUBindGroup | null = null;
+  /** The camera's unshifted view-projection the frame before, and that frame's index and shader time. */
+  private readonly previousViewProjection = new Matrix4();
+  private previousFrame = -1;
+  private previousElapsed = 0;
   /** Shaders that write the scene normals (WRITE_NORMALS) when asked. */
   readonly normalShaders = new Set<string>();
   /** Effects on the opaque scene, in order (see OpaqueEffect). */
@@ -563,6 +653,11 @@ export class Renderer {
       { binding: 2, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
     ]);
     this.noInstanceLimit = new Buffer(device, { label: 'no-instance-limit', size: 32, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
+    this.shaders.register('gpu:motion', shaderSources.motion);
+    this.layouts.get('motion', [
+      { binding: 0, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+    ]);
     device.queue.writeBuffer(this.noInstanceLimit.handle, 0, new Uint32Array(8).fill(0xffffffff));
     this.layouts.get('present', [
       { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
@@ -669,6 +764,7 @@ export class Renderer {
     [sceneLists[2], sceneLists[3]] = lights.pushList(sets.lightmap);
     [sceneLists[4], sceneLists[5]] = lights.pushList(sets.bump);
     this.prepareObjects(camera);
+    if (this.motionVectors) this.writeMotionUniforms(camera);
     const jitter = this.jitter;
     const projection = camera.projectionMatrix.elements;
     const unjittered = jitter ? [projection[8], projection[9]] : null;
@@ -683,6 +779,7 @@ export class Renderer {
     this.shadows.upload();
 
     this.sceneDepthWritten = false;
+    this.motionWritten = false;
     const encoder = this.device.createCommandEncoder({ label: `frame ${this.frame}` });
     this.graph.execute({ renderer: this, encoder, camera, width, height, output, outputFormat });
     if (unjittered) {
@@ -690,6 +787,9 @@ export class Renderer {
       projection[9] = unjittered[1];
       camera.viewProjectionMatrix.multiplyMatrices(camera.projectionMatrix, camera.viewMatrix);
     }
+    this.previousViewProjection.copy(camera.viewProjectionMatrix);
+    this.previousFrame = this.frame;
+    this.previousElapsed = this.elapsed;
     this.timestamps?.resolve(encoder);
     gpu.submit(encoder.finish());
     this.timestamps?.readBack();
@@ -727,14 +827,16 @@ export class Renderer {
     const sceneNormals = this.sceneNormals;
     this.sceneNormals = this.bundleNormals;
     const encoder = this.device.createCommandEncoder({ label: 'static-view' });
-    const colors: GPURenderPassColorAttachment[] = [{
+    // Attachments as the bundles were recorded with (motion is discarded).
+    const colors = forwardTargets<GPURenderPassColorAttachment>({
       view: samples > 1 ? scratch.color!.createView() : target.createView(),
       resolveTarget: samples > 1 ? target.createView() : undefined,
       clearValue: { r: this.environment.clearColor.r, g: this.environment.clearColor.g, b: this.environment.clearColor.b, a: 1 },
       loadOp: 'clear',
       storeOp: samples > 1 ? 'discard' : 'store',
-    }];
-    if (this.sceneNormals) colors.push({ view: scratch.normals.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'discard' });
+    },
+    this.sceneNormals ? { view: scratch.normals.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'discard' } : null,
+    this.bundleMotion ? { view: scratch.motion.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'discard' } : null);
     const pass = encoder.beginRenderPass({
       label: 'static-view',
       colorAttachments: colors,
@@ -744,6 +846,8 @@ export class Renderer {
     if (bundles.length) pass.executeBundles(bundles);
     if (dynamic) {
       pass.setBindGroup(0, this.frameBindGroup);
+      const motionGroup = this.bundleMotion ? this.ensureMotionGroup() : null;
+      if (motionGroup) pass.setBindGroup(3, motionGroup);
       for (const item of this.opaque) {
         // Items are as the last frame prepared them: one whose textures have
         // changed since may need another pipeline, so it waits for the next.
@@ -757,20 +861,21 @@ export class Renderer {
     this.writeFrameUniforms(this.camera, this.targets.width, this.targets.height, this.elapsed, 0);
   }
 
-  private staticScratchTargets: { key: string; color: GPUTexture | null; normals: GPUTexture; depth: GPUTexture } | null = null;
+  private staticScratchTargets: { key: string; color: GPUTexture | null; normals: GPUTexture; motion: GPUTexture; depth: GPUTexture } | null = null;
 
-  private staticScratch(width: number, height: number): { color: GPUTexture | null; normals: GPUTexture; depth: GPUTexture } {
+  private staticScratch(width: number, height: number): { color: GPUTexture | null; normals: GPUTexture; motion: GPUTexture; depth: GPUTexture } {
     const samples = this._sampleCount;
     const key = `${width}x${height}x${samples}|${this.sceneFormat}`;
     if (this.staticScratchTargets?.key === key) return this.staticScratchTargets;
     const old = this.staticScratchTargets;
-    old?.color?.destroy(); old?.normals.destroy(); old?.depth.destroy();
+    old?.color?.destroy(); old?.normals.destroy(); old?.motion.destroy(); old?.depth.destroy();
     const device = this.device;
     const size = [width, height];
     this.staticScratchTargets = {
       key,
       color: samples > 1 ? device.createTexture({ label: 'static-view-color', size, format: this.sceneFormat, sampleCount: samples, usage: TextureUsage.RENDER_ATTACHMENT }) : null,
       normals: device.createTexture({ label: 'static-view-normals', size, format: SCENE_NORMALS_FORMAT, sampleCount: samples, usage: TextureUsage.RENDER_ATTACHMENT }),
+      motion: device.createTexture({ label: 'static-view-motion', size, format: MOTION_FORMAT, sampleCount: samples, usage: TextureUsage.RENDER_ATTACHMENT }),
       depth: device.createTexture({ label: 'static-view-depth', size, format: DEPTH_FORMAT, sampleCount: samples, usage: TextureUsage.RENDER_ATTACHMENT }),
     };
     return this.staticScratchTargets;
@@ -902,6 +1007,8 @@ export class Renderer {
     this.skinner.dispose();
     this.volumetric.dispose();
     this.timestamps?.dispose();
+    this.motionModels?.dispose();
+    this.motionUniforms?.dispose();
     this.frameBuffer.dispose();
     this.objects.dispose();
     this.lights.dispose();
@@ -911,7 +1018,7 @@ export class Renderer {
     this.targets.dispose();
     this.outline.dispose();
     const scratch = this.staticScratchTargets;
-    scratch?.color?.destroy(); scratch?.normals.destroy(); scratch?.depth.destroy();
+    scratch?.color?.destroy(); scratch?.normals.destroy(); scratch?.motion.destroy(); scratch?.depth.destroy();
     this.staticScratchTargets = null;
     this.pipelines.clear();
   }
@@ -987,6 +1094,8 @@ export class Renderer {
     this.culler?.reset();
     this.skinner.reset();
     const frustum = camera.frustum;
+    const motion = this.motionVectors;
+    if (motion) this.ensureMotionModels(objects.capacity);
     let pooled = 0;
     for (let i = 0; i < this.dynamic.length; i++) {
       const mesh = this.dynamic[i];
@@ -995,6 +1104,7 @@ export class Renderer {
       const world = worldBoundingSphere(this.localSphere(mesh), mesh.matrixWorld, _sphere);
       const [lights0, lights1] = this.lights.pushList(mesh.lights);
       objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lights0, lights1);
+      const moved = motion && this.notePreviousModel(mesh, index);
       if (world.radius < 0) continue;
       const transparent = mesh.material.transparent;
       const gpuCull = !transparent && !mesh.overlay && this.culler !== null && !mesh.instances;
@@ -1020,6 +1130,7 @@ export class Renderer {
         : boundsSortDepth(world.center.distanceTo(camera.position), world.radius);
       item.depth -= mesh.sortBias;
       item.indirect = -1;
+      item.moved = moved;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
       if (mesh.material.distortionMask) {
         this.distortionMasks.push(item);
@@ -1042,6 +1153,9 @@ export class Renderer {
       else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
     }
     objects.upload(base, this.dynamic.length);
+    if (motion && this.dynamic.length) {
+      this.device.queue.writeBuffer(this.motionModels!.handle, base * 64, this.motionModelData.buffer, base * 64, this.dynamic.length * 64);
+    }
     this.materials.flush();
 
     this.opaque.sort(compareOpaque);
@@ -1066,9 +1180,155 @@ export class Renderer {
     }
 
     this.ensureFrameBindGroup();
-    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this._sampleCount, this.shadowReceivers, this.sceneNormals, this.geometries.generation, this.samplerRevision]);
+    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this._sampleCount, this.shadowReceivers, this.sceneNormals, this.forwardMotion, this.geometries.generation, this.samplerRevision]);
     this.bundleNormals = this.sceneNormals;
+    this.bundleMotion = this.forwardMotion;
     stats.pendingDraws += this.bundles.pendingDraws;
+  }
+
+  /** Size the last-frame model matrices to the object buffer. */
+  private ensureMotionModels(capacity: number): void {
+    if (this.motionModels && this.motionModelData.length >= capacity * 16) return;
+    const data = new Float32Array(capacity * 16);
+    data.set(this.motionModelData.subarray(0, Math.min(this.motionModelData.length, data.length)));
+    this.motionModelData = data;
+    this.motionModels?.dispose();
+    this.motionModels = new Buffer(this.device, { label: 'motion-previous-models', size: data.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
+    this.motionGroup = null;
+  }
+
+  /**
+   * Stage the mesh's model matrix as of the last frame at `index` (its
+   * current one when it was not drawn then) and remember the current one.
+   * True when it moved since.
+   */
+  private notePreviousModel(mesh: Mesh, index: number): boolean {
+    const current = mesh.matrixWorld.elements;
+    let entry = this.previousModels.get(mesh);
+    let moved = false;
+    if (entry && entry.frame === this.frame - 1) {
+      const previous = entry.matrix;
+      this.motionModelData.set(previous, index * 16);
+      for (let i = 0; i < 16; i++) {
+        if (previous[i] !== Math.fround(current[i])) { moved = true; break; }
+      }
+    } else {
+      this.motionModelData.set(current, index * 16);
+    }
+    if (!entry) this.previousModels.set(mesh, entry = { frame: 0, matrix: new Float32Array(16) });
+    entry.matrix.set(current);
+    entry.frame = this.frame;
+    return moved;
+  }
+
+  /** The motion bind group (group 3), once the uniforms and matrices exist. */
+  private ensureMotionGroup(): GPUBindGroup | null {
+    if (!this.motionUniforms || !this.motionModels) return null;
+    return this.motionGroup ??= this.device.createBindGroup({
+      label: 'motion',
+      layout: this.layouts.get('motion', []),
+      entries: [
+        { binding: 0, resource: { buffer: this.motionUniforms.handle } },
+        { binding: 1, resource: { buffer: this.motionModels.handle } },
+      ],
+    });
+  }
+
+  /** The motion pass's cameras and times; before the frame's projection is shifted. */
+  private writeMotionUniforms(camera: GPUCamera): void {
+    const d = this.motionData;
+    const continuous = this.previousFrame === this.frame - 1;
+    d.set(camera.viewProjectionMatrix.elements, 0);
+    d.set((continuous ? this.previousViewProjection : camera.viewProjectionMatrix).elements, 16);
+    d[32] = this.elapsed;
+    d[33] = continuous ? this.previousElapsed : this.elapsed;
+    d[34] = 0;
+    d[35] = 0;
+    this.motionUniforms ??= new Buffer(this.device, { label: 'motion-uniforms', size: d.byteLength, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+    this.device.queue.writeBuffer(this.motionUniforms.handle, 0, d.buffer, 0, d.byteLength);
+  }
+
+  private motionTarget(): Texture {
+    return this.targets.get('motion', { format: MOTION_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC });
+  }
+
+  /**
+   * Draw this frame's motion vectors against the opaque depth copy, then keep
+   * the skinned output as next frame's previous shapes.
+   */
+  private encodeMotion(encoder: GPUCommandEncoder, sceneDepth: Texture, camera: GPUCamera): void {
+    const group = this.ensureMotionGroup();
+    if (!group || !this.frameBindGroup) return;
+    const items = this.opaque.filter((item) => (item.moved || item.skinBase >= 0) && !item.mesh.instances && item.mesh.topology.startsWith('triangle'));
+    const forward = this.forwardMotion;
+    // Over what the forward pass's own motion writers left (resolved when multisampled), else cleared here.
+    if (items.length || !forward) {
+      const pass = encoder.beginRenderPass({
+        label: 'motion',
+        colorAttachments: [{ view: this.motionTarget().createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: forward ? 'load' : 'clear', storeOp: 'store' }],
+        depthStencilAttachment: { view: sceneDepth.createView(), depthReadOnly: true },
+      });
+      const bound = this.bound;
+      bound.setBindGroup(pass, 0, this.frameBindGroup);
+      bound.setBindGroup(pass, 3, group);
+      for (const item of items) this.drawMotionItem(pass, item, camera.depthCompare);
+      pass.end();
+    }
+    this.skinner.keepPrevious(encoder);
+    for (const item of this.opaque) {
+      if (item.skinBase < 0) continue;
+      const count = item.mesh.geometry.vertexCount;
+      const entry = this.skinHistory.get(item.mesh);
+      if (entry) { entry.frame = this.frame; entry.base = item.skinBase; entry.count = count; }
+      else this.skinHistory.set(item.mesh, { frame: this.frame, base: item.skinBase, count });
+    }
+    this.motionWritten = true;
+  }
+
+  /** One mesh's motion: from its model matrices, and for skinned meshes from last frame's shape too. */
+  private drawMotionItem(pass: GPURenderPassEncoder, item: DrawItem, depthCompare: GPUCompareFunction): void {
+    const mesh = item.mesh, geometry = mesh.geometry;
+    const count = mesh.drawCount;
+    if (count === 0 || !geometry.hasAttribute('position')) return;
+    const skinned = item.skinBase >= 0;
+    const program = this.shaders.get('gpu:motion', skinned ? { PREVIOUS_POSITION: true } : {});
+    const vertex = resolveVertexLayout(program.vertexInputs, skinned ? SKINNED_MOTION_ATTRIBUTES : geometry.attributes);
+    const strip = mesh.topology === 'triangle-strip';
+    const indexFormat: GPUIndexFormat = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
+    const side = mesh.material.side;
+    const cullMode: GPUCullMode = side === 'double' ? 'none' : side === 'back' ? 'front' : 'back';
+    const key = `gpu:motion|${skinned ? 'skinned' : '-'}|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}|${depthCompare}|${cullMode}`;
+    const pipeline = this.pipelines.getRenderSync(key, () => ({
+      label: key,
+      layout: this.layouts.pipeline(['frame', 'empty', 'empty', 'motion']),
+      vertex: { module: program.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers },
+      fragment: { module: program.shader.module, entryPoint: 'fs_main', targets: [{ format: MOTION_FORMAT }] },
+      primitive: { topology: mesh.topology, cullMode, stripIndexFormat: strip && geometry.index ? indexFormat : undefined },
+      depthStencil: motionDepthState(depthCompare),
+    }));
+    const bound = this.bound;
+    bound.setPipeline(pass, pipeline);
+    bound.setBindGroup(pass, 1, this.emptyGroup);
+    bound.setBindGroup(pass, 2, this.emptyGroup);
+    const record = item.record;
+    const output = this.skinner.output.handle;
+    // Last frame's shape, when this mesh was skinned then too with the same vertices.
+    const history = skinned ? this.skinHistory.get(mesh) : undefined;
+    const previous = this.skinner.previous;
+    const kept = !!previous && !!history && history.frame === this.frame - 1 && history.count === geometry.vertexCount;
+    for (let slot = 0; slot < vertex.slots.length; slot++) {
+      const name = vertex.slots[slot];
+      if (!skinned) bound.setVertexBuffer(pass, slot, record.attributeBuffers.get(name)!.buffer.handle);
+      else if (name === 'previousPosition' && kept) bound.setVertexBuffer(pass, slot, previous!.handle, history!.base * SKINNED_VERTEX_STRIDE);
+      else bound.setVertexBuffer(pass, slot, output, item.skinBase * SKINNED_VERTEX_STRIDE);
+    }
+    const baseVertex = skinned ? 0 : record.baseVertex;
+    if (record.index) {
+      bound.setIndexBuffer(pass, record.index.buffer.handle, record.indexFormat!);
+      pass.drawIndexed(count, 1, record.firstIndex + mesh.drawStart, baseVertex, item.objectIndex);
+    } else {
+      pass.draw(count, 1, baseVertex + mesh.drawStart, item.objectIndex);
+    }
   }
 
   private ensureFrameBindGroup(): void {
@@ -1143,8 +1403,10 @@ export class Renderer {
     // Overlay meshes draw over the resolved scene colour, single-sampled.
     const samples = mesh.overlay ? 1 : this._sampleCount;
     const normals = this.sceneNormals && !mesh.overlay && !material.distortionMask;
+    // Opaque draws share the forward pass with the motion target; transparents draw after the split, without it.
+    const motion = this.forwardMotion && !mesh.overlay && !material.distortionMask && !material.transparent;
     // The same string object every call while the settings hold, so the cache check compares by identity.
-    const formats = this.formatKey(mesh.overlay, normals);
+    const formats = this.formatKey(mesh.overlay, normals, motion);
     const cached = this.drawStates.get(mesh);
     // Skinned and dangly meshes both draw position/normal from the deformed output.
     const skinned = !mesh.static && ((mesh.skin !== null && isSkinnable(geometry)) || (mesh.dangly !== null && mesh.dangly.vertexCount === geometry.vertexCount));
@@ -1153,11 +1415,11 @@ export class Renderer {
       && cached.geometry === geometry && cached.geometryRevision === geometry.revision && cached.topology === mesh.topology && cached.formats === formats) {
       return cached;
     }
-    return this.rebuildDrawState(mesh, formats, skinned, samples, normals);
+    return this.rebuildDrawState(mesh, formats, skinned, samples, normals, motion);
   }
 
   /** The target-format part of a draw state key. */
-  private formatKey(overlay: boolean, normals: boolean): string {
+  private formatKey(overlay: boolean, normals: boolean, motion: boolean): string {
     const depthCompare = this.camera?.depthCompare ?? 'greater';
     const built = this.formatKeysFor;
     if (this.formatKeys.length === 0 || built[0] !== this._sampleCount || built[1] !== depthCompare || built[2] !== this.shadowReceivers) {
@@ -1165,20 +1427,22 @@ export class Renderer {
       const keys: string[] = [];
       for (const over of [false, true]) {
         for (const withNormals of [false, true]) {
-          keys.push(`${this.sceneFormat}|${DEPTH_FORMAT}|${depthCompare}|${over ? 1 : this._sampleCount}|${this.shadowReceivers ? 'shadows' : 'noshadows'}|${withNormals ? 'normals' : '-'}`);
+          for (const withMotion of [false, true]) {
+            keys.push(`${this.sceneFormat}|${DEPTH_FORMAT}|${depthCompare}|${over ? 1 : this._sampleCount}|${this.shadowReceivers ? 'shadows' : 'noshadows'}|${withNormals ? 'normals' : '-'}|${withMotion ? 'motion' : '-'}`);
+          }
         }
       }
       this.formatKeys = keys;
     }
-    return this.formatKeys[(overlay ? 2 : 0) + (normals ? 1 : 0)];
+    return this.formatKeys[(overlay ? 4 : 0) + (normals ? 2 : 0) + (motion ? 1 : 0)];
   }
 
   /** Kept out of drawState so its try/catch does not slow the cache hit path. */
-  private rebuildDrawState(mesh: Mesh, formats: string, skinned: boolean, samples: number, normals: boolean): DrawState {
+  private rebuildDrawState(mesh: Mesh, formats: string, skinned: boolean, samples: number, normals: boolean, motion: boolean): DrawState {
     const material = mesh.material;
     let state: DrawState;
     try {
-      state = this.createDrawState(mesh, formats, skinned, samples, normals);
+      state = this.createDrawState(mesh, formats, skinned, samples, normals, motion);
     } catch (error) {
       const message = `${material.shader}: ${(error as Error).message}`;
       if (!this.loggedErrors.has(message)) {
@@ -1191,7 +1455,7 @@ export class Renderer {
     return state;
   }
 
-  private createDrawState(mesh: Mesh, formats: string, skinned: boolean, samples: number, normals: boolean): DrawState {
+  private createDrawState(mesh: Mesh, formats: string, skinned: boolean, samples: number, normals: boolean, motion: boolean): DrawState {
     const material = mesh.material;
     const geometry = mesh.geometry;
     const defines = drawDefines(material.defines, this.shadowReceivers);
@@ -1199,6 +1463,8 @@ export class Renderer {
     if (mask) defines.DISTORTION_MASK = true;
     const writesNormals = normals && writesSceneNormals(material, this.normalShaders);
     if (writesNormals) defines.WRITE_NORMALS = true;
+    const writesMotion = motion && this.motionShaders.has(material.shader);
+    if (writesMotion) defines.MOTION_VECTORS = true;
     if (geometry.hasAttribute('normal')) defines.USE_NORMAL ??= true;
     if (geometry.hasAttribute('uv')) defines.USE_UV ??= true;
     if (geometry.hasAttribute('color')) defines.USE_COLOR ??= true;
@@ -1219,6 +1485,10 @@ export class Renderer {
     const instanced = !!mesh.instances;
     const group1 = instanced ? 'instances' : 'empty';
     const layoutKeys = textureLayoutKey ? ['frame', group1, textureLayoutKey] : instanced ? ['frame', group1] : ['frame'];
+    if (writesMotion) {
+      while (layoutKeys.length < 3) layoutKeys.push('empty');
+      layoutKeys.push('motion');
+    }
     const depthCompare = (this.camera?.depthCompare ?? 'greater') as GPUCompareFunction;
     const pipelineKey = `${program.key}|${vertex.key}|${material.pipelineStateKey()}|${mesh.topology}|${geometry.index ? (geometry.index instanceof Uint32Array ? 'u32' : 'u16') : '-'}|${formats}`;
     const indexFormat: GPUIndexFormat | undefined = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
@@ -1234,12 +1504,11 @@ export class Renderer {
         constants,
         targets: mask
           ? [{ format: DISTORTION_MASK_FORMAT }]
-          : normals
-            ? [
-              { format: this.sceneFormat, blend: blendState(material.blending, material.transparent), writeMask: material.colorWrite ? 0xf : 0 },
-              { format: SCENE_NORMALS_FORMAT, writeMask: writesNormals ? 0xf : 0 },
-            ]
-            : [{ format: this.sceneFormat, blend: blendState(material.blending, material.transparent), writeMask: material.colorWrite ? 0xf : 0 }],
+          : forwardTargets(
+            { format: this.sceneFormat, blend: blendState(material.blending, material.transparent), writeMask: material.colorWrite ? 0xf : 0 },
+            normals ? { format: SCENE_NORMALS_FORMAT, writeMask: writesNormals ? 0xf : 0 } : null,
+            motion ? { format: MOTION_FORMAT, writeMask: writesMotion ? 0xf : 0 } : null,
+          ),
       },
       primitive: {
         topology: mesh.topology,
@@ -1427,7 +1696,7 @@ export class Renderer {
       return state === FAILED ? 0 : state.pipelineId;
     },
     createEncoder: (label) => {
-      const colorFormats = this.sceneNormals ? [this.sceneFormat, SCENE_NORMALS_FORMAT] : [this.sceneFormat];
+      const colorFormats = forwardTargets<GPUTextureFormat>(this.sceneFormat, this.sceneNormals ? SCENE_NORMALS_FORMAT : null, this.forwardMotion ? MOTION_FORMAT : null);
       const encoder = this.device.createRenderBundleEncoder({ label, colorFormats, depthStencilFormat: DEPTH_FORMAT, sampleCount: this._sampleCount });
       encoder.setBindGroup(0, this.frameBindGroup!);
       return encoder;
@@ -1646,13 +1915,16 @@ export class Renderer {
         // Transparents that read the opaque depth, and the opaque effects,
         // need the opaque scene copied out: the transparents then draw in a
         // second pass. Otherwise everything stays in one pass.
-        const split = this.keepSceneDepth || this.outline.enabled || opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
+        const split = this.keepSceneDepth || this.motionVectors || this.outline.enabled || opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
         const colorView = multisampled ? this.sceneColorMS().createView() : color.createView();
         const resolveView = multisampled ? color.createView() : undefined;
         const normals = this.sceneNormals ? this.sceneNormalsTarget() : null;
         const normalsView = normals ? (multisampled ? this.sceneNormalsMS() : normals).createView() : null;
         const normalsResolveView = normals && multisampled ? normals.createView() : undefined;
         const depthView = depth.createView();
+        const motion = this.forwardMotion ? this.motionTarget() : null;
+        const motionView = motion ? (multisampled ? this.motionMS() : motion).createView() : null;
+        const motionResolveView = motion && multisampled ? motion.createView() : undefined;
         const colorAttachment = (load: boolean): GPURenderPassColorAttachment => ({
           view: colorView,
           resolveTarget: resolveView,
@@ -1662,15 +1934,18 @@ export class Renderer {
         });
         const begin = (label: string, load: boolean): GPURenderPassEncoder => encoder.beginRenderPass({
           label,
-          colorAttachments: normalsView
-            ? [colorAttachment(load), {
+          // The motion target is the opaque pass's only: the transparent pass after the split goes without it.
+          colorAttachments: forwardTargets<GPURenderPassColorAttachment>(
+            colorAttachment(load),
+            normalsView ? {
               view: normalsView,
               resolveTarget: normalsResolveView,
               clearValue: { r: 0, g: 0, b: 0, a: 0 },
               loadOp: load ? 'load' : 'clear',
               storeOp: 'store',
-            }]
-            : [colorAttachment(load)],
+            } : null,
+            motionView && !load ? { view: motionView, resolveTarget: motionResolveView, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' } : null,
+          ),
           depthStencilAttachment: { view: depthView, depthClearValue: camera.depthClearValue, depthLoadOp: load ? 'load' : 'clear', depthStoreOp: 'store' },
           timestampWrites: load ? undefined : this.timestamps?.timestampWrites('forward'),
         });
@@ -1682,6 +1957,7 @@ export class Renderer {
         stats.bundleDraws = this.bundles.executedDraws;
 
         pass.setBindGroup(0, this.frameBindGroup!);
+        if (motion) pass.setBindGroup(3, this.ensureMotionGroup()!);
         const args = this.culler?.argsBuffer.handle;
         for (const item of this.opaque) this.drawItem(pass, item, args);
         if (split) {
@@ -1690,6 +1966,7 @@ export class Renderer {
           if (multisampled) this.resolveSceneDepth(encoder, depth, sceneDepth);
           else encoder.copyTextureToTexture({ texture: depth.handle }, { texture: sceneDepth.handle }, [depth.width, depth.height]);
           this.sceneDepthWritten = true;
+          if (this.motionVectors) this.encodeMotion(encoder, sceneDepth, camera);
           if (opaqueEffects.length && normals) {
             const glow = this.glowItems.length && opaqueEffects.some((effect) => effect.readsGlow) ? this.drawGlowLayer(encoder, sceneDepth, camera) : null;
             const inputs: OpaqueEffectInputs = { color, depth: sceneDepth, normals, camera, width, height, generation: this.targets.generation, glow, glowBounds: this.glowBounds };
@@ -1869,6 +2146,10 @@ export class Renderer {
     return this.targets.get('sceneNormalsMS', { format: SCENE_NORMALS_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT, sampleCount: this._sampleCount });
   }
 
+  private motionMS(): Texture {
+    return this.targets.get('motionMS', { format: MOTION_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT, sampleCount: this._sampleCount });
+  }
+
   private sceneColorMS(): Texture {
     return this.targets.get('sceneColorMS', { format: this.sceneFormat, usage: TextureUsage.RENDER_ATTACHMENT, sampleCount: this._sampleCount });
   }
@@ -1955,6 +2236,7 @@ export class Renderer {
             format: this.sceneFormat,
             generation: this.targets.generation,
             depth: this.sceneDepthWritten ? this.sceneDepthTarget() : undefined,
+            motion: this.motionWritten ? this.motionTarget() : undefined,
           };
           effect.encode(encoder, target);
         }

@@ -11,7 +11,7 @@ import { Matrix4, Sphere, Vector3, Vector4 } from "@math";
 import {
   createShaderComposer, shaderSources, ShaderComposer, reflectVertexInputs, reflectBindings,
   resolveVertexLayout, UniformBufferLayout, createFrameUniformsLayout, createObjectUniformsLayout,
-  RenderGraph, PipelineCache, RenderList, GPUCamera, isSphereVisible, detectCapabilities, indirectDrawsHang,
+  RenderGraph, PipelineCache, RenderList, GPUCamera, isSphereVisible, detectCapabilities, indirectDrawsHang, integratedGpu, motionDepthState, forwardTargets, MOTION_ATTACHMENT,
   type RenderPassNode, type VertexAttributeSource,
 } from "@gpu";
 
@@ -235,5 +235,44 @@ describe("capabilities and backend flag", () => {
     expect(detectCapabilities({ features: new Set(), limits }, { info: { vendor: "intel", architecture: "gen-12lp" } }).indirectDraws).toBe(false);
     expect(detectCapabilities({ features: new Set(), limits }, { info: { vendor: "amd", architecture: "rdna-3" } }).indirectDraws).toBe(true);
     expect(detectCapabilities({ features: new Set(), limits }).indirectDraws).toBe(true);
+  });
+
+  it("composes the motion vector shader with last frame's shape only for skinned draws", () => {
+    const composer = createShaderComposer();
+    const inputs = (defines: Record<string, boolean>) => reflectVertexInputs(composer.compose(shaderSources.motion, defines)).map((i) => `${i.location}:${i.name}`);
+    expect(inputs({})).toEqual(["0:position"]);
+    expect(inputs({ PREVIOUS_POSITION: true })).toEqual(["0:position", "1:previousPosition"]);
+    const group3 = reflectBindings(composer.compose(shaderSources.motion)).filter((b) => b.group === 3).map((b) => `${b.binding}:${b.name}`).sort();
+    expect(group3).toEqual(["0:motion", "1:previousModels"]);
+  });
+
+  it("puts the motion target at its fixed slot, leaving a gap where normals are off", () => {
+    expect(forwardTargets("color", null, null)).toEqual(["color"]);
+    expect(forwardTargets("color", "normals", null)).toEqual(["color", "normals"]);
+    expect(forwardTargets("color", null, "motion")).toEqual(["color", null, "motion"]);
+    expect(forwardTargets("color", "normals", "motion")).toEqual(["color", "normals", "motion"]);
+    expect(forwardTargets("color", null, "motion").indexOf("motion")).toBe(MOTION_ATTACHMENT);
+  });
+
+  it("tests motion draws against the opaque depth, read only and nudged toward the camera", () => {
+    const reversed = motionDepthState("greater");
+    expect(reversed).toMatchObject({ depthWriteEnabled: false, depthCompare: "greater-equal" });
+    expect(reversed.depthBias!).toBeGreaterThan(0);
+    const forward = motionDepthState("less");
+    expect(forward).toMatchObject({ depthWriteEnabled: false, depthCompare: "less-equal" });
+    expect(forward.depthBias!).toBeLessThan(0);
+  });
+
+  it("counts Intel integrated graphics as integrated, and Intel Arc and other vendors as not", () => {
+    for (const architecture of ["gen-9", "gen-11", "gen-12lp", "xe-lpg", "xe2-lpg"]) {
+      expect(integratedGpu({ vendor: "intel", architecture })).toBe(true);
+    }
+    for (const architecture of ["xe-hpg", "xe2-hpg", "gen-12hp"]) {
+      expect(integratedGpu({ vendor: "intel", architecture })).toBe(false);
+    }
+    expect(integratedGpu({ vendor: "nvidia", architecture: "ampere" })).toBe(false);
+    expect(integratedGpu(undefined)).toBe(false);
+    expect(detectCapabilities({ features: new Set(), limits: {} }, { info: { vendor: "intel", architecture: "gen-12lp" } }).integrated).toBe(true);
+    expect(detectCapabilities({ features: new Set(), limits: {} }).integrated).toBe(false);
   });
 });

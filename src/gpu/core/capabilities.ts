@@ -16,6 +16,11 @@ export interface GPUCapabilities {
    * the CPU and turns GPU-counted instance draws into direct draws.
    */
   readonly indirectDraws: boolean;
+  /**
+   * Intel integrated graphics: memory shared with the CPU, where 4x MSAA
+   * render targets cost far more than on a discrete card (see integratedGpu).
+   */
+  readonly integrated: boolean;
   readonly maxTextureDimension2D: number;
   readonly maxTextureArrayLayers: number;
   readonly maxBindGroups: number;
@@ -43,6 +48,18 @@ interface FeatureAndLimitSource {
  * with valid commands and no validation errors, still with driver
  * 32.0.101.7095; WebGPU exposes no driver version to narrow it further.
  */
+/**
+ * True for Intel integrated graphics (Gen9-Gen12, Xe-LPG, Xe2-LPG). Intel's
+ * discrete cards report an 'hpg' architecture (Arc Alchemist, Battlemage) or
+ * gen-12hp. WebGPU says nothing about other vendors' memory, so they count as
+ * discrete.
+ */
+export function integratedGpu(info: { vendor?: string; architecture?: string } | undefined): boolean {
+  if (info?.vendor !== 'intel') return false;
+  const architecture = info.architecture ?? '';
+  return !architecture.includes('hpg') && architecture !== 'gen-12hp';
+}
+
 export function indirectDrawsHang(info: { vendor?: string; architecture?: string } | undefined): boolean {
   return info?.vendor === 'intel' && info.architecture === 'gen-12lp';
 }
@@ -68,6 +85,7 @@ export function detectCapabilities(device: FeatureAndLimitSource, adapter?: Feat
     depth32Stencil8: features.has('depth32float-stencil8'),
     indirectFirstInstance: features.has('indirect-first-instance'),
     indirectDraws: !indirectDrawsHang(adapter?.info),
+    integrated: integratedGpu(adapter?.info),
     maxTextureDimension2D: limits.maxTextureDimension2D ?? 8192,
     maxTextureArrayLayers: limits.maxTextureArrayLayers ?? 256,
     maxBindGroups: limits.maxBindGroups ?? 4,

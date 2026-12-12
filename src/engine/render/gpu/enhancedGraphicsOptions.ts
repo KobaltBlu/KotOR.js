@@ -379,18 +379,44 @@ export function findEnhancedGraphicsOption(key: string): EnhancedGraphicsOption 
   return ENHANCED_GRAPHICS_OPTIONS.find((option) => option.key === key);
 }
 
+/**
+ * Values an unset option reads as on this graphics card, in place of its
+ * defaultValue (which stays the original game's setting for presets and the
+ * details panel).
+ */
+const deviceDefaults = new Map<string, number>();
+
+/** Replace the per-device defaults (empty restores every option's defaultValue). */
+export function setDeviceGraphicsDefaults(values: Readonly<Record<string, number>>): void {
+  deviceDefaults.clear();
+  for (const [key, value] of Object.entries(values)) deviceDefaults.set(key, value);
+}
+
+/**
+ * Defaults for a graphics card: on integrated graphics TAA smooths edges in
+ * place of MSAA (whose own default is off), which costs a few times less there.
+ */
+export function deviceGraphicsDefaults(caps: { integrated: boolean }): Record<string, number> {
+  return caps.integrated ? { [INI_TEMPORAL_AA]: 1 } : {};
+}
+
+/** What the option reads as when the INI does not set it. */
+export function unsetEnhancedGraphicsValue(option: EnhancedGraphicsOption): number {
+  return deviceDefaults.get(option.key) ?? option.defaultValue;
+}
+
 /** The option's stored value, clamped to its values; the default when unset or unreadable. */
 export function readEnhancedGraphicsValue(ini: IniReader | null | undefined, option: EnhancedGraphicsOption): number {
   const raw = ini?.getProperty(option.key);
-  if (raw === undefined || raw === null || raw === '') return option.defaultValue;
+  if (raw === undefined || raw === null || raw === '') return unsetEnhancedGraphicsValue(option);
   if (option.stored) {
     const index = option.stored.indexOf(Number(raw));
-    return index < 0 ? option.defaultValue : index;
+    return index < 0 ? unsetEnhancedGraphicsValue(option) : index;
   }
   if (typeof raw === 'string' && raw.toLowerCase() === 'false') return 0;
   if (typeof raw === 'string' && raw.toLowerCase() === 'true') return Math.min(1, option.values.length - 1);
   const value = Math.floor(Number(raw));
-  if (!Number.isFinite(value)) return option.defaultValue;
+  if (!Number.isFinite(value)) return unsetEnhancedGraphicsValue(option);
   return Math.max(0, Math.min(option.values.length - 1, value));
 }
 

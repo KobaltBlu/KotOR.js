@@ -13,7 +13,7 @@ import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
 import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -245,6 +245,7 @@ export class GpuAreaView {
   private collisionWalkmeshes = 0;
 
   private constructor(readonly canvas: HTMLCanvasElement, readonly gpu: GPUContext) {
+    setDeviceGraphicsDefaults(deviceGraphicsDefaults(gpu.capabilities));
     // Hidden models (VIS-culled creatures) skip their matrix walk until shown.
     this.renderer = new Renderer(gpu, {
       autoResize: true,
@@ -254,6 +255,10 @@ export class GpuAreaView {
     });
     registerOdysseyShaders(this.renderer.shaders);
     this.renderer.normalShaders.add(ODYSSEY_STATIC_SHADER);
+    // Grass can write its own sway into the motion vectors (motionShaders),
+    // but it is left out: its sway moves under 0.1 px a frame, which TAA's
+    // history clip absorbs, while writing it costs 1-2 ms of forward pass on
+    // integrated graphics. Camera motion over grass comes from the depth.
     this.screenSpace = new GpuScreenSpace(gpu.device);
     this.renderer.opaqueEffects.push(this.screenSpace);
     this.probes = new GpuReflectionProbes(gpu.device);

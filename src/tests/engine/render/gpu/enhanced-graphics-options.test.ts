@@ -41,6 +41,9 @@ import {
   INI_GRASS_DISTANCE,
   INI_LIGHT_COUNT,
   lightCountLimit,
+  INI_TEMPORAL_AA,
+  setDeviceGraphicsDefaults,
+  deviceGraphicsDefaults,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { GRASS_DETAIL_HIGH, grassDetail } from "@engine/render/gpu/grassDetail";
@@ -234,5 +237,26 @@ describe("enhanced graphics options", () => {
     expect(enhancedGraphicsDetails(bloom, true).some((l) => /Frame Buffer/.test(l))).toBe(false);
     expect(enhancedGraphicsDetails(bloom, false).some((l) => /Frame Buffer/.test(l))).toBe(true);
     expect(enhancedGraphicsDetails(findEnhancedGraphicsOption(INI_LENS_FLARES)!, false).some((l) => /Frame Buffer/.test(l))).toBe(false);
+  });
+});
+
+describe("device graphics defaults", () => {
+  const ini = (values: Record<string, unknown>) => ({ getProperty: (key: string) => values[key] });
+
+  it("turns TAA on by default on integrated graphics, and leaves a stored choice alone", () => {
+    expect(deviceGraphicsDefaults({ integrated: true })).toEqual({ [INI_TEMPORAL_AA]: 1 });
+    expect(deviceGraphicsDefaults({ integrated: false })).toEqual({});
+    try {
+      setDeviceGraphicsDefaults(deviceGraphicsDefaults({ integrated: true }));
+      expect(enhancedGraphicsValue(ini({}), INI_TEMPORAL_AA)).toBe(1);
+      expect(enhancedGraphicsValue(ini({ [INI_TEMPORAL_AA]: 0 }), INI_TEMPORAL_AA)).toBe(0);
+      expect(enhancedGraphicsValue(ini({}), INI_TONE_MAPPING)).toBe(0);
+      // The original game's setting (presets, details panel) is unchanged.
+      expect(findEnhancedGraphicsOption(INI_TEMPORAL_AA)!.defaultValue).toBe(0);
+      setDeviceGraphicsDefaults(deviceGraphicsDefaults({ integrated: false }));
+      expect(enhancedGraphicsValue(ini({}), INI_TEMPORAL_AA)).toBe(0);
+    } finally {
+      setDeviceGraphicsDefaults({});
+    }
   });
 });
