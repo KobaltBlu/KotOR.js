@@ -7,6 +7,7 @@ import motionChunk from './chunks/motion.wgsl';
 import motion from './motion.wgsl';
 import shadow from './shadow.wgsl';
 import pick from './pick.wgsl';
+import reflectionFill from './reflectionFill.wgsl';
 import unlit from './unlit.wgsl';
 import basic from './basic.wgsl';
 import present from './present.wgsl';
@@ -26,7 +27,7 @@ export * from './ShaderComposer';
 /** Chunks every renderer shader can #include. */
 export const shaderChunks = { common, objects, lights, shadows, fog, motion: motionChunk } as const;
 
-export const shaderSources = { unlit, basic, present, distortion, cull, mipmap, skin, dangly, shadow, pick, volumetricFog, depthResolve, outline, outlineMask, motion } as const;
+export const shaderSources = { unlit, basic, present, distortion, cull, mipmap, skin, dangly, shadow, pick, reflectionFill, volumetricFog, depthResolve, outline, outlineMask, motion } as const;
 
 /** A composer preloaded with the built-in chunks. */
 export function createShaderComposer(): ShaderComposer {

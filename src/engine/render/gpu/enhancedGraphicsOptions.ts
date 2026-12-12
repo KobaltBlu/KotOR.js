@@ -71,6 +71,13 @@ export const INI_CONTACT_SHADOWS = 'Graphics Options.Contact Shadows';
 export const INI_SCREEN_SPACE_REFLECTIONS = 'Graphics Options.Screen Space Reflections';
 export const INI_REFLECTION_PROBES = 'Graphics Options.Reflection Probes';
 export const INI_WATER_REFLECTIONS = 'Graphics Options.Water Reflections';
+/**
+ * How water reflections fill the gaps under level meshes made to be seen
+ * from one side: 0 off (the sky shows through), 1 two-sided, 2 shadow fill.
+ */
+export const INI_REFLECTION_UNDERSIDES = 'Graphics Options.Reflection Undersides';
+/** The Reflection Undersides values, by stored index. */
+export const REFLECTION_UNDERSIDE_MODES = ['off', 'two-sided', 'fill'] as const;
 export const INI_TONE_MAPPING = 'Graphics Options.Tone Mapping';
 export const INI_AUTO_EXPOSURE = 'Graphics Options.Auto Exposure';
 export const INI_TEMPORAL_AA = 'Graphics Options.Temporal Anti-Aliasing';
@@ -159,6 +166,16 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     values: OFF_ON,
     defaultValue: 0,
     cost: 'High',
+  },
+  {
+    key: INI_REFLECTION_UNDERSIDES,
+    label: 'Undersides',
+    name: 'Reflection Undersides',
+    description: 'Much of the scenery was only built to be seen from above, so in water reflections the sky can show through where its undersides should be, such as under walkways at the edge of the water. Two-Sided draws those surfaces from both sides. Shadow shades the gaps as dark undersides, which looks more natural. Has an effect only while Water Reflections is on.',
+    category: CATEGORY_REFLECTIONS,
+    values: ['Off', 'Two-Sided', 'Shadow'],
+    defaultValue: 0,
+    cost: 'Low',
   },
   {
     key: INI_ENHANCED_WATER,

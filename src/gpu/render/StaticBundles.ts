@@ -17,8 +17,21 @@ export interface BundleRecorder {
   /** Sort key so recorded draws share pipeline/material state. */
   sortKey(mesh: Mesh): number;
   createEncoder(label: string): GPURenderBundleEncoder;
-  /** Record one draw; 'pending' when its pipeline is still compiling. */
-  recordDraw(encoder: GPURenderBundleEncoder, mesh: Mesh, objectIndex: number): 'drawn' | 'pending' | 'skipped';
+  /**
+   * Record one draw; 'pending' when its pipeline is still compiling. With a
+   * `variant`, the draw for that alternate pass (see recordVariant).
+   */
+  recordDraw(encoder: GPURenderBundleEncoder, mesh: Mesh, objectIndex: number, variant?: string): 'drawn' | 'pending' | 'skipped';
+}
+
+/** A group's bundle for one alternate pass, recorded only when asked for. */
+interface VariantBundle {
+  bundle: GPURenderBundle | null;
+  drawCount: number;
+  tokens: (object | null)[];
+  dirty: boolean;
+  pending: number;
+  recordedWith: unknown[];
 }
 
 interface BundleGroup {
@@ -34,6 +47,8 @@ interface BundleGroup {
   /** Draws left out of the last recording because their pipeline was compiling. */
   pending: number;
   readonly sphere: Sphere;
+  /** Alternate-pass bundles by variant name. */
+  readonly variants: Map<string, VariantBundle>;
 }
 
 const _box = new Box3();
@@ -115,6 +130,49 @@ export class StaticBundles {
     this.pendingDraws = pendingDraws;
   }
 
+  /**
+   * Record (when stale) the bundles of an alternate pass, `variant`, for the
+   * groups in `filter`: the same meshes drawn another way (another pipeline
+   * per mesh), for a pass that needs them only some frames. A variant bundle
+   * is re-recorded when the group's main bundle was, when its own draws were
+   * still compiling, or when `dependencies` change.
+   */
+  recordVariant(variant: string, recorder: BundleRecorder, dependencies: readonly unknown[], filter?: ReadonlySet<string | number>): void {
+    for (const group of this.groups.values()) {
+      if (filter && !filter.has(group.key)) continue;
+      let entry = group.variants.get(variant);
+      const stale = !entry || entry.dirty || !entry.bundle
+        || entry.tokens.length !== group.tokens.length || entry.tokens.some((t, i) => t !== group.tokens[i])
+        || dependencies.length !== entry.recordedWith.length || dependencies.some((d, i) => d !== entry!.recordedWith[i]);
+      if (!stale) continue;
+      const encoder = recorder.createEncoder(`bundle:${group.key}:${variant}`);
+      let drawn = 0;
+      let pending = 0;
+      const order = group.meshes.map((mesh, i) => ({ mesh, index: group.firstObject + i, key: recorder.sortKey(mesh) }));
+      order.sort((a, b) => a.key - b.key);
+      for (const { mesh, index } of order) {
+        const result = recorder.recordDraw(encoder, mesh, index, variant);
+        if (result === 'drawn') drawn++;
+        else if (result === 'pending') pending++;
+      }
+      entry = { bundle: encoder.finish({ label: `bundle:${group.key}:${variant}` }), drawCount: drawn, tokens: [...group.tokens], dirty: pending > 0, pending, recordedWith: [...dependencies] };
+      group.variants.set(variant, entry);
+    }
+  }
+
+  /** An alternate pass's recorded bundles for the visible groups (as visible()). */
+  visibleVariant(variant: string, frustum: Frustum, filter?: ReadonlySet<string | number>): GPURenderBundle[] {
+    const result: GPURenderBundle[] = [];
+    for (const group of this.groups.values()) {
+      if (filter && !filter.has(group.key)) continue;
+      const entry = group.variants.get(variant);
+      if (!entry?.bundle || entry.drawCount === 0) continue;
+      if (group.sphere.radius >= 0 && !frustum.intersectsSphere(group.sphere)) continue;
+      result.push(entry.bundle);
+    }
+    return result;
+  }
+
   /** Bundles whose group bounds intersect the frustum (and pass the optional filter). */
   visible(frustum: Frustum, filter?: ReadonlySet<string | number>): GPURenderBundle[] {
     const result: GPURenderBundle[] = [];
@@ -157,6 +215,7 @@ export class StaticBundles {
         dirty: true,
         pending: 0,
         sphere: new Sphere(),
+        variants: new Map(),
       };
       _box.makeEmpty();
       for (const mesh of meshes) {
