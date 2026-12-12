@@ -91,6 +91,11 @@ export class KEYObject {
     }
   }
 
+  /** Keys of one resource type, straight from the key table (no BIF reads). */
+  getKeysByResType(resType: number): IKEYEntry[] {
+    return this.keys.filter((key) => key.resType == resType);
+  }
+
   getFileLabel(index = 0){
     for(let i = 0; i < this.keys.length; i++){
       if(index == this.keys[i].resId)
@@ -128,7 +133,7 @@ export class KEYObject {
   async getFileBuffer(key: IKEYEntry): Promise<Uint8Array>{
     if(!key){ return new Uint8Array(0); }
 
-    const bif: BIFObject = BIFManager.bifs.get(KEYObject.getBIFIndex(key.resId));
+    const bif: BIFObject = await BIFManager.getBIF(KEYObject.getBIFIndex(key.resId));
     if(!bif){ return new Uint8Array(0); }
 
     const buffer = await bif.getResourceBuffer(bif.getResourceById(key.resId));

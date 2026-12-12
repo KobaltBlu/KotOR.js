@@ -191,11 +191,12 @@ export class MenuGalaxyMap extends GameMenu {
     this.LBL_PLANETNAME.setText(planet.getName());
     this.LBL_DESC.setText(planet.getDescription());
 
-    if(Planetary.models.has(planet.model)){
+    Planetary.getModel(planet.model).then((mdl) => {
+      // Still showing this planet once the model is ready?
+      if(!mdl || this.currentPlanet !== planetIndex){ return; }
       this._3dViewPlanet.removeModel(this._3dViewPlanetModel);
       this._3dViewPlanetModel?.dispose();
       this._3dViewPlanetModel = undefined;
-      const mdl = Planetary.models.get(planet.model);
       GameModels.create(mdl, {
         context: this._3dViewPlanet
       }).then((model: GpuOdysseyModel) => {
@@ -232,7 +233,7 @@ export class MenuGalaxyMap extends GameMenu {
 
         TextureLoader.LoadQueue();
       });
-    }
+    });
 
     this.currentPlanet = planetIndex;
   }

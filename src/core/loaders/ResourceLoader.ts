@@ -9,6 +9,10 @@ import { RIMManager } from "@core/managers/RIMManager";
 import { IRIMResource } from "@core/interface/resource/IRIMResource";
 import { IERFResource } from "@core/interface/resource/IERFResource";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import { BIFManager } from "@core/managers/BIFManager";
+import { KEYObject } from "@core/resource/KEYObject";
+import { IKEYEntry } from "@core/interface/resource/IKEYEntry";
+import { IBIFResource } from "@core/interface/resource/IBIFResource";
 
 /** Duck-type archives so cross-bundle ERF/RIM instances (Forge externals) still cache. */
 function isRIMArchive(archive: any): archive is RIMObject {
@@ -59,6 +63,24 @@ export class ResourceLoader {
   };
   static ModuleArchives: (RIMObject | ERFObject)[] = [];
 
+  /** Resource types read synchronously at runtime (loadCachedResource), so kept in memory. */
+  static readonly TemplateTypes: number[] = [
+    ResourceTypes['ncs'], ResourceTypes['utc'], ResourceTypes['uti'],
+    ResourceTypes['utd'], ResourceTypes['utp'], ResourceTypes['uts'],
+    ResourceTypes['ute'], ResourceTypes['utt'], ResourceTypes['utw'],
+    ResourceTypes['utm'], ResourceTypes['dlg'], ResourceTypes['ssf'],
+  ];
+
+  /** Override files known by name but not read yet: resType -> resref -> path. */
+  static OverrideFiles: Map<number, Map<string, string>> = new Map();
+
+  /** Note an override file so loadResource reads it on first request. */
+  static registerOverrideFile(resId: number, resRef: string, file: string){
+    let byRef = ResourceLoader.OverrideFiles.get(resId);
+    if(!byRef){ byRef = new Map(); ResourceLoader.OverrideFiles.set(resId, byRef); }
+    byRef.set(resRef.toLocaleLowerCase(), file);
+  }
+
   static InitCache(){
     const resourceTypes = Object.values(ResourceTypes).filter( t => typeof t === 'number' && t < 0xFFFF ) as number[];
     for(let i = 0; i < resourceTypes.length; i++){
@@ -77,23 +99,57 @@ export class ResourceLoader {
 
   static async InitGlobalCache(){
     ResourceLoader.ClearCache(CacheScope.GLOBAL);
-    const cacheableTemplates = [
-      ResourceTypes['ncs'], ResourceTypes['utc'], ResourceTypes['uti'],
-      ResourceTypes['utd'], ResourceTypes['utp'], ResourceTypes['uts'],
-      ResourceTypes['ute'], ResourceTypes['utt'], ResourceTypes['utw'],
-      ResourceTypes['utm'], ResourceTypes['dlg'], ResourceTypes['ssf'],
-    ];
+    const cacheableTemplates = ResourceLoader.TemplateTypes;
 
     console.log('Caching Types:', cacheableTemplates);
 
     const scope = ResourceLoader.CacheScopes[CacheScope.GLOBAL];
     const keys = KEYManager.Key.keys.filter( k => cacheableTemplates.includes(k.resType) );
-    await Promise.all(keys.map(async (key) => {
-      const buffer = await KEYManager.Key.getFileBuffer(key);
-      scope.get(key.resType).set(
-        key.resRef.toLocaleLowerCase(),
-        buffer
-      );
+    await ResourceLoader.readKeyBuffers(keys, (key, buffer) => {
+      scope.get(key.resType).set(key.resRef.toLocaleLowerCase(), buffer);
+    });
+  }
+
+  /**
+   * Read many key table resources at once. Keys are grouped by BIF; when most of a BIF
+   * is wanted it is read in one sequential read and sliced, otherwise each resource is
+   * read on its own. Each buffer handed to onBuffer is its own copy starting at byte 0.
+   */
+  static async readKeyBuffers(keys: IKEYEntry[], onBuffer: (key: IKEYEntry, buffer: Uint8Array) => void): Promise<void> {
+    const byBif = new Map<number, IKEYEntry[]>();
+    for(const key of keys){
+      const bifIndex = KEYObject.getBIFIndex(key.resId);
+      let list = byBif.get(bifIndex);
+      if(!list){ list = []; byBif.set(bifIndex, list); }
+      list.push(key);
+    }
+
+    await Promise.all([...byBif].map(async ([bifIndex, bifKeys]) => {
+      const bif = await BIFManager.getBIF(bifIndex);
+      if(!bif) return;
+
+      const entries: { key: IKEYEntry, res: IBIFResource }[] = [];
+      let wantedBytes = 0;
+      for(const key of bifKeys){
+        const res = bif.getResourceById(key.resId);
+        if(!res || !res.size) continue;
+        entries.push({ key, res });
+        wantedBytes += res.size;
+      }
+      if(!entries.length) return;
+
+      const fileSize = KEYManager.Key.bifs[bifIndex]?.fileSize || 0;
+      if(fileSize && wantedBytes * 2 >= fileSize){
+        const data = await bif.readAll();
+        for(const { key, res } of entries){
+          // Copy, don't view: readers assume their buffer starts at byte 0.
+          onBuffer(key, data.slice(res.offset, res.offset + res.size));
+        }
+      }else{
+        await Promise.all(entries.map(async ({ key, res }) => {
+          onBuffer(key, await bif.getResourceBuffer(res));
+        }));
+      }
     }));
   }
 
@@ -159,6 +215,21 @@ export class ResourceLoader {
     let data = ResourceLoader.getCache(resId, resRef);
     if(data){
       return data;
+    }
+
+    // Override files registered by name: read on first use, then cached.
+    const overrideFile = ResourceLoader.OverrideFiles.get(resId)?.get(resRef);
+    if(overrideFile){
+      try{
+        data = await GameFileSystem.readFile(overrideFile);
+      }catch(e){
+        console.error('ResourceLoader: failed to read override file', overrideFile, e);
+      }
+      if(data && data.length){
+        ResourceLoader.setCache(CacheScope.OVERRIDE, resId, resRef, data);
+        ResourceLoader.OverrideFiles.get(resId)?.delete(resRef);
+        return data;
+      }
     }
 
     // data = await this.searchLocal(resId, resRef);

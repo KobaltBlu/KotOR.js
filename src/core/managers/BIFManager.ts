@@ -33,6 +33,21 @@ export class BIFManager {
       onComplete(undefined);
   }
 
+  /** The BIF at a key table index, with its resource table read (reads it on first use). */
+  static async getBIF(index: number): Promise<BIFObject | undefined> {
+    const bif = BIFManager.bifs.get(index);
+    if(!bif) return undefined;
+    if(!bif.loaded){
+      try{
+        await bif.load();
+      }catch(e){
+        console.error('BIFManager.getBIF: failed to read', bif.resourceDiskInfo?.path, e);
+        return undefined;
+      }
+    }
+    return bif;
+  }
+
   static GetBIFByName(name: string): BIFObject{
     return BIFManager.bifs.get(BIFManager.bifIndexes.get(name));
   }

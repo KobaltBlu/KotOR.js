@@ -206,6 +206,10 @@ export class MenuSaveLoad extends GameMenu {
     super.show();
     this.selectedControl = this.LB_GAMES;
     this.reloadSaves();
+    if(!SaveGame.allNFORequested()){
+      // Save names, times and sort order come from savenfo.res: refresh once read.
+      SaveGame.loadAllNFO().then(() => this.reloadSaves());
+    }
 
     const tlk = GameState.TLKManager;
     if (this.mode === MenuSaveLoadMode.SAVEGAME) {

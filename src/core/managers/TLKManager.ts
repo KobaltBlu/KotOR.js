@@ -83,10 +83,14 @@ export class TLKManager {
   static TLKStrings: TLKString[] = [];
   static TLKObject: TLKObject;
 
-  static async LoadTalkTable(): Promise<TLKObject> {
+  /**
+   * @param lazy - build each string the first time it is read instead of all up front.
+   * The game uses this; tools that scan or edit the whole table load eagerly.
+   */
+  static async LoadTalkTable(lazy: boolean = false): Promise<TLKObject> {
     const buffer = await GameFileSystem.readFile('dialog.tlk');
     TLKManager.TLKObject = new TLKObject();
-    TLKManager.TLKObject.loadFromBuffer(buffer);
+    TLKManager.TLKObject.loadFromBuffer(buffer, { lazy });
     TLKManager.TLKStrings = TLKManager.TLKObject.TLKStrings;
     return TLKManager.TLKObject;
   }
@@ -107,6 +111,7 @@ export class TLKManager {
    * @param options Search options (see TLKSearchOptions).
    */
   static Search(query: string, options: TLKSearchOptions = {}): TLKSearchResult[] {
+    TLKManager.TLKObject?.materializeAll();
     return searchTLKStrings(TLKManager.TLKStrings, query, options);
   }
 

@@ -5,6 +5,7 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { textureSize } from "@engine/loaders/textureSize";
+import { BootTimeline } from "@core/utility/BootTimeline";
 import type { GuiSolidQuad, GuiSprite } from "@engine/gui/GuiDrawState";
 
 /**
@@ -136,6 +137,7 @@ export class LegalScreenManager {
     this.backPlane.visible = false;
     window.dispatchEvent(new Event('resize'));
     GameState.MenuManager.MainMenu.Start();
+    BootTimeline.finish('main menu');
     EngineModeController.SetEngineMode(EngineMode.GUI);
     GameState.State = EngineState.RUNNING;
     AudioEngine.Unmute(AudioEngineChannel.ALL);

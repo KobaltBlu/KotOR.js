@@ -21,7 +21,12 @@ export class RIMManager {
 
   static RIMs: Map<string, RIMObject> = new Map();
 
-  static async Load(){
+  /**
+   * Open the RIMs in rims/.
+   * @param only - open just these (by name, no extension) and leave the rest for
+   * LoadRemaining. Omit to open them all.
+   */
+  static async Load(only?: string[]){
     
     try{
       const filenames = await GameFileSystem.readdir('rims');
@@ -38,7 +43,9 @@ export class RIMManager {
         return file_obj.ext == 'rim';
       });
 
-      await Promise.all(rims.map(async (rimObj) => {
+      const wanted = only ? new Set(only.map((n) => n.toLowerCase())) : undefined;
+      RIMManager.#remaining = wanted ? rims.filter((r) => !wanted.has(r.name.toLowerCase())) : [];
+      await Promise.all(rims.filter((r) => !wanted || wanted.has(r.name.toLowerCase())).map(async (rimObj) => {
         try{
           const rim = await RIMManager.LoadRIMObject(rimObj);
           rim.group = 'RIMs';
@@ -50,6 +57,22 @@ export class RIMManager {
       console.warn('RIMManager.Load', err);
     }
 
+  }
+
+  static #remaining: IRIMObject[] = [];
+
+  /** Open the RIMs Load skipped. */
+  static async LoadRemaining(){
+    const rims = RIMManager.#remaining;
+    RIMManager.#remaining = [];
+    await Promise.all(rims.map(async (rimObj) => {
+      try{
+        const rim = await RIMManager.LoadRIMObject(rimObj);
+        rim.group = 'RIMs';
+      }catch(e){
+        console.error(e);
+      }
+    }));
   }
 
   static async LoadRIMObject( rimObj: IRIMObject ){

@@ -125,14 +125,17 @@ export class GameRuntimeBootstrap {
     }
   }
 
-  static queueIntro(): void {
+  static queuePreloadTextures(): void {
     TextureLoader.enQueue(GameState.preloadTextures,
       undefined,
       TextureType.TEXTURE
     );
+  }
 
+  /** Queue the intro movies; false when none play (Skip Intro). */
+  static queueIntroMovies(): boolean {
     // Skip Intro (GUI Options): no logo movies and no legal screen.
-    if(getSkipIntro()) return;
+    if(getSkipIntro()) return false;
 
     // BeginIntro: K1 queues leclogo/biologo/legal BIKs; TSL queues
     // leclogo/obsidianent then legal screen texture, not a Legal movie.
@@ -140,10 +143,13 @@ export class GameRuntimeBootstrap {
       GameState.VideoManager.queueMovie('leclogo', true);
       GameState.VideoManager.queueMovie('biologo', true);
       GameState.VideoManager.queueMovie('legal', true);
+      return true;
     }else if(GameState.GameKey == GameEngineType.TSL){
       GameState.VideoManager.queueMovie('leclogo', true);
       GameState.VideoManager.queueMovie('obsidianent', true);
+      return true;
     }
+    return false;
   }
 
   /**

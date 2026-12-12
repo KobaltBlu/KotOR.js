@@ -2,7 +2,86 @@ import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { KEYManager } from "@core/managers/KEYManager";
-import { IBIFResource } from "@core/interface/resource/IBIFResource";
+import { CacheScope } from "@core/enums/resource/CacheScope";
+
+/**
+ * A table map that holds the raw 2DA bytes and parses a table the first time it is asked
+ * for. `get` and `has` stay synchronous. Anything that walks every table (size, keys,
+ * values, entries, forEach, for...of) parses them all first, so it sees the same thing an
+ * eagerly filled map would.
+ */
+export class LazyTwoDAMap extends Map<string, TwoDAObject> {
+
+  #raw: Map<string, Uint8Array> = new Map();
+
+  /** Register a table's bytes without parsing them. */
+  setRaw(resRef: string, data: Uint8Array): void {
+    super.delete(resRef);
+    this.#raw.set(resRef, data);
+  }
+
+  get(resRef: string): TwoDAObject | undefined {
+    const table = super.get(resRef);
+    if(table || !this.#raw.has(resRef)) return table;
+    return this.#parse(resRef);
+  }
+
+  has(resRef: string): boolean {
+    return super.has(resRef) || this.#raw.has(resRef);
+  }
+
+  set(resRef: string, table: TwoDAObject): this {
+    this.#raw.delete(resRef);
+    return super.set(resRef, table);
+  }
+
+  delete(resRef: string): boolean {
+    const hadRaw = this.#raw.delete(resRef);
+    return super.delete(resRef) || hadRaw;
+  }
+
+  clear(): void {
+    this.#raw.clear();
+    super.clear();
+  }
+
+  get size(): number {
+    return super.size + this.#raw.size;
+  }
+
+  /** Parse every table that hasn't been parsed yet. */
+  materializeAll(): void {
+    for(const resRef of [...this.#raw.keys()]){
+      this.#parse(resRef);
+    }
+  }
+
+  keys(): MapIterator<string> { this.materializeAll(); return super.keys(); }
+  values(): MapIterator<TwoDAObject> { this.materializeAll(); return super.values(); }
+  entries(): MapIterator<[string, TwoDAObject]> { this.materializeAll(); return super.entries(); }
+  [Symbol.iterator](): MapIterator<[string, TwoDAObject]> { return this.entries(); }
+  forEach(callback: (value: TwoDAObject, key: string, map: Map<string, TwoDAObject>) => void, thisArg?: any): void {
+    this.materializeAll();
+    super.forEach(callback, thisArg);
+  }
+
+  #parse(resRef: string): TwoDAObject | undefined {
+    const raw = this.#raw.get(resRef);
+    this.#raw.delete(resRef);
+    // Override files win over the copy from the key table.
+    const override = ResourceLoader.CacheScopes[CacheScope.OVERRIDE]?.get(ResourceTypes['2da'])?.get(resRef);
+    const data = override || raw;
+    if(!data) return undefined;
+    try{
+      const table = new TwoDAObject(data);
+      super.set(resRef, table);
+      return table;
+    }catch(e){
+      console.error('TwoDAManager: failed to parse', resRef, e);
+      return undefined;
+    }
+  }
+}
 
 /**
  * TwoDAManager class.
@@ -15,24 +94,33 @@ import { IBIFResource } from "@core/interface/resource/IBIFResource";
  */
 export class TwoDAManager {
 
-  static datatables: Map<string, TwoDAObject> = new Map();
+  static datatables: Map<string, TwoDAObject> = new LazyTwoDAMap();
 
+  /** Load one table (override first) into datatables. */
+  static async LoadTable(resRef: string): Promise<TwoDAObject | undefined> {
+    try{
+      const d = await ResourceLoader.loadResource(ResourceTypes['2da'], resRef);
+      if(!d) return undefined;
+      const table = new TwoDAObject(d);
+      TwoDAManager.datatables.set(resRef, table);
+      return table;
+    }catch(e){
+      console.error(e);
+      return undefined;
+    }
+  }
+
+  /**
+   * Register every 2DA in the key table. The bytes are read up front (one read per BIF)
+   * but each table is only parsed the first time something asks for it.
+   */
   static async Load2DATables(){
-    TwoDAManager.datatables = new Map();
-    const resources: IBIFResource[] = KEYManager.Key.getFilesByResType(ResourceTypes['2da']);
-    
-    await Promise.all(resources.map(async (res) => {
-      const key = KEYManager.Key.getFileKeyByRes(res);
-      if(!key) return;
-      //Load 2da's with the resource loader so it can pick up ones in the override folder
-      try{
-        const d = await ResourceLoader.loadResource(ResourceTypes['2da'], key.resRef);
-        TwoDAManager.datatables.set(key.resRef, new TwoDAObject(d));
-      }catch(e){
-        console.error(e);
-      }
-    }));
-
+    const tables = new LazyTwoDAMap();
+    const keys = KEYManager.Key.getKeysByResType(ResourceTypes['2da']);
+    await ResourceLoader.readKeyBuffers(keys, (key, buffer) => {
+      tables.setRaw(key.resRef, buffer);
+    });
+    TwoDAManager.datatables = tables;
   }
 
 }

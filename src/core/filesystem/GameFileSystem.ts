@@ -56,6 +56,13 @@ const spleep = (time: number = 0) => {
  */
 export class GameFileSystem {
 
+  /** Running counts of opens / reads / bytes, for boot measurement. */
+  static ioStats = { opens: 0, reads: 0, bytes: 0 };
+
+  static resetIOStats(): void {
+    GameFileSystem.ioStats = { opens: 0, reads: 0, bytes: 0 };
+  }
+
   private static normalizePath(filepath: string){
     filepath = String(filepath ?? '').trim();
     filepath = filepath.replace(/\\/g, '/');
@@ -92,6 +99,7 @@ export class GameFileSystem {
 
   //filepath should be relative to the rootDirectoryPath or ApplicationProfile.directory
   static async open(filepath: string, mode: 'r'|'w' = 'r'): Promise<any> {
+    GameFileSystem.ioStats.opens++;
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
       return new Promise<number>( (resolve, reject) => {
         fs.open(path.join(ApplicationProfile.directory, filepath), (err, fd) => {
@@ -142,6 +150,8 @@ export class GameFileSystem {
   }
 
   static async read(handle: FileSystemFileHandle|number, output: Uint8Array, offset: number, length: number, position: number){
+    GameFileSystem.ioStats.reads++;
+    GameFileSystem.ioStats.bytes += length;
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
       return new Promise<Uint8Array>( (resolve, reject) => {
         fs.read(handle as number, output, offset, length, position, (err, bytes, buffer) => {
@@ -195,14 +205,16 @@ export class GameFileSystem {
 
   //filepath should be relative to the rootDirectoryPath or ApplicationProfile.directory
   static async readFile(filepath: string, options: any = {}): Promise<Uint8Array> {
-    // console.log('readFile', filepath);
+    GameFileSystem.ioStats.reads++;
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
+      GameFileSystem.ioStats.opens++;
       return new Promise<Uint8Array>( (resolve, reject) => {
         fs.readFile(path.join(ApplicationProfile.directory, filepath), options, (err, buffer) => {
           if(err){
             reject(err);
             return;
           }
+          GameFileSystem.ioStats.bytes += buffer.length;
           resolve(new Uint8Array(buffer));
         })
       });
@@ -211,7 +223,9 @@ export class GameFileSystem {
       if(!file) throw new Error('Failed to read file');
       
       let handle = await file.getFile();
-      return new Uint8Array( await handle.arrayBuffer() );
+      const bytes = new Uint8Array( await handle.arrayBuffer() );
+      GameFileSystem.ioStats.bytes += bytes.length;
+      return bytes;
     }
   }
 
