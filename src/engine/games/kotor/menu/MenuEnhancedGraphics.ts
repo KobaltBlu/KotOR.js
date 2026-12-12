@@ -1,13 +1,14 @@
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
-import type { GUIListBox, GUILabel, GUIButton, GUIControl } from "@engine/gui";
+import type { GUIListBox, GUILabel, GUIButton, GUIControl, GUIDropDown } from "@engine/gui";
 import { ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
-import { GUI_MOVETO_NONE_ID } from "@engine/gui/guiControlSchema";
+import { GUI_MOVETO_NONE_ID, ensureGuiTypeNests, isTslGuiGame } from "@engine/gui/guiControlSchema";
+import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import {
   cloneGuiControl, filterGuiControls, findGuiControl, getGuiControlExtent, getGuiControlsField,
   getMaxGuiControlId, setGuiControlExtent, setGuiControlId, setGuiControlTag, setGuiMoveTo,
@@ -38,18 +39,17 @@ export const ENHANCED_GRAPHICS_TITLE = 'Enhanced Graphics';
 
 export const OPTIONS_TAG = 'LB_OPTIONS';
 export const DESC_TAG = 'LB_DESC';
-/** The advanced options' texture quality selector becomes the category selector. */
+/** The advanced options' texture quality button becomes the category drop-down. */
 const CATEGORY_SOURCE = 'BTN_TEXQUAL';
-export const CATEGORY_TAG = 'BTN_CATEGORY';
-/** Its anti-aliasing selector becomes the preset selector. */
+export const CATEGORY_TAG = 'DD_CATEGORY';
+/** Its anti-aliasing button becomes the preset drop-down. */
 const PRESET_SOURCE = 'BTN_ANTIALIAS';
-export const PRESET_TAG = 'BTN_PRESET';
+export const PRESET_TAG = 'DD_PRESET';
 
-/** Controls kept from the advanced graphics options layout. */
+/** Controls kept from the advanced graphics options layout (the selector arrows are copied for the rows first). */
 const KEEP_CONTROLS = new Set([
   'LBL_TITLE', DESC_TAG, 'BTN_DEFAULT', 'BTN_CANCEL', 'BTN_BACK',
-  CATEGORY_SOURCE, `${CATEGORY_SOURCE}LEFT`, `${CATEGORY_SOURCE}RIGHT`,
-  PRESET_SOURCE, `${PRESET_SOURCE}LEFT`, `${PRESET_SOURCE}RIGHT`,
+  CATEGORY_SOURCE, PRESET_SOURCE,
 ]);
 
 /** Where the menu's parts go, in the layout's own pixels. */
@@ -60,7 +60,7 @@ export interface EnhancedGraphicsLayout {
   details?: { left: number; width: number };
   /** Top of both columns; the bottom stays where the layout's description list ends. */
   contentTop: number;
-  /** Vertical centre of the category and preset selectors. */
+  /** Vertical centre of the category and preset drop-downs. */
   stripCentre: number;
   /** Height of an option row. */
   rowHeight: number;
@@ -70,9 +70,9 @@ export interface EnhancedGraphicsLayout {
 const DISABLED_DIM = 0.45;
 /** A changed row's text: the key mapper's colour for a binding not yet kept. */
 const CHANGED_COLOR = { r: 0.95, g: 0, b: 0.85 };
-/** Height of the text button between a selector's arrows. */
+/** Height of the category and preset drop-downs. */
 const STRIP_BUTTON_HEIGHT = 28;
-/** Gap kept between the category selector's arrows and the preset selector's. */
+/** Gap kept between the category drop-down and the preset drop-down. */
 const STRIP_INSET = 8;
 
 /** One option's state while the menu is open. */
@@ -106,21 +106,14 @@ function placeList(list: GFFStruct, extent: { left: number; top: number; width: 
   setGuiControlExtent(bar, { left: barExtent.left + shift, top: extent.top, height: extent.height });
 }
 
-/** Clear the 32px border the left arrows carry, which would inset their art to nothing. */
-function clearArrowBorder(arrow: GFFStruct): void {
-  for(const label of ['BORDER', 'HILIGHT']){
-    arrow.getFieldByLabel(label)?.getChildStructs()[0]?.getFieldByLabel('DIMENSION')?.setValue(0);
-  }
-}
-
 /**
  * MenuEnhancedGraphics class.
  *
  * Code-only menu for the graphics features the original game does not have,
  * and a switch for each of the original's screen effects. Built on the
- * advanced graphics options it opens from: their texture quality selector
- * picks the category and their anti-aliasing selector a preset, across the
- * top; below, the options as checkbox rows (the feedback options' rows) or
+ * advanced graphics options it opens from: drop-downs made from their
+ * texture quality and anti-aliasing buttons pick the category and a preset,
+ * across the top; below, the options as checkbox rows (the feedback options' rows) or
  * selector rows (the advanced options' arrows), and beside them what the
  * pointed-at option does, what the original game used and what it costs.
  *
@@ -138,12 +131,8 @@ export class MenuEnhancedGraphics extends GameMenu {
   BTN_DEFAULT: GUIButton;
   BTN_CANCEL: GUIButton;
   BTN_BACK: GUIButton;
-  BTN_CATEGORY: GUIButton;
-  BTN_CATEGORYLEFT: GUIButton;
-  BTN_CATEGORYRIGHT: GUIButton;
-  BTN_PRESET: GUIButton;
-  BTN_PRESETLEFT: GUIButton;
-  BTN_PRESETRIGHT: GUIButton;
+  DD_CATEGORY: GUIDropDown;
+  DD_PRESET: GUIDropDown;
 
   /** The GUI whose options list supplies the list and its checkbox rows. */
   checkboxGui = 'optfeedback';
@@ -209,9 +198,9 @@ export class MenuEnhancedGraphics extends GameMenu {
     const height = bottom - layout.contentTop;
 
     // The top strip: category over the options, preset over the details.
-    this.placeSelector(gff, CATEGORY_SOURCE, CATEGORY_TAG, { left: layout.options.left, width: layout.options.width - STRIP_INSET }, layout.stripCentre);
+    this.placeDropDown(gff, CATEGORY_SOURCE, CATEGORY_TAG, { left: layout.options.left, width: layout.options.width - STRIP_INSET }, layout.stripCentre);
     const details = layout.details ?? (desc ? getGuiControlExtent(desc) : { left: 330, width: 256 });
-    this.placeSelector(gff, PRESET_SOURCE, PRESET_TAG, { left: details.left + STRIP_INSET, width: details.width - 2 * STRIP_INSET }, layout.stripCentre);
+    this.placeDropDown(gff, PRESET_SOURCE, PRESET_TAG, { left: details.left + STRIP_INSET, width: details.width - 2 * STRIP_INSET }, layout.stripCentre);
 
     if(desc) placeList(desc, { left: details.left, width: details.width, top: layout.contentTop, height });
 
@@ -233,30 +222,22 @@ export class MenuEnhancedGraphics extends GameMenu {
     }
   }
 
-  /** Lay a selector (text button between two arrows) across `span`, centred on `centre`. */
-  private placeSelector(gff: GFFObject, source: string, tag: string, span: { left: number; width: number }, centre: number): void {
+  /**
+   * Turn the `source` button into a drop-down across `span`, centred on
+   * `centre`. Its border is empty in both games (the panel art frames it), so
+   * the drop-down takes the game's option button border.
+   */
+  private placeDropDown(gff: GFFObject, source: string, tag: string, span: { left: number; width: number }, centre: number): void {
     const button = findGuiControl(gff, source);
-    const left = findGuiControl(gff, `${source}LEFT`);
-    const right = findGuiControl(gff, `${source}RIGHT`);
-    if(!button || !left || !right) return;
+    if(!button) return;
     setGuiControlTag(button, tag);
-    setGuiControlTag(left, `${tag}LEFT`);
-    setGuiControlTag(right, `${tag}RIGHT`);
-    clearArrowBorder(left);
-    clearArrowBorder(right);
-    // In their own GUI the arrows hang off the selector's button; here they sit on the panel beside it.
-    for(const arrow of [left, right]){
-      for(const label of ['Obj_Parent', 'Obj_ParentID']){
-        arrow.getFieldByLabel(label)?.setValue(button.getFieldByLabel(label)?.getValue());
-      }
-    }
-    const arrow = getGuiControlExtent(right);
-    const arrowTop = Math.round(centre - arrow.height / 2);
-    setGuiControlExtent(left, { left: span.left, top: arrowTop });
-    setGuiControlExtent(right, { left: span.left + span.width - arrow.width, top: arrowTop });
+    button.getFieldByLabel('CONTROLTYPE')?.setValue(GUIControlType.DropDown);
+    ensureGuiTypeNests(button, GUIControlType.DropDown, { includeInnerOffsetY: isTslGuiGame(GameState.GameKey) });
+    button.getFieldByLabel('TEXT')?.getChildStructs()[0]?.getFieldByLabel('ALIGNMENT')
+      ?.setValue(GUIControlAlignment.HorizontalLeft | GUIControlAlignment.VerticalCenter);
     setGuiControlExtent(button, {
-      left: span.left + arrow.width,
-      width: span.width - 2 * arrow.width,
+      left: span.left,
+      width: span.width,
       top: Math.round(centre - STRIP_BUTTON_HEIGHT / 2),
       height: STRIP_BUTTON_HEIGHT,
     });
@@ -302,21 +283,23 @@ export class MenuEnhancedGraphics extends GameMenu {
     this.BTN_BACK.addEventListener('hover', () => this.describeText('OK', ['Keeps the changes.']));
     this.BTN_CANCEL.addEventListener('hover', () => this.describeText('Cancel', ['Puts every option back as it was when this menu opened.']));
 
-    const describeCategory = () => this.describeText(
-      ENHANCED_GRAPHICS_CATEGORIES[this.category],
-      ['The group of options listed below. The arrows (or the bumpers) step through the groups.'],
-    );
-    for(const control of [this.BTN_CATEGORY, this.BTN_CATEGORYLEFT, this.BTN_CATEGORYRIGHT]){
-      control?.addEventListener('hover', describeCategory);
+    const category = this.DD_CATEGORY;
+    if(category){
+      category.setItems(ENHANCED_GRAPHICS_CATEGORIES.map((label) => ({ label })), this.category);
+      category.onChange = (index) => this.setCategory(index);
+      category.onItemHover = (index) => this.describeCategory(index);
+      category.addEventListener('hover', () => { if(!category.isOpen) this.describeCategory(this.category); });
     }
-    this.BTN_CATEGORYLEFT?.addEventListener('click', (e) => { e.stopPropagation(); this.stepCategory(-1); });
-    this.BTN_CATEGORYRIGHT?.addEventListener('click', (e) => { e.stopPropagation(); this.stepCategory(1); });
 
-    for(const control of [this.BTN_PRESET, this.BTN_PRESETLEFT, this.BTN_PRESETRIGHT]){
-      control?.addEventListener('hover', () => this.describePreset());
+    const preset = this.DD_PRESET;
+    if(preset){
+      preset.prefix = 'Preset: ';
+      preset.placeholder = 'Custom';
+      preset.setItems(ENHANCED_GRAPHICS_PRESETS.map((p) => ({ label: p.name, description: [p.description] })), this.currentPreset());
+      preset.onChange = (index) => this.applyPreset(index);
+      preset.onItemHover = (index) => this.describePreset(index);
+      preset.addEventListener('hover', () => { if(!preset.isOpen) this.describePreset(); });
     }
-    this.BTN_PRESETLEFT?.addEventListener('click', (e) => { e.stopPropagation(); this.stepPreset(-1); });
-    this.BTN_PRESETRIGHT?.addEventListener('click', (e) => { e.stopPropagation(); this.stepPreset(1); });
 
     const list = this.LB_OPTIONS;
     if(list){
@@ -373,9 +356,12 @@ export class MenuEnhancedGraphics extends GameMenu {
   }
 
   stepCategory(by: number){
-    const next = stepOptionValue(this.category, by, ENHANCED_GRAPHICS_CATEGORIES.length);
-    if(next === this.category) return;
-    this.category = next;
+    this.setCategory(stepOptionValue(this.category, by, ENHANCED_GRAPHICS_CATEGORIES.length));
+  }
+
+  setCategory(index: number){
+    if(index === this.category || index < 0 || index >= ENHANCED_GRAPHICS_CATEGORIES.length) return;
+    this.category = index;
     GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
     this.updateList();
   }
@@ -385,12 +371,10 @@ export class MenuEnhancedGraphics extends GameMenu {
     return matchingPreset((option) => this.rows.find((row) => row.option === option)?.value ?? option.defaultValue);
   }
 
-  stepPreset(by: number){
-    const current = this.currentPreset();
-    const count = ENHANCED_GRAPHICS_PRESETS.length;
-    const next = current < 0 ? (by > 0 ? 0 : count - 1) : stepOptionValue(current, by, count);
-    if(next === current) return;
-    const preset = ENHANCED_GRAPHICS_PRESETS[next];
+  /** Set every option a preset covers (all but the Screen Effects) to the preset's value. */
+  applyPreset(index: number){
+    const preset = ENHANCED_GRAPHICS_PRESETS[index];
+    if(!preset) return;
     for(const row of this.rows){
       const value = preset.values[row.option.key];
       if(value !== undefined && presetCovers(row.option)) this.setRowValue(row, value, false);
@@ -469,26 +453,9 @@ export class MenuEnhancedGraphics extends GameMenu {
     }
     const count = this.changeCount();
     this.LBL_TITLE?.setText(count ? `${ENHANCED_GRAPHICS_TITLE} (${count} ${count === 1 ? 'change' : 'changes'})` : ENHANCED_GRAPHICS_TITLE);
-    this.BTN_CATEGORY?.setText(ENHANCED_GRAPHICS_CATEGORIES[this.category]);
-    this.showArrow(this.BTN_CATEGORYLEFT, this.category > 0);
-    this.showArrow(this.BTN_CATEGORYRIGHT, this.category < ENHANCED_GRAPHICS_CATEGORIES.length - 1);
-    const preset = this.currentPreset();
-    this.BTN_PRESET?.setText(this.presetText(preset));
-    this.showArrow(this.BTN_PRESETLEFT, preset !== 0);
-    this.showArrow(this.BTN_PRESETRIGHT, preset !== ENHANCED_GRAPHICS_PRESETS.length - 1);
-  }
-
-  /** The preset selector's text. */
-  protected presetText(preset: number): string {
-    return `Preset: ${ENHANCED_GRAPHICS_PRESETS[preset]?.name ?? 'Custom'}`;
-  }
-
-  /** The arrows hide at the ends, as the advanced options' do. */
-  private showArrow(arrow: GUIButton | undefined, usable: boolean){
-    if(!arrow) return;
-    arrow.disableSelection = !usable;
-    if(usable) arrow.show();
-    else arrow.hide();
+    this.DD_CATEGORY?.setSelectedIndex(this.category);
+    // No preset matches a mix of settings: the drop-down reads "Preset: Custom".
+    this.DD_PRESET?.setSelectedIndex(this.currentPreset());
   }
 
   /** What the option does, its original setting, its cost and any caveat. */
@@ -500,14 +467,22 @@ export class MenuEnhancedGraphics extends GameMenu {
     this.describeText(row.option.name ?? row.option.label, enhancedGraphicsDetails(row.option, this.frameBufferOn));
   }
 
-  describePreset(){
-    const preset = ENHANCED_GRAPHICS_PRESETS[this.currentPreset()];
+  describeCategory(index: number = this.category){
+    this.describeText(
+      ENHANCED_GRAPHICS_CATEGORIES[index] ?? '',
+      ['The group of options listed below. Pick one here, or step through them with the bumpers.'],
+    );
+  }
+
+  /** A preset's description: the one lit in the open list, else the one the settings match. */
+  describePreset(index: number = this.currentPreset()){
+    const preset = ENHANCED_GRAPHICS_PRESETS[index];
     this.describeText(
       `Preset: ${preset?.name ?? 'Custom'}`,
       [
         preset?.description ?? 'Your own mix of settings.',
         '',
-        'The arrows set every option except the Screen Effects at once: Original, Performance, Balanced, High or Ultra.',
+        'Choosing one sets every option except the Screen Effects at once: Original, Performance, Balanced, High or Ultra.',
       ],
     );
   }
@@ -571,22 +546,24 @@ export class MenuEnhancedGraphics extends GameMenu {
   triggerControllerBumperLPress(){
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerBumperLPress(); return; }
+    if(this.pageOverlay(-1)) return;
     this.stepCategory(-1);
   }
 
   triggerControllerBumperRPress(){
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerBumperRPress(); return; }
+    if(this.pageOverlay(1)) return;
     this.stepCategory(1);
   }
 
-  /** LB and RB sit on the category arrows they step through. */
+  /** LB and RB badge the category drop-down they step through. */
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
-    if(this.padTarget() !== this) return glyphs;
-    // Corner badges, like the tab bar's: the arrows sit between the title and the list.
-    this.addPadGlyph(glyphs, 'lb', this.BTN_CATEGORYLEFT);
-    this.addPadGlyph(glyphs, 'rb', this.BTN_CATEGORYRIGHT);
+    if(this.padTarget() !== this || this.overlay) return glyphs;
+    // Corner badges, like the tab bar's: the drop-down sits between the title and the list.
+    this.addPadGlyph(glyphs, 'lb', this.DD_CATEGORY);
+    this.addPadGlyph(glyphs, 'rb', this.DD_CATEGORY);
     for(const glyph of glyphs){
       if(glyph.button === 'lb' || glyph.button === 'rb') glyph.inside = true;
     }
