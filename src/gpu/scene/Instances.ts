@@ -30,6 +30,11 @@ export class Instances {
    * mesh is drawn, the renderer writes the arguments' other fields (index
    * count, first index, base vertex) and an instance count of 0 before any
    * compute job runs. The buffer needs INDIRECT and COPY_DST usage.
+   *
+   * Where indirect draws are off (Renderer.indirectDraws), the mesh draws
+   * `count` instances directly instead, and the buffer (with STORAGE usage)
+   * is bound at group 1 binding 2: the shader must skip instances at or past
+   * its u32 1, the GPU's count.
    */
   indirect: GPUBuffer | null = null;
   private externalCapacity = -1;

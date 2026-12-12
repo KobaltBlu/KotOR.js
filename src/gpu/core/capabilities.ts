@@ -10,6 +10,12 @@ export interface GPUCapabilities {
   readonly depth32Stencil8: boolean;
   /** firstInstance in indirect draws (per-object storage indexing). */
   readonly indirectFirstInstance: boolean;
+  /**
+   * drawIndirect / drawIndexedIndirect can be used. False on adapters whose
+   * driver hangs on them (see indirectDrawsHang); the renderer then culls on
+   * the CPU and turns GPU-counted instance draws into direct draws.
+   */
+  readonly indirectDraws: boolean;
   readonly maxTextureDimension2D: number;
   readonly maxTextureArrayLayers: number;
   readonly maxBindGroups: number;
@@ -27,6 +33,18 @@ export const OPTIONAL_FEATURES: readonly GPUFeatureName[] = [
 interface FeatureAndLimitSource {
   features?: Iterable<string>;
   limits?: object;
+  info?: { vendor?: string; architecture?: string };
+}
+
+/**
+ * True for adapters whose driver hangs the GPU (DXGI_ERROR_DEVICE_HUNG) on
+ * indirect draws: Intel Gen12 integrated graphics (Iris Xe, UHD 700) through
+ * Chrome's D3D12 backend, where Dawn turns them into ExecuteIndirect. Seen
+ * with valid commands and no validation errors, still with driver
+ * 32.0.101.7095; WebGPU exposes no driver version to narrow it further.
+ */
+export function indirectDrawsHang(info: { vendor?: string; architecture?: string } | undefined): boolean {
+  return info?.vendor === 'intel' && info.architecture === 'gen-12lp';
 }
 
 export function detectCapabilities(device: FeatureAndLimitSource, adapter?: FeatureAndLimitSource): GPUCapabilities {
@@ -49,6 +67,7 @@ export function detectCapabilities(device: FeatureAndLimitSource, adapter?: Feat
     textureCompressionBC: features.has('texture-compression-bc'),
     depth32Stencil8: features.has('depth32float-stencil8'),
     indirectFirstInstance: features.has('indirect-first-instance'),
+    indirectDraws: !indirectDrawsHang(adapter?.info),
     maxTextureDimension2D: limits.maxTextureDimension2D ?? 8192,
     maxTextureArrayLayers: limits.maxTextureArrayLayers ?? 256,
     maxBindGroups: limits.maxBindGroups ?? 4,

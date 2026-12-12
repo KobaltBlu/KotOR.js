@@ -84,7 +84,7 @@ describe("grass", () => {
     });
     const bindings = reflectBindings(source).filter((b) => b.group > 0).map((b) => `${b.group}:${b.binding}:${b.name}`).sort();
     expect(bindings).toEqual([
-      "1:0:instanceParams", "1:1:clumps",
+      "1:0:instanceParams", "1:1:clumps", "1:2:instanceDraw",
       "2:0:lightmapTexture", "2:1:lightmapSampler", "2:2:mapTexture", "2:3:mapSampler", "2:4:trampleTexture", "2:5:trampleSampler",
     ]);
   });

@@ -47,8 +47,14 @@ export const SCENE_NORMALS_FORMAT: GPUTextureFormat = 'rgba16float';
 export interface RendererOptions {
   /** HDR scene colour format (default rgba16float). */
   sceneFormat?: GPUTextureFormat;
-  /** Frustum-cull dynamic opaque draws in a compute pass (needs indirect-first-instance). Default on when supported. */
+  /** Frustum-cull dynamic opaque draws in a compute pass (needs indirect-first-instance and indirectDraws). Default on when supported. */
   gpuCulling?: boolean;
+  /**
+   * Issue indirect draws. Default: the adapter's capabilities.indirectDraws
+   * (off where the driver hangs on them). When off, dynamic draws are culled
+   * on the CPU and GPU-counted instances draw directly (see Instances.indirect).
+   */
+  indirectDraws?: boolean;
   /** GPU pass timings through timestamp queries. Default on when supported. */
   timestamps?: boolean;
   /** Resize the canvas to its display size each frame (default true). */
@@ -260,6 +266,8 @@ interface InstanceResources {
   storage: Buffer | null;
   /** The GPU buffer the group binds. */
   bound: GPUBuffer;
+  /** Bound at binding 2: the GPU-written draw arguments, or the no-limit fallback. */
+  countSource: GPUBuffer;
   uniform: Buffer;
   group: GPUBindGroup;
   capacityBytes: number;
@@ -351,6 +359,8 @@ export class Renderer {
   readonly targets: RenderTargets;
   readonly bundles = new StaticBundles();
   readonly culler: GpuCuller | null;
+  /** Indirect draws are issued (RendererOptions.indirectDraws). */
+  readonly indirectDraws: boolean;
   readonly skinner: GpuSkinner;
   readonly volumetric: VolumetricFog;
   readonly timestamps: TimestampQueryPool | null;
@@ -404,6 +414,11 @@ export class Renderer {
   private readonly sceneLightLists = [0, 0, 0, 0, 0, 0];
   private frameBindGroupKey = '';
   private readonly emptyGroup: GPUBindGroup;
+  /**
+   * Instance binding 2 when no GPU count applies: every word ~0, so a
+   * shader's `instance < count` test always passes.
+   */
+  private readonly noInstanceLimit: Buffer;
   private readonly drawStates = new WeakMap<Mesh, DrawState>();
   /** drawState's target-format keys, by overlay * 2 + normals, and the settings they were built from. */
   private formatKeys: string[] = [];
@@ -543,7 +558,12 @@ export class Renderer {
     this.layouts.get('instances', [
       { binding: 0, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
       { binding: 1, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      // The draw's GPU-written arguments (u32 1 = instance count) while
+      // indirect draws are off; shaders that read it stop past the count.
+      { binding: 2, visibility: ShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
     ]);
+    this.noInstanceLimit = new Buffer(device, { label: 'no-instance-limit', size: 32, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
+    device.queue.writeBuffer(this.noInstanceLimit.handle, 0, new Uint32Array(8).fill(0xffffffff));
     this.layouts.get('present', [
       { binding: 0, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
       { binding: 1, visibility: ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
@@ -559,7 +579,8 @@ export class Renderer {
     ]);
 
     const caps = gpu.capabilities;
-    this.culler = (options.gpuCulling ?? true) && caps.indirectFirstInstance
+    this.indirectDraws = options.indirectDraws ?? caps.indirectDraws;
+    this.culler = (options.gpuCulling ?? true) && caps.indirectFirstInstance && this.indirectDraws
       ? new GpuCuller(device, this.shaders.composer, this.layouts.get('frame', []), gpu.logger)
       : null;
     this.skinner = new GpuSkinner(device, this.shaders.composer, gpu.logger);
@@ -877,6 +898,7 @@ export class Renderer {
     this.graph.dispose();
     this.presentParams?.dispose();
     this.culler?.dispose();
+    this.noInstanceLimit.dispose();
     this.skinner.dispose();
     this.volumetric.dispose();
     this.timestamps?.dispose();
@@ -1279,8 +1301,10 @@ export class Renderer {
     if (instances.indirect) this.resetInstanceArgs(instances.indirect, item);
     const external = instances.buffer;
     const bytes = Math.max(16, instances.data.byteLength);
+    const countSource = this.instanceCountSource(instances);
     let resources = this.instanceResources.get(instances);
-    const stale = !resources || (external ? resources.bound !== external : !resources.storage || resources.capacityBytes < bytes);
+    const stale = !resources || resources.countSource !== countSource
+      || (external ? resources.bound !== external : !resources.storage || resources.capacityBytes < bytes);
     if (stale) {
       resources?.storage?.dispose();
       const storage = external ? null : new Buffer(this.device, { label: 'instances', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
@@ -1292,9 +1316,10 @@ export class Renderer {
         entries: [
           { binding: 0, resource: { buffer: uniform.handle } },
           { binding: 1, resource: { buffer: bound } },
+          { binding: 2, resource: { buffer: countSource } },
         ],
       });
-      resources = { storage, bound, uniform, group, capacityBytes: bytes, version: -1, objectIndex: -1, count: -1 };
+      resources = { storage, bound, countSource, uniform, group, capacityBytes: bytes, version: -1, objectIndex: -1, count: -1 };
       this.instanceResources.set(instances, resources);
     }
     resources = resources!;
@@ -1307,6 +1332,17 @@ export class Renderer {
       resources.count = instances.count;
       this.device.queue.writeBuffer(resources.uniform.handle, 0, new Uint32Array([objectIndex, instances.count, 0, 0]));
     }
+  }
+
+  /**
+   * What an instanced mesh binds at binding 2: its GPU-written arguments when
+   * it draws directly in their place (indirect draws off), else the no-limit
+   * buffer. Arguments without STORAGE usage cannot be read by the shader.
+   */
+  private instanceCountSource(instances: Instances): GPUBuffer {
+    const args = instances.indirect;
+    if (!args || this.indirectDraws || !(args.usage & BufferUsage.STORAGE)) return this.noInstanceLimit.handle;
+    return args;
   }
 
   /**
@@ -1701,13 +1737,15 @@ export class Renderer {
     const instances = item.mesh.instances;
     if (instances && instances.count <= 0) return;
     this.bindDraw(pass, item.mesh, item.state, item.pipeline, item.record, item.skinBase);
-    if (instances?.indirect) {
+    if (instances?.indirect && this.indirectDraws) {
       if (item.record.index) pass.drawIndexedIndirect(instances.indirect, 0);
       else pass.drawIndirect(instances.indirect, 0);
       this.stats.drawCalls++;
       return;
     }
     if (instances) {
+      // Without indirect draws a GPU-counted mesh draws its `count` upper
+      // bound; the shader drops instances past the count it reads at binding 2.
       const drawn = Math.min(instances.count, instances.capacity);
       if (item.record.index) pass.drawIndexed(count, drawn, item.record.firstIndex + item.mesh.drawStart, item.record.baseVertex, 0);
       else pass.draw(count, drawn, item.record.baseVertex + item.mesh.drawStart, 0);

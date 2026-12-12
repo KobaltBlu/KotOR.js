@@ -43,6 +43,9 @@ struct GrassInstance {
 
 @group(1) @binding(0) var<uniform> instanceParams: InstanceParams;
 @group(1) @binding(1) var<storage, read> clumps: array<GrassInstance>;
+// The cull pass's draw arguments (u32 1 = clumps it kept) where the renderer
+// draws without indirect draws; otherwise every word is ~0 (no limit).
+@group(1) @binding(2) var<storage, read> instanceDraw: array<u32>;
 
 @group(2) @binding(MAP_BINDING) var mapTexture: texture_2d<f32>;
 @group(2) @binding(MAP_BINDING + 1) var mapSampler: sampler;
@@ -132,6 +135,13 @@ struct VertexOutput {
 
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
+  // Drawn directly with the candidate count: clumps past the kept count
+  // collapse to one point, which rasterises nothing.
+  if (input.instance >= instanceDraw[1]) {
+    var skipped: VertexOutput;
+    skipped.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    return skipped;
+  }
   let object = objects[instanceParams.objectIndex];
   let material = materials[object.materialIndex];
   let clump = clumps[input.instance];

@@ -11,7 +11,7 @@ import { Matrix4, Sphere, Vector3, Vector4 } from "@math";
 import {
   createShaderComposer, shaderSources, ShaderComposer, reflectVertexInputs, reflectBindings,
   resolveVertexLayout, UniformBufferLayout, createFrameUniformsLayout, createObjectUniformsLayout,
-  RenderGraph, PipelineCache, RenderList, GPUCamera, isSphereVisible, detectCapabilities,
+  RenderGraph, PipelineCache, RenderList, GPUCamera, isSphereVisible, detectCapabilities, indirectDrawsHang,
   type RenderPassNode, type VertexAttributeSource,
 } from "@gpu";
 
@@ -224,5 +224,16 @@ describe("capabilities and backend flag", () => {
     expect(caps.maxBindGroups).toBe(8);
     expect(caps.textureCompressionBC).toBe(true);
     expect(caps.timestampQuery).toBe(false);
+  });
+
+  it("turns indirect draws off on Intel Gen12 integrated graphics only", () => {
+    expect(indirectDrawsHang({ vendor: "intel", architecture: "gen-12lp" })).toBe(true);
+    expect(indirectDrawsHang({ vendor: "intel", architecture: "xe-hpg" })).toBe(false);
+    expect(indirectDrawsHang({ vendor: "nvidia", architecture: "ampere" })).toBe(false);
+    expect(indirectDrawsHang(undefined)).toBe(false);
+    const limits = {};
+    expect(detectCapabilities({ features: new Set(), limits }, { info: { vendor: "intel", architecture: "gen-12lp" } }).indirectDraws).toBe(false);
+    expect(detectCapabilities({ features: new Set(), limits }, { info: { vendor: "amd", architecture: "rdna-3" } }).indirectDraws).toBe(true);
+    expect(detectCapabilities({ features: new Set(), limits }).indirectDraws).toBe(true);
   });
 });
