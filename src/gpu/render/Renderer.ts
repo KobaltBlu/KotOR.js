@@ -200,6 +200,31 @@ const MOTION_DEPTH_BIAS = 8;
  * The forward pass's colour targets: colour, then normals and motion when
  * the pass has them (a gap at normals' slot when only motion is there).
  */
+/**
+ * How a reflection pass (renderStatic) draws what the reflecting camera sees
+ * from behind: level meshes are made to be seen from one side, so seen from
+ * below the water their missing undersides let the sky through.
+ * - 'off': as on screen, back faces culled.
+ * - 'fill': back faces of solid level geometry fill the gaps in a flat
+ *   shadow colour, only where nothing nearer was drawn.
+ * - 'two-sided': every level mesh drawn from both sides, back faces shaded
+ *   like their fronts.
+ */
+export type ReflectionUndersides = 'off' | 'fill' | 'two-sided';
+
+/** Bundle variant names for the reflection underside modes. */
+export const UNDERSIDE_FILL_VARIANT = 'underside-fill';
+export const TWO_SIDED_VARIANT = 'two-sided';
+
+/** Whether a static mesh's back faces fill reflection gaps: solid, opaque, one-sided triangles only. */
+export function fillsUndersides(mesh: Pick<Mesh, 'topology'> & { material: Pick<Material, 'side' | 'transparent' | 'alphaTest' | 'colorWrite' | 'depthWrite' | 'distortionMask' | 'defines'> }): boolean {
+  const material = mesh.material;
+  if (material.side !== 'front' || material.transparent || material.alphaTest > 0) return false;
+  if (!material.colorWrite || !material.depthWrite || material.distortionMask) return false;
+  if (material.defines.USE_WATER) return false;
+  return mesh.topology === 'triangle-list' || mesh.topology === 'triangle-strip';
+}
+
 export function forwardTargets<T>(color: T, normals: T | null, motion: T | null): (T | null)[] {
   const targets: (T | null)[] = [color];
   if (normals || motion) targets.push(normals);
@@ -644,6 +669,7 @@ export class Renderer {
     }
     this.shaders.register('gpu:shadow', shaderSources.shadow);
     this.shaders.register('gpu:pick', shaderSources.pick);
+    this.shaders.register('gpu:reflection-fill', shaderSources.reflectionFill);
     this.emptyGroup = device.createBindGroup({ label: 'empty', layout: this.layouts.get('empty', []), entries: [] });
     this.layouts.get('instances', [
       { binding: 0, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
@@ -816,7 +842,7 @@ export class Renderer {
    * view on screen (a mirror of it). `volumetricFog` false fogs with the
    * linear fog instead, for views that look elsewhere (probes).
    */
-  renderStatic(camera: GPUCamera, target: Texture, groups: ReadonlySet<string | number>, dynamic = false, volumetricFog = true): void {
+  renderStatic(camera: GPUCamera, target: Texture, groups: ReadonlySet<string | number>, dynamic = false, volumetricFog = true, undersides: ReflectionUndersides = 'off'): void {
     if (!this.frameBindGroup || !this.camera) return;
     const width = target.width, height = target.height;
     const samples = this._sampleCount;
@@ -842,8 +868,20 @@ export class Renderer {
       colorAttachments: colors,
       depthStencilAttachment: { view: scratch.depth.createView(), depthClearValue: camera.depthClearValue, depthLoadOp: 'clear', depthStoreOp: 'discard' },
     });
-    const bundles = this.bundles.visible(camera.frustum, groups);
-    if (bundles.length) pass.executeBundles(bundles);
+    if (undersides === 'two-sided') {
+      this.bundles.recordVariant(TWO_SIDED_VARIANT, this.recorder, this.bundleDependencies(), groups);
+      const bundles = this.bundles.visibleVariant(TWO_SIDED_VARIANT, camera.frustum, groups);
+      if (bundles.length) pass.executeBundles(bundles);
+    } else {
+      const bundles = this.bundles.visible(camera.frustum, groups);
+      if (bundles.length) pass.executeBundles(bundles);
+      if (undersides === 'fill') {
+        // After the front faces, so back faces only fill where nothing nearer was drawn.
+        this.bundles.recordVariant(UNDERSIDE_FILL_VARIANT, this.recorder, this.bundleDependencies(), groups);
+        const fills = this.bundles.visibleVariant(UNDERSIDE_FILL_VARIANT, camera.frustum, groups);
+        if (fills.length) pass.executeBundles(fills);
+      }
+    }
     if (dynamic) {
       pass.setBindGroup(0, this.frameBindGroup);
       const motionGroup = this.bundleMotion ? this.ensureMotionGroup() : null;
@@ -1180,13 +1218,22 @@ export class Renderer {
     }
 
     this.ensureFrameBindGroup();
-    this.bundles.record(this.recorder, [this.frameBindGroup, this.sceneFormat, this._sampleCount, this.shadowReceivers, this.sceneNormals, this.forwardMotion, this.geometries.generation, this.samplerRevision]);
+    this.bundles.record(this.recorder, this.bundleDependencies());
     this.bundleNormals = this.sceneNormals;
     this.bundleMotion = this.forwardMotion;
     stats.pendingDraws += this.bundles.pendingDraws;
   }
 
   /** Size the last-frame model matrices to the object buffer. */
+  /** Shared resources a recorded bundle depends on: a change re-records it. */
+  private bundleDependencies(): unknown[] {
+    const deps = this.bundleDeps;
+    deps[0] = this.frameBindGroup; deps[1] = this.sceneFormat; deps[2] = this._sampleCount; deps[3] = this.shadowReceivers;
+    deps[4] = this.sceneNormals; deps[5] = this.forwardMotion; deps[6] = this.geometries.generation; deps[7] = this.samplerRevision;
+    return deps;
+  }
+  private readonly bundleDeps: unknown[] = [];
+
   private ensureMotionModels(capacity: number): void {
     if (this.motionModels && this.motionModelData.length >= capacity * 16) return;
     const data = new Float32Array(capacity * 16);
@@ -1701,11 +1748,18 @@ export class Renderer {
       encoder.setBindGroup(0, this.frameBindGroup!);
       return encoder;
     },
-    recordDraw: (encoder, mesh, objectIndex) => {
+    recordDraw: (encoder, mesh, objectIndex, variant) => {
       const state = this.drawState(mesh);
       if (state === FAILED) return 'skipped';
-      const pipeline = this.pipelines.requestRender(state.pipelineKey, state.descriptor);
-      if (!pipeline) return this.pipelines.status(state.pipelineKey) === 'pending' ? 'pending' : 'skipped';
+      if (variant === UNDERSIDE_FILL_VARIANT) return this.recordUndersideFill(encoder, mesh, state, objectIndex);
+      const twoSided = variant === TWO_SIDED_VARIANT && mesh.material.side !== 'double';
+      const key = twoSided ? `${state.pipelineKey}|two-sided` : state.pipelineKey;
+      const descriptor = twoSided ? (): GPURenderPipelineDescriptor => {
+        const base = state.descriptor();
+        return { ...base, label: key, primitive: { ...base.primitive, cullMode: 'none' } };
+      } : state.descriptor;
+      const pipeline = this.pipelines.requestRender(key, descriptor);
+      if (!pipeline) return this.pipelines.status(key) === 'pending' ? 'pending' : 'skipped';
       const geometry = mesh.geometry;
       const count = mesh.drawCount;
       if (count === 0) return 'skipped';
@@ -1716,6 +1770,50 @@ export class Renderer {
       return 'drawn';
     },
   };
+
+  /** Record a static mesh's back faces in the flat underside colour (reflection 'fill'). */
+  private recordUndersideFill(encoder: GPURenderBundleEncoder, mesh: Mesh, state: DrawState, objectIndex: number): 'drawn' | 'pending' | 'skipped' {
+    const geometry = mesh.geometry;
+    const count = mesh.drawCount;
+    if (count === 0 || state.instanced || !geometry.hasAttribute('position') || !fillsUndersides(mesh)) return 'skipped';
+    const program = this.shaders.get('gpu:reflection-fill', {});
+    const vertex = resolveVertexLayout(program.vertexInputs, geometry.attributes);
+    const strip = mesh.topology === 'triangle-strip';
+    const indexFormat: GPUIndexFormat = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
+    const depthCompare = (this.camera?.depthCompare ?? 'greater') as GPUCompareFunction;
+    const normals = this.sceneNormals, motion = this.forwardMotion;
+    const key = `gpu:reflection-fill|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}|${depthCompare}|${this.sceneFormat}|${this._sampleCount}|${normals ? 'n' : '-'}${motion ? 'm' : '-'}`;
+    const pipeline = this.pipelines.requestRender(key, () => ({
+      label: key,
+      layout: this.layouts.pipeline(['frame']),
+      vertex: { module: program.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers },
+      fragment: {
+        module: program.shader.module,
+        entryPoint: 'fs_main',
+        targets: forwardTargets<GPUColorTargetState>(
+          { format: this.sceneFormat },
+          normals ? { format: SCENE_NORMALS_FORMAT, writeMask: 0 } : null,
+          motion ? { format: MOTION_FORMAT, writeMask: 0 } : null,
+        ),
+      },
+      // Back faces only: the fronts were drawn by the normal bundles.
+      primitive: { topology: mesh.topology, cullMode: 'front', frontFace: 'ccw', stripIndexFormat: strip && geometry.index ? indexFormat : undefined },
+      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare },
+      multisample: { count: this._sampleCount },
+    }));
+    if (!pipeline) return this.pipelines.status(key) === 'pending' ? 'pending' : 'skipped';
+    const record = this.geometries.get(geometry);
+    const bound = this.bound;
+    bound.setPipeline(encoder, pipeline);
+    for (let slot = 0; slot < vertex.slots.length; slot++) bound.setVertexBuffer(encoder, slot, record.attributeBuffers.get(vertex.slots[slot])!.buffer.handle);
+    if (record.index) {
+      bound.setIndexBuffer(encoder, record.index.buffer.handle, record.indexFormat!);
+      encoder.drawIndexed(count, 1, record.firstIndex + mesh.drawStart, record.baseVertex, objectIndex);
+    } else {
+      encoder.draw(count, 1, record.baseVertex + mesh.drawStart, objectIndex);
+    }
+    return 'drawn';
+  }
 
   // --- passes ----------------------------------------------------------------
 

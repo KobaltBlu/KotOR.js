@@ -1,5 +1,5 @@
 import { Box3, Matrix4, Vector3 } from "@math";
-import { GPUCamera, Mesh, Texture, TextureUsage, type Node, type Renderer } from "@gpu";
+import { GPUCamera, Mesh, Texture, TextureUsage, type Node, type ReflectionUndersides, type Renderer } from "@gpu";
 
 /** The reflection renders at this share of the screen size. */
 export const PLANAR_REFLECTION_SCALE = 0.5;
@@ -186,6 +186,8 @@ export function pickWaterPlane(surfaces: readonly Pick<WaterSurface, 'room' | 'b
  */
 export class GpuPlanarReflections {
   enabled = false;
+  /** How the reflection fills the gaps under one-sided level meshes (the Reflection Gaps option). */
+  undersides: ReflectionUndersides = 'off';
   private readonly surfaces: WaterSurface[] = [];
   private readonly camera = new GPUCamera(55, 1, 0.1, 1000, true);
   private readonly matrix = new Matrix4();
@@ -265,7 +267,7 @@ export class GpuPlanarReflections {
     const oblique = obliqueProjection(camera.projectionMatrix, viewSpacePlane(camera.matrixWorld, clip), this.projection);
     camera.projectionMatrix.copy(oblique);
     camera.viewProjectionMatrix.multiplyMatrices(oblique, camera.viewMatrix);
-    renderer.renderStatic(camera, target, visible ?? new Set(), true);
+    renderer.renderStatic(camera, target, visible ?? new Set(), true, true, this.undersides);
   }
 
   private ensureTarget(index: number, renderer: Renderer, width: number, height: number): Texture {
