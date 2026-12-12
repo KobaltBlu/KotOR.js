@@ -1,5 +1,5 @@
 import { DEFAULT_VOLUMETRIC_FOG, INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
-import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER, INI_WATER_REFRACTION } from "@engine/render/gpu/enhancedWaterOption";
+import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER, INI_WATER_REFRACTION, INI_WATER_RIPPLES } from "@engine/render/gpu/enhancedWaterOption";
 
 /**
  * The graphics features the original game does not have, listed in the
@@ -195,6 +195,16 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     values: OFF_ON,
     defaultValue: 0,
     cost: 'Medium',
+  },
+  {
+    key: INI_WATER_RIPPLES,
+    label: 'Ripples',
+    name: 'Water Ripples',
+    description: 'Rings spread across the water from characters standing or walking in it, and now and then on still water nearby, like drips or fish rising. Has an effect only while Enhanced Water is on.',
+    category: CATEGORY_REFLECTIONS,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Low',
   },
   {
     key: INI_TONE_MAPPING,

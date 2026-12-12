@@ -17,6 +17,9 @@
 // - Refraction (USE_WATER_REFRACTION, the Water Refraction option): the
 //   opaque scene behind the water is drawn in the shader, bent by the waves
 //   and absorbed by its depth, instead of blending the water over it.
+// - Ripples: rings spreading from where characters stand or walk in the
+//   water, and faint ambient rings, from the ripple buffer (frame group
+//   binding 11, written by the Water Ripples option; empty when it is off).
 
 struct WaterSurface {
   normal: vec3<f32>,
@@ -87,6 +90,45 @@ fn water_absorption(body: vec3<f32>) -> vec3<f32> {
   return WATER_ABSORPTION * (vec3<f32>(1.4) - tint) * vec3<f32>(1.9, 1.5, 1.3);
 }
 
+// Water ripple rings: x = count; per ring a = centre xyz on the water and
+// start time, b.x = strength.
+struct WaterRipples {
+  header: vec4<f32>,
+  rings: array<vec4<f32>, 64>,
+};
+@group(0) @binding(11) var<uniform> waterRipples: WaterRipples;
+
+// Ring speed (world units a second), lifetime (seconds, matching the CPU
+// side) and wavelength (world units).
+const WATER_RIPPLE_SPEED = 0.8;
+const WATER_RIPPLE_LIFE = 3.0;
+const WATER_RIPPLE_WAVELENGTH = 0.3;
+// Water further than this above or below a ring's centre is other water.
+const WATER_RIPPLE_HEIGHT = 0.6;
+
+// The slope (world xy) the ripple rings give the water at `position`.
+fn water_ripple_slope(position: vec3<f32>, time: f32) -> vec2<f32> {
+  var slope = vec2<f32>(0.0);
+  let count = u32(waterRipples.header.x);
+  let k = WATER_TAU / WATER_RIPPLE_WAVELENGTH;
+  for (var i = 0u; i < count; i++) {
+    let a = waterRipples.rings[i * 2u];
+    let age = time - a.w;
+    if (age < 0.0 || age > WATER_RIPPLE_LIFE || abs(position.z - a.z) > WATER_RIPPLE_HEIGHT) { continue; }
+    let offset = position.xy - a.xy;
+    let r = length(offset);
+    let front = 0.05 + age * WATER_RIPPLE_SPEED;
+    let x = r - front;
+    let width = 0.1 + age * 0.12;
+    if (r < 1e-3 || abs(x) > width * 3.0) { continue; }
+    let fade = 1.0 - age / WATER_RIPPLE_LIFE;
+    // A short wave packet riding the ring, weakening as it spreads.
+    let amplitude = waterRipples.rings[i * 2u + 1u].x * fade * fade / (1.0 + front * 1.5);
+    slope += (offset / r) * (amplitude * exp(-(x * x) / (width * width)) * cos(k * x));
+  }
+  return slope;
+}
+
 // A height-map texel step and the slope it gives in each axis.
 #ifdef USE_BUMPMAP
 fn water_height_slope(uv: vec2<f32>, texel: vec2<f32>) -> vec3<f32> {
@@ -126,6 +168,9 @@ fn water_surface(position: vec3<f32>, geometric: vec3<f32>, uv: vec2<f32>, time:
   slope += (a.xy + b.xy) * (1.2 / (1.0 + distance / WATER_RIPPLE_DISTANCE));
   height = (a.z + b.z) * 0.5;
 #endif
+
+  let ripples = water_ripple_slope(position, time);
+  slope += vec2<f32>(dot(vec3<f32>(ripples, 0.0), tangent), dot(vec3<f32>(ripples, 0.0), bitangent));
 
   var surface: WaterSurface;
   surface.normal = normalize(up - tangent * slope.x - bitangent * slope.y);
