@@ -193,9 +193,11 @@ export class GpuTextureCache {
   /**
    * Advance animated UVs by one frame, and cycle textures: after 1/fps
    * seconds a texture steps to its next frame (the accumulator resets rather
-   * than carrying over, as the game's cycle controller does).
+   * than carrying over, as the game's cycle controller does). Delta is the
+   * world's time: 0 while the game is paused, which holds both still.
    */
   updateAnimations(delta: number): void {
+    if (delta <= 0) return;
     for (const [material, uv] of this.uvAnimations) {
       // Wrap the offset so it never loses float precision.
       uv.x = (uv.x + uv.dx) % 1;
@@ -205,7 +207,6 @@ export class GpuTextureCache {
       params[7] = uv.x; params[8] = uv.y; params[9] = uv.jitter; params[10] = uv.phase;
       material.markDataChanged();
     }
-    if (delta <= 0) return;
     for (const [entry, animation] of this.animations) {
       animation.accumulator += delta;
       if (animation.accumulator <= 1 / entry.fps) continue;

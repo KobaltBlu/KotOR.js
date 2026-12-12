@@ -88,9 +88,12 @@ describe("animated UVs", () => {
     const material = new Material();
     cache.animateUV(material, 0.25, -0.5, 0.1, 0.2);
     expect(material.params[9]).toBeCloseTo(0.1, 6);
-    cache.updateAnimations(0);
+    cache.updateAnimations(0.016);
     cache.updateAnimations(0.016);
     expect(Array.from(material.params.slice(7, 11)).map((v) => +v.toFixed(5))).toEqual([0.5, 0, 0.1, 0.4]);
+    // A paused frame (no world time) holds the scroll.
+    cache.updateAnimations(0);
+    expect(+material.params[7].toFixed(5)).toBe(0.5);
     cache.updateAnimations(0.016);
     expect(+material.params[7].toFixed(5)).toBe(0.75);
     cache.stopUVAnimation(material);
