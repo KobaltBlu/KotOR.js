@@ -2,6 +2,7 @@ import { BinaryReader } from "@core/binary/BinaryReader";
 import { BinaryWriter } from "@core/binary/BinaryWriter";
 import { TLKString } from "@core/resource/TLKString";
 import { TLKStringFlags } from "@core/enums/resource/TLKStringFlags";
+import { encodeWindows1252 } from "@core/binary/Windows1252";
 
 export interface TLKStringUpdate {
   Value?: string;
@@ -12,13 +13,6 @@ export interface TLKStringUpdate {
   SoundLength?: number;
 }
 
-function encodeLatin1(value: string): Uint8Array {
-  const bytes = new Uint8Array(value.length);
-  for (let i = 0; i < value.length; i++) {
-    bytes[i] = value.charCodeAt(i) & 0xff;
-  }
-  return bytes;
-}
 
 const TLK_HEADER_SIZE = 20;
 const TLK_ENTRY_SIZE = 40;
@@ -340,7 +334,7 @@ export class TLKObject {
       const flags = entry.flags >>> 0;
       const hasText = (flags & TLKStringFlags.TEXT_PRESENT) !== 0;
       const value = hasText ? (entry.Value ?? '').replace(/\0[\s\S]*$/g, '') : '';
-      const bytes = hasText ? encodeLatin1(value) : new Uint8Array(0);
+      const bytes = hasText ? encodeWindows1252(value) : new Uint8Array(0);
       stringChunks[i] = bytes;
       offsets[i] = strDataLen;
       lengths[i] = bytes.length;

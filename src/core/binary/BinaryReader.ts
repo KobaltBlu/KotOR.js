@@ -1,10 +1,22 @@
 import { Endians } from "@core/enums/resource/Endians";
+import { decodeWindows1252, windows1252Char } from "@core/binary/Windows1252";
+
+const utf8Decoder = new TextDecoder('utf-8');
 
 /**
  * BinaryReader class.
- * 
+ *
+ * Reads little- or big-endian values from a Uint8Array, which may be a view into a
+ * larger buffer.
+ *
+ * Out-of-range reads: every read advances the cursor by its width, whether or not the
+ * bytes exist. A number that doesn't fit entirely inside the buffer reads as 0; strings
+ * and byte arrays return only the bytes that exist. Nothing throws.
+ *
+ * Text is Windows-1252 unless 'utf8' is asked for.
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file BinaryReader.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -17,338 +29,192 @@ export class BinaryReader {
   endians: Endians = Endians.LITTLE;
   isLE: boolean;
 
-  _value: any;
-
   /**
-   * Constructor for the BinaryReader class.
-   * 
-   * @param reader - The reader to read from.
-   * @param endians - The endianness of the data.
+   * @param reader - The bytes to read. A subarray reads only its own bytes.
+   * @param endians - The byte order of multi-byte values.
    */
   constructor(reader: Uint8Array, endians = Endians.LITTLE){
-    //variables
     this.position = 0;
-    this.buffer = reader;
-    this.bufferView = new DataView(reader.buffer);
     this.endians = endians;
     this.isLE = endians == Endians.LITTLE;
-
-    this._value = undefined;
+    this.#setBuffer(reader);
   }
 
-  /**
-   * Sets the endianness of the data.
-   * 
-   * @param endian - The endianness of the data.
-   */
+  #setBuffer(buffer: Uint8Array): void {
+    this.buffer = buffer;
+    // Respect the view's own window: a subarray must not read its parent's bytes.
+    this.bufferView = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  }
+
+  /** True when `size` bytes starting at the cursor are all inside the buffer. */
+  #fits(size: number): boolean {
+    return this.position >= 0 && this.position + size <= this.buffer.length;
+  }
+
+  /** Sets the byte order of multi-byte values. */
   setEndian(endian: Endians){
     this.endians = endian;
     this.isLE = endian == Endians.LITTLE;
   }
 
-  /**
-   * Seeks to a position in the buffer.
-   * 
-   * @param pos - The position to seek to.
-   */
+  /** Moves the cursor to an absolute position. */
   seek(pos: number): void {
     this.position = pos;
   }
 
-  /**
-   * Skips a number of bytes in the buffer.
-   * 
-   * @param num - The number of bytes to skip.
-   */
+  /** Moves the cursor forward (or back, if negative). */
   skip(num: number): void {
     this.position += num;
   }
 
-  /**
-   * Returns the length of the buffer.
-   * 
-   * @returns The length of the buffer.
-   */
+  /** The number of bytes in the buffer. */
   length(){
     return this.buffer.length;
   }
 
-  /**
-   * Returns the current position in the buffer.
-   * 
-   * @returns The current position in the buffer.
-   */
+  /** The cursor position. */
   tell(): number {
     return this.position;
   }
 
-  /**
-   * Reads an 8-bit integer from the buffer.
-   * 
-   * @returns The 8-bit integer.
-   */
   readInt8(): number {
-    if(this.position >= this.buffer.length)
-      return 0;
-
-    this._value = this.bufferView.getInt8(this.position);
+    const value = this.#fits(1) ? this.bufferView.getInt8(this.position) : 0;
     this.position += 1;
-    return this._value;
+    return value;
   }
 
-  /**
-   * Reads an unsigned 8-bit integer from the buffer.
-   * 
-   * @returns The unsigned 8-bit integer.
-   */
   readUInt8(): number {
-    if(this.position >= this.buffer.length)
-      return 0;
-
-    this._value = this.bufferView.getUint8(this.position);
+    const value = this.#fits(1) ? this.bufferView.getUint8(this.position) : 0;
     this.position += 1;
-    return this._value;
+    return value;
   }
 
-  /**
-   * Reads a 16-bit integer from the buffer.
-   * 
-   * @returns The 16-bit integer.
-   */
   readInt16(): number {
-    if(this.position >= this.buffer.length)
-      return 0;
-
-    this._value = this.bufferView.getInt16(this.position, this.isLE);
+    const value = this.#fits(2) ? this.bufferView.getInt16(this.position, this.isLE) : 0;
     this.position += 2;
-    return this._value;
+    return value;
   }
 
-  /**
-   * Reads an unsigned 16-bit integer from the buffer.
-   * 
-   * @returns The unsigned 16-bit integer.
-   */
   readUInt16(): number {
-    if(this.position >= this.buffer.length)
-      return 0;
-
-    this._value = this.bufferView.getUint16(this.position, this.isLE);
+    const value = this.#fits(2) ? this.bufferView.getUint16(this.position, this.isLE) : 0;
     this.position += 2;
-    return this._value;
+    return value;
   }
 
-  /**
-   * Reads an unsigned 32-bit integer from the buffer.
-   * 
-   * @returns The unsigned 32-bit integer.
-   */
-  readUInt32(): number {
-    if(this.position >= this.buffer.length)
-      return 0;
-
-    this._value = this.bufferView.getUint32(this.position, this.isLE);
-    if(typeof this._value ==='undefined'){
-      console.warn('readUInt32', this._value, this.position, this.buffer.length);
-    }
-    this.position += 4;
-    return this._value;
-  }
-
-  /**
-   * Reads a 32-bit integer from the buffer.
-   * 
-   * @returns The 32-bit integer.
-   */
   readInt32(): number {
-    if(this.position >= this.buffer.length)
-      return 0;
-
-    this._value = this.bufferView.getInt32(this.position, this.isLE);
-    if(typeof this._value ==='undefined'){
-      console.warn('readInt32', this._value, this.position, this.buffer.length);
-    }
+    const value = this.#fits(4) ? this.bufferView.getInt32(this.position, this.isLE) : 0;
     this.position += 4;
-    return this._value;
+    return value;
   }
 
-  /**
-   * Reads a character from the buffer.
-   * 
-   * @returns The character.
-   */
-  readChar(): string {
-    if(this.position >= this.buffer.length)
-      return '\0';
-
-    this._value = String.fromCharCode(this.readInt8());
-    return this._value;
+  readUInt32(): number {
+    const value = this.#fits(4) ? this.bufferView.getUint32(this.position, this.isLE) : 0;
+    this.position += 4;
+    return value;
   }
 
-  #textDecoder: TextDecoder = new TextDecoder('latin1');
-  #textDecoderUTF8: TextDecoder = new TextDecoder('latin1');
-
-  /**
-   * Reads a string from the buffer.
-   * 
-   * @param num - The number of characters to read.
-   * @param encoding - The encoding of the string.
-   * @returns The string.
-   */
-  readChars(num: number, encoding: BufferEncoding = 'latin1'): string {
-    if(this.position >= this.buffer.length)
-      return '\0';
-    const view = this.buffer.subarray(this.position, this.position + num);
-    this._value = encoding == 'utf8' ? this.#textDecoderUTF8.decode(view) : this.#textDecoder.decode(view);
-    this.position += num;
-    //console.log(num, this._value);
-    return this._value;
+  readInt64(): bigint {
+    const value = this.#fits(8) ? this.bufferView.getBigInt64(this.position, this.isLE) : BigInt(0);
+    this.position += 8;
+    return value;
   }
 
-  /**
-   * Reads a string from the buffer.
-   * 
-   * @returns The string.
-   */
-  readString(): string{
-    if(this.position >= this.buffer.length)
-      return '';
-
-    let _value = '';
-    let lastChar;
-    while((lastChar = this.readInt8()) > 0){
-      _value += String.fromCharCode(lastChar);
-    }
-    return _value;
+  readUInt64(): bigint {
+    const value = this.#fits(8) ? this.bufferView.getBigUint64(this.position, this.isLE) : BigInt(0);
+    this.position += 8;
+    return value;
   }
 
-  /**
-   * Reads a byte from the buffer.
-   * 
-   * @returns The byte.
-   */
+  readSingle(): number {
+    const value = this.#fits(4) ? this.bufferView.getFloat32(this.position, this.isLE) : 0;
+    this.position += 4;
+    return value;
+  }
+
+  readDouble(): number {
+    const value = this.#fits(8) ? this.bufferView.getFloat64(this.position, this.isLE) : 0;
+    this.position += 8;
+    return value;
+  }
+
+  /** Same as readUInt8. */
   readByte(): number {
-    if(this.position >= this.buffer.length)
-      return 0;
-
     return this.readUInt8();
   }
 
-  /**
-   * Reads a signed byte from the buffer.
-   * 
-   * @returns The signed byte.
-   */
+  /** Same as readInt8. */
   readSByte(): number {
-    if(this.position >= this.buffer.length)
-      return 0;
-
     return this.readInt8();
   }
 
+  /** One Windows-1252 character; '\0' past the end. */
+  readChar(): string {
+    if(!this.#fits(1)){
+      this.position += 1;
+      return '\0';
+    }
+    return windows1252Char(this.readUInt8());
+  }
+
   /**
-   * Reads an array of bytes from the buffer.
-   * 
-   * @param num - The number of bytes to read.
-   * @returns The array of bytes.
+   * `num` bytes decoded as text (Windows-1252, or UTF-8 with 'utf8'). Only the bytes
+   * that exist are decoded; the cursor still advances by `num`.
    */
+  readChars(num: number, encoding: string = 'latin1'): string {
+    const bytes = this.#view(num);
+    this.position += Math.max(0, num);
+    if(encoding == 'utf8' || encoding == 'utf-8'){
+      return utf8Decoder.decode(bytes);
+    }
+    return decodeWindows1252(bytes);
+  }
+
+  /** A null-terminated Windows-1252 string. The cursor ends just past the terminator. */
+  readString(): string {
+    const start = Math.max(0, this.position);
+    let end = start;
+    while(end < this.buffer.length && this.buffer[end] !== 0){
+      end++;
+    }
+    const value = decodeWindows1252(this.buffer.subarray(start, end));
+    // Past the terminator, or to the end of the buffer when there isn't one.
+    this.position = end < this.buffer.length ? end + 1 : Math.max(this.position, this.buffer.length);
+    return value;
+  }
+
+  /** A copy of the next `num` bytes (only those that exist). The cursor advances by `num`. */
   readBytes(num: number): Uint8Array {
-    if(this.position >= this.buffer.length)
-      return new Uint8Array(0);
+    const bytes = this.#view(num).slice();
+    this.position += Math.max(0, num);
+    return bytes;
+  }
 
-    this._value = this.buffer.slice(this.position, this.position + num);
-    this.position += num;
-    return this._value;
+  /** The existing bytes in [position, position + num) as a view. */
+  #view(num: number): Uint8Array {
+    const start = Math.min(Math.max(0, this.position), this.buffer.length);
+    const end = Math.min(Math.max(start, this.position + num), this.buffer.length);
+    return this.buffer.subarray(start, end);
   }
 
   /**
-   * Reads a single-precision floating point number from the buffer.
-   * 
-   * @returns The single-precision floating point number.
+   * A new reader over a copy of bytes [offset, end). `end` defaults to the end of the
+   * buffer.
    */
-  readSingle(): number {
-    if(this.position >= this.buffer.length)
-      return 0;
-
-    this._value = this.bufferView.getFloat32(this.position, this.isLE);
-    this.position += 4;
-    return this._value;
+  slice(offset = 0, end?: number): BinaryReader {
+    const buffer = this.buffer.slice(offset, end ?? this.buffer.length);
+    return new BinaryReader(buffer, this.endians);
   }
 
-  /**
-   * Reads a double-precision floating point number from the buffer.
-   * 
-   * @returns The double-precision floating point number.
-   */
-  readDouble(): number {
-    if(this.position >= this.buffer.length)
-      return 0;
-
-    this._value = this.bufferView.getFloat64(this.position, this.isLE);
-    this.position += 8;
-    return this._value;
-  }
-
-  /**
-   * Reads a 64-bit unsigned integer from the buffer.
-   * 
-   * @returns The 64-bit unsigned integer.
-   */
-  readUInt64(): bigint {
-    if(this.position >= this.buffer.length)
-      return BigInt(0);
-
-    this._value = this.bufferView.getBigUint64(this.position, this.isLE);
-    this.position += 8;
-    return this._value;
-  }
-
-  /**
-   * Reads a 64-bit integer from the buffer.
-   * 
-   * @returns The 64-bit integer.
-   */
-  readInt64(): bigint {
-    if(this.position >= this.buffer.length)
-      return BigInt(0);
-
-    this._value = this.bufferView.getBigInt64(this.position, this.isLE);
-    this.position += 8;
-    return this._value;
-  }
-
-  /**
-   * Slices the buffer.
-   * 
-   * @param offset - The offset to slice from.
-   * @param end - The end of the slice.
-   * @returns The sliced buffer.
-   */
-  slice(offset = 0, end = 0): BinaryReader {
-    end = (!!end) ? end : this.buffer.length;
-
-    let buffer = this.buffer.slice(offset, end);
-    return new BinaryReader(buffer, this.endians)
-  }
-
-  /**
-   * Reuses the buffer.
-   * 
-   * @param buffer - The buffer to reuse.
-   */
+  /** Read a different buffer from the start. */
   reuse(buffer: Uint8Array){
     this.position = 0;
-    this.buffer = buffer;
-    this.bufferView = new DataView(buffer.buffer);
+    this.#setBuffer(buffer);
   }
 
-  /**
-   * Disposes of the BinaryReader class.
-   */
+  /** Drop the buffer. */
   dispose(){
     this.position = 0;
-    this.buffer = new Uint8Array(0);
-    this.bufferView = new DataView(this.buffer.buffer);
+    this.#setBuffer(new Uint8Array(0));
   }
 
 }

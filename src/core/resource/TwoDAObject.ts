@@ -94,6 +94,9 @@ export class TwoDAObject {
       let c;
 
       while ((c = br.readChar()).charCodeAt(0) != 9){
+        if(br.position > br.length()){
+          throw new Error(`2DA is truncated: row label ${i} of ${this.RowCount} runs past the end of the file`);
+        }
         rowIndex = rowIndex + c;
       }
 

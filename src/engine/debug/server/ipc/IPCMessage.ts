@@ -79,7 +79,7 @@ export class IPCMessage {
    * @returns The restored IPCMessage.
    */
   static fromBuffer(buffer: Uint8Array): IPCMessage {
-    const view = new DataView(buffer.buffer);
+    const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
     const message = new IPCMessage(view.getUint16(0, true) as IPCMessageType, view.getUint16(2, true));
     const paramCount = view.getUint16(4, true);
     let offset = IPCMessage.HeaderSize;

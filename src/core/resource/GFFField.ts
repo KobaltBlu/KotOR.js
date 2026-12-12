@@ -386,7 +386,7 @@ export class GFFField {
    */
   setData(data: Uint8Array): this {
     this.data = data;
-    this.dataView = new DataView(this.data.buffer);
+    this.dataView = new DataView(this.data.buffer, this.data.byteOffset, this.data.byteLength);
     return this;
   }
 
