@@ -1,0 +1,37 @@
+name: Notify Downstream Repository
+
+# Every push to master fires a repository_dispatch event (upstream_updated)
+# on the repository that builds swkotor.net, so it can rebuild the site.
+#
+# Setup in this repository's Settings > Secrets and variables > Actions:
+#   - Secret   CROSS_REPO_TOKEN: a fine-grained PAT with Contents: read and
+#              write on the destination repository (or a classic PAT with
+#              the repo scope).
+#   - Variable DOWNSTREAM_REPO:  the destination repository as owner/name.
+# The job is skipped on forks and while DOWNSTREAM_REPO is unset.
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.repository == 'KobaltBlu/KotOR.js' && vars.DOWNSTREAM_REPO != ''
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger downstream workflow
+        env:
+          GH_TOKEN: ${{ secrets.CROSS_REPO_TOKEN }}
+          DOWNSTREAM_REPO: ${{ vars.DOWNSTREAM_REPO }}
+        run: |
+          gh api \
+            --method POST \
+            "repos/${DOWNSTREAM_REPO}/dispatches" \
+            -f event_type=upstream_updated \
+            -f "client_payload[sha]=${{ github.sha }}" \
+            -f "client_payload[repository]=${{ github.repository }}" \
+            -f "client_payload[ref]=${{ github.ref }}"
