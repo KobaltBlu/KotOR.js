@@ -10,11 +10,13 @@ import type { Material } from "@gpu";
 const waterMaterials = new Set<WeakRef<Material>>();
 let enhanced = false;
 let refraction = false;
+let foam = false;
 
 /**
  * Gives a water material the current shading: enhanced water reads the
  * opaque scene depth; with Water Refraction it also reads the opaque scene
- * colour, to show it bent through the waves.
+ * colour, to show it bent through the waves. Shoreline Foam swaps in the
+ * lapping foam lines.
  */
 function applyWaterShading(material: Material): void {
   const refracts = enhanced && refraction;
@@ -22,6 +24,8 @@ function applyWaterShading(material: Material): void {
   else delete material.defines.USE_WATER_ENHANCED;
   if (refracts) material.defines.USE_WATER_REFRACTION = true;
   else delete material.defines.USE_WATER_REFRACTION;
+  if (enhanced && foam) material.defines.USE_WATER_FOAM = true;
+  else delete material.defines.USE_WATER_FOAM;
   material.readsSceneDepth = enhanced;
   material.readsSceneColor = refracts;
   material.markStateChanged();
@@ -53,6 +57,17 @@ export function setWaterRefraction(enabled: boolean): void {
   if (enabled === refraction) return;
   refraction = enabled;
   if (enhanced) applyToAll();
+}
+
+/** Switch shoreline foam on enhanced water on or off. */
+export function setWaterFoam(enabled: boolean): void {
+  if (enabled === foam) return;
+  foam = enabled;
+  if (enhanced) applyToAll();
+}
+
+export function waterFoamActive(): boolean {
+  return enhanced && foam;
 }
 
 export function waterRefractionActive(): boolean {

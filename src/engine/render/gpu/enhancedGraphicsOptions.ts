@@ -1,5 +1,5 @@
 import { DEFAULT_VOLUMETRIC_FOG, INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
-import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER, INI_WATER_REFRACTION, INI_WATER_RIPPLES } from "@engine/render/gpu/enhancedWaterOption";
+import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER, INI_WATER_FOAM, INI_WATER_REFRACTION, INI_WATER_RIPPLES } from "@engine/render/gpu/enhancedWaterOption";
 
 /**
  * The graphics features the original game does not have, listed in the
@@ -195,6 +195,16 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     values: OFF_ON,
     defaultValue: 0,
     cost: 'Medium',
+  },
+  {
+    key: INI_WATER_FOAM,
+    label: 'Foam',
+    name: 'Shoreline Foam',
+    description: 'Lines of foam lap in towards the shore and gather in a ragged line where the water meets the land or anything standing in it, and characters wading leave wakes. Has an effect only while Enhanced Water is on.',
+    category: CATEGORY_REFLECTIONS,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Low',
   },
   {
     key: INI_WATER_RIPPLES,

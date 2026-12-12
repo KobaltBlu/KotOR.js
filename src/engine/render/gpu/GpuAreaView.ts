@@ -56,9 +56,9 @@ import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpe
 import { volumetricFogEnabled } from "@engine/render/gpu/volumetricFogOption";
 import { antiAliasSampleCount } from "@engine/render/gpu/antiAliasOption";
 import { brightnessGamma, readBrightness } from "@engine/render/gpu/brightnessOption";
-import { enhancedWaterEnabled, waterRefractionEnabled, waterRipplesEnabled } from "@engine/render/gpu/enhancedWaterOption";
+import { enhancedWaterEnabled, waterFoamEnabled, waterRefractionEnabled, waterRipplesEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { WaterRipples, WaterSurfaces, type RippleSource } from "@engine/render/gpu/GpuWaterRipples";
-import { enhancedWaterActive, setEnhancedWater, setWaterRefraction } from "@engine/render/gpu/GpuWater";
+import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction } from "@engine/render/gpu/GpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
 import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
 import { animatedRoomNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/GpuRoomAnimation";
@@ -1458,6 +1458,7 @@ export class GpuAreaView {
     // The Enhanced Water graphics option swaps every water material in place.
     setEnhancedWater(enhancedWaterEnabled(GameState.iniConfig));
     setWaterRefraction(waterRefractionEnabled(GameState.iniConfig));
+    setWaterFoam(waterFoamEnabled(GameState.iniConfig));
     this.textures.setBeamingAlpha(settings.beamingAlpha);
     const lighting = settings.lighting;
     env.ambientColor.setRGB(
