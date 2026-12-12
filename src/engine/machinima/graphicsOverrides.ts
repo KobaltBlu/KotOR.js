@@ -4,7 +4,7 @@ import {
   INI_TONE_MAPPING, INI_WATER_REFLECTIONS, INI_REFLECTION_UNDERSIDES,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
-import { INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
+import { INI_ENHANCED_WATER, INI_WATER_REFRACTION } from "@engine/render/gpu/enhancedWaterOption";
 
 /**
  * Graphics settings a track switches on for its takes. The renderer reads
@@ -30,6 +30,7 @@ export const GRAPHICS_KEYS = {
   waterReflections: INI_WATER_REFLECTIONS,
   reflectionUndersides: INI_REFLECTION_UNDERSIDES,
   enhancedWater: INI_ENHANCED_WATER,
+  waterRefraction: INI_WATER_REFRACTION,
   toneMapping: INI_TONE_MAPPING,
   autoExposure: INI_AUTO_EXPOSURE,
   temporalAA: INI_TEMPORAL_AA,
@@ -54,6 +55,7 @@ export const ALL_ENHANCED: Readonly<GraphicsOverrides> = Object.freeze({
   waterReflections: 1,
   reflectionUndersides: 2,
   enhancedWater: 1,
+  waterRefraction: 1,
   toneMapping: 2,
   autoExposure: 0,
   temporalAA: 1,
@@ -79,6 +81,7 @@ export const ORIGINAL_GRAPHICS: Readonly<GraphicsOverrides> = Object.freeze({
   waterReflections: 0,
   reflectionUndersides: 0,
   enhancedWater: 0,
+  waterRefraction: 0,
   toneMapping: 0,
   autoExposure: 0,
   temporalAA: 0,

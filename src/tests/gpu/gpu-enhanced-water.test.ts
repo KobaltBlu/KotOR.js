@@ -4,14 +4,17 @@
  * Enhanced Water (Advanced Graphics menu, stored in the INI) swaps the
  * shading of every water material in place: the same meshes and textures,
  * moving waves, Fresnel reflection and depth-based clarity, and back to the
- * original water when it is turned off.
+ * original water when it is turned off. Water Refraction draws the scene
+ * under it in the shader, bent by the waves and absorbed by its depth.
  */
 import { describe, expect, it } from "@jest/globals";
 import { Material, createShaderComposer } from "@gpu";
 import { TXI } from "@core/resource/TXI";
 import { applyWater } from "@engine/render/gpu/GpuModelBuilder";
-import { enhancedWaterActive, setEnhancedWater, waterMaterialCount } from "@engine/render/gpu/GpuWater";
-import { INI_ENHANCED_WATER, enhancedWaterEnabled } from "@engine/render/gpu/enhancedWaterOption";
+import { enhancedWaterActive, setEnhancedWater, setWaterRefraction, waterMaterialCount, waterRefractionActive } from "@engine/render/gpu/GpuWater";
+import { INI_ENHANCED_WATER, INI_WATER_REFRACTION, enhancedWaterEnabled, waterRefractionEnabled } from "@engine/render/gpu/enhancedWaterOption";
+import { ENHANCED_GRAPHICS_PRESETS, findEnhancedGraphicsOption } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { ALL_ENHANCED, GRAPHICS_KEYS, ORIGINAL_GRAPHICS } from "@engine/machinima/graphicsOverrides";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import odysseyWaterSource from "@engine/render/gpu/shaders/odysseyWater.wgsl";
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
@@ -88,5 +91,70 @@ describe("enhanced water swap", () => {
     expect(source.indexOf("n = waterSurface.normal;")).toBeLessThan(source.indexOf("let reflected = probe_direction(input.worldPosition, reflect(viewRay, n)"));
     expect(source.indexOf("let water = water_shade(")).toBeLessThan(source.indexOf("rgb = apply_fog("));
     expect(source.indexOf("rgb = rgb * color.a;")).toBeGreaterThan(source.indexOf("rgb = apply_fog("));
+  });
+});
+
+describe("water refraction", () => {
+  const refractionIni = (value: unknown) => ({ getProperty: (key: string) => (key === INI_WATER_REFRACTION ? value : undefined) });
+
+  it("is off unless the INI turns it on, and on in the presets that turn every reflection on", () => {
+    expect(waterRefractionEnabled(refractionIni(undefined))).toBe(false);
+    expect(waterRefractionEnabled(refractionIni("1"))).toBe(true);
+    const option = findEnhancedGraphicsOption(INI_WATER_REFRACTION)!;
+    expect(option.values).toEqual(["Off", "On"]);
+    expect(option.defaultValue).toBe(0);
+    const byName = (name: string) => ENHANCED_GRAPHICS_PRESETS.find((p) => p.name === name)!.values[INI_WATER_REFRACTION];
+    expect(byName("Original")).toBe(0);
+    expect(byName("Balanced")).toBe(0);
+    expect(byName("Ultra")).toBe(1);
+    expect(GRAPHICS_KEYS.waterRefraction).toBe(INI_WATER_REFRACTION);
+    expect(ALL_ENHANCED.waterRefraction).toBe(1);
+    expect(ORIGINAL_GRAPHICS.waterRefraction).toBe(0);
+  });
+
+  it("reads the opaque scene colour only on enhanced water with refraction on", () => {
+    setEnhancedWater(false);
+    setWaterRefraction(true);
+    const water = waterMaterial();
+    expect(water.defines.USE_WATER_REFRACTION).toBeUndefined();
+    expect(water.readsSceneColor).toBe(false);
+
+    setEnhancedWater(true);
+    expect(waterRefractionActive()).toBe(true);
+    expect(water.defines.USE_WATER_REFRACTION).toBe(true);
+    expect(water.readsSceneColor).toBe(true);
+    expect(waterMaterial().readsSceneColor).toBe(true);
+
+    setWaterRefraction(false);
+    expect(water.defines.USE_WATER_REFRACTION).toBeUndefined();
+    expect(water.readsSceneColor).toBe(false);
+    expect(water.readsSceneDepth).toBe(true);
+    setEnhancedWater(false);
+  });
+
+  it("draws the scene behind bent and absorbed, and adds it after the fog", () => {
+    const composer = createShaderComposer();
+    composer.register("odyssey_soft_particles", softParticlesSource);
+    composer.register("odyssey_water", odysseyWaterSource);
+    const defines = {
+      USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_BUMPMAP: true, USE_WATER: true, USE_WATER_ENHANCED: true,
+      BUMPMAP_BINDING: 0, MAP_BINDING: 2,
+    };
+    const plain = composer.compose(odysseyStaticSource, defines);
+    expect(plain).not.toContain("opaqueColor");
+    // Without refraction the absorption still colours deep water.
+    expect(plain).toContain("exp(-thickness * water_absorption(body))");
+
+    const source = composer.compose(odysseyStaticSource, { ...defines, USE_WATER_REFRACTION: true });
+    expect(source).toContain("@group(0) @binding(10) var opaqueColor: texture_2d<f32>;");
+    expect(source).toContain("let refracted = water_refraction(fragCoord, n, up, distance, thickness);");
+    // Shifts that land in front of the water fall back to the unshifted scene.
+    expect(source).toContain("if (depth <= 0.0) {");
+    expect(source.indexOf("rgb = (rgb + water.behind) * water.edge;")).toBeGreaterThan(source.indexOf("rgb = rgb * color.a;"));
+    expect(source.indexOf("rgb = rgb * color.a;")).toBeGreaterThan(source.indexOf("rgb = apply_fog("));
+    // Unfogged water has no frame sampler, so the copy is filtered by hand.
+    const unfogged = composer.compose(odysseyStaticSource, { ...defines, USE_WATER_REFRACTION: true, IGNORE_FOG: true });
+    expect(unfogged).not.toContain("fogVolumeSampler");
+    expect(unfogged).toContain("fn water_opaque_color(");
   });
 });

@@ -52,6 +52,12 @@ export class Material {
    */
   readsSceneDepth = false;
   /**
+   * Transparent materials that sample the opaque scene's colour (frame group
+   * binding 10, e.g. refracting water). The renderer then copies the colour
+   * out between the opaque and transparent halves of the forward pass.
+   */
+  readsSceneColor = false;
+  /**
    * Draw into the distortion mask instead of the scene: the shader gets the
    * DISTORTION_MASK define, and the screen behind every fragment it keeps is
    * warped by the distortion pass (see RenderEnvironment.distortion).

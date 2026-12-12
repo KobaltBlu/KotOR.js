@@ -5,6 +5,22 @@
 export const INI_ENHANCED_WATER = 'Graphics Options.Enhanced Water';
 export const DEFAULT_ENHANCED_WATER = 0;
 
+/**
+ * The Water Refraction graphics option: with Enhanced Water on, the scene
+ * under the water bends with the waves. Off by default.
+ */
+export const INI_WATER_REFRACTION = 'Graphics Options.Water Refraction';
+
+function iniFlag(ini: { getProperty(key: string): unknown } | null | undefined, key: string, fallback: boolean): boolean {
+  const raw = ini?.getProperty(key);
+  if(raw === undefined || raw === null || raw === '') return fallback;
+  return String(raw) !== '0' && String(raw).toLowerCase() !== 'false';
+}
+
+export function waterRefractionEnabled(ini: { getProperty(key: string): unknown } | null | undefined): boolean {
+  return iniFlag(ini, INI_WATER_REFRACTION, false);
+}
+
 export function enhancedWaterEnabled(ini: { getProperty(key: string): unknown } | null | undefined): boolean {
   const raw = ini?.getProperty(INI_ENHANCED_WATER);
   if(raw === undefined || raw === null || raw === '') return !!DEFAULT_ENHANCED_WATER;
