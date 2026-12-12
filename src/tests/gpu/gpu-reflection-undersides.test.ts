@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * Water reflections see level meshes from below, where most have no
- * underside: the Reflection Gaps option draws them two-sided, or fills the
+ * underside: the Reflection Undersides option draws them two-sided, or fills the
  * gaps with their back faces in a flat shadow colour. Both are alternate
  * bundles of the same static meshes, recorded only for the reflection pass.
  */
@@ -13,7 +13,7 @@ import {
   TWO_SIDED_VARIANT, UNDERSIDE_FILL_VARIANT, type BundleRecorder,
 } from "@gpu";
 import {
-  ENHANCED_GRAPHICS_PRESETS, INI_REFLECTION_GAPS, REFLECTION_GAP_MODES, enhancedGraphicsValue, findEnhancedGraphicsOption,
+  ENHANCED_GRAPHICS_PRESETS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, enhancedGraphicsValue, findEnhancedGraphicsOption,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 
 function setup() {
@@ -125,20 +125,20 @@ describe("underside fill", () => {
   });
 });
 
-describe("Reflection Gaps option", () => {
-  const ini = (value: unknown) => ({ getProperty: (key: string) => (key === INI_REFLECTION_GAPS ? value : undefined) });
+describe("Reflection Undersides option", () => {
+  const ini = (value: unknown) => ({ getProperty: (key: string) => (key === INI_REFLECTION_UNDERSIDES ? value : undefined) });
 
   it("is off in the original look and maps its values to the reflection modes", () => {
-    const option = findEnhancedGraphicsOption(INI_REFLECTION_GAPS)!;
-    expect(option.values).toEqual(["Off", "Two-Sided", "Shadow Fill"]);
+    const option = findEnhancedGraphicsOption(INI_REFLECTION_UNDERSIDES)!;
+    expect(option.values).toEqual(["Off", "Two-Sided", "Shadow"]);
     expect(option.defaultValue).toBe(0);
-    expect(REFLECTION_GAP_MODES[enhancedGraphicsValue(ini(undefined), INI_REFLECTION_GAPS)]).toBe("off");
-    expect(REFLECTION_GAP_MODES[enhancedGraphicsValue(ini(1), INI_REFLECTION_GAPS)]).toBe("two-sided");
-    expect(REFLECTION_GAP_MODES[enhancedGraphicsValue(ini(2), INI_REFLECTION_GAPS)]).toBe("fill");
+    expect(REFLECTION_UNDERSIDE_MODES[enhancedGraphicsValue(ini(undefined), INI_REFLECTION_UNDERSIDES)]).toBe("off");
+    expect(REFLECTION_UNDERSIDE_MODES[enhancedGraphicsValue(ini(1), INI_REFLECTION_UNDERSIDES)]).toBe("two-sided");
+    expect(REFLECTION_UNDERSIDE_MODES[enhancedGraphicsValue(ini(2), INI_REFLECTION_UNDERSIDES)]).toBe("fill");
   });
 
-  it("uses Shadow Fill in the presets that turn every reflection on", () => {
-    const byName = (name: string) => ENHANCED_GRAPHICS_PRESETS.find((p) => p.name === name)!.values[INI_REFLECTION_GAPS];
+  it("uses Shadow in the presets that turn every reflection on", () => {
+    const byName = (name: string) => ENHANCED_GRAPHICS_PRESETS.find((p) => p.name === name)!.values[INI_REFLECTION_UNDERSIDES];
     expect(byName("Original")).toBe(0);
     expect(byName("High")).toBe(2);
     expect(byName("Ultra")).toBe(2);

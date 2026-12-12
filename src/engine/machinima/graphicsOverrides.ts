@@ -1,7 +1,7 @@
 import {
   INI_AMBIENT_OCCLUSION, INI_AUTO_EXPOSURE, INI_BLOOM, INI_CONTACT_SHADOWS, INI_GRASS, INI_GRASS_DISTANCE,
   INI_GRASS_QUALITY, INI_LENS_FLARES, INI_LIGHT_COUNT, INI_REFLECTION_PROBES, INI_SCREEN_SPACE_REFLECTIONS, INI_TEMPORAL_AA,
-  INI_TONE_MAPPING, INI_WATER_REFLECTIONS, INI_REFLECTION_GAPS,
+  INI_TONE_MAPPING, INI_WATER_REFLECTIONS, INI_REFLECTION_UNDERSIDES,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { INI_ENHANCED_WATER } from "@engine/render/gpu/enhancedWaterOption";
@@ -28,7 +28,7 @@ export const GRAPHICS_KEYS = {
   screenSpaceReflections: INI_SCREEN_SPACE_REFLECTIONS,
   roomReflections: INI_REFLECTION_PROBES,
   waterReflections: INI_WATER_REFLECTIONS,
-  reflectionGaps: INI_REFLECTION_GAPS,
+  reflectionUndersides: INI_REFLECTION_UNDERSIDES,
   enhancedWater: INI_ENHANCED_WATER,
   toneMapping: INI_TONE_MAPPING,
   autoExposure: INI_AUTO_EXPOSURE,
@@ -52,7 +52,7 @@ export const ALL_ENHANCED: Readonly<GraphicsOverrides> = Object.freeze({
   screenSpaceReflections: 1,
   roomReflections: 1,
   waterReflections: 1,
-  reflectionGaps: 2,
+  reflectionUndersides: 2,
   enhancedWater: 1,
   toneMapping: 2,
   autoExposure: 0,
@@ -77,7 +77,7 @@ export const ORIGINAL_GRAPHICS: Readonly<GraphicsOverrides> = Object.freeze({
   screenSpaceReflections: 0,
   roomReflections: 0,
   waterReflections: 0,
-  reflectionGaps: 0,
+  reflectionUndersides: 0,
   enhancedWater: 0,
   toneMapping: 0,
   autoExposure: 0,

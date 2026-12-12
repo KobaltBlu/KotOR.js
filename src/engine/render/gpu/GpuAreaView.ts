@@ -13,7 +13,7 @@ import { GpuPlanarReflections } from "@engine/render/gpu/GpuPlanarReflections";
 import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_REFLECTION_GAPS, REFLECTION_GAP_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -1433,7 +1433,7 @@ export class GpuAreaView {
     this.renderer.sceneNormals = screenSpace.enabled;
     this.probes.enabled = enhancedGraphicsValue(ini, INI_REFLECTION_PROBES) > 0;
     this.planar.enabled = enhancedGraphicsValue(ini, INI_WATER_REFLECTIONS) > 0;
-    this.planar.undersides = REFLECTION_GAP_MODES[enhancedGraphicsValue(ini, INI_REFLECTION_GAPS)] ?? 'off';
+    this.planar.undersides = REFLECTION_UNDERSIDE_MODES[enhancedGraphicsValue(ini, INI_REFLECTION_UNDERSIDES)] ?? 'off';
     // Sea floors laid on the water draw under it only with reflections on.
     this.waterUnderlays.enabled = this.planar.enabled;
     this.toneMapping.apply(enhancedGraphicsValue(ini, INI_TONE_MAPPING), enhancedGraphicsValue(ini, INI_AUTO_EXPOSURE) > 0);

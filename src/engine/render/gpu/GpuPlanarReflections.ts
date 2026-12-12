@@ -186,7 +186,7 @@ export function pickWaterPlane(surfaces: readonly Pick<WaterSurface, 'room' | 'b
  */
 export class GpuPlanarReflections {
   enabled = false;
-  /** How the reflection fills the gaps under one-sided level meshes (the Reflection Gaps option). */
+  /** How the reflection fills the gaps under one-sided level meshes (the Reflection Undersides option). */
   undersides: ReflectionUndersides = 'off';
   private readonly surfaces: WaterSurface[] = [];
   private readonly camera = new GPUCamera(55, 1, 0.1, 1000, true);
