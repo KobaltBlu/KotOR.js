@@ -119,6 +119,21 @@ export class NWScriptControlNodeToASTConverter {
     }
   }
 
+  private conditionalJumpTargets: Set<number> | null = null;
+
+  /** True when some JZ/JNZ in the script jumps to {@code address}. */
+  private isConditionalJumpTarget(address: number): boolean {
+    if (!this.conditionalJumpTargets) {
+      this.conditionalJumpTargets = new Set();
+      for (const instruction of this.cfg.script.instructions.values()) {
+        if ((instruction.code === OP_JZ || instruction.code === OP_JNZ) && instruction.offset !== undefined) {
+          this.conditionalJumpTargets.add(instruction.address + toSignedInt32(instruction.offset));
+        }
+      }
+    }
+    return this.conditionalJumpTargets.has(address);
+  }
+
   /** Where a void return jumps: the parameter release (when there are parameters) and RETN. */
   private isReturnLanding(block: NWScriptBasicBlock | null, func: NWScriptFunction): boolean {
     const first = block?.startInstruction;
@@ -2303,11 +2318,28 @@ export class NWScriptControlNodeToASTConverter {
         this.conditionExpressions.set(block, expr);
       }
 
+      // The release of locals before a void return also drops a switched value still on the
+      // stack (`switch (GetSpellId())`); it ends no statement of its own.
+      const next = instruction.nextInstr;
+      const releasesForReturn =
+        instruction.code === OP_MOVSP &&
+        // `F(); return;` drops the call's result right after it, then jumps.
+        instruction.prevInstr?.code !== OP_ACTION &&
+        instruction.prevInstr?.code !== OP_JSR &&
+        functionContext !== null &&
+        functionContext.returnType === NWScriptDataType.VOID &&
+        next?.code === OP_JMP &&
+        next.offset !== undefined &&
+        this.isReturnLanding(
+          this.cfg.getBlockForAddress(next.address + toSignedInt32(next.offset)) ?? null,
+          functionContext
+        );
       if (
         instruction.code === OP_MOVSP &&
         instruction.prevInstr?.code !== OP_CPDOWNSP &&
         instruction.prevInstr?.code !== OP_CPDOWNBP &&
-        !this.switchCleanupAddresses.has(instruction.address)
+        !this.switchCleanupAddresses.has(instruction.address) &&
+        !releasesForReturn
       ) {
         // A variable copied and dropped straight away is a statement of its own (most often the
         // init of `for (i; ...)`), not the release of a local.
@@ -2386,7 +2418,10 @@ export class NWScriptControlNodeToASTConverter {
           jumpKind === null &&
           functionContext?.returnType === NWScriptDataType.VOID &&
           this.isReturnLanding(targetBlock, functionContext) &&
-          toSignedInt32(instruction.offset) !== instruction.instructionSize &&
+          (toSignedInt32(instruction.offset) !== instruction.instructionSize ||
+            // `...; return; }` with nothing to release jumps straight to the next instruction.
+            // The end of an if-body does too, but its condition jumps to that same place.
+            !this.isConditionalJumpTarget(instruction.address + instruction.instructionSize)) &&
           !this.elseSkipJumps.has(instruction.address) &&
           instruction.prevInstr?.code !== OP_STORE_STATE &&
           instruction.prevInstr?.code !== OP_STORE_STATEALL

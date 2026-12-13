@@ -12,6 +12,7 @@ import {
   type NWScriptProgramNode,
 } from "@core/nwscript/decompiler/NWScriptAST";
 import { NWScriptExpression, NWScriptExpressionType } from "@core/nwscript/decompiler/NWScriptExpression";
+import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import type { NWScriptControlFlowGraph } from "@core/nwscript/decompiler/NWScriptControlFlowGraph";
 import type { NWScriptFunction } from "@core/nwscript/decompiler/NWScriptFunctionAnalyzer";
 import {
@@ -151,7 +152,9 @@ function cleanupFunctionBody(fn: NWScriptFunctionNode): void {
   const last = fn.body.statements[fn.body.statements.length - 1];
   if (
     last?.type === NWScriptASTNodeType.RETURN &&
-    !(last as { value?: unknown }).value
+    !(last as { value?: unknown }).value &&
+    // A void routine's RETN makes no return; a bare one there was written (`...; return; }`).
+    fn.returnType !== NWScriptDataType.VOID
   ) {
     // RETN has no source-level value operand. For non-void procedures the compiler writes the
     // result into the caller reservation in a predecessor and still shares the same terminal

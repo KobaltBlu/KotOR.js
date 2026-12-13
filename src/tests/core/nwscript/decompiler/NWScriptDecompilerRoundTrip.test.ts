@@ -393,4 +393,16 @@ describe('decompiler round trips', () => {
       if(Random(3)){ int x = (a * 30) / 100; a = a + x; } return a; }
       void main(){ PrintInteger(F(1, 2)); }`);
   });
+
+  test('a return written as the last statement of a void routine is kept', () => {
+    expect(roundTrip(`void main(){ PrintInteger(2); return; }`)).toMatch(/return;/);
+    expect(roundTrip(`void F(int n){ int q = 2; PrintInteger(q); return; }
+      void main(){ F(1); }`)).toMatch(/return;/);
+    expect(roundTrip(`void main(){ if(Random(2)){ PrintInteger(1); } }`)).not.toMatch(/return;/);
+  });
+
+  test('a return inside a switch on a call does not repeat the call', () => {
+    const nss = roundTrip(`void main(){ switch(Random(3)){ case 1: { int a = Random(2); if(a){ return; } PrintInteger(a); } break; } PrintInteger(9); }`);
+    expect(nss.match(/Random\(3\)/g)).toHaveLength(1);
+  });
 });
