@@ -1434,7 +1434,10 @@ export class GpuAreaView {
 
   private updateObjects(): void {
     for (const [object, model] of this.objects) {
-      if (!model.visible) continue;
+      if (!model.visible) {
+        model.skipFrame();
+        continue;
+      }
       model.prepareFrame(this.objectDelta(object));
     }
     // Free-standing models: their owners animate most (bolts, minigame parts); the rest animate here.
