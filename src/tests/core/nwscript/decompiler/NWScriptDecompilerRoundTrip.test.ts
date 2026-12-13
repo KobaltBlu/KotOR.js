@@ -405,4 +405,11 @@ describe('decompiler round trips', () => {
     const nss = roundTrip(`void main(){ switch(Random(3)){ case 1: { int a = Random(2); if(a){ return; } PrintInteger(a); } break; } PrintInteger(9); }`);
     expect(nss.match(/Random\(3\)/g)).toHaveLength(1);
   });
+
+  test('a default written together with a case shares its body', () => {
+    expect(roundTrip(`void main(){ switch(Random(4)){ case 1: PrintInteger(1); break; case 2: default: PrintInteger(2); break; } }`))
+      .toMatch(/case 2:\s*default:/);
+    expect(roundTrip(`void main(){ switch(Random(4)){ case 2: default: PrintInteger(2); break; case 1: PrintInteger(1); break; } }`))
+      .toMatch(/case 2:\s*default:[\s\S]*case 1:/);
+  });
 });

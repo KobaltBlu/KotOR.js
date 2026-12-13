@@ -375,19 +375,24 @@ export class NWScriptASTCodeGenerator {
       { text: '{' },
     ];
 
-    for (const c of switchNode.cases) {
+    const writeDefault = (defaultCase: NonNullable<NWScriptSwitchNode['defaultCase']>) => {
+      lines.push({
+        text: `${this.indentString}default:`,
+        address: defaultCase.location?.startAddress,
+      });
+      lines.push(...this.generateCaseBody(defaultCase.body));
+    };
+    const defaultAfter = switchNode.defaultCase ? switchNode.defaultAfterCase : undefined;
+    switchNode.cases.forEach((c, index) => {
       lines.push({
         text: `${this.indentString}case ${c.value.toNSS()}:`,
         address: c.location?.startAddress,
       });
       lines.push(...this.generateCaseBody(c.body));
-    }
-    if (switchNode.defaultCase) {
-      lines.push({
-        text: `${this.indentString}default:`,
-        address: switchNode.defaultCase.location?.startAddress,
-      });
-      lines.push(...this.generateCaseBody(switchNode.defaultCase.body));
+      if (index === defaultAfter) writeDefault(switchNode.defaultCase!);
+    });
+    if (switchNode.defaultCase && (defaultAfter === undefined || defaultAfter >= switchNode.cases.length)) {
+      writeDefault(switchNode.defaultCase);
     }
 
     lines.push({ text: '}' });

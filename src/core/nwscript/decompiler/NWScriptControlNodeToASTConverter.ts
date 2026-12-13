@@ -119,19 +119,19 @@ export class NWScriptControlNodeToASTConverter {
     }
   }
 
-  private conditionalJumpTargets: Set<number> | null = null;
+  private conditionalJumpTargetAddresses: Set<number> | null = null;
 
   /** True when some JZ/JNZ in the script jumps to {@code address}. */
   private isConditionalJumpTarget(address: number): boolean {
-    if (!this.conditionalJumpTargets) {
-      this.conditionalJumpTargets = new Set();
+    if (!this.conditionalJumpTargetAddresses) {
+      this.conditionalJumpTargetAddresses = new Set();
       for (const instruction of this.cfg.script.instructions.values()) {
         if ((instruction.code === OP_JZ || instruction.code === OP_JNZ) && instruction.offset !== undefined) {
-          this.conditionalJumpTargets.add(instruction.address + toSignedInt32(instruction.offset));
+          this.conditionalJumpTargetAddresses.add(instruction.address + toSignedInt32(instruction.offset));
         }
       }
     }
-    return this.conditionalJumpTargets.has(address);
+    return this.conditionalJumpTargetAddresses.has(address);
   }
 
   /** Where a void return jumps: the parameter release (when there are parameters) and RETN. */
@@ -3293,7 +3293,9 @@ export class NWScriptControlNodeToASTConverter {
 
       this.restoreControlFlowJoin(exits, 'switch join', branchEntry);
 
-      return NWScriptAST.createSwitch(expression, cases, defaultCase, headerBlock);
+      const switchNode = NWScriptAST.createSwitch(expression, cases, defaultCase, headerBlock);
+      if (defaultCase && node.defaultAfterCase !== undefined) switchNode.defaultAfterCase = node.defaultAfterCase;
+      return switchNode;
     } finally {
       this.popJumpHint();
     }

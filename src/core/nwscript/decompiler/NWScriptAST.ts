@@ -271,6 +271,8 @@ export interface NWScriptSwitchNode extends NWScriptASTNode {
    * Switch cases
    */
   cases: NWScriptSwitchCaseNode[];
+  /** `case N: default:` sharing a body: default is written right after cases[defaultAfterCase]. */
+  defaultAfterCase?: number;
   /**
    * Default case (optional)
    */

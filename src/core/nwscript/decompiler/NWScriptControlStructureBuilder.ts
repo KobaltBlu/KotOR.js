@@ -107,6 +107,8 @@ export interface SwitchNode {
   discriminantInstruction?: NWScriptInstruction;
   cases: SwitchCase[]; // Case blocks
   defaultCase: ControlNode | null; // Default case
+  /** `case N: default:` sharing a body: default is written right after cases[defaultAfterCase]. */
+  defaultAfterCase?: number;
   /** Merge / cleanup after dispatch — break in switch jumps here */
   switchExitBlock?: NWScriptBasicBlock;
   /** Compiler compare/JNZ ladder rows; not source statements. */
@@ -2749,6 +2751,12 @@ export class NWScriptControlStructureBuilder {
     // if/switch regions before their terminal break; leaving those blocks for the outer sequence
     // makes them execute unconditionally after the switch.
     const cases: SwitchCase[] = [];
+    // `case N: default:` written together share one body: the case labels stay empty and
+    // default, written after the last of them, holds the body.
+    const defaultSharesBody =
+      !!structure.defaultBlock &&
+      Array.from(structure.switchCases?.values() ?? []).includes(structure.defaultBlock);
+    let defaultAfterCase: number | undefined;
     if (structure.switchCases) {
       const armEntries = new Set(structure.switchCases.values());
       if (structure.defaultBlock) armEntries.add(structure.defaultBlock);
@@ -2756,6 +2764,11 @@ export class NWScriptControlStructureBuilder {
       const rows = Array.from(structure.switchCases.entries());
       for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
         const [caseValue, caseBlock] = rows[rowIndex];
+        if (defaultSharesBody && caseBlock === structure.defaultBlock) {
+          cases.push({ value: caseValue, body: { type: 'sequence', nodes: [] } });
+          defaultAfterCase = cases.length - 1;
+          continue;
+        }
         // Labels written together (`case 1: case 2:`) share one block; every label but the last
         // is empty and falls through to the shared body.
         if (rows.slice(rowIndex + 1).some(([, later]) => later === caseBlock)) {
@@ -2779,6 +2792,7 @@ export class NWScriptControlStructureBuilder {
     let defaultCase: ControlNode | null = null;
     if (structure.defaultBlock) {
       const otherEntries = new Set(structure.switchCases?.values() ?? []);
+      if (defaultSharesBody) otherEntries.delete(structure.defaultBlock);
       const defaultBlocks = Array.from(
         this.switchArmReachableBlocks(
           structure.defaultBlock,
@@ -2795,6 +2809,7 @@ export class NWScriptControlStructureBuilder {
       discriminantInstruction: structure.switchDiscriminantInstruction,
       cases: cases,
       defaultCase: defaultCase,
+      defaultAfterCase,
       switchExitBlock: structure.exitBlock,
       switchDispatchBlocks: structure.switchDispatchBlocks,
     };
