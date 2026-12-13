@@ -16,11 +16,12 @@ import {
 import { NCSProgram } from '@core/nwscript/NCSProgram';
 import { NWScriptDecompiler } from '@core/nwscript/decompiler/NWScriptDecompiler';
 import { NWScriptDataType } from '@core/enums/nwscript/NWScriptDataType';
-import { runNcs, type MiniVmValue } from '@/tests/helpers/miniNcsVm';
+import { runNcs, runStoredState, type MiniVmValue } from '@/tests/helpers/miniNcsVm';
 
 const PRINT_INTEGER = 0;
 const TOUCH = 1;
 const VECTOR = 2;
+const DELAY_COMMAND = 3;
 
 const ACTION_TABLE = [
   'int TRUE = 1;',
@@ -29,6 +30,7 @@ const ACTION_TABLE = [
   /** Returns its argument and is recorded, so a test can see whether an operand ran. */
   'int Touch(int nValue);',
   'vector Vector(float x=0.0f, float y=0.0f, float z=0.0f);',
+  'void DelayCommand(float fSeconds, action aActionToDelay);',
 ].join('\n');
 
 let actionTable: NWScriptParser;
@@ -60,17 +62,37 @@ function compile(source: string, target: NWScriptCompileTarget): Uint8Array {
   return ncs;
 }
 
-function run(source: string, target: NWScriptCompileTarget) {
-  const result = runNcs(compile(source, target), (id, args): MiniVmValue | MiniVmValue[] | undefined => {
-    if (id === TOUCH) return args[0];
-    if (id === VECTOR) return [args[0], args[1], args[2]];
-    return undefined;
-  });
+const handleAction = (id: number, args: MiniVmValue[]): MiniVmValue | MiniVmValue[] | undefined => {
+  if (id === TOUCH) return args[0];
+  if (id === VECTOR) return [args[0], args[1], args[2]];
+  return undefined;
+};
+/** The action argument of DelayCommand is a stored state, not a stack cell. */
+const argCells = (id: number, argc: number) => (id === DELAY_COMMAND ? argc - 1 : argc);
+
+function summarize(result: ReturnType<typeof runNcs>) {
   return {
     ...result,
     printed: result.calls.filter((c) => c.id === PRINT_INTEGER).map((c) => c.args[0]),
     touched: result.calls.filter((c) => c.id === TOUCH).map((c) => c.args[0]),
   };
+}
+
+function run(source: string, target: NWScriptCompileTarget) {
+  return summarize(runNcs(compile(source, target), handleAction, argCells));
+}
+
+/** Runs the script, then every DelayCommand it queued, in order. */
+function runWithDelays(source: string, target: NWScriptCompileTarget) {
+  const ncs = compile(source, target);
+  const main = summarize(runNcs(ncs, handleAction, argCells));
+  const delayed = main.calls
+    .filter((c) => c.id === DELAY_COMMAND)
+    .map((c) => {
+      expect(c.state).toBeDefined();
+      return summarize(runStoredState(ncs, c.state!, handleAction, argCells));
+    });
+  return { main, delayed };
 }
 
 describe('compile target selection', () => {
@@ -490,5 +512,83 @@ void main() {
     const retail = new NWScriptCompiler(parse(source, 'retail').program as any, { target: 'retail' });
     retail.compile();
     expect(retail.errors).toEqual([]);
+  });
+});
+
+describe('unused results and delayed commands (both targets)', () => {
+  test('an unused call result inside an if or switch body is dropped without disturbing later reads', () => {
+    const source = `
+void main() {
+  int a = Touch(1);
+  int b = 20;
+  if (a || Touch(0)) {
+    Touch(2);
+    Touch(3);
+    PrintInteger(b);
+  } else {
+    Touch(4);
+  }
+  switch (a) {
+    case 1:
+      Touch(5);
+      PrintInteger(b + 1);
+    break;
+    default:
+      Touch(6);
+    break;
+  }
+  PrintInteger(a);
+}
+`;
+    for (const target of ['retail', 'enhanced'] as const) {
+      const r = run(source, target);
+      expect(r.printed).toEqual([20, 21, 1]);
+      expect(r.stack).toEqual([]);
+    }
+  });
+
+  test('a delayed command sees the arguments and locals of the function that queued it', () => {
+    const source = `
+void Report(int a, int c) {
+  PrintInteger(a);
+  PrintInteger(c);
+}
+int F(int a) {
+  int c = a * 10;
+  DelayCommand(1.0, Report(a, c));
+  return c;
+}
+void main() {
+  int r = F(4);
+  PrintInteger(r);
+}
+`;
+    for (const target of ['retail', 'enhanced'] as const) {
+      const { main, delayed } = runWithDelays(source, target);
+      expect(main.printed).toEqual([40]);
+      expect(main.stack).toEqual([]);
+      expect(delayed.map((d) => d.printed)).toEqual([[4, 40]]);
+    }
+  });
+
+  test('a delayed command in a StartingConditional with globals sees the globals and its locals', () => {
+    const source = `
+int g = 7;
+int h = 2;
+void Report(int a, int b) {
+  PrintInteger(a);
+  PrintInteger(b);
+}
+int StartingConditional() {
+  int x = 5;
+  DelayCommand(1.0, Report(g + h, x));
+  return x;
+}
+`;
+    for (const target of ['retail', 'enhanced'] as const) {
+      const { main, delayed } = runWithDelays(source, target);
+      expect(main.stack).toEqual([5]);
+      expect(delayed.map((d) => d.printed)).toEqual([[9, 5]]);
+    }
   });
 });

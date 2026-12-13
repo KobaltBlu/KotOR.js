@@ -270,6 +270,34 @@ describe('NWScriptCompiler vs nwnnsscomp (K1)', () => {
       'void main() {\n  int k = 0;\n  while (k < 3) {\n    int t = 1;\n    k = k + t;\n    if (k == 1) { int z = 2; continue; }\n    if (k == 2) { int y = 3; break; }\n  }\n}\n',
     );
   });
+
+  test('an unused action result is popped straight away inside if and else bodies', () => {
+    expectMatch(
+      'discard_in_if',
+      'void main() {\n  int a = 1;\n  if (a || a) {\n    CreateItemOnObject("x", GetFirstPC());\n    AwardStealthXP(GetFirstPC());\n  } else {\n    SetPartyLeader(-1);\n    SetPartyLeader(-1);\n  }\n}\n',
+    );
+  });
+
+  test('an unused action result is popped straight away inside case and default bodies', () => {
+    expectMatch(
+      'discard_in_switch',
+      'void main() {\n  int n = 1;\n  switch (n) {\n    case 1:\n      SetPartyLeader(-1);\n      SetPartyLeader(-1);\n    break;\n    default:\n      SetPartyLeader(-1);\n      SetPartyLeader(-1);\n    break;\n  }\n}\n',
+    );
+  });
+
+  test('STORE_STATE counts the return slot, arguments and locals of the current function', () => {
+    expectMatch(
+      'store_state_frame',
+      'void W() {\n}\nint F(int a) {\n  int c = 2;\n  DelayCommand(1.0, W());\n  return c;\n}\nvoid main() {\n  int r = F(1);\n}\n',
+    );
+  });
+
+  test('STORE_STATE in a StartingConditional with globals saves only the globals below BP', () => {
+    expectMatch(
+      'store_state_sc_globals',
+      'int g = 1;\nvector v;\nvoid W() {\n}\nint Sub(int a) {\n  object o = OBJECT_SELF;\n  if (a) {\n    AssignCommand(o, W());\n  }\n  return a;\n}\nint StartingConditional() {\n  int x = Sub(2);\n  DelayCommand(1.0, W());\n  return x;\n}\n',
+    );
+  });
 });
 
 /**

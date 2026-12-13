@@ -6,11 +6,20 @@
 
 export type MiniVmValue = number | string;
 
+/** A STORE_STATE snapshot: the deferred code an action argument (DelayCommand etc.) runs later. */
+export interface MiniVmStoredState {
+  resumePc: number;
+  /** Cells saved from below BP (script globals). */
+  globals: MiniVmValue[];
+  /** Cells saved from the top of the stack (the current function's frame). */
+  frame: MiniVmValue[];
+}
+
 export interface MiniVmResult {
   /** Stack cells left when the entry routine returned (0 for a balanced `void main`). */
   stack: MiniVmValue[];
   /** Engine action calls in order, with their arguments (first argument first). */
-  calls: Array<{ id: number; args: MiniVmValue[] }>;
+  calls: Array<{ id: number; args: MiniVmValue[]; state?: MiniVmStoredState }>;
   steps: number;
 }
 
@@ -23,19 +32,50 @@ export type MiniVmActionHandler = (id: number, args: MiniVmValue[]) => MiniVmVal
 
 const HEADER_SIZE = 13;
 
+type ArgCells = (id: number, argCount: number) => number;
+const DEFAULT_ARG_CELLS: ArgCells = (_id, argCount) => argCount;
+
 export function runNcs(
   ncs: Uint8Array,
   actions: MiniVmActionHandler,
-  actionArgCells: (id: number, argCount: number) => number = (_id, argCount) => argCount,
+  actionArgCells: ArgCells = DEFAULT_ARG_CELLS,
   maxSteps = 100000,
 ): MiniVmResult {
+  return execute(ncs, [], 0, HEADER_SIZE, actions, actionArgCells, maxSteps);
+}
+
+/**
+ * Runs the deferred code saved by a STORE_STATE, the way the engine does when a delayed or
+ * assigned command fires: globals below BP, then the saved frame, resuming after the STORE_STATE.
+ * Returns once that code's RETN is reached.
+ */
+export function runStoredState(
+  ncs: Uint8Array,
+  state: MiniVmStoredState,
+  actions: MiniVmActionHandler,
+  actionArgCells: ArgCells = DEFAULT_ARG_CELLS,
+  maxSteps = 100000,
+): MiniVmResult {
+  const stack = [...state.globals, 0, ...state.frame];
+  return execute(ncs, stack, state.globals.length, state.resumePc, actions, actionArgCells, maxSteps);
+}
+
+function execute(
+  ncs: Uint8Array,
+  stack: MiniVmValue[],
+  startBp: number,
+  startPc: number,
+  actions: MiniVmActionHandler,
+  actionArgCells: ArgCells,
+  maxSteps: number,
+): MiniVmResult {
   const view = new DataView(ncs.buffer, ncs.byteOffset, ncs.byteLength);
-  const stack: MiniVmValue[] = [];
   const callStack: number[] = [];
   const calls: MiniVmResult['calls'] = [];
-  let bp = 0;
-  let pc = HEADER_SIZE;
+  let bp = startBp;
+  let pc = startPc;
   let steps = 0;
+  let pendingState: MiniVmStoredState | undefined;
 
   const cell = (byteOffset: number): number => {
     if (byteOffset % 4 !== 0) throw new Error(`unaligned stack offset ${byteOffset} at ${pc}`);
@@ -119,7 +159,8 @@ export function runNcs(
         const argc = view.getUint8(pc + 4);
         const args: MiniVmValue[] = [];
         for (let i = 0; i < actionArgCells(id, argc); i++) args.push(pop());
-        calls.push({ id, args });
+        calls.push(pendingState ? { id, args, state: pendingState } : { id, args });
+        pendingState = undefined;
         const result = actions(id, args);
         if (Array.isArray(result)) stack.push(...result);
         else if (result !== undefined) stack.push(result);
@@ -196,6 +237,18 @@ export function runNcs(
         bp = popInt();
         pc += 2;
         break;
+      case 0x2c: { // STORE_STATE: type byte is the resume offset, then BP bytes and SP bytes to save
+        const bpCells = cell(view.getInt32(pc + 2));
+        const spCells = cell(view.getInt32(pc + 6));
+        if (spCells > stack.length) throw new Error(`STORE_STATE saves past bottom at ${at}`);
+        pendingState = {
+          resumePc: pc + type,
+          globals: stack.slice(bp - bpCells, bp),
+          frame: stack.slice(stack.length - spCells),
+        };
+        pc += 10;
+        break;
+      }
       case 0x2d: // NOP
         pc += 2;
         break;

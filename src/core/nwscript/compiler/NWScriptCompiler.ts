@@ -107,6 +107,8 @@ export class NWScriptCompiler {
 
   program: CompilerProgramNode | null = null;
   basePointer = 0;
+  /** Bytes of script globals below BP (excludes the StartingConditional result slot). */
+  globalsBytes = 0;
   stackPointer = 0;
   log: any = [];
   scope: NWScriptScope;
@@ -277,6 +279,7 @@ export class NWScriptCompiler {
 
   initializeCompiler(){
     this.basePointer = 0;
+    this.globalsBytes = 0;
     this.stackPointer = 0;
     this.scopes = [];
     this.scope = undefined as any;
@@ -453,6 +456,7 @@ export class NWScriptCompiler {
       buffers.push( this.writeSAVEBP() );
       // basePointer counts the entry's result slot for StartingConditional; only the globals are ours to pop.
       const globalsBytes = this.basePointer - (returnInt ? 4 : 0);
+      this.globalsBytes = globalsBytes;
       if(returnInt){
         buffers.push( this.writeRSADD(NWCompileDataTypes.I) );
       }
@@ -468,7 +472,8 @@ export class NWScriptCompiler {
       if(returnInt){
         // Copy the result down past the saved BP and the globals into the entry's slot, then drop it.
         buffers.push( this.writeCPDOWNSP( -(globalsBytes + 12), 4 ) );
-        buffers.push( this.writeMOVSP( -4 ) );
+        // Runs after the entry returns; the entry itself still starts with its result slot reserved.
+        buffers.push( this.writeMOVSP( -4, true ) );
       }
       buffers.push( this.writeRESTOREBP() );
       if(globalsBytes > 0){
@@ -644,8 +649,14 @@ export class NWScriptCompiler {
   }
 
   /** STORE_STATE operand: BP-relative stack bytes (see CodeSTORE_STATE). */
+  /**
+   * Stack bytes a STORE_STATE saves: the current function's frame, i.e. its return slot,
+   * arguments and everything pushed since it was entered.
+   */
   private getStoreStateSpDepthBytes(): number {
-    return this.stackPointer;
+    const block: any = this.scope?.block;
+    if(!block || typeof block.frameBaseStackPointer !== 'number') return this.stackPointer;
+    return (this.stackPointer - block.frameBaseStackPointer) + this.getStatementDataTypeSize(block);
   }
 
   getStatementDataTypeSize( statement: any ){
@@ -1268,6 +1279,7 @@ export class NWScriptCompiler {
     
     //store the position of the stack pointer so it can be restored at the end of this block
     const storeSP = this.stackPointer;
+    (block as any).frameBaseStackPointer = storeSP;
 
     //byte offset to the start of this function block
     block.block_start = this.scope.bytes_written;
@@ -1387,7 +1399,7 @@ export class NWScriptCompiler {
         if(arg_ref.datatype.value == 'action'){
           buffers.push(
             this.writeSTORE_STATE(
-              this.basePointer,
+              this.globalsBytes,
               this.getStoreStateSpDepthBytes(),
             ),
           );
@@ -1836,7 +1848,11 @@ export class NWScriptCompiler {
         const sp_cache = this.stackPointer;
 
         for(let j = 0; j < ifelse.statements.length; j++){
-          buffers.push( this.compileStatement( ifelse.statements[j] ) as Uint8Array );
+          const stmt = ifelse.statements[j];
+          if(stmt && typeof stmt === 'object'){
+            stmt.statement_context = 'statement';
+          }
+          buffers.push( this.compileStatement( stmt ) as Uint8Array );
         }
 
         const sp_offset = this.stackPointer - sp_cache;
@@ -1935,7 +1951,11 @@ export class NWScriptCompiler {
         defaultEntryPc = this.bytesWritten;
         _default.block_start = this.scope.bytes_written;
         for(let i = 0; i < _default.statements.length; i++){
-          buffers.push( this.compileStatement( _default.statements[i] ) as Uint8Array );
+          const stmt = _default.statements[i];
+          if(stmt && typeof stmt === 'object'){
+            stmt.statement_context = 'statement';
+          }
+          buffers.push( this.compileStatement( stmt ) as Uint8Array );
         }
         popBodyLocals();
         _default.block_end = this.scope.bytes_written;
@@ -1952,7 +1972,11 @@ export class NWScriptCompiler {
         _case.block_start = this.scope.bytes_written;
 
         for(let j = 0; j < _case.statements.length; j++){
-          buffers.push( this.compileStatement( _case.statements[j] ) as Uint8Array );
+          const stmt = _case.statements[j];
+          if(stmt && typeof stmt === 'object'){
+            stmt.statement_context = 'statement';
+          }
+          buffers.push( this.compileStatement( stmt ) as Uint8Array );
         }
         popBodyLocals();
 
