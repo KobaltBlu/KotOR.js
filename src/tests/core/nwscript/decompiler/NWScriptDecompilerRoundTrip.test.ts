@@ -311,6 +311,12 @@ describe('decompiler round trips', () => {
     expect(nss.match(/break;/g)).toHaveLength(2);
   });
 
+  test('a function that calls itself is not a loop', () => {
+    const nss = roundTrip(`string F(int nType){ string s = ""; if(nType == 0){ s = F(100); } else { s = "x"; } return s; }
+      void main(){ PrintString(F(0)); }`);
+    expect(nss).not.toMatch(/while/);
+  });
+
   test('a switch on a call does not repeat the call', () => {
     const nss = roundTrip(`void main(){ switch(Random(3)){ case 4: PrintInteger(4); break; case 5: PrintInteger(5); break; } PrintInteger(0); }`);
     expect(nss.match(/Random/g)).toHaveLength(1);

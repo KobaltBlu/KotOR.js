@@ -1604,6 +1604,11 @@ export class NWScriptControlFlowGraph {
     this.backEdges.clear();
 
     for (const edge of this.edges) {
+      // A call into a function's own entry is recursion, not a loop.
+      if (edge.type === EdgeType.CALL || edge.type === EdgeType.RETURN) {
+        edge.isBackEdge = false;
+        continue;
+      }
       if (this.dominates(edge.to, edge.from)) {
         edge.isBackEdge = true;
         this.backEdges.add(edge);
