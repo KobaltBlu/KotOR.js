@@ -815,6 +815,13 @@ export class CursorManager {
 				);
 				box = CursorManager.#tmpBox;
 			}
+			// The game tests the ray against the model's own mesh. A camera inside a
+			// box (a follower standing where the camera sits) is outside the mesh,
+			// so that object can't catch the click. Trap triggers are floor polygons
+			// with a tall box, so standing over one still picks it.
+			if(!isTrigger(obj) && box.containsPoint(ray.origin)){
+				continue;
+			}
 			if(!ray.intersectBox(box, CursorManager.#tmpHit)){
 				continue;
 			}
