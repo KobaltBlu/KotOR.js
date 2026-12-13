@@ -94,6 +94,8 @@ import {
 } from "@engine/pathfinding/party-follow";
 import {
   driveTowardOffset,
+  followStepAnimMin,
+  FOLLOW_STEP_ANIM_EPS,
   stepPartyFollowState,
 } from "@engine/pathfinding/party-follow-sm";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
@@ -644,5 +646,21 @@ describe("WaitDest ring-index logic (G4)", () => {
       runtime, companion, leader, companion.position.clone(), 0.016
     );
     expect(runtime.state).toBe(PartyFollowState.OffsetWaitDest);
+  });
+});
+
+describe("follow step gait threshold", () => {
+  it("is a speed, so a walk at a high frame rate still counts as a step", () => {
+    // At 30 fps it matches the old fixed distance.
+    expect(followStepAnimMin(1 / 30)).toBeCloseTo(FOLLOW_STEP_ANIM_EPS, 6);
+    // A walk (about 1.75 units a second) at 165 fps steps about 0.01 a frame:
+    // under the old distance, so the follower slid in its idle pose.
+    const walkStep = 1.75 / 165;
+    expect(walkStep).toBeLessThan(FOLLOW_STEP_ANIM_EPS);
+    expect(walkStep).toBeGreaterThanOrEqual(followStepAnimMin(1 / 165));
+    // Creeping slower than the threshold still holds the pause.
+    expect(0.3 / 165).toBeLessThan(followStepAnimMin(1 / 165));
+    // No time step falls back to the distance.
+    expect(followStepAnimMin(0)).toBe(FOLLOW_STEP_ANIM_EPS);
   });
 });

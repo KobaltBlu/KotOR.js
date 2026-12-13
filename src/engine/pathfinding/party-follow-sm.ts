@@ -42,11 +42,24 @@ import { findWalkableAttachmentAt } from "@engine/movement/area-movement-queries
 /** Repath when live follow goal drifts this far from path end. */
 export const FOLLOW_PATH_REPATH_DRIFT = 1.25;
 /**
- * Min world displacement before Offset/Moving counts as a step for anim.
- * Below this, keep/clear pause so micro-chasing trail vs live follow position
- * cannot leave companions moonwalking in run after the leader stops.
+ * Min world displacement for a follower to count as arrived at a point.
  */
 export const FOLLOW_STEP_ANIM_EPS = 0.02;
+
+/**
+ * Slowest a follower can move (world units a second) and still count as
+ * stepping for its run or walk. Slower, it keeps or clears the pause, so
+ * micro-chasing the trail behind a stopped leader cannot leave it
+ * moonwalking. A speed rather than a distance: a step is shorter the higher
+ * the frame rate, and at a high one a full run falls under any fixed
+ * distance, so followers slid along in their idle pose.
+ */
+export const FOLLOW_STEP_ANIM_SPEED = 0.6;
+
+/** The least a step over `delta` seconds must move to count for the gait. */
+export function followStepAnimMin(delta: number): number {
+  return delta > 0 ? FOLLOW_STEP_ANIM_SPEED * delta : FOLLOW_STEP_ANIM_EPS;
+}
 
 /** Commit one FollowLeader XY step via MovementCommitter (never setPosition). */
 function commitFollowStep(
@@ -581,7 +594,7 @@ function handleOffset(
     const beforeY = owner.position.y;
     applyFollowSetPosition(owner, _lateral, budget, delta, run);
     const moved = Math.hypot(owner.position.x - beforeX, owner.position.y - beforeY);
-    runtime.offsetStepped = moved >= FOLLOW_STEP_ANIM_EPS;
+    runtime.offsetStepped = moved >= followStepAnimMin(delta);
   }
 
   return { continueInner: false, teleport: false };
@@ -729,7 +742,7 @@ function applyFollowSetPosition(
   owner.speed = 0;
   owner.moveDirOverride = undefined;
   const moved = Math.hypot(_tmp.x - beforeX, _tmp.y - beforeY);
-  if(moved < FOLLOW_STEP_ANIM_EPS){
+  if(moved < followStepAnimMin(delta)){
     owner.walk = false;
     owner.clearLocomotionAnimation?.();
     // Still snap residual so we don't micro-chase forever
@@ -741,8 +754,24 @@ function applyFollowSetPosition(
 
   owner.walk = !run;
   owner.setAnimationState(run ? ModuleCreatureAnimState.RUNNING : ModuleCreatureAnimState.WALKING);
+  followStepGait.set(owner, run ? ModuleCreatureAnimState.RUNNING : ModuleCreatureAnimState.WALKING);
   commitFollowStep(owner, beforeX, beforeY, _tmp, delta);
   return moved;
+}
+
+/**
+ * The gait of each follower's last real step this frame. The follow state
+ * machine can step several times in one frame, and a later step that moves
+ * nothing (budget spent, waypoint reached) drops the gait to idle although
+ * the follower did move: the follow action puts the gait back from here.
+ */
+const followStepGait = new WeakMap<Creature, ModuleCreatureAnimState>();
+
+/** The gait of `owner`'s last real follow step since the last call, if any (and forget it). */
+export function takeFollowStepGait(owner: Creature): ModuleCreatureAnimState | undefined {
+  const gait = followStepGait.get(owner);
+  followStepGait.delete(owner);
+  return gait;
 }
 
 export enum FollowMoveResult {
@@ -835,7 +864,7 @@ function applyFollowDirectMove(
   owner.speed = 0;
   owner.moveDirOverride = undefined;
   const moved = Math.hypot(_tmp.x - beforeX, _tmp.y - beforeY);
-  if(moved < FOLLOW_STEP_ANIM_EPS){
+  if(moved < followStepAnimMin(delta)){
     owner.walk = false;
     owner.clearLocomotionAnimation?.();
     if(moved > 1e-8){
@@ -848,6 +877,7 @@ function applyFollowDirectMove(
 
   owner.walk = !run;
   owner.setAnimationState(run ? ModuleCreatureAnimState.RUNNING : ModuleCreatureAnimState.WALKING);
+  followStepGait.set(owner, run ? ModuleCreatureAnimState.RUNNING : ModuleCreatureAnimState.WALKING);
   commitFollowStep(owner, beforeX, beforeY, _tmp, delta);
   return step >= dist ? FollowMoveResult.Arrived : FollowMoveResult.OK;
 }
