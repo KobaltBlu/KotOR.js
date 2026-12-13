@@ -801,11 +801,14 @@ export class CutsceneManager {
 
     console.log(`CutsceneManager.startConversation: ${this.dialog.getConversationType() ? 'Computer' : 'Conversation'}`);
 
+    const started = this.dialog;
     Promise.all([
-      this.dialog.loadStuntCamera(),
-      this.dialog.loadStuntActors(),
-      this.dialog.loadBackgroundMusic()
+      started.loadStuntCamera(),
+      started.loadStuntActors(),
+      started.loadBackgroundMusic()
     ]).then(() => {
+      // The conversation was ended (or another one started) while it loaded.
+      if(this.dialog !== started) return;
       // Apply root UnequipItems/UnequipHItem outside the stunt-actor path too
       this.applyDialogUnequipFlags();
       switch (this.dialog.getConversationType()) {
