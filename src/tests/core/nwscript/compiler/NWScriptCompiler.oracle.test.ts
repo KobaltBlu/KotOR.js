@@ -207,6 +207,34 @@ describe('NWScriptCompiler vs nwnnsscomp (K1)', () => {
       'void main() {\n  location a = GetStartingLocation();\n  location b = GetStartingLocation();\n  int c = a == b;\n}\n',
     );
   });
+
+  test('StartingConditional with a global copies its result out of the globals frame', () => {
+    expectMatch(
+      'starting_conditional_global',
+      'int g = 0;\nint StartingConditional() {\n  return 1;\n}\n',
+    );
+  });
+
+  test('StartingConditional reading globals of mixed size', () => {
+    expectMatch(
+      'starting_conditional_globals_read',
+      'int g = 0;\nint h = 2;\nvector v;\nint StartingConditional() {\n  return g + h;\n}\n',
+    );
+  });
+
+  test('assignment to a parameter from inside a nested block', () => {
+    expectMatch(
+      'parameter_assign',
+      'void Sub(int nNumber) {\n  object o = OBJECT_SELF;\n  if (nNumber > 0) {\n    int s = 7;\n    nNumber = s - nNumber;\n    PrintInteger(nNumber);\n  }\n}\nvoid main() {\n  Sub(3);\n}\n',
+    );
+  });
+
+  test('compound assignment, ++ and -- on parameters', () => {
+    expectMatch(
+      'parameter_compound',
+      'void Sub(int n, float f) {\n  int a = 1;\n  n += a;\n  f *= 2.0;\n  n++;\n  --n;\n  PrintInteger(n);\n}\nvoid main() {\n  Sub(3, 1.0);\n}\n',
+    );
+  });
 });
 
 /**

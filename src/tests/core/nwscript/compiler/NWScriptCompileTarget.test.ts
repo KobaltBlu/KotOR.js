@@ -312,3 +312,56 @@ void main() {
     expect(messages[1]).toMatch(/Can't EQUAL types of \[struct A\] and \[vector\]/);
   });
 });
+
+/** Byte mismatches against retail that changed behaviour; fixed on both targets because retail's own output is correct. */
+describe('retail byte fixes (both targets)', () => {
+  test('StartingConditional with globals hands its result back to the caller', () => {
+    const source = `
+int g = 4;
+int h = 9;
+int StartingConditional() {
+  return h - g;
+}
+`;
+    for (const target of ['retail', 'enhanced'] as const) {
+      expect(run(source, target).stack).toEqual([5]);
+    }
+  });
+
+  test('StartingConditional without globals is unchanged', () => {
+    for (const target of ['retail', 'enhanced'] as const) {
+      expect(run('int StartingConditional() {\n  return 1;\n}\n', target).stack).toEqual([1]);
+    }
+  });
+
+  test('assignments to a parameter write the parameter, not a local', () => {
+    const source = `
+void Sub(int nNumber, int nOther) {
+  int a = 100;
+  if (nNumber > 0) {
+    int s = 7;
+    nNumber = s - nNumber;
+    PrintInteger(nNumber);
+    nNumber += 10;
+    PrintInteger(nNumber);
+    nNumber++;
+    --nNumber;
+    ++nNumber;
+    PrintInteger(nNumber);
+    nOther -= 1;
+    PrintInteger(nOther);
+    PrintInteger(s);
+  }
+  PrintInteger(a);
+}
+void main() {
+  Sub(3, 50);
+}
+`;
+    for (const target of ['retail', 'enhanced'] as const) {
+      const r = run(source, target);
+      expect(r.printed).toEqual([4, 14, 15, 49, 7, 100]);
+      expect(r.stack).toEqual([]);
+    }
+  });
+});

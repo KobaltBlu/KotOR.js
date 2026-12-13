@@ -451,20 +451,28 @@ export class NWScriptCompiler {
       }
     
       buffers.push( this.writeSAVEBP() );
+      // basePointer counts the entry's result slot for StartingConditional; only the globals are ours to pop.
+      const globalsBytes = this.basePointer - (returnInt ? 4 : 0);
       if(returnInt){
         buffers.push( this.writeRSADD(NWCompileDataTypes.I) );
       }
       buffers.push( 
         this.writeJSR(
           this.getInstructionLength(OP_JSR) + 
+          ( returnInt ? this.getInstructionLength(OP_CPDOWNSP) + this.getInstructionLength(OP_MOVSP) : 0 ) +
           this.getInstructionLength(OP_RESTOREBP) + 
-          ( (this.basePointer > 0) ? this.getInstructionLength(OP_MOVSP) : 0 ) + 
+          ( (globalsBytes > 0) ? this.getInstructionLength(OP_MOVSP) : 0 ) + 
           this.getInstructionLength(OP_RETN)
         ) 
       );
+      if(returnInt){
+        // Copy the result down past the saved BP and the globals into the entry's slot, then drop it.
+        buffers.push( this.writeCPDOWNSP( -(globalsBytes + 12), 4 ) );
+        buffers.push( this.writeMOVSP( -4 ) );
+      }
       buffers.push( this.writeRESTOREBP() );
-      if(this.basePointer > 0){
-        buffers.push( this.writeMOVSP( -this.basePointer, true ) );
+      if(globalsBytes > 0){
+        buffers.push( this.writeMOVSP( -globalsBytes, true ) );
       }
       buffers.push( this.writeRETN() );
     }
@@ -860,7 +868,7 @@ export class NWScriptCompiler {
                   buffers.push( this.compileLiteral( lit ) );
                 }else{
                   // fallback to stack copy if somehow not literal
-                  buffers.push( this.writeCPTOPSP( varRef.stackPointer - this.stackPointer, this.getDataTypeStackLength(statement.datatype) ) );
+                  buffers.push( this.writeCPTOPSP( this.getLocalStackOffset(varRef), this.getDataTypeStackLength(statement.datatype) ) );
                 }
               }else if(varRef.type == 'argument'){
                 const arg_stack_pointer = (this.stackPointer - this.scope.block.preStatementsStackPointer) + varRef.stackPointer;
@@ -869,7 +877,7 @@ export class NWScriptCompiler {
                 if(varRef.is_global){
                   buffers.push( this.writeCPTOPBP( varRef.stackPointer - this.basePointer, this.getDataTypeStackLength(statement.datatype) ) );
                 }else{
-                  buffers.push( this.writeCPTOPSP( varRef.stackPointer - this.stackPointer, this.getDataTypeStackLength(statement.datatype) ) );
+                  buffers.push( this.writeCPTOPSP( this.getLocalStackOffset(varRef), this.getDataTypeStackLength(statement.datatype) ) );
                 }
               }
 
@@ -912,7 +920,7 @@ export class NWScriptCompiler {
         if(isGlobal){
           buffers.push( this.writeCPDOWNBP( (varRef.stackPointer - this.basePointer) + propRef.offsetPointer, this.getDataTypeStackLength(statement.datatype) ) );
         }else{
-          buffers.push( this.writeCPDOWNSP( (varRef.stackPointer - this.stackPointer) + propRef.offsetPointer, this.getDataTypeStackLength(statement.datatype) ) );
+          buffers.push( this.writeCPDOWNSP( this.getLocalStackOffset(varRef) + propRef.offsetPointer, this.getDataTypeStackLength(statement.datatype) ) );
         }
       }else{
         const varRef = left.variable_reference;
@@ -920,7 +928,7 @@ export class NWScriptCompiler {
         if(varRef.is_global){
           buffers.push( this.writeCPDOWNBP( (varRef.stackPointer - this.basePointer), this.getDataTypeStackLength(statement.datatype) ) );
         }else{
-          buffers.push( this.writeCPDOWNSP( (varRef.stackPointer - this.stackPointer), this.getDataTypeStackLength(statement.datatype) ) );
+          buffers.push( this.writeCPDOWNSP( this.getLocalStackOffset(varRef), this.getDataTypeStackLength(statement.datatype) ) );
         }
       }
       if(!this.getCurrentScope()?.consumingValue){
@@ -992,7 +1000,7 @@ export class NWScriptCompiler {
         if(varRef.is_global){
           buffers.push(this.writeCPTOPBP(varRef.stackPointer - this.basePointer, ds));
         }else{
-          buffers.push(this.writeCPTOPSP(varRef.stackPointer - this.stackPointer, ds));
+          buffers.push(this.writeCPTOPSP(this.getLocalStackOffset(varRef), ds));
         }
         buffers.push(this.compileStatement(statement.right) as Uint8Array);
 
@@ -1054,7 +1062,7 @@ export class NWScriptCompiler {
     if(varRef.is_global){
       buffers.push(this.writeCPDOWNBP(varRef.stackPointer - this.basePointer, ds));
     }else{
-      buffers.push(this.writeCPDOWNSP(varRef.stackPointer - this.stackPointer, ds));
+      buffers.push(this.writeCPDOWNSP(this.getLocalStackOffset(varRef), ds));
     }
     if(!this.getCurrentScope()?.consumingValue){
       buffers.push(this.writeMOVSP(-ds));
@@ -1074,7 +1082,7 @@ export class NWScriptCompiler {
     if(isGlobal){
       buffers.push(this.writeCPDOWNBP((varRef.stackPointer - this.basePointer) + propRef.offsetPointer, ds));
     }else{
-      buffers.push(this.writeCPDOWNSP((varRef.stackPointer - this.stackPointer) + propRef.offsetPointer, ds));
+      buffers.push(this.writeCPDOWNSP(this.getLocalStackOffset(varRef) + propRef.offsetPointer, ds));
     }
     if(!this.getCurrentScope()?.consumingValue){
       buffers.push(this.writeMOVSP(-ds));
@@ -1147,6 +1155,17 @@ export class NWScriptCompiler {
   }
 
   /**
+   * Stack-relative offset of a local or parameter for CPTOPSP / CPDOWNSP / INCISP / DECISP.
+   * Parameters sit below the function's locals, so they are reached from the block's starting depth.
+   */
+  getLocalStackOffset( varRef: any ): number {
+    if(varRef?.type == 'argument'){
+      return -((this.stackPointer - this.scope.block.preStatementsStackPointer) + varRef.stackPointer);
+    }
+    return varRef.stackPointer - this.stackPointer;
+  }
+
+  /**
    * Compile a struct property statement
    *
    * This is used when accessing a property of a struct
@@ -1168,7 +1187,7 @@ export class NWScriptCompiler {
         const offset = (varRef.stackPointer - this.basePointer);
         buffers.push( this.writeCPTOPBP( offset, structDataLength ) );
       }else{
-        const offset = (varRef.stackPointer - this.stackPointer);
+        const offset = this.getLocalStackOffset(varRef);
         buffers.push( this.writeCPTOPSP( offset, structDataLength ) );
       }
       buffers.push( this.writeDESTRUCT( structDataLength, propOffset, propSize ) );
@@ -1451,7 +1470,7 @@ export class NWScriptCompiler {
           if(varRef.is_global){
             buffers.push( this.writeCPTOPBP( varRef.stackPointer - this.basePointer, dtSize ) );
           }else{
-            buffers.push( this.writeCPTOPSP( varRef.stackPointer - this.stackPointer, dtSize ) );
+            buffers.push( this.writeCPTOPSP( this.getLocalStackOffset(varRef), dtSize ) );
           }
         }else if(typeof statement.left?.stackPointer === 'number'){
           buffers.push( this.writeCPTOPSP( statement.left.stackPointer - this.stackPointer, dtSize ) );
@@ -1600,7 +1619,7 @@ export class NWScriptCompiler {
           if(varRef.is_global){
             buffers.push( this.writeCPTOPBP( varRef.stackPointer - this.basePointer, dtSize ) );
           }else{
-            buffers.push( this.writeCPTOPSP( varRef.stackPointer - this.stackPointer, dtSize ) );
+            buffers.push( this.writeCPTOPSP( this.getLocalStackOffset(varRef), dtSize ) );
           }
         }else if(typeof statement.left?.stackPointer === 'number'){
           buffers.push( this.writeCPTOPSP( statement.left.stackPointer - this.stackPointer, dtSize ) );
@@ -2317,20 +2336,20 @@ export class NWScriptCompiler {
         if(!statement.postfix){
           buffers.push( 
             this.writeINCISP( 
-              varRef.stackPointer - this.stackPointer
+              this.getLocalStackOffset(varRef)
             ) 
           );
         }
         buffers.push( 
           this.writeCPTOPSP(
-            varRef.stackPointer - this.stackPointer,
+            this.getLocalStackOffset(varRef),
             this.getDataTypeStackLength(varRef.datatype)
           )
         );
         if(statement.postfix){
           buffers.push( 
             this.writeINCISP( 
-              varRef.stackPointer - this.stackPointer
+              this.getLocalStackOffset(varRef)
             ) 
           );
         }
@@ -2369,18 +2388,18 @@ export class NWScriptCompiler {
         if(!statement.postfix){
           buffers.push( 
             this.writeDECISP( 
-              varRef.stackPointer - this.stackPointer 
+              this.getLocalStackOffset(varRef) 
             ) 
           );
         }
         buffers.push( this.writeCPTOPSP(
-          varRef.stackPointer - this.stackPointer,
+          this.getLocalStackOffset(varRef),
           this.getDataTypeStackLength(varRef.datatype)
         ) );
         if(statement.postfix){
           buffers.push( 
             this.writeDECISP( 
-              varRef.stackPointer - this.stackPointer
+              this.getLocalStackOffset(varRef)
             ) 
           );
         }

@@ -187,9 +187,9 @@ export function runNcs(
         pc += 6;
         break;
       }
-      case 0x2a: // SAVEBP
+      case 0x2a: // SAVEBP: BP addresses the saved-BP cell, so globals sit at BP - size
         stack.push(bp);
-        bp = stack.length;
+        bp = stack.length - 1;
         pc += 2;
         break;
       case 0x2b: // RESTOREBP
