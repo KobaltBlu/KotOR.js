@@ -87,6 +87,14 @@ export class ModuleLoadCoordinator {
     ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(name, null);
   }
 
+  /** Clears every party member's action queue (module change). */
+  static clearPartyActions(){
+    const party = GameState.PartyManager?.party || [];
+    for(const member of party){
+      try{ member?.clearAllActions?.(true); }catch(e){ console.error(e); }
+    }
+  }
+
   static async LoadModule(name = '', waypoint: string = null, sMovie1 = '', sMovie2 = '', sMovie3 = '', sMovie4 = '', sMovie5 = '', sMovie6 = ''){
     try{
       if(GameState.loadingModule){
@@ -136,6 +144,10 @@ export class ModuleLoadCoordinator {
         // StallEventSaveGame → SaveModuleStart sets is_save_game = 1
         // Skip stall-save when restoring a save (isLoadingSave) — GAMEINPROGRESS already extracted
         if(!GameState.isLoadingSave){
+          // Starting a new module drops every party member's queued actions
+          // before they are stored, so a walk or door use started in the old
+          // module does not carry into the new one (or into its saves).
+          ModuleLoadCoordinator.clearPartyActions();
           try{ await GameState.module.save(true); }catch(e){
             console.error(e);
           }
