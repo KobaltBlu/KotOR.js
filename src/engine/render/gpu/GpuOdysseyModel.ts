@@ -349,6 +349,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * their owner animates: drawn and prepared with this model, not updated by it.
    */
   readonly riders: GpuOdysseyModel[] = [];
+  /** Saber trails missed a drawn frame and must start over. */
+  private saberTrailsStale = false;
   /** The model this one rides on or is attached to, if any. */
   mountedOn: GpuOdysseyModel | null = null;
   /**
@@ -697,6 +699,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   prepareFrame(delta: number): void {
     if (this.forceSightDirty || this.forceSightApplied !== GpuOdysseyModel.forceSightActive) this.applyForceSight();
     if (this.buildOptions.bones) this.placeEditorBones();
+    if (this.saberTrailsStale) this.resetSaberTrails();
     if (this.animateFrame || this.posedSinceFrame) {
       this.posedSinceFrame = false;
       this.updateMatrixWorld();
@@ -720,6 +723,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     }
     for (const child of this.attachments) child.prepareFrame(delta);
     for (const rider of this.riders) rider.prepareFrame(delta);
+  }
+
+  /**
+   * The view drew a frame without this model (out of view). Its saber trails
+   * lost track of the blade, so they start over when it is drawn again rather
+   * than joining an old pose to the new one.
+   */
+  skipFrame(): void {
+    this.saberTrailsStale = this.saberTrails.length > 0;
+    for (const child of this.attachments) child.skipFrame();
+    for (const rider of this.riders) rider.skipFrame();
   }
 
   /**
@@ -1532,13 +1546,28 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.saberTrails.push({ blade, trail, ribbon });
   }
 
-  /** Sample each blade's pose into its ribbon (world matrices are current). */
+  /** Drop every trail's history and show the plain blades again. */
+  private resetSaberTrails(): void {
+    this.saberTrailsStale = false;
+    for (const { blade, trail, ribbon } of this.saberTrails) {
+      ribbon.reset();
+      trail.visible = false;
+      trail.drawRange = { start: 0, count: 0 };
+      blade.drawRange = null;
+    }
+  }
+
+  /**
+   * Sample each blade's pose into its ribbon (world matrices are current).
+   * A moving blade is drawn as its ribbon alone; a still one as its mesh.
+   */
   private updateSaberTrails(delta: number): void {
     for (const { blade, trail, ribbon } of this.saberTrails) {
       if (!ribbon.update(delta, blade.matrixWorld)) continue;
       trail.geometry.markDataChanged();
       trail.drawRange = { start: 0, count: ribbon.indexCount };
       trail.visible = ribbon.active && ribbon.indexCount > 0;
+      blade.drawRange = trail.visible ? { start: 0, count: 0 } : null;
     }
   }
 

@@ -1,47 +1,61 @@
 import { Matrix4, Quaternion, Vector3 } from "@math";
 
-/** Ring of blade poses kept for the ribbon. */
+/** Blade poses kept in the history ring. */
 export const SABER_RIBBON_CAPACITY = 20;
-/** Vertices in the blade cross-section the ribbon sweeps. */
+/** Points along the blade in each swept line. */
 export const SABER_RIBBON_PROFILE_COUNT = 4;
-/** First saber vertex of that cross-section. */
-export const SABER_RIBBON_PROFILE_VERT = 88;
-/** Seconds between history samples. */
-export const SABER_RIBBON_SAMPLE_INTERVAL = 0.012;
-/** History older than this drops off the tail. */
-export const SABER_RIBBON_MAX_AGE = SABER_RIBBON_SAMPLE_INTERVAL * 4;
+/**
+ * The saber card is two strips that meet on the blade's centre line: vertices
+ * 0-3 and 88-91 run up that line, 4-7 and 92-95 run up the two glow edges.
+ */
+export const SABER_RIBBON_LEADING_CORE = 0;
+export const SABER_RIBBON_LEADING_EDGE = 4;
+export const SABER_RIBBON_TRAILING_CORE = 88;
+export const SABER_RIBBON_TRAILING_EDGE = 92;
+/**
+ * Poses older than this drop off the tail (the newest two always stay), so
+ * the trail spans the same stretch of motion at any frame rate.
+ */
+export const SABER_RIBBON_LIFE = 0.012;
+/** Seconds between swept slices. */
+export const SABER_RIBBON_SLICE = 0.001;
+/** Slices swept behind the blade, and again ahead of it. */
+export const SABER_RIBBON_MAX_SLICES = 12;
+/** A blade that moves further than this in one update starts a new trail. */
+export const SABER_RIBBON_JUMP = 1;
+/** A glow edge streams out along the swing once its line moves this much of the glow width in a slice. */
+const STREAM_FRACTION = 0.5;
 
-const MAX_CATCH_UP_SAMPLES = 4;
-/** A longer frame (hitch, teleport, paused) restarts the ribbon. */
-const MAX_DELTA = 0.1;
-const POSITION_EPSILON_SQ = 1e-7;
-const ROTATION_EPSILON = 1e-6;
-const TIP_EPSILON_SQ = 2.5e-7;
-/** Point near the blade tip whose motion decides whether the blade moved. */
-const TIP_LOCAL = new Vector3(0, 0, 0.9);
-/** History samples needed before the ribbon shows. */
-const MIN_ACTIVE_SAMPLES = 2;
+const MAX_ROWS = 2 * (SABER_RIBBON_MAX_SLICES + 2);
+const VERTEX_COUNT = MAX_ROWS * SABER_RIBBON_PROFILE_COUNT;
+const QUADS_PER_GAP = SABER_RIBBON_PROFILE_COUNT - 1;
+const INDEX_COUNT = (MAX_ROWS - 1) * QUADS_PER_GAP * 6;
 
-const VERTEX_COUNT = (SABER_RIBBON_CAPACITY + 1) * SABER_RIBBON_PROFILE_COUNT;
-const INDEX_COUNT = SABER_RIBBON_CAPACITY * SABER_RIBBON_PROFILE_COUNT * 6;
+interface Pose { position: Vector3; orientation: Quaternion }
+
+const pose = (): Pose => ({ position: new Vector3(), orientation: new Quaternion() });
 
 const _v = new Vector3();
-const _p = new Vector3();
-const _q = new Quaternion();
+const _a = new Vector3();
+const _b = new Vector3();
+const _arc = new Quaternion();
+const _scale = new Vector3();
 const _refPos = new Vector3();
 const _refQuat = new Quaternion();
-const _refScale = new Vector3();
 const _invRefQuat = new Quaternion();
 
 /**
- * Lightsaber swing trail, renderer free: blade poses sampled at a fixed
- * interval (interpolated between frames, only while the blade moves), aged
- * out after SABER_RIBBON_MAX_AGE, and swept into a ribbon of the blade's
- * cross-section from the oldest pose to the live one.
+ * Lightsaber swing trail, renderer free. Each update records where the blade
+ * is (when it has moved) and ages what it recorded before. While at least
+ * two poses are held the blade is drawn as this ribbon instead of its mesh:
+ * the centre line swept back through the recent poses in thin time slices
+ * and forward along the swing's current motion, each end finished with a
+ * strip of glow edge. When the blade is still the ribbon goes away and the
+ * mesh shows again.
  *
  * `positions` are in the blade's space at the last update (draw the ribbon
- * with the blade's world matrix); `uvs` and `indices` never change; draw the
- * first `indexCount` indices while `active`.
+ * with the blade's world matrix); `indices` never change; draw the first
+ * `indexCount` indices while `active`.
  */
 export class SaberTrailRibbon {
   readonly positions = new Float32Array(VERTEX_COUNT * 3);
@@ -49,172 +63,226 @@ export class SaberTrailRibbon {
   readonly indices = new Uint16Array(INDEX_COUNT);
   /** Indices to draw (0 when inactive). */
   indexCount = 0;
-  /** Enough history to show a ribbon. */
+  /** The blade is moving: draw the ribbon in place of the blade mesh. */
   active = false;
 
-  private readonly profile = new Float32Array(SABER_RIBBON_PROFILE_COUNT * 3);
-  private readonly samplePositions = new Float32Array(SABER_RIBBON_CAPACITY * 3);
-  private readonly sampleOrientations = new Float32Array(SABER_RIBBON_CAPACITY * 4);
-  private readonly sampleTimes = new Float32Array(SABER_RIBBON_CAPACITY);
-  private writeIndex = 0;
-  private sampleCount = 0;
-  private time = 0;
-  private accumulator = 0;
-  private initialized = false;
-  private readonly prevPosition = new Vector3();
-  private readonly prevOrientation = new Quaternion();
-  private readonly prevTip = new Vector3();
-  private readonly position = new Vector3();
-  private readonly orientation = new Quaternion();
-  private readonly scale = new Vector3();
-  private readonly tip = new Vector3();
+  private readonly leadingCore: Vector3[] = [];
+  private readonly trailingCore: Vector3[] = [];
+  private readonly uvSets: Record<'leadingCore' | 'leadingEdge' | 'trailingCore' | 'trailingEdge', number[]>;
+  /** From the centre line out to a glow edge, in blade space. */
+  private readonly edgeOffset = new Vector3();
+  private readonly edgeWidth: number;
+  /** Direction up the blade, for turning the swing ahead. */
+  private readonly bladeAxis = new Vector3(0, 0, 1);
 
-  /** The cross-section comes from saber vertices SABER_RIBBON_PROFILE_VERT.. and their UVs. */
+  private readonly history: Pose[] = Array.from({ length: SABER_RIBBON_CAPACITY }, pose);
+  private readonly ages = new Float32Array(SABER_RIBBON_CAPACITY);
+  /** Slot the next pose goes into. */
+  private head = 0;
+  private count = 0;
+  private readonly lastPosition = new Vector3();
+  private hasLastPosition = false;
+  private readonly current = pose();
+  private readonly behind: Pose[] = Array.from({ length: SABER_RIBBON_MAX_SLICES + 1 }, pose);
+  private readonly ahead: Pose[] = Array.from({ length: SABER_RIBBON_MAX_SLICES + 1 }, pose);
+  private readonly scratch = [pose(), pose(), pose()];
+
+  /** Vertices and UVs are the saber node's streams (176 vertices). */
   constructor(vertices: ArrayLike<number>, uvs: ArrayLike<number>) {
-    const vertexCount = Math.floor(vertices.length / 3);
-    const base = Math.min(SABER_RIBBON_PROFILE_VERT, Math.max(0, vertexCount - SABER_RIBBON_PROFILE_COUNT));
-    const profileUvs: number[] = [];
+    const vertexAt = (i: number) => new Vector3(vertices[i * 3] ?? 0, vertices[i * 3 + 1] ?? 0, vertices[i * 3 + 2] ?? 0);
+    const uvsFrom = (first: number) => {
+      const out: number[] = [];
+      for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++) out.push(uvs[(first + i) * 2] ?? 0, uvs[(first + i) * 2 + 1] ?? 0);
+      return out;
+    };
     for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++) {
-      for (let k = 0; k < 3; k++) this.profile[i * 3 + k] = vertices[(base + i) * 3 + k] ?? 0;
-      profileUvs.push(uvs[(base + i) * 2] ?? 0, uvs[(base + i) * 2 + 1] ?? 0);
+      this.leadingCore.push(vertexAt(SABER_RIBBON_LEADING_CORE + i));
+      this.trailingCore.push(vertexAt(SABER_RIBBON_TRAILING_CORE + i));
     }
-    for (let slot = 0; slot <= SABER_RIBBON_CAPACITY; slot++) {
-      for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++) {
-        const dst = (slot * SABER_RIBBON_PROFILE_COUNT + i) * 2;
-        this.uvs[dst] = profileUvs[i * 2];
-        this.uvs[dst + 1] = profileUvs[i * 2 + 1];
-      }
-    }
+    this.uvSets = {
+      leadingCore: uvsFrom(SABER_RIBBON_LEADING_CORE),
+      leadingEdge: uvsFrom(SABER_RIBBON_LEADING_EDGE),
+      trailingCore: uvsFrom(SABER_RIBBON_TRAILING_CORE),
+      trailingEdge: uvsFrom(SABER_RIBBON_TRAILING_EDGE),
+    };
+    this.edgeOffset.subVectors(vertexAt(SABER_RIBBON_LEADING_EDGE), this.leadingCore[0]);
+    this.edgeWidth = this.edgeOffset.length();
+    const axis = _v.subVectors(this.leadingCore[SABER_RIBBON_PROFILE_COUNT - 1], this.leadingCore[0]);
+    if (axis.lengthSq() > 1e-12) this.bladeAxis.copy(axis).normalize();
+
     let ii = 0;
-    for (let slot = 0; slot < SABER_RIBBON_CAPACITY; slot++) {
-      const curr = (slot + 1) * SABER_RIBBON_PROFILE_COUNT;
-      const prev = slot * SABER_RIBBON_PROFILE_COUNT;
-      for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++) {
-        const j = (i + 1) % SABER_RIBBON_PROFILE_COUNT;
-        this.indices.set([curr + i, curr + j, prev + i, curr + j, prev + j, prev + i], ii);
+    for (let row = 0; row < MAX_ROWS - 1; row++) {
+      const a = row * SABER_RIBBON_PROFILE_COUNT;
+      const b = a + SABER_RIBBON_PROFILE_COUNT;
+      for (let i = 0; i < QUADS_PER_GAP; i++) {
+        this.indices.set([a + i, b + i, a + i + 1, a + i + 1, b + i, b + i + 1], ii);
         ii += 6;
       }
     }
   }
 
-  /** History samples held (for tests and debugging). */
+  /** Poses held (for tests and debugging). */
   get samples(): number {
-    return this.sampleCount;
+    return this.count;
   }
 
   /**
-   * Advance by `delta` seconds with the blade at `matrixWorld`; returns true
-   * when the ribbon (positions, indexCount or active) changed.
+   * Advance by `delta` seconds with the blade at `matrixWorld` (a zero delta
+   * records a move without ageing anything); returns true when the ribbon
+   * changed.
    */
   update(delta: number, matrixWorld: Matrix4): boolean {
-    if (delta > MAX_DELTA) {
-      this.reset(matrixWorld);
-      return true;
+    const wasActive = this.active;
+    if (delta > 0) this.age(delta);
+    matrixWorld.decompose(this.current.position, this.current.orientation, _scale);
+    if (!this.hasLastPosition || !this.current.position.equals(this.lastPosition)) {
+      if (this.hasLastPosition && this.current.position.distanceTo(this.lastPosition) > SABER_RIBBON_JUMP) this.clear();
+      this.lastPosition.copy(this.current.position);
+      this.hasLastPosition = true;
+      this.record(this.current);
     }
-    const dt = Math.max(0, delta);
-    this.time += dt;
-    let changed = false;
-    while (this.sampleCount > 1) {
-      const oldest = this.oldestIndex();
-      if (this.time - this.sampleTimes[oldest] <= SABER_RIBBON_MAX_AGE) break;
-      this.sampleCount--;
-      changed = true;
-    }
-    matrixWorld.decompose(this.position, this.orientation, this.scale);
-    this.tip.copy(TIP_LOCAL).applyQuaternion(this.orientation).add(this.position);
+    this.active = this.count >= 2;
+    if (this.active) this.rebuild(matrixWorld);
+    else this.indexCount = 0;
+    return this.active || wasActive;
+  }
 
-    if (!this.initialized) {
-      this.initialized = true;
-      this.rememberPose();
-      this.push(this.position, this.orientation, this.time);
-      this.rebuild(matrixWorld);
-      return true;
-    }
+  /** Forget the history; the next update starts fresh. */
+  reset(): void {
+    this.clear();
+    this.hasLastPosition = false;
+    this.active = false;
+    this.indexCount = 0;
+  }
 
-    const moved = this.tip.distanceToSquared(this.prevTip) > TIP_EPSILON_SQ
-      || this.position.distanceToSquared(this.prevPosition) > POSITION_EPSILON_SQ
-      || 1 - Math.abs(this.orientation.dot(this.prevOrientation)) > ROTATION_EPSILON;
-    const before = this.accumulator;
-    this.accumulator += dt;
-    if (moved) {
-      changed = true;
-      let offset = SABER_RIBBON_SAMPLE_INTERVAL - before;
-      for (let n = 0; offset <= dt && n < MAX_CATCH_UP_SAMPLES; n++) {
-        const alpha = dt > 0 ? offset / dt : 1;
-        _p.lerpVectors(this.prevPosition, this.position, alpha);
-        _q.slerpQuaternions(this.prevOrientation, this.orientation, alpha);
-        this.push(_p, _q, this.time - dt + offset);
-        offset += SABER_RIBBON_SAMPLE_INTERVAL;
+  private clear(): void {
+    this.head = 0;
+    this.count = 0;
+  }
+
+  private slot(back: number): number {
+    return (this.head - 1 - back + 2 * SABER_RIBBON_CAPACITY) % SABER_RIBBON_CAPACITY;
+  }
+
+  private age(step: number): void {
+    for (let n = 0; n < this.count; n++) this.ages[this.slot(n)] += step;
+    while (this.count > 1 && this.ages[this.slot(this.count - 1)] > SABER_RIBBON_LIFE) this.count--;
+  }
+
+  private record(at: Pose): void {
+    const target = this.history[this.head];
+    target.position.copy(at.position);
+    target.orientation.copy(at.orientation);
+    this.ages[this.head] = 0;
+    this.head = (this.head + 1) % SABER_RIBBON_CAPACITY;
+    this.count = Math.min(this.count + 1, SABER_RIBBON_CAPACITY);
+  }
+
+  /** Thin slices back through the history, newest first; returns how many poses were written. */
+  private sweepBehind(): number {
+    let rows = 0;
+    copyPose(this.behind[rows++], this.history[this.slot(0)]);
+    for (let n = 1; n < this.count && rows <= SABER_RIBBON_MAX_SLICES; n++) {
+      const newer = this.history[this.slot(n - 1)];
+      const older = this.history[this.slot(n)];
+      const span = this.ages[this.slot(n)] - this.ages[this.slot(n - 1)];
+      if (!(span > 0)) continue;
+      const step = SABER_RIBBON_SLICE / span;
+      for (let t = step; t < 1 && rows <= SABER_RIBBON_MAX_SLICES; t += step) {
+        blendPose(this.behind[rows++], newer, older, t);
       }
     }
-    this.accumulator %= SABER_RIBBON_SAMPLE_INTERVAL;
-    this.rememberPose();
-    if (changed) this.rebuild(matrixWorld);
-    return changed;
+    return rows;
   }
 
-  /** Drop the history; with a pose, restart from it. */
-  reset(matrixWorld?: Matrix4): void {
-    this.writeIndex = 0;
-    this.sampleCount = 0;
-    this.accumulator = 0;
-    if (matrixWorld) {
-      matrixWorld.decompose(this.position, this.orientation, this.scale);
-      this.tip.copy(TIP_LOCAL).applyQuaternion(this.orientation).add(this.position);
-      this.rememberPose();
-      this.initialized = true;
-      this.push(this.position, this.orientation, this.time);
-      this.rebuild(matrixWorld);
-    } else {
-      this.initialized = false;
-      this.active = false;
-      this.indexCount = 0;
+  /**
+   * Thin slices carrying the swing on ahead: the last move between poses is
+   * repeated (turning the blade as it last turned) for as long as the
+   * history behind spans, up to the slice limit.
+   */
+  private sweepAhead(): number {
+    const [from, to, next] = this.scratch;
+    copyPose(from, this.history[this.slot(1)]);
+    copyPose(to, this.history[this.slot(0)]);
+    let rows = 0;
+    copyPose(this.ahead[rows++], to);
+    for (let n = 1; n < this.count && rows <= SABER_RIBBON_MAX_SLICES; n++) {
+      const span = this.ages[this.slot(n)] - this.ages[this.slot(n - 1)];
+      next.position.copy(to.position).multiplyScalar(2).sub(from.position);
+      _a.copy(this.bladeAxis).applyQuaternion(from.orientation);
+      _b.copy(this.bladeAxis).applyQuaternion(to.orientation);
+      _arc.setFromUnitVectors(_a, _b);
+      next.orientation.copy(to.orientation).premultiply(_arc).normalize();
+      if (span > 0) {
+        const step = SABER_RIBBON_SLICE / span;
+        for (let t = step; t < 1 && rows <= SABER_RIBBON_MAX_SLICES; t += step) {
+          blendPose(this.ahead[rows++], to, next, t);
+        }
+      }
+      copyPose(from, to);
+      copyPose(to, next);
     }
+    return rows;
   }
 
-  private rememberPose(): void {
-    this.prevPosition.copy(this.position);
-    this.prevOrientation.copy(this.orientation);
-    this.prevTip.copy(this.tip);
-  }
-
-  private push(position: Vector3, orientation: Quaternion, time: number): void {
-    const slot = this.writeIndex;
-    this.samplePositions.set([position.x, position.y, position.z], slot * 3);
-    this.sampleOrientations.set([orientation.x, orientation.y, orientation.z, orientation.w], slot * 4);
-    this.sampleTimes[slot] = time;
-    this.writeIndex = (slot + 1) % SABER_RIBBON_CAPACITY;
-    this.sampleCount = Math.min(this.sampleCount + 1, SABER_RIBBON_CAPACITY);
-  }
-
-  private oldestIndex(): number {
-    return (this.writeIndex - this.sampleCount + SABER_RIBBON_CAPACITY) % SABER_RIBBON_CAPACITY;
-  }
-
-  /** History oldest → newest, then the live pose, in the blade's current space. */
   private rebuild(matrixWorld: Matrix4): void {
-    this.active = this.sampleCount >= MIN_ACTIVE_SAMPLES;
-    if (!this.active) {
-      this.indexCount = 0;
-      return;
-    }
-    matrixWorld.decompose(_refPos, _refQuat, _refScale);
+    matrixWorld.decompose(_refPos, _refQuat, _scale);
     _invRefQuat.copy(_refQuat).invert();
-    const oldest = this.oldestIndex();
-    for (let s = 0; s < this.sampleCount; s++) {
-      const slot = (oldest + s) % SABER_RIBBON_CAPACITY;
-      _p.fromArray(this.samplePositions, slot * 3);
-      _q.fromArray(this.sampleOrientations, slot * 4);
-      this.writeProfile(s * SABER_RIBBON_PROFILE_COUNT, _p, _q);
-    }
-    this.writeProfile(this.sampleCount * SABER_RIBBON_PROFILE_COUNT, this.position, this.orientation);
-    this.indexCount = this.sampleCount * SABER_RIBBON_PROFILE_COUNT * 6;
+    const behindRows = this.sweepBehind();
+    const aheadRows = this.sweepAhead();
+
+    // Rows run from the leading glow, through the swept centre line, to the trailing glow.
+    let row = 0;
+    row = this.writeEdge(row, this.ahead, aheadRows, this.leadingCore, -1, this.uvSets.leadingEdge);
+    for (let r = aheadRows - 1; r >= 0; r--) this.writeLine(row++, this.ahead[r], this.leadingCore, this.uvSets.leadingCore);
+    for (let r = 0; r < behindRows; r++) this.writeLine(row++, this.behind[r], this.trailingCore, this.uvSets.trailingCore);
+    row = this.writeEdge(row, this.behind, behindRows, this.trailingCore, 1, this.uvSets.trailingEdge);
+    this.indexCount = (row - 1) * QUADS_PER_GAP * 6;
   }
 
-  private writeProfile(vertexBase: number, position: Vector3, orientation: Quaternion): void {
+  private toBladeSpace(out: Vector3, point: Vector3, at: Pose): Vector3 {
+    return out.copy(point).applyQuaternion(at.orientation).add(at.position).sub(_refPos).applyQuaternion(_invRefQuat);
+  }
+
+  private writeLine(row: number, at: Pose, line: Vector3[], uvs: number[]): void {
     for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++) {
-      _v.fromArray(this.profile, i * 3).applyQuaternion(orientation).add(position).sub(_refPos).applyQuaternion(_invRefQuat);
-      _v.toArray(this.positions, (vertexBase + i) * 3);
+      const vertex = row * SABER_RIBBON_PROFILE_COUNT + i;
+      this.toBladeSpace(_v, line[i], at).toArray(this.positions, vertex * 3);
+      this.uvs[vertex * 2] = uvs[i * 2];
+      this.uvs[vertex * 2 + 1] = uvs[i * 2 + 1];
     }
   }
+
+  /**
+   * The glow edge past the far end of a sweep. Each point streams a glow
+   * width out along its last slice when it moved fast enough, else it sits
+   * where the blade's own edge would (`side` picks which edge).
+   */
+  private writeEdge(row: number, poses: Pose[], rows: number, line: Vector3[], side: 1 | -1, uvs: number[]): number {
+    const end = poses[rows - 1];
+    const before = poses[Math.max(0, rows - 2)];
+    for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++) {
+      const vertex = row * SABER_RIBBON_PROFILE_COUNT + i;
+      this.toBladeSpace(_a, line[i], end);
+      this.toBladeSpace(_b, line[i], before);
+      const motion = _b.subVectors(_a, _b);
+      const moved = motion.length();
+      if (moved > 0 && moved >= STREAM_FRACTION * this.edgeWidth) _a.addScaledVector(motion, this.edgeWidth / moved);
+      else _a.addScaledVector(this.edgeOffset, side);
+      _a.toArray(this.positions, vertex * 3);
+      this.uvs[vertex * 2] = uvs[i * 2];
+      this.uvs[vertex * 2 + 1] = uvs[i * 2 + 1];
+    }
+    return row + 1;
+  }
+}
+
+function copyPose(out: Pose, from: Pose): void {
+  out.position.copy(from.position);
+  out.orientation.copy(from.orientation);
+}
+
+function blendPose(out: Pose, a: Pose, b: Pose, t: number): void {
+  out.position.lerpVectors(a.position, b.position, t);
+  out.orientation.slerpQuaternions(a.orientation, b.orientation, t);
 }
