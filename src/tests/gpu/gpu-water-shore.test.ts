@@ -66,6 +66,23 @@ describe("shore map", () => {
     expect(at(map, 11, 22)[1]).toBeGreaterThan(3);
   });
 
+  it("keeps how fast each water flows, reaching just onto its banks", () => {
+    // A stream flowing at 2 beside a still pool, with banks between.
+    const water = [rect(0, 0, 10, 4, 0), rect(0, 10, 10, 20, 0)];
+    const ground = [rect(0, 4, 10, 10, 0.5)];
+    const map = buildShoreMap(water, ground, [], [2, 0])!;
+    const flowAt = (x: number, y: number) => {
+      const cx = Math.floor((x - map.minX) / map.cell), cy = Math.floor((y - map.minY) / map.cell);
+      return map.data[(cy * map.width + cx) * 4 + 3];
+    };
+    expect(flowAt(5, 2)).toBe(2);
+    expect(flowAt(5, 15)).toBe(0);
+    // The bank right at the stream knows it, so the edge foam does too.
+    expect(flowAt(5, 4.5)).toBe(2);
+    // Without flows every water is still.
+    expect(buildShoreMap(water, ground)!.data[3]).toBe(0);
+  });
+
   it("counts ground below the water as river bed, not shore", () => {
     const map = buildShoreMap([rect(0, 0, 10, 10, 0)], [rect(0, 0, 10, 10, -0.5)])!;
     expect(at(map, 5, 5)[0]).toBeGreaterThan(4);
@@ -159,7 +176,7 @@ describe("shore map placement", () => {
     expect(source).toContain("@group(0) @binding(12) var waterShore: texture_2d<f32>;");
     expect(source).toContain("let shore = water_shore(p);");
     // Water beyond the map is open water.
-    expect(source).toContain("return vec3<f32>(1000.0, 1000.0, 10.0);");
+    expect(source).toContain("return vec4<f32>(1000.0, 1000.0, 10.0, 0.0);");
     expect(source).toContain("let roomy = smoothstep(WATER_FOAM_OPEN_MIN, WATER_FOAM_OPEN_FULL, open);");
     // The edge line keeps a visible width on narrow water, but never more than
     // half its open water, and takes the light's colour rather than white.
@@ -170,6 +187,9 @@ describe("shore map placement", () => {
     expect(source).toContain("let raised = smoothstep(0.1, 0.2, shore.z - depth);");
     expect(source).toContain("let reachOut = min(WATER_FOAM_SHORE_REACH, open * 0.5);");
     expect(source).toContain("let tint = mix(vec3<f32>(1.0), light / max(");
+    // Running water keeps no froth: only a thin line at the bank.
+    expect(source).toContain("let still = 1.0 - smoothstep(WATER_FOAM_FLOW_STILL, WATER_FOAM_FLOW_FAST, shore.w);");
+    expect(source).toContain("mix(0.5, 1.0, gather) * still;");
     // Foam gathers into a line at the bank and clumps of bubbles further out.
     expect(source).toContain("let froth = water_froth(p, distance, time);");
     // It blends into the water rather than sitting on it.

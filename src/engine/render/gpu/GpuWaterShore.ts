@@ -8,7 +8,8 @@
  *
  * It also keeps the depth of the river bed under each point, so foam around
  * things standing in the water appears only where something rises above the
- * bed, not wherever a stream is shallow.
+ * bed, not wherever a stream is shallow, and how fast the water flows there,
+ * so froth gathers only where still water lets it.
  *
  * Shore is wherever there is no water, walls stand in it, or the rooms'
  * solid surfaces rise just out of it (banks slope on into the water past the end of the walkmesh;
@@ -42,6 +43,8 @@ const SHORE_SURFACE_BELOW = 3;
 const SHORE_BEHIND_WALL = 2;
 /** Bed depth where nothing lies under the water. */
 export const SHORE_NO_BED = 10;
+/** A stream's flow reaches this far (world units) onto its banks, so the foam at the very edge knows it. */
+const SHORE_FLOW_REACH = 1;
 
 export interface ShoreMap {
   minX: number;
@@ -52,7 +55,8 @@ export interface ShoreMap {
   height: number;
   /**
    * Four floats a cell, row by row: distance to the shore, open water around
-   * it and depth of the bed under it (world units), then a spare.
+   * it and depth of the bed under it (world units), then how fast the water
+   * flows there (world units a second).
    */
   data: Float32Array;
 }
@@ -233,9 +237,12 @@ export function maxFilter(values: Float32Array, width: number, height: number, r
 /**
  * Build the shore map for water surfaces `water`, walkmesh `ground` and the
  * rooms' solid `surfaces` (all world-space triangles, nine floats each), or
- * null when there is no water.
+ * null when there is no water. `flows` gives how fast each water surface
+ * flows (world units a second; still when missing).
  */
-export function buildShoreMap(water: readonly Float32Array[], ground: readonly Float32Array[], surfaces: readonly Float32Array[] = []): ShoreMap | null {
+export function buildShoreMap(
+  water: readonly Float32Array[], ground: readonly Float32Array[], surfaces: readonly Float32Array[] = [], flows: readonly number[] = [],
+): ShoreMap | null {
   const bounds: Bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   for (const t of water) {
     for (let i = 0; i < t.length; i += 3) {
@@ -264,7 +271,16 @@ export function buildShoreMap(water: readonly Float32Array[], ground: readonly F
   const grid = { minX, minY, cell, width, height };
 
   const waterZ = new Float32Array(width * height).fill(NaN);
-  for (const t of water) rasterize(t, grid, (at, z) => { if (Number.isNaN(waterZ[at]) || z > waterZ[at]) waterZ[at] = z; });
+  const flowAt = new Float32Array(width * height);
+  water.forEach((t, k) => {
+    const flow = flows[k] ?? 0;
+    rasterize(t, grid, (at, z) => {
+      if (!Number.isNaN(waterZ[at]) && z <= waterZ[at]) return;
+      waterZ[at] = z;
+      flowAt[at] = flow;
+    });
+  });
+  const flow = maxFilter(flowAt, width, height, Math.max(1, Math.round(SHORE_FLOW_REACH / cell)));
   const shore = new Uint8Array(width * height);
   for (let i = 0; i < shore.length; i++) if (Number.isNaN(waterZ[i])) shore[i] = 1;
   // The highest ground under the water at each cell, and where a surface
@@ -309,6 +325,7 @@ export function buildShoreMap(water: readonly Float32Array[], ground: readonly F
     data[i * 4] = distance[i];
     data[i * 4 + 1] = open[i];
     data[i * 4 + 2] = Number.isFinite(bedZ[i]) ? Math.max(0, Math.min(SHORE_NO_BED, waterZ[i] - bedZ[i])) : SHORE_NO_BED;
+    data[i * 4 + 3] = flow[i];
   }
   return { minX, minY, cell, width, height, data };
 }
