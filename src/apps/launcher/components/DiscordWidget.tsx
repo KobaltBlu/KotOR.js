@@ -193,6 +193,13 @@ const DiscordWidget: React.FC<DiscordWidgetProps> = ({
                   alt={member.username}
                   onError={(e) => {
                     const target = e.target as HTMLImageElement;
+                    // Try the default avatar once; if that fails too (offline), hide it
+                    // instead of retrying forever.
+                    if (target.dataset.fallback) {
+                      target.style.visibility = 'hidden';
+                      return;
+                    }
+                    target.dataset.fallback = '1';
                     target.src = `https://cdn.discordapp.com/embed/avatars/${parseInt(member.discriminator) % 5}.png`;
                   }}
                 />

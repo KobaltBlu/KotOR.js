@@ -93,7 +93,12 @@ module.exports = (barName, color) => ({
         { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
         // One manifest at the root, scoped to "/", so the launcher, both
         // games and Forge all run inside the same installed app window.
-        ...(isElectronBuild ? [] : [{ from: "src/assets/manifest.webmanifest", to: "manifest.webmanifest" }]),
+        ...(isElectronBuild ? [] : [
+          { from: "src/assets/manifest.webmanifest", to: "manifest.webmanifest" },
+          // Offline worker; scripts/generate-manifest.js stamps the release in.
+          // Left unminified so its release marker survives for stamping.
+          { from: "src/assets/sw.js", to: "sw.js", info: { minimized: true } },
+        ]),
         { from: 'node_modules/@fortawesome/fontawesome-free/webfonts', to: 'webfonts' },
       ]
     }),

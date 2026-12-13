@@ -186,6 +186,9 @@ function makeDefinePlugin() {
     'process.env.VERSION': JSON.stringify(version),
     'VERSION': JSON.stringify(version),
     'process.env.BUILD_TARGET': JSON.stringify(buildTarget),
+    // The hosted web build ships the offline worker; the dev server and the
+    // desktop app don't.
+    'process.env.OFFLINE_WORKER': JSON.stringify(String(!isDevServe && !isElectronBuild)),
   });
 }
 
