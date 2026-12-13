@@ -20,7 +20,7 @@ import {
   readInt,
   readObjectId,
   readResRef,
-  readString,
+  readTag,
 } from '@engine/module/serialization/gffHelpers';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
@@ -109,7 +109,7 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
     if (root.hasField('ResetTime')) target.resetTime = readInt(root, 'ResetTime');
     if (root.hasField('Respawns')) target.respawns = readInt(root, 'Respawns');
     if (root.hasField('SpawnOption')) target.spawnOption = readInt(root, 'SpawnOption');
-    if (root.hasField('Tag')) target.tag = readString(root, 'Tag');
+    if (root.hasField('Tag')) target.tag = readTag(root);
     if (root.hasField('TemplateResRef')) target.templateResRef = readResRef(root, 'TemplateResRef');
 
     if (root.hasField('XPosition')) target.position.x = readFloat(root, 'XPosition');

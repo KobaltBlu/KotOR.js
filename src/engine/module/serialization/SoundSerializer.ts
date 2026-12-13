@@ -17,7 +17,7 @@ import {
   readLocString,
   readObjectId,
   readResRef,
-  readString,
+  readTag,
 } from '@engine/module/serialization/gffHelpers';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
@@ -69,7 +69,7 @@ export class SoundSerializer implements GameObjectSerializer<Sound, GFFObject, G
       }
     }
 
-    if (root.hasField('Tag')) target.tag = readString(root, 'Tag');
+    if (root.hasField('Tag')) target.tag = readTag(root);
     if (root.hasField('TemplateResRef')) target.templateResRef = readResRef(root, 'TemplateResRef');
     if (root.hasField('Times')) target.times = readByte(root, 'Times');
     if (root.hasField('Volume')) target.volume = readByte(root, 'Volume');

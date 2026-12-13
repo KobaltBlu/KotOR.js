@@ -19,7 +19,7 @@ import {
   readLocString,
   readObjectId,
   readResRef,
-  readString,
+  readTag,
 } from '@engine/module/serialization/gffHelpers';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { ActionListSerializer } from '@engine/module/serialization/ActionListSerializer';
@@ -47,7 +47,7 @@ export class StoreSerializer implements GameObjectSerializer<Store, GFFObject, G
     if (root.hasField('MarkDown')) target.markDown = readInt(root, 'MarkDown');
     if (root.hasField('MarkUp')) target.markUp = readInt(root, 'MarkUp');
     if (root.hasField('OnOpenStore')) target.onOpenStore = readResRef(root, 'OnOpenStore') as any;
-    if (root.hasField('Tag')) target.tag = readString(root, 'Tag');
+    if (root.hasField('Tag')) target.tag = readTag(root);
     if (root.hasField('ResRef')) target.resRef = readResRef(root, 'ResRef');
     if (root.hasField('TemplateResRef')) target.templateResRef = readResRef(root, 'TemplateResRef');
 

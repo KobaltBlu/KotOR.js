@@ -15,7 +15,7 @@ import {
   readDword,
   readLocString,
   readResRef,
-  readString,
+  readTag,
 } from '@engine/module/serialization/gffHelpers';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
@@ -46,7 +46,7 @@ export class WaypointSerializer implements GameObjectSerializer<Waypoint, GFFObj
     if (root.hasField('MapNote')) target.mapNote = readLocString(root, 'MapNote') as any;
     if (root.hasField('LocalizedName')) target.localizedName = readLocString(root, 'LocalizedName') as any;
     if (root.hasField('LocName')) target.locName = readLocString(root, 'LocName') as any;
-    if (root.hasField('Tag')) target.tag = readString(root, 'Tag');
+    if (root.hasField('Tag')) target.tag = readTag(root);
     if (root.hasField('TemplateResRef')) target.templateResRef = readResRef(root, 'TemplateResRef');
 
     PositionOrientationTransform.deserialize(target, root);

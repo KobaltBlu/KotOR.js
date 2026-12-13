@@ -28,6 +28,7 @@ import {
   readResRef,
   readShort,
   readString,
+  readTag,
   readWord,
 } from '@engine/module/serialization/gffHelpers';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
@@ -168,7 +169,7 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
     }
     if (target.static) target.plot = true;
 
-    if (root.hasField('Tag')) target.tag = readString(root, 'Tag');
+    if (root.hasField('Tag')) target.tag = readTag(root);
     if (root.hasField('TemplateResRef')) target.templateResRef = readResRef(root, 'TemplateResRef');
     if (root.hasField('TrapDetectDC')) target.trapDetectDC = readByte(root, 'TrapDetectDC');
     if (root.hasField('TrapDetectable')) target.trapDetectable = readBoolByte(root, 'TrapDetectable');

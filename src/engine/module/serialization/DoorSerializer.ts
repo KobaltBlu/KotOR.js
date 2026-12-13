@@ -22,6 +22,7 @@ import {
   readResRef,
   readShort,
   readString,
+  readTag,
   readWord,
 } from '@engine/module/serialization/gffHelpers';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
@@ -127,7 +128,7 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
     if (root.hasField('Static')) target.static = readBoolByte(root, 'Static');
     if (target.static) target.plot = true;
     if (root.hasField('Useable')) target.useable = readBoolByte(root, 'Useable');
-    if (root.hasField('Tag')) target.tag = readString(root, 'Tag');
+    if (root.hasField('Tag')) target.tag = readTag(root);
     if (root.hasField('TemplateResRef')) target.templateResRef = readResRef(root, 'TemplateResRef');
 
     if (root.hasField('TrapDetectDC')) target.trapDetectDC = readByte(root, 'TrapDetectDC');

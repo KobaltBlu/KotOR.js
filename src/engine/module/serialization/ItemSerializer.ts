@@ -19,7 +19,7 @@ import {
   readLocString,
   readObjectId,
   readResRef,
-  readString,
+  readTag,
   readWord,
 } from '@engine/module/serialization/gffHelpers';
 import { PositionOrientationTransform } from '@engine/module/serialization/transforms/PositionOrientationTransform';
@@ -72,7 +72,7 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     if (root.hasField('Plot')) target.plot = readBoolByte(root, 'Plot');
     if (root.hasField('StackSize')) target.stackSize = readWord(root, 'StackSize');
     if (root.hasField('Stolen')) target.stolen = readByte(root, 'Stolen');
-    if (root.hasField('Tag')) target.tag = readString(root, 'Tag').replace(/\0[\s\S]*$/g, '');
+    if (root.hasField('Tag')) target.tag = readTag(root).replace(/\0[\s\S]*$/g, '');
     if (root.hasField('TextureVar')) target.textureVariation = readByte(root, 'TextureVar');
     if (root.hasField('Upgrades')) target.upgrades = readDword(root, 'Upgrades');
     if (root.hasField('UpgradeLevel')) target.upgradeLevel = readByte(root, 'UpgradeLevel');
