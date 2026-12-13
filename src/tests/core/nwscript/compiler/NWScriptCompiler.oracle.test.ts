@@ -153,6 +153,60 @@ describe('NWScriptCompiler vs nwnnsscomp (K1)', () => {
       'void main() {\n  DelayCommand(1.0, PrintString("x"));\n}\n',
     );
   });
+
+  /**
+   * Retail quirk (kept on the retail target): `||` emits `CPTOPSP; JZ rhs; CPTOPSP; JZ join`.
+   * The second JZ tests a copy of a true value, so it is dead and rhs always runs.
+   */
+  test('logical || keeps the retail dead JZ', () => {
+    expectMatch(
+      'logical_or',
+      'void main() {\n  int a = 1;\n  int b = 0;\n  int c = a || b;\n}\n',
+    );
+  });
+
+  test('logical || as an if condition', () => {
+    expectMatch(
+      'logical_or_if',
+      'void main() {\n  int a = 1;\n  int b = 0;\n  if (a || b) {\n    a = 2;\n  }\n}\n',
+    );
+  });
+
+  test('logical && short-circuit', () => {
+    expectMatch(
+      'logical_and',
+      'void main() {\n  int a = 1;\n  int b = 0;\n  int c = a && b;\n}\n',
+    );
+  });
+
+  /** Retail quirk (kept on the retail target): the initializer's `n` is the new local, not the parameter. */
+  test('initializer that shadows a parameter reads the new local', () => {
+    expectMatch(
+      'shadowed_initializer',
+      'int Sub(int n) {\n  int n = n + 1;\n  return n;\n}\nvoid main() {\n  int r = Sub(3);\n}\n',
+    );
+  });
+
+  test('vector == and != use EQUALTT/NEQUALTT size 12', () => {
+    expectMatch(
+      'vector_equality',
+      'void main() {\n  vector a = Vector(1.0, 2.0, 3.0);\n  vector b = Vector(1.0, 2.0, 3.0);\n  int c = a == b;\n  int d = a != b;\n}\n',
+    );
+  });
+
+  test('struct == and != copy the whole struct and use EQUALTT/NEQUALTT', () => {
+    expectMatch(
+      'struct_equality',
+      'struct S { int x; float y; };\nvoid main() {\n  struct S a;\n  struct S b;\n  int c = a == b;\n  int d = a != b;\n}\n',
+    );
+  });
+
+  test('engine type == stays a typed compare', () => {
+    expectMatch(
+      'location_equality',
+      'void main() {\n  location a = GetStartingLocation();\n  location b = GetStartingLocation();\n  int c = a == b;\n}\n',
+    );
+  });
 });
 
 /**

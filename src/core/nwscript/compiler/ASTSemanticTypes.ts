@@ -1,5 +1,6 @@
 import { ArrayLiteralNode, CallNode, IndexNode, LiteralNode } from "@core/nwscript/compiler/ASTTypes";
 import type { Token } from "@core/nwscript/compiler/NWScriptToken";
+import type { NWScriptCompileTarget } from "@core/nwscript/compiler/NWScriptCompileTarget";
 
 export type SourceInfo = Token["source"] | undefined;
 
@@ -20,6 +21,8 @@ export interface SemanticProgramNode extends AnnotatedNode {
   main?: SemanticFunctionNode;
   startingConditional?: SemanticFunctionNode;
   parsed?: boolean;
+  /** Target the program was analysed for; the compiler uses it when no target is passed. */
+  compileTarget?: NWScriptCompileTarget;
 }
 
 // Scope metadata (not part of AST, but handy to type)

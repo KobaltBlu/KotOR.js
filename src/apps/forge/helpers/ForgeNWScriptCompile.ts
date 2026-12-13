@@ -4,6 +4,10 @@ import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { NWScriptCompiler } from "@core/nwscript/compiler/NWScriptCompiler";
 import {
+  DEFAULT_NWSCRIPT_COMPILE_TARGET,
+  type NWScriptCompileTarget,
+} from "@core/nwscript/compiler/NWScriptCompileTarget";
+import {
   COMPILED_DIR,
   compiledNcsPathForProjectNss,
   normalizeProjectRelativePath,
@@ -21,6 +25,11 @@ export {
 export { collectNssIncludeResrefs, normalizeNssIncludeResref } from "@apps/forge/helpers/nssIncludeResref";
 
 const NSS_DECODER = new TextDecoder();
+
+/** Compile target of the open project (retail when no project is open). */
+export function getForgeScriptCompileTarget(): NWScriptCompileTarget {
+  return ForgeState.project?.scriptCompileTarget ?? DEFAULT_NWSCRIPT_COMPILE_TARGET;
+}
 
 function decodeNssBuffer(buffer?: Uint8Array | null): string | undefined {
   if (!buffer || !buffer.length) return undefined;
@@ -202,11 +211,13 @@ export type CompileNssSourceResult = {
  */
 export async function compileNssSource(
   rootSource: string,
-  includeMapSeed: Map<string, string> = new Map()
+  includeMapSeed: Map<string, string> = new Map(),
+  target: NWScriptCompileTarget = getForgeScriptCompileTarget()
 ): Promise<CompileNssSourceResult> {
   try {
     const includeMap = await resolveIncludesForNss(rootSource, includeMapSeed);
     const mergedCode = [[...includeMap.values()].join("\n"), rootSource].join("\n");
+    ForgeState.nwScriptParser.target = target;
     ForgeState.nwScriptParser.parseScript(mergedCode);
 
     if (ForgeState.nwScriptParser.errors.length) {
@@ -218,7 +229,7 @@ export async function compileNssSource(
       };
     }
 
-    const nwScriptCompiler = new NWScriptCompiler(ForgeState.nwScriptParser.program as any);
+    const nwScriptCompiler = new NWScriptCompiler(ForgeState.nwScriptParser.program as any, { target });
     let buffer: Uint8Array | undefined;
     try {
       buffer = nwScriptCompiler.compile();
@@ -234,6 +245,10 @@ export async function compileNssSource(
         includeMap,
         mergedCode,
       };
+    }
+
+    if (nwScriptCompiler.errors.length) {
+      return { ok: false, errors: [...nwScriptCompiler.errors], includeMap, mergedCode };
     }
 
     if (!buffer) {

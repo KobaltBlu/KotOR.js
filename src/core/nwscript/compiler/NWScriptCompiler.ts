@@ -22,6 +22,17 @@ import {
   CompilerCaseNode,
   CompilerDefaultNode,
 } from "@core/nwscript/compiler/CompilerNodeTypes";
+import {
+  getNWScriptCompilerQuirks,
+  normalizeNWScriptCompileTarget,
+  type NWScriptCompileTarget,
+  type NWScriptCompilerQuirks,
+} from "@core/nwscript/compiler/NWScriptCompileTarget";
+
+export interface NWScriptCompilerOptions {
+  /** Defaults to the target the parser analysed the program for, else `retail`. */
+  target?: NWScriptCompileTarget;
+}
 
 const NWEngineTypeUnaryTypeOffset = 0x10;
 const NWEngineTypeBinaryTypeOffset = 0x30;
@@ -125,12 +136,19 @@ export class NWScriptCompiler {
 
   private static readonly REL32_SENTINEL = 0x7fffffff;
 
-  constructor(ast: CompilerProgramNode){
+  /** Compile target (see {@link NWScriptCompileTarget}). */
+  readonly target: NWScriptCompileTarget;
+  /** Behaviour switches derived from {@link target}. */
+  readonly quirks: Readonly<NWScriptCompilerQuirks>;
+
+  constructor(ast: CompilerProgramNode, options: NWScriptCompilerOptions = {}){
 
     this.program = ast;
     this.scopes = [];
     this._silent = false;
     this.errors = [];
+    this.target = normalizeNWScriptCompileTarget(options.target ?? ast?.compileTarget);
+    this.quirks = getNWScriptCompilerQuirks(this.target);
 
   }
 
@@ -550,10 +568,71 @@ export class NWScriptCompiler {
         case 'float':   return 4;
         case 'string':  return 4;
         case 'object':  return 4;
-        default:        return 4;
       }
+      const structName = this.getDatatypeStructName(datatype);
+      if(structName){
+        const size = this.getStructByteSize(structName);
+        if(size > 0) return size;
+      }
+      return 4;
     }
     throw 'Invalid datatype object ' + datatype;
+  }
+
+  /** Script struct name carried by a datatype; engine types (which share struct's unary code) return undefined. */
+  private getDatatypeStructName( datatype?: any ): string | undefined {
+    if(!datatype || datatype.engine_type) return undefined;
+    return typeof datatype.struct == 'string' && datatype.struct.length ? datatype.struct : undefined;
+  }
+
+  /** Flattened stack size of a script struct: vectors are three floats, nested structs are inlined. */
+  private getStructByteSize( structName: string, seen: Set<string> = new Set() ): number {
+    if(seen.has(structName)) return 0;
+    const def: any = this.program?.structs?.find( (st: any) => st?.name == structName );
+    if(!def?.properties?.length) return 0;
+    seen.add(structName);
+    let size = 0;
+    for(const prop of def.properties){
+      const nested = this.getDatatypeStructName(prop.datatype);
+      if(nested){
+        size += this.getStructByteSize(nested, seen);
+      }else{
+        size += this.getDataTypeStackLength(prop.datatype);
+      }
+    }
+    seen.delete(structName);
+    return size;
+  }
+
+  /** Datatype of a comparison operand, as the compiler sees it. */
+  private getOperandDatatype( node: any ): any {
+    if(!node || typeof node != 'object') return undefined;
+    if(node.type == 'variable_reference' || node.type == 'variable'){
+      return node.datatype || node.variable_reference?.datatype;
+    }
+    try{
+      return this.getDataType(node);
+    }catch{
+      return node.datatype;
+    }
+  }
+
+  /**
+   * Byte size for an `EQUALTT`/`NEQUALTT` compare when both operands are vectors or script
+   * structs, else undefined (scalars and engine types use their own typed opcodes).
+   */
+  private getAggregateCompareSize( left: any, right: any ): number | undefined {
+    const leftDt = this.getOperandDatatype(left);
+    const rightDt = this.getOperandDatatype(right);
+    if(!leftDt || !rightDt) return undefined;
+    const leftStruct = this.getDatatypeStructName(leftDt);
+    const rightStruct = this.getDatatypeStructName(rightDt);
+    if(leftStruct || rightStruct){
+      if(leftStruct !== rightStruct) return undefined;
+      return this.getDataTypeStackLength(leftDt);
+    }
+    if(leftDt.value == 'vector' && rightDt.value == 'vector') return 12;
+    return undefined;
   }
 
   /** STORE_STATE operand: BP-relative stack bytes (see CodeSTORE_STATE). */
@@ -1536,7 +1615,15 @@ export class NWScriptCompiler {
             buffers.push( this.writeJZ(R) );
             buffers.push( this.writeCPTOPSP(-4) );
             logicalOrJZRightSite = this.bytesWritten;
-            buffers.push( this.writeJZ(R) );
+            if(this.quirks.logicalOrDeadJz){
+              // Retail: JZ on a copy of a true value is never taken, so rhs always runs.
+              buffers.push( this.writeJZ(R) );
+            }else{
+              // Enhanced: jump straight to LOGORII with lhs and its true copy on the stack.
+              buffers.push( this.writeJMP(R) );
+              // rhs is reached only from the first JZ, which already popped its copy.
+              this.stackPointer -= 4;
+            }
             statement.jz_1 = this.scope.bytes_written;
             this.enqueueRel32BranchFixup(logicalOrJZLeftSite, this.bytesWritten);
           }
@@ -1558,7 +1645,19 @@ export class NWScriptCompiler {
       if(!lUnary && rUnary === NWCompileDataTypes.I) lUnary = NWCompileDataTypes.I;
       if(!rUnary && lUnary === NWCompileDataTypes.I) rUnary = NWCompileDataTypes.I;
 
-      if(statement.operator.value == '=='){
+      const aggregateCompareSize =
+        (statement.operator.value == '==' || statement.operator.value == '!=')
+          ? this.getAggregateCompareSize(statement.left, statement.right)
+          : undefined;
+
+      if(aggregateCompareSize !== undefined){
+        // Vectors and structs compare field by field: EQUALTT/NEQUALTT with the operand size.
+        buffers.push(
+          statement.operator.value == '=='
+            ? this.writeEQUAL(NWCompileDataTypes.TT, aggregateCompareSize)
+            : this.writeNEQUAL(NWCompileDataTypes.TT, aggregateCompareSize)
+        );
+      }else if(statement.operator.value == '=='){
         if(lUnary == NWCompileDataTypes.I && rUnary == NWCompileDataTypes.I){
           buffers.push( this.writeEQUAL(NWCompileDataTypes.II) );
         }else if(lUnary == NWCompileDataTypes.F && rUnary == NWCompileDataTypes.F){
@@ -1575,7 +1674,11 @@ export class NWScriptCompiler {
             if(engine_type_left == engine_type_right){
               const engine_type_index = engine_type_left - 0x10;
               buffers.push( this.writeEQUAL(NWEngineTypeBinaryTypeOffset + engine_type_index) );
+            }else{
+              this.reportUnsupportedCompare('EQUAL', statement);
             }
+          }else{
+            this.reportUnsupportedCompare('EQUAL', statement);
           }
         }
       }else if(statement.operator.value == '!='){
@@ -1595,7 +1698,11 @@ export class NWScriptCompiler {
             if(engine_type_left == engine_type_right){
               const engine_type_index = engine_type_left - 0x10;
               buffers.push( this.writeNEQUAL(NWEngineTypeBinaryTypeOffset + engine_type_index) );
+            }else{
+              this.reportUnsupportedCompare('NEQUAL', statement);
             }
+          }else{
+            this.reportUnsupportedCompare('NEQUAL', statement);
           }
         }
       }else if(statement.operator.value == '&&'){
@@ -2537,28 +2644,40 @@ export class NWScriptCompiler {
     return buffer; 
   }
 
-  writeEQUAL( type = 0x20 ){
-    const buffer = allocBuffer(this.getInstructionLength(OP_EQUAL));
-    buffer.writeInt8(OP_EQUAL, 0);
-    buffer.writeInt8(type, 1);
-    this.stackPointer += 4;//Increase by size of return value
-    this.stackPointer -= (4 * 2);//Decrease by size of both operands
-    this.opcodeDebug('OP_EQUAL', buffer);
-    this.scopeAddBytesWritten(buffer.length);
-    this.addBytesWritten(buffer.length);
-    return buffer; 
+  /** EQUAL: typed compare; `TT` (vector/struct) carries a 16-bit operand size after the type byte. */
+  writeEQUAL( type = 0x20, structSize = 0 ){
+    return this.writeEqualityOp(OP_EQUAL, 'OP_EQUAL', type, structSize);
   }
 
-  writeNEQUAL( type = 0x20 ){
-    const buffer = allocBuffer(this.getInstructionLength(OP_NEQUAL));
-    buffer.writeInt8(OP_NEQUAL, 0);
+  /** NEQUAL: typed compare; `TT` (vector/struct) carries a 16-bit operand size after the type byte. */
+  writeNEQUAL( type = 0x20, structSize = 0 ){
+    return this.writeEqualityOp(OP_NEQUAL, 'OP_NEQUAL', type, structSize);
+  }
+
+  private writeEqualityOp( opcode: number, debugName: string, type: number, structSize: number ){
+    const isTT = type == NWCompileDataTypes.TT;
+    const buffer = allocBuffer(this.getInstructionLength(opcode) + (isTT ? 2 : 0));
+    buffer.writeInt8(opcode, 0);
     buffer.writeInt8(type, 1);
+    if(isTT){
+      buffer.writeUInt16BE(structSize, 2);
+    }
+    const operandBytes = isTT ? structSize : 4;
     this.stackPointer += 4;//Increase by size of return value
-    this.stackPointer -= (4 * 2);//Decrease by size of both operands
-    this.opcodeDebug('OP_NEQUAL', buffer);
+    this.stackPointer -= (operandBytes * 2);//Decrease by size of both operands
+    this.opcodeDebug(debugName, buffer);
     this.scopeAddBytesWritten(buffer.length);
     this.addBytesWritten(buffer.length);
-    return buffer; 
+    return buffer;
+  }
+
+  private reportUnsupportedCompare( opName: string, statement: any ){
+    this.errors.push({
+      type: 'compile',
+      message: `Unsupported ${opName} operand types`,
+      statement,
+      offender: statement?.right,
+    });
   }
 
   writeGEQ( type = 0x20 ){

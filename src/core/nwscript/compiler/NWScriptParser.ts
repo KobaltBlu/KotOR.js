@@ -1,5 +1,11 @@
 import { NWScriptASTBuilder } from "@core/nwscript/compiler/NWScriptASTBuilder";
 import { ArgumentNode, ArrayLiteralNode, AssignNode, BinaryOpNode, BlockNode, BreakNode, CallNode, CaseNode, CompareNode, ContinueNode, DataTypeNode, DefaultNode, DoWhileNode, ElseIfNode, ElseNode, ExpressionNode, ForNode, FunctionCallNode, FunctionNode, IfNode, IncDecNode, IndexNode, LiteralNode, ProgramNode, ReturnNode, SourceInfo, StructNode, StructPropertyNode, SwitchNode, UnaryNode, VariableListNode, VariableNode, VariableReferenceNode, WhileNode } from "@core/nwscript/compiler/ASTTypes";
+import {
+  DEFAULT_NWSCRIPT_COMPILE_TARGET,
+  getNWScriptCompilerQuirks,
+  normalizeNWScriptCompileTarget,
+  type NWScriptCompileTarget,
+} from "@core/nwscript/compiler/NWScriptCompileTarget";
 import { SemanticProgramNode, SemanticVariableNode, SemanticStructPropertyNode, SemanticStructNode, SemanticArgumentNode, SemanticFunctionNode, SemanticStatementNode, SemanticBlockNode, SemanticFunctionCallNode, SemanticExpressionNode, SemanticPropertyNode, SemanticVariableReferenceNode, SemanticVariableListNode, SemanticLiteralNode, SemanticArrayLiteralNode, SemanticReturnNode, SemanticIfNode, SemanticElseIfNode, SemanticElseNode, SemanticWhileNode, SemanticDoWhileNode, SemanticForNode, SemanticSwitchNode, SemanticCaseNode, SemanticDefaultNode, SemanticBreakNode, SemanticContinueNode, SemanticCompareNode, SemanticAssignNode, SemanticBinaryNode, SemanticUnaryNode, SemanticIncDecNode, SemanticDataType, EngineActionRef } from "@core/nwscript/compiler/ASTSemanticTypes";
 
 const NWEngineTypeUnaryTypeOffset = 0x10;
@@ -88,6 +94,17 @@ export class NWScriptParser {
 
   callIndex = 0;
 
+  /** Compile target this parser analyses for (see {@link NWScriptCompileTarget}). */
+  private _target: NWScriptCompileTarget = DEFAULT_NWSCRIPT_COMPILE_TARGET;
+
+  get target(): NWScriptCompileTarget {
+    return this._target;
+  }
+
+  set target(value: NWScriptCompileTarget) {
+    this._target = normalizeNWScriptCompileTarget(value);
+  }
+
   constructor(nwscript?: string, script?: string) {
     if (nwscript) {
       this.nwscript_source = nwscript;
@@ -106,6 +123,7 @@ export class NWScriptParser {
     _parser.engine_constants = this.engine_constants;
     _parser.engine_actions = this.engine_actions;
     _parser.nwscript_source = this.nwscript_source;
+    _parser.target = this.target;
     return _parser;
   }
 
@@ -384,6 +402,9 @@ export class NWScriptParser {
         offender: e?.offender,
       });
     }
+    if (this.program) {
+      this.program.compileTarget = this.target;
+    }
   }
 
   logParseErrors(){
@@ -573,6 +594,60 @@ export class NWScriptParser {
       return 'NULL'
     }
     return undefined;
+  }
+
+  /** Datatype node of a value, for checks that need more than its type name (struct name, engine flag). */
+  getValueDataTypeNode( value: any ): any {
+    if(!value || typeof value != 'object') return undefined;
+    switch(value.type){
+      case 'literal':
+      case 'argument':
+        return value.datatype;
+      case 'property':
+        return value.property_reference?.datatype;
+      case 'variable':
+      case 'variable_reference':
+        return value.datatype || value.variable_reference?.datatype;
+      case 'function_call':
+        return value.function_reference?.returntype;
+      case 'assign':
+        return this.getValueDataTypeNode(value.right);
+    }
+    return undefined;
+  }
+
+  /** Struct name when the value is a script struct, else undefined (engine types are not structs). */
+  getValueStructName( value: any ): string | undefined {
+    const dt = this.getValueDataTypeNode(value);
+    if(!dt || dt.engine_type) return undefined;
+    if(typeof dt.struct == 'string' && dt.struct.length) return dt.struct;
+    return undefined;
+  }
+
+  describeValueType( value: any ): string {
+    const structName = this.getValueStructName(value);
+    return structName ? `struct ${structName}` : String(this.getValueDataType(value));
+  }
+
+  /**
+   * `==` / `!=` operand check: matching scalars, two vectors, two structs of the same struct type,
+   * or two values of the same engine type. Structs share their unary code with an engine type, so
+   * they are matched by name before the engine-type check.
+   */
+  isEqualityComparable( left: any, right: any ): boolean {
+    const leftStruct = this.getValueStructName(left);
+    const rightStruct = this.getValueStructName(right);
+    if(leftStruct || rightStruct){
+      return !!leftStruct && leftStruct === rightStruct;
+    }
+    const leftType = this.getValueDataType(left);
+    const rightType = this.getValueDataType(right);
+    if(leftType === rightType && ['int', 'float', 'object', 'string', 'vector'].includes(leftType)){
+      return true;
+    }
+    const leftUnary = this.getValueDataTypeUnary(left);
+    const rightUnary = this.getValueDataTypeUnary(right);
+    return leftUnary === rightUnary && leftUnary >= 0x10 && leftUnary <= 0x1F;
   }
 
   isValueLiteral( value: any = null ){
@@ -954,6 +1029,14 @@ export class NWScriptParser {
       }
     }
 
+    // Retail brings the new name into scope before its initializer, so `int x = f(x);` reads the
+    // new uninitialised local. Enhanced resolves the initializer first, against the outer scope.
+    const resolveInitializerFirst =
+      semanticNode.declare && !getNWScriptCompilerQuirks(this.target).initializerSeesNewLocal;
+    if(resolveInitializerFirst && !!semanticNode.value && typeof semanticNode.value == 'object'){
+      semanticNode.value = this.parseASTStatement(semanticNode.value);
+    }
+
     //Push this declared variable to the current scope
     if(semanticNode.declare){
       this.scope.addVariable(semanticNode);
@@ -972,7 +1055,7 @@ export class NWScriptParser {
       semanticNode.is_global = !!varRef?.is_global;
     }
 
-    if(!!semanticNode.value && typeof semanticNode.value == 'object'){
+    if(!resolveInitializerFirst && !!semanticNode.value && typeof semanticNode.value == 'object'){
       semanticNode.value = this.parseASTStatement(semanticNode.value);
     }
 
@@ -1271,32 +1354,12 @@ export class NWScriptParser {
         this.throwError(`Can't AND types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
       }
     }else if(semanticNode.operator?.value == '=='){
-      if(    !(left_type == 'int'    && right_type == 'int')
-          && !(left_type == 'float'  && right_type == 'float')
-          && !(left_type == 'object' && right_type == 'object')
-          && !(left_type == 'string' && right_type == 'string')
-          && !(left_type == 'struct' && right_type == 'struct')
-        )
-      {
-        if( (left_type_unary == right_type_unary) && (left_type_unary >= 0x10 && left_type_unary <= 0x1F) && (right_type_unary >= 0x10 && right_type_unary <= 0x1F) ){
-          //
-        }else{
-          this.throwError(`Can't EQUAL types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
-        }
+      if(!this.isEqualityComparable(semanticNode.left, semanticNode.right)){
+        this.throwError(`Can't EQUAL types of [${this.describeValueType(semanticNode.left)}] and [${this.describeValueType(semanticNode.right)}] together`, semanticNode, semanticNode.right);
       }
     }else if(semanticNode.operator?.value == '!='){
-      if(    !(left_type == 'int'    && right_type == 'int')
-          && !(left_type == 'float'  && right_type == 'float')
-          && !(left_type == 'object' && right_type == 'object')
-          && !(left_type == 'string' && right_type == 'string')
-          && !(left_type == 'struct' && right_type == 'struct')
-        )
-      {
-        if( (left_type_unary == right_type_unary) && (left_type_unary >= 0x10 && left_type_unary <= 0x1F) && (right_type_unary >= 0x10 && right_type_unary <= 0x1F) ){
-          //
-        }else{
-          this.throwError(`Can't NEQUAL types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
-        }
+      if(!this.isEqualityComparable(semanticNode.left, semanticNode.right)){
+        this.throwError(`Can't NEQUAL types of [${this.describeValueType(semanticNode.left)}] and [${this.describeValueType(semanticNode.right)}] together`, semanticNode, semanticNode.right);
       }
     }else if(semanticNode.operator?.value == '>='){
       if(    !(left_type == 'int'    && right_type == 'int')

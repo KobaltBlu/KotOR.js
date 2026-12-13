@@ -1,0 +1,314 @@
+/**
+ * Retail vs enhanced compile targets: retail keeps BioWare's compiler quirks byte for byte, enhanced
+ * fixes them using only opcodes the retail VM runs. Scripts are compiled against a small action
+ * table and run in a minimal NCS interpreter, so these tests need no game files.
+ * @jest-environment node
+ */
+import { beforeAll, describe, expect, jest, test } from '@jest/globals';
+import { NWScriptParser } from '@core/nwscript/compiler/NWScriptParser';
+import { NWScriptCompiler } from '@core/nwscript/compiler/NWScriptCompiler';
+import {
+  DEFAULT_NWSCRIPT_COMPILE_TARGET,
+  getNWScriptCompilerQuirks,
+  normalizeNWScriptCompileTarget,
+  type NWScriptCompileTarget,
+} from '@core/nwscript/compiler/NWScriptCompileTarget';
+import { NCSProgram } from '@core/nwscript/NCSProgram';
+import { NWScriptDecompiler } from '@core/nwscript/decompiler/NWScriptDecompiler';
+import { NWScriptDataType } from '@core/enums/nwscript/NWScriptDataType';
+import { runNcs, type MiniVmValue } from '@/tests/helpers/miniNcsVm';
+
+const PRINT_INTEGER = 0;
+const TOUCH = 1;
+const VECTOR = 2;
+
+const ACTION_TABLE = [
+  'int TRUE = 1;',
+  'int FALSE = 0;',
+  'void PrintInteger(int nInteger);',
+  /** Returns its argument and is recorded, so a test can see whether an operand ran. */
+  'int Touch(int nValue);',
+  'vector Vector(float x=0.0f, float y=0.0f, float z=0.0f);',
+].join('\n');
+
+let actionTable: NWScriptParser;
+
+beforeAll(() => {
+  const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+  actionTable = new NWScriptParser(ACTION_TABLE);
+  log.mockRestore();
+});
+
+function parse(source: string, target: NWScriptCompileTarget): NWScriptParser {
+  const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    const parser = actionTable.clone();
+    parser.target = target;
+    parser.parseScript(source);
+    return parser;
+  } finally {
+    log.mockRestore();
+  }
+}
+
+function compile(source: string, target: NWScriptCompileTarget): Uint8Array {
+  const parser = parse(source, target);
+  expect(parser.errors.map((e) => e.message)).toEqual([]);
+  const compiler = new NWScriptCompiler(parser.program as any, { target });
+  const ncs = compiler.compile() as Uint8Array;
+  expect(compiler.errors.map((e) => e.message)).toEqual([]);
+  return ncs;
+}
+
+function run(source: string, target: NWScriptCompileTarget) {
+  const result = runNcs(compile(source, target), (id, args): MiniVmValue | MiniVmValue[] | undefined => {
+    if (id === TOUCH) return args[0];
+    if (id === VECTOR) return [args[0], args[1], args[2]];
+    return undefined;
+  });
+  return {
+    ...result,
+    printed: result.calls.filter((c) => c.id === PRINT_INTEGER).map((c) => c.args[0]),
+    touched: result.calls.filter((c) => c.id === TOUCH).map((c) => c.args[0]),
+  };
+}
+
+describe('compile target selection', () => {
+  test('retail is the default and unknown values fall back to it', () => {
+    expect(DEFAULT_NWSCRIPT_COMPILE_TARGET).toBe('retail');
+    expect(normalizeNWScriptCompileTarget(undefined)).toBe('retail');
+    expect(normalizeNWScriptCompileTarget('bogus')).toBe('retail');
+    expect(normalizeNWScriptCompileTarget('enhanced')).toBe('enhanced');
+  });
+
+  test('retail keeps every quirk and enhanced fixes every quirk', () => {
+    const retail = getNWScriptCompilerQuirks('retail');
+    const enhanced = getNWScriptCompilerQuirks('enhanced');
+    for (const key of Object.keys(retail) as Array<keyof typeof retail>) {
+      expect(retail[key]).toBe(true);
+      expect(enhanced[key]).toBe(false);
+    }
+  });
+
+  test('parser clones keep the target and stamp it on the program for the compiler', () => {
+    const parser = actionTable.clone();
+    parser.target = 'enhanced';
+    expect(parser.clone().target).toBe('enhanced');
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    parser.parseScript('void main() {\n}\n');
+    log.mockRestore();
+    expect(parser.program.compileTarget).toBe('enhanced');
+    expect(new NWScriptCompiler(parser.program as any).target).toBe('enhanced');
+    expect(new NWScriptCompiler(parser.program as any, { target: 'retail' }).target).toBe('retail');
+  });
+});
+
+describe('|| short-circuit', () => {
+  const OR_VALUE = `
+void main() {
+  int a = Touch(1);
+  int c = a || Touch(2);
+  PrintInteger(c);
+}
+`;
+
+  test('retail always evaluates the right-hand side (dead JZ)', () => {
+    const r = run(OR_VALUE, 'retail');
+    expect(r.touched).toEqual([1, 2]);
+    expect(r.printed).toEqual([1]);
+    expect(r.stack).toEqual([]);
+  });
+
+  test('enhanced skips the right-hand side once the left is true', () => {
+    const r = run(OR_VALUE, 'enhanced');
+    expect(r.touched).toEqual([1]);
+    expect(r.printed).toEqual([1]);
+    expect(r.stack).toEqual([]);
+  });
+
+  test('both targets evaluate the right-hand side when the left is false', () => {
+    const source = OR_VALUE.replace('Touch(1)', 'Touch(0)');
+    for (const target of ['retail', 'enhanced'] as const) {
+      const r = run(source, target);
+      expect(r.touched).toEqual([0, 2]);
+      expect(r.printed).toEqual([1]);
+      expect(r.stack).toEqual([]);
+    }
+  });
+
+  test('enhanced only swaps the dead JZ for a JMP: same size and layout', () => {
+    const retail = compile(OR_VALUE, 'retail');
+    const enhanced = compile(OR_VALUE, 'enhanced');
+    expect(enhanced.length).toBe(retail.length);
+    const diffs = [...retail].map((b, i) => (b === enhanced[i] ? -1 : i)).filter((i) => i >= 0);
+    expect(diffs).toHaveLength(1);
+    expect(retail[diffs[0]]).toBe(0x1f); // JZ
+    expect(enhanced[diffs[0]]).toBe(0x1d); // JMP
+  });
+
+  test('|| as an if condition, chained, and nested inside &&', () => {
+    const source = `
+void main() {
+  int a = Touch(1);
+  int b = Touch(0);
+  if (a || Touch(10)) {
+    PrintInteger(1);
+  }
+  if (b || Touch(0) || Touch(20)) {
+    PrintInteger(2);
+  }
+  if (a && (b || Touch(30))) {
+    PrintInteger(3);
+  }
+}
+`;
+    const retail = run(source, 'retail');
+    expect(retail.touched).toEqual([1, 0, 10, 0, 20, 30]);
+    expect(retail.printed).toEqual([1, 2, 3]);
+    expect(retail.stack).toEqual([]);
+
+    const enhanced = run(source, 'enhanced');
+    expect(enhanced.touched).toEqual([1, 0, 0, 20, 30]);
+    expect(enhanced.printed).toEqual([1, 2, 3]);
+    expect(enhanced.stack).toEqual([]);
+  });
+
+  test('the decompiler reads both || shapes back as ||', () => {
+    const actionsMap = {
+      [PRINT_INTEGER]: { comment: '', name: 'PrintInteger', type: NWScriptDataType.VOID, args: [NWScriptDataType.INTEGER] },
+      [TOUCH]: { comment: '', name: 'Touch', type: NWScriptDataType.INTEGER, args: [NWScriptDataType.INTEGER] },
+    };
+    const source = OR_VALUE.replace('  PrintInteger(c);', '  PrintInteger(c);\n  if (a || Touch(3)) {\n    PrintInteger(5);\n  }');
+    for (const target of ['retail', 'enhanced'] as const) {
+      const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      let nss: string;
+      try {
+        nss = new NWScriptDecompiler(new NCSProgram(compile(source, target), { actionsMap }) as any).decompile();
+      } finally {
+        log.mockRestore();
+        warn.mockRestore();
+      }
+      expect(nss).toMatch(/= \(\w+ \|\| Touch\(2\)\);/);
+      expect(nss).toMatch(/if \(\(\w+ \|\| Touch\(3\)\)\)/);
+    }
+  });
+
+  test('&& short-circuits the same way on both targets', () => {
+    const source = `
+void main() {
+  int a = Touch(0);
+  PrintInteger(a && Touch(5));
+}
+`;
+    for (const target of ['retail', 'enhanced'] as const) {
+      const r = run(source, target);
+      expect(r.touched).toEqual([0]);
+      expect(r.printed).toEqual([0]);
+      expect(r.stack).toEqual([]);
+    }
+  });
+});
+
+describe('shadowing initializer: int n = n + 1', () => {
+  const SHADOW = `
+int AddOne(int n) {
+  int n = n + 1;
+  return n;
+}
+void main() {
+  PrintInteger(AddOne(3));
+}
+`;
+
+  test('retail reads the new, uninitialised local', () => {
+    const r = run(SHADOW, 'retail');
+    expect(r.printed).toEqual([1]);
+    expect(r.stack).toEqual([]);
+  });
+
+  test('enhanced reads the parameter', () => {
+    const r = run(SHADOW, 'enhanced');
+    expect(r.printed).toEqual([4]);
+    expect(r.stack).toEqual([]);
+  });
+
+  test('enhanced rejects an initializer that only names the variable being declared', () => {
+    const source = 'void main() {\n  int x = x + 1;\n}\n';
+    expect(parse(source, 'retail').errors).toEqual([]);
+    expect(parse(source, 'enhanced').errors.map((e) => e.message).join('\n')).toMatch(/\[x\].*not in this scope/);
+  });
+
+  test('a later declaration still sees earlier locals on both targets', () => {
+    const source = 'void main() {\n  int a = 2;\n  int b = a + 1;\n  PrintInteger(b);\n}\n';
+    for (const target of ['retail', 'enhanced'] as const) {
+      expect(run(source, target).printed).toEqual([3]);
+    }
+  });
+});
+
+describe('vector and struct equality (both targets)', () => {
+  const VECTOR_EQ = `
+void main() {
+  vector a = Vector(1.0, 2.0, 3.0);
+  vector b = Vector(1.0, 2.0, 3.0);
+  vector c = Vector(1.0, 2.0, 4.0);
+  PrintInteger(a == b);
+  PrintInteger(a == c);
+  PrintInteger(a != b);
+  PrintInteger(a != c);
+}
+`;
+
+  const STRUCT_EQ = `
+struct Pair { int x; float y; };
+void main() {
+  struct Pair a;
+  struct Pair b;
+  a.x = 1; a.y = 2.0;
+  b.x = 1; b.y = 2.0;
+  PrintInteger(a == b);
+  b.y = 3.0;
+  PrintInteger(a == b);
+  PrintInteger(a != b);
+}
+`;
+
+  for (const target of ['retail', 'enhanced'] as const) {
+    test(`${target}: vectors compare with EQUALTT/NEQUALTT size 12`, () => {
+      const ncs = compile(VECTOR_EQ, target);
+      const hex = Buffer.from(ncs).toString('hex');
+      expect(hex).toContain('0b24000c');
+      expect(hex).toContain('0c24000c');
+      const r = run(VECTOR_EQ, target);
+      expect(r.printed).toEqual([1, 0, 0, 1]);
+      expect(r.stack).toEqual([]);
+    });
+
+    test(`${target}: structs copy and compare their full size`, () => {
+      const ncs = compile(STRUCT_EQ, target);
+      expect(Buffer.from(ncs).toString('hex')).toContain('0b240008');
+      const r = run(STRUCT_EQ, target);
+      expect(r.printed).toEqual([1, 0, 1]);
+      expect(r.stack).toEqual([]);
+    });
+  }
+
+  test('structs of different types, or a struct and a vector, do not compare', () => {
+    const source = `
+struct A { int x; };
+struct B { int x; };
+void main() {
+  struct A a;
+  struct B b;
+  vector v;
+  int c = a == b;
+  int d = a == v;
+}
+`;
+    const messages = parse(source, 'retail').errors.map((e) => e.message);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toMatch(/Can't EQUAL types of \[struct A\] and \[struct B\]/);
+    expect(messages[1]).toMatch(/Can't EQUAL types of \[struct A\] and \[vector\]/);
+  });
+});
