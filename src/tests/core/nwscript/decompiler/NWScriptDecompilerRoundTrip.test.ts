@@ -29,6 +29,7 @@ const ACTION_TABLE = [
   'object GetObjectByTag(string sTag, int nNth=0);',
   'int GetLevel(int nClass, object oCreature=OBJECT_SELF);',
   'float IntToFloat(int nInteger);',
+  'object GetNearestCreature(int nFirstCriteriaType, int nFirstCriteriaValue, object oTarget=OBJECT_SELF, int nNth=1, int nSecondCriteriaType=-1, int nSecondCriteriaValue=-1);',
 ].join('\n');
 
 const TYPE: Record<string, NWScriptDataType> = {
@@ -37,7 +38,14 @@ const TYPE: Record<string, NWScriptDataType> = {
 };
 
 let actionTable: NWScriptParser;
-let actionsMap: Record<number, { comment: string; name: string; type: NWScriptDataType; args: NWScriptDataType[] }>;
+let actionsMap: Record<number, { comment: string; name: string; type: NWScriptDataType; args: NWScriptDataType[]; defaults: (number | null)[] }>;
+
+/** Literal default of a parsed argument (`-1` parses as a negation of 1). */
+function defaultValue(node: any): number | null {
+  if (node === undefined) return null;
+  if (node.type === 'neg') return -(defaultValue(node.value) ?? 0);
+  return typeof node.value === 'number' ? node.value : null;
+}
 
 beforeAll(() => {
   const log = jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -50,6 +58,7 @@ beforeAll(() => {
       name: action.name,
       type: TYPE[action.returntype.value],
       args: action.arguments.map((argument: any) => TYPE[argument.datatype.value]),
+      defaults: action.arguments.map((argument: any) => defaultValue(argument.value)),
     };
   }
 });
@@ -224,6 +233,17 @@ describe('decompiler round trips', () => {
       PrintInteger(x);
     }`);
     expect(nss).toMatch(/case 1:\s*case 2:\s*\w+ = 1;/);
+  });
+
+  test('trailing default arguments are left out', () => {
+    const nss = roundTrip(`void main(){
+      object a = GetNearestCreature(3, 1);
+      object b = GetNearestCreature(3, 1, OBJECT_SELF, 2, 7);
+      object c = GetNearestCreature(3, 1, OBJECT_SELF, 1, -1, 4);
+      PrintString(GetTag(a) + GetTag(b) + GetTag(c));
+    }`);
+    expect(nss).toMatch(/GetNearestCreature\(3, 1\)/);
+    expect(nss).toMatch(/GetNearestCreature\(3, 1, OBJECT_SELF, 2, 7\)/);
   });
 
   test('a switch on a call does not repeat the call', () => {

@@ -201,6 +201,7 @@ NWScriptDefK1.Actions = {
     name: "PrintFloat",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 18, 9],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       console.log(formatNWScriptFloat(args[0], args[1], args[2]));
     }
@@ -210,6 +211,7 @@ NWScriptDefK1.Actions = {
     name: "FloatToString",
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.FLOAT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 18, 9],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       return formatNWScriptFloat(args[0], args[1], args[2]);
     }
@@ -278,6 +280,7 @@ NWScriptDefK1.Actions = {
     name: "ExecuteScript",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, null, -1],
     action: function(this: NWScriptInstance, args: [string, GameObject, number]){
       if( args[0] ){
         const scriptInstance = GameState.NWScript.Load( args[0], undefined, this );
@@ -419,6 +422,7 @@ NWScriptDefK1.Actions = {
     name: "ActionMoveToLocation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.LOCATION, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [EngineLocation, number]){
       if(isCreature(this.caller)){
         (this.caller as Creature).moveToLocation( args[0], !!args[1] );
@@ -430,6 +434,7 @@ NWScriptDefK1.Actions = {
     name: "ActionMoveToObject",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
+    defaults: [null, 0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       if(isCreature(this.caller)){
         (this.caller as Creature).moveToObject( args[0], !!args[1], args[2] );
@@ -441,6 +446,7 @@ NWScriptDefK1.Actions = {
     name: "ActionMoveAwayFromObject",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
+    defaults: [null, 0, 40],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       if(!isCreature(this.caller)){
         return;
@@ -571,6 +577,7 @@ NWScriptDefK1.Actions = {
     name: "CreateItemOnObject",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 0, 1],
     action: async function(this: NWScriptInstance, args: [string, GameObject, number, number?]){
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], args[0]);
       if(buffer){
@@ -598,6 +605,7 @@ NWScriptDefK1.Actions = {
     name: "ActionEquipItem",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       if(!isItem(args[0])){
         return;
@@ -667,6 +675,7 @@ NWScriptDefK1.Actions = {
     name: "ActionUnequipItem",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(typeof args[0] !== 'object'){
         return;
@@ -740,6 +749,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastAttacker",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         return args[0].combatData.lastAttacker;
@@ -753,6 +763,7 @@ NWScriptDefK1.Actions = {
     name: "ActionAttack",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         this.caller.attackCreature(args[0]);
@@ -766,6 +777,7 @@ NWScriptDefK1.Actions = {
     name: "GetNearestCreature",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0, 1, -1, -1, -1, -1],
     action: function(this: NWScriptInstance, args: [number, number, GameObject, number, number, number, number, number]){
       return GameState.GameObjectManager.GetNearestCreature(
         args[0], args[1], args[2], 
@@ -778,6 +790,7 @@ NWScriptDefK1.Actions = {
     name: "ActionSpeakString",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [string, number]){
       if(!isGameObject(this.caller)){
         return;
@@ -794,6 +807,7 @@ NWScriptDefK1.Actions = {
     name: "ActionPlayAnimation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT],
+    defaults: [null, 1, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       if(!isGameObject(this.caller)){
         return;
@@ -936,6 +950,7 @@ NWScriptDefK1.Actions = {
     name: "ActionCastSpellAtObject",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0, 0, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject, number, number, number, number, number]){
       if(!isGameObject(this.caller)){
         return;
@@ -970,6 +985,7 @@ NWScriptDefK1.Actions = {
     name: "GetCurrentHitPoints",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(!(isGameObject(args[0]))) return 0;
       return args[0].getHP();
@@ -980,6 +996,7 @@ NWScriptDefK1.Actions = {
     name: "GetMaxHitPoints",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(!(isGameObject(args[0]))) return 0;
       return args[0].getMaxHP();
@@ -1072,6 +1089,7 @@ NWScriptDefK1.Actions = {
     name: "GetCurrentForcePoints",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         return (args[0] as Creature).getFP()
@@ -1084,6 +1102,7 @@ NWScriptDefK1.Actions = {
     name: "GetMaxForcePoints",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         return (args[0] as Creature).getMaxFP()
@@ -1310,6 +1329,7 @@ NWScriptDefK1.Actions = {
     name: "EffectDamage",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 8, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       let effect = new GameState.GameEffectFactory.EffectDamage();
       effect.setCreator(this.caller);
@@ -1345,6 +1365,7 @@ NWScriptDefK1.Actions = {
     name: "EffectDamageResistance",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       let effect = new GameState.GameEffectFactory.EffectDamageResistance();
       effect.setCreator(this.caller);
@@ -1372,6 +1393,7 @@ NWScriptDefK1.Actions = {
     name: "GetPlayerRestrictMode",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isArea(GameState.module?.area)){
         return GameState.module.area.restrictMode ? NW_TRUE : NW_FALSE;
@@ -1509,6 +1531,7 @@ NWScriptDefK1.Actions = {
     name: "GetFirstObjectInArea",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [1, 1],
     action: function(this: NWScriptInstance, args: [Area, number]){
       return GameState.GameObjectManager.GetFirstObjectInArea( args[0], args[1] );
     }
@@ -1518,6 +1541,7 @@ NWScriptDefK1.Actions = {
     name: "GetNextObjectInArea",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [1, 1],
     action: function(this: NWScriptInstance, args: [Area, number]){
       return GameState.GameObjectManager.GetNextObjectInArea( args[0], args[1] );
     }
@@ -1527,6 +1551,7 @@ NWScriptDefK1.Actions = {
     name: "d2",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       return Dice.rollD2( args[0] || 1 );
     }
@@ -1536,6 +1561,7 @@ NWScriptDefK1.Actions = {
     name: "d3",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       return Dice.rollD3( args[0] || 1 );
     }
@@ -1545,6 +1571,7 @@ NWScriptDefK1.Actions = {
     name: "d4",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       return Dice.rollD4( args[0] || 1 );
     }
@@ -1554,6 +1581,7 @@ NWScriptDefK1.Actions = {
     name: "d6",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       return Dice.rollD6( args[0] || 1 );
     }
@@ -1563,6 +1591,7 @@ NWScriptDefK1.Actions = {
     name: "d8",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       return Dice.rollD8( args[0] || 1 );
     }
@@ -1572,6 +1601,7 @@ NWScriptDefK1.Actions = {
     name: "d10",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       return Dice.rollD10( args[0] || 1 );
     }
@@ -1581,6 +1611,7 @@ NWScriptDefK1.Actions = {
     name: "d12",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       return Dice.rollD12( args[0] || 1 );
     }
@@ -1590,6 +1621,7 @@ NWScriptDefK1.Actions = {
     name: "d20",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       return Dice.rollD20( args[0] || 1 );
     }
@@ -1599,6 +1631,7 @@ NWScriptDefK1.Actions = {
     name: "d100",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       return Dice.rollD100( args[0] || 1 );
     }
@@ -1665,6 +1698,7 @@ NWScriptDefK1.Actions = {
     name: "FortitudeSave",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, GameObject]){
       if(isSaveCapable(args[0]))
         return args[0].fortitudeSave(args[1], args[2], args[3]);
@@ -1677,6 +1711,7 @@ NWScriptDefK1.Actions = {
     name: "ReflexSave",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, GameObject]){
       if(isSaveCapable(args[0]))
         return args[0].reflexSave(args[1], args[2], args[3]);
@@ -1689,6 +1724,7 @@ NWScriptDefK1.Actions = {
     name: "WillSave",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, GameObject]){
       if(isSaveCapable(args[0]))
         return args[0].willSave(args[1], args[2], args[3]);
@@ -1757,6 +1793,7 @@ NWScriptDefK1.Actions = {
     name: "EffectACIncrease",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 0, 8199],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       let effect = new GameState.GameEffectFactory.EffectACIncrease();
       effect.setCreator(this.caller);
@@ -1773,6 +1810,7 @@ NWScriptDefK1.Actions = {
     name: "GetAC",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0]))
         return args[0].getAC();
@@ -1788,6 +1826,7 @@ NWScriptDefK1.Actions = {
     name: "EffectSavingThrowIncrease",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       let effect = new GameState.GameEffectFactory.EffectSavingThrowIncrease();
       effect.setCreator(this.caller);
@@ -1804,6 +1843,7 @@ NWScriptDefK1.Actions = {
     name: "EffectAttackIncrease",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       let effect = new GameState.GameEffectFactory.EffectAttackIncrease();
       effect.setCreator(this.caller);
@@ -1818,6 +1858,7 @@ NWScriptDefK1.Actions = {
     name: "EffectDamageReduction",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       let effect = new GameState.GameEffectFactory.EffectDamageReduction();
       effect.setCreator(this.caller);
@@ -1833,6 +1874,7 @@ NWScriptDefK1.Actions = {
     name: "EffectDamageIncrease",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 8],
     action: function(this: NWScriptInstance, args: [number, number]){
       let effect = new GameState.GameEffectFactory.EffectDamageIncrease();
       effect.setCreator(this.caller);
@@ -1925,6 +1967,7 @@ NWScriptDefK1.Actions = {
     name: "GetFirstObjectInShape",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.VECTOR],
+    defaults: [null, null, null, 0, 1, [0, 0, 0]],
     action: function(this: NWScriptInstance, args: [number, number, EngineLocation, number, number, Vector3]){
       this.objectInShapeResults = GameState.GameObjectManager.GetObjectsInShape(args[0], args[1], args[2], !!args[3], args[4], args[5]);
       this.objectInSphapeIndex.set(args[0], 0);
@@ -1936,6 +1979,7 @@ NWScriptDefK1.Actions = {
     name: "GetNextObjectInShape",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.VECTOR],
+    defaults: [null, null, null, 0, 1, [0, 0, 0]],
     action: function(this: NWScriptInstance, args: [number, number, EngineLocation, number, number, Vector3]){
       const nextId = (this.objectInSphapeIndex.get(args[0]) ?? -1) + 1;
       this.objectInSphapeIndex.set(args[0], nextId);
@@ -2013,6 +2057,7 @@ NWScriptDefK1.Actions = {
     name: "EffectDeath",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [number, number]){
       let effect = new GameState.GameEffectFactory.EffectDeath();
       effect.setCreator(this.caller);
@@ -2152,6 +2197,7 @@ NWScriptDefK1.Actions = {
     name: "Vector",
     type: NWScriptDataType.VECTOR,
     args: [NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT],
+    defaults: [0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       return {x: args[0], y: args[1], z: args[2]};
     }
@@ -2194,6 +2240,7 @@ NWScriptDefK1.Actions = {
     name: "TouchAttackMelee",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(!isCreature(this.caller)){
         return 0;
@@ -2206,6 +2253,7 @@ NWScriptDefK1.Actions = {
     name: "TouchAttackRanged",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(!isCreature(this.caller)){
         return 0;
@@ -2231,6 +2279,7 @@ NWScriptDefK1.Actions = {
     name: "EffectSpellImmunity",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER],
+    defaults: [-1],
     action: function(this: NWScriptInstance, args: [number]){
       let effect = new GameState.GameEffectFactory.EffectSpellImmunity();
       effect.setCreator(this.caller);
@@ -2269,6 +2318,7 @@ NWScriptDefK1.Actions = {
     name: "SetReturnStrref",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 0, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       GameState.module.setReturnStrRef(!!args[0], args[1], args[2]);
     }
@@ -2278,6 +2328,7 @@ NWScriptDefK1.Actions = {
     name: "EffectForceJump",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       let effect = new GameState.GameEffectFactory.EffectForceJump();
       effect.setCreator(this.caller);
@@ -2305,6 +2356,7 @@ NWScriptDefK1.Actions = {
     name: "GetItemInSlot",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isCreature(args[1])){
         const obj = args[1] as Creature;
@@ -2422,6 +2474,7 @@ NWScriptDefK1.Actions = {
     name: "SetCommandable",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isGameObject(args[1])){
       args[1].setCommadable(
@@ -2435,6 +2488,7 @@ NWScriptDefK1.Actions = {
     name: "GetCommandable",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // reads commandable for any object
       // placeables (e.g. k_ptar_invis_speaker) must pass GetCommandable so
@@ -2495,6 +2549,7 @@ NWScriptDefK1.Actions = {
     name: "ActionForceFollowObject",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.FLOAT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(!isCreature(args[0])){
         return;
@@ -2546,6 +2601,7 @@ NWScriptDefK1.Actions = {
     name: "EffectAreaOfEffect",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING],
+    defaults: [null, "", "", ""],
     action: function(this: NWScriptInstance, args: [number, string, string, string]){
       let effect = new GameState.GameEffectFactory.EffectAreaOfEffect();
       effect.setCreator(this.caller);
@@ -2562,6 +2618,7 @@ NWScriptDefK1.Actions = {
     name: "GetFactionEqual",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(isCreature(args[0]) && isCreature(args[1])){
         return args[0].faction == args[1].faction;
@@ -2610,6 +2667,7 @@ NWScriptDefK1.Actions = {
     name: "SetListenPattern",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, string, number]){
       if(isGameObject(args[0])){
         args[0].setListeningPattern( args[1], args[2] );
@@ -2669,6 +2727,7 @@ NWScriptDefK1.Actions = {
     name: "EffectVisualEffect",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, number]){
       let effect = new GameState.GameEffectFactory.EffectVisualEffect();
       effect.setCreator(this.caller);
@@ -2683,6 +2742,7 @@ NWScriptDefK1.Actions = {
     name: "GetFactionWeakestMember",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
@@ -2698,6 +2758,7 @@ NWScriptDefK1.Actions = {
     name: "GetFactionStrongestMember",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
@@ -2713,6 +2774,7 @@ NWScriptDefK1.Actions = {
     name: "GetFactionMostDamagedMember",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
@@ -2728,6 +2790,7 @@ NWScriptDefK1.Actions = {
     name: "GetFactionLeastDamagedMember",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
@@ -2851,6 +2914,7 @@ NWScriptDefK1.Actions = {
     name: "GetFactionWorstAC",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
@@ -2867,6 +2931,7 @@ NWScriptDefK1.Actions = {
     name: "GetFactionBestAC",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
@@ -2901,6 +2966,7 @@ NWScriptDefK1.Actions = {
     name: "ActionJumpToObject",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(!(isCreature(this.caller))) return;
       if(!(isGameObject(args[0]))) return;
@@ -2964,6 +3030,7 @@ NWScriptDefK1.Actions = {
     name: "GetObjectByTag",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.STRING, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [string, number]){
       return GameState.GameObjectManager.GetObjectByTag(args[0], args[1]);
     }
@@ -3001,6 +3068,7 @@ NWScriptDefK1.Actions = {
     name: "SetAreaTransitionBMP",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.STRING],
+    defaults: [null, ""],
     action: function(this: NWScriptInstance, args: [number, string]){
       // SetAreaTransitionBMP â†’ SetAreaTransitionBMP
       setAreaTransitionBMP(args[0] | 0, args[1] ?? '');
@@ -3011,6 +3079,7 @@ NWScriptDefK1.Actions = {
     name: "ActionStartConversation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.INTEGER],
+    defaults: [null, "", 0, 0, 0, "", "", "", "", "", "", 0],
     action: function(this: NWScriptInstance, args: [GameObject, string, number, number, number, string, string, string, string, string, string, number]){
       if(isGameObject(this.caller)){
         // Clears party[0]'s actions, then queues ActionDialogObject on the
@@ -3056,6 +3125,7 @@ NWScriptDefK1.Actions = {
     name: "EffectBeam",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject, number, number]){
       let effect = new GameState.GameEffectFactory.EffectBeam();
       effect.setCreator(this.caller);
@@ -3179,6 +3249,7 @@ NWScriptDefK1.Actions = {
     name: "ApplyEffectAtLocation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.EFFECT, NWScriptDataType.LOCATION, NWScriptDataType.FLOAT],
+    defaults: [null, null, null, 0],
     action: function(this: NWScriptInstance, args: [number, GameEffect, EngineLocation, number]){
       // The script keeps its effect value; the location gets a copy of its own.
       const effect = args[1].copy();
@@ -3225,6 +3296,7 @@ NWScriptDefK1.Actions = {
     name: "ApplyEffectToObject",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.EFFECT, NWScriptDataType.OBJECT, NWScriptDataType.FLOAT],
+    defaults: [null, null, null, 0],
     action: function(this: NWScriptInstance, args: [number, GameEffect, GameObject, number]){
       if(isGameObject(args[2])){
         if(args[1]){
@@ -3252,6 +3324,7 @@ NWScriptDefK1.Actions = {
     name: "SpeakString",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [string, number]){
       if(!isGameObject(this.caller)){
         return;
@@ -3331,6 +3404,7 @@ NWScriptDefK1.Actions = {
     name: "GetNearestCreatureToLocation",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, null, 1, -1, -1, -1, -1],
     action: function(this: NWScriptInstance, args: [number, number, EngineLocation, number, number, number, number, number]){
       return GameState.GameObjectManager.GetNearestCreatureToLocation(
         args[0], args[1], args[2],
@@ -3343,6 +3417,7 @@ NWScriptDefK1.Actions = {
     name: "GetNearestObject",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [32767, 0, 1],
     action: function(this: NWScriptInstance, args: [number, GameObject, number]){
       return GameState.GameObjectManager.GetNearestObject(args[0], args[1], args[2]-1);
     }
@@ -3352,6 +3427,7 @@ NWScriptDefK1.Actions = {
     name: "GetNearestObjectToLocation",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER],
+    defaults: [null, null, 1],
     action: function(this: NWScriptInstance, args: [number, EngineLocation, number]){
       return GameState.GameObjectManager.GetNearestObjectToLocation(args[0], args[1], args[2]-1);
     }
@@ -3361,6 +3437,7 @@ NWScriptDefK1.Actions = {
     name: "GetNearestObjectByTag",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 0, 1],
     action: function(this: NWScriptInstance, args: [string, GameObject, number]){
       return GameState.GameObjectManager.GetNearestObjectByTag(args[0], args[1], args[2]-1);
     }
@@ -3406,6 +3483,7 @@ NWScriptDefK1.Actions = {
     name: "ActionCastSpellAtLocation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject, number, number, number, number, number]){
       if(!isGameObject(this.caller)){
         return;
@@ -3439,6 +3517,7 @@ NWScriptDefK1.Actions = {
     name: "GetIsEnemy",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(isCreature(args[0])){
         return args[1].isHostile(args[0]) ? NW_TRUE : NW_FALSE;
@@ -3452,6 +3531,7 @@ NWScriptDefK1.Actions = {
     name: "GetIsFriend",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(isCreature(args[0])){
         if( ( GameState.PartyManager.party.indexOf(args[0] as any) >= 0 ? NW_TRUE : NW_FALSE ) && ( GameState.PartyManager.party.indexOf(args[1] as any) >= 0 ? NW_TRUE : NW_FALSE ) ){
@@ -3467,6 +3547,7 @@ NWScriptDefK1.Actions = {
     name: "GetIsNeutral",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(isCreature(args[0])){
         if( ( GameState.PartyManager.party.indexOf(args[0] as any) >= 0 ? NW_TRUE : NW_FALSE ) && ( GameState.PartyManager.party.indexOf(args[1] as any) >= 0 ? NW_TRUE : NW_FALSE ) ){
@@ -3517,6 +3598,7 @@ NWScriptDefK1.Actions = {
     name: "ActionSpeakStringByStrRef",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, number]){
       if(!isGameObject(this.caller)){
         return;
@@ -3533,6 +3615,7 @@ NWScriptDefK1.Actions = {
     name: "DestroyObject",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.FLOAT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
+    defaults: [null, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, number]){
       if(!args[0]){
         return;
@@ -3582,6 +3665,7 @@ NWScriptDefK1.Actions = {
     name: "CreateObject",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER],
+    defaults: [null, null, null, 0],
     action: function(this: NWScriptInstance, args: [number, string, EngineLocation, number]){
       let buffer: Uint8Array;
       switch(args[0]){
@@ -3675,6 +3759,7 @@ NWScriptDefK1.Actions = {
     name: "EventSpellCastAt",
     type: NWScriptDataType.EVENT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       let event = new EventSpellCastAt();
       event.setObject(0, args[0]);
@@ -3756,6 +3841,7 @@ NWScriptDefK1.Actions = {
     name: "EffectAssuredDeflection",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [number]){
       let effect = new GameState.GameEffectFactory.EffectAssuredDeflection();
       effect.setCreator(this.caller);
@@ -3791,6 +3877,7 @@ NWScriptDefK1.Actions = {
     name: "BeginConversation",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT],
+    defaults: ["", 1],
     action: function(this: NWScriptInstance, args: [string, GameObject]){
       // BeginConversation
       let listener = args[1];
@@ -3900,6 +3987,7 @@ NWScriptDefK1.Actions = {
     name: "GetFirstInPersistentObject",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [0, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       if(
         isTrigger(args[0]) ||
@@ -3917,6 +4005,7 @@ NWScriptDefK1.Actions = {
     name: "GetNextInPersistentObject",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [0, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       if(
         isTrigger(args[0]) ||
@@ -3935,6 +4024,7 @@ NWScriptDefK1.Actions = {
     name: "GetAreaOfEffectCreator",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isAreaOfEffect(args[0])){
         const aoe = args[0] as AreaEffect;
@@ -3987,6 +4077,7 @@ NWScriptDefK1.Actions = {
     name: "EffectForcePushTargeted",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.LOCATION, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [EngineLocation, number]){
       let effect = new GameState.GameEffectFactory.EffectForcePushed();
       effect.setCreator(this.caller);
@@ -4066,6 +4157,7 @@ NWScriptDefK1.Actions = {
     name: "GetIsImmune",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number, GameObject]){
       if(!isCreature(args[0])){
         return NW_FALSE;
@@ -4100,6 +4192,7 @@ NWScriptDefK1.Actions = {
     name: "GetEncounterActive",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
         return (args[0] as Encounter).active;
@@ -4111,6 +4204,7 @@ NWScriptDefK1.Actions = {
     name: "SetEncounterActive",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isEncounter(args[1])){
         (args[1] as Encounter).active = (args[0] ? NW_TRUE : NW_FALSE);
@@ -4122,6 +4216,7 @@ NWScriptDefK1.Actions = {
     name: "GetEncounterSpawnsMax",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
         return (args[0] as Encounter).maxCreatures;
@@ -4133,6 +4228,7 @@ NWScriptDefK1.Actions = {
     name: "SetEncounterSpawnsMax",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isEncounter(args[1])){
         (args[1] as Encounter).maxCreatures = args[0];
@@ -4144,6 +4240,7 @@ NWScriptDefK1.Actions = {
     name: "GetEncounterSpawnsCurrent",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
         return (args[0] as Encounter).currentSpawns;
@@ -4155,6 +4252,7 @@ NWScriptDefK1.Actions = {
     name: "SetEncounterSpawnsCurrent",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isEncounter(args[1])){
         (args[1] as Encounter).currentSpawns = args[0];
@@ -4193,6 +4291,7 @@ NWScriptDefK1.Actions = {
     name: "GetHasFeat",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       // GetHasFeat → GetFeatRemainingUses != 0
       if(isCreature(args[1])){
@@ -4208,6 +4307,7 @@ NWScriptDefK1.Actions = {
     name: "GetHasSkill",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       // GetHasSkill → GetCanUseSkill == 1
       if(isCreature(args[1])){
@@ -4238,6 +4338,7 @@ NWScriptDefK1.Actions = {
     name: "ActionUseSkill",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, null, 0, 1],
     action: function(this: NWScriptInstance, args: [number, GameObject, number, GameObject]){
       if(!isCreature(this.caller)){
         return;
@@ -4255,6 +4356,7 @@ NWScriptDefK1.Actions = {
     name: "GetObjectSeen",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(isCreature(args[1])){
         let perception;
@@ -4273,6 +4375,7 @@ NWScriptDefK1.Actions = {
     name: "GetObjectHeard",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(isCreature(args[1])){
         let perception;
@@ -4337,6 +4440,7 @@ NWScriptDefK1.Actions = {
     name: "SetEncounterDifficulty",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isEncounter(args[1])){
         (args[1] as Encounter).difficultyIndex = args[0];
@@ -4348,6 +4452,7 @@ NWScriptDefK1.Actions = {
     name: "GetEncounterDifficulty",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
         return (args[0] as Encounter).difficultyIndex;
@@ -4371,6 +4476,7 @@ NWScriptDefK1.Actions = {
     name: "GetReflexAdjustedDamage",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject, number, number, GameObject]){
       // GetReflexAdjustedDamage — SavingThrowRoll(REFLEX);
       // on success: damage /= 2 and apply VFX 4000.
@@ -4400,6 +4506,7 @@ NWScriptDefK1.Actions = {
     name: "PlayAnimation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT],
+    defaults: [null, 1, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       if(isGameObject(this.caller)){
         let action = new GameState.ActionFactory.ActionPlayAnimation();
@@ -4442,6 +4549,7 @@ NWScriptDefK1.Actions = {
     name: "GetHasSpellEffect",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isGameObject(args[1])){
         for(let i = 0, len = args[1].effects.length; i < len; i++){
@@ -4471,6 +4579,7 @@ NWScriptDefK1.Actions = {
     name: "GetCreatureHasTalent",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.TALENT, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [TalentObject, GameObject]){
       if(isCreature(args[1])){
         return (args[1] as Creature).hasTalent(args[0]) ? NW_TRUE : NW_FALSE;
@@ -4484,6 +4593,7 @@ NWScriptDefK1.Actions = {
     name: "GetCreatureTalentRandom",
     type: NWScriptDataType.TALENT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 0, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject, number]){
       if(isCreature(args[1])){
         return (args[1] as Creature).getRandomTalent(args[0], args[2]);
@@ -4497,6 +4607,7 @@ NWScriptDefK1.Actions = {
     name: "GetCreatureTalentBest",
     type: NWScriptDataType.TALENT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0, 0, -1, -1],
     action: function(this: NWScriptInstance, args: [number, number, GameObject, number, number, number]){
       if(isCreature(args[2])){
         return (args[2] as Creature).getTalentBest(args[0], args[1], args[3], args[4], args[5]);
@@ -4622,6 +4733,7 @@ NWScriptDefK1.Actions = {
     name: "GetSkillRank",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isCreature(args[1])){
         return args[1].getSkillLevel(args[0]);
@@ -4635,6 +4747,7 @@ NWScriptDefK1.Actions = {
     name: "GetAttackTarget",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // GetAttackTarget â€” returns
       // with no combat-state gate (docs claim otherwise).
@@ -4649,6 +4762,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastAttackType",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // : raw feat id 11 (Flurry) → 9, 30 (Rapid Shot) → 10, else 0
       if(isCreature(args[0])){
@@ -4665,6 +4779,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastAttackMode",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // maps internal combat mode 1,2,3,5,6 → NWScript 1,2,3,4,5
       if(isCreature(args[0])){
@@ -4699,6 +4814,7 @@ NWScriptDefK1.Actions = {
     name: "GetIsInCombat",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         return args[0].combatData.combatState ? NW_TRUE : NW_FALSE;
@@ -4712,6 +4828,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastAssociateCommand",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         return args[0].combatData.lastAssociateCommand || 0;
@@ -4738,6 +4855,7 @@ NWScriptDefK1.Actions = {
     name: "SetIsDestroyable",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 1, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       if(isCreature(this.caller)){
         this.caller.isDestroyable = !!args[0];
@@ -4780,6 +4898,7 @@ NWScriptDefK1.Actions = {
     name: "SetAssociateListenPatterns",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     // has no handler for this opcode (return_zero stub).
     // NWN ASSOCIATE_LISTEN_PATTERNS / NW_* tokens are not present.
     action: function(this: NWScriptInstance, args: [GameObject]){
@@ -4834,6 +4953,7 @@ NWScriptDefK1.Actions = {
     name: "GetAbilityModifier",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isCreature(args[1])){
 
@@ -4988,6 +5108,7 @@ NWScriptDefK1.Actions = {
     name: "GetFirstItemInInventory",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
         if(GameState.PartyManager.party.indexOf(args[0] as Creature) >= 0){
@@ -5007,6 +5128,7 @@ NWScriptDefK1.Actions = {
     name: "GetNextItemInInventory",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
         if(GameState.PartyManager.party.indexOf(args[0] as Creature) >= 0){
@@ -5028,6 +5150,7 @@ NWScriptDefK1.Actions = {
     name: "GetClassByPosition",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature]){
       const creature = args[1] as Creature;
       switch(args[0]){
@@ -5043,6 +5166,7 @@ NWScriptDefK1.Actions = {
     name: "GetLevelByPosition",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature]){
       const creature = args[1] as Creature;
       switch(args[0]){
@@ -5058,6 +5182,7 @@ NWScriptDefK1.Actions = {
     name: "GetLevelByClass",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature]){
       return args[1].getClassLevel( args[0] );
     }
@@ -5204,6 +5329,7 @@ NWScriptDefK1.Actions = {
     name: "ShowUpgradeScreen",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [GameObject]){
       const oItem = args[0];
       const forcedItem = isItem(oItem)
@@ -5219,6 +5345,7 @@ NWScriptDefK1.Actions = {
     name: "VersusAlignmentEffect",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.EFFECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameEffect, number, number]){
       return versusAlignmentEffect(args[0], args[1], args[2]);
     }
@@ -5264,6 +5391,7 @@ NWScriptDefK1.Actions = {
     name: "ActionMoveAwayFromLocation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
+    defaults: [null, 0, 40],
     action: function(this: NWScriptInstance, args: [EngineLocation, number, number]){
       if(!isCreature(this.caller)){
         return;
@@ -5338,6 +5466,7 @@ NWScriptDefK1.Actions = {
     name: "PlayPazaak",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, null, null, 0, 1],
     action: function(this: NWScriptInstance, args: [number, string, number, number, GameObject]){
       GameState.PazaakManager.SetOpponentDeck(args[0] || 0);
       GameState.PazaakManager.SetEndScript(args[1] || '');
@@ -5374,6 +5503,7 @@ NWScriptDefK1.Actions = {
     name: "AddJournalQuestEntry",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [string, number, number]){
       return GameState.JournalManager.AddJournalQuestEntry(args[0], args[1], !!args[2]);
     }
@@ -5483,6 +5613,7 @@ NWScriptDefK1.Actions = {
     name: "GetHasSpell",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isCreature(args[1])){
         return (args[1] as Creature).getHasSpell(args[0]) ? NW_TRUE : NW_FALSE;
@@ -5496,6 +5627,7 @@ NWScriptDefK1.Actions = {
     name: "OpenStore",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, Creature, number, number]){
       // OpenStore â†’ ShowStoreGui
       if(!isStore(args[0])){
@@ -5538,6 +5670,7 @@ NWScriptDefK1.Actions = {
     name: "GetFirstFactionMember",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
@@ -5554,6 +5687,7 @@ NWScriptDefK1.Actions = {
     name: "GetNextFactionMember",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
@@ -5571,6 +5705,7 @@ NWScriptDefK1.Actions = {
     name: "ActionForceMoveToLocation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
+    defaults: [null, 0, 30],
     action: function(this: NWScriptInstance, args: [EngineLocation, number, number]){
       // MoveToPoint â€” AddMoveToPointAction with
       // timeout (default 30). ForceMoveToPoint is Jump
@@ -5586,6 +5721,7 @@ NWScriptDefK1.Actions = {
     name: "ActionForceMoveToObject",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT],
+    defaults: [null, 0, 1, 30],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, number]){
       // MoveToObject â€” AddMoveToPointAction with
       // timeout (default 30 when paramCount < 4).
@@ -5609,6 +5745,7 @@ NWScriptDefK1.Actions = {
     name: "JumpToObject",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       console.log('JumpToObject', args);
       if(!(isCreature(this.caller))) return;
@@ -5827,6 +5964,7 @@ NWScriptDefK1.Actions = {
     name: "ActionEquipMostDamagingMelee",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       // oVersus (args[0]) is optional combat-target context; the subject is always OBJECT_SELF.
       // EquipMostDamagingMeleeWeapon — used by GN_EquipAppropriateWeapon.
@@ -5864,6 +6002,7 @@ NWScriptDefK1.Actions = {
     name: "ActionEquipMostDamagingRanged",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // oVersus (args[0]) is optional combat-target context; the subject is always OBJECT_SELF.
       // EquipMostDamagingRangedWeapon — used by GN_EquipAppropriateWeapon.
@@ -6018,6 +6157,7 @@ NWScriptDefK1.Actions = {
     name: "GetIsEncounterCreature",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // GetIsEncounterCreature â€”
       // TRUE when creature. != OBJECT_INVALID
@@ -6116,6 +6256,7 @@ NWScriptDefK1.Actions = {
     name: "SpeakOneLinerConversation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT],
+    defaults: ["", 32767],
     action: function(this: NWScriptInstance, args: [string, GameObject]){
       // SpeakOneLinerConversation â†’ RunDialogOneLiner
       if(!isGameObject(this.caller)){
@@ -6146,6 +6287,7 @@ NWScriptDefK1.Actions = {
     name: "GetGold",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       return args[0].getGold();
     }
@@ -6176,6 +6318,7 @@ NWScriptDefK1.Actions = {
     name: "SetLightsaberPowered",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, number]){
       if(isCreature(args[0])){
         (args[0] as Creature).weaponPowered(true);
@@ -6187,6 +6330,7 @@ NWScriptDefK1.Actions = {
     name: "GetIsWeaponEffective",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(!isCreature(this.caller)){
         return NW_FALSE;
@@ -6217,6 +6361,7 @@ NWScriptDefK1.Actions = {
     name: "EventActivateItem",
     type: NWScriptDataType.EVENT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.LOCATION, NWScriptDataType.OBJECT],
+    defaults: [null, null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, EngineLocation, GameObject]){
       const event = new EventActivateItem();
       // objectList[0] = oItem
@@ -6451,6 +6596,7 @@ NWScriptDefK1.Actions = {
     name: "TakeGoldFromCreature",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature, number]){
       if(isCreature(args[1])){
 
@@ -6500,6 +6646,7 @@ NWScriptDefK1.Actions = {
     name: "EffectAttackDecrease",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, number]){
       let effect = new GameState.GameEffectFactory.EffectAttackDecrease();
       effect.setCreator(this.caller);
@@ -6514,6 +6661,7 @@ NWScriptDefK1.Actions = {
     name: "EffectDamageDecrease",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 8],
     action: function(this: NWScriptInstance, args: [number, number]){
       let effect = new GameState.GameEffectFactory.EffectDamageDecrease();
       effect.setCreator(this.caller);
@@ -6543,6 +6691,7 @@ NWScriptDefK1.Actions = {
     name: "EffectACDecrease",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 0, 8199],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       let effect = new GameState.GameEffectFactory.EffectACDecrease();
       effect.setCreator(this.caller);
@@ -6572,6 +6721,7 @@ NWScriptDefK1.Actions = {
     name: "EffectSavingThrowDecrease",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       let effect = new GameState.GameEffectFactory.EffectSavingThrowDecrease();
       effect.setCreator(this.caller);
@@ -6616,6 +6766,7 @@ NWScriptDefK1.Actions = {
     name: "GetPlotFlag",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0]))
         return args[0].plot;
@@ -6820,6 +6971,7 @@ NWScriptDefK1.Actions = {
     name: "EffectSpellLevelAbsorption",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, 0, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       // Create-only: DoSpellLevelAbsorption is a no-op
       const effect = new GameState.GameEffectFactory.EffectSpellLevelAbsorption();
@@ -7007,6 +7159,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastTrapDetected",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         return (args[0] as Creature).lastTrapDetected;
@@ -7037,6 +7190,7 @@ NWScriptDefK1.Actions = {
     name: "GetNearestTrapToObject",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       return GameState.GameObjectManager.GetNearestTrapToObject(args[0], args[1]);
     }
@@ -7059,6 +7213,7 @@ NWScriptDefK1.Actions = {
     name: "GetBlockingCreature",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [Creature]){
       if(isCreature(args[0])){
         return ensureMovementState(args[0]).blockingObject;
@@ -7117,6 +7272,7 @@ NWScriptDefK1.Actions = {
     name: "GetFoundEnemyCreature",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // Pathfail / PlotPathAroundCreature — creature.foundEnemyCreature (AI),
       // not physical CollisionContext contact.
@@ -7182,6 +7338,7 @@ NWScriptDefK1.Actions = {
     name: "ActionCastFakeSpellAtObject",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject, number]){
       if(!isGameObject(this.caller)){
         return;
@@ -7212,6 +7369,7 @@ NWScriptDefK1.Actions = {
     name: "ActionCastFakeSpellAtLocation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [number, EngineLocation, number]){
       if(!isGameObject(this.caller)){
         return;
@@ -7340,6 +7498,7 @@ NWScriptDefK1.Actions = {
     name: "StartNewModule",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING],
+    defaults: [null, "", "", "", "", "", "", ""],
     action: function(this: NWScriptInstance, args: [string, string, string, string, string, string, string, string]){
       ModuleLoadCoordinator.LoadModule(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
     }
@@ -7415,6 +7574,7 @@ NWScriptDefK1.Actions = {
     name: "RevealMap",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR, NWScriptDataType.INTEGER],
+    defaults: [[0, 0, 0], -1],
     action: function(this: NWScriptInstance, args: [Vector3, number]){
       GameState.module.area.areaMap.revealPosition(args[0].x, args[0].y, args[1]);
     }
@@ -7499,6 +7659,7 @@ NWScriptDefK1.Actions = {
     name: "GetCurrentAction",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
 
       if(args[0] == undefined)
@@ -7557,6 +7718,7 @@ NWScriptDefK1.Actions = {
     name: "FloatingTextStrRefOnCreature",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, null, 1],
     action: function(this: NWScriptInstance, args: [number, GameObject, number]){
       if(!isCreature(args[1])) return;
       if(args[2] && GameState.PartyManager.party.indexOf(args[1] as Creature) == -1) return;
@@ -7569,6 +7731,7 @@ NWScriptDefK1.Actions = {
     name: "FloatingTextStringOnCreature",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, null, 1],
     action: function(this: NWScriptInstance, args: [string, GameObject, number]){
       if(!isCreature(args[1])) return;
       if(args[2] && GameState.PartyManager.party.indexOf(args[1] as Creature) == -1) return;
@@ -7774,6 +7937,7 @@ NWScriptDefK1.Actions = {
     name: "GetHasFeatEffect",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       // GetHasFeatEffectApplied — feat.2da spellid matches any effect.spellId
       if(!isGameObject(args[1])){
@@ -7799,6 +7963,7 @@ NWScriptDefK1.Actions = {
     name: "SetPlaceableIllumination",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isPlaceable(args[0])){
         (args[0] as Placeable).lightState = args[1] ? true : false;
@@ -7811,6 +7976,7 @@ NWScriptDefK1.Actions = {
     name: "GetPlaceableIllumination",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isPlaceable(args[0])){
         return (args[0] as Placeable).lightState ? NW_TRUE : NW_FALSE;
@@ -7942,6 +8108,7 @@ NWScriptDefK1.Actions = {
     name: "PopUpDeathGUIPanel",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.STRING],
+    defaults: [null, 1, 1, 0, ""],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, number, string]){
       GameOverManager.PopUpDeathGUIPanel(
         args[0],
@@ -7969,6 +8136,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastHostileActor",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // GetLastHostileActor — last_hostile_actor_id only
       const target = (typeof args[0] != 'undefined') ? args[0] : this.caller;
@@ -8047,6 +8215,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_SetSpeedBlurEffect",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
+    defaults: [null, 0.75],
     action: function(this: NWScriptInstance, args: [number, number]){
       // SWMG_SetSpeedBlurEffect — AurEnableSpeedBlur; AccumulationBlurPass
       const ratio = typeof args[1] === 'number' ? args[1] : 0.75;
@@ -8058,6 +8227,7 @@ NWScriptDefK1.Actions = {
     name: "EndGame",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       // EndGame â†’ SetEndGamePending(+ SetGameOver if show GUI)
       GameOverManager.EndGame(!!args[0]);
@@ -8324,6 +8494,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_PlayAnimation",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 1, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, string, number, number, number]){
       // GetMiniGameObject(DEFAULT) â€” player, enemy, or obstacle.
       if(
@@ -8383,6 +8554,7 @@ NWScriptDefK1.Actions = {
     // Returns nothing (VOID).
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       // pops object + one int only; nAbsolute unused. FOLLOWER only (player/enemy).
       if(isMGEnemy(args[0]) || isMGPlayer(args[0])){
@@ -8477,6 +8649,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_GetObjectName",
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
         return args[0].name || '';
@@ -8503,6 +8676,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_IsFollower",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // IsSomething â€” follower vtable (player + enemies, incl. dying).
       if(isMGPlayer(args[0])){
@@ -8519,6 +8693,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_IsPlayer",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       return isMGPlayer(args[0]) ? NW_TRUE : NW_FALSE;
     }
@@ -8528,6 +8703,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_IsEnemy",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // InstanceOf covers active + dyingEnemies (still MiniGameEnemy until purged).
       return isMGEnemy(args[0]) ? NW_TRUE : NW_FALSE;
@@ -8538,6 +8714,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_IsTrigger",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // IsSomething jump table[3]:
       // IsEnemy path, then Trigger flag.
@@ -8552,6 +8729,7 @@ NWScriptDefK1.Actions = {
     name: "SWMG_IsObstacle",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // IsSomething jump table[4]:
       // IsObstacle path; then intentional fallthrough to IsTrigger
@@ -9307,6 +9485,7 @@ NWScriptDefK1.Actions = {
     name: "AddJournalWorldEntry",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.STRING],
+    defaults: [null, null, "World Entry"],
     action: function(this: NWScriptInstance, args: [number, string, string]){
       GameState.JournalManager.AddWorldEntry(args[0] | 0, args[1], args[2]);
     }
@@ -9400,6 +9579,7 @@ NWScriptDefK1.Actions = {
     name: "SetJournalQuestEntryPicture",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: [null, null, null, 1, 0],
     action: function(this: NWScriptInstance, args: [string, GameObject, number, number, number]){
       // : SetInt("NW_JOURNAL_PICTURE"+plotId, nPicture) on creature(s)
       const plotId = String(args[0] ?? '');
@@ -9714,6 +9894,7 @@ NWScriptDefK1.Actions = {
     name: "EffectLightsaberThrow",
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
+    defaults: [null, 1, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject, GameObject, number]){
       let effect = new GameState.GameEffectFactory.EffectLightSaberThrow();
       effect.setCreator(this.caller);
@@ -9826,6 +10007,7 @@ NWScriptDefK1.Actions = {
     name: "ShowPartySelectionGUI",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
+    defaults: ["", -1, -1],
     action: function(this: NWScriptInstance, args: [string, number, number]){
       // ShowPartySelectionGUI always passes requireAccept=1.
       GameState.MenuManager.MenuPartySelection.open( args[0], args[1], args[2], 0, true );
@@ -9903,6 +10085,7 @@ NWScriptDefK1.Actions = {
     name: "SetGlobalFadeIn",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT],
+    defaults: [0, 0, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, number, number, number, number]){
       GameState.FadeOverlayManager.holdForScript = false;
       GameState.FadeOverlayManager.FadeIn( args[1], args[2], args[3], args[4], args[0]);
@@ -9913,6 +10096,7 @@ NWScriptDefK1.Actions = {
     name: "SetGlobalFadeOut",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT],
+    defaults: [0, 0, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, number, number, number, number]){
       GameState.FadeOverlayManager.FadeOut(args[1], args[2], args[3], args[4], args[0]);
     }
@@ -9922,6 +10106,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastHostileTarget",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         return args[0].combatData.lastAttackTarget;
@@ -9935,6 +10120,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastAttackAction",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
         switch(args[0].combatData.lastAttackAction){
@@ -9953,6 +10139,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastForcePowerUsed",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         if(args[0].combatData.lastForcePowerUsed){
@@ -9967,6 +10154,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastCombatFeatUsed",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         if(args[0].combatData.lastCombatFeatUsed){
@@ -9981,6 +10169,7 @@ NWScriptDefK1.Actions = {
     name: "GetLastAttackResult",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       return args[0].combatData.lastAttackResult || 0;
     }
@@ -9990,6 +10179,7 @@ NWScriptDefK1.Actions = {
     name: "GetWasForcePowerSuccessful",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // GetWasForcePowerSuccessful — creature last-force success flag
       if(isCreature(args[0])){
@@ -10005,6 +10195,7 @@ NWScriptDefK1.Actions = {
     name: "GetFirstAttacker",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(!(isGameObject(args[0]))) return;
 
@@ -10017,6 +10208,7 @@ NWScriptDefK1.Actions = {
     name: "GetNextAttacker",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(!(isGameObject(args[0]))) return;
 
@@ -10055,6 +10247,7 @@ NWScriptDefK1.Actions = {
     name: "SetForcePowerUnsuccessful",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [AttackResult, GameObject]){
       if(isCreature(args[1])) {
         args[1].combatData.lastAttackResult = args[0]; 
@@ -10066,6 +10259,7 @@ NWScriptDefK1.Actions = {
     name: "GetIsDebilitated",
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         return args[0].isDebilitated();
@@ -10299,6 +10493,7 @@ NWScriptDefK1.Actions = {
     name: "GetSpellTarget",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         return args[0].combatData.lastSpellTarget;
@@ -10428,6 +10623,7 @@ NWScriptDefK1.Actions = {
     name: "SuppressStatusSummaryEntry",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       GameState.FeedbackMessageManager.SuppressStatusSummaryEntry(args[0]);
     }
@@ -10450,6 +10646,7 @@ NWScriptDefK1.Actions = {
     name: "SetMusicVolume",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
+    defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
       AudioEngine.GAIN_MUSIC = Math.max(0, Math.min(1, args[0] / 100));
     }
@@ -10459,6 +10656,7 @@ NWScriptDefK1.Actions = {
     name: "CreateItemOnFloor",
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.STRING, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [string, EngineLocation, number]){
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes.uti, args[0]);
       if(buffer){

@@ -15,6 +15,11 @@ export interface INWScriptDefAction {
   name: string,
   type: NWScriptDataType,
   args: NWScriptDataType[],
+  /**
+   * Default value of each argument, or null where it has none: a number for int, float and
+   * object (OBJECT_SELF = 0, OBJECT_INVALID = 1), a string, or [x, y, z] for a vector.
+   */
+  defaults?: (number | string | number[] | null)[],
   /** Runtime action body; `this` is an NWScriptInstance in the engine VM. */
   action?: (this: any, ...args: any[]) => any
 };

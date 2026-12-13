@@ -725,6 +725,7 @@ export class NWScriptStackSimulator {
         ? storeResult.dataType
         : (actionDef.type || NWScriptDataType.VOID);
 
+    omitTrailingDefaultArguments(args, actionDef.defaults);
     const expr = NWScriptExpression.functionCall(functionName, args, returnType);
 
     if (returnType !== NWScriptDataType.VOID) {
@@ -1955,4 +1956,38 @@ export class NWScriptStackSimulator {
     }
     return `sp_${offsetSigned}`;
   }
+}
+
+/**
+ * Drop trailing arguments that are the action's own defaults. The compiler pushes a default as a
+ * plain constant, so a negative default is a single negative constant, which written source
+ * (`-1`, a constant then a negation) cannot produce.
+ */
+function omitTrailingDefaultArguments(
+  args: NWScriptExpression[],
+  defaults: (number | string | number[] | null)[] | undefined
+): void {
+  if (!defaults) return;
+  while (args.length > 0) {
+    const index = args.length - 1;
+    const fallback = defaults[index];
+    if (fallback === null || fallback === undefined || !isConstantEqualTo(args[index], fallback)) return;
+    args.pop();
+  }
+}
+
+function isConstantEqualTo(expression: NWScriptExpression, value: number | string | number[]): boolean {
+  if (Array.isArray(value)) {
+    return (
+      expression.type === NWScriptExpressionType.VECTOR &&
+      expression.components.length === 3 &&
+      expression.components.every((component, index) => isConstantEqualTo(component, value[index]))
+    );
+  }
+  if (expression.type !== NWScriptExpressionType.CONSTANT) return false;
+  if (typeof value === 'string') return expression.value === value;
+  if (typeof expression.value !== 'number') return false;
+  return expression.dataType === NWScriptDataType.FLOAT
+    ? Math.fround(expression.value) === Math.fround(value)
+    : expression.value === value;
 }

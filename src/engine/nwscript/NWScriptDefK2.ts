@@ -72,6 +72,7 @@ NWScriptDefK2.Actions = {
     name: 'PrintFloat',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.FLOAT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 18, 9],
     action: undefined
   },
   3: {
@@ -79,6 +80,7 @@ NWScriptDefK2.Actions = {
     name: 'FloatToString',
     type: NWScriptDataType.STRING,
     args: [ NWScriptDataType.FLOAT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 18, 9],
     action: undefined
   },
   4: {
@@ -114,6 +116,7 @@ NWScriptDefK2.Actions = {
     name: 'ExecuteScript',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, null, -1],
     action: undefined
   },
   9: {
@@ -205,6 +208,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionMoveToLocation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.LOCATION, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   22: {
@@ -212,6 +216,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionMoveToObject',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT ],
+    defaults: [null, 0, 1],
     action: undefined
   },
   23: {
@@ -219,6 +224,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionMoveAwayFromObject',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT ],
+    defaults: [null, 0, 40],
     action: undefined
   },
   24: {
@@ -275,6 +281,7 @@ NWScriptDefK2.Actions = {
     name: 'CreateItemOnObject',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 0, 1, 0],
     action: undefined
   },
   32: {
@@ -282,6 +289,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionEquipItem',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   33: {
@@ -289,6 +297,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionUnequipItem',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   34: {
@@ -310,6 +319,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastAttacker',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   37: {
@@ -317,6 +327,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionAttack',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   38: {
@@ -324,6 +335,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNearestCreature',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0, 1, -1, -1, -1, -1],
     action: undefined
   },
   39: {
@@ -331,6 +343,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionSpeakString',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   40: {
@@ -338,6 +351,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionPlayAnimation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT ],
+    defaults: [null, 1, 0],
     action: undefined
   },
   41: {
@@ -395,6 +409,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionCastSpellAtObject',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0, 0, 0, 0, 0],
     action: undefined
   },
   49: {
@@ -402,6 +417,7 @@ NWScriptDefK2.Actions = {
     name: 'GetCurrentHitPoints',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   50: {
@@ -409,6 +425,7 @@ NWScriptDefK2.Actions = {
     name: 'GetMaxHitPoints',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   51: {
@@ -446,6 +463,7 @@ NWScriptDefK2.Actions = {
     name: 'GetCurrentForcePoints',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   56: {
@@ -453,6 +471,7 @@ NWScriptDefK2.Actions = {
     name: 'GetMaxForcePoints',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   57: {
@@ -614,6 +633,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectDamage',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 8, 0],
     action: undefined
   },
   80: {
@@ -628,6 +648,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectDamageResistance',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   82: {
@@ -635,6 +656,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectResurrection',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [number]){
       const effect = new GameState.GameEffectFactory.EffectResurrection();
       effect.setCreator(this.caller);
@@ -648,6 +670,7 @@ NWScriptDefK2.Actions = {
     name: 'GetPlayerRestrictMode',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   84: {
@@ -718,6 +741,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFirstObjectInArea',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [1, 1],
     action: undefined
   },
   94: {
@@ -725,6 +749,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNextObjectInArea',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [1, 1],
     action: undefined
   },
   95: {
@@ -732,6 +757,7 @@ NWScriptDefK2.Actions = {
     name: 'd2',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   96: {
@@ -739,6 +765,7 @@ NWScriptDefK2.Actions = {
     name: 'd3',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   97: {
@@ -746,6 +773,7 @@ NWScriptDefK2.Actions = {
     name: 'd4',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   98: {
@@ -753,6 +781,7 @@ NWScriptDefK2.Actions = {
     name: 'd6',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   99: {
@@ -760,6 +789,7 @@ NWScriptDefK2.Actions = {
     name: 'd8',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   100: {
@@ -767,6 +797,7 @@ NWScriptDefK2.Actions = {
     name: 'd10',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   101: {
@@ -774,6 +805,7 @@ NWScriptDefK2.Actions = {
     name: 'd12',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   102: {
@@ -781,6 +813,7 @@ NWScriptDefK2.Actions = {
     name: 'd20',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   103: {
@@ -788,6 +821,7 @@ NWScriptDefK2.Actions = {
     name: 'd100',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   104: {
@@ -823,6 +857,7 @@ NWScriptDefK2.Actions = {
     name: 'FortitudeSave',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, null, 0, 0],
     action: undefined
   },
   109: {
@@ -830,6 +865,7 @@ NWScriptDefK2.Actions = {
     name: 'ReflexSave',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, null, 0, 0],
     action: undefined
   },
   110: {
@@ -837,6 +873,7 @@ NWScriptDefK2.Actions = {
     name: 'WillSave',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, null, 0, 0],
     action: undefined
   },
   111: {
@@ -872,6 +909,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectACIncrease',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 0, 8199],
     action: undefined
   },
   116: {
@@ -879,6 +917,7 @@ NWScriptDefK2.Actions = {
     name: 'GetAC',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   117: {
@@ -886,6 +925,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectSavingThrowIncrease',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   118: {
@@ -893,6 +933,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectAttackIncrease',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   119: {
@@ -900,6 +941,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectDamageReduction',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   120: {
@@ -907,6 +949,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectDamageIncrease',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 8],
     action: undefined
   },
   121: {
@@ -963,6 +1006,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFirstObjectInShape',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.VECTOR ],
+    defaults: [null, null, null, 0, 1, [0, 0, 0]],
     action: undefined
   },
   129: {
@@ -970,6 +1014,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNextObjectInShape',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.VECTOR ],
+    defaults: [null, null, null, 0, 1, [0, 0, 0]],
     action: undefined
   },
   130: {
@@ -998,6 +1043,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectDeath',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [0, 1, 0],
     action: undefined
   },
   134: {
@@ -1066,6 +1112,7 @@ NWScriptDefK2.Actions = {
     name: 'Vector',
     type: NWScriptDataType.VECTOR,
     args: [ NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT ],
+    defaults: [0, 0, 0],
     action: undefined
   },
   143: {
@@ -1094,6 +1141,7 @@ NWScriptDefK2.Actions = {
     name: 'TouchAttackMelee',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 1],
     action: undefined
   },
   147: {
@@ -1101,6 +1149,7 @@ NWScriptDefK2.Actions = {
     name: 'TouchAttackRanged',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 1],
     action: undefined
   },
   148: {
@@ -1115,6 +1164,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectSpellImmunity',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [-1],
     action: undefined
   },
   150: {
@@ -1136,6 +1186,7 @@ NWScriptDefK2.Actions = {
     name: 'SetReturnStrref',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 0, 0],
     action: undefined
   },
   153: {
@@ -1143,6 +1194,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectForceJump',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       let effect = new GameState.GameEffectFactory.EffectForceJump();
       effect.setCreator(this.caller);
@@ -1164,6 +1216,7 @@ NWScriptDefK2.Actions = {
     name: 'GetItemInSlot',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   156: {
@@ -1213,6 +1266,7 @@ NWScriptDefK2.Actions = {
     name: 'SetCommandable',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   163: {
@@ -1220,6 +1274,7 @@ NWScriptDefK2.Actions = {
     name: 'GetCommandable',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   164: {
@@ -1248,6 +1303,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionForceFollowObject',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.FLOAT ],
+    defaults: [null, 0],
     action: undefined
   },
   168: {
@@ -1276,6 +1332,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectAreaOfEffect',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING ],
+    defaults: [null, '', '', ''],
     action: function(this: NWScriptInstance, args: [number, string, string, string]){
       const effect = new GameState.GameEffectFactory.EffectAreaOfEffect();
       effect.setCreator(this.caller);
@@ -1292,6 +1349,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFactionEqual',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   173: {
@@ -1320,6 +1378,7 @@ NWScriptDefK2.Actions = {
     name: 'SetListenPattern',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   177: {
@@ -1348,6 +1407,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectVisualEffect',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   181: {
@@ -1355,6 +1415,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFactionWeakestMember',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [0, 1],
     action: undefined
   },
   182: {
@@ -1362,6 +1423,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFactionStrongestMember',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [0, 1],
     action: undefined
   },
   183: {
@@ -1369,6 +1431,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFactionMostDamagedMember',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [0, 1],
     action: undefined
   },
   184: {
@@ -1376,6 +1439,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFactionLeastDamagedMember',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [0, 1],
     action: undefined
   },
   185: {
@@ -1432,6 +1496,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFactionWorstAC',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [0, 1],
     action: undefined
   },
   193: {
@@ -1439,6 +1504,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFactionBestAC',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [0, 1],
     action: undefined
   },
   194: {
@@ -1460,6 +1526,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionJumpToObject',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 1],
     action: undefined
   },
   197: {
@@ -1488,6 +1555,7 @@ NWScriptDefK2.Actions = {
     name: 'GetObjectByTag',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   201: {
@@ -1495,6 +1563,7 @@ NWScriptDefK2.Actions = {
     name: 'AdjustAlignment',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, null, 0],
     action: undefined
   },
   202: {
@@ -1509,6 +1578,7 @@ NWScriptDefK2.Actions = {
     name: 'SetAreaTransitionBMP',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.STRING ],
+    defaults: [null, ''],
     action: undefined
   },
   204: {
@@ -1516,6 +1586,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionStartConversation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, '', 0, 0, 0, '', '', '', '', '', '', 0, -1, -1, 0],
     /**
      * TSL made some modifications to this function.
      * 4 additional arguments were added
@@ -1573,6 +1644,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectBeam',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, null, 0],
     action: undefined
   },
   208: {
@@ -1636,6 +1708,7 @@ NWScriptDefK2.Actions = {
     name: 'ApplyEffectAtLocation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.EFFECT, NWScriptDataType.LOCATION, NWScriptDataType.FLOAT ],
+    defaults: [null, null, null, 0],
     action: undefined
   },
   217: {
@@ -1664,6 +1737,7 @@ NWScriptDefK2.Actions = {
     name: 'ApplyEffectToObject',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.EFFECT, NWScriptDataType.OBJECT, NWScriptDataType.FLOAT ],
+    defaults: [null, null, null, 0],
     action: undefined
   },
   221: {
@@ -1671,6 +1745,7 @@ NWScriptDefK2.Actions = {
     name: 'SpeakString',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   222: {
@@ -1706,6 +1781,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNearestCreatureToLocation',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, null, 1, -1, -1, -1, -1],
     action: undefined
   },
   227: {
@@ -1713,6 +1789,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNearestObject',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [32767, 0, 1],
     action: undefined
   },
   228: {
@@ -1720,6 +1797,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNearestObjectToLocation',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 1],
     action: undefined
   },
   229: {
@@ -1727,6 +1805,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNearestObjectByTag',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 0, 1],
     action: undefined
   },
   230: {
@@ -1762,6 +1841,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionCastSpellAtLocation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0, 0, 0, 0],
     action: undefined
   },
   235: {
@@ -1769,6 +1849,7 @@ NWScriptDefK2.Actions = {
     name: 'GetIsEnemy',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   236: {
@@ -1776,6 +1857,7 @@ NWScriptDefK2.Actions = {
     name: 'GetIsFriend',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   237: {
@@ -1783,6 +1865,7 @@ NWScriptDefK2.Actions = {
     name: 'GetIsNeutral',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   238: {
@@ -1804,6 +1887,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionSpeakStringByStrRef',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   241: {
@@ -1811,6 +1895,7 @@ NWScriptDefK2.Actions = {
     name: 'DestroyObject',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.FLOAT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.INTEGER ],
+    defaults: [null, 0, 0, 0, 0],
     action: undefined
   },
   242: {
@@ -1825,6 +1910,7 @@ NWScriptDefK2.Actions = {
     name: 'CreateObject',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER ],
+    defaults: [null, null, null, 0],
     action: undefined
   },
   244: {
@@ -1832,6 +1918,7 @@ NWScriptDefK2.Actions = {
     name: 'EventSpellCastAt',
     type: NWScriptDataType.EVENT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 1],
     action: undefined
   },
   245: {
@@ -1888,6 +1975,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectAssuredDeflection',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [0],
     action: undefined
   },
   253: {
@@ -1909,6 +1997,7 @@ NWScriptDefK2.Actions = {
     name: 'BeginConversation',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.STRING, NWScriptDataType.OBJECT ],
+    defaults: ['', 1],
     action: undefined
   },
   256: {
@@ -1958,6 +2047,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFirstInPersistentObject',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [0, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       if(
         isTrigger(args[0]) ||
@@ -1974,6 +2064,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNextInPersistentObject',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [0, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       if(
         isTrigger(args[0]) ||
@@ -1991,6 +2082,7 @@ NWScriptDefK2.Actions = {
     name: 'GetAreaOfEffectCreator',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isAreaOfEffect(args[0])){
         const aoe = args[0] as AreaEffect;
@@ -2036,6 +2128,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectForcePushTargeted',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.LOCATION, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [EngineLocation, number]){
       const effect = new GameState.GameEffectFactory.EffectForcePushed();
       effect.setCreator(this.caller);
@@ -2086,6 +2179,7 @@ NWScriptDefK2.Actions = {
     name: 'GetIsImmune',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, null, 1],
     action: undefined
   },
   275: {
@@ -2100,6 +2194,7 @@ NWScriptDefK2.Actions = {
     name: 'GetEncounterActive',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   277: {
@@ -2107,6 +2202,7 @@ NWScriptDefK2.Actions = {
     name: 'SetEncounterActive',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   278: {
@@ -2114,6 +2210,7 @@ NWScriptDefK2.Actions = {
     name: 'GetEncounterSpawnsMax',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   279: {
@@ -2121,6 +2218,7 @@ NWScriptDefK2.Actions = {
     name: 'SetEncounterSpawnsMax',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   280: {
@@ -2128,6 +2226,7 @@ NWScriptDefK2.Actions = {
     name: 'GetEncounterSpawnsCurrent',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   281: {
@@ -2135,6 +2234,7 @@ NWScriptDefK2.Actions = {
     name: 'SetEncounterSpawnsCurrent',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   282: {
@@ -2163,6 +2263,7 @@ NWScriptDefK2.Actions = {
     name: 'GetHasFeat',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   286: {
@@ -2170,6 +2271,7 @@ NWScriptDefK2.Actions = {
     name: 'GetHasSkill',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   287: {
@@ -2184,6 +2286,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionUseSkill',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, null, 0, 1],
     action: undefined
   },
   289: {
@@ -2191,6 +2294,7 @@ NWScriptDefK2.Actions = {
     name: 'GetObjectSeen',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   290: {
@@ -2198,6 +2302,7 @@ NWScriptDefK2.Actions = {
     name: 'GetObjectHeard',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   291: {
@@ -2240,6 +2345,7 @@ NWScriptDefK2.Actions = {
     name: 'SetEncounterDifficulty',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   297: {
@@ -2247,6 +2353,7 @@ NWScriptDefK2.Actions = {
     name: 'GetEncounterDifficulty',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   298: {
@@ -2261,6 +2368,7 @@ NWScriptDefK2.Actions = {
     name: 'GetReflexAdjustedDamage',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, null, null, 0, 0],
     action: undefined
   },
   300: {
@@ -2268,6 +2376,7 @@ NWScriptDefK2.Actions = {
     name: 'PlayAnimation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT ],
+    defaults: [null, 1, 0],
     action: undefined
   },
   301: {
@@ -2296,6 +2405,7 @@ NWScriptDefK2.Actions = {
     name: 'GetHasSpellEffect',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   305: {
@@ -2310,6 +2420,7 @@ NWScriptDefK2.Actions = {
     name: 'GetCreatureHasTalent',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.TALENT, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   307: {
@@ -2317,6 +2428,7 @@ NWScriptDefK2.Actions = {
     name: 'GetCreatureTalentRandom',
     type: NWScriptDataType.TALENT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 0, 0],
     action: undefined
   },
   308: {
@@ -2324,6 +2436,7 @@ NWScriptDefK2.Actions = {
     name: 'GetCreatureTalentBest',
     type: NWScriptDataType.TALENT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0, 0, -1, -1],
     action: undefined
   },
   309: {
@@ -2373,6 +2486,7 @@ NWScriptDefK2.Actions = {
     name: 'GetSkillRank',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   316: {
@@ -2380,6 +2494,7 @@ NWScriptDefK2.Actions = {
     name: 'GetAttackTarget',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   317: {
@@ -2387,6 +2502,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastAttackType',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   318: {
@@ -2394,6 +2510,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastAttackMode',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   319: {
@@ -2408,6 +2525,7 @@ NWScriptDefK2.Actions = {
     name: 'GetIsInCombat',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [0, 0],
     action: undefined
   },
   321: {
@@ -2415,6 +2533,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastAssociateCommand',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   322: {
@@ -2429,6 +2548,7 @@ NWScriptDefK2.Actions = {
     name: 'SetIsDestroyable',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 1, 0],
     action: undefined
   },
   324: {
@@ -2457,6 +2577,7 @@ NWScriptDefK2.Actions = {
     name: 'SetAssociateListenPatterns',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   328: {
@@ -2485,6 +2606,7 @@ NWScriptDefK2.Actions = {
     name: 'GetAbilityModifier',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   332: {
@@ -2541,6 +2663,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFirstItemInInventory',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   340: {
@@ -2548,6 +2671,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNextItemInInventory',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   341: {
@@ -2555,6 +2679,7 @@ NWScriptDefK2.Actions = {
     name: 'GetClassByPosition',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   342: {
@@ -2562,6 +2687,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLevelByPosition',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   343: {
@@ -2569,6 +2695,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLevelByClass',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   344: {
@@ -2646,6 +2773,7 @@ NWScriptDefK2.Actions = {
     name: 'ShowUpgradeScreen',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.STRING ],
+    defaults: [1, 1, 0, 0, ''],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject, number, number, string]){
       const forcedItem = isItem(args[0])
         ? (args[0] as Item)
@@ -2675,6 +2803,7 @@ NWScriptDefK2.Actions = {
     name: 'VersusAlignmentEffect',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.EFFECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 0, 0],
     action: undefined
   },
   356: {
@@ -2710,6 +2839,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionMoveAwayFromLocation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT ],
+    defaults: [null, 0, 40],
     action: undefined
   },
   361: {
@@ -2738,6 +2868,7 @@ NWScriptDefK2.Actions = {
     name: 'PlayPazaak',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, null, null, 0, 1],
     action: function(this: NWScriptInstance, args: [number, string, number, number, GameObject]){
       GameState.PazaakManager.SetOpponentDeck(args[0] || 0);
       GameState.PazaakManager.SetEndScript(args[1] || '');
@@ -2771,6 +2902,7 @@ NWScriptDefK2.Actions = {
     name: 'AddJournalQuestEntry',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   368: {
@@ -2843,6 +2975,7 @@ NWScriptDefK2.Actions = {
     name: 'GetHasSpell',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   378: {
@@ -2850,6 +2983,7 @@ NWScriptDefK2.Actions = {
     name: 'OpenStore',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0, 0],
     action: undefined
   },
   379: {
@@ -2864,6 +2998,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFirstFactionMember',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 1],
     action: undefined
   },
   381: {
@@ -2871,6 +3006,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNextFactionMember',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 1],
     action: undefined
   },
   382: {
@@ -2878,6 +3014,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionForceMoveToLocation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT ],
+    defaults: [null, 0, 30],
     action: undefined
   },
   383: {
@@ -2885,6 +3022,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionForceMoveToObject',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT ],
+    defaults: [null, 0, 1, 30],
     action: undefined
   },
   384: {
@@ -2899,6 +3037,7 @@ NWScriptDefK2.Actions = {
     name: 'JumpToObject',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 1],
     action: undefined
   },
   386: {
@@ -3016,6 +3155,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionEquipMostDamagingMelee',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [1, 0],
     action: undefined
   },
   400: {
@@ -3023,6 +3163,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionEquipMostDamagingRanged',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [1],
     action: undefined
   },
   401: {
@@ -3090,6 +3231,7 @@ NWScriptDefK2.Actions = {
     name: 'GetIsEncounterCreature',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   410: {
@@ -3146,6 +3288,7 @@ NWScriptDefK2.Actions = {
     name: 'SpeakOneLinerConversation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.OBJECT ],
+    defaults: ['', 32767],
     action: undefined
   },
   418: {
@@ -3153,6 +3296,7 @@ NWScriptDefK2.Actions = {
     name: 'GetGold',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   419: {
@@ -3174,6 +3318,7 @@ NWScriptDefK2.Actions = {
     name: 'SetLightsaberPowered',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 1, 0],
     action: undefined
   },
   422: {
@@ -3181,6 +3326,7 @@ NWScriptDefK2.Actions = {
     name: 'GetIsWeaponEffective',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [1, 0],
     action: undefined
   },
   423: {
@@ -3195,6 +3341,7 @@ NWScriptDefK2.Actions = {
     name: 'EventActivateItem',
     type: NWScriptDataType.EVENT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.LOCATION, NWScriptDataType.OBJECT ],
+    defaults: [null, null, 1],
     action: undefined
   },
   425: {
@@ -3223,6 +3370,7 @@ NWScriptDefK2.Actions = {
     name: 'MusicBackgroundChangeDay',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       if(isArea(args[0])){
         (args[0] as Area).musicBackgroundDaySet(args[1], args[2] || 0);
@@ -3234,6 +3382,7 @@ NWScriptDefK2.Actions = {
     name: 'MusicBackgroundChangeNight',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       if(isArea(args[0])){
         (args[0] as Area).musicBackgroundNightSet(args[1], args[2] || 0);
@@ -3343,6 +3492,7 @@ NWScriptDefK2.Actions = {
     name: 'TakeGoldFromCreature',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   445: {
@@ -3364,6 +3514,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectAttackDecrease',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: undefined
   },
   448: {
@@ -3371,6 +3522,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectDamageDecrease',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 8],
     action: undefined
   },
   449: {
@@ -3385,6 +3537,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectACDecrease',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 0, 8199],
     action: undefined
   },
   451: {
@@ -3399,6 +3552,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectSavingThrowDecrease',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   453: {
@@ -3420,6 +3574,7 @@ NWScriptDefK2.Actions = {
     name: 'GetPlotFlag',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   456: {
@@ -3555,6 +3710,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectSpellLevelAbsorption',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, 0, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       const effect = new GameState.GameEffectFactory.EffectSpellLevelAbsorption();
       effect.setCreator(this.caller);
@@ -3681,6 +3837,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastTrapDetected',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   487: {
@@ -3706,6 +3863,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNearestTrapToObject',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [0, 1],
     action: undefined
   },
   489: {
@@ -3720,6 +3878,7 @@ NWScriptDefK2.Actions = {
     name: 'GetBlockingCreature',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   491: {
@@ -3755,6 +3914,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFoundEnemyCreature',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   496: {
@@ -3797,6 +3957,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionCastFakeSpellAtObject',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   502: {
@@ -3804,6 +3965,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionCastFakeSpellAtLocation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   503: {
@@ -3854,6 +4016,7 @@ NWScriptDefK2.Actions = {
     name: 'StartNewModule',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.STRING ],
+    defaults: [null, '', '', '', '', '', '', ''],
     action: undefined
   },
   510: {
@@ -3898,6 +4061,7 @@ NWScriptDefK2.Actions = {
     name: 'RevealMap',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.VECTOR, NWScriptDataType.INTEGER ],
+    defaults: [[0, 0, 0], -1],
     action: function(this: NWScriptInstance, args: [Vector3, number]){
       GameState.module.area.areaMap.revealPosition(args[0].x, args[0].y, args[1]);
     }
@@ -3953,6 +4117,7 @@ NWScriptDefK2.Actions = {
     name: 'GetCurrentAction',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   523: {
@@ -3974,6 +4139,7 @@ NWScriptDefK2.Actions = {
     name: 'FloatingTextStrRefOnCreature',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 1],
     action: undefined
   },
   526: {
@@ -3981,6 +4147,7 @@ NWScriptDefK2.Actions = {
     name: 'FloatingTextStringOnCreature',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 1],
     action: undefined
   },
   527: {
@@ -4100,6 +4267,7 @@ NWScriptDefK2.Actions = {
     name: 'GetHasFeatEffect',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   544: {
@@ -4107,6 +4275,7 @@ NWScriptDefK2.Actions = {
     name: 'SetPlaceableIllumination',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [0, 1],
     action: undefined
   },
   545: {
@@ -4114,6 +4283,7 @@ NWScriptDefK2.Actions = {
     name: 'GetPlaceableIllumination',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   546: {
@@ -4177,6 +4347,7 @@ NWScriptDefK2.Actions = {
     name: 'PopUpDeathGUIPanel',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.STRING ],
+    defaults: [null, 1, 1, 0, ''],
     action: undefined
   },
   555: {
@@ -4191,6 +4362,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastHostileActor',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       const target = (typeof args[0] != 'undefined') ? args[0] : this.caller;
       if(!isGameObject(target)){
@@ -4246,6 +4418,7 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_SetSpeedBlurEffect',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.FLOAT ],
+    defaults: [null, 0.75],
     action: function(this: NWScriptInstance, args: [number, number]){
       // Same gate as K1 AurEnableSpeedBlur; AccumulationBlurPass (RenderAccumulationBlur).
       const ratio = typeof args[1] === 'number' ? args[1] : 0.75;
@@ -4257,6 +4430,7 @@ NWScriptDefK2.Actions = {
     name: 'EndGame',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   565: {
@@ -4413,6 +4587,7 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_PlayAnimation',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 1, 0, 0],
     action: undefined
   },
   587: {
@@ -4442,6 +4617,7 @@ NWScriptDefK2.Actions = {
     // Returns nothing (VOID).
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   591: {
@@ -4491,6 +4667,7 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_GetObjectName',
     type: NWScriptDataType.STRING,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   598: {
@@ -4505,6 +4682,7 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_IsFollower',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   600: {
@@ -4512,6 +4690,7 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_IsPlayer',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   601: {
@@ -4519,6 +4698,7 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_IsEnemy',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   602: {
@@ -4526,6 +4706,7 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_IsTrigger',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   603: {
@@ -4533,6 +4714,7 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_IsObstacle',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   604: {
@@ -4995,6 +5177,7 @@ NWScriptDefK2.Actions = {
     name: 'AddJournalWorldEntry',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.STRING ],
+    defaults: [null, null, 'World Entry'],
     action: undefined
   },
   670: {
@@ -5009,6 +5192,7 @@ NWScriptDefK2.Actions = {
     name: 'BarkString',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, -1, -1],
     action: undefined
   },
   672: {
@@ -5060,6 +5244,7 @@ NWScriptDefK2.Actions = {
     name: 'SetJournalQuestEntryPicture',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: [null, null, null, 1, 0],
     action: undefined
   },
   679: {
@@ -5228,6 +5413,7 @@ NWScriptDefK2.Actions = {
     name: 'EffectLightsaberThrow',
     type: NWScriptDataType.EFFECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [null, 1, 1, 0],
     action: undefined
   },
   703: {
@@ -5307,6 +5493,7 @@ NWScriptDefK2.Actions = {
     name: 'ShowPartySelectionGUI',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    defaults: ['', -1, -1, 0],
     action: function(this: NWScriptInstance, args: [string, number, number, number]){
       const allowCancel = args.length > 3 ? args[3] : 0;
       GameState.MenuManager.MenuPartySelection.open(args[0], args[1], args[2], allowCancel, true);
@@ -5359,6 +5546,7 @@ NWScriptDefK2.Actions = {
     name: 'SetGlobalFadeIn',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT ],
+    defaults: [0, 0, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, number, number, number, number]){
       GameState.FadeOverlayManager.holdForScript = false;
       GameState.FadeOverlayManager.FadeIn(args[1], args[2], args[3], args[4], args[0]);
@@ -5369,6 +5557,7 @@ NWScriptDefK2.Actions = {
     name: 'SetGlobalFadeOut',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT, NWScriptDataType.FLOAT ],
+    defaults: [0, 0, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, number, number, number, number]){
       GameState.FadeOverlayManager.FadeOut(args[1], args[2], args[3], args[4], args[0]);
     }
@@ -5378,6 +5567,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastHostileTarget',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   722: {
@@ -5385,6 +5575,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastAttackAction',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   723: {
@@ -5392,6 +5583,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastForcePowerUsed',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   724: {
@@ -5399,6 +5591,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastCombatFeatUsed',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   725: {
@@ -5406,6 +5599,7 @@ NWScriptDefK2.Actions = {
     name: 'GetLastAttackResult',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   726: {
@@ -5413,6 +5607,7 @@ NWScriptDefK2.Actions = {
     name: 'GetWasForcePowerSuccessful',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   727: {
@@ -5420,6 +5615,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFirstAttacker',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   728: {
@@ -5427,6 +5623,7 @@ NWScriptDefK2.Actions = {
     name: 'GetNextAttacker',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   729: {
@@ -5448,6 +5645,7 @@ NWScriptDefK2.Actions = {
     name: 'SetForcePowerUnsuccessful',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: undefined
   },
   732: {
@@ -5455,6 +5653,7 @@ NWScriptDefK2.Actions = {
     name: 'GetIsDebilitated',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   733: {
@@ -5462,6 +5661,7 @@ NWScriptDefK2.Actions = {
     name: 'PlayMovie',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
+    defaults: [null, 0],
     action: async function(this: NWScriptInstance, args: [string, number]){
       console.log('PlayMovie', args[0], args[1]);
       EngineModeController.SetEngineMode(EngineMode.MOVIE);
@@ -5601,6 +5801,7 @@ NWScriptDefK2.Actions = {
     name: 'GetSpellTarget',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: undefined
   },
   753: {
@@ -5682,6 +5883,7 @@ NWScriptDefK2.Actions = {
     name: 'SuppressStatusSummaryEntry',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: undefined
   },
   764: {
@@ -5696,6 +5898,7 @@ NWScriptDefK2.Actions = {
     name: 'SetMusicVolume',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.FLOAT ],
+    defaults: [1],
     action: undefined
   },
   766: {
@@ -5703,6 +5906,7 @@ NWScriptDefK2.Actions = {
     name: 'CreateItemOnFloor',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.STRING, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER ],
+    defaults: [null, null, 0],
     action: undefined
   },
   767: {
@@ -5912,6 +6116,7 @@ NWScriptDefK2.Actions = {
     name: 'GetFeatAcquired',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isCreature(args[1])){
         return (args[1] as Creature).getHasFeat(args[0] | 0) ? NW_TRUE : NW_FALSE;
@@ -5924,6 +6129,7 @@ NWScriptDefK2.Actions = {
     name: 'GetSpellAcquired',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isCreature(args[1])){
         return (args[1] as Creature).getHasSpell(args[0] | 0) ? NW_TRUE : NW_FALSE;
@@ -6073,6 +6279,7 @@ NWScriptDefK2.Actions = {
     name: 'SetOrientOnClick',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
+    defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         (args[0] as Creature).orientOnClick = !!args[1];
@@ -6199,6 +6406,7 @@ NWScriptDefK2.Actions = {
     name: 'QueueMovie',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
+    defaults: [null, 1],
     action: function(this: NWScriptInstance, args: [string, number]){
       GameState.VideoManager.queueMovie(args[0], args[1] === 1);
     }
@@ -6208,6 +6416,7 @@ NWScriptDefK2.Actions = {
     name: 'PlayMovieQueue',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [1],
     action: async function(this: NWScriptInstance, args: [number]){
       for(const movie of GameState.VideoManager.movieQueue){
         movie.skippable = args[0] === NW_TRUE;
@@ -6394,6 +6603,7 @@ NWScriptDefK2.Actions = {
     name: 'HasLineOfSight',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.VECTOR, NWScriptDataType.VECTOR, NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
+    defaults: [null, null, 1, 1],
     action: function(this: NWScriptInstance, args: [Vector3, Vector3, GameObject, GameObject]){
       const from = args[0];
       const to = args[1];
@@ -6654,6 +6864,7 @@ NWScriptDefK2.Actions = {
     name: 'GetPUPOwner',
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       return GameState.PartyManager.GetPUPOwner(args[0] as Creature);
     }
@@ -6663,6 +6874,7 @@ NWScriptDefK2.Actions = {
     name: 'GetIsPuppet',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       return GameState.PartyManager.GetIsPartyPuppet(args[0] as Creature) ? NW_TRUE : NW_FALSE;
     }
@@ -6672,6 +6884,7 @@ NWScriptDefK2.Actions = {
     name: 'ActionFollowOwner',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.FLOAT ],
+    defaults: [2.5],
     action: function(this: NWScriptInstance, args: [number]){
       if(!isCreature(this.caller)){
         return;
@@ -6686,6 +6899,7 @@ NWScriptDefK2.Actions = {
     name: 'GetIsPartyLeader',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
         if(args[0] == GameState.PartyManager.party[0]){
@@ -6828,6 +7042,7 @@ NWScriptDefK2.Actions = {
     name: 'DisableMap',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [number]){
       GameState.PartyManager.DisableMap = !!args[0];
     }
@@ -6850,6 +7065,7 @@ NWScriptDefK2.Actions = {
     name: 'DisableHealthRegen',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [number]){
       GameState.PartyManager.DisableHealthRegen = !!args[0];
     }
@@ -6872,6 +7088,7 @@ NWScriptDefK2.Actions = {
     name: 'SetDisableTransit',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER ],
+    defaults: [0],
     action: function(this: NWScriptInstance, args: [number]){
       GameState.disableTransit = !!args[0];
     }
@@ -6910,6 +7127,7 @@ NWScriptDefK2.Actions = {
     name: 'DisplayMessageBox',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.STRING ],
+    defaults: [null, ''],
     action: function(this: NWScriptInstance, args: [number, string]){
       void args[1]; // icon resref — InGameConfirm has no icon slot yet
       const confirm = GameState.MenuManager?.InGameConfirm;
@@ -7014,6 +7232,7 @@ NWScriptDefK2.Actions = {
     name: 'GetSkillRankBase',
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
+    defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isCreature(args[1])){
         return (args[1] as Creature).getSkillRank(args[0] | 0, true);
