@@ -970,8 +970,13 @@ export class NWScriptParser {
     //walk arguments passed to the function
     const args = semanticNode.arguments;
     const ref_args = semanticNode.function_reference.arguments;
+    // Arguments are pushed last to first, so walk them in that order: a function called in a later
+    // argument is called (and laid out) before one called in an earlier argument.
+    for(let i = args.length - 1; i >= 0; i--){
+      if(args[i] && typeof args[i] == 'object') args[i] = this.parseASTStatement(args[i]) as SemanticExpressionNode;
+    }
     for(let i = 0; i < ref_args.length; i++){
-      let arg = typeof args[i] == 'object' ? this.parseASTStatement(args[i]) as SemanticExpressionNode : args[i];
+      let arg = args[i];
       const arg_ref = ref_args[i] as SemanticArgumentNode;
 
       //Check to see if an argument was not supplied and the function reference

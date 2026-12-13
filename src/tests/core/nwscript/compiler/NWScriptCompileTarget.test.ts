@@ -786,6 +786,33 @@ describe('struct parameters and return values (both targets)', () => {
   }
 });
 
+describe('function layout order (both targets)', () => {
+  const findConstInt = (ncs: Uint8Array, value: number) => {
+    const needle = [0x04, 0x03, (value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
+    for (let i = 0; i + needle.length <= ncs.length; i++) {
+      if (needle.every((b, j) => ncs[i + j] === b)) return i;
+    }
+    return -1;
+  };
+  for (const target of ['retail', 'enhanced'] as NWScriptCompileTarget[]) {
+    test(`${target}: functions called in later arguments are laid out first`, () => {
+      const source = `int First(){ return Touch(111); }
+        int Second(){ return Touch(222); }
+        int Add(int a, int b){ return a + b; }
+        void main(){ PrintInteger(Add(First(), Second())); }`;
+      const ncs = compile(source, target);
+      const first = findConstInt(ncs, 111);
+      const second = findConstInt(ncs, 222);
+      expect(first).toBeGreaterThan(0);
+      expect(second).toBeGreaterThan(0);
+      expect(second).toBeLessThan(first);
+      const r = run(source, target);
+      expect(r.touched).toEqual([222, 111]);
+      expect(r.printed).toEqual([333]);
+    });
+  }
+});
+
 describe('literals, case labels and conditions (both targets)', () => {
   for (const target of ['retail', 'enhanced'] as NWScriptCompileTarget[]) {
     test(`${target}: int literals are 32 bits`, () => {
