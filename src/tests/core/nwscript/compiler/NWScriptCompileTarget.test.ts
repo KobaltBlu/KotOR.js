@@ -365,3 +365,130 @@ void main() {
     }
   });
 });
+
+describe('switch layout (both targets)', () => {
+  test('a default written between cases is laid out there and falls through into the next case', () => {
+    const source = `
+void Run(int n) {
+  int k = 0;
+  switch (n) {
+    case 0: k = 1; break;
+    default: k = 9;
+    case 1: k = k + 2; break;
+  }
+  PrintInteger(k);
+}
+void main() {
+  Run(0);
+  Run(1);
+  Run(5);
+}
+`;
+    for (const target of ['retail', 'enhanced'] as const) {
+      const r = run(source, target);
+      expect(r.printed).toEqual([1, 2, 11]);
+      expect(r.stack).toEqual([]);
+    }
+  });
+});
+
+describe('break / continue out of scopes with locals', () => {
+  const CASE_LOCAL = `
+void Run(int n) {
+  int k = 7;
+  switch (n) {
+    case 0:
+      k = 1;
+    break;
+    case 1:
+      int t = 5;
+      k = t;
+    break;
+  }
+  PrintInteger(k);
+}
+void main() {
+  Run(0);
+  Run(1);
+  PrintInteger(42);
+}
+`;
+
+  const LOOP_LOCALS = `
+void main() {
+  int k = 0;
+  int n = 100;
+  while (k < 5) {
+    int t = 1;
+    k = k + t;
+    if (k == 2) { int z = 3; continue; }
+    if (k == 4) { int z = 4; break; }
+  }
+  PrintInteger(k);
+  PrintInteger(n);
+}
+`;
+
+  test('retail: break and continue are bare jumps and leave the locals on the stack', () => {
+    const ncs = Buffer.from(compile(LOOP_LOCALS, 'retail')).toString('hex');
+    // `int z = 3; continue;` → RSADDI ... CPDOWNSP, MOVSP -4, then straight to the JMP.
+    expect(ncs).toMatch(/0403000000030101fffffff800041b00fffffffc1d00/);
+    expect(() => run(CASE_LOCAL, 'retail')).not.toThrow();
+  });
+
+  test('enhanced: break pops a case local, and a case without locals pops nothing', () => {
+    const r = run(CASE_LOCAL, 'enhanced');
+    expect(r.printed).toEqual([1, 5, 42]);
+    expect(r.stack).toEqual([]);
+  });
+
+  test('enhanced: break and continue pop every local the loop body pushed', () => {
+    const r = run(LOOP_LOCALS, 'enhanced');
+    expect(r.printed).toEqual([4, 100]);
+    expect(r.stack).toEqual([]);
+  });
+
+  test('enhanced: continue inside a switch inside a loop pops the switch value too', () => {
+    const source = `
+void main() {
+  int i;
+  int k = 0;
+  for (i = 0; i < 4; i++) {
+    switch (i) {
+      case 1: continue;
+      default: k = k + 1; break;
+    }
+  }
+  PrintInteger(k);
+  PrintInteger(i);
+}
+`;
+    const r = run(source, 'enhanced');
+    expect(r.printed).toEqual([3, 4]);
+    expect(r.stack).toEqual([]);
+  });
+
+  test('enhanced rejects reading a local declared in an earlier case', () => {
+    const source = `
+void main() {
+  int n = 1;
+  switch (n) {
+    case 0:
+      int t = 5;
+    break;
+    case 1:
+      PrintInteger(t);
+    break;
+  }
+}
+`;
+    const parser = parse(source, 'enhanced');
+    expect(parser.errors).toEqual([]);
+    const compiler = new NWScriptCompiler(parser.program as any, { target: 'enhanced' });
+    compiler.compile();
+    expect(compiler.errors.map((e) => e.message).join('\n')).toMatch(/\[t\] is not on the stack here/);
+    const retail = new NWScriptCompiler(parse(source, 'retail').program as any, { target: 'retail' });
+    retail.compile();
+    expect(retail.errors).toEqual([]);
+  });
+});

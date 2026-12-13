@@ -34,16 +34,26 @@ export interface NWScriptCompilerQuirks {
    * (and is an error when there is none).
    */
   initializerSeesNewLocal: boolean;
+  /**
+   * `break` / `continue` out of scopes that hold locals, and locals declared straight in a
+   * `case`. Retail compiles `break` and `continue` to a bare JMP that never pops locals, and pops
+   * the switch body's locals once after the last case, a pop every exit jumps past. Those locals
+   * stay on the stack and later offsets in the function read the wrong slots. When clear, each
+   * jump pops what its scope pushed, and every case starts from the switch's own stack depth.
+   */
+  jumpsLeaveLocals: boolean;
 }
 
 const QUIRKS: Record<NWScriptCompileTarget, Readonly<NWScriptCompilerQuirks>> = {
   retail: Object.freeze({
     logicalOrDeadJz: true,
     initializerSeesNewLocal: true,
+    jumpsLeaveLocals: true,
   }),
   enhanced: Object.freeze({
     logicalOrDeadJz: false,
     initializerSeesNewLocal: false,
+    jumpsLeaveLocals: false,
   }),
 };
 

@@ -235,6 +235,41 @@ describe('NWScriptCompiler vs nwnnsscomp (K1)', () => {
       'void Sub(int n, float f) {\n  int a = 1;\n  n += a;\n  f *= 2.0;\n  n++;\n  --n;\n  PrintInteger(n);\n}\nvoid main() {\n  Sub(3, 1.0);\n}\n',
     );
   });
+
+  test('every break emits its JMP, including the last one in the switch', () => {
+    expectMatch(
+      'switch_last_break',
+      'void main() {\n  int n = 1;\n  int k = 0;\n  switch (n) {\n    case 0: k = 1; break;\n    case 1: { k = 2; } break;\n  }\n}\n',
+    );
+  });
+
+  test('a local declared in a case is popped once, after the last case, and breaks jump past it', () => {
+    expectMatch(
+      'switch_case_local',
+      'void main() {\n  int n = 1;\n  int k = 0;\n  switch (n) {\n    case 0: k = 1; break;\n    case 1:\n      int t = 5;\n      k = t;\n    break;\n  }\n}\n',
+    );
+  });
+
+  test('break out of blocks with locals is a bare JMP', () => {
+    expectMatch(
+      'switch_break_in_block',
+      'void main() {\n  int n = 1;\n  int k = 0;\n  switch (n) {\n    case 0: if (k == 0) { break; } k = 1; break;\n    case 1: if (k == 0) { int z = 1; break; } k = 2; break;\n  }\n}\n',
+    );
+  });
+
+  test('a default written between cases is laid out in source order', () => {
+    expectMatch(
+      'switch_default_middle',
+      'void main() {\n  int n = 1;\n  int k = 0;\n  switch (n) {\n    case 0: k = 1; break;\n    default: k = 9; break;\n    case 1: k = 2; break;\n  }\n}\n',
+    );
+  });
+
+  test('loop break and continue leave block locals on the stack', () => {
+    expectMatch(
+      'loop_break_continue_locals',
+      'void main() {\n  int k = 0;\n  while (k < 3) {\n    int t = 1;\n    k = k + t;\n    if (k == 1) { int z = 2; continue; }\n    if (k == 2) { int y = 3; break; }\n  }\n}\n',
+    );
+  });
 });
 
 /**

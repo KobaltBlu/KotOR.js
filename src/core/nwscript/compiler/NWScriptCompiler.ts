@@ -1162,7 +1162,17 @@ export class NWScriptCompiler {
     if(varRef?.type == 'argument'){
       return -((this.stackPointer - this.scope.block.preStatementsStackPointer) + varRef.stackPointer);
     }
-    return varRef.stackPointer - this.stackPointer;
+    const offset = varRef.stackPointer - this.stackPointer;
+    if(offset >= 0){
+      // Only reachable on the enhanced target, where each case's locals are popped when it ends.
+      this.errors.push({
+        type: 'compile',
+        message: `[${varRef.name ?? 'variable'}] is not on the stack here; it was declared in an earlier case of this switch`,
+        statement: varRef,
+        offender: varRef,
+      });
+    }
+    return offset;
   }
 
   /**
@@ -1909,45 +1919,64 @@ export class NWScriptCompiler {
       const fenceJmpSite = this.bytesWritten;
       buffers.push( this.writeJMP( 0x7FFFFFFF ) );
 
-      const caseBodyAbsPcs: number[] = [];
+      const caseBodyAbsPcs: number[] = new Array(statement.cases.length);
+      const switchBodySP = statement.preStatementsSPCache;
+      /** Enhanced: a body's locals leave scope with it, so the next body starts from the switch's depth. */
+      const popBodyLocals = () => {
+        const bodyLocalBytes = this.stackPointer - switchBodySP;
+        if(!this.quirks.jumpsLeaveLocals && bodyLocalBytes > 0){
+          buffers.push( this.writeMOVSP( -bodyLocalBytes ) );
+        }
+      };
+
+      let defaultEntryPc = 0;
+      const compileDefaultBody = () => {
+        const _default = statement.default;
+        defaultEntryPc = this.bytesWritten;
+        _default.block_start = this.scope.bytes_written;
+        for(let i = 0; i < _default.statements.length; i++){
+          buffers.push( this.compileStatement( _default.statements[i] ) as Uint8Array );
+        }
+        popBodyLocals();
+        _default.block_end = this.scope.bytes_written;
+      };
+
+      /** Bodies are laid out in source order, so a `default` written between cases sits between them. */
+      const defaultIndex = has_default
+        ? Math.min(Math.max(statement.defaultIndex ?? statement.cases.length, 0), statement.cases.length)
+        : -1;
       for(let i = 0; i < statement.cases.length; i++){
+        if(i === defaultIndex) compileDefaultBody();
         const _case = statement.cases[i];
-        caseBodyAbsPcs.push(this.bytesWritten);
+        caseBodyAbsPcs[i] = this.bytesWritten;
         _case.block_start = this.scope.bytes_written;
 
         for(let j = 0; j < _case.statements.length; j++){
           buffers.push( this.compileStatement( _case.statements[j] ) as Uint8Array );
         }
+        popBodyLocals();
 
         if(!_case.fallthrough){
-          /** Last explicit case exit before MOVSP skips redundant jmp when no default (nwn merges into MOVSP). */
-          const elideExitJmp = !has_default && i === statement.cases.length - 1;
-          if(!elideExitJmp){
-            const jmpSite = this.bytesWritten;
-            buffers.push( this.writeJMP( 0x7FFFFFFF ) );
-            exitJumpsToCleanup.push(jmpSite);
-          }
+          /** Every break emits its JMP, even the last body's, where it lands on the very next instruction. */
+          const jmpSite = this.bytesWritten;
+          buffers.push( this.writeJMP( 0x7FFFFFFF ) );
+          exitJumpsToCleanup.push(jmpSite);
         }
 
         _case.block_end = this.scope.bytes_written;
       }
-
-      let defaultEntryPc = 0;
-      if(has_default){
-        const _default = statement.default;
-        defaultEntryPc = this.bytesWritten;
-        _default.block_start = this.scope.bytes_written;
-
-        for(let i = 0; i < _default.statements.length; i++){
-          buffers.push( this.compileStatement( _default.statements[i] ) as Uint8Array );
-        }
-
-        /** Default sits immediately before shared MOVSP; nwn omits jmp-to-next-instruction tail. */
-
-        _default.block_end = this.scope.bytes_written;
-      }
+      if(defaultIndex === statement.cases.length) compileDefaultBody();
 
       statement.block_end = this.scope.bytes_written;
+
+      /**
+       * Locals still counted in the switch body are popped here, where only falling off the last
+       * body arrives. Every exit jumps past this pop (retail leaves those locals on the stack).
+       */
+      const switchLocalBytes = this.stackPointer - switchBodySP;
+      if(switchLocalBytes > 0){
+        buffers.push( this.writeMOVSP( -switchLocalBytes ) );
+      }
 
       const exitCleanupPc = this.bytesWritten;
       const pendingBreaks = statement.pendingSwitchBreakJmpSites as number[] | undefined;
@@ -2195,21 +2224,6 @@ export class NWScriptCompiler {
     return concatBuffers(buffers);
   }
 
-  /** Switch discriminants still live (nested after target loop until shared MOVSP). `continue` → loop increment. */
-  private sumAliveSwitchDiscriminatorBytesAfterLoop(activeLoop: NWScriptNestedState): number {
-    const nests = this.scope.nested_states;
-    const loopIdx = nests.indexOf(activeLoop);
-    if (loopIdx < 0) return 0;
-    let sum = 0;
-    for (let i = loopIdx + 1; i < nests.length; i++) {
-      const st = nests[i].statement;
-      if (st?.type === 'switch') {
-        sum += typeof st.discriminatorStackBytes === 'number' ? st.discriminatorStackBytes : 4;
-      }
-    }
-    return sum;
-  }
-
   compileContinue( statement: CompilerContinueNode ){
     const buffers: Uint8Array[] = [];
     if(statement.type !== 'continue'){
@@ -2220,12 +2234,9 @@ export class NWScriptCompiler {
     const active_loop = this.scope.getTopContinueableNestedState();
     if(active_loop){
       const lp = active_loop.statement.preStatementsSPCache;
-      const keptSwitchTemps =
-        lp !== undefined && typeof lp === 'number'
-          ? this.sumAliveSwitchDiscriminatorBytesAfterLoop(active_loop)
-          : 0;
       const rawOffset = lp !== undefined && typeof lp === 'number' ? this.stackPointer - lp : 0;
-      const stackOffset = Math.max(0, rawOffset - keptSwitchTemps);
+      // Retail's continue is a bare JMP; enhanced pops everything pushed since the loop began.
+      const stackOffset = this.quirks.jumpsLeaveLocals ? 0 : Math.max(0, rawOffset);
       if(stackOffset){
         buffers.push( this.writeMOVSP( -stackOffset ) );
         //return the stack pointer to it's previous state so that the outer loop is not affected
@@ -2271,7 +2282,8 @@ export class NWScriptCompiler {
     const target = this.scope.getTopBreakableLoopOrSwitch();
     if(target){
       const stackOffset = this.stackPointer - target.statement.preStatementsSPCache;
-      if(stackOffset > 0){
+      // Retail's break is a bare JMP; enhanced pops everything pushed since the loop or switch began.
+      if(stackOffset > 0 && !this.quirks.jumpsLeaveLocals){
         buffers.push( this.writeMOVSP( -stackOffset ) );
         this.stackPointer += stackOffset;
       }else if(stackOffset < 0){

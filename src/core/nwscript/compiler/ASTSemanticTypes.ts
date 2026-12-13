@@ -192,6 +192,8 @@ export interface SemanticSwitchNode extends AnnotatedNode {
   condition: SemanticExpressionNode;
   cases: SemanticCaseNode[];
   default: SemanticDefaultNode | null;
+  /** Number of cases written before `default`, so codegen keeps the source layout. */
+  defaultIndex?: number;
 }
 
 export interface SemanticCaseNode extends AnnotatedNode {
