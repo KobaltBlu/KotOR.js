@@ -651,7 +651,7 @@ export class NWScriptControlStructureBuilder {
           ? before.address + toSignedInt32(before.offset)
           : undefined;
       const mergeBlock = merge !== undefined && merge > target ? this.cfg.getBlockForAddress(merge) : null;
-      if (mergeBlock && mergeBlock.startInstruction.address === merge && !mergeBlock.isUnreachable) {
+      if (mergeBlock && mergeBlock.startInstruction.address === merge) {
         const thenBlocks = this.collectBlocksBetween(truePath, falsePath).filter(body =>
           body.startInstruction.address > conditionInstr.address &&
           body.startInstruction.address < target
@@ -2395,7 +2395,12 @@ export class NWScriptControlStructureBuilder {
         structure.type === ControlStructureType.SWITCH)
     ) {
       /** Keep switch/if and flat if/else strict so we do not widen bogus merges */
-    } else if (structure.exitBlock && !procedure.blocks.has(structure.exitBlock)) {
+    } else if (
+      structure.exitBlock &&
+      !procedure.blocks.has(structure.exitBlock) &&
+      // When every branch of an if/else returns, the code after it is dead.
+      !(structure.type === ControlStructureType.IF_ELSE && structure.exitBlock.isUnreachable)
+    ) {
       return false;
     }
 

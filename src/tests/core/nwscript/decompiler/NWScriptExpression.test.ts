@@ -16,13 +16,19 @@ describe('NWScriptExpression NSS emission', () => {
     expect(expression.toNSS()).toBe('"quote: \\" slash: \\\\ newline:\\n tab:\\t"');
   });
 
-  test('emits vector constructors', () => {
+  test('emits constant vectors as literals and others as constructors', () => {
     const vector = NWScriptExpression.vector([
       NWScriptExpression.constant(1, NWScriptDataType.FLOAT),
       NWScriptExpression.constant(2, NWScriptDataType.FLOAT),
       NWScriptExpression.constant(3, NWScriptDataType.FLOAT),
     ]);
-    expect(vector.toNSS()).toBe('Vector(1.0f, 2.0f, 3.0f)');
+    expect(vector.toNSS()).toBe('[1.0f, 2.0f, 3.0f]');
+    const mixed = NWScriptExpression.vector([
+      NWScriptExpression.variable('fX', NWScriptDataType.FLOAT),
+      NWScriptExpression.constant(2, NWScriptDataType.FLOAT),
+      NWScriptExpression.constant(-3, NWScriptDataType.FLOAT),
+    ]);
+    expect(mixed.toNSS()).toBe('Vector(fX, 2.0f, -3.0f)');
   });
 
   test('unknown values remain visibly invalid instead of becoming a valid literal', () => {

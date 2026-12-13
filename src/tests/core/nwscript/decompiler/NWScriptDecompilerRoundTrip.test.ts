@@ -29,21 +29,26 @@ const ACTION_TABLE = [
   'object GetObjectByTag(string sTag, int nNth=0);',
   'int GetLevel(int nClass, object oCreature=OBJECT_SELF);',
   'float IntToFloat(int nInteger);',
+  'void RevealMap(vector vPoint=[0.0,0.0,0.0], int nRadius=-1);',
+  'string GetModuleName();',
+  'int GetGlobalBoolean(string sIdentifier);',
   'object GetNearestCreature(int nFirstCriteriaType, int nFirstCriteriaValue, object oTarget=OBJECT_SELF, int nNth=1, int nSecondCriteriaType=-1, int nSecondCriteriaValue=-1);',
 ].join('\n');
 
 const TYPE: Record<string, NWScriptDataType> = {
   void: NWScriptDataType.VOID, int: NWScriptDataType.INTEGER, float: NWScriptDataType.FLOAT,
   string: NWScriptDataType.STRING, object: NWScriptDataType.OBJECT, action: NWScriptDataType.ACTION,
+  vector: NWScriptDataType.VECTOR,
 };
 
 let actionTable: NWScriptParser;
-let actionsMap: Record<number, { comment: string; name: string; type: NWScriptDataType; args: NWScriptDataType[]; defaults: (number | null)[] }>;
+let actionsMap: Record<number, { comment: string; name: string; type: NWScriptDataType; args: NWScriptDataType[]; defaults: (number | number[] | null)[] }>;
 
 /** Literal default of a parsed argument (`-1` parses as a negation of 1). */
-function defaultValue(node: any): number | null {
+function defaultValue(node: any): number | number[] | null {
   if (node === undefined) return null;
-  if (node.type === 'neg') return -(defaultValue(node.value) ?? 0);
+  if (node.type === 'neg') return -((defaultValue(node.value) as number) ?? 0);
+  if (node.type === 'array_literal') return node.elements.map((element: any) => defaultValue(element));
   return typeof node.value === 'number' ? node.value : null;
 }
 
@@ -260,6 +265,21 @@ describe('decompiler round trips', () => {
   test('a variable on its own is kept, as a for loop init', () => {
     const nss = roundTrip(`void main(){ int i = 1; for(i; i < 4; i++){ PrintInteger(i); } }`);
     expect(nss).toMatch(/for \((\w+); \(\1 < 4\)/);
+  });
+
+  test('a constant vector is a literal, not a Vector() call', () => {
+    const nss = roundTrip(`void main(){ RevealMap([1.0, 2.0, 3.0], -1); RevealMap(); }`);
+    expect(nss).toMatch(/RevealMap\(\[1\.0f, 2\.0f, 3\.0f\], -1\)/);
+  });
+
+  test('an else-if chain where every branch returns', () => {
+    const nss = roundTrip(`int StartingConditional(){
+      string s = GetModuleName();
+      if(s == "a"){ return GetGlobalBoolean("A"); }
+      else if(s == "b"){ return GetGlobalBoolean("B"); }
+      else { return 0; }
+    }`);
+    expect(nss).toMatch(/else/);
   });
 
   test('a switch on a call does not repeat the call', () => {

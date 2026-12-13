@@ -291,6 +291,16 @@ export class NWScriptExpression {
       }
 
       case NWScriptExpressionType.VECTOR:
+        // Three float constants are a vector literal; Vector() would compile to an action call.
+        // A literal cannot hold a negative number.
+        if (this.components.every(component =>
+          component.type === NWScriptExpressionType.CONSTANT &&
+          component.dataType === NWScriptDataType.FLOAT &&
+          typeof component.value === 'number' &&
+          !(component.value < 0 || Object.is(component.value, -0))
+        )) {
+          return `[${this.components.map(component => component.toNSS()).join(', ')}]`;
+        }
         return `Vector(${this.components.map(component => component.toNSS()).join(', ')})`;
 
       case NWScriptExpressionType.AGGREGATE:
