@@ -18,7 +18,7 @@ import { NWScriptLanguageService } from "@apps/forge/states/NWScriptLanguageServ
 import { LYTLanguageService } from "@apps/forge/states/LYTLanguageService";
 import { TXILanguageService } from "@apps/forge/states/TXILanguageService";
 import type { SemanticFunctionNode } from "@core/nwscript/compiler/ASTSemanticTypes";
-import { compileNssSource, resolveIncludesForNss } from "@apps/forge/helpers/ForgeNWScriptCompile";
+import { compileNssSource, getForgeScriptCompileTarget, resolveIncludesForNss } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import { compiledNcsOverrideRelativePath, GAME_OVERRIDE_DIR } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { decompileScriptWithLineMap } from "@core/nwscript/inspect/decompileScriptWithLineMap";
 import {
@@ -528,6 +528,7 @@ export class TabTextEditorState extends TabState {
       this.resolveIncludes(this.code, this.resolvedIncludes).then( (resolvedIncludes) => {
         this.resolvedIncludes = resolvedIncludes;
         try{
+          this.nwScriptParser.target = getForgeScriptCompileTarget();
           this.nwScriptParser.parseScript( [ [...this.resolvedIncludes.values()].join("\n"), this.code ].join("\n") );
           
           // Update local functions in the tokenizer for syntax highlighting

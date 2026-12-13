@@ -1100,6 +1100,24 @@ export function registerForgeCommands(): void {
   });
 
   registerCommand({
+    id: "forge.project.scriptCompileTarget.retail",
+    title: "Script Compile Target: Retail (match BioWare compiler)",
+    category: "Project",
+    keywords: ["nss", "ncs", "compiler", "target", "retail", "parity"],
+    when: () => hasProject() && ForgeState.project.scriptCompileTarget !== "retail",
+    run: () => ForgeState.project.setScriptCompileTarget("retail"),
+  });
+
+  registerCommand({
+    id: "forge.project.scriptCompileTarget.enhanced",
+    title: "Script Compile Target: Enhanced (compiler fixes)",
+    category: "Project",
+    keywords: ["nss", "ncs", "compiler", "target", "enhanced", "fixes"],
+    when: () => hasProject() && ForgeState.project.scriptCompileTarget !== "enhanced",
+    run: () => ForgeState.project.setScriptCompileTarget("enhanced"),
+  });
+
+  registerCommand({
     id: "forge.help.about",
     title: "About Forge",
     category: "Help",

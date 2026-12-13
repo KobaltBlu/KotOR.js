@@ -62,6 +62,7 @@ export * from "@core/nwscript/NWScriptOPCodes";
 export * from "@core/nwscript/format-nwscript-float";
 export * from "@core/nwscript/parseNcsInstruction";
 export * from "@core/nwscript/compiler/NWScriptCompiler";
+export * from "@core/nwscript/compiler/NWScriptCompileTarget";
 export * from "@core/nwscript/compiler/NWScriptParser";
 export * from "@core/nwscript/compiler/NWScriptASTCodeGen";
 export * from "@core/nwscript/decompiler/NWScriptDecompiler";

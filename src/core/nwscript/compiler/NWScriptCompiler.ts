@@ -22,6 +22,17 @@ import {
   CompilerCaseNode,
   CompilerDefaultNode,
 } from "@core/nwscript/compiler/CompilerNodeTypes";
+import {
+  getNWScriptCompilerQuirks,
+  normalizeNWScriptCompileTarget,
+  type NWScriptCompileTarget,
+  type NWScriptCompilerQuirks,
+} from "@core/nwscript/compiler/NWScriptCompileTarget";
+
+export interface NWScriptCompilerOptions {
+  /** Defaults to the target the parser analysed the program for, else `retail`. */
+  target?: NWScriptCompileTarget;
+}
 
 const NWEngineTypeUnaryTypeOffset = 0x10;
 const NWEngineTypeBinaryTypeOffset = 0x30;
@@ -96,6 +107,8 @@ export class NWScriptCompiler {
 
   program: CompilerProgramNode | null = null;
   basePointer = 0;
+  /** Bytes of script globals below BP (excludes the StartingConditional result slot). */
+  globalsBytes = 0;
   stackPointer = 0;
   log: any = [];
   scope: NWScriptScope;
@@ -125,12 +138,19 @@ export class NWScriptCompiler {
 
   private static readonly REL32_SENTINEL = 0x7fffffff;
 
-  constructor(ast: CompilerProgramNode){
+  /** Compile target (see {@link NWScriptCompileTarget}). */
+  readonly target: NWScriptCompileTarget;
+  /** Behaviour switches derived from {@link target}. */
+  readonly quirks: Readonly<NWScriptCompilerQuirks>;
+
+  constructor(ast: CompilerProgramNode, options: NWScriptCompilerOptions = {}){
 
     this.program = ast;
     this.scopes = [];
     this._silent = false;
     this.errors = [];
+    this.target = normalizeNWScriptCompileTarget(options.target ?? ast?.compileTarget);
+    this.quirks = getNWScriptCompilerQuirks(this.target);
 
   }
 
@@ -259,6 +279,7 @@ export class NWScriptCompiler {
 
   initializeCompiler(){
     this.basePointer = 0;
+    this.globalsBytes = 0;
     this.stackPointer = 0;
     this.scopes = [];
     this.scope = undefined as any;
@@ -433,20 +454,30 @@ export class NWScriptCompiler {
       }
     
       buffers.push( this.writeSAVEBP() );
+      // basePointer counts the entry's result slot for StartingConditional; only the globals are ours to pop.
+      const globalsBytes = this.basePointer - (returnInt ? 4 : 0);
+      this.globalsBytes = globalsBytes;
       if(returnInt){
         buffers.push( this.writeRSADD(NWCompileDataTypes.I) );
       }
       buffers.push( 
         this.writeJSR(
           this.getInstructionLength(OP_JSR) + 
+          ( returnInt ? this.getInstructionLength(OP_CPDOWNSP) + this.getInstructionLength(OP_MOVSP) : 0 ) +
           this.getInstructionLength(OP_RESTOREBP) + 
-          ( (this.basePointer > 0) ? this.getInstructionLength(OP_MOVSP) : 0 ) + 
+          ( (globalsBytes > 0) ? this.getInstructionLength(OP_MOVSP) : 0 ) + 
           this.getInstructionLength(OP_RETN)
         ) 
       );
+      if(returnInt){
+        // Copy the result down past the saved BP and the globals into the entry's slot, then drop it.
+        buffers.push( this.writeCPDOWNSP( -(globalsBytes + 12), 4 ) );
+        // Runs after the entry returns; the entry itself still starts with its result slot reserved.
+        buffers.push( this.writeMOVSP( -4, true ) );
+      }
       buffers.push( this.writeRESTOREBP() );
-      if(this.basePointer > 0){
-        buffers.push( this.writeMOVSP( -this.basePointer, true ) );
+      if(globalsBytes > 0){
+        buffers.push( this.writeMOVSP( -globalsBytes, true ) );
       }
       buffers.push( this.writeRETN() );
     }
@@ -550,15 +581,82 @@ export class NWScriptCompiler {
         case 'float':   return 4;
         case 'string':  return 4;
         case 'object':  return 4;
-        default:        return 4;
       }
+      const structName = this.getDatatypeStructName(datatype);
+      if(structName){
+        const size = this.getStructByteSize(structName);
+        if(size > 0) return size;
+      }
+      return 4;
     }
     throw 'Invalid datatype object ' + datatype;
   }
 
+  /** Script struct name carried by a datatype; engine types (which share struct's unary code) return undefined. */
+  private getDatatypeStructName( datatype?: any ): string | undefined {
+    if(!datatype || datatype.engine_type) return undefined;
+    return typeof datatype.struct == 'string' && datatype.struct.length ? datatype.struct : undefined;
+  }
+
+  /** Flattened stack size of a script struct: vectors are three floats, nested structs are inlined. */
+  private getStructByteSize( structName: string, seen: Set<string> = new Set() ): number {
+    if(seen.has(structName)) return 0;
+    const def: any = this.program?.structs?.find( (st: any) => st?.name == structName );
+    if(!def?.properties?.length) return 0;
+    seen.add(structName);
+    let size = 0;
+    for(const prop of def.properties){
+      const nested = this.getDatatypeStructName(prop.datatype);
+      if(nested){
+        size += this.getStructByteSize(nested, seen);
+      }else{
+        size += this.getDataTypeStackLength(prop.datatype);
+      }
+    }
+    seen.delete(structName);
+    return size;
+  }
+
+  /** Datatype of a comparison operand, as the compiler sees it. */
+  private getOperandDatatype( node: any ): any {
+    if(!node || typeof node != 'object') return undefined;
+    if(node.type == 'variable_reference' || node.type == 'variable'){
+      return node.datatype || node.variable_reference?.datatype;
+    }
+    try{
+      return this.getDataType(node);
+    }catch{
+      return node.datatype;
+    }
+  }
+
+  /**
+   * Byte size for an `EQUALTT`/`NEQUALTT` compare when both operands are vectors or script
+   * structs, else undefined (scalars and engine types use their own typed opcodes).
+   */
+  private getAggregateCompareSize( left: any, right: any ): number | undefined {
+    const leftDt = this.getOperandDatatype(left);
+    const rightDt = this.getOperandDatatype(right);
+    if(!leftDt || !rightDt) return undefined;
+    const leftStruct = this.getDatatypeStructName(leftDt);
+    const rightStruct = this.getDatatypeStructName(rightDt);
+    if(leftStruct || rightStruct){
+      if(leftStruct !== rightStruct) return undefined;
+      return this.getDataTypeStackLength(leftDt);
+    }
+    if(leftDt.value == 'vector' && rightDt.value == 'vector') return 12;
+    return undefined;
+  }
+
   /** STORE_STATE operand: BP-relative stack bytes (see CodeSTORE_STATE). */
+  /**
+   * Stack bytes a STORE_STATE saves: the current function's frame, i.e. its return slot,
+   * arguments and everything pushed since it was entered.
+   */
   private getStoreStateSpDepthBytes(): number {
-    return this.stackPointer;
+    const block: any = this.scope?.block;
+    if(!block || typeof block.frameBaseStackPointer !== 'number') return this.stackPointer;
+    return (this.stackPointer - block.frameBaseStackPointer) + this.getStatementDataTypeSize(block);
   }
 
   getStatementDataTypeSize( statement: any ){
@@ -654,8 +752,8 @@ export class NWScriptCompiler {
       if(value.type == 'function_call') return value.function_reference.returntype;
       if(value.type == 'add') return this.getDataType(value.left);
       if(value.type == 'sub') return this.getDataType(value.left);
-      if(value.type == 'mul') return this.getDataType(value.left);
-      if(value.type == 'div') return this.getDataType(value.left);
+      if(value.type == 'mul') return value.datatype || this.getDataType(value.left);
+      if(value.type == 'div') return value.datatype || this.getDataType(value.left);
       if(value.type == 'mod') return this.getDataType(value.left);
       if(value.type == 'xor') return this.getDataType(value.left);
       if(value.type == 'incor') return this.getDataType(value.left);
@@ -781,7 +879,7 @@ export class NWScriptCompiler {
                   buffers.push( this.compileLiteral( lit ) );
                 }else{
                   // fallback to stack copy if somehow not literal
-                  buffers.push( this.writeCPTOPSP( varRef.stackPointer - this.stackPointer, this.getDataTypeStackLength(statement.datatype) ) );
+                  buffers.push( this.writeCPTOPSP( this.getLocalStackOffset(varRef), this.getDataTypeStackLength(statement.datatype) ) );
                 }
               }else if(varRef.type == 'argument'){
                 const arg_stack_pointer = (this.stackPointer - this.scope.block.preStatementsStackPointer) + varRef.stackPointer;
@@ -790,7 +888,7 @@ export class NWScriptCompiler {
                 if(varRef.is_global){
                   buffers.push( this.writeCPTOPBP( varRef.stackPointer - this.basePointer, this.getDataTypeStackLength(statement.datatype) ) );
                 }else{
-                  buffers.push( this.writeCPTOPSP( varRef.stackPointer - this.stackPointer, this.getDataTypeStackLength(statement.datatype) ) );
+                  buffers.push( this.writeCPTOPSP( this.getLocalStackOffset(varRef), this.getDataTypeStackLength(statement.datatype) ) );
                 }
               }
 
@@ -833,7 +931,7 @@ export class NWScriptCompiler {
         if(isGlobal){
           buffers.push( this.writeCPDOWNBP( (varRef.stackPointer - this.basePointer) + propRef.offsetPointer, this.getDataTypeStackLength(statement.datatype) ) );
         }else{
-          buffers.push( this.writeCPDOWNSP( (varRef.stackPointer - this.stackPointer) + propRef.offsetPointer, this.getDataTypeStackLength(statement.datatype) ) );
+          buffers.push( this.writeCPDOWNSP( this.getLocalStackOffset(varRef) + propRef.offsetPointer, this.getDataTypeStackLength(statement.datatype) ) );
         }
       }else{
         const varRef = left.variable_reference;
@@ -841,10 +939,10 @@ export class NWScriptCompiler {
         if(varRef.is_global){
           buffers.push( this.writeCPDOWNBP( (varRef.stackPointer - this.basePointer), this.getDataTypeStackLength(statement.datatype) ) );
         }else{
-          buffers.push( this.writeCPDOWNSP( (varRef.stackPointer - this.stackPointer), this.getDataTypeStackLength(statement.datatype) ) );
+          buffers.push( this.writeCPDOWNSP( this.getLocalStackOffset(varRef), this.getDataTypeStackLength(statement.datatype) ) );
         }
       }
-      if(!this.getCurrentScope()?.consumingValue){
+      if(this.isValueDiscarded(statement)){
         buffers.push( this.writeMOVSP( -this.getDataTypeStackLength(statement.datatype) ) );
       }
     }
@@ -913,7 +1011,7 @@ export class NWScriptCompiler {
         if(varRef.is_global){
           buffers.push(this.writeCPTOPBP(varRef.stackPointer - this.basePointer, ds));
         }else{
-          buffers.push(this.writeCPTOPSP(varRef.stackPointer - this.stackPointer, ds));
+          buffers.push(this.writeCPTOPSP(this.getLocalStackOffset(varRef), ds));
         }
         buffers.push(this.compileStatement(statement.right) as Uint8Array);
 
@@ -975,9 +1073,9 @@ export class NWScriptCompiler {
     if(varRef.is_global){
       buffers.push(this.writeCPDOWNBP(varRef.stackPointer - this.basePointer, ds));
     }else{
-      buffers.push(this.writeCPDOWNSP(varRef.stackPointer - this.stackPointer, ds));
+      buffers.push(this.writeCPDOWNSP(this.getLocalStackOffset(varRef), ds));
     }
-    if(!this.getCurrentScope()?.consumingValue){
+    if(this.isValueDiscarded(statement)){
       buffers.push(this.writeMOVSP(-ds));
     }
     return concatBuffers(buffers);
@@ -995,12 +1093,21 @@ export class NWScriptCompiler {
     if(isGlobal){
       buffers.push(this.writeCPDOWNBP((varRef.stackPointer - this.basePointer) + propRef.offsetPointer, ds));
     }else{
-      buffers.push(this.writeCPDOWNSP((varRef.stackPointer - this.stackPointer) + propRef.offsetPointer, ds));
+      buffers.push(this.writeCPDOWNSP(this.getLocalStackOffset(varRef) + propRef.offsetPointer, ds));
     }
-    if(!this.getCurrentScope()?.consumingValue){
+    if(this.isValueDiscarded(statement)){
       buffers.push(this.writeMOVSP(-ds));
     }
     return concatBuffers(buffers);
+  }
+
+  /**
+   * An assignment or ++/-- leaves its value on the stack. Only a statement of its own drops it;
+   * used inside an expression (`(j = F()) >= 0`, `x = i++`) the value is the operand.
+   */
+  private isValueDiscarded( statement: any ): boolean {
+    if(this.getCurrentScope()?.consumingValue) return false;
+    return statement?.statement_context === 'statement';
   }
 
   // Normalize an engine constant into a literal node the emitter understands.
@@ -1068,6 +1175,27 @@ export class NWScriptCompiler {
   }
 
   /**
+   * Stack-relative offset of a local or parameter for CPTOPSP / CPDOWNSP / INCISP / DECISP.
+   * Parameters sit below the function's locals, so they are reached from the block's starting depth.
+   */
+  getLocalStackOffset( varRef: any ): number {
+    if(varRef?.type == 'argument'){
+      return -((this.stackPointer - this.scope.block.preStatementsStackPointer) + varRef.stackPointer);
+    }
+    const offset = varRef.stackPointer - this.stackPointer;
+    if(offset >= 0){
+      // Only reachable on the enhanced target, where each case's locals are popped when it ends.
+      this.errors.push({
+        type: 'compile',
+        message: `[${varRef.name ?? 'variable'}] is not on the stack here; it was declared in an earlier case of this switch`,
+        statement: varRef,
+        offender: varRef,
+      });
+    }
+    return offset;
+  }
+
+  /**
    * Compile a struct property statement
    *
    * This is used when accessing a property of a struct
@@ -1083,13 +1211,13 @@ export class NWScriptCompiler {
       const propRef = statement.property_reference;
       const propOffset = propRef.offsetPointer;
       const propSize = this.getDataTypeStackLength(propRef.datatype);
-      const structDataLength = varRef.struct_reference?.structDataLength || 0;
-      //propRef.datatype.value == 'vector'
+      // A vector component reads like a struct field of a 12-byte vector.
+      const structDataLength = varRef.struct_reference?.structDataLength || this.getDataTypeStackLength(varRef.datatype) || 0;
       if(varRef.is_global){
         const offset = (varRef.stackPointer - this.basePointer);
         buffers.push( this.writeCPTOPBP( offset, structDataLength ) );
       }else{
-        const offset = (varRef.stackPointer - this.stackPointer);
+        const offset = this.getLocalStackOffset(varRef);
         buffers.push( this.writeCPTOPSP( offset, structDataLength ) );
       }
       buffers.push( this.writeDESTRUCT( structDataLength, propOffset, propSize ) );
@@ -1160,6 +1288,7 @@ export class NWScriptCompiler {
     
     //store the position of the stack pointer so it can be restored at the end of this block
     const storeSP = this.stackPointer;
+    (block as any).frameBaseStackPointer = storeSP;
 
     //byte offset to the start of this function block
     block.block_start = this.scope.bytes_written;
@@ -1279,7 +1408,7 @@ export class NWScriptCompiler {
         if(arg_ref.datatype.value == 'action'){
           buffers.push(
             this.writeSTORE_STATE(
-              this.basePointer,
+              this.globalsBytes,
               this.getStoreStateSpDepthBytes(),
             ),
           );
@@ -1372,7 +1501,7 @@ export class NWScriptCompiler {
           if(varRef.is_global){
             buffers.push( this.writeCPTOPBP( varRef.stackPointer - this.basePointer, dtSize ) );
           }else{
-            buffers.push( this.writeCPTOPSP( varRef.stackPointer - this.stackPointer, dtSize ) );
+            buffers.push( this.writeCPTOPSP( this.getLocalStackOffset(varRef), dtSize ) );
           }
         }else if(typeof statement.left?.stackPointer === 'number'){
           buffers.push( this.writeCPTOPSP( statement.left.stackPointer - this.stackPointer, dtSize ) );
@@ -1521,7 +1650,7 @@ export class NWScriptCompiler {
           if(varRef.is_global){
             buffers.push( this.writeCPTOPBP( varRef.stackPointer - this.basePointer, dtSize ) );
           }else{
-            buffers.push( this.writeCPTOPSP( varRef.stackPointer - this.stackPointer, dtSize ) );
+            buffers.push( this.writeCPTOPSP( this.getLocalStackOffset(varRef), dtSize ) );
           }
         }else if(typeof statement.left?.stackPointer === 'number'){
           buffers.push( this.writeCPTOPSP( statement.left.stackPointer - this.stackPointer, dtSize ) );
@@ -1536,7 +1665,15 @@ export class NWScriptCompiler {
             buffers.push( this.writeJZ(R) );
             buffers.push( this.writeCPTOPSP(-4) );
             logicalOrJZRightSite = this.bytesWritten;
-            buffers.push( this.writeJZ(R) );
+            if(this.quirks.logicalOrDeadJz){
+              // Retail: JZ on a copy of a true value is never taken, so rhs always runs.
+              buffers.push( this.writeJZ(R) );
+            }else{
+              // Enhanced: jump straight to LOGORII with lhs and its true copy on the stack.
+              buffers.push( this.writeJMP(R) );
+              // rhs is reached only from the first JZ, which already popped its copy.
+              this.stackPointer -= 4;
+            }
             statement.jz_1 = this.scope.bytes_written;
             this.enqueueRel32BranchFixup(logicalOrJZLeftSite, this.bytesWritten);
           }
@@ -1558,7 +1695,19 @@ export class NWScriptCompiler {
       if(!lUnary && rUnary === NWCompileDataTypes.I) lUnary = NWCompileDataTypes.I;
       if(!rUnary && lUnary === NWCompileDataTypes.I) rUnary = NWCompileDataTypes.I;
 
-      if(statement.operator.value == '=='){
+      const aggregateCompareSize =
+        (statement.operator.value == '==' || statement.operator.value == '!=')
+          ? this.getAggregateCompareSize(statement.left, statement.right)
+          : undefined;
+
+      if(aggregateCompareSize !== undefined){
+        // Vectors and structs compare field by field: EQUALTT/NEQUALTT with the operand size.
+        buffers.push(
+          statement.operator.value == '=='
+            ? this.writeEQUAL(NWCompileDataTypes.TT, aggregateCompareSize)
+            : this.writeNEQUAL(NWCompileDataTypes.TT, aggregateCompareSize)
+        );
+      }else if(statement.operator.value == '=='){
         if(lUnary == NWCompileDataTypes.I && rUnary == NWCompileDataTypes.I){
           buffers.push( this.writeEQUAL(NWCompileDataTypes.II) );
         }else if(lUnary == NWCompileDataTypes.F && rUnary == NWCompileDataTypes.F){
@@ -1575,7 +1724,11 @@ export class NWScriptCompiler {
             if(engine_type_left == engine_type_right){
               const engine_type_index = engine_type_left - 0x10;
               buffers.push( this.writeEQUAL(NWEngineTypeBinaryTypeOffset + engine_type_index) );
+            }else{
+              this.reportUnsupportedCompare('EQUAL', statement);
             }
+          }else{
+            this.reportUnsupportedCompare('EQUAL', statement);
           }
         }
       }else if(statement.operator.value == '!='){
@@ -1595,7 +1748,11 @@ export class NWScriptCompiler {
             if(engine_type_left == engine_type_right){
               const engine_type_index = engine_type_left - 0x10;
               buffers.push( this.writeNEQUAL(NWEngineTypeBinaryTypeOffset + engine_type_index) );
+            }else{
+              this.reportUnsupportedCompare('NEQUAL', statement);
             }
+          }else{
+            this.reportUnsupportedCompare('NEQUAL', statement);
           }
         }
       }else if(statement.operator.value == '&&'){
@@ -1700,7 +1857,11 @@ export class NWScriptCompiler {
         const sp_cache = this.stackPointer;
 
         for(let j = 0; j < ifelse.statements.length; j++){
-          buffers.push( this.compileStatement( ifelse.statements[j] ) as Uint8Array );
+          const stmt = ifelse.statements[j];
+          if(stmt && typeof stmt === 'object'){
+            stmt.statement_context = 'statement';
+          }
+          buffers.push( this.compileStatement( stmt ) as Uint8Array );
         }
 
         const sp_offset = this.stackPointer - sp_cache;
@@ -1783,45 +1944,72 @@ export class NWScriptCompiler {
       const fenceJmpSite = this.bytesWritten;
       buffers.push( this.writeJMP( 0x7FFFFFFF ) );
 
-      const caseBodyAbsPcs: number[] = [];
+      const caseBodyAbsPcs: number[] = new Array(statement.cases.length);
+      const switchBodySP = statement.preStatementsSPCache;
+      /** Enhanced: a body's locals leave scope with it, so the next body starts from the switch's depth. */
+      const popBodyLocals = () => {
+        const bodyLocalBytes = this.stackPointer - switchBodySP;
+        if(!this.quirks.jumpsLeaveLocals && bodyLocalBytes > 0){
+          buffers.push( this.writeMOVSP( -bodyLocalBytes ) );
+        }
+      };
+
+      let defaultEntryPc = 0;
+      const compileDefaultBody = () => {
+        const _default = statement.default;
+        defaultEntryPc = this.bytesWritten;
+        _default.block_start = this.scope.bytes_written;
+        for(let i = 0; i < _default.statements.length; i++){
+          const stmt = _default.statements[i];
+          if(stmt && typeof stmt === 'object'){
+            stmt.statement_context = 'statement';
+          }
+          buffers.push( this.compileStatement( stmt ) as Uint8Array );
+        }
+        popBodyLocals();
+        _default.block_end = this.scope.bytes_written;
+      };
+
+      /** Bodies are laid out in source order, so a `default` written between cases sits between them. */
+      const defaultIndex = has_default
+        ? Math.min(Math.max(statement.defaultIndex ?? statement.cases.length, 0), statement.cases.length)
+        : -1;
       for(let i = 0; i < statement.cases.length; i++){
+        if(i === defaultIndex) compileDefaultBody();
         const _case = statement.cases[i];
-        caseBodyAbsPcs.push(this.bytesWritten);
+        caseBodyAbsPcs[i] = this.bytesWritten;
         _case.block_start = this.scope.bytes_written;
 
         for(let j = 0; j < _case.statements.length; j++){
-          buffers.push( this.compileStatement( _case.statements[j] ) as Uint8Array );
+          const stmt = _case.statements[j];
+          if(stmt && typeof stmt === 'object'){
+            stmt.statement_context = 'statement';
+          }
+          buffers.push( this.compileStatement( stmt ) as Uint8Array );
         }
+        popBodyLocals();
 
         if(!_case.fallthrough){
-          /** Last explicit case exit before MOVSP skips redundant jmp when no default (nwn merges into MOVSP). */
-          const elideExitJmp = !has_default && i === statement.cases.length - 1;
-          if(!elideExitJmp){
-            const jmpSite = this.bytesWritten;
-            buffers.push( this.writeJMP( 0x7FFFFFFF ) );
-            exitJumpsToCleanup.push(jmpSite);
-          }
+          /** Every break emits its JMP, even the last body's, where it lands on the very next instruction. */
+          const jmpSite = this.bytesWritten;
+          buffers.push( this.writeJMP( 0x7FFFFFFF ) );
+          exitJumpsToCleanup.push(jmpSite);
         }
 
         _case.block_end = this.scope.bytes_written;
       }
-
-      let defaultEntryPc = 0;
-      if(has_default){
-        const _default = statement.default;
-        defaultEntryPc = this.bytesWritten;
-        _default.block_start = this.scope.bytes_written;
-
-        for(let i = 0; i < _default.statements.length; i++){
-          buffers.push( this.compileStatement( _default.statements[i] ) as Uint8Array );
-        }
-
-        /** Default sits immediately before shared MOVSP; nwn omits jmp-to-next-instruction tail. */
-
-        _default.block_end = this.scope.bytes_written;
-      }
+      if(defaultIndex === statement.cases.length) compileDefaultBody();
 
       statement.block_end = this.scope.bytes_written;
+
+      /**
+       * Locals still counted in the switch body are popped here, where only falling off the last
+       * body arrives. Every exit jumps past this pop (retail leaves those locals on the stack).
+       */
+      const switchLocalBytes = this.stackPointer - switchBodySP;
+      if(switchLocalBytes > 0){
+        buffers.push( this.writeMOVSP( -switchLocalBytes ) );
+      }
 
       const exitCleanupPc = this.bytesWritten;
       const pendingBreaks = statement.pendingSwitchBreakJmpSites as number[] | undefined;
@@ -2069,21 +2257,6 @@ export class NWScriptCompiler {
     return concatBuffers(buffers);
   }
 
-  /** Switch discriminants still live (nested after target loop until shared MOVSP). `continue` → loop increment. */
-  private sumAliveSwitchDiscriminatorBytesAfterLoop(activeLoop: NWScriptNestedState): number {
-    const nests = this.scope.nested_states;
-    const loopIdx = nests.indexOf(activeLoop);
-    if (loopIdx < 0) return 0;
-    let sum = 0;
-    for (let i = loopIdx + 1; i < nests.length; i++) {
-      const st = nests[i].statement;
-      if (st?.type === 'switch') {
-        sum += typeof st.discriminatorStackBytes === 'number' ? st.discriminatorStackBytes : 4;
-      }
-    }
-    return sum;
-  }
-
   compileContinue( statement: CompilerContinueNode ){
     const buffers: Uint8Array[] = [];
     if(statement.type !== 'continue'){
@@ -2094,12 +2267,9 @@ export class NWScriptCompiler {
     const active_loop = this.scope.getTopContinueableNestedState();
     if(active_loop){
       const lp = active_loop.statement.preStatementsSPCache;
-      const keptSwitchTemps =
-        lp !== undefined && typeof lp === 'number'
-          ? this.sumAliveSwitchDiscriminatorBytesAfterLoop(active_loop)
-          : 0;
       const rawOffset = lp !== undefined && typeof lp === 'number' ? this.stackPointer - lp : 0;
-      const stackOffset = Math.max(0, rawOffset - keptSwitchTemps);
+      // Retail's continue is a bare JMP; enhanced pops everything pushed since the loop began.
+      const stackOffset = this.quirks.jumpsLeaveLocals ? 0 : Math.max(0, rawOffset);
       if(stackOffset){
         buffers.push( this.writeMOVSP( -stackOffset ) );
         //return the stack pointer to it's previous state so that the outer loop is not affected
@@ -2145,7 +2315,8 @@ export class NWScriptCompiler {
     const target = this.scope.getTopBreakableLoopOrSwitch();
     if(target){
       const stackOffset = this.stackPointer - target.statement.preStatementsSPCache;
-      if(stackOffset > 0){
+      // Retail's break is a bare JMP; enhanced pops everything pushed since the loop or switch began.
+      if(stackOffset > 0 && !this.quirks.jumpsLeaveLocals){
         buffers.push( this.writeMOVSP( -stackOffset ) );
         this.stackPointer += stackOffset;
       }else if(stackOffset < 0){
@@ -2210,25 +2381,25 @@ export class NWScriptCompiler {
         if(!statement.postfix){
           buffers.push( 
             this.writeINCISP( 
-              varRef.stackPointer - this.stackPointer
+              this.getLocalStackOffset(varRef)
             ) 
           );
         }
         buffers.push( 
           this.writeCPTOPSP(
-            varRef.stackPointer - this.stackPointer,
+            this.getLocalStackOffset(varRef),
             this.getDataTypeStackLength(varRef.datatype)
           )
         );
         if(statement.postfix){
           buffers.push( 
             this.writeINCISP( 
-              varRef.stackPointer - this.stackPointer
+              this.getLocalStackOffset(varRef)
             ) 
           );
         }
       }
-      if(!this.getCurrentScope()?.consumingValue){
+      if(this.isValueDiscarded(statement)){
         buffers.push( this.writeMOVSP( -this.getDataTypeStackLength(statement.variable_reference.datatype) ) );
       }
     }
@@ -2262,23 +2433,23 @@ export class NWScriptCompiler {
         if(!statement.postfix){
           buffers.push( 
             this.writeDECISP( 
-              varRef.stackPointer - this.stackPointer 
+              this.getLocalStackOffset(varRef) 
             ) 
           );
         }
         buffers.push( this.writeCPTOPSP(
-          varRef.stackPointer - this.stackPointer,
+          this.getLocalStackOffset(varRef),
           this.getDataTypeStackLength(varRef.datatype)
         ) );
         if(statement.postfix){
           buffers.push( 
             this.writeDECISP( 
-              varRef.stackPointer - this.stackPointer
+              this.getLocalStackOffset(varRef)
             ) 
           );
         }
       }
-      if(!this.getCurrentScope()?.consumingValue){
+      if(this.isValueDiscarded(statement)){
         buffers.push( this.writeMOVSP( -this.getDataTypeStackLength(statement.variable_reference.datatype) ) );
       }
     }
@@ -2537,28 +2708,40 @@ export class NWScriptCompiler {
     return buffer; 
   }
 
-  writeEQUAL( type = 0x20 ){
-    const buffer = allocBuffer(this.getInstructionLength(OP_EQUAL));
-    buffer.writeInt8(OP_EQUAL, 0);
-    buffer.writeInt8(type, 1);
-    this.stackPointer += 4;//Increase by size of return value
-    this.stackPointer -= (4 * 2);//Decrease by size of both operands
-    this.opcodeDebug('OP_EQUAL', buffer);
-    this.scopeAddBytesWritten(buffer.length);
-    this.addBytesWritten(buffer.length);
-    return buffer; 
+  /** EQUAL: typed compare; `TT` (vector/struct) carries a 16-bit operand size after the type byte. */
+  writeEQUAL( type = 0x20, structSize = 0 ){
+    return this.writeEqualityOp(OP_EQUAL, 'OP_EQUAL', type, structSize);
   }
 
-  writeNEQUAL( type = 0x20 ){
-    const buffer = allocBuffer(this.getInstructionLength(OP_NEQUAL));
-    buffer.writeInt8(OP_NEQUAL, 0);
+  /** NEQUAL: typed compare; `TT` (vector/struct) carries a 16-bit operand size after the type byte. */
+  writeNEQUAL( type = 0x20, structSize = 0 ){
+    return this.writeEqualityOp(OP_NEQUAL, 'OP_NEQUAL', type, structSize);
+  }
+
+  private writeEqualityOp( opcode: number, debugName: string, type: number, structSize: number ){
+    const isTT = type == NWCompileDataTypes.TT;
+    const buffer = allocBuffer(this.getInstructionLength(opcode) + (isTT ? 2 : 0));
+    buffer.writeInt8(opcode, 0);
     buffer.writeInt8(type, 1);
+    if(isTT){
+      buffer.writeUInt16BE(structSize, 2);
+    }
+    const operandBytes = isTT ? structSize : 4;
     this.stackPointer += 4;//Increase by size of return value
-    this.stackPointer -= (4 * 2);//Decrease by size of both operands
-    this.opcodeDebug('OP_NEQUAL', buffer);
+    this.stackPointer -= (operandBytes * 2);//Decrease by size of both operands
+    this.opcodeDebug(debugName, buffer);
     this.scopeAddBytesWritten(buffer.length);
     this.addBytesWritten(buffer.length);
-    return buffer; 
+    return buffer;
+  }
+
+  private reportUnsupportedCompare( opName: string, statement: any ){
+    this.errors.push({
+      type: 'compile',
+      message: `Unsupported ${opName} operand types`,
+      statement,
+      offender: statement?.right,
+    });
   }
 
   writeGEQ( type = 0x20 ){
@@ -2712,7 +2895,7 @@ export class NWScriptCompiler {
     if(type == NWCompileDataTypes.FV){ this.stackPointer += 12; this.stackPointer -= (4  + 12); }
     this.opcodeDebug('OP_DIV', buffer);
     this.scopeAddBytesWritten(buffer.length);
-    this.bytesWritten += buffer.length;
+    this.addBytesWritten(buffer.length);
     return buffer;
   }
 
@@ -2735,7 +2918,7 @@ export class NWScriptCompiler {
     //SP remains unchanged because both the return value and the operand cosumed are of the same length
     this.opcodeDebug('OP_NEG', buffer);
     this.scopeAddBytesWritten(buffer.length);
-    this.bytesWritten += buffer.length;
+    this.addBytesWritten(buffer.length);
     return buffer;
   }
 

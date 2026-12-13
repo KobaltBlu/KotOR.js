@@ -138,6 +138,8 @@ export interface SwitchNode {
   condition: ExpressionNode;
   cases: CaseNode[];
   default: DefaultNode | null;
+  /** Number of cases written before `default`, so codegen keeps the source layout. */
+  defaultIndex?: number;
   source: SourceInfo;
 }
 

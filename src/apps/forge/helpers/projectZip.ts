@@ -9,6 +9,7 @@
 import { zipSync, unzipSync } from "fflate";
 import { ProjectType } from "@apps/forge/enum/ProjectType";
 import { ProjectSettings } from "@apps/forge/interfaces/ProjectSettings";
+import { normalizeNWScriptCompileTarget } from "@core/nwscript/compiler/NWScriptCompileTarget";
 import { resolveProjectGame } from "@apps/forge/helpers/projectCreateOptions";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
@@ -125,6 +126,7 @@ function parseSettingsJson(bytes: Uint8Array): ProjectSettings | undefined {
       open_files: Array.isArray(raw.open_files)
         ? (raw.open_files.map((f) => String(f)) as ProjectSettings["open_files"])
         : ([] as ProjectSettings["open_files"]),
+      script_compile_target: normalizeNWScriptCompileTarget(raw.script_compile_target),
     };
   } catch {
     return undefined;

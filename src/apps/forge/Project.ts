@@ -24,6 +24,11 @@ declare const dialog: any;
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
 import { ProjectSettings } from "@apps/forge/interfaces/ProjectSettings";
+import {
+  DEFAULT_NWSCRIPT_COMPILE_TARGET,
+  normalizeNWScriptCompileTarget,
+  type NWScriptCompileTarget,
+} from "@core/nwscript/compiler/NWScriptCompileTarget";
 import { ForgeArea } from "@apps/forge/module-editor/ForgeArea";
 import { ForgeModule } from "@apps/forge/module-editor/ForgeModule";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
@@ -371,6 +376,7 @@ export class Project {
       this.settings = DeepObject.Merge(defaults, this.settings);
       // The game is the engine's name for it; older projects saved a number.
       this.settings.game = resolveProjectGame(this.settings.game);
+      this.settings.script_compile_target = normalizeNWScriptCompileTarget(this.settings.script_compile_target);
 
       const rawOpen = Array.isArray(this.settings.open_files)
         ? (this.settings.open_files as unknown[]).filter((entry) => typeof entry === 'string') as string[]
@@ -821,6 +827,18 @@ export class Project {
     return;
   }
 
+  /** NWScript compile target used by the script editor and bulk compile. */
+  get scriptCompileTarget(): NWScriptCompileTarget {
+    return normalizeNWScriptCompileTarget(this.settings?.script_compile_target);
+  }
+
+  async setScriptCompileTarget(target: NWScriptCompileTarget): Promise<void> {
+    const next = normalizeNWScriptCompileTarget(target);
+    if(this.settings.script_compile_target === next) return;
+    this.settings.script_compile_target = next;
+    await this.saveSettings();
+  }
+
   async saveSettings(){
     if(!await ProjectFileSystem.exists(`${DIR_FORGE}`)){
       await ProjectFileSystem.mkdir(`${DIR_FORGE}`, { recursive: false });
@@ -849,4 +867,5 @@ const defaults: any = {
     open: false
   },
   open_files: [],
+  script_compile_target: DEFAULT_NWSCRIPT_COMPILE_TARGET,
 }

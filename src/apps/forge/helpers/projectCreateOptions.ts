@@ -8,6 +8,7 @@
 
 import { ProjectType } from "@apps/forge/enum/ProjectType";
 import { ProjectSettings } from "@apps/forge/interfaces/ProjectSettings";
+import { DEFAULT_NWSCRIPT_COMPILE_TARGET } from "@core/nwscript/compiler/NWScriptCompileTarget";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 export type ProjectStorageMode = "virtual" | "local";
@@ -53,5 +54,6 @@ export function newProjectSettings(name: string, game?: GameEngineType | string)
     type: ProjectType.OTHER,
     module_editor: { open: false },
     open_files: [],
+    script_compile_target: DEFAULT_NWSCRIPT_COMPILE_TARGET,
   };
 }
