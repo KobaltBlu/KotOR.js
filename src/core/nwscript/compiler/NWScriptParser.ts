@@ -346,8 +346,15 @@ export class NWScriptParser {
 
   parseAST(script: string): ProgramNode | undefined {
     try{
+      const quirks = getNWScriptCompilerQuirks(this.target);
       const hp = new NWScriptASTBuilder(script, {
         engineTypes: this.engine_types.map((t) => ({ name: t.name, unary: t.datatype.unary })),
+        lexer: {
+          onlyNewlineEscape: quirks.onlyNewlineEscape,
+          skipUnknownCharacters: quirks.skipUnknownCharacters,
+          breakMatchesPrefix: quirks.breakMatchesPrefix,
+          retailKeywordsOnly: quirks.retailKeywordsOnly,
+        },
       });
       return hp.parseAST();
     }catch(e: any){
@@ -566,16 +573,17 @@ export class NWScriptParser {
         }
         if(value.type == 'argument') return value.datatype?.value;
         if(value.type == 'function_call') return value.function_reference?.returntype?.value;
-        if(value.type == 'add') return this.getValueDataType(value.left);
-        if(value.type == 'sub') return this.getValueDataType(value.left);
+        if(value.type == 'add') return value.datatype?.value || this.getValueDataType(value.left);
+        if(value.type == 'sub') return value.datatype?.value || this.getValueDataType(value.left);
         if(value.type == 'mul') return value.datatype?.value || this.getValueDataType(value.left);
-        if(value.type == 'div') return this.getValueDataType(value.left);
-        if(value.type == 'mod') return this.getValueDataType(value.left);
-        if(value.type == 'xor') return this.getValueDataType(value.left);
-        if(value.type == 'incor') return this.getValueDataType(value.left);
-        if(value.type == 'booland') return this.getValueDataType(value.left);
-        if(value.type == 'shift') return this.getValueDataType(value.left);
+        if(value.type == 'div') return value.datatype?.value || this.getValueDataType(value.left);
+        if(value.type == 'mod') return value.datatype?.value || this.getValueDataType(value.left);
+        if(value.type == 'xor') return value.datatype?.value || this.getValueDataType(value.left);
+        if(value.type == 'incor') return value.datatype?.value || this.getValueDataType(value.left);
+        if(value.type == 'booland') return value.datatype?.value || this.getValueDataType(value.left);
+        if(value.type == 'shift') return value.datatype?.value || this.getValueDataType(value.left);
         if(value.type == 'compare') return value.datatype?.value;
+        if(value.type == 'conditional') return value.datatype?.value;
         if(value.type == 'not') return this.getValueDataType(value.value);
         if(value.type == 'neg') return this.getValueDataType(value.value);
         if(value.type == 'comp') return this.getValueDataType(value.value);
@@ -600,16 +608,17 @@ export class NWScriptParser {
         if(value.type == 'variable_reference') { return value.datatype?.unary || value?.variable_reference?.datatype?.unary; }
         if(value.type == 'argument') return value.datatype?.unary;
         if(value.type == 'function_call') return value.function_reference?.returntype?.unary;
-        if(value.type == 'add') return this.getValueDataTypeUnary(value.left);
-        if(value.type == 'sub') return this.getValueDataTypeUnary(value.left);
+        if(value.type == 'add') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.left);
+        if(value.type == 'sub') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.left);
         if(value.type == 'mul') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.left);
-        if(value.type == 'div') return this.getValueDataTypeUnary(value.left);
-        if(value.type == 'mod') return this.getValueDataTypeUnary(value.left);
-        if(value.type == 'xor') return this.getValueDataTypeUnary(value.left);
-        if(value.type == 'incor') return this.getValueDataTypeUnary(value.left);
-        if(value.type == 'booland') return this.getValueDataTypeUnary(value.left);
-        if(value.type == 'shift') return this.getValueDataTypeUnary(value.left);
+        if(value.type == 'div') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.left);
+        if(value.type == 'mod') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.left);
+        if(value.type == 'xor') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.left);
+        if(value.type == 'incor') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.left);
+        if(value.type == 'booland') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.left);
+        if(value.type == 'shift') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.left);
         if(value.type == 'compare') return value.datatype?.unary;
+        if(value.type == 'conditional') return value.datatype?.unary;
         if(value.type == 'not') return this.getValueDataTypeUnary(value.value);
         if(value.type == 'neg') return this.getValueDataTypeUnary(value.value);
         if(value.type == 'comp') return this.getValueDataTypeUnary(value.value);
@@ -638,6 +647,8 @@ export class NWScriptParser {
         return value.function_reference?.returntype;
       case 'assign':
         return this.getValueDataTypeNode(value.right);
+      case 'conditional':
+        return value.datatype;
     }
     return undefined;
   }
@@ -674,6 +685,31 @@ export class NWScriptParser {
     const leftUnary = this.getValueDataTypeUnary(left);
     const rightUnary = this.getValueDataTypeUnary(right);
     return leftUnary === rightUnary && leftUnary >= 0x10 && leftUnary <= 0x1F;
+  }
+
+  /** if / while / for / switch conditions must be ints. */
+  requireIntCondition( what: string, statement: any, condition: any ): void {
+    const type = this.getValueDataType(condition);
+    if(type != 'int'){
+      this.throwError(`The condition of ${what} must be an int, not [${this.describeValueType(condition)}]`, statement, condition);
+    }
+  }
+
+  /**
+   * A case label is an int literal or a named int constant (constants stand for their literal),
+   * optionally negated.
+   */
+  isCaseLabel( value: any ): boolean {
+    if(value?.type == 'neg') value = value.value;
+    if(!value || typeof value != 'object') return false;
+    if(value.type == 'literal') return value.datatype?.value == 'int';
+    if(value.type == 'variable_reference'){
+      const ref = value.variable_reference;
+      if(!ref || ref.datatype?.value != 'int') return false;
+      if(ref.is_engine_constant) return true;
+      return !!ref.is_const && ref.value?.type == 'literal';
+    }
+    return false;
   }
 
   isValueLiteral( value: any = null ){
@@ -948,6 +984,9 @@ export class NWScriptParser {
     this.program.structs.push(semanticNode);
     this.scope.addVariable(semanticNode);
     semanticNode.properties = statement.properties.map( p => this.parsePropertyNode(p) as SemanticStructPropertyNode );
+    if(!semanticNode.properties.length){
+      this.throwError(`Struct [${statement.name}] has no fields`, statement, statement);
+    }
     return semanticNode;
   }
 
@@ -1134,6 +1173,14 @@ export class NWScriptParser {
     if(!!inner && typeof inner == 'object' && inner.type == 'literal'){
       semanticNode.value = this.parseASTStatement(inner);
     }
+    // Int literals are 32 bits. Values past INT_MAX that still fit in 32 bits (0xFFFFFFFF) wrap.
+    if(semanticNode.datatype?.value == 'int' && typeof semanticNode.value == 'number'){
+      if(!Number.isInteger(semanticNode.value) || semanticNode.value > 0xFFFFFFFF){
+        this.throwError(`Integer literal ${semanticNode.value} does not fit in 32 bits`, semanticNode, semanticNode);
+      }else{
+        semanticNode.value = semanticNode.value | 0;
+      }
+    }
     return semanticNode;
   }
 
@@ -1191,6 +1238,7 @@ export class NWScriptParser {
     const semanticNode = Object.assign({}, statement) as SemanticIfNode;
     if(!!semanticNode.condition && typeof semanticNode.condition == 'object'){
       semanticNode.condition = this.parseASTStatement(semanticNode.condition);
+      this.requireIntCondition('if', semanticNode, semanticNode.condition);
     }
 
     this.beginScope();
@@ -1211,6 +1259,7 @@ export class NWScriptParser {
     this.beginScope();
     if(!!semanticNode.condition && typeof semanticNode.condition == 'object'){
       semanticNode.condition = this.parseASTStatement(semanticNode.condition);
+      this.requireIntCondition('else if', semanticNode, semanticNode.condition);
     }
     
     semanticNode.statements = statement.statements?.map(s => this.parseASTStatement(s)) || [];
@@ -1240,6 +1289,7 @@ export class NWScriptParser {
     this.beginScope();
     if(!!semanticNode.condition && typeof semanticNode.condition == 'object'){
       semanticNode.condition = this.parseASTStatement(semanticNode.condition);
+      this.requireIntCondition('while', semanticNode, semanticNode.condition);
     }
 
     semanticNode.statements = statement.statements?.map(s => this.parseASTStatement(s)) || [];
@@ -1256,6 +1306,7 @@ export class NWScriptParser {
     this.beginScope();
     if(!!semanticNode.condition && typeof semanticNode.condition == 'object'){
       semanticNode.condition = this.parseASTStatement(semanticNode.condition);
+      this.requireIntCondition('do-while', semanticNode, semanticNode.condition);
     }
     semanticNode.statements = statement.statements?.map(s => this.parseASTStatement(s)) || [];
     this.endScope();
@@ -1276,6 +1327,7 @@ export class NWScriptParser {
     //walk condition
     if(!!semanticNode.condition && typeof semanticNode.condition == 'object'){
       semanticNode.condition = this.parseASTStatement(semanticNode.condition);
+      this.requireIntCondition('for', semanticNode, semanticNode.condition);
     }
 
     //walk incrementor
@@ -1299,6 +1351,7 @@ export class NWScriptParser {
     //walk switch conditions
     if(!!semanticNode.condition && typeof semanticNode.condition == 'object'){
       semanticNode.condition = this.parseASTStatement(semanticNode.condition);
+      this.requireIntCondition('switch', semanticNode, semanticNode.condition);
     }
 
     //walk switch case statements
@@ -1325,6 +1378,9 @@ export class NWScriptParser {
     //walk the case label, so a named constant (`case TRUE:`) resolves like any other expression
     if(!!semanticNode.value && typeof semanticNode.value == 'object'){
       semanticNode.value = this.parseASTStatement(semanticNode.value) as any;
+      if(!this.isCaseLabel(semanticNode.value)){
+        this.throwError(`A case label must be an int literal or int constant, optionally negated`, semanticNode, semanticNode.value);
+      }
     }
 
     //walk case statements
@@ -1524,11 +1580,10 @@ export class NWScriptParser {
     const right_type = this.getValueDataType(semanticNode.right);
     const right_type_unary = this.getValueDataTypeUnary(semanticNode.right);
 
-    // propagate datatype onto this arithmetic/compare node
+    const result = binaryResultType(semanticNode.type, left_type, right_type);
     if(!semanticNode.datatype){
-      // Scaling a vector by a float (on either side) gives a vector.
-      if((semanticNode.type == 'mul' || semanticNode.type == 'div') && (left_type == 'vector' || right_type == 'vector')){
-        semanticNode.datatype = { type:'datatype', value:'vector', unary:left_type == 'vector' ? left_type_unary : right_type_unary };
+      if(result){
+        semanticNode.datatype = { type:'datatype', value:result, unary:result == 'vector' ? 0x07 : result == 'int' ? 0x03 : result == 'float' ? 0x04 : result == 'string' ? 0x05 : left_type_unary } as any;
       }else if(left_type){
         semanticNode.datatype = { type:'datatype', value:left_type, unary:left_type_unary };
       }else if(right_type){
@@ -1536,63 +1591,38 @@ export class NWScriptParser {
       }
     }
 
-    if(semanticNode.type == 'add'){
-      if(    !(left_type == 'int'    && right_type == 'int')
-          && !(left_type == 'int'    && right_type == 'float')
-          && !(left_type == 'float'  && right_type == 'int')
-          && !(left_type == 'float'  && right_type == 'float')
-          && !(left_type == 'string' && right_type == 'string')
-          && !(left_type == 'vector' && right_type == 'vector') 
-        )
-      {
-        this.throwError(`Can't add types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
-      }
-    }else if(semanticNode.type == 'sub'){
-      if(    !(left_type == 'int'    && right_type == 'int')
-          && !(left_type == 'int'    && right_type == 'float')
-          && !(left_type == 'float'  && right_type == 'int')
-          && !(left_type == 'float'  && right_type == 'float')
-          && !(left_type == 'vector' && right_type == 'vector') 
-        )
-      {
-        this.throwError(`Can't subtract types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
-      }
-    }else if(semanticNode.type == 'mul'){
-      if(    !(left_type == 'int'    && right_type == 'int')
-          && !(left_type == 'int'    && right_type == 'float')
-          && !(left_type == 'float'  && right_type == 'int')
-          && !(left_type == 'float'  && right_type == 'float')
-          && !(left_type == 'vector' && right_type == 'vector')
-          && !(left_type == 'vector' && right_type == 'float')
-          && !(left_type == 'float'  && right_type == 'vector')
-        )
-      {
-        this.throwError(`Can't multiply types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
-      }
-    }else if(semanticNode.type == 'div'){
-      if(    !(left_type == 'int'    && right_type == 'int')
-          && !(left_type == 'int'    && right_type == 'float')
-          && !(left_type == 'float'  && right_type == 'int')
-          && !(left_type == 'float'  && right_type == 'float')
-          && !(left_type == 'vector' && right_type == 'vector')
-          && !(left_type == 'vector' && right_type == 'float')
-        )
-      {
-        this.throwError(`Can't divide types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
-      }
-    }else if(semanticNode.type == 'mod'){
-      if(    !(left_type == 'int'    && right_type == 'int')
-        )
-      {
-        this.throwError(`Can't modulus types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
-      }
-    }else if(semanticNode.type == 'shift'){
-      if(    !(left_type == 'int'    && right_type == 'int')
-        )
-      {
-        this.throwError(`Can't shift types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
-      }
+    if(!result){
+      const verb = BINARY_OP_VERB[semanticNode.type] || semanticNode.type;
+      this.throwError(`Can't ${verb} types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
     }
+    return semanticNode;
+  }
+
+  /**
+   * `condition ? whenTrue : whenFalse`. The condition must be an int and both branches the same
+   * type (structs of the same struct type); the result has that type.
+   */
+  parseConditionalNode( statement: any ): any {
+    const semanticNode = Object.assign({}, statement);
+    semanticNode.condition = this.parseASTStatement(statement.condition);
+    semanticNode.whenTrue = this.parseASTStatement(statement.whenTrue);
+    semanticNode.whenFalse = this.parseASTStatement(statement.whenFalse);
+
+    const condition_type = this.getValueDataType(semanticNode.condition);
+    if(condition_type != 'int'){
+      this.throwError(`The condition of ?: must be an int, not [${condition_type}]`, semanticNode, semanticNode.condition);
+    }
+    const true_type = this.getValueDataType(semanticNode.whenTrue);
+    const false_type = this.getValueDataType(semanticNode.whenFalse);
+    const trueStruct = this.getValueStructName(semanticNode.whenTrue);
+    const falseStruct = this.getValueStructName(semanticNode.whenFalse);
+    if(true_type != false_type || trueStruct != falseStruct){
+      this.throwError(`The branches of ?: must have the same type, not [${this.describeValueType(semanticNode.whenTrue)}] and [${this.describeValueType(semanticNode.whenFalse)}]`, semanticNode, semanticNode.whenFalse);
+    }
+    const dtNode = this.getValueDataTypeNode(semanticNode.whenTrue);
+    semanticNode.datatype = dtNode
+      ? Object.assign({}, dtNode)
+      : { type: 'datatype', value: true_type, unary: this.getValueDataTypeUnary(semanticNode.whenTrue) };
     return semanticNode;
   }
 
@@ -1721,6 +1751,8 @@ export class NWScriptParser {
       case 'neg':
       case 'comp':
         return this.parseUnaryNode(statement);
+      case 'conditional':
+        return this.parseConditionalNode(statement);
       case 'inc':
       case 'dec':
         return this.parseIncDecNode(statement);
@@ -1750,6 +1782,44 @@ export class NWScriptParser {
     throw 'Invalid datatype object ' + datatype;
   }
 
+}
+
+const BINARY_OP_VERB: Record<string, string> = {
+  add: 'add', sub: 'subtract', mul: 'multiply', div: 'divide', mod: 'modulus',
+  incor: 'Inclusive OR', xor: 'Exclusive OR', booland: 'bitwise AND', shift: 'shift',
+};
+
+/**
+ * Result type of a binary operator, or undefined when the operands don't go together. Mixing an
+ * int and a float gives a float. Vectors add and subtract with vectors, and scale by a float
+ * (`v * f`, `f * v`, `v / f`). `%`, the shifts and the bitwise operators take two ints.
+ */
+export function binaryResultType( op: string, left: any, right: any ): string | undefined {
+  const numeric = (t: any) => t == 'int' || t == 'float';
+  switch(op){
+    case 'add':
+      if(left == 'string' && right == 'string') return 'string';
+      // falls through
+    case 'sub':
+      if(left == 'vector' && right == 'vector') return 'vector';
+      break;
+    case 'mul':
+      if((left == 'vector' && right == 'float') || (left == 'float' && right == 'vector')) return 'vector';
+      break;
+    case 'div':
+      if(left == 'vector' && right == 'float') return 'vector';
+      break;
+    case 'mod':
+    case 'shift':
+    case 'incor':
+    case 'xor':
+    case 'booland':
+      return left == 'int' && right == 'int' ? 'int' : undefined;
+    default:
+      return undefined;
+  }
+  if(numeric(left) && numeric(right)) return left == 'int' && right == 'int' ? 'int' : 'float';
+  return undefined;
 }
 
 class NWScriptScope {
@@ -1831,6 +1901,12 @@ class NWScriptScope {
         return getVectorComponent(propertyName);
       }
       const struct = this.variables.find( v => v.name == structName ) || this.getStruct(structName);
+      // A struct parameter: its fields come from the struct definition its type names.
+      const structArg = !struct ? this.arguments.find( v => v.name == structName ) : undefined;
+      if(structArg?.datatype?.struct){
+        const def = this.program?.structs?.find( (st: any) => st?.name == structArg.datatype.struct );
+        return def?.properties?.find( (p: any) => p.name == propertyName ) as SemanticStructPropertyNode;
+      }
       if(struct){
         if(struct.type == 'variable'){
           return (struct?.struct_reference as SemanticStructNode)?.properties?.find( p => p.name == propertyName ) as SemanticStructPropertyNode;

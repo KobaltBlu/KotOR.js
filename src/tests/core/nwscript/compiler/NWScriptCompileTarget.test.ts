@@ -683,3 +683,177 @@ void main() {
     }
   });
 });
+
+function parseErrors(source: string, target: NWScriptCompileTarget): string[] {
+  return parse(source, target).errors.map((e) => String(e.message));
+}
+
+/** Code after the 13-byte header, as hex. */
+function body(source: string, target: NWScriptCompileTarget): string {
+  return Buffer.from(compile(source, target).subarray(13)).toString('hex');
+}
+
+const BACKSLASH = String.fromCharCode(92);
+
+describe('operator types (both targets)', () => {
+  for (const target of ['retail', 'enhanced'] as NWScriptCompileTarget[]) {
+    test(`${target}: an int mixed with a float gives a float`, () => {
+      expect(parseErrors('void main(){ float f = 1 + 2.0; float g = 3.0 * 2; float h = 1 - 0.5; float k = 1 / 2.0; }', target)).toEqual([]);
+      expect(parseErrors('void main(){ int n = 1 + 2.0; }', target)).toHaveLength(1);
+      // ADD with operand types int, float (0x25)
+      expect(body('void main(){ float f = 1 + 2.0; }', target)).toContain('04030000000104044000000014250101');
+    });
+
+    test(`${target}: vectors scale by floats but never multiply or divide by vectors`, () => {
+      expect(parseErrors('void main(){ vector a; float f; vector b = a * f; vector c = f * a; vector d = a / f; vector e = a + b - c; }', target)).toEqual([]);
+      expect(parseErrors('void main(){ vector a; vector b; vector c = a * b; }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ vector a; vector b; vector c = a / b; }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ vector a; float f; vector c = f / a; }', target).length).toBeGreaterThan(0);
+      expect(parseErrors('void main(){ vector a; vector c = a + 1.0; }', target)).toHaveLength(1);
+    });
+
+    test(`${target}: | ^ & % and the shifts take two ints`, () => {
+      for (const op of ['|', '^', '&', '%', '<<', '>>', '>>>']) {
+        expect(parseErrors(`void main(){ int a = 6; int b = 3; int c = a ${op} b; }`, target)).toEqual([]);
+        expect(parseErrors(`void main(){ float a; float b; float c = a ${op} b; }`, target)).toHaveLength(1);
+      }
+    });
+
+    test(`${target}: a op= b type-checks as a = a op b`, () => {
+      expect(parseErrors('void main(){ float f = 1.0; f += 2; f *= 3; vector v; v *= 2.0; v /= 2.0; v += v; }', target)).toEqual([]);
+      expect(parseErrors('void main(){ int n = 1; n += 2.0; }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ vector v; v += 1.0; }', target)).toHaveLength(1);
+    });
+
+    test(`${target}: every compound assignment runs and writes back`, () => {
+      const r = run(`void main(){
+        int n = 1; n <<= 4; PrintInteger(n); n >>= 1; PrintInteger(n); n >>>= 1; PrintInteger(n);
+        n %= 3; PrintInteger(n); n |= 6; PrintInteger(n); n &= 3; PrintInteger(n); n ^= 1; PrintInteger(n);
+        n += 10; n -= 2; n *= 3; n /= 2; PrintInteger(n);
+      }`, target);
+      expect(r.printed).toEqual([16, 8, 4, 1, 7, 3, 2, 15]);
+      expect(r.stack).toEqual([]);
+    });
+
+    test(`${target}: a compound assignment compiles exactly like the spelled-out form`, () => {
+      expect(body('void main(){ int n = 1; n <<= 2; }', target)).toBe(body('void main(){ int n = 1; n = n << 2; }', target));
+      expect(body('struct S { int a; }; void main(){ struct S s; s.a += 2; }', target)).toBe(body('struct S { int a; }; void main(){ struct S s; s.a = s.a + 2; }', target));
+    });
+  }
+});
+
+describe('?: (both targets)', () => {
+  for (const target of ['retail', 'enhanced'] as NWScriptCompileTarget[]) {
+    test(`${target}: lays out as c; JZ else; a; JMP end; else: b`, () => {
+      // CPTOPSP n, JZ +18, CONST 2, JMP +12, CONST 3
+      expect(body('void main(){ int n = 1; int m = n ? 2 : 3; }', target))
+        .toContain('0301fffffff800041f00000000120403000000021d000000000c040300000003');
+    });
+
+    test(`${target}: evaluates only the chosen branch and nests to the right`, () => {
+      const r = run(`void main(){
+        int i;
+        for(i = 1; i <= 3; i++){ PrintInteger(i == 1 ? Touch(10) : i == 2 ? Touch(20) : Touch(30)); }
+        int m = 0 ? 5 : 6; PrintInteger(m);
+      }`, target);
+      expect(r.printed).toEqual([10, 20, 30, 6]);
+      expect(r.touched).toEqual([10, 20, 30]);
+      expect(r.stack).toEqual([]);
+    });
+
+    test(`${target}: needs an int condition and branches of one type`, () => {
+      expect(parseErrors('void main(){ float f; int m = f ? 1 : 2; }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ int n; int m = n ? 1 : 2.0; }', target).length).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe('struct parameters and return values (both targets)', () => {
+  for (const target of ['retail', 'enhanced'] as NWScriptCompileTarget[]) {
+    test(`${target}: a function returns a struct and takes one as a parameter`, () => {
+      const r = run(`struct S { int a; vector v; int b; };
+        struct S Make(int x){ struct S s; s.a = x; s.b = x * 2; return s; }
+        int Sum(int k, struct S s, int j){ return k + s.a + s.b + j; }
+        void main(){
+          struct S t = Make(5);
+          PrintInteger(t.a); PrintInteger(t.b);
+          struct S u = t;
+          PrintInteger(Sum(100, u, 1000));
+        }`, target);
+      expect(r.printed).toEqual([5, 10, 1115]);
+      expect(r.stack).toEqual([]);
+    });
+  }
+});
+
+describe('literals, case labels and conditions (both targets)', () => {
+  for (const target of ['retail', 'enhanced'] as NWScriptCompileTarget[]) {
+    test(`${target}: int literals are 32 bits`, () => {
+      expect(body('void main(){ int n = 4294967295; }', target)).toContain('0403ffffffff');
+      expect(body('void main(){ int n = 0xFFFFFFFF; }', target)).toContain('0403ffffffff');
+      expect(parseErrors('void main(){ int n = 4294967296; }', target)).toHaveLength(1);
+    });
+
+    test(`${target}: a struct needs at least one field`, () => {
+      expect(parseErrors('struct S { }; void main(){ }', target)).toHaveLength(1);
+    });
+
+    test(`${target}: case labels are int literals or int constants, optionally negated`, () => {
+      expect(parseErrors('void main(){ int n; switch(n){ case 1: break; case -2: break; case TRUE: break; case -FALSE: break; } }', target)).toEqual([]);
+      expect(parseErrors('void main(){ int n; switch(n){ case 1+1: break; } }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ int n; switch(n){ case "a": break; } }', target)).toHaveLength(1);
+    });
+
+    test(`${target}: if, while, for and switch conditions are ints`, () => {
+      expect(parseErrors('void main(){ float f; if(f){} }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ string s; while(s){} }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ float f; for(;f;){} }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ float f; switch(f){ case 1: break; } }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ int n; if(n){} while(n){} do{}while(n); switch(n){ default: break; } }', target)).toEqual([]);
+    });
+
+    test(`${target}: 5. is a float and an unterminated string is an error`, () => {
+      expect(body('void main(){ float f = 5.; }', target)).toContain('040440a00000');
+      expect(parseErrors('void main(){ string s = "a\nb"; }', target)).toHaveLength(1);
+    });
+  }
+});
+
+describe('retail lexer quirks', () => {
+  test('retail rounds float literals digit by digit; enhanced rounds correctly', () => {
+    expect(body('void main(){ float f = 3.67; }', 'retail')).toContain('0404406ae147');
+    expect(body('void main(){ float f = 3.67; }', 'enhanced')).toContain('0404406ae148');
+    // Most literals agree.
+    expect(body('void main(){ float f = 0.5; }', 'retail')).toBe(body('void main(){ float f = 0.5; }', 'enhanced'));
+  });
+
+  test('retail only knows \\n; enhanced also reads \\t \\r \\\\ and \\"', () => {
+    const str = (inner: string) => `void main(){ string s = "${inner}"; }`;
+    // CONST string of length 3: "a?b"
+    expect(body(str(`a${BACKSLASH}nb`), 'retail')).toContain('050003610a62');
+    expect(body(str(`a${BACKSLASH}nb`), 'enhanced')).toContain('050003610a62');
+    expect(body(str(`a${BACKSLASH}tb`), 'retail')).toContain('050003617462');
+    expect(body(str(`a${BACKSLASH}tb`), 'enhanced')).toContain('050003610962');
+    expect(body(str(`a${BACKSLASH}${BACKSLASH}b`), 'retail')).toContain('0500026162');
+    expect(body(str(`a${BACKSLASH}${BACKSLASH}b`), 'enhanced')).toContain('050003615c62');
+    // Retail drops the backslash, so the quote ends the string.
+    expect(body(str(`a${BACKSLASH}`), 'retail')).toContain('05000161');
+    expect(body(str(`a${BACKSLASH}"b`), 'enhanced')).toContain('050003612262');
+  });
+
+  test('retail skips characters that start no token; enhanced rejects them', () => {
+    expect(parseErrors('void main(){ int n = 1 @; }', 'retail')).toEqual([]);
+    expect(parseErrors('void main(){ int n = 1 @; }', 'enhanced')).toHaveLength(1);
+  });
+
+  test('retail reads any five-letter name starting with brea as break', () => {
+    expect(body('void main(){ while(1){ bream; } }', 'retail')).toBe(body('void main(){ while(1){ break; } }', 'retail'));
+    expect(parseErrors('void main(){ while(1){ bream; } }', 'enhanced').length).toBeGreaterThan(0);
+  });
+
+  test('const, true, false and null are enhanced-only', () => {
+    expect(parseErrors('void main(){ const int n = 1; }', 'retail').length).toBeGreaterThan(0);
+    expect(parseErrors('void main(){ int n = true; }', 'retail').length).toBeGreaterThan(0);
+    expect(parseErrors('void main(){ const int n = 1; int m = true + false; }', 'enhanced')).toEqual([]);
+  });
+});

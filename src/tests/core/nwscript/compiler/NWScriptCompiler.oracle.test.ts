@@ -108,7 +108,9 @@ describe('NWScriptCompiler vs nwnnsscomp (K1)', () => {
    */
   test('const int folded at use (KotOR-only; nwnnsscomp K1 lacks const)', () => {
     const source = 'const int C = 5;\nvoid main() {\n  int n = C;\n}\n';
-    const { ncs, errors } = compileKotOR(source);
+    // `const` is a KotOR.js addition: the retail target has no such keyword.
+    expect(compileKotOR(source, 'retail').errors.length).toBeGreaterThan(0);
+    const { ncs, errors } = compileKotOR(source, 'enhanced');
     expect(errors.length).toBe(0);
     expect(ncs.length).toBeGreaterThan(13);
     // No global #globals SAVEBP pattern expected for const-only script (no runtime globals).

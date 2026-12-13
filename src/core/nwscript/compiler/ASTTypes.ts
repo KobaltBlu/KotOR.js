@@ -13,13 +13,18 @@ export interface LiteralNode {
   value: number | string; 
   source: SourceInfo;
   originalText?: "TRUE" | "FALSE" | "NULL" | "OBJECT_SELF" | "OBJECT_INVALID"; // Preserve original keyword text for code generation
+  /** Source text of a float literal, so the compiler can round it the way the target does. */
+  text?: string;
 }
 export interface VariableReferenceNode { type: "variable_reference"; name: string; source: SourceInfo; terminated?: boolean; }
 export interface ArrayLiteralNode { type: "array_literal"; elements: ExpressionNode[]; source: SourceInfo; }
 export interface FunctionCallNode { type: "function_call"; name: string; arguments: ExpressionNode[]; source: SourceInfo; }
 export interface CallNode { type: "call"; callee: ExpressionNode; arguments: ExpressionNode[]; source: SourceInfo; }
 export interface IndexNode { type: "index"; left: ExpressionNode; index: ExpressionNode; source: SourceInfo; }
-export interface AssignNode { type: "assign"; left: ExpressionNode; right: ExpressionNode; operator: OperatorNode; source: SourceInfo; }
+/** `a op= b` arrives as `a = a op b`, with `compound` set to the original operator. */
+export interface AssignNode { type: "assign"; left: ExpressionNode; right: ExpressionNode; operator: OperatorNode; source: SourceInfo; compound?: string; }
+/** `condition ? whenTrue : whenFalse`. */
+export interface ConditionalNode { type: "conditional"; condition: ExpressionNode; whenTrue: ExpressionNode; whenFalse: ExpressionNode; source: SourceInfo; }
 export interface IncDecNode { type: "inc" | "dec"; value: ExpressionNode; postfix?: boolean; source: SourceInfo; }
 export interface UnaryNode { type: "not" | "comp" | "neg"; value: ExpressionNode; source: SourceInfo; }
 export interface CompareNode {
@@ -50,6 +55,7 @@ export type ExpressionNode =
   | IncDecNode
   | UnaryNode
   | CompareNode
+  | ConditionalNode
   | BinaryOpNode;
 
 // Statement / program nodes

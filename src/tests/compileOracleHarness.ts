@@ -9,6 +9,7 @@ import * as os from 'os';
 import { execFileSync } from 'child_process';
 import { NWScriptParser } from '@core/nwscript/compiler/NWScriptParser';
 import { NWScriptCompiler } from '@core/nwscript/compiler/NWScriptCompiler';
+import type { NWScriptCompileTarget } from '@core/nwscript/compiler/NWScriptCompileTarget';
 
 import { REPO_ROOT } from '@/tests/helpers/paths';
 
@@ -40,8 +41,9 @@ export function getSharedParser(): NWScriptParser {
   return cachedParser.clone();
 }
 
-export function compileKotOR(source: string): { ncs: Uint8Array; errors: any[] } {
+export function compileKotOR(source: string, target?: NWScriptCompileTarget): { ncs: Uint8Array; errors: any[] } {
   const parser = getSharedParser();
+  if (target) parser.target = target;
   parser.parseScript(source);
   if (parser.errors.length) {
     return { ncs: new Uint8Array(0), errors: [...parser.errors] };

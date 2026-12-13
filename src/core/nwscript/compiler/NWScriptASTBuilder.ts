@@ -1,5 +1,5 @@
 import { ArgumentNode, BlockNode, BreakNode, CaseNode, CommentNode, ContinueNode, DataTypeNode, DefaultNode, DefineNode, DoWhileNode, ElseIfNode, ElseNode, ExpressionNode, ForNode, FunctionNode, IfNode, IncludeNode, ProgramNode, ReturnNode, StatementNode, StructNode, SwitchNode, VariableListNode, VariableNode, VariableReferenceNode, WhileNode } from "@core/nwscript/compiler/ASTTypes";
-import { NWScriptLexer } from "@core/nwscript/compiler/NWScriptLexer";
+import { NWScriptLexer, type NWScriptLexerOptions } from "@core/nwscript/compiler/NWScriptLexer";
 import type { Token } from "@core/nwscript/compiler/NWScriptToken";
 
 const NWEngineTypeUnaryTypeOffset = 0x10;
@@ -34,6 +34,28 @@ function dt(value: string, unary: number, engine_type = false): DataTypeNode {
 export interface ASTBuilderOptions {
   engineTypes?: Array<{ name: string; unary: number }>;
   ignoreComments?: boolean; // If true, comments are skipped as whitespace. If false, comments are parsed as statements.
+  /** Target-specific lexing (see NWScriptCompilerQuirks). */
+  lexer?: NWScriptLexerOptions;
+}
+
+/** Compound assignment operator to the binary node it stands for: `a op= b` is `a = a op b`. */
+const COMPOUND_ASSIGN: Record<string, { type: string; operator: string }> = {
+  "+=": { type: "add", operator: "+" },
+  "-=": { type: "sub", operator: "-" },
+  "*=": { type: "mul", operator: "*" },
+  "/=": { type: "div", operator: "/" },
+  "%=": { type: "mod", operator: "%" },
+  "&=": { type: "booland", operator: "&" },
+  "^=": { type: "xor", operator: "^" },
+  "|=": { type: "incor", operator: "|" },
+  "<<=": { type: "shift", operator: "<<" },
+  ">>=": { type: "shift", operator: ">>" },
+  ">>>=": { type: "shift", operator: ">>>" },
+};
+
+/** Deep copy of a plain AST subtree (the left side of a compound assignment is read and written). */
+function cloneNode<T>(node: T): T {
+  return JSON.parse(JSON.stringify(node));
 }
 
 export class NWScriptASTBuilder {
@@ -44,7 +66,7 @@ export class NWScriptASTBuilder {
   private ignoreComments: boolean;
 
   constructor(source: string, opts?: ASTBuilderOptions) {
-    this.lex = new NWScriptLexer(source);
+    this.lex = new NWScriptLexer(source, opts?.lexer);
     this.ignoreComments = opts?.ignoreComments ?? true; // Default to ignoring comments
     this.tok = this.lex.next();
     if (this.ignoreComments) this.skipComments();
@@ -310,6 +332,10 @@ export class NWScriptASTBuilder {
       struct: nameTok.value,
     };
     const firstVarName = this.expectNameToken();
+    // `struct Name F(...)`: a function returning the struct.
+    if (this.is("punct", "(")) {
+      return this.finishFunctionDecl(false, structDatatype, firstVarName.value, firstVarName) as any;
+    }
     return this.finishVariableDecl(false, structDatatype, firstVarName.value, firstVarName);
   }
 
@@ -671,6 +697,13 @@ export class NWScriptASTBuilder {
       return null;
     };
 
+    // `struct Name` as a parameter or return type.
+    if (this.is("keyword", "STRUCT")) {
+      this.next();
+      const nameTok = this.expectNameToken();
+      return { type: "datatype", value: nameTok.value, unary: NWCompileDataTypes.struct, struct: nameTok.value };
+    }
+
     const fromKw =
       typeFromKeyword("VOID", "void", NWCompileDataTypes.void) ||
       typeFromKeyword("INT", "int", NWCompileDataTypes.int) ||
@@ -736,6 +769,8 @@ export class NWScriptASTBuilder {
       case ">>>=":
         return 10;
 
+      case "?": return 15;
+
       case "||": return 20;
       case "&&": return 30;
 
@@ -791,9 +826,9 @@ export class NWScriptASTBuilder {
         continue;
       }
 
-      if (!this.is("op") && !this.is("punct", ".")) break;
+      if (!this.is("op") && !this.is("punct", ".") && !this.is("punct", "?")) break;
 
-      const op = this.is("punct", ".") ? "." : this.tok.value;
+      const op = this.is("punct", ".") ? "." : this.is("punct", "?") ? "?" : this.tok.value;
       const lbp = this.lbp(op);
       if (lbp <= rbp) break;
 
@@ -852,7 +887,7 @@ export class NWScriptASTBuilder {
     }
     if (this.is("float")) {
       const t = this.expect("float");
-      return { type: "literal", datatype: dt("float", NWCompileDataTypes.float), value: parseFloat(t.value), source: t.source };
+      return { type: "literal", datatype: dt("float", NWCompileDataTypes.float), value: parseFloat(t.value), text: t.value, source: t.source };
     }
     if (this.is("hex")) {
       const t = this.expect("hex");
@@ -999,9 +1034,23 @@ export class NWScriptASTBuilder {
       return { type: "property", left, name: propTok.value, source: opTok.source };
     }
 
-    // assignment (right associative)
+    // `condition ? whenTrue : whenFalse` (right associative, binds looser than `||`)
+    if (op === "?") {
+      const whenTrue = this.parseExpression(0);
+      if (this.ignoreComments) this.skipComments();
+      this.expect("punct", ":");
+      const whenFalse = this.parseExpression(this.lbp(op) - 1);
+      return { type: "conditional", condition: left, whenTrue, whenFalse, source: opTok.source };
+    }
+
+    // assignment (right associative). `a op= b` becomes `a = a op b`, which is how it compiles.
     if (op.endsWith("=") && op !== "==" && op !== "!=" && op !== "<=" && op !== ">=") {
       const right = this.parseExpression(this.lbp(op) - 1);
+      const compound = COMPOUND_ASSIGN[op];
+      if (compound) {
+        const value = { type: compound.type, left: cloneNode(left), right, operator: { type: "operator", value: compound.operator }, source: opTok.source } as ExpressionNode;
+        return { type: "assign", left, right: value, operator: { type: "operator", value: "=" }, compound: op, source: opTok.source };
+      }
       return { type: "assign", left, right, operator: { type: "operator", value: op }, source: opTok.source };
     }
 

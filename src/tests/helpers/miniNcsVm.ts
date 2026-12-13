@@ -214,6 +214,30 @@ function execute(
         pc += 2;
         break;
       }
+      case 0x17: case 0x18: { // DIV MOD (scalars)
+        const r = Number(pop());
+        const l = Number(pop());
+        if (op === 0x18) stack.push(l % r | 0);
+        else stack.push(type === 0x20 ? (l / r) | 0 : l / r);
+        pc += 2;
+        break;
+      }
+      case 0x11: case 0x12: case 0x13: { // SHLEFT SHRIGHT USHRIGHT
+        const r = popInt();
+        const l = popInt();
+        stack.push(op === 0x11 ? l << r : op === 0x12 ? l >> r : (l >>> r) | 0);
+        pc += 2;
+        break;
+      }
+      case 0x21: { // DESTRUCT: drop `size` bytes from the top, keeping `keep` bytes at `offset`
+        const size = cell(view.getInt16(pc + 2));
+        const offset = cell(view.getInt16(pc + 4));
+        const keep = cell(view.getInt16(pc + 6));
+        const removed = stack.splice(stack.length - size, size);
+        stack.push(...removed.slice(offset, offset + keep));
+        pc += 8;
+        break;
+      }
       case 0x22: // NOTI
         stack.push(Number(!popInt()));
         pc += 2;
