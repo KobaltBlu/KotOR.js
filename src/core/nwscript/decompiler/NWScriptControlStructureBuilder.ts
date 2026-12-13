@@ -1431,25 +1431,30 @@ export class NWScriptControlStructureBuilder {
       block?.startInstruction?.code === OP_RETN;
     // The end of a switch drops the switched value (MOVSP -4), and the breaks of different arms
     // all land there. A switch nested in one arm has its own, reached from that arm alone.
+    // Arms are scanned by address, up to the next arm, so breaks left as dead code after a
+    // return still count.
     const armsByCleanup = new Map<NWScriptBasicBlock, Set<NWScriptBasicBlock>>();
-    for (const arm of new Set([...caseBlocks, ...(defaultBlock ? [defaultBlock] : [])])) {
-      const others = new Set([...caseBlocks, ...(defaultBlock ? [defaultBlock] : [])]);
-      others.delete(arm);
-      for (const block of this.switchArmReachableBlocks(arm, others, new Set())) {
-        for (const instr of block.instructions) {
-          if (instr.code !== OP_JMP || instr.offset === undefined) continue;
-          const target = this.cfg.getBlockForAddress(instr.address + toSignedInt32(instr.offset));
-          const first = target?.startInstruction;
-          if (!target || first?.code !== OP_MOVSP || toSignedInt32(first.offset ?? 0) !== -4) continue;
-          if (target.startInstruction.address <= arm.startInstruction.address) continue;
-          const arms = armsByCleanup.get(target) ?? new Set<NWScriptBasicBlock>();
-          arms.add(arm);
-          armsByCleanup.set(target, arms);
-        }
+    const arms = Array.from(new Set([...caseBlocks, ...(defaultBlock ? [defaultBlock] : [])]))
+      .sort((a, b) => a.startInstruction.address - b.startInstruction.address);
+    arms.forEach((arm, armIndex) => {
+      const end = arms[armIndex + 1]?.startInstruction.address ?? Infinity;
+      for (
+        let instr: NWScriptInstruction | undefined = arm.startInstruction;
+        instr && instr.address < end && instr.code !== OP_RETN;
+        instr = instr.nextInstr
+      ) {
+        if (instr.code !== OP_JMP || instr.offset === undefined) continue;
+        const target = this.cfg.getBlockForAddress(instr.address + toSignedInt32(instr.offset));
+        const first = target?.startInstruction;
+        if (!target || first?.code !== OP_MOVSP || toSignedInt32(first.offset ?? 0) !== -4) continue;
+        if (target.startInstruction.address <= arm.startInstruction.address) continue;
+        const reaching = armsByCleanup.get(target) ?? new Set<NWScriptBasicBlock>();
+        reaching.add(arm);
+        armsByCleanup.set(target, reaching);
       }
-    }
+    });
     const sharedCleanup = Array.from(armsByCleanup.entries())
-      .filter(([, arms]) => arms.size >= 2)
+      .filter(([, reaching]) => reaching.size >= 2)
       .sort((a, b) => b[1].size - a[1].size || a[0].startInstruction.address - b[0].startInstruction.address)[0]?.[0];
     if (sharedCleanup) {
       return sharedCleanup;

@@ -92,6 +92,33 @@ export class NWScriptControlNodeToASTConverter {
   /** Innermost hints at end — used to classify lone JMP as break / continue vs switch exit / loop inc */
   private jumpHints: DecompJumpHint[] = [];
   /** JMPs that skip an else branch: structural, never a source-level break or continue. */
+  /**
+   * `return x; break;` in a case: the break sits in dead code after the return's jump (past a
+   * dead MOVSP), as a JMP to the end of the switch.
+   */
+  private appendDeadBreakAfterReturn(body: NWScriptBlockNode, exit: NWScriptBasicBlock | undefined): void {
+    // Anything after the first return is dead (the shared epilogue can be pulled in too).
+    const index = body.statements.findIndex(statement => statement.type === NWScriptASTNodeType.RETURN);
+    const last = body.statements[index];
+    if (!exit || !last || body.statements[index + 1]?.type === NWScriptASTNodeType.BREAK) return;
+    const address = last.location?.startAddress;
+    if (address === undefined) return;
+    let instruction = this.cfg.getBlockForAddress(address)?.instructions.find(i => i.address === address);
+    // The return's own code: the value write and releases, then the jump into the epilogue.
+    while (instruction && instruction.code !== OP_JMP && instruction.code !== OP_RETN) instruction = instruction.nextInstr;
+    if (instruction?.code !== OP_JMP) return;
+    instruction = instruction.nextInstr;
+    while (instruction?.code === OP_MOVSP) instruction = instruction.nextInstr;
+    if (
+      instruction?.code === OP_JMP &&
+      instruction.offset !== undefined &&
+      instruction.address + toSignedInt32(instruction.offset) === exit.startInstruction.address
+    ) {
+      body.statements.splice(index + 1, 0, this.locate(NWScriptAST.createBreak(), instruction.address));
+      body.children = [...body.statements];
+    }
+  }
+
   /** Where a void return jumps: the parameter release (when there are parameters) and RETN. */
   private isReturnLanding(block: NWScriptBasicBlock | null, func: NWScriptFunction): boolean {
     const first = block?.startInstruction;
@@ -3141,6 +3168,7 @@ export class NWScriptControlNodeToASTConverter {
           branchEntry
         );
         const caseBody = branch.body;
+        this.appendDeadBreakAfterReturn(caseBody, node.switchExitBlock);
         exits.push(branch.exit);
         const caseValueExpr = NWScriptExpression.constant(
           switchCase.value,
@@ -3161,6 +3189,7 @@ export class NWScriptControlNodeToASTConverter {
           functionContext,
           branchEntry
         );
+        this.appendDeadBreakAfterReturn(branch.body, node.switchExitBlock);
         exits.push(branch.exit);
         const defaultEntry = this.firstBasicBlock(node.defaultCase);
         defaultCase = this.locate(

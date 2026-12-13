@@ -302,6 +302,15 @@ describe('decompiler round trips', () => {
     expect(nss).toMatch(/default:/);
   });
 
+  test('a break left after a return in a case', () => {
+    const nss = roundTrip(`int StartingConditional(){
+      int n = Random(3);
+      switch(n){ case 1: return !Random(2); break; case 2: return 3; break; }
+      return 0;
+    }`);
+    expect(nss.match(/break;/g)).toHaveLength(2);
+  });
+
   test('a switch on a call does not repeat the call', () => {
     const nss = roundTrip(`void main(){ switch(Random(3)){ case 4: PrintInteger(4); break; case 5: PrintInteger(5); break; } PrintInteger(0); }`);
     expect(nss.match(/Random/g)).toHaveLength(1);

@@ -183,6 +183,11 @@ function cleanupBlock(block: NWScriptBlockNode): void {
     }
     kept.push(statement);
     if (statementAlwaysTerminates(statement)) {
+      // `return x; break;` in a case is written that way and the dead break is still compiled.
+      const next = block.statements[block.statements.indexOf(statement) + 1];
+      if (statement.type === NWScriptASTNodeType.RETURN && next?.type === NWScriptASTNodeType.BREAK) {
+        kept.push(next);
+      }
       break;
     }
   }
