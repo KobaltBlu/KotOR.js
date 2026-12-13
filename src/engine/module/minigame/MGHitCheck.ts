@@ -88,37 +88,26 @@ export function hitCheckPart(
     return false;
   }
 
-  const meshes = collectMeshes(part);
-  if(!meshes.length){
+  const surfaces = collectSurfaces(part);
+  if(!surfaces.length){
     return hitCheckPartSphereFallback(part, fromWorld, toWorld, out);
   }
 
   _worldDir.set(dx, dy, dz).multiplyScalar(1 / segLen);
 
   let bestDistance = Infinity;
-  for(let m = 0; m < meshes.length; m++){
-    const mesh = meshes[m];
-    const geometry = mesh.geometry;
-    const position = geometry.attributes.position;
-    if(!position){ continue; }
+  for(let m = 0; m < surfaces.length; m++){
+    const surface = surfaces[m];
 
-    _meshWorld.fromArray(mesh.matrixWorld.elements as number[]);
+    _meshWorld.fromArray(surface.node.matrixWorld.elements as number[]);
     _inv.copy(_meshWorld).invert();
     _localRay.origin.copy(fromWorld).applyMatrix4(_inv);
     _localRay.direction.copy(fromWorld).add(_worldDir).applyMatrix4(_inv).sub(_localRay.origin).normalize();
 
-    const index = geometry.index;
-    const count = index ? index.count : position.count;
-    const start = Math.max(0, geometry.drawRange.start);
-    const end = Math.min(count, geometry.drawRange.start + geometry.drawRange.count);
-
-    for(let i = start; i + 2 < end; i += 3){
-      const ia = index ? index.getX(i) : i;
-      const ib = index ? index.getX(i + 1) : i + 1;
-      const ic = index ? index.getX(i + 2) : i + 2;
-      _a.set(position.getX(ia), position.getY(ia), position.getZ(ia));
-      _b.set(position.getX(ib), position.getY(ib), position.getZ(ib));
-      _c.set(position.getX(ic), position.getY(ic), position.getZ(ic));
+    for(let i = surface.start; i + 2 < surface.end; i += 3){
+      surface.vertex(surface.index(i), _a);
+      surface.vertex(surface.index(i + 1), _b);
+      surface.vertex(surface.index(i + 2), _c);
 
       const hit = _localRay.intersectTriangle(_a, _b, _c, false, _hitLocal);
       if(!hit){ continue; }
@@ -143,14 +132,57 @@ export function hitCheckPart(
   return true;
 }
 
-function collectMeshes(root: MGHitNode): HitMesh[] {
-  const meshes: HitMesh[] = [];
-  root.traverse((obj: Partial<HitMesh>) => {
-    if((obj.geometry as { isOdysseyNodeGeometry?: boolean } | undefined)?.isOdysseyNodeGeometry){
-      meshes.push(obj as HitMesh);
+/** A part node's triangles in node-local space, placed by the node's world matrix. */
+interface HitSurface {
+  node: MGHitNode;
+  start: number;
+  end: number;
+  index(i: number): number;
+  vertex(i: number, out: Vector3): Vector3;
+}
+
+/** The MDL mesh data a model node keeps, whether or not it is drawn. */
+interface MdlMeshData {
+  vertices?: ArrayLike<number>;
+  faceIndices?: ArrayLike<number>;
+}
+
+/**
+ * Triangles under the part: built scene meshes, or the node's own MDL mesh
+ * data. Hit parts (hitbullet) are not drawn, so the renderer builds no mesh
+ * for them and their MDL vertices and faces are what the test reads.
+ */
+function collectSurfaces(root: MGHitNode): HitSurface[] {
+  const surfaces: HitSurface[] = [];
+  root.traverse((obj: Partial<HitMesh> & { odysseyModelNode?: MdlMeshData }) => {
+    const geometry = obj.geometry as (HitGeometry & { isOdysseyNodeGeometry?: boolean }) | undefined;
+    if(geometry?.isOdysseyNodeGeometry){
+      const position = geometry.attributes.position;
+      if(!position){ return; }
+      const index = geometry.index;
+      const count = index ? index.count : position.count;
+      surfaces.push({
+        node: obj as MGHitNode,
+        start: Math.max(0, geometry.drawRange.start),
+        end: Math.min(count, geometry.drawRange.start + geometry.drawRange.count),
+        index: index ? (i) => index.getX(i) : (i) => i,
+        vertex: (i, out) => out.set(position.getX(i), position.getY(i), position.getZ(i)),
+      });
+      return;
     }
+    const mdl = obj.odysseyModelNode;
+    const vertices = mdl?.vertices;
+    const faces = mdl?.faceIndices;
+    if(!vertices?.length || !faces?.length){ return; }
+    surfaces.push({
+      node: obj as MGHitNode,
+      start: 0,
+      end: faces.length,
+      index: (i) => faces[i],
+      vertex: (i, out) => out.set(vertices[i * 3], vertices[i * 3 + 1], vertices[i * 3 + 2]),
+    });
   });
-  return meshes;
+  return surfaces;
 }
 
 function getLocalBoundingRadius(root: MGHitNode, centerOut: Vector3): number {
@@ -188,7 +220,7 @@ function segmentIntersectsSphere(
 }
 
 /**
- * When part has no mesh: segment vs part world sphere (userData.sphereRadius ?? 0.5).
+ * When part has no triangles: segment vs part world sphere (userData.sphereRadius ?? 0.5).
  */
 export function hitCheckPartSphereFallback(
   part: MGHitNode,
