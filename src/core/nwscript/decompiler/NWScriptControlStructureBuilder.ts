@@ -1425,8 +1425,38 @@ export class NWScriptControlStructureBuilder {
     // Cases without break will fall through to next case or default
     
     // First, check if there's a post-dominator
+    // A jump straight to the final RETN is a return from inside a case, never the switch's end
+    // (that still has to drop the switched value).
+    const isFinalReturn = (block: NWScriptBasicBlock | null): boolean =>
+      block?.startInstruction?.code === OP_RETN;
+    // The end of a switch drops the switched value (MOVSP -4), and the breaks of different arms
+    // all land there. A switch nested in one arm has its own, reached from that arm alone.
+    const armsByCleanup = new Map<NWScriptBasicBlock, Set<NWScriptBasicBlock>>();
+    for (const arm of new Set([...caseBlocks, ...(defaultBlock ? [defaultBlock] : [])])) {
+      const others = new Set([...caseBlocks, ...(defaultBlock ? [defaultBlock] : [])]);
+      others.delete(arm);
+      for (const block of this.switchArmReachableBlocks(arm, others, new Set())) {
+        for (const instr of block.instructions) {
+          if (instr.code !== OP_JMP || instr.offset === undefined) continue;
+          const target = this.cfg.getBlockForAddress(instr.address + toSignedInt32(instr.offset));
+          const first = target?.startInstruction;
+          if (!target || first?.code !== OP_MOVSP || toSignedInt32(first.offset ?? 0) !== -4) continue;
+          if (target.startInstruction.address <= arm.startInstruction.address) continue;
+          const arms = armsByCleanup.get(target) ?? new Set<NWScriptBasicBlock>();
+          arms.add(arm);
+          armsByCleanup.set(target, arms);
+        }
+      }
+    }
+    const sharedCleanup = Array.from(armsByCleanup.entries())
+      .filter(([, arms]) => arms.size >= 2)
+      .sort((a, b) => b[1].size - a[1].size || a[0].startInstruction.address - b[0].startInstruction.address)[0]?.[0];
+    if (sharedCleanup) {
+      return sharedCleanup;
+    }
+
     const ipdom = this.cfg.getImmediatePostDominator(headerBlock);
-    if (ipdom && !caseBlocks.includes(ipdom) && ipdom !== defaultBlock) {
+    if (ipdom && !caseBlocks.includes(ipdom) && ipdom !== defaultBlock && !isFinalReturn(ipdom)) {
       return ipdom;
     }
 
@@ -1456,7 +1486,8 @@ export class NWScriptControlStructureBuilder {
               !reach.has(t) &&
               !caseBlocks.includes(t) &&
               t !== defaultBlock &&
-              t !== headerBlock
+              t !== headerBlock &&
+              !isFinalReturn(t)
             ) {
               exitCandidates.add(t);
             }

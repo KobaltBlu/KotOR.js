@@ -282,6 +282,16 @@ describe('decompiler round trips', () => {
     expect(nss).toMatch(/else/);
   });
 
+  test('a return inside a switch case', () => {
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: PrintInteger(9); return; case 2: PrintInteger(2); break; } PrintInteger(1); }`);
+    const nss = roundTrip(`void main(){
+      int n = Random(3);
+      switch(n){ case 1: if(!Random(2)){ PrintInteger(9); return; } break; case 2: break; default: PrintInteger(7); break; }
+      PrintInteger(1);
+    }`);
+    expect(nss).toMatch(/default:/);
+  });
+
   test('a switch on a call does not repeat the call', () => {
     const nss = roundTrip(`void main(){ switch(Random(3)){ case 4: PrintInteger(4); break; case 5: PrintInteger(5); break; } PrintInteger(0); }`);
     expect(nss.match(/Random/g)).toHaveLength(1);
