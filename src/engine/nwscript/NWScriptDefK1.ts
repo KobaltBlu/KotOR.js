@@ -52,6 +52,8 @@ import { isModuleSignalTarget } from "@engine/nwscript/module-signal";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { CreatureClass } from "@engine/combat/CreatureClass";
+import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
 import { areWordFromRgb } from "@engine/module/area/AreaRenderSettings";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
@@ -5809,11 +5811,43 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(!isCreature(args[1])) return;
       const creature = args[1] as Creature;
-      const classes: any[] = (creature as any).classes || [];
-      for(let i = 0, len = classes.length; i < len; i++){
-        if(classes[i].id == args[0]) return;
+      // The experience still missing for the next level, from the creature's
+      // experience (first table row above it), measured before the class is added.
+      const expList: number[] = GameState.SWRuleSet?.expTable?.expList || [];
+      const xp = creature.getXP?.() ?? creature.experience ?? 0;
+      let nextLevelXP = 0;
+      for(let i = 0; i < Math.min(expList.length, 21); i++){
+        const row = Number(expList[i]) >>> 0;
+        if(xp < row){ nextLevelXP = row; break; }
       }
-      classes.push({ id: args[0], level: 1, spells: [] });
+      const missing = nextLevelXP - xp;
+
+      // The new class takes the second slot (or replaces what is there) at
+      // level 0; the level comes from the next level up.
+      const cls = new CreatureClass(args[0] | 0);
+      cls.level = 0;
+      if(!Array.isArray(creature.classes)) creature.classes = [];
+      if(creature.classes.length < 2){
+        creature.classes.push(cls);
+      }else{
+        creature.classes[creature.classes.length - 1] = cls;
+      }
+
+      if(missing <= 0) return;
+      // TSL: a companion gets the experience alone (and levels at once with
+      // auto level up on); the player's party shares it, as in K1.
+      if(GameState.GameKey === GameEngineType.TSL && creature !== GameState.PartyManager.Player){
+        if(typeof creature.addXP === 'function'){
+          creature.addXP(missing);
+        }else{
+          creature.experience = (creature.experience | 0) + missing;
+        }
+        if(isAutoLevelUpNPCs(GameState.iniConfig) && creature.canLevelUp?.()){
+          GameState.LevelUpManager.autoLevelUp(creature);
+        }
+        return;
+      }
+      GameState.PartyManager.GiveXP(missing);
       return;
     }
   },
