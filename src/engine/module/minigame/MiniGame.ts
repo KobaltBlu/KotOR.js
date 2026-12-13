@@ -165,7 +165,7 @@ export class MiniGame {
     this.player = getDefaultRuntimeContext().createMiniGamePlayer?.(
       GFFObject.FromStruct(struct.getFieldByLabel('Player').getChildStructs()[0])
     ) as MiniGamePlayer;
-    this.parseMouseFromPlayer();
+    this.parseMouse(struct);
 
     const enemies = struct.getFieldByLabel('Enemies').getChildStructs();
     for(let i = 0; i < enemies.length; i++){
@@ -213,28 +213,28 @@ export class MiniGame {
   }
 
   /**
-   * Load reads Player.Mouse AxisX/Y + FlipAxisX/Y.
-   * Flip negates the stored axis enum (UpdateMouse uses signed abs).
+   * Mouse AxisX/Y + FlipAxisX/Y live on the MiniGame struct (beside Player,
+   * not inside it). An axis outside 0..3 is ignored; a flip negates the
+   * stored axis (UpdateMouse uses the signed value's magnitude).
    */
-  parseMouseFromPlayer(){
-    const root = this.player?.template?.RootNode;
-    if(!root?.hasField?.('Mouse')){ return; }
-    const mouseField = root.getFieldByLabel('Mouse');
+  parseMouse(struct: GFFStruct){
+    if(!struct?.hasField?.('Mouse')){ return; }
+    const mouseField = struct.getFieldByLabel('Mouse');
     const mouseStruct: GFFStruct =
       mouseField.getFieldStruct?.() ||
       mouseField.getChildStructs?.()?.[0];
     if(!mouseStruct){ return; }
 
-    let axisX = MiniGame.readDword(mouseStruct, 'AxisX', 0);
-    let axisY = MiniGame.readDword(mouseStruct, 'AxisY', 0);
+    const axisX = MiniGame.readDword(mouseStruct, 'AxisX', 0);
+    const axisY = MiniGame.readDword(mouseStruct, 'AxisY', 0);
+    if(axisX >= 0 && axisX < 4){ this.axisX = axisX; }
+    if(axisY >= 0 && axisY < 4){ this.axisY = axisY; }
     if(MiniGame.readByte(mouseStruct, 'FlipAxisX', 0)){
-      axisX = -axisX;
+      this.axisX = -this.axisX;
     }
     if(MiniGame.readByte(mouseStruct, 'FlipAxisY', 0)){
-      axisY = -axisY;
+      this.axisY = -this.axisY;
     }
-    this.axisX = axisX;
-    this.axisY = axisY;
   }
 
   /** ReadFieldFLOAT with default when field missing. */
