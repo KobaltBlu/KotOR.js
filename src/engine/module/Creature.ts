@@ -4125,7 +4125,7 @@ export class Creature extends GameObject {
 
   initEffects(): void {
     const eRacialType = new EffectRacialType();
-    eRacialType.setSubType(GameEffectDurationType.INNATE);
+    eRacialType.setDurationType(GameEffectDurationType.INNATE);
     eRacialType.setSkipOnLoad(true);
     eRacialType.setInt(0, this.getRace());
     this.addEffect(eRacialType);
