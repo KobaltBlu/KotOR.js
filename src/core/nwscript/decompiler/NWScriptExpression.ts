@@ -100,6 +100,9 @@ export class NWScriptExpression {
 
   // For values that cannot be recovered safely
   diagnostic: string;
+
+  /** An assignment used as a value (`if ((i = F()) >= 0)`): printed in parentheses. */
+  nestedAssignment?: boolean;
   
   constructor(type: NWScriptExpressionType, dataType: NWScriptDataType) {
     this.type = type;
@@ -282,8 +285,10 @@ export class NWScriptExpression {
         const logRight = this.right?.toNSS() || '?';
         return `(${logLeft} ${this.operator} ${logRight})`;
 
-      case NWScriptExpressionType.ASSIGNMENT:
-        return `${this.left?.toNSS() || '__NCS_DECOMPILER_UNKNOWN_TARGET__'} = ${this.right?.toNSS() || '__NCS_DECOMPILER_UNKNOWN_VALUE__'}`;
+      case NWScriptExpressionType.ASSIGNMENT: {
+        const assignment = `${this.left?.toNSS() || '__NCS_DECOMPILER_UNKNOWN_TARGET__'} = ${this.right?.toNSS() || '__NCS_DECOMPILER_UNKNOWN_VALUE__'}`;
+        return this.nestedAssignment ? `(${assignment})` : assignment;
+      }
 
       case NWScriptExpressionType.VECTOR:
         return `Vector(${this.components.map(component => component.toNSS()).join(', ')})`;

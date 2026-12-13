@@ -1267,6 +1267,16 @@ export class NWScriptStackSimulator {
     const targetPosition = this.stackPointer + offsetSigned;
     const variableIndex = this.getLocalVariableIndexAtStackPosition(targetPosition);
     const init = variableIndex === undefined ? undefined : this.localVariableInits[variableIndex];
+    if (variableIndex === undefined) {
+      // Parameters are not RSADD locals; they are represented on the stack like any read.
+      const represented = this.readRepresentedStackValue(targetPosition, 1, NWScriptDataType.INTEGER, instruction);
+      if (represented?.type === NWScriptExpressionType.VARIABLE) {
+        return this.buildIncrementAssignment(
+          instruction,
+          NWScriptExpression.variable(represented.variableName, NWScriptDataType.INTEGER, represented.isGlobal)
+        );
+      }
+    }
     const target = NWScriptExpression.variable(
       variableIndex === undefined ? this.generateVariableName(false, offsetSigned) : `localVar_${variableIndex}`,
       init?.dataType ?? NWScriptDataType.INTEGER,
@@ -1582,6 +1592,22 @@ export class NWScriptStackSimulator {
   /**
    * Get the current stack size (number of items)
    */
+  /** The variable represented by one stack slot (e.g. a parameter), if the slot holds one. */
+  getRepresentedVariableAt(stackPosition: number): NWScriptExpression | null {
+    const representedSlots = this.getStackSlotCount();
+    const relativeBytes = stackPosition - (this.stackPointer - representedSlots * 4);
+    if (relativeBytes < 0 || relativeBytes % 4 !== 0 || relativeBytes / 4 >= representedSlots) return null;
+    let slot = 0;
+    for (const item of this.stack) {
+      const width = item.slotWidth ?? 1;
+      if (relativeBytes / 4 < slot + width) {
+        return width === 1 && item.expression.type === NWScriptExpressionType.VARIABLE ? item.expression : null;
+      }
+      slot += width;
+    }
+    return null;
+  }
+
   getStackSize(): number {
     return this.stack.length;
   }

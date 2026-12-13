@@ -14,7 +14,7 @@ import {
 } from "@core/nwscript/decompiler/NWScriptStackSimulator";
 import { NWScriptExpression, NWScriptExpressionType } from "@core/nwscript/decompiler/NWScriptExpression";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
-import { OP_RETN, OP_JMP, OP_CPDOWNSP, OP_CPDOWNBP, OP_MOVSP, OP_RSADD, OP_CPTOPSP, OP_CPTOPBP, OP_EQUAL, OP_NEQUAL, OP_GT, OP_GEQ, OP_LT, OP_LEQ, OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_LOGANDII, OP_LOGORII, OP_JSR, OP_JZ, OP_JNZ, OP_CONST, OP_ACTION, OP_STORE_STATE, OP_STORE_STATEALL, OP_RESTOREBP, OP_NOP, OP_INCISP, OP_DECISP } from "@core/nwscript/NWScriptOPCodes";
+import { OP_RETN, OP_JMP, OP_CPDOWNSP, OP_CPDOWNBP, OP_MOVSP, OP_RSADD, OP_CPTOPSP, OP_CPTOPBP, OP_EQUAL, OP_NEQUAL, OP_GT, OP_GEQ, OP_LT, OP_LEQ, OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_LOGANDII, OP_LOGORII, OP_JSR, OP_JZ, OP_JNZ, OP_CONST, OP_ACTION, OP_STORE_STATE, OP_STORE_STATEALL, OP_RESTOREBP, OP_NOP, OP_INCISP, OP_DECISP, OP_INCIBP, OP_DECIBP } from "@core/nwscript/NWScriptOPCodes";
 import type { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
 import { NWScriptANDChainDetector } from "@core/nwscript/decompiler/NWScriptANDChainDetector";
 import { NWScriptORChainDetector } from "@core/nwscript/decompiler/NWScriptORChainDetector";
@@ -90,6 +90,10 @@ export class NWScriptControlNodeToASTConverter {
   private orChainDetector: NWScriptORChainDetector;
   /** Innermost hints at end — used to classify lone JMP as break / continue vs switch exit / loop inc */
   private jumpHints: DecompJumpHint[] = [];
+  /** JMPs that skip an else branch: structural, never a source-level break or continue. */
+  private elseSkipJumps = new Set<number>();
+  /** A prefix ++/-- waiting for the copy of its variable that follows it. */
+  private pendingPrefixIncrement: { address: number; operator: '++' | '--' } | null = null;
   
   /**
    * Map from blocks to their function context (for variable resolution)
@@ -2193,6 +2197,21 @@ export class NWScriptControlNodeToASTConverter {
       // This ensures the stack state is correct when we check for return values
       const expr = this.stackSimulator.processInstruction(instruction);
 
+      // `++n` compiles as INC then a copy of n: the copy is the value of the prefix expression.
+      if (this.pendingPrefixIncrement) {
+        const pending = this.pendingPrefixIncrement;
+        this.pendingPrefixIncrement = null;
+        const top = this.stackSimulator.peek();
+        if (
+          pending.address === instruction.address &&
+          top &&
+          top.expression.type === NWScriptExpressionType.VARIABLE
+        ) {
+          top.expression = NWScriptExpression.unaryOp(pending.operator, top.expression, NWScriptDataType.INTEGER);
+          continue;
+        }
+      }
+
       if (
         (instruction.code === OP_JZ || instruction.code === OP_JNZ) &&
         expr
@@ -2206,7 +2225,11 @@ export class NWScriptControlNodeToASTConverter {
         instruction.prevInstr?.code !== OP_CPDOWNBP
       ) {
         for (const discarded of this.stackSimulator.getDiscardedExpressions()) {
-          if (discarded.type === NWScriptExpressionType.FUNCTION_CALL) {
+          if (
+            discarded.type === NWScriptExpressionType.FUNCTION_CALL ||
+            (discarded.type === NWScriptExpressionType.UNARY_OP &&
+              ['++', '--', 'post++', 'post--'].includes(discarded.operator))
+          ) {
             blockStatements.push(this.locate(
               NWScriptAST.createExpressionStatement(discarded),
               instruction.address,
@@ -2224,7 +2247,19 @@ export class NWScriptControlNodeToASTConverter {
       if (instruction.code === OP_JMP && instruction.offset !== undefined) {
         const targetAddr = instruction.address + toSignedInt32(instruction.offset);
         const targetBlock = this.cfg.getBlockForAddress(targetAddr);
-        const jumpKind = this.classifyStructuredJumpTarget(targetBlock);
+        let jumpKind = this.classifyStructuredJumpTarget(targetBlock);
+        // A JMP to the next instruction closes an if with no else. It can be the `break` that ends
+        // the last case of a switch, but never a `continue`.
+        if (jumpKind === "continue" && toSignedInt32(instruction.offset) === instruction.instructionSize) {
+          jumpKind = null;
+        }
+        if (
+          this.elseSkipJumps.has(instruction.address) ||
+          instruction.prevInstr?.code === OP_STORE_STATE ||
+          instruction.prevInstr?.code === OP_STORE_STATEALL
+        ) {
+          jumpKind = null;
+        }
         if (jumpKind === "continue" && blockNode.suppressTerminalLoopJump) {
           continue;
         }
@@ -2416,6 +2451,23 @@ export class NWScriptControlNodeToASTConverter {
             varIndex,
             (instruction.size ?? 4) > 4
           );
+          // No MOVSP after the copy: the assigned value stays on the stack and is used by the
+          // enclosing expression (`if ((i = F()) >= 0)`), so the assignment is that value.
+          const top = this.stackSimulator.peek();
+          if (
+            instruction.nextInstr &&
+            instruction.nextInstr.code !== OP_MOVSP &&
+            (instruction.size ?? 4) === 4 &&
+            top
+          ) {
+            const assignment = NWScriptExpression.assignment(
+              NWScriptExpression.variable(varName, valueExpr.dataType, false),
+              valueExpr
+            );
+            assignment.nestedAssignment = true;
+            top.expression = assignment;
+            continue;
+          }
           nwscriptDecompilerDebug(`[CPDOWNSP] ✓ Creating assignment: ${varName} = <expression>`);
           blockStatements.push(this.locate(
             NWScriptAST.createAssignment(varName, valueExpr, false),
@@ -2425,6 +2477,29 @@ export class NWScriptControlNodeToASTConverter {
           continue;
         }
         
+        // Parameters live below the frame's locals; a write to one is still an assignment.
+        const parameter = (instruction.size ?? 4) === 4
+          ? this.stackSimulator.getRepresentedVariableAt(targetStackPos)
+          : null;
+        if (
+          parameter &&
+          functionContext?.parameters.some(candidate => candidate.name === parameter.variableName)
+        ) {
+          const target = NWScriptExpression.variable(parameter.variableName, parameter.dataType, false);
+          const top = this.stackSimulator.peek();
+          if (instruction.nextInstr && instruction.nextInstr.code !== OP_MOVSP && top) {
+            const assignment = NWScriptExpression.assignment(target, valueExpr);
+            assignment.nestedAssignment = true;
+            top.expression = assignment;
+            continue;
+          }
+          blockStatements.push(this.locate(
+            NWScriptAST.createAssignment(parameter.variableName, valueExpr, false),
+            instruction.address,
+            block
+          ));
+          continue;
+        }
         nwscriptDecompilerDebug(`[CPDOWNSP] ✗ No variable found for assignment at position ${targetStackPos}`);
         continue;
       }
@@ -2470,6 +2545,23 @@ export class NWScriptControlNodeToASTConverter {
           (expr.operator === '++' || expr.operator === '--' ||
             expr.operator === 'post++' || expr.operator === 'post--')
         ) {
+          const increment = expr.operator.endsWith('++') ? '++' : '--';
+          const shape = this.incrementShape(instruction);
+          const top = this.stackSimulator.peek();
+          if (shape === 'postfix' && top && top.expression.type === NWScriptExpressionType.VARIABLE) {
+            // CPTOP n; INC n: the copy is the old value, i.e. `n++`. A MOVSP that drops it makes
+            // it a statement.
+            top.expression = NWScriptExpression.unaryOp(
+              increment === '++' ? 'post++' : 'post--',
+              top.expression,
+              NWScriptDataType.INTEGER
+            );
+            continue;
+          }
+          if (shape === 'prefix') {
+            this.pendingPrefixIncrement = { address: instruction.nextInstr!.address, operator: increment };
+            continue;
+          }
           blockStatements.push(this.locate(
             NWScriptAST.createExpressionStatement(expr),
             instruction.address,
@@ -2712,6 +2804,7 @@ export class NWScriptControlNodeToASTConverter {
     }
     
     this.consumeStructuredCondition(node.condition, condition);
+    this.markElseSkipJump(node.condition);
     const branchEntry = this.stackSimulator.takeStackSnapshot();
     const thenBranch = this.convertBranchFromSnapshot(node.thenBody, functionContext, branchEntry);
     const elseBranch = this.convertBranchFromSnapshot(node.elseBody, functionContext, branchEntry);
@@ -2736,6 +2829,41 @@ export class NWScriptControlNodeToASTConverter {
     }
     
     return NWScriptAST.createIf(condition, thenBody, elseBody, headerBlock) as NWScriptIfElseNode;
+  }
+
+  /**
+   * How an INC/DEC was compiled: after a copy of the same variable (`n++`), before one (`++n`),
+   * or on its own.
+   */
+  private incrementShape(instruction: NWScriptInstruction): 'postfix' | 'prefix' | null {
+    const isSp = instruction.code === OP_INCISP || instruction.code === OP_DECISP;
+    const copyCode = isSp ? OP_CPTOPSP : OP_CPTOPBP;
+    const offset = toSignedInt32(instruction.offset ?? 0);
+    const prev = instruction.prevInstr;
+    if (prev?.code === copyCode && (prev.size ?? 4) === 4) {
+      const copied = toSignedInt32(prev.offset ?? 0);
+      // An SP-relative target moves by the pushed copy; BP does not move.
+      if ((isSp ? copied - 4 : copied) === offset) return 'postfix';
+    }
+    const next = instruction.nextInstr;
+    if (next?.code === copyCode && (next.size ?? 4) === 4 && toSignedInt32(next.offset ?? 0) === offset) {
+      return 'prefix';
+    }
+    return null;
+  }
+
+  /**
+   * The then branch of an if/else ends with a JMP over the else; the condition's JZ lands just
+   * after it. Record that JMP so a merge that happens to be a loop latch or exit is not read as
+   * continue or break.
+   */
+  private markElseSkipJump(condition: ControlNode): void {
+    if (condition.type !== 'basic_block') return;
+    const branch = condition.block.conditionInstruction ?? condition.block.endInstruction;
+    if ((branch?.code !== OP_JZ && branch?.code !== OP_JNZ) || branch.offset === undefined) return;
+    const elseBlock = this.cfg.getBlockForAddress(branch.address + toSignedInt32(branch.offset));
+    const skip = elseBlock?.startInstruction?.prevInstr;
+    if (skip?.code === OP_JMP) this.elseSkipJumps.add(skip.address);
   }
 
   /**
@@ -2837,6 +2965,14 @@ export class NWScriptControlNodeToASTConverter {
 
     const iterationExit = this.stackSimulator.takeStackSnapshot();
     this.restoreControlFlowJoin([loopEntry, iterationExit], 'for loop join', loopEntry);
+
+    // When the body's tail shares a basic block with the increment, the increment block holds
+    // body statements too. Only its last statement is the increment; the rest end the body.
+    if (increment && increment.statements.length > 1) {
+      const tail = increment.statements.slice(0, -1);
+      body.statements.push(...tail);
+      increment.statements = increment.statements.slice(-1);
+    }
 
     return NWScriptAST.createFor(body, init, condition, increment, headerBlock);
   }

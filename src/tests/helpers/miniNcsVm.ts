@@ -252,6 +252,12 @@ function execute(
         pc += 6;
         break;
       }
+      case 0x28: case 0x29: { // DECIBP INCIBP
+        const idx = bp + cell(view.getInt32(pc + 2));
+        stack[idx] = Number(stack[idx]) + (op === 0x29 ? 1 : -1);
+        pc += 6;
+        break;
+      }
       case 0x2a: // SAVEBP: BP addresses the saved-BP cell, so globals sit at BP - size
         stack.push(bp);
         bp = stack.length - 1;

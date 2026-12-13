@@ -3,7 +3,7 @@ import type { NWScriptBasicBlock } from "@core/nwscript/decompiler/NWScriptBasic
 import type { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EdgeType } from "@core/nwscript/decompiler/NWScriptEdge";
-import { OP_JZ, OP_JNZ, OP_JMP, OP_RETN, OP_RESTOREBP, OP_NOP, OP_INCISP, OP_DECIBP, OP_INCIBP, OP_DECISP, OP_CPTOPSP, OP_CPDOWNSP, OP_CPTOPBP, OP_CPDOWNBP, OP_EQUAL, OP_CONST, OP_MOVSP, OP_ACTION, OP_JSR, OP_RSADD } from "@core/nwscript/NWScriptOPCodes";
+import { OP_JZ, OP_JNZ, OP_JMP, OP_RETN, OP_RESTOREBP, OP_NOP, OP_INCISP, OP_DECIBP, OP_INCIBP, OP_DECISP, OP_CPTOPSP, OP_CPDOWNSP, OP_CPTOPBP, OP_CPDOWNBP, OP_EQUAL, OP_CONST, OP_MOVSP, OP_ACTION, OP_JSR, OP_RSADD, OP_STORE_STATE, OP_STORE_STATEALL } from "@core/nwscript/NWScriptOPCodes";
 import { nwscriptDecompilerDebug } from "@core/nwscript/decompiler/NWScriptDecompilerDebug";
 import { toSignedInt32 } from "@core/nwscript/decompiler/NWScriptOpcodeSemantics";
 import {
@@ -761,9 +761,19 @@ export class NWScriptControlStructureBuilder {
   /**
    * Check if a block has a JMP instruction that targets a specific block
    */
-  private hasJMPToBlock(block: NWScriptBasicBlock, targetBlock: NWScriptBasicBlock): boolean {
+  private hasJMPToBlock(block: NWScriptBasicBlock, targetBlock: NWScriptBasicBlock, ignoreFallThrough = false): boolean {
     for (const instr of block.instructions) {
       if (instr.code === OP_JMP && instr.offset !== undefined) {
+        // A JMP to the next instruction is the jump over an empty else, and a JMP straight after
+        // STORE_STATE skips the deferred code of an action argument: neither is a continue.
+        if (
+          ignoreFallThrough &&
+          (toSignedInt32(instr.offset) === instr.instructionSize ||
+            instr.prevInstr?.code === OP_STORE_STATE ||
+            instr.prevInstr?.code === OP_STORE_STATEALL)
+        ) {
+          continue;
+        }
         const targetAddr = instr.address + toSignedInt32(instr.offset);
         const target = this.cfg.getBlockForAddress(targetAddr);
         if (target === targetBlock) {
@@ -861,14 +871,14 @@ export class NWScriptControlStructureBuilder {
         const incr = structure.incrementBlock;
         /** `for (;; i++)` emits `i = i + 1` (often no INCISP/DECISP) — patch sites target increment PC or loop-back preds of header */
         let hitContinue =
-          !!(incr && this.hasJMPToBlock(bodyBlock, incr)) ||
-          !!loopBackEdgeTargets.some(t => this.hasJMPToBlock(bodyBlock, t));
+          !!(incr && this.hasJMPToBlock(bodyBlock, incr, true)) ||
+          !!loopBackEdgeTargets.some(t => this.hasJMPToBlock(bodyBlock, t, true));
         /** Do/while continues can target condition header directly (no separate increment block). */
         if (
           !hitContinue &&
           (structure.type === ControlStructureType.WHILE ||
             structure.type === ControlStructureType.DO_WHILE) &&
-          this.hasJMPToBlock(bodyBlock, structure.headerBlock)
+          this.hasJMPToBlock(bodyBlock, structure.headerBlock, true)
         ) {
           hitContinue = true;
         }
@@ -2451,6 +2461,31 @@ export class NWScriptControlStructureBuilder {
     );
     if (bodyAllowed.size === 0) {
       return { type: 'sequence', nodes: [] };
+    }
+
+    // Arms that leave the loop without reaching its back edge (`if (x) { return y; }`) are not
+    // natural-loop blocks, but they sit inside the loop's code and belong to its body.
+    const loopStart = structure.headerBlock.startInstruction.address;
+    const loopEnd = structure.exitBlock?.startInstruction.address ?? Infinity;
+    const exitArms: NWScriptBasicBlock[] = [...bodyAllowed];
+    while (exitArms.length) {
+      const block = exitArms.pop()!;
+      for (const successor of this.cfg.getIntraProceduralSuccessors(block, false)) {
+        const address = successor.startInstruction.address;
+        if (
+          bodyAllowed.has(successor) ||
+          reserved.has(successor) ||
+          !procedure.blocks.has(successor) ||
+          procedure.exitBlocks.has(successor) ||
+          successor.isUnreachable ||
+          address <= loopStart ||
+          address >= loopEnd
+        ) {
+          continue;
+        }
+        bodyAllowed.add(successor);
+        exitArms.push(successor);
+      }
     }
 
     const miniBlocks = new Set(bodyAllowed);

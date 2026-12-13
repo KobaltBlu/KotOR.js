@@ -2280,12 +2280,9 @@ export class NWScriptCompiler {
           )
         );
         if(statement.postfix){
-          const ibpOffset =
-            varRef.stackPointer -
-            this.basePointer -
-            this.getDataTypeStackLength(varRef.datatype);
+          // BP does not move when the copy is pushed, so the offset is the global's own.
           buffers.push(
-            this.writeINCIBP( ibpOffset )
+            this.writeINCIBP( varRef.stackPointer - this.basePointer )
           );
         }
       }else{

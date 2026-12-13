@@ -786,6 +786,20 @@ describe('struct parameters and return values (both targets)', () => {
   }
 });
 
+describe('global increments (both targets)', () => {
+  for (const target of ['retail', 'enhanced'] as NWScriptCompileTarget[]) {
+    test(`${target}: g++ and g-- change only g`, () => {
+      const r = run(`int g = 3;
+        int h = 10;
+        void main(){
+          PrintInteger(g++); PrintInteger(g); g++; PrintInteger(g--); --g; ++g;
+          PrintInteger(g); PrintInteger(h);
+        }`, target);
+      expect(r.printed).toEqual([3, 4, 5, 4, 10]);
+    });
+  }
+});
+
 describe('function layout order (both targets)', () => {
   const findConstInt = (ncs: Uint8Array, value: number) => {
     const needle = [0x04, 0x03, (value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
