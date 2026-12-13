@@ -75,6 +75,8 @@ export class NWScriptExpression {
   
   // For constants
   value: any; // number, string, etc.
+  /** Engine constant written for a negative integer, which no literal can produce. */
+  constantName?: string;
   
   // For variables
   variableName: string;
@@ -240,6 +242,7 @@ export class NWScriptExpression {
           const base = formatFloat32NssLiteral(n);
           return base.endsWith("f") ? base : `${base}f`;
         } else if (this.dataType === NWScriptDataType.INTEGER) {
+          if (this.constantName) return this.constantName;
           return typeof this.value === 'number' && Number.isInteger(this.value)
             ? this.value.toString()
             : '__NCS_DECOMPILER_INVALID_INTEGER__';

@@ -13,6 +13,7 @@ import { NWScriptDataType } from '@core/enums/nwscript/NWScriptDataType';
 const ACTION_TABLE = [
   'int TRUE = 1;',
   'int FALSE = 0;',
+  'int NPC_PLAYER = -1;',
   'object OBJECT_SELF = 0x7fffffff;',
   'object OBJECT_INVALID = 0x7f000000;',
   'void PrintInteger(int nInteger);',
@@ -353,5 +354,11 @@ describe('decompiler round trips', () => {
     const nss = roundTrip(`int F(int n){ if(n == 4){ int k = Random(3); if(k > 0){ return k; } else { return 0; } } else { PrintInteger(3); return 2; } }
       void main(){ PrintInteger(F(Random(5))); }`);
     expect(nss.match(/return /g)).toHaveLength(3);
+  });
+
+  test('a named -1 constant and a written -1 stay apart', () => {
+    const nss = roundTrip(`void main(){ int n = -1; int m = NPC_PLAYER; if(m == NPC_PLAYER){ n = m; } PrintInteger(n); }`);
+    expect(nss).toMatch(/= -1;/);
+    expect(nss.match(/NPC_PLAYER/g)).toHaveLength(2);
   });
 });

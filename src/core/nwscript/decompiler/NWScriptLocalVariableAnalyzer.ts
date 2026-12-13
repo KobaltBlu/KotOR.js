@@ -189,6 +189,10 @@ export class NWScriptLocalVariableAnalyzer {
     else if (dataType === NWScriptDataType.STRING) value = constant.string;
     else if (dataType === NWScriptDataType.OBJECT) value = constant.object;
     if (value === undefined) return undefined;
+    // A negative constant without NEG is a named engine constant, not a literal.
+    if (!negate && typeof value === 'number' && value < 0 && dataType === NWScriptDataType.INTEGER) {
+      return undefined;
+    }
 
     return negate && typeof value === 'number' ? -value : value;
   }

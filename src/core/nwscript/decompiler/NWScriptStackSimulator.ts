@@ -474,6 +474,11 @@ export class NWScriptStackSimulator {
     }
 
     const expr = NWScriptExpression.constant(value, dataType);
+    // `-1` compiles to a NEG of 1; a negative constant itself comes from a named engine constant
+    // (every one of them is -1).
+    if (dataType === NWScriptDataType.INTEGER && value === -1) {
+      expr.constantName = 'NPC_PLAYER';
+    }
     this.push(expr, instruction.address);
     return expr;
   }
@@ -726,6 +731,7 @@ export class NWScriptStackSimulator {
         : (actionDef.type || NWScriptDataType.VOID);
 
     omitTrailingDefaultArguments(args, actionDef.defaults);
+    nameNegativeConstantArguments(args, functionName);
     const expr = NWScriptExpression.functionCall(functionName, args, returnType);
 
     if (returnType !== NWScriptDataType.VOID) {
@@ -1963,6 +1969,29 @@ export class NWScriptStackSimulator {
  * plain constant, so a negative default is a single negative constant, which written source
  * (`-1`, a constant then a negation) cannot produce.
  */
+/** The engine constant (all equal to -1) that reads best as an argument of {@code actionName}. */
+const NEGATIVE_CONSTANT_BY_ACTION: Array<[RegExp, string]> = [
+  [/Video/, 'VIDEO_EFFECT_NONE'],
+  [/Faction/, 'INVALID_STANDARD_FACTION'],
+  [/Talent/, 'TALENT_EXCLUDE_ALL_OF_TYPE'],
+  [/Spell|ForcePower/, 'FORCE_POWER_ALL_FORCE_POWERS'],
+  [/Visual|Effect|VFX/, 'VFX_NONE'],
+];
+
+function nameNegativeConstantArguments(args: NWScriptExpression[], actionName: string): void {
+  const name = NEGATIVE_CONSTANT_BY_ACTION.find(([pattern]) => pattern.test(actionName))?.[1];
+  if (!name) return;
+  for (const arg of args) {
+    if (
+      arg.type === NWScriptExpressionType.CONSTANT &&
+      arg.dataType === NWScriptDataType.INTEGER &&
+      arg.constantName !== undefined
+    ) {
+      arg.constantName = name;
+    }
+  }
+}
+
 function omitTrailingDefaultArguments(
   args: NWScriptExpression[],
   defaults: (number | string | number[] | null)[] | undefined
