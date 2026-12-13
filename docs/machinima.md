@@ -268,7 +268,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
   - At "go" every bus, the EAX reverb and each playing sound move onto an `OfflineAudioContext`. After each frame it renders exactly the next 1/fps of audio, then waits.
   - A sound the game starts on a tick begins on that tick's frame, up to one 128-sample render block (2.7 ms at 48 kHz) late.
   - When the take ends, everything moves back to the live context, carrying on from where it was.
-  - The take's sound is a 48 kHz stereo 16-bit WAV that starts on the first frame, saved beside the IVF with the same name. Mux the two with `ffmpeg -i take.ivf -i take.wav -c:v copy -c:a aac take.mp4` (or keep them apart in the edit).
+  - The take's sound is a 48 kHz stereo 32-bit float WAV that starts on the first frame. Float keeps peaks above full scale (a loud fight), so turn it down in the edit instead of living with clipping. It is saved beside the IVF with the same name. Mux the two with `ffmpeg -i take.ivf -i take.wav -c:v copy -c:a aac take.mp4` (or keep them apart in the edit).
   - Movies (Bink) are captured too, whether one is already playing at "go" or starts during the take. The movie keeps to the take's clock, and the take waits for the movie decoder, so no movie frame or sound is dropped.
 - The file is IVF. Browsers can't play it, but VLC and ffmpeg can (`ffmpeg -i take.ivf -c:v libx264 take.mp4`).
 - `play({resolution})` overrides the sequence's output size for one take.
