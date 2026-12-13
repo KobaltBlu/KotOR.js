@@ -4124,11 +4124,18 @@ export class Creature extends GameObject {
   }
 
   initEffects(): void {
-    const eRacialType = new EffectRacialType();
-    eRacialType.setDurationType(GameEffectDurationType.INNATE);
-    eRacialType.setSkipOnLoad(true);
-    eRacialType.setInt(0, this.getRace());
-    this.addEffect(eRacialType);
+    // Party members spawn more than once (party table, then the area), so
+    // keep a single racial type effect.
+    const existing = this.effects.find((e) => e instanceof EffectRacialType);
+    if(existing){
+      existing.setInt(0, this.getRace());
+    }else{
+      const eRacialType = new EffectRacialType();
+      eRacialType.setDurationType(GameEffectDurationType.INNATE);
+      eRacialType.setSkipOnLoad(true);
+      eRacialType.setInt(0, this.getRace());
+      this.addEffect(eRacialType);
+    }
     
     this.initPerceptionList();
     this.settleWalkableAttachment();

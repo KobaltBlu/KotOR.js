@@ -7,7 +7,6 @@ import { describe, expect, it } from '@jest/globals';
 import {
   canTargetSpellCastByPerception,
   passesSpellKnownGate,
-  passesSpellPrerequisiteGate,
   shouldShowCounterSpellAction,
 } from '@engine/combat/spell-cast-gates';
 import {
@@ -15,33 +14,6 @@ import {
   shouldDelaySpellImpactToLanding,
 } from '@engine/combat/spell-projectile-time';
 import { ProjectilePath } from '@core/enums/combat/ProjectilePath';
-
-describe('passesSpellPrerequisiteGate', () => {
-  it('passes when prerequisites are empty', () => {
-    expect(passesSpellPrerequisiteGate(
-      { getHasSpell: () => false, getHasFeat: () => false },
-      { prerequisites: [] }
-    )).toBe(true);
-  });
-
-  it('requires known spell or owned feat for each id', () => {
-    const caster = {
-      getHasSpell: (id: number) => id === 49,
-      getHasFeat: () => false,
-    };
-    // Advanced Saber Throw prereq = base throw spell 49
-    expect(passesSpellPrerequisiteGate(caster, { prerequisites: [49] })).toBe(true);
-    expect(passesSpellPrerequisiteGate(caster, { prerequisites: [49, 12] })).toBe(false);
-  });
-
-  it('accepts feat ownership as an alternate gate', () => {
-    const caster = {
-      getHasSpell: () => false,
-      getHasFeat: (id: number) => id === 21,
-    };
-    expect(passesSpellPrerequisiteGate(caster, { prerequisites: [21] })).toBe(true);
-  });
-});
 
 describe('passesSpellKnownGate', () => {
   it('requires getHasSpell for the cast id', () => {

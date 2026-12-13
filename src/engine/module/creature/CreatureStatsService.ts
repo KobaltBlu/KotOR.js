@@ -750,7 +750,9 @@ export class CreatureStatsService {
     for(let i = 0; i < items.length; i++){
       const item = items[i];
       if(!item) continue;
-      const t = item.baseItemId | 0;
+      // baseitems.2da ItemType, not the row id: armor classes 4-9 are
+      // 31-36 and the lightsabers 39-41. Robes and clothing add nothing.
+      const t = item.baseItem?.itemType | 0;
       switch(t){
         case 0x1f: mask |= 0x01; break;
         case 0x20: mask |= 0x02; break;

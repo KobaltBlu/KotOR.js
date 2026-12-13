@@ -42,4 +42,19 @@ describe('CreatureStatsService', () => {
     host.xp = 35135;
     expect(service.getEffectiveLevel()).toBe(8);
   });
+
+  it('getForceItemMask reads baseitems ItemType: armor and lightsabers count, robes do not', () => {
+    // Row ids differ from ItemType: the Jedi robe is row 35 but ItemType 38.
+    const item = (baseItemId: number, itemType: number) => ({ baseItemId, baseItem: { itemType } });
+    const host: any = { equipment: { ARMOR: item(35, 38) } };
+    const service = new CreatureStatsService(host, createTestRuntimeContext());
+    expect(service.getForceItemMask()).toBe(0);
+
+    host.equipment = { ARMOR: item(38, 31) };
+    expect(service.getForceItemMask()).toBe(0x01);
+    host.equipment = { ARMOR: item(43, 36) };
+    expect(service.getForceItemMask()).toBe(0x20);
+    host.equipment = { ARMOR: item(41, 34), RIGHTHAND: item(8, 41) };
+    expect(service.getForceItemMask()).toBe(0x08 | 0x40);
+  });
 });

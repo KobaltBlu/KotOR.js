@@ -8,7 +8,7 @@ import {
   INSTANT_CAST_ANIM,
   INSTANT_CAST_PAUSE_MS,
 } from "@engine/combat/spell-cast-anims";
-import { passesSpellKnownGate, passesSpellPrerequisiteGate, canTargetSpellCastByPerception } from "@engine/combat/spell-cast-gates";
+import { passesSpellKnownGate, canTargetSpellCastByPerception } from "@engine/combat/spell-cast-gates";
 import { shouldBindSpellCastToCaster } from "@engine/combat/spell-self-target";
 import { ExcitedDurationRow } from "@engine/combat/combat-engagement";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -345,11 +345,6 @@ export class ActionCastSpell extends Action {
     // force-item forbid/require masks
     if(this.failsForceItemMask(this.owner, this.spell)){
       return this.failCast(this.owner, ActionStatus.ERROR);
-    }
-
-    // spell-tree / feat prerequisite gate (N8 residual)
-    if(!this.isCheat && !this.isFake && !passesSpellPrerequisiteGate(this.owner, this.spell)){
-      return this.failCast(this.owner, ActionStatus.FAILED);
     }
 
     // known-spell gate (skipped for cheat / fake)
