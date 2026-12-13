@@ -43,6 +43,8 @@ const AMBIENT_TRIES = 4;
 interface WaterTriangles {
   /** World-space triangles, nine floats each. */
   triangles: Float32Array;
+  /** How fast the water flows (world units a second), 0 for still water. */
+  flow: number;
   minX: number; minY: number; maxX: number; maxY: number;
 }
 
@@ -55,10 +57,19 @@ export class WaterSurfaces {
   /** Goes up whenever the surfaces change (the shore map is rebuilt from them). */
   revision = 0;
 
+  /**
+   * A water material's UV scroll a frame, or null when it is still: running
+   * water is the MDL scrolling its texture along the stream.
+   */
+  scrollOf: ((material: Mesh['material']) => { dx: number; dy: number } | null) | null = null;
+
   get count(): number { return this.surfaces.length; }
 
   /** Every surface's world-space triangles, nine floats each. */
   get triangles(): Float32Array[] { return this.surfaces.map((surface) => surface.triangles); }
+
+  /** How fast each surface's water flows (world units a second), in the order of {@link triangles}. */
+  get flows(): number[] { return this.surfaces.map((surface) => surface.flow); }
 
   /** Collect a built room's visible water meshes (every water material), and its solid surfaces. */
   addRoom(group: Node): void {
@@ -81,20 +92,22 @@ export class WaterSurfaces {
         if (y < minY) minY = y; if (y > maxY) maxY = y;
       }
       if (triangles.length) {
-        this.surfaces.push({ triangles, minX, minY, maxX, maxY });
+        const scroll = this.scrollOf?.(material) ?? null;
+        const flow = scroll ? Math.hypot(scroll.dx, scroll.dy) * worldUnitsPerUV(node) * SCROLL_FRAMES_PER_SECOND : 0;
+        this.surfaces.push({ triangles, flow, minX, minY, maxX, maxY });
         this.revision++;
       }
     });
   }
 
-  /** Add a surface from world-space triangles (tests). */
-  addTriangles(triangles: Float32Array): void {
+  /** Add a surface from world-space triangles (tests), flowing at `flow` world units a second. */
+  addTriangles(triangles: Float32Array, flow = 0): void {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let i = 0; i < triangles.length; i += 3) {
       minX = Math.min(minX, triangles[i]); maxX = Math.max(maxX, triangles[i]);
       minY = Math.min(minY, triangles[i + 1]); maxY = Math.max(maxY, triangles[i + 1]);
     }
-    this.surfaces.push({ triangles, minX, minY, maxX, maxY });
+    this.surfaces.push({ triangles, flow, minX, minY, maxX, maxY });
     this.revision++;
   }
 
@@ -121,6 +134,39 @@ export class WaterSurfaces {
     }
     return best;
   }
+}
+
+/**
+ * Animated UVs step once a rendered frame; flow speeds are given at this
+ * frame rate, so the same stream reads as the same speed on any display.
+ */
+const SCROLL_FRAMES_PER_SECOND = 60;
+
+/** How many world units one UV unit spans across a mesh (its texture tiling); 0 without UVs. */
+export function worldUnitsPerUV(node: Mesh): number {
+  const geometry = node.geometry;
+  const position = geometry.getAttribute('position');
+  const uv = geometry.getAttribute('uv');
+  if (!position || !uv) return 0;
+  const p = position.array, t = uv.array;
+  const pStride = position.stride ? position.stride / 4 : position.itemSize, pOffset = (position.offset ?? 0) / 4;
+  const tStride = uv.stride ? uv.stride / 4 : uv.itemSize, tOffset = (uv.offset ?? 0) / 4;
+  const index = geometry.index;
+  const count = index ? index.length : Math.floor((p.length - pOffset) / pStride);
+  const e = node.matrixWorld.elements;
+  // World scale of the mesh (its largest axis).
+  const scale = Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]));
+  let world = 0, mapped = 0;
+  for (let i = 0; i + 2 < count; i += 3) {
+    const a = index ? index[i] : i, b = index ? index[i + 1] : i + 1, c = index ? index[i + 2] : i + 2;
+    const pa = a * pStride + pOffset, pb = b * pStride + pOffset, pc = c * pStride + pOffset;
+    const ux = p[pb] - p[pa], uy = p[pb + 1] - p[pa + 1], uz = p[pb + 2] - p[pa + 2];
+    const vx = p[pc] - p[pa], vy = p[pc + 1] - p[pa + 1], vz = p[pc + 2] - p[pa + 2];
+    world += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    const ta = a * tStride + tOffset, tb = b * tStride + tOffset, tc = c * tStride + tOffset;
+    mapped += Math.abs((t[tb] - t[ta]) * (t[tc + 1] - t[ta + 1]) - (t[tc] - t[ta]) * (t[tb + 1] - t[ta + 1]));
+  }
+  return mapped > 1e-12 ? Math.sqrt(world / mapped) * scale : 0;
 }
 
 /** A mesh's triangles in world space, nine floats each. */

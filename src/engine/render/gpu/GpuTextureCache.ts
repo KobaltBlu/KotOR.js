@@ -192,6 +192,12 @@ export class GpuTextureCache {
     material.params[9] = jitter;
   }
 
+  /** A material's UV scroll a frame (MDL animated UVs), or null when it does not scroll. */
+  uvScroll(material: Material): { dx: number; dy: number } | null {
+    const uv = this.uvAnimations.get(material);
+    return uv ? { dx: uv.dx, dy: uv.dy } : null;
+  }
+
   /** Stop every UV animation (area change: every model is rebuilt). */
   clearUVAnimations(): void {
     this.uvAnimations.clear();

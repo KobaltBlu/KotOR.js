@@ -163,6 +163,11 @@ const WATER_FOAM_EDGE_MIN = 0.55;
 const WATER_FOAM_EDGE = 0.8;
 // Depth (vertical) where things stand in the water foam around them.
 const WATER_FOAM_OBJECT_DEPTH = 0.08;
+// Flow (world units a second) where froth starts to thin, and where only the
+// thin contact line, this wide, is left.
+const WATER_FOAM_FLOW_STILL = 0.3;
+const WATER_FOAM_FLOW_FAST = 1.2;
+const WATER_FOAM_FLOW_CONTACT = 0.08;
 // How much the foam covers the water at most, and how much of its own colour
 // it keeps over the water's (the rest blends into the water).
 const WATER_FOAM_OPACITY = 0.8;
@@ -173,20 +178,21 @@ const WATER_FOAM_BUBBLES = 7.0;
 @group(0) @binding(12) var waterShore: texture_2d<f32>;
 
 // The shore map at `p` (world xy): x = distance to the shore, y = open water
-// around (world units); x < 0 where there is no map.
-fn water_shore(p: vec2<f32>) -> vec3<f32> {
+// around, z = depth of the bed (world units), w = how fast the water flows
+// (world units a second); x < 0 where there is no map.
+fn water_shore(p: vec2<f32>) -> vec4<f32> {
   let map = waterRipples.header.yzw;
-  if (map.z <= 0.0) { return vec3<f32>(-1.0, 0.0, 0.0); }
+  if (map.z <= 0.0) { return vec4<f32>(-1.0, 0.0, 0.0, 0.0); }
   let size = vec2<f32>(textureDimensions(waterShore));
   // Beyond the map lies open water, far from any shore.
   let at = (p - map.xy) * map.z;
-  if (any(at < vec2<f32>(0.0)) || any(at > size)) { return vec3<f32>(1000.0, 1000.0, 10.0); }
+  if (any(at < vec2<f32>(0.0)) || any(at > size)) { return vec4<f32>(1000.0, 1000.0, 10.0, 0.0); }
   let q = clamp(at - 0.5, vec2<f32>(0.0), size - 1.0);
   let i = vec2<i32>(floor(q));
   let j = min(i + 1, vec2<i32>(size) - 1);
   let f = fract(q);
-  let top = mix(textureLoad(waterShore, i, 0).xyz, textureLoad(waterShore, vec2<i32>(j.x, i.y), 0).xyz, f.x);
-  let bottom = mix(textureLoad(waterShore, vec2<i32>(i.x, j.y), 0).xyz, textureLoad(waterShore, j, 0).xyz, f.x);
+  let top = mix(textureLoad(waterShore, i, 0), textureLoad(waterShore, vec2<i32>(j.x, i.y), 0), f.x);
+  let bottom = mix(textureLoad(waterShore, vec2<i32>(i.x, j.y), 0), textureLoad(waterShore, j, 0), f.x);
   return mix(top, bottom, f.y);
 }
 
@@ -272,6 +278,9 @@ fn water_foam(position: vec3<f32>, depth: f32, distance: f32, height: f32, time:
   if (shore.x >= 0.0) {
     let across = shore.x;
     let open = shore.y;
+    // Running water carries froth away before it can gather: in a fast
+    // stream only a thin line clings to the bank.
+    let still = 1.0 - smoothstep(WATER_FOAM_FLOW_STILL, WATER_FOAM_FLOW_FAST, shore.w);
     // Foam gathers against the bank: a thin unbroken line where the water
     // meets it, then clumps that break apart into patches further out,
     // drifting slowly, all made of bubbles.
@@ -282,8 +291,8 @@ fn water_foam(position: vec3<f32>, depth: f32, distance: f32, height: f32, time:
       let clumpNoise = water_noise(p * 1.3 + time * vec2<f32>(0.03, 0.02)) * 0.6
         + water_noise(p * 3.7 - time * vec2<f32>(0.02, 0.05)) * 0.4;
       // Soft-edged, thinning as they spread from the bank.
-      let clumps = smoothstep(0.7 - gather * 0.6, 0.98 - gather * 0.6, clumpNoise) * smoothstep(0.0, 0.4, gather) * mix(0.5, 1.0, gather);
-      let contact = (1.0 - smoothstep(0.0, 0.2, across + (n - 0.5) * 0.08)) * 0.9;
+      let clumps = smoothstep(0.7 - gather * 0.6, 0.98 - gather * 0.6, clumpNoise) * smoothstep(0.0, 0.4, gather) * mix(0.5, 1.0, gather) * still;
+      let contact = (1.0 - smoothstep(0.0, mix(WATER_FOAM_FLOW_CONTACT, 0.2, still), across + (n - 0.5) * 0.08)) * mix(0.6, 0.9, still);
       let froth = water_froth(p, distance, time);
       // Thick foam hides its hollows; thin foam at the clumps' edges is
       // mostly bubble walls.

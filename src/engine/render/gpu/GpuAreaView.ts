@@ -315,6 +315,8 @@ export class GpuAreaView {
     this.movie = new GpuMovie(gpu.device);
     this.renderer.postEffects.push(this.movie);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
+    // Running water scrolls its texture along the stream: the shore map keeps how fast.
+    this.waterSurfaces.scrollOf = (material) => this.textures.uvScroll(material);
     this.textures.upscaleMode = enhancedGraphicsValue(GameState.iniConfig, INI_TEXTURE_UPSCALING);
     // Game objects load the models this view draws on its cache and particle system.
     GameModels.bind(this.textures, this.particles);
@@ -814,7 +816,7 @@ export class GpuAreaView {
     }
     if (now < this.shoreDue) return;
     this.shoreRevision = revision;
-    const map = buildShoreMap(this.waterSurfaces.triangles, this.walkmeshTriangles(area), this.waterSurfaces.ground);
+    const map = buildShoreMap(this.waterSurfaces.triangles, this.walkmeshTriangles(area), this.waterSurfaces.ground, this.waterSurfaces.flows);
     this.shoreMap = map;
     this.renderer.setWaterShore(map);
     if (map) this.ripples.setShore(map.minX, map.minY, 1 / map.cell);

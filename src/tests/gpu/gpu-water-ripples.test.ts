@@ -9,7 +9,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Geometry, Material, Mesh, Node, createShaderComposer } from "@gpu";
 import {
-  WATER_RIPPLE_CAPACITY, WATER_RIPPLE_FLOATS, WaterRipples, WaterSurfaces,
+  WATER_RIPPLE_CAPACITY, WATER_RIPPLE_FLOATS, WaterRipples, WaterSurfaces, worldUnitsPerUV,
 } from "@engine/render/gpu/GpuWaterRipples";
 import { INI_WATER_RIPPLES, waterRipplesEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { ENHANCED_GRAPHICS_PRESETS, findEnhancedGraphicsOption } from "@engine/render/gpu/enhancedGraphicsOptions";
@@ -65,6 +65,29 @@ describe("water surfaces", () => {
     expect(surfaces.count).toBe(1);
     expect(surfaces.heightAt(101, 1, -10, 10, 2)).toBeCloseTo(2);
     expect(surfaces.heightAt(1, 1, -10, 10, 2)).toBeNull();
+  });
+});
+
+describe("water flow", () => {
+  it("turns a water mesh's UV scroll into world units a second through its tiling", () => {
+    const geometry = new Geometry();
+    // x y z u v: a 4 x 4 square mapped to one UV tile, so a UV unit spans 4 world units.
+    const v = new Float32Array([0, 0, 0, 0, 0, 4, 0, 0, 1, 0, 4, 4, 0, 1, 1, 0, 0, 0, 0, 0, 4, 4, 0, 1, 1, 0, 4, 0, 0, 1]);
+    geometry.setAttribute("position", v, 3, { stride: 20, offset: 0 });
+    geometry.setAttribute("uv", v, 2, { stride: 20, offset: 12 });
+    expect(worldUnitsPerUV(new Mesh(geometry, new Material()))).toBeCloseTo(4);
+    const stream = new Material();
+    stream.defines.USE_WATER = true;
+    const pool = new Material();
+    pool.defines.USE_WATER = true;
+    const room = new Node();
+    room.add(new Mesh(geometry, stream)); room.add(new Mesh(geometry, pool));
+    const surfaces = new WaterSurfaces();
+    surfaces.scrollOf = (material) => material === stream ? { dx: 0, dy: 0.01 } : null;
+    surfaces.addRoom(room);
+    // 0.01 of a tile a frame at 60 frames a second, 4 world units a tile.
+    expect(surfaces.flows[0]).toBeCloseTo(2.4);
+    expect(surfaces.flows[1]).toBe(0);
   });
 });
 
