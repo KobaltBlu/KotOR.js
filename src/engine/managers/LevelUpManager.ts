@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { perLevelHitPointBonus } from "@engine/rules/hit-point-bonus";
 import type { Creature } from "@engine/module/Creature";
 import {
   beginLevelUpDraft,
@@ -150,6 +151,9 @@ export class LevelUpManager {
       return false;
     }
 
+    const levelBefore = LevelUpManager.totalLevel(creature);
+    const bonusBefore = LevelUpManager.perLevelHitPointBonus(creature);
+
     const cls = creature.classes[classIdx];
     cls.level = draft.newClassLevel;
 
@@ -205,6 +209,11 @@ export class LevelUpManager {
       }
     }
 
+    // Constitution and the toughness feats add vitality for every level, so
+    // the new level, a Constitution raise or a new Toughness feat all count.
+    creature.maxHitPoints += LevelUpManager.perLevelHitPointBonus(creature) * LevelUpManager.totalLevel(creature)
+      - bonusBefore * levelBefore;
+
     // : set current HP to max after level-up
     try{
       const maxHp = typeof creature.getMaxHP === 'function' ? creature.getMaxHP() : creature.maxHitPoints;
@@ -219,6 +228,14 @@ export class LevelUpManager {
     LevelUpManager.fireOnPlayerLevelUp(creature);
     creature.levelStats.push(levelStatRecordFromDraft(draft));
     return true;
+  }
+
+  static totalLevel(creature: Creature): number {
+    return creature.classes.reduce((sum, c) => sum + (c.level | 0), 0);
+  }
+
+  static perLevelHitPointBonus(creature: Creature): number {
+    return perLevelHitPointBonus(creature.getCON(), (id) => creature.getHasFeat(id), GameState.GameKey);
   }
 
   /** Feats `cls` grants by `classLevel` that the creature does not have yet. */
