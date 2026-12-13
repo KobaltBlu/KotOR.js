@@ -1,5 +1,6 @@
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { AudioEngine } from "@engine/audio/AudioEngine";
+import type { MachinimaTakeAudio } from "@engine/machinima/MachinimaAudioCapture";
 
 /**
  * Records the game's WebGPU canvas (and, when it can, the game's audio) to a
@@ -19,6 +20,8 @@ export interface MachinimaTake {
   seconds: number;
   /** For a frame-by-frame take, how long it took to record. */
   wallSeconds?: number;
+  /** For a frame-by-frame take, its sound as a WAV starting on the first frame. */
+  audio?: MachinimaTakeAudio;
   createdAt: number;
 }
 
@@ -162,19 +165,28 @@ export async function saveTake(take: MachinimaTake): Promise<void> {
   if (win.dialog?.showSaveDialog && win.fs?.writeFile) {
     const result = await win.dialog.showSaveDialog({ defaultPath: fileName, filters: [{ name: ext === 'ivf' ? 'IVF video' : 'WebM video', extensions: [ext] }] });
     if (result?.canceled || !result?.filePath) return;
-    const data = new Uint8Array(await take.blob.arrayBuffer());
-    await new Promise<void>((resolve, reject) => {
-      const ret = win.fs!.writeFile!(result.filePath!, data, (err) => (err ? reject(err) : resolve()));
-      if (ret && typeof (ret as Promise<void>).then === 'function') (ret as Promise<void>).then(resolve, reject);
-    });
+    const write = async (path: string, blob: Blob) => {
+      const data = new Uint8Array(await blob.arrayBuffer());
+      await new Promise<void>((resolve, reject) => {
+        const ret = win.fs!.writeFile!(path, data, (err) => (err ? reject(err) : resolve()));
+        if (ret && typeof (ret as Promise<void>).then === 'function') (ret as Promise<void>).then(resolve, reject);
+      });
+    };
+    await write(result.filePath, take.blob);
+    // The sound goes beside the video, with the same name.
+    if (take.audio) await write(result.filePath.replace(/\.[^./\\]*$/, '') + '.wav', take.audio.blob);
     return;
   }
   const doc = win.document;
   if (!doc) return;
-  const link = doc.createElement('a');
-  link.href = take.url;
-  link.download = fileName;
-  doc.body.appendChild(link);
-  link.click();
-  link.remove();
+  const files: [string, string][] = [[take.url, fileName]];
+  if (take.audio) files.push([take.audio.url, `${take.name}.wav`]);
+  for (const [href, download] of files) {
+    const link = doc.createElement('a');
+    link.href = href;
+    link.download = download;
+    doc.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
 }

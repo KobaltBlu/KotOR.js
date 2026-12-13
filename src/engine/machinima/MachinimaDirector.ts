@@ -51,7 +51,7 @@ export interface PlayOptions {
   countdown?: number;
   /** Put the controlled character on the track's mark first. Default true when the track has one. */
   placeOnMark?: boolean;
-  /** Record game audio too. Default true. */
+  /** Record game audio too. Default true. A frame-by-frame take renders it in step with the frames, as a WAV beside the video. */
   audio?: boolean;
   /** Graphics for this take instead of the track's, e.g. ORIGINAL_GRAPHICS for a before/after A pass. */
   graphics?: GraphicsOverrides;
@@ -431,7 +431,9 @@ export class MachinimaDirector {
       MachinimaDirector.hook();
       if (!frameStep) { session.start(); return; }
       // Pick the codec for the output size before the countdown, so recording starts on "go" exactly.
-      frames.prepare(opts.fps).catch((error) => {
+      // Room for the whole take's sound, with a margin for the tail and the last frames.
+      const audioSeconds = options.audio !== false ? trackDuration(track) + opts.tail + 2 : null;
+      frames.prepare(opts.fps, audioSeconds).catch((error) => {
         MachinimaDirector.lastError = `${String((error as Error)?.message ?? error)}; recording in real time instead`;
         console.error(error);
         frameStep = false;
@@ -515,6 +517,7 @@ export class MachinimaDirector {
     const index = MachinimaDirector.takes.findIndex((t) => t.id === id);
     if (index < 0) return;
     URL.revokeObjectURL(MachinimaDirector.takes[index].url);
+    if (MachinimaDirector.takes[index].audio) URL.revokeObjectURL(MachinimaDirector.takes[index].audio!.url);
     MachinimaDirector.takes.splice(index, 1);
     MachinimaDirector.notify();
   }

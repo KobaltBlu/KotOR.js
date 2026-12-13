@@ -1,6 +1,8 @@
 import type { AudioEngine } from "@engine/audio/AudioEngine";
 import { EventListener } from "@core/utility/EventListener";
 import { GameState } from "@engine/runtime/GameState";
+import { AudioClock } from "@engine/audio/AudioClock";
+import { moveSource, onOtherContext, startSource } from "@engine/audio/AudioSourceTiming";
 
 /**
  * AmbientAudioEmitter class.
@@ -143,7 +145,7 @@ export class AmbientAudioEmitter extends EventListener {
    * @param loop
    * @returns
    */
-  async play(loop = false){
+  async play(loop = false): Promise<this | undefined>{
     if(!this.data){
       console.warn('AmbientAudioEmitter', 'No data to play');
       return;
@@ -179,7 +181,7 @@ export class AmbientAudioEmitter extends EventListener {
       this.priorityVoiceId = acquired.voiceId;
     }
 
-    if(this.gainNode){
+    if(this.gainNode && !onOtherContext(this.gainNode, this.engine.audioCtx)){
       this.gainNode.disconnect();
     }else{
       this.gainNode = this.engine.audioCtx.createGain();
@@ -210,14 +212,25 @@ export class AmbientAudioEmitter extends EventListener {
     }
     node.buffer = buffer;
     node.loop = loop;
-    node.start(0, 0);
+    // The engine may have changed context while this decoded (a machinima take started or ended).
+    if(onOtherContext(node, this.engine.audioCtx)){
+      try{ node.disconnect(); }catch(e){}
+      if(this.node === node) this.node = null;
+      this.releasePriorityVoice();
+      return this.play(loop);
+    }
+    if(onOtherContext(this.gainNode, node.context)){
+      this.gainNode = this.engine.audioCtx.createGain();
+    }
+    startSource(node, 0, 0);
     node.connect(this.gainNode);
     this.gainNode.connect(this.destination);
     this.applyEffectiveGain();
     this.playing = true;
     this.loaded = true;
-    node.onended = () => {
-      if(this.node !== node) return;
+    // Reads the source from the event, so it still works after the source is moved to another context.
+    node.onended = (event: Event) => {
+      if(this.node !== event.target) return;
       this.onendedFired = true;
       this.playing = false;
       this.loaded = false;
@@ -300,7 +313,7 @@ export class AmbientAudioEmitter extends EventListener {
     this.fadeOut(duration);
     const ms = Math.max(0, duration * 1000) + 32;
     return new Promise((resolve) => {
-      setTimeout(() => {
+      AudioClock.setTimeout(() => {
         this.stop(false);
         resolve();
       }, ms);
@@ -325,6 +338,35 @@ export class AmbientAudioEmitter extends EventListener {
     this.gainNode.gain.setValueAtTime(currentGain, currentTime);
     this.gainNode.gain.linearRampToValueAtTime(target, currentTime + duration);
     return this;
+  }
+
+  /**
+   * Move this emitter onto the engine's current audio context (machinima takes
+   * swap it for a frame-stepped one); a playing track carries on from where it
+   * was. `mapNode` gives the new context's node for an old destination.
+   */
+  rebindContext(mapNode: (node: AudioNode) => AudioNode | undefined): void {
+    const ctx = this.engine?.audioCtx;
+    if(!ctx) return;
+    if(onOtherContext(this.destination, ctx)){
+      this.destination = mapNode(this.destination) ?? this.destination;
+    }
+    if(this.gainNode && onOtherContext(this.gainNode, ctx)){
+      const value = this.gainNode.gain.value;
+      try{ this.gainNode.disconnect(); }catch(e){}
+      this.gainNode = ctx.createGain();
+      this.gainNode.gain.value = value;
+      if(this.destination && !onOtherContext(this.destination, ctx)){
+        this.gainNode.connect(this.destination);
+      }
+    }
+    if(this.node && onOtherContext(this.node, ctx)){
+      if(this.node.buffer && this.gainNode){
+        this.node = moveSource(this.node, this.gainNode);
+      }else{
+        // Still decoding: play() notices the new context when it finishes.
+      }
+    }
   }
 
   /**

@@ -21,6 +21,13 @@ export interface ReverbEngineOptions {
 
   /** Default preset morph time in seconds. */
   transitionTime?: number;
+
+  /**
+   * The worklet module is already loaded on this context (see
+   * ReverbEngine.preload), so the processor is built at once, inside the
+   * constructor, rather than after an await.
+   */
+  workletPreloaded?: boolean;
 }
 
 export interface ReverbSourceConnection {
@@ -42,8 +49,8 @@ export interface ReverbSourceConnection {
 export class ReverbEngine {
   readonly ready: Promise<void>;
 
-  private readonly context: AudioContext;
-  private readonly options: Required<Omit<ReverbEngineOptions, "workletModuleUrl">> & {
+  private readonly context: BaseAudioContext;
+  private readonly options: Required<Omit<ReverbEngineOptions, "workletModuleUrl" | "workletPreloaded">> & {
     workletModuleUrl: string | URL;
   };
 
@@ -66,7 +73,7 @@ export class ReverbEngine {
   private listenerPosition: [number, number, number] = [0, 0, 0];
   private listenerOrientation: [number, number, number] = [0, 0, 1];
 
-  constructor(context: AudioContext, options: ReverbEngineOptions) {
+  constructor(context: BaseAudioContext, options: ReverbEngineOptions) {
     this.context = context;
     this.options = {
       workletModuleUrl: options.workletModuleUrl,
@@ -95,17 +102,33 @@ export class ReverbEngine {
       this.output.connect(context.destination);
     }
 
-    this.ready = this.initializeWorklet();
+    if (options.workletPreloaded) {
+      try {
+        this.createProcessor();
+        this.ready = Promise.resolve();
+      } catch (error) {
+        this.ready = Promise.reject(error);
+      }
+    } else {
+      this.ready = this.initializeWorklet();
+    }
+  }
+
+  /** Load the worklet module on a context ahead of time, for `workletPreloaded`. */
+  static async preload(context: BaseAudioContext, workletModuleUrl: string | URL): Promise<void> {
+    if (!context.audioWorklet) {
+      throw new Error("AudioWorklet is required by ReverbEngine");
+    }
+    await context.audioWorklet.addModule(workletModuleUrl.toString());
   }
 
   private async initializeWorklet(): Promise<void> {
-    if (!this.context.audioWorklet) {
-      throw new Error("AudioWorklet is required by ReverbEngine");
-    }
-
-    await this.context.audioWorklet.addModule(this.options.workletModuleUrl.toString());
+    await ReverbEngine.preload(this.context, this.options.workletModuleUrl);
     if (this.disposed) return;
+    this.createProcessor();
+  }
 
+  private createProcessor(): void {
     const processor = new AudioWorkletNode(this.context, "eax-reverb-processor", {
       numberOfInputs: 1,
       numberOfOutputs: 1,

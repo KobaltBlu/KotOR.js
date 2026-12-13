@@ -3,6 +3,8 @@ import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioLoader } from "@engine/audio/AudioLoader";
+import { AudioClock } from "@engine/audio/AudioClock";
+import { moveSource, onOtherContext, startSource, stopSourceAt } from "@engine/audio/AudioSourceTiming";
 import { GameState } from "@engine/runtime/GameState";
 import {
   getPathBlockageWeight,
@@ -301,7 +303,7 @@ export class AudioEmitter {
     const lx = this.engine?.listenerPosition?.x ?? 0;
     const ly = this.engine?.listenerPosition?.y ?? 0;
     const lz = this.engine?.listenerPosition?.z ?? 0;
-    const now = performance.now();
+    const now = AudioClock.nowMs();
 
     // GetClosestRecentSound: reuse if positions within 0.5 and age < 175ms.
     if(!force && this.obstructionSampleMs > 0){
@@ -410,6 +412,11 @@ export class AudioEmitter {
   }
 
   async load(): Promise<void> {
+    if(onOtherContext(this.gainNode, this.engine?.audioCtx)){
+      // Made before the engine changed context (a machinima take started or ended).
+      this.gainNode = this.engine.audioCtx.createGain();
+      this.pannerNode = this.engine.audioCtx.createPanner();
+    }
     this.gainNode.gain.value = this.getVolume();
 
     switch(this.type){
@@ -478,6 +485,7 @@ export class AudioEmitter {
    */
   setOutputBypassMutedSfx(bypass: boolean): void {
     if(!this.gainNode){ return; }
+    this.bypassingMutedSfx = bypass;
     if(bypass){
       try{
         this.gainNode.disconnect();
@@ -510,6 +518,58 @@ export class AudioEmitter {
   }
 
   ffsounds: AudioBufferSourceNode[] = [];
+
+  /** A oneshot finished: free it and its voice. Reads the source from the event, so it still works after the source is moved to another context. */
+  private onFireAndForgetEnded = (event: Event): void => {
+    const sound = event.target as AudioBufferSourceNode;
+    try{ sound.disconnect(); }catch(e){}
+    try{ sound.stop(0); }catch(e){}
+    const index = this.ffsounds.indexOf(sound);
+    if(index >= 0) this.ffsounds.splice(index, 1);
+    this.releaseVoiceId((sound as any).__priorityVoiceId);
+  };
+
+  /** Mode-2 bypass is on: output goes to the Music bus instead of this.channel. */
+  private bypassingMutedSfx = false;
+
+  /**
+   * Move this emitter's nodes, and any sound it is playing, onto the engine's
+   * current audio context (machinima takes swap it for a frame-stepped one).
+   * Sounds carry on from where they were. Does nothing if already there.
+   */
+  rebindContext(): void {
+    const ctx = this.engine?.audioCtx;
+    if(!this.gainNode || !onOtherContext(this.gainNode, ctx)){ return; }
+    const oldGain = this.gainNode;
+    const oldMain = this.mainNode;
+    const gainValue = oldGain.gain.value;
+    try{ oldGain.disconnect(); }catch(e){}
+    this.gainNode = ctx.createGain();
+    this.gainNode.gain.value = gainValue;
+    this.pannerNode = ctx.createPanner();
+    if(oldMain && oldMain !== oldGain){
+      try{ oldMain.disconnect(); }catch(e){}
+      this.mainNode = ctx.createPanner();
+      this.applyPannerDistances();
+      this.writePannerPosition(this.position.x, this.position.y, this.position.z + this.elevation);
+      this.mainNode.connect(this.gainNode);
+    }else if(oldMain){
+      this.mainNode = this.gainNode;
+    }
+    if(this.bypassingMutedSfx){
+      this.setOutputBypassMutedSfx(true);
+    }else{
+      this.setChannel(this.channel);
+    }
+    if(!this.mainNode){
+      // Not loaded yet: nothing can be playing.
+      return;
+    }
+    if(this.currentSound){
+      this.currentSound = moveSource(this.currentSound, this.mainNode);
+    }
+    this.ffsounds = this.ffsounds.map((sound) => moveSource(sound, this.mainNode));
+  }
 
   private acquireVoice(
     holdAcrossSequence: boolean,
@@ -579,6 +639,7 @@ export class AudioEmitter {
   }
 
   async playSoundFireAndForget(resRef = ''): Promise<AudioBufferSourceNode>{
+    this.rebindContext();
     if(resRef == '****' || !resRef?.length){ return; }
     if(this.disabled || !this.isWithinListenerRange()){ return; }
     // PlaySourceOn3DVoice obstruction sample for oneshots.
@@ -627,14 +688,8 @@ export class AudioEmitter {
 
       sound.buffer = buffer;
       sound.connect(this.mainNode);
-      sound.start(this.engine.audioCtx.currentTime);
-
-      sound.onended = () => {
-        sound.disconnect();
-        try{ sound.stop(0); }catch(e){}
-        this.ffsounds.splice(this.ffsounds.indexOf(sound), 1);
-        this.releaseVoiceId((sound as any).__priorityVoiceId);
-      }
+      startSource(sound, this.engine.audioCtx.currentTime);
+      sound.onended = this.onFireAndForgetEnded;
       return sound;
     }catch(e){
       console.error('AudioEmitter', 'Failed to play sound', resRef);
@@ -644,6 +699,7 @@ export class AudioEmitter {
   }
 
   async playSound(resRef = ''): Promise<AudioBufferSourceNode>{
+    this.rebindContext();
     if(resRef == '****' || !resRef?.length){ return; }
     if(this.disabled || !this.isWithinListenerRange()){ return; }
     this.disposeCurrentSound();
@@ -662,7 +718,7 @@ export class AudioEmitter {
       (this.currentSound as any).name = resRef;
       this.currentSound.loop = this.isLooping;
       this.currentSound.connect(this.mainNode);
-      this.currentSound.start(this.engine.audioCtx.currentTime);
+      startSource(this.currentSound, this.engine.audioCtx.currentTime);
       if(!this.isLooping){
         this.currentSound.onended = () => {
           this.releaseCurrentVoice();
@@ -682,7 +738,7 @@ export class AudioEmitter {
         (this.currentSound as any).name = resRef;
         this.currentSound.loop = this.isLooping;
         this.currentSound.connect(this.mainNode);
-        this.currentSound.start(this.engine.audioCtx.currentTime);
+        startSource(this.currentSound, this.engine.audioCtx.currentTime);
         if(!this.isLooping){
           this.currentSound.onended = () => {
             this.releaseCurrentVoice();
@@ -702,6 +758,7 @@ export class AudioEmitter {
   }
 
   async playStreamWave(resRef =''): Promise<AudioBufferSourceNode> {
+    this.rebindContext();
     const generation = ++this.streamWaveGeneration;
     this.disposeCurrentSound();
     this.releaseCurrentVoice();
@@ -733,7 +790,7 @@ export class AudioEmitter {
       this.currentSound = this.engine.audioCtx.createBufferSource();
       this.currentSound.buffer = buffer;
       (this.currentSound as any).name = resRef;
-      this.currentSound.start(this.engine.audioCtx.currentTime);
+      startSource(this.currentSound, this.engine.audioCtx.currentTime);
       this.currentSound.connect(this.mainNode);
       this.currentSound.onended = () => {
         if(generation === this.streamWaveGeneration){
@@ -869,6 +926,7 @@ export class AudioEmitter {
   }
 
   playNextSound(): void {
+    this.rebindContext();
     if(this.isDestroyed || this.state == AudioEmitterState.FADING_OUT)
       return;
 
@@ -925,7 +983,7 @@ export class AudioEmitter {
       }
       this.playNextSound();
     } : undefined;
-    this.currentSound.start(this.engine.audioCtx.currentTime + delay);
+    startSource(this.currentSound, this.engine.audioCtx.currentTime + delay);
     this.currentSound.connect(this.mainNode);
   }
 
@@ -1001,7 +1059,7 @@ export class AudioEmitter {
         this.disposeCurrentSound();
         this.releaseCurrentVoice();
       };
-      this.currentSound.stop(fadeEndTime);
+      stopSourceAt(this.currentSound, fadeEndTime);
     }
   }
 

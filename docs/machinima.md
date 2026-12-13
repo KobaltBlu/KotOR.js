@@ -104,7 +104,13 @@ World units are metres with Z up. Times are seconds from the start of the take, 
 
 **Frame by frame**
 - `options.frameStep: true` (or `play({frameStep: true})`) records frame by frame. Once the countdown ends, the game steps exactly 1/fps per frame and draws every frame. Each frame is encoded with WebCodecs (VP9) at its exact timestamp.
-- The video plays smoothly at any size, even when the game can't draw that size in real time (4K with every enhanced option on). The take itself runs slower than real time, and it has no audio.
+- The video plays smoothly at any size, even when the game can't draw that size in real time (4K with every enhanced option on). The take itself runs slower than real time.
+- The game's sound is rendered in step with the frames (`audio: false` turns it off):
+  - At "go" every bus, the EAX reverb and each playing sound move onto an `OfflineAudioContext`. After each frame it renders exactly the next 1/fps of audio, then waits.
+  - A sound the game starts on a tick begins on that tick's frame, up to one 128-sample render block (2.7 ms at 48 kHz) late.
+  - When the take ends, everything moves back to the live context, carrying on from where it was.
+  - The take's sound is a 48 kHz stereo 16-bit WAV that starts on the first frame, saved beside the IVF with the same name. Mux the two with `ffmpeg -i take.ivf -i take.wav -c:v copy -c:a aac take.mp4` (or keep them apart in the edit).
+  - Movie (Bink) audio doesn't move across: don't start a movie during a frame-by-frame take.
 - The file is IVF. Browsers can't play it, but VLC and ffmpeg can (`ffmpeg -i take.ivf -c:v libx264 take.mp4`).
 - `play({resolution})` overrides the track's output size for one take.
 

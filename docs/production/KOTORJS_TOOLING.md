@@ -47,7 +47,8 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
   - A `lookAtTag` cue blends tracking on and off.
 - **Output:**
   - `options.resolution: [3840, 2160]` with `frameStep: true` renders every frame at exactly 1/fps of game time, encoded as VP9 IVF.
-  - This is **frame-stepped footage**: smooth at 4K with everything on, but slower than real time to make, and silent.
+  - This is **frame-stepped footage**: smooth at 4K with everything on, but slower than real time to make.
+  - The game's sound is rendered in step with the frames and saved beside the IVF as a WAV that starts on the first frame, so effects, voices, ambience and music line up with the picture.
   - Never present it as a real-time performance demonstration. Disclose it if a viewer could take it as one.
 - **Validate takes:** a contact sheet (sampled frames) checks composition. For motion and timing, inspect consecutive frames around the key action and cut points, and confirm 3840×2160 with `ffprobe`. A still does not prove smooth motion.
 - **Cursor:** takes don't draw the cursor (`options.cursor`), but it still acts. Park it mid-screen on an empty spot, never off-screen: within 2% of the left or right edge it turns the camera, as in retail, and the chase/combat camera spins for the whole take.
@@ -68,9 +69,9 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
 - **Titles:** location lower-thirds must be readable over both halves of a before/after, from the start of the shot.
 - **Music:** the bed is the game's own audio (currently the credits theme). Using it in KotOR.js footage is fair use, so it needs no licensing check.
 - **Sound:**
-  - Frame-stepped takes are silent, so the mix is music only.
-  - In-game effects (hits, blaster fire, saber hums) need a separate real-time audio pass; none exists yet.
-  - Until there is one, don't plan J/L cuts or sound-led cut points.
+  - Each frame-stepped take has its own engine sound (the WAV beside the IVF): hits, blaster fire, saber hums, voices, ambience, area music and reverb, all in sync.
+  - Mux each take's WAV with its IVF before trimming. A take's audio and video cut together, so J/L cuts and sound-led cut points work.
+  - Area and battle music arrive in each take mid-track. Duck or cut them under a music bed, rather than letting the track restart at every cut.
 
 ## Reviewer → what can actually be checked here
 

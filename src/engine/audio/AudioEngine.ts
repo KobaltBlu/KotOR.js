@@ -17,6 +17,7 @@ import {
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import { resolveLibraryAssetUrl } from "@engine/audio/LibraryAssetUrl";
+import { AudioClock } from "@engine/audio/AudioClock";
 
 /** Set by webpack: the folder the KotOR.js library was loaded from. */
 declare const __webpack_public_path__: string;
@@ -26,7 +27,7 @@ const SOUND_MODE_STACK_MAX = 9;
 
 class AudioChannel {
 
-  audioCtx: AudioContext;
+  audioCtx: BaseAudioContext;
 
   /* the last gain value before the SFX channel was muted */
   #gainCached: number;
@@ -42,7 +43,7 @@ class AudioChannel {
 
   muted: boolean = false;
 
-  constructor(channel: AudioEngineChannel, audioCtx: AudioContext){
+  constructor(channel: AudioEngineChannel, audioCtx: BaseAudioContext){
     this.audioCtx = audioCtx;
     this.#channel = channel;
     this.#gain = 0;
@@ -72,6 +73,20 @@ class AudioChannel {
 
   getGainNode(){
     return this.#gainNode;
+  }
+
+  /**
+   * Swap in a gain node on another context (a new one unless `node` is given,
+   * e.g. the one swapped out earlier), with this channel's current level.
+   * Returns the node it replaced.
+   */
+  rebind(audioCtx: BaseAudioContext, node?: GainNode): GainNode {
+    const old = this.#gainNode;
+    this.audioCtx = audioCtx;
+    this.#gainNode = node ?? audioCtx.createGain();
+    this.#gainNode.gain.cancelScheduledValues?.(0);
+    this.#gainNode.gain.value = this.muted ? 0 : this.#gain * this.#busScale;
+    return old;
   }
 
   private applyGain(){
@@ -347,16 +362,7 @@ export class AudioEngine {
 
     // One shared EAX environment processor. The library build's
     // `eax-reverb-worklet` entry emits it beside KotOR.js.
-    this.reverbEngine = new ReverbEngine(this.audioCtx, {
-      workletModuleUrl: resolveLibraryAssetUrl(
-        "eax-reverb-worklet.js",
-        typeof __webpack_public_path__ === "string" ? __webpack_public_path__ : undefined,
-        document.baseURI,
-      ),
-      autoConnectDestination: false,
-      wetLevel: 1,
-      transitionTime: 0.08,
-    });
+    this.reverbEngine = AudioEngine.createReverbEngine(this.audioCtx, false);
 
     // The ReverbEngine output is a wet return bus in this integration. Connect it
     // once; individual game buses keep their normal direct paths below.
@@ -378,31 +384,7 @@ export class AudioEngine {
     AudioEngine.movieChannel.setGain(AudioEngine.GAIN_MOVIE);
     AudioEngine.guiChannel.setGain(AudioEngine.GAIN_GUI);
 
-    // SFX/VO dry audio shares one monitor gain before reaching the destination.
-    // This lets us listen to the EAX wet return in isolation without touching the
-    // source buses or their auxiliary reverb sends. Music/movie/GUI are not part
-    // of the EAX send, so they keep their normal direct paths.
-    this.dryOutputGain = this.audioCtx.createGain();
-    this.dryOutputGain.gain.value = 1;
-    this.dryOutputGain.connect(this.audioCtx.destination);
-
-    AudioEngine.sfxChannel.getGainNode().connect(this.dryOutputGain);
-    AudioEngine.musicChannel.getGainNode().connect(this.audioCtx.destination);
-    AudioEngine.voChannel.getGainNode().connect(this.dryOutputGain);
-    AudioEngine.movieChannel.getGainNode().connect(this.audioCtx.destination);
-    AudioEngine.guiChannel.getGainNode().connect(this.audioCtx.destination);
-
-    // One send per mixed bus keeps the cost independent of the number of active
-    // emitters. Per-emitter sends can be added later for obstruction/room-rolloff
-    // fidelity without creating additional reverb processors.
-    this.sfxReverbSend = this.reverbEngine.createReverbSend(
-      AudioEngine.sfxChannel.getGainNode(),
-      1,
-    );
-    this.voReverbSend = this.reverbEngine.createReverbSend(
-      AudioEngine.voChannel.getGainNode(),
-      1,
-    );
+    this.connectBuses();
 
     // Areas opt into EAX through SetCurrentEnvironment. Start with the wet return
     // inaudible while still allowing a preset to be queued before the worklet is ready.
@@ -485,6 +467,197 @@ export class AudioEngine {
 
     AudioEngine.engines.push(this);
 
+  }
+
+  /** The EAX worklet module's URL. */
+  private static reverbWorkletUrl(): string {
+    return resolveLibraryAssetUrl(
+      "eax-reverb-worklet.js",
+      typeof __webpack_public_path__ === "string" ? __webpack_public_path__ : undefined,
+      document.baseURI,
+    );
+  }
+
+  private static createReverbEngine(ctx: BaseAudioContext, workletPreloaded: boolean): ReverbEngine {
+    return new ReverbEngine(ctx, {
+      workletModuleUrl: AudioEngine.reverbWorkletUrl(),
+      autoConnectDestination: false,
+      wetLevel: 1,
+      transitionTime: 0.08,
+      workletPreloaded,
+    });
+  }
+
+  /**
+   * Wire the channel buses (already on this.audioCtx) to the dry monitor, the
+   * reverb sends and the destination.
+   */
+  private connectBuses(){
+    // SFX/VO dry audio shares one monitor gain before reaching the destination.
+    // This lets us listen to the EAX wet return in isolation without touching the
+    // source buses or their auxiliary reverb sends. Music/movie/GUI are not part
+    // of the EAX send, so they keep their normal direct paths.
+    this.dryOutputGain = this.audioCtx.createGain();
+    this.dryOutputGain.gain.value = this.dryAudioEnabled ? 1 : 0;
+    this.dryOutputGain.connect(this.audioCtx.destination);
+
+    AudioEngine.sfxChannel.getGainNode().connect(this.dryOutputGain);
+    AudioEngine.musicChannel.getGainNode().connect(this.audioCtx.destination);
+    AudioEngine.voChannel.getGainNode().connect(this.dryOutputGain);
+    AudioEngine.movieChannel.getGainNode().connect(this.audioCtx.destination);
+    AudioEngine.guiChannel.getGainNode().connect(this.audioCtx.destination);
+
+    // One send per mixed bus keeps the cost independent of the number of active
+    // emitters. Per-emitter sends can be added later for obstruction/room-rolloff
+    // fidelity without creating additional reverb processors.
+    this.sfxReverbSend = this.reverbEngine.createReverbSend(
+      AudioEngine.sfxChannel.getGainNode(),
+      1,
+    );
+    this.voReverbSend = this.reverbEngine.createReverbSend(
+      AudioEngine.voChannel.getGainNode(),
+      1,
+    );
+  }
+
+  // --- frame-stepped capture -------------------------------------------------
+
+  /** The live graph set aside while a machinima take renders its audio frame by frame. */
+  private capture: {
+    ctx: AudioContext;
+    reverbEngine: ReverbEngine;
+    sfxReverbSend: ReverbSourceConnection;
+    voReverbSend: ReverbSourceConnection;
+    dryOutputGain: GainNode;
+    channelNodes: GainNode[];
+    focused: boolean;
+  } | null = null;
+
+  /** True while sound is going to a frame-stepped capture context. */
+  get capturing(): boolean {
+    return !!this.capture;
+  }
+
+  private static channels(): AudioChannel[] {
+    return [AudioEngine.sfxChannel, AudioEngine.musicChannel, AudioEngine.voChannel, AudioEngine.movieChannel, AudioEngine.guiChannel];
+  }
+
+  /**
+   * Make a stereo OfflineAudioContext of `seconds` for beginCapture, with the
+   * reverb worklet already loaded on it (so the swap at "go" can be immediate).
+   */
+  static async prepareCapture(seconds: number, sampleRate = 48000): Promise<OfflineAudioContext> {
+    const length = Math.max(1, Math.ceil(seconds * sampleRate));
+    const ctx = new OfflineAudioContext({ numberOfChannels: 2, length, sampleRate });
+    try {
+      await ReverbEngine.preload(ctx, AudioEngine.reverbWorkletUrl());
+    } catch (error) {
+      console.warn('AudioEngine: capture has no EAX reverb', error);
+    }
+    return ctx;
+  }
+
+  /**
+   * Send all sound to `ctx` from now on: the buses and reverb are rebuilt on
+   * it at their current levels and environment, and every playing sound moves
+   * across and carries on from where it was. The live graph is kept aside,
+   * untouched, for endCapture. The audio clock follows `ctx`.
+   */
+  beginCapture(ctx: OfflineAudioContext){
+    if(this.capture) throw new Error('AudioEngine: a capture is already running');
+    const live = this.audioCtx;
+    const map = new Map<AudioNode, AudioNode>();
+    const channelNodes: GainNode[] = [];
+    this.capture = {
+      ctx: live,
+      reverbEngine: this.reverbEngine,
+      sfxReverbSend: this.sfxReverbSend,
+      voReverbSend: this.voReverbSend,
+      dryOutputGain: this.dryOutputGain,
+      channelNodes,
+      focused: AudioEngine.focused,
+    };
+    // The engine's context is typed for the live one; an offline context has
+    // every node factory the audio code uses.
+    this.audioCtx = ctx as unknown as AudioContext;
+    let preloaded = true;
+    try {
+      this.reverbEngine = AudioEngine.createReverbEngine(ctx, true);
+    } catch (error) {
+      console.warn('AudioEngine: capture has no EAX reverb', error);
+      preloaded = false;
+      this.reverbEngine = AudioEngine.createReverbEngine(ctx, false);
+    }
+    this.reverbEngine.ready.catch(() => { /* reported by prepareCapture */ });
+    this.reverbEngine.getOutput().connect(ctx.destination);
+    for(const channel of AudioEngine.channels()){
+      const old = channel.rebind(ctx);
+      channelNodes.push(old);
+      map.set(old, channel.getGainNode());
+    }
+    this.connectBuses();
+    map.set(live.destination, ctx.destination);
+    map.set(this.capture.dryOutputGain, this.dryOutputGain);
+    if(preloaded && this.currentEnvironment >= 0){
+      this.reverbEngine.loadPreset(this.currentEnvironment, 0);
+    }
+    this.reverbEngine.setEnabled(this.reverbEnabled, 0.001);
+    AudioClock.follow(() => ctx.currentTime);
+    this.rebindEmitters(map);
+  }
+
+  /**
+   * Put the live graph back (at the levels and environment the take left)
+   * and move every playing sound back onto it. The capture context is left
+   * silent, ready to finish rendering.
+   */
+  endCapture(){
+    const capture = this.capture;
+    if(!capture) return;
+    this.capture = null;
+    const offline = this.audioCtx as unknown as BaseAudioContext;
+    const map = new Map<AudioNode, AudioNode>();
+    const captureReverb = this.reverbEngine;
+    const captureDry = this.dryOutputGain;
+    const captureSends = [this.sfxReverbSend, this.voReverbSend];
+    this.audioCtx = capture.ctx;
+    this.reverbEngine = capture.reverbEngine;
+    this.sfxReverbSend = capture.sfxReverbSend;
+    this.voReverbSend = capture.voReverbSend;
+    this.dryOutputGain = capture.dryOutputGain;
+    AudioEngine.channels().forEach((channel, i) => {
+      const used = channel.rebind(capture.ctx, capture.channelNodes[i]);
+      map.set(used, channel.getGainNode());
+      try { used.disconnect(); } catch { /* noop */ }
+    });
+    map.set(offline.destination, capture.ctx.destination);
+    map.set(captureDry, this.dryOutputGain);
+    this.dryOutputGain.gain.value = this.dryAudioEnabled ? 1 : 0;
+    if(this.currentEnvironment >= 0) this.reverbEngine.loadPreset(this.currentEnvironment);
+    this.reverbEngine.setEnabled(this.reverbEnabled);
+    if(AudioEngine.focused !== capture.focused){
+      this.applyFocusRouting(AudioEngine.focused);
+    }
+    AudioClock.release();
+    this.rebindEmitters(map);
+    for(const send of captureSends){ try { send?.disconnect(); } catch { /* noop */ } }
+    try { captureDry.disconnect(); } catch { /* noop */ }
+    captureReverb.dispose();
+  }
+
+  private rebindEmitters(map: Map<AudioNode, AudioNode>){
+    const mapNode = (node: AudioNode) => map.get(node);
+    for(const emitter of [...this.emitters]){
+      try { emitter.rebindContext(); } catch (error) { console.warn('AudioEngine: could not move a sound', error); }
+    }
+    for(const emitter of [
+      this.ambientAudioDayEmitter, this.ambientAudioNightEmitter,
+      this.areaMusicDayAudioEmitter, this.areaMusicNightAudioEmitter,
+      this.battleMusicAudioEmitter, this.battleStingerAudioEmitter,
+      this.dialogMusicAudioEmitter,
+    ]){
+      try { emitter?.rebindContext?.(mapNode); } catch (error) { console.warn('AudioEngine: could not move a music track', error); }
+    }
   }
 
   /**
@@ -766,6 +939,7 @@ export class AudioEngine {
   }
 
   update ( delta: number, position = new Vector3(), _rotation: EulerLike = new Euler(), forward = new Vector3() ) {
+    AudioClock.runDue();
     this.listenerPosition.x = position.x;
     this.listenerPosition.y = position.y;
     this.listenerPosition.z = position.z;
@@ -1124,7 +1298,7 @@ export class AudioEngine {
     AudioEngine.soundMuted = true;
     AudioEngine.muteFadeInMs = 0;
     AudioEngine.muteFadeOutMs = SOUND_MUTE_FADE_MS;
-    AudioEngine.muteFadeStartMs = performance.now();
+    AudioEngine.muteFadeStartMs = AudioClock.nowMs();
   }
 
   /**
@@ -1135,14 +1309,14 @@ export class AudioEngine {
     AudioEngine.soundMuted = false;
     AudioEngine.muteFadeOutMs = 0;
     AudioEngine.muteFadeInMs = SOUND_MUTE_FADE_MS;
-    AudioEngine.muteFadeStartMs = performance.now();
+    AudioEngine.muteFadeStartMs = AudioClock.nowMs();
   }
 
   /**
    * Render mute fade (fade-out / fade-in over stored baselines).
    */
   private static updateMuteFade(){
-    const now = performance.now();
+    const now = AudioClock.nowMs();
     if(AudioEngine.muteFadeOutMs > 0){
       const elapsed = now - AudioEngine.muteFadeStartMs;
       const t = Math.min(1, Math.max(0, elapsed / AudioEngine.muteFadeOutMs));
@@ -1360,8 +1534,8 @@ export class AudioEngine {
    */
   static async BusyWaitMuteSound(): Promise<void> {
     AudioEngine.SetSoundMode(SoundMode.MUTE, 0);
-    const start = performance.now();
-    while(performance.now() - start < SOUND_MUTE_FADE_MS){
+    const start = AudioClock.nowMs();
+    while(AudioClock.nowMs() - start < SOUND_MUTE_FADE_MS){
       AudioEngine.updateMuteFade();
       await new Promise<void>((resolve) => setTimeout(resolve, 16));
     }
@@ -1451,6 +1625,15 @@ export class AudioEngine {
 
     const engine = AudioEngine.engines[0];
     if(!engine){ return; }
+    // A take keeps rendering its audio whatever the focus; the live graph
+    // catches up when the take ends.
+    if(engine.capture){ return; }
+    engine.applyFocusRouting(focused);
+  }
+
+  /** Connect (focused) or disconnect the destination-facing returns of the live graph. */
+  private applyFocusRouting(focused: boolean){
+    const engine = this;
     const destination = engine.audioCtx.destination;
 
     if(!focused){

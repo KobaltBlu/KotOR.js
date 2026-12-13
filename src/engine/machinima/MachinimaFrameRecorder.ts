@@ -2,16 +2,20 @@ import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { GameLoop } from "@engine/runtime/GameLoop";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import type { MachinimaTake } from "@engine/machinima/MachinimaRecorder";
+import { MachinimaAudioCapture } from "@engine/machinima/MachinimaAudioCapture";
 
 /**
  * Records a take frame by frame. While it runs, the game steps exactly 1/fps
  * per tick and draws every tick; each drawn frame is encoded to VP9 with
  * WebCodecs and given its exact timestamp. A frame that takes longer than
  * 1/fps to draw just makes the take run slower than real time, so the video
- * plays smoothly at any resolution. There is no audio.
+ * plays smoothly at any resolution.
  *
- * The file is IVF (the plain VP8/VP9 frame container), which ffmpeg and VLC
- * read directly.
+ * The game's sound is rendered in step with the frames (MachinimaAudioCapture)
+ * and comes with the take as a WAV that starts on its first frame.
+ *
+ * The video file is IVF (the plain VP8/VP9 frame container), which ffmpeg and
+ * VLC read directly.
  *
  * @file MachinimaFrameRecorder.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -65,6 +69,8 @@ export class MachinimaFrameRecorder {
   private fourcc = 'VP90';
   private startedAt = 0;
   private error: unknown = null;
+  private readonly audio = new MachinimaAudioCapture();
+  private audioPrepared = false;
 
   get recording(): boolean {
     return !!this.encoder;
@@ -102,10 +108,20 @@ export class MachinimaFrameRecorder {
    * Pick the codec for the canvas as it is now (call after the output size is
    * set, before the countdown), so `start` can begin on the exact frame.
    */
-  async prepare(fps = 60): Promise<void> {
+  async prepare(fps = 60, audioSeconds: number | null = null): Promise<void> {
     const canvas = GpuAreaView.instance?.canvas;
     if (!canvas) throw new Error('Machinima: no game canvas to record (is the GPU view on?)');
     this.config = await MachinimaFrameRecorder.pickConfig(canvas.width & ~1, canvas.height & ~1, fps);
+    this.audioPrepared = false;
+    this.audio.discard();
+    if (audioSeconds && audioSeconds > 0 && MachinimaAudioCapture.canCapture()) {
+      try {
+        await this.audio.prepare(audioSeconds);
+        this.audioPrepared = true;
+      } catch (error) {
+        console.warn('Machinima: recording without audio', error);
+      }
+    }
   }
 
   /** Start stepping the game and encoding its frames; the frame drawn this tick is the first. */
@@ -138,8 +154,16 @@ export class MachinimaFrameRecorder {
     encoder.configure(config);
     this.encoder = encoder;
     this.startedAt = performance.now();
+    if (this.audioPrepared) {
+      try {
+        this.audio.start(fps);
+      } catch (error) {
+        console.warn('Machinima: recording without audio', error);
+        this.audio.discard();
+      }
+    }
     GameLoop.fixedDelta = 1 / fps;
-    GameLoop.holdTick = () => (this.encoder?.encodeQueueSize ?? 0) > MAX_QUEUE;
+    GameLoop.holdTick = () => (this.encoder?.encodeQueueSize ?? 0) > MAX_QUEUE || this.audio.busy;
     GameStateEvents.addEventListener('afterRender', this.capture);
   }
 
@@ -166,6 +190,8 @@ export class MachinimaFrameRecorder {
     } finally {
       frame.close();
     }
+    // Render the sound up to the next frame before the game steps again.
+    this.audio.advance(this.frames - 1);
   };
 
   private release(): void {
@@ -178,9 +204,13 @@ export class MachinimaFrameRecorder {
   async stop(name = 'take'): Promise<MachinimaTake | null> {
     const encoder = this.encoder;
     this.config = null;
-    if (!encoder) return null;
+    this.audioPrepared = false;
+    if (!encoder) { this.audio.discard(); return null; }
     this.encoder = null;
     this.release();
+    // Hand the sound back to the live game now (the game is back in real time).
+    const audio = this.audio.active ? this.audio.stop(this.frames) : null;
+    if (!audio) this.audio.discard();
     try {
       if (encoder.state === 'configured') await encoder.flush();
     } catch (error) {
@@ -188,6 +218,12 @@ export class MachinimaFrameRecorder {
     }
     try { encoder.close(); } catch { /* already closed */ }
     if (this.error) console.warn('Machinima: frame take had an error', this.error);
+    let takeAudio: MachinimaTake['audio'];
+    try {
+      takeAudio = (await audio) ?? undefined;
+    } catch (error) {
+      console.warn("Machinima: the take's audio could not be finished", error);
+    }
     if (!this.frames) return null;
     const [width, height] = this.size;
     const blob = new Blob([ivfHeader(this.fourcc, width, height, this.fps, this.frames), ...this.parts] as BlobPart[], { type: 'video/x-ivf' });
@@ -197,6 +233,7 @@ export class MachinimaFrameRecorder {
       id, name: `${name}-${id}`, blob, url: URL.createObjectURL(blob), mimeType: 'video/x-ivf',
       seconds: this.frames / this.fps, createdAt: Date.now(),
       wallSeconds: (performance.now() - this.startedAt) / 1000,
+      audio: takeAudio,
     };
   }
 }

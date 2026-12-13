@@ -1,5 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import type { SWPriorityGroup } from "@engine/rules/SWPriorityGroup";
+import { AudioClock } from "@engine/audio/AudioClock";
 
 export interface AudioPriorityAcquireOptions {
   /** Opaque owner (AudioEmitter, AmbientAudioEmitter, etc.). */
@@ -140,7 +141,7 @@ export class AudioPriorityManager {
       id: voiceId,
       owner: options.owner,
       groupId,
-      startTime: performance.now(),
+      startTime: AudioClock.nowMs(),
       distanceSq,
       is3D,
       onStolen: options.onStolen,
