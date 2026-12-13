@@ -8,6 +8,7 @@ import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { CategoryMenuItem } from "@apps/launcher/components/CategoryMenuItem";
 import { ProfileTabContent } from "@apps/launcher/components/ProfileTabContent";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import { WebAppOffline } from "@core/utility/WebAppOffline";
 import { Launcher } from "@apps/launcher/context/Launcher";
 import { CommunityTabContent } from "@apps/launcher/components/CommunityTabContent";
 import DiscordWidget from "@apps/launcher/components/DiscordWidget";
@@ -257,6 +258,10 @@ const App = function() {
   );
 
 }
+
+window.addEventListener('load', () => {
+  WebAppOffline.register({ applyUpdates: true });
+});
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 ( async () => {

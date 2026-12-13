@@ -112,3 +112,5 @@ export * from "@core/utility/Utility";
 export * from "@core/utility/listen-pattern";
 export * from "@core/utility/mergeConfigDefaults";
 export * from "@core/utility/polyfills";
+export * from "@core/utility/WebAppWindow";
+export * from "@core/utility/WebAppOffline";
