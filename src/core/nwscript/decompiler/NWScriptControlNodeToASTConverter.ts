@@ -237,6 +237,12 @@ export class NWScriptControlNodeToASTConverter {
 
   private jsrUserRoutineMetaByEntryPc: Map<number, JsrUserRoutineMeta> = new Map();
 
+  /** Operators whose result, dropped at once by MOVSP, is a whole expression statement. */
+  private static readonly STATEMENT_OPERATOR_CODES = new Set<number>([
+    OP_EQUAL, OP_NEQUAL, OP_GT, OP_GEQ, OP_LT, OP_LEQ, OP_ADD, OP_SUB, OP_MUL, OP_DIV,
+    OP_LOGANDII, OP_LOGORII,
+  ]);
+
   /** Caller return slots are temporaries, never source-level local declarations. */
   private jsrReturnReservationAddresses: Set<number> = new Set();
 
@@ -2279,8 +2285,21 @@ export class NWScriptControlNodeToASTConverter {
         const droppedCopy =
           (instruction.prevInstr?.code === OP_CPTOPSP || instruction.prevInstr?.code === OP_CPTOPBP) &&
           toSignedInt32(instruction.offset ?? 0) === -4;
+        // An operator result dropped right away is a statement too (`n == 1;`).
+        const droppedOperator =
+          toSignedInt32(instruction.offset ?? 0) === -4 &&
+          instruction.prevInstr !== undefined &&
+          instruction.prevInstr !== null &&
+          NWScriptControlNodeToASTConverter.STATEMENT_OPERATOR_CODES.has(instruction.prevInstr.code);
         for (const discarded of this.stackSimulator.getDiscardedExpressions()) {
           if (
+            (droppedOperator &&
+              (discarded.type === NWScriptExpressionType.BINARY_OP ||
+                discarded.type === NWScriptExpressionType.COMPARISON ||
+                discarded.type === NWScriptExpressionType.LOGICAL)) ||
+            (instruction.prevInstr?.code === OP_CONST &&
+              toSignedInt32(instruction.offset ?? 0) === -4 &&
+              discarded.type === NWScriptExpressionType.CONSTANT) ||
             discarded.type === NWScriptExpressionType.FUNCTION_CALL ||
             (discarded.type === NWScriptExpressionType.UNARY_OP &&
               ['++', '--', 'post++', 'post--'].includes(discarded.operator)) ||

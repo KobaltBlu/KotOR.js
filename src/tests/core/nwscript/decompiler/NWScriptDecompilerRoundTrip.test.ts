@@ -33,6 +33,7 @@ const ACTION_TABLE = [
   'string GetModuleName();',
   'int GetGlobalBoolean(string sIdentifier);',
   'object GetNearestCreature(int nFirstCriteriaType, int nFirstCriteriaValue, object oTarget=OBJECT_SELF, int nNth=1, int nSecondCriteriaType=-1, int nSecondCriteriaValue=-1);',
+  'string IntToString(int nInteger);',
 ].join('\n');
 
 const TYPE: Record<string, NWScriptDataType> = {
@@ -325,5 +326,20 @@ describe('decompiler round trips', () => {
   test('an assignment used as a condition is written once', () => {
     const nss = roundTrip(`void main(){ int n = Random(3); if(n = 0){ n = 1; } PrintInteger(n); }`);
     expect(nss.match(/= 0\)/g)).toHaveLength(1);
+  });
+
+  test('a routine called only inside another call keeps its return type', () => {
+    const nss = roundTrip(`string S(int n){ return IntToString(n); }
+      int B(int n){ return n > 0; }
+      void main(){ PrintString("a" + S(B(5))); }`);
+    expect(nss).toMatch(/^string sub\d\(int nParam1\)$/m);
+    expect(nss).not.toMatch(/string sLocal/);
+  });
+
+  test('an unused comparison written as a statement is kept and popped', () => {
+    const source = `void main(){ int n = Random(3); if(Random(9) == 5){ n == 1; } PrintInteger(n); }`;
+    // EQ II, then MOVSP -4 straight after it.
+    expect(Buffer.from(compile(source)).includes(Buffer.from([0x0b, 0x20, 0x1b, 0x00, 0xff, 0xff, 0xff, 0xfc]))).toBe(true);
+    expect(roundTrip(source)).toMatch(/== 1\);/);
   });
 });

@@ -168,6 +168,7 @@ export class NWScriptFunctionAnalyzer {
     }
 
     this.refineFunctionParameterTypesFixedPoint();
+    this.retryReturnTypesFromNestedCalls();
 
     // Assign proper function names (sub1, sub2, etc.)
     this.assignFunctionNames();
@@ -1490,6 +1491,29 @@ export class NWScriptFunctionAnalyzer {
     }
   }
 
+  /** Argument width of a known user routine called with {@code call}, for walks over nested calls. */
+  private readonly nestedCallParameterSlots = (call: NWScriptInstruction): number | undefined => {
+    if (call.offset === undefined) return undefined;
+    const callee = this.functions.get(call.address + toSignedInt32(call.offset));
+    return callee ? nwscriptParametersTotalBytes(callee.parameters) / 4 : undefined;
+  };
+
+  /**
+   * A routine called only inside another call's arguments (`S(B(5))`) can be typed only once the
+   * inner callee's arguments are known, which may be later in address order.
+   */
+  private retryReturnTypesFromNestedCalls(): void {
+    for (const func of this.functions.values()) {
+      if (func.isMain || func.returnType !== NWScriptDataType.VOID) continue;
+      const entryAddress = func.entryBlock.startInstruction.address;
+      const returnType = this.analyzeReturnType(entryAddress, func.bodyBlocks, func.parameters);
+      if (returnType === NWScriptDataType.VOID) continue;
+      func.returnType = returnType;
+      func.returnStructureFieldTypes = this.returnStructureFieldsByEntry.get(entryAddress);
+      func.returnStackSlots = func.returnStructureFieldTypes?.length;
+    }
+  }
+
   /** Infer a user routine return only when callee writes and every caller reservation agree. */
   private analyzeReturnType(
     entryAddress: number,
@@ -1502,7 +1526,9 @@ export class NWScriptFunctionAnalyzer {
     const callerAbi = inferSubroutineCallAbiFromCallSites(
       this.cfg.script,
       entryAddress,
-      returnBytes
+      returnBytes,
+      undefined,
+      this.nestedCallParameterSlots
     );
     if (callerAbi?.parameterSlots === parameterSlots) {
       if (
@@ -1522,7 +1548,9 @@ export class NWScriptFunctionAnalyzer {
       this.cfg.script,
       entryAddress,
       parameterSlots,
-      returnBytes
+      returnBytes,
+      undefined,
+      this.nestedCallParameterSlots
     );
     this.returnStructureFieldsByEntry.delete(entryAddress);
     return returnType;
