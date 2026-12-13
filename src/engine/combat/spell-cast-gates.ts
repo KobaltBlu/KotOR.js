@@ -1,5 +1,4 @@
 import type { Creature } from "@engine/module/Creature";
-import type { TalentSpell } from "@engine/talents/TalentSpell";
 import { canTargetItemCastByPerception } from "@engine/combat/item-property-uses";
 
 /**
@@ -7,30 +6,6 @@ import { canTargetItemCastByPerception } from "@engine/combat/item-property-uses
  *
  * @file spell-cast-gates.ts
  */
-
-/**
- * Spells.2da `prerequisites` are spell-tree ids (and occasionally feat ids).
- * Cast fails when any listed id is neither a known spell nor an owned feat.
- * Cheat / fake casts skip this (caller responsibility).
- */
-export function passesSpellPrerequisiteGate(
-  caster: Pick<Creature, 'getHasSpell' | 'getHasFeat'> | undefined,
-  spell: Pick<TalentSpell, 'prerequisites'> | undefined
-): boolean {
-  if(!caster || !spell) return true;
-  const prereqs = spell.prerequisites;
-  if(!prereqs?.length) return true;
-  for(let i = 0; i < prereqs.length; i++){
-    const id = prereqs[i] | 0;
-    if(id < 0) continue;
-    const hasSpell = typeof caster.getHasSpell === 'function' && caster.getHasSpell(id);
-    const hasFeat = typeof caster.getHasFeat === 'function' && caster.getHasFeat(id);
-    if(!hasSpell && !hasFeat){
-      return false;
-    }
-  }
-  return true;
-}
 
 /**
  * Non-cheat casts require the spell id to be known on the caster.
