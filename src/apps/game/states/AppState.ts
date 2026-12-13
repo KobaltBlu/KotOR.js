@@ -5,6 +5,7 @@ import { GameInitializer } from "@apps/game/GameInitializer";
 import { applyProfileSeo } from "@apps/common/seo/applyProfileSeo";
 import { buildProfileSeo } from "@apps/common/seo/profileSeo";
 import { persistGameDirectoryHandle, persistGameDirectoryPath, restoreGameDirectoryHandlesToProfiles } from "@core/filesystem/gameDirectoryAccess";
+import { WebAppWindow } from "@core/utility/WebAppWindow";
 
 const STATS_MODE_KEY = 'kotor.statsMode';
 
@@ -341,10 +342,11 @@ export class AppState {
    * browser falls back to the launcher.
    */
   static quit(){
-    window.close();
     if(AppState.env == ApplicationEnvironment.BROWSER){
-      window.location.href = new URL('../launcher/', window.location.href).href;
+      if(!WebAppWindow.exit()) WebAppWindow.returnToLauncher();
+      return;
     }
+    window.close();
   }
 
   static consoleCommand(command: string){

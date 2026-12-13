@@ -1,0 +1,17 @@
+{
+  "id": "/launcher/",
+  "name": "KotOR.js",
+  "short_name": "KotOR.js",
+  "description": "Browser-based Odyssey Engine for KotOR I & II, using your own game files.",
+  "start_url": "/launcher/",
+  "scope": "/",
+  "display": "standalone",
+  "launch_handler": { "client_mode": "focus-existing" },
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "/assets/icons/icons/png/128x128.png", "sizes": "128x128", "type": "image/png" },
+    { "src": "/assets/icons/icons/png/256x256.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "/assets/icons/icons/png/512x512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
