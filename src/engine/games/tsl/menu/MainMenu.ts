@@ -8,6 +8,7 @@ import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import { WebAppWindow } from "@core/utility/WebAppWindow";
 import { MainMenu as K1_MainMenu } from "@engine/games/kotor/menu/MainMenu";
 
 /** Band, as a fraction of the 3D view, over which its edges fade out. */
@@ -105,10 +106,7 @@ export class MainMenu extends K1_MainMenu {
         if (ApplicationProfile.ENV === ApplicationEnvironment.ELECTRON) {
           window.close();
         }else{
-          if(window.opener){
-            window.close();
-            return;
-          }
+          if(WebAppWindow.exit()) return;
           alert('To exit the game in your browser, close this tab or window. For the best experience, open the game from the KotOR.js launcher so Exit Game works from the menu.');
         }
       });

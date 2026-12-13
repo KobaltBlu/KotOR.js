@@ -91,6 +91,9 @@ module.exports = (barName, color) => ({
       patterns: [
         { from: "src/assets/icons", to: "assets/icons" },
         { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
+        // One manifest at the root, scoped to "/", so the launcher, both
+        // games and Forge all run inside the same installed app window.
+        ...(isElectronBuild ? [] : [{ from: "src/assets/manifest.webmanifest", to: "manifest.webmanifest" }]),
         { from: 'node_modules/@fortawesome/fontawesome-free/webfonts', to: 'webfonts' },
       ]
     }),

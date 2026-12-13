@@ -61,6 +61,7 @@ import { ModulePreviewSession } from "@apps/forge/module-editor/ModulePreviewSes
 import { PerformanceBaseline } from "@apps/forge/module-editor/kernel/PerformanceBaseline";
 import { ModuleRecovery } from "@apps/forge/module-editor/recovery/ModuleRecovery";
 import { buildAssetIndexInBackground } from "@apps/forge/module-editor/workers/moduleEditorWorkers";
+import { WebAppWindow } from "@core/utility/WebAppWindow";
 
 function currentTab(): TabState | undefined {
   return ForgeState.tabManager?.currentTab;
@@ -361,6 +362,11 @@ export function registerForgeCommands(): void {
     category: "File",
     run: () => {
       (window as any).canUnload = true;
+      // An installed web app keeps one window, so exit goes back to the launcher.
+      if (WebAppWindow.isInstalled()) {
+        WebAppWindow.returnToLauncher();
+        return;
+      }
       window.close();
     },
   });

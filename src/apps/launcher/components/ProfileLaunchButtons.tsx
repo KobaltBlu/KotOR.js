@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import { WebAppWindow } from "@core/utility/WebAppWindow";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { useApp } from "@apps/launcher/context/AppContext";
 
@@ -90,7 +91,7 @@ export const ProfileLaunchButtons = function(props: ProfileLaunchButtonsProps) {
         clean_profile.key = clean_game_profile.key;
         window.electron.launchProfile(clean_profile);
       }else{
-        window.open(`/${clean_profile.launch.path}?key=${clean_game_profile.key}`);
+        WebAppWindow.launch(clean_profile.launch.path, clean_game_profile.key);
       }
     }else{
       if(hasExecutableSupport && selectValue == 'executable'){
@@ -99,7 +100,7 @@ export const ProfileLaunchButtons = function(props: ProfileLaunchButtonsProps) {
         if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
           window.electron.launchProfile(clean_profile);
         }else{
-          window.open(`/${clean_profile.launch.path}?key=${clean_profile.key}`);
+          WebAppWindow.launch(clean_profile.launch.path, clean_profile.key);
         }
       }
     }
