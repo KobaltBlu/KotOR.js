@@ -321,4 +321,9 @@ describe('decompiler round trips', () => {
     const nss = roundTrip(`void main(){ switch(Random(3)){ case 4: PrintInteger(4); break; case 5: PrintInteger(5); break; } PrintInteger(0); }`);
     expect(nss.match(/Random/g)).toHaveLength(1);
   });
+
+  test('an assignment used as a condition is written once', () => {
+    const nss = roundTrip(`void main(){ int n = Random(3); if(n = 0){ n = 1; } PrintInteger(n); }`);
+    expect(nss.match(/= 0\)/g)).toHaveLength(1);
+  });
 });

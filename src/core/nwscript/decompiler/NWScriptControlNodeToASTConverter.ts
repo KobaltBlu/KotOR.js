@@ -2608,7 +2608,14 @@ export class NWScriptControlNodeToASTConverter {
           }
           continue;
         }
-        // Direct frame mutations (CPDOWNBP, INC/DEC) are complete source statements.
+        // Direct frame mutations (CPDOWNBP, INC/DEC) are complete source statements. An
+        // assignment popped by a conditional jump is that jump's condition (`if ((n = 0))`).
+        if (
+          expr.type === NWScriptExpressionType.ASSIGNMENT &&
+          (instruction.code === OP_JZ || instruction.code === OP_JNZ)
+        ) {
+          continue;
+        }
         if (expr.type === NWScriptExpressionType.ASSIGNMENT) {
           blockStatements.push(this.locate(
             NWScriptAST.createExpressionStatement(expr),
