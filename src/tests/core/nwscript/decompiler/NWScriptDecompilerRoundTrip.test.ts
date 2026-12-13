@@ -374,4 +374,10 @@ describe('decompiler round trips', () => {
       void main(){ A(OBJECT_SELF, Random(4) - 2); }`);
     expect(nss.match(/^void sub\d\(object oParam1, int nParam2\)$/gm)).toHaveLength(2);
   });
+
+  test('an object local passed to an unused parameter types it, even inside a switch', () => {
+    const nss = roundTrip(`int D(object n, int k){ return k; }
+      void main(){ object o = GetObjectByTag("x", 1); int h; switch(Random(3)){ case 1: h = D(o, 3); break; case 2: h = D(o, 4); break; } PrintInteger(h); }`);
+    expect(nss).toMatch(/^int sub1\(object oParam1, int nParam2\)$/m);
+  });
 });

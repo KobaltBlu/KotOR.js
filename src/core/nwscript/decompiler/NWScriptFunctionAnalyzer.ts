@@ -927,8 +927,6 @@ export class NWScriptFunctionAnalyzer {
     entryBlock: NWScriptBasicBlock,
     bodyBlocks: NWScriptBasicBlock[]
   ): NWScriptFunctionParameter[] {
-    if (parameters.length === 0) return parameters;
-
     type AbstractValue = {
       origins: Set<string>;
       declaredType?: NWScriptDataType;
@@ -943,6 +941,7 @@ export class NWScriptFunctionAnalyzer {
     );
     const evidence = new Map<number, Set<NWScriptDataType>>();
     const forwards: Array<{ fromOffset: number; target: NWScriptFunction; targetOffset: number }> = [];
+    const lent: Array<{ dataType: NWScriptDataType; target: NWScriptFunction; targetOffset: number }> = [];
     const entryAddress = entryBlock.startInstruction.address;
     const structureEvidence = new Map<
       number,
@@ -961,6 +960,10 @@ export class NWScriptFunctionAnalyzer {
     // Compute each block's stack depth relative to procedure entry. This turns a raw
     // SP operand into the stable formal-frame offset used by `parameters`.
     const entryDeltas = new Map<NWScriptBasicBlock, number | null>([[entryBlock, 0]]);
+    // Declared type of each frame slot at block entry (from the RSADD that reserved it), so a
+    // local copied in a later block still carries its type.
+    type SlotTypes = Array<NWScriptDataType | undefined>;
+    const entrySlotTypes = new Map<NWScriptBasicBlock, SlotTypes>([[entryBlock, []]]);
     const queue: NWScriptBasicBlock[] = [entryBlock];
     while (queue.length > 0) {
       const block = queue.shift()!;
@@ -968,6 +971,8 @@ export class NWScriptFunctionAnalyzer {
       if (knownEntry === undefined || knownEntry === null) continue;
       let delta = knownEntry;
       let knownExit = true;
+      const slotTypes: SlotTypes = [...(entrySlotTypes.get(block) ?? [])];
+      while (slotTypes.length < delta) slotTypes.push(undefined);
       for (const instruction of block.instructions) {
         const instructionDelta = this.parameterAnalysisStackDelta(instruction);
         if (instructionDelta === null) {
@@ -975,6 +980,13 @@ export class NWScriptFunctionAnalyzer {
           break;
         }
         delta += instructionDelta;
+        if (instruction.code === OP_RSADD && instructionDelta === 1) {
+          slotTypes.push(getUnaryDataType(instruction.type) ?? undefined);
+        } else if (instructionDelta < 0) {
+          slotTypes.length = Math.max(0, slotTypes.length + instructionDelta);
+        } else {
+          for (let slot = 0; slot < instructionDelta; slot += 1) slotTypes.push(undefined);
+        }
       }
       if (!knownExit) continue;
       for (const successor of this.cfg.getIntraProceduralSuccessors(block)) {
@@ -982,9 +994,13 @@ export class NWScriptFunctionAnalyzer {
         const existing = entryDeltas.get(successor);
         if (existing === undefined) {
           entryDeltas.set(successor, delta);
+          entrySlotTypes.set(successor, slotTypes);
           queue.push(successor);
         } else if (existing !== null && existing !== delta) {
           entryDeltas.set(successor, null);
+        } else if (existing !== null) {
+          const merged = entrySlotTypes.get(successor) ?? [];
+          entrySlotTypes.set(successor, merged.map((type, slot) => type === slotTypes[slot] ? type : undefined));
         }
       }
     }
@@ -1016,7 +1032,8 @@ export class NWScriptFunctionAnalyzer {
 
       // One array element represents one physical dword. Multi-slot values repeat the
       // same provenance object so copies and consumers can operate by bytecode width.
-      const stack: AbstractValue[] = Array.from({ length: entryDelta }, unknown);
+      const slotTypes = entrySlotTypes.get(block) ?? [];
+      const stack: AbstractValue[] = Array.from({ length: entryDelta }, (_, slot) => unknown(slotTypes[slot]));
       const push = (value: AbstractValue, slots: number): void => {
         for (let slot = 0; slot < slots; slot += 1) stack.push(value);
       };
@@ -1251,8 +1268,10 @@ export class NWScriptFunctionAnalyzer {
               consume(parameter.dataType, slots);
               continue;
             }
-            // An untyped formal of the callee proves nothing; a formal of ours passed straight
-            // into it can lend it our type once that is known.
+            // An untyped formal of the callee proves nothing; a typed local, or a formal of
+            // ours once its type is known, passed straight into it lends it that type.
+            const declared = slots === 1 ? stack[stack.length - 1]?.declaredType : undefined;
+            if (declared !== undefined) lent.push({ dataType: declared, target, targetOffset: parameter.offset });
             for (const origin of pop(slots).origins) {
               const [offset, field] = parseOrigin(origin);
               if (field === 0 && slots === 1 && parameterOffsets.has(offset)) {
@@ -1297,15 +1316,19 @@ export class NWScriptFunctionAnalyzer {
     for (const forward of forwards) {
       if (!this.provenParameterTypes.has(`${entryAddress}:${forward.fromOffset}`)) continue;
       const source = refined.find(parameter => parameter.offset === forward.fromOffset);
-      const targetEntry = forward.target.entryBlock.startInstruction.address;
-      const index = forward.target.parameters.findIndex(parameter => parameter.offset === forward.targetOffset);
-      if (!source || index < 0 || source.dataType === NWScriptDataType.STRUCTURE) continue;
-      this.provenParameterTypes.add(`${targetEntry}:${forward.targetOffset}`);
-      const current = forward.target.parameters[index];
-      if (current.dataType === source.dataType) continue;
-      forward.target.parameters = forward.target.parameters.map((parameter, position) =>
+      if (source) lent.push({ dataType: source.dataType, target: forward.target, targetOffset: forward.targetOffset });
+    }
+    for (const loan of lent) {
+      if (loan.dataType === NWScriptDataType.STRUCTURE || loan.dataType === NWScriptDataType.VECTOR) continue;
+      const targetEntry = loan.target.entryBlock.startInstruction.address;
+      const key = `${targetEntry}:${loan.targetOffset}`;
+      const index = loan.target.parameters.findIndex(parameter => parameter.offset === loan.targetOffset);
+      if (index < 0 || this.provenParameterTypes.has(key)) continue;
+      this.provenParameterTypes.add(key);
+      if (loan.target.parameters[index].dataType === loan.dataType) continue;
+      loan.target.parameters = loan.target.parameters.map((parameter, position) =>
         position === index
-          ? { ...parameter, dataType: source.dataType, name: `${this.getTypePrefix(source.dataType)}Param${position + 1}` }
+          ? { ...parameter, dataType: loan.dataType, name: `${this.getTypePrefix(loan.dataType)}Param${position + 1}` }
           : parameter
       );
       this.forwardedParameterTypeChanged = true;
@@ -1324,7 +1347,15 @@ export class NWScriptFunctionAnalyzer {
     for (let pass = 0; pass < maxPasses; pass += 1) {
       let changed = false;
       for (const func of functions) {
-        if (func.parameters.length === 0) continue;
+        if (func.parameters.length === 0) {
+          // No formals to type, but its calls can still type a callee's formals.
+          this.refineParameterTypesFromBody([], func.entryBlock, func.bodyBlocks);
+          if (this.forwardedParameterTypeChanged) {
+            this.forwardedParameterTypeChanged = false;
+            changed = true;
+          }
+          continue;
+        }
         const refined = this.refineParameterTypesFromBody(
           this.refineParameterTypesFromCallSites(
             func.parameters,
