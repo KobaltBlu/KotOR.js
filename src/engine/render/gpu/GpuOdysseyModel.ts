@@ -1532,13 +1532,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.saberTrails.push({ blade, trail, ribbon });
   }
 
-  /** Sample each blade's pose into its ribbon (world matrices are current). */
+  /**
+   * Sample each blade's pose into its ribbon (world matrices are current).
+   * A moving blade is drawn as its ribbon alone; a still one as its mesh.
+   */
   private updateSaberTrails(delta: number): void {
     for (const { blade, trail, ribbon } of this.saberTrails) {
       if (!ribbon.update(delta, blade.matrixWorld)) continue;
       trail.geometry.markDataChanged();
       trail.drawRange = { start: 0, count: ribbon.indexCount };
       trail.visible = ribbon.active && ribbon.indexCount > 0;
+      blade.drawRange = trail.visible ? { start: 0, count: 0 } : null;
     }
   }
 

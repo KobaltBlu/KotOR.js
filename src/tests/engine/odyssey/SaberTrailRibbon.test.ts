@@ -1,69 +1,123 @@
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import {
-  SABER_RIBBON_CAPACITY,
-  SABER_RIBBON_MAX_AGE,
+  SABER_RIBBON_LIFE,
+  SABER_RIBBON_MAX_SLICES,
   SABER_RIBBON_PROFILE_COUNT,
-  SABER_RIBBON_SAMPLE_INTERVAL,
   SaberTrailRibbon,
 } from "@engine/odyssey/SaberTrailRibbon";
 
+/** A saber card like the game's: a centre line up z with glow edges 0.1 to either side. */
 function saberStreams() {
+  const heights = [-0.04, 0.005, 0.93, 0.98];
   const vertices: number[] = [];
   const uvs: number[] = [];
-  for (let i = 0; i < 176; i++) {
-    vertices.push(i % 2, 0, i * 0.01);
-    uvs.push(i % 2, i / 175);
+  for (let column = 0; column < 44; column++) {
+    const x = column === 1 ? 0.1 : column === 23 ? -0.1 : 0;
+    const u = column === 1 ? 1 : column === 23 ? 0 : 0.5;
+    for (let i = 0; i < 4; i++) {
+      vertices.push(x, 0, heights[i]);
+      uvs.push(u, i / 3);
+    }
   }
   return { vertices, uvs };
 }
 
 const pose = (x: number, yaw = 0) => new Matrix4().compose(new Vector3(x, 0, 0), new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), yaw), new Vector3(1, 1, 1));
 
+const rows = (ribbon: SaberTrailRibbon) => ribbon.indexCount / ((SABER_RIBBON_PROFILE_COUNT - 1) * 6) + 1;
+const vertex = (ribbon: SaberTrailRibbon, row: number, i: number) => Array.from(ribbon.positions.slice((row * 4 + i) * 3, (row * 4 + i) * 3 + 3)).map((v) => +v.toFixed(4));
+const u = (ribbon: SaberTrailRibbon, row: number) => +ribbon.uvs[row * 8].toFixed(4);
+
 describe("SaberTrailRibbon", () => {
-  it("builds fixed ring topology and profile UVs", () => {
+  it("joins neighbouring rows point to point up the blade, never wrapping tip to hilt", () => {
     const { vertices, uvs } = saberStreams();
     const ribbon = new SaberTrailRibbon(vertices, uvs);
-    expect(ribbon.indices.length).toBe(SABER_RIBBON_CAPACITY * SABER_RIBBON_PROFILE_COUNT * 6);
-    expect(Math.max(...ribbon.indices)).toBe((SABER_RIBBON_CAPACITY + 1) * SABER_RIBBON_PROFILE_COUNT - 1);
-    // Vertex 88 is the first profile vertex.
-    expect(ribbon.uvs[1]).toBeCloseTo(88 / 175, 6);
+    expect(Array.from(ribbon.indices.slice(0, 18))).toEqual([0, 4, 1, 1, 4, 5, 1, 5, 2, 2, 5, 6, 2, 6, 3, 3, 6, 7]);
   });
 
-  it("stays hidden while the blade is still and grows while it swings", () => {
+  it("only shows while the blade moves and gives the blade back when it stops", () => {
     const { vertices, uvs } = saberStreams();
     const ribbon = new SaberTrailRibbon(vertices, uvs);
-    expect(ribbon.update(0.016, pose(0))).toBe(true);
+    ribbon.update(1 / 60, pose(0));
     expect(ribbon.active).toBe(false);
-    expect(ribbon.update(0.016, pose(0))).toBe(false);
-    ribbon.update(0.016, pose(0, 0.5));
+    ribbon.update(1 / 60, pose(0));
+    expect(ribbon.active).toBe(false);
+    ribbon.update(1 / 60, pose(0.05));
     expect(ribbon.active).toBe(true);
-    expect(ribbon.indexCount).toBe(ribbon.samples * SABER_RIBBON_PROFILE_COUNT * 6);
+    // Still again: the older pose ages out and only the last stays.
+    expect(ribbon.update(1 / 60, pose(0.05))).toBe(true);
+    expect(ribbon.active).toBe(false);
+    expect(ribbon.samples).toBe(1);
+    expect(ribbon.update(1 / 60, pose(0.05))).toBe(false);
   });
 
-  it("writes positions in the blade's current space, live pose last", () => {
+  it("keeps the last two poses however long a frame is, and only a little history at high frame rates", () => {
     const { vertices, uvs } = saberStreams();
     const ribbon = new SaberTrailRibbon(vertices, uvs);
-    ribbon.update(0.016, pose(0));
-    ribbon.update(0.016, pose(1));
-    const live = ribbon.samples * SABER_RIBBON_PROFILE_COUNT * 3;
-    // The live profile sits at the blade origin in blade space: vertex 88 = (0, 0, 0.88).
-    expect(Array.from(ribbon.positions.slice(live, live + 3)).map((v) => +v.toFixed(4))).toEqual([0, 0, 0.88]);
-    // The oldest sample was one unit behind.
-    expect(+ribbon.positions[0].toFixed(4)).toBe(-1);
+    for (let i = 0; i < 5; i++) ribbon.update(0.1, pose(i * 0.1));
+    expect(ribbon.samples).toBe(2);
+    const fast = new SaberTrailRibbon(vertices, uvs);
+    for (let i = 0; i < 20; i++) fast.update(1 / 240, pose(i * 0.01));
+    // Short frames still age by at least 0.01 s, so poses older than the life are gone.
+    expect(fast.samples).toBe(Math.floor(SABER_RIBBON_LIFE / 0.01) + 1);
   });
 
-  it("ages the tail out once the blade stops and restarts after a long frame", () => {
+  it("sweeps the centre line back through thin slices and ends in a glow edge", () => {
     const { vertices, uvs } = saberStreams();
     const ribbon = new SaberTrailRibbon(vertices, uvs);
-    ribbon.update(0.016, pose(0));
-    for (let i = 1; i < 6; i++) ribbon.update(SABER_RIBBON_SAMPLE_INTERVAL, pose(i * 0.1));
-    expect(ribbon.samples).toBeGreaterThan(2);
-    ribbon.update(SABER_RIBBON_MAX_AGE * 2, pose(0.5));
+    ribbon.update(1 / 60, pose(0));
+    ribbon.update(1 / 60, pose(0.06));
+    // A slice is a millisecond of the 1/60 s step: 0.06 / 16.7 per slice.
+    const slices = SABER_RIBBON_MAX_SLICES;
+    const total = rows(ribbon);
+    expect(total).toBe(2 * (slices + 1) + 2);
+    const trailEnd = total - 2;
+    expect(vertex(ribbon, trailEnd, 3)[0]).toBeCloseTo(-0.06 * 0.06 * slices, 3);
+    expect(u(ribbon, trailEnd)).toBe(0.5);
+    // Too slow to stream, so the edge sits a glow width out to the side, with the edge UVs.
+    expect(vertex(ribbon, total - 1, 3)[0]).toBeCloseTo(vertex(ribbon, trailEnd, 3)[0] + 0.1, 4);
+    expect(u(ribbon, total - 1)).toBe(0);
+  });
+
+  it("carries the swing on ahead of the blade", () => {
+    const { vertices, uvs } = saberStreams();
+    const ribbon = new SaberTrailRibbon(vertices, uvs);
+    ribbon.update(1 / 60, pose(0));
+    ribbon.update(1 / 60, pose(0.06));
+    // Row 0 is the leading glow, row 1 the furthest point ahead, the blade's own line after the slices.
+    expect(vertex(ribbon, 1, 0)[0]).toBeCloseTo(0.06 * 0.06 * SABER_RIBBON_MAX_SLICES, 3);
+    expect(vertex(ribbon, 0, 0)[0]).toBeCloseTo(vertex(ribbon, 1, 0)[0] - 0.1, 4);
+    expect(u(ribbon, 0)).toBe(1);
+    expect(vertex(ribbon, SABER_RIBBON_MAX_SLICES + 1, 2)).toEqual([0, 0, 0.93]);
+  });
+
+  it("streams the glow out along a fast swing", () => {
+    const { vertices, uvs } = saberStreams();
+    const ribbon = new SaberTrailRibbon(vertices, uvs);
+    const swing = (x: number, angle: number) => new Matrix4().compose(new Vector3(x, 0, 0), new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), angle), new Vector3(1, 1, 1));
+    ribbon.update(1 / 60, swing(0, 0));
+    ribbon.update(1 / 60, swing(0.001, 1.5));
+    const total = rows(ribbon);
+    const tip = vertex(ribbon, total - 2, 3);
+    const edge = vertex(ribbon, total - 1, 3);
+    expect(Math.hypot(edge[0] - tip[0], edge[1] - tip[1], edge[2] - tip[2])).toBeCloseTo(0.1, 3);
+    // The tip streams along the swing (no sideways glow offset); the slow hilt end keeps its side edge.
+    expect(Math.abs(edge[0] - tip[0])).toBeLessThan(0.01);
+    const hilt = vertex(ribbon, total - 2, 0);
+    expect(vertex(ribbon, total - 1, 0)[0]).toBeCloseTo(hilt[0] + 0.1, 4);
+  });
+
+  it("starts over when the blade jumps away", () => {
+    const { vertices, uvs } = saberStreams();
+    const ribbon = new SaberTrailRibbon(vertices, uvs);
+    ribbon.update(1 / 60, pose(0));
+    ribbon.update(1 / 60, pose(0.05));
+    expect(ribbon.active).toBe(true);
+    ribbon.update(1 / 60, pose(5));
     expect(ribbon.samples).toBe(1);
     expect(ribbon.active).toBe(false);
-    ribbon.update(0.5, pose(3));
-    expect(ribbon.samples).toBe(1);
+    ribbon.reset();
     expect(ribbon.indexCount).toBe(0);
   });
 });
