@@ -37,4 +37,10 @@ describe('NWScriptExpression NSS emission', () => {
     expect(NWScriptExpression.constant(Number.NaN, NWScriptDataType.FLOAT).toNSS())
       .toBe('__NCS_DECOMPILER_NONFINITE_FLOAT__');
   });
+
+  it('writes a float as the text the retail compiler reads back to the same value', () => {
+    // `3.67` read digit by digit stores 3.6699998, one step below the nearest float to 3.67.
+    expect(NWScriptExpression.constant(3.669999837875366, NWScriptDataType.FLOAT).toNSS()).toBe('3.67f');
+    expect(NWScriptExpression.constant(1.5, NWScriptDataType.FLOAT).toNSS()).toBe('1.5f');
+  });
 });
