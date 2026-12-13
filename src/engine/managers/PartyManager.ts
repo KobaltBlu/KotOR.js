@@ -2712,9 +2712,14 @@ export class PartyManager {
    */
   public static async SavePartyMember(npcId: number = 0){
     const pm = PartyManager.party.find( (pm) => pm.npcId == npcId );
-    if(pm) pm.save();
+    // save() builds a fresh template; keep it, or the save holds the member as
+    // they were when last loaded (old level, items, position).
+    const saved = pm ? pm.save() : undefined;
     const npc = PartyManager.NPCS[npcId];
     if(!npc){ return; }
+    if(saved instanceof GFFObject){
+      npc.template = saved;
+    }
     if(npc.template instanceof GFFObject){
       await PartyManager.ExportPartyMemberTemplate(npcId, npc.template);
     }

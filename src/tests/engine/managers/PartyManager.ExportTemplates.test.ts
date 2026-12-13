@@ -64,3 +64,22 @@ describe('PartyManager.ExportPartyMemberTemplates', () => {
     expect(String(warn.mock.calls[0][0])).toContain('[4]');
   });
 });
+
+describe('PartyManager.SavePartyMember', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  test('exports the template the member just saved, not the one it was loaded from', async () => {
+    const { GFFObject } = require('@core/resource/GFFObject');
+    const loaded = new GFFObject();
+    const fresh = new GFFObject();
+    const member: any = { npcId: 7, template: loaded, save(){ this.template = fresh; return fresh; } };
+    (PartyManager.NPCS as any)[7] = { available: true, canSelect: true, template: loaded };
+    (PartyManager as any).party = [member];
+    const exp = jest.spyOn(PartyManager, 'ExportPartyMemberTemplate').mockResolvedValue(undefined as any);
+
+    await PartyManager.SavePartyMember(7);
+
+    expect((PartyManager.NPCS as any)[7].template).toBe(fresh);
+    expect(exp).toHaveBeenCalledWith(7, fresh);
+  });
+});
