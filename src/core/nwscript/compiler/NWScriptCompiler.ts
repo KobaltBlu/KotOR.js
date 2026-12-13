@@ -715,7 +715,26 @@ export class NWScriptCompiler {
     throw 'Invalid statement object';
   }
 
+  /** Expressions that only compute a value; written as a statement of their own, it is dropped. */
+  private static readonly VALUE_ONLY_STATEMENT_TYPES = new Set<string>([
+    'literal', 'compare', 'add', 'sub', 'mul', 'div', 'mod', 'neg', 'not', 'comp',
+    'incor', 'xor', 'booland', 'shift', 'conditional',
+  ]);
+
   compileStatement( statement: CompilerStatementNode | any ){
+    if(
+      statement?.statement_context === 'statement' &&
+      NWScriptCompiler.VALUE_ONLY_STATEMENT_TYPES.has(statement.type) &&
+      this.isValueDiscarded(statement)
+    ){
+      // `n == 1;` still evaluates its operands; the unused result is popped straight away.
+      const value = this.compileStatementNode( statement ) as Uint8Array;
+      return concatBuffers([ value, this.writeMOVSP( -this.getStatementDataTypeSize(statement) ) ]);
+    }
+    return this.compileStatementNode( statement );
+  }
+
+  private compileStatementNode( statement: CompilerStatementNode | any ){
     if(statement){
       switch(statement.type){
         case 'literal':       return this.compileLiteral( statement );
