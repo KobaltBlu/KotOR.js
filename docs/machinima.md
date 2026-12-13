@@ -110,7 +110,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
   - A sound the game starts on a tick begins on that tick's frame, up to one 128-sample render block (2.7 ms at 48 kHz) late.
   - When the take ends, everything moves back to the live context, carrying on from where it was.
   - The take's sound is a 48 kHz stereo 16-bit WAV that starts on the first frame, saved beside the IVF with the same name. Mux the two with `ffmpeg -i take.ivf -i take.wav -c:v copy -c:a aac take.mp4` (or keep them apart in the edit).
-  - Movie (Bink) audio doesn't move across: don't start a movie during a frame-by-frame take.
+  - Movies (Bink) are captured too, whether one is already playing at "go" or starts during the take. The movie keeps to the take's clock, and the take waits for the movie decoder, so no movie frame or sound is dropped.
 - The file is IVF. Browsers can't play it, but VLC and ffmpeg can (`ffmpeg -i take.ivf -c:v libx264 take.mp4`).
 - `play({resolution})` overrides the track's output size for one take.
 

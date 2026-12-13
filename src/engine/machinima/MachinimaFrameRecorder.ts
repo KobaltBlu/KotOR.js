@@ -3,6 +3,7 @@ import { GameLoop } from "@engine/runtime/GameLoop";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import type { MachinimaTake } from "@engine/machinima/MachinimaRecorder";
 import { MachinimaAudioCapture } from "@engine/machinima/MachinimaAudioCapture";
+import { VideoManager } from "@engine/managers/VideoManager";
 
 /**
  * Records a take frame by frame. While it runs, the game steps exactly 1/fps
@@ -163,7 +164,9 @@ export class MachinimaFrameRecorder {
       }
     }
     GameLoop.fixedDelta = 1 / fps;
-    GameLoop.holdTick = () => (this.encoder?.encodeQueueSize ?? 0) > MAX_QUEUE || this.audio.busy;
+    // Also wait for a playing movie's decoder, so its frames and sound keep up with the take.
+    GameLoop.holdTick = () => (this.encoder?.encodeQueueSize ?? 0) > MAX_QUEUE || this.audio.busy
+      || !!VideoManager.bikObject?.decodeBehind;
     GameStateEvents.addEventListener('afterRender', this.capture);
   }
 

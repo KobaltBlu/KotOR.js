@@ -3,6 +3,7 @@ import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { BinkWorkerHeader, WorkerRequest, WorkerResponse } from "@engine/workers/bink-worker";
 import { YUVFrame } from "@engine/video/binkvideo";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import { moveSource, startSource } from "@engine/audio/AudioSourceTiming";
 
 type DecodedAudioPacket = {
   pcm: ArrayBuffer[];
@@ -29,7 +30,8 @@ export class BIKObject {
   width: number;
   height: number;
   fps: number;
-  audioCtx: AudioContext;
+  /** The context the movie's sound is scheduled on (the capture context during a frame-by-frame take). */
+  audioCtx: BaseAudioContext | null = null;
   onComplete: Function;
   /** Called when BIK header is ready (width, height known); VideoManager uses this to init textures. */
   onReady: ((width: number, height: number) => void) | undefined;
@@ -37,6 +39,10 @@ export class BIKObject {
   audio_nodes: AudioBufferSourceNode[] = [];
   /** Stream time 0 in audio context time; set from first buffer PTS so video and audio share the same clock. */
   audioStartTime: number = 0;
+  /** True once the first audio buffer has set audioStartTime (which may be 0 or negative). */
+  audioStarted: boolean = false;
+  /** Highest frame index the worker has returned (frames come back in order). */
+  decodedThrough: number = -1;
   playbackPosition: number = 0;
   isPlaying: boolean;
   disposed: boolean;
@@ -52,6 +58,8 @@ export class BIKObject {
 
   private static readonly FRAME_BUFFER_MAX = 8;
   private static readonly MAX_DECODE_IN_FLIGHT = 4;
+  /** Seconds of decoded frames a frame-by-frame take keeps ahead of the movie clock. */
+  private static readonly CAPTURE_LOOKAHEAD = 0.25;
 
   /**
    * Creates a BIKObject. Initializes frame/audio state and worker-related fields; actual worker is created in play.
@@ -150,6 +158,7 @@ export class BIKObject {
 
       case 'frame':
         this.decodeInFlight = Math.max(0, this.decodeInFlight - 1);
+        this.decodedThrough = Math.max(this.decodedThrough, message.frameIndex);
 
         if (message.video && 'yuv' in message.video) {
           this.pushFrameToBuffer(message.frameIndex, message.video.yuv);
@@ -211,8 +220,11 @@ export class BIKObject {
       await this.initializeWorker(buffer);
 
       this.audioCtx = AudioEngine.GetAudioEngine().audioCtx;
+      AudioEngine.GetAudioEngine().contextClients.add(this);
       this.audio_nodes = [];
       this.audioStartTime = 0;
+      this.audioStarted = false;
+      this.decodedThrough = -1;
       this.playbackPosition = 0;
       this.frameBuffer.clear();
       this.nextFrameToRequest = 0;
@@ -254,8 +266,11 @@ export class BIKObject {
     try {
       await this.initializeWorker(buffer);
       this.audioCtx = AudioEngine.GetAudioEngine().audioCtx;
+      AudioEngine.GetAudioEngine().contextClients.add(this);
       this.audio_nodes = [];
       this.audioStartTime = 0;
+      this.audioStarted = false;
+      this.decodedThrough = -1;
       this.playbackPosition = 0;
       this.frameBuffer.clear();
       this.nextFrameToRequest = 0;
@@ -282,6 +297,7 @@ export class BIKObject {
     AudioEngine.Mute(AudioEngineChannel.MOVIE);
 
     this.isPlaying = false;
+    AudioEngine.GetAudioEngine()?.contextClients?.delete(this);
 
     // Stop worker
     if (this.worker) {
@@ -301,7 +317,7 @@ export class BIKObject {
       const node = this.audio_nodes.shift()!;
       try { node.stop(0); } catch (_) { /* already stopped */ }
       node.disconnect();
-      node.buffer = undefined;
+      node.buffer = null;
     }
   }
 
@@ -314,13 +330,15 @@ export class BIKObject {
     if (audio.pcm.length === 0 || audio.sampleRate <= 0 || audio.sampleCount <= 0) return;
 
     const audioCtx = AudioEngine.GetAudioEngine().audioCtx;
+    if (this.audioCtx !== audioCtx) this.rebindContext();
     const buffer = audioCtx.createBuffer(audio.channels, audio.sampleCount, audio.sampleRate);
     for (let channel = 0; channel < audio.channels; channel++) {
       buffer.copyToChannel(new Float32Array(audio.pcm[channel]), channel, 0);
     }
 
     const currentTime = audioCtx.currentTime;
-    if (!this.audioStartTime) {
+    if (!this.audioStarted) {
+      this.audioStarted = true;
       this.audioStartTime = currentTime - audio.ptsSamples / audio.sampleRate;
     }
     const startTime = this.audioStartTime + audio.ptsSamples / audio.sampleRate;
@@ -331,14 +349,49 @@ export class BIKObject {
     node.buffer = buffer;
     node.loop = false;
     node.connect(AudioEngine.movieChannel.getGainNode());
-    node.onended = () => {
-      node.buffer = undefined;
-      node.disconnect();
-      const i = this.audio_nodes.indexOf(node);
-      if (i >= 0) this.audio_nodes.splice(i, 1);
-    };
-    node.start(startTime, 0);
+    node.onended = this.onAudioNodeEnded;
+    startSource(node, startTime, 0);
     this.audio_nodes.push(node);
+  }
+
+  /** A movie audio buffer finished (or was stopped): let it go. */
+  private onAudioNodeEnded = (event: Event): void => {
+    const node = event.target as AudioBufferSourceNode;
+    node.buffer = null;
+    node.disconnect();
+    const i = this.audio_nodes.indexOf(node);
+    if (i >= 0) this.audio_nodes.splice(i, 1);
+  };
+
+  /**
+   * The audio engine moved its sound to another context (a frame-by-frame
+   * take starting or ending): move the queued movie audio across and keep the
+   * movie clock where it was, so picture and sound stay together.
+   */
+  rebindContext(): void {
+    const ctx = AudioEngine.GetAudioEngine().audioCtx;
+    const old = this.audioCtx;
+    if (!old || old === ctx) { this.audioCtx = ctx; return; }
+    this.audioStartTime += ctx.currentTime - old.currentTime;
+    this.audioCtx = ctx;
+    const destination = AudioEngine.movieChannel.getGainNode();
+    this.audio_nodes = this.audio_nodes.map((node) => moveSource(node, destination));
+  }
+
+  /**
+   * True while a frame-by-frame take should wait for the decoder: the frames
+   * (and the sound that comes with them) for the next quarter second aren't
+   * back yet. Real-time playback never waits.
+   */
+  get decodeBehind(): boolean {
+    if (!this.isPlaying || !this.workerReady || !this.header) return false;
+    const frameCount = this.header.frameCount;
+    if (frameCount === 0) return false;
+    const needed = Math.min(frameCount - 1, Math.floor((Math.max(0, this.playbackPosition) + BIKObject.CAPTURE_LOOKAHEAD) * this.fps));
+    if (this.decodedThrough >= needed) return false;
+    // The game isn't ticking while it waits, so ask for the frames from here.
+    this.feedDecoder();
+    return true;
   }
 
   /**
@@ -365,7 +418,8 @@ export class BIKObject {
     if (this.disposed || !this.isPlaying || !this.workerReady || !this.header) return;
 
     // Use same clock as audio when we've started streaming so video and audio stay in sync
-    if (this.audioStartTime > 0 && this.audioCtx && this.hasAudio) {
+    if (this.audioStarted && this.audioCtx && this.hasAudio) {
+      if (this.audioCtx !== AudioEngine.GetAudioEngine().audioCtx) this.rebindContext();
       this.playbackPosition = this.audioCtx.currentTime - this.audioStartTime;
     } else if (!this.hasAudio) {
       this.playbackPosition += delta;
@@ -415,7 +469,12 @@ export class BIKObject {
       return;
     }
 
-    // Keep buffer fed: request more frames up to the limit
+    this.feedDecoder();
+  }
+
+  /** Keep the buffer fed: request more frames up to the in-flight limit. */
+  private feedDecoder(): void {
+    const frameCount = this.header?.frameCount ?? 0;
     while (
       this.decodeInFlight < BIKObject.MAX_DECODE_IN_FLIGHT &&
       this.nextFrameToRequest < frameCount
@@ -431,6 +490,7 @@ export class BIKObject {
   dispose(){
 
     this.disposed = true;
+    AudioEngine.GetAudioEngine()?.contextClients?.delete(this);
 
     // Stop and clean up worker
     if (this.worker) {
@@ -452,7 +512,7 @@ export class BIKObject {
       const node = this.audio_nodes.shift()!;
       try { node.stop(0); } catch (_) { /* already stopped */ }
       node.disconnect();
-      node.buffer = undefined;
+      node.buffer = null;
     }
 
   }
