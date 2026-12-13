@@ -1575,6 +1575,18 @@ export class NWScriptControlStructureBuilder {
             .some(successor => naturalLoop.has(successor))
         )
         .sort((left, right) => right.startInstruction.address - left.startInstruction.address);
+      // An `if (...) { return ...; }` in the body also leaves the loop, through the then-arm it
+      // falls into. A loop test leaves by its conditional jump.
+      const branchTargetLeavesLoop = (candidate: NWScriptBasicBlock) => {
+        const branch = candidate.endInstruction;
+        if ((branch.code !== OP_JZ && branch.code !== OP_JNZ) || branch.offset === undefined) return true;
+        const target = this.cfg.getBlockForAddress(branch.address + toSignedInt32(branch.offset));
+        return !target || !naturalLoop.has(target);
+      };
+      const loopTests = postTestCandidates.filter(branchTargetLeavesLoop);
+      if (loopTests.length > 0 && loopTests.length < postTestCandidates.length) {
+        postTestCandidates.splice(0, postTestCandidates.length, ...loopTests);
+      }
       if (hasDiscardedMutationPrefix) {
         conditionBlock = block;
         type = ControlStructureType.DO_WHILE;
@@ -1994,9 +2006,14 @@ export class NWScriptControlStructureBuilder {
     }
     const jump = block.endInstruction;
     if (jump.code !== OP_JMP || jump.offset === undefined) return false;
-    let current = this.cfg.getBlockForAddress(
+    return this.cleanupLeadsToRetn(this.cfg.getBlockForAddress(
       jump.address + toSignedInt32(jump.offset)
-    );
+    ));
+  }
+
+  /** True when {@code start} only releases stack (MOVSP/RESTOREBP/NOP/JMP) on its way to RETN. */
+  private cleanupLeadsToRetn(start: NWScriptBasicBlock | null | undefined): boolean {
+    let current = start;
     const visited = new Set<NWScriptBasicBlock>();
     while (current && !visited.has(current)) {
       visited.add(current);

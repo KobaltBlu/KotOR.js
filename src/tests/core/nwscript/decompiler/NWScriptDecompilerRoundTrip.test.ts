@@ -361,4 +361,10 @@ describe('decompiler round trips', () => {
     expect(nss).toMatch(/= -1;/);
     expect(nss.match(/NPC_PLAYER/g)).toHaveLength(2);
   });
+
+  test('an if that returns inside a loop with an || test is not the loop test', () => {
+    const nss = roundTrip(`int F(){ int n = 1; while(Random(2) || Random(3)){ if(Random(4) == 1){ return 1; } n++; } return 0; }
+      void main(){ PrintInteger(F()); }`);
+    expect(nss).toMatch(/\(Random\(2\) \|\| Random\(3\)\);/);
+  });
 });
