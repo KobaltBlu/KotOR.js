@@ -419,6 +419,7 @@ export class NWScriptControlNodeToASTConverter {
     }
 
     const mutableSlots = new Set<number>();
+    const reservedSlots = new Set<number>();
     const constantProducers = new Map<number, NWScriptInstruction[]>();
     for (const block of func.bodyBlocks) {
       const entry = entries.get(block);
@@ -432,6 +433,7 @@ export class NWScriptControlNodeToASTConverter {
           const offset = toSignedInt32(instruction.offset);
           if (offset % 4 === 0) mutableSlots.add(depth + offset / 4);
         }
+        if (instruction.code === OP_RSADD) reservedSlots.add(depth);
         if (instruction.code === OP_CONST) {
           const producers = constantProducers.get(depth) ?? [];
           producers.push(instruction);
@@ -444,7 +446,9 @@ export class NWScriptControlNodeToASTConverter {
     }
 
     for (const slot of mutableSlots) {
-      if (slot < entrySlots) continue;
+      // A slot reserved by a declaration is that local; a constant pushed there earlier (an
+      // argument, say) is a different value that only shares the depth.
+      if (slot < entrySlots || reservedSlots.has(slot)) continue;
       const producers = constantProducers.get(slot) ?? [];
       const unique = Array.from(new Map(
         producers.map(producer => [producer.address, producer] as const)
@@ -2229,11 +2233,17 @@ export class NWScriptControlNodeToASTConverter {
         instruction.prevInstr?.code !== OP_CPDOWNBP &&
         !this.switchCleanupAddresses.has(instruction.address)
       ) {
+        // A variable copied and dropped straight away is a statement of its own (most often the
+        // init of `for (i; ...)`), not the release of a local.
+        const droppedCopy =
+          (instruction.prevInstr?.code === OP_CPTOPSP || instruction.prevInstr?.code === OP_CPTOPBP) &&
+          toSignedInt32(instruction.offset ?? 0) === -4;
         for (const discarded of this.stackSimulator.getDiscardedExpressions()) {
           if (
             discarded.type === NWScriptExpressionType.FUNCTION_CALL ||
             (discarded.type === NWScriptExpressionType.UNARY_OP &&
-              ['++', '--', 'post++', 'post--'].includes(discarded.operator))
+              ['++', '--', 'post++', 'post--'].includes(discarded.operator)) ||
+            (droppedCopy && discarded.type === NWScriptExpressionType.VARIABLE)
           ) {
             blockStatements.push(this.locate(
               NWScriptAST.createExpressionStatement(discarded),

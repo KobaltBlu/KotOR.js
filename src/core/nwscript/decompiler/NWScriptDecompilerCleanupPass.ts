@@ -162,11 +162,25 @@ function cleanupFunctionBody(fn: NWScriptFunctionNode): void {
   }
 }
 
+function isEmptyInit(init: NWScriptASTNode | undefined): boolean {
+  return !init || (init.type === NWScriptASTNodeType.BLOCK && (init as NWScriptBlockNode).statements.length === 0);
+}
+
 /** Remove bytecode-level epilogues after an unconditional source-level terminator. */
 function cleanupBlock(block: NWScriptBlockNode): void {
   const kept: NWScriptASTNode[] = [];
   for (const statement of block.statements) {
     cleanupNestedBlocks(statement);
+    // `i;` straight before a for loop with no init is that loop's init (`for (i; ...)`).
+    const previous = kept[kept.length - 1] as { expression?: NWScriptExpression } | undefined;
+    if (
+      statement.type === NWScriptASTNodeType.FOR &&
+      isEmptyInit((statement as NWScriptForNode).init) &&
+      kept[kept.length - 1]?.type === NWScriptASTNodeType.EXPRESSION_STATEMENT &&
+      previous?.expression?.type === NWScriptExpressionType.VARIABLE
+    ) {
+      (statement as NWScriptForNode).init = kept.pop();
+    }
     kept.push(statement);
     if (statementAlwaysTerminates(statement)) {
       break;

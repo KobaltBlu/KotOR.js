@@ -246,6 +246,22 @@ describe('decompiler round trips', () => {
     expect(nss).toMatch(/GetNearestCreature\(3, 1, OBJECT_SELF, 2, 7\)/);
   });
 
+  test('an argument pushed where a local later lives is not a local', () => {
+    const nss = roundTrip(`void F(string sTag){
+        if(sTag == "") sTag = GetTag(OBJECT_SELF);
+        int n = 0;
+        object o = GetObjectByTag(sTag, n);
+        while(GetIsObjectValid(o)){ n++; o = GetObjectByTag(sTag, n); }
+      }
+      void main(){ F("a"); }`);
+    expect(nss).not.toMatch(/object \w+ = OBJECT_SELF/);
+  });
+
+  test('a variable on its own is kept, as a for loop init', () => {
+    const nss = roundTrip(`void main(){ int i = 1; for(i; i < 4; i++){ PrintInteger(i); } }`);
+    expect(nss).toMatch(/for \((\w+); \(\1 < 4\)/);
+  });
+
   test('a switch on a call does not repeat the call', () => {
     const nss = roundTrip(`void main(){ switch(Random(3)){ case 4: PrintInteger(4); break; case 5: PrintInteger(5); break; } PrintInteger(0); }`);
     expect(nss.match(/Random/g)).toHaveLength(1);
