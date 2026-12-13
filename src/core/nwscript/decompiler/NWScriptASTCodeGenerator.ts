@@ -1,4 +1,4 @@
-import type { NWScriptASTNode, NWScriptProgramNode, NWScriptFunctionNode, NWScriptBlockNode, NWScriptIfNode, NWScriptIfElseNode, NWScriptWhileNode, NWScriptDoWhileNode, NWScriptForNode, NWScriptExpressionStatementNode, NWScriptAssignmentNode, NWScriptReturnNode, NWScriptVariableDeclarationNode, NWScriptGlobalVariableDeclarationNode, NWScriptSwitchNode } from "@core/nwscript/decompiler/NWScriptAST";
+import type { NWScriptASTNode, NWScriptProgramNode, NWScriptFunctionNode, NWScriptBlockNode, NWScriptIfNode, NWScriptIfElseNode, NWScriptWhileNode, NWScriptDoWhileNode, NWScriptForNode, NWScriptExpressionStatementNode, NWScriptAssignmentNode, NWScriptReturnNode, NWScriptVariableDeclarationNode, NWScriptGlobalVariableDeclarationNode, NWScriptSwitchNode, NWScriptBreakNode } from "@core/nwscript/decompiler/NWScriptAST";
 import { NWScriptASTNodeType } from "@core/nwscript/decompiler/NWScriptAST";
 import type { NWScriptExpression } from "@core/nwscript/decompiler/NWScriptExpression";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
@@ -220,6 +220,9 @@ export class NWScriptASTCodeGenerator {
       case NWScriptASTNodeType.FOR:
         return this.withLeadingAddress(this.generateFor(node as NWScriptForNode), address);
 
+      case NWScriptASTNodeType.VARIABLE_DECLARATION:
+        return stamp([this.generateVariableDeclaration(node as NWScriptVariableDeclarationNode)], address);
+
       case NWScriptASTNodeType.BREAK:
         return stamp(['break;'], address);
 
@@ -372,23 +375,48 @@ export class NWScriptASTCodeGenerator {
       { text: '{' },
     ];
 
-    for (const c of switchNode.cases) {
+    const writeDefault = (defaultCase: NonNullable<NWScriptSwitchNode['defaultCase']>) => {
+      lines.push({
+        text: `${this.indentString}default:`,
+        address: defaultCase.location?.startAddress,
+      });
+      lines.push(...this.generateCaseBody(defaultCase.body));
+    };
+    const defaultAfter = switchNode.defaultCase ? switchNode.defaultAfterCase : undefined;
+    switchNode.cases.forEach((c, index) => {
       lines.push({
         text: `${this.indentString}case ${c.value.toNSS()}:`,
         address: c.location?.startAddress,
       });
-      lines.push(...this.nestMapped(this.nestMapped(this.generateBlock(c.body))));
-    }
-    if (switchNode.defaultCase) {
-      lines.push({
-        text: `${this.indentString}default:`,
-        address: switchNode.defaultCase.location?.startAddress,
-      });
-      lines.push(...this.nestMapped(this.nestMapped(this.generateBlock(switchNode.defaultCase.body))));
+      lines.push(...this.generateCaseBody(c.body));
+      if (index === defaultAfter) writeDefault(switchNode.defaultCase!);
+    });
+    if (switchNode.defaultCase && (defaultAfter === undefined || defaultAfter >= switchNode.cases.length)) {
+      writeDefault(switchNode.defaultCase);
     }
 
     lines.push({ text: '}' });
     return lines;
+  }
+
+  /**
+   * A case that declares locals needs its own scope: the locals are released at the end of the
+   * braces, before the case's closing break.
+   */
+  private generateCaseBody(body: NWScriptBlockNode): MappedNssLine[] {
+    const declares = body.statements.some(statement => statement.type === NWScriptASTNodeType.VARIABLE_DECLARATION);
+    if (!declares) return this.nestMapped(this.nestMapped(this.generateBlock(body)));
+    const statements = [...body.statements];
+    const last = statements[statements.length - 1] as NWScriptBreakNode | undefined;
+    const trailingBreak = last?.type === NWScriptASTNodeType.BREAK && !last.insideScope ? statements.pop() : undefined;
+    const scoped: NWScriptBlockNode = { ...body, statements, children: statements };
+    const lines: MappedNssLine[] = [
+      { text: '{' },
+      ...this.nestMapped(this.generateBlock(scoped)),
+      { text: '}' },
+      ...(trailingBreak ? this.generateStatement(trailingBreak) : []),
+    ];
+    return this.nestMapped(this.nestMapped(lines));
   }
 
   /**

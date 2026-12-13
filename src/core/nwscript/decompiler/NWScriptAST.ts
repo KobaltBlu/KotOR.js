@@ -44,6 +44,9 @@ export interface NWScriptASTNode {
    * Type of this AST node
    */
   type: NWScriptASTNodeType;
+
+  /** Written in the source after a statement that always returns; compiled but never run. */
+  unreachable?: boolean;
   
   /**
    * Source location information (optional)
@@ -268,6 +271,8 @@ export interface NWScriptSwitchNode extends NWScriptASTNode {
    * Switch cases
    */
   cases: NWScriptSwitchCaseNode[];
+  /** `case N: default:` sharing a body: default is written right after cases[defaultAfterCase]. */
+  defaultAfterCase?: number;
   /**
    * Default case (optional)
    */
@@ -350,6 +355,8 @@ export interface NWScriptReturnNode extends NWScriptASTNode {
  */
 export interface NWScriptBreakNode extends NWScriptASTNode {
   type: NWScriptASTNodeType.BREAK;
+  /** Written inside the braces of a scope that declares locals, before they are released. */
+  insideScope?: boolean;
 }
 
 /**

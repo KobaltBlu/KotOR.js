@@ -1,0 +1,187 @@
+import {
+  NWScriptASTNodeType,
+  type NWScriptASTNode,
+  type NWScriptAssignmentNode,
+  type NWScriptBlockNode,
+  type NWScriptFunctionNode,
+  type NWScriptSwitchNode,
+  type NWScriptVariableDeclarationNode,
+} from "@core/nwscript/decompiler/NWScriptAST";
+import { OP_JZ } from "@core/nwscript/NWScriptOPCodes";
+
+/**
+ * Place each local declaration where its storage is reserved.
+ *
+ * The compiler reserves a local (RSADD) exactly where it is declared, so a declaration printed at
+ * the top of the function moves every later stack offset when the source is compiled again. Each
+ * declaration located at its RSADD is moved into the body just before the first statement that
+ * follows that address, inside the nested block that holds it. A plain assignment that directly
+ * follows the declaration becomes its initializer (`int n; n = F();` and `int n = F();` compile
+ * to the same code).
+ */
+export function placeLocalDeclarations(func: NWScriptFunctionNode): boolean {
+  const remaining: NWScriptVariableDeclarationNode[] = [];
+  const placed: NWScriptVariableDeclarationNode[] = [];
+  for (const declaration of func.locals) {
+    const address = declaration.location?.startAddress;
+    if (address === undefined || !insertDeclaration(func.body, declaration, address)) {
+      remaining.push(declaration);
+    } else {
+      placed.push(declaration);
+    }
+  }
+  if (placed.length === 0) return false;
+  func.locals = remaining;
+  foldAdjacentInitializers(func.body, new Set(placed));
+  return true;
+}
+
+/** Child blocks of a compound statement, in source order. */
+function childBlocks(node: NWScriptASTNode): NWScriptBlockNode[] {
+  const anyNode = node as NWScriptASTNode & {
+    thenBody?: NWScriptBlockNode;
+    elseBody?: NWScriptBlockNode;
+    body?: NWScriptBlockNode;
+  };
+  switch (node.type) {
+    case NWScriptASTNodeType.IF:
+    case NWScriptASTNodeType.IF_ELSE:
+      return [anyNode.thenBody, anyNode.elseBody].filter((b): b is NWScriptBlockNode => !!b);
+    case NWScriptASTNodeType.WHILE:
+    case NWScriptASTNodeType.DO_WHILE:
+    case NWScriptASTNodeType.FOR:
+      return anyNode.body ? [anyNode.body] : [];
+    case NWScriptASTNodeType.SWITCH: {
+      const switchNode = node as NWScriptSwitchNode;
+      return [
+        ...switchNode.cases.map(c => c.body),
+        ...(switchNode.defaultCase ? [switchNode.defaultCase.body] : []),
+      ].filter((b): b is NWScriptBlockNode => !!b);
+    }
+    case NWScriptASTNodeType.BLOCK:
+      return [node as NWScriptBlockNode];
+    default:
+      return [];
+  }
+}
+
+/** Lowest and highest bytecode address of any located node under {@code node}. */
+function addressRange(node: NWScriptASTNode): { min: number; max: number } | undefined {
+  let min = Infinity;
+  let max = -Infinity;
+  const visit = (current: NWScriptASTNode) => {
+    const location = current.location;
+    if (location?.startAddress !== undefined) {
+      min = Math.min(min, location.startAddress);
+      max = Math.max(max, location.endAddress ?? location.startAddress);
+    }
+    if (current.type === NWScriptASTNodeType.BLOCK) {
+      // Nothing after a return runs; a stray epilogue return there would stretch the range.
+      for (const statement of (current as NWScriptBlockNode).statements) {
+        visit(statement);
+        if (statement.type === NWScriptASTNodeType.RETURN) break;
+      }
+    } else {
+      for (const block of childBlocks(current)) visit(block);
+    }
+  };
+  visit(node);
+  return Number.isFinite(min) ? { min, max } : undefined;
+}
+
+/**
+ * Where a compound statement's own code ends and its bodies begin: the conditional jump at the
+ * end of its header. A reservation before it belongs before the statement.
+ */
+function bodyStartAddress(node: NWScriptASTNode): number | undefined {
+  if (node.type === NWScriptASTNodeType.DO_WHILE) {
+    return childBlocks(node).map(addressRange).find(range => range)?.min;
+  }
+  return node.location?.startBlock?.endInstruction?.address;
+}
+
+/**
+ * The child block of a compound statement that holds {@code address}. An else begins at the
+ * target of the header's conditional jump; other bodies are picked by the addresses they cover.
+ */
+function childForAddress(node: NWScriptASTNode, blocks: NWScriptBlockNode[], address: number): NWScriptBlockNode {
+  const anyNode = node as NWScriptASTNode & { thenBody?: NWScriptBlockNode; elseBody?: NWScriptBlockNode };
+  const branch = node.location?.startBlock?.endInstruction;
+  if (node.type === NWScriptASTNodeType.IF_ELSE && anyNode.thenBody && anyNode.elseBody && branch?.code === OP_JZ && branch.offset !== undefined) {
+    const elseStart = branch.address + (branch.offset | 0);
+    if (elseStart > branch.address) return address >= elseStart ? anyNode.elseBody : anyNode.thenBody;
+  }
+  if (node.type === NWScriptASTNodeType.SWITCH) {
+    // Each case starts at its own entry address; the case holding the address is the one that
+    // starts last at or before it.
+    const switchNode = node as NWScriptSwitchNode;
+    const arms = [...switchNode.cases, ...(switchNode.defaultCase ? [switchNode.defaultCase] : [])];
+    let best: { start: number; body: NWScriptBlockNode } | undefined;
+    for (const arm of arms) {
+      const start = arm.location?.startAddress;
+      if (start === undefined || !arm.body || start > address) continue;
+      if (!best || start > best.start) best = { start, body: arm.body };
+    }
+    if (best) return best.body;
+  }
+  return blocks.find(child => (addressRange(child)?.max ?? -Infinity) >= address) ?? blocks[blocks.length - 1];
+}
+
+function insertDeclaration(
+  block: NWScriptBlockNode,
+  declaration: NWScriptVariableDeclarationNode,
+  address: number
+): boolean {
+  for (let index = 0; index < block.statements.length; index += 1) {
+    const statement = block.statements[index];
+    const range = addressRange(statement);
+    if (!range) continue;
+    const blocks = childBlocks(statement);
+    const bodyStart = blocks.length ? bodyStartAddress(statement) : undefined;
+    if (blocks.length && bodyStart !== undefined && address > bodyStart && address <= range.max) {
+      const target = childForAddress(statement, blocks, address);
+      return insertDeclaration(target, declaration, address);
+    }
+    if (range.min > address || (bodyStart !== undefined && address <= bodyStart)) {
+      block.statements.splice(index, 0, declaration);
+      block.children = [...block.statements];
+      return true;
+    }
+  }
+  block.statements.push(declaration);
+  block.children = [...block.statements];
+  return true;
+}
+
+function foldAdjacentInitializers(
+  block: NWScriptBlockNode,
+  placed: Set<NWScriptVariableDeclarationNode>
+): void {
+  const kept: NWScriptASTNode[] = [];
+  for (let index = 0; index < block.statements.length; index += 1) {
+    const statement = block.statements[index];
+    for (const child of childBlocks(statement)) {
+      if (child !== statement) foldAdjacentInitializers(child, placed);
+    }
+    kept.push(statement);
+    const declaration = statement as NWScriptVariableDeclarationNode;
+    if (
+      statement.type !== NWScriptASTNodeType.VARIABLE_DECLARATION ||
+      !placed.has(declaration) ||
+      declaration.initializer
+    ) {
+      continue;
+    }
+    const next = block.statements[index + 1] as NWScriptAssignmentNode | undefined;
+    if (
+      next?.type === NWScriptASTNodeType.ASSIGNMENT &&
+      next.variable === declaration.name &&
+      !next.isGlobal
+    ) {
+      declaration.initializer = next.value;
+      index += 1;
+    }
+  }
+  block.statements = kept;
+  block.children = [...kept];
+}

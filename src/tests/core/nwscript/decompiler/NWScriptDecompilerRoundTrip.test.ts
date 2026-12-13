@@ -1,0 +1,415 @@
+/**
+ * Decompiler round trips: compile a script, decompile the bytecode, recompile the decompiled
+ * source and expect the same bytes. Byte equality proves the decompiled source means the same
+ * thing as the original, statement for statement.
+ */
+import { beforeAll, describe, expect, jest, test } from '@jest/globals';
+import { NWScriptParser } from '@core/nwscript/compiler/NWScriptParser';
+import { NWScriptCompiler } from '@core/nwscript/compiler/NWScriptCompiler';
+import { NCSProgram } from '@core/nwscript/NCSProgram';
+import { NWScriptDecompiler } from '@core/nwscript/decompiler/NWScriptDecompiler';
+import { NWScriptDataType } from '@core/enums/nwscript/NWScriptDataType';
+
+const ACTION_TABLE = [
+  'int TRUE = 1;',
+  'int FALSE = 0;',
+  'int NPC_PLAYER = -1;',
+  'object OBJECT_SELF = 0x7fffffff;',
+  'object OBJECT_INVALID = 0x7f000000;',
+  'void PrintInteger(int nInteger);',
+  'void PrintString(string sString);',
+  'int Random(int nMaxInteger);',
+  'object GetFirstPC();',
+  'object GetNextPC();',
+  'int GetIsObjectValid(object oObject);',
+  'string GetTag(object oObject);',
+  'int FindSubString(string sString, string sSubString);',
+  'void DelayCommand(float fSeconds, action aActionToDelay);',
+  'void AssignCommand(object oActionSubject, action aActionToAssign);',
+  'void ClearAllActions();',
+  'object GetObjectByTag(string sTag, int nNth=0);',
+  'int GetLevel(int nClass, object oCreature=OBJECT_SELF);',
+  'float IntToFloat(int nInteger);',
+  'void RevealMap(vector vPoint=[0.0,0.0,0.0], int nRadius=-1);',
+  'string GetModuleName();',
+  'int GetGlobalBoolean(string sIdentifier);',
+  'object GetNearestCreature(int nFirstCriteriaType, int nFirstCriteriaValue, object oTarget=OBJECT_SELF, int nNth=1, int nSecondCriteriaType=-1, int nSecondCriteriaValue=-1);',
+  'string IntToString(int nInteger);',
+].join('\n');
+
+const TYPE: Record<string, NWScriptDataType> = {
+  void: NWScriptDataType.VOID, int: NWScriptDataType.INTEGER, float: NWScriptDataType.FLOAT,
+  string: NWScriptDataType.STRING, object: NWScriptDataType.OBJECT, action: NWScriptDataType.ACTION,
+  vector: NWScriptDataType.VECTOR,
+};
+
+let actionTable: NWScriptParser;
+let actionsMap: Record<number, { comment: string; name: string; type: NWScriptDataType; args: NWScriptDataType[]; defaults: (number | number[] | null)[] }>;
+
+/** Literal default of a parsed argument (`-1` parses as a negation of 1). */
+function defaultValue(node: any): number | number[] | null {
+  if (node === undefined) return null;
+  if (node.type === 'neg') return -((defaultValue(node.value) as number) ?? 0);
+  if (node.type === 'array_literal') return node.elements.map((element: any) => defaultValue(element));
+  return typeof node.value === 'number' ? node.value : null;
+}
+
+beforeAll(() => {
+  const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+  actionTable = new NWScriptParser(ACTION_TABLE);
+  log.mockRestore();
+  actionsMap = {};
+  for (const action of actionTable.engine_actions as any[]) {
+    actionsMap[action.index] = {
+      comment: '',
+      name: action.name,
+      type: TYPE[action.returntype.value],
+      args: action.arguments.map((argument: any) => TYPE[argument.datatype.value]),
+      defaults: action.arguments.map((argument: any) => defaultValue(argument.value)),
+    };
+  }
+});
+
+function compile(source: string): Uint8Array {
+  const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    const parser = actionTable.clone();
+    parser.parseScript(source);
+    expect(parser.errors.map((e) => e.message)).toEqual([]);
+    const compiler = new NWScriptCompiler(parser.program as any);
+    const ncs = compiler.compile() as Uint8Array;
+    expect(compiler.errors.map((e) => e.message)).toEqual([]);
+    return ncs;
+  } finally {
+    log.mockRestore();
+  }
+}
+
+function decompile(ncs: Uint8Array): string {
+  const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    return new NWScriptDecompiler(new NCSProgram(ncs, { actionsMap }) as any).decompile();
+  } finally {
+    log.mockRestore();
+    warn.mockRestore();
+  }
+}
+
+/** Decompiles the compiled source, checks the recompiled bytes match, returns the decompiled text. */
+function roundTrip(source: string): string {
+  const original = compile(source);
+  const nss = decompile(original);
+  expect(Buffer.from(compile(nss))).toEqual(Buffer.from(original));
+  return nss;
+}
+
+describe('decompiler round trips', () => {
+  test('a return inside a loop body is kept', () => {
+    const nss = roundTrip(`int StartingConditional(){
+      int i;
+      for(i = 1; i < 3; i++){ if(GetLevel(i) > 0){ return FALSE; } }
+      return TRUE;
+    }`);
+    expect(nss).toMatch(/return 0;/);
+  });
+
+  test('an if with no else at the end of a loop body is not a continue', () => {
+    const nss = roundTrip(`void main(){
+      object o = GetFirstPC();
+      while(GetIsObjectValid(o)){ if(Random(2)){ PrintInteger(1); } o = GetNextPC(); }
+    }`);
+    expect(nss).not.toMatch(/continue/);
+  });
+
+  test('the jump over an else that lands on the loop latch is not a continue', () => {
+    const nss = roundTrip(`void main(){
+      int n = 0;
+      object o = GetFirstPC();
+      while(GetIsObjectValid(o)){
+        if(Random(2)){ PrintInteger(1); } else { PrintInteger(2); }
+        n++;
+        o = GetNextPC();
+      }
+    }`);
+    expect(nss).not.toMatch(/continue/);
+  });
+
+  test('a delayed command inside a loop keeps the loop body', () => {
+    const nss = roundTrip(`void main(){
+      int n = 0;
+      object o = GetObjectByTag("G", n);
+      while(GetIsObjectValid(o)){ DelayCommand(2.0, AssignCommand(o, ClearAllActions())); n++; o = GetObjectByTag("G", n); }
+    }`);
+    expect(nss).not.toMatch(/continue/);
+    expect(nss).toMatch(/DelayCommand/);
+  });
+
+  test('the break that ends the last case of a switch is kept', () => {
+    roundTrip(`void main(){
+      int n = Random(3);
+      switch(n){ case 0: { PrintInteger(0); break; } case 1: { PrintInteger(1); break; } }
+    }`);
+  });
+
+  test('an assignment used as a value', () => {
+    const nss = roundTrip(`void main(){
+      int i; int a; int b;
+      string s = GetTag(OBJECT_SELF);
+      if((i = FindSubString(s, "[")) >= 0){ PrintInteger(i); }
+      a = b = 5;
+      PrintInteger(a + b);
+    }`);
+    expect(nss).toMatch(/if \(\(\(\w+ = FindSubString\(\w+, "\["\)\) >= 0\)\)/);
+    expect(nss.match(/FindSubString/g)).toHaveLength(1);
+  });
+
+  test('parameters can be assigned and incremented', () => {
+    const nss = roundTrip(`void F(int n, string s){
+        n = n + 1; s = s + "x";
+        while(n > 0){ PrintInteger(n); n--; }
+        if((n = Random(5)) > 2){ PrintString(s); }
+      }
+      void main(){ F(3, "a"); }`);
+    expect(nss).not.toMatch(/sp_/);
+  });
+
+  test('increments used as values keep prefix and postfix order', () => {
+    const nss = roundTrip(`int g = 3;
+      void main(){
+        int n = 3;
+        PrintInteger(n++); PrintInteger(++n); ++n; n--;
+        PrintInteger(g++); g++; PrintInteger(--g);
+      }`);
+    expect(nss).toMatch(/PrintInteger\(\w+\+\+\)/);
+    expect(nss).toMatch(/PrintInteger\(\+\+\w+\)/);
+    expect(nss).not.toMatch(/g_bp_/);
+  });
+
+  test('a for loop whose body shares a block with its increment', () => {
+    const nss = roundTrip(`void main(){ int i; for(i = 0; i < 3; i++){ PrintInteger(i); PrintInteger(i * 2); } }`);
+    expect(nss).toMatch(/for \(.*; \w+\+\+\)/);
+  });
+
+  test('early returns from a void function', () => {
+    roundTrip(`void main(){ if(Random(2)){ return; } PrintInteger(1); }`);
+    roundTrip(`void main(){ int n = Random(3); if(n == 1){ PrintInteger(5); return; } PrintInteger(n); }`);
+    const nss = roundTrip(`void main(){
+      int n = Random(3);
+      if(n == 1){ if(Random(2)){ return; } PrintInteger(2); } else { PrintInteger(3); }
+    }`);
+    expect(nss.match(/return;/g)).toHaveLength(1);
+  });
+
+  test('an early return from a void function with parameters', () => {
+    const nss = roundTrip(`void F(object o, int n){
+        if(n > 0){ DelayCommand(IntToFloat(n), F(o, 0)); return; }
+        int k = 15;
+        PrintInteger(k + n);
+      }
+      void main(){ F(OBJECT_SELF, 2); }`);
+    expect(nss).toMatch(/return;/);
+  });
+
+  test('locals are declared where they are reserved', () => {
+    const nss = roundTrip(`void main(){
+      object o = GetFirstPC();
+      if(GetIsObjectValid(o)){
+        int n = 1;
+        while(GetIsObjectValid(o) && n < 9){
+          float f1 = 3.0 + IntToFloat(Random(3));
+          float f2 = f1 + 1.0;
+          if(Random(2)){ DelayCommand(f1, ClearAllActions()); DelayCommand(f2, ClearAllActions()); }
+          n++;
+          o = GetNextPC();
+        }
+      }
+    }`);
+    expect(nss).toMatch(/while[^\n]*\n\s*\{\s*float \w+ = /);
+  });
+
+  test('a local declared in the else of an if whose then returns', () => {
+    roundTrip(`object F(){
+      if(Random(2)){ object a = GetFirstPC(); if(GetIsObjectValid(a)){ return a; } return OBJECT_INVALID; }
+      else { float f = IntToFloat(Random(4)); if(f < 2.0){ return OBJECT_SELF; } }
+      return OBJECT_INVALID;
+    }
+    void main(){ F(); }`);
+  });
+
+  test('a switch with a single case', () => {
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 0: { int z = 5; PrintInteger(z); break; } default: PrintInteger(1); } }`);
+    const nss = roundTrip(`void main(){ int n = Random(3); switch(n){ case 7: { int z = Random(5); PrintInteger(z); } break; } }`);
+    expect(nss).toMatch(/switch/);
+  });
+
+  test('case labels written together keep their shared body', () => {
+    const nss = roundTrip(`void main(){
+      int x; int n = Random(9);
+      switch(n){ case 1: case 2: x = 1; break; case 3: case 4: x = 2; break; }
+      PrintInteger(x);
+    }`);
+    expect(nss).toMatch(/case 1:\s*case 2:\s*\w+ = 1;/);
+  });
+
+  test('trailing default arguments are left out', () => {
+    const nss = roundTrip(`void main(){
+      object a = GetNearestCreature(3, 1);
+      object b = GetNearestCreature(3, 1, OBJECT_SELF, 2, 7);
+      object c = GetNearestCreature(3, 1, OBJECT_SELF, 1, -1, 4);
+      PrintString(GetTag(a) + GetTag(b) + GetTag(c));
+    }`);
+    expect(nss).toMatch(/GetNearestCreature\(3, 1\)/);
+    expect(nss).toMatch(/GetNearestCreature\(3, 1, OBJECT_SELF, 2, 7\)/);
+  });
+
+  test('an argument pushed where a local later lives is not a local', () => {
+    const nss = roundTrip(`void F(string sTag){
+        if(sTag == "") sTag = GetTag(OBJECT_SELF);
+        int n = 0;
+        object o = GetObjectByTag(sTag, n);
+        while(GetIsObjectValid(o)){ n++; o = GetObjectByTag(sTag, n); }
+      }
+      void main(){ F("a"); }`);
+    expect(nss).not.toMatch(/object \w+ = OBJECT_SELF/);
+  });
+
+  test('a variable on its own is kept, as a for loop init', () => {
+    const nss = roundTrip(`void main(){ int i = 1; for(i; i < 4; i++){ PrintInteger(i); } }`);
+    expect(nss).toMatch(/for \((\w+); \(\1 < 4\)/);
+  });
+
+  test('a constant vector is a literal, not a Vector() call', () => {
+    const nss = roundTrip(`void main(){ RevealMap([1.0, 2.0, 3.0], -1); RevealMap(); }`);
+    expect(nss).toMatch(/RevealMap\(\[1\.0f, 2\.0f, 3\.0f\], -1\)/);
+  });
+
+  test('an else-if chain where every branch returns', () => {
+    const nss = roundTrip(`int StartingConditional(){
+      string s = GetModuleName();
+      if(s == "a"){ return GetGlobalBoolean("A"); }
+      else if(s == "b"){ return GetGlobalBoolean("B"); }
+      else { return 0; }
+    }`);
+    expect(nss).toMatch(/else/);
+  });
+
+  test('a return inside a switch case', () => {
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: PrintInteger(9); return; case 2: PrintInteger(2); break; } PrintInteger(1); }`);
+    const nss = roundTrip(`void main(){
+      int n = Random(3);
+      switch(n){ case 1: if(!Random(2)){ PrintInteger(9); return; } break; case 2: break; default: PrintInteger(7); break; }
+      PrintInteger(1);
+    }`);
+    expect(nss).toMatch(/default:/);
+  });
+
+  test('a break left after a return in a case', () => {
+    const nss = roundTrip(`int StartingConditional(){
+      int n = Random(3);
+      switch(n){ case 1: return !Random(2); break; case 2: return 3; break; }
+      return 0;
+    }`);
+    expect(nss.match(/break;/g)).toHaveLength(2);
+  });
+
+  test('a function that calls itself is not a loop', () => {
+    const nss = roundTrip(`string F(int nType){ string s = ""; if(nType == 0){ s = F(100); } else { s = "x"; } return s; }
+      void main(){ PrintString(F(0)); }`);
+    expect(nss).not.toMatch(/while/);
+  });
+
+  test('a switch on a call does not repeat the call', () => {
+    const nss = roundTrip(`void main(){ switch(Random(3)){ case 4: PrintInteger(4); break; case 5: PrintInteger(5); break; } PrintInteger(0); }`);
+    expect(nss.match(/Random/g)).toHaveLength(1);
+  });
+
+  test('an assignment used as a condition is written once', () => {
+    const nss = roundTrip(`void main(){ int n = Random(3); if(n = 0){ n = 1; } PrintInteger(n); }`);
+    expect(nss.match(/= 0\)/g)).toHaveLength(1);
+  });
+
+  test('a routine called only inside another call keeps its return type', () => {
+    const nss = roundTrip(`string S(int n){ return IntToString(n); }
+      int B(int n){ return n > 0; }
+      void main(){ PrintString("a" + S(B(5))); }`);
+    expect(nss).toMatch(/^string sub\d\(int nParam1\)$/m);
+    expect(nss).not.toMatch(/string sLocal/);
+  });
+
+  test('an unused comparison written as a statement is kept and popped', () => {
+    const source = `void main(){ int n = Random(3); if(Random(9) == 5){ n == 1; } PrintInteger(n); }`;
+    // EQ II, then MOVSP -4 straight after it.
+    expect(Buffer.from(compile(source)).includes(Buffer.from([0x0b, 0x20, 0x1b, 0x00, 0xff, 0xff, 0xff, 0xfc]))).toBe(true);
+    expect(roundTrip(source)).toMatch(/== 1\);/);
+  });
+
+  test('a return written after an if/else whose arms both return is kept', () => {
+    const nss = roundTrip(`int F(int n){ int t = 5; if(n == 4){ return 1; } else { return 2; } return t; }
+      void main(){ PrintInteger(F(Random(5))); }`);
+    expect(nss.match(/return /g)).toHaveLength(3);
+  });
+
+  test('no return is invented after an if/else whose arms both return', () => {
+    const nss = roundTrip(`int F(int n){ if(n == 4){ int k = Random(3); if(k > 0){ return k; } else { return 0; } } else { PrintInteger(3); return 2; } }
+      void main(){ PrintInteger(F(Random(5))); }`);
+    expect(nss.match(/return /g)).toHaveLength(3);
+  });
+
+  test('a named -1 constant and a written -1 stay apart', () => {
+    const nss = roundTrip(`void main(){ int n = -1; int m = NPC_PLAYER; if(m == NPC_PLAYER){ n = m; } PrintInteger(n); }`);
+    expect(nss).toMatch(/= -1;/);
+    expect(nss.match(/NPC_PLAYER/g)).toHaveLength(2);
+  });
+
+  test('an if that returns inside a loop with an || test is not the loop test', () => {
+    const nss = roundTrip(`int F(){ int n = 1; while(Random(2) || Random(3)){ if(Random(4) == 1){ return 1; } n++; } return 0; }
+      void main(){ PrintInteger(F()); }`);
+    expect(nss).toMatch(/\(Random\(2\) \|\| Random\(3\)\);/);
+  });
+
+  test('an object passed on unused to another routine keeps its type in both', () => {
+    const nss = roundTrip(`void B(object o, int n){ PrintInteger(n); }
+      void A(object o, int n){ B(o, n); }
+      void main(){ A(OBJECT_SELF, Random(4) - 2); }`);
+    expect(nss.match(/^void sub\d\(object oParam1, int nParam2\)$/gm)).toHaveLength(2);
+  });
+
+  test('an object local passed to an unused parameter types it, even inside a switch', () => {
+    const nss = roundTrip(`int D(object n, int k){ return k; }
+      void main(){ object o = GetObjectByTag("x", 1); int h; switch(Random(3)){ case 1: h = D(o, 3); break; case 2: h = D(o, 4); break; } PrintInteger(h); }`);
+    expect(nss).toMatch(/^int sub1\(object oParam1, int nParam2\)$/m);
+  });
+
+  test('a switch whose other arms return ends at its one break', () => {
+    const nss = roundTrip(`int F(int n, int k){ int a = 0; switch(k){ case 2: a = Random(n); break; default: return 0; }
+      if(Random(3)){ int x = (a * 30) / 100; a = a + x; } return a; }
+      void main(){ PrintInteger(F(1, 2)); }`);
+    expect(nss).toMatch(/}\s*if \(Random\(3\)\)/);
+  });
+
+  test('a local declared after a switch with a returning case is declared', () => {
+    roundTrip(`int F(int n, int k){ int a = 0; switch(k){ case 2: return 2; }
+      if(Random(3)){ int x = (a * 30) / 100; a = a + x; } return a; }
+      void main(){ PrintInteger(F(1, 2)); }`);
+  });
+
+  test('a return written as the last statement of a void routine is kept', () => {
+    expect(roundTrip(`void main(){ PrintInteger(2); return; }`)).toMatch(/return;/);
+    expect(roundTrip(`void F(int n){ int q = 2; PrintInteger(q); return; }
+      void main(){ F(1); }`)).toMatch(/return;/);
+    expect(roundTrip(`void main(){ if(Random(2)){ PrintInteger(1); } }`)).not.toMatch(/return;/);
+  });
+
+  test('a return inside a switch on a call does not repeat the call', () => {
+    const nss = roundTrip(`void main(){ switch(Random(3)){ case 1: { int a = Random(2); if(a){ return; } PrintInteger(a); } break; } PrintInteger(9); }`);
+    expect(nss.match(/Random\(3\)/g)).toHaveLength(1);
+  });
+
+  test('a default written together with a case shares its body', () => {
+    expect(roundTrip(`void main(){ switch(Random(4)){ case 1: PrintInteger(1); break; case 2: default: PrintInteger(2); break; } }`))
+      .toMatch(/case 2:\s*default:/);
+    expect(roundTrip(`void main(){ switch(Random(4)){ case 2: default: PrintInteger(2); break; case 1: PrintInteger(1); break; } }`))
+      .toMatch(/case 2:\s*default:[\s\S]*case 1:/);
+  });
+});

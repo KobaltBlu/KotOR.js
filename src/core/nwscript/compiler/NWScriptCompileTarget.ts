@@ -42,6 +42,35 @@ export interface NWScriptCompilerQuirks {
    * jump pops what its scope pushed, and every case starts from the switch's own stack depth.
    */
   jumpsLeaveLocals: boolean;
+  /**
+   * Float literals. Retail builds the value one digit at a time (`v = v*10 + d`, then
+   * `p /= 10; v += p*d` after the point), rounding to a float after each digit, so some literals
+   * come out one bit off (`3.67` is 0x406ae147, not 0x406ae148). When clear, literals are
+   * rounded correctly.
+   */
+  digitByDigitFloats: boolean;
+  /**
+   * String escapes. Retail only knows `\n`; any other backslash is dropped and the character after
+   * it is read as normal, so `\t` is a `t` and `\"` ends the string. When clear, `\t`, `\r`,
+   * `\\` and `\"` are escapes too.
+   */
+  onlyNewlineEscape: boolean;
+  /**
+   * Characters that start no token (`@`, `$`, a backtick, `'`). Retail skips them silently. When
+   * clear, they are an error.
+   */
+  skipUnknownCharacters: boolean;
+  /**
+   * Retail matches `break` on its first four letters only, so any five-letter name that starts
+   * with `brea` is the `break` keyword. When clear, only `break` is.
+   */
+  breakMatchesPrefix: boolean;
+  /**
+   * Retail has no `const` keyword and no lowercase `true`, `false` or `null` literals; there they
+   * are plain names. When clear, the KotOR.js additions are on: `const` declarations and those
+   * three literals.
+   */
+  retailKeywordsOnly: boolean;
 }
 
 const QUIRKS: Record<NWScriptCompileTarget, Readonly<NWScriptCompilerQuirks>> = {
@@ -49,11 +78,21 @@ const QUIRKS: Record<NWScriptCompileTarget, Readonly<NWScriptCompilerQuirks>> = 
     logicalOrDeadJz: true,
     initializerSeesNewLocal: true,
     jumpsLeaveLocals: true,
+    digitByDigitFloats: true,
+    onlyNewlineEscape: true,
+    skipUnknownCharacters: true,
+    breakMatchesPrefix: true,
+    retailKeywordsOnly: true,
   }),
   enhanced: Object.freeze({
     logicalOrDeadJz: false,
     initializerSeesNewLocal: false,
     jumpsLeaveLocals: false,
+    digitByDigitFloats: false,
+    onlyNewlineEscape: false,
+    skipUnknownCharacters: false,
+    breakMatchesPrefix: false,
+    retailKeywordsOnly: false,
   }),
 };
 

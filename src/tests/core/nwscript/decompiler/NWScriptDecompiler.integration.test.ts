@@ -247,7 +247,7 @@ describe('NWScriptDecompiler integration', () => {
 
     expect(source).toContain('void sub1(vector vParam1, int nParam2)');
     expect(source).toContain('PrintVectorInt(vParam1, nParam2);');
-    expect(source).toContain('sub1(Vector(1.0f, 2.0f, 3.0f), 9);');
+    expect(source).toContain('sub1([1.0f, 2.0f, 3.0f], 9);');
     expect(source).not.toContain('__NCS_DECOMPILER_UNKNOWN_VALUE__');
   });
 
@@ -274,7 +274,7 @@ describe('NWScriptDecompiler integration', () => {
     const source = new NWScriptDecompiler(script).decompile();
 
     expect(source).toContain('vector sub1()');
-    expect(source).toContain('return Vector(1.0f, 2.0f, 3.0f);');
+    expect(source).toContain('return [1.0f, 2.0f, 3.0f];');
     expect(source).toContain('sub1();');
     expect(source).not.toContain('// Error during decompilation:');
     expect(source).not.toContain('__NCS_DECOMPILER_UNKNOWN_VALUE__');
@@ -377,8 +377,7 @@ describe('NWScriptDecompiler integration', () => {
 
     const source = new NWScriptDecompiler(script).decompile();
 
-    expect(source).toContain('vector vLocal1;');
-    expect(source).toContain('vLocal1 = Vector(1.0f, 2.0f, 3.0f);');
+    expect(source).toContain('vector vLocal1 = [1.0f, 2.0f, 3.0f];');
     expect(source).toContain('PrintVector(vLocal1);');
     expect(source).not.toContain('localVar_1');
     expect(source).not.toContain('localVar_2');

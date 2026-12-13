@@ -504,12 +504,21 @@ export function inferJsrArgumentTypesByTotalSlots(
 export function findJsrReturnReservation(
   jsr: NWScriptInstruction,
   parameterSlots: number,
-  returnBytes: number
+  returnBytes: number,
+  nestedCallParameterSlots?: (call: NWScriptInstruction) => number | undefined
 ): JsrReturnReservation | null {
   let cursor: NWScriptInstruction | null | undefined = jsr.prevInstr;
   let contribution = 0;
 
   while (contribution < parameterSlots && cursor) {
+    // A call nested in the arguments (`S(B(5))`) pops its own arguments; its result slot and
+    // argument code before it add the rest back.
+    const nestedSlots = cursor.code === OP_JSR ? nestedCallParameterSlots?.(cursor) : undefined;
+    if (nestedSlots !== undefined) {
+      contribution -= nestedSlots;
+      cursor = cursor.prevInstr;
+      continue;
+    }
     if (RETURN_RESERVATION_BACKWARD_STOPS.has(cursor.code)) {
       return null;
     }
@@ -567,7 +576,8 @@ export function inferSubroutineCallAbiFromCallSites(
   script: NCSProgram,
   targetEntryPc: number,
   returnBytes: number,
-  shouldCountJsr?: (instr: NWScriptInstruction) => boolean
+  shouldCountJsr?: (instr: NWScriptInstruction) => boolean,
+  nestedCallParameterSlots?: (call: NWScriptInstruction) => number | undefined
 ): SubroutineCallAbiInference | null {
   if (returnBytes <= 0 || returnBytes % 4 !== 0) return null;
 
@@ -590,7 +600,8 @@ export function inferSubroutineCallAbiFromCallSites(
         const reservation = findJsrReturnReservation(
           instruction,
           parameterSlots,
-          returnBytes
+          returnBytes,
+          nestedCallParameterSlots
         );
         if (reservation) {
           atCall = {
@@ -600,6 +611,12 @@ export function inferSubroutineCallAbiFromCallSites(
           };
           break;
         }
+      }
+      const nestedSlots = cursor.code === OP_JSR ? nestedCallParameterSlots?.(cursor) : undefined;
+      if (nestedSlots !== undefined) {
+        parameterSlots -= nestedSlots;
+        cursor = cursor.prevInstr;
+        continue;
       }
       if (RETURN_RESERVATION_BACKWARD_STOPS.has(cursor.code)) break;
       const delta = instructionForwardStackSlotDelta(cursor);
@@ -634,7 +651,8 @@ export function inferSubroutineReturnTypeFromCallSites(
   targetEntryPc: number,
   parameterSlots: number,
   returnBytes: number,
-  shouldCountJsr?: (instr: NWScriptInstruction) => boolean
+  shouldCountJsr?: (instr: NWScriptInstruction) => boolean,
+  nestedCallParameterSlots?: (call: NWScriptInstruction) => number | undefined
 ): NWScriptDataType {
   if (returnBytes <= 0 || returnBytes % 4 !== 0) {
     return NWScriptDataType.VOID;
@@ -656,7 +674,8 @@ export function inferSubroutineReturnTypeFromCallSites(
     const atCall = findJsrReturnReservation(
       instruction,
       parameterSlots,
-      returnBytes
+      returnBytes,
+      nestedCallParameterSlots
     )?.dataType ?? null;
     if (atCall === null || (inferred !== null && atCall !== inferred)) {
       return NWScriptDataType.VOID;
@@ -678,6 +697,14 @@ export function collectJsrReturnReservationAddresses(
       .filter(func => func.returnType !== NWScriptDataType.VOID)
       .map(func => [func.entryBlock.startInstruction.address, func] as const)
   );
+  const allByEntry = new Map(
+    functions.map(func => [func.entryBlock.startInstruction.address, func] as const)
+  );
+  const nestedCallParameterSlots = (call: NWScriptInstruction): number | undefined => {
+    if (call.offset === undefined) return undefined;
+    const callee = allByEntry.get(call.address + toSignedInt32(call.offset));
+    return callee ? nwscriptParametersTotalBytes(callee.parameters) / 4 : undefined;
+  };
 
   for (const instruction of script.instructions.values()) {
     if (instruction.code !== OP_JSR || instruction.offset === undefined) continue;
@@ -688,7 +715,8 @@ export function collectJsrReturnReservationAddresses(
     const reservation = findJsrReturnReservation(
       instruction,
       nwscriptParametersTotalBytes(func.parameters) / 4,
-      nwscriptDataTypeStackBytes(func.returnType)
+      nwscriptDataTypeStackBytes(func.returnType),
+      nestedCallParameterSlots
     );
     for (const reserved of reservation?.instructions ?? []) {
       addresses.add(reserved.address);

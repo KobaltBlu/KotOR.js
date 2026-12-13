@@ -159,7 +159,7 @@ describe('NWScriptStackSimulator opcode semantics', () => {
       actionDefinition: action,
     }));
 
-    expect(call?.toNSS()).toBe('PrintVector(Vector(1.0f, 2.0f, 3.0f))');
+    expect(call?.toNSS()).toBe('PrintVector([1.0f, 2.0f, 3.0f])');
     expect(simulator.getStackPointer()).toBe(0);
     expect(simulator.getStackSlotCount()).toBe(0);
   });

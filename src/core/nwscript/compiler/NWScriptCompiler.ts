@@ -1,3 +1,4 @@
+import { digitByDigitFloat } from "@core/nwscript/NWScriptFloatLiteral";
 import {
   OP_CPDOWNSP, OP_RSADD, OP_CPTOPSP, OP_CONST, OP_ACTION, OP_LOGANDII, OP_LOGORII, OP_INCORII, OP_EXCORII,
   OP_BOOLANDII, OP_EQUAL, OP_NEQUAL, OP_GEQ, OP_GT, OP_LT, OP_LEQ, OP_SHLEFTII, OP_SHRIGHTII, OP_USHRIGHTII,
@@ -103,6 +104,8 @@ const concatBuffers = (buffers: ByteArray[]) => {
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+export { digitByDigitFloat };
+
 export class NWScriptCompiler {
 
   program: CompilerProgramNode | null = null;
@@ -598,6 +601,27 @@ export class NWScriptCompiler {
     return typeof datatype.struct == 'string' && datatype.struct.length ? datatype.struct : undefined;
   }
 
+  /** RSADD one slot per stack cell of a value: three floats for a vector, every field of a struct. */
+  private writeRSADDForDatatype( datatype: any, seen: Set<string> = new Set() ): Uint8Array {
+    const buffers: Uint8Array[] = [];
+    const structName = this.getDatatypeStructName(datatype);
+    const def: any = structName ? this.program?.structs?.find( (st: any) => st?.name == structName ) : undefined;
+    if(def && !seen.has(structName as string)){
+      seen.add(structName as string);
+      for(const prop of def.properties || []){
+        buffers.push( this.writeRSADDForDatatype(prop.datatype, seen) );
+      }
+      seen.delete(structName as string);
+    }else if(datatype?.value == 'vector' || datatype?.unary == NWCompileDataTypes.V){
+      buffers.push( this.writeRSADD(NWCompileDataTypes.F) );
+      buffers.push( this.writeRSADD(NWCompileDataTypes.F) );
+      buffers.push( this.writeRSADD(NWCompileDataTypes.F) );
+    }else{
+      buffers.push( this.writeRSADD(datatype.unary) );
+    }
+    return concatBuffers(buffers);
+  }
+
   /** Flattened stack size of a script struct: vectors are three floats, nested structs are inlined. */
   private getStructByteSize( structName: string, seen: Set<string> = new Set() ): number {
     if(seen.has(structName)) return 0;
@@ -671,7 +695,26 @@ export class NWScriptCompiler {
     throw 'Invalid statement object';
   }
 
+  /** Expressions that only compute a value; written as a statement of their own, it is dropped. */
+  private static readonly VALUE_ONLY_STATEMENT_TYPES = new Set<string>([
+    'literal', 'compare', 'add', 'sub', 'mul', 'div', 'mod', 'neg', 'not', 'comp',
+    'incor', 'xor', 'booland', 'shift', 'conditional',
+  ]);
+
   compileStatement( statement: CompilerStatementNode | any ){
+    if(
+      statement?.statement_context === 'statement' &&
+      NWScriptCompiler.VALUE_ONLY_STATEMENT_TYPES.has(statement.type) &&
+      this.isValueDiscarded(statement)
+    ){
+      // `n == 1;` still evaluates its operands; the unused result is popped straight away.
+      const value = this.compileStatementNode( statement ) as Uint8Array;
+      return concatBuffers([ value, this.writeMOVSP( -this.getStatementDataTypeSize(statement) ) ]);
+    }
+    return this.compileStatementNode( statement );
+  }
+
+  private compileStatementNode( statement: CompilerStatementNode | any ){
     if(statement){
       switch(statement.type){
         case 'literal':       return this.compileLiteral( statement );
@@ -696,6 +739,7 @@ export class NWScriptCompiler {
         case 'xor':           return this.compileEXCOR( statement );        
         case 'booland':       return this.compileBOOLAND( statement );
         case 'shift':         return this.compileShift( statement );
+        case 'conditional':   return this.compileConditional( statement );
         case 'comp':          return this.compileComp( statement );
         case 'add':           return this.compileAdd( statement );
         case 'sub':           return this.compileSub( statement );
@@ -723,6 +767,10 @@ export class NWScriptCompiler {
         buffers.push( this.writeCONST(NWCompileDataTypes.F, statement.value.x) );
         buffers.push( this.writeCONST(NWCompileDataTypes.F, statement.value.y) );
         buffers.push( this.writeCONST(NWCompileDataTypes.F, statement.value.z) );
+      }else if(statement.datatype.value == 'float' && typeof statement.text == 'string' && this.quirks.digitByDigitFloats){
+        // A negated constant (`float X = -1.5;`) keeps the text of the positive literal.
+        const value = digitByDigitFloat(statement.text);
+        buffers.push( this.writeCONST(statement.datatype.unary, statement.value < 0 ? -value : value) );
       }else{
         buffers.push( this.writeCONST(statement.datatype.unary, statement.value) );
       }
@@ -750,16 +798,17 @@ export class NWScriptCompiler {
       if(value.type == 'property')
         return value.property_reference?.datatype || value.datatype;
       if(value.type == 'function_call') return value.function_reference.returntype;
-      if(value.type == 'add') return this.getDataType(value.left);
-      if(value.type == 'sub') return this.getDataType(value.left);
+      if(value.type == 'add') return value.datatype || this.getDataType(value.left);
+      if(value.type == 'sub') return value.datatype || this.getDataType(value.left);
       if(value.type == 'mul') return value.datatype || this.getDataType(value.left);
       if(value.type == 'div') return value.datatype || this.getDataType(value.left);
-      if(value.type == 'mod') return this.getDataType(value.left);
-      if(value.type == 'xor') return this.getDataType(value.left);
-      if(value.type == 'incor') return this.getDataType(value.left);
-      if(value.type == 'booland') return this.getDataType(value.left);
-      if(value.type == 'shift') return this.getDataType(value.left);
+      if(value.type == 'mod') return value.datatype || this.getDataType(value.left);
+      if(value.type == 'xor') return value.datatype || this.getDataType(value.left);
+      if(value.type == 'incor') return value.datatype || this.getDataType(value.left);
+      if(value.type == 'booland') return value.datatype || this.getDataType(value.left);
+      if(value.type == 'shift') return value.datatype || this.getDataType(value.left);
       if(value.type == 'compare') return this.getDataType(value.left);
+      if(value.type == 'conditional') return value.datatype;
       if(value.type == 'not') return this.getDataType(value.value);
       if(value.type == 'neg') return this.getDataType(value.value);
       if(value.type == 'comp') return this.getDataType(value.value);
@@ -799,6 +848,13 @@ export class NWScriptCompiler {
             }else{
               buffers.push( this.writeRSADD( this.getDataType(prop).unary ) );
             }
+          }
+          // `struct S t = u;` / `struct S t = F();`: copy the whole value into the new local.
+          if(statement.value){
+            const size = this.getDataTypeStackLength(statement.datatype);
+            buffers.push( this.compileStatement(statement.value) as Uint8Array );
+            buffers.push( this.writeCPDOWNSP( (statement.stackPointer - this.stackPointer), size ) );
+            buffers.push( this.writeMOVSP( -size ) );
           }
 
         }else{
@@ -911,17 +967,6 @@ export class NWScriptCompiler {
       }
       const left = statement.left;
       const right = statement.right;
-      const opVal: string =
-        typeof statement.operator?.value === 'string' ? statement.operator.value : '=';
-
-      if(opVal !== '='){
-        const compoundBuf =
-          left.type === 'variable_reference'
-            ? this.compileCompoundAssignVariable(statement, opVal)
-            : this.compileCompoundAssignProperty(statement, opVal);
-        return compoundBuf;
-      }
-
       if(left.type == 'property'){
         const varRef = left.left.variable_reference;
         const isGlobal = varRef?.is_global;
@@ -945,158 +990,6 @@ export class NWScriptCompiler {
       if(this.isValueDiscarded(statement)){
         buffers.push( this.writeMOVSP( -this.getDataTypeStackLength(statement.datatype) ) );
       }
-    }
-    return concatBuffers(buffers);
-  }
-
-  /**
-   * Compound assign RHS bytecode using the same emitter as binary ops (load left + load right + op).
-   */
-  private compileCompoundAssignRhsBytecode( statement: any, opVal: string ): Uint8Array {
-    const lo = statement.left;
-    const ro = statement.right;
-    switch (opVal) {
-      case '+=':
-        return this.compileAdd({ type: 'add', left: lo, right: ro, operator: { type: 'operator', value: '+' } });
-      case '-=':
-        return this.compileSub({ type: 'sub', left: lo, right: ro, operator: { type: 'operator', value: '-' } });
-      case '*=':
-        return this.compileMul({ type: 'mul', left: lo, right: ro, operator: { type: 'operator', value: '*' } });
-      case '/=':
-        return this.compileDiv({ type: 'div', left: lo, right: ro, operator: { type: 'operator', value: '/' } });
-      case '%=':
-        return this.compileMod({ type: 'mod', left: lo, right: ro, operator: { type: 'operator', value: '%' } });
-      case '|=':
-        return this.compileINCOR({ type: 'incor', left: lo, right: ro, operator: { type: 'operator', value: '|' } });
-      case '^=':
-        return this.compileEXCOR({ type: 'xor', left: lo, right: ro, operator: { type: 'operator', value: '^' } });
-      case '&=':
-        return this.compileBOOLAND({ type: 'booland', left: lo, right: ro, operator: { type: 'operator', value: '&' } });
-      default:
-        console.error(`compileCompoundAssignRhsBytecode: unsupported compound op ${ opVal }`);
-        return new Uint8Array(0);
-    }
-  }
-
-  /**
-   * Compound assign for scalar locals/globals: CPTOP dup, RHS, arithmetic, store, peel.
-   */
-  private compileCompoundAssignVariable( statement: any, opVal: string ): Uint8Array {
-    const buffers: Uint8Array[] = [];
-    const varRef = statement.left.variable_reference;
-    const ds = this.getDataTypeStackLength(statement.datatype);
-
-    try {
-      const ldu = this.getDataType(statement.left).unary;
-      const rdu = this.getDataType(statement.right).unary;
-
-      let useDupPattern = true;
-      if (opVal === '+=' || opVal === '-=' || opVal === '|=' || opVal === '^=' || opVal === '&='){
-        useDupPattern = ldu === NWCompileDataTypes.I && rdu === NWCompileDataTypes.I;
-      } else if (opVal === '*=' || opVal === '/='){
-        useDupPattern =
-          (ldu === NWCompileDataTypes.I && rdu === NWCompileDataTypes.I) ||
-          (ldu === NWCompileDataTypes.I && rdu === NWCompileDataTypes.F) ||
-          (ldu === NWCompileDataTypes.F && rdu === NWCompileDataTypes.I) ||
-          (ldu === NWCompileDataTypes.F && rdu === NWCompileDataTypes.F);
-      } else if (opVal === '%='){
-        useDupPattern = ldu === NWCompileDataTypes.I && rdu === NWCompileDataTypes.I;
-      } else{
-        useDupPattern = false;
-      }
-
-      const saveLen = buffers.length;
-
-      if(useDupPattern){
-        if(varRef.is_global){
-          buffers.push(this.writeCPTOPBP(varRef.stackPointer - this.basePointer, ds));
-        }else{
-          buffers.push(this.writeCPTOPSP(this.getLocalStackOffset(varRef), ds));
-        }
-        buffers.push(this.compileStatement(statement.right) as Uint8Array);
-
-        let opEmitted = false;
-        switch (opVal) {
-          case '+=':
-            if(ldu===NWCompileDataTypes.I&&rdu===NWCompileDataTypes.I){ buffers.push(this.writeADD(NWCompileDataTypes.II)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.I&&rdu===NWCompileDataTypes.F){ buffers.push(this.writeADD(NWCompileDataTypes.IF)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.F&&rdu===NWCompileDataTypes.I){ buffers.push(this.writeADD(NWCompileDataTypes.FI)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.F&&rdu===NWCompileDataTypes.F){ buffers.push(this.writeADD(NWCompileDataTypes.FF)); opEmitted = true; }
-            break;
-          case '-=':
-            if(ldu===NWCompileDataTypes.I&&rdu===NWCompileDataTypes.I){ buffers.push(this.writeSUB(NWCompileDataTypes.II)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.I&&rdu===NWCompileDataTypes.F){ buffers.push(this.writeSUB(NWCompileDataTypes.IF)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.F&&rdu===NWCompileDataTypes.I){ buffers.push(this.writeSUB(NWCompileDataTypes.FI)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.F&&rdu===NWCompileDataTypes.F){ buffers.push(this.writeSUB(NWCompileDataTypes.FF)); opEmitted = true; }
-            break;
-          case '*=':
-            if(ldu===NWCompileDataTypes.I&&rdu===NWCompileDataTypes.I){ buffers.push(this.writeMUL(NWCompileDataTypes.II)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.I&&rdu===NWCompileDataTypes.F){ buffers.push(this.writeMUL(NWCompileDataTypes.IF)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.F&&rdu===NWCompileDataTypes.I){ buffers.push(this.writeMUL(NWCompileDataTypes.FI)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.F&&rdu===NWCompileDataTypes.F){ buffers.push(this.writeMUL(NWCompileDataTypes.FF)); opEmitted = true; }
-            break;
-          case '/=':
-            if(ldu===NWCompileDataTypes.I&&rdu===NWCompileDataTypes.I){ buffers.push(this.writeDIV(NWCompileDataTypes.II)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.I&&rdu===NWCompileDataTypes.F){ buffers.push(this.writeDIV(NWCompileDataTypes.IF)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.F&&rdu===NWCompileDataTypes.I){ buffers.push(this.writeDIV(NWCompileDataTypes.FI)); opEmitted = true; }
-            else if(ldu===NWCompileDataTypes.F&&rdu===NWCompileDataTypes.F){ buffers.push(this.writeDIV(NWCompileDataTypes.FF)); opEmitted = true; }
-            break;
-          case '%=':
-            buffers.push(this.writeMODII());
-            opEmitted = true;
-            break;
-          case '|=':
-            buffers.push(this.writeINCORII());
-            opEmitted = true;
-            break;
-          case '^=':
-            buffers.push(this.writeEXCORII());
-            opEmitted = true;
-            break;
-          case '&=':
-            buffers.push(this.writeBOOLANDII());
-            opEmitted = true;
-            break;
-        }
-        if(!opEmitted){
-          while(buffers.length > saveLen) buffers.pop();
-          buffers.push(this.compileCompoundAssignRhsBytecode(statement, opVal));
-        }
-      }else{
-        buffers.push(this.compileCompoundAssignRhsBytecode(statement, opVal));
-      }
-    }catch{
-      buffers.length = 0;
-      buffers.push(this.compileCompoundAssignRhsBytecode(statement, opVal));
-    }
-
-    if(varRef.is_global){
-      buffers.push(this.writeCPDOWNBP(varRef.stackPointer - this.basePointer, ds));
-    }else{
-      buffers.push(this.writeCPDOWNSP(this.getLocalStackOffset(varRef), ds));
-    }
-    if(this.isValueDiscarded(statement)){
-      buffers.push(this.writeMOVSP(-ds));
-    }
-    return concatBuffers(buffers);
-  }
-
-  /** Property compound: evaluate full binary LHS/RHS bytecode then store slot (prior behavior). */
-  private compileCompoundAssignProperty( statement: any, opVal: string ): Uint8Array {
-    const buffers: Uint8Array[] = [];
-    const left = statement.left;
-    const varRef = left.left.variable_reference;
-    const isGlobal = varRef?.is_global;
-    const propRef = left.property_reference;
-    const ds = this.getDataTypeStackLength(statement.datatype);
-    buffers.push(this.compileCompoundAssignRhsBytecode(statement, opVal));
-    if(isGlobal){
-      buffers.push(this.writeCPDOWNBP((varRef.stackPointer - this.basePointer) + propRef.offsetPointer, ds));
-    }else{
-      buffers.push(this.writeCPDOWNSP(this.getLocalStackOffset(varRef) + propRef.offsetPointer, ds));
-    }
-    if(this.isValueDiscarded(statement)){
-      buffers.push(this.writeMOVSP(-ds));
     }
     return concatBuffers(buffers);
   }
@@ -1173,7 +1066,6 @@ export class NWScriptCompiler {
     }
     return concatBuffers(buffers);
   }
-
   /**
    * Stack-relative offset of a local or parameter for CPTOPSP / CPDOWNSP / INCISP / DECISP.
    * Parameters sit below the function's locals, so they are reached from the block's starting depth.
@@ -1382,13 +1274,7 @@ export class NWScriptCompiler {
         if(statement.function_reference.returntype.value != 'void'){
           //only call RSADD if this function has a return value and it isn't an engine routine
           if(!statement.function_reference.is_engine_action){
-            if(statement.function_reference.returntype.unary == NWCompileDataTypes.V){
-              buffers.push( this.writeRSADD(NWCompileDataTypes.F) );
-              buffers.push( this.writeRSADD(NWCompileDataTypes.F) );
-              buffers.push( this.writeRSADD(NWCompileDataTypes.F) );
-            }else{
-              buffers.push( this.writeRSADD(statement.function_reference.returntype.unary) );
-            }
+            buffers.push( this.writeRSADDForDatatype(statement.function_reference.returntype) );
           }
         }
       }
@@ -1817,6 +1703,30 @@ export class NWScriptCompiler {
       }
     }
     
+    return concatBuffers(buffers);
+  }
+
+  /**
+   * `c ? a : b` compiles to `c; JZ else; a; JMP end; else: b; end:`. Only one branch runs, so the
+   * false branch starts from the stack depth the true branch started from.
+   */
+  compileConditional( statement: any ): Uint8Array {
+    const buffers: Uint8Array[] = [];
+    const S = NWScriptCompiler.REL32_SENTINEL;
+    buffers.push( this.compileStatement( statement.condition ) as Uint8Array );
+    const jzInstrStart = this.bytesWritten;
+    buffers.push( this.writeJZ(S) );
+    const sp_cache = this.stackPointer;
+    buffers.push( this.compileStatement( statement.whenTrue ) as Uint8Array );
+    const jmpInstrStart = this.bytesWritten;
+    buffers.push( this.writeJMP(S) );
+    this.enqueueRel32BranchFixup(jzInstrStart, this.bytesWritten);
+    this.stackPointer = sp_cache;
+    buffers.push( this.compileStatement( statement.whenFalse ) as Uint8Array );
+    this.enqueueRel32BranchFixup(jmpInstrStart, this.bytesWritten);
+    if(this.isValueDiscarded(statement)){
+      buffers.push( this.writeMOVSP( -this.getDataTypeStackLength(statement.datatype) ) );
+    }
     return concatBuffers(buffers);
   }
 
@@ -2369,12 +2279,9 @@ export class NWScriptCompiler {
           )
         );
         if(statement.postfix){
-          const ibpOffset =
-            varRef.stackPointer -
-            this.basePointer -
-            this.getDataTypeStackLength(varRef.datatype);
+          // BP does not move when the copy is pushed, so the offset is the global's own.
           buffers.push(
-            this.writeINCIBP( ibpOffset )
+            this.writeINCIBP( varRef.stackPointer - this.basePointer )
           );
         }
       }else{
@@ -2620,7 +2527,7 @@ export class NWScriptCompiler {
       case NWCompileDataTypes.S: //String
         buffer.writeInt16BE(value.length, 2);
         for(let i = 0; i < value.length; i++){
-          buffer.writeInt8(value.charCodeAt(i), 4 + i);
+          buffer.writeInt8((value.charCodeAt(i) << 24) >> 24, 4 + i);
         }
       break;
       case NWCompileDataTypes.O: //Object

@@ -69,15 +69,43 @@ function span(line: number, col: number, line2: number, col2: number): SourceSpa
   };
 }
 
+/** Lexer behaviour that differs between compile targets (see NWScriptCompilerQuirks). */
+export interface NWScriptLexerOptions {
+  /** Only `\n` is an escape; any other backslash is dropped. */
+  onlyNewlineEscape?: boolean;
+  /** Characters that start no token are skipped instead of being an error. */
+  skipUnknownCharacters?: boolean;
+  /** Any five-letter name starting with `brea` is the `break` keyword. */
+  breakMatchesPrefix?: boolean;
+  /** `const`, `true`, `false` and `null` are plain names. */
+  retailKeywordsOnly?: boolean;
+}
+
+const EXTENSION_KEYWORDS = new Set(["CONST", "TRUE", "FALSE", "NULL"]);
+
+export class NWScriptLexerError extends Error {
+  type: "parse" = "parse";
+  offender: any;
+  statement: any;
+  constructor(message: string, offender: any) {
+    super(message);
+    this.name = "NWScriptLexerError";
+    this.offender = offender;
+    this.statement = offender;
+  }
+}
+
 export class NWScriptLexer {
   private src: string;
   private i = 0;
 
   private line = 0; // zero-based for compatibility with editor diagnostics
   private col = 0;
+  private opts: NWScriptLexerOptions;
 
-  constructor(source: string) {
+  constructor(source: string, opts: NWScriptLexerOptions = {}) {
     this.src = source ?? "";
+    this.opts = opts;
   }
 
   peekChar(offset = 0): string {
@@ -186,11 +214,28 @@ export class NWScriptLexer {
       while (true) {
         const c = this.peekChar(0);
         if (c === "\0") break;
+        if (c === "\n") {
+          throw new NWScriptLexerError(
+            `Parse error: string literal runs past the end of the line @ ${startLine}:${startCol}`,
+            this.makeToken("string", out, startLine, startCol, this.line, this.col),
+          );
+        }
         if (c === "\"") {
           this.nextChar();
           break;
         }
-        // NOTE: your old lexer did not really handle escapes; keep that behavior for now.
+        if (c === "\\") {
+          this.nextChar();
+          const e = this.peekChar(0);
+          if (e === "n") { this.nextChar(); out += "\n"; continue; }
+          if (!this.opts.onlyNewlineEscape) {
+            if (e === "t") { this.nextChar(); out += "\t"; continue; }
+            if (e === "r") { this.nextChar(); out += "\r"; continue; }
+            if (e === "\\" || e === "\"") { this.nextChar(); out += e; continue; }
+          }
+          // The backslash is dropped and the next character is read as normal.
+          continue;
+        }
         out += this.nextChar();
       }
       return this.makeToken("string", out, startLine, startCol, this.line, this.col);
@@ -215,12 +260,13 @@ export class NWScriptLexer {
       return this.makeToken("hex", "0x" + hexDigits, startLine, startCol, this.line, this.col);
     }
 
-    // number: float or int (match your old: int.frac(f)? OR int)
+    // number: digits, optionally `.` and more digits (`5.` is a float), then an optional `f` on
+    // floats. There is no exponent.
     if (/[0-9]/.test(ch)) {
       let s = "";
       while (/[0-9]/.test(this.peekChar(0))) s += this.nextChar();
 
-      if (this.peekChar(0) === "." && /[0-9]/.test(this.peekChar(1))) {
+      if (this.peekChar(0) === ".") {
         s += this.nextChar(); // .
         while (/[0-9]/.test(this.peekChar(0))) s += this.nextChar();
         if (this.peekChar(0) === "f" || this.peekChar(0) === "F") this.nextChar();
@@ -237,7 +283,9 @@ export class NWScriptLexer {
 
       // NWScript keywords are case-sensitive (vector vs engine action Vector).
       // Matching toLowerCase incorrectly keywordizes Vector/Object/etc.
-      const kw = KEYWORDS.get(s);
+      let kw = KEYWORDS.get(s);
+      if (kw && this.opts.retailKeywordsOnly && EXTENSION_KEYWORDS.has(kw)) kw = undefined;
+      if (!kw && this.opts.breakMatchesPrefix && s.length === 5 && s.startsWith("brea")) kw = "BREAK";
       // `vector Vector(float x, float y, float z)` is both the type and the constructor.
       // Keep the identifier when a call follows so expression parsing can treat it as a name.
       if (kw === "VECTOR" && this.peekNonWhitespaceChar() === "(") {
@@ -275,8 +323,12 @@ export class NWScriptLexer {
       return this.makeToken(t, ch, startLine, startCol, this.line, this.col);
     }
 
-    // unknown char: consume and return as op (keeps parser moving)
+    // A character that starts no token.
     this.nextChar();
-    return this.makeToken("op", ch, startLine, startCol, this.line, this.col);
+    if (this.opts.skipUnknownCharacters) return this.next();
+    throw new NWScriptLexerError(
+      `Parse error: unexpected character '${ch}' @ ${startLine}:${startCol}`,
+      this.makeToken("op", ch, startLine, startCol, this.line, this.col),
+    );
   }
 }

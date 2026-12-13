@@ -12,6 +12,7 @@ import {
   type NWScriptProgramNode,
 } from "@core/nwscript/decompiler/NWScriptAST";
 import { NWScriptExpression, NWScriptExpressionType } from "@core/nwscript/decompiler/NWScriptExpression";
+import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import type { NWScriptControlFlowGraph } from "@core/nwscript/decompiler/NWScriptControlFlowGraph";
 import type { NWScriptFunction } from "@core/nwscript/decompiler/NWScriptFunctionAnalyzer";
 import {
@@ -151,7 +152,9 @@ function cleanupFunctionBody(fn: NWScriptFunctionNode): void {
   const last = fn.body.statements[fn.body.statements.length - 1];
   if (
     last?.type === NWScriptASTNodeType.RETURN &&
-    !(last as { value?: unknown }).value
+    !(last as { value?: unknown }).value &&
+    // A void routine's RETN makes no return; a bare one there was written (`...; return; }`).
+    fn.returnType !== NWScriptDataType.VOID
   ) {
     // RETN has no source-level value operand. For non-void procedures the compiler writes the
     // result into the caller reservation in a predecessor and still shares the same terminal
@@ -162,13 +165,36 @@ function cleanupFunctionBody(fn: NWScriptFunctionNode): void {
   }
 }
 
+function isEmptyInit(init: NWScriptASTNode | undefined): boolean {
+  return !init || (init.type === NWScriptASTNodeType.BLOCK && (init as NWScriptBlockNode).statements.length === 0);
+}
+
 /** Remove bytecode-level epilogues after an unconditional source-level terminator. */
 function cleanupBlock(block: NWScriptBlockNode): void {
   const kept: NWScriptASTNode[] = [];
   for (const statement of block.statements) {
     cleanupNestedBlocks(statement);
+    // `i;` straight before a for loop with no init is that loop's init (`for (i; ...)`).
+    const previous = kept[kept.length - 1] as { expression?: NWScriptExpression } | undefined;
+    if (
+      statement.type === NWScriptASTNodeType.FOR &&
+      isEmptyInit((statement as NWScriptForNode).init) &&
+      kept[kept.length - 1]?.type === NWScriptASTNodeType.EXPRESSION_STATEMENT &&
+      previous?.expression?.type === NWScriptExpressionType.VARIABLE
+    ) {
+      (statement as NWScriptForNode).init = kept.pop();
+    }
     kept.push(statement);
     if (statementAlwaysTerminates(statement)) {
+      // `return x; break;` in a case is written that way and the dead break is still compiled.
+      const next = block.statements[block.statements.indexOf(statement) + 1];
+      if (statement.type === NWScriptASTNodeType.RETURN && next?.type === NWScriptASTNodeType.BREAK) {
+        kept.push(next);
+      }
+      // A return written after an if/else whose arms both return is dead but still compiled.
+      if (statement.type === NWScriptASTNodeType.IF_ELSE && next?.type === NWScriptASTNodeType.RETURN && next.unreachable) {
+        kept.push(next);
+      }
       break;
     }
   }

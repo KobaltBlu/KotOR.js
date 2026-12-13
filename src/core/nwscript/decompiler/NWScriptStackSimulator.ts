@@ -474,6 +474,11 @@ export class NWScriptStackSimulator {
     }
 
     const expr = NWScriptExpression.constant(value, dataType);
+    // `-1` compiles to a NEG of 1; a negative constant itself comes from a named engine constant
+    // (every one of them is -1).
+    if (dataType === NWScriptDataType.INTEGER && value === -1) {
+      expr.constantName = 'NPC_PLAYER';
+    }
     this.push(expr, instruction.address);
     return expr;
   }
@@ -725,6 +730,8 @@ export class NWScriptStackSimulator {
         ? storeResult.dataType
         : (actionDef.type || NWScriptDataType.VOID);
 
+    omitTrailingDefaultArguments(args, actionDef.defaults);
+    nameNegativeConstantArguments(args, functionName);
     const expr = NWScriptExpression.functionCall(functionName, args, returnType);
 
     if (returnType !== NWScriptDataType.VOID) {
@@ -1267,6 +1274,16 @@ export class NWScriptStackSimulator {
     const targetPosition = this.stackPointer + offsetSigned;
     const variableIndex = this.getLocalVariableIndexAtStackPosition(targetPosition);
     const init = variableIndex === undefined ? undefined : this.localVariableInits[variableIndex];
+    if (variableIndex === undefined) {
+      // Parameters are not RSADD locals; they are represented on the stack like any read.
+      const represented = this.readRepresentedStackValue(targetPosition, 1, NWScriptDataType.INTEGER, instruction);
+      if (represented?.type === NWScriptExpressionType.VARIABLE) {
+        return this.buildIncrementAssignment(
+          instruction,
+          NWScriptExpression.variable(represented.variableName, NWScriptDataType.INTEGER, represented.isGlobal)
+        );
+      }
+    }
     const target = NWScriptExpression.variable(
       variableIndex === undefined ? this.generateVariableName(false, offsetSigned) : `localVar_${variableIndex}`,
       init?.dataType ?? NWScriptDataType.INTEGER,
@@ -1582,6 +1599,22 @@ export class NWScriptStackSimulator {
   /**
    * Get the current stack size (number of items)
    */
+  /** The variable represented by one stack slot (e.g. a parameter), if the slot holds one. */
+  getRepresentedVariableAt(stackPosition: number): NWScriptExpression | null {
+    const representedSlots = this.getStackSlotCount();
+    const relativeBytes = stackPosition - (this.stackPointer - representedSlots * 4);
+    if (relativeBytes < 0 || relativeBytes % 4 !== 0 || relativeBytes / 4 >= representedSlots) return null;
+    let slot = 0;
+    for (const item of this.stack) {
+      const width = item.slotWidth ?? 1;
+      if (relativeBytes / 4 < slot + width) {
+        return width === 1 && item.expression.type === NWScriptExpressionType.VARIABLE ? item.expression : null;
+      }
+      slot += width;
+    }
+    return null;
+  }
+
   getStackSize(): number {
     return this.stack.length;
   }
@@ -1929,4 +1962,61 @@ export class NWScriptStackSimulator {
     }
     return `sp_${offsetSigned}`;
   }
+}
+
+/**
+ * Drop trailing arguments that are the action's own defaults. The compiler pushes a default as a
+ * plain constant, so a negative default is a single negative constant, which written source
+ * (`-1`, a constant then a negation) cannot produce.
+ */
+/** The engine constant (all equal to -1) that reads best as an argument of {@code actionName}. */
+const NEGATIVE_CONSTANT_BY_ACTION: Array<[RegExp, string]> = [
+  [/Video/, 'VIDEO_EFFECT_NONE'],
+  [/Faction/, 'INVALID_STANDARD_FACTION'],
+  [/Talent/, 'TALENT_EXCLUDE_ALL_OF_TYPE'],
+  [/Spell|ForcePower/, 'FORCE_POWER_ALL_FORCE_POWERS'],
+  [/Visual|Effect|VFX/, 'VFX_NONE'],
+];
+
+function nameNegativeConstantArguments(args: NWScriptExpression[], actionName: string): void {
+  const name = NEGATIVE_CONSTANT_BY_ACTION.find(([pattern]) => pattern.test(actionName))?.[1];
+  if (!name) return;
+  for (const arg of args) {
+    if (
+      arg.type === NWScriptExpressionType.CONSTANT &&
+      arg.dataType === NWScriptDataType.INTEGER &&
+      arg.constantName !== undefined
+    ) {
+      arg.constantName = name;
+    }
+  }
+}
+
+function omitTrailingDefaultArguments(
+  args: NWScriptExpression[],
+  defaults: (number | string | number[] | null)[] | undefined
+): void {
+  if (!defaults) return;
+  while (args.length > 0) {
+    const index = args.length - 1;
+    const fallback = defaults[index];
+    if (fallback === null || fallback === undefined || !isConstantEqualTo(args[index], fallback)) return;
+    args.pop();
+  }
+}
+
+function isConstantEqualTo(expression: NWScriptExpression, value: number | string | number[]): boolean {
+  if (Array.isArray(value)) {
+    return (
+      expression.type === NWScriptExpressionType.VECTOR &&
+      expression.components.length === 3 &&
+      expression.components.every((component, index) => isConstantEqualTo(component, value[index]))
+    );
+  }
+  if (expression.type !== NWScriptExpressionType.CONSTANT) return false;
+  if (typeof value === 'string') return expression.value === value;
+  if (typeof expression.value !== 'number') return false;
+  return expression.dataType === NWScriptDataType.FLOAT
+    ? Math.fround(expression.value) === Math.fround(value)
+    : expression.value === value;
 }
