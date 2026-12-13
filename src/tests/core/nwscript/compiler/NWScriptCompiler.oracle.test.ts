@@ -326,6 +326,62 @@ describe('NWScriptCompiler vs nwnnsscomp (K1)', () => {
       'int g = 3;\nvoid main() {\n  int g = 4;\n  PrintInteger(g);\n}\n',
     );
   });
+
+  test('vector components read and write', () => {
+    expectMatch(
+      'vector_components',
+      'vector g;\nvoid F(vector a) {\n  PrintFloat(a.y);\n}\nvoid main() {\n  vector v = Vector(1.0, 2.0, 3.0);\n  v.z = v.x + 2.0;\n  g.y = v.z;\n  F(v);\n}\n',
+    );
+  });
+
+  test('vectors scaled by floats', () => {
+    expectMatch(
+      'vector_scale',
+      'void main() {\n  vector v = Vector(1.0, 2.0, 3.0);\n  vector a = v * 2.0;\n  vector b = 0.5 * v;\n  vector c = v / 4.0;\n}\n',
+    );
+  });
+
+  test('a vector literal passed to a function', () => {
+    expectMatch(
+      'vector_literal_argument',
+      'void main() {\n  PrintVector([1.0, 2.0, 3.0], FALSE);\n}\n',
+    );
+  });
+
+  test('a constant defined as another constant', () => {
+    expectMatch(
+      'constant_alias',
+      'void main() {\n  int n = PLAYER_CHAR_NOT_PC;\n  int m = PLAYER_CHAR_IS_PC;\n}\n',
+    );
+  });
+
+  test('named constants as case labels', () => {
+    expectMatch(
+      'case_constant_labels',
+      'void main() {\n  int n = 1;\n  switch (n) {\n    case TRUE: n = 5; break;\n    case FALSE: n = 6; break;\n  }\n}\n',
+    );
+  });
+
+  test('an assignment used as an operand keeps its value', () => {
+    expectMatch(
+      'assign_as_operand',
+      'void main() {\n  int j;\n  if ((j = Random(5)) >= 0) {\n    PrintInteger(j);\n  }\n  int a;\n  int b = a = 7;\n  int i = 1;\n  int k = i++;\n}\n',
+    );
+  });
+
+  test('negative literals inside delayed commands', () => {
+    expectMatch(
+      'negative_in_delayed_command',
+      'void main() {\n  int n = Random(2);\n  if (n) {\n    DelayCommand(1.0, PrintFloat(-1.0));\n    AssignCommand(OBJECT_SELF, PrintFloat(-2.0));\n  }\n  PrintInteger(n);\n}\n',
+    );
+  });
+
+  test('a function called in an argument is laid out before its caller', () => {
+    expectMatch(
+      'call_in_argument_layout',
+      'int A() {\n  return 1;\n}\nvoid B(int x) {\n  PrintInteger(x);\n}\nvoid main() {\n  B(A());\n}\n',
+    );
+  });
 });
 
 /**

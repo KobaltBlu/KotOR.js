@@ -11,6 +11,19 @@ import { SemanticProgramNode, SemanticVariableNode, SemanticStructPropertyNode, 
 const NWEngineTypeUnaryTypeOffset = 0x10;
 const NWEngineTypeBinaryTypeOffset = 0x30;
 
+/** `v.x`, `v.y`, `v.z` on a vector: a float at a fixed offset, addressed like a struct field. */
+const VECTOR_COMPONENTS = ['x', 'y', 'z'];
+function getVectorComponent(name: string): SemanticStructPropertyNode | undefined {
+  const index = VECTOR_COMPONENTS.indexOf(name);
+  if(index < 0) return undefined;
+  return {
+    type: 'property',
+    name,
+    datatype: { type: 'datatype', value: 'float', unary: 0x04 },
+    offsetPointer: index * 4,
+  } as unknown as SemanticStructPropertyNode;
+}
+
 const NWCompileDataTypes: any = {
   I: 0x03,
   F: 0x04,
@@ -313,6 +326,17 @@ export class NWScriptParser {
       }
     }
 
+    // A constant defined as another constant (`int PLAYER_CHAR_NOT_PC = FALSE;`) takes that
+    // constant's value, so it compiles to the same literal.
+    for(const constant of this.engine_constants){
+      let value: any = constant.value;
+      for(let depth = 0; depth < 8 && value && typeof value == 'object' && value.type == 'variable_reference'; depth++){
+        const name = typeof value.name == 'object' ? value.name?.value : value.name;
+        value = this.engine_constants.find( c => c.name == name )?.value;
+      }
+      if(value !== undefined && value !== constant.value) constant.value = value;
+    }
+
     console.log(` `);
     console.log(` `);
     console.log(` `);
@@ -544,7 +568,7 @@ export class NWScriptParser {
         if(value.type == 'function_call') return value.function_reference?.returntype?.value;
         if(value.type == 'add') return this.getValueDataType(value.left);
         if(value.type == 'sub') return this.getValueDataType(value.left);
-        if(value.type == 'mul') return this.getValueDataType(value.left);
+        if(value.type == 'mul') return value.datatype?.value || this.getValueDataType(value.left);
         if(value.type == 'div') return this.getValueDataType(value.left);
         if(value.type == 'mod') return this.getValueDataType(value.left);
         if(value.type == 'xor') return this.getValueDataType(value.left);
@@ -555,8 +579,8 @@ export class NWScriptParser {
         if(value.type == 'not') return this.getValueDataType(value.value);
         if(value.type == 'neg') return this.getValueDataType(value.value);
         if(value.type == 'comp') return this.getValueDataType(value.value);
-        if(value.type == 'inc') return this.getValueDataType(value.value);
-        if(value.type == 'dec') return this.getValueDataType(value.value);
+        if(value.type == 'inc') return value.datatype?.value || this.getValueDataType(value.value);
+        if(value.type == 'dec') return value.datatype?.value || this.getValueDataType(value.value);
       }
     }catch(e){
       return 'NULL'
@@ -578,7 +602,7 @@ export class NWScriptParser {
         if(value.type == 'function_call') return value.function_reference?.returntype?.unary;
         if(value.type == 'add') return this.getValueDataTypeUnary(value.left);
         if(value.type == 'sub') return this.getValueDataTypeUnary(value.left);
-        if(value.type == 'mul') return this.getValueDataTypeUnary(value.left);
+        if(value.type == 'mul') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.left);
         if(value.type == 'div') return this.getValueDataTypeUnary(value.left);
         if(value.type == 'mod') return this.getValueDataTypeUnary(value.left);
         if(value.type == 'xor') return this.getValueDataTypeUnary(value.left);
@@ -589,8 +613,8 @@ export class NWScriptParser {
         if(value.type == 'not') return this.getValueDataTypeUnary(value.value);
         if(value.type == 'neg') return this.getValueDataTypeUnary(value.value);
         if(value.type == 'comp') return this.getValueDataTypeUnary(value.value);
-        if(value.type == 'inc') return this.getValueDataTypeUnary(value.value);
-        if(value.type == 'dec') return this.getValueDataTypeUnary(value.value);
+        if(value.type == 'inc') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.value);
+        if(value.type == 'dec') return value.datatype?.unary ?? this.getValueDataTypeUnary(value.value);
       }
     }catch(e){
       return 'NULL'
@@ -850,11 +874,6 @@ export class NWScriptParser {
       const scriptFunction = this.getFunctionByName(semanticNode.name);
       if(scriptFunction){
         semanticNode.function_reference = scriptFunction;
-        if(!scriptFunction.called){
-          scriptFunction.called = true;
-          scriptFunction.callIndex = this.callIndex++;
-          this.parseASTStatement(scriptFunction);
-        }
       }else{
         this.throwError("Tried to call an undefined function", semanticNode, semanticNode);
       }
@@ -903,6 +922,16 @@ export class NWScriptParser {
         const argTypeStr = argDataType !== undefined ? argDataType : 'unknown';
         this.throwError(`Can't pass a value with a datatype type of [${argTypeStr}] to [no argument]`, semanticNode, arg);
       }
+    }
+
+    // Functions are laid out in the order of their first call. The arguments are evaluated before
+    // the call that takes them, so a function called inside an argument comes first; a function's
+    // own callees follow straight after it.
+    const scriptFunction = semanticNode.action_id < 0 ? semanticNode.function_reference as SemanticFunctionNode : undefined;
+    if(scriptFunction && !scriptFunction.called){
+      scriptFunction.called = true;
+      scriptFunction.callIndex = this.callIndex++;
+      this.parseASTStatement(scriptFunction);
     }
     return semanticNode;
   }
@@ -1113,6 +1142,10 @@ export class NWScriptParser {
       this.throwError("Invalid array literal node", statement, statement);
     }
     const semanticNode = Object.assign({}, statement) as SemanticArrayLiteralNode;
+    // `[x, y, z]` is a vector wherever it appears (e.g. passed straight to a function).
+    if(!semanticNode.datatype){
+      semanticNode.datatype = { type: 'datatype', value: 'vector', unary: 0x07 } as any;
+    }
     if(!!statement.elements && Array.isArray(statement.elements) && statement.elements.length > 0){
       semanticNode.elements = statement.elements.map(e => this.parseASTStatement(e));
       for(let i = 0; i < semanticNode.elements.length; i++){
@@ -1289,9 +1322,9 @@ export class NWScriptParser {
       this.throwError("Invalid case node", statement, statement);
     }
     const semanticNode = Object.assign({}, statement) as SemanticCaseNode;
-    //walk case conditions
-    if(!!semanticNode.condition && typeof semanticNode.condition == 'object'){
-      semanticNode.condition = this.parseASTStatement(semanticNode.condition);
+    //walk the case label, so a named constant (`case TRUE:`) resolves like any other expression
+    if(!!semanticNode.value && typeof semanticNode.value == 'object'){
+      semanticNode.value = this.parseASTStatement(semanticNode.value) as any;
     }
 
     //walk case statements
@@ -1493,7 +1526,10 @@ export class NWScriptParser {
 
     // propagate datatype onto this arithmetic/compare node
     if(!semanticNode.datatype){
-      if(left_type){
+      // Scaling a vector by a float (on either side) gives a vector.
+      if((semanticNode.type == 'mul' || semanticNode.type == 'div') && (left_type == 'vector' || right_type == 'vector')){
+        semanticNode.datatype = { type:'datatype', value:'vector', unary:left_type == 'vector' ? left_type_unary : right_type_unary };
+      }else if(left_type){
         semanticNode.datatype = { type:'datatype', value:left_type, unary:left_type_unary };
       }else if(right_type){
         semanticNode.datatype = { type:'datatype', value:right_type, unary:right_type_unary };
@@ -1526,7 +1562,9 @@ export class NWScriptParser {
           && !(left_type == 'int'    && right_type == 'float')
           && !(left_type == 'float'  && right_type == 'int')
           && !(left_type == 'float'  && right_type == 'float')
-          && !(left_type == 'vector' && right_type == 'vector') 
+          && !(left_type == 'vector' && right_type == 'vector')
+          && !(left_type == 'vector' && right_type == 'float')
+          && !(left_type == 'float'  && right_type == 'vector')
         )
       {
         this.throwError(`Can't multiply types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
@@ -1536,10 +1574,11 @@ export class NWScriptParser {
           && !(left_type == 'int'    && right_type == 'float')
           && !(left_type == 'float'  && right_type == 'int')
           && !(left_type == 'float'  && right_type == 'float')
-          && !(left_type == 'vector' && right_type == 'vector') 
+          && !(left_type == 'vector' && right_type == 'vector')
+          && !(left_type == 'vector' && right_type == 'float')
         )
       {
-        this.throwError(`Can't subtract types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
+        this.throwError(`Can't divide types of [${left_type}] and [${right_type}] together`, semanticNode, semanticNode.right);
       }
     }else if(semanticNode.type == 'mod'){
       if(    !(left_type == 'int'    && right_type == 'int')
@@ -1787,6 +1826,10 @@ class NWScriptScope {
       const parts = name.split('.');
       const structName = parts[0];
       const propertyName = parts[1];
+      const vectorOwner = this.variables.find( v => v.name == structName ) || this.arguments.find( v => v.name == structName );
+      if(vectorOwner?.datatype?.value == 'vector'){
+        return getVectorComponent(propertyName);
+      }
       const struct = this.variables.find( v => v.name == structName ) || this.getStruct(structName);
       if(struct){
         if(struct.type == 'variable'){

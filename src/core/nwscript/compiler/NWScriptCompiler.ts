@@ -752,8 +752,8 @@ export class NWScriptCompiler {
       if(value.type == 'function_call') return value.function_reference.returntype;
       if(value.type == 'add') return this.getDataType(value.left);
       if(value.type == 'sub') return this.getDataType(value.left);
-      if(value.type == 'mul') return this.getDataType(value.left);
-      if(value.type == 'div') return this.getDataType(value.left);
+      if(value.type == 'mul') return value.datatype || this.getDataType(value.left);
+      if(value.type == 'div') return value.datatype || this.getDataType(value.left);
       if(value.type == 'mod') return this.getDataType(value.left);
       if(value.type == 'xor') return this.getDataType(value.left);
       if(value.type == 'incor') return this.getDataType(value.left);
@@ -942,7 +942,7 @@ export class NWScriptCompiler {
           buffers.push( this.writeCPDOWNSP( this.getLocalStackOffset(varRef), this.getDataTypeStackLength(statement.datatype) ) );
         }
       }
-      if(!this.getCurrentScope()?.consumingValue){
+      if(this.isValueDiscarded(statement)){
         buffers.push( this.writeMOVSP( -this.getDataTypeStackLength(statement.datatype) ) );
       }
     }
@@ -1075,7 +1075,7 @@ export class NWScriptCompiler {
     }else{
       buffers.push(this.writeCPDOWNSP(this.getLocalStackOffset(varRef), ds));
     }
-    if(!this.getCurrentScope()?.consumingValue){
+    if(this.isValueDiscarded(statement)){
       buffers.push(this.writeMOVSP(-ds));
     }
     return concatBuffers(buffers);
@@ -1095,10 +1095,19 @@ export class NWScriptCompiler {
     }else{
       buffers.push(this.writeCPDOWNSP(this.getLocalStackOffset(varRef) + propRef.offsetPointer, ds));
     }
-    if(!this.getCurrentScope()?.consumingValue){
+    if(this.isValueDiscarded(statement)){
       buffers.push(this.writeMOVSP(-ds));
     }
     return concatBuffers(buffers);
+  }
+
+  /**
+   * An assignment or ++/-- leaves its value on the stack. Only a statement of its own drops it;
+   * used inside an expression (`(j = F()) >= 0`, `x = i++`) the value is the operand.
+   */
+  private isValueDiscarded( statement: any ): boolean {
+    if(this.getCurrentScope()?.consumingValue) return false;
+    return statement?.statement_context === 'statement';
   }
 
   // Normalize an engine constant into a literal node the emitter understands.
@@ -1202,8 +1211,8 @@ export class NWScriptCompiler {
       const propRef = statement.property_reference;
       const propOffset = propRef.offsetPointer;
       const propSize = this.getDataTypeStackLength(propRef.datatype);
-      const structDataLength = varRef.struct_reference?.structDataLength || 0;
-      //propRef.datatype.value == 'vector'
+      // A vector component reads like a struct field of a 12-byte vector.
+      const structDataLength = varRef.struct_reference?.structDataLength || this.getDataTypeStackLength(varRef.datatype) || 0;
       if(varRef.is_global){
         const offset = (varRef.stackPointer - this.basePointer);
         buffers.push( this.writeCPTOPBP( offset, structDataLength ) );
@@ -2390,7 +2399,7 @@ export class NWScriptCompiler {
           );
         }
       }
-      if(!this.getCurrentScope()?.consumingValue){
+      if(this.isValueDiscarded(statement)){
         buffers.push( this.writeMOVSP( -this.getDataTypeStackLength(statement.variable_reference.datatype) ) );
       }
     }
@@ -2440,7 +2449,7 @@ export class NWScriptCompiler {
           );
         }
       }
-      if(!this.getCurrentScope()?.consumingValue){
+      if(this.isValueDiscarded(statement)){
         buffers.push( this.writeMOVSP( -this.getDataTypeStackLength(statement.variable_reference.datatype) ) );
       }
     }
@@ -2886,7 +2895,7 @@ export class NWScriptCompiler {
     if(type == NWCompileDataTypes.FV){ this.stackPointer += 12; this.stackPointer -= (4  + 12); }
     this.opcodeDebug('OP_DIV', buffer);
     this.scopeAddBytesWritten(buffer.length);
-    this.bytesWritten += buffer.length;
+    this.addBytesWritten(buffer.length);
     return buffer;
   }
 
@@ -2909,7 +2918,7 @@ export class NWScriptCompiler {
     //SP remains unchanged because both the return value and the operand cosumed are of the same length
     this.opcodeDebug('OP_NEG', buffer);
     this.scopeAddBytesWritten(buffer.length);
-    this.bytesWritten += buffer.length;
+    this.addBytesWritten(buffer.length);
     return buffer;
   }
 

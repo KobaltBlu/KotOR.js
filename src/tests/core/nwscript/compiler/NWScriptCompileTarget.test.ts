@@ -641,3 +641,45 @@ void main() {
     }
   });
 });
+
+describe('TSL sources (both targets)', () => {
+  test('an assignment or ++ used inside an expression hands its value on', () => {
+    const source = `
+void main() {
+  int j;
+  if ((j = Touch(4)) >= 0) {
+    PrintInteger(j);
+  }
+  int a;
+  int b = a = 7;
+  PrintInteger(b);
+  int i = 1;
+  int k = i++;
+  PrintInteger(k);
+  PrintInteger(i);
+}
+`;
+    for (const target of ['retail', 'enhanced'] as const) {
+      const r = run(source, target);
+      expect(r.printed).toEqual([4, 7, 1, 2]);
+      expect(r.stack).toEqual([]);
+    }
+  });
+
+  test('named constants work as case labels', () => {
+    const source = 'void main() {\n  switch (Touch(0)) {\n    case TRUE: PrintInteger(1); break;\n    case FALSE: PrintInteger(2); break;\n  }\n}\n';
+    for (const target of ['retail', 'enhanced'] as const) {
+      expect(run(source, target).printed).toEqual([2]);
+    }
+  });
+
+  test('a negative literal inside a delayed command keeps later jumps on target', () => {
+    const source = 'void main() {\n  int n = Touch(1);\n  if (n) {\n    DelayCommand(1.0, PrintInteger(-1));\n    DelayCommand(2.0, PrintInteger(-2));\n  }\n  PrintInteger(9);\n}\n';
+    for (const target of ['retail', 'enhanced'] as const) {
+      const { main, delayed } = runWithDelays(source, target);
+      expect(main.printed).toEqual([9]);
+      expect(main.stack).toEqual([]);
+      expect(delayed.map((d) => d.printed)).toEqual([[-1], [-2]]);
+    }
+  });
+});
