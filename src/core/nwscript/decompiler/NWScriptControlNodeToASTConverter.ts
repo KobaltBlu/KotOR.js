@@ -92,6 +92,20 @@ export class NWScriptControlNodeToASTConverter {
   /** Innermost hints at end — used to classify lone JMP as break / continue vs switch exit / loop inc */
   private jumpHints: DecompJumpHint[] = [];
   /** JMPs that skip an else branch: structural, never a source-level break or continue. */
+  /** Where a void return jumps: the parameter release (when there are parameters) and RETN. */
+  private isReturnLanding(block: NWScriptBasicBlock | null, func: NWScriptFunction): boolean {
+    const first = block?.startInstruction;
+    if (!first) return false;
+    if (first.code === OP_RETN) return true;
+    const parameterBytes = nwscriptParametersTotalBytes(func.parameters);
+    return (
+      parameterBytes > 0 &&
+      first.code === OP_MOVSP &&
+      toSignedInt32(first.offset ?? 0) === -parameterBytes &&
+      first.nextInstr?.code === OP_RETN
+    );
+  }
+
   /** The MOVSP after a switch that drops the switched value; it is not a discarded statement. */
   private switchCleanupAddresses: Set<number> = new Set();
   private elseSkipJumps = new Set<number>();
@@ -2290,12 +2304,13 @@ export class NWScriptControlNodeToASTConverter {
           blockStatements.push(this.locate(NWScriptAST.createContinue(), instruction.address, block));
           continue;
         }
-        // A void return releases the locals itself and jumps straight to the final RETN; the
-        // function's own epilogue (and an if that just ends there) reaches it by falling through.
+        // A void return releases the locals itself and jumps to what is left of the epilogue: the
+        // release of the parameters, if any, then RETN. The function's own end (and an if that
+        // just ends there) reaches it by falling through.
         if (
           jumpKind === null &&
           functionContext?.returnType === NWScriptDataType.VOID &&
-          targetBlock?.startInstruction?.code === OP_RETN &&
+          this.isReturnLanding(targetBlock, functionContext) &&
           toSignedInt32(instruction.offset) !== instruction.instructionSize &&
           !this.elseSkipJumps.has(instruction.address) &&
           instruction.prevInstr?.code !== OP_STORE_STATE &&

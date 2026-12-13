@@ -199,6 +199,16 @@ describe('decompiler round trips', () => {
     expect(nss.match(/return;/g)).toHaveLength(1);
   });
 
+  test('an early return from a void function with parameters', () => {
+    const nss = roundTrip(`void F(object o, int n){
+        if(n > 0){ DelayCommand(IntToFloat(n), F(o, 0)); return; }
+        int k = 15;
+        PrintInteger(k + n);
+      }
+      void main(){ F(OBJECT_SELF, 2); }`);
+    expect(nss).toMatch(/return;/);
+  });
+
   test('locals are declared where they are reserved', () => {
     const nss = roundTrip(`void main(){
       object o = GetFirstPC();
