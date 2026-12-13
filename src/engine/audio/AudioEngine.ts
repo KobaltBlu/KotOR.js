@@ -170,6 +170,11 @@ export class AudioEngine {
   // reverbLF: any;
   // reverbHF: any;
   emitters: AudioEmitter[];
+  /**
+   * Other sound sources (a playing movie) that move to a capture context and
+   * back along with the emitters.
+   */
+  contextClients: Set<{ rebindContext(): void }> = new Set();
 
   /**
    * prioritygroups.2da voice allocator (maxplaying / interrupt / fadetime).
@@ -649,6 +654,9 @@ export class AudioEngine {
     const mapNode = (node: AudioNode) => map.get(node);
     for(const emitter of [...this.emitters]){
       try { emitter.rebindContext(); } catch (error) { console.warn('AudioEngine: could not move a sound', error); }
+    }
+    for(const client of [...this.contextClients]){
+      try { client.rebindContext(); } catch (error) { console.warn('AudioEngine: could not move a sound', error); }
     }
     for(const emitter of [
       this.ambientAudioDayEmitter, this.ambientAudioNightEmitter,
