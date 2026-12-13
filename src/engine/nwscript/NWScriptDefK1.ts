@@ -9807,7 +9807,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       if(isGameObject(this.caller)){
-        this.caller.removeEffectsByType(GameEffectDurationType.TEMPORARY);
+        this.caller.clearAllEffects(false);
       }
     }
   },
