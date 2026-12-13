@@ -3269,7 +3269,10 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      const controlled = GameState.PartyManager.getPCIteratorList()[0];
+      // The creature under the player's control right now: the party leader,
+      // a companion included after the player switches to them (the Taris
+      // Sith base door opens when T3-M4, under control, walks up to it).
+      const controlled = GameState.PartyManager.party?.[0] ?? GameState.PartyManager.getPCIteratorList()[0];
       return (args[0] && args[0] === controlled) ? NW_TRUE : NW_FALSE;
     }
   },

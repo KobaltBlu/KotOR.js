@@ -51,6 +51,14 @@ describe('NWScript K1 retail helpers', () => {
     expect(isPC.call(null, [undefined])).toBe(0);
   });
 
+  it('GetIsPC follows control to a companion leader, not the main character', () => {
+    const t3 = { id: 7 };
+    const mainPc = { id: 1 };
+    const isPC = actionFor('GetIsPC', { PartyManager: { getPCIteratorList: () => [mainPc], party: [t3, mainPc] } });
+    expect(isPC.call(null, [t3])).toBe(1);
+    expect(isPC.call(null, [mainPc])).toBe(0);
+  });
+
   it('HoursToSeconds scales by the module minutes per hour', () => {
     const hours = actionFor('HoursToSeconds', { module: { timeManager: { minutesPerHour: 2 } } });
     expect(hours([3])).toBe(360);

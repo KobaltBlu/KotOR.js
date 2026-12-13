@@ -19,6 +19,7 @@ import {
   readObjectId,
   readResRef,
   readString,
+  readTag,
 } from '@engine/module/serialization/gffHelpers';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { ActionListSerializer } from '@engine/module/serialization/ActionListSerializer';
@@ -93,7 +94,7 @@ export class AreaEffectSerializer implements GameObjectSerializer<AreaEffect, GF
 
     SwVarTableSerializer.deserialize(target, root);
 
-    if (root.hasField('Tag')) target.tag = readString(root, 'Tag');
+    if (root.hasField('Tag')) target.tag = readTag(root);
 
     if (root.hasField('OnObjEnter')) {
       const resRef = readResRef(root, 'OnObjEnter');

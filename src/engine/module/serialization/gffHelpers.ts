@@ -38,6 +38,15 @@ export function readString(root: GffRoot, label: string, fallback = ''): string 
   return String(root.getFieldByLabel(label).getValue() ?? fallback);
 }
 
+/**
+ * An object's Tag as the game stores it: lowercased on load, in both games.
+ * Scripts rely on it, e.g. a trigger that compares GetTag() with "t3m4" while
+ * T3-M4's template tag is "T3M4".
+ */
+export function readTag(root: GffRoot, label = 'Tag'): string {
+  return readString(root, label).toLowerCase();
+}
+
 export function readResRef(root: GffRoot, label: string, fallback = ''): string {
   return readString(root, label, fallback);
 }

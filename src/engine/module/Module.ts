@@ -402,7 +402,8 @@ export class Module {
       this.startMovie = '';
     }
 
-    this.tag = ifo.getFieldByLabel('Mod_Tag').getValue();
+    // The game lowercases the module tag on load, as it does every object tag.
+    this.tag = String(ifo.getFieldByLabel('Mod_Tag').getValue() ?? '').toLowerCase();
 
     if(ifo.RootNode.hasField('Mod_VO_ID')){
       this.voId = ifo.getFieldByLabel('Mod_VO_ID').getValue();

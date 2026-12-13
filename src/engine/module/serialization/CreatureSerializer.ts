@@ -28,6 +28,7 @@ import {
   readResRef,
   readShort,
   readString,
+  readTag,
   readWord,
 } from '@engine/module/serialization/gffHelpers';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
@@ -234,7 +235,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
 
     if (root.hasField('StartingPackage')) target.startingPackage = readByte(root, 'StartingPackage');
     if (root.hasField('SubRace')) target.subraceName = readString(root, 'SubRace');
-    if (root.hasField('Tag')) target.tag = readString(root, 'Tag');
+    if (root.hasField('Tag')) target.tag = readTag(root);
     if (root.hasField('TemplateResRef')) target.templateResRef = readResRef(root, 'TemplateResRef');
     if (root.hasField('TextureVar')) target.textureVar = readByte(root, 'TextureVar');
 

@@ -24,6 +24,7 @@ import {
   readObjectId,
   readResRef,
   readString,
+  readTag,
   readWord,
 } from '@engine/module/serialization/gffHelpers';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
@@ -93,7 +94,7 @@ export class TriggerSerializer implements GameObjectSerializer<Trigger, GFFObjec
       target.trapFlag = target.setByPlayerParty;
     }
 
-    if (root.hasField('Tag')) target.tag = readString(root, 'Tag');
+    if (root.hasField('Tag')) target.tag = readTag(root);
     if (root.hasField('TemplateResRef')) target.templateResRef = readResRef(root, 'TemplateResRef');
     if (root.hasField('TransitionDestin')) target.transitionDestin = readLocString(root, 'TransitionDestin') as any;
 
