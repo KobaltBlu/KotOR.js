@@ -13,7 +13,9 @@ import {
 } from "@engine/pathfinding/party-follow";
 import {
   isActivelyApproaching,
+  followStepAnimMin,
   stepPartyFollowState,
+  takeFollowStepGait,
 } from "@engine/pathfinding/party-follow-sm";
 import { partySoftSeparate } from "@engine/pathfinding/party-soft-separate";
 import {
@@ -24,6 +26,7 @@ import type { Creature } from "@engine/module/Creature";
 import { Action } from "@engine/actions/Action";
 import { Vector3 } from "@math";
 import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { teleportObject } from "@engine/movement/teleport";
@@ -53,6 +56,24 @@ export class ActionFollowLeader extends Action {
   }
 
   update(delta: number = 0): ActionStatus {
+    if(!isCreature(this.owner)){
+      return ActionStatus.FAILED;
+    }
+    const owner = this.owner;
+    const startX = owner.position.x, startY = owner.position.y;
+    takeFollowStepGait(owner);
+    const status = this.follow(delta);
+    // The gait follows what the frame did, not its last step: a follower that
+    // moved runs or walks, though a later step this frame stopped short.
+    const gait = takeFollowStepGait(owner);
+    if(gait !== undefined && Math.hypot(owner.position.x - startX, owner.position.y - startY) >= followStepAnimMin(delta)){
+      owner.walk = gait === ModuleCreatureAnimState.WALKING;
+      owner.setAnimationState(gait);
+    }
+    return status;
+  }
+
+  private follow(delta: number): ActionStatus {
     if(!isCreature(this.owner)){
       return ActionStatus.FAILED;
     }
