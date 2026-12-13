@@ -2,6 +2,15 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import type { GffRoot } from '@engine/module/serialization/types';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
+import { GameState } from '@engine/runtime/GameState';
+
+/** The local variable slots each game keeps: K1 3 boolean words and 8 numbers, TSL 5 and 32. */
+export function swVarTableSize(): { boolWords: number; numbers: number } {
+  return GameState.GameKey === GameEngineType.TSL
+    ? { boolWords: 5, numbers: 32 }
+    : { boolWords: 3, numbers: 8 };
+}
 
 /** Minimal surface needed to hydrate / emit SWVarTable locals. */
 export interface SwVarTableHost {
@@ -13,7 +22,7 @@ export interface SwVarTableHost {
 }
 
 /**
- * SWVarTable BitArray (3×DWORD) + ByteArray (8×BYTE) — shared by most GIT objects.
+ * SWVarTable BitArray (DWORDs) + ByteArray (BYTEs), K1 3 + 8 and TSL 5 + 32 — shared by most GIT objects.
  */
 export class SwVarTableSerializer {
   static deserialize(target: SwVarTableHost, root: GffRoot, options?: { loadByteArray?: boolean }): void {
@@ -49,8 +58,9 @@ export class SwVarTableSerializer {
   static serialize(source: SwVarTableHost): GFFStruct {
     const swVarTableStruct = new GFFStruct();
     const swVarTableBitArray = swVarTableStruct.addField(new GFFField(GFFDataType.LIST, 'BitArray'));
+    const size = swVarTableSize();
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < size.boolWords; i++) {
       const varStruct = new GFFStruct();
       let value = 0;
       const offset = 32 * i;
@@ -65,9 +75,9 @@ export class SwVarTableSerializer {
     }
 
     const swVarTableByteArray = swVarTableStruct.addField(new GFFField(GFFDataType.LIST, 'ByteArray'));
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < size.numbers; i++) {
       const varStruct = new GFFStruct();
-      varStruct.addField(new GFFField(GFFDataType.BYTE, 'Variable')).setValue(Number(source.getLocalNumber(i)));
+      varStruct.addField(new GFFField(GFFDataType.BYTE, 'Variable')).setValue((Number(source.getLocalNumber(i)) | 0) & 0xFF);
       swVarTableByteArray.addChildStruct(varStruct);
     }
     return swVarTableStruct;
