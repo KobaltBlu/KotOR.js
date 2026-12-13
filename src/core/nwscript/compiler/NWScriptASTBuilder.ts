@@ -602,6 +602,7 @@ export class NWScriptASTBuilder {
     const cases: CaseNode[] = [];
     let def: DefaultNode | null = null;
     let defaultIndex: number | undefined;
+    let extraDefaults = 0;
 
     while (!this.is("punct", "}")) {
       if (this.ignoreComments) {
@@ -647,6 +648,7 @@ export class NWScriptASTBuilder {
           const st = this.parseDeclOrStatement();
           if (st) statements.push(st);
         }
+        if (def) extraDefaults++;
         def = { type: "default", statements, source: dkw.source };
         defaultIndex = cases.length;
         continue;
@@ -657,7 +659,7 @@ export class NWScriptASTBuilder {
     }
 
     this.expect("punct", "}");
-    return { type: "switch", condition, cases, default: def, defaultIndex, source: kw.source };
+    return { type: "switch", condition, cases, default: def, defaultIndex, source: kw.source, ...(extraDefaults ? { extraDefaults } : {}) } as SwitchNode;
   }
 
   private parseReturn(): ReturnNode {

@@ -107,6 +107,10 @@ export class NWScriptParser {
 
   callIndex = 0;
 
+  /** Loops and switches around the statement being parsed, for `break` and `continue`. */
+  private loopDepth = 0;
+  private switchDepth = 0;
+
   /** Compile target this parser analyses for (see {@link NWScriptCompileTarget}). */
   private _target: NWScriptCompileTarget = DEFAULT_NWSCRIPT_COMPILE_TARGET;
 
@@ -687,6 +691,40 @@ export class NWScriptParser {
     return leftUnary === rightUnary && leftUnary >= 0x10 && leftUnary <= 0x1F;
   }
 
+  /** Value of a case label checked by {@link isCaseLabel}, or undefined when it has none. */
+  getCaseLabelValue( value: any ): number | undefined {
+    let sign = 1;
+    if(value?.type == 'neg'){ sign = -1; value = value.value; }
+    let lit: any;
+    if(value?.type == 'literal') lit = value;
+    else if(value?.type == 'variable_reference'){
+      const ref = value.variable_reference;
+      lit = ref?.value?.type == 'literal' ? ref.value
+        : ref?.value?.type == 'neg' && ref.value.value?.type == 'literal' ? { value: -ref.value.value.value } : undefined;
+    }
+    return typeof lit?.value == 'number' ? (sign * lit.value) | 0 : undefined;
+  }
+
+  /**
+   * Whether every path through these statements returns. A statement list returns when any of
+   * its statements does, a block when its contents do, and an if when it has an else and every
+   * branch returns. Loops and switches never count, even `while(TRUE){ return 1; }`.
+   */
+  returnsOnAllPaths( statements: any[] ): boolean {
+    return (statements || []).some( (s: any) => {
+      if(!s || typeof s != 'object') return false;
+      if(s.type == 'return') return true;
+      if(s.type == 'block') return this.returnsOnAllPaths(s.statements);
+      if(s.type == 'if'){
+        if(!s.else) return false;
+        return this.returnsOnAllPaths(s.statements)
+          && (s.elseIfs || []).every( (e: any) => this.returnsOnAllPaths(e.statements) )
+          && this.returnsOnAllPaths(s.else.statements);
+      }
+      return false;
+    });
+  }
+
   /** if / while / for / switch conditions must be ints. */
   requireIntCondition( what: string, statement: any, condition: any ): void {
     const type = this.getValueDataType(condition);
@@ -874,8 +912,17 @@ export class NWScriptParser {
         semanticNode.arguments[i].stackPointer = argStackOffset;
       }
 
+      // A function body can be parsed in the middle of another (a call to it), so save the depths.
+      const outerLoopDepth = this.loopDepth, outerSwitchDepth = this.switchDepth;
+      this.loopDepth = 0;
+      this.switchDepth = 0;
       semanticNode.statements = semanticNode.statements.map( s => this.parseASTStatement(s) as SemanticStatementNode );
+      this.loopDepth = outerLoopDepth;
+      this.switchDepth = outerSwitchDepth;
       this.endScope();
+      if(!statement.header_only && semanticNode.returntype?.value != 'void' && !this.returnsOnAllPaths(semanticNode.statements)){
+        this.throwError(`Not all paths of [${semanticNode.name}] return a value`, statement, statement);
+      }
     }else{
       this.throwError("this function name is already in use", statement, statement);
     }
@@ -1292,7 +1339,9 @@ export class NWScriptParser {
       this.requireIntCondition('while', semanticNode, semanticNode.condition);
     }
 
+    this.loopDepth++;
     semanticNode.statements = statement.statements?.map(s => this.parseASTStatement(s)) || [];
+    this.loopDepth--;
     this.endScope();
 
     return semanticNode;
@@ -1308,7 +1357,9 @@ export class NWScriptParser {
       semanticNode.condition = this.parseASTStatement(semanticNode.condition);
       this.requireIntCondition('do-while', semanticNode, semanticNode.condition);
     }
+    this.loopDepth++;
     semanticNode.statements = statement.statements?.map(s => this.parseASTStatement(s)) || [];
+    this.loopDepth--;
     this.endScope();
 
     return semanticNode;
@@ -1337,7 +1388,9 @@ export class NWScriptParser {
 
     this.beginScope();
 
+    this.loopDepth++;
     semanticNode.statements = statement.statements.map(s => this.parseASTStatement(s));
+    this.loopDepth--;
 
     this.endScope();
     return semanticNode;
@@ -1355,6 +1408,7 @@ export class NWScriptParser {
     }
 
     //walk switch case statements
+    this.switchDepth++;
     semanticNode.cases = statement.cases.map(s => this.parseASTStatement(s));
     for(let i = 0; i < semanticNode.cases.length; i++){
       const _case = semanticNode.cases[i];
@@ -1367,6 +1421,21 @@ export class NWScriptParser {
 
     //walk switch default statement
     if(!!semanticNode.default && typeof semanticNode.default == 'object') semanticNode.default = this.parseASTStatement(semanticNode.default);
+    this.switchDepth--;
+
+    // Each case value may appear once, and there may be one default.
+    const seen = new Set<number>();
+    for(const _case of semanticNode.cases){
+      const value = this.getCaseLabelValue(_case.value);
+      if(value === undefined) continue;
+      if(seen.has(value)){
+        this.throwError(`Duplicate case label [${value}]`, _case, _case.value);
+      }
+      seen.add(value);
+    }
+    if((statement as any).extraDefaults){
+      this.throwError(`A switch can only have one default`, semanticNode, semanticNode);
+    }
     return semanticNode;
   }
 
@@ -1404,12 +1473,18 @@ export class NWScriptParser {
       this.throwError("Invalid break node", statement, statement);
     }
     const semanticNode = Object.assign({}, statement) as SemanticBreakNode;
+    if(!this.loopDepth && !this.switchDepth){
+      this.throwError(`break must be inside a loop or switch`, semanticNode, semanticNode);
+    }
     return semanticNode;
   }
 
   parseContinueNode( statement: ContinueNode ): SemanticContinueNode {
     if(!statement || (typeof statement !== 'object') || statement.type !== 'continue'){
       this.throwError("Invalid continue node", statement, statement);
+    }
+    if(!this.loopDepth){
+      this.throwError(`continue must be inside a loop`, statement, statement);
     }
     return Object.assign({}, statement) as SemanticContinueNode;
   }

@@ -799,7 +799,7 @@ describe('literals, case labels and conditions (both targets)', () => {
     });
 
     test(`${target}: case labels are int literals or int constants, optionally negated`, () => {
-      expect(parseErrors('void main(){ int n; switch(n){ case 1: break; case -2: break; case TRUE: break; case -FALSE: break; } }', target)).toEqual([]);
+      expect(parseErrors('void main(){ int n; switch(n){ case 3: break; case -2: break; case TRUE: break; case -FALSE: break; } }', target)).toEqual([]);
       expect(parseErrors('void main(){ int n; switch(n){ case 1+1: break; } }', target)).toHaveLength(1);
       expect(parseErrors('void main(){ int n; switch(n){ case "a": break; } }', target)).toHaveLength(1);
     });
@@ -856,4 +856,44 @@ describe('retail lexer quirks', () => {
     expect(parseErrors('void main(){ int n = true; }', 'retail').length).toBeGreaterThan(0);
     expect(parseErrors('void main(){ const int n = 1; int m = true + false; }', 'enhanced')).toEqual([]);
   });
+});
+
+describe('statement checks (both targets)', () => {
+  for (const target of ['retail', 'enhanced'] as NWScriptCompileTarget[]) {
+    test(`${target}: every path of a non-void function returns`, () => {
+      const ok = [
+        'int F(int a){ return a; }',
+        'int F(int a){ if(a){ return 1; } else { return 2; } }',
+        'int F(int a){ if(a){ return 1; } else if(a > 1){ return 2; } else { return 3; } }',
+        'int F(int a){ { return a; } }',
+        'void F(int a){ if(a){ return; } }',
+      ];
+      for (const fn of ok) expect(parseErrors(`${fn} void main(){ F(1); }`, target)).toEqual([]);
+      const bad = [
+        'int F(int a){ }',
+        'int F(int a){ if(a){ return 1; } }',
+        'int F(int a){ if(a){ return 1; } else if(a > 1){ return 2; } }',
+        // Loops and switches never count as returning.
+        'int F(int a){ while(1){ return 1; } }',
+        'int F(int a){ switch(a){ default: return 1; } }',
+      ];
+      for (const fn of bad) expect(parseErrors(`${fn} void main(){ F(1); }`, target)).toHaveLength(1);
+    });
+
+    test(`${target}: a case value appears once and there is one default`, () => {
+      expect(parseErrors('void main(){ int n; switch(n){ case 1: break; case 1: break; } }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ int n; switch(n){ case TRUE: break; case 1: break; } }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ int n; switch(n){ case -1: break; case 1: break; } }', target)).toEqual([]);
+      expect(parseErrors('void main(){ int n; switch(n){ default: break; case 1: break; default: break; } }', target)).toHaveLength(1);
+    });
+
+    test(`${target}: break needs a loop or switch, continue needs a loop`, () => {
+      expect(parseErrors('void main(){ break; }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ continue; }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ int n; switch(n){ case 1: continue; } }', target)).toHaveLength(1);
+      expect(parseErrors('void main(){ int n; while(n){ switch(n){ case 1: continue; } break; } for(;;){ break; } do{ continue; }while(n); }', target)).toEqual([]);
+      // A call that parses its callee's body mid-loop leaves the loop intact.
+      expect(parseErrors('void G(); void main(){ int n; while(n){ G(); break; } } void G(){ }', target)).toEqual([]);
+    });
+  }
 });
