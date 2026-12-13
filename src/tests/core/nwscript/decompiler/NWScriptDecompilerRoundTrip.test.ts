@@ -367,4 +367,11 @@ describe('decompiler round trips', () => {
       void main(){ PrintInteger(F()); }`);
     expect(nss).toMatch(/\(Random\(2\) \|\| Random\(3\)\);/);
   });
+
+  test('an object passed on unused to another routine keeps its type in both', () => {
+    const nss = roundTrip(`void B(object o, int n){ PrintInteger(n); }
+      void A(object o, int n){ B(o, n); }
+      void main(){ A(OBJECT_SELF, Random(4) - 2); }`);
+    expect(nss.match(/^void sub\d\(object oParam1, int nParam2\)$/gm)).toHaveLength(2);
+  });
 });

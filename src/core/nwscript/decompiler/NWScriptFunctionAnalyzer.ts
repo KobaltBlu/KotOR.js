@@ -81,6 +81,10 @@ export class NWScriptFunctionAnalyzer {
   private nestedCallAddresses: Set<number> = new Set(); // Addresses in nested call code (between STORE_STATE+JMP and JMP target)
   private globalInitFunctionAddress: number | null = null; // Entry address of global init function (if exists)
   private returnStructureFieldsByEntry: Map<number, NWScriptDataType[]> = new Map();
+  /** `entry:offset` of formals whose type has evidence (a typed caller value or consumer). */
+  private provenParameterTypes: Set<string> = new Set();
+  /** Set when a forwarded formal hands its type to another routine's formal. */
+  private forwardedParameterTypeChanged = false;
 
   /** Signed CPTOPBP offsets that refer to script globals — not subroutine parameters. */
   private readonly globalCptopbpOffsets = new Set<number>();
@@ -902,6 +906,7 @@ export class NWScriptFunctionAnalyzer {
       const dataType = observed.size === 1
         ? Array.from(observed)[0]
         : parameter.dataType;
+      if (observed.size === 1) this.provenParameterTypes.add(`${entryAddress}:${parameter.offset}`);
       return {
         ...parameter,
         dataType,
@@ -937,6 +942,8 @@ export class NWScriptFunctionAnalyzer {
       parameters.map(parameter => [parameter.offset, parameter] as const)
     );
     const evidence = new Map<number, Set<NWScriptDataType>>();
+    const forwards: Array<{ fromOffset: number; target: NWScriptFunction; targetOffset: number }> = [];
+    const entryAddress = entryBlock.startInstruction.address;
     const structureEvidence = new Map<
       number,
       Map<number, Set<NWScriptDataType>>
@@ -1237,11 +1244,21 @@ export class NWScriptFunctionAnalyzer {
                 instruction.address + toSignedInt32(instruction.offset)
               );
           if (!target) break;
+          const targetEntry = target.entryBlock.startInstruction.address;
           for (const parameter of target.parameters) {
-            consume(
-              parameter.dataType,
-              parameter.stackSlots ?? stackSlotsForDataType(parameter.dataType)
-            );
+            const slots = parameter.stackSlots ?? stackSlotsForDataType(parameter.dataType);
+            if (this.provenParameterTypes.has(`${targetEntry}:${parameter.offset}`)) {
+              consume(parameter.dataType, slots);
+              continue;
+            }
+            // An untyped formal of the callee proves nothing; a formal of ours passed straight
+            // into it can lend it our type once that is known.
+            for (const origin of pop(slots).origins) {
+              const [offset, field] = parseOrigin(origin);
+              if (field === 0 && slots === 1 && parameterOffsets.has(offset)) {
+                forwards.push({ fromOffset: offset, target, targetOffset: parameter.offset });
+              }
+            }
           }
           continue;
         }
@@ -1253,9 +1270,10 @@ export class NWScriptFunctionAnalyzer {
       }
     }
 
-    return parameters.map((parameter, index) => {
+    const refined = parameters.map((parameter, index) => {
       const observed = evidence.get(parameter.offset);
       const dataType = observed?.size === 1 ? Array.from(observed)[0] : parameter.dataType;
+      if (observed?.size === 1) this.provenParameterTypes.add(`${entryAddress}:${parameter.offset}`);
       const fieldEvidence = structureEvidence.get(parameter.offset);
       const structureFieldTypes = dataType === NWScriptDataType.STRUCTURE
         ? Array.from(
@@ -1275,6 +1293,24 @@ export class NWScriptFunctionAnalyzer {
         name: `${this.getTypePrefix(dataType)}Param${index + 1}`,
       };
     });
+
+    for (const forward of forwards) {
+      if (!this.provenParameterTypes.has(`${entryAddress}:${forward.fromOffset}`)) continue;
+      const source = refined.find(parameter => parameter.offset === forward.fromOffset);
+      const targetEntry = forward.target.entryBlock.startInstruction.address;
+      const index = forward.target.parameters.findIndex(parameter => parameter.offset === forward.targetOffset);
+      if (!source || index < 0 || source.dataType === NWScriptDataType.STRUCTURE) continue;
+      this.provenParameterTypes.add(`${targetEntry}:${forward.targetOffset}`);
+      const current = forward.target.parameters[index];
+      if (current.dataType === source.dataType) continue;
+      forward.target.parameters = forward.target.parameters.map((parameter, position) =>
+        position === index
+          ? { ...parameter, dataType: source.dataType, name: `${this.getTypePrefix(source.dataType)}Param${position + 1}` }
+          : parameter
+      );
+      this.forwardedParameterTypeChanged = true;
+    }
+    return refined;
   }
 
   /**
@@ -1314,6 +1350,10 @@ export class NWScriptFunctionAnalyzer {
             );
             func.returnStackSlots = func.returnStructureFieldTypes?.length;
           }
+          changed = true;
+        }
+        if (this.forwardedParameterTypeChanged) {
+          this.forwardedParameterTypeChanged = false;
           changed = true;
         }
       }
