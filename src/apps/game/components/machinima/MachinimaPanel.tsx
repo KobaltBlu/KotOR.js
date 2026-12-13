@@ -726,7 +726,7 @@ export const MachinimaPanel: React.FC = () => {
             onChange={(v) => editTrack((t) => { t.options = { ...(t.options ?? {}), frameStep: v }; })} />
         </div>
         {options.frameStep && mode === 'builtin' && (
-          <p className="mnote">The game steps exactly one frame at a time while recording, however long each takes to draw, and saves an IVF video (open it in VLC or convert it with ffmpeg).</p>
+          <p className="mnote">The game steps exactly one frame at a time while recording, however long each takes to draw, and saves an IVF video (open it in VLC or convert it with ffmpeg). The game's sound is rendered in step and saved beside it as a WAV that starts on the first frame.</p>
         )}
       </Section>
 
@@ -746,7 +746,7 @@ export const MachinimaPanel: React.FC = () => {
               )}
               <div className="mtake-body">
                 <div className="mtake-name">{take.name}</div>
-                <div className="mtake-meta">{take.seconds.toFixed(1)} s · {megabytes(take.blob.size)}{take.wallSeconds ? ` · took ${take.wallSeconds.toFixed(0)} s` : ''}</div>
+                <div className="mtake-meta">{take.seconds.toFixed(1)} s · {megabytes(take.blob.size)}{take.wallSeconds ? ` · took ${take.wallSeconds.toFixed(0)} s` : ''}{take.mimeType.includes('ivf') ? (take.audio ? ' · with sound' : ' · silent') : ''}</div>
               </div>
               <IconButton title="Save to disk" onClick={() => Director().download(take).catch(report)}><IconDownload size={14} /></IconButton>
               <IconButton title="Discard" className="mib-danger" onClick={() => { Director().discardTake(take.id); refresh(); }}><IconTrash size={13} /></IconButton>
