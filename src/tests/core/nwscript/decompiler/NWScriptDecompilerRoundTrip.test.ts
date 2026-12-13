@@ -342,4 +342,16 @@ describe('decompiler round trips', () => {
     expect(Buffer.from(compile(source)).includes(Buffer.from([0x0b, 0x20, 0x1b, 0x00, 0xff, 0xff, 0xff, 0xfc]))).toBe(true);
     expect(roundTrip(source)).toMatch(/== 1\);/);
   });
+
+  test('a return written after an if/else whose arms both return is kept', () => {
+    const nss = roundTrip(`int F(int n){ int t = 5; if(n == 4){ return 1; } else { return 2; } return t; }
+      void main(){ PrintInteger(F(Random(5))); }`);
+    expect(nss.match(/return /g)).toHaveLength(3);
+  });
+
+  test('no return is invented after an if/else whose arms both return', () => {
+    const nss = roundTrip(`int F(int n){ if(n == 4){ int k = Random(3); if(k > 0){ return k; } else { return 0; } } else { PrintInteger(3); return 2; } }
+      void main(){ PrintInteger(F(Random(5))); }`);
+    expect(nss.match(/return /g)).toHaveLength(3);
+  });
 });

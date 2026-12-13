@@ -2402,12 +2402,43 @@ export class NWScriptControlStructureBuilder {
       processed.add(ifElse.headerBlock);
       // The merge is ordinary code after the branch. It may itself be the header of the
       // next source-level construct (a common pattern for consecutive if statements).
-      return this.buildIfElseNode(ifElse, procedure, processed);
+      const ifElseNode = this.buildIfElseNode(ifElse, procedure, processed);
+      const deadTail = this.deadCodeAfterIfElse(ifElse, processed);
+      if (deadTail.length === 0) return ifElseNode;
+      return {
+        type: 'sequence',
+        nodes: [ifElseNode, ...deadTail.map(tail => ({ type: 'basic_block' as const, block: tail }))],
+      };
     }
 
     // No structure found, return basic block node
     processed.add(block);
     return { type: 'basic_block', block };
+  }
+
+  /**
+   * When both arms of an if/else return, the code after it is still compiled (`return t;` written
+   * after the branch). It is unreachable, so procedure discovery never collects it; follow it from
+   * the merge through the unreachable blocks that carry statements.
+   */
+  private deadCodeAfterIfElse(
+    structure: NWScriptControlStructure,
+    processed: Set<NWScriptBasicBlock>
+  ): NWScriptBasicBlock[] {
+    const tail: NWScriptBasicBlock[] = [];
+    let current: NWScriptBasicBlock | null | undefined = structure.exitBlock;
+    if (!current?.isUnreachable || current.startInstruction.address <= structure.headerBlock.startInstruction.address) {
+      return tail;
+    }
+    while (current && current.isUnreachable && !processed.has(current) && tail.length < 16) {
+      if (!blockHasSemanticInstructions(current)) break;
+      tail.push(current);
+      const last = current.endInstruction;
+      if (last?.code === OP_JMP || last?.code === OP_RETN) break;
+      current = last?.nextInstr ? this.cfg.instructionToBlock.get(last.nextInstr.address) : undefined;
+    }
+    for (const block of tail) processed.add(block);
+    return tail;
   }
 
   /**

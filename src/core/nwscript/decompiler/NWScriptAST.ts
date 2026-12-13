@@ -44,6 +44,9 @@ export interface NWScriptASTNode {
    * Type of this AST node
    */
   type: NWScriptASTNodeType;
+
+  /** Written in the source after a statement that always returns; compiled but never run. */
+  unreachable?: boolean;
   
   /**
    * Source location information (optional)

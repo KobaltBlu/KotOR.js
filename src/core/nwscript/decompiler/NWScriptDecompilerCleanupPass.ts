@@ -188,6 +188,10 @@ function cleanupBlock(block: NWScriptBlockNode): void {
       if (statement.type === NWScriptASTNodeType.RETURN && next?.type === NWScriptASTNodeType.BREAK) {
         kept.push(next);
       }
+      // A return written after an if/else whose arms both return is dead but still compiled.
+      if (statement.type === NWScriptASTNodeType.IF_ELSE && next?.type === NWScriptASTNodeType.RETURN && next.unreachable) {
+        kept.push(next);
+      }
       break;
     }
   }

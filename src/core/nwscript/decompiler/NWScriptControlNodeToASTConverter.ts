@@ -1607,7 +1607,14 @@ export class NWScriptControlNodeToASTConverter {
         nwscriptDecompilerDebug(`[ControlNode] Processing sequence node with ${controlNode.nodes.length} nodes`);
         for (let i = 0; i < controlNode.nodes.length; i++) {
           nwscriptDecompilerDebug(`[ControlNode] Sequence node ${i + 1}/${controlNode.nodes.length}: ${controlNode.nodes[i].type}`);
+          const deadCode = this.seedDeadCodeEntry(controlNode.nodes[i - 1], controlNode.nodes[i]);
+          const firstNew = statements.length;
           this.convertControlNode(controlNode.nodes[i], functionContext, statements);
+          if (deadCode) {
+            for (let index = firstNew; index < statements.length; index += 1) {
+              statements[index].unreachable = true;
+            }
+          }
         }
         break;
 
@@ -1907,6 +1914,28 @@ export class NWScriptControlNodeToASTConverter {
       left.basePointer === right.basePointer &&
       left.stack.length === right.stack.length &&
       left.stack.every((item, index) => item.slotWidth === right.stack[index].slotWidth);
+  }
+
+  /**
+   * Code after an if/else whose arms both return has no live predecessor. Both arms leave the
+   * stack as the condition found it, so it starts from the state after the conditional jump.
+   */
+  private seedDeadCodeEntry(previous: ControlNode | undefined, node: ControlNode): boolean {
+    if (
+      previous?.type !== 'if_else' ||
+      previous.condition.type !== 'basic_block' ||
+      node.type !== 'basic_block' ||
+      !node.block.isUnreachable
+    ) {
+      return false;
+    }
+    if (!this.inferredBlockEntrySnapshots.has(node.block)) {
+      const afterCondition = this.conditionExitSnapshots.get(previous.condition.block);
+      if (!afterCondition) return false;
+      this.inferredBlockEntryFailed.delete(node.block);
+      this.inferredBlockEntrySnapshots.set(node.block, afterCondition);
+    }
+    return true;
   }
 
   /** Derive a block entry from the acyclic CFG path rooted at the procedure frame. */
