@@ -45,16 +45,21 @@ export class NWScriptASTBuilder {
 
   constructor(source: string, opts?: ASTBuilderOptions) {
     this.lex = new NWScriptLexer(source);
-    this.tok = this.lex.next();
     this.ignoreComments = opts?.ignoreComments ?? true; // Default to ignoring comments
+    this.tok = this.lex.next();
+    if (this.ignoreComments) this.skipComments();
 
     for (const t of opts?.engineTypes ?? []) {
       this.engineTypesByLower.set(t.name.toLowerCase(), t.unary);
     }
   }
 
+  /** Advances one token. When comments are ignored they are skipped here, so they may sit anywhere (e.g. between a signature and its body). */
   private next(): void {
     this.tok = this.lex.next();
+    if (this.ignoreComments) {
+      while (this.tok.type === "comment") this.tok = this.lex.next();
+    }
   }
 
   private is(type: Token["type"], value?: string): boolean {
@@ -152,6 +157,12 @@ export class NWScriptASTBuilder {
     // Handle comments (only if not ignoring them)
     if (!this.ignoreComments && this.is("comment")) {
       return this.parseComment();
+    }
+
+    // Empty statement (e.g. a stray `;;`): compiles to nothing. Callers drop the null.
+    if (this.is("punct", ";")) {
+      this.next();
+      return null as unknown as StatementNode;
     }
 
     // const? datatype name...

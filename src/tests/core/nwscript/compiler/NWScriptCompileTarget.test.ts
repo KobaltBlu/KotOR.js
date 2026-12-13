@@ -592,3 +592,52 @@ int StartingConditional() {
     }
   });
 });
+
+describe('parsing retail sources (both targets)', () => {
+  test('an inner declaration shadows the outer one only inside its block', () => {
+    const source = `
+int g = 3;
+void main() {
+  int n = 1;
+  if (n) {
+    int n = 5;
+    int g = 9;
+    PrintInteger(n);
+    PrintInteger(g);
+  }
+  PrintInteger(n);
+  PrintInteger(g);
+}
+`;
+    for (const target of ['retail', 'enhanced'] as const) {
+      const r = run(source, target);
+      expect(r.printed).toEqual([5, 9, 1, 3]);
+    }
+  });
+
+  test('redeclaring a name in the same block is still an error', () => {
+    for (const target of ['retail', 'enhanced'] as const) {
+      const messages = parse('void main() {\n  int n = 1;\n  int n = 2;\n}\n', target).errors.map((e) => e.message);
+      expect(messages.join('\n')).toMatch(/Variable name is already in use/);
+    }
+  });
+
+  test('comments anywhere and empty statements parse', () => {
+    const source = 'int F()\n// note\n{\n  return 2;;\n}\nvoid main() /* entry */ {\n  ;\n  PrintInteger(F());\n}\n';
+    for (const target of ['retail', 'enhanced'] as const) {
+      expect(run(source, target).printed).toEqual([2]);
+    }
+  });
+
+  test('a file with no entry point compiles like the shipped include files: globals, then an empty main', () => {
+    const hex = (ncs: Uint8Array) => Buffer.from(ncs).toString('hex');
+    for (const target of ['retail', 'enhanced'] as const) {
+      // No globals: JSR main; RETN; main: RETN (byte-identical to the shipped k_inc_switch.ncs).
+      expect(hex(compile('int F() {\n  return 1;\n}\n', target))).toBe('4e43532056312e3042000000171e000000000820002000');
+      // Globals still get initialised and popped around the empty main.
+      const r = run('int A = 1;\nint B = 2;\nint F() {\n  return A;\n}\n', target);
+      expect(r.stack).toEqual([]);
+      expect(r.calls).toEqual([]);
+    }
+  });
+});

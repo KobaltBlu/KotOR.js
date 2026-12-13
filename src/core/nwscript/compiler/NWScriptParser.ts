@@ -503,8 +503,10 @@ export class NWScriptParser {
     //Has this name already been used by a processed script struct
     const isScriptStructNameInUse = this.getStructByName(name);
 
-    //Has this name already been used by a script variable
-    const isScriptVariableNameInUse = this.getVariableByName(name);
+    //Has this name already been declared in the current scope. A declaration in an inner block may
+    //shadow one from an enclosing block or the globals, as the original compiler allows
+    //(e.g. k_hjol_userdef01 redeclares `object oPC` inside an else-if body).
+    const isScriptVariableNameInUse = this.scope?.getVariable(name);
     //It appears that in the original compiler, local variables declarations are allowed to reuse the same name as an argument.
     //
     //example: k_inc_generic line# 5014
@@ -720,7 +722,7 @@ export class NWScriptParser {
     const statements = program.statements.slice()
 
     //detect void main
-    const main = statements.find( (s: any) => s.type == 'function' && s.name == 'main' && s.returntype && this.isDataType(s.returntype, 'void') );
+    let main = statements.find( (s: any) => s.type == 'function' && s.name == 'main' && s.returntype && this.isDataType(s.returntype, 'void') );
 
     //detect int startingConditional
     const startingConditional = program.statements.find( (s: any) => s.type == 'function' && s.name == 'StartingConditional' && s.returntype && this.isDataType(s.returntype, 'int') );
@@ -757,7 +759,9 @@ export class NWScriptParser {
     if(main && startingConditional){
       this.throwError("You cannot have both `void main()` and `int StartingConditional()` declared in the same script", program, program);
     }else if(!main && !startingConditional){
-      this.throwError("You cannot compile a script without either a void main() or int StartingConditional() declared in the script", program, program);
+      // The original compiler still compiles a file with no entry point (the shipped games carry
+      // compiled include files): its globals are initialised and an empty `void main()` runs.
+      main = this.parseAST('void main() {}')?.statements.find( (s: any) => s.type == 'function' ) as any;
     }
 
     //parse global statements

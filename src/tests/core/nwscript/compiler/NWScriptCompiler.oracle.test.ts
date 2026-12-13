@@ -298,6 +298,34 @@ describe('NWScriptCompiler vs nwnnsscomp (K1)', () => {
       'int g = 1;\nvector v;\nvoid W() {\n}\nint Sub(int a) {\n  object o = OBJECT_SELF;\n  if (a) {\n    AssignCommand(o, W());\n  }\n  return a;\n}\nint StartingConditional() {\n  int x = Sub(2);\n  DelayCommand(1.0, W());\n  return x;\n}\n',
     );
   });
+
+  test('a comment may sit between a function signature and its body', () => {
+    expectMatch(
+      'signature_comment',
+      'int F()\n// explains F\n{\n  return 2;\n}\nvoid main()\n/* entry */\n{\n  int n = F();\n}\n',
+    );
+  });
+
+  test('empty statements compile to nothing', () => {
+    expectMatch(
+      'empty_statements',
+      'void main() {\n  int n = 1;;\n  ;\n  if (n) ;\n  n = 2;\n}\n',
+    );
+  });
+
+  test('a declaration in an inner block shadows the outer one', () => {
+    expectMatch(
+      'shadowed_local',
+      'void main() {\n  int n = 1;\n  object o = OBJECT_SELF;\n  if (n) {\n    object o = GetFirstPC();\n    int n = 5;\n    PrintInteger(n);\n  }\n  PrintInteger(n);\n}\n',
+    );
+  });
+
+  test('a local may shadow a global', () => {
+    expectMatch(
+      'shadowed_global',
+      'int g = 3;\nvoid main() {\n  int g = 4;\n  PrintInteger(g);\n}\n',
+    );
+  });
 });
 
 /**
