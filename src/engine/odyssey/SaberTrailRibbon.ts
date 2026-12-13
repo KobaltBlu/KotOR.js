@@ -12,10 +12,11 @@ export const SABER_RIBBON_LEADING_CORE = 0;
 export const SABER_RIBBON_LEADING_EDGE = 4;
 export const SABER_RIBBON_TRAILING_CORE = 88;
 export const SABER_RIBBON_TRAILING_EDGE = 92;
-/** Poses older than this drop off the tail (the newest two always stay). */
+/**
+ * Poses older than this drop off the tail (the newest two always stay), so
+ * the trail spans the same stretch of motion at any frame rate.
+ */
 export const SABER_RIBBON_LIFE = 0.012;
-/** Shortest step a pose ages by in one update. */
-export const SABER_RIBBON_MIN_STEP = 0.01;
 /** Seconds between swept slices. */
 export const SABER_RIBBON_SLICE = 0.001;
 /** Slices swept behind the blade, and again ahead of it. */
@@ -132,7 +133,7 @@ export class SaberTrailRibbon {
    */
   update(delta: number, matrixWorld: Matrix4): boolean {
     const wasActive = this.active;
-    if (delta > 0) this.age(Math.max(delta, SABER_RIBBON_MIN_STEP));
+    if (delta > 0) this.age(delta);
     matrixWorld.decompose(this.current.position, this.current.orientation, _scale);
     if (!this.hasLastPosition || !this.current.position.equals(this.lastPosition)) {
       if (this.hasLastPosition && this.current.position.distanceTo(this.lastPosition) > SABER_RIBBON_JUMP) this.clear();
