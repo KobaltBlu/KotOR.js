@@ -28,6 +28,7 @@ const ACTION_TABLE = [
   'void ClearAllActions();',
   'object GetObjectByTag(string sTag, int nNth=0);',
   'int GetLevel(int nClass, object oCreature=OBJECT_SELF);',
+  'float IntToFloat(int nInteger);',
 ].join('\n');
 
 const TYPE: Record<string, NWScriptDataType> = {
@@ -172,5 +173,61 @@ describe('decompiler round trips', () => {
   test('a for loop whose body shares a block with its increment', () => {
     const nss = roundTrip(`void main(){ int i; for(i = 0; i < 3; i++){ PrintInteger(i); PrintInteger(i * 2); } }`);
     expect(nss).toMatch(/for \(.*; \w+\+\+\)/);
+  });
+
+  test('early returns from a void function', () => {
+    roundTrip(`void main(){ if(Random(2)){ return; } PrintInteger(1); }`);
+    roundTrip(`void main(){ int n = Random(3); if(n == 1){ PrintInteger(5); return; } PrintInteger(n); }`);
+    const nss = roundTrip(`void main(){
+      int n = Random(3);
+      if(n == 1){ if(Random(2)){ return; } PrintInteger(2); } else { PrintInteger(3); }
+    }`);
+    expect(nss.match(/return;/g)).toHaveLength(1);
+  });
+
+  test('locals are declared where they are reserved', () => {
+    const nss = roundTrip(`void main(){
+      object o = GetFirstPC();
+      if(GetIsObjectValid(o)){
+        int n = 1;
+        while(GetIsObjectValid(o) && n < 9){
+          float f1 = 3.0 + IntToFloat(Random(3));
+          float f2 = f1 + 1.0;
+          if(Random(2)){ DelayCommand(f1, ClearAllActions()); DelayCommand(f2, ClearAllActions()); }
+          n++;
+          o = GetNextPC();
+        }
+      }
+    }`);
+    expect(nss).toMatch(/while[^\n]*\n\s*\{\s*float \w+ = /);
+  });
+
+  test('a local declared in the else of an if whose then returns', () => {
+    roundTrip(`object F(){
+      if(Random(2)){ object a = GetFirstPC(); if(GetIsObjectValid(a)){ return a; } return OBJECT_INVALID; }
+      else { float f = IntToFloat(Random(4)); if(f < 2.0){ return OBJECT_SELF; } }
+      return OBJECT_INVALID;
+    }
+    void main(){ F(); }`);
+  });
+
+  test('a switch with a single case', () => {
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 0: { int z = 5; PrintInteger(z); break; } default: PrintInteger(1); } }`);
+    const nss = roundTrip(`void main(){ int n = Random(3); switch(n){ case 7: { int z = Random(5); PrintInteger(z); } break; } }`);
+    expect(nss).toMatch(/switch/);
+  });
+
+  test('case labels written together keep their shared body', () => {
+    const nss = roundTrip(`void main(){
+      int x; int n = Random(9);
+      switch(n){ case 1: case 2: x = 1; break; case 3: case 4: x = 2; break; }
+      PrintInteger(x);
+    }`);
+    expect(nss).toMatch(/case 1:\s*case 2:\s*\w+ = 1;/);
+  });
+
+  test('a switch on a call does not repeat the call', () => {
+    const nss = roundTrip(`void main(){ switch(Random(3)){ case 4: PrintInteger(4); break; case 5: PrintInteger(5); break; } PrintInteger(0); }`);
+    expect(nss.match(/Random/g)).toHaveLength(1);
   });
 });

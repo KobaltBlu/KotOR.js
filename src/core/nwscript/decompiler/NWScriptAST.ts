@@ -350,6 +350,8 @@ export interface NWScriptReturnNode extends NWScriptASTNode {
  */
 export interface NWScriptBreakNode extends NWScriptASTNode {
   type: NWScriptASTNodeType.BREAK;
+  /** Written inside the braces of a scope that declares locals, before they are released. */
+  insideScope?: boolean;
 }
 
 /**

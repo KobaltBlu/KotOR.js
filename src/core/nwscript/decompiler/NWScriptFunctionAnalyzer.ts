@@ -550,7 +550,12 @@ export class NWScriptFunctionAnalyzer {
           // Check if this is a return point
           if (successor.endInstruction && successor.endInstruction.code === OP_RETN) {
             // Only add if it's not nested call code
-            if (!this.isInitializationBlock(successor) && !this.isNestedCallBlock(successor)) {
+            // A return block reached from several predecessors is still one block.
+            if (
+              !bodyBlocks.includes(successor) &&
+              !this.isInitializationBlock(successor) &&
+              !this.isNestedCallBlock(successor)
+            ) {
               bodyBlocks.push(successor);
             }
             continue;

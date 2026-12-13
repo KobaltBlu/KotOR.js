@@ -5,6 +5,7 @@ import type { NWScriptFunction } from "@core/nwscript/decompiler/NWScriptFunctio
 import type { NWScriptGlobalInit } from "@core/nwscript/decompiler/NWScriptGlobalVariableAnalyzer";
 import type { NWScriptLocalInit } from "@core/nwscript/decompiler/NWScriptLocalVariableAnalyzer";
 import type { NWScriptControlStructureBuilder } from "@core/nwscript/decompiler/NWScriptControlStructureBuilder";
+import { collectControlNodeBlocks } from "@core/nwscript/decompiler/NWScriptControlStructureBuilder";
 import { NWScriptAST, NWScriptASTNodeType, type NWScriptASTNode, type NWScriptProgramNode, type NWScriptFunctionNode, type NWScriptBlockNode, type NWScriptIfNode, type NWScriptIfElseNode, type NWScriptWhileNode, type NWScriptDoWhileNode, type NWScriptForNode, type NWScriptSwitchNode, type NWScriptSwitchCaseNode, type NWScriptSwitchDefaultNode, type NWScriptGlobalVariableDeclarationNode, type NWScriptVariableDeclarationNode } from "@core/nwscript/decompiler/NWScriptAST";
 import { NWScriptExpressionBuilder } from "@core/nwscript/decompiler/NWScriptExpressionBuilder";
 import {
@@ -91,6 +92,8 @@ export class NWScriptControlNodeToASTConverter {
   /** Innermost hints at end — used to classify lone JMP as break / continue vs switch exit / loop inc */
   private jumpHints: DecompJumpHint[] = [];
   /** JMPs that skip an else branch: structural, never a source-level break or continue. */
+  /** The MOVSP after a switch that drops the switched value; it is not a discarded statement. */
+  private switchCleanupAddresses: Set<number> = new Set();
   private elseSkipJumps = new Set<number>();
   /** A prefix ++/-- waiting for the copy of its variable that follows it. */
   private pendingPrefixIncrement: { address: number; operator: '++' | '--' } | null = null;
@@ -789,7 +792,8 @@ export class NWScriptControlNodeToASTConverter {
     func: NWScriptFunction
   ): Array<{ address: number; dataType: NWScriptDataType }> {
     const out: Array<{ address: number; dataType: NWScriptDataType }> = [];
-    const blocks = Array.from(func.bodyBlocks).sort(
+    // bodyBlocks can list a block more than once; each RSADD is one local.
+    const blocks = Array.from(new Set(func.bodyBlocks)).sort(
       (a, b) => a.startInstruction.address - b.startInstruction.address
     );
     for (const block of blocks) {
@@ -2222,7 +2226,8 @@ export class NWScriptControlNodeToASTConverter {
       if (
         instruction.code === OP_MOVSP &&
         instruction.prevInstr?.code !== OP_CPDOWNSP &&
-        instruction.prevInstr?.code !== OP_CPDOWNBP
+        instruction.prevInstr?.code !== OP_CPDOWNBP &&
+        !this.switchCleanupAddresses.has(instruction.address)
       ) {
         for (const discarded of this.stackSimulator.getDiscardedExpressions()) {
           if (
@@ -2264,11 +2269,29 @@ export class NWScriptControlNodeToASTConverter {
           continue;
         }
         if (jumpKind === "break") {
-          blockStatements.push(this.locate(NWScriptAST.createBreak(), instruction.address, block));
+          const breakNode = NWScriptAST.createBreak();
+          // A break written inside a scope that declares locals jumps before the scope's own
+          // release of those locals, which follows the jump as dead code.
+          if (instruction.nextInstr?.code === OP_MOVSP && toSignedInt32(instruction.offset) !== instruction.instructionSize) breakNode.insideScope = true;
+          blockStatements.push(this.locate(breakNode, instruction.address, block));
           continue;
         }
         if (jumpKind === "continue") {
           blockStatements.push(this.locate(NWScriptAST.createContinue(), instruction.address, block));
+          continue;
+        }
+        // A void return releases the locals itself and jumps straight to the final RETN; the
+        // function's own epilogue (and an if that just ends there) reaches it by falling through.
+        if (
+          jumpKind === null &&
+          functionContext?.returnType === NWScriptDataType.VOID &&
+          targetBlock?.startInstruction?.code === OP_RETN &&
+          toSignedInt32(instruction.offset) !== instruction.instructionSize &&
+          !this.elseSkipJumps.has(instruction.address) &&
+          instruction.prevInstr?.code !== OP_STORE_STATE &&
+          instruction.prevInstr?.code !== OP_STORE_STATEALL
+        ) {
+          blockStatements.push(this.locate(NWScriptAST.createReturn(undefined), instruction.address, block));
           continue;
         }
       }
@@ -2365,7 +2388,9 @@ export class NWScriptControlNodeToASTConverter {
         // RETN just tells the program to return to the address after the last JSR
         // The actual return statement was already created when we saw the CPDOWNSP
         // But if we didn't see a CPDOWNSP (void function), we still need to create a return
-        if (!isReturnWrite && !returnValueExpr) {
+        // A void function's early returns come from their jumps to the RETN; reaching the RETN
+        // itself is the end of the function.
+        if (!isReturnWrite && !returnValueExpr && functionContext?.returnType !== NWScriptDataType.VOID) {
           // Void return (no value)
           blockStatements.push(this.locate(
             NWScriptAST.createReturn(undefined),
@@ -2752,7 +2777,7 @@ export class NWScriptControlNodeToASTConverter {
     }
     
     // Get header block for metadata (if condition is a basic block)
-    const headerBlock = node.condition.type === 'basic_block' ? node.condition.block : undefined;
+    const headerBlock = this.conditionHeaderBlock(node.condition);
     
     return NWScriptAST.createIf(condition, thenBody, undefined, headerBlock) as NWScriptIfNode;
   }
@@ -2817,7 +2842,7 @@ export class NWScriptControlNodeToASTConverter {
     );
     
     // Get header block for metadata (if condition is a basic block)
-    const headerBlock = node.condition.type === 'basic_block' ? node.condition.block : undefined;
+    const headerBlock = this.conditionHeaderBlock(node.condition);
 
     // Break-bounded while latch: `if (n > N) break; else continue;` is fallthrough to the
     // loop back-edge; source usually only writes the break arm.
@@ -2867,6 +2892,21 @@ export class NWScriptControlNodeToASTConverter {
   }
 
   /**
+   * The block that ends a condition: the condition itself when it is one block, otherwise the
+   * last of its blocks, whose branch leads into the body.
+   */
+  private conditionHeaderBlock(condition: ControlNode): NWScriptBasicBlock | undefined {
+    if (condition.type === 'basic_block') return condition.block;
+    let last: NWScriptBasicBlock | undefined;
+    for (const block of collectControlNodeBlocks(condition)) {
+      const address = block.startInstruction?.address;
+      if (address === undefined) continue;
+      if (!last || address > (last.startInstruction?.address ?? -1)) last = block;
+    }
+    return last;
+  }
+
+  /**
    * Convert WhileNode to AST
    */
   private convertWhileNode(node: WhileNode, functionContext: NWScriptFunction | null): NWScriptWhileNode {
@@ -2881,7 +2921,7 @@ export class NWScriptControlNodeToASTConverter {
     let bodyExit: NWScriptStackSnapshot;
 
     // Get header block for metadata (if condition is a basic block)
-    const headerBlock = node.condition.type === "basic_block" ? node.condition.block : undefined;
+    const headerBlock = this.conditionHeaderBlock(node.condition);
 
     this.pushLoopJumpHints(node);
     try {
@@ -2905,7 +2945,7 @@ export class NWScriptControlNodeToASTConverter {
     let body: NWScriptBlockNode;
 
     // Get header block for metadata (if condition is a basic block)
-    const headerBlock = node.condition.type === "basic_block" ? node.condition.block : undefined;
+    const headerBlock = this.conditionHeaderBlock(node.condition);
 
     this.pushLoopJumpHints(node);
     try {
@@ -2947,8 +2987,7 @@ export class NWScriptControlNodeToASTConverter {
     );
     const loopEntry = this.stackSimulator.takeStackSnapshot();
 
-    const headerBlock =
-      node.condition.type === "basic_block" ? node.condition.block : undefined;
+    const headerBlock = this.conditionHeaderBlock(node.condition);
 
     let body: NWScriptBlockNode;
     let increment: NWScriptBlockNode | undefined;
@@ -3063,6 +3102,8 @@ export class NWScriptControlNodeToASTConverter {
       node.expression.type === "basic_block" ? node.expression.block : undefined;
 
     const branchEntry = this.stackSimulator.takeStackSnapshot();
+    const cleanup = node.switchExitBlock?.startInstruction;
+    if (cleanup?.code === OP_MOVSP) this.switchCleanupAddresses.add(cleanup.address);
 
     this.pushSwitchJumpHints(node);
     try {
@@ -4360,11 +4401,11 @@ export class NWScriptControlNodeToASTConverter {
       )
       .sort((a, b) => a.instructionAddress - b.instructionAddress);
 
-    const slotCount = Math.max(
-      rsaddSites.length,
-      sortedInits.length,
-      this.functionVariableCounts.get(func) ?? 0
-    );
+    // Every local is reserved by an allocation site; an initializer row without one is an
+    // assignment the analyzer over-matched, not another local.
+    const slotCount = rsaddSites.length > 0
+      ? rsaddSites.length
+      : Math.max(sortedInits.length, this.functionVariableCounts.get(func) ?? 0);
 
     const declarations: NWScriptVariableDeclarationNode[] = [];
     const vectorStarts = this.functionVectorLocalAllocationIndices.get(func) ?? new Set<number>();

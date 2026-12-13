@@ -1,3 +1,4 @@
+import { placeLocalDeclarations } from "@core/nwscript/decompiler/NWScriptLocalDeclarationPlacementPass";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import {
   NWScriptASTNodeType,
@@ -63,7 +64,7 @@ export function applyNwscriptNameInference(ast: NWScriptProgramNode): void {
   const globalMap = renameGlobals(ast, reserved);
   for (const func of ast.functions) {
     renameFunctionIdentifiers(func, ast, globalMap, reserved);
-    foldStraightLineDeclarationInitializers(func);
+    if (!placeLocalDeclarations(func)) foldStraightLineDeclarationInitializers(func);
   }
 }
 

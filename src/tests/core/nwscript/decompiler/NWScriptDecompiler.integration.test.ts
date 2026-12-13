@@ -377,8 +377,7 @@ describe('NWScriptDecompiler integration', () => {
 
     const source = new NWScriptDecompiler(script).decompile();
 
-    expect(source).toContain('vector vLocal1;');
-    expect(source).toContain('vLocal1 = Vector(1.0f, 2.0f, 3.0f);');
+    expect(source).toContain('vector vLocal1 = Vector(1.0f, 2.0f, 3.0f);');
     expect(source).toContain('PrintVector(vLocal1);');
     expect(source).not.toContain('localVar_1');
     expect(source).not.toContain('localVar_2');

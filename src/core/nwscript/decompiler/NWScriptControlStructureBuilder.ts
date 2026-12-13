@@ -617,6 +617,67 @@ export class NWScriptControlStructureBuilder {
       return null;
     }
 
+    // An if with no else always ends its body with a JMP to the very next instruction, which is
+    // where the JZ lands. That holds even when the body ends in a return (the JMP is then dead),
+    // so the JZ target is the merge and there is no else.
+    if (conditionInstr.code === OP_JZ && conditionInstr.offset !== undefined) {
+      const target = conditionInstr.address + toSignedInt32(conditionInstr.offset);
+      const before = falsePath.startInstruction.address === target ? falsePath.startInstruction.prevInstr : undefined;
+      if (
+        before &&
+        before.code === OP_JMP &&
+        before.offset !== undefined &&
+        toSignedInt32(before.offset) === before.instructionSize &&
+        before.address > conditionInstr.address
+      ) {
+        const structure: NWScriptControlStructure = {
+          type: ControlStructureType.IF,
+          headerBlock: block,
+          bodyBlocks: this.collectBlocksBetween(truePath, falsePath).filter(body =>
+            body.startInstruction.address > conditionInstr.address &&
+            body.startInstruction.address < target
+          ),
+          exitBlock: falsePath,
+          nestedStructures: [],
+        };
+        this.markBreakContinueBlocks(structure);
+        return structure;
+      }
+
+      // An if with an else ends its then branch with a JMP over the else, even when the branch
+      // ends in a return. That JMP lands where both branches meet (dead code when both return).
+      const merge =
+        before?.code === OP_JMP && before.offset !== undefined && before.address > conditionInstr.address
+          ? before.address + toSignedInt32(before.offset)
+          : undefined;
+      const mergeBlock = merge !== undefined && merge > target ? this.cfg.getBlockForAddress(merge) : null;
+      if (mergeBlock && mergeBlock.startInstruction.address === merge && !mergeBlock.isUnreachable) {
+        const thenBlocks = this.collectBlocksBetween(truePath, falsePath).filter(body =>
+          body.startInstruction.address > conditionInstr.address &&
+          body.startInstruction.address < target
+        );
+        const elseBlocks = this.collectBlocksBetween(falsePath, mergeBlock).filter(body =>
+          body.startInstruction.address >= target &&
+          body.startInstruction.address < merge!
+        );
+        if (thenBlocks.length > 0 && elseBlocks.length > 0) {
+          const structure: NWScriptControlStructure = {
+            type: ControlStructureType.IF_ELSE,
+            headerBlock: block,
+            bodyBlocks: thenBlocks,
+            elseBlocks,
+            exitBlock: mergeBlock,
+            nestedStructures: [],
+          };
+          if (!skipElseIfChainDetection) {
+            this.detectElseIfChain(structure);
+          }
+          this.markBreakContinueBlocks(structure);
+          return structure;
+        }
+      }
+    }
+
     // The compiler lowers an early return to a value write followed by a jump into the
     // procedure epilogue. Treat that arm as a terminating `if` before generic merge search;
     // otherwise the epilogue wins the merge tie and shared tail code is duplicated into else.
@@ -1069,7 +1130,7 @@ export class NWScriptControlStructureBuilder {
         cand?.switchCases && cand.switchCases.size > 0
           ? cand.switchCases.size
           : 0;
-      if (n >= 2 && n > bestDistinctCases) {
+      if (n >= 1 && n > bestDistinctCases) {
         best = cand!;
         bestDistinctCases = n;
       }
@@ -1145,7 +1206,7 @@ export class NWScriptControlStructureBuilder {
       scanPos = nextRow.branchIdx + 1;
     }
 
-    if (caseJNZs.length < 2) {
+    if (caseJNZs.length < 2 && !this.isSingleCaseSwitchRow(instructions, seedIdx, firstRow.branchIdx)) {
       return null;
     }
 
@@ -1241,6 +1302,20 @@ export class NWScriptControlStructureBuilder {
     this.markBreakContinueBlocks(structure);
 
     return structure;
+  }
+
+  /**
+   * A switch with one case dispatches with a single row: the retained value is copied from the
+   * top of the stack, compared, and JNZ jumps to the case, which starts right after the JMP to
+   * the default or the end. An `if` never branches to its body with JNZ.
+   */
+  private isSingleCaseSwitchRow(instructions: NWScriptInstruction[], seedIdx: number, branchIdx: number): boolean {
+    const copy = instructions[seedIdx + 1];
+    const jnz = instructions[branchIdx];
+    const jmp = instructions[branchIdx + 1];
+    if (copy?.code !== OP_CPTOPSP || copy.offset === undefined || toSignedInt32(copy.offset) !== -4) return false;
+    if (jmp?.code !== OP_JMP || jnz.offset === undefined) return false;
+    return jnz.address + toSignedInt32(jnz.offset) === jmp.address + jmp.instructionSize;
   }
 
   private isSwitchDispatchContinuation(block: NWScriptBasicBlock): boolean {
@@ -2576,7 +2651,15 @@ export class NWScriptControlStructureBuilder {
       const armEntries = new Set(structure.switchCases.values());
       if (structure.defaultBlock) armEntries.add(structure.defaultBlock);
       const stopBlocks = new Set([structure.exitBlock]);
-      for (const [caseValue, caseBlock] of structure.switchCases.entries()) {
+      const rows = Array.from(structure.switchCases.entries());
+      for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+        const [caseValue, caseBlock] = rows[rowIndex];
+        // Labels written together (`case 1: case 2:`) share one block; every label but the last
+        // is empty and falls through to the shared body.
+        if (rows.slice(rowIndex + 1).some(([, later]) => later === caseBlock)) {
+          cases.push({ value: caseValue, body: { type: 'sequence', nodes: [] } });
+          continue;
+        }
         const otherEntries = new Set(armEntries);
         otherEntries.delete(caseBlock);
         const armBlocks = Array.from(
