@@ -1459,6 +1459,19 @@ export class NWScriptControlStructureBuilder {
     if (sharedCleanup) {
       return sharedCleanup;
     }
+    // When every other arm returns, a single break still leaves the switch. A nested switch's own
+    // cleanup lies inside its arm; one past the start of the last arm, reached from an earlier
+    // arm, can only be this switch's end.
+    const lastArmStart = arms[arms.length - 1]?.startInstruction.address ?? Infinity;
+    const loneBreakCleanup = Array.from(armsByCleanup.entries())
+      .filter(([target, reaching]) =>
+        target.startInstruction.address > lastArmStart &&
+        Array.from(reaching).some(arm => arm.startInstruction.address < lastArmStart)
+      )
+      .sort((a, b) => a[0].startInstruction.address - b[0].startInstruction.address)[0]?.[0];
+    if (loneBreakCleanup) {
+      return loneBreakCleanup;
+    }
 
     const ipdom = this.cfg.getImmediatePostDominator(headerBlock);
     if (ipdom && !caseBlocks.includes(ipdom) && ipdom !== defaultBlock && !isFinalReturn(ipdom)) {

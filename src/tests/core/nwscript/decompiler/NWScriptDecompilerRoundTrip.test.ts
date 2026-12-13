@@ -380,4 +380,17 @@ describe('decompiler round trips', () => {
       void main(){ object o = GetObjectByTag("x", 1); int h; switch(Random(3)){ case 1: h = D(o, 3); break; case 2: h = D(o, 4); break; } PrintInteger(h); }`);
     expect(nss).toMatch(/^int sub1\(object oParam1, int nParam2\)$/m);
   });
+
+  test('a switch whose other arms return ends at its one break', () => {
+    const nss = roundTrip(`int F(int n, int k){ int a = 0; switch(k){ case 2: a = Random(n); break; default: return 0; }
+      if(Random(3)){ int x = (a * 30) / 100; a = a + x; } return a; }
+      void main(){ PrintInteger(F(1, 2)); }`);
+    expect(nss).toMatch(/}\s*if \(Random\(3\)\)/);
+  });
+
+  test('a local declared after a switch with a returning case is declared', () => {
+    roundTrip(`int F(int n, int k){ int a = 0; switch(k){ case 2: return 2; }
+      if(Random(3)){ int x = (a * 30) / 100; a = a + x; } return a; }
+      void main(){ PrintInteger(F(1, 2)); }`);
+  });
 });

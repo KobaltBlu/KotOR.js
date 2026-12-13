@@ -76,7 +76,11 @@ function addressRange(node: NWScriptASTNode): { min: number; max: number } | und
       max = Math.max(max, location.endAddress ?? location.startAddress);
     }
     if (current.type === NWScriptASTNodeType.BLOCK) {
-      for (const statement of (current as NWScriptBlockNode).statements) visit(statement);
+      // Nothing after a return runs; a stray epilogue return there would stretch the range.
+      for (const statement of (current as NWScriptBlockNode).statements) {
+        visit(statement);
+        if (statement.type === NWScriptASTNodeType.RETURN) break;
+      }
     } else {
       for (const block of childBlocks(current)) visit(block);
     }
