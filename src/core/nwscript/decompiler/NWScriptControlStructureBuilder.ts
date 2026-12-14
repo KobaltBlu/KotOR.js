@@ -2500,6 +2500,36 @@ export class NWScriptControlStructureBuilder {
     return this.collectDeadTail(current, processed);
   }
 
+  /**
+   * Statements written after a case's `break` are still compiled, between its jump to the end of
+   * the switch and the next arm. Nothing reaches them; keep them in the case after the break.
+   */
+  private withDeadCodeAfterBreak(
+    body: ControlNode,
+    armBlocks: NWScriptBasicBlock[],
+    exitBlock: NWScriptBasicBlock | null | undefined,
+    processed: Set<NWScriptBasicBlock>
+  ): ControlNode {
+    if (!exitBlock) return body;
+    const exitAddress = exitBlock.startInstruction.address;
+    let breakJump: NWScriptInstruction | undefined;
+    for (const block of armBlocks) {
+      const jump = block.endInstruction;
+      if (jump?.code !== OP_JMP || jump.offset === undefined) continue;
+      if (jump.address + toSignedInt32(jump.offset) !== exitAddress) continue;
+      if (!breakJump || jump.address > breakJump.address) breakJump = jump;
+    }
+    if (!breakJump?.nextInstr || breakJump.nextInstr.address >= exitAddress) return body;
+    const next = this.cfg.instructionToBlock.get(breakJump.nextInstr.address);
+    if (!next?.isUnreachable) return body;
+    const tail = this.collectDeadTail(next, processed)
+      .filter(block => block.startInstruction.address < exitAddress);
+    if (tail.length === 0) return body;
+    const tailNodes = tail.map(block => ({ type: 'basic_block' as const, block }));
+    if (body.type === 'sequence') return { ...body, nodes: [...body.nodes, ...tailNodes] };
+    return { type: 'sequence', nodes: [body, ...tailNodes] };
+  }
+
   /** `return;` with only locals to release: MOVSP, then a jump (never a fall-through one) to the epilogue. */
   private isBareVoidReturn(block: NWScriptBasicBlock): boolean {
     const jump = block.endInstruction;
@@ -2849,7 +2879,12 @@ export class NWScriptControlStructureBuilder {
         const armBlocks = Array.from(
           this.switchArmReachableBlocks(caseBlock, otherEntries, stopBlocks)
         );
-        const caseBody = this.buildSequenceNode(armBlocks, procedure, processed);
+        const caseBody = this.withDeadCodeAfterBreak(
+          this.buildSequenceNode(armBlocks, procedure, processed),
+          armBlocks,
+          structure.exitBlock,
+          processed
+        );
         cases.push({
           value: caseValue,
           body: caseBody
@@ -2869,7 +2904,12 @@ export class NWScriptControlStructureBuilder {
           new Set([structure.exitBlock])
         )
       );
-      defaultCase = this.buildSequenceNode(defaultBlocks, procedure, processed);
+      defaultCase = this.withDeadCodeAfterBreak(
+        this.buildSequenceNode(defaultBlocks, procedure, processed),
+        defaultBlocks,
+        structure.exitBlock,
+        processed
+      );
     }
     
     return {

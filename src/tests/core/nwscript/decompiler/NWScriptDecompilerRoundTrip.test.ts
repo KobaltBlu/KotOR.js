@@ -509,4 +509,11 @@ describe('decompiler round trips', () => {
     expect(roundTrip(`void main(){ vector v; v.z = 30.0; PrintVector(v, 0); }`)).toMatch(/\.z = 30\.0f?;/);
     roundTrip(`void main(){ int i = 2; vector v; v.z = 30.0; v.x = 1.0; PrintVector(v, i); }`);
   });
+
+  test('statements written after a case break are kept', () => {
+    expect(roundTrip(`void main(){ int a = 2; int b = 6; int n = Random(3); int c; switch(n){ case 1: c = a; break; case 2: c = b; break; c = a; } PrintInteger(c); }`))
+      .toMatch(/break;\s*\w+ = \w+;\s*\}/);
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: PrintInteger(1); break; PrintInteger(9); case 2: PrintInteger(2); break; } }`);
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: Random(2); break; PrintInteger(9); } }`);
+  });
 });

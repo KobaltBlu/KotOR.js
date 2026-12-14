@@ -2372,10 +2372,32 @@ export class NWScriptControlNodeToASTConverter {
         );
       }
       
+      // Before a break, the MOVSP before the jump either releases locals (not seen by what
+      // follows) or drops the value of the statement before it (an assignment's copy, a call's
+      // result), which is. A return folds its value's copy into its own release.
+      const endJump = block.endInstruction;
+      const jumpsToReturn =
+        endJump?.code === OP_JMP &&
+        endJump.offset !== undefined &&
+        functionContext !== null &&
+        this.isReturnLanding(
+          this.cfg.getBlockForAddress(endJump.address + toSignedInt32(endJump.offset)) ?? null,
+          functionContext
+        );
+      const dropsStatementValue = (movsp: NWScriptInstruction | null | undefined) =>
+        !jumpsToReturn &&
+        movsp?.code === OP_MOVSP &&
+        (movsp.prevInstr?.code === OP_CPDOWNSP ||
+          movsp.prevInstr?.code === OP_CPDOWNBP ||
+          (movsp.prevInstr?.code === OP_ACTION &&
+            (movsp.prevInstr.actionDefinition?.type ?? NWScriptDataType.VOID) !== NWScriptDataType.VOID));
       if (
         block.endInstruction?.code === OP_JMP &&
-        ((instruction === block.endInstruction && instruction.prevInstr?.code !== OP_MOVSP) ||
-          (instruction.code === OP_MOVSP && instruction.nextInstr === block.endInstruction))
+        ((instruction === block.endInstruction &&
+          (instruction.prevInstr?.code !== OP_MOVSP || dropsStatementValue(instruction.prevInstr))) ||
+          (instruction.code === OP_MOVSP &&
+            instruction.nextInstr === block.endInstruction &&
+            !dropsStatementValue(instruction)))
       ) {
         this.returnReleaseSnapshots.set(block, this.stackSimulator.takeStackSnapshot());
       }
