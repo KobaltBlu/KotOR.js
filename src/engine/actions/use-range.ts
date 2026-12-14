@@ -119,7 +119,12 @@ export function isInUseRange(
 
   // visual LOS / hasVisualLos to use point, excluding source + target ids.
   // Skip room walkmesh face tests — those false-block door/placeable use.
-  return owner.hasLineOfSight(target, Math.max(allow + 2.0, dist + 2.0), {
+  // The sight line itself has no length limit: the range is judged flat
+  // above, so a point well below the floor (dan13_wp_bastila1 sits 5m under
+  // the Enclave walkway) must not fail on a 3D length cap.
+  const dz = owner.position.z - use.point.z;
+  const reach = Math.sqrt(dist * dist + dz * dz) + 2.0;
+  return owner.hasLineOfSight(target, Math.max(allow + 2.0, reach), {
     ignorePerceptionRange: true,
     eyeHeight: 1.5,
     ignoreObject: target,
