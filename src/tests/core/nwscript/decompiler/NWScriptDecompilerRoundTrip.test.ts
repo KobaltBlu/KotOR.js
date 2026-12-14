@@ -504,4 +504,9 @@ describe('decompiler round trips', () => {
     expect(nss).toMatch(/while/);
     expect(nss).not.toMatch(/for \(/);
   });
+
+  test('the last component of a vector set right after it is declared is kept', () => {
+    expect(roundTrip(`void main(){ vector v; v.z = 30.0; PrintVector(v, 0); }`)).toMatch(/\.z = 30\.0f?;/);
+    roundTrip(`void main(){ int i = 2; vector v; v.z = 30.0; v.x = 1.0; PrintVector(v, i); }`);
+  });
 });

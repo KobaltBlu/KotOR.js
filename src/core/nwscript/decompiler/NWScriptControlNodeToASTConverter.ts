@@ -416,11 +416,33 @@ export class NWScriptControlNodeToASTConverter {
     functionContext: NWScriptFunction | null,
     instructionAddress: number
   ): boolean {
-    return this.getLocalInitsForFunction(functionContext).some(init =>
-      init.initializerWriteAddress === instructionAddress &&
-      init.hasInitializer &&
-      init.initialValue !== undefined
+    const init = this.getLocalInitsForFunction(functionContext).find(candidate =>
+      candidate.initializerWriteAddress === instructionAddress &&
+      candidate.hasInitializer &&
+      candidate.initialValue !== undefined
     );
+    if (!init) return false;
+    // A write to the last slot of a vector or structure right after it is reserved looks like a
+    // scalar's initializer, but it is a component assignment (`v.z = 30.0;`) the declaration
+    // does not carry.
+    return !this.isAggregateComponentReservation(functionContext, init.instructionAddress);
+  }
+
+  private isAggregateComponentReservation(
+    functionContext: NWScriptFunction | null,
+    reservationAddress: number
+  ): boolean {
+    if (!functionContext) return false;
+    const index = this.collectOrderedRsaddSitesInFunction(functionContext)
+      .findIndex(site => site.address === reservationAddress);
+    if (index < 0) return false;
+    for (const start of this.getVectorLocalAllocationStarts(functionContext)) {
+      if (index > start && index <= start + 2) return true;
+    }
+    for (const [start, fields] of this.getStructureLocalLayouts(functionContext)) {
+      if (index > start && index < start + fields.length) return true;
+    }
+    return false;
   }
 
   private rsaddInstructionTypeToDataType(typeField: number | undefined): NWScriptDataType {
