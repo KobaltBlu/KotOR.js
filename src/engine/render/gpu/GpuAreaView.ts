@@ -124,6 +124,11 @@ export class GpuAreaView {
    * {@link GpuAreaView.setOutputSize}.
    */
   static outputSize: { width: number; height: number } | null = null;
+  /**
+   * Frame-by-frame recording: each frame advances animation and shader time by
+   * this many seconds instead of the wall time since the last (null: the wall clock).
+   */
+  static fixedFrameDelta: number | null = null;
 
   /** Render at a fixed size (null: the window's), applied at once so a recording starts at that size. */
   static setOutputSize(size: { width: number; height: number } | null): void {
@@ -255,6 +260,8 @@ export class GpuAreaView {
   private area: Area | null = null;
   private frameHandle = 0;
   private lastFrameTime = 0;
+  /** The stepped clock (ms) while {@link GpuAreaView.fixedFrameDelta} is set. */
+  private steppedTime: number | null = null;
   private disposed = false;
   /** Room walkmeshes in the particle collision world (rebuilt when more load). */
   private collisionWalkmeshes = 0;
@@ -738,7 +745,7 @@ export class GpuAreaView {
     });
     this.bloom.enabled = passes.convolution;
     this.overbrighten.enabled = passes.overbrighten;
-    const now = performance.now();
+    const now = this.frameClock();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
     // Paused (or under a modal) the world holds still, as the module's paused tick does.
@@ -894,6 +901,7 @@ export class GpuAreaView {
     this.toneMapping.enabled = false;
     this.temporalAA.enabled = false;
     this.temporalAA.beginFrame(this.renderer, this.camera);
+    this.frameClock();
     this.lastFrameTime = 0;
     this.syncCamera();
     this.renderer.render(this.movieScene, this.camera);
@@ -910,7 +918,7 @@ export class GpuAreaView {
     this.videoEffects.enabled = false;
     this.lensFlares.enabled = false;
     this.aspectMask.enabled = false;
-    const now = performance.now();
+    const now = this.frameClock();
     this.frameDelta = this.lastFrameTime ? Math.min((now - this.lastFrameTime) / 1000, 0.1) : 0;
     this.lastFrameTime = now;
     this.toneMapping.enabled = false;
@@ -1451,6 +1459,26 @@ export class GpuAreaView {
   private objectDelta(object: GameObject): number {
     if (!this.worldPaused) return this.frameDelta;
     return GameState.timeStopActive && GameState.timeStopExclusions?.has(object.id) ? this.frameDelta : 0;
+  }
+
+  /**
+   * This frame's time in ms: the wall clock, or while recording frame by frame
+   * a clock that steps {@link GpuAreaView.fixedFrameDelta} a frame, so grass,
+   * weather and animated textures move as far as the game did.
+   */
+  private frameClock(): number {
+    const step = GpuAreaView.fixedFrameDelta;
+    this.renderer.fixedDelta = step;
+    if (step === null) {
+      if (this.steppedTime !== null) {
+        // Back on the wall clock: start its deltas afresh.
+        this.steppedTime = null;
+        this.lastFrameTime = 0;
+      }
+      return performance.now();
+    }
+    this.steppedTime = (this.steppedTime ?? (this.lastFrameTime || performance.now())) + step * 1000;
+    return this.steppedTime;
   }
 
   private placeCanvas(): void {

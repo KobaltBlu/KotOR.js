@@ -601,8 +601,14 @@ export class Renderer {
   private camera: GPUCamera | null = null;
   private frame = 0;
   private lastTime = performance.now();
-  /** Shader time in seconds: advances by wall time × {@link timeScale}. */
+  /** Shader time in seconds: advances by wall time (or {@link fixedDelta}) × {@link timeScale}. */
   private elapsed = 0;
+  /**
+   * When set, each render advances shader time by this many seconds instead of
+   * the wall time since the last (frame-by-frame recording, where a frame can
+   * take far longer than it shows for).
+   */
+  fixedDelta: number | null = null;
   /** Scales how fast shader time runs (0 freezes grass sway, holograms and the like). */
   timeScale = 1;
   /** Water ripple rings the water shader reads (frame group binding 11). */
@@ -809,7 +815,7 @@ export class Renderer {
     if (this.targets.resize(width, height)) this.graph.resize(width, height);
 
     const now = performance.now();
-    const delta = ((now - this.lastTime) / 1000) * this.timeScale;
+    const delta = (this.fixedDelta ?? (now - this.lastTime) / 1000) * this.timeScale;
     this.lastTime = now;
     this.elapsed += delta;
     this.camera = camera;
