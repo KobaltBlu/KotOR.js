@@ -533,4 +533,9 @@ describe('decompiler round trips', () => {
       .toMatch(/break;\s*break;/);
     roundTrip(`void main(){ int n = Random(4); switch(n){ case 1: PrintInteger(1); break; break; case 3: PrintInteger(3); break; } PrintInteger(n); }`);
   });
+
+  test('a parameter the routine never reads takes the type its callers pass', () => {
+    expect(roundTrip(`void F(object o, string s){ PrintObject(o); } void main(){ object a = GetFirstPC(); string t = GetTag(a); DelayCommand(1.0, F(a, t)); F(a, t); }`))
+      .toMatch(/void \w+\(object \w+, string \w+\);/);
+  });
 });

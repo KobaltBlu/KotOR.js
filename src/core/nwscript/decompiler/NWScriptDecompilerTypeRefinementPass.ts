@@ -14,6 +14,16 @@ import type {
 } from "@core/nwscript/decompiler/NWScriptFunctionAnalyzer";
 import { stackSlotsForDataType } from "@core/nwscript/decompiler/NWScriptOpcodeSemantics";
 
+const SINGLE_SLOT_NON_INTEGER_TYPES = new Set<NWScriptDataType>([
+  NWScriptDataType.FLOAT,
+  NWScriptDataType.STRING,
+  NWScriptDataType.OBJECT,
+  NWScriptDataType.EFFECT,
+  NWScriptDataType.EVENT,
+  NWScriptDataType.LOCATION,
+  NWScriptDataType.TALENT,
+]);
+
 interface ParameterSite {
   ast: NWScriptFunctionNode["parameters"][number];
   analyzed?: AnalyzedParameter;
@@ -70,6 +80,21 @@ export function refineNwscriptAstFunctionParameterTypes(
     }
   }
 
+  // What each caller passes for a formal: the only evidence for one the callee never reads.
+  const passedTypes = new Map<string, Set<NWScriptDataType>>();
+  const globalTypes = new Map(ast.globals.map(global => [global.name, global.dataType]));
+  // A variable's cached type can predate what its declaration settled on.
+  const declaredTypeOf = (caller: NWScriptFunctionNode, argument: NWScriptExpression): NWScriptDataType => {
+    if (argument.type !== NWScriptExpressionType.VARIABLE) return argument.dataType;
+    const name = argument.variableName;
+    return (
+      caller.locals.find(local => local.name === name)?.dataType ??
+      caller.parameters.find(parameter => parameter.name === name)?.type ??
+      globalTypes.get(name) ??
+      argument.dataType
+    );
+  };
+
   const visitExpression = (
     caller: NWScriptFunctionNode,
     expression: NWScriptExpression | undefined
@@ -78,6 +103,16 @@ export function refineNwscriptAstFunctionParameterTypes(
     if (expression.type === NWScriptExpressionType.FUNCTION_CALL) {
       const callee = astFunctions.get(expression.functionName);
       if (callee) {
+        for (
+          let index = 0;
+          index < Math.min(expression.arguments.length, callee.parameters.length);
+          index += 1
+        ) {
+          const key = keyFor(callee.name, index);
+          const passed = passedTypes.get(key) ?? new Set<NWScriptDataType>();
+          passed.add(declaredTypeOf(caller, expression.arguments[index]));
+          passedTypes.set(key, passed);
+        }
         for (
           let index = 0;
           index < Math.min(expression.arguments.length, callee.parameters.length);
@@ -122,6 +157,46 @@ export function refineNwscriptAstFunctionParameterTypes(
   };
 
   for (const func of ast.functions) visitNode(func, func.body);
+
+  // A formal the body never reads has no type of its own in the bytecode; it is what every call
+  // passes (`void F(object o, location lUnused)`).
+  for (const func of ast.functions) {
+    const read = new Set<string>();
+    const collectReads = (expression: NWScriptExpression | undefined): void => {
+      if (!expression) return;
+      if (expression.type === NWScriptExpressionType.VARIABLE) read.add(expression.variableName);
+      for (const argument of expression.arguments) collectReads(argument);
+      collectReads(expression.left ?? undefined);
+      collectReads(expression.right ?? undefined);
+      for (const component of expression.components) collectReads(component);
+    };
+    const collectNode = (node: NWScriptASTNode): void => {
+      const fields = node as unknown as {
+        condition?: NWScriptExpression;
+        expression?: NWScriptExpression;
+        value?: NWScriptExpression;
+        initializer?: NWScriptExpression;
+        variable?: string;
+      };
+      collectReads(fields.condition);
+      collectReads(fields.expression);
+      collectReads(fields.value);
+      collectReads(fields.initializer);
+      if (typeof fields.variable === "string") read.add(fields.variable);
+      for (const child of node.children) collectNode(child);
+    };
+    collectNode(func.body);
+    func.parameters.forEach((parameter, index) => {
+      if (parameter.type !== NWScriptDataType.INTEGER || read.has(parameter.name)) return;
+      const passed = passedTypes.get(keyFor(func.name, index));
+      if (!passed || passed.size !== 1) return;
+      const dataType = Array.from(passed)[0];
+      if (!SINGLE_SLOT_NON_INTEGER_TYPES.has(dataType)) return;
+      parameter.type = dataType;
+      const site = sites.get(keyFor(func.name, index));
+      if (site?.analyzed?.dataType === NWScriptDataType.INTEGER) site.analyzed.dataType = dataType;
+    });
+  }
 
   const components = new Map<string, ParameterSite[]>();
   for (const [key, site] of sites) {
