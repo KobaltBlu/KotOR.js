@@ -538,4 +538,12 @@ describe('decompiler round trips', () => {
     expect(roundTrip(`void F(object o, string s){ PrintObject(o); } void main(){ object a = GetFirstPC(); string t = GetTag(a); DelayCommand(1.0, F(a, t)); F(a, t); }`))
       .toMatch(/void \w+\(object \w+, string \w+\);/);
   });
+
+  test('a default written before cases keeps its place', () => {
+    expect(roundTrip(`void main(){ int n = Random(3); switch(n){ default: PrintInteger(2); break; case 1: PrintInteger(1); break; } }`))
+      .toMatch(/default:[\s\S]*case 1:/);
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 0: PrintInteger(0); break; default: PrintInteger(2); break; case 1: PrintInteger(1); break; } }`);
+    roundTrip(`void main(){ int n = Random(3); switch(n){ default: PrintInteger(2); case 1: PrintInteger(1); break; } }`);
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 3: PrintInteger(3); default: PrintInteger(2); case 1: PrintInteger(1); break; } }`);
+  });
 });

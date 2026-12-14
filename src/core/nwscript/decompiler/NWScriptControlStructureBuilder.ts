@@ -109,7 +109,7 @@ export interface SwitchNode {
   discriminantInstruction?: NWScriptInstruction;
   cases: SwitchCase[]; // Case blocks
   defaultCase: ControlNode | null; // Default case
-  /** `case N: default:` sharing a body: default is written right after cases[defaultAfterCase]. */
+  /** Default is written right after cases[defaultAfterCase] (-1: before every case): `case N: default:` sharing a body, or a default written before later cases. */
   defaultAfterCase?: number;
   /** Merge / cleanup after dispatch — break in switch jumps here */
   switchExitBlock?: NWScriptBasicBlock;
@@ -1334,8 +1334,13 @@ export class NWScriptControlStructureBuilder {
     const jnz = instructions[branchIdx];
     const jmp = instructions[branchIdx + 1];
     if (copy?.code !== OP_CPTOPSP || copy.offset === undefined || toSignedInt32(copy.offset) !== -4) return false;
-    if (jmp?.code !== OP_JMP || jnz.offset === undefined) return false;
-    return jnz.address + toSignedInt32(jnz.offset) === jmp.address + jmp.instructionSize;
+    if (jmp?.code !== OP_JMP || jnz.offset === undefined || jmp.offset === undefined) return false;
+    const afterJmp = jmp.address + jmp.instructionSize;
+    const caseTarget = jnz.address + toSignedInt32(jnz.offset);
+    if (caseTarget === afterJmp) return true;
+    // `default:` written first: the JMP lands on the default arm right after it and the case
+    // sits further on.
+    return jmp.address + toSignedInt32(jmp.offset) === afterJmp && caseTarget > afterJmp;
   }
 
   private isSwitchDispatchContinuation(block: NWScriptBasicBlock): boolean {
@@ -1544,6 +1549,15 @@ export class NWScriptControlStructureBuilder {
     // If all cases have the same exit, that's the switch exit
     if (exitCandidates.size === 1) {
       return Array.from(exitCandidates)[0];
+    }
+
+    // A default written before a case is an arm, not the end. The end is the value drop past the
+    // last arm that a break reaches.
+    if (defaultBlock && defaultBlock.startInstruction.address < lastArmStart) {
+      const pastLastArm = Array.from(armsByCleanup.keys())
+        .filter(target => target.startInstruction.address > lastArmStart)
+        .sort((a, b) => b.startInstruction.address - a.startInstruction.address)[0];
+      if (pastLastArm) return pastLastArm;
     }
 
     // If default exists and is different from cases, use it as exit
@@ -2937,8 +2951,19 @@ export class NWScriptControlStructureBuilder {
         structure.exitBlock,
         processed
       );
+      // Arms are laid out in source order, so a default whose body comes before some case bodies
+      // was written before those cases.
+      if (!defaultSharesBody && structure.switchCases) {
+        const defaultAddress = structure.defaultBlock.startInstruction.address;
+        const rows = Array.from(structure.switchCases.values());
+        let after = -1;
+        rows.forEach((block, index) => {
+          if (block.startInstruction.address < defaultAddress) after = index;
+        });
+        if (after < rows.length - 1) defaultAfterCase = after;
+      }
     }
-    
+
     return {
       type: 'switch',
       expression: expressionNode,

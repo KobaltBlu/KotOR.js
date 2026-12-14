@@ -390,6 +390,7 @@ export class NWScriptASTCodeGenerator {
       lines.push(...this.generateCaseBody(defaultCase.body));
     };
     const defaultAfter = switchNode.defaultCase ? switchNode.defaultAfterCase : undefined;
+    if (defaultAfter === -1) writeDefault(switchNode.defaultCase!);
     switchNode.cases.forEach((c, index) => {
       lines.push({
         text: `${this.indentString}case ${c.value.toNSS()}:`,
