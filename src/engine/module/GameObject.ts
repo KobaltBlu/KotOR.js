@@ -18,6 +18,7 @@ import EngineLocation from "@engine/runtime/EngineLocation";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameState } from "@engine/runtime/GameState";
+import { swVarTableSize } from "@engine/module/serialization/SwVarTableSerializer";
 import { IEffectIconListItem } from "@engine/interface/module/IEffectIconListItem";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { NWScriptEvent } from "@engine/nwscript/events";
@@ -2169,7 +2170,10 @@ export class GameObject {
    * @param value
    */
   setLocalNumber(index: number, value: number){
-    (this._locals.Numbers as any)[index] = value;
+    // A local number is one byte: out-of-range slots are ignored and the value
+    // wraps (SetLocalNumber -1 reads back as 255).
+    if(!(index >= 0 && index < swVarTableSize().numbers)) return;
+    (this._locals.Numbers as any)[index] = (Number(value) | 0) & 0xFF;
   }
 
   /**
