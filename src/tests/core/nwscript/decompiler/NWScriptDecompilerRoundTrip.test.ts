@@ -527,4 +527,10 @@ describe('decompiler round trips', () => {
     expect(roundTrip(`int StartingConditional(){ object o = GetFirstPC(); PrintObject(o); { int n = 100; if(GetIsObjectValid(o) == 0){ int k = n + 1; PrintInteger(k); } PrintInteger(2); } return 0; }`))
       .toMatch(/\{\s*int \w+ = 100;\s*if/);
   });
+
+  test('a second break written in a case is kept', () => {
+    expect(roundTrip(`void main(){ int n = Random(4); if(n > 0){ switch(n){ case 1: PrintInteger(1); break; case 3: PrintInteger(3); break; break; } } }`))
+      .toMatch(/break;\s*break;/);
+    roundTrip(`void main(){ int n = Random(4); switch(n){ case 1: PrintInteger(1); break; break; case 3: PrintInteger(3); break; } PrintInteger(n); }`);
+  });
 });

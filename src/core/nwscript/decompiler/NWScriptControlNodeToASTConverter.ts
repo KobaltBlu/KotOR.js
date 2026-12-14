@@ -2549,6 +2549,7 @@ export class NWScriptControlNodeToASTConverter {
         ) {
           jumpKind = null;
         }
+        if (blockNode.deadBreak && instruction === block.endInstruction) jumpKind = "break";
         if (jumpKind === "continue" && blockNode.suppressTerminalLoopJump) {
           continue;
         }

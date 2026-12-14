@@ -35,6 +35,8 @@ export interface BasicBlockNode {
   block: NWScriptBasicBlock;
   /** The terminal JMP is the loop's structural latch, not a source-level continue. */
   suppressTerminalLoopJump?: boolean;
+  /** A dead jump to the end of the switch written after a case's break: a second `break;`. */
+  deadBreak?: boolean;
 }
 
 /**
@@ -2534,11 +2536,23 @@ export class NWScriptControlStructureBuilder {
     }
     if (!breakJump?.nextInstr || breakJump.nextInstr.address >= exitAddress) return body;
     const next = this.cfg.instructionToBlock.get(breakJump.nextInstr.address);
-    if (!next?.isUnreachable) return body;
-    const tail = this.collectDeadTail(next, processed)
-      .filter(block => block.startInstruction.address < exitAddress);
-    if (tail.length === 0) return body;
-    const tailNodes = tail.map(block => ({ type: 'basic_block' as const, block }));
+    if (!next?.isUnreachable || processed.has(next)) return body;
+    let tailNodes: ControlNode[];
+    const lone = next.instructions.length === 1 ? next.endInstruction : undefined;
+    if (
+      lone?.code === OP_JMP &&
+      lone.offset !== undefined &&
+      lone.address + toSignedInt32(lone.offset) === exitAddress
+    ) {
+      // `break; break;`: the second break is a jump of its own, with nothing else in its block.
+      processed.add(next);
+      tailNodes = [{ type: 'basic_block', block: next, deadBreak: true }];
+    } else {
+      const tail = this.collectDeadTail(next, processed)
+        .filter(block => block.startInstruction.address < exitAddress);
+      if (tail.length === 0) return body;
+      tailNodes = tail.map(block => ({ type: 'basic_block' as const, block }));
+    }
     if (body.type === 'sequence') return { ...body, nodes: [...body.nodes, ...tailNodes] };
     return { type: 'sequence', nodes: [body, ...tailNodes] };
   }
