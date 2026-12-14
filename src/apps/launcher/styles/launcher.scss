@@ -325,3 +325,46 @@ h3.title:after {
     padding: 8px 12px 12px;
   }
 }
+
+/* Installed web app: install button and update notice */
+
+li.tab-btn.install-app {
+  margin-right: 16px;
+  cursor: pointer;
+  white-space: nowrap;
+
+  i {
+    margin-right: 4px;
+  }
+}
+
+.update-notice {
+  position: absolute;
+  top: 92px;
+  right: 16px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  padding: 8px 10px 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(5px);
+  color: rgba(255, 255, 255, 0.9);
+  font-family: sans-serif;
+  font-size: 13px;
+
+  button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.7;
+
+    &:hover {
+      opacity: 1;
+    }
+  }
+}

@@ -412,6 +412,9 @@ export class ForgeState {
           ForgeState.resourceExplorerTab.reload();
         }
         ForgeState.loaderHide();
+        if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
+          ForgeState.listenForLaunchedFiles();
+        }
         const perfMonitor = (KotOR.GameState as any)?.PerformanceMonitor;
         if(perfMonitor && typeof perfMonitor.toString === 'function'){
           console.log(perfMonitor.toString());
@@ -806,46 +809,80 @@ export class ForgeState {
         }
       }else{
         if(Array.isArray(response.handles) && response.handles[0]){
-          const [handle] = response.handles as FileSystemFileHandle[];
-          const parsed = pathParse(handle.name);
-
-          if(parsed.ext == 'mdl'){
-
-            const originalTitle = document.title;
-            document.title = `Open MDX File (${parsed.name}.mdx)`;
-
-            const mdxResponse = await ForgeFileSystem.OpenFile({
-              ext: ['.mdx'],
-            });
-            const [mdxHandle] = mdxResponse.handles as FileSystemFileHandle[];
-            if(!mdxHandle){
-              return;
-            }
-
-            document.title = originalTitle;
-
-            FileTypeManager.onOpenFile({
-              path: EditorFile.referenceURIForSystemVirtualName(handle.name),
-              path2: EditorFile.referenceURIForSystemVirtualName(mdxHandle.name),
-              handle: handle, 
-              handle2: mdxHandle, 
-              filename: handle.name, 
-              resref: parsed.name, 
-              ext: parsed.ext
-            });
-
-
-          }else{
-            FileTypeManager.onOpenFile({
-              path: EditorFile.referenceURIForSystemVirtualName(handle.name),
-              handle: handle, 
-              filename: handle.name, 
-              resref: parsed.name, 
-              ext: parsed.ext
-            });
-          }
+          await ForgeState.openFileHandles([response.handles[0] as FileSystemFileHandle]);
         }
       }
+    });
+  }
+
+  /**
+   * Opens browser file handles in editor tabs: from the Open File picker, or
+   * files the operating system opened Forge with. A model opens with the
+   * .mdx of the same name when one was passed along; otherwise the player is
+   * asked for it. A lone .mdx is skipped, since it opens with its model.
+   */
+  static async openFileHandles(handles: FileSystemFileHandle[]): Promise<void>{
+    const byName = new Map(handles.map((h) => [h.name.toLowerCase(), h]));
+    for(const handle of handles){
+      const parsed = pathParse(handle.name);
+      const ext = String(parsed.ext || '').toLowerCase();
+
+      if(ext == 'mdx'){
+        if(byName.has(`${parsed.name}.mdl`.toLowerCase())) continue;
+      }
+
+      if(ext == 'mdl'){
+        let mdxHandle = byName.get(`${parsed.name}.mdx`.toLowerCase());
+        if(!mdxHandle){
+          const originalTitle = document.title;
+          document.title = `Open MDX File (${parsed.name}.mdx)`;
+          const mdxResponse = await ForgeFileSystem.OpenFile({
+            ext: ['.mdx'],
+          });
+          document.title = originalTitle;
+          [mdxHandle] = (mdxResponse.handles || []) as FileSystemFileHandle[];
+          if(!mdxHandle){
+            continue;
+          }
+        }
+
+        FileTypeManager.onOpenFile({
+          path: EditorFile.referenceURIForSystemVirtualName(handle.name),
+          path2: EditorFile.referenceURIForSystemVirtualName(mdxHandle.name),
+          handle: handle,
+          handle2: mdxHandle,
+          filename: handle.name,
+          resref: parsed.name,
+          ext: parsed.ext
+        });
+        continue;
+      }
+
+      FileTypeManager.onOpenFile({
+        path: EditorFile.referenceURIForSystemVirtualName(handle.name),
+        handle: handle,
+        filename: handle.name,
+        resref: parsed.name,
+        ext: parsed.ext
+      });
+    }
+  }
+
+  /**
+   * Files the operating system opened Forge with (double-clicking a KotOR
+   * file once KotOR.js is installed as an app). Called once the editor shell
+   * is ready; the browser holds the files until a consumer is set.
+   */
+  static #listeningForLaunchedFiles = false;
+  static listenForLaunchedFiles(): void{
+    if(ForgeState.#listeningForLaunchedFiles) return;
+    const launchQueue = (window as any).launchQueue;
+    if(!launchQueue || typeof launchQueue.setConsumer !== 'function') return;
+    ForgeState.#listeningForLaunchedFiles = true;
+    launchQueue.setConsumer((params: { files?: FileSystemHandle[] }) => {
+      const files = (params?.files || []).filter((h): h is FileSystemFileHandle => h?.kind === 'file');
+      if(!files.length) return;
+      ForgeState.openFileHandles(files).catch((e) => console.error('Failed to open launched files', e));
     });
   }
 

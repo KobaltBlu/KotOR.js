@@ -3,6 +3,7 @@ const HtmlWebpackPlugin = require('html-webpack-plugin');
 const CopyPlugin = require("copy-webpack-plugin");
 const MiniCssExtractPlugin = require("mini-css-extract-plugin");
 const {
+  copyGlobOptions,
   ROOT,
   isProd,
   cssRule,
@@ -62,7 +63,7 @@ module.exports = (barName, color) => ({
     ...makeTargetHtmlPlugins(),
     new CopyPlugin({
       patterns: [
-        { from: "src/assets/launcher", to: "" },
+        { from: "src/assets/launcher", to: "", globOptions: copyGlobOptions },
         { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
       ],
     }),
