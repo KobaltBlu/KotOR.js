@@ -2,6 +2,7 @@ import { ScriptHook } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { CreatureStance } from "@engine/enums/engine/CreatureStance";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { AILevel } from "@core/enums/module/AILevel";
@@ -6468,8 +6469,9 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      return 0;
-    }	
+      if(!isCreature(args[0])) return NW_FALSE;
+      return (args[0] as Creature).stance === CreatureStance.MEDITATIVE ? NW_TRUE : NW_FALSE;
+    }
   },
   812: {
     comment: '812\nDJS-OEI 3/16/2004\nDetermines if the given creature is using the Total Defense\nStance.\n0 = Creature is not in Total Defense.\n1 = Creature is in Total Defense.\nThis function will return 0 for any non-creature.',

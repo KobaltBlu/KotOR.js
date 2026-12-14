@@ -31,6 +31,7 @@ import { TalentObject } from "@engine/talents/TalentObject";
 import { TalentSkill } from "@engine/talents/TalentSkill";
 import { TalentSpell } from "@engine/talents/TalentSpell";
 import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
+import { CreatureStance } from "@engine/enums/engine/CreatureStance";
 import { CreaturePerceptionService } from "@engine/module/creature/CreaturePerceptionService";
 import { CreatureStatsService } from "@engine/module/creature/CreatureStatsService";
 import { CreatureCombatService } from "@engine/module/creature/CreatureCombatService";
@@ -518,6 +519,8 @@ export class Creature extends GameObject {
   aiState: number;
   /** SaveCreature AmbientAnimState */
   ambientAnimState: number;
+  /** KotOR II stance held by a running stance action (not saved). */
+  stance: CreatureStance = CreatureStance.NONE;
   /** SaveStats StartingPackage */
   startingPackage: number;
   /** AreaId from last save (DWORD); live area is this.area */

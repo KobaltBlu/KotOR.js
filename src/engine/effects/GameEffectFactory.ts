@@ -426,6 +426,9 @@ export class GameEffectFactory {
       case GameEffectType.EffectAssuredHit:
         effect = new EffectAssuredHit();
       break;
+      case GameEffectType.EffectAssuredDeflection:
+        effect = new EffectAssuredDeflection();
+      break;
       case GameEffectType.EffectForceJump:
         effect = new EffectForceJump();
       break;
