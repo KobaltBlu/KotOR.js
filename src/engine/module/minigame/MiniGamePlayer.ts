@@ -10,6 +10,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { Utility } from "@core/utility/Utility";
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
+import { removeModelOverlay, removeOverlays } from "@engine/module/minigame/mgOverlayAnimations";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import type { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -1448,11 +1449,8 @@ export class MiniGamePlayer extends GameObject {
       const anim = model.odysseyAnimationMap.get(name.toLowerCase().trim());
       if(anim){
 
-        //Check if this animation has already been applied
-        const existingIndex = this.animationManagers.findIndex( am => am?.currentAnimation?.name == name );
-        if(existingIndex >= 0){
-          this.animationManagers.splice(existingIndex, 1);
-        }
+        // Replace only this model's copy — the bike and the HUD camera both carry gearN.
+        removeModelOverlay(this.animationManagers, model, name);
 
         if(bOverlay){
           const animManager = new OdysseyModelAnimationManager(model);
@@ -1470,10 +1468,7 @@ export class MiniGamePlayer extends GameObject {
   removeAnimation(name = ''){
     // const padding = ' ';
     //console.log(`remove: ${name}${padding}`.substring(0, 20));
-    const existingIndex = this.animationManagers.findIndex( am => am?.currentAnimation?.name == name );
-    if(existingIndex >= 0){
-      this.animationManagers.splice(existingIndex, 1);
-    }
+    removeOverlays(this.animationManagers, name);
   }
 
   updateCollision(delta = 0){
