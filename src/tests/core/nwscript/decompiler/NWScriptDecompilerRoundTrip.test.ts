@@ -412,4 +412,16 @@ describe('decompiler round trips', () => {
     expect(roundTrip(`void main(){ switch(Random(4)){ case 2: default: PrintInteger(2); break; case 1: PrintInteger(1); break; } }`))
       .toMatch(/case 2:\s*default:[\s\S]*case 1:/);
   });
+
+  test('statements written after a return are kept', () => {
+    expect(roundTrip(`int f(int a){ int b = a; if(a == 2) return 3; PrintInteger(b); int t; return t; return t; } void main(){ f(1); }`))
+      .toMatch(/return (\w+);\s*return \1;/);
+    expect(roundTrip(`void f(int a){ int b = a; PrintInteger(b); return; return; } void main(){ f(1); }`))
+      .toMatch(/return;\s*return;/);
+  });
+
+  test('a returned value is not repeated as a statement when an else follows', () => {
+    const nss = roundTrip(`int StartingConditional(){ int n = Random(3); if(n == 1){ return Random(5); } else { return 0; } return 0; }`);
+    expect(nss.match(/Random\(5\)/g)).toHaveLength(1);
+  });
 });

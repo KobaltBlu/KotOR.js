@@ -2445,7 +2445,31 @@ export class NWScriptControlStructureBuilder {
 
     // No structure found, return basic block node
     processed.add(block);
+    const deadAfterReturn = this.deadCodeAfterReturn(block, processed);
+    if (deadAfterReturn.length > 0) {
+      return {
+        type: 'sequence',
+        nodes: [{ type: 'basic_block', block }, ...deadAfterReturn.map(tail => ({ type: 'basic_block' as const, block: tail }))],
+      };
+    }
     return { type: 'basic_block', block };
+  }
+
+  /**
+   * Statements written after a `return` (`return t; return t;`) are still compiled, after the
+   * return's jump to the epilogue. Nothing reaches them, so procedure discovery never collects them.
+   */
+  private deadCodeAfterReturn(
+    block: NWScriptBasicBlock,
+    processed: Set<NWScriptBasicBlock>
+  ): NWScriptBasicBlock[] {
+    const jump = block.endInstruction;
+    if (jump?.code !== OP_JMP || jump.offset === undefined || !jump.nextInstr) return [];
+    if (toSignedInt32(jump.offset) === jump.instructionSize) return [];
+    if (!this.cleanupLeadsToRetn(this.cfg.getBlockForAddress(jump.address + toSignedInt32(jump.offset)))) return [];
+    const next = this.cfg.instructionToBlock.get(jump.nextInstr.address);
+    if (!next?.isUnreachable) return [];
+    return this.collectDeadTail(next, processed);
   }
 
   /**
@@ -2462,8 +2486,27 @@ export class NWScriptControlStructureBuilder {
     if (!current?.isUnreachable || current.startInstruction.address <= structure.headerBlock.startInstruction.address) {
       return tail;
     }
+    return this.collectDeadTail(current, processed);
+  }
+
+  /** `return;` with only locals to release: MOVSP, then a jump (never a fall-through one) to the epilogue. */
+  private isBareVoidReturn(block: NWScriptBasicBlock): boolean {
+    const jump = block.endInstruction;
+    if (jump?.code !== OP_JMP || jump.offset === undefined) return false;
+    if (toSignedInt32(jump.offset) === jump.instructionSize) return false;
+    if (!block.instructions.every(instruction => instruction.code === OP_MOVSP || instruction === jump)) return false;
+    return this.cleanupLeadsToRetn(this.cfg.getBlockForAddress(jump.address + toSignedInt32(jump.offset)));
+  }
+
+  /** Follow unreachable blocks that carry statements, in address order, up to a jump or RETN. */
+  private collectDeadTail(
+    start: NWScriptBasicBlock,
+    processed: Set<NWScriptBasicBlock>
+  ): NWScriptBasicBlock[] {
+    const tail: NWScriptBasicBlock[] = [];
+    let current: NWScriptBasicBlock | null | undefined = start;
     while (current && current.isUnreachable && !processed.has(current) && tail.length < 16) {
-      if (!blockHasSemanticInstructions(current)) break;
+      if (!blockHasSemanticInstructions(current) && !this.isBareVoidReturn(current)) break;
       tail.push(current);
       const last = current.endInstruction;
       if (last?.code === OP_JMP || last?.code === OP_RETN) break;
