@@ -222,6 +222,8 @@ export class NWScriptControlStructureBuilder {
   private shortCircuitCovering: Map<NWScriptBasicBlock, NWScriptShortCircuitRegion> = new Map();
   private lastProcedure: Procedure | null = null;
   /** Successful/failed switch probes keyed by header. Includes {@code null} misses. */
+  /** Unreachable blocks being structured as dead code; structures may use them as ordinary blocks. */
+  private deadRegion: Set<NWScriptBasicBlock> | null = null;
   private switchIdentifyCache: Map<NWScriptBasicBlock, NWScriptControlStructure | null> = new Map();
   /** ControlNode trees keyed by procedure entry so each subroutine is structured once. */
   private procedureTreeCache: Map<NWScriptBasicBlock, ControlNode> = new Map();
@@ -1700,7 +1702,7 @@ export class NWScriptControlStructureBuilder {
     const bodyBlocks = Array.from(naturalLoop)
       .filter(candidate =>
         !conditionSet.has(candidate) &&
-        !candidate.isUnreachable &&
+        !this.isDeadOutsideRegion(candidate) &&
         !isPureLatch(candidate)
       )
       .sort((left, right) => left.startInstruction.address - right.startInstruction.address);
@@ -1999,7 +2001,7 @@ export class NWScriptControlStructureBuilder {
       }
 
       // Skip unreachable blocks
-      if (current.isUnreachable) {
+      if (this.isDeadOutsideRegion(current)) {
         continue;
       }
 
@@ -2103,7 +2105,7 @@ export class NWScriptControlStructureBuilder {
       }
 
       visited.add(current);
-      if (current.isLoopBody && !current.isUnreachable) {
+      if (current.isLoopBody && !this.isDeadOutsideRegion(current)) {
         bodyBlocks.push(current);
       }
 
@@ -2485,6 +2487,10 @@ export class NWScriptControlStructureBuilder {
 
     // No structure found, return basic block node
     processed.add(block);
+    const deadRegion = this.structuredDeadCodeAfterReturn(block, procedure, processed);
+    if (deadRegion) {
+      return { type: 'sequence', nodes: [{ type: 'basic_block', block }, deadRegion] };
+    }
     const deadAfterReturn = this.deadCodeAfterReturn(block, processed);
     if (deadAfterReturn.length > 0) {
       return {
@@ -2510,6 +2516,51 @@ export class NWScriptControlStructureBuilder {
     const next = this.cfg.instructionToBlock.get(jump.nextInstr.address);
     if (!next?.isUnreachable) return [];
     return this.collectDeadTail(next, processed);
+  }
+
+  /**
+   * Code written after a `return` that branches (`return; if (n > 0) { ... }`): every block from
+   * the one after the return's jump up to the epilogue that the dead code reaches, structured like
+   * a routine of its own.
+   */
+  private structuredDeadCodeAfterReturn(
+    block: NWScriptBasicBlock,
+    procedure: Procedure,
+    processed: Set<NWScriptBasicBlock>
+  ): ControlNode | null {
+    const jump = block.endInstruction;
+    if (jump?.code !== OP_JMP || jump.offset === undefined || !jump.nextInstr) return null;
+    if (toSignedInt32(jump.offset) === jump.instructionSize) return null;
+    const epilogue = this.cfg.getBlockForAddress(jump.address + toSignedInt32(jump.offset));
+    if (!epilogue || !this.cleanupLeadsToRetn(epilogue)) return null;
+    const entry = this.cfg.instructionToBlock.get(jump.nextInstr.address);
+    if (!entry?.isUnreachable || processed.has(entry)) return null;
+    const end = epilogue.startInstruction.address;
+    const region = new Set<NWScriptBasicBlock>();
+    const queue = [entry];
+    while (queue.length) {
+      const current = queue.pop()!;
+      const address = current.startInstruction.address;
+      if (region.has(current) || processed.has(current) || !current.isUnreachable) continue;
+      if (address <= jump.address || address >= end) continue;
+      region.add(current);
+      for (const successor of this.cfg.getIntraProceduralSuccessors(current, false)) queue.push(successor);
+    }
+    const branches = Array.from(region).some(candidate =>
+      candidate.endInstruction.code === OP_JZ || candidate.endInstruction.code === OP_JNZ);
+    if (!branches) return null;
+    const mini: Procedure = { entry, blocks: region, exitBlocks: procedure.exitBlocks };
+    const outer = this.deadRegion;
+    this.deadRegion = new Set([...(outer ?? []), ...region]);
+    try {
+      return this.buildSequenceNode(Array.from(region), mini, processed);
+    } finally {
+      this.deadRegion = outer;
+    }
+  }
+
+  private isDeadOutsideRegion(block: NWScriptBasicBlock): boolean {
+    return block.isUnreachable && !this.deadRegion?.has(block);
   }
 
   /**
@@ -2763,7 +2814,7 @@ export class NWScriptControlStructureBuilder {
     const bodyAllowed = new Set(
       structure.bodyBlocks.filter(block =>
         procedure.blocks.has(block) &&
-        !block.isUnreachable &&
+        !this.isDeadOutsideRegion(block) &&
         !reserved.has(block)
       )
     );
@@ -2785,7 +2836,7 @@ export class NWScriptControlStructureBuilder {
           reserved.has(successor) ||
           !procedure.blocks.has(successor) ||
           procedure.exitBlocks.has(successor) ||
-          successor.isUnreachable ||
+          this.isDeadOutsideRegion(successor) ||
           address <= loopStart ||
           address >= loopEnd
         ) {

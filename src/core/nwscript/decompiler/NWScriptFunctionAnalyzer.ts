@@ -400,7 +400,7 @@ export class NWScriptFunctionAnalyzer {
       name: functionName,
       entryBlock: entryBlock,
       returnBlock: returnBlock,
-      bodyBlocks: bodyBlocks,
+      bodyBlocks: [...bodyBlocks, ...this.deadBlocksWithin(bodyBlocks)],
       parameters: parameters,
       returnType: returnType,
       isMain: true,
@@ -488,7 +488,7 @@ export class NWScriptFunctionAnalyzer {
       name: functionName,
       entryBlock: entryBlock,
       returnBlock: returnBlock,
-      bodyBlocks: bodyBlocks,
+      bodyBlocks: [...bodyBlocks, ...this.deadBlocksWithin(bodyBlocks)],
       parameters: parameters,
       returnType: returnType,
       returnStackSlots: returnStructureFieldTypes?.length,
@@ -510,6 +510,23 @@ export class NWScriptFunctionAnalyzer {
       }
     }
     return null;
+  }
+
+  /**
+   * Code written after a return is compiled in place but nothing reaches it. It still belongs to
+   * the routine (its locals are the routine's), so the blocks inside the body's span join it.
+   */
+  private deadBlocksWithin(bodyBlocks: NWScriptBasicBlock[]): NWScriptBasicBlock[] {
+    if (bodyBlocks.length === 0) return [];
+    const body = new Set(bodyBlocks);
+    const start = Math.min(...bodyBlocks.map(block => block.startInstruction.address));
+    const end = Math.max(...bodyBlocks.map(block => block.endInstruction.address));
+    return Array.from(this.cfg.blocks.values()).filter(block =>
+      block.isUnreachable &&
+      !body.has(block) &&
+      block.startInstruction.address > start &&
+      block.startInstruction.address < end
+    );
   }
 
   /**

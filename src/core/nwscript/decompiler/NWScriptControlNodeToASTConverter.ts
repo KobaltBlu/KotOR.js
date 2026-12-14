@@ -2000,10 +2000,6 @@ export class NWScriptControlNodeToASTConverter {
       left.stack.every((item, index) => item.slotWidth === right.stack[index].slotWidth);
   }
 
-  /**
-   * Code after an if/else whose arms both return has no live predecessor. Both arms leave the
-   * stack as the condition found it, so it starts from the state after the conditional jump.
-   */
   /** A single-slot write to one of the routine's parameters (they live below the frame's locals). */
   private isParameterAtStackPosition(functionContext: NWScriptFunction | null, position: number): boolean {
     if (!functionContext || functionContext.parameters.length === 0) return false;
@@ -2012,15 +2008,20 @@ export class NWScriptControlNodeToASTConverter {
       functionContext.parameters.some(candidate => candidate.name === represented.variableName);
   }
 
+  /**
+   * Code after an if/else whose arms both return has no live predecessor. Both arms leave the
+   * stack as the condition found it, so it starts from the state after the conditional jump.
+   */
   private seedDeadCodeEntry(previous: ControlNode | undefined, node: ControlNode): boolean {
     // Code written after a return starts from the stack the return found: the release before its
     // jump is not seen by what follows (a returned value's copy is dropped first).
-    if (previous?.type === 'basic_block' && node.type === 'basic_block' && node.block.isUnreachable) {
+    const deadEntry = this.firstBasicBlock(node);
+    if (previous?.type === 'basic_block' && deadEntry?.isUnreachable) {
       const beforeRelease = this.returnReleaseSnapshots.get(previous.block);
       if (!beforeRelease) return false;
-      if (!this.inferredBlockEntrySnapshots.has(node.block)) {
-        this.inferredBlockEntryFailed.delete(node.block);
-        this.inferredBlockEntrySnapshots.set(node.block, beforeRelease);
+      if (!this.inferredBlockEntrySnapshots.has(deadEntry)) {
+        this.inferredBlockEntryFailed.delete(deadEntry);
+        this.inferredBlockEntrySnapshots.set(deadEntry, beforeRelease);
       }
       return true;
     }

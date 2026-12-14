@@ -40,6 +40,8 @@ const ACTION_TABLE = [
   'void PrintVector(vector vVector, int bPrepend);',
   'void PrintObject(object oObject);',
   'int GetGlobalNumber(string sIdentifier);',
+  'int GetPartyMemberCount();',
+  'vector Vector(float x=0.0f, float y=0.0f, float z=0.0f);',
 ].join('\n');
 
 const TYPE: Record<string, NWScriptDataType> = {
@@ -555,5 +557,19 @@ describe('decompiler round trips', () => {
   test('a case scope ends at its break, before dead code', () => {
     expect(roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: { int k = n + 1; PrintInteger(k); } break; PrintInteger(9); } PrintInteger(n); }`))
       .toMatch(/\}\s*break;\s*PrintInteger\(9\);/);
+  });
+
+  test('ifs and loops written after a return keep their structure', () => {
+    expect(roundTrip(`void main(){ int n = Random(3); return; if (n > 0) { n = n - 6; PrintInteger(n); } PrintInteger(1); }`))
+      .toMatch(/return;\s*if \([^)]*\)\)?\s*\{\s*\w+ = /);
+    roundTrip(`void main(){ int n = Random(3); return; if (n > 0) { PrintInteger(2); } else { PrintInteger(3); } PrintInteger(1); }`);
+    roundTrip(`void main(){ int n = Random(3); int c; return; if (n > 0) { n = n - 6; if (n <= 0) { c = 0; while (c < GetPartyMemberCount()) { PrintInteger(c); c++; } } PrintInteger(n); } }`);
+  });
+
+  test('locals declared after a return', () => {
+    expect(roundTrip(`void main(){ int n = Random(3); return; int k = n + 5; PrintInteger(k); }`))
+      .toMatch(/return;\s*int \w+ = /);
+    roundTrip(`void main(){ object o = GetFirstPC(); return; vector v = GetPosition(o); PrintVector(v, 0); }`);
+    roundTrip(`int StartingConditional(){ object o = GetFirstPC(); PrintObject(o); return 0; vector v = GetPosition(o); if (v.x > 6000.0) { return 0; } float f = 1.1; v = v + Vector(f, 0.0, 0.0); PrintVector(v, 0); return 0; }`);
   });
 });

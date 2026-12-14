@@ -279,6 +279,8 @@ function insertDeclaration(
       return insertDeclaration(target, declaration, address);
     }
     if (range.min > address || (bodyStart !== undefined && address <= bodyStart)) {
+      // Declared in code written after a return: it is dead like the code it opens.
+      if (statement.unreachable) declaration.unreachable = true;
       block.statements.splice(index, 0, declaration);
       block.children = [...block.statements];
       return true;
