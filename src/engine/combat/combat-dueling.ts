@@ -203,3 +203,52 @@ export function resolveDuelRoundFlags(
 
   return { choreographed, engaged, master, useDuelingAnim };
 }
+
+/**
+ * Melee attack clip when the fight involves an appearance MODELTYPE S/L
+ * creature (beasts like kath hounds, kinrath, cannoks). Those models carry
+ * only claw clips, so neither side plays the c*aN duel set:
+ *
+ * - The creature itself plays g0a1/g0a2, or m0a1/m0a2 in an engaged round
+ *   when its model has m0a1. Feats never change it.
+ * - Anyone fighting it in an engaged round, without a feat, plays the
+ *   creature-fight set for their weapon: g1aN (stun baton), m2aN / m3aN /
+ *   m4aN (one-handed, two-handed, dual) or g8aN (unarmed).
+ *
+ * Returns undefined when this rule does not pick the clip.
+ * `random` stands in for the 50/50 choice between the two variants.
+ */
+export function resolveCreatureCombatMeleeAnimation(
+  attacker: Creature,
+  target: GameObject | undefined,
+  options: {
+    dueling: boolean;
+    weaponDigit: number;
+    hasFeat: boolean;
+    hasAnimation: (name: string) => boolean;
+    random?: () => number;
+  }
+): string | undefined {
+  const attackerIsCreature = isOdysseyDuelCreature(attacker);
+  const inCreatureCombat = attackerIsCreature || isOdysseyDuelCreature(asCreature(target));
+  if(!inCreatureCombat) return undefined;
+
+  const variant = (options.random ?? Math.random)() < 0.5 ? 1 : 2;
+
+  if(attackerIsCreature){
+    if(options.dueling && options.hasAnimation('m0a1')){
+      return `m0a${variant}`;
+    }
+    return `g0a${variant}`;
+  }
+
+  if(!options.dueling || options.hasFeat) return undefined;
+  switch(options.weaponDigit){
+    case 1: return `g1a${variant}`;
+    case 2: return `m2a${variant}`;
+    case 3: return `m3a${variant}`;
+    case 4: return `m4a${variant}`;
+    case 8: return `g8a${variant}`;
+    default: return undefined;
+  }
+}
