@@ -224,6 +224,9 @@ export class NWScriptControlStructureBuilder {
   /** ControlNode trees keyed by procedure entry so each subroutine is structured once. */
   private procedureTreeCache: Map<NWScriptBasicBlock, ControlNode> = new Map();
 
+  /** Headers of do/while loops whose body is being built: there they start the body, not a loop. */
+  private doWhileHeadersInBody = new Set<NWScriptBasicBlock>();
+
   constructor(cfg: NWScriptControlFlowGraph) {
     this.cfg = cfg;
   }
@@ -2384,7 +2387,7 @@ export class NWScriptControlStructureBuilder {
     nwscriptDecompilerDebug(`[buildNodeFromBlock] Processing block ${block.id} (${block.instructions.length} instructions)`);
 
     // Match analyze() specificity: loops and switch dispatch headers before plain if/else
-    const loop = this.identifyLoop(block);
+    const loop = this.doWhileHeadersInBody.has(block) ? null : this.identifyLoop(block);
     if (loop && this.isStructureInProcedure(loop, procedure)) {
       for (const conditionBlock of loop.conditionBlocks ?? [loop.conditionBlock ?? loop.headerBlock]) {
         processed.add(conditionBlock);
@@ -2668,8 +2671,12 @@ export class NWScriptControlStructureBuilder {
     procedure: Procedure,
     processed: Set<NWScriptBasicBlock>
   ): ControlNode {
+    // A do/while tests at its end: the header is the first code of the body.
+    const headerInBody =
+      structure.type === ControlStructureType.DO_WHILE &&
+      !(structure.conditionBlocks ?? [structure.conditionBlock]).includes(structure.headerBlock);
     const reserved = new Set<NWScriptBasicBlock>([
-      structure.headerBlock,
+      ...(headerInBody ? [] : [structure.headerBlock]),
       structure.exitBlock,
       ...(structure.conditionBlocks ?? []),
       ...(structure.incrementBlock ? [structure.incrementBlock] : []),
@@ -2714,6 +2721,12 @@ export class NWScriptControlStructureBuilder {
     if (structure.incrementBlock && procedure.blocks.has(structure.incrementBlock)) {
       miniBlocks.add(structure.incrementBlock);
     }
+    // An if that ends a do/while body merges into the loop test.
+    if (headerInBody) {
+      for (const conditionBlock of structure.conditionBlocks ?? []) {
+        if (procedure.blocks.has(conditionBlock)) miniBlocks.add(conditionBlock);
+      }
+    }
     const mini: Procedure = {
       entry: Array.from(bodyAllowed).sort(
         (left, right) => left.startInstruction.address - right.startInstruction.address
@@ -2725,18 +2738,23 @@ export class NWScriptControlStructureBuilder {
     const nodes: ControlNode[] = [];
     const ordered = Array.from(bodyAllowed)
       .sort((left, right) => left.startInstruction.address - right.startInstruction.address);
-    for (const block of ordered) {
-      if (processed.has(block)) {
-        continue;
+    if (headerInBody) this.doWhileHeadersInBody.add(structure.headerBlock);
+    try {
+      for (const block of ordered) {
+        if (processed.has(block)) {
+          continue;
+        }
+        const covering = this.shortCircuitCovering.get(block);
+        if (covering && covering.header !== block && processed.has(covering.header)) {
+          continue;
+        }
+        const node = this.buildNodeFromBlock(block, mini, processed);
+        if (node) {
+          nodes.push(node);
+        }
       }
-      const covering = this.shortCircuitCovering.get(block);
-      if (covering && covering.header !== block && processed.has(covering.header)) {
-        continue;
-      }
-      const node = this.buildNodeFromBlock(block, mini, processed);
-      if (node) {
-        nodes.push(node);
-      }
+    } finally {
+      this.doWhileHeadersInBody.delete(structure.headerBlock);
     }
 
     for (const block of ordered) {

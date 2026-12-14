@@ -3,6 +3,7 @@ import {
   type NWScriptASTNode,
   type NWScriptAssignmentNode,
   type NWScriptBlockNode,
+  type NWScriptDoWhileNode,
   type NWScriptFunctionNode,
   type NWScriptSwitchNode,
   type NWScriptVariableDeclarationNode,
@@ -95,6 +96,9 @@ function addressRange(node: NWScriptASTNode): { min: number; max: number } | und
  */
 function bodyStartAddress(node: NWScriptASTNode): number | undefined {
   if (node.type === NWScriptASTNodeType.DO_WHILE) {
+    // The body starts at the loop's first instruction, which may be one of its own reservations.
+    const loopStart = (node as NWScriptDoWhileNode).loopStartAddress;
+    if (loopStart !== undefined) return loopStart - 1;
     return childBlocks(node).map(addressRange).find(range => range)?.min;
   }
   return node.location?.startBlock?.endInstruction?.address;

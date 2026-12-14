@@ -424,4 +424,13 @@ describe('decompiler round trips', () => {
     const nss = roundTrip(`int StartingConditional(){ int n = Random(3); if(n == 1){ return Random(5); } else { return 0; } return 0; }`);
     expect(nss.match(/Random\(5\)/g)).toHaveLength(1);
   });
+
+  test('a do/while body keeps the code it starts with', () => {
+    expect(roundTrip(`void main(){ int b = 0; int t = Random(3); do { switch(t){ case 1: b = 1; break; case 2: b = 2; break; } } while(!b); }`))
+      .toMatch(/do\s*\{\s*switch/);
+    expect(roundTrip(`void main(){ int b = 0; do { int x = Random(3); PrintInteger(x); if(x == 1){ b = 1; } } while(!b); }`))
+      .toMatch(/do\s*\{\s*int \w+ = Random\(3\);[\s\S]*if/);
+    expect(roundTrip(`void main(){ int b = 0; int t = Random(3); do { if(t == 1){ b = 1; } else { b = 2; } } while(!b); }`))
+      .toMatch(/do\s*\{\s*if[\s\S]*else/);
+  });
 });

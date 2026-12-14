@@ -3137,7 +3137,9 @@ export class NWScriptControlNodeToASTConverter {
     this.restoreControlFlowJoin([loopEntry, loopExit], 'do/while loop join', loopExit);
 
     // Note: createDoWhile signature is: (body, condition, headerBlock?)
-    return NWScriptAST.createDoWhile(body, condition, headerBlock);
+    const doWhile = NWScriptAST.createDoWhile(body, condition, headerBlock);
+    if (node.loopHeaderBlock) doWhile.loopStartAddress = node.loopHeaderBlock.startInstruction.address;
+    return doWhile;
   }
 
   /**
