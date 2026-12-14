@@ -266,6 +266,7 @@ export class GameLoop {
       // Menus moved after the GUI update (a bark started by a script, say)
       // draw where they now are, not where they were last frame.
       flushGuiMatrices();
+      GpuAreaView.fixedFrameDelta = GameLoop.fixedDelta;
       GpuAreaView.present();
     }finally{
       GpuOdysseyModel.deferPoses = true;

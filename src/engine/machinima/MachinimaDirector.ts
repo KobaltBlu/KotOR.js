@@ -23,6 +23,8 @@ import { applyGraphics, restoreGraphics, type GraphicsOverrides, type GraphicsSn
 import { MACHINIMA_PRESETS, type MachinimaPreset } from "@engine/machinima/presets";
 import { ModuleLoadCoordinator } from "@engine/runtime/ModuleLoadCoordinator";
 import { GameLoop } from "@engine/runtime/GameLoop";
+import { ViewportController } from "@engine/runtime/ViewportController";
+import type { IScreenResolution } from "@core/interface/graphics/IScreenResolution";
 import { AreaPresentation } from "@engine/render/AreaPresentation";
 import type { Area } from "@engine/module/Area";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -120,8 +122,8 @@ export class MachinimaDirector {
   private static timeScaleRamp: Ramp | null = null;
   private static letterboxRamp: (Ramp & { clearAtEnd: boolean }) | null = null;
   private static saved: { timeScale: number; hideHud: boolean; letterbox: number | null; suppressSpeedBlur: boolean; hideCursor: boolean } | null = null;
-  /** The output size in place before a take changed it. */
-  private static outputSaved: { size: { width: number; height: number } | null } | null = null;
+  /** The output size, and the screen resolution the GUI was laid out for, before a take changed them. */
+  private static outputSaved: { size: { width: number; height: number } | null; resolution: IScreenResolution } | null = null;
   /** The area placed the camera (and culled for it) this tick. */
   private static placedThisTick = false;
   private static fadedOut = false;
@@ -712,11 +714,24 @@ export class MachinimaDirector {
     MachinimaDirector.leaveOutput();
   }
 
-  /** Render at the track's output size until `leaveOutput` (null leaves the window's size). */
+  /**
+   * Render at the track's output size until `leaveOutput` (null leaves the window's size).
+   * The GUI is laid out at that size too, as a fixed screen resolution, so the HUD and
+   * menus keep their shape in the frames whatever shape the window is.
+   */
   private static enterOutput(resolution: [number, number] | null | undefined): void {
     if (!resolution) { MachinimaDirector.leaveOutput(); return; }
-    if (!MachinimaDirector.outputSaved) MachinimaDirector.outputSaved = { size: GpuAreaView.outputSize };
-    GpuAreaView.setOutputSize({ width: resolution[0], height: resolution[1] });
+    const manager = GameState.ResolutionManager;
+    if (!MachinimaDirector.outputSaved) {
+      MachinimaDirector.outputSaved = { size: GpuAreaView.outputSize, resolution: manager.screenResolution };
+    }
+    const [width, height] = resolution;
+    GpuAreaView.setOutputSize({ width, height });
+    manager.screenResolution = {
+      label: `Machinima ${width} x ${height}`, width, height, ratio: width / height, isDynamicRes: false,
+      getName() { return this.label; },
+    };
+    ViewportController.EventOnResize();
   }
 
   private static leaveOutput(): void {
@@ -724,6 +739,8 @@ export class MachinimaDirector {
     if (!saved) return;
     MachinimaDirector.outputSaved = null;
     GpuAreaView.setOutputSize(saved.size);
+    GameState.ResolutionManager.screenResolution = saved.resolution;
+    ViewportController.EventOnResize();
   }
 
   /**
