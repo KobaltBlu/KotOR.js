@@ -35,6 +35,9 @@ const ACTION_TABLE = [
   'int GetGlobalBoolean(string sIdentifier);',
   'object GetNearestCreature(int nFirstCriteriaType, int nFirstCriteriaValue, object oTarget=OBJECT_SELF, int nNth=1, int nSecondCriteriaType=-1, int nSecondCriteriaValue=-1);',
   'string IntToString(int nInteger);',
+  'vector GetPosition(object oTarget);',
+  'void PrintFloat(float fFloat, int nWidth=18, int nDecimals=9);',
+  'void PrintVector(vector vVector, int bPrepend);',
 ].join('\n');
 
 const TYPE: Record<string, NWScriptDataType> = {
@@ -451,5 +454,20 @@ describe('decompiler round trips', () => {
   test('an if that ends the last case is not given a break', () => {
     const nss = roundTrip(`void main(){ int n = Random(9); switch(n){ case 1: PrintInteger(9); break; case 2: if(Random(3) >= 2){ object o = GetFirstPC(); PrintInteger(2); } } }`);
     expect(nss.match(/break;/g)).toHaveLength(1);
+  });
+
+  test('a component read straight off a vector call is kept', () => {
+    const nss = roundTrip(`void main(){ float f = GetPosition(OBJECT_SELF).y; PrintFloat(f + GetPosition(GetFirstPC()).z); }`);
+    expect(nss).toMatch(/GetPosition\(OBJECT_SELF\)\.y/);
+    // The call's vector is reduced to its component in place, as the retail compiler does.
+    const ncs = Buffer.from(compile(`void main(){ PrintFloat(GetPosition(OBJECT_SELF).y); }`));
+    const destruct = ncs.indexOf(Buffer.from([0x21, 0x01, 0x00, 0x0c, 0x00, 0x04, 0x00, 0x04]));
+    expect(destruct).toBeGreaterThan(5);
+    expect(ncs[destruct - 5]).toBe(0x05);
+  });
+
+  test('locals after a retail || keep their slots', () => {
+    const nss = roundTrip(`void main(){ float s = 1.0; int n; float a; float b; vector v; if(GetIsObjectValid(OBJECT_SELF) || n <= 0){ n = 1; } v = GetPosition(OBJECT_SELF); v.y = 0.0; PrintVector(v, 0); n = 2; a = 1.0; b = 2.0; PrintFloat(a + b + s); }`);
+    expect(nss).not.toMatch(/\bstruct \w+/);
   });
 });

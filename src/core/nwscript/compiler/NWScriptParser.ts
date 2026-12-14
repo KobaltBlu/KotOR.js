@@ -1050,6 +1050,10 @@ export class NWScriptParser {
     if(semanticNode.left && typeof semanticNode.left == 'object'){
       semanticNode.left = this.parseASTStatement(semanticNode.left) as SemanticVariableReferenceNode;
       semanticNode.property_reference = this.getVariableByName(`${semanticNode.left.name}.${semanticNode.name}`) as SemanticStructPropertyNode;
+      // A component of any vector value (`GetPosition(o).x`), not only of a vector variable.
+      if(!semanticNode.property_reference && semanticNode.left.type !== 'variable_reference' && this.getValueDataType(semanticNode.left) === 'vector'){
+        semanticNode.property_reference = getVectorComponent(semanticNode.name) as SemanticStructPropertyNode;
+      }
       // // semanticNode.datatype = semanticNode.left?.variable_reference?.datatype;
       // semanticNode.is_global = semanticNode.left.is_global;
       // console.log('property', semanticNode, `${semanticNode.left.name}.${semanticNode.name}`, semanticNode.variable_reference);

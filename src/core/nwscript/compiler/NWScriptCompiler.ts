@@ -1103,6 +1103,12 @@ export class NWScriptCompiler {
       const propRef = statement.property_reference;
       const propOffset = propRef.offsetPointer;
       const propSize = this.getDataTypeStackLength(propRef.datatype);
+      // A component of a vector value that is not a variable: push the value, keep the component.
+      if(left.type !== 'variable_reference'){
+        buffers.push( this.compileStatement(left) as Uint8Array );
+        buffers.push( this.writeDESTRUCT( 12, propOffset, propSize ) );
+        return concatBuffers(buffers);
+      }
       // A vector component reads like a struct field of a 12-byte vector.
       const structDataLength = varRef.struct_reference?.structDataLength || this.getDataTypeStackLength(varRef.datatype) || 0;
       if(varRef.is_global){

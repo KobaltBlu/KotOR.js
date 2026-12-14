@@ -736,6 +736,7 @@ export class NWScriptControlNodeToASTConverter {
       ],
     ]);
     const queue: NWScriptBasicBlock[] = [func.entryBlock];
+    const fallThroughEntries = new Set<NWScriptBasicBlock>();
     while (queue.length > 0) {
       const block = queue.shift()!;
       let exit: FrameState | null = entries.get(block) ?? null;
@@ -751,6 +752,19 @@ export class NWScriptControlNodeToASTConverter {
         if (!current) {
           entries.set(successor, [...exit]);
           queue.push(successor);
+          continue;
+        }
+        // The retail `||` tests its left operand twice; the second test's jump can never be
+        // taken and arrives one slot short. When depths disagree, the fall-through edge holds.
+        if (current.length !== exit.length) {
+          const fallsThrough =
+            block.endInstruction.code !== OP_JMP &&
+            block.endInstruction.nextInstr?.address === successor.startInstruction.address;
+          if (fallsThrough && !fallThroughEntries.has(successor)) {
+            fallThroughEntries.add(successor);
+            entries.set(successor, [...exit]);
+            queue.push(successor);
+          }
           continue;
         }
         const merged = merge(current, exit);
