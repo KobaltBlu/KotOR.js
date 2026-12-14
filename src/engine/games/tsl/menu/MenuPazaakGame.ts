@@ -146,8 +146,6 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
 
   roundOffTexture = 'pz_rounds_off';
 
-  cardBackTexture = 'pcards_back_p';
-
   /** Plus/minus cards, the Tie Breaker and the ±1/±2 card can all flip. */
   isFlippableHandCard(cardId: number): boolean {
     return isFlippablePazaakCard(cardId, true);
