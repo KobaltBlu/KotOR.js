@@ -38,6 +38,7 @@ const ACTION_TABLE = [
   'vector GetPosition(object oTarget);',
   'void PrintFloat(float fFloat, int nWidth=18, int nDecimals=9);',
   'void PrintVector(vector vVector, int bPrepend);',
+  'void PrintObject(object oObject);',
 ].join('\n');
 
 const TYPE: Record<string, NWScriptDataType> = {
@@ -486,5 +487,21 @@ describe('decompiler round trips', () => {
     // A brace opening after a plain statement would be a nested scope.
     expect(nss).not.toMatch(/;\s*\n\s*\{/);
     roundTrip(`void main(){ int i; do { int a = Random(3); PrintInteger(a); i++; } while(i < 4); PrintInteger(i); }`);
+  });
+
+  test('a nested scope that ends a body is released apart from the body', () => {
+    expect(roundTrip(`void main(){ object o = GetFirstPC(); if(o != OBJECT_SELF){ return; } { object g = GetObjectByTag("G"); PrintObject(g); } }`))
+      .toMatch(/\{\s*object \w+ = GetObjectByTag\("G"\);\s*PrintObject\(\w+\);\s*\}\s*\}/);
+    roundTrip(`void main(){ int i = Random(3); if(i > 1){ int a = i; { int b = a + 1; PrintInteger(b); } } else { int c = i; { int d = c + 1; PrintInteger(d); } } PrintInteger(i); }`);
+    roundTrip(`void main(){ int i; while(i < 3){ i++; int a = i; { int b = a + 1; PrintInteger(b); } } }`);
+    // A routine's last release before returning drops its parameters, not a scope.
+    expect(roundTrip(`void f(object o){ PrintObject(o); int a = Random(4); if(!a){ a = 25; } int b = a; PrintInteger(b); } void main(){ f(OBJECT_SELF); }`))
+      .not.toMatch(/;\s*\n\s*\{/);
+  });
+
+  test('a loop whose update is written inside its body scope stays a while', () => {
+    const nss = roundTrip(`void main(){ object o = GetFirstPC(); int n = 1; while(GetIsObjectValid(o)){ { float f = IntToFloat(n); PrintFloat(f); n++; o = GetNextPC(); } } }`);
+    expect(nss).toMatch(/while/);
+    expect(nss).not.toMatch(/for \(/);
   });
 });

@@ -144,12 +144,12 @@ export class NWScriptControlNodeToASTConverter {
   }
 
   /** Per routine: address of each release that ends a nested scope, and the slots it frees. */
-  private scopeReleases: Map<NWScriptFunction, Map<number, number>> = new Map();
+  private scopeReleases: Map<NWScriptFunction, Map<number, { slots: number; beforeRelease: boolean }>> = new Map();
 
-  private scopeReleasesFor(func: NWScriptFunction): Array<{ address: number; slots: number }> | undefined {
+  private scopeReleasesFor(func: NWScriptFunction): NWScriptFunctionNode['scopeReleases'] {
     const releases = this.scopeReleases.get(func);
     if (!releases?.size) return undefined;
-    return [...releases].map(([address, slots]) => ({ address, slots })).sort((a, b) => a.address - b.address);
+    return [...releases].map(([address, release]) => ({ address, ...release })).sort((a, b) => a.address - b.address);
   }
 
   /** True when some JZ/JNZ in the script jumps to {@code address}. */
@@ -2463,7 +2463,14 @@ export class NWScriptControlNodeToASTConverter {
           if (offset < 0) {
             let releases = this.scopeReleases.get(functionContext);
             if (!releases) this.scopeReleases.set(functionContext, (releases = new Map()));
-            releases.set(instruction.address, -offset / 4);
+            // The release just before RETN in a routine with parameters drops those parameters;
+            // it belongs to no body.
+            const releasesParameters =
+              next.nextInstr?.code === OP_RETN && functionContext.parameters.length > 0;
+            releases.set(instruction.address, {
+              slots: -offset / 4,
+              beforeRelease: next.code === OP_MOVSP && !releasesParameters,
+            });
           }
         }
       }

@@ -122,9 +122,10 @@ export interface NWScriptFunctionNode extends NWScriptASTNode {
   entryBlock?: NWScriptBasicBlock;
   /**
    * Stack releases of locals that are followed by more code in the same body: where a nested
-   * `{ ... }` scope ends, and how many stack slots it frees.
+   * `{ ... }` scope ends, how many stack slots it frees, and whether the enclosing body's own
+   * release follows straight after.
    */
-  scopeReleases?: Array<{ address: number; slots: number }>;
+  scopeReleases?: Array<{ address: number; slots: number; beforeRelease: boolean }>;
 }
 
 /**

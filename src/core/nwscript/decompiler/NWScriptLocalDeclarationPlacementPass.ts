@@ -9,7 +9,7 @@ import {
   type NWScriptSwitchNode,
   type NWScriptVariableDeclarationNode,
 } from "@core/nwscript/decompiler/NWScriptAST";
-import { OP_JZ } from "@core/nwscript/NWScriptOPCodes";
+import { OP_JMP, OP_JZ } from "@core/nwscript/NWScriptOPCodes";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 
 /**
@@ -54,9 +54,10 @@ function wrapNestedScopes(func: NWScriptFunctionNode): void {
     const spot = locateRelease(func.body, release.address, -Infinity);
     const following = spot.block.statements[spot.index];
     if (
-      !following ||
-      following.type === NWScriptASTNodeType.BREAK ||
-      following.type === NWScriptASTNodeType.CONTINUE
+      // A scope closing a body is told apart by the body's own release coming straight after.
+      (!following && !release.beforeRelease) ||
+      following?.type === NWScriptASTNodeType.BREAK ||
+      following?.type === NWScriptASTNodeType.CONTINUE
     ) {
       continue;
     }
@@ -177,10 +178,37 @@ function addressRange(node: NWScriptASTNode): { min: number; max: number } | und
     }
   };
   visit(node);
-  // A loop also covers its increment and back edge, past the last statement of its body.
-  const loopEnd = (node as NWScriptASTNode & { loopEndAddress?: number }).loopEndAddress;
-  if (Number.isFinite(min) && loopEnd !== undefined) max = Math.max(max, loopEnd);
+  // A compound statement also covers the code after the last statement of its bodies (a loop's
+  // increment and back edge, the release of a branch's locals).
+  const end = structuralEndAddress(node);
+  if (Number.isFinite(min) && end !== undefined) max = Math.max(max, end);
   return Number.isFinite(min) ? { min, max } : undefined;
+}
+
+/** The last address a loop or an if covers, read from its jumps. */
+function structuralEndAddress(node: NWScriptASTNode): number | undefined {
+  if (
+    node.type === NWScriptASTNodeType.WHILE ||
+    node.type === NWScriptASTNodeType.DO_WHILE ||
+    node.type === NWScriptASTNodeType.FOR
+  ) {
+    return (node as NWScriptASTNode & { loopEndAddress?: number }).loopEndAddress;
+  }
+  if (node.type !== NWScriptASTNodeType.IF && node.type !== NWScriptASTNodeType.IF_ELSE) return undefined;
+  const branch = node.location?.startBlock?.endInstruction;
+  if (branch?.code !== OP_JZ || branch.offset === undefined || (branch.offset | 0) <= 0) return undefined;
+  const target = branch.address + (branch.offset | 0);
+  if (node.type === NWScriptASTNodeType.IF) return target - 1;
+  // The then body ends with the jump over the else; the else ends where that jump lands.
+  let instruction = branch.nextInstr;
+  for (let steps = 0; instruction && instruction.address < target && steps < 100000; steps += 1) {
+    if (instruction.nextInstr?.address === target) break;
+    instruction = instruction.nextInstr;
+  }
+  if (instruction?.code !== OP_JMP || instruction.offset === undefined || (instruction.offset | 0) <= 0) {
+    return undefined;
+  }
+  return instruction.address + (instruction.offset | 0) - 1;
 }
 
 /**

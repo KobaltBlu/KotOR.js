@@ -1768,6 +1768,14 @@ export class NWScriptControlStructureBuilder {
         return null;
       }
 
+      // A release of locals after the last statement, just before the jump back, means the
+      // statement was written inside the body's scope: a for releases the body first.
+      const backEdge = incrementBlock.endInstruction;
+      const beforeBackEdge = backEdge.code === OP_JMP ? backEdge.prevInstr : null;
+      if (beforeBackEdge?.code === OP_MOVSP && beforeBackEdge.prevInstr?.code === OP_MOVSP) {
+        return null;
+      }
+
       // Validate that init, condition, and increment reference the same variable
       // This reduces false positives (e.g., while loops with unrelated increments)
       if (!this.validateForLoopVariable(initBlock, whileLoop.headerBlock, incrementBlock)) {
