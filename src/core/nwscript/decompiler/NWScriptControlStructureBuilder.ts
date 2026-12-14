@@ -871,13 +871,13 @@ export class NWScriptControlStructureBuilder {
       for (const instr of b.instructions) {
         if (instr.code === OP_JMP && instr.offset !== undefined) {
           const t = this.cfg.getBlockForAddress(instr.address + toSignedInt32(instr.offset));
-          if (t && !otherArmEntries.has(t) && !stopBlocks.has(t) && !out.has(t)) {
+          if (t && !otherArmEntries.has(t) && !stopBlocks.has(t) && !out.has(t) && !this.isEpilogueTarget(b, t)) {
             queue.push(t);
           }
         }
       }
       for (const s of this.cfg.getIntraProceduralSuccessors(b, false)) {
-        if (otherArmEntries.has(s) || stopBlocks.has(s)) {
+        if (otherArmEntries.has(s) || stopBlocks.has(s) || this.isEpilogueTarget(b, s)) {
           continue;
         }
         if (!out.has(s)) {
@@ -886,6 +886,19 @@ export class NWScriptControlStructureBuilder {
       }
     }
     return out;
+  }
+
+  /**
+   * A return inside an arm jumps forward to the routine's epilogue (releases, then RETN). The
+   * epilogue belongs to the routine, not to the case.
+   */
+  private isEpilogueTarget(from: NWScriptBasicBlock, target: NWScriptBasicBlock): boolean {
+    const jump = from.endInstruction;
+    if (jump?.code !== OP_JMP || jump.offset === undefined || toSignedInt32(jump.offset) <= jump.instructionSize) {
+      return false;
+    }
+    if (this.cfg.getBlockForAddress(jump.address + toSignedInt32(jump.offset)) !== target) return false;
+    return this.cleanupLeadsToRetn(target);
   }
 
   /** True if any {@code OP_JMP} along one switch arm reaches {@code target} (multi-block cases). */

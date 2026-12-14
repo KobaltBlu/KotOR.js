@@ -39,6 +39,7 @@ const ACTION_TABLE = [
   'void PrintFloat(float fFloat, int nWidth=18, int nDecimals=9);',
   'void PrintVector(vector vVector, int bPrepend);',
   'void PrintObject(object oObject);',
+  'int GetGlobalNumber(string sIdentifier);',
 ].join('\n');
 
 const TYPE: Record<string, NWScriptDataType> = {
@@ -515,5 +516,10 @@ describe('decompiler round trips', () => {
       .toMatch(/break;\s*\w+ = \w+;\s*\}/);
     roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: PrintInteger(1); break; PrintInteger(9); case 2: PrintInteger(2); break; } }`);
     roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: Random(2); break; PrintInteger(9); } }`);
+  });
+
+  test('a case that returns does not take in the routine epilogue', () => {
+    const nss = roundTrip(`int StartingConditional(){ int n = Random(9); switch(n){ case 1: if(GetGlobalNumber("A") == 1){ return 1; } case 3: if(GetGlobalNumber("B") == 1){ return 1; } case 4: if(GetGlobalNumber("C") == 1){ return 1; } } return 0; }`);
+    expect(nss).not.toMatch(/return;/);
   });
 });
