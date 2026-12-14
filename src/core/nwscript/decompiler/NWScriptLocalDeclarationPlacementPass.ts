@@ -1,4 +1,5 @@
 import {
+  NWScriptAST,
   NWScriptASTNodeType,
   type NWScriptASTNode,
   type NWScriptAssignmentNode,
@@ -9,6 +10,7 @@ import {
   type NWScriptVariableDeclarationNode,
 } from "@core/nwscript/decompiler/NWScriptAST";
 import { OP_JZ } from "@core/nwscript/NWScriptOPCodes";
+import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 
 /**
  * Place each local declaration where its storage is reserved.
@@ -21,6 +23,7 @@ import { OP_JZ } from "@core/nwscript/NWScriptOPCodes";
  * to the same code).
  */
 export function placeLocalDeclarations(func: NWScriptFunctionNode): boolean {
+  wrapNestedScopes(func);
   const remaining: NWScriptVariableDeclarationNode[] = [];
   const placed: NWScriptVariableDeclarationNode[] = [];
   for (const declaration of func.locals) {
@@ -35,6 +38,93 @@ export function placeLocalDeclarations(func: NWScriptFunctionNode): boolean {
   func.locals = remaining;
   foldAdjacentInitializers(func.body, new Set(placed));
   return true;
+}
+
+/**
+ * Rebuild each nested `{ ... }` scope. A release of locals with more code after it in the same
+ * body frees the locals declared last at that level; the statements from the first of them up to
+ * the release become a block of their own, so the declarations land inside it and the compiler
+ * releases them at the same point again.
+ */
+function wrapNestedScopes(func: NWScriptFunctionNode): void {
+  const releases = func.scopeReleases;
+  if (!releases?.length) return;
+  const released = new Set<NWScriptVariableDeclarationNode>();
+  for (const release of releases) {
+    const spot = locateRelease(func.body, release.address, -Infinity);
+    const following = spot.block.statements[spot.index];
+    if (
+      !following ||
+      following.type === NWScriptASTNodeType.BREAK ||
+      following.type === NWScriptASTNodeType.CONTINUE
+    ) {
+      continue;
+    }
+    // Bodies of compound statements at this level hold locals of their own.
+    const nestedBodies: Array<{ start: number; max: number }> = [];
+    for (const statement of spot.block.statements) {
+      const range = addressRange(statement);
+      const start = childBlocks(statement).length ? bodyStartAddress(statement) : undefined;
+      if (range && start !== undefined) nestedBodies.push({ start, max: range.max });
+    }
+    const candidates = func.locals
+      .filter(declaration => {
+        const address = declaration.location?.startAddress;
+        return (
+          address !== undefined &&
+          address > spot.lower &&
+          address < release.address &&
+          !released.has(declaration) &&
+          !nestedBodies.some(body => address > body.start && address <= body.max)
+        );
+      })
+      .sort((a, b) => (a.location!.startAddress as number) - (b.location!.startAddress as number));
+    const picked: NWScriptVariableDeclarationNode[] = [];
+    let slots = 0;
+    while (slots < release.slots && candidates.length) {
+      const declaration = candidates.pop() as NWScriptVariableDeclarationNode;
+      if (declaration.structName) break;
+      slots += declaration.dataType === NWScriptDataType.VECTOR ? 3 : 1;
+      picked.push(declaration);
+    }
+    if (slots !== release.slots || picked.length === 0 || picked.some(d => d.structName)) continue;
+    const first = Math.min(...picked.map(d => d.location!.startAddress as number));
+    let start = spot.index;
+    while (start > 0) {
+      const range = addressRange(spot.block.statements[start - 1]);
+      if (range && range.min < first) break;
+      start -= 1;
+    }
+    const inner = NWScriptAST.createBlock(spot.block.statements.splice(start, spot.index - start));
+    inner.explicitScope = true;
+    inner.location = { startAddress: first, endAddress: release.address };
+    spot.block.statements.splice(start, 0, inner);
+    spot.block.children = [...spot.block.statements];
+    for (const declaration of picked) released.add(declaration);
+  }
+}
+
+/**
+ * The body a release at {@code address} sits in, the index of the first statement after it, and
+ * the address that body's own code starts after.
+ */
+function locateRelease(
+  block: NWScriptBlockNode,
+  address: number,
+  lower: number
+): { block: NWScriptBlockNode; index: number; lower: number } {
+  for (let index = 0; index < block.statements.length; index += 1) {
+    const statement = block.statements[index];
+    const range = addressRange(statement);
+    if (!range) continue;
+    const blocks = childBlocks(statement);
+    const bodyStart = blocks.length ? bodyStartAddress(statement) : undefined;
+    if (blocks.length && bodyStart !== undefined && address > bodyStart && address <= range.max) {
+      return locateRelease(childForAddress(statement, blocks, address), address, bodyStart);
+    }
+    if (range.min > address) return { block, index, lower };
+  }
+  return { block, index: block.statements.length, lower };
 }
 
 /** Child blocks of a compound statement, in source order. */
@@ -87,6 +177,9 @@ function addressRange(node: NWScriptASTNode): { min: number; max: number } | und
     }
   };
   visit(node);
+  // A loop also covers its increment and back edge, past the last statement of its body.
+  const loopEnd = (node as NWScriptASTNode & { loopEndAddress?: number }).loopEndAddress;
+  if (Number.isFinite(min) && loopEnd !== undefined) max = Math.max(max, loopEnd);
   return Number.isFinite(min) ? { min, max } : undefined;
 }
 
@@ -95,6 +188,11 @@ function addressRange(node: NWScriptASTNode): { min: number; max: number } | und
  * end of its header. A reservation before it belongs before the statement.
  */
 function bodyStartAddress(node: NWScriptASTNode): number | undefined {
+  if (node.type === NWScriptASTNodeType.BLOCK) {
+    // A nested scope starts with its first reservation.
+    const start = node.location?.startAddress;
+    return start === undefined ? undefined : start - 1;
+  }
   if (node.type === NWScriptASTNodeType.DO_WHILE) {
     // The body starts at the loop's first instruction, which may be one of its own reservations.
     const loopStart = (node as NWScriptDoWhileNode).loopStartAddress;
@@ -165,7 +263,7 @@ function foldAdjacentInitializers(
   for (let index = 0; index < block.statements.length; index += 1) {
     const statement = block.statements[index];
     for (const child of childBlocks(statement)) {
-      if (child !== statement) foldAdjacentInitializers(child, placed);
+      foldAdjacentInitializers(child, placed);
     }
     kept.push(statement);
     const declaration = statement as NWScriptVariableDeclarationNode;

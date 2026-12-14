@@ -470,4 +470,21 @@ describe('decompiler round trips', () => {
     const nss = roundTrip(`void main(){ float s = 1.0; int n; float a; float b; vector v; if(GetIsObjectValid(OBJECT_SELF) || n <= 0){ n = 1; } v = GetPosition(OBJECT_SELF); v.y = 0.0; PrintVector(v, 0); n = 2; a = 1.0; b = 2.0; PrintFloat(a + b + s); }`);
     expect(nss).not.toMatch(/\bstruct \w+/);
   });
+
+  test('a nested scope written inside a body keeps its braces', () => {
+    expect(roundTrip(`void main(){ int i = Random(3); { string s = IntToString(i); PrintString(s); } PrintInteger(i); }`))
+      .toMatch(/\{\s*string \w+ = IntToString\(\w+\);\s*PrintString\(\w+\);\s*\}\s*PrintInteger/);
+    expect(roundTrip(`void main(){ int i; while(i < 23){ { string s = IntToString(i); PrintString(s); } i = i + 2; } }`))
+      .toMatch(/while[^{]*\{\s*\{\s*string/);
+    roundTrip(`void main(){ int i = Random(3); { int a = i + 1; { float f = IntToFloat(a); PrintFloat(f); } PrintInteger(a); } PrintInteger(i); }`);
+    roundTrip(`void main(){ int i = Random(3); { int a = i + 1; PrintInteger(a); } { vector v = GetPosition(OBJECT_SELF); PrintVector(v, 0); } while(i < 5){ i++; } }`);
+    roundTrip(`int F(int n){ int r = n; { int t = n * 2; r = r + t; } return r; } void main(){ PrintInteger(F(3)); }`);
+  });
+
+  test('locals at the end of a loop body are not taken for a nested scope', () => {
+    const nss = roundTrip(`int StartingConditional(){ int n = Random(3) + 1; int i; int t = 0; for(i = 2; i <= n; i++){ int p = Random(i); switch(p){ case 0: t = t + 1; break; case 1: t = t + 2; break; } } if(t > 0){ return 1; } return 0; }`);
+    // A brace opening after a plain statement would be a nested scope.
+    expect(nss).not.toMatch(/;\s*\n\s*\{/);
+    roundTrip(`void main(){ int i; do { int a = Random(3); PrintInteger(a); i++; } while(i < 4); PrintInteger(i); }`);
+  });
 });

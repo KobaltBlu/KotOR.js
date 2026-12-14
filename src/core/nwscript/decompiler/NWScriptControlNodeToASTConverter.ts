@@ -121,6 +121,37 @@ export class NWScriptControlNodeToASTConverter {
 
   private conditionalJumpTargetAddresses: Set<number> | null = null;
 
+  private forwardJumpTargetAddresses: Set<number> | null = null;
+
+  /**
+   * True when a jump placed before {@code address} lands on it: the join after an if or a loop.
+   * A loop head is reached only by its back edge, from below.
+   */
+  private isForwardJumpTarget(address: number): boolean {
+    if (!this.forwardJumpTargetAddresses) {
+      this.forwardJumpTargetAddresses = new Set();
+      for (const instruction of this.cfg.script.instructions.values()) {
+        if (
+          (instruction.code === OP_JZ || instruction.code === OP_JNZ || instruction.code === OP_JMP) &&
+          instruction.offset !== undefined &&
+          toSignedInt32(instruction.offset) > 0
+        ) {
+          this.forwardJumpTargetAddresses.add(instruction.address + toSignedInt32(instruction.offset));
+        }
+      }
+    }
+    return this.forwardJumpTargetAddresses.has(address);
+  }
+
+  /** Per routine: address of each release that ends a nested scope, and the slots it frees. */
+  private scopeReleases: Map<NWScriptFunction, Map<number, number>> = new Map();
+
+  private scopeReleasesFor(func: NWScriptFunction): Array<{ address: number; slots: number }> | undefined {
+    const releases = this.scopeReleases.get(func);
+    if (!releases?.size) return undefined;
+    return [...releases].map(([address, slots]) => ({ address, slots })).sort((a, b) => a.address - b.address);
+  }
+
   /** True when some JZ/JNZ in the script jumps to {@code address}. */
   private isConditionalJumpTarget(address: number): boolean {
     if (!this.conditionalJumpTargetAddresses) {
@@ -2383,6 +2414,7 @@ export class NWScriptControlNodeToASTConverter {
       ) {
         // A variable copied and dropped straight away is a statement of its own (most often the
         // init of `for (i; ...)`), not the release of a local.
+        let droppedStatement = false;
         const droppedCopy =
           (instruction.prevInstr?.code === OP_CPTOPSP || instruction.prevInstr?.code === OP_CPTOPBP) &&
           toSignedInt32(instruction.offset ?? 0) === -4;
@@ -2411,6 +2443,27 @@ export class NWScriptControlNodeToASTConverter {
               instruction.address,
               block
             ));
+            droppedStatement = true;
+          }
+        }
+        // Locals released with more straight-line code after them (not a jump, not a branch
+        // landing, not the epilogue) end a nested `{ ... }` scope.
+        if (
+          !droppedStatement &&
+          !droppedCopy &&
+          !droppedOperator &&
+          functionContext !== null &&
+          next !== undefined &&
+          next !== null &&
+          next.code !== OP_JMP &&
+          next.code !== OP_RETN &&
+          !this.isForwardJumpTarget(next.address)
+        ) {
+          const offset = toSignedInt32(instruction.offset ?? 0);
+          if (offset < 0) {
+            let releases = this.scopeReleases.get(functionContext);
+            if (!releases) this.scopeReleases.set(functionContext, (releases = new Map()));
+            releases.set(instruction.address, -offset / 4);
           }
         }
       }
@@ -3125,7 +3178,18 @@ export class NWScriptControlNodeToASTConverter {
 
     this.restoreControlFlowJoin([loopEntry, bodyExit!], 'while loop join', loopEntry);
 
-    return NWScriptAST.createWhile(condition, body, headerBlock);
+    const whileNode = NWScriptAST.createWhile(condition, body, headerBlock);
+    whileNode.loopEndAddress = this.loopEndAddress(node);
+    return whileNode;
+  }
+
+  /** The last address inside a loop: just before the block its exit jumps to. */
+  private loopEndAddress(node: ForNode | WhileNode | DoWhileNode): number | undefined {
+    // Only when the loop closes right before its exit, with a jump back to its start.
+    const last = node.loopExitBlock?.startInstruction?.prevInstr;
+    if (!last || last.offset === undefined || toSignedInt32(last.offset) >= 0) return undefined;
+    if (last.code !== OP_JMP && last.code !== OP_JZ && last.code !== OP_JNZ) return undefined;
+    return last.address;
   }
 
   /**
@@ -3164,6 +3228,7 @@ export class NWScriptControlNodeToASTConverter {
     // Note: createDoWhile signature is: (body, condition, headerBlock?)
     const doWhile = NWScriptAST.createDoWhile(body, condition, headerBlock);
     if (node.loopHeaderBlock) doWhile.loopStartAddress = node.loopHeaderBlock.startInstruction.address;
+    doWhile.loopEndAddress = this.loopEndAddress(node);
     return doWhile;
   }
 
@@ -3206,7 +3271,9 @@ export class NWScriptControlNodeToASTConverter {
       increment.statements = increment.statements.slice(-1);
     }
 
-    return NWScriptAST.createFor(body, init, condition, increment, headerBlock);
+    const forNode = NWScriptAST.createFor(body, init, condition, increment, headerBlock);
+    forNode.loopEndAddress = this.loopEndAddress(node);
+    return forNode;
   }
 
   /** Execute every block in a split short-circuit condition and read the final branch value. */
@@ -4477,6 +4544,7 @@ export class NWScriptControlNodeToASTConverter {
           endAddress: endInstr.address + (endInstr.instructionSize ?? 0),
         });
       }
+      mainNode.scopeReleases = this.scopeReleasesFor(mainFunction);
       if (mainFunction.returnStructureFieldTypes) {
         mainNode.returnStructName = this.getStructureTypeName(
           mainFunction.returnStructureFieldTypes
@@ -4520,6 +4588,7 @@ export class NWScriptControlNodeToASTConverter {
             endAddress: endInstr.address + (endInstr.instructionSize ?? 0),
           });
         }
+        functionNode.scopeReleases = this.scopeReleasesFor(func);
         if (func.returnStructureFieldTypes) {
           functionNode.returnStructName = this.getStructureTypeName(
             func.returnStructureFieldTypes

@@ -236,6 +236,13 @@ export class NWScriptASTCodeGenerator {
         return [];
 
       case NWScriptASTNodeType.BLOCK:
+        if ((node as NWScriptBlockNode).explicitScope) {
+          return this.withLeadingAddress([
+            { text: '{' },
+            ...this.nestMapped(this.generateBlock(node as NWScriptBlockNode), true),
+            { text: '}' },
+          ], address);
+        }
         return this.generateBlock(node as NWScriptBlockNode);
 
       case NWScriptASTNodeType.SWITCH_CASE:
