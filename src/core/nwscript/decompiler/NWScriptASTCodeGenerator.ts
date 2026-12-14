@@ -236,6 +236,13 @@ export class NWScriptASTCodeGenerator {
         return [];
 
       case NWScriptASTNodeType.BLOCK:
+        if ((node as NWScriptBlockNode).explicitScope) {
+          return this.withLeadingAddress([
+            { text: '{' },
+            ...this.nestMapped(this.generateBlock(node as NWScriptBlockNode), true),
+            { text: '}' },
+          ], address);
+        }
         return this.generateBlock(node as NWScriptBlockNode);
 
       case NWScriptASTNodeType.SWITCH_CASE:
@@ -383,6 +390,7 @@ export class NWScriptASTCodeGenerator {
       lines.push(...this.generateCaseBody(defaultCase.body));
     };
     const defaultAfter = switchNode.defaultCase ? switchNode.defaultAfterCase : undefined;
+    if (defaultAfter === -1) writeDefault(switchNode.defaultCase!);
     switchNode.cases.forEach((c, index) => {
       lines.push({
         text: `${this.indentString}case ${c.value.toNSS()}:`,
@@ -406,15 +414,17 @@ export class NWScriptASTCodeGenerator {
   private generateCaseBody(body: NWScriptBlockNode): MappedNssLine[] {
     const declares = body.statements.some(statement => statement.type === NWScriptASTNodeType.VARIABLE_DECLARATION);
     if (!declares) return this.nestMapped(this.nestMapped(this.generateBlock(body)));
-    const statements = [...body.statements];
-    const last = statements[statements.length - 1] as NWScriptBreakNode | undefined;
-    const trailingBreak = last?.type === NWScriptASTNodeType.BREAK && !last.insideScope ? statements.pop() : undefined;
+    // The scope ends at the case's break; anything written after it is dead code outside the braces.
+    const breakIndex = body.statements.findIndex(statement =>
+      statement.type === NWScriptASTNodeType.BREAK && !(statement as NWScriptBreakNode).insideScope);
+    const statements = breakIndex < 0 ? [...body.statements] : body.statements.slice(0, breakIndex);
+    const afterScope = breakIndex < 0 ? [] : body.statements.slice(breakIndex);
     const scoped: NWScriptBlockNode = { ...body, statements, children: statements };
     const lines: MappedNssLine[] = [
       { text: '{' },
       ...this.nestMapped(this.generateBlock(scoped)),
       { text: '}' },
-      ...(trailingBreak ? this.generateStatement(trailingBreak) : []),
+      ...afterScope.flatMap(statement => this.generateStatement(statement)),
     ];
     return this.nestMapped(this.nestMapped(lines));
   }

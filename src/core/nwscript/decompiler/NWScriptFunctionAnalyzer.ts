@@ -400,7 +400,7 @@ export class NWScriptFunctionAnalyzer {
       name: functionName,
       entryBlock: entryBlock,
       returnBlock: returnBlock,
-      bodyBlocks: bodyBlocks,
+      bodyBlocks: [...bodyBlocks, ...this.deadBlocksWithin(bodyBlocks)],
       parameters: parameters,
       returnType: returnType,
       isMain: true,
@@ -488,7 +488,7 @@ export class NWScriptFunctionAnalyzer {
       name: functionName,
       entryBlock: entryBlock,
       returnBlock: returnBlock,
-      bodyBlocks: bodyBlocks,
+      bodyBlocks: [...bodyBlocks, ...this.deadBlocksWithin(bodyBlocks)],
       parameters: parameters,
       returnType: returnType,
       returnStackSlots: returnStructureFieldTypes?.length,
@@ -510,6 +510,23 @@ export class NWScriptFunctionAnalyzer {
       }
     }
     return null;
+  }
+
+  /**
+   * Code written after a return is compiled in place but nothing reaches it. It still belongs to
+   * the routine (its locals are the routine's), so the blocks inside the body's span join it.
+   */
+  private deadBlocksWithin(bodyBlocks: NWScriptBasicBlock[]): NWScriptBasicBlock[] {
+    if (bodyBlocks.length === 0) return [];
+    const body = new Set(bodyBlocks);
+    const start = Math.min(...bodyBlocks.map(block => block.startInstruction.address));
+    const end = Math.max(...bodyBlocks.map(block => block.endInstruction.address));
+    return Array.from(this.cfg.blocks.values()).filter(block =>
+      block.isUnreachable &&
+      !body.has(block) &&
+      block.startInstruction.address > start &&
+      block.startInstruction.address < end
+    );
   }
 
   /**
@@ -1659,7 +1676,26 @@ export class NWScriptFunctionAnalyzer {
       ) {
         continue;
       }
-      return instruction.code === OP_JMP || instruction.code === OP_RETN;
+      if (instruction.code === OP_RETN) return true;
+      // A return jumps to the epilogue; any other jump (past an else, back to a loop) follows an
+      // ordinary assignment.
+      return instruction.code === OP_JMP && this.jumpReachesRetnThroughCleanup(instruction);
+    }
+    return false;
+  }
+
+  /** True when a jump lands on stack releases (and further jumps) that end at RETN. */
+  private jumpReachesRetnThroughCleanup(jump: NWScriptInstruction): boolean {
+    let current: NWScriptInstruction | undefined = jump;
+    for (let steps = 0; current && steps < 16; steps += 1) {
+      if (current.code === OP_JMP) {
+        if (current.offset === undefined) return false;
+        current = this.cfg.script.instructions.get(current.address + toSignedInt32(current.offset));
+        continue;
+      }
+      if (current.code === OP_RETN) return true;
+      if (current.code !== OP_MOVSP && current.code !== OP_RESTOREBP && current.code !== OP_NOP) return false;
+      current = current.nextInstr ?? undefined;
     }
     return false;
   }

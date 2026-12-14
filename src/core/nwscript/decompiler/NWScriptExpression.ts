@@ -53,6 +53,30 @@ function float32Candidate(f: number, significant: number): string {
   return candidate;
 }
 
+/** Decimal text with {@code places} fraction digits for the integer {@code scaled} / 10^places. */
+function scaledDecimalText(scaled: bigint, places: number): string {
+  const negative = scaled < 0n;
+  let digits = (negative ? -scaled : scaled).toString().padStart(places + 1, "0");
+  digits = `${digits.slice(0, digits.length - places)}.${digits.slice(digits.length - places)}`;
+  digits = digits.replace(/(\.\d*?)0+$/, "$1");
+  if (digits.endsWith(".")) digits += "0";
+  return negative ? `-${digits}` : digits;
+}
+
+function nearbyDigitByDigitLiteral(f: number): string | undefined {
+  if (Math.abs(f) >= 1e9) return undefined;
+  for (let places = 1; places <= 12; places++) {
+    const base = BigInt(Math.round(f * 10 ** places));
+    for (let step = 0; step <= 6; step++) {
+      for (const delta of step === 0 ? [0n] : [BigInt(-step), BigInt(step)]) {
+        const candidate = scaledDecimalText(base + delta, places);
+        if (digitByDigitFloat(candidate) === f) return candidate;
+      }
+    }
+  }
+  return undefined;
+}
+
 function formatFloat32NssLiteral(n: number): string {
   const f = Math.fround(n);
   if (!Number.isFinite(f)) {
@@ -68,6 +92,12 @@ function formatFloat32NssLiteral(n: number): string {
     if (digitByDigitFloat(candidate) === f) {
       return candidate;
     }
+  }
+  // Some floats are not the digit-by-digit reading of any rounded decimal (the nearest float to
+  // 0.93 is one): look a few steps either side of the rounded value at each length.
+  const nearby = nearbyDigitByDigitLiteral(f);
+  if (nearby) {
+    return nearby;
   }
   for (let significant = 1; significant <= 9; significant++) {
     const candidate = float32Candidate(f, significant);

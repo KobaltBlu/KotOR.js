@@ -35,6 +35,8 @@ export interface BasicBlockNode {
   block: NWScriptBasicBlock;
   /** The terminal JMP is the loop's structural latch, not a source-level continue. */
   suppressTerminalLoopJump?: boolean;
+  /** A dead jump to the end of the switch written after a case's break: a second `break;`. */
+  deadBreak?: boolean;
 }
 
 /**
@@ -107,7 +109,7 @@ export interface SwitchNode {
   discriminantInstruction?: NWScriptInstruction;
   cases: SwitchCase[]; // Case blocks
   defaultCase: ControlNode | null; // Default case
-  /** `case N: default:` sharing a body: default is written right after cases[defaultAfterCase]. */
+  /** Default is written right after cases[defaultAfterCase] (-1: before every case): `case N: default:` sharing a body, or a default written before later cases. */
   defaultAfterCase?: number;
   /** Merge / cleanup after dispatch — break in switch jumps here */
   switchExitBlock?: NWScriptBasicBlock;
@@ -220,6 +222,8 @@ export class NWScriptControlStructureBuilder {
   private shortCircuitCovering: Map<NWScriptBasicBlock, NWScriptShortCircuitRegion> = new Map();
   private lastProcedure: Procedure | null = null;
   /** Successful/failed switch probes keyed by header. Includes {@code null} misses. */
+  /** Unreachable blocks being structured as dead code; structures may use them as ordinary blocks. */
+  private deadRegion: Set<NWScriptBasicBlock> | null = null;
   private switchIdentifyCache: Map<NWScriptBasicBlock, NWScriptControlStructure | null> = new Map();
   /** ControlNode trees keyed by procedure entry so each subroutine is structured once. */
   private procedureTreeCache: Map<NWScriptBasicBlock, ControlNode> = new Map();
@@ -871,13 +875,13 @@ export class NWScriptControlStructureBuilder {
       for (const instr of b.instructions) {
         if (instr.code === OP_JMP && instr.offset !== undefined) {
           const t = this.cfg.getBlockForAddress(instr.address + toSignedInt32(instr.offset));
-          if (t && !otherArmEntries.has(t) && !stopBlocks.has(t) && !out.has(t)) {
+          if (t && !otherArmEntries.has(t) && !stopBlocks.has(t) && !out.has(t) && !this.isEpilogueTarget(b, t)) {
             queue.push(t);
           }
         }
       }
       for (const s of this.cfg.getIntraProceduralSuccessors(b, false)) {
-        if (otherArmEntries.has(s) || stopBlocks.has(s)) {
+        if (otherArmEntries.has(s) || stopBlocks.has(s) || this.isEpilogueTarget(b, s)) {
           continue;
         }
         if (!out.has(s)) {
@@ -886,6 +890,19 @@ export class NWScriptControlStructureBuilder {
       }
     }
     return out;
+  }
+
+  /**
+   * A return inside an arm jumps forward to the routine's epilogue (releases, then RETN). The
+   * epilogue belongs to the routine, not to the case.
+   */
+  private isEpilogueTarget(from: NWScriptBasicBlock, target: NWScriptBasicBlock): boolean {
+    const jump = from.endInstruction;
+    if (jump?.code !== OP_JMP || jump.offset === undefined || toSignedInt32(jump.offset) <= jump.instructionSize) {
+      return false;
+    }
+    if (this.cfg.getBlockForAddress(jump.address + toSignedInt32(jump.offset)) !== target) return false;
+    return this.cleanupLeadsToRetn(target);
   }
 
   /** True if any {@code OP_JMP} along one switch arm reaches {@code target} (multi-block cases). */
@@ -1319,8 +1336,13 @@ export class NWScriptControlStructureBuilder {
     const jnz = instructions[branchIdx];
     const jmp = instructions[branchIdx + 1];
     if (copy?.code !== OP_CPTOPSP || copy.offset === undefined || toSignedInt32(copy.offset) !== -4) return false;
-    if (jmp?.code !== OP_JMP || jnz.offset === undefined) return false;
-    return jnz.address + toSignedInt32(jnz.offset) === jmp.address + jmp.instructionSize;
+    if (jmp?.code !== OP_JMP || jnz.offset === undefined || jmp.offset === undefined) return false;
+    const afterJmp = jmp.address + jmp.instructionSize;
+    const caseTarget = jnz.address + toSignedInt32(jnz.offset);
+    if (caseTarget === afterJmp) return true;
+    // `default:` written first: the JMP lands on the default arm right after it and the case
+    // sits further on.
+    return jmp.address + toSignedInt32(jmp.offset) === afterJmp && caseTarget > afterJmp;
   }
 
   private isSwitchDispatchContinuation(block: NWScriptBasicBlock): boolean {
@@ -1531,6 +1553,15 @@ export class NWScriptControlStructureBuilder {
       return Array.from(exitCandidates)[0];
     }
 
+    // A default written before a case is an arm, not the end. The end is the value drop past the
+    // last arm that a break reaches.
+    if (defaultBlock && defaultBlock.startInstruction.address < lastArmStart) {
+      const pastLastArm = Array.from(armsByCleanup.keys())
+        .filter(target => target.startInstruction.address > lastArmStart)
+        .sort((a, b) => b.startInstruction.address - a.startInstruction.address)[0];
+      if (pastLastArm) return pastLastArm;
+    }
+
     // If default exists and is different from cases, use it as exit
     if (defaultBlock && !caseBlocks.includes(defaultBlock)) {
       return defaultBlock;
@@ -1671,7 +1702,7 @@ export class NWScriptControlStructureBuilder {
     const bodyBlocks = Array.from(naturalLoop)
       .filter(candidate =>
         !conditionSet.has(candidate) &&
-        !candidate.isUnreachable &&
+        !this.isDeadOutsideRegion(candidate) &&
         !isPureLatch(candidate)
       )
       .sort((left, right) => left.startInstruction.address - right.startInstruction.address);
@@ -1765,6 +1796,14 @@ export class NWScriptControlStructureBuilder {
       const incrementSuccs = this.cfg.getIntraProceduralSuccessors(incrementBlock, false);
       if (!incrementSuccs.includes(whileLoop.headerBlock)) {
         // Increment block doesn't connect back to header - not a for loop
+        return null;
+      }
+
+      // A release of locals after the last statement, just before the jump back, means the
+      // statement was written inside the body's scope: a for releases the body first.
+      const backEdge = incrementBlock.endInstruction;
+      const beforeBackEdge = backEdge.code === OP_JMP ? backEdge.prevInstr : null;
+      if (beforeBackEdge?.code === OP_MOVSP && beforeBackEdge.prevInstr?.code === OP_MOVSP) {
         return null;
       }
 
@@ -1962,7 +2001,7 @@ export class NWScriptControlStructureBuilder {
       }
 
       // Skip unreachable blocks
-      if (current.isUnreachable) {
+      if (this.isDeadOutsideRegion(current)) {
         continue;
       }
 
@@ -2066,7 +2105,7 @@ export class NWScriptControlStructureBuilder {
       }
 
       visited.add(current);
-      if (current.isLoopBody && !current.isUnreachable) {
+      if (current.isLoopBody && !this.isDeadOutsideRegion(current)) {
         bodyBlocks.push(current);
       }
 
@@ -2448,6 +2487,10 @@ export class NWScriptControlStructureBuilder {
 
     // No structure found, return basic block node
     processed.add(block);
+    const deadRegion = this.structuredDeadCodeAfterReturn(block, procedure, processed);
+    if (deadRegion) {
+      return { type: 'sequence', nodes: [{ type: 'basic_block', block }, deadRegion] };
+    }
     const deadAfterReturn = this.deadCodeAfterReturn(block, processed);
     if (deadAfterReturn.length > 0) {
       return {
@@ -2476,6 +2519,51 @@ export class NWScriptControlStructureBuilder {
   }
 
   /**
+   * Code written after a `return` that branches (`return; if (n > 0) { ... }`): every block from
+   * the one after the return's jump up to the epilogue that the dead code reaches, structured like
+   * a routine of its own.
+   */
+  private structuredDeadCodeAfterReturn(
+    block: NWScriptBasicBlock,
+    procedure: Procedure,
+    processed: Set<NWScriptBasicBlock>
+  ): ControlNode | null {
+    const jump = block.endInstruction;
+    if (jump?.code !== OP_JMP || jump.offset === undefined || !jump.nextInstr) return null;
+    if (toSignedInt32(jump.offset) === jump.instructionSize) return null;
+    const epilogue = this.cfg.getBlockForAddress(jump.address + toSignedInt32(jump.offset));
+    if (!epilogue || !this.cleanupLeadsToRetn(epilogue)) return null;
+    const entry = this.cfg.instructionToBlock.get(jump.nextInstr.address);
+    if (!entry?.isUnreachable || processed.has(entry)) return null;
+    const end = epilogue.startInstruction.address;
+    const region = new Set<NWScriptBasicBlock>();
+    const queue = [entry];
+    while (queue.length) {
+      const current = queue.pop()!;
+      const address = current.startInstruction.address;
+      if (region.has(current) || processed.has(current) || !current.isUnreachable) continue;
+      if (address <= jump.address || address >= end) continue;
+      region.add(current);
+      for (const successor of this.cfg.getIntraProceduralSuccessors(current, false)) queue.push(successor);
+    }
+    const branches = Array.from(region).some(candidate =>
+      candidate.endInstruction.code === OP_JZ || candidate.endInstruction.code === OP_JNZ);
+    if (!branches) return null;
+    const mini: Procedure = { entry, blocks: region, exitBlocks: procedure.exitBlocks };
+    const outer = this.deadRegion;
+    this.deadRegion = new Set([...(outer ?? []), ...region]);
+    try {
+      return this.buildSequenceNode(Array.from(region), mini, processed);
+    } finally {
+      this.deadRegion = outer;
+    }
+  }
+
+  private isDeadOutsideRegion(block: NWScriptBasicBlock): boolean {
+    return block.isUnreachable && !this.deadRegion?.has(block);
+  }
+
+  /**
    * When both arms of an if/else return, the code after it is still compiled (`return t;` written
    * after the branch). It is unreachable, so procedure discovery never collects it; follow it from
    * the merge through the unreachable blocks that carry statements.
@@ -2490,6 +2578,48 @@ export class NWScriptControlStructureBuilder {
       return tail;
     }
     return this.collectDeadTail(current, processed);
+  }
+
+  /**
+   * Statements written after a case's `break` are still compiled, between its jump to the end of
+   * the switch and the next arm. Nothing reaches them; keep them in the case after the break.
+   */
+  private withDeadCodeAfterBreak(
+    body: ControlNode,
+    armBlocks: NWScriptBasicBlock[],
+    exitBlock: NWScriptBasicBlock | null | undefined,
+    processed: Set<NWScriptBasicBlock>
+  ): ControlNode {
+    if (!exitBlock) return body;
+    const exitAddress = exitBlock.startInstruction.address;
+    let breakJump: NWScriptInstruction | undefined;
+    for (const block of armBlocks) {
+      const jump = block.endInstruction;
+      if (jump?.code !== OP_JMP || jump.offset === undefined) continue;
+      if (jump.address + toSignedInt32(jump.offset) !== exitAddress) continue;
+      if (!breakJump || jump.address > breakJump.address) breakJump = jump;
+    }
+    if (!breakJump?.nextInstr || breakJump.nextInstr.address >= exitAddress) return body;
+    const next = this.cfg.instructionToBlock.get(breakJump.nextInstr.address);
+    if (!next?.isUnreachable || processed.has(next)) return body;
+    let tailNodes: ControlNode[];
+    const lone = next.instructions.length === 1 ? next.endInstruction : undefined;
+    if (
+      lone?.code === OP_JMP &&
+      lone.offset !== undefined &&
+      lone.address + toSignedInt32(lone.offset) === exitAddress
+    ) {
+      // `break; break;`: the second break is a jump of its own, with nothing else in its block.
+      processed.add(next);
+      tailNodes = [{ type: 'basic_block', block: next, deadBreak: true }];
+    } else {
+      const tail = this.collectDeadTail(next, processed)
+        .filter(block => block.startInstruction.address < exitAddress);
+      if (tail.length === 0) return body;
+      tailNodes = tail.map(block => ({ type: 'basic_block' as const, block }));
+    }
+    if (body.type === 'sequence') return { ...body, nodes: [...body.nodes, ...tailNodes] };
+    return { type: 'sequence', nodes: [body, ...tailNodes] };
   }
 
   /** `return;` with only locals to release: MOVSP, then a jump (never a fall-through one) to the epilogue. */
@@ -2684,7 +2814,7 @@ export class NWScriptControlStructureBuilder {
     const bodyAllowed = new Set(
       structure.bodyBlocks.filter(block =>
         procedure.blocks.has(block) &&
-        !block.isUnreachable &&
+        !this.isDeadOutsideRegion(block) &&
         !reserved.has(block)
       )
     );
@@ -2706,7 +2836,7 @@ export class NWScriptControlStructureBuilder {
           reserved.has(successor) ||
           !procedure.blocks.has(successor) ||
           procedure.exitBlocks.has(successor) ||
-          successor.isUnreachable ||
+          this.isDeadOutsideRegion(successor) ||
           address <= loopStart ||
           address >= loopEnd
         ) {
@@ -2841,7 +2971,12 @@ export class NWScriptControlStructureBuilder {
         const armBlocks = Array.from(
           this.switchArmReachableBlocks(caseBlock, otherEntries, stopBlocks)
         );
-        const caseBody = this.buildSequenceNode(armBlocks, procedure, processed);
+        const caseBody = this.withDeadCodeAfterBreak(
+          this.buildSequenceNode(armBlocks, procedure, processed),
+          armBlocks,
+          structure.exitBlock,
+          processed
+        );
         cases.push({
           value: caseValue,
           body: caseBody
@@ -2861,9 +2996,25 @@ export class NWScriptControlStructureBuilder {
           new Set([structure.exitBlock])
         )
       );
-      defaultCase = this.buildSequenceNode(defaultBlocks, procedure, processed);
+      defaultCase = this.withDeadCodeAfterBreak(
+        this.buildSequenceNode(defaultBlocks, procedure, processed),
+        defaultBlocks,
+        structure.exitBlock,
+        processed
+      );
+      // Arms are laid out in source order, so a default whose body comes before some case bodies
+      // was written before those cases.
+      if (!defaultSharesBody && structure.switchCases) {
+        const defaultAddress = structure.defaultBlock.startInstruction.address;
+        const rows = Array.from(structure.switchCases.values());
+        let after = -1;
+        rows.forEach((block, index) => {
+          if (block.startInstruction.address < defaultAddress) after = index;
+        });
+        if (after < rows.length - 1) defaultAfterCase = after;
+      }
     }
-    
+
     return {
       type: 'switch',
       expression: expressionNode,

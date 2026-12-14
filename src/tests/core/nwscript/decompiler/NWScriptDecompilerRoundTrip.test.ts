@@ -35,6 +35,13 @@ const ACTION_TABLE = [
   'int GetGlobalBoolean(string sIdentifier);',
   'object GetNearestCreature(int nFirstCriteriaType, int nFirstCriteriaValue, object oTarget=OBJECT_SELF, int nNth=1, int nSecondCriteriaType=-1, int nSecondCriteriaValue=-1);',
   'string IntToString(int nInteger);',
+  'vector GetPosition(object oTarget);',
+  'void PrintFloat(float fFloat, int nWidth=18, int nDecimals=9);',
+  'void PrintVector(vector vVector, int bPrepend);',
+  'void PrintObject(object oObject);',
+  'int GetGlobalNumber(string sIdentifier);',
+  'int GetPartyMemberCount();',
+  'vector Vector(float x=0.0f, float y=0.0f, float z=0.0f);',
 ].join('\n');
 
 const TYPE: Record<string, NWScriptDataType> = {
@@ -437,5 +444,141 @@ describe('decompiler round trips', () => {
   test('a called routine that is a single block lends the caller no locals', () => {
     const nss = roundTrip(`void f(int a){ object o = GetFirstPC(); } void main(){ f(64); }`);
     expect(nss.match(/object \w+/g)).toHaveLength(1);
+  });
+
+  test('a float no rounded decimal reads back to is still written exactly', () => {
+    roundTrip(`void main(){ DelayCommand(0.93000004, PrintString("a")); DelayCommand(0.0009999999, PrintString("b")); }`);
+  });
+
+  test('a return after a call with no result inside a switch on a call does not repeat the call', () => {
+    const nss = roundTrip(`void main(){ switch(Random(3)){ case 1: { object o = GetFirstPC(); if(!GetIsObjectValid(o)){ PrintString("x"); return; } PrintString("y"); } break; } }`);
+    expect(nss.match(/Random\(3\)/g)).toHaveLength(1);
+  });
+
+  test('an if that ends the last case is not given a break', () => {
+    const nss = roundTrip(`void main(){ int n = Random(9); switch(n){ case 1: PrintInteger(9); break; case 2: if(Random(3) >= 2){ object o = GetFirstPC(); PrintInteger(2); } } }`);
+    expect(nss.match(/break;/g)).toHaveLength(1);
+  });
+
+  test('a component read straight off a vector call is kept', () => {
+    const nss = roundTrip(`void main(){ float f = GetPosition(OBJECT_SELF).y; PrintFloat(f + GetPosition(GetFirstPC()).z); }`);
+    expect(nss).toMatch(/GetPosition\(OBJECT_SELF\)\.y/);
+    // The call's vector is reduced to its component in place, as the retail compiler does.
+    const ncs = Buffer.from(compile(`void main(){ PrintFloat(GetPosition(OBJECT_SELF).y); }`));
+    const destruct = ncs.indexOf(Buffer.from([0x21, 0x01, 0x00, 0x0c, 0x00, 0x04, 0x00, 0x04]));
+    expect(destruct).toBeGreaterThan(5);
+    expect(ncs[destruct - 5]).toBe(0x05);
+  });
+
+  test('locals after a retail || keep their slots', () => {
+    const nss = roundTrip(`void main(){ float s = 1.0; int n; float a; float b; vector v; if(GetIsObjectValid(OBJECT_SELF) || n <= 0){ n = 1; } v = GetPosition(OBJECT_SELF); v.y = 0.0; PrintVector(v, 0); n = 2; a = 1.0; b = 2.0; PrintFloat(a + b + s); }`);
+    expect(nss).not.toMatch(/\bstruct \w+/);
+  });
+
+  test('a nested scope written inside a body keeps its braces', () => {
+    expect(roundTrip(`void main(){ int i = Random(3); { string s = IntToString(i); PrintString(s); } PrintInteger(i); }`))
+      .toMatch(/\{\s*string \w+ = IntToString\(\w+\);\s*PrintString\(\w+\);\s*\}\s*PrintInteger/);
+    expect(roundTrip(`void main(){ int i; while(i < 23){ { string s = IntToString(i); PrintString(s); } i = i + 2; } }`))
+      .toMatch(/while[^{]*\{\s*\{\s*string/);
+    roundTrip(`void main(){ int i = Random(3); { int a = i + 1; { float f = IntToFloat(a); PrintFloat(f); } PrintInteger(a); } PrintInteger(i); }`);
+    roundTrip(`void main(){ int i = Random(3); { int a = i + 1; PrintInteger(a); } { vector v = GetPosition(OBJECT_SELF); PrintVector(v, 0); } while(i < 5){ i++; } }`);
+    roundTrip(`int F(int n){ int r = n; { int t = n * 2; r = r + t; } return r; } void main(){ PrintInteger(F(3)); }`);
+  });
+
+  test('locals at the end of a loop body are not taken for a nested scope', () => {
+    const nss = roundTrip(`int StartingConditional(){ int n = Random(3) + 1; int i; int t = 0; for(i = 2; i <= n; i++){ int p = Random(i); switch(p){ case 0: t = t + 1; break; case 1: t = t + 2; break; } } if(t > 0){ return 1; } return 0; }`);
+    // A brace opening after a plain statement would be a nested scope.
+    expect(nss).not.toMatch(/;\s*\n\s*\{/);
+    roundTrip(`void main(){ int i; do { int a = Random(3); PrintInteger(a); i++; } while(i < 4); PrintInteger(i); }`);
+  });
+
+  test('a nested scope that ends a body is released apart from the body', () => {
+    expect(roundTrip(`void main(){ object o = GetFirstPC(); if(o != OBJECT_SELF){ return; } { object g = GetObjectByTag("G"); PrintObject(g); } }`))
+      .toMatch(/\{\s*object \w+ = GetObjectByTag\("G"\);\s*PrintObject\(\w+\);\s*\}\s*\}/);
+    roundTrip(`void main(){ int i = Random(3); if(i > 1){ int a = i; { int b = a + 1; PrintInteger(b); } } else { int c = i; { int d = c + 1; PrintInteger(d); } } PrintInteger(i); }`);
+    roundTrip(`void main(){ int i; while(i < 3){ i++; int a = i; { int b = a + 1; PrintInteger(b); } } }`);
+    // A routine's last release before returning drops its parameters, not a scope.
+    expect(roundTrip(`void f(object o){ PrintObject(o); int a = Random(4); if(!a){ a = 25; } int b = a; PrintInteger(b); } void main(){ f(OBJECT_SELF); }`))
+      .not.toMatch(/;\s*\n\s*\{/);
+  });
+
+  test('a loop whose update is written inside its body scope stays a while', () => {
+    const nss = roundTrip(`void main(){ object o = GetFirstPC(); int n = 1; while(GetIsObjectValid(o)){ { float f = IntToFloat(n); PrintFloat(f); n++; o = GetNextPC(); } } }`);
+    expect(nss).toMatch(/while/);
+    expect(nss).not.toMatch(/for \(/);
+  });
+
+  test('the last component of a vector set right after it is declared is kept', () => {
+    expect(roundTrip(`void main(){ vector v; v.z = 30.0; PrintVector(v, 0); }`)).toMatch(/\.z = 30\.0f?;/);
+    roundTrip(`void main(){ int i = 2; vector v; v.z = 30.0; v.x = 1.0; PrintVector(v, i); }`);
+  });
+
+  test('statements written after a case break are kept', () => {
+    expect(roundTrip(`void main(){ int a = 2; int b = 6; int n = Random(3); int c; switch(n){ case 1: c = a; break; case 2: c = b; break; c = a; } PrintInteger(c); }`))
+      .toMatch(/break;\s*\w+ = \w+;\s*\}/);
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: PrintInteger(1); break; PrintInteger(9); case 2: PrintInteger(2); break; } }`);
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: Random(2); break; PrintInteger(9); } }`);
+  });
+
+  test('a case that returns does not take in the routine epilogue', () => {
+    const nss = roundTrip(`int StartingConditional(){ int n = Random(9); switch(n){ case 1: if(GetGlobalNumber("A") == 1){ return 1; } case 3: if(GetGlobalNumber("B") == 1){ return 1; } case 4: if(GetGlobalNumber("C") == 1){ return 1; } } return 0; }`);
+    expect(nss).not.toMatch(/return;/);
+  });
+
+  test('a nested scope opening just before an if takes the whole if in', () => {
+    expect(roundTrip(`int StartingConditional(){ object o = GetFirstPC(); PrintObject(o); { int n = 100; if(GetIsObjectValid(o) == 0){ int k = n + 1; PrintInteger(k); } PrintInteger(2); } return 0; }`))
+      .toMatch(/\{\s*int \w+ = 100;\s*if/);
+  });
+
+  test('a second break written in a case is kept', () => {
+    expect(roundTrip(`void main(){ int n = Random(4); if(n > 0){ switch(n){ case 1: PrintInteger(1); break; case 3: PrintInteger(3); break; break; } } }`))
+      .toMatch(/break;\s*break;/);
+    roundTrip(`void main(){ int n = Random(4); switch(n){ case 1: PrintInteger(1); break; break; case 3: PrintInteger(3); break; } PrintInteger(n); }`);
+  });
+
+  test('a parameter the routine never reads takes the type its callers pass', () => {
+    expect(roundTrip(`void F(object o, string s){ PrintObject(o); } void main(){ object a = GetFirstPC(); string t = GetTag(a); DelayCommand(1.0, F(a, t)); F(a, t); }`))
+      .toMatch(/void \w+\(object \w+, string \w+\);/);
+  });
+
+  test('a default written before cases keeps its place', () => {
+    expect(roundTrip(`void main(){ int n = Random(3); switch(n){ default: PrintInteger(2); break; case 1: PrintInteger(1); break; } }`))
+      .toMatch(/default:[\s\S]*case 1:/);
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 0: PrintInteger(0); break; default: PrintInteger(2); break; case 1: PrintInteger(1); break; } }`);
+    roundTrip(`void main(){ int n = Random(3); switch(n){ default: PrintInteger(2); case 1: PrintInteger(1); break; } }`);
+    roundTrip(`void main(){ int n = Random(3); switch(n){ case 3: PrintInteger(3); default: PrintInteger(2); case 1: PrintInteger(1); break; } }`);
+  });
+
+  test('a parameter set in dead code after a return is not a return', () => {
+    expect(roundTrip(`int F(int n){ return n; n = 2; return n; } void main(){ PrintInteger(F(3)); }`))
+      .toMatch(/return \w+;\s*\w+ = 2;\s*return \w+;/);
+  });
+
+  test('a case scope ends at its break, before dead code', () => {
+    expect(roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: { int k = n + 1; PrintInteger(k); } break; PrintInteger(9); } PrintInteger(n); }`))
+      .toMatch(/\}\s*break;\s*PrintInteger\(9\);/);
+  });
+
+  test('ifs and loops written after a return keep their structure', () => {
+    expect(roundTrip(`void main(){ int n = Random(3); return; if (n > 0) { n = n - 6; PrintInteger(n); } PrintInteger(1); }`))
+      .toMatch(/return;\s*if \([^)]*\)\)?\s*\{\s*\w+ = /);
+    roundTrip(`void main(){ int n = Random(3); return; if (n > 0) { PrintInteger(2); } else { PrintInteger(3); } PrintInteger(1); }`);
+    roundTrip(`void main(){ int n = Random(3); int c; return; if (n > 0) { n = n - 6; if (n <= 0) { c = 0; while (c < GetPartyMemberCount()) { PrintInteger(c); c++; } } PrintInteger(n); } }`);
+  });
+
+  test('locals declared after a return', () => {
+    expect(roundTrip(`void main(){ int n = Random(3); return; int k = n + 5; PrintInteger(k); }`))
+      .toMatch(/return;\s*int \w+ = /);
+    roundTrip(`void main(){ object o = GetFirstPC(); return; vector v = GetPosition(o); PrintVector(v, 0); }`);
+    roundTrip(`int StartingConditional(){ object o = GetFirstPC(); PrintObject(o); return 0; vector v = GetPosition(o); if (v.x > 6000.0) { return 0; } float f = 1.1; v = v + Vector(f, 0.0, 0.0); PrintVector(v, 0); return 0; }`);
+  });
+
+  test('a loop whose body always returns is still a loop', () => {
+    expect(roundTrip(`void main(){ int a = Random(4); while (a < 5) { PrintInteger(a); return; } PrintInteger(9); }`))
+      .toMatch(/while \(/);
+    expect(roundTrip(`void main(){ int a; for (a = 0; a < 5; a++) { PrintInteger(a); return; } PrintInteger(9); }`))
+      .toMatch(/return;\s*\w+\+\+;/);
+    expect(roundTrip(`void main(){ int n = Random(3); int a; int b = 50; for (a = 0; a <= b; a++) { object o = GetObjectByTag("x", a); if (GetIsObjectValid(o)) { PrintObject(o); } return; } }`))
+      .toMatch(/return;\s*\}\s*\w+\+\+;/);
   });
 });

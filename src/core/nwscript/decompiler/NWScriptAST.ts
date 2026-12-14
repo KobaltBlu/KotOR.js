@@ -120,6 +120,12 @@ export interface NWScriptFunctionNode extends NWScriptASTNode {
    * Entry block for this function
    */
   entryBlock?: NWScriptBasicBlock;
+  /**
+   * Stack releases of locals that are followed by more code in the same body: where a nested
+   * `{ ... }` scope ends, how many stack slots it frees, and whether the enclosing body's own
+   * release follows straight after.
+   */
+  scopeReleases?: Array<{ address: number; slots: number; beforeRelease: boolean }>;
 }
 
 /**
@@ -145,6 +151,8 @@ export interface NWScriptBlockNode extends NWScriptASTNode {
    * Statements in this block (in execution order)
    */
   statements: NWScriptASTNode[];
+  /** Printed with its own braces: a `{ ... }` scope written inside another body. */
+  explicitScope?: boolean;
 }
 
 /**
@@ -198,6 +206,8 @@ export interface NWScriptIfElseNode extends NWScriptASTNode {
  */
 export interface NWScriptWhileNode extends NWScriptASTNode {
   type: NWScriptASTNodeType.WHILE;
+  /** Address of the loop's last instruction (its back edge or closing test). */
+  loopEndAddress?: number;
   /**
    * Loop condition expression
    */
@@ -217,6 +227,8 @@ export interface NWScriptWhileNode extends NWScriptASTNode {
  */
 export interface NWScriptDoWhileNode extends NWScriptASTNode {
   type: NWScriptASTNodeType.DO_WHILE;
+  /** Address of the loop's last instruction (its back edge or closing test). */
+  loopEndAddress?: number;
   /** Address of the loop's first instruction: locals reserved from here on belong to the body. */
   loopStartAddress?: number;
   /**
@@ -238,6 +250,8 @@ export interface NWScriptDoWhileNode extends NWScriptASTNode {
  */
 export interface NWScriptForNode extends NWScriptASTNode {
   type: NWScriptASTNodeType.FOR;
+  /** Address of the loop's last instruction (its back edge or closing test). */
+  loopEndAddress?: number;
   /**
    * Initialization statement (optional)
    */
@@ -273,7 +287,7 @@ export interface NWScriptSwitchNode extends NWScriptASTNode {
    * Switch cases
    */
   cases: NWScriptSwitchCaseNode[];
-  /** `case N: default:` sharing a body: default is written right after cases[defaultAfterCase]. */
+  /** Default is written right after cases[defaultAfterCase] (-1: before every case): `case N: default:` sharing a body, or a default written before later cases. */
   defaultAfterCase?: number;
   /**
    * Default case (optional)

@@ -121,6 +121,37 @@ export class NWScriptControlNodeToASTConverter {
 
   private conditionalJumpTargetAddresses: Set<number> | null = null;
 
+  private forwardJumpTargetAddresses: Set<number> | null = null;
+
+  /**
+   * True when a jump placed before {@code address} lands on it: the join after an if or a loop.
+   * A loop head is reached only by its back edge, from below.
+   */
+  private isForwardJumpTarget(address: number): boolean {
+    if (!this.forwardJumpTargetAddresses) {
+      this.forwardJumpTargetAddresses = new Set();
+      for (const instruction of this.cfg.script.instructions.values()) {
+        if (
+          (instruction.code === OP_JZ || instruction.code === OP_JNZ || instruction.code === OP_JMP) &&
+          instruction.offset !== undefined &&
+          toSignedInt32(instruction.offset) > 0
+        ) {
+          this.forwardJumpTargetAddresses.add(instruction.address + toSignedInt32(instruction.offset));
+        }
+      }
+    }
+    return this.forwardJumpTargetAddresses.has(address);
+  }
+
+  /** Per routine: address of each release that ends a nested scope, and the slots it frees. */
+  private scopeReleases: Map<NWScriptFunction, Map<number, { slots: number; beforeRelease: boolean }>> = new Map();
+
+  private scopeReleasesFor(func: NWScriptFunction): NWScriptFunctionNode['scopeReleases'] {
+    const releases = this.scopeReleases.get(func);
+    if (!releases?.size) return undefined;
+    return [...releases].map(([address, release]) => ({ address, ...release })).sort((a, b) => a.address - b.address);
+  }
+
   /** True when some JZ/JNZ in the script jumps to {@code address}. */
   private isConditionalJumpTarget(address: number): boolean {
     if (!this.conditionalJumpTargetAddresses) {
@@ -385,11 +416,33 @@ export class NWScriptControlNodeToASTConverter {
     functionContext: NWScriptFunction | null,
     instructionAddress: number
   ): boolean {
-    return this.getLocalInitsForFunction(functionContext).some(init =>
-      init.initializerWriteAddress === instructionAddress &&
-      init.hasInitializer &&
-      init.initialValue !== undefined
+    const init = this.getLocalInitsForFunction(functionContext).find(candidate =>
+      candidate.initializerWriteAddress === instructionAddress &&
+      candidate.hasInitializer &&
+      candidate.initialValue !== undefined
     );
+    if (!init) return false;
+    // A write to the last slot of a vector or structure right after it is reserved looks like a
+    // scalar's initializer, but it is a component assignment (`v.z = 30.0;`) the declaration
+    // does not carry.
+    return !this.isAggregateComponentReservation(functionContext, init.instructionAddress);
+  }
+
+  private isAggregateComponentReservation(
+    functionContext: NWScriptFunction | null,
+    reservationAddress: number
+  ): boolean {
+    if (!functionContext) return false;
+    const index = this.collectOrderedRsaddSitesInFunction(functionContext)
+      .findIndex(site => site.address === reservationAddress);
+    if (index < 0) return false;
+    for (const start of this.getVectorLocalAllocationStarts(functionContext)) {
+      if (index > start && index <= start + 2) return true;
+    }
+    for (const [start, fields] of this.getStructureLocalLayouts(functionContext)) {
+      if (index > start && index < start + fields.length) return true;
+    }
+    return false;
   }
 
   private rsaddInstructionTypeToDataType(typeField: number | undefined): NWScriptDataType {
@@ -736,6 +789,7 @@ export class NWScriptControlNodeToASTConverter {
       ],
     ]);
     const queue: NWScriptBasicBlock[] = [func.entryBlock];
+    const fallThroughEntries = new Set<NWScriptBasicBlock>();
     while (queue.length > 0) {
       const block = queue.shift()!;
       let exit: FrameState | null = entries.get(block) ?? null;
@@ -751,6 +805,19 @@ export class NWScriptControlNodeToASTConverter {
         if (!current) {
           entries.set(successor, [...exit]);
           queue.push(successor);
+          continue;
+        }
+        // The retail `||` tests its left operand twice; the second test's jump can never be
+        // taken and arrives one slot short. When depths disagree, the fall-through edge holds.
+        if (current.length !== exit.length) {
+          const fallsThrough =
+            block.endInstruction.code !== OP_JMP &&
+            block.endInstruction.nextInstr?.address === successor.startInstruction.address;
+          if (fallsThrough && !fallThroughEntries.has(successor)) {
+            fallThroughEntries.add(successor);
+            entries.set(successor, [...exit]);
+            queue.push(successor);
+          }
           continue;
         }
         const merged = merge(current, exit);
@@ -1933,6 +2000,14 @@ export class NWScriptControlNodeToASTConverter {
       left.stack.every((item, index) => item.slotWidth === right.stack[index].slotWidth);
   }
 
+  /** A single-slot write to one of the routine's parameters (they live below the frame's locals). */
+  private isParameterAtStackPosition(functionContext: NWScriptFunction | null, position: number): boolean {
+    if (!functionContext || functionContext.parameters.length === 0) return false;
+    const represented = this.stackSimulator.getRepresentedVariableAt(position);
+    return !!represented &&
+      functionContext.parameters.some(candidate => candidate.name === represented.variableName);
+  }
+
   /**
    * Code after an if/else whose arms both return has no live predecessor. Both arms leave the
    * stack as the condition found it, so it starts from the state after the conditional jump.
@@ -1940,12 +2015,13 @@ export class NWScriptControlNodeToASTConverter {
   private seedDeadCodeEntry(previous: ControlNode | undefined, node: ControlNode): boolean {
     // Code written after a return starts from the stack the return found: the release before its
     // jump is not seen by what follows (a returned value's copy is dropped first).
-    if (previous?.type === 'basic_block' && node.type === 'basic_block' && node.block.isUnreachable) {
+    const deadEntry = this.firstBasicBlock(node);
+    if (previous?.type === 'basic_block' && deadEntry?.isUnreachable) {
       const beforeRelease = this.returnReleaseSnapshots.get(previous.block);
       if (!beforeRelease) return false;
-      if (!this.inferredBlockEntrySnapshots.has(node.block)) {
-        this.inferredBlockEntryFailed.delete(node.block);
-        this.inferredBlockEntrySnapshots.set(node.block, beforeRelease);
+      if (!this.inferredBlockEntrySnapshots.has(deadEntry)) {
+        this.inferredBlockEntryFailed.delete(deadEntry);
+        this.inferredBlockEntrySnapshots.set(deadEntry, beforeRelease);
       }
       return true;
     }
@@ -2305,10 +2381,32 @@ export class NWScriptControlNodeToASTConverter {
         );
       }
       
+      // Before a break, the MOVSP before the jump either releases locals (not seen by what
+      // follows) or drops the value of the statement before it (an assignment's copy, a call's
+      // result), which is. A return folds its value's copy into its own release.
+      const endJump = block.endInstruction;
+      const jumpsToReturn =
+        endJump?.code === OP_JMP &&
+        endJump.offset !== undefined &&
+        functionContext !== null &&
+        this.isReturnLanding(
+          this.cfg.getBlockForAddress(endJump.address + toSignedInt32(endJump.offset)) ?? null,
+          functionContext
+        );
+      const dropsStatementValue = (movsp: NWScriptInstruction | null | undefined) =>
+        !jumpsToReturn &&
+        movsp?.code === OP_MOVSP &&
+        (movsp.prevInstr?.code === OP_CPDOWNSP ||
+          movsp.prevInstr?.code === OP_CPDOWNBP ||
+          (movsp.prevInstr?.code === OP_ACTION &&
+            (movsp.prevInstr.actionDefinition?.type ?? NWScriptDataType.VOID) !== NWScriptDataType.VOID));
       if (
         block.endInstruction?.code === OP_JMP &&
-        ((instruction === block.endInstruction && instruction.prevInstr?.code !== OP_MOVSP) ||
-          (instruction.code === OP_MOVSP && instruction.nextInstr === block.endInstruction))
+        ((instruction === block.endInstruction &&
+          (instruction.prevInstr?.code !== OP_MOVSP || dropsStatementValue(instruction.prevInstr))) ||
+          (instruction.code === OP_MOVSP &&
+            instruction.nextInstr === block.endInstruction &&
+            !dropsStatementValue(instruction)))
       ) {
         this.returnReleaseSnapshots.set(block, this.stackSimulator.takeStackSnapshot());
       }
@@ -2344,8 +2442,10 @@ export class NWScriptControlNodeToASTConverter {
       const next = instruction.nextInstr;
       const releasesForReturn =
         instruction.code === OP_MOVSP &&
-        // `F(); return;` drops the call's result right after it, then jumps.
-        instruction.prevInstr?.code !== OP_ACTION &&
+        // `F(); return;` drops the call's result right after it, then jumps. A call that returns
+        // nothing leaves no result for this MOVSP to drop.
+        !(instruction.prevInstr?.code === OP_ACTION &&
+          (instruction.prevInstr.actionDefinition?.type ?? NWScriptDataType.VOID) !== NWScriptDataType.VOID) &&
         instruction.prevInstr?.code !== OP_JSR &&
         functionContext !== null &&
         functionContext.returnType === NWScriptDataType.VOID &&
@@ -2355,6 +2455,35 @@ export class NWScriptControlNodeToASTConverter {
           this.cfg.getBlockForAddress(next.address + toSignedInt32(next.offset)) ?? null,
           functionContext
         );
+      // Dead code after `return;` in a routine that returns nothing: a release straight after the
+      // jump can only be the end of a scope the return left (`{ object o; ...; return; } n++;`).
+      if (
+        instruction.code === OP_MOVSP &&
+        instruction.prevInstr?.code === OP_JMP &&
+        instruction.prevInstr.offset !== undefined &&
+        functionContext !== null &&
+        functionContext.returnType === NWScriptDataType.VOID &&
+        block.isUnreachable &&
+        instruction === block.startInstruction &&
+        this.isReturnLanding(
+          this.cfg.getBlockForAddress(
+            instruction.prevInstr.address + toSignedInt32(instruction.prevInstr.offset)
+          ) ?? null,
+          functionContext
+        ) &&
+        next &&
+        next.code !== OP_JMP &&
+        next.code !== OP_RETN &&
+        !this.isForwardJumpTarget(next.address) &&
+        toSignedInt32(instruction.offset ?? 0) < 0
+      ) {
+        let releases = this.scopeReleases.get(functionContext);
+        if (!releases) this.scopeReleases.set(functionContext, (releases = new Map()));
+        releases.set(instruction.address, {
+          slots: -toSignedInt32(instruction.offset ?? 0) / 4,
+          beforeRelease: next.code === OP_MOVSP,
+        });
+      }
       if (
         instruction.code === OP_MOVSP &&
         instruction.prevInstr?.code !== OP_CPDOWNSP &&
@@ -2367,6 +2496,7 @@ export class NWScriptControlNodeToASTConverter {
       ) {
         // A variable copied and dropped straight away is a statement of its own (most often the
         // init of `for (i; ...)`), not the release of a local.
+        let droppedStatement = false;
         const droppedCopy =
           (instruction.prevInstr?.code === OP_CPTOPSP || instruction.prevInstr?.code === OP_CPTOPBP) &&
           toSignedInt32(instruction.offset ?? 0) === -4;
@@ -2395,6 +2525,34 @@ export class NWScriptControlNodeToASTConverter {
               instruction.address,
               block
             ));
+            droppedStatement = true;
+          }
+        }
+        // Locals released with more straight-line code after them (not a jump, not a branch
+        // landing, not the epilogue) end a nested `{ ... }` scope.
+        if (
+          !droppedStatement &&
+          !droppedCopy &&
+          !droppedOperator &&
+          functionContext !== null &&
+          next !== undefined &&
+          next !== null &&
+          next.code !== OP_JMP &&
+          next.code !== OP_RETN &&
+          !this.isForwardJumpTarget(next.address)
+        ) {
+          const offset = toSignedInt32(instruction.offset ?? 0);
+          if (offset < 0) {
+            let releases = this.scopeReleases.get(functionContext);
+            if (!releases) this.scopeReleases.set(functionContext, (releases = new Map()));
+            // The release just before RETN in a routine with parameters drops those parameters;
+            // it belongs to no body.
+            const releasesParameters =
+              next.nextInstr?.code === OP_RETN && functionContext.parameters.length > 0;
+            releases.set(instruction.address, {
+              slots: -offset / 4,
+              beforeRelease: next.code === OP_MOVSP && !releasesParameters,
+            });
           }
         }
       }
@@ -2413,6 +2571,15 @@ export class NWScriptControlNodeToASTConverter {
         if (jumpKind === "continue" && toSignedInt32(instruction.offset) === instruction.instructionSize) {
           jumpKind = null;
         }
+        // An if that ends the last case closes with a jump onto the switch exit; the if's own
+        // conditional jump lands just past it. A written break there would be a second jump.
+        if (
+          jumpKind === "break" &&
+          toSignedInt32(instruction.offset) === instruction.instructionSize &&
+          this.isConditionalJumpTarget(instruction.address + instruction.instructionSize)
+        ) {
+          jumpKind = null;
+        }
         if (
           this.elseSkipJumps.has(instruction.address) ||
           instruction.prevInstr?.code === OP_STORE_STATE ||
@@ -2420,6 +2587,7 @@ export class NWScriptControlNodeToASTConverter {
         ) {
           jumpKind = null;
         }
+        if (blockNode.deadBreak && instruction === block.endInstruction) jumpKind = "break";
         if (jumpKind === "continue" && blockNode.suppressTerminalLoopJump) {
           continue;
         }
@@ -2514,7 +2682,8 @@ export class NWScriptControlNodeToASTConverter {
         instruction.code === OP_CPDOWNSP &&
         !isReturnWrite &&
         cpdownspTargetPos !== undefined &&
-        variableStackPositions.get(cpdownspTargetPos) === undefined
+        variableStackPositions.get(cpdownspTargetPos) === undefined &&
+        !this.isParameterAtStackPosition(functionContext, cpdownspTargetPos)
       ) {
         const hasReturnSuccessor = block.exitType === 'return' ||
           Array.from(block.successors).some(succ => succ.exitType === 'return' || (succ.endInstruction && succ.endInstruction.code === OP_RETN));
@@ -3100,7 +3269,18 @@ export class NWScriptControlNodeToASTConverter {
 
     this.restoreControlFlowJoin([loopEntry, bodyExit!], 'while loop join', loopEntry);
 
-    return NWScriptAST.createWhile(condition, body, headerBlock);
+    const whileNode = NWScriptAST.createWhile(condition, body, headerBlock);
+    whileNode.loopEndAddress = this.loopEndAddress(node);
+    return whileNode;
+  }
+
+  /** The last address inside a loop: just before the block its exit jumps to. */
+  private loopEndAddress(node: ForNode | WhileNode | DoWhileNode): number | undefined {
+    // Only when the loop closes right before its exit, with a jump back to its start.
+    const last = node.loopExitBlock?.startInstruction?.prevInstr;
+    if (!last || last.offset === undefined || toSignedInt32(last.offset) >= 0) return undefined;
+    if (last.code !== OP_JMP && last.code !== OP_JZ && last.code !== OP_JNZ) return undefined;
+    return last.address;
   }
 
   /**
@@ -3139,6 +3319,7 @@ export class NWScriptControlNodeToASTConverter {
     // Note: createDoWhile signature is: (body, condition, headerBlock?)
     const doWhile = NWScriptAST.createDoWhile(body, condition, headerBlock);
     if (node.loopHeaderBlock) doWhile.loopStartAddress = node.loopHeaderBlock.startInstruction.address;
+    doWhile.loopEndAddress = this.loopEndAddress(node);
     return doWhile;
   }
 
@@ -3181,7 +3362,9 @@ export class NWScriptControlNodeToASTConverter {
       increment.statements = increment.statements.slice(-1);
     }
 
-    return NWScriptAST.createFor(body, init, condition, increment, headerBlock);
+    const forNode = NWScriptAST.createFor(body, init, condition, increment, headerBlock);
+    forNode.loopEndAddress = this.loopEndAddress(node);
+    return forNode;
   }
 
   /** Execute every block in a split short-circuit condition and read the final branch value. */
@@ -4452,6 +4635,7 @@ export class NWScriptControlNodeToASTConverter {
           endAddress: endInstr.address + (endInstr.instructionSize ?? 0),
         });
       }
+      mainNode.scopeReleases = this.scopeReleasesFor(mainFunction);
       if (mainFunction.returnStructureFieldTypes) {
         mainNode.returnStructName = this.getStructureTypeName(
           mainFunction.returnStructureFieldTypes
@@ -4495,6 +4679,7 @@ export class NWScriptControlNodeToASTConverter {
             endAddress: endInstr.address + (endInstr.instructionSize ?? 0),
           });
         }
+        functionNode.scopeReleases = this.scopeReleasesFor(func);
         if (func.returnStructureFieldTypes) {
           functionNode.returnStructName = this.getStructureTypeName(
             func.returnStructureFieldTypes
