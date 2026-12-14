@@ -552,6 +552,12 @@ export class NWScriptFunctionAnalyzer {
       // Follow successors until we hit a RETN or another function
       for (const successor of current.successors) {
         if (!visited.has(successor)) {
+          // A called routine is not part of this body, even one that is a single block ending in RETN.
+          if (this.cfg.subroutineEntries.has(successor.startInstruction.address) &&
+              !this.cfg.storeStateJmpTargets.has(successor.startInstruction.address)) {
+            continue;
+          }
+
           // Check if this is a return point
           if (successor.endInstruction && successor.endInstruction.code === OP_RETN) {
             // Only add if it's not nested call code

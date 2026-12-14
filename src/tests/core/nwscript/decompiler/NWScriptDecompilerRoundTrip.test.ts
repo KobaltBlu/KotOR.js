@@ -433,4 +433,9 @@ describe('decompiler round trips', () => {
     expect(roundTrip(`void main(){ int b = 0; int t = Random(3); do { if(t == 1){ b = 1; } else { b = 2; } } while(!b); }`))
       .toMatch(/do\s*\{\s*if[\s\S]*else/);
   });
+
+  test('a called routine that is a single block lends the caller no locals', () => {
+    const nss = roundTrip(`void f(int a){ object o = GetFirstPC(); } void main(){ f(64); }`);
+    expect(nss.match(/object \w+/g)).toHaveLength(1);
+  });
 });
