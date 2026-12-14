@@ -26,6 +26,7 @@ import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
 import { CombatRoundAction as CombatRoundActionClass } from "@engine/combat/CombatRoundAction";
 import { queueAttackActions } from "@engine/combat/queue-attack-actions";
 import { duelLog, duelWho } from "@engine/combat/duel-debug";
+import { resolveCreatureCombatMeleeAnimation } from "@engine/combat/combat-dueling";
 import { shouldEndRoundOnPauseExpiry, shouldSnapCombatReady } from "@engine/combat/combat-round-pause";
 import { getProjectileImpactPosition, spawnCombatProjectile } from "@engine/combat/combat-projectile";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
@@ -2764,7 +2765,17 @@ export class CombatRound {
     // Engaged melee choreography uses c*aN attack set (duel anims).
     // Do NOT gate on predicted killingBlow — only checks actual death
     // (GetDeadTemp) later in ResolveMeleeAnimations, so hits/crits still duel.
-    if(attackKey == 'm' && this.engaged){
+    // Fights with a beast (MODELTYPE S/L) use claw / creature-fight clips
+    // on both sides instead of the c*aN duel set.
+    const creatureCombatAnim = (!combatAction.resultsCalculated && !combatAction.animationName && attackKey != 'b')
+      ? resolveCreatureCombatMeleeAnimation(creature, combatAction.target, {
+        dueling: this.engaged,
+        weaponDigit: weaponWield,
+        hasFeat: !!(combatAction.feat || combatAction.featId > 0),
+        hasAnimation: (name) => !!creature.getModelAnimationByName?.(name),
+      })
+      : undefined;
+    if(!creatureCombatAnim && attackKey == 'm' && this.engaged){
       attackKey = 'c';
       attackType = Math.floor(Math.random()*5)+1;
     }
@@ -2776,11 +2787,13 @@ export class CombatRound {
     // Force Jump stamps a bare featId (no talent) for the f*a4 leap-strike.
     if(
       combatAction.resultsCalculated ||
-      ((combatAction.feat || combatAction.featId > 0) && !combatAction.animationName)
+      (!creatureCombatAnim && (combatAction.feat || combatAction.featId > 0) && !combatAction.animationName)
     ){
       combatAction.calculateAttackAnimation();
     }
-    if(combatAction.animationName){
+    if(creatureCombatAnim){
+      this.action.animationName = creatureCombatAnim;
+    }else if(combatAction.animationName){
       this.action.animationName = combatAction.animationName;
     }else{
       this.action.animationName = attackKey+weaponWield+'a'+attackType;
