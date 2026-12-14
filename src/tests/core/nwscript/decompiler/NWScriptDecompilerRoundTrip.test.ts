@@ -572,4 +572,13 @@ describe('decompiler round trips', () => {
     roundTrip(`void main(){ object o = GetFirstPC(); return; vector v = GetPosition(o); PrintVector(v, 0); }`);
     roundTrip(`int StartingConditional(){ object o = GetFirstPC(); PrintObject(o); return 0; vector v = GetPosition(o); if (v.x > 6000.0) { return 0; } float f = 1.1; v = v + Vector(f, 0.0, 0.0); PrintVector(v, 0); return 0; }`);
   });
+
+  test('a loop whose body always returns is still a loop', () => {
+    expect(roundTrip(`void main(){ int a = Random(4); while (a < 5) { PrintInteger(a); return; } PrintInteger(9); }`))
+      .toMatch(/while \(/);
+    expect(roundTrip(`void main(){ int a; for (a = 0; a < 5; a++) { PrintInteger(a); return; } PrintInteger(9); }`))
+      .toMatch(/return;\s*\w+\+\+;/);
+    expect(roundTrip(`void main(){ int n = Random(3); int a; int b = 50; for (a = 0; a <= b; a++) { object o = GetObjectByTag("x", a); if (GetIsObjectValid(o)) { PrintObject(o); } return; } }`))
+      .toMatch(/return;\s*\}\s*\w+\+\+;/);
+  });
 });

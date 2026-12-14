@@ -2455,6 +2455,35 @@ export class NWScriptControlNodeToASTConverter {
           this.cfg.getBlockForAddress(next.address + toSignedInt32(next.offset)) ?? null,
           functionContext
         );
+      // Dead code after `return;` in a routine that returns nothing: a release straight after the
+      // jump can only be the end of a scope the return left (`{ object o; ...; return; } n++;`).
+      if (
+        instruction.code === OP_MOVSP &&
+        instruction.prevInstr?.code === OP_JMP &&
+        instruction.prevInstr.offset !== undefined &&
+        functionContext !== null &&
+        functionContext.returnType === NWScriptDataType.VOID &&
+        block.isUnreachable &&
+        instruction === block.startInstruction &&
+        this.isReturnLanding(
+          this.cfg.getBlockForAddress(
+            instruction.prevInstr.address + toSignedInt32(instruction.prevInstr.offset)
+          ) ?? null,
+          functionContext
+        ) &&
+        next &&
+        next.code !== OP_JMP &&
+        next.code !== OP_RETN &&
+        !this.isForwardJumpTarget(next.address) &&
+        toSignedInt32(instruction.offset ?? 0) < 0
+      ) {
+        let releases = this.scopeReleases.get(functionContext);
+        if (!releases) this.scopeReleases.set(functionContext, (releases = new Map()));
+        releases.set(instruction.address, {
+          slots: -toSignedInt32(instruction.offset ?? 0) / 4,
+          beforeRelease: next.code === OP_MOVSP,
+        });
+      }
       if (
         instruction.code === OP_MOVSP &&
         instruction.prevInstr?.code !== OP_CPDOWNSP &&

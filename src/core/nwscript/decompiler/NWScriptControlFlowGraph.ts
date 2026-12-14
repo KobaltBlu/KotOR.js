@@ -1694,6 +1694,40 @@ export class NWScriptControlFlowGraph {
     for (const latchEdge of this.procedureLatchEdges) {
       absorb(latchEdge);
     }
+    this.identifyLoopsClosedInDeadCode();
+  }
+
+  /**
+   * A loop whose body always leaves (`while (c) { ...; return; }`) still compiles its update and
+   * back edge, after the leaving jump. Nothing reaches that jump, so dominance never sees the loop.
+   * It is one when the jump goes back to a live block and the loop test there exits just past it.
+   */
+  private identifyLoopsClosedInDeadCode(): void {
+    for (const tail of this.blocks.values()) {
+      const jump = tail.endInstruction;
+      if (!tail.isUnreachable || jump?.code !== OP_JMP || jump.offset === undefined) continue;
+      const offset = toSignedInt32(jump.offset);
+      if (offset >= 0) continue;
+      const header = this.getBlockForAddress(jump.address + offset);
+      if (!header || header.startInstruction.address !== jump.address + offset || header.isUnreachable || this.naturalLoops.has(header)) continue;
+      const start = header.startInstruction.address;
+      const exitAddress = jump.address + jump.instructionSize;
+      const span = Array.from(this.blocks.values()).filter(block =>
+        block.startInstruction.address >= start && block.startInstruction.address <= tail.startInstruction.address);
+      const exits = span.some(block => {
+        const test = block.endInstruction;
+        if (block.isUnreachable || test?.code !== OP_JZ || test.offset === undefined) return false;
+        return test.address + toSignedInt32(test.offset) === exitAddress;
+      });
+      if (!exits) continue;
+      for (const edge of this.edges) {
+        if (edge.from === tail && edge.to === header) {
+          edge.isBackEdge = true;
+          this.backEdges.add(edge);
+        }
+      }
+      this.naturalLoops.set(header, new Set(span));
+    }
   }
 
   /**
