@@ -243,6 +243,11 @@ export class MenuLevelUp extends GameMenu {
     menu.selectedAttribute = LevelUpManager.levelUpIndexToCharGenAttr(
       draft.attributeIndex >= 0 ? draft.attributeIndex : LevelUpAbilityIndex.STR
     );
+    // The point starts unspent; reopening a finished step shows the earlier pick.
+    menu.levelUpPick = LevelUpManager.abilityStepDone ? menu.selectedAttribute : -1;
+    menu.levelUpRecommended = LevelUpManager.levelUpIndexToCharGenAttr(
+      draft.defaultAttributeIndex >= 0 ? draft.defaultAttributeIndex : LevelUpAbilityIndex.STR
+    );
     menu.levelUpAcceptCallback = () => {
       draft.attributeIndex = LevelUpManager.charGenAttrToLevelUpIndex(menu.selectedAttribute);
       LevelUpManager.abilityStepDone = true;

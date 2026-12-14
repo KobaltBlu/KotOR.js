@@ -78,6 +78,10 @@ export class CharGenAbilities extends GameMenu {
   /** When true, Accept only picks +1 attribute for LevelUpManager draft. */
   levelUpMode: boolean = false;
   levelUpAcceptCallback?: () => void;
+  /** Level up: the attribute that took the level's point, or -1 while it is unspent. */
+  levelUpPick: number = -1;
+  /** Level up: the attribute Recommended picks. */
+  levelUpRecommended: number = 0;
 
   /** The ability descriptions in dialog.tlk. */
   private static readonly ABILITY_DESC_STRREF: Record<number, number> = {
@@ -97,6 +101,10 @@ export class CharGenAbilities extends GameMenu {
   }
 
   private getScore(attr: CharGenAttribute): number {
+    // Level up shows the character's own scores, plus the point once spent.
+    if(this.levelUpMode){
+      return this.getCreatureBase(attr) + (this.levelUpPick === attr ? 1 : 0);
+    }
     const mgr = GameState.CharGenManager;
     switch(attr){
       case CharGenAttribute.STR: return mgr.str;
@@ -137,7 +145,10 @@ export class CharGenAbilities extends GameMenu {
   private tryIncrease(attr: CharGenAttribute) {
     if(this.levelUpMode){
       this.selectedAttribute = attr;
-      this.updateFocusedAbilityLabels();
+      if(this.levelUpPick < 0 && this.getScore(attr) < ABILITY_MAX){
+        this.levelUpPick = attr;
+      }
+      this.updateButtonStates();
       return;
     }
     if(!this.creature) return;
@@ -150,7 +161,12 @@ export class CharGenAbilities extends GameMenu {
   }
 
   private tryDecrease(attr: CharGenAttribute) {
-    if(this.levelUpMode) return;
+    if(this.levelUpMode){
+      this.selectedAttribute = attr;
+      if(this.levelUpPick === attr) this.levelUpPick = -1;
+      this.updateButtonStates();
+      return;
+    }
     if(!this.creature) return;
     const score = this.getScore(attr);
     if(score <= ABILITY_MIN) return;
@@ -180,6 +196,14 @@ export class CharGenAbilities extends GameMenu {
         e.stopPropagation();
 
         if(this.levelUpMode){
+          if(this.levelUpPick < 0){
+            const strRef = GameState.GameKey === GameEngineType.TSL
+              ? TLK_SPEND_ALL_POINTS_TSL
+              : TLK_SPEND_ALL_POINTS_K1;
+            this.manager.InGameConfirm.fromStringRef(strRef);
+            return;
+          }
+          this.selectedAttribute = this.levelUpPick;
           this.levelUpAcceptCallback?.();
           this.levelUpAcceptCallback = undefined;
           this.levelUpMode = false;
@@ -212,6 +236,12 @@ export class CharGenAbilities extends GameMenu {
 
       this.BTN_RECOMMENDED.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.levelUpMode){
+          this.levelUpPick = this.levelUpRecommended;
+          this.selectedAttribute = this.levelUpRecommended;
+          this.updateButtonStates();
+          return;
+        }
         GameState.CharGenManager.availPoints = 0;
         if(this.creature?.classes?.[0]){
           const cls = this.creature.classes[0];
@@ -333,8 +363,8 @@ export class CharGenAbilities extends GameMenu {
       minus[attr]?.show();
       plus[attr]?.show();
       if(this.levelUpMode){
-        if(score <= ABILITY_MIN || this.getCreatureBase(attr) == score) minus[attr]?.hide();
-        if(costToIncreaseAbility(score) > mgr.availPoints || score >= ABILITY_MAX) plus[attr]?.hide();
+        if(this.levelUpPick !== attr) minus[attr]?.hide();
+        if(this.levelUpPick >= 0 || score >= ABILITY_MAX) plus[attr]?.hide();
       }else{
         // Minus works above 8 and plus below 18; plus does nothing when the
         // points left cannot pay for the next step.
@@ -343,7 +373,7 @@ export class CharGenAbilities extends GameMenu {
       }
     }
 
-    this.REMAINING_SELECTIONS_LBL.setText(mgr.availPoints);
+    this.REMAINING_SELECTIONS_LBL.setText(this.levelUpMode ? (this.levelUpPick < 0 ? 1 : 0) : mgr.availPoints);
     this.updateFocusedAbilityLabels();
   }
 
