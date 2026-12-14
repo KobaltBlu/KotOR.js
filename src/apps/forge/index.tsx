@@ -22,13 +22,22 @@ window.addEventListener('load', () => {
 
 const query = new URLSearchParams(window.location.search);
 
-switch(query.get('key')){ 
+// Forge opened without a game (a taskbar shortcut, or a KotOR file opened
+// from the desktop) uses the game it was last opened for.
+const LAST_GAME_KEY = 'forge.lastGameKey';
+const readLastGameKey = (): string | null => {
+  try { return window.localStorage.getItem(LAST_GAME_KEY); } catch { return null; }
+};
+
+switch(query.get('key')){
   case 'kotor':
   case 'tsl':
-
+    try { window.localStorage.setItem(LAST_GAME_KEY, query.get('key')!); } catch { /* storage unavailable */ }
   break;
-  default:
-    query.set('key', 'kotor');
+  default: {
+    const last = readLastGameKey();
+    query.set('key', last === 'tsl' ? 'tsl' : 'kotor');
+  }
   break;
 }
 

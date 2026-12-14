@@ -162,7 +162,11 @@ self.addEventListener('message', (event) => {
   if (data.type === 'activate-if-alone') {
     event.waitUntil((async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      if (windows.length <= 1) await self.skipWaiting();
+      if (windows.length <= 1) {
+        await self.skipWaiting();
+      } else {
+        event.source?.postMessage({ type: 'update-waiting', otherPages: windows.length - 1 });
+      }
     })());
   } else if (data.type === 'release-info') {
     event.source?.postMessage({

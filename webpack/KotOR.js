@@ -2,6 +2,7 @@ const path = require('path');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const CopyPlugin = require("copy-webpack-plugin");
 const {
+  copyGlobOptions,
   ROOT,
   isProd,
   isDevServe,
@@ -89,12 +90,14 @@ module.exports = (barName, color) => ({
     })]),
     new CopyPlugin({
       patterns: [
-        { from: "src/assets/icons", to: "assets/icons" },
+        { from: "src/assets/icons", to: "assets/icons", globOptions: copyGlobOptions },
         { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
         // One manifest at the root, scoped to "/", so the launcher, both
         // games and Forge all run inside the same installed app window.
         ...(isElectronBuild ? [] : [
           { from: "src/assets/manifest.webmanifest", to: "manifest.webmanifest" },
+          // Shown in the browser's install dialog.
+          { from: "src/assets/screenshots", to: "assets/screenshots" },
           // Offline worker; scripts/generate-manifest.js stamps the release in.
           // Left unminified so its release marker survives for stamping.
           { from: "src/assets/sw.js", to: "sw.js", info: { minimized: true } },

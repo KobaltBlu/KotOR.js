@@ -5,10 +5,15 @@ import { AppProvider } from "@apps/game/context/AppContext";
 import { GameApp } from "@apps/game/app";
 import "@/apps/game/app.scss";
 import { WebAppOffline } from "@core/utility/WebAppOffline";
+import { installFullscreenKeyboard } from "@apps/game/fullscreenKeyboard";
 
 window.addEventListener('load', () => {
   WebAppOffline.register();
 });
+
+if (process.env.BUILD_TARGET !== 'electron') {
+  installFullscreenKeyboard();
+}
 
 window.addEventListener('beforeunload', (e) => {
   try{

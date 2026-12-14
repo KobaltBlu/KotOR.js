@@ -2,16 +2,56 @@
   "id": "/launcher/",
   "name": "KotOR.js",
   "short_name": "KotOR.js",
-  "description": "Browser-based Odyssey Engine for KotOR I & II, using your own game files.",
+  "description": "An open-source, browser-based reimplementation of the Odyssey Engine. Play Star Wars: Knights of the Old Republic I and II with your own PC game files, and mod them with KotOR Forge. No game files are included.",
+  "categories": ["games", "entertainment"],
   "start_url": "/launcher/",
   "scope": "/",
   "display": "standalone",
-  "launch_handler": { "client_mode": "focus-existing" },
   "background_color": "#000000",
   "theme_color": "#000000",
   "icons": [
     { "src": "/assets/icons/icons/png/128x128.png", "sizes": "128x128", "type": "image/png" },
     { "src": "/assets/icons/icons/png/256x256.png", "sizes": "256x256", "type": "image/png" },
     { "src": "/assets/icons/icons/png/512x512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Play Knights of the Old Republic",
+      "short_name": "Play KotOR",
+      "url": "/game/index.html?key=kotor",
+      "icons": [{ "src": "/assets/icons/icons/png/256x256.png", "sizes": "256x256", "type": "image/png" }]
+    },
+    {
+      "name": "Play The Sith Lords",
+      "short_name": "Play TSL",
+      "url": "/game/index.html?key=tsl",
+      "icons": [{ "src": "/assets/icons/icons/png/256x256.png", "sizes": "256x256", "type": "image/png" }]
+    },
+    {
+      "name": "Open KotOR Forge",
+      "short_name": "Forge",
+      "url": "/forge/",
+      "icons": [{ "src": "/launcher/images/icon_forge.png", "sizes": "246x246", "type": "image/png" }]
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/forge/",
+      "launch_type": "single-client",
+      "accept": {
+        "application/x-kotor-resource": [
+          ".2da", ".are", ".bic", ".dlg", ".dwk", ".erf", ".fac", ".gff", ".git", ".gui",
+          ".ifo", ".jrl", ".lip", ".lyt", ".mdl", ".mdx", ".mod", ".ncs", ".nss", ".pth",
+          ".pwk", ".rim", ".sav", ".ssf", ".tlk", ".tpc", ".txi", ".utc", ".utd", ".ute",
+          ".uti", ".utm", ".utp", ".uts", ".utt", ".utw", ".vis", ".wok"
+        ]
+      },
+      "icons": [{ "src": "/launcher/images/icon_forge.png", "sizes": "246x246", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    { "src": "/assets/screenshots/game-tsl.jpg", "sizes": "1280x598", "type": "image/jpeg", "form_factor": "wide", "label": "Playing The Sith Lords in KotOR.js" },
+    { "src": "/assets/screenshots/launcher.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "The KotOR.js launcher" },
+    { "src": "/assets/screenshots/forge.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "KotOR Forge, the modding suite" }
   ]
 }

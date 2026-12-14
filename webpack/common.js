@@ -335,8 +335,15 @@ function makeReactEsbuildOptions(baseOptions) {
   };
 }
 
+/**
+ * Ignore rules for copying src/assets folders into a build: Photoshop source
+ * files sit beside the images they produce but no page loads them.
+ */
+const copyGlobOptions = { ignore: ['**/*.psd'] };
+
 module.exports = {
   ROOT,
+  copyGlobOptions,
   OUTPUT_ROOT,
   buildTarget,
   isElectronBuild,

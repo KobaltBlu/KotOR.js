@@ -1,3 +1,5 @@
+// First, so the browser's one-time install offer is never missed.
+import "@apps/launcher/installPrompt";
 import React, { useEffect, useMemo, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "@/apps/launcher/app.scss";
@@ -12,6 +14,7 @@ import { WebAppOffline } from "@core/utility/WebAppOffline";
 import { Launcher } from "@apps/launcher/context/Launcher";
 import { CommunityTabContent } from "@apps/launcher/components/CommunityTabContent";
 import DiscordWidget from "@apps/launcher/components/DiscordWidget";
+import { InstallAppButton, UpdateNotice } from "@apps/launcher/components/WebAppStatus";
 import { NeedKotorPanel } from "@apps/common/components/needKotor/NeedKotorPanel";
 
 (window as any).Launcher = Launcher;
@@ -191,6 +194,7 @@ const App = function() {
             <li className="tab-btn"><a href="#apps" onClick={onTabClicked}>Apps</a></li>
             <li className="tab-btn"><a href="#community" onClick={onTabClicked}>Community</a></li>
             <li className="tab-btn"><a href="#buy" onClick={onTabClicked}>Need KotOR?</a></li>
+            <InstallAppButton />
             <li
               className="tab-btn discord-toggle"
               role="button"
@@ -251,6 +255,7 @@ const App = function() {
             </div>
           </div>)}
           <div className="version">{process.env.VERSION}</div>
+          <UpdateNotice />
         </div>
         <DiscordWidget serverId="739590575359262792" />
       </div>

@@ -4,6 +4,7 @@ const CopyPlugin = require("copy-webpack-plugin");
 const MiniCssExtractPlugin = require("mini-css-extract-plugin");
 const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin');
 const {
+  copyGlobOptions,
   ROOT,
   isProd,
   cssRule,
@@ -63,7 +64,7 @@ module.exports = (barName, color) => ({
     ...makeTargetHtmlPlugins(),
     new CopyPlugin({
       patterns: [
-        { from: "src/assets/forge", to: "" },
+        { from: "src/assets/forge", to: "", globOptions: copyGlobOptions },
         { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
         {
           from: "node_modules/lip-sync-engine/dist/wasm",
