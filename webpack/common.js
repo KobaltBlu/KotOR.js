@@ -52,6 +52,11 @@ const scssRule = {
         sourceMap: !isProd,
         sassOptions: {
           loadPaths: [path.join(srcPath, 'apps/forge/styles')],
+          // Compressed output otherwise starts with a byte-order mark when a
+          // stylesheet holds non-ASCII text. Production joins every
+          // stylesheet into one file, which leaves that mark in front of the
+          // next rule and breaks it (Forge's :root theme variables).
+          charset: false,
         },
       }
     }
