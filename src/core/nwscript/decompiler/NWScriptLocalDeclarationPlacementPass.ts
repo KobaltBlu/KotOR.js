@@ -65,8 +65,10 @@ function wrapNestedScopes(func: NWScriptFunctionNode): void {
     const nestedBodies: Array<{ start: number; max: number }> = [];
     for (const statement of spot.block.statements) {
       const range = addressRange(statement);
-      const start = childBlocks(statement).length ? bodyStartAddress(statement) : undefined;
-      if (range && start !== undefined) nestedBodies.push({ start, max: range.max });
+      if (!range || !childBlocks(statement).length) continue;
+      // Without a known body start, everything from the statement's own first address on.
+      const start = bodyStartAddress(statement) ?? range.min - 1;
+      nestedBodies.push({ start, max: range.max });
     }
     const candidates = func.locals
       .filter(declaration => {
@@ -92,8 +94,12 @@ function wrapNestedScopes(func: NWScriptFunctionNode): void {
     const first = Math.min(...picked.map(d => d.location!.startAddress as number));
     let start = spot.index;
     while (start > 0) {
-      const range = addressRange(spot.block.statements[start - 1]);
-      if (range && range.min < first) break;
+      const statement = spot.block.statements[start - 1];
+      const range = addressRange(statement);
+      // A compound statement's header block can also hold the code before it; its body start
+      // tells where it begins.
+      const bodyStart = childBlocks(statement).length ? bodyStartAddress(statement) : undefined;
+      if (range && range.min < first && !(bodyStart !== undefined && bodyStart > first)) break;
       start -= 1;
     }
     const inner = NWScriptAST.createBlock(spot.block.statements.splice(start, spot.index - start));

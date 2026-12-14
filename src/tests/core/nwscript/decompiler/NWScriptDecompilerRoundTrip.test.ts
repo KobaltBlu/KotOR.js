@@ -522,4 +522,9 @@ describe('decompiler round trips', () => {
     const nss = roundTrip(`int StartingConditional(){ int n = Random(9); switch(n){ case 1: if(GetGlobalNumber("A") == 1){ return 1; } case 3: if(GetGlobalNumber("B") == 1){ return 1; } case 4: if(GetGlobalNumber("C") == 1){ return 1; } } return 0; }`);
     expect(nss).not.toMatch(/return;/);
   });
+
+  test('a nested scope opening just before an if takes the whole if in', () => {
+    expect(roundTrip(`int StartingConditional(){ object o = GetFirstPC(); PrintObject(o); { int n = 100; if(GetIsObjectValid(o) == 0){ int k = n + 1; PrintInteger(k); } PrintInteger(2); } return 0; }`))
+      .toMatch(/\{\s*int \w+ = 100;\s*if/);
+  });
 });
