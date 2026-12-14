@@ -546,4 +546,14 @@ describe('decompiler round trips', () => {
     roundTrip(`void main(){ int n = Random(3); switch(n){ default: PrintInteger(2); case 1: PrintInteger(1); break; } }`);
     roundTrip(`void main(){ int n = Random(3); switch(n){ case 3: PrintInteger(3); default: PrintInteger(2); case 1: PrintInteger(1); break; } }`);
   });
+
+  test('a parameter set in dead code after a return is not a return', () => {
+    expect(roundTrip(`int F(int n){ return n; n = 2; return n; } void main(){ PrintInteger(F(3)); }`))
+      .toMatch(/return \w+;\s*\w+ = 2;\s*return \w+;/);
+  });
+
+  test('a case scope ends at its break, before dead code', () => {
+    expect(roundTrip(`void main(){ int n = Random(3); switch(n){ case 1: { int k = n + 1; PrintInteger(k); } break; PrintInteger(9); } PrintInteger(n); }`))
+      .toMatch(/\}\s*break;\s*PrintInteger\(9\);/);
+  });
 });

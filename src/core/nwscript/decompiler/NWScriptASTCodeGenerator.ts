@@ -414,15 +414,17 @@ export class NWScriptASTCodeGenerator {
   private generateCaseBody(body: NWScriptBlockNode): MappedNssLine[] {
     const declares = body.statements.some(statement => statement.type === NWScriptASTNodeType.VARIABLE_DECLARATION);
     if (!declares) return this.nestMapped(this.nestMapped(this.generateBlock(body)));
-    const statements = [...body.statements];
-    const last = statements[statements.length - 1] as NWScriptBreakNode | undefined;
-    const trailingBreak = last?.type === NWScriptASTNodeType.BREAK && !last.insideScope ? statements.pop() : undefined;
+    // The scope ends at the case's break; anything written after it is dead code outside the braces.
+    const breakIndex = body.statements.findIndex(statement =>
+      statement.type === NWScriptASTNodeType.BREAK && !(statement as NWScriptBreakNode).insideScope);
+    const statements = breakIndex < 0 ? [...body.statements] : body.statements.slice(0, breakIndex);
+    const afterScope = breakIndex < 0 ? [] : body.statements.slice(breakIndex);
     const scoped: NWScriptBlockNode = { ...body, statements, children: statements };
     const lines: MappedNssLine[] = [
       { text: '{' },
       ...this.nestMapped(this.generateBlock(scoped)),
       { text: '}' },
-      ...(trailingBreak ? this.generateStatement(trailingBreak) : []),
+      ...afterScope.flatMap(statement => this.generateStatement(statement)),
     ];
     return this.nestMapped(this.nestMapped(lines));
   }

@@ -2004,6 +2004,14 @@ export class NWScriptControlNodeToASTConverter {
    * Code after an if/else whose arms both return has no live predecessor. Both arms leave the
    * stack as the condition found it, so it starts from the state after the conditional jump.
    */
+  /** A single-slot write to one of the routine's parameters (they live below the frame's locals). */
+  private isParameterAtStackPosition(functionContext: NWScriptFunction | null, position: number): boolean {
+    if (!functionContext || functionContext.parameters.length === 0) return false;
+    const represented = this.stackSimulator.getRepresentedVariableAt(position);
+    return !!represented &&
+      functionContext.parameters.some(candidate => candidate.name === represented.variableName);
+  }
+
   private seedDeadCodeEntry(previous: ControlNode | undefined, node: ControlNode): boolean {
     // Code written after a return starts from the stack the return found: the release before its
     // jump is not seen by what follows (a returned value's copy is dropped first).
@@ -2644,7 +2652,8 @@ export class NWScriptControlNodeToASTConverter {
         instruction.code === OP_CPDOWNSP &&
         !isReturnWrite &&
         cpdownspTargetPos !== undefined &&
-        variableStackPositions.get(cpdownspTargetPos) === undefined
+        variableStackPositions.get(cpdownspTargetPos) === undefined &&
+        !this.isParameterAtStackPosition(functionContext, cpdownspTargetPos)
       ) {
         const hasReturnSuccessor = block.exitType === 'return' ||
           Array.from(block.successors).some(succ => succ.exitType === 'return' || (succ.endInstruction && succ.endInstruction.code === OP_RETN));
