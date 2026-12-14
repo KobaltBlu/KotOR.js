@@ -2344,8 +2344,10 @@ export class NWScriptControlNodeToASTConverter {
       const next = instruction.nextInstr;
       const releasesForReturn =
         instruction.code === OP_MOVSP &&
-        // `F(); return;` drops the call's result right after it, then jumps.
-        instruction.prevInstr?.code !== OP_ACTION &&
+        // `F(); return;` drops the call's result right after it, then jumps. A call that returns
+        // nothing leaves no result for this MOVSP to drop.
+        !(instruction.prevInstr?.code === OP_ACTION &&
+          (instruction.prevInstr.actionDefinition?.type ?? NWScriptDataType.VOID) !== NWScriptDataType.VOID) &&
         instruction.prevInstr?.code !== OP_JSR &&
         functionContext !== null &&
         functionContext.returnType === NWScriptDataType.VOID &&
@@ -2411,6 +2413,15 @@ export class NWScriptControlNodeToASTConverter {
         // A JMP to the next instruction closes an if with no else. It can be the `break` that ends
         // the last case of a switch, but never a `continue`.
         if (jumpKind === "continue" && toSignedInt32(instruction.offset) === instruction.instructionSize) {
+          jumpKind = null;
+        }
+        // An if that ends the last case closes with a jump onto the switch exit; the if's own
+        // conditional jump lands just past it. A written break there would be a second jump.
+        if (
+          jumpKind === "break" &&
+          toSignedInt32(instruction.offset) === instruction.instructionSize &&
+          this.isConditionalJumpTarget(instruction.address + instruction.instructionSize)
+        ) {
           jumpKind = null;
         }
         if (

@@ -438,4 +438,18 @@ describe('decompiler round trips', () => {
     const nss = roundTrip(`void f(int a){ object o = GetFirstPC(); } void main(){ f(64); }`);
     expect(nss.match(/object \w+/g)).toHaveLength(1);
   });
+
+  test('a float no rounded decimal reads back to is still written exactly', () => {
+    roundTrip(`void main(){ DelayCommand(0.93000004, PrintString("a")); DelayCommand(0.0009999999, PrintString("b")); }`);
+  });
+
+  test('a return after a call with no result inside a switch on a call does not repeat the call', () => {
+    const nss = roundTrip(`void main(){ switch(Random(3)){ case 1: { object o = GetFirstPC(); if(!GetIsObjectValid(o)){ PrintString("x"); return; } PrintString("y"); } break; } }`);
+    expect(nss.match(/Random\(3\)/g)).toHaveLength(1);
+  });
+
+  test('an if that ends the last case is not given a break', () => {
+    const nss = roundTrip(`void main(){ int n = Random(9); switch(n){ case 1: PrintInteger(9); break; case 2: if(Random(3) >= 2){ object o = GetFirstPC(); PrintInteger(2); } } }`);
+    expect(nss.match(/break;/g)).toHaveLength(1);
+  });
 });
