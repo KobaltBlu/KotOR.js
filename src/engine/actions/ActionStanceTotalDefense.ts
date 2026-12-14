@@ -6,6 +6,7 @@ import type { GameObject } from "@engine/module/GameObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { CreatureStance } from "@engine/enums/engine/CreatureStance";
 
 /**
  * ActionStanceTotalDefense class.
@@ -53,6 +54,7 @@ export class ActionStanceTotalDefense extends Action {
       this.owner.setAnimationState?.(ModuleCreatureAnimState.READY);
       this.owner.combatData?.setAttemptedAttackTargetIfInvalid?.(this.target);
       this.owner.setFacingObject?.(this.target);
+      this.owner.stance = CreatureStance.TOTAL_DEFENSE;
       if(typeof this.owner.broadcastCombatStateToParty === 'function'){
         this.owner.broadcastCombatStateToParty();
       }
@@ -63,7 +65,13 @@ export class ActionStanceTotalDefense extends Action {
       return ActionStatus.IN_PROGRESS;
     }
 
+    this.owner.stance = CreatureStance.NONE;
     return ActionStatus.COMPLETE;
+  }
+
+  dispose(){
+    super.dispose();
+    if(isCreature(this.owner)) this.owner.stance = CreatureStance.NONE;
   }
 
 }

@@ -16,6 +16,7 @@ export * from "@engine/enums/engine/FeedbackMessageColor";
 export * from "@engine/enums/engine/FeedbackOption";
 export * from "@engine/enums/engine/UIIconTimerType";
 export * from "@engine/enums/engine/ExperienceType";
+export * from "@engine/enums/engine/CreatureStance";
 export * from "@engine/enums/engine/TalkVolume";
 export * from "@engine/enums/engine/TextSprite3DType";
 // Re-export install/game-key enums from core for convenience.
