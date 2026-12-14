@@ -217,6 +217,8 @@ export interface NWScriptWhileNode extends NWScriptASTNode {
  */
 export interface NWScriptDoWhileNode extends NWScriptASTNode {
   type: NWScriptASTNodeType.DO_WHILE;
+  /** Address of the loop's first instruction: locals reserved from here on belong to the body. */
+  loopStartAddress?: number;
   /**
    * Loop body
    */

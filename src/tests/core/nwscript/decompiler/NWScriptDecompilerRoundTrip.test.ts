@@ -412,4 +412,30 @@ describe('decompiler round trips', () => {
     expect(roundTrip(`void main(){ switch(Random(4)){ case 2: default: PrintInteger(2); break; case 1: PrintInteger(1); break; } }`))
       .toMatch(/case 2:\s*default:[\s\S]*case 1:/);
   });
+
+  test('statements written after a return are kept', () => {
+    expect(roundTrip(`int f(int a){ int b = a; if(a == 2) return 3; PrintInteger(b); int t; return t; return t; } void main(){ f(1); }`))
+      .toMatch(/return (\w+);\s*return \1;/);
+    expect(roundTrip(`void f(int a){ int b = a; PrintInteger(b); return; return; } void main(){ f(1); }`))
+      .toMatch(/return;\s*return;/);
+  });
+
+  test('a returned value is not repeated as a statement when an else follows', () => {
+    const nss = roundTrip(`int StartingConditional(){ int n = Random(3); if(n == 1){ return Random(5); } else { return 0; } return 0; }`);
+    expect(nss.match(/Random\(5\)/g)).toHaveLength(1);
+  });
+
+  test('a do/while body keeps the code it starts with', () => {
+    expect(roundTrip(`void main(){ int b = 0; int t = Random(3); do { switch(t){ case 1: b = 1; break; case 2: b = 2; break; } } while(!b); }`))
+      .toMatch(/do\s*\{\s*switch/);
+    expect(roundTrip(`void main(){ int b = 0; do { int x = Random(3); PrintInteger(x); if(x == 1){ b = 1; } } while(!b); }`))
+      .toMatch(/do\s*\{\s*int \w+ = Random\(3\);[\s\S]*if/);
+    expect(roundTrip(`void main(){ int b = 0; int t = Random(3); do { if(t == 1){ b = 1; } else { b = 2; } } while(!b); }`))
+      .toMatch(/do\s*\{\s*if[\s\S]*else/);
+  });
+
+  test('a called routine that is a single block lends the caller no locals', () => {
+    const nss = roundTrip(`void f(int a){ object o = GetFirstPC(); } void main(){ f(64); }`);
+    expect(nss.match(/object \w+/g)).toHaveLength(1);
+  });
 });

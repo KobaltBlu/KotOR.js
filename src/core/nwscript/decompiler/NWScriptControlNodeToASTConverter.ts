@@ -275,6 +275,8 @@ export class NWScriptControlNodeToASTConverter {
    * clone so it cannot replay instructions against (and corrupt) the traversal's live stack.
    */
   private conditionExitSnapshots: Map<NWScriptBasicBlock, NWScriptStackSnapshot> = new Map();
+  /** Stack before a block's closing jump releases anything: where code written after a return starts. */
+  private returnReleaseSnapshots: Map<NWScriptBasicBlock, NWScriptStackSnapshot> = new Map();
 
   /** Canonical exit state for every converted block, used to make later CFG arms path-sensitive. */
   private blockExitSnapshots: Map<NWScriptBasicBlock, NWScriptStackSnapshot> = new Map();
@@ -1936,6 +1938,17 @@ export class NWScriptControlNodeToASTConverter {
    * stack as the condition found it, so it starts from the state after the conditional jump.
    */
   private seedDeadCodeEntry(previous: ControlNode | undefined, node: ControlNode): boolean {
+    // Code written after a return starts from the stack the return found: the release before its
+    // jump is not seen by what follows (a returned value's copy is dropped first).
+    if (previous?.type === 'basic_block' && node.type === 'basic_block' && node.block.isUnreachable) {
+      const beforeRelease = this.returnReleaseSnapshots.get(previous.block);
+      if (!beforeRelease) return false;
+      if (!this.inferredBlockEntrySnapshots.has(node.block)) {
+        this.inferredBlockEntryFailed.delete(node.block);
+        this.inferredBlockEntrySnapshots.set(node.block, beforeRelease);
+      }
+      return true;
+    }
     if (
       previous?.type !== 'if_else' ||
       previous.condition.type !== 'basic_block' ||
@@ -2292,6 +2305,14 @@ export class NWScriptControlNodeToASTConverter {
         );
       }
       
+      if (
+        block.endInstruction?.code === OP_JMP &&
+        ((instruction === block.endInstruction && instruction.prevInstr?.code !== OP_MOVSP) ||
+          (instruction.code === OP_MOVSP && instruction.nextInstr === block.endInstruction))
+      ) {
+        this.returnReleaseSnapshots.set(block, this.stackSimulator.takeStackSnapshot());
+      }
+
       // Process instruction through stack simulator
       // This ensures the stack state is correct when we check for return values
       const expr = this.stackSimulator.processInstruction(instruction);
@@ -2339,7 +2360,10 @@ export class NWScriptControlNodeToASTConverter {
         instruction.prevInstr?.code !== OP_CPDOWNSP &&
         instruction.prevInstr?.code !== OP_CPDOWNBP &&
         !this.switchCleanupAddresses.has(instruction.address) &&
-        !releasesForReturn
+        !releasesForReturn &&
+        // Straight after a jump, a MOVSP only drops what the compiler still counts on the stack
+        // (a returned value's copy, a scope's locals); it ends no statement.
+        instruction.prevInstr?.code !== OP_JMP
       ) {
         // A variable copied and dropped straight away is a statement of its own (most often the
         // init of `for (i; ...)`), not the release of a local.
@@ -3113,7 +3137,9 @@ export class NWScriptControlNodeToASTConverter {
     this.restoreControlFlowJoin([loopEntry, loopExit], 'do/while loop join', loopExit);
 
     // Note: createDoWhile signature is: (body, condition, headerBlock?)
-    return NWScriptAST.createDoWhile(body, condition, headerBlock);
+    const doWhile = NWScriptAST.createDoWhile(body, condition, headerBlock);
+    if (node.loopHeaderBlock) doWhile.loopStartAddress = node.loopHeaderBlock.startInstruction.address;
+    return doWhile;
   }
 
   /**

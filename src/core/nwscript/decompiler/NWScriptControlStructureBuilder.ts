@@ -224,6 +224,9 @@ export class NWScriptControlStructureBuilder {
   /** ControlNode trees keyed by procedure entry so each subroutine is structured once. */
   private procedureTreeCache: Map<NWScriptBasicBlock, ControlNode> = new Map();
 
+  /** Headers of do/while loops whose body is being built: there they start the body, not a loop. */
+  private doWhileHeadersInBody = new Set<NWScriptBasicBlock>();
+
   constructor(cfg: NWScriptControlFlowGraph) {
     this.cfg = cfg;
   }
@@ -2384,7 +2387,7 @@ export class NWScriptControlStructureBuilder {
     nwscriptDecompilerDebug(`[buildNodeFromBlock] Processing block ${block.id} (${block.instructions.length} instructions)`);
 
     // Match analyze() specificity: loops and switch dispatch headers before plain if/else
-    const loop = this.identifyLoop(block);
+    const loop = this.doWhileHeadersInBody.has(block) ? null : this.identifyLoop(block);
     if (loop && this.isStructureInProcedure(loop, procedure)) {
       for (const conditionBlock of loop.conditionBlocks ?? [loop.conditionBlock ?? loop.headerBlock]) {
         processed.add(conditionBlock);
@@ -2445,7 +2448,31 @@ export class NWScriptControlStructureBuilder {
 
     // No structure found, return basic block node
     processed.add(block);
+    const deadAfterReturn = this.deadCodeAfterReturn(block, processed);
+    if (deadAfterReturn.length > 0) {
+      return {
+        type: 'sequence',
+        nodes: [{ type: 'basic_block', block }, ...deadAfterReturn.map(tail => ({ type: 'basic_block' as const, block: tail }))],
+      };
+    }
     return { type: 'basic_block', block };
+  }
+
+  /**
+   * Statements written after a `return` (`return t; return t;`) are still compiled, after the
+   * return's jump to the epilogue. Nothing reaches them, so procedure discovery never collects them.
+   */
+  private deadCodeAfterReturn(
+    block: NWScriptBasicBlock,
+    processed: Set<NWScriptBasicBlock>
+  ): NWScriptBasicBlock[] {
+    const jump = block.endInstruction;
+    if (jump?.code !== OP_JMP || jump.offset === undefined || !jump.nextInstr) return [];
+    if (toSignedInt32(jump.offset) === jump.instructionSize) return [];
+    if (!this.cleanupLeadsToRetn(this.cfg.getBlockForAddress(jump.address + toSignedInt32(jump.offset)))) return [];
+    const next = this.cfg.instructionToBlock.get(jump.nextInstr.address);
+    if (!next?.isUnreachable) return [];
+    return this.collectDeadTail(next, processed);
   }
 
   /**
@@ -2462,8 +2489,27 @@ export class NWScriptControlStructureBuilder {
     if (!current?.isUnreachable || current.startInstruction.address <= structure.headerBlock.startInstruction.address) {
       return tail;
     }
+    return this.collectDeadTail(current, processed);
+  }
+
+  /** `return;` with only locals to release: MOVSP, then a jump (never a fall-through one) to the epilogue. */
+  private isBareVoidReturn(block: NWScriptBasicBlock): boolean {
+    const jump = block.endInstruction;
+    if (jump?.code !== OP_JMP || jump.offset === undefined) return false;
+    if (toSignedInt32(jump.offset) === jump.instructionSize) return false;
+    if (!block.instructions.every(instruction => instruction.code === OP_MOVSP || instruction === jump)) return false;
+    return this.cleanupLeadsToRetn(this.cfg.getBlockForAddress(jump.address + toSignedInt32(jump.offset)));
+  }
+
+  /** Follow unreachable blocks that carry statements, in address order, up to a jump or RETN. */
+  private collectDeadTail(
+    start: NWScriptBasicBlock,
+    processed: Set<NWScriptBasicBlock>
+  ): NWScriptBasicBlock[] {
+    const tail: NWScriptBasicBlock[] = [];
+    let current: NWScriptBasicBlock | null | undefined = start;
     while (current && current.isUnreachable && !processed.has(current) && tail.length < 16) {
-      if (!blockHasSemanticInstructions(current)) break;
+      if (!blockHasSemanticInstructions(current) && !this.isBareVoidReturn(current)) break;
       tail.push(current);
       const last = current.endInstruction;
       if (last?.code === OP_JMP || last?.code === OP_RETN) break;
@@ -2625,8 +2671,12 @@ export class NWScriptControlStructureBuilder {
     procedure: Procedure,
     processed: Set<NWScriptBasicBlock>
   ): ControlNode {
+    // A do/while tests at its end: the header is the first code of the body.
+    const headerInBody =
+      structure.type === ControlStructureType.DO_WHILE &&
+      !(structure.conditionBlocks ?? [structure.conditionBlock]).includes(structure.headerBlock);
     const reserved = new Set<NWScriptBasicBlock>([
-      structure.headerBlock,
+      ...(headerInBody ? [] : [structure.headerBlock]),
       structure.exitBlock,
       ...(structure.conditionBlocks ?? []),
       ...(structure.incrementBlock ? [structure.incrementBlock] : []),
@@ -2671,6 +2721,12 @@ export class NWScriptControlStructureBuilder {
     if (structure.incrementBlock && procedure.blocks.has(structure.incrementBlock)) {
       miniBlocks.add(structure.incrementBlock);
     }
+    // An if that ends a do/while body merges into the loop test.
+    if (headerInBody) {
+      for (const conditionBlock of structure.conditionBlocks ?? []) {
+        if (procedure.blocks.has(conditionBlock)) miniBlocks.add(conditionBlock);
+      }
+    }
     const mini: Procedure = {
       entry: Array.from(bodyAllowed).sort(
         (left, right) => left.startInstruction.address - right.startInstruction.address
@@ -2682,18 +2738,23 @@ export class NWScriptControlStructureBuilder {
     const nodes: ControlNode[] = [];
     const ordered = Array.from(bodyAllowed)
       .sort((left, right) => left.startInstruction.address - right.startInstruction.address);
-    for (const block of ordered) {
-      if (processed.has(block)) {
-        continue;
+    if (headerInBody) this.doWhileHeadersInBody.add(structure.headerBlock);
+    try {
+      for (const block of ordered) {
+        if (processed.has(block)) {
+          continue;
+        }
+        const covering = this.shortCircuitCovering.get(block);
+        if (covering && covering.header !== block && processed.has(covering.header)) {
+          continue;
+        }
+        const node = this.buildNodeFromBlock(block, mini, processed);
+        if (node) {
+          nodes.push(node);
+        }
       }
-      const covering = this.shortCircuitCovering.get(block);
-      if (covering && covering.header !== block && processed.has(covering.header)) {
-        continue;
-      }
-      const node = this.buildNodeFromBlock(block, mini, processed);
-      if (node) {
-        nodes.push(node);
-      }
+    } finally {
+      this.doWhileHeadersInBody.delete(structure.headerBlock);
     }
 
     for (const block of ordered) {

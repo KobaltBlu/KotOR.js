@@ -191,9 +191,13 @@ function cleanupBlock(block: NWScriptBlockNode): void {
       if (statement.type === NWScriptASTNodeType.RETURN && next?.type === NWScriptASTNodeType.BREAK) {
         kept.push(next);
       }
-      // A return written after an if/else whose arms both return is dead but still compiled.
-      if (statement.type === NWScriptASTNodeType.IF_ELSE && next?.type === NWScriptASTNodeType.RETURN && next.unreachable) {
-        kept.push(next);
+      // Statements written after a return (or an if/else whose arms both return) are dead but
+      // still compiled; the converter marks the ones it found there.
+      for (let index = block.statements.indexOf(statement) + 1; index < block.statements.length; index += 1) {
+        const dead = block.statements[index];
+        if (!dead.unreachable) break;
+        cleanupNestedBlocks(dead);
+        kept.push(dead);
       }
       break;
     }
