@@ -1,7 +1,6 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
-import { PazaakCardGUITextures } from "@core/enums/minigames/PazaakCardGUITextures";
 import { PazaakTutorial } from "@engine/minigames/pazaak-tutorial";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
@@ -109,6 +108,11 @@ export class MenuPazaakSetup extends GameMenu {
   selectedSideCard: PazaakSideDeckSlots = PazaakSideDeckSlots.INVALID;
 
   knownCards: Map<number, boolean> = new Map();
+
+  /** Face-down card art for empty side deck slots, from the game's pazaak config. */
+  get cardBackTexture(): string {
+    return GameState.PazaakManager.Config.textures[0]?.file ?? 'lbl_cardback';
+  }
 
   constructor(){
     super();
@@ -311,23 +315,17 @@ export class MenuPazaakSetup extends GameMenu {
         continue;
       }
       button.swapBorderAndHighlightOnHover = false;
-      if(typeof card === 'number' && card != PazaakCards.INVALID){
-        label.setText(card.toString());
-        const type = Math.floor(card/6);
-        const modifier = (card % 6) + 1;
-        if(type === 0){
-          button.setFillTextureName(PazaakCardGUITextures.CARD_POS, false);
-          label.setText(`+${modifier}`);
-        }else if(type === 1){
-          button.setFillTextureName(PazaakCardGUITextures.CARD_NEG, false);
-          label.setText(`-${modifier}`);
-        }else if(type === 2){
-          button.setFillTextureName(PazaakCardGUITextures.CARD_TWOSIDED_POS, false);
-          label.setText(`±${modifier}`);
-        }
+      // Card art comes from the game's pazaak config: K1 and TSL name their
+      // card textures differently (lbl_card* vs pcards_*_p).
+      const cfg = typeof card === 'number' && card != PazaakCards.INVALID
+        ? GameState.PazaakManager.Config.data.sideDeckCards[card]
+        : undefined;
+      if(cfg){
+        button.setFillTextureName(cfg.textures[0], false);
+        label.setText(cfg.modifierLabel);
       }else{
         label.setText('');
-        button.setFillTextureName(PazaakCardGUITextures.CARD_BACK, false);
+        button.setFillTextureName(this.cardBackTexture, false);
       }
     }
   }

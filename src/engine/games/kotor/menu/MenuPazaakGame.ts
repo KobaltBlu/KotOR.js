@@ -216,7 +216,9 @@ export class MenuPazaakGame extends GameMenu {
   }
 
   /** Texture for the opponent's face-down hand cards. */
-  cardBackTexture = 'lbl_cardback';
+  get cardBackTexture(): string {
+    return GameState.PazaakManager.Config.textures[0]?.file ?? 'lbl_cardback';
+  }
 
   /** X ends the turn and Y stands, in both games. */
   getEndTurnButton(): GUIButton | undefined {

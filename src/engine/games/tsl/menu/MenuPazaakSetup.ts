@@ -141,23 +141,6 @@ export class MenuPazaakSetup extends K1_MenuPazaakSetup {
     });
   }
 
-  rebuild(){
-    super.rebuild();
-    // Gold side cards use config textures / labels (floor(card/6) only covers 0–17).
-    for(let i = 0; i < 10; i++){
-      const cardId = GameState.PazaakManager.PlayerSideDeck.get(i);
-      const button = this.getSideCardButton(i);
-      const label = this.getSideCardLabel(i);
-      if(!button || !label){ continue; }
-      if(typeof cardId !== 'number' || cardId === PazaakCards.INVALID){ continue; }
-      if(cardId < PazaakCards.TIE_BREAKER){ continue; }
-      const cfg = GameState.PazaakManager.Config.data.sideDeckCards[cardId];
-      if(!cfg){ continue; }
-      button.setFillTextureName(cfg.textures[0], false);
-      label.setText(cfg.modifierLabel);
-    }
-  }
-
   show(): void {
     super.show();
   }
