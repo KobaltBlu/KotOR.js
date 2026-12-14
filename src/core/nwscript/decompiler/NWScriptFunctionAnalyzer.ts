@@ -1659,7 +1659,26 @@ export class NWScriptFunctionAnalyzer {
       ) {
         continue;
       }
-      return instruction.code === OP_JMP || instruction.code === OP_RETN;
+      if (instruction.code === OP_RETN) return true;
+      // A return jumps to the epilogue; any other jump (past an else, back to a loop) follows an
+      // ordinary assignment.
+      return instruction.code === OP_JMP && this.jumpReachesRetnThroughCleanup(instruction);
+    }
+    return false;
+  }
+
+  /** True when a jump lands on stack releases (and further jumps) that end at RETN. */
+  private jumpReachesRetnThroughCleanup(jump: NWScriptInstruction): boolean {
+    let current: NWScriptInstruction | undefined = jump;
+    for (let steps = 0; current && steps < 16; steps += 1) {
+      if (current.code === OP_JMP) {
+        if (current.offset === undefined) return false;
+        current = this.cfg.script.instructions.get(current.address + toSignedInt32(current.offset));
+        continue;
+      }
+      if (current.code === OP_RETN) return true;
+      if (current.code !== OP_MOVSP && current.code !== OP_RESTOREBP && current.code !== OP_NOP) return false;
+      current = current.nextInstr ?? undefined;
     }
     return false;
   }
