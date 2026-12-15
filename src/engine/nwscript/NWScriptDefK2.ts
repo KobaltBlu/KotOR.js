@@ -34,7 +34,7 @@ import { isArea } from "@engine/module/guards/isArea";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isMGObstacle } from "@engine/module/guards/isMGObstacle";
-import { applySwoopPlayerForce, swoopObstaclePosition } from "@engine/module/minigame/swoopScriptPhysics";
+import { applySwoopPlayerForce, swoopDexterityModifier, swoopLateralAccel, swoopObstaclePosition } from "@engine/module/minigame/swoopScriptPhysics";
 import { cancelCombatForScript } from "@engine/nwscript/cancel-combat";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isItem } from "@engine/module/guards/isItem";
@@ -4107,7 +4107,15 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_SetLateralAccelerationPerSecond',
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.FLOAT ],
-    action: undefined
+    action: function(this: NWScriptInstance, args: [number]){
+      const mg = GameState.module?.area?.miniGame;
+      if(!mg){ return; }
+      // The player character's Dexterity, not the race bike's.
+      const dexMod = swoopDexterityModifier(GameState.PartyManager.Player);
+      const accel = swoopLateralAccel(args[0], dexMod);
+      mg.lateralAccel = accel;
+      if(mg.player){ mg.player.accel_lateral_secs = accel; }
+    }
   },
   521: {
     comment: '521: Returns the minigame lateral acceleration/sec value',

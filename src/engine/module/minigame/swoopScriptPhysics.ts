@@ -42,3 +42,27 @@ export function swoopObstaclePosition(obstacle: { models?: WorldPositioned[] }, 
   }
   return out;
 }
+
+interface DexterityHolder {
+  getDEX(): number;
+  isDebilitated?(): boolean;
+}
+
+/**
+ * The player's Dexterity modifier as the swoop steering reads it: a
+ * debilitated player keeps a penalty but loses any bonus.
+ */
+export function swoopDexterityModifier(player: DexterityHolder | undefined | null): number {
+  if(!player) return 0;
+  const mod = Math.floor((player.getDEX() - 10) / 2);
+  return player.isDebilitated?.() ? Math.min(mod, 0) : mod;
+}
+
+/**
+ * SWMG_SetLateralAccelerationPerSecond (TSL): the value is scaled by the
+ * player's Dexterity, so an agile racer steers harder and stops sliding
+ * sooner. K1 stores the value as given.
+ */
+export function swoopLateralAccel(value: number, dexterityModifier: number): number {
+  return dexterityModifier * value * 0.3 + value;
+}

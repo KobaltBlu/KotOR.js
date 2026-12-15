@@ -7,7 +7,12 @@
  */
 import { describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
-import { applySwoopPlayerForce, swoopObstaclePosition } from "@engine/module/minigame/swoopScriptPhysics";
+import {
+  applySwoopPlayerForce,
+  swoopDexterityModifier,
+  swoopLateralAccel,
+  swoopObstaclePosition,
+} from "@engine/module/minigame/swoopScriptPhysics";
 
 describe("SWMG_PlayerApplyForce", () => {
   it("replaces the sideways speed and the jump speed", () => {
@@ -41,5 +46,25 @@ describe("SWMG_GetPosition for an obstacle", () => {
   it("is 0,0,0 for an obstacle with no model", () => {
     const pos = swoopObstaclePosition({ models: [] }, new Vector3(1, 2, 3));
     expect([pos.x, pos.y, pos.z]).toEqual([0, 0, 0]);
+  });
+});
+
+describe("SWMG_SetLateralAccelerationPerSecond (TSL)", () => {
+  it("scales the value by 30% per point of Dexterity modifier", () => {
+    expect(swoopLateralAccel(50, 0)).toBeCloseTo(50);
+    expect(swoopLateralAccel(50, 3)).toBeCloseTo(95);
+    expect(swoopLateralAccel(300, 2)).toBeCloseTo(480);
+    expect(swoopLateralAccel(50, -1)).toBeCloseTo(35);
+  });
+
+  it("reads the modifier from the player's Dexterity", () => {
+    expect(swoopDexterityModifier({ getDEX: () => 16 })).toBe(3);
+    expect(swoopDexterityModifier({ getDEX: () => 9 })).toBe(-1);
+    expect(swoopDexterityModifier(undefined)).toBe(0);
+  });
+
+  it("a debilitated player keeps a penalty but loses a bonus", () => {
+    expect(swoopDexterityModifier({ getDEX: () => 16, isDebilitated: () => true })).toBe(0);
+    expect(swoopDexterityModifier({ getDEX: () => 8, isDebilitated: () => true })).toBe(-1);
   });
 });
