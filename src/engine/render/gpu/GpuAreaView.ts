@@ -773,7 +773,7 @@ export class GpuAreaView {
     this.updateLensFlares(area);
     this.updateGrass(area);
     this.textures.updateAnimations(this.worldDelta);
-    this.ringDistortion?.update(this.frameDelta);
+    this.ringDistortion?.update(this.worldDelta);
     this.textures.refreshLightmapBindings();
     this.syncDebugLines();
     this.syncGui(true);
