@@ -36,6 +36,14 @@ export class MenuSaveName extends GameMenu {
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
     if(skipInit) return;
+
+    // The layout parks the box at its spot on the 640x480 canvas, but the menu
+    // draws it centered on its own size. Zero that origin so mouse hit tests
+    // land on the buttons as drawn (same as the other centered dialogs).
+    if(this.tGuiPanel){
+      this.tGuiPanel.extent.left = 0;
+      this.tGuiPanel.extent.top = 0;
+    }
     return new Promise<void>((resolve) => {
       // Names are up to 16 characters (the edit box's default).
 
