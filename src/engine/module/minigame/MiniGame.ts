@@ -900,13 +900,18 @@ export class MiniGame {
     const player: MiniGamePlayer = this.player;
     if(!player){ return; }
     await player.load();
-    // type 2 Load requires valid Camera ResRef (return 0 if missing).
-    if(this.type === MiniGameType.TURRET && !player.cameraName){
-      throw new Error('MiniGame: turret Player.Camera ResRef required');
-    }
-    const cameraOk = await player.loadCamera();
-    if(this.type === MiniGameType.TURRET && !cameraOk){
-      throw new Error('MiniGame: turret Camera model load failed');
+    // Only a turret reads Player.Camera (and requires it). A swoop race ignores
+    // the field: its camera is the Models entry that owns a camerahook, so the
+    // scripts' HUD animations (timer digits, gear chevrons) land on the model
+    // that is drawn. TSL tracks name mg_camera01 in both places.
+    if(this.type === MiniGameType.TURRET){
+      if(!player.cameraName){
+        throw new Error('MiniGame: turret Player.Camera ResRef required');
+      }
+      const cameraOk = await player.loadCamera();
+      if(!cameraOk){
+        throw new Error('MiniGame: turret Camera model load failed');
+      }
     }
     await player.loadModel();
     await player.loadGunBanks();
