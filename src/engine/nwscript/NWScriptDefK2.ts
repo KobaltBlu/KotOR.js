@@ -27,6 +27,7 @@ import { playVisualAreaEffect } from "@engine/effects/play-visual-area-effect";
 import { SaveGame } from "@engine/save/SaveGame";
 import { Vector3, isVector3 } from "@math";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
+import { swoopUpgradeLevel } from "@engine/module/minigame/swoopUpgradeLevel";
 import { TalentSpell } from "@engine/talents/TalentSpell";
 
 import { isArea } from "@engine/module/guards/isArea";
@@ -6101,16 +6102,14 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [number]){
-      switch(args[0]){
-        case 0:
-          return GameState.PartyManager.SwoopUpgrade1;
-        case 1:
-          return GameState.PartyManager.SwoopUpgrade2;
-        case 2:
-          return GameState.PartyManager.SwoopUpgrade3;
-      }
-      return -1;
-    }	
+      // The fitted upgrade's swoopupgrade.2da level; 0 when the slot is empty.
+      const pm = GameState.PartyManager;
+      return swoopUpgradeLevel(
+        args[0],
+        [pm.SwoopUpgrade1, pm.SwoopUpgrade2, pm.SwoopUpgrade3],
+        GameState.TwoDAManager?.datatables?.get('swoopupgrade'),
+      );
+    }
   },
   783: {
     comment: 'DJS-OEI 1/12/2004\n783: Returns whether or not the target has access to a feat,\neven if they can\'t use it right now due to daily limits or\nother restrictions.',
