@@ -12,6 +12,7 @@ import { GameObject } from "@engine/module/GameObject";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
+import { removeModelOverlay } from "@engine/module/minigame/mgOverlayAnimations";
 import { MDLLoader } from "@engine/loaders";
 import { Group, Node } from "@gpu/scene/Node";
 import {
@@ -229,12 +230,7 @@ export class MiniGameObstacle extends GameObject {
       const anim = model.odysseyAnimationMap?.get?.(name.toLowerCase().trim());
       if(!anim){ continue; }
 
-      const existingIndex = this.animationManagers.findIndex(
-        (am) => am?.currentAnimation?.name == name
-      );
-      if(existingIndex >= 0){
-        this.animationManagers.splice(existingIndex, 1);
-      }
+      removeModelOverlay(this.animationManagers, model, name);
 
       if(bOverlay){
         const animManager = new OdysseyModelAnimationManager(model);
