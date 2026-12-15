@@ -31,6 +31,12 @@ jest.mock('@engine/module/GameObject', () => {
       objectType = 0;
       model: unknown;
       initialized = false;
+      scriptResRefs: Record<string, string> = {};
+      hydrateScriptResRefsFromStruct(node: any, keys: string[]){
+        for(const key of keys){
+          if(node?.hasField?.(key)){ this.scriptResRefs[key] = node.getFieldByLabel(key).getValue(); }
+        }
+      }
     },
   };
 });
@@ -147,6 +153,22 @@ describe('swoop obstacle / enemy rendering attach', () => {
       position: new Vector3(1, 2, 3),
     });
     expect(obstacle.template).toBe(template);
+  });
+
+  it('obstacle reads its ARE Scripts struct (OnHitFollower trigger boxes)', () => {
+    const fields = (values: Record<string, string>) => ({
+      hasField: (k: string) => k in values,
+      getFieldByLabel: (k: string) => ({ getValue: () => values[k] }),
+    });
+    const scripts = fields({
+      OnAnimEvent: '', OnCreate: '', OnHeartbeat: '', OnHitFollower: 'spec_obst_hit', OnHitBullet: '',
+    });
+    const template = {
+      RootNode: { hasField: (k: string) => k === 'Name' || k === 'Scripts', getFieldByLabel: (k: string) => ({ getValue: () => k === 'Name' ? '371NAR_MGE01' : undefined }) },
+      getFieldByLabel: (k: string) => (k === 'Scripts' ? { getFieldStruct: () => scripts } : undefined),
+    } as any;
+    const obstacle = new MiniGameObstacle(template, { name: '371nar_mge01', position: new Vector3() });
+    expect(obstacle.scriptResRefs.OnHitFollower).toBe('spec_obst_hit');
   });
 
   it('bindFollowerTrack returns false and leaves creatures empty when Track missing', async () => {
