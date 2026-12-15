@@ -12,6 +12,25 @@ import type { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
+ * Vector operands sit on the stack as three floats, x first, so z is on top.
+ * The two values the arithmetic handlers already popped are the right-hand
+ * vector's z and y; this pops the rest and returns [left, right] as x,y,z.
+ */
+function popVectorPair(script: NWScriptInstance, rightY: number, rightZ: number): [number[], number[]] {
+  const rightX = script.stack.pop()?.value;
+  const leftZ = script.stack.pop()?.value;
+  const leftY = script.stack.pop()?.value;
+  const leftX = script.stack.pop()?.value;
+  return [[leftX, leftY, leftZ], [rightX, rightY, rightZ]];
+}
+
+function pushVector(script: NWScriptInstance, x: number, y: number, z: number){
+  script.stack.push(x, NWScriptDataType.FLOAT);
+  script.stack.push(y, NWScriptDataType.FLOAT);
+  script.stack.push(z, NWScriptDataType.FLOAT);
+}
+
+/**
  * CALL_CPDOWNSP
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
@@ -664,12 +683,10 @@ export const CALL_ADD = function( this: NWScriptInstance, instruction: NWScriptI
     case NWScriptTypes.SS:
       this.stack.push( this.var1 + this.var2, NWScriptDataType.STRING );
     break;
-    case NWScriptTypes.VV:
-      this.var3 = this.stack.pop()?.value;
-      this.stack.push( this.var1 + this.stack.pop()?.value, NWScriptDataType.FLOAT );
-      this.stack.push( this.var2 + this.stack.pop()?.value, NWScriptDataType.FLOAT );
-      this.stack.push( this.var3 + this.stack.pop()?.value, NWScriptDataType.FLOAT );
-    break;
+    case NWScriptTypes.VV: {
+      const [a, b] = popVectorPair(this, this.var1, this.var2);
+      pushVector(this, a[0] + b[0], a[1] + b[1], a[2] + b[2]);
+    } break;
     default:
       console.warn('ADD: Missing Type', instruction.type);
     break;
@@ -701,12 +718,10 @@ export const CALL_SUB = function( this: NWScriptInstance, instruction: NWScriptI
     case NWScriptTypes.FF:
       this.stack.push( this.var1 - this.var2, NWScriptDataType.FLOAT );
     break;
-    case NWScriptTypes.VV:
-      this.var3 = this.stack.pop()?.value;
-      this.stack.push( this.var1 - this.stack.pop()?.value, NWScriptDataType.FLOAT );
-      this.stack.push( this.var2 - this.stack.pop()?.value, NWScriptDataType.FLOAT );
-      this.stack.push( this.var3 - this.stack.pop()?.value, NWScriptDataType.FLOAT );
-    break;
+    case NWScriptTypes.VV: {
+      const [a, b] = popVectorPair(this, this.var1, this.var2);
+      pushVector(this, a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    } break;
     default:
       console.warn('SUB: Missing Type', instruction.type);
     break;
@@ -738,16 +753,16 @@ export const CALL_MUL = function( this: NWScriptInstance, instruction: NWScriptI
     case NWScriptTypes.FF:
       this.stack.push( this.var1 * this.var2, NWScriptDataType.FLOAT );
     break;
-    case NWScriptTypes.VF:
-      this.stack.push( this.var1 * this.var2, NWScriptDataType.FLOAT ); //Z
-      this.stack.push( this.stack.pop()?.value * this.var2, NWScriptDataType.FLOAT ); //Y
-      this.stack.push( this.stack.pop()?.value * this.var2, NWScriptDataType.FLOAT ); //X
-    break;
-    case NWScriptTypes.FV:
-      this.stack.push( this.var1 * this.var2, NWScriptDataType.FLOAT ); //Z
-      this.stack.push( this.var1 * this.stack.pop()?.value, NWScriptDataType.FLOAT ); //Y
-      this.stack.push( this.var1 * this.stack.pop()?.value, NWScriptDataType.FLOAT ); //X
-    break;
+    case NWScriptTypes.VF: {
+      // Stack: v.x v.y v.z f
+      const f = this.var2, z = this.var1, y = this.stack.pop()?.value, x = this.stack.pop()?.value;
+      pushVector(this, x * f, y * f, z * f);
+    } break;
+    case NWScriptTypes.FV: {
+      // Stack: f v.x v.y v.z
+      const z = this.var2, y = this.var1, x = this.stack.pop()?.value, f = this.stack.pop()?.value;
+      pushVector(this, f * x, f * y, f * z);
+    } break;
     default:
       console.warn('MUL: Missing Type', instruction.type);
     break;
@@ -779,11 +794,11 @@ export const CALL_DIV = function( this: NWScriptInstance, instruction: NWScriptI
     case NWScriptTypes.FF:
       this.stack.push( this.var1 / this.var2, NWScriptDataType.FLOAT );
     break;
-    case NWScriptTypes.VF:
-      this.stack.push( this.var1 / this.var2, NWScriptDataType.FLOAT ); //Z
-      this.stack.push( this.stack.pop()?.value / this.var2, NWScriptDataType.FLOAT ); //Y
-      this.stack.push( this.stack.pop()?.value / this.var2, NWScriptDataType.FLOAT ); //X
-    break;
+    case NWScriptTypes.VF: {
+      // Stack: v.x v.y v.z f
+      const f = this.var2, z = this.var1, y = this.stack.pop()?.value, x = this.stack.pop()?.value;
+      pushVector(this, x / f, y / f, z / f);
+    } break;
   }
 }
 
