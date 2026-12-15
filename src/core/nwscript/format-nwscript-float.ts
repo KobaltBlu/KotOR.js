@@ -1,6 +1,11 @@
 /**
- * FloatToString / PrintFloat width + decimal formatting.
- * Width clamped to [0, 18] (default 18); decimals to [0, 9] (default 9).
+ * FloatToString / PrintFloat formatting, as the game does it: printf
+ * "%<width>.<decimals>f\n" on the float. Width is clamped to [0, 18] (default
+ * 18) and pads with spaces; decimals to [0, 9] (default 9).
+ *
+ * The result always ends in a newline. Scripts rely on it: the swoop race
+ * builds its speed meter name as "meter" + FloatToString(v, 1, 0) and drops
+ * the last character, which is that newline.
  */
 export function formatNWScriptFloat(
   value: number,
@@ -11,20 +16,12 @@ export function formatNWScriptFloat(
   const dRaw = decimals == null || Number.isNaN(Number(decimals)) ? 9 : (decimals | 0);
   const w = Math.max(0, Math.min(18, wRaw));
   const d = Math.max(0, Math.min(9, dRaw));
-  const n = Number(value);
+  const n = Math.fround(Number(value));
   if(!Number.isFinite(n)){
-    return String(value);
+    return String(value) + '\n';
   }
-  const intPart = Math.trunc(n);
-  const intStr = String(Math.abs(intPart));
-  const paddedInt = (w <= 0 || intStr.length >= w)
-    ? intStr
-    : ('0000000000000000000' + intStr).slice(-w);
-  const sign = n < 0 ? '-' : '';
-  if(d <= 0){
-    return sign + paddedInt;
-  }
-  const frac = Math.abs(n % 1);
-  const fracStr = (frac + 1).toFixed(d).slice(2);
-  return sign + paddedInt + '.' + fracStr;
+  let text = n.toFixed(d);
+  // printf keeps the sign of a negative value that rounds to zero.
+  if(n < 0 && !text.startsWith('-')) text = '-' + text;
+  return text.padStart(w, ' ') + '\n';
 }
