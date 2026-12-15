@@ -6,7 +6,7 @@
  * Force distortion ripple through it.
  */
 import { describe, expect, it } from "@jest/globals";
-import { RING_DISTORTION_SIZE, advanceRingPhase, ringDistortionTexels } from "@engine/render/gpu/GpuDistortionTexture";
+import { RING_DISTORTION_SIZE, RingDistortionTexture, advanceRingPhase, ringDistortionTexels } from "@engine/render/gpu/GpuDistortionTexture";
 
 const texel = (data: Uint8Array, x: number, y: number) => Array.from(data.slice((y * RING_DISTORTION_SIZE + x) * 4, (y * RING_DISTORTION_SIZE + x) * 4 + 4));
 
@@ -37,5 +37,22 @@ describe("ring distortion texture", () => {
     expect(Array.from(after)).not.toEqual(Array.from(before));
     expect(advanceRingPhase(0, 0.5)).toBeCloseTo(0.5, 6);
     expect(advanceRingPhase(6.2, 0.2)).toBeCloseTo(6.4 - Math.PI * 2, 5);
+  });
+
+  it("holds still on a paused frame: no time passing, no redraw", () => {
+    const writes: Uint8Array[] = [];
+    const device = {
+      createTexture: () => ({}),
+      queue: { writeTexture: (_dst: unknown, data: Uint8Array) => { writes.push(Uint8Array.from(data)); } },
+    } as unknown as GPUDevice;
+    const ring = new RingDistortionTexture(device);
+    ring.update(1 / 30);
+    ring.update(1 / 30);
+    const drawn = writes.length;
+    ring.update(0);
+    ring.update(0);
+    expect(writes.length).toBe(drawn);
+    ring.update(1 / 30);
+    expect(Array.from(writes[writes.length - 1])).toEqual(Array.from(ringDistortionTexels(advanceRingPhase(advanceRingPhase(0, 1 / 30), 1 / 30))));
   });
 });
