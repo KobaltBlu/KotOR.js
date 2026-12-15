@@ -310,6 +310,15 @@ export class MiniGameObstacle extends GameObject {
 
   initProperties(){
     miniGameObstacleSerializer.deserialize(this, this.template);
+    // The ARE obstacle's Scripts struct: OnHitFollower is how a trigger box
+    // (a freighter that crashes ahead, a side wall that knocks the swoop back)
+    // does its job instead of the player's crash script.
+    if(this.template.RootNode?.hasField?.('Scripts')){
+      this.hydrateScriptResRefsFromStruct(
+        this.template.getFieldByLabel('Scripts')?.getFieldStruct(),
+        MiniGameObstacle.SCRIPT_KEYS
+      );
+    }
     this.initialized = true;
   }
 
