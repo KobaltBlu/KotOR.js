@@ -95,6 +95,12 @@ export class LBL_3DView {
     const h = Math.max(1, asExtentInt(control.extent?.height ?? this.height));
     this.setSize(w, h);
 
+    // A 3D view draws only its scene. Any text in the layout (the galaxy map's
+    // planet view says "Animating Planet Model") is a placeholder, never shown.
+    if(control.text?.text){
+      control.setText('');
+    }
+
     this.bindFillToControl(false);
   }
 
