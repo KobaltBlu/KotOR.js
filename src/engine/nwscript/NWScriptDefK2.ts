@@ -32,6 +32,8 @@ import { TalentSpell } from "@engine/talents/TalentSpell";
 import { isArea } from "@engine/module/guards/isArea";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isMGObstacle } from "@engine/module/guards/isMGObstacle";
+import { applySwoopPlayerForce, swoopObstaclePosition } from "@engine/module/minigame/swoopScriptPhysics";
 import { cancelCombatForScript } from "@engine/nwscript/cancel-combat";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isItem } from "@engine/module/guards/isItem";
@@ -4856,7 +4858,13 @@ NWScriptDefK2.Actions = {
     name: 'SWMG_GetPosition',
     type: NWScriptDataType.VECTOR,
     args: [ NWScriptDataType.OBJECT ],
-    action: undefined
+    action: function(this: NWScriptInstance, args: [GameObject]){
+      // TSL also reports an obstacle's position (K1 returns 0,0,0).
+      if(isMGObstacle(args[0])){
+        return swoopObstaclePosition(args[0]);
+      }
+      return NWScriptDefK1.Actions[623].action.call(this, args);
+    }
   },
   624: {
     comment: '624: SWMG_GetGunBankCount',
@@ -6684,16 +6692,8 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.VECTOR ],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      // TSL SWMG_PlayerApplyForce — jumpSpeed = vector.z
       const mg = GameState.module?.area?.miniGame;
-      if(!mg){ return; }
-      const v = args[0];
-      if(v){
-        mg.setJumpSpeed(v.z);
-        if(mg.player){
-          mg.player.lateralForce += v.x;
-        }
-      }
+      if(mg && args[0]){ applySwoopPlayerForce(mg, args[0]); }
     }
   },
   826: {
