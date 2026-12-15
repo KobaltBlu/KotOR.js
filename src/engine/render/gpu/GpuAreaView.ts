@@ -50,7 +50,7 @@ import { GpuGuiDrawList, type GuiSceneNode, type GuiWorldSprites } from "@engine
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
-import { createNoiseDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
+import { RingDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
 import { MINIGAME_SAFE_ASPECT, resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
@@ -249,6 +249,8 @@ export class GpuAreaView {
   private readonly screenTextureLoads = new Map<string, Promise<void>>();
   /** The install's distortiontex (the dream and fury warps skip without it, unlike force distortion's noise stand-in). */
   private distortionMap: Texture | null = null;
+  /** The game's procedural distortiontex (rings redrawn each frame), when the install has no image for it. */
+  private ringDistortion: RingDistortionTexture | null = null;
   /** Which of the original screen effects the player has on, read each frame. */
   private screenEffects: ScreenEffectSwitches = screenEffectSwitches(null, true);
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
@@ -454,12 +456,17 @@ export class GpuAreaView {
     await Promise.all(loads);
   }
 
-  /** The game's screen distortion map (distortiontex), or tiling noise when the install has none. */
+  /**
+   * The game's screen distortion map, distortiontex. The game ships it as a
+   * procedural texture (rings redrawn each frame), so unless the install
+   * holds an image of that name the rings are drawn here.
+   */
   private async loadDistortionTexture(): Promise<void> {
     const entry = await this.textures.load('distortiontex').catch((): null => null);
     if (this.disposed) return;
     this.distortionMap = entry?.uploaded.texture ?? null;
-    this.renderer.environment.distortion.texture = this.distortionMap ?? createNoiseDistortionTexture(this.gpu.device);
+    if (!this.distortionMap) this.ringDistortion = new RingDistortionTexture(this.gpu.device);
+    this.renderer.environment.distortion.texture = this.distortionMap ?? this.ringDistortion!.texture;
   }
 
   /**
@@ -766,6 +773,7 @@ export class GpuAreaView {
     this.updateLensFlares(area);
     this.updateGrass(area);
     this.textures.updateAnimations(this.worldDelta);
+    this.ringDistortion?.update(this.frameDelta);
     this.textures.refreshLightmapBindings();
     this.syncDebugLines();
     this.syncGui(true);

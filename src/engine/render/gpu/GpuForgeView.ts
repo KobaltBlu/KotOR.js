@@ -6,7 +6,7 @@ import { MathUtils, Matrix4, Sphere, Vector3 } from "@math";
 import { GpuGui3DView, type Gui3DViewShadows, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import type { LightGizmoOptions } from "@engine/render/gpu/GpuLightGizmos";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { createNoiseDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
+import { RingDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
@@ -119,6 +119,8 @@ export class GpuForgeView {
   private readonly emitterTarget = { matrixWorld: new Matrix4() };
   private lastTime = 0;
   private disposed = false;
+  /** The game's procedural distortiontex, when the install has no image for it. */
+  private ringDistortion: RingDistortionTexture | null = null;
 
   private constructor(private readonly source: ForgeViewportSource, private readonly canvas: HTMLCanvasElement, private readonly gpu: GPUContext) {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
@@ -136,11 +138,12 @@ export class GpuForgeView {
     void this.loadDistortionTexture();
   }
 
-  /** Force-distortion emitters warp the view through distortiontex, or tiling noise when the install has none. */
+  /** Force-distortion emitters warp the view through distortiontex: the install's image, else the game's procedural rings. */
   private async loadDistortionTexture(): Promise<void> {
     const entry = await this.textures.load('distortiontex').catch((): null => null);
     if (this.disposed) return;
-    this.view.renderer.environment.distortion.texture = entry?.uploaded.texture ?? createNoiseDistortionTexture(this.gpu.device);
+    if (!entry) this.ringDistortion = new RingDistortionTexture(this.gpu.device);
+    this.view.renderer.environment.distortion.texture = entry?.uploaded.texture ?? this.ringDistortion!.texture;
   }
 
   /** Lay a GPU canvas over the viewport and start drawing it. */
@@ -348,6 +351,7 @@ export class GpuForgeView {
     this.textures.defaultEnvMap = source.defaultEnvMap ?? '';
     // Animated textures advance, and materials follow lightmap pools that grew.
     this.textures.updateAnimations(delta);
+    this.ringDistortion?.update(delta);
     this.textures.refreshLightmapBindings();
     this.view.present({ width: this.canvas.width, height: this.canvas.height, visible: true, scene: source.scene, currentCamera: source.currentCamera, shadows: source.shadows, lightFocus: source.lightFocus, lightGizmos: source.lightGizmos }, delta);
   }
