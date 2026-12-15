@@ -178,7 +178,9 @@ export class MiniGameObstacle extends GameObject {
       // model.position.set(0, 0, 0);
       this.models.push(model);
       this.container.add(model);
-      GameState.scene?.add?.(this.container);
+      // The minigame's models hang under the creature group, which the area view draws
+      // (as it does the track followers); the bare scene root is not drawn.
+      GameState.group?.creatures?.add?.(this.container);
       this.bindAnimPlayEvent(model);
 
       const ready = model.odysseyAnimationMap?.get?.('ready');
