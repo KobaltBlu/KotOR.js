@@ -8,6 +8,7 @@ import { describe, expect, it, jest, beforeEach } from '@jest/globals';
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
+import { Vector3 } from '@math';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
@@ -111,6 +112,44 @@ describe('211TEL swoop start script wiring', () => {
 
   it('onBrake no-ops when script missing', () => {
     expect(() => player.onBrake()).not.toThrow();
+  });
+
+  describe('pinned against the tunnel wall', () => {
+    function pinned(x: number) {
+      player.playerOffset = new Vector3(x, 0, 0);
+      player.origin = new Vector3();
+      player.tunnel = { neg: new Vector3(-13, 3, 0), pos: new Vector3(13, 3, 6) } as any;
+      player.tunnelInfinite = new Vector3();
+      return {
+        physicsPrev: { acceleration: new Vector3(-2.4, 0, 0) },
+        physicsNext: { acceleration: new Vector3(-2.4, 0, 0) },
+      };
+    }
+
+    it('TSL drops the sideways speed so steering away starts at once', () => {
+      const physics = pinned(-13.5);
+      player.keepSwoopInTunnel(physics);
+      expect(player.playerOffset.x).toBe(-13);
+      expect(physics.physicsPrev.acceleration.x).toBe(0);
+      expect(physics.physicsNext.acceleration.x).toBe(0);
+    });
+
+    it('TSL keeps the sideways speed inside the tunnel or on a tiny clamp', () => {
+      let physics = pinned(-12);
+      player.keepSwoopInTunnel(physics);
+      expect(physics.physicsNext.acceleration.x).toBe(-2.4);
+      physics = pinned(-13.005);
+      player.keepSwoopInTunnel(physics);
+      expect(physics.physicsNext.acceleration.x).toBe(-2.4);
+    });
+
+    it('K1 keeps the sideways speed', () => {
+      (GameState as any).GameKey = GameEngineType.KOTOR;
+      const physics = pinned(-13.5);
+      player.keepSwoopInTunnel(physics);
+      expect(player.playerOffset.x).toBe(-13);
+      expect(physics.physicsNext.acceleration.x).toBe(-2.4);
+    });
   });
 });
 

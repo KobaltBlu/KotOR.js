@@ -535,7 +535,7 @@ export class MiniGamePlayer extends GameObject {
           this.jumpVelcolity = miniGame.jumpSpeed;
         }
 
-        this.keepInTunnel(this.playerOffset);
+        this.keepSwoopInTunnel(miniGame);
         this.applySwoopTunnelOffset();
 
         if(this.boostVelocity > 0){
@@ -1225,6 +1225,20 @@ export class MiniGamePlayer extends GameObject {
     this.inertiaHookQuat.copy(quat).invert();
     out.applyQuaternion(this.inertiaHookQuat);
     return out;
+  }
+
+  /**
+   * Clamps the swoop to its tunnel. In TSL, a swoop pinned against the side
+   * of the tunnel loses its sideways speed, so steering away starts at once
+   * instead of first cancelling the push into the wall. K1 keeps it.
+   */
+  keepSwoopInTunnel(miniGame: { physicsPrev: { acceleration: Vector3 }; physicsNext: { acceleration: Vector3 } }){
+    const xBefore = this.playerOffset.x;
+    this.keepInTunnel(this.playerOffset);
+    if(GameState.GameKey == GameEngineType.TSL && Math.abs(xBefore - this.playerOffset.x) > 0.01){
+      miniGame.physicsPrev.acceleration.x = 0;
+      miniGame.physicsNext.acceleration.x = 0;
+    }
   }
 
   /**
