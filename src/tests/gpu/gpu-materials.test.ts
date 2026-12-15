@@ -83,14 +83,15 @@ describe("environment maps", () => {
 });
 
 describe("animated UVs", () => {
-  it("advances the offset and jitter phase once per frame into params2", () => {
+  it("advances the offset and jitter steps once per frame into params2", () => {
     const cache = new GpuTextureCache(fakeDevice(), true);
     const material = new Material();
     cache.animateUV(material, 0.25, -0.5, 0.1, 0.2);
     expect(material.params[9]).toBeCloseTo(0.1, 6);
     cache.updateAnimations(0.016);
     cache.updateAnimations(0.016);
-    expect(Array.from(material.params.slice(7, 11)).map((v) => +v.toFixed(5))).toEqual([0.5, -1, 0.1, 0.4]);
+    // Speed 0.2 walks as far as 0.04 full steps a frame.
+    expect(Array.from(material.params.slice(7, 11)).map((v) => +v.toFixed(5))).toEqual([0.5, -1, 0.1, 0.08]);
     // A paused frame (no world time) holds the scroll.
     cache.updateAnimations(0);
     expect(+material.params[7].toFixed(5)).toBe(0.5);
@@ -99,6 +100,39 @@ describe("animated UVs", () => {
     cache.stopUVAnimation(material);
     cache.updateAnimations(0.016);
     expect(+material.params[7].toFixed(5)).toBe(0.75);
+  });
+
+  it("takes one full jitter step a frame at speed 1, and none at speed 0", () => {
+    const cache = new GpuTextureCache(fakeDevice(), true);
+    const thruster = new Material();
+    cache.animateUV(thruster, 0, 0, 0.18, 1);
+    for (let i = 0; i < 3; i++) cache.updateAnimations(0.016);
+    expect(+thruster.params[10].toFixed(5)).toBe(3);
+    // The game never moves a vertex whose jitter speed is 0.
+    const still = new Material();
+    cache.animateUV(still, 0.01, 0, 0.18, 0);
+    cache.updateAnimations(0.016);
+    expect(still.params[9]).toBe(0);
+    expect(+still.params[7].toFixed(5)).toBe(0.01);
+  });
+
+  it("stops a released material's scroll, beaming fade and cycle texture", () => {
+    const cache = new GpuTextureCache(fakeDevice(), true);
+    const kept = new Material();
+    const released = new Material();
+    cache.animateUV(kept, 0.25, 0, 0, 0);
+    cache.animateUV(released, 0.25, 0, 0, 0);
+    cache.addBeaming(released);
+    const cycle = { frames: [{ texture: {} }, { texture: {} }], fps: 1000 } as any;
+    released.setTexture("map", { texture: cycle.frames[0].texture, dimension: "2d" } as any);
+    cache.animate(released, cycle);
+    cache.release(released);
+    cache.updateAnimations(0.016);
+    cache.setBeamingAlpha(0.5);
+    expect(+kept.params[7].toFixed(5)).toBe(0.25);
+    expect(released.params[7]).toBe(0);
+    expect(released.opacity).not.toBe(0.5);
+    expect(released.textures.get("map")?.texture).toBe(cycle.frames[0].texture);
   });
 
   it("wraps the offset where every enhanced water layer repeats", () => {

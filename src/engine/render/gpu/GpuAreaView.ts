@@ -1,4 +1,5 @@
 import { PerspectiveCamera } from "@gpu/scene/Camera";
+import { Mesh } from "@gpu/scene/Mesh";
 import { Matrix4, Quaternion, Raycaster, Vector3 } from "@math";
 import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type Node, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
@@ -940,7 +941,10 @@ export class GpuAreaView {
   }
 
   private switchArea(area: Area | null): void {
-    for (const group of this.rooms.values()) this.scene.remove(group);
+    for (const group of this.rooms.values()) {
+      this.scene.remove(group);
+      group.traverse((node) => { if (node instanceof Mesh) this.textures.release(node.material); });
+    }
     this.weather.clear();
     // Game objects, effects and minigames own their models' emitters (disposed
     // with them); the view's own emitters go with the weather and room animators.
@@ -949,6 +953,7 @@ export class GpuAreaView {
     for (const model of this.roomAnimators.values()) {
       this.scene.remove(model);
       model.disposeEmitters();
+      model.releaseMaterials();
     }
     this.roomAnimators.clear();
     for (const grass of this.grass.values()) {
@@ -971,7 +976,6 @@ export class GpuAreaView {
     this.shadowLights = [];
     this.placeableLightmaps.clear();
     this.shadowSelector.clear();
-    this.textures.clearUVAnimations();
     this.textures.defaultEnvMap = area?.defaultEnvMap ?? '';
     // Dirt overlays are a TSL feature; KotOR has no dirt textures.
     this.textures.setDirt(area && GameState.GameKey === GameEngineType.TSL ? area.dirt : null);

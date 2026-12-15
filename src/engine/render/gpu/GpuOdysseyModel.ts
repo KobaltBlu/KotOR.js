@@ -333,6 +333,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   emitterTarget: { matrixWorld: Matrix4 } | null = null;
   /** Every mesh this model draws (body, head; not hook attachments). */
   readonly meshes: Mesh[] = [];
+  /** Models its Reference nodes hang (built and released with it). */
+  private readonly references: GpuOdysseyModel[] = [];
   /** Wind for dangly meshes; none when unset. */
   wind?: GpuWindSource;
   /** Head-turn bone the look-at offsets apply to (the head's, once attached). */
@@ -503,6 +505,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       const child = await GpuOdysseyModel.create(source, this.textures!, options);
       node.add(child);
       this.attachments.push(child);
+      this.references.push(child);
       child.mountedOn = this;
       pending.push(child.ready);
       const clip = child.playAnimation('default', true);
@@ -1125,13 +1128,22 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.animationManager.playOverlayAnimation(clip, f, state as never);
   }
 
-  /** Stop drawing and simulating: emitters stop and the model leaves its parent. */
+  /** Stop drawing and simulating: emitters and texture animations stop and the model leaves its parent. */
   dispose(): void {
     this.poseOwed = false;
     GpuOdysseyModel.owed.delete(this);
     this.disposeEmitters();
+    this.releaseMaterials();
     this.unmount();
     this.removeFromParent();
+  }
+
+  /** Stop the texture cache animating this model's materials (and its reference models'). */
+  releaseMaterials(): void {
+    if (this.textures) {
+      for (const mesh of this.meshes) this.textures.release?.(mesh.material);
+    }
+    for (const child of this.references) child.releaseMaterials();
   }
 
   resolveAnimation(animation: OdysseyModelAnimation | string | number): OdysseyModelAnimation | undefined {

@@ -68,8 +68,8 @@ export interface GpuLightmapEntry {
  */
 export const UV_OFFSET_PERIOD = 50;
 
-/** The jitter phase wraps at a whole step, so its pattern carries on unbroken. */
-const UV_JITTER_PERIOD = 1024;
+/** The jitter step count wraps at a whole step (the shader hashes whole steps). */
+const UV_JITTER_PERIOD = 65536;
 
 export class GpuTextureCache {
   private readonly textures = new Map<string, Promise<GpuTextureEntry | null>>();
@@ -183,13 +183,22 @@ export class GpuTextureCache {
 
   /**
    * Scroll a material's UVs like an MDL animated-UV mesh: the offset grows by
-   * (dirX, dirY) and the jitter phase by jitterSpeed every rendered frame.
+   * (dirX, dirY) every rendered frame, and each vertex's UV wanders about it.
+   *
+   * The game's wander is a random walk per vertex: every frame it moves by up
+   * to half the jitter times the jitter speed either way, and stays within
+   * half the jitter of the scrolled UV. A speed of 0 never moves it. The
+   * shader replays that walk from a hash of the vertex and the step count,
+   * one step a frame at speed 1. Other speeds take speed squared steps of the
+   * full size a frame instead, which wanders the same distance over time.
+   *
    * Written to material params[7..10] (MaterialData.params2: offset xy,
-   * jitter, phase).
+   * jitter, steps).
    */
   animateUV(material: Material, dirX: number, dirY: number, jitter: number, jitterSpeed: number): void {
-    this.uvAnimations.set(material, { dx: dirX, dy: dirY, jitter, speed: jitterSpeed, x: 0, y: 0, phase: 0 });
-    material.params[9] = jitter;
+    const wander = jitterSpeed > 0 ? jitter : 0;
+    this.uvAnimations.set(material, { dx: dirX, dy: dirY, jitter: wander, speed: jitterSpeed * jitterSpeed, x: 0, y: 0, phase: 0 });
+    material.params[9] = wander;
   }
 
   /** A material's UV scroll a frame (MDL animated UVs), or null when it does not scroll. */
@@ -198,10 +207,17 @@ export class GpuTextureCache {
     return uv ? { dx: uv.dx, dy: uv.dy } : null;
   }
 
-  /** Stop every UV animation (area change: every model is rebuilt). */
-  clearUVAnimations(): void {
-    this.uvAnimations.clear();
-    this.beaming.clear();
+  /**
+   * Stop animating a material that is no longer drawn: its UV scroll, cycle
+   * textures and beaming fade. Each model releases its own materials when it
+   * goes, so a model built before an area change keeps its animations.
+   */
+  release(material: Material): void {
+    this.uvAnimations.delete(material);
+    this.beaming.delete(material);
+    for (const [entry, animation] of this.animations) {
+      if (animation.materials.delete(material) && !animation.materials.size) this.animations.delete(entry);
+    }
   }
 
   /** Stop scrolling a material's UVs (it is no longer drawn). */

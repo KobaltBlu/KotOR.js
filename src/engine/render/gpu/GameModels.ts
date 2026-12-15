@@ -23,6 +23,7 @@ const headlessTextures = {
   animate: (): void => undefined,
   animateUV: (): void => undefined,
   stopUVAnimation: (): void => undefined,
+  release: (): void => undefined,
   addBeaming: (): void => undefined,
   bindLightmap: (): void => undefined,
   isAdditive: (): boolean => false,
