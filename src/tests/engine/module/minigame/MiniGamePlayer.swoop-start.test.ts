@@ -8,6 +8,7 @@ import { describe, expect, it, jest, beforeEach } from '@jest/globals';
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
+import { Vector3 } from '@math';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
@@ -52,14 +53,9 @@ jest.mock('@engine/module/minigame/MGHitCheck', () => ({ hitCheckPart: jest.fn()
 jest.mock('@engine/render/FollowerCamera', () => ({ FollowerCamera: {} }));
 jest.mock('@engine/nwscript/NWScriptInstance', () => ({ NWScriptInstance: class {} }));
 
-jest.mock('@engine/module/minigame/MiniGame', () => ({
-  MiniGame: {
-    PLAYER_JUMP_SPEED: 12,
-  },
-}));
+jest.mock('@engine/module/minigame/MiniGame', () => ({ MiniGame: {} }));
 
 import { GameState } from '@engine/runtime/GameState';
-import { MiniGame } from '@engine/module/minigame/MiniGame';
 import { MiniGamePlayer } from '@engine/module/minigame/MiniGamePlayer';
 
 describe('211TEL swoop start script wiring', () => {
@@ -93,7 +89,7 @@ describe('211TEL swoop start script wiring', () => {
     expect(run).toHaveBeenCalledWith(player, 0);
   });
 
-  it('jump prefers OnBrake over OnFire when OnBrake is bound (211TEL onjump)', () => {
+  it('jump runs OnBrake, never OnFire', () => {
     const onBrake = jest.fn();
     const onFire = jest.fn();
     player.scripts[ScriptHook.MGPlayerOnBrake] = { run: onBrake } as any;
@@ -103,20 +99,57 @@ describe('211TEL swoop start script wiring', () => {
     expect(onFire).not.toHaveBeenCalled();
   });
 
-  it('jump falls back to OnFire when OnBrake is unbound', () => {
-    const onFire = jest.fn();
-    player.scripts[ScriptHook.MGPlayerOnFire] = { run: onFire } as any;
+  it('jump does not lift the swoop when OnBrake declines or is missing', () => {
+    // Onderon's OnBrake only jumps near the ground; mid-air it does nothing.
+    miniGame.jumpSpeed = -12;
+    player.scripts[ScriptHook.MGPlayerOnBrake] = { run: jest.fn() } as any;
     player.jump();
-    expect(onFire).toHaveBeenCalledTimes(1);
-  });
-
-  it('jump applies PLAYER_JUMP_SPEED when no script sets jumpSpeed', () => {
+    expect(miniGame.jumpSpeed).toBe(-12);
+    player.scripts = {};
     player.jump();
-    expect(miniGame.jumpSpeed).toBe(MiniGame.PLAYER_JUMP_SPEED);
+    expect(miniGame.jumpSpeed).toBe(-12);
   });
 
   it('onBrake no-ops when script missing', () => {
     expect(() => player.onBrake()).not.toThrow();
+  });
+
+  describe('pinned against the tunnel wall', () => {
+    function pinned(x: number) {
+      player.playerOffset = new Vector3(x, 0, 0);
+      player.origin = new Vector3();
+      player.tunnel = { neg: new Vector3(-13, 3, 0), pos: new Vector3(13, 3, 6) } as any;
+      player.tunnelInfinite = new Vector3();
+      return {
+        physicsPrev: { acceleration: new Vector3(-2.4, 0, 0) },
+        physicsNext: { acceleration: new Vector3(-2.4, 0, 0) },
+      };
+    }
+
+    it('TSL drops the sideways speed so steering away starts at once', () => {
+      const physics = pinned(-13.5);
+      player.keepSwoopInTunnel(physics);
+      expect(player.playerOffset.x).toBe(-13);
+      expect(physics.physicsPrev.acceleration.x).toBe(0);
+      expect(physics.physicsNext.acceleration.x).toBe(0);
+    });
+
+    it('TSL keeps the sideways speed inside the tunnel or on a tiny clamp', () => {
+      let physics = pinned(-12);
+      player.keepSwoopInTunnel(physics);
+      expect(physics.physicsNext.acceleration.x).toBe(-2.4);
+      physics = pinned(-13.005);
+      player.keepSwoopInTunnel(physics);
+      expect(physics.physicsNext.acceleration.x).toBe(-2.4);
+    });
+
+    it('K1 keeps the sideways speed', () => {
+      (GameState as any).GameKey = GameEngineType.KOTOR;
+      const physics = pinned(-13.5);
+      player.keepSwoopInTunnel(physics);
+      expect(player.playerOffset.x).toBe(-13);
+      expect(physics.physicsNext.acceleration.x).toBe(-2.4);
+    });
   });
 });
 

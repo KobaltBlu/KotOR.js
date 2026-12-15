@@ -1,9 +1,11 @@
 /**
  * @jest-environment node
  *
- * hitCheckPart tests part nodes' MDL triangles directly (no scene raycaster),
- * from either side: hit/miss, distance and world normal must match a
- * double-sided raycast through the same transformed hierarchy, recorded from three.js.
+ * hitCheckPart tests part nodes' MDL triangles directly (no scene raycaster).
+ * A face only counts when the segment enters it from the front, as the game's
+ * part hit test does. Checked against a double-sided raycast through the same
+ * transformed hierarchy, recorded from three.js: front-face hits match it
+ * exactly, its misses stay misses, and a back face never counts.
  */
 import { describe, expect, it } from "@jest/globals";
 import { Vector3 } from "@math";
@@ -56,28 +58,57 @@ function makeGob(){
 }
 
 describe("hitCheckPart on MDL node geometry", () => {
-  it("agrees with a double-sided three raycast on 300 random segments", () => {
+  it("matches a recorded raycast on the faces it enters from the front", () => {
     const { root, part } = makeGob();
     const r = rng(13);
-    let hits = 0;
+    let frontHits = 0, backFirst = 0;
     for(let i = 0; i < 300; i++){
       const from = [3 + (r() - 0.5) * 8, -2 + (r() - 0.5) * 8, 1 + (r() - 0.5) * 8];
       const to = [3 + (r() - 0.5) * 3, -2 + (r() - 0.5) * 3, 1 + (r() - 0.5) * 3];
       const expected = G() as { distance: number; normal: number[] } | null;
       const out = { point: new Vector3(), normal: new Vector3() };
       const start = new Vector3(...from), end = new Vector3(...to);
+      const dir = end.clone().sub(start).normalize();
       const got = hitCheckPart(root as any, part as any, start, end, out);
-      expect(got).toBe(!!expected);
-      if(expected){
-        hits++;
-        const p = start.clone().addScaledVector(end.clone().sub(start).normalize(), expected.distance);
+      if(!expected){
+        expect(got).toBe(false);
+        continue;
+      }
+      const facing = new Vector3(...expected.normal).dot(dir);
+      if(facing < 0){
+        frontHits++;
+        expect(got).toBe(true);
+        const p = start.clone().addScaledVector(dir, expected.distance);
         expect(out.point.distanceTo(p)).toBeLessThan(1e-6);
         expect(out.normal.x).toBeCloseTo(expected.normal[0], 6);
         expect(out.normal.y).toBeCloseTo(expected.normal[1], 6);
         expect(out.normal.z).toBeCloseTo(expected.normal[2], 6);
+      }else{
+        // The nearest face is a back face (the segment starts inside a shape):
+        // it does not count; a later front face may.
+        backFirst++;
+        if(got){
+          expect(out.point.distanceTo(start)).toBeGreaterThan(expected.distance - 1e-6);
+          expect(out.normal.dot(dir)).toBeLessThan(0);
+        }
       }
     }
-    expect(hits).toBeGreaterThan(20);
+    expect(frontHits).toBeGreaterThan(20);
+    expect(backFirst).toBeGreaterThan(0);
+  });
+
+  it("hits a box on the way in, not on the way back out or through its far side", () => {
+    const root = new Group();
+    const box = mdlNode(shapes.box); // 1 x 2 x 0.5, centred on the origin
+    root.add(box);
+    root.updateMatrixWorld(true);
+    const at = (x: number, y: number, z: number) => new Vector3(x, y, z);
+    // Driving into the near face.
+    expect(hitCheckPart(root as any, box as any, at(0, -1.2, 0), at(0, -0.9, 0))).toBe(true);
+    // Bouncing back out through the same face.
+    expect(hitCheckPart(root as any, box as any, at(0, -0.9, 0), at(0, -1.2, 0))).toBe(false);
+    // Leaving through the far face.
+    expect(hitCheckPart(root as any, box as any, at(0, 0.9, 0), at(0, 1.2, 0))).toBe(false);
   });
 
   it("falls back to the part sphere when the part has no mesh", () => {

@@ -3,7 +3,9 @@
  * World segment → gob local → bounding-sphere cull → part mesh triangles → world hit.
  *
  * Triangle tests read each part node's MDL geometry (node-local vertices and
- * indices) and accept hits from either side.
+ * indices). A face only counts when the segment enters it from its front: a
+ * swoop backing out of an obstacle, or leaving through its far side, is not a
+ * new hit.
  *
  * @file MGHitCheck.ts
  */
@@ -109,7 +111,7 @@ export function hitCheckPart(
       surface.vertex(surface.index(i + 1), _b);
       surface.vertex(surface.index(i + 2), _c);
 
-      const hit = _localRay.intersectTriangle(_a, _b, _c, false, _hitLocal);
+      const hit = _localRay.intersectTriangle(_a, _b, _c, true, _hitLocal);
       if(!hit){ continue; }
 
       _hitWorld.copy(_hitLocal).applyMatrix4(_meshWorld);

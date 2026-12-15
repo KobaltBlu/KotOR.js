@@ -352,7 +352,9 @@ export class MiniGamePlayer extends GameObject {
   /** Sync track anim playback rate — SetSpeed. */
   setFollowerSpeed(speed: number){
     this.speed = speed;
-    this.trackAnimRate = Math.max(0, speed) * 0.01;
+    // A negative speed plays the track backwards: the race scripts bounce a
+    // swoop off an obstacle by setting a negative speed.
+    this.trackAnimRate = speed * 0.01;
     if(this.running && this.track instanceof GpuOdysseyModel){
       this.ensureTrackAnimation();
     }
@@ -533,7 +535,7 @@ export class MiniGamePlayer extends GameObject {
           this.jumpVelcolity = miniGame.jumpSpeed;
         }
 
-        this.keepInTunnel(this.playerOffset);
+        this.keepSwoopInTunnel(miniGame);
         this.applySwoopTunnelOffset();
 
         if(this.boostVelocity > 0){
@@ -830,24 +832,15 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * TSL-only swoop hop: prefer OnBrake (211TEL OnBrake=onjump → SWMG_SetJumpSpeed),
-   * else OnFire for K1-style bindings; else PLAYER_JUMP_SPEED.
-   * K1 input handling always Fire (guns) — no jumpSpeed.
+   * TSL swoop jump key: runs the player's OnBrake script, which decides
+   * whether to jump (SWMG_SetJumpSpeed). Nothing else makes the swoop jump.
+   * K1 has no jump; its key fires.
    */
   jump(){
     if(GameState.GameKey != GameEngineType.TSL){ return; }
     const miniGame = getDefaultRuntimeContext().getModule()?.area?.miniGame;
     if(!miniGame || miniGame.type !== MiniGameType.SWOOPRACE){ return; }
-
-    const before = miniGame.jumpSpeed;
-    if(this.scripts[ScriptHook.MGPlayerOnBrake]){
-      this.onBrake();
-    }else{
-      this.onFire();
-    }
-    if(miniGame.jumpSpeed === before && miniGame.jumpSpeed <= 0){
-      miniGame.setJumpSpeed(MiniGame.PLAYER_JUMP_SPEED);
-    }
+    this.onBrake();
   }
 
   /**
@@ -1235,6 +1228,20 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
+   * Clamps the swoop to its tunnel. In TSL, a swoop pinned against the side
+   * of the tunnel loses its sideways speed, so steering away starts at once
+   * instead of first cancelling the push into the wall. K1 keeps it.
+   */
+  keepSwoopInTunnel(miniGame: { physicsPrev: { acceleration: Vector3 }; physicsNext: { acceleration: Vector3 } }){
+    const xBefore = this.playerOffset.x;
+    this.keepInTunnel(this.playerOffset);
+    if(GameState.GameKey == GameEngineType.TSL && Math.abs(xBefore - this.playerOffset.x) > 0.01){
+      miniGame.physicsPrev.acceleration.x = 0;
+      miniGame.physicsNext.acceleration.x = 0;
+    }
+  }
+
+  /**
    * KeepInTunnel / TSL.
    * Type 1: clamp offset to origin±tunnel. Type 2 infinite: wrap degrees 0–360.
    */
@@ -1347,7 +1354,17 @@ export class MiniGamePlayer extends GameObject {
     obstacle.lastFollowerHit = this;
     this.lastObstacleHit = obstacle;
 
-    // order: player OnHitObstacle, then obstacle OnHitFollower.
+    // K1 runs the player's OnHitObstacle, then the obstacle's OnHitFollower.
+    // TSL runs only one: the obstacle's OnHitFollower when it has one,
+    // otherwise the player's OnHitObstacle.
+    if(GameState.GameKey == GameEngineType.TSL){
+      if(obstacle.scripts?.[ScriptHook.MGObstacleOnHitFollower]){
+        obstacle.onHitFollower(this);
+      }else{
+        this.onHitObstacle(obstacle);
+      }
+      return;
+    }
     this.onHitObstacle(obstacle);
     obstacle.onHitFollower(this);
   }
