@@ -1,4 +1,5 @@
 import { PerspectiveCamera } from "@gpu/scene/Camera";
+import { Mesh } from "@gpu/scene/Mesh";
 import { Matrix4, Quaternion, Raycaster, Vector3 } from "@math";
 import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type Node, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
@@ -49,7 +50,7 @@ import { GpuGuiDrawList, type GuiSceneNode, type GuiWorldSprites } from "@engine
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
-import { createNoiseDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
+import { RingDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
 import { MINIGAME_SAFE_ASPECT, resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
@@ -248,6 +249,8 @@ export class GpuAreaView {
   private readonly screenTextureLoads = new Map<string, Promise<void>>();
   /** The install's distortiontex (the dream and fury warps skip without it, unlike force distortion's noise stand-in). */
   private distortionMap: Texture | null = null;
+  /** The game's procedural distortiontex (rings redrawn each frame), when the install has no image for it. */
+  private ringDistortion: RingDistortionTexture | null = null;
   /** Which of the original screen effects the player has on, read each frame. */
   private screenEffects: ScreenEffectSwitches = screenEffectSwitches(null, true);
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
@@ -453,12 +456,17 @@ export class GpuAreaView {
     await Promise.all(loads);
   }
 
-  /** The game's screen distortion map (distortiontex), or tiling noise when the install has none. */
+  /**
+   * The game's screen distortion map, distortiontex. The game ships it as a
+   * procedural texture (rings redrawn each frame), so unless the install
+   * holds an image of that name the rings are drawn here.
+   */
   private async loadDistortionTexture(): Promise<void> {
     const entry = await this.textures.load('distortiontex').catch((): null => null);
     if (this.disposed) return;
     this.distortionMap = entry?.uploaded.texture ?? null;
-    this.renderer.environment.distortion.texture = this.distortionMap ?? createNoiseDistortionTexture(this.gpu.device);
+    if (!this.distortionMap) this.ringDistortion = new RingDistortionTexture(this.gpu.device);
+    this.renderer.environment.distortion.texture = this.distortionMap ?? this.ringDistortion!.texture;
   }
 
   /**
@@ -765,6 +773,7 @@ export class GpuAreaView {
     this.updateLensFlares(area);
     this.updateGrass(area);
     this.textures.updateAnimations(this.worldDelta);
+    this.ringDistortion?.update(this.frameDelta);
     this.textures.refreshLightmapBindings();
     this.syncDebugLines();
     this.syncGui(true);
@@ -940,7 +949,10 @@ export class GpuAreaView {
   }
 
   private switchArea(area: Area | null): void {
-    for (const group of this.rooms.values()) this.scene.remove(group);
+    for (const group of this.rooms.values()) {
+      this.scene.remove(group);
+      group.traverse((node) => { if (node instanceof Mesh) this.textures.release(node.material); });
+    }
     this.weather.clear();
     // Game objects, effects and minigames own their models' emitters (disposed
     // with them); the view's own emitters go with the weather and room animators.
@@ -949,6 +961,7 @@ export class GpuAreaView {
     for (const model of this.roomAnimators.values()) {
       this.scene.remove(model);
       model.disposeEmitters();
+      model.releaseMaterials();
     }
     this.roomAnimators.clear();
     for (const grass of this.grass.values()) {
@@ -971,7 +984,6 @@ export class GpuAreaView {
     this.shadowLights = [];
     this.placeableLightmaps.clear();
     this.shadowSelector.clear();
-    this.textures.clearUVAnimations();
     this.textures.defaultEnvMap = area?.defaultEnvMap ?? '';
     // Dirt overlays are a TSL feature; KotOR has no dirt textures.
     this.textures.setDirt(area && GameState.GameKey === GameEngineType.TSL ? area.dirt : null);

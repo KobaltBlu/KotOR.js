@@ -43,7 +43,7 @@
 //
 // Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
 // diffuse texture's alpha; params1 rgb self-illumination colour, w envmap
-// alpha; params2 xy animated UV offset, z jitter, w jitter phase; params3 x
+// alpha; params2 xy animated UV offset, z jitter, w jitter steps; params3 x
 // bump scale, y water alpha, z 1 = worldspace dirt, w dirt +1 add / -1 subtract;
 // params0 w Force Sight flags (1 glow, 2 blended at 0.75), params4 rgb glow
 // colour, a glow alpha.
@@ -202,20 +202,40 @@ fn hologram(albedo: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {
 #endif
 
 #ifdef USE_ANIMATED_UV
-fn uv_rand(co: vec2<f32>) -> f32 {
-  return fract(sin(dot(co, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+// A random number in [0, 1) for a vertex at one step of its walk.
+fn uv_rand(vertex: u32, step: u32, axis: u32) -> f32 {
+  var h = vertex * 747796405u + step * 2891336453u + axis * 277803737u;
+  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+  h = (h >> 22u) ^ h;
+  return f32(h >> 8u) / 16777216.0;
 }
 
-// MDL animated UVs: scroll by the accumulated offset, plus a jitter that
-// eases between random offsets per whole phase step.
-fn animate_uv(p: vec2<f32>, params: vec4<f32>) -> vec2<f32> {
+// How many steps of a vertex's walk are replayed. Each step can cross half
+// the range, so where the walk is now hardly depends on where it was this
+// many steps ago.
+const UV_WALK_STEPS = 12u;
+
+// MDL animated UVs: scroll by the accumulated offset, and let each vertex
+// wander about it as the game does: a random walk that moves by up to half
+// the jitter either way per step and stays within half the jitter of the
+// scrolled UV. The walk is replayed from a hash of the vertex and step, so
+// it needs no state; between whole steps it eases from one to the next.
+fn animate_uv(p: vec2<f32>, params: vec4<f32>, vertex: u32) -> vec2<f32> {
   let base = p + params.xy;
   let jitter = params.z;
   if (jitter == 0.0) { return base; }
-  let step = floor(params.w);
-  let a = vec2<f32>(uv_rand(p + step), uv_rand(p.yx + step));
-  let b = vec2<f32>(uv_rand(p + step + 1.0), uv_rand(p.yx + step + 1.0));
-  return base + (mix(a, b, fract(params.w)) * jitter - jitter * 0.5);
+  let half = jitter * 0.5;
+  let now = u32(params.w);
+  let first = now - UV_WALK_STEPS;
+  var walk = (vec2<f32>(uv_rand(vertex, first, 0u), uv_rand(vertex, first, 1u)) - 0.5) * jitter;
+  var previous = walk;
+  for (var i = 1u; i <= UV_WALK_STEPS + 1u; i = i + 1u) {
+    previous = walk;
+    let step = first + i;
+    let nudge = (vec2<f32>(uv_rand(vertex, step, 0u), uv_rand(vertex, step, 1u)) - 0.5) * jitter;
+    walk = clamp(walk + nudge, vec2<f32>(-half), vec2<f32>(half));
+  }
+  return base + mix(previous, walk, fract(params.w));
 }
 #endif
 
@@ -224,6 +244,7 @@ const LUMINANCE = vec3<f32>(0.3, 0.59, 0.11);
 
 struct VertexInput {
   @builtin(instance_index) instance: u32,
+  @builtin(vertex_index) vertex: u32,
   @location(0) position: vec3<f32>,
 #ifdef USE_NORMAL
   @location(1) normal: vec3<f32>,
@@ -279,7 +300,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 #ifdef USE_UV
   out.uv = input.uv;
 #ifdef USE_ANIMATED_UV
-  out.uv = animate_uv(input.uv, materials[object.materialIndex].params2);
+  out.uv = animate_uv(input.uv, materials[object.materialIndex].params2, input.vertex);
 #endif
 #endif
 #ifdef USE_LIGHTMAP
