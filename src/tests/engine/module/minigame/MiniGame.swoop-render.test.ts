@@ -130,7 +130,7 @@ describe('swoop obstacle / enemy rendering attach', () => {
     expect(world.x).toBeCloseTo(40);
     expect(world.y).toBeCloseTo(80);
     expect(world.z).toBeCloseTo(5);
-    expect(obstacle.container.parent).toBe(GameState.scene);
+    expect(obstacle.container.parent).toBe(GameState.group.creatures);
 
     // Lit path matches placeables / MG player & enemies.
     const { GameModels } = await import('@engine/render/gpu/GameModels');
