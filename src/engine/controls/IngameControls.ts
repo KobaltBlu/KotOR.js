@@ -1227,6 +1227,10 @@ export class IngameControls {
         Mouse.leftDown;
       if(!keyOrPad && !mouseFire) return;
       if(GameState.State != EngineState.RUNNING) return;
+      // A TSL swoop race jumps once per press, not every frame the key is held.
+      const tslSwoop = GameState.GameKey == GameEngineType.TSL &&
+        GameState.module?.area?.miniGame?.type === MiniGameType.SWOOPRACE;
+      if(tslSwoop && !keymap.keyboardInput?.pressed && !pad?.pressed) return;
       // player may be cleared after death (SetPlayer null) — no-op until restart.
       GameState.module?.area?.miniGame?.player?.shoot();
     });

@@ -184,7 +184,9 @@ export class MiniGameEnemy extends GameObject {
 
   setFollowerSpeed(speed: number){
     this.speed = speed;
-    this.trackAnimRate = Math.max(0, speed) * 0.01;
+    // A negative speed plays the track backwards: the race scripts bounce a
+    // swoop off an obstacle by setting a negative speed.
+    this.trackAnimRate = speed * 0.01;
     if(this.running && this.track instanceof GpuOdysseyModel){
       this.ensureTrackAnimation();
     }

@@ -52,14 +52,9 @@ jest.mock('@engine/module/minigame/MGHitCheck', () => ({ hitCheckPart: jest.fn()
 jest.mock('@engine/render/FollowerCamera', () => ({ FollowerCamera: {} }));
 jest.mock('@engine/nwscript/NWScriptInstance', () => ({ NWScriptInstance: class {} }));
 
-jest.mock('@engine/module/minigame/MiniGame', () => ({
-  MiniGame: {
-    PLAYER_JUMP_SPEED: 12,
-  },
-}));
+jest.mock('@engine/module/minigame/MiniGame', () => ({ MiniGame: {} }));
 
 import { GameState } from '@engine/runtime/GameState';
-import { MiniGame } from '@engine/module/minigame/MiniGame';
 import { MiniGamePlayer } from '@engine/module/minigame/MiniGamePlayer';
 
 describe('211TEL swoop start script wiring', () => {
@@ -93,7 +88,7 @@ describe('211TEL swoop start script wiring', () => {
     expect(run).toHaveBeenCalledWith(player, 0);
   });
 
-  it('jump prefers OnBrake over OnFire when OnBrake is bound (211TEL onjump)', () => {
+  it('jump runs OnBrake, never OnFire', () => {
     const onBrake = jest.fn();
     const onFire = jest.fn();
     player.scripts[ScriptHook.MGPlayerOnBrake] = { run: onBrake } as any;
@@ -103,16 +98,15 @@ describe('211TEL swoop start script wiring', () => {
     expect(onFire).not.toHaveBeenCalled();
   });
 
-  it('jump falls back to OnFire when OnBrake is unbound', () => {
-    const onFire = jest.fn();
-    player.scripts[ScriptHook.MGPlayerOnFire] = { run: onFire } as any;
+  it('jump does not lift the swoop when OnBrake declines or is missing', () => {
+    // Onderon's OnBrake only jumps near the ground; mid-air it does nothing.
+    miniGame.jumpSpeed = -12;
+    player.scripts[ScriptHook.MGPlayerOnBrake] = { run: jest.fn() } as any;
     player.jump();
-    expect(onFire).toHaveBeenCalledTimes(1);
-  });
-
-  it('jump applies PLAYER_JUMP_SPEED when no script sets jumpSpeed', () => {
+    expect(miniGame.jumpSpeed).toBe(-12);
+    player.scripts = {};
     player.jump();
-    expect(miniGame.jumpSpeed).toBe(MiniGame.PLAYER_JUMP_SPEED);
+    expect(miniGame.jumpSpeed).toBe(-12);
   });
 
   it('onBrake no-ops when script missing', () => {

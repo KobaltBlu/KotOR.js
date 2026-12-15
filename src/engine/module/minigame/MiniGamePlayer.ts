@@ -352,7 +352,9 @@ export class MiniGamePlayer extends GameObject {
   /** Sync track anim playback rate — SetSpeed. */
   setFollowerSpeed(speed: number){
     this.speed = speed;
-    this.trackAnimRate = Math.max(0, speed) * 0.01;
+    // A negative speed plays the track backwards: the race scripts bounce a
+    // swoop off an obstacle by setting a negative speed.
+    this.trackAnimRate = speed * 0.01;
     if(this.running && this.track instanceof GpuOdysseyModel){
       this.ensureTrackAnimation();
     }
@@ -830,24 +832,15 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * TSL-only swoop hop: prefer OnBrake (211TEL OnBrake=onjump → SWMG_SetJumpSpeed),
-   * else OnFire for K1-style bindings; else PLAYER_JUMP_SPEED.
-   * K1 input handling always Fire (guns) — no jumpSpeed.
+   * TSL swoop jump key: runs the player's OnBrake script, which decides
+   * whether to jump (SWMG_SetJumpSpeed). Nothing else makes the swoop jump.
+   * K1 has no jump; its key fires.
    */
   jump(){
     if(GameState.GameKey != GameEngineType.TSL){ return; }
     const miniGame = getDefaultRuntimeContext().getModule()?.area?.miniGame;
     if(!miniGame || miniGame.type !== MiniGameType.SWOOPRACE){ return; }
-
-    const before = miniGame.jumpSpeed;
-    if(this.scripts[ScriptHook.MGPlayerOnBrake]){
-      this.onBrake();
-    }else{
-      this.onFire();
-    }
-    if(miniGame.jumpSpeed === before && miniGame.jumpSpeed <= 0){
-      miniGame.setJumpSpeed(MiniGame.PLAYER_JUMP_SPEED);
-    }
+    this.onBrake();
   }
 
   /**
@@ -1347,7 +1340,17 @@ export class MiniGamePlayer extends GameObject {
     obstacle.lastFollowerHit = this;
     this.lastObstacleHit = obstacle;
 
-    // order: player OnHitObstacle, then obstacle OnHitFollower.
+    // K1 runs the player's OnHitObstacle, then the obstacle's OnHitFollower.
+    // TSL runs only one: the obstacle's OnHitFollower when it has one,
+    // otherwise the player's OnHitObstacle.
+    if(GameState.GameKey == GameEngineType.TSL){
+      if(obstacle.scripts?.[ScriptHook.MGObstacleOnHitFollower]){
+        obstacle.onHitFollower(this);
+      }else{
+        this.onHitObstacle(obstacle);
+      }
+      return;
+    }
     this.onHitObstacle(obstacle);
     obstacle.onHitFollower(this);
   }

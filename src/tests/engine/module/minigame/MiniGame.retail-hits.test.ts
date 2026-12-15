@@ -55,7 +55,7 @@ jest.mock('@engine/module/minigame/MGHitCheck', () => ({ hitCheckPart: jest.fn()
 jest.mock('@engine/render/FollowerCamera', () => ({ FollowerCamera: {} }));
 jest.mock('@engine/nwscript/NWScriptInstance', () => ({ NWScriptInstance: class {} }));
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: class {} }));
-jest.mock('@engine/module/minigame/MiniGame', () => ({ MiniGame: { PLAYER_JUMP_SPEED: 12 } }));
+jest.mock('@engine/module/minigame/MiniGame', () => ({ MiniGame: {} }));
 jest.mock('@engine/audio/AudioEngine', () => ({ AudioEngine: { GetAudioEngine: (): any => null } }));
 jest.mock('@engine/audio/AudioEmitter', () => ({ AudioEmitter: class {} }));
 jest.mock('@engine/module/serialization/MiniGameEnemySerializer', () => ({ miniGameEnemySerializer: {} }));

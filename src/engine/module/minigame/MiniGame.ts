@@ -43,8 +43,6 @@ export class MiniGame {
    * jumpSpeed -= JUMP_GRAVITY * dt; offset.z += jumpSpeed * dt.
    */
   static readonly JUMP_GRAVITY = 45.8;
-  /** Fallback player hop when MGshoot/jump and OnFire did not call SWMG_SetJumpSpeed. */
-  static readonly PLAYER_JUMP_SPEED = 15;
 
   type: MiniGameType;
 
