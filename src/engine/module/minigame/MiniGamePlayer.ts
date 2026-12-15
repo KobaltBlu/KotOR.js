@@ -968,6 +968,11 @@ export class MiniGamePlayer extends GameObject {
     const parent = hook?.parent;
     if(parent){ parent.updateWorldMatrix(true, false); }
     const parentWorld = parent?.matrixWorld || trackModel.matrixWorld;
+    // Animation position keys are offsets from the hook's rest position, as
+    // the animation player applies them. Without it a key lands tens of units
+    // from the live hook, and crossing one flung the swoop sideways.
+    const restPosition = (hook as { odysseyModelNode?: { controllers?: Map<number, { data?: IOdysseyControllerFrameGeneric[] }> } } | undefined)
+      ?.odysseyModelNode?.controllers?.get?.(OdysseyModelControllerType.Position)?.data?.[0];
 
     if(posFrames?.length){
       for(let i = 0; i < posFrames.length; i++){
@@ -980,7 +985,7 @@ export class MiniGamePlayer extends GameObject {
           hasPosition: true,
           hasOrientation: false,
         };
-        this.sampleHookWorldAt(posFrames, oriFrames, t, parentWorld, key.position, key.orientation);
+        this.sampleHookWorldAt(posFrames, oriFrames, t, parentWorld, key.position, key.orientation, restPosition);
         this.inertiaKeysTrigger.push(key);
       }
     }
@@ -998,7 +1003,7 @@ export class MiniGamePlayer extends GameObject {
           hasPosition: false,
           hasOrientation: true,
         };
-        this.sampleHookWorldAt(posFrames || [], oriFrames, t, parentWorld, key.position, key.orientation);
+        this.sampleHookWorldAt(posFrames || [], oriFrames, t, parentWorld, key.position, key.orientation, restPosition);
         this.inertiaKeysReport.push(key);
       }
     }
@@ -1108,20 +1113,29 @@ export class MiniGamePlayer extends GameObject {
     return out;
   }
 
-  /** Evaluate modelhook local Position/Orientation at anim time → world. */
+  /**
+   * Evaluate modelhook local Position/Orientation at anim time → world.
+   * Position keys are offsets from `restPosition` (the hook's rest position).
+   */
   sampleHookWorldAt(
     posFrames: IOdysseyControllerFrameGeneric[],
     oriFrames: IOdysseyControllerFrameGeneric[] | undefined,
     time: number,
     parentWorld: Matrix4,
     outPos: Vector3,
-    outQuat: Quaternion
+    outQuat: Quaternion,
+    restPosition?: { x?: number; y?: number; z?: number }
   ){
     if(posFrames?.length){
       const pos = this.sampleVec3Frame(posFrames, time);
       outPos.set(pos.x, pos.y, pos.z);
     }else{
       outPos.set(0, 0, 0);
+    }
+    if(restPosition){
+      outPos.x += restPosition.x ?? 0;
+      outPos.y += restPosition.y ?? 0;
+      outPos.z += restPosition.z ?? 0;
     }
     if(oriFrames?.length){
       const o = this.sampleQuatFrame(oriFrames, time);
