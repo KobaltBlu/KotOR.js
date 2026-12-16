@@ -88,22 +88,13 @@ export class CreatureStatsService {
     return this.host.subraceIndex;
   }
 
+  /**
+   * Current hit points are the template's current value plus what the
+   * level and Constitution add on top of its base (max - base), the same
+   * for every subrace, Wookiees and beasts included.
+   */
   setHP(nAmount = 0){
-    // Keep currentHitPoints consistent with getHP for every subrace.
-    // Default: getHP = maxHitPoints + currentHitPoints - hitPoints
-    // Wookiee/Beast: getHP = hitPoints + currentHitPoints
-    // EffectDeath setHP(-11) used only the default inversion, so beast NPCs
-    // (e.g. Calo on Taris) stayed at positive HP with EffectDeath applied
-    // GetIsObjectValid stayed true and k_ptar_ramp never started tar08_ramp.
-    switch(this.host.subraceIndex){
-      case 1: // WOOKIE
-      case 2: // BEAST
-        this.host.currentHitPoints = nAmount - this.host.hitPoints;
-        break;
-      default:
-        this.host.currentHitPoints = nAmount - (this.host.maxHitPoints - this.host.hitPoints);
-        break;
-    }
+    this.host.currentHitPoints = nAmount - (this.host.maxHitPoints - this.host.hitPoints);
   }
 
   addHP(nAmount = 0, ignoreMaxHitPoints = false){
@@ -131,15 +122,7 @@ export class CreatureStatsService {
   }
 
   getHP(){
-    switch(this.host.subraceIndex){
-      case 0: //NONE
-        return (this.host.maxHitPoints + this.host.currentHitPoints) - this.host.hitPoints;
-      case 1: //WOOKIE
-      case 2: //BEAST
-        return this.host.hitPoints + this.host.currentHitPoints;
-      default:
-        return (this.host.maxHitPoints + this.host.currentHitPoints) - this.host.hitPoints;
-    }
+    return (this.host.maxHitPoints + this.host.currentHitPoints) - this.host.hitPoints;
   }
 
   getMaxHP(){

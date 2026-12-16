@@ -1,6 +1,8 @@
 /**
- * setHP must round-trip through getHP for every subrace formula.
- * Mirrors Creature.setHP / getHP without importing the full creature graph.
+ * Current HP is the stored current value plus the level and Constitution
+ * bonus on top of the base (max - base), with no special case per subrace.
+ * Mirrors CreatureStatsService.getHP / setHP without importing the full
+ * creature graph.
  * @jest-environment node
  */
 import { describe, expect, it } from "@jest/globals";
@@ -17,52 +19,42 @@ type HpCreature = {
   isDead: () => boolean;
 };
 
-function makeCreature(subraceIndex: number): HpCreature {
-  const c: HpCreature = {
+function makeCreature(subraceIndex: number, base = 116, max = 144, current = 116): HpCreature {
+  return {
     subraceIndex,
-    hitPoints: 116,
-    maxHitPoints: 144,
-    currentHitPoints: 0,
+    hitPoints: base,
+    maxHitPoints: max,
+    currentHitPoints: current,
     min1HP: false,
     setHP(nAmount = 0){
-      switch(this.subraceIndex){
-        case 1:
-        case 2:
-          this.currentHitPoints = nAmount - this.hitPoints;
-          break;
-        default:
-          this.currentHitPoints = nAmount - (this.maxHitPoints - this.hitPoints);
-          break;
-      }
+      this.currentHitPoints = nAmount - (this.maxHitPoints - this.hitPoints);
     },
     getHP(){
-      switch(this.subraceIndex){
-        case 1:
-        case 2:
-          return this.hitPoints + this.currentHitPoints;
-        default:
-          return (this.maxHitPoints + this.currentHitPoints) - this.hitPoints;
-      }
+      return (this.maxHitPoints + this.currentHitPoints) - this.hitPoints;
     },
     getMaxHP(){ return this.maxHitPoints; },
     isDead(){ return this.getHP() <= 0 && !this.min1HP; },
   };
-  return c;
 }
 
-describe("Creature setHP / getHP subrace formulas", () => {
+describe("Creature setHP / getHP", () => {
+  it.each([
+    [0, "NONE"],
+    [1, "WOOKIE"],
+    [2, "BEAST"],
+  ])("a fresh template starts at full health for subrace %s (%s)", (subraceIndex) => {
+    // Desert wraid: base 45, current 45, max 72 (level and Con on top).
+    const c = makeCreature(subraceIndex as number, 45, 72, 45);
+    expect(c.getHP()).toBe(72);
+    expect(c.getHP()).toBeLessThanOrEqual(c.getMaxHP());
+  });
+
   it.each([
     [0, "NONE"],
     [1, "WOOKIE"],
     [2, "BEAST"],
   ])("setHP(-11) → getHP() === -11 for subrace %s (%s)", (subraceIndex) => {
     const c = makeCreature(subraceIndex as number);
-    // Old default-only inversion left beast/wookiee at positive HP (Calo / ramp gate)
-    c.currentHitPoints = -11 - (c.maxHitPoints - c.hitPoints);
-    if(subraceIndex === 1 || subraceIndex === 2){
-      expect(c.getHP()).toBeGreaterThan(0);
-    }
-
     c.setHP(-11);
     expect(c.getHP()).toBe(-11);
     expect(c.isDead()).toBe(true);
