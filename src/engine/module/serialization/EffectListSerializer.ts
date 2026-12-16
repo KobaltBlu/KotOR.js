@@ -1,3 +1,4 @@
+import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import type { GFFStruct } from '@core/resource/GFFStruct';
@@ -35,7 +36,11 @@ export class EffectListSerializer {
     const effectStructs = root.getFieldByLabel('EffectList').getChildStructs?.() || [];
     for (let i = 0; i < effectStructs.length; i++) {
       const effect = effectFromStruct(effectStructs[i]);
-      if (effect) target.effects.push(effect);
+      if (!effect) continue;
+      // Effects from equipped items are not restored: the worn item puts
+      // them back, tied to itself.
+      if (effect.getDurationType?.() === GameEffectDurationType.EQUIPPED) continue;
+      target.effects.push(effect);
     }
   }
 
