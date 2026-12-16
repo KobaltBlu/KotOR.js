@@ -90,12 +90,18 @@ module.exports = (barName, color) => ({
     })]),
     new CopyPlugin({
       patterns: [
-        { from: "src/assets/icons", to: "assets/icons", globOptions: copyGlobOptions },
+        // The Electron tray icon. The installer icons (icns, ico, splash) are
+        // packaging inputs, not pages' files.
+        { from: "src/assets/icons/icon.png", to: "assets/icons/icon.png" },
         { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
         // One manifest at the root, scoped to "/", so the launcher, both
         // games and Forge all run inside the same installed app window.
         ...(isDesktopBuild ? [] : [
           { from: "src/assets/manifest.webmanifest", to: "manifest.webmanifest" },
+          // The manifest's install icons.
+          ...["128x128", "256x256", "512x512"].map((size) => (
+            { from: `src/assets/icons/icons/png/${size}.png`, to: `assets/icons/icons/png/${size}.png` }
+          )),
           // Shown in the browser's install dialog.
           { from: "src/assets/screenshots", to: "assets/screenshots" },
           // Offline worker; scripts/generate-manifest.js stamps the release in.

@@ -1,5 +1,6 @@
 import { WorkerPool } from "lip-sync-engine";
 import { TimedPhoneme, TimedPhonemeResult } from "@apps/forge/states/tabs/tab-lip-editor/PhonemeToLIPShape";
+import { resolveLipSyncAssetPaths, LipSyncDownloadProgress } from "@apps/forge/states/tabs/tab-lip-editor/LipSyncModelAssets";
 
 export interface RhubarbPhonemeConfig {
   dialogText?: string;
@@ -29,21 +30,6 @@ export interface AudioPhonemeService {
 
 const RHUBARB_SAMPLE_RATE = 16000;
 const RHUBARB_ENGINE_ID = "rhubarb-wasm";
-
-function resolveRhubarbAssetPaths(): {
-  wasmPath: string;
-  dataPath: string;
-  jsPath: string;
-  workerScriptUrl: string;
-} {
-  const base = new URL("wasm/", typeof window !== "undefined" ? window.location.href : "http://localhost/forge/");
-  return {
-    wasmPath: new URL("lip-sync-engine.wasm", base).href,
-    dataPath: new URL("lip-sync-engine.data", base).href,
-    jsPath: new URL("lip-sync-engine.js", base).href,
-    workerScriptUrl: new URL("worker.js", base).href,
-  };
-}
 
 function report(
   onProgress: AudioPhonemeExtractOptions["onProgress"] | undefined,
@@ -106,7 +92,7 @@ export class RhubarbPhonemeService implements AudioPhonemeService {
   private poolInitPromise: Promise<WorkerPool> | undefined;
   private poolWorkerCount: number = 1;
 
-  private async ensurePool(workerCount: number): Promise<WorkerPool> {
+  private async ensurePool(workerCount: number, onDownload?: LipSyncDownloadProgress): Promise<WorkerPool> {
     const count = Math.max(1, Math.min(16, Math.floor(workerCount) || 1));
     if (this.pool && this.poolWorkerCount === count) {
       return this.pool;
@@ -123,7 +109,7 @@ export class RhubarbPhonemeService implements AudioPhonemeService {
     if (!this.poolInitPromise) {
       this.poolWorkerCount = count;
       this.poolInitPromise = (async () => {
-        const paths = resolveRhubarbAssetPaths();
+        const paths = await resolveLipSyncAssetPaths(onDownload);
         const pool = WorkerPool.getInstance(count, paths.workerScriptUrl);
         await pool.init({
           wasmPath: paths.wasmPath,
@@ -155,7 +141,10 @@ export class RhubarbPhonemeService implements AudioPhonemeService {
     }
 
     report(onProgress, 5, "load", "Loading Rhubarb WASM…");
-    const pool = await this.ensurePool(options.workerCount ?? 1);
+    const pool = await this.ensurePool(options.workerCount ?? 1, (loaded, total) => {
+      const mb = (n: number) => (n / 1048576).toFixed(1);
+      report(onProgress, 5 + (loaded / Math.max(1, total)) * 10, "load", `Downloading lip-sync model… ${mb(loaded)} / ${mb(total)} MB`);
+    });
     report(onProgress, 15, "load", "Rhubarb ready");
 
     report(onProgress, 18, "convert", "Converting audio to 16 kHz PCM…");

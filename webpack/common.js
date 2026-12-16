@@ -188,8 +188,29 @@ function makeDevtool(kind = 'app') {
   return kind === 'library' ? 'eval-source-map' : 'eval-cheap-module-source-map';
 }
 
+/**
+ * The lip-sync model files Forge needs for LIP generation (about 40 MB). The
+ * desktop builds leave them out and Forge downloads them the first time it
+ * generates a LIP; the hashes pin the download to the installed release.
+ */
+const LIP_SYNC_FILES = ['lip-sync-engine.js', 'lip-sync-engine.wasm', 'lip-sync-engine.data'];
+let lipSyncAssets;
+function lipSyncModelAssets() {
+  if (lipSyncAssets) return lipSyncAssets;
+  const pkgDir = path.resolve(ROOT, 'node_modules/lip-sync-engine');
+  const { version: libVersion } = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
+  const files = {};
+  for (const name of LIP_SYNC_FILES) {
+    const bytes = fs.readFileSync(path.join(pkgDir, 'dist/wasm', name));
+    files[name] = { sha256: require('crypto').createHash('sha256').update(bytes).digest('hex'), size: bytes.length };
+  }
+  lipSyncAssets = { remote: isDesktopBuild, version: libVersion, files };
+  return lipSyncAssets;
+}
+
 function makeDefinePlugin() {
   return new webpack.DefinePlugin({
+    'process.env.LIP_SYNC_MODEL': JSON.stringify(lipSyncModelAssets()),
     'process.env.VERSION': JSON.stringify(version),
     'VERSION': JSON.stringify(version),
     'process.env.BUILD_TARGET': JSON.stringify(buildTarget),

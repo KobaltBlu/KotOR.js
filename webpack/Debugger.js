@@ -69,7 +69,9 @@ module.exports = (barName, color) => ({
       filename: 'style.css'
     })] : []),
   ],
-  resolve: commonResolve,
+  // The inspector pulls in engine modules but never draws, so it leaves out
+  // the texture upscaler's networks (3 MB) that the game ships.
+  resolve: { ...commonResolve, alias: { ...commonResolve.alias, 'anime4k-webgpu': false } },
   externals: {
     fs: 'window.fs',
     '@apps/debugger/KotOR': 'KotOR',
