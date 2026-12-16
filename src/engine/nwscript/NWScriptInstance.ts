@@ -749,6 +749,9 @@ export class NWScriptInstance {
         }
       }
 
+      // The instruction may have disposed this instance (its owner was torn
+      // down mid-run); there is nothing left to step to.
+      if(this._disposed || !this.currentInstruction) break;
       this.currentInstruction = this.currentInstruction.nextInstr;
       ignoreBreakPoint = false;
     }
