@@ -568,7 +568,20 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [GameObject, string]){
-      if(isGameObject(args[0])){
+      if(isCreature(args[0])){
+        // Creatures: the backpack first, then every equipped slot. The Tusken
+        // Chieftain holds his gaffi in his weapon hand and gives it away.
+        const creature = args[0] as Creature;
+        const found = creature.getItemByTag(args[1]);
+        if(found) return found;
+        const tag = (args[1] || '').toLowerCase();
+        const slotCount = GameState.GameKey === GameEngineType.TSL ? 20 : 18;
+        for(let i = 0; i < slotCount; i++){
+          const equipped = creature.getItemInSlot(1 << i);
+          if(equipped && (equipped.getTag() || '').toLowerCase() == tag) return equipped;
+        }
+        return undefined;
+      }else if(isGameObject(args[0])){
         return args[0].getItemByTag( args[1] );
       }else{
         return undefined;
