@@ -624,11 +624,10 @@ export class Creature extends GameObject {
     CLAW3: Item; 
     HIDE: Item; 
   };
-  /** Stashed equipment while dialog UnequipItems/UnequipHItem is active. */
-  dialogEquipmentStash: {
-    HEAD?: Item;
-    RIGHTHAND?: Item;
-    LEFTHAND?: Item;
+  /** Item meshes hidden while a dialog flagged UnequipItems/UnequipHItem plays. */
+  dialogHiddenItems: {
+    hands: boolean;
+    head: boolean;
   } | undefined;
   /**
    * animations.2da hideequippeditems — hand weapon meshes hidden for the
