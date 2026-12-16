@@ -20,6 +20,7 @@ In addition to the game engine, the project includes an early attempt at a moddi
 - The code has been re-written in TypeScript and compiles down into JavaScript. 
 - THREE.js is used for the base of the rendering engine. 
 - Electron is used to package and publish a desktop application. 
+- Tauri (`src-tauri/`) builds the same desktop app on the system webview, as a much smaller download. 
 
 [Discussion Thread](https://deadlystream.com/topic/6608-wip-kotor-js-a-game-engine-for-k1-k2-written-in-javascript/)  
 [KotOR.js Youtube Channel](https://www.youtube.com/channel/UC7b4RL2mj0WJ7fEvbJePDbA)
@@ -80,6 +81,15 @@ npm run start
 > ```bash
 > npm run start-watch
 > ```
+
+#### Option A2 — Desktop app (Tauri)
+The same desktop app on the operating system's webview (WebView2 on Windows, WebKit on macOS and Linux) instead of a bundled Chromium. Needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
+
+```bash
+npm run tauri:start
+```
+
+This makes a development build of the pages into `dist-tauri/` and opens the launcher. The pages get the same desktop bridge (`window.fs`, `window.dialog`, `window.electron`) as under Electron, from `src-tauri/bridge.js`. Rebuild the pages with `cross-env NODE_ENV=development BUILD_TARGET=tauri webpack --watch` and press Ctrl+R in a window to reload it.
 
 ---
 
@@ -171,6 +181,9 @@ Notes:
 | `npm run electron:preview` | Desktop build, then run it unpackaged |
 | `npm run electron:build` | Desktop build, then package it into `release/<version>/` |
 | `npm run electron:compile` | Compile only the Electron main process TypeScript |
+| `npm run build:tauri` | Tauri desktop-app production build of the pages into `dist-tauri/` |
+| `npm run tauri:build` | Tauri pages build, then package the app into `src-tauri/target/release/bundle/` |
+| `npm run tauri:test` | Run the Tauri shell's Rust tests |
 | `npm run test` | Run the full Jest suite under `src/tests/` |
 | `npm run test:pathing` | Pathfinding / follow-leader suite |
 | `npm run test:audio` | Audio / minigame audio suite |

@@ -284,7 +284,8 @@ async function systemInfo(nav: any, win: any, options: CompatOptions): Promise<R
   const info: Record<string, string> = {};
   if(options.appVersion) info['KotOR.js'] = options.appVersion;
   if(options.gameKey) info['Game'] = options.gameKey;
-  info['App'] = options.desktopApp ? 'Desktop (Electron)' : 'Browser';
+  const shell = win?.__KOTOR_DESKTOP__?.shell === 'tauri' ? 'Tauri' : 'Electron';
+  info['App'] = options.desktopApp ? `Desktop (${shell})` : 'Browser';
   info['User agent'] = nav.userAgent ?? '';
   const uad = nav.userAgentData;
   if(uad?.getHighEntropyValues){

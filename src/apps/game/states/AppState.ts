@@ -1,6 +1,7 @@
 import * as KotOR from "@apps/game/KotOR";
 import { Launcher } from "@apps/launcher/context/Launcher";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
+import { isDesktopShell } from "@core/utility/DesktopShell";
 import { GameInitializer } from "@apps/game/GameInitializer";
 import { applyProfileSeo } from "@apps/common/seo/applyProfileSeo";
 import { buildProfileSeo } from "@apps/common/seo/profileSeo";
@@ -45,7 +46,7 @@ export class AppState {
    * initApp
    */
   static async initApp(){
-    if(window.location.origin === 'file://'){
+    if(isDesktopShell()){
       AppState.env = ApplicationEnvironment.ELECTRON;
     }else{
       AppState.env = ApplicationEnvironment.BROWSER;

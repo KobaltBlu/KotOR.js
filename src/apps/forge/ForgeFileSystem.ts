@@ -325,14 +325,21 @@ export class ForgeFileSystem {
     };
   }
 
-  /** Electron only: writes bytes to an absolute filesystem path. */
+  /** Desktop app only: writes bytes to an absolute filesystem path. */
   static async writeUint8ArrayToPath(fullPath: string, data: Uint8Array): Promise<void> {
     if(KotOR.ApplicationProfile.ENV != KotOR.ApplicationEnvironment.ELECTRON){
-      throw new Error('writeUint8ArrayToPath is only supported in Electron');
+      throw new Error('writeUint8ArrayToPath is only supported in the desktop app');
     }
-    const buf = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
-    await fs.promises.writeFile(fullPath, buf);
+    await fs.promises.writeFile(fullPath, data);
+  }
+
+  /**
+   * Desktop app only: whether an absolute path exists. Asynchronous because
+   * the Tauri shell's bridge has no synchronous file calls.
+   */
+  static pathExists(fullPath: string): Promise<boolean> {
+    return new Promise((resolve) => fs.access(fullPath, (err) => resolve(!err)));
   }
 
 }

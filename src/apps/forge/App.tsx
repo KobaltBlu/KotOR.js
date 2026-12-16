@@ -176,7 +176,7 @@ export const App = (props: any) => {
           // Auto-detect: look for the MDX sitting next to the MDL on disk
           const dir = nodePath.dirname(filePath);
           const candidate = nodePath.join(dir, `${parsed.name}.mdx`);
-          if (fs.existsSync(candidate)) {
+          if (await ForgeFileSystem.pathExists(candidate)) {
             path2 = candidate;
           }
         }
@@ -199,7 +199,7 @@ export const App = (props: any) => {
         const dir = nodePath.dirname(mdxPath);
         const candidateMdl = nodePath.join(dir, `${parsed.name}.mdl`);
 
-        if (fs.existsSync(candidateMdl)) {
+        if (await ForgeFileSystem.pathExists(candidateMdl)) {
           // Open the MDL as primary with the dropped MDX as secondary
           FileTypeManager.onOpenFile({
             path: candidateMdl,
