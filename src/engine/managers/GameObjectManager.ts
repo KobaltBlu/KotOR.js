@@ -1121,6 +1121,18 @@ export class GameObjectManager {
 
     for(let i = 0, len = object_pool.length; i < len; i++){
       if(BitWise.InstanceOf(object_pool[i]?.objectType, GameObjectType.GameObject)){
+        // Scripts only see objects still in the area's object list. Destroyed
+        // objects and kept corpses stay around for display only; returning
+        // them stops a script's GetIsObjectValid loop partway through, and an
+        // outer shape loop around it then walks the same objects forever.
+        const listed = object_pool[i] as GameObject & {
+          destroyed?: boolean;
+          serverDestroyed?: boolean;
+          isRetainedCorpse?: boolean;
+        };
+        if(listed.destroyed || listed.serverDestroyed || listed.isRetainedCorpse){
+          continue;
+        }
         if(!GameObjectManager.isPointInShape(shape, object_pool[i].position, center, size, originPos)){
           continue;
         }
