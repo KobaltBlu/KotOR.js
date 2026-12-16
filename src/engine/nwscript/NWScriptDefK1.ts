@@ -90,6 +90,7 @@ import type { MiniGameGunBank } from "@engine/module/minigame/MiniGameGunBank";
 import { isArea } from "@engine/module/guards/isArea";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { adjustReputationForScript } from "@engine/nwscript/adjust-reputation";
 import { cancelCombatForScript } from "@engine/nwscript/cancel-combat";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isObjectActionPossible } from "@engine/nwscript/object-action-possible";
@@ -3157,7 +3158,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject, number]){
-      GameState.FactionManager.AdjustFactionReputation(args[0], args[1], args[2]);
+      adjustReputationForScript(GameState.FactionManager, args[0], args[1], args[2]);
     }
   },
   210:{
