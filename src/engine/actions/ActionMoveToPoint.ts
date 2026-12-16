@@ -33,7 +33,7 @@ import { findOpeningDoorOnLine, isDoorAboutToOpen } from "@engine/pathfinding/do
 import type { Door } from "@engine/module/Door";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
 import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
-import { isStrandedWalkGoal, isWalkIslandFace } from "@engine/pathfinding/walk-islands";
+import { isStrandedWalkGoal, isWalkIslandFace, nearestPointOnWalkerPart } from "@engine/pathfinding/walk-islands";
 import { ensureSafeStandingPosition } from "@engine/pathfinding/ensure-safe-standing";
 import {
   CreatureLocoState,
@@ -104,7 +104,8 @@ function snapLiveChaseDest(
  * capsule overlaps NonWalk. Ring-search a capsule-safe dest nearby.
  *
  * A dest on a walkmesh island the walker is not on (the walkable top of a
- * morgue slab a corpse lies on) cannot be planned to: look for one off it.
+ * morgue slab a corpse lies on) cannot be planned to: look for one off it,
+ * or failing that the closest point the walker can reach.
  */
 function snapCapsuleSafeDest(
   owner: Creature,
@@ -112,19 +113,28 @@ function snapCapsuleSafeDest(
 ): void {
   const area = owner.area;
   if(!area) return;
+  const walkerFace = typeof area.findWalkFaceAt === 'function' ? area.findWalkFaceAt(owner.position) : undefined;
   const stranded = typeof area.findWalkFaceAt === 'function'
-    && isStrandedWalkGoal(area.findWalkFaceAt(dest), area.findWalkFaceAt(owner.position));
+    && isStrandedWalkGoal(area.findWalkFaceAt(dest), walkerFace);
   if(!stranded && isSafeWalkPoint(area, dest, owner)) return;
   const perspace = getPathPersonalSpace(owner) || 0.5;
-  if(
-    findOpenWalkLocation(area, dest, _safeDest, {
-      radius: Math.max(2, perspace * 2),
-      personalSpace: perspace,
-      owner,
-      accept: stranded ? (p) => !isWalkIslandFace(area.findWalkFaceAt(p)) : undefined,
-    })
-  ){
+  const accept = stranded ? (p: Vector3) => !isWalkIslandFace(area.findWalkFaceAt(p)) : undefined;
+  const findOpen = () => findOpenWalkLocation(area, dest, _safeDest, {
+    radius: Math.max(2, perspace * 2),
+    personalSpace: perspace,
+    owner,
+    accept,
+  });
+  if(findOpen()){
     dest.copy(_safeDest);
+    return;
+  }
+  // Nothing open beside a stranded goal (Greeta stands in the middle of the
+  // pit behind the Czerka counter): end the walk as close to it as the walker
+  // can get, the way the game's path search settles for its closest result.
+  if(stranded && nearestPointOnWalkerPart(walkerFace, dest, _safeDest)){
+    dest.copy(_safeDest);
+    if(findOpen()) dest.copy(_safeDest);
   }
 }
 

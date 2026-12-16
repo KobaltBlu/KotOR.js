@@ -5,7 +5,8 @@
  * @jest-environment node
  */
 import { describe, expect, it } from "@jest/globals";
-import { isStrandedWalkGoal, isWalkIslandFace } from "@engine/pathfinding/walk-islands";
+import { isStrandedWalkGoal, isWalkIslandFace, nearestPointOnWalkerPart } from "@engine/pathfinding/walk-islands";
+import { Triangle, Vector3 } from "@math";
 
 function room(adjacency: number[][], transitionFaces: number[] = []){
   const walkmesh: any = { walkableFaces: [], edges: new Map(), geometryVersion: 0 };
@@ -44,5 +45,24 @@ describe("walk islands", () => {
   it("keeps a separate part with its own exit", () => {
     const f = room([[1, -1, -1], [0, -1, -1], [-1, -1, -1]], [2]);
     expect(isWalkIslandFace(f[2])).toBe(false);
+  });
+
+  it("finds the closest point on the walker's part of the room", () => {
+    // Floor strip x 0..4 (faces 0-1) and a pit island x 6..8 (faces 2-3).
+    const tri = (a: number[], b: number[], c: number[]) =>
+      new Triangle(new Vector3(a[0], a[1], 0), new Vector3(b[0], b[1], 0), new Vector3(c[0], c[1], 0));
+    const f = room([[1, -1, -1], [0, -1, -1], [3, -1, -1], [2, -1, -1]], [0]);
+    f[0].triangle = tri([0, 0], [4, 0], [4, 2]);
+    f[1].triangle = tri([0, 0], [4, 2], [0, 2]);
+    f[2].triangle = tri([6, 0], [8, 0], [8, 2]);
+    f[3].triangle = tri([6, 0], [8, 2], [6, 2]);
+    const out = new Vector3();
+    expect(nearestPointOnWalkerPart(f[1], new Vector3(7, 1, 0), out)).toBe(true);
+    expect(out.x).toBeCloseTo(4);
+    expect(out.y).toBeCloseTo(1);
+  });
+
+  it("finds nothing without a walker face", () => {
+    expect(nearestPointOnWalkerPart(undefined, new Vector3(), new Vector3())).toBe(false);
   });
 });
