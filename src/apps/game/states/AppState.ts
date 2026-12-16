@@ -7,12 +7,17 @@ import { buildProfileSeo } from "@apps/common/seo/profileSeo";
 import { persistGameDirectoryHandle, persistGameDirectoryPath, restoreGameDirectoryHandlesToProfiles } from "@core/filesystem/gameDirectoryAccess";
 import { WebAppWindow } from "@core/utility/WebAppWindow";
 import { EULA_VERSION } from "@apps/game/eula";
+import { CompatReport, formatCompatReport, runCompatibilityCheck } from "@apps/common/compat/browserCompatibility";
 
 const STATS_MODE_KEY = 'kotor.statsMode';
 
 export class AppState {
   static eulaAccepted: boolean = false;
   static directoryLocated: boolean = false;
+  /** Startup compatibility check; the compatibility modal shows unless it's "ready". */
+  static compatReport: CompatReport | undefined;
+  /** The player chose to continue past a "slow" (software WebGPU) result. */
+  static compatAcknowledged: boolean = false;
   static gameKey: KotOR.GameEngineType = KotOR.GameEngineType.KOTOR;
   static appProfile: any;
   static env: ApplicationEnvironment;
@@ -78,11 +83,56 @@ export class AppState {
 
     console.log('gameEULAConfig', gameEULAConfig);
     console.log('eulaState', eulaState);
-    AppState.directoryLocated = await AppState.checkGameDirectory();
+    const [directoryLocated] = await Promise.all([
+      AppState.checkGameDirectory(),
+      AppState.runCompatibilityCheck(),
+    ]);
+    AppState.directoryLocated = directoryLocated;
     AppState.processEventListener('on-ready', [AppState.eulaAccepted]);
-    if(AppState.eulaAccepted && !AppState.shouldDeferForAudioUnlock()){
+    if(AppState.eulaAccepted && !AppState.needsCompatModal() && !AppState.shouldDeferForAudioUnlock()){
       await AppState.loadGameDirectory();
     }
+  }
+
+  /**
+   * Run the browser compatibility check and log its report for bug reports.
+   */
+  static async runCompatibilityCheck(){
+    try{
+      AppState.compatReport = await runCompatibilityCheck({
+        desktopApp: AppState.env == ApplicationEnvironment.ELECTRON,
+        appVersion: (KotOR as any).VERSION || process.env.VERSION,
+        gameKey: String(AppState.gameKey),
+      });
+      const log = AppState.compatReport.verdict === 'ready' ? console.info : console.warn;
+      log(formatCompatReport(AppState.compatReport));
+    }catch(e){
+      // A broken check must never stop the game from starting.
+      console.error('Compatibility check failed', e);
+      AppState.compatReport = undefined;
+    }
+  }
+
+  /**
+   * True while a compatibility problem is waiting for the player to see it.
+   */
+  static needsCompatModal(): boolean {
+    const report = AppState.compatReport;
+    return !!report && report.verdict !== 'ready' && !AppState.compatAcknowledged;
+  }
+
+  /**
+   * The player chose to continue past a "slow" compatibility result.
+   */
+  static async acknowledgeCompat(){
+    if(AppState.compatReport?.verdict === 'unsupported') return;
+    AppState.compatAcknowledged = true;
+    if(AppState.shouldDeferForAudioUnlock()){
+      AppState.processEventListener('on-preload', []);
+      return;
+    }
+    await AppState.loadGameDirectory();
+    AppState.processEventListener('on-preload', []);
   }
 
   /**
@@ -118,7 +168,7 @@ export class AppState {
    */
   static async acceptEULA(){
     AppState.eulaAccepted = true;
-    if(AppState.shouldDeferForAudioUnlock()){
+    if(AppState.needsCompatModal() || AppState.shouldDeferForAudioUnlock()){
       AppState.processEventListener('on-preload', []);
       return;
     }
