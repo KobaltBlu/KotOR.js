@@ -76,6 +76,11 @@ export default class Main {
 
     installSecurityGuards();
 
+    // On laptops with two GPUs, Chromium ignores WebGPU's high-performance
+    // request on Windows, so the game could render on the integrated GPU.
+    // Command-line switches must be set before the app is ready.
+    Main.application.commandLine?.appendSwitch('force_high_performance_gpu');
+
     // This method will be called when Electron has finished
     // initialization and is ready to create browser windows.
     // Some APIs can only be used after this event occurs.

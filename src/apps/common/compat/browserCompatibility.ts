@@ -51,6 +51,8 @@ export interface CompatReport {
   gpu?: GpuInfo;
   results: CompatResult[];
   verdict: CompatVerdict;
+  /** Checked inside the desktop app rather than a browser. */
+  desktopApp: boolean;
   system: Record<string, string>;
   checkedAt: Date;
 }
@@ -63,6 +65,14 @@ export const COMPAT_CHECKS: CompatCheckDef[] = [
   { id: 'pointer', label: 'Mouse-look', required: false, why: 'Pointer Lock keeps the cursor inside the game while you turn the camera.' },
   { id: 'gamepad', label: 'Controllers', required: false, why: 'The Gamepad API lets you play with an Xbox, PlayStation or other controller.' },
 ];
+
+/** The desktop app has no browser to swap, so its failure title talks about the system. */
+export function verdictText(verdict: CompatVerdict, desktopApp = false): { title: string; text: string } {
+  if(desktopApp && verdict === 'unsupported'){
+    return { title: 'Not supported on this system', text: 'Something the game can’t do without is missing. The checks below say what, and how to fix it.' };
+  }
+  return VERDICT_TEXT[verdict];
+}
 
 export const VERDICT_TEXT: Record<CompatVerdict, { title: string; text: string }> = {
   ready: { title: 'Ready to play', text: 'Everything KotOR.js needs is here.' },
@@ -131,7 +141,16 @@ async function detectBrave(browser: BrowserInfo, nav: any): Promise<void> {
   }catch{ /* not Brave */ }
 }
 
-function webgpuFix(browser: BrowserInfo): string {
+const DESKTOP_GPU_FIX: Record<string, string> = {
+  Windows: 'Update your graphics driver from NVIDIA, AMD or Intel. On a laptop with two GPUs, set KotOR.js to “High performance” in Settings › System › Display › Graphics.',
+  macOS: 'Update macOS. On a Mac with two GPUs, make sure automatic graphics switching isn’t forcing the integrated GPU.',
+  Linux: 'Update your graphics driver and make sure Vulkan works (vulkaninfo should list your GPU). Proprietary NVIDIA drivers and recent Mesa drivers are the most likely to work.',
+};
+
+function webgpuFix(browser: BrowserInfo, desktopApp = false): string {
+  if(desktopApp){
+    return DESKTOP_GPU_FIX[browser.os] ?? 'Update your graphics driver.';
+  }
   if(browser.name === 'Chrome' || browser.name === 'Edge'){
     const page = browser.name === 'Edge' ? 'edge' : 'chrome';
     return `Update ${browser.name}, make sure “Use graphics acceleration when available” is on in its System settings, and check ${page}://gpu for “WebGPU: Hardware accelerated”.`;
@@ -139,13 +158,15 @@ function webgpuFix(browser: BrowserInfo): string {
   return 'Use the latest Chrome or Edge on Windows or macOS.';
 }
 
-export async function checkWebGPU(browser: BrowserInfo, nav: any): Promise<{ result: CompatResult; gpu?: GpuInfo }> {
-  const fix = webgpuFix(browser);
+export async function checkWebGPU(browser: BrowserInfo, nav: any, desktopApp = false): Promise<{ result: CompatResult; gpu?: GpuInfo }> {
+  const fix = webgpuFix(browser, desktopApp);
   if(!nav.gpu){
     return { result: {
       id: 'webgpu', state: 'fail',
-      detail: 'This browser doesn’t offer WebGPU.',
-      fix: browser.os === 'Linux' && browser.chromium
+      detail: desktopApp
+        ? 'WebGPU is turned off on this system, usually because the graphics driver is missing, out of date or blocked.'
+        : 'This browser doesn’t offer WebGPU.',
+      fix: desktopApp ? fix : browser.os === 'Linux' && browser.chromium
         ? 'On Linux, WebGPU depends on your browser version and GPU driver. Update the browser and your GPU driver, then check chrome://gpu.'
         : fix,
     } };
@@ -215,10 +236,11 @@ export function checkFolderAccess(browser: BrowserInfo, win: any, desktopApp = f
   };
 }
 
-export async function checkStorage(win: any): Promise<CompatResult> {
+export async function checkStorage(win: any, desktopApp = false): Promise<CompatResult> {
   const idb = win.indexedDB;
+  const desktopFix = 'Restart KotOR.js. If it keeps happening, copy the report and open a GitHub issue.';
   if(!idb){
-    return { id: 'storage', state: 'fail', detail: 'IndexedDB is not available.', fix: 'Turn off any setting or extension that blocks site storage.' };
+    return { id: 'storage', state: 'fail', detail: 'IndexedDB is not available.', fix: desktopApp ? desktopFix : 'Turn off any setting or extension that blocks site storage.' };
   }
   const name = 'kotorjs-browser-check';
   try{
@@ -230,7 +252,7 @@ export async function checkStorage(win: any): Promise<CompatResult> {
     }), 4000);
     return { id: 'storage', state: 'pass', detail: 'IndexedDB opened and closed normally.' };
   }catch{
-    return { id: 'storage', state: 'fail', detail: 'IndexedDB is blocked, so the game couldn’t remember your folder.', fix: 'Allow site data for this site, or leave private browsing.' };
+    return { id: 'storage', state: 'fail', detail: 'IndexedDB is blocked, so the game couldn’t remember your folder.', fix: desktopApp ? desktopFix : 'Allow site data for this site, or leave private browsing.' };
   }
 }
 
@@ -289,8 +311,8 @@ export async function runCompatibilityCheck(options: CompatOptions = {}, win: an
   const browser = detectBrowser(nav.userAgent ?? '', nav);
   await detectBrave(browser, nav);
   const [webgpu, storage, system] = await Promise.all([
-    checkWebGPU(browser, nav),
-    checkStorage(win),
+    checkWebGPU(browser, nav, !!options.desktopApp),
+    checkStorage(win, !!options.desktopApp),
     systemInfo(nav, win, options),
   ]);
   const byId: Record<CompatCheckId, CompatResult> = {
@@ -302,7 +324,7 @@ export async function runCompatibilityCheck(options: CompatOptions = {}, win: an
     gamepad: checkOptional('gamepad', win, nav),
   };
   const results = COMPAT_CHECKS.map((c) => byId[c.id]);
-  return { browser, gpu: webgpu.gpu, results, verdict: verdictFor(results), system, checkedAt: new Date() };
+  return { browser, gpu: webgpu.gpu, results, verdict: verdictFor(results), desktopApp: !!options.desktopApp, system, checkedAt: new Date() };
 }
 
 export function describeBrowser(b: BrowserInfo): string {
@@ -323,7 +345,7 @@ export function formatCompatReport(report: CompatReport): string {
     `KotOR.js compatibility check (${report.checkedAt.toISOString()})`,
     `Browser: ${describeBrowser(report.browser)}${report.browser.chromium ? ' (Chromium)' : ''}${report.browser.mobile ? ' (mobile)' : ''}`,
     `GPU: ${describeGpu(report.gpu)}`,
-    `Result: ${VERDICT_TEXT[report.verdict].title}`,
+    `Result: ${verdictText(report.verdict, report.desktopApp).title}`,
     '',
     ...COMPAT_CHECKS.map((c) => {
       const r = report.results.find((x) => x.id === c.id)!;
