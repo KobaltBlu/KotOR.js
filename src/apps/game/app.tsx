@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useApp } from "@apps/game/context/AppContext";
 import { ModalEULA } from "@apps/game/components/modal-eula/modalEULA";
 import { ModalGrantAccess } from "@apps/game/components/modal-grant-access/modalGrantAccess";
+import { ModalCompatibility } from "@apps/game/components/modal-compatibility/modalCompatibility";
 import { ModalClickToBegin } from "@apps/game/components/modal-click-to-begin/modalClickToBegin";
 import { CheatConsole } from "@apps/game/components/cheat-console/cheatConsole";
 import { ModuleInspectorHost } from "@apps/game/components/module-inspector/ModuleInspectorHost";
@@ -13,6 +14,7 @@ export const GameApp = () => {
   const appContext = useApp();
   const [showEULAModal] = appContext.showEULAModal;
   const [showGrantModal] = appContext.showGrantModal;
+  const [showCompatModal] = appContext.showCompatModal;
   const [showClickToBeginModal] = appContext.showClickToBeginModal;
   const [gameLoaded] = appContext.gameLoaded;
   const [showCheatConsole] = appContext.showCheatConsole;
@@ -49,6 +51,9 @@ export const GameApp = () => {
     <>
       {showEULAModal && (
         <ModalEULA />
+      )}
+      {showCompatModal && (
+        <ModalCompatibility />
       )}
       {showGrantModal && (
         <ModalGrantAccess />

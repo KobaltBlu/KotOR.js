@@ -1,0 +1,136 @@
+/**
+ * @jest-environment node
+ */
+import { describe, expect, it } from '@jest/globals';
+import {
+  checkFolderAccess, checkWebGPU, detectBrowser, formatCompatReport,
+  runCompatibilityCheck, verdictFor, CompatResult,
+} from '@apps/common/compat/browserCompatibility';
+
+const CHROME_WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+const EDGE_WIN = CHROME_WIN + ' Edg/143.0.0.0';
+const FIREFOX_LINUX = 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0';
+const SAFARI_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Safari/605.1.15';
+const ELECTRON = CHROME_WIN.replace('Safari/537.36', 'KotOR.js/3.2.0 Electron/45.1.0 Safari/537.36');
+
+const fakeAdapter = (fallback = false, deviceOk = true) => ({
+  info: { vendor: 'nvidia', architecture: 'blackwell', description: '', isFallbackAdapter: fallback },
+  features: new Set(['texture-compression-bc', 'timestamp-query']),
+  limits: { maxTextureDimension2D: 16384, maxBindGroups: 4 },
+  requestDevice: async () => { if(!deviceOk) throw new Error('nope'); return { destroy(){} }; },
+});
+
+const fakeIDB = (ok = true) => ({
+  open(){
+    const req: any = {};
+    setTimeout(() => { if(ok){ req.result = { close(){} }; req.onsuccess(); } else { req.error = new Error('denied'); req.onerror(); } }, 0);
+    return req;
+  },
+  deleteDatabase(){},
+});
+
+const chromeWindow = () => ({
+  showDirectoryPicker: () => {},
+  FileSystemHandle: { prototype: { requestPermission(){} } },
+  indexedDB: fakeIDB(),
+  AudioWorkletNode: class {},
+  Element: { prototype: { requestPointerLock(){} } },
+  screen: { width: 2560, height: 1440 },
+  devicePixelRatio: 1,
+  isSecureContext: true,
+});
+
+describe('detectBrowser', () => {
+  it.each([
+    [CHROME_WIN, 'Chrome', '143.0.0.0', 'Windows', true],
+    [EDGE_WIN, 'Edge', '143.0.0.0', 'Windows', true],
+    [FIREFOX_LINUX, 'Firefox', '146.0', 'Linux', false],
+    [SAFARI_MAC, 'Safari', '19.1', 'macOS', false],
+    [ELECTRON, 'Electron', '45.1.0', 'Windows', true],
+  ])('%#: %s', (ua, name, version, os, chromium) => {
+    const b = detectBrowser(ua as string);
+    expect(b).toMatchObject({ name, version, os, chromium, mobile: false });
+  });
+
+  it('treats a touch Mac as iOS (iPad desktop mode)', () => {
+    expect(detectBrowser(SAFARI_MAC, { maxTouchPoints: 5 })).toMatchObject({ os: 'iOS', mobile: true, chromium: false });
+  });
+});
+
+describe('checks', () => {
+  const chrome = detectBrowser(CHROME_WIN);
+
+  it('fails WebGPU without navigator.gpu', async () => {
+    const { result, gpu } = await checkWebGPU(chrome, {});
+    expect(result.state).toBe('fail');
+    expect(gpu).toBeUndefined();
+  });
+
+  it('warns on a software (fallback) adapter and records GPU details', async () => {
+    const { result, gpu } = await checkWebGPU(chrome, { gpu: { requestAdapter: async () => fakeAdapter(true) } });
+    expect(result.state).toBe('warn');
+    expect(gpu).toMatchObject({ vendor: 'NVIDIA', architecture: 'Blackwell', fallback: true });
+    expect(gpu!.features).toEqual(['texture-compression-bc', 'timestamp-query']);
+    expect(gpu!.limits.maxTextureDimension2D).toBe(16384);
+  });
+
+  it('fails when the adapter will not start a device', async () => {
+    const { result } = await checkWebGPU(chrome, { gpu: { requestAdapter: async () => fakeAdapter(false, false) } });
+    expect(result.state).toBe('fail');
+  });
+
+  it('explains a missing folder picker per browser', () => {
+    expect(checkFolderAccess(detectBrowser(FIREFOX_LINUX), {}).detail).toMatch(/Firefox doesn’t offer the folder picker/);
+    expect(checkFolderAccess({ ...chrome, name: 'Brave' }, {}).fix).toMatch(/brave:\/\/flags/);
+    expect(checkFolderAccess(chrome, chromeWindow()).state).toBe('pass');
+  });
+
+  it('passes folder access in the desktop app without showDirectoryPicker', () => {
+    expect(checkFolderAccess(detectBrowser(ELECTRON), {}, true).state).toBe('pass');
+  });
+});
+
+describe('verdict', () => {
+  const r = (id: any, state: any): CompatResult => ({ id, state, detail: '' });
+  it('ignores optional warnings', () => {
+    expect(verdictFor([r('webgpu', 'pass'), r('folder', 'pass'), r('storage', 'pass'), r('gamepad', 'warn')])).toBe('ready');
+  });
+  it('is slow on a required warning and unsupported on a required failure', () => {
+    expect(verdictFor([r('webgpu', 'warn'), r('folder', 'pass'), r('storage', 'pass')])).toBe('slow');
+    expect(verdictFor([r('webgpu', 'pass'), r('folder', 'fail'), r('storage', 'pass')])).toBe('unsupported');
+  });
+});
+
+describe('runCompatibilityCheck', () => {
+  it('reports ready on a full Chrome and includes the system details', async () => {
+    const nav = {
+      userAgent: CHROME_WIN, platform: 'Win32', language: 'en-GB', hardwareConcurrency: 16, deviceMemory: 8,
+      gpu: { requestAdapter: async () => fakeAdapter() }, getGamepads: (): unknown[] => [],
+    };
+    const report = await runCompatibilityCheck({ appVersion: '3.2.0', gameKey: 'TSL' }, chromeWindow(), nav);
+    expect(report.verdict).toBe('ready');
+    const text = formatCompatReport(report);
+    expect(text).toContain('Browser: Chrome 143.0.0.0 on Windows (Chromium)');
+    expect(text).toContain('GPU: NVIDIA / Blackwell');
+    expect(text).toContain('[OK  ] WebGPU graphics');
+    expect(text).toContain('KotOR.js: 3.2.0');
+    expect(text).toContain('CPU threads: 16');
+    expect(text).toContain('GPU features: texture-compression-bc, timestamp-query');
+  });
+
+  it('reports unsupported on Firefox with no folder picker', async () => {
+    const win: any = chromeWindow();
+    delete win.showDirectoryPicker;
+    delete win.FileSystemHandle;
+    const report = await runCompatibilityCheck({}, win, { userAgent: FIREFOX_LINUX, gpu: { requestAdapter: async () => fakeAdapter() } });
+    expect(report.verdict).toBe('unsupported');
+    expect(report.results.find((x) => x.id === 'folder')!.state).toBe('fail');
+  });
+
+  it('fails storage when IndexedDB is blocked', async () => {
+    const win: any = { ...chromeWindow(), indexedDB: fakeIDB(false) };
+    const report = await runCompatibilityCheck({}, win, { userAgent: CHROME_WIN, gpu: { requestAdapter: async () => fakeAdapter() } });
+    expect(report.results.find((x) => x.id === 'storage')!.state).toBe('fail');
+    expect(report.verdict).toBe('unsupported');
+  });
+});

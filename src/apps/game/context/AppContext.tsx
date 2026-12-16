@@ -9,6 +9,7 @@ export interface AppProviderValues {
   gameLoaded: [boolean, React.Dispatch<boolean>];
   showEULAModal: [boolean, React.Dispatch<boolean>];
   showGrantModal: [boolean, React.Dispatch<boolean>];
+  showCompatModal: [boolean, React.Dispatch<boolean>];
   showClickToBeginModal: [boolean, React.Dispatch<boolean>];
   showCheatConsole: [boolean, React.Dispatch<boolean>];
   showPerformanceMonitor: [boolean, React.Dispatch<boolean>];
@@ -29,6 +30,7 @@ export const AppProvider = (props: any) => {
   const [gameLoaded, setGameLoaded] = useState<boolean>(false);
   const [showEULAModal, setShowEULAModal] = useState<boolean>(props.showEULAModal || false);
   const [showGrantModal, setShowGrantModal] = useState<boolean>(props.showGrantModal || false);
+  const [showCompatModal, setShowCompatModal] = useState<boolean>(false);
   const [showClickToBeginModal, setShowClickToBeginModal] = useState<boolean>(false);
   // The engine's console owns whether the debug menu is open (the console key works in the canvas).
   const [showCheatConsole, setShowCheatConsoleState] = useState<boolean>(false);
@@ -42,9 +44,12 @@ export const AppProvider = (props: any) => {
 
   const syncModalVisibility = () => {
     const showEula = !AppState.eulaAccepted;
-    const showGrant = AppState.eulaAccepted && !AppState.directoryLocated;
-    const showClickToBegin = AppState.eulaAccepted && AppState.shouldDeferForAudioUnlock();
+    // A compatibility problem is shown in place of the grant modal, before anything loads.
+    const showCompat = AppState.eulaAccepted && AppState.needsCompatModal();
+    const showGrant = AppState.eulaAccepted && !showCompat && !AppState.directoryLocated;
+    const showClickToBegin = AppState.eulaAccepted && !showCompat && AppState.shouldDeferForAudioUnlock();
     setShowEULAModal(showEula);
+    setShowCompatModal(showCompat);
     setShowGrantModal(showGrant);
     setShowClickToBeginModal(showClickToBegin && !showEula && !showGrant);
   };
@@ -112,6 +117,7 @@ export const AppProvider = (props: any) => {
     gameLoaded: [gameLoaded, setGameLoaded],
     showEULAModal: [showEULAModal, setShowEULAModal],
     showGrantModal: [showGrantModal, setShowGrantModal],
+    showCompatModal: [showCompatModal, setShowCompatModal],
     showClickToBeginModal: [showClickToBeginModal, setShowClickToBeginModal],
     showCheatConsole: [showCheatConsole, setShowCheatConsole],
     showPerformanceMonitor: [showPerformanceMonitor, setShowPerformanceMonitor],

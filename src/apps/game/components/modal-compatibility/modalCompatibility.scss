@@ -1,0 +1,110 @@
+.kotor-modal-backdrop.compat-modal {
+  .compat-verdict {
+    border-left: 3px solid #888;
+    padding: 4px 0 4px 12px;
+    margin-bottom: 16px;
+
+    h3 {
+      margin: 0 0 4px;
+      font-size: 1.1rem;
+      color: #e8e8e8;
+    }
+
+    &--unsupported { border-color: #d9534f; }
+    &--slow { border-color: #e0a526; }
+    &--ready { border-color: #4caf50; }
+  }
+
+  .compat-facts {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 12px;
+    margin: 10px 0 0;
+
+    div { display: contents; }
+    dt { color: #999; }
+    dd { margin: 0; color: #ddd; }
+  }
+
+  .compat-group {
+    margin: 14px 0 6px;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #999;
+  }
+
+  .compat-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .compat-row {
+    display: flex;
+    gap: 10px;
+    padding: 6px 0;
+
+    + .compat-row { border-top: 1px solid #2e2e2e; }
+
+    &__icon {
+      flex: 0 0 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      font-size: 0.8rem;
+      color: #111;
+      background: #4caf50;
+      margin-top: 1px;
+    }
+
+    &--warn .compat-row__icon { background: #e0a526; }
+    &--fail .compat-row__icon { background: #d9534f; color: #fff; }
+
+    &__body { flex: 1; min-width: 0; }
+    &__body p + p { margin-top: 2px; }
+    &__label { color: #e8e8e8; font-weight: 600; }
+    &__why { color: #999; font-size: 0.85rem; }
+    &__fix { color: #f0c674; font-size: 0.9rem; }
+  }
+
+  .compat-report {
+    margin-top: 16px;
+
+    &__actions {
+      display: flex;
+      gap: 16px;
+      margin-bottom: 6px;
+    }
+
+    &__hint { color: #999; font-size: 0.85rem; }
+
+    &__text {
+      margin: 10px 0 0;
+      padding: 10px;
+      background: #161616;
+      border: 1px solid #333;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-word;
+      user-select: text;
+      color: #bbb;
+    }
+  }
+
+  .compat-link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #62b3f9;
+    cursor: pointer;
+    font-size: 0.9rem;
+
+    &:hover { color: #90ceff; text-decoration: underline; }
+  }
+}
