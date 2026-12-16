@@ -43,6 +43,7 @@ import { TalentFeatSerializer } from "@engine/module/serialization/TalentFeatSer
 import { TalentSkillSerializer } from "@engine/module/serialization/TalentSkillSerializer";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
 import { StatusUpdate } from "@engine/rules/statusSummary";
 import { availableCatchUp, experienceMultiplier, FEAT_MENTOR, GENERAL_XP_ROW_TAG, mentorBonusRate, readPercentXP, scaledExperience, spawnCatchUp } from "@engine/rules/partyExperience";
@@ -2128,6 +2129,18 @@ export class PartyManager {
     }
 
     const npc = PartyManager.NPCS[memberID];
+    // A companion that already stands in this module (e.g. waiting on the Ebon
+    // Hawk) joins as that creature, so no second copy is left behind.
+    const live = PartyManager.GetLiveNPCObject(memberID);
+    if(live && PartyManager.party.indexOf(live) === -1){
+      PartyManager.AddCreatureToParty(memberID, live);
+      if(live.container){
+        live.container.removeFromParent();
+        GameState.group.party.add(live.container);
+      }
+      PartyManager.AddPortraitToOrder( live.getPortraitResRef() );
+      return;
+    }
     const template = npc?.template;
     if(!template){
       return;
@@ -2167,6 +2180,7 @@ export class PartyManager {
         partyMember.isPM = true;
         partyMember.npcId = memberID;
         partyMember.load();
+        npc.gameObject = partyMember;
         // Do not clearAllActions after load — that wipes restored ActionList
         // CombatRound SchedActionList / combat targets (mid-combat save resume).
         //PartyManager.party[nIdx+1] = partyMember;
@@ -2213,6 +2227,89 @@ export class PartyManager {
   }
 
   /**
+   * Copy of an NPC template with every object id removed, so a creature built
+   * from it (and its items) gets fresh ids. The stored template keeps the ids
+   * the companion had when it was saved; a creature built straight from it
+   * takes over the ids of the companion's live creature and its gear, and
+   * disposing it drops them from the object lookup.
+   */
+  static TemplateWithoutObjectIds(template: GFFObject): GFFObject {
+    const copy = new GFFObject(template.getExportBuffer());
+    const strip = (struct: GFFStruct) => {
+      struct.removeFieldByLabel('ObjectId');
+      for(const field of struct.getFields()){
+        if(field.label === 'PerceptionList') continue;
+        for(const child of field.getChildStructs?.() ?? []){
+          strip(child);
+        }
+      }
+    };
+    strip(copy.RootNode);
+    return copy;
+  }
+
+  /**
+   * The companion's creature in the current module, if it has one. Each
+   * companion has at most one: spawning it or picking it for the party uses
+   * that creature instead of building another.
+   */
+  static GetLiveNPCObject(npcId: number): Creature | undefined {
+    const obj = PartyManager.NPCS[npcId]?.gameObject;
+    if(!isCreature(obj)) return undefined;
+    const creature = obj as Creature;
+    if(creature.destroyed || creature.willDestroy || creature.serverDestroyed) return undefined;
+    if(GameState.GameObjectManager.GetObjectById(creature.id) !== creature) return undefined;
+    return creature;
+  }
+
+  /**
+   * SpawnAvailableNPC: put the companion at a location. Its live creature is
+   * moved there if it has one; otherwise a new one is built from its template
+   * (with fresh ids), brought back if dead, and becomes its live creature.
+   */
+  static SpawnNPC(npcId: number, location: EngineLocation): Creature | undefined {
+    const npc = PartyManager.NPCS[npcId];
+    if(!npc?.available) return undefined;
+    const area = location?.area || GameState.module?.area;
+
+    const live = PartyManager.GetLiveNPCObject(npcId);
+    if(live){
+      live.clearAllActions();
+      if(area && live.area !== area) area.attachObject(live);
+      if(location?.position) live.setPosition(location.position);
+      live.setFacing(location?.getFacing?.() ?? live.getFacing(), true);
+      live.getCurrentRoom();
+      PartyManager.ApplySpawnCatchUp(live, npcId);
+      return live;
+    }
+
+    if(!npc.template) return undefined;
+    const partyMember = new Creature(PartyManager.TemplateWithoutObjectIds(npc.template));
+    area?.attachObject(partyMember);
+    partyMember.load();
+    partyMember.npcId = npcId;
+    npc.gameObject = partyMember;
+    if(partyMember.getHP() < 1){
+      const effect = new GameState.GameEffectFactory.EffectResurrection();
+      effect.setDurationType(GameEffectDurationType.INSTANT);
+      partyMember.addEffect(effect, GameEffectDurationType.INSTANT);
+    }
+    PartyManager.ApplySpawnCatchUp(partyMember, npcId);
+    partyMember.clearAllActions();
+    partyMember.loadModel().then( (model: GpuOdysseyModel) => {
+      partyMember.model.userData.gameObject = partyMember;
+      if(location?.position) partyMember.setPosition(location.position);
+      partyMember.setFacing(location?.getFacing?.() ?? 0, true);
+      partyMember.box = new Box3().setFromObject(partyMember.container);
+      model.hasCollision = true;
+      GameState.group.creatures.add( partyMember.container );
+      partyMember.getCurrentRoom();
+      partyMember.onSpawn();
+    });
+    return partyMember;
+  }
+
+  /**
    * Used in the TSL PartySelection menu to load creature for the 3D preview of the selected party member
    * @param npcId - The NPC ID
    * @param onLoad - The function to call when the party member is loaded
@@ -2234,7 +2331,7 @@ export class PartyManager {
       return;
     }
     
-    const partyMember = new Creature(npc.template);
+    const partyMember = new Creature(PartyManager.TemplateWithoutObjectIds(npc.template));
     partyMember.npcId = npcId;
     partyMember.isPM = true;
     partyMember.load();
