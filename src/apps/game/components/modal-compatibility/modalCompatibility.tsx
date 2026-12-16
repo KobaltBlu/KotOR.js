@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { KotORModal } from "@apps/game/components/modal/modal";
 import { useApp } from "@apps/game/context/AppContext";
 import {
-  COMPAT_CHECKS, CompatResult, VERDICT_TEXT,
+  COMPAT_CHECKS, CompatResult, verdictText,
   describeBrowser, describeGpu, formatCompatReport,
 } from "@apps/common/compat/browserCompatibility";
 import * as KotOR from "@apps/game/KotOR";
@@ -40,6 +40,7 @@ export const ModalCompatibility = () => {
   if(!report) return null;
   const unsupported = report.verdict === 'unsupported';
   const reportText = formatCompatReport(report);
+  const verdict = verdictText(report.verdict, report.desktopApp);
 
   const required = report.results.filter((r) => COMPAT_CHECKS.find((c) => c.id === r.id)?.required);
   const optional = report.results.filter((r) => !COMPAT_CHECKS.find((c) => c.id === r.id)?.required);
@@ -78,10 +79,10 @@ export const ModalCompatibility = () => {
       okText="CONTINUE ANYWAY"
     >
       <div className={`compat-verdict compat-verdict--${report.verdict}`}>
-        <h3>{VERDICT_TEXT[report.verdict].title}</h3>
-        <p>{VERDICT_TEXT[report.verdict].text}</p>
+        <h3>{verdict.title}</h3>
+        <p>{verdict.text}</p>
         <dl className="compat-facts">
-          <div><dt>Browser</dt><dd>{describeBrowser(report.browser)}</dd></div>
+          <div><dt>{report.desktopApp ? 'App' : 'Browser'}</dt><dd>{describeBrowser(report.browser)}</dd></div>
           <div><dt>Graphics</dt><dd>{describeGpu(report.gpu)}</dd></div>
         </dl>
       </div>
@@ -101,7 +102,9 @@ export const ModalCompatibility = () => {
         <p className="compat-report__hint">
           Still stuck? Copy the report and paste it into a{" "}
           <a href="https://github.com/KobaltBlu/KotOR.js/issues" target="_blank" rel="noopener noreferrer">GitHub issue</a>.
-          See <a href="https://swkotor.net/browser-support" target="_blank" rel="noopener noreferrer">browser support</a> for which browsers work.
+          {!report.desktopApp && (
+            <> See <a href="https://swkotor.net/browser-support" target="_blank" rel="noopener noreferrer">browser support</a> for which browsers work.</>
+          )}
         </p>
         {showDetails && <pre className="compat-report__text">{reportText}</pre>}
       </div>

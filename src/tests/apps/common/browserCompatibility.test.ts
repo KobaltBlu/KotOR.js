@@ -134,3 +134,30 @@ describe('runCompatibilityCheck', () => {
     expect(report.verdict).toBe('unsupported');
   });
 });
+
+describe('desktop app (Electron)', () => {
+  const electron = detectBrowser(ELECTRON);
+
+  it('gives driver advice instead of Chrome settings when WebGPU is missing', async () => {
+    const { result } = await checkWebGPU(electron, {}, true);
+    expect(result.state).toBe('fail');
+    expect(result.detail).toMatch(/graphics driver/);
+    expect(result.fix).toMatch(/High performance/);
+    expect(result.fix).not.toMatch(/chrome:\/\/|Chrome or Edge/);
+  });
+
+  it('uses Linux driver advice on Linux', async () => {
+    const { result } = await checkWebGPU({ ...electron, os: 'Linux' }, { gpu: { requestAdapter: async (): Promise<null> => null } }, true);
+    expect(result.fix).toMatch(/Vulkan/);
+  });
+
+  it('says "system" rather than "browser" when unsupported', async () => {
+    const report = await runCompatibilityCheck({ desktopApp: true }, chromeWindow(), { userAgent: ELECTRON });
+    expect(report.desktopApp).toBe(true);
+    expect(report.verdict).toBe('unsupported');
+    const text = formatCompatReport(report);
+    expect(text).toContain('Result: Not supported on this system');
+    expect(text).toContain('App: Desktop (Electron)');
+    expect(text).not.toMatch(/Chrome or Edge|chrome:\/\//);
+  });
+});
