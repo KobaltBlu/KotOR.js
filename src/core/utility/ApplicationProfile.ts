@@ -2,6 +2,7 @@ import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { ApplicationMode } from "@core/enums/ApplicationMode";
 import { GameEngineType } from "@core/enums/engine";
 import { OSInfo } from "@core/utility/OSInfo";
+import { isDesktopShell } from "@core/utility/DesktopShell";
 
 /**
  * ApplicationProfile class.
@@ -58,7 +59,7 @@ export class ApplicationProfile {
   }
 
   static InitEnvironment(){
-    if(window.location.origin === 'file://'){
+    if(isDesktopShell()){
       ApplicationProfile.ENV = ApplicationEnvironment.ELECTRON;
       if(typeof window.electron !== 'undefined'){
         ApplicationProfile.isMac = window.electron.isMac();

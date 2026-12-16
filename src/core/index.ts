@@ -64,6 +64,7 @@ export * from "@core/nwscript/parseNcsInstruction";
 export * from "@core/nwscript/compiler/NWScriptCompiler";
 export * from "@core/nwscript/compiler/NWScriptCompileTarget";
 export * from "@core/nwscript/compiler/NWScriptParser";
+export * from "@core/nwscript/compiler/NWScriptLexer";
 export * from "@core/nwscript/compiler/NWScriptASTCodeGen";
 export * from "@core/nwscript/decompiler/NWScriptDecompiler";
 export * from "@core/nwscript/inspect/ncsInspection";

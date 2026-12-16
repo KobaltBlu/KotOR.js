@@ -5,6 +5,7 @@ import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import * as fs from "fs";
+import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
 
 declare const dialog: any;
 
@@ -136,7 +137,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 const exportBuffer = await erf.getResourceBufferByResRef(key.resRef, key.resType);
                 const fileName = key.resRef+'.'+KotOR.ResourceTypes.getKeyByValue(key.resType);
                 const dest = savePath.filePath + '/' + fileName;
-                const exists = typeof fs.existsSync === 'function' && fs.existsSync(dest);
+                const exists = await ForgeFileSystem.pathExists(dest);
                 if(!confirmExtractOverwrite(fileName, exists)){
                   continue;
                 }

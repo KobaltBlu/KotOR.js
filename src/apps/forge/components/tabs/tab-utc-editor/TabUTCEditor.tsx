@@ -9,7 +9,7 @@ import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor"
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/forge-checkbox";
 import { TextureCanvas } from "@apps/forge/components/TextureCanvas/TextureCanvas";
 import { InfoBubble } from "@apps/forge/components/info-bubble/info-bubble";
-import { faArrowRight } from "@fortawesome/free-solid-svg-icons";
+import { faArrowRight } from "@fortawesome/free-solid-svg-icons/faArrowRight";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { UtcEquipmentTab } from "@apps/forge/components/tabs/tab-utc-editor/UtcEquipmentTab";
 import { ScriptResRefInput } from "@apps/forge/components/script-resref-input/ScriptResRefInput";

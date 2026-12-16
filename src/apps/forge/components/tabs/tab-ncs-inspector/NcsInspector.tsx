@@ -117,7 +117,7 @@ async function pickNcsFile(): Promise<{ name: string; bytes: Uint8Array } | null
   const response = await ForgeFileSystem.OpenFile({ ext: ["ncs"] });
   if (response.paths?.[0]) {
     const filePath = response.paths[0];
-    const buffer = fs.readFileSync(filePath);
+    const buffer = await fs.promises.readFile(filePath);
     return { name: path.basename(filePath), bytes: new Uint8Array(buffer) };
   }
   const handle = response.handles?.[0] as FileSystemFileHandle | undefined;

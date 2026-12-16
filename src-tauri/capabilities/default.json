@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The app's own pages in every window. Remote pages and embedded frames get nothing.",
+  "windows": ["*"],
+  "permissions": ["core:default"]
+}

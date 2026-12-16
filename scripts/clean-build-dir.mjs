@@ -5,13 +5,14 @@
  *
  *   node scripts/clean-build-dir.mjs dist
  *   node scripts/clean-build-dir.mjs dist-electron
+ *   node scripts/clean-build-dir.mjs dist-tauri
  */
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ALLOWED = new Set(['dist', 'dist-electron']);
+const ALLOWED = new Set(['dist', 'dist-electron', 'dist-tauri']);
 
 const target = process.argv[2];
 if (!ALLOWED.has(target)) {

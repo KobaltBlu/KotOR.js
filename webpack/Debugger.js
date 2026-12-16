@@ -70,11 +70,23 @@ module.exports = (barName, color) => ({
     })] : []),
   ],
   resolve: commonResolve,
-  externals: {
-    fs: 'window.fs',
-    '@apps/debugger/KotOR': 'KotOR',
-    '@/apps/debugger/KotOR': 'KotOR',
-  },
+  externals: [
+    {
+      fs: 'window.fs',
+      '@apps/debugger/KotOR': 'KotOR',
+      '@/apps/debugger/KotOR': 'KotOR',
+    },
+    // Engine modules come from the KotOR library the page already loads, as
+    // in Forge, rather than a second bundled copy (5 MB). The map component
+    // is React, so the debugger bundles it with its own React.
+    // src/tests/apps/forge/forgeEngineImports.test.ts checks the exports.
+    ({ request }, callback) => {
+      if (/^@(core|engine)\//.test(request) && request !== '@engine/debug/inspect/TopDownMap') {
+        return callback(null, 'KotOR');
+      }
+      return callback();
+    },
+  ],
   output: {
     filename: '[name].js',
     path: outputPath('debugger'),

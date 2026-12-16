@@ -18,12 +18,14 @@ const isVerbose = process.env.WEBPACK_VERBOSE === '1';
 
 /**
  * Which release the build is for. `web` is the hosted site (and the dev
- * server); `electron` is the desktop app, built into its own folder so neither
- * ships the other's files.
+ * server); `electron` and `tauri` are the two desktop shells. Each is built
+ * into its own folder so none ships another's files.
  */
-const buildTarget = process.env.BUILD_TARGET?.trim() === 'electron' ? 'electron' : 'web';
-const isElectronBuild = buildTarget === 'electron';
-const OUTPUT_ROOT = path.resolve(ROOT, isElectronBuild ? 'dist-electron' : 'dist');
+const BUILD_TARGETS = { web: 'dist', electron: 'dist-electron', tauri: 'dist-tauri' };
+const requestedTarget = process.env.BUILD_TARGET?.trim();
+const buildTarget = Object.hasOwn(BUILD_TARGETS, requestedTarget ?? '') ? requestedTarget : 'web';
+const isDesktopBuild = buildTarget !== 'web';
+const OUTPUT_ROOT = path.resolve(ROOT, BUILD_TARGETS[buildTarget]);
 
 /** An app's output folder under the target's root. */
 function outputPath(subdir = '') {
@@ -186,14 +188,35 @@ function makeDevtool(kind = 'app') {
   return kind === 'library' ? 'eval-source-map' : 'eval-cheap-module-source-map';
 }
 
+/**
+ * The lip-sync model files Forge needs for LIP generation (about 40 MB). The
+ * desktop builds leave them out and Forge downloads them the first time it
+ * generates a LIP; the hashes pin the download to the installed release.
+ */
+const LIP_SYNC_FILES = ['lip-sync-engine.js', 'lip-sync-engine.wasm', 'lip-sync-engine.data'];
+let lipSyncAssets;
+function lipSyncModelAssets() {
+  if (lipSyncAssets) return lipSyncAssets;
+  const pkgDir = path.resolve(ROOT, 'node_modules/lip-sync-engine');
+  const { version: libVersion } = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
+  const files = {};
+  for (const name of LIP_SYNC_FILES) {
+    const bytes = fs.readFileSync(path.join(pkgDir, 'dist/wasm', name));
+    files[name] = { sha256: require('crypto').createHash('sha256').update(bytes).digest('hex'), size: bytes.length };
+  }
+  lipSyncAssets = { remote: isDesktopBuild, version: libVersion, files };
+  return lipSyncAssets;
+}
+
 function makeDefinePlugin() {
   return new webpack.DefinePlugin({
+    'process.env.LIP_SYNC_MODEL': JSON.stringify(lipSyncModelAssets()),
     'process.env.VERSION': JSON.stringify(version),
     'VERSION': JSON.stringify(version),
     'process.env.BUILD_TARGET': JSON.stringify(buildTarget),
     // The hosted web build ships the offline worker; the dev server and the
     // desktop app don't.
-    'process.env.OFFLINE_WORKER': JSON.stringify(String(!isDevServe && !isElectronBuild)),
+    'process.env.OFFLINE_WORKER': JSON.stringify(String(!isDevServe && !isDesktopBuild)),
   });
 }
 
@@ -203,20 +226,29 @@ function makeDefinePlugin() {
  * with the app's file-system access. Remote images, media, frames (store and
  * video embeds) and API requests stay allowed.
  */
-const ELECTRON_CSP = [
-  "default-src 'self' file:",
-  "script-src 'self' file: blob: 'wasm-unsafe-eval'",
-  "worker-src 'self' file: blob:",
-  "style-src 'self' file: 'unsafe-inline'",
-  "img-src 'self' file: data: blob: https:",
-  "media-src 'self' file: data: blob: https:",
-  "font-src 'self' file: data:",
-  "connect-src 'self' file: data: blob: https: wss:",
-  "frame-src https:",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
+function desktopCsp(target) {
+  // Electron serves the pages from file: URLs. Tauri serves them from its
+  // own origin ('self') and carries its IPC over the ipc: scheme
+  // (http://ipc.localhost on Windows).
+  const app = target === 'electron' ? "'self' file:" : "'self'";
+  const ipc = target === 'tauri' ? ' ipc: http://ipc.localhost' : '';
+  return [
+    `default-src ${app}`,
+    `script-src ${app} blob: 'wasm-unsafe-eval'`,
+    `worker-src ${app} blob:`,
+    `style-src ${app} 'unsafe-inline'`,
+    `img-src ${app} data: blob: https:`,
+    `media-src ${app} data: blob: https:`,
+    `font-src ${app} data:`,
+    `connect-src ${app} data: blob: https: wss:${ipc}`,
+    "frame-src https:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+}
+
+const ELECTRON_CSP = desktopCsp('electron');
 
 const WEB_ONLY_BLOCK = /[ \t]*<!--\s*web-only:start\s*-->[\s\S]*?<!--\s*web-only:end\s*-->[ \t]*\r?\n?/g;
 
@@ -238,9 +270,9 @@ class TargetHtmlPlugin {
 }
 
 function transformHtmlForTarget(html, target) {
-  if (target !== 'electron') return html;
+  if (target !== 'electron' && target !== 'tauri') return html;
   const stripped = html.replace(WEB_ONLY_BLOCK, '');
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${ELECTRON_CSP}">`;
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${desktopCsp(target)}">`;
   return stripped.replace(/<head([^>]*)>/i, (m) => `${m}
     ${meta}`);
 }
@@ -351,9 +383,10 @@ module.exports = {
   copyGlobOptions,
   OUTPUT_ROOT,
   buildTarget,
-  isElectronBuild,
+  isDesktopBuild,
   outputPath,
   ELECTRON_CSP,
+  desktopCsp,
   transformHtmlForTarget,
   makeTargetHtmlPlugins,
   version,

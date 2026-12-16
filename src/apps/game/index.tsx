@@ -11,7 +11,8 @@ window.addEventListener('load', () => {
   WebAppOffline.register();
 });
 
-if (process.env.BUILD_TARGET !== 'electron') {
+// The desktop shells handle full screen themselves.
+if (process.env.BUILD_TARGET === 'web') {
   installFullscreenKeyboard();
 }
 

@@ -39,5 +39,7 @@ declare global {
     electron: ElectronContextBridge;
     dialog: DialogContextBridge;
     fs: typeof fs;
+    /** Set by the Tauri desktop shell before any page script runs. */
+    __KOTOR_DESKTOP__?: { shell: 'tauri'; platform: string };
   }
 }

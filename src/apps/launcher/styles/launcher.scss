@@ -7,9 +7,7 @@ $fa-font-path: "./fonts";
 
 @font-face {
 	font-family: 'Trajan';
-	src: url('./fonts/Trajan-Pro-Regular.woff2') format('woff2'),
-	 url('./fonts/Trajan-Pro-Regular.woff') format('woff'),
-	 url('./fonts/Trajan-Pro-Regular.svg#TrajanPro-Regular') format('svg');
+	src: url('./fonts/Trajan-Pro-Regular.woff2') format('woff2');
 	font-weight: bold;
 	font-style: normal;
 }

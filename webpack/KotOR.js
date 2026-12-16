@@ -16,7 +16,7 @@ const {
   makeDevServer,
   makeHmrPlugins,
   makeDevOutput,
-  isElectronBuild,
+  isDesktopBuild,
   outputPath,
 } = require('./common');
 
@@ -62,6 +62,13 @@ module.exports = (barName, color) => ({
         test: /\.wgsl$/,
         type: 'asset/source',
       },
+      {
+        // The texture upscaler uses two of anime4k's networks; drop the rest
+        // (3 MB). Keep this list in step with GpuTextureUpscaler.
+        test: /anime4k-webgpu[\\/]lib[\\/]index\.js$/,
+        loader: path.resolve(__dirname, 'loaders/anime4k-trim.js'),
+        options: { keep: ['CNNx2M', 'CNNx2UL'] },
+      },
     ],
   },
   plugins: [
@@ -70,7 +77,7 @@ module.exports = (barName, color) => ({
     ...makeHmrPlugins(false),
     // The site root only redirects to the launcher; the desktop app opens
     // the launcher itself, so its build has no root page.
-    ...(isElectronBuild ? [] : [new HtmlWebpackPlugin({
+    ...(isDesktopBuild ? [] : [new HtmlWebpackPlugin({
       filename: 'index.html',
       inject: false,
       templateContent: ({ htmlWebpackPlugin }) => `<!DOCTYPE html>
@@ -90,12 +97,18 @@ module.exports = (barName, color) => ({
     })]),
     new CopyPlugin({
       patterns: [
-        { from: "src/assets/icons", to: "assets/icons", globOptions: copyGlobOptions },
+        // The Electron tray icon. The installer icons (icns, ico, splash) are
+        // packaging inputs, not pages' files.
+        { from: "src/assets/icons/icon.png", to: "assets/icons/icon.png" },
         { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
         // One manifest at the root, scoped to "/", so the launcher, both
         // games and Forge all run inside the same installed app window.
-        ...(isElectronBuild ? [] : [
+        ...(isDesktopBuild ? [] : [
           { from: "src/assets/manifest.webmanifest", to: "manifest.webmanifest" },
+          // The manifest's install icons.
+          ...["128x128", "256x256", "512x512"].map((size) => (
+            { from: `src/assets/icons/icons/png/${size}.png`, to: `assets/icons/icons/png/${size}.png` }
+          )),
           // Shown in the browser's install dialog.
           { from: "src/assets/screenshots", to: "assets/screenshots" },
           // Offline worker; scripts/generate-manifest.js stamps the release in.

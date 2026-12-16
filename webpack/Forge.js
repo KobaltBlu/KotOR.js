@@ -22,6 +22,7 @@ const {
   makeHmrPlugins,
   makeDevOutput,
   makeReactEsbuildOptions,
+  isDesktopBuild,
 } = require('./common');
 
 module.exports = (barName, color) => ({
@@ -64,12 +65,19 @@ module.exports = (barName, color) => ({
     ...makeTargetHtmlPlugins(),
     new CopyPlugin({
       patterns: [
-        { from: "src/assets/forge", to: "", globOptions: copyGlobOptions },
-        { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
+        // The module editor's marker images are imported (and emitted) by the
+        // bundle, so the copy leaves them out.
         {
+          from: "src/assets/forge",
+          to: "",
+          globOptions: { ...copyGlobOptions, ignore: [...copyGlobOptions.ignore, "**/images/module-editor/**"] },
+        },
+        { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
+        // The desktop builds download the lip-sync model on first use.
+        ...(isDesktopBuild ? [] : [{
           from: "node_modules/lip-sync-engine/dist/wasm",
           to: "wasm",
-        },
+        }]),
         {
           from: "node_modules/lip-sync-engine/dist/worker.js",
           to: "wasm/worker.js",

@@ -13,6 +13,7 @@ Saves/
 # src/**/*.js
 dist/
 dist-electron/
+dist-tauri/
 debug.log
 docs/
 coverage/
