@@ -35,12 +35,10 @@ export class GameObjectActionService {
     if(skipUnclearable){
       for(let i = this.host.actionQueue.length - 1; i >= 0; i--){
         const action = this.host.actionQueue[i];
-        if(
-          action.type == ActionType.ActionDialogObject ||
-          action.type == ActionType.ActionPauseDialog ||
-          action.type == ActionType.ActionResumeDialog ||
-          action.type == ActionType.ActionWait
-        ) continue;
+        // Conversation actions start out unclearable, so their own flag
+        // decides: one queued by clicking an NPC is clearable, and the next
+        // click replaces it instead of lining up a second conversation.
+        if(action.type == ActionType.ActionWait) continue;
         if(typeof action.clearable === 'undefined' || action.clearable){
           this.host.actionQueue.splice(i, 1).map((queued) => queued.dispose());
         }
