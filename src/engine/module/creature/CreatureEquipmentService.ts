@@ -527,39 +527,42 @@ export class CreatureEquipmentService {
     this.host.unequipSlot(ModuleCreatureArmorSlot.HEAD);
   }
 
+  /**
+   * A conversation flagged UnequipItems / UnequipHItem only hides the wielded
+   * and head item meshes while it plays. The items stay equipped, so a
+   * conversation that ends in a module change can never leave the party
+   * without its weapons.
+   */
   hideEquippedItemsForDialog(unequipItems: boolean = false, unequipHead: boolean = false){
-    if(!this.host.dialogEquipmentStash){
-      this.host.dialogEquipmentStash = {};
-    }
-    if(unequipItems){
-      if(this.host.equipment.RIGHTHAND && this.host.dialogEquipmentStash.RIGHTHAND === undefined){
-        this.host.dialogEquipmentStash.RIGHTHAND = this.host.equipment.RIGHTHAND;
-      }
-      if(this.host.equipment.LEFTHAND && this.host.dialogEquipmentStash.LEFTHAND === undefined){
-        this.host.dialogEquipmentStash.LEFTHAND = this.host.equipment.LEFTHAND;
-      }
-      this.host.UnequipItems();
-    }
-    if(unequipHead){
-      if(this.host.equipment.HEAD && this.host.dialogEquipmentStash.HEAD === undefined){
-        this.host.dialogEquipmentStash.HEAD = this.host.equipment.HEAD;
-      }
-      this.host.UnequipHeadItem();
-    }
+    if(!unequipItems && !unequipHead) return;
+    const hidden = this.host.dialogHiddenItems ?? { hands: false, head: false };
+    hidden.hands = hidden.hands || unequipItems;
+    hidden.head = hidden.head || unequipHead;
+    this.host.dialogHiddenItems = hidden;
+    this.applyDialogItemVisibility();
   }
 
   showEquippedItemsAfterDialog(){
-    const stash = this.host.dialogEquipmentStash;
-    if(!stash) return;
-    const restore = (slot: number, item: Item | undefined) => {
-      if(item){
-        void this.host.equipItem(slot, item);
+    if(!this.host.dialogHiddenItems) return;
+    this.host.dialogHiddenItems = undefined;
+    this.applyDialogItemVisibility();
+  }
+
+  /**
+   * Shows or hides the hand and head item meshes for the dialog state. Hand
+   * items stay hidden while an animation that hides them is still playing.
+   */
+  applyDialogItemVisibility(){
+    const hidden = this.host.dialogHiddenItems;
+    const handsHidden = !!hidden?.hands || !!this.host.animationHideEquippedItemsActive;
+    const setVisible = (item: Item | undefined, visible: boolean) => {
+      if(item?.model instanceof GpuOdysseyModel){
+        item.model.visible = visible;
       }
     };
-    restore(ModuleCreatureArmorSlot.RIGHTHAND, stash.RIGHTHAND);
-    restore(ModuleCreatureArmorSlot.LEFTHAND, stash.LEFTHAND);
-    restore(ModuleCreatureArmorSlot.HEAD, stash.HEAD);
-    this.host.dialogEquipmentStash = undefined;
+    setVisible(this.host.equipment.RIGHTHAND, !handsHidden);
+    setVisible(this.host.equipment.LEFTHAND, !handsHidden);
+    setVisible(this.host.equipment.HEAD, !hidden?.head);
   }
 
   parseEquipmentSlots(){

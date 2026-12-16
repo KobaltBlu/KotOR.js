@@ -1065,7 +1065,7 @@ export class CreatureAnimationService {
     const hideNext = isHideEquippedItemsAnimation(next);
     if(hideNext){
       this.host.hideEquippedItemsForAnimation();
-    }else if(this.host.animationHideEquippedItemsActive && !this.host.dialogEquipmentStash){
+    }else if(this.host.animationHideEquippedItemsActive && !this.host.dialogHiddenItems?.hands){
       this.host.showEquippedItemsAfterAnimation();
     }
 
@@ -1102,6 +1102,7 @@ export class CreatureAnimationService {
         item.model.visible = true;
       }
     };
+    if(this.host.dialogHiddenItems?.hands) return;
     show(this.host.equipment.RIGHTHAND);
     show(this.host.equipment.LEFTHAND);
   }

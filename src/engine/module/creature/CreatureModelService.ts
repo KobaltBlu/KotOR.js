@@ -147,6 +147,9 @@ export class CreatureModelService {
           console.error('Creature.LoadBody', e);
         }
       }
+      if(this.host.dialogHiddenItems || this.host.animationHideEquippedItemsActive){
+        this.host.equipmentService.applyDialogItemVisibility();
+      }
 
       this.host.model.disableMatrixUpdate();
       const sizeCat = appearance.sizecategory ?? 3;
@@ -234,6 +237,9 @@ export class CreatureModelService {
       try{
         if(this.host.equipment.HEAD && this.host.equipment.HEAD.model instanceof GpuOdysseyModel){
           this.host.model.attachToHook('gogglehook', this.host.equipment.HEAD.model, head);
+        }
+        if(this.host.dialogHiddenItems?.head){
+          this.host.equipmentService.applyDialogItemVisibility();
         }
       }catch(e){
         console.error('Creature', e);
