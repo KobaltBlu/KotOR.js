@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GameState } from '@engine/runtime/GameState';
 import { Item } from '@engine/module/Item';
+import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 
 const G = GameState as any;
 const saved = { party: G.PartyManager, inventory: G.InventoryManager };
@@ -88,5 +89,6 @@ describe('Item.onEquip', () => {
     const effect: any = pc.addEffect.mock.calls[0][0];
     expect(effect.creator).toBe(single);
     expect(effect.getInt(0)).toBe(46);
+    expect(effect.getDurationType()).toBe(GameEffectDurationType.EQUIPPED);
   });
 });

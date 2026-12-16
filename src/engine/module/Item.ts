@@ -1821,16 +1821,25 @@ export class Item extends GameObject {
     }else{
       oCreature.removeItem(this, 1);
     }
-    if(equipped.isDisguise()){
-      oCreature.removeEffectsByType( GameEffectType.EffectDisguise ); //EFFECT_DISGUISE
-      let eDisguise = new EffectDisguise();
-      eDisguise.setInt(0, equipped.getDisguiseAppearanceId());
-      eDisguise.setCreator(equipped);
-      eDisguise.setAttachedObject(oCreature);
-      oCreature.addEffect( eDisguise );
-    }
+    equipped.applyEquippedEffects(oCreature);
     equipped.setPossessor(oCreature);
     return equipped;
+  }
+
+  /**
+   * Effects this item puts on whoever wears it (a disguise). They last while
+   * it is equipped and belong to the item, so taking it off removes them. A
+   * save drops them on load and the worn item puts them back.
+   */
+  applyEquippedEffects(oCreature: Creature){
+    if(!this.isDisguise()) return;
+    oCreature.removeEffectsByType( GameEffectType.EffectDisguise ); //EFFECT_DISGUISE
+    let eDisguise = new EffectDisguise();
+    eDisguise.setInt(0, this.getDisguiseAppearanceId());
+    eDisguise.setCreator(this);
+    eDisguise.setDurationType(GameEffectDurationType.EQUIPPED);
+    eDisguise.setAttachedObject(oCreature);
+    oCreature.addEffect( eDisguise );
   }
 
   /** Set while a destroyed item is taken out of its equipment slot. */

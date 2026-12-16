@@ -4438,6 +4438,8 @@ export class Creature extends GameObject {
                 console.warn('Creature.initProperties', 'Unhandled Equipment Slot', equipped_item);
               break;
             }
+            equipped_item.setPossessor(this);
+            equipped_item.applyEquippedEffects(this);
           }
           delete (this as any)._pendingEquipmentEntries;
         }
