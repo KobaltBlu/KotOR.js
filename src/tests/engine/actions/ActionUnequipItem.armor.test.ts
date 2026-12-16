@@ -1,0 +1,29 @@
+/**
+ * ActionUnequipItem takes body armor off: scripts that strip a disguise or
+ * armor from a party member pass the ARMOR slot's item.
+ * @jest-environment node
+ */
+import { describe, expect, it, jest } from '@jest/globals';
+
+jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
+jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));
+
+import { ActionUnequipItem } from '@engine/actions/ActionUnequipItem';
+import { ActionStatus } from '@core/enums/actions/ActionStatus';
+import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
+
+describe('ActionUnequipItem', () => {
+  it('unequips an item worn in the ARMOR slot', () => {
+    const armor = { tag: 'tat17_sandperdis' };
+    const owner: any = {
+      equipment: { ARMOR: armor },
+      unequipSlot: jest.fn(),
+    };
+    const action = new ActionUnequipItem();
+    action.owner = owner;
+    action.getParameter = (() => armor) as any;
+
+    expect(action.update(0)).toBe(ActionStatus.COMPLETE);
+    expect(owner.unequipSlot).toHaveBeenCalledWith(ModuleCreatureArmorSlot.ARMOR);
+  });
+});

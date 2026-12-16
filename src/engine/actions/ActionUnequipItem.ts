@@ -36,6 +36,8 @@ export class ActionUnequipItem extends Action {
 
     if(this.owner.equipment.HEAD == item){
       this.owner.unequipSlot(ModuleCreatureArmorSlot.HEAD);
+    }else if(this.owner.equipment.ARMOR == item){
+      this.owner.unequipSlot(ModuleCreatureArmorSlot.ARMOR);
     }else if(this.owner.equipment.ARMS == item){
       this.owner.unequipSlot(ModuleCreatureArmorSlot.ARMS);
     }else if(this.owner.equipment.IMPLANT == item){
