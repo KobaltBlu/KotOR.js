@@ -185,6 +185,17 @@ export class CreatureDeathCorpseService {
     return 0;
   }
 
+  /**
+   * Whether the appearance's bodybag.2da row is a corpse. Read from the
+   * appearance row (not the creature's own BodyBag) when deciding whether the
+   * body stays for good.
+   */
+  hasCorpseBodyBag(): boolean {
+    const row = this.host.creatureAppearance?.body_bag;
+    if(typeof row !== 'number' || row < 0) return false;
+    return !!this.runtime.getSWRuleSet?.()?.bodyBags?.[row]?.corpse;
+  }
+
   getBodyBagRule(): SWBodyBag | undefined {
     const rowId = this.host.getBodyBagRowId();
     return this.runtime.getSWRuleSet?.()?.bodyBags?.[rowId];
@@ -300,10 +311,11 @@ export class CreatureDeathCorpseService {
     }
 
     const bag = this.host.getBodyBagPlaceable();
-    const bagIsCorpseModel = !!bag?.isCorpse;
 
-    // Corpse-model bags (Rancor/Krayt) show the placeable; no KeepCorpse shell
-    if(this.host.keepCorpseOnDestroy && !bagIsCorpseModel){
+    // KeepCorpse leaves the body lying where it fell. A corpse-flagged bag
+    // (krayt dragon, rancor) is an empty model that only holds the loot, so it
+    // stays visible beside the body; an ordinary bag hides behind the body.
+    if(this.host.keepCorpseOnDestroy){
       this.host.enterRetainedCorpse();
     }else if(bag){
       bag.setBodyBagVisible(true);
@@ -328,7 +340,13 @@ export class CreatureDeathCorpseService {
     this.host.setOpacity(1);
 
     if(area){
-      area.corpseCache.add(this.host);
+      // Corpse-flagged bodies never join the three-body ring, so nothing
+      // fades them out.
+      if(this.hasCorpseBodyBag()){
+        area.corpseCache.keep(this.host);
+      }else{
+        area.corpseCache.add(this.host);
+      }
     }
 
     const bag = this.host.getBodyBagPlaceable();

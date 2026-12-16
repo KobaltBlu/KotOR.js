@@ -6,6 +6,8 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 /**
  * corpse ring — effective capacity 3 retained KeepCorpse shells.
  * Overflow reveals the oldest linked body bag and fades out the oldest shell.
+ * Bodies whose bodybag.2da row is a corpse (krayt dragon, rancor) never enter
+ * the ring: they stay where they fell until the area unloads.
  */
 export class CorpseCache {
   /** ring holds 4 slots with one empty sentinel → 3 live corpses. */
@@ -15,6 +17,9 @@ export class CorpseCache {
   static readonly EVICT_FADE_SEC = 1.0;
 
   private shells: Creature[] = [];
+
+  /** Corpse-flagged bodies kept outside the ring (never evicted). */
+  private kept: Creature[] = [];
 
   get size(): number {
     return this.shells.length;
@@ -26,7 +31,12 @@ export class CorpseCache {
   }
 
   has(creature: Creature): boolean {
-    return this.shells.indexOf(creature) >= 0;
+    return this.shells.indexOf(creature) >= 0 || this.kept.indexOf(creature) >= 0;
+  }
+
+  /** Bodies kept outside the ring. */
+  get keptBodies(): readonly Creature[] {
+    return this.kept;
   }
 
   /** Whether any retained shell still claims this source creature id. */
@@ -34,6 +44,9 @@ export class CorpseCache {
     if(!sourceId) return false;
     for(let i = 0; i < this.shells.length; i++){
       if(this.shells[i]?.id === sourceId) return true;
+    }
+    for(let i = 0; i < this.kept.length; i++){
+      if(this.kept[i]?.id === sourceId) return true;
     }
     return false;
   }
@@ -47,9 +60,17 @@ export class CorpseCache {
     this.shells.push(creature);
   }
 
+  /** Keep a corpse-flagged body outside the ring; it is never evicted. */
+  keep(creature: Creature){
+    if(!creature || this.has(creature)) return;
+    this.kept.push(creature);
+  }
+
   remove(creature: Creature){
     const idx = this.shells.indexOf(creature);
     if(idx >= 0) this.shells.splice(idx, 1);
+    const keptIdx = this.kept.indexOf(creature);
+    if(keptIdx >= 0) this.kept.splice(keptIdx, 1);
   }
 
   /** Reveal linked bag and fade/delete the retained shell (cache overflow). */
@@ -82,6 +103,12 @@ export class CorpseCache {
       const shell = this.shells.pop();
       if(shell && !shell.destroyed){
         shell.disposeRetainedCorpse?.(false);
+      }
+    }
+    while(this.kept.length){
+      const body = this.kept.pop();
+      if(body && !body.destroyed){
+        body.disposeRetainedCorpse?.(false);
       }
     }
   }
