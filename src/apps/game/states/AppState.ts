@@ -6,6 +6,7 @@ import { applyProfileSeo } from "@apps/common/seo/applyProfileSeo";
 import { buildProfileSeo } from "@apps/common/seo/profileSeo";
 import { persistGameDirectoryHandle, persistGameDirectoryPath, restoreGameDirectoryHandlesToProfiles } from "@core/filesystem/gameDirectoryAccess";
 import { WebAppWindow } from "@core/utility/WebAppWindow";
+import { EULA_VERSION } from "@apps/game/eula";
 
 const STATS_MODE_KEY = 'kotor.statsMode';
 
@@ -67,7 +68,8 @@ export class AppState {
       accepted: false
     }, eulaState[AppState.gameKey]);
     eulaState[AppState.gameKey] = gameEULAConfig;
-    AppState.eulaAccepted = !!gameEULAConfig.accepted;
+    // An older notice version counts as not accepted, so a revised notice is shown again.
+    AppState.eulaAccepted = !!gameEULAConfig.accepted && gameEULAConfig.version === EULA_VERSION;
     window.localStorage.setItem('acceptEULA', JSON.stringify(eulaState));
 
     // Show the profile's art behind the startup modals instead of a blank loader.
