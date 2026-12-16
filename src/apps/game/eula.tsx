@@ -1,40 +1,73 @@
 import React from "react";
 
-export const EULA_VERSION = '1.0.0';
-export const EULA_DATE = '2025-04-23';
+export const EULA_VERSION = '1.1.0';
+export const EULA_DATE = '2026-12-16';
 
 export const EULA = () => {
   return (
     <div className="eula">
+      <h2>Welcome to KotOR.js</h2>
       <p>
-        <sub><i>Version: {EULA_VERSION}</i></sub><br />
-        <sub><i>Last Updated: {EULA_DATE}</i></sub>
+        <sub><i>Version {EULA_VERSION} &middot; {EULA_DATE}</i></sub>
       </p>
-      <h2>Welcome, KotOR Fan!</h2>
-      <p>Thanks for checking out KotOR.js, a community-built, experimental reimplementation of the game engine used in Knights of the Old Republic I & II. Before you dive in, here are a few things you should know:</p>
-      
-      <h3>⚠️ Important Disclaimers</h3>
-      <ul>
-        <li><strong>Use at your own risk:</strong> This engine is a work in progress. Expect crashes, bugs, or missing features.</li>
-        <li><strong>Backup everything:</strong> Back up your original game files, save data, and mods before using KotOR.js. We’re not responsible for any lost or corrupted data.</li>
-        <li><strong>This is not the full game:</strong> You’ll need to legally own the original KotOR games to use your assets with KotOR.js. We don’t distribute any original game content.</li>
-        <li><strong>No promises:</strong> We can’t guarantee a smooth or complete experience. This is an evolving passion project.</li>
-      </ul>
 
-      <h3>💬 Community and Contributions</h3>
-      <p>KotOR.js is open source and thrives on community involvement. If you know how to code—or just have ideas—you’re welcome to help improve it! Report issues, submit pull requests, or just hang out and chat with the devs.</p>
-      <p>We’re all here because we love this game. Let’s build something awesome together.</p>
+      <p>
+        KotOR.js is an independent, open-source reimplementation of the Odyssey Engine,
+        created to preserve and extend the accessibility of Knights of the Old Republic
+        and its sequel on modern platforms.
+      </p>
+      <p>
+        Developed by the community, the project provides a new foundation for
+        experiencing, studying, and modding these games.
+      </p>
 
-      <h3>✅ By using KotOR.js, you agree that:</h3>
-      <ul>
-        <li>You understand this is experimental software.</li>
-        <li>You won’t blame the developers if something breaks.</li>
-        <li>You’re responsible for backing up your own files.</li>
-        <li>You’ll play nice with others in the community.</li>
-      </ul>
+      <h3>Original Game Files</h3>
+      <p>
+        KotOR.js is a replacement game engine, not a distribution of the original games.
+        Playing either title requires a lawfully obtained copy of the corresponding game.
+        No proprietary game assets are included with KotOR.js.
+      </p>
 
-      <p>Thanks again for supporting KotOR.js. May the Force be with you.</p>
-      <p>— The KotOR.js Team</p>
+      <h3>Development and Compatibility</h3>
+      <p>
+        KotOR.js remains under active development. Certain features may be incomplete,
+        and differences in behavior, performance, and compatibility with the original
+        games and third-party modifications may occur.
+      </p>
+      <p>
+        Users are encouraged to maintain backups of their game installations, saved
+        games, and modifications.
+      </p>
+
+      <h3>Open-Source License</h3>
+      <p>
+        KotOR.js is distributed under the{' '}
+        <a
+          href="https://github.com/KobaltBlu/KotOR.js/blob/master/LICENSE.md"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GNU General Public License v3
+        </a>.
+        The software is provided without warranty, subject to the terms and limitations
+        outlined in that license.
+      </p>
+
+      <h3>Independence and Intellectual Property</h3>
+      <p>
+        KotOR.js is an independent community project and is not affiliated with or
+        endorsed by the developers, publishers, or rights holders of the original games.
+        All third-party intellectual property remains with its respective rights holders.
+      </p>
+
+      <h3>Community and Contributions</h3>
+      <p>
+        KotOR.js benefits from the knowledge, feedback, and contributions of its
+        community. Bug reports, technical discoveries, and contributions are welcome and
+        help shape the continued development of the project.
+      </p>
+
+      <p>Thank you for supporting the continued development of KotOR.js.</p>
     </div>
   );
 };

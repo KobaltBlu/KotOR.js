@@ -12,7 +12,7 @@ export const ModalEULA = () => {
 
   const onCancel = () => {
     KotOR.EventManager.FireEvent('eula.cancel');
-    alert('You must accept the Usage Notice to play this game. We are sorry to see you go.');
+    alert('KotOR.js needs you to continue past this notice before it can start.');
     appState.quit();
   }
 
@@ -33,11 +33,13 @@ export const ModalEULA = () => {
 
   return (
     <KotORModal 
-      title="EULA" 
+      title="Before You Begin"
       show={showEULAModal} 
       className="forge-style-modal eula-modal"
       onCancel={onCancel} 
       onOk={onOk}
+      cancelText="EXIT"
+      okText="CONTINUE"
     >
       <EULA />
     </KotORModal>
