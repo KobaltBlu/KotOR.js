@@ -18,6 +18,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 
 import { isArea } from "@engine/module/guards/isArea";
+import { isCreature } from "@engine/module/guards/isCreature";
 
 const blacklist = ['(Row Label)', '__index', 'label'];
 
@@ -153,14 +154,46 @@ export class FactionManager {
     if(!(BitWise.InstanceOf(oSource?.objectType, GameObjectType.GameObject)) || !(BitWise.InstanceOf(oTarget?.objectType, GameObjectType.GameObject)))
       return 0;
 
-    if(oSource.faction && oTarget.faction){
-      let reputation = oSource.faction.reputations[oTarget.faction.id];
+    if(oSource === oTarget) return ReputationConstant.FRIENDLY;
+
+    // Party members count as the Player faction whatever faction their
+    // template gives them, and always like each other.
+    const sourceInParty = FactionManager.isPartyCreature(oSource);
+    const targetInParty = isCreature(oSource) && FactionManager.isPartyCreature(oTarget);
+    if(sourceInParty && targetInParty) return ReputationConstant.FRIENDLY;
+
+    const sourceFaction = sourceInParty ? FactionManager.factions.get(0) : oSource.faction;
+    const targetFactionId = targetInParty ? 0 : oTarget.faction?.id;
+    if(sourceFaction && targetFactionId !== undefined){
+      let reputation = sourceFaction.reputations[targetFactionId];
       if(reputation instanceof Reputation){
         return reputation.reputation;
       }
     }
 
     return 50;
+  }
+
+  private static isPartyCreature(object: GameObject): boolean {
+    return isCreature(object) && !!(object as Creature).isPartyMember?.();
+  }
+
+  /**
+   * The Player faction and each other faction share one reputation value,
+   * read the same way from either side. The repute.2da loader builds them
+   * shared; a saved table is read back as separate values, so link them
+   * again with the Player faction's value.
+   */
+  static linkPlayerReputations(){
+    const player = FactionManager.factions.get(0);
+    if(!player) return;
+    FactionManager.factions.forEach((faction, id) => {
+      if(id === 0) return;
+      const shared = player.reputations[id];
+      if(shared instanceof Reputation){
+        faction.reputations[0] = shared;
+      }
+    });
   }
 
   static Load2DA(): void {
@@ -289,6 +322,7 @@ export class FactionManager {
           }
         }
       }
+      FactionManager.linkPlayerReputations();
       return true;
     }
     return false;
