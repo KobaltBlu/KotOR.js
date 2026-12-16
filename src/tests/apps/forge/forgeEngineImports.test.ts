@@ -4,7 +4,7 @@
  * Forge imports from them must be exported by src/KotOR.ts. A missing export
  * would be `undefined` in Forge with no build error.
  */
-import { describe, expect, it } from "@jest/globals";
+import { beforeAll, describe, expect, it } from "@jest/globals";
 import * as fs from "fs";
 import * as path from "path";
 import * as ts from "typescript";
@@ -12,6 +12,12 @@ import * as ts from "typescript";
 const ROOT = path.resolve(__dirname, "../../../..");
 /** The app code that ends up in the Forge bundle. */
 const FORGE_SOURCES = ["src/apps/forge", "src/apps/common", "src/apps/launcher"];
+/**
+ * The debugger takes engine modules from the library the same way, except the
+ * React map component it bundles itself (webpack/Debugger.js).
+ */
+const DEBUGGER_SOURCES = ["src/apps/debugger", "src/engine/debug/inspect/TopDownMap.tsx"];
+const DEBUGGER_BUNDLED = "@engine/debug/inspect/TopDownMap";
 const ENGINE_IMPORT = /^@(core|engine)\//;
 
 interface EngineImport {
@@ -21,6 +27,7 @@ interface EngineImport {
 }
 
 function sourceFiles(dir: string): string[] {
+  if (fs.statSync(dir).isFile()) return [dir];
   const out: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
@@ -73,17 +80,28 @@ function libraryExports(): Set<string> {
   return new Set(checker.getExportsOfModule(symbol!).map((s) => s.name));
 }
 
-describe("Forge engine imports", () => {
-  it("are all exported by the KotOR library", () => {
-    const imports = FORGE_SOURCES
-      .flatMap((dir) => sourceFiles(path.join(ROOT, dir)))
-      .flatMap(engineValueImports);
-    expect(imports.length).toBeGreaterThan(0);
+function missingExports(sources: string[], exported: Set<string>, bundled: string[] = []): string[] {
+  const imports = sources
+    .flatMap((dir) => sourceFiles(path.join(ROOT, dir)))
+    .flatMap(engineValueImports)
+    .filter((entry) => !bundled.includes(entry.module));
+  expect(imports.length).toBeGreaterThan(0);
+  return imports
+    .filter((entry) => !exported.has(entry.name))
+    .map((entry) => `${entry.file}: ${entry.name} from ${entry.module}`);
+}
 
-    const exported = libraryExports();
-    const missing = imports
-      .filter((entry) => !exported.has(entry.name))
-      .map((entry) => `${entry.file}: ${entry.name} from ${entry.module}`);
-    expect(missing).toEqual([]);
+describe("engine imports taken from the KotOR library", () => {
+  let exported: Set<string>;
+  beforeAll(() => {
+    exported = libraryExports();
   }, 120000);
+
+  it("are all exported for Forge", () => {
+    expect(missingExports(FORGE_SOURCES, exported)).toEqual([]);
+  });
+
+  it("are all exported for the debugger", () => {
+    expect(missingExports(DEBUGGER_SOURCES, exported, [DEBUGGER_BUNDLED])).toEqual([]);
+  });
 });

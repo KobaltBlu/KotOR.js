@@ -62,6 +62,13 @@ module.exports = (barName, color) => ({
         test: /\.wgsl$/,
         type: 'asset/source',
       },
+      {
+        // The texture upscaler uses two of anime4k's networks; drop the rest
+        // (3 MB). Keep this list in step with GpuTextureUpscaler.
+        test: /anime4k-webgpu[\\/]lib[\\/]index\.js$/,
+        loader: path.resolve(__dirname, 'loaders/anime4k-trim.js'),
+        options: { keep: ['CNNx2M', 'CNNx2UL'] },
+      },
     ],
   },
   plugins: [

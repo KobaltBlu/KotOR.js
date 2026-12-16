@@ -28,6 +28,7 @@
     "electron:preview": "npm run build:electron && electron dist-electron/electron/index.js",
     "electron:release": "npm run build:electron && electron-builder build --publish=always",
     "build:tauri": "node scripts/clean-build-dir.mjs dist-tauri && cross-env NODE_ENV=production BUILD_TARGET=tauri webpack",
+    "analyze": "node scripts/analyze-bundles.mjs",
     "tauri:start": "cross-env NODE_ENV=development BUILD_TARGET=tauri webpack && tauri dev",
     "tauri:build": "npm run build:tauri && tauri build",
     "tauri:test": "cargo test --manifest-path src-tauri/Cargo.toml",

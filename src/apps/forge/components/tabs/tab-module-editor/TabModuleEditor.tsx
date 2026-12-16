@@ -12,25 +12,23 @@ import { ModuleEditorSidebarComponent, SceneHierarchy } from "@apps/forge/compon
 import { useContextMenu, ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { UI3DToolPalette, Tool, SubTool } from "@apps/forge/components/UI3DToolPalette";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { 
-  faArrowPointer, 
-  faArrowsRotate, 
-  faArrowsUpDownLeftRight, 
-  faSquarePlus,
-  faVideo,
-  faUser,
-  faDoorOpen,
-  faPaw,
-  faWandSparkles,
-  faToolbox,
-  faMusic,
-  faStore,
-  faTriangleExclamation,
-  faLocationPin,
-  faCube,
-  faCamera,
-  faExpand,
-} from "@fortawesome/free-solid-svg-icons";
+import { faArrowPointer } from "@fortawesome/free-solid-svg-icons/faArrowPointer";
+import { faArrowsRotate } from "@fortawesome/free-solid-svg-icons/faArrowsRotate";
+import { faArrowsUpDownLeftRight } from "@fortawesome/free-solid-svg-icons/faArrowsUpDownLeftRight";
+import { faSquarePlus } from "@fortawesome/free-solid-svg-icons/faSquarePlus";
+import { faVideo } from "@fortawesome/free-solid-svg-icons/faVideo";
+import { faUser } from "@fortawesome/free-solid-svg-icons/faUser";
+import { faDoorOpen } from "@fortawesome/free-solid-svg-icons/faDoorOpen";
+import { faPaw } from "@fortawesome/free-solid-svg-icons/faPaw";
+import { faWandSparkles } from "@fortawesome/free-solid-svg-icons/faWandSparkles";
+import { faToolbox } from "@fortawesome/free-solid-svg-icons/faToolbox";
+import { faMusic } from "@fortawesome/free-solid-svg-icons/faMusic";
+import { faStore } from "@fortawesome/free-solid-svg-icons/faStore";
+import { faTriangleExclamation } from "@fortawesome/free-solid-svg-icons/faTriangleExclamation";
+import { faLocationPin } from "@fortawesome/free-solid-svg-icons/faLocationPin";
+import { faCube } from "@fortawesome/free-solid-svg-icons/faCube";
+import { faCamera } from "@fortawesome/free-solid-svg-icons/faCamera";
+import { faExpand } from "@fortawesome/free-solid-svg-icons/faExpand";
 
 import * as KotOR from "@apps/forge/KotOR";
 import "@/apps/forge/components/tabs/tab-module-editor/TabModuleEditor.scss";

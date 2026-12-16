@@ -6,14 +6,12 @@ import { LayoutContainer } from "@apps/forge/components/LayoutContainer/LayoutCo
 import { UI3DRendererView, MenuItem } from "@apps/forge/components/UI3DRendererView";
 import { UI3DOverlayComponent } from "@apps/forge/components/UI3DOverlayComponent";
 import { MenuBar } from "@apps/forge/components/common/MenuBar";
-import {
-  faArrowPointer,
-  faCircle,
-  faCircleNodes,
-  faExpand,
-  faHand,
-  faTrash,
-} from "@fortawesome/free-solid-svg-icons";
+import { faArrowPointer } from "@fortawesome/free-solid-svg-icons/faArrowPointer";
+import { faCircle } from "@fortawesome/free-solid-svg-icons/faCircle";
+import { faCircleNodes } from "@fortawesome/free-solid-svg-icons/faCircleNodes";
+import { faExpand } from "@fortawesome/free-solid-svg-icons/faExpand";
+import { faHand } from "@fortawesome/free-solid-svg-icons/faHand";
+import { faTrash } from "@fortawesome/free-solid-svg-icons/faTrash";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
 import { formatKeybinding } from "@apps/forge/commands/forgeKeybindings";
 import { CameraView } from "@apps/forge/UI3DRenderer";
