@@ -1805,22 +1805,32 @@ export class Item extends GameObject {
     return this.possessor;
   }
 
-  onEquip(oCreature: Creature){
+  /**
+   * Takes this item out of the holder's inventory to equip it. From a stack,
+   * one item splits off and that copy is what gets equipped, so every equipped
+   * item is its own object. Returns the item that was equipped.
+   */
+  onEquip(oCreature: Creature): Item {
     console.log('Item.onEquip', oCreature, this);
-    if(this.isDisguise()){
+    let equipped: Item = this;
+    if((this.getStackSize?.() ?? 1) > 1){
+      this.setStackSize(this.getStackSize() - 1);
+      equipped = this.clone();
+    }else if(GameState.PartyManager.party.indexOf(oCreature) >= 0){
+      GameState.InventoryManager.removeItem(this);
+    }else{
+      oCreature.removeItem(this, 1);
+    }
+    if(equipped.isDisguise()){
       oCreature.removeEffectsByType( GameEffectType.EffectDisguise ); //EFFECT_DISGUISE
       let eDisguise = new EffectDisguise();
-      eDisguise.setInt(0, this.getDisguiseAppearanceId());
-      eDisguise.setCreator(this);
+      eDisguise.setInt(0, equipped.getDisguiseAppearanceId());
+      eDisguise.setCreator(equipped);
       eDisguise.setAttachedObject(oCreature);
       oCreature.addEffect( eDisguise );
     }
-    if(GameState.PartyManager.party.indexOf(oCreature) >= 0){
-      GameState.InventoryManager.removeItem(this);
-    }else{
-      oCreature.removeItem(this, this.getStackSize?.() ?? 1);
-    }
-    this.setPossessor(oCreature);
+    equipped.setPossessor(oCreature);
+    return equipped;
   }
 
   /** Set while a destroyed item is taken out of its equipment slot. */
