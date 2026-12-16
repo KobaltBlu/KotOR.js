@@ -142,6 +142,13 @@ export class AreaObjectSceneLoader {
       plc.rotation.set(0, 0, plc.getBearing());
       const model = await plc.loadModel();
       groups.placeables.add( plc.container );
+      // A saved bag can be hidden behind a kept corpse, but kept corpses are
+      // not restored with the area. Without its corpse the bag is the only
+      // way to reach the loot, so show it (same rule as placeInArea).
+      if(plc.isBodyBag && !plc.isBodyBagVisible
+        && !area.corpseCache?.hasSourceCreatureId(plc.sourceCreatureId)){
+        plc.setBodyBagVisible(true);
+      }
       const pwk = await plc.loadWalkmesh(model.name);
       plc.computeBoundingBox();
 
