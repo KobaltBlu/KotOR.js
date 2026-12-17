@@ -1757,9 +1757,9 @@ export class CombatRound {
       combatAction.attackDamage = 0;
     }
 
-    if(creature && creature.isSimpleCreature()){
-      this.resolveSimpleCreatureAttacks(creature, combatAction);
-    }else if(creature){
+    // Every creature, clawed or not, takes the round's attack count; a ranged
+    // weapon in hand is fired even by creatures that also carry claws.
+    if(creature){
       const mainWeapon = creature.equipment.RIGHTHAND;
       if(mainWeapon?.isRangedWeapon?.()){
         this.resolveRangedAttack(creature, combatAction);
@@ -1797,6 +1797,16 @@ export class CombatRound {
   /**
    * ResolveMeleeAttack — loop GetTotalAttacks, SetOffHandAttack by index.
    */
+  /**
+   * True when the creature fights with its natural weapons: nothing in either
+   * hand, and at least one claw or bite equipped.
+   */
+  static usesCreatureWeapons(creature: Creature): boolean {
+    const eq = creature?.equipment;
+    if(!eq || eq.RIGHTHAND || eq.LEFTHAND) return false;
+    return !!(eq.CLAW1 || eq.CLAW2 || eq.CLAW3);
+  }
+
   resolveMeleeAttack(creature: Creature, combatAction: CombatRoundAction){
     const maxSlots = this.attackList.length;
     const onHand = Math.max(0, this.onHandAttacks || 0);
@@ -1804,6 +1814,7 @@ export class CombatRound {
     const total = Math.min(maxSlots, onHand + offHand);
     const mainWeapon = creature.equipment.RIGHTHAND;
     const offWeapon = creature.equipment.LEFTHAND;
+    const clawed = CombatRound.usesCreatureWeapons(creature);
 
     for(let swing = 0; swing < total && this.currentAttack < maxSlots; swing++){
       const isOffHand = swing >= onHand;
@@ -1811,7 +1822,12 @@ export class CombatRound {
 
       let weapon = mainWeapon;
       let slot = ModuleCreatureArmorSlot.RIGHTHAND;
-      if(isOffHand){
+      if(clawed){
+        // Empty hands: every swing of the round is made with the first claw
+        // (unarmed when that slot is empty), never one swing per claw.
+        weapon = creature.equipment.CLAW1;
+        slot = ModuleCreatureArmorSlot.CLAW1;
+      }else if(isOffHand){
         if(
           offWeapon &&
           offWeapon.getWeaponType() != WeaponType.INVALID &&
@@ -1964,18 +1980,6 @@ export class CombatRound {
           : ModuleCreatureArmorSlot.RIGHTHAND;
         this.calculateWeaponAttack(creature, weapon, slot, combatAction);
       }
-    }
-  }
-
-  resolveSimpleCreatureAttacks(creature: Creature, combatAction: CombatRoundAction){
-    if(creature.equipment.CLAW1){
-      this.calculateWeaponAttack(creature, creature.equipment.CLAW1, ModuleCreatureArmorSlot.CLAW1, combatAction);
-    }
-    if(creature.equipment.CLAW2){
-      this.calculateWeaponAttack(creature, creature.equipment.CLAW2, ModuleCreatureArmorSlot.CLAW2, combatAction);
-    }
-    if(creature.equipment.CLAW3){
-      this.calculateWeaponAttack(creature, creature.equipment.CLAW3, ModuleCreatureArmorSlot.CLAW3, combatAction);
     }
   }
 
