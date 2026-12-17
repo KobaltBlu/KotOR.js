@@ -312,6 +312,21 @@ export class ActionMoveToPoint extends Action {
       }
     }
 
+    // A goal under 0.1 m away is not walked to: the mover is placed on it
+    // when that spot is safe to stand on, and the move ends either way. A
+    // melee back-off of a few centimetres relies on this to actually reach
+    // its range; stopping short left it backing off again every frame.
+    if(!useRangeTarget && this.owner.position.distanceToSquared(this.target_position) < 0.01){
+      if(isSafeWalkPoint(this.owner.area, this.target_position, this.owner)){
+        teleportObject(this.owner, this.target_position, 0, 0, {
+          caller: 'ActionMoveToPoint.nearGoal',
+        });
+      }
+      this.stopMoving(this.owner);
+      this.setComputedPath(undefined);
+      return ActionStatus.COMPLETE;
+    }
+
     if(this.waitingForDoor){
       if(isDoorAboutToOpen(this.waitingForDoor)){
         this.pauseWalkInPlace(this.owner);
@@ -374,8 +389,13 @@ export class ActionMoveToPoint extends Action {
       }
     }
 
+    // A path with points still ahead keeps walking until within 0.5 m, even
+    // inside a larger range. That cap must never loosen a smaller range: a
+    // 0.47 m melee back-off with range 0 used to count as arrived without a
+    // single step, so the attacker backed off again every frame.
     const distance = Utility.Distance2D(this.owner.position, this.target_position);
-    if(distance > (this.computedPath.points.length > 1 ? 0.5 : range)){
+    const arrive = this.computedPath.points.length > 1 ? Math.min(range, 0.5) : range;
+    if(distance > arrive){
       let walkResult: CreatureWalkResult | undefined;
       let stepGoal: Vector3 | undefined;
       const stepFromX = this.owner.position.x;
