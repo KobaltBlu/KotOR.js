@@ -98,6 +98,29 @@ export class ActionPhysicalAttacks extends Action {
     return { tooClose: false, active: false };
   }
 
+  /**
+   * Whether an NPC melee attacker stands too close to its target and must
+   * step back. Inside desired²−0.2 it looks for the back-off point; when the
+   * walk there is blocked (wall or railing behind it) the desired range
+   * shrinks to the target's distance from the blocked point and the test is
+   * run again with it. A back-off with nowhere to go therefore counts as in
+   * range and the attack goes ahead, instead of re-queuing a zero-length
+   * step every frame.
+   */
+  static resolveMeleeTooClose(
+    attacker: Creature,
+    target: GameObject,
+    distSq: number,
+    desired: number
+  ): { tooClose: boolean; backoff?: MeleeBackoffResult } {
+    if(distSq >= desired * desired - 0.2){
+      return { tooClose: false };
+    }
+    const backoff = ActionPhysicalAttacks.resolveMeleeBackoff(attacker, target, desired);
+    const clipped = backoff.clippedDesired;
+    return { tooClose: distSq < clipped * clipped - 0.2, backoff };
+  }
+
   static getMeleeBackoffIdeal(
     attacker: Creature,
     target: GameObject,
@@ -236,14 +259,12 @@ export class ActionPhysicalAttacks extends Action {
     const tooFar = distSq > maxSq;
     const isPartyMember = GameState.PartyManager.party.indexOf(this.owner) >= 0;
     let tooClose = false;
+    let backoff: MeleeBackoffResult | undefined;
     if(!isPartyMember && !this.owner.isRangedEquipped()){
-      const latch = ActionPhysicalAttacks.resolveMeleeTooCloseHysteresis(
-        distSq,
-        desiredSq,
-        this.meleeBackoffActive
-      );
-      tooClose = latch.tooClose;
-      this.meleeBackoffActive = latch.active;
+      const check = ActionPhysicalAttacks.resolveMeleeTooClose(this.owner, this.target, distSq, desired);
+      tooClose = check.tooClose;
+      backoff = check.backoff;
+      this.meleeBackoffActive = tooClose;
     }
     const hasLos = hasCombatLineOfSight(this.owner, this.target, max, rangePoint);
     const needCloseOrBack =
@@ -294,8 +315,7 @@ export class ActionPhysicalAttacks extends Action {
 
         if(isBackoff){
           // Too close: back off to desired range, clipped by walk-line clearance.
-          const backoff = ActionPhysicalAttacks.resolveMeleeBackoff(this.owner, this.target, desired);
-          target_position = backoff.position;
+          target_position = (backoff ?? ActionPhysicalAttacks.resolveMeleeBackoff(this.owner, this.target, desired)).position;
           arriveRange = 0;
           this.owner.pathFindApproachPersonalSpace = 0;
           this.owner.pathFindIgnoreObjectId = 0;
