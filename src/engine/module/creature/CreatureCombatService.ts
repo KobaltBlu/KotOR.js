@@ -279,6 +279,13 @@ export class CreatureCombatService {
   }
 
   setCombatState(active: boolean, reason: number = ExcitedDurationRow.Damage){
+    // A living creature's weapons follow its combat state: lightsabers ignite
+    // when combat starts and power down when it ends, however it ends (the
+    // combat timer running out, its target dying, a surrender).
+    const changed = !!this.host.combatData.combatState !== !!active;
+    if(changed && !this.host.isDead() && !this.host.getDeadTemp()){
+      this.host.weaponPowered(active);
+    }
     if(!active){
       this.host.combatData.combatState = false;
       this.host.combatStateTimer = 0;
