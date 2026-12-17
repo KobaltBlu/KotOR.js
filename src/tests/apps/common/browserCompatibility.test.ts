@@ -80,9 +80,31 @@ describe('checks', () => {
   });
 
   it('explains a missing folder picker per browser', () => {
-    expect(checkFolderAccess(detectBrowser(FIREFOX_LINUX), {}).detail).toMatch(/Firefox doesn’t offer the folder picker/);
+    expect(checkFolderAccess(detectBrowser(FIREFOX_LINUX), {}).detail).toMatch(/Firefox doesn’t offer a folder picker/);
     expect(checkFolderAccess({ ...chrome, name: 'Brave' }, {}).fix).toMatch(/brave:\/\/flags/);
     expect(checkFolderAccess(chrome, chromeWindow()).state).toBe('pass');
+  });
+
+  const firefoxWindow = (opfs = true) => ({
+    document: { createElement: () => ({ webkitdirectory: false }) },
+    navigator: opfs ? { storage: { getDirectory(){} } } : {},
+    FileSystemFileHandle: opfs ? { prototype: { createWritable(){} } } : undefined,
+  });
+
+  it('passes read-only folder access with webkitdirectory and writable OPFS', () => {
+    const result = checkFolderAccess(detectBrowser(FIREFOX_LINUX), firefoxWindow());
+    expect(result.state).toBe('pass');
+    expect(result.detail).toMatch(/Read-only mode/);
+  });
+
+  it('fails folder access when OPFS cannot hold the saves', () => {
+    const result = checkFolderAccess(detectBrowser(FIREFOX_LINUX), firefoxWindow(false));
+    expect(result.state).toBe('fail');
+    expect(result.detail).toMatch(/can’t store saves/);
+  });
+
+  it('passes Brave in read-only mode when its folder picker is off', () => {
+    expect(checkFolderAccess({ ...chrome, name: 'Brave' }, firefoxWindow()).state).toBe('pass');
   });
 
   it('passes folder access in the desktop app without showDirectoryPicker', () => {

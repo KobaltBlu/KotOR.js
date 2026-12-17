@@ -4,6 +4,24 @@ import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { IGameFileSystemReadDirOptions } from "@core/interface/filesystem/IGameFileSystemReadDirOptions";
 import { isUsableDirectoryHandle } from "@core/filesystem/gameDirectoryAccess";
+import { GameDirectoryAccess, isGameFileHandle } from "@core/filesystem/handles/GameHandles";
+import { buildWebKitGameDirectory, WebKitDirectoryHandle } from "@core/filesystem/adapters/WebKitDirectoryHandle";
+import type { OverlayGameDirectoryHandle } from "@core/filesystem/adapters/OverlayGameDirectoryHandle";
+import { diagnoseWebKitPick, GameFolderProblem } from "@core/filesystem/gameFolderCheck";
+
+/** Thrown by the folder picker when the picked folder has no chitin.key. */
+export class GameFolderNotFoundError extends Error {
+  constructor(public readonly problem: GameFolderProblem = { kind: 'not-install', folder: '' }){
+    super('The selected folder does not contain chitin.key.');
+    this.name = 'GameFolderNotFoundError';
+  }
+}
+
+/** What the folder picker came back with. */
+export type GameFolderPick =
+  | { handle: FileSystemDirectoryHandle; problem?: undefined; cancelled?: undefined }
+  | { handle?: undefined; problem: GameFolderProblem; cancelled?: undefined }
+  | { handle?: undefined; problem?: undefined; cancelled: true };
 
 /**
  * A path that is simply not there (an override probe, say): `exists` answers
@@ -163,7 +181,8 @@ export class GameFileSystem {
     }else{
       if(!(handle)) throw new Error('No file handle supplied!');
       
-      if(!(handle instanceof FileSystemFileHandle)) throw new Error('FileSystemFileHandle expected but one was not supplied!');
+      // Structural check: native handles, the webkitdirectory adapter and OPFS handles all qualify.
+      if(!isGameFileHandle(handle)) throw new Error('FileSystemFileHandle expected but one was not supplied!');
       
       if(!(output instanceof Uint8Array)) throw new Error('No output buffer supplied!');
 
@@ -456,7 +475,8 @@ export class GameFileSystem {
         });
       }else{
         if(dirPath.length){
-          const dirs = dirPath.split(path.sep);
+          // Game paths use '/', whatever path.sep is where this runs (tests run on Windows Node).
+          const dirs = dirPath.replace(/\\/g, '/').split('/').filter(Boolean);
           const cacheKey = dirs.join('/');
           if(this.directoryCache.has(cacheKey)){
             resolve(true);
@@ -513,6 +533,8 @@ export class GameFileSystem {
           const details = path.parse(dirPath);
           // let handle = await this.resolvePathDirectoryHandle(dirPath);
           GameFileSystem.invalidateReadCaches();
+          // The removed folder (and anything below it) must not resolve from the cache afterwards.
+          GameFileSystem.invalidateDirectoryCaches();
           let parentHandle = await this.resolvePathDirectoryHandle(details.dir);
           if(parentHandle == ApplicationProfile.directoryHandle) resolve(false);
           if(parentHandle){
@@ -751,6 +773,40 @@ export class GameFileSystem {
     GameFileSystem.fileSnapshotCache = new WeakMap();
   }
 
+  /**
+   * Drop cached directory handles. Call when the game folder is bound to a
+   * different handle, or a folder is removed; otherwise lookups keep resolving
+   * through the old handles.
+   */
+  static invalidateDirectoryCaches(): void {
+    GameFileSystem.directoryCache.clear();
+    GameFileSystem.directoryInflight.clear();
+  }
+
+  /**
+   * True when the game folder is bound read-only and this path is in the
+   * install itself, so the game can read it but not change or remove it.
+   * Always false in read-write mode and in the desktop app.
+   */
+  static async isInReadOnlyInstall(filepath: string): Promise<boolean> {
+    if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON) return false;
+    // Shape check, not instanceof: the game app and the engine bundle each carry their own copy of the class.
+    const root = this.getRootDirectoryHandle() as unknown as Partial<OverlayGameDirectoryHandle> | undefined;
+    if(typeof root?.existsInInstall !== 'function') return false;
+    try{
+      return await root.existsInInstall(this.normalizePath(filepath));
+    }catch{
+      return false;
+    }
+  }
+
+  /** Point the browser file system at a new root folder and forget everything cached for the old one. */
+  static bindRootDirectory(handle: FileSystemDirectoryHandle | undefined): void {
+    ApplicationProfile.directoryHandle = handle as FileSystemDirectoryHandle;
+    GameFileSystem.invalidateDirectoryCaches();
+    GameFileSystem.invalidateReadCaches();
+  }
+
   /** Small module / save archives; BIFs and texture packs are read sparsely. */
   static isCacheableArchive(name: string, size: number): boolean {
     if(!(size > 0) || size > GameFileSystem.archiveCacheMaxFileBytes){ return false; }
@@ -865,16 +921,81 @@ export class GameFileSystem {
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
       ApplicationProfile.directory = ApplicationProfile.directory;
     }else{
-      ApplicationProfile.directoryHandle = await window.showDirectoryPicker({
-        mode: "readwrite"
-      });
+      const handle = await this.showRequestDirectoryDialog('readwrite');
+      if(handle) this.bindRootDirectory(handle);
     }
+  }
+
+  /** `showDirectoryPicker` is there (Chromium desktop). */
+  static supportsNativeDirectoryPicker(win: any = globalThis): boolean {
+    return typeof win?.showDirectoryPicker === 'function';
+  }
+
+  /** `<input type=file webkitdirectory>` is there (Firefox, Safari, Chromium). */
+  static supportsWebKitDirectory(doc: any = (globalThis as any).document): boolean {
+    try{
+      return !!doc && 'webkitdirectory' in doc.createElement('input');
+    }catch{
+      return false;
+    }
+  }
+
+  /**
+   * The access modes this browser can offer for the game folder. Read-write
+   * needs the native picker; read-only works with either picker.
+   */
+  static availableDirectoryAccess(): GameDirectoryAccess[] {
+    const modes: GameDirectoryAccess[] = [];
+    if(this.supportsNativeDirectoryPicker()) modes.push('readwrite', 'readonly');
+    else if(this.supportsWebKitDirectory()) modes.push('readonly');
+    return modes;
+  }
+
+  /**
+   * Pick a folder with `<input webkitdirectory>`. Must run inside the user's
+   * click. Resolves undefined on cancel; throws GameFolderNotFoundError when
+   * the folder has no chitin.key.
+   */
+  private static pickWebKitDirectory(): Promise<WebKitDirectoryHandle | undefined> {
+    return new Promise((resolve, reject) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      (input as any).webkitdirectory = true;
+      input.multiple = true;
+      input.style.display = 'none';
+      const done = () => input.remove();
+      input.addEventListener('change', () => {
+        const files = input.files;
+        done();
+        if(!files || !files.length){
+          resolve(undefined);
+          return;
+        }
+        const tree = buildWebKitGameDirectory(files as any);
+        if(!tree){
+          reject(new GameFolderNotFoundError(diagnoseWebKitPick(files as any)));
+          return;
+        }
+        resolve(tree);
+      }, { once: true });
+      input.addEventListener('cancel', () => {
+        done();
+        resolve(undefined);
+      }, { once: true });
+      document.body.appendChild(input);
+      input.click();
+    });
   }
 
   static async validateDirectoryHandle(handle: FileSystemDirectoryHandle){
     try{
       if ((await handle.queryPermission({ mode: 'readwrite' })) === 'granted') {
         return true;
+      }
+      // Asking again needs a click; on page load the grant modal does that instead.
+      const activation = (navigator as any)?.userActivation;
+      if(activation && !activation.isActive){
+        return false;
       }
       return (await handle.requestPermission({ mode: 'readwrite' })) === 'granted';
     }catch(e){
@@ -884,28 +1005,68 @@ export class GameFileSystem {
   }
 
   /**
-   * Returns undefined when the user cancels the picker or denies access.
+   * Ask the user for the game folder. Must be called straight from a click.
+   *
+   * - `readwrite`: the native picker with write permission (today's behaviour).
+   * - `readonly`: the native picker in read mode where it exists, so the handle
+   *   can be remembered; otherwise `<input webkitdirectory>` (Firefox, Safari),
+   *   which returns an in-memory tree that has to be picked again next session.
+   *
+   * The caller wraps a read-only result in the overlay before use. Returns
+   * undefined when the user cancels or denies access; never falls back to the
+   * other picker in that case. Throws GameFolderNotFoundError when a
+   * webkitdirectory pick has no chitin.key.
    */
-  static async showRequestDirectoryDialog(): Promise<FileSystemDirectoryHandle | undefined> {
+  static async showRequestDirectoryDialog(access: GameDirectoryAccess = 'readwrite'): Promise<FileSystemDirectoryHandle | undefined> {
+    const pick = await this.pickGameDirectory(access);
+    // Denied reads as "nothing picked", as before; a Firefox pick that isn't an install throws.
+    if(pick.problem && pick.problem.kind !== 'denied') throw new GameFolderNotFoundError(pick.problem);
+    return pick.handle;
+  }
+
+  /**
+   * Same as showRequestDirectoryDialog, but reports why nothing came back:
+   * cancelled, access denied, or (Firefox / Safari) not a game folder. A
+   * native pick is checked for chitin.key by the caller.
+   */
+  static async pickGameDirectory(access: GameDirectoryAccess = 'readwrite'): Promise<GameFolderPick> {
+    if(!this.supportsNativeDirectoryPicker()){
+      if(access === 'readonly' && this.supportsWebKitDirectory()){
+        try{
+          const tree = await this.pickWebKitDirectory();
+          return tree ? { handle: tree as unknown as FileSystemDirectoryHandle } : { cancelled: true };
+        }catch(e){
+          if(e instanceof GameFolderNotFoundError || (e as Error)?.name === 'GameFolderNotFoundError'){
+            return { problem: (e as GameFolderNotFoundError).problem };
+          }
+          throw e;
+        }
+      }
+      console.error('GameFileSystem: this browser has no folder picker for', access, 'access');
+      return { cancelled: true };
+    }
+    const mode = access === 'readonly' ? 'read' : 'readwrite';
     let handle: FileSystemDirectoryHandle;
     try{
       handle = await window.showDirectoryPicker({
         id: ApplicationProfile.profile?.key,
-        mode: "readwrite"
+        mode,
       });
     }catch(e){
       // Cancelling the picker rejects with AbortError.
-      if((e as DOMException)?.name !== 'AbortError'){
-        console.error(e);
+      if((e as DOMException)?.name === 'AbortError'){
+        console.info('GameFileSystem: folder picker cancelled');
+        return { cancelled: true };
       }
-      return;
+      console.error(e);
+      return { problem: { kind: 'denied' } };
     }
-    if(handle){
-      if ((await handle.requestPermission({ mode: 'readwrite' })) === 'granted') {
-        return handle;
-      }
+    const permission = await handle.requestPermission({ mode });
+    if (permission === 'granted') {
+      return { handle };
     }
-    return;
+    console.warn(`GameFileSystem: ${mode} permission for "${handle.name}" was ${permission}`);
+    return { problem: { kind: 'denied', folder: handle.name } };
   }
 
 

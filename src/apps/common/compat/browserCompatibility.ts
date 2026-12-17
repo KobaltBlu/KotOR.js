@@ -210,6 +210,15 @@ export async function checkWebGPU(browser: BrowserInfo, nav: any, desktopApp = f
   return { gpu, result: { id: 'webgpu', state: 'pass', detail: `WebGPU device started on ${name}.` } };
 }
 
+function hasWebKitDirectory(win: any): boolean {
+  try{
+    const input = win.document?.createElement?.('input');
+    return !!input && 'webkitdirectory' in input;
+  }catch{
+    return false;
+  }
+}
+
 export function checkFolderAccess(browser: BrowserInfo, win: any, desktopApp = false): CompatResult {
   if(desktopApp){
     return { id: 'folder', state: 'pass', detail: 'The desktop app opens your game folder through the system folder dialog.' };
@@ -217,22 +226,36 @@ export function checkFolderAccess(browser: BrowserInfo, win: any, desktopApp = f
   const picker = typeof win.showDirectoryPicker === 'function';
   const permission = typeof win.FileSystemHandle?.prototype?.requestPermission === 'function';
   if(picker && permission){
-    return { id: 'folder', state: 'pass', detail: 'The folder picker is available, with read and write permission.' };
-  }
-  if(browser.name === 'Brave'){
-    return { id: 'folder', state: 'fail', detail: 'Brave turns the folder picker off by default.', fix: 'Open brave://flags, enable “File System Access API”, and relaunch Brave. Or use Chrome or Edge.' };
+    return { id: 'folder', state: 'pass', detail: 'The folder picker is available, with read and write permission. You can also choose read-only access.' };
   }
   if(browser.mobile){
-    return { id: 'folder', state: 'fail', detail: 'Phone and tablet browsers don’t offer a folder picker.', fix: 'Play on a Windows, macOS or Linux computer with Chrome or Edge.' };
+    return { id: 'folder', state: 'fail', detail: 'Phone and tablet browsers don’t offer a folder picker.', fix: 'Play on a Windows, macOS or Linux computer with Firefox, Chrome or Edge.' };
+  }
+  // Read-only mode: <input webkitdirectory> for the game files, OPFS for saves.
+  const webkitDirectory = hasWebKitDirectory(win);
+  const writableStorage = typeof win.navigator?.storage?.getDirectory === 'function' &&
+    typeof win.FileSystemFileHandle?.prototype?.createWritable === 'function';
+  if(webkitDirectory && writableStorage){
+    return { id: 'folder', state: 'pass', detail: 'Read-only mode: the game reads your install folder and keeps saves in this browser’s storage. You choose the folder again each session.' };
+  }
+  if(webkitDirectory){
+    return {
+      id: 'folder', state: 'fail',
+      detail: `${browser.name === 'Unknown' ? 'This browser' : browser.name} can open your game folder, but can’t store saves in its private file storage (OPFS).`,
+      fix: 'Update the browser, and make sure you are not in a private window. Or use Firefox, Chrome or Edge on desktop.',
+    };
+  }
+  if(browser.name === 'Brave'){
+    return { id: 'folder', state: 'fail', detail: 'Brave turns the folder picker off by default.', fix: 'Open brave://flags, enable “File System Access API”, and relaunch Brave. Or use Firefox, Chrome or Edge.' };
   }
   return {
     id: 'folder', state: 'fail',
     detail: picker
       ? 'The folder picker is here, but the browser can’t grant read and write permission on a folder.'
-      : `${browser.name === 'Unknown' ? 'This browser' : browser.name} doesn’t offer the folder picker (showDirectoryPicker).`,
+      : `${browser.name === 'Unknown' ? 'This browser' : browser.name} doesn’t offer a folder picker.`,
     fix: browser.name === 'Chrome' || browser.name === 'Edge'
       ? 'Update the browser. If it’s up to date, a work or school policy or an extension may have turned the folder picker off; try a personal profile with extensions disabled.'
-      : 'Use Chrome or Edge on desktop.',
+      : 'Use Firefox, Chrome or Edge on desktop.',
   };
 }
 

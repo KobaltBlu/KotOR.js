@@ -200,6 +200,76 @@
         max-width: 960px;
         max-height: min(88vh, 920px);
       }
+
+      .grant-access-modes {
+        display: flex;
+        gap: 12px;
+        margin: 4px 0 12px;
+      }
+
+      .grant-access-mode {
+        flex: 1 1 0;
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        padding: 10px 12px;
+        border: 1px solid rgba(33, 150, 243, 0.35);
+        cursor: pointer;
+
+        &.selected {
+          border-color: #2196f3;
+          background: rgba(33, 150, 243, 0.12);
+        }
+
+        input {
+          margin-top: 4px;
+        }
+      }
+
+      .game-folder-status {
+        padding: 8px 12px;
+        border-left: 3px solid #2196f3;
+        background: rgba(33, 150, 243, 0.08);
+
+        &.problem {
+          border-left-color: #e57373;
+          background: rgba(229, 115, 115, 0.1);
+        }
+      }
+
+      .game-folder-help__tree {
+        margin: 6px 0 10px;
+        padding: 8px 12px;
+        background: rgba(0, 0, 0, 0.3);
+        font-size: 0.85rem;
+        line-height: 1.4;
+        white-space: pre;
+      }
+
+      .game-folder-help__key {
+        border-radius: 2px;
+        background: rgba(255, 193, 7, 0.25);
+        // Grow the highlight with a shadow, not padding, so the name stays aligned in the tree.
+        box-shadow: 0 0 0 3px rgba(255, 193, 7, 0.25);
+        color: #ffd54f;
+        font-weight: bold;
+      }
+
+      .grant-access-more {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: #64b5f6;
+        font: inherit;
+        text-decoration: underline;
+        cursor: pointer;
+      }
+
+      @media (max-width: 640px) {
+        .grant-access-modes {
+          flex-direction: column;
+        }
+      }
     }
 
     @media (max-width: 640px) {

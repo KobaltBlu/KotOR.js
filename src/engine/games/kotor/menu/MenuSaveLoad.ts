@@ -68,6 +68,8 @@ export class MenuSaveLoad extends GameMenu {
   protected canDeleteSelected(): boolean {
     if (!(this.selected instanceof SaveGame)) return false;
     if (this.selected instanceof NewSaveItem) return false;
+    // Read-only folder access: saves in the install folder can't be removed.
+    if (this.selected.readOnly) return false;
     return true;
   }
 
